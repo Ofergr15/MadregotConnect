@@ -140,7 +140,12 @@ export function createMemoryDb(opts: MemoryDbOptions) {
       return this;
     }
     private add(desc: string, f: Filter) { this.filters.push(f); this.filterLog.push(desc); return this; }
-    eq(c: string, v: unknown) { return this.add(`${c}=eq.${v}`, (r) => r[c] === v); }
+    // `payload->>key` (PostgREST JSON text path) compares the key's value as text.
+    eq(c: string, v: unknown) {
+      const [col, key] = c.split('->>');
+      if (key !== undefined) return this.add(`${c}=eq.${v}`, (r) => r[col] != null && String((r[col] as Row)[key] ?? '') === String(v));
+      return this.add(`${c}=eq.${v}`, (r) => r[c] === v);
+    }
     neq(c: string, v: unknown) { return this.add(`${c}=neq.${v}`, (r) => r[c] !== v); }
     is(c: string, v: unknown) { return this.add(`${c}=is.${v}`, (r) => (v === null ? r[c] == null : r[c] === v)); }
     like(c: string, pattern: string) {
