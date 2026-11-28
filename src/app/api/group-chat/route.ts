@@ -4,6 +4,7 @@ import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { getStreamServerClient, CHANNEL_TYPE } from '@/lib/stream/server';
 import { ensureGroupChannel, groupChannelId, groupChatMembers } from '@/lib/group-chat/server';
 import { mayEnter, sortRows, visibleGroupIds, type ChatRow } from '@/lib/group-chat/logic';
+import { chatExclusions, isMutedAt, settingsForMember } from '@/lib/group-chat/settings';
 import { internalErrorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
@@ -28,8 +29,13 @@ export async function GET(request: Request) {
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
     const all = (groups || []) as Array<{ id: string; name: string | null }>;
-    const ids = visibleGroupIds(caller, all.map((g) => g.id), (me as { group_id?: string } | null)?.group_id ?? null,
+    const visible = visibleGroupIds(caller, all.map((g) => g.id), (me as { group_id?: string } | null)?.group_id ?? null,
       ((led || []) as Array<{ pack_id: string }>).map((r) => r.pack_id));
+    // Task 220: chats the caller left are off the list (named in `left`, so a client can offer
+    // "rejoin"); muted ones stay, flagged. Fails open while migration 370 is unapplied.
+    const settings = caller.athleteId ? await settingsForMember(db, caller.athleteId, visible) : new Map();
+    const ids = visible.filter((id) => !settings.get(id)?.leftAt);
+    const leftIds = visible.filter((id) => settings.get(id)?.leftAt);
     const name = new Map(all.map((g) => [g.id, g.name || g.id]));
     const byChannel = new Map(ids.map((id) => [groupChannelId(id), id]));
     const rows = new Map<string, ChatRow>(ids.map((id) => [id, {
@@ -70,8 +76,18 @@ export async function GET(request: Request) {
       }
     }
 
-    const list = sortRows([...rows.values()]);
-    return NextResponse.json({ chats: list, unreadTotal: list.reduce((s, r) => s + r.unread, 0), streamError });
+    const now = new Date();
+    const list = sortRows([...rows.values()]).map((r) => {
+      const mutedUntil = settings.get(r.groupId)?.mutedUntil ?? null;
+      const muted = isMutedAt(mutedUntil, now);
+      return { ...r, muted, mutedUntil: muted ? mutedUntil : null };
+    });
+    return NextResponse.json({
+      chats: list,
+      unreadTotal: list.reduce((s, r) => s + r.unread, 0),
+      left: leftIds.map((id) => ({ groupId: id, name: name.get(id) || id })),
+      streamError,
+    });
   } catch (err: unknown) {
     console.error('GET /api/group-chat error:', err);
     return NextResponse.json(internalErrorBody(), { status: 500 });
@@ -94,9 +110,14 @@ export async function POST(request: Request) {
     const members = await groupChatMembers(db, groupId);
     if (!members) return NextResponse.json({ error: 'not found' }, { status: 404 });
     if (!mayEnter(caller, members)) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+    const { left } = await chatExclusions(db, groupId, members);
+    if (caller.athleteId && left.has(caller.athleteId)) {
+      return NextResponse.json({ error: 'left this chat', left: true }, { status: 403 });
+    }
+    const room = members.filter((id) => !left.has(id));
     const { data: g } = await db.from('groups').select('name').eq('id', groupId).maybeSingle();
-    const { id, cid } = await ensureGroupChannel(getStreamServerClient(), db, groupId, members, caller.athleteId);
-    return NextResponse.json({ groupId, name: g?.name || groupId, channelId: id, cid, members, viewerId: caller.athleteId ?? null });
+    const { id, cid } = await ensureGroupChannel(getStreamServerClient(), db, groupId, room, caller.athleteId);
+    return NextResponse.json({ groupId, name: g?.name || groupId, channelId: id, cid, members: room, viewerId: caller.athleteId ?? null });
   } catch (err: unknown) {
     console.error('POST /api/group-chat error:', err);
     return NextResponse.json(internalErrorBody(), { status: 500 });

@@ -5,6 +5,7 @@ import { getStreamServerClient, CHANNEL_TYPE } from '@/lib/stream/server';
 import { notifyAthlete } from '@/lib/push';
 import { groupChatMessageCopy } from '@/lib/notifications/copy';
 import { ensureGroupChannel, groupChannelId, groupChatMembers } from '@/lib/group-chat/server';
+import { chatExclusions } from '@/lib/group-chat/settings';
 import {
   cleanClientId, cleanText, groupChatTag, groupChatUrl, mayDelete, mayEdit, mayEnter, pushRecipients,
 } from '@/lib/group-chat/logic';
@@ -26,7 +27,13 @@ async function gate(caller: VerifiedCaller, groupId: string) {
   const members = await groupChatMembers(db, groupId);
   if (!members) return { error: NextResponse.json({ error: 'not found' }, { status: 404 }) };
   if (!mayEnter(caller, members)) return { error: NextResponse.json({ error: 'forbidden' }, { status: 403 }) };
-  return { db, members };
+  // Task 220: who left the chat is out of the room (and never re-added to Stream below);
+  // who muted it stays in, but is skipped by the push. Fails open while 370 is unapplied.
+  const { muted, left } = await chatExclusions(db, groupId, members);
+  if (caller.athleteId && left.has(caller.athleteId)) {
+    return { error: NextResponse.json({ error: 'left this chat', left: true }, { status: 403 }) };
+  }
+  return { db, members: members.filter((id) => !left.has(id)), muted };
 }
 
 /** The message, only if it belongs to this group's channel (an id from another chat is a 404 here). */
@@ -53,7 +60,7 @@ export async function POST(request: Request) {
     if (!text) return NextResponse.json({ error: 'text empty or too long' }, { status: 400 });
     const g = await gate(caller, groupId);
     if (g.error) return g.error;
-    const { db, members } = g;
+    const { db, members, muted } = g;
 
     const stream = getStreamServerClient();
     const { channel } = await ensureGroupChannel(stream, db, groupId, members, caller.athleteId);
@@ -76,7 +83,7 @@ export async function POST(request: Request) {
       db.from('athletes').select('name').eq('id', caller.athleteId).maybeSingle(),
       db.from('groups').select('name').eq('id', groupId).maybeSingle(),
     ]);
-    await Promise.all(pushRecipients(members, caller.athleteId).map(async (rid) => {
+    await Promise.all(pushRecipients(members, caller.athleteId).filter((id) => !muted.has(id)).map(async (rid) => {
       try {
         await notifyAthlete({
           athleteId: rid,
