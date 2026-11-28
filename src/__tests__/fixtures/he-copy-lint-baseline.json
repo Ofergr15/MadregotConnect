@@ -1,6 +1,5 @@
 {
   "heJson": {
-    "planner.pushToAthletes": "owned by the open glossary PR #194 (it rewrites this string); fix after it merges",
     "settings.noEmailStrava": "owned by the open glossary PR #194; fix after it merges",
     "academyGuide.steps.watch.body": "owned by the open glossary PR #194; fix after it merges",
     "entryQueue.stepShort_loginStarted": "past tense (he logged in), not an imperative",
