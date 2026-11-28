@@ -13,7 +13,7 @@ export const dynamic = 'force-dynamic';
  * GET /api/athletes/[id]/headline → { weekStart, weekKm, weekRuns, monthKm, monthRuns, yearKm, yearRuns, streakWeeks }
  *
  * The profile's headline numbers in one small cached response (night task 60), so the
- * header can paint before the full /stats payload. Same audience as /stats: any verified
+ * header can paint before the full /stats payload. Same audience as /stats — any verified
  * club member (a leaderboard already shows teammates' weekly km), except a runner the club
  * hasn't approved yet, who is visible to themselves and staff only (404 otherwise).
  *
