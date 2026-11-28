@@ -6,6 +6,9 @@
 //   ... npx tsx ./scripts/seed-dev.mts --apply --anchor 2026-11-28 --weeks 8 --runners 25
 //   ... --apply --chat   # also post the seed chat lines, ONLY with SEED_STREAM_API_KEY/SECRET of a
 //                        # dev Stream app (never the app's STREAM_* production keys)
+//   ... --demo           # the FULL demo club for screenshots (npm run seed:demo, docs/dev-seed.md):
+//                        # adds a marathon in progress (race-live.ts) and plans, RSVPs, a poll and
+//                        # shoes (demo.ts). Still a dry run unless --apply.
 //
 // Beyond the runs (club.ts) it seeds races, weekly km snapshots, the academy (roles, six
 // trainees, a workout library) and, with --chat, group chat lines (lib/dev-seed/extras.ts).
@@ -17,6 +20,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { assertSeedTarget, buildSeedClub } from '@/lib/dev-seed/club';
 import { buildSeedExtras, SEED_CONFLICT, SEED_EXTRA_TABLES } from '@/lib/dev-seed/extras';
+import { buildDemoSeed } from '@/lib/dev-seed/full-demo';
 
 const args = process.argv.slice(2);
 const flag = (name: string) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
@@ -30,10 +34,12 @@ const extras = buildSeedExtras(club, { anchor });
 // Roles and academy fields ride on the athlete rows themselves.
 club.athletes = extras.athletes;
 const chat = args.includes('--chat');
+const demo = args.includes('--demo') ? buildDemoSeed(club, { anchor }) : [];
 
 console.log(`seed-dev → ${target}${apply ? '' : ' (dry run — pass --apply to write)'}`);
 for (const [table, rows] of Object.entries(club)) console.log(`  ${table}: ${rows.length}`);
 for (const table of SEED_EXTRA_TABLES) console.log(`  ${table}: ${extras[table].length}`);
+for (const { table, rows } of demo) console.log(`  ${table}: ${rows.length} (demo)`);
 console.log(`  chat: ${extras.chat.reduce((n, c) => n + c.messages.length, 0)} messages in ${extras.chat.length} channels${chat ? '' : ' (pass --chat to post)'}`);
 if (!apply) process.exit(0);
 
@@ -60,6 +66,15 @@ for (const table of SEED_EXTRA_TABLES) {
     if (error) throw new Error(`seed-dev: ${table} upsert failed: ${error.message}`);
   }
   console.log(`  ✓ ${table}`);
+}
+
+// --demo: race-live + plans/RSVPs/poll/shoes, parents first (buildDemoSeed's order).
+for (const { table, rows, onConflict } of demo) {
+  for (let i = 0; i < rows.length; i += 500) {
+    const { error } = await sb.from(table).upsert(rows.slice(i, i + 500), { onConflict });
+    if (error) throw new Error(`seed-dev: ${table} (demo) upsert failed: ${error.message}`);
+  }
+  console.log(`  ✓ ${table} (demo)`);
 }
 
 if (chat) {
