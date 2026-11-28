@@ -48,6 +48,15 @@
     "viewProfile": "View profile",
     "viewProfileOf": "View {name}'s profile"
   },
+  "staffHub": {
+    "back": "Staff tools",
+    "rowLabel": "Staff tools",
+    "rowSub": "The day-to-day work with the runners, in one place",
+    "managersOnly": "This page is for club managers only.",
+    "staffOnly": "This page is for club staff only.",
+    "loadFailed": "Couldn't load. Try again in a moment.",
+    "noPack": "No pack"
+  },
   "nav": {
     "dashboard": "Today",
     "review": "Feedback",
@@ -2617,6 +2626,34 @@
     },
     "managementHint": "Sign-up requests, problem reports and system alerts",
     "morningHeader": "Morning reminder"
+  },
+  "staffAttendance": {
+    "title": "Attendance by day",
+    "prev": "Previous day",
+    "next": "Next day",
+    "today": "Today",
+    "dateLabel": "{dow} {date}",
+    "summary": "{checkedIn, plural, =0 {Nobody checked in} one {One check-in} other {# checked in}} · {needs, plural, =0 {all confirmed} other {# waiting to confirm}}",
+    "confirmAll": "Confirm all ({n})",
+    "confirm": "Came",
+    "absent": "Didn't come",
+    "undo": "Clear mark",
+    "st_toConfirm": "Checked in {time} · waiting to confirm",
+    "st_present": "Came",
+    "st_absent": "Didn't come",
+    "st_selfAbsent": "Checked in {time} · marked as not there",
+    "selfAt": "Checked in {time}",
+    "empty": "No check-ins or marks for this day.",
+    "pending": "Member check-ins appear after migration 352. Your own marks show as usual.",
+    "err_failed": "The mark wasn't saved. Try again.",
+    "err_forbidden": "Only club staff can mark attendance.",
+    "dow_0": "Sunday",
+    "dow_1": "Monday",
+    "dow_2": "Tuesday",
+    "dow_3": "Wednesday",
+    "dow_4": "Thursday",
+    "dow_5": "Friday",
+    "dow_6": "Saturday"
   },
   "attendance": {
     "title": "Coming to today's workout?",
