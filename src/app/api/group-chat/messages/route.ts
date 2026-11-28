@@ -125,10 +125,11 @@ export async function PATCH(request: Request) {
     if (g.error) return g.error;
     const { stream, message } = await messageIn(groupId, messageId);
     if (!message) return NextResponse.json({ error: 'not found' }, { status: 404 });
+    // A deleted message is refused before the guard, so a refused edit writes no audit row.
+    if (message.type === 'deleted' || message.deleted_at) return NextResponse.json({ error: 'message deleted' }, { status: 409 });
     const refused = await guardChatChange(g.db, { actor: caller, action: 'edit', groupId, message, newText: text });
     if (refused) return refused;
     if (!mayEdit(caller, message.user?.id)) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
-    if (message.type === 'deleted' || message.deleted_at) return NextResponse.json({ error: 'message deleted' }, { status: 409 });
     // Partial: set text only. A full updateMessage({id,text}) wipes the quote and the attachments.
     await stream.partialUpdateMessage(messageId, { set: { text } }, caller.athleteId!);
     return NextResponse.json({ ok: true });

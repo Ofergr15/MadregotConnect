@@ -15,6 +15,8 @@ vi.mock('@/lib/stream/server', () => ({
   getStreamServerClient: () => ({
     getMessage: (...a: unknown[]) => getMessage(...a),
     updateMessage: (...a: unknown[]) => updateMessage(...(a as [])),
+    // main (#243) edits with a partial update (keeps the quote and attachments); same spy.
+    partialUpdateMessage: (...a: unknown[]) => updateMessage(...(a as [])),
     deleteMessage: (...a: unknown[]) => deleteMessage(...(a as [])),
   }),
 }));
