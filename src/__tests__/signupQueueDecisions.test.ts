@@ -48,10 +48,13 @@ let row: Record<string, unknown> | null;
 let updates: Array<Record<string, unknown>>;
 let updateError: { code: string } | null;
 let canApproveFlag = true;
+let signedOut = false;
+let dbReads = 0;
 
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({
     from() {
+      dbReads++;
       let patch: Record<string, unknown> | null = null;
       const chain: Record<string, unknown> = {
         select: () => chain, eq: () => chain, gte: () => chain, order: () => chain,
@@ -72,7 +75,9 @@ vi.mock('@/lib/supabase/server', () => ({
   }),
 }));
 vi.mock('@/lib/auth-session', () => ({
-  requireSession: async () => ({ ok: true as const, user: { email: 'coach@x', canApprove: canApproveFlag } }),
+  requireSession: async () => (signedOut
+    ? { ok: false as const, status: 401, error: 'unauthorized' }
+    : { ok: true as const, user: { email: 'coach@x', canApprove: canApproveFlag } }),
   authError: (r: { status: number; error: string }) => new Response(JSON.stringify({ error: r.error }), { status: r.status }),
 }));
 
@@ -117,5 +122,34 @@ describe('POST /api/admin/signup-queue', () => {
   it('approved rows are final', async () => {
     row = { id: 'r1', status: 'approved', rejected_at: null };
     expect((await post({ id: 'r1', action: 'undo' })).status).toBe(409);
+  });
+});
+
+// Exposure review (#179): the GET lists strangers' email addresses — pin its gate too.
+describe('GET /api/admin/signup-queue — gate', () => {
+  const get = async () => {
+    const { GET } = await import('@/app/api/admin/signup-queue/route');
+    return GET(new Request('http://x/api/admin/signup-queue'));
+  };
+  beforeEach(() => { canApproveFlag = true; signedOut = false; dbReads = 0; row = { id: 'r1', email: 'stranger@example.com', status: 'pending', rejected_at: null }; });
+
+  it('signed out → 401, nothing read', async () => {
+    signedOut = true;
+    const res = await get();
+    expect(res.status).toBe(401);
+    expect(await res.text()).not.toContain('stranger@example.com');
+    expect(dbReads).toBe(0);
+  });
+  it('signed in without canApprove (a coach or admin off the allow-list) → 403, nothing read', async () => {
+    canApproveFlag = false;
+    const res = await get();
+    expect(res.status).toBe(403);
+    expect(await res.text()).not.toContain('stranger@example.com');
+    expect(dbReads).toBe(0);
+  });
+  it('canApprove → 200 with the queue', async () => {
+    const res = await get();
+    expect(res.status).toBe(200);
+    expect(JSON.stringify(await res.json())).toContain('stranger@example.com');
   });
 });
