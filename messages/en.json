@@ -48,6 +48,15 @@
     "viewProfile": "View profile",
     "viewProfileOf": "View {name}'s profile"
   },
+  "staffHub": {
+    "back": "Staff tools",
+    "rowLabel": "Staff tools",
+    "rowSub": "The day-to-day work with the runners, in one place",
+    "managersOnly": "This page is for club managers only.",
+    "staffOnly": "This page is for club staff only.",
+    "loadFailed": "Couldn't load. Try again in a moment.",
+    "noPack": "No pack"
+  },
   "nav": {
     "dashboard": "Today",
     "review": "Feedback",
@@ -376,6 +385,33 @@
     "pollWaiting": "A poll is waiting for you",
     "pollClosesHours": "closes in {n}h",
     "pollClosesDays": "{n, plural, one {closes tomorrow} other {closes in # days}}"
+  },
+  "staffNotRun": {
+    "title": "Who hasn't run yet",
+    "packFilter": "Pack",
+    "all": "Everyone",
+    "allRan": "Everyone has run this week",
+    "summary": "{notRun} of {members} haven't run this week",
+    "packLine": "{notRun} of {members}",
+    "lastRun": "Last run: {day}",
+    "noRun": "No run in the last {days} days",
+    "composeLabel": "Message everyone who hasn't run",
+    "placeholder": "e.g. Easy run in the park tomorrow morning, who's in?",
+    "dryRun": "Preview (doesn't send)",
+    "checking": "Checking…",
+    "dryRunNote": "A check only: nothing is sent. Every check is logged.",
+    "previewLabel": "How it will look on the phone",
+    "resultNone": "Nobody to send to — everyone has run this week",
+    "resultSummary": "{recipients} recipients · {push} by push · {inbox} inbox only · {muted} turned coach messages off",
+    "viaPush": "By push",
+    "viaInbox": "Inbox only (no device)",
+    "viaMuted": "Turned coach messages off",
+    "limitLine": "Checks in the last hour: {used}/{perHour} · Sent: 0",
+    "err_migration": "Migration 325 must run before a send can be checked",
+    "err_limit": "This hour's check limit is reached. Try again in an hour.",
+    "err_staffOnly": "Only club staff can check a send.",
+    "err_invalid": "The message isn't valid",
+    "err_failed": "The check failed. Try again in a moment."
   },
   "athletes": {
     "title": "Athletes",

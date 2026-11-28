@@ -22,6 +22,8 @@ export const STAFF_ONLY_PATHS = [
   '/dashboard/control-room',
   '/dashboard/move',
   '/dashboard/week',
+  // Round 9's coaching screens (כלי צוות), all under one prefix.
+  '/dashboard/staff',
 ] as const;
 
 /** Any staff role opens them all; approving members is enough for the entry queue. */
