@@ -77,6 +77,8 @@ export const FEATURES = {
   /** Native wellness strip on home. */
   wellness_strip: { label: 'פס בריאות (אפליקציה)', description: 'פס הבריאות במסך הבית', defaultEnabled: false },
   /** Native weekly summary card on the week tab, Sunday 19:00 – Monday (b25, GET /api/week-story?mode=summary). */
+  /** Web feed: one-row "quiet" activity card (stats beside a small map), matching the approved native density. */
+  web_feed_quiet: { label: 'פיד שקט באתר (כרטיס בשורה אחת)', description: 'כרטיס פעילות בשורה אחת בפיד באתר: נתונים ליד מפה קטנה', defaultEnabled: false },
   week_summary: { label: 'סיכום שבועי (אפליקציה)', description: 'כרטיס סיכום שבועי במסך השבוע, מראשון 19:00 עד שני', defaultEnabled: false },
   /** Native birthday year-in-review card. */
   birthday_year_card: { label: 'כרטיס שנה ביום הולדת (אפליקציה)', description: 'כרטיס "השנה שלך" ביום ההולדת', defaultEnabled: false },
@@ -198,11 +200,34 @@ export const FEATURES = {
   /** Native: staff edit a group chat's name / description / image (PATCH /api/chat/group). */
   native_chat_group_edit: { label: 'עריכת קבוצת צ׳אט (אפליקציה)', description: 'הצוות עורך שם, תיאור ותמונה של קבוצת צ׳אט', defaultEnabled: false },
   feed_banner: { label: 'באנר עליון בפיד: ציון איכות, שיאים (אפליקציה)', description: 'באנר עליון בפיד: ציון איכות ושיאים', defaultEnabled: false },
+  /** Native "אני מאחר": the coach shifts today's session start; runners coming get a push + banner. */
+  coach_late: { label: 'מאמן מאחר: הזזת שעת האימון (אפליקציה)', description: 'המאמן מזיז את שעת האימון של היום, והרצים שמגיעים מקבלים התראה ובאנר', defaultEnabled: false },
+  /** Native per-runner data check for staff (watch/sync/data health + one fix action). */
+  data_check: { label: 'בדיקת נתונים לרץ (אפליקציה)', description: 'בדיקת שעון, סנכרון ונתונים לרץ, עם פעולת תיקון אחת לצוות', defaultEnabled: false },
+  /** Native email sign-in polish: "הדבקת קוד" and the mailed magic link. Public (signed out). */
+  signin_magic: { label: 'כניסה במייל: הדבקת קוד וקישור קסם (אפליקציה)', description: 'כניסה במייל: הדבקת קוד וקישור כניסה שנשלח במייל', defaultEnabled: false },
+  /** Native "כניסה עם Strava" on the sign-in screen. Public (signed out). */
+  native_strava_signin: { label: 'כניסה עם Strava (אפליקציה)', description: 'כפתור כניסה עם Strava במסך הכניסה באפליקציה', defaultEnabled: false },
+  /** Native group chat (club group or academy pack) over api/group-chat/messages. */
+  native_pack_chat: { label: 'צ׳אט קבוצה (אפליקציה)', description: 'צ׳אט קבוצה (קבוצת מועדון או דבוקת אקדמיה) באפליקציה', defaultEnabled: false },
+  native_chat_mute: { label: 'השתקת צ׳אט קבוצה (אפליקציה)', description: 'השתקת התראות של צ׳אט קבוצה', defaultEnabled: false },
+  native_chat_photos: { label: 'שליחת תמונות בצ׳אט קבוצה (אפליקציה)', description: 'שליחת תמונות בצ׳אט קבוצה', defaultEnabled: false },
+  /** Native redesigned share sheet (swipeable card, "what's on the card" switches). */
+  native_share_v2: { label: 'שיתוף ריצה — עיצוב חדש (אפליקציה)', description: 'מסך שיתוף ריצה חדש: כרטיס להחלקה ובחירה מה מופיע עליו', defaultEnabled: false },
+  /** Native store order management for staff (PATCH /api/admin/store/orders/:id). */
+  native_store_orders: { label: 'ניהול הזמנות החנות (אפליקציה)', description: 'ניהול הזמנות החנות לצוות מתוך האפליקציה', defaultEnabled: false },
+  /** Native MetricKit crash/hang/launch summaries → POST /api/client-metrics, linked to the member. */
+  native_metrickit: { label: 'דוחות קריסה ואיטיות מהטלפון (אפליקציה)', description: 'דוחות קריסה, תקיעות וזמן פתיחה מהטלפון, מקושרים לחבר', defaultEnabled: false },
+  /** Native comment preview under a feed card (newest 1–2 + "הצגת כל N התגובות"); reads the feed's commentPreview. */
+  native_feed_comment_preview: { label: 'תצוגת תגובות בכרטיס בפיד (אפליקציה)', description: 'תצוגת התגובות האחרונות מתחת לכרטיס בפיד', defaultEnabled: false },
   native_mgmt_podium_admin: { label: 'ניהול פודיום (אפליקציה)', description: 'ניהול הזמנות פודיום', defaultEnabled: false },
   /** Native b23: חנות והטבות — the store, perks, badges and challenges row in ניהול. */
   native_mgmt_rewards: { label: 'חנות והטבות (אפליקציה)', description: 'חנות, הטבות, תגים ואתגרים בתפריט הניהול', defaultEnabled: false },
   /** Native משתמשים (role picker, GET/PUT/DELETE /api/admin/users). Off by default: the users manager is a pending
    *  product decision, so it ships only when an admin turns it on. */
+  /** Task 81: מדרגות במספרים counts its weekly figures Mon–Sun (the activity week, CLAUDE.md)
+   *  instead of Sun–Sat. Club scope; off = unchanged. */
+  club_numbers_activity_week: { label: 'מדרגות במספרים: שבוע שני–ראשון', description: 'מדרגות במספרים סופר את השבוע משני עד ראשון', defaultEnabled: false },
   native_mgmt_users: { label: 'משתמשים (אפליקציה)', description: 'ניהול משתמשים ותפקידים. ממתין להחלטת מוצר', defaultEnabled: false },
 } as const;
 
