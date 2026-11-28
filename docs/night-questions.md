@@ -1,9 +1,7 @@
-# Night-run owner questions
+# Night questions
 
-Each entry: task, question, and the safe default the PR shipped with.
+Open owner questions from the unattended night runs. Each has the safe default the PR shipped.
 
-## Task 111 — Playwright smoke on seeded data + axe
-- The seeded club is answered in the browser (tests/a11y/seeded-club.ts), not read from a seeded dev database (#233's seed-dev): the run must never need a database or keys. Want a second mode later that points the smoke at a seeded dev project? **Default:** fixtures only.
-- `AthleteLink` now sets its "צפייה בפרופיל של …" label only when the link shows no text (an avatar). Links that show the name are announced by the name (WCAG 2.5.3). OK to lose the "view profile of" prefix on those? **Default:** yes. Voice-control users say what they see.
-- The hero pill "AFTER 2KM" text goes from brand-600 to brand-700 (#0F1CCC). brand-600 measured 4.44:1 on the pill's wash, just under 4.5. **Default:** brand-700, the existing pressed shade.
-- Still not in CI (needs a second build, ~3 min), same as #206. **Default:** script only (`npm run test:a11y`). **Decided (28.11):** once a night, in the same nightly workflow as #206 (`npm run test:a11y` runs both axe.spec.ts and smoke.spec.ts). Not on every PR.
+## Task 95 — Strava webhook idempotency
+
+- **Is per-instance (in-memory) dedupe enough, or do you want a DB table of processed Strava event ids?** Default shipped: in-memory per warm instance, plus a DB check that a `create` for an already-stored activity is skipped. A duplicate can still cost one extra sync on a cold instance, never a duplicate run (the import upserts on the Strava id). A table would need a migration; not added.
