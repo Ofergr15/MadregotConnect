@@ -4,6 +4,7 @@ import { shoeLimitCopy } from '@/lib/notifications/copy';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { isFeatureEnabled } from '@/lib/features/server';
 import { dueShoeAlert, effectiveLimitKm, kmByShoe, type ShoeActivity } from '@/lib/shoes/mileage';
+import { noteSwallowed } from '@/lib/errors/swallowed';
 
 /**
  * Checks one shoe's accumulated mileage against its limit/alert-before
@@ -64,8 +65,5 @@ export async function checkShoeAlert(shoeId: string): Promise<void> {
         category: 'workouts',
       });
     }
-  } catch (err) {
-    // Best-effort — never break the activity insert that triggered this.
-    console.error('checkShoeAlert failed:', err);
-  }
+  } catch (err) { noteSwallowed('shoes.mileage', err); /* best-effort — never break the activity insert that triggered this */ }
 }
