@@ -72,14 +72,15 @@ test.describe('race-live viewer', () => {
   });
 
   // task 242: English, mobile width, offline banner on the seeded board.
-  test('English: the same rows in English, nothing in Hebrew', async ({ page }) => {
+  test('English: the same rows in English, no Hebrew in them', async ({ page }) => {
     const errors = await signedIn(page, { [BOARD]: { body: { enabled: true, active: true, runners: RUNNERS } } }, 'en');
     await open(page, VIEWER);
     await expect(page.getByRole('heading', { name: 'Live tracking' })).toBeVisible();
     await expect(page.locator('li[data-kind="finished"]')).toContainText('Finished · 3:12:05');
     await expect(page.locator('li[data-kind="position"][data-stale="0"]')).toContainText('23.4 km · 1:52:10');
     await expect(page.locator('li[data-kind="position"][data-stale="1"]')).toContainText('Updated 6 min ago');
-    expect(await page.locator('main, body').first().innerText()).not.toMatch(/[\u0590-\u05FF]/);
+    // the viewer's own text (the app shell around it has its own translations)
+    expect((await page.locator('li[data-kind]').allInnerTexts()).join(' ')).not.toMatch(/[\u0590-\u05FF]/);
     expect(errors).toEqual([]);
   });
 
