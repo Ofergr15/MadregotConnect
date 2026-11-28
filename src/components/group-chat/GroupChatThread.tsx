@@ -1,0 +1,115 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useTranslations } from 'next-intl';
+import { Send } from 'lucide-react';
+import type { Channel as StreamChannel } from 'stream-chat';
+import { apiHeaders } from '@/lib/api';
+import { CHANNEL_TYPE } from '@/lib/stream/constants';
+import { useConnectedStreamClient, type StreamTokenData } from '@/lib/stream/client';
+import { clientMessageId, lastAtLabel, threadLines, type StreamMessageLike, type ThreadLine } from '@/lib/group-chat/web';
+import { GROUP_CHAT_TEXT_MAX } from '@/lib/group-chat/logic';
+import { cn } from '@/lib/utils';
+
+/**
+ * One group's conversation on the web (task 245). Read live from Stream as the member; SENT through
+ * POST /api/group-chat/messages, never straight to Stream, so the room is pushed (and mutes apply).
+ * `renderExtra` and `composerExtra` are the seams for photo messages (task 246).
+ */
+export function GroupChatThread({ tokenData, groupId, channelId, viewerId, renderExtra, composerExtra }: {
+  tokenData: StreamTokenData;
+  groupId: string;
+  channelId: string;
+  viewerId: string | null;
+  renderExtra?: (line: ThreadLine) => ReactNode;
+  composerExtra?: ReactNode;
+}) {
+  const t = useTranslations('groupChat');
+  const client = useConnectedStreamClient(tokenData);
+  const [lines, setLines] = useState<ThreadLine[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [text, setText] = useState('');
+  const [sending, setSending] = useState(false);
+  const [sendFail, setSendFail] = useState(false);
+  const end = useRef<HTMLDivElement>(null);
+
+  const sync = useCallback((ch: StreamChannel) => {
+    setLines(threadLines((ch.state.messages ?? []) as unknown as StreamMessageLike[], viewerId));
+  }, [viewerId]);
+
+  useEffect(() => {
+    if (!client) return;
+    let cancelled = false;
+    const ch = client.channel(CHANNEL_TYPE, channelId);
+    ch.watch()
+      .then(() => {
+        if (cancelled) return;
+        sync(ch);
+        ch.markRead().catch(() => { /* a stale read marker is not worth an error */ });
+      })
+      .catch((e: unknown) => { console.error('group chat watch', e); if (!cancelled) setFailed(true); });
+    const onEvent = () => { if (!cancelled) { sync(ch); ch.markRead().catch(() => undefined); } };
+    const subs = ['message.new', 'message.updated', 'message.deleted'].map((ev) => ch.on(ev as 'message.new', onEvent));
+    return () => {
+      cancelled = true;
+      subs.forEach((s) => s.unsubscribe());
+      ch.stopWatching().catch(() => { /* unmounting anyway */ });
+    };
+  }, [client, channelId, sync]);
+
+  useEffect(() => { end.current?.scrollIntoView?.({ block: 'end' }); }, [lines?.length]);
+
+  const send = async () => {
+    const body = text.trim();
+    if (!body || sending) return;
+    setSending(true);
+    setSendFail(false);
+    try {
+      const res = await fetch('/api/group-chat/messages', {
+        method: 'POST', headers: await apiHeaders(true),
+        body: JSON.stringify({ groupId, text: body, id: clientMessageId() }),
+      });
+      if (!res.ok) throw new Error(String(res.status));
+      setText('');
+    } catch (e) {
+      console.error('group chat send', e);
+      setSendFail(true); // the text stays in the box
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-3">
+      {failed && <p className="text-sm font-bold text-accent-red-ink">{t('loadFail')}</p>}
+      {!lines && !failed && <p className="py-6 text-center text-ink-400">{t('loading')}</p>}
+      {lines && !lines.length && <p className="py-6 text-center text-ink-400">{t('noMessages')}</p>}
+      <ol className="flex flex-col gap-2">
+        {lines?.map((l) => (
+          <li key={l.id} className={cn('flex flex-col', l.mine ? 'items-end' : 'items-start')}>
+            <div className={cn('max-w-[80%] rounded-2xl px-3.5 py-2', l.mine ? 'bg-brand text-white' : 'bg-card text-ink-900')}>
+              {!l.mine && <b dir="auto" className="block text-[12px] font-bold text-orange">{l.authorName}</b>}
+              {renderExtra?.(l)}
+              {l.text && <p dir="auto" className="whitespace-pre-wrap break-words text-[15px]">{l.text}</p>}
+            </div>
+            <small className="px-1 text-[11px] text-ink-400">{lastAtLabel(l.at)}</small>
+          </li>
+        ))}
+      </ol>
+      <div ref={end} />
+      {sendFail && <p role="alert" className="text-sm font-bold text-accent-red-ink">{t('sendFail')}</p>}
+      <form className="sticky bottom-0 flex items-end gap-2 rounded-2xl bg-card p-2" onSubmit={(e) => { e.preventDefault(); void send(); }}>
+        {composerExtra}
+        <label className="sr-only" htmlFor="group-chat-text">{t('composer')}</label>
+        <textarea id="group-chat-text" dir="auto" rows={1} value={text} maxLength={GROUP_CHAT_TEXT_MAX}
+          onChange={(e) => setText(e.target.value)} placeholder={t('composer')}
+          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(); } }}
+          className="min-h-[44px] flex-1 resize-none rounded-xl bg-page px-3 py-2.5 text-[15px] text-ink-900 outline-none" />
+        <button type="submit" disabled={sending || !text.trim()} aria-label={t('send')}
+          className="grid h-11 w-11 place-items-center rounded-full bg-brand text-white disabled:opacity-40">
+          <Send className="h-5 w-5 -scale-x-100" aria-hidden />
+        </button>
+      </form>
+    </div>
+  );
+}
