@@ -2,6 +2,6 @@
 
 Open owner questions from the unattended night runs. Each has the safe default the PR shipped.
 
-## Task 108 — unified error responses
+## Task 95 — Strava webhook idempotency
 
-- **Do any clients show the raw 500 text to members?** Safe default shipped: 87 500s that returned `error: err.message` (Postgres / SDK text, sometimes table names or ids) now return a fixed `internalErrorBody('…')` string; the real error is still logged server-side. A ratchet test stops the remaining 115 raw-message 500s from growing and fails if any 4xx/5xx body lacks `error`. Open: convert the remaining 115 in a follow-up, or leave them for routes that are staff-only?
+- **Is per-instance (in-memory) dedupe enough, or do you want a DB table of processed Strava event ids?** Default shipped: in-memory per warm instance, plus a DB check that a `create` for an already-stored activity is skipped. A duplicate can still cost one extra sync on a cold instance, never a duplicate run (the import upserts on the Strava id). A table would need a migration; not added.
