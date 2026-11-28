@@ -6829,5 +6829,18 @@
     "retryOne": "Retry",
     "noWatch": "No watch connected: {names}",
     "retryFailed": "⌚ Resend only to those who didn't get it · <n>{count}</n>"
+  },
+  "serverErrors": {
+    "title": "Server errors",
+    "back": "‹ Management",
+    "waiting": "Waiting for migration 397 (server_error_groups). Until then errors go to the server log only.",
+    "window": "Last 7 days",
+    "summary": "errors in {groups, plural, one {one kind} other {# kinds}}",
+    "fresh": "{count, plural, one {one new kind this week} other {# new kinds this week}}",
+    "privacy": "Only the error's shape is stored: ids, numbers and quoted text are replaced before saving.",
+    "top": "Most frequent",
+    "new": "New",
+    "lastSeen": "Last seen {when}",
+    "empty": "No errors in the last week."
   }
 }

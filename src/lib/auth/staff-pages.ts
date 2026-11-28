@@ -13,6 +13,7 @@ export const STAFF_ONLY_PATHS = [
   '/dashboard/roles',
   '/dashboard/access',
   '/dashboard/push-health',
+  '/dashboard/errors',
   '/dashboard/entry-queue',
   '/dashboard/athletes',
   '/dashboard/groups',
