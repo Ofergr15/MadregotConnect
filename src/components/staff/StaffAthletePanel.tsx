@@ -7,8 +7,7 @@ import { apiHeaders, useApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { useConfirm } from '@/components/ui/ConfirmStrip';
 import { FOLLOWUP_STATUSES, type FollowupStatus } from '@/lib/feedback/pain-followup';
-import { NOTE_MAX } from '@/lib/coach/notes';
-import { errorKey, followupsFor, shortDate, showStaffPanel, type FollowupItem, type MeLite } from '@/lib/coach/staff-athlete-view';
+import { NOTE_MAX, errorKey, followupsFor, shortDate, showStaffPanel, type FollowupItem, type MeLite } from '@/lib/coach/staff-athlete-view';
 
 // ═════════════════════════════════════════════════════════════════════════════
 // The athlete page's staff-only part (task 254): private coach notes (#302, migration

@@ -10,6 +10,12 @@ import type { FollowupStatus } from '@/lib/feedback/pain-followup';
 
 export interface MeLite { role?: string; roles?: string[]; isSuper?: boolean; athleteId?: string | null }
 
+/**
+ * The note length cap, client-side. lib/coach/notes.ts holds the server's NOTE_MAX but imports
+ * server-only modules, so a client component cannot import it; a test pins the two equal.
+ */
+export const NOTE_MAX = 2000;
+
 const STAFF = new Set(['admin', 'coach', 'academy_coach', 'academy_manager']);
 
 /** Strict: unknown (still loading, or failed) is NOT staff — nothing is fetched until it is. */

@@ -128,6 +128,12 @@ describe('the panel for staff', () => {
     expect(text).not.toContain('הערות מאמן');
   });
 
+  it('the client note cap equals the server\'s', async () => {
+    const view = await import('@/lib/coach/staff-athlete-view');
+    const server = await import('@/lib/coach/notes');
+    expect(view.NOTE_MAX).toBe(server.NOTE_MAX);
+  });
+
   it('followupsFor narrows to the runner, newest first', () => {
     expect(followupsFor([fu('a', RUNNER, '2026-11-01T00:00:00Z'), fu('b', 'x', '2026-11-02T00:00:00Z'), fu('c', RUNNER, '2026-11-03T00:00:00Z')], RUNNER).map((r) => r.id)).toEqual(['c', 'a']);
   });
