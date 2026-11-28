@@ -1,4 +1,4 @@
--- 251 — cron_runs: one row per cron run (start, end, counts, error) — round-4 task 93.
+-- 383 — cron_runs: one row per cron run (start, end, counts, error) — round-4 task 93.
 -- Paste by hand. Idempotent; safe to paste twice. Until applied, crons run exactly as before
 -- (the run-row writes are best-effort and skipped on a missing table) and
 -- GET /api/admin/cron-runs answers 503.
