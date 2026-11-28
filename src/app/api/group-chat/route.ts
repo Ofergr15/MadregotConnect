@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { mutedGroupsOf } from '@/lib/group-chat/mutes';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { getStreamServerClient, CHANNEL_TYPE } from '@/lib/stream/server';
@@ -21,10 +22,11 @@ export async function GET(request: Request) {
     if (denied) return denied;
     const db = createServerClient();
 
-    const [{ data: groups, error }, { data: me }, { data: led }] = await Promise.all([
+    const [{ data: groups, error }, { data: me }, { data: led }, mutedGroups] = await Promise.all([
       db.from('groups').select('id, name'),
       caller.athleteId ? db.from('athletes').select('group_id').eq('id', caller.athleteId).maybeSingle() : Promise.resolve({ data: null }),
       caller.athleteId ? db.from('pack_leaders').select('pack_id').eq('athlete_id', caller.athleteId) : Promise.resolve({ data: [] }),
+      mutedGroupsOf(db, caller.athleteId),
     ]);
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
@@ -41,6 +43,7 @@ export async function GET(request: Request) {
     const rows = new Map<string, ChatRow>(ids.map((id) => [id, {
       groupId: id, name: name.get(id) || id, channelId: groupChannelId(id),
       lastText: null, lastAuthorId: null, lastAuthorName: null, lastAt: null, unread: 0, lastReadByOthers: null,
+      muted: mutedGroups.has(id),
     }]));
 
     let streamError: string | null = null;
@@ -71,7 +74,8 @@ export async function GET(request: Request) {
           });
         }
       } catch (err) {
-        streamError = String(err);
+        // Never the raw error: Stream's messages can carry member ids. The detail is in the log.
+        streamError = 'chat service unavailable';
         console.error('GET /api/group-chat — Stream unavailable:', err);
       }
     }
@@ -79,12 +83,14 @@ export async function GET(request: Request) {
     const now = new Date();
     const list = sortRows([...rows.values()]).map((r) => {
       const mutedUntil = settings.get(r.groupId)?.mutedUntil ?? null;
-      const muted = isMutedAt(mutedUntil, now);
-      return { ...r, muted, mutedUntil: muted ? mutedUntil : null };
+      const timed = isMutedAt(mutedUntil, now);
+      // Muted by either path: the b27 on/off mute (row.muted, #305) or a timed mute (task 220).
+      return { ...r, muted: r.muted || timed, mutedUntil: timed ? mutedUntil : null };
     });
     return NextResponse.json({
       chats: list,
-      unreadTotal: list.reduce((s, r) => s + r.unread, 0),
+      // The tab total leaves muted chats out (WhatsApp does the same); each row keeps its own count.
+      unreadTotal: list.reduce((s, r) => s + (r.muted ? 0 : r.unread), 0),
       left: leftIds.map((id) => ({ groupId: id, name: name.get(id) || id })),
       streamError,
     });
