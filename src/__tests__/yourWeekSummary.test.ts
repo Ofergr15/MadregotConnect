@@ -71,6 +71,24 @@ describe('GET /api/cron/your-week — dry run, gated', () => {
     expect((await GET(new Request('http://x/api/cron/your-week'))).status).toBe(401);
   });
 
+  // Exposure review (#191): the reply lists opted-in athletes' ids and weekly numbers.
+  it('secret set: no bearer, a wrong bearer or a session cookie → 401, the db never touched', async () => {
+    process.env.CRON_SECRET = 's';
+    vi.doMock('@/lib/supabase/server', () => ({ createServerClient: () => { throw new Error('must not touch the db'); } }));
+    const { GET } = await import('@/app/api/cron/your-week/route');
+    const url = `http://x/api/cron/your-week?sunday=${SUNDAY}`;
+    for (const headers of [
+      {},
+      { authorization: 'Bearer wrong' },
+      { authorization: 's' },
+      { cookie: 'sb-access-token=staff-session' },
+    ] as Record<string, string>[]) {
+      const res = await GET(new Request(url, { headers }));
+      expect(res.status).toBe(401);
+      expect(await res.json()).toEqual({ error: 'Unauthorized' });
+    }
+  });
+
   it('only opted-in athletes, returns dryRun and never sends', async () => {
     process.env.CRON_SECRET = 's';
     const { createMemoryDb } = await import('./helpers/memory-db');
