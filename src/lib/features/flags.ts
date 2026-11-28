@@ -210,6 +210,11 @@ export const FEATURES = {
   native_strava_signin: { label: 'כניסה עם Strava (אפליקציה)', defaultEnabled: false },
   /** Native group chat (club group or academy pack) over api/group-chat/messages. */
   native_pack_chat: { label: 'צ׳אט קבוצה (אפליקציה)', defaultEnabled: false },
+  native_club_today: { label: 'היום במועדון ואירועים קרובים (אפליקציה)', defaultEnabled: false },
+  native_pack_standings: { label: 'טבלת הדבוקות (אפליקציה)', defaultEnabled: false },
+  native_race_history: { label: 'היסטוריית מרוצים בפרופיל (אפליקציה)', defaultEnabled: false },
+  native_plan_story: { label: 'סיפור המאמן ליום האימון (אפליקציה)', defaultEnabled: false },
+  native_mentions: { label: 'תיוג חברים עם @ (אפליקציה)', defaultEnabled: false },
   native_chat_mute: { label: 'השתקת צ׳אט קבוצה (אפליקציה)', defaultEnabled: false },
   native_chat_photos: { label: 'שליחת תמונות בצ׳אט קבוצה (אפליקציה)', defaultEnabled: false },
   /** Native redesigned share sheet (swipeable card, "what's on the card" switches). */
