@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
+import { fileRouteUrl } from '@/lib/storage/buckets';
 import { requireAthlete, requireSession, authError } from '@/lib/auth-session';
 import { FEED_SELECT, projectFeedItem } from '@/lib/feed/project';
 import { sanitizeMediaList, storedMediaEntry } from '@/lib/feed/media';
@@ -33,7 +34,7 @@ export async function POST(request: Request) {
     }
 
     const supabase = createServerClient();
-    const media = sanitizeMediaList(rawMedia, auth.user.athleteId).map((m) => storedMediaEntry(m, supabase.storage.from('feed-media').getPublicUrl(m.path).data.publicUrl));
+    const media = sanitizeMediaList(rawMedia, auth.user.athleteId).map((m) => storedMediaEntry(m, fileRouteUrl('feed-media', m.path)));
 
     if (!body && media.length === 0) {
       return NextResponse.json({ error: 'Add some text or a photo' }, { status: 400 });
