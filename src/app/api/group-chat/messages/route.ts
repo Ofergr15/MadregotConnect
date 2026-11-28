@@ -9,6 +9,7 @@ import {
   cleanClientId, cleanText, groupChatTag, groupChatUrl, mayDelete, mayEdit, mayEnter, pushRecipients,
 } from '@/lib/group-chat/logic';
 import { internalErrorBody } from '@/lib/api-error';
+import { mutedAmong } from '@/lib/group-chat/mutes';
 
 export const dynamic = 'force-dynamic';
 
@@ -76,7 +77,10 @@ export async function POST(request: Request) {
       db.from('athletes').select('name').eq('id', caller.athleteId).maybeSingle(),
       db.from('groups').select('name').eq('id', groupId).maybeSingle(),
     ]);
-    await Promise.all(pushRecipients(members, caller.athleteId).map(async (rid) => {
+    // b27: members who muted this chat get no push (fails open: a broken read pushes everyone).
+    const recipients = pushRecipients(members, caller.athleteId);
+    const muted = await mutedAmong(db, groupId, recipients);
+    await Promise.all(recipients.filter((rid) => !muted.has(rid)).map(async (rid) => {
       try {
         await notifyAthlete({
           athleteId: rid,
