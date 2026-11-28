@@ -93,10 +93,11 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
 }
 
 /** The caller's current row, with its writer (225); pre-migration without `source`. */
-async function readPrev(db: ReturnType<typeof createServerClient>, eventId: string, athleteId: string): Promise<{ distance_m: number; elapsed_sec?: number | null; at: string; source?: string | null } | null> {
+type PrevRow = { distance_m: number; elapsed_sec?: number | null; at: string; source?: string | null };
+async function readPrev(db: ReturnType<typeof createServerClient>, eventId: string, athleteId: string): Promise<PrevRow | null> {
   const q = (cols: string) => db.from('race_positions').select(cols).eq('event_id', eventId).eq('athlete_id', athleteId).maybeSingle();
   const first = await q('distance_m, elapsed_sec, at, source');
-  if (!first.error) return (first.data as any) ?? null;
+  if (!first.error) return (first.data as unknown as PrevRow | null) ?? null;
   if (!isMissingColumn(first.error, 'source')) return null;
-  return ((await q('distance_m, elapsed_sec, at')).data as any) ?? null;
+  return ((await q('distance_m, elapsed_sec, at')).data as unknown as PrevRow | null) ?? null;
 }
