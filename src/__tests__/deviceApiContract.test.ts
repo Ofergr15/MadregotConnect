@@ -229,6 +229,7 @@ describe('POST /api/device/token — rotation', () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(Object.keys(body).sort()).toEqual(['accessToken', 'accessTokenExpiresAt', 'refreshToken']);
+    expectIosContract('device.token', body);
     expect(body.refreshToken).toMatch(/^wrt1\./);
     expect(body.refreshToken).not.toBe(reg.refreshToken);
     const spent = tables.device_tokens.find((t) => t.token_hash === hashToken(reg.refreshToken))!;
@@ -493,7 +494,9 @@ describe('POST /api/device/revoke', () => {
   it('with the device\'s own access token → { revoked: true }; that device is dead afterwards', async () => {
     const reg = await registered();
     const res = await revoke.POST(post(undefined, reg.accessToken));
-    expect(await res.json()).toEqual({ revoked: true });
+    const body = await res.json();
+    expect(body).toEqual({ revoked: true });
+    expectIosContract('device.revoke', body);
     expect((await pending.GET(get(reg.accessToken))).status).toBe(401);
     expect(await (await token.POST(post({ refreshToken: reg.refreshToken }))).json()).toEqual({ error: 'refresh-revoked' });
   });
