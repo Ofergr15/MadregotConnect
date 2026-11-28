@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { mutedGroupsOf } from '@/lib/group-chat/mutes';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { getStreamServerClient, CHANNEL_TYPE } from '@/lib/stream/server';
@@ -20,7 +21,10 @@ export async function GET(request: Request) {
     if (denied) return denied;
     const db = createServerClient();
 
-    const { error, groups } = await visibleChatGroups(db, caller);
+    const [{ error, groups }, mutedGroups] = await Promise.all([
+      visibleChatGroups(db, caller),
+      mutedGroupsOf(db, caller.athleteId),
+    ]);
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
     const ids = groups.map((g) => g.id);
     const name = new Map(groups.map((g) => [g.id, g.name]));
@@ -28,6 +32,7 @@ export async function GET(request: Request) {
     const rows = new Map<string, ChatRow>(ids.map((id) => [id, {
       groupId: id, name: name.get(id) || id, channelId: groupChannelId(id),
       lastText: null, lastAuthorId: null, lastAuthorName: null, lastAt: null, unread: 0, lastReadByOthers: null,
+      muted: mutedGroups.has(id),
     }]));
 
     let streamError: string | null = null;
@@ -64,7 +69,8 @@ export async function GET(request: Request) {
     }
 
     const list = sortRows([...rows.values()]);
-    return NextResponse.json({ chats: list, unreadTotal: list.reduce((s, r) => s + r.unread, 0), streamError });
+    // The tab total leaves muted chats out (WhatsApp does the same); each row keeps its own count.
+    return NextResponse.json({ chats: list, unreadTotal: list.reduce((s, r) => s + (r.muted ? 0 : r.unread), 0), streamError });
   } catch (err: unknown) {
     console.error('GET /api/group-chat error:', err);
     return NextResponse.json(internalErrorBody(), { status: 500 });
