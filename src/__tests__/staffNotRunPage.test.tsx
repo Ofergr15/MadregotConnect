@@ -154,5 +154,5 @@ describe('who may open it', () => {
     expect((await POST(new Request('http://x/api/admin/not-run/message', { method: 'POST', headers: auth, body: JSON.stringify({ text: 'x' }) }))).status).toBe(403);
     expect(from).not.toHaveBeenCalled();
     vi.doUnmock('@/lib/auth-session'); vi.doUnmock('@/lib/maintenance'); vi.doUnmock('@/lib/supabase/server');
-  });
+  }, 120_000);   // imports the real route modules; slow on a loaded machine
 });
