@@ -59,6 +59,8 @@ export function visibleGroupIds(
 }
 
 export interface ChatRow {
+  /** b27: the caller muted this chat (migration 370; false while it's unapplied). */
+  muted?: boolean;
   groupId: string;
   name: string;
   channelId: string;
