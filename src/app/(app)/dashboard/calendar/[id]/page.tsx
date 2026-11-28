@@ -368,6 +368,14 @@ export default function EventDetailPage() {
             {t(live.button === 'live' ? 'watchLive' : 'liveResults')}
           </Link>
         )}
+        {live?.button && isStaff && (
+          <Link
+            href={`/dashboard/race-day/${encodeURIComponent(event.id)}`}
+            className="mt-2 flex min-h-[44px] w-full items-center justify-center rounded-xl border border-ink-300 text-[15px] font-bold text-ink-900 active:opacity-80"
+          >
+            {t('raceDayStatus')}
+          </Link>
+        )}
       </Card>
 
       {/* Time-trial leaderboard — race events only (hidden when there are no
