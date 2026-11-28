@@ -62,18 +62,21 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
           .eq('survey_id', id)
           .eq('athletes.status', 'active')
           .order('created_at');
-        // An anonymous poll (164): the members get the counts, never who — the ids are
-        // replaced, not only the names, since an id opens a profile. Staff still see names.
+        // An anonymous poll (164): everyone gets the counts, never who — the ids are
+        // replaced, not only the names, since an id opens a profile. Staff and the super
+        // user too (round 8, task 212: "never return voter names, for every caller").
+        // One stand-in per voter, so a multi-answer poll still counts people right.
         // Test accounts (migration 201): out of the counts and names for other members.
         const hiddenTest = hiddenTestAccountsFor(await testAccountIds(supabase), caller);
-        const hide = survey.anonymous === true && !caller.isStaff && !caller.isSuperUser;
-        let n = 0;
+        const hide = survey.anonymous === true;
+        const stand = new Map<string, string>();
+        const anonId = (id: string) => { if (!stand.has(id)) stand.set(id, `anon-${stand.size}`); return stand.get(id)!; };
         results = (survey.options_he as string[]).map((_, i) => ({
           optionIndex: i,
           people: (rows || [])
             .filter((r: any) => r.option_index === i && !hiddenTest.has(r.athletes.id))
             .map((r: any) => (hide
-              ? { id: r.athletes.id === athleteId ? athleteId : `anon-${n++}`, name: '' }
+              ? { id: r.athletes.id === athleteId ? athleteId : anonId(r.athletes.id as string), name: '' }
               : { id: r.athletes.id as string, name: (r.athletes.name as string) || '' })),
         }));
       }
