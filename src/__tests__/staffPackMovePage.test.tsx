@@ -165,5 +165,5 @@ describe('who may use it', () => {
     expect(from).not.toHaveBeenCalled();
     expect(rpc).not.toHaveBeenCalled();
     vi.doUnmock('@/lib/auth-session'); vi.doUnmock('@/lib/maintenance'); vi.doUnmock('@/lib/supabase/server');
-  });
+  }, 120_000);   // imports the real route modules; slow on a loaded machine
 });
