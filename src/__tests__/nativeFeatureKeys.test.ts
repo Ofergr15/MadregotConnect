@@ -31,6 +31,8 @@ const NATIVE_KEYS = [
   "gateway_v4",
   "native_benefits",
   "native_chat_group_edit",
+  "native_chat_mute",
+  "native_chat_photos",
   "native_club_stories",
   "native_club_updates",
   "native_core_perks",

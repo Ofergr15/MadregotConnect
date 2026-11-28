@@ -31,7 +31,8 @@ vi.mock('@/lib/supabase/server', () => ({
   }),
 }));
 const requireStaff = vi.fn(async () => null as Response | null);
-const staffCaller = vi.fn(async () => ({ denied: new Response(null, { status: 401 }) as Response | null, caller: { athleteId: null as string | null } }));
+type FakeCaller = { athleteId: string | null; role?: string; roles?: string[]; isSuperUser?: boolean; isStaff?: boolean };
+const staffCaller = vi.fn(async () => ({ denied: new Response(null, { status: 401 }) as Response | null, caller: { athleteId: null } as FakeCaller }));
 vi.mock('@/lib/auth/self-or-staff', () => ({ requireStaff: () => requireStaff(), requireStaffCaller: () => staffCaller() }));
 const runs = await import('@/lib/cron/runs');
 const { GET } = await import('@/app/api/admin/cron-runs/route');
@@ -61,7 +62,7 @@ describe('withCronRun', () => {
     expect(rows).toHaveLength(0);
   });
   it('a staff POST without the secret runs as the cron and is recorded as manual, with who', async () => {
-    staffCaller.mockResolvedValueOnce({ denied: null, caller: { athleteId: 'ath-7' } });
+    staffCaller.mockResolvedValueOnce({ denied: null, caller: { athleteId: 'ath-7', role: 'admin', isStaff: true } });
     let seen: string | null = null;
     const h = runs.withCronRun('badges', async (r: Request) => { seen = r.headers.get('authorization'); return Response.json({ awarded: 2 }); });
     const res = await h(new Request('http://x/api/cron/badges', { method: 'POST' }));
@@ -71,6 +72,52 @@ describe('withCronRun', () => {
     expect(rows[0]).toMatchObject({ name: 'badges', ok: true, counts: { awarded: 2, trigger: 'manual', staff_athlete_id: 'ath-7' } });
     expect(runs.isManualRun(rows[0].counts)).toBe(true);
   });
+  it('a manual run answers only { ok, name, runId, counts as numbers } — never names, emails or ids', async () => {
+    staffCaller.mockResolvedValueOnce({ denied: null, caller: { athleteId: 'ath-7', role: 'admin', isStaff: true } });
+    const cronReply = {
+      ok: true, synced: 3, failed: 1, dryRun: false, note: 'רץ',
+      results: [{ name: 'דנה כהן', email: 'dana@example.com', athleteId: 'a1b2c3d4-0000-4000-8000-000000000001', synced: 3 }],
+      byAthlete: { 'dana@example.com': 3 },
+      'דנה כהן': 5, 'a1b2c3d4-0000-4000-8000-000000000001': 7, 'dana@example.com': 9,
+    };
+    const h = runs.withCronRun('sync', async () => Response.json(cronReply));
+    const res = await h(new Request('http://x/api/cron/sync', { method: 'POST' }));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body).toEqual({ ok: true, name: 'sync', runId: 'r1', counts: { synced: 3, failed: 1, resultsCount: 1 } });
+    expect(JSON.stringify(body)).not.toMatch(/dana|דנה|a1b2c3d4|@/);
+    // The scheduler's call still gets the cron's full reply.
+    const sched = await h(req('Bearer s3cret'));
+    expect(await sched.json()).toEqual(cronReply);
+  });
+  it('a manual run keeps the cron status, and runId is null before 383', async () => {
+    missing = true;
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    staffCaller.mockResolvedValueOnce({ denied: null, caller: { athleteId: null, isSuperUser: true } });
+    const h = runs.withCronRun('sync', async () => Response.json({ error: 'Garmin down for dana@example.com', results: [] }, { status: 502 }));
+    const res = await h(new Request('http://x/api/cron/sync', { method: 'POST' }));
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({ ok: false, name: 'sync', runId: null, counts: { resultsCount: 0 } });
+  });
+  it('manual POST is admins / super user only: a coach or academy coach does not run the cron', async () => {
+    const h = runs.withCronRun('sync', async (r: Request) => (r.headers.get('authorization') === 'Bearer s3cret'
+      ? Response.json({ results: [{ name: 'דנה' }] }) : new Response(null, { status: 401 })));
+    for (const caller of [
+      { athleteId: 'c1', role: 'coach', isStaff: true },
+      { athleteId: 'c2', role: 'academy_coach', isStaff: true },
+      { athleteId: 'c3', role: 'academy_manager', roles: ['academy_manager', 'coach'], isStaff: true },
+    ]) {
+      staffCaller.mockResolvedValueOnce({ denied: null, caller });
+      expect((await h(new Request('http://x/api/cron/sync', { method: 'POST' }))).status).toBe(401);
+    }
+    expect(rows).toHaveLength(0);
+    // An extra admin role (migration 127) and the super user both pass.
+    staffCaller.mockResolvedValueOnce({ denied: null, caller: { athleteId: 'c4', role: 'coach', roles: ['coach', 'admin'], isStaff: true } });
+    expect((await h(new Request('http://x/api/cron/sync', { method: 'POST' }))).status).toBe(200);
+    staffCaller.mockResolvedValueOnce({ denied: null, caller: { athleteId: null, isSuperUser: true } });
+    expect((await h(new Request('http://x/api/cron/sync', { method: 'POST' }))).status).toBe(200);
+    expect(rows).toHaveLength(2);
+  });
   it('a scheduled run carries no manual mark', async () => {
     const h = runs.withCronRun('badges', async () => Response.json({ awarded: 1 }));
     await h(req('Bearer s3cret'));
@@ -78,7 +125,7 @@ describe('withCronRun', () => {
     expect(staffCaller).not.toHaveBeenCalled();
   });
   it('a staff GET (a link) or a non-staff POST is not a manual run: nothing recorded', async () => {
-    staffCaller.mockResolvedValue({ denied: null, caller: { athleteId: 'ath-7' } });
+    staffCaller.mockResolvedValue({ denied: null, caller: { athleteId: 'ath-7', role: 'admin', isStaff: true } });
     const h = runs.withCronRun('tick', async () => new Response(null, { status: 401 }));
     expect((await h(new Request('http://x/api/cron/tick'))).status).toBe(401);
     staffCaller.mockResolvedValue({ denied: new Response(null, { status: 403 }), caller: { athleteId: 'ath-1' } });

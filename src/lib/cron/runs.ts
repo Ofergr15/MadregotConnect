@@ -9,10 +9,16 @@
 // inside the counts jsonb so migration 383 stays as it is — because a manual run is usually a
 // reaction to a fault, which is exactly when the trail matters. POST only, so a link or an <img>
 // can't start a cron with a staff member's cookies.
+//
+// Exposure review (PR #236): a manual run is ADMIN-only (an admin role or the super user — not
+// every staff role), and the caller gets back only `{ ok, name, runId, counts }` with counts as
+// plain numbers (manualReply). The cron's own reply can carry athlete names, emails and ids
+// (sync's per-athlete `results`), and that stays with the scheduler.
 import { NextRequest } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { isMissingTable } from '@/lib/supabase/schema-drift';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
+import { hasRole } from '@/lib/auth/roles';
 
 export const CRON_RUNS_TABLE = 'cron_runs';
 export const KEEP_DAYS = 30;
@@ -58,12 +64,17 @@ export function isManualRun(counts: unknown): boolean {
   return !!counts && typeof counts === 'object' && (counts as { trigger?: unknown }).trigger === 'manual';
 }
 
-/** A signed-in staff POST without the secret → who it is; anything else → null (handler decides, nothing recorded). */
+/**
+ * A signed-in admin (admin role, primary or extra, or the super user) POST without the secret →
+ * who it is; anything else — a coach, an academy coach, a runner, a GET — → null (handler
+ * decides, nothing recorded).
+ */
 async function manualCaller(request: Request): Promise<ManualMark | null> {
   if (request.method !== 'POST' || !process.env.CRON_SECRET) return null;
   try {
     const { denied, caller } = await requireStaffCaller(request);
     if (denied) return null;
+    if (!caller.isSuperUser && !hasRole(caller, 'admin')) return null;
     return { trigger: 'manual', staff_athlete_id: caller.athleteId ?? null };
   } catch { return null; }
 }
@@ -73,6 +84,21 @@ function asCronRequest<R extends Request>(request: R): R {
   const headers = new Headers(request.headers);
   headers.set('authorization', `Bearer ${process.env.CRON_SECRET}`);
   return new NextRequest(request.url, { method: request.method, headers }) as unknown as R;
+}
+
+/** A key that is a counter's name, not data: no names (Hebrew), emails or ids (dashes, @, dots). */
+const COUNTER_KEY = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
+
+/** The numbers only — no booleans, strings or nested data — under counter-shaped keys. */
+export function numericCounts(body: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [k, v] of Object.entries(countsOf(body) ?? {})) if (typeof v === 'number' && COUNTER_KEY.test(k)) out[k] = v;
+  return out;
+}
+
+/** What a manual (admin) run answers instead of the cron's own reply. */
+export function manualReply(name: string, runId: string | null, res: Response, body: unknown): Response {
+  return Response.json({ ok: res.ok, name, runId, counts: numericCounts(body) }, { status: res.status });
 }
 
 async function finishRow(db: Db, id: string, name: string, patch: Record<string, unknown>): Promise<void> {
@@ -86,7 +112,8 @@ async function finishRow(db: Db, id: string, name: string, patch: Record<string,
 
 /**
  * Wrap a cron route handler: `export const GET = withCronRun('badges', run)`. The reply is
- * returned untouched; a thrown error is recorded and re-thrown.
+ * returned untouched to the scheduler; a manual (admin) run gets `manualReply` instead. A thrown
+ * error is recorded and re-thrown.
  */
 export function withCronRun<R extends Request, A extends unknown[]>(name: string, handler: (request: R, ...rest: A) => Promise<Response>) {
   return async (request: R, ...rest: A): Promise<Response> => {
@@ -101,11 +128,10 @@ export function withCronRun<R extends Request, A extends unknown[]>(name: string
     const mark = (c: Record<string, unknown> | null) => (manual ? { ...(c ?? {}), ...manual } : c);
     try {
       const res = await handler(request, ...rest);
-      if (id) {
-        const body = await res.clone().json().catch(() => null);
-        await finishRow(db, id, name, { ok: res.ok, http_status: res.status, counts: mark(countsOf(body)) });
-      }
-      return res;
+      const body = id || manual ? await res.clone().json().catch(() => null) : null;
+      if (id) await finishRow(db, id, name, { ok: res.ok, http_status: res.status, counts: mark(countsOf(body)) });
+      // A manual run never hands the cron's own reply (names, emails, ids) to the browser.
+      return manual ? manualReply(name, id, res, body) : res;
     } catch (err) {
       if (id) await finishRow(db, id, name, { ok: false, http_status: 500, error: errorText(err), counts: mark(null) });
       throw err;
