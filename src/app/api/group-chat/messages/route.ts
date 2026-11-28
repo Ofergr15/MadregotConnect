@@ -28,7 +28,7 @@ async function gate(caller: VerifiedCaller, groupId: string) {
   if (!members) return { error: NextResponse.json({ error: 'not found' }, { status: 404 }) };
   if (!mayEnter(caller, members)) return { error: NextResponse.json({ error: 'forbidden' }, { status: 403 }) };
   // Task 220: who left the chat is out of the room (and never re-added to Stream below);
-  // who muted it stays in, but is skipped by the push. Fails open while 370 is unapplied.
+  // who muted it stays in, but is skipped by the push. Fails open while 382 is unapplied.
   const { muted, left } = await chatExclusions(db, groupId, members);
   if (caller.athleteId && left.has(caller.athleteId)) {
     return { error: NextResponse.json({ error: 'left this chat', left: true }, { status: 403 }) };
@@ -66,6 +66,13 @@ export async function POST(request: Request) {
     const { channel } = await ensureGroupChannel(stream, db, groupId, members, caller.athleteId);
     const id = cleanClientId(body?.id);
     const quoted = cleanClientId(body?.quotedMessageId);
+    // The server client bypasses Stream's permissions, so a quote from another channel (a private
+    // academy thread, a pain report) would be copied into the group. Only this chat's messages.
+    if (body?.quotedMessageId != null && body.quotedMessageId !== '') {
+      if (!quoted || !(await messageIn(groupId, quoted)).message) {
+        return NextResponse.json({ error: 'quoted message not in this chat' }, { status: 400 });
+      }
+    }
     let sentId: string | null = id;
     try {
       const sent = await channel.sendMessage({
@@ -125,7 +132,9 @@ export async function PATCH(request: Request) {
     const { stream, message } = await messageIn(groupId, messageId);
     if (!message) return NextResponse.json({ error: 'not found' }, { status: 404 });
     if (!mayEdit(caller, message.user?.id)) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
-    await stream.updateMessage({ id: messageId, text } as Parameters<typeof stream.updateMessage>[0], caller.athleteId!);
+    if (message.type === 'deleted' || message.deleted_at) return NextResponse.json({ error: 'message deleted' }, { status: 409 });
+    // Partial: set text only. A full updateMessage({id,text}) wipes the quote and the attachments.
+    await stream.partialUpdateMessage(messageId, { set: { text } }, caller.athleteId!);
     return NextResponse.json({ ok: true });
   } catch (err: unknown) {
     console.error('PATCH /api/group-chat/messages error:', err);

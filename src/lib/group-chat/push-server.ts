@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { chatExclusions } from './settings';
+import { mutedAmong } from './mutes';
 import { planGroupChatPush, type ChatPushEntry, type ChatPushPlan } from './push-plan';
 import { groupChatMentionCopy, groupChatMessageCopy } from '@/lib/notifications/copy';
 import type { NotificationLocale } from '@/lib/notifications/locale';
@@ -28,10 +29,13 @@ export async function loadGroupChatPushPlan(
   db: SupabaseClient, p: { groupId: string; authorId: string; members: readonly string[]; text: string; muted?: ReadonlySet<string> },
 ): Promise<ChatPushPlan> {
   const others = p.members.filter((id) => id !== p.authorId);
-  const [muted, blockedAuthor] = await Promise.all([
+  const [timed, onOff, blockedAuthor] = await Promise.all([
     p.muted ? Promise.resolve(p.muted) : chatExclusions(db, p.groupId, others).then((x) => x.muted),
+    // The b27 on/off mute (#305, group_chat_mutes, fails open) counts as muted too.
+    mutedAmong(db, p.groupId, others),
     recipientsWhoBlockedAuthor(db, p.authorId, others),
   ]);
+  const muted = new Set([...timed, ...onOff]);
   return planGroupChatPush({ ...p, muted, blockedAuthor });
 }
 
