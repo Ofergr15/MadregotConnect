@@ -11,6 +11,7 @@ import {
   cleanClientId, cleanText, groupChatTag, groupChatUrl, mayDelete, mayEdit, mayEnter, pushRecipients,
 } from '@/lib/group-chat/logic';
 import { internalErrorBody } from '@/lib/api-error';
+import { mutedAmong } from '@/lib/group-chat/mutes';
 
 export const dynamic = 'force-dynamic';
 
@@ -83,7 +84,10 @@ export async function POST(request: Request) {
     // the plain message push, never both. One who blocked the author gets neither.
     const tagged = new Set(mentionedRoomMembers(text, caller.athleteId, members));
     const blockers = tagged.size ? await recipientsWhoBlocked(db, caller.athleteId, [...tagged]) : new Set<string>();
-    await Promise.all(pushRecipients(members, caller.athleteId).map(async (rid) => {
+    // b27: members who muted this chat get no push, a tag included (fails open: a broken read pushes everyone).
+    const recipients = pushRecipients(members, caller.athleteId);
+    const muted = await mutedAmong(db, groupId, recipients);
+    await Promise.all(recipients.filter((rid) => !muted.has(rid)).map(async (rid) => {
       try {
         if (tagged.has(rid)) {
           if (blockers.has(rid)) return;
