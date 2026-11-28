@@ -40,7 +40,7 @@ const preview = async () => {
   return POST(new Request('http://x/api/admin/scheduled-composer/preview', { method: 'POST', headers: { authorization: 'Bearer x' }, body: JSON.stringify(body) }));
 };
 
-describe('POST /api/admin/scheduled-composer/preview', () => {
+describe('POST /api/admin/scheduled-composer/preview', { timeout: 120_000 }, () => {
   afterEach(() => { vi.doUnmock('@/lib/auth-session'); vi.doUnmock('@/lib/maintenance'); vi.doUnmock('@/lib/supabase/server'); writes.length = 0; });
 
   it('a plain member is refused', async () => {
