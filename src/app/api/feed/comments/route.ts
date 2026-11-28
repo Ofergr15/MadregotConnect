@@ -16,7 +16,7 @@ export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
     const itemId = searchParams.get('itemId');
-    if (!itemId) return NextResponse.json({ error: 'itemId required' }, { status: 400 });
+    if (!itemId) return NextResponse.json({ error: 'itemId required', code: 'bad_request' }, { status: 400 });
 
     const supabase = createServerClient();
     // A test account's comment is hidden from other non-staff members (migration 201).
@@ -53,14 +53,14 @@ export async function POST(request: Request) {
     const itemId = payload?.itemId;
 
     if (!itemId || typeof itemId !== 'string') {
-      return NextResponse.json({ error: 'itemId required' }, { status: 400 });
+      return NextResponse.json({ error: 'itemId required', code: 'bad_request' }, { status: 400 });
     }
     const validation = validateCommentBody(payload?.body);
-    if (!validation.ok) return NextResponse.json({ error: validation.error }, { status: 400 });
+    if (!validation.ok) return NextResponse.json({ error: validation.error, code: 'bad_request' }, { status: 400 });
     const { body } = validation;
 
     const meta = await loadFeedItemMeta(itemId);
-    if (!meta) return NextResponse.json({ error: 'Feed item not found' }, { status: 404 });
+    if (!meta) return NextResponse.json({ error: 'Feed item not found', code: 'not_found' }, { status: 404 });
 
     const supabase = createServerClient();
     const { data, error } = await supabase
@@ -115,7 +115,7 @@ export async function DELETE(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');
-    if (!id) return NextResponse.json({ error: 'id required' }, { status: 400 });
+    if (!id) return NextResponse.json({ error: 'id required', code: 'bad_request' }, { status: 400 });
 
     const supabase = createServerClient();
     const { data: comment } = await supabase
@@ -125,10 +125,10 @@ export async function DELETE(request: Request) {
       .maybeSingle();
 
     if (!comment || comment.deleted_at) {
-      return NextResponse.json({ error: 'Comment not found' }, { status: 404 });
+      return NextResponse.json({ error: 'Comment not found', code: 'not_found' }, { status: 404 });
     }
     if (comment.athlete_id !== auth.user.athleteId && !auth.user.isStaff) {
-      return NextResponse.json({ error: 'Not allowed to delete this comment' }, { status: 403 });
+      return NextResponse.json({ error: 'Not allowed to delete this comment', code: 'forbidden' }, { status: 403 });
     }
 
     const { error } = await supabase

@@ -73,7 +73,7 @@ describe('GET /api/notifications/inbox', () => {
     caller = { athleteId: ME, isStaff: false, isSuperUser: false };
     const res = await inbox.GET(req(`/api/notifications/inbox?athleteId=${OTHER}`));
     expect(res.status).toBe(403);
-    expect(await res.json()).toEqual({ error: 'forbidden' });
+    expect(await res.json()).toEqual({ error: 'forbidden', code: 'forbidden' });
     caller = { athleteId: ME, isStaff: true, isSuperUser: false };
     answer = inboxDb([]);
     expect((await inbox.GET(req(`/api/notifications/inbox?athleteId=${OTHER}`))).status).toBe(200);
@@ -140,7 +140,7 @@ describe('GET /api/notifications/inbox', () => {
     answer = (q) => (q.table === 'athletes' ? { data: null, error: { message: 'boom' } } : { data: [], error: null });
     const res = await inbox.GET(req(`/api/notifications/inbox?athleteId=${ME}`));
     expect(res.status).toBe(500);
-    expect(await res.json()).toEqual({ error: 'boom', items: [], unread: 0 });
+    expect(await res.json()).toEqual({ error: 'Failed to load inbox', code: 'internal', items: [], unread: 0 });
   });
   it('is read-only: opening the inbox does not mark anything read (no update issued)', async () => {
     caller = { athleteId: ME, isStaff: false, isSuperUser: false };
@@ -158,7 +158,7 @@ describe('GET /api/notifications/unread', () => {
     caller = { athleteId: ME, isStaff: false, isSuperUser: false };
     const res = await unread.GET(req(`/api/notifications/unread?athleteId=${OTHER}`));
     expect(res.status).toBe(403);
-    expect(await res.json()).toEqual({ error: 'forbidden' });
+    expect(await res.json()).toEqual({ error: 'forbidden', code: 'forbidden' });
   });
   it('missing / non-UUID athleteId → 200 { count: 0 }', async () => {
     expect(await (await unread.GET(new Request('http://x/api/notifications/unread'))).json()).toEqual({ count: 0 });

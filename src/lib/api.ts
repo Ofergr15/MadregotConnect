@@ -6,6 +6,7 @@ import { bearerHeaders, invalidateBearerToken } from '@/lib/auth/bearer-headers'
 import { trySilentReauth } from '@/lib/auth/silent-reauth';
 import { getSupabase } from '@/lib/supabase/client';
 import { withTimeout } from '@/lib/with-timeout';
+import { errorCodeOfResponse } from '@/lib/api-error';
 
 // The app's OLD auth convention was an `x-user-email` header, read from the
 // coach/athlete email in localStorage. It was forgeable — just a string the
@@ -106,8 +107,11 @@ async function fetchJson<T>(url: string): Promise<T> {
   }
 
   if (!res.ok) {
-    const err = new Error(`Request failed: ${res.status}`) as Error & { status?: number };
+    // `code` is the stable thing a screen may switch on (docs/api-errors.md): the body's
+    // own code, or the generic one for the status when the route sends none.
+    const err = new Error(`Request failed: ${res.status}`) as Error & { status?: number; code?: string };
     err.status = res.status;
+    err.code = await errorCodeOfResponse(res);
     throw err;
   }
   return res.json();

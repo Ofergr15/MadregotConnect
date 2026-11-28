@@ -43,13 +43,13 @@ async function deleteSubscription(clientId: string, clientSecret: string, id: nu
 export async function POST(request: Request) {
   const auth = await requireSession(request);
   if (!auth.ok) return authError(auth);
-  if (!auth.user.isStaff) return NextResponse.json({ error: 'Staff access required' }, { status: 403 });
+  if (!auth.user.isStaff) return NextResponse.json({ error: 'Staff access required', code: 'forbidden' }, { status: 403 });
 
   const clientId = process.env.STRAVA_CLIENT_ID;
   const clientSecret = process.env.STRAVA_CLIENT_SECRET;
   const verifyToken = process.env.STRAVA_WEBHOOK_VERIFY_TOKEN;
   if (!clientId || !clientSecret || !verifyToken) {
-    return NextResponse.json({ error: 'Missing STRAVA_CLIENT_ID / STRAVA_CLIENT_SECRET / STRAVA_WEBHOOK_VERIFY_TOKEN' }, { status: 500 });
+    return NextResponse.json({ error: 'Missing STRAVA_CLIENT_ID / STRAVA_CLIENT_SECRET / STRAVA_WEBHOOK_VERIFY_TOKEN', code: 'internal' }, { status: 500 });
   }
 
   try {
@@ -93,7 +93,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ subscription: data, removed, callbackUrl: want });
   } catch (error) {
     console.error('Strava webhook subscribe failed:', error);
-    return NextResponse.json({ error: 'Subscription request failed' }, { status: 500 });
+    return NextResponse.json({ error: 'Subscription request failed', code: 'internal' }, { status: 500 });
   }
 }
 
@@ -114,12 +114,12 @@ export async function POST(request: Request) {
 export async function GET(request: Request) {
   const auth = await requireSession(request);
   if (!auth.ok) return authError(auth);
-  if (!auth.user.isStaff) return NextResponse.json({ error: 'Staff access required' }, { status: 403 });
+  if (!auth.user.isStaff) return NextResponse.json({ error: 'Staff access required', code: 'forbidden' }, { status: 403 });
 
   const clientId = process.env.STRAVA_CLIENT_ID;
   const clientSecret = process.env.STRAVA_CLIENT_SECRET;
   if (!clientId || !clientSecret) {
-    return NextResponse.json({ error: 'Missing STRAVA_CLIENT_ID / STRAVA_CLIENT_SECRET' }, { status: 500 });
+    return NextResponse.json({ error: 'Missing STRAVA_CLIENT_ID / STRAVA_CLIENT_SECRET', code: 'internal' }, { status: 500 });
   }
 
   try {
@@ -140,7 +140,7 @@ export async function GET(request: Request) {
     });
   } catch (error) {
     console.error('Strava webhook subscription lookup failed:', error);
-    return NextResponse.json({ error: 'Lookup failed' }, { status: 500 });
+    return NextResponse.json({ error: 'Lookup failed', code: 'internal' }, { status: 500 });
   }
 }
 
@@ -154,12 +154,12 @@ export async function GET(request: Request) {
 export async function DELETE(request: Request) {
   const auth = await requireSession(request);
   if (!auth.ok) return authError(auth);
-  if (!auth.user.isStaff) return NextResponse.json({ error: 'Staff access required' }, { status: 403 });
+  if (!auth.user.isStaff) return NextResponse.json({ error: 'Staff access required', code: 'forbidden' }, { status: 403 });
 
   const clientId = process.env.STRAVA_CLIENT_ID;
   const clientSecret = process.env.STRAVA_CLIENT_SECRET;
   if (!clientId || !clientSecret) {
-    return NextResponse.json({ error: 'Missing STRAVA_CLIENT_ID / STRAVA_CLIENT_SECRET' }, { status: 500 });
+    return NextResponse.json({ error: 'Missing STRAVA_CLIENT_ID / STRAVA_CLIENT_SECRET', code: 'internal' }, { status: 500 });
   }
 
   try {
@@ -171,6 +171,6 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ removed, remaining: existing.length - removed.length });
   } catch (error) {
     console.error('Strava webhook unsubscribe failed:', error);
-    return NextResponse.json({ error: 'Unsubscribe failed' }, { status: 500 });
+    return NextResponse.json({ error: 'Unsubscribe failed', code: 'internal' }, { status: 500 });
   }
 }

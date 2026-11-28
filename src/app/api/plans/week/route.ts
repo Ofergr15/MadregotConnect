@@ -39,7 +39,7 @@ export async function GET(req: NextRequest) {
 
     const weekStart = req.nextUrl.searchParams.get('weekStart');
     if (!weekStart || !/^\d{4}-\d{2}-\d{2}$/.test(weekStart)) {
-      return NextResponse.json({ error: 'weekStart (YYYY-MM-DD) is required' }, { status: 400 });
+      return NextResponse.json({ error: 'weekStart (YYYY-MM-DD) is required', code: 'bad_request' }, { status: 400 });
     }
 
     const supabase = createServerClient({ revalidateSeconds: 300, cacheTags: [WEEKLY_PLANS_TAG] });
@@ -109,6 +109,6 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ hasPlan: true, hasClubPlan: true, weekStart, publishedAt: plan.status === 'pushed' ? plan.created_at : null, lane, ownPlan: !!plan.athlete_id, ...breakdown });
   } catch (error) {
     console.error('Plan week error:', error);
-    return NextResponse.json({ error: 'Failed to fetch week plan' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to fetch week plan', code: 'internal' }, { status: 500 });
   }
 }

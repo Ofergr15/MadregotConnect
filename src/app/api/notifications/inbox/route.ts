@@ -140,7 +140,7 @@ export async function GET(request: Request) {
     const { denied, caller } = await resolveVerifiedCaller(request);
     if (denied) return denied;
     if (!mayActFor(caller, athleteId)) {
-      return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+      return NextResponse.json({ error: 'forbidden', code: 'forbidden' }, { status: 403 });
     }
 
     const supabase = createServerClient();
@@ -222,6 +222,8 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ items, unread: items.filter((i) => i.unread).length });
   } catch (err: unknown) {
-    return NextResponse.json({ error: (err as Error).message, items: [], unread: 0 }, { status: 500 });
+    // The raw error goes to the log, never the body (docs/api-errors.md).
+    console.error('Inbox load error:', err);
+    return NextResponse.json({ error: 'Failed to load inbox', code: 'internal', items: [], unread: 0 }, { status: 500 });
   }
 }

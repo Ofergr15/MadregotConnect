@@ -51,18 +51,18 @@ export async function POST(request: Request) {
   try {
     const body = await request.json().catch(() => ({}));
     const meetupId = typeof body.meetupId === 'string' ? body.meetupId.trim() : '';
-    if (!meetupId) return NextResponse.json({ error: 'meetupId is required' }, { status: 400 });
+    if (!meetupId) return NextResponse.json({ error: 'meetupId is required', code: 'bad_request' }, { status: 400 });
     const me = auth.user.athleteId;
     const db = createServerClient();
     const { meetup, reqs, invites } = await loadRun(db, meetupId);
-    if (!meetup) return NextResponse.json({ error: 'No such meetup' }, { status: 404 });
+    if (!meetup) return NextResponse.json({ error: 'No such meetup', code: 'not_found' }, { status: 404 });
     const ros = await rosterFull(db);
     const f = factsFor(meetup, reqs, invites, me);
-    if (!visibleTo(meetup, f, { id: me, groupId: ros.groupOf.get(me) ?? null }, ros.groupOf.get(meetup.host_athlete_id))) return NextResponse.json({ error: 'No such meetup' }, { status: 404 });
+    if (!visibleTo(meetup, f, { id: me, groupId: ros.groupOf.get(me) ?? null }, ros.groupOf.get(meetup.host_athlete_id))) return NextResponse.json({ error: 'No such meetup', code: 'not_found' }, { status: 404 });
     if (!isUpcomingMeetup({ date: meetup.date, status: meetup.status }, israelToday())) {
-      return NextResponse.json({ error: 'This run is no longer open' }, { status: 409 });
+      return NextResponse.json({ error: 'This run is no longer open', code: 'conflict' }, { status: 409 });
     }
-    if (meetup.host_athlete_id === me) return NextResponse.json({ error: 'You are the host' }, { status: 400 });
+    if (meetup.host_athlete_id === me) return NextResponse.json({ error: 'You are the host', code: 'bad_request' }, { status: 400 });
     // Idempotent: already in (or already asked / queued) → same answer, no second push.
     if (f.myStatus === 'accepted' || f.myStatus === 'pending' || f.myStatus === 'waitlist') return NextResponse.json({ status: f.myStatus });
     // A host's "no" is not reopened by asking again.
@@ -100,7 +100,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ status });
   } catch (err: unknown) {
     console.error('Meetup request error:', err);
-    return NextResponse.json({ error: 'Failed to send request' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to send request', code: 'internal' }, { status: 500 });
   }
 }
 
@@ -111,7 +111,7 @@ export async function DELETE(request: Request) {
   if (!auth.ok) return authError(auth);
   try {
     const meetupId = (new URL(request.url).searchParams.get('meetupId') || '').trim();
-    if (!meetupId) return NextResponse.json({ error: 'meetupId is required' }, { status: 400 });
+    if (!meetupId) return NextResponse.json({ error: 'meetupId is required', code: 'bad_request' }, { status: 400 });
     const db = createServerClient();
     const me = auth.user.athleteId;
     let { error } = await db.from('run_meetup_requests').update({ status: 'left' }).eq('meetup_id', meetupId).eq('athlete_id', me);
@@ -136,7 +136,7 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ status: null });
   } catch (err: unknown) {
     console.error('Meetup request withdraw error:', err);
-    return NextResponse.json({ error: 'Failed to withdraw request' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to withdraw request', code: 'internal' }, { status: 500 });
   }
 }
 
@@ -152,17 +152,17 @@ export async function PATCH(request: Request) {
     const athleteIdIn = typeof body.athleteId === 'string' ? body.athleteId.trim() : '';
     const status = body.status === 'accepted' || body.status === 'declined' ? body.status : null;
     if ((!requestId && !(meetupIdIn && athleteIdIn)) || !status) {
-      return NextResponse.json({ error: 'requestId (or meetupId + athleteId) and a valid status are required' }, { status: 400 });
+      return NextResponse.json({ error: 'requestId (or meetupId + athleteId) and a valid status are required', code: 'bad_request' }, { status: 400 });
     }
     const db = createServerClient();
     let q = db.from('run_meetup_requests').select('id, athlete_id, meetup_id');
     q = requestId ? q.eq('id', requestId) : q.eq('meetup_id', meetupIdIn).eq('athlete_id', athleteIdIn);
     const { data: reqRow, error: reqError } = await q.maybeSingle();
     if (reqError) throw reqError;
-    if (!reqRow) return NextResponse.json({ error: 'No such request' }, { status: 404 });
+    if (!reqRow) return NextResponse.json({ error: 'No such request', code: 'not_found' }, { status: 404 });
     const { data: meetup } = await db.from('run_meetups').select('*').eq('id', reqRow.meetup_id).maybeSingle();
     const m = meetup as MeetupRow | null;
-    if (!m || m.host_athlete_id !== auth.user.athleteId) return NextResponse.json({ error: 'Not your meetup' }, { status: 403 });
+    if (!m || m.host_athlete_id !== auth.user.athleteId) return NextResponse.json({ error: 'Not your meetup', code: 'forbidden' }, { status: 403 });
 
     const { error } = await db.from('run_meetup_requests').update({ status }).eq('id', reqRow.id);
     if (error) throw error;
@@ -183,6 +183,6 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ status: final });
   } catch (err: unknown) {
     console.error('Meetup answer error:', err);
-    return NextResponse.json({ error: 'Failed to answer request' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to answer request', code: 'internal' }, { status: 500 });
   }
 }

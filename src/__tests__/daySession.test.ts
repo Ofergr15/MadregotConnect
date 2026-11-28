@@ -256,7 +256,7 @@ describe('/api/day-session while the flag is off', () => {
     server.readDaySession.mockResolvedValue({ setup: false, session: null });
     const res = await PUT(put(BODY));
     expect(res.status).toBe(503);
-    expect(await res.json()).toEqual({ error: 'not_set_up' });
+    expect(await res.json()).toEqual({ error: 'not_set_up', code: 'migration_pending' });
     expect(server.sendDaySessionPush).not.toHaveBeenCalled();
   });
 

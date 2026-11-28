@@ -36,14 +36,14 @@ export async function GET(request: Request) {
   const date = params.get('date');
   try {
     if (params.get('list') === '1') {
-      if (!mayEditDaySession(auth.user)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+      if (!mayEditDaySession(auth.user)) return NextResponse.json({ error: 'Forbidden', code: 'forbidden' }, { status: 403 });
       const { setup, sessions } = await readFromToday();
       const counts = await Promise.all(sessions.map((s) => watchHolders(s.date).then((h) => h.length).catch(() => 0)));
       return NextResponse.json({ setup, sessions, watches: Object.fromEntries(sessions.map((s, i) => [s.date, counts[i]])) });
     }
     if (date !== null) {
-      if (!mayEditDaySession(auth.user)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-      if (!DATE.test(date)) return NextResponse.json({ error: 'date must be YYYY-MM-DD' }, { status: 400 });
+      if (!mayEditDaySession(auth.user)) return NextResponse.json({ error: 'Forbidden', code: 'forbidden' }, { status: 403 });
+      if (!DATE.test(date)) return NextResponse.json({ error: 'date must be YYYY-MM-DD', code: 'bad_request' }, { status: 400 });
       return NextResponse.json(await readDaySession(date));
     }
     if (!maySeeDaySession(auth.user)) return NextResponse.json({ setup: true, sessions: [] });
@@ -56,24 +56,24 @@ export async function GET(request: Request) {
     });
   } catch (err) {
     console.error('[day-session] GET failed:', err);
-    return NextResponse.json({ error: 'Failed to read' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to read', code: 'internal' }, { status: 500 });
   }
 }
 
 export async function PUT(request: Request) {
   const auth = await requireSession(request);
   if (!auth.ok) return authError(auth);
-  if (!mayEditDaySession(auth.user)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-  if (auth.user.viewingAsBy) return NextResponse.json({ error: 'Not while viewing as somebody' }, { status: 403 });
+  if (!mayEditDaySession(auth.user)) return NextResponse.json({ error: 'Forbidden', code: 'forbidden' }, { status: 403 });
+  if (auth.user.viewingAsBy) return NextResponse.json({ error: 'Not while viewing as somebody', code: 'forbidden' }, { status: 403 });
 
   const input = readInput(await request.json().catch(() => null));
-  if (typeof input === 'string') return NextResponse.json({ error: input }, { status: 400 });
+  if (typeof input === 'string') return NextResponse.json({ error: input, code: 'bad_request' }, { status: 400 });
   const { steps, title } = resolveWorkout(input);
-  if (!steps.length) return NextResponse.json({ error: 'workout not understood' }, { status: 400 });
+  if (!steps.length) return NextResponse.json({ error: 'workout not understood', code: 'bad_request' }, { status: 400 });
 
   try {
     const existing = await readDaySession(input.date);
-    if (!existing.setup) return NextResponse.json({ error: 'not_set_up' }, { status: 503 });
+    if (!existing.setup) return NextResponse.json({ error: 'not_set_up', code: 'migration_pending' }, { status: 503 });
     const me = auth.user.athleteId;
     const saved = await saveDaySession({
       session_date: input.date,
@@ -93,7 +93,7 @@ export async function PUT(request: Request) {
       updated_by: me,
       ...(existing.session ? {} : { created_by: me }),
     });
-    if (!saved) return NextResponse.json({ error: 'not_set_up' }, { status: 503 });
+    if (!saved) return NextResponse.json({ error: 'not_set_up', code: 'migration_pending' }, { status: 503 });
 
     // Best-effort: the session is saved whatever the push does.
     let notified = false;
@@ -109,26 +109,26 @@ export async function PUT(request: Request) {
     return NextResponse.json({ session: saved, notified });
   } catch (err) {
     console.error('[day-session] PUT failed:', err);
-    return NextResponse.json({ error: 'Failed to save' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to save', code: 'internal' }, { status: 500 });
   }
 }
 
 export async function DELETE(request: Request) {
   const auth = await requireSession(request);
   if (!auth.ok) return authError(auth);
-  if (!mayEditDaySession(auth.user)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-  if (auth.user.viewingAsBy) return NextResponse.json({ error: 'Not while viewing as somebody' }, { status: 403 });
+  if (!mayEditDaySession(auth.user)) return NextResponse.json({ error: 'Forbidden', code: 'forbidden' }, { status: 403 });
+  if (auth.user.viewingAsBy) return NextResponse.json({ error: 'Not while viewing as somebody', code: 'forbidden' }, { status: 403 });
   const date = new URL(request.url).searchParams.get('date') || '';
-  if (!DATE.test(date)) return NextResponse.json({ error: 'date must be YYYY-MM-DD' }, { status: 400 });
+  if (!DATE.test(date)) return NextResponse.json({ error: 'date must be YYYY-MM-DD', code: 'bad_request' }, { status: 400 });
   try {
     // The watches come off first, from the screen (api/day-session/remove): one runner at a
     // time, each removal checked back with Garmin and shown. This only drops the row.
     const deleted = await deleteDaySession(date);
-    if (deleted === null) return NextResponse.json({ error: 'not_set_up' }, { status: 503 });
-    if (!deleted) return NextResponse.json({ error: 'no session for that date' }, { status: 404 });
+    if (deleted === null) return NextResponse.json({ error: 'not_set_up', code: 'migration_pending' }, { status: 503 });
+    if (!deleted) return NextResponse.json({ error: 'no session for that date', code: 'not_found' }, { status: 404 });
     return NextResponse.json({ deleted: true });
   } catch (err) {
     console.error('[day-session] DELETE failed:', err);
-    return NextResponse.json({ error: 'Failed to delete' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to delete', code: 'internal' }, { status: 500 });
   }
 }

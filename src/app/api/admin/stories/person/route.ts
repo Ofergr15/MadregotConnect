@@ -35,10 +35,10 @@ export async function GET(request: Request) {
   const { denied } = await requireStoryAdmin(request);
   if (denied) return denied;
   const key = readKey(new URL(request.url).searchParams);
-  if (!key) return NextResponse.json({ error: 'bad key' }, { status: 400 });
+  if (!key) return NextResponse.json({ error: 'bad key', code: 'bad_request' }, { status: 400 });
   const db = createServerClient();
   const settings = await readStorySettings(key.feature, { db: db as never });
-  if (!settings) return NextResponse.json({ error: 'not ready' }, { status: 409 });
+  if (!settings) return NextResponse.json({ error: 'not ready', code: 'conflict' }, { status: 409 });
   const today = israelToday();
   const inst = await readInstance(db, key.athleteId, key.feature, key.period);
   const { data: a } = await db.from('athletes').select('name, avatar_url').eq('id', key.athleteId).maybeSingle();
@@ -86,10 +86,10 @@ export async function PATCH(request: Request) {
   if (denied) return denied;
   const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
   const key = readKey(body);
-  if (!key) return NextResponse.json({ error: 'bad key' }, { status: 400 });
+  if (!key) return NextResponse.json({ error: 'bad key', code: 'bad_request' }, { status: 400 });
   const db = createServerClient();
   const settings = await readStorySettings(key.feature, { db: db as never });
-  if (!settings) return NextResponse.json({ error: 'not ready' }, { status: 409 });
+  if (!settings) return NextResponse.json({ error: 'not ready', code: 'conflict' }, { status: 409 });
   const now = new Date();
   const inst = await readInstance(db, key.athleteId, key.feature, key.period);
   let raw: Record<string, unknown> = {};
@@ -98,19 +98,19 @@ export async function PATCH(request: Request) {
   const publishNow = action === 'publish_now';
   if (publishNow) {
     // Only on the day itself, and only while the feature is really on for people.
-    if (key.feature !== 'birthday' || key.period !== israelToday(now)) return NextResponse.json({ error: 'publish_now is for today only' }, { status: 400 });
-    if (settings.state !== 'testers' && settings.state !== 'all') return NextResponse.json({ error: 'feature off' }, { status: 409 });
+    if (key.feature !== 'birthday' || key.period !== israelToday(now)) return NextResponse.json({ error: 'publish_now is for today only', code: 'bad_request' }, { status: 400 });
+    if (settings.state !== 'testers' && settings.state !== 'all') return NextResponse.json({ error: 'feature off', code: 'conflict' }, { status: 409 });
     raw = { ...raw, publish_at: now.toISOString() };
   } else if (action) {
-    if (!['plus_day', 'postpone', 'skip_year', 'unskip'].includes(action)) return NextResponse.json({ error: 'bad action' }, { status: 400 });
+    if (!['plus_day', 'postpone', 'skip_year', 'unskip'].includes(action)) return NextResponse.json({ error: 'bad action', code: 'bad_request' }, { status: 400 });
     raw = { ...raw, ...quickAction(action as 'plus_day', effectiveFor(settings, key.period, inst), now) };
   }
   // The undo snackbar restores what was there, even a publish time that has since passed.
   const v = validateOverrides(raw, now, { allowPast: body.undo === true });
-  if (!v.ok) return NextResponse.json({ error: v.error }, { status: 400 });
-  if (Object.keys(v.value).length === 0) return NextResponse.json({ error: 'nothing to change' }, { status: 400 });
+  if (!v.ok) return NextResponse.json({ error: v.error, code: 'bad_request' }, { status: 400 });
+  if (Object.keys(v.value).length === 0) return NextResponse.json({ error: 'nothing to change', code: 'bad_request' }, { status: 400 });
   const ok = await writeOverrides(db, key.athleteId, key.feature, key.period, v.value, caller.athleteId);
-  if (!ok) return NextResponse.json({ error: 'save failed (migration 157?)' }, { status: 500 });
+  if (!ok) return NextResponse.json({ error: 'save failed (migration 157?)', code: 'internal' }, { status: 500 });
   // The post / circle now; publishBirthdayPosts applies the gate and this person's choices.
   const posted = publishNow ? await publishBirthdayPosts(db, key.period, now, { athleteId: key.athleteId }) : 0;
   return NextResponse.json({ ok: true, previous: pick(inst), saved: v.value, posted, ...(ok === 'needs_162' ? { warning: 'migration 162' } : {}) });
@@ -120,9 +120,9 @@ export async function DELETE(request: Request) {
   const { denied, caller } = await requireStoryAdmin(request);
   if (denied) return denied;
   const key = readKey(new URL(request.url).searchParams);
-  if (!key) return NextResponse.json({ error: 'bad key' }, { status: 400 });
+  if (!key) return NextResponse.json({ error: 'bad key', code: 'bad_request' }, { status: 400 });
   const db = createServerClient();
   const inst = await readInstance(db, key.athleteId, key.feature, key.period);
   const ok = await resetOverrides(db, key.athleteId, key.feature, key.period, caller.athleteId);
-  return ok ? NextResponse.json({ ok: true, previous: pick(inst) }) : NextResponse.json({ error: 'reset failed' }, { status: 500 });
+  return ok ? NextResponse.json({ ok: true, previous: pick(inst) }) : NextResponse.json({ error: 'reset failed', code: 'internal' }, { status: 500 });
 }

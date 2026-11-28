@@ -43,7 +43,7 @@ export async function GET(request: Request, { params }: Params) {
   const viewerId = auth.ok ? auth.user.athleteId : null;
   const got = await load(id, viewerId);
   // Outside the run's audience it doesn't exist for you — the same answer as a wrong id.
-  if (!got || !got.visible) return NextResponse.json({ error: 'No such run' }, { status: 404 });
+  if (!got || !got.visible) return NextResponse.json({ error: 'No such run', code: 'not_found' }, { status: 404 });
   let messages: unknown[] = [];
   if (got.insider) {
     const { data: msgs, error } = await got.db.from('run_meetup_messages').select('*').eq('meetup_id', id).order('created_at');
@@ -69,10 +69,10 @@ export async function POST(request: Request, { params }: Params) {
   const { id } = await params;
   const { body } = (await request.json().catch(() => ({}))) as { body?: unknown };
   const text = typeof body === 'string' ? body.trim().slice(0, MAX_MESSAGE) : '';
-  if (!text) return NextResponse.json({ error: 'body required' }, { status: 400 });
+  if (!text) return NextResponse.json({ error: 'body required', code: 'bad_request' }, { status: 400 });
   const got = await load(id, auth.user.athleteId);
-  if (!got || !got.visible) return NextResponse.json({ error: 'No such run' }, { status: 404 });
-  if (!got.insider) return NextResponse.json({ error: 'Join the run to write' }, { status: 403 });
+  if (!got || !got.visible) return NextResponse.json({ error: 'No such run', code: 'not_found' }, { status: 404 });
+  if (!got.insider) return NextResponse.json({ error: 'Join the run to write', code: 'forbidden' }, { status: 403 });
   const { error } = await got.db.from('run_meetup_messages').insert({ meetup_id: id, athlete_id: auth.user.athleteId, body: text });
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   if (got.m.host_athlete_id !== auth.user.athleteId) {
@@ -99,9 +99,9 @@ export async function PATCH(request: Request, { params }: Params) {
   const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
   try {
     const got = await load(id, hostId);
-    if (!got) return NextResponse.json({ error: 'No such run' }, { status: 404 });
-    if (got.m.host_athlete_id !== hostId) return NextResponse.json({ error: 'Not your meetup' }, { status: 403 });
-    if (got.m.status === 'cancelled') return NextResponse.json({ error: 'This run is cancelled' }, { status: 409 });
+    if (!got) return NextResponse.json({ error: 'No such run', code: 'not_found' }, { status: 404 });
+    if (got.m.host_athlete_id !== hostId) return NextResponse.json({ error: 'Not your meetup', code: 'forbidden' }, { status: 403 });
+    if (got.m.status === 'cancelled') return NextResponse.json({ error: 'This run is cancelled', code: 'conflict' }, { status: 409 });
     const { db, m } = got;
 
     if (body.cancel === true) {
@@ -110,10 +110,10 @@ export async function PATCH(request: Request, { params }: Params) {
 
     if (typeof body.transferTo === 'string') {
       const to = body.transferTo;
-      if (!got.f.joinedIds.includes(to)) return NextResponse.json({ error: 'Only someone who joined can host' }, { status: 400 });
+      if (!got.f.joinedIds.includes(to)) return NextResponse.json({ error: 'Only someone who joined can host', code: 'bad_request' }, { status: 400 });
       const { data, error } = await db.from('run_meetups').update({ host_athlete_id: to }).eq('id', id).eq('host_athlete_id', hostId).select('id');
       if (error) throw error;
-      if (!data?.length) return NextResponse.json({ error: 'Not your meetup' }, { status: 403 });
+      if (!data?.length) return NextResponse.json({ error: 'Not your meetup', code: 'forbidden' }, { status: 403 });
       // The old host is now a joiner (still going, still sees the exact spot).
       await db.from('run_meetup_requests').upsert({ meetup_id: id, athlete_id: hostId, status: 'accepted' }, { onConflict: 'meetup_id,athlete_id' });
       return NextResponse.json({ ok: true, hostId: to });
@@ -122,7 +122,7 @@ export async function PATCH(request: Request, { params }: Params) {
     const patch: Record<string, unknown> = {};
     let timeChange: { from: string; to: string } | null = null;
     if (typeof body.startTime === 'string') {
-      if (!TIME_RE.test(body.startTime.trim())) return NextResponse.json({ error: 'invalid', field: 'startTime' }, { status: 400 });
+      if (!TIME_RE.test(body.startTime.trim())) return NextResponse.json({ error: 'invalid', field: 'startTime', code: 'bad_request' }, { status: 400 });
       const t = body.startTime.trim().padStart(5, '0');
       if (t !== m.start_time) {
         timeChange = { from: m.start_time, to: t };
@@ -135,7 +135,7 @@ export async function PATCH(request: Request, { params }: Params) {
       if (spot) Object.assign(patch, { spot_id: spot.id, location: spot.name, lat: spot.lat, lng: spot.lng, area_label: spot.areaLabel, area_lat: spot.areaLat, area_lng: spot.areaLng });
       else {
         const lat = body.lat as number, lng = body.lng as number;
-        if (!(lat > 29 && lat < 34 && lng > 34 && lng < 36)) return NextResponse.json({ error: 'invalid', field: 'location' }, { status: 400 });
+        if (!(lat > 29 && lat < 34 && lng > 34 && lng < 36)) return NextResponse.json({ error: 'invalid', field: 'location', code: 'bad_request' }, { status: 400 });
         const name = typeof body.location === 'string' && body.location.trim() ? body.location.trim().slice(0, 80) : m.location;
         const near = spots.find((s) => distanceM(s, { lat, lng }) < 2000);
         const j = jitterArea(lat, lng, crypto.randomUUID());
@@ -162,6 +162,6 @@ export async function PATCH(request: Request, { params }: Params) {
     return NextResponse.json({ ok: true, changed: true });
   } catch (err: unknown) {
     console.error('Meetup edit error:', err);
-    return NextResponse.json({ error: 'Failed to edit meetup' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to edit meetup', code: 'internal' }, { status: 500 });
   }
 }

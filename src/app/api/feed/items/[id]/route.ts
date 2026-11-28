@@ -53,11 +53,11 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 
     const { data, error } = await query.maybeSingle();
     if (error) throw error;
-    if (!data) return NextResponse.json({ error: 'Feed item not found' }, { status: 404 });
+    if (!data) return NextResponse.json({ error: 'Feed item not found', code: 'not_found' }, { status: 404 });
     // Same rule as the feed: a pending runner's post reads as not there (#77).
     const author = (data as { author_athlete_id?: string | null }).author_athlete_id;
     if (author && (await hiddenFromCaller(supabase, auth.user, author))) {
-      return NextResponse.json({ error: 'Feed item not found' }, { status: 404 });
+      return NextResponse.json({ error: 'Feed item not found', code: 'not_found' }, { status: 404 });
     }
 
     // The same likes/comments/plan-verdict context the club feed builds. This card
@@ -74,7 +74,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     );
     // Strength (flag strength_training): the same rule as the list — not there for a viewer without it.
     const [item] = await strengthForFeed(supabase, [projected], auth.user.athleteId ?? null);
-    if (!item) return NextResponse.json({ error: 'Feed item not found' }, { status: 404 });
+    if (!item) return NextResponse.json({ error: 'Feed item not found', code: 'not_found' }, { status: 404 });
 
     // The share card's track (see FeedActivity.routeFull). Only when the route
     // survived the item's own masking: a hidden map stays hidden here too.
@@ -128,10 +128,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       .maybeSingle();
     if (fetchError) throw fetchError;
     if (!existing || existing.deleted_at) {
-      return NextResponse.json({ error: 'Feed item not found' }, { status: 404 });
+      return NextResponse.json({ error: 'Feed item not found', code: 'not_found' }, { status: 404 });
     }
     if (existing.author_athlete_id !== auth.user.athleteId) {
-      return NextResponse.json({ error: 'Not allowed to edit this item' }, { status: 403 });
+      return NextResponse.json({ error: 'Not allowed to edit this item', code: 'forbidden' }, { status: 403 });
     }
 
     const payload = await request.json().catch(() => ({}));
@@ -150,7 +150,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
     if (typeof payload?.visibility === 'string') {
       if (!['club', 'group', 'private'].includes(payload.visibility)) {
-        return NextResponse.json({ error: 'Invalid visibility' }, { status: 400 });
+        return NextResponse.json({ error: 'Invalid visibility', code: 'bad_request' }, { status: 400 });
       }
       update.visibility = payload.visibility;
     }
@@ -158,7 +158,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     if (Array.isArray(payload?.media)) {
       const rawMedia: unknown[] = payload.media;
       if (rawMedia.length > MAX_IMAGES) {
-        return NextResponse.json({ error: `Up to ${MAX_IMAGES} images per post` }, { status: 400 });
+        return NextResponse.json({ error: `Up to ${MAX_IMAGES} images per post`, code: 'bad_request' }, { status: 400 });
       }
       const media = sanitizeMediaList(rawMedia, auth.user.athleteId).map((m) => ({
         ...m,
@@ -171,7 +171,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     if (typeof payload?.tag === 'string' || payload?.tag === null) {
       const trimmed = typeof payload.tag === 'string' ? payload.tag.trim() : '';
       if (trimmed.length > MAX_TAG_LENGTH) {
-        return NextResponse.json({ error: `Tag is too long (max ${MAX_TAG_LENGTH})` }, { status: 400 });
+        return NextResponse.json({ error: `Tag is too long (max ${MAX_TAG_LENGTH})`, code: 'bad_request' }, { status: 400 });
       }
       tag = trimmed || null;
     }
@@ -191,10 +191,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     if (typeof payload?.activityName === 'string') {
       const trimmed = payload.activityName.trim();
       if (!trimmed) {
-        return NextResponse.json({ error: 'Activity name cannot be empty' }, { status: 400 });
+        return NextResponse.json({ error: 'Activity name cannot be empty', code: 'bad_request' }, { status: 400 });
       }
       if (trimmed.length > MAX_ACTIVITY_NAME_LENGTH) {
-        return NextResponse.json({ error: `Name is too long (max ${MAX_ACTIVITY_NAME_LENGTH})` }, { status: 400 });
+        return NextResponse.json({ error: `Name is too long (max ${MAX_ACTIVITY_NAME_LENGTH})`, code: 'bad_request' }, { status: 400 });
       }
       if (existing.activity_id) {
         const { error: nameError } = await supabase
@@ -207,7 +207,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     }
 
     if (Object.keys(update).length === 0 && typeof payload?.activityName !== 'string') {
-      return NextResponse.json({ error: 'Nothing to update' }, { status: 400 });
+      return NextResponse.json({ error: 'Nothing to update', code: 'bad_request' }, { status: 400 });
     }
     if (Object.keys(update).length === 0) {
       // Only activityName changed — nothing on feed_items itself to write,

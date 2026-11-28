@@ -179,7 +179,7 @@ async function handleGET(request: Request) {
   } catch (error) {
     rethrowIfDynamicBailout(error);
     console.error('Weekly dashboard error:', error);
-    return NextResponse.json({ error: 'Failed to fetch weekly data' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to fetch weekly data', code: 'internal' }, { status: 500 });
   }
 }
 
