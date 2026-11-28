@@ -31,6 +31,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   try {
     const { id } = await params;
     const athleteId = new URL(request.url).searchParams.get('athleteId');
+    // Who gave kudos (names, avatars) is for a signed-in member only (round 8, task 213: this GET
+    // had no gate). Without a verified session: the count, no names, nothing "by me".
+    const { denied } = await resolveVerifiedCaller(request);
     const supabase = createServerClient();
 
     // No feed item means the run predates the feed, so nobody can have reacted
@@ -59,8 +62,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       // of the capped preview, which is what this used to report and which
       // undercounted any run with more than 20 kudos.
       count: counter?.like_count ?? likers.length,
-      givenByMe: !!athleteId && likers.some((liker) => liker.athleteId === athleteId),
-      givers: likers.map((liker) => ({ name: liker.name, avatarUrl: liker.avatarUrl })),
+      givenByMe: !denied && !!athleteId && likers.some((liker) => liker.athleteId === athleteId),
+      givers: denied ? [] : likers.map((liker) => ({ name: liker.name, avatarUrl: liker.avatarUrl })),
     });
   } catch (err: unknown) {
     return NextResponse.json({ error: (err as Error).message, ...EMPTY }, { status: 500 });
