@@ -54,3 +54,22 @@ describe('formatTime', () => {
     expect(formatTime(-5)).toBe('');
   });
 });
+
+describe('round-7 bug hunt (task 205)', () => {
+  it('formatTime carries a rounded fraction into the seconds', () => {
+    expect(formatTime(59.996)).toBe('1:00');
+    expect(formatTime(359.999)).toBe('6:00');
+    expect(formatTime(3599.996)).toBe('1:00:00');
+    expect(formatTime(346.964)).toBe('5:46.96');
+  });
+  it('parseTime rejects a prefix-only number, a sign, and clock digits past 59', () => {
+    expect(parseTime('5x:30')).toBeNull();
+    expect(parseTime('-0:30')).toBeNull();
+    expect(parseTime('5:46.96abc')).toBeNull();
+    expect(parseTime('5:75')).toBeNull();
+    expect(parseTime('1:60:00')).toBeNull();
+    expect(parseTime('75')).toBe(75); // bare seconds stay unbounded
+    expect(parseTime('65:00')).toBe(3900); // the leading unit is unbounded too
+    expect(parseTime('5:46,96')).toBeCloseTo(346.96); // a decimal comma, which parseFloat used to cut to 5:46
+  });
+});
