@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { NextIntlClientProvider } from 'next-intl';
+import he from '../../messages/he.json';
 
 // Task 147: the viewer page renders the stale fallbacks.
 const NOW = Date.parse('2026-12-06T09:00:00Z');
@@ -23,7 +25,7 @@ async function renderAt(runners: unknown[]) {
   vi.setSystemTime(NOW);
   board.current = { enabled: true, active: true, runners };
   let out!: ReturnType<typeof render>;
-  await act(async () => { out = render(<Page params={Promise.resolve({ eventId: 'e1' })} />); });
+  await act(async () => { out = render(<NextIntlClientProvider locale="he" messages={he} timeZone="Asia/Jerusalem"><Page params={Promise.resolve({ eventId: 'e1' })} /></NextIntlClientProvider>); });
   return out;
 }
 
@@ -37,6 +39,8 @@ describe('race-live viewer page — stale fallbacks', () => {
   it('with one fresh runner: no banner, the fresh row has no "עודכן"', async () => {
     const { queryByTestId, container } = await renderAt([runner('1', 5 * 60_000), runner('2', 20_000)]);
     expect(queryByTestId('board-stale')).toBeNull();
-    expect(container.querySelector('[data-stale="0"]')!.textContent).not.toContain('עודכן');
+    // task 242: the fresh row says how fresh it is too, but it is not marked "not updating"
+    expect(container.querySelector('[data-stale="0"]')!.textContent).toContain('עודכן לפני 20 שנ׳');
+    expect(container.querySelector('[data-stale="0"]')!.textContent).not.toContain('לא מעודכן');
   });
 });
