@@ -144,6 +144,23 @@ export function nextOccurrence(
   return null;
 }
 
+/** The next `n` occurrences after `afterMs` (fewer for a one-off or a disabled item). */
+export function nextOccurrences(
+  item: Pick<ComposerItem, 'sendTime' | 'repeatDays' | 'onceDate' | 'enabled'>,
+  afterMs: number,
+  n: number,
+): string[] {
+  const out: string[] = [];
+  let after = afterMs;
+  while (out.length < n) {
+    const next = nextOccurrence(item, after);
+    if (!next) break;
+    out.push(next);
+    after = Date.parse(next);
+  }
+  return out;
+}
+
 const DAY_SHORT_HE = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'];
 
 /** The repeat row's value, as the alarm editor writes it. */
