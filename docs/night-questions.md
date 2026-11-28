@@ -13,3 +13,7 @@ Open owner questions from the unattended night runs. Each has the safe default t
 ## Task 146 — race-day dry run
 
 - **A phone that restarts mid-race loses the distance run while it was off (≈ 700 m for 3 min).** Should the server fill the gap (e.g. estimate from the last pace × offline time, or snap to the next official split), or keep showing only what was measured? Default shipped: nothing changes in the server — the dry run just measures and documents it (docs/race-day-dryrun.md). The board's official splits are unaffected.
+
+## Task 215 — offline gap fill after a phone restart
+
+- **Turn on `RACE_LIVE_GAP_FILL=1` for Valencia?** It estimates the distance a restarted phone missed (offline time × the runner's own pace, at least the straight line, at most 6.5 m/s, nothing past 60 min off), adds it to the track and marks it in `race_positions.gap_fill_m` (migration 365 — file only). Default shipped: off (env flag unset = today's behaviour). Needs 365 pasted to mark the estimate; without it the fill is skipped, not half-done. The viewer does not yet label the estimated part — a follow-up if you turn it on.
