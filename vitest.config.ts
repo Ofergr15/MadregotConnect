@@ -1,6 +1,6 @@
 import { defineConfig } from 'vitest/config';
-import { readdirSync, readFileSync } from 'fs';
 import path from 'path';
+import { splitTestPools, TEST_GLOB } from './vitest.pools';
 
 const alias = { '@': path.resolve(__dirname, './src') };
 
@@ -16,20 +16,9 @@ const alias = { '@': path.resolve(__dirname, './src') };
  *    (mocks, spies, timers, stubs), `process.env`, globals, or the DOM. Anything else
  *    stays isolated exactly as before. A new test lands in the right pool by itself;
  *    to force a file into the isolated pool, put `// @isolate` anywhere in it.
+ *    The split lives in vitest.pools.ts; testPools.test.ts proves no file is lost.
  */
-const LEAKY = /\bvi\.|process\.env|globalThis|\bwindow\b|localStorage|sessionStorage|\bdocument\b|@isolate|jsdom|happy-dom/;
-const TEST_FILE = /\.(test|spec)\.tsx?$/;
-
-function testFiles(dir: string): string[] {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
-    const p = path.join(dir, e.name);
-    if (e.isDirectory()) return e.name === 'node_modules' ? [] : testFiles(p);
-    return TEST_FILE.test(e.name) ? [p] : [];
-  });
-}
-
-const all = testFiles(path.resolve(__dirname, 'src'));
-const shared = all.filter((f) => !LEAKY.test(readFileSync(f, 'utf8'))).map((f) => path.relative(__dirname, f));
+const { shared } = splitTestPools(__dirname);
 
 export default defineConfig({
   resolve: { alias },
@@ -39,7 +28,7 @@ export default defineConfig({
     // A single test slower than this is flagged in the reporter output.
     slowTestThreshold: 500,
     projects: [
-      { extends: true, test: { name: 'isolated', include: ['src/**/*.{test,spec}.{ts,tsx}'], exclude: shared } },
+      { extends: true, test: { name: 'isolated', include: [TEST_GLOB], exclude: shared } },
       { extends: true, test: { name: 'shared', include: shared, isolate: false } },
     ],
   },
