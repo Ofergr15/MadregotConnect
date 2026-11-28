@@ -199,6 +199,9 @@ export const FEATURES = {
   academy_read_nudge: { label: 'תזכורת למי שלא קרא (אפליקציה)', defaultEnabled: false },
   /** Native: staff edit a group chat's name / description / image (PATCH /api/chat/group). */
   native_chat_group_edit: { label: 'עריכת קבוצת צ׳אט (אפליקציה)', defaultEnabled: false },
+  /** Native ניהול V3 (owner approved 28.11): staff get one ניהול tab in place of סקירה — what waits (inline
+   *  approve), the week per group, quick jobs (message composer, plan, move runner, rollout), then every area. */
+  mgmt_home_v3: { label: 'ניהול חדש: לשונית ניהול לצוות (אפליקציה)', defaultEnabled: false },
   feed_banner: { label: 'באנר עליון בפיד: ציון איכות, שיאים (אפליקציה)', defaultEnabled: false },
   /** Native "אני מאחר": the coach shifts today's session start; runners coming get a push + banner. */
   coach_late: { label: 'מאמן מאחר: הזזת שעת האימון (אפליקציה)', defaultEnabled: false },
