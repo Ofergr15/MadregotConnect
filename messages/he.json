@@ -6830,16 +6830,5 @@
     "retryOne": "שוב",
     "noWatch": "בלי שעון מחובר: {names}",
     "retryFailed": "⌚ לשלוח שוב רק למי שלא קיבל · <n>{count}</n>"
-  },
-  "raceLiveViewer": {
-    "loadFailed": "לא הצלחנו לטעון את המעקב. ננסה שוב בעוד רגע.",
-    "notOpen": "המעקב החי עוד לא פתוח.",
-    "results": "תוצאות",
-    "live": "מעקב חי",
-    "inactive": "לא פעיל כרגע",
-    "noRunners": "אין רצים במעקב.",
-    "me": "אני",
-    "stale": "לא מעודכן ({age})",
-    "predicted": "סיום צפוי"
   }
 }

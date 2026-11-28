@@ -6830,16 +6830,5 @@
     "retryOne": "Retry",
     "noWatch": "No watch connected: {names}",
     "retryFailed": "⌚ Resend only to those who didn't get it · <n>{count}</n>"
-  },
-  "raceLiveViewer": {
-    "loadFailed": "Couldn't load live tracking. We'll try again in a moment.",
-    "notOpen": "Live tracking isn't open yet.",
-    "results": "Results",
-    "live": "Live tracking",
-    "inactive": "Not active right now",
-    "noRunners": "No runners being tracked.",
-    "me": "me",
-    "stale": "not updated ({age})",
-    "predicted": "Expected finish"
   }
 }
