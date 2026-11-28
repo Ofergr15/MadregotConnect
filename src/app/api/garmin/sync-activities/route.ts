@@ -179,8 +179,9 @@ export async function runSyncRequest(request: Request) {
     const backedOff: string[] = [];
     const startedAt = Date.now();
     // Task 94: refuse-streak markers, so a repeat failure keeps the FIRST failure time.
-    const failing = (a: any) => isAuthFailing(a.garmin_auth_failed_at, a.garmin_last_sync_at);
-    const markFailed = (a: any) => (failing(a) ? Promise.resolve() : markProviderAuthFailed(supabase, a.id, 'garmin'));
+    type AuthMarks = { id: string; garmin_auth_failed_at?: string | null; garmin_last_sync_at?: string | null };
+    const failing = (a: AuthMarks) => isAuthFailing(a.garmin_auth_failed_at, a.garmin_last_sync_at);
+    const markFailed = (a: AuthMarks) => (failing(a) ? Promise.resolve() : markProviderAuthFailed(supabase, a.id, 'garmin'));
 
     for (const athlete of athletes) {
       if (!athlete.garmin_auth) continue;
