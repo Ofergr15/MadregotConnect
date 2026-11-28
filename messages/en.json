@@ -2401,7 +2401,8 @@
     "faqTitle": "FAQ",
     "statusDraft": "Draft",
     "statusScheduled": "Scheduled",
-    "pendingUpdate": "Pending update"
+    "pendingUpdate": "Pending update",
+    "raceDayStatus": "Race-day status (staff)"
   },
   "raceLive": {
     "title": "Live tracking",
@@ -6864,5 +6865,39 @@
     "retryOne": "Retry",
     "noWatch": "No watch connected: {names}",
     "retryFailed": "⌚ Resend only to those who didn't get it · <n>{count}</n>"
+  },
+  "raceDay": {
+    "title": "Race-day status",
+    "updated": "Updated {ago}",
+    "loadFailed": "Couldn't load. We'll try again in a moment.",
+    "preflight": "Pre-race check",
+    "ready": "Ready",
+    "notReady": "Not ready",
+    "level": {
+      "ok": "OK",
+      "warn": "Check",
+      "fail": "Problem"
+    },
+    "check": {
+      "config": "Settings",
+      "window": "Tracking window",
+      "runners": "Runners",
+      "positions": "Positions",
+      "cron": "Auto polling",
+      "health": "Server health"
+    },
+    "counts": "Numbers",
+    "countRunning": "On course",
+    "countStale": "Not updating",
+    "countFinished": "Finished",
+    "countNotStarted": "Not started",
+    "optedOut": "{count, plural, one {One runner chose not to share and isn't shown here} other {# runners chose not to share and aren't shown here}}",
+    "errors": "Errors in the last 10 minutes",
+    "noErrors": "No errors in the last 10 minutes",
+    "errPoller": "Results polling",
+    "errLiveTrack": "{name}'s LiveTrack",
+    "runners": "Runners",
+    "noRunners": "No runners are sharing in this race.",
+    "stale": "Not updating · {ago}"
   }
 }
