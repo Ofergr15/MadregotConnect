@@ -2401,7 +2401,8 @@
     "faqTitle": "שאלות נפוצות",
     "statusDraft": "טיוטה",
     "statusScheduled": "מתוזמן",
-    "pendingUpdate": "יש עדכון ממתין"
+    "pendingUpdate": "יש עדכון ממתין",
+    "raceDayStatus": "מצב יום המרוץ (צוות)"
   },
   "practice": {
     "title": "תרגול",
@@ -6861,5 +6862,39 @@
     "retryOne": "שוב",
     "noWatch": "בלי שעון מחובר: {names}",
     "retryFailed": "⌚ לשלוח שוב רק למי שלא קיבל · <n>{count}</n>"
+  },
+  "raceDay": {
+    "title": "מצב יום המרוץ",
+    "updated": "עודכן {ago}",
+    "loadFailed": "לא הצלחנו לטעון. ננסה שוב בעוד רגע.",
+    "preflight": "בדיקה לפני הזינוק",
+    "ready": "מוכן",
+    "notReady": "לא מוכן",
+    "level": {
+      "ok": "תקין",
+      "warn": "לבדוק",
+      "fail": "תקלה"
+    },
+    "check": {
+      "config": "הגדרות",
+      "window": "חלון המעקב",
+      "runners": "רצים",
+      "positions": "מיקומים",
+      "cron": "איסוף אוטומטי",
+      "health": "מצב השרת"
+    },
+    "counts": "מספרים",
+    "countRunning": "בדרך",
+    "countStale": "לא מעודכנים",
+    "countFinished": "סיימו",
+    "countNotStarted": "עוד לא יצאו",
+    "optedOut": "{count, plural, one {אחד מהרצים לא משתף ולכן לא מוצג כאן} other {# מהרצים לא משתפים ולכן לא מוצגים כאן}}",
+    "errors": "שגיאות ב־10 הדקות האחרונות",
+    "noErrors": "אין שגיאות ב־10 הדקות האחרונות",
+    "errPoller": "איסוף התוצאות",
+    "errLiveTrack": "LiveTrack של {name}",
+    "runners": "רצים",
+    "noRunners": "אין רצים משתפים במרוץ הזה.",
+    "stale": "לא מעודכן · {ago}"
   }
 }
