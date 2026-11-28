@@ -7,13 +7,28 @@ import { computeAcademyWeekAdherence, sundayOf } from '@/lib/academy/report';
 import { buildWorkoutSheet } from '@/lib/academy/workout-sheet';
 import { toRoute } from '@/lib/feed/project';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
-import { MAX_HR_DAYS, shiftDate, type TestPoint } from '@/lib/academy/load';
+import { MAX_HR_DAYS, shiftDate, type LoadActivity, type TestPoint } from '@/lib/academy/load';
 import { ACTIVITY_LOAD_COLUMNS, activityLoadBreakdown, loadTestsFor, maxHrNow, readAll } from '@/lib/academy/load-server';
 import { buildWorkoutExtras, personalRecord, type WorkoutExtras } from '@/lib/academy/workout-extras';
 import { loadPlanBasis } from '@/lib/academy/book-server';
 import { feedbackKeysOf } from '@/lib/academy/board-server';
-import { filterQualifyingRuns } from '@/lib/prs/pr-buckets';
+import { filterQualifyingRuns, type RunActivityRow } from '@/lib/prs/pr-buckets';
 import { RECORD_DAYS, RECORD_MIN_M } from '@/lib/academy/records';
+
+/** The run as read: the load columns plus the keys and feel the extras read. NUMERIC arrives as a string. */
+type WorkoutActRow = Omit<LoadActivity, 'distance' | 'duration'> & {
+  id: string;
+  distance?: number | string | null;
+  duration?: number | string | null;
+  garmin_activity_id?: number | null;
+  strava_activity_id?: number | null;
+  source?: string | null;
+  perceived_feel?: number | null;
+  perceived_rpe?: number | null;
+  laps?: RunActivityRow['laps'];
+};
+interface FeedbackRow { feel: number | null; difficulty: number | null; pain: boolean | null; garmin_activity_id: number | string }
+interface PrRunRow { id: string; start_time: string; activity_type: string | null; distance: number | string; duration: number | string; laps: RunActivityRow['laps'] }
 
 /**
  * How far back a personal record is looked for — the PR table's own window is a season,
@@ -51,9 +66,9 @@ async function loadExtras(
     // (what the board draws them at) before they are priced or given a watch range.
     const basisP = loadPlanBasis(supabase, athleteId, sundayOf(date), tests.length ? tests[tests.length - 1].thresholdSec : null)
       .catch(() => null);
-    const raw = (actRes.error ? null : actRes.data) as any;
+    const raw = (actRes.error ? null : actRes.data) as WorkoutActRow | null;
     // PostgREST hands a NUMERIC column back as a string; the PR maths compares numbers.
-    const toRun = (a: any) => ({ ...a, distance: Number(a.distance) || 0, duration: Number(a.duration) || 0 });
+    const toRun = <T extends { distance?: unknown; duration?: unknown }>(a: T) => ({ ...a, distance: Number(a.distance) || 0, duration: Number(a.duration) || 0 });
     const act = raw ? toRun(raw) : null;
 
     const steps = row.detail?.workout.steps ?? [];
@@ -72,7 +87,7 @@ async function loadExtras(
           .in('garmin_activity_id', feedbackKeysOf(act))
           .then(r => ({
             error: r.error,
-            data: ((r.data || []) as any[]).sort((x, y) => feedbackKeysOf(act).indexOf(Number(x.garmin_activity_id)) - feedbackKeysOf(act).indexOf(Number(y.garmin_activity_id)))[0] ?? null,
+            data: ((r.data || []) as FeedbackRow[]).sort((x, y) => feedbackKeysOf(act).indexOf(Number(x.garmin_activity_id)) - feedbackKeysOf(act).indexOf(Number(y.garmin_activity_id)))[0] ?? null,
           }))
         : Promise.resolve({ data: null, error: null }),
       hasCap
@@ -85,7 +100,7 @@ async function loadExtras(
       // Only a run of a kilometre or more can be a record; only then are the season's
       // other runs (with their laps) read.
       ownBests
-        ? readAll<any>((from, to) => supabase
+        ? readAll<PrRunRow>((from, to) => supabase
           .from('athlete_activities')
           .select('id, start_time, activity_type, distance, duration, laps')
           .eq('athlete_id', athleteId)
@@ -97,8 +112,8 @@ async function loadExtras(
         : Promise.resolve({ data: null, error: null }),
     ]);
     const basis = await basisP;
-    const history = (historyRes.error ? null : historyRes.data) as any[] | null;
-    const others = (prRes.error ? null : prRes.data) as any[] | null;
+    const history = (historyRes.error ? null : historyRes.data) as Array<{ start_time: string; activity_type: string | null; max_hr: number | null }> | null;
+    const others = (prRes.error ? null : prRes.data) as PrRunRow[] | null;
 
     return buildWorkoutExtras({
       row,
@@ -110,7 +125,7 @@ async function loadExtras(
       maxHr: history ? maxHrNow(history, israelToday()) : null,
       activity: act,
       pr: act && others ? personalRecord(act, others.map(toRun)) : null,
-      ownFeedback: (feedbackRes.error ? null : feedbackRes.data) as any,
+      ownFeedback: (feedbackRes.error ? null : feedbackRes.data) as FeedbackRow | null,
     });
   } catch (err) {
     console.error('Academy workout extras failed (the sheet still answers):', err);
