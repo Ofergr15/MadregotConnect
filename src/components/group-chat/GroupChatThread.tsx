@@ -16,13 +16,15 @@ import { cn } from '@/lib/utils';
  * POST /api/group-chat/messages, never straight to Stream, so the room is pushed (and mutes apply).
  * `renderExtra` and `composerExtra` are the seams for photo messages (task 246).
  */
-export function GroupChatThread({ tokenData, groupId, channelId, viewerId, renderExtra, composerExtra }: {
+export function GroupChatThread({ tokenData, groupId, channelId, viewerId, renderExtra, composerExtra, onLines }: {
   tokenData: StreamTokenData;
   groupId: string;
   channelId: string;
   viewerId: string | null;
   renderExtra?: (line: ThreadLine) => ReactNode;
   composerExtra?: ReactNode;
+  /** Every time the thread changes (photo messages need their links signed). */
+  onLines?: (lines: ThreadLine[]) => void;
 }) {
   const t = useTranslations('groupChat');
   const client = useConnectedStreamClient(tokenData);
@@ -58,6 +60,7 @@ export function GroupChatThread({ tokenData, groupId, channelId, viewerId, rende
   }, [client, channelId, sync]);
 
   useEffect(() => { end.current?.scrollIntoView?.({ block: 'end' }); }, [lines?.length]);
+  useEffect(() => { if (lines) onLines?.(lines); }, [lines, onLines]);
 
   const send = async () => {
     const body = text.trim();
