@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 /**
- * Task 253 — ניהול ← כלי צוות ← הודעות מתוזמנות over #267's composer API, plus its dry-run
- * send (POST /api/admin/scheduled-composer/preview). Pins: the draft → body mapping, the
- * list and editor, that "בדיקת שליחה" posts to /preview and shows counts only, that the
- * preview route writes and sends nothing, and that a member or a plain coach is refused.
+ * Task 253 — ניהול ← כלי צוות ← הודעות מתוזמנות over #267's composer API and the dry-run
+ * send (#253a's POST /api/admin/scheduled-composer/preview). Pins: the draft → body mapping,
+ * the list and editor, that "בדיקת שליחה" posts to /preview and shows counts only, and the
+ * staff gate. The route itself is pinned in scheduledComposerPreview.test.ts.
  */
 import { cleanup, fireEvent, render as rtlRender, waitFor } from '@testing-library/react';
 import { NextIntlClientProvider } from 'next-intl';
@@ -11,7 +11,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import he from '../../messages/he.json';
 import en from '../../messages/en.json';
 import { composerErrorKey, draftBody, emptyDraft, repeatKey, toggleDay, whenParts } from '@/lib/scheduled-composer/view';
-import { nextOccurrences } from '@/lib/scheduled-composer/model';
 import { isStaffOnlyPath, mayOpenStaffPage } from '@/lib/auth/staff-pages';
 import { MANAGE_GROUPS } from '@/lib/admin/manage-groups';
 
@@ -52,12 +51,6 @@ describe('composer view', () => {
   it('Israel wall time for an instant, across the DST change', () => {
     expect(whenParts('2026-11-29T05:00:00.000Z')).toEqual({ dow: 0, date: '29.11', time: '07:00' });
     expect(whenParts('2026-07-05T04:00:00.000Z')).toEqual({ dow: 0, date: '5.7', time: '07:00' });
-  });
-  it('nextOccurrences lists the next n, fewer for a one-off', () => {
-    const now = Date.parse('2026-11-28T10:00:00Z');   // Saturday noon, Israel
-    expect(nextOccurrences({ sendTime: '07:00', repeatDays: [0, 2], onceDate: null, enabled: true }, now, 3))
-      .toEqual(['2026-11-29T05:00:00.000Z', '2026-12-01T05:00:00.000Z', '2026-12-06T05:00:00.000Z']);
-    expect(nextOccurrences({ sendTime: '07:00', repeatDays: [], onceDate: '2026-11-30', enabled: true }, now, 3)).toHaveLength(1);
   });
 });
 
@@ -108,54 +101,6 @@ describe('the page', () => {
     fireEvent.change(getByLabelText('כותרת'), { target: { value: 'x' } });
     fireEvent.click(getByRole('button', { name: 'שמירה' }));
     expect((await findByRole('alert')).textContent).toContain('רק מנהלים ומאשרים');
-  });
-});
-
-// ── The preview route, through the real gate ─────────────────────────────────────
-const session = (user: Record<string, unknown>) => {
-  vi.doMock('@/lib/auth-session', () => ({
-    requireSession: async () => ({ ok: true, user: { email: 'x@x.test', isSuperUser: false, canApprove: false, isStaff: false, athleteId: 'p1', role: 'athlete', roles: ['athlete'], isCoreRunner: false, ...user } }),
-    authError: () => new Response('no', { status: 401 }),
-  }));
-  vi.doMock('@/lib/maintenance', () => ({ readMaintenance: async () => null, maintenanceBlocks: () => false }));
-};
-const body = { kind: 'message', titleHe: 'x', sendTime: '07:00', repeatDays: [0], audienceType: 'all', push: true };
-const writes: string[] = [];
-const fakeDb = () => ({
-  from: (t: string) => {
-    const q: Record<string, unknown> = {};
-    for (const m of ['select', 'eq', 'or', 'in']) q[m] = () => q;
-    for (const m of ['insert', 'update', 'upsert', 'delete']) q[m] = () => { writes.push(`${m} ${t}`); return q; };
-    q.then = (ok: (v: unknown) => unknown) => Promise.resolve(t === 'athletes' ? { data: [{ id: 'a' }, { id: 'b' }], error: null } : { count: 1, error: null }).then(ok);
-    return q;
-  },
-});
-const preview = async () => {
-  vi.doMock('@/lib/supabase/server', () => ({ createServerClient: fakeDb }));
-  const { POST } = await import('@/app/api/admin/scheduled-composer/preview/route');
-  return POST(new Request('http://x/api/admin/scheduled-composer/preview', { method: 'POST', headers: { authorization: 'Bearer x' }, body: JSON.stringify(body) }));
-};
-
-describe('POST /api/admin/scheduled-composer/preview', () => {
-  afterEach(() => { vi.doUnmock('@/lib/auth-session'); vi.doUnmock('@/lib/maintenance'); vi.doUnmock('@/lib/supabase/server'); writes.length = 0; });
-
-  it('a plain member is refused', async () => {
-    vi.resetModules(); session({});
-    expect((await preview()).status).toBe(403);
-  });
-  it('a coach who may not broadcast is refused', async () => {
-    vi.resetModules(); session({ isStaff: true, role: 'coach', roles: ['coach'] });
-    expect((await preview()).status).toBe(403);
-  });
-  it('an approver gets counts and next runs; nothing is written or sent', async () => {
-    vi.resetModules(); session({ isStaff: true, role: 'coach', roles: ['coach'], canApprove: true });
-    const res = await preview();
-    expect(res.status).toBe(200);
-    const out = await res.json();
-    expect(out).toMatchObject({ dryRun: true, sent: 0, audience: 2, pushDevices: 1, push: true });
-    expect(out.nextRuns).toHaveLength(3);
-    expect(JSON.stringify(out)).not.toMatch(/@/);           // counts only, never an address
-    expect(writes).toEqual([]);
   });
 });
 
