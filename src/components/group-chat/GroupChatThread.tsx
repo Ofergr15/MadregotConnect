@@ -20,16 +20,22 @@ import { cn } from '@/lib/utils';
  * POST /api/group-chat/messages, never straight to Stream, so the room is pushed (and mutes apply).
  * `renderExtra` and `composerExtra` are the seams for photo messages (task 246).
  */
-export function GroupChatThread({ tokenData, groupId, channelId, viewerId, renderExtra, composerExtra, mentions = false }: {
+export interface GroupChatThreadProps {
   tokenData: StreamTokenData;
   groupId: string;
   channelId: string;
   viewerId: string | null;
-  renderExtra?: (line: ThreadLine) => ReactNode;
-  composerExtra?: ReactNode;
   /** Task 249: the composer's @-autocomplete over the room's members (chat_mentions). */
   mentions?: boolean;
-}) {
+  /** Painted inside a bubble, above its text (photo messages). */
+  renderExtra?: (line: ThreadLine) => ReactNode;
+
+  /** Before the text box (the photo button). */
+  composerExtra?: ReactNode;
+}
+
+export function GroupChatThread(props: GroupChatThreadProps) {
+  const { tokenData, groupId, channelId, viewerId, renderExtra, composerExtra } = props;
   const t = useTranslations('groupChat');
   const client = useConnectedStreamClient(tokenData);
   const [lines, setLines] = useState<ThreadLine[] | null>(null);
@@ -38,6 +44,7 @@ export function GroupChatThread({ tokenData, groupId, channelId, viewerId, rende
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [sendFail, setSendFail] = useState(false);
+  const mentions = props.mentions === true;
   const end = useRef<HTMLDivElement>(null);
 
   const sync = useCallback((ch: StreamChannel) => {
