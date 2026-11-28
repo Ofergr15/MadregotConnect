@@ -48,6 +48,15 @@
     "viewProfile": "צפייה בפרופיל",
     "viewProfileOf": "צפייה בפרופיל של {name}"
   },
+  "staffHub": {
+    "back": "כלי צוות",
+    "rowLabel": "כלי צוות",
+    "rowSub": "העבודה היומית עם הרצים, במקום אחד",
+    "managersOnly": "העמוד הזה למנהלי המועדון בלבד.",
+    "staffOnly": "העמוד הזה לצוות המועדון בלבד.",
+    "loadFailed": "לא הצלחנו לטעון. נסו שוב בעוד רגע.",
+    "noPack": "בלי דבוקה"
+  },
   "nav": {
     "dashboard": "היום",
     "review": "משוב",
@@ -157,6 +166,23 @@
   "adminLogin": {
     "footnote": "זו התחברות מנהל נפרדת. חשבון ה-Google הרגיל שלך לא מושפע.",
     "loginFailed": "ההתחברות נכשלה"
+  },
+  "staffWaiting": {
+    "title": "מחכה לך",
+    "headline": "{count, plural, =0 {אין כרגע שום דבר שמחכה לך} one {דבר אחד מחכה לך} other {# דברים מחכים לך}}",
+    "kind_pain": "דיווחי כאב בלי תשובה",
+    "kind_join": "בקשות הצטרפות",
+    "kind_unpaid": "הזמנות שלא שולמו",
+    "action_pain": "לענות",
+    "action_join": "לאשר",
+    "action_unpaid": "לטפל",
+    "oldest": "{days, plural, =0 {מהיום} one {הוותיק ביותר מחכה יום} two {הוותיק ביותר מחכה יומיים} other {הוותיק ביותר מחכה # ימים}}",
+    "none": "אין כרגע",
+    "tooLong": "מחכים יותר מדי: ",
+    "weekHeader": "השבוע לפי דבוקה · מי רץ ומי עוד לא",
+    "ran": "{count} רצו",
+    "notYet": "{count} עוד לא",
+    "noGroups": "אין עדיין דבוקות."
   },
   "home": {
     "redefining": "מגדירים מחדש",
