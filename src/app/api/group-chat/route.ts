@@ -32,7 +32,7 @@ export async function GET(request: Request) {
     const visible = visibleGroupIds(caller, all.map((g) => g.id), (me as { group_id?: string } | null)?.group_id ?? null,
       ((led || []) as Array<{ pack_id: string }>).map((r) => r.pack_id));
     // Task 220: chats the caller left are off the list (named in `left`, so a client can offer
-    // "rejoin"); muted ones stay, flagged. Fails open while migration 370 is unapplied.
+    // "rejoin"); muted ones stay, flagged. Fails open while migration 382 is unapplied.
     const settings = caller.athleteId ? await settingsForMember(db, caller.athleteId, visible) : new Map();
     const ids = visible.filter((id) => !settings.get(id)?.leftAt);
     const leftIds = visible.filter((id) => settings.get(id)?.leftAt);

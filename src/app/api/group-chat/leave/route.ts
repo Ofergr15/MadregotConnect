@@ -13,7 +13,7 @@ export const dynamic = 'force-dynamic';
  * /api/group-chat/leave — the caller leaves, or comes back to, ONE group's chat (task 220).
  * Leaving takes them off the chat list, out of the Stream channel and off its pushes; their
  * group membership (pack, plan, everything else) is untouched, which is why they may rejoin
- * any time without asking anyone. Identity is the JWT's. 503 while migration 370 is unapplied.
+ * any time without asking anyone. Identity is the JWT's. 503 while migration 382 is unapplied.
  */
 
 async function gate(caller: VerifiedCaller, groupId: string) {

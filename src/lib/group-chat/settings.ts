@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 /**
- * Group chat mute / leave (task 220, migration 370 `group_chat_member_settings`).
+ * Group chat mute / leave (task 220, migration 382 `group_chat_member_settings`).
  *
  * Membership of a group chat is derived from `groups` (members, leaders, coaches, the manager
  * seat); this table only SUBTRACTS from it, per member:
