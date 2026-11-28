@@ -7,8 +7,11 @@ import type { RunActivityRow } from '@/lib/prs/pr-buckets';
 // Task 159: a new PR on sync → one push and (flag personal_record_feed, default off) one
 // feed card, once per run — where "the run" is the Garmin activity AND its Strava twin.
 
-const h = vi.hoisted(() => ({ flag: false }));
+const h = vi.hoisted(() => ({ flag: false, allowed: true, gateArgs: [] as unknown[][] }));
 vi.mock('@/lib/features/server', () => ({ isFeatureEnabled: async () => h.flag }));
+vi.mock('@/lib/prs/record-card-gate', () => ({
+  personalRecordCardAllowed: async (...args: unknown[]) => { h.gateArgs.push(args); return h.allowed; },
+}));
 
 const NOW = Date.parse('2026-09-23T12:00:00Z');
 type Row = RunActivityRow & { source?: string };
@@ -73,7 +76,15 @@ function fakeDb(existing: Array<{ activityId: string }>, opts: { priorError?: bo
 }
 
 describe('postPersonalRecordCard', () => {
-  beforeEach(() => { h.flag = true; });
+  beforeEach(() => { h.flag = true; h.allowed = true; h.gateArgs = []; });
+
+  it('an opted-out runner (gate says no) gets no card; the gate sees every twin id', async () => {
+    h.allowed = false;
+    const { db, inserts } = fakeDb([]);
+    expect(await postPersonalRecordCard(db as never, 'me', 'g-today', ['g-today', 's-today'], [{ bucket: '5k' }])).toBe(false);
+    expect(inserts).toHaveLength(0);
+    expect(h.gateArgs[0]?.slice(1)).toEqual(['me', ['g-today', 's-today']]);
+  });
 
   it('flag off (the default): no card', async () => {
     h.flag = false;

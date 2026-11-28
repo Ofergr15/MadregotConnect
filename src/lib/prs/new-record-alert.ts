@@ -11,6 +11,7 @@ import { readPrExclusions, type PrExclusions } from './exclusions-store';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { areTwins, withoutTwins, type TwinCandidate } from '@/lib/academy/twins';
 import { isFeatureEnabled } from '@/lib/features/server';
+import { personalRecordCardAllowed } from './record-card-gate';
 
 /**
  * "YOU JUST BROKE A RECORD" — the push and the in-app sheet that send the athlete to
@@ -43,7 +44,9 @@ import { isFeatureEnabled } from '@/lib/features/server';
  *  - A feed card for the club (kind 'personal_record'), behind `personal_record_feed`
  *    (default off), once per run and its twins. The card carries the distances and
  *    the run, never a time: the record screen it links to applies the runner's
- *    hide-pace setting live, a time frozen in a feed payload could not.
+ *    hide-pace setting live, a time frozen in a feed payload could not. A runner who
+ *    opted out of the boards, hides pace (profile default or on this run), is a test
+ *    account or is still pending never gets the card (record-card-gate.ts).
  */
 export const RECENT_DAYS = 3;
 export const RECORD_KIND = 'record';
@@ -208,6 +211,9 @@ export async function postPersonalRecordCard(
 ): Promise<boolean> {
   try {
     if (!(await isFeatureEnabled('personal_record_feed', athleteId, supabase as never))) return false;
+    // Every opt-out wins: off the boards, hiding pace (profile or this run), test account,
+    // pending — no club card (record-card-gate.ts). The private push above is unaffected.
+    if (!(await personalRecordCardAllowed(supabase as never, athleteId, twinIds))) return false;
     const { data: prior, error: priorError } = await supabase.from('feed_items').select('id')
       .eq('type', 'achievement').eq('payload->>kind', PERSONAL_RECORD_KIND)
       .in('payload->>activityId', twinIds).limit(1);
