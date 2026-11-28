@@ -9,10 +9,10 @@
 --   left_at     — the member left this chat: out of the Stream channel, off the chat list,
 --                 no pushes. NULL = in the room. Rejoining clears it.
 -- Membership itself still comes from `groups` (lib/packs/thread-server.ts): this table
--- only subtracts. Service role only; one FK to athletes.
+-- only subtracts. Service role only; one FK (to athletes), group_id is a bare uuid.
 
 CREATE TABLE IF NOT EXISTS group_chat_member_settings (
-  group_id uuid NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+  group_id uuid NOT NULL,  -- bare uuid: a second FK path athletes<->groups would make embeds ambiguous
   athlete_id uuid NOT NULL REFERENCES athletes(id) ON DELETE CASCADE,
   muted_until timestamptz,
   left_at timestamptz,
