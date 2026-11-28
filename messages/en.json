@@ -2890,6 +2890,9 @@
     "challengeEyebrow": "Active challenge",
     "dismissChallenge": "Hide this challenge"
   },
+  "mentions": {
+    "suggestions": "People to tag"
+  },
   "photos": {
     "title": "Photos",
     "import": "Import",

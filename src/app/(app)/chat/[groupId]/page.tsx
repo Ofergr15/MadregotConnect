@@ -4,7 +4,7 @@
  * /chat/<groupId> — one group chat on the web (task 245); the URL a chat push opens
  * (lib/group-chat/logic.ts groupChatUrl). Opens the chat with POST /api/group-chat (membership
  * gate, channel find-or-create), then reads it live. The bell in the header mutes it for this
- * member (native_chat_mute). Behind native_pack_chat.
+ * member (native_chat_mute). Behind native_pack_chat. Task 249: @-autocomplete over the room (chat_mentions).
  */
 
 import { use, useEffect, useState } from 'react';
@@ -25,6 +25,7 @@ export default function GroupChatPage({ params }: { params: Promise<{ groupId: s
   const t = useTranslations('groupChat');
   const chatOn = useFeatureState('native_pack_chat');
   const muteOn = useFeatureState('native_chat_mute') === true;
+  const mentionsOn = useFeatureState('chat_mentions') === true;
   const { data: list, mutate } = useApi<ChatList>(chatOn ? '/api/group-chat' : null);
   const [opened, setOpened] = useState<Opened | null>(null);
   const [openFail, setOpenFail] = useState<'forbidden' | 'failed' | null>(null);
@@ -72,7 +73,7 @@ export default function GroupChatPage({ params }: { params: Promise<{ groupId: s
       {openFail && <p className="py-6 text-center font-bold text-accent-red-ink">{t(openFail === 'forbidden' ? 'forbidden' : 'loadFail')}</p>}
       {token.failed && <p className="py-6 text-center font-bold text-accent-red-ink">{t('loadFail')}</p>}
       {!openFail && opened && token.data && (
-        <GroupChatThread tokenData={token.data} groupId={groupId} channelId={opened.channelId} viewerId={opened.viewerId} />
+        <GroupChatThread tokenData={token.data} groupId={groupId} channelId={opened.channelId} viewerId={opened.viewerId} mentions={mentionsOn} />
       )}
       {!openFail && !token.failed && !(opened && token.data) && <p className="py-6 text-center text-ink-400">{t('loading')}</p>}
     </div>

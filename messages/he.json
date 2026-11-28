@@ -2890,6 +2890,9 @@
     "challengeEyebrow": "אתגר פעיל",
     "dismissChallenge": "הסתרת האתגר"
   },
+  "mentions": {
+    "suggestions": "הצעות לתיוג"
+  },
   "photos": {
     "title": "תמונות",
     "import": "ייבוא",
