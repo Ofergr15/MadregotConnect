@@ -5,7 +5,8 @@ import { notifyFeedInteraction } from '@/lib/feed/notify';
 import { LIKER_SELECT, projectLike } from '@/lib/feed/project';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { ACTION_TOKEN_HEADER, kudosScope, verifyActionToken } from '@/lib/auth/action-token';
-import { hiddenInteractorsFor, hiddenCountsByItem, visibleCount, withoutHiddenInteractors } from '@/lib/feed/test-account-filter';
+import { hiddenInteractorsFor, withoutHiddenInteractors } from '@/lib/feed/test-account-filter';
+import { likedByViewer, visibleInteractionCounts } from '@/lib/feed/interaction-counts';
 import { internalErrorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
@@ -32,7 +33,11 @@ const EMPTY = { count: 0, givenByMe: false, givers: [] };
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
-    const athleteId = new URL(request.url).searchParams.get('athleteId');
+    const asked = new URL(request.url).searchParams.get('athleteId');
+    // Who gave kudos (names, avatars) and "did I" are for a signed-in member only (#311, task
+    // 213). Without a verified session: the count, no names, nothing "by me".
+    const { denied, caller } = await resolveVerifiedCaller(request);
+    const viewerId = denied ? null : (asked || caller?.athleteId || null);
     const supabase = createServerClient();
 
     // No feed item means the run predates the feed, so nobody can have reacted
@@ -40,14 +45,12 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const item = await feedItemForActivity(supabase, id);
     if (!item) return NextResponse.json(EMPTY);
 
-    // The same numbers the feed card shows for this run (lib/feed/context.ts): a test
-    // account's kudos is hidden from other members and the total drops it too, so the
-    // run detail never says "4" where the card says "3". This route has no verified
-    // viewer (the service worker calls it), so the viewer is the athleteId asked
-    // about, as a non-staff member — the feed's own view for every member.
-    const viewer = { athleteId: athleteId || null, isStaff: false };
+    // The same numbers the feed card shows for this run: one source, lib/feed/interaction-counts
+    // (task 257) — the trigger's total minus a test account's kudos this viewer can't see, and an
+    // exact "given by me" lookup instead of a search of the capped giver list.
+    const viewer = { athleteId: viewerId, isStaff: !denied && !!caller?.isStaff };
     const hidden = await hiddenInteractorsFor(supabase as never, viewer);
-    const [{ data: counter }, { data, error }, hiddenCounts, mine] = await Promise.all([
+    const [{ data: counter }, { data, error }, mine] = await Promise.all([
       supabase.from('feed_items').select('like_count').eq('id', item.id).maybeSingle(),
       supabase
         .from('feed_likes')
@@ -55,13 +58,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
         .eq('feed_item_id', item.id)
         .order('created_at', { ascending: false })
         .limit(GIVER_PREVIEW + hidden.size),
-      hiddenCountsByItem(supabase as never, 'feed_likes', [item.id], hidden),
-      // "Did I already give it" is its own lookup, not a search of the capped giver
-      // list: on a run with more than GIVER_PREVIEW kudos an early giver fell off the
-      // list and their 👍 rendered un-given — the next tap was a DELETE.
-      athleteId
-        ? supabase.from('feed_likes').select('id').eq('feed_item_id', item.id).eq('athlete_id', athleteId).maybeSingle()
-        : Promise.resolve({ data: null }),
+      likedByViewer(supabase, [item.id], viewerId),
     ]);
     if (error) throw error;
 
@@ -70,14 +67,12 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       .map(projectLike)
       .filter((projected) => projected !== null)
       .map((projected) => projected.liker);
+    const counts = counter ? (await visibleInteractionCounts(supabase, [{ ...counter, id: item.id }], viewer, hidden)).get(item.id) : null;
 
     return NextResponse.json({
-      // The true total, from the counter the trigger maintains — not the length
-      // of the capped preview, which is what this used to report and which
-      // undercounted any run with more than 20 kudos — minus the hidden rows.
-      count: counter ? visibleCount(counter.like_count, hiddenCounts.get(item.id)) : likers.length,
-      givenByMe: !!athleteId && (!!mine?.data || likers.some((liker) => liker.athleteId === athleteId)),
-      givers: likers.map((liker) => ({ name: liker.name, avatarUrl: liker.avatarUrl })),
+      count: counts ? counts.likes : likers.length,
+      givenByMe: mine.has(item.id),
+      givers: denied ? [] : likers.map((liker) => ({ name: liker.name, avatarUrl: liker.avatarUrl })),
     });
   } catch (err: unknown) {
     console.error('GET kudos error:', err);

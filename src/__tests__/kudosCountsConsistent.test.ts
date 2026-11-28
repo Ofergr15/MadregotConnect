@@ -18,6 +18,12 @@ vi.mock('@/lib/athletes/test-accounts', async (orig) => ({
   testAccountIds: async () => new Set(h.testIds),
 }));
 
+// #311 (task 213): names and "by me" need a verified session — these tests are signed in.
+vi.mock('@/lib/auth/self-or-staff', async (orig) => ({
+  ...(await orig<object>()),
+  resolveVerifiedCaller: async () => ({ denied: null, caller: { athleteId: 'signed-in', isStaff: false, isSuperUser: false } }),
+}));
+
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({
     from(table: string) {
