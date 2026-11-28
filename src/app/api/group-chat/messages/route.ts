@@ -10,6 +10,7 @@ import {
   cleanClientId, cleanText, groupChatTag, groupChatUrl, mayDelete, mayEdit, mayEnter, pushRecipients,
 } from '@/lib/group-chat/logic';
 import { internalErrorBody } from '@/lib/api-error';
+import { mutedAmong } from '@/lib/group-chat/mutes';
 
 export const dynamic = 'force-dynamic';
 
@@ -60,6 +61,13 @@ export async function POST(request: Request) {
     const { channel } = await ensureGroupChannel(stream, db, groupId, members, caller.athleteId);
     const id = cleanClientId(body?.id);
     const quoted = cleanClientId(body?.quotedMessageId);
+    // The server client bypasses Stream's permissions, so a quote from another channel (a private
+    // academy thread, a pain report) would be copied into the group. Only this chat's messages.
+    if (body?.quotedMessageId != null && body.quotedMessageId !== '') {
+      if (!quoted || !(await messageIn(groupId, quoted)).message) {
+        return NextResponse.json({ error: 'quoted message not in this chat' }, { status: 400 });
+      }
+    }
     let sentId: string | null = id;
     try {
       const sent = await channel.sendMessage({
@@ -77,7 +85,10 @@ export async function POST(request: Request) {
       db.from('athletes').select('name').eq('id', caller.athleteId).maybeSingle(),
       db.from('groups').select('name').eq('id', groupId).maybeSingle(),
     ]);
-    await Promise.all(pushRecipients(members, caller.athleteId).map(async (rid) => {
+    // b27: members who muted this chat get no push (fails open: a broken read pushes everyone).
+    const recipients = pushRecipients(members, caller.athleteId);
+    const muted = await mutedAmong(db, groupId, recipients);
+    await Promise.all(recipients.filter((rid) => !muted.has(rid)).map(async (rid) => {
       try {
         await notifyAthlete({
           athleteId: rid,
@@ -117,7 +128,9 @@ export async function PATCH(request: Request) {
     const refused = await guardChatChange(g.db, { actor: caller, action: 'edit', groupId, message, newText: text });
     if (refused) return refused;
     if (!mayEdit(caller, message.user?.id)) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
-    await stream.updateMessage({ id: messageId, text } as Parameters<typeof stream.updateMessage>[0], caller.athleteId!);
+    if (message.type === 'deleted' || message.deleted_at) return NextResponse.json({ error: 'message deleted' }, { status: 409 });
+    // Partial: set text only. A full updateMessage({id,text}) wipes the quote and the attachments.
+    await stream.partialUpdateMessage(messageId, { set: { text } }, caller.athleteId!);
     return NextResponse.json({ ok: true });
   } catch (err: unknown) {
     console.error('PATCH /api/group-chat/messages error:', err);
