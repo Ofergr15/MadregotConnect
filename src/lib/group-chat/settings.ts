@@ -85,7 +85,7 @@ export async function chatExclusions(
   return { muted, left };
 }
 
-/** One member's settings across many groups (the chat list). Fails open: empty map. */
+/** One member's settings for every chat on their list. Fails open: empty map. */
 export async function settingsForMember(
   db: SupabaseClient, athleteId: string, groupIds: readonly string[],
 ): Promise<Map<string, ChatMemberSetting>> {
