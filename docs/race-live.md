@@ -159,4 +159,26 @@ share-link only, so **the runner's own phone is the only legal source at 1–2 m
   become public, never get a trail, and never outlive the purge. Splits are NOT derived from the phone (that
   would need a 'phone' split source — migration 220, not proposed here).
 - **Client:** opt-in sheet with explicit consent copy; background location only while sharing, only in the
+
+### Offline gap fill — native-side contract (tasks 215 / 259)
+
+Behind `RACE_LIVE_GAP_FILL=1` (default off) and migrations **365** (`gap_fill_m`) + **382**
+(`gap_fill_sec`); with either missing the server simply does not fill.
+
+- **The phone does nothing new.** After a restart it keeps sending `resume: true` with counters from 0,
+  exactly as today. It must keep adding the returned `baseDistanceM` / `baseElapsedSec` to its own
+  counters — that base now INCLUDES the estimated offline metres, so the phone's own display carries
+  the estimate too.
+- **POST response on a filled restart:** `{ ok, resumed: true, distanceM, baseDistanceM, baseElapsedSec, estimatedGapM }`.
+  `estimatedGapM` (metres) is present only when something was filled. The app may show it ("כולל הערכה
+  של ~700 מ׳ בזמן שהטלפון היה כבוי") but must not treat it as measured.
+- **Board (`GET /api/race-live/{eventId}`):** `position.estimatedM` = how many metres of
+  `position.distanceM` are estimated (null = all measured). Clients should mark such a row
+  (e.g. "≈" before the km). `position.etaSec` is computed from the MEASURED pace only —
+  (distanceM − estimatedM) over (elapsedSec − the offline seconds) × 42.195 km — so the estimate never
+  moves the finish prediction. Clients must not compute their own pace from `distanceM / elapsedSec`
+  when `estimatedM` is set; use `etaSec`.
+- **Splits are never estimated.** Official splits (feed / staff / LiveTrack) are facts; the estimate
+  lives only on the phone position row and is purged with it (24 h after `poll_to`).
+- Tests: `raceLiveGapFill.test.ts` (estimate, route), `raceLiveGapFillPace.test.ts` (flag + pace).
   race window; stops at the finish line distance, after 7 h, or by the runner; 120 s posts in Low Power Mode.

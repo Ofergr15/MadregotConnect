@@ -24,13 +24,13 @@ const at = (ms: number) => new Date(ms).toISOString();
 // Valencia-ish; ~111 m per 0.001° of latitude.
 const LAT = 39.47, LON = -0.37;
 
-function seed(withColumn = true) {
+function seed(withColumn = true, withSec = withColumn) {
   const cols = ['event_id', 'athlete_id', 'lat', 'lon', 'distance_m', 'elapsed_sec', 'at'];
   db = createMemoryDb({
     schema: {
       race_live_config: ['event_id', 'active', 'poll_from', 'poll_to'],
       race_entries: ['event_id', 'athlete_id', 'live_opt_out'],
-      race_positions: withColumn ? [...cols, 'gap_fill_m'] : cols,
+      race_positions: withColumn ? [...cols, 'gap_fill_m', ...(withSec ? ['gap_fill_sec'] : [])] : cols,
     },
     unique: { race_positions: [['event_id', 'athlete_id']] },
   });
@@ -95,7 +95,7 @@ describe('POST position with a restarted phone', () => {
     const gap = Math.round(180 * (15_000 / 4400));
     const body = await (await restartScenario()).json();
     expect(body).toMatchObject({ resumed: true, estimatedGapM: gap, baseDistanceM: 15_000 + gap, distanceM: 15_250 + gap });
-    expect(db.tables.race_positions[0]).toMatchObject({ distance_m: 15_250 + gap, gap_fill_m: gap, elapsed_sec: 4400 + 240 });
+    expect(db.tables.race_positions[0]).toMatchObject({ distance_m: 15_250 + gap, gap_fill_m: gap, gap_fill_sec: 180, elapsed_sec: 4400 + 240 });
     // The phone then sends cumulative numbers on the new base; the estimate mark stays on the row.
     vi.setSystemTime(START + 300_000);
     const later = await post({ lat: LAT, lon: LON, distanceM: 15_000 + gap + 450, elapsedSec: 120, at: at(START + 300_000) });
@@ -110,6 +110,15 @@ describe('POST position with a restarted phone', () => {
     const body = await (await post({ lat: LAT, lon: LON, distanceM: 15_700, elapsedSec: 4640, at: at(START + 240_000) })).json();
     expect(body.estimatedGapM).toBeUndefined();
     expect(db.tables.race_positions[0].distance_m).toBe(15_700);
+  });
+
+  it('flag on, 365 in but 382 (gap_fill_sec) missing: the resume still works, just unfilled', async () => {
+    seed(true, false);
+    vi.stubEnv('RACE_LIVE_GAP_FILL', '1');
+    const res = await restartScenario();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ resumed: true, distanceM: 15_250 });
+    expect(db.tables.race_positions[0].gap_fill_m ?? null).toBeNull();
   });
 
   it('flag on but migration 365 missing: the resume still works, just unfilled', async () => {

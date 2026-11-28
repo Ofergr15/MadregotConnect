@@ -17,7 +17,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
-import { PHONE_MAX_DISTANCE_M, type PhonePosition } from './phone';
+import { PHONE_MAX_DISTANCE_M, phoneEtaSec, type PhonePosition } from './phone';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = SupabaseClient<any, any, any>;
@@ -44,10 +44,14 @@ export function haversineM(a: { lat: number; lon: number }, b: { lat: number; lo
 
 export interface GapPrev { distance_m: number; elapsed_sec: number | null; at: string; lat: number | null; lon: number | null }
 
+/** Wall-clock seconds the phone was off: between the last point and this one, minus what the new session itself has run. */
+export function offlineSec(prev: Pick<GapPrev, 'at'>, next: Pick<PhonePosition, 'at' | 'elapsedSec'>): number {
+  return (Date.parse(next.at) - Date.parse(prev.at)) / 1000 - next.elapsedSec;
+}
+
 /** Metres run while the phone was off, estimated; 0 when there is nothing sound to go on. */
 export function estimateGapM(prev: GapPrev, next: PhonePosition): number {
-  // Wall-clock time between the last point and this one, minus what the new session itself has run.
-  const offSec = (Date.parse(next.at) - Date.parse(prev.at)) / 1000 - next.elapsedSec;
+  const offSec = offlineSec(prev, next);
   if (!(offSec > 0) || offSec > MAX_GAP_SEC) return 0;
   const paceGap = prev.distance_m >= MIN_PACE_TRACK_M && (prev.elapsed_sec ?? 0) > 0
     ? offSec * (prev.distance_m / (prev.elapsed_sec as number))
@@ -74,14 +78,14 @@ export async function fillOfflineGap(
   if (!gapFillEnabled(p.env) || !p.next.resume || !(p.row.baseDistanceM > 0)) return none;
   try {
     const { data, error } = await db.from('race_positions')
-      .select('distance_m, elapsed_sec, at, lat, lon, gap_fill_m')
+      .select('distance_m, elapsed_sec, at, lat, lon, gap_fill_m, gap_fill_sec')
       .eq('event_id', p.eventId).eq('athlete_id', p.athleteId).maybeSingle();
     if (error) {
-      if (!isMissingColumn(error, 'gap_fill_m')) console.error('race-live gap fill read', error.message);
+      if (!isMissingColumn(error)) console.error('race-live gap fill read', error.message);
       return none;
     }
     if (!data) return none;
-    const prev = data as GapPrev & { gap_fill_m: number | null };
+    const prev = data as GapPrev & { gap_fill_m: number | null; gap_fill_sec: number | null };
     const gap = estimateGapM(prev, p.next);
     if (!gap) return none;
     const baseDistanceM = p.row.baseDistanceM + gap;
@@ -90,11 +94,50 @@ export async function fillOfflineGap(
     if (added <= 0) return none;
     return {
       row: { ...p.row, distance_m, baseDistanceM: baseDistanceM - (gap - added) },
-      extra: { gap_fill_m: (prev.gap_fill_m ?? 0) + added },
+      // Task 259: the seconds of that estimated stretch too, so pace / ETA can leave the whole segment out.
+      extra: { gap_fill_m: (prev.gap_fill_m ?? 0) + added, gap_fill_sec: (prev.gap_fill_sec ?? 0) + Math.round(offlineSec(prev, p.next)) },
       estimatedGapM: added,
     };
   } catch (err) {
     console.error('race-live gap fill', err);
     return none;
   }
+}
+
+// ─── Reading it back (task 259) ──────────────────────────────────────────────
+// An estimated segment is FLAGGED (the board's position carries `estimatedM`) and EXCLUDED FROM
+// PACE: the ETA is the runner's measured pace — (distance_m − gap_fill_m) over
+// (elapsed_sec − gap_fill_sec) — times the race distance, so a guess never speeds a runner up or
+// slows them down. The native-side contract is in docs/race-live.md ("Offline gap fill").
+
+export interface StoredPosition { distance_m: number; elapsed_sec: number | null; gap_fill_m?: number | null; gap_fill_sec?: number | null }
+
+/** Metres of the stored distance that are estimated; null when none. */
+export function estimatedMetres(p: StoredPosition): number | null {
+  const m = Number(p.gap_fill_m);
+  return Number.isFinite(m) && m > 0 ? Math.round(m) : null;
+}
+
+/** The measured part of a stored position: the estimated distance and its offline seconds taken out. */
+export function measuredPart(p: StoredPosition): { distanceM: number; elapsedSec: number } {
+  const gm = estimatedMetres(p) ?? 0;
+  const gs = gm > 0 ? Math.max(0, Number(p.gap_fill_sec) || 0) : 0;
+  return { distanceM: Math.max(0, p.distance_m - gm), elapsedSec: Math.max(0, (p.elapsed_sec ?? 0) - gs) };
+}
+
+/** Finish ETA from the measured pace only (phoneEtaSec on the measured part). */
+export function measuredEtaSec(p: StoredPosition): number | null {
+  const m = measuredPart(p);
+  return phoneEtaSec(m.distanceM, m.elapsedSec);
+}
+
+const POSITION_COLS = 'athlete_id, lat, lon, distance_m, elapsed_sec, at';
+
+/** race_positions for an event, with the gap-fill columns when migrations 365 + 382 are in (else without). */
+export async function readRacePositions(db: Db, eventId: string): Promise<Array<StoredPosition & { athlete_id: string; lat: number; lon: number; at: string }>> {
+  const full = await db.from('race_positions').select(`${POSITION_COLS}, gap_fill_m, gap_fill_sec`).eq('event_id', eventId);
+  if (!full.error) return full.data || [];
+  if (!isMissingColumn(full.error)) console.error('race positions read', full.error.message);
+  const plain = await db.from('race_positions').select(POSITION_COLS).eq('event_id', eventId);
+  return plain.data || [];
 }

@@ -13,7 +13,8 @@ import { replayFeedAt, replayRaceSec } from './replay';
 import {
   LIVETRACK_POLL_SEC, LiveTrackError, parseLiveTrackUrl, progressToSplits, readLiveTrack, sessionLooksEnded, trackProgress,
 } from './livetrack';
-import { phoneEtaSec, raceWindowOpen } from './phone';
+import { raceWindowOpen } from './phone';
+import { estimatedMetres, measuredEtaSec, readRacePositions } from './gap-fill';
 
 export type SplitSource = 'manual' | 'feed' | 'livetrack' | 'replay';
 /** Who wins the same point: staff's official chip time, then the organizer's feed, then the watch. */
@@ -325,7 +326,11 @@ export interface BoardRunner {
   /** Which source the latest split came from — 'livetrack' reads as "by the watch". */
   lastSource: SplitSource | null;
   /** Only for a viewer who opted in to the map, and never for an opted-out runner. */
-  position: { lat: number; lon: number; distanceM: number; elapsedSec?: number | null; etaSec?: number | null; at: string } | null;
+  /**
+   * `estimatedM`: metres of distanceM that are an offline-gap ESTIMATE (task 215/259), null when all
+   * measured. `etaSec` is from the measured pace only — the estimated segment never moves it.
+   */
+  position: { lat: number; lon: number; distanceM: number; elapsedSec?: number | null; etaSec?: number | null; estimatedM?: number | null; at: string } | null;
   /** Only on the viewer's own row: is their LiveTrack link set and readable. Never the URL. */
   liveTrack: { set: boolean; state: string | null } | null;
 }
@@ -350,7 +355,7 @@ export async function liveBoard(db: Db, eventId: string, viewerId: string | null
   // Live location is a race-window thing only: outside it nobody's position is read at all,
   // whatever the purge has or hasn't deleted yet.
   const windowOpen = raceWindowOpen(cfg ? { active: !!cfg.active, poll_from: cfg.poll_from ?? null, poll_to: cfg.poll_to ?? null } : null, nowMs);
-  const { data: posRows } = mapOn && windowOpen ? await db.from('race_positions').select('athlete_id, lat, lon, distance_m, elapsed_sec, at').eq('event_id', eventId) : { data: [] as any[] };
+  const posRows = mapOn && windowOpen ? await readRacePositions(db, eventId) : [];
   const ltOf = new Map((goals || []).map((g: any) => [String(g.athlete_id), g]));
   const groupOf = new Map((groups || []).map((g: any) => [String(g.athlete_id), g.event_pace_groups?.label ?? null]));
   const goalOf = new Map((goals || []).map((g: any) => [String(g.athlete_id), g.goal_sec ?? null]));
@@ -376,7 +381,7 @@ export async function liveBoard(db: Db, eventId: string, viewerId: string | null
         if (e.optOut) return null;
         const pr = (posRows || []).find((r: any) => String(r.athlete_id) === e.athleteId);
         // b24: elapsed + a finish estimate from the device's own pace (phone or watch) for the fans' map.
-        return pr ? { lat: pr.lat, lon: pr.lon, distanceM: pr.distance_m, elapsedSec: pr.elapsed_sec ?? null, etaSec: phoneEtaSec(pr.distance_m, pr.elapsed_sec ?? 0), at: pr.at } : null;
+        return pr ? { lat: pr.lat, lon: pr.lon, distanceM: pr.distance_m, elapsedSec: pr.elapsed_sec ?? null, etaSec: measuredEtaSec(pr), estimatedM: estimatedMetres(pr), at: pr.at } : null;
       })(),
       liveTrack: e.athleteId === viewerId ? { set: !!ltOf.get(e.athleteId)?.livetrack_url, state: ltOf.get(e.athleteId)?.livetrack_state ?? null } : null,
     } as BoardRunner;
