@@ -12,6 +12,7 @@ import { renderMentionSegments } from '@/lib/feed/mentions';
 import type { MentionCandidate } from '@/lib/feed/mention-input';
 import { MentionTextarea } from '@/components/MentionTextarea';
 import { AthleteLink } from '@/components/AthleteLink';
+import { useFeatureState } from '@/lib/features/use-feature';
 import { GROUP_CHAT_TEXT_MAX } from '@/lib/group-chat/logic';
 import { cn } from '@/lib/utils';
 
@@ -25,8 +26,6 @@ export interface GroupChatThreadProps {
   groupId: string;
   channelId: string;
   viewerId: string | null;
-  /** Task 249: the composer's @-autocomplete over the room's members (chat_mentions). */
-  mentions?: boolean;
   /** Painted inside a bubble, above its text (photo messages). */
   renderExtra?: (line: ThreadLine) => ReactNode;
 
@@ -44,7 +43,8 @@ export function GroupChatThread(props: GroupChatThreadProps) {
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [sendFail, setSendFail] = useState(false);
-  const mentions = props.mentions === true;
+  // Task 249: the composer's @-autocomplete over the room's members, behind chat_mentions.
+  const mentions = useFeatureState('chat_mentions') === true;
   const end = useRef<HTMLDivElement>(null);
 
   const sync = useCallback((ch: StreamChannel) => {
