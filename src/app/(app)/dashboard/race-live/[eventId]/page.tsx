@@ -121,7 +121,10 @@ export default function RaceLiveViewerPage({ params }: { params: Promise<{ event
                 )}
               </div>
               {!frozen && r.predictedSec != null && line.kind !== 'finished' && line.kind !== 'gps_finished' && (
-                <span className="shrink-0 text-13 font-bold text-brand tabular-nums" title={t('predicted')}><bdi dir="ltr">{formatClock(r.predictedSec)}</bdi></span>
+                <span className="shrink-0 text-13 font-bold text-brand tabular-nums" title={t('predicted')}>
+                  {/* The title alone left a bare clock time for a screen reader (task 262). */}
+                  <span className="sr-only">{t('predicted')} </span><bdi dir="ltr">{formatClock(r.predictedSec)}</bdi>
+                </span>
               )}
             </li>
           );
