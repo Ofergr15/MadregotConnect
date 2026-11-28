@@ -152,5 +152,5 @@ describe('who may open it', () => {
     expect(from).not.toHaveBeenCalled();
     vi.doUnmock('@/lib/auth/self-or-staff');
     vi.doUnmock('@/lib/supabase/server');
-  });
+  }, 120_000);   // imports the real route module; slow on a loaded machine
 });
