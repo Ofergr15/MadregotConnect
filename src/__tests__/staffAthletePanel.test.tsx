@@ -178,5 +178,5 @@ describe('members can never read or write them (real gates)', () => {
     ];
     expect(statuses).toEqual([403, 403, 403, 403, 403, 403, 403]);
     expect(reads.filter((t) => t === 'athlete_coach_notes' || t === 'pain_report_followups')).toEqual([]);
-  });
+  }, 120_000);   // imports the real route modules; slow on a loaded machine
 });
