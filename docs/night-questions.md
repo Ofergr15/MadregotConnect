@@ -1,5 +1,9 @@
 # Night questions
 
+## Task 104: "today" in plan-inputs and the run-chat AI clock tool
+`/api/academy/plan-inputs` (the `weeksToRace` countdown) and the run-chat AI's "what is the date" tool used the server's UTC date. Between 00:00 and 03:00 Israel time that date is still yesterday. PR 104's second commit switches both to `israelToday()`. That changes behaviour: during that window the countdown and the AI's answer move to Israel's date. Should both follow Israel's calendar?
+Safe default chosen: yes, Israel's date, as `israelToday()` already does everywhere else. The change is a separate commit, so it can be reverted alone.
+
 Open owner questions from the unattended night runs. Each has the safe default the PR shipped.
 
 ## Task 95 — Strava webhook idempotency
@@ -9,3 +13,6 @@ Open owner questions from the unattended night runs. Each has the safe default t
 ## Task 150 — Manager home counts
 
 - **Should "unpaid" in "מחכה לך עכשיו" also count academy GO payment links, not only store orders waiting for payment?** Default shipped: store orders in `pending_payment` only; the academy payment board stays on the finance screen (`/api/admin/finance`), which already owns that rule. An academy manager gets `unpaid: null` (no money screen for that role).
+## Task 146 — race-day dry run
+
+- **A phone that restarts mid-race loses the distance run while it was off (≈ 700 m for 3 min).** Should the server fill the gap (e.g. estimate from the last pace × offline time, or snap to the next official split), or keep showing only what was measured? Default shipped: nothing changes in the server — the dry run just measures and documents it (docs/race-day-dryrun.md). The board's official splits are unaffected.
