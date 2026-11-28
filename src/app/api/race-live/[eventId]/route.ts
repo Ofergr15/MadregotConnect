@@ -23,7 +23,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const g = await raceBoardGuard.board(viewerKey, eventId, () => liveBoard(db, eventId, caller.athleteId), () => liveBoard(db, eventId, null));
     if (g.kind === 'fresh') return NextResponse.json({ enabled: true, ...g.board });
     if (g.kind === 'cached') return NextResponse.json({ enabled: true, ...g.board, degraded: g.reason, snapshotAt: g.snapshotAt });
-    if (g.kind === 'limited') return NextResponse.json({ error: 'rate-limited' }, { status: 429, headers: { 'retry-after': String(g.retryAfterSec) } });
+    if (g.kind === 'limited') return NextResponse.json({ error: 'rate-limited', code: 'rate_limited' }, { status: 429, headers: { 'retry-after': String(g.retryAfterSec) } });
     throw g.error;
   } catch (error: any) {
     return NextResponse.json({ error: error.message || 'board failed' }, { status: 500 });

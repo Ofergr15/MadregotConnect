@@ -24,7 +24,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   // Per-runner brake (task 176), before any DB read: a retry storm costs nothing downstream.
   const limitKey = `${eventId}:${caller.athleteId}`;
   if (!runnerPositionLimiter.allow(limitKey)) {
-    return NextResponse.json({ error: 'rate-limited' }, { status: 429, headers: { 'retry-after': String(runnerPositionLimiter.retryAfterSec(limitKey)) } });
+    return NextResponse.json({ error: 'rate-limited', code: 'rate_limited' }, { status: 429, headers: { 'retry-after': String(runnerPositionLimiter.retryAfterSec(limitKey)) } });
   }
   const db = createServerClient();
   if (!(await isFeatureEnabled('race_live_phone', caller.athleteId, db))) return NextResponse.json({ error: 'off' }, { status: 403 });
