@@ -1,4 +1,4 @@
--- 370 — group chat: per-member mute and leave (task 220).
+-- 382 — group chat: per-member mute and leave (task 220).
 -- Paste by hand in the Supabase SQL editor. Idempotent. Until it is applied
 -- /api/group-chat/mute and /api/group-chat/leave answer 503, and every reader fails
 -- open: nobody is muted, nobody has left, the chat behaves exactly as before.
