@@ -373,7 +373,7 @@ export default function HomePage() {
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 lg:gap-20 items-center w-full max-w-7xl mx-auto">
             {/* Text */}
             <div className="min-w-0">
-              {/* brand-700 text: brand-600 on this wash over the hero measured 4.44:1 (< 4.5, axe, task 111). */}
+              {/* text-brand-700: brand-600 on this 10% pill over the hero glow measured 4.44:1 (axe, task 68). */}
               <div className="inline-flex items-center gap-2 rounded-full bg-brand-600/10 text-brand-700 px-3.5 py-1.5 mb-4 sm:mb-8">
                 <span className="h-1.5 w-1.5 rounded-full bg-brand-600"></span>
                 <span className="text-[13px] sm:text-sm font-black uppercase tracking-[0.18em] rtl:tracking-normal">{t('after2km')}</span>
