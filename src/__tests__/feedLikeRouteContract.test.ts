@@ -47,7 +47,7 @@ describe('POST /api/feed/like contract', () => {
     expect((await like({ itemId: 7 })).status).toBe(400);
   });
   it('404 for a missing or deleted item', async () => {
-    expect((await like({ itemId: 'nope' }))).toEqual({ status: 404, body: { error: 'Feed item not found' } });
+    expect((await like({ itemId: 'nope' }))).toEqual({ status: 404, body: { error: 'Feed item not found', code: 'not_found' } });
   });
   it('first call likes and notifies the author once', async () => {
     const r = await like({ itemId: 'post' });

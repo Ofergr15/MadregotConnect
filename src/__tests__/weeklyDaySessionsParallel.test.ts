@@ -81,7 +81,8 @@ describe('weekly: day sessions read in the first round trip', () => {
     state.dayThrows = true;
     const err = vi.spyOn(console, 'error').mockImplementation(() => {});
     const b = await run(baseline), p = await run(patched);
-    expect([b.status, p.status]).toEqual([500, 500]); expect(p.body).toEqual(b.body); err.mockRestore();
+    // Same error text as before; the patched route also carries `code` (task 232).
+    expect([b.status, p.status]).toEqual([500, 500]); expect(p.body.error).toBe(b.body.error); err.mockRestore();
   });
   it('day-session throw: academy-only reader unaffected (200, identical), no unhandled rejection', async () => {
     state.dayThrows = true; state.academyOnly = true;

@@ -85,7 +85,7 @@ describe('GET /api/activities/details — errors', () => {
   it('no activityId → 400 { error: "activityId required" } (checked before auth)', async () => {
     const res = await get('');
     expect(res.status).toBe(400);
-    expect(await res.json()).toEqual({ error: 'activityId required' });
+    expect(await res.json()).toEqual({ error: 'activityId required', code: 'bad_request' });
   });
   it('no session → 401 { error }, nothing read', async () => {
     const res = await get(`?activityId=${ACT_ID}`);
@@ -104,7 +104,7 @@ describe('GET /api/activities/details — errors', () => {
     row = null;
     const res = await get(`?activityId=${ACT_ID}`);
     expect(res.status).toBe(404);
-    expect(await res.json()).toEqual({ error: 'Activity not found' });
+    expect(await res.json()).toEqual({ error: 'Activity not found', code: 'not_found' });
   });
   it("a pending runner's run → 404 for a teammate (indistinguishable from missing)", async () => {
     as({ athleteId: MATE });
@@ -117,7 +117,7 @@ describe('GET /api/activities/details — errors', () => {
     answer = (q) => (q.table === 'athlete_activities' ? { data: null, error: { message: 'boom' } } : dbAnswer(q));
     const res = await get(`?activityId=${ACT_ID}`);
     expect(res.status).toBe(500);
-    expect(await res.json()).toEqual({ error: 'Failed to fetch' }); // never the DB text
+    expect(await res.json()).toEqual({ error: 'Failed to fetch', code: 'internal' }); // never the DB text
   });
 });
 
