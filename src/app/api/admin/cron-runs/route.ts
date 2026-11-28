@@ -11,7 +11,7 @@ const NO_STORE = { 'Cache-Control': 'private, no-store' };
 
 /**
  * GET /api/admin/cron-runs[?name=badges&limit=50] → { summary: [{ name, last, open, failedRecently }], runs }
- * Staff only (task 93). Newest first. 503 until migration 251 is applied.
+ * Staff only (task 93). Newest first. 503 until migration 383 is applied.
  */
 export async function GET(request: Request) {
   const denied = await requireStaff(request);

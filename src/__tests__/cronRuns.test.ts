@@ -87,7 +87,7 @@ describe('withCronRun', () => {
     staffCaller.mockReset();
     staffCaller.mockImplementation(async () => ({ denied: new Response(null, { status: 401 }), caller: { athleteId: null } }));
   });
-  it('before migration 251 the cron runs exactly as before', async () => {
+  it('before migration 383 the cron runs exactly as before', async () => {
     missing = true;
     const err = vi.spyOn(console, 'error').mockImplementation(() => {});
     const h = runs.withCronRun('tick', async () => Response.json({ ok: true }));

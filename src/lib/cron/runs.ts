@@ -1,4 +1,4 @@
-// Cron observability (round-4 task 93, migration 251): every cron writes one `cron_runs` row —
+// Cron observability (round-4 task 93, migration 383): every cron writes one `cron_runs` row —
 // start, end, the response's top-level counts, and the error if it threw. Best-effort by
 // design: a missing table (251 not applied) or a failed write never changes what the cron does
 // or returns. An unauthenticated call (wrong/missing CRON_SECRET) writes nothing, so the table
@@ -6,7 +6,7 @@
 //
 // Manual runs (product decision 28.11): a signed-in staff member may POST a cron without the
 // secret. That run is recorded too — counts.trigger = 'manual' + counts.staff_athlete_id, kept
-// inside the counts jsonb so migration 251 stays as it is — because a manual run is usually a
+// inside the counts jsonb so migration 383 stays as it is — because a manual run is usually a
 // reaction to a fault, which is exactly when the trail matters. POST only, so a link or an <img>
 // can't start a cron with a staff member's cookies.
 import { NextRequest } from 'next/server';
