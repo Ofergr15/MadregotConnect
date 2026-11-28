@@ -2,7 +2,7 @@
  * LIVE SHARE EXPIRY (task 178). A runner's shared live position (phone or LiveTrack) stops being
  * served — to anyone — once either of these is true:
  *
- *   1. They stopped sharing: `race_entries.sharing_stopped_at` (migration 225, PR #154) is set and
+ *   1. They stopped sharing: `race_entries.sharing_stopped_at` (migration 380, PR #154) is set and
  *      the stored position is not newer than the stop. A point written after the stop can only come
  *      from a re-share (`resume: true`, which also clears the stamp), so it is served again.
  *   2. They finished more than SHARE_AFTER_FINISH_MS ago. The finish is the earliest we can vouch for:

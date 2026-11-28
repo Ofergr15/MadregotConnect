@@ -579,7 +579,7 @@ answers **503** while 203 is unapplied, which the client reads as "fall back to
 /api/feedback". If you add a field to a report response, it must never reach a non-staff
 caller. Pinned by `src/__tests__/moderationRoutes.test.ts`.
 
-Recorded exposure change, **2026-11-26** (race live, migration 225): the race map's
+Recorded exposure change, **2026-11-26** (race live, migration 380): the race map's
 `race_positions` row now has **two writers** — the runner's own phone
 (`POST /api/race-live/{eventId}/position`, JWT identity only, `race_live_phone` flag) and
 the LiveTrack poller (`pollLiveTrack`) — and one row per runner, with `source`
