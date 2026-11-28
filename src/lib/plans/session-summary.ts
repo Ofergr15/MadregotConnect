@@ -55,6 +55,18 @@ function isWorkStep(step: WorkoutStep): boolean {
  * seven. "MEDIO" is in the tempo pattern because Friday is written
  * "יום שישי - ITALIAN MEDIO" and nothing else in the session says tempo.
  */
+/**
+ * A quality session — the ones a coach cares most about missing (intervals, tempo,
+ * fartlek, progressive). The one rule the activity matcher and the academy coach
+ * dashboard share; a long run and an easy day are not quality.
+ */
+export function isQualityWorkout(workout: ParsedWorkout): boolean {
+  try {
+    const k = classifyWorkout(workout);
+    return k === 'intervals' || k === 'tempo' || k === 'fartlek' || k === 'progressive';
+  } catch { return false; }
+}
+
 export function classifyWorkout(workout: ParsedWorkout): WorkoutType {
   const text = `${workout.name} ${workout.description || ''}`.toLowerCase();
 
