@@ -26,10 +26,18 @@ describe('pickActivity', () => {
   });
 });
 
-describe('reconcile — Garmin wins', () => {
+describe('reconcile — official chip time wins, then Garmin (task 214)', () => {
   const live = { sec: 10_800, source: 'manual' as const };
-  it('a Garmin activity beats the live chip time, and the gap is reported', () => {
-    expect(reconcile(live, cand({ source: 'garmin', sec: 10_830 }))).toEqual({ finishSec: 10_830, source: 'garmin', deltaToLiveSec: 30 });
+  it('a staff-typed official chip time beats a Garmin activity', () => {
+    expect(reconcile(live, cand({ source: 'garmin', sec: 10_830 }))).toEqual({ finishSec: 10_800, source: 'manual', deltaToLiveSec: 0 });
+  });
+  it('a staff-typed official chip time beats a Strava activity, even a faster one', () => {
+    expect(reconcile(live, cand({ source: 'strava', sec: 10_700 }))).toEqual({ finishSec: 10_800, source: 'manual', deltaToLiveSec: 0 });
+  });
+  it('a Garmin activity beats a non-official live split (feed / LiveTrack / replay), and the gap is reported', () => {
+    for (const source of ['feed', 'livetrack', 'replay'] as const) {
+      expect(reconcile({ sec: 10_800, source }, cand({ source: 'garmin', sec: 10_830 }))).toEqual({ finishSec: 10_830, source: 'garmin', deltaToLiveSec: 30 });
+    }
   });
   it('a Strava activity beats the live time too', () => {
     expect(reconcile({ sec: 10_800, source: 'livetrack' }, cand({ source: 'strava', sec: 10_790 }))).toEqual({ finishSec: 10_790, source: 'strava', deltaToLiveSec: -10 });
@@ -78,8 +86,8 @@ function seed(opts: { elapsedColumn?: boolean } = {}) {
   db.tables.athletes.push(
     { id: GARMIN, name: 'Gal' }, { id: STRAVA, name: 'Shir' }, { id: LIVE_ONLY, name: 'Lior' }, { id: HIDDEN, name: 'Hila' }, { id: NOTHING, name: 'Noa' },
   );
-  // Live splits: chip times for three; the hidden runner has one too.
-  for (const [id, sec, source] of [[GARMIN, 10_800, 'manual'], [STRAVA, 11_500, 'livetrack'], [LIVE_ONLY, 12_100, 'manual'], [HIDDEN, 13_000, 'manual']] as const) {
+  // Live splits: chip times for Gal and Lior, LiveTrack for Shir; the hidden runner has an organizer-feed one.
+  for (const [id, sec, source] of [[GARMIN, 10_800, 'manual'], [STRAVA, 11_500, 'livetrack'], [LIVE_ONLY, 12_100, 'manual'], [HIDDEN, 13_000, 'feed']] as const) {
     db.tables.race_splits.push({ event_id: EVENT, athlete_id: id, point: 'start', elapsed_sec: 0, source }, { event_id: EVENT, athlete_id: id, point: 'finish', elapsed_sec: sec, source });
   }
   db.tables.athlete_activities.push(
@@ -99,12 +107,13 @@ function seed(opts: { elapsedColumn?: boolean } = {}) {
 describe('loadRaceResults', () => {
   beforeEach(() => seed());
 
-  it('reconciles each runner (Garmin wins), orders finishers, leaves opted-out runners out', async () => {
+  it('reconciles each runner (chip time, then Garmin), orders finishers, leaves opted-out runners out', async () => {
     const { date, runners } = await loadRaceResults(db.client as any, EVENT, FAN);
     expect(date).toBe('2026-12-06');
     expect(runners.map((r) => r.name)).toEqual(['Gal', 'Shir', 'Lior', 'Noa']);
     const [gal, shir, lior, noa] = runners;
-    expect(gal).toMatchObject({ finishSec: 10_842, source: 'garmin', deltaToLiveSec: 42, live: { sec: 10_800, source: 'manual' }, activity: { source: 'garmin', distanceM: 42_350 } });
+    // Gal has a staff-typed chip time AND a Garmin run: the chip time wins, the Garmin run stays on the row.
+    expect(gal).toMatchObject({ finishSec: 10_800, source: 'manual', deltaToLiveSec: 0, live: { sec: 10_800, source: 'manual' }, activity: { source: 'garmin', sec: 10_842, distanceM: 42_350 } });
     expect(shir).toMatchObject({ finishSec: 11_520, source: 'strava', deltaToLiveSec: 20 });
     expect(lior).toMatchObject({ finishSec: 12_100, source: 'manual', activity: null });
     expect(noa).toMatchObject({ finishSec: null, source: null, live: null, activity: null });
@@ -119,6 +128,8 @@ describe('loadRaceResults', () => {
 
   it('migration 166 not applied: moving time is used instead of failing', async () => {
     seed({ elapsedColumn: false });
+    // No chip time for Gal here, so the Garmin run is what is timed.
+    for (const r of db.tables.race_splits) if (r.athlete_id === GARMIN) r.source = 'livetrack';
     const { runners } = await loadRaceResults(db.client as any, EVENT, FAN);
     expect(runners.find((r) => r.athleteId === GARMIN)).toMatchObject({ finishSec: 10_790, source: 'garmin' });
   });
@@ -156,7 +167,7 @@ describe('GET /api/race-live/[eventId]/results', () => {
     flags.add(`race_live:${FAN}`);
     const body = await (await GET(new Request('http://x') as any, ctx)).json();
     expect(body.enabled).toBe(true);
-    expect(body.runners[0]).toMatchObject({ name: 'Gal', source: 'garmin' });
+    expect(body.runners[0]).toMatchObject({ name: 'Gal', source: 'manual' });
   });
   it('staff always', async () => {
     as(null, { isStaff: true });

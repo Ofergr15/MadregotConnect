@@ -5,8 +5,12 @@
  *   live      — race_splits 'finish' (manual chip time > organizer feed > LiveTrack > replay)
  *   activity  — the runner's synced run that day (athlete_activities), marathon-length
  *
- * Owner rule: **Garmin wins.** Order when more than one is known:
- *   garmin activity > strava activity > live finish split.
+ * Owner rule: **the official chip time wins, then Garmin.** Order when more than one is known:
+ *   staff-typed official chip time (live split source 'manual') > garmin activity
+ *   > strava activity > any other live finish split (feed, LiveTrack, replay).
+ * The chip time is what the race itself measured and what a staff member copied off the
+ * official app, so it beats a watch that may have been stopped late (task 214, owner default;
+ * #291 shipped "Garmin wins" literally and asked).
  * A Garmin/Strava pair of the same run is the existing twin rule (lib/activity-dedup.ts,
  * migration 081): the Garmin copy survives, so preferring Garmin here is the same choice.
  * Every source found is returned next to the chosen one, with the gap to the live time, so a
@@ -60,8 +64,10 @@ export function pickActivity(cands: ActivityCandidate[]): ActivityCandidate | nu
   return [...ok].sort((a, b) => (a.source === b.source ? b.distanceM - a.distanceM : a.source === 'garmin' ? -1 : 1))[0];
 }
 
-/** Garmin wins, then Strava, then the live finish split. */
+/** The staff-typed official chip time wins, then Garmin, then Strava, then any other live finish split. */
 export function reconcile(live: { sec: number; source: LiveSource } | null, activity: ActivityCandidate | null): Pick<RunnerResult, 'finishSec' | 'source' | 'deltaToLiveSec'> {
+  // The activity stays on the row (RunnerResult.activity) so its gap to the chip time is still visible.
+  if (live?.source === 'manual') return { finishSec: live.sec, source: 'manual', deltaToLiveSec: 0 };
   if (activity) {
     return { finishSec: activity.sec, source: activity.source, deltaToLiveSec: live ? activity.sec - live.sec : null };
   }

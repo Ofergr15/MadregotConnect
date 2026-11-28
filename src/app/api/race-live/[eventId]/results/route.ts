@@ -6,8 +6,8 @@ import { loadRaceResults } from '@/lib/race-live/results';
 
 export const dynamic = 'force-dynamic';
 
-// GET → the post-race results data: one reconciled finish time per runner (Garmin activity >
-// Strava activity > live finish split), every source next to it. Same gate as the live board:
+// GET → the post-race results data: one reconciled finish time per runner (staff-typed chip
+// time > Garmin activity > Strava activity > other live finish split), every source next to it. Same gate as the live board:
 // any verified member with race_live on (staff always); opted-out runners absent, except self.
 export async function GET(request: NextRequest, { params }: { params: Promise<{ eventId: string }> }) {
   const { eventId } = await params;
