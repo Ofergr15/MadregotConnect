@@ -31,6 +31,7 @@ Who should be allowed, by prefix: `/api/admin/**`, `/api/plan-builder/**` → st
 |---|---|---|
 | `/api/version` | public | build/version probe, no data |
 | `/api/ping` | public | liveness probe |
+| `/api/health` | public | uptime probe: DB reachable + ages of last cron tick / Garmin / Strava sync; ages only, no ids or error text |
 | `/api/config` | public | public client config (no secrets) |
 | `/api/badges` | public | badge catalogue, same public-read convention as /api/events |
 | `/api/client-log` | public | client error sink, write-only log line |
@@ -504,6 +505,10 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/race-live/[eventId]/manual` | POST | requireStaffCaller | verified |
 | `/api/race-live/[eventId]/map` | PUT | resolveVerifiedCaller | verified |
 | `/api/race-live/[eventId]/position` | DELETE,POST | resolveVerifiedCaller | verified |
+| `/api/race-live/[eventId]/preflight` | GET | resolveVerifiedCaller | verified |
+| `/api/race-live/[eventId]/results` | GET | resolveVerifiedCaller | verified |
+| `/api/race-live/[eventId]/settings` | GET,PUT | resolveVerifiedCaller | verified |
+| `/api/race-live/[eventId]/status` | GET | resolveVerifiedCaller | verified |
 | `/api/records/champions` | GET | recordsGate | verified |
 | `/api/records/privacy` | PATCH | resolveVerifiedCaller | verified |
 | `/api/records/progress` | GET | recordsGate | verified |
