@@ -12,7 +12,7 @@ function fakeDb(answer: { data?: unknown; error?: { code?: string; message?: str
   return { db: chain as never, calls };
 }
 
-describe('group chat mutes (233)', () => {
+describe('group chat mutes (370)', () => {
   it('reads who muted, among the recipients only', async () => {
     const { db, calls } = fakeDb({ data: [{ athlete_id: 'b' }] });
     expect([...await mutedAmong(db, 'g', ['a', 'b'])]).toEqual(['b']);
@@ -33,7 +33,7 @@ describe('group chat mutes (233)', () => {
   it('lists the groups the caller muted', async () => {
     expect([...await mutedGroupsOf(fakeDb({ data: [{ group_id: 'g1' }, { group_id: 'g2' }] }).db, 'me')]).toEqual(['g1', 'g2']);
   });
-  it('writes: ok, unavailable while 233 is unapplied, failed otherwise', async () => {
+  it('writes: ok, unavailable while 370 is unapplied, failed otherwise', async () => {
     expect(await setMuted(fakeDb({}).db, 'me', 'g', true)).toBe('ok');
     const off = fakeDb({});
     expect(await setMuted(off.db, 'me', 'g', false)).toBe('ok');

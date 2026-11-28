@@ -1,8 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 /**
- * Group chat mutes (migration 233). Two rules, both pinned by groupChatMutes.test.ts:
- * - Reads FAIL OPEN: a missing table (233 not pasted yet) or any error means "nobody muted", because
+ * Group chat mutes (migration 370). Two rules, both pinned by groupChatMutes.test.ts:
+ * - Reads FAIL OPEN: a missing table (370 not pasted yet) or any error means "nobody muted", because
  *   a broken read must never silence a chat. The list says `muted: false`; the push goes out.
  * - Writes say so: `unavailable` while the table is missing (the route answers 503, the app hides nothing
  *   but tells the member muting isn't there yet).

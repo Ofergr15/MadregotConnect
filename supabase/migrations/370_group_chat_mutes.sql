@@ -1,4 +1,4 @@
--- 233: per-member mute of a group chat (native b27). A muted member gets no push for that group's
+-- 370: per-member mute of a group chat (native b27). A muted member gets no push for that group's
 -- messages; the unread count still shows in the app, quietly. Service-role only (RLS on, no policies).
 --
 -- Deliberately NO foreign keys to athletes / groups: a table referencing both is a junction PostgREST

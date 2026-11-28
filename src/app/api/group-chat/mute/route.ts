@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic';
 
 /**
  * PUT /api/group-chat/mute {groupId, muted} — the caller mutes or unmutes one group chat for THEMSELF.
- * Identity is the JWT only; the body names a group, never a person. 503 while migration 233 is unapplied.
+ * Identity is the JWT only; the body names a group, never a person. 503 while migration 370 is unapplied.
  */
 export async function PUT(request: Request) {
   try {
