@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isFeatureEnabled } from '@/lib/features/server';
-import { parsePhonePosition, phoneWriteAllowed } from '@/lib/race-live/phone';
+import { mergePhonePosition, parsePhonePosition, phoneWriteAllowed } from '@/lib/race-live/phone';
 import { entriesWithSharing, writePosition } from '@/lib/race-live/server';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
 
@@ -45,18 +45,23 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (resume && entry?.sharing_stopped_at) {
     await db.from('race_entries').update({ sharing_stopped_at: null }).eq('event_id', eventId).eq('athlete_id', caller.athleteId);
   }
-  // Monotonic clamp only against the phone's own previous point (the watch's may be further along).
+  // Monotonic clamp / resumed-session continuation only against the phone's own previous point
+  // (the watch's may be further along).
   const phonePrev = prev && prev.source !== 'livetrack' ? prev : null;
+  const row = mergePhonePosition(phonePrev, next);
   const { error } = await writePosition(db, {
     event_id: eventId, athlete_id: caller.athleteId, lat: next.lat, lon: next.lon,
-    distance_m: Math.max(next.distanceM, phonePrev?.distance_m ?? 0), elapsed_sec: next.elapsedSec, at: next.at,
+    distance_m: row.distance_m, elapsed_sec: row.elapsed_sec, at: next.at,
     source: 'phone',
   });
   if (error) {
     console.error('race-live position save', error);
     return NextResponse.json({ error: 'save failed' }, { status: 500 });
   }
-  return NextResponse.json({ ok: true });
+  // On a resumed session the phone adds these to its own counters from now on.
+  return NextResponse.json(row.baseDistanceM
+    ? { ok: true, resumed: true, distanceM: row.distance_m, baseDistanceM: row.baseDistanceM, baseElapsedSec: row.baseElapsedSec }
+    : { ok: true, distanceM: row.distance_m });
 }
 
 export async function DELETE(request: NextRequest, { params }: { params: Promise<{ eventId: string }> }) {
@@ -82,10 +87,10 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
 }
 
 /** The caller's current row, with its writer (225); pre-migration without `source`. */
-async function readPrev(db: ReturnType<typeof createServerClient>, eventId: string, athleteId: string): Promise<{ distance_m: number; at: string; source?: string | null } | null> {
+async function readPrev(db: ReturnType<typeof createServerClient>, eventId: string, athleteId: string): Promise<{ distance_m: number; elapsed_sec?: number | null; at: string; source?: string | null } | null> {
   const q = (cols: string) => db.from('race_positions').select(cols).eq('event_id', eventId).eq('athlete_id', athleteId).maybeSingle();
-  const first = await q('distance_m, at, source');
+  const first = await q('distance_m, elapsed_sec, at, source');
   if (!first.error) return (first.data as any) ?? null;
   if (!isMissingColumn(first.error, 'source')) return null;
-  return ((await q('distance_m, at')).data as any) ?? null;
+  return ((await q('distance_m, elapsed_sec, at')).data as any) ?? null;
 }
