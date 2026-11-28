@@ -41,7 +41,8 @@ was left alone.
 
 | Task | Status | Covered by / why |
 |---|---|---|
-| 189, 190 | not in this list | the other agent's queue: see its report (#245 file overlap) |
+| 189 | #301 | member self check-in + staff day view, migration 352 |
+| 190 | #302 | private coach notes per athlete (staff only, never in member responses), migration 353 |
 | 201 | **skipped** | already done on main by #172 (merged). `npm run lint` reports **0 warnings** on main |
 | 199 | partial by design | key and placeholder-name parity already on main (`messagesLocaleParity`); #286 adds what was missing |
 | 200 | partial | lib exports → #188, components → #190 (both open); #298 removes the 4 neither had. Routes: 82 have no web caller, but they are native/cron/webhook surfaces, so none are provably unused |
