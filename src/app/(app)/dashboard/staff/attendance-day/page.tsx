@@ -1,12 +1,12 @@
 'use client';
 
 import { useState } from 'react';
-import Link from 'next/link';
 import { ChevronLeft, ChevronRight, UserCheck } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { apiHeaders, useApi } from '@/lib/api';
 import { cn, israelToday } from '@/lib/utils';
 import { StaffBack } from '@/components/staff/StaffBack';
+import { AthleteLink } from '@/components/AthleteLink';
 import { confirmAllBody, hhmm, markBody, rowState, shiftDate, type DayView } from '@/lib/attendance/day-view';
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -94,7 +94,7 @@ export default function AttendanceDayPage() {
                 return (
                   <li key={r.athleteId} data-athlete={r.athleteId} data-state={st} className="flex flex-wrap items-center gap-2 border-t-[0.5px] border-black/[0.07] px-3 py-2.5 first:border-t-0">
                     <span className="min-w-0 flex-1">
-                      <Link href={`/dashboard/teammate/${r.athleteId}`} dir="auto" className="block truncate text-[14px] font-bold text-ink-900">{r.name || '—'}</Link>
+                      <AthleteLink athleteId={r.athleteId} name={r.name ?? undefined} className="block truncate text-[14px] font-bold text-ink-900">{r.name || '—'}</AthleteLink>
                       <span className={cn('mt-0.5 inline-block rounded-full px-2 py-0.5 text-[11.5px] font-bold', STATE_TONE[st])}>
                         {st === 'toConfirm' ? t('st_toConfirm', { time }) : st === 'selfAbsent' ? t('st_selfAbsent', { time }) : t(`st_${st}`)}
                         {st === 'present' && time ? ` · ${t('selfAt', { time })}` : ''}
