@@ -1675,6 +1675,20 @@ export function meetupSoonCopy(locale: NotificationLocale, p: { startTime: strin
     : { title: `In an hour · ${p.startTime}`, body: `${p.place} · ${p.going} going` };
 }
 
+// ── Group chat @mention (lib/group-chat/push-plan.ts) ───────────────────────
+// The body is the message itself (tokens rendered as @Name by the planner) — nothing to translate.
+export function groupChatMentionCopy(
+  locale: NotificationLocale,
+  p: { name: string | null | undefined; group: string; preview: string },
+): PushCopy {
+  const who = (p.name || '').trim() || SOMEONE[locale];
+  const group = (p.group || '').trim();
+  const title = locale === 'he'
+    ? `${who} תייג/ה אותך${group ? ` · ${group}` : ''} 🏷️`
+    : `${who} mentioned you${group ? ` · ${group}` : ''} 🏷️`;
+  return { title, body: p.preview || (locale === 'he' ? 'לחצו לקריאה' : 'Tap to read') };
+}
+
 // ── Pain reports (lib/feedback/pain.ts) ─────────────────────────────────────
 // To the runner's own coaches only. Names the runner and the area — never sent to
 // a group or club channel.

@@ -378,6 +378,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/group-chat/leave` | DELETE,POST | gate, mayEnter, resolveVerifiedCaller | verified |
 | `/api/group-chat/messages` | DELETE,PATCH,POST | cleanClientId, gate, mayDelete, mayEdit, notifyAthlete, resolveVerifiedCaller | verified |
 | `/api/group-chat/mute` | DELETE,POST | gate, mayEnter, resolveVerifiedCaller | verified |
+| `/api/group-chat/push-preview` | POST | requireStaffCaller | verified |
 | `/api/groups` | DELETE,GET,POST,PUT | requireSession, requireStaff | verified |
 | `/api/groups/leaderboard` | GET | requireMember | verified |
 | `/api/groups/standings` | GET | requireMember | verified |

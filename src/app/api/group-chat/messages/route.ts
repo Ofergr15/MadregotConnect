@@ -3,11 +3,11 @@ import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller, type VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { getStreamServerClient, CHANNEL_TYPE } from '@/lib/stream/server';
 import { notifyAthlete } from '@/lib/push';
-import { groupChatMessageCopy } from '@/lib/notifications/copy';
 import { ensureGroupChannel, groupChannelId, groupChatMembers } from '@/lib/group-chat/server';
 import { chatExclusions } from '@/lib/group-chat/settings';
+import { chatPushCopy, loadGroupChatPushPlan } from '@/lib/group-chat/push-server';
 import {
-  cleanClientId, cleanText, groupChatTag, groupChatUrl, mayDelete, mayEdit, mayEnter, pushRecipients,
+  cleanClientId, cleanText, mayDelete, mayEdit, mayEnter,
 } from '@/lib/group-chat/logic';
 import { internalErrorBody } from '@/lib/api-error';
 
@@ -83,16 +83,20 @@ export async function POST(request: Request) {
       db.from('athletes').select('name').eq('id', caller.athleteId).maybeSingle(),
       db.from('groups').select('name').eq('id', groupId).maybeSingle(),
     ]);
-    await Promise.all(pushRecipients(members, caller.athleteId).filter((id) => !muted.has(id)).map(async (rid) => {
+    // Task 219: one planner decides who is pushed and with what (mute, @mention, blocks) —
+    // the same one the staff dry run (/api/group-chat/push-preview) answers with.
+    const plan = await loadGroupChatPushPlan(db, { groupId, authorId: caller.athleteId, members, text, muted });
+    const ctx = { authorName: author?.name ?? null, groupName: group?.name || '', preview: plan.preview };
+    await Promise.all(plan.send.map(async (entry) => {
       try {
         await notifyAthlete({
-          athleteId: rid,
-          kind: 'group_chat_message',
+          athleteId: entry.athleteId,
+          kind: entry.kind,
           actorAthleteId: caller.athleteId,
-          copy: (locale) => groupChatMessageCopy(locale, { name: author?.name ?? null, group: group?.name || '', text }),
-          url: groupChatUrl(groupId),
-          tag: groupChatTag(groupId),
-          category: 'teammates',
+          copy: (locale) => chatPushCopy(entry, locale, ctx),
+          url: entry.url,
+          tag: entry.tag,
+          category: entry.category,
         });
       } catch (e) {
         // The message is in the chat already; a failed push must not fail the send.
