@@ -8,7 +8,8 @@
 //                        # dev Stream app (never the app's STREAM_* production keys)
 //   ... --demo           # the FULL demo club for screenshots (npm run seed:demo, docs/dev-seed.md):
 //                        # adds a marathon in progress (race-live.ts) and plans, RSVPs, a poll and
-//                        # shoes (demo.ts). Still a dry run unless --apply.
+//                        # shoes (demo.ts), chat mutes + a stale live runner (screenshots.ts), and
+//                        # with --chat six photo messages. Still a dry run unless --apply.
 //
 // Beyond the runs (club.ts) it seeds races, weekly km snapshots, the academy (roles, six
 // trainees, a workout library) and, with --chat, group chat lines (lib/dev-seed/extras.ts).
@@ -21,6 +22,7 @@ import { createClient } from '@supabase/supabase-js';
 import { assertSeedTarget, buildSeedClub } from '@/lib/dev-seed/club';
 import { buildSeedExtras, SEED_CONFLICT, SEED_EXTRA_TABLES } from '@/lib/dev-seed/extras';
 import { buildDemoSeed } from '@/lib/dev-seed/full-demo';
+import { buildSeedScreenshots, SEED_CHAT_PHOTO_BUCKET, SEED_CHAT_PHOTO_SIZES } from '@/lib/dev-seed/screenshots';
 
 const args = process.argv.slice(2);
 const flag = (name: string) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
@@ -35,12 +37,15 @@ const extras = buildSeedExtras(club, { anchor });
 club.athletes = extras.athletes;
 const chat = args.includes('--chat');
 const demo = args.includes('--demo') ? buildDemoSeed(club, { anchor }) : [];
+// --demo --chat: photo messages too (task 264) — placeholder images in the private chat bucket.
+const chatPhotos = args.includes('--demo') ? buildSeedScreenshots(club, { anchor }).chatPhotos : [];
 
 console.log(`seed-dev → ${target}${apply ? '' : ' (dry run — pass --apply to write)'}`);
 for (const [table, rows] of Object.entries(club)) console.log(`  ${table}: ${rows.length}`);
 for (const table of SEED_EXTRA_TABLES) console.log(`  ${table}: ${extras[table].length}`);
 for (const { table, rows } of demo) console.log(`  ${table}: ${rows.length} (demo)`);
 console.log(`  chat: ${extras.chat.reduce((n, c) => n + c.messages.length, 0)} messages in ${extras.chat.length} channels${chat ? '' : ' (pass --chat to post)'}`);
+if (chatPhotos.length) console.log(`  chat photos: ${chatPhotos.length} (demo${chat ? '' : ', pass --chat to post'})`);
 if (!apply) process.exit(0);
 
 const key = process.env.SEED_SUPABASE_SERVICE_KEY;
@@ -95,4 +100,23 @@ if (chat) {
     for (const m of c.messages) await stream.updateMessage({ id: m.id, text: m.text }, m.userId).catch(() => channel.sendMessage({ id: m.id, text: m.text, user_id: m.userId }));
   }
   console.log('  ✓ chat');
+
+  // Photo messages (task 264): three placeholder WebPs per photo, the paths #285 signs on read.
+  if (chatPhotos.length) {
+    const sharp = (await import('sharp')).default;
+    await stream.upsertUsers([...new Set(chatPhotos.map((p) => p.userId))].map((id) => ({ id, name: names.get(id) ?? id })));
+    for (const p of chatPhotos) {
+      for (const [size, edge] of Object.entries(SEED_CHAT_PHOTO_SIZES)) {
+        const [w, h] = p.width >= p.height ? [edge, Math.round((edge * p.height) / p.width)] : [Math.round((edge * p.width) / p.height), edge];
+        const img = await sharp({ create: { width: w, height: h, channels: 3, background: p.color } }).webp({ quality: 70 }).toBuffer();
+        const path = p.attachment.paths[size as keyof typeof SEED_CHAT_PHOTO_SIZES];
+        const { error } = await sb.storage.from(SEED_CHAT_PHOTO_BUCKET).upload(path, img, { contentType: 'image/webp', upsert: true });
+        if (error) throw new Error(`seed-dev: chat photo upload failed (${path}): ${error.message} — is migration 347 (#285) applied on the dev project?`);
+      }
+      const msg = { id: p.messageId, text: p.text, attachments: [p.attachment] } as Record<string, unknown>;
+      const channel = stream.channel('messaging', p.channelId);
+      await stream.updateMessage(msg as never, p.userId).catch(() => channel.sendMessage({ ...msg, user_id: p.userId } as never));
+    }
+    console.log('  ✓ chat photos');
+  }
 }

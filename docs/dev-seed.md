@@ -26,13 +26,16 @@ It deliberately does **not** read `.env.local` — that points at production on 
 | Feed, leaderboards, weekly km, records | 25 runners + 2 staff, 3 groups, 8 weeks of runs (Garmin and Strava) | `club.ts` |
 | Weekly summaries / profile | `weekly_km_snapshots` | `extras.ts` |
 | Races | a finished half marathon (results) and an upcoming race | `extras.ts` |
-| Race-live board, viewer, map | a marathon **in progress** (on course, finished, opted out, not started, LiveTrack error) | `race-live.ts` |
+| Race-live board, viewer, map | a marathon **in progress** (on course, finished, opted out, not started, LiveTrack error, and one runner **not updated** for 6 min) | `race-live.ts` + `screenshots.ts` |
 | Academy | coach + academy coach roles, six trainees, a workout library | `extras.ts` |
 | Plan / week view | group plans: last week and this week pushed, next week a draft | `demo.ts` |
 | Attendance | RSVPs for this week's Tuesday session | `demo.ts` |
 | Polls | one open poll with 15 answers | `demo.ts` |
 | Shoes | a pair for ten runners, one retired | `demo.ts` |
 | Chat | 15 group messages (only with `--chat`) | `extras.ts` |
+| Chat photos | 6 photo messages, 2 per pack, placeholder images in the private `group-chat-media` bucket (`--demo --chat`; needs #285's migration 347 on the dev project) | `screenshots.ts` |
+| Chat mute | one runner per pack muted the pack chat (`group_chat_mutes`, migration 370) | `screenshots.ts` |
+| Weekly summary | nothing extra: computed from the runs; the test pins that every runner has runs in the anchor's activity week | `screenshots.ts` |
 
 Feed items come from the database's own activity trigger (migration 047).
 
