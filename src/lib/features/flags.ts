@@ -77,6 +77,8 @@ export const FEATURES = {
   /** Native wellness strip on home. */
   wellness_strip: { label: 'פס בריאות (אפליקציה)', defaultEnabled: false },
   /** Native weekly summary card on the week tab, Sunday 19:00 – Monday (b25, GET /api/week-story?mode=summary). */
+  /** Web feed: one-row "quiet" activity card (stats beside a small map), matching the approved native density. */
+  web_feed_quiet: { label: 'פיד שקט באתר (כרטיס בשורה אחת)', defaultEnabled: false },
   week_summary: { label: 'סיכום שבועי (אפליקציה)', defaultEnabled: false },
   /** Native birthday year-in-review card. */
   birthday_year_card: { label: 'כרטיס שנה ביום הולדת (אפליקציה)', defaultEnabled: false },
@@ -208,6 +210,8 @@ export const FEATURES = {
   native_strava_signin: { label: 'כניסה עם Strava (אפליקציה)', defaultEnabled: false },
   /** Native group chat (club group or academy pack) over api/group-chat/messages. */
   native_pack_chat: { label: 'צ׳אט קבוצה (אפליקציה)', defaultEnabled: false },
+  native_chat_mute: { label: 'השתקת צ׳אט קבוצה (אפליקציה)', defaultEnabled: false },
+  native_chat_photos: { label: 'שליחת תמונות בצ׳אט קבוצה (אפליקציה)', defaultEnabled: false },
   /** Native redesigned share sheet (swipeable card, "what's on the card" switches). */
   native_share_v2: { label: 'שיתוף ריצה — עיצוב חדש (אפליקציה)', defaultEnabled: false },
   /** Native store order management for staff (PATCH /api/admin/store/orders/:id). */
@@ -223,6 +227,9 @@ export const FEATURES = {
   event_rsvp_reminder: { label: 'תזכורת הרשמה לאירוע (צוות)', defaultEnabled: false },
   /** Native משתמשים (role picker, GET/PUT/DELETE /api/admin/users). Off by default: the users manager is a pending
    *  product decision, so it ships only when an admin turns it on. */
+  /** Task 81: מדרגות במספרים counts its weekly figures Mon–Sun (the activity week, CLAUDE.md)
+   *  instead of Sun–Sat. Club scope; off = unchanged. */
+  club_numbers_activity_week: { label: 'מדרגות במספרים: שבוע שני–ראשון', defaultEnabled: false },
   native_mgmt_users: { label: 'משתמשים (אפליקציה)', defaultEnabled: false },
 } as const;
 
