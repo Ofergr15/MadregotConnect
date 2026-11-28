@@ -71,7 +71,7 @@ describe('/dashboard/photos/albums', () => {
 
   it('lists albums and links each to ?album=, not to a storage URL', async () => {
     flags = { native_photos: true };
-    const fetchMock = vi.fn(async () => json({ configured: true, by: 'week', nextCursor: null, albums: [
+    const fetchMock = vi.fn(async (_url: string) => json({ configured: true, by: 'week', nextCursor: null, albums: [
       { key: 'week:2026-11-15', kind: 'week', title: 'שבוע 15.11', from: '2026-11-15', to: '2026-11-21', count: 42, covers: ['https://signed/c1'] },
     ] }));
     vi.stubGlobal('fetch', fetchMock);
@@ -86,7 +86,7 @@ describe('/dashboard/photos/albums', () => {
   it('an album opens its photos and a tap opens the in-page viewer with no save/share', async () => {
     flags = { native_photos: true };
     search = new URLSearchParams('album=week:2026-11-15');
-    const fetchMock = vi.fn(async () => json({ album: { key: 'week:2026-11-15', kind: 'week', title: 'שבוע', from: '2026-11-15', to: '2026-11-21', count: 2 }, photos: [photo('p1'), photo('p2')], nextOffset: null }));
+    const fetchMock = vi.fn(async (_url: string) => json({ album: { key: 'week:2026-11-15', kind: 'week', title: 'שבוע', from: '2026-11-15', to: '2026-11-21', count: 2 }, photos: [photo('p1'), photo('p2')], nextOffset: null }));
     vi.stubGlobal('fetch', fetchMock);
     const open = vi.spyOn(window, 'open');
     const host = await mount();
