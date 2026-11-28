@@ -14,7 +14,7 @@ export const dynamic = 'force-dynamic';
  * /api/group-chat/mute — the caller mutes or unmutes ONE group's chat for themselves (task 220).
  * Muted = still in the room, no push for its messages (the push loop in
  * /api/group-chat/messages skips them). Identity is the JWT's; the body names only the group.
- * 503 while migration 370 is unapplied.
+ * 503 while migration 382 is unapplied.
  */
 
 async function gate(caller: VerifiedCaller, groupId: string) {

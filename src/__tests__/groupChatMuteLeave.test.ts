@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb, uid } from './helpers/memory-db';
 
 /**
- * Task 220 — mute a group chat / leave a group chat (migration 370).
+ * Task 220 — mute a group chat / leave a group chat (migration 382).
  * Identity is the JWT's; mute keeps you in the room but stops the push; leave takes you off
  * the list, out of Stream and off the push; everything fails open while 370 is unapplied.
  */
@@ -111,7 +111,7 @@ describe('POST/DELETE /api/group-chat/mute', () => {
     expect(db.tables.group_chat_member_settings[0].muted_until).toBeNull();
   });
 
-  it('answers 503 while migration 370 is unapplied', async () => {
+  it('answers 503 while migration 382 is unapplied', async () => {
     seed(false);
     expect((await mute.POST(json('/api/group-chat/mute', 'POST', { groupId: GROUP, duration: '8h' }))).status).toBe(503);
     expect((await leave.POST(json('/api/group-chat/leave', 'POST', { groupId: GROUP }))).status).toBe(503);
