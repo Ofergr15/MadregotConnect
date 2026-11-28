@@ -6864,5 +6864,16 @@
     "runners": "Runners",
     "noRunners": "No runners are sharing in this race.",
     "stale": "Not updating · {ago}"
+  },
+  "cronRuns": {
+    "back": "‹ Manage",
+    "title": "Scheduled runs",
+    "notMigrated": "Waiting for migration 383 (cron_runs). Until then the crons run as usual, just without tracking.",
+    "manual": "Manual",
+    "open": "⏳ Open",
+    "ok": "✓ Succeeded",
+    "failed": "✗ Failed",
+    "failedRecently": "{count} recent failures",
+    "recentManual": "Recent manual runs"
   }
 }
