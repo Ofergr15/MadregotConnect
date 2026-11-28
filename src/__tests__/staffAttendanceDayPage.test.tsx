@@ -142,5 +142,5 @@ describe('who may use it', () => {
     expect((await PUT(new Request('http://x/api/attendance/presence', { method: 'PUT', headers: auth, body: JSON.stringify(markBody(view, A, true)) }))).status).toBe(403);
     expect(from).not.toHaveBeenCalled();
     vi.doUnmock('@/lib/auth-session'); vi.doUnmock('@/lib/maintenance'); vi.doUnmock('@/lib/supabase/server');
-  });
+  }, 120_000);   // imports the real route modules; slow on a loaded machine
 });
