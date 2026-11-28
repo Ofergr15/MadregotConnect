@@ -54,8 +54,8 @@ describe('pack-move-view', () => {
   });
   it('every watch reason has words in both locales', () => {
     for (const r of ['no_plan', 'flat_plan', 'nothing_on_watch', 'same_variant', 'same_workouts', 'resend', 'unknown']) {
-      expect((he as Record<string, Record<string, string>>).staffPackMove[`watch_${r}`]).toBeTruthy();
-      expect((en as Record<string, Record<string, string>>).staffPackMove[`watch_${r}`]).toBeTruthy();
+      expect((he as unknown as Record<string, Record<string, string>>).staffPackMove[`watch_${r}`]).toBeTruthy();
+      expect((en as unknown as Record<string, Record<string, string>>).staffPackMove[`watch_${r}`]).toBeTruthy();
     }
   });
   it('errors', () => {
