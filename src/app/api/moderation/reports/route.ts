@@ -6,6 +6,7 @@ import { moderationUnmigrated, unmigratedResponse } from '@/lib/moderation/block
 import {
   LIST_PAGE_DEFAULT, LIST_PAGE_MAX, STATUS_AFTER, auditModeration, cursorOf, hideTarget, isHideable, parseAction, parseCursor,
 } from '@/lib/moderation/actions';
+import { restoreIfAutoHidden } from '@/lib/moderation/auto-hide';
 import { internalErrorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
@@ -22,7 +23,8 @@ const COLS = 'id, reporter_athlete_id, target_type, target_id, author_athlete_id
  * POST { reportId, action: 'dismiss'|'resolve'|'hide', note? } → { ok, action, outcome, reportsClosed }
  *      Decides on the report's TARGET: every open report on it is closed (dismissed, or actioned
  *      for resolve/hide); `hide` soft-deletes the content first (lib/moderation/actions.ts).
- *      Audited in moderation_actions (migration 348).
+ *      Audited in moderation_actions (migration 348). `dismiss` on content that was auto-hidden
+ *      (task 223, lib/moderation/auto-hide.ts) restores it: outcome 'restored'.
  */
 export async function GET(request: Request) {
   const { denied } = await requireStaffCaller(request);
@@ -86,6 +88,9 @@ export async function POST(request: Request) {
       if (hidden === 'unsupported') return NextResponse.json({ error: `a ${targetType} can't be hidden here` }, { status: 422 });
       outcome = hidden;
     }
+    // Task 223: dismissing reports on content that was hidden AUTOMATICALLY puts it back.
+    // A staff hide is a decision and stays.
+    if (action === 'dismiss' && await restoreIfAutoHidden(db, targetType, targetId)) outcome = 'restored';
 
     const now = new Date().toISOString();
     const { data: closed, error: closeErr } = await db.from('content_reports')
