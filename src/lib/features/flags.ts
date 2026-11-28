@@ -208,6 +208,8 @@ export const FEATURES = {
   native_strava_signin: { label: 'כניסה עם Strava (אפליקציה)', defaultEnabled: false },
   /** Native group chat (club group or academy pack) over api/group-chat/messages. */
   native_pack_chat: { label: 'צ׳אט קבוצה (אפליקציה)', defaultEnabled: false },
+  native_chat_mute: { label: 'השתקת צ׳אט קבוצה (אפליקציה)', defaultEnabled: false },
+  native_chat_photos: { label: 'שליחת תמונות בצ׳אט קבוצה (אפליקציה)', defaultEnabled: false },
   /** Native redesigned share sheet (swipeable card, "what's on the card" switches). */
   native_share_v2: { label: 'שיתוף ריצה — עיצוב חדש (אפליקציה)', defaultEnabled: false },
   /** Native store order management for staff (PATCH /api/admin/store/orders/:id). */

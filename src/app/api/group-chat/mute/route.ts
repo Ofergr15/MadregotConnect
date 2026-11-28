@@ -5,6 +5,7 @@ import { groupChatMembers } from '@/lib/group-chat/server';
 import { mayEnter } from '@/lib/group-chat/logic';
 import { setMuted } from '@/lib/group-chat/mutes';
 import { internalErrorBody } from '@/lib/api-error';
+import { isFeatureEnabled } from '@/lib/features/server';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,6 +18,10 @@ export async function PUT(request: Request) {
     const { denied, caller } = await resolveVerifiedCaller(request);
     if (denied) return denied;
     if (!caller.athleteId) return NextResponse.json({ error: 'no athlete' }, { status: 403 });
+    // Gated rollout: native_chat_mute is off by default and the server enforces it, not just the app.
+    if (!(await isFeatureEnabled('native_chat_mute', caller.athleteId).catch(() => false))) {
+      return NextResponse.json({ error: 'Not found' }, { status: 404 });
+    }
     const body = await request.json().catch(() => ({}));
     const groupId = typeof body?.groupId === 'string' ? body.groupId : '';
     if (!groupId || typeof body?.muted !== 'boolean') {
