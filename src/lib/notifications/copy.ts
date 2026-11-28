@@ -657,7 +657,7 @@ export function accountLinkedCopy(locale: NotificationLocale, p: { name: string 
       }
     : {
         title: `${hey}your account is connected ✅`,
-        body: 'We recognised the Strava sign-in as yours — your runs, your group and your history are inside',
+        body: 'We recognised the Strava sign-in as yours — your runs, your pack and your history are inside',
       };
 }
 
@@ -798,7 +798,7 @@ export function academyTraineeJoinedNoBandCopy(locale: NotificationLocale, p: { 
   const who = (p.name || '').trim() || SOMEONE[locale];
   return locale === 'he'
     ? { title: `✅ ${who} התחבר/ה`, body: 'עדיין אין דבוקה. לחיצה פותחת את טופס ההתאמה כדי לקבוע אותה, ואז אפשר לבנות את התוכנית.' }
-    : { title: `✅ ${who} signed in`, body: 'No band yet. Tap to set it in their coaching form, then build their plan.' };
+    : { title: `✅ ${who} signed in`, body: 'No pack yet. Tap to set it in their coaching form, then build their plan.' };
 }
 
 /**
@@ -809,7 +809,7 @@ export function academyBandNoCoachCopy(locale: NotificationLocale, p: { name: st
   const who = (p.name || '').trim() || SOMEONE[locale];
   return locale === 'he'
     ? { title: `⚠️ ${who} התחבר/ה בלי מאמן ובלי דבוקה`, body: 'צריך לשבץ מאמן. את הדבוקה יקבע המאמן בטופס ההתאמה. לחיצה פותחת את השיבוץ.' }
-    : { title: `⚠️ ${who} signed in with no coach and no band`, body: 'Assign a coach; the coach then sets the band in the coaching form. Tap to open coach assignment.' };
+    : { title: `⚠️ ${who} signed in with no coach and no pack`, body: 'Assign a coach; the coach then sets the pack in the coaching form. Tap to open coach assignment.' };
 }
 
 /**
@@ -829,7 +829,7 @@ export function academyTraineeComingCopy(locale: NotificationLocale, p: { name: 
   const who = (p.name || '').trim() || SOMEONE[locale];
   return locale === 'he'
     ? { title: `🎓 ${who} מצטרף/ת אליך`, body: 'ייכנס/תיכנס לאפליקציה בקרוב. אפשר כבר להשלים את טופס ההתאמה: סוג ליווי, דבוקה ומטרה.' }
-    : { title: `🎓 ${who} is joining you`, body: "They'll be in the app soon. You can already fill in their coaching form: type, band and goal." };
+    : { title: `🎓 ${who} is joining you`, body: "They'll be in the app soon. You can already fill in their coaching form: type, pack and goal." };
 }
 
 /** The "אינסטגרם" switch turned on (roles screen): they now share the group's workouts. */
@@ -1360,6 +1360,26 @@ export function videoBudgetCopy(
     : { title: '🎬 Half the free viewing minutes are used', body: `${pct}% of this month's free minutes. At 80% the videos switch to the originals automatically, at no cost` };
 }
 
+/** Q27-1: Drive keeps refusing the quality session's photo folder. Staff only, once a day. */
+export function sessionFolderFailedCopy(
+  locale: NotificationLocale,
+  p: { day: string; failures: number; permission: boolean },
+): PushCopy {
+  return locale === 'he'
+    ? {
+        title: '📁 תיקיית התמונות לא נוצרה',
+        body: p.permission
+          ? `התיקייה של ${p.day} לא נוצרה (${p.failures} ניסיונות): לחשבון השירות של Google אין הרשאה. צריך לשתף איתו את תיקיית האב ב-Drive בהרשאת עורך (Editor). המערכת ממשיכה לנסות כל 5 דקות.`
+          : `התיקייה של ${p.day} לא נוצרה (${p.failures} ניסיונות) — Google Drive מחזיר שגיאה. המערכת ממשיכה לנסות כל 5 דקות.`,
+      }
+    : {
+        title: '📁 Photo folder not created',
+        body: p.permission
+          ? `${p.day}'s folder failed ${p.failures} times: the Google service account has no permission. Share the parent Drive folder with it as Editor. Retrying every 5 minutes.`
+          : `${p.day}'s folder failed ${p.failures} times — Google Drive returns an error. Retrying every 5 minutes.`,
+      };
+}
+
 export function syncStalledCopy(
   locale: NotificationLocale,
   p: { hours: number },
@@ -1435,8 +1455,8 @@ export function surveyNudgeCopy(locale: NotificationLocale, p: { day: number }):
         body: `בחרו דבוקה לאימון יום ${dayName('he', p.day)} לפני שהזמן נגמר`,
       }
     : {
-        title: "Haven't picked your pace group? 🏃",
-        body: `Choose a pace group for ${dayName('en', p.day)}'s session before time runs out`,
+        title: "Haven't picked your pack? 🏃",
+        body: `Choose a pack for ${dayName('en', p.day)}'s session before time runs out`,
       };
 }
 
@@ -1704,4 +1724,15 @@ export function painReplyCopy(locale: NotificationLocale, p: { coachName: string
   return locale === 'he'
     ? { title: `${p.coachName} ענה/תה על הדיווח`, body }
     : { title: `${p.coachName} replied to your report`, body };
+}
+
+/** Group chat (b26): "<name> · <group>" over the message, like a group chat banner everywhere else. */
+export function groupChatMessageCopy(
+  locale: NotificationLocale,
+  p: { name: string | null | undefined; group: string; text: string },
+): PushCopy {
+  const who = (p.name || '').trim() || SOMEONE[locale];
+  const preview = p.text.trim().replace(/\s+/g, ' ');
+  const clipped = preview.length > 90 ? `${preview.slice(0, 90)}…` : preview;
+  return { title: `${who} · ${p.group}`, body: clipped || (locale === 'he' ? 'לחצו לקריאה' : 'Tap to read') };
 }
