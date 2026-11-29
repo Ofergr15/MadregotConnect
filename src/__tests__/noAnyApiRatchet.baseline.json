@@ -44,7 +44,6 @@
   "src/app/api/coach/volume/route.ts": 1,
   "src/app/api/cron/sync/route.ts": 7,
   "src/app/api/cron/tick/route.ts": 3,
-  "src/app/api/dashboard/stats/route.ts": 1,
   "src/app/api/events/[id]/answers/route.ts": 1,
   "src/app/api/events/[id]/pace-groups/route.ts": 6,
   "src/app/api/events/[id]/route.ts": 1,
