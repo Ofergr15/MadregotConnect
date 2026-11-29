@@ -9,6 +9,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
+    "seed:demo": "npx --yes tsx ./scripts/seed-dev.mts --demo",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:ui": "playwright test",
