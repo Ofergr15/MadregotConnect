@@ -6,7 +6,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const N = 2500;
-const ALL = Array.from({ length: N }, (_, i) => ({ id: `r${String(i).padStart(5, '0')}`, distance: 1000, duration: 360, athlete_id: `a${i % 10}`, activity_type: 'running' }));
+const ALL = Array.from({ length: N }, (_, i) => ({ id: `r${String(i).padStart(5, '0')}`, distance: 1000, duration: 360, athlete_id: `a${i}`, activity_type: 'running' }));
 let calls = 0;
 let failPage: number | null = null;
 function activities() {
@@ -47,8 +47,9 @@ const get = async () => {
 describe('public stats totals', () => {
   it('count every run of the season exactly once', async () => {
     const body = await (await get()).json();
+    // Each run its own athlete here, so a run counted twice and one never counted show up.
+    expect(body.athletes).toBe(N);
     expect(body.workouts).toBe(N);
-    expect(body.totalKm).toBe(N);
   });
   it('a page that fails is not served (or cached) as the season', async () => {
     failPage = 1;
