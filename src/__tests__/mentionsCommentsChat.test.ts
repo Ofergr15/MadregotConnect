@@ -4,7 +4,7 @@ import { authorAlsoTagged, buildMentionNotification } from '@/lib/feed/notify';
 import { feedInteractionCopy, groupChatMessageCopy, mentionCopy } from '@/lib/notifications/copy';
 
 // Task 156: @mentions in feed comments and group chat. A tagged teammate is pushed
-// once, under kind 'mention' (the teammates category, so their prefs decide), the
+// once (chat: kind 'group_chat_mention' from main; comments: kind 'mention'; teammates category, so their prefs decide), the
 // preview reads @Name instead of the raw token, and a member who blocked the author
 // is not told they were tagged.
 
@@ -108,7 +108,7 @@ describe('POST /api/group-chat/messages — mentions', () => {
     expect(res.status).toBe(200);
     const bob = h.pushes.filter((p) => p.athleteId === BOB);
     expect(bob).toHaveLength(1);
-    expect(bob[0]).toMatchObject({ kind: 'mention', category: 'teammates', body: '@Bob bring the gels' });
+    expect(bob[0]).toMatchObject({ kind: 'group_chat_mention', category: 'teammates', body: '@Bob bring the gels' });
     expect(bob[0].tag).toBe('group-chat-grp-mention-' + BOB);
     const carol = h.pushes.filter((p) => p.athleteId === CAROL);
     expect(carol).toHaveLength(1);

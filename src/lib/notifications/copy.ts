@@ -1733,6 +1733,18 @@ export function painReplyCopy(locale: NotificationLocale, p: { coachName: string
 }
 
 /** Group chat (b26): "<name> · <group>" over the message, like a group chat banner everywhere else. */
+/** Someone @mentioned you in a group chat: says so up front, then the line. */
+export function groupChatMentionCopy(
+  locale: NotificationLocale,
+  p: { name: string | null | undefined; group: string; text: string },
+): PushCopy {
+  const who = (p.name || '').trim() || SOMEONE[locale];
+  const preview = p.text.trim().replace(/\s+/g, ' ');
+  const clipped = preview.length > 90 ? `${preview.slice(0, 90)}…` : preview;
+  const title = locale === 'he' ? `${who} הזכיר/ה אותך · ${p.group}` : `${who} mentioned you · ${p.group}`;
+  return { title, body: clipped || (locale === 'he' ? 'לחצו לקריאה' : 'Tap to read') };
+}
+
 export function groupChatMessageCopy(
   locale: NotificationLocale,
   p: { name: string | null | undefined; group: string; text: string },
