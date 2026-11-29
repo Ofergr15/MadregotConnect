@@ -3,10 +3,10 @@ import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { readLateInput } from '@/lib/day-session/model';
 import { lateRecipients, readDaySession, sendLatePush, setLate } from '@/lib/day-session/server';
 import { israelToday } from '@/lib/utils';
+import { isCalendarDate } from '@/lib/calendar-date';
 
 export const dynamic = 'force-dynamic';
 
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
  * b23 "coach is late" on a day session (migration 213). Staff-only (requireStaff's gate,
@@ -61,7 +61,7 @@ export async function DELETE(request: Request) {
   if (denied) return denied;
   if (caller.viewingAsBy) return NextResponse.json({ error: 'Not while viewing as somebody' }, { status: 403 });
   const date = new URL(request.url).searchParams.get('date') || '';
-  if (!DATE.test(date)) return NextResponse.json({ error: 'date must be YYYY-MM-DD' }, { status: 400 });
+  if (!isCalendarDate(date)) return NextResponse.json({ error: 'date must be YYYY-MM-DD' }, { status: 400 });
   try {
     const saved = await setLate(date, null);
     if (saved === 'not_set_up') return NextResponse.json({ error: 'not_set_up' }, { status: 503 });

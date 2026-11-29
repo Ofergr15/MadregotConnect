@@ -1,18 +1,29 @@
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
+import { parseJsonBody } from '@/lib/api/parse-body';
 import { createServerClient } from '@/lib/supabase/server';
 import { guardChatChange } from '@/lib/group-chat/change-guard';
 import { resolveVerifiedCaller, type VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { getStreamServerClient, CHANNEL_TYPE } from '@/lib/stream/server';
 import { notifyAthlete } from '@/lib/push';
-import { groupChatMessageCopy } from '@/lib/notifications/copy';
+import { groupChatMentionCopy, groupChatMessageCopy } from '@/lib/notifications/copy';
 import { ensureGroupChannel, groupChannelId, groupChatMembers } from '@/lib/group-chat/server';
 import {
-  cleanClientId, cleanText, groupChatTag, groupChatUrl, mayDelete, mayEdit, mayEnter, pushRecipients,
+  cleanClientId, cleanText, groupChatTag, groupChatUrl, mayDelete, mayEdit, mayEnter, mentionDisplayText, mentionedIds,
+  pushRecipients, routeGroupPush,
 } from '@/lib/group-chat/logic';
 import { internalErrorBody } from '@/lib/api-error';
 import { mutedAmong } from '@/lib/group-chat/mutes';
 
 export const dynamic = 'force-dynamic';
+
+const ChatBody = z.looseObject({
+  groupId: z.string().optional(),
+  messageId: z.string().optional(),
+  text: z.string().optional(),
+  id: z.string().nullish(),
+  quotedMessageId: z.string().nullish(),
+});
 
 /**
  * /api/group-chat/messages — say, edit or delete something in a group's chat.
@@ -49,7 +60,9 @@ export async function POST(request: Request) {
     const { denied, caller } = await resolveVerifiedCaller(request);
     if (denied) return denied;
     if (!caller.athleteId) return NextResponse.json({ error: 'no athlete identity' }, { status: 403 });
-    const body = await request.json().catch(() => ({}));
+    const parsed = await parseJsonBody(request, ChatBody);
+    if (!parsed.ok) return parsed.response;
+    const body = parsed.data;
     const groupId = String(body?.groupId || '').trim();
     const text = cleanText(body?.text);
     if (!text) return NextResponse.json({ error: 'text empty or too long' }, { status: 400 });
@@ -86,15 +99,22 @@ export async function POST(request: Request) {
       db.from('groups').select('name').eq('id', groupId).maybeSingle(),
     ]);
     // b27: members who muted this chat get no push (fails open: a broken read pushes everyone).
+    // @mentions: a mentioned member of THIS group gets the mention push instead of the plain one; a mute still wins.
     const recipients = pushRecipients(members, caller.athleteId);
     const muted = await mutedAmong(db, groupId, recipients);
-    await Promise.all(recipients.filter((rid) => !muted.has(rid)).map(async (rid) => {
+    const routes = routeGroupPush(members, caller.athleteId, muted, mentionedIds(text, members));
+    const shown = mentionDisplayText(text);
+    const sends = [
+      ...routes.mention.map((rid) => ({ rid, kind: 'group_chat_mention', copyOf: groupChatMentionCopy })),
+      ...routes.message.map((rid) => ({ rid, kind: 'group_chat_message', copyOf: groupChatMessageCopy })),
+    ];
+    await Promise.all(sends.map(async ({ rid, kind, copyOf }) => {
       try {
         await notifyAthlete({
           athleteId: rid,
-          kind: 'group_chat_message',
+          kind,
           actorAthleteId: caller.athleteId,
-          copy: (locale) => groupChatMessageCopy(locale, { name: author?.name ?? null, group: group?.name || '', text }),
+          copy: (locale) => copyOf(locale, { name: author?.name ?? null, group: group?.name || '', text: shown }),
           url: groupChatUrl(groupId),
           tag: groupChatTag(groupId),
           category: 'teammates',
@@ -116,7 +136,9 @@ export async function PATCH(request: Request) {
   try {
     const { denied, caller } = await resolveVerifiedCaller(request);
     if (denied) return denied;
-    const body = await request.json().catch(() => ({}));
+    const parsed = await parseJsonBody(request, ChatBody);
+    if (!parsed.ok) return parsed.response;
+    const body = parsed.data;
     const groupId = String(body?.groupId || '').trim();
     const messageId = String(body?.messageId || '').trim();
     const text = cleanText(body?.text);
