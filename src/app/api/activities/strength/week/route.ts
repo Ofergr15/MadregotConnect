@@ -4,10 +4,10 @@ import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isFeatureEnabled } from '@/lib/features/server';
 import { STRENGTH_TYPE } from '@/lib/activities/kinds';
 import { activityLocalDateStr } from '@/lib/utils';
+import { isCalendarDate } from '@/lib/calendar-date';
 
 export const dynamic = 'force-dynamic';
 
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_ATHLETES = 60;
 
 /**
@@ -26,7 +26,7 @@ export async function GET(request: Request) {
     if (denied) return denied;
     const p = new URL(request.url).searchParams;
     const from = p.get('from') || '', to = p.get('to') || '';
-    if (!DATE.test(from) || !DATE.test(to) || to < from) return NextResponse.json({ error: 'from/to must be YYYY-MM-DD' }, { status: 400 });
+    if (!isCalendarDate(from) || !isCalendarDate(to) || to < from) return NextResponse.json({ error: 'from/to must be YYYY-MM-DD' }, { status: 400 });
     const asked = (p.get('athleteIds') || caller.athleteId || '').split(',').map(s => s.trim()).filter(Boolean);
     const ids = [...new Set(asked)].filter(id => mayActFor(caller, id)).slice(0, MAX_ATHLETES);
     const db = createServerClient();
