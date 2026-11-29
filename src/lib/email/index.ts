@@ -967,16 +967,18 @@ function rateColor(rate: number): string {
   return '#AD3838';
 }
 
-export async function sendAcademyWeeklyReport(params: {
+/**
+ * The weekly report mail, built but not sent: the cron sends it, and the staff preview page
+ * (/dashboard/academy/report-preview, task 306) shows exactly this, so the two can never differ.
+ * `null` when there is nobody to report on.
+ */
+export function academyWeeklyReportEmail(params: {
   weekStart: string;
   weekEnd: string;
   rows: AcademyReportRow[];
-  to?: string;
-}): Promise<SendResult> {
+}): { subject: string; html: string } | null {
   const { weekStart, weekEnd, rows } = params;
-  if (rows.length === 0) {
-    return { ok: false, status: 'skipped', code: 'no-rows', reason: 'No athletes to report on', logId: null };
-  }
+  if (rows.length === 0) return null;
 
   // 4.10 — how the club writes a date. Pure string work, so no timezone can move it.
   const fmt = (d: string) => { const [, m, day] = d.split('-'); return `${Number(day)}.${Number(m)}`; };
@@ -999,9 +1001,7 @@ export async function sendAcademyWeeklyReport(params: {
       </tr>`)
     .join('');
 
-  return sendEmail({
-    template: 'academy_weekly_report',
-    to: params.to || ADMIN_EMAIL,
+  return {
     subject: `🎓 דוח אקדמיה שבועי · ${fmt(weekStart)}–${fmt(weekEnd)}`,
     html: renderEmail({
       signoff: false,
@@ -1028,7 +1028,20 @@ export async function sendAcademyWeeklyReport(params: {
       cta: { label: 'לאקדמיה ←', href: openInAppHref(APP_URL, '/dashboard/academy') },
       notes: ['"לפי התוכנית" = כמה מיעדי המרחק, הזמן והקצב הושגו בממוצע באימונים שבוצעו.'],
     }),
-  });
+  };
+}
+
+export async function sendAcademyWeeklyReport(params: {
+  weekStart: string;
+  weekEnd: string;
+  rows: AcademyReportRow[];
+  to?: string;
+}): Promise<SendResult> {
+  const mail = academyWeeklyReportEmail(params);
+  if (!mail) {
+    return { ok: false, status: 'skipped', code: 'no-rows', reason: 'No athletes to report on', logId: null };
+  }
+  return sendEmail({ template: 'academy_weekly_report', to: params.to || ADMIN_EMAIL, ...mail });
 }
 
 /**
