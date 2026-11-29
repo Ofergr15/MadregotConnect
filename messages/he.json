@@ -46,7 +46,8 @@
       "ש׳"
     ],
     "viewProfile": "צפייה בפרופיל",
-    "viewProfileOf": "צפייה בפרופיל של {name}"
+    "viewProfileOf": "צפייה בפרופיל של {name}",
+    "confirmContinue": "כן, להמשיך"
   },
   "nav": {
     "dashboard": "היום",
@@ -2401,7 +2402,43 @@
     "faqTitle": "שאלות נפוצות",
     "statusDraft": "טיוטה",
     "statusScheduled": "מתוזמן",
-    "pendingUpdate": "יש עדכון ממתין"
+    "pendingUpdate": "יש עדכון ממתין",
+    "raceDayStatus": "מצב יום המרוץ (צוות)"
+  },
+  "raceLive": {
+    "title": "מעקב חי",
+    "results": "תוצאות",
+    "inactive": "לא פעיל כרגע",
+    "loadFailed": "לא הצלחנו לטעון את המעקב. ננסה שוב בעוד רגע.",
+    "notOpen": "המעקב החי עוד לא פתוח.",
+    "noRunners": "אין רצים במעקב.",
+    "me": "אני",
+    "predicted": "סיום צפוי",
+    "notUpdated": "לא מעודכן",
+    "lastPoint": "נקודה אחרונה:",
+    "updated": "עודכן {ago}",
+    "boardStale": "אין מיקומים חדשים · עודכן {ago}",
+    "offline": "אין חיבור לאינטרנט — מוצג המצב האחרון",
+    "failing": "אין תשובה מהשרת — מוצג המצב האחרון",
+    "ago": {
+      "sec": "לפני {n} שנ׳",
+      "min": "לפני {n} דק׳",
+      "hour": "לפני {n} שע׳"
+    },
+    "point": {
+      "start": "זינוק",
+      "half": "חצי",
+      "finish": "סיום"
+    },
+    "line": {
+      "finished": "סיום · {clock}",
+      "gpsFinished": "סיום לפי GPS (ממתין לזמן רשמי)",
+      "gpsFinishedAt": "סיום לפי GPS · {clock} (ממתין לזמן רשמי)",
+      "position": "{km} ק״מ",
+      "positionAt": "{km} ק״מ · {clock}",
+      "split": "{point} · {clock}",
+      "notStarted": "עוד לא בדרך"
+    }
   },
   "practice": {
     "title": "תרגול",
@@ -2890,6 +2927,9 @@
     "challengeEyebrow": "אתגר פעיל",
     "dismissChallenge": "הסתרת האתגר"
   },
+  "mentions": {
+    "suggestions": "הצעות לתיוג"
+  },
   "photos": {
     "title": "תמונות",
     "import": "ייבוא",
@@ -3012,6 +3052,30 @@
     "noSession": "פג תוקף ההתחברות. סגור את האפליקציה ופתח אותה מחדש.",
     "retry": "נסה שוב",
     "back": "חזור"
+  },
+  "groupChat": {
+    "title": "צ׳אט קבוצה",
+    "off": "הצ׳אט הקבוצתי עוד לא פתוח כאן.",
+    "loading": "טוען…",
+    "loadFail": "לא הצלחנו לטעון את הצ׳אט",
+    "empty": "אין עדיין צ׳אט קבוצה.",
+    "noMessages": "עוד אין הודעות",
+    "streamDown": "ההודעות האחרונות לא זמינות כרגע.",
+    "forbidden": "הצ׳אט הזה לא זמין לך.",
+    "mute": "השתקת הצ׳אט",
+    "unmute": "ביטול ההשתקה",
+    "mutedNote": "הצ׳אט מושתק: לא יגיעו ממנו התראות.",
+    "unread": "{n} הודעות שלא נקראו",
+    "unreadQuiet": "{n} הודעות שלא נקראו, מושתק",
+    "unreadTotal": "{n} הודעות שלא נקראו בסך הכול",
+    "composer": "הודעה לקבוצה",
+    "send": "שליחה",
+    "sendFail": "ההודעה לא נשלחה. אפשר לנסות שוב.",
+    "muteFail": {
+      "unavailable": "השתקה עוד לא זמינה. ננסה בקרוב.",
+      "off": "השתקה לא פתוחה עדיין.",
+      "failed": "לא הצלחנו לשנות את ההשתקה."
+    }
   },
   "teammate": {
     "notFound": "הספורטאי/ת לא נמצא/ה",
@@ -6829,5 +6893,39 @@
     "retryOne": "שוב",
     "noWatch": "בלי שעון מחובר: {names}",
     "retryFailed": "⌚ לשלוח שוב רק למי שלא קיבל · <n>{count}</n>"
+  },
+  "raceDay": {
+    "title": "מצב יום המרוץ",
+    "updated": "עודכן {ago}",
+    "loadFailed": "לא הצלחנו לטעון. ננסה שוב בעוד רגע.",
+    "preflight": "בדיקה לפני הזינוק",
+    "ready": "מוכן",
+    "notReady": "לא מוכן",
+    "level": {
+      "ok": "תקין",
+      "warn": "לבדוק",
+      "fail": "תקלה"
+    },
+    "check": {
+      "config": "הגדרות",
+      "window": "חלון המעקב",
+      "runners": "רצים",
+      "positions": "מיקומים",
+      "cron": "איסוף אוטומטי",
+      "health": "מצב השרת"
+    },
+    "counts": "מספרים",
+    "countRunning": "בדרך",
+    "countStale": "לא מעודכנים",
+    "countFinished": "סיימו",
+    "countNotStarted": "עוד לא יצאו",
+    "optedOut": "{count, plural, one {אחד מהרצים לא משתף ולכן לא מוצג כאן} other {# מהרצים לא משתפים ולכן לא מוצגים כאן}}",
+    "errors": "שגיאות ב־10 הדקות האחרונות",
+    "noErrors": "אין שגיאות ב־10 הדקות האחרונות",
+    "errPoller": "איסוף התוצאות",
+    "errLiveTrack": "LiveTrack של {name}",
+    "runners": "רצים",
+    "noRunners": "אין רצים משתפים במרוץ הזה.",
+    "stale": "לא מעודכן · {ago}"
   }
 }
