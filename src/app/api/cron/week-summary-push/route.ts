@@ -23,11 +23,15 @@ export const maxDuration = 60;
  * the answer lists member ids and their weekly numbers.
  */
 export async function GET(request: Request) {
+  return run(request);
+}
+
+async function run(request: Request) {
+  if (await cronPaused()) return NextResponse.json({ paused: true });
   const secret = process.env.CRON_SECRET;
   if (!secret || request.headers.get('authorization') !== `Bearer ${secret}`) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
-  if (await cronPaused()) return NextResponse.json({ paused: true });
   const atRaw = new URL(request.url).searchParams.get('at');
   const now = atRaw ? new Date(atRaw) : new Date();
   if (Number.isNaN(now.getTime())) return NextResponse.json({ error: 'at must be an ISO instant' }, { status: 400 });
