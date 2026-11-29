@@ -338,6 +338,14 @@ export interface PlannedBlock {
   lengthEstimated: boolean;
   paceMin: number;
   paceMax: number;
+  /**
+   * Planned UNPACED metres between the previous block and this one (warm-up, recovery jogs,
+   * rests written in metres; a timed rest counts 0 — its metres are unknown). Task 258: on a
+   * lap trace the search for this block starts there, not where the previous block ended.
+   */
+  gapBeforeM: number;
+  /** An unpaced segment sits right before or after it: an interval rep, not a steady block. */
+  rep: boolean;
 }
 
 /**
@@ -349,6 +357,8 @@ export function plannedBlocks(planned: PlannedSegment[]): PlannedBlock[] {
   const out: PlannedBlock[] = [];
   /** Did something unpaced come between the last block and this segment? */
   let interrupted = false;
+  /** Unpaced planned metres since the last block (task 258). */
+  let gapM = 0;
 
   for (const seg of planned) {
     // A rest, a recovery jog, or any stretch the plan set no pace for BREAKS the
@@ -358,6 +368,9 @@ export function plannedBlocks(planned: PlannedSegment[]): PlannedBlock[] {
     // program's 5×(5 min at 3:25) as a single 7.3 km block and reported 4:28.
     if (!seg.graded || !seg.paceMin) {
       interrupted = true;
+      if (seg.distanceM && seg.distanceM > 0) gapM += seg.distanceM;
+      const prev = out[out.length - 1];
+      if (prev) prev.rep = true;
       continue;
     }
     const paceMin = seg.paceMin;
@@ -386,8 +399,11 @@ export function plannedBlocks(planned: PlannedSegment[]): PlannedBlock[] {
       lengthEstimated: !byDistance,
       paceMin,
       paceMax,
+      gapBeforeM: gapM,
+      rep: interrupted && out.length > 0,
     });
     interrupted = false;
+    gapM = 0;
   }
 
   // Only now decide what's a block: the merge above is what turns five 1 km steps
@@ -419,6 +435,9 @@ export interface BlockVerdict {
   /** True when the run ran out before the block's planned length and the pace
    *  reported is over the shorter distance that was actually covered. */
   truncated: boolean;
+  /** Task 258: graded over the laps wholly inside the rep (a lap shorter than planned),
+   *  because every full-length window on this lap trace took in a recovery jog. */
+  innerWindow?: boolean;
 }
 
 export interface BlockReport {
@@ -476,16 +495,35 @@ export function gradePlanBlocks(
     // block tolerates the couple of kilometres a long warm-up moves it by while a
     // 2 km warm-up stays at the start.
     const slack = Math.max(BLOCK_DRIFT_M, block.lengthM * BLOCK_DRIFT_FRAC);
-    const maxStart = Math.max(cursor, Math.min(cursor + slack, total - remaining - block.lengthM));
+    // Task 258, lap traces only (a Strava copy's km splits, or Garmin laps): the plan's own
+    // unpaced metres before this block (the warm-up, the recovery jog) are where the search
+    // starts — less one lap of slack, since a lap boundary is the finest place it can start.
+    // Without it a 6×2 km session's first rep was searched for inside the 3 km warm-up, and
+    // every later rep was graded one rep early. Streams keep the plain cursor.
+    const onLaps = trace.source === 'laps';
+    const minStart = onLaps ? Math.max(cursor, cursor + block.gapBeforeM - trace.resolutionM) : cursor;
+    const plannedStart = onLaps ? cursor + block.gapBeforeM : cursor;
+    const maxStart = Math.max(minStart, Math.min(plannedStart + slack, total - remaining - block.lengthM));
 
     // The band is widened by the tolerance so a block a second outside it is still
     // LOCATED here and reported as slightly slow, rather than the scan wandering to
     // a window that fits better and reporting the wrong stretch of the run.
     const found = bestWindow(
-      trace, block.lengthM, block.paceMin - paceSec, block.paceMax + paceSec, cursor, maxStart);
+      trace, block.lengthM, block.paceMin - paceSec, block.paceMax + paceSec, minStart, maxStart);
 
     let window = found;
     let truncated = false;
+    let inner = false;
+    // Recovery-aware window (task 258): on laps as coarse as the rep, no full-length window
+    // avoids the recovery jog on either side — km splits put a 2 km rep across three laps with
+    // the jog in the outer ones. When the full window misses, grade the laps that lie wholly
+    // inside the rep instead: one lap shorter, still at least MIN_WINDOW_M, searched one lap
+    // further. Reps only, so a steady block is never shortened to flatter it.
+    if (onLaps && block.rep && found && found.miss > 0 && block.lengthM - trace.resolutionM >= MIN_WINDOW_M) {
+      const shorter = bestWindow(
+        trace, block.lengthM - trace.resolutionM, block.paceMin - paceSec, block.paceMax + paceSec, minStart, maxStart + trace.resolutionM);
+      if (shorter && shorter.miss < found.miss) { window = shorter; inner = true; }
+    }
     if (!window) {
       // The run ended before this block could fit. Grade what's left rather than
       // reporting nothing: a 20 km block that came out as 14 km at 4:23 is a far
@@ -518,6 +556,7 @@ export function gradePlanBlocks(
       actualPace,
       status: assessPace(actualPace, block.paceMin, block.paceMax, paceSec),
       truncated,
+      ...(inner ? { innerWindow: true } : {}),
     });
     if (window) cursor = window.endM;
   }
