@@ -10,6 +10,7 @@ import { isAcademyManager } from '@/lib/academy/pairing-server';
 import { coachIdsOf } from '@/lib/academy/trainee-coaches';
 import { academyManagerAthleteIds } from '@/lib/academy/thread-server';
 import { internalErrorBody } from '@/lib/api-error';
+import { isCalendarDate } from '@/lib/calendar-date';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,7 +20,6 @@ const TEXT_MAX = 2000;
 /** How much history the read-only transcript carries. */
 const HISTORY_LIMIT = 100;
 
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
  * GET /api/academy/threads/messages?athleteId= — a thread's history, read on the
@@ -42,7 +42,7 @@ export async function GET(request: Request) {
     const params = new URL(request.url).searchParams;
     const athleteId = params.get('athleteId')?.trim() || caller.athleteId;
     const workoutDate = params.get('workoutDate')?.trim() || null;
-    if (workoutDate && !DATE.test(workoutDate)) return NextResponse.json({ error: 'workoutDate must be YYYY-MM-DD' }, { status: 400 });
+    if (workoutDate && !isCalendarDate(workoutDate)) return NextResponse.json({ error: 'workoutDate must be YYYY-MM-DD' }, { status: 400 });
     if (!athleteId) return NextResponse.json({ error: 'athleteId required' }, { status: 400 });
 
     const supabase = createServerClient();
@@ -123,7 +123,7 @@ export async function POST(request: Request) {
     if (!text) return NextResponse.json({ error: 'text required' }, { status: 400 });
     // Screen 6 says which workout the message is about; it rides as a custom field on the
     // Stream message, the way the review's `academy_feedback` does.
-    const workoutDate = typeof body?.workoutDate === 'string' && DATE.test(body.workoutDate) ? body.workoutDate : null;
+    const workoutDate = typeof body?.workoutDate === 'string' && isCalendarDate(body.workoutDate) ? body.workoutDate : null;
 
     const supabase = createServerClient();
     const { data: trainee, error } = await supabase

@@ -9,6 +9,7 @@ import { classifyDeliveryFailure, shouldTellAthlete } from '@/lib/garmin/deliver
 import { notifyAthlete } from '@/lib/push';
 import { watchDisconnectedCopy } from '@/lib/notifications/copy';
 import type { ParsedWorkout } from '@/lib/ai/types';
+import { isCalendarDate } from '@/lib/calendar-date';
 
 export const dynamic = 'force-dynamic';
 // One athlete's week: two serial Garmin calls per workout plus a read-back.
@@ -38,7 +39,7 @@ export async function POST(request: Request) {
     const body = await request.json().catch(() => ({}));
     const athleteId = typeof body?.athleteId === 'string' ? body.athleteId.trim() : '';
     const weekStart = typeof body?.weekStart === 'string' ? body.weekStart : '';
-    if (!athleteId || !/^\d{4}-\d{2}-\d{2}$/.test(weekStart)) {
+    if (!athleteId || !isCalendarDate(weekStart)) {
       return NextResponse.json({ error: 'athleteId and weekStart=YYYY-MM-DD are required' }, { status: 400 });
     }
 
