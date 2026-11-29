@@ -5,6 +5,7 @@ import { loadFeedPlanVerdicts, type VerdictActivityRow } from '@/lib/feed/plan-v
 import { readHiddenFields } from '@/lib/feed/project';
 import { PR_RUN_TYPES } from '@/lib/prs/pr-buckets';
 import { addDaysToDateStr, planWeekStartOf } from '@/lib/utils';
+import { isCalendarDate } from '@/lib/calendar-date';
 
 export const dynamic = 'force-dynamic';
 
@@ -28,7 +29,7 @@ export async function GET(request: Request) {
   if (denied) return denied;
 
   const raw = new URL(request.url).searchParams.get('weekStart');
-  if (raw && !/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+  if (raw && !isCalendarDate(raw)) {
     return NextResponse.json({ error: 'weekStart must be YYYY-MM-DD' }, { status: 400 });
   }
   const weekStart = planWeekStartOf(raw || undefined);

@@ -1,0 +1,80 @@
+'use client';
+
+/**
+ * /chat/<groupId> — one group chat on the web (task 245); the URL a chat push opens
+ * (lib/group-chat/logic.ts groupChatUrl). Opens the chat with POST /api/group-chat (membership
+ * gate, channel find-or-create), then reads it live. The bell in the header mutes it for this
+ * member (native_chat_mute). Behind native_pack_chat.
+ */
+
+import { use, useEffect, useState } from 'react';
+import Link from 'next/link';
+import { useTranslations } from 'next-intl';
+import { apiHeaders, useApi } from '@/lib/api';
+import { useFeatureState } from '@/lib/features/use-feature';
+import { useStreamTokenState } from '@/lib/stream/client';
+import { GroupChatThread } from '@/components/group-chat/GroupChatThread';
+import { MuteToggle } from '@/components/group-chat/MuteToggle';
+import { withMuted, type ChatList, type MuteFailure } from '@/lib/group-chat/web';
+
+interface Opened { groupId: string; name: string; channelId: string; viewerId: string | null }
+
+export default function GroupChatPage({ params }: { params: Promise<{ groupId: string }> }) {
+  const { groupId: raw } = use(params);
+  const groupId = decodeURIComponent(raw);
+  const t = useTranslations('groupChat');
+  const chatOn = useFeatureState('native_pack_chat');
+  const muteOn = useFeatureState('native_chat_mute') === true;
+  const { data: list, mutate } = useApi<ChatList>(chatOn ? '/api/group-chat' : null);
+  const [opened, setOpened] = useState<Opened | null>(null);
+  const [openFail, setOpenFail] = useState<'forbidden' | 'failed' | null>(null);
+  const [bearer, setBearer] = useState<string | null>(null);
+  const [notice, setNotice] = useState<MuteFailure | null>(null);
+  const token = useStreamTokenState(bearer);
+
+  useEffect(() => {
+    if (!chatOn) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const headers = await apiHeaders(true);
+        const auth = headers.Authorization ?? headers.authorization ?? '';
+        if (!cancelled) setBearer(auth.replace(/^Bearer\s+/i, '') || null);
+        const res = await fetch('/api/group-chat', { method: 'POST', headers, body: JSON.stringify({ groupId }) });
+        if (cancelled) return;
+        if (res.status === 403 || res.status === 404) { setOpenFail('forbidden'); return; }
+        if (!res.ok) { setOpenFail('failed'); return; }
+        setOpened(await res.json() as Opened);
+      } catch {
+        if (!cancelled) setOpenFail('failed');
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [chatOn, groupId]);
+
+  if (chatOn === false) return <p className="p-6 text-center text-ink-400" dir="rtl">{t('off')}</p>;
+  const muted = !!list?.chats.find((c) => c.groupId === groupId)?.muted;
+
+  return (
+    <div className="mx-auto flex max-w-xl flex-col pb-4" dir="rtl">
+      <div className="flex h-11 items-center">
+        <Link href="/chat" className="inline-flex min-h-[44px] items-center text-[17px] text-brand">‹ {t('title')}</Link>
+      </div>
+      <div className="flex items-center gap-2 pb-3">
+        <h1 dir="auto" className="flex-1 truncate text-[26px] font-extrabold text-ink-900">{opened?.name ?? ''}</h1>
+        {muteOn && list && (
+          <MuteToggle groupId={groupId} muted={muted} onFail={setNotice}
+            onChange={(m) => { setNotice(null); void mutate(withMuted(list, groupId, m), { revalidate: false }); }} />
+        )}
+      </div>
+      {muted && <p className="mb-2 text-[13px] text-ink-400">{t('mutedNote')}</p>}
+      {notice && <p role="status" className="mb-2 text-[14px] font-semibold text-accent-red-ink">{t(`muteFail.${notice}`)}</p>}
+      {openFail && <p className="py-6 text-center font-bold text-accent-red-ink">{t(openFail === 'forbidden' ? 'forbidden' : 'loadFail')}</p>}
+      {token.failed && <p className="py-6 text-center font-bold text-accent-red-ink">{t('loadFail')}</p>}
+      {!openFail && opened && token.data && (
+        <GroupChatThread tokenData={token.data} groupId={groupId} channelId={opened.channelId} viewerId={opened.viewerId} />
+      )}
+      {!openFail && !token.failed && !(opened && token.data) && <p className="py-6 text-center text-ink-400">{t('loading')}</p>}
+    </div>
+  );
+}
