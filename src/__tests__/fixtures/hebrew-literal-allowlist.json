@@ -37,7 +37,6 @@
   "app/(app)/dashboard/profile/page.tsx",
   "app/(app)/dashboard/push-health/page.tsx",
   "app/(app)/dashboard/quality-session/page.tsx",
-  "app/(app)/dashboard/race-live/[eventId]/page.tsx",
   "app/(app)/dashboard/records/page.tsx",
   "app/(app)/dashboard/roles/page.tsx",
   "app/(app)/dashboard/run-chat/[activityId]/demo/page.tsx",
