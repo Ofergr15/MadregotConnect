@@ -77,8 +77,12 @@ export const FEATURES = {
   /** Native wellness strip on home. */
   wellness_strip: { label: 'פס בריאות (אפליקציה)', description: 'פס הבריאות במסך הבית', defaultEnabled: false },
   /** Native weekly summary card on the week tab, Sunday 19:00 – Monday (b25, GET /api/week-story?mode=summary). */
+  /** Web home: "today + my group's pace" card is the first element on the page (task 50). */
+  web_week_today_first: { label: 'היום והקצב של הדבוקה בראש העמוד (אתר)', description: 'כרטיס היום והקצב של הדבוקה מופיע ראשון בעמוד הבית באתר', defaultEnabled: false },
   /** Web feed: one-row "quiet" activity card (stats beside a small map), matching the approved native density. */
   web_feed_quiet: { label: 'פיד שקט באתר (כרטיס בשורה אחת)', description: 'כרטיס פעילות בשורה אחת בפיד באתר: נתונים ליד מפה קטנה', defaultEnabled: false },
+  /** Task 249: the @-autocomplete in the web group chat composer, over the room's members. Rendering tags as @Name is always on. */
+  chat_mentions: { label: 'תיוג @ בצ׳אט קבוצה באתר', description: 'השלמה אוטומטית של @ לחברי החדר בכתיבת הודעה בצ׳אט הקבוצה באתר', defaultEnabled: false },
   week_summary: { label: 'סיכום שבועי (אפליקציה)', description: 'כרטיס סיכום שבועי במסך השבוע, מראשון 19:00 עד שני', defaultEnabled: false },
   /** Native birthday year-in-review card. */
   birthday_year_card: { label: 'כרטיס שנה ביום הולדת (אפליקציה)', description: 'כרטיס "השנה שלך" ביום ההולדת', defaultEnabled: false },
@@ -199,6 +203,11 @@ export const FEATURES = {
   academy_read_nudge: { label: 'תזכורת למי שלא קרא (אפליקציה)', description: 'תזכורת למי שלא קרא, פעם ביום לכל אדם', defaultEnabled: false },
   /** Native: staff edit a group chat's name / description / image (PATCH /api/chat/group). */
   native_chat_group_edit: { label: 'עריכת קבוצת צ׳אט (אפליקציה)', description: 'הצוות עורך שם, תיאור ותמונה של קבוצת צ׳אט', defaultEnabled: false },
+  /** Native ניהול V3 (owner approved 28.11): staff get one ניהול tab in place of סקירה — what waits (inline
+   *  approve), the week per group, quick jobs (message composer, plan, move runner, rollout), then every area. */
+  mgmt_home_v3: { label: 'ניהול חדש: לשונית ניהול לצוות (אפליקציה)', description: 'לשונית ניהול אחת לצוות: מה מחכה לאישור, השבוע לפי קבוצה ופעולות מהירות', defaultEnabled: false },
+  /** v28 native: משתמשים וקבוצות — access groups (a group = people + a set of screens). Staff family (CoachMgmtFlag). */
+  native_mgmt_access_groups: { label: 'משתמשים וקבוצות (אפליקציה)', description: 'ניהול משתמשים וקבוצות הרשאה באפליקציה: אנשים ומסכים לכל קבוצה', defaultEnabled: false },
   feed_banner: { label: 'באנר עליון בפיד: ציון איכות, שיאים (אפליקציה)', description: 'באנר עליון בפיד: ציון איכות ושיאים', defaultEnabled: false },
   /** Native "אני מאחר": the coach shifts today's session start; runners coming get a push + banner. */
   coach_late: { label: 'מאמן מאחר: הזזת שעת האימון (אפליקציה)', description: 'המאמן מזיז את שעת האימון של היום, והרצים שמגיעים מקבלים התראה ובאנר', defaultEnabled: false },
@@ -210,6 +219,11 @@ export const FEATURES = {
   native_strava_signin: { label: 'כניסה עם Strava (אפליקציה)', description: 'כפתור כניסה עם Strava במסך הכניסה באפליקציה', defaultEnabled: false },
   /** Native group chat (club group or academy pack) over api/group-chat/messages. */
   native_pack_chat: { label: 'צ׳אט קבוצה (אפליקציה)', description: 'צ׳אט קבוצה (קבוצת מועדון או דבוקת אקדמיה) באפליקציה', defaultEnabled: false },
+  native_club_today: { label: 'היום במועדון ואירועים קרובים (אפליקציה)', description: 'מה קורה היום במועדון ואירועים קרובים באפליקציה', defaultEnabled: false },
+  native_pack_standings: { label: 'טבלת הדבוקות (אפליקציה)', description: 'טבלת הדבוקות באפליקציה', defaultEnabled: false },
+  native_race_history: { label: 'היסטוריית מרוצים בפרופיל (אפליקציה)', description: 'רשימת המרוצים שרצתי בפרופיל באפליקציה', defaultEnabled: false },
+  native_plan_story: { label: 'סיפור המאמן ליום האימון (אפליקציה)', description: 'ההסבר של המאמן לאימון היום באפליקציה', defaultEnabled: false },
+  native_mentions: { label: 'תיוג חברים עם @ (אפליקציה)', description: 'תיוג חברים עם @ בצ׳אט באפליקציה', defaultEnabled: false },
   native_chat_mute: { label: 'השתקת צ׳אט קבוצה (אפליקציה)', description: 'השתקת התראות של צ׳אט קבוצה', defaultEnabled: false },
   native_chat_photos: { label: 'שליחת תמונות בצ׳אט קבוצה (אפליקציה)', description: 'שליחת תמונות בצ׳אט קבוצה', defaultEnabled: false },
   /** Native redesigned share sheet (swipeable card, "what's on the card" switches). */
