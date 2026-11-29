@@ -346,6 +346,9 @@ function loadBoardConfig(db: Db, eventId: string) {
     : r);
 }
 
+/** One race_splits row as liveBoard reads it for the last split's source and time. */
+type SplitSourceRow = { athlete_id: string | number; point: string; source: string | null; recorded_at: string | null };
+
 export async function liveBoard(db: Db, eventId: string, viewerId: string | null, nowMs = Date.now()): Promise<{ runners: BoardRunner[]; source: string; updatedAt: string | null; active: boolean; mapOptIn: boolean; windowEnd: string | null; startAt: string | null }> {
   const [{ data: cfg }, entries, splits, { data: groups }] = await Promise.all([
     loadBoardConfig(db, eventId),
@@ -383,8 +386,8 @@ export async function liveBoard(db: Db, eventId: string, viewerId: string | null
       lastSec: last?.elapsedSec ?? null,
       predictedSec: predictFinishSec(s),
       isSelf: e.athleteId === viewerId,
-      lastSource: (srcRows || []).find((r: any) => String(r.athlete_id) === e.athleteId && r.point === last?.point)?.source ?? null,
-      lastSplitAt: (srcRows || []).find((r: any) => String(r.athlete_id) === e.athleteId && r.point === last?.point)?.recorded_at ?? null,
+      lastSource: (srcRows || []).find((r: SplitSourceRow) => String(r.athlete_id) === e.athleteId && r.point === last?.point)?.source ?? null,
+      lastSplitAt: (srcRows || []).find((r: SplitSourceRow) => String(r.athlete_id) === e.athleteId && r.point === last?.point)?.recorded_at ?? null,
       position: (() => {
         if (e.optOut) return null;
         const pr = (posRows || []).find((r: any) => String(r.athlete_id) === e.athleteId);

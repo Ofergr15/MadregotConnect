@@ -107,7 +107,7 @@
   "src/lib/prs/club-records-store.ts": 3,
   "src/lib/push.ts": 3,
   "src/lib/race-live/livetrack.ts": 3,
-  "src/lib/race-live/server.ts": 20,
+  "src/lib/race-live/server.ts": 19,
   "src/lib/races/match-athlete-races.ts": 1,
   "src/lib/records/server.ts": 3,
   "src/lib/run-chat/access.ts": 1,
