@@ -27,6 +27,7 @@ import { pushWeekToAthlete } from '@/lib/garmin/push-week';
 import { sentPlanStatus } from '@/lib/plans/plan-status';
 import { notifyPlanSaved } from '@/lib/academy/loop-notify';
 import type { ParsedWorkout } from '@/lib/ai/types';
+import { isCalendarDate } from '@/lib/calendar-date';
 
 export const dynamic = 'force-dynamic';
 // A handful of trainees, one workout each: two Garmin calls and a read-back per trainee.
@@ -57,7 +58,6 @@ export const maxDuration = 120;
  * second trainee receives — the defect plan-slot.ts exists to prevent.
  */
 
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 function dayOfWeekOf(date: string): number {
   return new Date(`${date}T12:00:00Z`).getUTCDay();
@@ -70,7 +70,7 @@ export async function GET(request: Request) {
     const url = new URL(request.url);
     const athleteId = (url.searchParams.get('athleteId') || '').trim();
     const date = url.searchParams.get('date') || '';
-    if (!athleteId || !DATE.test(date)) {
+    if (!athleteId || !isCalendarDate(date)) {
       return NextResponse.json({ error: 'athleteId and date=YYYY-MM-DD are required' }, { status: 400 });
     }
     const { denied, caller, pair } = await requireTraineeAccess(request, athleteId);
@@ -179,7 +179,7 @@ export async function POST(request: Request) {
     const name = String(body?.workout?.name || '').trim();
     const notes = String(body?.workout?.notes || '').trim() || null;
     const steps = body?.workout?.steps as LibraryStep[] | undefined;
-    if (!DATE.test(date) || !recipients.length || !name) {
+    if (!isCalendarDate(date) || !recipients.length || !name) {
       return NextResponse.json({ error: 'date, recipients and workout.name are required' }, { status: 400 });
     }
     if (!Array.isArray(steps) || steps.length === 0) {
