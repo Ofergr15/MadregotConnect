@@ -46,7 +46,8 @@
       "ש׳"
     ],
     "viewProfile": "צפייה בפרופיל",
-    "viewProfileOf": "צפייה בפרופיל של {name}"
+    "viewProfileOf": "צפייה בפרופיל של {name}",
+    "confirmContinue": "כן, להמשיך"
   },
   "nav": {
     "dashboard": "היום",
@@ -2404,6 +2405,41 @@
     "pendingUpdate": "יש עדכון ממתין",
     "raceDayStatus": "מצב יום המרוץ (צוות)"
   },
+  "raceLive": {
+    "title": "מעקב חי",
+    "results": "תוצאות",
+    "inactive": "לא פעיל כרגע",
+    "loadFailed": "לא הצלחנו לטעון את המעקב. ננסה שוב בעוד רגע.",
+    "notOpen": "המעקב החי עוד לא פתוח.",
+    "noRunners": "אין רצים במעקב.",
+    "me": "אני",
+    "predicted": "סיום צפוי",
+    "notUpdated": "לא מעודכן",
+    "lastPoint": "נקודה אחרונה:",
+    "updated": "עודכן {ago}",
+    "boardStale": "אין מיקומים חדשים · עודכן {ago}",
+    "offline": "אין חיבור לאינטרנט — מוצג המצב האחרון",
+    "failing": "אין תשובה מהשרת — מוצג המצב האחרון",
+    "ago": {
+      "sec": "לפני {n} שנ׳",
+      "min": "לפני {n} דק׳",
+      "hour": "לפני {n} שע׳"
+    },
+    "point": {
+      "start": "זינוק",
+      "half": "חצי",
+      "finish": "סיום"
+    },
+    "line": {
+      "finished": "סיום · {clock}",
+      "gpsFinished": "סיום לפי GPS (ממתין לזמן רשמי)",
+      "gpsFinishedAt": "סיום לפי GPS · {clock} (ממתין לזמן רשמי)",
+      "position": "{km} ק״מ",
+      "positionAt": "{km} ק״מ · {clock}",
+      "split": "{point} · {clock}",
+      "notStarted": "עוד לא בדרך"
+    }
+  },
   "practice": {
     "title": "תרגול",
     "subtitle": "אימוני רגליים ותרגילים משלימים לריצה",
@@ -2890,6 +2926,9 @@
     "oneDayLeft": "עוד יום",
     "challengeEyebrow": "אתגר פעיל",
     "dismissChallenge": "הסתרת האתגר"
+  },
+  "mentions": {
+    "suggestions": "הצעות לתיוג"
   },
   "photos": {
     "title": "תמונות",

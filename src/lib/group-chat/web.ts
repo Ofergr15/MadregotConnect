@@ -88,3 +88,18 @@ export function threadLines(messages: readonly StreamMessageLike[], viewerId: st
 export function clientMessageId(rand: () => string = () => crypto.randomUUID()): string {
   return `web-${rand()}`.slice(0, 64);
 }
+
+/**
+ * Who the chat's @-autocomplete offers (task 249): the room's members as Stream knows them, the
+ * name without the " · role" suffix the token mint adds, never the AI coach or a nameless user.
+ */
+export function roomCandidates(
+  members: Record<string, { user?: { id?: string; name?: string | null; image?: string | null } | null } | undefined> | null | undefined,
+): Array<{ id: string; name: string; avatarUrl: string | null }> {
+  return Object.values(members ?? {}).flatMap((m) => {
+    const u = m?.user;
+    const name = (u?.name ?? '').split(' · ')[0].trim();
+    if (!u?.id || !name || u.id === 'aicoach') return [];
+    return [{ id: u.id, name, avatarUrl: typeof u.image === 'string' ? u.image : null }];
+  }).sort((a, b) => a.name.localeCompare(b.name, 'he'));
+}
