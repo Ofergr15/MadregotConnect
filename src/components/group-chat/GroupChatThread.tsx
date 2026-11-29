@@ -7,7 +7,12 @@ import type { Channel as StreamChannel } from 'stream-chat';
 import { apiHeaders } from '@/lib/api';
 import { CHANNEL_TYPE } from '@/lib/stream/constants';
 import { useConnectedStreamClient, type StreamTokenData } from '@/lib/stream/client';
-import { clientMessageId, lastAtLabel, threadLines, type StreamMessageLike, type ThreadLine } from '@/lib/group-chat/web';
+import { clientMessageId, lastAtLabel, roomCandidates, threadLines, type StreamMessageLike, type ThreadLine } from '@/lib/group-chat/web';
+import { renderMentionSegments } from '@/lib/feed/mentions';
+import type { MentionCandidate } from '@/lib/feed/mention-input';
+import { MentionTextarea } from '@/components/MentionTextarea';
+import { AthleteLink } from '@/components/AthleteLink';
+import { useFeatureState } from '@/lib/features/use-feature';
 import { GROUP_CHAT_TEXT_MAX } from '@/lib/group-chat/logic';
 import { cn } from '@/lib/utils';
 
@@ -33,14 +38,18 @@ export function GroupChatThread(props: GroupChatThreadProps) {
   const t = useTranslations('groupChat');
   const client = useConnectedStreamClient(tokenData);
   const [lines, setLines] = useState<ThreadLine[] | null>(null);
+  const [room, setRoom] = useState<MentionCandidate[]>([]);
   const [failed, setFailed] = useState(false);
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [sendFail, setSendFail] = useState(false);
+  // Task 249: the composer's @-autocomplete over the room's members, behind chat_mentions.
+  const mentions = useFeatureState('chat_mentions') === true;
   const end = useRef<HTMLDivElement>(null);
 
   const sync = useCallback((ch: StreamChannel) => {
     setLines(threadLines((ch.state.messages ?? []) as unknown as StreamMessageLike[], viewerId));
+    setRoom(roomCandidates(ch.state.members as Parameters<typeof roomCandidates>[0]));
   }, [viewerId]);
 
   useEffect(() => {
@@ -96,7 +105,14 @@ export function GroupChatThread(props: GroupChatThreadProps) {
             <div className={cn('max-w-[80%] rounded-2xl px-3.5 py-2', l.mine ? 'bg-brand text-white' : 'bg-card text-ink-900')}>
               {!l.mine && <b dir="auto" className="block text-[12px] font-bold text-orange">{l.authorName}</b>}
               {renderExtra?.(l)}
-              {l.text && <p dir="auto" className="whitespace-pre-wrap break-words text-[15px]">{l.text}</p>}
+              {l.text && (
+                <p dir="auto" className="whitespace-pre-wrap break-words text-[15px]">
+                  {/* A tag reads "@Name" (a link to them), never the raw @[Name](id) token. */}
+                  {renderMentionSegments(l.text).map((seg, i) => (seg.type === 'mention'
+                    ? <AthleteLink key={i} athleteId={seg.athleteId} name={seg.name} className={cn('font-bold', l.mine ? 'text-white underline' : 'text-brand')}><bdi>@{seg.name}</bdi></AthleteLink>
+                    : <span key={i}>{seg.content}</span>))}
+                </p>
+              )}
             </div>
             <small className="px-1 text-[11px] text-ink-400">{lastAtLabel(l.at)}</small>
           </li>
@@ -107,10 +123,17 @@ export function GroupChatThread(props: GroupChatThreadProps) {
       <form className="sticky bottom-0 flex items-end gap-2 rounded-2xl bg-card p-2" onSubmit={(e) => { e.preventDefault(); void send(); }}>
         {composerExtra}
         <label className="sr-only" htmlFor="group-chat-text">{t('composer')}</label>
-        <textarea id="group-chat-text" dir="auto" rows={1} value={text} maxLength={GROUP_CHAT_TEXT_MAX}
-          onChange={(e) => setText(e.target.value)} placeholder={t('composer')}
-          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(); } }}
-          className="min-h-[44px] flex-1 resize-none rounded-xl bg-page px-3 py-2.5 text-[15px] text-ink-900 outline-none" />
+        {mentions ? (
+          <MentionTextarea id="group-chat-text" rows={1} value={text} maxLength={GROUP_CHAT_TEXT_MAX} onChange={setText}
+            viewerId={viewerId} candidates={room} above wrapperClassName="relative min-w-0 flex-1" placeholder={t('composer')}
+            onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(); } }}
+            className="min-h-[44px] w-full resize-none rounded-xl bg-page px-3 py-2.5 text-[15px] text-ink-900 outline-none" />
+        ) : (
+          <textarea id="group-chat-text" dir="auto" rows={1} value={text} maxLength={GROUP_CHAT_TEXT_MAX}
+            onChange={(e) => setText(e.target.value)} placeholder={t('composer')}
+            onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(); } }}
+            className="min-h-[44px] flex-1 resize-none rounded-xl bg-page px-3 py-2.5 text-[15px] text-ink-900 outline-none" />
+        )}
         <button type="submit" disabled={sending || !text.trim()} aria-label={t('send')}
           className="grid h-11 w-11 place-items-center rounded-full bg-brand text-white disabled:opacity-40">
           <Send className="h-5 w-5 -scale-x-100" aria-hidden />

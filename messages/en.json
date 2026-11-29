@@ -46,7 +46,8 @@
       "Sat"
     ],
     "viewProfile": "View profile",
-    "viewProfileOf": "View {name}'s profile"
+    "viewProfileOf": "View {name}'s profile",
+    "confirmContinue": "Yes, continue"
   },
   "nav": {
     "dashboard": "Today",
@@ -2401,7 +2402,43 @@
     "faqTitle": "FAQ",
     "statusDraft": "Draft",
     "statusScheduled": "Scheduled",
-    "pendingUpdate": "Pending update"
+    "pendingUpdate": "Pending update",
+    "raceDayStatus": "Race-day status (staff)"
+  },
+  "raceLive": {
+    "title": "Live tracking",
+    "results": "Results",
+    "inactive": "Not active right now",
+    "loadFailed": "Couldn't load the tracking. We'll try again in a moment.",
+    "notOpen": "Live tracking isn't open yet.",
+    "noRunners": "No runners are being tracked.",
+    "me": "me",
+    "predicted": "Predicted finish",
+    "notUpdated": "not updating",
+    "lastPoint": "Last point:",
+    "updated": "Updated {ago}",
+    "boardStale": "No new positions · updated {ago}",
+    "offline": "No internet connection — showing the last update",
+    "failing": "The server isn't answering — showing the last update",
+    "ago": {
+      "sec": "{n}s ago",
+      "min": "{n} min ago",
+      "hour": "{n} h ago"
+    },
+    "point": {
+      "start": "Start",
+      "half": "Half",
+      "finish": "Finish"
+    },
+    "line": {
+      "finished": "Finished · {clock}",
+      "gpsFinished": "Finished per GPS (waiting for the official time)",
+      "gpsFinishedAt": "Finished per GPS · {clock} (waiting for the official time)",
+      "position": "{km} km",
+      "positionAt": "{km} km · {clock}",
+      "split": "{point} · {clock}",
+      "notStarted": "Not started yet"
+    }
   },
   "practice": {
     "title": "Practice",
@@ -2889,6 +2926,9 @@
     "oneDayLeft": "1 day left",
     "challengeEyebrow": "Active challenge",
     "dismissChallenge": "Hide this challenge"
+  },
+  "mentions": {
+    "suggestions": "People to tag"
   },
   "photos": {
     "title": "Photos",
@@ -6853,5 +6893,39 @@
     "retryOne": "Retry",
     "noWatch": "No watch connected: {names}",
     "retryFailed": "⌚ Resend only to those who didn't get it · <n>{count}</n>"
+  },
+  "raceDay": {
+    "title": "Race-day status",
+    "updated": "Updated {ago}",
+    "loadFailed": "Couldn't load. We'll try again in a moment.",
+    "preflight": "Pre-race check",
+    "ready": "Ready",
+    "notReady": "Not ready",
+    "level": {
+      "ok": "OK",
+      "warn": "Check",
+      "fail": "Problem"
+    },
+    "check": {
+      "config": "Settings",
+      "window": "Tracking window",
+      "runners": "Runners",
+      "positions": "Positions",
+      "cron": "Auto polling",
+      "health": "Server health"
+    },
+    "counts": "Numbers",
+    "countRunning": "On course",
+    "countStale": "Not updating",
+    "countFinished": "Finished",
+    "countNotStarted": "Not started",
+    "optedOut": "{count, plural, one {One runner chose not to share and isn't shown here} other {# runners chose not to share and aren't shown here}}",
+    "errors": "Errors in the last 10 minutes",
+    "noErrors": "No errors in the last 10 minutes",
+    "errPoller": "Results polling",
+    "errLiveTrack": "{name}'s LiveTrack",
+    "runners": "Runners",
+    "noRunners": "No runners are sharing in this race.",
+    "stale": "Not updating · {ago}"
   }
 }

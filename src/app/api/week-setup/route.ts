@@ -4,10 +4,10 @@ import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { loadWeek, weekStartOf } from '@/lib/week-setup/server';
 import { canEdit } from '@/lib/week-setup/model';
 import { redactLog, stepsOf } from '@/lib/week-setup/log';
+import { isCalendarDate } from '@/lib/calendar-date';
 
 export const dynamic = 'force-dynamic';
 
-const SUNDAY = /^\d{4}-\d{2}-\d{2}$/;
 
 // GET /api/week-setup?week=YYYY-MM-DD → the week as "תחילת שבוע" shows it (lib/week-setup),
 // and who is asking. Staff only; what each of them may change is decided on the owners.
@@ -15,7 +15,7 @@ export async function GET(request: Request) {
   const { denied, caller } = await requireStaffCaller(request);
   if (denied) return denied;
   const raw = new URL(request.url).searchParams.get('week') || '';
-  const week = SUNDAY.test(raw) ? weekStartOf(raw) : weekStartOf();
+  const week = isCalendarDate(raw) ? weekStartOf(raw) : weekStartOf();
   try {
     const week_ = await loadWeek(createServerClient(), week);
     const roles = caller.roles ?? [caller.role];
