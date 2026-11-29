@@ -324,6 +324,8 @@ export interface BoardRunner {
   isSelf: boolean;
   /** Which source the latest split came from — 'livetrack' reads as "by the watch". */
   lastSource: SplitSource | null;
+  /** When the latest split was stored (race_splits.recorded_at) — the viewer's per-row "updated X ago". */
+  lastSplitAt: string | null;
   /** Only for a viewer who opted in to the map, and never for an opted-out runner. */
   position: { lat: number; lon: number; distanceM: number; elapsedSec?: number | null; etaSec?: number | null; at: string } | null;
   /** Only on the viewer's own row: is their LiveTrack link set and readable. Never the URL. */
@@ -345,7 +347,7 @@ export async function liveBoard(db: Db, eventId: string, viewerId: string | null
   const ids = visible.map((e) => e.athleteId);
   const { data: people } = ids.length ? await db.from('athletes').select('id, name, avatar_url').in('id', ids) : { data: [] as any[] };
   const { data: goals } = await db.from('race_entries').select('athlete_id, goal_sec, livetrack_url, livetrack_state').eq('event_id', eventId);
-  const { data: srcRows } = await db.from('race_splits').select('athlete_id, point, source').eq('event_id', eventId);
+  const { data: srcRows } = await db.from('race_splits').select('athlete_id, point, source, recorded_at').eq('event_id', eventId);
   const mapOn = viewerId ? !!((await db.from('race_map_viewers').select('athlete_id').eq('event_id', eventId).eq('athlete_id', viewerId)).data || []).length : false;
   // Live location is a race-window thing only: outside it nobody's position is read at all,
   // whatever the purge has or hasn't deleted yet.
@@ -372,6 +374,7 @@ export async function liveBoard(db: Db, eventId: string, viewerId: string | null
       predictedSec: predictFinishSec(s),
       isSelf: e.athleteId === viewerId,
       lastSource: (srcRows || []).find((r: any) => String(r.athlete_id) === e.athleteId && r.point === last?.point)?.source ?? null,
+      lastSplitAt: (srcRows || []).find((r: any) => String(r.athlete_id) === e.athleteId && r.point === last?.point)?.recorded_at ?? null,
       position: (() => {
         if (e.optOut) return null;
         const pr = (posRows || []).find((r: any) => String(r.athlete_id) === e.athleteId);
