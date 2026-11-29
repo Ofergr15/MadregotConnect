@@ -22,10 +22,6 @@ Open owner questions from the unattended night runs. Each has the safe default t
 - **Should the reporter be told when their report is acted on?** Default shipped: nobody is notified — not the reporters, not the author. `POST /api/moderation/reports {reportId, action: dismiss|resolve|hide, note?}` decides on the report's *target*, so every open report on that post/comment/message closes at once, and one `moderation_actions` row (migration 348) records who, what, the outcome and how many reports it closed. "Hide" uses the content's own soft delete (feed `deleted_at`, Stream soft delete for chat). Drive photos answer 422. Open: notify reporters? And should hide on a photo untag/hide it from the gallery?
 - Separate routes (`/api/moderation/reports`, `/api/moderation/actions`); the existing `/api/moderation/report` (and #155's dedupe change to it) is untouched.
 
-## Task 223 — content reports auto-hide (builds on #297)
-
-- **Turn it on, and at what number?** Shipped OFF. Switch: `app_settings` key `moderation_auto_hide` — `'on'` = hide after 3 different members report the same post/comment, `'2'`…`'20'` = that number, anything else = off. No migration (app_settings exists). Reports stay open; staff "dismiss" puts the content back, staff "hide" keeps it hidden.
-- **Chat messages too?** Default: no. A chat/academy message is a Stream delete that can't be undone, so a wrong auto-hide couldn't be reversed by a dismiss; those still reach staff through the normal report push. Photos (Drive) can't be hidden here at all.
 ## Task 204 — seed: race-live in progress
 
 - **Wire `buildRaceLiveScenario` into `scripts/seed-dev.mts` once #233/#263 merge (runners = the seed club's first 8, viewers = 3 others, anchor = the seed's anchor date at 10:25Z)?** Default shipped: the pure builder and its tests only. `scripts/seed-dev.mts` does not exist on main yet, and editing it here would conflict with #233/#263. The access-groups scenario is not built: its tables come from #245, which is unmerged.
