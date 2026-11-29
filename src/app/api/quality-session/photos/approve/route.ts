@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { requireContentLevel } from '@/lib/access/require-content';
 import { approveSessionPhotos, type PhotosNotify } from '@/lib/quality-session/photos-server';
 import { internalErrorBody } from '@/lib/api-error';
+import { isCalendarDate } from '@/lib/calendar-date';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,7 +17,7 @@ export async function POST(request: Request) {
   const email = g.user.email ?? null;
   const auth = { ok: true as const, user: g.user };
   const b = (await request.json().catch(() => null)) as Record<string, unknown> | null;
-  const date = typeof b?.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b.date) ? b.date : '';
+  const date = typeof b?.date === 'string' && isCalendarDate(b.date) ? b.date : '';
   if (!date) return NextResponse.json({ error: 'date required' }, { status: 400 });
   let fileIds: string[] | undefined;
   if (b?.fileIds !== undefined) {

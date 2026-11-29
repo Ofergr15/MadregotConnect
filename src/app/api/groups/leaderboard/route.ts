@@ -10,11 +10,13 @@ import { fetchAllRowsParallel } from '@/lib/supabase/paginate';
 
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
 import { internalErrorBody } from '@/lib/api-error';
+import { km1, periodTotalsByAthlete } from '@/lib/activities/period-totals';
 /** The columns the streak and monthly boards derive from. */
 interface HistoryRow {
   athlete_id: string;
   activity_type: string | null;
   distance: number | null;
+  duration: number | null;
   start_time: string;
 }
 
@@ -117,7 +119,7 @@ async function computeLeaderboard() {
     fetchAllRowsParallel<HistoryRow>((from, to) =>
       supabase
         .from('athlete_activities')
-        .select('athlete_id, activity_type, distance, start_time')
+        .select('athlete_id, activity_type, distance, duration, start_time')
         .in('athlete_id', athleteIds)
         .order('start_time', { ascending: true })
         .order('id')
@@ -154,32 +156,27 @@ async function computeLeaderboard() {
   // Bucket each athlete's qualifying runs (RUN_TYPES, distance>0) by
   // activity-week, mirroring /api/athletes/summary's byWeek map — then hand
   // each athlete's set of week-keys to the shared computeWeekStreak helper.
-  // The same pass also accumulates this calendar month's distance/run count
-  // (monthStart is a plain server-clock boundary, same approximation the
-  // week bucketing already uses — not timezone-precise).
   const weeksByAthlete = new Map<string, Set<string>>();
-  const monthlyByAthlete = new Map<string, { distance: number; runs: number }>();
   for (const act of history) {
     if (!((act.distance ?? 0) > 0) || (act.activity_type && !RUN_TYPES.includes(act.activity_type))) continue;
     const weeks = weeksByAthlete.get(act.athlete_id) || new Set<string>();
     weeks.add(activityWeekStart(act.start_time));
     weeksByAthlete.set(act.athlete_id, weeks);
-
-    if (act.start_time.slice(0, 10) >= monthStart) {
-      const m = monthlyByAthlete.get(act.athlete_id) || { distance: 0, runs: 0 };
-      m.distance += act.distance || 0;
-      m.runs += 1;
-      monthlyByAthlete.set(act.athlete_id, m);
-    }
   }
+  // This calendar month (Israel) through the shared year/month helper (task 256): the same
+  // qualifying-run rule and the same month the profile's tile uses, both ends bounded.
+  const monthlyByAthlete = periodTotalsByAthlete(
+    history.map((a) => ({ ...a, distance: a.distance ?? 0, duration: a.duration ?? 0 })),
+    { month: monthStart.slice(0, 7) },
+  );
 
   const entries: LeaderboardEntry[] = (athletes || []).map(a => {
     const stats = athleteStats.get(a.id) || { distance: 0, runs: 0, duration: 0 };
     const weeks = weeksByAthlete.get(a.id);
-    const monthly = monthlyByAthlete.get(a.id) || { distance: 0, runs: 0 };
+    const monthly = monthlyByAthlete.get(a.id) || { meters: 0, runs: 0 };
     return {
       id: a.id,
-      monthlyKm: Math.round(monthly.distance / 100) / 10,
+      monthlyKm: km1(monthly.meters),
       monthlyRuns: monthly.runs,
       eventCount: eventCountByAthlete.get(a.id) || 0,
       name: a.name,

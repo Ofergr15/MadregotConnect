@@ -4,10 +4,10 @@ import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { isMissingTable } from '@/lib/supabase/schema-drift';
 import { planWeekStartOf } from '@/lib/utils';
 import { internalErrorBody } from '@/lib/api-error';
+import { isCalendarDate } from '@/lib/calendar-date';
 
 export const dynamic = 'force-dynamic';
 
-const ISO = /^\d{4}-\d{2}-\d{2}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_MARKS = 200;
 
@@ -34,7 +34,7 @@ export async function PUT(request: Request) {
   if (!body || typeof body !== 'object') return bad('invalid body');
 
   const { weekStart, day } = body;
-  if (typeof weekStart !== 'string' || !ISO.test(weekStart) || Number.isNaN(Date.parse(weekStart)) || planWeekStartOf(weekStart) !== weekStart) {
+  if (typeof weekStart !== 'string' || !isCalendarDate(weekStart) || Number.isNaN(Date.parse(weekStart)) || planWeekStartOf(weekStart) !== weekStart) {
     return bad('weekStart must be a Sunday YYYY-MM-DD');
   }
   if (typeof day !== 'number' || !Number.isInteger(day) || day < 0 || day > 6) return bad('day must be 0..6');
