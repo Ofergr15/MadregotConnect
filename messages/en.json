@@ -2892,6 +2892,9 @@
     "challengeEyebrow": "Active challenge",
     "dismissChallenge": "Hide this challenge"
   },
+  "mentions": {
+    "suggestions": "People to tag"
+  },
   "photos": {
     "title": "Photos",
     "import": "Import",
@@ -3014,6 +3017,30 @@
     "noSession": "Your sign-in has expired. Close the app and open it again.",
     "retry": "Try again",
     "back": "Back"
+  },
+  "groupChat": {
+    "title": "Group chat",
+    "off": "Group chat isn't open here yet.",
+    "loading": "Loading…",
+    "loadFail": "Couldn't load the chat",
+    "empty": "No group chat yet.",
+    "noMessages": "No messages yet",
+    "streamDown": "Latest messages are unavailable right now.",
+    "forbidden": "This chat isn't available to you.",
+    "mute": "Mute chat",
+    "unmute": "Unmute chat",
+    "mutedNote": "Muted: this chat sends no notifications.",
+    "unread": "{n} unread messages",
+    "unreadQuiet": "{n} unread messages, muted",
+    "unreadTotal": "{n} unread messages in total",
+    "composer": "Message the group",
+    "send": "Send",
+    "sendFail": "Message not sent. Try again.",
+    "muteFail": {
+      "unavailable": "Muting isn't available yet. Try again soon.",
+      "off": "Muting isn't open yet.",
+      "failed": "Couldn't change mute."
+    }
   },
   "teammate": {
     "notFound": "Athlete not found",
