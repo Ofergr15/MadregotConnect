@@ -26,9 +26,6 @@ Open owner questions from the unattended night runs. Each has the safe default t
 
 - **Which week should the gallery group by?** Default shipped: the *plan* week (Sunday–Saturday), because a photo folder is a club session and sessions are planned Sun–Sat. Not the activity week. Event albums take every folder dated inside the event's `[date, end_date]`. `GET /api/photos/albums?by=week|event` (keyset `cursor`) and `GET /api/photos/albums/photos?key=` (offset paging) use the existing signing (mirrored copy, else a signed Drive link), member-only. Open: Monday weeks instead, and should videos be in albums too (photos only for now)?
 
-## Task 221 — gallery: staff web upload (builds on #255 + #289, migration 371)
-
-- **Should uploaded photos also appear inside the Drive album view (`/api/photos/albums/photos`)?** Default shipped: no, they are read from their own `GET /api/photos/uploads?album=<same key>` so #289's Drive listing is untouched; merging the two lists into one album page is a small follow-up once both are in. Only 640/1080 WebP copies are kept (EXIF/GPS stripped, no original) — say if you want the camera originals kept for staff download.
 ## Task 204 — seed: race-live in progress
 
 - **Wire `buildRaceLiveScenario` into `scripts/seed-dev.mts` once #233/#263 merge (runners = the seed club's first 8, viewers = 3 others, anchor = the seed's anchor date at 10:25Z)?** Default shipped: the pure builder and its tests only. `scripts/seed-dev.mts` does not exist on main yet, and editing it here would conflict with #233/#263. The access-groups scenario is not built: its tables come from #245, which is unmerged.
