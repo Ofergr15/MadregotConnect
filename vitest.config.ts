@@ -18,7 +18,7 @@ const alias = { '@': path.resolve(__dirname, './src') };
  *    to force a file into the isolated pool, put `// @isolate` anywhere in it.
  *    The split lives in vitest.pools.ts; testPools.test.ts proves no file is lost.
  */
-const { shared } = splitTestPools(__dirname);
+const { shared, forked } = splitTestPools(__dirname);
 
 export default defineConfig({
   resolve: { alias },
@@ -28,7 +28,9 @@ export default defineConfig({
     // A single test slower than this is flagged in the reporter output.
     slowTestThreshold: 500,
     projects: [
-      { extends: true, test: { name: 'isolated', include: [TEST_GLOB], exclude: shared } },
+      { extends: true, test: { name: 'isolated', include: [TEST_GLOB], exclude: [...shared, ...forked] } },
+      // Files that set process.env.TZ: a worker thread's env copy never reaches Date (see vitest.pools.ts).
+      { extends: true, test: { name: 'forked', include: forked, pool: 'forks' } },
       { extends: true, test: { name: 'shared', include: shared, isolate: false } },
     ],
   },

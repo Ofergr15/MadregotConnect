@@ -13,6 +13,13 @@ import path from 'path';
  */
 export const LEAKY = /\bvi\.|process\.env|globalThis|\bwindow\b|localStorage|sessionStorage|\bdocument\b|@isolate|jsdom|happy-dom/;
 export const TEST_FILE = /\.(test|spec)\.tsx?$/;
+/**
+ * A file that assigns `process.env.TZ` needs its own process: inside a worker thread the env is a
+ * per-thread copy, so the assignment never reaches the timezone Date uses and the test silently
+ * runs in the machine's zone (weekStart.test.ts failed in CI exactly that way). Those files run
+ * forked, still isolated per file.
+ */
+export const SETS_TZ = /process\.env\.TZ\s*=[^=]/;
 export const TEST_GLOB = 'src/**/*.{test,spec}.{ts,tsx}';
 
 export function testFiles(dir: string): string[] {
@@ -30,6 +37,8 @@ export interface TestPools {
   shared: string[];
   /** Run isolated, exactly as before the split. */
   isolated: string[];
+  /** Run isolated in forked processes (pool: forks): files that set process.env.TZ. */
+  forked: string[];
 }
 
 export function splitTestPools(root: string, read: (file: string) => string = (f) => readFileSync(f, 'utf8')): TestPools {
@@ -37,6 +46,10 @@ export function splitTestPools(root: string, read: (file: string) => string = (f
   const files = testFiles(path.join(root, 'src'));
   const shared: string[] = [];
   const isolated: string[] = [];
-  for (const f of files) (LEAKY.test(read(f)) ? isolated : shared).push(rel(f));
-  return { all: files.map(rel), shared, isolated };
+  const forked: string[] = [];
+  for (const f of files) {
+    const src = read(f);
+    (SETS_TZ.test(src) ? forked : LEAKY.test(src) ? isolated : shared).push(rel(f));
+  }
+  return { all: files.map(rel), shared, isolated, forked };
 }

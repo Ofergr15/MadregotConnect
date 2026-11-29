@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import fs from 'fs';
 import path from 'path';
-import { LEAKY, splitTestPools } from '../../vitest.pools';
+import { LEAKY, SETS_TZ, splitTestPools } from '../../vitest.pools';
 
 /**
  * Task 229: the speed split (vitest.pools.ts) must never lose a test. Every test file
@@ -21,7 +21,7 @@ function everyTestFile(): string[] {
 
 describe('test pools (vitest.pools.ts)', () => {
   it('cover every test file exactly once', () => {
-    const seen = [...pools.shared, ...pools.isolated].sort();
+    const seen = [...pools.shared, ...pools.isolated, ...pools.forked].sort();
     expect(new Set(seen).size).toBe(seen.length);
     expect(seen).toEqual(everyTestFile());
     expect(pools.all.slice().sort()).toEqual(seen);
@@ -44,5 +44,12 @@ describe('test pools (vitest.pools.ts)', () => {
     const all = splitTestPools(ROOT, () => "vi.mock('x')");
     expect(all.shared).toEqual([]);
     expect(all.isolated.length).toBe(pools.all.length);
+  });
+
+  it('a file that sets process.env.TZ runs forked (a worker thread cannot change Date\'s zone)', () => {
+    expect(SETS_TZ.test("process.env.TZ = 'Asia/Jerusalem';")).toBe(true);
+    expect(SETS_TZ.test('const tz = process.env.TZ;')).toBe(false);
+    expect(pools.forked).toContain('src/__tests__/weekStart.test.ts');
+    expect(pools.forked.filter((f) => pools.isolated.includes(f) || pools.shared.includes(f))).toEqual([]);
   });
 });
