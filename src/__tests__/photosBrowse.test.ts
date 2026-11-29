@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { signedImageUrl, verifyImageUrl } from '@/lib/photos/drive-browse';
+import { signedImageUrl, verifyImageUrl } from '@/lib/photos/signed-urls';
 import { captureDay, cleanTitle, dateInName, folderDay, isPinned, isScratchFolder } from '@/lib/photos/folder-names';
 
 const ID = 'AbCdEfGhIjKlMnOp1234';
