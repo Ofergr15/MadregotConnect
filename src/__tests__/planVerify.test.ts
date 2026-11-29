@@ -7,9 +7,16 @@ import { compareGroup, fileTokens, verifyPlan, type DayResult, type VerifyReport
 // The two real weeks the comparator was built against: the program PDFs as
 // uploaded, and the plans as saved and sent to the watches.
 const dir = join(__dirname, 'fixtures', 'plan-verify');
-async function week(w: string): Promise<VerifyReport> {
+// Each PDF is parsed once per file run, not once per test (task 260: pdf.js was most of the time).
+// The tests only read the report.
+const reports = new Map<string, Promise<VerifyReport>>();
+async function parseWeek(w: string): Promise<VerifyReport> {
   const glyphs = await pdfGlyphs(new Uint8Array(readFileSync(join(dir, `${w}.pdf`))));
   return verifyPlan(glyphs, JSON.parse(readFileSync(join(dir, `${w}.plan.json`), 'utf8')));
+}
+function week(w: string): Promise<VerifyReport> {
+  if (!reports.has(w)) reports.set(w, parseWeek(w));
+  return reports.get(w)!;
 }
 const day = (r: VerifyReport, d: number) => r.days.find((x) => x.dayOfWeek === d) as DayResult;
 
