@@ -50,7 +50,3 @@ Open owner questions from the unattended night runs. Each has the safe default t
 ## Task 214 — Valencia results: official chip time beats Garmin
 
 - **Answers #291's question with the owner default: a staff-typed official chip time (live split source `manual`) now beats a synced Garmin/Strava run.** Order: chip time > Garmin > Strava > other live split (organizer feed, LiveTrack, replay). The watch run stays on the row (`activity`) so a gap is still visible. Question left: should an organizer-feed time (source `feed`, also the race's own clock) beat Garmin too? Default shipped: no — only the staff-typed time is treated as official.
-
-## Task 175: bug hunt, poll audience
-
-- **Should staff be able to vote in a poll outside the runner's audience?** Default shipped: no. Staff answering for a runner are held to that runner's audience, so a group's count stays the group's. Staff still see every poll's results.
