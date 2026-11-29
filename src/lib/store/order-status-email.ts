@@ -6,16 +6,9 @@
 import { APP_URL } from '@/lib/constants';
 import { openInAppHref } from '@/lib/open-in-app';
 import { renderEmail } from '@/lib/email/template';
+import type { OrderStatus } from './order-statuses';
 
-export const ORDER_STATUSES = ['pending_payment', 'paid', 'fulfilled', 'cancelled'] as const;
-export type OrderStatus = (typeof ORDER_STATUSES)[number];
-
-export function isOrderStatus(v: unknown): v is OrderStatus {
-  return typeof v === 'string' && (ORDER_STATUSES as readonly string[]).includes(v);
-}
-
-/** The statuses a member would be mailed about. A new order is `pending_payment` and gets no status mail. */
-export const MAILED_STATUSES: readonly OrderStatus[] = ['paid', 'fulfilled', 'cancelled'];
+export { ORDER_STATUSES, MAILED_STATUSES, isOrderStatus, type OrderStatus } from './order-statuses';
 
 export interface OrderMailItem {
   name: string;

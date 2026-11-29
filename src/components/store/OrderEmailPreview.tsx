@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Sheet } from '@/components/ui';
 import { authedFetch } from '@/lib/auth/authed-fetch';
-import { MAILED_STATUSES, type OrderStatus } from '@/lib/store/order-status-email';
+import { MAILED_STATUSES, type OrderStatus } from '@/lib/store/order-statuses';
 
 /**
  * Staff look at the status mail a member WOULD get for this order (task 307). Dry run only:
