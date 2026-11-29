@@ -1,10 +1,17 @@
 # Night questions
 
+Moved: one file per PR under [`docs/night-questions/`](night-questions/README.md), so branches stop
+conflicting on this file. Do not append here; add `docs/night-questions/task-<NNN>-<slug>.md`.
 ## Task 104: "today" in plan-inputs and the run-chat AI clock tool
 `/api/academy/plan-inputs` (the `weeksToRace` countdown) and the run-chat AI's "what is the date" tool used the server's UTC date. Between 00:00 and 03:00 Israel time that date is still yesterday. PR 104's second commit switches both to `israelToday()`. That changes behaviour: during that window the countdown and the AI's answer move to Israel's date. Should both follow Israel's calendar?
 Safe default chosen: yes, Israel's date, as `israelToday()` already does everywhere else. The change is a separate commit, so it can be reverted alone.
 
 Open owner questions from the unattended night runs. Each has the safe default the PR shipped.
+
+## Task 94 — Garmin auth-failure backoff
+
+- **Are the backoff steps right?** Default shipped: a refused credential is retried every tick for the first hour (a blip heals itself), then once an hour, then every 6 hours after a day (288 refused logins/day → 4). A member's own sync and a reconnect always try. No flag: it only ever reduces calls for credentials Garmin already refuses. Say if you want it behind a flag or with different steps.
+- **Should the member get a push asking them to reconnect?** Default: no push; the profile already shows the red reconnect state, and /api/athletes/me now also returns `garminReconnect: { needed, since, nextRetryAt }` for the native app.
 
 ## Task 95 — Strava webhook idempotency
 
@@ -13,6 +20,10 @@ Open owner questions from the unattended night runs. Each has the safe default t
 ## Task 199 — i18n ICU parity
 
 - **`nav.social` reads "Social" in Hebrew too — translate it?** Default shipped: unchanged (it may be a deliberate English tab name). Everything else he.json leaves in Latin script is a brand (Garmin, Strava, WhatsApp, Google) or a placeholder-only string.
+
+## Task 204 — seed: race-live in progress
+
+- **Wire `buildRaceLiveScenario` into `scripts/seed-dev.mts` once #233/#263 merge (runners = the seed club's first 8, viewers = 3 others, anchor = the seed's anchor date at 10:25Z)?** Default shipped: the pure builder and its tests only. `scripts/seed-dev.mts` does not exist on main yet, and editing it here would conflict with #233/#263. The access-groups scenario is not built: its tables come from #245, which is unmerged.
 ## Task 176 — Race-live load guard
 
 - **Are the in-memory, per-instance limits right for race morning: 12 position writes/min per runner, 6 board builds/min per viewer, degraded mode at 8 boards building at once or 80 built in 10 s on one instance?** Default shipped: those numbers. A viewer over the limit gets their own last board back (200, `degraded: "viewer-limit"`); a busy instance serves one shared no-viewer snapshot per event (no positions, no opted-out runners, rebuilt at most every 15 s); a failing DB serves the last snapshot up to 10 min old (`degraded: "error"`). Cached boards never carry positions older than 60 s. The viewer page ignores the new `degraded`/`snapshotAt` fields for now; showing a "delayed" note is a UI follow-up.
@@ -20,6 +31,14 @@ Open owner questions from the unattended night runs. Each has the safe default t
 
 - **A phone that restarts mid-race loses the distance run while it was off (≈ 700 m for 3 min).** Should the server fill the gap (e.g. estimate from the last pace × offline time, or snap to the next official split), or keep showing only what was measured? Default shipped: nothing changes in the server — the dry run just measures and documents it (docs/race-day-dryrun.md). The board's official splits are unaffected.
 
+## Task 147 — race-live viewer stale fallbacks
+
+- **Stale after 2 min (the task) or 3 min (the 28.11 decision in viewer.ts)?** Default shipped: 3 min, the existing `STALE_MS` — LiveTrack posts every 2 min, so a 2 min threshold would flicker healthy runners to "not updated" between posts. The new last-split line and "עודכן לפני X דק׳" (row and board-wide) follow `STALE_MS`, so switching to 2 min is a one-constant change. Finish detection (≥ 42.3 km) and the results freeze are PR #218 and are not repeated here.
+
+## Task 174 — race-live Playwright smoke
+
+- **Admin race settings have no web screen, so the smoke covers only the viewer and the event-page button.** Race settings are the config API (`PUT /api/race-live/[eventId]/config`; task 148 adds the admin endpoint). Default: no UI test until there is a screen. Should the web get a staff settings page, or is that native-only?
+- **When should it run?** Default: by hand, `npm run test:race-live` (a fake-env build plus 6 tests, about 13 s once built). It is not on pull_request or nightly. Suggestion: run it once before 6.12.
 ## Task 216 — race preflight
 
 - **`GET /api/race-live/{eventId}/preflight` is staff-wide (any coach) and read-only. Should the window check also compare against the gun time (event start, venue time) instead of only "≥ 6.5 h long and on the race day"?** Default shipped: length + race day only — the gun-time rule needs #262's `race_start_at` / #265's venue time zone, both still open; once they merge it is one more check.
