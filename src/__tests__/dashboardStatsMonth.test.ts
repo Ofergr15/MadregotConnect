@@ -1,7 +1,7 @@
 // /api/dashboard/stats: "plans this month" started the month on the SERVER's clock
 // (Vercel = UTC), 2–3 hours after Israel's midnight; on the 1st before 02:00 Israel it
 // counted the whole previous month. The delivery rate read rows, capped at 1000.
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 const gte: string[] = [];
 const counts: Record<string, number> = {};
@@ -26,6 +26,10 @@ function builder(table: string) {
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({ from: (t: string) => builder(t) }) }));
 vi.mock('@/lib/auth/self-or-staff', () => ({ requireStaff: async () => null }));
 
+// The server's clock: Vercel runs in UTC (the bug does not show on a Mac in Israel time).
+const tz = process.env.TZ;
+beforeAll(() => { process.env.TZ = 'UTC'; });
+afterAll(() => { process.env.TZ = tz; });
 afterEach(() => { vi.useRealTimers(); gte.length = 0; });
 
 const get = async () => {
