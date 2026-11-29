@@ -6,13 +6,6 @@ conflicting on this file. Do not append here; add `docs/night-questions/task-<NN
 `/api/academy/plan-inputs` (the `weeksToRace` countdown) and the run-chat AI's "what is the date" tool used the server's UTC date. Between 00:00 and 03:00 Israel time that date is still yesterday. PR 104's second commit switches both to `israelToday()`. That changes behaviour: during that window the countdown and the AI's answer move to Israel's date. Should both follow Israel's calendar?
 Safe default chosen: yes, Israel's date, as `israelToday()` already does everywhere else. The change is a separate commit, so it can be reverted alone.
 
-## Task 109 — test speed
-- `npm test` is ~16 s locally now (was 35–40 s), not the ~10 s target. The rest is per-file module isolation for the ~410 files that mock (`vi.mock`/spies/timers/env). Running everything un-isolated takes 9.9 s but 56 files fail because mocks leak between files. Getting there means converting those mocks file by file (e.g. dependency injection in place of `vi.mock`). Worth a follow-up? **Default:** no, the classifier keeps every mocking file isolated.
-- Should CI print `npm run test:profile` output (top slow files) on every run? **Default:** no, script only.
-
-## Task 229 — full vitest run under 20 s
-
-- **Turn on vitest's experimental `fsModuleCache`** (caches transformed modules between runs, ~50 MB in node_modules)? Default shipped: no. It's experimental in vitest 4.1, and a stale cache would show up as a confusing test failure. Revisit if the suite drifts back over 20 s on a quiet machine.
 Open owner questions from the unattended night runs. Each has the safe default the PR shipped.
 
 ## Task 94 — Garmin auth-failure backoff
