@@ -351,6 +351,8 @@ export interface BoardRunner {
   isSelf: boolean;
   /** Which source the latest split came from — 'livetrack' reads as "by the watch". */
   lastSource: SplitSource | null;
+  /** When the latest split was stored (race_splits.recorded_at) — the viewer's per-row "updated X ago". */
+  lastSplitAt: string | null;
   /** Only for a viewer who opted in to the map, and never for an opted-out runner. */
   position: { lat: number; lon: number; distanceM: number; elapsedSec?: number | null; etaSec?: number | null; at: string } | null;
   /** Only on the viewer's own row: is their LiveTrack link set and readable. Never the URL. */
@@ -361,9 +363,19 @@ export interface BoardRunner {
  * The board every member sees. Opted-out runners are left out entirely — not masked, absent —
  * except for themselves (so they can see their own state and the switch that hides it).
  */
-export async function liveBoard(db: Db, eventId: string, viewerId: string | null, nowMs = Date.now()): Promise<{ runners: BoardRunner[]; source: string; updatedAt: string | null; active: boolean; mapOptIn: boolean; windowEnd: string | null }> {
+/** The board's config row, with `race_start_at` when migration 320 is applied; without it on a pre-320 database.
+ *  Not async on purpose: a client that throws synchronously still throws here, at the call, like the read it replaced. */
+function loadBoardConfig(db: Db, eventId: string) {
+  const cols = 'source, active, last_polled_at, poll_from, poll_to';
+  const withStart = db.from('race_live_config').select(`${cols}, race_start_at`).eq('event_id', eventId).maybeSingle();
+  return Promise.resolve(withStart).then((r) => r.error
+    ? db.from('race_live_config').select(cols).eq('event_id', eventId).maybeSingle()
+    : r);
+}
+
+export async function liveBoard(db: Db, eventId: string, viewerId: string | null, nowMs = Date.now()): Promise<{ runners: BoardRunner[]; source: string; updatedAt: string | null; active: boolean; mapOptIn: boolean; windowEnd: string | null; startAt: string | null }> {
   const [{ data: cfg }, entries, splits, { data: groups }] = await Promise.all([
-    db.from('race_live_config').select('source, active, last_polled_at, poll_from, poll_to').eq('event_id', eventId).maybeSingle(),
+    loadBoardConfig(db, eventId),
     loadEntries(db, eventId),
     loadSplits(db, eventId),
     db.from('event_group_assignments').select('athlete_id, event_pace_groups!group_id(label)').eq('event_id', eventId),
@@ -372,7 +384,7 @@ export async function liveBoard(db: Db, eventId: string, viewerId: string | null
   const ids = visible.map((e) => e.athleteId);
   const { data: people } = ids.length ? await db.from('athletes').select('id, name, avatar_url').in('id', ids) : { data: [] as any[] };
   const goals = await entriesWithSharing(db, eventId, 'athlete_id, goal_sec, livetrack_url, livetrack_state');
-  const { data: srcRows } = await db.from('race_splits').select('athlete_id, point, source').eq('event_id', eventId);
+  const { data: srcRows } = await db.from('race_splits').select('athlete_id, point, source, recorded_at').eq('event_id', eventId);
   const mapOn = viewerId ? !!((await db.from('race_map_viewers').select('athlete_id').eq('event_id', eventId).eq('athlete_id', viewerId)).data || []).length : false;
   // Live location is a race-window thing only: outside it nobody's position is read at all,
   // whatever the purge has or hasn't deleted yet.
@@ -405,6 +417,7 @@ export async function liveBoard(db: Db, eventId: string, viewerId: string | null
       predictedSec: predictFinishSec(s),
       isSelf: e.athleteId === viewerId,
       lastSource: (srcRows || []).find((r: any) => String(r.athlete_id) === e.athleteId && r.point === last?.point)?.source ?? null,
+      lastSplitAt: (srcRows || []).find((r: any) => String(r.athlete_id) === e.athleteId && r.point === last?.point)?.recorded_at ?? null,
       position: (() => {
         if (e.optOut || ltOf.get(e.athleteId)?.sharing_stopped_at) return null;
         const pr = (posRows || []).find((r: any) => String(r.athlete_id) === e.athleteId);
@@ -415,5 +428,8 @@ export async function liveBoard(db: Db, eventId: string, viewerId: string | null
       liveTrack: e.athleteId === viewerId ? { set: !!ltOf.get(e.athleteId)?.livetrack_url, state: ltOf.get(e.athleteId)?.livetrack_state ?? null } : null,
     } as BoardRunner;
   });
-  return { runners, source: cfg?.source ?? 'manual', updatedAt: cfg?.last_polled_at ?? null, active: !!cfg?.active, mapOptIn: mapOn, windowEnd: (cfg as { poll_to?: string | null } | null)?.poll_to ?? null };
+  return { runners, source: cfg?.source ?? 'manual', updatedAt: cfg?.last_polled_at ?? null, active: !!cfg?.active, mapOptIn: mapOn, windowEnd: (cfg as { poll_to?: string | null } | null)?.poll_to ?? null,
+    // The gun time (migration 320). Public race information, not personal: members' apps count down to it and switch
+    // to results from windowEnd instead of hard-coding the start. null before 320 is applied or when unset.
+    startAt: (cfg as { race_start_at?: string | null } | null)?.race_start_at ?? null };
 }
