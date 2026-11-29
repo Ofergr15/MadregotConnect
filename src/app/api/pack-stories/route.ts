@@ -5,9 +5,9 @@ import { authError, requireSession } from '@/lib/auth-session';
 import { buildSession, type ActivityRow, type AthleteRow, type AttendanceRow, type GroupRow } from '@/lib/pack-stories/build';
 
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
+import { isCalendarDate } from '@/lib/calendar-date';
 export const dynamic = 'force-dynamic';
 
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 // GET /api/pack-stories?date=YYYY-MM-DD
 //   -> { date, label, runs } — every run of that day with its pack, laps and GPS trace.
@@ -21,7 +21,7 @@ export async function GET(request: Request) {
   if (!auth.user.isSuperUser) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
   const date = new URL(request.url).searchParams.get('date') || '';
-  if (!DATE.test(date)) return NextResponse.json({ error: 'date must be YYYY-MM-DD' }, { status: 400 });
+  if (!isCalendarDate(date)) return NextResponse.json({ error: 'date must be YYYY-MM-DD' }, { status: 400 });
 
   try {
     const supabase = createServerClient();
