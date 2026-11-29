@@ -206,7 +206,7 @@ export const FEATURES = {
   /** Native ניהול V3 (owner approved 28.11): staff get one ניהול tab in place of סקירה — what waits (inline
    *  approve), the week per group, quick jobs (message composer, plan, move runner, rollout), then every area. */
   mgmt_home_v3: { label: 'ניהול חדש: לשונית ניהול לצוות (אפליקציה)', description: 'לשונית ניהול אחת לצוות: מה מחכה לאישור, השבוע לפי קבוצה ופעולות מהירות', defaultEnabled: false },
-  /** v28 native: משתמשים וקבוצות — access groups (a group = people + a set of screens). Staff family (CoachMgmtFlag). */
+  /** v28 native: משתמשים וקבוצות — access groups: a group is people + a set of screens. Staff family (CoachMgmtFlag). */
   native_mgmt_access_groups: { label: 'משתמשים וקבוצות (אפליקציה)', description: 'ניהול משתמשים וקבוצות הרשאה באפליקציה: אנשים ומסכים לכל קבוצה', defaultEnabled: false },
   feed_banner: { label: 'באנר עליון בפיד: ציון איכות, שיאים (אפליקציה)', description: 'באנר עליון בפיד: ציון איכות ושיאים', defaultEnabled: false },
   /** Native "אני מאחר": the coach shifts today's session start; runners coming get a push + banner. */
