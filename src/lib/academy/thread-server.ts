@@ -23,14 +23,17 @@ import type { TraineeFeedback } from '@/components/academy/FeedbackCard';
  * by `academyManagerSeatIds`. Best-effort per source: a database without 127 or 084,
  * or any error, is simply nobody from that source.
  */
-export async function academyManagerAthleteIds(supabase: SupabaseClient): Promise<string[]> {
+export async function academyManagerAthleteIds(supabase: SupabaseClient, opts: { strict?: boolean } = {}): Promise<string[]> {
   const ids = new Set<string>();
   const read = async (q: () => PromiseLike<{ data: unknown; error: unknown }>) => {
     try {
       const { data, error } = await q();
-      if (!error) for (const r of (data || []) as Array<{ id: string }>) if (r.id) ids.add(r.id);
-    } catch {
-      // That source is unavailable; the other still counts.
+      if (error) throw error;
+      for (const r of (data || []) as Array<{ id: string }>) if (r.id) ids.add(r.id);
+    } catch (err) {
+      // That source is unavailable; the other still counts — unless the caller needs the whole
+      // list (a membership diff must never read a failed read as "nobody").
+      if (opts.strict) throw err;
     }
   };
   await Promise.all([
@@ -41,13 +44,14 @@ export async function academyManagerAthleteIds(supabase: SupabaseClient): Promis
 }
 
 /** The manager seat: every admin and every academy manager. */
-export async function academyManagerSeatIds(supabase: SupabaseClient): Promise<string[]> {
-  const { data: admins } = await supabase
+export async function academyManagerSeatIds(supabase: SupabaseClient, opts: { strict?: boolean } = {}): Promise<string[]> {
+  const { data: admins, error } = await supabase
     .from('athletes')
     .select('id')
     .eq('role', 'admin');
+  if (error && opts.strict) throw new Error(`admins read failed: ${error.message}`);
   const ids = new Set<string>((admins || []).map((a: { id: string }) => a.id).filter(Boolean));
-  for (const id of await academyManagerAthleteIds(supabase)) ids.add(id);
+  for (const id of await academyManagerAthleteIds(supabase, opts)) ids.add(id);
   return [...ids];
 }
 
