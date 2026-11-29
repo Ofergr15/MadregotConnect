@@ -5,6 +5,7 @@ import { hasRole } from '@/lib/auth/roles';
 import { israelNow, israelToday } from '@/lib/utils';
 import { lastClosedWindow } from '@/lib/week-story/summary';
 import { loadWeekCompare } from '@/lib/week-story/compare-server';
+import { isCalendarDate } from '@/lib/calendar-date';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,7 +31,7 @@ export async function GET(request: Request) {
   const raw = q.get('weekStart');
   let weekStart: string;
   if (raw) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(raw) || new Date(`${raw}T12:00:00Z`).getUTCDay() !== 1) {
+    if (!isCalendarDate(raw) || new Date(`${raw}T12:00:00Z`).getUTCDay() !== 1) {
       return NextResponse.json({ error: 'weekStart must be a Monday (YYYY-MM-DD)' }, { status: 400, headers: PRIVATE });
     }
     weekStart = raw;
