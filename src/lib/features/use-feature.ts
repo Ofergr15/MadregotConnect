@@ -42,3 +42,14 @@ export function useFeature(key: FeatureKey): boolean {
   }, [key]);
   return on;
 }
+
+/** Same read, but `null` while it is still loading — for a page that must not flash "off" first. */
+export function useFeatureState(key: FeatureKey): boolean | null {
+  const [on, setOn] = useState<boolean | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void loadFeatures().then((f) => { if (alive) setOn(f[key] === true); });
+    return () => { alive = false; };
+  }, [key]);
+  return on;
+}

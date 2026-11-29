@@ -11,6 +11,7 @@ import { laneWorkouts, type Lane } from '@/lib/academy/group-lane';
 import { groupNumberForAthlete } from '@/lib/plans/match-athlete-activities';
 import { daySessionWorkouts, mergeDaySessions } from '@/lib/day-session/week-merge';
 import { requireTraineeAccess } from '@/lib/academy/pairing-server';
+import { isCalendarDate } from '@/lib/calendar-date';
 
 export const dynamic = 'force-dynamic';
 
@@ -38,7 +39,7 @@ export async function GET(req: NextRequest) {
     if (denied) return denied;
 
     const weekStart = req.nextUrl.searchParams.get('weekStart');
-    if (!weekStart || !/^\d{4}-\d{2}-\d{2}$/.test(weekStart)) {
+    if (!weekStart || !isCalendarDate(weekStart)) {
       return NextResponse.json({ error: 'weekStart (YYYY-MM-DD) is required' }, { status: 400 });
     }
 
