@@ -5,6 +5,7 @@ import { israelDateAnchor } from '@/lib/utils';
 import { internalErrorBody } from '@/lib/api-error';
 import { cronPaused } from '@/lib/cron-pause';
 import { isSunday, shouldSend, yourWeekCopy, yourWeekNumbers, yourWeekWindows, YOUR_WEEK_URL } from '@/lib/weekly-summary/your-week';
+import { isCalendarDate } from '@/lib/calendar-date';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,7 +31,7 @@ async function run(request: Request) {
     }
     const url = new URL(request.url);
     const sunday = url.searchParams.get('sunday') ?? israelDateAnchor(new Date()).toISOString().slice(0, 10);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(sunday) || !isSunday(sunday)) {
+    if (!isCalendarDate(sunday) || !isSunday(sunday)) {
       return NextResponse.json({ error: 'sunday must be a Sunday (YYYY-MM-DD)' }, { status: 400 });
     }
     const w = yourWeekWindows(sunday);
