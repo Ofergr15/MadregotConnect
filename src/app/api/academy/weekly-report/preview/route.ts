@@ -6,11 +6,10 @@ import { buildWeeklyReport, kmWindowOf, mailParams, reportPlanWeek, skipReason, 
 import { addDaysToDateStr } from '@/lib/utils';
 import { academyWeeklyReportEmail } from '@/lib/email';
 import { internalErrorBody } from '@/lib/api-error';
+import { isCalendarDate } from '@/lib/calendar-date';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
-
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
  * GET /api/academy/weekly-report/preview[?weekStart=YYYY-MM-DD][&scope=coach]
@@ -32,7 +31,7 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'Staff access required' }, { status: 403 });
     }
     const override = new URL(request.url).searchParams.get('weekStart');
-    if (override && !DATE.test(override)) {
+    if (override && !isCalendarDate(override)) {
       return NextResponse.json({ error: 'weekStart must be YYYY-MM-DD' }, { status: 400 });
     }
 
