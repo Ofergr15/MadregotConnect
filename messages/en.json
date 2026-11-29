@@ -46,7 +46,8 @@
       "Sat"
     ],
     "viewProfile": "View profile",
-    "viewProfileOf": "View {name}'s profile"
+    "viewProfileOf": "View {name}'s profile",
+    "confirmContinue": "Yes, continue"
   },
   "nav": {
     "dashboard": "Today",

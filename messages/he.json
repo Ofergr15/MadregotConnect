@@ -46,7 +46,8 @@
       "ש׳"
     ],
     "viewProfile": "צפייה בפרופיל",
-    "viewProfileOf": "צפייה בפרופיל של {name}"
+    "viewProfileOf": "צפייה בפרופיל של {name}",
+    "confirmContinue": "כן, להמשיך"
   },
   "nav": {
     "dashboard": "היום",
