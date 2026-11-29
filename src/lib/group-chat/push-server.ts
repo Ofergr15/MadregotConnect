@@ -44,7 +44,6 @@ export function chatPushCopy(
   entry: Pick<ChatPushEntry, 'kind'>, locale: NotificationLocale,
   ctx: { authorName: string | null; groupName: string; preview: string },
 ): { title: string; body: string } {
-  return entry.kind === 'mention'
-    ? groupChatMentionCopy(locale, { name: ctx.authorName, group: ctx.groupName, preview: ctx.preview })
-    : groupChatMessageCopy(locale, { name: ctx.authorName, group: ctx.groupName, text: ctx.preview });
+  const copyOf = entry.kind === 'group_chat_mention' ? groupChatMentionCopy : groupChatMessageCopy;
+  return copyOf(locale, { name: ctx.authorName, group: ctx.groupName, text: ctx.preview });
 }

@@ -2,10 +2,10 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireStaff } from '@/lib/auth/self-or-staff';
 import { planWeekStartOf, shiftWeekStart } from '@/lib/utils';
+import { isCalendarDate } from '@/lib/calendar-date';
 
 export const dynamic = 'force-dynamic';
 
-const ISO = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
  * GET /api/packs/:id/week-summary?week=YYYY-MM-DD — the cron's digest of the pack chat.
@@ -18,7 +18,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const denied = await requireStaff(request);
     if (denied) return denied;
     const raw = new URL(request.url).searchParams.get('week');
-    if (raw && !ISO.test(raw)) return NextResponse.json({ error: 'week must be YYYY-MM-DD' }, { status: 400 });
+    if (raw && !isCalendarDate(raw)) return NextResponse.json({ error: 'week must be YYYY-MM-DD' }, { status: 400 });
     // Absent = the week that last closed, which is the one the Sunday cron wrote.
     const weekStart = raw ? planWeekStartOf(raw) : shiftWeekStart(planWeekStartOf(), -1);
     const db = createServerClient();

@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
+import { parseJsonBody } from '@/lib/api/parse-body';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller, type VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { getStreamServerClient, CHANNEL_TYPE } from '@/lib/stream/server';
@@ -12,6 +14,14 @@ import {
 import { internalErrorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
+
+const ChatBody = z.looseObject({
+  groupId: z.string().optional(),
+  messageId: z.string().optional(),
+  text: z.string().optional(),
+  id: z.string().nullish(),
+  quotedMessageId: z.string().nullish(),
+});
 
 /**
  * /api/group-chat/messages — say, edit or delete something in a group's chat.
@@ -54,7 +64,9 @@ export async function POST(request: Request) {
     const { denied, caller } = await resolveVerifiedCaller(request);
     if (denied) return denied;
     if (!caller.athleteId) return NextResponse.json({ error: 'no athlete identity' }, { status: 403 });
-    const body = await request.json().catch(() => ({}));
+    const parsed = await parseJsonBody(request, ChatBody);
+    if (!parsed.ok) return parsed.response;
+    const body = parsed.data;
     const groupId = String(body?.groupId || '').trim();
     const text = cleanText(body?.text);
     if (!text) return NextResponse.json({ error: 'text empty or too long' }, { status: 400 });
@@ -90,7 +102,8 @@ export async function POST(request: Request) {
       db.from('athletes').select('name').eq('id', caller.athleteId).maybeSingle(),
       db.from('groups').select('name').eq('id', groupId).maybeSingle(),
     ]);
-    // Task 219: one planner decides who is pushed and with what (mute, @mention, blocks) —
+    // Task 219: one planner decides who is pushed and with what (mute, @mention, blocks) — main's
+    // b27 routing (a mention gets 'group_chat_mention' instead of the plain push; a mute still wins) —
     // the same one the staff dry run (/api/group-chat/push-preview) answers with.
     const plan = await loadGroupChatPushPlan(db, { groupId, authorId: caller.athleteId, members, text, muted });
     const ctx = { authorName: author?.name ?? null, groupName: group?.name || '', preview: plan.preview };
@@ -122,7 +135,9 @@ export async function PATCH(request: Request) {
   try {
     const { denied, caller } = await resolveVerifiedCaller(request);
     if (denied) return denied;
-    const body = await request.json().catch(() => ({}));
+    const parsed = await parseJsonBody(request, ChatBody);
+    if (!parsed.ok) return parsed.response;
+    const body = parsed.data;
     const groupId = String(body?.groupId || '').trim();
     const messageId = String(body?.messageId || '').trim();
     const text = cleanText(body?.text);

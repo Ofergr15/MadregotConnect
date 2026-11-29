@@ -20,8 +20,7 @@ export const dynamic = 'force-dynamic';
  * Counts only, never ids: who muted a chat, who blocked whom and whose prefs are off are each
  * member's own business. `skipped` = muted + blocked-the-author, one number so neither can be
  * told apart; `prefsMuted` = planned pushes the recipient's own `teammates` setting will drop.
- * `payloads` = one sample per kind (the banner tag of a mention names its recipient, so it is
- * shown with a placeholder).
+ * `payloads` = one sample per kind (both kinds share the group's banner tag, so no id leaks).
  */
 export async function POST(request: Request) {
   try {
@@ -50,19 +49,15 @@ export async function POST(request: Request) {
     const prefsOff = computeMutedAthleteIds((prefs || []) as Parameters<typeof computeMutedAthleteIds>[0], 'teammates');
     const ctx = { authorName: (author as { name?: string } | null)?.name ?? null, groupName: (group as { name?: string } | null)?.name || '', preview: plan.preview };
 
-    const payloads = (['group_chat_message', 'mention'] as const).flatMap((kind) => {
+    const payloads = (['group_chat_message', 'group_chat_mention'] as const).flatMap((kind) => {
       const e = plan.send.find((x) => x.kind === kind);
       if (!e) return [];
-      return [{
-        kind, url: e.url, category: e.category,
-        tag: kind === 'mention' ? e.tag.replace(e.athleteId, '<recipient>') : e.tag,
-        he: chatPushCopy(e, 'he', ctx), en: chatPushCopy(e, 'en', ctx),
-      }];
+      return [{ kind, url: e.url, category: e.category, tag: e.tag, he: chatPushCopy(e, 'he', ctx), en: chatPushCopy(e, 'en', ctx) }];
     });
     return NextResponse.json({
       dryRun: true,
       recipients: plan.send.length,
-      mentions: plan.send.filter((e) => e.kind === 'mention').length,
+      mentions: plan.send.filter((e) => e.kind === 'group_chat_mention').length,
       skipped: plan.skipped.length,
       prefsMuted: ids.filter((id) => prefsOff.has(id)).length,
       payloads,
