@@ -7,6 +7,7 @@ import { CLUB_STORIES_KEY, readClubStories } from '@/lib/feed/club-stories';
 import { birthdayBodyAsOf } from '@/lib/feed/birthday';
 import { israelDayOf } from '@/lib/content/hub';
 import { BIRTHDAY_DAYS_KEY, readBirthdayDays } from '@/lib/feed/celebration-days';
+import { isCalendarDate } from '@/lib/calendar-date';
 
 export const dynamic = 'force-dynamic';
 
@@ -111,7 +112,7 @@ export async function PATCH(request: Request) {
     const id = typeof b?.id === 'string' ? b.id : '';
     const today = israelToday();
     const until = b?.end === true ? addDaysToDateStr(today, -1)
-      : typeof b?.until === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b.until) ? b.until : '';
+      : typeof b?.until === 'string' && isCalendarDate(b.until) ? b.until : '';
     if (!id || !until) return NextResponse.json({ error: 'id and until required' }, { status: 400 });
     if (b?.source === 'club') {
       const list = readClubStories(await settings(db, CLUB_STORIES_KEY)).map((s) => (s.id === id ? { ...s, until } : s));
