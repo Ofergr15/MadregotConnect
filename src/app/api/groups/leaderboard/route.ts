@@ -71,6 +71,9 @@ async function computeLeaderboard() {
   // weekly km here is the same figure the athlete's watch reports.
   const weekStart = getActivityWeekStart(now);
 
+  // The test-account ids don't depend on the roster: asked beside it (task 309).
+  const testRead = testAccountIds(supabase);
+  testRead.catch(() => {});
   const { data: athletesRaw, error: athError } = await supabase
     .from('athletes')
     .select('id, name, group_id, gender, status')
@@ -80,7 +83,7 @@ async function computeLeaderboard() {
   if (athError) throw athError;
   // Test accounts (migration 201) never enter the club ranking. This is computed
   // once and cached for every viewer, so they are dropped for staff too.
-  const testIds = await testAccountIds(supabase);
+  const testIds = await testRead;
   const athletes = (athletesRaw || []).filter(a => !testIds.has(a.id));
 
   const athleteIds = (athletes || []).map(a => a.id);
