@@ -46,7 +46,8 @@
       "ש׳"
     ],
     "viewProfile": "צפייה בפרופיל",
-    "viewProfileOf": "צפייה בפרופיל של {name}"
+    "viewProfileOf": "צפייה בפרופיל של {name}",
+    "confirmContinue": "כן, להמשיך"
   },
   "staffHub": {
     "back": "כלי צוות",
@@ -2440,6 +2441,41 @@
     "pendingUpdate": "יש עדכון ממתין",
     "raceDayStatus": "מצב יום המרוץ (צוות)"
   },
+  "raceLive": {
+    "title": "מעקב חי",
+    "results": "תוצאות",
+    "inactive": "לא פעיל כרגע",
+    "loadFailed": "לא הצלחנו לטעון את המעקב. ננסה שוב בעוד רגע.",
+    "notOpen": "המעקב החי עוד לא פתוח.",
+    "noRunners": "אין רצים במעקב.",
+    "me": "אני",
+    "predicted": "סיום צפוי",
+    "notUpdated": "לא מעודכן",
+    "lastPoint": "נקודה אחרונה:",
+    "updated": "עודכן {ago}",
+    "boardStale": "אין מיקומים חדשים · עודכן {ago}",
+    "offline": "אין חיבור לאינטרנט — מוצג המצב האחרון",
+    "failing": "אין תשובה מהשרת — מוצג המצב האחרון",
+    "ago": {
+      "sec": "לפני {n} שנ׳",
+      "min": "לפני {n} דק׳",
+      "hour": "לפני {n} שע׳"
+    },
+    "point": {
+      "start": "זינוק",
+      "half": "חצי",
+      "finish": "סיום"
+    },
+    "line": {
+      "finished": "סיום · {clock}",
+      "gpsFinished": "סיום לפי GPS (ממתין לזמן רשמי)",
+      "gpsFinishedAt": "סיום לפי GPS · {clock} (ממתין לזמן רשמי)",
+      "position": "{km} ק״מ",
+      "positionAt": "{km} ק״מ · {clock}",
+      "split": "{point} · {clock}",
+      "notStarted": "עוד לא בדרך"
+    }
+  },
   "practice": {
     "title": "תרגול",
     "subtitle": "אימוני רגליים ותרגילים משלימים לריצה",
@@ -2927,6 +2963,9 @@
     "challengeEyebrow": "אתגר פעיל",
     "dismissChallenge": "הסתרת האתגר"
   },
+  "mentions": {
+    "suggestions": "הצעות לתיוג"
+  },
   "photos": {
     "title": "תמונות",
     "import": "ייבוא",
@@ -3049,6 +3088,30 @@
     "noSession": "פג תוקף ההתחברות. סגור את האפליקציה ופתח אותה מחדש.",
     "retry": "נסה שוב",
     "back": "חזור"
+  },
+  "groupChat": {
+    "title": "צ׳אט קבוצה",
+    "off": "הצ׳אט הקבוצתי עוד לא פתוח כאן.",
+    "loading": "טוען…",
+    "loadFail": "לא הצלחנו לטעון את הצ׳אט",
+    "empty": "אין עדיין צ׳אט קבוצה.",
+    "noMessages": "עוד אין הודעות",
+    "streamDown": "ההודעות האחרונות לא זמינות כרגע.",
+    "forbidden": "הצ׳אט הזה לא זמין לך.",
+    "mute": "השתקת הצ׳אט",
+    "unmute": "ביטול ההשתקה",
+    "mutedNote": "הצ׳אט מושתק: לא יגיעו ממנו התראות.",
+    "unread": "{n} הודעות שלא נקראו",
+    "unreadQuiet": "{n} הודעות שלא נקראו, מושתק",
+    "unreadTotal": "{n} הודעות שלא נקראו בסך הכול",
+    "composer": "הודעה לקבוצה",
+    "send": "שליחה",
+    "sendFail": "ההודעה לא נשלחה. אפשר לנסות שוב.",
+    "muteFail": {
+      "unavailable": "השתקה עוד לא זמינה. ננסה בקרוב.",
+      "off": "השתקה לא פתוחה עדיין.",
+      "failed": "לא הצלחנו לשנות את ההשתקה."
+    }
   },
   "teammate": {
     "notFound": "הספורטאי/ת לא נמצא/ה",
