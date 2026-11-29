@@ -8,6 +8,7 @@ import { newEventCopy } from '@/lib/notifications/copy';
 import { israelToday } from '@/lib/utils';
 import { isMissingSchema, normaliseBlocks, projectEvents } from '@/lib/events/lifecycle';
 import { callerIsStaff, optionalCaller, replaceBlocks } from '@/lib/events/server';
+import { isCalendarDate } from '@/lib/calendar-date';
 
 export const dynamic = 'force-dynamic';
 
@@ -47,7 +48,7 @@ export async function GET(request: Request) {
     // covers, but was never given it), and an event already under way out of
     // "upcoming". Ends on its own date when it has no end_date.
     // `from` reaches a PostgREST filter string below, so it must be a plain date.
-    const isDate = (v: string | null) => v === null || /^\d{4}-\d{2}-\d{2}$/.test(v);
+    const isDate = (v: string | null) => v === null || isCalendarDate(v);
     if (!isDate(from) || !isDate(to)) {
       return NextResponse.json({ error: 'from/to must be YYYY-MM-DD' }, { status: 400 });
     }
