@@ -51,12 +51,15 @@ export function resetSpectatorCache(): void { cache.clear(); snapshotStats.build
 
 async function build(db: Db, eventId: string, nowMs: number): Promise<Snapshot> {
   snapshotStats.builds++;
+  // Each query is started inside an async thunk, so a client that throws synchronously (a dropped
+  // connection) rejects that one promise and Promise.all still owns every sibling — no sibling
+  // (e.g. liveBoard's) is left as an unhandled rejection.
   const [board, { data: entries }, { data: viewers }, { data: cfg }, { data: pos }] = await Promise.all([
-    liveBoard(db, eventId, null, nowMs),
-    db.from('race_entries').select('athlete_id').eq('event_id', eventId),
-    db.from('race_map_viewers').select('athlete_id').eq('event_id', eventId),
-    db.from('race_live_config').select('active, poll_from, poll_to').eq('event_id', eventId).maybeSingle(),
-    db.from('race_positions').select('athlete_id, lat, lon, distance_m, elapsed_sec, at').eq('event_id', eventId),
+    (async () => liveBoard(db, eventId, null, nowMs))(),
+    (async () => db.from('race_entries').select('athlete_id').eq('event_id', eventId))(),
+    (async () => db.from('race_map_viewers').select('athlete_id').eq('event_id', eventId))(),
+    (async () => db.from('race_live_config').select('active, poll_from, poll_to').eq('event_id', eventId).maybeSingle())(),
+    (async () => db.from('race_positions').select('athlete_id, lat, lon, distance_m, elapsed_sec, at').eq('event_id', eventId))(),
   ]);
   return {
     builtAt: nowMs,
