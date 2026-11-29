@@ -4,6 +4,7 @@ import { requireSelfOrTraineeAccess } from '@/lib/academy/pairing-server';
 import { toTraineeWeekView } from '@/lib/academy/week-view';
 import { israelToday } from '@/lib/utils';
 import { internalErrorBody } from '@/lib/api-error';
+import { isCalendarDate } from '@/lib/calendar-date';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,7 +25,7 @@ export async function GET(request: Request) {
     const athleteId = searchParams.get('athleteId');
     if (!athleteId) return NextResponse.json({ error: 'athleteId required' }, { status: 400 });
     const weekStartParam = searchParams.get('weekStart');
-    if (weekStartParam && !/^\d{4}-\d{2}-\d{2}$/.test(weekStartParam)) {
+    if (weekStartParam && !isCalendarDate(weekStartParam)) {
       return NextResponse.json({ error: 'weekStart must be YYYY-MM-DD' }, { status: 400 });
     }
     const { denied } = await requireSelfOrTraineeAccess(request, athleteId);
