@@ -28,8 +28,19 @@ function testFiles(dir: string): string[] {
   });
 }
 
+/**
+ * A file that assigns `process.env.TZ` needs its own process: inside a worker thread the env is a
+ * per-thread copy, so the assignment never reaches the timezone Date uses and the test silently
+ * runs in the machine's zone (weekStart.test.ts failed in CI exactly that way). Those files run
+ * forked, still isolated per file.
+ */
+const SETS_TZ = /process\.env\.TZ\s*=[^=]/;
+
 const all = testFiles(path.resolve(__dirname, 'src'));
-const shared = all.filter((f) => !LEAKY.test(readFileSync(f, 'utf8'))).map((f) => path.relative(__dirname, f));
+const rel = (f: string) => path.relative(__dirname, f);
+const src = new Map(all.map((f) => [f, readFileSync(f, 'utf8')]));
+const forked = all.filter((f) => SETS_TZ.test(src.get(f)!)).map(rel);
+const shared = all.filter((f) => !LEAKY.test(src.get(f)!)).map(rel);
 
 export default defineConfig({
   resolve: { alias },
@@ -39,7 +50,8 @@ export default defineConfig({
     // A single test slower than this is flagged in the reporter output.
     slowTestThreshold: 500,
     projects: [
-      { extends: true, test: { name: 'isolated', include: ['src/**/*.{test,spec}.{ts,tsx}'], exclude: shared } },
+      { extends: true, test: { name: 'isolated', include: ['src/**/*.{test,spec}.{ts,tsx}'], exclude: [...shared, ...forked] } },
+      { extends: true, test: { name: 'forked', include: forked, pool: 'forks' } },
       { extends: true, test: { name: 'shared', include: shared, isolate: false } },
     ],
   },
