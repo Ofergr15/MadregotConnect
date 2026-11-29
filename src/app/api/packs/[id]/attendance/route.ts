@@ -5,10 +5,10 @@ import { israelToday } from '@/lib/utils';
 import { editableUntil, isEditable, parseMarks } from '@/lib/packs/attendance';
 import { attendanceRows, loadPack, packMembers, packSession } from '@/lib/packs/server';
 import { forLeader } from '@/lib/packs/leader-safe';
+import { isCalendarDate } from '@/lib/calendar-date';
 
 export const dynamic = 'force-dynamic';
 
-const ISO = /^\d{4}-\d{2}-\d{2}$/;
 
 async function respond(db: ReturnType<typeof createServerClient>, packId: string, date: string, groupIndex: number) {
   const [members, session] = await Promise.all([packMembers(db, packId), packSession(db, date, groupIndex)]);
@@ -30,7 +30,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const { denied } = await requirePackLeader(request, id);
     if (denied) return denied;
     const date = new URL(request.url).searchParams.get('date') || israelToday();
-    if (!ISO.test(date)) return NextResponse.json({ error: 'date must be YYYY-MM-DD' }, { status: 400 });
+    if (!isCalendarDate(date)) return NextResponse.json({ error: 'date must be YYYY-MM-DD' }, { status: 400 });
     const db = createServerClient();
     const pack = await loadPack(db, id);
     if (!pack) return NextResponse.json({ error: 'not found' }, { status: 404 });
@@ -54,7 +54,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     if (caller.viewingAsBy) return NextResponse.json({ error: 'read-only while viewing as' }, { status: 403 });
     const body = await request.json().catch(() => ({}));
     const date = String(body?.date || '');
-    if (!ISO.test(date)) return NextResponse.json({ error: 'date must be YYYY-MM-DD' }, { status: 400 });
+    if (!isCalendarDate(date)) return NextResponse.json({ error: 'date must be YYYY-MM-DD' }, { status: 400 });
     if (date > israelToday()) return NextResponse.json({ error: 'future session', code: 'future' }, { status: 409 });
     if (!isEditable(date)) {
       return NextResponse.json({ error: 'locked', code: 'locked', editableUntil: editableUntil(date) }, { status: 409 });
