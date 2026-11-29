@@ -4,7 +4,8 @@
 
 import type { AcademyReportRow } from '@/lib/email';
 import type { AcademyWeekReport } from './report';
-import { addDaysStr, sundayOf } from './report';
+// lib/utils, not ./report: the preview PAGE imports this file, and ./report pulls server-only code.
+import { addDaysToDateStr as addDaysStr, planWeekStartOf as sundayOf } from '@/lib/utils';
 
 /** The email's rows, one per trainee. */
 export function reportRows(report: Pick<AcademyWeekReport, 'athletes'>): AcademyReportRow[] {

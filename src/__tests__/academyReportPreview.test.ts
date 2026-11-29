@@ -83,6 +83,16 @@ describe('GET /api/academy/report-preview', () => {
   });
 });
 
+describe('the preview page stays client-safe', () => {
+  it('imports neither lib/academy/report nor the email module at runtime (they pull server-only code)', () => {
+    const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
+    const runtimeImports = (src: string) => src.split('\n').filter((l) => l.startsWith('import ') && !l.startsWith('import type')).join('\n');
+    for (const f of ['../app/(app)/dashboard/academy/report-preview/page.tsx', '../lib/academy/report-preview.ts']) {
+      expect(runtimeImports(read(f))).not.toMatch(/lib\/academy\/report'|'\.\/report'|@\/lib\/email'/);
+    }
+  });
+});
+
 describe('report-preview helpers (shared with the cron)', () => {
   it('skip rule', () => {
     expect(reportSkip([])).toBe('no academy athletes');

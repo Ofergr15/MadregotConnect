@@ -4,7 +4,7 @@ import { Suspense, useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { apiHeaders } from '@/lib/api';
-import { addDaysStr } from '@/lib/academy/report';
+import { addDaysToDateStr as addDaysStr } from '@/lib/utils';
 import { previewWeekStart } from '@/lib/academy/report-preview';
 
 /**
