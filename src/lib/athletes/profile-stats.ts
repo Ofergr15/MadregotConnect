@@ -1,4 +1,5 @@
 import { filterQualifyingRuns, type RunActivityRow } from '@/lib/prs/pr-buckets';
+import { kmWhole, periodTotals } from '@/lib/activities/period-totals';
 import {
   activityLocalDateStr, activityWeekStart, MONDAY_WEEK, toISODate, weekStartOn,
   type WeekStartDay,
@@ -192,15 +193,9 @@ export interface YearTotals {
  * 1 January belongs to the new year, which an instant-based read would undo.
  */
 export function buildYearTotals<T extends RunActivityRow>(acts: T[], year: number): YearTotals {
-  const prefix = `${year}-`;
-  let meters = 0;
-  let runs = 0;
-  for (const r of filterQualifyingRuns(acts)) {
-    if (!r.start_time.startsWith(prefix)) continue;
-    meters += r.distance;
-    runs += 1;
-  }
-  return { year, yearKm: Math.round(meters / 1000), yearRuns: runs };
+  // The shared year/month rule (lib/activities/period-totals, task 256).
+  const t = periodTotals(acts, { year });
+  return { year, yearKm: kmWhole(t.meters), yearRuns: t.runs };
 }
 
 export interface MonthTotals {
@@ -219,15 +214,8 @@ export interface MonthTotals {
  * the previous month.
  */
 export function buildMonthTotals<T extends RunActivityRow>(acts: T[], todayIso: string): MonthTotals {
-  const prefix = todayIso.slice(0, 8); // "2026-10-"
-  let meters = 0;
-  let runs = 0;
-  for (const r of filterQualifyingRuns(acts)) {
-    if (!r.start_time.startsWith(prefix)) continue;
-    meters += r.distance;
-    runs += 1;
-  }
-  return { monthKm: round1(meters / 1000), monthRuns: runs, monthDay: Number(todayIso.slice(8, 10)) };
+  const t = periodTotals(acts, { month: todayIso.slice(0, 7) });
+  return { monthKm: round1(t.meters / 1000), monthRuns: t.runs, monthDay: Number(todayIso.slice(8, 10)) };
 }
 
 /**

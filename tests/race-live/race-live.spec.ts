@@ -16,7 +16,7 @@ import { EVENT, EVENT_ID, ME, ME_ID, RUNNERS, SEED_NOW, seededSession } from './
 
 type Answer = { status?: number; body: unknown };
 
-async function signedIn(page: Page, answers: Record<string, Answer>) {
+async function signedIn(page: Page, answers: Record<string, Answer>, locale: 'he' | 'en' = 'he') {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message.slice(0, 200)));
   await page.clock.setFixedTime(SEED_NOW);
@@ -27,13 +27,14 @@ async function signedIn(page: Page, answers: Record<string, Answer>) {
     return r.fulfill({ status: a?.status ?? 200, contentType: 'application/json', body: JSON.stringify(a?.body ?? {}) });
   });
   await page.route(/posthog|tile\.openstreetmap|basemaps|mapbox|arcgisonline/, (r) => r.abort());
-  await page.addInitScript(({ athleteId, session }) => {
+  await page.context().addCookies([{ name: 'NEXT_LOCALE', value: locale, url: 'http://localhost:3101' }]);
+  await page.addInitScript(({ athleteId, session, locale }) => {
     try {
       localStorage.setItem('athlete_id', athleteId);
-      localStorage.setItem('NEXT_LOCALE', 'he');
+      localStorage.setItem('NEXT_LOCALE', locale);
       localStorage.setItem(session.key, session.value);
     } catch { /* private mode */ }
-  }, { athleteId: ME_ID, session: seededSession() });
+  }, { athleteId: ME_ID, session: seededSession(), locale });
   return errors;
 }
 
@@ -58,13 +59,48 @@ test.describe('race-live viewer', () => {
     await expect(page.locator('li[data-kind="position"][data-stale="0"]')).toContainText('23.4 ק״מ · 1:52:10');
     const stale = page.locator('li[data-kind="position"][data-stale="1"]');
     await expect(stale).toContainText('18.1 ק״מ · 1:43:20');
-    await expect(stale).toContainText('לא מעודכן (לפני 6 דק׳)');
+    await expect(stale).toContainText('לא מעודכן');
+    await expect(stale.getByTestId('row-updated')).toHaveText('עודכן לפני 6 דק׳');
+    await expect(page.locator('li[data-kind="position"][data-stale="0"]').getByTestId('row-updated')).toHaveText('עודכן לפני 40 שנ׳');
     await expect(page.locator('li[data-kind="last_split"]')).toContainText('25K · 2:01:33');
     await expect(page.locator('li[data-kind="not_started"]')).toHaveCount(1);
     // The runner's own row is marked; a finished runner shows no prediction.
     await expect(page.locator('li[data-kind="finished"]')).toContainText('Noa Levin');
     await expect(page.locator('li[data-kind="finished"] [title="סיום צפוי"]')).toHaveCount(0);
     await expect(page.getByText('לא פעיל כרגע')).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  // task 242: English, mobile width, offline banner on the seeded board.
+  test('English: the same rows in English, no Hebrew in them', async ({ page }) => {
+    const errors = await signedIn(page, { [BOARD]: { body: { enabled: true, active: true, runners: RUNNERS } } }, 'en');
+    await open(page, VIEWER);
+    await expect(page.getByRole('heading', { name: 'Live tracking' })).toBeVisible();
+    await expect(page.locator('li[data-kind="finished"]')).toContainText('Finished · 3:12:05');
+    await expect(page.locator('li[data-kind="position"][data-stale="0"]')).toContainText('23.4 km · 1:52:10');
+    await expect(page.locator('li[data-kind="position"][data-stale="1"]')).toContainText('Updated 6 min ago');
+    // the viewer's own text (the app shell around it has its own translations)
+    expect((await page.locator('li[data-kind]').allInnerTexts()).join(' ')).not.toMatch(/[\u0590-\u05FF]/);
+    expect(errors).toEqual([]);
+  });
+
+  test('fits a phone: no sideways scroll', async ({ page }) => {
+    await signedIn(page, { [BOARD]: { body: { enabled: true, active: true, runners: RUNNERS } } });
+    await open(page, VIEWER);
+    await expect(page.locator('li[data-kind]')).toHaveCount(RUNNERS.length);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(1);
+  });
+
+  test('offline: banner on, the last board stays; back online: banner off', async ({ page, context }) => {
+    const errors = await signedIn(page, { [BOARD]: { body: { enabled: true, active: true, runners: RUNNERS } } });
+    await open(page, VIEWER);
+    await expect(page.locator('li[data-kind]')).toHaveCount(RUNNERS.length);
+    await context.setOffline(true);
+    await expect(page.getByTestId('offline-banner')).toContainText('אין חיבור לאינטרנט');
+    await expect(page.locator('li[data-kind]')).toHaveCount(RUNNERS.length);
+    await context.setOffline(false);
+    await expect(page.getByTestId('offline-banner')).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 
