@@ -46,7 +46,8 @@
       "Sat"
     ],
     "viewProfile": "View profile",
-    "viewProfileOf": "View {name}'s profile"
+    "viewProfileOf": "View {name}'s profile",
+    "confirmContinue": "Yes, continue"
   },
   "nav": {
     "dashboard": "Today",
@@ -2404,6 +2405,41 @@
     "pendingUpdate": "Pending update",
     "raceDayStatus": "Race-day status (staff)"
   },
+  "raceLive": {
+    "title": "Live tracking",
+    "results": "Results",
+    "inactive": "Not active right now",
+    "loadFailed": "Couldn't load the tracking. We'll try again in a moment.",
+    "notOpen": "Live tracking isn't open yet.",
+    "noRunners": "No runners are being tracked.",
+    "me": "me",
+    "predicted": "Predicted finish",
+    "notUpdated": "not updating",
+    "lastPoint": "Last point:",
+    "updated": "Updated {ago}",
+    "boardStale": "No new positions · updated {ago}",
+    "offline": "No internet connection — showing the last update",
+    "failing": "The server isn't answering — showing the last update",
+    "ago": {
+      "sec": "{n}s ago",
+      "min": "{n} min ago",
+      "hour": "{n} h ago"
+    },
+    "point": {
+      "start": "Start",
+      "half": "Half",
+      "finish": "Finish"
+    },
+    "line": {
+      "finished": "Finished · {clock}",
+      "gpsFinished": "Finished per GPS (waiting for the official time)",
+      "gpsFinishedAt": "Finished per GPS · {clock} (waiting for the official time)",
+      "position": "{km} km",
+      "positionAt": "{km} km · {clock}",
+      "split": "{point} · {clock}",
+      "notStarted": "Not started yet"
+    }
+  },
   "practice": {
     "title": "Practice",
     "subtitle": "Leg workouts and exercises to complement your running",
@@ -2891,6 +2927,9 @@
     "challengeEyebrow": "Active challenge",
     "dismissChallenge": "Hide this challenge"
   },
+  "mentions": {
+    "suggestions": "People to tag"
+  },
   "photos": {
     "title": "Photos",
     "import": "Import",
@@ -3013,6 +3052,30 @@
     "noSession": "Your sign-in has expired. Close the app and open it again.",
     "retry": "Try again",
     "back": "Back"
+  },
+  "groupChat": {
+    "title": "Group chat",
+    "off": "Group chat isn't open here yet.",
+    "loading": "Loading…",
+    "loadFail": "Couldn't load the chat",
+    "empty": "No group chat yet.",
+    "noMessages": "No messages yet",
+    "streamDown": "Latest messages are unavailable right now.",
+    "forbidden": "This chat isn't available to you.",
+    "mute": "Mute chat",
+    "unmute": "Unmute chat",
+    "mutedNote": "Muted: this chat sends no notifications.",
+    "unread": "{n} unread messages",
+    "unreadQuiet": "{n} unread messages, muted",
+    "unreadTotal": "{n} unread messages in total",
+    "composer": "Message the group",
+    "send": "Send",
+    "sendFail": "Message not sent. Try again.",
+    "muteFail": {
+      "unavailable": "Muting isn't available yet. Try again soon.",
+      "off": "Muting isn't open yet.",
+      "failed": "Couldn't change mute."
+    }
   },
   "teammate": {
     "notFound": "Athlete not found",
