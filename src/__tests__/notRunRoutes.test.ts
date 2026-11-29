@@ -140,6 +140,18 @@ describe('POST /api/admin/not-run/message (dry run)', () => {
     tables['staff_bulk_message_log:insert'] = { data: null, error: { code: '23502', message: 'null value' } };
     expect((await post({ text: 'x' })).status).toBe(500);
   });
+  // Exposure review (#254): the reply names who has a device and who muted coach messages.
+  it('the staff gate holds on POST too: a member (403) or signed-out (401) gets nothing, no read, no audit row', async () => {
+    for (const status of [403, 401]) {
+      log.length = 0;
+      requireStaffCaller.mockResolvedValue({ denied: new Response(JSON.stringify({ error: 'no' }), { status }), caller: {} });
+      const res = await post({ text: 'x', group: G1 });
+      expect(res.status).toBe(status);
+      const text = await res.text();
+      expect(text).not.toMatch(/Avi|Bat|Chen/);
+      expect(log).toEqual([]);
+    }
+  });
   it('read-only while viewing as', async () => {
     requireStaffCaller.mockResolvedValue({ denied: null, caller: { ...coach.caller, viewingAsBy: 'boss' } });
     expect((await post({ text: 'x' })).status).toBe(403);
