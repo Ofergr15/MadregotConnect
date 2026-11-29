@@ -3,12 +3,12 @@ import { authError, requireSession } from '@/lib/auth-session';
 import { mayEditDaySession } from '@/lib/day-session/model';
 import { readDaySession } from '@/lib/day-session/server';
 import { startDaySessionSend, watchStatus } from '@/lib/day-session/watch';
+import { isCalendarDate } from '@/lib/calendar-date';
 
 export const dynamic = 'force-dynamic';
 // The delivery runs on after the answer: each watch is a few serial Garmin calls, three at a time.
 export const maxDuration = 300;
 
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 // "לשלוח לשעונים" for a one-day session (mockup watch-send-v3, lib/day-session/watch.ts).
 //
@@ -23,7 +23,7 @@ export async function GET(request: Request) {
   if (!auth.ok) return authError(auth);
   if (!mayEditDaySession(auth.user)) return NextResponse.json({ error: 'Forbidden', code: 'forbidden' }, { status: 403 });
   const date = new URL(request.url).searchParams.get('date') || '';
-  if (!DATE.test(date)) return NextResponse.json({ error: 'date must be YYYY-MM-DD', code: 'bad_request' }, { status: 400 });
+  if (!isCalendarDate(date)) return NextResponse.json({ error: 'date must be YYYY-MM-DD', code: 'bad_request' }, { status: 400 });
   try {
     return NextResponse.json(await watchStatus(date));
   } catch (err) {
@@ -39,7 +39,7 @@ export async function POST(request: Request) {
   if (auth.user.viewingAsBy) return NextResponse.json({ error: 'Not while viewing as somebody', code: 'forbidden' }, { status: 403 });
   const body = (await request.json().catch(() => null)) as { date?: unknown; athleteIds?: unknown } | null;
   const date = typeof body?.date === 'string' ? body.date : '';
-  if (!DATE.test(date)) return NextResponse.json({ error: 'date must be YYYY-MM-DD', code: 'bad_request' }, { status: 400 });
+  if (!isCalendarDate(date)) return NextResponse.json({ error: 'date must be YYYY-MM-DD', code: 'bad_request' }, { status: 400 });
   const ids = Array.isArray(body?.athleteIds)
     ? [...new Set(body.athleteIds.filter((x): x is string => typeof x === 'string' && x.length <= 64))].slice(0, 300)
     : [];
