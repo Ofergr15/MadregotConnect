@@ -76,14 +76,16 @@ export const FEATURES = {
   new_record_sheet: { label: 'מסך שיא חדש (אפליקציה)', defaultEnabled: false },
   /** Native wellness strip on home. */
   wellness_strip: { label: 'פס בריאות (אפליקציה)', defaultEnabled: false },
-  /** Native weekly summary card on the week tab, Sunday 19:00 – Monday (b25, GET /api/week-story?mode=summary). */
   /** Web home: "today + my group's pace" card is the first element on the page (task 50). */
   web_week_today_first: { label: 'היום והקצב של הדבוקה בראש העמוד (אתר)', defaultEnabled: false },
   /** Web feed: one-row "quiet" activity card (stats beside a small map), matching the approved native density. */
   web_feed_quiet: { label: 'פיד שקט באתר (כרטיס בשורה אחת)', defaultEnabled: false },
   /** Task 249: the @-autocomplete in the web group chat composer, over the room's members. Rendering tags as @Name is always on. */
   chat_mentions: { label: 'תיוג @ בצ׳אט קבוצה באתר', defaultEnabled: false },
+  /** Native weekly summary card on the week tab, Sunday 19:00 – Monday (b25, GET /api/week-story?mode=summary). */
   week_summary: { label: 'סיכום שבועי (אפליקציה)', defaultEnabled: false },
+  /** Task 303: the Sunday 19:00 weekly summary push. DRY RUN ONLY — GET /api/cron/week-summary-push sends nothing. */
+  week_summary_push: { label: 'התראת סיכום שבועי ביום ראשון 19:00 (ניסוי)', defaultEnabled: false },
   /** Native birthday year-in-review card. */
   birthday_year_card: { label: 'כרטיס שנה ביום הולדת (אפליקציה)', defaultEnabled: false },
   /** Native Apple Health data-source row. */
