@@ -4,6 +4,7 @@ import { resolveVerifiedCaller, requireStaffCaller } from '@/lib/auth/self-or-st
 import { notifyStaff } from '@/lib/notifications/staff';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { moderationUnmigrated, unmigratedResponse, validateReport, UUID_RE } from '@/lib/moderation/blocks';
+import { maybeAutoHide } from '@/lib/moderation/auto-hide';
 
 export const dynamic = 'force-dynamic';
 
@@ -107,6 +108,22 @@ export async function POST(request: Request) {
           locale === 'en'
             ? { title: 'Content reported', body: `A ${input.targetType.replace(/_/g, ' ')} was reported (${input.reason}). Review within 24 hours.` }
             : { title: 'דיווח על תוכן', body: `דווח תוכן (${REASON_HE[input.reason]}) — לבדוק תוך 24 שעות.` },
+      });
+    }
+    // Task 223: enough different members reported it → hidden now, staff pushed (same routing as
+    // a report, same banner tag, so it replaces the report's push). Off unless switched on.
+    const auto = await maybeAutoHide(db, { reportId: id, targetType: input.targetType, targetId: input.targetId });
+    if (auto.hidden) {
+      await notifyStaff({
+        kind: 'content_report',
+        url: `/dashboard/settings?report=${id}`,
+        tag: `content-report-${input.targetType}-${input.targetId}`,
+        category: 'management',
+        actorAthleteId: null,
+        copy: (locale) =>
+          locale === 'en'
+            ? { title: 'Content hidden automatically', body: `${auto.reporters} members reported a ${input.targetType.replace(/_/g, ' ')} — it is hidden until you review it. Dismissing restores it.` }
+            : { title: 'תוכן הוסתר אוטומטית', body: `${auto.reporters} חברים דיווחו — התוכן מוסתר עד שתבדקו. ביטול הדיווח מחזיר אותו.` },
       });
     }
     return NextResponse.json({ id }, { status: 201 });
