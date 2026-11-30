@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { getClubRecords } from '@/lib/prs/club-records-store';
-import { filterQualifyingRuns, type RunActivityRow } from '@/lib/prs/pr-buckets';
+import type { RunActivityRow } from '@/lib/prs/pr-buckets';
+import { periodTotalsByAthlete } from '@/lib/activities/period-totals';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { fetchWeeklyVolume } from '@/lib/athletes/weekly-volume';
 import { getActivityWeekStart, israelDateAnchor, israelToday } from '@/lib/utils';
@@ -41,7 +42,9 @@ export async function GET(request: Request) {
     if (out) return out;
     const today = israelToday();
     const q = new URL(request.url).searchParams.get('month');
-    const month = q && /^\d{4}-\d{2}$/.test(q) ? q : today.slice(0, 7);
+    // A real month only: `2026-13` passed a bare \d{2} and built `2026-14-01` as the upper
+    // bound (`2026-00` → `2026--1-01` below), which Postgres refuses — a 500.
+    const month = q && /^\d{4}-(0[1-9]|1[0-2])$/.test(q) ? q : today.slice(0, 7);
     const { prev, start, next } = monthBounds(month);
     const db = createServerClient();
     const roster = await readRoster(db, today);
@@ -50,12 +53,10 @@ export async function GET(request: Request) {
     const rows = ids.length ? await fetchAllRows<RunActivityRow & { athlete_id: string }>((from, to) =>
       db.from('athlete_activities').select('athlete_id, start_time, distance, duration, activity_type')
         .in('athlete_id', ids).gte('start_time', prev).lt('start_time', next).order('id').range(from, to)) : [];
-    const monthKm = new Map<string, number>();
-    const prevMonthKm = new Map<string, number>();
-    for (const r of filterQualifyingRuns(rows)) {
-      const target = r.start_time.slice(0, 10) >= start ? monthKm : prevMonthKm;
-      target.set(r.athlete_id, (target.get(r.athlete_id) ?? 0) + r.distance / 1000);
-    }
+    // The shared year/month helper (task 256): the same month the profile and the monthly board count.
+    const toKm = (m: Map<string, { meters: number }>) => new Map([...m].map(([id, t]) => [id, t.meters / 1000]));
+    const monthKm = toKm(periodTotalsByAthlete(rows, { month }));
+    const prevMonthKm = toKm(periodTotalsByAthlete(rows, { month: prev.slice(0, 7) }));
 
     const { byAthlete } = await fetchWeeklyVolume(db, { athleteIds: ids, weeks: STREAK_WEEKS + 1, currentWeekStart: getActivityWeekStart(israelDateAnchor()) });
     const weeksHit = new Map([...byAthlete].map(([id, w]) => [id, w.slice(0, -1).map((b) => b.runs >= STREAK_TARGET_RUNS)]));

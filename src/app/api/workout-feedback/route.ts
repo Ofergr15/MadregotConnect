@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
+import { parseJsonBody } from '@/lib/api/parse-body';
 import { createServerClient } from '@/lib/supabase/server';
 import { feedbackAlertCopy } from '@/lib/notifications/copy';
 import { notifyStaff } from '@/lib/notifications/staff';
@@ -46,6 +48,8 @@ interface FeedbackActivityDbRow {
 }
 
 export const dynamic = 'force-dynamic';
+
+const FeedbackBody = z.looseObject({ athleteId: z.string().optional(), activityId: z.union([z.string(), z.number()]).nullish() });
 
 const VS_PLAN: unknown[] = ['easier', 'as_planned', 'harder', 'unfinished'];
 
@@ -342,10 +346,19 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'athleteId and activityId required' }, { status: 400 });
     }
 
-    const { denied } = await requireCallerForAthlete(request, athleteId);
+    const { denied, caller: readCaller } = await requireCallerForAthlete(request, athleteId);
     if (denied) return denied;
 
     const supabase = createServerClient();
+
+    // Staff reading someone else's form: the same scope as the list above — an academy
+    // coach sees their own trainees' pain details and comments, not the club's (BL9 / N8c).
+    if (readCaller.athleteId !== athleteId) {
+      const scope = await staffAthleteScope(supabase, readCaller);
+      if (scope && !scope.has(athleteId)) {
+        return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+      }
+    }
 
     const { data: activity } = await supabase
       .from('athlete_activities')
@@ -395,7 +408,9 @@ export async function GET(request: Request) {
 // POST /api/workout-feedback  { athleteId, activityId, difficulty, feel, pain, painDetail, wantsFeedback }
 export async function POST(request: Request) {
   try {
-    const body = await request.json().catch(() => null);
+    const bodyResult = await parseJsonBody(request, FeedbackBody);
+    if (!bodyResult.ok) return bodyResult.response;
+    const body = bodyResult.data;
     if (!body || typeof body !== 'object') return NextResponse.json({ error: 'invalid body' }, { status: 400 });
     const { athleteId, activityId, painDetail, comment } = body;
     if (!athleteId) {
