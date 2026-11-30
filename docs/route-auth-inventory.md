@@ -563,6 +563,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/week-setup/skip` | POST | requireStaffCaller | verified |
 | `/api/week-setup/watches` | GET | requireStaffCaller | verified |
 | `/api/week-story` | GET,PATCH | resolveVerifiedCaller | verified |
+| `/api/week-story/card` | GET | resolveVerifiedCaller | verified |
 | `/api/wellness` | GET | requireSession | verified |
 | `/api/whats-new` | DELETE,GET,PATCH,POST | requireStaffCaller, resolveVerifiedCaller | verified |
 | `/api/workout-feedback` | GET,POST | notifyAthlete, notifyStaff, requireCallerForAthlete, requireStaffCaller | verified |
