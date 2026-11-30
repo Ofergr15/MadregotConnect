@@ -133,7 +133,7 @@ export function measuredEtaSec(p: StoredPosition): number | null {
 
 const POSITION_COLS = 'athlete_id, lat, lon, distance_m, elapsed_sec, at';
 
-/** race_positions for an event, with the gap-fill columns when migrations 365 + 382 are in (else without). */
+/** race_positions for an event, with the gap-fill columns when migrations 365 + 384 are in (else without). */
 export async function readRacePositions(db: Db, eventId: string): Promise<Array<StoredPosition & { athlete_id: string; lat: number; lon: number; at: string }>> {
   const full = await db.from('race_positions').select(`${POSITION_COLS}, gap_fill_m, gap_fill_sec`).eq('event_id', eventId);
   if (!full.error) return full.data || [];

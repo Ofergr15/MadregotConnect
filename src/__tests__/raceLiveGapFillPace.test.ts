@@ -105,7 +105,7 @@ describe('board with an estimated segment', () => {
     expect(r).toMatchObject({ distanceM: 15_250, estimatedM: null, etaSec: phoneEtaSec(15_250, 4640) });
   });
 
-  it('migrations 365/382 not applied: the board still reads positions (no flag, plain ETA)', async () => {
+  it('migrations 365/384 not applied: the board still reads positions (no flag, plain ETA)', async () => {
     seed(false);
     vi.stubEnv('RACE_LIVE_GAP_FILL', '1');
     const { board } = await race();

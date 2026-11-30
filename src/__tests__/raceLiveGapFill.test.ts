@@ -112,7 +112,7 @@ describe('POST position with a restarted phone', () => {
     expect(db.tables.race_positions[0].distance_m).toBe(15_700);
   });
 
-  it('flag on, 365 in but 382 (gap_fill_sec) missing: the resume still works, just unfilled', async () => {
+  it('flag on, 365 in but 384 (gap_fill_sec) missing: the resume still works, just unfilled', async () => {
     seed(true, false);
     vi.stubEnv('RACE_LIVE_GAP_FILL', '1');
     const res = await restartScenario();
