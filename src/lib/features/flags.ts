@@ -255,6 +255,13 @@ export const FEATURES = {
    *  instead of Sun–Sat. Club scope; off = unchanged. */
   club_numbers_activity_week: { label: 'מדרגות במספרים: שבוע שני–ראשון', defaultEnabled: false },
   native_mgmt_users: { label: 'משתמשים (אפליקציה)', defaultEnabled: false },
+  /** Native inbox: the "כיף" kudos toggle on a teammate-run row (kind kudos_activity) — POST/DELETE
+   *  /api/activities/[id]/kudos, optimistic with rollback (PWA KudosButton parity). */
+  native_inbox_kudos: { label: 'כיף על ריצה מתוך ההתראות (אפליקציה)', defaultEnabled: false },
+  /** Native ניהול "מחכה לך" full list, oldest first: join requests (approve with a group pick), pain and
+   *  feedback waiting for a reply (reply inline), next week's plan not published (publish inline).
+   *  Optimistic with rollback. Staff family (CoachMgmtFlag). */
+  native_mgmt_waiting: { label: 'מחכה לך: הרשימה המלאה (אפליקציה)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;
