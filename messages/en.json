@@ -6981,5 +6981,16 @@
     "someone": "A club runner",
     "blockedTitle": "Official results unavailable",
     "blockedBody": "The results site refused our request ({reason}). Enter chip times manually."
+  },
+  "raceLiveViewer": {
+    "loadError": "Couldn't load the tracking. We'll try again in a moment.",
+    "notOpen": "Live tracking isn't open yet.",
+    "results": "Results",
+    "live": "Live tracking",
+    "inactive": "Not active right now",
+    "noRunners": "No runners being tracked.",
+    "you": "you",
+    "stale": "not updated ({age})",
+    "predictedFinish": "Predicted finish"
   }
 }
