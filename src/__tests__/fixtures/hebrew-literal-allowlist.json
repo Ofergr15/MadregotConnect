@@ -306,7 +306,6 @@
   "components/tour/TourOverlay.tsx",
   "components/trainee/KmCard.tsx",
   "components/trainee/WeekRows.tsx",
-  "components/ui/ConfirmStrip.tsx",
   "components/ui/index.tsx",
   "components/week-setup/parts.tsx",
   "components/week-story/ClubWeekStats.tsx",
