@@ -14,6 +14,7 @@ import { loadPlanBasis } from '@/lib/academy/book-server';
 import { feedbackKeysOf } from '@/lib/academy/board-server';
 import { filterQualifyingRuns, type RunActivityRow } from '@/lib/prs/pr-buckets';
 import { RECORD_DAYS, RECORD_MIN_M } from '@/lib/academy/records';
+import { isCalendarDate } from '@/lib/calendar-date';
 
 /** The run as read: the load columns plus the keys and feel the extras read. NUMERIC arrives as a string. */
 type WorkoutActRow = Omit<LoadActivity, 'distance' | 'duration'> & {
@@ -135,7 +136,6 @@ async function loadExtras(
 
 export const dynamic = 'force-dynamic';
 
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
  * GET /api/academy/workout?athleteId=…&date=YYYY-MM-DD
@@ -164,7 +164,7 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     const athleteId = searchParams.get('athleteId') || '';
     const date = searchParams.get('date') || '';
-    if (!athleteId || !DATE_RE.test(date)) {
+    if (!athleteId || !isCalendarDate(date)) {
       return NextResponse.json({ error: 'athleteId and date (YYYY-MM-DD) are required' }, { status: 400 });
     }
 

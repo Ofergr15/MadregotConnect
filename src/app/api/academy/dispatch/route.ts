@@ -3,7 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { COACH_ID } from '@/lib/constants';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
-import { israelToday } from '@/lib/utils';
+import { addDaysToDateStr, israelToday } from '@/lib/utils';
 import { connectionState, PROVIDER_HEALTH_COLUMNS_101 } from '@/lib/providers/health';
 import {
   buildDispatchReport,
@@ -17,6 +17,7 @@ import { coachIdsByTrainee, coachesTrainee } from '@/lib/academy/trainee-coaches
 
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
 import { internalErrorBody } from '@/lib/api-error';
+import { isCalendarDate } from '@/lib/calendar-date';
 export const dynamic = 'force-dynamic';
 
 /**
@@ -34,14 +35,8 @@ export const dynamic = 'force-dynamic';
  * assembles the three inputs that decision needs and hands them over.
  */
 
-function addDays(date: string, days: number): string {
-  const moved = new Date(`${date}T00:00:00Z`);
-  moved.setUTCDate(moved.getUTCDate() + days);
-  return moved.toISOString().slice(0, 10);
-}
-
 /** Sun→Sat, matching every other week in this app. */
-const weekEnd = (weekStart: string) => addDays(weekStart, 6);
+const weekEnd = (weekStart: string) => addDaysToDateStr(weekStart, 6);
 
 export async function GET(request: Request) {
   try {
@@ -54,7 +49,7 @@ export async function GET(request: Request) {
     // `?scope=coach` narrows a manager in their coach view to their own trainees (launch N19).
     const isManager = isAcademyManager(caller) && url.searchParams.get('scope') !== 'coach';
     const weekStart = url.searchParams.get('weekStart') || '';
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(weekStart)) {
+    if (!isCalendarDate(weekStart)) {
       return NextResponse.json({ error: 'weekStart=YYYY-MM-DD is required' }, { status: 400 });
     }
     const end = weekEnd(weekStart);
@@ -174,7 +169,7 @@ export async function GET(request: Request) {
       .select('athlete_id, start_time').or(RUNS_ONLY_OR)
       .in('athlete_id', ids)
       .gte('start_time', `${weekStart}T00:00:00`)
-      .lt('start_time', `${addDays(end, 1)}T00:00:00`);
+      .lt('start_time', `${addDaysToDateStr(end, 1)}T00:00:00`);
     if (activityError) {
       return NextResponse.json({ error: 'Failed to read the activities' }, { status: 500 });
     }
