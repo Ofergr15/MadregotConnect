@@ -309,6 +309,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/club-updates/topics` | GET | clubUpdatesCaller | verified |
 | `/api/club/champions` | GET | resolveVerifiedCaller | verified |
 | `/api/club/records` | GET | resolveVerifiedCaller | verified |
+| `/api/club/records/podium` | GET | resolveVerifiedCaller | verified |
 | `/api/club/today` | GET | resolveVerifiedCaller | verified |
 | `/api/club/upcoming` | GET | requireMember | verified |
 | `/api/coach-space/switch` | GET,PUT | requireSession | verified |
