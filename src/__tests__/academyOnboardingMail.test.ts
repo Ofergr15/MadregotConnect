@@ -67,16 +67,16 @@ describe('what the manager reads when the form comes back', () => {
 describe('the coach', () => {
   it('4 · at the approval of somebody not in the app yet: a heads-up', () => {
     expect(academyTraineeComingCopy('he', { name: 'יוסי לוי' })).toEqual({
-      title: '🎓 יוסי לוי מצטרף/ת אליך', body: 'ייכנס/תיכנס לאפליקציה בקרוב. אפשר כבר להשלים את טופס ההתאמה: סוג ליווי, דבוקה ומטרה.',
+      title: '🎓 מתאמן חדש אצלך: יוסי לוי', body: 'הכניסה לאפליקציה בקרוב. אפשר כבר להשלים את טופס ההתאמה: סוג ליווי, דבוקה ומטרה.',
     });
   });
   it('6 · when they signed in from the app: build the first plan', () => {
     const c = academyTraineeJoinedCopy('he', { name: 'יוסי לוי' });
-    expect(c.title).toBe('✅ יוסי לוי התחבר/ה');
+    expect(c.title).toBe('✅ יוסי לוי באפליקציה');
     expect(c.body).toContain('התוכנית הראשונה');
   });
   it('a trainee who is already in the app (moved from the club): the plan can start now', () => {
-    expect(academyTraineesAssignedCopy('he', { names: ['דנה'] }).body).toContain('לבנות לו/ה תוכנית');
+    expect(academyTraineesAssignedCopy('he', { names: ['דנה'] }).body).toContain('לבנות תוכנית');
   });
 });
 
