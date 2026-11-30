@@ -30,11 +30,11 @@ const NO_STORE = { 'Cache-Control': 'private, no-store' };
  */
 
 async function gate(caller: VerifiedCaller, groupId: string) {
-  if (!groupId) return { error: NextResponse.json({ error: 'groupId required' }, { status: 400, headers: NO_STORE }) };
+  if (!groupId) return { error: NextResponse.json({ error: 'groupId required', code: 'bad_request' }, { status: 400, headers: NO_STORE }) };
   const db = createServerClient();
   const members = await groupChatMembers(db, groupId);
-  if (!members) return { error: NextResponse.json({ error: 'not found' }, { status: 404, headers: NO_STORE }) };
-  if (!mayEnter(caller, members)) return { error: NextResponse.json({ error: 'forbidden' }, { status: 403, headers: NO_STORE }) };
+  if (!members) return { error: NextResponse.json({ error: 'not found', code: 'not_found' }, { status: 404, headers: NO_STORE }) };
+  if (!mayEnter(caller, members)) return { error: NextResponse.json({ error: 'forbidden', code: 'forbidden' }, { status: 403, headers: NO_STORE }) };
   return { db, members };
 }
 
@@ -42,28 +42,28 @@ export async function POST(request: Request) {
   try {
     const { denied, caller } = await resolveVerifiedCaller(request);
     if (denied) return denied;
-    if (!caller.athleteId) return NextResponse.json({ error: 'no athlete identity' }, { status: 403 });
-    if (caller.viewingAsBy) return NextResponse.json({ error: 'read-only while viewing as' }, { status: 403 });
+    if (!caller.athleteId) return NextResponse.json({ error: 'no athlete identity', code: 'forbidden' }, { status: 403 });
+    if (caller.viewingAsBy) return NextResponse.json({ error: 'read-only while viewing as', code: 'view_as_read_only' }, { status: 403 });
     const form = await request.formData().catch(() => null);
-    if (!form) return NextResponse.json({ error: 'multipart body required' }, { status: 400 });
+    if (!form) return NextResponse.json({ error: 'multipart body required', code: 'bad_request' }, { status: 400 });
     const groupId = String(form.get('groupId') || '').trim();
     const g = await gate(caller, groupId);
     if (g.error) return g.error;
     const { db, members } = g;
 
     const file = form.get('file');
-    if (!(file instanceof Blob)) return NextResponse.json({ error: 'file required' }, { status: 400 });
-    if (!isAllowedChatPhotoType(file.type)) return NextResponse.json({ error: 'unsupported image type' }, { status: 415 });
-    if (file.size > CHAT_PHOTO_MAX_BYTES) return NextResponse.json({ error: 'image too large' }, { status: 413 });
+    if (!(file instanceof Blob)) return NextResponse.json({ error: 'file required', code: 'bad_request' }, { status: 400 });
+    if (!isAllowedChatPhotoType(file.type)) return NextResponse.json({ error: 'unsupported image type', code: 'bad_request' }, { status: 415 });
+    if (file.size > CHAT_PHOTO_MAX_BYTES) return NextResponse.json({ error: 'image too large', code: 'payload_too_large' }, { status: 413 });
     const text = String(form.get('text') ?? '').trim();
-    if (text.length > GROUP_CHAT_TEXT_MAX) return NextResponse.json({ error: 'text too long' }, { status: 400 });
+    if (text.length > GROUP_CHAT_TEXT_MAX) return NextResponse.json({ error: 'text too long', code: 'bad_request' }, { status: 400 });
     const id = cleanClientId(form.get('id'));
 
     let rendered;
     try {
       rendered = await renderChatPhoto(Buffer.from(await file.arrayBuffer()));
     } catch {
-      return NextResponse.json({ error: 'could not read image' }, { status: 415 });
+      return NextResponse.json({ error: 'could not read image', code: 'bad_request' }, { status: 415 });
     }
     const photoId = crypto.randomUUID();
     const photo = await storeChatPhoto(db, groupId, photoId, rendered);
@@ -119,7 +119,7 @@ export async function GET(request: Request) {
     const ids = parseMessageIds(searchParams.get('messageIds'));
     const g = await gate(caller, groupId);
     if (g.error) return g.error;
-    if (!ids.length) return NextResponse.json({ error: 'messageIds required' }, { status: 400, headers: NO_STORE });
+    if (!ids.length) return NextResponse.json({ error: 'messageIds required', code: 'bad_request' }, { status: 400, headers: NO_STORE });
 
     const stream = getStreamServerClient();
     const cid = `${CHANNEL_TYPE}:${groupChannelId(groupId)}`;
