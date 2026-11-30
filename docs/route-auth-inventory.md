@@ -1,6 +1,6 @@
 # API route auth inventory
 
-Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-11-30 (498 routes). Pinned by
+Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-11-30 (502 routes). Pinned by
 `src/__tests__/routeAuthInventory.test.ts`: a new route must either gate on a verified
 session (or CRON_SECRET / a device token / a signed URL) or be added to the public allowlist
 there with a reason — so this file and the code cannot silently drift apart. The test reads the
@@ -366,6 +366,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/feed/comments` | DELETE,GET,POST | notifyFeedInteraction, notifyMentions, requireAthlete, requireSession | verified |
 | `/api/feed/highlight` | GET | requireSession | verified |
 | `/api/feed/items/[id]` | GET,PATCH | requireAthlete, requireSession | verified |
+| `/api/feed/items/[id]/pin` | PATCH | requireStaffCaller | verified |
 | `/api/feed/like` | POST | notifyFeedInteraction, requireAthlete | verified |
 | `/api/feed/likes` | GET | requireSession | verified |
 | `/api/feed/media` | POST | requireAthlete | verified |
@@ -499,6 +500,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/push/health` | GET | requireCallerForAthlete | verified |
 | `/api/push/receipt` | POST | - | allowlisted |
 | `/api/push/subscribe` | POST | requireCallerForAthlete | verified |
+| `/api/push/targets` | GET | requireMember | verified |
 | `/api/push/test` | POST | requireCallerForAthlete, sendPushLocalized | verified |
 | `/api/push/unsubscribe` | POST | resolveVerifiedCaller | verified |
 | `/api/quality-session` | GET,POST,PUT | notifyAthlete, requireSession | verified |
@@ -575,6 +577,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/week-setup/watches` | GET | requireStaffCaller | verified |
 | `/api/week-story` | GET,PATCH | resolveVerifiedCaller | verified |
 | `/api/week-story/card` | GET | resolveVerifiedCaller | verified |
+| `/api/week-story/compare` | GET | resolveVerifiedCaller | verified |
 | `/api/wellness` | GET | requireSession | verified |
 | `/api/whats-new` | DELETE,GET,PATCH,POST | requireStaffCaller, resolveVerifiedCaller | verified |
 | `/api/workout-feedback` | GET,POST | notifyAthlete, notifyStaff, requireCallerForAthlete, requireStaffCaller | verified |
