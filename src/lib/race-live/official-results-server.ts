@@ -30,7 +30,7 @@ import {
 } from './official-results';
 import { postFinisherCard, storeSplits } from './server';
 
-type Db = SupabaseClient<any, any, any>;
+type Db = SupabaseClient;
 
 export const OFFICIAL_FEATURE = 'race_official_results' as const;
 /** app_settings key: { [eventId]: RoundState } — the backoff and the per-bib "last asked". */
