@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { parseJsonBody } from '@/lib/api/parse-body';
 import { createServerClient } from '@/lib/supabase/server';
+import { fileRouteUrl } from '@/lib/storage/buckets';
 import { requireAthlete, requireSession, authError } from '@/lib/auth-session';
 import { FEED_SELECT, projectFeedItem } from '@/lib/feed/project';
 import { sanitizeMediaList } from '@/lib/feed/media';
@@ -41,7 +42,7 @@ export async function POST(request: Request) {
     const supabase = createServerClient();
     const media = sanitizeMediaList(rawMedia, auth.user.athleteId).map((m) => ({
       ...m,
-      url: supabase.storage.from('feed-media').getPublicUrl(m.path).data.publicUrl,
+      url: fileRouteUrl('feed-media', m.path),
     }));
 
     if (!body && media.length === 0) {
