@@ -13,6 +13,7 @@ import {
 import { loadFeedPlanVerdicts, type VerdictActivityRow } from '@/lib/feed/plan-verdicts';
 import { qualityNamesForPage } from '@/lib/activities/quality-name';
 import { hiddenInteractorsFor, hiddenCountsByItem, withoutHiddenInteractors } from '@/lib/feed/test-account-filter';
+import { likedByViewer } from '@/lib/feed/interaction-counts';
 
 type SupabaseServer = ReturnType<typeof createServerClient>;
 
@@ -75,6 +76,10 @@ export async function loadFeedContext(
   // Test accounts' likes/comments are hidden from other non-staff viewers, and the
   // counts drop them too (lib/feed/test-account-filter.ts). Fails open.
   const hiddenRead = hiddenInteractorsFor(supabase as never, viewer);
+  // "Liked by me" is an exact lookup (lib/feed/interaction-counts, task 257): the likes read below
+  // is one PostgREST page (≤ 1000 rows) for the whole feed page, so on a busy page an early ❤️ of
+  // the viewer's could fall off it and the card drew it un-liked while the run detail said given.
+  const mineRead = likedByViewer(supabase as never, itemIds, viewer.athleteId);
   const [likesRes, commentsRes, verdicts, qualityNameByActivity] = await Promise.all([
     // Newest-first so the preview names match what the like sheet shows at the top.
     supabase
@@ -123,7 +128,7 @@ export async function loadFeedContext(
 
   return {
     ...base,
-    likedItemIds: likes.likedItemIds,
+    likedItemIds: new Set([...likes.likedItemIds, ...(await mineRead)]),
     likersByItem: likes.likersByItem,
     commentsByItem: buildCommentPreviewIndex(
       withoutHiddenInteractors(commentsRes.data || [], hidden),
