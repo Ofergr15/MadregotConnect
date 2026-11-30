@@ -79,6 +79,8 @@ export const FEATURES = {
   /** Native wellness strip on home. */
   wellness_strip: { label: 'פס בריאות (אפליקציה)', defaultEnabled: false },
   /** Native weekly summary card on the week tab, Sunday 19:00 – Monday (b25, GET /api/week-story?mode=summary). */
+  /** Shoes without their own limit get a default retire threshold (700 km) and its push (lib/shoes/mileage). */
+  shoe_retire_alert: { label: 'התראת החלפת נעל (ברירת מחדל 700 ק״מ)', defaultEnabled: false },
   /** Web home: "today + my group's pace" card is the first element on the page (task 50). */
   web_week_today_first: { label: 'היום והקצב של הדבוקה בראש העמוד (אתר)', defaultEnabled: false },
   /** Web feed: one-row "quiet" activity card (stats beside a small map), matching the approved native density. */

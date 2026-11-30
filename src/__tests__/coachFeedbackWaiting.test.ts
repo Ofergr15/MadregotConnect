@@ -15,7 +15,7 @@ function from(table: string) {
   let patch: any = null;
   const list = () => (rows[table] || []).filter((r) => !f.in || f.in.includes(r.id) || f.in.includes(r.feedback_id));
   const b: any = {};
-  for (const m of ['select', 'gte', 'or', 'order', 'limit', 'eq']) b[m] = () => b;
+  for (const m of ['select', 'gte', 'or', 'order', 'limit', 'eq', 'range']) b[m] = () => b; // range: the attention reads are paged
   b.in = (_k: string, v: string[]) => { f.in = v; if (patch) updates.push({ table, patch, ids: v }); return b; };
   b.update = (p: any) => { patch = p; return b; };
   b.then = (ok: (v: unknown) => unknown) => Promise.resolve({ data: list(), error: null }).then(ok);
