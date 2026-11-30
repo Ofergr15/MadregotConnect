@@ -5,6 +5,7 @@ import { isStoryEditor } from '@/lib/quality-session/access';
 import { loadQualitySession, loadQualityWorkout } from '@/lib/quality-session/server';
 import { packRuns, runnersOf, suggestOrder } from '@/lib/quality-session/model';
 import { israelToday } from '@/lib/utils';
+import { isCalendarDate } from '@/lib/calendar-date';
 
 export const dynamic = 'force-dynamic';
 
@@ -59,7 +60,7 @@ export async function GET(request: Request) {
     const { data: led } = await db.from('scheduled_notifications').select('url')
       .like('url', '#ledger:qualitySession:%').order('created_at', { ascending: false }).limit(12);
     const days = [...new Set(((led || []) as { url: string }[]).map((r) => r.url.slice('#ledger:qualitySession:'.length)))]
-      .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && d < date).slice(0, 8);
+      .filter((d) => isCalendarDate(d) && d < date).slice(0, 8);
     const past = (await Promise.all(days.map(async (d) => {
       const [w, runs] = await Promise.all([loadQualityWorkout(db, d), ranOn(d)]);
       return w ? { date: d, name: w.name, long: !!w.long || w.type === 'long_run', runs } : null;
