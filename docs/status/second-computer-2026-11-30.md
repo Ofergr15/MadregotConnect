@@ -499,3 +499,68 @@ SAFE = CI `check` green · mergeable CLEAN · base main · no file in supabase/m
 **Strava webhook:** #386 closes the membership oracle (answers `{}` before any read); neither PR fully stops anyone triggering syncs — set `STRAVA_WEBHOOK_SUBSCRIPTION_ID` and refuse when unset, plus a per-athlete cooldown (follow-up). Merge #386 first; #284 then needs its route rewrite dropped.
 
 **Migration paste order now:** Valencia 380 → 365 → 384; chat mute 385 (with #307). 382 no longer exists anywhere.
+
+## Refresh 2026-11-30 (round 12, task 337) — ready under the SAFE rule
+
+Same SAFE rule as above: CI `check` green, mergeable, base main, no `supabase/migrations` file, no exposure (no src/lib/auth, middleware, storage, gate-inventory change, new API route or "Exposure" section), no ios/, no .github. "Mergeable" includes UNSTABLE when the only thing pending is the Vercel preview. Nothing was merged from this computer.
+
+**Main was red after the 30.11 merge wave.** `raceLiveSpectator` broke when #338 and #384 landed together. #409 fixed it and is merged.
+
+**What this round did:** every DIRTY PR from this computer had origin/main merged in. There was no rebase and no force-push, conflicts were resolved keeping both sides, and tsc + eslint + full vitest passed before each push.
+- About 40 PRs only conflicted on `docs/night-questions.md`, which has `merge=union` in .gitattributes. **GitHub ignores that attribute**, so these PRs go DIRTY again every time main appends to the file. Merging main in again is all they need.
+- Code conflicts were resolved by hand:
+  - #392: the spectator snapshot is also dropped on opt-out, with a test.
+  - #368 and #247: feed/context.ts.
+  - #191 and #395: flags.ts.
+  - #154, #288 and #348: the race-live fail-loud reads. #348's spectator snapshot now reads gap-fill positions the same way liveBoard does.
+  - #307 and #317: the chat push planner now takes main's per-mention banner tag.
+  - #292: race-live codes, plus 6 new inline bodies that got codes so the ratchet stays at 2158.
+  - #328: stories/mark.
+  - #270: main added 5 `any`; I typed them instead of raising the ratchet baseline.
+  - #256: OpenAPI spec regenerated.
+  - #318: merged main and retargeted to main, since #241 is merged.
+  - #315: #292 merged in.
+- #410–#420 (round 12) were stale-red only because main was red. I updated them with GitHub "Update branch". #411 then needed a one-line test-mock fix.
+
+**SAFE now (38):**
+
+| # | Title |
+|---|---|
+| #229 | refactor(pace): one m:ss formatter + strict parser in src/lib/pace |
+| #231 | fix(api): every 4xx/5xx body carries error; raw .message 500s → internalErrorBody |
+| #234 | refactor(groups): colours/names via resolveGroup in 4 more places + ratchet |
+| #248 | feat(manager-home): waiting counts + this week by pack |
+| #249 | fix(feed): stable keyset cursor |
+| #251 | i18n(he): copy lint for gender slashes + masculine imperatives |
+| #253 | feat(race-live): stale rows show last split (superseded by main — close?) |
+| #264 | test(race-live): Playwright smoke for the live viewer (superseded — close?) |
+| #270 | refactor(types): no any in coach roster + src/ no-any ratchet |
+| #277 | test(contracts): JSON Schemas for the 20 iOS routes |
+| #281 | docs: race-day runbook |
+| #286 | test(i18n): ICU parse/kind/tag parity |
+| #290 | fix(data): page five more reads past the 1000-row cap |
+| #294 | fix(dates): activity dates through utils helpers + ratchet |
+| #295 | docs: web release checklist |
+| #296 | feat(push): dry-run transport |
+| #298 | chore(dead-code): remove 4 unreferenced components |
+| #314 | perf(dashboard): page JS 126 → 29 kB gzip |
+| #328 | docs+fix: round-8 summary; real calendar dates in 5 routes |
+| #402 #404 #405 #406 #407 #408 | i18n(he): neutral copy (web) |
+| #412 | fix(race-live): poller checked against real Valencia 2025 results |
+| #413 #414 #415 #416 #417 #418 #419 #420 | round-12 bug hunt fixes |
+| #422 #423 #424 #425 | i18n(he): neutral copy in src/lib (task 339) |
+
+**CI still running at the time of writing** (green before the latest main merge): #254 #255 #256 #258 #259 #260 #261 #266 #315 #318.
+
+**Held (not SAFE):** migration / exposure / new route / stacked, as in the table above. Plus #421, the Strava webhook extras: migration 386, stacked on #386.
+
+**Superseded — owner to close** (closing from here is blocked by the permission system):
+- #257: #351 already is task 257.
+- #311: after merging main its diff is one doc file.
+- #253, #264, #363: listed earlier.
+
+**#284 closed** in favour of #386. Its extras are in #421.
+
+**Left alone:** #240 and #304 (workflow scope), #143 (and #163/#215 on it), #245, #427 (round 12, active, stacked on #412), and other sessions' PRs (#18 #83 #84 #87 #88 #89 #90 #386).
+
+**Migration paste order now:** Valencia 380 → 365 → 384; chat mute 385 (with #307); Strava webhook 386 (#421, after #386).
