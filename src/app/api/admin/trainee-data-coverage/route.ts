@@ -87,7 +87,7 @@ export async function GET(request: Request) {
   const { denied, caller } = await resolveVerifiedCaller(request);
   if (denied) return denied;
   if (caller.viewingAsBy) {
-    return NextResponse.json({ error: 'view_as_refused', message: 'לא זמין בזמן "צפייה בתור". צא מהצפייה ונסה שוב.' }, { status: 403 });
+    return NextResponse.json({ error: 'view_as_refused', message: 'לא זמין בזמן "צפייה בתור". צאו מהצפייה ונסו שוב.' }, { status: 403 });
   }
   if (!caller.isSuperUser && !hasRole(caller, 'admin')) {
     return NextResponse.json({ error: 'Admin access required' }, { status: 403 });

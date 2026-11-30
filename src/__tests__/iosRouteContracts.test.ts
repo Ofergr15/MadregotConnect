@@ -104,9 +104,15 @@ let tableRows: Record<string, unknown[]> = {};
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({
     from: (table: string) => {
-      const result = () => ({ data: tableRows[table] ?? [], error: null });
+      // .range() (paged reads via fetchAllRows, task 194) returns that slice.
+      let span: [number, number] | null = null;
+      const result = () => {
+        const rows = tableRows[table] ?? [];
+        return { data: span ? rows.slice(span[0], span[1] + 1) : rows, error: null };
+      };
       const c: any = {};
       for (const m of ['select', 'eq', 'is', 'in', 'order', 'limit']) c[m] = () => c;
+      c.range = (from: number, to: number) => { span = [from, to]; return c; };
       c.then = (ok: (v: unknown) => unknown, bad?: (e: unknown) => unknown) => Promise.resolve(result()).then(ok, bad);
       return c;
     },

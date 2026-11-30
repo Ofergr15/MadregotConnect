@@ -380,14 +380,14 @@ function AccountSection({ person: p, onDone }: { person: Person; onDone: () => v
           <button type="button" disabled={!!busy} onClick={() => call('remove', '/api/admin/entry-queue/remove', 'POST', { athleteId: p.id, action: 'restore' })}
             className="flex min-h-[52px] w-full items-center gap-3 px-3.5 text-start active:bg-page/60 disabled:opacity-60">
             <span className="grid h-[30px] w-[30px] place-items-center rounded-lg bg-[#1FA55B] text-white"><UserMinus className="h-4 w-4" /></span>
-            <span className="min-w-0 flex-1"><span className="block text-[15.5px] font-medium text-ink-700">{done === 'remove' ? '✓ הוחזר/ה' : 'להחזיר למועדון'}</span>
+            <span className="min-w-0 flex-1"><span className="block text-[15.5px] font-medium text-ink-700">{done === 'remove' ? '✓ חזרה למועדון' : 'להחזיר למועדון'}</span>
               <span className="block text-[12.5px] text-ink-400">יצטרכו לחבר מחדש את גרמין / סטרבה</span></span>
           </button>
         ) : (
           <button type="button" disabled={!!busy} onClick={() => setRemoving(true)}
             className="flex min-h-[52px] w-full items-center gap-3 px-3.5 text-start active:bg-page/60 disabled:opacity-60">
             <span className="grid h-[30px] w-[30px] place-items-center rounded-lg bg-accent-red text-white"><UserMinus className="h-4 w-4" /></span>
-            <span className="min-w-0 flex-1"><span className="block text-[15.5px] font-medium text-accent-red">{done === 'soft' ? '✓ הוסר/ה מהמועדון' : 'מחיקת משתמש'}</span>
+            <span className="min-w-0 flex-1"><span className="block text-[15.5px] font-medium text-accent-red">{done === 'soft' ? '✓ ההסרה מהמועדון בוצעה' : 'מחיקת משתמש'}</span>
               <span className="block text-[12.5px] text-ink-400">הסרה רכה, או מחיקה גורפת של הכל</span></span>
           </button>
         )}
@@ -428,7 +428,7 @@ function DeleteUserSheet({ person: p, open, onOpenChange, onDone }: { person: Pe
           <button type="button" onClick={() => setMode('soft')} className="flex w-full items-start gap-3 rounded-[16px] bg-page p-3.5 text-start">
             <span className="text-[22px]">🚪</span>
             <span className="min-w-0 flex-1"><b className="block text-[16px] text-ink-900">הסרה רכה</b>
-              <small className="block text-13 leading-relaxed text-ink-500">יוצא/ת מהמועדון ולא מופיע/ה בשום מקום. מפסיקים למשוך נתונים מגרמין וסטרבה. ההיסטוריה נשמרת, ואפשר להחזיר מכאן.</small></span>
+              <small className="block text-13 leading-relaxed text-ink-500">יוצאים מהמועדון ולא מופיעים בשום מקום. מפסיקים למשוך נתונים מגרמין וסטרבה. ההיסטוריה נשמרת, ואפשר להחזיר מכאן.</small></span>
           </button>
           <button type="button" onClick={() => setMode('full')} className="flex w-full items-start gap-3 rounded-[16px] border-[1.5px] border-accent-red/40 bg-accent-red/5 p-3.5 text-start">
             <span className="text-[22px]">🗑️</span>
@@ -437,7 +437,7 @@ function DeleteUserSheet({ person: p, open, onOpenChange, onDone }: { person: Pe
           </button>
         </>)}
         {mode === 'soft' && (<>
-          <p className="text-[15px] leading-relaxed text-ink-700">להסיר את <b>{name}</b> מהמועדון? מפסיקים למשוך את הנתונים שלו/ה, וההיסטוריה נשמרת.</p>
+          <p className="text-[15px] leading-relaxed text-ink-700">להסיר את <b>{name}</b> מהמועדון? מפסיקים למשוך את הנתונים, וההיסטוריה נשמרת.</p>
           <div className="flex gap-2">
             <button type="button" onClick={() => setMode(null)} className="min-h-[50px] flex-1 rounded-[14px] bg-page text-[15px] font-bold">חזרה</button>
             <button type="button" disabled={busy} onClick={() => void run()} className="min-h-[50px] flex-1 rounded-[14px] bg-ink-900 text-[15px] font-bold text-white disabled:opacity-50">{busy ? '…' : 'להסיר'}</button>

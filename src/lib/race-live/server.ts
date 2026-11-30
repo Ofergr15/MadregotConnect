@@ -19,7 +19,7 @@ import { enablementRows } from '@/lib/features/server';
 import { resolveFeature } from '@/lib/features/flags';
 import { sendPushLocalized, subscriptionsForAthletes, persistNotifications } from '@/lib/push';
 import {
-  cleanSplits, isPointKey, mapFeedToEntries, milestoneCopy, milestonesToSend, normalizeFeedBody,
+  cleanSplits, isPointKey, mapFeedToEntries, milestoneCopy, milestonesToSend, normalizeBib, normalizeFeedBody,
   predictFinishSec, recipientsFor, shouldPoll, formatClock,
   type Entry, type FeedRunner, type Milestone, type Split,
 } from './core';
@@ -65,12 +65,21 @@ export async function fetchFeed(urlTemplate: string, bibs: string[], fetcher: ty
       });
       if (res.status === 429 || res.status === 403) throw new Error(`feed refused (${res.status})`);
       if (!res.ok) { failures++; continue; }
-      const rows = normalizeFeedBody(await res.json());
-      const own = rows.find((r) => r.bib === bib) ?? (rows.length === 1 ? { ...rows[0], bib } : null);
+      // A results site that answers with a web page (Valencia's does: docs/race-poller-check.md) is a
+      // configuration error, not a flaky runner — say so once instead of "unreachable for every bib".
+      // Judged by the body, not the header: plenty of JSON is served as text/plain.
+      const text = await res.text();
+      if (/^\s*</.test(text)) throw new Error(`feed not JSON (${(res.headers?.get?.('content-type') ?? 'html').split(';')[0].trim()})`);
+      const rows = normalizeFeedBody(JSON.parse(text));
+      // Only this bib's own row. A lookup that returns one OTHER runner (a partial-number match) must not
+      // land on ours: the old "single row = ours" fallback pushed a stranger's splits to our followers.
+      // Bibs compare normalised ("08123" in race_entries is "8123" in the feed).
+      const want = normalizeBib(bib);
+      const own = want ? rows.find((r) => normalizeBib(r.bib) === want) : undefined;
       if (own) out.push(own);
     } catch (e) {
-      // A refusal stops the round at once: backing off is the point.
-      if (String(e).includes('refused')) throw e;
+      // A refusal stops the round at once: backing off is the point. So does a non-JSON answer.
+      if (String(e).includes('refused') || String(e).includes('feed not JSON')) throw e;
       failures++;
     }
   }
