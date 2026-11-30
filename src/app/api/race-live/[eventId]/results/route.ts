@@ -21,6 +21,6 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     return NextResponse.json({ enabled: true, ...results });
   } catch (error: any) {
     console.error('race results failed', error);
-    return NextResponse.json({ error: 'results unavailable' }, { status: 503, headers: { 'retry-after': '10' } });
+    return NextResponse.json({ error: 'results unavailable', code: 'unavailable' }, { status: 503, headers: { 'retry-after': '10' } });
   }
 }

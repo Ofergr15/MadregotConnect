@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { expectIosContract } from './helpers/ios-contract';
 
 /**
  * CONTRACT for the native feed: GET /api/feed (+ its keyset cursor) and POST /api/feed/like.
@@ -117,14 +118,14 @@ describe('GET /api/feed — auth', () => {
   it('no session → 401 { error } and no DB read', async () => {
     const res = await get('', {});
     expect(res.status).toBe(401);
-    expect(await res.json()).toEqual({ error: 'Missing bearer token' });
+    expect(await res.json()).toEqual({ error: 'Missing bearer token', code: 'unauthenticated' });
     expect(log).toEqual([]);
   });
   it('a session the gate refuses (unapproved / no membership) → that status, { error }', async () => {
     session = { ok: false, status: 403, error: 'pending' };
     const res = await get();
     expect(res.status).toBe(403);
-    expect(await res.json()).toEqual({ error: 'pending' });
+    expect(await res.json()).toEqual({ error: 'pending', code: 'pending' });
   });
 });
 
@@ -137,6 +138,7 @@ describe('GET /api/feed — item shape', () => {
     const body = await res.json();
     expect(Object.keys(body).sort()).toEqual(['items', 'nextCursor']);
     expect(body.nextCursor).toBeNull();
+    expectIosContract('feed', body);
     const [run, post] = body.items;
     expect(run).toEqual({
       id: 'fi-run', type: 'activity',
@@ -181,6 +183,34 @@ describe('GET /api/feed — item shape', () => {
     const { items } = await (await get()).json();
     expect(verdictViewers).toEqual([{ athleteId: MATE, isStaff: false }]);
     expect(items[0].activity.planVerdict).toEqual({ score: 92 });
+  });
+
+  it('planVerdict carries plannedKm + plannedType, and the body fits the iOS contract (Q30 native short-run cap)', async () => {
+    session = member({ athleteId: MATE });
+    const verdict = {
+      activityId: 'act-1', status: 'graded', score: 64, direction: 'too_slow', workoutName: 'ריצה ארוכה',
+      plannedKm: 22, plannedType: 'long_run',
+    };
+    verdicts = new Map([['act-1', verdict]]);
+    feedRows = [ROW()];
+    const body = await (await get()).json();
+    expect(body.items[0].activity.planVerdict).toEqual(verdict);
+    expectIosContract('feed', body);
+    // Null is a valid answer for both (a timed session, an unclassifiable one).
+    verdicts = new Map([['act-1', { ...verdict, plannedKm: null, plannedType: null }]]);
+    expectIosContract('feed', await (await get()).json());
+  });
+
+  it('the iOS contract rejects a planVerdict without plannedKm/plannedType or with an unknown type', async () => {
+    const { validate } = await import('@/lib/contracts/json-schema');
+    const { IOS_CONTRACT } = await import('./helpers/ios-contract');
+    const schema = IOS_CONTRACT.$defs.FeedActivity.properties!.planVerdict;
+    const ok = { activityId: 'a', status: 'graded', score: 90, direction: 'on_target', workoutName: null, plannedKm: 10, plannedType: 'easy' };
+    expect(validate(schema, ok, IOS_CONTRACT.$defs)).toEqual([]);
+    expect(validate(schema, null, IOS_CONTRACT.$defs)).toEqual([]);
+    const { plannedKm: _km, ...noKm } = ok;
+    expect(validate(schema, noKm, IOS_CONTRACT.$defs)).not.toEqual([]);
+    expect(validate(schema, { ...ok, plannedType: 'jog' }, IOS_CONTRACT.$defs)).not.toEqual([]);
   });
 });
 
@@ -288,7 +318,7 @@ describe('POST /api/feed/like', () => {
     session = member({ athleteId: null, isStaff: true });
     const res = await post({ itemId: 'fi-run' });
     expect(res.status).toBe(403);
-    expect(await res.json()).toEqual({ error: 'This account has no athlete profile' });
+    expect(await res.json()).toEqual({ error: 'This account has no athlete profile', code: 'forbidden' });
   });
   it('missing itemId → 400 { error: "itemId required" }; unknown/deleted item → 404', async () => {
     session = member();
@@ -305,6 +335,7 @@ describe('POST /api/feed/like', () => {
     answer = likeDb(false);
     const res = await post({ itemId: 'fi-run' });
     expect(res.status).toBe(200);
+    expectIosContract('feed.like', await res.clone().json());
     expect(await res.json()).toEqual({
       liked: true, likeCount: 3,
       likePreview: [{ athleteId: ME, name: 'אני', avatarUrl: null }, { athleteId: MATE, name: 'חבר', avatarUrl: null }],
