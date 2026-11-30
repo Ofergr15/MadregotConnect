@@ -413,3 +413,20 @@ export async function liveBoard(db: Db, eventId: string, viewerId: string | null
     // to results from windowEnd instead of hard-coding the start. null before 320 is applied or when unset.
     startAt: (cfg as { race_start_at?: string | null } | null)?.race_start_at ?? null };
 }
+
+/**
+ * Task 302: a board served from a cache was built before the latest opt-outs could reach it. Drop
+ * every opted-out runner from it (absent, not masked) — except the viewer's own row, as liveBoard does.
+ */
+export function withoutOptedOut<B extends { runners: Array<{ athleteId: string }> }>(board: B, optedOut: Iterable<string>, viewerId: string | null): B {
+  const hidden = new Set(optedOut);
+  if (!hidden.size) return board;
+  return { ...board, runners: board.runners.filter((r) => !hidden.has(r.athleteId) || r.athleteId === viewerId) };
+}
+
+/** Ids of this event's opted-out runners right now (one narrow read; the cached-board recheck). */
+export async function optedOutIds(db: Db, eventId: string): Promise<string[]> {
+  const { data, error } = await db.from('race_entries').select('athlete_id').eq('event_id', eventId).eq('live_opt_out', true);
+  if (error) throw new Error(`race_entries: ${error.message}`);
+  return (data || []).map((r: any) => String(r.athlete_id));
+}

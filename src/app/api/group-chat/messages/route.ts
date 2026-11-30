@@ -6,6 +6,7 @@ import { resolveVerifiedCaller, type VerifiedCaller } from '@/lib/auth/self-or-s
 import { getStreamServerClient, CHANNEL_TYPE } from '@/lib/stream/server';
 import { notifyAthlete } from '@/lib/push';
 import { groupChatMentionCopy, groupChatMessageCopy } from '@/lib/notifications/copy';
+import { recipientsWhoBlocked } from '@/lib/moderation/blocks';
 import { ensureGroupChannel, groupChannelId, groupChatMembers } from '@/lib/group-chat/server';
 import { chatExclusions } from '@/lib/group-chat/mutes';
 import {
@@ -106,13 +107,18 @@ export async function POST(request: Request) {
     // Muted members get no push: an endless (b27, #305) or a still-running timed mute (task 220), both
     // in `muted` from the gate (one read of group_chat_mutes, fails open: a broken read pushes everyone).
     // @mentions: a mentioned member of THIS group gets the mention push instead of the plain one; a mute still wins.
+    // Task 156: a tagged member who blocked the author gets neither push (fails open like the mute read).
     const routes = routeGroupPush(members, caller.athleteId, muted, mentionedIds(text, members));
+    const blockers = routes.mention.length ? await recipientsWhoBlocked(db, caller.athleteId, routes.mention) : new Set<string>();
     const shown = mentionDisplayText(text);
     const sends = [
-      ...routes.mention.map((rid) => ({ rid, kind: 'group_chat_mention', copyOf: groupChatMentionCopy })),
-      ...routes.message.map((rid) => ({ rid, kind: 'group_chat_message', copyOf: groupChatMessageCopy })),
+      ...routes.mention.filter((rid) => !blockers.has(rid)).map((rid) => ({
+        // Its own banner: a tag must not be replaced by the next message in the burst.
+        rid, kind: 'group_chat_mention', copyOf: groupChatMentionCopy, tag: `${groupChatTag(groupId)}-mention-${rid}`,
+      })),
+      ...routes.message.map((rid) => ({ rid, kind: 'group_chat_message', copyOf: groupChatMessageCopy, tag: groupChatTag(groupId) })),
     ];
-    await Promise.all(sends.map(async ({ rid, kind, copyOf }) => {
+    await Promise.all(sends.map(async ({ rid, kind, copyOf, tag }) => {
       try {
         await notifyAthlete({
           athleteId: rid,
@@ -120,7 +126,7 @@ export async function POST(request: Request) {
           actorAthleteId: caller.athleteId,
           copy: (locale) => copyOf(locale, { name: author?.name ?? null, group: group?.name || '', text: shown }),
           url: groupChatUrl(groupId),
-          tag: groupChatTag(groupId),
+          tag,
           category: 'teammates',
         });
       } catch (e) {

@@ -4,6 +4,7 @@ import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { testAccountIds, hiddenTestAccountsFor } from '@/lib/athletes/test-accounts';
 import { israelToday } from '@/lib/utils';
 import { readResults, readSuggestions } from '@/lib/champions/server';
+import { leaderboardOptOutIds } from '@/lib/records/opt-out';
 import { CHAMP_DISTANCES, board, type ChampScope, type ChampSex } from '@/lib/champions/table';
 
 export const dynamic = 'force-dynamic';
@@ -20,7 +21,9 @@ export async function GET(request: Request) {
   const { ready, rows: allRows } = await readResults(db);
   // Test accounts (migration 201) stay off the boards for other members; staff keep them.
   const hiddenTest = hiddenTestAccountsFor(await testAccountIds(db), caller);
-  const rows = allRows.filter((r) => !hiddenTest.has(r.athleteId));
+  // Opted out of the boards (migration 195): off the champions too, except to themselves (task 213).
+  const optedOut = await leaderboardOptOutIds(db, [...new Set(allRows.map((r) => r.athleteId))]);
+  const rows = allRows.filter((r) => !hiddenTest.has(r.athleteId) && (!optedOut.has(r.athleteId) || r.athleteId === caller.athleteId));
   const today = israelToday();
   const boards: Record<string, ReturnType<typeof board>> = {};
   for (const distance of CHAMP_DISTANCES)
