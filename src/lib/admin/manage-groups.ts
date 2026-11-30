@@ -4,9 +4,17 @@
  * at most. Every href is an existing screen; nothing here is a copy of one.
  */
 export interface ManageItem { label: string; sub?: string; href: string; also?: string }
-export interface ManageGroup { key: 'club' | 'notify' | 'access'; title: string; items: ManageItem[] }
+export interface ManageGroup { key: 'staff' | 'club' | 'notify' | 'access'; title: string; items: ManageItem[] }
 
 export const MANAGE_GROUPS: ManageGroup[] = [
+  // כלי צוות (round 9, tasks 250–255): the coaching screens under /dashboard/staff/*, one
+  // row each. First, because it is the daily work; every screen's API still gates itself.
+  {
+    key: 'staff', title: 'כלי צוות',
+    items: [
+      { label: 'נוכחות לפי יום', sub: 'מי עשה צ׳ק־אין, ואישור בלחיצה', href: '/dashboard/staff/attendance-day', also: 'נוכחות צק אין הגיע אימון' },
+    ],
+  },
   {
     key: 'club', title: 'המועדון',
     items: [
