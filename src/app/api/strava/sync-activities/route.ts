@@ -37,6 +37,7 @@ import { hasCrossSourceDuplicate } from '@/lib/activity-dedup';
 import { requireCallerForAthlete, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { looksLikeAuthFailure, markProviderAuthFailed, markProviderSynced } from '@/lib/providers/health';
 import { fillMissingProfileFields, stravaProfileFields } from '@/lib/providers/profile';
+import { readJsonObject } from '@/lib/api/parse-body';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
@@ -53,10 +54,8 @@ export const maxDuration = 300;
  * webhook, because the green 200 is what hides it.
  */
 export async function POST(request: Request) {
-  const { athleteId } = await request
-    .clone()
-    .json()
-    .catch(() => ({} as { athleteId?: string }));
+  // readJsonObject: a body of `null` used to destructure into a TypeError — a 500.
+  const { athleteId } = (await readJsonObject(request.clone())) as { athleteId?: string };
   const { denied } = await requireCallerForAthlete(request, athleteId);
   if (denied) return denied;
   return runStravaSyncRequest(request);
