@@ -24,7 +24,8 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { liveBoard, type BoardRunner } from './server';
-import { phoneEtaSec, raceWindowOpen } from './phone';
+import { raceWindowOpen } from './phone';
+import { estimatedMetres, measuredEtaSec, readRacePositions } from './gap-fill';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = SupabaseClient<any, any, any>;
@@ -33,7 +34,7 @@ export const SNAPSHOT_TTL_MS = 5_000;
 export const SPECTATOR_CACHE_CONTROL = 'private, max-age=5';
 
 type Board = Awaited<ReturnType<typeof liveBoard>>;
-interface PositionRow { athlete_id: string; lat: number; lon: number; distance_m: number; elapsed_sec: number | null; at: string }
+type PositionRow = Awaited<ReturnType<typeof readRacePositions>>[number];
 export interface Snapshot {
   builtAt: number;
   board: Board;
@@ -59,12 +60,13 @@ async function build(db: Db, eventId: string, nowMs: number): Promise<Snapshot> 
   // Each query is started inside an async thunk, so a client that throws synchronously (a dropped
   // connection) rejects that one promise and Promise.all still owns every sibling — no sibling
   // (e.g. liveBoard's) is left as an unhandled rejection.
-  const [board, { data: entries }, { data: viewers }, { data: cfg }, { data: pos }] = await Promise.all([
+  const [board, { data: entries }, { data: viewers }, { data: cfg }, pos] = await Promise.all([
     (async () => liveBoard(db, eventId, null, nowMs))(),
     (async () => db.from('race_entries').select('athlete_id').eq('event_id', eventId))(),
     (async () => db.from('race_map_viewers').select('athlete_id').eq('event_id', eventId))(),
     (async () => db.from('race_live_config').select('active, poll_from, poll_to').eq('event_id', eventId).maybeSingle())(),
-    (async () => db.from('race_positions').select('athlete_id, lat, lon, distance_m, elapsed_sec, at').eq('event_id', eventId))(),
+    // The same read as liveBoard (gap-fill columns when 365/384 are applied), so a fan's position matches a runner's view.
+    (async () => readRacePositions(db, eventId))(),
   ]);
   return {
     builtAt: nowMs,
@@ -72,7 +74,7 @@ async function build(db: Db, eventId: string, nowMs: number): Promise<Snapshot> 
     entrantIds: new Set(((entries || []) as Array<{ athlete_id: string }>).map((e) => String(e.athlete_id))),
     mapViewerIds: new Set(((viewers || []) as Array<{ athlete_id: string }>).map((v) => String(v.athlete_id))),
     window: cfg ? { active: !!cfg.active, poll_from: cfg.poll_from ?? null, poll_to: cfg.poll_to ?? null } : null,
-    positions: (pos || []) as PositionRow[],
+    positions: pos,
   };
 }
 
@@ -100,7 +102,7 @@ export function projectForSpectator(snap: Snapshot, viewerId: string | null, now
       ...r,
       isSelf: false,
       liveTrack: null,
-      position: pr ? { lat: pr.lat, lon: pr.lon, distanceM: pr.distance_m, elapsedSec: pr.elapsed_sec ?? null, etaSec: phoneEtaSec(pr.distance_m, pr.elapsed_sec ?? 0), at: pr.at } : null,
+      position: pr ? { lat: pr.lat, lon: pr.lon, distanceM: pr.distance_m, elapsedSec: pr.elapsed_sec ?? null, etaSec: measuredEtaSec(pr), estimatedM: estimatedMetres(pr), at: pr.at } : null,
     };
   });
   return { ...snap.board, runners, mapOptIn: mapOn };

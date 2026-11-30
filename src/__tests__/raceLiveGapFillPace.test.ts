@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb, uid } from './helpers/memory-db';
 import { estimatedMetres, measuredEtaSec, measuredPart } from '@/lib/race-live/gap-fill';
 import { phoneEtaSec } from '@/lib/race-live/phone';
+import { resetSpectatorCache } from '@/lib/race-live/spectator';
 
 /**
  * Task 259 (on #320): an estimated offline segment is FLAGGED on the board (position.estimatedM)
@@ -52,7 +53,7 @@ function seed(gapColumns = true) {
     schema: {
       race_live_config: ['event_id', 'source', 'active', 'last_polled_at', 'poll_from', 'poll_to'],
       race_entries: ['event_id', 'athlete_id', 'bib', 'live_opt_out', 'goal_sec', 'livetrack_url', 'livetrack_state'],
-      race_splits: ['event_id', 'athlete_id', 'point', 'elapsed_sec', 'source'],
+      race_splits: ['event_id', 'athlete_id', 'point', 'elapsed_sec', 'source', 'recorded_at'],
       race_positions: gapColumns ? [...pos, 'gap_fill_m', 'gap_fill_sec'] : pos,
       race_map_viewers: ['event_id', 'athlete_id'],
       athletes: ['id', 'name', 'avatar_url'],
@@ -83,7 +84,7 @@ async function race() {
 }
 
 describe('board with an estimated segment', () => {
-  beforeEach(() => { seed(); vi.useFakeTimers(); vi.unstubAllEnvs(); });
+  beforeEach(() => { seed(); resetSpectatorCache(); vi.useFakeTimers(); vi.unstubAllEnvs(); });
 
   it('flag on: the restarted runner is flagged with the estimated metres, and the ETA ignores them', async () => {
     vi.stubEnv('RACE_LIVE_GAP_FILL', '1');
