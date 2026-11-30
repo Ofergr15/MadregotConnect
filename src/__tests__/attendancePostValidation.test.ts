@@ -62,7 +62,7 @@ describe('POST /api/attendance validation (Q30-5)', () => {
     const res = await post(base);
     expect(res.status).toBe(500);
     const body = await res.json();
-    expect(body).toEqual({ error: 'Internal error' });
+    expect(body).toEqual({ error: 'Internal error', code: 'internal' });
     expect(JSON.stringify(body)).not.toContain('secret_idx');
     expect(err).toHaveBeenCalled();
     err.mockRestore();
