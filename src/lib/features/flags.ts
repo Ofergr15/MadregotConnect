@@ -255,6 +255,9 @@ export const FEATURES = {
    *  instead of Sun–Sat. Club scope; off = unchanged. */
   club_numbers_activity_week: { label: 'מדרגות במספרים: שבוע שני–ראשון', defaultEnabled: false },
   native_mgmt_users: { label: 'משתמשים (אפליקציה)', defaultEnabled: false },
+  /** Round 17: Settings → "דיווח על תקלה" — a sheet (type, screen, text, optional screenshot) over POST /api/feedback,
+   *  queued on the phone while offline and deduped by client_id. Off = no row. */
+  native_bug_report: { label: 'דיווח על תקלה מההגדרות (אפליקציה)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;
