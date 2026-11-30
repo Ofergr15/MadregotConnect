@@ -23,6 +23,10 @@ Open owner questions from the unattended night runs. Each has the safe default t
 - **Serve the spec from the app (a docs page behind staff auth), or keep it a file in the repo?** Default shipped: a file in the repo (`docs/openapi.json` + `docs/openapi.md`), no route and no public page. A public copy would hand out a map of every member route. If you want it in the app, a staff-only `/dashboard/api-docs` page that reads the file is a small follow-up.
 - **Include staff routes?** Default: no (142 staff + 15 cron/dev routes are left out, counted in `x-excluded`). They are all in `docs/api-routes.md`.
 
+## Task 166 — One retry/backoff helper
+
+- **Should Garmin calls retry?** Default shipped: no (1 attempt). Garmin SSO locks accounts that log in too often and #230 already backs off a refused credential; a GET-only retry for activity downloads can be switched on in `RETRY_POLICY.garmin` later.
+- **Retry pushes on a timeout?** Default: no — a timed-out push may already be on the phone, and a duplicate notification is worse than a missed retry. Pushes retry only on refused connections, 429 and 503.
 ## Task 149 — Valencia schedule in Israel and Spain time
 
 - **Where do the departures live, and should events carry an explicit time zone?** The server has no departure-specific data: the Wed/Thu/Fri 2–4.12 departures are whatever events (or event blocks) the staff authored, so the tests use fixture events at Ben Gurion. Shipped: every event in `GET /api/events` and `GET /api/events/{id}` gets an additive `schedule` (UTC `starts_at` + the wall clock at the venue and in Israel), the zone read from the venue's coordinates (Israel / Spain) and otherwise Israel. Default: no migration, no `time_zone` column — if a future trip is outside Israel/Spain, add `events.time_zone` (the code already honours it when present). Also: if the departures are inside a `schedule`/`travel_lodging` block rather than their own events, their times are not converted — tell me the block's config shape and I'll cover it.
