@@ -109,7 +109,7 @@ export async function askApproval(opts: { round: PodiumRound; athleteId: string;
     actorAthleteId: opts.athleteId,
     copy: () => ({
       title: `💳 ${opts.name} מעל התקציב בפודיום`,
-      body: `${shekel(opts.total)} מתוך ${shekel(opts.round.budget)}. ההפרש ${shekel(opts.total - opts.round.budget)} על חשבון הרץ. צריך לאשר.`,
+      body: `${shekel(opts.total)} מתוך ${shekel(opts.round.budget)}. ההפרש ${shekel(opts.total - opts.round.budget)} עליו/ה. צריך לאשר.`,
     }),
   });
 }
