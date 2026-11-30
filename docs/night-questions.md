@@ -22,6 +22,13 @@ Open owner questions from the unattended night runs. Each has the safe default t
 
 - **Turn the purge on, and are the windows right?** Default shipped: the daily job is a **dry run** (counts only) until `RETENTION_PURGE=on` is set in Vercel. Windows: notifications 400 d (sent/cancelled, never ledger or recurring), push deliveries 90 d, client events 90 d, email log 365 d (bounces/complaints kept), race positions 2 d, login codes/handoffs 7 d after expiry. Chat is not purged (no approved policy).
 
+## Task 149 — Valencia schedule in Israel and Spain time
+
+- **Where do the departures live, and should events carry an explicit time zone?** The server has no departure-specific data: the Wed/Thu/Fri 2–4.12 departures are whatever events (or event blocks) the staff authored, so the tests use fixture events at Ben Gurion. Shipped: every event in `GET /api/events` and `GET /api/events/{id}` gets an additive `schedule` (UTC `starts_at` + the wall clock at the venue and in Israel), the zone read from the venue's coordinates (Israel / Spain) and otherwise Israel. Default: no migration, no `time_zone` column — if a future trip is outside Israel/Spain, add `events.time_zone` (the code already honours it when present). Also: if the departures are inside a `schedule`/`travel_lodging` block rather than their own events, their times are not converted — tell me the block's config shape and I'll cover it.
+## Task 156 — @mentions in comments and group chat
+
+- **Should a mention reach a coach whose `teammates` category is at its staff default (off)?** Default shipped: no — a mention is kind `mention` → category `teammates`, so a coach who never turned teammates on is not pushed (the inbox row is still written). Say if mentions should bypass the staff-quiet default.
+- **Group chat text now carries the feed's `@[Name](id)` token when the composer inserts one.** The web/native chat bubble must render it as @Name (`renderMentionSegments`). Default: server only; no client change in this PR.
 ## Task 204 — seed: race-live in progress
 
 - **Wire `buildRaceLiveScenario` into `scripts/seed-dev.mts` once #233/#263 merge (runners = the seed club's first 8, viewers = 3 others, anchor = the seed's anchor date at 10:25Z)?** Default shipped: the pure builder and its tests only. `scripts/seed-dev.mts` does not exist on main yet, and editing it here would conflict with #233/#263. The access-groups scenario is not built: its tables come from #245, which is unmerged.
@@ -33,6 +40,15 @@ Open owner questions from the unattended night runs. Each has the safe default t
 ## Task 146 — race-day dry run
 
 - **A phone that restarts mid-race loses the distance run while it was off (≈ 700 m for 3 min).** Should the server fill the gap (e.g. estimate from the last pace × offline time, or snap to the next official split), or keep showing only what was measured? Default shipped: nothing changes in the server — the dry run just measures and documents it (docs/race-day-dryrun.md). The board's official splits are unaffected.
+
+## Task 157 — Kudos counts consistent between feed, run detail and notifications
+
+- **`GET /api/activities/[id]/kudos` has no verified viewer (the service worker calls it), so it answers as a non-staff member: a test account's kudos is hidden from everyone but that account.** Staff see those kudos on the feed card but not here. Default shipped: the member view. Gating the route on a session would change who can call it, so that is left for a decision.
+
+## Task 213 — names next to a choice/vote/answer: sweep
+
+- **Pack breakdowns still name an opted-out runner.** `/api/groups/leaderboard` → `groupLeaderboards` (the pack card's per-person km, summed for the pack total and matched by member id on the pack page) still lists people with `leaderboard_opt_out`; the flat club rankings no longer do. Should the opt-out hide them inside their own pack too? Default shipped: no — the pack card needs them for its total, and the pack sees each other at practice anyway.
+- **Event registrations (`/api/events/[id]/registrations`, any member) and the practice lineup (`/api/attendance/lineup`, yes-answers only) name people next to their answer, with no opt-out column.** Want a "don't show me in who's coming" switch? Default shipped: no change (no such flag exists).
 
 ## Task 147 — race-live viewer stale fallbacks
 
