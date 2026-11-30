@@ -253,11 +253,13 @@ describe('feed projection — payload.hiddenFields', () => {
             score: 72,
             direction: 'too_slow' as const,
             workoutName: '6x400',
+            plannedKm: 6.4,
+            plannedType: 'intervals' as const,
           }]]),
         },
       ).activity!;
 
-    expect(withVerdict([])?.planVerdict).toMatchObject({ score: 72, workoutName: '6x400' });
+    expect(withVerdict([])?.planVerdict).toMatchObject({ score: 72, workoutName: '6x400', plannedKm: 6.4, plannedType: 'intervals' });
     expect(withVerdict(['pace']).planVerdict).toBeNull();
   });
 

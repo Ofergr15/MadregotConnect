@@ -14,7 +14,8 @@ import { checkShoeAlert } from '@/lib/shoes';
 import { notifyMainWorkoutFeedback } from '@/lib/post-workout';
 import { matchAthleteActivities } from '@/lib/plans/match-athlete-activities';
 import { dedupeSameSourceBatch, findCrossSourceDuplicate, twinVerdict, upgradePatch } from '@/lib/activity-dedup';
-import { mapActivityDetail } from '@/lib/garmin/activity-detail';
+import { mapActivityDetail, type ActivityListFallback } from '@/lib/garmin/activity-detail';
+import type { GarminAuth } from '@/lib/garmin/types';
 import { isMissingColumn, withoutColumns } from '@/lib/supabase/schema-drift';
 import { backfillGarminWorkoutIds } from '@/lib/garmin/workout-id-backfill';
 import { lapsWorthStoring, narrowLaps } from '@/lib/garmin/laps';
@@ -24,7 +25,32 @@ import { backfillActivityStreams } from '@/lib/garmin/stream-backfill';
 import { backfillGarminHistory } from '@/lib/garmin/history-backfill';
 import { requireCallerForAthlete, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { looksLikeAuthFailure, markProviderAuthFailed, markProviderSynced } from '@/lib/providers/health';
+import { isAuthFailing, shouldAttemptGarmin } from '@/lib/garmin/auth-backoff';
 import { fillMissingProfileFields, garminProfileFields } from '@/lib/providers/profile';
+
+/** The athletes columns the broadcast/single sync selects (cols is a runtime string, so no inference). */
+interface SyncAthleteRow {
+  id: string;
+  name: string;
+  garmin_auth: GarminAuth | string | null;
+  active_shoe_id?: string | null;
+  gender?: string | null;
+  birth_date?: string | null;
+}
+
+/** The debug probe reads the library client underneath GarminClient. */
+interface RawGarminProbe {
+  gc: { getActivities(start: number, limit: number): Promise<unknown> };
+}
+
+/** A GET row: athlete_activities columns plus the embedded athlete name. */
+type ActivityFeedRow = Record<string, unknown> & { athletes?: { name?: string | null } | null };
+type FeedRead = { data: ActivityFeedRow[] | null; error: { message: string } | null };
+
+/** A row built for the athlete_activities upsert; the notify loop reads these three back. */
+type ActivityInsertRow = Record<string, unknown> & { distance: number; start_time: string; duration: number };
+
+export const dynamic = 'force-dynamic';
 
 /**
  * Both handlers here walk rows making SERIAL Garmin requests, so neither fits the
@@ -128,7 +154,7 @@ export async function runSyncRequest(request: Request) {
     const budget = typeof budgetMs === 'number' && budgetMs > 0 ? Math.min(budgetMs, BROADCAST_BUDGET_MS) : BROADCAST_BUDGET_MS;
     const supabase = createServerClient();
 
-    // .returns<any[]>() — cols is a runtime string (not a literal), so Supabase
+    // .returns<SyncAthleteRow[]>() — cols is a runtime string (not a literal), so Supabase
     // can't infer a field-shaped row type from it; that would otherwise fall
     // back to a useless generic error type instead of the athletes row shape.
     //
@@ -148,12 +174,17 @@ export async function runSyncRequest(request: Request) {
         !athleteId && stalestFirst
           ? filtered.order('garmin_last_sync_at', { ascending: true, nullsFirst: true })
           : filtered;
-      return ordered.returns<any[]>();
+      return ordered.returns<SyncAthleteRow[]>();
     };
 
     // gender/birth_date ride along so the profile auto-fill below can tell whether
     // this athlete still needs asking, without a second query per athlete.
-    let { data: athletes, error: athError } = await buildAthleteQuery('id, name, garmin_auth, active_shoe_id, gender, birth_date');
+    // garmin_auth_failed_at / garmin_last_sync_at feed the auth backoff (task 94); without them
+    // (101 not applied) every athlete is simply attempted, as before — the shoe column stays.
+    let { data: athletes, error: athError } = await buildAthleteQuery('id, name, garmin_auth, active_shoe_id, gender, birth_date, garmin_auth_failed_at, garmin_last_sync_at');
+    if (athError?.code === '42703') {
+      ({ data: athletes, error: athError } = await buildAthleteQuery('id, name, garmin_auth, active_shoe_id, gender, birth_date'));
+    }
     if (athError?.code === '42703') {
       // active_shoe_id or garmin_last_sync_at not migrated yet — degrade to the
       // pre-shoes shape, unordered, rather than failing sync for every athlete
@@ -168,7 +199,12 @@ export async function runSyncRequest(request: Request) {
     let totalSynced = 0;
     const results: Array<{ athleteId: string; name: string; synced: number; strength?: { inserted: number; upgraded: number; setsFetched: number }; upgradedFromStrava?: number; sameDeviceDupes?: number; profileFilled?: string[]; error?: string }> = [];
     const skipped: string[] = [];
+    const backedOff: string[] = [];
     const startedAt = Date.now();
+    // Task 94: refuse-streak markers, so a repeat failure keeps the FIRST failure time.
+    type AuthMarks = { id: string; garmin_auth_failed_at?: string | null; garmin_last_sync_at?: string | null };
+    const failing = (a: AuthMarks) => isAuthFailing(a.garmin_auth_failed_at, a.garmin_last_sync_at);
+    const markFailed = (a: AuthMarks) => (failing(a) ? Promise.resolve() : markProviderAuthFailed(supabase, a.id, 'garmin'));
 
     for (const athlete of athletes) {
       if (!athlete.garmin_auth) continue;
@@ -180,9 +216,15 @@ export async function runSyncRequest(request: Request) {
         skipped.push(athlete.name);
         continue;
       }
+      // Task 94: a credential Garmin keeps refusing is retried on a backoff, not every tick.
+      // A member's own sync (athleteId) always tries.
+      if (!athleteId && !shouldAttemptGarmin(athlete, Date.now())) {
+        backedOff.push(athlete.id);
+        continue;
+      }
 
       try {
-        const client = new GarminClient(athlete.garmin_auth as any);
+        const client = new GarminClient(athlete.garmin_auth);
         let activities;
         try {
           activities = await withTimeout(client.getActivities(0, 100), GARMIN_CALL_TIMEOUT_MS, 'Garmin activity list');
@@ -190,7 +232,7 @@ export async function runSyncRequest(request: Request) {
           // A rejected credential is the one failure the athlete has to act on, and
           // until now it was indistinguishable from a Garmin blip: both landed in
           // `results` and the profile screen went on saying "Connected" either way.
-          if (looksLikeAuthFailure(fetchErr)) await markProviderAuthFailed(supabase, athlete.id, 'garmin');
+          if (looksLikeAuthFailure(fetchErr)) await markFailed(athlete);
           results.push({ athleteId: athlete.id, name: athlete.name, synced: 0, error: `Fetch failed: ${fetchErr.message}` });
           continue;
         }
@@ -324,7 +366,7 @@ export async function runSyncRequest(request: Request) {
         let upgradedFromStrava = 0;
 
         if (newActivities.length + upgrades.length > 0) {
-          const rows: Record<string, any>[] = [];
+          const rows: ActivityInsertRow[] = [];
           // Traces are collected here and written after the upsert: activity_streams
           // is keyed by athlete_activities.id, which only exists once the row does.
           const traces: Array<{
@@ -347,7 +389,7 @@ export async function runSyncRequest(request: Request) {
             //    also cost the polyline.
             // getActivityGpsPoints already returns [] for a genuinely GPS-less
             // activity (treadmill) or any error, so it's safe to always ask.
-            let detail: any = null;
+            let detail: Record<string, unknown> | null = null;
             try {
               detail = await client.getActivityFull(a.activityId);
             } catch { /* the list row + polyline still carry most of it */ }
@@ -425,14 +467,14 @@ export async function runSyncRequest(request: Request) {
           // snapshot; a plain insert would throw a unique_violation on the
           // second one and fail this whole batch, unlike Strava's per-
           // activity upsert, which already guards exactly this race.
-          const upsertActivities = (payload: Record<string, any>[]) =>
+          const upsertActivities = (payload: Record<string, unknown>[]) =>
             supabase
               .from('athlete_activities')
               .upsert(payload, { onConflict: 'athlete_id,garmin_activity_id', ignoreDuplicates: true })
               .select('id, garmin_activity_id');
 
           const upgradeRows = rows.slice(newActivities.length);
-          let payload: Record<string, any>[] = rows.slice(0, newActivities.length);
+          let payload: Record<string, unknown>[] = rows.slice(0, newActivities.length);
           // An empty upsert is a wasted round trip at best, so a batch of nothing
           // but upgrades skips straight past it.
           let { data: insertedRows, error: insertError } = payload.length
@@ -460,7 +502,7 @@ export async function runSyncRequest(request: Request) {
               (failure.code === '23503' && !dropped.includes('shoe_id') ? 'shoe_id' : null);
             if (!drop) break;
             dropped.push(drop);
-            payload = withoutColumns(payload, [drop]) as Record<string, any>[];
+            payload = withoutColumns(payload, [drop]);
             ({ data: insertedRows, error: insertError } = await upsertActivities(payload));
           }
           if (insertError) throw insertError;
@@ -480,7 +522,7 @@ export async function runSyncRequest(request: Request) {
           const upgradedIds: Array<{ garminActivityId: number; rowId: string }> = [];
           for (let i = 0; i < upgrades.length; i++) {
             const { rowId, activity } = upgrades[i];
-            let update: Record<string, any> = upgradePatch(upgradeRows[i]);
+            let update: Record<string, unknown> = upgradePatch(upgradeRows[i]);
             const droppedHere: string[] = [];
             let { error: upgradeError } = await supabase.from('athlete_activities').update(update).eq('id', rowId);
             while (upgradeError && droppedHere.length < optionalColumns.length) {
@@ -489,7 +531,7 @@ export async function runSyncRequest(request: Request) {
                 (upgradeError.code === '23503' && !droppedHere.includes('shoe_id') ? 'shoe_id' : null);
               if (!drop) break;
               droppedHere.push(drop);
-              update = withoutColumns([update], [drop])[0] as Record<string, any>;
+              update = withoutColumns([update], [drop])[0];
               ({ error: upgradeError } = await supabase.from('athlete_activities').update(update).eq('id', rowId));
             }
             if (upgradeError) {
@@ -652,14 +694,14 @@ export async function runSyncRequest(request: Request) {
           ...(filledProfile.length ? { profileFilled: filledProfile } : {}),
         });
       } catch (e: any) {
-        if (looksLikeAuthFailure(e)) await markProviderAuthFailed(supabase, athlete.id, 'garmin');
+        if (looksLikeAuthFailure(e)) await markFailed(athlete);
         results.push({ athleteId: athlete.id, name: athlete.name, synced: 0, error: e.message });
       }
     }
 
     // `skipped` only ever appears when the budget bit, so a non-empty value in the
     // cron log is the signal that the club has outgrown one tick.
-    return NextResponse.json({ synced: totalSynced, results, ...(skipped.length ? { skipped } : {}) });
+    return NextResponse.json({ synced: totalSynced, results, ...(skipped.length ? { skipped } : {}), ...(backedOff.length ? { backedOff: backedOff.length } : {}) });
   } catch (error: any) {
     console.error('Activity sync error:', error);
     return NextResponse.json({ error: error.message || 'Sync failed' }, { status: 500 });
@@ -837,17 +879,17 @@ export async function PATCH(request: Request) {
 
     const clientMap = new Map<string, GarminClient>();
     for (const ath of athletes) {
-      clientMap.set(ath.id, new GarminClient(ath.garmin_auth as any));
+      clientMap.set(ath.id, new GarminClient(ath.garmin_auth as GarminAuth | string));
     }
 
     // One activity-LIST fetch per athlete, indexed by activityId: the list row
     // is the fallback source mapActivityDetail needs when the detail response
     // comes back all-null, and it's a single request for up to 100 rows.
-    const listCache = new Map<string, Map<number, any>>();
+    const listCache = new Map<string, Map<number, ActivityListFallback>>();
     const listFor = async (athleteId: string, client: GarminClient) => {
       const cached = listCache.get(athleteId);
       if (cached) return cached;
-      let index = new Map<number, any>();
+      let index = new Map<number, ActivityListFallback>();
       try {
         const list = await client.getActivities(0, 100);
         index = new Map(list.map(a => [a.activityId, a]));
@@ -865,7 +907,7 @@ export async function PATCH(request: Request) {
       if (!client) continue;
 
       try {
-        let detail: any = null;
+        let detail: Record<string, unknown> | null = null;
         try {
           detail = await client.getActivityFull(act.garmin_activity_id);
         } catch { /* the list row + polyline still carry most of it */ }
@@ -878,7 +920,7 @@ export async function PATCH(request: Request) {
         // route came back — writing [] would clobber an existing polyline and
         // re-fire migration 047's trigger to null out route_preview.
         const { gps_points, has_polyline, ...scalars } = mapped;
-        const update: Record<string, any> = Object.fromEntries(
+        const update: Record<string, unknown> = Object.fromEntries(
           Object.entries(scalars).filter(([, v]) => v != null),
         );
         if (has_polyline) {
@@ -950,8 +992,9 @@ export async function PUT(request: Request) {
       return NextResponse.json({ error: 'No athletes' }, { status: 404 });
     }
 
-    const client = new GarminClient(athletes[0].garmin_auth as any);
-    const raw = await (client as any).gc.getActivities(0, 2) as any[];
+    const client = new GarminClient(athletes[0].garmin_auth as GarminAuth | string);
+    // The raw library call, on purpose: this probe exists to show every key Garmin sends.
+    const raw = await (client as unknown as RawGarminProbe).gc.getActivities(0, 2) as Array<Record<string, unknown>>;
     const sample = raw[0];
     const keys = Object.keys(sample || {});
     const relevant = {
@@ -1015,17 +1058,17 @@ export async function GET(request: Request) {
 
     // Prefer selecting gps_points; fall back gracefully if the column hasn't
     // been added yet (migration 018 not yet run) so the feed never 500s.
-    let activities: any[] | null = null;
-    let error: any = null;
-    ({ data: activities, error } = await runQuery(`${baseCols}, gps_points`));
+    let activities: ActivityFeedRow[] | null = null;
+    let error: { message: string } | null = null;
+    ({ data: activities, error } = (await runQuery(`${baseCols}, gps_points`)) as unknown as FeedRead);
 
     if (error) {
-      ({ data: activities, error } = await runQuery(baseCols));
+      ({ data: activities, error } = (await runQuery(baseCols)) as unknown as FeedRead);
     }
 
     if (error) throw error;
 
-    const enriched = (activities || []).map((a: any) => ({
+    const enriched = (activities || []).map((a) => ({
       ...a,
       athlete_name: a.athletes?.name || 'Unknown',
       athletes: undefined,

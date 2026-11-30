@@ -12,12 +12,12 @@ import {
 import { notifyPlanSaved } from '@/lib/academy/loop-notify';
 import type { CopyWeekResponse } from '@/lib/academy/coach-tools-payload';
 import { markBandPriced, resolveThreshold, type PaceBasis } from '@/lib/academy/day-send';
+import { isCalendarDate } from '@/lib/calendar-date';
 
 export const dynamic = 'force-dynamic';
 // Up to 4 weeks × a handful of trainees, each week a Garmin round trip.
 export const maxDuration = 300;
 
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
  * Copying a week (mockup phones 4 and 5): "מהשבוע של מתאמן: להעתיק".
@@ -47,7 +47,7 @@ export async function GET(request: Request) {
 
     const supabase = createServerClient();
     const today = israelToday();
-    const sourceWeek = planWeekStartOf(DATE.test(asked) ? asked : today);
+    const sourceWeek = planWeekStartOf(isCalendarDate(asked) ? asked : today);
     const weeks = targetWeeks(sourceWeek, 4);
     const visible = await visibleTraineeIds(caller);
     const roster = visible === null ? await allAcademyTraineeIds(supabase) : [...visible];
@@ -102,7 +102,7 @@ export async function POST(request: Request) {
     const body = await request.json().catch(() => ({}));
     if (body?.fromClub === true) return await copyClubWeek(request, body);
     const sourceId = typeof body?.sourceAthleteId === 'string' ? body.sourceAthleteId.trim() : '';
-    const sourceWeek = typeof body?.sourceWeek === 'string' && DATE.test(body.sourceWeek) ? planWeekStartOf(body.sourceWeek) : '';
+    const sourceWeek = typeof body?.sourceWeek === 'string' && isCalendarDate(body.sourceWeek) ? planWeekStartOf(body.sourceWeek) : '';
     const n = Math.max(1, Math.min(4, Number(body?.weeks) || 1));
     const mode = body?.mode as Progression;
     const send = body?.send !== false;
@@ -197,7 +197,7 @@ export async function POST(request: Request) {
  */
 async function copyClubWeek(request: Request, body: { athleteId?: unknown; weekStart?: unknown; send?: unknown }) {
   const athleteId = typeof body.athleteId === 'string' ? body.athleteId.trim() : '';
-  const weekStart = typeof body.weekStart === 'string' && DATE.test(body.weekStart) ? planWeekStartOf(body.weekStart) : '';
+  const weekStart = typeof body.weekStart === 'string' && isCalendarDate(body.weekStart) ? planWeekStartOf(body.weekStart) : '';
   if (!athleteId || !weekStart) return NextResponse.json({ error: 'athleteId and weekStart are required' }, { status: 400 });
   const { denied, caller } = await requireTraineeAccess(request, athleteId);
   if (denied) return denied;

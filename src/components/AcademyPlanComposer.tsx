@@ -716,7 +716,7 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
                         coach knows things this table does not. */}
                     {clash && (
                       <div className="text-xs text-band-3-ink mt-0.5 truncate">
-                        {clash.length === 1 ? `${clash[0]} לא מתאמן/ת ביום זה` : `לא מתאמנים ביום זה: ${clash.join(', ')}`}
+                        {clash.length === 1 ? `${clash[0]}: אין אימון ביום זה` : `לא מתאמנים ביום זה: ${clash.join(', ')}`}
                       </div>
                     )}
                   </div>
@@ -863,7 +863,7 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
       {/* Push */}
       <div className="flex items-center justify-between gap-3">
         <span className="text-xs text-ink-400">
-          {filledDays.length === 1 ? 'אימון אחד' : `${filledDays.length} אימונים`} · {selected.length === 1 ? 'מתאמן/ת אחד' : `${selected.length} מתאמנים`}
+          {filledDays.length === 1 ? 'אימון אחד' : `${filledDays.length} אימונים`} · {selected.length === 1 ? 'מתאמן אחד' : `${selected.length} מתאמנים`}
         </span>
         {readOnly ? (
           // Viewing as this coach: the same button, greyed, and a tap says why.
@@ -1014,10 +1014,10 @@ function TraineePicker({
         {athletes.length > 8 && (
           <div className="flex items-center gap-2 bg-page border border-page rounded-xl px-3 h-11 mx-1">
             <Search className="h-4 w-4 text-ink-400 shrink-0" />
-            <input
+            <input aria-label="חיפוש מתאמנים"
               value={q}
               onChange={e => setQ(e.target.value)}
-              placeholder="חיפוש מתאמן/ת"
+              placeholder="חיפוש מתאמנים"
               className="flex-1 bg-transparent text-sm text-ink-700 placeholder:text-ink-400 focus:outline-none"
             />
           </div>
@@ -1132,7 +1132,7 @@ function GroupPlanPicker({
             {lane === null ? (
               <p className="flex items-start gap-2 text-xs text-band-3-ink leading-relaxed">
                 <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
-                אין דבוקה למתאמן/ת, ולכן אין ברירת מחדל — צריך לבחור קצב.
+                אין דבוקה משויכת, ולכן אין ברירת מחדל — צריך לבחור קצב.
               </p>
             ) : lane === suggested ? (
               <p className="text-xs text-accent-900 leading-relaxed">
@@ -1254,7 +1254,7 @@ function SourcePicker({
     {
       key: 'book', icon: <BookOpen className="h-4 w-4 text-brand-600" />,
       title: 'ספר האימונים',
-      note: 'הקצבים נגזרים מטסט הסף של כל מתאמן/ת בנפרד',
+      note: 'הקצבים נגזרים בנפרד מטסט הסף האישי',
       count: book, disabled: book === 0,
     },
     {
@@ -1344,7 +1344,7 @@ function BookPicker({
         {entries.length > 8 && (
           <div className="flex items-center gap-2 bg-page border border-page rounded-xl px-3 h-11 mx-1">
             <Search className="h-4 w-4 text-ink-400 shrink-0" />
-            <input
+            <input aria-label="חיפוש אימון"
               value={q}
               onChange={e => setQ(e.target.value)}
               placeholder="חיפוש אימון"
@@ -1384,8 +1384,8 @@ function BookPicker({
         ))}
 
         <p className="text-[11px] text-ink-400 leading-relaxed px-1 pt-1">
-          אימון מהספר לא מחזיק קצבים — הוא מחזיק אחוזים מהסף. הקצב נגזר בשליחה, לכל מתאמן/ת
-          מהטסט שלו/שלה, ולכן אותו אימון יוצא במספרים שונים לכל אחד.
+          אימון מהספר לא מחזיק קצבים — הוא מחזיק אחוזים מהסף. הקצב נגזר בשליחה, לכל אחד
+          מהטסט האישי, ולכן אותו אימון יוצא במספרים שונים לכל אחד.
         </p>
       </div>
     </Sheet>

@@ -5,6 +5,8 @@ import { assessWorkout, buildPlannedWorkout } from '@/lib/academy/adherence';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
 import { laneWorkouts, type Lane } from '@/lib/academy/group-lane';
 import { loadPackLanes } from '@/lib/groups/pack-history';
+import { pickPlanned, resolveRanLane, retargetToLane } from '@/lib/plan-execution/ran-lane';
+import { readRunMatches } from '@/lib/plan-execution/run-match';
 import { buildVerdict, toExecutionSummary, type ExecutionSummary } from '@/lib/plan-execution/verdict';
 import { resolveDominantPace } from '@/lib/plan-execution/dominant-pace';
 import { satelliteIds } from '@/lib/plan-execution/satellite';
@@ -16,6 +18,9 @@ import { gradePlanBlocks, traceFromLaps } from '@/lib/academy/execution';
 import { dominantWatchStep, gradeWatchSteps } from '@/lib/academy/watch-steps';
 import { normalizeStoredLaps } from '@/lib/garmin/laps';
 import type { ExecutedWorkout } from '@/lib/garmin/executed-workout';
+import type { ParsedWorkout } from '@/lib/ai/types';
+import { workoutDistanceMeters } from '@/lib/workout-distance';
+import { classifyWorkout, type WorkoutType } from '@/lib/plans/session-summary';
 
 type SupabaseServer = ReturnType<typeof createServerClient>;
 
@@ -58,7 +63,32 @@ type SupabaseServer = ReturnType<typeof createServerClient>;
  * session where the athlete covered the distance at entirely the wrong pace —
  * the one output this feature must never produce, on the app's landing page.
  */
-export type FeedPlanVerdict = ExecutionSummary;
+export type FeedPlanVerdict = ExecutionSummary & {
+  /**
+   * What the run was graded against, for a client that has no copy of the plan: the native feed
+   * card caps a short run's ring by the planned distance, and a run outside the week the app has
+   * saved (an older card, someone else's run for staff) has no plan on the device to read it from.
+   * Kilometres to one decimal, the lane's workout midpoint (`workoutDistanceMeters`); null when the
+   * workout has no distance to speak of (a timed session with no pace to estimate it).
+   */
+  plannedKm: number | null;
+  /** The planned workout's type as `classifyWorkout` names it; null if it can't be classified. */
+  plannedType: WorkoutType | null;
+};
+
+/** `plannedKm` / `plannedType` off the workout a run was graded against. Never throws. */
+export function plannedFacts(planned: ParsedWorkout): Pick<FeedPlanVerdict, 'plannedKm' | 'plannedType'> {
+  let plannedKm: number | null = null;
+  let plannedType: WorkoutType | null = null;
+  try {
+    const m = workoutDistanceMeters(planned);
+    plannedKm = Number.isFinite(m) && m > 0 ? Math.round(m / 100) / 10 : null;
+  } catch { /* no distance */ }
+  try {
+    plannedType = classifyWorkout(planned);
+  } catch { /* unclassifiable */ }
+  return { plannedKm, plannedType };
+}
 
 /** Who is looking — the ring is theirs, or they are staff. See `visibleRuns`. */
 export interface VerdictViewer {
@@ -150,7 +180,7 @@ export async function loadFeedPlanVerdicts(
     // workout's entire content, its per-rep paces, is unreadable, so `buildVerdict`
     // correctly refuses to score it and the card loses its ring. Nothing off them
     // reaches the client; only the five-field summary crosses the wire.
-    const [laneOn, indivRes, sharedRes, settings, executed] = await Promise.all([
+    const [laneOn, indivRes, sharedRes, settings, executed, runMatches, satellites] = await Promise.all([
       // The pack each runner was in ON the run's day, not today's (migration 145).
       loadPackLanes(supabase, athleteIds),
       supabase
@@ -165,6 +195,12 @@ export async function loadFeedPlanVerdicts(
         .order('created_at', { ascending: false }),
       loadAcademySettings(),
       executedWorkoutsFor(supabase, runs.map(r => r.id)),
+      // The plan slot each run was matched to (a session run a day or two early is
+      // graded against its own day) and any "I ran with pack N" the runner gave.
+      readRunMatches(supabase, runs.map(r => r.id)).catch(() => new Map()),
+      // Warm-ups and cool-downs saved on their own are part of a session, never a try at it.
+      // Depends only on the runs, so it rides in this batch instead of a round trip after it.
+      satelliteIds(supabase, runs).catch(() => new Set<string>()),
     ]);
     const { tolerances } = settings;
 
@@ -195,20 +231,34 @@ export async function loadFeedPlanVerdicts(
       return cached;
     };
 
-    // Warm-ups and cool-downs saved on their own are part of a session, never a try at it.
-    const satellites = await satelliteIds(supabase, runs).catch(() => new Set<string>());
     for (const row of runs) {
       if (satellites.has(row.id)) continue;
       const date = activityLocalDateStr(row.start_time);
       const weekStart = planWeekStartOf(date);
-      const lane = laneOn(row.athlete_id, date);
+      const assigned = laneOn(row.athlete_id, date) as Lane;
       // The athlete's own plan wins over the club-wide one, as everywhere else.
       const indiv = indivByKey.get(`${row.athlete_id}|${weekStart}`);
       const parsed = indiv ?? sharedByWeek.get(weekStart);
       if (!parsed) continue;
       const cacheKey = indiv ? `i:${row.athlete_id}:${weekStart}` : `s:${weekStart}`;
       const dayOfWeek = new Date(`${date}T12:00:00Z`).getUTCDay();
-      const planned = workoutsFor(parsed, cacheKey, lane).find(w => w.dayOfWeek === dayOfWeek);
+      const match = runMatches.get(row.id);
+      const plannedFor = (l: Lane) => pickPlanned(workoutsFor(parsed, cacheKey, l), dayOfWeek, match?.workoutKey);
+      const laps = normalizeStoredLaps(row.laps);
+      const workout = executed.get(row.id);
+      // The pack this run was run with (ran-lane.ts) — the same resolution the run
+      // detail makes, so the ring and the detail grade one lane.
+      const ran = resolveRanLane({
+        assigned,
+        override: match?.ranLane ?? null,
+        executed: workout,
+        trace: traceFromLaps(laps),
+        plannedFor,
+        paceSec: tolerances.paceSec,
+      });
+      const lane = plannedFor(ran.lane) ? ran.lane : assigned;
+      const laneSource = lane === ran.lane ? ran.source : 'assigned';
+      const planned = plannedFor(lane);
       if (!planned) continue;
 
       const graded = assessWorkout(
@@ -233,10 +283,8 @@ export async function loadFeedPlanVerdicts(
       // The watch's own account of which step each lap was comes first when it exists,
       // because it is evidence where the block search is inference. Both funnel through
       // the same "one dominant step" rule, so a run cannot pick up two verdicts.
-      const laps = normalizeStoredLaps(row.laps);
-      const workout = executed.get(row.id);
       const watched = workout
-        ? gradeWatchSteps(workout, laps, lane, tolerances.paceSec)
+        ? gradeWatchSteps(retargetToLane(workout, lane, plannedFor)!, laps, lane, tolerances.paceSec)
         : null;
       // Only searched for when the watch has no answer — locating a block on the
       // distance axis is the expensive half of this loop, and on a page of twenty runs
@@ -273,13 +321,15 @@ export async function loadFeedPlanVerdicts(
         workoutName: planned.name,
         paceScope,
         wholeRunPace: graded.pace.actual,
+        matchedLane: lane,
+        laneSource,
       });
       // Only a real score earns a place on the card. `ungraded` (reps unread) and
       // `unplanned` (no workout that day) are both honest answers, but a ring
       // reading "—" on a scrolling feed is noise; the run's own detail explains
       // which it was and why.
       if (verdict.status !== 'graded') continue;
-      out.set(row.id, toExecutionSummary(verdict));
+      out.set(row.id, { ...toExecutionSummary(verdict), ...plannedFacts(planned) });
     }
   } catch (err) {
     console.error('Feed plan verdicts failed (badge omitted):', err);

@@ -7,6 +7,8 @@
  * on the AI Coach's first Stream message.
  */
 import { after, NextResponse } from 'next/server';
+import { z } from 'zod';
+import { parseJsonBody } from '@/lib/api/parse-body';
 import { requireSession, authError } from '@/lib/auth-session';
 import { createServerClient } from '@/lib/supabase/server';
 import {
@@ -24,8 +26,12 @@ import { isUnresolvedPlan } from '@/lib/run-chat/activity-workout';
 import type { PlannedWorkout } from '@/lib/run-chat/mock-workout';
 import { ensureChatSeeded } from '@/lib/run-chat/seed-chat';
 import { ensureMatchedWorkout } from '@/lib/plans/matched-workout';
+import { internalErrorBody } from '@/lib/api-error';
+import { insertRunChatOnce } from '@/lib/run-chat/insert-once';
 
 export const dynamic = 'force-dynamic';
+
+const RunChatBody = z.looseObject({ activityId: z.string().optional() });
 export const maxDuration = 60;
 
 const maintainedChats = new Set<string>();
@@ -101,7 +107,9 @@ export async function POST(request: Request) {
   const { user } = auth;
 
   try {
-    const { activityId } = (await request.json()) as { activityId?: string };
+    const parsed = await parseJsonBody(request, RunChatBody);
+    if (!parsed.ok) return parsed.response;
+    const { activityId } = parsed.data;
     if (!activityId) return NextResponse.json({ error: 'activityId required' }, { status: 400 });
 
     const supabase = createServerClient();
@@ -283,19 +291,12 @@ export async function POST(request: Request) {
     let chat = existingChat;
 
     if (!chat) {
-      const { data: created, error: insertErr } = await supabase
-        .from('run_chats')
-        .insert({
-          activity_id: activityId,
-          athlete_id: activity.athlete_id,
-          coach_id: coachAthleteId,
-          stream_channel_id: `${CHANNEL_TYPE}:${chId}`,
-        })
-        .select('*')
-        .single();
-
-      if (insertErr) throw insertErr;
-      chat = created;
+      chat = await insertRunChatOnce<NonNullable<typeof existingChat>>(supabase, {
+        activity_id: activityId,
+        athlete_id: activity.athlete_id,
+        coach_id: coachAthleteId,
+        stream_channel_id: `${CHANNEL_TYPE}:${chId}`,
+      });
     } else if (coachAthleteId && chat.coach_id !== coachAthleteId) {
       const { data: updated } = await supabase
         .from('run_chats')
@@ -345,6 +346,6 @@ export async function POST(request: Request) {
     });
   } catch (err: unknown) {
     console.error('POST /api/run-chat error:', err);
-    return NextResponse.json({ error: String(err) }, { status: 500 });
+    return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }

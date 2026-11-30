@@ -19,6 +19,7 @@ import {
 import { isAcademyManager } from '@/lib/academy/pairing-server';
 import { coachIdsByTrainee, coachIdsOf, coachesTrainee } from '@/lib/academy/trainee-coaches';
 import { notifyTestApproved, notifyTestSubmitted } from '@/lib/academy/loop-notify';
+import { internalErrorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
 
@@ -65,7 +66,33 @@ type StoredTest = TestRow & {
   activityId: string | null;
 };
 
-function toStoredTest(row: any): StoredTest {
+/** One academy_tests row; the 108 columns are absent on the pre-108 fallback read. */
+interface TestDbRow {
+  id: string;
+  athlete_id: string;
+  test_date: string;
+  protocol: string | null;
+  duration_sec: number | string;
+  distance_m: number | string;
+  avg_hr: number | string | null;
+  excluded_reason?: string | null;
+  activity_id?: string | number | null;
+  status?: string | null;
+  submitted_by?: string | null;
+  submitted_at?: string | null;
+}
+
+/** The roster read: academy athletes with their band's number embedded. */
+interface RosterDbRow {
+  id: string;
+  name: string | null;
+  is_academy: boolean | null;
+  academy_coach_id: string | null;
+  academy_band_id: string | null;
+  academy_bands: { band_number: number | null } | null;
+}
+
+function toStoredTest(row: TestDbRow): StoredTest {
   return {
     ...toTestRow(row),
     // Absent column, absent value, or a value this code does not know: approved. A row
@@ -78,7 +105,7 @@ function toStoredTest(row: any): StoredTest {
   };
 }
 
-function toTestRow(row: any): TestRow {
+function toTestRow(row: TestDbRow): TestRow {
   return {
     id: String(row.id),
     athleteId: String(row.athlete_id),
@@ -98,17 +125,18 @@ function toTestRow(row: any): TestRow {
  * manager's actual question — "does the method work, and does it work the same at every
  * level" — and a rollup keyed on a UUID answers nobody.
  */
-async function roster(supabase: any, callerAthleteId: string | null, isManager: boolean) {
+async function roster(supabase: ReturnType<typeof createServerClient>, callerAthleteId: string | null, isManager: boolean) {
   const { data, error } = await supabase
     .from('athletes')
     .select('id, name, is_academy, academy_coach_id, academy_band_id, academy_bands(band_number)')
     .eq('coach_id', COACH_ID);
   if (error) return { error };
-  const academyRows = (data || []).filter((a: any) => a.is_academy);
+  // The embedded band is many-to-one, so one object at runtime (the inferred type says array).
+  const academyRows = ((data || []) as unknown as RosterDbRow[]).filter((a) => a.is_academy);
   const coachMap = isManager ? null : await coachIdsByTrainee(supabase, undefined, academyRows);
   const athletes: RegistryAthlete[] = academyRows
-    .filter((a: any) => !coachMap || coachesTrainee(coachMap, a.id, callerAthleteId))
-    .map((a: any) => ({
+    .filter((a) => !coachMap || coachesTrainee(coachMap, a.id, callerAthleteId))
+    .map((a) => ({
       id: a.id,
       name: a.name || a.id,
       bandNumber: a.academy_bands?.band_number ?? null,
@@ -165,7 +193,7 @@ export async function GET(request: Request) {
     // `TEST_COLUMNS_WITH_STATUS`.
     // Typed loosely on purpose: the two selects return different shapes, and the whole
     // point of the fallback is that the second one is the first minus three columns.
-    let data: any[] | null = null;
+    let data: TestDbRow[] | null = null;
     let error: unknown = null;
     ({ data, error } = await supabase
       .from('academy_tests')
@@ -241,7 +269,7 @@ export async function GET(request: Request) {
     });
   } catch (err: unknown) {
     console.error('GET /api/academy/tests error:', err);
-    return NextResponse.json({ error: String(err) }, { status: 500 });
+    return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }
 
@@ -352,7 +380,7 @@ export async function POST(request: Request) {
           .eq('athlete_id', athleteId).eq('test_date', date).eq('protocol', protocol)
           .maybeSingle();
       }
-      if (existing.data && (existing.data as any).status !== 'pending') {
+      if (existing.data && (existing.data as { status?: string | null }).status !== 'pending') {
         return NextResponse.json(
           { error: 'A test for that day is already recorded. Ask your coach to change it.' },
           { status: 409 },
@@ -501,7 +529,7 @@ export async function POST(request: Request) {
     });
   } catch (err: unknown) {
     console.error('POST /api/academy/tests error:', err);
-    return NextResponse.json({ error: String(err) }, { status: 500 });
+    return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }
 
@@ -675,6 +703,6 @@ export async function PATCH(request: Request) {
     });
   } catch (err: unknown) {
     console.error('PATCH /api/academy/tests error:', err);
-    return NextResponse.json({ error: String(err) }, { status: 500 });
+    return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }

@@ -318,7 +318,7 @@ function PaymentRow({
 }) {
   const style = STATE_STYLE[row.state];
   return (
-    <div className="flex items-center gap-3 rounded-card bg-card px-3 py-3 text-right">
+    <div className="flex items-center gap-3 rounded-card bg-card px-3 py-3 text-start">
       <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-page text-xs font-bold text-ink-500">
         {initialsOf(row.name)}
       </div>
@@ -351,7 +351,7 @@ function PaymentRow({
             disabled={busy || !onAction}
             className="min-h-[44px] rounded-pill px-2.5 text-[11px] font-semibold text-ink-400 disabled:opacity-40"
           >
-            בטל סימון
+            ביטול סימון
           </button>
         ) : (
           <>
@@ -362,7 +362,7 @@ function PaymentRow({
                 disabled={busy || !onAction}
                 className="min-h-[44px] rounded-pill bg-page px-2.5 text-[11px] font-bold text-brand-600 disabled:opacity-40"
               >
-                סמן: נשלח קישור
+                סימון: נשלח קישור
               </button>
             ) : (
               <button
@@ -378,7 +378,7 @@ function PaymentRow({
               type="button"
               onClick={() => onAction?.(row, 'mark_paid')}
               disabled={busy || !onAction}
-              aria-label={`סמן ששולם · ${row.name}`}
+              aria-label={`סימון כשולם · ${row.name}`}
               className="flex min-h-[44px] items-center gap-1 rounded-pill bg-accent-900/10 px-2.5 text-[11px] font-bold text-accent-900 disabled:opacity-40"
             >
               <Check className="h-3.5 w-3.5" />

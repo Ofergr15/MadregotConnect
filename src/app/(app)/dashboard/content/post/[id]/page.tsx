@@ -116,7 +116,7 @@ export default function PostResultsPage({ params }: { params: Promise<{ id: stri
               <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-[14px] font-extrabold text-white" style={{ background: faceColor(m.id) }}>{initial(m.name)}</span>
               <span className="min-w-0 flex-1">
                 <b dir="auto" className="block truncate text-[15px] font-semibold text-ink-900">{m.name}</b>
-                <small className="block text-13 text-ink-400">{m.lastSeenAt ? `נכנס/ה לאחרונה ${lastSeen(m.lastSeenAt)}` : 'עוד לא נכנס/ה לאפליקציה'}</small>
+                <small className="block text-13 text-ink-400">{m.lastSeenAt ? `כניסה אחרונה ${lastSeen(m.lastSeenAt)}` : 'עוד אין כניסה לאפליקציה'}</small>
               </span>
             </div>
           ))}
