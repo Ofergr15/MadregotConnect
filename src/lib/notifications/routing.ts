@@ -102,7 +102,7 @@ export const ROUTED_KINDS: RoutedKind[] = [
   {
     kind: 'content_report',
     label: 'דיווח על תוכן',
-    hint: 'חבר/ה דיווח/ה על פוסט, תגובה, הודעה או תמונה — לטפל תוך 24 שעות (דרישת App Store)',
+    hint: 'דיווח של חבר מועדון על פוסט, תגובה, הודעה או תמונה — לטפל תוך 24 שעות (דרישת App Store)',
     source: 'api/moderation/report',
   },
   {
