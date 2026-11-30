@@ -352,3 +352,101 @@ Valencia chain first (from #369): **380 → 365 → 382**. Then ascending. **300
 - Merge in the order above; after each wave, merge main into the next stacked PRs.
 - Paste migrations in the order above; run each verify SELECT.
 - Deploy prod, run `scripts/race-day-check.ts` (#388) → READY, rehearse live tracking with 2–3 phones.
+
+## Waiting for owner + main computer (2026-11-30, after the merge pass)
+
+**Not merged from here:** the squash-merge was blocked by the permission system on this computer. The 19 PRs below meet every rule (CI green, CLEAN, no migration, no exposure, no ios/) — merge them from the main computer in this order:
+
+`#265 → #326 → #329 → #333 → #338 → #369 → #388 → #392 → #190 → #200 → #241 → #252 → #272 → #331 → #351 → #368 → #370 → #397 → #398`
+
+**CI:** the 42 "red" PRs failed only `noHebrewLiterals` + `schemaEmbedAmbiguity` (fixed on main by #390). A re-run reuses the old merge commit, so 41 were updated with main via GitHub "Update branch" (merge, no rebase) and CI is re-running. **#270** has a real conflict in `src/lib/race-live/results.ts` — needs a manual merge.
+
+**#348:** migration renumbered 382 → **384** (`384_race_positions_gap_fill_sec.sql`); Valencia paste order is now **380 → 365 → 384**.
+
+### Held: migration or exposure change (do not merge without the owner)
+
+| # | Title | Why held | Migration | Verify SELECT |
+|---|---|---|---|---|
+| #153 | fix(auth): PWA Strava fallback handoff (Q26-1) | auth | — | — |
+| #154 | fix(race-live): stop-sharing holds (Q26-5) | exposure (PR body) | 380 | `(see PR body)` |
+| #155 | fix(moderation,records): atomic report dedupe; weekly day ba | exposure (PR body) | 226 | `SELECT to_regclass('public.uq_content_reports_reporter_target') IS NOT NULL AS ok;` |
+| #160 | fix(grading): lane detection needs evidence (Q27-2, Q27-3) | migration | 227 | `SELECT 1 FROM pg_constraint WHERE conname = 'activity_plan_matches_lane_source_check') AS ok;` |
+| #179 | feat(admin): sign-up queue API with reject reasons + 10-min  | exposure (PR body), new route | 240 | `(see PR body)` |
+| #180 | feat(features): GET /api/features/catalog — every flag with  | new route | — | — |
+| #188 | chore(dead-code): remove 35 unreferenced exports in src/lib  | auth | — | — |
+| #189 | feat(group-chat): rate limit + report-a-message, migration 2 | new route | 230 | `SELECT pg_get_constraintdef(oid) LIKE '%group_chat_message%' AS ok FROM pg_constraint WHERE conname = 'content_reports_target_type_check';` |
+| #191 | feat(weekly-summary): opt-in Sunday 'your week' push, dry-ru | exposure (PR body), new route | — | — |
+| #193 | feat(academy): week-vs-plan API with four engines' verdicts  | exposure (PR body), new route | — | — |
+| #195 | feat(store): order status history + staff-only API, migratio | exposure (PR body), new route | 231 | `(see PR body)` |
+| #196 | test(db): types vs migrations drift test; fix enum names; mi | migration | 241 | `SELECT enum_range(NULL::athlete_status);` |
+| #201 | feat(profile): cached headline endpoint on the activity week | exposure (PR body), new route | — | — |
+| #208 | feat(auth): admin login by JWT + role; shared password behin | auth, exposure (PR body), gate inventory | — | — |
+| #222 | perf(volume): per-(athlete, week) cache keyed on a trigger-b | migration | 270 | `SELECT DISTINCT athlete_id FROM new_rows WHERE athlete_id IS NOT NULL);` |
+| #225 | feat(events): RSVP reminder data for staff — who hasn't answ | exposure (PR body), new route | — | — |
+| #228 | feat(store): order status transition rules + reason on the a | new route | 231, 250 | `SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'store_order_status_events' AND colum` |
+| #232 | feat(chat): unread per group in one Stream query + idempoten | new route | — | — |
+| #236 | feat(cron): every cron writes a cron_runs row + staff GET /a | auth, exposure (PR body), new route | 383 | `SELECT tablename, rowsecurity FROM pg_tables WHERE tablename = 'cron_runs';` |
+| #237 | feat(chat): member-gated, paginated message search within a  | exposure (PR body), new route | — | — |
+| #246 | feat(storage): private buckets — 8 of 9 go private, read via | auth, exposure (PR body), gate inventory, new route, storage | 300 | `SELECT id, public FROM storage.buckets WHERE public ORDER BY id;` |
+| #247 | feat(feed): first comment + latest 2 on long threads; blocke | exposure (PR body) | — | — |
+| #254 | feat(admin): who hasn't run + bulk-message dry run, rate-lim | exposure (PR body), new route | 325 | `(see PR body)` |
+| #255 | feat(images): sized WebP variants on upload — avatars 128/51 | auth, exposure (PR body), gate inventory, new route, storage | 300 | `(see PR body)` |
+| #257 | fix(kudos): run-detail kudos count and givers match the feed | exposure (PR body) | — | — |
+| #259 | fix(prs): twin-safe new-PR detection, once per run; feed car | exposure (PR body) | — | — |
+| #260 | feat(packs): atomic, audited pack move with a watch effect s | new route | 326 | `(see PR body)` |
+| #261 | feat(retention): daily purge of old notifications, logs, rac | new route | — | — |
+| #267 | feat(composer): scheduled messages/polls model + dry-run sen | new route | 327 | `(see PR body)` |
+| #269 | feat(polls): per-pack results breakdown, staff-only (task 15 | exposure (PR body) | — | — |
+| #271 | feat(status): staff GET /api/admin/status — syncs, crons, er | exposure (PR body), new route | — | — |
+| #273 | fix(surveys): only a poll's audience votes / sees who voted  | exposure (PR body) | — | — |
+| #274 | feat(cron): overlap lock so no two syncs run at once (task 1 | migration | 355 | `SELECT 1 FROM pg_proc WHERE proname = 'cron_lock_release') AS ok;` |
+| #275 | feat(chat): read receipts + per-member unread, migration 345 | exposure (PR body), new route | 345 | `(see PR body)` |
+| #278 | feat(join): join-request decision — reason, pace-based group | exposure (PR body), new route | 350 | `(see PR body)` |
+| #279 | feat(garmin): staff credential health — who Garmin refused,  | exposure (PR body), new route | — | — |
+| #280 | feat(chat): 15-min edit/delete window, staff delete, audit r | migration | 346 | `(see PR body)` |
+| #283 | feat(pain): staff follow-up status + private notes, routed r | exposure (PR body), new route | 351 | `(see PR body)` |
+| #284 | fix(strava): verify webhook events + dedupe across instances | migration | 356 | `(see PR body)` |
+| #285 | feat(chat): photo messages — private bucket, 3 sizes, 5-min  | exposure (PR body), new route, storage | 347 | `SELECT EXISTS (SELECT 1 FROM storage.buckets WHERE id = 'group-chat-media' AND public = false) AS ok;` |
+| #287 | feat(finance): who-hasn't-paid list + CSV export, manager-on | exposure (PR body), new route | — | — |
+| #288 | feat(race-live): live share expiry — no position after stop- | exposure (PR body) | 380 | `(see PR body)` |
+| #289 | feat(photos): gallery albums per club week / event, paged, s | exposure (PR body), new route | — | — |
+| #292 | feat(api): stable error `code` on the shared error paths + c | auth | — | — |
+| #293 | feat(week-summary): group comparison + 4-week trend on the a | exposure (PR body), new route | — | — |
+| #297 | feat(moderation): staff queue, dismiss/resolve/hide on the t | exposure (PR body), new route | 348 | `(see PR body)` |
+| #301 | feat(attendance): member self check-in + staff day view, mig | exposure (PR body), new route | 352 | `(see PR body)` |
+| #302 | feat(coach): private coach notes per athlete, staff-scoped,  | exposure (PR body), new route | 353 | `(see PR body)` |
+| #303 | fix(surveys): anonymous polls never return voter names, staf | exposure (PR body) | — | — |
+| #306 | feat(academy): trainee week view API — seven plan days, four | exposure (PR body), new route | — | — |
+| #307 | feat(chat): mute a group chat / leave and rejoin it, migrati | exposure (PR body), gate inventory, new route | 382 | `(see PR body)` |
+| #310 | feat(moderation): auto-hide after N reports from different m | exposure (PR body), new route | 348 | `(see PR body)` |
+| #311 | fix(privacy): names next to a choice — kudos givers need a s | exposure (PR body) | — | — |
+| #312 | feat(week-summary): GET /api/week-story/card — one read for  | exposure (PR body), gate inventory, new route | — | — |
+| #313 | feat(academy): coach dashboard API — this week + last 4, mis | exposure (PR body), new route | — | — |
+| #317 | feat(chat): one push planner for group chat messages + @ment | exposure (PR body), gate inventory, new route | 382 | `(see PR body)` |
+| #320 | feat(race-live): estimate a restarted phone's offline gap, b | migration | 365 | `SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'race_positions' AND column_name = 'g` |
+| #321 | feat(academy): weekly report on plan + activity anchors, dry | exposure (PR body), new route | — | — |
+| #322 | feat(photos): staff web upload into gallery albums — multi-f | exposure (PR body), gate inventory, new route, storage | 371 | `SELECT 1 FROM storage.buckets WHERE id = 'gallery-uploads' AND public = false) AS ok;` |
+| #324 | feat(academy): coach invite by email (dry-run mail) + token- | exposure (PR body), new route | 375 | `(see PR body)` |
+| #334 | feat(observability): Sentry-style server error groups + staf | auth, exposure (PR body), new route | 397 | `SELECT 1 FROM pg_proc WHERE proname = 'record_server_errors');` |
+| #335 | feat(staff): "מחכה לך" page in a new כלי צוות hub — join, pa | auth | — | — |
+| #337 | feat(chat): web group chat photos — send, signed links per r | new route, storage | 347 | `(see PR body)` |
+| #339 | feat(staff): "מי עוד לא רץ" page with a dry-run bulk message | auth, exposure (PR body), new route | 325 | `(see PR body)` |
+| #340 | feat(week-summary): web weekly summary card at /dashboard/my | gate inventory, new route | — | — |
+| #342 | feat(race-live): post-race results card per finisher, chip t | exposure (PR body), gate inventory, new route | — | — |
+| #343 | feat(staff): pack move screen — watch-effect summary shown b | auth, exposure (PR body), new route | 326 | `(see PR body)` |
+| #344 | feat(photos): web gallery albums page with an in-page viewer | new route | — | — |
+| #347 | feat(composer): read-only dry-run send for a scheduled messa | exposure (PR body), new route | 327 | `(see PR body)` |
+| #348 | feat(race-live): estimated offline segment flagged on the bo | migration | 365, 384 | `SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'race_positions' AND column_name = 'gap_fill_sec');` |
+| #349 | feat(staff): scheduled messages/polls composer UI with dry-r | auth, exposure (PR body), new route | 327 | `(see PR body)` |
+| #352 | a11y(chat): stable mute name, unread read as sentences, name | new route, storage | 347 | `(see PR body)` |
+| #353 | feat(staff): coach notes + pain follow-ups on the athlete pa | new route | 351, 353 | `(see PR body)` |
+| #355 | feat(staff): attendance day view — self check-ins beside coa | auth, exposure (PR body), new route | 352 | `(see PR body)` |
+| #356 | a11y(week-summary): day bars say their km to a screen reader | gate inventory, new route | — | — |
+| #363 | fix(i18n): race-live viewer strings into messages/, off the  | exposure (PR body) | — | — |
+| #383 | feat(group-chat): emoji reactions on messages, member-gated, | new route | — | — |
+| #393 | feat(academy): weekly report preview page for staff, dry run | new route | — | — |
+| #394 | feat(search): member search API — first name + pack, member- | gate inventory, new route | — | — |
+| #395 | feat(week-summary): Sunday 19:00 weekly summary push — dry-r | gate inventory, new route | — | — |
+| #396 | feat(store): order status emails as dry-run previews for sta | new route | — | — |
+
+**Left alone by instruction:** #240, #304 (workflow scope), #143, #245 and other sessions' PRs.
