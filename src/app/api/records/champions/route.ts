@@ -42,7 +42,9 @@ export async function GET(request: Request) {
     if (out) return out;
     const today = israelToday();
     const q = new URL(request.url).searchParams.get('month');
-    const month = q && /^\d{4}-\d{2}$/.test(q) ? q : today.slice(0, 7);
+    // A real month only: `2026-13` passed a bare \d{2} and built `2026-14-01` as the upper
+    // bound (`2026-00` → `2026--1-01` below), which Postgres refuses — a 500.
+    const month = q && /^\d{4}-(0[1-9]|1[0-2])$/.test(q) ? q : today.slice(0, 7);
     const { prev, start, next } = monthBounds(month);
     const db = createServerClient();
     const roster = await readRoster(db, today);
