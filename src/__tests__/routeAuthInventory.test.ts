@@ -20,6 +20,8 @@ const DOC = fileURLToPath(new URL('../../docs/route-auth-inventory.md', import.m
 // route (relative to app/api) -> kind. Reasons live in the doc.
 const PUBLIC_ROUTES = new Map<string, string>([
   ['version', 'public'],
+  // Strava calls it unauthenticated; it answers {} before any read and checks subscription_id (#386).
+  ['strava/webhook', 'public: Strava webhook'],
   ['ping', 'public'],
   ['health', 'public'],
   ['config', 'public'],
