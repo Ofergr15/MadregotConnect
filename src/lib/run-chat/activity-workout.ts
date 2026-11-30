@@ -17,8 +17,10 @@ export function isUnresolvedPlan(
 }
 
 function formatDuration(seconds: number): string {
-  const minutes = Math.floor(seconds / 60);
-  const rest = Math.round(seconds % 60);
+  // Whole seconds first, then split — rounding only the remainder printed 1799.6 s as "29:60".
+  const total = Math.round(seconds);
+  const minutes = Math.floor(total / 60);
+  const rest = total % 60;
   return `${minutes}:${String(rest).padStart(2, '0')}`;
 }
 

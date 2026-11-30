@@ -10,6 +10,7 @@
     "start": "next start",
     "lint": "eslint .",
     "test": "vitest run",
+    "test:profile": "node scripts/test-profile.mjs",
     "test:watch": "vitest",
     "perf:budget": "PERF_BUDGET_REPORT=/tmp/perf-budget.json vitest run src/__tests__/perfBudget.test.ts",
     "test:ui": "playwright test",
