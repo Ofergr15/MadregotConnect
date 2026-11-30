@@ -71,7 +71,7 @@
   "src/app/api/plans/reimport/route.ts": 4,
   "src/app/api/plans/route.ts": 4,
   "src/app/api/program-weeks/route.ts": 1,
-  "src/app/api/public/stats/route.ts": 7,
+  "src/app/api/public/stats/route.ts": 6,
   "src/app/api/strava/disconnect/route.ts": 1,
   "src/app/api/strava/sync-activities/route.ts": 3,
   "src/app/api/surveys/[id]/route.ts": 2
