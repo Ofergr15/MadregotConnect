@@ -54,6 +54,7 @@ const PUBLIC_ROUTES = new Map<string, string>([
   ['photos/browse/img', 'signed-url'],
   ['photos/browse/video', 'signed-url'],
   ['auth/email-code', 'login'],
+  ['auth/apple', 'login'],
   ['auth/silent-session', 'login'],
   ['admin/login', 'login'],
   ['u21/register', 'public-form'],

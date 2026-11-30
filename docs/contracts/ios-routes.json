@@ -37,7 +37,21 @@
         "averagePace": { "type": ["number", "null"] },
         "averageHr": { "type": ["number", "null"] },
         "maxHr": { "type": ["number", "null"] },
-        "hasRoute": { "type": "boolean" }
+        "hasRoute": { "type": "boolean" },
+        "planVerdict": {
+          "$comment": "Only on the viewer's own runs (or for staff); null when absent. plannedKm/plannedType describe the workout the run was graded against, so the card can cap a short run without a copy of the plan.",
+          "type": ["object", "null"],
+          "required": ["activityId", "status", "score", "direction", "workoutName", "plannedKm", "plannedType"],
+          "properties": {
+            "activityId": { "type": "string" },
+            "status": { "type": "string" },
+            "score": { "type": ["number", "null"] },
+            "direction": { "type": ["string", "null"] },
+            "workoutName": { "type": ["string", "null"] },
+            "plannedKm": { "type": ["number", "null"] },
+            "plannedType": { "type": ["string", "null"], "enum": ["long_run", "intervals", "tempo", "fartlek", "progressive", "easy", "rest", null] }
+          }
+        }
       }
     },
     "FeedItem": {

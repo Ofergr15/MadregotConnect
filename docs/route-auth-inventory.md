@@ -20,7 +20,7 @@ the counts in this file are current.
   queries, not as caller identity.
 - Cron routes authenticate with `Bearer CRON_SECRET`; the Watch/device routes with a device token
   (`requireDevice`); photo routes with `verifyRequest` (same JWT check).
-- 43 routes are intentionally reachable without a session; each is listed below with why.
+- 44 routes are intentionally reachable without a session; each is listed below with why.
 
 Who should be allowed, by prefix: `/api/admin/**`, `/api/plan-builder/**` → staff/admin;
 `/api/academy/**` → academy manager / paired coach / the trainee (self-or-staff);
@@ -67,6 +67,7 @@ Who should be allowed, by prefix: `/api/admin/**`, `/api/plan-builder/**` → st
 | `/api/photos/browse/img` | signed-url | serves only URLs carrying a valid server signature (verifyImageUrl) |
 | `/api/photos/browse/video` | signed-url | same, verifyVideoUrl |
 | `/api/auth/email-code` | login | send/verify a 6-digit sign-in code; only to an address on an approved athlete row |
+| `/api/auth/apple` | login | Sign in with Apple, default OFF (`apple_signin`, 404 off). Identity comes only from an Apple identity token verified against Apple's JWKS (RS256, iss, aud = `APPLE_BUNDLE_ID`, exp, sha256 nonce); signs in only an approved member already holding that `apple_sub`, or the one approved row whose email equals Apple's *verified, non-relay* email. Never creates an account. `action: 'link'` requires `resolveVerifiedCaller` and writes only the caller's own row. Per-IP rate limit |
 | `/api/auth/silent-session` | login | re-mints a session for a browser holding the mc_device HMAC from a real login |
 | `/api/admin/login` | login | shared admin password + best-effort throttle (see owner question in the PR) |
 | `/api/u21/register` | public-form | U21 application, default OFF behind a feature switch, honeypot + rate limit, stores pending_review only |
@@ -286,6 +287,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/attendance/lineup` | GET | resolveVerifiedCaller | verified |
 | `/api/attendance/presence` | PUT | requireStaffCaller | verified |
 | `/api/attendance/real` | GET | resolveVerifiedCaller | verified |
+| `/api/auth/apple` | POST | resolveVerifiedCaller (link only) | allowlisted |
 | `/api/auth/athlete-login` | POST | - | allowlisted |
 | `/api/auth/claim-login` | POST | - | allowlisted |
 | `/api/auth/claim-member` | POST | requireSession | verified |
@@ -367,6 +369,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/feed/comments` | DELETE,GET,POST | notifyFeedInteraction, notifyMentions, requireAthlete, requireSession | verified |
 | `/api/feed/highlight` | GET | requireSession | verified |
 | `/api/feed/items/[id]` | GET,PATCH | requireAthlete, requireSession | verified |
+| `/api/feed/items/[id]/pin` | PATCH | requireStaffCaller | verified |
 | `/api/feed/like` | POST | notifyFeedInteraction, requireAthlete | verified |
 | `/api/feed/likes` | GET | requireSession | verified |
 | `/api/feed/media` | POST | requireAthlete | verified |

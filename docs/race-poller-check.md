@@ -113,3 +113,28 @@ from the site's schema.org data) or MeetMijnTijd for a partner feed for ~25 bibs
 permission and a documented endpoint should a poller be written; the poller requirements (our bibs
 only, ≤1 req/min/bib, backoff, identifying UA, cache, flag default OFF) are listed in the request that
 started this section.
+
+## Official results job (round 12, post-finish chip times)
+
+`src/lib/race-live/official-results.ts` (pure) + `official-results-server.ts`, run from the 5-minute
+cron tick (`cron_paused` stops it with the tick). **Flag `race_official_results`, club scope, default OFF.**
+
+- **Window:** `race_live_config.race_start_at` + 2:45 → + 7:45 (08:15 gun → 11:00–16:00 Valencia). No
+  start time set → the job idles. No new migration; round state (backoff, last asked per bib) is the
+  `app_settings` row `race_official_results_state`.
+- **Requests:** only the Valencia marathon event (name/location + `race_class = marathon`); only our
+  runners with a bib, not opted out, without an official time yet. One form POST per bib
+  (`…/{year}/maraton-buscar.php`, `txtdorsal=<bib>`, the page's own search), sequential, 400 ms apart,
+  ≤ 15 s per round, UA `Madregot running club results check; contact via the club site`.
+- **Match:** normalised bib equals ours, exactly one such row, our surname in the row's name, category
+  sex consistent. Anything else (`no-row`, `ambiguous`, `name-mismatch`, `name-unknown`,
+  `category-mismatch`, `not-final`) is skipped and logged, nothing written.
+- **Write:** `race_splits` finish at the staff-entry rank (`manual`), so `reconcile()` in results.ts
+  ranks it above Garmin/Strava; the finisher card follows. One staff push per runner (`notifyStaff`,
+  kind `race_official_result`, routable in Control Room); members get nothing from this job.
+- **Refusals:** 403 / 429 / captcha stop the round after that request, are recorded, appear on the
+  staff status screen ("results site refused, use manual chip entry"), and the staff get one push per
+  event. Never retried around; failed rounds back off 10 → 20 → 40 → 60 min.
+- **Availability is uncertain:** the results host answered 403 to a server request on 2026-11-30 (above).
+  Manual chip entry stays the race-day path; this job only saves typing when the site answers.
+- Offline dry run: `npx tsx ./scripts/race-official-dry-run.mts --file <recorded.html> --runner "bib|name|gender"`.
