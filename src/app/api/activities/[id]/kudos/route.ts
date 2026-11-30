@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { readJsonObject } from '@/lib/api/parse-body';
 import { createServerClient } from '@/lib/supabase/server';
 import { feedItemForActivity } from '@/lib/feed/likes';
 import { notifyFeedInteraction } from '@/lib/feed/notify';
@@ -87,8 +88,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
-    const { athleteId } = await request.json();
-    if (!athleteId) return NextResponse.json({ error: 'athleteId required' }, { status: 400 });
+    // Not JSON, `null` or a non-string id used to throw below and come back as a 500.
+    const { athleteId } = await readJsonObject(request);
+    if (!athleteId || typeof athleteId !== 'string') return NextResponse.json({ error: 'athleteId required' }, { status: 400 });
 
     // This route took the giver's identity straight from the body with no check
     // at all, so anyone could give kudos as anybody — which also fired a push at
@@ -153,8 +155,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
-    const { athleteId } = await request.json();
-    if (!athleteId) return NextResponse.json({ error: 'athleteId required' }, { status: 400 });
+    // Not JSON, `null` or a non-string id used to throw below and come back as a 500.
+    const { athleteId } = await readJsonObject(request);
+    if (!athleteId || typeof athleteId !== 'string') return NextResponse.json({ error: 'athleteId required' }, { status: 400 });
 
     const { denied, caller } = await resolveVerifiedCaller(request);
     if (denied) return denied;
