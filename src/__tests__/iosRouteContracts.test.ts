@@ -7,7 +7,7 @@ import { IOS_CONTRACT, expectIosContract } from './helpers/ios-contract';
 /**
  * The iOS app's API contract (task 197).
  *
- *  1. docs/contracts/ios-routes.json lists the 20 routes the app calls, each with
+ *  1. docs/contracts/ios-routes.json lists the 27 routes the app calls, each with
  *     a JSON Schema for its 2xx body.
  *  2. It may only GROW against docs/contracts/ios-routes.baseline.json — removing
  *     a field, widening a type, making something optional or adding an enum value
@@ -23,8 +23,8 @@ import { IOS_CONTRACT, expectIosContract } from './helpers/ios-contract';
 const BASELINE: ContractFile = JSON.parse(readFileSync(join(process.cwd(), 'docs/contracts/ios-routes.baseline.json'), 'utf8'));
 
 describe('iOS contract file', () => {
-  it('covers exactly 20 routes', () => {
-    expect(Object.keys(IOS_CONTRACT.routes)).toHaveLength(20);
+  it('covers exactly 27 routes', () => {
+    expect(Object.keys(IOS_CONTRACT.routes)).toHaveLength(27);
   });
 
   it.each(Object.entries(IOS_CONTRACT.routes))('%s → the route file exists and exports its method', (_id, route) => {
@@ -113,6 +113,7 @@ vi.mock('@/lib/supabase/server', () => ({
       const c: any = {};
       for (const m of ['select', 'eq', 'is', 'in', 'order', 'limit']) c[m] = () => c;
       c.range = (from: number, to: number) => { span = [from, to]; return c; };
+      c.maybeSingle = () => Promise.resolve({ data: (tableRows[table] ?? [])[0] ?? null, error: null });
       c.then = (ok: (v: unknown) => unknown, bad?: (e: unknown) => unknown) => Promise.resolve(result()).then(ok, bad);
       return c;
     },
@@ -178,6 +179,28 @@ describe('real handlers fit the iOS contract', () => {
     const body = await bodyOf(await GET(get('/api/plans/weeks')));
     expect(body.weekStarts).toEqual(['2026-11-22', '2026-11-15']);
     expectIosContract('plans.weeks', body);
+  });
+
+  // Round 16 (Week + run detail): the club-day reads behind the meetup line.
+  it('GET /api/reminder-config', async () => {
+    tableRows.app_settings = [{ value: JSON.stringify({ teamDays: [2, 5], workoutHour: 18 }) }];
+    const { GET } = await import('@/app/api/reminder-config/route');
+    const body = await bodyOf(await GET());
+    expect(body.config).toMatchObject({ teamDays: [2, 5], workoutHour: 18 });
+    expectIosContract('reminder-config.get', body);
+  });
+
+  it('GET /api/attendance/lineup', async () => {
+    tableRows.workout_attendance = [
+      { athlete_id: ME, attending: true, group_label: null, athletes: { name: 'אני', avatar_url: null, groups: { name: 'Group 2' } } },
+      { athlete_id: 'other', attending: false, group_label: null, athletes: { name: 'לא', avatar_url: null, groups: null } },
+    ];
+    tableRows.athletes = [{ groups: { name: 'Group 2' } }];
+    const { GET } = await import('@/app/api/attendance/lineup/route');
+    const body = await bodyOf(await GET(get('/api/attendance/lineup?weekStart=2026-11-29&day=2')));
+    expect(body.total).toBe(1);
+    expect(body.mine).toMatchObject({ attending: true });
+    expectIosContract('attendance.lineup', body);
   });
 
   it('GET /api/notifications/unread', async () => {
