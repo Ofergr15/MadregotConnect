@@ -71,8 +71,10 @@ describe('GET /api/activities/[id]/kudos', () => {
     const fake = {
       from: (table: string) => {
         const q: any = {
-          select: () => q, eq: () => q, order: () => q,
+          select: () => q, eq: () => q, order: () => q, in: () => q,
           limit: async () => ({ data: likes, error: null }),
+          // the exact "given by me" lookup (task 257, lib/feed/interaction-counts)
+          then: (resolve: (v: unknown) => unknown) => Promise.resolve({ data: likes, error: null }).then(resolve),
           maybeSingle: async () => ({ data: table === 'feed_items' ? { like_count: 2 } : null, error: null }),
         };
         return q;

@@ -5,6 +5,9 @@ import { notifyFeedInteraction } from '@/lib/feed/notify';
 import { LIKER_SELECT, projectLike } from '@/lib/feed/project';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { ACTION_TOKEN_HEADER, kudosScope, verifyActionToken } from '@/lib/auth/action-token';
+import { hiddenInteractorsFor, withoutHiddenInteractors } from '@/lib/feed/test-account-filter';
+import { likedByViewer, visibleInteractionCounts } from '@/lib/feed/interaction-counts';
+import { internalErrorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,10 +33,11 @@ const EMPTY = { count: 0, givenByMe: false, givers: [] };
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
-    const athleteId = new URL(request.url).searchParams.get('athleteId');
-    // Who gave kudos (names, avatars) is for a signed-in member only (round 8, task 213: this GET
-    // had no gate). Without a verified session: the count, no names, nothing "by me".
-    const { denied } = await resolveVerifiedCaller(request);
+    const asked = new URL(request.url).searchParams.get('athleteId');
+    // Who gave kudos (names, avatars) and "did I" are for a signed-in member only (#311, task
+    // 213). Without a verified session: the count, no names, nothing "by me".
+    const { denied, caller } = await resolveVerifiedCaller(request);
+    const viewerId = denied ? null : (asked || caller?.athleteId || null);
     const supabase = createServerClient();
 
     // No feed item means the run predates the feed, so nobody can have reacted
@@ -41,32 +45,38 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const item = await feedItemForActivity(supabase, id);
     if (!item) return NextResponse.json(EMPTY);
 
-    const [{ data: counter }, { data, error }] = await Promise.all([
+    // The same numbers the feed card shows for this run: one source, lib/feed/interaction-counts
+    // (task 257) — the trigger's total minus a test account's kudos this viewer can't see, and an
+    // exact "given by me" lookup instead of a search of the capped giver list.
+    const viewer = { athleteId: viewerId, isStaff: !denied && !!caller?.isStaff };
+    const hidden = await hiddenInteractorsFor(supabase as never, viewer);
+    const [{ data: counter }, { data, error }, mine] = await Promise.all([
       supabase.from('feed_items').select('like_count').eq('id', item.id).maybeSingle(),
       supabase
         .from('feed_likes')
         .select(LIKER_SELECT)
         .eq('feed_item_id', item.id)
         .order('created_at', { ascending: false })
-        .limit(GIVER_PREVIEW),
+        .limit(GIVER_PREVIEW + hidden.size),
+      likedByViewer(supabase, [item.id], viewerId),
     ]);
     if (error) throw error;
 
-    const likers = (data || [])
+    const likers = withoutHiddenInteractors(data || [], hidden)
+      .slice(0, GIVER_PREVIEW)
       .map(projectLike)
       .filter((projected) => projected !== null)
       .map((projected) => projected.liker);
+    const counts = counter ? (await visibleInteractionCounts(supabase, [{ ...counter, id: item.id }], viewer, hidden)).get(item.id) : null;
 
     return NextResponse.json({
-      // The true total, from the counter the trigger maintains — not the length
-      // of the capped preview, which is what this used to report and which
-      // undercounted any run with more than 20 kudos.
-      count: counter?.like_count ?? likers.length,
-      givenByMe: !denied && !!athleteId && likers.some((liker) => liker.athleteId === athleteId),
+      count: counts ? counts.likes : likers.length,
+      givenByMe: mine.has(item.id),
       givers: denied ? [] : likers.map((liker) => ({ name: liker.name, avatarUrl: liker.avatarUrl })),
     });
   } catch (err: unknown) {
-    return NextResponse.json({ error: (err as Error).message, ...EMPTY }, { status: 500 });
+    console.error('GET kudos error:', err);
+    return NextResponse.json({ ...internalErrorBody(), ...EMPTY }, { status: 500 });
   }
 }
 
@@ -131,7 +141,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
     return NextResponse.json({ given: true });
   } catch (err: unknown) {
-    return NextResponse.json({ error: (err as Error).message }, { status: 500 });
+    console.error('kudos error:', err);
+    return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }
 
@@ -165,6 +176,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
 
     return NextResponse.json({ given: false });
   } catch (err: unknown) {
-    return NextResponse.json({ error: (err as Error).message }, { status: 500 });
+    console.error('kudos error:', err);
+    return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }

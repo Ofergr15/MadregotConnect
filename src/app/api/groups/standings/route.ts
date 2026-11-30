@@ -4,6 +4,7 @@ import { COACH_ID } from '@/lib/constants';
 import { requireMember } from '@/lib/auth/self-or-staff';
 import { testAccountIds } from '@/lib/athletes/test-accounts';
 import { rethrowIfDynamicBailout } from '@/lib/dynamic-bailout';
+import { fetchAllRows } from '@/lib/supabase/paginate';
 import { resolveGroup, getActivityWeekStart, israelDateAnchor } from '@/lib/utils';
 
 // Weekly squad rivalry, rolled up — a few minutes of staleness is invisible
@@ -76,17 +77,20 @@ export async function GET(request: Request) {
     const athleteIds = withSquad.map((a: any) => a.id);
 
     // 2) This week's activities (runs only), folded per athlete.
-    const { data: acts, error: actErr } = await supabase
+    // Paged: PostgREST stops a plain select at 1000 rows without a word.
+    type ActRow = { athlete_id: string; activity_type: string | null; distance: number | null; start_time: string };
+    const acts = await fetchAllRows<ActRow>((from, to) => supabase
       .from('athlete_activities')
-      .select('athlete_id, activity_type, distance, start_time')
+      .select('id, athlete_id, activity_type, distance, start_time')
       .in('athlete_id', athleteIds)
-      .gte('start_time', weekStart);
-    if (actErr) throw actErr;
+      .gte('start_time', weekStart)
+      .order('id')
+      .range(from, to));
 
     const perGroupKm = new Map<string, number>();
     const ranThisWeekByGroup = new Map<string, Set<string>>();
-    for (const r of (acts || []) as any[]) {
-      if (!(r.distance > 0) || (r.activity_type && !RUN_TYPES.includes(r.activity_type))) continue;
+    for (const r of acts) {
+      if (!(r.distance != null && r.distance > 0) || (r.activity_type && !RUN_TYPES.includes(r.activity_type))) continue;
       const g = idToGroup.get(r.athlete_id);
       if (!g) continue;
       perGroupKm.set(g, (perGroupKm.get(g) || 0) + r.distance / 1000);
@@ -106,12 +110,20 @@ export async function GET(request: Request) {
     const today = iso(now);
     const lower = new Date(weekStart + 'T12:00:00');
     lower.setDate(lower.getDate() - 6);
-    const { data: att } = await supabase
+    // The squads' own athletes, paged. This read had no athlete filter and no paging:
+    // thirteen days of the WHOLE club's RSVPs (other coaches, the academy) under
+    // PostgREST's silent 1000-row cap, so past it a squad's attendance dropped
+    // arbitrarily; and a failed read counted as nobody attending.
+    type AttRow = { athlete_id: string; attending: boolean | null; week_start_date: string; day_of_week: number | string };
+    const att = await fetchAllRows<AttRow>((from, to) => supabase
       .from('workout_attendance')
-      .select('athlete_id, attending, week_start_date, day_of_week')
-      .gte('week_start_date', iso(lower));
+      .select('id, athlete_id, attending, week_start_date, day_of_week')
+      .in('athlete_id', athleteIds)
+      .gte('week_start_date', iso(lower))
+      .order('id')
+      .range(from, to));
     const perGroupAtt = new Map<string, number>();
-    for (const r of (att || []) as any[]) {
+    for (const r of att) {
       if (!r.attending) continue;
       const g = idToGroup.get(r.athlete_id);
       if (!g) continue;
