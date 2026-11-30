@@ -580,6 +580,21 @@ answers **503** while 203 is unapplied, which the client reads as "fall back to
 /api/feedback". If you add a field to a report response, it must never reach a non-staff
 caller. Pinned by `src/__tests__/moderationRoutes.test.ts`.
 
+Recorded exposure change, **2026-11-26** (race live, migration 380): the race map's
+`race_positions` row now has **two writers** — the runner's own phone
+(`POST /api/race-live/{eventId}/position`, JWT identity only, `race_live_phone` flag) and
+the LiveTrack poller (`pollLiveTrack`) — and one row per runner, with `source`
+(`phone` | `livetrack`) saying which wrote it. Same visibility as before: only members in
+`race_map_viewers`, never for a `live_opt_out` runner, purged 24 h after the window.
+"Stop sharing" is now **durable**: `DELETE` stamps `race_entries.sharing_stopped_at`
+before deleting the row, every writer checks it through `positionSharingOn()`
+(`lib/race-live/phone.ts`) and `liveBoard` returns `position: null` while it is set —
+before, the next poll wrote the row straight back and the runner was on the map after
+being told they weren't (Q26-5). Only `POST { resume: true }` lifts the stop. Splits
+(the board's times) still flow after a stop; it is the location that stops. Pre-225 the
+route answers `durable: false` and behaves as before. If you add a third writer, go
+through `writePosition()` and check `positionSharingOn()` first.
+
 Recorded change, **2026-11-26** (migration 221): a run is graded on **the pack it was run
 with**, not only the assigned one. `resolveRanLane` (`lib/plan-execution/ran-lane.ts`)
 picks manual → pace (the dominant block fits one pack's band with a 4 s/km margin) →
