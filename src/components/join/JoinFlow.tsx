@@ -145,7 +145,7 @@ export function JoinFlow({ initialPath }: { initialPath?: 'club' | 'academy' | n
           <span><b className="block text-[16px] font-black text-ink-900">{t}</b><small className="mt-0.5 block text-[13px] leading-relaxed" style={{ color: JOURNEY.body }}>{d}</small></span>
         </button>
       ))}
-      <p className="px-1 text-[13px]" style={{ color: JOURNEY.soft }}>לא בטוח/ה? בחר/י מועדון — אפשר לסמן שמעניין אותך לשמוע גם על האקדמיה, ונחזור אליך.</p>
+      <p className="px-1 text-[13px]" style={{ color: JOURNEY.soft }}>עוד מתלבטים? אפשר לבחור מועדון, ואפשר לסמן שמעניין אותך לשמוע גם על האקדמיה, ונחזור אליך.</p>
 
       {/* U21 demo entry — Ofer (Nov 19): the registration page gets a bottom
           section with no Strava/Google ask, then track selection and straight
@@ -235,7 +235,7 @@ export function JoinFlow({ initialPath }: { initialPath?: 'club' | 'academy' | n
         </p>
       )}
       {academyFirst && slowest && (<JourneyCard className="!bg-[#F1EBFF]">
-          <b className="block text-[14.5px] font-black text-[#3B1F8F]">🎯 איטי/ת מ־<bdi dir="ltr">{paceOf(slowest.goal, DISTANCE_KM.marathon)}</bdi> לק״מ במרתון?</b>
+          <b className="block text-[14.5px] font-black text-[#3B1F8F]">🎯 קצב איטי מ־<bdi dir="ltr">{paceOf(slowest.goal, DISTANCE_KM.marathon)}</bdi> לק״מ במרתון?</b>
           <small className="mt-0.5 block text-[12.5px] text-[#4B3A7A]">האקדמיה בנויה בשבילך — תוכנית אישית ומאמן, מסאב 3 ועד מתחילים מאפס.</small>
           <button type="button" onClick={toAcademy} className="mt-2 min-h-[40px] rounded-xl bg-[#7C3AED] px-3.5 text-[13.5px] font-black text-white">עבור למסלול האקדמיה ‹</button>
         </JourneyCard>)}
@@ -257,7 +257,7 @@ export function JoinFlow({ initialPath }: { initialPath?: 'club' | 'academy' | n
       ))}
       {!academyFirst && slowest && (
         <JourneyCard className="!bg-[#F1EBFF]">
-          <b className="block text-[14.5px] font-black text-[#3B1F8F]">🎯 איטי/ת מ־<bdi dir="ltr">{paceOf(slowest.goal, DISTANCE_KM.marathon)}</bdi> לק״מ במרתון?</b>
+          <b className="block text-[14.5px] font-black text-[#3B1F8F]">🎯 קצב איטי מ־<bdi dir="ltr">{paceOf(slowest.goal, DISTANCE_KM.marathon)}</bdi> לק״מ במרתון?</b>
           <small className="mt-0.5 block text-[12.5px] text-[#4B3A7A]">האקדמיה בנויה בשבילך — תוכנית אישית ומאמן, מסאב 3 ועד מתחילים מאפס.</small>
           <button type="button" onClick={toAcademy} className="mt-2 min-h-[40px] rounded-xl bg-[#7C3AED] px-3.5 text-[13.5px] font-black text-white">עבור למסלול האקדמיה ‹</button>
         </JourneyCard>

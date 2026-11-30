@@ -506,7 +506,7 @@ function FeedbackCard({ it }: { it: FeedbackItem }) {
           )}
           {it.wantsFeedback && (
             <span className="inline-flex items-center gap-1 text-2xs font-bold px-2 py-1 rounded-lg bg-band-2/15 text-band-2-ink border border-band-2/30">
-              <Bell className="h-3 w-3" /> ביקש/ה משוב
+              <Bell className="h-3 w-3" /> בקשת משוב
             </span>
           )}
         </div>
