@@ -1741,7 +1741,7 @@ export function groupChatMentionCopy(
   const who = (p.name || '').trim() || SOMEONE[locale];
   const preview = p.text.trim().replace(/\s+/g, ' ');
   const clipped = preview.length > 90 ? `${preview.slice(0, 90)}…` : preview;
-  const title = locale === 'he' ? `${who} הזכיר/ה אותך · ${p.group}` : `${who} mentioned you · ${p.group}`;
+  const title = locale === 'he' ? `אזכור מ־${who} · ${p.group}` : `${who} mentioned you · ${p.group}`;
   return { title, body: clipped || (locale === 'he' ? 'לחצו לקריאה' : 'Tap to read') };
 }
 
