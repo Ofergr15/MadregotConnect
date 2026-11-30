@@ -91,14 +91,14 @@ export async function fetchFeed(urlTemplate: string, bibs: string[], fetcher: ty
  * race_entries rows with the sharing stop (225). Pre-migration the column is missing: read without it,
  * so the board and the poller keep working (the stop then only lasts until the next poll, as before).
  */
-export async function entriesWithSharing(db: Db, eventId: string, columns: string, athleteId?: string, opts: { strict?: boolean } = {}): Promise<any[]> {
+export async function entriesWithSharing<T = Record<string, unknown>>(db: Db, eventId: string, columns: string, athleteId?: string, opts: { strict?: boolean } = {}): Promise<T[]> {
   const run = (cols: string) => {
     let q = db.from('race_entries').select(cols).eq('event_id', eventId);
     if (athleteId) q = q.eq('athlete_id', athleteId);
     return q;
   };
   const first = await run(`${columns}, sharing_stopped_at`);
-  if (!first.error) return (first.data || []) as any[];
+  if (!first.error) return (first.data || []) as unknown as T[];
   if (!isMissingColumn(first.error, 'sharing_stopped_at')) {
     // strict (the live board, Q29-4): a failed read must not look like "no entries".
     if (opts.strict) throw new Error(`race-live read failed (race_entries goals): ${first.error.message ?? first.error.code ?? 'error'}`);
@@ -106,7 +106,7 @@ export async function entriesWithSharing(db: Db, eventId: string, columns: strin
   }
   const second = await run(columns);
   if (second.error && opts.strict) throw new Error(`race-live read failed (race_entries goals): ${second.error.message ?? second.error.code ?? 'error'}`);
-  return (second.data || []) as any[];
+  return (second.data || []) as unknown as T[];
 }
 
 /** The one race_positions write (phone + LiveTrack). Stamps `source`; retries without it pre-225. */

@@ -39,7 +39,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (!next) return NextResponse.json({ error: 'bad-body' }, { status: 400 });
   const [{ data: cfg }, entries, prev] = await Promise.all([
     db.from('race_live_config').select('active, poll_from, poll_to').eq('event_id', eventId).maybeSingle(),
-    entriesWithSharing(db, eventId, 'live_opt_out', caller.athleteId),
+    entriesWithSharing<{ live_opt_out: boolean; sharing_stopped_at?: string | null }>(db, eventId, 'live_opt_out', caller.athleteId),
     readPrev(db, eventId, caller.athleteId),
   ]);
   const entry = entries[0] ?? null;
