@@ -28,7 +28,6 @@
   "src/app/api/activities/strength/week/route.ts": 1,
   "src/app/api/admin/approve/route.ts": 2,
   "src/app/api/admin/athlete-source/route.ts": 7,
-  "src/app/api/admin/finance/route.ts": 1,
   "src/app/api/admin/roles/route.ts": 1,
   "src/app/api/admin/trainee-data-coverage/route.ts": 11,
   "src/app/api/admin/users/route.ts": 3,
