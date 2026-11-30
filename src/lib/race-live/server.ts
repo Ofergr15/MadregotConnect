@@ -7,7 +7,8 @@ import { isMissingTable } from '@/lib/supabase/schema-drift';
  * timed-out read would be served as fresh and overwrite the good snapshot. Throws so the load
  * guard falls back to the last snapshot. A table a migration hasn't created yet is still empty.
  */
-function checked<T = any>(res: { data: T | null; error: { message?: string; code?: string } | null }, what: string, opts: { missingOk?: boolean } = {}): T | null {
+type CheckedRead<T> = { data: T | null; error: { message?: string; code?: string } | null };
+function checked<T = any>(res: CheckedRead<T>, what: string, opts: { missingOk?: boolean } = {}): T | null {
   if (res.error) {
     if (opts.missingOk && isMissingTable(res.error)) return null;
     throw new Error(`race-live read failed (${what}): ${res.error.message ?? res.error.code ?? 'error'}`);
@@ -356,8 +357,16 @@ function loadBoardConfig(db: Db, eventId: string) {
   const withStart = db.from('race_live_config').select(`${cols}, race_start_at`).eq('event_id', eventId).maybeSingle();
   return Promise.resolve(withStart).then((r) => r.error
     ? db.from('race_live_config').select(cols).eq('event_id', eventId).maybeSingle()
-    : r).then((r) => ({ data: checked(r as any, 'race_live_config', { missingOk: true }) as any }));
+    : r).then((r) => ({ data: checked<BoardConfigRow>(r as unknown as CheckedRead<BoardConfigRow>, 'race_live_config', { missingOk: true }) }));
 }
+
+/** The race_live_config columns liveBoard reads; race_start_at is absent on a pre-320 database. */
+type BoardConfigRow = { source: string | null; active: boolean | null; last_polled_at: string | null; poll_from: string | null; poll_to: string | null; race_start_at?: string | null };
+/** One event_group_assignments row with its pace group's label. */
+type GroupAssignmentRow = { athlete_id: string | number; event_pace_groups: { label: string | null } | null };
+
+/** One race_splits row as liveBoard reads it for the last split's source and time. */
+type SplitSourceRow = { athlete_id: string | number; point: string; source: string | null; recorded_at: string | null };
 
 export async function liveBoard(db: Db, eventId: string, viewerId: string | null, nowMs = Date.now()): Promise<{ runners: BoardRunner[]; source: string; updatedAt: string | null; active: boolean; mapOptIn: boolean; windowEnd: string | null; startAt: string | null }> {
   const [{ data: cfg }, entries, splits, { data: groups }] = await Promise.all([
@@ -365,7 +374,7 @@ export async function liveBoard(db: Db, eventId: string, viewerId: string | null
     loadEntries(db, eventId),
     loadSplits(db, eventId),
     Promise.resolve(db.from('event_group_assignments').select('athlete_id, event_pace_groups!group_id(label)').eq('event_id', eventId))
-      .then((r) => ({ data: checked(r as any, 'event_group_assignments', { missingOk: true }) as any[] | null })),
+      .then((r) => ({ data: checked<GroupAssignmentRow[]>(r as unknown as CheckedRead<GroupAssignmentRow[]>, 'event_group_assignments', { missingOk: true }) })),
   ]);
   const visible = entries.filter((e) => !e.optOut || e.athleteId === viewerId);
   const ids = visible.map((e) => e.athleteId);
@@ -397,8 +406,8 @@ export async function liveBoard(db: Db, eventId: string, viewerId: string | null
       lastSec: last?.elapsedSec ?? null,
       predictedSec: predictFinishSec(s),
       isSelf: e.athleteId === viewerId,
-      lastSource: (srcRows || []).find((r: any) => String(r.athlete_id) === e.athleteId && r.point === last?.point)?.source ?? null,
-      lastSplitAt: (srcRows || []).find((r: any) => String(r.athlete_id) === e.athleteId && r.point === last?.point)?.recorded_at ?? null,
+      lastSource: (srcRows || []).find((r: SplitSourceRow) => String(r.athlete_id) === e.athleteId && r.point === last?.point)?.source ?? null,
+      lastSplitAt: (srcRows || []).find((r: SplitSourceRow) => String(r.athlete_id) === e.athleteId && r.point === last?.point)?.recorded_at ?? null,
       position: (() => {
         if (e.optOut) return null;
         const pr = (posRows || []).find((r: any) => String(r.athlete_id) === e.athleteId);
@@ -428,5 +437,5 @@ export function withoutOptedOut<B extends { runners: Array<{ athleteId: string }
 export async function optedOutIds(db: Db, eventId: string): Promise<string[]> {
   const { data, error } = await db.from('race_entries').select('athlete_id').eq('event_id', eventId).eq('live_opt_out', true);
   if (error) throw new Error(`race_entries: ${error.message}`);
-  return (data || []).map((r: any) => String(r.athlete_id));
+  return ((data || []) as Array<{ athlete_id: unknown }>).map((r) => String(r.athlete_id));
 }

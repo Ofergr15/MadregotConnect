@@ -26,8 +26,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { liveBoard, type BoardRunner } from './server';
 import { phoneEtaSec, raceWindowOpen } from './phone';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Db = SupabaseClient<any, any, any>;
+type Db = SupabaseClient;
 
 export const SNAPSHOT_TTL_MS = 5_000;
 export const SPECTATOR_CACHE_CONTROL = 'private, max-age=5';
