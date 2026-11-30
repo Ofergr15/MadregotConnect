@@ -269,7 +269,7 @@ export async function requestRelease(db: Db, week: string, me: string, myName: s
     const q = db.from('plan_edit_locks').update({ release_requested_by: myName, release_requested_at: new Date().toISOString() }).eq('week_start', week);
     return sc ? scopeTo(q as any, who) : q;
   });
-  await notifyAthlete({ athleteId: row.editor_id, kind: 'plan_lock_release', category: 'management', url: '/coach/plan', title: 'בקשה לסיים עריכה', body: `${myName} מבקש/ת לערוך את תוכנית השבוע` }).catch(() => {});
+  await notifyAthlete({ athleteId: row.editor_id, kind: 'plan_lock_release', category: 'management', url: '/coach/plan', title: 'בקשה לסיים עריכה', body: `בקשה מ־${myName} לערוך את תוכנית השבוע` }).catch(() => {});
   return true;
 }
 
