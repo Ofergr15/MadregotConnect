@@ -48,19 +48,27 @@ export async function GET(request: Request) {
 
     const supabase = createServerClient();
     const refresh = new URL(request.url).searchParams.get('refresh') === '1';
+    // The roster (and, for the full answer, the official-race ids and 2000 m bests)
+    // depend on nothing the snapshot holds, so they go out beside it instead of after
+    // it (task 309: one round trip less on the snapshot hit, several on a recompute).
+    // Each is awaited below on every path that returns, so a rejection still lands in
+    // this try; the no-op catch only covers getClubRecords throwing first.
+    const url = new URL(request.url);
+    const bucketsOnly = url.searchParams.get('view') === 'buckets';
+    const rosterRead = readRoster(supabase, israelToday());
+    const extrasRead = bucketsOnly ? null : Promise.all([officialActivityIds(supabase), benchmarkBests(supabase)]);
+    rosterRead.catch(() => {}); extrasRead?.catch(() => {});
     // An admin viewing the app as somebody (lib/auth/view-as.ts) reads the stored
     // snapshot and never rewrites it.
     const { snapshot, recomputed } = await getClubRecords(supabase, { refresh, readOnly: !!caller.viewingAsBy });
 
-    const url = new URL(request.url);
     const sexQ = url.searchParams.get('sex');
     const sex: SexFilter = sexQ === 'm' || sexQ === 'f' ? sexQ : 'all';
     const age = url.searchParams.get('age') || 'all';
     const racesOnly = url.searchParams.get('races') === '1';
-    const bucketsOnly = url.searchParams.get('view') === 'buckets';
 
     if (bucketsOnly) {
-      const roster = await readRoster(supabase, israelToday());
+      const roster = await rosterRead;
       const facts = new Map(roster.map((p) => [p.id, p]));
       const buckets = snapshot.buckets.map((b) => ({ ...b, entries: b.entries.filter((e) => isOnTimeTable(facts.get(e.athleteId) ?? {})) }));
       const { breaks: _drop, ...head } = snapshot;
@@ -68,7 +76,7 @@ export async function GET(request: Request) {
       return NextResponse.json({ ...head, buckets, recomputed });
     }
 
-    const [roster, official, bench] = await Promise.all([readRoster(supabase, israelToday()), officialActivityIds(supabase), benchmarkBests(supabase)]);
+    const [roster, [official, bench]] = await Promise.all([rosterRead, extrasRead!]);
     const facts = new Map(roster.map((p) => [p.id, p]));
     const names = new Map(roster.map((p) => [p.id, p.name]));
     const visible = (id: string) => isOnTimeTable(facts.get(id) ?? {});
