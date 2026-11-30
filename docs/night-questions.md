@@ -50,3 +50,9 @@ Open owner questions from the unattended night runs. Each has the safe default t
 ## Task 214 — Valencia results: official chip time beats Garmin
 
 - **Answers #291's question with the owner default: a staff-typed official chip time (live split source `manual`) now beats a synced Garmin/Strava run.** Order: chip time > Garmin > Strava > other live split (organizer feed, LiveTrack, replay). The watch run stays on the row (`activity`) so a gap is still visible. Question left: should an organizer-feed time (source `feed`, also the race's own clock) beat Garmin too? Default shipped: no — only the staff-typed time is treated as official.
+
+## Task 93 — cron observability (migration 383, GET /api/admin/cron-runs)
+
+- **Migration 383 is a file only — paste it when you want run rows.** Until then every cron behaves exactly as before and the admin endpoint answers 503.
+- **How long to keep run rows?** Default: 30 days, pruned per cron after each run. race-live and tick run often, so this is the biggest table cost; shorter (7 days) is fine if you prefer. **Decided (28.11): 30 days.**
+- **Should a staff member's manual call of a cron (no CRON_SECRET) be recorded too?** Default: no — only calls that pass the cron's own CRON_SECRET check write a row, so probing the URL can't fill the table. **Decided (28.11): yes, marked 'ידני'.** A signed-in staff POST (no secret) now runs the cron and writes a row with counts.trigger='manual' + counts.staff_athlete_id (migration 383 unchanged); GET stays secret-only so a link can't start a cron. Shown with a 'ידני' badge on /dashboard/cron-runs (ניהול ← הרשאות ותחזוקה).
