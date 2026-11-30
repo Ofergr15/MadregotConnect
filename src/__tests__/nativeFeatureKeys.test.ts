@@ -35,6 +35,7 @@ const NATIVE_KEYS = [
   "native_chat_group_edit",
   "native_chat_mute",
   "native_chat_photos",
+  "native_club_podium",
   "native_club_stories",
   "native_club_today",
   "native_club_updates",

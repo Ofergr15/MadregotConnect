@@ -230,6 +230,8 @@ export const FEATURES = {
   /** Native group chat (club group or academy pack) over api/group-chat/messages. */
   native_pack_chat: { label: 'צ׳אט קבוצה (אפליקציה)', defaultEnabled: false },
   native_club_today: { label: 'היום במועדון ואירועים קרובים (אפליקציה)', defaultEnabled: false },
+  /** Native שיאים screen reads the podium from GET /api/club/records/podium; off = the app builds the podium from the table. */
+  native_club_podium: { label: 'פודיום שיאים מהשרת (אפליקציה)', defaultEnabled: false },
   native_pack_standings: { label: 'טבלת הדבוקות (אפליקציה)', defaultEnabled: false },
   native_race_history: { label: 'היסטוריית מרוצים בפרופיל (אפליקציה)', defaultEnabled: false },
   native_plan_story: { label: 'סיפור המאמן ליום האימון (אפליקציה)', defaultEnabled: false },

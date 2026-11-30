@@ -7,7 +7,7 @@ import { IOS_CONTRACT, expectIosContract } from './helpers/ios-contract';
 /**
  * The iOS app's API contract (task 197).
  *
- *  1. docs/contracts/ios-routes.json lists the 20 routes the app calls, each with
+ *  1. docs/contracts/ios-routes.json lists the 32 routes the app calls, each with
  *     a JSON Schema for its 2xx body.
  *  2. It may only GROW against docs/contracts/ios-routes.baseline.json — removing
  *     a field, widening a type, making something optional or adding an enum value
@@ -17,14 +17,18 @@ import { IOS_CONTRACT, expectIosContract } from './helpers/ios-contract';
  *  3. Real handlers are run against the schema here (version, public groups,
  *     likes, comments, plan weeks, unread) and in the per-route contract tests
  *     (feed, like, plans/week, dashboard/weekly, inbox, activity details, device
- *     register) via expectIosContract().
+ *     register) via expectIosContract(). The profile + records reads (round 16:
+ *     volume-history, heatmap, prs, stats, activities, shoes, club records +
+ *     podium, records weekly/progress/champions, groups) run in
+ *     iosProfileRecordsContracts.test.ts, plus recordsPodium, activitiesIncludePlan,
+ *     groupsCacheEmails, statsAsMember and championsMonthParam.
  */
 
 const BASELINE: ContractFile = JSON.parse(readFileSync(join(process.cwd(), 'docs/contracts/ios-routes.baseline.json'), 'utf8'));
 
 describe('iOS contract file', () => {
-  it('covers exactly 20 routes', () => {
-    expect(Object.keys(IOS_CONTRACT.routes)).toHaveLength(20);
+  it('covers exactly 32 routes', () => {
+    expect(Object.keys(IOS_CONTRACT.routes)).toHaveLength(32);
   });
 
   it.each(Object.entries(IOS_CONTRACT.routes))('%s → the route file exists and exports its method', (_id, route) => {

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { expectIosContract } from './helpers/ios-contract';
 
 // GET /api/activities?include=plan stamps plan_matched on the rows the self-or-staff gate
 // already returned, never adds a row, and leaves the field off when the read fails.
@@ -40,6 +41,14 @@ describe('include=plan', () => {
     state.matchError = false; state.denied = null;
     const { activities } = await (await get('athleteId=me&scope=self')).json();
     expect('plan_matched' in activities[0]).toBe(false);
+  });
+  it('fits the iOS activities.list contract (the profile list query, both shapes)', async () => {
+    state.matchError = false; state.denied = null;
+    for (const qs of ['athleteId=me&scope=self&limit=200', 'athleteId=me&scope=self&limit=200&shape=list&until=2026-11-21']) {
+      const res = await get(qs);
+      expect(res.status).toBe(200);
+      expectIosContract('activities.list', await res.json());
+    }
   });
   it('the self-or-staff gate still decides first', async () => {
     state.denied = new Response(null, { status: 403 });
