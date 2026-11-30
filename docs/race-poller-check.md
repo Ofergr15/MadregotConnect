@@ -67,3 +67,49 @@ two POSTs per runner, and not cleared with the organizer.
 - Valencia's split labels and the card's layout (card not fetched).
 - Any live (race-day) response: the 2026 page shows "Ranking Provisional 2026" with an empty table.
 - Tel Aviv / other organizers: not checked; different timing companies, different pages.
+
+## Official live tracker: is there a public endpoint? (task r12, 2026-11-30)
+
+**No.** Live splits for Maratón Valencia exist only inside the official app, and its backend is not a
+published or browser-visible API. No poller was written; race day stays on manual staff entry
+(+ Garmin LiveTrack / phone sharing, docs/race-live.md).
+
+Method: about 15 plain requests over a few minutes, honest user agent
+`MadregotConnect-race-research/1.0 (+https://www.madregot.app; read-only check)`, no header spoofing,
+no retries after a refusal, the app not decompiled or intercepted. The Playwright browser on this
+machine refused the organizer domain locally (`net::ERR_BLOCKED_BY_CLIENT`, a client-side policy,
+not the site), so the public HTML was read with curl instead.
+
+| Request | Answer | What it shows |
+|---|---|---|
+| `GET www.valenciaciudaddelrunning.com/maraton/` | `301` → `/maraton/maraton/`, `200` HTML | No tracker link, iframe or tracking script. Only outbound "live" link: the app page. Hosts referenced: cdn1, tickets, club, GTM, Cookiebot, social. |
+| `GET …/maraton/descarga-app-maraton-valencia/` | `200` HTML | "**Tracking en vivo**: La APP ofrece la posibilidad de seguir el transcurso de la carrera del corredor que tú elijas". Store links only: `itunes.apple.com/es/app/…/id1048640130`, `play.google.com/…?id=nl.meetmijntijd.valenciamaraton` |
+| `GET itunes.apple.com/lookup?id=1048640130&country=es` (public store metadata) | `200` JSON | Seller: Sociedad Deportiva Correcaminos de Valencia; **bundleId `nl.meetmijntijd.valenciamaraton`** (built by the Dutch vendor MeetMijnTijd); v8.0.13, released 2026-11-26 |
+| `GET …/wp-json/wp/v2/search?search=tracking` and `=seguimiento` (the site's public WP search) | `200` JSON | No tracker page. Hits: TV/radio articles (2016 "Sigue el Maratón Valencia en directo" = streaming/TV/radio only) and "Dónde ver en directo el Maratón Valencia" |
+| `GET …/donde-ver-directo-maraton-valencia/` (modified 2026-06-12) | `200` HTML | "**Tracking atletas en directo** … podrás seguir en directo el minuto a minuto de los atletas con el tracking en vivo de **nuestra app. iOS Android**". The official answer is app-only; no web tracker. |
+| `GET resultados.valenciaciudaddelrunning.com/2025/maraton.php` | **`403` Forbidden** (Apache) | The results host now refuses this client. Not retried. |
+| `GET resultados.valenciaciudaddelrunning.com/` | **`403` Forbidden** (Apache) | Same. Not retried. So the 2025 split card (`maraton-ficha.php`) is still not fetched and last year's data could not be re-read. |
+| `GET meetmijntijd.nl/` (vendor) | TLS fails: cert `no-matching-host-in-cert.teams.cloudflare.com` | Blocked by this network's own Cloudflare Gateway (corporate egress), not by the vendor. Not worked around. |
+| `GET sportunity.com/` | `200` HTML | **Sportunity is unrelated**: a Swiss company that books connected sport venues (padel, volleyball halls). It is not the Valencia app's backend. The app is MeetMijnTijd's. |
+
+What this means:
+
+1. **No web tracker exists on the organizer's site**, so there is no request "their own web page makes"
+   for bib → live splits. The organizer itself sends people to the app.
+2. **The app's backend (MeetMijnTijd) is undocumented and app-only.** Its endpoints can only be found
+   by decompiling or intercepting the app, which this task rules out. Even if found, using them is not
+   cleared with the organizer or the vendor.
+3. **The results host now answers `403` to a server request** with an identifying user agent. #412 got
+   `200` on `maraton-clasificados.php` / `maraton-buscar.php` with `club-race-tracker/1.0` earlier the
+   same day; whether the block keys on the user agent, the IP or a new rule is unknown and was not
+   probed. Either way it is not a source a server can rely on, and post-race results are not live splits.
+4. **Sportunity (the name in the request) is not involved.** The bundle id names MeetMijnTijd.
+
+**Behind a flag: nothing.** No poller code was added. The existing `source: "feed"` poller stays as is
+(it already stops on an HTML answer, see gap 1). Manual staff entry remains the race-day path.
+
+Open, if the club wants automated Valencia splits: ask the organizer (`info@valenciaciudaddelrunning.com`,
+from the site's schema.org data) or MeetMijnTijd for a partner feed for ~25 bibs. Only with written
+permission and a documented endpoint should a poller be written; the poller requirements (our bibs
+only, ≤1 req/min/bib, backoff, identifying UA, cache, flag default OFF) are listed in the request that
+started this section.
