@@ -4,6 +4,7 @@ import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isFeatureEnabled } from '@/lib/features/server';
 import { runnerPositionLimiter } from '@/lib/race-live/load-guard';
 import { mergePhonePosition, parsePhonePosition, phoneWriteAllowed } from '@/lib/race-live/phone';
+import { fillOfflineGap } from '@/lib/race-live/gap-fill';
 
 export const dynamic = 'force-dynamic';
 
@@ -41,15 +42,16 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const status = reject === 'too-soon' ? 429 : reject === 'out-of-window' ? 409 : 403;
     return NextResponse.json({ error: reject }, { status });
   }
-  const row = mergePhonePosition(prev ?? null, next);
+  // A restarted phone's offline gap, estimated (task 215; RACE_LIVE_GAP_FILL, default off).
+  const { row, extra, estimatedGapM } = await fillOfflineGap(db, { eventId, athleteId: caller.athleteId, next, row: mergePhonePosition(prev ?? null, next) });
   const { error } = await db.from('race_positions').upsert({
     event_id: eventId, athlete_id: caller.athleteId, lat: next.lat, lon: next.lon,
-    distance_m: row.distance_m, elapsed_sec: row.elapsed_sec, at: next.at,
+    distance_m: row.distance_m, elapsed_sec: row.elapsed_sec, at: next.at, ...extra,
   }, { onConflict: 'event_id,athlete_id' });
   if (error) { console.error('race position save failed', error); return NextResponse.json({ error: 'save failed' }, { status: 500 }); }
   // On a resumed session the phone adds these to its own counters from now on.
   return NextResponse.json(row.baseDistanceM
-    ? { ok: true, resumed: true, distanceM: row.distance_m, baseDistanceM: row.baseDistanceM, baseElapsedSec: row.baseElapsedSec }
+    ? { ok: true, resumed: true, distanceM: row.distance_m, baseDistanceM: row.baseDistanceM, baseElapsedSec: row.baseElapsedSec, ...(estimatedGapM ? { estimatedGapM } : {}) }
     : { ok: true, distanceM: row.distance_m });
 }
 
