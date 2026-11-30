@@ -21,7 +21,7 @@ export interface Intake {
 export const HEARD_FROM = ['club-member', 'saw-us', 'race', 'instagram', 'facebook', 'other'] as const;
 export type HeardFrom = (typeof HEARD_FROM)[number];
 export const HEARD_LABEL: Record<HeardFrom, string> = {
-  'club-member': 'דרך חברים במועדון', 'saw-us': 'ראיתי אותנו רצים', race: 'מרוץ', instagram: 'אינסטגרם', facebook: 'פייסבוק', other: 'אחר',
+  'club-member': 'חברים במועדון', 'saw-us': 'ראיתי אותנו רצים', race: 'מרוץ', instagram: 'אינסטגרם', facebook: 'פייסבוק', other: 'אחר',
 };
 
 const DISTANCES: Distance[] = ['marathon', 'half', '10k', '5k'];
