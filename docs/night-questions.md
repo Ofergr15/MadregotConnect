@@ -22,6 +22,9 @@ Open owner questions from the unattended night runs. Each has the safe default t
 
 - **Serve the spec from the app (a docs page behind staff auth), or keep it a file in the repo?** Default shipped: a file in the repo (`docs/openapi.json` + `docs/openapi.md`), no route and no public page. A public copy would hand out a map of every member route. If you want it in the app, a staff-only `/dashboard/api-docs` page that reads the file is a small follow-up.
 - **Include staff routes?** Default: no (142 staff + 15 cron/dev routes are left out, counted in `x-excluded`). They are all in `docs/api-routes.md`.
+## Task 170: no `any` outside catch clauses
+
+- **Should the src/ ratchet fail on a stale baseline, like #224's does for src/app/api?** Default shipped: no. It fails only when a file gains an `any`. #205 and #224 remove `any` in parallel, so a strict check would turn main red for whichever PR merged second. Once those merge, switching to strict is a one-line change.
 
 ## Task 166 — One retry/backoff helper
 

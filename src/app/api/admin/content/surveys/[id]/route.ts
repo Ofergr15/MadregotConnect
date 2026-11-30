@@ -9,7 +9,7 @@ import { REMINDER_KIND } from '@/lib/survey-reminders';
 export const dynamic = 'force-dynamic';
 
 // One poll for the staff (mockup ~/.cache/madregot/polls-proposal.html, "תוצאות חיות, מי לא
-// ענה, ותזכורות"): who chose what by name, who hasn't answered by pack (and which of them have
+// ענה, ותזכורות"): who chose what by name (counts only on an anonymous poll), who hasn't answered by pack (and which of them have
 // no push, for the WhatsApp list), its push and every reminder with what it did.
 //   GET  — staff (as the hub).
 //   POST { action: 'remind' } — a reminder now, to whoever hasn't answered; approvers.
@@ -56,11 +56,19 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
         for (const p of (data || []) as Array<{ id: string; name: string | null; group_id: string | null }>) person.set(p.id, p);
       }
     };
-    await nameOf([...answered]);
-    const options = (s.options_he || []).map((option, i) => ({
-      option,
-      people: rows.filter((r) => r.option_index === i).map((r) => ({ id: r.athlete_id, name: person.get(r.athlete_id)?.name || '' })),
-    }));
+    // An anonymous poll (164) never says who picked what — to anyone, staff and the super
+    // user included (round 8, task 212): the count only, and `people` stays empty, ids too
+    // (an id opens a profile). Who hasn't answered (`waiting`) stays: it is not a choice.
+    const anonymous = s.anonymous === true;
+    if (!anonymous) await nameOf([...answered]);
+    const options = (s.options_he || []).map((option, i) => {
+      const picked = rows.filter((r) => r.option_index === i);
+      return {
+        option,
+        count: new Set(picked.map((r) => r.athlete_id)).size,
+        people: anonymous ? [] : picked.map((r) => ({ id: r.athlete_id, name: person.get(r.athlete_id)?.name || '' })),
+      };
+    });
     // Not answered, by pack, in the packs' own order; no pack last.
     const waiting = asked.filter((x) => !answered.has(x)).map((x) => person.get(x)).filter(Boolean) as Array<{ id: string; name: string | null; group_id: string | null }>;
     const packs = [...new Set(waiting.map((p) => p.group_id))]
