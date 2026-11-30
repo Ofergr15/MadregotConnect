@@ -364,6 +364,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/feed/pinned` | GET | requireSession | verified |
 | `/api/feed/posts` | DELETE,POST | notifyMentions, requireAthlete, requireSession, sendPushLocalized | verified |
 | `/api/feed/session-photos` | GET | requireSession | verified |
+| `/api/feed/top` | GET | requireSession (+ each composed route's own gate, run in-process with the caller's headers) | verified |
 | `/api/feedback` | DELETE,GET,PATCH,POST,PUT | notifyReportResolved, notifyStaff, requireStaff, resolveVerifiedCaller | verified |
 | `/api/feedback-prompts` | GET | resolveVerifiedCaller | verified |
 | `/api/feedback-prompts/[activityId]/dismiss` | POST | resolveVerifiedCaller | verified |
