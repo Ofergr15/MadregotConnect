@@ -2356,7 +2356,7 @@
       "requiredError": "שם, תאריך ומיקום הם שדות חובה",
       "genericError": "שגיאה ביצירת האירוע",
       "saving": "שומר...",
-      "create": "צור אירוע"
+      "create": "יצירת אירוע"
     },
     "editEvent": {
       "title": "עריכת אירוע",
@@ -2395,7 +2395,7 @@
     "registeredLabel": "נרשמו",
     "waitlistedLabel": "בהמתנה",
     "youAreRegistered": "נרשמת לאירוע",
-    "youAreWaitlisted": "את/ה ברשימת ההמתנה",
+    "youAreWaitlisted": "יש לך מקום ברשימת ההמתנה",
     "registerCta": "הרשמה לאירוע",
     "cancelRegistration": "ביטול הרשמה",
     "actionError": "משהו השתבש, נסו שוב",
@@ -2657,7 +2657,7 @@
   },
   "attendance": {
     "title": "מגיעים לאימון היום?",
-    "coming": "מגיע/ה",
+    "coming": "אגיע",
     "notComing": "לא הפעם",
     "whichGroup": "באיזו דבוקה?",
     "otherGroup": "דבוקה אחרת… (טקסט חופשי)",
@@ -3491,7 +3491,7 @@
     "matchClose": "הקצב שלך",
     "matchNear": "קרוב לקצב שלך",
     "going": "מצטרפים",
-    "asksToJoin": "{name} מבקש/ת להצטרף",
+    "asksToJoin": "{name} רוצה להצטרף",
     "accept": "אישור",
     "decline": "דחייה",
     "cancelRun": "ביטול הריצה",
