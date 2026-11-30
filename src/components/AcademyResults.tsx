@@ -74,7 +74,7 @@ export function AcademyResults() {
   const openEdit = (r: Result) => { setEditing(r); setTimeText(formatTime(r.time_seconds)); setError(null); };
 
   const save = async () => {
-    if (!editing?.athlete_name?.trim()) { setError('שם הספורטאי/ת נדרש'); return; }
+    if (!editing?.athlete_name?.trim()) { setError('צריך למלא שם'); return; }
     const secs = parseTime(timeText);
     if (secs == null) { setError('הזמן צריך להיראות כמו 5:46.96 או 6:03'); return; }
     setSaving(true);
@@ -205,7 +205,7 @@ export function AcademyResults() {
             <input value={editing?.test_name || test} onChange={e => setEditing(prev => ({ ...prev, test_name: e.target.value }))}
               className="w-full bg-page border border-page rounded-lg px-3 h-11 text-sm text-ink-700" placeholder="2000m" />
           </Field>
-          <Field label="שם הספורטאי/ת">
+          <Field label="שם מלא">
             <input aria-label="שם מלא" value={editing?.athlete_name || ''} onChange={e => setEditing(prev => ({ ...prev, athlete_name: e.target.value }))}
               dir="auto" className="w-full bg-page border border-page rounded-lg px-3 h-11 text-sm text-ink-700" placeholder="שם מלא" />
           </Field>
