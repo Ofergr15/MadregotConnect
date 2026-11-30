@@ -140,6 +140,43 @@
           "properties": { "quality": { "type": "boolean" }, "startTime": { "type": ["string", "null"] }, "place": { "type": ["string", "null"] } }
         }
       }
+    },
+    "PlanWeekRun": {
+      "$comment": "One run behind a day of the plan week (lib/athletes/plan-week.ts PlanWeekRun). seconds is null, with paceHidden true, when the runner hid that run's pace from this caller.",
+      "type": "object",
+      "required": ["id", "km", "seconds", "start"],
+      "properties": {
+        "id": { "type": ["string", "null"] },
+        "km": { "type": "number" },
+        "seconds": { "type": ["number", "null"] },
+        "start": { "type": "string" },
+        "paceHidden": { "type": "boolean" }
+      }
+    },
+    "PainReportClosed": {
+      "$comment": "shapePain() (lib/feedback/pain-server.ts). Same fields as the pain-reports items, without the staff list's athleteName/avatarUrl.",
+      "type": "object",
+      "required": ["id", "athleteId", "area", "areaLabel", "side", "severity", "since", "effect", "note", "activityId", "status", "resolvedBy", "createdAt", "editedAt", "withdrawnAt", "resolvedAt", "seenAt", "severe"],
+      "properties": {
+        "id": { "type": "string" },
+        "athleteId": { "type": "string" },
+        "area": { "type": "string" },
+        "areaLabel": { "type": "string" },
+        "side": { "type": ["string", "null"] },
+        "severity": { "type": "number" },
+        "since": { "type": "string" },
+        "effect": { "type": "string" },
+        "note": { "type": ["string", "null"] },
+        "activityId": { "type": ["string", "null"] },
+        "status": { "type": "string" },
+        "resolvedBy": { "type": ["string", "null"] },
+        "createdAt": { "type": "string" },
+        "editedAt": { "type": ["string", "null"] },
+        "withdrawnAt": { "type": ["string", "null"] },
+        "resolvedAt": { "type": ["string", "null"] },
+        "seenAt": { "type": ["string", "null"] },
+        "severe": { "type": "boolean" }
+      }
     }
   },
   "routes": {
@@ -570,6 +607,166 @@
           "duplicate": { "type": "boolean" }
         }
       }
+    },
+    "athletes.stats.plan-week": {
+      "method": "GET", "path": "/api/athletes/[id]/stats",
+      "note": "PWA gaps (01.12): only the planWeek object (\"השבוע שלי\", the week ring's \"באותה נקודה בשבוע שעבר\"); the rest of this payload is athletes.stats. Built by buildPlanWeek (lib/athletes/plan-week.ts), Sunday-anchored plan week, km one decimal.",
+      "response": {
+        "type": "object", "required": ["planWeek"],
+        "properties": {
+          "planWeek": {
+            "type": "object",
+            "required": ["weekStart", "today", "km", "runs", "seconds", "days", "dayRuns", "lastWeekSoFar", "lastDays", "lastDayRuns", "weeks", "avgKm"],
+            "properties": {
+              "weekStart": { "type": "string" },
+              "today": { "type": "number" },
+              "km": { "type": "number" },
+              "runs": { "type": "number" },
+              "seconds": { "type": "number" },
+              "days": { "type": "array", "items": { "type": "number" } },
+              "dayRuns": { "type": "array", "items": { "type": "array", "items": { "$ref": "#/$defs/PlanWeekRun" } } },
+              "lastWeekSoFar": { "type": "number" },
+              "lastDays": { "type": "array", "items": { "type": "number" } },
+              "lastDayRuns": { "type": "array", "items": { "type": "array", "items": { "$ref": "#/$defs/PlanWeekRun" } } },
+              "weeks": {
+                "type": "array",
+                "items": { "type": "object", "required": ["weekStart", "km"], "properties": { "weekStart": { "type": "string" }, "km": { "type": "number" } } }
+              },
+              "avgKm": { "type": "number" }
+            }
+          }
+        }
+      }
+    },
+    "plans.week.ring": {
+      "method": "GET", "path": "/api/plans/week",
+      "note": "PWA gaps (01.12): the fields the week's \"מה נשאר השבוע\" and \"היעד עד סוף היום\" read, which plans.week leaves loose. weekRequiredMin/Max are absent on the no-plan answer (hasPlan false), present otherwise.",
+      "response": {
+        "type": "object", "required": ["hasPlan", "hasClubPlan", "weekStart", "weekTotalMin", "weekTotalMax", "dailyDistances"],
+        "properties": {
+          "hasPlan": { "type": "boolean" },
+          "hasClubPlan": { "type": "boolean" },
+          "weekStart": { "type": "string" },
+          "weekTotalMin": { "type": "number" },
+          "weekTotalMax": { "type": "number" },
+          "weekRequiredMin": { "type": "number" },
+          "weekRequiredMax": { "type": "number" },
+          "dailyDistances": {
+            "type": "array",
+            "items": {
+              "$comment": "DailyDistance (lib/plans/workout-parsing.ts): seven Sunday-first days on a plan, [] without one. type is the day's hardest session type, 'rest' on an empty day.",
+              "type": "object", "required": ["day", "dayOfWeek", "min", "max", "requiredMin", "requiredMax", "type", "sessions"],
+              "properties": {
+                "day": { "type": "string" },
+                "dayOfWeek": { "type": "number" },
+                "min": { "type": "number" },
+                "max": { "type": "number" },
+                "requiredMin": { "type": "number" },
+                "requiredMax": { "type": "number" },
+                "type": { "type": "string" },
+                "sessions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object", "required": ["min", "max", "type", "name", "optional"],
+                    "properties": { "min": { "type": "number" }, "max": { "type": "number" }, "type": { "type": "string" }, "name": { "type": "string" }, "optional": { "type": "boolean" } }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "athletes.records.run": {
+      "method": "GET", "path": "/api/athletes/[id]/records/run/[activityId]",
+      "note": "Run detail \"השיאים בריצה הזו\". unmeasured (treadmill etc.) answers records []. A teammate of a runner who hides pace gets seconds null, instead null and paceHidden true on every record and at the top. 404 = athlete hidden from the caller or run not theirs.",
+      "response": {
+        "type": "object", "required": ["unmeasured", "records", "excludedFrom"],
+        "properties": {
+          "unmeasured": { "type": "boolean" },
+          "records": {
+            "type": "array",
+            "items": {
+              "type": "object", "required": ["bucket", "seconds", "current", "instead"],
+              "properties": {
+                "bucket": { "type": "string" },
+                "seconds": { "type": ["number", "null"] },
+                "current": { "type": "boolean" },
+                "instead": {
+                  "type": ["object", "null"], "required": ["seconds", "date", "activityId"],
+                  "properties": { "seconds": { "type": "number" }, "date": { "type": "string" }, "activityId": { "type": ["string", "null"] } }
+                },
+                "paceHidden": { "type": "boolean" }
+              }
+            }
+          },
+          "excludedFrom": { "type": "array", "items": { "type": "string" } },
+          "paceHidden": { "type": "boolean" }
+        }
+      }
+    },
+    "athletes.prs.exclusions.add": {
+      "method": "POST", "path": "/api/athletes/prs/exclusions",
+      "note": "Take a run out of the records. Body { athleteId, activityId, bucketKey? ('*' = all, the default) }. Self or staff. 400 unknown-bucket, 404 run not the athlete's, 503 migration-pending.",
+      "response": { "type": "object", "required": ["ok"], "properties": { "ok": { "type": "boolean" } } }
+    },
+    "athletes.prs.exclusions.remove": {
+      "method": "DELETE", "path": "/api/athletes/prs/exclusions",
+      "note": "Put a run back. Query ?athleteId=&activityId=&bucketKey= (not a body). Putting back one distance also clears an \"all\" exclusion; '*' clears every distance. Same errors as .add.",
+      "response": { "type": "object", "required": ["ok"], "properties": { "ok": { "type": "boolean" } } }
+    },
+    "push.health": {
+      "method": "GET", "path": "/api/push/health",
+      "note": "?athleteId= (self or staff). Profile needs-attention: \"pushes not arriving\". A failed read answers { dead: false, devices: 0, lastArrivedAt: null }, never a false alarm.",
+      "response": {
+        "type": "object", "required": ["dead", "devices", "lastArrivedAt"],
+        "properties": {
+          "dead": { "type": "boolean" },
+          "devices": { "type": "number" },
+          "lastArrivedAt": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "strava.account-check": {
+      "method": "GET", "path": "/api/strava/account-check",
+      "note": "?athleteId= (self or staff). Not linked → { linked: false } only, so only linked is required. Linked but not checkable → checkable false + reason (view_as | decrypt_failed | token_refresh_failed | api_error, free text: new reasons may appear). Checked → stravaName, placeholderName, hasActivities. Empty account = checkable && !hasActivities.",
+      "response": {
+        "type": "object", "required": ["linked"],
+        "properties": {
+          "linked": { "type": "boolean" },
+          "checkable": { "type": "boolean" },
+          "stravaAthleteId": { "type": ["number", "null"] },
+          "stravaName": { "type": ["string", "null"] },
+          "placeholderName": { "type": "boolean" },
+          "hasActivities": { "type": "boolean" },
+          "reason": { "type": "string" }
+        }
+      }
+    },
+    "admin.needs-you": {
+      "method": "GET", "path": "/api/admin/needs-you",
+      "note": "Staff only. \"מחכה לך\" counts: join requests waiting (and the oldest's age in days, 0 when none) and new app reports (feedback status new).",
+      "response": {
+        "type": "object", "required": ["join", "joinOldestDays", "reports"],
+        "properties": {
+          "join": { "type": "number" },
+          "joinOldestDays": { "type": "number" },
+          "reports": { "type": "number" }
+        }
+      }
+    },
+    "pain-reports.close": {
+      "method": "POST", "path": "/api/pain-reports/[id]/close",
+      "note": "Scoped staff only (403 while viewing as). Closes an open report (status resolved) and stops the follow-ups; an already closed or withdrawn report answers as it is.",
+      "response": {
+        "type": "object", "required": ["report"],
+        "properties": { "report": { "$ref": "#/$defs/PainReportClosed" } }
+      }
+    },
+    "workout-feedback.handled": {
+      "method": "POST", "path": "/api/workout-feedback/handled",
+      "note": "Staff. Body { ids: string[] } (≤ 200). Marks feedback answered with no message (\"טופל בלי הודעה\"); handled = how many of the ids were in the caller's scope (0 is a 200).",
+      "response": { "type": "object", "required": ["handled"], "properties": { "handled": { "type": "number" } } }
     }
   }
 }

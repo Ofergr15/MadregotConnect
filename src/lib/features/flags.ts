@@ -258,6 +258,23 @@ export const FEATURES = {
   /** Round 17: Settings → "דיווח על תקלה" — a sheet (type, screen, text, optional screenshot) over POST /api/feedback,
    *  queued on the phone while offline and deduped by client_id. Off = no row. */
   native_bug_report: { label: 'דיווח על תקלה מההגדרות (אפליקציה)', defaultEnabled: false },
+  /** Native Week (PWA gaps 01.12): "מה נשאר השבוע" — the plan's required km left this week, from GET /api/plans/week
+   *  (plans.week.ring) and the plan week's km so far (athletes.stats.plan-week). */
+  native_week_left: { label: 'השבוע: מה נשאר השבוע (אפליקציה)', defaultEnabled: false },
+  /** Native Week ring (PWA gaps 01.12): "היעד עד סוף היום" + "באותה נקודה בשבוע שעבר" — the plan's km due by tonight
+   *  (plans.week.ring dailyDistances) and last week to this same minute (planWeek.lastWeekSoFar). */
+  native_week_where: { label: 'טבעת השבוע: היעד עד סוף היום ובשבוע שעבר (אפליקציה)', defaultEnabled: false },
+  /** Native run detail (PWA gaps 01.12): "השיאים בריצה הזו" from GET /api/athletes/[id]/records/run/[activityId], with the
+   *  owner's remove / restore over POST/DELETE /api/athletes/prs/exclusions. Optimistic with rollback. */
+  native_run_records: { label: 'השיאים בריצה הזו, עם הסרה והחזרה (אפליקציה)', defaultEnabled: false },
+  /** Native profile (PWA gaps 01.12): the needs-attention block — a broken watch connection (strava/account-check) and
+   *  pushes not arriving (GET /api/push/health). Own profile only. */
+  native_profile_attention: { label: 'פרופיל: דורש תשומת לב — חיבור שעון והתראות (אפליקציה)', defaultEnabled: false },
+  /** Native "מחכה לך" (PWA gaps 01.12): the new app reports row, from GET /api/admin/needs-you (reports). Staff. */
+  native_waiting_reports: { label: 'מחכה לך: דיווחים חדשים מהאפליקציה (אפליקציה)', defaultEnabled: false },
+  /** Native "מחכה לך" (PWA gaps 01.12): close a pain report (POST /api/pain-reports/[id]/close) or mark feedback handled
+   *  without a reply (POST /api/workout-feedback/handled). Optimistic with rollback. Staff. */
+  native_waiting_close: { label: 'מחכה לך: סגירת דיווח כאב וטופל בלי הודעה (אפליקציה)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;
