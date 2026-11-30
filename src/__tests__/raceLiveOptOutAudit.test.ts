@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb, uid } from './helpers/memory-db';
 import { createBoardGuard, raceBoardGuard, VIEWER_LIMIT } from '@/lib/race-live/load-guard';
 import { withoutOptedOut } from '@/lib/race-live/server';
+import { resetSpectatorCache, snapshotStats } from '@/lib/race-live/spectator';
 
 const EVENT = uid();
 const RUNNER = uid();
@@ -35,6 +36,7 @@ const names = (b: { runners: Array<{ name: string }> }) => b.runners.map((r) => 
 
 beforeEach(() => {
   raceBoardGuard.reset();
+  resetSpectatorCache();
   vi.useFakeTimers();
   vi.setSystemTime(START);
   db = createMemoryDb({
@@ -88,6 +90,18 @@ describe('task 302: an opted-out runner is absent from every spectator surface',
     expect(put.status).toBe(200);
     as(FAN);
     const after = await getBoard();
+    expect(JSON.stringify(after)).not.toContain('Late');
+  });
+
+  it('opting out drops the shared 5 s spectator snapshot too — the next fan poll is rebuilt without them', async () => {
+    as(FAN);
+    expect(names(await getBoard())).toEqual(['Late', 'Runner']);
+    const builds = snapshotStats.builds;
+    as(LATE);
+    expect((await ENTRIES(new Request('http://x', { method: 'PUT', body: JSON.stringify({ liveOptOut: true }) }) as never, ctx)).status).toBe(200);
+    as(FAN);
+    const after = await getBoard(); // same instant: inside SNAPSHOT_TTL_MS, so only the forget forces a rebuild
+    expect(snapshotStats.builds).toBe(builds + 1);
     expect(JSON.stringify(after)).not.toContain('Late');
   });
 

@@ -10,6 +10,7 @@ import { storyGate } from '@/lib/stories/gate';
 import { addDays } from '@/lib/notifications/approval';
 import { isTheme, withMemberChoice, type Theme, type WorkoutPick } from '@/lib/week-story/layout';
 import { isCalendarDate } from '@/lib/calendar-date';
+import { readJsonObject } from '@/lib/api/parse-body';
 
 export const dynamic = 'force-dynamic';
 
@@ -87,7 +88,7 @@ export async function PATCH(request: Request) {
   const { denied, caller } = await resolveVerifiedCaller(request);
   if (denied) return denied;
   if (!caller.athleteId) return NextResponse.json({ error: 'no athlete' }, { status: 400 });
-  const body = (await request.json().catch(() => ({}))) as { hidePack?: unknown; workout?: unknown; weekEnd?: unknown; theme?: unknown; name?: unknown };
+  const body = (await readJsonObject(request)) as { hidePack?: unknown; workout?: unknown; weekEnd?: unknown; theme?: unknown; name?: unknown };
   const change: { hidePack?: boolean; workout?: WorkoutPick; weekEnd?: string; theme?: Theme; name?: string } = {};
   if ('hidePack' in body) {
     if (typeof body.hidePack !== 'boolean') return NextResponse.json({ error: 'hidePack must be true or false' }, { status: 400 });
