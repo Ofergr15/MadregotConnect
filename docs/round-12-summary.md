@@ -15,7 +15,11 @@ Second computer writes code; the main computer merges, builds iOS, shoots and up
 | #418 #419 #420 | 341–349 | Malformed store cart / kudos / push-unsubscribe body / impossible program-week date → 400, not 500. |
 | #240 #304 #426 | follow-ups | Records podium; parallel CI (`check` ≈1.5 min warm, was ≈10); nightly a11y workflow (schedule + manual only). |
 
-Task 337 (merge-readiness), 338 (Strava webhook auth) and the rest of 339 (Hebrew copy in `src/lib`) are listed in `docs/status/` once the merge-readiness pass finishes.
+| #421 | 338 | Strava webhook follow-up on #386's branch: constant-time verify_token, strict event check, cross-instance dedupe (migration file `386_strava_webhook_events.sql`, not applied), 60 s per-athlete sync cooldown. **Set `STRAVA_WEBHOOK_SUBSCRIPTION_ID` in prod Vercel before deploying**, or webhook syncs stop. #284 closed in favour of #386. |
+| #422–#425 | 339 | Remaining Hebrew copy in `src/lib`: chat UI (10), academy/approval mails (21), notification pushes (34), the rest (28). |
+| #409 | 337 | Main red fix (raceLiveSpectator fixture) — merged. |
+
+**337 merge-readiness:** every open PR from the second computer has the newest main merged in; ~40 only conflicted on `docs/night-questions.md` (GitHub ignores `merge=union`, so they go DIRTY again whenever main touches it — merging main in is all they need). SAFE list and CI state: `docs/status/second-computer-2026-11-30.md` (branch `status/second-computer-2026-11-30`). **For the owner to close:** #257 (duplicate of #351), #311 (only one doc file left).
 
 ### Race day (6.12)
 - Before: set `race_start_at` on the Valencia event; turn `race_official_results` ON on the morning.
@@ -82,3 +86,4 @@ Not measured yet — needs a DEBUG build of `b29-cand` vs `r12-357-perf`, 5 cold
 - Academy chat: own messages on the leading side (matches the PWA) — keep?
 - Native chats have no reactions — add them?
 - Valencia: ask the organizer / MeetMijnTijd for a partner feed?
+- #421: is a 60 s webhook sync cooldown right?
