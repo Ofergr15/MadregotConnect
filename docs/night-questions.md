@@ -21,6 +21,10 @@ Open owner questions from the unattended night runs. Each has the safe default t
 
 - **Should the bulk message to "who hasn't run" really send (one `coach_message` per person, the same as POST /api/coach/message), and is 20 dry runs an hour per staff member the right limit?** Default shipped: dry run only — `dryRun: false` is refused with 400; every dry run is an audit row in `staff_bulk_message_log` (migration 325, file only), and those rows are the rate limit (20/hour per staff member). "Hasn't run" = no run in the current activity week (Monday–Sunday, the watch's week); strength sessions don't count as a run.
 
+## Task 166 — One retry/backoff helper
+
+- **Should Garmin calls retry?** Default shipped: no (1 attempt). Garmin SSO locks accounts that log in too often and #230 already backs off a refused credential; a GET-only retry for activity downloads can be switched on in `RETRY_POLICY.garmin` later.
+- **Retry pushes on a timeout?** Default: no — a timed-out push may already be on the phone, and a duplicate notification is worse than a missed retry. Pushes retry only on refused connections, 429 and 503.
 ## Task 149 — Valencia schedule in Israel and Spain time
 
 - **Where do the departures live, and should events carry an explicit time zone?** The server has no departure-specific data: the Wed/Thu/Fri 2–4.12 departures are whatever events (or event blocks) the staff authored, so the tests use fixture events at Ben Gurion. Shipped: every event in `GET /api/events` and `GET /api/events/{id}` gets an additive `schedule` (UTC `starts_at` + the wall clock at the venue and in Israel), the zone read from the venue's coordinates (Israel / Spain) and otherwise Israel. Default: no migration, no `time_zone` column — if a future trip is outside Israel/Spain, add `events.time_zone` (the code already honours it when present). Also: if the departures are inside a `schedule`/`travel_lodging` block rather than their own events, their times are not converted — tell me the block's config shape and I'll cover it.
