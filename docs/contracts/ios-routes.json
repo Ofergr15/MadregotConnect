@@ -355,6 +355,11 @@
         }
       }
     },
+    "activities.kudos.give": {
+      "method": "POST", "path": "/api/activities/[id]/kudos",
+      "note": "Idempotent give. Same id and schema as open PR #327.",
+      "response": { "type": "object", "required": ["given"], "properties": { "given": { "type": "boolean" } } }
+    },
     "feed": {
       "method": "GET", "path": "/api/feed",
       "response": {
@@ -558,11 +563,6 @@
     "attendance.rsvp": {
       "method": "POST", "path": "/api/attendance",
       "response": { "type": "object", "required": ["success"], "properties": { "success": { "type": "boolean" } } }
-    },
-    "activities.kudos.give": {
-      "method": "POST", "path": "/api/activities/[id]/kudos",
-      "note": "Idempotent give. Same id and schema as open PR #327.",
-      "response": { "type": "object", "required": ["given"], "properties": { "given": { "type": "boolean" } } }
     },
     "activities.kudos.remove": {
       "method": "DELETE", "path": "/api/activities/[id]/kudos",
