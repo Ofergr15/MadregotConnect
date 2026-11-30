@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { testAccountIds, hiddenTestAccountsFor } from '@/lib/athletes/test-accounts';
+import { surveyAudienceAllows } from '@/lib/survey-audience';
 
 export const dynamic = 'force-dynamic';
 
@@ -49,31 +50,39 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       myResponses = ((resp || []) as Array<{ option_index: number }>).map((r) => r.option_index);
       myResponse = myResponses[0] ?? null;
 
+      // Outside the poll's audience (another group's "who is coming"), a member gets the
+      // question but not who answered what — they can't vote in it either (respond route).
+      const staffView = caller.isStaff || caller.isSuperUser;
+      const { data: viewer } = staffView ? { data: null } : await supabase.from('athletes').select('id, group_id, is_academy').eq('id', athleteId).maybeSingle();
+      const inAudience = staffView || (!!viewer && surveyAudienceAllows(survey, viewer as { id: string; group_id: string | null; is_academy: boolean | null }));
       // WHO PICKED WHAT (feedback #91: "who is coming tomorrow and in which pack —
       // it'd be nice to see the results and who voted for which pack"). A signed-in
       // caller only, never the no-session path above — any signed-in member since
       // 2026-10-16 (the super user only before): the survey goes to the whole club
       // and asks who is coming, so the answer is the club's. Active athletes only, so
       // a runner the club hasn't approved yet isn't listed (#77).
-      {
+      if (inAudience) {
         const { data: rows } = await supabase
           .from('survey_responses')
           .select('option_index, created_at, athletes!inner(id, name, status)')
           .eq('survey_id', id)
           .eq('athletes.status', 'active')
           .order('created_at');
-        // An anonymous poll (164): the members get the counts, never who — the ids are
-        // replaced, not only the names, since an id opens a profile. Staff still see names.
+        // An anonymous poll (164): everyone gets the counts, never who — the ids are
+        // replaced, not only the names, since an id opens a profile. Staff and the super
+        // user too (round 8, task 212: "never return voter names, for every caller").
+        // One stand-in per voter, so a multi-answer poll still counts people right.
         // Test accounts (migration 201): out of the counts and names for other members.
         const hiddenTest = hiddenTestAccountsFor(await testAccountIds(supabase), caller);
-        const hide = survey.anonymous === true && !caller.isStaff && !caller.isSuperUser;
-        let n = 0;
+        const hide = survey.anonymous === true;
+        const stand = new Map<string, string>();
+        const anonId = (id: string) => { if (!stand.has(id)) stand.set(id, `anon-${stand.size}`); return stand.get(id)!; };
         results = (survey.options_he as string[]).map((_, i) => ({
           optionIndex: i,
           people: (rows || [])
             .filter((r: any) => r.option_index === i && !hiddenTest.has(r.athletes.id))
             .map((r: any) => (hide
-              ? { id: r.athletes.id === athleteId ? athleteId : `anon-${n++}`, name: '' }
+              ? { id: r.athletes.id === athleteId ? athleteId : anonId(r.athletes.id as string), name: '' }
               : { id: r.athletes.id as string, name: (r.athletes.name as string) || '' })),
         }));
       }
