@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { requireStaff } from '@/lib/auth/self-or-staff';
+import { israelToday } from '@/lib/utils';
+import { israelWallToUtc } from '@/lib/notifications/scheduling';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,9 +21,12 @@ export async function GET(request: Request) {
     const supabase = createServerClient();
     const DEMO_COACH_ID = COACH_ID;
 
-    const startOfMonth = new Date();
-    startOfMonth.setDate(1);
-    startOfMonth.setHours(0, 0, 0, 0);
+    // Israel's month, not the server's: `setDate(1); setHours(0)` on Vercel's UTC clock
+    // started the month 2–3 hours late (plans made just after midnight on the 1st went to
+    // the previous month), and before 02:00/03:00 Israel on the 1st it was still the
+    // previous month altogether.
+    const [ty, tm] = israelToday().split('-').map(Number);
+    const startOfMonth = new Date(israelWallToUtc(ty, tm, 1, 0, 0));
 
     // None of these depend on one another, so fire them all at once instead
     // of awaiting each in turn. Only the delivery success rate below genuinely
@@ -86,20 +91,16 @@ export async function GET(request: Request) {
 
     // Get delivery success rate — depends on athleteIds above, so this one
     // has to wait for it and can't join the Promise.all above.
-    let deliveries: any[] = [];
+    // Two exact counts, not the rows: a plain select stops at PostgREST's 1000-row cap
+    // without a word, so the rate was taken over an arbitrary thousand deliveries.
+    let deliverySuccessRate = 0;
     if (athleteIds && athleteIds.length > 0) {
       const athleteIdList = athleteIds.map(a => a.id);
-      const { data: deliveryData } = await supabase
-        .from('workout_deliveries')
-        .select('status')
-        .in('athlete_id', athleteIdList);
-      deliveries = deliveryData || [];
-    }
-
-    let deliverySuccessRate = 0;
-    if (deliveries && deliveries.length > 0) {
-      const successCount = deliveries.filter(d => d.status === 'success').length;
-      deliverySuccessRate = Math.round((successCount / deliveries.length) * 100);
+      const [{ count: total }, { count: ok }] = await Promise.all([
+        supabase.from('workout_deliveries').select('id', { count: 'exact', head: true }).in('athlete_id', athleteIdList),
+        supabase.from('workout_deliveries').select('id', { count: 'exact', head: true }).in('athlete_id', athleteIdList).eq('status', 'success'),
+      ]);
+      if (total && total > 0) deliverySuccessRate = Math.round(((ok ?? 0) / total) * 100);
     }
 
     // Get recent activity (last 5 events)

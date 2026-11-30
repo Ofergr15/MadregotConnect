@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { testAccountIds, hiddenTestAccountsFor } from '@/lib/athletes/test-accounts';
+import { visibleCount } from './visible-count';
 
 /**
  * Test accounts (migration 201) on likes and comments: a test account's like or
@@ -45,9 +46,7 @@ export async function hiddenCountsByItem(
   return counts;
 }
 
-export function visibleCount(total: number | null | undefined, hiddenCount: number | undefined): number {
-  return Math.max(0, (total ?? 0) - (hiddenCount ?? 0));
-}
+export { visibleCount } from './visible-count';
 
 /** The athlete id on a LIKER_SELECT / COMMENT_SELECT row. */
 export function interactorId(row: unknown): string | null {
@@ -71,6 +70,7 @@ export async function visibleItemCount(
   total: number | null | undefined,
   viewer: { athleteId?: string | null; isStaff?: boolean },
 ): Promise<number> {
+  // Same arithmetic as lib/feed/interaction-counts (the one source, task 257), for one table.
   const hidden = await hiddenInteractorsFor(db, viewer);
   const counts = await hiddenCountsByItem(db, table, [itemId], hidden);
   return visibleCount(total, counts.get(itemId));
