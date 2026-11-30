@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isFeatureEnabled } from '@/lib/features/server';
-import { liveBoard } from '@/lib/race-live/server';
+import { liveBoard, optedOutIds, withoutOptedOut } from '@/lib/race-live/server';
 import { SPECTATOR_CACHE_CONTROL, spectatorBoard } from '@/lib/race-live/spectator';
 import { raceBoardGuard } from '@/lib/race-live/load-guard';
 import { clientIp } from '@/lib/academy/intake';
@@ -34,7 +34,13 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     if (g.kind === 'fresh') {
       return NextResponse.json({ enabled: true, ...g.board }, spectator ? { headers: { 'Cache-Control': SPECTATOR_CACHE_CONTROL } } : undefined);
     }
-    if (g.kind === 'cached') return NextResponse.json({ enabled: true, ...g.board, degraded: g.reason, snapshotAt: g.snapshotAt });
+    if (g.kind === 'cached') {
+      // A cached board predates any opt-out since it was built (task 302): recheck with one narrow read.
+      // If even that read fails (the DB is down), the board is served as built — it is at most
+      // STALE_ON_ERROR_MAX_MS old and this instance already dropped its caches on the opt-out itself.
+      const hidden = await optedOutIds(db, eventId).catch(() => [] as string[]);
+      return NextResponse.json({ enabled: true, ...withoutOptedOut(g.board, hidden, caller.athleteId), degraded: g.reason, snapshotAt: g.snapshotAt });
+    }
     if (g.kind === 'limited') return NextResponse.json({ error: 'rate-limited' }, { status: 429, headers: { 'retry-after': String(g.retryAfterSec) } });
     throw g.error;
   } catch (error: unknown) {

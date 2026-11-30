@@ -76,6 +76,14 @@ export async function loadFeedContext(
   // Test accounts' likes/comments are hidden from other non-staff viewers, and the
   // counts drop them too (lib/feed/test-account-filter.ts). Fails open.
   const hiddenRead = hiddenInteractorsFor(supabase as never, viewer);
+  // The hidden counts need only the hidden set and the item ids, so they chain off
+  // hiddenRead instead of waiting for the likes/comments round as well (task 309: one
+  // round trip off the feed's critical path).
+  const hiddenCountsRead = hiddenRead.then((hidden) => Promise.all([
+    hiddenCountsByItem(supabase as never, 'feed_likes', itemIds, hidden),
+    hiddenCountsByItem(supabase as never, 'feed_comments', itemIds, hidden),
+  ]));
+  hiddenCountsRead.catch(() => {});
   // "Liked by me" is an exact lookup (lib/feed/interaction-counts, task 257): the likes read below
   // is one PostgREST page (≤ 1000 rows) for the whole feed page, so on a busy page an early ❤️ of
   // the viewer's could fall off it and the card drew it un-liked while the run detail said given.
@@ -119,10 +127,7 @@ export async function loadFeedContext(
   if (commentsRes.error) throw commentsRes.error;
 
   const hidden = await hiddenRead;
-  const [hiddenLikeCountByItem, hiddenCommentCountByItem] = await Promise.all([
-    hiddenCountsByItem(supabase as never, 'feed_likes', itemIds, hidden),
-    hiddenCountsByItem(supabase as never, 'feed_comments', itemIds, hidden),
-  ]);
+  const [hiddenLikeCountByItem, hiddenCommentCountByItem] = await hiddenCountsRead;
 
   const likes = buildLikeIndex(withoutHiddenInteractors(likesRes.data || [], hidden), viewer.athleteId, LIKE_PREVIEW_COUNT);
 
