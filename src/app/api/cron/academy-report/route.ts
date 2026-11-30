@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { computeAcademyWeekAdherence, addDaysStr, sundayOf } from '@/lib/academy/report';
+import { buildWeeklyReport, mailParams, reportPlanWeek, skipReason } from '@/lib/academy/weekly-report';
 import { sendAcademyWeeklyReport } from '@/lib/email';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
 import { israelNow } from '@/lib/utils';
@@ -80,38 +80,18 @@ async function weeklyReport(request: Request): Promise<Record<string, unknown>> 
     return { sent: false, reason: 'not the configured report day', today: israelNow().weekday, reportDay };
   }
 
-  // Previous completed week: this week's Sunday minus 7 days. Allow ?weekStart= override for testing.
-  const weekStart = override ? sundayOf(override) : addDaysStr(sundayOf(null), -7);
-
-  const report = await computeAcademyWeekAdherence({ weekStart });
-
-  if (!report.athletes.length) {
-    return { sent: false, reason: 'no academy athletes', weekStart };
-  }
-
-  const rows = report.athletes.map(a => ({
-    name: a.name,
-    completedCount: a.week.completedCount,
-    plannedCount: a.week.plannedCount,
-    completionRate: a.week.completionRate,
-    avgScore: a.week.avgScore,
-  }));
-
-  // Nothing planned for anyone → skip the email (avoids empty digests in off-weeks).
-  const anyPlanned = rows.some(r => r.plannedCount > 0);
-  if (!anyPlanned) {
-    return { sent: false, reason: 'no planned workouts', weekStart };
-  }
+  // The last completed PLAN week (Sun–Sat) for compliance, and the Monday ACTIVITY
+  // week inside it for km — lib/academy/weekly-report.ts. ?weekStart= overrides.
+  const data = await buildWeeklyReport(reportPlanWeek(override));
+  const weekStart = data.weekStart;
+  // No athletes, or nothing planned for anyone → no mail (avoids empty digests in off-weeks).
+  const skip = skipReason(data);
+  if (skip) return { sent: false, reason: skip, weekStart };
 
   // Send to the coach-configured recipients (comma-joined for nodemailer);
   // falls back to ADMIN_EMAIL inside the mailer when none are set.
   const to = recipients.length > 0 ? recipients.join(', ') : undefined;
-  const result = await sendAcademyWeeklyReport({
-    weekStart: report.weekStart,
-    weekEnd: report.weekEnd,
-    rows,
-    to,
-  });
+  const result = await sendAcademyWeeklyReport({ ...mailParams(data), to });
 
   // `sent` used to be a bare boolean that was true whenever nothing threw — and
   // nothing threw, because Resend resolves refusals. This is a weekly cron whose only
@@ -119,8 +99,9 @@ async function weeklyReport(request: Request): Promise<Record<string, unknown>> 
   return {
     sent: result.ok,
     reason: result.ok ? undefined : result.reason,
-    weekStart: report.weekStart,
-    athletes: rows.length,
+    weekStart,
+    kmWeekStart: data.kmWeekStart,
+    athletes: data.rows.length,
     recipients: recipients.length || 'default',
   };
 }
