@@ -19,6 +19,7 @@ vi.mock('@/lib/supabase/server', () => ({
       const q: Record<string, unknown> = {};
       for (const k of ['select', 'eq', 'in']) q[k] = () => q;
       q.maybeSingle = async () => ({ data: { name: 'x' } });
+      q.insert = async () => ({ error: null }); // the chat change audit row (task 181)
       q.then = (r: (v: unknown) => unknown) => r({ data: [{ id: 'g1', name: 'G' }], error: null });
       return q;
     },
@@ -48,7 +49,7 @@ beforeEach(() => {
   h.members = ['a', 'b'];
   h.current = [];
   h.messages = new Map([
-    ['mine-0000', { id: 'mine-0000', cid: CID, user: { id: 'a' }, type: 'regular' }],
+    ['mine-0000', { id: 'mine-0000', cid: CID, user: { id: 'a' }, type: 'regular', created_at: new Date().toISOString() }],
     ['theirs-000', { id: 'theirs-000', cid: CID, user: { id: 'b' }, type: 'regular' }],
     ['gone-00000', { id: 'gone-00000', cid: CID, user: { id: 'a' }, type: 'deleted', deleted_at: '2026-11-27' }],
     ['other-0000', { id: 'other-0000', cid: 'messaging:academy-a', user: { id: 'c' }, type: 'regular' }],
