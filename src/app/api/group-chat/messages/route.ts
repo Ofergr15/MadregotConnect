@@ -78,7 +78,7 @@ export async function POST(request: Request) {
     // academy thread, a pain report) would be copied into the group. Only this chat's messages.
     if (body?.quotedMessageId != null && body.quotedMessageId !== '') {
       if (!quoted || !(await messageIn(groupId, quoted)).message) {
-        return NextResponse.json({ error: 'quoted message not in this chat' }, { status: 400 });
+        return NextResponse.json({ error: 'quoted message not in this chat', code: 'bad_request' }, { status: 400 });
       }
     }
     let sentId: string | null = id;
@@ -153,7 +153,7 @@ export async function PATCH(request: Request) {
     const { stream, message } = await messageIn(groupId, messageId);
     if (!message) return NextResponse.json({ error: 'not found' }, { status: 404 });
     if (!mayEdit(caller, message.user?.id)) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
-    if (message.type === 'deleted' || message.deleted_at) return NextResponse.json({ error: 'message deleted' }, { status: 409 });
+    if (message.type === 'deleted' || message.deleted_at) return NextResponse.json({ error: 'message deleted', code: 'conflict' }, { status: 409 });
     // Partial: set text only. A full updateMessage({id,text}) wipes the quote and the attachments.
     await stream.partialUpdateMessage(messageId, { set: { text } }, caller.athleteId!);
     return NextResponse.json({ ok: true });
