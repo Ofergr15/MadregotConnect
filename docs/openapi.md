@@ -1,6 +1,6 @@
 # API reference (OpenAPI)
 
-`docs/openapi.json` is an OpenAPI 3.1 description of the routes a member's app (web or native) or an anonymous visitor may call: 336 paths, 480 operations (440 member, 36 public, 4 device), counted 2026-11-28. It is generated; do not edit it by hand.
+`docs/openapi.json` is an OpenAPI 3.1 description of the routes a member's app (web or native) or an anonymous visitor may call: 345 paths, 490 operations (445 member, 41 public, 4 device), counted 2026-11-30. It is generated; do not edit it by hand.
 
 ```sh
 node scripts/gen-openapi.mjs           # rewrite docs/openapi.json
