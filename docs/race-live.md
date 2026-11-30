@@ -94,6 +94,11 @@ works the evening before with the personal link; board → map toggle + map; "(�
 6. **Race morning 6 Dec:** `PUT …/config {"source":"manual","active":true,"pushEnabled":true,"pollFrom":"2026-12-06T07:45:00+01:00","pollTo":"2026-12-06T14:30:00+01:00"}`
    (or `source:"feed"` + `feedUrl` if an endpoint is confirmed), enable `race_live` for the club,
    start the `race-live` workflow by hand at ~07:45 Valencia (the schedule is a backup).
+   Then one READY / NOT READY answer from prod's read-only routes (version, health, preflight,
+   status, board — GETs only; exit 0 = READY):
+   `RACE_CHECK_TOKEN=<staff access token> node scripts/race-day-check.ts --event <eventId>`
+   (`EXPECTED_VERSION=<x>` to also demand the shipped version; `--json` for the raw verdict).
+   A "route not deployed" line means production is behind main — deploy before race day.
 7. Staff watch the official app and enter half + finish for each runner (start optional) —
    see "Manual entry" below.
 8. After: `active:false`. The board stays as results. Turn the flag off on 2026-12-08 with the tab.
