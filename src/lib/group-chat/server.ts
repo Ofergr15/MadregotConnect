@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { StreamChat } from 'stream-chat';
-import { packThreadMembers } from '@/lib/packs/thread-server';
+import { isCompleteRoster, packThreadMembers } from '@/lib/packs/thread-server';
 import { packChannelId } from '@/lib/packs/server';
 import { CHANNEL_TYPE, getStreamServerClient, upsertStreamUsersFromAthletes } from '@/lib/stream/server';
 
@@ -40,6 +40,8 @@ async function currentMemberIds(channel: ReturnType<StreamChat['channel']>): Pro
  * removes whoever no longer does (the client reads the channel straight from Stream, so a member
  * left in it keeps reading history and live messages). Same diff as `syncAcademyThreadCoaches`.
  * Idempotent; membership errors are logged, not thrown — the next open or move retries.
+ * Removal runs only for a roster `packThreadMembers` built from reads that all succeeded: one
+ * failed read must never eject the staff (Q29-2). Adds always run.
  */
 export async function ensureGroupChannel(
   stream: StreamChat, db: SupabaseClient, groupId: string, members: string[], createdBy: string | null,
@@ -52,6 +54,10 @@ export async function ensureGroupChannel(
     try { await channel.addMembers(members); } catch (err) { console.warn('group chat: addMembers failed', err); }
   }
   let removed: string[] = [];
+  if (!isCompleteRoster(members)) {
+    console.warn('group chat: roster incomplete, skipping stale-member removal', id);
+    return { channel, id, cid: `${CHANNEL_TYPE}:${id}`, removed };
+  }
   try {
     const leaving = membersLeaving(await currentMemberIds(channel), members);
     if (leaving.length) { await channel.removeMembers(leaving); removed = leaving; }
