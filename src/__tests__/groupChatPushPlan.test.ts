@@ -27,9 +27,9 @@ describe('planGroupChatPush (pure)', () => {
     expect(p.send.every((e) => e.kind === 'group_chat_message' && e.category === 'teammates' && e.url === `/chat/${GROUP}`)).toBe(true);
   });
 
-  it('a tagged member gets a group_chat_mention INSTEAD of the message push, on the group banner tag', () => {
+  it('a tagged member gets a group_chat_mention INSTEAD of the message push, on its own mention banner tag (#252)', () => {
     const p = planGroupChatPush({ ...base, text: `${tok('Bea', B)} מגיעה?` });
-    expect(p.send.filter((e) => e.athleteId === B)).toEqual([expect.objectContaining({ kind: 'group_chat_mention', tag: `group-chat-${GROUP}` })]);
+    expect(p.send.filter((e) => e.athleteId === B)).toEqual([expect.objectContaining({ kind: 'group_chat_mention', tag: `group-chat-${GROUP}-mention-${B}` })]);
     expect(p.send.filter((e) => e.kind === 'group_chat_message').map((e) => e.athleteId)).toEqual([A, C]);
   });
 
@@ -113,7 +113,7 @@ describe('POST /api/group-chat/messages pushes by the plan', () => {
     expect(byId.size).toBe(3);
     const m = byId.get(B)!;
     expect(m.kind).toBe('group_chat_mention');
-    expect(m.copy('he').title).toBe('Tal הזכיר/ה אותך · קבוצה 1');
+    expect(m.copy('he').title).toBe('אזכור מ־Tal · קבוצה 1');
     expect(m.copy('he').body).toBe('@Bea מגיעה?');
     expect(m.copy('en').body).not.toContain(B);
     expect(byId.get(A)!.kind).toBe('group_chat_message');
@@ -150,7 +150,7 @@ describe('POST /api/group-chat/push-preview (staff dry run)', () => {
     expect(sendMessage).not.toHaveBeenCalled();
     expect(out).toMatchObject({ dryRun: true, recipients: 2, mentions: 1, skipped: 1, prefsMuted: 1 });
     expect(out.payloads.map((p: { kind: string }) => p.kind)).toEqual(['group_chat_message', 'group_chat_mention']);
-    expect(out.payloads[1].tag).toBe(`group-chat-${GROUP}`);
+    expect(out.payloads[1].tag).toBe(`group-chat-${GROUP}-mention-<recipient>`);
     expect(out.payloads[1].he.body).toBe('@Bea שלום');
     const s = JSON.stringify(out);
     for (const id of [A, B, C]) expect(s).not.toContain(id);

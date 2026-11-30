@@ -20,7 +20,8 @@ export const dynamic = 'force-dynamic';
  * Counts only, never ids: who muted a chat, who blocked whom and whose prefs are off are each
  * member's own business. `skipped` = muted + blocked-the-author, one number so neither can be
  * told apart; `prefsMuted` = planned pushes the recipient's own `teammates` setting will drop.
- * `payloads` = one sample per kind (both kinds share the group's banner tag, so no id leaks).
+ * `payloads` = one sample per kind. A mention's own banner tag ends in the recipient's id, so the
+ * sample shows it as `…-mention-<recipient>` — no id leaks.
  */
 export async function POST(request: Request) {
   try {
@@ -52,7 +53,7 @@ export async function POST(request: Request) {
     const payloads = (['group_chat_message', 'group_chat_mention'] as const).flatMap((kind) => {
       const e = plan.send.find((x) => x.kind === kind);
       if (!e) return [];
-      return [{ kind, url: e.url, category: e.category, tag: e.tag, he: chatPushCopy(e, 'he', ctx), en: chatPushCopy(e, 'en', ctx) }];
+      return [{ kind, url: e.url, category: e.category, tag: e.kind === 'group_chat_mention' ? e.tag.replace(/-mention-.+$/, '-mention-<recipient>') : e.tag, he: chatPushCopy(e, 'he', ctx), en: chatPushCopy(e, 'en', ctx) }];
     });
     return NextResponse.json({
       dryRun: true,

@@ -8,7 +8,8 @@
 //   2. They muted this group's chat            → nothing — a mute is a mute, a mention included.
 //   3. The message @mentions them              → one 'group_chat_mention' push INSTEAD of the plain one.
 //   4. Otherwise                               → one 'group_chat_message' push.
-// Both kinds go out on the group's banner tag, so a burst replaces one banner instead of stacking.
+// A plain message goes out on the group's banner tag, so a burst replaces one banner instead of
+// stacking; a mention has its own banner (main, #252) so the next message in the burst can't replace the tag.
 // Every push goes out under the `teammates` category, so the recipient's own notification prefs
 // (and the staff-quiet default) still apply downstream in sendPushDetailed — the planner doesn't
 // second-guess them, it only reports them in the dry run.
@@ -61,7 +62,7 @@ export function planGroupChatPush(input: {
   ]);
   for (const id of room) {
     const kind = byId.get(id);
-    if (kind) plan.send.push({ athleteId: id, kind, tag, url, category: 'teammates' });
+    if (kind) plan.send.push({ athleteId: id, kind, tag: kind === 'group_chat_mention' ? `${tag}-mention-${id}` : tag, url, category: 'teammates' });
   }
   return plan;
 }

@@ -4,6 +4,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { requireMember } from '@/lib/auth/self-or-staff';
 import { testAccountIds } from '@/lib/athletes/test-accounts';
+import { leaderboardOptOutIds } from '@/lib/records/opt-out';
 import { rethrowIfDynamicBailout } from '@/lib/dynamic-bailout';
 import { getActivityWeekStart, activityWeekStart, computeWeekStreak, israelDateAnchor } from '@/lib/utils';
 import { fetchAllRowsParallel } from '@/lib/supabase/paginate';
@@ -71,6 +72,9 @@ async function computeLeaderboard() {
   // weekly km here is the same figure the athlete's watch reports.
   const weekStart = getActivityWeekStart(now);
 
+  // The test-account ids don't depend on the roster: asked beside it (task 309).
+  const testRead = testAccountIds(supabase);
+  testRead.catch(() => {});
   const { data: athletesRaw, error: athError } = await supabase
     .from('athletes')
     .select('id, name, group_id, gender, status')
@@ -80,7 +84,7 @@ async function computeLeaderboard() {
   if (athError) throw athError;
   // Test accounts (migration 201) never enter the club ranking. This is computed
   // once and cached for every viewer, so they are dropped for staff too.
-  const testIds = await testAccountIds(supabase);
+  const testIds = await testRead;
   const athletes = (athletesRaw || []).filter(a => !testIds.has(a.id));
 
   const athleteIds = (athletes || []).map(a => a.id);
@@ -188,28 +192,37 @@ async function computeLeaderboard() {
     };
   });
 
-  // Three ranked views of the same entries, one per metric, so the UI can
-  // switch tabs instantly without a refetch.
-  const leaderboard = entries
+  // Opted out of the boards (migration 195; round 8, task 213): off every named club
+  // ranking below. They still count in their pack's breakdown (groupLeaderboards),
+  // which the pack card sums and matches by member id — see the owner question in #213.
+  const optedOut = await leaderboardOptOutIds(supabase, athleteIds);
+  const ranked = entries.filter(a => !optedOut.has(a.id));
+  const byDistance = entries
     .filter(a => a.distanceKm > 0)
     .sort((a, b) => b.distanceKm - a.distanceKm);
-  const leaderboardByStreak = entries
+
+  // Three ranked views of the same entries, one per metric, so the UI can
+  // switch tabs instantly without a refetch.
+  const leaderboard = ranked
+    .filter(a => a.distanceKm > 0)
+    .sort((a, b) => b.distanceKm - a.distanceKm);
+  const leaderboardByStreak = ranked
     .filter(a => a.weekStreak > 0)
     .sort((a, b) => b.weekStreak - a.weekStreak || b.distanceKm - a.distanceKm);
-  const leaderboardByRuns = entries
+  const leaderboardByRuns = ranked
     .filter(a => a.runs > 0)
     .sort((a, b) => b.runs - a.runs || b.distanceKm - a.distanceKm);
-  const leaderboardMonthly = entries
+  const leaderboardMonthly = ranked
     .filter(a => a.monthlyKm > 0)
     .sort((a, b) => b.monthlyKm - a.monthlyKm);
-  const leaderboardByEvents = entries
+  const leaderboardByEvents = ranked
     .filter(a => a.eventCount > 0)
     .sort((a, b) => b.eventCount - a.eventCount || b.distanceKm - a.distanceKm);
 
   // Group breakdown stays distance-based (squad-total km card on the Groups
   // page) — the metric tabs only apply to the flat "Overall" ranking.
   const groupLeaderboards: Record<string, LeaderboardEntry[]> = {};
-  for (const entry of leaderboard) {
+  for (const entry of byDistance) {
     if (entry.groupId) {
       if (!groupLeaderboards[entry.groupId]) {
         groupLeaderboards[entry.groupId] = [];
