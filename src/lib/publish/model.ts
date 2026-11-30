@@ -51,7 +51,7 @@ export function cheerText(name: string, athleteId: string, reason: CheerReason, 
     case 'race': return `כל הכבוד ${who} על ${d || 'המרוץ'}! 🏁`;
     case 'record': return `כל הכבוד ${who} על שיא אישי חדש${d ? `: ${d}` : ''}! 🏅`;
     case 'milestone': return `כל הכבוד ${who}${d ? ` על ${d}` : ''}! 💯`;
-    case 'comeback': return `ברוך/ה השב/ה ${who}! איזה כיף לראות אותך שוב רץ/ה 💪`;
+    case 'comeback': return `איזו חזרה, ${who}! כיף לראות אותך שוב בריצה 💪`;
     case 'birthday': return `🎂 היום יום ההולדת של ${who}! מזל טוב 🎉`;
     default: return `כל הכבוד ${who}${d ? ` · ${d}` : ''}! ✨`;
   }

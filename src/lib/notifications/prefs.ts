@@ -135,6 +135,8 @@ export const KIND_CATEGORY: Record<string, Category> = {
   badge: 'achievements',
   // Race-day live milestones (lib/race-live): a club runner started / passed halfway / finished.
   race_live: 'events',
+  // To the staff only: a runner's official chip time came in from the organizer (lib/race-live/official-results-server.ts).
+  race_official_result: 'management',
   plan_pushed: 'program',
   plan_ready: 'plan_ready',
   // "אימון ליום אחד" published (lib/day-session): a session the coach wrote without a week.

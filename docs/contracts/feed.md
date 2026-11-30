@@ -10,6 +10,10 @@ Every call needs `Authorization: Bearer <supabase jwt>`.
   as opaque. `nextCursor: null` means you are on the last page. A page can come back **shorter than `limit`, or
   even empty, while `nextCursor` is still set**, because unapproved runners are filtered out after the page is
   cut. Keep paging. A short page does not mean you reached the end.
+- The cursor is stable: keyset on `(occurredAt DESC, id DESC)`, so new items arriving while you scroll never repeat
+  or skip a row (`feedStableCursor.test.ts`). UTC times come back as `…Z`, microseconds kept. Still dedupe by `id`
+  when appending a page (`appendFeedPage` on the web): a refreshed first page swapped in under an older cursor can
+  overlap. A cursor that isn't `<ISO instant>,<uuid>` (or a bare ISO instant) is a 400.
 - Optional filters: `types=announcement,post` (unknown values are ignored), `squad=<groupId|academy|favorites|mine>`,
   `athlete=<uuid>` (a bad uuid gets 400 `{ error: "Invalid athlete" }`).
 - Errors: 401/403 `{ error }` come from the session gate (403 means pending, inactive or no membership).
@@ -33,7 +37,11 @@ planVerdict|null, qualityName|null }`.
   nulls `averagePace`, `paceBands`, `lapBands`, `stepBands` and `planVerdict`. Hiding heart rate nulls
   `averageHr`/`maxHr` and removes `hr` from the bands. Show a null as "—". Never work it out from other fields.
 - `lapBands[].hr` is a lap's average heart rate and is visible to teammates unless the athlete hid heart rate.
-- `planVerdict` only appears on the viewer's own runs, or for staff. Treat it as optional.
+- `planVerdict` only appears on the viewer's own runs, or for staff. Treat it as optional. When present it is
+  `{ activityId, status, score|null, direction, workoutName|null, plannedKm|null, plannedType|null, partsNotReps?,
+  matchedLane?, laneSource? }`. `plannedKm` (km, one decimal) and `plannedType` (`long_run` | `intervals` | `tempo` |
+  `fartlek` | `progressive` | `easy` | `rest`, as `classifyWorkout` names it) describe the workout the run was graded
+  against, so the card can cap a short run's ring even when the run isn't in the week the app has saved.
 - This response never contains the raw `laps`, the `splits` or the full GPS track. For those, see `run-details.md`.
 
 ## `POST /api/feed/like { itemId }`
