@@ -37,7 +37,11 @@ planVerdict|null, qualityName|null }`.
   nulls `averagePace`, `paceBands`, `lapBands`, `stepBands` and `planVerdict`. Hiding heart rate nulls
   `averageHr`/`maxHr` and removes `hr` from the bands. Show a null as "—". Never work it out from other fields.
 - `lapBands[].hr` is a lap's average heart rate and is visible to teammates unless the athlete hid heart rate.
-- `planVerdict` only appears on the viewer's own runs, or for staff. Treat it as optional.
+- `planVerdict` only appears on the viewer's own runs, or for staff. Treat it as optional. When present it is
+  `{ activityId, status, score|null, direction, workoutName|null, plannedKm|null, plannedType|null, partsNotReps?,
+  matchedLane?, laneSource? }`. `plannedKm` (km, one decimal) and `plannedType` (`long_run` | `intervals` | `tempo` |
+  `fartlek` | `progressive` | `easy` | `rest`, as `classifyWorkout` names it) describe the workout the run was graded
+  against, so the card can cap a short run's ring even when the run isn't in the week the app has saved.
 - This response never contains the raw `laps`, the `splits` or the full GPS track. For those, see `run-details.md`.
 
 ## `POST /api/feed/like { itemId }`

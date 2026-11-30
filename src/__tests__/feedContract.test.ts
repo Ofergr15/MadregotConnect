@@ -184,6 +184,34 @@ describe('GET /api/feed — item shape', () => {
     expect(verdictViewers).toEqual([{ athleteId: MATE, isStaff: false }]);
     expect(items[0].activity.planVerdict).toEqual({ score: 92 });
   });
+
+  it('planVerdict carries plannedKm + plannedType, and the body fits the iOS contract (Q30 native short-run cap)', async () => {
+    session = member({ athleteId: MATE });
+    const verdict = {
+      activityId: 'act-1', status: 'graded', score: 64, direction: 'too_slow', workoutName: 'ריצה ארוכה',
+      plannedKm: 22, plannedType: 'long_run',
+    };
+    verdicts = new Map([['act-1', verdict]]);
+    feedRows = [ROW()];
+    const body = await (await get()).json();
+    expect(body.items[0].activity.planVerdict).toEqual(verdict);
+    expectIosContract('feed', body);
+    // Null is a valid answer for both (a timed session, an unclassifiable one).
+    verdicts = new Map([['act-1', { ...verdict, plannedKm: null, plannedType: null }]]);
+    expectIosContract('feed', await (await get()).json());
+  });
+
+  it('the iOS contract rejects a planVerdict without plannedKm/plannedType or with an unknown type', async () => {
+    const { validate } = await import('@/lib/contracts/json-schema');
+    const { IOS_CONTRACT } = await import('./helpers/ios-contract');
+    const schema = IOS_CONTRACT.$defs.FeedActivity.properties!.planVerdict;
+    const ok = { activityId: 'a', status: 'graded', score: 90, direction: 'on_target', workoutName: null, plannedKm: 10, plannedType: 'easy' };
+    expect(validate(schema, ok, IOS_CONTRACT.$defs)).toEqual([]);
+    expect(validate(schema, null, IOS_CONTRACT.$defs)).toEqual([]);
+    const { plannedKm: _km, ...noKm } = ok;
+    expect(validate(schema, noKm, IOS_CONTRACT.$defs)).not.toEqual([]);
+    expect(validate(schema, { ...ok, plannedType: 'jog' }, IOS_CONTRACT.$defs)).not.toEqual([]);
+  });
 });
 
 describe('GET /api/feed — hidden fields', () => {
