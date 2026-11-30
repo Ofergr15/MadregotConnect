@@ -28,9 +28,9 @@ export async function PUT(request: Request) {
       return NextResponse.json({ error: 'groupId and muted required' }, { status: 400 });
     }
     const db = createServerClient();
-    const members = await groupChatMembers(db, groupId);
-    if (!members) return NextResponse.json({ error: 'not found' }, { status: 404 });
-    if (!mayEnter(caller, members)) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+    const roster = await groupChatMembers(db, groupId);
+    if (!roster) return NextResponse.json({ error: 'not found' }, { status: 404 });
+    if (!mayEnter(caller, roster.ids)) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
     const r = await setMuted(db, caller.athleteId, groupId, body.muted);
     if (r === 'unavailable') return NextResponse.json({ error: 'mute not available yet' }, { status: 503 });
     if (r === 'failed') return NextResponse.json(internalErrorBody(), { status: 500 });
