@@ -17,6 +17,15 @@ Open owner questions from the unattended night runs. Each has the safe default t
 
 - **Is per-instance (in-memory) dedupe enough, or do you want a DB table of processed Strava event ids?** Default shipped: in-memory per warm instance, plus a DB check that a `create` for an already-stored activity is skipped. A duplicate can still cost one extra sync on a cold instance, never a duplicate run (the import upserts on the Strava id). A table would need a migration; not added.
 
+## Task 220 — group chat mute / leave (migration 385, on 370's `group_chat_mutes`)
+
+- **May a runner leave their own group's chat (not just mute it)?** Default shipped: yes, like WhatsApp — leaving only removes them from the chat (list, Stream channel, pushes), never from the group, and they can rejoin any time with no approval. Staff can't see who left. If you want "mute only" for a member's own group, it is one check in `/api/group-chat/leave`.
+- **Mute lengths:** shipped 8 hours / 1 week / always (WhatsApp's set). Say if you want different ones.
+
+## Task 219 — group chat push payloads (builds on #220's mute)
+
+- Decided by the owner (29.11): aligned to main's b27 chat @mention push — kind `group_chat_mention`, main's routing (a mute wins over a mention) and main's copy. The planner keeps its own value: one planner for the real send and the staff dry run, mutes (timed + b27 on/off) and blocks respected, the dry run names nobody.
+
 ## Task 166 — One retry/backoff helper
 
 - **Should Garmin calls retry?** Default shipped: no (1 attempt). Garmin SSO locks accounts that log in too often and #230 already backs off a refused credential; a GET-only retry for activity downloads can be switched on in `RETRY_POLICY.garmin` later.
@@ -31,6 +40,7 @@ Open owner questions from the unattended night runs. Each has the safe default t
 ## Task 204 — seed: race-live in progress
 
 - **Wire `buildRaceLiveScenario` into `scripts/seed-dev.mts` once #233/#263 merge (runners = the seed club's first 8, viewers = 3 others, anchor = the seed's anchor date at 10:25Z)?** Default shipped: the pure builder and its tests only. `scripts/seed-dev.mts` does not exist on main yet, and editing it here would conflict with #233/#263. The access-groups scenario is not built: its tables come from #245, which is unmerged.
+
 ## Task 176 — Race-live load guard
 
 - **Are the in-memory, per-instance limits right for race morning: 12 position writes/min per runner, 6 board builds/min per viewer, degraded mode at 8 boards building at once or 80 built in 10 s on one instance?** Default shipped: those numbers. A viewer over the limit gets their own last board back (200, `degraded: "viewer-limit"`); a busy instance serves one shared no-viewer snapshot per event (no positions, no opted-out runners, rebuilt at most every 15 s); a failing DB serves the last snapshot up to 10 min old (`degraded: "error"`). Cached boards never carry positions older than 60 s. The viewer page ignores the new `degraded`/`snapshotAt` fields for now; showing a "delayed" note is a UI follow-up.
