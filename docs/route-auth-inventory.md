@@ -448,6 +448,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/photos/tags` | DELETE,GET,POST | tagsGate | verified |
 | `/api/photos/tags/approve` | POST | tagsGate | verified |
 | `/api/photos/tags/mine` | GET | tagsGate | verified |
+| `/api/photos/uploads` | DELETE,GET,PATCH,POST | requireMember, requireStaffCaller | verified |
 | `/api/photos/video-timing` | POST | requireMember | verified |
 | `/api/ping` | GET | - | allowlisted |
 | `/api/plan-builder/config` | GET | staff | verified |
