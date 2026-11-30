@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { IOS_CONTRACT } from './helpers/ios-contract';
@@ -11,10 +11,18 @@ import { IOS_CONTRACT } from './helpers/ios-contract';
  * read at test time — it lives on other branches). Each entry either names its
  * contract in ios-routes.json or says why it has none. A contract nobody calls
  * fails too, so the two files cannot drift apart.
+ *
+ * docs/contracts/ios-called-routes.d/*.json adds entries in the same shape — one file
+ * per PR that adds contracts (round 16 on), so parallel PRs don't all edit one list.
  */
 
 interface Called { method: string; path: string; source: string; contract?: string; excluded?: string }
-const CALLED: Called[] = JSON.parse(readFileSync(join(process.cwd(), 'docs/contracts/ios-called-routes.json'), 'utf8')).called;
+const read = (file: string): Called[] => JSON.parse(readFileSync(file, 'utf8')).called;
+const FRAGMENTS = join(process.cwd(), 'docs/contracts/ios-called-routes.d');
+const CALLED: Called[] = [
+  ...read(join(process.cwd(), 'docs/contracts/ios-called-routes.json')),
+  ...(existsSync(FRAGMENTS) ? readdirSync(FRAGMENTS).filter((f) => f.endsWith('.json')).sort().flatMap((f) => read(join(FRAGMENTS, f))) : []),
+];
 
 describe('iOS-called routes ↔ contracts', () => {
   it('the list is not empty and every entry names a source', () => {
