@@ -24,10 +24,14 @@ vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({
     from: (table: string) => {
       let updated: Record<string, unknown> | null = null;
+      const eqs: Array<[string, unknown]> = [];
       const rows = () => (tables[table] ?? []) as Record<string, unknown>[];
-      const first = () => (updated && rows()[0] ? { ...rows()[0], ...updated } : rows()[0] ?? null);
+      // A single-row read honours .eq() on the columns the fake row has (app_settings by key).
+      const one = () => rows().find((r) => eqs.every(([k, v]) => !(k in r) || r[k] === v)) ?? null;
+      const first = () => (updated && one() ? { ...one(), ...updated } : one());
       const c: any = {};
-      for (const m of ['select', 'eq', 'neq', 'gt', 'is', 'in', 'or', 'order', 'limit', 'range', 'upsert', 'delete']) c[m] = () => c;
+      for (const m of ['select', 'neq', 'gt', 'gte', 'lt', 'not', 'is', 'in', 'or', 'order', 'limit', 'range', 'upsert', 'delete']) c[m] = () => c;
+      c.eq = (k: string, v: unknown) => { eqs.push([k, v]); return c; };
       c.update = (patch: Record<string, unknown>) => { updated = patch; return c; };
       c.maybeSingle = () => Promise.resolve({ data: first(), error: null });
       c.single = () => Promise.resolve({ data: first(), error: null });
@@ -64,6 +68,21 @@ vi.mock('@/lib/records/pace-privacy', async (orig) => ({
   ...(await orig<object>()),
   athleteHidesPace: async () => hidesPace,
 }));
+vi.mock('@/lib/access/require-content', () => ({
+  requireContentLevel: async () => ({ denied: null, user: caller, levels: { share: 3, photos: 3, messages: 3, surveys: 3, cheers: 3, circle: 3 } }),
+}));
+vi.mock('@/lib/auth/require-content-staff', () => ({ requireContentStaff: async () => ({ denied: null, email: 'coach@x.test', athleteId: MATE }) }));
+vi.mock('@/lib/quality-session/photos-server', async (orig) => ({ ...(await orig<object>()), clubMembers: async () => [ME, MATE] }));
+// stories/weekly: the reads behind the gate are its own tests; the decision itself runs for real.
+let gateFacts: Record<string, unknown> = {};
+vi.mock('@/lib/stories/gate', async (orig) => {
+  const real = await orig<typeof import('@/lib/stories/gate')>();
+  return {
+    ...real,
+    storyGate: async (_f: string, athleteId: string | null, opts: { isAdmin?: boolean } = {}) =>
+      real.decideStoryGate({ paused: false, dbError: false, state: 'all', athleteActive: true, isTester: false, ...gateFacts, athleteId, isAdmin: !!opts.isAdmin } as never),
+  };
+});
 vi.mock('@/lib/academy/staff-scope', async (orig) => ({
   ...(await orig<object>()),
   staffAthleteScope: async () => null,
@@ -105,6 +124,7 @@ beforeEach(() => {
   hidesPace = false;
   painRow = null;
   stravaActivities = [];
+  gateFacts = {};
 });
 
 describe('PWA gaps: real handlers fit the iOS contract', () => {
@@ -117,6 +137,71 @@ describe('PWA gaps: real handlers fit the iOS contract', () => {
     expect(body.planWeek.weeks).toHaveLength(10);
     expect(body.planWeek.dayRuns).toHaveLength(7);
     expectIosContract('athletes.stats.plan-week', body);
+    expectIosContract('athletes.stats.year-bests', body);
+  });
+
+  it('GET /api/athletes/[id]/stats → prYear + prYearBests, own and pace-hidden', async () => {
+    acts = [{ id: 'y1', activity_name: '5K', activity_type: 'running', start_time: wallDaysAgo(2), distance: 5000, duration: 1400 }];
+    const { GET } = await import('@/app/api/athletes/[id]/stats/route');
+    const own = await ok(await GET(req(`/api/athletes/${ME}/stats`), { params: Promise.resolve({ id: ME }) }));
+    expect(Object.keys(own.prYearBests).sort()).toEqual(['10k', '5k', 'fm', 'hm']);
+    expectIosContract('athletes.stats.year-bests', own);
+    caller = { ...runner, athleteId: MATE };
+    hidesPace = true;
+    const masked = await ok(await GET(req(`/api/athletes/${ME}/stats`), { params: Promise.resolve({ id: ME }) }));
+    expect(masked.prsPaceHidden).toBe(true);
+    expect(masked.prYearBests['5k']).toBeNull();
+    expectIosContract('athletes.stats.year-bests', masked);
+  });
+
+  it('GET /api/stories/weekly — open to all, a tester, an admin preview', async () => {
+    const { GET } = await import('@/app/api/stories/weekly/route');
+    const all = await ok(await GET(req('/api/stories/weekly')));
+    expect(all).toMatchObject({ allowed: true, tester: false, preview: false, state: 'all', viewingAs: false });
+    expectIosContract('stories.weekly', all);
+    gateFacts = { state: 'testers', isTester: true };
+    expectIosContract('stories.weekly', await ok(await GET(req('/api/stories/weekly'))));
+    gateFacts = { state: 'self' };
+    caller = { ...runner, isSuperUser: true };
+    const preview = await ok(await GET(req('/api/stories/weekly')));
+    expect(preview).toMatchObject({ preview: true, state: 'self' });
+    expectIosContract('stories.weekly', preview);
+    caller = runner;
+    expect((await GET(req('/api/stories/weekly'))).status).toBe(404);
+  });
+
+  it('GET /api/admin/content — a message, a survey and a photos post', async () => {
+    caller = staff;
+    tables.feed_items = [
+      { id: 'm1', body: 'אימון מחר ב־6', payload: { notificationId: 'n1' }, media: null, occurred_at: '2026-11-30T08:00:00Z', like_count: 3, comment_count: 1 },
+      { id: 's1', body: 'מי מגיע?', payload: { surveyId: 'sv1' }, media: null, occurred_at: '2026-11-29T08:00:00Z', like_count: null, comment_count: null },
+      { id: 'p1', body: null, payload: { kind: 'session_photos', workoutName: 'עליות', date: '2026-11-28' }, media: [{ url: 'https://x/1.jpg' }], occurred_at: '2026-11-28T08:00:00Z', like_count: 5, comment_count: 0 },
+    ];
+    tables.scheduled_notifications = [{ id: 'n1', survey_id: 'sv1', sent_count: 40 }];
+    tables.survey_responses = [{ survey_id: 'sv1', athlete_id: ME }];
+    const { GET } = await import('@/app/api/admin/content/route');
+    const body = await ok(await GET(req('/api/admin/content')));
+    expect(body.members).toBe(2);
+    expect(body.recent.map((r: { kind: string }) => r.kind)).toEqual(['message', 'survey', 'photos']);
+    expectIosContract('admin.content', body);
+  });
+
+  it('GET /api/admin/celebrations — club story, feed celebration, open survey, scheduled message', async () => {
+    caller = staff;
+    const soon = new Date(Date.now() + 86_400_000).toISOString();
+    tables.app_settings = [
+      { key: 'club-stories', value: JSON.stringify([{ id: 'c1', title: 'ברוכים הבאים', text: 'שבוע טוב', from: '2026-11-01', until: '2099-01-01', createdAt: '2026-11-01T08:00:00Z' }]) },
+      { key: 'celebration-birthday-days', value: '2' },
+    ];
+    tables.feed_items = [{ id: 'f1', body: 'מזל טוב', payload: { birthdayOf: ME, date: '2026-11-30' }, occurred_at: '2026-11-30T05:00:00Z' }];
+    tables.feed_likes = [{ feed_item_id: 'f1' }];
+    tables.surveys = [{ id: 'sv1', question_he: 'מי מגיע?', created_at: '2026-11-29T08:00:00Z', closes_at: null }];
+    tables.survey_responses = [{ survey_id: 'sv1', athlete_id: ME }];
+    tables.scheduled_notifications = [{ id: 'n1', title_he: 'תזכורת', body_he: null, next_run_at: soon }];
+    const { GET } = await import('@/app/api/admin/celebrations/route');
+    const body = await ok(await GET(req('/api/admin/celebrations')));
+    expect(body.items.map((i: { source: string }) => i.source).sort()).toEqual(['club', 'feed', 'scheduled', 'survey']);
+    expectIosContract('admin.celebrations', body);
   });
 
   it('GET /api/athletes/[id]/records/run/[activityId] — owner, a teammate of a pace-hider, and a treadmill run', async () => {

@@ -275,6 +275,15 @@ export const FEATURES = {
   /** Native "מחכה לך" (PWA gaps 01.12): close a pain report (POST /api/pain-reports/[id]/close) or mark feedback handled
    *  without a reply (POST /api/workout-feedback/handled). Optimistic with rollback. Staff. */
   native_waiting_close: { label: 'מחכה לך: סגירת דיווח כאב וטופל בלי הודעה (אפליקציה)', defaultEnabled: false },
+  /** Native Week (PWA gaps 01.12): the "שיתוף השבוע" door to the week story (GET /api/week-story). Shown only when
+   *  GET /api/stories/weekly also allows it (lib/stories/gate.ts). */
+  native_week_share: { label: 'השבוע: שיתוף השבוע (אפליקציה)', defaultEnabled: false },
+  /** Native ניהול › הודעות ועדכונים (PWA gaps 01.12): scheduled messages (GET /api/admin/celebrations) and published
+   *  posts with likes / comments / delivered (GET /api/admin/content recent). */
+  native_messages_results: { label: 'הודעות ועדכונים: מתוזמנות ופורסמו עם תוצאות (אפליקציה)', defaultEnabled: false },
+  /** Native profile records (PWA gaps 01.12): club rank per distance, this year's best (athletes.stats.year-bests)
+   *  and the "לטבלת המועדון" link. Rank on the owner's own profile only, as on the web. */
+  native_profile_record_ranks: { label: 'פרופיל: דירוג במועדון ושיא השנה לכל מרחק (אפליקציה)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;
