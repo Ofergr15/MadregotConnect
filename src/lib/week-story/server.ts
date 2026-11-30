@@ -347,12 +347,16 @@ async function greetName(db: Db, athleteId: string, latin: string | null): Promi
 export async function loadWeekStory(db: Db, athleteId: string, today: string, hour: number, now = new Date()): Promise<WeekStory | null> {
   const w = storyWindow(today, hour);
   if (!w) return null;
+  // The athlete row and the ten weeks of runs are independent: one round trip, not two
+  // (task 309). The runs are discarded unread when the athlete is not in the club.
+  const actsRead = runsBetween(db, athleteId, addDays(w.weekStart, -70), addDays(w.weekEnd, 1));
+  actsRead.catch(() => {});
   const { data: a } = await db.from('athletes').select('id, name, is_academy, notification_prefs')
     .eq('id', athleteId).eq('coach_id', COACH_ID).maybeSingle();
   const athlete = a as { name: string | null; is_academy: boolean | null; notification_prefs: Record<string, unknown> | null } | null;
   if (!athlete) return null;
 
-  const acts = await runsBetween(db, athleteId, addDays(w.weekStart, -70), addDays(w.weekEnd, 1));
+  const acts = await actsRead;
   const pw = buildPlanWeek(filterQualifyingRuns(acts), wallFor(w, now));
   if (!pw.runs) return null;
   const lastKm = pw.lastDays.reduce((s, k) => s + k, 0);

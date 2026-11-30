@@ -96,7 +96,8 @@ export interface Delta { text: string; tone: 'good' | 'bad' | 'flat' }
 export interface StatValue { value: string; unit: string; label: string; delta?: Delta }
 
 const km1 = (v: number) => (Math.round(v * 10) / 10).toFixed(1);
-const pace = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
+// Round the whole pace first, then split: rounding only the seconds turned 299.6 s into "4:60".
+const pace = (s: number) => { const r = Math.round(s); return `${Math.floor(r / 60)}:${String(r % 60).padStart(2, '0')}`; };
 const hours = (s: number) => `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}`;
 
 export const STAT_NAME: Record<StatKey, string> = {
