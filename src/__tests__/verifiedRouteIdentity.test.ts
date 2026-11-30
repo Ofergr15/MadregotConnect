@@ -3,6 +3,7 @@ import { readFileSync, readdirSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { join } from 'path';
 import { canApprove, isSuperUser, SUPER_USER_EMAIL } from '@/lib/constants';
+import { routeGates } from './helpers/routeGates';
 
 /**
  * These routes used to take the caller's identity from `x-user-email` — a header
@@ -80,11 +81,12 @@ describe('verified identity on every API route', () => {
   // Every gate in lib/auth/self-or-staff.ts qualifies — they all funnel through
   // `resolveVerifiedCaller`, and which one a route picks is a scope decision
   // (self-or-staff vs. any club member vs. staff-only), not an identity one.
+  // A real call, read off the syntax tree: these files explain the old header
+  // in comments, and a comment naming a gate is not a gate.
+  const SESSION_GATE = /^(resolveVerifiedCaller|requireCallerForAthlete|requireSession|requireMember|requireStaff|requirePackLeader)$/;
   it.each(MIGRATED_ROUTES)('%s gates on a verified session', (route) => {
-    const source = readFileSync(new URL(route, SRC), 'utf8');
-    expect(source).toMatch(
-      /resolveVerifiedCaller|requireCallerForAthlete|requireSession|requireMember|requireStaff|requirePackLeader/,
-    );
+    const { calls } = routeGates(readFileSync(new URL(route, SRC), 'utf8'), route);
+    expect([...calls].filter((c) => SESSION_GATE.test(c)), route).not.toEqual([]);
   });
 
   // The client half: sending the header is what made forging it the obvious

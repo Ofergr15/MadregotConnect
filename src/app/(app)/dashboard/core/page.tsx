@@ -159,7 +159,7 @@ function MemberCard({ name, preview, perks, welcome }: { name: string | null; pr
       </section>
       {welcome && (
         <div className="px-1 text-center">
-          <h2 className="text-[22px] font-black text-ink-900">{welcome}, ברוך/ה הבא/ה לגרעין 🌟</h2>
+          <h2 className="text-[22px] font-black text-ink-900">{welcome}, ברוכים הבאים לגרעין 🌟</h2>
           <p className="text-[13.5px] text-ink-500">הצוות בחר בך. הנה מה שמגיע לך מעכשיו.</p>
         </div>
       )}
