@@ -49,7 +49,7 @@ export async function POST(request: Request) {
       category: 'management',
       actorAthleteId: me.id,
       copy: (locale) => locale === 'he'
-        ? { title: `${me.name || 'רץ'} מבקש/ת לעבור ל${to}`, body: note || 'מההגדרה הראשונה באפליקציה. ההחלטה אצלכם.' }
+        ? { title: `${me.name || 'רץ'}: בקשה לעבור ל${to}`, body: note || 'מההגדרה הראשונה באפליקציה. ההחלטה אצלכם.' }
         : { title: `${me.name || 'A runner'} asked to move to ${to}`, body: note || 'From first-run setup in the app. Your call.' },
     });
     return NextResponse.json({ ok: true, request: { id: saved.id, status: 'pending', toGroupId: group.id } });
