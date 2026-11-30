@@ -18,7 +18,6 @@ class Query {
   or() { return this; }   // runs-only filter (lib/activities/kinds.ts): every fixture row is a run
   eq(col: string, v: unknown) { this.rows = this.rows.filter(r => col === 'coach_id' || r[col] === v); return this; }
   in() { return this; }
-  order() { return this; }
   range() { return this; }
   order() { return this; } // paged reads order before range (round-12 paging fix)
   maybeSingle() { return Promise.resolve({ data: this.rows[0] ?? null, error: null }); }
