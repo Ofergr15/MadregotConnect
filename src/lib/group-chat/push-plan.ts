@@ -39,7 +39,7 @@ export function planGroupChatPush(input: {
   authorId: string;
   members: readonly string[];
   text: string;
-  /** Recipients who muted this chat right now (settings chatExclusions + b27 mutedAmong). */
+  /** Recipients who muted this chat right now (group_chat_mutes via mutes.chatExclusions: b27 endless + timed). */
   muted: ReadonlySet<string>;
   /** Recipients who blocked the author (athlete_blocks). */
   blockedAuthor: ReadonlySet<string>;

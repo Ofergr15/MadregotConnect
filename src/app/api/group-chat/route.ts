@@ -1,11 +1,10 @@
 import { NextResponse } from 'next/server';
-import { mutedGroupsOf } from '@/lib/group-chat/mutes';
+import { chatExclusions, isMutedAt, settingsForMember } from '@/lib/group-chat/mutes';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { getStreamServerClient, CHANNEL_TYPE } from '@/lib/stream/server';
 import { ensureGroupChannel, groupChannelId, groupChatMembers } from '@/lib/group-chat/server';
 import { mayEnter, sortRows, visibleGroupIds, type ChatRow } from '@/lib/group-chat/logic';
-import { chatExclusions, isMutedAt, settingsForMember } from '@/lib/group-chat/settings';
 import { internalErrorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
@@ -22,11 +21,11 @@ export async function GET(request: Request) {
     if (denied) return denied;
     const db = createServerClient();
 
-    const [{ data: groups, error }, { data: me }, { data: led }, mutedGroups] = await Promise.all([
+    const [{ data: groups, error }, { data: me }, { data: led }, settings] = await Promise.all([
       db.from('groups').select('id, name'),
       caller.athleteId ? db.from('athletes').select('group_id').eq('id', caller.athleteId).maybeSingle() : Promise.resolve({ data: null }),
       caller.athleteId ? db.from('pack_leaders').select('pack_id').eq('athlete_id', caller.athleteId) : Promise.resolve({ data: [] }),
-      mutedGroupsOf(db, caller.athleteId),
+      settingsForMember(db, caller.athleteId),
     ]);
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
@@ -34,8 +33,8 @@ export async function GET(request: Request) {
     const visible = visibleGroupIds(caller, all.map((g) => g.id), (me as { group_id?: string } | null)?.group_id ?? null,
       ((led || []) as Array<{ pack_id: string }>).map((r) => r.pack_id));
     // Task 220: chats the caller left are off the list (named in `left`, so a client can offer
-    // "rejoin"); muted ones stay, flagged. Fails open while migration 382 is unapplied.
-    const settings = caller.athleteId ? await settingsForMember(db, caller.athleteId, visible) : new Map();
+    // "rejoin"); muted ones stay, flagged. One read of group_chat_mutes; fails open (nobody muted, nobody left).
+    const now = new Date();
     const ids = visible.filter((id) => !settings.get(id)?.leftAt);
     const leftIds = visible.filter((id) => settings.get(id)?.leftAt);
     const name = new Map(all.map((g) => [g.id, g.name || g.id]));
@@ -43,7 +42,7 @@ export async function GET(request: Request) {
     const rows = new Map<string, ChatRow>(ids.map((id) => [id, {
       groupId: id, name: name.get(id) || id, channelId: groupChannelId(id),
       lastText: null, lastAuthorId: null, lastAuthorName: null, lastAt: null, unread: 0, lastReadByOthers: null,
-      muted: mutedGroups.has(id),
+      muted: isMutedAt(settings.get(id), now),
     }]));
 
     let streamError: string | null = null;
@@ -80,13 +79,8 @@ export async function GET(request: Request) {
       }
     }
 
-    const now = new Date();
-    const list = sortRows([...rows.values()]).map((r) => {
-      const mutedUntil = settings.get(r.groupId)?.mutedUntil ?? null;
-      const timed = isMutedAt(mutedUntil, now);
-      // Muted by either path: the b27 on/off mute (row.muted, #305) or a timed mute (task 220).
-      return { ...r, muted: r.muted || timed, mutedUntil: timed ? mutedUntil : null };
-    });
+    // `mutedUntil`: when a timed mute ends; null for an endless mute and for an unmuted chat.
+    const list = sortRows([...rows.values()]).map((r) => ({ ...r, mutedUntil: r.muted ? settings.get(r.groupId)?.mutedUntil ?? null : null }));
     return NextResponse.json({
       chats: list,
       // The tab total leaves muted chats out (WhatsApp does the same); each row keeps its own count.

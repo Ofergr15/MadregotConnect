@@ -6,7 +6,7 @@ import { resolveVerifiedCaller, type VerifiedCaller } from '@/lib/auth/self-or-s
 import { getStreamServerClient, CHANNEL_TYPE } from '@/lib/stream/server';
 import { notifyAthlete } from '@/lib/push';
 import { ensureGroupChannel, groupChannelId, groupChatMembers } from '@/lib/group-chat/server';
-import { chatExclusions } from '@/lib/group-chat/settings';
+import { chatExclusions } from '@/lib/group-chat/mutes';
 import { chatPushCopy, loadGroupChatPushPlan } from '@/lib/group-chat/push-server';
 import {
   cleanClientId, cleanText, mayDelete, mayEdit, mayEnter,
@@ -38,7 +38,7 @@ async function gate(caller: VerifiedCaller, groupId: string) {
   if (!members) return { error: NextResponse.json({ error: 'not found' }, { status: 404 }) };
   if (!mayEnter(caller, members)) return { error: NextResponse.json({ error: 'forbidden' }, { status: 403 }) };
   // Task 220: who left the chat is out of the room (and never re-added to Stream below);
-  // who muted it stays in, but is skipped by the push. Fails open while 382 is unapplied.
+  // who muted it stays in, but is skipped by the push. One read of group_chat_mutes; fails open.
   const { muted, left } = await chatExclusions(db, groupId, members);
   if (caller.athleteId && left.has(caller.athleteId)) {
     return { error: NextResponse.json({ error: 'left this chat', left: true }, { status: 403 }) };
@@ -104,7 +104,8 @@ export async function POST(request: Request) {
     ]);
     // Task 219: one planner decides who is pushed and with what (mute, @mention, blocks) — main's
     // b27 routing (a mention gets 'group_chat_mention' instead of the plain push; a mute still wins) —
-    // the same one the staff dry run (/api/group-chat/push-preview) answers with.
+    // the same one the staff dry run (/api/group-chat/push-preview) answers with. `muted` comes from
+    // the gate: one read of group_chat_mutes (endless b27 mutes + running timed ones), fails open.
     const plan = await loadGroupChatPushPlan(db, { groupId, authorId: caller.athleteId, members, text, muted });
     const ctx = { authorName: author?.name ?? null, groupName: group?.name || '', preview: plan.preview };
     await Promise.all(plan.send.map(async (entry) => {

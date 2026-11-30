@@ -4,7 +4,7 @@ import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { computeMutedAthleteIds } from '@/lib/push';
 import { groupChatMembers } from '@/lib/group-chat/server';
 import { cleanText } from '@/lib/group-chat/logic';
-import { chatExclusions } from '@/lib/group-chat/settings';
+import { chatExclusions } from '@/lib/group-chat/mutes';
 import { chatPushCopy, loadGroupChatPushPlan } from '@/lib/group-chat/push-server';
 import { internalErrorBody } from '@/lib/api-error';
 
@@ -36,9 +36,9 @@ export async function POST(request: Request) {
     const db = createServerClient();
     const all = await groupChatMembers(db, groupId);
     if (!all) return NextResponse.json({ error: 'not found' }, { status: 404 });
-    const { left } = await chatExclusions(db, groupId, all);
+    const { left, muted } = await chatExclusions(db, groupId, all);
     const members = all.filter((id) => !left.has(id));
-    const plan = await loadGroupChatPushPlan(db, { groupId, authorId: caller.athleteId, members, text });
+    const plan = await loadGroupChatPushPlan(db, { groupId, authorId: caller.athleteId, members, text, muted });
 
     const ids = plan.send.map((e) => e.athleteId);
     const [{ data: author }, { data: group }, { data: prefs }] = await Promise.all([

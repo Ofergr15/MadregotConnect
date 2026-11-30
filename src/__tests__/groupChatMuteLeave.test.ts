@@ -2,9 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb, uid } from './helpers/memory-db';
 
 /**
- * Task 220 — mute a group chat / leave a group chat (migration 382).
+ * Task 220 — timed mute / leave a group chat, on #305's `group_chat_mutes` (370 + 385's columns).
  * Identity is the JWT's; mute keeps you in the room but stops the push; leave takes you off
- * the list, out of Stream and off the push; everything fails open while 370 is unapplied.
+ * the list, out of Stream and off the push; everything fails open while 370/385 are unapplied.
  */
 
 const ME = uid();
@@ -46,7 +46,7 @@ const mute = await import('@/app/api/group-chat/mute/route');
 const leave = await import('@/app/api/group-chat/leave/route');
 const list = await import('@/app/api/group-chat/route');
 const messages = await import('@/app/api/group-chat/messages/route');
-const { muteUntil, isMutedAt, MUTE_FOREVER, chatExclusions } = await import('@/lib/group-chat/settings');
+const { muteUntil, isMutedAt, chatExclusions } = await import('@/lib/group-chat/mutes');
 
 const as = (athleteId: string | null) => {
   resolveVerifiedCaller.mockResolvedValue({
@@ -56,10 +56,13 @@ const as = (athleteId: string | null) => {
 const json = (url: string, method: string, body?: unknown) =>
   new Request(`http://x${url}`, { method, ...(body ? { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } } : {}) });
 
-function seed(migrated = true) {
+/** 'full' = 370 + 385, '370' = #305's table only, 'none' = neither. */
+function seed(migrated: 'full' | '370' | 'none' = 'full') {
+  const cols370 = ['athlete_id', 'group_id', 'created_at'];
   db = createMemoryDb({
     schema: {
-      ...(migrated ? { group_chat_member_settings: ['group_id', 'athlete_id', 'muted_until', 'left_at', 'updated_at'] } : {}),
+      ...(migrated === 'full' ? { group_chat_mutes: [...cols370, 'muted', 'muted_until', 'left_at', 'updated_at'] } : {}),
+      ...(migrated === '370' ? { group_chat_mutes: cols370 } : {}),
       groups: ['id', 'name'],
       athletes: ['id', 'name', 'group_id'],
       pack_leaders: ['pack_id', 'athlete_id'],
@@ -77,13 +80,14 @@ beforeEach(() => {
 });
 
 describe('mute durations', () => {
-  it('8h / 1w from now, always = the far-future sentinel; expired mutes read as not muted', () => {
+  it('8h / 1w from now, always = no end (NULL, like every 370 row); expired mutes read as not muted', () => {
     const now = new Date('2026-12-01T10:00:00Z');
     expect(muteUntil('8h', now)).toBe('2026-12-01T18:00:00.000Z');
     expect(muteUntil('1w', now)).toBe('2026-12-08T10:00:00.000Z');
-    expect(muteUntil('always', now)).toBe(MUTE_FOREVER);
-    expect(isMutedAt('2026-12-01T09:59:59Z', now)).toBe(false);
-    expect(isMutedAt(MUTE_FOREVER, now)).toBe(true);
+    expect(muteUntil('always', now)).toBeNull();
+    expect(isMutedAt({ muted: true, mutedUntil: '2026-12-01T09:59:59Z' }, now)).toBe(false);
+    expect(isMutedAt({ muted: true, mutedUntil: null }, now)).toBe(true);
+    expect(isMutedAt({ muted: false, mutedUntil: null }, now)).toBe(false);
     expect(isMutedAt(null, now)).toBe(false);
   });
 });
@@ -93,28 +97,42 @@ describe('POST/DELETE /api/group-chat/mute', () => {
     const res = await mute.POST(json('/api/group-chat/mute', 'POST', { groupId: GROUP, duration: '8h', athleteId: OTHER }));
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ ok: true, muted: true });
-    expect(db.tables.group_chat_member_settings).toHaveLength(1);
-    expect(db.tables.group_chat_member_settings[0]).toMatchObject({ group_id: GROUP, athlete_id: ME });
+    expect(db.tables.group_chat_mutes).toHaveLength(1);
+    expect(db.tables.group_chat_mutes[0]).toMatchObject({ group_id: GROUP, athlete_id: ME });
   });
 
   it('rejects a bad duration, an unknown group and a group the caller is not in', async () => {
     expect((await mute.POST(json('/api/group-chat/mute', 'POST', { groupId: GROUP, duration: '3d' }))).status).toBe(400);
     expect((await mute.POST(json('/api/group-chat/mute', 'POST', { groupId: uid(), duration: '8h' }))).status).toBe(404);
     expect((await mute.POST(json('/api/group-chat/mute', 'POST', { groupId: STRANGER_GROUP, duration: '8h' }))).status).toBe(403);
-    expect(db.tables.group_chat_member_settings).toHaveLength(0);
+    expect(db.tables.group_chat_mutes).toHaveLength(0);
   });
 
-  it('unmute clears the mute and keeps the row (a leave on it would survive)', async () => {
+  it('unmute drops the row; a leave on the row survives the unmute', async () => {
     await mute.POST(json('/api/group-chat/mute', 'POST', { groupId: GROUP, duration: 'always' }));
+    expect(db.tables.group_chat_mutes[0]).toMatchObject({ muted: true, muted_until: null, left_at: null });
     const res = await mute.DELETE(json(`/api/group-chat/mute?groupId=${GROUP}`, 'DELETE'));
     expect(await res.json()).toMatchObject({ ok: true, muted: false });
-    expect(db.tables.group_chat_member_settings[0].muted_until).toBeNull();
+    expect(db.tables.group_chat_mutes).toHaveLength(0);
+
+    await leave.POST(json('/api/group-chat/leave', 'POST', { groupId: GROUP }));
+    await mute.POST(json('/api/group-chat/mute', 'POST', { groupId: GROUP, duration: '8h' }));
+    await mute.DELETE(json(`/api/group-chat/mute?groupId=${GROUP}`, 'DELETE'));
+    expect(db.tables.group_chat_mutes).toHaveLength(1);
+    expect(db.tables.group_chat_mutes[0]).toMatchObject({ muted: false, muted_until: null });
+    expect(db.tables.group_chat_mutes[0].left_at).toBeTruthy();
   });
 
-  it('answers 503 while migration 382 is unapplied', async () => {
-    seed(false);
-    expect((await mute.POST(json('/api/group-chat/mute', 'POST', { groupId: GROUP, duration: '8h' }))).status).toBe(503);
-    expect((await leave.POST(json('/api/group-chat/leave', 'POST', { groupId: GROUP }))).status).toBe(503);
+  it('answers 503 for timed mute and leave while 385 (or 370) is unapplied; DELETE still unmutes on 370', async () => {
+    for (const m of ['370', 'none'] as const) {
+      seed(m);
+      expect((await mute.POST(json('/api/group-chat/mute', 'POST', { groupId: GROUP, duration: '8h' }))).status).toBe(503);
+      expect((await leave.POST(json('/api/group-chat/leave', 'POST', { groupId: GROUP }))).status).toBe(503);
+    }
+    seed('370');
+    db.tables.group_chat_mutes.push({ athlete_id: ME, group_id: GROUP });
+    expect((await mute.DELETE(json(`/api/group-chat/mute?groupId=${GROUP}`, 'DELETE'))).status).toBe(200);
+    expect(db.tables.group_chat_mutes).toHaveLength(0);
   });
 });
 
@@ -129,13 +147,20 @@ describe('push respects the mute', () => {
   });
 
   it('an expired mute pushes again', async () => {
-    db.tables.group_chat_member_settings.push({ group_id: GROUP, athlete_id: OTHER, muted_until: '2000-01-01T00:00:00Z', left_at: null });
+    db.tables.group_chat_mutes.push({ group_id: GROUP, athlete_id: OTHER, muted: true, muted_until: '2000-01-01T00:00:00Z', left_at: null });
     await messages.POST(json('/api/group-chat/messages', 'POST', { groupId: GROUP, text: 'שלום' }));
     expect(notifyAthlete.mock.calls.map(([o]) => o.athleteId).sort()).toEqual([OTHER, THIRD].sort());
   });
 
+  it('a 370-era row (385 unapplied) is still an endless mute', async () => {
+    seed('370');
+    db.tables.group_chat_mutes.push({ group_id: GROUP, athlete_id: OTHER });
+    await messages.POST(json('/api/group-chat/messages', 'POST', { groupId: GROUP, text: 'שלום' }));
+    expect(notifyAthlete.mock.calls.map(([o]) => o.athleteId)).toEqual([THIRD]);
+  });
+
   it('fails open with no table: everyone is pushed as before', async () => {
-    seed(false);
+    seed('none');
     await messages.POST(json('/api/group-chat/messages', 'POST', { groupId: GROUP, text: 'שלום' }));
     expect(notifyAthlete).toHaveBeenCalledTimes(2);
     expect(await chatExclusions(db.client as never, GROUP, [ME])).toEqual({ muted: new Set(), left: new Set() });
@@ -178,9 +203,13 @@ describe('POST/DELETE /api/group-chat/leave', () => {
     expect((await leave.POST(json('/api/group-chat/leave', 'POST', { groupId: STRANGER_GROUP }))).status).toBe(403);
   });
 
-  it('the chat list flags a muted chat with its end time', async () => {
+  it('the chat list flags a muted chat with its end time (null = always)', async () => {
     await mute.POST(json('/api/group-chat/mute', 'POST', { groupId: GROUP, duration: 'always' }));
-    const l = await (await list.GET(json('/api/group-chat', 'GET'))).json();
-    expect(l.chats.find((c: { groupId: string }) => c.groupId === GROUP)).toMatchObject({ muted: true, mutedUntil: MUTE_FOREVER });
+    let l = await (await list.GET(json('/api/group-chat', 'GET'))).json();
+    expect(l.chats.find((c: { groupId: string }) => c.groupId === GROUP)).toMatchObject({ muted: true, mutedUntil: null });
+    const r = await (await mute.POST(json('/api/group-chat/mute', 'POST', { groupId: GROUP, duration: '8h' }))).json();
+    l = await (await list.GET(json('/api/group-chat', 'GET'))).json();
+    expect(l.chats.find((c: { groupId: string }) => c.groupId === GROUP)).toMatchObject({ muted: true, mutedUntil: r.mutedUntil });
+    expect(r.mutedUntil).toEqual(expect.any(String));
   });
 });

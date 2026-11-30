@@ -82,7 +82,7 @@ const preview = await import('@/app/api/group-chat/push-preview/route');
 function seed() {
   db = createMemoryDb({
     schema: {
-      group_chat_member_settings: ['group_id', 'athlete_id', 'muted_until', 'left_at', 'updated_at'],
+      group_chat_mutes: ['athlete_id', 'group_id', 'created_at', 'muted', 'muted_until', 'left_at', 'updated_at'],
       athlete_blocks: ['blocker_athlete_id', 'blocked_athlete_id', 'created_at'],
       athletes: ['id', 'name', 'role', 'notification_prefs'],
       groups: ['id', 'name'],
@@ -121,14 +121,15 @@ describe('POST /api/group-chat/messages pushes by the plan', () => {
   });
 
   it('a muted member is skipped, tagged or not; a blocker gets nothing', async () => {
-    db.tables.group_chat_member_settings.push(
-      { group_id: GROUP, athlete_id: A, muted_until: '9999-12-31T00:00:00Z', left_at: null },
-      { group_id: GROUP, athlete_id: B, muted_until: '9999-12-31T00:00:00Z', left_at: null },
+    // A: an endless (b27 / 370-era) mute; B: a timed mute still running.
+    db.tables.group_chat_mutes.push(
+      { group_id: GROUP, athlete_id: A, muted: true, muted_until: null, left_at: null },
+      { group_id: GROUP, athlete_id: B, muted: true, muted_until: '2999-01-01T00:00:00Z', left_at: null },
     );
     db.tables.athlete_blocks.push({ blocker_athlete_id: C, blocked_athlete_id: AUTHOR });
     await messages.POST(post('/api/group-chat/messages', { groupId: GROUP, text: `${tok('Bea', B)} ${tok('Cy', C)}` }));
     expect(notifyAthlete).not.toHaveBeenCalled();
-    db.tables.group_chat_member_settings.splice(0, 1);
+    db.tables.group_chat_mutes.splice(0, 1);
     await messages.POST(post('/api/group-chat/messages', { groupId: GROUP, text: `${tok('Avi', A)} ${tok('Cy', C)}` }));
     expect(notifyAthlete.mock.calls.map(([o]) => [o.athleteId, o.kind])).toEqual([[A, 'group_chat_mention']]);
   });
@@ -142,7 +143,7 @@ describe('POST /api/group-chat/push-preview (staff dry run)', () => {
 
   it('sends nothing, posts nothing, and answers with counts + sample payloads, no ids', async () => {
     as(AUTHOR, true);
-    db.tables.group_chat_member_settings.push({ group_id: GROUP, athlete_id: C, muted_until: '9999-12-31T00:00:00Z', left_at: null });
+    db.tables.group_chat_mutes.push({ group_id: GROUP, athlete_id: C, muted: true, muted_until: null, left_at: null });
     const res = await preview.POST(post('/api/group-chat/push-preview', { groupId: GROUP, text: `${tok('Bea', B)} שלום` }));
     const out = await res.json();
     expect(notifyAthlete).not.toHaveBeenCalled();
@@ -153,6 +154,12 @@ describe('POST /api/group-chat/push-preview (staff dry run)', () => {
     expect(out.payloads[1].he.body).toBe('@Bea שלום');
     const s = JSON.stringify(out);
     for (const id of [A, B, C]) expect(s).not.toContain(id);
+  });
+
+  it('an expired timed mute pushes again', async () => {
+    db.tables.group_chat_mutes.push({ group_id: GROUP, athlete_id: B, muted: true, muted_until: '2000-01-01T00:00:00Z', left_at: null });
+    await messages.POST(post('/api/group-chat/messages', { groupId: GROUP, text: 'שלום' }));
+    expect(notifyAthlete.mock.calls.map(([o]) => o.athleteId)).toContain(B);
   });
 
   it('validates input', async () => {
