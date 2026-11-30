@@ -17,10 +17,14 @@ import en from '../../messages/en.json';
  * so he.json legitimately has more branches.
  */
 
-type Tree = { [k: string]: string | string[] | Tree };
+type Tree = { [k: string]: string | Array<string | Tree> | Tree };
+// Arrays may hold strings or objects (legalPages.*.sections are [{ title, body }]).
 const flatten = (tree: Tree, prefix = ''): [string, string][] =>
   Object.entries(tree).flatMap(([k, v]) => {
-    if (Array.isArray(v)) return v.map((s, i): [string, string] => [`${prefix}${k}[${i}]`, s]);
+    if (Array.isArray(v)) {
+      return v.flatMap((s, i): [string, string][] =>
+        typeof s === 'string' ? [[`${prefix}${k}[${i}]`, s]] : flatten(s, `${prefix}${k}[${i}].`));
+    }
     if (v && typeof v === 'object') return flatten(v, `${prefix}${k}.`);
     return [[`${prefix}${k}`, v]];
   });
