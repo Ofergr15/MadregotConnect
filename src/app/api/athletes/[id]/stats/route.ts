@@ -92,6 +92,13 @@ export async function GET(
     // `?as=member` (settings rev 3, "how members see me"): the owner previews the page as a
     // teammate gets it — no owner-only reads — so the preview is the server's projection.
     const self = caller.athleteId === id && new URL(request.url).searchParams.get('as') !== 'member';
+    // The plan line and the pace-hiding switch need only the id too (task 309: they ran
+    // after this round, one round trip each). Both settle without rejecting.
+    const planWeekStart = planWeekStartOf();
+    const planRead = planBreakdownFor(supabase as never, id, planWeekStart).catch(() => null);
+    const maskedEarly = searchParams.get('as') === 'member' || !mayActFor(caller, id);
+    const hidesPaceRead = maskedEarly ? athleteHidesPace(supabase, id) : Promise.resolve(false);
+    hidesPaceRead.catch(() => {});
     const reads = Promise.all([
       hiddenFromCaller(supabase, caller, id),
       fetchAllRows<RunActivityRow>((from, to) =>
@@ -133,8 +140,7 @@ export async function GET(
     // Sunday-anchored (planWeekStartOf), the km beside it is the Monday activity week
     // inside it (activityWeekOfPlanWeek) — CLAUDE.md "two anchors". Prescribed sessions,
     // short end (weekTargetRange.min); null with no plan, never 0.
-    const planWeekStart = planWeekStartOf();
-    const planBreakdown = await planBreakdownFor(supabase as never, id, planWeekStart).catch(() => null);
+    const planBreakdown = await planRead;
     const planTarget = planBreakdown ? weekTargetRange({ ...planBreakdown, hasPlan: true }) : null;
 
     const weekTable = buildKmTable(acts, { limit: weeks, currentWeekStart, startDay });
@@ -163,8 +169,7 @@ export async function GET(
     // own `?as=member` preview (lib/activities/hidden-stats.ts). One batched read over the
     // runs this payload exposes per-run: the recent-runs list and the seven-day window.
     // A failed read hides every masked stat on all of them: "could not tell" never publishes.
-    const asMember = searchParams.get('as') === 'member';
-    const masked = asMember || !mayActFor(caller, id);
+    const masked = maskedEarly;
     const recentRaw = buildRecentRuns(acts, runLimit);
     const last7Raw = buildLast7Report(acts, israelToday());
     const hiddenById = new Map<string, Set<MaskedStat>>();
@@ -183,9 +188,12 @@ export async function GET(
         const all = () => { for (const i of ids) hiddenById.set(i, new Set(MASKED_STATS)); };
         try {
           // Chunked: the window can hold a few hundred ids and `.in()` rides the URL.
-          for (let i = 0; i < ids.length; i += 150) {
-            const { data, error } = await supabase.from('feed_items').select('activity_id, payload').in('activity_id', ids.slice(i, i + 150));
-            if (error) { all(); break; }
+          // The chunks are independent, so they go out together (task 309).
+          const chunks: string[][] = [];
+          for (let i = 0; i < ids.length; i += 150) chunks.push(ids.slice(i, i + 150));
+          const results = await Promise.all(chunks.map((c) => supabase.from('feed_items').select('activity_id, payload').in('activity_id', c).then((r) => r)));
+          if (results.some((r) => r.error)) all();
+          else for (const { data } of results) {
             for (const f of (data || []) as Array<{ activity_id: string; payload?: { hiddenFields?: unknown } | null }>) {
               const h = parseHiddenStats(f.payload?.hiddenFields);
               if (h.size) hiddenById.set(f.activity_id, h);
@@ -249,7 +257,7 @@ export async function GET(
     // A runner who hides pace (default_hidden_fields ∋ 'pace') hides their record times
     // from teammates and from their own `?as=member` preview: a record is pace at a
     // coarser grain (2026-11-23). Fails closed — lib/records/pace-privacy.ts.
-    const recordsHidden = masked && await athleteHidesPace(supabase, id);
+    const recordsHidden = masked && await hidesPaceRead;
     const prYearBests = yearBests(prRuns, prYear, prExclusions);
 
     return NextResponse.json({

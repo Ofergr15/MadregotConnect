@@ -27,7 +27,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     // An official time over a watch finish: the milestone is already claimed, so refresh the card here.
     if (body.point === 'finish' && changed.length) await postFinisherCard(db, eventId, String(body.athleteId), splits);
     return NextResponse.json({ ok: true, pushed });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message || 'save failed' }, { status: 500 });
+  } catch (error: unknown) {
+    console.error('race manual split failed', eventId, error);
+    return NextResponse.json({ error: 'save failed' }, { status: 500 });
   }
 }
