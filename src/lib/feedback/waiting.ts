@@ -46,7 +46,10 @@ const BODY_PARTS: Array<{ label: string; re: RegExp }> = [
   { label: 'שין ספלינטס', re: /שין|shin/i },
   { label: 'ברך', re: /ברך|ברכיים|knee/i },
   { label: 'קרסול', re: /קרסול|ankle/i },
-  { label: 'גב', re: /גב\b|גב תחתון|back/i },
+  // Not `גב\b`: JS `\b` knows only ASCII word characters, so it never matched "כאב גב"
+  // (a space or the end after a Hebrew letter is not a boundary to it). "Not followed by
+  // another Hebrew letter" keeps גבוה / גבעה out and lets גב, בגב, גב תחתון in.
+  { label: 'גב', re: /גב(?![\u05D0-\u05EA])|back/i },
   { label: 'אכילס', re: /אכילס|achill/i },
   { label: 'כף רגל', re: /כף רגל|כפות|plantar|foot/i },
   { label: 'ירך', re: /ירך|המסטרינג|hamstring|hip/i },
