@@ -1,5 +1,5 @@
 {
-  "$comment": "Response contracts for the 28 routes the native iOS app calls (ios/docs/API_CONTRACT.md on branch native-ios + the Swift client on u21-native). Success (2xx) bodies only. Validated by src/__tests__/iosRouteContracts.test.ts; breaking changes against docs/contracts/ios-routes.baseline.json fail CI. Subset of JSON Schema: type, properties, required, items, enum, $ref to #/$defs.",
+  "$comment": "Response contracts for the 30 routes the native iOS app calls (ios/docs/API_CONTRACT.md on branch native-ios + the Swift client on u21-native). Success (2xx) bodies only. Validated by src/__tests__/iosRouteContracts.test.ts; breaking changes against docs/contracts/ios-routes.baseline.json fail CI. Subset of JSON Schema: type, properties, required, items, enum, $ref to #/$defs.",
   "$defs": {
     "Liker": {
       "type": "object",
@@ -568,6 +568,32 @@
           "success": { "type": "boolean" },
           "ticket_no": { "type": ["number", "null"] },
           "duplicate": { "type": "boolean" }
+        }
+      }
+    },
+    "account.delete": {
+      "method": "POST", "path": "/api/account/delete",
+      "note": "n0112 App Review 5.1.1(v). Body { confirm: \"DELETE\" }. Self only (session), refused in view-as and for staff (403 staff_account), 400 confirm_required, 404 not_enabled while native_account_delete is off, 503 migration_pending without 193. Idempotent.",
+      "response": {
+        "type": "object", "required": ["deleted", "signedOut"],
+        "properties": {
+          "deleted": { "type": "boolean" },
+          "alreadyDeleted": { "type": "boolean" },
+          "stravaDeauthorized": { "type": ["boolean", "null"] },
+          "signedOut": { "type": "boolean" }
+        }
+      }
+    },
+    "config.get": {
+      "method": "GET", "path": "/api/config",
+      "note": "Public. n0112: minAppVersion (dotted digits) blocks older builds with the update screen; updateUrl is an https App Store / TestFlight link. Both optional; the app never blocks when this can't be read.",
+      "response": {
+        "type": "object", "required": ["supabaseUrl", "supabaseAnonKey"],
+        "properties": {
+          "supabaseUrl": { "type": "string" },
+          "supabaseAnonKey": { "type": "string" },
+          "minAppVersion": { "type": "string" },
+          "updateUrl": { "type": "string" }
         }
       }
     }
