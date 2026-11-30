@@ -55,7 +55,7 @@
   "src/app/api/garmin/sync-activities/route.ts": 21,
   "src/app/api/garmin/ticket-auth/route.ts": 1,
   "src/app/api/groups/route.ts": 4,
-  "src/app/api/groups/standings/route.ts": 5,
+  "src/app/api/groups/standings/route.ts": 3,
   "src/app/api/join/groups/route.ts": 2,
   "src/app/api/me/data-sources/disconnect/route.ts": 2,
   "src/app/api/me/data-sources/sync/route.ts": 2,
