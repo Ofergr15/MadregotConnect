@@ -46,7 +46,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     event_id: eventId, athlete_id: caller.athleteId, lat: next.lat, lon: next.lon,
     distance_m: row.distance_m, elapsed_sec: row.elapsed_sec, at: next.at,
   }, { onConflict: 'event_id,athlete_id' });
-  if (error) return NextResponse.json({ error: 'save failed', details: error.message }, { status: 500 });
+  if (error) { console.error('race position save failed', error); return NextResponse.json({ error: 'save failed' }, { status: 500 }); }
   // On a resumed session the phone adds these to its own counters from now on.
   return NextResponse.json(row.baseDistanceM
     ? { ok: true, resumed: true, distanceM: row.distance_m, baseDistanceM: row.baseDistanceM, baseElapsedSec: row.baseElapsedSec }
@@ -59,6 +59,6 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
   if (denied) return denied;
   if (!caller.athleteId) return NextResponse.json({ error: 'no athlete' }, { status: 403 });
   const { error } = await createServerClient().from('race_positions').delete().eq('event_id', eventId).eq('athlete_id', caller.athleteId);
-  if (error) return NextResponse.json({ error: 'delete failed', details: error.message }, { status: 500 });
+  if (error) { console.error('race position delete failed', error); return NextResponse.json({ error: 'delete failed' }, { status: 500 }); }
   return NextResponse.json({ ok: true });
 }

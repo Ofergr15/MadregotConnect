@@ -346,10 +346,19 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'athleteId and activityId required' }, { status: 400 });
     }
 
-    const { denied } = await requireCallerForAthlete(request, athleteId);
+    const { denied, caller: readCaller } = await requireCallerForAthlete(request, athleteId);
     if (denied) return denied;
 
     const supabase = createServerClient();
+
+    // Staff reading someone else's form: the same scope as the list above — an academy
+    // coach sees their own trainees' pain details and comments, not the club's (BL9 / N8c).
+    if (readCaller.athleteId !== athleteId) {
+      const scope = await staffAthleteScope(supabase, readCaller);
+      if (scope && !scope.has(athleteId)) {
+        return NextResponse.json({ error: 'forbidden', code: 'forbidden' }, { status: 403 });
+      }
+    }
 
     const { data: activity } = await supabase
       .from('athlete_activities')

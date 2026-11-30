@@ -9,7 +9,8 @@ import {
   LIKE_PREVIEW_COUNT,
   projectLike,
 } from '@/lib/feed/project';
-import { hiddenInteractorsFor, hiddenCountsByItem, visibleCount, withoutHiddenInteractors } from '@/lib/feed/test-account-filter';
+import { hiddenInteractorsFor, withoutHiddenInteractors } from '@/lib/feed/test-account-filter';
+import { visibleInteractionCounts } from '@/lib/feed/interaction-counts';
 
 export const dynamic = 'force-dynamic';
 
@@ -70,7 +71,7 @@ export async function POST(request: Request) {
 
     // A test account's like is hidden from other non-staff members (migration 201).
     const hidden = await hiddenInteractorsFor(supabase as never, auth.user);
-    const [{ data: item }, { data: topLikes }, hiddenCounts] = await Promise.all([
+    const [{ data: item }, { data: topLikes }] = await Promise.all([
       supabase.from('feed_items').select('like_count').eq('id', itemId).maybeSingle(),
       supabase
         .from('feed_likes')
@@ -78,8 +79,10 @@ export async function POST(request: Request) {
         .eq('feed_item_id', itemId)
         .order('created_at', { ascending: false })
         .limit(LIKE_PREVIEW_COUNT + hidden.size),
-      hiddenCountsByItem(supabase as never, 'feed_likes', [itemId], hidden),
     ]);
+    // One source for the count (lib/feed/interaction-counts, task 257): the card, the run detail
+    // and this answer all subtract the same hidden rows.
+    const counts = item ? (await visibleInteractionCounts(supabase as never, [{ ...item, id: itemId }], auth.user, hidden)).get(itemId) : null;
 
     const likePreview = withoutHiddenInteractors(topLikes || [], hidden)
       .slice(0, LIKE_PREVIEW_COUNT)
@@ -87,7 +90,7 @@ export async function POST(request: Request) {
       .filter(projected => projected !== null)
       .map(projected => projected.liker);
 
-    return NextResponse.json({ liked, likeCount: visibleCount(item?.like_count, hiddenCounts.get(itemId)), likePreview });
+    return NextResponse.json({ liked, likeCount: counts?.likes ?? 0, likePreview });
   } catch (err: unknown) {
     console.error('Feed like error:', err);
     return NextResponse.json({ error: 'Failed', code: 'internal' }, { status: 500 });
