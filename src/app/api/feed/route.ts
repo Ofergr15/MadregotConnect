@@ -52,7 +52,7 @@ async function handleGET(request: Request) {
     try {
       parsedCursor = parseFeedCursor(searchParams.get('cursor'));
     } catch {
-      return NextResponse.json({ error: 'Invalid cursor' }, { status: 400 });
+      return NextResponse.json({ error: 'Invalid cursor', code: 'bad_request' }, { status: 400 });
     }
 
     const supabase = createServerClient();
@@ -82,7 +82,7 @@ async function handleGET(request: Request) {
     // invisible here exactly as they are on the feed.
     const athleteParam = searchParams.get('athlete');
     if (athleteParam && !UUID_RE.test(athleteParam)) {
-      return NextResponse.json({ error: 'Invalid athlete' }, { status: 400 });
+      return NextResponse.json({ error: 'Invalid athlete', code: 'bad_request' }, { status: 400 });
     }
     let squadAuthorIds: string[] | null = athleteParam ? [athleteParam] : null;
     if (athleteParam) {
@@ -176,7 +176,7 @@ async function handleGET(request: Request) {
     return NextResponse.json({ items, nextCursor });
   } catch (err: unknown) {
     console.error('Feed fetch error:', err);
-    return NextResponse.json({ error: 'Failed to load feed' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to load feed', code: 'internal' }, { status: 500 });
   }
 }
 

@@ -26,7 +26,7 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     const itemId = searchParams.get('itemId');
     if (!itemId) {
-      return NextResponse.json({ error: 'itemId required' }, { status: 400 });
+      return NextResponse.json({ error: 'itemId required', code: 'bad_request' }, { status: 400 });
     }
 
     const supabase = createServerClient();
@@ -51,7 +51,7 @@ export async function GET(request: Request) {
   } catch (err: unknown) {
     console.error('Feed likes fetch error:', err);
     return NextResponse.json(
-      { error: (err as Error).message || 'Failed to load likes' },
+      { error: 'Failed to load likes', code: 'internal' },
       { status: 500 },
     );
   }

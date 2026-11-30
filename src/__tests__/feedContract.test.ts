@@ -247,7 +247,7 @@ describe('GET /api/feed — paging', () => {
     session = member();
     const res = await get('?cursor=yesterday,abc');
     expect(res.status).toBe(400);
-    expect(await res.json()).toEqual({ error: 'Invalid cursor' });
+    expect(await res.json()).toEqual({ error: 'Invalid cursor', code: 'bad_request' });
   });
   it('a page can come back SHORT (pending authors dropped after the slice) while nextCursor is still set', async () => {
     session = member();
@@ -262,7 +262,7 @@ describe('GET /api/feed — paging', () => {
     answer = (q) => (q.table === 'feed_items' ? { data: null, error: { message: 'boom' } } : feedDb(q));
     const res = await get();
     expect(res.status).toBe(500);
-    expect(Object.keys(await res.json())).toEqual(['error']);
+    expect(Object.keys(await res.json()).sort()).toEqual(['code', 'error']);
   });
 });
 
@@ -294,11 +294,11 @@ describe('POST /api/feed/like', () => {
     session = member();
     const bad = await post({});
     expect(bad.status).toBe(400);
-    expect(await bad.json()).toEqual({ error: 'itemId required' });
+    expect(await bad.json()).toEqual({ error: 'itemId required', code: 'bad_request' });
     answer = () => ({ data: null, error: null });
     const missing = await post({ itemId: 'nope' });
     expect(missing.status).toBe(404);
-    expect(await missing.json()).toEqual({ error: 'Feed item not found' });
+    expect(await missing.json()).toEqual({ error: 'Feed item not found', code: 'not_found' });
   });
   it('not yet liked → inserts, { liked: true, likeCount, likePreview } and notifies the author once', async () => {
     session = member();

@@ -194,7 +194,7 @@ async function handleGET(request: Request) {
       academyOnly: !!row?.is_academy && row?.group_id == null, isSuper, canApprove: canApproveHere, isCoreRunner: isCore, qualitySession: qualitySessionFlag || sharesByGrant, isClubManager, contentLevels });
   } catch (error) {
     console.error('Failed to resolve user role:', error);
-    return NextResponse.json({ error: 'Failed to resolve role' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to resolve role', code: 'internal' }, { status: 500 });
   }
 }
 

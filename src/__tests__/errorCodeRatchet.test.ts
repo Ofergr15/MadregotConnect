@@ -14,7 +14,7 @@ import { authError, authErrorCode } from '@/lib/auth-session';
  * with a ≥400 status and no `code` may only go DOWN. Lower MAX_WITHOUT_CODE when you
  * convert some (errorBody()/apiError() from lib/api-error.ts).
  */
-const MAX_WITHOUT_CODE = 2158;
+const MAX_WITHOUT_CODE = 1935;
 
 function routeFiles(dir: string, out: string[] = []): string[] {
   for (const e of readdirSync(dir, { withFileTypes: true })) {

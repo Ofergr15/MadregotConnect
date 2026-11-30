@@ -109,7 +109,7 @@ describe('GET /api/plans/week?weekStart=YYYY-MM-DD', () => {
     caller = { athleteId: ME, isStaff: false, isSuperUser: false };
     const res = await getWeek('weekStart=2026-11-1');
     expect(res.status).toBe(400);
-    expect(await res.json()).toEqual({ error: 'weekStart (YYYY-MM-DD) is required' });
+    expect(await res.json()).toEqual({ error: 'weekStart (YYYY-MM-DD) is required', code: 'bad_request' });
   });
   it('no plan → exact empty shape with hasPlan:false (never another week\'s plan)', async () => {
     tables.weekly_plans = [plan({ week_start_date: '2026-11-08' })];
@@ -210,6 +210,6 @@ describe('GET /api/plans (raw rows) is staff-only', () => {
   it('a runner → 403', async () => {
     const res = await plans.GET(new NextRequest(`http://x/api/plans?coach_id=${COACH_ID}`));
     expect(res.status).toBe(403);
-    expect(await res.json()).toEqual({ error: 'Staff access required' });
+    expect(await res.json()).toEqual({ error: 'Staff access required', code: 'forbidden' });
   });
 });

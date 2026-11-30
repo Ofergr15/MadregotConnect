@@ -27,6 +27,6 @@ export async function GET(request: Request) {
     return NextResponse.json({ weekStarts });
   } catch (error) {
     console.error('Plan weeks error:', error);
-    return NextResponse.json({ error: 'Failed to fetch weeks' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to fetch weeks', code: 'internal' }, { status: 500 });
   }
 }

@@ -75,7 +75,7 @@ async function handleGET(request: Request) {
     const athleteId = searchParams.get('athleteId');
 
     if (!activityId) {
-      return NextResponse.json({ error: 'activityId required' }, { status: 400 });
+      return NextResponse.json({ error: 'activityId required', code: 'bad_request' }, { status: 400 });
     }
 
     const { denied, caller } = await resolveVerifiedCaller(request);
@@ -104,7 +104,7 @@ async function handleGET(request: Request) {
     }
     if (error) throw error;
     if (!row) {
-      return NextResponse.json({ error: 'Activity not found' }, { status: 404 });
+      return NextResponse.json({ error: 'Activity not found', code: 'not_found' }, { status: 404 });
     }
 
     const r = row as any;
@@ -116,10 +116,10 @@ async function handleGET(request: Request) {
       r.athlete_id && !caller.isStaff && caller.athleteId !== r.athlete_id ? isTestAccount(supabase, r.athlete_id) : false,
     ]);
     if (pendingHidden) {
-      return NextResponse.json({ error: 'Activity not found' }, { status: 404 });
+      return NextResponse.json({ error: 'Activity not found', code: 'not_found' }, { status: 404 });
     }
     if (testHidden) {
-      return NextResponse.json({ error: 'Activity not found' }, { status: 404 });
+      return NextResponse.json({ error: 'Activity not found', code: 'not_found' }, { status: 404 });
     }
     // The splits the UI draws, on the kilometre grid it labels them with — from
     // whichever column is the finer record of the run (see `displaySplits`). The
@@ -257,7 +257,7 @@ async function handleGET(request: Request) {
     });
   } catch (error: any) {
     console.error('Activity details error:', error);
-    return NextResponse.json({ error: 'Failed to fetch' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to fetch', code: 'internal' }, { status: 500 });
   }
 }
 

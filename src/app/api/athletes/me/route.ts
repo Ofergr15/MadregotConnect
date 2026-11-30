@@ -87,7 +87,7 @@ function kitSizesOf(row: Record<string, unknown>) {
 async function handleGET(req: NextRequest) {
   const id = req.nextUrl.searchParams.get('id');
   if (!id) {
-    return NextResponse.json({ error: 'id required' }, { status: 400 });
+    return NextResponse.json({ error: 'id required', code: 'bad_request' }, { status: 400 });
   }
 
   const { denied } = await requireCallerForAthlete(req, id);
@@ -133,7 +133,7 @@ async function handleGET(req: NextRequest) {
   }
 
   if (error || !data) {
-    return NextResponse.json({ error: 'Not found' }, { status: 404 });
+    return NextResponse.json({ error: 'Not found', code: 'not_found' }, { status: 404 });
   }
 
   // How far the scheduled backwards walk has got through this athlete's Garmin
@@ -239,14 +239,14 @@ export async function PUT(req: NextRequest) {
     const { id, name, birthDate, gender, shoeSize, phone, discoverable, weekStartDay, hrTracePublic, defaultHiddenFields } = body;
 
     if (!id) {
-      return NextResponse.json({ error: 'id is required' }, { status: 400 });
+      return NextResponse.json({ error: 'id is required', code: 'bad_request' }, { status: 400 });
     }
 
     const { denied } = await requireCallerForAthlete(req, id);
     if (denied) return denied;
 
     if (gender !== undefined && gender !== null && !GENDERS.includes(gender)) {
-      return NextResponse.json({ error: "gender must be 'male' or 'female'" }, { status: 400 });
+      return NextResponse.json({ error: "gender must be 'male' or 'female'", code: 'bad_request' }, { status: 400 });
     }
     // Validated off KIT_SIZE_FIELDS rather than four hand-written checks: these
     // lists are also a CHECK constraint, so an unvalidated value is not a 400 but a
@@ -255,7 +255,7 @@ export async function PUT(req: NextRequest) {
     for (const { field, options } of KIT_SIZE_FIELDS) {
       const v = body[field];
       if (v !== undefined && v !== null && v !== '' && !(options as readonly string[]).includes(v)) {
-        return NextResponse.json({ error: `${field} must be one of ${options.join(', ')}` }, { status: 400 });
+        return NextResponse.json({ error: `${field} must be one of ${options.join(', ')}`, code: 'bad_request' }, { status: 400 });
       }
     }
     // The roster is Latin-only and always has been in intent; this is where the
@@ -265,7 +265,7 @@ export async function PUT(req: NextRequest) {
     // coerced: a 400 tells the caller the value was wrong, where silently writing
     // Monday for a 3 would look like the setting simply doesn't save.
     if (weekStartDay !== undefined && weekStartDay !== 0 && weekStartDay !== 1) {
-      return NextResponse.json({ error: 'weekStartDay must be 0 (Sunday) or 1 (Monday)' }, { status: 400 });
+      return NextResponse.json({ error: 'weekStartDay must be 0 (Sunday) or 1 (Monday)', code: 'bad_request' }, { status: 400 });
     }
 
     const problem = name === undefined ? null : nameProblem(name);
@@ -299,7 +299,7 @@ export async function PUT(req: NextRequest) {
     if (hrTracePublic !== undefined) {
       const res = await writeHrTracePublic(supabase, id, !!hrTracePublic);
       if (res === 'unmigrated' && Object.keys(updates).length === 0) {
-        return NextResponse.json({ error: 'hr_trace_public not migrated yet (147)' }, { status: 503 });
+        return NextResponse.json({ error: 'hr_trace_public not migrated yet (147)', code: 'migration_pending' }, { status: 503 });
       }
       if (res === 'error') throw new Error('hr_trace_public write failed');
       hrTraceSaved = res === 'ok';
@@ -308,10 +308,10 @@ export async function PUT(req: NextRequest) {
     let defaultHiddenSaved: string[] | undefined;
     if (defaultHiddenFields !== undefined) {
       const list = cleanHiddenList(defaultHiddenFields);
-      if (!list) return NextResponse.json({ error: 'defaultHiddenFields must be a subset of calories, heart_rate, pace' }, { status: 400 });
+      if (!list) return NextResponse.json({ error: 'defaultHiddenFields must be a subset of calories, heart_rate, pace', code: 'bad_request' }, { status: 400 });
       const res = await writeDefaultHidden(supabase, id, list);
       if (res === 'unmigrated' && Object.keys(updates).length === 0 && hrTracePublic === undefined) {
-        return NextResponse.json({ error: 'default_hidden_fields not migrated yet (193)' }, { status: 503 });
+        return NextResponse.json({ error: 'default_hidden_fields not migrated yet (193)', code: 'migration_pending' }, { status: 503 });
       }
       if (res === 'error') throw new Error('default_hidden_fields write failed');
       if (res === 'ok') defaultHiddenSaved = list;
@@ -384,7 +384,7 @@ export async function PUT(req: NextRequest) {
     });
   } catch (error) {
     console.error('Failed to update personal info:', error);
-    return NextResponse.json({ error: 'Failed to update personal info' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to update personal info', code: 'internal' }, { status: 500 });
   }
 }
 

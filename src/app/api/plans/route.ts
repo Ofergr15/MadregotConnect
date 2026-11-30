@@ -20,7 +20,7 @@ export async function POST(req: NextRequest) {
   const auth = await requireSession(req);
   if (!auth.ok) return authError(auth);
   if (!auth.user.isStaff) {
-    return NextResponse.json({ error: 'Staff access required' }, { status: 403 });
+    return NextResponse.json({ error: 'Staff access required', code: 'forbidden' }, { status: 403 });
   }
 
   try {
@@ -38,13 +38,13 @@ export async function POST(req: NextRequest) {
     // readers look it up there. A body-supplied coach_id is a caller-chosen identity, so it is
     // checked, never trusted: anything else would write a plan no screen reads.
     if (coach_id !== COACH_ID) {
-      return NextResponse.json({ error: 'Unknown coach_id' }, { status: 400 });
+      return NextResponse.json({ error: 'Unknown coach_id', code: 'bad_request' }, { status: 400 });
     }
 
     // A personal week for an academy trainee is their coaches' and the manager's
     // to write, not any staff account's (pairing-server.ts academyTraineesNotYours).
     if (athlete_id && (await academyTraineesNotYours(auth.user, [String(athlete_id)])).length) {
-      return NextResponse.json({ error: 'Not your trainee' }, { status: 403 });
+      return NextResponse.json({ error: 'Not your trainee', code: 'forbidden' }, { status: 403 });
     }
 
     const supabase = createServerClient();
@@ -148,7 +148,7 @@ export async function GET(req: NextRequest) {
   const auth = await requireSession(req);
   if (!auth.ok) return authError(auth);
   if (!auth.user.isStaff) {
-    return NextResponse.json({ error: 'Staff access required' }, { status: 403 });
+    return NextResponse.json({ error: 'Staff access required', code: 'forbidden' }, { status: 403 });
   }
 
   try {
@@ -229,7 +229,7 @@ export async function DELETE(req: NextRequest) {
   const auth = await requireSession(req);
   if (!auth.ok) return authError(auth);
   if (!auth.user.isStaff) {
-    return NextResponse.json({ error: 'Staff access required' }, { status: 403 });
+    return NextResponse.json({ error: 'Staff access required', code: 'forbidden' }, { status: 403 });
   }
 
   try {
@@ -252,10 +252,10 @@ export async function DELETE(req: NextRequest) {
     if (targetErr) {
       return NextResponse.json({ error: 'Failed to load plan', details: targetErr.message }, { status: 500 });
     }
-    if (!target) return NextResponse.json({ error: 'Plan not found' }, { status: 404 });
+    if (!target) return NextResponse.json({ error: 'Plan not found', code: 'not_found' }, { status: 404 });
     const owner = (target as any).athlete_id as string | null;
     if (owner && (await academyTraineesNotYours(auth.user, [String(owner)])).length) {
-      return NextResponse.json({ error: 'Not your trainee' }, { status: 403 });
+      return NextResponse.json({ error: 'Not your trainee', code: 'forbidden' }, { status: 403 });
     }
 
     const { error } = await supabase
@@ -290,7 +290,7 @@ export async function PUT(req: NextRequest) {
   const auth = await requireSession(req);
   if (!auth.ok) return authError(auth);
   if (!auth.user.isStaff) {
-    return NextResponse.json({ error: 'Staff access required' }, { status: 403 });
+    return NextResponse.json({ error: 'Staff access required', code: 'forbidden' }, { status: 403 });
   }
 
   try {
@@ -320,10 +320,10 @@ export async function PUT(req: NextRequest) {
     if (targetErr) {
       return NextResponse.json({ error: 'Failed to load plan', details: targetErr.message }, { status: 500 });
     }
-    if (!target) return NextResponse.json({ error: 'Plan not found' }, { status: 404 });
+    if (!target) return NextResponse.json({ error: 'Plan not found', code: 'not_found' }, { status: 404 });
     const owner = (target as any).athlete_id as string | null;
     if (owner && (await academyTraineesNotYours(auth.user, [String(owner)])).length) {
-      return NextResponse.json({ error: 'Not your trainee' }, { status: 403 });
+      return NextResponse.json({ error: 'Not your trainee', code: 'forbidden' }, { status: 403 });
     }
 
     const updates: Record<string, unknown> = {};

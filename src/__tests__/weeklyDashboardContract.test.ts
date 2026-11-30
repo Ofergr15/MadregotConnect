@@ -135,7 +135,7 @@ describe('GET /api/dashboard/weekly — shape', () => {
     answer = () => { throw new Error('boom'); };
     const res = await weekly.GET(req());
     expect(res.status).toBe(500);
-    expect(await res.json()).toEqual({ error: 'Failed to fetch weekly data' });
+    expect(await res.json()).toEqual({ error: 'Failed to fetch weekly data', code: 'internal' });
   });
 });
 
