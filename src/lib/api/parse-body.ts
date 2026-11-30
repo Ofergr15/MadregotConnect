@@ -38,3 +38,15 @@ export async function parseJsonBody<S extends z.ZodType>(
   }
   return { ok: true, data: result.data };
 }
+
+/**
+ * The request body as a plain object — `{}` for anything else.
+ *
+ * `request.json().catch(() => ({}))` covers a body that is not JSON, but not one that IS
+ * JSON and not an object: `null` parses fine, skips the catch, and the next `body.x`
+ * (or `'x' in body`, which also throws on `5` or `"s"`) is a TypeError — a 500.
+ */
+export async function readJsonObject(request: Request): Promise<Record<string, unknown>> {
+  const raw: unknown = await request.json().catch(() => null);
+  return raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+}

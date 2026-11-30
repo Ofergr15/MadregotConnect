@@ -68,3 +68,62 @@ Reading a FAIL: `rejected` keys are the route's error codes; the table in
 `docs/live-tracking-race-day.md` ("During the race: what a 4xx means") says what each one means.
 Tokens expire after an hour on default Supabase settings — for a 4 h run raise the local JWT expiry
 or expect 401s in `rejected` after the first hour.
+
+## Round 9 re-run (task 244) — race PRs NOT merged yet (2026-11-28 evening)
+
+Task 244 asks for this run **after** all race PRs merge. At the time of writing only #218 had merged;
+**#154, #276, #288, #291, #316 are still open** (and #323 preflight, #329 spectator snapshot, #320
+gap fill). So this is a **trial merge**, not the final run: a scratch branch of `main` (a7db2391)
+with the open race branches merged on top, in this order —
+#154 (1d7bb47d) → #276 (df261674) → #288 (8e481daa) → #316 (5d1dc226, carries #291) →
+#329 (bf9f853e) → #323 (fad1db32). Nothing from it is pushed.
+
+```
+Race-day dry run: 25 runners every 20±3s for 4.00 h, 10 viewers every 30s, 3 phone restarts, seed 6122026
+POST    n=15865  statuses={"200":15865}  p50=0.1 ms  p95=0.4 ms  max=24.6 ms
+BOARD   n=4800  statuses={"200":4800}  p50=0.2 ms  p95=1.0 ms  max=25.1 ms
+errors (5xx/network): 0
+rate-limit hits (429): unexpected 0, intended double-sends 0/0
+rejected (other 4xx): {}
+max track error: 0 m (restarted phones: 703 m — the offline stretch)
+RESULT: PASS
+```
+
+All 12 race-live test files pass on the trial merge (143 tests). Same numbers as the 11-28 main
+run: the load guard (#276), stop-sharing (#154), share expiry (#288) and the spectator snapshot
+(#329) do not reject or slow a healthy 25-runner race.
+
+### What merging them will hit
+
+- **#276 × #329 — a real conflict in `src/app/api/race-live/[eventId]/route.ts`** (both rewrite the
+  board GET). The resolution used for the trial, which keeps both behaviours and passes both
+  PRs' tests: the load guard wraps the spectator fast path.
+  ```ts
+  const viewerKey = caller.athleteId ?? `ip:${clientIp(request.headers)}`;
+  let spectator = false;
+  const build = async () => {
+    const fast = process.env.RACE_LIVE_SPECTATOR_CACHE !== '0' ? await spectatorBoard(db, eventId, caller.athleteId) : null;
+    spectator = !!fast;
+    return fast ?? liveBoard(db, eventId, caller.athleteId);
+  };
+  const g = await raceBoardGuard.board(viewerKey, eventId, build, () => liveBoard(db, eventId, null));
+  if (g.kind === 'fresh') return NextResponse.json({ enabled: true, ...g.board }, spectator ? { headers: { 'Cache-Control': SPECTATOR_CACHE_CONTROL } } : undefined);
+  if (g.kind === 'cached') return NextResponse.json({ enabled: true, ...g.board, degraded: g.reason, snapshotAt: g.snapshotAt });
+  if (g.kind === 'limited') return NextResponse.json({ error: 'rate-limited' }, { status: 429, headers: { 'retry-after': String(g.retryAfterSec) } });
+  throw g.error;
+  ```
+  Without the `spectator` flag a runner's own board gets the 5 s private cache header, and #329's
+  test catches it.
+- **#320 (gap fill) conflicts in `src/app/api/race-live/[eventId]/position/route.ts`** with #276 +
+  #288 — not in the trial. It is behind `RACE_LIVE_GAP_FILL` (off) and needs migration 365; merge it
+  after the others and re-run, or leave it for after Valencia.
+- Everything else is `docs/night-questions.md` union-only.
+
+### To do the real run once they merge
+
+```
+git fetch origin && git checkout origin/main
+npx vitest run src/__tests__/raceDayDryrun.test.ts --reporter=verbose --silent=false
+```
+Paste the printed block above this section's trial block and replace "trial merge" with the merge
+commit. The HTTP run against a local server (section above) is the one to do with 2–3 real phones.
