@@ -7,13 +7,12 @@ import { getStreamServerClient, CHANNEL_TYPE } from '@/lib/stream/server';
 import { notifyAthlete } from '@/lib/push';
 import { groupChatMentionCopy, groupChatMessageCopy } from '@/lib/notifications/copy';
 import { ensureGroupChannel, groupChannelId, groupChatMembers } from '@/lib/group-chat/server';
-import { chatExclusions } from '@/lib/group-chat/settings';
+import { chatExclusions } from '@/lib/group-chat/mutes';
 import {
   cleanClientId, cleanText, groupChatTag, groupChatUrl, mayDelete, mayEdit, mayEnter, mentionDisplayText, mentionedIds,
-  pushRecipients, routeGroupPush,
+  routeGroupPush,
 } from '@/lib/group-chat/logic';
 import { internalErrorBody } from '@/lib/api-error';
-import { mutedAmong } from '@/lib/group-chat/mutes';
 
 export const dynamic = 'force-dynamic';
 
@@ -40,7 +39,7 @@ async function gate(caller: VerifiedCaller, groupId: string) {
   if (!members) return { error: NextResponse.json({ error: 'not found' }, { status: 404 }) };
   if (!mayEnter(caller, members)) return { error: NextResponse.json({ error: 'forbidden' }, { status: 403 }) };
   // Task 220: who left the chat is out of the room (and never re-added to Stream below);
-  // who muted it stays in, but is skipped by the push. Fails open while 382 is unapplied.
+  // who muted it stays in, but is skipped by the push. One read of group_chat_mutes; fails open.
   const { muted, left } = await chatExclusions(db, groupId, members);
   if (caller.athleteId && left.has(caller.athleteId)) {
     return { error: NextResponse.json({ error: 'left this chat', left: true }, { status: 403 }) };
@@ -104,12 +103,10 @@ export async function POST(request: Request) {
       db.from('athletes').select('name').eq('id', caller.athleteId).maybeSingle(),
       db.from('groups').select('name').eq('id', groupId).maybeSingle(),
     ]);
-    // Muted members get no push: the b27 on/off mute (#305, fails open) or a timed mute (task 220, `muted` from the gate).
+    // Muted members get no push: an endless (b27, #305) or a still-running timed mute (task 220), both
+    // in `muted` from the gate (one read of group_chat_mutes, fails open: a broken read pushes everyone).
     // @mentions: a mentioned member of THIS group gets the mention push instead of the plain one; a mute still wins.
-    const recipients = pushRecipients(members, caller.athleteId);
-    const mutedOnOff = await mutedAmong(db, groupId, recipients);
-    const allMuted = new Set([...muted, ...mutedOnOff]);
-    const routes = routeGroupPush(members, caller.athleteId, allMuted, mentionedIds(text, members));
+    const routes = routeGroupPush(members, caller.athleteId, muted, mentionedIds(text, members));
     const shown = mentionDisplayText(text);
     const sends = [
       ...routes.mention.map((rid) => ({ rid, kind: 'group_chat_mention', copyOf: groupChatMentionCopy })),

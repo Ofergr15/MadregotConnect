@@ -4,9 +4,8 @@ import { resolveVerifiedCaller, type VerifiedCaller } from '@/lib/auth/self-or-s
 import { groupChatMembers } from '@/lib/group-chat/server';
 import { mayEnter } from '@/lib/group-chat/logic';
 import {
-  muteUntil, parseMuteDuration, settingsUnmigrated, settingsUnmigratedResponse, writeChatSetting,
-} from '@/lib/group-chat/settings';
-import { setMuted } from '@/lib/group-chat/mutes';
+  muteUntil, parseMuteDuration, setMuted, unmigrated, unmigratedResponse, writeChatSetting,
+} from '@/lib/group-chat/mutes';
 import { internalErrorBody } from '@/lib/api-error';
 import { isFeatureEnabled } from '@/lib/features/server';
 
@@ -16,9 +15,9 @@ export const dynamic = 'force-dynamic';
  * /api/group-chat/mute — the caller mutes or unmutes ONE group's chat for themselves (task 220).
  * Muted = still in the room, no push for its messages (the push loop in
  * /api/group-chat/messages skips them). Identity is the JWT's; the body names only the group.
- * 503 while migration 382 is unapplied. Timed mute (POST/DELETE, task 220) sits beside the b27
- * on/off mute (PUT, #305, table group_chat_mutes from 370): the push skips a member muted by either,
- * and either unmute clears both.
+ * One table, `group_chat_mutes` (370, #305), one row per member: the b27 on/off mute (PUT) is an
+ * endless mute on it, the timed mute (POST, task 220) sets `muted_until` (migration 385), and any
+ * unmute (PUT muted:false or DELETE) clears both. POST answers 503 while 385 is unapplied.
  */
 
 async function gate(caller: VerifiedCaller, groupId: string) {
@@ -31,7 +30,7 @@ async function gate(caller: VerifiedCaller, groupId: string) {
   return { db, athleteId: caller.athleteId };
 }
 
-/** POST {groupId, duration: '8h' | '1w' | 'always'} → {ok, groupId, muted: true, mutedUntil}. */
+/** POST {groupId, duration: '8h' | '1w' | 'always'} → {ok, groupId, muted: true, mutedUntil} (null = always). */
 export async function POST(request: Request) {
   try {
     const { denied, caller } = await resolveVerifiedCaller(request);
@@ -43,9 +42,9 @@ export async function POST(request: Request) {
     const g = await gate(caller, groupId);
     if (g.error) return g.error;
     const mutedUntil = muteUntil(duration, new Date());
-    const { error } = await writeChatSetting(g.db, groupId, g.athleteId, { mutedUntil });
+    const { error } = await writeChatSetting(g.db, groupId, g.athleteId, { muted: true, mutedUntil });
     if (error) {
-      if (settingsUnmigrated(error)) return settingsUnmigratedResponse();
+      if (unmigrated(error)) return unmigratedResponse();
       throw error;
     }
     return NextResponse.json({ ok: true, groupId, muted: true, mutedUntil });
@@ -63,13 +62,10 @@ export async function DELETE(request: Request) {
     const groupId = (new URL(request.url).searchParams.get('groupId') || '').trim();
     const g = await gate(caller, groupId);
     if (g.error) return g.error;
-    const { error } = await writeChatSetting(g.db, groupId, g.athleteId, { mutedUntil: null });
-    if (error) {
-      if (settingsUnmigrated(error)) return settingsUnmigratedResponse();
-      throw error;
-    }
-    // Also clear the b27 on/off mute (PUT below, migration 370), so "unmute" is one answer.
-    await setMuted(g.db, g.athleteId, groupId, false);
+    // Same write as PUT muted:false: clears a timed and an endless mute alike, keeps a leave; works on 370 alone.
+    const r = await setMuted(g.db, g.athleteId, groupId, false);
+    if (r === 'unavailable') return unmigratedResponse();
+    if (r === 'failed') return NextResponse.json(internalErrorBody(), { status: 500 });
     return NextResponse.json({ ok: true, groupId, muted: false });
   } catch (err: unknown) {
     console.error('DELETE /api/group-chat/mute error:', err);
@@ -100,8 +96,6 @@ export async function PUT(request: Request) {
     if (!members) return NextResponse.json({ error: 'not found' }, { status: 404 });
     if (!mayEnter(caller, members)) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
     const r = await setMuted(db, caller.athleteId, groupId, body.muted);
-    // Unmute clears a timed mute too (POST above, migration 382); best-effort while 382 is unapplied.
-    if (!body.muted && r === 'ok') await writeChatSetting(db, groupId, caller.athleteId, { mutedUntil: null }).catch(() => null);
     if (r === 'unavailable') return NextResponse.json({ error: 'mute not available yet' }, { status: 503 });
     if (r === 'failed') return NextResponse.json(internalErrorBody(), { status: 500 });
     return NextResponse.json({ ok: true, muted: body.muted });

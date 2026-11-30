@@ -4,7 +4,7 @@ import { resolveVerifiedCaller, type VerifiedCaller } from '@/lib/auth/self-or-s
 import { getStreamServerClient, CHANNEL_TYPE } from '@/lib/stream/server';
 import { groupChannelId, groupChatMembers } from '@/lib/group-chat/server';
 import { mayEnter } from '@/lib/group-chat/logic';
-import { settingsUnmigrated, settingsUnmigratedResponse, writeChatSetting } from '@/lib/group-chat/settings';
+import { unmigrated, unmigratedResponse, writeChatSetting } from '@/lib/group-chat/mutes';
 import { internalErrorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
@@ -13,7 +13,7 @@ export const dynamic = 'force-dynamic';
  * /api/group-chat/leave — the caller leaves, or comes back to, ONE group's chat (task 220).
  * Leaving takes them off the chat list, out of the Stream channel and off its pushes; their
  * group membership (pack, plan, everything else) is untouched, which is why they may rejoin
- * any time without asking anyone. Identity is the JWT's. 503 while migration 382 is unapplied.
+ * any time without asking anyone. Identity is the JWT's. 503 while migration 385 is unapplied.
  */
 
 async function gate(caller: VerifiedCaller, groupId: string) {
@@ -49,7 +49,7 @@ export async function POST(request: Request) {
     const leftAt = new Date().toISOString();
     const { error } = await writeChatSetting(g.db, groupId, g.athleteId, { leftAt });
     if (error) {
-      if (settingsUnmigrated(error)) return settingsUnmigratedResponse();
+      if (unmigrated(error)) return unmigratedResponse();
       throw error;
     }
     await streamMembership(groupId, g.athleteId, 'remove');
@@ -70,7 +70,7 @@ export async function DELETE(request: Request) {
     if (g.error) return g.error;
     const { error } = await writeChatSetting(g.db, groupId, g.athleteId, { leftAt: null });
     if (error) {
-      if (settingsUnmigrated(error)) return settingsUnmigratedResponse();
+      if (unmigrated(error)) return unmigratedResponse();
       throw error;
     }
     await streamMembership(groupId, g.athleteId, 'add');
