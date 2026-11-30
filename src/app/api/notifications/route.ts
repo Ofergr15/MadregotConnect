@@ -9,6 +9,15 @@ import { isPastSchedule } from '@/lib/notifications/scheduling';
 
 export const dynamic = 'force-dynamic';
 
+// A schedule that needs a time and was handed one that is not a time ("tomorrow", "") —
+// `new Date(x).toISOString()` throws on it, so it used to come back as a 500.
+function badScheduledAt(scheduleType: unknown, scheduledAt: unknown): boolean {
+  if (scheduleType !== 'once_at' && scheduleType !== 'recurring') return false;
+  if (scheduledAt == null || scheduledAt === '') return false; // no time = now (computeNextRun)
+  return typeof scheduledAt !== 'string' || !Number.isFinite(Date.parse(scheduledAt));
+}
+const BAD_TIME = { error: 'scheduled_at must be a date-time', code: 'bad-scheduled-at' };
+
 // Compute the initial next_run_at from the schedule fields.
 function computeNextRun(body: any): string | null {
   if (body.schedule_type === 'now') return new Date().toISOString();
@@ -65,6 +74,7 @@ export async function POST(request: Request) {
     }
     // A time that has gone by used to send at the next scan, unannounced — and a recurring
     // one would then fire once for every run it had "missed".
+    if (badScheduledAt(body.schedule_type, body.scheduled_at)) return NextResponse.json(BAD_TIME, { status: 400 });
     if ((body.schedule_type === 'once_at' || body.schedule_type === 'recurring') && isPastSchedule(body.scheduled_at, Date.now())) {
       return NextResponse.json({ error: 'השעה שבחרת כבר עברה — בחרו שעה מאוחרת יותר' }, { status: 400 });
     }
@@ -168,12 +178,37 @@ export async function PUT(request: Request) {
     }
 
     const supabase = createServerClient();
+    // next_run_at is derived from BOTH schedule fields. A PUT carrying only one of them
+    // used to recompute from the body alone: a new time without schedule_type set
+    // next_run_at to null (never sent), a schedule_type without the time set it to now
+    // (sent at once). The missing one comes from the stored row.
+    let schedule: { schedule_type: unknown; scheduled_at: unknown } | null = null;
+    if ('scheduled_at' in body || 'schedule_type' in body) {
+      schedule = { schedule_type: body.schedule_type, scheduled_at: body.scheduled_at };
+      if (!('scheduled_at' in body && 'schedule_type' in body)) {
+        const { data: stored } = await supabase
+          .from('scheduled_notifications')
+          .select('schedule_type, scheduled_at')
+          .eq('id', id)
+          .maybeSingle();
+        if (!stored) return NextResponse.json({ error: 'notification not found' }, { status: 404 });
+        schedule = {
+          schedule_type: 'schedule_type' in body ? body.schedule_type : stored.schedule_type,
+          scheduled_at: 'scheduled_at' in body ? body.scheduled_at : stored.scheduled_at,
+        };
+      }
+      if (body.status !== 'cancelled' && badScheduledAt(schedule.schedule_type, schedule.scheduled_at)) {
+        return NextResponse.json(BAD_TIME, { status: 400 });
+      }
+    }
     const update: any = { updated_at: new Date().toISOString() };
     for (const k of ['title_he', 'body_he', 'title_en', 'body_en', 'url', 'image_url', 'audience_type', 'audience_id', 'schedule_type', 'scheduled_at', 'recur_interval', 'recur_unit', 'status']) {
       if (k in body) update[k] = body[k];
     }
-    if ('scheduled_at' in body || 'schedule_type' in body) {
-      update.next_run_at = computeNextRun({ ...body });
+    if (schedule) {
+      update.next_run_at = body.status === 'cancelled' && badScheduledAt(schedule.schedule_type, schedule.scheduled_at)
+        ? null
+        : computeNextRun(schedule);
     }
 
     let { data, error } = await supabase

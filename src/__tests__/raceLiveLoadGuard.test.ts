@@ -151,7 +151,7 @@ describe('routes under the guard', () => {
       schema: {
         race_live_config: ['event_id', 'source', 'active', 'last_polled_at', 'poll_from', 'poll_to'],
         race_entries: ['event_id', 'athlete_id', 'bib', 'live_opt_out', 'goal_sec', 'livetrack_url', 'livetrack_state'],
-        race_splits: ['event_id', 'athlete_id', 'point', 'elapsed_sec', 'source'],
+        race_splits: ['event_id', 'athlete_id', 'point', 'elapsed_sec', 'source', 'recorded_at'],
         race_positions: ['event_id', 'athlete_id', 'lat', 'lon', 'distance_m', 'elapsed_sec', 'at'],
         race_map_viewers: ['event_id', 'athlete_id'],
         athletes: ['id', 'name', 'avatar_url'],
@@ -206,7 +206,7 @@ describe('routes under the guard', () => {
     expect(body.runners.find((r: any) => r.athleteId === RUNNER).position).toMatchObject({ distanceM: 5000 });
   });
 
-  it('the DB failing mid-race: the last board is served instead of a 500; no snapshot → 500', async () => {
+  it('the DB failing mid-race: the last board is served instead of a 500; no snapshot → 503', async () => {
     as(FAN);
     expect((await get()).status).toBe(200);
     const spy = vi.spyOn(db.client, 'from').mockImplementation(() => { throw new Error('connection reset'); });
@@ -218,7 +218,7 @@ describe('routes under the guard', () => {
     // 90 s old: no positions are vouched for from a cache that old.
     expect(body.runners.every((r: any) => r.position === null)).toBe(true);
     as(RUNNER);
-    expect((await get()).status).toBe(500);
+    expect((await get()).status).toBe(503);
     spy.mockRestore();
   });
 
