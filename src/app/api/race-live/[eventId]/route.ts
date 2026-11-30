@@ -5,6 +5,7 @@ import { isFeatureEnabled } from '@/lib/features/server';
 import { liveBoard } from '@/lib/race-live/server';
 import { raceBoardGuard } from '@/lib/race-live/load-guard';
 import { clientIp } from '@/lib/academy/intake';
+import { internalErrorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,7 +26,9 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     if (g.kind === 'cached') return NextResponse.json({ enabled: true, ...g.board, degraded: g.reason, snapshotAt: g.snapshotAt });
     if (g.kind === 'limited') return NextResponse.json({ error: 'rate-limited' }, { status: 429, headers: { 'retry-after': String(g.retryAfterSec) } });
     throw g.error;
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message || 'board failed' }, { status: 500 });
+  } catch (error: unknown) {
+    // No snapshot to fall back on: say so, never as an empty 200 and never with the DB's text.
+    console.error('race board failed', eventId, error);
+    return NextResponse.json(internalErrorBody('board unavailable'), { status: 503, headers: { 'retry-after': '10' } });
   }
 }
