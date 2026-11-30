@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { inScope, staffAthleteScope } from '@/lib/academy/staff-scope';
+import { readJsonObject } from '@/lib/api/parse-body';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,7 +19,7 @@ export async function POST(request: Request) {
   const { denied, caller } = await resolveVerifiedCaller(request);
   if (denied) return denied;
   if (!caller.isSuperUser && !caller.isStaff) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
-  const body = (await request.json().catch(() => ({}))) as { ids?: unknown };
+  const body = (await readJsonObject(request)) as { ids?: unknown };
   const ids = Array.isArray(body.ids) ? body.ids.filter((x): x is string => typeof x === 'string').slice(0, 200) : [];
   if (!ids.length) return NextResponse.json({ error: 'ids required' }, { status: 400 });
   const supabase = createServerClient();
