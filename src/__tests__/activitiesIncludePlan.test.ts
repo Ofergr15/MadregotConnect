@@ -5,8 +5,8 @@ import { expectIosContract } from './helpers/ios-contract';
 // already returned, never adds a row, and leaves the field off when the read fails.
 const state = vi.hoisted(() => ({ matchError: false, matchIds: ['a1'] as string[], denied: null as Response | null }));
 const ROWS = [
-  { id: 'a1', athlete_id: 'me', start_time: '2026-11-20', athletes: { name: 'Me' } },
-  { id: 'a2', athlete_id: 'me', start_time: '2026-11-19', athletes: { name: 'Me' } },
+  { id: 'a1', athlete_id: 'me', start_time: '2026-11-20', distance: 10000, athletes: { name: 'Me' } },
+  { id: 'a2', athlete_id: 'me', start_time: '2026-11-19', distance: null, athletes: { name: 'Me' } },
 ];
 function from(table: string) {
   const b: Record<string, unknown> = {};
