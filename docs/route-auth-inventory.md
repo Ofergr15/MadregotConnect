@@ -1,9 +1,12 @@
 # API route auth inventory
 
-Generated 2026-11-27 from `src/app/api/**/route.ts` (491 routes). Pinned by
+Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-11-30 (498 routes). Pinned by
 `src/__tests__/routeAuthInventory.test.ts`: a new route must either gate on a verified
 session (or CRON_SECRET / a device token / a signed URL) or be added to the public allowlist
-there with a reason — so this file and the code cannot silently drift apart.
+there with a reason — so this file and the code cannot silently drift apart. The test reads the
+gate off the TypeScript syntax tree (`src/__tests__/helpers/routeGates.ts`): a gate named only in
+a comment or a string does not count. It also checks that every route has a row below and that
+the counts in this file are current.
 
 ## Summary
 
@@ -17,7 +20,7 @@ there with a reason — so this file and the code cannot silently drift apart.
   queries, not as caller identity.
 - Cron routes authenticate with `Bearer CRON_SECRET`; the Watch/device routes with a device token
   (`requireDevice`); photo routes with `verifyRequest` (same JWT check).
-- 37 routes are intentionally reachable without a session; each is listed below with why.
+- 43 routes are intentionally reachable without a session; each is listed below with why.
 
 Who should be allowed, by prefix: `/api/admin/**`, `/api/plan-builder/**` → staff/admin;
 `/api/academy/**` → academy manager / paired coach / the trainee (self-or-staff);
@@ -67,6 +70,11 @@ Who should be allowed, by prefix: `/api/admin/**`, `/api/plan-builder/**` → st
 | `/api/auth/silent-session` | login | re-mints a session for a browser holding the mc_device HMAC from a real login |
 | `/api/admin/login` | login | shared admin password + best-effort throttle (see owner question in the PR) |
 | `/api/u21/register` | public-form | U21 application, default OFF behind a feature switch, honeypot + rate limit, stores pending_review only |
+| `/api/strava/webhook` | webhook | Strava push target; Strava signs nothing, so there is no session or signature. GET echoes the challenge only for our `STRAVA_WEBHOOK_VERIFY_TOKEN`. **POST is open today**: it answers differently for a member's `owner_id` (a membership oracle) and can start a sync. Fix in open PRs #386 (identical response) and #284 (subscription_id check + dedupe) |
+| `/api/webhooks/resend` | webhook-signed | Resend delivery events; svix HMAC signature checked against `RESEND_WEBHOOK_SECRET` (401 on mismatch, 503 when unset) |
+| `/api/strava/callback` | oauth-callback | Strava OAuth redirect target; link mode accepts only a server-signed, one-use link state (`verifyLinkState` + reservation) before the code exchange; login/join mode identity comes from Strava's token exchange |
+| `/api/auth/resolve-role` | login | verifies the bearer JWT itself (`auth.getUser`), not via requireSession, because it creates the athletes row a new session lacks; the body's email is ignored |
+| `/api/dev/test-signin` | dev-only | 403 when `NODE_ENV === 'production'` |
 
 ## Every route
 
@@ -286,7 +294,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/auth/email-code` | POST | - | allowlisted |
 | `/api/auth/install-key` | POST | requireSession | verified |
 | `/api/auth/me` | GET | notifyTraineeJoined, requireSession | verified |
-| `/api/auth/resolve-role` | POST | - | verified |
+| `/api/auth/resolve-role` | POST | - | allowlisted |
 | `/api/auth/sign-out` | POST | - | allowlisted |
 | `/api/auth/silent-session` | POST | - | allowlisted |
 | `/api/badges` | GET | - | allowlisted |
@@ -332,7 +340,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/dev/auth-log` | POST | - | allowlisted |
 | `/api/dev/run-chat-participants` | GET | requireSession | verified |
 | `/api/dev/strava-athletes` | GET | - | allowlisted |
-| `/api/dev/test-signin` | POST | requireSession | verified |
+| `/api/dev/test-signin` | POST | - | allowlisted |
 | `/api/device/activities` | POST | checkAndAwardBadges, checkAndAwardChallenges, checkShoeAlert, notifyNewRecords, requireDevice | verified |
 | `/api/device/deliveries/ack` | POST | notifyAthlete, requireDevice | verified |
 | `/api/device/pending-workouts` | GET | requireDevice | verified |
@@ -376,9 +384,11 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/garmin/ticket-auth` | POST | resolveGarminTarget, storeGarminAuth | verified |
 | `/api/group-chat` | GET,POST | resolveVerifiedCaller | verified |
 | `/api/group-chat/messages` | DELETE,PATCH,POST | cleanClientId, gate, mayDelete, mayEdit, notifyAthlete, resolveVerifiedCaller | verified |
+| `/api/group-chat/mute` | PUT | resolveVerifiedCaller | verified |
 | `/api/groups` | DELETE,GET,POST,PUT | requireSession, requireStaff | verified |
 | `/api/groups/leaderboard` | GET | requireMember | verified |
 | `/api/groups/standings` | GET | requireMember | verified |
+| `/api/health` | GET | - | allowlisted |
 | `/api/join/groups` | GET | - | allowlisted |
 | `/api/join/phone-link` | POST | - | allowlisted |
 | `/api/maintenance` | GET,PUT | requireSession | verified |
@@ -501,6 +511,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/race-live/[eventId]` | GET | resolveVerifiedCaller | verified |
 | `/api/race-live/[eventId]/config` | GET,PUT | resolveVerifiedCaller | verified |
 | `/api/race-live/[eventId]/entries` | PUT | resolveVerifiedCaller | verified |
+| `/api/race-live/[eventId]/link` | GET | resolveVerifiedCaller | verified |
 | `/api/race-live/[eventId]/livetrack-test` | POST | resolveVerifiedCaller | verified |
 | `/api/race-live/[eventId]/manual` | POST | requireStaffCaller | verified |
 | `/api/race-live/[eventId]/map` | PUT | resolveVerifiedCaller | verified |
@@ -540,10 +551,10 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/stories/weekly` | GET | resolveVerifiedCaller | verified |
 | `/api/strava` | GET | requireCallerForAthlete | verified |
 | `/api/strava/account-check` | GET | requireCallerForAthlete | verified |
-| `/api/strava/callback` | GET | queuePendingStravaSignup | verified |
+| `/api/strava/callback` | GET | - | allowlisted |
 | `/api/strava/disconnect` | POST | requireCallerForAthlete | verified |
 | `/api/strava/sync-activities` | PATCH,POST | checkAndAwardBadges, checkAndAwardChallenges, checkShoeAlert, notifyMainWorkoutFeedback, notifyNewRecords, notifyTeammatesOfActivity, requireCallerForAthlete, resolveVerifiedCaller | verified |
-| `/api/strava/webhook` | GET,POST | - | verified |
+| `/api/strava/webhook` | GET,POST | - | allowlisted |
 | `/api/surveys/[id]` | GET | resolveVerifiedCaller | verified |
 | `/api/surveys/[id]/respond` | POST | resolveVerifiedCaller | verified |
 | `/api/surveys/open` | GET | resolveVerifiedCaller | verified |
@@ -554,7 +565,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/version` | GET | - | allowlisted |
 | `/api/watch/changes` | GET | requireContentStaff | verified |
 | `/api/weather/at` | GET | requireMember | verified |
-| `/api/webhooks/resend` | POST | - | verified |
+| `/api/webhooks/resend` | POST | - | allowlisted |
 | `/api/week-setup` | GET | loadWeek, requireStaffCaller | verified |
 | `/api/week-setup/done` | POST | requireStaffCaller, tellWeekAdmins | verified |
 | `/api/week-setup/override` | PUT | requireStaffCaller | verified |
