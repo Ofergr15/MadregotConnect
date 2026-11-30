@@ -261,6 +261,9 @@ export const FEATURES = {
   /** Native ניהול › הודעות ועדכונים (round 16): the club updates stream with pin / unpin, the posts pinned on the feed
    *  (unpin via PATCH /api/feed/items/[id]/pin, #429) and the existing update composer. */
   native_mgmt_messages: { label: 'הודעות ועדכוני מועדון לצוות (אפליקציה)', defaultEnabled: false },
+  /** Round 17: Settings → "דיווח על תקלה" — a sheet (type, screen, text, optional screenshot) over POST /api/feedback,
+   *  queued on the phone while offline and deduped by client_id. Off = no row. */
+  native_bug_report: { label: 'דיווח על תקלה מההגדרות (אפליקציה)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;
