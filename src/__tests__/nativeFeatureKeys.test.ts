@@ -90,6 +90,7 @@ const NATIVE_KEYS = [
   "native_run_share",
   "native_self_group_change",
   "native_share_v2",
+  "native_staff_pin",
   "native_store",
   "native_store_orders",
   "native_strava_signin",
