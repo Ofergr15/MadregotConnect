@@ -1,5 +1,5 @@
 {
-  "$comment": "Response contracts for the 20 routes the native iOS app calls (ios/docs/API_CONTRACT.md on branch native-ios + the Swift client on u21-native). Success (2xx) bodies only. Validated by src/__tests__/iosRouteContracts.test.ts; breaking changes against docs/contracts/ios-routes.baseline.json fail CI. Subset of JSON Schema: type, properties, required, items, enum, $ref to #/$defs.",
+  "$comment": "Response contracts for the 27 routes the native iOS app calls (ios/docs/API_CONTRACT.md on branch native-ios + the Swift client on u21-native). Success (2xx) bodies only. Validated by src/__tests__/iosRouteContracts.test.ts; breaking changes against docs/contracts/ios-routes.baseline.json fail CI. Subset of JSON Schema: type, properties, required, items, enum, $ref to #/$defs.",
   "$defs": {
     "Liker": {
       "type": "object",
@@ -103,11 +103,34 @@
         "hasClubPlan": { "type": "boolean" },
         "publishedAt": { "type": ["string", "null"] },
         "dailyDistances": { "type": "array", "items": { "type": "object" } },
-        "sessions": { "type": "array", "items": { "type": "object" } },
+        "sessions": { "type": "array", "items": { "$ref": "#/$defs/WeekSession" } },
         "typeDistribution": { "type": "object" },
         "weekTotalMin": { "type": "number" },
         "weekTotalMax": { "type": "number" },
         "trainingDays": { "type": "number" }
+      }
+    },
+    "WeekSession": {
+      "$comment": "One session of the week (lib/plans/workout-parsing.ts buildWeekSessions). `type` is classifyWorkout's WorkoutType: the native score ring and the feed card are gated on it (quality / long only). `daySession` is the coach's one-day group-session mark: the Week screen's and the feed's היום meetup line read startTime + place from it.",
+      "type": "object",
+      "required": ["key", "dayOfWeek", "name", "type", "kind", "partIndex", "partCount", "optional", "kmMin", "kmMax", "durationSec", "steps"],
+      "properties": {
+        "key": { "type": "string" },
+        "dayOfWeek": { "type": "number" },
+        "name": { "type": "string" },
+        "type": { "type": "string", "enum": ["long_run", "intervals", "tempo", "fartlek", "progressive", "easy", "rest"] },
+        "kind": { "type": ["string", "null"] },
+        "partIndex": { "type": "number" },
+        "partCount": { "type": "number" },
+        "optional": { "type": "boolean" },
+        "kmMin": { "type": "number" },
+        "kmMax": { "type": "number" },
+        "durationSec": { "type": "number" },
+        "steps": { "type": "array" },
+        "daySession": {
+          "type": "object", "required": ["quality"],
+          "properties": { "quality": { "type": "boolean" }, "startTime": { "type": ["string", "null"] }, "place": { "type": ["string", "null"] } }
+        }
       }
     }
   },
@@ -384,6 +407,149 @@
     "version": {
       "method": "GET", "path": "/api/version",
       "response": { "type": "object", "required": ["version"], "properties": { "version": { "type": "string" } } }
+    },
+    "reminder-config.get": {
+      "method": "GET", "path": "/api/reminder-config",
+      "response": {
+        "$comment": "Native Week + feed היום: teamDays (0 = Sunday) are the club's practice days; workoutHour is the start HOUR only (Israel), so the meetup line says 'בשעה 18' and never invents a minute.",
+        "type": "object", "required": ["config"],
+        "properties": {
+          "config": {
+            "type": "object", "required": ["teamDays", "workoutHour"],
+            "properties": {
+              "teamDays": { "type": "array", "items": { "type": "number" } },
+              "workoutHour": { "type": "number" },
+              "dayBefore": { "type": "object" },
+              "eveningBefore": { "type": "object" }
+            }
+          }
+        }
+      }
+    },
+    "attendance.lineup": {
+      "method": "GET", "path": "/api/attendance/lineup",
+      "response": {
+        "$comment": "Who is coming to a club day (?weekStart=YYYY-MM-DD&day=0..6). Only the caller's own 'no' ever leaves the server (`mine`).",
+        "type": "object", "required": ["total", "packs", "mine", "homeIndex"],
+        "properties": {
+          "total": { "type": "number" },
+          "homeIndex": { "type": "number" },
+          "packs": {
+            "type": "array",
+            "items": {
+              "type": "object", "required": ["index", "count", "faces"],
+              "properties": {
+                "index": { "type": "number" },
+                "count": { "type": "number" },
+                "faces": {
+                  "type": "array",
+                  "items": { "type": "object", "required": ["id", "name", "avatarUrl"], "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "avatarUrl": { "type": ["string", "null"] } } }
+                }
+              }
+            }
+          },
+          "mine": { "type": ["object", "null"], "required": ["attending", "index"], "properties": { "attending": { "type": "boolean" }, "index": { "type": "number" } } }
+        }
+      }
+    },
+    "academy.segments": {
+      "method": "GET", "path": "/api/academy/segments",
+      "response": {
+        "$comment": "Run detail + the Week after-run card: ?activityId=&verdict=1[&bands=1]. `verdict` is self-or-staff (null for anyone else, or a run with no plan). The ring reads verdict.score; its short-run cap reads verdict.paceScope (the main block, never the warm-up).",
+        "type": "object",
+        "properties": {
+          "segments": { "type": "array" },
+          "aligned": { "type": "boolean" },
+          "reason": { "type": ["string", "null"] },
+          "watchSteps": { "type": ["object", "null"] },
+          "verdict": {
+            "type": ["object", "null"],
+            "required": ["activityId", "status", "score", "workoutName", "paceBandMin", "paceBandMax", "paceScope", "wholeRunPace", "metrics"],
+            "properties": {
+              "activityId": { "type": "string" },
+              "status": { "type": "string", "enum": ["graded", "ungraded", "unplanned"] },
+              "score": { "type": ["number", "null"] },
+              "workoutName": { "type": ["string", "null"] },
+              "paceBandMin": { "type": ["number", "null"] },
+              "paceBandMax": { "type": ["number", "null"] },
+              "wholeRunPace": { "type": ["number", "null"] },
+              "paceScope": {
+                "type": ["object", "null"],
+                "properties": { "label": { "type": "string" }, "truncated": { "type": "boolean" }, "ranLengthM": { "type": ["number", "null"] }, "plannedLengthM": { "type": ["number", "null"] } }
+              },
+              "metrics": { "type": "array", "items": { "type": "object", "required": ["key"], "properties": { "key": { "type": "string" } } } },
+              "parts": { "type": "array" }
+            }
+          }
+        }
+      }
+    },
+    "activities.list": {
+      "method": "GET", "path": "/api/activities",
+      "response": {
+        "$comment": "Native Week: ?athleteId=&scope=self&since=&until= → the caller's own runs for the plan week. MyRunsParser reads id, start_time, distance (metres), moving_duration / duration and average_pace.",
+        "type": "object", "required": ["activities"],
+        "properties": {
+          "activities": {
+            "type": "array",
+            "items": {
+              "type": "object", "required": ["id", "start_time", "distance"],
+              "properties": {
+                "id": { "type": "string" },
+                "start_time": { "type": "string" },
+                "distance": { "type": ["number", "null"] },
+                "duration": { "type": ["number", "null"] },
+                "moving_duration": { "type": ["number", "null"] },
+                "average_pace": { "type": ["number", "null"] }
+              }
+            }
+          }
+        }
+      }
+    },
+    "activities.stream": {
+      "method": "GET", "path": "/api/activities/stream",
+      "response": {
+        "$comment": "Run detail charts (?activityId=). stream null = no trace yet. A hidden pace sends t: [] and an all-null pace series; the d axis always stays.",
+        "type": "object", "required": ["stream"],
+        "properties": {
+          "stream": { "type": ["object", "null"], "properties": { "d": { "type": "array" }, "t": { "type": "array" } } },
+          "kmSplits": { "type": ["array", "null"] },
+          "laps": { "type": ["array", "null"] },
+          "maxHr": { "type": ["number", "null"] },
+          "hrVisible": { "type": "boolean" }
+        }
+      }
+    },
+    "activities.analysis": {
+      "method": "GET", "path": "/api/activities/analysis",
+      "response": {
+        "$comment": "Run detail analysis tab (?activityId=).",
+        "type": "object", "required": ["workout", "similar", "efforts", "prs"],
+        "properties": {
+          "workout": { "type": ["object", "null"] },
+          "similar": { "type": "array" },
+          "efforts": { "type": "array" },
+          "prs": { "type": "object" },
+          "recovery": { "type": "array" },
+          "technique": { "type": "array" },
+          "conditions": { "type": ["object", "null"] },
+          "hrVisible": { "type": "boolean" }
+        }
+      }
+    },
+    "activities.similar": {
+      "method": "GET", "path": "/api/activities/similar",
+      "response": {
+        "$comment": "Run detail 'compared with similar runs' (?id=&scope=same|type|all). masked = the owner hides pace: no sessions.",
+        "type": "object", "required": ["kind", "scope", "sessions", "masked"],
+        "properties": {
+          "kind": { "type": ["string", "null"] },
+          "scope": { "type": "string", "enum": ["same", "type", "all"] },
+          "sessions": { "type": "array" },
+          "masked": { "type": "boolean" }
+        }
+      }
     }
   }
 }
