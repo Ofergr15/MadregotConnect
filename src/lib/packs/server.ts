@@ -135,10 +135,15 @@ export async function attendanceRows(
 
 /** Last `n` sessions' counts, newest first, from stored rows. */
 export async function attendanceHistory(db: Db, packId: string, n: number, memberCount: number) {
-  const { data } = await db.from('pack_attendance').select('session_date, status')
-    .eq('pack_id', packId).order('session_date', { ascending: false }).limit(2000);
+  // Paged: `.limit(2000)` was still cut at PostgREST's 1000 rows without a word, so with
+  // a full pack the oldest sessions asked for came back short — fewer present than were,
+  // or missing altogether. Newest first, id as the tiebreak so pages never overlap.
+  const rows = await fetchAllRows<{ session_date: string; status: string }>((from, to) => db.from('pack_attendance')
+    .select('session_date, status')
+    .eq('pack_id', packId).order('session_date', { ascending: false }).order('id')
+    .range(from, to));
   const byDate = new Map<string, number>();
-  for (const r of (data || []) as Array<{ session_date: string; status: string }>) {
+  for (const r of rows) {
     byDate.set(r.session_date, (byDate.get(r.session_date) ?? 0) + (r.status === 'present' ? 1 : 0));
   }
   return [...byDate.entries()].slice(0, n).map(([date, present]) => ({ date, present, total: memberCount }));
