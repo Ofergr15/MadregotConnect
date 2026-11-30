@@ -43,7 +43,8 @@ export async function packLeaderIds(db: Db, packId: string, opts: { strict?: boo
 }
 
 const fmtPace = (sec: unknown) =>
-  typeof sec === 'number' && sec > 0 ? `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, '0')}` : null;
+  // Whole seconds first, then split — rounding only the remainder printed 299.6 s as "4:60".
+  typeof sec === 'number' && sec > 0 ? `${Math.floor(Math.round(sec) / 60)}:${String(Math.round(sec) % 60).padStart(2, '0')}` : null;
 
 /**
  * The pack's session on a date: the coach's one-day session (day_sessions, migration 150) when
