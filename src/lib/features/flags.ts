@@ -255,6 +255,12 @@ export const FEATURES = {
    *  instead of Sun–Sat. Club scope; off = unchanged. */
   club_numbers_activity_week: { label: 'מדרגות במספרים: שבוע שני–ראשון', defaultEnabled: false },
   native_mgmt_users: { label: 'משתמשים (אפליקציה)', defaultEnabled: false },
+  /** Native ניהול › דבוקות ורצים (round 16): pack cards with plan completion, the "שקטים 3+ ימים" list, a runner
+   *  row → the athlete page. Reads GET /api/coach/roster only (requireStaff). */
+  native_mgmt_pack_board: { label: 'דבוקות ורצים: מי בכל דבוקה ומי שקט (אפליקציה)', defaultEnabled: false },
+  /** Native ניהול › הודעות ועדכונים (round 16): the club updates stream with pin / unpin, the posts pinned on the feed
+   *  (unpin via PATCH /api/feed/items/[id]/pin, #429) and the existing update composer. */
+  native_mgmt_messages: { label: 'הודעות ועדכוני מועדון לצוות (אפליקציה)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;

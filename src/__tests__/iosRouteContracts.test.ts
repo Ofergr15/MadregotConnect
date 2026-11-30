@@ -7,7 +7,7 @@ import { IOS_CONTRACT, expectIosContract } from './helpers/ios-contract';
 /**
  * The iOS app's API contract (task 197).
  *
- *  1. docs/contracts/ios-routes.json lists the 20 routes the app calls, each with
+ *  1. docs/contracts/ios-routes.json lists the 25 routes the app calls, each with
  *     a JSON Schema for its 2xx body.
  *  2. It may only GROW against docs/contracts/ios-routes.baseline.json — removing
  *     a field, widening a type, making something optional or adding an enum value
@@ -23,8 +23,9 @@ import { IOS_CONTRACT, expectIosContract } from './helpers/ios-contract';
 const BASELINE: ContractFile = JSON.parse(readFileSync(join(process.cwd(), 'docs/contracts/ios-routes.baseline.json'), 'utf8'));
 
 describe('iOS contract file', () => {
-  it('covers exactly 20 routes', () => {
-    expect(Object.keys(IOS_CONTRACT.routes)).toHaveLength(20);
+  it('covers exactly 25 routes', () => {
+    // + coach.roster, club-updates, club-updates.edit, feed.pinned, feed.item.pin (round 16, ניהול screens 7–8).
+    expect(Object.keys(IOS_CONTRACT.routes)).toHaveLength(25);
   });
 
   it.each(Object.entries(IOS_CONTRACT.routes))('%s → the route file exists and exports its method', (_id, route) => {

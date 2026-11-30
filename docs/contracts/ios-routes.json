@@ -1,5 +1,5 @@
 {
-  "$comment": "Response contracts for the 20 routes the native iOS app calls (ios/docs/API_CONTRACT.md on branch native-ios + the Swift client on u21-native). Success (2xx) bodies only. Validated by src/__tests__/iosRouteContracts.test.ts; breaking changes against docs/contracts/ios-routes.baseline.json fail CI. Subset of JSON Schema: type, properties, required, items, enum, $ref to #/$defs.",
+  "$comment": "Response contracts for the 25 routes the native iOS app calls (ios/docs/API_CONTRACT.md on branch native-ios + the Swift client on u21-native). Success (2xx) bodies only. Validated by src/__tests__/iosRouteContracts.test.ts; breaking changes against docs/contracts/ios-routes.baseline.json fail CI. Subset of JSON Schema: type, properties, required, items, enum, $ref to #/$defs.",
   "$defs": {
     "Liker": {
       "type": "object",
@@ -108,6 +108,103 @@
         "weekTotalMin": { "type": "number" },
         "weekTotalMax": { "type": "number" },
         "trainingDays": { "type": "number" }
+      }
+    },
+    "ClubUpdate": {
+      "type": "object",
+      "required": ["id", "author", "body", "imageUrl", "breaking", "pinned", "createdAt", "editedAt", "reactions"],
+      "properties": {
+        "id": { "type": "string" },
+        "author": {
+          "type": "object",
+          "required": ["id", "name", "avatarUrl", "role"],
+          "properties": {
+            "id": { "type": "string" },
+            "name": { "type": "string" },
+            "avatarUrl": { "type": ["string", "null"] },
+            "role": { "type": "string" }
+          }
+        },
+        "body": { "type": "string" },
+        "imageUrl": { "type": ["string", "null"] },
+        "breaking": { "type": "boolean" },
+        "pinned": { "type": "boolean" },
+        "topicId": { "type": ["string", "null"] },
+        "createdAt": { "type": "string" },
+        "editedAt": { "type": ["string", "null"] },
+        "reactions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["emoji", "count", "mine"],
+            "properties": {
+              "emoji": { "type": "string" },
+              "count": { "type": "number" },
+              "mine": { "type": "boolean" }
+            }
+          }
+        }
+      }
+    },
+    "RosterStripDay": {
+      "type": "object",
+      "required": ["dow", "date", "s", "km", "plannedKm"],
+      "properties": {
+        "dow": { "type": "number" },
+        "date": { "type": "string" },
+        "s": { "type": "string", "enum": ["done", "partial", "missed", "rest", "extra", "today", "future"] },
+        "km": { "type": ["number", "null"] },
+        "plannedKm": { "type": "number" },
+        "name": { "type": ["string", "null"] }
+      }
+    },
+    "RosterRunner": {
+      "type": "object",
+      "required": ["id", "name", "squad", "pack", "groupId", "academy", "isNew", "availability", "lists", "populations", "planKm", "toDateTarget", "weekTarget", "kmWeek", "strip", "missedRun", "lastRun", "pain", "weekExec", "plannedToday", "ranToday"],
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "avatarUrl": { "type": ["string", "null"] },
+        "squad": { "type": ["number", "null"] },
+        "pack": { "type": ["string", "null"] },
+        "sub": { "type": ["string", "null"] },
+        "groupId": { "type": ["string", "null"] },
+        "academy": { "type": "boolean" },
+        "isNew": { "type": "boolean" },
+        "joined": { "type": ["string", "null"] },
+        "availability": { "type": "string", "enum": ["active", "injured", "paused"] },
+        "availabilitySetBy": { "type": ["string", "null"] },
+        "lists": { "type": "array", "items": { "type": "string" } },
+        "populations": { "type": "array", "items": { "type": "string" } },
+        "planKm": { "type": "number" },
+        "toDateTarget": { "type": "number" },
+        "weekTarget": { "type": "number" },
+        "kmWeek": { "type": "number" },
+        "strip": { "type": "array", "items": { "$ref": "#/$defs/RosterStripDay" } },
+        "missedRun": { "type": "number" },
+        "lastRun": { "type": ["string", "null"] },
+        "pain": {
+          "type": ["object", "null"],
+          "required": ["date", "repeat"],
+          "properties": {
+            "date": { "type": "string" },
+            "detail": { "type": ["string", "null"] },
+            "where": { "type": ["string", "null"] },
+            "rpe": { "type": ["number", "null"] },
+            "repeat": { "type": "boolean" }
+          }
+        },
+        "weekExec": {
+          "type": "object",
+          "required": ["done", "of", "pct"],
+          "properties": {
+            "done": { "type": "number" },
+            "of": { "type": "number" },
+            "pct": { "type": ["number", "null"] }
+          }
+        },
+        "plannedToday": { "type": "boolean" },
+        "ranToday": { "type": "boolean" }
       }
     }
   },
@@ -384,6 +481,108 @@
     "version": {
       "method": "GET", "path": "/api/version",
       "response": { "type": "object", "required": ["version"], "properties": { "version": { "type": "string" } } }
+    },
+    "coach.roster": {
+      "method": "GET", "path": "/api/coach/roster",
+      "response": {
+        "type": "object",
+        "required": ["meta", "squads", "club", "nextWeekPublished", "runners"],
+        "properties": {
+          "meta": {
+            "type": "object",
+            "required": ["today", "planWeek", "activityWeek", "nextPlanWeek", "listsAvailable"],
+            "properties": {
+              "today": { "type": "string" },
+              "planWeek": { "type": "string" },
+              "activityWeek": { "type": "string" },
+              "nextPlanWeek": { "type": "string" },
+              "listsAvailable": { "type": "boolean" }
+            }
+          },
+          "squads": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["squad", "pack", "groupId"],
+              "properties": {
+                "squad": { "type": "number" },
+                "pack": { "type": "string" },
+                "sub": { "type": ["string", "null"] },
+                "groupId": { "type": "string" }
+              }
+            }
+          },
+          "club": {
+            "type": "object",
+            "required": ["execPct", "execDone", "execOf", "ranToday", "plannedToday", "km", "kmPrevSamePoint"],
+            "properties": {
+              "execPct": { "type": ["number", "null"] },
+              "execDone": { "type": "number" },
+              "execOf": { "type": "number" },
+              "ranToday": { "type": "number" },
+              "plannedToday": { "type": "number" },
+              "km": { "type": "number" },
+              "kmPrevSamePoint": { "type": "number" },
+              "todaySession": { "type": ["string", "null"] }
+            }
+          },
+          "nextWeekPublished": { "type": "boolean" },
+          "runners": { "type": "array", "items": { "$ref": "#/$defs/RosterRunner" } }
+        }
+      }
+    },
+    "club-updates": {
+      "method": "GET", "path": "/api/club-updates",
+      "response": {
+        "type": "object",
+        "required": ["enabled", "updates"],
+        "properties": {
+          "enabled": { "type": "boolean" },
+          "canWrite": { "type": "boolean" },
+          "admin": { "type": "boolean" },
+          "me": { "type": ["string", "null"] },
+          "missing": { "type": "boolean" },
+          "updates": { "type": "array", "items": { "$ref": "#/$defs/ClubUpdate" } }
+        }
+      }
+    },
+    "club-updates.edit": {
+      "method": "PATCH", "path": "/api/club-updates/[id]",
+      "response": {
+        "type": "object",
+        "required": ["update"],
+        "properties": { "update": { "$ref": "#/$defs/ClubUpdate" } }
+      }
+    },
+    "feed.pinned": {
+      "method": "GET", "path": "/api/feed/pinned",
+      "response": {
+        "type": "object",
+        "required": ["items"],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "allOf": [
+                { "$ref": "#/$defs/FeedItem" },
+                {
+                  "type": "object",
+                  "required": ["pinnedUntil"],
+                  "properties": { "pinnedUntil": { "type": "string" } }
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    "feed.item.pin": {
+      "method": "PATCH", "path": "/api/feed/items/[id]/pin",
+      "response": {
+        "type": "object",
+        "required": ["id", "pinnedUntil"],
+        "properties": { "id": { "type": "string" }, "pinnedUntil": { "type": ["string", "null"] } }
+      }
     }
   }
 }
