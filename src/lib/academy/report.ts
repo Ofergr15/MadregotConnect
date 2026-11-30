@@ -21,6 +21,7 @@ import { effortReportFor, segmentReportFor } from '@/lib/plan-execution/resolve'
 import { buildVerdict, toExecutionSummary, type ExecutionSummary, type ExecutionVerdict } from '@/lib/plan-execution/verdict';
 import type { EffortReport, Lap } from './segments';
 import { workPaceOf } from './work-pace';
+import { isQualityWorkout } from '@/lib/plans/session-summary';
 
 /** One planned workout, plus its accuracy verdict when the caller asked for one. */
 export interface WorkoutAdherenceRow extends WorkoutAdherence {
@@ -42,6 +43,11 @@ export interface WorkoutAdherenceRow extends WorkoutAdherence {
    * of the session that matters most would have no pace to judge at all.
    */
   workPace?: { actual: number; min: number; max: number } | null;
+  /**
+   * A quality session (intervals / tempo / fartlek / progressive — `isQualityWorkout`),
+   * read off the raw planned workout. Absent unless `withQuality` was set.
+   */
+  quality?: boolean;
   /**
    * SERVER-ONLY. What the plan-vs-actual sheet is built from: the raw planned
    * workout, the stored laps and the full verdict (per-rep paces included). Set
@@ -160,6 +166,8 @@ export async function computeAcademyWeekAdherence(opts: {
   withExecution?: boolean;
   /** Also attach `detail` (implies `withExecution`). One athlete's sheet only — see WorkoutAdherenceRow.detail. */
   keepDetail?: boolean;
+  /** Also mark each row `quality` (no extra read: the raw plan is already loaded). */
+  withQuality?: boolean;
 }): Promise<AcademyWeekReport> {
   if (opts.keepDetail) opts = { ...opts, withExecution: true };
   const weekStart = sundayOf(opts.weekStart);
@@ -335,8 +343,20 @@ export async function computeAcademyWeekAdherence(opts: {
       tolerances,
       attributionByAthlete.get(a.id),
     );
-    if (!opts.withExecution) return { athleteId: a.id, name: a.name, week };
-    return { athleteId: a.id, name: a.name, week: withAccuracy(week, a.id) };
+    const graded: AcademyWeek = opts.withExecution ? withAccuracy(week, a.id) : week;
+    if (!opts.withQuality) return { athleteId: a.id, name: a.name, week: graded };
+    const rawByDate = rawByAthlete.get(a.id);
+    return {
+      athleteId: a.id,
+      name: a.name,
+      week: {
+        ...graded,
+        workouts: graded.workouts.map((w) => {
+          const raw = rawByDate?.get(w.date);
+          return { ...w, quality: raw ? isQualityWorkout(raw) : false };
+        }),
+      },
+    };
   });
 
   /**
