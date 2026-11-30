@@ -294,7 +294,7 @@ export function ConnectedRunChat({
         <p className="text-sm text-accent-red">{error}</p>
         {onBack && (
           <button onClick={onBack} className="text-sm text-brand-600 underline">
-            חזור
+            חזרה
           </button>
         )}
       </div>
