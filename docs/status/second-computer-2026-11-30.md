@@ -450,3 +450,52 @@ Valencia chain first (from #369): **380 → 365 → 382**. Then ascending. **300
 | #396 | feat(store): order status emails as dry-run previews for sta | new route | — | — |
 
 **Left alone by instruction:** #240, #304 (workflow scope), #143, #245 and other sessions' PRs.
+
+## Update 2026-11-30 (fix round) — ready to merge under the SAFE rule
+
+SAFE = CI `check` green · mergeable CLEAN · base main · no file in supabase/migrations · no exposure (no src/lib/auth, middleware, storage, gate-inventory change, new API route, or "Exposure" section) · no ios/ · no .github.
+
+**32 PRs are SAFE now** (merge from the main computer; this computer's merge was blocked by the permission system):
+
+| # | Title |
+|---|---|
+| #190 | chore(dead-code): remove unused components (task 71, part 2) |
+| #200 | fix(shoes): twins counted once, paged mileage, default-off retire aler |
+| #241 | test(speed): threads + un-isolated pool for leak-free files — npm test |
+| #252 | feat(mentions): @mentions in group chat, @Name previews, one push per  |
+| #265 | feat(events): event schedule in venue + Israel time; Valencia departur |
+| #272 | feat(reliability): one retry/backoff helper for Strava, Resend, web pu |
+| #326 | test(race-live): end-to-end replay of 25 runners through the real rout |
+| #329 | perf(race-live): spectators read one shared 5 s snapshot of the board  |
+| #331 | feat(chat): web group chat with a per-member mute bell and quiet unrea |
+| #333 | docs(race-live): race PRs not merged yet — trial-merge dry run PASS +  |
+| #338 | feat(race-live): spectator viewer — Hebrew + English, per-runner 'upda |
+| #351 | fix(feed): one source for kudos/comment counts and 'liked by me' — fee |
+| #357 | a11y(mentions): the @mention box is named when no label points at it + |
+| #368 | perf(api): 5 slowest member routes lose 1-5 sequential DB round trips, |
+| #369 | docs: migrations pending for the Valencia race-live chain, with paste  |
+| #370 | i18n(he): neutral copy for strings added since 27.11, no gender slashe |
+| #371 | fix(format): m:ss paces and times never read ":60" — 9 formatters roun |
+| #372 | fix(privacy): academy coach replies to / reads only their own trainees |
+| #373 | fix(streak): week streak keeps last week at Monday 00:00–03:00 Israel  |
+| #374 | fix(feedback): recurring back pain written in Hebrew is recognised (ta |
+| #375 | fix(notifications): a bad schedule time is a 400; a one-field PUT keep |
+| #376 | fix(records): champions ?month=2026-13 is this month, not a 500 (task  |
+| #377 | fix(dashboard): coach stats count Israel's month and every delivery (t |
+| #378 | fix(week-setup): a planned poll with a non-string question/options is  |
+| #380 | fix(api): a JSON body of null is a 400, not a 500, in 7 routes (task 3 |
+| #381 | fix(public): landing-page club totals count every run once — ordered,  |
+| #382 | fix(staff): attention badge reads every feedback thread message — page |
+| #388 | feat(race-live): scripts/race-day-check.ts — READY / NOT READY from pr |
+| #391 | fix(standings): squad attendance reads the squads' own RSVPs, paged (r |
+| #392 | fix(race-live): opted-out runners never reach a spectator from a cache |
+| #397 | docs: ready-to-merge list — 16 PRs green and clean on main (task 299) |
+| #398 | docs: round-11 summary — every r11 PR, Part A status, open questions ( |
+
+**Fix-round PRs (30.11):** #399 (re-lands #219, new member-only route → held: exposure) · #400 (re-lands #308) · #403 (re-lands #263/#309/#336, dev seed) · #401 (route-gate test parses code, not comments) · #402 #404 #405 #406 #407 #408 (Hebrew copy) · #251 green · #307/#317 moved onto main's `group_chat_mutes` (382 dropped; #307 adds **385** ALTER) · #348 migration 382 → **384** · #270 conflict fixed · #229 updated.
+
+**CI:** none red. #407, #408 still running at the time of writing.
+
+**Strava webhook:** #386 closes the membership oracle (answers `{}` before any read); neither PR fully stops anyone triggering syncs — set `STRAVA_WEBHOOK_SUBSCRIPTION_ID` and refuse when unset, plus a per-athlete cooldown (follow-up). Merge #386 first; #284 then needs its route rewrite dropped.
+
+**Migration paste order now:** Valencia 380 → 365 → 384; chat mute 385 (with #307). 382 no longer exists anywhere.
