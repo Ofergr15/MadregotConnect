@@ -8,6 +8,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { addDaysToDateStr, planWeekStartOf, resolveGroup } from '@/lib/utils';
 import { extractWorkouts } from '@/lib/plans/workout-parsing';
 import { PLAN_STATUSES } from '@/lib/plans/plan-status';
+import { fetchAllRows } from '@/lib/supabase/paginate';
 import { autoMarks, buildRows, parseTimeOfDay, type AttendanceRow, type StoredMark } from './attendance';
 
 type Db = SupabaseClient;
@@ -90,10 +91,20 @@ export async function daysSinceRun(db: Db, ids: string[], today: string): Promis
   const out = new Map<string, number | null>(ids.map((id) => [id, null]));
   if (!ids.length) return out;
   const since = addDaysToDateStr(today, -60);
-  const { data } = await db.from('athlete_activities').select('athlete_id, start_time')
-    .in('athlete_id', ids).gte('start_time', `${since}T00:00:00`)
-    .order('start_time', { ascending: false }).limit(1000);
-  for (const r of (data || []) as Array<{ athlete_id: string; start_time: string }>) {
+  // Every row of the 60 days, not the newest 1000: the whole pack's runs (twins from two
+  // providers included) pass that, and a member whose last run was older than the
+  // thousandth row read as "no run on record". Newest first, id as the tiebreak.
+  let rows: Array<{ athlete_id: string; start_time: string }> = [];
+  try {
+    rows = await fetchAllRows<{ athlete_id: string; start_time: string }>((from, to) => db.from('athlete_activities')
+      .select('athlete_id, start_time')
+      .in('athlete_id', ids).gte('start_time', `${since}T00:00:00`)
+      .order('start_time', { ascending: false }).order('id')
+      .range(from, to));
+  } catch (err) {
+    console.error('[packs] daysSinceRun read failed:', err);
+  }
+  for (const r of rows) {
     if (out.get(r.athlete_id) != null) continue;
     const day = r.start_time.slice(0, 10); // UTC-shaped local: the date part IS the athlete's day
     out.set(r.athlete_id, Math.max(0, Math.round((Date.parse(today) - Date.parse(day)) / 86_400_000)));
