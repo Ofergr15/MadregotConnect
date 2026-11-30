@@ -76,8 +76,24 @@ export async function purgeAthlete(db: SupabaseClient, a: { id: string; email: s
   const { error } = await db.from('athletes').delete().eq('id', a.id);
   if (error) return { ok: false, error: error.message, removed, failed, authUsers: 0 };
   // Their login: the real address, and the synthetic one a Strava sign-in made.
-  const emails = new Set([a.email, a.strava_athlete_id ? `strava_${a.strava_athlete_id}@strava.madregot.local` : null].filter((e): e is string => !!e).map((e) => e.toLowerCase()));
-  let authUsers = 0;
+  const { deleted: authUsers, error: authError } = await deleteAuthUsersByEmail(db, [a.email, stravaLoginEmail(a.strava_athlete_id)]);
+  if (authError) failed.push(`auth: ${authError}`);
+  return { ok: true, removed, failed, authUsers };
+}
+
+/** The address a Strava sign-in creates for this athlete (migration 084), or null. */
+export function stravaLoginEmail(stravaAthleteId: number | null | undefined): string | null {
+  return stravaAthleteId ? `strava_${stravaAthleteId}@strava.madregot.local` : null;
+}
+
+/**
+ * Delete the Supabase auth users with these addresses (case-insensitive). Shared by the admin
+ * purge and the member's own account deletion (api/account/delete) so both remove the login the
+ * same way. Pages through at most 20 000 users. Never throws.
+ */
+export async function deleteAuthUsersByEmail(db: SupabaseClient, addresses: Array<string | null | undefined>): Promise<{ deleted: number; error?: string }> {
+  const emails = new Set(addresses.filter((e): e is string => !!e).map((e) => e.toLowerCase()));
+  let deleted = 0;
   try {
     for (let page = 1; page <= 20 && emails.size; page++) {
       const { data } = await db.auth.admin.listUsers({ page, perPage: 1000 });
@@ -85,11 +101,11 @@ export async function purgeAthlete(db: SupabaseClient, a: { id: string; email: s
       for (const u of users) {
         if (u.email && emails.has(u.email.toLowerCase())) {
           const r = await db.auth.admin.deleteUser(u.id);
-          if (!r.error) { authUsers++; emails.delete(u.email.toLowerCase()); }
+          if (!r.error) { deleted++; emails.delete(u.email.toLowerCase()); }
         }
       }
       if (users.length < 1000) break;
     }
-  } catch (e) { failed.push(`auth: ${(e as Error).message}`); }
-  return { ok: true, removed, failed, authUsers };
+  } catch (e) { return { deleted, error: (e as Error).message }; }
+  return { deleted };
 }

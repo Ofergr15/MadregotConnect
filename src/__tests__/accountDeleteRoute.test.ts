@@ -1,0 +1,203 @@
+// POST /api/account/delete — the member's own, immediate account deletion (App Store 5.1.1(v)).
+// The real handler against an in-memory DB; anonymise_athlete is modelled on migration 193, the
+// Supabase auth admin API and Strava are stubbed and counted. FIXTURE only, nothing leaves the test.
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createMemoryDb } from './helpers/memory-db';
+import { expectIosContract } from './helpers/ios-contract';
+import { selfDeleteRefusal, CONFIRM_WORD } from '@/lib/account/self-delete';
+
+const ME = '11111111-1111-4111-8111-111111111111';
+const OTHER = '22222222-2222-4222-8222-222222222222';
+
+const SCHEMA = {
+  athletes: ['id', 'name', 'email', 'avatar_url', 'role', 'is_super_user', 'strava_athlete_id', 'strava_auth', 'garmin_auth', 'phone', 'status', 'removed_at'],
+  push_subscriptions: ['id', 'athlete_id', 'endpoint', 'created_at'],
+  account_deletion_requests: ['id', 'athlete_id', 'status', 'created_at', 'handled_at', 'handled_by'],
+  athlete_faces: ['id', 'athlete_id', 'created_at'],
+  detected_faces: ['id', 'athlete_id', 'created_at'],
+  athlete_devices: ['id', 'athlete_id', 'apns_token', 'revoked_at', 'created_at'],
+  device_tokens: ['id', 'device_id', 'token_hash', 'revoked_at', 'created_at'],
+};
+
+let db = createMemoryDb({ schema: SCHEMA });
+let authUsers: Array<{ id: string; email: string }> = [];
+let rpcCalls: Array<{ fn: string; args: Record<string, unknown> }> = [];
+let rpcMissing = false;
+
+function wire() {
+  db.client.rpc = async (fn: string, args: Record<string, unknown>) => {
+    rpcCalls.push({ fn, args });
+    if (rpcMissing) return { data: null, error: { code: 'PGRST202', message: 'Could not find the function' } };
+    // migration 193's anonymise_athlete, the parts this route depends on
+    const id = args.target as string;
+    const a = db.tables.athletes.find((r) => r.id === id);
+    if (a) Object.assign(a, { name: 'חבר/ה לשעבר', avatar_url: null, email: `deleted+${id}@invalid`, phone: null, garmin_auth: null, strava_auth: null });
+    db.tables.push_subscriptions = db.tables.push_subscriptions.filter((r) => r.athlete_id !== id);
+    for (const r of db.tables.account_deletion_requests) if (r.athlete_id === id && r.status === 'pending') r.status = 'done';
+    return { data: null, error: null };
+  };
+  db.client.auth = {
+    admin: {
+      listUsers: async () => ({ data: { users: authUsers }, error: null }),
+      deleteUser: async (uid: string) => { authUsers = authUsers.filter((u) => u.id !== uid); return { error: null }; },
+    },
+  };
+}
+vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
+
+type Caller = { athleteId: string | null; email: string; isStaff: boolean; isSuperUser: boolean; role: string; roles?: string[]; viewingAsBy?: string };
+let caller: Caller | null;
+vi.mock('@/lib/auth/self-or-staff', async (orig) => ({
+  ...(await orig<object>()),
+  resolveVerifiedCaller: async () => (caller
+    ? { denied: null, caller }
+    : { denied: new Response(JSON.stringify({ error: 'unauthorized' }), { status: 401 }), caller: null }),
+}));
+const invalidated: string[] = [];
+vi.mock('@/lib/auth-session', () => ({ invalidateToken: (t: string) => { invalidated.push(t); } }));
+let flagOn = true;
+vi.mock('@/lib/features/server', () => ({ isFeatureEnabled: async () => flagOn }));
+const notified: unknown[] = [];
+vi.mock('@/lib/notifications/staff', () => ({ notifyStaff: async (x: unknown) => { notified.push(x); return { recipients: 1, sent: 1 }; } }));
+vi.mock('@/lib/encryption', () => ({ decrypt: () => ({ access_token: 'strava-at', expires_at: 9e9 }) }));
+vi.mock('@/lib/strava/enrich', () => ({ getValidStravaToken: async () => 'strava-at' }));
+const fetches: string[] = [];
+vi.stubGlobal('fetch', async (url: string) => { fetches.push(String(url)); return new Response('{}', { status: 200 }); });
+
+const post = async (body: unknown) => {
+  const { POST } = await import('@/app/api/account/delete/route');
+  const res = await POST(new Request('http://x/api/account/delete', { method: 'POST', body: JSON.stringify(body), headers: { authorization: 'Bearer my-jwt' } }));
+  return { status: res.status, body: await res.json() };
+};
+const me = () => db.tables.athletes.find((r) => r.id === ME)!;
+
+beforeEach(() => {
+  db = createMemoryDb({ schema: SCHEMA });
+  wire();
+  rpcCalls = []; rpcMissing = false; flagOn = true;
+  notified.length = 0; fetches.length = 0; invalidated.length = 0;
+  caller = { athleteId: ME, email: 'strava_42@strava.madregot.local', isStaff: false, isSuperUser: false, role: 'runner', roles: ['runner'] };
+  db.tables.athletes.push(
+    { id: ME, name: 'Dana Runner', email: 'dana@example.test', role: 'runner', is_super_user: false, strava_athlete_id: 42, strava_auth: 'enc', garmin_auth: 'enc-g', phone: '050', status: 'active' },
+    { id: OTHER, name: 'Other', email: 'other@example.test', role: 'runner', is_super_user: false, strava_athlete_id: null, strava_auth: null, garmin_auth: 'g2', status: 'active' },
+  );
+  db.tables.push_subscriptions.push({ id: 'p1', athlete_id: ME, endpoint: 'https://push/1' }, { id: 'p2', athlete_id: OTHER, endpoint: 'https://push/2' });
+  db.tables.account_deletion_requests.push({ id: 'r1', athlete_id: ME, status: 'pending' });
+  db.tables.athlete_faces.push({ id: 'f1', athlete_id: ME }, { id: 'f2', athlete_id: OTHER });
+  db.tables.athlete_devices.push({ id: 'd1', athlete_id: ME, apns_token: 'apns', revoked_at: null }, { id: 'd2', athlete_id: OTHER, apns_token: 'apns2', revoked_at: null });
+  db.tables.device_tokens.push({ id: 't1', device_id: 'd1', token_hash: 'h', revoked_at: null }, { id: 't2', device_id: 'd2', token_hash: 'h2', revoked_at: null });
+  authUsers = [
+    { id: 'u-strava', email: 'strava_42@strava.madregot.local' },
+    { id: 'u-mail', email: 'Dana@Example.test' },
+    { id: 'u-other', email: 'other@example.test' },
+  ];
+});
+
+describe('POST /api/account/delete', () => {
+  it('401 without a session, nothing touched', async () => {
+    caller = null;
+    expect((await post({ confirm: CONFIRM_WORD })).status).toBe(401);
+    expect(rpcCalls).toHaveLength(0);
+  });
+
+  it('404 not_enabled while native_account_delete is off', async () => {
+    flagOn = false;
+    const r = await post({ confirm: CONFIRM_WORD });
+    expect(r).toMatchObject({ status: 404, body: { code: 'not_enabled' } });
+    expect(rpcCalls).toHaveLength(0);
+    expect(me().name).toBe('Dana Runner');
+  });
+
+  it('400 without the typed confirmation', async () => {
+    for (const confirm of [undefined, 'delete', 'yes', true]) {
+      const r = await post({ confirm });
+      expect(r).toMatchObject({ status: 400, body: { code: 'confirm_required' } });
+    }
+    expect(rpcCalls).toHaveLength(0);
+  });
+
+  it('deletes the CALLER, never an id from the body', async () => {
+    const r = await post({ confirm: CONFIRM_WORD, athleteId: OTHER, target: OTHER, id: OTHER });
+    expect(r.status).toBe(200);
+    expect(rpcCalls).toEqual([{ fn: 'anonymise_athlete', args: { target: ME, admin_id: null } }]);
+    const other = db.tables.athletes.find((a) => a.id === OTHER)!;
+    expect(other).toMatchObject({ name: 'Other', status: 'active', garmin_auth: 'g2' });
+    expect(db.tables.push_subscriptions.map((p) => p.id)).toEqual(['p2']);
+    expect(db.tables.athlete_faces.map((f) => f.id)).toEqual(['f2']);
+    expect(db.tables.athlete_devices.find((d) => d.id === 'd2')!.revoked_at).toBeNull();
+    expect(authUsers.map((u) => u.id)).toEqual(['u-other']);
+  });
+
+  it('anonymises, removes, revokes devices and logins, tells Strava, signs out — and the contract holds', async () => {
+    const r = await post({ confirm: CONFIRM_WORD });
+    expect(r.status).toBe(200);
+    expectIosContract('account.delete', r.body);
+    expect(r.body).toEqual({ deleted: true, stravaDeauthorized: true, signedOut: true });
+    expect(me()).toMatchObject({ name: 'חבר/ה לשעבר', email: `deleted+${ME}@invalid`, strava_auth: null, garmin_auth: null, status: 'removed' });
+    expect(db.tables.account_deletion_requests[0].status).toBe('done');
+    expect(db.tables.athlete_devices.find((d) => d.id === 'd1')!.revoked_at).not.toBeNull();
+    expect(db.tables.device_tokens.find((t) => t.id === 't1')!.revoked_at).not.toBeNull();
+    expect(authUsers.map((u) => u.id)).toEqual(['u-other']);   // session (Strava) AND row (case-insensitive) logins
+    expect(fetches).toEqual(['https://www.strava.com/oauth/deauthorize']);
+    expect(invalidated).toEqual(['my-jwt']);
+    expect(notified).toHaveLength(1);
+    expect(JSON.stringify(notified)).not.toContain('Dana');
+  });
+
+  it('is idempotent: a second call answers alreadyDeleted and changes nothing', async () => {
+    await post({ confirm: CONFIRM_WORD });
+    rpcCalls = []; notified.length = 0;
+    const r = await post({ confirm: CONFIRM_WORD });
+    expect(r.status).toBe(200);
+    expectIosContract('account.delete', r.body);
+    expect(r.body).toMatchObject({ deleted: true, alreadyDeleted: true });
+    expect(rpcCalls).toHaveLength(0);
+    expect(notified).toHaveLength(0);
+  });
+
+  it('refuses while an admin views as the member', async () => {
+    caller = { ...caller!, viewingAsBy: 'admin@example.test' };
+    expect(await post({ confirm: CONFIRM_WORD })).toMatchObject({ status: 403, body: { code: 'view_as' } });
+    expect(rpcCalls).toHaveLength(0);
+  });
+
+  it('refuses staff and super users (they go through the admin)', async () => {
+    for (const c of [{ isStaff: true, role: 'coach', roles: ['coach'] }, { isSuperUser: true }, { role: 'runner', roles: ['runner', 'academy_coach'] }]) {
+      caller = { athleteId: ME, email: 'x@example.test', isStaff: false, isSuperUser: false, role: 'runner', roles: ['runner'], ...c };
+      expect(await post({ confirm: CONFIRM_WORD })).toMatchObject({ status: 403, body: { code: 'staff_account' } });
+    }
+    me().role = 'admin';
+    caller = { athleteId: ME, email: 'x@example.test', isStaff: false, isSuperUser: false, role: 'runner', roles: ['runner'] };
+    expect(await post({ confirm: CONFIRM_WORD })).toMatchObject({ status: 403, body: { code: 'staff_account' } });
+    expect(rpcCalls).toHaveLength(0);
+  });
+
+  it('503 migration_pending without migration 193, before anything is touched', async () => {
+    const rest: Record<string, string[]> = { ...SCHEMA };
+    delete rest.account_deletion_requests;
+    db = createMemoryDb({ schema: rest });
+    wire();
+    db.tables.athletes.push({ id: ME, name: 'Dana Runner', email: 'dana@example.test', role: 'runner', is_super_user: false, strava_athlete_id: 42, strava_auth: 'enc', status: 'active' });
+    const r = await post({ confirm: CONFIRM_WORD });
+    expect(r).toMatchObject({ status: 503, body: { code: 'migration_pending' } });
+    expect(rpcCalls).toHaveLength(0);
+    expect(fetches).toHaveLength(0);
+    expect(me().name).toBe('Dana Runner');
+  });
+
+  it('500 when anonymise fails; the login is NOT deleted', async () => {
+    rpcMissing = true;
+    const r = await post({ confirm: CONFIRM_WORD });
+    expect(r.status).toBe(500);
+    expect(authUsers).toHaveLength(3);
+    expect(invalidated).toHaveLength(0);
+  });
+});
+
+describe('selfDeleteRefusal (pure)', () => {
+  const row = { id: ME, email: 'a@example.test', role: 'runner', is_super_user: false, strava_athlete_id: null, strava_auth: null };
+  const c = { athleteId: ME, isStaff: false, isSuperUser: false, role: 'runner', roles: ['runner'] };
+  it('allows the member with the word', () => expect(selfDeleteRefusal(c, row, 'DELETE')).toBeNull());
+  it('refuses a row that is not the caller', () => expect(selfDeleteRefusal(c, { ...row, id: OTHER }, 'DELETE')?.code).toBe('not_found'));
+  it('refuses with no athlete', () => expect(selfDeleteRefusal({ ...c, athleteId: null }, row, 'DELETE')?.code).toBe('no_athlete'));
+});
