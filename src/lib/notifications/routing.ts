@@ -160,6 +160,12 @@ export const ROUTED_KINDS: RoutedKind[] = [
     source: 'api/cron/tick',
   },
   {
+    kind: 'race_official_result',
+    label: 'תוצאה רשמית במרוץ',
+    hint: 'ביום המרוץ, כשזמן השבב הרשמי של רץ מהמועדון מתפרסם — פעם אחת לכל רץ',
+    source: 'api/cron/tick',
+  },
+  {
     kind: 'session_folder_failed',
     label: 'תיקיית תמונות לא נוצרה',
     hint: 'Drive מסרב ליצור את תיקיית האימון האיכותי (3 ניסיונות ברצף) — פעם ביום',

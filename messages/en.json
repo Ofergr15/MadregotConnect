@@ -6927,5 +6927,12 @@
     "runners": "Runners",
     "noRunners": "No runners are sharing in this race.",
     "stale": "Not updating · {ago}"
+  },
+  "raceOfficial": {
+    "staffTitle": "Official result · Valencia Marathon",
+    "staffBody": "{name} · {time} · official chip time",
+    "someone": "A club runner",
+    "blockedTitle": "Official results unavailable",
+    "blockedBody": "The results site refused our request ({reason}). Enter chip times manually."
   }
 }

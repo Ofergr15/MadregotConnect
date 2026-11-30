@@ -6927,5 +6927,12 @@
     "runners": "רצים",
     "noRunners": "אין רצים משתפים במרוץ הזה.",
     "stale": "לא מעודכן · {ago}"
+  },
+  "raceOfficial": {
+    "staffTitle": "תוצאה רשמית · מרתון ולנסיה",
+    "staffBody": "{name} · {time} · זמן שבב רשמי",
+    "someone": "מהמועדון",
+    "blockedTitle": "אין גישה לתוצאות הרשמיות",
+    "blockedBody": "אתר התוצאות סירב לבקשה ({reason}). להזין את זמני השבב ידנית."
   }
 }
