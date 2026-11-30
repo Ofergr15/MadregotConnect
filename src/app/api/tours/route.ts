@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { requireAthlete, authError } from '@/lib/auth-session';
 import { applyTourChange, readTourPrefs } from '@/lib/tour/prefs';
 import { isCoachTourOn } from '@/lib/tour/switch';
+import { readJsonObject } from '@/lib/api/parse-body';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,7 +25,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const auth = await requireAthlete(request);
   if (!auth.ok) return authError(auth);
-  const body = (await request.json().catch(() => ({}))) as { tour?: unknown; state?: unknown; hotspot?: unknown; reset?: unknown };
+  const body = (await readJsonObject(request)) as { tour?: unknown; state?: unknown; hotspot?: unknown; reset?: unknown };
   const change = {
     tour: typeof body.tour === 'string' ? body.tour : undefined,
     state: typeof body.state === 'string' ? body.state : undefined,

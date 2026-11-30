@@ -149,7 +149,10 @@ export function computeWeekStreak(weekKeys: Set<string>, now: Date = new Date())
   // 00:00 and 03:00 Israel, and on a Monday that's a whole week off.
   let cursor = israelDateAnchor(now);
   const thisWeekKey = getActivityWeekStart(cursor);
-  if (!weekKeys.has(thisWeekKey)) cursor = new Date(now.getTime() - 7 * 86400_000);
+  // Step back from the ANCHOR, not from `now`: between 00:00 and 03:00 Israel on a
+  // Monday the raw instant is still Sunday in UTC, so `now − 7 d` fell in the week
+  // BEFORE last and the streak skipped last week (two runs in a row read as 1).
+  if (!weekKeys.has(thisWeekKey)) cursor = new Date(cursor.getTime() - 7 * 86400_000);
   for (let i = 0; i < 260; i++) { // cap ~5 years
     const key = getActivityWeekStart(cursor);
     if (weekKeys.has(key)) { streak++; cursor = new Date(cursor.getTime() - 7 * 86400_000); }
