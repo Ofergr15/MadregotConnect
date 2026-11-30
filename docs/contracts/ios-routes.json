@@ -903,6 +903,48 @@
           "birthdayDays": { "type": "number" }
         }
       }
+    },
+    "club.records.buckets": {
+      "method": "GET", "path": "/api/club/records",
+      "note": "?view=buckets: the web's narrow answer (records page, PrBadge, the profile's club rank per distance via profileClubRanks). buckets only, fastest first per bucket, opted-out runners and pace-hiders dropped (rank = index + 1 among visible entries). computedAt/athleteCount come from the stored snapshot, which is only checked for a buckets array, so they are optional. The full answer is club.records.",
+      "response": {
+        "type": "object", "required": ["buckets"],
+        "properties": {
+          "computedAt": { "type": "string" },
+          "athleteCount": { "type": "number" },
+          "recomputed": { "type": "boolean" },
+          "buckets": {
+            "type": "array",
+            "items": {
+              "type": "object", "required": ["key", "entries"],
+              "properties": {
+                "key": { "type": "string" },
+                "label": { "type": "string" },
+                "meters": { "type": "number" },
+                "entries": {
+                  "type": "array",
+                  "items": {
+                    "$comment": "ClubRecordEntry (lib/prs/club-records.ts).",
+                    "type": "object", "required": ["athleteId", "name", "seconds"],
+                    "properties": {
+                      "athleteId": { "type": "string" },
+                      "name": { "type": "string" },
+                      "groupId": { "type": ["string", "null"] },
+                      "gender": { "type": ["string", "null"], "enum": ["male", "female", null] },
+                      "seconds": { "type": "number" },
+                      "date": { "type": ["string", "null"] },
+                      "activityId": { "type": ["string", "null"] },
+                      "activityName": { "type": ["string", "null"] },
+                      "source": { "type": "string", "enum": ["auto", "manual"] },
+                      "note": { "type": ["string", "null"] }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     }
   }
 }

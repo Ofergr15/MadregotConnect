@@ -63,7 +63,7 @@ vi.mock('@/lib/prs/exclusions-store', async (orig) => ({
   ...(await orig<object>()),
   readPrExclusions: async () => new Map(),
 }));
-vi.mock('@/lib/prs/club-records-store', () => ({ markClubRecordsStale: async () => {} }));
+vi.mock('@/lib/prs/club-records-store', async (orig) => ({ ...(await orig<object>()), markClubRecordsStale: async () => {} }));
 vi.mock('@/lib/records/pace-privacy', async (orig) => ({
   ...(await orig<object>()),
   athleteHidesPace: async () => hidesPace,
@@ -152,6 +152,29 @@ describe('PWA gaps: real handlers fit the iOS contract', () => {
     expect(masked.prsPaceHidden).toBe(true);
     expect(masked.prYearBests['5k']).toBeNull();
     expectIosContract('athletes.stats.year-bests', masked);
+  });
+
+  it('GET /api/club/records?view=buckets — the stored snapshot, a pace-hider dropped', async () => {
+    const entry = (athleteId: string, name: string, seconds: number) => ({
+      athleteId, name, groupId: 'g2', gender: 'male', seconds, date: '2026-11-20', activityId: `a-${athleteId}`, activityName: '5K',
+      fromSegment: false, source: 'auto', note: null,
+    });
+    tables.app_settings = [{ key: 'club_records', value: JSON.stringify({
+      computedAt: new Date().toISOString(), athleteCount: 2,
+      buckets: [{ key: '5k', label: '5K', meters: 5000, entries: [entry(MATE, 'מהיר', 1100), entry(ME, 'אני', 1300)] }, { key: '10k', label: '10K', meters: 10000, entries: [] }],
+      breaks: { '5k': {} },
+    }) }];
+    tables.athletes = [
+      { id: ME, name: 'אני', avatar_url: null, group_id: 'g2', gender: 'male', birth_date: null, default_hidden_fields: [], leaderboard_opt_out: false, squad_compare: false, groups: null },
+      { id: MATE, name: 'מהיר', avatar_url: null, group_id: 'g2', gender: 'male', birth_date: null, default_hidden_fields: ['pace'], leaderboard_opt_out: false, squad_compare: false, groups: null },
+    ];
+    const { GET } = await import('@/app/api/club/records/route');
+    const body = await ok(await GET(req('/api/club/records?view=buckets')));
+    expect(body.recomputed).toBe(false);
+    expect(body.breaks).toBeUndefined();
+    expect(body.tables).toBeUndefined();
+    expect(body.buckets[0].entries.map((e: { athleteId: string }) => e.athleteId)).toEqual([ME]);
+    expectIosContract('club.records.buckets', body);
   });
 
   it('GET /api/stories/weekly — open to all, a tester, an admin preview', async () => {
