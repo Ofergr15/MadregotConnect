@@ -20,6 +20,7 @@ const NATIVE_KEYS = [
   "academy_trainee",
   "academy_week_moments",
   "apple_health",
+  "apple_signin",
   "athlete_races",
   "birthday_year_card",
   "club_stats_monthly",
