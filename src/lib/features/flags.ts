@@ -258,6 +258,11 @@ export const FEATURES = {
   /** Round 17: Settings → "דיווח על תקלה" — a sheet (type, screen, text, optional screenshot) over POST /api/feedback,
    *  queued on the phone while offline and deduped by client_id. Off = no row. */
   native_bug_report: { label: 'דיווח על תקלה מההגדרות (אפליקציה)', defaultEnabled: false },
+  /** Night 01.12: a push or an app link opens its native screen — comment pushes open the run's comments, staff join /
+   *  pain pushes open "מחכה לך", inbox rows for /updates, /dashboard/run-together, /dashboard/settings and
+   *  /dashboard/move open their screens, and universal links (/feed?item=, /feed?activity=, /dashboard/activities/:id)
+   *  route like a tap. Off = the app routes exactly as before. */
+  native_push_links: { label: 'התראות וקישורים פותחים את המסך (אפליקציה)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;
