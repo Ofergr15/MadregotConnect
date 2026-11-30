@@ -9,6 +9,7 @@ All code paths work before the paste (each route falls back when the column is m
 | 1 | `supabase/migrations/380_race_position_sharing_stopped.sql` | #154 (also carried, byte-identical, by #288) | `race_entries.sharing_stopped_at`, `race_positions.source` | Paste once, when the first of #154 / #288 merges. "Stop sharing my location" holds only after this. |
 | 2 | `supabase/migrations/365_race_positions_gap_fill.sql` | #320 (also carried, byte-identical, by #348) | `race_positions.gap_fill_m` | Read/written only with `RACE_LIVE_GAP_FILL=1` (default off). |
 | 3 | `supabase/migrations/382_race_positions_gap_fill_sec.sql` | #348 | `race_positions.gap_fill_sec` | **After 365.** Verify: `SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'race_positions' AND column_name = 'gap_fill_sec');` |
+| 4 | `supabase/migrations/399_race_official_audit.sql` | claude/r17-official-results-admin | table `race_official_audit` | Audit of the staff's gun-time edits and pasted official results. Optional: until pasted the writes save and the audit is skipped. |
 
 #338 (spectator polish), #342 (results feed) and #326 (replay e2e) carry no migration.
 

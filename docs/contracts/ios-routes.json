@@ -1,6 +1,58 @@
 {
-  "$comment": "Response contracts for the 27 routes the native iOS app calls (ios/docs/API_CONTRACT.md on branch native-ios + the Swift client on u21-native). Success (2xx) bodies only. Validated by src/__tests__/iosRouteContracts.test.ts; breaking changes against docs/contracts/ios-routes.baseline.json fail CI. Subset of JSON Schema: type, properties, required, items, enum, $ref to #/$defs.",
+  "$comment": "Response contracts for the 30 routes the native iOS app calls (ios/docs/API_CONTRACT.md on branch native-ios + the Swift client on u21-native). Success (2xx) bodies only. Validated by src/__tests__/iosRouteContracts.test.ts; breaking changes against docs/contracts/ios-routes.baseline.json fail CI. Subset of JSON Schema: type, properties, required, items, enum, $ref to #/$defs.",
   "$defs": {
+    "OfficialResultsOutcome": {
+      "$comment": "POST /api/race-live/[eventId]/official-results (round 17, staff). Preview (dryRun) and apply share it. status: change = an apply writes/replaces the finish; unchanged = the runner already has exactly this finish at the staff-entry rank (apply writes nothing); rejected = see reason. reason is null unless rejected. current = the stored finish before this request.",
+      "type": "object", "required": ["dryRun", "eventId", "summary", "rows"],
+      "properties": {
+        "dryRun": { "type": "boolean" },
+        "eventId": { "type": "string" },
+        "summary": {
+          "type": "object", "required": ["total", "change", "unchanged", "rejected", "applied", "failed"],
+          "properties": {
+            "total": { "type": "number" }, "change": { "type": "number" }, "unchanged": { "type": "number" },
+            "rejected": { "type": "number" }, "applied": { "type": "number" }, "failed": { "type": "number" }
+          }
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object", "required": ["line", "bib", "time", "seconds", "status", "reason", "runner", "current", "applied", "error"],
+            "properties": {
+              "line": { "type": "number" },
+              "bib": { "type": "string" },
+              "time": { "type": "string" },
+              "seconds": { "type": ["number", "null"] },
+              "status": { "type": "string", "enum": ["change", "unchanged", "rejected"] },
+              "reason": { "type": ["string", "null"], "enum": [null, "bad_bib", "duplicate_bib", "unknown_bib", "ambiguous_bib", "bad_time", "implausible_time"] },
+              "runner": {
+                "type": ["object", "null"], "required": ["athleteId", "name", "optedOut"],
+                "properties": { "athleteId": { "type": "string" }, "name": { "type": ["string", "null"] }, "optedOut": { "type": "boolean" } }
+              },
+              "current": {
+                "type": ["object", "null"], "required": ["seconds", "source"],
+                "properties": { "seconds": { "type": "number" }, "source": { "type": "string" } }
+              },
+              "applied": { "type": "boolean" },
+              "error": { "type": ["string", "null"], "enum": [null, "write_failed"] }
+            }
+          }
+        }
+      }
+    },
+    "RaceStart": {
+      "$comment": "GET/PUT /api/race-live/[eventId]/start (round 17, staff). startAt = race_live_config.race_start_at as UTC ISO (null = not set); local = the same instant as HH:MM in Israel and in Valencia (Europe/Madrid).",
+      "type": "object", "required": ["eventId", "eventDate", "startAt", "local"],
+      "properties": {
+        "eventId": { "type": "string" },
+        "eventDate": { "type": ["string", "null"] },
+        "startAt": { "type": ["string", "null"] },
+        "local": {
+          "type": "object", "required": ["israel", "spain"],
+          "properties": { "israel": { "type": ["string", "null"] }, "spain": { "type": ["string", "null"] } }
+        }
+      }
+    },
     "Liker": {
       "type": "object",
       "required": ["athleteId", "name", "avatarUrl"],
@@ -550,6 +602,24 @@
           "masked": { "type": "boolean" }
         }
       }
+    },
+    "race-live.start.get": {
+      "method": "GET", "path": "/api/race-live/[eventId]/start",
+      "response": { "$ref": "#/$defs/RaceStart" }
+    },
+    "race-live.start.put": {
+      "method": "PUT", "path": "/api/race-live/[eventId]/start",
+      "response": {
+        "$comment": "Body { raceStartAt: ISO with offset }. changed=false when it already was this start (nothing written).",
+        "allOf": [
+          { "$ref": "#/$defs/RaceStart" },
+          { "type": "object", "required": ["ok", "changed"], "properties": { "ok": { "type": "boolean" }, "changed": { "type": "boolean" } } }
+        ]
+      }
+    },
+    "race-live.official-results": {
+      "method": "POST", "path": "/api/race-live/[eventId]/official-results",
+      "response": { "$ref": "#/$defs/OfficialResultsOutcome" }
     }
   }
 }

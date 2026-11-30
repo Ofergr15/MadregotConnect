@@ -91,7 +91,7 @@ async function saveState(db: Db, all: Record<string, RoundState>): Promise<void>
   if (error) console.warn('[race-official] state not saved:', error.message);
 }
 
-async function ledgerTags(db: Db, eventId: string): Promise<Set<string>> {
+export async function ledgerTags(db: Db, eventId: string): Promise<Set<string>> {
   const { data, error } = await db.from('scheduled_notifications').select('url').eq('kind', OFFICIAL_LEDGER_KIND).like('url', `#ledger:race-official%${eventId}%`);
   if (error) throw new Error(`ledger read failed: ${error.message}`);
   return new Set(((data || []) as Array<{ url: string }>).map((r) => String(r.url).replace(/^#ledger:/, '')));
@@ -113,6 +113,41 @@ async function writeLedger(db: Db, tag: string, athleteId: string | null): Promi
 function cardSplits(rows: Array<{ point: string; elapsed_sec: number }>, chipSec: number): Split[] {
   const below = rows.filter((r) => isPointKey(r.point) && r.point !== 'finish' && r.elapsed_sec < chipSec).map((r) => ({ point: r.point as Split['point'], elapsedSec: r.elapsed_sec }));
   return cleanSplits([...below, { point: 'start', elapsedSec: 0 }, { point: 'finish', elapsedSec: chipSec }]);
+}
+
+/**
+ * THE write path for an official chip time — the cron round above and the staff's manual paste
+ * (POST /api/race-live/[eventId]/official-results) both call this, so the two produce identical rows:
+ *   1. race_splits finish at the staff-entry rank ('manual': the reconcile puts it above Garmin/Strava);
+ *   2. the finisher card (postFinisherCard) with the runner's splits below the chip time;
+ *   3. the "once" ledger row doneTag(event, athlete) — after it the cron never looks this runner up again;
+ *   4. one staff push per runner, only when the ledger row was written here AND `notify` is given.
+ * `ledgerHas`: the caller already knows the ledger row exists (manual re-apply) → steps 3–4 are skipped.
+ * Throws only when the race_splits write fails (storeSplits); the caller decides what that means.
+ */
+export async function recordOfficialResult(
+  db: Db,
+  eventId: string,
+  r: OfficialWrite & { name: string | null },
+  opts: { notify: typeof notifyStaff | null; ledgerHas?: boolean },
+): Promise<{ pushed: number; ledger: boolean }> {
+  await storeSplits(db, eventId, new Map([[r.athleteId, [{ point: 'finish', elapsedSec: r.chipSec }]]]), 'manual');
+  const { data: had } = await db.from('race_splits').select('point, elapsed_sec').eq('event_id', eventId).eq('athlete_id', r.athleteId);
+  await postFinisherCard(db, eventId, r.athleteId, cardSplits((had || []) as Array<{ point: string; elapsed_sec: number }>, r.chipSec));
+  if (opts.ledgerHas) return { pushed: 0, ledger: true };
+  // The ledger row is the "once": no row written → no push (a missed push beats a repeated one).
+  if (!(await writeLedger(db, doneTag(eventId, r.athleteId), r.athleteId))) return { pushed: 0, ledger: false };
+  if (!opts.notify) return { pushed: 0, ledger: true };
+  const name = r.name ?? '';
+  const sent = await opts.notify({
+    kind: OFFICIAL_PUSH_KIND,
+    category: 'management',
+    url: `/events/${eventId}/live?runner=${r.athleteId}`,
+    tag: `race-official-${eventId}-${r.athleteId}`,
+    actorAthleteId: r.athleteId,
+    copy: (locale) => officialResultCopy(locale === 'en' ? 'en' : 'he', { name, chipSec: r.chipSec }),
+  });
+  return { pushed: sent.sent, ledger: true };
 }
 
 /** One round for one event. Never throws: the outcome (and any error) is in the returned record + state. */
@@ -175,23 +210,10 @@ async function runEvent(db: Db, cfg: { event_id: string; race_start_at?: string 
         round.skippedRows.push({ athleteId: r.athleteId, bib: r.bib, reason: m.reason });
         continue;
       }
-      // Ours. Finish point only, at the staff-entry rank: the reconcile puts it above the watch.
-      await storeSplits(db, cfg.event_id, new Map([[r.athleteId, [{ point: 'finish', elapsedSec: m.chipSec }]]]), 'manual');
-      const { data: had } = await db.from('race_splits').select('point, elapsed_sec').eq('event_id', cfg.event_id).eq('athlete_id', r.athleteId);
-      await postFinisherCard(db, cfg.event_id, r.athleteId, cardSplits((had || []) as Array<{ point: string; elapsed_sec: number }>, m.chipSec));
+      // Ours. The one write path (recordOfficialResult): the staff's manual paste goes through the same function.
+      const rec = await recordOfficialResult(db, cfg.event_id, { athleteId: r.athleteId, bib: r.bib, chipSec: m.chipSec, name: r.name }, { notify: deps.notify });
       round.written.push({ athleteId: r.athleteId, bib: r.bib, chipSec: m.chipSec });
-      // The ledger row is the "once": no row written → no push (a missed push beats a repeated one).
-      if (!(await writeLedger(db, doneTag(cfg.event_id, r.athleteId), r.athleteId))) continue;
-      const name = r.name ?? '';
-      const sent = await deps.notify({
-        kind: OFFICIAL_PUSH_KIND,
-        category: 'management',
-        url: `/events/${cfg.event_id}/live?runner=${r.athleteId}`,
-        tag: `race-official-${cfg.event_id}-${r.athleteId}`,
-        actorAthleteId: r.athleteId,
-        copy: (locale) => officialResultCopy(locale === 'en' ? 'en' : 'he', { name, chipSec: m.chipSec }),
-      });
-      round.pushed += sent.sent;
+      round.pushed += rec.pushed;
     }
 
     if (stop) {
