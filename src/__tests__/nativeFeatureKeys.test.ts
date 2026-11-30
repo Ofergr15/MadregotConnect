@@ -80,6 +80,7 @@ const NATIVE_KEYS = [
   "native_mgmt_training",
   "native_mgmt_u21_admin",
   "native_mgmt_users",
+  "native_official_results",
   "native_onboarding_setup",
   "native_pack_chat",
   "native_pack_standings",
