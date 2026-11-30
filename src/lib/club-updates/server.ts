@@ -235,7 +235,7 @@ export async function sendUpdatePush(db: Db, id: string): Promise<number> {
         category: isTagged ? 'teammates' : 'news',
         copy: (locale) => locale === 'en'
           ? { title: isTagged ? `${who} wrote about you in the club updates` : '🟠 Breaking · Madregot', body: text }
-          : { title: isTagged ? `${who} כתב/ה עליך בעדכונים מהמועדון` : '🟠 מבזק · מדרגות', body: text },
+          : { title: isTagged ? `אזכור מ־${who} בעדכונים מהמועדון` : '🟠 מבזק · מדרגות', body: text },
       });
       if (r.delivered) sent += r.delivered;
     } catch (err) {

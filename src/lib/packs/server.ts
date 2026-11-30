@@ -8,6 +8,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { addDaysToDateStr, planWeekStartOf, resolveGroup } from '@/lib/utils';
 import { extractWorkouts } from '@/lib/plans/workout-parsing';
 import { PLAN_STATUSES } from '@/lib/plans/plan-status';
+import { fetchAllRows } from '@/lib/supabase/paginate';
 import { autoMarks, buildRows, parseTimeOfDay, type AttendanceRow, type StoredMark } from './attendance';
 
 type Db = SupabaseClient;
@@ -33,14 +34,18 @@ export async function packMembers(db: Db, packId: string): Promise<PackMember[]>
     .sort((a, b) => a.name.localeCompare(b.name, 'he'));
 }
 
-export async function packLeaderIds(db: Db, packId: string): Promise<string[]> {
+export async function packLeaderIds(db: Db, packId: string, opts: { strict?: boolean } = {}): Promise<string[]> {
   const { data, error } = await db.from('pack_leaders').select('athlete_id').eq('pack_id', packId);
-  if (error) return [];
+  if (error) {
+    if (opts.strict) throw new Error(`pack_leaders read failed: ${error.message}`);
+    return [];
+  }
   return ((data || []) as Array<{ athlete_id: string }>).map((r) => r.athlete_id);
 }
 
 const fmtPace = (sec: unknown) =>
-  typeof sec === 'number' && sec > 0 ? `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, '0')}` : null;
+  // Whole seconds first, then split — rounding only the remainder printed 299.6 s as "4:60".
+  typeof sec === 'number' && sec > 0 ? `${Math.floor(Math.round(sec) / 60)}:${String(Math.round(sec) % 60).padStart(2, '0')}` : null;
 
 /**
  * The pack's session on a date: the coach's one-day session (day_sessions, migration 150) when
@@ -86,10 +91,20 @@ export async function daysSinceRun(db: Db, ids: string[], today: string): Promis
   const out = new Map<string, number | null>(ids.map((id) => [id, null]));
   if (!ids.length) return out;
   const since = addDaysToDateStr(today, -60);
-  const { data } = await db.from('athlete_activities').select('athlete_id, start_time')
-    .in('athlete_id', ids).gte('start_time', `${since}T00:00:00`)
-    .order('start_time', { ascending: false }).limit(1000);
-  for (const r of (data || []) as Array<{ athlete_id: string; start_time: string }>) {
+  // Every row of the 60 days, not the newest 1000: the whole pack's runs (twins from two
+  // providers included) pass that, and a member whose last run was older than the
+  // thousandth row read as "no run on record". Newest first, id as the tiebreak.
+  let rows: Array<{ athlete_id: string; start_time: string }> = [];
+  try {
+    rows = await fetchAllRows<{ athlete_id: string; start_time: string }>((from, to) => db.from('athlete_activities')
+      .select('athlete_id, start_time')
+      .in('athlete_id', ids).gte('start_time', `${since}T00:00:00`)
+      .order('start_time', { ascending: false }).order('id')
+      .range(from, to));
+  } catch (err) {
+    console.error('[packs] daysSinceRun read failed:', err);
+  }
+  for (const r of rows) {
     if (out.get(r.athlete_id) != null) continue;
     const day = r.start_time.slice(0, 10); // UTC-shaped local: the date part IS the athlete's day
     out.set(r.athlete_id, Math.max(0, Math.round((Date.parse(today) - Date.parse(day)) / 86_400_000)));
@@ -120,10 +135,15 @@ export async function attendanceRows(
 
 /** Last `n` sessions' counts, newest first, from stored rows. */
 export async function attendanceHistory(db: Db, packId: string, n: number, memberCount: number) {
-  const { data } = await db.from('pack_attendance').select('session_date, status')
-    .eq('pack_id', packId).order('session_date', { ascending: false }).limit(2000);
+  // Paged: `.limit(2000)` was still cut at PostgREST's 1000 rows without a word, so with
+  // a full pack the oldest sessions asked for came back short — fewer present than were,
+  // or missing altogether. Newest first, id as the tiebreak so pages never overlap.
+  const rows = await fetchAllRows<{ session_date: string; status: string }>((from, to) => db.from('pack_attendance')
+    .select('session_date, status')
+    .eq('pack_id', packId).order('session_date', { ascending: false }).order('id')
+    .range(from, to));
   const byDate = new Map<string, number>();
-  for (const r of (data || []) as Array<{ session_date: string; status: string }>) {
+  for (const r of rows) {
     byDate.set(r.session_date, (byDate.get(r.session_date) ?? 0) + (r.status === 'present' ? 1 : 0));
   }
   return [...byDate.entries()].slice(0, n).map(([date, present]) => ({ date, present, total: memberCount }));

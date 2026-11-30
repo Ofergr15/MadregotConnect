@@ -9,6 +9,8 @@ import { storyWindow } from '@/lib/week-story/model';
 import { storyGate } from '@/lib/stories/gate';
 import { addDays } from '@/lib/notifications/approval';
 import { isTheme, withMemberChoice, type Theme, type WorkoutPick } from '@/lib/week-story/layout';
+import { isCalendarDate } from '@/lib/calendar-date';
+import { readJsonObject } from '@/lib/api/parse-body';
 
 export const dynamic = 'force-dynamic';
 
@@ -37,7 +39,7 @@ export async function GET(request: Request) {
       at = addDays(t, -((wd + 1) % 7));
     }
   }
-  const today = at && /^\d{4}-\d{2}-\d{2}$/.test(at) ? at : israelToday();
+  const today = at && isCalendarDate(at) ? at : israelToday();
   // A preview reads the week as of that Saturday's end.
   const hour = at ? 23 : israelNow().hour;
   try {
@@ -58,7 +60,7 @@ export async function GET(request: Request) {
  * week at any hour, as the story does, so the card can be checked before it opens.
  */
 async function summary(athleteId: string, admin: boolean, atRaw: string | null, self: string | null) {
-  const at = admin && atRaw && /^\d{4}-\d{2}-\d{2}$/.test(atRaw) ? atRaw : null;
+  const at = admin && atRaw && isCalendarDate(atRaw) ? atRaw : null;
   const today = israelToday();
   const hour = israelNow().hour;
   let w = at ? lastClosedWindow(at, 23) : summaryWindow(today, hour);
@@ -86,14 +88,14 @@ export async function PATCH(request: Request) {
   const { denied, caller } = await resolveVerifiedCaller(request);
   if (denied) return denied;
   if (!caller.athleteId) return NextResponse.json({ error: 'no athlete' }, { status: 400 });
-  const body = (await request.json().catch(() => ({}))) as { hidePack?: unknown; workout?: unknown; weekEnd?: unknown; theme?: unknown; name?: unknown };
+  const body = (await readJsonObject(request)) as { hidePack?: unknown; workout?: unknown; weekEnd?: unknown; theme?: unknown; name?: unknown };
   const change: { hidePack?: boolean; workout?: WorkoutPick; weekEnd?: string; theme?: Theme; name?: string } = {};
   if ('hidePack' in body) {
     if (typeof body.hidePack !== 'boolean') return NextResponse.json({ error: 'hidePack must be true or false' }, { status: 400 });
     change.hidePack = body.hidePack;
   }
   if ('workout' in body) {
-    if ((body.workout !== 'quality' && body.workout !== 'long') || typeof body.weekEnd !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(body.weekEnd)) {
+    if ((body.workout !== 'quality' && body.workout !== 'long') || typeof body.weekEnd !== 'string' || !isCalendarDate(body.weekEnd)) {
       return NextResponse.json({ error: 'workout must be quality|long with weekEnd' }, { status: 400 });
     }
     change.workout = body.workout; change.weekEnd = body.weekEnd;

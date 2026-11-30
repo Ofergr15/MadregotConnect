@@ -20,6 +20,26 @@ export const dynamic = 'force-dynamic';
 
 const WEEKS = 12;
 
+/** A pending test; the detail columns are absent when the narrow fallback read ran. */
+interface PendingTestRow {
+  athlete_id: string;
+  submitted_at: string | null;
+  id?: string;
+  test_date?: string | null;
+  protocol?: string | null;
+  duration_sec?: number | null;
+  distance_m?: number | null;
+  avg_hr?: number | null;
+  activity_id?: string | null;
+}
+interface CandidateDbRow {
+  id: string; name: string; athlete_id: string | null; archived_at: string | null; accepted_at?: string | null; created_at: string;
+}
+interface HomeAthleteRow {
+  id: string; name: string; is_academy: boolean | null; approved: boolean | null; status: string | null;
+  academy_joined_on: string | null; academy_coach_id: string | null; academy_band_id: string | null;
+}
+
 /**
  * GET /api/academy/home — what the academy home needs beyond the members payload:
  * the 12-week growth chart (joined AND left per week), this month's moves, today's
@@ -51,18 +71,18 @@ export async function GET(request: Request) {
       // The whole submission, for the approval card (phone 5 of academy-existing-trainees):
       // what was sent and where from. The narrow read is the fallback for a fake or an older
       // shape, so the "מחכה לך" row never disappears because a detail column did.
-      let res: any = await supabase
+      let res: { data: unknown; error: { code?: string; message?: string } | null } = await supabase
         .from('academy_tests')
         .select('id, athlete_id, submitted_at, test_date, protocol, duration_sec, distance_m, avg_hr, activity_id')
         .eq('status', 'pending');
       if (res.error && isMissingColumn(res.error)) {
         res = await supabase.from('academy_tests').select('athlete_id, submitted_at').eq('status', 'pending');
       }
-      return res.error ? [] : ((res.data || []) as Array<Record<string, any> & { athlete_id: string; submitted_at: string | null }>);
+      return res.error ? [] : ((res.data || []) as PendingTestRow[]);
     };
     const readBands = async (): Promise<CheckBand[]> => {
       const { data, error } = await supabase.from('academy_bands').select('id, band_number, name, goal, pace_profile');
-      return error ? [] : ((data || []) as any[]).map((r) => {
+      return error ? [] : ((data || []) as Parameters<typeof toBand>[0][]).map((r) => {
         const b = toBand(r);
         return { id: b.id, bandNumber: b.bandNumber, thresholdPaceSec: b.paceProfile.thresholdPaceSec ?? null };
       });
@@ -70,18 +90,18 @@ export async function GET(request: Request) {
     const manager = isAcademyManager(caller);
     const readFunnel = async (): Promise<{ candidates: CandidateRow[]; events: CandidateEvent[] } | null> => {
       if (!manager) return null;
-      let cRes: any = await supabase.from('academy_candidates').select('id, name, athlete_id, archived_at, accepted_at, created_at');
+      let cRes: { data: unknown; error: { code?: string; message?: string } | null } = await supabase.from('academy_candidates').select('id, name, athlete_id, archived_at, accepted_at, created_at');
       if (cRes.error && isMissingColumn(cRes.error)) {
         cRes = await supabase.from('academy_candidates').select('id, name, athlete_id, archived_at, created_at');
       }
-      const eRes: any = await supabase.from('academy_candidate_events').select('candidate_id, stage, occurred_at');
+      const eRes = await supabase.from('academy_candidate_events').select('candidate_id, stage, occurred_at');
       if (cRes.error) return null;
       return {
         // An accepted card is a trainee now, not somebody on the way in.
-        candidates: ((cRes.data || []) as any[]).filter((c) => !c.accepted_at).map((c) => ({
+        candidates: ((cRes.data || []) as CandidateDbRow[]).filter((c) => !c.accepted_at).map((c) => ({
           id: c.id, name: c.name, athleteId: c.athlete_id, archivedAt: c.archived_at, createdAt: c.created_at,
         })),
-        events: (eRes.error ? [] : eRes.data || []).map((e: any) => ({
+        events: ((eRes.error ? [] : eRes.data || []) as Array<{ candidate_id: string; stage: string; occurred_at: string }>).map((e) => ({
           candidateId: e.candidate_id, stage: e.stage, occurredAt: e.occurred_at,
         })),
       };
@@ -101,7 +121,7 @@ export async function GET(request: Request) {
       readBands(),
     ]);
     if (athRes.error) return NextResponse.json({ error: 'Failed to read the roster' }, { status: 500 });
-    const rows = (athRes.data || []) as any[];
+    const rows = (athRes.data || []) as HomeAthleteRow[];
     const names = new Map<string, string>(rows.map((r) => [r.id, r.name]));
 
     const bandOf = new Map<string, string | null>(rows.map((r) => [r.id, r.academy_band_id ?? null]));
@@ -160,7 +180,7 @@ export async function GET(request: Request) {
 }
 
 /** One pending row as the approval card reads it; nothing when the detail columns were not read. */
-function approvalDetail(t: Record<string, any>, bandId: string | null, bands: CheckBand[]): Partial<ApprovalDetail> {
+function approvalDetail(t: PendingTestRow, bandId: string | null, bands: CheckBand[]): Partial<ApprovalDetail> {
   if (!t.id || t.duration_sec == null || t.distance_m == null) return {};
   const durationSec = Number(t.duration_sec);
   const distanceM = Number(t.distance_m);

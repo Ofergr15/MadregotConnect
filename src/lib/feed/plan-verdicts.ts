@@ -18,6 +18,9 @@ import { gradePlanBlocks, traceFromLaps } from '@/lib/academy/execution';
 import { dominantWatchStep, gradeWatchSteps } from '@/lib/academy/watch-steps';
 import { normalizeStoredLaps } from '@/lib/garmin/laps';
 import type { ExecutedWorkout } from '@/lib/garmin/executed-workout';
+import type { ParsedWorkout } from '@/lib/ai/types';
+import { workoutDistanceMeters } from '@/lib/workout-distance';
+import { classifyWorkout, type WorkoutType } from '@/lib/plans/session-summary';
 
 type SupabaseServer = ReturnType<typeof createServerClient>;
 
@@ -60,7 +63,32 @@ type SupabaseServer = ReturnType<typeof createServerClient>;
  * session where the athlete covered the distance at entirely the wrong pace —
  * the one output this feature must never produce, on the app's landing page.
  */
-export type FeedPlanVerdict = ExecutionSummary;
+export type FeedPlanVerdict = ExecutionSummary & {
+  /**
+   * What the run was graded against, for a client that has no copy of the plan: the native feed
+   * card caps a short run's ring by the planned distance, and a run outside the week the app has
+   * saved (an older card, someone else's run for staff) has no plan on the device to read it from.
+   * Kilometres to one decimal, the lane's workout midpoint (`workoutDistanceMeters`); null when the
+   * workout has no distance to speak of (a timed session with no pace to estimate it).
+   */
+  plannedKm: number | null;
+  /** The planned workout's type as `classifyWorkout` names it; null if it can't be classified. */
+  plannedType: WorkoutType | null;
+};
+
+/** `plannedKm` / `plannedType` off the workout a run was graded against. Never throws. */
+export function plannedFacts(planned: ParsedWorkout): Pick<FeedPlanVerdict, 'plannedKm' | 'plannedType'> {
+  let plannedKm: number | null = null;
+  let plannedType: WorkoutType | null = null;
+  try {
+    const m = workoutDistanceMeters(planned);
+    plannedKm = Number.isFinite(m) && m > 0 ? Math.round(m / 100) / 10 : null;
+  } catch { /* no distance */ }
+  try {
+    plannedType = classifyWorkout(planned);
+  } catch { /* unclassifiable */ }
+  return { plannedKm, plannedType };
+}
 
 /** Who is looking — the ring is theirs, or they are staff. See `visibleRuns`. */
 export interface VerdictViewer {
@@ -310,7 +338,7 @@ export async function loadFeedPlanVerdicts(
       // reading "—" on a scrolling feed is noise; the run's own detail explains
       // which it was and why.
       if (verdict.status !== 'graded') continue;
-      out.set(row.id, toExecutionSummary(verdict));
+      out.set(row.id, { ...toExecutionSummary(verdict), ...plannedFacts(planned) });
     }
     await Promise.allSettled(laneWrites);
   } catch (err) {

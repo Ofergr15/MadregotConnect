@@ -57,7 +57,7 @@ const supabase = {
   },
 } as never;
 
-const { loadFeedPlanVerdicts } = await import('@/lib/feed/plan-verdicts');
+const { loadFeedPlanVerdicts, plannedFacts } = await import('@/lib/feed/plan-verdicts');
 type Viewer = Parameters<typeof loadFeedPlanVerdicts>[2];
 
 /** A coach on the club page: grades everyone, because that is the job. */
@@ -543,5 +543,39 @@ describe('loadFeedPlanVerdicts', () => {
     );
     const laps = ops.find(o => o.table === 'athlete_activities')!;
     expect(argOf(laps, 'in')?.[1]).toEqual(['mine']);
+  });
+});
+
+describe('planVerdict.plannedKm / plannedType (native short-run cap)', () => {
+  it('a graded verdict names the planned distance and type of the workout it was graded against', async () => {
+    stubClub();
+    const out = await load([run('act-fast', FAST, 282)]);
+    expect(out.get('act-fast')).toMatchObject({ status: 'graded', plannedKm: 10, plannedType: 'easy' });
+  });
+
+  it('follows the individual plan when that is what graded the run', async () => {
+    stubClub({
+      indiv: [{
+        athlete_id: FAST,
+        week_start_date: '2026-09-06',
+        parsed_workouts: { workouts: [{ ...steadyRun(3), name: 'ריצה ארוכה', distanceMinKm: 22, distanceMaxKm: 22,
+          steps: [{ ...steadyRun(3).steps[0], durationValue: 22000 }] }] },
+        created_at: '2026-09-05T00:00:00Z',
+      }],
+    });
+    const out = await load([run('act-fast', FAST, 282)]);
+    expect(out.get('act-fast')).toMatchObject({ workoutName: 'ריצה ארוכה', plannedKm: 22, plannedType: 'long_run' });
+  });
+
+  it('plannedFacts: km to one decimal, the classifyWorkout type, null distance when there is none', () => {
+    expect(plannedFacts({ ...steadyRun(3), distanceMinKm: 12.34, distanceMaxKm: 12.34, steps: [{ ...steadyRun(3).steps[0], durationValue: 12340 }] } as never))
+      .toEqual({ plannedKm: 12.3, plannedType: 'easy' });
+    expect(plannedFacts({ ...steadyRun(3), name: 'tempo', distanceMinKm: undefined, distanceMaxKm: undefined, steps: [] } as never))
+      .toEqual({ plannedKm: null, plannedType: 'tempo' });
+  });
+
+  it('plannedFacts never throws on a malformed workout', () => {
+    expect(() => plannedFacts({} as never)).not.toThrow();
+    expect(plannedFacts({} as never)).toEqual({ plannedKm: null, plannedType: null });
   });
 });
