@@ -1,5 +1,5 @@
 {
-  "$comment": "Response contracts for the 25 routes the native iOS app calls (ios/docs/API_CONTRACT.md on branch native-ios + the Swift client on u21-native). Success (2xx) bodies only. Validated by src/__tests__/iosRouteContracts.test.ts; breaking changes against docs/contracts/ios-routes.baseline.json fail CI. Subset of JSON Schema: type, properties, required, items, enum, $ref to #/$defs.",
+  "$comment": "Response contracts for the routes the native iOS app calls (ios/docs/API_CONTRACT.md on branch native-ios + the Swift client on u21-native). Success (2xx) bodies only. Validated by src/__tests__/iosRouteContracts.test.ts; breaking changes against docs/contracts/ios-routes.baseline.json fail CI. Subset of JSON Schema: type, properties, required, items, enum, $ref to #/$defs.",
   "$defs": {
     "Liker": {
       "type": "object",
@@ -8,6 +8,80 @@
         "athleteId": { "type": "string" },
         "name": { "type": "string" },
         "avatarUrl": { "type": ["string", "null"] }
+      }
+    },
+    "RosterRunner": {
+      "type": "object",
+      "required": ["id", "name", "avatarUrl", "squad", "pack", "sub", "groupId", "academy", "isNew", "joined", "availability", "availabilitySetBy", "lists", "populations", "planKm", "toDateTarget", "weekTarget", "kmWeek", "strip", "missedRun", "lastRun", "offBand", "slowBand", "pain", "weekExec", "accuracy", "plannedToday", "ranToday", "todayName", "attention"],
+      "properties": {
+        "id": {"type": "string"},
+        "name": {"type": "string"},
+        "avatarUrl": {"type": ["string", "null"]},
+        "squad": {"type": ["number", "null"]},
+        "pack": {"type": ["string", "null"]},
+        "sub": {"type": ["string", "null"]},
+        "groupId": {"type": ["string", "null"]},
+        "academy": {"type": "boolean"},
+        "isNew": {"type": "boolean"},
+        "joined": {"type": ["string", "null"]},
+        "availability": {"type": "string", "enum": ["active", "injured", "paused"]},
+        "availabilitySetBy": {"type": ["string", "null"]},
+        "lists": {"type": "array", "items": {"type": "string"}},
+        "populations": {"type": "array", "items": {"type": "string"}},
+        "planKm": {"type": "number"},
+        "toDateTarget": {"type": "number"},
+        "weekTarget": {"type": "number"},
+        "kmWeek": {"type": "number"},
+        "strip": {"type": "array", "items": {"$ref": "#/$defs/RosterStripDay"}},
+        "missedRun": {"type": "number"},
+        "lastRun": {"type": ["string", "null"]},
+        "offBand": {"type": ["object", "null"]},
+        "slowBand": {"type": ["object", "null"]},
+        "pain": {
+          "type": ["object", "null"],
+          "required": ["date", "detail", "where", "rpe", "repeat"],
+          "properties": {
+            "date": {"type": "string"},
+            "detail": {"type": ["string", "null"]},
+            "where": {"type": ["string", "null"]},
+            "rpe": {"type": ["number", "null"]},
+            "repeat": {"type": "boolean"}
+          }
+        },
+        "weekExec": {
+          "type": "object",
+          "required": ["done", "of", "pct"],
+          "properties": {"done": {"type": "number"}, "of": {"type": "number"}, "pct": {"type": ["number", "null"]}}
+        },
+        "accuracy": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["week", "pct", "done", "of"],
+            "properties": {
+              "week": {"type": "string"},
+              "pct": {"type": ["number", "null"]},
+              "done": {"type": "number"},
+              "of": {"type": "number"}
+            }
+          }
+        },
+        "plannedToday": {"type": "boolean"},
+        "ranToday": {"type": "boolean"},
+        "todayName": {"type": ["string", "null"]},
+        "attention": {"type": "number"}
+      }
+    },
+    "RosterStripDay": {
+      "type": "object",
+      "required": ["dow", "date", "s", "km", "plannedKm", "name"],
+      "properties": {
+        "dow": {"type": "number"},
+        "date": {"type": "string"},
+        "s": {"type": "string", "enum": ["done", "partial", "missed", "rest", "extra", "today", "future"]},
+        "km": {"type": ["number", "null"]},
+        "plannedKm": {"type": "number"},
+        "name": {"type": ["string", "null"]}
       }
     },
     "Comment": {
@@ -50,6 +124,42 @@
             "workoutName": { "type": ["string", "null"] },
             "plannedKm": { "type": ["number", "null"] },
             "plannedType": { "type": ["string", "null"], "enum": ["long_run", "intervals", "tempo", "fartlek", "progressive", "easy", "rest", null] }
+          }
+        }
+      }
+    },
+    "ClubUpdate": {
+      "type": "object",
+      "required": ["id", "author", "body", "imageUrl", "breaking", "pinned", "createdAt", "editedAt", "reactions"],
+      "properties": {
+        "id": { "type": "string" },
+        "author": {
+          "type": "object",
+          "required": ["id", "name", "avatarUrl", "role"],
+          "properties": {
+            "id": { "type": "string" },
+            "name": { "type": "string" },
+            "avatarUrl": { "type": ["string", "null"] },
+            "role": { "type": "string" }
+          }
+        },
+        "body": { "type": "string" },
+        "imageUrl": { "type": ["string", "null"] },
+        "breaking": { "type": "boolean" },
+        "pinned": { "type": "boolean" },
+        "topicId": { "type": ["string", "null"] },
+        "createdAt": { "type": "string" },
+        "editedAt": { "type": ["string", "null"] },
+        "reactions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["emoji", "count", "mine"],
+            "properties": {
+              "emoji": { "type": "string" },
+              "count": { "type": "number" },
+              "mine": { "type": "boolean" }
+            }
           }
         }
       }
@@ -103,108 +213,34 @@
         "hasClubPlan": { "type": "boolean" },
         "publishedAt": { "type": ["string", "null"] },
         "dailyDistances": { "type": "array", "items": { "type": "object" } },
-        "sessions": { "type": "array", "items": { "type": "object" } },
+        "sessions": { "type": "array", "items": { "$ref": "#/$defs/WeekSession" } },
         "typeDistribution": { "type": "object" },
         "weekTotalMin": { "type": "number" },
         "weekTotalMax": { "type": "number" },
         "trainingDays": { "type": "number" }
       }
     },
-    "ClubUpdate": {
+    "WeekSession": {
+      "$comment": "One session of the week (lib/plans/workout-parsing.ts buildWeekSessions). `type` is classifyWorkout's WorkoutType: the native score ring and the feed card are gated on it (quality / long only). `daySession` is the coach's one-day group-session mark: the Week screen's and the feed's היום meetup line read startTime + place from it.",
       "type": "object",
-      "required": ["id", "author", "body", "imageUrl", "breaking", "pinned", "createdAt", "editedAt", "reactions"],
+      "required": ["key", "dayOfWeek", "name", "type", "kind", "partIndex", "partCount", "optional", "kmMin", "kmMax", "durationSec", "steps"],
       "properties": {
-        "id": { "type": "string" },
-        "author": {
-          "type": "object",
-          "required": ["id", "name", "avatarUrl", "role"],
-          "properties": {
-            "id": { "type": "string" },
-            "name": { "type": "string" },
-            "avatarUrl": { "type": ["string", "null"] },
-            "role": { "type": "string" }
-          }
-        },
-        "body": { "type": "string" },
-        "imageUrl": { "type": ["string", "null"] },
-        "breaking": { "type": "boolean" },
-        "pinned": { "type": "boolean" },
-        "topicId": { "type": ["string", "null"] },
-        "createdAt": { "type": "string" },
-        "editedAt": { "type": ["string", "null"] },
-        "reactions": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "required": ["emoji", "count", "mine"],
-            "properties": {
-              "emoji": { "type": "string" },
-              "count": { "type": "number" },
-              "mine": { "type": "boolean" }
-            }
-          }
-        }
-      }
-    },
-    "RosterStripDay": {
-      "type": "object",
-      "required": ["dow", "date", "s", "km", "plannedKm"],
-      "properties": {
-        "dow": { "type": "number" },
-        "date": { "type": "string" },
-        "s": { "type": "string", "enum": ["done", "partial", "missed", "rest", "extra", "today", "future"] },
-        "km": { "type": ["number", "null"] },
-        "plannedKm": { "type": "number" },
-        "name": { "type": ["string", "null"] }
-      }
-    },
-    "RosterRunner": {
-      "type": "object",
-      "required": ["id", "name", "squad", "pack", "groupId", "academy", "isNew", "availability", "lists", "populations", "planKm", "toDateTarget", "weekTarget", "kmWeek", "strip", "missedRun", "lastRun", "pain", "weekExec", "plannedToday", "ranToday"],
-      "properties": {
-        "id": { "type": "string" },
+        "key": { "type": "string" },
+        "dayOfWeek": { "type": "number" },
         "name": { "type": "string" },
-        "avatarUrl": { "type": ["string", "null"] },
-        "squad": { "type": ["number", "null"] },
-        "pack": { "type": ["string", "null"] },
-        "sub": { "type": ["string", "null"] },
-        "groupId": { "type": ["string", "null"] },
-        "academy": { "type": "boolean" },
-        "isNew": { "type": "boolean" },
-        "joined": { "type": ["string", "null"] },
-        "availability": { "type": "string", "enum": ["active", "injured", "paused"] },
-        "availabilitySetBy": { "type": ["string", "null"] },
-        "lists": { "type": "array", "items": { "type": "string" } },
-        "populations": { "type": "array", "items": { "type": "string" } },
-        "planKm": { "type": "number" },
-        "toDateTarget": { "type": "number" },
-        "weekTarget": { "type": "number" },
-        "kmWeek": { "type": "number" },
-        "strip": { "type": "array", "items": { "$ref": "#/$defs/RosterStripDay" } },
-        "missedRun": { "type": "number" },
-        "lastRun": { "type": ["string", "null"] },
-        "pain": {
-          "type": ["object", "null"],
-          "required": ["date", "repeat"],
-          "properties": {
-            "date": { "type": "string" },
-            "detail": { "type": ["string", "null"] },
-            "where": { "type": ["string", "null"] },
-            "rpe": { "type": ["number", "null"] },
-            "repeat": { "type": "boolean" }
-          }
-        },
-        "weekExec": {
-          "type": "object",
-          "required": ["done", "of", "pct"],
-          "properties": {
-            "done": { "type": "number" },
-            "of": { "type": "number" },
-            "pct": { "type": ["number", "null"] }
-          }
-        },
-        "plannedToday": { "type": "boolean" },
-        "ranToday": { "type": "boolean" }
+        "type": { "type": "string", "enum": ["long_run", "intervals", "tempo", "fartlek", "progressive", "easy", "rest"] },
+        "kind": { "type": ["string", "null"] },
+        "partIndex": { "type": "number" },
+        "partCount": { "type": "number" },
+        "optional": { "type": "boolean" },
+        "kmMin": { "type": "number" },
+        "kmMax": { "type": "number" },
+        "durationSec": { "type": "number" },
+        "steps": { "type": "array" },
+        "daySession": {
+          "type": "object", "required": ["quality"],
+          "properties": { "quality": { "type": "boolean" }, "startTime": { "type": ["string", "null"] }, "place": { "type": ["string", "null"] } }
+        }
       }
     }
   },
@@ -394,6 +430,59 @@
         "properties": { "comments": { "type": "array", "items": { "$ref": "#/$defs/Comment" } } }
       }
     },
+    "club-updates": {
+      "method": "GET", "path": "/api/club-updates",
+      "response": {
+        "type": "object",
+        "required": ["enabled", "updates"],
+        "properties": {
+          "enabled": { "type": "boolean" },
+          "canWrite": { "type": "boolean" },
+          "admin": { "type": "boolean" },
+          "me": { "type": ["string", "null"] },
+          "missing": { "type": "boolean" },
+          "updates": { "type": "array", "items": { "$ref": "#/$defs/ClubUpdate" } }
+        }
+      }
+    },
+    "club-updates.edit": {
+      "method": "PATCH", "path": "/api/club-updates/[id]",
+      "response": {
+        "type": "object",
+        "required": ["update"],
+        "properties": { "update": { "$ref": "#/$defs/ClubUpdate" } }
+      }
+    },
+    "feed.pinned": {
+      "method": "GET", "path": "/api/feed/pinned",
+      "response": {
+        "type": "object",
+        "required": ["items"],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "allOf": [
+                { "$ref": "#/$defs/FeedItem" },
+                {
+                  "type": "object",
+                  "required": ["pinnedUntil"],
+                  "properties": { "pinnedUntil": { "type": "string" } }
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    "feed.item.pin": {
+      "method": "PATCH", "path": "/api/feed/items/[id]/pin",
+      "response": {
+        "type": "object",
+        "required": ["id", "pinnedUntil"],
+        "properties": { "id": { "type": "string" }, "pinnedUntil": { "type": ["string", "null"] } }
+      }
+    },
     "notifications.inbox": {
       "method": "GET", "path": "/api/notifications/inbox",
       "response": {
@@ -455,6 +544,88 @@
         ]
       }
     },
+    "coach.roster": {
+      "method": "GET",
+      "path": "/api/coach/roster",
+      "note": "Staff only. nextWeekPublished + meta.nextPlanWeek drive the 'plan not published' row of מחכה לך.",
+      "response": {
+        "type": "object",
+        "required": ["meta", "squads", "lists", "club", "nextWeekPublished", "routing", "runners"],
+        "properties": {
+          "meta": {
+            "type": "object",
+            "required": ["today", "planWeek", "activityWeek", "nextPlanWeek", "bandWeeks", "listsAvailable", "availabilityAvailable"],
+            "properties": {
+              "today": {"type": "string"},
+              "planWeek": {"type": "string"},
+              "activityWeek": {"type": "string"},
+              "nextPlanWeek": {"type": "string"},
+              "bandWeeks": {"type": "array", "items": {"type": "string"}},
+              "listsAvailable": {"type": "boolean"},
+              "availabilityAvailable": {"type": "boolean"}
+            }
+          },
+          "squads": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["squad", "pack", "sub", "groupId"],
+              "properties": {
+                "squad": {"type": "number"},
+                "pack": {"type": "string"},
+                "sub": {"type": ["string", "null"]},
+                "groupId": {"type": "string"}
+              }
+            }
+          },
+          "lists": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "name", "note", "count"],
+              "properties": {
+                "id": {"type": "string"},
+                "name": {"type": "string"},
+                "note": {"type": ["string", "null"]},
+                "count": {"type": "number"}
+              }
+            }
+          },
+          "club": {
+            "type": "object",
+            "required": ["execPct", "execDone", "execOf", "ranToday", "plannedToday", "byPopulation", "activeRunners", "outRunners", "km", "kmPrevSamePoint", "runners", "todaySession"],
+            "properties": {
+              "execPct": {"type": ["number", "null"]},
+              "execDone": {"type": "number"},
+              "execOf": {"type": "number"},
+              "ranToday": {"type": "number"},
+              "plannedToday": {"type": "number"},
+              "byPopulation": {"type": "object"},
+              "activeRunners": {"type": "number"},
+              "outRunners": {"type": "number"},
+              "km": {"type": "number"},
+              "kmPrevSamePoint": {"type": "number"},
+              "runners": {"type": "number"},
+              "todaySession": {"type": ["string", "null"]}
+            }
+          },
+          "nextWeekPublished": {"type": "boolean"},
+          "routing": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["kind", "label", "roles"],
+              "properties": {
+                "kind": {"type": "string"},
+                "label": {"type": "string"},
+                "roles": {"type": ["array", "null"], "items": {"type": "string"}}
+              }
+            }
+          },
+          "runners": {"type": "array", "items": {"$ref": "#/$defs/RosterRunner"}}
+        }
+      }
+    },
     "public.groups": {
       "method": "GET", "path": "/api/public/groups",
       "response": {
@@ -482,106 +653,147 @@
       "method": "GET", "path": "/api/version",
       "response": { "type": "object", "required": ["version"], "properties": { "version": { "type": "string" } } }
     },
-    "coach.roster": {
-      "method": "GET", "path": "/api/coach/roster",
+    "reminder-config.get": {
+      "method": "GET", "path": "/api/reminder-config",
       "response": {
-        "type": "object",
-        "required": ["meta", "squads", "club", "nextWeekPublished", "runners"],
+        "$comment": "Native Week + feed היום: teamDays (0 = Sunday) are the club's practice days; workoutHour is the start HOUR only (Israel), so the meetup line says 'בשעה 18' and never invents a minute.",
+        "type": "object", "required": ["config"],
         "properties": {
-          "meta": {
-            "type": "object",
-            "required": ["today", "planWeek", "activityWeek", "nextPlanWeek", "listsAvailable"],
+          "config": {
+            "type": "object", "required": ["teamDays", "workoutHour"],
             "properties": {
-              "today": { "type": "string" },
-              "planWeek": { "type": "string" },
-              "activityWeek": { "type": "string" },
-              "nextPlanWeek": { "type": "string" },
-              "listsAvailable": { "type": "boolean" }
-            }
-          },
-          "squads": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "required": ["squad", "pack", "groupId"],
-              "properties": {
-                "squad": { "type": "number" },
-                "pack": { "type": "string" },
-                "sub": { "type": ["string", "null"] },
-                "groupId": { "type": "string" }
-              }
-            }
-          },
-          "club": {
-            "type": "object",
-            "required": ["execPct", "execDone", "execOf", "ranToday", "plannedToday", "km", "kmPrevSamePoint"],
-            "properties": {
-              "execPct": { "type": ["number", "null"] },
-              "execDone": { "type": "number" },
-              "execOf": { "type": "number" },
-              "ranToday": { "type": "number" },
-              "plannedToday": { "type": "number" },
-              "km": { "type": "number" },
-              "kmPrevSamePoint": { "type": "number" },
-              "todaySession": { "type": ["string", "null"] }
-            }
-          },
-          "nextWeekPublished": { "type": "boolean" },
-          "runners": { "type": "array", "items": { "$ref": "#/$defs/RosterRunner" } }
-        }
-      }
-    },
-    "club-updates": {
-      "method": "GET", "path": "/api/club-updates",
-      "response": {
-        "type": "object",
-        "required": ["enabled", "updates"],
-        "properties": {
-          "enabled": { "type": "boolean" },
-          "canWrite": { "type": "boolean" },
-          "admin": { "type": "boolean" },
-          "me": { "type": ["string", "null"] },
-          "missing": { "type": "boolean" },
-          "updates": { "type": "array", "items": { "$ref": "#/$defs/ClubUpdate" } }
-        }
-      }
-    },
-    "club-updates.edit": {
-      "method": "PATCH", "path": "/api/club-updates/[id]",
-      "response": {
-        "type": "object",
-        "required": ["update"],
-        "properties": { "update": { "$ref": "#/$defs/ClubUpdate" } }
-      }
-    },
-    "feed.pinned": {
-      "method": "GET", "path": "/api/feed/pinned",
-      "response": {
-        "type": "object",
-        "required": ["items"],
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "allOf": [
-                { "$ref": "#/$defs/FeedItem" },
-                {
-                  "type": "object",
-                  "required": ["pinnedUntil"],
-                  "properties": { "pinnedUntil": { "type": "string" } }
-                }
-              ]
+              "teamDays": { "type": "array", "items": { "type": "number" } },
+              "workoutHour": { "type": "number" },
+              "dayBefore": { "type": "object" },
+              "eveningBefore": { "type": "object" }
             }
           }
         }
       }
     },
-    "feed.item.pin": {
-      "method": "PATCH", "path": "/api/feed/items/[id]/pin",
+    "attendance.lineup": {
+      "method": "GET", "path": "/api/attendance/lineup",
       "response": {
+        "$comment": "Who is coming to a club day (?weekStart=YYYY-MM-DD&day=0..6). Only the caller's own 'no' ever leaves the server (`mine`).",
+        "type": "object", "required": ["total", "packs", "mine", "homeIndex"],
+        "properties": {
+          "total": { "type": "number" },
+          "homeIndex": { "type": "number" },
+          "packs": {
+            "type": "array",
+            "items": {
+              "type": "object", "required": ["index", "count", "faces"],
+              "properties": {
+                "index": { "type": "number" },
+                "count": { "type": "number" },
+                "faces": {
+                  "type": "array",
+                  "items": { "type": "object", "required": ["id", "name", "avatarUrl"], "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "avatarUrl": { "type": ["string", "null"] } } }
+                }
+              }
+            }
+          },
+          "mine": { "type": ["object", "null"], "required": ["attending", "index"], "properties": { "attending": { "type": "boolean" }, "index": { "type": "number" } } }
+        }
+      }
+    },
+    "academy.segments": {
+      "method": "GET", "path": "/api/academy/segments",
+      "response": {
+        "$comment": "Run detail + the Week after-run card: ?activityId=&verdict=1[&bands=1]. `verdict` is self-or-staff (null for anyone else, or a run with no plan). The ring reads verdict.score; its short-run cap reads verdict.paceScope (the main block, never the warm-up).",
         "type": "object",
-        "required": ["id", "pinnedUntil"],
-        "properties": { "id": { "type": "string" }, "pinnedUntil": { "type": ["string", "null"] } }
+        "properties": {
+          "segments": { "type": "array" },
+          "aligned": { "type": "boolean" },
+          "reason": { "type": ["string", "null"] },
+          "watchSteps": { "type": ["object", "null"] },
+          "verdict": {
+            "type": ["object", "null"],
+            "required": ["activityId", "status", "score", "workoutName", "paceBandMin", "paceBandMax", "paceScope", "wholeRunPace", "metrics"],
+            "properties": {
+              "activityId": { "type": "string" },
+              "status": { "type": "string", "enum": ["graded", "ungraded", "unplanned"] },
+              "score": { "type": ["number", "null"] },
+              "workoutName": { "type": ["string", "null"] },
+              "paceBandMin": { "type": ["number", "null"] },
+              "paceBandMax": { "type": ["number", "null"] },
+              "wholeRunPace": { "type": ["number", "null"] },
+              "paceScope": {
+                "type": ["object", "null"],
+                "properties": { "label": { "type": "string" }, "truncated": { "type": "boolean" }, "ranLengthM": { "type": ["number", "null"] }, "plannedLengthM": { "type": ["number", "null"] } }
+              },
+              "metrics": { "type": "array", "items": { "type": "object", "required": ["key"], "properties": { "key": { "type": "string" } } } },
+              "parts": { "type": "array" }
+            }
+          }
+        }
+      }
+    },
+    "activities.list": {
+      "method": "GET", "path": "/api/activities",
+      "response": {
+        "$comment": "Native Week: ?athleteId=&scope=self&since=&until= → the caller's own runs for the plan week. MyRunsParser reads id, start_time, distance (metres), moving_duration / duration and average_pace.",
+        "type": "object", "required": ["activities"],
+        "properties": {
+          "activities": {
+            "type": "array",
+            "items": {
+              "type": "object", "required": ["id", "start_time", "distance"],
+              "properties": {
+                "id": { "type": "string" },
+                "start_time": { "type": "string" },
+                "distance": { "type": ["number", "null"] },
+                "duration": { "type": ["number", "null"] },
+                "moving_duration": { "type": ["number", "null"] },
+                "average_pace": { "type": ["number", "null"] }
+              }
+            }
+          }
+        }
+      }
+    },
+    "activities.stream": {
+      "method": "GET", "path": "/api/activities/stream",
+      "response": {
+        "$comment": "Run detail charts (?activityId=). stream null = no trace yet. A hidden pace sends t: [] and an all-null pace series; the d axis always stays.",
+        "type": "object", "required": ["stream"],
+        "properties": {
+          "stream": { "type": ["object", "null"], "properties": { "d": { "type": "array" }, "t": { "type": "array" } } },
+          "kmSplits": { "type": ["array", "null"] },
+          "laps": { "type": ["array", "null"] },
+          "maxHr": { "type": ["number", "null"] },
+          "hrVisible": { "type": "boolean" }
+        }
+      }
+    },
+    "activities.analysis": {
+      "method": "GET", "path": "/api/activities/analysis",
+      "response": {
+        "$comment": "Run detail analysis tab (?activityId=).",
+        "type": "object", "required": ["workout", "similar", "efforts", "prs"],
+        "properties": {
+          "workout": { "type": ["object", "null"] },
+          "similar": { "type": "array" },
+          "efforts": { "type": "array" },
+          "prs": { "type": "object" },
+          "recovery": { "type": "array" },
+          "technique": { "type": "array" },
+          "conditions": { "type": ["object", "null"] },
+          "hrVisible": { "type": "boolean" }
+        }
+      }
+    },
+    "activities.similar": {
+      "method": "GET", "path": "/api/activities/similar",
+      "response": {
+        "$comment": "Run detail 'compared with similar runs' (?id=&scope=same|type|all). masked = the owner hides pace: no sessions.",
+        "type": "object", "required": ["kind", "scope", "sessions", "masked"],
+        "properties": {
+          "kind": { "type": ["string", "null"] },
+          "scope": { "type": "string", "enum": ["same", "type", "all"] },
+          "sessions": { "type": "array" },
+          "masked": { "type": "boolean" }
+        }
       }
     }
   }
