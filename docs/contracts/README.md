@@ -28,8 +28,9 @@ Each note is backed by tests that run the real route handlers against a fake dat
 | Run details (GPS, splits, owner-only HR trace) | `run-details.md` | `activityDetailsContract` |
 | Apple Watch device API (`/api/device/*`) | `watch-device.md` | `deviceApiContract` |
 | Abuse controls on public routes (u21 register, email-code) | `public-route-abuse.md` | `u21RegisterConcurrency`, `emailCodeMembershipOracle`, `emailCodeVerifyRace` |
-| **iOS app: JSON Schemas for every route it calls (32), breaking-change gate** | `ios-routes.json` (baseline: `ios-routes.baseline.json`); the called-route list with sources and exclusions: `ios-called-routes.json` | `iosRouteContracts`, `iosCalledRoutes`, `iosRouteContractsWrites` + `expectIosContract()` in the per-route tests above |
+| **iOS app: JSON Schemas for its 20 routes, breaking-change gate** | `ios-routes.json` (baseline: `ios-routes.baseline.json`) | `iosRouteContracts` + `expectIosContract()` in the per-route tests above |
 | Staff write permissions by role | `staff-write-authz.md` | `staffWriteAuthz` |
+| iOS app: every route it calls, with its source, has a contract or a stated reason (task 233) | `ios-called-routes.json` | `iosCalledRoutes`, `iosRouteContractsWrites` |
 
 ## Not built on the server (no contract possible yet)
 

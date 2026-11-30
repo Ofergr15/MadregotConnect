@@ -1,5 +1,5 @@
 {
-  "$comment": "Response contracts for every route the native iOS app calls (32; the list with its sources is docs/contracts/ios-called-routes.json) (ios/docs/API_CONTRACT.md on branch native-ios + the Swift client on u21-native). Success (2xx) bodies only. Validated by src/__tests__/iosRouteContracts.test.ts; breaking changes against docs/contracts/ios-routes.baseline.json fail CI. Subset of JSON Schema: type, properties, required, items, enum, $ref to #/$defs.",
+  "$comment": "Response contracts for the routes the native iOS app calls (ios/docs/API_CONTRACT.md on branch native-ios + the Swift client on u21-native). Success (2xx) bodies only. Validated by src/__tests__/iosRouteContracts.test.ts; breaking changes against docs/contracts/ios-routes.baseline.json fail CI. Subset of JSON Schema: type, properties, required, items, enum, $ref to #/$defs.",
   "$defs": {
     "Liker": {
       "type": "object",
@@ -37,7 +37,21 @@
         "averagePace": { "type": ["number", "null"] },
         "averageHr": { "type": ["number", "null"] },
         "maxHr": { "type": ["number", "null"] },
-        "hasRoute": { "type": "boolean" }
+        "hasRoute": { "type": "boolean" },
+        "planVerdict": {
+          "$comment": "Only on the viewer's own runs (or for staff); null when absent. plannedKm/plannedType describe the workout the run was graded against, so the card can cap a short run without a copy of the plan.",
+          "type": ["object", "null"],
+          "required": ["activityId", "status", "score", "direction", "workoutName", "plannedKm", "plannedType"],
+          "properties": {
+            "activityId": { "type": "string" },
+            "status": { "type": "string" },
+            "score": { "type": ["number", "null"] },
+            "direction": { "type": ["string", "null"] },
+            "workoutName": { "type": ["string", "null"] },
+            "plannedKm": { "type": ["number", "null"] },
+            "plannedType": { "type": ["string", "null"], "enum": ["long_run", "intervals", "tempo", "fartlek", "progressive", "easy", "rest", null] }
+          }
+        }
       }
     },
     "FeedItem": {
@@ -89,11 +103,34 @@
         "hasClubPlan": { "type": "boolean" },
         "publishedAt": { "type": ["string", "null"] },
         "dailyDistances": { "type": "array", "items": { "type": "object" } },
-        "sessions": { "type": "array", "items": { "type": "object" } },
+        "sessions": { "type": "array", "items": { "$ref": "#/$defs/WeekSession" } },
         "typeDistribution": { "type": "object" },
         "weekTotalMin": { "type": "number" },
         "weekTotalMax": { "type": "number" },
         "trainingDays": { "type": "number" }
+      }
+    },
+    "WeekSession": {
+      "$comment": "One session of the week (lib/plans/workout-parsing.ts buildWeekSessions). `type` is classifyWorkout's WorkoutType: the native score ring and the feed card are gated on it (quality / long only). `daySession` is the coach's one-day group-session mark: the Week screen's and the feed's היום meetup line read startTime + place from it.",
+      "type": "object",
+      "required": ["key", "dayOfWeek", "name", "type", "kind", "partIndex", "partCount", "optional", "kmMin", "kmMax", "durationSec", "steps"],
+      "properties": {
+        "key": { "type": "string" },
+        "dayOfWeek": { "type": "number" },
+        "name": { "type": "string" },
+        "type": { "type": "string", "enum": ["long_run", "intervals", "tempo", "fartlek", "progressive", "easy", "rest"] },
+        "kind": { "type": ["string", "null"] },
+        "partIndex": { "type": "number" },
+        "partCount": { "type": "number" },
+        "optional": { "type": "boolean" },
+        "kmMin": { "type": "number" },
+        "kmMax": { "type": "number" },
+        "durationSec": { "type": "number" },
+        "steps": { "type": "array" },
+        "daySession": {
+          "type": "object", "required": ["quality"],
+          "properties": { "quality": { "type": "boolean" }, "startTime": { "type": ["string", "null"] }, "place": { "type": ["string", "null"] } }
+        }
       }
     }
   },
@@ -180,6 +217,83 @@
         }
       }
     },
+    "auth.email-code.send": {
+      "method": "POST", "path": "/api/auth/email-code", "note": "action=send. The same 200 for a member and a stranger (no oracle).",
+      "response": { "type": "object", "required": ["ok"], "properties": { "ok": { "type": "boolean" } } }
+    },
+    "auth.claim-login": {
+      "method": "POST", "path": "/api/auth/claim-login", "note": "Strava login handoff (gap G1). 404 { error } = nothing waiting, the normal answer.",
+      "response": {
+        "type": "object", "required": ["session"],
+        "properties": {
+          "session": {
+            "type": "object", "required": ["access_token", "refresh_token"],
+            "properties": { "access_token": { "type": "string" }, "refresh_token": { "type": "string" } }
+          }
+        }
+      }
+    },
+    "strava.login": {
+      "method": "GET", "path": "/api/strava", "note": "mode=login&challenge=<b64url sha256>. The callback itself is a browser redirect, not JSON.",
+      "response": { "type": "object", "required": ["authUrl"], "properties": { "authUrl": { "type": "string" } } }
+    },
+    "activities.kudos": {
+      "method": "GET", "path": "/api/activities/[id]/kudos",
+      "response": {
+        "type": "object", "required": ["count", "givenByMe", "givers"],
+        "properties": {
+          "count": { "type": "number" },
+          "givenByMe": { "type": "boolean" },
+          "givers": {
+            "type": "array",
+            "items": { "type": "object", "required": ["name", "avatarUrl"], "properties": { "name": { "type": "string" }, "avatarUrl": { "type": ["string", "null"] } } }
+          }
+        }
+      }
+    },
+    "feed.comments.post": {
+      "method": "POST", "path": "/api/feed/comments",
+      "response": {
+        "type": "object", "required": ["comment", "commentCount"],
+        "properties": { "comment": { "$ref": "#/$defs/Comment" }, "commentCount": { "type": "number" } }
+      }
+    },
+    "feed.comments.delete": {
+      "method": "DELETE", "path": "/api/feed/comments",
+      "response": {
+        "type": "object", "required": ["success", "commentCount"],
+        "properties": { "success": { "type": "boolean" }, "commentCount": { "type": "number" } }
+      }
+    },
+    "feed.item.edit": {
+      "method": "PATCH", "path": "/api/feed/items/[id]", "note": "Edits your own item; answers the re-projected card, same FeedItem as the GET.",
+      "response": { "type": "object", "required": ["item"], "properties": { "item": { "$ref": "#/$defs/FeedItem" } } }
+    },
+    "device.token": {
+      "method": "POST", "path": "/api/device/token", "note": "Refresh-token rotation; the presented token is spent.",
+      "response": {
+        "type": "object", "required": ["accessToken", "accessTokenExpiresAt", "refreshToken"],
+        "properties": { "accessToken": { "type": "string" }, "accessTokenExpiresAt": { "type": ["string", "number"] }, "refreshToken": { "type": "string" } }
+      }
+    },
+    "device.revoke": {
+      "method": "POST", "path": "/api/device/revoke",
+      "response": { "type": "object", "required": ["revoked"], "properties": { "revoked": { "type": "boolean" } } }
+    },
+    "public.signup": {
+      "method": "POST", "path": "/api/public/signup", "note": "The app switches on state; an unknown state reads as received.",
+      "response": {
+        "type": "object", "required": ["ok", "state"],
+        "properties": { "ok": { "type": "boolean" }, "state": { "type": "string", "enum": ["new", "pending", "member"] }, "request": { "type": "object", "required": ["id", "secret"], "properties": { "id": { "type": "string" }, "secret": { "type": "string" }, "createdAt": { "type": ["string", "null"] } } } }
+      }
+    },
+    "u21.register": {
+      "method": "POST", "path": "/api/u21/register", "note": "Identical for flagged, unflagged and honeypot submits.",
+      "response": {
+        "type": "object", "required": ["ok", "status"],
+        "properties": { "ok": { "type": "boolean" }, "status": { "type": "string", "enum": ["pending_review"] } }
+      }
+    },
     "athletes.summary": {
       "method": "GET", "path": "/api/athletes/summary",
       "response": {
@@ -243,6 +357,11 @@
           "stepBands": { "type": ["array", "null"] }
         }
       }
+    },
+    "activities.kudos.give": {
+      "method": "POST", "path": "/api/activities/[id]/kudos",
+      "note": "Idempotent give. Same id and schema as open PR #327.",
+      "response": { "type": "object", "required": ["given"], "properties": { "given": { "type": "boolean" } } }
     },
     "feed": {
       "method": "GET", "path": "/api/feed",
@@ -371,85 +490,147 @@
       "method": "GET", "path": "/api/version",
       "response": { "type": "object", "required": ["version"], "properties": { "version": { "type": "string" } } }
     },
-    "auth.email-code.send": {
-      "method": "POST", "path": "/api/auth/email-code", "note": "action=send. The same 200 for a member and a stranger (no oracle).",
-      "response": { "type": "object", "required": ["ok"], "properties": { "ok": { "type": "boolean" } } }
-    },
-    "auth.claim-login": {
-      "method": "POST", "path": "/api/auth/claim-login", "note": "Strava login handoff (gap G1). 404 { error } = nothing waiting, the normal answer.",
+    "reminder-config.get": {
+      "method": "GET", "path": "/api/reminder-config",
       "response": {
-        "type": "object", "required": ["session"],
+        "$comment": "Native Week + feed היום: teamDays (0 = Sunday) are the club's practice days; workoutHour is the start HOUR only (Israel), so the meetup line says 'בשעה 18' and never invents a minute.",
+        "type": "object", "required": ["config"],
         "properties": {
-          "session": {
-            "type": "object", "required": ["access_token", "refresh_token"],
-            "properties": { "access_token": { "type": "string" }, "refresh_token": { "type": "string" } }
+          "config": {
+            "type": "object", "required": ["teamDays", "workoutHour"],
+            "properties": {
+              "teamDays": { "type": "array", "items": { "type": "number" } },
+              "workoutHour": { "type": "number" },
+              "dayBefore": { "type": "object" },
+              "eveningBefore": { "type": "object" }
+            }
           }
         }
       }
     },
-    "strava.login": {
-      "method": "GET", "path": "/api/strava", "note": "mode=login&challenge=<b64url sha256>. The callback itself is a browser redirect, not JSON.",
-      "response": { "type": "object", "required": ["authUrl"], "properties": { "authUrl": { "type": "string" } } }
-    },
-    "activities.kudos": {
-      "method": "GET", "path": "/api/activities/[id]/kudos",
+    "attendance.lineup": {
+      "method": "GET", "path": "/api/attendance/lineup",
       "response": {
-        "type": "object", "required": ["count", "givenByMe", "givers"],
+        "$comment": "Who is coming to a club day (?weekStart=YYYY-MM-DD&day=0..6). Only the caller's own 'no' ever leaves the server (`mine`).",
+        "type": "object", "required": ["total", "packs", "mine", "homeIndex"],
         "properties": {
-          "count": { "type": "number" },
-          "givenByMe": { "type": "boolean" },
-          "givers": {
+          "total": { "type": "number" },
+          "homeIndex": { "type": "number" },
+          "packs": {
             "type": "array",
-            "items": { "type": "object", "required": ["name", "avatarUrl"], "properties": { "name": { "type": "string" }, "avatarUrl": { "type": ["string", "null"] } } }
+            "items": {
+              "type": "object", "required": ["index", "count", "faces"],
+              "properties": {
+                "index": { "type": "number" },
+                "count": { "type": "number" },
+                "faces": {
+                  "type": "array",
+                  "items": { "type": "object", "required": ["id", "name", "avatarUrl"], "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "avatarUrl": { "type": ["string", "null"] } } }
+                }
+              }
+            }
+          },
+          "mine": { "type": ["object", "null"], "required": ["attending", "index"], "properties": { "attending": { "type": "boolean" }, "index": { "type": "number" } } }
+        }
+      }
+    },
+    "academy.segments": {
+      "method": "GET", "path": "/api/academy/segments",
+      "response": {
+        "$comment": "Run detail + the Week after-run card: ?activityId=&verdict=1[&bands=1]. `verdict` is self-or-staff (null for anyone else, or a run with no plan). The ring reads verdict.score; its short-run cap reads verdict.paceScope (the main block, never the warm-up).",
+        "type": "object",
+        "properties": {
+          "segments": { "type": "array" },
+          "aligned": { "type": "boolean" },
+          "reason": { "type": ["string", "null"] },
+          "watchSteps": { "type": ["object", "null"] },
+          "verdict": {
+            "type": ["object", "null"],
+            "required": ["activityId", "status", "score", "workoutName", "paceBandMin", "paceBandMax", "paceScope", "wholeRunPace", "metrics"],
+            "properties": {
+              "activityId": { "type": "string" },
+              "status": { "type": "string", "enum": ["graded", "ungraded", "unplanned"] },
+              "score": { "type": ["number", "null"] },
+              "workoutName": { "type": ["string", "null"] },
+              "paceBandMin": { "type": ["number", "null"] },
+              "paceBandMax": { "type": ["number", "null"] },
+              "wholeRunPace": { "type": ["number", "null"] },
+              "paceScope": {
+                "type": ["object", "null"],
+                "properties": { "label": { "type": "string" }, "truncated": { "type": "boolean" }, "ranLengthM": { "type": ["number", "null"] }, "plannedLengthM": { "type": ["number", "null"] } }
+              },
+              "metrics": { "type": "array", "items": { "type": "object", "required": ["key"], "properties": { "key": { "type": "string" } } } },
+              "parts": { "type": "array" }
+            }
           }
         }
       }
     },
-    "activities.kudos.give": {
-      "method": "POST", "path": "/api/activities/[id]/kudos",
-      "response": { "type": "object", "required": ["given"], "properties": { "given": { "type": "boolean" } } }
-    },
-    "feed.comments.post": {
-      "method": "POST", "path": "/api/feed/comments",
+    "activities.list": {
+      "method": "GET", "path": "/api/activities",
       "response": {
-        "type": "object", "required": ["comment", "commentCount"],
-        "properties": { "comment": { "$ref": "#/$defs/Comment" }, "commentCount": { "type": "number" } }
+        "$comment": "Native Week: ?athleteId=&scope=self&since=&until= → the caller's own runs for the plan week. MyRunsParser reads id, start_time, distance (metres), moving_duration / duration and average_pace.",
+        "type": "object", "required": ["activities"],
+        "properties": {
+          "activities": {
+            "type": "array",
+            "items": {
+              "type": "object", "required": ["id", "start_time", "distance"],
+              "properties": {
+                "id": { "type": "string" },
+                "start_time": { "type": "string" },
+                "distance": { "type": ["number", "null"] },
+                "duration": { "type": ["number", "null"] },
+                "moving_duration": { "type": ["number", "null"] },
+                "average_pace": { "type": ["number", "null"] }
+              }
+            }
+          }
+        }
       }
     },
-    "feed.comments.delete": {
-      "method": "DELETE", "path": "/api/feed/comments",
+    "activities.stream": {
+      "method": "GET", "path": "/api/activities/stream",
       "response": {
-        "type": "object", "required": ["success", "commentCount"],
-        "properties": { "success": { "type": "boolean" }, "commentCount": { "type": "number" } }
+        "$comment": "Run detail charts (?activityId=). stream null = no trace yet. A hidden pace sends t: [] and an all-null pace series; the d axis always stays.",
+        "type": "object", "required": ["stream"],
+        "properties": {
+          "stream": { "type": ["object", "null"], "properties": { "d": { "type": "array" }, "t": { "type": "array" } } },
+          "kmSplits": { "type": ["array", "null"] },
+          "laps": { "type": ["array", "null"] },
+          "maxHr": { "type": ["number", "null"] },
+          "hrVisible": { "type": "boolean" }
+        }
       }
     },
-    "feed.item.edit": {
-      "method": "PATCH", "path": "/api/feed/items/[id]", "note": "Edits your own item; answers the re-projected card, same FeedItem as the GET.",
-      "response": { "type": "object", "required": ["item"], "properties": { "item": { "$ref": "#/$defs/FeedItem" } } }
-    },
-    "device.token": {
-      "method": "POST", "path": "/api/device/token", "note": "Refresh-token rotation; the presented token is spent.",
+    "activities.analysis": {
+      "method": "GET", "path": "/api/activities/analysis",
       "response": {
-        "type": "object", "required": ["accessToken", "accessTokenExpiresAt", "refreshToken"],
-        "properties": { "accessToken": { "type": "string" }, "accessTokenExpiresAt": { "type": ["string", "number"] }, "refreshToken": { "type": "string" } }
+        "$comment": "Run detail analysis tab (?activityId=).",
+        "type": "object", "required": ["workout", "similar", "efforts", "prs"],
+        "properties": {
+          "workout": { "type": ["object", "null"] },
+          "similar": { "type": "array" },
+          "efforts": { "type": "array" },
+          "prs": { "type": "object" },
+          "recovery": { "type": "array" },
+          "technique": { "type": "array" },
+          "conditions": { "type": ["object", "null"] },
+          "hrVisible": { "type": "boolean" }
+        }
       }
     },
-    "device.revoke": {
-      "method": "POST", "path": "/api/device/revoke",
-      "response": { "type": "object", "required": ["revoked"], "properties": { "revoked": { "type": "boolean" } } }
-    },
-    "public.signup": {
-      "method": "POST", "path": "/api/public/signup", "note": "The app switches on state; an unknown state reads as received.",
+    "activities.similar": {
+      "method": "GET", "path": "/api/activities/similar",
       "response": {
-        "type": "object", "required": ["ok", "state"],
-        "properties": { "ok": { "type": "boolean" }, "state": { "type": "string", "enum": ["new", "pending", "member"] }, "request": { "type": "object", "required": ["id", "secret"], "properties": { "id": { "type": "string" }, "secret": { "type": "string" }, "createdAt": { "type": ["string", "null"] } } } }
-      }
-    },
-    "u21.register": {
-      "method": "POST", "path": "/api/u21/register", "note": "Identical for flagged, unflagged and honeypot submits.",
-      "response": {
-        "type": "object", "required": ["ok", "status"],
-        "properties": { "ok": { "type": "boolean" }, "status": { "type": "string", "enum": ["pending_review"] } }
+        "$comment": "Run detail 'compared with similar runs' (?id=&scope=same|type|all). masked = the owner hides pace: no sessions.",
+        "type": "object", "required": ["kind", "scope", "sessions", "masked"],
+        "properties": {
+          "kind": { "type": ["string", "null"] },
+          "scope": { "type": "string", "enum": ["same", "type", "all"] },
+          "sessions": { "type": "array" },
+          "masked": { "type": "boolean" }
+        }
       }
     }
   }

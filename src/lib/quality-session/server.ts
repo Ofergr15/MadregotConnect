@@ -9,6 +9,7 @@ import { getPlanWeekStart } from '@/lib/utils';
 import { normalizeStoredLaps } from '@/lib/garmin/laps';
 import { segmentsFromSteps } from '@/lib/share/plan-segments';
 import { classifyWorkout, type WorkoutType } from '@/lib/plans/session-summary';
+import { easyPaceBand } from '@/lib/plans/step-estimate';
 import { isOptionalWorkout } from '@/lib/plans/normalize-plan';
 import { buildSession, type ActivityRow, type AthleteRow, type AttendanceRow, type GroupRow } from '@/lib/pack-stories/build';
 import { sessionLabel } from '@/lib/pack-stories/model';
@@ -29,10 +30,12 @@ export function qualityWorkout(workouts: ParsedWorkout[] | null | undefined, dow
   const day = (workouts || [])
     .filter(w => w.dayOfWeek === dow && w.partKind !== 'evening' && !isOptionalWorkout(w))
     .sort((a, b) => (a.partIndex ?? 1) - (b.partIndex ?? 1));
+  // Typed against the week's own easy band, as the plan screen and api/dashboard/weekly type it.
+  const easyBand = easyPaceBand(workouts || []) ?? undefined;
   // A quality part wins over a long run on the same morning (a long run with a set in it is the set).
   for (const want of [QUALITY_TYPES, ['long_run'] as WorkoutType[]]) {
     for (const w of day) {
-      const type = classifyWorkout(w);
+      const type = classifyWorkout(w, { easyBand });
       if (types.includes(type) && want.includes(type)) {
         return type === 'long_run' ? { name: (w.name || '').trim(), type, long: true } : { name: (w.name || '').trim(), type };
       }

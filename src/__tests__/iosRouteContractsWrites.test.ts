@@ -49,7 +49,8 @@ vi.mock('@/lib/feed/likes', async (orig) => ({
   ...(await orig<object>()),
   feedItemForActivity: async () => ({ id: 'fi-run', authorAthleteId: MATE }),
 }));
-vi.mock('@/lib/feed/notify', () => ({
+vi.mock('@/lib/feed/notify', async (orig) => ({
+  ...(await orig<object>()),
   notifyFeedInteraction: async () => {},
   notifyMentions: async () => {},
   loadFeedItemMeta: async () => ({ authorAthleteId: MATE, type: 'activity' }),

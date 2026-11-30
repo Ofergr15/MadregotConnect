@@ -96,11 +96,12 @@ export async function POST(request: Request) {
     const groupId = String(body?.groupId || '').trim();
     if (!groupId) return NextResponse.json({ error: 'groupId required' }, { status: 400 });
     const db = createServerClient();
-    const members = await groupChatMembers(db, groupId);
-    if (!members) return NextResponse.json({ error: 'not found' }, { status: 404 });
+    const roster = await groupChatMembers(db, groupId);
+    if (!roster) return NextResponse.json({ error: 'not found' }, { status: 404 });
+    const members = roster.ids;
     if (!mayEnter(caller, members)) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
     const { data: g } = await db.from('groups').select('name').eq('id', groupId).maybeSingle();
-    const { id, cid } = await ensureGroupChannel(getStreamServerClient(), db, groupId, members, caller.athleteId);
+    const { id, cid } = await ensureGroupChannel(getStreamServerClient(), db, groupId, roster, caller.athleteId);
     return NextResponse.json({ groupId, name: g?.name || groupId, channelId: id, cid, members, viewerId: caller.athleteId ?? null });
   } catch (err: unknown) {
     console.error('POST /api/group-chat error:', err);

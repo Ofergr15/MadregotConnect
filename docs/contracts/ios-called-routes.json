@@ -1,5 +1,5 @@
 {
-  "$comment": "Every route the native iOS app calls or is specified to call, collected read-only on 2026-11-28 from branch native-ios (ios/Madregot/**/*.swift, ios/docs/API_CONTRACT.md, ios/docs/IOS_AUDIT.md) and branch u21-native (ios/Madregot/**/*.swift). `contract` is the id in ios-routes.json. `excluded` = not a JSON contract on purpose, with the reason. src/__tests__/iosCalledRoutes.test.ts fails when an entry has neither, or a contract id is missing or points at another method/path. When the app starts calling a new route: add it here AND to ios-routes.json.",
+  "$comment": "Every route the native iOS app calls or is specified to call, collected read-only on 2026-11-28 (round-16 entries added 2026-11-30 from docs/round-16-summary.md; native code now lives in native-private) from branch native-ios (ios/Madregot/**/*.swift, ios/docs/API_CONTRACT.md, ios/docs/IOS_AUDIT.md) and branch u21-native (ios/Madregot/**/*.swift). `contract` is the id in ios-routes.json. `excluded` = not a JSON contract on purpose, with the reason. src/__tests__/iosCalledRoutes.test.ts fails when an entry has neither, or a contract id is missing or points at another method/path. When the app starts calling a new route: add it here AND to ios-routes.json.",
   "called": [
     { "method": "POST", "path": "/api/auth/email-code", "contract": "auth.email-code.send", "source": "native-ios APIClient.swift; u21-native Core/Auth/AuthClient.swift (action=send)" },
     { "method": "POST", "path": "/api/auth/email-code", "contract": "auth.email-code.verify", "source": "native-ios APIClient.swift; u21-native Core/Auth/AuthClient.swift (action=verify)" },
@@ -33,6 +33,13 @@
     { "method": "POST", "path": "/api/public/signup", "contract": "public.signup", "source": "u21-native Core/Registration/RegistrationClient.swift" },
     { "method": "POST", "path": "/api/u21/register", "contract": "u21.register", "source": "u21-native Features/U21/U21Model.swift (contract note docs/contracts/u21-register.md)" },
     { "method": "GET", "path": "/api/version", "contract": "version", "source": "API_CONTRACT.md gap G8 (min-version check)" },
+    { "method": "GET", "path": "/api/reminder-config", "contract": "reminder-config.get", "source": "native-private polish/week-v30 (docs/round-16-summary.md screen 1; contract #446): meetup line" },
+    { "method": "GET", "path": "/api/attendance/lineup", "contract": "attendance.lineup", "source": "native-private polish/week-v30 (docs/round-16-summary.md screen 1; contract #446): meetup line" },
+    { "method": "GET", "path": "/api/academy/segments", "contract": "academy.segments", "source": "native-private polish/week-v30 + polish/run-detail-v30 (docs/round-16-summary.md screens 1-2; contract #446): ring verdict + main-block cap" },
+    { "method": "GET", "path": "/api/activities", "contract": "activities.list", "source": "native-private polish/week-v30 (docs/round-16-summary.md screen 1; contract #446): scope=self week runs" },
+    { "method": "GET", "path": "/api/activities/stream", "contract": "activities.stream", "source": "native-private polish/run-detail-v30 (docs/round-16-summary.md screen 2; contract #446)" },
+    { "method": "GET", "path": "/api/activities/analysis", "contract": "activities.analysis", "source": "native-private polish/run-detail-v30 (docs/round-16-summary.md screen 2; contract #446)" },
+    { "method": "GET", "path": "/api/activities/similar", "contract": "activities.similar", "source": "native-private polish/run-detail-v30 (docs/round-16-summary.md screen 2; contract #446)" },
 
     { "method": "GET", "path": "/api/strava/callback", "excluded": "browser redirect to the web /auth/resolve page, not a JSON body", "source": "API_CONTRACT.md §2" },
     { "method": "GET", "path": "/api/academy/today", "excluded": "phase 2 (academy trainees), not called by the MVP app", "source": "API_CONTRACT.md §4" },
