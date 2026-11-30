@@ -4,6 +4,7 @@ import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { hasRole } from '@/lib/auth/roles';
 import { KIT_SIZE_FIELDS } from '@/lib/kit-sizes';
 import { SETUP_GATE_FOR_ALL, SETUP_GATE_SINCE } from '@/lib/setup/flag';
+import { readJsonObject } from '@/lib/api/parse-body';
 
 export const dynamic = 'force-dynamic';
 
@@ -67,7 +68,7 @@ export async function PATCH(request: Request) {
   const { denied, caller } = await resolveVerifiedCaller(request);
   if (denied) return denied;
   if (!caller.athleteId) return NextResponse.json({ error: 'no athlete' }, { status: 400 });
-  const body = (await request.json().catch(() => ({}))) as { noWatch?: unknown; detailsConfirmed?: unknown; browser?: unknown };
+  const body = (await readJsonObject(request)) as { noWatch?: unknown; detailsConfirmed?: unknown; browser?: unknown };
   const confirm = body.detailsConfirmed === true;
   const browser = body.browser === true;
   if (typeof body.noWatch !== 'boolean' && !confirm && !browser) return NextResponse.json({ error: 'noWatch must be true or false' }, { status: 400 });
