@@ -117,8 +117,13 @@ async function readActivities(db: Db, ids: string[], date: string): Promise<Acti
   const first = await run(`${cols}, elapsed_duration`);
   if (!first.error) return (first.data || []) as unknown as ActivityRow[];
   // 166 not applied: moving time only.
-  if (isMissingColumn(first.error, 'elapsed_duration')) return ((await run(cols)).data || []) as unknown as ActivityRow[];
-  return [];
+  if (isMissingColumn(first.error, 'elapsed_duration')) {
+    const second = await run(cols);
+    if (!second.error) return (second.data || []) as unknown as ActivityRow[];
+    throw new Error(`race results: athlete_activities read failed: ${second.error.message}`);
+  }
+  // Q29-4: a failed read is not "no activity" — that silently drops every Garmin/Strava time.
+  throw new Error(`race results: athlete_activities read failed: ${first.error.message}`);
 }
 
 /**
@@ -126,18 +131,24 @@ async function readActivities(db: Db, ids: string[], date: string): Promise<Acti
  * own row. `date` is the event's calendar date (events.date, YYYY-MM-DD).
  */
 export async function loadRaceResults(db: Db, eventId: string, viewerId: string | null): Promise<{ date: string | null; runners: RunnerResult[] }> {
-  const [{ data: ev }, { data: entries }, { data: splitRows }] = await Promise.all([
+  const [evRes, entriesRes, splitsRes] = await Promise.all([
     db.from('events').select('date').eq('id', eventId).maybeSingle(),
     db.from('race_entries').select('athlete_id, bib, goal_sec, live_opt_out').eq('event_id', eventId),
     db.from('race_splits').select('athlete_id, point, elapsed_sec, source').eq('event_id', eventId),
   ]);
+  const failed = [evRes, entriesRes, splitsRes].find((r) => r.error);
+  if (failed?.error) throw new Error(`race results read failed: ${failed.error.message}`);
+  const ev = evRes.data as { date: string | null } | null;
+  const entries = entriesRes.data as EntryRow[] | null;
+  const splitRows = splitsRes.data as SplitRow[] | null;
   const date: string | null = ev?.date ? String(ev.date).slice(0, 10) : null;
   const visible = ((entries || []) as EntryRow[]).filter((e) => !e.live_opt_out || String(e.athlete_id) === viewerId);
   const ids = visible.map((e) => String(e.athlete_id));
-  const [{ data: people }, acts] = await Promise.all([
-    ids.length ? db.from('athletes').select('id, name').in('id', ids) : Promise.resolve({ data: [] as PersonRow[] }),
+  const [{ data: people, error: peopleErr }, acts] = await Promise.all([
+    ids.length ? db.from('athletes').select('id, name').in('id', ids) : Promise.resolve({ data: [] as PersonRow[], error: null }),
     date ? readActivities(db, ids, date) : Promise.resolve([] as ActivityRow[]),
   ]);
+  if (peopleErr) throw new Error(`race results: athletes read failed: ${peopleErr.message}`);
   const nameOf = new Map(((people || []) as PersonRow[]).map((p) => [String(p.id), String(p.name ?? '')]));
   const runners = visible.map((e): RunnerResult => {
     const id = String(e.athlete_id);
