@@ -1,5 +1,5 @@
 {
-  "$comment": "Response contracts for the 27 routes the native iOS app calls (ios/docs/API_CONTRACT.md on branch native-ios + the Swift client on u21-native). Success (2xx) bodies only. Validated by src/__tests__/iosRouteContracts.test.ts; breaking changes against docs/contracts/ios-routes.baseline.json fail CI. Subset of JSON Schema: type, properties, required, items, enum, $ref to #/$defs.",
+  "$comment": "Response contracts for the 28 routes the native iOS app calls (ios/docs/API_CONTRACT.md on branch native-ios + the Swift client on u21-native). Success (2xx) bodies only. Validated by src/__tests__/iosRouteContracts.test.ts; breaking changes against docs/contracts/ios-routes.baseline.json fail CI. Subset of JSON Schema: type, properties, required, items, enum, $ref to #/$defs.",
   "$defs": {
     "Liker": {
       "type": "object",
@@ -556,6 +556,18 @@
           "scope": { "type": "string", "enum": ["same", "type", "all"] },
           "sessions": { "type": "array" },
           "masked": { "type": "boolean" }
+        }
+      }
+    },
+    "feedback.submit": {
+      "method": "POST", "path": "/api/feedback",
+      "note": "Round 17 native bug report. Body: message (<= 4000), type bug|improvement|idea, screen, client_id (resent on retry), optional image (raster data URL <= 2,000,000 chars), context. A replayed client_id answers the first report's body with duplicate: true. 429 = rate limited (retry-after).",
+      "response": {
+        "type": "object", "required": ["success", "ticket_no"],
+        "properties": {
+          "success": { "type": "boolean" },
+          "ticket_no": { "type": ["number", "null"] },
+          "duplicate": { "type": "boolean" }
         }
       }
     }
