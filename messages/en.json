@@ -6927,5 +6927,34 @@
     "runners": "Runners",
     "noRunners": "No runners are sharing in this race.",
     "stale": "Not updating · {ago}"
+  },
+  "academyReportPreview": {
+    "back": "Back",
+    "title": "Preview: weekly report",
+    "dryRun": "Preview only. Nothing is sent from here; the report itself goes out automatically on the send day.",
+    "weekNav": "Choose a week",
+    "prevWeek": "Previous week",
+    "nextWeek": "Next week",
+    "week": "{from} to {to}",
+    "loading": "Loading…",
+    "forbidden": "This preview is for academy staff.",
+    "loadFail": "Couldn't load the report. Try again.",
+    "sendDay": "Send day",
+    "to": "Sent to",
+    "toDefault": "The club address (no recipients set in academy settings)",
+    "trainees": "Trainees in the report",
+    "subject": "Subject",
+    "frameTitle": "The weekly report as it will be sent",
+    "skipNoTrainees": "No academy trainees, so no report is sent this week.",
+    "skipNoPlanned": "No workouts were planned this week, so no report is sent.",
+    "days": [
+      "Sunday",
+      "Monday",
+      "Tuesday",
+      "Wednesday",
+      "Thursday",
+      "Friday",
+      "Saturday"
+    ]
   }
 }
