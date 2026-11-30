@@ -27,9 +27,6 @@ Open owner questions from the unattended night runs. Each has the safe default t
 ## Task 204 — seed: race-live in progress
 
 - **Wire `buildRaceLiveScenario` into `scripts/seed-dev.mts` once #233/#263 merge (runners = the seed club's first 8, viewers = 3 others, anchor = the seed's anchor date at 10:25Z)?** Default shipped: the pure builder and its tests only. `scripts/seed-dev.mts` does not exist on main yet, and editing it here would conflict with #233/#263. The access-groups scenario is not built: its tables come from #245, which is unmerged.
-## Task 228 — CI as parallel jobs
-
-- **Branch rule.** The required status stays `check` (now an aggregator job), so no settings change is needed. Default: keep it; if you'd rather require each job by name, change the branch rule after the first green run.
 ## Task 176 — Race-live load guard
 
 - **Are the in-memory, per-instance limits right for race morning: 12 position writes/min per runner, 6 board builds/min per viewer, degraded mode at 8 boards building at once or 80 built in 10 s on one instance?** Default shipped: those numbers. A viewer over the limit gets their own last board back (200, `degraded: "viewer-limit"`); a busy instance serves one shared no-viewer snapshot per event (no positions, no opted-out runners, rebuilt at most every 15 s); a failing DB serves the last snapshot up to 10 min old (`degraded: "error"`). Cached boards never carry positions older than 60 s. The viewer page ignores the new `degraded`/`snapshotAt` fields for now; showing a "delayed" note is a UI follow-up.
