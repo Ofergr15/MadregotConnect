@@ -33,7 +33,7 @@ Seed: `scripts/seed-review-demo.mts` (`npm run seed:review-demo`). Logic and gua
 > - *Notifications:* asked after an in-app screen that lists the three default alerts (tomorrow's
 >   workout, a coach reply, a cancellation or change). Never at launch.
 >
-> **Account deletion (5.1.1(v)):** Settings (profile tab → gear) → Account → **מחיקת החשבון**
+> **Account deletion (5.1.1(v)):** Profile tab → Settings (the sliders button at the top) → Account (חשבון) → **מחיקת החשבון**
 > ("Delete account") → a screen listing what is deleted and what stays (anonymised) → type the
 > confirmation → the account is deleted at once and the app signs out. Staff accounts are
 > deleted through the club admin.
@@ -135,7 +135,7 @@ doesn't even create a client.
 2. Enter `review-runner@<domain>` (or `review-coach@<domain>` for the staff view) and tap send.
 3. Enter the 6-digit code from the Review Notes. No email arrives, and that is expected.
 4. You're in. To switch accounts: Profile → sign out, then repeat with the other address.
-5. Account deletion: Settings → Account → מחיקת החשבון (see §0). **Don't let the reviewer delete the
+5. Account deletion: Profile → Settings → חשבון → מחיקת החשבון (see §0). **Don't let the reviewer delete the
    only seeded runner right before a re-review** — after a deletion, re-run the seed with `--apply`
    (it upserts the demo rows by their fixed ids, so name, address and `status: 'active'` come back;
    the next sign-in recreates the auth user).
