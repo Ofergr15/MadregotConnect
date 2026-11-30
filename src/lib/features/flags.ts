@@ -79,6 +79,8 @@ export const FEATURES = {
   /** Native weekly summary card on the week tab, Sunday 19:00 – Monday (b25, GET /api/week-story?mode=summary). */
   /** Opt-in Sunday "your week" push (activity week + plan week). DRY-RUN ONLY: GET /api/cron/your-week sends nothing. */
   your_week_push: { label: 'התראת "השבוע שלך" ביום ראשון (ניסוי)', defaultEnabled: false },
+  /** Shoes without their own limit get a default retire threshold (700 km) and its push (lib/shoes/mileage). */
+  shoe_retire_alert: { label: 'התראת החלפת נעל (ברירת מחדל 700 ק״מ)', defaultEnabled: false },
   /** Web home: "today + my group's pace" card is the first element on the page (task 50). */
   web_week_today_first: { label: 'היום והקצב של הדבוקה בראש העמוד (אתר)', defaultEnabled: false },
   /** Web feed: one-row "quiet" activity card (stats beside a small map), matching the approved native density. */
