@@ -39,9 +39,9 @@
         "maxHr": { "type": ["number", "null"] },
         "hasRoute": { "type": "boolean" },
         "planVerdict": {
-          "$comment": "Only on the viewer's own runs (or for staff); null when absent. plannedKm/plannedType describe the workout the run was graded against, so the card can cap a short run without a copy of the plan.",
+          "$comment": "Only on the viewer's own runs (or for staff); null when absent. plannedKm/plannedType describe the workout the run was graded against, so the card can cap a short run without a copy of the plan. mainBlock is the session's main block (warm-up/cool-down excluded, the stretch the pace was graded over): plannedKm = the whole block in km, all repeats, one decimal, null when written in time or unknown; ranKm = how much of it was run, one decimal, null when unknown; mainBlock itself null when there is no main block (a one-step plan such as an easy run, or nothing located).",
           "type": ["object", "null"],
-          "required": ["activityId", "status", "score", "direction", "workoutName", "plannedKm", "plannedType"],
+          "required": ["activityId", "status", "score", "direction", "workoutName", "plannedKm", "plannedType", "mainBlock"],
           "properties": {
             "activityId": { "type": "string" },
             "status": { "type": "string" },
@@ -49,7 +49,15 @@
             "direction": { "type": ["string", "null"] },
             "workoutName": { "type": ["string", "null"] },
             "plannedKm": { "type": ["number", "null"] },
-            "plannedType": { "type": ["string", "null"], "enum": ["long_run", "intervals", "tempo", "fartlek", "progressive", "easy", "rest", null] }
+            "plannedType": { "type": ["string", "null"], "enum": ["long_run", "intervals", "tempo", "fartlek", "progressive", "easy", "rest", null] },
+            "mainBlock": {
+              "type": ["object", "null"],
+              "required": ["plannedKm", "ranKm"],
+              "properties": {
+                "plannedKm": { "type": ["number", "null"] },
+                "ranKm": { "type": ["number", "null"] }
+              }
+            }
           }
         }
       }
