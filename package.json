@@ -18,7 +18,7 @@
     "test:ui:headed": "playwright test --headed",
     "test:a11y": "playwright test -c playwright.a11y.config.ts",
     "test:race-live": "playwright test -c playwright.race.config.ts",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit",
     "check": "npm run typecheck && npm run test && npm run lint && npm run build",
     "version:bump": "node scripts/bump-version.mjs",
     "check:signup-ready": "node scripts/check-signup-ready.mjs"

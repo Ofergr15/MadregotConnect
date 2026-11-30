@@ -37,7 +37,7 @@ can't start, check `node -v` before anything else.
 | `npm run check` | **Run before every commit** — typecheck + test + lint |
 | `npm test` | vitest (~9,800 tests / 880 files, ~16 s on an M-series Mac; see `vitest.config.ts` for the two pools) |
 | `npm run test:profile` | the suite once, then the slowest files and tests — start here when `npm test` drags |
-| `npm run typecheck` | `tsc --noEmit` (~4s, currently clean) |
+| `npm run typecheck` | `tsc --noEmit` on an 8 GB heap (the default ~2 GB OOMs since the native server code landed) |
 | `npm run lint` | next lint (4 pre-existing warnings, 0 errors) |
 | `npm run build` | Production build (~40s) |
 
