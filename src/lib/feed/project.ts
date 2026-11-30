@@ -1,4 +1,5 @@
 import { maskClubRecordPayload } from '@/lib/records/club-record-card';
+import { countsFromHidden } from './visible-count';
 import { seesFullRoute, trimRouteEnds } from '@/lib/privacy/route-trim';
 import { birthdayBodyAsOf } from '@/lib/feed/birthday';
 import { israelToday } from '@/lib/utils';
@@ -544,8 +545,9 @@ export function projectFeedItem(value: unknown, ctx: ProjectContext): FeedItem {
     payload: maskClubRecordPayload(payload),
     occurredAt: row.occurred_at,
     // Minus a test account's rows this viewer can't see (lib/feed/test-account-filter.ts).
-    likeCount: Math.max(0, (row.like_count ?? 0) - (ctx.hiddenLikeCountByItem?.get(row.id) ?? 0)),
-    commentCount: Math.max(0, (row.comment_count ?? 0) - (ctx.hiddenCommentCountByItem?.get(row.id) ?? 0)),
+    // One source with the run detail and the like/comment answers (lib/feed/interaction-counts).
+    likeCount: countsFromHidden(row, ctx.hiddenLikeCountByItem, ctx.hiddenCommentCountByItem).likes,
+    commentCount: countsFromHidden(row, ctx.hiddenLikeCountByItem, ctx.hiddenCommentCountByItem).comments,
     likedByMe: ctx.likedItemIds.has(row.id),
     likePreview: ctx.likersByItem?.get(row.id) ?? [],
     commentPreview: ctx.commentsByItem?.get(row.id) ?? [],
