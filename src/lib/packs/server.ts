@@ -33,9 +33,12 @@ export async function packMembers(db: Db, packId: string): Promise<PackMember[]>
     .sort((a, b) => a.name.localeCompare(b.name, 'he'));
 }
 
-export async function packLeaderIds(db: Db, packId: string): Promise<string[]> {
+export async function packLeaderIds(db: Db, packId: string, opts: { strict?: boolean } = {}): Promise<string[]> {
   const { data, error } = await db.from('pack_leaders').select('athlete_id').eq('pack_id', packId);
-  if (error) return [];
+  if (error) {
+    if (opts.strict) throw new Error(`pack_leaders read failed: ${error.message}`);
+    return [];
+  }
   return ((data || []) as Array<{ athlete_id: string }>).map((r) => r.athlete_id);
 }
 
