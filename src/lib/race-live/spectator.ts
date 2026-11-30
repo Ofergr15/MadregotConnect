@@ -48,6 +48,11 @@ const cache = new Map<string, { snap?: Snapshot; building?: Promise<Snapshot> }>
 /** For tests: how many snapshots were built (each is a fixed handful of queries). */
 export const snapshotStats = { builds: 0 };
 export function resetSpectatorCache(): void { cache.clear(); snapshotStats.builds = 0; }
+/**
+ * A runner just opted out (task 302): drop this event's shared snapshot so no spectator is served
+ * their name from it. A build already in flight writes into the dropped slot and is never served again.
+ */
+export function forgetSpectatorSnapshot(eventId: string): void { cache.delete(eventId); }
 
 async function build(db: Db, eventId: string, nowMs: number): Promise<Snapshot> {
   snapshotStats.builds++;
