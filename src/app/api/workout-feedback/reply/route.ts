@@ -6,6 +6,7 @@ import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { notifyAthlete } from '@/lib/push';
 import { coachReplyCopy } from '@/lib/notifications/copy';
 import { feedbackReplyUrl } from '@/lib/academy/member-links';
+import { staffAthleteScope } from '@/lib/academy/staff-scope';
 
 export const dynamic = 'force-dynamic';
 
@@ -45,6 +46,13 @@ export async function POST(request: Request) {
       .eq('id', feedbackId)
       .maybeSingle();
     if (!fb) return NextResponse.json({ error: 'feedback not found' }, { status: 404 });
+    // `isStaff` includes academy coaches, and they answer only their own trainees'
+    // feedback (decision 28.11, #204 — the same line the thread and "handled" routes
+    // draw). Anyone else's row is a 404, as if it were not there: no reply, no push.
+    const scope = await staffAthleteScope(supabase, caller);
+    if (scope && !scope.has(fb.athlete_id)) {
+      return NextResponse.json({ error: 'feedback not found' }, { status: 404 });
+    }
 
     const { error } = await supabase
       .from('workout_feedback')

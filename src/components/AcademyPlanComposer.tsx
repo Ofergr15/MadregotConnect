@@ -1014,10 +1014,10 @@ function TraineePicker({
         {athletes.length > 8 && (
           <div className="flex items-center gap-2 bg-page border border-page rounded-xl px-3 h-11 mx-1">
             <Search className="h-4 w-4 text-ink-400 shrink-0" />
-            <input aria-label="חיפוש מתאמן/ת"
+            <input aria-label="חיפוש מתאמנים"
               value={q}
               onChange={e => setQ(e.target.value)}
-              placeholder="חיפוש מתאמן/ת"
+              placeholder="חיפוש מתאמנים"
               className="flex-1 bg-transparent text-sm text-ink-700 placeholder:text-ink-400 focus:outline-none"
             />
           </div>
