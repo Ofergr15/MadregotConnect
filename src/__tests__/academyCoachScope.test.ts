@@ -20,6 +20,7 @@ class Query {
   in() { return this; }
   order() { return this; }
   range() { return this; }
+  order() { return this; } // paged reads order before range (round-12 paging fix)
   maybeSingle() { return Promise.resolve({ data: this.rows[0] ?? null, error: null }); }
   then(res: (v: unknown) => unknown) { return Promise.resolve({ data: this.rows, error: null }).then(res); }
 }
