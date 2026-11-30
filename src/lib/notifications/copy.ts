@@ -827,7 +827,7 @@ export function academyBandNoCoachCopy(locale: NotificationLocale, p: { name: st
 export function academyApprovalCopy(locale: NotificationLocale, p: { name?: string | null }): { title: string; body: string } {
   const who = (p.name || '').trim().split(/\s+/)[0];
   return locale === 'he'
-    ? { title: who ? `${who}, ההרשמה אושרה! 🎉` : 'ההרשמה אושרה! 🎉', body: 'באפליקציה תוכל/י לראות את התוכנית כשהמאמן יפרסם אותה, לתת משוב על האימונים ולשוחח עם המאמן.' }
+    ? { title: who ? `${who}, ההרשמה אושרה! 🎉` : 'ההרשמה אושרה! 🎉', body: 'באפליקציה אפשר לראות את התוכנית כשהמאמן יפרסם אותה, לתת משוב על האימונים ולשוחח עם המאמן.' }
     : { title: who ? `${who}, you're approved! 🎉` : "You're approved! 🎉", body: 'In the app you can see your plan once your coach publishes it, give feedback on workouts and talk to your coach.' };
 }
 
@@ -1216,7 +1216,7 @@ export function academyApplicantCopy(
   // Somebody who already trains with us filled the details form — not a new applicant.
   if (p.existingTrainee) {
     return locale === 'he'
-      ? { title: `📋 ${p.name} מילא/ה את הטופס`, body: 'מתאמן/ת קיים/ת — לא מועמד/ת חדש/ה. לחיצה לאישור.' }
+      ? { title: `📋 ${p.name} · הטופס מולא`, body: 'כבר באקדמיה — לא הרשמה חדשה. לחיצה לאישור.' }
       : { title: `📋 ${p.name} filled in the form`, body: 'An existing trainee, not a new applicant. Tap to approve.' };
   }
   const age = ageFrom(p.intake?.birthDate);

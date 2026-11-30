@@ -52,11 +52,11 @@ describe('what the trainee reads', () => {
 describe('what the manager reads when the form comes back', () => {
   it('says "existing trainee, not new" — push and mail', () => {
     expect(academyApplicantCopy('he', { name: 'יוסי לוי', existingTrainee: true })).toEqual({
-      title: '📋 יוסי לוי מילא/ה את הטופס', body: 'מתאמן/ת קיים/ת — לא מועמד/ת חדש/ה. לחיצה לאישור.',
+      title: '📋 יוסי לוי · הטופס מולא', body: 'כבר באקדמיה — לא הרשמה חדשה. לחיצה לאישור.',
     });
-    expect(newApplicantSubject({ name: 'יוסי לוי', existingTrainee: true })).toBe('📋 יוסי לוי מילא/ה את הטופס · מתאמן/ת קיים/ת');
+    expect(newApplicantSubject({ name: 'יוסי לוי', existingTrainee: true })).toBe('📋 יוסי לוי · הטופס מולא · כבר באקדמיה');
     const html = renderAcademyNewApplicant({ name: 'יוסי לוי', email: 'y@x.co', existingTrainee: true, href: 'https://x' });
-    expect(html).toContain('לא מועמד/ת חדש/ה');
+    expect(html).toContain('לא הרשמה חדשה');
     expect(html).toContain('לאישור של');
   });
   it('a new applicant reads as before', () => {
