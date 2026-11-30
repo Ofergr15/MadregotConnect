@@ -20,6 +20,10 @@ Open owner questions from the unattended night runs. Each has the safe default t
 ## Task 152 — Move runner between packs (atomic)
 
 - **Should the existing coach move in PUT /api/athletes (the web pack sheet) also go through `move_athlete_group()` once migration 326 is applied?** Default shipped: no. The new `POST /api/admin/pack-move` (for the native screens) is atomic and audited: one function writes group_id, the pack history and the audit row in a single transaction, and returns 409 until 326 is pasted. PUT /api/athletes keeps its current best-effort path. Any staff member can move a runner, the same as today. The move takes effect from today, and a member's pending Saturday change is cancelled and named in the summary.
+## Task 166 — One retry/backoff helper
+
+- **Should Garmin calls retry?** Default shipped: no (1 attempt). Garmin SSO locks accounts that log in too often and #230 already backs off a refused credential; a GET-only retry for activity downloads can be switched on in `RETRY_POLICY.garmin` later.
+- **Retry pushes on a timeout?** Default: no — a timed-out push may already be on the phone, and a duplicate notification is worse than a missed retry. Pushes retry only on refused connections, 429 and 503.
 ## Task 149 — Valencia schedule in Israel and Spain time
 
 - **Where do the departures live, and should events carry an explicit time zone?** The server has no departure-specific data: the Wed/Thu/Fri 2–4.12 departures are whatever events (or event blocks) the staff authored, so the tests use fixture events at Ben Gurion. Shipped: every event in `GET /api/events` and `GET /api/events/{id}` gets an additive `schedule` (UTC `starts_at` + the wall clock at the venue and in Israel), the zone read from the venue's coordinates (Israel / Spain) and otherwise Israel. Default: no migration, no `time_zone` column — if a future trip is outside Israel/Spain, add `events.time_zone` (the code already honours it when present). Also: if the departures are inside a `schedule`/`travel_lodging` block rather than their own events, their times are not converted — tell me the block's config shape and I'll cover it.
