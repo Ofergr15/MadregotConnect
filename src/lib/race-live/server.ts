@@ -437,5 +437,5 @@ export function withoutOptedOut<B extends { runners: Array<{ athleteId: string }
 export async function optedOutIds(db: Db, eventId: string): Promise<string[]> {
   const { data, error } = await db.from('race_entries').select('athlete_id').eq('event_id', eventId).eq('live_opt_out', true);
   if (error) throw new Error(`race_entries: ${error.message}`);
-  return (data || []).map((r: any) => String(r.athlete_id));
+  return ((data || []) as Array<{ athlete_id: unknown }>).map((r) => String(r.athlete_id));
 }
