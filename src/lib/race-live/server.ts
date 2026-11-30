@@ -1,6 +1,19 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
 import { isMissingTable } from '@/lib/supabase/schema-drift';
+
+/**
+ * A read whose failure must not look like "no rows" (Q29-4): an empty board/split set from a
+ * timed-out read would be served as fresh and overwrite the good snapshot. Throws so the load
+ * guard falls back to the last snapshot. A table a migration hasn't created yet is still empty.
+ */
+function checked<T = any>(res: { data: T | null; error: { message?: string; code?: string } | null }, what: string, opts: { missingOk?: boolean } = {}): T | null {
+  if (res.error) {
+    if (opts.missingOk && isMissingTable(res.error)) return null;
+    throw new Error(`race-live read failed (${what}): ${res.error.message ?? res.error.code ?? 'error'}`);
+  }
+  return res.data;
+}
 import { enablementRows } from '@/lib/features/server';
 import { resolveFeature } from '@/lib/features/flags';
 import { sendPushLocalized, subscriptionsForAthletes, persistNotifications } from '@/lib/push';
@@ -66,12 +79,12 @@ export async function fetchFeed(urlTemplate: string, bibs: string[], fetcher: ty
 }
 
 async function loadEntries(db: Db, eventId: string): Promise<Entry[]> {
-  const { data } = await db.from('race_entries').select('athlete_id, bib, live_opt_out').eq('event_id', eventId);
+  const data = checked(await db.from('race_entries').select('athlete_id, bib, live_opt_out').eq('event_id', eventId), 'race_entries');
   return (data || []).map((r: any) => ({ athleteId: String(r.athlete_id), bib: r.bib, optOut: !!r.live_opt_out }));
 }
 
 async function loadSplits(db: Db, eventId: string): Promise<Map<string, Split[]>> {
-  const { data } = await db.from('race_splits').select('athlete_id, point, elapsed_sec').eq('event_id', eventId);
+  const data = checked(await db.from('race_splits').select('athlete_id, point, elapsed_sec').eq('event_id', eventId), 'race_splits');
   const m = new Map<string, Split[]>();
   for (const r of data || []) {
     if (!isPointKey(r.point)) continue;
@@ -94,7 +107,7 @@ export async function enabledMemberIds(db: Db): Promise<string[]> {
 
 /** Store splits (upsert per point), returning athletes whose split set changed. */
 export async function storeSplits(db: Db, eventId: string, incoming: Map<string, Split[]>, source: SplitSource): Promise<string[]> {
-  const { data: knownRows } = await db.from('race_splits').select('athlete_id, point, elapsed_sec, source').eq('event_id', eventId);
+  const knownRows = checked(await db.from('race_splits').select('athlete_id, point, elapsed_sec, source').eq('event_id', eventId), 'race_splits known');
   const changed: string[] = [];
   const rows: any[] = [];
   for (const [athleteId, splits] of incoming) {
@@ -348,7 +361,7 @@ function loadBoardConfig(db: Db, eventId: string) {
   const withStart = db.from('race_live_config').select(`${cols}, race_start_at`).eq('event_id', eventId).maybeSingle();
   return Promise.resolve(withStart).then((r) => r.error
     ? db.from('race_live_config').select(cols).eq('event_id', eventId).maybeSingle()
-    : r);
+    : r).then((r) => ({ data: checked(r as any, 'race_live_config', { missingOk: true }) as any }));
 }
 
 export async function liveBoard(db: Db, eventId: string, viewerId: string | null, nowMs = Date.now()): Promise<{ runners: BoardRunner[]; source: string; updatedAt: string | null; active: boolean; mapOptIn: boolean; windowEnd: string | null; startAt: string | null }> {
@@ -356,14 +369,15 @@ export async function liveBoard(db: Db, eventId: string, viewerId: string | null
     loadBoardConfig(db, eventId),
     loadEntries(db, eventId),
     loadSplits(db, eventId),
-    db.from('event_group_assignments').select('athlete_id, event_pace_groups!group_id(label)').eq('event_id', eventId),
+    Promise.resolve(db.from('event_group_assignments').select('athlete_id, event_pace_groups!group_id(label)').eq('event_id', eventId))
+      .then((r) => ({ data: checked(r as any, 'event_group_assignments', { missingOk: true }) as any[] | null })),
   ]);
   const visible = entries.filter((e) => !e.optOut || e.athleteId === viewerId);
   const ids = visible.map((e) => e.athleteId);
-  const { data: people } = ids.length ? await db.from('athletes').select('id, name, avatar_url').in('id', ids) : { data: [] as any[] };
-  const { data: goals } = await db.from('race_entries').select('athlete_id, goal_sec, livetrack_url, livetrack_state').eq('event_id', eventId);
-  const { data: srcRows } = await db.from('race_splits').select('athlete_id, point, source, recorded_at').eq('event_id', eventId);
-  const mapOn = viewerId ? !!((await db.from('race_map_viewers').select('athlete_id').eq('event_id', eventId).eq('athlete_id', viewerId)).data || []).length : false;
+  const people = ids.length ? checked(await db.from('athletes').select('id, name, avatar_url').in('id', ids), 'athletes') : [] as any[];
+  const goals = checked(await db.from('race_entries').select('athlete_id, goal_sec, livetrack_url, livetrack_state').eq('event_id', eventId), 'race_entries goals');
+  const srcRows = checked(await db.from('race_splits').select('athlete_id, point, source, recorded_at').eq('event_id', eventId), 'race_splits sources');
+  const mapOn = viewerId ? !!(checked(await db.from('race_map_viewers').select('athlete_id').eq('event_id', eventId).eq('athlete_id', viewerId), 'race_map_viewers', { missingOk: true }) || []).length : false;
   // Live location is a race-window thing only: outside it nobody's position is read at all,
   // whatever the purge has or hasn't deleted yet.
   const windowOpen = raceWindowOpen(cfg ? { active: !!cfg.active, poll_from: cfg.poll_from ?? null, poll_to: cfg.poll_to ?? null } : null, nowMs);
@@ -403,4 +417,21 @@ export async function liveBoard(db: Db, eventId: string, viewerId: string | null
     // The gun time (migration 320). Public race information, not personal: members' apps count down to it and switch
     // to results from windowEnd instead of hard-coding the start. null before 320 is applied or when unset.
     startAt: (cfg as { race_start_at?: string | null } | null)?.race_start_at ?? null };
+}
+
+/**
+ * Task 302: a board served from a cache was built before the latest opt-outs could reach it. Drop
+ * every opted-out runner from it (absent, not masked) — except the viewer's own row, as liveBoard does.
+ */
+export function withoutOptedOut<B extends { runners: Array<{ athleteId: string }> }>(board: B, optedOut: Iterable<string>, viewerId: string | null): B {
+  const hidden = new Set(optedOut);
+  if (!hidden.size) return board;
+  return { ...board, runners: board.runners.filter((r) => !hidden.has(r.athleteId) || r.athleteId === viewerId) };
+}
+
+/** Ids of this event's opted-out runners right now (one narrow read; the cached-board recheck). */
+export async function optedOutIds(db: Db, eventId: string): Promise<string[]> {
+  const { data, error } = await db.from('race_entries').select('athlete_id').eq('event_id', eventId).eq('live_opt_out', true);
+  if (error) throw new Error(`race_entries: ${error.message}`);
+  return (data || []).map((r: any) => String(r.athlete_id));
 }

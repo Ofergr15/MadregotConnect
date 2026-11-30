@@ -137,7 +137,9 @@ const POSITION_COLS = 'athlete_id, lat, lon, distance_m, elapsed_sec, at';
 export async function readRacePositions(db: Db, eventId: string): Promise<Array<StoredPosition & { athlete_id: string; lat: number; lon: number; at: string }>> {
   const full = await db.from('race_positions').select(`${POSITION_COLS}, gap_fill_m, gap_fill_sec`).eq('event_id', eventId);
   if (!full.error) return full.data || [];
-  if (!isMissingColumn(full.error)) console.error('race positions read', full.error.message);
+  // A failed read must not look like "nobody has a position" (Q29-4, lib/race-live/server.ts checked()).
+  if (!isMissingColumn(full.error)) throw new Error(`race-live read failed (race_positions): ${full.error.message ?? full.error.code ?? 'error'}`);
   const plain = await db.from('race_positions').select(POSITION_COLS).eq('event_id', eventId);
+  if (plain.error) throw new Error(`race-live read failed (race_positions): ${plain.error.message ?? plain.error.code ?? 'error'}`);
   return plain.data || [];
 }
