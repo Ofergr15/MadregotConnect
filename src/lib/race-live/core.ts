@@ -265,16 +265,16 @@ export function recipientsFor(p: {
 }
 
 export function milestoneCopy(locale: 'he' | 'en', p: { name: string; milestone: Milestone; elapsedSec: number; predictedSec: number | null }): { title: string; body: string } {
-  const name = p.name.trim() || (locale === 'he' ? 'רץ/ת מהמועדון' : 'A club runner');
+  const name = p.name.trim() || (locale === 'he' ? 'מישהו מהמועדון' : 'A club runner');
   const t = formatClock(p.elapsedSec);
   if (locale === 'en') {
     if (p.milestone === 'start') return { title: 'Valencia Marathon', body: `${name} crossed the start 🏁` };
     if (p.milestone === 'half') return { title: 'Valencia Marathon', body: `${name} passed halfway in ${t}${p.predictedSec ? ` · on course for ${formatClock(p.predictedSec)}` : ''}` };
     return { title: 'Valencia Marathon 🎉', body: `${name} finished in ${t} 🎉` };
   }
-  if (p.milestone === 'start') return { title: 'מרתון ולנסיה', body: `${name} יצא/ה לדרך 🏁` };
-  if (p.milestone === 'half') return { title: 'מרתון ולנסיה', body: `${name} עבר/ה את חצי המרתון ב-${t}${p.predictedSec ? ` · צפי ${formatClock(p.predictedSec)}` : ''}` };
-  return { title: 'מרתון ולנסיה 🎉', body: `${name} סיים/ה ב-${t} 🎉` };
+  if (p.milestone === 'start') return { title: 'מרתון ולנסיה', body: `${name} · יציאה לדרך 🏁` };
+  if (p.milestone === 'half') return { title: 'מרתון ולנסיה', body: `${name} · חצי מרתון ב-${t}${p.predictedSec ? ` · צפי ${formatClock(p.predictedSec)}` : ''}` };
+  return { title: 'מרתון ולנסיה 🎉', body: `${name} · סיום ב-${t} 🎉` };
 }
 
 // ─── poll schedule ─────────────────────────────────────────────────────────────
