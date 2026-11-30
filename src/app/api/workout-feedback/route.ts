@@ -356,7 +356,7 @@ export async function GET(request: Request) {
     if (readCaller.athleteId !== athleteId) {
       const scope = await staffAthleteScope(supabase, readCaller);
       if (scope && !scope.has(athleteId)) {
-        return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+        return NextResponse.json({ error: 'forbidden', code: 'forbidden' }, { status: 403 });
       }
     }
 
