@@ -23,9 +23,9 @@ import { IOS_CONTRACT, expectIosContract } from './helpers/ios-contract';
 const BASELINE: ContractFile = JSON.parse(readFileSync(join(process.cwd(), 'docs/contracts/ios-routes.baseline.json'), 'utf8'));
 
 describe('iOS contract file', () => {
-  it('covers exactly 39 routes', () => {
-    // main (27) + 12 from task 233; the called-route list with sources: docs/contracts/ios-called-routes.json (iosCalledRoutes.test.ts).
-    expect(Object.keys(IOS_CONTRACT.routes)).toHaveLength(39);
+  it('covers exactly 46 routes', () => {
+    // main (34) + 12 from task 233; the called-route list with sources: docs/contracts/ios-called-routes.json (iosCalledRoutes.test.ts).
+    expect(Object.keys(IOS_CONTRACT.routes)).toHaveLength(46);
   });
 
   it.each(Object.entries(IOS_CONTRACT.routes))('%s → the route file exists and exports its method', (_id, route) => {
