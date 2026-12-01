@@ -228,6 +228,113 @@
         "trainingDays": { "type": "number" }
       }
     },
+    "RecordsPrivacy": {
+      "type": "object",
+      "required": ["leaderboardOptOut", "squadCompare", "hidesPace"],
+      "properties": {
+        "leaderboardOptOut": { "type": "boolean" },
+        "squadCompare": { "type": "boolean" },
+        "hidesPace": { "type": "boolean" }
+      }
+    },
+    "BoardRow": {
+      "type": "object",
+      "required": ["athleteId", "name", "groupIndex", "rank", "meters", "seconds", "isMe"],
+      "properties": {
+        "athleteId": { "type": "string" },
+        "name": { "type": "string" },
+        "avatarUrl": { "type": ["string", "null"] },
+        "groupIndex": { "type": ["number", "null"] },
+        "rank": { "type": ["number", "null"] },
+        "meters": { "type": "number" },
+        "seconds": { "type": "number" },
+        "runs": { "type": "number" },
+        "isMe": { "type": "boolean" }
+      }
+    },
+    "ClubRecordEntry": {
+      "type": "object",
+      "required": ["athleteId", "name", "seconds"],
+      "properties": {
+        "athleteId": { "type": "string" },
+        "name": { "type": "string" },
+        "groupId": { "type": ["string", "null"] },
+        "gender": { "type": ["string", "null"], "enum": ["male", "female", null] },
+        "seconds": { "type": "number" },
+        "date": { "type": ["string", "null"] },
+        "activityId": { "type": ["string", "null"] },
+        "activityName": { "type": ["string", "null"] },
+        "source": { "type": "string", "enum": ["auto", "manual"] },
+        "note": { "type": ["string", "null"] }
+      }
+    },
+    "RecordTableRow": {
+      "type": "object",
+      "required": ["rank", "athleteId", "name", "seconds"],
+      "properties": {
+        "rank": { "type": ["number", "null"] },
+        "athleteId": { "type": "string" },
+        "name": { "type": "string" },
+        "avatarUrl": { "type": ["string", "null"] },
+        "groupId": { "type": ["string", "null"] },
+        "gender": { "type": ["string", "null"], "enum": ["male", "female", null] },
+        "seconds": { "type": ["number", "null"] },
+        "date": { "type": ["string", "null"] },
+        "activityId": { "type": ["string", "null"] },
+        "official": { "type": "boolean" },
+        "ageBand": { "type": ["string", "null"] },
+        "paceHidden": { "type": "boolean" }
+      }
+    },
+    "ClubRecordBreak": {
+      "type": "object",
+      "required": ["athleteId", "name", "date", "seconds"],
+      "properties": {
+        "athleteId": { "type": "string" },
+        "name": { "type": "string" },
+        "date": { "type": "string" },
+        "seconds": { "type": "number" },
+        "improvedBy": { "type": ["number", "null"] },
+        "activityId": { "type": ["string", "null"] },
+        "activityName": { "type": ["string", "null"] },
+        "official": { "type": "boolean" }
+      }
+    },
+    "PodiumBucket": {
+      "type": "object",
+      "required": ["label", "excluded", "rows"],
+      "properties": {
+        "label": { "type": "string" },
+        "excluded": { "type": "number" },
+        "rows": { "type": "array", "items": { "$ref": "#/$defs/PodiumRow" } }
+      }
+    },
+    "PodiumRow": {
+      "type": "object",
+      "required": ["place", "tied", "athleteId", "name", "seconds", "official"],
+      "properties": {
+        "place": { "type": "integer", "enum": [1, 2, 3] },
+        "tied": { "type": "boolean" },
+        "athleteId": { "type": "string" },
+        "name": { "type": "string" },
+        "avatarUrl": { "type": ["string", "null"] },
+        "seconds": { "type": "number" },
+        "date": { "type": ["string", "null"] },
+        "activityId": { "type": ["string", "null"] },
+        "official": { "type": "boolean" },
+        "source": { "type": "string", "enum": ["auto", "manual"] }
+      }
+    },
+    "ChampionWho": {
+      "type": "object",
+      "required": ["athleteId", "name"],
+      "properties": {
+        "athleteId": { "type": "string" },
+        "name": { "type": "string" },
+        "avatarUrl": { "type": ["string", "null"] },
+        "groupIndex": { "type": ["number", "null"] }
+      }
+    },
     "WeekSession": {
       "$comment": "One session of the week (lib/plans/workout-parsing.ts buildWeekSessions). `type` is classifyWorkout's WorkoutType: the native score ring and the feed card are gated on it (quality / long only). `daySession` is the coach's one-day group-session mark: the Week screen's and the feed's היום meetup line read startTime + place from it.",
       "type": "object",
@@ -668,6 +775,51 @@
         }
       }
     },
+    "groups": {
+      "method": "GET",
+      "path": "/api/groups",
+      "note": "Any member. The app reads id → name (\"Group N\" via groupDisplayName); athletes[].email is staff-only (null for everyone else).",
+      "response": {
+        "type": "object",
+        "required": ["groups", "academyCount"],
+        "properties": {
+          "academyCount": {"type": ["number", "null"]},
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "name", "paceOffsetSeconds", "level", "marathonGoal", "athleteCount", "athletes", "createdAt"],
+              "properties": {
+                "id": {"type": "string"},
+                "name": {"type": "string"},
+                "paceOffsetSeconds": {"type": "number"},
+                "level": {"type": "string", "enum": ["fast", "medium", "slow"]},
+                "marathonGoal": {"type": "string"},
+                "athleteCount": {"type": "number"},
+                "athlete_count": {"type": "number"},
+                "createdAt": {"type": "string"},
+                "athletes": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["id", "name", "email", "status", "hasGarmin", "hasStrava", "dataSource"],
+                    "properties": {
+                      "id": {"type": "string"},
+                      "name": {"type": ["string", "null"]},
+                      "email": {"type": ["string", "null"]},
+                      "status": {"type": ["string", "null"]},
+                      "hasGarmin": {"type": "boolean"},
+                      "hasStrava": {"type": "boolean"},
+                      "dataSource": {"type": "string"}
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "version": {
       "method": "GET", "path": "/api/version",
       "response": { "type": "object", "required": ["version"], "properties": { "version": { "type": "string" } } }
@@ -688,6 +840,403 @@
             }
           }
         }
+      }
+    },
+    "athletes.volume-history": {
+      "method": "GET",
+      "path": "/api/athletes/volume-history",
+      "note": "Native reads granularity=week&weeks=52. climbM is optional on the client (nil, never 0, when absent).",
+      "response": {
+        "type": "object",
+        "required": ["series"],
+        "properties": {
+          "series": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["weekStart", "km", "runs", "durationSec"],
+              "properties": {
+                "weekStart": { "type": "string" },
+                "km": { "type": "number" },
+                "runs": { "type": "number" },
+                "durationSec": { "type": "number" },
+                "climbM": { "type": "number" },
+                "target": {
+                  "type": "object",
+                  "required": ["min", "max"],
+                  "properties": { "min": { "type": "number" }, "max": { "type": "number" } }
+                }
+              }
+            }
+          },
+          "weeksReturned": { "type": "number" },
+          "peakKm": { "type": "number" },
+          "avgKm": { "type": "number" },
+          "granularity": { "type": "string", "enum": ["week", "month", "year"] }
+        }
+      }
+    },
+    "athletes.heatmap": {
+      "method": "GET",
+      "path": "/api/athletes/heatmap",
+      "response": {
+        "type": "object",
+        "required": ["days"],
+        "properties": {
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["date", "km"],
+              "properties": { "date": { "type": "string" }, "km": { "type": "number" } }
+            }
+          }
+        }
+      }
+    },
+    "athletes.prs": {
+      "method": "GET",
+      "path": "/api/athletes/prs",
+      "note": "A distance with no best is sent with seconds: null (the app omits it). clubRank is null for a pace-hider or without a snapshot.",
+      "response": {
+        "type": "object",
+        "required": ["distanceBests"],
+        "properties": {
+          "distanceBests": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["key", "seconds"],
+              "properties": {
+                "key": { "type": "string" },
+                "label": { "type": "string" },
+                "seconds": { "type": ["number", "null"] },
+                "date": { "type": ["string", "null"] },
+                "activityId": { "type": ["string", "null"] },
+                "source": { "type": "string", "enum": ["auto", "manual"] },
+                "improvedBySec": { "type": ["number", "null"] },
+                "clubRank": { "type": ["number", "null"] }
+              }
+            }
+          },
+          "longestRun": { "type": ["object", "null"] },
+          "bestMonth": { "type": ["object", "null"] },
+          "totalRuns": { "type": "number" }
+        }
+      }
+    },
+    "athletes.stats": {
+      "method": "GET",
+      "path": "/api/athletes/[id]/stats",
+      "note": "The profile reads only planKm (self/staff; null = no plan line) and yearKm/yearRuns, with ?weeks=1&runs=0.",
+      "response": {
+        "type": "object",
+        "required": ["yearKm", "yearRuns", "planKm"],
+        "properties": {
+          "yearKm": { "type": "number" },
+          "yearRuns": { "type": "number" },
+          "planKm": { "type": ["number", "null"] },
+          "planKmMax": { "type": ["number", "null"] }
+        }
+      }
+    },
+    "shoes.list": {
+      "method": "GET",
+      "path": "/api/shoes",
+      "note": "distanceLimitKm null = untracked (the app falls back to its retire distance).",
+      "response": {
+        "type": "object",
+        "required": ["shoes"],
+        "properties": {
+          "shoes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "name", "kmUsed", "isActive"],
+              "properties": {
+                "id": { "type": "string" },
+                "name": { "type": "string" },
+                "kmUsed": { "type": "number" },
+                "isActive": { "type": "boolean" },
+                "retired": { "type": ["boolean", "null"] },
+                "distanceLimitKm": { "type": ["number", "null"] },
+                "alertBeforeKm": { "type": ["number", "null"] }
+              }
+            }
+          }
+        }
+      }
+    },
+    "club.records": {
+      "method": "GET",
+      "path": "/api/club/records",
+      "note": "The default answer (no ?view=buckets, which the web uses). tables/b2000 ranks are competition ranks (1, 1, 3); pace-hiders are name-only rows with rank and seconds null, after the ranked rows.",
+      "response": {
+        "type": "object",
+        "required": ["buckets", "tables", "b2000", "history", "ageBands"],
+        "properties": {
+          "computedAt": { "type": "string" },
+          "buckets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["key", "entries"],
+              "properties": {
+                "key": { "type": "string" },
+                "label": { "type": "string" },
+                "meters": { "type": "number" },
+                "entries": { "type": "array", "items": { "$ref": "#/$defs/ClubRecordEntry" } }
+              }
+            }
+          },
+          "tables": {
+            "type": "object",
+            "properties": {
+              "5k": { "type": "array", "items": { "$ref": "#/$defs/RecordTableRow" } },
+              "10k": { "type": "array", "items": { "$ref": "#/$defs/RecordTableRow" } },
+              "hm": { "type": "array", "items": { "$ref": "#/$defs/RecordTableRow" } },
+              "fm": { "type": "array", "items": { "$ref": "#/$defs/RecordTableRow" } }
+            }
+          },
+          "b2000": { "type": "array", "items": { "$ref": "#/$defs/RecordTableRow" } },
+          "history": {
+            "type": "object",
+            "properties": {
+              "5k": { "type": "array", "items": { "$ref": "#/$defs/ClubRecordBreak" } },
+              "10k": { "type": "array", "items": { "$ref": "#/$defs/ClubRecordBreak" } },
+              "hm": { "type": "array", "items": { "$ref": "#/$defs/ClubRecordBreak" } },
+              "fm": { "type": "array", "items": { "$ref": "#/$defs/ClubRecordBreak" } }
+            }
+          },
+          "ageBands": { "type": "array", "items": { "type": "string" } },
+          "filters": {
+            "type": "object",
+            "properties": {
+              "sex": { "type": "string", "enum": ["all", "m", "f"] },
+              "age": { "type": "string" },
+              "racesOnly": { "type": "boolean" }
+            }
+          },
+          "recomputed": { "type": "boolean" }
+        }
+      }
+    },
+    "club.records.podium": {
+      "method": "GET",
+      "path": "/api/club/records/podium",
+      "note": "Same filters as /api/club/records. Equal times share a place; everyone tied for 3rd is on it, so rows may exceed three.",
+      "response": {
+        "type": "object",
+        "required": ["podiums", "asOf"],
+        "properties": {
+          "podiums": {
+            "type": "object",
+            "properties": {
+              "5k": { "$ref": "#/$defs/PodiumBucket" },
+              "10k": { "$ref": "#/$defs/PodiumBucket" },
+              "hm": { "$ref": "#/$defs/PodiumBucket" },
+              "fm": { "$ref": "#/$defs/PodiumBucket" }
+            }
+          },
+          "asOf": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "records.weekly": {
+      "method": "GET",
+      "path": "/api/records/weekly",
+      "note": "records_tab off → { enabled: false }. Week answers carry dayKm/myDayKm (7, Monday first); period=month answers do not.",
+      "response": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["enabled"],
+            "properties": { "enabled": { "type": "boolean", "enum": [false] } }
+          },
+          {
+            "allOf": [
+              {
+                "type": "object",
+                "required": ["enabled"],
+                "properties": { "enabled": { "type": "boolean", "enum": [true] } }
+              },
+              {
+                "type": "object",
+                "required": ["metric", "rows", "me", "of", "gap", "lightWeek", "optedOut", "daysLeft", "privacy"],
+                "properties": {
+                  "metric": { "type": "string", "enum": ["km", "time"] },
+                  "period": { "type": "string", "enum": ["week", "month"] },
+                  "group": { "type": ["number", "null"] },
+                  "periodStart": { "type": "string" },
+                  "periodEnd": { "type": "string" },
+                  "weekStart": { "type": ["string", "null"] },
+                  "weekEnd": { "type": ["string", "null"] },
+                  "daysLeft": { "type": "number" },
+                  "weekOffset": { "type": "number" },
+                  "dayKm": { "type": "array", "items": { "type": "number" } },
+                  "myDayKm": { "type": "array", "items": { "type": "number" } },
+                  "rows": { "type": "array", "items": { "$ref": "#/$defs/BoardRow" } },
+                  "me": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/BoardRow" }] },
+                  "of": { "type": "number" },
+                  "gap": {
+                    "type": ["object", "null"],
+                    "required": ["name", "meters", "seconds"],
+                    "properties": { "name": { "type": "string" }, "meters": { "type": "number" }, "seconds": { "type": "number" } }
+                  },
+                  "lightWeek": { "type": "boolean" },
+                  "optedOut": { "type": "boolean" },
+                  "squads": {
+                    "type": ["array", "null"],
+                    "items": {
+                      "type": "object",
+                      "required": ["groupIndex", "avgKm", "activeRunners"],
+                      "properties": {
+                        "groupIndex": { "type": "number" },
+                        "avgKm": { "type": "number" },
+                        "activeRunners": { "type": "number" }
+                      }
+                    }
+                  },
+                  "privacy": { "$ref": "#/$defs/RecordsPrivacy" }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "records.progress": {
+      "method": "GET",
+      "path": "/api/records/progress",
+      "note": "Self only. records_tab off → { enabled: false }. squad is null unless the caller opted in to squad_compare.",
+      "response": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["enabled"],
+            "properties": { "enabled": { "type": "boolean", "enum": [false] } }
+          },
+          {
+            "allOf": [
+              {
+                "type": "object",
+                "required": ["enabled"],
+                "properties": { "enabled": { "type": "boolean", "enum": [true] } }
+              },
+              {
+                "type": "object",
+                "required": ["distance", "months", "series", "squad", "mine", "privacy"],
+                "properties": {
+                  "distance": { "type": "string" },
+                  "months": { "type": "array", "items": { "type": "string" } },
+                  "series": { "type": "array", "items": { "type": ["number", "null"] } },
+                  "breaks": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": ["date", "seconds"],
+                      "properties": { "date": { "type": "string" }, "seconds": { "type": "number" } }
+                    }
+                  },
+                  "squad": {
+                    "type": ["object", "null"],
+                    "required": ["median", "runners", "fasterThan"],
+                    "properties": {
+                      "median": { "type": "array", "items": { "type": ["number", "null"] } },
+                      "runners": { "type": "number" },
+                      "fasterThan": {
+                        "type": ["object", "null"],
+                        "required": ["n", "of"],
+                        "properties": { "n": { "type": "number" }, "of": { "type": "number" } }
+                      }
+                    }
+                  },
+                  "mine": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": ["key", "seconds", "date", "isNew"],
+                      "properties": {
+                        "key": { "type": "string" },
+                        "seconds": { "type": "number" },
+                        "date": { "type": "string" },
+                        "isNew": { "type": "boolean" }
+                      }
+                    }
+                  },
+                  "privacy": { "$ref": "#/$defs/RecordsPrivacy" }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "records.champions": {
+      "method": "GET",
+      "path": "/api/records/champions",
+      "note": "records_tab off → { enabled: false }. Each award is null when nobody qualifies.",
+      "response": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["enabled"],
+            "properties": { "enabled": { "type": "boolean", "enum": [false] } }
+          },
+          {
+            "allOf": [
+              {
+                "type": "object",
+                "required": ["enabled"],
+                "properties": { "enabled": { "type": "boolean", "enum": [true] } }
+              },
+              {
+                "type": "object",
+                "required": ["month", "mostImproved", "streak", "newRecord"],
+                "properties": {
+                  "month": { "type": "string" },
+                  "mostImproved": {
+                    "oneOf": [
+                      { "type": "null" },
+                      {
+                        "allOf": [
+                          { "$ref": "#/$defs/ChampionWho" },
+                          { "type": "object", "required": ["pct"], "properties": { "pct": { "type": "number" } } }
+                        ]
+                      }
+                    ]
+                  },
+                  "streak": {
+                    "oneOf": [
+                      { "type": "null" },
+                      {
+                        "allOf": [
+                          { "$ref": "#/$defs/ChampionWho" },
+                          { "type": "object", "required": ["weeks"], "properties": { "weeks": { "type": "number" } } }
+                        ]
+                      }
+                    ]
+                  },
+                  "newRecord": {
+                    "oneOf": [
+                      { "type": "null" },
+                      {
+                        "allOf": [
+                          { "$ref": "#/$defs/ChampionWho" },
+                          {
+                            "type": "object",
+                            "required": ["bucketKey", "seconds"],
+                            "properties": { "bucketKey": { "type": "string" }, "seconds": { "type": "number" } }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        ]
       }
     },
     "attendance.lineup": {
@@ -749,22 +1298,29 @@
       }
     },
     "activities.list": {
-      "method": "GET", "path": "/api/activities",
+      "method": "GET",
+      "path": "/api/activities",
+      "note": "Native: athleteId&scope=self&limit=200[&shape=list][&until=…], paged by start_time. Rows without a distance are skipped by the app.",
       "response": {
         "$comment": "Native Week: ?athleteId=&scope=self&since=&until= → the caller's own runs for the plan week. MyRunsParser reads id, start_time, distance (metres), moving_duration / duration and average_pace.",
-        "type": "object", "required": ["activities"],
+        "type": "object",
+        "required": ["activities"],
         "properties": {
           "activities": {
             "type": "array",
             "items": {
-              "type": "object", "required": ["id", "start_time", "distance"],
+              "type": "object",
+              "required": ["id", "start_time", "distance"],
               "properties": {
-                "id": { "type": "string" },
-                "start_time": { "type": "string" },
-                "distance": { "type": ["number", "null"] },
-                "duration": { "type": ["number", "null"] },
-                "moving_duration": { "type": ["number", "null"] },
-                "average_pace": { "type": ["number", "null"] }
+                "id": {"type": "string"},
+                "start_time": {"type": "string"},
+                "distance": {"type": ["number", "null"]},
+                "duration": {"type": ["number", "null"]},
+                "moving_duration": {"type": ["number", "null"]},
+                "average_pace": {"type": ["number", "null"]},
+                "activity_name": {"type": ["string", "null"]},
+                "average_hr": {"type": ["number", "null"]},
+                "elevation_gain": {"type": ["number", "null"]}
               }
             }
           }

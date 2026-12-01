@@ -18,14 +18,18 @@ import { IOS_CONTRACT, expectIosContract } from './helpers/ios-contract';
  *     likes, comments, plan weeks, unread) and in the per-route contract tests
  *     (feed, like, plans/week, dashboard/weekly, inbox, activity details, device
  *     register) via expectIosContract().
+ *  4. The profile + records reads (round 16: volume-history, heatmap, prs, stats,
+ *     activities, shoes, club records + podium, records weekly/progress/champions,
+ *     groups) run in iosProfileRecordsContracts.test.ts, plus recordsPodium,
+ *     activitiesIncludePlan, groupsCacheEmails, statsAsMember and championsMonthParam.
  */
 
 const BASELINE: ContractFile = JSON.parse(readFileSync(join(process.cwd(), 'docs/contracts/ios-routes.baseline.json'), 'utf8'));
 
 describe('iOS contract file', () => {
-  it('covers exactly 34 routes', () => {
-    // main (28) + coach.roster, club-updates, club-updates.edit, feed.pinned, feed.item.pin (round 16, ניהול screens 7–8) + me.data-sources (n0112).
-    expect(Object.keys(IOS_CONTRACT.routes)).toHaveLength(34);
+  it('covers exactly 45 routes', () => {
+    // main (34) + 11 round-16 profile + records reads (activities.list was already on main; groups is shared with #445).
+    expect(Object.keys(IOS_CONTRACT.routes)).toHaveLength(45);
   });
 
   it.each(Object.entries(IOS_CONTRACT.routes))('%s → the route file exists and exports its method', (_id, route) => {

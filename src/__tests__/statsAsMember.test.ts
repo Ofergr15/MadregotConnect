@@ -1,4 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { expectIosContract } from './helpers/ios-contract';
 
 // GET /api/athletes/[id]/stats?as=member — "how members see me" (settings rev 3): the owner
 // gets exactly what a teammate gets, with no owner-only reads (wellness).
@@ -40,5 +41,7 @@ describe('stats ?as=member', () => {
     expect(Object.keys(asMember.last7 ?? {}).sort()).toEqual(Object.keys(mate.last7 ?? {}).sort());
     expect(JSON.stringify(asMember.last7)).toBe(JSON.stringify(mate.last7));
     expect(own).toBeTruthy();
+    // The native profile reads planKm + yearKm/yearRuns (?weeks=1&runs=0), self and teammate alike.
+    for (const body of [own, asMember, mate]) expectIosContract('athletes.stats', body);
   });
 });
