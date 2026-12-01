@@ -40,6 +40,7 @@ const NATIVE_KEYS = [
   "native_club_today",
   "native_club_updates",
   "native_core_perks",
+  "native_crash_reports",
   "native_feed_comment_preview",
   "native_mentions",
   "native_metrickit",
