@@ -3,7 +3,7 @@ import { randomUUID } from 'crypto';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireContentStaff } from '@/lib/auth/require-content-staff';
 import { publishGate } from '@/lib/access/publish-gate';
-import { resolveAudience, sendPushLocalized } from '@/lib/push';
+import { sendNotification } from '@/lib/notifications/send';
 import { addDaysToDateStr, israelToday } from '@/lib/utils';
 import { CLUB_STORIES_KEY, pruneClubStories, readClubStories, untilFor, type ClubStory } from '@/lib/feed/club-stories';
 
@@ -41,8 +41,8 @@ export async function POST(request: Request) {
     await save(db, pruneClubStories([story, ...(await load(db))], today));
     let sent = 0;
     if (b?.push === true) {
-      const subs = await resolveAudience('all', null);
-      const r = await sendPushLocalized(subs, () => ({ title: story.title, body: story.text, url: '/feed', tag: `club-story-${story.id}`, category: 'news' }));
+      // Through the one sender (lib/notifications/send.ts): club broadcast, push-only, category from the kind.
+      const r = await sendNotification('club_story', { audience: 'all' }, { title: story.title, body: story.text, url: '/feed', tag: `club-story-${story.id}` });
       sent = r.sent;
     }
     return NextResponse.json({ id: story.id, until: story.until, sent });
