@@ -3,6 +3,7 @@ import { activityLocalDateStr, addDaysToDateStr, israelToday, resolveGroup } fro
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { normalizeAvailability } from '@/lib/coach/attention';
 import { isRosterMember, readAthletes } from '@/lib/coach/roster-server';
+import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
 
 type Db = ReturnType<typeof createServerClient>;
 
@@ -14,8 +15,9 @@ type Db = ReturnType<typeof createServerClient>;
  * The rule, unchanged from the device's: an ACTIVE roster member (the roster's own
  * membership — status 'active', not refused) whose last activity is `days` or more days
  * before today in Israel, or who never logged one. Injured / paused runners are out on
- * purpose and are never quiet. "Last activity" is what the roster's `lastRun` counts (every
- * activity row, its local date), so the board's "ריצה אחרונה" and this list cannot disagree.
+ * purpose and are never quiet. "Last activity" is the last RUN (owner, 01.12): a strength
+ * session — or any other non-run row — does not reset "quiet"; only a run does. The filter is
+ * the shared `RUNS_ONLY_OR` (lib/activities/kinds), so legacy NULL-typed rows still count.
  *
  * Unlike the roster (a 4–6 week window), the last date here is the real one: a runner gone
  * since the summer reads "120 days", not "never".
@@ -28,7 +30,7 @@ export interface QuietRunner {
   name: string;
   /** Pack 1–3; null = no club pack (academy-only / not assigned). */
   squad: number | null;
-  /** Local date (YYYY-MM-DD) of the last activity on or before today; null = never. */
+  /** Local date (YYYY-MM-DD) of the last run (strength excluded) on or before today; null = never. */
   lastRun: string | null;
   /** Whole days from `lastRun` to today; null = never. */
   daysSince: number | null;
@@ -98,6 +100,7 @@ export async function computeQuiet(db: Db, opts: { days?: number; now?: Date } =
   const recent = await fetchAllRows<{ athlete_id: string; start_time: string }>((a, b) => db
     .from('athlete_activities')
     .select('athlete_id, start_time')
+    .or(RUNS_ONLY_OR)
     .in('athlete_id', active.map((m) => m.id))
     .gte('start_time', `${since}T00:00:00Z`)
     .lte('start_time', `${today}T23:59:59Z`)
@@ -117,6 +120,7 @@ export async function computeQuiet(db: Db, opts: { days?: number; now?: Date } =
       const { data, error } = await db
         .from('athlete_activities')
         .select('start_time')
+        .or(RUNS_ONLY_OR)
         .eq('athlete_id', m.id)
         .lte('start_time', `${today}T23:59:59Z`)
         .order('start_time', { ascending: false })

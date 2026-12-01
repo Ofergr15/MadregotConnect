@@ -28,6 +28,19 @@ function builder(table: string) {
   b.in = (c: string, v: unknown[]) => { filters.push((r) => v.includes(r[c])); return b; };
   b.gte = (c: string, v: string) => { filters.push((r) => col(c)(r) >= v); return b; };
   b.lte = (c: string, v: string) => { filters.push((r) => col(c)(r) <= v); return b; };
+  // PostgREST `or`: comma-separated `col.is.null` / `col.neq.v` / `col.eq.v` terms (all RUNS_ONLY_OR uses).
+  b.or = (expr: string) => {
+    const terms = expr.split(',').map((t) => {
+      const [c, op, ...rest] = t.split('.');
+      const v = rest.join('.');
+      if (op === 'is' && v === 'null') return (r: Row) => r[c] == null;
+      if (op === 'neq') return (r: Row) => r[c] != null && r[c] !== v;
+      if (op === 'eq') return (r: Row) => r[c] === v;
+      throw new Error(`fake or: unsupported term ${t}`);
+    });
+    filters.push((r) => terms.some((f) => f(r)));
+    return b;
+  };
   b.order = (c: string, o?: { ascending?: boolean }) => { order = { col: c, asc: o?.ascending !== false }; return b; };
   b.limit = (n: number) => { limit = n; return b; };
   b.range = (a: number, z: number) => { range = [a, z]; return b; };
@@ -129,6 +142,34 @@ describe('GET /api/coach/quiet', () => {
     tables.athlete_activities.push({ id: 'f', athlete_id: 'quiet-3', start_time: `${ago(-2)}T06:00:00`, activity_type: 'running' });
     const body = await (await get('?days=3')).json();
     expect(body.quiet.find((r: { id: string }) => r.id === 'quiet-3')).toMatchObject({ daysSince: 3 });
+  });
+
+  it('a strength session after a 4-day gap keeps the runner quiet (runs only reset "quiet")', async () => {
+    tables.athletes.push(athlete('lifter', 'טל'));
+    tables.athlete_activities.push(
+      run('lifter', 4),
+      { id: 'lifter-gym', athlete_id: 'lifter', start_time: `${ago(0)}T07:00:00`, activity_type: 'strength_training' },
+    );
+    const body = await (await get('?days=3')).json();
+    expect(body.quiet.find((r: { id: string }) => r.id === 'lifter')).toEqual({ id: 'lifter', name: 'טל', squad: 1, lastRun: ago(4), daysSince: 4 });
+  });
+
+  it('only strength ever logged reads as "never ran"', async () => {
+    tables.athletes.push(athlete('gym-only', 'טל'));
+    tables.athlete_activities.push({ id: 'g1', athlete_id: 'gym-only', start_time: `${ago(1)}T07:00:00`, activity_type: 'strength_training' });
+    const body = await (await get('?days=3')).json();
+    expect(body.quiet.find((r: { id: string }) => r.id === 'gym-only')).toMatchObject({ lastRun: null, daysSince: null });
+  });
+
+  it('a run after a 4-day gap resets "quiet" (legacy NULL-typed rows are runs too)', async () => {
+    tables.athletes.push(athlete('back', 'טל'), athlete('legacy', 'יעל'));
+    tables.athlete_activities.push(
+      run('back', 4), run('back', 0),
+      run('legacy', 6), { id: 'legacy-0', athlete_id: 'legacy', start_time: `${ago(0)}T06:00:00`, activity_type: null },
+    );
+    const ids = (await (await get('?days=3')).json()).quiet.map((r: { id: string }) => r.id);
+    expect(ids).not.toContain('back');
+    expect(ids).not.toContain('legacy');
   });
 
   it('an empty club still fits the contract', async () => {
