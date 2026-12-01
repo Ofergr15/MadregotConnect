@@ -35,6 +35,8 @@ export const FEATURES = {
   race_official_results: { label: 'תוצאות רשמיות מהמארגנים (מרוץ)', defaultEnabled: false },
   /** Native ולנסיה v3: Mediterranean timeline, countdown ring, a colour per stop (design/b24/valencia-v3, direction B). */
   valencia_v3: { label: 'ולנסיה — עיצוב חדש', defaultEnabled: false },
+  /** Native ולנסיה v4: full redesign of the Valencia marathon tab (race 2026-12-06); reads clubGroup off the race-live board. */
+  valencia_v4: { label: 'ולנסיה v4 — עיצוב מלא חדש', defaultEnabled: false },
   /** b24: a runner on the board shares their phone's location during the race (POST /api/race-live/{id}/position). */
   race_live_phone: { label: 'שיתוף מיקום מהטלפון במרוץ', defaultEnabled: false },
   /** Native היסטוריית אימונים: every own run, paged, month/type/plan filters (ios Features/History). */

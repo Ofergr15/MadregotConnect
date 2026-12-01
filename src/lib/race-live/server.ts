@@ -17,6 +17,7 @@ function checked<T = any>(res: CheckedRead<T>, what: string, opts: { missingOk?:
 }
 import { enablementRows } from '@/lib/features/server';
 import { resolveFeature } from '@/lib/features/flags';
+import { resolveGroup } from '@/lib/utils';
 import { sendPushLocalized, subscriptionsForAthletes, persistNotifications } from '@/lib/push';
 import {
   cleanSplits, isPointKey, mapFeedToEntries, milestoneCopy, milestonesToSend, normalizeBib, normalizeFeedBody,
@@ -370,7 +371,11 @@ export interface BoardRunner {
   avatarUrl: string | null;
   bib: string | null;
   goalSec: number | null;
+  /** The EVENT pace group (event_pace_groups.label) — not the club squad. */
   paceGroup: string | null;
+  /** The runner's club squad 1/2/3 (athletes.group_id → groups.name through resolveGroup); null = no / unknown squad.
+   *  Native group-colour ring (valencia_v4). */
+  clubGroup: number | null;
   state: 'not_started' | 'running' | 'finished';
   splits: Split[];
   lastPoint: string | null;
@@ -385,6 +390,13 @@ export interface BoardRunner {
   position: { lat: number; lon: number; distanceM: number; elapsedSec?: number | null; etaSec?: number | null; at: string } | null;
   /** Only on the viewer's own row: is their LiveTrack link set and readable. Never the URL. */
   liveTrack: { set: boolean; state: string | null } | null;
+}
+
+/** Club squad name → 1/2/3 (resolveGroup index 0..2); anything else → null. */
+function clubGroupOf(name: string | null | undefined): number | null {
+  if (!name) return null;
+  const i = resolveGroup(name).index;
+  return i >= 0 ? i + 1 : null;
 }
 
 /**
@@ -419,7 +431,7 @@ export async function liveBoard(db: Db, eventId: string, viewerId: string | null
   ]);
   const visible = entries.filter((e) => !e.optOut || e.athleteId === viewerId);
   const ids = visible.map((e) => e.athleteId);
-  const people = ids.length ? checked(await db.from('athletes').select('id, name, avatar_url').in('id', ids), 'athletes') : [] as any[];
+  const people = ids.length ? checked(await db.from('athletes').select('id, name, avatar_url, group_id, groups!group_id(name)').in('id', ids), 'athletes') : [] as any[];
   const goals = await entriesWithSharing(db, eventId, 'athlete_id, goal_sec, livetrack_url, livetrack_state', undefined, { strict: true });
   const srcRows = checked(await db.from('race_splits').select('athlete_id, point, source, recorded_at').eq('event_id', eventId), 'race_splits sources');
   const mapOn = viewerId ? !!(checked(await db.from('race_map_viewers').select('athlete_id').eq('event_id', eventId).eq('athlete_id', viewerId), 'race_map_viewers', { missingOk: true }) || []).length : false;
@@ -441,6 +453,7 @@ export async function liveBoard(db: Db, eventId: string, viewerId: string | null
       bib: e.bib,
       goalSec: goalOf.get(e.athleteId) ?? null,
       paceGroup: groupOf.get(e.athleteId) ?? null,
+      clubGroup: clubGroupOf(p?.groups?.name),
       state: !last ? 'not_started' : last.point === 'finish' ? 'finished' : 'running',
       splits: s,
       lastPoint: last?.point ?? null,
