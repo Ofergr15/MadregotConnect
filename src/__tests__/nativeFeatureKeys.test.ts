@@ -89,6 +89,7 @@ const NATIVE_KEYS = [
   "native_photos",
   "native_plan_story",
   "native_practice",
+  "native_push_links",
   "native_race_history",
   "native_resend_workout",
   "native_run_share",
