@@ -189,7 +189,7 @@ describe('GET /api/feed — item shape', () => {
     session = member({ athleteId: MATE });
     const verdict = {
       activityId: 'act-1', status: 'graded', score: 64, direction: 'too_slow', workoutName: 'ריצה ארוכה',
-      plannedKm: 22, plannedType: 'long_run',
+      plannedKm: 22, plannedType: 'long_run', mainBlock: { plannedKm: 20, ranKm: 20 },
     };
     verdicts = new Map([['act-1', verdict]]);
     feedRows = [ROW()];
@@ -201,12 +201,37 @@ describe('GET /api/feed — item shape', () => {
     expectIosContract('feed', await (await get()).json());
   });
 
-  it('the iOS contract rejects a planVerdict without plannedKm/plannedType or with an unknown type', async () => {
+  it('planVerdict.mainBlock: full, null, and nulls inside all fit the iOS contract and pass through as built', async () => {
+    session = member({ athleteId: MATE });
+    const base = {
+      activityId: 'act-1', status: 'graded', score: 88, direction: 'on_target', workoutName: 'חימום + 10 ק״מ טמפו',
+      plannedKm: 12, plannedType: 'tempo',
+    };
+    for (const mainBlock of [
+      { plannedKm: 10, ranKm: 10 },
+      null,
+      { plannedKm: null, ranKm: 6.4 },
+      { plannedKm: 10, ranKm: null },
+      { plannedKm: null, ranKm: null },
+    ]) {
+      verdicts = new Map([['act-1', { ...base, mainBlock }]]);
+      feedRows = [ROW()];
+      const body = await (await get()).json();
+      expect(body.items[0].activity.planVerdict.mainBlock).toEqual(mainBlock);
+      expectIosContract('feed', body);
+    }
+  });
+
+  it('the iOS contract rejects a planVerdict without plannedKm/plannedType/mainBlock, an unknown type, or a malformed mainBlock', async () => {
     const { validate } = await import('@/lib/contracts/json-schema');
     const { IOS_CONTRACT } = await import('./helpers/ios-contract');
     const schema = IOS_CONTRACT.$defs.FeedActivity.properties!.planVerdict;
-    const ok = { activityId: 'a', status: 'graded', score: 90, direction: 'on_target', workoutName: null, plannedKm: 10, plannedType: 'easy' };
+    const ok = { activityId: 'a', status: 'graded', score: 90, direction: 'on_target', workoutName: null, plannedKm: 10, plannedType: 'easy', mainBlock: null };
     expect(validate(schema, ok, IOS_CONTRACT.$defs)).toEqual([]);
+    const { mainBlock: _mb, ...noMainBlock } = ok;
+    expect(validate(schema, noMainBlock, IOS_CONTRACT.$defs)).not.toEqual([]);
+    expect(validate(schema, { ...ok, mainBlock: { plannedKm: 10 } }, IOS_CONTRACT.$defs)).not.toEqual([]);
+    expect(validate(schema, { ...ok, mainBlock: { plannedKm: '10', ranKm: 10 } }, IOS_CONTRACT.$defs)).not.toEqual([]);
     expect(validate(schema, null, IOS_CONTRACT.$defs)).toEqual([]);
     const { plannedKm: _km, ...noKm } = ok;
     expect(validate(schema, noKm, IOS_CONTRACT.$defs)).not.toEqual([]);

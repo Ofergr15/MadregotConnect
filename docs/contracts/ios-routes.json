@@ -113,9 +113,9 @@
         "maxHr": { "type": ["number", "null"] },
         "hasRoute": { "type": "boolean" },
         "planVerdict": {
-          "$comment": "Only on the viewer's own runs (or for staff); null when absent. plannedKm/plannedType describe the workout the run was graded against, so the card can cap a short run without a copy of the plan.",
+          "$comment": "Only on the viewer's own runs (or for staff); null when absent. plannedKm/plannedType describe the workout the run was graded against, so the card can cap a short run without a copy of the plan. mainBlock is the session's main block (warm-up/cool-down excluded, the stretch the pace was graded over): plannedKm = the whole block in km, all repeats, one decimal, null when written in time or unknown; ranKm = how much of it was run, one decimal, null when unknown; mainBlock itself null when there is no main block (a one-step plan such as an easy run, or nothing located).",
           "type": ["object", "null"],
-          "required": ["activityId", "status", "score", "direction", "workoutName", "plannedKm", "plannedType"],
+          "required": ["activityId", "status", "score", "direction", "workoutName", "plannedKm", "plannedType", "mainBlock"],
           "properties": {
             "activityId": { "type": "string" },
             "status": { "type": "string" },
@@ -123,7 +123,51 @@
             "direction": { "type": ["string", "null"] },
             "workoutName": { "type": ["string", "null"] },
             "plannedKm": { "type": ["number", "null"] },
-            "plannedType": { "type": ["string", "null"], "enum": ["long_run", "intervals", "tempo", "fartlek", "progressive", "easy", "rest", null] }
+            "plannedType": { "type": ["string", "null"], "enum": ["long_run", "intervals", "tempo", "fartlek", "progressive", "easy", "rest", null] },
+            "mainBlock": {
+              "type": ["object", "null"],
+              "required": ["plannedKm", "ranKm"],
+              "properties": {
+                "plannedKm": { "type": ["number", "null"] },
+                "ranKm": { "type": ["number", "null"] }
+              }
+            }
+          }
+        }
+      }
+    },
+    "ClubUpdate": {
+      "type": "object",
+      "required": ["id", "author", "body", "imageUrl", "breaking", "pinned", "createdAt", "editedAt", "reactions"],
+      "properties": {
+        "id": { "type": "string" },
+        "author": {
+          "type": "object",
+          "required": ["id", "name", "avatarUrl", "role"],
+          "properties": {
+            "id": { "type": "string" },
+            "name": { "type": "string" },
+            "avatarUrl": { "type": ["string", "null"] },
+            "role": { "type": "string" }
+          }
+        },
+        "body": { "type": "string" },
+        "imageUrl": { "type": ["string", "null"] },
+        "breaking": { "type": "boolean" },
+        "pinned": { "type": "boolean" },
+        "topicId": { "type": ["string", "null"] },
+        "createdAt": { "type": "string" },
+        "editedAt": { "type": ["string", "null"] },
+        "reactions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["emoji", "count", "mine"],
+            "properties": {
+              "emoji": { "type": "string" },
+              "count": { "type": "number" },
+              "mine": { "type": "boolean" }
+            }
           }
         }
       }
@@ -205,6 +249,17 @@
           "type": "object", "required": ["quality"],
           "properties": { "quality": { "type": "boolean" }, "startTime": { "type": ["string", "null"] }, "place": { "type": ["string", "null"] } }
         }
+      }
+    },
+    "DataSourceProvider": {
+      "$comment": "One provider on GET /api/me/data-sources (lib/data-sources/native.ts ProviderStatus). Timestamps are null whenever state is not_connected. nextSyncAt is Garmin's cron estimate; always null for Strava.",
+      "type": "object", "required": ["state", "lastSyncAt", "nextSyncAt", "connectedAt", "connectedVia"],
+      "properties": {
+        "state": { "type": "string", "enum": ["connected", "needs_reauth", "provider_down", "not_connected"] },
+        "lastSyncAt": { "type": ["string", "null"] },
+        "nextSyncAt": { "type": ["string", "null"] },
+        "connectedAt": { "type": ["string", "null"] },
+        "connectedVia": { "type": ["string", "null"], "enum": ["sso", "password", "oauth", null] }
       }
     }
   },
@@ -397,6 +452,59 @@
       "response": {
         "type": "object", "required": ["comments"],
         "properties": { "comments": { "type": "array", "items": { "$ref": "#/$defs/Comment" } } }
+      }
+    },
+    "club-updates": {
+      "method": "GET", "path": "/api/club-updates",
+      "response": {
+        "type": "object",
+        "required": ["enabled", "updates"],
+        "properties": {
+          "enabled": { "type": "boolean" },
+          "canWrite": { "type": "boolean" },
+          "admin": { "type": "boolean" },
+          "me": { "type": ["string", "null"] },
+          "missing": { "type": "boolean" },
+          "updates": { "type": "array", "items": { "$ref": "#/$defs/ClubUpdate" } }
+        }
+      }
+    },
+    "club-updates.edit": {
+      "method": "PATCH", "path": "/api/club-updates/[id]",
+      "response": {
+        "type": "object",
+        "required": ["update"],
+        "properties": { "update": { "$ref": "#/$defs/ClubUpdate" } }
+      }
+    },
+    "feed.pinned": {
+      "method": "GET", "path": "/api/feed/pinned",
+      "response": {
+        "type": "object",
+        "required": ["items"],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "allOf": [
+                { "$ref": "#/$defs/FeedItem" },
+                {
+                  "type": "object",
+                  "required": ["pinnedUntil"],
+                  "properties": { "pinnedUntil": { "type": "string" } }
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    "feed.item.pin": {
+      "method": "PATCH", "path": "/api/feed/items/[id]/pin",
+      "response": {
+        "type": "object",
+        "required": ["id", "pinnedUntil"],
+        "properties": { "id": { "type": "string" }, "pinnedUntil": { "type": ["string", "null"] } }
       }
     },
     "notifications.inbox": {
@@ -1085,6 +1193,55 @@
           "scope": { "type": "string", "enum": ["same", "type", "all"] },
           "sessions": { "type": "array" },
           "masked": { "type": "boolean" }
+        }
+      }
+    },
+    "feedback.submit": {
+      "method": "POST", "path": "/api/feedback",
+      "note": "Round 17 native bug report. Body: message (<= 4000), type bug|improvement|idea, screen, client_id (resent on retry), optional image (raster data URL <= 2,000,000 chars), context. A replayed client_id answers the first report's body with duplicate: true. 429 = rate limited (retry-after).",
+      "response": {
+        "type": "object", "required": ["success", "ticket_no"],
+        "properties": {
+          "success": { "type": "boolean" },
+          "ticket_no": { "type": ["number", "null"] },
+          "duplicate": { "type": "boolean" }
+        }
+      }
+    },
+    "me.data-sources": {
+      "method": "GET", "path": "/api/me/data-sources",
+      "note": "Native watch & data sources status (SourcesSummary / SourcesModel on the phone). Self-only: requireAthlete, the athlete is the JWT's. Never a credential: no garmin_auth / strava_auth / Garmin email. hasAny is NOT a server field: the app derives it as garmin.state != not_connected || strava.state != not_connected, so both states are required. 404 = no athlete row.",
+      "response": {
+        "type": "object", "required": ["garmin", "strava", "primary", "lastRunAt", "recentRuns", "history"],
+        "properties": {
+          "garmin": { "$ref": "#/$defs/DataSourceProvider" },
+          "strava": { "$ref": "#/$defs/DataSourceProvider" },
+          "primary": { "type": ["string", "null"], "enum": ["garmin", "strava", null] },
+          "lastRunAt": { "$comment": "startTime of recentRuns[0]; null with no runs.", "type": ["string", "null"] },
+          "recentRuns": {
+            "$comment": "Newest first, at most 3, runs only (strength excluded). The app drops an entry without id or a parseable startTime.",
+            "type": "array",
+            "items": {
+              "type": "object", "required": ["id", "name", "startTime", "distanceM", "durationS", "source"],
+              "properties": {
+                "id": { "type": "string" },
+                "name": { "type": ["string", "null"] },
+                "startTime": { "type": "string" },
+                "distanceM": { "type": ["number", "null"] },
+                "durationS": { "type": ["number", "null"] },
+                "source": { "type": ["string", "null"] }
+              }
+            }
+          },
+          "history": {
+            "$comment": "Garmin history import progress; state none whenever Garmin is not connected.",
+            "type": "object", "required": ["state", "imported", "reachedMonth"],
+            "properties": {
+              "state": { "type": "string", "enum": ["none", "importing", "complete"] },
+              "imported": { "type": "number" },
+              "reachedMonth": { "$comment": "YYYY-MM", "type": ["string", "null"] }
+            }
+          }
         }
       }
     }

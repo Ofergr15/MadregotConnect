@@ -24,9 +24,9 @@ import { IOS_CONTRACT, expectIosContract } from './helpers/ios-contract';
 const BASELINE: ContractFile = JSON.parse(readFileSync(join(process.cwd(), 'docs/contracts/ios-routes.baseline.json'), 'utf8'));
 
 describe('iOS contract file', () => {
-  it('covers exactly 43 routes', () => {
-    // main (27) + 16 round-16 inbox / מחכה לך routes (notifications.seen … plan-builder.publish, incl. coach.roster and groups).
-    expect(Object.keys(IOS_CONTRACT.routes)).toHaveLength(43);
+  it('covers exactly 49 routes', () => {
+    // main (34) + 15 round-16 inbox / מחכה לך routes (notifications.seen … plan-builder.publish; coach.roster already on main).
+    expect(Object.keys(IOS_CONTRACT.routes)).toHaveLength(49);
   });
 
   it.each(Object.entries(IOS_CONTRACT.routes))('%s → the route file exists and exports its method', (_id, route) => {
