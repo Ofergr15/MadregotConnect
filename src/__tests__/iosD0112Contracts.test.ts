@@ -31,7 +31,7 @@ vi.mock('@/lib/supabase/server', () => ({
         return { data, error: a.error ?? null, count: a.count ?? null };
       };
       const b: any = {};
-      for (const m of ['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'not', 'is', 'in', 'or', 'order', 'limit', 'range', 'returns']) {
+      for (const m of ['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'not', 'is', 'in', 'or', 'order', 'limit', 'range', 'returns', 'update']) {
         b[m] = (...args: unknown[]) => { q.ops.push([m, ...args]); return b; };
       }
       b.select = (cols: string, opts?: { head?: boolean }) => { q.select = cols ?? ''; q.head = !!opts?.head; return b; };
@@ -306,6 +306,25 @@ describe('d0112 PWA gaps: real handlers fit the iOS contract', () => {
     const old = await ok(await GET(req('/api/onboarding')));
     expect(old).toMatchObject({ applicable: true, migrated: false, tourSeen: true, tourSeenAt: null, completedAt: null });
     expectIosContract('onboarding', old);
+  });
+
+  it('POST /api/onboarding — mark completed, mark the tour seen, both, and the super user reset', async () => {
+    const { POST } = await import('@/app/api/onboarding/route');
+    const post = (body: unknown) => POST(new Request('http://x/api/onboarding', { method: 'POST', headers: { authorization: 'Bearer t' }, body: JSON.stringify(body) }));
+    session = { athleteId: ME, role: 'runner', isSuperUser: false };
+    answer = () => ({ data: null });
+    const done = await ok(await post({ markCompleted: true }));
+    expect(done).toEqual({ ok: true, onboarding_completed_at: expect.any(String) });
+    expectIosContract('onboarding.mark', done);
+    expectIosContract('onboarding.mark', await ok(await post({ markTourSeen: true })));
+    expectIosContract('onboarding.mark', await ok(await post({ markTourSeen: true, markCompleted: true })));
+    expect((await post({})).status).toBe(400);
+    session = { athleteId: ME, role: 'runner', isSuperUser: true };
+    const reset = await ok(await post({ resetForTest: true }));
+    expect(reset).toEqual({ ok: true, reset: true });
+    expectIosContract('onboarding.mark', reset);
+    session = { athleteId: null, role: 'coach' };
+    expect((await post({ markCompleted: true })).status).toBe(403);
   });
 
   it('GET /api/groups/leaderboard — packs with runs, an opted-out member, an empty club', async () => {

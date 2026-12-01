@@ -1054,6 +1054,19 @@
           "monthStart": { "type": "string" }
         }
       }
+    },
+    "onboarding.mark": {
+      "method": "POST", "path": "/api/onboarding",
+      "note": "d0112 own-profile setup card, the \"יאללה\" celebration button. Self only (the session's athlete). Body { markCompleted?: true, markTourSeen?: true }: one-way, idempotent stamps; the answer echoes each stamped column with its ISO time. 400 { error: 'Nothing to mark' } when neither is set; 403 { error } for an account with no athlete row; 501 { error } before migration 078 (treat as 'could not remember', not a failure). resetForTest (super user only) answers { ok: true, reset: true }.",
+      "response": {
+        "type": "object", "required": ["ok"],
+        "properties": {
+          "ok": { "type": "boolean", "enum": [true] },
+          "onboarding_completed_at": { "type": "string" },
+          "onboarding_tour_seen_at": { "type": "string" },
+          "reset": { "type": "boolean" }
+        }
+      }
     }
   }
 }
