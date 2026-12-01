@@ -269,6 +269,31 @@ export const FEATURES = {
    *  /dashboard/move open their screens, and universal links (/feed?item=, /feed?activity=, /dashboard/activities/:id)
    *  route like a tap. Off = the app routes exactly as before. */
   native_push_links: { label: 'התראות וקישורים פותחים את המסך (אפליקציה)', defaultEnabled: false },
+  /** Native "מחכה לך" (PWA gaps 01.12, d0112): money to collect — the "לטפל" groups of GET /api/admin/finance
+   *  (admin.finance todo: kind, count, amountIls, oldestDays), opening ניהול › כספים. Manager only, as the route. */
+  native_waiting_money: { label: 'מחכה לך: כספים לגבייה (אפליקציה)', defaultEnabled: false },
+  /** Native "מחכה לך" (d0112): people who never finished setting the app up (GET /api/admin/overview
+   *  attention.unfinishedOnboarding), opening the onboarding journey. Staff. */
+  native_waiting_setup: { label: 'מחכה לך: מי שלא סיים להגדיר את האפליקציה (אפליקציה)', defaultEnabled: false },
+  /** Native Week (d0112): "10 שבועות" — planWeek.avgKm + weeks[] from GET /api/athletes/[id]/stats. */
+  native_week_ten: { label: 'השבוע: 10 שבועות אחרונים (אפליקציה)', defaultEnabled: false },
+  /** Native run detail (d0112): the warm-up / cool-down saved as a separate run (GET /api/activities/analysis
+   *  `linked`, activities.analysis.linked). */
+  native_run_linked: { label: 'פרטי ריצה: חימום ושחרור שנשמרו כריצה נפרדת (אפליקציה)', defaultEnabled: false },
+  /** Native run detail (d0112): the reps against the pack's target (GET /api/activities/details `repTarget`,
+   *  activities.details.rep-target). */
+  native_run_reps_target: { label: 'פרטי ריצה: החזרות מול היעד של הדבוקה (אפליקציה)', defaultEnabled: false },
+  /** Native inbox (d0112): "finished a run" rows folded into one row per day. Client only. */
+  native_inbox_fold_runs: { label: 'התראות: ריצות שהסתיימו מקובצות לפי יום (אפליקציה)', defaultEnabled: false },
+  /** Native inbox (d0112): likes folded per post, and bug-report rows folded. Client only. */
+  native_inbox_fold_likes: { label: 'התראות: לייקים מקובצים לפי פוסט ודיווחי תקלה מקובצים (אפליקציה)', defaultEnabled: false },
+  /** Native inbox (d0112): a shortcut to the notification preferences. Client only. */
+  native_inbox_prefs: { label: 'התראות: קיצור דרך להעדפות ההתראות (אפליקציה)', defaultEnabled: false },
+  /** Native own profile (d0112): the setup-progress card from GET /api/onboarding (onboarding). Own profile only. */
+  native_profile_setup_card: { label: 'פרופיל: כרטיס התקדמות ההגדרה (אפליקציה)', defaultEnabled: false },
+  /** Native ניהול › דבוקות ורצים (d0112): run count per pack this activity week, summed from
+   *  GET /api/groups/leaderboard groupLeaderboards (groups.leaderboard). */
+  native_pack_runs: { label: 'דבוקות ורצים: מספר ריצות לכל דבוקה השבוע (אפליקציה)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;
