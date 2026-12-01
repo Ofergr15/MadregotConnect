@@ -38,10 +38,16 @@ planVerdict|null, qualityName|null }`.
   `averageHr`/`maxHr` and removes `hr` from the bands. Show a null as "—". Never work it out from other fields.
 - `lapBands[].hr` is a lap's average heart rate and is visible to teammates unless the athlete hid heart rate.
 - `planVerdict` only appears on the viewer's own runs, or for staff. Treat it as optional. When present it is
-  `{ activityId, status, score|null, direction, workoutName|null, plannedKm|null, plannedType|null, partsNotReps?,
-  matchedLane?, laneSource? }`. `plannedKm` (km, one decimal) and `plannedType` (`long_run` | `intervals` | `tempo` |
+  `{ activityId, status, score|null, direction, workoutName|null, plannedKm|null, plannedType|null,
+  mainBlock|null, partsNotReps?, matchedLane?, laneSource? }`. `plannedKm` (km, one decimal) and `plannedType` (`long_run` | `intervals` | `tempo` |
   `fartlek` | `progressive` | `easy` | `rest`, as `classifyWorkout` names it) describe the workout the run was graded
   against, so the card can cap a short run's ring even when the run isn't in the week the app has saved.
+- `planVerdict.mainBlock` is `{ plannedKm: number|null, ranKm: number|null } | null`: the session's main block, the
+  same stretch the run detail's `paceScope` names (warm-up and cool-down never count). `plannedKm` is the whole
+  block in km, every repeat included, one decimal; null when the block was written in time or is unknown. `ranKm`
+  is how much of it was run, one decimal; null when unknown. A 2 km warm-up + 10 km tempo reads `{ 10, 10 }`, not
+  12; stopping 6 km into the tempo reads `ranKm: 6`. `mainBlock` is null when there is no main block (a one-step
+  plan such as an easy run, where the block would be the whole run, or nothing could be located).
 - This response never contains the raw `laps`, the `splits` or the full GPS track. For those, see `run-details.md`.
 
 ## `POST /api/feed/like { itemId }`

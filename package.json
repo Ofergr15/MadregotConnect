@@ -10,6 +10,7 @@
     "start": "next start",
     "lint": "eslint .",
     "seed:demo": "npx --yes tsx ./scripts/seed-dev.mts --demo",
+    "seed:review-demo": "npx --yes tsx ./scripts/seed-review-demo.mts",
     "test": "vitest run",
     "test:profile": "node scripts/test-profile.mjs",
     "test:watch": "vitest",
