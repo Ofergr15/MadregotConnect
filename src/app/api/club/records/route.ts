@@ -5,6 +5,7 @@ import { getClubRecords } from '@/lib/prs/club-records-store';
 import { israelToday } from '@/lib/utils';
 import { clubRecordHistory, filterRecordTable, isOnTimeTable, paceHiddenRows, type SexFilter } from '@/lib/records/board';
 import { readRoster, officialActivityIds, benchmarkBests } from '@/lib/records/server';
+import { plausibleBuckets } from '@/lib/prs/club-records';
 
 export const dynamic = 'force-dynamic';
 // The cold path is the full-history walk in computeClubRecordsSnapshot — thirty
@@ -60,7 +61,10 @@ export async function GET(request: Request) {
     rosterRead.catch(() => {}); extrasRead?.catch(() => {});
     // An admin viewing the app as somebody (lib/auth/view-as.ts) reads the stored
     // snapshot and never rewrites it.
-    const { snapshot, recomputed } = await getClubRecords(supabase, { refresh, readOnly: !!caller.viewingAsBy });
+    const { snapshot: stored, recomputed } = await getClubRecords(supabase, { refresh, readOnly: !!caller.viewingAsBy });
+    // d0112 item 4: a stored snapshot may predate the one plausibility rule — drop any stated
+    // time it fails (recordBests already does on every recompute; synced rows pass untouched).
+    const snapshot = { ...stored, buckets: plausibleBuckets(stored.buckets) };
 
     const sexQ = url.searchParams.get('sex');
     const sex: SexFilter = sexQ === 'm' || sexQ === 'f' ? sexQ : 'all';
