@@ -39,7 +39,7 @@ export async function GET(request: Request) {
     const group = parseBoardGroup(params.get('group'));
     const db = createServerClient();
     const today = israelToday();
-    const roster = await readRoster(db, today, { keepId: caller.athleteId });
+    const roster = await readRoster(db, today, { keepId: caller.athleteId, viewer: caller });
     const ranked = rosterInGroup(roster, group);
     const privacy = myPrivacy(roster.find((p) => p.id === caller.athleteId));
 

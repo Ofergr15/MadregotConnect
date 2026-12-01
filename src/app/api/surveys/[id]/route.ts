@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
-import { testAccountIds, hiddenTestAccountsFor } from '@/lib/athletes/test-accounts';
+import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { surveyAudienceAllows } from '@/lib/survey-audience';
 
 export const dynamic = 'force-dynamic';
@@ -73,7 +73,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         // user too (round 8, task 212: "never return voter names, for every caller").
         // One stand-in per voter, so a multi-answer poll still counts people right.
         // Test accounts (migration 201): out of the counts and names for other members.
-        const hiddenTest = hiddenTestAccountsFor(await testAccountIds(supabase), caller);
+        const hiddenTest = (await callerVisibility(supabase, caller)).hidden;
         const hide = survey.anonymous === true;
         const stand = new Map<string, string>();
         const anonId = (id: string) => { if (!stand.has(id)) stand.set(id, `anon-${stand.size}`); return stand.get(id)!; };

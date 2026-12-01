@@ -605,11 +605,14 @@ audit line per try, no account creation, no `mc_device` cookie, session via `min
 The account is created by hand with `supabase/ops/reviewer-account.sql` ("Apple Reviewer", its own
 "Review Demo" group, 2 plan weeks, 10 synthetic runs) and removed with
 `supabase/ops/reviewer-account-remove.sql`.
-**What it can see:** everything any approved runner sees — the club feed and other members'
-runs/profiles/records, the km boards, champions, club records, events and their participant
-lists, meetups, the practice lineup, club updates, surveys, photos and albums, the race board when
-`race_live` is on for it (it isn't seeded), and group chat **of its own demo group only**
-(no real member is in it). **What it can't:** any staff area (management tab, approvals,
+**What it can see:** only itself and its demo group (security review 01.12, HIGH): every
+member-facing route filters a test-account CALLER down to itself + the members of test-only groups
+through `callerVisibility` (`lib/athletes/test-caller-scope.ts`) / `hiddenFromCaller` — no real
+member's name, photo, GPS or birthday (feed, likes/comments/kudos, profiles, boards, records,
+search, groups, chat, meetups, events, lineup, birthdays, photos, race board, inbox). Table +
+tests: `docs/contracts/test-account-isolation.md` "The other direction",
+`src/__tests__/reviewerCallerScope.test.ts`. Still visible: staff-authored club updates and
+counts with no names. **What it can't:** any staff area (management tab, approvals,
 plan builder, pain reports of others, admin, view-as): the door refuses any row that isn't a plain
 runner. **What members see of it:** nothing — besides the surfaces in
 `docs/contracts/test-account-isolation.md`, this change added the test-account filter to the
@@ -623,7 +626,8 @@ delete the auth user, unset `REVIEWER_LOGIN_EMAIL`). **The off switch is deletin
 auth user**: `REVIEWER_LOGIN_UNTIL` / unsetting `REVIEWER_LOGIN_EMAIL` close only this route, and
 Supabase's own password grant (`/auth/v1/token?grant_type=password`, public anon key) accepts the
 password until that auth user is deleted. If you add a member-facing list of people,
-filter test accounts (`hiddenTestAccountsFor`) or this account shows up in it.
+filter it with `callerVisibility(db, caller).hidden` (both directions: test accounts out for
+members, real members out for a test caller) or one of them shows up in it.
 
 Recorded change, **2026-11-26** (migration 221): a run is graded on **the pack it was run
 with**, not only the assigned one. `resolveRanLane` (`lib/plan-execution/ran-lane.ts`)

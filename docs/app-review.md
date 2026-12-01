@@ -87,6 +87,10 @@ into code, env or this repo.
   429 `locked`, and the password isn't even tried. Guesses at other addresses don't count toward
   the lockout, so nobody who doesn't know the address can lock the reviewer out. There is also a
   per-instance limit of 10 tries per IP per 15 minutes.
+- **Timing.** A wrong address and a wrong password take the same time: both run the same lockout
+  reads and one password step (the Supabase grant for the right address, a fixed-cost scrypt
+  against a dummy hash for any other; the reviewer address is never sent to Supabase for a
+  stranger's guess), and every answer is held to at least 1.5 s (`reviewerTiming.minResponseMs`).
 - **Audit.** Every try logs one `[auth/reviewer]` line: outcome, hashed IP, athlete id. The
   password and the address are never logged.
 - **The real off switch is deleting the Supabase auth user** (Authentication → Users → delete the
@@ -195,6 +199,16 @@ branch (pinned by `src/__tests__/reviewerVisibility.test.ts` and the tests named
 | Run chat | owner, assigned coach, staff | n/a |
 | Club updates | staff-authored; the account can only react | counts only |
 | Counts only, never a name | club-update reactions, photo like counts, week-story club km, a capacity spot it takes in a real event | not filtered |
+
+### 2.3b What the account itself sees: only itself and its demo group
+
+Security review (HIGH, 01.12): a test-account caller gets only its own rows and those of its demo
+group — no real member's name, photo, GPS or birthday on any route a runner can call. One gate,
+`callerVisibility` (`src/lib/athletes/test-caller-scope.ts`); for real members nothing changes.
+The full per-route table and its tests are in `docs/contracts/test-account-isolation.md`
+("The other direction"); `src/__tests__/reviewerCallerScope.test.ts` checks each route's whole
+response body. What the reviewer will see in practice: its own runs, plan and profile, its demo
+group, empty boards/club lists where only real members are, no club photos, no birthdays.
 
 Rules that still apply on production:
 

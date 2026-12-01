@@ -3,7 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { requireMember } from '@/lib/auth/self-or-staff';
 import { requireAthlete } from '@/lib/auth-session';
 import { israelToday } from '@/lib/utils';
-import { hiddenTestAccountsFor, testAccountIds } from '@/lib/athletes/test-accounts';
+import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { addDaysIso } from '@/lib/runs/meetups';
 import { readHiddenFields } from '@/lib/feed/project';
 import { rosterFull, factsFor, visibleTo, areaOf, type MeetupRow, type RequestRow } from '@/lib/runs/meetups-server';
@@ -31,7 +31,7 @@ export async function GET(request: Request) {
       .gte('created_at', `${addDaysIso(today, -days - 2)}T00:00:00`);
     if (error) return NextResponse.json({ groupRuns: [] }); // pre-190
     // Test accounts (migration 201 — the App Review account) are on nobody's card but their own.
-    const hidden = hiddenTestAccountsFor(await testAccountIds(db), { athleteId: viewerId, isStaff: auth.ok && auth.user.isStaff });
+    const hidden = (await callerVisibility(db, { athleteId: viewerId, isStaff: auth.ok && auth.user.isStaff })).hidden;
     const rows = ((links || []) as Array<{ meetup_id: string; activity_id: string; athlete_id: string }>).filter((r) => !hidden.has(r.athlete_id));
     const meetupIds = [...new Set(rows.map((r) => r.meetup_id))];
     if (!meetupIds.length) return NextResponse.json({ groupRuns: [] });

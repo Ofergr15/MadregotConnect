@@ -85,14 +85,15 @@ describe('the reviewer account stays out of what members see', () => {
     expect(await ids(REVIEWER)).toEqual(['dana', 'roy', REVIEWER]);
   });
 
-  it('GET /api/groups: a member sees neither the reviewer nor its demo group; the reviewer and staff do', async () => {
+  it('GET /api/groups: a member sees neither the reviewer nor its demo group; the reviewer sees only that; staff see all', async () => {
     const names = async () => {
       const body = await (await groupsGET(new Request(`http://x/api/groups?coach_id=${Math.random()}`))).json();
       return (body.groups as Array<{ name: string; athletes: Array<{ name: string }> }>).map((g) => `${g.name}:${g.athletes.map((a) => a.name).join(',')}`);
     };
     expect(await names()).toEqual(['Group 1:Dana,Roy']);
+    // …and the reviewer sees only its demo group (App Review, 01.12: reviewerCallerScope.test.ts).
     h.user = { athleteId: REVIEWER, isStaff: false };
-    expect(await names()).toEqual(['Group 1:Dana,Roy', 'Review Demo:Apple Reviewer']);
+    expect(await names()).toEqual(['Review Demo:Apple Reviewer']);
     h.user = { athleteId: null, isStaff: true };
     expect(await names()).toEqual(['Group 1:Dana,Roy', 'Review Demo:Apple Reviewer']);
   });
@@ -100,8 +101,8 @@ describe('the reviewer account stays out of what members see', () => {
   it('every member-facing surface the account can reach applies the test-account filter', () => {
     const read = (p: string) => readFileSync(join(__dirname, '..', p), 'utf8');
     const surfaces: Array<[string, RegExp]> = [
-      ['app/api/records/weekly/route.ts', /readRoster\(db, today, \{ keepId: caller\.athleteId \}\)/],
-      ['app/api/records/champions/route.ts', /readRoster\(db, today, \{ keepId: caller\.athleteId \}\)/],
+      ['app/api/records/weekly/route.ts', /readRoster\(db, today, \{ keepId: caller\.athleteId, viewer: caller \}\)/],
+      ['app/api/records/champions/route.ts', /readRoster\(db, today, \{ keepId: caller\.athleteId, viewer: caller \}\)/],
       ['app/api/public/groups/route.ts', /filter\(\(g: \{ id: string \}\) => !testOnly\.has\(g\.id\)\)/],
       ['app/api/join/groups/route.ts', /filter\(\(g: \{ id: string \}\) => !testOnly\.has\(g\.id\)\)/],
       ['app/api/onboarding/group-change/route.ts', /testOnlyGroupIds\(supabase\)\)\.has\(group\.id\)/],
@@ -115,7 +116,7 @@ describe('the reviewer account stays out of what members see', () => {
       ['app/api/club/upcoming/route.ts', /!testIds\.has\(a\.id\)/],
       ['app/api/photos/tags/route.ts', /!hidden\.has\(r\.athlete_id\) && !\(r\.tagged_by && hidden\.has\(r\.tagged_by\)\)/],
       ['app/api/photos/route.ts', /hidden\.has\(f\.athlete_id\) \? \{ \.\.\.f, athlete_id: null, athletes: null \}/],
-      ['app/api/race-live/[eventId]/route.ts', /withoutOptedOut\(g\.board, testHidden, caller\.athleteId\)/],
+      ['app/api/race-live/[eventId]/route.ts', /withoutOptedOut\(g\.board, sees \? \[\] : testHidden, caller\.athleteId\)/],
       ['app/api/race-live/[eventId]/results/route.ts', /!testIds\.has\(r\.athleteId\) \|\| r\.athleteId === caller\.athleteId/],
     ];
     for (const [file, pin] of surfaces) expect(read(file), file).toMatch(pin);

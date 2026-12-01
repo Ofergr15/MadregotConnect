@@ -4,7 +4,7 @@ import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { resolveGroup } from '@/lib/utils';
 import { buildLineup, type LineupRow } from '@/lib/attendance/lineup';
 import { isCalendarDate } from '@/lib/calendar-date';
-import { hiddenTestAccountsFor, testAccountIds } from '@/lib/athletes/test-accounts';
+import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,7 +31,7 @@ export async function GET(request: Request) {
 
     const db = createServerClient();
     // Test accounts (migration 201 — the App Review account) are in nobody's lineup but their own.
-    const hidden = hiddenTestAccountsFor(await testAccountIds(db), caller);
+    const hidden = (await callerVisibility(db, caller)).hidden;
     const { data, error } = await db
       .from('workout_attendance')
       .select('athlete_id, attending, group_label, athletes(name, avatar_url, groups!group_id(name))')

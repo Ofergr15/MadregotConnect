@@ -69,8 +69,15 @@ function forCaller<B extends { groups: Array<{ athletes: Array<{ id?: string; em
 ): B {
   if (caller.isStaff) return body;
   const hidden = hiddenTestAccountsFor(testIds, caller);
+  // A test-account caller (App Review, 01.12) sees only the demo group(s): groups whose every
+  // member is a test account. No real group, no real member's name or avatar.
+  const testCaller = !!caller.athleteId && testIds.has(caller.athleteId);
   const groups = body.groups.flatMap((g) => {
     const all = g.athletes;
+    if (testCaller) {
+      const demo = all.length > 0 && all.every((a) => !!a.id && testIds.has(a.id));
+      return demo ? [{ ...g, athletes: all.map((a) => ({ ...a, email: null })) }] : [];
+    }
     const athletes = all.filter((a) => !a.id || !hidden.has(a.id)).map((a) => ({ ...a, email: null }));
     const testOnly = all.length > 0 && all.every((a) => !!a.id && testIds.has(a.id));
     if (testOnly && !all.some((a) => a.id === caller.athleteId)) return [];

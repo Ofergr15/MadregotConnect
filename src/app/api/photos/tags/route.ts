@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { listFolderPhotos } from '@/lib/photos/drive-browse';
 import { tagsGate } from '@/lib/photos/tags-gate';
-import { hiddenTestAccountsFor, testAccountIds } from '@/lib/athletes/test-accounts';
+import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { initialStatus, isDriveId, mayRemove, missingTable, namesFor, project, type PhotoTagRow } from '@/lib/photos/tags';
 
 export const dynamic = 'force-dynamic';
@@ -27,7 +27,7 @@ export async function GET(request: Request) {
     if (error) return NextResponse.json({ error: 'failed', details: error.message }, { status: 500 });
     // Test accounts (migration 201 — the App Review account): a tag of one, or by one, is seen
     // only by that account and staff.
-    const hidden = hiddenTestAccountsFor(await testAccountIds(db), g.actor);
+    const hidden = (await callerVisibility(db, g.actor)).hidden;
     const rows = ((data || []) as PhotoTagRow[]).filter((r) => !hidden.has(r.athlete_id) && !(r.tagged_by && hidden.has(r.tagged_by)));
     return NextResponse.json({ tags: project(g.actor, rows, await namesFor(db, rows.map((r) => r.athlete_id))) });
   } catch (err) {

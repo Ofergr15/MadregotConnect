@@ -3,7 +3,8 @@ import { createServerClient } from '@/lib/supabase/server';
 import { requireMember } from '@/lib/auth/self-or-staff';
 import { requireAthlete, authError } from '@/lib/auth-session';
 import { israelToday } from '@/lib/utils';
-import { hiddenTestAccountsFor, testAccountIds } from '@/lib/athletes/test-accounts';
+import { testAccountIds } from '@/lib/athletes/test-accounts';
+import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { notifyAthlete } from '@/lib/push';
 import { meetupPostedCopy, meetupCancelledCopy } from '@/lib/notifications/copy';
 import { CLUB_SPOTS, KIND_LABEL, validateMeetupDraft, sortMeetups, usualPace, addDaysIso, feedHiddenIds, paceToSeconds } from '@/lib/runs/meetups';
@@ -60,7 +61,7 @@ export async function GET(request: Request) {
     ]);
     // Test accounts (migration 201 — the App Review account): their runs, their joins and their
     // requests are not on anyone else's board. Staff and the account itself still see them.
-    const hiddenTest = hiddenTestAccountsFor(testIds, { athleteId: viewerId, isStaff: auth.ok && auth.user.isStaff });
+    const hiddenTest = (await callerVisibility(db, { athleteId: viewerId, isStaff: auth.ok && auth.user.isStaff }, testIds)).hidden;
     const reqs = hiddenTest.size ? reqsAll.filter((r) => !hiddenTest.has(r.athlete_id)) : reqsAll;
     const invites = hiddenTest.size ? invitesAll.filter((r) => !hiddenTest.has(r.athlete_id)) : invitesAll;
     const groupId = viewerId ? ros.groupOf.get(viewerId) ?? null : null;

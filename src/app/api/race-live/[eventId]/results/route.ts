@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { testAccountIds } from '@/lib/athletes/test-accounts';
+import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { isFeatureEnabled } from '@/lib/features/server';
 import { loadRaceResults } from '@/lib/race-live/results';
 import { liveCacheControl, liveWindowOpenForCache } from '@/lib/race-live/cache-headers';
@@ -28,9 +29,13 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       caller.isStaff ? Promise.resolve(new Set<string>()) : testAccountIds(db),
     ]);
     // Test accounts (migration 201 — the App Review account) are in nobody's results but their own.
-    const results = testIds.size
-      ? { ...loaded, runners: loaded.runners.filter((r) => !testIds.has(r.athleteId) || r.athleteId === caller.athleteId) }
-      : loaded;
+    // And the other way (App Review, 01.12): a test-account caller gets only itself + its demo group.
+    const sees = caller.athleteId && testIds.has(caller.athleteId) ? (await callerVisibility(db, caller, testIds)).sees : null;
+    const results = sees
+      ? { ...loaded, runners: loaded.runners.filter((r) => sees(r.athleteId)) }
+      : testIds.size
+        ? { ...loaded, runners: loaded.runners.filter((r) => !testIds.has(r.athleteId) || r.athleteId === caller.athleteId) }
+        : loaded;
     const open = !cfg || liveWindowOpenForCache(cfg.data ? { active: !!cfg.data.active, windowEnd: cfg.data.poll_to ?? null } : null, Date.now());
     return NextResponse.json({ enabled: true, ...results }, { headers: { 'Cache-Control': liveCacheControl(open) } });
   } catch (error: any) {

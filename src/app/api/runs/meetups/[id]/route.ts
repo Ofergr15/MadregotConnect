@@ -3,7 +3,8 @@ import { createServerClient } from '@/lib/supabase/server';
 import { requireMember } from '@/lib/auth/self-or-staff';
 import { requireAthlete, authError } from '@/lib/auth-session';
 import { israelToday } from '@/lib/utils';
-import { hiddenTestAccountsFor, testAccountIds } from '@/lib/athletes/test-accounts';
+import { testAccountIds } from '@/lib/athletes/test-accounts';
+import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { notifyAthlete } from '@/lib/push';
 import { meetupMessageCopy, meetupTimeChangedCopy } from '@/lib/notifications/copy';
 import { rosterFull, toMeetup, factsFor, visibleTo, planBlockFor, type MeetupRow, type RequestRow } from '@/lib/runs/meetups-server';
@@ -30,7 +31,7 @@ async function load(id: string, viewerId: string | null, isStaff = false) {
   const m = row as MeetupRow;
   // Test accounts (migration 201 — the App Review account): a run they host doesn't exist for
   // anyone else, and their joins/requests/invites are not on other members' copy. Staff see all.
-  const hidden = hiddenTestAccountsFor(testIds, { athleteId: viewerId, isStaff });
+  const hidden = (await callerVisibility(db, { athleteId: viewerId, isStaff }, testIds)).hidden;
   if (hidden.has(m.host_athlete_id)) return null;
   const reqs = ((reqsAll || []) as RequestRow[]).filter((r) => !hidden.has(r.athlete_id));
   const invites = invitesRes.error ? [] : ((invitesRes.data || []) as Array<{ meetup_id: string; athlete_id: string }>).filter((r) => !hidden.has(r.athlete_id));
