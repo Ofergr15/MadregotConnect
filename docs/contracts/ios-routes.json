@@ -406,7 +406,9 @@
           "source": { "type": "string" },
           "activity": { "type": "object" },
           "hrTrace": { "type": ["array", "object", "null"] },
-          "stepBands": { "type": ["array", "null"] }
+          "stepBands": { "type": ["array", "null"] },
+          "repTarget": { "type": ["object", "null"] },
+          "paceHidden": { "type": "boolean", "$comment": "true only for a viewer who is not the runner and not staff, on a run whose runner hid pace: average_pace, split pace/duration and repTarget are null. Absent otherwise." }
         }
       }
     },
@@ -561,6 +563,34 @@
             }
           }
         ]
+      }
+    },
+    "coach.quiet": {
+      "method": "GET",
+      "path": "/api/coach/quiet",
+      "note": "Staff only. ?days=3 (1-60). Native ניהול › דבוקות ורצים 'שקטים 3+ ימים': active members whose last activity is days+ before today (Israel), or never; injured/paused never. Ordered: never first, then most days, then name.",
+      "response": {
+        "type": "object",
+        "required": ["today", "days", "availabilityAvailable", "quiet"],
+        "properties": {
+          "today": {"type": "string"},
+          "days": {"type": "number"},
+          "availabilityAvailable": {"type": "boolean"},
+          "quiet": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "name", "squad", "lastRun", "daysSince"],
+              "properties": {
+                "id": {"type": "string"},
+                "name": {"type": "string"},
+                "squad": {"type": ["number", "null"]},
+                "lastRun": {"type": ["string", "null"]},
+                "daysSince": {"type": ["number", "null"]}
+              }
+            }
+          }
+        }
       }
     },
     "coach.roster": {
@@ -719,9 +749,11 @@
     "academy.segments": {
       "method": "GET", "path": "/api/academy/segments",
       "response": {
-        "$comment": "Run detail + the Week after-run card: ?activityId=&verdict=1[&bands=1]. `verdict` is self-or-staff (null for anyone else, or a run with no plan). The ring reads verdict.score; its short-run cap reads verdict.paceScope (the main block, never the warm-up).",
+        "$comment": "Run detail + the Week after-run card: ?activityId=&verdict=1[&bands=1]. `verdict` is self-or-staff (null for anyone else, or a run with no plan). The ring reads verdict.score; its short-run cap reads verdict.paceScope (the main block, never the warm-up). paceHidden: the named run's runner hid pace and the caller is not the runner/staff: bands and verdict null.",
         "type": "object",
         "properties": {
+          "paceHidden": { "type": "boolean" },
+          "bands": { "type": ["array", "null"] },
           "segments": { "type": "array" },
           "aligned": { "type": "boolean" },
           "reason": { "type": ["string", "null"] },
@@ -781,7 +813,8 @@
           "kmSplits": { "type": ["array", "null"] },
           "laps": { "type": ["array", "null"] },
           "maxHr": { "type": ["number", "null"] },
-          "hrVisible": { "type": "boolean" }
+          "hrVisible": { "type": "boolean" },
+          "paceHidden": { "type": "boolean" }
         }
       }
     },
@@ -798,7 +831,8 @@
           "recovery": { "type": "array" },
           "technique": { "type": "array" },
           "conditions": { "type": ["object", "null"] },
-          "hrVisible": { "type": "boolean" }
+          "hrVisible": { "type": "boolean" },
+          "paceHidden": { "type": "boolean" }
         }
       }
     },
