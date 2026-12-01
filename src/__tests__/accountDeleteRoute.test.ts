@@ -4,15 +4,20 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb } from './helpers/memory-db';
 import { expectIosContract } from './helpers/ios-contract';
-import { selfDeleteRefusal, CONFIRM_WORD } from '@/lib/account/self-delete';
+import { selfDeleteRefusal, CONFIRM_WORD, SELF_DELETE_REASON } from '@/lib/account/self-delete';
+import { HISTORY_CURSOR_KEY, runScheduledHistoryBackfill } from '@/lib/garmin/history-schedule';
+import { COACH_ID } from '@/lib/constants';
 
 const ME = '11111111-1111-4111-8111-111111111111';
 const OTHER = '22222222-2222-4222-8222-222222222222';
 
 const SCHEMA = {
-  athletes: ['id', 'name', 'email', 'avatar_url', 'role', 'is_super_user', 'strava_athlete_id', 'strava_auth', 'garmin_auth', 'phone', 'status', 'removed_at'],
+  athletes: ['id', 'name', 'email', 'avatar_url', 'role', 'is_super_user', 'strava_athlete_id', 'strava_auth', 'garmin_auth', 'phone', 'status', 'removed_at',
+    'coach_id', 'active_shoe_id', 'gender', 'birth_date', 'garmin_auth_failed_at', 'garmin_last_sync_at'],
   push_subscriptions: ['id', 'athlete_id', 'endpoint', 'created_at'],
-  account_deletion_requests: ['id', 'athlete_id', 'status', 'created_at', 'handled_at', 'handled_by'],
+  account_deletion_requests: ['id', 'athlete_id', 'reason', 'status', 'created_at', 'handled_at', 'handled_by'],
+  plan_push_status: ['athlete_id', 'version_id', 'state', 'error_code', 'error', 'attempts', 'retry_at', 'updated_at'],
+  app_settings: ['key', 'value', 'updated_at'],
   athlete_faces: ['id', 'athlete_id', 'created_at'],
   detected_faces: ['id', 'athlete_id', 'created_at'],
   athlete_devices: ['id', 'athlete_id', 'apns_token', 'revoked_at', 'created_at'],
@@ -33,7 +38,7 @@ function wire() {
     const a = db.tables.athletes.find((r) => r.id === id);
     if (a) Object.assign(a, { name: 'חבר/ה לשעבר', avatar_url: null, email: `deleted+${id}@invalid`, phone: null, garmin_auth: null, strava_auth: null });
     db.tables.push_subscriptions = db.tables.push_subscriptions.filter((r) => r.athlete_id !== id);
-    for (const r of db.tables.account_deletion_requests) if (r.athlete_id === id && r.status === 'pending') r.status = 'done';
+    for (const r of db.tables.account_deletion_requests) if (r.athlete_id === id && r.status === 'pending') Object.assign(r, { status: 'done', handled_at: new Date().toISOString(), handled_by: args.admin_id ?? null });
     return { data: null, error: null };
   };
   db.client.auth = {
@@ -61,6 +66,23 @@ const notified: unknown[] = [];
 vi.mock('@/lib/notifications/staff', () => ({ notifyStaff: async (x: unknown) => { notified.push(x); return { recipients: 1, sent: 1 }; } }));
 vi.mock('@/lib/encryption', () => ({ decrypt: () => ({ access_token: 'strava-at', expires_at: 9e9 }) }));
 vi.mock('@/lib/strava/enrich', () => ({ getValidStravaToken: async () => 'strava-at' }));
+// The Garmin history walk itself (garminHistoryBackfill.test.ts) — here only who it is asked to walk.
+const walked: string[] = [];
+vi.mock('@/lib/garmin/history-backfill', () => ({
+  backfillGarminHistory: async (_s: unknown, o: { athleteId: string }) => {
+    walked.push(o.athleteId);
+    return { athletes: [{ athleteId: o.athleteId, name: null, imported: 0, scanned: 0, pagesFetched: 1, oldestStored: null, nextPage: null }], imported: 0, more: false };
+  },
+}));
+// The Garmin API: records whose credential the 5-minute sync would use, then fails the list call
+// (a plain error — not an auth refusal — so nothing else runs).
+const garminClientsFor: unknown[] = [];
+vi.mock('@/lib/garmin/client', () => ({
+  GarminClient: class {
+    constructor(auth: unknown) { garminClientsFor.push(auth); }
+    async getActivities() { throw new Error('garmin offline (test)'); }
+  },
+}));
 const fetches: string[] = [];
 vi.stubGlobal('fetch', async (url: string) => { fetches.push(String(url)); return new Response('{}', { status: 200 }); });
 
@@ -75,17 +97,24 @@ beforeEach(() => {
   db = createMemoryDb({ schema: SCHEMA });
   wire();
   rpcCalls = []; rpcMissing = false; flagOn = true;
-  notified.length = 0; fetches.length = 0; invalidated.length = 0;
+  notified.length = 0; fetches.length = 0; invalidated.length = 0; walked.length = 0; garminClientsFor.length = 0;
   caller = { athleteId: ME, email: 'strava_42@strava.madregot.local', isStaff: false, isSuperUser: false, role: 'runner', roles: ['runner'] };
   db.tables.athletes.push(
-    { id: ME, name: 'Dana Runner', email: 'dana@example.test', role: 'runner', is_super_user: false, strava_athlete_id: 42, strava_auth: 'enc', garmin_auth: 'enc-g', phone: '050', status: 'active' },
-    { id: OTHER, name: 'Other', email: 'other@example.test', role: 'runner', is_super_user: false, strava_athlete_id: null, strava_auth: null, garmin_auth: 'g2', status: 'active' },
+    { id: ME, name: 'Dana Runner', email: 'dana@example.test', role: 'runner', is_super_user: false, strava_athlete_id: 42, strava_auth: 'enc', garmin_auth: 'enc-g', phone: '050', status: 'active', coach_id: COACH_ID },
+    { id: OTHER, name: 'Other', email: 'other@example.test', role: 'runner', is_super_user: false, strava_athlete_id: null, strava_auth: null, garmin_auth: 'g2', status: 'active', coach_id: COACH_ID },
   );
   db.tables.push_subscriptions.push({ id: 'p1', athlete_id: ME, endpoint: 'https://push/1' }, { id: 'p2', athlete_id: OTHER, endpoint: 'https://push/2' });
   db.tables.account_deletion_requests.push({ id: 'r1', athlete_id: ME, status: 'pending' });
   db.tables.athlete_faces.push({ id: 'f1', athlete_id: ME }, { id: 'f2', athlete_id: OTHER });
   db.tables.athlete_devices.push({ id: 'd1', athlete_id: ME, apns_token: 'apns', revoked_at: null }, { id: 'd2', athlete_id: OTHER, apns_token: 'apns2', revoked_at: null });
   db.tables.device_tokens.push({ id: 't1', device_id: 'd1', token_hash: 'h', revoked_at: null }, { id: 't2', device_id: 'd2', token_hash: 'h2', revoked_at: null });
+  db.tables.plan_push_status.push(
+    { athlete_id: ME, version_id: 'v1', state: 'backoff', attempts: 2, retry_at: '2026-12-02T05:00:00Z' },
+    { athlete_id: ME, version_id: 'v0', state: 'sent', attempts: 1, retry_at: null },
+    { athlete_id: ME, version_id: 'v2', state: 'pending', attempts: 0, retry_at: null },
+    { athlete_id: OTHER, version_id: 'v1', state: 'backoff', attempts: 2, retry_at: '2026-12-02T05:00:00Z' },
+  );
+  db.tables.app_settings.push({ key: HISTORY_CURSOR_KEY, value: JSON.stringify({ [ME]: { page: 3, updatedAt: '2026-11-30T00:00:00Z' }, [OTHER]: { page: 1, updatedAt: '2026-11-30T00:00:00Z' } }) });
   authUsers = [
     { id: 'u-strava', email: 'strava_42@strava.madregot.local' },
     { id: 'u-mail', email: 'Dana@Example.test' },
@@ -153,6 +182,70 @@ describe('POST /api/account/delete', () => {
     expect(r.body).toMatchObject({ deleted: true, alreadyDeleted: true });
     expect(rpcCalls).toHaveLength(0);
     expect(notified).toHaveLength(0);
+  });
+
+  it('stops the Garmin sync: credential gone, waiting plan pushes closed, history walk forgotten — the other member untouched', async () => {
+    const r = await post({ confirm: CONFIRM_WORD });
+    expect(r.status).toBe(200);
+    expect(me().garmin_auth).toBeNull();
+    const push = (a: string, v: string) => db.tables.plan_push_status.find((p) => p.athlete_id === a && p.version_id === v)!;
+    expect(push(ME, 'v1')).toMatchObject({ state: 'skipped', error_code: 'account_deleted', retry_at: null });
+    expect(push(ME, 'v2')).toMatchObject({ state: 'skipped', error_code: 'account_deleted' });
+    expect(push(ME, 'v0').state).toBe('sent');                                  // history, not a job
+    expect(push(OTHER, 'v1')).toMatchObject({ state: 'backoff', retry_at: '2026-12-02T05:00:00Z' });
+    const cursors = JSON.parse(db.tables.app_settings[0].value);
+    expect(Object.keys(cursors)).toEqual([OTHER]);
+  });
+
+  it('the scheduled Garmin history walk skips the deleted member — even if a credential were left on the row', async () => {
+    await post({ confirm: CONFIRM_WORD });
+    me().garmin_auth = 'left-behind';                                           // belt and braces: status alone excludes them
+    db.tables.app_settings[0].value = JSON.stringify({});                       // both "never walked"
+    await runScheduledHistoryBackfill(db.client as never);
+    expect(walked).not.toContain(ME);
+    expect(walked).toContain(OTHER);
+  });
+
+  it('the 5-minute Garmin activity sync skips the deleted member (broadcast and the member\'s own path)', async () => {
+    const { runSyncRequest } = await import('@/app/api/garmin/sync-activities/route');
+    const sync = (body: unknown) => runSyncRequest(new Request('http://x', { method: 'POST', body: JSON.stringify(body) }));
+    await sync({});
+    expect(garminClientsFor).toEqual(['enc-g', 'g2']);                          // before: both pulled
+    await post({ confirm: CONFIRM_WORD });
+    me().garmin_auth = 'left-behind';                                           // even with a credential left on the row
+    garminClientsFor.length = 0;
+    await sync({});
+    expect(garminClientsFor).toEqual(['g2']);
+    garminClientsFor.length = 0;
+    const own = await (await sync({ athleteId: ME })).json();
+    expect(garminClientsFor).toEqual([]);
+    expect(own.synced).toBe(0);
+  });
+
+  it('writes the deletion to the audit ledger: the open request is closed BY the member', async () => {
+    await post({ confirm: CONFIRM_WORD });
+    expect(db.tables.account_deletion_requests).toHaveLength(1);
+    expect(db.tables.account_deletion_requests[0]).toMatchObject({ id: 'r1', athlete_id: ME, status: 'done', handled_by: ME });
+    expect(db.tables.account_deletion_requests[0].handled_at).toBeTruthy();
+  });
+
+  it('no request filed → a new done row says it was self-service (ids and times only)', async () => {
+    db.tables.account_deletion_requests.length = 0;
+    await post({ confirm: CONFIRM_WORD });
+    expect(db.tables.account_deletion_requests).toHaveLength(1);
+    const row = db.tables.account_deletion_requests[0];
+    expect(row).toMatchObject({ athlete_id: ME, status: 'done', handled_by: ME, reason: SELF_DELETE_REASON });
+    expect(JSON.stringify(row)).not.toMatch(/Dana|dana@/);
+  });
+
+  it('a second call writes no second audit row and touches no Garmin job again', async () => {
+    db.tables.account_deletion_requests.length = 0;
+    await post({ confirm: CONFIRM_WORD });
+    const pushes = JSON.stringify(db.tables.plan_push_status);
+    const r = await post({ confirm: CONFIRM_WORD });
+    expect(r.body).toMatchObject({ deleted: true, alreadyDeleted: true });
+    expect(db.tables.account_deletion_requests).toHaveLength(1);
+    expect(JSON.stringify(db.tables.plan_push_status)).toBe(pushes);
   });
 
   it('refuses while an admin views as the member', async () => {

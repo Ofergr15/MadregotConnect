@@ -5,6 +5,7 @@ import { decrypt } from '@/lib/encryption';
 import { getValidStravaToken } from '@/lib/strava/enrich';
 import { WATCH_TABLES } from '@/lib/watch/schema';
 import { deleteAuthUsersByEmail, softRemove, stravaLoginEmail } from '@/lib/admin/purge-athlete';
+import { dropHistoryCursor } from '@/lib/garmin/history-schedule';
 
 /**
  * A member deletes their own account, in the app, at once (App Store guideline 5.1.1(v)).
@@ -21,9 +22,18 @@ import { deleteAuthUsersByEmail, softRemove, stravaLoginEmail } from '@/lib/admi
  *  4. Face-recognition rows (athlete_faces / detected_faces) deleted.
  *  5. Native devices revoked (athlete_devices + device_tokens): no more APNs pushes and the
  *     phone's device credentials stop working.
- *  6. The Supabase auth user(s) deleted — the session's address, the row's, the Strava one —
+ *  6. Garmin stopped (stopGarminSync): there is no Garmin deregistration call in this codebase,
+ *     so the connection is cut on our side — `garmin_auth` null (2 already did; repeated so the
+ *     sync's `not garmin_auth is null` gate never depends on the RPC's column loop), the plan
+ *     pushes still waiting to retry (`plan_push_status` pending/backoff) closed as
+ *     skipped/account_deleted, and the history walk's cursor dropped. Every Garmin cron also
+ *     skips status 'removed' (3), so the member is never pulled again.
+ *  7. The Supabase auth user(s) deleted — the session's address, the row's, the Strava one —
  *     so the refresh token dies and the next sign-in creates nobody.
- * Garmin has no deregistration call in this codebase; its credential is erased (2 + 3).
+ *  8. Audit: the deletion is written to `account_deletion_requests` (migration 193, the
+ *     deletion ledger staff already read): the pending request anonymise just closed gets
+ *     `handled_by` = the member, or — no request filed — a new `done` row says it was
+ *     self-service. Ids and timestamps only.
  */
 
 export type Refusal = { status: number; code: string; error: string };
@@ -84,11 +94,70 @@ export interface SelfDeleteResult {
   stravaDeauthorized: boolean | null;
   devicesRevoked: number;
   authUsers: number;
+  /** Garmin plan pushes that were waiting to retry, now closed. */
+  garminRetriesCancelled?: number;
+  /** The audit row in account_deletion_requests: an existing request closed, or a new one. */
+  audit?: 'request_closed' | 'inserted' | 'failed';
   failed: string[];
+}
+
+export const SELF_DELETE_REASON = 'self-service: deleted in the app (api/account/delete)';
+
+/**
+ * Cut the member's Garmin connection on our side (step 6). Idempotent: a second run finds no
+ * credential and nothing pending. Never throws; problems go to `failed`.
+ */
+export async function stopGarminSync(db: SupabaseClient, athleteId: string, failed: string[]): Promise<number> {
+  const { error: credErr } = await db.from('athletes').update({ garmin_auth: null }).eq('id', athleteId);
+  if (credErr && !missing(credErr)) failed.push(`garmin_auth: ${credErr.message}`);
+
+  let cancelled = 0;
+  const { data, error } = await db.from('plan_push_status')
+    .update({ state: 'skipped', error_code: 'account_deleted', retry_at: null, updated_at: new Date().toISOString() })
+    .eq('athlete_id', athleteId)
+    .in('state', ['pending', 'backoff'])
+    .select('version_id');
+  if (error && !missing(error)) failed.push(`plan_push_status: ${error.message}`);
+  else cancelled = ((data ?? []) as unknown[]).length;
+
+  await dropHistoryCursor(db as never, athleteId);
+  return cancelled;
+}
+
+/** The member's open deletion request(s), read BEFORE anonymise closes them (step 8 claims them). */
+export async function pendingRequestIds(db: SupabaseClient, athleteId: string): Promise<string[]> {
+  const { data, error } = await db.from('account_deletion_requests').select('id').eq('athlete_id', athleteId).eq('status', 'pending');
+  return error ? [] : ((data ?? []) as Array<{ id: string }>).map((r) => r.id);
+}
+
+/**
+ * Step 8: write the deletion to the deletion ledger. `requestIds` = the requests that were pending
+ * before anonymise closed them: they get `handled_by` = the member; with none, a new `done` row is
+ * inserted. Never throws.
+ */
+export async function auditSelfDelete(db: SupabaseClient, athleteId: string, requestIds: string[], startedAt: string): Promise<'request_closed' | 'inserted' | 'failed'> {
+  const now = new Date().toISOString();
+  try {
+    if (requestIds.length > 0) {
+      const { error } = await db.from('account_deletion_requests')
+        .update({ status: 'done', handled_by: athleteId, handled_at: now })
+        .in('id', requestIds)
+        .eq('athlete_id', athleteId);
+      return error ? 'failed' : 'request_closed';
+    }
+    const { error } = await db.from('account_deletion_requests').insert({
+      athlete_id: athleteId, reason: SELF_DELETE_REASON, status: 'done', created_at: startedAt, handled_at: now, handled_by: athleteId,
+    });
+    return error ? 'failed' : 'inserted';
+  } catch {
+    return 'failed';
+  }
 }
 
 export async function selfDeleteAccount(db: SupabaseClient, row: SelfRow, sessionEmail: string | null): Promise<SelfDeleteResult> {
   const failed: string[] = [];
+  const startedAt = new Date().toISOString();
+  const requestIds = await pendingRequestIds(db, row.id);
   const stravaDeauthorized = await deauthorizeStrava(db, row);
 
   const { error: rpcError } = await db.rpc('anonymise_athlete', { target: row.id, admin_id: null });
@@ -112,9 +181,14 @@ export async function selfDeleteAccount(db: SupabaseClient, row: SelfRow, sessio
     devicesRevoked++;
   }
 
+  const garminRetriesCancelled = await stopGarminSync(db, row.id, failed);
+
   // row.email is the address read BEFORE anonymise rewrote it.
   const auth = await deleteAuthUsersByEmail(db, [sessionEmail, row.email, stravaLoginEmail(row.strava_athlete_id)]);
   if (auth.error) failed.push(`auth: ${auth.error}`);
 
-  return { ok: true, stravaDeauthorized, devicesRevoked, authUsers: auth.deleted, failed };
+  const audit = await auditSelfDelete(db, row.id, requestIds, startedAt);
+  if (audit === 'failed') failed.push('audit');
+
+  return { ok: true, stravaDeauthorized, devicesRevoked, authUsers: auth.deleted, garminRetriesCancelled, audit, failed };
 }

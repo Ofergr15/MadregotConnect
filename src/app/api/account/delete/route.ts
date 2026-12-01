@@ -61,7 +61,7 @@ export async function POST(request: Request) {
   }
   if (token) invalidateToken(token);
   // Ids and counts only — never the name or the address.
-  console.log(`[account/delete] self-deleted ${self.id}:`, JSON.stringify({ devices: r.devicesRevoked, auth: r.authUsers, strava: r.stravaDeauthorized, failed: r.failed }));
+  console.log(`[account/delete] self-deleted ${self.id}:`, JSON.stringify({ devices: r.devicesRevoked, auth: r.authUsers, strava: r.stravaDeauthorized, garminRetries: r.garminRetriesCancelled, audit: r.audit, failed: r.failed }));
 
   try {
     await notifyStaff({
