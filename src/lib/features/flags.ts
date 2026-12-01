@@ -269,6 +269,13 @@ export const FEATURES = {
    *  /dashboard/move open their screens, and universal links (/feed?item=, /feed?activity=, /dashboard/activities/:id)
    *  route like a tap. Off = the app routes exactly as before. */
   native_push_links: { label: 'התראות וקישורים פותחים את המסך (אפליקציה)', defaultEnabled: false },
+  /** d0112: workout sharing — the routes POST/GET /api/workout-shares and POST /api/workout-shares/:id/respond
+   *  answer only while this is on for the caller (404 feature_off otherwise), and the native share actions read it.
+   *  Off = nobody can share or see a share. No UI ships with it yet. */
+  native_workout_share: { label: 'שיתוף אימון עם חברי המועדון (אפליקציה)', defaultEnabled: false },
+  /** d0112: a share (and its answer) notifies through lib/notifications/send.ts — kind workout_share /
+   *  workout_share_response, category `sharing`. Off = shares are stored but nobody is pushed or gets an inbox row. */
+  notif_workout_share: { label: 'התראה על שיתוף אימון', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;
