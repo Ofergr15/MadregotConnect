@@ -534,6 +534,10 @@
         }
       }
     },
+    "device.revoke": {
+      "method": "POST", "path": "/api/device/revoke",
+      "response": { "type": "object", "required": ["revoked"], "properties": { "revoked": { "type": "boolean" } } }
+    },
     "dashboard.weekly": {
       "method": "GET", "path": "/api/dashboard/weekly",
       "response": {
