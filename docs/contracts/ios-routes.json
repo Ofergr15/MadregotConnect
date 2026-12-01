@@ -346,6 +346,83 @@
         }
       }
     },
+    "auth.email-code.send": {
+      "method": "POST", "path": "/api/auth/email-code", "note": "action=send. The same 200 for a member and a stranger (no oracle).",
+      "response": { "type": "object", "required": ["ok"], "properties": { "ok": { "type": "boolean" } } }
+    },
+    "auth.claim-login": {
+      "method": "POST", "path": "/api/auth/claim-login", "note": "Strava login handoff (gap G1). 404 { error } = nothing waiting, the normal answer.",
+      "response": {
+        "type": "object", "required": ["session"],
+        "properties": {
+          "session": {
+            "type": "object", "required": ["access_token", "refresh_token"],
+            "properties": { "access_token": { "type": "string" }, "refresh_token": { "type": "string" } }
+          }
+        }
+      }
+    },
+    "strava.login": {
+      "method": "GET", "path": "/api/strava", "note": "mode=login&challenge=<b64url sha256>. The callback itself is a browser redirect, not JSON.",
+      "response": { "type": "object", "required": ["authUrl"], "properties": { "authUrl": { "type": "string" } } }
+    },
+    "activities.kudos": {
+      "method": "GET", "path": "/api/activities/[id]/kudos",
+      "response": {
+        "type": "object", "required": ["count", "givenByMe", "givers"],
+        "properties": {
+          "count": { "type": "number" },
+          "givenByMe": { "type": "boolean" },
+          "givers": {
+            "type": "array",
+            "items": { "type": "object", "required": ["name", "avatarUrl"], "properties": { "name": { "type": "string" }, "avatarUrl": { "type": ["string", "null"] } } }
+          }
+        }
+      }
+    },
+    "feed.comments.post": {
+      "method": "POST", "path": "/api/feed/comments",
+      "response": {
+        "type": "object", "required": ["comment", "commentCount"],
+        "properties": { "comment": { "$ref": "#/$defs/Comment" }, "commentCount": { "type": "number" } }
+      }
+    },
+    "feed.comments.delete": {
+      "method": "DELETE", "path": "/api/feed/comments",
+      "response": {
+        "type": "object", "required": ["success", "commentCount"],
+        "properties": { "success": { "type": "boolean" }, "commentCount": { "type": "number" } }
+      }
+    },
+    "feed.item.edit": {
+      "method": "PATCH", "path": "/api/feed/items/[id]", "note": "Edits your own item; answers the re-projected card, same FeedItem as the GET.",
+      "response": { "type": "object", "required": ["item"], "properties": { "item": { "$ref": "#/$defs/FeedItem" } } }
+    },
+    "device.token": {
+      "method": "POST", "path": "/api/device/token", "note": "Refresh-token rotation; the presented token is spent.",
+      "response": {
+        "type": "object", "required": ["accessToken", "accessTokenExpiresAt", "refreshToken"],
+        "properties": { "accessToken": { "type": "string" }, "accessTokenExpiresAt": { "type": ["string", "number"] }, "refreshToken": { "type": "string" } }
+      }
+    },
+    "device.revoke": {
+      "method": "POST", "path": "/api/device/revoke",
+      "response": { "type": "object", "required": ["revoked"], "properties": { "revoked": { "type": "boolean" } } }
+    },
+    "public.signup": {
+      "method": "POST", "path": "/api/public/signup", "note": "The app switches on state; an unknown state reads as received.",
+      "response": {
+        "type": "object", "required": ["ok", "state"],
+        "properties": { "ok": { "type": "boolean" }, "state": { "type": "string", "enum": ["new", "pending", "member"] }, "request": { "type": "object", "required": ["id", "secret"], "properties": { "id": { "type": "string" }, "secret": { "type": "string" }, "createdAt": { "type": ["string", "null"] } } } }
+      }
+    },
+    "u21.register": {
+      "method": "POST", "path": "/api/u21/register", "note": "Identical for flagged, unflagged and honeypot submits.",
+      "response": {
+        "type": "object", "required": ["ok", "status"],
+        "properties": { "ok": { "type": "boolean" }, "status": { "type": "string", "enum": ["pending_review"] } }
+      }
+    },
     "athletes.summary": {
       "method": "GET", "path": "/api/athletes/summary",
       "response": {
@@ -409,6 +486,11 @@
           "stepBands": { "type": ["array", "null"] }
         }
       }
+    },
+    "activities.kudos.give": {
+      "method": "POST", "path": "/api/activities/[id]/kudos",
+      "note": "Idempotent give. Same id and schema as open PR #327.",
+      "response": { "type": "object", "required": ["given"], "properties": { "given": { "type": "boolean" } } }
     },
     "feed": {
       "method": "GET", "path": "/api/feed",
