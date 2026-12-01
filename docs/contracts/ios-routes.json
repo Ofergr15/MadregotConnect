@@ -1,5 +1,5 @@
 {
-  "$comment": "Response contracts for the 28 routes the native iOS app calls (ios/docs/API_CONTRACT.md on branch native-ios + the Swift client on u21-native). Success (2xx) bodies only. Validated by src/__tests__/iosRouteContracts.test.ts; breaking changes against docs/contracts/ios-routes.baseline.json fail CI. Subset of JSON Schema: type, properties, required, items, enum, $ref to #/$defs.",
+  "$comment": "Response contracts for the routes the native iOS app calls (ios/docs/API_CONTRACT.md on branch native-ios + the Swift client on u21-native). Success (2xx) bodies only. Validated by src/__tests__/iosRouteContracts.test.ts; breaking changes against docs/contracts/ios-routes.baseline.json fail CI. Subset of JSON Schema: type, properties, required, items, enum, $ref to #/$defs.",
   "$defs": {
     "Liker": {
       "type": "object",
@@ -8,6 +8,80 @@
         "athleteId": { "type": "string" },
         "name": { "type": "string" },
         "avatarUrl": { "type": ["string", "null"] }
+      }
+    },
+    "RosterRunner": {
+      "type": "object",
+      "required": ["id", "name", "avatarUrl", "squad", "pack", "sub", "groupId", "academy", "isNew", "joined", "availability", "availabilitySetBy", "lists", "populations", "planKm", "toDateTarget", "weekTarget", "kmWeek", "strip", "missedRun", "lastRun", "offBand", "slowBand", "pain", "weekExec", "accuracy", "plannedToday", "ranToday", "todayName", "attention"],
+      "properties": {
+        "id": {"type": "string"},
+        "name": {"type": "string"},
+        "avatarUrl": {"type": ["string", "null"]},
+        "squad": {"type": ["number", "null"]},
+        "pack": {"type": ["string", "null"]},
+        "sub": {"type": ["string", "null"]},
+        "groupId": {"type": ["string", "null"]},
+        "academy": {"type": "boolean"},
+        "isNew": {"type": "boolean"},
+        "joined": {"type": ["string", "null"]},
+        "availability": {"type": "string", "enum": ["active", "injured", "paused"]},
+        "availabilitySetBy": {"type": ["string", "null"]},
+        "lists": {"type": "array", "items": {"type": "string"}},
+        "populations": {"type": "array", "items": {"type": "string"}},
+        "planKm": {"type": "number"},
+        "toDateTarget": {"type": "number"},
+        "weekTarget": {"type": "number"},
+        "kmWeek": {"type": "number"},
+        "strip": {"type": "array", "items": {"$ref": "#/$defs/RosterStripDay"}},
+        "missedRun": {"type": "number"},
+        "lastRun": {"type": ["string", "null"]},
+        "offBand": {"type": ["object", "null"]},
+        "slowBand": {"type": ["object", "null"]},
+        "pain": {
+          "type": ["object", "null"],
+          "required": ["date", "detail", "where", "rpe", "repeat"],
+          "properties": {
+            "date": {"type": "string"},
+            "detail": {"type": ["string", "null"]},
+            "where": {"type": ["string", "null"]},
+            "rpe": {"type": ["number", "null"]},
+            "repeat": {"type": "boolean"}
+          }
+        },
+        "weekExec": {
+          "type": "object",
+          "required": ["done", "of", "pct"],
+          "properties": {"done": {"type": "number"}, "of": {"type": "number"}, "pct": {"type": ["number", "null"]}}
+        },
+        "accuracy": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["week", "pct", "done", "of"],
+            "properties": {
+              "week": {"type": "string"},
+              "pct": {"type": ["number", "null"]},
+              "done": {"type": "number"},
+              "of": {"type": "number"}
+            }
+          }
+        },
+        "plannedToday": {"type": "boolean"},
+        "ranToday": {"type": "boolean"},
+        "todayName": {"type": ["string", "null"]},
+        "attention": {"type": "number"}
+      }
+    },
+    "RosterStripDay": {
+      "type": "object",
+      "required": ["dow", "date", "s", "km", "plannedKm", "name"],
+      "properties": {
+        "dow": {"type": "number"},
+        "date": {"type": "string"},
+        "s": {"type": "string", "enum": ["done", "partial", "missed", "rest", "extra", "today", "future"]},
+        "km": {"type": ["number", "null"]},
+        "plannedKm": {"type": "number"},
+        "name": {"type": ["string", "null"]}
       }
     },
     "Comment": {
@@ -57,6 +131,42 @@
                 "plannedKm": { "type": ["number", "null"] },
                 "ranKm": { "type": ["number", "null"] }
               }
+            }
+          }
+        }
+      }
+    },
+    "ClubUpdate": {
+      "type": "object",
+      "required": ["id", "author", "body", "imageUrl", "breaking", "pinned", "createdAt", "editedAt", "reactions"],
+      "properties": {
+        "id": { "type": "string" },
+        "author": {
+          "type": "object",
+          "required": ["id", "name", "avatarUrl", "role"],
+          "properties": {
+            "id": { "type": "string" },
+            "name": { "type": "string" },
+            "avatarUrl": { "type": ["string", "null"] },
+            "role": { "type": "string" }
+          }
+        },
+        "body": { "type": "string" },
+        "imageUrl": { "type": ["string", "null"] },
+        "breaking": { "type": "boolean" },
+        "pinned": { "type": "boolean" },
+        "topicId": { "type": ["string", "null"] },
+        "createdAt": { "type": "string" },
+        "editedAt": { "type": ["string", "null"] },
+        "reactions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["emoji", "count", "mine"],
+            "properties": {
+              "emoji": { "type": "string" },
+              "count": { "type": "number" },
+              "mine": { "type": "boolean" }
             }
           }
         }
@@ -176,6 +286,17 @@
         "resolvedAt": { "type": ["string", "null"] },
         "seenAt": { "type": ["string", "null"] },
         "severe": { "type": "boolean" }
+      }
+    },
+    "DataSourceProvider": {
+      "$comment": "One provider on GET /api/me/data-sources (lib/data-sources/native.ts ProviderStatus). Timestamps are null whenever state is not_connected. nextSyncAt is Garmin's cron estimate; always null for Strava.",
+      "type": "object", "required": ["state", "lastSyncAt", "nextSyncAt", "connectedAt", "connectedVia"],
+      "properties": {
+        "state": { "type": "string", "enum": ["connected", "needs_reauth", "provider_down", "not_connected"] },
+        "lastSyncAt": { "type": ["string", "null"] },
+        "nextSyncAt": { "type": ["string", "null"] },
+        "connectedAt": { "type": ["string", "null"] },
+        "connectedVia": { "type": ["string", "null"], "enum": ["sso", "password", "oauth", null] }
       }
     }
   },
@@ -365,6 +486,59 @@
         "properties": { "comments": { "type": "array", "items": { "$ref": "#/$defs/Comment" } } }
       }
     },
+    "club-updates": {
+      "method": "GET", "path": "/api/club-updates",
+      "response": {
+        "type": "object",
+        "required": ["enabled", "updates"],
+        "properties": {
+          "enabled": { "type": "boolean" },
+          "canWrite": { "type": "boolean" },
+          "admin": { "type": "boolean" },
+          "me": { "type": ["string", "null"] },
+          "missing": { "type": "boolean" },
+          "updates": { "type": "array", "items": { "$ref": "#/$defs/ClubUpdate" } }
+        }
+      }
+    },
+    "club-updates.edit": {
+      "method": "PATCH", "path": "/api/club-updates/[id]",
+      "response": {
+        "type": "object",
+        "required": ["update"],
+        "properties": { "update": { "$ref": "#/$defs/ClubUpdate" } }
+      }
+    },
+    "feed.pinned": {
+      "method": "GET", "path": "/api/feed/pinned",
+      "response": {
+        "type": "object",
+        "required": ["items"],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "allOf": [
+                { "$ref": "#/$defs/FeedItem" },
+                {
+                  "type": "object",
+                  "required": ["pinnedUntil"],
+                  "properties": { "pinnedUntil": { "type": "string" } }
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    "feed.item.pin": {
+      "method": "PATCH", "path": "/api/feed/items/[id]/pin",
+      "response": {
+        "type": "object",
+        "required": ["id", "pinnedUntil"],
+        "properties": { "id": { "type": "string" }, "pinnedUntil": { "type": ["string", "null"] } }
+      }
+    },
     "notifications.inbox": {
       "method": "GET", "path": "/api/notifications/inbox",
       "response": {
@@ -424,6 +598,88 @@
             }
           }
         ]
+      }
+    },
+    "coach.roster": {
+      "method": "GET",
+      "path": "/api/coach/roster",
+      "note": "Staff only. nextWeekPublished + meta.nextPlanWeek drive the 'plan not published' row of מחכה לך.",
+      "response": {
+        "type": "object",
+        "required": ["meta", "squads", "lists", "club", "nextWeekPublished", "routing", "runners"],
+        "properties": {
+          "meta": {
+            "type": "object",
+            "required": ["today", "planWeek", "activityWeek", "nextPlanWeek", "bandWeeks", "listsAvailable", "availabilityAvailable"],
+            "properties": {
+              "today": {"type": "string"},
+              "planWeek": {"type": "string"},
+              "activityWeek": {"type": "string"},
+              "nextPlanWeek": {"type": "string"},
+              "bandWeeks": {"type": "array", "items": {"type": "string"}},
+              "listsAvailable": {"type": "boolean"},
+              "availabilityAvailable": {"type": "boolean"}
+            }
+          },
+          "squads": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["squad", "pack", "sub", "groupId"],
+              "properties": {
+                "squad": {"type": "number"},
+                "pack": {"type": "string"},
+                "sub": {"type": ["string", "null"]},
+                "groupId": {"type": "string"}
+              }
+            }
+          },
+          "lists": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "name", "note", "count"],
+              "properties": {
+                "id": {"type": "string"},
+                "name": {"type": "string"},
+                "note": {"type": ["string", "null"]},
+                "count": {"type": "number"}
+              }
+            }
+          },
+          "club": {
+            "type": "object",
+            "required": ["execPct", "execDone", "execOf", "ranToday", "plannedToday", "byPopulation", "activeRunners", "outRunners", "km", "kmPrevSamePoint", "runners", "todaySession"],
+            "properties": {
+              "execPct": {"type": ["number", "null"]},
+              "execDone": {"type": "number"},
+              "execOf": {"type": "number"},
+              "ranToday": {"type": "number"},
+              "plannedToday": {"type": "number"},
+              "byPopulation": {"type": "object"},
+              "activeRunners": {"type": "number"},
+              "outRunners": {"type": "number"},
+              "km": {"type": "number"},
+              "kmPrevSamePoint": {"type": "number"},
+              "runners": {"type": "number"},
+              "todaySession": {"type": ["string", "null"]}
+            }
+          },
+          "nextWeekPublished": {"type": "boolean"},
+          "routing": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["kind", "label", "roles"],
+              "properties": {
+                "kind": {"type": "string"},
+                "label": {"type": "string"},
+                "roles": {"type": ["array", "null"], "items": {"type": "string"}}
+              }
+            }
+          },
+          "runners": {"type": "array", "items": {"$ref": "#/$defs/RosterRunner"}}
+        }
       }
     },
     "public.groups": {
@@ -941,6 +1197,43 @@
                   }
                 }
               }
+            }
+          }
+        }
+      }
+    },
+    "me.data-sources": {
+      "method": "GET", "path": "/api/me/data-sources",
+      "note": "Native watch & data sources status (SourcesSummary / SourcesModel on the phone). Self-only: requireAthlete, the athlete is the JWT's. Never a credential: no garmin_auth / strava_auth / Garmin email. hasAny is NOT a server field: the app derives it as garmin.state != not_connected || strava.state != not_connected, so both states are required. 404 = no athlete row.",
+      "response": {
+        "type": "object", "required": ["garmin", "strava", "primary", "lastRunAt", "recentRuns", "history"],
+        "properties": {
+          "garmin": { "$ref": "#/$defs/DataSourceProvider" },
+          "strava": { "$ref": "#/$defs/DataSourceProvider" },
+          "primary": { "type": ["string", "null"], "enum": ["garmin", "strava", null] },
+          "lastRunAt": { "$comment": "startTime of recentRuns[0]; null with no runs.", "type": ["string", "null"] },
+          "recentRuns": {
+            "$comment": "Newest first, at most 3, runs only (strength excluded). The app drops an entry without id or a parseable startTime.",
+            "type": "array",
+            "items": {
+              "type": "object", "required": ["id", "name", "startTime", "distanceM", "durationS", "source"],
+              "properties": {
+                "id": { "type": "string" },
+                "name": { "type": ["string", "null"] },
+                "startTime": { "type": "string" },
+                "distanceM": { "type": ["number", "null"] },
+                "durationS": { "type": ["number", "null"] },
+                "source": { "type": ["string", "null"] }
+              }
+            }
+          },
+          "history": {
+            "$comment": "Garmin history import progress; state none whenever Garmin is not connected.",
+            "type": "object", "required": ["state", "imported", "reachedMonth"],
+            "properties": {
+              "state": { "type": "string", "enum": ["none", "importing", "complete"] },
+              "imported": { "type": "number" },
+              "reachedMonth": { "$comment": "YYYY-MM", "type": ["string", "null"] }
             }
           }
         }
