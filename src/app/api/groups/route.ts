@@ -4,6 +4,7 @@ import { COACH_ID } from '@/lib/constants';
 import { groupDisplayName } from '@/lib/utils';
 import { paceLevelFromOffset } from '@/lib/groups/pace-level';
 import { authError, requireSession } from '@/lib/auth-session';
+import { hiddenTestAccountsFor, testAccountIds } from '@/lib/athletes/test-accounts';
 
 const DEMO_COACH_ID = COACH_ID;
 
@@ -25,8 +26,8 @@ export const dynamic = 'force-dynamic';
 // The writers in THIS file do clear it, since those are the edits somebody is
 // watching the result of.
 const MEMO_TTL_MS = 10_000;
-type GroupsBody = { groups: Array<{ athletes: Array<{ email: string | null }> }>; academyCount: number | null };
-const memo = new Map<string, { body: GroupsBody; expires: number }>();
+type GroupsBody = { groups: Array<{ athletes: Array<{ id?: string; email: string | null }> }>; academyCount: number | null };
+const memo = new Map<string, { body: GroupsBody; testIds: Set<string>; expires: number }>();
 
 /** Called by this file's own POST/PUT/DELETE. */
 function clearGroupsMemo(): void {
@@ -54,12 +55,29 @@ async function requireStaff(request: Request) {
  * first and staff got blank emails. The memo now always holds the full body, and the
  * staff-only field is taken out here, on both the fresh and the cached path.
  */
-function forCaller<B extends { groups: Array<{ athletes: Array<{ email: string | null }> }> }>(body: B, isStaff: boolean): B {
-  if (isStaff) return body;
-  return {
-    ...body,
-    groups: body.groups.map((g) => ({ ...g, athletes: g.athletes.map((a) => ({ ...a, email: null })) })),
-  };
+type CallerView = { isStaff: boolean; athleteId?: string | null };
+
+/**
+ * Test accounts (migration 201 — the App Review account) are taken out of every roster for a
+ * non-staff caller other than themselves, and a group whose every member is a test account
+ * (the reviewer's private demo group) is not listed to anyone outside it. Staff see it all.
+ */
+function forCaller<B extends { groups: Array<{ athletes: Array<{ id?: string; email: string | null }> }> }>(
+  body: B,
+  caller: CallerView,
+  testIds: Set<string> = new Set(),
+): B {
+  if (caller.isStaff) return body;
+  const hidden = hiddenTestAccountsFor(testIds, caller);
+  const groups = body.groups.flatMap((g) => {
+    const all = g.athletes;
+    const athletes = all.filter((a) => !a.id || !hidden.has(a.id)).map((a) => ({ ...a, email: null }));
+    const testOnly = all.length > 0 && all.every((a) => !!a.id && testIds.has(a.id));
+    if (testOnly && !all.some((a) => a.id === caller.athleteId)) return [];
+    if (athletes.length === all.length) return [{ ...g, athletes }];
+    return [{ ...g, athletes, athleteCount: athletes.length, athlete_count: athletes.length }];
+  });
+  return { ...body, groups };
 }
 
 // GET - List all groups for the coach with athlete details
@@ -78,7 +96,7 @@ export async function GET(request: Request) {
     // be served from another's entry. (In practice it is always the default.)
     const hit = memo.get(coachId);
     if (hit && hit.expires > Date.now()) {
-      return NextResponse.json(forCaller(hit.body, auth.user.isStaff));
+      return NextResponse.json(forCaller(hit.body, auth.user, hit.testIds));
     }
 
     const supabase = createServerClient();
@@ -109,6 +127,7 @@ export async function GET(request: Request) {
     // `!group_id` names the join: migration 125 adds athletes.pending_group_id,
     // a second FK into groups, and a bare `athletes(...)` embed is then ambiguous
     // (PostgREST PGRST201 → this route 500s, the whole group list gone).
+    const testRead = testAccountIds(supabase);
     const [groupsRes, garminRes, stravaRes, academyRes] = await Promise.all([
       supabase
         .from('groups')
@@ -199,9 +218,10 @@ export async function GET(request: Request) {
     const body = { groups: transformedGroups || [], academyCount };
     // Only a read that answered — the catch below is a 500, so there is no
     // empty-club response to memoise.
-    memo.set(coachId, { body, expires: Date.now() + MEMO_TTL_MS });
+    const testIds = await testRead;
+    memo.set(coachId, { body, testIds, expires: Date.now() + MEMO_TTL_MS });
 
-    return NextResponse.json(forCaller(body, auth.user.isStaff));
+    return NextResponse.json(forCaller(body, auth.user, testIds));
   } catch (error) {
     console.error('Failed to fetch groups:', error);
     return NextResponse.json(

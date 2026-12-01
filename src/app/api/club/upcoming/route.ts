@@ -2,6 +2,7 @@ import { hiddenEventIds } from '@/lib/events/server';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
+import { testAccountIds } from '@/lib/athletes/test-accounts';
 import { requireMember } from '@/lib/auth/self-or-staff';
 import { rethrowIfDynamicBailout } from '@/lib/dynamic-bailout';
 import { buildUpcoming } from '@/lib/events/upcoming';
@@ -60,7 +61,10 @@ export async function GET(request: Request) {
     if (eventsRes.error) throw eventsRes.error;
     // A failed roster read costs the birthdays lane, not the whole card — the
     // races and club events are the part somebody opened this for.
-    const athletes = athletesRes.error ? [] : athletesRes.data || [];
+    // Test accounts (migration 201 — the App Review account) are in nobody's birthdays lane;
+    // the response is cached club-wide, so not even their own.
+    const testIds = await testAccountIds(supabase);
+    const athletes = (athletesRes.error ? [] : athletesRes.data || []).filter((a: { id: string }) => !testIds.has(a.id));
 
     // Drafts / not-yet-live scheduled events (migration 184) never reach the feed card.
     const hidden = await hiddenEventIds(supabase);

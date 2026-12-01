@@ -1,0 +1,75 @@
+-- ════════════════════════════════════════════════════════════════════════════════════════
+-- Remove the App Review account created by supabase/ops/reviewer-account.sql. NOT a migration.
+-- ════════════════════════════════════════════════════════════════════════════════════════
+--
+-- WHAT IT DELETES: exactly the fixed ids reviewer-account.sql wrote, then the athlete row itself
+-- and its private group:
+--   feature_enablements  scope_type 'athlete', scope_id a99e0000-0000-4000-8000-000000000001
+--   athlete_activities   a99e0000-0000-4000-8000-000000000101 … …110 (their feed items go with them:
+--                        feed_items.activity_id is ON DELETE CASCADE)
+--   weekly_plans         a99e0000-0000-4000-8000-000000000011, …012
+--   login_codes          the reviewer address's rows (the sign-in lockout counters)
+--   athletes             a99e0000-0000-4000-8000-000000000001. Whatever the reviewer did in the
+--                        app (likes, comments, RSVPs, devices…) goes by the athletes FKs. If one of
+--                        them refuses (no CASCADE), the whole transaction rolls back and the error
+--                        names the table: delete that row by athlete_id, then run this again.
+--   groups               a99e0000-0000-4000-8000-000000000002, only if nobody else is in it.
+--
+-- HOW TO RUN (owner, after OK): Supabase dashboard → production → SQL editor → paste → Run.
+--   One transaction. Safe to run twice (the second run deletes nothing).
+--   If the reviewer already deleted the account in the app (Settings → Account → Delete), the
+--   row is anonymised and 'removed'; this still deletes it by id.
+--
+-- THEN, by hand:
+--   1. Authentication → Users → delete the reviewer address (this also ends every session).
+--   2. Vercel → production env: remove REVIEWER_LOGIN_EMAIL (and REVIEWER_LOGIN_UNTIL), redeploy.
+--      GET https://www.madregot.app/api/auth/reviewer → 404.
+--   3. Remove the password from App Store Connect → App Review Information.
+--
+-- VERIFY (read-only):
+--   SELECT count(*) FROM athletes WHERE id = 'a99e0000-0000-4000-8000-000000000001';          → 0
+--   SELECT count(*) FROM groups WHERE id = 'a99e0000-0000-4000-8000-000000000002';            → 0
+--   SELECT count(*) FROM athlete_activities WHERE athlete_id = 'a99e0000-0000-4000-8000-000000000001'; → 0
+--   SELECT count(*) FROM feature_enablements WHERE scope_id = 'a99e0000-0000-4000-8000-000000000001'; → 0
+-- ════════════════════════════════════════════════════════════════════════════════════════
+
+BEGIN;
+
+-- The address, read off the row before it goes (the address is not in this repo).
+CREATE TEMP TABLE _reviewer ON COMMIT DROP AS
+  SELECT lower(email) AS email FROM athletes WHERE id = 'a99e0000-0000-4000-8000-000000000001';
+
+DO $$
+BEGIN
+  -- Never delete a row that isn't the test account this script is for.
+  IF EXISTS (SELECT 1 FROM athletes WHERE id = 'a99e0000-0000-4000-8000-000000000001'
+               AND is_test_account IS DISTINCT FROM true AND status IS DISTINCT FROM 'removed') THEN
+    RAISE EXCEPTION 'reviewer-account-remove: a99e0000-…0001 is not a test account — refusing';
+  END IF;
+END $$;
+
+DELETE FROM feature_enablements
+ WHERE scope_type = 'athlete' AND scope_id = 'a99e0000-0000-4000-8000-000000000001';
+
+DELETE FROM athlete_activities
+ WHERE athlete_id = 'a99e0000-0000-4000-8000-000000000001'
+   AND id IN (
+     'a99e0000-0000-4000-8000-000000000101', 'a99e0000-0000-4000-8000-000000000102',
+     'a99e0000-0000-4000-8000-000000000103', 'a99e0000-0000-4000-8000-000000000104',
+     'a99e0000-0000-4000-8000-000000000105', 'a99e0000-0000-4000-8000-000000000106',
+     'a99e0000-0000-4000-8000-000000000107', 'a99e0000-0000-4000-8000-000000000108',
+     'a99e0000-0000-4000-8000-000000000109', 'a99e0000-0000-4000-8000-000000000110');
+
+DELETE FROM weekly_plans
+ WHERE athlete_id = 'a99e0000-0000-4000-8000-000000000001'
+   AND id IN ('a99e0000-0000-4000-8000-000000000011', 'a99e0000-0000-4000-8000-000000000012');
+
+DELETE FROM login_codes WHERE email IN (SELECT email FROM _reviewer);
+
+DELETE FROM athletes WHERE id = 'a99e0000-0000-4000-8000-000000000001';
+
+DELETE FROM groups
+ WHERE id = 'a99e0000-0000-4000-8000-000000000002'
+   AND NOT EXISTS (SELECT 1 FROM athletes WHERE group_id = 'a99e0000-0000-4000-8000-000000000002');
+
+COMMIT;

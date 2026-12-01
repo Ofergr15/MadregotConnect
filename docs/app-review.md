@@ -2,7 +2,8 @@
 
 One place for everything App Store Connect asks for: the demo account, the Review Notes text, the
 App Privacy answers, the permission strings, the account deletion path and the background-location
-risk. Docs only. Nothing here changes code, and nothing here has been run against production.
+risk. The reviewer sign-in (§1.3) and the account scripts (§2) were added 01.12; nothing here has
+been run against production.
 
 Sources, read on 2026-12-01:
 
@@ -61,13 +62,72 @@ Path corrections to other docs:
 
 **Recommendation:** B, built as its own PR, if the owner accepts a time-boxed production
 credential. Otherwise A for the first submission, with the on-call window written in the notes.
-**TODO (owner):** pick A, B or C.
+**Decided 01.12:** B (§1.3).
+
+### 1.3 Chosen 01.12: option B, built as `POST /api/auth/reviewer`
+
+The owner approved a production reviewer account. The door is a **password for one allow-listed
+address**, not a fixed code: Supabase already stores and checks passwords, so nothing secret goes
+into code, env or this repo.
+
+- **Off by default.** `GET`/`POST /api/auth/reviewer` answer 404 unless the production env has
+  `REVIEWER_LOGIN_EMAIL` set to exactly one address. Optional `REVIEWER_LOGIN_UNTIL` (ISO instant)
+  shuts it by itself, with no redeploy. An address that `lib/constants.ts` treats as privileged
+  (super user, approver, admin granter, protected) is refused even if the env names it.
+- **The password** is the Supabase Auth password on that one auth user. The owner sets it in the
+  dashboard (Authentication → Users → Add user, auto-confirm). The route checks it with
+  Supabase's password grant, revokes that throwaway session, and then mints the app's session
+  through `mintMemberSession`, the same path as the 6-digit code and Apple.
+- **Only the reviewer row.** The athletes row for that address must be approved, active,
+  `is_test_account = true`, role `runner`, no extra roles and not a super user. Anything else is
+  403, even with the right password. No account is ever created.
+- **Brute force.** Any other address gets the same 401 as a wrong password (constant-time compare).
+  Failures with the right address are written to `login_codes` as unusable rows, so the lockout
+  holds across serverless instances: 5 per IP per 15 minutes, 20 per hour from anywhere. Then
+  429 `locked`, and the password isn't even tried. Guesses at other addresses don't count toward
+  the lockout, so nobody who doesn't know the address can lock the reviewer out. There is also a
+  per-instance limit of 10 tries per IP per 15 minutes.
+- **Audit.** Every try logs one `[auth/reviewer]` line: outcome, hashed IP, athlete id. The
+  password and the address are never logged.
+- **Kill switches**, fastest first: change or delete the auth user's password/user in Supabase
+  (this also ends its sessions); let `REVIEWER_LOGIN_UNTIL` pass; unset `REVIEWER_LOGIN_EMAIL` and
+  redeploy; run `supabase/ops/reviewer-account-remove.sql`. The route sets no `mc_device` cookie,
+  so a password change can't be bypassed by silent re-auth.
+- **Residual risk.** The same password also works directly against Supabase's own
+  `/auth/v1/token?grant_type=password` with the public anon key. That path skips our lockout and
+  is limited only by Supabase's per-IP rate limits. Mitigations: a long random password
+  (≥ 24 characters), an address that's only in App Store Connect and Vercel (it isn't in this
+  public repo), and a short `REVIEWER_LOGIN_UNTIL`. Either way, the result is a session for the
+  synthetic runner and nothing more.
+
+**Native change (done separately, native-private).** The email sign-in screen gets one hidden
+option:
+
+1. When the screen appears, `GET /api/auth/reviewer`. If it returns **200** `{ "available": true }`,
+   show a secondary text button under the email field: **"כניסה עם סיסמה"** ("Sign in with
+   password"). If it returns 404 or the request fails, show nothing. Once the env is unset, the
+   button disappears with no new build.
+2. Tapping it shows a `SecureField` (content type password, no autocorrect, no capitalisation)
+   below the email field, plus a "כניסה" button.
+3. Submit `POST /api/auth/reviewer` with `{ "email": <the typed address>, "password": <the
+   password> }` as JSON.
+4. **200:** the body is the same shape as `email-code` verify (`ok, email, name, athleteId,
+   groupId, role, isAcademy, session{access_token, refresh_token, expires_in, token_type}`). Hand
+   it to the existing code-verify success path unchanged.
+5. **Errors** (show the message, keep the fields):
+   - 401 `invalid-credentials`: "האימייל או הסיסמה לא נכונים";
+   - 429 `locked` / `too-many`: "יותר מדי ניסיונות. נסו שוב בעוד 15 דקות";
+   - 403 `not-allowed`: "החשבון הזה לא יכול להיכנס כך";
+   - 404: hide the option;
+   - 503 / 500: "משהו השתבש, נסו שוב".
+6. Never store the password. iOS password autofill may offer to save it, which is harmless.
+   Nothing else changes: the 6-digit flow stays the default.
 
 ---
 
-## 2. Production demo account: manual, owner-run
+## 2. Production demo account: `supabase/ops/reviewer-account.sql`, owner-run
 
-The dev seed refuses production on purpose, so this is a hand procedure. The owner runs it in the
+The dev seed refuses production on purpose, so production gets its own script, run by hand. The owner runs it in the
 production Supabase dashboard (SQL editor / Table editor). Use `src/lib/dev-seed/review-demo.ts`
 as the template for row shapes, but **do not run it against production and do not loosen its
 guard.**
@@ -84,131 +144,202 @@ guard.**
 3. #454 merged and deployed. `native_account_delete` must be on for the demo account at least
    (§6).
 
-### 2.2 What to create
+### 2.2 What to create: `supabase/ops/reviewer-account.sql`
 
-**Only a runner. No demo coach on production.** A staff account sees every real member: runs,
-names, pain reports, the management tab. Handing it to Apple would expose real member data. The
-staff view can be shown with screenshots or a screen recording in the notes if needed. The dev
-seed's coach account is for dev only.
+The account is now a script, not a hand procedure. The owner replaces one placeholder (the
+address) and runs it in the production SQL editor. It's one transaction with fixed ids, and every
+insert is `ON CONFLICT DO NOTHING`. Its header says what it creates, how to run it, how to verify
+it and how to remove it. In short:
 
 | Row | Value |
 |---|---|
-| `groups` | A new group, **"Demo Group (App Review)"**, with no real members. The demo runner is its only member. |
-| `athletes` | Name **"Demo Runner (App Review)"**. Email on the owner's domain (e.g. `review-runner@<owner domain>`, the inbox for option A). `status = 'active'`, approved, `is_test_account = true`, joined before the setup gate (copy how the dev seed sets these fields), group = the demo group. No phone, no avatar, no Strava/Garmin connection. |
-| `feature_enablements` | Per-athlete rows, `set_by = 'app-review-manual'`, for the same keys the dev seed writes for the runner: `valencia_v3`, `events`, `run_together`, `native_club_updates`, `native_surveys`, `notif_prefs`, plus **`native_account_delete`**. Plus every key that is `club_on` on production (query in `docs/flags-audit.md`), so the reviewer sees what members see. `race_live*`: see §2.3. |
-| `weekly_plans` | The demo runner's own plan for this week and next, copied in shape from the dev seed (tempo 3 × 2 km, easy days, long run Friday). |
-| `athlete_activities` | 3–5 **synthetic** runs in the last 8 days. Invented numbers, **no `gps_points` copied from a real member** (a GPS trace reveals a home), and no `source_id` that is a real Garmin/Strava id. The tempo run with laps (WARMUP → 3 × INTERVAL/RECOVERY → COOLDOWN) shows run detail and plan-vs-execution. |
-| `scheduled_notifications` | At most one row **addressed to the demo runner only**, status `sent` (the cron only claims `scheduled`, so it never fans out). |
+| `groups` | `a99e0000-…-0002` **"Review Demo"**. The account is its only member. |
+| `athletes` | `a99e0000-…-0001` **"Apple Reviewer"**, `role = 'runner'`, approved, `status = 'active'`, **`is_test_account = true`**, joined 2026-09-01 (before the setup gate). No phone, avatar, Garmin or Strava. The address comes from the owner, not from this repo. |
+| `weekly_plans` | This week and next (Sunday weeks): tempo 3 × 2 km (quality), easy days, a Friday long run (16 / 18 km), manual plans. |
+| `athlete_activities` | 10 synthetic runs over the 14 days before the run date. Two tempos have laps (WARMUP → 3 × INTERVAL/RECOVERY → COOLDOWN). GPS is a computed 300 m circle in Park HaYarkon, not a recorded route. `garmin_activity_id` 99000000001–010, above any id Garmin has issued. |
+| `feature_enablements` | Per athlete: `valencia_v3`, `events`, `run_together`, `native_club_updates`, `native_surveys`, `notif_prefs`, `native_account_delete`. **Not** `race_live*`. |
 
-### 2.3 What must never be visible to real members
+No coach, meetup, event, race entry, club update, photo or notification. The guards refuse to run
+when: the placeholder is still in; the address is privileged; migration 201 is missing; or the
+address belongs to another row.
 
-`is_test_account` hides the account in the feed, leaderboards and standings, search, the athlete
-directory/discover, athlete stats/runs/records/connections, club today and champions (the routes
-that import `lib/athletes/test-accounts.ts`). It does **not** cover these areas, which have no
-test-account filter on `origin/main`:
+### 2.3 What real members see of it: nothing
 
-| Area (route dir) | Rule on production |
-|---|---|
-| `race-live` (board, positions) | **Never** put the demo runner in `race_entries` of a real event. Never open or move a real event's `race_live_config` window for the review. The native race tab binds to the event in `/api/events` named Valencia/marathon closest to 6 Dec (`RaceLive.swift:163`), which on production is the club's real Valencia event. A demo position there would appear on the real board for every member watching the map. |
-| `runs/meetups` | Create no meetup and no invite. Meetups are club-visible. |
-| `club-updates`, pinned feed posts | Create none. Club-wide. |
-| `events` | Create no demo event. The events list is club-wide. `events.status = 'draft'` exists, but whether every reader honours it is **TODO (unverified)**. |
-| `group-chat`, `chat` | Only inside the demo group. Never add the demo runner to a real group. |
-| `photos` / albums | Upload nothing. |
-| `notifications` (broadcast) | Never send a broadcast while the demo account exists without checking it targets real members only. Direct rows only, as above. |
+`is_test_account` is the only marker, and no new column is needed. The code never has to tell
+"the reviewer" apart from any other test account. Where each member-facing surface stands on this
+branch (pinned by `src/__tests__/reviewerVisibility.test.ts` and the tests named in
+`docs/contracts/test-account-isolation.md`):
 
-So on production the race-live / background-location path **cannot be shown live** without
-exposure. Show it with a screen recording made on the dev backend (§3, "Race tab"). Apple accepts a
-demo video link in App Review Information.
+| Surface | Filters test accounts | Since |
+|---|---|---|
+| Feed (items, likes, comments, counts), single feed item, kudos | yes | before |
+| Run detail, stream, analysis, segments, profile header/runs/stats/badges/records, connections | yes | before |
+| Discover, athletes roster, search (people, pack, runs) | yes | before |
+| Group standings / leaderboard, club today, champions boards (`club/champions`), club records snapshot, surveys | yes | before |
+| Push/notifications caused by a test account | suppressed (`notifyAthlete`) | before |
+| **Weekly/monthly km board, squad standings, monthly champions** (`readRoster`) | **yes** | this PR |
+| **`/api/groups`** (the group list with rosters) | **yes**: the reviewer and its test-only group are left out for members | this PR |
+| **Group pickers**: `/register` (`public/groups`), join form, group change, public signup | **yes**: a test-only group is neither listed nor accepted | this PR |
+| **Meetups**: board, detail + its chat, group-run cards | **yes**: its runs don't exist for others; its joins, requests, invites and messages are dropped | this PR |
+| **Event participant list** | **yes** | this PR |
+| **Practice lineup** ("who's coming") | **yes** | this PR |
+| **Birthdays**: the club post and the upcoming lane | **yes** | this PR |
+| **Photo tags, face names in photo browse** | **yes** | this PR |
+| **Race board and race results** | **yes** (the board memoises the ids for 60 s) | this PR |
+| Group chat | membership-scoped: its own demo group only | n/a |
+| Run chat | owner, assigned coach, staff | n/a |
+| Club updates | staff-authored; the account can only react | counts only |
+| Counts only, never a name | club-update reactions, photo like counts, week-story club km, a capacity spot it takes in a real event | not filtered |
+
+Rules that still apply on production:
+
+- Never put the account in `race_entries` of a real event, and never move a real
+  `race_live_config` window for the review. The board would hide it, but the window is real.
+- Don't add it to a real group or a staff role. The sign-in door refuses a non-runner anyway.
+- A broadcast notification while the account exists would reach it. That's harmless, but it
+  isn't a review tool.
 
 ### 2.4 Removal after review
 
-1. If the reviewer deleted the account from the app (§6), `anonymise_athlete` and `softRemove`
-   already ran and the auth user is gone. Continue at step 3.
-2. Otherwise, sign in as the demo runner and delete it from the app, which also tests the path.
-   An alternative is the admin purge (`lib/admin/purge-athlete.ts`).
-3. Delete the leftovers by id: the demo runner's `athlete_activities`, `weekly_plans`,
-   `feature_enablements` (`set_by = 'app-review-manual'`), `scheduled_notifications`,
-   `login_codes`, any `athlete_devices` / `device_tokens`, the `athletes` row itself if you want
-   a hard delete (anonymised rows stay otherwise), and the demo group.
-4. Supabase → Authentication → Users: remove the demo address if it's still there.
-5. If option B was built: turn the kill switch off and remove the address from the allow-list.
+Run `supabase/ops/reviewer-account-remove.sql`. It deletes exactly the fixed ids, the lockout
+rows, the athletes row (whatever the reviewer did in the app goes with its foreign keys) and the
+group, if it's empty. Then:
+
+1. Supabase → Authentication → Users: delete the reviewer address.
+2. Vercel: unset `REVIEWER_LOGIN_EMAIL` / `REVIEWER_LOGIN_UNTIL` and redeploy. `GET /api/auth/reviewer`
+   should return 404.
+3. Remove the password from App Store Connect.
+
+If the reviewer deleted the account from the app (§6), the row is anonymised and `removed`. The
+script still deletes it by id.
 
 ---
 
-## 3. Review Notes (English, paste-ready)
+## 3. Review Notes (paste-ready, English + Hebrew)
 
-Built from `docs/REVIEW-NOTES.md` on main and the §0 sheet in #454, then corrected for production.
-The changes: runner only, no Sign in with Apple button, and the race tab shown by video. Fill in
-the `<…>` fields.
+Paste the English text into App Store Connect → App Review Information → Notes. The Hebrew copy
+is for the owner and for a Hebrew-speaking reviewer. The password goes in App Review Information
+→ Sign-in information (password field), **never** in these notes and never in this repo. Fill in
+`<address>` and `<video link>`.
+
+### 3.1 English
 
 ```
 Madregot is the private app of a single running club (Madregot, Israel). Only members approved by
 the club's staff can sign in; there is no public sign-up inside the app.
 
 SIGN IN
-On the sign-in screen choose "Sign in with email", enter the demo address below, tap send, and
-type the 6-digit code <how the code is provided: "given here" (option B) / "we will send it via
-Resolution Center within N minutes, on call <hours, timezone>" (option A)>.
-Demo account: <review-runner@domain>. It is a test account with invented data in its own group;
-it is not visible to real club members.
+On the sign-in screen choose "Sign in with email", then tap "Sign in with password"
+(כניסה עם סיסמה) under the email field. Enter:
+  Email: <address>
+  Password: provided in App Store Connect (Sign-in information).
+This is a review account with invented data, in its own private group. Real club members never
+see it.
 
 WHAT TO LOOK AT
-- Feed (first tab): the demo runner's runs; tap the tempo run for laps and plan vs execution.
-- Week (השבוע): this week's training plan written by the coach.
-- Profile: personal records, settings, data sources.
-The app's interface is in Hebrew (right-to-left).
+- Feed (first tab): club activity and the review account's runs. Tap a "Tempo 3 × 2 km" run for
+  laps and plan vs. execution.
+- Week (השבוע): this week's and next week's training plan (quality session, easy runs, long run).
+- Profile: personal records, weekly km, settings, data sources (Garmin/Strava are optional and not
+  connected on this account).
+- Events and "Run together" (ריצות משותפות): browse; you may create or join a run (it is only
+  visible to this account).
+The interface is in Hebrew (right-to-left).
 
 PERMISSIONS (each is asked only when the feature is used, never at launch)
-- Location, While Using: the "run together" list sorts group runs by distance from you. The
-  location is used for sorting only and is not stored. Race-day live sharing (below) also starts
-  from this permission.
-- Location, Always (background): ONLY for race-day live sharing. The runner opens the race tab →
-  live card → turns on "share my location", accepts an in-app consent screen, and only then iOS
-  asks. While sharing, the phone sends about one point a minute to club members on the race
-  board, with a visible Stop button. It stops by itself at the finish distance, after 7 hours, or
-  on Stop (which deletes the stored position at once). The server keeps only the latest point (no
-  trail) and deletes it 24 hours after the race window closes. No location is collected at any
-  other time.
-  The race tab belongs to the Valencia Marathon (6 Dec 2026) and is only shown in the race window,
-  so it may not be reachable on the review date. A screen recording of the full flow is here:
+- Location, While Using: "Run together" → near me sorts group runs by distance. Used for sorting
+  only, never stored.
+- Location, Always (background): ONLY for race-day live sharing. Race tab → live card → "share my
+  location" → in-app consent → iOS asks While Using, then Always. While sharing, about one point a
+  minute goes to club members on the race board, with a visible Stop button; it stops by itself at
+  the finish, after 7 hours, or on Stop (which deletes the stored point). The server keeps only the
+  latest point and deletes it 24 hours after the race window. No location at any other time.
+  The race tab belongs to the Valencia Marathon (6 Dec 2026) and is only shown in its race window
+  (until 8 Dec 2026), so it is not reachable on this account. A screen recording of the full flow:
   <video link>.
-- Photos: picking a profile picture, a photo for a post, or a screenshot for a bug report uses the
-  system picker; only the chosen photo is sent. "Save" on club album photos asks for add-only
-  access.
-- Camera: only when the member chooses to take a profile picture<, or a coach photographs a
-  training-plan page>.
-- Notifications: asked after an in-app screen that explains the alerts (tomorrow's workout, a
-  coach reply, a change or cancellation).
+- Photos: the system picker for a profile picture, a post photo or a bug-report screenshot; only
+  the chosen photo is sent. "Save" on club photos asks for add-only access.
+- Camera: only when you choose to take a profile picture.
+- Notifications: asked after an in-app screen that explains the alerts.
 
 ACCOUNT DELETION (5.1.1(v))
 Profile tab → Settings (the sliders button at the top) → Account (חשבון) → "מחיקת החשבון"
-(Delete account) → a screen lists what is deleted and what stays without a name → confirm → the
-account is deleted immediately and the app signs out. Feel free to delete the demo account.
+(Delete account) → a screen lists what is deleted → confirm "מחיקת החשבון לצמיתות". The account is
+deleted immediately and the app signs out. You are welcome to delete the review account.
 
 THIRD-PARTY CONNECTIONS
-Garmin and Strava are optional data sources for the member's own workouts. Strava uses OAuth.
-Garmin has no public partner API for us, so the member's Garmin credentials are used only to sync
-their own workouts and are stored encrypted on our server; the member can disconnect at any time.
+Garmin and Strava are optional sources for the member's own workouts. Strava uses OAuth. Garmin
+credentials are used only to sync the member's own workouts and are stored encrypted; the member
+can disconnect at any time.
 
 USER CONTENT
 Members are approved by club staff. Posts, comments and photos can be reported and members can be
-blocked from the feed, comments and photos; staff moderate reports.
+blocked; staff moderate reports.
 
 No third-party SDKs, no advertising, no tracking.
 ```
 
-Lines that depend on the owner:
+### 3.2 Hebrew
 
-- the code-delivery sentence (option A or B, §1.2);
-- the `<video link>`;
-- the camera clause: keep the coach clause only if the reviewer can reach it (they can't with a
-  runner account), but see §5 about the purpose string.
+```
+מדרגות היא האפליקציה הפרטית של מועדון ריצה אחד (מדרגות, ישראל). רק חברים שאושרו על ידי צוות
+המועדון יכולים להיכנס; אין הרשמה פתוחה בתוך האפליקציה.
 
-Report/block (1.2): native has `Core/Moderation/Moderation.swift` and report/block entry points in
-Feed, Comments and Photos, and the server has `api/moderation/report` and `api/moderation/block`.
-Whether every UGC surface (group chat, run chat, academy chat) has them is **TODO (unverified)**.
-Drop the "USER CONTENT" paragraph's claims to what is actually there.
+כניסה
+במסך הכניסה בוחרים "כניסה עם אימייל", ואז "כניסה עם סיסמה" מתחת לשדה האימייל. מזינים:
+  אימייל: <address>
+  סיסמה: נמסרה ב-App Store Connect (Sign-in information).
+זה חשבון בדיקה עם נתונים מומצאים, בקבוצה פרטית משלו. חברי המועדון האמיתיים לא רואים אותו.
+
+מה לבדוק
+- פיד (הלשונית הראשונה): פעילות המועדון והריצות של חשבון הבדיקה. לחיצה על ריצת "Tempo 3 × 2 km"
+  מציגה הקפות ותוכנית מול ביצוע.
+- השבוע: תוכנית האימונים לשבוע הזה ולשבוע הבא (אימון איכות, ריצות קלות, ריצה ארוכה).
+- פרופיל: שיאים אישיים, ק"מ שבועי, הגדרות, מקורות נתונים (Garmin/Strava אופציונליים ולא מחוברים
+  בחשבון הזה).
+- אירועים ו"ריצות משותפות": אפשר לעיין, ליצור ריצה או להצטרף (רק חשבון הבדיקה רואה אותה).
+הממשק בעברית (מימין לשמאל).
+
+הרשאות (כל אחת נשאלת רק כשמשתמשים ביכולת, אף פעם לא בפתיחה)
+- מיקום בזמן שימוש: "ריצות משותפות" ← קרוב אליי ממיין ריצות לפי מרחק. לצורך מיון בלבד, לא נשמר.
+- מיקום תמיד (ברקע): רק לשיתוף חי ביום מרוץ. לשונית המרוץ ← כרטיס חי ← "שיתוף המיקום שלי" ←
+  מסך הסכמה באפליקציה ← iOS מבקש "בזמן שימוש" ואז "תמיד". בזמן השיתוף נשלחת נקודה בערך פעם בדקה
+  לחברי המועדון על מפת המרוץ, עם כפתור עצירה גלוי; השיתוף נעצר לבד בקו הסיום, אחרי 7 שעות או
+  בעצירה (שמוחקת את הנקודה השמורה). השרת שומר רק את הנקודה האחרונה ומוחק אותה 24 שעות אחרי חלון
+  המרוץ. אין איסוף מיקום בשום זמן אחר.
+  לשונית המרוץ שייכת למרתון ולנסיה (6.12.2026) ומוצגת רק בחלון המרוץ (עד 8.12.2026), ולכן אינה
+  זמינה בחשבון הזה. הקלטת מסך של כל התהליך: <video link>.
+- תמונות: בורר המערכת לתמונת פרופיל, תמונה לפוסט או צילום מסך לדיווח תקלה; רק התמונה שנבחרה
+  נשלחת. "שמירה" בתמונות המועדון מבקשת הרשאת הוספה בלבד.
+- מצלמה: רק כשבוחרים לצלם תמונת פרופיל.
+- התראות: נשאלות אחרי מסך באפליקציה שמסביר אותן.
+
+מחיקת חשבון (5.1.1(v))
+לשונית פרופיל ← הגדרות (כפתור המחוונים למעלה) ← חשבון ← "מחיקת החשבון" ← מסך שמפרט מה יימחק ←
+אישור "מחיקת החשבון לצמיתות". החשבון נמחק מיד והאפליקציה מתנתקת. מותר למחוק את חשבון הבדיקה.
+
+חיבורים חיצוניים
+Garmin ו-Strava הם מקורות אופציונליים לאימונים של החבר עצמו. Strava דרך OAuth. פרטי Garmin
+משמשים רק לסנכרון האימונים של החבר ונשמרים מוצפנים; אפשר להתנתק בכל רגע.
+
+תוכן משתמשים
+החברים מאושרים על ידי הצוות. אפשר לדווח על פוסטים, תגובות ותמונות ולחסום חברים; הצוות מטפל
+בדיווחים.
+
+אין SDK של צד שלישי, אין פרסומות, אין מעקב.
+```
+
+### 3.3 The 8.12 note
+
+After **8 Dec 2026, 00:00 Valencia** the race tab is gone (`ValenciaModel.swift:17`) and nothing in
+the build can request Always location (§7). For a submission or re-review after that date, either
+ship a build without `UIBackgroundModes: location` (§7 option 2), or keep the video link and the
+"not reachable on this account" sentence above, accepting the 2.5.4 risk. Before 8 Dec, the text
+above stands as written.
+
+Lines that depend on the owner: `<address>`, `<video link>`, and the native "כניסה עם סיסמה"
+button (§1.3), which must be in the submitted build. Without it, the reviewer has no way to enter
+the password.
 
 ---
 
@@ -385,17 +516,25 @@ back with option 3. If it's before, take option 1.
 
 ## 8. Owner checklist
 
-- [ ] Sign-in: choose option A, B or C (§1.2). B needs its own PR.
-- [ ] Verify migrations 201 and 193 on production (§2.1).
-- [ ] Merge and deploy #454, then turn on `native_account_delete` (§6).
-- [ ] Create the demo runner by hand (§2.2). No coach. Nothing from the §2.3 table.
+- [x] Sign-in: option B chosen 01.12, built as `POST /api/auth/reviewer` (§1.3).
+- [ ] Native: the "כניסה עם סיסמה" option on the email screen (§1.3) is in the build you submit.
+- [ ] Verify migrations 201 and 193 on production (§2.1). The account script refuses to run
+      without 201.
+- [ ] Merge and deploy this PR and #454, then confirm `native_account_delete` is on for the
+      account (the script sets it per athlete).
+- [ ] Run `supabase/ops/reviewer-account.sql` after replacing the address (§2.2).
+- [ ] Supabase → Authentication → Users → Add user: same address, password ≥ 24 random characters,
+      auto-confirm.
+- [ ] Vercel production: `REVIEWER_LOGIN_EMAIL` (+ `REVIEWER_LOGIN_UNTIL`), redeploy, then
+      `GET /api/auth/reviewer` → 200.
+- [ ] As a real runner, check the account is absent from the feed, boards, group list and search.
 - [ ] Record the race-share video on dev (§7, option 1), or decide on option 2.
-- [ ] Paste §3 into Review Notes and fill the `<…>` fields.
+- [ ] Paste §3.1 into Review Notes and the password into Sign-in information.
 - [ ] Fill App Privacy from §4. Decide whether the crash/performance rows stay.
 - [ ] Native: widen `NSCameraUsageDescription` (§5).
 - [ ] Check that the privacy policy covers PostHog on the website (§4).
 - [ ] Leave `NATIVE_MIN_APP_VERSION` unset during review (#454).
-- [ ] After approval: remove the demo account (§2.4).
+- [ ] After approval: `reviewer-account-remove.sql`, delete the auth user, unset the env (§2.4).
 
 ## TODO: not verified from here
 

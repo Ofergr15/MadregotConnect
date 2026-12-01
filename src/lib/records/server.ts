@@ -1,6 +1,7 @@
 import type { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
+import { testAccountIds } from '@/lib/athletes/test-accounts';
 import { resolveGroup } from '@/lib/utils';
 import { ageBand, hidesPace, type BoardPerson, type RecordFacts } from './board';
 
@@ -31,7 +32,10 @@ export interface RosterPerson extends BoardPerson, RecordFacts {
  * (leaderboard_opt_out, squad_compare) may not be pasted yet: a missing column
  * reads as `false`, never as an error.
  */
-export async function readRoster(db: Db, todayIso: string): Promise<RosterPerson[]> {
+export async function readRoster(db: Db, todayIso: string, opts: { keepId?: string | null } = {}): Promise<RosterPerson[]> {
+  // Test accounts (migration 201, e.g. the App Review account) are on nobody's board but their
+  // own: every board, champion list and podium reads this roster. `keepId` is the caller.
+  const testRead = testAccountIds(db);
   const base = 'id, name, avatar_url, group_id, gender, birth_date, default_hidden_fields, groups!group_id(name)';
   let rows: RosterRow[] | null = null;
   const first = await db.from('athletes').select(`${base}, leaderboard_opt_out, squad_compare`)
@@ -48,6 +52,9 @@ export async function readRoster(db: Db, todayIso: string): Promise<RosterPerson
     else rows = second.data as unknown as RosterRow[] | null;
   } else if (first.error) throw first.error;
   else rows = first.data as unknown as RosterRow[] | null;
+
+  const test = await testRead;
+  if (test.size > 0) rows = (rows || []).filter((a) => !test.has(String(a.id)) || String(a.id) === opts.keepId);
 
   return (rows || []).map((a) => {
     const g = resolveGroup(a.groups?.name ?? null);

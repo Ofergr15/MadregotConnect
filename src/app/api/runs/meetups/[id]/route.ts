@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { requireMember } from '@/lib/auth/self-or-staff';
 import { requireAthlete, authError } from '@/lib/auth-session';
 import { israelToday } from '@/lib/utils';
+import { hiddenTestAccountsFor, testAccountIds } from '@/lib/athletes/test-accounts';
 import { notifyAthlete } from '@/lib/push';
 import { meetupMessageCopy, meetupTimeChangedCopy } from '@/lib/notifications/copy';
 import { rosterFull, toMeetup, factsFor, visibleTo, planBlockFor, type MeetupRow, type RequestRow } from '@/lib/runs/meetups-server';
@@ -16,20 +17,27 @@ const TIME_RE = /^([01]?\d|2[0-3]):([0-5]\d)$/;
 
 type Params = { params: Promise<{ id: string }> };
 
-async function load(id: string, viewerId: string | null) {
+async function load(id: string, viewerId: string | null, isStaff = false) {
   const db = createServerClient();
-  const [{ data: row }, ros, { data: reqs }, invitesRes] = await Promise.all([
+  const [{ data: row }, ros, { data: reqsAll }, invitesRes, testIds] = await Promise.all([
     db.from('run_meetups').select('*').eq('id', id).maybeSingle(),
     rosterFull(db),
     db.from('run_meetup_requests').select('meetup_id, athlete_id, status, created_at').eq('meetup_id', id),
     db.from('run_meetup_invites').select('meetup_id, athlete_id').eq('meetup_id', id),
+    testAccountIds(db),
   ]);
   if (!row) return null;
   const m = row as MeetupRow;
-  const f = factsFor(m, (reqs || []) as RequestRow[], invitesRes.error ? [] : (invitesRes.data || []) as Array<{ meetup_id: string; athlete_id: string }>, viewerId);
+  // Test accounts (migration 201 — the App Review account): a run they host doesn't exist for
+  // anyone else, and their joins/requests/invites are not on other members' copy. Staff see all.
+  const hidden = hiddenTestAccountsFor(testIds, { athleteId: viewerId, isStaff });
+  if (hidden.has(m.host_athlete_id)) return null;
+  const reqs = ((reqsAll || []) as RequestRow[]).filter((r) => !hidden.has(r.athlete_id));
+  const invites = invitesRes.error ? [] : ((invitesRes.data || []) as Array<{ meetup_id: string; athlete_id: string }>).filter((r) => !hidden.has(r.athlete_id));
+  const f = factsFor(m, reqs, invites, viewerId);
   const visible = visibleTo(m, f, viewerId ? { id: viewerId, groupId: ros.groupOf.get(viewerId) ?? null } : null, ros.groupOf.get(m.host_athlete_id));
   const insider = canSeeExact({ hostId: m.host_athlete_id, joinedIds: f.joinedIds }, viewerId);
-  return { db, m, f, ros, visible, insider };
+  return { db, m, f, ros, visible, insider, hidden };
 }
 
 // GET /api/runs/meetups/:id → { meetup, messages, plan }
@@ -41,13 +49,13 @@ export async function GET(request: Request, { params }: Params) {
   const { id } = await params;
   const auth = await requireAthlete(request);
   const viewerId = auth.ok ? auth.user.athleteId : null;
-  const got = await load(id, viewerId);
+  const got = await load(id, viewerId, auth.ok && auth.user.isStaff);
   // Outside the run's audience it doesn't exist for you — the same answer as a wrong id.
   if (!got || !got.visible) return NextResponse.json({ error: 'No such run' }, { status: 404 });
   let messages: unknown[] = [];
   if (got.insider) {
     const { data: msgs, error } = await got.db.from('run_meetup_messages').select('*').eq('meetup_id', id).order('created_at');
-    if (!error) messages = ((msgs || []) as Array<{ id: string; athlete_id: string; body: string; created_at: string; kind?: string }>).map((x) => ({
+    if (!error) messages = ((msgs || []) as Array<{ id: string; athlete_id: string; body: string; created_at: string; kind?: string }>).filter((x) => !got.hidden.has(x.athlete_id)).map((x) => ({
       id: x.id, body: x.body, createdAt: x.created_at, kind: x.kind === 'system' ? 'system' : 'user',
       from: got.ros.people.get(x.athlete_id) ?? { id: x.athlete_id, name: '', avatarUrl: null, pack: null }, mine: x.athlete_id === viewerId,
     }));

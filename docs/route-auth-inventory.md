@@ -1,6 +1,6 @@
 # API route auth inventory
 
-Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-11-30 (504 routes). Pinned by
+Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-01 (505 routes). Pinned by
 `src/__tests__/routeAuthInventory.test.ts`: a new route must either gate on a verified
 session (or CRON_SECRET / a device token / a signed URL) or be added to the public allowlist
 there with a reason — so this file and the code cannot silently drift apart. The test reads the
@@ -20,7 +20,7 @@ the counts in this file are current.
   queries, not as caller identity.
 - Cron routes authenticate with `Bearer CRON_SECRET`; the Watch/device routes with a device token
   (`requireDevice`); photo routes with `verifyRequest` (same JWT check).
-- 44 routes are intentionally reachable without a session; each is listed below with why.
+- 45 routes are intentionally reachable without a session; each is listed below with why.
 
 Who should be allowed, by prefix: `/api/admin/**`, `/api/plan-builder/**` → staff/admin;
 `/api/academy/**` → academy manager / paired coach / the trainee (self-or-staff);
@@ -68,6 +68,7 @@ Who should be allowed, by prefix: `/api/admin/**`, `/api/plan-builder/**` → st
 | `/api/photos/browse/video` | signed-url | same, verifyVideoUrl |
 | `/api/auth/email-code` | login | send/verify a 6-digit sign-in code; only to an address on an approved athlete row |
 | `/api/auth/apple` | login | Sign in with Apple, default OFF (`apple_signin`, 404 off). Identity comes only from an Apple identity token verified against Apple's JWKS (RS256, iss, aud = `APPLE_BUNDLE_ID`, exp, sha256 nonce); signs in only an approved member already holding that `apple_sub`, or the one approved row whose email equals Apple's *verified, non-relay* email. Never creates an account. `action: 'link'` requires `resolveVerifiedCaller` and writes only the caller's own row. Per-IP rate limit |
+| `/api/auth/reviewer` | login | App Review sign-in (owner decision 01.12). **404 unless `REVIEWER_LOGIN_EMAIL` names exactly one address** (and before `REVIEWER_LOGIN_UNTIL`, if set); never a privileged `lib/constants` address. Signs in only that address, compared in constant time; any other address gets the same 401 as a wrong password. Password = the Supabase Auth password the owner set on that auth user, checked with the password grant (throwaway session revoked). Row must be approved, active, `is_test_account = true`, role `runner`, no extra roles, not super user — else 403. Lockout persisted in `login_codes` (5 fails / IP / 15 min, 20 / hour overall; wrong-address tries don't count) + per-instance IP limit. Never creates an account; session via `mintMemberSession`; no `mc_device` cookie; one `[auth/reviewer]` audit line per try (no password, no address). `GET` → `{ available: true }` / 404 |
 | `/api/auth/silent-session` | login | re-mints a session for a browser holding the mc_device HMAC from a real login |
 | `/api/admin/login` | login | shared admin password + best-effort throttle (see owner question in the PR) |
 | `/api/u21/register` | public-form | U21 application, default OFF behind a feature switch, honeypot + rate limit, stores pending_review only |
@@ -297,6 +298,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/auth/install-key` | POST | requireSession | verified |
 | `/api/auth/me` | GET | notifyTraineeJoined, requireSession | verified |
 | `/api/auth/resolve-role` | POST | - | allowlisted |
+| `/api/auth/reviewer` | GET,POST | - | allowlisted |
 | `/api/auth/sign-out` | POST | - | allowlisted |
 | `/api/auth/silent-session` | POST | - | allowlisted |
 | `/api/badges` | GET | - | allowlisted |

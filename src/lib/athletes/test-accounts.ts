@@ -63,3 +63,28 @@ export async function hiddenFromCaller(
   const [pending, test] = await Promise.all([isPendingAthlete(db, targetId), isTestAccount(db, targetId)]);
   return pending || test;
 }
+
+/**
+ * Groups whose every member is a test account — the App Review account's private demo group.
+ * Every group list — the /register picker, the join form, a member's group switch — leaves these
+ * out, so a real member never sees or picks a group that exists only for a test account.
+ * Removed members don't count either way. Fails open: no column, no ids → nothing hidden.
+ */
+export async function testOnlyGroupIds(db: SupabaseClient): Promise<Set<string>> {
+  const testIds = await testAccountIds(db);
+  if (testIds.size === 0) return new Set();
+  try {
+    const { data, error } = await db.from('athletes').select('id, group_id, status').not('group_id', 'is', null);
+    if (error) return new Set();
+    const real = new Set<string>();
+    const test = new Set<string>();
+    for (const r of (data || []) as { id: string; group_id: string | null; status?: string | null }[]) {
+      if (!r.group_id || r.status === 'removed') continue;
+      (testIds.has(r.id) ? test : real).add(r.group_id);
+    }
+    for (const g of real) test.delete(g);
+    return test;
+  } catch {
+    return new Set();
+  }
+}

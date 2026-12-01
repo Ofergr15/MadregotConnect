@@ -595,6 +595,33 @@ being told they weren't (Q26-5). Only `POST { resume: true }` lifts the stop. Sp
 route answers `durable: false` and behaves as before. If you add a third writer, go
 through `writePosition()` and check `positionSharingOn()` first.
 
+Recorded exposure change, **2026-12-01** (owner decision 01.12, App Review): a **production
+password door for exactly one account**. `POST /api/auth/reviewer` (`lib/auth/reviewer-login.ts`)
+is 404 unless `REVIEWER_LOGIN_EMAIL` names one address (and, if set, before
+`REVIEWER_LOGIN_UNTIL`); it signs in only that address, only onto an approved, active
+`is_test_account = true` **runner** row with no extra roles, with the Supabase Auth password the
+owner set in the dashboard (never in code, env or the repo). Persistent lockout in `login_codes`,
+audit line per try, no account creation, no `mc_device` cookie, session via `mintMemberSession`.
+The account is created by hand with `supabase/ops/reviewer-account.sql` ("Apple Reviewer", its own
+"Review Demo" group, 2 plan weeks, 10 synthetic runs) and removed with
+`supabase/ops/reviewer-account-remove.sql`.
+**What it can see:** everything any approved runner sees — the club feed and other members'
+runs/profiles/records, the km boards, champions, club records, events and their participant
+lists, meetups, the practice lineup, club updates, surveys, photos and albums, the race board when
+`race_live` is on for it (it isn't seeded), and group chat **of its own demo group only**
+(no real member is in it). **What it can't:** any staff area (management tab, approvals,
+plan builder, pain reports of others, admin, view-as): the door refuses any row that isn't a plain
+runner. **What members see of it:** nothing — besides the surfaces in
+`docs/contracts/test-account-isolation.md`, this change added the test-account filter to the
+km boards + champions (`readRoster`), `/api/groups`, the group pickers (`/api/public/groups`,
+`/api/join/groups`, group-change, public signup: a group whose only members are test accounts is
+not listed or accepted), meetups (board, detail, group runs), event participants, the practice
+lineup, birthdays (post + upcoming lane), photo tags and face names, and the race board/results.
+Still counted, never named: club-update reactions, photo like counts, a capacity spot it takes in a
+real event, the week-story club totals. **It must be removed after the review** (remove script,
+delete the auth user, unset `REVIEWER_LOGIN_EMAIL`). If you add a member-facing list of people,
+filter test accounts (`hiddenTestAccountsFor`) or this account shows up in it.
+
 Recorded change, **2026-11-26** (migration 221): a run is graded on **the pack it was run
 with**, not only the assigned one. `resolveRanLane` (`lib/plan-execution/ran-lane.ts`)
 picks manual → pace (the dominant block fits one pack's band with a 4 s/km margin) →

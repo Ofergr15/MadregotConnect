@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { testAccountIds } from '@/lib/athletes/test-accounts';
 import { isFeatureEnabled } from '@/lib/features/server';
 import { liveBoard, optedOutIds, withoutOptedOut } from '@/lib/race-live/server';
 import { spectatorBoard } from '@/lib/race-live/spectator';
@@ -10,6 +11,17 @@ import { clientIp } from '@/lib/academy/intake';
 import { internalErrorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
+
+// Test-account ids for the board filter, held 60 s per instance: the board is the hottest read in
+// the app on race morning (docs/race-live-perf.md), and the list changes once per App Review.
+const TEST_IDS_TTL_MS = 60_000;
+let testIdsMemo: { ids: string[]; at: number } | null = null;
+async function boardTestIds(db: ReturnType<typeof createServerClient>): Promise<string[]> {
+  if (testIdsMemo && Date.now() - testIdsMemo.at < TEST_IDS_TTL_MS) return testIdsMemo.ids;
+  const ids = [...(await testAccountIds(db))];
+  testIdsMemo = { ids, at: Date.now() };
+  return ids;
+}
 
 // GET the live board. Any verified member with race_live ON (staff always). Off → {enabled:false},
 // which the tab renders as the pre-race content it already has.
@@ -33,15 +45,17 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     // d0112: no-store inside the race window so the native 30 s refresh never reuses a copy;
     // max-age=30 outside it (lib/race-live/cache-headers.ts). Same rule for every 200 board.
     const headers = (b: { active?: boolean; windowEnd?: string | null }) => ({ 'Cache-Control': liveCacheControl(liveWindowOpenForCache(b, Date.now())) });
+    // Test accounts (migration 201 — the App Review account) are on nobody's board but their own.
+    const testHidden = caller.isStaff ? [] : await boardTestIds(db);
     if (g.kind === 'fresh') {
-      return NextResponse.json({ enabled: true, ...g.board }, { headers: headers(g.board) });
+      return NextResponse.json({ enabled: true, ...withoutOptedOut(g.board, testHidden, caller.athleteId) }, { headers: headers(g.board) });
     }
     if (g.kind === 'cached') {
       // A cached board predates any opt-out since it was built (task 302): recheck with one narrow read.
       // If even that read fails (the DB is down), the board is served as built — it is at most
       // STALE_ON_ERROR_MAX_MS old and this instance already dropped its caches on the opt-out itself.
       const hidden = await optedOutIds(db, eventId).catch(() => [] as string[]);
-      return NextResponse.json({ enabled: true, ...withoutOptedOut(g.board, hidden, caller.athleteId), degraded: g.reason, snapshotAt: g.snapshotAt }, { headers: headers(g.board) });
+      return NextResponse.json({ enabled: true, ...withoutOptedOut(g.board, [...hidden, ...testHidden], caller.athleteId), degraded: g.reason, snapshotAt: g.snapshotAt }, { headers: headers(g.board) });
     }
     if (g.kind === 'limited') return NextResponse.json({ error: 'rate-limited', code: 'rate_limited' }, { status: 429, headers: { 'retry-after': String(g.retryAfterSec) } });
     throw g.error;

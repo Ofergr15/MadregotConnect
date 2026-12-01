@@ -44,6 +44,16 @@ Tests: `src/__tests__/testAccountIsolation.test.ts` (feed, notifications) and
 | Weekly recap push | `api/cron/tick/route.ts:~560` | n/a | each runner gets only their own km; `packRank: null` | — |
 | U21 registrations | `api/u21/registrations/route.ts:22` | no (by design) | admin-only staff view, unchanged | — |
 | Club records | `api/club/records` → `computeClubRecordsSnapshot` (`lib/prs/club-records-store.ts`) | yes (for everyone) | shared cached snapshot, so test accounts are excluded when it is computed — staff lose them too | testAccountGaps › club records snapshot |
+| Weekly/monthly km board, squad standings, champions | `lib/records/server.ts` `readRoster` (`records/weekly`, `records/champions`, club records podium, PR cards) | yes (2026-12-01) | test accounts dropped from the roster except `keepId` (the caller) | reviewerVisibility |
+| Group list `GET /api/groups` | `api/groups/route.ts` `forCaller` | yes (non-staff, 2026-12-01) | test athletes dropped (except self); a group whose every member is a test account is not listed unless the caller is in it | reviewerVisibility |
+| Group pickers | `api/public/groups`, `api/join/groups`, `api/onboarding/group-change`, `api/public/signup` | yes (2026-12-01) | `testOnlyGroupIds`: a test-only group is not listed, not a valid target, and a signup naming it reads as no group | reviewerVisibility |
+| Meetups | `api/runs/meetups` (board), `meetups/[id]` (detail, chat), `meetups/group-runs` | yes (2026-12-01) | a test host's run doesn't exist for others; test joins/requests/invites/messages dropped | reviewerVisibility (pin) |
+| Event participants | `api/events/[id]/registrations` | yes (2026-12-01) | dropped from the list and its counts. The capacity check in `register` still counts the spot | reviewerVisibility (pin) |
+| Practice lineup | `api/attendance/lineup` | yes (2026-12-01) | dropped | reviewerVisibility (pin) |
+| Birthdays | `lib/feed/birthday-publish.ts`, `api/club/upcoming` | yes (2026-12-01) | never a club birthday post; not in the upcoming lane (cached club-wide, so not even for self) | reviewerVisibility (pin) |
+| Photo tags / face names | `api/photos/tags` GET, `api/photos?date=` | yes (2026-12-01) | tags of or by a test account hidden; a face matched to one shows unnamed | reviewerVisibility (pin) |
+| Race board / results | `api/race-live/[eventId]` (ids memoised 60 s), `…/results` | yes (2026-12-01) | dropped except self; staff see all | reviewerVisibility (pin) |
+| Counts only (no names) | club-update reactions, photo like counts, week-story club totals | no | a test account's reaction/like/km is in the number | — |
 | Run chat | `api/run-chat/**`, `lib/run-chat/access.ts` | n/a | `canAccessChat`: owner, assigned coach, staff only — no member path | — |
 | Avatars / storage URLs | public bucket | **no — gap** | see below | — |
 | Realtime (Stream chat, academy threads) | Stream channels | **gap** | see below | — |
@@ -68,5 +78,4 @@ Tests: `src/__tests__/testAccountIsolation.test.ts` (feed, notifications) and
 - Feed **comments/likes** by a test account are filtered from other non-staff viewers'
   previews, lists and counts (`lib/feed/test-account-filter.ts`); counts are the trigger
   total minus that item's hidden rows (one extra query, only when a test account exists).
-  Still open: `GET /api/activities/[id]/kudos` reads `feed_likes` likers + `like_count`
-  directly and is not yet filtered — next candidate (reuse the same helpers).
+  `GET /api/activities/[id]/kudos` uses `hiddenInteractorsFor` too (checked 2026-12-01).

@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { requireMember } from '@/lib/auth/self-or-staff';
 import { requireAthlete } from '@/lib/auth-session';
 import { israelToday } from '@/lib/utils';
+import { hiddenTestAccountsFor, testAccountIds } from '@/lib/athletes/test-accounts';
 import { addDaysIso } from '@/lib/runs/meetups';
 import { readHiddenFields } from '@/lib/feed/project';
 import { rosterFull, factsFor, visibleTo, areaOf, type MeetupRow, type RequestRow } from '@/lib/runs/meetups-server';
@@ -29,7 +30,9 @@ export async function GET(request: Request) {
     const { data: links, error } = await db.from('run_meetup_activities').select('meetup_id, activity_id, athlete_id')
       .gte('created_at', `${addDaysIso(today, -days - 2)}T00:00:00`);
     if (error) return NextResponse.json({ groupRuns: [] }); // pre-190
-    const rows = (links || []) as Array<{ meetup_id: string; activity_id: string; athlete_id: string }>;
+    // Test accounts (migration 201 — the App Review account) are on nobody's card but their own.
+    const hidden = hiddenTestAccountsFor(await testAccountIds(db), { athleteId: viewerId, isStaff: auth.ok && auth.user.isStaff });
+    const rows = ((links || []) as Array<{ meetup_id: string; activity_id: string; athlete_id: string }>).filter((r) => !hidden.has(r.athlete_id));
     const meetupIds = [...new Set(rows.map((r) => r.meetup_id))];
     if (!meetupIds.length) return NextResponse.json({ groupRuns: [] });
     const actIds = rows.map((r) => r.activity_id);
@@ -46,6 +49,7 @@ export async function GET(request: Request) {
       .filter((i) => readHiddenFields(i.payload).has('pace')).map((i) => i.activity_id));
     const actById = new Map(((acts || []) as Array<{ id: string; athlete_id: string; distance: number; duration: number }>).map((a) => [a.id, a]));
     const out = ((meetups || []) as MeetupRow[]).flatMap((m) => {
+      if (hidden.has(m.host_athlete_id)) return [];
       const f = factsFor(m, (reqs || []) as RequestRow[], inv.error ? [] : (inv.data || []) as Array<{ meetup_id: string; athlete_id: string }>, viewerId);
       if (!visibleTo(m, f, viewer, ros.groupOf.get(m.host_athlete_id))) return [];
       const card = groupRunCard({
