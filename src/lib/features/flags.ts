@@ -37,6 +37,9 @@ export const FEATURES = {
   valencia_v3: { label: 'ולנסיה — עיצוב חדש', defaultEnabled: false },
   /** Native ולנסיה v4: full redesign of the Valencia marathon tab (race 2026-12-06); reads clubGroup off the race-live board. */
   valencia_v4: { label: 'ולנסיה v4 — עיצוב מלא חדש', defaultEnabled: false },
+  /** Native ולנסיה v4 extras (owner 01.12): the v4 מסלול · לו״ז · מידע tabs. Off = v4 ships only בית · חי · תוצאות, and
+   *  לו״ז · מידע are the existing screens under the v4 header. Needs valencia_v4 on to matter. */
+  valencia_v4_extras: { label: 'ולנסיה v4 — מסלול, לו״ז ומידע בעיצוב החדש', defaultEnabled: false },
   /** b24: a runner on the board shares their phone's location during the race (POST /api/race-live/{id}/position). */
   race_live_phone: { label: 'שיתוף מיקום מהטלפון במרוץ', defaultEnabled: false },
   /** Native היסטוריית אימונים: every own run, paged, month/type/plan filters (ios Features/History). */
