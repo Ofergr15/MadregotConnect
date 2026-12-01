@@ -5,7 +5,9 @@ import { ParsedWorkout } from '@/lib/ai/types';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
 import { normalizeWorkoutParts } from '@/lib/plans/normalize-plan';
 import { withGroupPaces } from '@/lib/plans/watch-paces';
-import { paceGroupKeyFor, type PaceGroupKey } from '@/lib/plans/pace-group';
+import { NOT_IN_PACE_GROUP, clubPaceGroupOf, paceGroupKeyFor, type PaceGroupKey, type PaceGroupSource } from '@/lib/plans/pace-group';
+import { cleanClubWeekStrays } from '@/lib/plans/club-week-cleanup';
+import { apiError } from '@/lib/api-error';
 import { COACH_ID } from '@/lib/constants';
 import { deliveryFailedCopy } from '@/lib/notifications/copy';
 import { notifyStaff } from '@/lib/notifications/staff';
@@ -26,6 +28,8 @@ export const maxDuration = 300;
 const AT_ONCE = 3;
 
 interface Batch { workouts: ParsedWorkout[]; athleteIds: string[]; removedKeys?: string[] }
+type GroupRow = { id: string; pace_profile: { marathonGoal?: string | number | null } | null; created_at?: string | null };
+const byCreatedAt = (rows: GroupRow[]) => [...rows].sort((a, b) => String(a.created_at ?? '').localeCompare(String(b.created_at ?? '')));
 
 // Staff-only. This writes workouts onto athletes' actual Garmin watches and
 // push-notifies each of them, so an open handler let anyone spam the whole club's
@@ -135,6 +139,39 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: 'Not your trainee', athleteIds: [personalFor] }, { status: 403 });
       }
     }
+    // ONLY runners in pace group 1, 2 or 3 receive the club week (Ofer, 2026-12-01) —
+    // the planner's resolver (lib/plans/pace-group clubPaceGroupOf), not a second one.
+    // An academy-only trainee, an unplaced member, anyone in a fourth group: left out
+    // here whatever the caller sent, and answered as `skipped: 'not-in-pace-group'`.
+    // A personal academy plan (personalFor) is untouched. Fails closed: if the groups
+    // can't be read the club week isn't sent, rather than sent to people it shouldn't be.
+    let groupSources: PaceGroupSource[] | null = null;
+    const loadGroupSources = async (): Promise<PaceGroupSource[]> => {
+      if (groupSources) return groupSources;
+      // Sorted by created_at here, not in the query: /api/groups' order, which breaks
+      // ties between groups whose goal can't be read (lib/plans/pace-group).
+      const { data: groups, error: groupsError } = await supabase.from('groups').select('id, pace_profile, created_at').eq('coach_id', COACH_ID);
+      if (groupsError) throw new Error('Failed to read pace groups');
+      groupSources = byCreatedAt((groups || []) as GroupRow[]).map((g) => ({
+        id: g.id, marathonGoal: g.pace_profile?.marathonGoal ?? null,
+      }));
+      return groupSources;
+    };
+    const skipped: Array<{ athleteId: string; athleteName: string; status: 'skipped'; skipped: typeof NOT_IN_PACE_GROUP }> = [];
+    let eligible = found;
+    if (clubWeek) {
+      let sources: PaceGroupSource[];
+      try {
+        sources = await loadGroupSources();
+      } catch {
+        return apiError(500, 'Failed to read pace groups');
+      }
+      eligible = found.filter((a) => clubPaceGroupOf(sources, a.group_id) !== null);
+      for (const a of found) {
+        if (!eligible.includes(a)) skipped.push({ athleteId: a.id, athleteName: a.name, status: 'skipped', skipped: NOT_IN_PACE_GROUP });
+      }
+    }
+
     // `byAthleteGroup`: the caller names the plan and the people, and each person
     // gets their OWN pack's copy of it from the saved plan — the rule the athlete's
     // own push (my-watch) already follows. The history screen's re-push used to send
@@ -145,15 +182,12 @@ export async function POST(req: NextRequest) {
       : null;
     let packOf: ((groupId: string | null | undefined) => PaceGroupKey) | null = null;
     if (grouped) {
-      const { data: groups } = await supabase.from('groups').select('id, pace_profile').eq('coach_id', COACH_ID);
-      const sources = (groups || []).map((g: { id: string; pace_profile: { marathonGoal?: number | null } | null }) => ({
-        id: g.id, marathonGoal: g.pace_profile?.marathonGoal ?? null,
-      }));
+      const sources = await loadGroupSources().catch(() => [] as PaceGroupSource[]);
       packOf = (groupId) => paceGroupKeyFor(sources, groupId);
     }
     const tasks = jobs.flatMap((b) => {
       const sent = withGroupPaces(normalizeWorkoutParts({ workouts: b.workouts }).workouts, storedPlan);
-      return found.filter((a) => b.athleteIds.includes(a.id)).map((athlete) => {
+      return eligible.filter((a) => b.athleteIds.includes(a.id)).map((athlete) => {
         const own = grouped && packOf ? grouped[packOf(athlete.group_id)]?.workouts : null;
         const plannedWorkouts = own?.length
           ? withGroupPaces(normalizeWorkoutParts({ workouts: own }).workouts, storedPlan)
@@ -304,7 +338,21 @@ export async function POST(req: NextRequest) {
     // A phone that sleeps drops the connection; the delivery must not go with it.
     if (wholeRequest) after(work.then(() => undefined, () => undefined));
 
-    return NextResponse.json({ results: await work });
+    // After a club push, take this week's club workouts off the watch of anyone not in
+    // pace group 1–3 who still has them from an earlier send (lib/plans/club-week-cleanup):
+    // serial, capped, idempotent. Kept alive past the response like the delivery itself,
+    // and never a reason for the send to fail.
+    if (clubWeek) {
+      const cleanup = work
+        .then(() => cleanClubWeekStrays(supabase, {
+          dryRun: false, week: weekStartDate, source: 'push', maxDeletes: 20,
+          actor: { athleteId: auth.user.athleteId ?? null, name: auth.user.name || '' },
+        }))
+        .then(() => undefined, (e) => { console.warn('[push-workouts] club cleanup failed', e instanceof Error ? e.message : e); });
+      try { after(cleanup); } catch { /* outside a request scope (scripts, tests): it runs on its own */ }
+    }
+
+    return NextResponse.json({ results: [...(await work), ...skipped] });
   } catch (error: any) {
     console.error('Push workouts error:', error);
     return NextResponse.json(

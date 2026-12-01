@@ -89,3 +89,27 @@ export function paceGroupKeyFor(
   if (!groupId) return 'group2';
   return paceGroupMap(groups)[groupId] || 'group2';
 }
+
+/**
+ * The owner's rule (Ofer, 2026-12-01): ONLY runners in pace group 1, 2 or 3 receive the
+ * club week. So for a CLUB week there is no `group2` default: an athlete with no group
+ * (an academy-only trainee, someone not placed yet), in a group the caller didn't load,
+ * or in a group past the third gets `null` — they are skipped, never guessed into the
+ * middle pack. `paceGroupKeyFor` keeps its default for the readers that only need a
+ * lane to draw or grade against; anything that SENDS the club week uses this.
+ *
+ * The planner (plan/new pushToAthletes), the Saturday screen's batches
+ * (lib/week-setup/watch-batches) and the send route (api/garmin/push-workouts) all
+ * read it, so the three can't disagree about who gets the week.
+ */
+export function clubPaceGroupOf(
+  groups: PaceGroupSource[],
+  groupId: string | null | undefined,
+): PaceGroupKey | null {
+  if (!groupId) return null;
+  const i = sortByPaceGroup(groups).findIndex((g) => g.id === groupId);
+  return i === 0 ? 'group1' : i === 1 ? 'group2' : i === 2 ? 'group3' : null;
+}
+
+/** Why a club-week send left an athlete out — the `skipped` value in push-workouts' results. */
+export const NOT_IN_PACE_GROUP = 'not-in-pace-group' as const;

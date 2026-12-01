@@ -77,7 +77,8 @@ describe('which pace variant is mine', () => {
 
   it('is the only copy of the rule — the planner reads it too', () => {
     const planner = read('app/(app)/dashboard/plan/new/page.tsx');
-    expect(planner).toMatch(/paceGroupMap\(groups\)/);
+    // clubPaceGroupOf since 2026-12-01: the same ordering, with no group2 default.
+    expect(planner).toMatch(/clubPaceGroupOf\(groups, a\.group_id\)/);
     // The group list the coach reads is labelled off this same ordering, so it
     // reads the shared sort too rather than repeating the comparator.
     expect(planner).toMatch(/sortByPaceGroup\(groups\)/);

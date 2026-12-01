@@ -608,6 +608,19 @@ athlete taken from the run row, 404 for a stranger, 503 while 221 is unapplied;
 also grade the plan slot the run was **matched** to (`pickPlanned`), so a session run a
 day or two early is graded on its own day; the matcher allows early-by-2 (late stays ≤1).
 
+Recorded change, **2026-12-01** (owner rule): **only runners in pace group 1, 2 or 3 receive
+the club week.** `clubPaceGroupOf` (`lib/plans/pace-group.ts`) has no `group2` default — no
+group, a fourth group or an unknown one is `null` — and every club-week sender reads it: the
+planner's `pushToAthletes`, `watch-batches`, and `POST /api/garmin/push-workouts`, which drops
+them from a club plan and answers `skipped: 'not-in-pace-group'` (fails closed if the groups
+can't be read). A trainee's personal week is untouched. Exposure: one new read,
+`POST /api/admin/club-week/cleanup` (contract `docs/contracts/club-week-pace-groups.md`), lists
+members by name with their scheduled club sessions and, with `dryRun: false`, deletes those
+Garmin workouts — so it is **admin-only** (`requireStaffCaller`, then `isSuperUser || admin`),
+like `/api/admin/notifications`; a coach gets 403. `dryRun` must be explicit. Audit in
+`app_settings.club_week_cleanup_audit`. The same cleanup runs after every club send, for that
+week, capped at 20 Garmin deletes.
+
 ## The AI parser — the accuracy-critical path
 
 `src/lib/ai/parser.ts` + `prompt.ts`. Two tiers:

@@ -50,7 +50,7 @@ import { DayByDayReview } from '@/components/DayByDayReview';
 import { ParsedWorkout, ParsedWeeklyPlan, GroupedWeeklyPlans, WorkoutStep } from '@/lib/ai/types';
 import { splitIntoGroups, mergeGroupsToUnified, applyUnifiedEditsToGroups } from '@/lib/ai/splitGroups';
 import { undoAutoFixes } from '@/lib/plans/auto-fix';
-import { paceGroupMap, sortByPaceGroup } from '@/lib/plans/pace-group';
+import { clubPaceGroupOf, sortByPaceGroup } from '@/lib/plans/pace-group';
 import {
   planDaysOf,
   selectedDayCountOf,
@@ -328,12 +328,15 @@ export default function WeeklyPlannerPage() {
   }, [activeAthletes, athleteSearch]);
 
   // The club as the picker draws it: pack 1..3 fastest first, the same order as the labels.
+  // Anyone not in pace group 1–3 is drawn as `outOfPack` — shown, unchecked, never sent
+  // the club week (2026-12-01) — instead of being folded into pack 2.
   const roster = useMemo<RosterPerson[]>(() => {
     const order = sortByPaceGroup(groups).map((g) => g.id);
     return activeAthletes.map((a) => {
       const i = a.group_id ? order.indexOf(a.group_id) : -1;
-      return { id: a.id, name: a.name, pack: (i < 0 ? 1 : Math.min(i, 2)) as 0 | 1 | 2, hasWatch: !!a.hasGarmin };
-    }).sort((x, y) => x.pack - y.pack || x.name.localeCompare(y.name));
+      const outOfPack = clubPaceGroupOf(groups, a.group_id) === null;
+      return { id: a.id, name: a.name, pack: (outOfPack ? 1 : i) as 0 | 1 | 2, hasWatch: !!a.hasGarmin, ...(outOfPack ? { outOfPack } : {}) };
+    }).sort((x, y) => Number(!!x.outOfPack) - Number(!!y.outOfPack) || x.pack - y.pack || x.name.localeCompare(y.name));
   }, [activeAthletes, groups]);
   const pickedIds = useMemo(() => recipientIds(roster, recipients), [roster, recipients]);
   const pushTargetCount = pickedIds.length;
@@ -1179,9 +1182,12 @@ export default function WeeklyPlannerPage() {
     if (!plans || !savedPlanId) return [];
     // "לעדכן בשעונים" sends only the changed days; every other send, the picker's.
     const days = daysOverride !== undefined ? daysOverride : pushDays;
-    const groupLevelMap = paceGroupMap(groups) as Record<string, keyof GroupedWeeklyPlans>;
-    const planFor = (a: Athlete) =>
-      plans[(a.group_id ? groupLevelMap[a.group_id] : undefined) || 'group2'];
+    // ONLY pace groups 1–3 receive the club week (Ofer, 2026-12-01). No `group2` default
+    // any more: an academy-only trainee or an unplaced member is left out here, and the
+    // send route drops them too (api/garmin/push-workouts) — same resolver, one rule.
+    const paceOf = (a: Athlete) => clubPaceGroupOf(groups, a.group_id);
+    const inPack = athletes.filter((a) => paceOf(a) !== null);
+    const planFor = (a: Athlete) => plans[paceOf(a) as keyof GroupedWeeklyPlans];
 
     const results: PushResultItem[] = [];
     const jobs: { workouts: ParsedWorkout[]; athleteIds: string[] }[] = [];
@@ -1204,7 +1210,7 @@ export default function WeeklyPlannerPage() {
     };
 
     // Their own week, their own request — one athlete each.
-    for (const a of athletes.filter((x) => hasCustomWeek(x.id))) {
+    for (const a of inPack.filter((x) => hasCustomWeek(x.id))) {
       const sessions = selectedSessions(planFor(a).workouts, days) as ParsedWorkout[];
       // Sessions skipped for them (mapped to null) go as removedKeys, so the copy an
       // earlier club-week push put on their watch is taken off it.
@@ -1217,9 +1223,8 @@ export default function WeeklyPlannerPage() {
 
     // Everyone else, grouped so one request carries a whole pace group.
     const batches: Record<string, string[]> = { group1: [], group2: [], group3: [] };
-    for (const a of athletes.filter((x) => !hasCustomWeek(x.id))) {
-      const paceGroup = (a.group_id ? groupLevelMap[a.group_id] : undefined) || 'group2';
-      batches[paceGroup].push(a.id);
+    for (const a of inPack.filter((x) => !hasCustomWeek(x.id))) {
+      batches[paceOf(a) as string].push(a.id);
     }
     for (const [paceGroup, ids] of Object.entries(batches)) {
       if (ids.length === 0) continue;
