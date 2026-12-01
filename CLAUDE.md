@@ -619,7 +619,10 @@ not listed or accepted), meetups (board, detail, group runs), event participants
 lineup, birthdays (post + upcoming lane), photo tags and face names, and the race board/results.
 Still counted, never named: club-update reactions, photo like counts, a capacity spot it takes in a
 real event, the week-story club totals. **It must be removed after the review** (remove script,
-delete the auth user, unset `REVIEWER_LOGIN_EMAIL`). If you add a member-facing list of people,
+delete the auth user, unset `REVIEWER_LOGIN_EMAIL`). **The off switch is deleting the Supabase
+auth user**: `REVIEWER_LOGIN_UNTIL` / unsetting `REVIEWER_LOGIN_EMAIL` close only this route, and
+Supabase's own password grant (`/auth/v1/token?grant_type=password`, public anon key) accepts the
+password until that auth user is deleted. If you add a member-facing list of people,
 filter test accounts (`hiddenTestAccountsFor`) or this account shows up in it.
 
 Recorded change, **2026-11-26** (migration 221): a run is graded on **the pack it was run

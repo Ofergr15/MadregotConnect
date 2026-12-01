@@ -8,12 +8,19 @@
 --   athlete_activities   a99e0000-0000-4000-8000-000000000101 … …110 (their feed items go with them:
 --                        feed_items.activity_id is ON DELETE CASCADE)
 --   weekly_plans         a99e0000-0000-4000-8000-000000000011, …012
---   login_codes          the reviewer address's rows (the sign-in lockout counters)
+--   login_codes          the reviewer address's rows (the sign-in lockout counters), by the
+--                        address you type below — not by the athlete row, whose email is gone
+--                        once the reviewer used in-app deletion (the row is anonymised)
 --   athletes             a99e0000-0000-4000-8000-000000000001. Whatever the reviewer did in the
 --                        app (likes, comments, RSVPs, devices…) goes by the athletes FKs. If one of
 --                        them refuses (no CASCADE), the whole transaction rolls back and the error
 --                        names the table: delete that row by athlete_id, then run this again.
 --   groups               a99e0000-0000-4000-8000-000000000002, only if nobody else is in it.
+--
+-- BEFORE YOU RUN IT: replace REVIEWER-ADDRESS@REPLACE.invalid below (ONE place, in the _reviewer
+--   row) with the SAME address you put in reviewer-account.sql. The guard refuses the placeholder,
+--   a malformed address, a privileged club address, and an address that belongs to an athlete row
+--   other than the reviewer's (so the login_codes delete can never touch a real member's codes).
 --
 -- HOW TO RUN (owner, after OK): Supabase dashboard → production → SQL editor → paste → Run.
 --   One transaction. Safe to run twice (the second run deletes nothing).
@@ -21,7 +28,10 @@
 --   row is anonymised and 'removed'; this still deletes it by id.
 --
 -- THEN, by hand:
---   1. Authentication → Users → delete the reviewer address (this also ends every session).
+--   1. Authentication → Users → delete the reviewer address. THIS is the real off switch: until the
+--      auth user is deleted, its password still works against Supabase's own password grant
+--      (/auth/v1/token?grant_type=password with the public anon key), whatever this script,
+--      REVIEWER_LOGIN_EMAIL or REVIEWER_LOGIN_UNTIL say. Deleting it also ends every session.
 --   2. Vercel → production env: remove REVIEWER_LOGIN_EMAIL (and REVIEWER_LOGIN_UNTIL), redeploy.
 --      GET https://www.madregot.app/api/auth/reviewer → 404.
 --   3. Remove the password from App Store Connect → App Review Information.
@@ -35,12 +45,29 @@
 
 BEGIN;
 
--- The address, read off the row before it goes (the address is not in this repo).
-CREATE TEMP TABLE _reviewer ON COMMIT DROP AS
-  SELECT lower(email) AS email FROM athletes WHERE id = 'a99e0000-0000-4000-8000-000000000001';
+-- The address, typed here (it is not in this repo). Not read off the athlete row: after an in-app
+-- deletion that row is anonymised, and the lockout rows would stay behind under the real address.
+CREATE TEMP TABLE _reviewer (email text NOT NULL) ON COMMIT DROP;
+INSERT INTO _reviewer (email) VALUES (lower(trim('REVIEWER-ADDRESS@REPLACE.invalid')));
 
 DO $$
+DECLARE
+  addr text := (SELECT email FROM _reviewer);
 BEGIN
+  IF addr LIKE '%@replace.invalid' THEN
+    RAISE EXCEPTION 'reviewer-account-remove: replace REVIEWER-ADDRESS@REPLACE.invalid with the reviewer address first';
+  END IF;
+  IF addr !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' THEN
+    RAISE EXCEPTION 'reviewer-account-remove: "%" is not an email address', addr;
+  END IF;
+  -- lib/constants.ts: the super user, the approvers, the protected club address. Never the reviewer.
+  IF addr IN ('grosfeldofer@gmail.com', 'yairgb@gmail.com', 'madregot.club@gmail.com') THEN
+    RAISE EXCEPTION 'reviewer-account-remove: % is a privileged club address', addr;
+  END IF;
+  -- The login_codes delete below is by address: never one a real member signs in with.
+  IF EXISTS (SELECT 1 FROM athletes WHERE lower(email) = addr AND id <> 'a99e0000-0000-4000-8000-000000000001') THEN
+    RAISE EXCEPTION 'reviewer-account-remove: % belongs to another athlete row — refusing', addr;
+  END IF;
   -- Never delete a row that isn't the test account this script is for.
   IF EXISTS (SELECT 1 FROM athletes WHERE id = 'a99e0000-0000-4000-8000-000000000001'
                AND is_test_account IS DISTINCT FROM true AND status IS DISTINCT FROM 'removed') THEN

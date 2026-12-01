@@ -8,7 +8,11 @@
  *   - an address that lib/constants treats as privileged (super user, approver, admin granter,
  *     protected) is never accepted as the reviewer address, even if the env names it;
  *   - the address is compared in constant time; any other address gets the same 401 as a wrong
- *     password, so the form does not confirm which address is the reviewer's;
+ *     password, so the form does not confirm which address is the reviewer's. Timing says nothing
+ *     either: both paths run the same lockout reads, then ONE password step — the Supabase grant
+ *     for the right address, a fixed-cost scrypt against a dummy hash for any other — and every
+ *     answer is held to at least MIN_RESPONSE_MS (reviewerTiming), which covers the grant's
+ *     round-trip;
  *   - the password is NOT in the code, the repo or the env: it is the Supabase Auth password
  *     the owner sets on that one auth user (Dashboard → Authentication → Users). It is checked
  *     with Supabase's own password grant and that throwaway session is revoked at once (admin
@@ -31,7 +35,7 @@
  * Deliberately NOT done: the `mc_device` cookie the email-code route sets. Silent re-auth from
  * that cookie would outlive a password change, which is the owner's kill switch.
  */
-import { createHash, timingSafeEqual } from 'crypto';
+import { createHash, randomBytes, scrypt, timingSafeEqual } from 'crypto';
 import { normaliseEmail } from '@/lib/signup';
 import { canApprove, canGrantAdmin, isProtectedEmail, isSuperUser } from '@/lib/constants';
 
@@ -43,6 +47,30 @@ export const IP_FAIL_WINDOW_MS = 15 * 60_000;
 export const GLOBAL_FAIL_LIMIT = 20;
 export const GLOBAL_FAIL_WINDOW_MS = 60 * 60_000;
 export const MAX_PASSWORD_CHARS = 256;
+
+/**
+ * Every answer of reviewerSignIn takes at least this long, so a wrong address (no Supabase call)
+ * and a wrong password (one password grant, typically 200–800 ms from Vercel) can't be told
+ * apart by the clock. An object so tests can stub the sleep; never an env knob.
+ */
+export const reviewerTiming = {
+  minResponseMs: 1_500,
+  sleep: (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
+};
+
+// A hash no password matches: the wrong-address path pays the same CPU as a real check, then fails.
+const DUMMY_SALT = randomBytes(16);
+const DUMMY_HASH = randomBytes(32);
+
+/** The wrong-address password step: scrypt against a dummy hash. Always 'wrong'. */
+export function fixedCostCheck(password: string): Promise<PasswordCheck> {
+  return new Promise((resolve) => {
+    scrypt(password, DUMMY_SALT, 32, (err, key) => {
+      if (!err) timingSafeEqual(key, DUMMY_HASH);
+      resolve('wrong');
+    });
+  });
+}
 
 export interface ReviewerConfig {
   email: string;
@@ -113,6 +141,10 @@ export interface ReviewerDeps {
   clearFailures(email: string): Promise<void>;
   /** Supabase password grant for the allow-listed address; revokes the session it gets. */
   checkPassword(email: string, password: string): Promise<PasswordCheck>;
+  /** The wrong-address password step (default fixedCostCheck). Never sees the reviewer address. */
+  dummyCheck?(password: string): Promise<PasswordCheck>;
+  /** Holds the answer to the response-time floor (default reviewerTiming.sleep). */
+  sleep?(ms: number): Promise<void>;
   loadRow(email: string): Promise<ReviewerRow | null>;
   mint(row: ReviewerRow): Promise<{ ok: true; body: Record<string, unknown> } | { ok: false; error: string }>;
   audit(line: Record<string, unknown>): void;
@@ -132,6 +164,28 @@ export async function reviewerSignIn(
   deps: ReviewerDeps,
 ): Promise<ReviewerResult> {
   const now = deps.now ?? Date.now;
+  const started = now();
+  const result = await signInSteps(config, input, deps);
+  // The floor: whatever path ran, the caller waits at least minResponseMs from the start.
+  const left = reviewerTiming.minResponseMs - (now() - started);
+  if (left > 0) await (deps.sleep ?? reviewerTiming.sleep)(left);
+  return result;
+}
+
+/**
+ * The one password step both paths take. The right address → the Supabase grant; any other
+ * address → fixedCostCheck (the reviewer address is never sent anywhere for a stranger's guess).
+ */
+export function passwordStep(addressOk: boolean, config: ReviewerConfig, password: string, deps: ReviewerDeps): Promise<PasswordCheck> {
+  return addressOk ? deps.checkPassword(config.email, password) : (deps.dummyCheck ?? fixedCostCheck)(password);
+}
+
+async function signInSteps(
+  config: ReviewerConfig,
+  input: { email: unknown; password: unknown; ip: string },
+  deps: ReviewerDeps,
+): Promise<ReviewerResult> {
+  const now = deps.now ?? Date.now;
   const ip = ipKey(input.ip);
   const email = typeof input.email === 'string' ? input.email : '';
   const password = typeof input.password === 'string' ? input.password : '';
@@ -141,16 +195,19 @@ export async function reviewerSignIn(
     audit('bad-body');
     return { status: 400, body: { error: 'bad-body' } };
   }
-  if (!sameAddress(email, config.email)) {
-    audit('wrong-address');
-    return { ...INVALID };
-  }
+  const addressOk = sameAddress(email, config.email);
 
-  // Lockout before the password is even tried. Unreadable store → closed, not open.
+  // Lockout before the password is even tried. Read on BOTH paths (same queries, same cost), so a
+  // wrong address isn't the fast one. Only the right address can be locked or see the store state.
   const [byIp, all] = await Promise.all([
     deps.countFailures(config.email, new Date(now() - IP_FAIL_WINDOW_MS).toISOString(), ip),
     deps.countFailures(config.email, new Date(now() - GLOBAL_FAIL_WINDOW_MS).toISOString()),
   ]);
+  if (!addressOk) {
+    await passwordStep(false, config, password, deps);
+    audit('wrong-address');
+    return { ...INVALID };
+  }
   if (byIp === null || all === null) {
     audit('store-unavailable');
     return { status: 503, body: { error: 'not-ready' } };
@@ -160,7 +217,7 @@ export async function reviewerSignIn(
     return { status: 429, body: { error: 'locked' } };
   }
 
-  const check = await deps.checkPassword(config.email, password);
+  const check = await passwordStep(true, config, password, deps);
   if (check === 'unavailable') {
     audit('auth-unavailable');
     return { status: 503, body: { error: 'auth-unavailable' } };

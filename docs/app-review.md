@@ -89,10 +89,15 @@ into code, env or this repo.
   per-instance limit of 10 tries per IP per 15 minutes.
 - **Audit.** Every try logs one `[auth/reviewer]` line: outcome, hashed IP, athlete id. The
   password and the address are never logged.
-- **Kill switches**, fastest first: change or delete the auth user's password/user in Supabase
-  (this also ends its sessions); let `REVIEWER_LOGIN_UNTIL` pass; unset `REVIEWER_LOGIN_EMAIL` and
-  redeploy; run `supabase/ops/reviewer-account-remove.sql`. The route sets no `mc_device` cookie,
-  so a password change can't be bypassed by silent re-auth.
+- **The real off switch is deleting the Supabase auth user** (Authentication → Users → delete the
+  reviewer address). That ends every session and the password itself. Nothing else does:
+  `REVIEWER_LOGIN_UNTIL` passing, or unsetting `REVIEWER_LOGIN_EMAIL`, closes **only this route**.
+  The password grant on Supabase (`/auth/v1/token?grant_type=password` with the public anon key)
+  keeps accepting that password until the auth user is deleted (or its password changed), and the
+  session it hands out is a session for the reviewer row. Treat `UNTIL` as a belt, not the switch.
+  Order at the end of the review: delete the auth user, then the remove script, then unset the
+  env. The route sets no `mc_device` cookie, so a deleted user can't come back through silent
+  re-auth.
 - **Residual risk.** The same password also works directly against Supabase's own
   `/auth/v1/token?grant_type=password` with the public anon key. That path skips our lockout and
   is limited only by Supabase's per-IP rate limits. Mitigations: a long random password
@@ -205,7 +210,9 @@ Run `supabase/ops/reviewer-account-remove.sql`. It deletes exactly the fixed ids
 rows, the athletes row (whatever the reviewer did in the app goes with its foreign keys) and the
 group, if it's empty. Then:
 
-1. Supabase → Authentication → Users: delete the reviewer address.
+1. Supabase → Authentication → Users: delete the reviewer address. This is the real off switch:
+   until it's gone, the password still works against Supabase's own password grant, even with the
+   route closed (§1.3).
 2. Vercel: unset `REVIEWER_LOGIN_EMAIL` / `REVIEWER_LOGIN_UNTIL` and redeploy. `GET /api/auth/reviewer`
    should return 404.
 3. Remove the password from App Store Connect.

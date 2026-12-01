@@ -37,8 +37,10 @@
 --      choose (≥ 24 random characters), "Auto Confirm User" on. The password lives only there
 --      and in App Store Connect → App Review Information. Never in a file, the repo or Slack.
 --   b. Vercel → production env: REVIEWER_LOGIN_EMAIL = the address. Optional
---      REVIEWER_LOGIN_UNTIL = an ISO instant (e.g. 2026-12-31T00:00:00Z) after which the door
---      shuts by itself. Redeploy. GET https://www.madregot.app/api/auth/reviewer → 200.
+--      REVIEWER_LOGIN_UNTIL = an ISO instant (e.g. 2026-12-31T00:00:00Z) after which the
+--      route shuts by itself (only the route: the auth user's password still works on Supabase's
+--      own password grant until you delete the user — see HOW TO REMOVE).
+--      Redeploy. GET https://www.madregot.app/api/auth/reviewer → 200.
 --
 -- HOW TO VERIFY (read-only, paste after the run):
 --   SELECT id, name, email, role, status, approved, is_test_account, group_id, extra_roles
@@ -56,8 +58,13 @@
 --   Then sign in as a REAL runner (not staff) and check the account is absent from: the feed,
 --   the weekly km board, champions, club records, the group list, search, the athletes list.
 --
--- HOW TO REMOVE: supabase/ops/reviewer-account-remove.sql (same ids), then delete the auth user
---   (Authentication → Users) and unset REVIEWER_LOGIN_EMAIL. Do it as soon as the review is over.
+-- HOW TO REMOVE: delete the auth user (Authentication → Users), then
+--   supabase/ops/reviewer-account-remove.sql (same ids), then unset REVIEWER_LOGIN_EMAIL. Do it as
+--   soon as the review is over.
+--   THE REAL OFF SWITCH IS DELETING THE SUPABASE AUTH USER. REVIEWER_LOGIN_UNTIL (and unsetting
+--   REVIEWER_LOGIN_EMAIL) closes only /api/auth/reviewer: Supabase's own password grant
+--   (/auth/v1/token?grant_type=password with the public anon key) keeps accepting the password,
+--   and handing out a session for this row, until the auth user is deleted.
 --
 -- The dates follow the day you run it. To roll them forward for a later review, run the remove
 -- script and then this one again.

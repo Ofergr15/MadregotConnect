@@ -5,8 +5,10 @@ import {
   GLOBAL_FAIL_LIMIT,
   IP_FAIL_LIMIT,
   REVIEWER_FAIL_PREFIX,
+  fixedCostCheck,
   ipKey,
   reviewerLoginConfig,
+  reviewerTiming,
   reviewerSignIn,
   rowRefusal,
   sameAddress,
@@ -30,6 +32,8 @@ function fakeDeps(over: Partial<ReviewerDeps> = {}, state: { fails: Fail[]; row:
   const audits: Record<string, unknown>[] = [];
   const minted: ReviewerRow[] = [];
   const checked: string[] = [];
+  const dummies: string[] = [];
+  const slept: number[] = [];
   const deps: ReviewerDeps = {
     async countFailures(email, sinceIso, ip) {
       const since = Date.parse(sinceIso);
@@ -38,13 +42,15 @@ function fakeDeps(over: Partial<ReviewerDeps> = {}, state: { fails: Fail[]; row:
     async recordFailure(email, ip) { state.fails.push({ email, ip, at: state.clock }); },
     async clearFailures(email) { state.fails = state.fails.filter((f) => f.email !== email); },
     async checkPassword(_email, password) { checked.push(password); return password === SECRET ? 'ok' : 'wrong'; },
+    async dummyCheck(password) { dummies.push(password); return 'wrong'; },
+    async sleep(ms) { slept.push(ms); },
     async loadRow() { return state.row; },
     async mint(row) { minted.push(row); return { ok: true, body: { ok: true, athleteId: row.id, session: { access_token: 'at' } } }; },
     audit(line) { audits.push(line); },
     now: () => state.clock,
     ...over,
   };
-  return { deps, audits, minted, checked, state };
+  return { deps, audits, minted, checked, dummies, slept, state };
 }
 
 const CONFIG = { email: ADDRESS };
@@ -178,6 +184,48 @@ describe('reviewer sign-in: the flow', () => {
     expect(audits.every((a) => typeof a.ip === 'string' && !String(a.ip).includes('203.0.113'))).toBe(true);
   });
 
+  it('timing: a wrong address runs the same lockout reads and one fixed-cost password step, never the Supabase grant', async () => {
+    const reads: string[] = [];
+    const { deps, checked, dummies } = fakeDeps();
+    const counting: ReviewerDeps = { ...deps, async countFailures(e, since, ip) { reads.push(ip ? 'ip' : 'all'); return deps.countFailures(e, since, ip); } };
+    await attempt(counting, 'someone@else.example', 'guess-1');
+    expect(reads.sort()).toEqual(['all', 'ip']);
+    expect(dummies).toEqual(['guess-1']);
+    expect(checked).toEqual([]);
+    reads.length = 0;
+    await attempt(counting, ADDRESS, 'guess-2');
+    expect(reads.sort()).toEqual(['all', 'ip']);
+    expect(checked).toEqual(['guess-2']);
+    expect(dummies).toEqual(['guess-1']);
+  });
+
+  it('timing: every answer is held to the same floor — wrong address, wrong password, success', async () => {
+    for (const [email, pw] of [['someone@else.example', 'x'], [ADDRESS, 'nope'], [ADDRESS, SECRET]] as const) {
+      const { deps, slept, state } = fakeDeps();
+      // The clock moves 300 ms while the attempt runs; the sleep makes up the rest.
+      const slow: ReviewerDeps = { ...deps, async countFailures(e, since, ip) { state.clock += 150; return deps.countFailures(e, since, ip); } };
+      await attempt(slow, email, pw);
+      expect(slept, email + pw).toEqual([reviewerTiming.minResponseMs - 300]);
+    }
+    // Already slower than the floor: no extra wait.
+    const { deps, slept, state } = fakeDeps();
+    await attempt({ ...deps, async checkPassword() { state.clock += reviewerTiming.minResponseMs + 1; return 'wrong'; } }, ADDRESS, 'nope');
+    expect(slept).toEqual([]);
+  });
+
+  it('a wrong address stays a plain 401 even when the door is locked or the store is down', async () => {
+    const down = fakeDeps({ async countFailures() { return null; } });
+    expect((await attempt(down.deps, 'someone@else.example', 'x')).status).toBe(401);
+    const locked = fakeDeps({ async countFailures() { return GLOBAL_FAIL_LIMIT; } });
+    expect((await attempt(locked.deps, 'someone@else.example', 'x')).status).toBe(401);
+    expect((await attempt(locked.deps, ADDRESS, 'x')).status).toBe(429);
+  });
+
+  it('the fixed-cost check never accepts a password', async () => {
+    expect(await fixedCostCheck(SECRET)).toBe('wrong');
+    expect(await fixedCostCheck('')).toBe('wrong');
+  });
+
   it('rejects a missing or oversized password without trying it', async () => {
     const { deps, checked } = fakeDeps();
     expect((await attempt(deps, ADDRESS, '')).status).toBe(400);
@@ -260,6 +308,7 @@ describe('POST /api/auth/reviewer', () => {
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'anon';
     process.env.SUPABASE_SERVICE_ROLE_KEY = 'service';
     vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    vi.spyOn(reviewerTiming, 'sleep').mockResolvedValue(undefined);
   });
   afterEach(() => {
     delete process.env.REVIEWER_LOGIN_EMAIL;
@@ -296,12 +345,16 @@ describe('POST /api/auth/reviewer', () => {
   it('wrong address 401, wrong password 401 with a lockout row, right password mints and drops the password session', async () => {
     process.env.REVIEWER_LOGIN_EMAIL = ADDRESS;
     const { POST } = await import('@/app/api/auth/reviewer/route');
+    const sleep = vi.mocked(reviewerTiming.sleep);
     expect((await POST(post({ email: 'x@y.example', password: SECRET }, '192.0.2.10'))).status).toBe(401);
     expect(h.signIns).toEqual([]);
+    expect(sleep).toHaveBeenCalledTimes(1);
 
     expect((await POST(post({ email: ADDRESS, password: 'wrong' }, '192.0.2.10'))).status).toBe(401);
     expect(h.loginCodes).toHaveLength(1);
     expect(h.loginCodes[0]).toMatchObject({ email: ADDRESS, code_hash: `${REVIEWER_FAIL_PREFIX}${ipKey('192.0.2.10')}`, attempts: 5 });
+    // Both 401s went through the same floor (the route has no faster exit for a wrong address).
+    expect(sleep).toHaveBeenCalledTimes(2);
 
     const ok = await POST(post({ email: ADDRESS, password: SECRET }, '192.0.2.10'));
     expect(ok.status).toBe(200);
