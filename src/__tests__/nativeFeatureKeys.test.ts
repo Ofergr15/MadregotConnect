@@ -100,6 +100,7 @@ const NATIVE_KEYS = [
   "native_store_orders",
   "native_strava_signin",
   "native_surveys",
+  "native_update_gate",
   "new_record_sheet",
   "notif_prefs",
   "perf_cache_first",

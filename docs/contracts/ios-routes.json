@@ -863,6 +863,20 @@
           }
         }
       }
+    },
+    "config.get": {
+      "method": "GET", "path": "/api/config",
+      "note": "Public. The native update gate: minAppVersion (dotted digits) blocks older builds with the update screen, softAppVersion shows a dismissible banner, updateUrl is an https App Store / TestFlight link. r17: from the app_settings row native_min_version (no redeploy), field by field over the env (NATIVE_MIN_APP_VERSION). All optional; the app never blocks when this can't be read. Shared with #454 (same entry minus softAppVersion).",
+      "response": {
+        "type": "object", "required": ["supabaseUrl", "supabaseAnonKey"],
+        "properties": {
+          "supabaseUrl": { "type": "string" },
+          "supabaseAnonKey": { "type": "string" },
+          "minAppVersion": { "type": "string" },
+          "softAppVersion": { "type": "string" },
+          "updateUrl": { "type": "string" }
+        }
+      }
     }
   }
 }
