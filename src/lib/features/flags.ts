@@ -244,6 +244,10 @@ export const FEATURES = {
   native_store_orders: { label: 'ניהול הזמנות החנות (אפליקציה)', defaultEnabled: false },
   /** Native MetricKit crash/hang/launch summaries → POST /api/client-metrics, linked to the member. */
   native_metrickit: { label: 'דוחות קריסה ואיטיות מהטלפון (אפליקציה)', defaultEnabled: false },
+  /** r17: native crash / hang / CPU / disk-write / launch diagnostics (MetricKit MXDiagnosticPayload, no third-party SDK)
+   *  → POST /api/client-diagnostics (client_diagnostics, migration 402), staff read GET /api/admin/client-diagnostics.
+   *  Per caller (404 off). Only the athlete id is personal; everything else is allowlisted technical fields. */
+  native_crash_reports: { label: 'דוחות קריסה מהטלפון (אפליקציה)', defaultEnabled: false },
   /** Native comment preview under a feed card (newest 1–2 + "הצגת כל N התגובות"); reads the feed's commentPreview. */
   native_feed_comment_preview: { label: 'תצוגת תגובות בכרטיס בפיד (אפליקציה)', defaultEnabled: false },
   native_mgmt_podium_admin: { label: 'ניהול פודיום (אפליקציה)', defaultEnabled: false },
