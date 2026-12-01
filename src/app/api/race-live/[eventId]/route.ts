@@ -3,7 +3,8 @@ import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isFeatureEnabled } from '@/lib/features/server';
 import { liveBoard, optedOutIds, withoutOptedOut } from '@/lib/race-live/server';
-import { SPECTATOR_CACHE_CONTROL, spectatorBoard } from '@/lib/race-live/spectator';
+import { spectatorBoard } from '@/lib/race-live/spectator';
+import { liveCacheControl, liveWindowOpenForCache } from '@/lib/race-live/cache-headers';
 import { raceBoardGuard } from '@/lib/race-live/load-guard';
 import { clientIp } from '@/lib/academy/intake';
 import { internalErrorBody } from '@/lib/api-error';
@@ -24,22 +25,23 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     // Inside it, spectators (not on the board themselves) read one shared 5 s snapshot (task 218,
     // lib/race-live/spectator.ts); a runner gets their own full board. RACE_LIVE_SPECTATOR_CACHE=0 turns the snapshot off.
     const viewerKey = caller.athleteId ?? `ip:${clientIp(request.headers)}`;
-    let spectator = false;
     const fresh = async () => {
       const fast = process.env.RACE_LIVE_SPECTATOR_CACHE !== '0' ? await spectatorBoard(db, eventId, caller.athleteId) : null;
-      if (fast) { spectator = true; return fast; }
-      return liveBoard(db, eventId, caller.athleteId);
+      return fast ?? liveBoard(db, eventId, caller.athleteId);
     };
     const g = await raceBoardGuard.board(viewerKey, eventId, fresh, () => liveBoard(db, eventId, null));
+    // d0112: no-store inside the race window so the native 30 s refresh never reuses a copy;
+    // max-age=30 outside it (lib/race-live/cache-headers.ts). Same rule for every 200 board.
+    const headers = (b: { active?: boolean; windowEnd?: string | null }) => ({ 'Cache-Control': liveCacheControl(liveWindowOpenForCache(b, Date.now())) });
     if (g.kind === 'fresh') {
-      return NextResponse.json({ enabled: true, ...g.board }, spectator ? { headers: { 'Cache-Control': SPECTATOR_CACHE_CONTROL } } : undefined);
+      return NextResponse.json({ enabled: true, ...g.board }, { headers: headers(g.board) });
     }
     if (g.kind === 'cached') {
       // A cached board predates any opt-out since it was built (task 302): recheck with one narrow read.
       // If even that read fails (the DB is down), the board is served as built — it is at most
       // STALE_ON_ERROR_MAX_MS old and this instance already dropped its caches on the opt-out itself.
       const hidden = await optedOutIds(db, eventId).catch(() => [] as string[]);
-      return NextResponse.json({ enabled: true, ...withoutOptedOut(g.board, hidden, caller.athleteId), degraded: g.reason, snapshotAt: g.snapshotAt });
+      return NextResponse.json({ enabled: true, ...withoutOptedOut(g.board, hidden, caller.athleteId), degraded: g.reason, snapshotAt: g.snapshotAt }, { headers: headers(g.board) });
     }
     if (g.kind === 'limited') return NextResponse.json({ error: 'rate-limited', code: 'rate_limited' }, { status: 429, headers: { 'retry-after': String(g.retryAfterSec) } });
     throw g.error;
