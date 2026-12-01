@@ -23,9 +23,9 @@ import { IOS_CONTRACT, expectIosContract } from './helpers/ios-contract';
 const BASELINE: ContractFile = JSON.parse(readFileSync(join(process.cwd(), 'docs/contracts/ios-routes.baseline.json'), 'utf8'));
 
 describe('iOS contract file', () => {
-  it('covers exactly 50 routes', () => {
-    // main (34) + 16 PWA-gap routes (n0112-pwa-gaps).
-    expect(Object.keys(IOS_CONTRACT.routes)).toHaveLength(50);
+  it('covers exactly 51 routes', () => {
+    // main (34) + 16 PWA-gap routes (n0112-pwa-gaps) + events.detail (d0112 race_day_info).
+    expect(Object.keys(IOS_CONTRACT.routes)).toHaveLength(51);
   });
 
   it.each(Object.entries(IOS_CONTRACT.routes))('%s → the route file exists and exports its method', (_id, route) => {
