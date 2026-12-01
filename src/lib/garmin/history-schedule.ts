@@ -100,6 +100,23 @@ export async function readHistoryCursors(supabase: SupabaseServer): Promise<Hist
   }
 }
 
+/**
+ * Forget one athlete's history walk (their account was deleted). Best effort: a lost race with a
+ * tick that rewrites the JSON only brings back a cursor the walk ignores — the athlete has no
+ * credential and is status 'removed'. Never throws.
+ */
+export async function dropHistoryCursor(supabase: SupabaseServer, athleteId: string): Promise<boolean> {
+  try {
+    const cursors = await readHistoryCursors(supabase);
+    if (!(athleteId in cursors)) return false;
+    delete cursors[athleteId];
+    await writeHistoryCursors(supabase, cursors);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function writeHistoryCursors(supabase: SupabaseServer, cursors: HistoryCursors): Promise<void> {
   const { error } = await supabase
     .from('app_settings')
@@ -146,10 +163,13 @@ export interface ScheduledHistoryResult {
 export async function runScheduledHistoryBackfill(
   supabase: SupabaseServer,
 ): Promise<ScheduledHistoryResult | null> {
+  // A member who left (status 'removed': people/delete, or their own account deletion) is
+  // never walked, even if a credential were somehow left on the row.
   const { data: athletes, error } = await supabase
     .from('athletes')
     .select('id')
-    .not('garmin_auth', 'is', null);
+    .not('garmin_auth', 'is', null)
+    .neq('status', 'removed');
   if (error) throw error;
   const ids = ((athletes || []) as Array<{ id: string }>).map((a) => a.id);
   if (ids.length === 0) return null;
