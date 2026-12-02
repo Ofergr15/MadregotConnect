@@ -3,6 +3,7 @@ import { COACH_ID } from '@/lib/constants';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { testAccountIds } from '@/lib/athletes/test-accounts';
 import { callerVisibility } from '@/lib/athletes/test-caller-scope';
+import { pendingAthleteIds, seesPending } from '@/lib/auth/pending-athletes';
 import { resolveGroup } from '@/lib/utils';
 import { ageBand, hidesPace, type BoardPerson, type RecordFacts } from './board';
 
@@ -43,6 +44,7 @@ export async function readRoster(
   // `viewer` (App Review, 01.12): a test-account caller's roster is only itself + its demo group,
   // so no board, champion list or podium it reads names a real member.
   const testRead = testAccountIds(db);
+  const pendingRead = pendingAthleteIds(db as never);
   const base = 'id, name, avatar_url, group_id, gender, birth_date, default_hidden_fields, groups!group_id(name)';
   let rows: RosterRow[] | null = null;
   const first = await db.from('athletes').select(`${base}, leaderboard_opt_out, squad_compare`)
@@ -60,7 +62,10 @@ export async function readRoster(
   } else if (first.error) throw first.error;
   else rows = first.data as unknown as RosterRow[] | null;
 
-  const all = rows || [];
+  // Unapproved runners (#77) are on no board, champion list or podium but their own (and staff's).
+  const pending = await pendingRead;
+  const all = (rows || []).filter((a) => !pending.has(String(a.id)) || String(a.id) === opts.keepId
+    || (!!opts.viewer && seesPending(opts.viewer, String(a.id))));
   const test = await testRead;
   const scope = opts.viewer && test.size > 0 ? (await callerVisibility(db as never, opts.viewer, test)).scope : null;
   if (scope) rows = all.filter((a) => scope.athleteIds.has(String(a.id)));

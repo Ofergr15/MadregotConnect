@@ -3,6 +3,7 @@ import { unstable_cache } from 'next/cache';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { pendingAthleteIds } from '@/lib/auth/pending-athletes';
 import { isTestCaller } from '@/lib/athletes/test-caller-scope';
 import { testAccountIds } from '@/lib/athletes/test-accounts';
 import { leaderboardOptOutIds } from '@/lib/records/opt-out';
@@ -76,6 +77,7 @@ async function computeLeaderboard() {
   // The test-account ids don't depend on the roster: asked beside it (task 309).
   const testRead = testAccountIds(supabase);
   testRead.catch(() => {});
+  const pendingRead = pendingAthleteIds(supabase);
   const { data: athletesRaw, error: athError } = await supabase
     .from('athletes')
     .select('id, name, group_id, gender, status')
@@ -86,7 +88,9 @@ async function computeLeaderboard() {
   // Test accounts (migration 201) never enter the club ranking. This is computed
   // once and cached for every viewer, so they are dropped for staff too.
   const testIds = await testRead;
-  const athletes = (athletesRaw || []).filter(a => !testIds.has(a.id));
+  // Unapproved runners (#77) aren't on the club board either — cached for every viewer, so for nobody.
+  const pending = await pendingRead;
+  const athletes = (athletesRaw || []).filter(a => !testIds.has(a.id) && !pending.has(a.id));
 
   const athleteIds = (athletes || []).map(a => a.id);
 
