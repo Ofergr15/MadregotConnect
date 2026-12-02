@@ -2,7 +2,7 @@ import type { createServerClient } from '@/lib/supabase/server';
 import { GarminClient } from '@/lib/garmin/client';
 import { COACH_ID } from '@/lib/constants';
 import { israelToday, planWeekStartOf } from '@/lib/utils';
-import { clubPaceGroupOf, type PaceGroupSource } from '@/lib/plans/pace-group';
+import { PACE_GROUPS_UNCLEAR, clubPaceGroupOf, clubPaceGroupsClear, type PaceGroupSource } from '@/lib/plans/pace-group';
 import { readSetting, writeSetting } from '@/lib/week-setup/server';
 
 /**
@@ -15,9 +15,17 @@ import { readSetting, writeSetting } from '@/lib/week-setup/server';
  * this removes what it already put there.
  *
  * What counts: a `workout_deliveries` row of a CLUB plan (`weekly_plans.athlete_id IS NULL`)
- * that has a Garmin workout id, dated today or later (a past day's row is what plan
- * matching reads — `garmin-workout-matches` — and a run done off it must keep its
- * attribution), whose athlete is not in pace group 1–3 right now.
+ * that has a Garmin workout id, dated STRICTLY after today (Israel date — today's session
+ * may be on the wrist right now; a past day's row is what plan matching reads), that was
+ * NOT already matched to a run (`device_confirmed_at`, an `activity_plan_matches` row for
+ * its plan + workout key, or an `athlete_activities` row carrying its Garmin workout id),
+ * whose athlete is not in pace group 1–3 right now.
+ *
+ * - **Refuses when the groups are unclear.** Not exactly three groups, or a goal that
+ *   doesn't read as a time (`clubPaceGroupsClear`): the fastest-first order is a guess,
+ *   so nothing is listed or deleted — `status: 'not-applied'`, `reason: 'pace groups unclear'`.
+ * - **Only the admin route deletes.** `source: 'push'` is dry-run only (enforced here):
+ *   a club send lists what it would clean for the athletes it left out, nothing more.
  *
  * - **Idempotent.** A row is deleted only after Garmin confirmed the delete, or answered
  *   that the workout is already gone (404) — so a second run finds nothing left to do,
@@ -43,6 +51,9 @@ export interface StrayWorkout { deliveryId: string; planId: string; weekStart: s
 export interface StrayAthlete { athleteId: string; name: string; reason: 'no-group' | 'not-in-pace-group'; workouts: StrayWorkout[] }
 
 export interface CleanupOutcome {
+  /** `not-applied`: refused (see `reason`) — nothing listed, nothing deleted. */
+  status: 'applied' | 'not-applied';
+  reason?: typeof PACE_GROUPS_UNCLEAR;
   dryRun: boolean;
   /** Week starts looked at (Sunday, `weekly_plans.week_start_date`). */
   weeks: string[];
@@ -65,55 +76,75 @@ export interface CleanupAuditEntry {
   deferred: number;
 }
 
-/** The strays, without touching anything. `week` = one week start; omitted = this week and later. */
-export async function findClubWeekStrays(supabase: Db, opts: { week?: string | null; athleteIds?: string[] | null } = {}): Promise<{ weeks: string[]; athletes: StrayAthlete[] }> {
+/**
+ * The strays, without touching anything. `week` = one week start; omitted = this week and later.
+ * `athleteIds`: only these athletes — an EMPTY list means nobody (never "everyone").
+ */
+export async function findClubWeekStrays(supabase: Db, opts: { week?: string | null; athleteIds?: string[] | null } = {}): Promise<{
+  status: CleanupOutcome['status']; reason?: CleanupOutcome['reason']; weeks: string[]; athletes: StrayAthlete[];
+}> {
   const today = israelToday();
+  // The groups first: without a clear fastest-first order nothing is judged at all.
+  const { data: groups, error: gErr } = await supabase.from('groups').select('id, pace_profile, created_at').eq('coach_id', COACH_ID);
+  // Fail closed: without the groups every athlete would read as "not in a pace group".
+  if (gErr || !groups) throw new Error(`groups: ${gErr?.message ?? 'no data'}`);
+  // created_at order = /api/groups' order, the tie-break for groups with no readable goal.
+  const sources: PaceGroupSource[] = (groups as Array<{ id: string; pace_profile: { marathonGoal?: string | number | null } | null; created_at?: string | null }>)
+    .slice().sort((a, b) => String(a.created_at ?? '').localeCompare(String(b.created_at ?? '')))
+    .map((g) => ({ id: g.id, marathonGoal: g.pace_profile?.marathonGoal ?? null }));
+  if (!clubPaceGroupsClear(sources)) return { status: 'not-applied', reason: PACE_GROUPS_UNCLEAR, weeks: [], athletes: [] };
+
   let planQuery = supabase.from('weekly_plans').select('id, week_start_date').eq('coach_id', COACH_ID).is('athlete_id', null);
   planQuery = opts.week ? planQuery.eq('week_start_date', opts.week) : planQuery.gte('week_start_date', planWeekStartOf(today));
   const { data: plans, error: planErr } = await planQuery;
   if (planErr) throw new Error(`club plans: ${planErr.message}`);
   const planWeek = new Map(((plans ?? []) as Array<{ id: string; week_start_date: string }>).map((p) => [p.id, String(p.week_start_date).slice(0, 10)]));
   const weeks = [...new Set(planWeek.values())].sort();
-  if (!planWeek.size) return { weeks, athletes: [] };
+  if (!planWeek.size || (opts.athleteIds && !opts.athleteIds.length)) return { status: 'applied', weeks, athletes: [] };
 
   let delQuery = supabase.from('workout_deliveries')
-    .select('id, plan_id, athlete_id, workout_date, workout_key, garmin_workout_id')
+    .select('id, plan_id, athlete_id, workout_date, workout_key, garmin_workout_id, device_confirmed_at')
     .in('plan_id', [...planWeek.keys()])
-    .gte('workout_date', today)
+    .gt('workout_date', today)
     .not('garmin_workout_id', 'is', null);
-  if (opts.athleteIds?.length) delQuery = delQuery.in('athlete_id', opts.athleteIds);
+  if (opts.athleteIds) delQuery = delQuery.in('athlete_id', opts.athleteIds);
   const { data: rows, error: delErr } = await delQuery;
   if (delErr) throw new Error(`deliveries: ${delErr.message}`);
-  const deliveries = ((rows ?? []) as Array<{ id: string; plan_id: string; athlete_id: string; workout_date: string; workout_key: string | null; garmin_workout_id: string | null }>)
-    .filter((r) => !!r.garmin_workout_id);
-  if (!deliveries.length) return { weeks, athletes: [] };
+  type Row = { id: string; plan_id: string; athlete_id: string; workout_date: string; workout_key: string | null; garmin_workout_id: string | null; device_confirmed_at?: string | null };
+  const future = ((rows ?? []) as Row[])
+    .filter((r) => !!r.garmin_workout_id && String(r.workout_date).slice(0, 10) > today && !r.device_confirmed_at);
+  if (!future.length) return { status: 'applied', weeks, athletes: [] };
 
-  const ids = [...new Set(deliveries.map((r) => r.athlete_id))];
-  const [{ data: groups, error: gErr }, { data: people, error: aErr }] = await Promise.all([
-    supabase.from('groups').select('id, pace_profile, created_at').eq('coach_id', COACH_ID),
+  const ids = [...new Set(future.map((r) => r.athlete_id))];
+  const gids = [...new Set(future.map((r) => String(r.garmin_workout_id)))];
+  const [{ data: people, error: aErr }, { data: matches, error: mErr }, { data: runs, error: rErr }] = await Promise.all([
     supabase.from('athletes').select('id, name, group_id').in('id', ids),
+    supabase.from('activity_plan_matches').select('athlete_id, weekly_plan_id, workout_key').in('weekly_plan_id', [...new Set(future.map((r) => r.plan_id))]).in('athlete_id', ids),
+    supabase.from('athlete_activities').select('garmin_workout_id').in('garmin_workout_id', gids),
   ]);
-  // Fail closed: without the groups every athlete would read as "not in a pace group"
-  // and the whole club's week would be deleted off their watches.
-  if (gErr || !groups) throw new Error(`groups: ${gErr?.message ?? 'no data'}`);
   if (aErr) throw new Error(`athletes: ${aErr.message}`);
-  if (!groups.length) return { weeks, athletes: [] };
-  // created_at order = /api/groups' order, the tie-break for groups with no readable goal.
-  const sources: PaceGroupSource[] = (groups as Array<{ id: string; pace_profile: { marathonGoal?: string | number | null } | null; created_at?: string | null }>)
-    .slice().sort((a, b) => String(a.created_at ?? '').localeCompare(String(b.created_at ?? '')))
-    .map((g) => ({ id: g.id, marathonGoal: g.pace_profile?.marathonGoal ?? null }));
+  // Fail closed: if we can't tell whether a delivery was run, we don't touch it.
+  if (mErr) throw new Error(`plan matches: ${mErr.message}`);
+  if (rErr) throw new Error(`activities: ${rErr.message}`);
+  const matchedKey = new Set(((matches ?? []) as Array<{ athlete_id: string; weekly_plan_id: string; workout_key: string }>)
+    .map((m) => `${m.athlete_id}|${m.weekly_plan_id}|${m.workout_key}`));
+  const runGids = new Set(((runs ?? []) as Array<{ garmin_workout_id: string | null }>).map((r) => String(r.garmin_workout_id)));
+  const deliveries = future.filter((r) =>
+    !runGids.has(String(r.garmin_workout_id))
+    && !(r.workout_key && matchedKey.has(`${r.athlete_id}|${r.plan_id}|${r.workout_key}`)));
 
   const byId = new Map(((people ?? []) as Array<{ id: string; name: string | null; group_id: string | null }>).map((a) => [a.id, a]));
   const out: StrayAthlete[] = [];
   for (const id of ids) {
     const a = byId.get(id);
+    const mine = deliveries.filter((r) => r.athlete_id === id);
     // A row whose athlete is gone isn't ours to judge here.
-    if (!a || clubPaceGroupOf(sources, a.group_id)) continue;
+    if (!a || !mine.length || clubPaceGroupOf(sources, a.group_id)) continue;
     out.push({
       athleteId: id,
       name: a.name || '',
       reason: a.group_id ? 'not-in-pace-group' : 'no-group',
-      workouts: deliveries.filter((r) => r.athlete_id === id)
+      workouts: mine
         .sort((x, y) => String(x.workout_date).localeCompare(String(y.workout_date)))
         .map((r) => ({
           deliveryId: r.id, planId: r.plan_id, weekStart: planWeek.get(r.plan_id) || '',
@@ -121,7 +152,7 @@ export async function findClubWeekStrays(supabase: Db, opts: { week?: string | n
         })),
     });
   }
-  return { weeks, athletes: out };
+  return { status: 'applied', weeks, athletes: out };
 }
 
 const isGone = (e: unknown): boolean => {
@@ -143,9 +174,16 @@ export async function cleanClubWeekStrays(supabase: Db, opts: {
   /** For tests. */
   clientFor?: (garminAuth: unknown) => { deleteWorkout: (id: string) => Promise<void> };
 }): Promise<CleanupOutcome> {
-  const { weeks, athletes } = await findClubWeekStrays(supabase, { week: opts.week, athleteIds: opts.athleteIds });
+  // Only the admin route deletes. A club send may ask what it WOULD clean, never more.
+  if (opts.source === 'push' && !opts.dryRun) throw new Error('club-week cleanup: a push may only dry-run');
+  const found = await findClubWeekStrays(supabase, { week: opts.week, athleteIds: opts.athleteIds });
+  if (found.status === 'not-applied') {
+    console.warn('[club-week-cleanup] not-applied:', found.reason);
+    return { status: 'not-applied', reason: found.reason, dryRun: opts.dryRun, weeks: [], athletes: [], removed: 0, failed: [], deferred: 0 };
+  }
+  const { weeks, athletes } = found;
   const total = athletes.reduce((n, a) => n + a.workouts.length, 0);
-  if (opts.dryRun) return { dryRun: true, weeks, athletes, removed: 0, failed: [], deferred: 0 };
+  if (opts.dryRun) return { status: 'applied', dryRun: true, weeks, athletes, removed: 0, failed: [], deferred: 0 };
 
   const maxDeletes = opts.maxDeletes ?? 40;
   const gapMs = opts.gapMs ?? 400;
@@ -187,7 +225,7 @@ export async function cleanClubWeekStrays(supabase: Db, opts: {
   const noAuth = failed.filter((f) => f.error === 'No Garmin auth token').length;
   const deferred = Math.max(0, total - attempted - noAuth);
 
-  const outcome: CleanupOutcome = { dryRun: false, weeks, athletes, removed, failed, deferred };
+  const outcome: CleanupOutcome = { status: 'applied', dryRun: false, weeks, athletes, removed, failed, deferred };
   if (opts.source === 'admin' || removed || failed.length) {
     console.log('[club-week-cleanup]', JSON.stringify({ source: opts.source ?? 'cron', weeks, athletes: athletes.length, removed, failed: failed.length, deferred }));
     await appendAudit(supabase, {

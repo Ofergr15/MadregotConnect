@@ -610,7 +610,9 @@ day or two early is graded on its own day; the matcher allows early-by-2 (late s
 
 Recorded change, **2026-12-01** (owner rule): **only runners in pace group 1, 2 or 3 receive
 the club week.** `clubPaceGroupOf` (`lib/plans/pace-group.ts`) has no `group2` default — no
-group, a fourth group or an unknown one is `null` — and every club-week sender reads it: the
+group or an unknown one is `null`, but ONLY while the club has exactly 3 groups with readable,
+distinct goals (`clubPaceGroupsClear`); otherwise it answers the old mapping and nobody is
+dropped — and every club-week sender reads it: the
 planner's `pushToAthletes`, `watch-batches`, and `POST /api/garmin/push-workouts`, which drops
 them from a club plan and answers `skipped: 'not-in-pace-group'` (fails closed if the groups
 can't be read). A trainee's personal week is untouched. Exposure: one new read,
@@ -618,8 +620,10 @@ can't be read). A trainee's personal week is untouched. Exposure: one new read,
 members by name with their scheduled club sessions and, with `dryRun: false`, deletes those
 Garmin workouts — so it is **admin-only** (`requireStaffCaller`, then `isSuperUser || admin`),
 like `/api/admin/notifications`; a coach gets 403. `dryRun` must be explicit. Audit in
-`app_settings.club_week_cleanup_audit`. The same cleanup runs after every club send, for that
-week, capped at 20 Garmin deletes.
+`app_settings.club_week_cleanup_audit`. **The send never deletes**: after a club send it only
+dry-runs the cleanup for the athletes that send left out (`cleanup.wouldClean` in the response);
+`source: 'push'` with `dryRun: false` throws. Strays = strictly future (Israel date), never-run
+deliveries; with unclear groups the cleanup answers `status: 'not-applied'`.
 
 ## The AI parser — the accuracy-critical path
 

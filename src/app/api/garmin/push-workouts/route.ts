@@ -141,9 +141,12 @@ export async function POST(req: NextRequest) {
     }
     // ONLY runners in pace group 1, 2 or 3 receive the club week (Ofer, 2026-12-01) —
     // the planner's resolver (lib/plans/pace-group clubPaceGroupOf), not a second one.
-    // An academy-only trainee, an unplaced member, anyone in a fourth group: left out
-    // here whatever the caller sent, and answered as `skipped: 'not-in-pace-group'`.
-    // A personal academy plan (personalFor) is untouched. Fails closed: if the groups
+    // An academy-only trainee, an unplaced member, anyone in a group that isn't loaded:
+    // left out here whatever the caller sent, and answered as `skipped: 'not-in-pace-group'`.
+    // Only while the club has exactly 3 groups with readable, distinct goals
+    // (clubPaceGroupsClear): otherwise the resolver answers the old mapping, group2 default
+    // included, and nobody is dropped. A personal academy plan (personalFor) is untouched.
+    // Fails closed: if the groups
     // can't be read the club week isn't sent, rather than sent to people it shouldn't be.
     let groupSources: PaceGroupSource[] | null = null;
     const loadGroupSources = async (): Promise<PaceGroupSource[]> => {
@@ -338,21 +341,28 @@ export async function POST(req: NextRequest) {
     // A phone that sleeps drops the connection; the delivery must not go with it.
     if (wholeRequest) after(work.then(() => undefined, () => undefined));
 
-    // After a club push, take this week's club workouts off the watch of anyone not in
-    // pace group 1–3 who still has them from an earlier send (lib/plans/club-week-cleanup):
-    // serial, capped, idempotent. Kept alive past the response like the delivery itself,
-    // and never a reason for the send to fail.
-    if (clubWeek) {
-      const cleanup = work
-        .then(() => cleanClubWeekStrays(supabase, {
-          dryRun: false, week: weekStartDate, source: 'push', maxDeletes: 20,
-          actor: { athleteId: auth.user.athleteId ?? null, name: auth.user.name || '' },
-        }))
-        .then(() => undefined, (e) => { console.warn('[push-workouts] club cleanup failed', e instanceof Error ? e.message : e); });
-      try { after(cleanup); } catch { /* outside a request scope (scripts, tests): it runs on its own */ }
+    // After a club push: what the cleanup WOULD take off the watches of the runners THIS
+    // push left out (skipped not-in-pace-group) — a dry run, read-only, never a delete. The
+    // send never deletes anything across the club on its own; an admin runs the real
+    // cleanup (POST /api/admin/club-week/cleanup { dryRun: false }). Never fails the send.
+    let cleanup: { dryRun: true; status: string; reason?: string; wouldClean: Array<{ athleteId: string; workouts: number }> } | { dryRun: true; error: string } | undefined;
+    if (clubWeek && skipped.length) {
+      try {
+        const out = await cleanClubWeekStrays(supabase, {
+          dryRun: true, week: weekStartDate, source: 'push', athleteIds: skipped.map((s) => s.athleteId),
+        });
+        cleanup = {
+          dryRun: true, status: out.status, ...(out.reason ? { reason: out.reason } : {}),
+          wouldClean: out.athletes.map((a) => ({ athleteId: a.athleteId, workouts: a.workouts.length })),
+        };
+        if (cleanup.wouldClean.length) console.log('[push-workouts] club cleanup dry run', JSON.stringify({ week: weekStartDate, wouldClean: cleanup.wouldClean }));
+      } catch (e) {
+        console.warn('[push-workouts] club cleanup dry run failed', e instanceof Error ? e.message : e);
+        cleanup = { dryRun: true, error: 'cleanup dry run failed' };
+      }
     }
 
-    return NextResponse.json({ results: [...(await work), ...skipped] });
+    return NextResponse.json({ results: [...(await work), ...skipped], ...(cleanup ? { cleanup } : {}) });
   } catch (error: any) {
     console.error('Push workouts error:', error);
     return NextResponse.json(
