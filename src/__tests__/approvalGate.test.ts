@@ -21,10 +21,18 @@ import { computeSilencedAthleteIds } from '@/lib/push';
  */
 
 describe('membershipFor — which of the four states an account is in', () => {
-  it('is active for an active row, whatever approved says', () => {
+  it('is active for an active, approved row', () => {
     expect(membershipFor({ status: 'active', approved: true })).toBe('active');
-    // status wins: an active member with a stale approved flag is inside already.
-    expect(membershipFor({ status: 'active', approved: false })).toBe('active');
+  });
+
+  it('is pending for approved=false even when status is active (owner rule 2026-12-02)', () => {
+    expect(membershipFor({ status: 'active', approved: false })).toBe('pending');
+  });
+
+  it('never makes staff pending; only revoked access blocks them', () => {
+    expect(membershipFor({ status: 'active', approved: false }, true)).toBe('active');
+    expect(membershipFor({ status: 'invited', approved: false }, true)).toBe('active');
+    expect(membershipFor({ status: 'inactive', approved: false }, true)).toBe('inactive');
   });
 
   it('is pending — not inactive — for somebody who has never been approved', () => {
@@ -63,16 +71,16 @@ describe('blockedFromApp — who the server turns away, which is NARROWER than t
   it('turns away an account that was never approved', () => {
     // The hole: a stranger's Strava sign-in mints a real session on an
     // approved: false row, and every route served it club content.
-    expect(of('invited', false)).toBe('pending-approval');
+    expect(of('invited', false)).toBe('pending_approval');
   });
 
   it('turns away revoked access', () => {
     expect(of('inactive', true)).toBe('account-inactive');
   });
 
-  it('lets an active member through, whatever approved says', () => {
+  it('lets an active approved member through, and turns away active-but-unapproved', () => {
     expect(of('active', true)).toBeNull();
-    expect(of('active', false)).toBeNull();
+    expect(of('active', false)).toBe('pending_approval');
   });
 
   it('does NOT turn away a row that is neither refused nor revoked', () => {
