@@ -6,6 +6,7 @@ import { FEATURES } from '@/lib/features/flags';
  * The native source lives in a private repo, so the list is copied here: when the app gains a key, add it
  * here AND to FEATURES. A key the server doesn't know is never returned by /api/features/me, so the app
  * silently keeps it off — that is how the stage-1 comment preview would have shipped dark (28.11).
+ * 02.12: + native_academy_action_cards / _home_today / _move_in_band and native_celebrations (night set F branches).
  */
 const NATIVE_KEYS = [
   "academy_chat_send",
@@ -31,9 +32,13 @@ const NATIVE_KEYS = [
   "feed_banner",
   "gateway_v4",
   "mgmt_home_v3",
+  "native_academy_action_cards",
+  "native_academy_home_today",
+  "native_academy_move_in_band",
   "native_apple_signin",
   "native_benefits",
   "native_bug_report",
+  "native_celebrations",
   "native_chat_group_edit",
   "native_chat_mute",
   "native_chat_photos",
