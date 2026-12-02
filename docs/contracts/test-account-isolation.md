@@ -93,6 +93,7 @@ carries no real member and a real member's still does.
 | Group list `GET /api/groups` | the demo group only | reviewerVisibility › GET /api/groups |
 | Group chat `GET /api/group-chat` | the demo group's chat only, even if moved into a real group | › group-chat |
 | Meetups board / detail + chat / group runs | real hosts' runs don't exist; real joins/requests/invites/messages dropped | pins |
+| Meetup WhatsApp link `runs/meetups/[id]/wa`, join `POST runs/meetups/requests` | a real host's run doesn't exist (404), so no real member's number and no join push to a real host; `to=` a real member → 403 (2026-12-02) | › runs/meetups/[id]/wa; › POST runs/meetups/requests |
 | Event participants | demo group only | › registrations |
 | Practice lineup | demo group only | › lineup |
 | Birthdays lane `club/upcoming` | empty | › club/upcoming |

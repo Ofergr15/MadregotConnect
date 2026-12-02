@@ -18,23 +18,27 @@
 --   groups               a99e0000-0000-4000-8000-000000000002, only if nobody else is in it.
 --
 -- BEFORE YOU RUN IT: replace REVIEWER-ADDRESS@REPLACE.invalid below (ONE place, in the _reviewer
---   row) with the SAME address you put in reviewer-account.sql. The guard refuses the placeholder,
---   a malformed address, a privileged club address, and an address that belongs to an athlete row
---   other than the reviewer's (so the login_codes delete can never touch a real member's codes).
+--   row) with the SAME address you put in reviewer-account.sql. The guards are the create
+--   script's: they refuse the placeholder, a malformed address, a privileged club address, a
+--   database without migration 201, an address that belongs to an athlete row other than the
+--   reviewer's (so the login_codes delete can never touch a real member's codes), an address that
+--   isn't the reviewer row's own (unless that row was anonymised), and a row that isn't a test
+--   account.
 --
 -- HOW TO RUN (owner, after OK): Supabase dashboard → production → SQL editor → paste → Run.
 --   One transaction. Safe to run twice (the second run deletes nothing).
 --   If the reviewer already deleted the account in the app (Settings → Account → Delete), the
 --   row is anonymised and 'removed'; this still deletes it by id.
 --
--- THEN, by hand:
---   1. Authentication → Users → delete the reviewer address. THIS is the real off switch: until the
---      auth user is deleted, its password still works against Supabase's own password grant
---      (/auth/v1/token?grant_type=password with the public anon key), whatever this script,
---      REVIEWER_LOGIN_EMAIL or REVIEWER_LOGIN_UNTIL say. Deleting it also ends every session.
---   2. Vercel → production env: remove REVIEWER_LOGIN_EMAIL (and REVIEWER_LOGIN_UNTIL), redeploy.
---      GET https://www.madregot.app/api/auth/reviewer → 404.
---   3. Remove the password from App Store Connect → App Review Information.
+-- BEFORE this script, by hand:
+--   Authentication → Users → delete the reviewer address. THIS is the real off switch: until the
+--   auth user is deleted, its password still works against Supabase's own password grant
+--   (/auth/v1/token?grant_type=password with the public anon key), whatever this script,
+--   REVIEWER_LOGIN_EMAIL or REVIEWER_LOGIN_UNTIL say. Deleting it also ends every session.
+-- AFTER it, by hand:
+--   1. Vercel → production env: remove REVIEWER_LOGIN_EMAIL (and REVIEWER_LOGIN_UNTIL), redeploy.
+--      GET https://www.madregot.app/api/auth/reviewer → 404. That closes only the route.
+--   2. Remove the password from App Store Connect → App Review Information.
 --
 -- VERIFY (read-only):
 --   SELECT count(*) FROM athletes WHERE id = 'a99e0000-0000-4000-8000-000000000001';          → 0
@@ -64,13 +68,25 @@ BEGIN
   IF addr IN ('grosfeldofer@gmail.com', 'yairgb@gmail.com', 'madregot.club@gmail.com') THEN
     RAISE EXCEPTION 'reviewer-account-remove: % is a privileged club address', addr;
   END IF;
+  -- Same as reviewer-account.sql: without migration 201 there is no is_test_account to check below.
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                  WHERE table_schema = 'public' AND table_name = 'athletes' AND column_name = 'is_test_account') THEN
+    RAISE EXCEPTION 'reviewer-account-remove: migration 201 (athletes.is_test_account) is not applied — refusing';
+  END IF;
   -- The login_codes delete below is by address: never one a real member signs in with.
   IF EXISTS (SELECT 1 FROM athletes WHERE lower(email) = addr AND id <> 'a99e0000-0000-4000-8000-000000000001') THEN
     RAISE EXCEPTION 'reviewer-account-remove: % belongs to another athlete row — refusing', addr;
   END IF;
-  -- Never delete a row that isn't the test account this script is for.
+  -- A typo would leave the real address's lockout rows behind: while the row still carries an
+  -- address (not anonymised by an in-app deletion, 'deleted+<id>@invalid'), it must be this one.
   IF EXISTS (SELECT 1 FROM athletes WHERE id = 'a99e0000-0000-4000-8000-000000000001'
-               AND is_test_account IS DISTINCT FROM true AND status IS DISTINCT FROM 'removed') THEN
+               AND lower(email) <> addr AND lower(email) NOT LIKE 'deleted+%@invalid') THEN
+    RAISE EXCEPTION 'reviewer-account-remove: the reviewer row has a different address than % — type the one it was created with', addr;
+  END IF;
+  -- Never delete a row that isn't the test account this script is for. An in-app deletion keeps
+  -- is_test_account (anonymise_athlete, migration 193, doesn't touch it), so there is no exception.
+  IF EXISTS (SELECT 1 FROM athletes WHERE id = 'a99e0000-0000-4000-8000-000000000001'
+               AND is_test_account IS DISTINCT FROM true) THEN
     RAISE EXCEPTION 'reviewer-account-remove: a99e0000-…0001 is not a test account — refusing';
   END IF;
 END $$;

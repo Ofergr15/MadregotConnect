@@ -7,6 +7,7 @@ import { israelToday } from '@/lib/utils';
 import { isUpcomingMeetup } from '@/lib/runs/meetups';
 import { rosterFull, factsFor, visibleTo, type MeetupRow, type RequestRow } from '@/lib/runs/meetups-server';
 import { decideJoin, nextFromWaitlist, parseVisibility } from '@/lib/runs/together';
+import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 
 export const dynamic = 'force-dynamic';
 
@@ -56,6 +57,12 @@ export async function POST(request: Request) {
     const db = createServerClient();
     const { meetup, reqs, invites } = await loadRun(db, meetupId);
     if (!meetup) return NextResponse.json({ error: 'No such meetup' }, { status: 404 });
+    // Test accounts (App Review): a test host's run doesn't exist for a real member, and a real
+    // host's run doesn't exist for a test caller — joining would push the real host the
+    // reviewer's name (same rule as GET /api/runs/meetups/[id]). Staff unchanged.
+    if (!(await callerVisibility(db, { athleteId: me, isStaff: auth.user.isStaff })).sees(meetup.host_athlete_id)) {
+      return NextResponse.json({ error: 'No such meetup' }, { status: 404 });
+    }
     const ros = await rosterFull(db);
     const f = factsFor(meetup, reqs, invites, me);
     if (!visibleTo(meetup, f, { id: me, groupId: ros.groupOf.get(me) ?? null }, ros.groupOf.get(meetup.host_athlete_id))) return NextResponse.json({ error: 'No such meetup' }, { status: 404 });

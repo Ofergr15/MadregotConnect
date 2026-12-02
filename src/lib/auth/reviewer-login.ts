@@ -9,8 +9,8 @@
  *     protected) is never accepted as the reviewer address, even if the env names it;
  *   - the address is compared in constant time; any other address gets the same 401 as a wrong
  *     password, so the form does not confirm which address is the reviewer's. Timing says nothing
- *     either: both paths run the same lockout reads, then ONE password step — the Supabase grant
- *     for the right address, a fixed-cost scrypt against a dummy hash for any other — and every
+ *     either: both paths run the same lockout reads, then ONE password step — a fixed-cost scrypt
+ *     against a dummy hash on every path, plus the Supabase grant for the right address — and every
  *     answer is held to at least MIN_RESPONSE_MS (reviewerTiming), which covers the grant's
  *     round-trip;
  *   - the password is NOT in the code, the repo or the env: it is the Supabase Auth password
@@ -173,11 +173,17 @@ export async function reviewerSignIn(
 }
 
 /**
- * The one password step both paths take. The right address → the Supabase grant; any other
- * address → fixedCostCheck (the reviewer address is never sent anywhere for a stranger's guess).
+ * The one password step both paths take. EVERY path pays the same fixed-cost scrypt
+ * (fixedCostCheck); the right address additionally asks the Supabase grant, whose round-trip
+ * the MIN_RESPONSE_MS floor covers. The password itself is never compared here — the only
+ * verdict comes from Supabase — and the reviewer address is never sent anywhere for a
+ * stranger's guess.
  */
-export function passwordStep(addressOk: boolean, config: ReviewerConfig, password: string, deps: ReviewerDeps): Promise<PasswordCheck> {
-  return addressOk ? deps.checkPassword(config.email, password) : (deps.dummyCheck ?? fixedCostCheck)(password);
+export async function passwordStep(addressOk: boolean, config: ReviewerConfig, password: string, deps: ReviewerDeps): Promise<PasswordCheck> {
+  const dummy = (deps.dummyCheck ?? fixedCostCheck)(password);
+  if (!addressOk) return dummy;
+  const [check] = await Promise.all([deps.checkPassword(config.email, password), dummy]);
+  return check;
 }
 
 async function signInSteps(

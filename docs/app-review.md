@@ -220,16 +220,18 @@ Rules that still apply on production:
 
 ### 2.4 Removal after review
 
-Run `supabase/ops/reviewer-account-remove.sql`. It deletes exactly the fixed ids, the lockout
-rows, the athletes row (whatever the reviewer did in the app goes with its foreign keys) and the
-group, if it's empty. Then:
+In this order:
 
-1. Supabase → Authentication → Users: delete the reviewer address. This is the real off switch:
+1. Supabase → Authentication → Users: delete the reviewer address. **This is the real off switch**:
    until it's gone, the password still works against Supabase's own password grant, even with the
-   route closed (§1.3).
-2. Vercel: unset `REVIEWER_LOGIN_EMAIL` / `REVIEWER_LOGIN_UNTIL` and redeploy. `GET /api/auth/reviewer`
-   should return 404.
-3. Remove the password from App Store Connect.
+   route closed (§1.3); deleting it also ends every session it has.
+2. Run `supabase/ops/reviewer-account-remove.sql` (the same address at the top). It deletes
+   exactly the fixed ids, the lockout rows (`login_codes`, by the address), the athletes row
+   (whatever the reviewer did in the app goes with its foreign keys) and the group, if it's empty.
+   One transaction; it refuses a row that isn't a test account; running it twice deletes nothing.
+3. Vercel: unset `REVIEWER_LOGIN_EMAIL` / `REVIEWER_LOGIN_UNTIL` and redeploy. `GET /api/auth/reviewer`
+   should return 404. This closes only the route.
+4. Remove the password from App Store Connect.
 
 If the reviewer deleted the account from the app (§6), the row is anonymised and `removed`. The
 script still deletes it by id.
@@ -555,7 +557,7 @@ back with option 3. If it's before, take option 1.
 - [ ] Native: widen `NSCameraUsageDescription` (§5).
 - [ ] Check that the privacy policy covers PostHog on the website (§4).
 - [ ] Leave `NATIVE_MIN_APP_VERSION` unset during review (#454).
-- [ ] After approval: `reviewer-account-remove.sql`, delete the auth user, unset the env (§2.4).
+- [ ] After approval: delete the auth user (the real off switch), then `reviewer-account-remove.sql`, then unset the env (§2.4).
 
 ## TODO: not verified from here
 

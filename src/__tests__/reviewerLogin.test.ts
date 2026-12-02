@@ -184,7 +184,7 @@ describe('reviewer sign-in: the flow', () => {
     expect(audits.every((a) => typeof a.ip === 'string' && !String(a.ip).includes('203.0.113'))).toBe(true);
   });
 
-  it('timing: a wrong address runs the same lockout reads and one fixed-cost password step, never the Supabase grant', async () => {
+  it('timing: both paths run the same lockout reads and the same fixed-cost scrypt; only the right address asks the Supabase grant', async () => {
     const reads: string[] = [];
     const { deps, checked, dummies } = fakeDeps();
     const counting: ReviewerDeps = { ...deps, async countFailures(e, since, ip) { reads.push(ip ? 'ip' : 'all'); return deps.countFailures(e, since, ip); } };
@@ -196,7 +196,21 @@ describe('reviewer sign-in: the flow', () => {
     await attempt(counting, ADDRESS, 'guess-2');
     expect(reads.sort()).toEqual(['all', 'ip']);
     expect(checked).toEqual(['guess-2']);
-    expect(dummies).toEqual(['guess-1']);
+    // The wrong-password path pays the dummy scrypt too, so its CPU matches the wrong-address path.
+    expect(dummies).toEqual(['guess-1', 'guess-2']);
+  });
+
+  it('no local password compare: the verdict is the grant\'s alone, the dummy step never decides', async () => {
+    // A dummy that (wrongly) said 'ok' must not open the door, and a grant 'ok' is not vetoed by it.
+    const yes = fakeDeps({ async dummyCheck() { return 'ok'; } });
+    expect((await attempt(yes.deps, 'someone@else.example', SECRET)).status).toBe(401);
+    expect((await attempt(yes.deps, ADDRESS, 'nope')).status).toBe(401);
+    expect((await attempt(yes.deps, ADDRESS, SECRET)).status).toBe(200);
+    // And the lib holds no string compare of a password at all.
+    for (const file of ['src/lib/auth/reviewer-login.ts', 'src/app/api/auth/reviewer/route.ts']) {
+      const code = readFileSync(join(process.cwd(), file), 'utf8').split('\n').filter((l) => !/typeof /.test(l)).join('\n');
+      expect(code, file).not.toMatch(/password\s*[!=]==?|[!=]==?\s*password\b|password\.(localeCompare|startsWith|includes)\(/i);
+    }
   });
 
   it('timing: every answer is held to the same floor — wrong address, wrong password, success', async () => {
@@ -383,5 +397,35 @@ describe('POST /api/auth/reviewer', () => {
     const r = await POST(post({ email: ADDRESS, password: SECRET }, '192.0.2.30'));
     expect(r.status).toBe(403);
     expect(h.minted).toEqual([]);
+  });
+});
+
+describe('the off switch and the remove script (security review of #477)', () => {
+  const read = (p: string) => readFileSync(join(process.cwd(), p), 'utf8');
+
+  it('every doc names deleting the Supabase auth user as the real off switch; UNTIL closes only the route', () => {
+    for (const f of ['CLAUDE.md', 'docs/app-review.md', 'supabase/ops/reviewer-account.sql', 'supabase/ops/reviewer-account-remove.sql']) {
+      const t = read(f).replace(/\s+/g, ' ');
+      expect(t, f).toMatch(/(real )?off switch( is|:)? (is )?delet(e|ing) the (Supabase )?auth user|delete the reviewer address\. THIS is the real off switch/i);
+      expect(t, f).toMatch(/closes? (\*\*)?only (this|the) route|closes only \/api\/auth\/reviewer/i);
+    }
+  });
+
+  it('the remove script: the address typed once at the top, the create script\'s guards, one transaction, idempotent', () => {
+    const sql = read('supabase/ops/reviewer-account-remove.sql');
+    const body = sql.slice(sql.indexOf('BEGIN;'));
+    expect(body.match(/VALUES \(lower\(trim\('[^']*'\)\)\)/g)).toHaveLength(1);
+    expect(body.indexOf('INSERT INTO _reviewer')).toBeLessThan(body.indexOf('DO $$'));
+    // Guards (same as reviewer-account.sql), all before the first DELETE.
+    const guards = body.slice(0, body.indexOf('DELETE FROM'));
+    for (const g of [/LIKE '%@replace\.invalid'/, /!~ '\^\[\^@\\s\]\+@/, /grosfeldofer@gmail\.com/, /column_name = 'is_test_account'/,
+      /lower\(email\) = addr AND id <> 'a99e0000-0000-4000-8000-000000000001'/, /lower\(email\) <> addr/, /is_test_account IS DISTINCT FROM true\)/]) {
+      expect(guards).toMatch(g);
+    }
+    // Lockout rows go by the typed address, never by the (possibly anonymised) row.
+    expect(body).toMatch(/DELETE FROM login_codes WHERE email IN \(SELECT email FROM _reviewer\);/);
+    // Transaction; every delete by fixed id, so a second run deletes nothing.
+    expect(body.trim().endsWith('COMMIT;')).toBe(true);
+    for (const d of body.match(/DELETE FROM [^;]+;/g) || []) expect(d).toMatch(/a99e0000-|_reviewer/);
   });
 });

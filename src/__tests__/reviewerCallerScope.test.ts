@@ -129,6 +129,7 @@ vi.mock('@/lib/prs/club-records-store', async (orig) => ({
   getClubRecords: async () => ({ snapshot: h.snapshot, recomputed: false }),
   readClubRecords: async () => h.snapshot,
 }));
+vi.mock('@/lib/push', async (orig) => ({ ...(await orig<object>()), notifyAthlete: async () => undefined }));
 vi.mock('@/lib/features/server', async (orig) => ({
   ...(await orig<object>()),
   isFeatureEnabled: async () => true,
@@ -396,6 +397,46 @@ describe('a test-account caller sees only itself + its demo group', () => {
     expect(await ids({ athleteId: null, isStaff: true })).toEqual([DANA, ROY].sort());
   });
 
+  // Run-together (meetups): the board and detail already hide a real host's run from the reviewer;
+  // these two take a meetup id directly, so they must apply the same rule.
+  const meetups = () => {
+    const run = (id: string, host: string): Row => ({ id, host_athlete_id: host, visibility: 'club', audience: null, squad_id: null, date: '2099-01-01', start_time: '06:00', status: 'open', location: 'Park gate', capacity: null });
+    h.tables.run_meetups = [run('mt-real', ROY), run('mt-demo', BUDDY)];
+    h.tables.run_meetup_requests = [];
+    h.tables.run_meetup_invites = [];
+    for (const a of h.tables.athletes) a.phone = '0501234567';
+  };
+
+  it('GET /api/runs/meetups/[id]/wa: never a real member\'s WhatsApp number for the reviewer', async () => {
+    meetups();
+    const { GET } = await import('@/app/api/runs/meetups/[id]/wa/route');
+    const wa = (u: Caller, id: string, to: string) => { h.user = u; return GET(req(`/api/runs/meetups/${id}/wa?to=${to}`), { params: Promise.resolve({ id }) }); };
+    const member = await wa(DANA_U, 'mt-real', ROY);
+    expect(member.status).toBe(200);
+    expect((await member.json()).url).toContain('972501234567');
+    // The reviewer: a real host's run doesn't exist, whoever it names.
+    const rev = await wa(REV_U, 'mt-real', ROY);
+    expect(rev.status).toBe(404);
+    expect(JSON.stringify(await rev.json())).not.toMatch(/972|Roy/);
+    // Its demo group's run still opens a chat to the demo buddy.
+    expect((await wa(REV_U, 'mt-demo', BUDDY)).status).toBe(200);
+    // And the other direction: a real member can't reach a test host's run.
+    expect((await wa(DANA_U, 'mt-demo', BUDDY)).status).toBe(404);
+  });
+
+  it('POST /api/runs/meetups/requests: the reviewer can\'t join (and push) a real member\'s run', async () => {
+    meetups();
+    const { POST } = await import('@/app/api/runs/meetups/requests/route');
+    const join = (u: Caller, meetupId: string) => {
+      h.user = u;
+      return POST(new Request('http://x/api/runs/meetups/requests', { method: 'POST', body: JSON.stringify({ meetupId }), headers: { 'content-type': 'application/json' } }));
+    };
+    expect((await join(REV_U, 'mt-real')).status).toBe(404);
+    expect((await join(DANA_U, 'mt-real')).status).toBe(200);
+    expect((await join(REV_U, 'mt-demo')).status).toBe(200);
+    expect((await join(DANA_U, 'mt-demo')).status).toBe(404);
+  });
+
   it('GET /api/photos/tags', async () => {
     const { GET } = await import('@/app/api/photos/tags/route');
     await scoped(() => GET(req(`/api/photos/tags?folderId=${FOLDER}`)), { buddy: true });
@@ -477,6 +518,8 @@ describe('every member-facing route the reviewer can call goes through the gate 
     ['app/api/runs/meetups/route.ts', /callerVisibility\(db, \{ athleteId: viewerId/],
     ['app/api/runs/meetups/[id]/route.ts', /callerVisibility\(db, \{ athleteId: viewerId, isStaff \}, testIds\)/],
     ['app/api/runs/meetups/group-runs/route.ts', /callerVisibility\(db, \{ athleteId: viewerId/],
+    ['app/api/runs/meetups/[id]/wa/route.ts', /callerVisibility\(db, \{ athleteId: me, isStaff: auth\.user\.isStaff \}\)/],
+    ['app/api/runs/meetups/requests/route.ts', /callerVisibility\(db, \{ athleteId: me, isStaff: auth\.user\.isStaff \}\)\)\.sees\(meetup\.host_athlete_id\)/],
     ['app/api/surveys/[id]/route.ts', /callerVisibility\(supabase, caller\)/],
     ['app/api/records/champions/route.ts', /readRoster\(db, today, \{ keepId: caller\.athleteId, viewer: caller \}\)/],
     ['app/api/records/progress/route.ts', /readRoster\(db, today, \{ viewer: caller \}\)/],
