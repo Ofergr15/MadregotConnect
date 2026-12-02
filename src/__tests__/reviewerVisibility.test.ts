@@ -16,6 +16,11 @@ const h = vi.hoisted(() => ({
   user: { athleteId: 'dana' as string | null, isStaff: false },
 }));
 
+// These fixtures' athlete rows ignore the `approved = false` filter; nobody here is pending.
+vi.mock('@/lib/auth/pending-athletes', async (orig) => ({
+  ...(await orig<typeof import('@/lib/auth/pending-athletes')>()),
+  pendingAthleteIds: async () => new Set<string>(),
+}));
 vi.mock('@/lib/athletes/test-accounts', async (orig) => ({
   ...(await orig<typeof import('@/lib/athletes/test-accounts')>()),
   testAccountIds: async () => new Set(h.testIds),
