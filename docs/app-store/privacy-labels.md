@@ -34,14 +34,20 @@ answer the request, whether by the app, our server or a processor working for us
   `PracticeViews.swift:300`, pinned to drive.google.com, non-persistent store), `sso.garmin.com` /
   Strava OAuth inside `ASWebAuthenticationSession` (`SourcesCommon.swift:254`), and outbound links
   (Waze, Google Maps, wa.me) that open other apps or Safari.
-- **PostHog: website only.** It's in `package.json` (`posthog-js`) and is loaded by the Next.js site
-  (`src/lib/analytics/posthog.ts`, `src/instrumentation-client.ts`), as is `@vercel/speed-insights`.
-  The app never shows a madregot.app page: there's no `SFSafariViewController`, and its only
-  `WKWebView` is the Drive player. Push and universal links route natively (`PushTap.swift:141-151`).
-  So PostHog doesn't go on the app's label. The privacy policy already says so: "The website (not
-  the iOS app) uses PostHog".
-- **Every row below: Tracking = No.** Purpose = App Functionality, except the one flagged Analytics
-  row (F1).
+- **PostHog: the website and, from the in-app analytics build (02.12), the app too.** The website loads
+  `posthog-js` (`src/lib/analytics/posthog.ts`, `src/instrumentation-client.ts`), as is
+  `@vercel/speed-insights`. The app has **no SDK**: native-private branch `eve-posthog`
+  (`ios/Madregot/Core/Analytics/Analytics.swift`) POSTs PostHog's public capture API (`{host}/batch/`) to the
+  **same project** as the website (`POSTHOG_PROJECT_TOKEN` / `POSTHOG_HOST` = the site's
+  `NEXT_PUBLIC_POSTHOG_*`), so one member is one person across web and app. The `distinct_id` follows
+  `src/components/PostHogIdentity.tsx`: the Supabase auth user id (the app's JWT `sub`), else the athlete id;
+  person properties `athlete_id` + `account_type` only (the website also sets name and email; the app does not).
+  No session recording, no autocapture. Off in Settings → Privacy ("שיתוף נתוני שימוש" / "Share usage data",
+  default on; off deletes the unsent queue); nothing is sent in view-as, demo, tests or Debug builds. PostHog is a
+  processor working for us, not tracking. **The privacy policy still says "The website (not the iOS app) uses
+  PostHog"** — see F9.
+- **Every row below: Tracking = No.** Purpose = App Functionality, plus Analytics where flagged: Product
+  Interaction (F1, and the in-app analytics, F9), Crash Data and User ID (F9).
 
 ## Per Apple category
 
@@ -89,14 +95,14 @@ answer the request, whether by the app, our server or a processor working for us
 
 | Data type | Collected | Linked | Tracking | Purposes | Where | Manifest | Draft |
 |---|---|---|---|---|---|---|---|
-| User ID | **Yes** | Yes | No | App Functionality | `athleteId` / Supabase JWT on every call; Apple `sub` from Sign in with Apple; Strava athlete id | yes | yes |
+| User ID | **Yes** | Yes | No | App Functionality, **Analytics** (F9) | `athleteId` / Supabase JWT on every call; Apple `sub` from Sign in with Apple; Strava athlete id; **PostHog `distinct_id`** = Supabase auth user id, `athlete_id` person property (in-app analytics, F9) | yes (Analytics added on `eve-posthog`) | yes |
 | Device ID | **Yes** | Yes | No | App Functionality | `PushRegistration.swift:123-127` sends `installationId` (an app-made UUID) and the APNs token to `api/device/register`; `api/device/revoke` on sign-out | yes | yes |
 
 ### Usage Data
 
 | Data type | Collected | Linked | Tracking | Purposes | Where | Manifest | Draft |
 |---|---|---|---|---|---|---|---|
-| Product Interaction | **Yes, when `native_onboarding_setup` is on** (**F1**) | Yes | No | **Analytics** (+ App Functionality) | `Features/Onboarding/OnboardingGate.swift:115-150` `OnbEventReporter` posts `welcome_open`, `first_run_start`, `push_prompted`, `push_granted` / `push_denied` / `push_later` with the app version to `api/onboarding/event`. The server resolves the athlete from the JWT and stores it in `onboarding_events` for the staff funnel (`api/admin/onboarding-funnel`). The same code is on `n0112-base` (`OnboardingGate.swift:136`). `api/notifications/seen` (stamps `athletes.last_seen_at`) is App Functionality, the inbox read state. | **yes** (native-private `r17-privacy-declare` 3ae63bd9, F1 declared) | **no** ("Not collected") |
+| Product Interaction | **Yes** — the in-app analytics (**F9**), and the onboarding events when `native_onboarding_setup` is on (**F1**) | Yes | No | **Analytics** (+ App Functionality) | **In-app analytics (F9):** `$screen`, `app_open` / `app_background` (durations), `login` / `logout`, `like`, `comment` (that one was posted, never the text), `run_detail_open`, `push_workout`, `mgmt_action` (approve / decline / pin), `error_shown` (screen + code), with platform / app version / build / role / group index → PostHog `{host}/batch/`. **Onboarding (F1):** `Features/Onboarding/OnboardingGate.swift:115-150` `OnbEventReporter` posts `welcome_open`, `first_run_start`, `push_prompted`, `push_granted` / `push_denied` / `push_later` with the app version to `api/onboarding/event`. The server resolves the athlete from the JWT and stores it in `onboarding_events` for the staff funnel (`api/admin/onboarding-funnel`). The same code is on `n0112-base` (`OnboardingGate.swift:136`). `api/notifications/seen` (stamps `athletes.last_seen_at`) is App Functionality, the inbox read state. | **yes** (native-private `r17-privacy-declare` 3ae63bd9, F1 declared) | **no** ("Not collected") |
 | Advertising Data | No | – | – | – | | no | no |
 | Other Usage Data | No | – | – | – | | no | no |
 
@@ -104,7 +110,7 @@ answer the request, whether by the app, our server or a processor working for us
 
 | Data type | Collected | Linked | Tracking | Purposes | Where | Manifest | Draft |
 |---|---|---|---|---|---|---|---|
-| Crash Data | **Declare: Yes** (sent only with a flag on) | Yes | No | App Functionality | MetricKit (`MetricsReporter.swift:38`, `MXMetricManager.shared.add`), stripped to an allow-list and POSTed with the JWT. Integration sends diagnostics to **`api/client-diagnostics`** under **`native_crash_reports`**, and metrics to `api/client-metrics` under `native_metrickit` (`MetricsReporter.swift:8, 30`). `n0112-base` has the `native_metrickit` path only. **Neither route is on `origin/main`** (server PR #470 is open, and no `src/app/api/client-metrics`), so today a payload gets a 404 and isn't kept. | yes | yes |
+| Crash Data | **Declare: Yes** (MetricKit route with a flag on; PostHog `app_crash` with analytics on) | Yes | No | App Functionality, **Analytics** (F9) | **F9:** `app_crash` to PostHog on the next launch from MetricKit `MXCrashDiagnostic` — exception type / code / signal and the crashed build only, no stack, no reason text. MetricKit (`MetricsReporter.swift:38`, `MXMetricManager.shared.add`), stripped to an allow-list and POSTed with the JWT. Integration sends diagnostics to **`api/client-diagnostics`** under **`native_crash_reports`**, and metrics to `api/client-metrics` under `native_metrickit` (`MetricsReporter.swift:8, 30`). `n0112-base` has the `native_metrickit` path only. **Neither route is on `origin/main`** (server PR #470 is open, and no `src/app/api/client-metrics`), so today a payload gets a 404 and isn't kept. | yes | yes |
 | Performance Data | **Declare: Yes** (same) | Yes | No | App Functionality | the same MetricKit payload (hangs, launch, CPU, disk writes) | yes | yes |
 | Other Diagnostic Data | **Yes** | Yes | No | App Functionality | bug report / feedback `context` (`BugReportModel.swift:172-195`: app version, build, `deviceModel` hardware id, iOS version, locale); `appVersion` + `osVersion` on push registration (`PushRegistration.swift:126-127`), shown in staff push health | yes | yes |
 
@@ -128,7 +134,8 @@ answer the request, whether by the app, our server or a processor working for us
 **Ready-to-click summary.** Data Used to Track You: none. Data Linked to You: Name, Email,
 Phone, Health, Fitness, Precise Location, Coarse Location, Photos or Videos, Other User Content,
 User ID, Device ID, Purchase History, Crash Data, Performance Data, Other Diagnostic Data, and
-**Product Interaction** (F1, declared in the manifest). Data Not Linked to You: none.
+**Product Interaction** (F1 + F9, declared in the manifest). Purposes: App Functionality everywhere, plus
+**Analytics** on Product Interaction, Crash Data and User ID (F9). Data Not Linked to You: none.
 
 ## Flags: collected but undeclared, or mismatched
 
@@ -142,6 +149,7 @@ User ID, Device ID, Purchase History, Crash Data, Performance Data, Other Diagno
 | F6 | **Face recognition** (AWS Rekognition, `src/lib/rekognition/client.ts`, `api/photos/enroll-selfie`) exists on the website and is dark. The privacy policy doesn't mention faces or Rekognition. | Latent | n/a for the app (`PhotosFacesRules.live = false`) | If the website's face tagging is ever turned on, add it to the privacy policy. If the app ever reaches it, declare it here (biometric → Sensitive Info). |
 | F7 | `n0112-base` gives the location prompts **no English localization**: `InfoPlist.xcstrings` on base has no `NSLocation*` keys, so an English-language phone sees the Hebrew text. The base Hebrew When-In-Use string also uses the feminine singular "אלייך". | Permission copy | `permissions.md` | Ship integration's strings (same keys, he + en, neutral wording). |
 | **F8** | **A required-reason API is undeclared: file timestamps.** `Core/Networking/ResponseCache.swift:95` reads `.contentModificationDateKey` on its own files under `cachesDirectory` (`:24`). This is on both `n0112-base` and `n0112-integration`. | **Manifest gap** (upload warning ITMS-91053, "Missing API declaration") | `PrivacyInfo.xcprivacy` declares only `NSPrivacyAccessedAPICategoryUserDefaults` / `CA92.1` | Native: add `NSPrivacyAccessedAPICategoryFileTimestamp` with reason **`C617.1`** (timestamps of files inside the app container). No label change. |
+| **F9** | **In-app analytics to the website's PostHog project** (owner-approved 02.12; native-private `eve-posthog`, not merged). | **Label + policy change before that build ships** | The label above now says Product Interaction · Crash Data · User ID with purpose Analytics. The privacy policy says "The website (not the iOS app) uses PostHog". | (1) Tick **Analytics** on Product Interaction, Crash Data and User ID in App Store Connect. (2) Update the privacy policy: the app sends usage events to PostHog too (same project), with the Settings → Privacy switch to turn it off. (3) The manifest on `eve-posthog` declares `NSPrivacyCollectedDataTypeProductInteraction` (Linked, Analytics + App Functionality) and adds Analytics to `CrashData` and `UserID`; `NSPrivacyTracking` stays false. It overlaps `r17-privacy-declare` (F1 adds the same Product Interaction key): whichever lands second keeps one entry. |
 
 Checked and fine: the manifest has `NSPrivacyAccessedAPICategoryUserDefaults` / `CA92.1`, so the
 draft's ITMS-91053 item for UserDefaults is fixed. A grep of `ios/Madregot` found no other
