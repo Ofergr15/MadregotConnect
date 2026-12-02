@@ -299,6 +299,14 @@ export const FEATURES = {
    *  /dashboard/move open their screens, and universal links (/feed?item=, /feed?activity=, /dashboard/activities/:id)
    *  route like a tap. Off = the app routes exactly as before. */
   native_push_links: { label: 'התראות וקישורים פותחים את המסך (אפליקציה)', defaultEnabled: false },
+  /** Night 02.12 (native academy): action cards on the trainee's academy home — what to do next. Off = as before. */
+  native_academy_action_cards: { label: 'אקדמיה: כרטיסי פעולה בבית (אפליקציה)', defaultEnabled: false },
+  /** Night 02.12 (native academy): the "today" block on the trainee's academy home. Off = as before. */
+  native_academy_home_today: { label: 'אקדמיה: היום שלי בבית האקדמיה (אפליקציה)', defaultEnabled: false },
+  /** Night 02.12 (native academy): moving a trainee inside the pace band from the app. Off = no move action. */
+  native_academy_move_in_band: { label: 'אקדמיה: הזזה בתוך טווח הקצב (אפליקציה)', defaultEnabled: false },
+  /** Night 02.12 (native, F11): celebrations in the app. Off = no celebration surface. */
+  native_celebrations: { label: 'חגיגות ורגעים מיוחדים (אפליקציה)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;
