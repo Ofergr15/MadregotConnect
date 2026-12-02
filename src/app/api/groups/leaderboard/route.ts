@@ -2,7 +2,8 @@ import { NextResponse } from 'next/server';
 import { unstable_cache } from 'next/cache';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
-import { requireMember } from '@/lib/auth/self-or-staff';
+import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { isTestCaller } from '@/lib/athletes/test-caller-scope';
 import { testAccountIds } from '@/lib/athletes/test-accounts';
 import { leaderboardOptOutIds } from '@/lib/records/opt-out';
 import { rethrowIfDynamicBailout } from '@/lib/dynamic-bailout';
@@ -254,10 +255,18 @@ export async function GET(request: Request) {
     // the whole active roster by name with each person's weekly distance, run
     // count, streak and monthly volume — a training log for ~20 named people,
     // which was readable by anyone who knew the URL.
-    const denied = await requireMember(request);
+    const { denied, caller } = await resolveVerifiedCaller(request);
     if (denied) return denied;
 
-    return NextResponse.json(await cachedLeaderboard());
+    const [board, testCaller] = await Promise.all([cachedLeaderboard(), isTestCaller(createServerClient({ revalidateSeconds: 60 }), caller)]);
+    // App Review (01.12): the cached board is real members only (test accounts are taken out
+    // before the cache), so a test-account caller gets every ranking empty — never a real name.
+    if (testCaller) {
+      return NextResponse.json({
+        ...board, leaderboard: [], leaderboardByStreak: [], leaderboardByRuns: [], leaderboardMonthly: [], leaderboardByEvents: [], groupLeaderboards: {},
+      });
+    }
+    return NextResponse.json(board);
   } catch (error: any) {
     rethrowIfDynamicBailout(error);
     console.error('Leaderboard error:', error);
