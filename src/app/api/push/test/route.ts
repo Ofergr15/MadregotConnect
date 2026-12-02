@@ -1,6 +1,10 @@
 import { NextResponse } from 'next/server';
 import { requireCallerForAthlete } from '@/lib/auth/self-or-staff';
-import { subscriptionsForAthletes, sendPushLocalized } from '@/lib/push';
+import { subscriptionsForAthletes } from '@/lib/push';
+import { legacyPush } from '@/lib/notifications/legacy-transport';
+import { sendNotification } from '@/lib/notifications/send';
+import { unifiedSendersOn } from '@/lib/notifications/unified-flag';
+import type { NotificationLocale } from '@/lib/notifications/locale';
 import { PUSH_TEST_COPY } from '@/lib/notifications/copy';
 import { createServerClient } from '@/lib/supabase/server';
 
@@ -59,7 +63,7 @@ export async function POST(request: Request) {
     // button sits directly under the language row, so it is the one way an
     // athlete can check that the setting took effect without waiting for a
     // teammate to go for a run.
-    const { sent } = await sendPushLocalized(subs, (locale) => ({
+    const push = (locale: NotificationLocale) => ({
       title: PUSH_TEST_COPY[locale].title,
       body: PUSH_TEST_COPY[locale].body,
       url: '/dashboard/notifications',
@@ -68,7 +72,11 @@ export async function POST(request: Request) {
       tag: `push-test-${Date.now()}`,
       // A test that a mute could silence would answer the wrong question.
       badge: 0,
-    }));
+    });
+    // notif_unified_senders (d0112): still no category, so no switch can mute the test.
+    const { sent } = (await unifiedSendersOn())
+      ? await sendNotification('push_test', { devices: subs }, { push })
+      : await legacyPush.localized(subs, push);
 
     // Wait for the devices to report back. A receipt is a full round trip —
     // push service → phone → service worker → our API — so it needs a real

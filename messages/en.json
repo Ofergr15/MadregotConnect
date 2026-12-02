@@ -2650,7 +2650,8 @@
       "news": "Updates and announcements",
       "events": "Event and race reminders",
       "management": "Running the club",
-      "plan_ready": "When the week's plan is published"
+      "plan_ready": "When the week's plan is published",
+      "sharing": "When a club member shares a workout"
     },
     "managementHint": "Sign-up requests, problem reports and system alerts",
     "morningHeader": "Morning reminder"
