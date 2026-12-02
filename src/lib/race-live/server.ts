@@ -17,7 +17,11 @@ function checked<T = any>(res: CheckedRead<T>, what: string, opts: { missingOk?:
 }
 import { enablementRows } from '@/lib/features/server';
 import { resolveFeature } from '@/lib/features/flags';
-import { sendPushLocalized, subscriptionsForAthletes, persistNotifications } from '@/lib/push';
+import { subscriptionsForAthletes } from '@/lib/push';
+import { legacyPush } from '@/lib/notifications/legacy-transport';
+import { sendNotification } from '@/lib/notifications/send';
+import { unifiedSendersOn } from '@/lib/notifications/unified-flag';
+import type { NotificationLocale } from '@/lib/notifications/locale';
 import {
   cleanSplits, isPointKey, mapFeedToEntries, milestoneCopy, milestonesToSend, normalizeBib, normalizeFeedBody,
   predictFinishSec, recipientsFor, shouldPoll, formatClock,
@@ -215,16 +219,27 @@ export async function sendMilestonePush(db: Db, p: { eventId: string; athleteId:
   const name = String(a?.name || '');
   const url = `/events/${p.eventId}/live?runner=${p.athleteId}`;
   const subs = await subscriptionsForAthletes(p.to);
-  const { byAthlete } = await sendPushLocalized(subs, (locale) => ({
+  const push = (locale: NotificationLocale) => ({
     ...milestoneCopy(locale === 'en' ? 'en' : 'he', { name, milestone: p.milestone, elapsedSec: p.elapsedSec, predictedSec: p.predictedSec }),
     kind: 'race_live',
-    category: 'events',
+    category: 'events' as const,
     url,
     // One tag per runner+milestone: even a duplicate delivery collapses on the phone.
     tag: `race-${p.eventId}-${p.athleteId}-${p.milestone}`,
-  }));
-  const copy = milestoneCopy('he', { name, milestone: p.milestone, elapsedSec: p.elapsedSec, predictedSec: p.predictedSec });
-  await persistNotifications(p.to.map((id) => ({ athleteId: id, kind: 'race_live', actorAthleteId: p.athleteId, title: copy.title, body: copy.body, url })), byAthlete);
+  });
+  const inboxRows = () => {
+    const copy = milestoneCopy('he', { name, milestone: p.milestone, elapsedSec: p.elapsedSec, predictedSec: p.predictedSec });
+    return p.to.map((id) => ({ athleteId: id, kind: 'race_live', actorAthleteId: p.athleteId, title: copy.title, body: copy.body, url }));
+  };
+  // notif_unified_senders (d0112). The rate shape (one claimed race_milestones row per runner+milestone,
+  // the poll's budget) is upstream and unchanged; no objectId dedup on top of it.
+  let byAthlete: Record<string, number>;
+  if (await unifiedSendersOn()) {
+    ({ byAthlete } = await sendNotification('race_live', { devices: subs }, { push, inbox: { rows: inboxRows } }));
+  } else {
+    ({ byAthlete } = await legacyPush.localized(subs, push));
+    await legacyPush.persist(inboxRows(), byAthlete);
+  }
   return Object.values(byAthlete).reduce((n, v) => n + v, 0);
 }
 

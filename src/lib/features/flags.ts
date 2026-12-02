@@ -269,6 +269,10 @@ export const FEATURES = {
    *  /dashboard/move open their screens, and universal links (/feed?item=, /feed?activity=, /dashboard/activities/:id)
    *  route like a tap. Off = the app routes exactly as before. */
   native_push_links: { label: 'התראות וקישורים פותחים את המסך (אפליקציה)', defaultEnabled: false },
+  /** d0112: the 14 senders that still called the push transport directly go through sendNotification
+   *  (lib/notifications/send.ts, exact mode) — same pushes, same inbox rows. Club scope only, server-side
+   *  (lib/notifications/unified-flag.ts). Off = each sender's pre-d0112 direct call, unchanged. */
+  notif_unified_senders: { label: 'כל ההתראות דרך שולח אחד (שרת)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;

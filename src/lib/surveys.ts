@@ -1,5 +1,8 @@
 import { createServerClient } from '@/lib/supabase/server';
-import { sendPushLocalized, resolveAudience, subscriptionsForAthletes } from '@/lib/push';
+import { resolveAudience, subscriptionsForAthletes } from '@/lib/push';
+import { legacyPush } from '@/lib/notifications/legacy-transport';
+import { sendNotification } from '@/lib/notifications/send';
+import { unifiedSendersOn } from '@/lib/notifications/unified-flag';
 import { COACH_ID } from '@/lib/constants';
 import { CLUB_ACCOUNT_ROLE } from '@/lib/notifications/prefs';
 import { REMINDER_KIND, type PlannedReminder } from '@/lib/survey-reminders';
@@ -96,17 +99,20 @@ export async function createAndSendSurvey(opts: {
   if (opts.push === false) return { survey, sent: 0 };
   if (joining) return { survey, sent: 0, joined: true };
 
-  const subs = await resolveAudience(notifRow.audience_type, notifRow.audience_id);
   // The question is authored once but stored in both languages, so each
   // recipient gets the column they can actually read (falling back to the
   // filled-in one when the author skipped a translation).
-  const { sent } = await sendPushLocalized(subs, (locale) => ({
+  const push = (locale: NotificationLocale) => ({
     title: pickBilingual(locale, { he: notifRow.title_he, en: notifRow.title_en }),
     body: pickBilingual(locale, { he: notifRow.body_he, en: notifRow.body_en }) || SURVEY_PROMPT_BODY[locale],
     url: notifRow.url,
     tag: `survey-${survey.id}`,
-    category: 'news',
-  }));
+    category: 'news' as const,
+  });
+  // notif_unified_senders (d0112): the survey's own notification row is the audience record, as before.
+  const { sent } = (await unifiedSendersOn())
+    ? await sendNotification('survey', { audience: notifRow.audience_type, id: notifRow.audience_id }, { push })
+    : await legacyPush.localized(await resolveAudience(notifRow.audience_type, notifRow.audience_id), push);
   await supabase
     .from('scheduled_notifications')
     .update({ status: 'sent', last_sent_at: new Date().toISOString(), sent_count: sent })
@@ -160,12 +166,17 @@ export async function notifySurveyNonResponders(opts: {
   if (nonResponders.length === 0) return 0;
 
   const subs = await subscriptionsForAthletes(nonResponders);
-  const { sent } = await sendPushLocalized(subs, (locale) => ({
+  const push = (locale: NotificationLocale) => ({
     ...opts.copy(locale),
     url: `/dashboard/surveys/${opts.surveyId}`,
     tag: opts.tag,
-    category: 'news',
-  }));
+    category: 'news' as const,
+  });
+  // notif_unified_senders (d0112): only the non-responders' devices, as before. A reminder per poll is
+  // a legitimate repeat — no dedup.
+  const { sent } = (await unifiedSendersOn())
+    ? await sendNotification('survey_reminder', { devices: subs }, { push })
+    : await legacyPush.localized(subs, push);
   return sent;
 }
 
