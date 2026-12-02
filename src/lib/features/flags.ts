@@ -57,6 +57,10 @@ export const FEATURES = {
   /** Sign in with Apple on the native sign-in screen + POST /api/auth/apple (App Store 4.8, next to Strava sign-in).
    *  Public: read signed out. Off → the button is hidden and the route answers 404. Needs APPLE_BUNDLE_ID. */
   apple_signin: { label: 'כניסה עם Apple (אפליקציה)', defaultEnabled: false },
+  /** r17: the NATIVE gate for the Sign in with Apple button (a build-side switch: entitlement + App Store review), on top of
+   *  `apple_signin`, which stays the server route's switch (POST /api/auth/apple answers 404 while it is off). The app
+   *  shows the button only when BOTH are on, so the button never taps into a 404. Public: read signed out. */
+  native_apple_signin: { label: 'כפתור כניסה עם Apple (אפליקציה)', defaultEnabled: false },
   /** תגים card on Profile (read-only GET /api/athletes/badges). */
   profile_badges: { label: 'כרטיס תגים בפרופיל', defaultEnabled: false },
   /** לוח המועדון: native club calendar (practices + events) with practice RSVP via POST /api/attendance. */
@@ -309,7 +313,7 @@ export function isFeatureKey(v: unknown): v is FeatureKey {
  * on the signed-out gateway, where there is no caller to resolve. Only a club-wide switch is ever
  * disclosed — never a per-athlete/squad/role row.
  */
-export const PUBLIC_FEATURE_KEYS: readonly FeatureKey[] = ['academy_register', 'u21_entry', 'native_onboarding_setup', 'gateway_v4', 'apple_signin'];
+export const PUBLIC_FEATURE_KEYS: readonly FeatureKey[] = ['academy_register', 'u21_entry', 'native_onboarding_setup', 'gateway_v4', 'apple_signin', 'native_apple_signin'];
 
 /** The club-wide answer alone: only a `club` row counts; no row = the default (off). */
 export function resolveClubScope(feature: FeatureKey, rows: EnablementRow[]): boolean {
