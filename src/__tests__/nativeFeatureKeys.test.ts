@@ -31,6 +31,7 @@ const NATIVE_KEYS = [
   "feed_banner",
   "gateway_v4",
   "mgmt_home_v3",
+  "native_apple_signin",
   "native_benefits",
   "native_bug_report",
   "native_chat_group_edit",
