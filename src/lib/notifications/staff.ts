@@ -181,6 +181,8 @@ export async function notifyStaff(opts: {
           url: opts.url,
         })),
         byAthlete,
+        // Staff hear ABOUT a pending runner (signup, delete request, group change).
+        { staffAlert: true },
       );
     }
     return { recipients: recipients.length, sent };
