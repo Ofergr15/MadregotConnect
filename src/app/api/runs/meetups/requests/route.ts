@@ -61,7 +61,7 @@ export async function POST(request: Request) {
     // host's run doesn't exist for a test caller — joining would push the real host the
     // reviewer's name (same rule as GET /api/runs/meetups/[id]). Staff unchanged.
     if (!(await callerVisibility(db, { athleteId: me, isStaff: auth.user.isStaff })).sees(meetup.host_athlete_id)) {
-      return NextResponse.json({ error: 'No such meetup' }, { status: 404 });
+      return NextResponse.json({ error: 'No such meetup', code: 'not_found' }, { status: 404 });
     }
     const ros = await rosterFull(db);
     const f = factsFor(meetup, reqs, invites, me);

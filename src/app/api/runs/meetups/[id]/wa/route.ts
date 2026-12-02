@@ -35,8 +35,8 @@ export async function GET(request: Request, { params }: Params) {
   // for anyone else, and a test caller reaches only itself + its demo group, never a real member's
   // number (security review of #477). Staff unchanged.
   const vis = await callerVisibility(db, { athleteId: me, isStaff: auth.user.isStaff });
-  if (!vis.sees(m.host_athlete_id)) return NextResponse.json({ error: 'No such run' }, { status: 404 });
-  if (!vis.sees(to)) return NextResponse.json({ error: 'Not in this run' }, { status: 403 });
+  if (!vis.sees(m.host_athlete_id)) return NextResponse.json({ error: 'No such run', code: 'not_found' }, { status: 404 });
+  if (!vis.sees(to)) return NextResponse.json({ error: 'Not in this run', code: 'forbidden' }, { status: 403 });
   const f = factsFor(m, (reqs || []) as RequestRow[], inv.error ? [] : (inv.data || []) as Array<{ meetup_id: string; athlete_id: string }>, me);
   const going = [m.host_athlete_id, ...f.joinedIds];
   // Only for someone who may see this run, and only to the run's own people: this is not a
