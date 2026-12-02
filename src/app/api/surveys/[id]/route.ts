@@ -21,9 +21,14 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const athleteId = request.nextUrl.searchParams.get('athleteId');
 
     const supabase = createServerClient();
-    const { data: survey, error } = await supabase.from('surveys').select('*').eq('id', id).maybeSingle();
+    const { data: surveyRow, error } = await supabase.from('surveys').select('*').eq('id', id).maybeSingle();
     if (error) throw error;
-    if (!survey) return NextResponse.json({ error: 'Survey not found' }, { status: 404 });
+    if (!surveyRow) return NextResponse.json({ error: 'Survey not found' }, { status: 404 });
+    // Never the author (2026-12-02, docs/security/unauthenticated-writes-2026-12-02.md):
+    // `created_by` holds the creating staff member's EMAIL, and this route answers
+    // callers with no session. No client reads it here; staff get it from admin/content.
+    const { created_by: _author, ...survey } = surveyRow;
+    void _author;
 
     let myResponse: number | null = null;
     // Every answer of mine: one, or several on a survey with more than one answer (160).
