@@ -3075,6 +3075,14 @@
       "unavailable": "Muting isn't available yet. Try again soon.",
       "off": "Muting isn't open yet.",
       "failed": "Couldn't change mute."
+    },
+    "photo": "Photo",
+    "openPhoto": "Open photo",
+    "sendPhoto": "Send a photo",
+    "photoFail": {
+      "type": "Only photos can be sent (JPG, PNG, WebP, HEIC).",
+      "size": "That photo is too large (12 MB max).",
+      "failed": "Photo not sent. Try again."
     }
   },
   "teammate": {
