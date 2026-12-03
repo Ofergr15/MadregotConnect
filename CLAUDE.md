@@ -629,6 +629,21 @@ password until that auth user is deleted. If you add a member-facing list of peo
 filter it with `callerVisibility(db, caller).hidden` (both directions: test accounts out for
 members, real members out for a test caller) or one of them shows up in it.
 
+Recorded exposure change, **2026-12-03** (owner decision 03.12, a narrowing): four GETs that
+never asked for a session now do. **`requireMember`**: `GET /api/practice-videos`,
+`GET /api/reminder-config` (the gate runs before the memo and outside the `try`, so neither a
+warm memo nor the catch's 200 + default answers an anonymous caller). **`requireStaff`**:
+`GET /api/badges` (it returns inactive badges and their rules; its only readers are the admin
+Badge Manager and native ניהול › rewards — `/api/badges` is no longer on the public allowlist)
+and `GET /api/admin/mobile-tab-permissions` (no tab bar reads it; staff settings + native
+Access only). Every web caller sends the bearer (`apiHeaders()` / `useApi`); the native
+callers already did. `GET /api/program-weeks` was approved for `requireMember` too but is
+**held**: the native `HTTPProgramWeeksClient` sends no `Authorization` header, so gating it
+would break the PDF links and the season program in shipped builds. Its web callers already
+send the bearer; gate it once a native build does. Source: native-private
+`docs/unguarded-routes-2026-12-03.md`; pinned by `src/__tests__/g7RouteGuards.test.ts` and
+the shrunken `OPEN_GAPS` in `pendingNativeRoutes.test.ts`.
+
 Recorded change, **2026-11-26** (migration 221): a run is graded on **the pack it was run
 with**, not only the assigned one. `resolveRanLane` (`lib/plan-execution/ran-lane.ts`)
 picks manual → pace (the dominant block fits one pack's band with a 4 s/km margin) →

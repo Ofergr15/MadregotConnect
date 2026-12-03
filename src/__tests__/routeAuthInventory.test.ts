@@ -25,7 +25,6 @@ const PUBLIC_ROUTES = new Map<string, string>([
   ['ping', 'public'],
   ['health', 'public'],
   ['config', 'public'],
-  ['badges', 'public'],
   ['client-log', 'public'],
   ['push/receipt', 'endpoint-as-credential'],
   ['garmin/sso-callback', 'oauth-callback'],
