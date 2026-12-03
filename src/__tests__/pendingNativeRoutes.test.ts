@@ -118,13 +118,7 @@ const OPEN_GAPS: Record<string, string> = {
 };
 
 /** On the allowlist, but the path gate turns a pending runner away today. Waiting for owner approval to open them. */
-const BLOCKED_GAPS: Record<string, string> = {
-  'api/device/register': 'requireSession refuses pending: /api/device/ is not in APPROVAL_EXEMPT_PREFIXES',
-  'api/device/revoke': 'same — sign-out from the native app cannot revoke the device while pending',
-  'api/me/data-sources/garmin/password': '#482 exempts /api/garmin/*, not the native /api/me/data-sources/garmin/*',
-  'api/me/data-sources/garmin/sso': 'same',
-  'api/me/data-sources/garmin/ticket': 'same',
-};
+const BLOCKED_GAPS: Record<string, string> = {};
 
 /** Native paths with no route on main (a 404, so nothing to gate). Kept exact so the fixture stays honest. */
 const UNRESOLVED: readonly string[] = [
