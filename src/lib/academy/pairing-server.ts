@@ -165,6 +165,23 @@ export async function requireTraineeAccess(
 }
 
 /**
+ * Self-or-staff for one trainee's own data: the trainee themself, otherwise exactly
+ * `requireTraineeAccess` (one of their coaches, or the academy manager — never any
+ * other coach). The one gate the trainee-facing academy reads share, so the self
+ * case doesn't get re-derived (and widened) route by route.
+ */
+export async function requireSelfOrTraineeAccess(
+  request: Request,
+  athleteId: string,
+): Promise<{ denied: Response | null; caller: VerifiedCaller }> {
+  const { denied, caller } = await resolveVerifiedCaller(request);
+  if (denied) return { denied, caller };
+  if (caller.athleteId && caller.athleteId === athleteId) return { denied: null, caller };
+  const access = await requireTraineeAccess(request, athleteId);
+  return { denied: access.denied, caller: access.caller };
+}
+
+/**
  * Replace a trainee's coaches — the one write behind PUT /api/academy/coach, the
  * bulk actions and the funnel's accept, so every door leaves the same trail.
  *
