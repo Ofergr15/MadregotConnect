@@ -659,6 +659,17 @@ dry-runs the cleanup for the athletes that send left out (`cleanup.wouldClean` i
 `source: 'push'` with `dryRun: false` throws. Strays = strictly future (Israel date), never-run
 deliveries; with unclear groups the cleanup answers `status: 'not-applied'`.
 
+Recorded exposure changes, **2026-12-03** (owner approved both):
+- **Narrowing** (#484): `GET /api/academy/benchmarks` and `/api/plans/{training,nutrition}`
+  now need a member session, `GET /api/academy/workouts` needs staff, and
+  `/api/surveys/[id]` no longer returns `created_by` (a staff email). The approved
+  benchmark board (names and times) is members-only, no longer public.
+- **Widening for pending accounts only** (`approval-gate.ts`): `/api/device/register`,
+  `/token`, `/revoke` and `/api/me/data-sources/garmin/*` are exempt from the approval
+  gate — the native twin of `/api/push/subscribe` and `/api/garmin/*`. Without them the
+  "you're in" push can never reach an iPhone. They act only on the caller's own device
+  and watch; `/api/device/activities`, `/pending-workouts` and `/deliveries` stay gated.
+
 ## The AI parser — the accuracy-critical path
 
 `src/lib/ai/parser.ts` + `prompt.ts`. Two tiers:

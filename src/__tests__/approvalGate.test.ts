@@ -166,3 +166,18 @@ describe('computeSilencedAthleteIds — who must not be notified', () => {
     expect(computeSilencedAthleteIds([]).has('legacy-coach')).toBe(false);
   });
 });
+
+describe('native app exemptions for a pending member (owner rule 2026-12-03)', () => {
+  it('lets the app register its push token and connect the member\'s own watch', () => {
+    for (const p of ['/api/device/register', '/api/device/token', '/api/device/revoke', '/api/me/data-sources/garmin/sso',
+      '/api/me/data-sources/garmin/ticket', '/api/me/data-sources/garmin/password']) {
+      expect(requiresApproval(p)).toBe(false);
+    }
+  });
+  it('keeps the rest of the device and data-source routes gated', () => {
+    for (const p of ['/api/device/activities', '/api/device/pending-workouts', '/api/device/deliveries',
+      '/api/me/data-sources', '/api/me/data-sources/strava-x']) {
+      expect(requiresApproval(p)).toBe(true);
+    }
+  });
+});

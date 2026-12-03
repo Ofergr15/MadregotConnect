@@ -48,6 +48,14 @@ export const APPROVAL_EXEMPT_PREFIXES = [
   '/api/garmin/ticket-auth',
   '/api/garmin/sync-activities',
   '/api/strava/',
+  // Owner rule 2026-12-03: the native app's half of the same two things. Without
+  // these the iPhone never stores its APNs token for a pending member, so the
+  // "you're in" push can never reach them, and they cannot connect their own watch.
+  // Exact routes only: /api/device/activities and /pending-workouts stay gated.
+  '/api/device/register',
+  '/api/device/token',
+  '/api/device/revoke',
+  '/api/me/data-sources/garmin/',
   '/api/account/delete-request',
 ] as const;
 
