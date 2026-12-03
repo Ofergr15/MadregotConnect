@@ -413,6 +413,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/me/progress-summary` | GET | resolveVerifiedCaller | verified |
 | `/api/me/story-prefs` | GET,PUT | resolveVerifiedCaller | verified |
 | `/api/me/watch/resend` | POST | requireAthlete, resendOwnDay | verified |
+| `/api/members/search` | GET | resolveVerifiedCaller (+ approved member, 30/min) | verified |
 | `/api/moderation/block` | DELETE,GET,POST | resolveVerifiedCaller | verified |
 | `/api/moderation/report` | GET,PATCH,POST | notifyStaff, requireStaffCaller, resolveVerifiedCaller | verified |
 | `/api/my-watch` | GET,POST | providerFor, pushOwnWeek, requireAthlete | verified |
