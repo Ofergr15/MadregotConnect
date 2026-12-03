@@ -360,6 +360,12 @@ export const FEATURES = {
   /** 03.12 (native, H13, F2 gap 23): השבוע › each planned day row adds its session headline — main block + the viewer's
    *  target pace (from api/dashboard/weekly). No new read. Off = as before. */
   native_week_session_headline: { label: 'השבוע: כותרת האימון בכל יום (אפליקציה)', defaultEnabled: false },
+  /** 03.12 (native, H14, PWA gap 14): the interval card on run detail — reps hit / total, each rep's pace against its
+   *  target, its HR and the recovery after it (from the verdict's watch steps already read). No new request. Off = no card. */
+  native_run_intervals: { label: 'ריצה: כרטיס אינטרוולים (אפליקציה)', defaultEnabled: false },
+  /** 03.12 (native, H15, PWA gap 10): my own followers / following on my profile — the counts, a sheet with both lists,
+   *  unfollow (GET api/athletes/:id/connections, DELETE api/athletes/follow). Off = no follows on the profile. */
+  native_profile_follows: { label: 'פרופיל: עוקבים ונעקבים (אפליקציה)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;

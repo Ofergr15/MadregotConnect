@@ -10,6 +10,7 @@ import { FEATURES } from '@/lib/features/flags';
  * 03.12: + native_feed_posts / _feed_composer / _week_open_run / _approve_handoff / _story_prefs (F2 gaps 1-5).
  * 03.12: + 13 keys from the native H1-H13 branches (week setup, mgmt search/quick jobs, release approval, entry queue,
  *        roles resend, feed likers/pinned social/scope/PR badge/run chat, week tomorrow RSVP/session headline).
+ * 03.12: + native_run_intervals / native_profile_follows (native H14/H15).
  */
 const NATIVE_KEYS = [
   "academy_chat_send",
@@ -111,12 +112,14 @@ const NATIVE_KEYS = [
   "native_plan_story",
   "native_practice",
   "native_profile_attention",
+  "native_profile_follows",
   "native_profile_record_ranks",
   "native_push_links",
   "native_race_history",
   "native_release_approval",
   "native_resend_workout",
   "native_roles_resend_push",
+  "native_run_intervals",
   "native_run_records",
   "native_run_share",
   "native_self_group_change",
