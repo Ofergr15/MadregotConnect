@@ -6400,6 +6400,19 @@
     "prev": "Previous photo",
     "openInDrive": "Open in Drive"
   },
+  "albums": {
+    "title": "Albums",
+    "off": "Albums aren't open here yet.",
+    "notConfigured": "The gallery isn't connected yet.",
+    "empty": "No albums yet.",
+    "loadFail": "Couldn't load the photos",
+    "notFound": "This album wasn't found.",
+    "more": "More",
+    "open": "Open photo",
+    "byWeek": "By week",
+    "byEvent": "By event",
+    "count": "{n, plural, one {1 photo} other {# photos}}"
+  },
   "todayHome": {
     "restTitle": "No workout today",
     "restBody": "Nothing is planned for today.",
