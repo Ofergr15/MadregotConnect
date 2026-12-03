@@ -136,6 +136,8 @@ const NATIVE_KEYS = [
   "teammate_full",
   "u21_entry",
   "valencia_v3",
+  "valencia_v4",
+  "valencia_v4_extras",
   "week_summary",
   "wellness_strip"
 ] as const;
