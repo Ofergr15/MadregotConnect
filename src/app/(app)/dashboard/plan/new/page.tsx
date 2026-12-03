@@ -393,7 +393,8 @@ export default function WeeklyPlannerPage() {
     setShowProgramViewer(false);
     const fetchProgram = async () => {
       try {
-        const res = await fetch('/api/program-weeks');
+        // Bearer sent ahead of the approved requireMember gate (owner 03.12), held until the native client sends one too.
+        const res = await fetch('/api/program-weeks', { headers: await bearerHeaders(false) });
         if (!res.ok) return;
         const weeks = await res.json();
         const match = Array.isArray(weeks)

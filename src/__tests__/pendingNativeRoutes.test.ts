@@ -102,17 +102,13 @@ const OPEN_GAPS: Record<string, string> = {
   'api/academy/register': 'GET, POST — academy sign-up form (signed-out by design?)',
   'api/academy/registration': 'GET — is academy registration open',
   'api/academy/workouts': 'GET — the academy workout library, no session',
-  'api/admin/mobile-tab-permissions': 'GET — tab permission matrix, no session',
-  'api/badges': 'GET — badge catalog, no session',
   'api/config': 'GET — app config, no session',
   'api/events/:param/forecast': 'GET — event weather forecast, no session',
   'api/features/public': 'GET — signed-out flag read (PUBLIC_FEATURE_KEYS)',
   'api/native/auth/refresh': 'POST — native token refresh (device credentials, not a session)',
   'api/native/storage/program-plans/:param/week-:param.pdf': 'GET — redirect to the public program PDF',
   'api/plans/nutrition': 'GET — nutrition plans, no session',
-  'api/practice-videos': 'GET — practice videos list, no session',
   'api/program-weeks': 'GET — program weeks, no session',
-  'api/reminder-config': 'GET — reminder config, no session',
   'api/store/products': 'GET — store catalog, no session',
   'api/u21/register': 'POST — U21 sign-up form (signed-out by design?)',
 };
@@ -323,7 +319,9 @@ describe('every native route turns a pending account away (owner rule 2026-12-02
     // Same name, other module: the share sheet's `gate` is not a session gate.
     expect(exported(lib('share/sheet-model.ts'), 'defaultTemplate', new Set())).toBe(false);
     expect(unsessionedHandlers('src/app/api/feed/route.ts')).toEqual([]);
-    expect(unsessionedHandlers('src/app/api/badges/route.ts')).toEqual(['GET']);
+    // An open-by-design route (badges was the example until it was gated 03.12).
+    expect(unsessionedHandlers('src/app/api/store/products/route.ts')).toEqual(['GET']);
+    expect(unsessionedHandlers('src/app/api/badges/route.ts')).toEqual([]);
   });
 
   it.each(gatedPaths.filter((p) => !(p in OPEN_GAPS)))('%s → 403 pending_approval', pendingGets403);
