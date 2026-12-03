@@ -321,6 +321,51 @@ export const FEATURES = {
   /** 03.12 (native, F2 gap 5): Settings › notifications › stories — the member's own story opt-outs
    *  (GET/PUT api/me/story-prefs). Off = no stories card. */
   native_story_prefs: { label: 'הגדרות: העדפות סיפורים (אפליקציה)', defaultEnabled: false },
+  /** 03.12 (native, H1, PWA gap 12): the ניהול home's "סידור השבוע" card — a ring of the week's steps done, the next
+   *  step and the last two "who did what" lines (GET api/week-setup). Off = no card. */
+  native_week_setup_progress: { label: 'ניהול: כרטיס התקדמות סידור השבוע (אפליקציה)', defaultEnabled: false },
+  /** 03.12 (native, H2, PWA gap 18): a search field on the ניהול home — the caller's own tools by name or common words,
+   *  then "search X in people". No new read. Off = no search field. */
+  native_mgmt_tool_search: { label: 'ניהול: חיפוש כלים ואנשים (אפליקציה)', defaultEnabled: false },
+  /** 03.12 (native, H3, PWA gap 19): three more quick jobs on the ניהול home — invite a runner, tomorrow's session text,
+   *  session photos — each only when its screen is offered. Off = the old quick jobs. */
+  native_mgmt_quick_actions: { label: 'ניהול: פעולות מהירות נוספות (אפליקציה)', defaultEnabled: false },
+  /** 03.12 (native, H4, PWA gap 13): Settings › what's new › "the next version" — staff approve / withdraw tonight's
+   *  release, star and reword its notes (GET/POST/DELETE/PATCH api/whats-new). Off = no approval screen. */
+  native_release_approval: { label: 'מה חדש: אישור הגרסה הבאה (אפליקציה)', defaultEnabled: false },
+  /** 03.12 (native, H5, PWA gap 30): ניהול › the entry queue searches by name or email, and the journey's
+   *  "choose group and approve" opens it pre-searched. Local over GET api/admin/entry-queue. Off = no search. */
+  native_entry_queue_search: { label: 'תור הכניסה: חיפוש לפי שם או מייל (אפליקציה)', defaultEnabled: false },
+  /** 03.12 (native, H6, PWA gap 25): ניהול › roles › a role holder → "send the notification again" and when it last
+   *  went out (POST api/admin/roles action "notify", lastNotifiedAt). Off = no resend. */
+  native_roles_resend_push: { label: 'תפקידים: שליחת התראת התפקיד שוב (אפליקציה)', defaultEnabled: false },
+  /** 03.12 (native, H7, PWA gap 7): who clapped — the feed card's faces + names line from `likePreview`, and the full
+   *  list sheet (GET api/feed/likes). Off = count only. */
+  native_feed_likers: { label: 'פיד: מי מחא כפיים (אפליקציה)', defaultEnabled: false },
+  /** 03.12 (native, H8, PWA gap 8): claps + comments on the feed's pinned posts and the session-photos card
+   *  (POST api/feed/like + the item's comments). Off = no actions on those cards. */
+  native_pinned_social: { label: 'פיד: מחיאות ותגובות על פוסטים נעוצים ותמונות (אפליקציה)', defaultEnabled: false },
+  /** 03.12 (native, H9, PWA gap 9): the feed's scope chip — what (all / runs / updates) and of whom (club, my pack, any
+   *  pack, me, favourites, academy), via GET api/feed `squad` + `types`. Off = the old three-way title menu. */
+  native_feed_scope: { label: 'פיד: בחירת תצוגה ומי (אפליקציה)', defaultEnabled: false },
+  /** 03.12 (native, H10, PWA gap 20): "personal record · 10 km" on the feed card and the run header when the run holds
+   *  a PR (one GET api/club/records?view=buckets per feed). Off = no badge. */
+  native_feed_pr_badge: { label: 'פיד: תג שיא אישי (אפליקציה)', defaultEnabled: false },
+  /** 03.12 (native, H11, PWA gap 26): the run-chat button on the feed card for the run's athlete or staff (opens the
+   *  existing run chat, so `run_chat` must be on too). No new read. Off = no button. */
+  native_feed_run_chat: { label: 'פיד: כפתור צ׳אט ריצה (אפליקציה)', defaultEnabled: false },
+  /** 03.12 (native, H12, F2 gap 6): השבוע's default layout also shows tomorrow's team-day RSVP in the today / done /
+   *  evening moments (GET/POST api/attendance). Off = only in the rest moment. */
+  native_week_tomorrow_rsvp: { label: 'השבוע: אישור הגעה למחר בכל שעות היום (אפליקציה)', defaultEnabled: false },
+  /** 03.12 (native, H13, F2 gap 23): השבוע › each planned day row adds its session headline — main block + the viewer's
+   *  target pace (from api/dashboard/weekly). No new read. Off = as before. */
+  native_week_session_headline: { label: 'השבוע: כותרת האימון בכל יום (אפליקציה)', defaultEnabled: false },
+  /** 03.12 (native, H14, PWA gap 14): the interval card on run detail — reps hit / total, each rep's pace against its
+   *  target, its HR and the recovery after it (from the verdict's watch steps already read). No new request. Off = no card. */
+  native_run_intervals: { label: 'ריצה: כרטיס אינטרוולים (אפליקציה)', defaultEnabled: false },
+  /** 03.12 (native, H15, PWA gap 10): my own followers / following on my profile — the counts, a sheet with both lists,
+   *  unfollow (GET api/athletes/:id/connections, DELETE api/athletes/follow). Off = no follows on the profile. */
+  native_profile_follows: { label: 'פרופיל: עוקבים ונעקבים (אפליקציה)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;
