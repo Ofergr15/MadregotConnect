@@ -366,6 +366,32 @@ export const FEATURES = {
   /** 03.12 (native, H15, PWA gap 10): my own followers / following on my profile — the counts, a sheet with both lists,
    *  unfollow (GET api/athletes/:id/connections, DELETE api/athletes/follow). Off = no follows on the profile. */
   native_profile_follows: { label: 'פרופיל: עוקבים ונעקבים (אפליקציה)', defaultEnabled: false },
+  /** 03.12 (native, I4, PWA gap 11): the runner's own active challenges with progress — on my profile (under the
+   *  badges) and on the club tab's "יעד החודש" screen (GET api/challenges?athleteId=, self or staff). Off = no card. */
+  native_runner_challenges: { label: 'פרופיל: האתגרים הפעילים שלי והתקדמות (אפליקציה)', defaultEnabled: false },
+  /** 03.12 (native, I4, PWA gap 15): the run's own feed post — caption, tag, up to 4 photos and "רק אני" from run detail
+   *  (GET api/feed/items/:activityId?by=activity, PATCH api/feed/items/:id, POST api/feed/media), and the caption + tag
+   *  on run cards in the feed. Off = no post editor, no captions on run cards. */
+  native_run_post_caption: { label: 'ריצה: כיתוב, תגית ותמונות לפוסט הריצה (אפליקציה)', defaultEnabled: false },
+  /** 03.12 (native, I4, PWA gap 16): the weekly summary of any past week, ‹ › between weeks, with the pack comparison
+   *  and the 4-week trend (GET api/week-story/card?weekStart=). Entry row on השבוע. Off = no past-week summary. */
+  native_past_week_summary: { label: 'השבוע: סיכום של כל שבוע קודם (אפליקציה)', defaultEnabled: false },
+  /** 03.12 (native, I4, PWA gap 17): a teammate's week against their plan on their profile — ring, "where" lines, day
+   *  dots and a day sheet (stats planWeek + GET api/plans/week?lane=<id>). Off = no week-plan card on their profile. */
+  native_teammate_week_plan: { label: 'פרופיל: השבוע מול התוכנית בפרופיל של חברי המועדון (אפליקציה)', defaultEnabled: false },
+  /** 03.12 (native, I4, PWA gap 21): מועדון › טבלאות המועדון — this week's / month's km, week streak, workouts and
+   *  events, with pack + gender filters (GET api/groups/leaderboard, any member). Off = no leaderboards screen. */
+  native_club_leaderboards: { label: 'מועדון: טבלאות המועדון (אפליקציה)', defaultEnabled: false },
+  /** 03.12 (native, I4, PWA gap 22): "הודעה למועדון" › "איפה זה מופיע" — a feed post, the Madregot circle, or both
+   *  (POST api/admin/club-stories + POST api/admin/publish/message). Story editors only. Off = feed post only. */
+  native_composer_story_place: { label: 'הודעה למועדון: איפה זה מופיע (אפליקציה)', defaultEnabled: false },
+  /** 03.12 (native, I5): the ניהול home's "בלי סנכרון 7 ימים" card — active members with no sync in 7 Israel days (or
+   *  nothing linked), first names, tap → full list oldest first (GET api/athletes lastSynced + GET api/admin/people).
+   *  People-family callers only. Off = no card. */
+  native_mgmt_not_synced: { label: 'ניהול: בלי סנכרון 7 ימים (אפליקציה)', defaultEnabled: false },
+  /** 03.12 (native, I6): the profile records grid badges "חדש" on every record set in the last 7 days (Israel
+   *  calendar), not only the newest one (api/athletes/prs, no new read). Off = newest-record-only badge. */
+  native_profile_pr_new_7d: { label: 'פרופיל: תג "חדש" לכל שיא מ-7 הימים האחרונים (אפליקציה)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;

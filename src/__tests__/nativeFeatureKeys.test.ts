@@ -11,6 +11,8 @@ import { FEATURES } from '@/lib/features/flags';
  * 03.12: + 13 keys from the native H1-H13 branches (week setup, mgmt search/quick jobs, release approval, entry queue,
  *        roles resend, feed likers/pinned social/scope/PR badge/run chat, week tomorrow RSVP/session headline).
  * 03.12: + native_run_intervals / native_profile_follows (native H14/H15).
+ * 03.12: + 8 keys from the native I4/I5/I6 branches (runner challenges, run post caption, past week summary, teammate
+ *        week plan, club leaderboards, composer story place, mgmt not synced, profile PR new 7d).
  */
 const NATIVE_KEYS = [
   "academy_chat_send",
@@ -47,9 +49,11 @@ const NATIVE_KEYS = [
   "native_chat_group_edit",
   "native_chat_mute",
   "native_chat_photos",
+  "native_club_leaderboards",
   "native_club_stories",
   "native_club_today",
   "native_club_updates",
+  "native_composer_story_place",
   "native_core_perks",
   "native_entry_queue_search",
   "native_feed_comment_preview",
@@ -78,6 +82,7 @@ const NATIVE_KEYS = [
   "native_mgmt_leads",
   "native_mgmt_manager_home_v2",
   "native_mgmt_messages",
+  "native_mgmt_not_synced",
   "native_mgmt_numbers",
   "native_mgmt_onboarding_funnel",
   "native_mgmt_pack_board",
@@ -107,12 +112,14 @@ const NATIVE_KEYS = [
   "native_onboarding_setup",
   "native_pack_chat",
   "native_pack_standings",
+  "native_past_week_summary",
   "native_photos",
   "native_pinned_social",
   "native_plan_story",
   "native_practice",
   "native_profile_attention",
   "native_profile_follows",
+  "native_profile_pr_new_7d",
   "native_profile_record_ranks",
   "native_push_links",
   "native_race_history",
@@ -120,8 +127,10 @@ const NATIVE_KEYS = [
   "native_resend_workout",
   "native_roles_resend_push",
   "native_run_intervals",
+  "native_run_post_caption",
   "native_run_records",
   "native_run_share",
+  "native_runner_challenges",
   "native_self_group_change",
   "native_share_v2",
   "native_staff_pin",
@@ -130,6 +139,7 @@ const NATIVE_KEYS = [
   "native_story_prefs",
   "native_strava_signin",
   "native_surveys",
+  "native_teammate_week_plan",
   "native_waiting_close",
   "native_waiting_reports",
   "native_week_left",
