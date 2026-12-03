@@ -307,6 +307,20 @@ export const FEATURES = {
   native_academy_move_in_band: { label: 'אקדמיה: הזזה בתוך טווח הקצב (אפליקציה)', defaultEnabled: false },
   /** Night 02.12 (native, F11): celebrations in the app. Off = no celebration surface. */
   native_celebrations: { label: 'חגיגות ורגעים מיוחדים (אפליקציה)', defaultEnabled: false },
+  /** 03.12 (native, F2 gap 1): the club feed's other items — member posts, announcements, badges, "a new plan is out" —
+   *  read from the same GET api/feed page as the runs. Off = runs only, as before. */
+  native_feed_posts: { label: 'פיד: פוסטים, הודעות ותגים (אפליקציה)', defaultEnabled: false },
+  /** 03.12 (native, F2 gap 2): the feed's "new post" composer — text + up to 4 photos (POST api/feed/media, then
+   *  POST api/feed/posts). Off = no composer in the app. */
+  native_feed_composer: { label: 'פיד: כתיבת פוסט חדש (אפליקציה)', defaultEnabled: false },
+  /** 03.12 (native, F2 gap 3): a day's sheet in the week lists that day's runs, each opening its run detail. Off = as before. */
+  native_week_open_run: { label: 'השבוע: ריצות היום נפתחות לפירוט (אפליקציה)', defaultEnabled: false },
+  /** 03.12 (native, F2 gap 4): after approving a registration, a hand-off sheet (WhatsApp / copy / share of the join
+   *  link) and whether the approval mail went out — from POST api/admin/registrations/approve. Off = the old line. */
+  native_approve_handoff: { label: 'אישור הרשמה: שליחת קישור ההצטרפות (אפליקציה)', defaultEnabled: false },
+  /** 03.12 (native, F2 gap 5): Settings › notifications › stories — the member's own story opt-outs
+   *  (GET/PUT api/me/story-prefs). Off = no stories card. */
+  native_story_prefs: { label: 'הגדרות: העדפות סיפורים (אפליקציה)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;

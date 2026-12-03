@@ -7,6 +7,7 @@ import { FEATURES } from '@/lib/features/flags';
  * here AND to FEATURES. A key the server doesn't know is never returned by /api/features/me, so the app
  * silently keeps it off — that is how the stage-1 comment preview would have shipped dark (28.11).
  * 02.12: + native_academy_action_cards / _home_today / _move_in_band and native_celebrations (night set F branches).
+ * 03.12: + native_feed_posts / _feed_composer / _week_open_run / _approve_handoff / _story_prefs (F2 gaps 1-5).
  */
 const NATIVE_KEYS = [
   "academy_chat_send",
@@ -36,6 +37,7 @@ const NATIVE_KEYS = [
   "native_academy_home_today",
   "native_academy_move_in_band",
   "native_apple_signin",
+  "native_approve_handoff",
   "native_benefits",
   "native_bug_report",
   "native_celebrations",
@@ -47,6 +49,8 @@ const NATIVE_KEYS = [
   "native_club_updates",
   "native_core_perks",
   "native_feed_comment_preview",
+  "native_feed_composer",
+  "native_feed_posts",
   "native_mentions",
   "native_messages_results",
   "native_metrickit",
@@ -108,11 +112,13 @@ const NATIVE_KEYS = [
   "native_staff_pin",
   "native_store",
   "native_store_orders",
+  "native_story_prefs",
   "native_strava_signin",
   "native_surveys",
   "native_waiting_close",
   "native_waiting_reports",
   "native_week_left",
+  "native_week_open_run",
   "native_week_share",
   "native_week_where",
   "new_record_sheet",
