@@ -443,6 +443,20 @@ export const FEATURES = {
   /** 04.12 (native, M6): swipe actions on inbox rows — "סימון כנקרא" (POST api/notifications/seen only when nothing is
    *  left unread) and "השתקת השרשור" (local, per account on this phone). Off = no swipe actions. */
   native_inbox_swipe_actions: { label: 'התראות: החלקה לסימון כנקרא ולהשתקה (אפליקציה)', defaultEnabled: false },
+  /** 04.12 (native, M7): the ניהול home's "האימון היום" card on a team day — who said they're coming (GET
+   *  api/attendance/lineup), who came (GET api/attendance/real), one tap to נוכחות באימון. Attendance-family callers
+   *  only. Off = no card. */
+  native_mgmt_today_session: { label: 'ניהול: האימון היום — מי מגיע ומי הגיע (אפליקציה)', defaultEnabled: false },
+  /** 04.12 (native, M8): כאב ומשוב › "כאב" — staff pain reports newest first, a row opens the runner's card, "לענות"
+   *  opens the report (same list and read, GET api/pain-reports?staff=1). Off = the old rows. */
+  native_mgmt_pain_list: { label: 'ניהול: רשימת דיווחי כאב חדשה (אפליקציה)', defaultEnabled: false },
+  /** 04.12 (native, M9): הגדרות › התראות decides two rows the way the PWA's NotificationPrefs does — "ניהול המועדון" by
+   *  the prefs answer's isStaff, "תזכורת בוקר" only for a non-staff academy member (api/athletes/notification-prefs).
+   *  Off = the rows as before. */
+  native_notif_categories_v2: { label: 'התראות: קטגוריות לפי תפקיד, כמו באתר (אפליקציה)', defaultEnabled: false },
+  /** 04.12 (native, M10): the trainee's academy home — "האימון הבא · מחר" above the night hero when it isn't showing
+   *  the next workout (api/academy/today + api/academy/me, already read). The day only, no countdown. Off = no line. */
+  native_academy_next_workout: { label: 'אקדמיה: האימון הבא בדף הבית של המתאמן (אפליקציה)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;

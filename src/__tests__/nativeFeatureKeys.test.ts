@@ -16,6 +16,7 @@ import { FEATURES } from '@/lib/features/flags';
  * 04.12: + 17 keys from the native K / M branches (rep charts, what's-new unseen, watch alerts tip, team volume profile,
  *        week open today, coach card actions, feed map thumb, podium heights, week past-day tap, profile week ring,
  *        packs sparkline, feed pack today, week swipe, run best km, profile year card, pack week leaderboard, inbox swipe).
+ * 04.12: + native_mgmt_today_session / _mgmt_pain_list / _notif_categories_v2 / _academy_next_workout (native M7-M10).
  */
 const NATIVE_KEYS = [
   "academy_chat_send",
@@ -44,6 +45,7 @@ const NATIVE_KEYS = [
   "native_academy_action_cards",
   "native_academy_home_today",
   "native_academy_move_in_band",
+  "native_academy_next_workout",
   "native_apple_signin",
   "native_approve_handoff",
   "native_benefits",
@@ -97,6 +99,7 @@ const NATIVE_KEYS = [
   "native_mgmt_pack_stories",
   "native_mgmt_packs",
   "native_mgmt_pain",
+  "native_mgmt_pain_list",
   "native_mgmt_people",
   "native_mgmt_plan_builder",
   "native_mgmt_plan_history",
@@ -112,10 +115,12 @@ const NATIVE_KEYS = [
   "native_mgmt_signup_tests",
   "native_mgmt_staff_week",
   "native_mgmt_team_volume",
+  "native_mgmt_today_session",
   "native_mgmt_tool_search",
   "native_mgmt_training",
   "native_mgmt_u21_admin",
   "native_mgmt_users",
+  "native_notif_categories_v2",
   "native_onboarding_setup",
   "native_pack_chat",
   "native_pack_standings",
