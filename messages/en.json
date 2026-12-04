@@ -1176,7 +1176,19 @@
     "status_pending_payment": "Awaiting Payment",
     "status_paid": "Paid",
     "status_fulfilled": "Fulfilled",
-    "status_cancelled": "Cancelled"
+    "status_cancelled": "Cancelled",
+    "emailPreview": {
+      "open": "Email preview",
+      "title": "Order status email",
+      "dryRun": "Preview only. This email is not sent, and status emails aren't sent yet at all.",
+      "statusLabel": "The email sent when the status is",
+      "loading": "Loading…",
+      "loadFail": "Couldn't build the preview. Try again.",
+      "noAddress": "This member has no email address, so the email would not arrive.",
+      "subject": "Subject",
+      "frameTitle": "The status email as it would be sent",
+      "none": "No email is sent for this status."
+    }
   },
   "groups": {
     "title": "Training Groups",
