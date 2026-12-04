@@ -392,6 +392,71 @@ export const FEATURES = {
   /** 03.12 (native, I6): the profile records grid badges "חדש" on every record set in the last 7 days (Israel
    *  calendar), not only the newest one (api/athletes/prs, no new read). Off = newest-record-only badge. */
   native_profile_pr_new_7d: { label: 'פרופיל: תג "חדש" לכל שיא מ-7 הימים האחרונים (אפליקציה)', defaultEnabled: false },
+  /** 04.12 (native, K, PWA gap 24): run detail › ניתוח — HR recovery between reps, cadence and stride per rep, and
+   *  pace × HR (GET api/activities/analysis recovery / technique / workout.reps + the stream). Off = no rep charts. */
+  native_run_rep_charts: { label: 'ריצה: גרפים לכל חזרה — התאוששות, קדנס ודופק (אפליקציה)', defaultEnabled: false },
+  /** 04.12 (native, K, PWA gap 27): הגדרות › עזרה ואודות › "מה חדש" — a badge with the notes this device has not seen,
+   *  "חדש" on them, and a note's href opens its native screen (GET api/whats-new only). Off = the plain list. */
+  native_whats_new_unseen: { label: 'מה חדש: תג לעדכונים שלא נקראו (אפליקציה)', defaultEnabled: false },
+  /** 04.12 (native, K, PWA gap 28): Settings › ריצה — the Garmin Audio Prompts tip (steps already beep and vibrate,
+   *  Audio Prompts add spoken cues), dismissible per device, only with a Garmin linked. Copy only. Off = no tip. */
+  native_watch_alerts_tip: { label: 'הגדרות: טיפ התראות קוליות בשעון גרמין (אפליקציה)', defaultEnabled: false },
+  /** 04.12 (native, K, PWA gap 29): נפח קבוצתי › a runner → their profile — a "לפרופיל" row on the runner's volume
+   *  detail and a VoiceOver action on the table row (api/athletes/:id/public + stats). Off = no link to the profile. */
+  native_team_volume_profile: { label: 'נפח קבוצתי: מעבר לפרופיל של רץ (אפליקציה)', defaultEnabled: false },
+  /** 04.12 (native, K, PWA gap 31): השבוע › today's row and day sheet say "היום עוד פתוח" while today has a prescribed
+   *  session and no run yet (the PWA WeekTab openToday). No new read. Off = no note. */
+  native_week_open_today: { label: 'השבוע: "היום עוד פתוח" כשעוד אין ריצה (אפליקציה)', defaultEnabled: false },
+  /** 04.12 (native, K7): the coach's runner card (RunnerView + the people wall's face card) gets three quick actions —
+   *  message, the runner's last run, the runner's week plan (GET api/plans/week lane=<athleteId>). Off = the card as before. */
+  native_coach_card_actions: { label: 'מאמן: פעולות מהירות בכרטיס הרץ (אפליקציה)', defaultEnabled: false },
+  /** 04.12 (native, K8): every feed run card with a route shows a small map thumbnail beside its numbers instead of the
+   *  big map, from the item's own routePreview (no new read). No GPS = no thumbnail. Off = the big map. */
+  native_feed_map_thumb: { label: 'פיד: מפה קטנה בכרטיס הריצה (אפליקציה)', defaultEnabled: false },
+  /** 04.12 (native, K9): the club medal podium shows each runner's profile photo and step heights scaled from the
+   *  results (avatarUrl from api/club/records, /podium, api/records/weekly). Client only. Off = initials, fixed steps. */
+  native_podium_real_heights: { label: 'מועדון: פודיום עם תמונות וגבהים לפי התוצאות (אפליקציה)', defaultEnabled: false },
+  /** 04.12 (native, K10): השבוע › a tap on a past day opens its run (one run), the day's run list (several) or the plan
+   *  detail (none); today and future days unchanged (api/activities, no new read). Off = the day sheet as before. */
+  native_week_past_day_direct: { label: 'השבוע: לחיצה על יום שעבר פותחת ישר את הריצה (אפליקציה)', defaultEnabled: false },
+  /** 04.12 (native, K11): a ring around the profile's week-km number — progress to this week's plan target (GET
+   *  api/dashboard/weekly), in the member's group colour; no target = the plain number. Off = no ring. */
+  native_profile_week_ring: { label: 'פרופיל: טבעת התקדמות ליעד השבועי (אפליקציה)', defaultEnabled: false },
+  /** 04.12 (native, K12): ניהול › דבוקות ורצים — a weekly-km sparkline on every pack card (GET api/coach/volume?weeks=8)
+   *  and a "הכי הרבה זמן בלי ריצה" hero over the quiet list (GET api/coach/quiet). Off = cards without a trend. */
+  native_packs_sparkline: { label: 'ניהול: מגמת ק"מ לדבוקה והרץ השקט ביותר (אפליקציה)', defaultEnabled: false },
+  /** 04.12 (native, M1): "פעילות החבר׳ה היום" at the top of the feed — today's runs of the caller's pack, sideways, a card
+   *  opens the run (no read of its own: the feed's loaded pages + the saved group). Off = no strip. */
+  native_feed_pack_today: { label: 'פיד: פעילות החבר׳ה היום (אפליקציה)', defaultEnabled: false },
+  /** 04.12 (native, M2): השבוע swipes between plan weeks (Sunday → Saturday) under a pinned week header with ‹ › buttons
+   *  (GET api/plans/week?weekStart&lane=mine + api/activities scope=self). Off = this week only. */
+  native_week_swipe: { label: 'השבוע: החלקה בין שבועות התוכנית (אפליקציה)', defaultEnabled: false },
+  /** 04.12 (native, M3): run detail › הקפות › לפי ק״מ — the fastest full kilometre marked in the member's group colour
+   *  with "המהיר" beside it (splits from api/activities/stream or /details, no new read). Off = no mark. */
+  native_run_best_km: { label: 'ריצה: סימון הק״מ המהיר בפיצולים (אפליקציה)', defaultEnabled: false },
+  /** 04.12 (native, M4): the own profile's "השנה במספרים" card — km, runs, the longest run and records this calendar
+   *  year (GET api/athletes/:me/stats + api/activities?since=); hidden with no runs this year. Off = no card. */
+  native_profile_year_card: { label: 'פרופיל: השנה במספרים (אפליקציה)', defaultEnabled: false },
+  /** 04.12 (native, M5, on native_club_leaderboards): the viewer's own row stays pinned over the bottom while the board
+   *  scrolls it off screen — this week's km in my pack and every other board (tap = scroll to it). Off = no pinned row. */
+  native_pack_week_leaderboard: { label: 'טבלאות המועדון: השורה שלי נעוצה בתחתית (אפליקציה)', defaultEnabled: false },
+  /** 04.12 (native, M6): swipe actions on inbox rows — "סימון כנקרא" (POST api/notifications/seen only when nothing is
+   *  left unread) and "השתקת השרשור" (local, per account on this phone). Off = no swipe actions. */
+  native_inbox_swipe_actions: { label: 'התראות: החלקה לסימון כנקרא ולהשתקה (אפליקציה)', defaultEnabled: false },
+  /** 04.12 (native, M7): the ניהול home's "האימון היום" card on a team day — who said they're coming (GET
+   *  api/attendance/lineup), who came (GET api/attendance/real), one tap to נוכחות באימון. Attendance-family callers
+   *  only. Off = no card. */
+  native_mgmt_today_session: { label: 'ניהול: האימון היום — מי מגיע ומי הגיע (אפליקציה)', defaultEnabled: false },
+  /** 04.12 (native, M8): כאב ומשוב › "כאב" — staff pain reports newest first, a row opens the runner's card, "לענות"
+   *  opens the report (same list and read, GET api/pain-reports?staff=1). Off = the old rows. */
+  native_mgmt_pain_list: { label: 'ניהול: רשימת דיווחי כאב חדשה (אפליקציה)', defaultEnabled: false },
+  /** 04.12 (native, M9): הגדרות › התראות decides two rows the way the PWA's NotificationPrefs does — "ניהול המועדון" by
+   *  the prefs answer's isStaff, "תזכורת בוקר" only for a non-staff academy member (api/athletes/notification-prefs).
+   *  Off = the rows as before. */
+  native_notif_categories_v2: { label: 'התראות: קטגוריות לפי תפקיד, כמו באתר (אפליקציה)', defaultEnabled: false },
+  /** 04.12 (native, M10): the trainee's academy home — "האימון הבא · מחר" above the night hero when it isn't showing
+   *  the next workout (api/academy/today + api/academy/me, already read). The day only, no countdown. Off = no line. */
+  native_academy_next_workout: { label: 'אקדמיה: האימון הבא בדף הבית של המתאמן (אפליקציה)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;
