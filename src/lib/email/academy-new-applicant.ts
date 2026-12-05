@@ -60,7 +60,7 @@ export function whatsappNumber(phone: unknown): string | null {
 }
 
 export function newApplicantSubject(p: Pick<NewApplicant, 'name' | 'intake' | 'existingTrainee'>): string {
-  if (p.existingTrainee) return `📋 ${p.name} מילא/ה את הטופס · מתאמן/ת קיים/ת`;
+  if (p.existingTrainee) return `📋 ${p.name} · הטופס מולא · כבר באקדמיה`;
   const age = ageFrom(p.intake?.birthDate);
   const parts = [p.name, age ? String(age) : '', focusShort(p.intake?.focus)].filter(Boolean);
   return `🎓 מועמד חדש: ${parts.join(' · ')}`;
@@ -108,7 +108,7 @@ export function renderAcademyNewApplicant(p: NewApplicant): string {
     : '';
 
   const existing = p.existingTrainee
-    ? `<div style="margin: 14px 0 0; background: #EEF0FF; border-radius: 12px; padding: 10px 13px; font-size: 13.5px; line-height: 1.55; font-weight: 700; color: #1A22A8;">🎓 מתאמן/ת קיים/ת באקדמיה — לא מועמד/ת חדש/ה. מילא/ה את הפרטים לקראת המעבר לאפליקציה; המאמן כבר נבחר, ונשאר רק לאשר.</div>`
+    ? `<div style="margin: 14px 0 0; background: #EEF0FF; border-radius: 12px; padding: 10px 13px; font-size: 13.5px; line-height: 1.55; font-weight: 700; color: #1A22A8;">🎓 כבר באקדמיה — לא הרשמה חדשה. הפרטים מולאו לקראת המעבר לאפליקציה; המאמן כבר נבחר, ונשאר רק לאשר.</div>`
     : p.existingMember
     ? `<div style="margin: 14px 0 0; background: #FFF4E5; border-radius: 12px; padding: 10px 13px; font-size: 13.5px; line-height: 1.55; font-weight: 600; color: #8A4B00;">👤 המייל הזה כבר שייך לרץ במועדון, והחשבון שלו לא שונה. אפשר לקשר מהכרטיס.</div>`
     : str(p.likelyMember)

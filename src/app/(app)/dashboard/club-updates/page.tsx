@@ -101,9 +101,9 @@ export default function ClubUpdatesAdminPage() {
               <FeedAvatar name={p.name} url={p.avatarUrl} className="h-9 w-9 text-xs" />
               <span className="min-w-0 flex-1">
                 <b className="block truncate text-[14.5px] text-ink-900">{p.name}</b>
-                <small className="block text-[11.5px] text-ink-400">{p.role === 'צוות' ? 'חבר/ה במועדון' : p.role}</small>
+                <small className="block text-[11.5px] text-ink-400">{p.role === 'צוות' ? 'מהמועדון' : p.role}</small>
               </span>
-              <Switch checked={writers.has(p.id)} loading={saving === p.id} onChange={(on) => toggleWriter(p.id, on)} activeColor="bg-[#16794A]" ariaLabel={`${p.name} כותב/ת`} />
+              <Switch checked={writers.has(p.id)} loading={saving === p.id} onChange={(on) => toggleWriter(p.id, on)} activeColor="bg-[#16794A]" ariaLabel={`הרשאת כתיבה · ${p.name}`} />
             </div>
           ))}
         </div>
