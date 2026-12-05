@@ -13,13 +13,13 @@ async function run(request: NextRequest) {
   if (await cronPaused()) return NextResponse.json({ paused: true });
   const secret = process.env.CRON_SECRET;
   if (!secret || request.headers.get('authorization') !== `Bearer ${secret}`) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    return NextResponse.json({ error: 'Unauthorized', code: 'unauthenticated' }, { status: 401 });
   }
   try {
     return NextResponse.json(await dryRunDueComposerItems(createServerClient()));
   } catch (error) {
     console.error('scheduled-composer dry run failed', error);
-    return NextResponse.json({ error: 'dry run failed' }, { status: 500 });
+    return NextResponse.json({ error: 'dry run failed', code: 'internal' }, { status: 500 });
   }
 }
 export const POST = run;
