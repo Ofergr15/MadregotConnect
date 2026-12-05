@@ -274,7 +274,7 @@ export function AcademyHome({
           <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[#F1EAFE] text-[#7C3AED]"><MessageSquare className="h-[18px] w-[18px]" /></span>
           <span className="min-w-0 flex-1">
             <b className="block text-sm font-extrabold text-ink-700">שיחות · <bdi dir="ltr">{threadsCount}</bdi></b>
-            <small className="block text-2xs text-ink-500">{isManager ? 'את/ה בכל שיחה של מאמן ומתאמן' : 'השיחות עם המתאמנים שלך'}</small>
+            <small className="block text-2xs text-ink-500">{isManager ? 'כל השיחות של המאמנים והמתאמנים' : 'השיחות עם המתאמנים שלך'}</small>
           </span>
           {!!threadsUnread && <bdi dir="ltr" className="rounded-pill bg-accent-red px-2 text-2xs font-black leading-5 text-white">{threadsUnread}</bdi>}
           <ChevronLeft className="h-4 w-4 shrink-0 text-ink-300" />

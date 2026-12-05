@@ -1,0 +1,51 @@
+# Nightly accessibility run (task 68): `npm run test:a11y` runs every spec in tests/a11y —
+# the empty-body axe audit (axe.spec.ts) AND the seeded-club smoke + axe on the 10 main pages
+# (smoke.spec.ts, task 111 / #242) — against a production build with PLACEHOLDER env
+# (see playwright.a11y.config.ts), so nothing reaches a real DB.
+# src/__tests__/a11yNightlyCoversSmoke.test.ts guards both: the specs and this trigger set.
+#
+# Deliberately NOT on pull_request: a11y regressions aren't minute-urgent, and the ~3 min
+# build+run would slow every PR. Once a night is enough to catch them within a day.
+# A failure only marks this run red; it sends nothing to members.
+name: A11y nightly
+
+on:
+  schedule:
+    - cron: '0 0 * * *'   # 00:00 UTC = 03:00 Israel summer / 02:00 winter
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  a11y:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NODE_OPTIONS: --max-old-space-size=6144
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      # Builds with placeholder env and serves on :3100 (playwright.a11y.config.ts webServer).
+      - name: Axe
+        run: npm run test:a11y
+
+      - name: Upload report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: a11y-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
