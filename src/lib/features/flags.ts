@@ -480,6 +480,10 @@ export const FEATURES = {
   /** 05.12 (native, O11): ניהול › התראות › הודעות וסקרים מתוזמנים — compose a message or poll, audience, send time, repeat
    *  days and a dry run (api/admin/scheduled-composer, server PR #349 on #347 + #267). Off = no composer. */
   native_scheduled_composer: { label: 'הודעות וסקרים מתוזמנים (אפליקציה)', defaultEnabled: false },
+  /** 05.12 (native, P5b): the annual story "השנה שלך" — a card on the feed top and the profile, the full-screen paged
+   *  story and a share image that respects the hidden stats (GET api/stories/annual + POST api/stories/mark). The server
+   *  gates the window (31.12 at its hour → 31.1), the stories gate and the opt-out. Off = no card. */
+  native_annual_story: { label: 'השנה שלך: הסיפור השנתי (אפליקציה)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;
