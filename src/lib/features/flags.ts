@@ -491,6 +491,10 @@ export const FEATURES = {
   /** 05.12 (native, P5c): run detail › סקירה "לפי התוכנית: <type> · N%" — the run's km against the day's planned km
    *  (GET api/activities/[id]/plan-match), with a link to the week's plan. Off = no plan-match line. */
   native_run_plan_match: { label: 'ריצה: לפי התוכנית — מול הק"מ המתוכנן (אפליקציה)', defaultEnabled: false },
+  /** 05.12 (native, r16 + K9/Q6): the club medal podium — the records podium from the server (GET api/club/records/podium,
+   *  competition ranking 1·1·3) and, on the club week board + records table, profile photos, step heights scaled from
+   *  the results and the group-colour ring. Off = the table's first three, initials, fixed steps. */
+  native_club_podium: { label: 'מועדון: פודיום המדליות (אפליקציה)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;
