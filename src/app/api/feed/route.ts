@@ -4,9 +4,10 @@ import { createServerClient } from '@/lib/supabase/server';
 import { requireSession, authError } from '@/lib/auth-session';
 import { FEED_SELECT, projectFeedItem, type FeedItem } from '@/lib/feed/project';
 import { strengthForFeed } from '@/lib/activities/strength-feed';
-import { clampFeedLimit, parseFeedCursor } from '@/lib/feed/pagination';
+import { clampFeedLimit, encodeFeedCursor, feedCursorOrFilter, parseFeedCursor } from '@/lib/feed/pagination';
 import { pendingAthleteIds, withoutPendingAuthors } from '@/lib/auth/pending-athletes';
-import { testAccountIds, hiddenTestAccountsFor } from '@/lib/athletes/test-accounts';
+import { testAccountIds } from '@/lib/athletes/test-accounts';
+import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { loadFeedContext } from '@/lib/feed/context';
 import { blockedAuthorIds } from '@/lib/moderation/blocks';
 import { parseSquadParam } from '@/lib/feed/squad-filter';
@@ -116,31 +117,49 @@ async function handleGET(request: Request) {
       if (squadAuthorIds.length === 0) return NextResponse.json({ items: [], nextCursor: null });
     }
 
-    let query = supabase
-      .from('feed_items')
-      .select(FEED_SELECT)
-      .is('deleted_at', null)
-      .order('occurred_at', { ascending: false })
-      .order('id', { ascending: false })
-      .limit(limit + 1); // one extra row tells us whether more pages exist
+    // App Review (01.12): a test-account caller reads only itself + its demo group. Known only once
+    // the test ids are in, so it doesn't hold up a real member's page: their query goes out now and
+    // a test caller's is re-asked below, narrowed IN the query (a page of 20 real runs filtered to
+    // nothing would read as an empty club), and without author-less club posts.
+    const visRead = testRead.then((ids) => callerVisibility(supabase, auth.user, ids));
+    visRead.catch(() => {});
+    const pageQuery = (authors: string[] | null) => {
+      let q = supabase
+        .from('feed_items')
+        .select(FEED_SELECT)
+        .is('deleted_at', null)
+        .order('occurred_at', { ascending: false })
+        .order('id', { ascending: false })
+        .limit(limit + 1); // one extra row tells us whether more pages exist
 
-    if (types.length > 0) query = query.in('type', types);
-    if (squadAuthorIds) query = query.in('author_athlete_id', squadAuthorIds);
+      if (types.length > 0) q = q.in('type', types);
+      if (authors) q = q.in('author_athlete_id', authors);
 
-    // Cursor is "<iso timestamp>,<uuid>": strictly-after in the composite sort order.
-    if (parsedCursor) {
-      query = parsedCursor.id
-        ? query.or(
-            `occurred_at.lt.${parsedCursor.time},and(occurred_at.eq.${parsedCursor.time},id.lt.${parsedCursor.id})`,
-          )
-        : query.lt('occurred_at', parsedCursor.time);
+      // Cursor is "<iso timestamp>,<uuid>": strictly-after in the composite sort order.
+      // Both parts are validated by parseFeedCursor before they reach this filter string.
+      if (parsedCursor) {
+        const orFilter = feedCursorOrFilter(parsedCursor);
+        q = orFilter ? q.or(orFilter) : q.lt('occurred_at', parsedCursor.time);
+      }
+      return q;
+    };
+    // Sent now (a builder only runs when awaited), so the test-id read overlaps it.
+    const firstRead = Promise.resolve(pageQuery(squadAuthorIds));
+    firstRead.catch(() => {});
+    let pageRead = firstRead;
+    const vis = await visRead;
+    if (vis.scope) {
+      const allowed = vis.scope.athleteIds;
+      const narrowed = (squadAuthorIds ?? [...allowed]).filter((id) => allowed.has(id));
+      if (narrowed.length === 0) return NextResponse.json({ items: [], nextCursor: null });
+      pageRead = Promise.resolve(pageQuery(narrowed));
     }
 
     // Who is still waiting for approval doesn't depend on the page, so it is asked
     // alongside it rather than after it: one function↔DB round trip (~225 ms to
     // Tokyo) less on the request the first card waits for. pendingAthleteIds never
     // rejects (a failed read is an empty set).
-    const { data: rows, error } = await query;
+    const { data: rows, error } = await pageRead;
     if (error) throw error;
 
     const raw = (rows || []).slice(0, limit);
@@ -152,7 +171,8 @@ async function handleGET(request: Request) {
     if (auth.user.athleteId) pending.delete(auth.user.athleteId);
     // Test accounts (migration 201): hidden from other members, visible to
     // themselves and staff — dropped through the same filter as pending authors.
-    for (const id of hiddenTestAccountsFor(await testRead, auth.user)) pending.add(id);
+    // A test-account caller: everyone outside its demo group (already narrowed in the query).
+    for (const id of vis.hidden) pending.add(id);
     // Members this viewer blocked (migration 203) — fails open to nobody.
     for (const id of await blockedRead) pending.add(id);
     // A birthday set to "circle only" (story_instances.placement, 162) lives on the circles, not in the list.
@@ -171,7 +191,7 @@ async function handleGET(request: Request) {
     const items: FeedItem[] = await strengthForFeed(supabase, page.map((row) => projectFeedItem(row, ctx)), auth.user.athleteId ?? null);
 
     const last = raw[raw.length - 1] as { occurred_at: string; id: string } | undefined;
-    const nextCursor = hasMore && last ? `${last.occurred_at},${last.id}` : null;
+    const nextCursor = hasMore && last ? encodeFeedCursor(last) : null;
 
     return NextResponse.json({ items, nextCursor });
   } catch (err: unknown) {
