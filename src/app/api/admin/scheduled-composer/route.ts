@@ -16,10 +16,10 @@ export async function GET(request: Request) {
   if (denied) return denied;
   const { data, error } = await createServerClient().from('scheduled_composer_items').select('*')
     .order('next_run_at', { ascending: true, nullsFirst: false }).limit(200);
-  if (isMissingComposerTable(error)) return NextResponse.json({ error: MIGRATION_327, message: MIGRATION_327_TEXT }, { status: 409 });
+  if (isMissingComposerTable(error)) return NextResponse.json({ error: MIGRATION_327, message: MIGRATION_327_TEXT, code: 'migration_pending' }, { status: 409 });
   if (error) {
     console.error('[api/admin/scheduled-composer] read failed', error.message);
-    return NextResponse.json({ error: 'Failed to load' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to load', code: 'internal' }, { status: 500 });
   }
   return NextResponse.json({ items: ((data ?? []) as ComposerRow[]).map(fromRow), dryRunOnly: true });
 }
@@ -28,15 +28,15 @@ export async function POST(request: Request) {
   const { denied, caller } = await composerGate(request, true);
   if (denied) return denied;
   const parsed = readComposer(await request.json().catch(() => null));
-  if ('errors' in parsed) return NextResponse.json({ error: parsed.errors[0], errors: parsed.errors }, { status: 400 });
+  if ('errors' in parsed) return NextResponse.json({ error: parsed.errors[0], errors: parsed.errors, code: 'bad_request' }, { status: 400 });
   const row = toRow(parsed.item, Date.now());
-  if (parsed.item.enabled && !row.next_run_at) return NextResponse.json({ error: 'That time has already gone by', errors: ['That time has already gone by'] }, { status: 400 });
+  if (parsed.item.enabled && !row.next_run_at) return NextResponse.json({ error: 'That time has already gone by', errors: ['That time has already gone by'], code: 'bad_request' }, { status: 400 });
   const { data, error } = await createServerClient().from('scheduled_composer_items')
     .insert({ ...row, created_by_athlete_id: caller.athleteId, created_by_email: caller.email || null }).select('*').single();
-  if (isMissingComposerTable(error)) return NextResponse.json({ error: MIGRATION_327, message: MIGRATION_327_TEXT }, { status: 409 });
+  if (isMissingComposerTable(error)) return NextResponse.json({ error: MIGRATION_327, message: MIGRATION_327_TEXT, code: 'migration_pending' }, { status: 409 });
   if (error) {
     console.error('[api/admin/scheduled-composer] insert failed', error.message);
-    return NextResponse.json({ error: 'Failed to save' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to save', code: 'internal' }, { status: 500 });
   }
   return NextResponse.json({ item: fromRow(data as ComposerRow) }, { status: 201 });
 }
