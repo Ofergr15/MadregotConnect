@@ -17,6 +17,8 @@ import { FEATURES } from '@/lib/features/flags';
  *        week open today, coach card actions, feed map thumb, podium heights, week past-day tap, profile week ring,
  *        packs sparkline, feed pack today, week swipe, run best km, profile year card, pack week leaderboard, inbox swipe).
  * 04.12: + native_mgmt_today_session / _mgmt_pain_list / _notif_categories_v2 / _academy_next_workout (native M7-M10).
+ * 05.12: + native_week_recap / _challenges_hub / _race_hub / _shoes / _staff_athlete / _attendance_day /
+ *        _scheduled_composer (native O5-O11; O12 uses the existing native_store).
  */
 const NATIVE_KEYS = [
   "academy_chat_send",
@@ -48,9 +50,11 @@ const NATIVE_KEYS = [
   "native_academy_next_workout",
   "native_apple_signin",
   "native_approve_handoff",
+  "native_attendance_day",
   "native_benefits",
   "native_bug_report",
   "native_celebrations",
+  "native_challenges_hub",
   "native_chat_group_edit",
   "native_chat_mute",
   "native_chat_photos",
@@ -140,6 +144,7 @@ const NATIVE_KEYS = [
   "native_profile_year_card",
   "native_push_links",
   "native_race_history",
+  "native_race_hub",
   "native_release_approval",
   "native_resend_workout",
   "native_roles_resend_push",
@@ -150,8 +155,11 @@ const NATIVE_KEYS = [
   "native_run_rep_charts",
   "native_run_share",
   "native_runner_challenges",
+  "native_scheduled_composer",
   "native_self_group_change",
   "native_share_v2",
+  "native_shoes",
+  "native_staff_athlete",
   "native_staff_pin",
   "native_store",
   "native_store_orders",
@@ -167,6 +175,7 @@ const NATIVE_KEYS = [
   "native_week_open_run",
   "native_week_open_today",
   "native_week_past_day_direct",
+  "native_week_recap",
   "native_week_session_headline",
   "native_week_setup_progress",
   "native_week_share",
