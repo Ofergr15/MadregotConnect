@@ -480,6 +480,21 @@ export const FEATURES = {
   /** 05.12 (native, O11): ניהול › התראות › הודעות וסקרים מתוזמנים — compose a message or poll, audience, send time, repeat
    *  days and a dry run (api/admin/scheduled-composer, server PR #349 on #347 + #267). Off = no composer. */
   native_scheduled_composer: { label: 'הודעות וסקרים מתוזמנים (אפליקציה)', defaultEnabled: false },
+  /** 05.12 (native, P5b): the annual story "השנה שלך" — a card on the feed top and the profile, the full-screen paged
+   *  story and a share image that respects the hidden stats (GET api/stories/annual + POST api/stories/mark). The server
+   *  gates the window (31.12 at its hour → 31.1), the stories gate and the opt-out. Off = no card. */
+  native_annual_story: { label: 'השנה שלך: הסיפור השנתי (אפליקציה)', defaultEnabled: false },
+  /** 05.12 (native, P5a): delete your own feed post — the post card's ⋯ › מחיקת פוסט, a confirm, then
+   *  DELETE api/feed/posts?id= with the card hidden at once and put back if the write fails. Own plain posts only;
+   *  needs native_feed_posts. Off = no delete. */
+  native_feed_delete_own_post: { label: 'פיד: מחיקת פוסט שלי (אפליקציה)', defaultEnabled: false },
+  /** 05.12 (native, P5c): run detail › סקירה "לפי התוכנית: <type> · N%" — the run's km against the day's planned km
+   *  (GET api/activities/[id]/plan-match), with a link to the week's plan. Off = no plan-match line. */
+  native_run_plan_match: { label: 'ריצה: לפי התוכנית — מול הק"מ המתוכנן (אפליקציה)', defaultEnabled: false },
+  /** 05.12 (native, r16 + K9/Q6): the club medal podium — the records podium from the server (GET api/club/records/podium,
+   *  competition ranking 1·1·3) and, on the club week board + records table, profile photos, step heights scaled from
+   *  the results and the group-colour ring. Off = the table's first three, initials, fixed steps. */
+  native_club_podium: { label: 'מועדון: פודיום המדליות (אפליקציה)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;
