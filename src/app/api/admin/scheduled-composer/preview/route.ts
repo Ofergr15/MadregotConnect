@@ -21,7 +21,7 @@ export async function POST(request: Request) {
   const { denied } = await composerGate(request, true);
   if (denied) return denied;
   const parsed = readComposer(await request.json().catch(() => null));
-  if ('errors' in parsed) return NextResponse.json({ error: parsed.errors[0], errors: parsed.errors }, { status: 400 });
+  if ('errors' in parsed) return NextResponse.json({ error: parsed.errors[0], errors: parsed.errors, code: 'bad_request' }, { status: 400 });
   const item = parsed.item;
   try {
     const db = createServerClient();
@@ -39,6 +39,6 @@ export async function POST(request: Request) {
     });
   } catch (err) {
     console.error('[api/admin/scheduled-composer/preview]', err);
-    return NextResponse.json({ error: 'Failed' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed', code: 'internal' }, { status: 500 });
   }
 }
