@@ -31,8 +31,13 @@ export const MAX_BUILDS_PER_BUSY_WINDOW = 80;
 export const BUSY_WINDOW_MS = 10_000;
 /** The shared snapshot is rebuilt at most this often. */
 export const SHARED_TTL_MS = 15_000;
-/** A viewer's own board is reused (when limited or degraded) up to this age. */
-export const VIEWER_CACHE_MAX_MS = 2 * 60_000;
+/**
+ * A viewer's own board is reused (when limited or degraded) up to this age. 30 s, not 2 min (d0112,
+ * Valencia): the native app refreshes every 30 s and must not be handed a board two polls old.
+ * Adds no builds: past it a busy viewer falls to the shared single-flight snapshot (SHARED_TTL_MS),
+ * and a limited one to the shared snapshot or a 429 with Retry-After — never a build of their own.
+ */
+export const VIEWER_CACHE_MAX_MS = 30_000;
 /** A failing DB still gets an answer from a snapshot up to this old. */
 export const STALE_ON_ERROR_MAX_MS = 10 * 60_000;
 /** Positions are never served from a cached board older than this. */
