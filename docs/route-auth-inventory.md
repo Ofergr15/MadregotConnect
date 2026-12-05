@@ -1,6 +1,6 @@
 # API route auth inventory
 
-Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-03 (506 routes). Pinned by
+Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-03 (510 routes). Pinned by
 `src/__tests__/routeAuthInventory.test.ts`: a new route must either gate on a verified
 session (or CRON_SECRET / a device token / a signed URL) or be added to the public allowlist
 there with a reason — so this file and the code cannot silently drift apart. The test reads the
@@ -243,6 +243,9 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/admin/registrations/link` | POST | notifyAthlete, requireSession | verified |
 | `/api/admin/registrations/resend` | POST | requireSession | verified |
 | `/api/admin/roles` | GET,POST,PUT | notifyAthlete, resolveVerifiedCaller | verified |
+| `/api/admin/scheduled-composer` | GET,POST | composerGate | verified |
+| `/api/admin/scheduled-composer/[id]` | DELETE,PATCH | composerGate | verified |
+| `/api/admin/scheduled-composer/preview` | POST | composerGate | verified |
 | `/api/admin/store/orders` | GET | requireSession | verified |
 | `/api/admin/store/orders/[id]` | PATCH | requireSession | verified |
 | `/api/admin/store/products` | GET,POST | requireSession | verified |
@@ -332,6 +335,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/cron/partner-orders` | GET,POST | - | cron |
 | `/api/cron/photos-mirror` | GET | sendConfirmedAlert | cron |
 | `/api/cron/race-live` | GET,POST | - | cron |
+| `/api/cron/scheduled-composer` | GET,POST | - | cron |
 | `/api/cron/sync` | GET,POST | runScheduledHistoryBackfill | cron |
 | `/api/cron/tick` | GET,POST | afterPackMove, dispatchDueTestReminders, dispatchMorningReminders, dispatchScheduledMoments, gateState, notifyAthlete, notifyStaff, reconcileResolvedReports, runPainFollowups, runPendingReminders, runPodiumPushes, runScheduledPlanPublishes, runSessionPhotoFolders, sendDuePolls, sendEveningWatchReminders, sendMeetupReminders, sendPushLocalized, sendSoonReminders | cron |
 | `/api/cron/wellness` | GET,POST | - | cron |
