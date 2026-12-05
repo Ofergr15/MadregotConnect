@@ -20,16 +20,16 @@ const LIMIT = 200;
 export async function GET(request: Request) {
   const { denied, caller } = await resolveVerifiedCaller(request);
   if (denied) return denied;
-  if (!caller.isStaff && !caller.isSuperUser) return NextResponse.json({ error: 'Staff access required' }, { status: 403 });
+  if (!caller.isStaff && !caller.isSuperUser) return NextResponse.json({ error: 'Staff access required', code: 'staff_required' }, { status: 403 });
   const asked = new URL(request.url).searchParams.get('status');
-  if (asked != null && !isFollowupStatus(asked)) return NextResponse.json({ error: 'status must be open, contacted or closed' }, { status: 400 });
+  if (asked != null && !isFollowupStatus(asked)) return NextResponse.json({ error: 'status must be open, contacted or closed', code: 'bad_request' }, { status: 400 });
   const db = createServerClient();
   let q = db.from('pain_reports').select(`${PAIN_SELECT}, followup_status, followup_updated_at, athletes!athlete_id(name)`);
   q = asked ? q.eq('followup_status', asked) : q.neq('followup_status', 'closed');
   const { data, error } = await q.order('created_at', { ascending: false }).limit(LIMIT);
   if (error) {
     if (isMissingColumn(error)) return NextResponse.json({ items: [], migrationPending: true });
-    return NextResponse.json({ error: 'Failed to load follow-ups' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to load follow-ups', code: 'internal' }, { status: 500 });
   }
   const cache = new Map<string, string[]>();
   const items = [];
