@@ -457,6 +457,29 @@ export const FEATURES = {
   /** 04.12 (native, M10): the trainee's academy home — "האימון הבא · מחר" above the night hero when it isn't showing
    *  the next workout (api/academy/today + api/academy/me, already read). The day only, no countdown. Off = no line. */
   native_academy_next_workout: { label: 'אקדמיה: האימון הבא בדף הבית של המתאמן (אפליקציה)', defaultEnabled: false },
+  /** 05.12 (native, O5): the weekly recap on its own screen — my km vs the plan, the best run, my place in the pack, my
+   *  streak, any past week ‹ ›, and a share image without the runner's hidden fields (GET api/week-story/card +
+   *  api/athletes/me). Entry Sunday 19:00 through Monday on the feed and on השבוע. Off = no recap. */
+  native_week_recap: { label: 'סיכום שבועי עם תמונה לשיתוף (אפליקציה)', defaultEnabled: false },
+  /** 05.12 (native, O6): the challenges hub from the profile (סקירה › אתגרים) — active / upcoming / past, a progress ring
+   *  per challenge (GET api/challenges?athleteId=). Join / leave and the per-challenge board stay hidden. Off = no hub. */
+  native_challenges_hub: { label: 'מרכז האתגרים בפרופיל (אפליקציה)', defaultEnabled: false },
+  /** 05.12 (native, O7): the race hub — countdown, target pace, route, schedule, info and the live board for any race
+   *  event (GET api/events/:id, api/race-live/:id); an upcoming race opens it instead of the event page. Off = the event
+   *  page as before; the Valencia tab is untouched either way. */
+  native_race_hub: { label: 'מרכז מרוץ לכל מרוץ (אפליקציה)', defaultEnabled: false },
+  /** 05.12 (native, O8): shoes on my profile, as the PWA's ShoeManager — pairs in use with their km, tap to make one
+   *  active, retired ones collapsed (GET / PATCH api/shoes). Off = no shoes card. */
+  native_shoes: { label: 'נעליים בפרופיל (אפליקציה)', defaultEnabled: false },
+  /** 05.12 (native, O9): "דף הרץ לצוות" from the staff runner card — header, last 8 weeks of km (api/athletes/volume-history),
+   *  private coach notes (needs server PR #302) and pain follow-ups (needs #283; until then read-only). Off = no page. */
+  native_staff_athlete: { label: 'דף הרץ לצוות (אפליקציה)', defaultEnabled: false },
+  /** 05.12 (native, O10): נוכחות לפי יום — each runner's self check-in beside the coach's mark, unconfirmed first, confirm
+   *  in one tap (PUT api/attendance/presence; self check-ins need server PR #355). Off = no day view. */
+  native_attendance_day: { label: 'נוכחות לפי יום (אפליקציה)', defaultEnabled: false },
+  /** 05.12 (native, O11): ניהול › התראות › הודעות וסקרים מתוזמנים — compose a message or poll, audience, send time, repeat
+   *  days and a dry run (api/admin/scheduled-composer, server PR #349 on #347 + #267). Off = no composer. */
+  native_scheduled_composer: { label: 'הודעות וסקרים מתוזמנים (אפליקציה)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;
