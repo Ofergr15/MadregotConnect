@@ -484,6 +484,13 @@ export const FEATURES = {
    *  story and a share image that respects the hidden stats (GET api/stories/annual + POST api/stories/mark). The server
    *  gates the window (31.12 at its hour → 31.1), the stories gate and the opt-out. Off = no card. */
   native_annual_story: { label: 'השנה שלך: הסיפור השנתי (אפליקציה)', defaultEnabled: false },
+  /** 05.12 (native, P5a): delete your own feed post — the post card's ⋯ › מחיקת פוסט, a confirm, then
+   *  DELETE api/feed/posts?id= with the card hidden at once and put back if the write fails. Own plain posts only;
+   *  needs native_feed_posts. Off = no delete. */
+  native_feed_delete_own_post: { label: 'פיד: מחיקת פוסט שלי (אפליקציה)', defaultEnabled: false },
+  /** 05.12 (native, P5c): run detail › סקירה "לפי התוכנית: <type> · N%" — the run's km against the day's planned km
+   *  (GET api/activities/[id]/plan-match), with a link to the week's plan. Off = no plan-match line. */
+  native_run_plan_match: { label: 'ריצה: לפי התוכנית — מול הק"מ המתוכנן (אפליקציה)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;

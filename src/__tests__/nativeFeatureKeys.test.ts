@@ -19,7 +19,7 @@ import { FEATURES } from '@/lib/features/flags';
  * 04.12: + native_mgmt_today_session / _mgmt_pain_list / _notif_categories_v2 / _academy_next_workout (native M7-M10).
  * 05.12: + native_week_recap / _challenges_hub / _race_hub / _shoes / _staff_athlete / _attendance_day /
  *        _scheduled_composer (native O5-O11; O12 uses the existing native_store).
- * 05.12: + native_annual_story (native P5b).
+ * 05.12: + native_annual_story / _feed_delete_own_post / _run_plan_match (native P5b / P5a / P5c).
  */
 const NATIVE_KEYS = [
   "academy_chat_send",
@@ -70,6 +70,7 @@ const NATIVE_KEYS = [
   "native_entry_queue_search",
   "native_feed_comment_preview",
   "native_feed_composer",
+  "native_feed_delete_own_post",
   "native_feed_likers",
   "native_feed_map_thumb",
   "native_feed_pack_today",
@@ -152,6 +153,7 @@ const NATIVE_KEYS = [
   "native_roles_resend_push",
   "native_run_best_km",
   "native_run_intervals",
+  "native_run_plan_match",
   "native_run_post_caption",
   "native_run_records",
   "native_run_rep_charts",
