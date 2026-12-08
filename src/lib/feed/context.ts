@@ -15,6 +15,7 @@ import { blockedAuthorIds } from '@/lib/moderation/blocks';
 import { loadFeedPlanVerdicts, type VerdictActivityRow } from '@/lib/feed/plan-verdicts';
 import { qualityNamesForPage } from '@/lib/activities/quality-name';
 import { hiddenInteractorsFor, hiddenCountsByItem, withoutHiddenInteractors } from '@/lib/feed/test-account-filter';
+import { hiddenPlus } from '@/lib/athletes/test-accounts';
 import { likedByViewer } from '@/lib/feed/interaction-counts';
 
 type SupabaseServer = ReturnType<typeof createServerClient>;
@@ -106,7 +107,7 @@ export async function loadFeedContext(
   const hiddenLikesRead = hiddenRead.then((hidden) => hiddenCountsByItem(supabase as never, 'feed_likes', itemIds, hidden));
   hiddenLikesRead.catch(() => {});
   const hiddenCommentsRead = Promise.all([hiddenRead, blockedRead])
-    .then(([hidden, blocked]) => hiddenCountsByItem(supabase as never, 'feed_comments', itemIds, new Set([...hidden, ...blocked])));
+    .then(([hidden, blocked]) => hiddenCountsByItem(supabase as never, 'feed_comments', itemIds, hiddenPlus(hidden, blocked)));
   hiddenCommentsRead.catch(() => {});
   // "Liked by me" is an exact lookup (lib/feed/interaction-counts, task 257): the likes read below
   // is one PostgREST page (≤ 1000 rows) for the whole feed page, so on a busy page an early ❤️ of
@@ -151,7 +152,8 @@ export async function loadFeedContext(
   if (commentsRes.error) throw commentsRes.error;
 
   const hidden = await hiddenRead;
-  const hiddenCommenters = new Set([...hidden, ...(await blockedRead)]);
+  // hiddenPlus keeps a test-account caller's allow list an allow list (a plain Set spread would not).
+  const hiddenCommenters = hiddenPlus(hidden, await blockedRead);
   const [hiddenLikeCountByItem, hiddenCommentCountByItem, firstRes] = await Promise.all([
     hiddenLikesRead,
     hiddenCommentsRead,

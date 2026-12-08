@@ -15,6 +15,11 @@ const h = vi.hoisted(() => ({
   posts: [] as Array<Record<string, unknown>>,
 }));
 
+vi.mock('@/lib/athletes/test-caller-scope', () => ({
+  // Not what these tests are about: no test-account caller here (App Review gate, test-caller-scope).
+  callerVisibility: async () => ({ scope: null, hidden: new Set<string>(), sees: () => true }),
+  isTestCaller: async () => false,
+}));
 vi.mock('@/lib/auth/self-or-staff', async (orig) => ({
   ...(await orig<typeof import('@/lib/auth/self-or-staff')>()),
   resolveVerifiedCaller: async () =>

@@ -16,7 +16,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const { eventId } = await params;
   const { denied, caller } = await resolveVerifiedCaller(request);
   if (denied) return denied;
-  if (!caller.isSuperUser && !caller.isStaff) return NextResponse.json({ error: 'Staff only' }, { status: 403 });
+  if (!caller.isSuperUser && !caller.isStaff) return NextResponse.json({ error: 'Staff only', code: 'staff_required' }, { status: 403 });
   const db = createServerClient();
   try {
     const [ev, cfg, entries, pos, paused, tick, garmin, strava] = await Promise.all([
@@ -52,6 +52,6 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     return NextResponse.json({ eventId, checkedAt: new Date().toISOString(), ...report, health }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (err) {
     console.error('[race-live/preflight] failed', err);
-    return NextResponse.json({ error: 'Failed to check' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to check', code: 'internal' }, { status: 500 });
   }
 }
