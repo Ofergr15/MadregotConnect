@@ -72,7 +72,8 @@ let optedOut = new Set<string>();
 vi.mock('@/lib/records/opt-out', async (orig) => ({ ...(await orig<object>()), leaderboardOptOutIds: async () => optedOut }));
 let history: unknown[] = [];
 vi.mock('@/lib/supabase/paginate', () => ({ fetchAllRows: async () => [], fetchAllRowsParallel: async () => history }));
-vi.mock('@/lib/auth/pending-athletes', () => ({ isPendingAthlete: async () => false, seesPending: () => true }));
+// main #481: the leaderboard also reads pendingAthleteIds (unapproved runners hidden everywhere).
+vi.mock('@/lib/auth/pending-athletes', () => ({ isPendingAthlete: async () => false, seesPending: () => true, pendingAthleteIds: async () => new Set<string>() }));
 vi.mock('@/lib/activities/hidden-stats', async (orig) => ({ ...(await orig<object>()), readHiddenStats: async () => new Set() }));
 vi.mock('@/lib/athletes/hr-trace-privacy', async (orig) => ({ ...(await orig<object>()), readHrTracePublic: async () => true }));
 vi.mock('@/lib/garmin/stream-store', () => ({ loadActivityStream: async () => null }));
