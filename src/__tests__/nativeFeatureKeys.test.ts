@@ -189,6 +189,7 @@ const NATIVE_KEYS = [
   "native_week_tomorrow_rsvp",
   "native_week_where",
   "native_whats_new_unseen",
+  "native_workout_share",
   "new_record_sheet",
   "notif_prefs",
   "perf_cache_first",

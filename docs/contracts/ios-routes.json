@@ -1,6 +1,33 @@
 {
   "$comment": "Response contracts for the routes the native iOS app calls (ios/docs/API_CONTRACT.md on branch native-ios + the Swift client on u21-native). Success (2xx) bodies only. Validated by src/__tests__/iosRouteContracts.test.ts; breaking changes against docs/contracts/ios-routes.baseline.json fail CI. Subset of JSON Schema: type, properties, required, items, enum, $ref to #/$defs.",
   "$defs": {
+    "WorkoutShare": {
+      "type": "object",
+      "note": "d0112 workout sharing (lib/workout-shares/model.ts shapeShare). Never any GPS: no polyline, stream or position field, by construction.",
+      "required": ["id", "from", "toAthleteId", "groupId", "planDay", "activityId", "message", "status", "myStatus", "counts", "createdAt"],
+      "properties": {
+        "id": { "type": "string" },
+        "from": {
+          "type": "object", "required": ["id", "name", "avatarUrl"],
+          "properties": { "id": { "type": "string" }, "name": { "type": ["string", "null"] }, "avatarUrl": { "type": ["string", "null"] } }
+        },
+        "toAthleteId": { "type": ["string", "null"] },
+        "groupId": { "type": ["string", "null"] },
+        "planDay": {
+          "type": ["object", "null"], "required": ["weekStart", "day"],
+          "properties": { "weekStart": { "type": "string" }, "day": { "type": "number" } }
+        },
+        "activityId": { "type": ["string", "null"] },
+        "message": { "type": ["string", "null"] },
+        "status": { "type": "string", "enum": ["sent", "seen", "joined", "declined"] },
+        "myStatus": { "type": ["string", "null"] },
+        "counts": {
+          "type": ["object", "null"], "required": ["seen", "joined", "declined"],
+          "properties": { "seen": { "type": "number" }, "joined": { "type": "number" }, "declined": { "type": "number" } }
+        },
+        "createdAt": { "type": "string" }
+      }
+    },
     "Liker": {
       "type": "object",
       "required": ["athleteId", "name", "avatarUrl"],
@@ -1237,6 +1264,34 @@
             }
           }
         }
+      }
+    },
+    "workout-shares.create": {
+      "method": "POST", "path": "/api/workout-shares",
+      "note": "d0112, flag native_workout_share (off → 404 code feature_off). Body: toAthleteId | groupId (own pack), planDay {weekStart, day 0-6} | activityId (own), message <= 280. Sender = the JWT caller, never a body field. 201. Errors {error, code}: not_member 403, invalid_body/invalid_target/invalid_workout/self_share 400, rate_limited 429, not_ready 503.",
+      "response": {
+        "type": "object", "required": ["share", "notified"],
+        "properties": { "share": { "$ref": "#/$defs/WorkoutShare" }, "notified": { "type": "number" } }
+      }
+    },
+    "workout-shares.list": {
+      "method": "GET", "path": "/api/workout-shares",
+      "note": "d0112. ?box=incoming|outgoing&limit<=50&before=<createdAt>. incoming = to me or my pack (myStatus set), outgoing = mine (counts set). nextBefore = the cursor, null at the end.",
+      "response": {
+        "type": "object", "required": ["box", "shares", "nextBefore"],
+        "properties": {
+          "box": { "type": "string", "enum": ["incoming", "outgoing"] },
+          "shares": { "type": "array", "items": { "$ref": "#/$defs/WorkoutShare" } },
+          "nextBefore": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "workout-shares.respond": {
+      "method": "POST", "path": "/api/workout-shares/[id]/respond",
+      "note": "d0112. Body {action: seen|join|decline}. Recipients only (others 404 not_found). seen never overwrites join/decline.",
+      "response": {
+        "type": "object", "required": ["share"],
+        "properties": { "share": { "$ref": "#/$defs/WorkoutShare" } }
       }
     }
   }
