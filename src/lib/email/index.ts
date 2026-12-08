@@ -144,7 +144,7 @@ export async function notifyAdminUserApproved(
     html: renderEmail({
       signoff: false,
       eyebrow: 'אושר',
-      title: `${user.name} אושר/ה`,
+      title: `${user.name} · ההצטרפות אושרה`,
       preheader: 'נשלח מייל עם הצעד הבא.',
       paragraphs: [`ההרשמה של ${user.name} (${user.email}) אושרה, ונשלח מייל עם הצעד הבא.`],
     }),
@@ -221,7 +221,7 @@ export async function notifyAdminNewSignupRequest(req: {
       preheader: `${who} מחכה לאישור כדי להיכנס למועדון.`,
       rows: [
         ...(req.name ? ([['שם', req.name]] as Array<[string, string]>) : []),
-        ['מייל', address || 'אין — נכנס/ה עם Strava'],
+        ['מייל', address || 'אין — כניסה עם Strava'],
         ['דבוקה', staffPackLabel(req.groupName)],
       ],
       // The entry queue, which is now the only place anybody is let in. This used
@@ -719,7 +719,7 @@ export function academyInviteEmail(p: { name?: string | null; url: string; note?
       preheader: 'טופס קצר, כמה דקות, והפרטים שלך כבר מולאו.',
       paragraphs: [
         ...(note ? [`${p.senderName ? `${p.senderName}: ` : ''}${note}`] : []),
-        'כדי שנכיר אותך ונבנה לך תוכנית שמתאימה בדיוק לך, נשמח שתמלא/י טופס קצר. השם, המייל והטלפון כבר ממולאים — נשאר רק לספר לנו עליך.',
+        'כדי שנכיר אותך ונבנה לך תוכנית שמתאימה בדיוק לך, נשמח למילוי טופס קצר. השם, המייל והטלפון כבר ממולאים — נשאר רק לספר לנו עליך.',
         'זה לוקח כמה דקות, ועובד ישר מהטלפון. לא צריך להוריד שום אפליקציה.',
       ],
       cta: { label: 'למילוי הטופס →', href: p.url },
@@ -831,7 +831,7 @@ export function academyAcceptedEmail(p: { name?: string | null; token: string | 
         title: who ? `${who}, התקבלת! 🎉` : 'התקבלת! 🎉',
         preheader: 'נשארה דקה אחת: להתקין את האפליקציה ולהיכנס.',
         // No coach by name: several send these, and the mail is the academy's (Ofer, 2026-10-19).
-        paragraphs: ['ברוך/ה הבא/ה לאקדמיה. התוכנית, האימונים והמשוב מהמאמן/ת שלך יגיעו אליך באפליקציה.'],
+        paragraphs: ['ברוכים הבאים לאקדמיה. התוכנית, האימונים והמשוב מהמאמן שלך יגיעו אליך באפליקציה.'],
         ...academyInstallBlocks(p.token),
       }),
     };
@@ -843,7 +843,7 @@ export function academyAcceptedEmail(p: { name?: string | null; token: string | 
       title: who ? `${who}, התקבלת! 🎉` : 'התקבלת! 🎉',
       preheader: 'שלב אחרון: להיכנס לאפליקציה — עם Strava או עם קוד במייל. דקה וזה נגמר.',
       paragraphs: [
-        'ברוך/ה הבא/ה לאקדמיה. מכאן התוכנית, האימונים והמשוב מהמאמן/ת שלך יגיעו אליך ישירות.',
+        'ברוכים הבאים לאקדמיה. מכאן התוכנית, האימונים והמשוב מהמאמן שלך יגיעו אליך ישירות.',
         ...(p.token
           ? [
             'שלב אחרון: להיכנס לאפליקציה — עם Strava, או עם קוד שנשלח למייל הזה אם אין לך Strava. יש שעון Garmin? מחברים אותו בתוך האפליקציה, כדי שהאימונים מהמאמן יגיעו לשעון.',
@@ -883,7 +883,7 @@ export function academyExistingFormEmail(p: { name?: string | null; url: string 
       title: who ? `${who}, עוברים לאפליקציה` : 'עוברים לאפליקציה',
       preheader: 'כמה פרטים עליך, ואז האפליקציה. 3 דקות.',
       paragraphs: [
-        'באפליקציה תוכל/י לראות את התוכנית כשהמאמן יפרסם אותה, לתת משוב על האימונים ולשוחח עם המאמן.',
+        'באפליקציה אפשר לראות את התוכנית כשהמאמן יפרסם אותה, לתת משוב על האימונים ולשוחח עם המאמן.',
         'לפני זה — כמה פרטים עליך, כדי שנכיר אותך טוב יותר. זה לוקח כ־3 דקות, מהטלפון או מהמחשב.',
       ],
       bodyHtml: renderJourney(0)
@@ -917,7 +917,7 @@ export function academyMoveInEmail(p: { name?: string | null; token: string; coa
       title: who ? `${who}, הכל מוכן` : 'הכל מוכן',
       preheader: 'נשארה דקה אחת: להתקין את האפליקציה ולהיכנס.',
       paragraphs: [
-        'קיבלנו את הפרטים שלך, תודה. באפליקציה תוכל/י לראות את התוכנית כשהמאמן יפרסם אותה, לתת משוב על האימונים ולשוחח עם המאמן.',
+        'קיבלנו את הפרטים שלך, תודה. באפליקציה אפשר לראות את התוכנית כשהמאמן יפרסם אותה, לתת משוב על האימונים ולשוחח עם המאמן.',
       ],
       ...academyInstallBlocks(p.token),
     }),
