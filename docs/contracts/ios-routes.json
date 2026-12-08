@@ -705,6 +705,48 @@
         }
       }
     },
+    "events.detail": {
+      "method": "GET",
+      "path": "/api/events/[id]",
+      "note": "One event (raw row, snake_case, + schedule) and its Events v2 blocks. blocks = null for an anonymous caller; members get enabled blocks only. Native Valencia v4 · מידע reads travel_lodging / free_text / link and race_day_info (migration 403): corrals, bagDrop, contacts with FIRST NAMES only (sanitiseRaceDayInfo, on write and on read).",
+      "response": {
+        "type": "object",
+        "required": ["event", "blocks"],
+        "properties": {
+          "event": {
+            "type": "object",
+            "required": ["id", "name", "date", "location", "schedule"],
+            "properties": {
+              "id": { "type": "string" },
+              "name": { "type": "string" },
+              "date": { "type": "string" },
+              "location": { "type": "string" },
+              "start_time": { "type": ["string", "null"] },
+              "lat": { "type": ["number", "null"] },
+              "lng": { "type": ["number", "null"] },
+              "schedule": {
+                "type": ["object", "null"],
+                "properties": { "starts_at": { "type": "string" }, "time_zone": { "type": "string" } }
+              }
+            }
+          },
+          "blocks": {
+            "type": ["array", "null"],
+            "items": {
+              "type": "object",
+              "required": ["kind", "enabled", "config"],
+              "properties": {
+                "id": { "type": "string" },
+                "kind": { "type": "string", "enum": ["countdown_distance_goal", "club_runners", "route", "schedule", "taper_plan", "travel_lodging", "free_text", "images", "link", "questionnaire", "results", "gallery", "race_day_info"] },
+                "position": { "type": "number" },
+                "enabled": { "type": "boolean" },
+                "config": { "type": "object" }
+              }
+            }
+          }
+        }
+      }
+    },
     "version": {
       "method": "GET", "path": "/api/version",
       "response": { "type": "object", "required": ["version"], "properties": { "version": { "type": "string" } } }

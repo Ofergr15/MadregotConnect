@@ -30,6 +30,7 @@ export const BLOCK_KINDS = [
   'questionnaire',
   'results',
   'gallery',
+  'race_day_info',
 ] as const;
 export type BlockKind = (typeof BLOCK_KINDS)[number];
 
@@ -83,6 +84,67 @@ export function projectEvent<T extends LifecycleRow>(row: T, isStaff: boolean, n
 }
 
 /**
+ * `race_day_info` (migration 403, native Valencia v4 · מידע): what a race trip needs and no other block carries —
+ * the start corrals / waves, the bag drop, and the trip's contacts. Contacts are FIRST NAMES ONLY (a member page,
+ * not a staff directory): whatever the editor typed, only the first word of a name is ever stored or sent.
+ * Every field is optional; unknown keys are dropped; strings are trimmed and capped.
+ */
+export interface RaceDayContact { firstName: string; role: string | null; phone: string | null }
+export interface RaceDayInfo { corrals: string | null; bagDrop: string | null; contacts: RaceDayContact[] }
+
+export const RACE_DAY_INFO_LIMITS = { text: 1000, firstName: 40, role: 60, phone: 20, contacts: 10 } as const;
+
+function cappedText(v: unknown, max: number): string | null {
+  if (typeof v !== 'string') return null;
+  const t = v.trim();
+  return t ? t.slice(0, max) : null;
+}
+
+/** The first word of a name ("דנה כהן" → "דנה"); null when there is none. */
+export function firstNameOnly(v: unknown): string | null {
+  if (typeof v !== 'string') return null;
+  const first = v.trim().split(/\s+/)[0] ?? '';
+  return first ? first.slice(0, RACE_DAY_INFO_LIMITS.firstName) : null;
+}
+
+/** A phone as dialled: digits, one leading +, spaces and dashes; anything else → null. */
+export function cleanPhone(v: unknown): string | null {
+  if (typeof v !== 'string') return null;
+  const t = v.trim();
+  if (!t || !/^\+?[0-9][0-9 -]*$/.test(t) || t.length > RACE_DAY_INFO_LIMITS.phone) return null;
+  return t;
+}
+
+export function sanitiseRaceDayInfo(config: unknown): RaceDayInfo {
+  const c = (config && typeof config === 'object' && !Array.isArray(config) ? config : {}) as Record<string, unknown>;
+  const contacts: RaceDayContact[] = [];
+  for (const raw of Array.isArray(c.contacts) ? c.contacts : []) {
+    if (contacts.length >= RACE_DAY_INFO_LIMITS.contacts) break;
+    if (!raw || typeof raw !== 'object') continue;
+    const r = raw as Record<string, unknown>;
+    // `name` is accepted on write (an editor may send the full name); only its first word survives.
+    const firstName = firstNameOnly(r.firstName ?? r.name);
+    if (!firstName) continue;
+    contacts.push({ firstName, role: cappedText(r.role, RACE_DAY_INFO_LIMITS.role), phone: cleanPhone(r.phone) });
+  }
+  return {
+    corrals: cappedText(c.corrals, RACE_DAY_INFO_LIMITS.text),
+    bagDrop: cappedText(c.bagDrop, RACE_DAY_INFO_LIMITS.text),
+    contacts,
+  };
+}
+
+/**
+ * A block's config as stored / sent: an object (else {}); race_day_info is sanitised; a `route` block's `cheerSpots`
+ * cleaned (lib/events/cheer-spots.ts); every other kind passes through.
+ */
+function blockConfig(kind: BlockKind, input: unknown): Record<string, unknown> {
+  const config = input && typeof input === 'object' && !Array.isArray(input) ? (input as Record<string, unknown>) : {};
+  if (kind === 'race_day_info') return { ...sanitiseRaceDayInfo(config) };
+  return kind === 'route' ? withCleanCheerSpots(config) : config;
+}
+
+/**
  * Normalise a client-supplied block list: drop unknown kinds, renumber positions
  * 0..n-1 in the given order, default `enabled` to true and `config` to {}.
  * Returns null when the input isn't an array.
@@ -105,15 +167,15 @@ export function normaliseBlocks(input: unknown): EventBlock[] | null {
   return out;
 }
 
-/** A block's config as stored: an object (else {}); a `route` block's `cheerSpots` cleaned (lib/events/cheer-spots.ts). */
-function blockConfig(kind: BlockKind, input: unknown): Record<string, unknown> {
-  const config = input && typeof input === 'object' && !Array.isArray(input) ? (input as Record<string, unknown>) : {};
-  return kind === 'route' ? withCleanCheerSpots(config) : config;
-}
-
-/** Blocks a caller should see, in order. Members get enabled blocks only. */
+/**
+ * Blocks a caller should see, in order. Members get enabled blocks only. A race_day_info config is sanitised again
+ * on the way out (a row written before this code, or by hand in SQL, still leaves with first names only).
+ */
 export function visibleBlocks(blocks: EventBlock[], isStaff: boolean): EventBlock[] {
-  return [...blocks].sort((a, b) => a.position - b.position).filter((b) => isStaff || b.enabled);
+  return [...blocks]
+    .sort((a, b) => a.position - b.position)
+    .filter((b) => isStaff || b.enabled)
+    .map((b) => (b.kind === 'race_day_info' ? { ...b, config: blockConfig(b.kind, b.config ?? {}) } : b));
 }
 
 /**
