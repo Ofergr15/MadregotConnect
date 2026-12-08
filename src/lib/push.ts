@@ -1,4 +1,6 @@
 import { randomUUID } from 'crypto';
+import { OUTBOUND_TIMEOUT_MS } from '@/lib/http/timeout';
+import { logRetry, withRetry } from '@/lib/http/retry';
 import { readCutoff, isMissingColumn } from '@/lib/notifications/seen';
 import { isTestAccount } from '@/lib/athletes/test-accounts';
 import * as webpush from 'web-push';   // 4.x is ESM with named exports only (no default)
@@ -19,6 +21,7 @@ import { KUDOS_ACTION_LABEL, teammateActivityCopy } from '@/lib/notifications/co
 import { apnsConfig, buildApnsPayload, sendApns } from '@/lib/apns';
 import { duplicateInstalls, siblingGhosts, type SubDevice, type SubHealth } from '@/lib/push-ghosts';
 import { isDevSurface } from '@/lib/dev-api-allowlist';
+import { noteSwallowed } from '@/lib/errors/swallowed';
 
 /**
  * Given the maintenance allowlist (lowercased emails) and the athlete rows for
@@ -156,7 +159,7 @@ export async function recordDeliveries(rows: DeliveryRow[]): Promise<void> {
   if (!rows.length) return;
   try {
     await createServerClient().from('push_deliveries').insert(rows);
-  } catch { /* the delivery log is evidence, never a reason to fail a push */ }
+  } catch (err) { noteSwallowed('push.recordDeliveries', err); /* the delivery log is evidence, never a reason to fail a push */ }
 }
 
 type PrefsRow = { id: string; role?: string | null; notification_prefs?: Record<string, boolean> | null };
@@ -255,7 +258,7 @@ export function matchesAudience(
  * Stream wins the tie for a reason: it knows when the message was actually READ, on
  * whichever device read it, and this table only knows when it was sent.
  */
-export const STREAM_OWNED_KINDS: readonly string[] = ['academy_message', 'academy_feedback', 'group_chat_message'];
+export const STREAM_OWNED_KINDS: readonly string[] = ['academy_message', 'academy_feedback', 'group_chat_message', 'group_chat_mention'];
 
 /**
  * Does this row count toward the app-icon badge for this athlete? Four rules,
@@ -303,11 +306,11 @@ async function prefsByAthlete(athleteIds: string[]): Promise<Map<string, Record<
     const supabase = createServerClient();
     const { data, error } = await supabase
       .from('athletes').select('id, notification_prefs').in('id', athleteIds);
-    if (error) return byId;
+    if (error) { noteSwallowed('push.prefsByAthlete', error); return byId; }
     for (const a of (data || []) as Array<{ id: string; notification_prefs?: Record<string, boolean> | null }>) {
       if (a.notification_prefs) byId.set(a.id, a.notification_prefs);
     }
-  } catch { /* fail open */ }
+  } catch (err) { noteSwallowed('push.prefsByAthlete', err); /* fail open */ }
   return byId;
 }
 
@@ -327,11 +330,11 @@ export async function localesForAthletes(athleteIds: string[]): Promise<Map<stri
     const supabase = createServerClient();
     const { data, error } = await supabase
       .from('athletes').select('id, notification_prefs').in('id', athleteIds);
-    if (error) return byId;
+    if (error) { noteSwallowed('push.localesForAthletes', error); return byId; }
     for (const a of (data || []) as Array<{ id: string; notification_prefs?: Record<string, unknown> | null }>) {
       byId.set(a.id, localeFromPrefs(a.notification_prefs));
     }
-  } catch { /* fail open — callers treat a missing entry as the default */ }
+  } catch (err) { noteSwallowed('push.localesForAthletes', err); /* fail open — callers treat a missing entry as the default */ }
   return byId;
 }
 
@@ -410,7 +413,7 @@ export async function computeUnreadCounts(athleteIds: string[]): Promise<Record<
     ({ data: athletesData } = await supabase
       .from('athletes')
       .select('id, group_id, role, is_academy, last_seen_at')
-      .in('id', athleteIds) as { data: any[] | null; error: any });
+      .in('id', athleteIds) as unknown as { data: typeof athletesData; error: unknown });
   }
   type BadgeAthlete = { id: string; group_id: string | null; role: string | null; is_academy: boolean | null; last_seen_at: string | null; notifications_seen_at?: string | null; created_at?: string | null };
   const athleteById = new Map(((athletesData || []) as BadgeAthlete[]).map((a) => [a.id, a]));
@@ -617,7 +620,7 @@ export async function sendPushDetailed(
         subs = kept;
         if (subs.length === 0) { await recordDeliveries(deliveries); return empty; }
       }
-    } catch { /* fail open */ }
+    } catch (err) { noteSwallowed('push.sendPush', err); /* fail open */ }
   }
 
   // Ghosts a working sibling exposes (lib/push-ghosts.ts): deleted, and not sent to.
@@ -690,10 +693,13 @@ export async function sendPushDetailed(
         return;
       }
       try {
-        await webpush.sendNotification(
+        // Retried only when the push service certainly didn't take it (refused, 429, 503) —
+        // a timeout may already be on the phone (lib/http/retry.ts).
+        await withRetry('webpush', () => webpush.sendNotification(
           { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
           body,
-        );
+          { timeout: OUTBOUND_TIMEOUT_MS.webpush },
+        ), { idempotent: false, onRetry: logRetry });
         sent++;
         byAthlete[s.athlete_id] = (byAthlete[s.athlete_id] || 0) + 1;
         note([s], true, null);
@@ -716,7 +722,7 @@ export async function sendPushDetailed(
   if (deadApns.length > 0) {
     // 410 Unregistered: the app was deleted. Clear the token, keep the device row
     // (its watch-delivery credentials are a separate thing); the app sends a fresh one if reinstalled.
-    try { await supabase.from('athlete_devices').update({ apns_token: null }).in('id', deadApns); } catch { /* best effort */ }
+    try { await supabase.from('athlete_devices').update({ apns_token: null }).in('id', deadApns); } catch (err) { noteSwallowed('push.clearDeadApns', err); /* best effort */ }
   }
   await recordDeliveries(deliveries);
 
@@ -1122,7 +1128,7 @@ export async function persistNotifications(
         sent_count: sentByAthlete ? (sentByAthlete[r.athleteId] ?? 0) : 1,
       })),
     );
-  } catch { /* best-effort */ }
+  } catch (err) { noteSwallowed('push.persistNotifications', err); /* best-effort */ }
 }
 
 /**
@@ -1208,7 +1214,7 @@ export async function notifyAthlete(opts: NotifyAthleteOptions): Promise<NotifyR
       byAthlete = {};
       await recordDeliveries([{ nid: randomUUID(), athlete_id: opts.athleteId, subscription_id: null, kind: opts.kind ?? null, title: title.slice(0, 120), accepted: false, error: 'no-device' }]);
     }
-  } catch { /* push is best-effort — leave byAthlete undefined (unknown) */ }
+  } catch (err) { noteSwallowed('push.notifyAthlete', err); /* push is best-effort — leave byAthlete undefined (unknown) */ }
 
   await persistNotifications([{
     athleteId: opts.athleteId,

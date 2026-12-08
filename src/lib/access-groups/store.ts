@@ -1,8 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { isMissingTable } from '@/lib/supabase/schema-drift';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Db = SupabaseClient<any, any, any>;
+type Db = SupabaseClient;
 
 // Access groups, migration 260 — owner-made groups of people with a screen set each.
 // Design: review-2026-11-20/access-groups-design.md. Every read here FAILS SAFE to "no

@@ -102,7 +102,7 @@ export const ROUTED_KINDS: RoutedKind[] = [
   {
     kind: 'content_report',
     label: 'דיווח על תוכן',
-    hint: 'חבר/ה דיווח/ה על פוסט, תגובה, הודעה או תמונה — לטפל תוך 24 שעות (דרישת App Store)',
+    hint: 'דיווח של חבר מועדון על פוסט, תגובה, הודעה או תמונה — לטפל תוך 24 שעות (דרישת App Store)',
     source: 'api/moderation/report',
   },
   {
@@ -157,6 +157,18 @@ export const ROUTED_KINDS: RoutedKind[] = [
     kind: 'sync_stalled',
     label: 'הסנכרון נתקע',
     hint: 'פעם ביום ב-09:00 — אם לא נכנסה שום פעילות במשך 24 שעות',
+    source: 'api/cron/tick',
+  },
+  {
+    kind: 'race_official_result',
+    label: 'תוצאה רשמית במרוץ',
+    hint: 'ביום המרוץ, כשזמן השבב הרשמי של רץ מהמועדון מתפרסם — פעם אחת לכל רץ',
+    source: 'api/cron/tick',
+  },
+  {
+    kind: 'session_folder_failed',
+    label: 'תיקיית תמונות לא נוצרה',
+    hint: 'Drive מסרב ליצור את תיקיית האימון האיכותי (3 ניסיונות ברצף) — פעם ביום',
     source: 'api/cron/tick',
   },
 ];

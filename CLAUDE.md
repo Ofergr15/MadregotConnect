@@ -35,9 +35,10 @@ can't start, check `node -v` before anything else.
 |---|---|
 | `npm run dev` | Dev server on :3000 |
 | `npm run check` | **Run before every commit** — typecheck + test + lint |
-| `npm test` | vitest (120 tests, ~0.5s) |
-| `npm run typecheck` | `tsc --noEmit` (~4s, currently clean) |
-| `npm run lint` | next lint (3 pre-existing `exhaustive-deps` warnings, 0 errors) |
+| `npm test` | vitest (~9,800 tests / 880 files, ~16 s on an M-series Mac; see `vitest.config.ts` for the two pools) |
+| `npm run test:profile` | the suite once, then the slowest files and tests — start here when `npm test` drags |
+| `npm run typecheck` | `tsc --noEmit` on an 8 GB heap (the default ~2 GB OOMs since the native server code landed) |
+| `npm run lint` | next lint (4 pre-existing warnings, 0 errors) |
 | `npm run build` | Production build (~40s) |
 
 `npm run lint` warnings are pre-existing — don't treat them as your regression,
@@ -48,7 +49,7 @@ but don't add new ones.
 ```
 src/
   app/
-    api/**/route.ts     ~45 REST routes (see "API conventions")
+    api/**/route.ts     491 route files — map in docs/api-routes.md (see "API conventions")
     (app)/              Signed-in shell (layout.tsx: auth gate, Header, tab bar)
       dashboard/**      Coach + athlete UI, all client components
       feed/             The feed — the app's landing page, served at /feed
@@ -61,7 +62,7 @@ src/
     supabase/           Clients + hand-written DB types
     utils.ts            cn(), week-start + activity-time helpers, group identity
   i18n/                 next-intl cookie-based locale
-messages/{en,he}.json   1891 keys each, currently at parity
+messages/{en,he}.json   6212 keys each, currently at parity
 supabase/
   schema.sql            ⚠️ ORIGINAL schema only — stale
   migrations/0NN_*.sql  ⚠️ The real schema. Applied MANUALLY in the Supabase SQL editor.
@@ -331,20 +332,25 @@ Notes:
 
 ### ⚠️ Security posture — know this before touching auth
 
-**Most API routes are not authenticated.** They run as service-role and trust
-caller-supplied identity from the request body or query string (`coach_id`, `email`,
-`approverEmail`). Supabase auth is otherwise used **client-side only**, and the
-dashboard layout gates on `localStorage` + a client session check.
+**API routes derive identity from the verified Supabase JWT** (updated 2026-11-28 from
+`docs/route-auth-inventory.md`, pinned by `src/__tests__/routeAuthInventory.test.ts`). No route
+still takes caller identity from a body/query `email`, `coach_id` or `approverEmail`; `coach_id`
+survives only as the club constant `COACH_ID` that scopes queries. Every member/staff/admin route
+goes through `src/lib/auth/self-or-staff.ts` (`resolveVerifiedCaller` and the gates over it) or a
+domain wrapper that funnels into it. Crons use `Bearer CRON_SECRET`, Watch routes a device token,
+photo media a server-signed URL. A new route must gate the same way or be added to the test's
+public allowlist with a reason — do not add one that trusts a body field for identity or role.
 
-Practically: **for those routes, any caller can hit any endpoint as anyone.** Role
-gates (`canApprove`, `canGrantAdmin` in `src/lib/constants.ts`) are enforced against
-an email the *client* supplied, so they're a UI guardrail, not a security boundary.
+The dashboard layout's `localStorage` check is still UI only; the server gate is the boundary.
 
-This is a known, deliberate state for a small private club app — don't silently
-"fix" it as a side effect of another task. But **do not add new endpoints that
-widen it** (e.g. deletion or role mutation driven purely by a body field), and flag
-it if the app's exposure changes. A real fix means verifying the Supabase JWT
-server-side and deriving identity from it.
+**Routes still reachable without a JWT that carry real risk** (the rest of the allowlist is
+public catalogue/form/login steps — see the inventory doc):
+
+| route | today | proposed fix |
+|---|---|---|
+| `POST /api/admin/login` | one shared `ADMIN_PASSWORD` for every staff email + in-memory throttle (resets on cold start) | staff sign in like members (email code / Strava) and the route checks the JWT + `role ∈ {admin, coach}`; keep the password path only behind an env flag, default off |
+| `POST /api/push/receipt` | endpoint URL is the credential; moves `last_success_at`/`shown_at` forward; always 204 | body size cap + per-IP rate limit; require a well-formed push-service URL; accept the signed `nid` only for its own subscription (already) |
+| `POST /api/client-log` | zero-auth log sink; logs any JSON body | size cap (e.g. 4 KB) + per-IP rate limit; attach the verified caller id when a bearer is present, never trust a body identity; strip keys that look like tokens |
 
 **The personal-data read routes are the exception, and they're already fixed.** The
 ten routes listed in `src/__tests__/verifiedRouteIdentity.test.ts` (athlete PRs,
@@ -574,6 +580,70 @@ answers **503** while 203 is unapplied, which the client reads as "fall back to
 /api/feedback". If you add a field to a report response, it must never reach a non-staff
 caller. Pinned by `src/__tests__/moderationRoutes.test.ts`.
 
+Recorded exposure change, **2026-11-26** (race live, migration 380): the race map's
+`race_positions` row now has **two writers** — the runner's own phone
+(`POST /api/race-live/{eventId}/position`, JWT identity only, `race_live_phone` flag) and
+the LiveTrack poller (`pollLiveTrack`) — and one row per runner, with `source`
+(`phone` | `livetrack`) saying which wrote it. Same visibility as before: only members in
+`race_map_viewers`, never for a `live_opt_out` runner, purged 24 h after the window.
+"Stop sharing" is now **durable**: `DELETE` stamps `race_entries.sharing_stopped_at`
+before deleting the row, every writer checks it through `positionSharingOn()`
+(`lib/race-live/phone.ts`) and `liveBoard` returns `position: null` while it is set —
+before, the next poll wrote the row straight back and the runner was on the map after
+being told they weren't (Q26-5). Only `POST { resume: true }` lifts the stop. Splits
+(the board's times) still flow after a stop; it is the location that stops. Pre-225 the
+route answers `durable: false` and behaves as before. If you add a third writer, go
+through `writePosition()` and check `positionSharingOn()` first.
+
+Recorded exposure change, **2026-12-01** (owner decision 01.12, App Review): a **production
+password door for exactly one account**. `POST /api/auth/reviewer` (`lib/auth/reviewer-login.ts`)
+is 404 unless `REVIEWER_LOGIN_EMAIL` names one address (and, if set, before
+`REVIEWER_LOGIN_UNTIL`); it signs in only that address, only onto an approved, active
+`is_test_account = true` **runner** row with no extra roles, with the Supabase Auth password the
+owner set in the dashboard (never in code, env or the repo). Persistent lockout in `login_codes`,
+audit line per try, no account creation, no `mc_device` cookie, session via `mintMemberSession`.
+The account is created by hand with `supabase/ops/reviewer-account.sql` ("Apple Reviewer", its own
+"Review Demo" group, 2 plan weeks, 10 synthetic runs) and removed with
+`supabase/ops/reviewer-account-remove.sql`.
+**What it can see:** only itself and its demo group (security review 01.12, HIGH): every
+member-facing route filters a test-account CALLER down to itself + the members of test-only groups
+through `callerVisibility` (`lib/athletes/test-caller-scope.ts`) / `hiddenFromCaller` — no real
+member's name, photo, GPS or birthday (feed, likes/comments/kudos, profiles, boards, records,
+search, groups, chat, meetups, events, lineup, birthdays, photos, race board, inbox). Table +
+tests: `docs/contracts/test-account-isolation.md` "The other direction",
+`src/__tests__/reviewerCallerScope.test.ts`. Still visible: staff-authored club updates and
+counts with no names. **What it can't:** any staff area (management tab, approvals,
+plan builder, pain reports of others, admin, view-as): the door refuses any row that isn't a plain
+runner. **What members see of it:** nothing — besides the surfaces in
+`docs/contracts/test-account-isolation.md`, this change added the test-account filter to the
+km boards + champions (`readRoster`), `/api/groups`, the group pickers (`/api/public/groups`,
+`/api/join/groups`, group-change, public signup: a group whose only members are test accounts is
+not listed or accepted), meetups (board, detail, group runs), event participants, the practice
+lineup, birthdays (post + upcoming lane), photo tags and face names, and the race board/results.
+Still counted, never named: club-update reactions, photo like counts, a capacity spot it takes in a
+real event, the week-story club totals. **It must be removed after the review** (delete the auth
+user, then the remove script, then unset `REVIEWER_LOGIN_EMAIL`). **The off switch is deleting the Supabase
+auth user**: `REVIEWER_LOGIN_UNTIL` / unsetting `REVIEWER_LOGIN_EMAIL` close only this route, and
+Supabase's own password grant (`/auth/v1/token?grant_type=password`, public anon key) accepts the
+password until that auth user is deleted. If you add a member-facing list of people,
+filter it with `callerVisibility(db, caller).hidden` (both directions: test accounts out for
+members, real members out for a test caller) or one of them shows up in it.
+
+Recorded exposure change, **2026-12-03** (owner decision 03.12, a narrowing): four GETs that
+never asked for a session now do. **`requireMember`**: `GET /api/practice-videos`,
+`GET /api/reminder-config` (the gate runs before the memo and outside the `try`, so neither a
+warm memo nor the catch's 200 + default answers an anonymous caller). **`requireStaff`**:
+`GET /api/badges` (it returns inactive badges and their rules; its only readers are the admin
+Badge Manager and native ניהול › rewards — `/api/badges` is no longer on the public allowlist)
+and `GET /api/admin/mobile-tab-permissions` (no tab bar reads it; staff settings + native
+Access only). Every web caller sends the bearer (`apiHeaders()` / `useApi`); the native
+callers already did. `GET /api/program-weeks` was approved for `requireMember` too but is
+**held**: the native `HTTPProgramWeeksClient` sends no `Authorization` header, so gating it
+would break the PDF links and the season program in shipped builds. Its web callers already
+send the bearer; gate it once a native build does. Source: native-private
+`docs/unguarded-routes-2026-12-03.md`; pinned by `src/__tests__/g7RouteGuards.test.ts` and
+the shrunken `OPEN_GAPS` in `pendingNativeRoutes.test.ts`.
+
 Recorded change, **2026-11-26** (migration 221): a run is graded on **the pack it was run
 with**, not only the assigned one. `resolveRanLane` (`lib/plan-execution/ran-lane.ts`)
 picks manual → pace (the dominant block fits one pack's band with a 4 s/km margin) →
@@ -600,6 +670,34 @@ scope: `athlete > access_group > squad > academy > role > club > default`, expli
 wins at the same rank (a member of two groups). Memberships read fail safe to `[]`, so an
 unpasted 260 resolves exactly as before. Nothing reachable by a non-admin changes. Pinned by
 `src/__tests__/accessGroups.test.ts`. Design: `review-2026-11-20/access-groups-design.md`.
+
+Recorded change, **2026-12-01** (owner rule): **only runners in pace group 1, 2 or 3 receive
+the club week.** `clubPaceGroupOf` (`lib/plans/pace-group.ts`) has no `group2` default — no
+group or an unknown one is `null`, but ONLY while the club has exactly 3 groups with readable,
+distinct goals (`clubPaceGroupsClear`); otherwise it answers the old mapping and nobody is
+dropped — and every club-week sender reads it: the
+planner's `pushToAthletes`, `watch-batches`, and `POST /api/garmin/push-workouts`, which drops
+them from a club plan and answers `skipped: 'not-in-pace-group'` (fails closed if the groups
+can't be read). A trainee's personal week is untouched. Exposure: one new read,
+`POST /api/admin/club-week/cleanup` (contract `docs/contracts/club-week-pace-groups.md`), lists
+members by name with their scheduled club sessions and, with `dryRun: false`, deletes those
+Garmin workouts — so it is **admin-only** (`requireStaffCaller`, then `isSuperUser || admin`),
+like `/api/admin/notifications`; a coach gets 403. `dryRun` must be explicit. Audit in
+`app_settings.club_week_cleanup_audit`. **The send never deletes**: after a club send it only
+dry-runs the cleanup for the athletes that send left out (`cleanup.wouldClean` in the response);
+`source: 'push'` with `dryRun: false` throws. Strays = strictly future (Israel date), never-run
+deliveries; with unclear groups the cleanup answers `status: 'not-applied'`.
+
+Recorded exposure changes, **2026-12-03** (owner approved both):
+- **Narrowing** (#484): `GET /api/academy/benchmarks` and `/api/plans/{training,nutrition}`
+  now need a member session, `GET /api/academy/workouts` needs staff, and
+  `/api/surveys/[id]` no longer returns `created_by` (a staff email). The approved
+  benchmark board (names and times) is members-only, no longer public.
+- **Widening for pending accounts only** (`approval-gate.ts`): `/api/device/register`,
+  `/token`, `/revoke` and `/api/me/data-sources/garmin/*` are exempt from the approval
+  gate — the native twin of `/api/push/subscribe` and `/api/garmin/*`. Without them the
+  "you're in" push can never reach an iPhone. They act only on the caller's own device
+  and watch; `/api/device/activities`, `/pending-workouts` and `/deliveries` stay gated.
 
 ## The AI parser — the accuracy-critical path
 
@@ -665,10 +763,10 @@ via `Promise.allSettled` so one provider failing doesn't block the other, then w
 ## i18n
 
 `next-intl`, cookie-based (`NEXT_LOCALE`), **Hebrew default**, no locale in the URL.
-`messages/en.json` and `messages/he.json` are at 1891 keys each — keep them in sync;
+`messages/en.json` and `messages/he.json` are at 6212 keys each — keep them in sync;
 adding a key to one and not the other is the common mistake.
 
-Adoption is partial: 14 of 44 components use `useTranslations`. Several (notably the
+Adoption is partial: 217 of 422 `.tsx` files under `src/components` use `useTranslations` (plus 52 under `src/app`), counted 2026-11-27. Several (notably the
 Academy components and `WorkoutEditor`) have hardcoded Hebrew. New user-facing strings
 should go through `useTranslations`.
 

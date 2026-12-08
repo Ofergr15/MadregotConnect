@@ -16,13 +16,13 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
   try {
     const body = await request.json().catch(() => ({}));
     const feature = body?.feature;
-    if (!isFeatureKey(feature)) return NextResponse.json({ error: 'unknown feature' }, { status: 400 });
+    if (!isFeatureKey(feature)) return NextResponse.json({ error: 'unknown feature', code: 'bad_request' }, { status: 400 });
     const enabled = body?.enabled === true ? true : body?.enabled === false ? false : body?.enabled === null ? null : undefined;
-    if (enabled === undefined) return NextResponse.json({ error: 'enabled must be true, false or null' }, { status: 400 });
+    if (enabled === undefined) return NextResponse.json({ error: 'enabled must be true, false or null', code: 'bad_request' }, { status: 400 });
     const db = createServerClient();
     const { data: g, error: gErr } = await db.from(ACCESS_GROUPS_TABLE).select('id').eq('id', id).maybeSingle();
-    if (gErr) return migrationPending(gErr) ? pending() : NextResponse.json({ error: 'Failed' }, { status: 500 });
-    if (!g) return NextResponse.json({ error: 'not found' }, { status: 404 });
+    if (gErr) return migrationPending(gErr) ? pending() : NextResponse.json({ error: 'Failed', code: 'internal' }, { status: 500 });
+    if (!g) return NextResponse.json({ error: 'not found', code: 'not_found' }, { status: 404 });
 
     const { data: prev } = await db.from(ENABLEMENTS_TABLE).select('enabled')
       .eq('feature', feature).eq('scope_type', 'access_group').eq('scope_id', id).maybeSingle();
@@ -34,7 +34,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
         { feature, scope_type: 'access_group', scope_id: id, enabled, set_by: setBy, set_at: now },
         { onConflict: 'feature,scope_type,scope_id' },
       );
-    if (write.error) return NextResponse.json({ error: 'Failed to save' }, { status: 500 });
+    if (write.error) return NextResponse.json({ error: 'Failed to save', code: 'internal' }, { status: 500 });
     const { data: me } = caller.athleteId ? await db.from('athletes').select('name').eq('id', caller.athleteId).maybeSingle() : { data: null };
     await db.from(ENABLEMENT_AUDIT_TABLE).insert({
       feature, scope_type: 'access_group', scope_id: id, enabled, previous: prev?.enabled ?? null,
@@ -43,6 +43,6 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
     return NextResponse.json({ ok: true, feature, enabled, setAt: now });
   } catch (error: any) {
     console.error('[access-groups] screens PUT failed', error);
-    return NextResponse.json({ error: 'Failed' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed', code: 'internal' }, { status: 500 });
   }
 }

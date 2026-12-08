@@ -8,6 +8,8 @@ import {
   editTarget, isMissingSchema, mergePending, normaliseBlocks, projectEvent, visibleBlocks, isVisibleTo,
 } from '@/lib/events/lifecycle';
 import { callerIsStaff, loadBlocks, optionalCaller, replaceBlocks } from '@/lib/events/server';
+import { rebalanceWaitlist } from '@/lib/events/rsvp-server';
+import { withSchedule } from '@/lib/events/schedule';
 
 export const dynamic = 'force-dynamic';
 
@@ -65,7 +67,7 @@ export async function GET(
       event = { ...event, ...(p.fields ?? {}) };
       if (p.blocks) blocks = p.blocks;
     }
-    return NextResponse.json({ event, blocks });
+    return NextResponse.json({ event: withSchedule(event), blocks });
   } catch (error) {
     console.error('Failed to fetch event:', error);
     return NextResponse.json({ error: 'Failed to fetch event' }, { status: 500 });
@@ -155,6 +157,10 @@ export async function PATCH(
       throw error;
     }
     if (!data) return NextResponse.json({ error: 'Event not found' }, { status: 404 });
+    // A capacity edit frees (or removes the limit on) spots: fill them from the waitlist.
+    if ('capacity' in updates) {
+      try { await rebalanceWaitlist(supabase, id, data.capacity ?? null); } catch (e) { console.error('event waitlist rebalance failed:', e); }
+    }
 
     return NextResponse.json({ event: data, pending: false });
   } catch (error) {

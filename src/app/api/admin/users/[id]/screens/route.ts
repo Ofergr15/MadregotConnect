@@ -26,7 +26,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       enablementRowsFor(FEATURE_KEYS, db),
       db.from('athletes').select('id, name, avatar_url').eq('id', id).maybeSingle(),
     ]);
-    if (!facts || !who) return NextResponse.json({ error: 'not found' }, { status: 404 });
+    if (!facts || !who) return NextResponse.json({ error: 'not found', code: 'not_found' }, { status: 404 });
     const ids = facts.accessGroupIds ?? [];
     const { data: gs } = ids.length ? await db.from(ACCESS_GROUPS_TABLE).select('id, name, color').in('id', ids) : { data: [] };
     const groups = ((gs || []) as Array<{ id: string; name: string; color: string }>).map((g) => ({ id: String(g.id), name: g.name, color: g.color }));
@@ -55,6 +55,6 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     }, { headers: { 'cache-control': 'no-store' } });
   } catch (error: any) {
     console.error('[admin/users/screens] GET failed', error);
-    return NextResponse.json({ error: 'Failed' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed', code: 'internal' }, { status: 500 });
   }
 }

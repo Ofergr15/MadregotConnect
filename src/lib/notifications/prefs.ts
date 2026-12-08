@@ -135,6 +135,8 @@ export const KIND_CATEGORY: Record<string, Category> = {
   badge: 'achievements',
   // Race-day live milestones (lib/race-live): a club runner started / passed halfway / finished.
   race_live: 'events',
+  // To the staff only: a runner's official chip time came in from the organizer (lib/race-live/official-results-server.ts).
+  race_official_result: 'management',
   plan_pushed: 'program',
   plan_ready: 'plan_ready',
   // "אימון ליום אחד" published (lib/day-session): a session the coach wrote without a week.
@@ -175,6 +177,7 @@ export const KIND_CATEGORY: Record<string, Category> = {
   problem_report: 'management',
   workout_delivery_failed: 'management',
   sync_stalled: 'management',
+  session_folder_failed: 'management',
   video_budget: 'management',
   // These two predate the channel and used to be sent with no category at all,
   // which made them the only staff alerts no toggle could reach. They go through

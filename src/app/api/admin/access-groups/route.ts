@@ -17,7 +17,7 @@ export async function GET(request: Request) {
   try {
     const db = createServerClient();
     const { data: groups, error } = await db.from(ACCESS_GROUPS_TABLE).select('id, name, color, created_at').order('created_at');
-    if (error) return migrationPending(error) ? pending() : NextResponse.json({ error: 'Failed' }, { status: 500 });
+    if (error) return migrationPending(error) ? pending() : NextResponse.json({ error: 'Failed', code: 'internal' }, { status: 500 });
     const [{ data: members }, { data: rows }] = await Promise.all([
       db.from(ACCESS_GROUP_MEMBERS_TABLE).select('group_id, athlete_id'),
       db.from(ENABLEMENTS_TABLE).select('feature, scope_id, enabled').eq('scope_type', 'access_group'),
@@ -34,7 +34,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ groups: out });
   } catch (error: any) {
     console.error('[access-groups] GET failed', error);
-    return NextResponse.json({ error: 'Failed' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed', code: 'internal' }, { status: 500 });
   }
 }
 
@@ -44,21 +44,21 @@ export async function POST(request: Request) {
   try {
     const body = await request.json().catch(() => ({}));
     const name = cleanGroupName(body?.name);
-    if (!name) return NextResponse.json({ error: 'name must be 1–60 characters' }, { status: 400 });
+    if (!name) return NextResponse.json({ error: 'name must be 1–60 characters', code: 'bad_request' }, { status: 400 });
     const color = body?.color === undefined ? '#1C1C1E' : cleanColor(body?.color);
-    if (!color) return NextResponse.json({ error: 'color must be #RRGGBB' }, { status: 400 });
+    if (!color) return NextResponse.json({ error: 'color must be #RRGGBB', code: 'bad_request' }, { status: 400 });
     const db = createServerClient();
     const actor = actorOf(caller);
     const { data, error } = await db.from(ACCESS_GROUPS_TABLE).insert({ name, color, created_by: actor }).select('id, name, color').single();
     if (error) {
       if (migrationPending(error)) return pending();
-      if ((error as { code?: string }).code === '23505') return NextResponse.json({ error: 'name_taken' }, { status: 409 });
-      return NextResponse.json({ error: 'Failed to create' }, { status: 500 });
+      if ((error as { code?: string }).code === '23505') return NextResponse.json({ error: 'name_taken', code: 'conflict' }, { status: 409 });
+      return NextResponse.json({ error: 'Failed to create', code: 'internal' }, { status: 500 });
     }
     await db.from(ACCESS_GROUP_AUDIT_TABLE).insert({ group_id: data.id, action: 'create', detail: { name, color }, actor });
     return NextResponse.json({ group: { id: String(data.id), name: data.name, color: data.color, memberCount: 0, memberIds: [], screens: {} } }, { status: 201 });
   } catch (error: any) {
     console.error('[access-groups] POST failed', error);
-    return NextResponse.json({ error: 'Failed' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed', code: 'internal' }, { status: 500 });
   }
 }
