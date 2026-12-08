@@ -20,8 +20,13 @@ async function resolveAthleteId(supabase: any, name: string): Promise<string | n
 
 /**
  * GET /api/academy/benchmarks?test=&athleteId=&name=&status=
- * status defaults to 'approved' (public board). Pass status=pending for the admin
+ * status defaults to 'approved' (the club board). Pass status=pending for the admin
  * queue, or status=all. Rank is computed over APPROVED results only.
+ *
+ * Members only (2026-12-02, docs/security/unauthenticated-writes-2026-12-02.md): the
+ * approved board names every runner with their time, notes and athlete id, and was
+ * readable with no session at all. Every caller (ProfileBest, AcademyResults, native)
+ * is signed in.
  */
 export async function GET(request: Request) {
   try {
@@ -31,9 +36,12 @@ export async function GET(request: Request) {
     const name = searchParams.get('name');
     const status = searchParams.get('status') || 'approved';
 
+    const verified = await resolveVerifiedCaller(request);
+    if (verified.denied) return verified.denied;
+
     const supabase = createServerClient();
 
-    // 'approved' is the public board and stays open. Anything else — the pending
+    // 'approved' is the club board: every verified member. Anything else — the pending
     // queue, or 'all' — names people whose result nobody has vetted yet, so it is
     // staff's, plus the athlete asking for their OWN (ProfileBest shows a runner
     // their submission waiting for approval). "Own" is checked against the session:
@@ -42,8 +50,7 @@ export async function GET(request: Request) {
     // academy coach sees their own trainees' results, a manager the academy's.
     let scope: Set<string> | null = null;
     if (status !== 'approved') {
-      const { denied, caller } = await resolveVerifiedCaller(request);
-      if (denied) return denied;
+      const { caller } = verified;
       if (caller.isStaff && !caller.isSuperUser) scope = await staffAthleteScope(supabase, caller);
       if (!caller.isSuperUser && !caller.isStaff) {
         let self = !!caller.athleteId && !!athleteId && athleteId === caller.athleteId;

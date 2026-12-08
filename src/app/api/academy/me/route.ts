@@ -1,5 +1,4 @@
 import { mayCoach } from '@/lib/academy/pairing-server';
-import { isRunActivityType } from '@/lib/prs/pr-buckets';
 import { NextResponse } from 'next/server';
 import { pricingRows } from '@/lib/academy/coach-baseline';
 import { createServerClient } from '@/lib/supabase/server';
@@ -17,7 +16,7 @@ import { toBand, bandMeaning } from '@/lib/academy/bands';
 import { thresholdPaceSec } from '@/lib/academy/tests';
 import { loadPaceUpdateCard } from '@/lib/academy/coach-tools-server';
 import { traineePlanRow } from '@/lib/academy/me-plan-row';
-import { loadCoachRows, loadGoalCharacterization, loadTraineeUnread, type GoalCharacterization } from '@/lib/academy/me-reads';
+import { loadCoachRows, loadGoalCharacterization, loadJourneyActivities, loadTraineeUnread, type GoalCharacterization } from '@/lib/academy/me-reads';
 import { RACE_RESULT_WINDOW_DAYS, distanceForKind, pickRaceRun } from '@/lib/academy/goal';
 import {
   goalCard,
@@ -33,7 +32,6 @@ import {
   type HomeRaceResult,
 } from '@/lib/academy/trainee-home';
 
-import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
 import { internalErrorBody } from '@/lib/api-error';
 export const dynamic = 'force-dynamic';
 
@@ -69,36 +67,6 @@ const round1 = (meters: number) => Math.round(meters / 100) / 10;
 const ME_COLS = 'id, name, gender, avatar_url, is_academy, academy_coach_id, academy_band_id, academy_pace_offset_sec, academy_joined_on';
 const ME_COLS_FALLBACK = 'id, name, avatar_url, is_academy';
 
-/**
- * Every activity since they joined, for the journey tiles — runs, kilometres and
- * the longest one. Paged because PostgREST caps a response at 1000 rows; scoped to
- * the ONE athlete whose screen this is.
- */
-async function loadJourneyActivities(
-  supabase: ReturnType<typeof createServerClient>,
-  athleteId: string,
-  since: string | null,
-): Promise<{ runs: number; meters: number; longest: number }> {
-  const acc = { runs: 0, meters: 0, longest: 0 };
-  for (let offset = 0; ; offset += 1000) {
-    let q = supabase
-      .from('athlete_activities')
-      .select('distance, activity_type').or(RUNS_ONLY_OR)
-      .eq('athlete_id', athleteId);
-    if (since) q = q.gte('start_time', `${since}T00:00:00Z`);
-    const { data: page, error } = await q.range(offset, offset + 999);
-    if (error || !page || page.length === 0) break;
-    for (const r of page as Array<{ distance: unknown; activity_type?: string | null }>) {
-      if (!isRunActivityType(r.activity_type)) continue;   // a ride is not km on the running board (#82)
-      const d = Number(r.distance) || 0;
-      acc.runs += 1;
-      acc.meters += d;
-      if (d > acc.longest) acc.longest = d;
-    }
-    if (page.length < 1000) break;
-  }
-  return acc;
-}
 
 /**
  * "איך היה?" (goal module G5): the race day has passed, within three weeks, and no result

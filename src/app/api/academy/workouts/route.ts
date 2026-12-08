@@ -22,8 +22,13 @@ async function requireStaff(request: Request) {
  * POST   → save a workout { name, workout }  (workout = ParsedWorkout JSON)
  * DELETE → remove one  ?id=xxx
  */
-export async function GET() {
+export async function GET(request: Request) {
   try {
+    // Staff only, like POST/DELETE (2026-12-02, docs/security/unauthenticated-writes-2026-12-02.md):
+    // the composer's workout library was readable with no session. Its one caller,
+    // AcademyPlanComposer, is a staff screen whose save/delete were already staff-gated.
+    const denied = await requireStaff(request);
+    if (denied) return denied;
     const supabase = createServerClient();
     const { data, error } = await supabase
       .from('academy_workouts')

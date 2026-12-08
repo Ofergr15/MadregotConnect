@@ -58,7 +58,7 @@ export async function POST(request: Request) {
       .insert({ athlete_id: c.athleteId, reason }).select('status, created_at').single();
     if (error) throw error;
     const { data: who } = await db.from('athletes').select('name').eq('id', c.athleteId).maybeSingle();
-    const name = (who as { name?: string } | null)?.name || 'רץ/ה';
+    const name = (who as { name?: string } | null)?.name || 'ללא שם';
     await notifyStaff({
       kind: 'account_delete_request',
       url: `/dashboard/settings?athlete=${c.athleteId}`,
@@ -67,7 +67,7 @@ export async function POST(request: Request) {
       actorAthleteId: c.athleteId,
       copy: (locale) => locale === 'en'
         ? { title: 'Account deletion request', body: `${name} asked to delete their account — handle within ${SLA_DAYS} days.` }
-        : { title: 'בקשה למחיקת חשבון', body: `${name} ביקש/ה למחוק את החשבון — לטפל תוך ${SLA_DAYS} ימים.` },
+        : { title: 'בקשה למחיקת חשבון', body: `${name}: בקשה למחוק את החשבון — לטפל תוך ${SLA_DAYS} ימים.` },
     });
     return NextResponse.json({ request: shape(data) });
   } catch (err: unknown) {

@@ -16,7 +16,15 @@ import { personMatches } from '@/lib/search/match';
 interface Athlete { id: string; name: string; group_id?: string; status: string; hasGarmin?: boolean }
 interface Group { id: string; name: string; marathonGoal?: string }
 
-export interface RosterPerson { id: string; name: string; pack: 0 | 1 | 2; hasWatch: boolean }
+export interface RosterPerson {
+  id: string; name: string; pack: 0 | 1 | 2; hasWatch: boolean;
+  /**
+   * Not in pace group 1–3 (no group, academy-only, a fourth group): never sent the club week
+   * (Ofer, 2026-12-01). Set by the weekly planner; drawn unchecked and disabled, counted
+   * nowhere, and `recipientIds` never returns them. `pack` is only the avatar's colour then.
+   */
+  outOfPack?: boolean;
+}
 
 /** The club as the send screen draws it: active members, each in pack 1..3 (fastest first). */
 export function useRoster() {
@@ -74,7 +82,7 @@ export const EVERYONE: Recipients = { mode: 'all', packs: [], picked: [] };
 
 /** The ids a choice comes to — only people with a watch. */
 export function recipientIds(roster: RosterPerson[], v: Recipients): string[] {
-  const withWatch = roster.filter((p) => p.hasWatch);
+  const withWatch = roster.filter((p) => p.hasWatch && !p.outOfPack);
   return v.mode === 'all' ? withWatch.map((p) => p.id)
     : v.mode === 'pack' ? withWatch.filter((p) => v.packs.includes(p.pack)).map((p) => p.id)
       : v.picked.filter((id) => withWatch.some((p) => p.id === id));
@@ -100,8 +108,9 @@ export function RecipientPicker({ roster, paces, value: v, onChange }: {
 }) {
   const [q, setQ] = useState('');
   const set = (patch: Partial<Recipients>) => onChange({ ...v, ...patch });
-  const withWatch = roster.filter((p) => p.hasWatch);
-  const noWatch = roster.filter((p) => !p.hasWatch);
+  const withWatch = roster.filter((p) => p.hasWatch && !p.outOfPack);
+  const noWatch = roster.filter((p) => !p.hasWatch && !p.outOfPack);
+  const outside = roster.filter((p) => p.outOfPack);
   const toggle = <T,>(list: T[], x: T) => (list.includes(x) ? list.filter((y) => y !== x) : [...list, x]);
   const shown = q.trim() ? roster.filter((p) => personMatches(p.name, q)) : roster;
   return (
@@ -141,6 +150,16 @@ export function RecipientPicker({ roster, paces, value: v, onChange }: {
                 <span className="rounded-lg bg-[#EFEFF4] px-2 py-1 text-xs font-bold text-ink-500">לא יקבלו</span>
               </div>
             )}
+            {outside.length > 0 && (
+              <div className={cn(CARD, 'flex items-center gap-3 px-4 py-3')} data-testid="out-of-pack">
+                <span aria-hidden className="text-xl">🚫</span>
+                <span className="min-w-0 flex-1">
+                  <b className="block text-[15px] text-ink-900"><bdi dir="ltr">{outside.length}</bdi> לא בדבוקה 1–3</b>
+                  <small className="block truncate text-13 text-ink-400">{outside.map((p) => p.name).join(', ')}</small>
+                </span>
+                <span className="rounded-lg bg-[#EFEFF4] px-2 py-1 text-xs font-bold text-ink-500">לא יקבלו</span>
+              </div>
+            )}
           </>
         )}
 
@@ -149,7 +168,7 @@ export function RecipientPicker({ roster, paces, value: v, onChange }: {
             <p className="px-1.5 text-13 font-bold text-ink-400">לבחור דבוקה אחת או יותר</p>
             <div className={cn(CARD, 'overflow-hidden')}>
               {[0, 1, 2].map((k) => {
-                const members = roster.filter((p) => p.pack === k);
+                const members = roster.filter((p) => p.pack === k && !p.outOfPack);
                 const ready = members.filter((p) => p.hasWatch);
                 const on = v.packs.includes(k);
                 return (
@@ -193,7 +212,7 @@ export function RecipientPicker({ roster, paces, value: v, onChange }: {
               </div>
             )}
             {[0, 1, 2].map((k) => {
-              const list = shown.filter((p) => p.pack === k);
+              const list = shown.filter((p) => p.pack === k && !p.outOfPack);
               if (!list.length) return null;
               return (
                 <div key={k} className="space-y-1.5">
@@ -217,6 +236,24 @@ export function RecipientPicker({ roster, paces, value: v, onChange }: {
                 </div>
               );
             })}
+            {shown.some((p) => p.outOfPack) && (
+              <div className="space-y-1.5">
+                <p className="px-1.5 text-13 font-extrabold text-ink-400">● לא בדבוקה 1–3</p>
+                <div className={cn(CARD, 'overflow-hidden')}>
+                  {shown.filter((p) => p.outOfPack).map((p) => (
+                    <button key={p.id} type="button" disabled aria-pressed={false} aria-disabled
+                      className="flex min-h-[60px] w-full items-center gap-3 border-b border-[#EFEFF4] px-4 text-start last:border-0">
+                      <Avatar name={p.name} pack={p.pack} dim />
+                      <span className="min-w-0 flex-1">
+                        <b className="block truncate text-base font-semibold text-ink-400">{p.name}</b>
+                        <small className="block text-13 text-ink-400">לא בדבוקה 1–3 — לא יקבל</small>
+                      </span>
+                      <Tick on={false} disabled />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </>
         )}
     </div>

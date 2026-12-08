@@ -203,7 +203,7 @@ export function TestRoundSheet({
 
             <p className="rounded-card bg-page px-2.5 py-2 text-[11px] leading-relaxed text-ink-700" dir="auto">
               {slots.length === 0
-                ? 'בחר יום אחד לפחות.'
+                ? 'יש לבחור יום אחד לפחות.'
                 : `${protocolLabel(protocol)} · ${offerSummary(slots)}`}
             </p>
             <p className="px-1 text-[11px] leading-relaxed text-ink-400">{reminderPromise()}</p>
@@ -221,8 +221,8 @@ export function TestRoundSheet({
               {busy
                 ? 'שולח…'
                 : round.members.length === 1
-                  ? 'שלח הזמנה אחת'
-                  : <>שלח <bdi dir="ltr">{round.members.length}</bdi> הזמנות</>}
+                  ? 'שליחת הזמנה אחת'
+                  : <>שליחת <bdi dir="ltr">{round.members.length}</bdi> הזמנות</>}
             </button>
           </>
         )}

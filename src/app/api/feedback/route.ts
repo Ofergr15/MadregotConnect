@@ -2,6 +2,10 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { parseJsonBody } from '@/lib/api/parse-body';
 import { DEFAULT_PRIORITY, parsePriority } from '@/lib/feedback/queue';
+import {
+  CLIENT_ID, DEDUPE_WINDOW_MS, FEEDBACK_MESSAGE_MAX, REPORT_TYPES, categoryFor, checkImage, contextTooLarge,
+  findDuplicate, mergeContext, rateLimit, type RecentReport,
+} from '@/lib/feedback/submit-guard';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireStaff, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { notifyAthlete } from '@/lib/push';
@@ -24,30 +28,82 @@ const FeedbackBody = z.looseObject({
   image: z.string().nullish(),
   context: z.unknown().optional(),
   priority: z.union([z.string(), z.number()]).nullish(),
+  // Additive, for the native bug report (round 17) — see lib/feedback/submit-guard.ts.
+  type: z.enum(REPORT_TYPES).nullish(),
+  screen: z.string().max(120).nullish(),
+  client_id: z.string().regex(CLIENT_ID).nullish(),
 });
 
 export async function POST(request: Request) {
   try {
     const parsed = await parseJsonBody(request, FeedbackBody);
     if (!parsed.ok) return parsed.response;
-    const { message, category, image, context, priority } = parsed.data;
+    const { message, category, image, priority, type, screen, client_id: clientId } = parsed.data;
+    const context = mergeContext(parsed.data.context, { type, screen: screen?.trim() || null, clientId });
 
     if (!message?.trim()) {
       return NextResponse.json({ error: 'Message is required' }, { status: 400 });
+    }
+    if (message.trim().length > FEEDBACK_MESSAGE_MAX) {
+      return NextResponse.json({ error: 'message-too-long', code: 'bad_request', max: FEEDBACK_MESSAGE_MAX }, { status: 400 });
     }
 
     // `image` is a base64 data URL stored in a TEXT column, so there has to be a
     // ceiling somewhere, and a Postgres error is a terrible place to find it.
     // The client downscales to ~1280px/JPEG before sending (see compressImage),
     // which lands well under this; anything above it is a client that didn't.
-    if (typeof image === 'string' && image.length > 2_000_000) {
-      return NextResponse.json({ error: 'image-too-large' }, { status: 413 });
+    // And it has to BE a raster image: the staff sheet renders this URL.
+    const imageCheck = checkImage(image);
+    if (imageCheck === 'too-large') {
+      return NextResponse.json({ error: 'image-too-large', code: 'payload_too_large' }, { status: 413 });
+    }
+    if (imageCheck === 'unsupported-type') {
+      return NextResponse.json({ error: 'image-type', code: 'bad_request' }, { status: 415 });
+    }
+    if (contextTooLarge(context)) {
+      return NextResponse.json({ error: 'context-too-large', code: 'payload_too_large' }, { status: 413 });
     }
 
     const { denied, caller } = await resolveVerifiedCaller(request);
     if (denied) return denied;
 
     const supabase = createServerClient();
+
+    // ── Round 17: a retry is not a second report, and a loop is not a reporter ──
+    // One read of this athlete's recent rows answers both. Best-effort on purpose:
+    // if it fails, the report is filed as it always was — losing the dedupe is a
+    // downgrade, losing the report is a bug.
+    if (caller.athleteId) {
+      const since = new Date(Date.now() - DEDUPE_WINDOW_MS).toISOString();
+      const recentRows = (columns: string) => supabase
+        .from('feedback')
+        .select(columns)
+        .eq('athlete_id', caller.athleteId)
+        .gte('created_at', since)
+        .order('created_at', { ascending: false })
+        .limit(200);
+      let recent = await recentRows('id, created_at, context');
+      // Migration 093 (context) unapplied: no client ids to match, the rate limit still holds.
+      if (recent.error && (recent.error as { code?: string }).code === '42703') recent = await recentRows('id, created_at');
+      if (!recent.error) {
+        const rows = (recent.data ?? []) as unknown as RecentReport[];
+        const dup = findDuplicate(rows, clientId);
+        if (dup) {
+          const { data: numbered } = await supabase.from('feedback').select('ticket_no').eq('id', dup.id).maybeSingle();
+          const dupTicket = (numbered as { ticket_no?: number | null } | null)?.ticket_no ?? null;
+          return NextResponse.json({ success: true, ticket_no: dupTicket, duplicate: true });
+        }
+        const limit = rateLimit(rows);
+        if (limit.limited) {
+          return NextResponse.json(
+            { error: 'rate-limited', code: 'rate_limited' },
+            { status: 429, headers: { 'retry-after': String(limit.retryAfterSec) } },
+          );
+        }
+      } else {
+        console.error('Feedback recent-reports read failed (dedupe/rate limit skipped):', recent.error.message);
+      }
+    }
 
     // Who filed it comes from the session, not the body. The old route stamped
     // athlete_id/name/email straight from the POST, so anyone could file
@@ -75,7 +131,7 @@ export async function POST(request: Request) {
       athlete_email: athleteEmail,
       group_name: groupName,
       message: message.trim(),
-      category: category || 'general',
+      category: categoryFor(category, type),
       // The reporter's own read of how urgent it is; anything else is filed as normal.
       priority: parsePriority(priority) ?? DEFAULT_PRIORITY,
       image_url: image || null,

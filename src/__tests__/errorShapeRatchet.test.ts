@@ -53,7 +53,8 @@ describe('error response shape ratchet', () => {
   });
 
   it('every 4xx/5xx JSON body has an `error` key', () => {
-    const missing = literals.filter((l) => !/(^|[{,\s])error\s*[:,}]/.test(l.body)).map((l) => `${l.file}:${l.line} ${l.status}`);
+    // `...internalErrorBody(…)` spreads the `error` key in (lib/api-error.ts).
+    const missing = literals.filter((l) => !/(^|[{,\s])error\s*[:,}]/.test(l.body) && !/\.\.\.internalErrorBody\(/.test(l.body)).map((l) => `${l.file}:${l.line} ${l.status}`);
     expect(missing).toEqual([]);
   });
 
