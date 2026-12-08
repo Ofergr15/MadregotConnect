@@ -757,6 +757,20 @@ async function run(request: Request) {
     cron.fail('planned polls', err);
   }
 
+  // ── Race day: official chip times from the organizer (lib/race-live/official-results*.ts) ──
+  // OFF unless the `race_official_results` feature has a club row on; then only inside the results
+  // window (race_start_at + 2:45 → + 7:45), at most one request per bib per round, ≤ ~20 s of this tick.
+  // Staff get one push per finisher; members get nothing from here. Never fails the tick.
+  try {
+    const { runOfficialResults } = await import('@/lib/race-live/official-results-server');
+    const official = await runOfficialResults(supabase, { nowMs: now.getTime() });
+    for (const ev of official.events) {
+      if (ev.ran || ev.error) fired.push(`raceOfficial:${ev.eventId} → asked ${ev.asked}, written ${ev.written.length}${ev.error ? `, stopped: ${ev.error}` : ''}`);
+    }
+  } catch (err) {
+    cron.fail('race official results', err);
+  }
+
   // ── The academy's test reminders ─────────────────────────────────────────
   // The two rows a confirmed test invitation arms (migration 112). Beside the
   // broadcast scanner below rather than inside it, because the follow-up — "we

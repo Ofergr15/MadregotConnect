@@ -3,6 +3,7 @@ import { workoutDistanceMeters } from '@/lib/workout-distance';
 import { formatDurationShort, stepDurationSec, workoutDurationSec } from '@/lib/workout-duration';
 import { isRestStep, stepMetric, stepQualifier, type StepUnits } from './step-display';
 import { groupLadders, workoutSections, type ShapeItem } from './workout-shape';
+import { ASSUMED_PACE, easyPaceBand, type Range } from './step-estimate';
 
 /**
  * What a session IS, in one word and one line — its type, its main set, and the
@@ -47,14 +48,61 @@ function isWorkStep(step: WorkoutStep): boolean {
   return !!step.repeatCount || step.type === 'interval';
 }
 
+/** Zones a coach writes for work, never for an easy run (same set as `watch-range.ts`). */
+const WORK_ZONES = new Set(['tempo', 'threshold', 'interval', 'sprint', 'marathon_pace']);
+
 /**
- * The type to show for a session.
+ * How far below "easy" a block's slow end has to sit to be work, seconds per km.
  *
- * What the coach CALLED it always wins; the shape of the steps only answers
- * when the name is a date, which in this program it is for six days out of
- * seven. "MEDIO" is in the tempo pattern because Friday is written
- * "יום שישי - ITALIAN MEDIO" and nothing else in the session says tempo.
+ * - Against the WEEK's easy band (`easyPaceBand`, 4:50–5:30 for this club): just
+ *   clear of its fast end.
+ * - Against the session's own warm-up / cool-down / easy-zone pace: further, as
+ *   one session is weaker evidence — "5 km @5:30 + 5 km @5:10" is 20 s/km apart
+ *   and is still an easy run.
+ * - With neither, against `ASSUMED_PACE.running` (5:00): 4:40 or faster. The
+ *   fastest pack's easy pace is 4:50, so no easy run of this club crosses it.
  */
+const WEEK_BAND_MARGIN = 10;
+const SELF_BAND_MARGIN = 30;
+const ASSUMED_BAND_MARGIN = 20;
+
+export interface ClassifyOptions {
+  /** The week's own easy band (`planEstimateOptions(week).easyBand`), when the caller has the week. */
+  easyBand?: Range;
+}
+
+function isFrameStep(step: WorkoutStep): boolean {
+  return step.type === 'warmup' || step.type === 'cooldown' || step.type === 'rest' || step.type === 'recovery';
+}
+
+/**
+ * The share of the session spent in sustained blocks faster than easy: a main
+ * step (not the warm-up, the cool-down or a jog, and not a repeat — reps are
+ * the interval rule's) with a work zone, or a pace clear of the easy band.
+ */
+function sustainedWorkShare(workout: ParsedWorkout, opts: ClassifyOptions): number {
+  const totalSec = workoutDurationSec(workout);
+  if (!(totalSec > 0)) return 0;
+  // The session's own idea of easy: its warm-up, cool-down and easy-zone steps only —
+  // never the block being judged, or a tempo-only session would be its own easy pace.
+  const easySteps = workout.steps.filter((s) => !s.repeatCount && (isFrameStep(s) || s.targetZone === 'easy'));
+  const self = easyPaceBand([{ ...workout, steps: easySteps }]);
+  const bar = opts.easyBand
+    ? opts.easyBand.min - WEEK_BAND_MARGIN
+    : self
+      ? self.min - SELF_BAND_MARGIN
+      : ASSUMED_PACE.running.min - ASSUMED_BAND_MARGIN;
+  const fast = (step: WorkoutStep) => {
+    if (step.targetZone && WORK_ZONES.has(step.targetZone)) return true;
+    const slowEnd = Math.max(step.targetPaceMinPerKm || 0, step.targetPaceMaxPerKm || 0);
+    return slowEnd > 0 && slowEnd <= bar;
+  };
+  const workSec = workout.steps
+    .filter((s) => !s.repeatCount && !isFrameStep(s) && fast(s))
+    .reduce((sum, s) => sum + stepDurationSec(s), 0);
+  return workSec / totalSec;
+}
+
 /**
  * A quality session — the ones a coach cares most about missing (intervals, tempo,
  * fartlek, progressive). The one rule the activity matcher and the academy coach
@@ -67,7 +115,21 @@ export function isQualityWorkout(workout: ParsedWorkout): boolean {
   } catch { return false; }
 }
 
-export function classifyWorkout(workout: ParsedWorkout): WorkoutType {
+/**
+ * The type to show for a session.
+ *
+ * What the coach CALLED it always wins; the shape of the steps only answers
+ * when the name is a date, which in this program it is for six days out of
+ * seven. "MEDIO" is in the tempo pattern because Friday is written
+ * "יום שישי - ITALIAN MEDIO" and nothing else in the session says tempo.
+ *
+ * Shape, in order: reps (intervals), then distance (long run, so a 22 km run
+ * with 20 km at marathon pace stays the long run), then a sustained block
+ * faster than easy (tempo — "יום ראשון" written as "חימום + 10 ק״מ בקצב" was
+ * filed as easy, so the ring and the quality name skipped a real quality
+ * session), and only then easy.
+ */
+export function classifyWorkout(workout: ParsedWorkout, opts: ClassifyOptions = {}): WorkoutType {
   const text = `${workout.name} ${workout.description || ''}`.toLowerCase();
 
   // Both Hebrew spellings: פארטלק is canonical (docs/he-glossary.md), coaches also write פרטלק.
@@ -87,6 +149,8 @@ export function classifyWorkout(workout: ParsedWorkout): WorkoutType {
   // Distance LAST, so a 21 km interval session (Tuesday morning) is not filed
   // as a long run just for being long.
   if (workoutDistanceMeters(workout) >= LONG_RUN_METERS) return 'long_run';
+
+  if (sustainedWorkShare(workout, opts) >= SET_SHARE) return 'tempo';
 
   return 'easy';
 }
