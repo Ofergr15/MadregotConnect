@@ -1,3 +1,4 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
 import { randomBytes } from 'crypto';
 import { createServerClient } from '@/lib/supabase/server';
@@ -37,7 +38,7 @@ const allowFromIp = createRateLimiter(40, 60_000);
 export const FORM_RESEND_WINDOW_MS = 10 * 60_000;
 
 /** Did this card's "received" mail already go out inside the window? Best effort: a failed read sends. */
-async function receivedRecently(supabase: any, candidateId: string, now = Date.now()): Promise<boolean> {
+async function receivedRecently(supabase: SupabaseClient, candidateId: string, now = Date.now()): Promise<boolean> {
   try {
     const since = new Date(now - FORM_RESEND_WINDOW_MS).toISOString();
     const { data, error } = await supabase
@@ -60,7 +61,7 @@ async function receivedRecently(supabase: any, candidateId: string, now = Date.n
  * Needs migration 178 (form_mail_claimed_at, NOT applied yet). Until then, and on any other
  * failed write, it falls back to the email_log read above (best effort: a failed read sends).
  */
-export async function claimFormMail(supabase: any, candidateId: string, now = Date.now()): Promise<boolean> {
+export async function claimFormMail(supabase: SupabaseClient, candidateId: string, now = Date.now()): Promise<boolean> {
   try {
     const since = new Date(now - FORM_RESEND_WINDOW_MS).toISOString();
     const { data, error } = await supabase
@@ -85,7 +86,7 @@ export async function claimFormMail(supabase: any, candidateId: string, now = Da
 export async function GET(request: Request) {
   const token = new URL(request.url).searchParams.get('i');
   try {
-    const prefill = await invitePrefill(createServerClient() as any, token);
+    const prefill = await invitePrefill(createServerClient() as unknown as SupabaseClient, token);
     return NextResponse.json({ prefill });
   } catch {
     return NextResponse.json({ prefill: null });
@@ -144,7 +145,7 @@ export async function POST(request: Request) {
     // and its confirmation is the approval (acceptImported below).
     let imported = false;
     if (looksLikeToken(inviteToken)) {
-      let { data: card, error: cardError }: { data: unknown; error: any } = await supabase.from('academy_candidates').select('athlete_id, source, intake').eq('invite_token', inviteToken).maybeSingle();
+      let { data: card, error: cardError }: { data: unknown; error: { code?: string; message?: string } | null } = await supabase.from('academy_candidates').select('athlete_id, source, intake').eq('invite_token', inviteToken).maybeSingle();
       // Before migration 128 (no intake column): the card still names the row.
       if (cardError && isMissingColumn(cardError)) {
         ({ data: card } = await supabase.from('academy_candidates').select('athlete_id, source').eq('invite_token', inviteToken).maybeSingle());
@@ -186,7 +187,7 @@ export async function POST(request: Request) {
     // coming" would mislead. The details are saved; nobody is mailed; the page says so.
     let alreadyIn = false;
     const afterSave = async (athleteId: string | null, existingMember: boolean, likelyMember: string | null = null) => {
-      const candidateId = await recordFormCandidate(supabase as any, {
+      const candidateId = await recordFormCandidate(supabase as unknown as SupabaseClient, {
         name: fullName, email: normEmail, phone: phoneValue, inviteToken, src, athleteId, intake: intakeObj,
       });
       // An existing trainee's details form (their card was opened as 'existing'): the manager
@@ -210,7 +211,7 @@ export async function POST(request: Request) {
         });
         if (r.accepted || (r as { reason?: string }).reason === 'already') { letIn = true; return; }
       }
-      if (candidateId && !(await claimFormMail(supabase, candidateId))) return;
+      if (candidateId && !(await claimFormMail(supabase as unknown as SupabaseClient, candidateId))) return;
       // A QA test account (migration 201) gets its own receipt below but emails no admin.
       if (!(await isTestAccount(supabase, athleteId))) await notifyAdminNewAcademyRegistration({
         name: fullName, email: normEmail, phone, existingMember, candidateId,
@@ -249,7 +250,7 @@ export async function POST(request: Request) {
 
     const token = existing?.invite_token || randomBytes(16).toString('hex');
 
-    const row: Record<string, any> = {
+    const row: Record<string, unknown> = {
       coach_id: COACH_ID,
       name: fullName,
       email: normEmail,
@@ -286,7 +287,7 @@ export async function POST(request: Request) {
       if (error) throw error;
     }
 
-    await afterSave(athleteId, false, await likelyClubMember(supabase as any, { name: fullName, email: normEmail, phone: phoneValue, athleteId }));
+    await afterSave(athleteId, false, await likelyClubMember(supabase as unknown as SupabaseClient, { name: fullName, email: normEmail, phone: phoneValue, athleteId }));
 
     return NextResponse.json({ success: true, ...(imported ? { letIn } : {}), ...(alreadyIn ? { alreadyIn } : {}) });
   } catch (error: any) {
