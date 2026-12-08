@@ -23,9 +23,9 @@ export const dynamic = 'force-dynamic';
 export async function POST(request: Request) {
   const { denied, caller } = await requireStaffCaller(request);
   if (denied) return denied;
-  if (caller.viewingAsBy) return NextResponse.json({ error: 'read-only while viewing as' }, { status: 403 });
+  if (caller.viewingAsBy) return NextResponse.json({ error: 'read-only while viewing as', code: 'view_as_read_only' }, { status: 403 });
   const body = readMoveBody(await request.json().catch(() => null));
-  if ('error' in body) return NextResponse.json({ error: body.error }, { status: 400 });
+  if ('error' in body) return NextResponse.json({ error: body.error, code: 'bad_request' }, { status: 400 });
 
   const db = createServerClient();
   try {
@@ -34,12 +34,12 @@ export async function POST(request: Request) {
       db.from('groups').select('id, name').eq('coach_id', COACH_ID),
     ]);
     if (aErr || gErr) throw aErr ?? gErr;
-    if (!athlete) return NextResponse.json({ error: 'Athlete not in this club' }, { status: 404 });
-    if (athlete.status === 'removed') return NextResponse.json({ error: 'Athlete was removed from the club' }, { status: 409 });
+    if (!athlete) return NextResponse.json({ error: 'Athlete not in this club', code: 'not_found' }, { status: 404 });
+    if (athlete.status === 'removed') return NextResponse.json({ error: 'Athlete was removed from the club', code: 'conflict' }, { status: 409 });
     const packs = (groups ?? []) as Array<{ id: string; name: string | null }>;
-    if (body.toGroupId && !packs.some((g) => g.id === body.toGroupId)) return NextResponse.json({ error: 'Unknown pack' }, { status: 400 });
+    if (body.toGroupId && !packs.some((g) => g.id === body.toGroupId)) return NextResponse.json({ error: 'Unknown pack', code: 'bad_request' }, { status: 400 });
     const fromGroupId = (athlete.group_id as string | null) ?? null;
-    if (fromGroupId === body.toGroupId) return NextResponse.json({ error: 'Already in this pack' }, { status: 409 });
+    if (fromGroupId === body.toGroupId) return NextResponse.json({ error: 'Already in this pack', code: 'conflict' }, { status: 409 });
 
     const fromDate = israelToday();
     const watch = await previewWatchEffect(db, { athleteId: body.athleteId, fromGroupId, toGroupId: body.toGroupId, fromDate });
@@ -53,12 +53,12 @@ export async function POST(request: Request) {
       p_athlete_id: body.athleteId, p_to_group_id: body.toGroupId, p_coach_id: COACH_ID, p_from_date: fromDate,
       p_by_athlete_id: caller.athleteId, p_by_email: caller.email || null, p_reason: body.reason,
     });
-    if (isMissingMoveFunction(error)) return NextResponse.json({ error: MIGRATION_326, message: MIGRATION_326_TEXT }, { status: 409 });
+    if (isMissingMoveFunction(error)) return NextResponse.json({ error: MIGRATION_326, message: MIGRATION_326_TEXT, code: 'conflict' }, { status: 409 });
     if (error) throw error;
     const result = data as MoveRpcResult | null;
-    if (!result || result.status === 'not_found') return NextResponse.json({ error: 'Athlete not in this club' }, { status: 404 });
+    if (!result || result.status === 'not_found') return NextResponse.json({ error: 'Athlete not in this club', code: 'not_found' }, { status: 404 });
     // Somebody else moved them between the read and the lock: nothing written, say so.
-    if (result.status === 'unchanged') return NextResponse.json({ error: 'Already in this pack' }, { status: 409 });
+    if (result.status === 'unchanged') return NextResponse.json({ error: 'Already in this pack', code: 'conflict' }, { status: 409 });
 
     const move = {
       athleteId: body.athleteId, fromGroupId: result.from_group_id ?? null, toGroupId: body.toGroupId, fromDate,
@@ -68,6 +68,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ dryRun: false, moved: true, moveId: result.move_id ?? null, ...summary });
   } catch (err) {
     console.error('[api/admin/pack-move]', err);
-    return NextResponse.json({ error: 'Failed' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed', code: 'internal' }, { status: 500 });
   }
 }

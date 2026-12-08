@@ -52,7 +52,7 @@ export function RunTogetherStrip() {
           <b className="font-black text-ink-900">{h.title} · <bdi>{next.startTime}</bdi></b>
           {what && <> · {what}</>} · <bdi>{next.location}</bdi>
         </span>
-        {pinned && <span className="shrink-0 rounded-full bg-accent-600/15 px-2 py-0.5 text-[11px] font-extrabold text-accent-900">{next.isHost ? 'שלך' : 'מגיע/ה'}</span>}
+        {pinned && <span className="shrink-0 rounded-full bg-accent-600/15 px-2 py-0.5 text-[11px] font-extrabold text-accent-900">{next.isHost ? 'שלך' : 'אגיע'}</span>}
         <FaceStack people={next.going} size={22} />
         {!pinned && (
           <button type="button" aria-label="להסתיר מהפיד" onClick={(e) => { e.preventDefault(); e.stopPropagation(); void hide(); }}

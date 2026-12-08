@@ -70,8 +70,9 @@ describe('aggregate filtering (member / self / staff)', () => {
 describe('routes apply the gate', () => {
   const src = (p: string) => readFileSync(p, 'utf8');
   // Run detail + analysis keep main's own pending gate (seesPending) and add the test-account check.
+  // Through hiddenFromCaller since App Review (01.12): it also hides real runs from a test-account caller.
   it.each(['src/app/api/activities/details/route.ts', 'src/app/api/activities/analysis/route.ts'])('%s hides test accounts', (p) => {
-    expect(src(p)).toMatch(/isTestAccount\(supabase/);
+    expect(src(p)).toMatch(/hiddenFromCaller\(supabase/);
   });
   it.each([
     'src/app/api/feed/items/[id]/route.ts',
@@ -92,11 +93,11 @@ describe('routes apply the gate', () => {
     'src/app/api/club/today/route.ts',
     'src/app/api/club/champions/route.ts',
     'src/app/api/surveys/[id]/route.ts',
-  ])('%s filters with hiddenTestAccountsFor', (p) => {
-    expect(src(p)).toMatch(/hiddenTestAccountsFor\(/);
+  ])('%s filters with callerVisibility (hiddenTestAccountsFor, plus the App Review allow list)', (p) => {
+    expect(src(p)).toMatch(/callerVisibility\(/);
   });
   it('public profile checks the flag', () => {
-    expect(src('src/app/api/athletes/[id]/public/route.ts')).toMatch(/isTestAccount\(supabase, id\)/);
+    expect(src('src/app/api/athletes/[id]/public/route.ts')).toMatch(/hiddenFromCaller\(supabase, caller, id\)/);
   });
   it('segments checks the flag on the by-activity path', () => {
     expect(src('src/app/api/academy/segments/route.ts')).toMatch(/isTestAccount\(createServerClient\(\), athleteId\)/);
