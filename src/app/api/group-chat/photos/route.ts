@@ -32,10 +32,10 @@ const NO_STORE = { 'Cache-Control': 'private, no-store' };
 async function gate(caller: VerifiedCaller, groupId: string) {
   if (!groupId) return { error: NextResponse.json({ error: 'groupId required', code: 'bad_request' }, { status: 400, headers: NO_STORE }) };
   const db = createServerClient();
-  const members = await groupChatMembers(db, groupId);
-  if (!members) return { error: NextResponse.json({ error: 'not found', code: 'not_found' }, { status: 404, headers: NO_STORE }) };
-  if (!mayEnter(caller, members)) return { error: NextResponse.json({ error: 'forbidden', code: 'forbidden' }, { status: 403, headers: NO_STORE }) };
-  return { db, members };
+  const roster = await groupChatMembers(db, groupId);
+  if (!roster) return { error: NextResponse.json({ error: 'not found', code: 'not_found' }, { status: 404, headers: NO_STORE }) };
+  if (!mayEnter(caller, roster.ids)) return { error: NextResponse.json({ error: 'forbidden', code: 'forbidden' }, { status: 403, headers: NO_STORE }) };
+  return { db, roster, members: roster.ids };
 }
 
 export async function POST(request: Request) {
@@ -49,7 +49,7 @@ export async function POST(request: Request) {
     const groupId = String(form.get('groupId') || '').trim();
     const g = await gate(caller, groupId);
     if (g.error) return g.error;
-    const { db, members } = g;
+    const { db, roster, members } = g;
 
     const file = form.get('file');
     if (!(file instanceof Blob)) return NextResponse.json({ error: 'file required', code: 'bad_request' }, { status: 400 });
@@ -70,7 +70,7 @@ export async function POST(request: Request) {
     if (!photo) return NextResponse.json(internalErrorBody(), { status: 500 });
 
     const stream = getStreamServerClient();
-    const { channel } = await ensureGroupChannel(stream, db, groupId, members, caller.athleteId);
+    const { channel } = await ensureGroupChannel(stream, db, groupId, roster, caller.athleteId);
     let sentId: string | null = id;
     try {
       const sent = await channel.sendMessage({

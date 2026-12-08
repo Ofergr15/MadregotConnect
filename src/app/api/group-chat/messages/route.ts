@@ -36,10 +36,10 @@ const ChatBody = z.looseObject({
 async function gate(caller: VerifiedCaller, groupId: string) {
   if (!groupId) return { error: NextResponse.json({ error: 'groupId required' }, { status: 400 }) };
   const db = createServerClient();
-  const members = await groupChatMembers(db, groupId);
-  if (!members) return { error: NextResponse.json({ error: 'not found' }, { status: 404 }) };
-  if (!mayEnter(caller, members)) return { error: NextResponse.json({ error: 'forbidden' }, { status: 403 }) };
-  return { db, members };
+  const roster = await groupChatMembers(db, groupId);
+  if (!roster) return { error: NextResponse.json({ error: 'not found' }, { status: 404 }) };
+  if (!mayEnter(caller, roster.ids)) return { error: NextResponse.json({ error: 'forbidden' }, { status: 403 }) };
+  return { db, roster, members: roster.ids };
 }
 
 /** The message, only if it belongs to this group's channel (an id from another chat is a 404 here). */
@@ -68,10 +68,10 @@ export async function POST(request: Request) {
     if (!text) return NextResponse.json({ error: 'text empty or too long' }, { status: 400 });
     const g = await gate(caller, groupId);
     if (g.error) return g.error;
-    const { db, members } = g;
+    const { db, roster, members } = g;
 
     const stream = getStreamServerClient();
-    const { channel } = await ensureGroupChannel(stream, db, groupId, members, caller.athleteId);
+    const { channel } = await ensureGroupChannel(stream, db, groupId, roster, caller.athleteId);
     const id = cleanClientId(body?.id);
     const quoted = cleanClientId(body?.quotedMessageId);
     // The server client bypasses Stream's permissions, so a quote from another channel (a private

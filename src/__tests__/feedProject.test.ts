@@ -255,11 +255,12 @@ describe('feed projection — payload.hiddenFields', () => {
             workoutName: '6x400',
             plannedKm: 6.4,
             plannedType: 'intervals' as const,
+            mainBlock: { plannedKm: 2.4, ranKm: 2.4 },
           }]]),
         },
       ).activity!;
 
-    expect(withVerdict([])?.planVerdict).toMatchObject({ score: 72, workoutName: '6x400', plannedKm: 6.4, plannedType: 'intervals' });
+    expect(withVerdict([])?.planVerdict).toMatchObject({ score: 72, workoutName: '6x400', plannedKm: 6.4, plannedType: 'intervals', mainBlock: { plannedKm: 2.4, ranKm: 2.4 } });
     expect(withVerdict(['pace']).planVerdict).toBeNull();
   });
 

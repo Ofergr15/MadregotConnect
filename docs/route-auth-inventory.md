@@ -1,6 +1,6 @@
 # API route auth inventory
 
-Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-11-30 (505 routes). Pinned by
+Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-09 (507 routes). Pinned by
 `src/__tests__/routeAuthInventory.test.ts`: a new route must either gate on a verified
 session (or CRON_SECRET / a device token / a signed URL) or be added to the public allowlist
 there with a reason — so this file and the code cannot silently drift apart. The test reads the
@@ -36,7 +36,6 @@ Who should be allowed, by prefix: `/api/admin/**`, `/api/plan-builder/**` → st
 | `/api/ping` | public | liveness probe |
 | `/api/health` | public | uptime probe: DB reachable + ages of last cron tick / Garmin / Strava sync; ages only, no ids or error text |
 | `/api/config` | public | public client config (no secrets) |
-| `/api/badges` | public | badge catalogue, same public-read convention as /api/events |
 | `/api/client-log` | public | client error sink, write-only log line |
 | `/api/push/receipt` | endpoint-as-credential | service worker has no session; the push endpoint URL is the credential; moves one timestamp, returns 204 always |
 | `/api/garmin/sso-callback` | oauth-callback | Garmin SSO redirect target; identity comes from the OAuth state/ticket |
@@ -68,6 +67,7 @@ Who should be allowed, by prefix: `/api/admin/**`, `/api/plan-builder/**` → st
 | `/api/photos/browse/video` | signed-url | same, verifyVideoUrl |
 | `/api/auth/email-code` | login | send/verify a 6-digit sign-in code; only to an address on an approved athlete row |
 | `/api/auth/apple` | login | Sign in with Apple, default OFF (`apple_signin`, 404 off). Identity comes only from an Apple identity token verified against Apple's JWKS (RS256, iss, aud = `APPLE_BUNDLE_ID`, exp, sha256 nonce); signs in only an approved member already holding that `apple_sub`, or the one approved row whose email equals Apple's *verified, non-relay* email. Never creates an account. `action: 'link'` requires `resolveVerifiedCaller` and writes only the caller's own row. Per-IP rate limit |
+| `/api/auth/reviewer` | login | App Review sign-in (owner decision 01.12). **404 unless `REVIEWER_LOGIN_EMAIL` names exactly one address** (and before `REVIEWER_LOGIN_UNTIL`, if set); never a privileged `lib/constants` address. Signs in only that address, compared in constant time; any other address gets the same 401 as a wrong password. Password = the Supabase Auth password the owner set on that auth user, checked with the password grant (throwaway session revoked). Row must be approved, active, `is_test_account = true`, role `runner`, no extra roles, not super user — else 403. Lockout persisted in `login_codes` (5 fails / IP / 15 min, 20 / hour overall; wrong-address tries don't count) + per-instance IP limit. Never creates an account; session via `mintMemberSession`; no `mc_device` cookie; one `[auth/reviewer]` audit line per try (no password, no address). `GET` → `{ available: true }` / 404 |
 | `/api/auth/silent-session` | login | re-mints a session for a browser holding the mc_device HMAC from a real login |
 | `/api/admin/login` | login | shared admin password + best-effort throttle (see owner question in the PR) |
 | `/api/u21/register` | public-form | U21 application, default OFF behind a feature switch, honeypot + rate limit, stores pending_review only |
@@ -196,6 +196,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/admin/club-numbers` | GET | resolveVerifiedCaller | verified |
 | `/api/admin/club-stories` | DELETE,POST | publishGate, requireContentStaff, sendPushLocalized | verified |
 | `/api/admin/club-updates` | GET,PUT | clubUpdatesCaller | verified |
+| `/api/admin/club-week/cleanup` | POST | requireStaffCaller (+ admin role) | verified |
 | `/api/admin/content` | GET | requireContentLevel | verified |
 | `/api/admin/content/drafts` | GET,POST | gate, notifyAthlete, requireSession | verified |
 | `/api/admin/content/post` | GET | requireContentLevel | verified |
@@ -215,7 +216,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/admin/leads/touch` | POST | requireStaffCaller | verified |
 | `/api/admin/login` | POST | - | allowlisted |
 | `/api/admin/manager-home` | GET | resolveVerifiedCaller | verified |
-| `/api/admin/mobile-tab-permissions` | GET,PUT | requireSession | verified |
+| `/api/admin/mobile-tab-permissions` | GET,PUT | requireSession, requireStaff | verified |
 | `/api/admin/move` | GET,POST | gate, requireSession, sendPushDetailed | verified |
 | `/api/admin/move/checks` | POST | requireSession | verified |
 | `/api/admin/needs-you` | GET | requireStaffCaller | verified |
@@ -297,9 +298,10 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/auth/install-key` | POST | requireSession | verified |
 | `/api/auth/me` | GET | notifyTraineeJoined, requireSession | verified |
 | `/api/auth/resolve-role` | POST | - | allowlisted |
+| `/api/auth/reviewer` | GET,POST | - | allowlisted |
 | `/api/auth/sign-out` | POST | - | allowlisted |
 | `/api/auth/silent-session` | POST | - | allowlisted |
-| `/api/badges` | GET | - | allowlisted |
+| `/api/badges` | GET | requireStaff | verified |
 | `/api/birthday-year` | GET | resolveVerifiedCaller, storyAccess | verified |
 | `/api/challenges` | GET | resolveVerifiedCaller | verified |
 | `/api/chat/group` | PATCH | requireStaffCaller | verified |
@@ -492,7 +494,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/plans/week` | GET | requireTraineeAccess, resolveVerifiedCaller | verified |
 | `/api/plans/weeks` | GET | requireMember | verified |
 | `/api/podium` | GET,PUT | gate, resolveVerifiedCaller, tellRunner | verified |
-| `/api/practice-videos` | GET,PUT | requireApprover | verified |
+| `/api/practice-videos` | GET,PUT | requireApprover, requireMember | verified |
 | `/api/program-weeks` | GET,POST | requireSession | verified |
 | `/api/public/current-plan` | GET | - | allowlisted |
 | `/api/public/groups` | GET | - | allowlisted |
@@ -531,7 +533,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/records/progress` | GET | recordsGate | verified |
 | `/api/records/weekly` | GET | recordsGate | verified |
 | `/api/release/approved` | GET | - | allowlisted |
-| `/api/reminder-config` | GET,PUT | requireApprover | verified |
+| `/api/reminder-config` | GET,PUT | requireApprover, requireMember | verified |
 | `/api/run-chat` | DELETE,POST | requireSession | verified |
 | `/api/run-chat/[chatId]/ai` | POST | requireSession | verified |
 | `/api/run-chat/[chatId]/plan` | POST | requireSession | verified |

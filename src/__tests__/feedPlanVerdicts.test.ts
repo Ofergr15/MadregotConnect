@@ -57,7 +57,7 @@ const supabase = {
   },
 } as never;
 
-const { loadFeedPlanVerdicts, plannedFacts } = await import('@/lib/feed/plan-verdicts');
+const { loadFeedPlanVerdicts, plannedFacts, mainBlockFacts } = await import('@/lib/feed/plan-verdicts');
 type Viewer = Parameters<typeof loadFeedPlanVerdicts>[2];
 
 /** A coach on the club page: grades everyone, because that is the job. */
@@ -183,9 +183,10 @@ describe('loadFeedPlanVerdicts', () => {
     await load(page);
 
     // athletes + groups + pack history + individual plans + shared plans + the
-    // executed workouts + the plan matches (slot and ran-with pack). Not 12 of anything.
+    // executed workouts + the plan matches (slot and ran-with pack) + the leaders'
+    // attendance marks and their packs (Q27-2). Not 12 of anything.
     expect(ops.map(o => o.table).sort()).toEqual(
-      ['activity_plan_matches', 'athlete_activities', 'athlete_pack_history', 'athletes', 'groups', 'weekly_plans', 'weekly_plans'],
+      ['activity_plan_matches', 'athlete_activities', 'athlete_pack_history', 'athletes', 'groups', 'groups', 'pack_attendance', 'weekly_plans', 'weekly_plans'],
     );
     // And that fifth one asks for the whole page at once, not a row at a time.
     const executed = ops.find(o => o.table === 'athlete_activities')!;
@@ -576,5 +577,75 @@ describe('planVerdict.plannedKm / plannedType (native short-run cap)', () => {
   it('plannedFacts never throws on a malformed workout', () => {
     expect(() => plannedFacts({} as never)).not.toThrow();
     expect(plannedFacts({} as never)).toEqual({ plannedKm: null, plannedType: null });
+  });
+});
+
+describe('planVerdict.mainBlock (native main-block length)', () => {
+  const sharedPlan = (workout: unknown) => stubClub({ shared: [{
+    week_start_date: '2026-09-06',
+    parsed_workouts: { workouts: [workout] },
+    created_at: '2026-09-05T00:00:00Z',
+  }] });
+  const tempoRun = (id: string, distance: number, over: Record<string, unknown> = {}) => run(id, FAST, 293, {
+    distance, duration: Math.round(distance * 0.2925), moving_duration: Math.round(distance * 0.2925), ...over,
+  });
+
+  it('2 km warm-up + 10 km tempo → { plannedKm: 10, ranKm: 10 }, never the 12 km of the whole run', async () => {
+    sharedPlan(warmupThenBlock(3));
+    const out = await load([tempoRun('act-block', 12000, { laps: warmupThenBlockLaps })]);
+    expect(out.get('act-block')).toMatchObject({ status: 'graded', plannedKm: 12, mainBlock: { plannedKm: 10, ranKm: 10 } });
+  });
+
+  it('a tempo cut short at 6 of 10 km (the watch\'s steps) → ranKm 6, plannedKm still the 10 asked for', async () => {
+    sharedPlan(warmupThenBlock(3));
+    const workout = {
+      name: 'חימום + 10 ק״מ בקצב',
+      createdAt: '2026-09-08T19:00:00.0',
+      steps: [
+        { stepIndex: 0, intensity: 'WARMUP', durationType: 'DISTANCE', distanceM: 2000, paceMin: 330, paceMax: 360 },
+        { stepIndex: 1, intensity: 'ACTIVE', durationType: 'DISTANCE', distanceM: 10000, paceMin: 280, paceMax: 285 },
+      ],
+    };
+    const club = respond;
+    respond = (op) => op.table === 'athlete_activities'
+      ? { data: [{ id: 'act-short', executed_workout: workout }], error: null }
+      : club(op);
+    const laps = [
+      ...Array.from({ length: 2 }, () => ({ distance: 1000, duration: 345, averagePace: 345, wktStepIndex: 0 })),
+      ...Array.from({ length: 6 }, () => ({ distance: 1000, duration: 282, averagePace: 282, wktStepIndex: 1 })),
+    ];
+    const out = await load([tempoRun('act-short', 8000, { laps })]);
+    expect(out.get('act-short')?.mainBlock).toEqual({ plannedKm: 10, ranKm: 6 });
+  });
+
+  it('a main block written in time → plannedKm null (an estimate is not the coach\'s km), ranKm still the run', async () => {
+    sharedPlan({
+      ...warmupThenBlock(3),
+      name: 'חימום + 40 דק׳ טמפו',
+      steps: [
+        warmupThenBlock(3).steps[0],
+        { ...warmupThenBlock(3).steps[1], durationType: 'time' as const, durationValue: 2400 },
+      ],
+    });
+    const laps = [
+      ...Array.from({ length: 2 }, () => ({ distance: 1000, duration: 345 })),
+      ...Array.from({ length: 8 }, () => ({ distance: 1000, duration: 282 })),
+      { distance: 500, duration: 141 },
+    ];
+    const out = await load([tempoRun('act-timed', 10500, { laps })]);
+    const mb = out.get('act-timed')?.mainBlock;
+    expect(mb?.plannedKm).toBeNull();
+    expect(mb?.ranKm).toBeGreaterThan(8);
+  });
+
+  it('a one-step plan (an easy run) has no main block → null', async () => {
+    stubClub();
+    const out = await load([run('act-fast', FAST, 282)]);
+    expect(out.get('act-fast')).toMatchObject({ status: 'graded', mainBlock: null });
+  });
+
+  it('mainBlockFacts never throws on malformed input', () => {
+    expect(() => mainBlockFacts({} as never, {} as never, {} as never, {} as never)).not.toThrow();
+    expect(mainBlockFacts({} as never, {} as never, {} as never, {} as never)).toBeNull();
   });
 });

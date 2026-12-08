@@ -1,12 +1,12 @@
 import type { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { activityLocalDateStr, planWeekStartOf } from '@/lib/utils';
-import { assessWorkout, buildPlannedWorkout } from '@/lib/academy/adherence';
+import { assessWorkout, buildPlannedWorkout, type WorkoutAdherence } from '@/lib/academy/adherence';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
 import { laneWorkouts, type Lane } from '@/lib/academy/group-lane';
-import { loadPackLanes } from '@/lib/groups/pack-history';
+import { loadAttendedLanes, loadPackLanes } from '@/lib/groups/pack-history';
 import { pickPlanned, resolveRanLane, retargetToLane } from '@/lib/plan-execution/ran-lane';
-import { readRunMatches } from '@/lib/plan-execution/run-match';
+import { readRunMatches, saveResolvedLane } from '@/lib/plan-execution/run-match';
 import { buildVerdict, toExecutionSummary, type ExecutionSummary } from '@/lib/plan-execution/verdict';
 import { resolveDominantPace } from '@/lib/plan-execution/dominant-pace';
 import { satelliteIds } from '@/lib/plan-execution/satellite';
@@ -14,8 +14,8 @@ import { effortReportFor, segmentReportFor, stepLaps } from '@/lib/plan-executio
 import { PLAN_STATUSES } from '@/lib/plans/plan-status';
 import { PR_RUN_TYPES } from '@/lib/prs/pr-buckets';
 import { flattenPlannedSteps } from '@/lib/academy/segments';
-import { gradePlanBlocks, traceFromLaps } from '@/lib/academy/execution';
-import { dominantWatchStep, gradeWatchSteps } from '@/lib/academy/watch-steps';
+import { dominantBlock, gradePlanBlocks, traceFromLaps, type BlockReport } from '@/lib/academy/execution';
+import { dominantWatchStep, gradeWatchSteps, type WatchStepReport } from '@/lib/academy/watch-steps';
 import { normalizeStoredLaps } from '@/lib/garmin/laps';
 import type { ExecutedWorkout } from '@/lib/garmin/executed-workout';
 import type { ParsedWorkout } from '@/lib/ai/types';
@@ -74,7 +74,23 @@ export type FeedPlanVerdict = ExecutionSummary & {
   plannedKm: number | null;
   /** The planned workout's type as `classifyWorkout` names it; null if it can't be classified. */
   plannedType: WorkoutType | null;
+  /**
+   * The session's main block — the stretch the pace was graded over, warm-up and cool-down
+   * excluded — as the run detail's `paceScope` describes it (`resolveDominantPace`: the
+   * watch's dominant step, else the dominant searched block, else a cut-short watch step).
+   * `plannedKm` is the whole block, every repeat included, one decimal; null when the block
+   * was written in time (its length would only be an estimate) or isn't known. `ranKm` is how
+   * much of it was run, one decimal; null when unknown. The whole object is null when there is
+   * no main block: a one-step plan (an easy run — the block would be the whole run), or
+   * nothing could be located.
+   */
+  mainBlock: MainBlock | null;
 };
+
+export interface MainBlock {
+  plannedKm: number | null;
+  ranKm: number | null;
+}
 
 /** `plannedKm` / `plannedType` off the workout a run was graded against. Never throws. */
 export function plannedFacts(planned: ParsedWorkout): Pick<FeedPlanVerdict, 'plannedKm' | 'plannedType'> {
@@ -88,6 +104,41 @@ export function plannedFacts(planned: ParsedWorkout): Pick<FeedPlanVerdict, 'pla
     plannedType = classifyWorkout(planned);
   } catch { /* unclassifiable */ }
   return { plannedKm, plannedType };
+}
+
+const km1 = (m: number | null | undefined): number | null =>
+  m != null && Number.isFinite(m) && m > 0 ? Math.round(m / 100) / 10 : null;
+
+/**
+ * `mainBlock` off the same watch-step and block reports the pace row was resolved from.
+ * Through `resolveDominantPace` itself, so the feed names the stretch the run detail names.
+ * Never throws.
+ */
+export function mainBlockFacts(
+  planned: ParsedWorkout,
+  gradedPace: WorkoutAdherence['pace'],
+  watched: WatchStepReport | null,
+  blocks: BlockReport | null,
+): MainBlock | null {
+  try {
+    // A one-step plan ("10 km easy", "22 km at 4:45") has nothing to exclude: the block IS
+    // the run, and `plannedKm` already says it. Not `classifyWorkout(...) === 'easy'` — that
+    // is its fallback for any session named by date, a warm-up + tempo included.
+    if (flattenPlannedSteps(planned).length <= 1) return null;
+    // Asked even where the verdict itself withholds `paceScope` (a watch run read by the
+    // steps actually run): which stretch was the main block doesn't depend on that choice.
+    const { paceScope } = resolveDominantPace(gradedPace, watched, blocks);
+    if (!paceScope) return null;
+    // A watch step written in time already comes back with no planned distance. A searched
+    // block written in time carries a length estimated through its pace — not the coach's km.
+    const byTime = paceScope.source !== 'watch' && !!blocks && !!dominantBlock(blocks)?.lengthEstimated;
+    return {
+      plannedKm: byTime ? null : km1(paceScope.plannedLengthM),
+      ranKm: km1(paceScope.ranLengthM),
+    };
+  } catch {
+    return null;
+  }
 }
 
 /** Who is looking — the ring is theirs, or they are staff. See `visibleRuns`. */
@@ -231,6 +282,10 @@ export async function loadFeedPlanVerdicts(
       return cached;
     };
 
+    const attendedOn = await loadAttendedLanes(
+      supabase, runs.map(r => r.athlete_id), runs.map(r => activityLocalDateStr(r.start_time)),
+    ).catch(() => () => null);
+    const laneWrites: Promise<void>[] = [];
     for (const row of runs) {
       if (satellites.has(row.id)) continue;
       const date = activityLocalDateStr(row.start_time);
@@ -248,16 +303,21 @@ export async function loadFeedPlanVerdicts(
       const workout = executed.get(row.id);
       // The pack this run was run with (ran-lane.ts) — the same resolution the run
       // detail makes, so the ring and the detail grade one lane.
+      // The pack this run was run with (ran-lane.ts): moved off the assigned pack only
+      // on evidence, never on pace, and read back from the match row (227) when another
+      // surface already resolved it — so the ring and the detail grade ONE lane (Q27-3).
       const ran = resolveRanLane({
         assigned,
         override: match?.ranLane ?? null,
+        stored: match ? { lane: match.resolvedLane, source: match.laneSource } : null,
+        attended: attendedOn(row.athlete_id, date),
         executed: workout,
-        trace: traceFromLaps(laps),
+        pushedLane: laneOn(row.athlete_id, weekStart),
         plannedFor,
-        paceSec: tolerances.paceSec,
       });
       const lane = plannedFor(ran.lane) ? ran.lane : assigned;
       const laneSource = lane === ran.lane ? ran.source : 'assigned';
+      laneWrites.push(saveResolvedLane(supabase, row.id, { lane, source: laneSource }, match));
       const planned = plannedFor(lane);
       if (!planned) continue;
 
@@ -329,8 +389,14 @@ export async function loadFeedPlanVerdicts(
       // reading "—" on a scrolling feed is noise; the run's own detail explains
       // which it was and why.
       if (verdict.status !== 'graded') continue;
-      out.set(row.id, { ...toExecutionSummary(verdict), ...plannedFacts(planned) });
+      out.set(row.id, {
+        ...toExecutionSummary(verdict),
+        ...plannedFacts(planned),
+        // From the reports already computed above for this row: no extra read.
+        mainBlock: mainBlockFacts(planned, graded.pace, watched, blocks),
+      });
     }
+    await Promise.allSettled(laneWrites);
   } catch (err) {
     console.error('Feed plan verdicts failed (badge omitted):', err);
   }
