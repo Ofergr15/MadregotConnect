@@ -191,7 +191,7 @@ describe('real handlers fit the iOS contract', () => {
   it('GET /api/reminder-config', async () => {
     tableRows.app_settings = [{ value: JSON.stringify({ teamDays: [2, 5], workoutHour: 18 }) }];
     const { GET } = await import('@/app/api/reminder-config/route');
-    const body = await bodyOf(await GET());
+    const body = await bodyOf(await GET(get('/api/reminder-config')));
     expect(body.config).toMatchObject({ teamDays: [2, 5], workoutHour: 18 });
     expectIosContract('reminder-config.get', body);
   });
