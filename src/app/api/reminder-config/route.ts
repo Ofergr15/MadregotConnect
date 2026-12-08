@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireApprover } from '@/lib/auth/require-approver';
+import { requireMember } from '@/lib/auth/self-or-staff';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,7 +20,13 @@ const DEFAULT = { teamDays: [2, 5], dayBefore: { enabled: true, hour: 8 }, eveni
 const MEMO_TTL_MS = 30_000;
 let memo: { config: typeof DEFAULT; expires: number } | null = null;
 
-export async function GET() {
+// GET is member-gated (owner 03.12, CLAUDE.md "Recorded exposure change"): every reader is a
+// signed-in screen (useApi / apiHeaders send the bearer; native WeekToday + the reminder
+// editor too). Checked before the memo and outside the try, so neither a warm memo nor the
+// catch's 200 + DEFAULT answers an anonymous caller.
+export async function GET(request: Request) {
+  const denied = await requireMember(request);
+  if (denied) return denied;
   try {
     if (memo && memo.expires > Date.now()) {
       return NextResponse.json({ config: memo.config });
