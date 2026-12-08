@@ -15,7 +15,7 @@ import { withServerTiming } from '@/lib/perf/server-timing';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
-import { isTestAccount } from '@/lib/athletes/test-accounts';
+import { hiddenFromCaller } from '@/lib/athletes/test-accounts';
 import { readHiddenStats, type MaskedStat } from '@/lib/activities/hidden-stats';
 import { isPendingAthlete, seesPending } from '@/lib/auth/pending-athletes';
 import { loadActivityStream } from '@/lib/garmin/stream-store';
@@ -101,7 +101,8 @@ async function handleGET(request: Request) {
     const [pendingHidden, testHidden, hidden, runnerAllows, stream, who, groups, te, sameDayRes] = await Promise.all([
       row.athlete_id && !seesPending(caller, row.athlete_id) ? isPendingAthlete(supabase, row.athlete_id) : false,
       // A QA test account's runs read as not there to everyone but itself and staff (migration 201).
-      row.athlete_id && !caller.isStaff && caller.athleteId !== row.athlete_id ? isTestAccount(supabase, row.athlete_id) : false,
+      // …and a test-account caller sees only its demo group's runs (App Review).
+      row.athlete_id ? hiddenFromCaller(supabase, caller, row.athlete_id) : false,
       selfOrStaff ? new Set<MaskedStat>() : readHiddenStats(supabase, row.id),
       selfOrStaff ? null : readHrTracePublic(supabase, row.athlete_id),
       loadActivityStream(supabase, row.id),

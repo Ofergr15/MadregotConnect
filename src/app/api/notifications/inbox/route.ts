@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { createServerClient } from '@/lib/supabase/server';
 import {
   UUID_RE,
@@ -146,6 +147,7 @@ export async function GET(request: Request) {
     const supabase = createServerClient();
     // Started now, awaited below: independent of the two reads in between.
     const clubPostsRead = fetchClubPosts(supabase);
+    clubPostsRead.catch(() => {});
 
     // `role` for the mute rule below — see countsTowardBadge in push.ts. notifications_seen_at
     // is migration 213; before it is pasted, the select without it (old cutoff).
@@ -202,6 +204,14 @@ export async function GET(request: Request) {
     }
     if (error) throw error;
 
+    // App Review (01.12): a test-account caller's inbox is its own one-to-one rows only, from no
+    // actor or one in its demo group. Club-wide/group/academy broadcasts and club posts name real
+    // members ("X finished a run", a birthday), so they stay out.
+    const vis = await callerVisibility(supabase, caller);
+    if (vis.scope) {
+      data = (data || []).filter((r: Record<string, unknown>) => r.audience_type === 'athlete' && (!r.actor_athlete_id || vis.sees(String(r.actor_athlete_id))));
+    }
+
     const since = readCutoff(a);
     const rawItems = clearMutedUnread(
       (data || [])
@@ -217,7 +227,7 @@ export async function GET(request: Request) {
     const aggregated = aggregate(rawItems, localeFromPrefs(a.notification_prefs));
     // After aggregate(), so a merged burst is asked about once rather than per
     // row it swallowed.
-    const withPosts = mergeClubPosts(await clubPostsRead, a.group_id, since, aggregated);
+    const withPosts = vis.scope ? aggregated : mergeClubPosts(await clubPostsRead, a.group_id, since, aggregated);
     const items = await withRowActions(supabase, athleteId, withPosts);
 
     return NextResponse.json({ items, unread: items.filter((i) => i.unread).length });
