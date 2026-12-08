@@ -63,6 +63,11 @@ describe('migration 214', () => {
 let flagOn = true;
 let caller: any = { athleteId: 'me', isStaff: false, isSuperUser: false };
 let rows: PhotoTagRow[] = [];
+// These fixtures' athlete rows ignore the `approved = false` filter; nobody here is pending.
+vi.mock('@/lib/auth/pending-athletes', async (orig) => ({
+  ...(await orig<typeof import('@/lib/auth/pending-athletes')>()),
+  pendingAthleteIds: async () => new Set<string>(),
+}));
 vi.mock('@/lib/features/server', () => ({ isFeatureEnabled: async (k: string) => k === 'photos_social' && flagOn }));
 vi.mock('@/lib/auth/self-or-staff', () => ({ resolveVerifiedCaller: async () => ({ denied: null, caller }) }));
 vi.mock('@/lib/photos/drive-browse', () => ({

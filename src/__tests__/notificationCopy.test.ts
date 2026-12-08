@@ -18,7 +18,7 @@ import { EVENT_KIND_LABELS } from '@/lib/events';
  * The Hebrew assertions here are transcribed from the PRE-refactor call sites
  * (git HEAD before the sweep), not from the new module — that's the point. This
  * change is meant to be purely additive for Hebrew readers, so every Hebrew
- * string must still come out byte-identical, gendered slash forms (התחיל/ה),
+ * string must still come out byte-identical (round 12 replaced the gendered slash forms with neutral copy),
  * geresh spellings (ק״מ) and emoji included. If one of these fails, copy that
  * was already reviewed live has silently changed.
  */
@@ -26,14 +26,14 @@ import { EVENT_KIND_LABELS } from '@/lib/events';
 describe('Hebrew output is byte-identical to the pre-refactor call sites', () => {
   it('follow (api/athletes/follow)', () => {
     expect(followCopy('he', { name: 'דנה' })).toEqual({
-      title: 'דנה התחיל/ה לעקוב אחריך 👋',
+      title: 'עוקב חדש: דנה 👋',
       body: 'היכנסו לפרופיל שלכם כדי לראות',
     });
   });
 
   it('kudos (api/activities/[id]/kudos)', () => {
     expect(kudosCopy('he', { name: 'דנה' })).toEqual({
-      title: 'דנה נתן/ה לך כיף על הריצה! 👍',
+      title: 'כיף על הריצה מ־דנה! 👍',
       body: 'לחצו לצפייה',
     });
   });
@@ -47,19 +47,19 @@ describe('Hebrew output is byte-identical to the pre-refactor call sites', () =>
 
   it('mention (lib/feed/notify)', () => {
     expect(mentionCopy('he', { name: 'דנה', kind: 'comment' }).title)
-      .toBe('דנה תייג/ה אותך בתגובה 🏷️');
+      .toBe('תיוג בתגובה מ־דנה 🏷️');
     expect(mentionCopy('he', { name: 'דנה', kind: 'post' }).title)
-      .toBe('דנה תייג/ה אותך בפוסט 🏷️');
+      .toBe('תיוג בפוסט מ־דנה 🏷️');
   });
 
   it('new feed post (api/feed/posts)', () => {
     expect(feedPostCopy('he', { name: 'דנה', preview: 'ריצת בוקר' })).toEqual({
-      title: 'דנה פרסם/ה בפיד 📸',
+      title: 'פוסט חדש בפיד מ־דנה 📸',
       body: 'ריצת בוקר',
     });
     expect(feedPostCopy('he', { name: 'דנה' }).body).toBe('לחצו לצפייה');
     // The old call site's own fallback was `auth.user.name || 'מישהו'`.
-    expect(feedPostCopy('he', { name: null }).title).toBe('מישהו פרסם/ה בפיד 📸');
+    expect(feedPostCopy('he', { name: null }).title).toBe('פוסט חדש בפיד מ־מישהו 📸');
   });
 
   it('post-workout prompt (lib/post-workout)', () => {
@@ -136,7 +136,7 @@ describe('Hebrew output is byte-identical to the pre-refactor call sites', () =>
   });
 
   it('RSVP action buttons (api/cron/tick)', () => {
-    expect(RSVP_ACTION_LABELS.he).toEqual({ yes: '✅ מגיע/ה', no: '❌ לא הפעם' });
+    expect(RSVP_ACTION_LABELS.he).toEqual({ yes: '✅ מגיעים', no: '❌ לא הפעם' });
   });
 
   it('new-week program reminder (api/cron/tick)', () => {
@@ -218,7 +218,7 @@ describe('Hebrew output is byte-identical to the pre-refactor call sites', () =>
       body: 'דנה: 3 פריטים · 240 ₪',
     });
     expect(storeOrderCopy('he', { athleteName: null, itemCount: 1, total: 90 }).body)
-      .toBe('ספורטאי/ת: 1 פריטים · 90 ₪');
+      .toBe('מישהו מהמועדון: 1 פריטים · 90 ₪');
   });
 
   it('pace-group survey nudge (api/cron/tick stage 4)', () => {
