@@ -21,6 +21,9 @@ Open owner questions from the unattended night runs. Each has the safe default t
 ## Task 158 — Weekly summary "best of the week"
 
 - **Should the fastest km count only runs the athlete didn't mark as a race / treadmill, and should `best` be hidden on a week with a single run?** Default shipped: every qualifying run counts (the same set as the summary's km), kms faster than 2:00 are dropped as GPS glitches, and `best` always ships. The client decides what to show.
+## Task 170: no `any` outside catch clauses
+
+- **Should the src/ ratchet fail on a stale baseline, like #224's does for src/app/api?** Default shipped: no. It fails only when a file gains an `any`. #205 and #224 remove `any` in parallel, so a strict check would turn main red for whichever PR merged second. Once those merge, switching to strict is a one-line change.
 
 ## Task 166 — One retry/backoff helper
 

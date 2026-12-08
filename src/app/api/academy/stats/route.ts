@@ -7,6 +7,7 @@ import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { visibleTraineeIds } from '@/lib/academy/pairing-server';
 
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
+import { fetchAllRows } from '@/lib/supabase/paginate';
 export const dynamic = 'force-dynamic';
 
 interface AthleteStat {
@@ -58,24 +59,23 @@ export async function GET(request: Request) {
     // All activities for these athletes (non-runs are filtered at ingest, so every
     // row is a run). distance = meters, duration = seconds. Page through — PostgREST
     // caps at 1000 rows, so all-time totals would silently undercount otherwise.
-    const acts: any[] = [];
-    for (let offset = 0; ; offset += 1000) {
-      const { data: page } = await supabase
-        .from('athlete_activities')
-        .select('athlete_id, distance, duration, start_time, activity_type').or(RUNS_ONLY_OR)
-        .in('athlete_id', athleteIds)
-        .range(offset, offset + 999);
-      if (!page || page.length === 0) break;
-      acts.push(...page.filter((r: { activity_type?: string | null }) => isRunActivityType(r.activity_type)));   // runs only (#82)
-      if (page.length < 1000) break;
-    }
+    // Ordered by id: without a total order Postgres may hand each page back in a
+    // different order, so the walk counted some runs twice and others never, and a
+    // failed page ended the walk as if the history were done.
+    const acts = (await fetchAllRows<{ athlete_id: string; distance: number | null; duration: number | null; start_time: string | null; activity_type?: string | null }>((from, to) => supabase
+      .from('athlete_activities')
+      .select('athlete_id, distance, duration, start_time, activity_type').or(RUNS_ONLY_OR)
+      .in('athlete_id', athleteIds)
+      .order('id')
+      .range(from, to)))
+      .filter((r) => isRunActivityType(r.activity_type));   // runs only (#82)
 
     type Acc = { km: number; runs: number; dur: number };
     const zero = (): Acc => ({ km: 0, runs: 0, dur: 0 });
     const week = new Map<string, Acc>();
     const all = new Map<string, Acc>();
 
-    for (const r of (acts || []) as any[]) {
+    for (const r of acts) {
       const dist = Number(r.distance) || 0;
       const dur = Number(r.duration) || 0;
       const a = all.get(r.athlete_id) || zero();

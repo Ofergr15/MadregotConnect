@@ -68,7 +68,7 @@ export async function runPainFollowups(db: Db, now: Date = new Date()): Promise<
     await Promise.all(ids.map((id) => notifyAthlete({
       athleteId: id, kind: 'pain_no_checkin', url: `/coach/pain/${r.id}`, tag: `pain-nocheckin-${r.id}`,
       category: 'management', actorAthleteId: r.athleteId,
-      copy: (locale) => painNoCheckinCopy(locale, { athleteName: a?.name || 'רץ/ה', area }),
+      copy: (locale) => painNoCheckinCopy(locale, { athleteName: a?.name || 'מישהו מהמועדון', area }),
     }).catch(swallowAs('feedback.followups', null))));
     await db.from('pain_reports').update({ escalated_at: now.toISOString() }).eq('id', r.id);
     escalated++;

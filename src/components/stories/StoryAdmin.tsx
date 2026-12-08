@@ -28,7 +28,7 @@ export interface StoriesHome {
 
 export const STATES: Array<[StoryState, string, string]> = [
   ['off', 'כבוי', 'שום דבר לא יוצא'],
-  ['self', 'רק אני', 'רק את/ה רואה, לתצוגה. בלי התראות'],
+  ['self', 'רק אני', 'רק לך, לתצוגה. בלי התראות'],
   ['testers', 'בדיקה', 'רק לבודקים'],
   ['all', 'כולם', 'כל מי שבמועדון'],
 ];
@@ -179,7 +179,7 @@ export function TestersCard({ home, onChanged, onWatch }: { home: StoriesHome; o
             <FeedAvatar name={t.name || ''} url={null} className="h-9 w-9 text-[13px]" />
             <span className="min-w-0 flex-1 text-[15px] text-ink-900">
               {t.name || t.athleteId.slice(0, 8)}
-              <small className="block text-12 text-ink-400">{t.status !== 'active' ? 'לא פעיל' : t.viewed ? 'צפה/תה' : 'עוד לא צפה/תה'}</small>
+              <small className="block text-12 text-ink-400">{t.status !== 'active' ? 'לא פעיל' : t.viewed ? 'נצפה' : 'עוד לא נצפה'}</small>
             </span>
             {onWatch && t.status === 'active' && <PlayButton name={t.name} onClick={() => onWatch(t.athleteId)} />}
             <button type="button" disabled={busy} onClick={() => void call(`/api/admin/stories/testers?athleteId=${t.athleteId}`, 'DELETE')} aria-label={`להסיר את ${t.name || ''}`}
@@ -193,7 +193,7 @@ export function TestersCard({ home, onChanged, onWatch }: { home: StoriesHome; o
 
 const STATUS_WORD: Record<string, string> = {
   preview_only: 'רק אני', gate_off: 'כבוי', paused: 'מושהה', not_tester: 'לא בבודקים',
-  opted_out: 'ביקש/ה לא לקבל', inactive: 'לא פעיל', skipped: 'דילוג', disabled: 'כבוי לאדם הזה',
+  opted_out: 'בחירה לא לקבל', inactive: 'לא פעיל', skipped: 'דילוג', disabled: 'כבוי לאדם הזה',
 };
 
 export interface UpRow { athleteId: string; name: string | null; avatarUrl?: string | null; period: string; bucket: string; status: string; summary: string; publishAt: string }
