@@ -1,5 +1,5 @@
 {
-  "$comment": "Response contracts for the 30 routes the native iOS app calls (ios/docs/API_CONTRACT.md on branch native-ios + the Swift client on u21-native). Success (2xx) bodies only. Validated by src/__tests__/iosRouteContracts.test.ts; breaking changes against docs/contracts/ios-routes.baseline.json fail CI. Subset of JSON Schema: type, properties, required, items, enum, $ref to #/$defs.",
+  "$comment": "Response contracts for the routes the native iOS app calls (ios/docs/API_CONTRACT.md on branch native-ios + the Swift client on u21-native). Success (2xx) bodies only. Validated by src/__tests__/iosRouteContracts.test.ts; breaking changes against docs/contracts/ios-routes.baseline.json fail CI. Subset of JSON Schema: type, properties, required, items, enum, $ref to #/$defs.",
   "$defs": {
     "OfficialResultsOutcome": {
       "$comment": "POST /api/race-live/[eventId]/official-results (round 17, staff). Preview (dryRun) and apply share it. status: change = an apply writes/replaces the finish; unchanged = the runner already has exactly this finish at the staff-entry rank (apply writes nothing); rejected = see reason. reason is null unless rejected. current = the stored finish before this request.",
@@ -62,6 +62,80 @@
         "avatarUrl": { "type": ["string", "null"] }
       }
     },
+    "RosterRunner": {
+      "type": "object",
+      "required": ["id", "name", "avatarUrl", "squad", "pack", "sub", "groupId", "academy", "isNew", "joined", "availability", "availabilitySetBy", "lists", "populations", "planKm", "toDateTarget", "weekTarget", "kmWeek", "strip", "missedRun", "lastRun", "offBand", "slowBand", "pain", "weekExec", "accuracy", "plannedToday", "ranToday", "todayName", "attention"],
+      "properties": {
+        "id": {"type": "string"},
+        "name": {"type": "string"},
+        "avatarUrl": {"type": ["string", "null"]},
+        "squad": {"type": ["number", "null"]},
+        "pack": {"type": ["string", "null"]},
+        "sub": {"type": ["string", "null"]},
+        "groupId": {"type": ["string", "null"]},
+        "academy": {"type": "boolean"},
+        "isNew": {"type": "boolean"},
+        "joined": {"type": ["string", "null"]},
+        "availability": {"type": "string", "enum": ["active", "injured", "paused"]},
+        "availabilitySetBy": {"type": ["string", "null"]},
+        "lists": {"type": "array", "items": {"type": "string"}},
+        "populations": {"type": "array", "items": {"type": "string"}},
+        "planKm": {"type": "number"},
+        "toDateTarget": {"type": "number"},
+        "weekTarget": {"type": "number"},
+        "kmWeek": {"type": "number"},
+        "strip": {"type": "array", "items": {"$ref": "#/$defs/RosterStripDay"}},
+        "missedRun": {"type": "number"},
+        "lastRun": {"type": ["string", "null"]},
+        "offBand": {"type": ["object", "null"]},
+        "slowBand": {"type": ["object", "null"]},
+        "pain": {
+          "type": ["object", "null"],
+          "required": ["date", "detail", "where", "rpe", "repeat"],
+          "properties": {
+            "date": {"type": "string"},
+            "detail": {"type": ["string", "null"]},
+            "where": {"type": ["string", "null"]},
+            "rpe": {"type": ["number", "null"]},
+            "repeat": {"type": "boolean"}
+          }
+        },
+        "weekExec": {
+          "type": "object",
+          "required": ["done", "of", "pct"],
+          "properties": {"done": {"type": "number"}, "of": {"type": "number"}, "pct": {"type": ["number", "null"]}}
+        },
+        "accuracy": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["week", "pct", "done", "of"],
+            "properties": {
+              "week": {"type": "string"},
+              "pct": {"type": ["number", "null"]},
+              "done": {"type": "number"},
+              "of": {"type": "number"}
+            }
+          }
+        },
+        "plannedToday": {"type": "boolean"},
+        "ranToday": {"type": "boolean"},
+        "todayName": {"type": ["string", "null"]},
+        "attention": {"type": "number"}
+      }
+    },
+    "RosterStripDay": {
+      "type": "object",
+      "required": ["dow", "date", "s", "km", "plannedKm", "name"],
+      "properties": {
+        "dow": {"type": "number"},
+        "date": {"type": "string"},
+        "s": {"type": "string", "enum": ["done", "partial", "missed", "rest", "extra", "today", "future"]},
+        "km": {"type": ["number", "null"]},
+        "plannedKm": {"type": "number"},
+        "name": {"type": ["string", "null"]}
+      }
+    },
     "Comment": {
       "type": "object",
       "required": ["id", "itemId", "body", "createdAt", "author", "canDelete"],
@@ -91,9 +165,9 @@
         "maxHr": { "type": ["number", "null"] },
         "hasRoute": { "type": "boolean" },
         "planVerdict": {
-          "$comment": "Only on the viewer's own runs (or for staff); null when absent. plannedKm/plannedType describe the workout the run was graded against, so the card can cap a short run without a copy of the plan.",
+          "$comment": "Only on the viewer's own runs (or for staff); null when absent. plannedKm/plannedType describe the workout the run was graded against, so the card can cap a short run without a copy of the plan. mainBlock is the session's main block (warm-up/cool-down excluded, the stretch the pace was graded over): plannedKm = the whole block in km, all repeats, one decimal, null when written in time or unknown; ranKm = how much of it was run, one decimal, null when unknown; mainBlock itself null when there is no main block (a one-step plan such as an easy run, or nothing located).",
           "type": ["object", "null"],
-          "required": ["activityId", "status", "score", "direction", "workoutName", "plannedKm", "plannedType"],
+          "required": ["activityId", "status", "score", "direction", "workoutName", "plannedKm", "plannedType", "mainBlock"],
           "properties": {
             "activityId": { "type": "string" },
             "status": { "type": "string" },
@@ -101,7 +175,51 @@
             "direction": { "type": ["string", "null"] },
             "workoutName": { "type": ["string", "null"] },
             "plannedKm": { "type": ["number", "null"] },
-            "plannedType": { "type": ["string", "null"], "enum": ["long_run", "intervals", "tempo", "fartlek", "progressive", "easy", "rest", null] }
+            "plannedType": { "type": ["string", "null"], "enum": ["long_run", "intervals", "tempo", "fartlek", "progressive", "easy", "rest", null] },
+            "mainBlock": {
+              "type": ["object", "null"],
+              "required": ["plannedKm", "ranKm"],
+              "properties": {
+                "plannedKm": { "type": ["number", "null"] },
+                "ranKm": { "type": ["number", "null"] }
+              }
+            }
+          }
+        }
+      }
+    },
+    "ClubUpdate": {
+      "type": "object",
+      "required": ["id", "author", "body", "imageUrl", "breaking", "pinned", "createdAt", "editedAt", "reactions"],
+      "properties": {
+        "id": { "type": "string" },
+        "author": {
+          "type": "object",
+          "required": ["id", "name", "avatarUrl", "role"],
+          "properties": {
+            "id": { "type": "string" },
+            "name": { "type": "string" },
+            "avatarUrl": { "type": ["string", "null"] },
+            "role": { "type": "string" }
+          }
+        },
+        "body": { "type": "string" },
+        "imageUrl": { "type": ["string", "null"] },
+        "breaking": { "type": "boolean" },
+        "pinned": { "type": "boolean" },
+        "topicId": { "type": ["string", "null"] },
+        "createdAt": { "type": "string" },
+        "editedAt": { "type": ["string", "null"] },
+        "reactions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["emoji", "count", "mine"],
+            "properties": {
+              "emoji": { "type": "string" },
+              "count": { "type": "number" },
+              "mine": { "type": "boolean" }
+            }
           }
         }
       }
@@ -183,6 +301,54 @@
           "type": "object", "required": ["quality"],
           "properties": { "quality": { "type": "boolean" }, "startTime": { "type": ["string", "null"] }, "place": { "type": ["string", "null"] } }
         }
+      }
+    },
+    "PlanWeekRun": {
+      "$comment": "One run behind a day of the plan week (lib/athletes/plan-week.ts PlanWeekRun). seconds is null, with paceHidden true, when the runner hid that run's pace from this caller.",
+      "type": "object",
+      "required": ["id", "km", "seconds", "start"],
+      "properties": {
+        "id": { "type": ["string", "null"] },
+        "km": { "type": "number" },
+        "seconds": { "type": ["number", "null"] },
+        "start": { "type": "string" },
+        "paceHidden": { "type": "boolean" }
+      }
+    },
+    "PainReportClosed": {
+      "$comment": "shapePain() (lib/feedback/pain-server.ts). Same fields as the pain-reports items, without the staff list's athleteName/avatarUrl.",
+      "type": "object",
+      "required": ["id", "athleteId", "area", "areaLabel", "side", "severity", "since", "effect", "note", "activityId", "status", "resolvedBy", "createdAt", "editedAt", "withdrawnAt", "resolvedAt", "seenAt", "severe"],
+      "properties": {
+        "id": { "type": "string" },
+        "athleteId": { "type": "string" },
+        "area": { "type": "string" },
+        "areaLabel": { "type": "string" },
+        "side": { "type": ["string", "null"] },
+        "severity": { "type": "number" },
+        "since": { "type": "string" },
+        "effect": { "type": "string" },
+        "note": { "type": ["string", "null"] },
+        "activityId": { "type": ["string", "null"] },
+        "status": { "type": "string" },
+        "resolvedBy": { "type": ["string", "null"] },
+        "createdAt": { "type": "string" },
+        "editedAt": { "type": ["string", "null"] },
+        "withdrawnAt": { "type": ["string", "null"] },
+        "resolvedAt": { "type": ["string", "null"] },
+        "seenAt": { "type": ["string", "null"] },
+        "severe": { "type": "boolean" }
+      }
+    },
+    "DataSourceProvider": {
+      "$comment": "One provider on GET /api/me/data-sources (lib/data-sources/native.ts ProviderStatus). Timestamps are null whenever state is not_connected. nextSyncAt is Garmin's cron estimate; always null for Strava.",
+      "type": "object", "required": ["state", "lastSyncAt", "nextSyncAt", "connectedAt", "connectedVia"],
+      "properties": {
+        "state": { "type": "string", "enum": ["connected", "needs_reauth", "provider_down", "not_connected"] },
+        "lastSyncAt": { "type": ["string", "null"] },
+        "nextSyncAt": { "type": ["string", "null"] },
+        "connectedAt": { "type": ["string", "null"] },
+        "connectedVia": { "type": ["string", "null"], "enum": ["sso", "password", "oauth", null] }
       }
     }
   },
@@ -372,6 +538,59 @@
         "properties": { "comments": { "type": "array", "items": { "$ref": "#/$defs/Comment" } } }
       }
     },
+    "club-updates": {
+      "method": "GET", "path": "/api/club-updates",
+      "response": {
+        "type": "object",
+        "required": ["enabled", "updates"],
+        "properties": {
+          "enabled": { "type": "boolean" },
+          "canWrite": { "type": "boolean" },
+          "admin": { "type": "boolean" },
+          "me": { "type": ["string", "null"] },
+          "missing": { "type": "boolean" },
+          "updates": { "type": "array", "items": { "$ref": "#/$defs/ClubUpdate" } }
+        }
+      }
+    },
+    "club-updates.edit": {
+      "method": "PATCH", "path": "/api/club-updates/[id]",
+      "response": {
+        "type": "object",
+        "required": ["update"],
+        "properties": { "update": { "$ref": "#/$defs/ClubUpdate" } }
+      }
+    },
+    "feed.pinned": {
+      "method": "GET", "path": "/api/feed/pinned",
+      "response": {
+        "type": "object",
+        "required": ["items"],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "allOf": [
+                { "$ref": "#/$defs/FeedItem" },
+                {
+                  "type": "object",
+                  "required": ["pinnedUntil"],
+                  "properties": { "pinnedUntil": { "type": "string" } }
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    "feed.item.pin": {
+      "method": "PATCH", "path": "/api/feed/items/[id]/pin",
+      "response": {
+        "type": "object",
+        "required": ["id", "pinnedUntil"],
+        "properties": { "id": { "type": "string" }, "pinnedUntil": { "type": ["string", "null"] } }
+      }
+    },
     "notifications.inbox": {
       "method": "GET", "path": "/api/notifications/inbox",
       "response": {
@@ -431,6 +650,88 @@
             }
           }
         ]
+      }
+    },
+    "coach.roster": {
+      "method": "GET",
+      "path": "/api/coach/roster",
+      "note": "Staff only. nextWeekPublished + meta.nextPlanWeek drive the 'plan not published' row of מחכה לך.",
+      "response": {
+        "type": "object",
+        "required": ["meta", "squads", "lists", "club", "nextWeekPublished", "routing", "runners"],
+        "properties": {
+          "meta": {
+            "type": "object",
+            "required": ["today", "planWeek", "activityWeek", "nextPlanWeek", "bandWeeks", "listsAvailable", "availabilityAvailable"],
+            "properties": {
+              "today": {"type": "string"},
+              "planWeek": {"type": "string"},
+              "activityWeek": {"type": "string"},
+              "nextPlanWeek": {"type": "string"},
+              "bandWeeks": {"type": "array", "items": {"type": "string"}},
+              "listsAvailable": {"type": "boolean"},
+              "availabilityAvailable": {"type": "boolean"}
+            }
+          },
+          "squads": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["squad", "pack", "sub", "groupId"],
+              "properties": {
+                "squad": {"type": "number"},
+                "pack": {"type": "string"},
+                "sub": {"type": ["string", "null"]},
+                "groupId": {"type": "string"}
+              }
+            }
+          },
+          "lists": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "name", "note", "count"],
+              "properties": {
+                "id": {"type": "string"},
+                "name": {"type": "string"},
+                "note": {"type": ["string", "null"]},
+                "count": {"type": "number"}
+              }
+            }
+          },
+          "club": {
+            "type": "object",
+            "required": ["execPct", "execDone", "execOf", "ranToday", "plannedToday", "byPopulation", "activeRunners", "outRunners", "km", "kmPrevSamePoint", "runners", "todaySession"],
+            "properties": {
+              "execPct": {"type": ["number", "null"]},
+              "execDone": {"type": "number"},
+              "execOf": {"type": "number"},
+              "ranToday": {"type": "number"},
+              "plannedToday": {"type": "number"},
+              "byPopulation": {"type": "object"},
+              "activeRunners": {"type": "number"},
+              "outRunners": {"type": "number"},
+              "km": {"type": "number"},
+              "kmPrevSamePoint": {"type": "number"},
+              "runners": {"type": "number"},
+              "todaySession": {"type": ["string", "null"]}
+            }
+          },
+          "nextWeekPublished": {"type": "boolean"},
+          "routing": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["kind", "label", "roles"],
+              "properties": {
+                "kind": {"type": "string"},
+                "label": {"type": "string"},
+                "roles": {"type": ["array", "null"], "items": {"type": "string"}}
+              }
+            }
+          },
+          "runners": {"type": "array", "items": {"$ref": "#/$defs/RosterRunner"}}
+        }
       }
     },
     "public.groups": {
@@ -600,6 +901,393 @@
           "scope": { "type": "string", "enum": ["same", "type", "all"] },
           "sessions": { "type": "array" },
           "masked": { "type": "boolean" }
+        }
+      }
+    },
+    "feedback.submit": {
+      "method": "POST", "path": "/api/feedback",
+      "note": "Round 17 native bug report. Body: message (<= 4000), type bug|improvement|idea, screen, client_id (resent on retry), optional image (raster data URL <= 2,000,000 chars), context. A replayed client_id answers the first report's body with duplicate: true. 429 = rate limited (retry-after).",
+      "response": {
+        "type": "object", "required": ["success", "ticket_no"],
+        "properties": {
+          "success": { "type": "boolean" },
+          "ticket_no": { "type": ["number", "null"] },
+          "duplicate": { "type": "boolean" }
+        }
+      }
+    },
+    "athletes.stats.plan-week": {
+      "method": "GET", "path": "/api/athletes/[id]/stats",
+      "note": "PWA gaps (01.12): only the planWeek object (\"השבוע שלי\", the week ring's \"באותה נקודה בשבוע שעבר\"); the rest of this payload is athletes.stats. Built by buildPlanWeek (lib/athletes/plan-week.ts), Sunday-anchored plan week, km one decimal.",
+      "response": {
+        "type": "object", "required": ["planWeek"],
+        "properties": {
+          "planWeek": {
+            "type": "object",
+            "required": ["weekStart", "today", "km", "runs", "seconds", "days", "dayRuns", "lastWeekSoFar", "lastDays", "lastDayRuns", "weeks", "avgKm"],
+            "properties": {
+              "weekStart": { "type": "string" },
+              "today": { "type": "number" },
+              "km": { "type": "number" },
+              "runs": { "type": "number" },
+              "seconds": { "type": "number" },
+              "days": { "type": "array", "items": { "type": "number" } },
+              "dayRuns": { "type": "array", "items": { "type": "array", "items": { "$ref": "#/$defs/PlanWeekRun" } } },
+              "lastWeekSoFar": { "type": "number" },
+              "lastDays": { "type": "array", "items": { "type": "number" } },
+              "lastDayRuns": { "type": "array", "items": { "type": "array", "items": { "$ref": "#/$defs/PlanWeekRun" } } },
+              "weeks": {
+                "type": "array",
+                "items": { "type": "object", "required": ["weekStart", "km"], "properties": { "weekStart": { "type": "string" }, "km": { "type": "number" } } }
+              },
+              "avgKm": { "type": "number" }
+            }
+          }
+        }
+      }
+    },
+    "plans.week.ring": {
+      "method": "GET", "path": "/api/plans/week",
+      "note": "PWA gaps (01.12): the fields the week's \"מה נשאר השבוע\" and \"היעד עד סוף היום\" read, which plans.week leaves loose. weekRequiredMin/Max are absent on the no-plan answer (hasPlan false), present otherwise.",
+      "response": {
+        "type": "object", "required": ["hasPlan", "hasClubPlan", "weekStart", "weekTotalMin", "weekTotalMax", "dailyDistances"],
+        "properties": {
+          "hasPlan": { "type": "boolean" },
+          "hasClubPlan": { "type": "boolean" },
+          "weekStart": { "type": "string" },
+          "weekTotalMin": { "type": "number" },
+          "weekTotalMax": { "type": "number" },
+          "weekRequiredMin": { "type": "number" },
+          "weekRequiredMax": { "type": "number" },
+          "dailyDistances": {
+            "type": "array",
+            "items": {
+              "$comment": "DailyDistance (lib/plans/workout-parsing.ts): seven Sunday-first days on a plan, [] without one. type is the day's hardest session type, 'rest' on an empty day.",
+              "type": "object", "required": ["day", "dayOfWeek", "min", "max", "requiredMin", "requiredMax", "type", "sessions"],
+              "properties": {
+                "day": { "type": "string" },
+                "dayOfWeek": { "type": "number" },
+                "min": { "type": "number" },
+                "max": { "type": "number" },
+                "requiredMin": { "type": "number" },
+                "requiredMax": { "type": "number" },
+                "type": { "type": "string" },
+                "sessions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object", "required": ["min", "max", "type", "name", "optional"],
+                    "properties": { "min": { "type": "number" }, "max": { "type": "number" }, "type": { "type": "string" }, "name": { "type": "string" }, "optional": { "type": "boolean" } }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "athletes.records.run": {
+      "method": "GET", "path": "/api/athletes/[id]/records/run/[activityId]",
+      "note": "Run detail \"השיאים בריצה הזו\". unmeasured (treadmill etc.) answers records []. A teammate of a runner who hides pace gets seconds null, instead null and paceHidden true on every record and at the top. 404 = athlete hidden from the caller or run not theirs.",
+      "response": {
+        "type": "object", "required": ["unmeasured", "records", "excludedFrom"],
+        "properties": {
+          "unmeasured": { "type": "boolean" },
+          "records": {
+            "type": "array",
+            "items": {
+              "type": "object", "required": ["bucket", "seconds", "current", "instead"],
+              "properties": {
+                "bucket": { "type": "string" },
+                "seconds": { "type": ["number", "null"] },
+                "current": { "type": "boolean" },
+                "instead": {
+                  "type": ["object", "null"], "required": ["seconds", "date", "activityId"],
+                  "properties": { "seconds": { "type": "number" }, "date": { "type": "string" }, "activityId": { "type": ["string", "null"] } }
+                },
+                "paceHidden": { "type": "boolean" }
+              }
+            }
+          },
+          "excludedFrom": { "type": "array", "items": { "type": "string" } },
+          "paceHidden": { "type": "boolean" }
+        }
+      }
+    },
+    "athletes.prs.exclusions.add": {
+      "method": "POST", "path": "/api/athletes/prs/exclusions",
+      "note": "Take a run out of the records. Body { athleteId, activityId, bucketKey? ('*' = all, the default) }. Self or staff. 400 unknown-bucket, 404 run not the athlete's, 503 migration-pending.",
+      "response": { "type": "object", "required": ["ok"], "properties": { "ok": { "type": "boolean" } } }
+    },
+    "athletes.prs.exclusions.remove": {
+      "method": "DELETE", "path": "/api/athletes/prs/exclusions",
+      "note": "Put a run back. Query ?athleteId=&activityId=&bucketKey= (not a body). Putting back one distance also clears an \"all\" exclusion; '*' clears every distance. Same errors as .add.",
+      "response": { "type": "object", "required": ["ok"], "properties": { "ok": { "type": "boolean" } } }
+    },
+    "push.health": {
+      "method": "GET", "path": "/api/push/health",
+      "note": "?athleteId= (self or staff). Profile needs-attention: \"pushes not arriving\". A failed read answers { dead: false, devices: 0, lastArrivedAt: null }, never a false alarm.",
+      "response": {
+        "type": "object", "required": ["dead", "devices", "lastArrivedAt"],
+        "properties": {
+          "dead": { "type": "boolean" },
+          "devices": { "type": "number" },
+          "lastArrivedAt": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "strava.account-check": {
+      "method": "GET", "path": "/api/strava/account-check",
+      "note": "?athleteId= (self or staff). Not linked → { linked: false } only, so only linked is required. Linked but not checkable → checkable false + reason (view_as | decrypt_failed | token_refresh_failed | api_error, free text: new reasons may appear). Checked → stravaName, placeholderName, hasActivities. Empty account = checkable && !hasActivities.",
+      "response": {
+        "type": "object", "required": ["linked"],
+        "properties": {
+          "linked": { "type": "boolean" },
+          "checkable": { "type": "boolean" },
+          "stravaAthleteId": { "type": ["number", "null"] },
+          "stravaName": { "type": ["string", "null"] },
+          "placeholderName": { "type": "boolean" },
+          "hasActivities": { "type": "boolean" },
+          "reason": { "type": "string" }
+        }
+      }
+    },
+    "admin.needs-you": {
+      "method": "GET", "path": "/api/admin/needs-you",
+      "note": "Staff only. \"מחכה לך\" counts: join requests waiting (and the oldest's age in days, 0 when none) and new app reports (feedback status new).",
+      "response": {
+        "type": "object", "required": ["join", "joinOldestDays", "reports"],
+        "properties": {
+          "join": { "type": "number" },
+          "joinOldestDays": { "type": "number" },
+          "reports": { "type": "number" }
+        }
+      }
+    },
+    "pain-reports.close": {
+      "method": "POST", "path": "/api/pain-reports/[id]/close",
+      "note": "Scoped staff only (403 while viewing as). Closes an open report (status resolved) and stops the follow-ups; an already closed or withdrawn report answers as it is.",
+      "response": {
+        "type": "object", "required": ["report"],
+        "properties": { "report": { "$ref": "#/$defs/PainReportClosed" } }
+      }
+    },
+    "workout-feedback.handled": {
+      "method": "POST", "path": "/api/workout-feedback/handled",
+      "note": "Staff. Body { ids: string[] } (≤ 200). Marks feedback answered with no message (\"טופל בלי הודעה\"); handled = how many of the ids were in the caller's scope (0 is a 200).",
+      "response": { "type": "object", "required": ["handled"], "properties": { "handled": { "type": "number" } } }
+    },
+    "athletes.stats.year-bests": {
+      "method": "GET", "path": "/api/athletes/[id]/stats",
+      "note": "PWA gaps 8-10 (01.12): the profile records' \"this year's best\" (PrRecordList yearBests). prYear = Israel's calendar year; prYearBests has every PR bucket, null = no qualifying run this year, or the runner hides pace from this caller. The club rank beside it is not here: the PWA reads it from GET /api/club/records?view=buckets (profileClubRanks).",
+      "response": {
+        "type": "object", "required": ["prYear", "prYearBests"],
+        "properties": {
+          "prYear": { "type": "string" },
+          "prYearBests": {
+            "type": "object", "required": ["5k", "10k", "hm", "fm"],
+            "properties": {
+              "5k": { "type": ["number", "null"] },
+              "10k": { "type": ["number", "null"] },
+              "hm": { "type": ["number", "null"] },
+              "fm": { "type": ["number", "null"] }
+            }
+          },
+          "prsPaceHidden": { "type": "boolean" }
+        }
+      }
+    },
+    "stories.weekly": {
+      "method": "GET", "path": "/api/stories/weekly",
+      "note": "May the caller see the weekly story (\"שיתוף השבוע\")? 200 only when allowed; otherwise 404 { allowed: false }. preview = an admin looking at a story not open to them yet; tester = show the testing badge. Fails closed.",
+      "response": {
+        "type": "object", "required": ["allowed", "tester", "preview", "state"],
+        "properties": {
+          "allowed": { "type": "boolean" },
+          "tester": { "type": "boolean" },
+          "preview": { "type": "boolean" },
+          "state": { "type": "string", "enum": ["self", "testers", "all"] },
+          "viewingAs": { "type": "boolean" }
+        }
+      }
+    },
+    "week-story": {
+      "method": "GET", "path": "/api/week-story",
+      "note": "The caller's own \"השבוע שלך\" (no params; ?mode=summary is a different answer, not covered). story is null outside Saturday 12:00 - Sunday 20:00 Israel (testers: any time, the last Saturday's week) and for a week without a run. Only the fields the native story reads are listed; the payload carries more (lib/week-story/server.ts WeekStory).",
+      "response": {
+        "type": "object", "required": ["story"],
+        "properties": {
+          "story": {
+            "type": ["object", "null"],
+            "required": ["athleteId", "name", "window", "numbers", "hidePack", "workouts", "workout", "theme"],
+            "properties": {
+              "athleteId": { "type": "string" },
+              "name": { "type": "string" },
+              "window": {
+                "type": "object", "required": ["weekStart", "weekEnd"],
+                "properties": { "weekStart": { "type": "string" }, "weekEnd": { "type": "string" } }
+              },
+              "numbers": {
+                "type": "object", "required": ["km", "runs", "seconds", "dayKm", "lastWeekKm"],
+                "properties": {
+                  "km": { "type": "number" },
+                  "runs": { "type": "number" },
+                  "seconds": { "type": "number" },
+                  "dayKm": { "type": "array", "items": { "type": "number" } },
+                  "lastWeekKm": { "type": ["number", "null"] }
+                }
+              },
+              "hidePack": { "type": "boolean" },
+              "workouts": { "type": "array", "items": { "type": "string", "enum": ["quality", "long"] } },
+              "workout": { "type": ["string", "null"], "enum": ["quality", "long", null] },
+              "theme": { "$comment": "A preset key (blue|night|ocean|graphite|ember) or #rrggbb.", "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "admin.content": {
+      "method": "GET", "path": "/api/admin/content",
+      "note": "Content hub (staff, or a member with a part of Content: recent then holds only the posts of their parts). Native ניהול › הודעות ועדכונים reads today, members (the \"reached X/N\" denominator) and recent; the rest is listed loosely.",
+      "response": {
+        "type": "object", "required": ["today", "members", "recent"],
+        "properties": {
+          "today": { "type": "string" },
+          "members": { "type": "number" },
+          "recent": {
+            "type": "array",
+            "items": {
+              "$comment": "RecentItem (lib/publish/server.ts). answers: survey only (else null); delivered: phones the push reached, null = not known; thumb/photos: session-photos posts only.",
+              "type": "object", "required": ["id", "kind", "text", "at", "likes", "comments", "answers", "emoji", "delivered"],
+              "properties": {
+                "id": { "type": "string" },
+                "kind": { "type": "string", "enum": ["message", "cheer", "survey", "photos"] },
+                "text": { "type": "string" },
+                "at": { "type": "string" },
+                "likes": { "type": "number" },
+                "comments": { "type": "number" },
+                "answers": { "type": ["number", "null"] },
+                "emoji": { "type": "string" },
+                "delivered": { "type": ["number", "null"] },
+                "thumb": { "type": ["string", "null"] },
+                "photos": { "type": "number" }
+              }
+            }
+          },
+          "challenges": { "type": "array" },
+          "badges": { "type": "object" },
+          "events": { "type": "array" },
+          "lastNotification": { "type": ["object", "null"] },
+          "latestNote": { "type": ["object", "null"] }
+        }
+      }
+    },
+    "admin.celebrations": {
+      "method": "GET", "path": "/api/admin/celebrations",
+      "note": "Content staff. What is on the feed's circles and until when, plus open surveys and scheduled messages (read-only here). Active rows first, then newest day. answers: survey rows only; at: scheduled rows only (exact send time). until is '' for a survey with no close date.",
+      "response": {
+        "type": "object", "required": ["today", "items"],
+        "properties": {
+          "today": { "type": "string" },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object", "required": ["id", "source", "emoji", "label", "title", "day", "until", "active", "likes", "auto"],
+              "properties": {
+                "id": { "type": "string" },
+                "source": { "type": "string", "enum": ["feed", "club", "survey", "scheduled"] },
+                "emoji": { "type": "string" },
+                "label": { "type": "string" },
+                "title": { "type": "string" },
+                "day": { "type": "string" },
+                "until": { "type": "string" },
+                "active": { "type": "boolean" },
+                "likes": { "type": "number" },
+                "auto": { "type": "boolean" },
+                "answers": { "type": "number" },
+                "at": { "type": "string" }
+              }
+            }
+          },
+          "birthdayDays": { "type": "number" }
+        }
+      }
+    },
+    "club.records.buckets": {
+      "method": "GET", "path": "/api/club/records",
+      "note": "?view=buckets: the web's narrow answer (records page, PrBadge, the profile's club rank per distance via profileClubRanks). buckets only, fastest first per bucket, opted-out runners and pace-hiders dropped (rank = index + 1 among visible entries). computedAt/athleteCount come from the stored snapshot, which is only checked for a buckets array, so they are optional. The full answer is club.records.",
+      "response": {
+        "type": "object", "required": ["buckets"],
+        "properties": {
+          "computedAt": { "type": "string" },
+          "athleteCount": { "type": "number" },
+          "recomputed": { "type": "boolean" },
+          "buckets": {
+            "type": "array",
+            "items": {
+              "type": "object", "required": ["key", "entries"],
+              "properties": {
+                "key": { "type": "string" },
+                "label": { "type": "string" },
+                "meters": { "type": "number" },
+                "entries": {
+                  "type": "array",
+                  "items": {
+                    "$comment": "ClubRecordEntry (lib/prs/club-records.ts).",
+                    "type": "object", "required": ["athleteId", "name", "seconds"],
+                    "properties": {
+                      "athleteId": { "type": "string" },
+                      "name": { "type": "string" },
+                      "groupId": { "type": ["string", "null"] },
+                      "gender": { "type": ["string", "null"], "enum": ["male", "female", null] },
+                      "seconds": { "type": "number" },
+                      "date": { "type": ["string", "null"] },
+                      "activityId": { "type": ["string", "null"] },
+                      "activityName": { "type": ["string", "null"] },
+                      "source": { "type": "string", "enum": ["auto", "manual"] },
+                      "note": { "type": ["string", "null"] }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "me.data-sources": {
+      "method": "GET", "path": "/api/me/data-sources",
+      "note": "Native watch & data sources status (SourcesSummary / SourcesModel on the phone). Self-only: requireAthlete, the athlete is the JWT's. Never a credential: no garmin_auth / strava_auth / Garmin email. hasAny is NOT a server field: the app derives it as garmin.state != not_connected || strava.state != not_connected, so both states are required. 404 = no athlete row.",
+      "response": {
+        "type": "object", "required": ["garmin", "strava", "primary", "lastRunAt", "recentRuns", "history"],
+        "properties": {
+          "garmin": { "$ref": "#/$defs/DataSourceProvider" },
+          "strava": { "$ref": "#/$defs/DataSourceProvider" },
+          "primary": { "type": ["string", "null"], "enum": ["garmin", "strava", null] },
+          "lastRunAt": { "$comment": "startTime of recentRuns[0]; null with no runs.", "type": ["string", "null"] },
+          "recentRuns": {
+            "$comment": "Newest first, at most 3, runs only (strength excluded). The app drops an entry without id or a parseable startTime.",
+            "type": "array",
+            "items": {
+              "type": "object", "required": ["id", "name", "startTime", "distanceM", "durationS", "source"],
+              "properties": {
+                "id": { "type": "string" },
+                "name": { "type": ["string", "null"] },
+                "startTime": { "type": "string" },
+                "distanceM": { "type": ["number", "null"] },
+                "durationS": { "type": ["number", "null"] },
+                "source": { "type": ["string", "null"] }
+              }
+            }
+          },
+          "history": {
+            "$comment": "Garmin history import progress; state none whenever Garmin is not connected.",
+            "type": "object", "required": ["state", "imported", "reachedMonth"],
+            "properties": {
+              "state": { "type": "string", "enum": ["none", "importing", "complete"] },
+              "imported": { "type": "number" },
+              "reachedMonth": { "$comment": "YYYY-MM", "type": ["string", "null"] }
+            }
+          }
         }
       }
     },

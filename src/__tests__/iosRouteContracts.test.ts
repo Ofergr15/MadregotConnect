@@ -7,7 +7,7 @@ import { IOS_CONTRACT, expectIosContract } from './helpers/ios-contract';
 /**
  * The iOS app's API contract (task 197).
  *
- *  1. docs/contracts/ios-routes.json lists the 30 routes the app calls, each with
+ *  1. docs/contracts/ios-routes.json lists the routes the app calls, each with
  *     a JSON Schema for its 2xx body.
  *  2. It may only GROW against docs/contracts/ios-routes.baseline.json — removing
  *     a field, widening a type, making something optional or adding an enum value
@@ -23,8 +23,9 @@ import { IOS_CONTRACT, expectIosContract } from './helpers/ios-contract';
 const BASELINE: ContractFile = JSON.parse(readFileSync(join(process.cwd(), 'docs/contracts/ios-routes.baseline.json'), 'utf8'));
 
 describe('iOS contract file', () => {
-  it('covers exactly 30 routes', () => {
-    expect(Object.keys(IOS_CONTRACT.routes)).toHaveLength(30);
+  it('covers exactly 53 routes', () => {
+    // main (34) + 16 PWA-gap routes (n0112-pwa-gaps) + 3 round-17 race-live staff routes (start get/put, official-results).
+    expect(Object.keys(IOS_CONTRACT.routes)).toHaveLength(53);
   });
 
   it.each(Object.entries(IOS_CONTRACT.routes))('%s → the route file exists and exports its method', (_id, route) => {
@@ -185,7 +186,7 @@ describe('real handlers fit the iOS contract', () => {
   it('GET /api/reminder-config', async () => {
     tableRows.app_settings = [{ value: JSON.stringify({ teamDays: [2, 5], workoutHour: 18 }) }];
     const { GET } = await import('@/app/api/reminder-config/route');
-    const body = await bodyOf(await GET());
+    const body = await bodyOf(await GET(get('/api/reminder-config')));
     expect(body.config).toMatchObject({ teamDays: [2, 5], workoutHour: 18 });
     expectIosContract('reminder-config.get', body);
   });

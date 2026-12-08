@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { authError, requireSession } from '@/lib/auth-session';
 import { FEED_SELECT, projectFeedItem, type FeedItem } from '@/lib/feed/project';
 import { loadFeedContext } from '@/lib/feed/context';
+import { isTestCaller } from '@/lib/athletes/test-caller-scope';
 import { isCelebrationActive, toCelebration, type Celebration } from '@/lib/feed/celebration';
 import { israelToday } from '@/lib/utils';
 import { israelDateOf } from '@/lib/reports/last-7-days';
@@ -34,6 +35,10 @@ export async function GET(request: Request) {
     const since = new Date(Date.now() - 31 * 86_400_000).toISOString();
     // Two waves instead of five: the items with the Madregot circle, then everything
     // that hangs off them together (on every feed open, 2026-10-20 measurement).
+    // App Review (01.12): circles are real members' birthdays/photos and staff stories, so a
+    // test-account caller gets none. Asked alongside the first wave, not in front of it.
+    const testCallerRead = isTestCaller(supabase, auth.user);
+    testCallerRead.catch(() => {});
     const [{ data, error }, { data: storiesRow }] = await Promise.all([
       supabase.from('feed_items').select(FEED_SELECT)
         .eq('type', 'announcement').is('deleted_at', null).gte('occurred_at', since)
@@ -41,6 +46,7 @@ export async function GET(request: Request) {
       supabase.from('app_settings').select('value').eq('key', CLUB_STORIES_KEY).maybeSingle(),
     ]);
     if (error) throw error;
+    if (await testCallerRead) return NextResponse.json({ today, entries: [], club: [] });
     const rows = (data || []).filter((r) => {
       const row = r as { payload: Record<string, unknown> | null; occurred_at: string };
       // "post only" (story_instances.placement, 162): stays off the circles.
