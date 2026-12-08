@@ -63,7 +63,7 @@ vi.mock('@/lib/auth/self-or-staff', () => ({
 }));
 vi.mock('@/lib/group-chat/server', () => ({
   groupChannelId: (g: string) => `g-${g}`,
-  groupChatMembers: async () => [ALICE, BOB, CAROL],
+  groupChatMembers: async () => ({ ids: [ALICE, BOB, CAROL], complete: true }),
   ensureGroupChannel: async () => ({ channel: { sendMessage: async (m: { id?: string }) => ({ message: { id: m.id ?? 'm1' } }) } }),
 }));
 vi.mock('@/lib/stream/server', () => ({ getStreamServerClient: () => ({}), CHANNEL_TYPE: 'messaging' }));

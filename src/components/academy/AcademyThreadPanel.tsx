@@ -138,7 +138,7 @@ function LiveAcademyThreadPanel({
   const [supabaseToken, setSupabaseToken] = useState<string | null>(null);
   const [thread, setThread] = useState<OpenedThread | null>(null);
   const [error, setError] = useState<string | null>(null);
-  /** Bumped by "נסה שוב": re-reads the session, re-opens the thread, re-mints the token. */
+  /** Bumped by "נסו שוב": re-reads the session, re-opens the thread, re-mints the token. */
   const [attempt, setAttempt] = useState(0);
   const token = useStreamTokenState(supabaseToken, attempt);
   const tokenData = token.data;
@@ -450,7 +450,7 @@ function ThreadHeader({ name, athleteId, onBack }: { name: string; athleteId: st
       <ChatAvatar row={{ athleteId, name }} size={38} />
       <span className="min-w-0 flex-1">
         <b className="block truncate text-[16.5px] text-ink-900" dir="auto">{name}</b>
-        <small className="block text-[12px] text-ink-400">מתאמן/ת · עם המאמן והמנהל</small>
+        <small className="block text-[12px] text-ink-400">שיחת מתאמן · עם המאמן והמנהל</small>
       </span>
     </div>
   );
@@ -464,7 +464,7 @@ function RetryButton({ onRetry }: { onRetry: () => void }) {
       onClick={onRetry}
       className="flex min-h-[44px] items-center px-2 text-sm font-semibold text-brand-600"
     >
-      נסה שוב
+      נסו שוב
     </button>
   );
 }

@@ -28,7 +28,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   // Per-runner brake (task 176), before any DB read: a retry storm costs nothing downstream.
   const limitKey = `${eventId}:${caller.athleteId}`;
   if (!runnerPositionLimiter.allow(limitKey)) {
-    return NextResponse.json({ error: 'rate-limited' }, { status: 429, headers: { 'retry-after': String(runnerPositionLimiter.retryAfterSec(limitKey)) } });
+    return NextResponse.json({ error: 'rate-limited', code: 'rate_limited' }, { status: 429, headers: { 'retry-after': String(runnerPositionLimiter.retryAfterSec(limitKey)) } });
   }
   const db = createServerClient();
   if (!(await isFeatureEnabled('race_live_phone', caller.athleteId, db).catch(() => false))) return NextResponse.json({ error: 'off' }, { status: 403 });
@@ -39,7 +39,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (!next) return NextResponse.json({ error: 'bad-body' }, { status: 400 });
   const [{ data: cfg }, entries, prev] = await Promise.all([
     db.from('race_live_config').select('active, poll_from, poll_to').eq('event_id', eventId).maybeSingle(),
-    entriesWithSharing(db, eventId, 'live_opt_out', caller.athleteId),
+    entriesWithSharing<{ live_opt_out: boolean; sharing_stopped_at?: string | null }>(db, eventId, 'live_opt_out', caller.athleteId),
     readPrev(db, eventId, caller.athleteId),
   ]);
   const entry = entries[0] ?? null;

@@ -7,7 +7,8 @@ import { isMissingTable, isMissingColumn } from '@/lib/supabase/schema-drift';
  * timed-out read would be served as fresh and overwrite the good snapshot. Throws so the load
  * guard falls back to the last snapshot. A table a migration hasn't created yet is still empty.
  */
-function checked<T = any>(res: { data: T | null; error: { message?: string; code?: string } | null }, what: string, opts: { missingOk?: boolean } = {}): T | null {
+type CheckedRead<T> = { data: T | null; error: { message?: string; code?: string } | null };
+function checked<T = any>(res: CheckedRead<T>, what: string, opts: { missingOk?: boolean } = {}): T | null {
   if (res.error) {
     if (opts.missingOk && isMissingTable(res.error)) return null;
     throw new Error(`race-live read failed (${what}): ${res.error.message ?? res.error.code ?? 'error'}`);
@@ -18,7 +19,7 @@ import { enablementRows } from '@/lib/features/server';
 import { resolveFeature } from '@/lib/features/flags';
 import { sendPushLocalized, subscriptionsForAthletes, persistNotifications } from '@/lib/push';
 import {
-  cleanSplits, isPointKey, mapFeedToEntries, milestoneCopy, milestonesToSend, normalizeFeedBody,
+  cleanSplits, isPointKey, mapFeedToEntries, milestoneCopy, milestonesToSend, normalizeBib, normalizeFeedBody,
   predictFinishSec, recipientsFor, shouldPoll, formatClock,
   type Entry, type FeedRunner, type Milestone, type Split,
 } from './core';
@@ -65,12 +66,21 @@ export async function fetchFeed(urlTemplate: string, bibs: string[], fetcher: ty
       });
       if (res.status === 429 || res.status === 403) throw new Error(`feed refused (${res.status})`);
       if (!res.ok) { failures++; continue; }
-      const rows = normalizeFeedBody(await res.json());
-      const own = rows.find((r) => r.bib === bib) ?? (rows.length === 1 ? { ...rows[0], bib } : null);
+      // A results site that answers with a web page (Valencia's does: docs/race-poller-check.md) is a
+      // configuration error, not a flaky runner — say so once instead of "unreachable for every bib".
+      // Judged by the body, not the header: plenty of JSON is served as text/plain.
+      const text = await res.text();
+      if (/^\s*</.test(text)) throw new Error(`feed not JSON (${(res.headers?.get?.('content-type') ?? 'html').split(';')[0].trim()})`);
+      const rows = normalizeFeedBody(JSON.parse(text));
+      // Only this bib's own row. A lookup that returns one OTHER runner (a partial-number match) must not
+      // land on ours: the old "single row = ours" fallback pushed a stranger's splits to our followers.
+      // Bibs compare normalised ("08123" in race_entries is "8123" in the feed).
+      const want = normalizeBib(bib);
+      const own = want ? rows.find((r) => normalizeBib(r.bib) === want) : undefined;
       if (own) out.push(own);
     } catch (e) {
-      // A refusal stops the round at once: backing off is the point.
-      if (String(e).includes('refused')) throw e;
+      // A refusal stops the round at once: backing off is the point. So does a non-JSON answer.
+      if (String(e).includes('refused') || String(e).includes('feed not JSON')) throw e;
       failures++;
     }
   }
@@ -82,14 +92,14 @@ export async function fetchFeed(urlTemplate: string, bibs: string[], fetcher: ty
  * race_entries rows with the sharing stop (225). Pre-migration the column is missing: read without it,
  * so the board and the poller keep working (the stop then only lasts until the next poll, as before).
  */
-export async function entriesWithSharing(db: Db, eventId: string, columns: string, athleteId?: string, opts: { strict?: boolean } = {}): Promise<any[]> {
+export async function entriesWithSharing<T = Record<string, unknown>>(db: Db, eventId: string, columns: string, athleteId?: string, opts: { strict?: boolean } = {}): Promise<T[]> {
   const run = (cols: string) => {
     let q = db.from('race_entries').select(cols).eq('event_id', eventId);
     if (athleteId) q = q.eq('athlete_id', athleteId);
     return q;
   };
   const first = await run(`${columns}, sharing_stopped_at`);
-  if (!first.error) return (first.data || []) as any[];
+  if (!first.error) return (first.data || []) as unknown as T[];
   if (!isMissingColumn(first.error, 'sharing_stopped_at')) {
     // strict (the live board, Q29-4): a failed read must not look like "no entries".
     if (opts.strict) throw new Error(`race-live read failed (race_entries goals): ${first.error.message ?? first.error.code ?? 'error'}`);
@@ -97,7 +107,7 @@ export async function entriesWithSharing(db: Db, eventId: string, columns: strin
   }
   const second = await run(columns);
   if (second.error && opts.strict) throw new Error(`race-live read failed (race_entries goals): ${second.error.message ?? second.error.code ?? 'error'}`);
-  return (second.data || []) as any[];
+  return (second.data || []) as unknown as T[];
 }
 
 /** The one race_positions write (phone + LiveTrack). Stamps `source`; retries without it pre-225. */
@@ -389,8 +399,16 @@ function loadBoardConfig(db: Db, eventId: string) {
   const withStart = db.from('race_live_config').select(`${cols}, race_start_at`).eq('event_id', eventId).maybeSingle();
   return Promise.resolve(withStart).then((r) => r.error
     ? db.from('race_live_config').select(cols).eq('event_id', eventId).maybeSingle()
-    : r).then((r) => ({ data: checked(r as any, 'race_live_config', { missingOk: true }) as any }));
+    : r).then((r) => ({ data: checked<BoardConfigRow>(r as unknown as CheckedRead<BoardConfigRow>, 'race_live_config', { missingOk: true }) }));
 }
+
+/** The race_live_config columns liveBoard reads; race_start_at is absent on a pre-320 database. */
+type BoardConfigRow = { source: string | null; active: boolean | null; last_polled_at: string | null; poll_from: string | null; poll_to: string | null; race_start_at?: string | null };
+/** One event_group_assignments row with its pace group's label. */
+type GroupAssignmentRow = { athlete_id: string | number; event_pace_groups: { label: string | null } | null };
+
+/** One race_splits row as liveBoard reads it for the last split's source and time. */
+type SplitSourceRow = { athlete_id: string | number; point: string; source: string | null; recorded_at: string | null };
 
 export async function liveBoard(db: Db, eventId: string, viewerId: string | null, nowMs = Date.now()): Promise<{ runners: BoardRunner[]; source: string; updatedAt: string | null; active: boolean; mapOptIn: boolean; windowEnd: string | null; startAt: string | null }> {
   const [{ data: cfg }, entries, splits, { data: groups }] = await Promise.all([
@@ -398,7 +416,7 @@ export async function liveBoard(db: Db, eventId: string, viewerId: string | null
     loadEntries(db, eventId),
     loadSplits(db, eventId),
     Promise.resolve(db.from('event_group_assignments').select('athlete_id, event_pace_groups!group_id(label)').eq('event_id', eventId))
-      .then((r) => ({ data: checked(r as any, 'event_group_assignments', { missingOk: true }) as any[] | null })),
+      .then((r) => ({ data: checked<GroupAssignmentRow[]>(r as unknown as CheckedRead<GroupAssignmentRow[]>, 'event_group_assignments', { missingOk: true }) })),
   ]);
   const visible = entries.filter((e) => !e.optOut || e.athleteId === viewerId);
   const ids = visible.map((e) => e.athleteId);
@@ -412,10 +430,11 @@ export async function liveBoard(db: Db, eventId: string, viewerId: string | null
   const posRows = mapOn && windowOpen ? checked(await db.from('race_positions').select('athlete_id, lat, lon, distance_m, elapsed_sec, at').eq('event_id', eventId), 'race_positions') : [] as any[];
   // Task 178: a finished runner's share ends 2 h after the finish (share-expiry.ts). An unreadable
   // recorded_at (older schema) just means no finish-based expiry, never a failed board.
-  const { data: finRows } = (posRows || []).length
-    ? await db.from('race_splits').select('athlete_id, recorded_at').eq('event_id', eventId).eq('point', 'finish')
-    : { data: [] as any[] };
-  const finishAt = new Map((finRows || []).map((r: any) => [String(r.athlete_id), r.recorded_at ?? null]));
+  type FinishRow = { athlete_id: string | number; recorded_at: string | null };
+  const finRows: FinishRow[] = (posRows || []).length
+    ? ((await db.from('race_splits').select('athlete_id, recorded_at').eq('event_id', eventId).eq('point', 'finish')).data ?? []) as FinishRow[]
+    : [];
+  const finishAt = new Map(finRows.map((r) => [String(r.athlete_id), r.recorded_at ?? null]));
   const ltOf = new Map((goals || []).map((g: any) => [String(g.athlete_id), g]));
   const groupOf = new Map((groups || []).map((g: any) => [String(g.athlete_id), g.event_pace_groups?.label ?? null]));
   const goalOf = new Map((goals || []).map((g: any) => [String(g.athlete_id), g.goal_sec ?? null]));
@@ -436,12 +455,12 @@ export async function liveBoard(db: Db, eventId: string, viewerId: string | null
       lastSec: last?.elapsedSec ?? null,
       predictedSec: predictFinishSec(s),
       isSelf: e.athleteId === viewerId,
-      lastSource: (srcRows || []).find((r: any) => String(r.athlete_id) === e.athleteId && r.point === last?.point)?.source ?? null,
-      lastSplitAt: (srcRows || []).find((r: any) => String(r.athlete_id) === e.athleteId && r.point === last?.point)?.recorded_at ?? null,
+      lastSource: (srcRows || []).find((r: SplitSourceRow) => String(r.athlete_id) === e.athleteId && r.point === last?.point)?.source ?? null,
+      lastSplitAt: (srcRows || []).find((r: SplitSourceRow) => String(r.athlete_id) === e.athleteId && r.point === last?.point)?.recorded_at ?? null,
       position: (() => {
         if (e.optOut || ltOf.get(e.athleteId)?.sharing_stopped_at) return null;
         const pr = (posRows || []).find((r: any) => String(r.athlete_id) === e.athleteId);
-        if (pr && shareExpired({ nowMs, position: pr, sharingStoppedAt: (ltOf.get(e.athleteId) as any)?.sharing_stopped_at ?? null, finishRecordedAt: finishAt.get(e.athleteId) ?? null })) return null;
+        if (pr && shareExpired({ nowMs, position: pr, sharingStoppedAt: ltOf.get(e.athleteId)?.sharing_stopped_at ?? null, finishRecordedAt: finishAt.get(e.athleteId) ?? null })) return null;
         // b24: elapsed + a finish estimate from the device's own pace (phone or watch) for the fans' map.
         return pr ? { lat: pr.lat, lon: pr.lon, distanceM: pr.distance_m, elapsedSec: pr.elapsed_sec ?? null, etaSec: phoneEtaSec(pr.distance_m, pr.elapsed_sec ?? 0), at: pr.at } : null;
       })(),
@@ -468,5 +487,5 @@ export function withoutOptedOut<B extends { runners: Array<{ athleteId: string }
 export async function optedOutIds(db: Db, eventId: string): Promise<string[]> {
   const { data, error } = await db.from('race_entries').select('athlete_id').eq('event_id', eventId).eq('live_opt_out', true);
   if (error) throw new Error(`race_entries: ${error.message}`);
-  return (data || []).map((r: any) => String(r.athlete_id));
+  return ((data || []) as Array<{ athlete_id: unknown }>).map((r) => String(r.athlete_id));
 }
