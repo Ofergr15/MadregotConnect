@@ -17,12 +17,18 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 
 /** Ids of every athlete still waiting for approval. Empty on a read error — never hide the whole feed. */
 export async function pendingAthleteIds(supabase: SupabaseClient): Promise<Set<string>> {
-  const { data, error } = await supabase.from('athletes').select('id').eq('approved', false);
-  if (error) {
-    console.error('pendingAthleteIds:', error.message);
+  try {
+    const { data, error } = await supabase.from('athletes').select('id').eq('approved', false);
+    if (error) {
+      console.error('pendingAthleteIds:', error.message);
+      return new Set();
+    }
+    return new Set((data || []).map((r: { id: string }) => r.id));
+  } catch (err) {
+    // A thrown read is the same as an errored one: fail open, never take a whole screen down.
+    console.error('pendingAthleteIds:', (err as Error)?.message);
     return new Set();
   }
-  return new Set((data || []).map((r: { id: string }) => r.id));
 }
 
 export async function isPendingAthlete(supabase: SupabaseClient, athleteId: string | null | undefined): Promise<boolean> {

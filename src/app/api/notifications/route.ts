@@ -191,7 +191,7 @@ export async function PUT(request: Request) {
           .select('schedule_type, scheduled_at')
           .eq('id', id)
           .maybeSingle();
-        if (!stored) return NextResponse.json({ error: 'notification not found' }, { status: 404 });
+        if (!stored) return NextResponse.json({ error: 'notification not found', code: 'not_found' }, { status: 404 });
         schedule = {
           schedule_type: 'schedule_type' in body ? body.schedule_type : stored.schedule_type,
           scheduled_at: 'scheduled_at' in body ? body.scheduled_at : stored.scheduled_at,

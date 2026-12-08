@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { academyExistingFormEmail, academyMoveInEmail } from '@/lib/email';
 
 // Owner 11-18: the move-in mails must not promise a plan that may not exist yet.
-const LINE = 'באפליקציה תוכל/י לראות את התוכנית כשהמאמן יפרסם אותה, לתת משוב על האימונים ולשוחח עם המאמן.';
+const LINE = 'באפליקציה אפשר לראות את התוכנית כשהמאמן יפרסם אותה, לתת משוב על האימונים ולשוחח עם המאמן.';
 const text = (h: string) => h.replace(/<[^>]+>/g, ' ');
 
 describe('academy move-in mails: no plan promise', () => {

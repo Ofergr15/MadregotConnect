@@ -31,10 +31,10 @@ export async function GET(request: Request) {
   if (denied) return denied;
   const q = new URL(request.url).searchParams;
   const status = q.get('status') || 'open';
-  if (!['open', 'actioned', 'dismissed'].includes(status)) return NextResponse.json({ error: 'invalid status' }, { status: 400 });
+  if (!['open', 'actioned', 'dismissed'].includes(status)) return NextResponse.json({ error: 'invalid status', code: 'bad_request' }, { status: 400 });
   const rawCursor = q.get('cursor');
   const cursor = parseCursor(rawCursor);
-  if (rawCursor && !cursor) return NextResponse.json({ error: 'invalid cursor' }, { status: 400 });
+  if (rawCursor && !cursor) return NextResponse.json({ error: 'invalid cursor', code: 'bad_request' }, { status: 400 });
   const n = Number(q.get('limit'));
   const limit = Number.isInteger(n) && n > 0 ? Math.min(n, LIST_PAGE_MAX) : LIST_PAGE_DEFAULT;
   try {
@@ -70,7 +70,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const { denied, caller } = await requireStaffCaller(request);
   if (denied) return denied;
-  if (caller.viewingAsBy) return NextResponse.json({ error: 'read-only while viewing as' }, { status: 403 });
+  if (caller.viewingAsBy) return NextResponse.json({ error: 'read-only while viewing as', code: 'forbidden' }, { status: 403 });
   const parsed = parseAction(await request.json().catch(() => null));
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
   const { reportId, action, note } = parsed.value;
@@ -79,13 +79,13 @@ export async function POST(request: Request) {
     const { data: report, error } = await db.from('content_reports').select('id, target_type, target_id, status').eq('id', reportId).maybeSingle();
     if (moderationUnmigrated(error)) return unmigratedResponse();
     if (error) return NextResponse.json(internalErrorBody(), { status: 500 });
-    if (!report) return NextResponse.json({ error: 'not found' }, { status: 404 });
+    if (!report) return NextResponse.json({ error: 'not found', code: 'not_found' }, { status: 404 });
     const { target_type: targetType, target_id: targetId } = report as { target_type: string; target_id: string };
 
     let outcome: string = STATUS_AFTER[action];
     if (action === 'hide') {
       const hidden = await hideTarget(db, getStreamServerClient, targetType, targetId);
-      if (hidden === 'unsupported') return NextResponse.json({ error: `a ${targetType} can't be hidden here` }, { status: 422 });
+      if (hidden === 'unsupported') return NextResponse.json({ error: `a ${targetType} can't be hidden here`, code: 'bad_request' }, { status: 422 });
       outcome = hidden;
     }
     // Task 223: dismissing reports on content that was hidden AUTOMATICALLY puts it back.
