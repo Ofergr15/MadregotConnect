@@ -19,7 +19,7 @@ export async function GET(request: Request) {
     const { denied, caller } = await resolveVerifiedCaller(request);
     if (denied) return denied;
     if (!(caller.isSuperUser || caller.role === 'admin')) {
-      return NextResponse.json({ error: 'Manager access required' }, { status: 403 });
+      return NextResponse.json({ error: 'Manager access required', code: 'forbidden' }, { status: 403 });
     }
     const url = new URL(request.url);
     const now = new Date();
@@ -45,6 +45,6 @@ export async function GET(request: Request) {
     });
   } catch (err) {
     console.error('GET /api/admin/finance/unpaid failed:', err);
-    return NextResponse.json({ error: 'Internal error' }, { status: 500 });
+    return NextResponse.json({ error: 'Internal error', code: 'internal' }, { status: 500 });
   }
 }

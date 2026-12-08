@@ -6,7 +6,8 @@
  * What is stored is exactly what LiveTrack already stores: ONE row per runner in race_positions (latest
  * point, no trail), visible only to members who opted in to the map and never for an opted-out runner,
  * deleted by the existing purge 24 h after the race window (PURGE_AFTER_MS) or at once when the runner
- * stops sharing / opts out. No migration: the columns and the purge exist (196).
+ * stops sharing / opts out. The stop itself is durable (race_entries.sharing_stopped_at, 225) so the
+ * LiveTrack poller cannot write the row back.
  *
  * Pure, so every rule below is a test.
  */
@@ -20,7 +21,7 @@ export interface PhonePosition {
    */
   resume?: boolean;
 }
-export type PhoneReject = 'bad-body' | 'out-of-window' | 'not-on-board' | 'opted-out' | 'too-soon' | 'not-monotonic';
+export type PhoneReject = 'bad-body' | 'out-of-window' | 'not-on-board' | 'opted-out' | 'sharing-stopped' | 'too-soon' | 'not-monotonic';
 
 /**
  * Writes closer together than this are refused. Was 20 s, which silently 429'd every other point of a
@@ -56,14 +57,21 @@ export function parsePhonePosition(body: unknown, nowMs: number): PhonePosition 
 export function phoneWriteAllowed(p: {
   nowMs: number;
   cfg: { active: boolean; poll_from: string | null; poll_to: string | null } | null;
-  entry: { live_opt_out: boolean } | null;
-  prev: { distance_m: number; at: string } | null;
+  entry: { live_opt_out: boolean; sharing_stopped_at?: string | null } | null;
+  prev: { distance_m: number; at: string; source?: string | null } | null;
   next: PhonePosition;
+  /** An explicit "share again" from the runner: the only thing that lifts a stop (Q26-5). */
+  resume?: boolean;
 }): PhoneReject | null {
-  const { cfg, entry, prev, next, nowMs } = p;
+  const { cfg, entry, next, nowMs } = p;
+  // The watch (LiveTrack) writes the same row; only the phone's own previous point is a rate/monotonic
+  // baseline, or a fresh watch point makes the phone's next write a false 429/403. A row with no source
+  // (pre-225) keeps the old behaviour.
+  const prev = p.prev && p.prev.source !== 'livetrack' ? p.prev : null;
   if (!raceWindowOpen(cfg, nowMs)) return 'out-of-window';
   if (!entry) return 'not-on-board';
   if (entry.live_opt_out) return 'opted-out';
+  if (entry.sharing_stopped_at && !p.resume) return 'sharing-stopped';
   if (prev) {
     if (Date.parse(next.at) - Date.parse(prev.at) < PHONE_MIN_INTERVAL_SEC * 1000) return 'too-soon';
     // Distance only grows; a small GPS jitter backwards is clamped by the caller, a big drop is a new
@@ -119,4 +127,12 @@ export function mergePhonePosition(
 export function phoneEtaSec(distanceM: number, elapsedSec: number): number | null {
   if (distanceM < 1000 || elapsedSec <= 0 || distanceM >= RACE_M) return null;
   return Math.round(elapsedSec * (RACE_M / distanceM));
+}
+
+/**
+ * Q26-5: whether a runner's position may be written or shown at all. One rule for every
+ * race_positions writer (phone POST, pollLiveTrack) and for liveBoard.
+ */
+export function positionSharingOn(entry: { live_opt_out?: boolean | null; sharing_stopped_at?: string | null } | null | undefined): boolean {
+  return !!entry && !entry.live_opt_out && !entry.sharing_stopped_at;
 }
