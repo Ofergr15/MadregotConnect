@@ -226,7 +226,7 @@ export function RecordTest({
             onChange={e => setPicked(e.target.value)}
             className={SELECT}
           >
-            <option value="">בחר מתאמן…</option>
+            <option value="">בחירת מתאמן…</option>
             {athletes.map(a => (
               <option key={a.athleteId} value={a.athleteId}>{a.name}</option>
             ))}
@@ -318,7 +318,7 @@ export function RecordTest({
         </div>
         {implausible && (
           <Note tone="warn">
-            הקצב הזה לא נראה סביר. בדוק את היחידות — מרחק במטרים ולא בק״מ, זמן בדקות:שניות.
+            הקצב הזה לא נראה סביר. כדאי לבדוק את היחידות — מרחק במטרים ולא בק״מ, זמן בדקות:שניות.
             אפשר לשמור בכל זאת.
           </Note>
         )}

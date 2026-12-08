@@ -1,0 +1,89 @@
+// @vitest-environment happy-dom
+import { cleanup, render } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import he from '../../messages/he.json';
+import en from '../../messages/en.json';
+import { axeIssues } from './helpers/a11y';
+
+// /privacy and /support: public pages App Store Connect links to (privacy policy URL, support URL).
+
+let cookieLocale = 'he';
+vi.mock('@/i18n/locale', () => ({ getLocaleFromCookie: async () => cookieLocale }));
+
+const { default: PrivacyPage } = await import('@/app/privacy/page');
+const { default: SupportPage } = await import('@/app/support/page');
+const { isPublicPath } = await import('@/lib/public-paths');
+const { lintHebrewCopy } = await import('@/lib/i18n/he-copy-lint');
+
+afterEach(() => { cleanup(); cookieLocale = 'he'; });
+
+const sp = (lang?: string) => ({ searchParams: Promise.resolve(lang ? { lang } : {}) });
+const HEB = /[֐-׿]/;
+
+type Copy = { sections: Array<{ title: string; body?: string; items?: string[] }> };
+const strings = (c: Copy & Record<string, unknown>) => [
+  ...Object.values(c).filter((v): v is string => typeof v === 'string'),
+  ...c.sections.flatMap((s) => [s.title, s.body ?? '', ...(s.items ?? [])]),
+];
+
+describe('legal pages', () => {
+  it('are public: no sign-in, no maintenance cover', () => {
+    expect(isPublicPath('/privacy')).toBe(true);
+    expect(isPublicPath('/support')).toBe(true);
+  });
+
+  it('Hebrew by default (cookie), English by ?lang=en whatever the cookie says', async () => {
+    const heView = render(await PrivacyPage(sp()));
+    expect(heView.getByTestId('legal-privacy').getAttribute('dir')).toBe('rtl');
+    expect(heView.getByRole('heading', { level: 1 }).textContent).toBe(he.legalPages.privacy.title);
+    cleanup();
+    cookieLocale = 'he';
+    const enView = render(await PrivacyPage(sp('en')));
+    expect(enView.getByTestId('legal-privacy').getAttribute('dir')).toBe('ltr');
+    expect(enView.getByRole('heading', { level: 1 }).textContent).toBe('Privacy Policy');
+    expect(enView.getByRole('link', { name: 'עברית' }).getAttribute('href')).toBe('/privacy?lang=he');
+    cleanup();
+    cookieLocale = 'en';
+    expect(render(await SupportPage(sp())).getByRole('heading', { level: 1 }).textContent).toBe('Support');
+  });
+
+  it('show the club contact as a mailto link, and support links to the policy', async () => {
+    const v = render(await SupportPage(sp('he')));
+    const mail = v.getByRole('link', { name: 'madregot.club@gmail.com' });
+    expect(mail.getAttribute('href')).toBe('mailto:madregot.club@gmail.com');
+    expect(v.getByRole('link', { name: he.legalPages.support.privacyLink }).getAttribute('href')).toBe('/privacy?lang=he');
+  });
+
+  it('he and en say the same things: same sections, same number of points', () => {
+    for (const page of ['privacy', 'support'] as const) {
+      const h = he.legalPages[page] as Copy;
+      const e = en.legalPages[page] as Copy;
+      expect(e.sections.map((s) => [!!s.body, s.items?.length ?? 0])).toEqual(h.sections.map((s) => [!!s.body, s.items?.length ?? 0]));
+    }
+  });
+
+  it('English copy has no Hebrew except the language switch; Hebrew copy passes the house lint', () => {
+    for (const page of ['privacy', 'support'] as const) {
+      const e = en.legalPages[page] as Copy & Record<string, unknown>;
+      expect(strings(e).filter((s) => HEB.test(s) && s !== e.switchTo)).toEqual([]);
+      const h = he.legalPages[page] as Copy & Record<string, unknown>;
+      expect(strings(h).flatMap((s) => lintHebrewCopy(s))).toEqual([]);
+    }
+  });
+
+  it('the policy names both location uses, the background reason and the deletion path', () => {
+    const p = en.legalPages.privacy as Copy;
+    const text = strings(p as Copy & Record<string, unknown>).join(' ');
+    expect(text).toMatch(/near me/);
+    expect(text).toMatch(/Always/);
+    expect(text).toMatch(/blue location indicator/);
+    expect(text).toMatch(/24 hours after the race window/);
+    expect(text).toMatch(/Delete account/);
+    expect(text).toMatch(/no tracking/);
+  });
+
+  it('has no axe issues', async () => {
+    const v = render(await PrivacyPage(sp('en')));
+    expect(await axeIssues(v.container)).toEqual([]);
+  });
+});
