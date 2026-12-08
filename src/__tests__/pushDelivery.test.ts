@@ -357,11 +357,11 @@ describe('teammate-activity copy — the same event read two different ways', ()
     expect(historyRow().title_he).not.toBe(pushed().title);
   });
 
-  it('falls back to a gender-neutral verb when gender was never filled in', async () => {
+  it('falls back to neutral copy (no gender slash) when gender was never filled in', async () => {
     // gender is optional (migration 057) and most rows have it null, so this
     // is the common path, not the edge case.
     await run({ gender: null });
-    expect(pushed().body).toBe('אסף אלקסלסי סיים/ה ריצה • 8.3 ק"מ');
+    expect(pushed().body).toBe('ריצה חדשה של אסף אלקסלסי • 8.3 ק"מ');
   });
 
   it('writes the history row in the FOLLOWER\'s language, not the runner\'s', async () => {

@@ -24,7 +24,7 @@ export async function PATCH(request: Request) {
     }
 
     const supabase = createServerClient();
-    const update: any = {};
+    const update: { data_source?: string; strava_enabled?: unknown } = {};
 
     if (dataSource && ['garmin', 'strava'].includes(dataSource)) {
       update.data_source = dataSource;
@@ -50,6 +50,16 @@ export async function PATCH(request: Request) {
   }
 }
 
+/** The GET row; the fallback read carries only id, name and garmin_auth. */
+interface SourceRow {
+  id: string;
+  name: string;
+  garmin_auth: unknown;
+  data_source?: string | null;
+  strava_auth?: unknown;
+  strava_enabled?: boolean | null;
+}
+
 // Every athlete's name, data source and which providers they have connected:
 // staff only. It had no gate at all; its one member-side reader (the profile
 // screen) moved to /api/athletes/me, and no web screen reads it any more.
@@ -58,8 +68,8 @@ export async function GET(request: Request) {
   if (denied) return denied;
   try {
     const supabase = createServerClient();
-    let data: any[] | null = null;
-    let error: any = null;
+    let data: SourceRow[] | null = null;
+    let error: { message: string } | null = null;
 
     const result = await supabase
       .from('athletes')
@@ -82,10 +92,10 @@ export async function GET(request: Request) {
     const athletes = (data || []).map(a => ({
       id: a.id,
       name: a.name,
-      dataSource: (a as any).data_source || 'garmin',
+      dataSource: a.data_source || 'garmin',
       hasGarmin: !!a.garmin_auth,
-      hasStrava: !!(a as any).strava_auth,
-      stravaEnabled: !!(a as any).strava_enabled || !!(a as any).strava_auth,
+      hasStrava: !!a.strava_auth,
+      stravaEnabled: !!a.strava_enabled || !!a.strava_auth,
     }));
 
     return NextResponse.json({ athletes });

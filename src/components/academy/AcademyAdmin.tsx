@@ -325,7 +325,7 @@ function RegistrationSwitch() {
     <InsetSection className="mb-0">
       <InsetRow
         label={open ? 'ההרשמה לאקדמיה פתוחה' : 'ההרשמה לאקדמיה סגורה'}
-        sublabel={failed ? 'לא נשמר, נסה שוב' : open ? 'הדף מאינסטגרם והטופס מקבלים פניות' : 'הדף מאינסטגרם אומר שההרשמה סגורה. מי שקיבל קישור אישי עדיין יכול להירשם'}
+        sublabel={failed ? 'לא נשמר, נסו שוב' : open ? 'הדף מאינסטגרם והטופס מקבלים פניות' : 'הדף מאינסטגרם אומר שההרשמה סגורה. מי שקיבל קישור אישי עדיין יכול להירשם'}
         sublabelClamp
         trailing={<Switch checked={open} onChange={flip} loading={saving} disabled={!data || saving} ariaLabel="ההרשמה לאקדמיה" activeColor="bg-accent-600" />}
       />
