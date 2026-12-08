@@ -17,7 +17,7 @@ vi.mock('@/lib/stream/server', () => ({
 }));
 
 let members: string[] | null = ['me', 'a', 'b'];
-vi.mock('@/lib/group-chat/server', async (o) => ({ ...(await o<object>()), groupChatMembers: async () => members }));
+vi.mock('@/lib/group-chat/server', async (o) => ({ ...(await o<object>()), groupChatMembers: async () => (members ? { ids: members, complete: true } : null) }));
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({
     from: () => ({ select: () => ({ in: async () => ({ data: [{ id: 'me', name: 'Me' }, { id: 'a', name: 'Avi' }, { id: 'b', name: 'Bat' }] }) }) }),

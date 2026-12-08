@@ -28,12 +28,13 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     const groupId = (searchParams.get('groupId') || '').trim();
     const messageId = (searchParams.get('messageId') || '').trim() || null;
-    if (!groupId) return NextResponse.json({ error: 'groupId required' }, { status: 400, headers: NO_STORE });
+    if (!groupId) return NextResponse.json({ error: 'groupId required', code: 'bad_request' }, { status: 400, headers: NO_STORE });
 
     const db = createServerClient();
-    const members = await groupChatMembers(db, groupId);
-    if (!members) return NextResponse.json({ error: 'not found' }, { status: 404, headers: NO_STORE });
-    if (!mayEnter(caller, members)) return NextResponse.json({ error: 'forbidden' }, { status: 403, headers: NO_STORE });
+    const roster = await groupChatMembers(db, groupId);
+    if (!roster) return NextResponse.json({ error: 'not found', code: 'not_found' }, { status: 404, headers: NO_STORE });
+    const members = roster.ids;
+    if (!mayEnter(caller, members)) return NextResponse.json({ error: 'forbidden', code: 'forbidden' }, { status: 403, headers: NO_STORE });
 
     const { data: people } = await db.from('athletes').select('id, name').in('id', members);
     const names = new Map(((people || []) as Array<{ id: string; name: string | null }>).map((p) => [p.id, p.name || '']));
@@ -47,7 +48,7 @@ export async function GET(request: Request) {
       let msg: { cid?: string; created_at?: string | Date; user?: { id?: string } | null } | null = null;
       try { msg = (await stream.getMessage(messageId))?.message ?? null; } catch { msg = null; }
       // A message from another chat is a 404 here, the same as one that doesn't exist.
-      if (!msg || msg.cid !== cid) return NextResponse.json({ error: 'message not found' }, { status: 404, headers: NO_STORE });
+      if (!msg || msg.cid !== cid) return NextResponse.json({ error: 'message not found', code: 'not_found' }, { status: 404, headers: NO_STORE });
       messageAt = msg.created_at ? new Date(msg.created_at).toISOString() : null;
       authorId = msg.user?.id ?? null;
     }

@@ -356,7 +356,7 @@ export async function GET(request: Request) {
     if (readCaller.athleteId !== athleteId) {
       const scope = await staffAthleteScope(supabase, readCaller);
       if (scope && !scope.has(athleteId)) {
-        return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+        return NextResponse.json({ error: 'forbidden', code: 'forbidden' }, { status: 403 });
       }
     }
 
@@ -518,8 +518,8 @@ export async function POST(request: Request) {
         .select('name, avatar_url')
         .eq('id', athleteId)
         .maybeSingle();
-      const name = athlete?.name || 'רץ/ה';
-      const reason = pain ? 'דיווח/ה על כאב' : (difficulty != null && difficulty >= 9 ? 'קושי גבוה מאוד' : 'ביקש/ה משוב');
+      const name = athlete?.name || 'מישהו מהמועדון';
+      const reason = pain ? 'דיווח על כאב' : (difficulty != null && difficulty >= 9 ? 'קושי גבוה מאוד' : 'בקשת משוב');
       // Was a hand-rolled fan-out over APPROVER_EMAILS that sent a push and
       // persisted NOTHING — so a coach whose phone was off never found out an
       // athlete had reported pain, and the club's own admin (synthetic Strava
