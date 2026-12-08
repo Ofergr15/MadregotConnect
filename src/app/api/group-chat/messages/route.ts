@@ -13,6 +13,7 @@ import {
   pushRecipients, routeGroupPush,
 } from '@/lib/group-chat/logic';
 import { internalErrorBody } from '@/lib/api-error';
+import { takeSendSlot } from '@/lib/group-chat/rate-limit';
 import { mutedAmong } from '@/lib/group-chat/mutes';
 
 export const dynamic = 'force-dynamic';
@@ -69,6 +70,11 @@ export async function POST(request: Request) {
     const g = await gate(caller, groupId);
     if (g.error) return g.error;
     const { db, roster, members } = g;
+    // Per-member rate limit (lib/group-chat/rate-limit): every message pushes the whole room.
+    const slot = takeSendSlot(caller.athleteId);
+    if (!slot.ok) {
+      return NextResponse.json({ error: 'too many messages', retryAfterSec: slot.retryAfterSec, code: 'rate_limited' }, { status: 429, headers: { 'Retry-After': String(slot.retryAfterSec) } });
+    }
 
     const stream = getStreamServerClient();
     const { channel } = await ensureGroupChannel(stream, db, groupId, roster, caller.athleteId);
