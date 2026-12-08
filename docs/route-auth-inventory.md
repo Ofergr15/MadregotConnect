@@ -1,6 +1,6 @@
 # API route auth inventory
 
-Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-03 (506 routes). Pinned by
+Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-03 (511 routes). Pinned by
 `src/__tests__/routeAuthInventory.test.ts`: a new route must either gate on a verified
 session (or CRON_SECRET / a device token / a signed URL) or be added to the public allowlist
 there with a reason — so this file and the code cannot silently drift apart. The test reads the
@@ -180,6 +180,10 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/activities/strength` | GET | resolveVerifiedCaller | verified |
 | `/api/activities/strength/week` | GET | resolveVerifiedCaller | verified |
 | `/api/admin/access` | GET,PUT | gate, resolveVerifiedCaller | verified |
+| `/api/admin/access-groups` | GET,POST | requireAdmin | verified |
+| `/api/admin/access-groups/[id]` | DELETE,GET,PATCH | requireAdmin | verified |
+| `/api/admin/access-groups/[id]/members` | DELETE,POST | requireAdmin | verified |
+| `/api/admin/access-groups/[id]/screens` | PUT | requireAdmin | verified |
 | `/api/admin/approve` | POST | notifyAthlete, requireSession | verified |
 | `/api/admin/athlete-source` | GET,PATCH | requireSession, requireStaffCaller | verified |
 | `/api/admin/badges` | POST | requireSession | verified |
@@ -258,6 +262,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/admin/tests` | GET,POST | gate, resolveVerifiedCaller | verified |
 | `/api/admin/trainee-data-coverage` | GET | resolveVerifiedCaller | verified |
 | `/api/admin/users` | DELETE,GET,PUT | requireStaff, resolveVerifiedCaller | verified |
+| `/api/admin/users/[id]/screens` | GET | requireAdmin | verified |
 | `/api/admin/view-as` | GET | requireSession | verified |
 | `/api/athletes` | DELETE,GET,POST,PUT | afterPackMove, notifyPackScheduled, requireSession, requireStaff | verified |
 | `/api/athletes/[id]/availability` | PUT | notifyStaff, resolveVerifiedCaller, staff | verified |

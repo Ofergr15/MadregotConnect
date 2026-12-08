@@ -118,13 +118,8 @@ const BLOCKED_GAPS: Record<string, string> = {};
 const UNRESOLVED: readonly string[] = [
   'api/academy',
   'api/account/delete',
-  'api/admin/access-groups',
-  'api/admin/access-groups/:param',
-  'api/admin/access-groups/:param/members',
-  'api/admin/access-groups/:param/screens',
   'api/admin/data-check/reconnect',
   'api/admin/surveys/recurring',
-  'api/admin/users/:param/screens',
   'api/auth/email-link/redeem',
   'api/chat',
   'api/client-diagnostics',
