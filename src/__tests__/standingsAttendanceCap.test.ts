@@ -20,6 +20,11 @@ function q(table: string) {
   };
   return b;
 }
+// These fixtures' athlete rows ignore the `approved = false` filter; nobody here is pending.
+vi.mock('@/lib/auth/pending-athletes', async (orig) => ({
+  ...(await orig<typeof import('@/lib/auth/pending-athletes')>()),
+  pendingAthleteIds: async () => new Set<string>(),
+}));
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({ from: (t: string) => q(t) }) }));
 vi.mock('@/lib/auth/self-or-staff', () => ({ requireMember: async () => null }));
 vi.mock('@/lib/athletes/test-accounts', () => ({ testAccountIds: async () => new Set() }));

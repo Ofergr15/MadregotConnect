@@ -160,7 +160,7 @@ describe('requireSession — duplicate emails must not lock anyone out', () => {
     expect(gated.ok).toBe(false);
     if (gated.ok) return;
     expect(gated.status).toBe(403);
-    expect(gated.error).toBe('pending-approval');
+    expect(gated.error).toBe('pending_approval');
 
     // Same token, same cached resolution, exempt path — the decision is per-request
     // because the cache is keyed on the token, not the path.

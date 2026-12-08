@@ -40,8 +40,8 @@ const LABELS: Record<string, string> = {
   strava: 'סטראבה',
   medicalHistory: 'עבר רפואי',
   medicalDetails: 'פירוט רפואי',
-  hearAbout: 'איך שמע/ה עלינו',
-  hearAboutOther: 'איך שמע/ה עלינו (אחר)',
+  hearAbout: 'מקור ההגעה',
+  hearAboutOther: 'מקור ההגעה (אחר)',
   instagram: 'אינסטגרם',
   shirtSize: 'מידת חולצה',
   pantsSize: 'מידת מכנסיים',
@@ -172,7 +172,7 @@ export function IntakeAnswers({
   if (heightWeight.length) about.push(['גובה · משקל', <>{heightWeight.map((x, i) => <span key={i}>{i > 0 && ' · '}{x}</span>)}</>]);
   if (answered('birthDate')) about.push(['תאריך לידה', <bdi key="b" dir="ltr">{birthDateLabel(a.birthDate)}</bdi>]);
   if (!cityInHeader && answered('city')) about.push(['מקום מגורים', say(a.city)]);
-  if (heard) about.push(['שמע/ה עלינו', heard]);
+  if (heard) about.push(['מקור ההגעה', heard]);
   const sizes = ([['shirtSize', 'חולצה'], ['pantsSize', 'מכנסיים'], ['tightsSize', 'טייץ'], ['shoeSize', 'נעליים']] as const);
   const contact: Array<[string, React.ReactNode]> = [];
   if (phone) contact.push(['נייד', <bdi key="p" dir="ltr">{phone}</bdi>]);
@@ -199,7 +199,7 @@ export function IntakeAnswers({
           </p>
         </Section>
       )}
-      {about.length > 0 && <Section title="עליו/ה"><Rows rows={about} /></Section>}
+      {about.length > 0 && <Section title="רקע"><Rows rows={about} /></Section>}
       {sizes.some(([k]) => answered(k)) && (
         <Section title="מידות לערכה">
           <div className="grid grid-cols-4 gap-1.5 px-3.5 pb-3">
@@ -219,7 +219,7 @@ export function IntakeAnswers({
         </Section>
       )}
       {intake && unanswered.length > 0 && (
-        <Section title="לא ענה/תה">
+        <Section title="ללא תשובה">
           <ul className="px-3.5 pb-3 text-[13.5px] leading-relaxed text-ink-400">
             {unanswered.map(k => <li key={k}>{LABELS[k]}</li>)}
           </ul>
@@ -350,7 +350,7 @@ export function AcademyRegistrations() {
                   </div>
                   {r.approved ? (
                     <span className="flex items-center gap-1 text-xs font-semibold text-accent-900 shrink-0">
-                      <CheckCircle2 className="h-4 w-4" /> {r.hasGarmin ? 'פעיל/ה' : 'אושר'}
+                      <CheckCircle2 className="h-4 w-4" /> {r.hasGarmin ? 'גרמין מחובר' : 'אושר'}
                     </span>
                   ) : (
                     <span className="flex items-center gap-1 text-xs font-semibold text-band-3-ink shrink-0">
