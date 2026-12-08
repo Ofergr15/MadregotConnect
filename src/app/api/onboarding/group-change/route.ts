@@ -4,6 +4,7 @@ import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { COACH_ID } from '@/lib/constants';
 import { notifyStaff } from '@/lib/notifications/staff';
 import { groupDisplayName } from '@/lib/utils';
+import { testOnlyGroupIds } from '@/lib/athletes/test-accounts';
 
 export const dynamic = 'force-dynamic';
 
@@ -28,6 +29,8 @@ export async function POST(request: Request) {
     const supabase = createServerClient();
     const { data: group } = await supabase.from('groups').select('id, name').eq('id', toGroupId).eq('coach_id', COACH_ID).maybeSingle();
     if (!group) return NextResponse.json({ error: 'bad-group' }, { status: 400 });
+    // The App Review demo group (only test accounts in it, migration 201) is not a group to join.
+    if ((await testOnlyGroupIds(supabase)).has(group.id)) return NextResponse.json({ error: 'bad-group' }, { status: 400 });
     const { data: me } = await supabase.from('athletes').select('id, name, group_id').eq('id', caller.athleteId).maybeSingle();
     if (!me) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
     if (me.group_id === group.id) return NextResponse.json({ error: 'same-group' }, { status: 400 });

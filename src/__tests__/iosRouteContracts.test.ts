@@ -23,10 +23,9 @@ import { IOS_CONTRACT, expectIosContract } from './helpers/ios-contract';
 const BASELINE: ContractFile = JSON.parse(readFileSync(join(process.cwd(), 'docs/contracts/ios-routes.baseline.json'), 'utf8'));
 
 describe('iOS contract file', () => {
-  it('covers exactly 35 routes', () => {
-    // main (29: … + me.data-sources, n0112) + coach.roster, club-updates, club-updates.edit, feed.pinned, feed.item.pin
-    // (round 16, ניהול screens 7–8) + coach.quiet (01.12, the packs screen's "שקטים 3+ ימים" from the server).
-    expect(Object.keys(IOS_CONTRACT.routes)).toHaveLength(35);
+  it('covers exactly 51 routes', () => {
+    // main (34) + 16 PWA-gap routes (n0112-pwa-gaps) + 1 from PR #459: coach.quiet.
+    expect(Object.keys(IOS_CONTRACT.routes)).toHaveLength(51);
   });
 
   it.each(Object.entries(IOS_CONTRACT.routes))('%s → the route file exists and exports its method', (_id, route) => {
@@ -187,7 +186,7 @@ describe('real handlers fit the iOS contract', () => {
   it('GET /api/reminder-config', async () => {
     tableRows.app_settings = [{ value: JSON.stringify({ teamDays: [2, 5], workoutHour: 18 }) }];
     const { GET } = await import('@/app/api/reminder-config/route');
-    const body = await bodyOf(await GET());
+    const body = await bodyOf(await GET(get('/api/reminder-config')));
     expect(body.config).toMatchObject({ teamDays: [2, 5], workoutHour: 18 });
     expectIosContract('reminder-config.get', body);
   });
