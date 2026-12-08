@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { requireCallerForAthlete } from '@/lib/auth/self-or-staff';
 import { storeOrderCopy } from '@/lib/notifications/copy';
 import { notifyStaff } from '@/lib/notifications/staff';
+import { readJsonObject } from '@/lib/api/parse-body';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,6 +12,15 @@ interface CartLine {
   size?: string | null;
   color?: string | null;
   quantity: number;
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const optionalText = (v: unknown) => v == null || typeof v === 'string';
+
+function isCartLine(v: unknown): v is CartLine {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
+  const l = v as Record<string, unknown>;
+  return typeof l.productId === 'string' && UUID_RE.test(l.productId) && optionalText(l.size) && optionalText(l.color);
 }
 
 // GET /api/store/orders?athleteId=… — the athlete's own purchase history.
@@ -82,16 +92,25 @@ export async function GET(request: Request) {
 // edit can't rewrite a past order's history.
 export async function POST(request: Request) {
   try {
-    const body = await request.json();
+    // A body that is not JSON, a cart line that is not an object (`[null]`), a product id
+    // that is not a uuid (Postgres refuses the cast, 22P02) and a phone or note that is not
+    // a string (`.trim()`) all used to reach the code below and come back as a 500.
+    const body = await readJsonObject(request);
     const { athleteId, items, contactPhone, notes } = body as {
-      athleteId?: string;
-      items?: CartLine[];
-      contactPhone?: string;
-      notes?: string;
+      athleteId?: unknown;
+      items?: unknown;
+      contactPhone?: unknown;
+      notes?: unknown;
     };
-    if (!athleteId) return NextResponse.json({ error: 'athleteId is required' }, { status: 400 });
+    if (!athleteId || typeof athleteId !== 'string') return NextResponse.json({ error: 'athleteId is required' }, { status: 400 });
     if (!Array.isArray(items) || items.length === 0) {
       return NextResponse.json({ error: 'At least one item is required' }, { status: 400 });
+    }
+    if (!items.every(isCartLine)) {
+      return NextResponse.json({ error: 'Invalid cart item' }, { status: 400 });
+    }
+    if ((contactPhone != null && typeof contactPhone !== 'string') || (notes != null && typeof notes !== 'string')) {
+      return NextResponse.json({ error: 'contactPhone and notes must be text' }, { status: 400 });
     }
 
     // An order is a real-world commitment with a phone number attached — only
@@ -142,8 +161,8 @@ export async function POST(request: Request) {
         athlete_id: athleteId,
         status: 'pending_payment',
         total,
-        contact_phone: contactPhone?.trim() || null,
-        notes: notes?.trim() || null,
+        contact_phone: typeof contactPhone === 'string' ? contactPhone.trim() || null : null,
+        notes: typeof notes === 'string' ? notes.trim() || null : null,
       })
       .select('id, created_at')
       .single();

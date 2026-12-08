@@ -77,10 +77,11 @@ describe('which pace variant is mine', () => {
 
   it('is the only copy of the rule — the planner reads it too', () => {
     const planner = read('app/(app)/dashboard/plan/new/page.tsx');
-    expect(planner).toMatch(/paceGroupMap\(groups\)/);
-    // The group list the coach reads is labelled off this same ordering, so it
-    // reads the shared sort too rather than repeating the comparator.
-    expect(planner).toMatch(/sortByPaceGroup\(groups\)/);
+    // clubPaceGroupOf since 2026-12-01: the same ordering, with no group2 default.
+    expect(planner).toMatch(/clubPaceGroupOf\(groups, a\.group_id\)/);
+    // The picker's packs are drawn off that same resolver too (which reads the shared
+    // sortByPaceGroup) rather than a second index into a re-sorted list.
+    expect(planner).toMatch(/const key = clubPaceGroupOf\(groups, a\.group_id\)/);
     // Both inline copies of the rule, which is what a second answer would drift from.
     expect(planner).not.toMatch(/parseFloat\(a\.marathonGoal\)/);
     expect(planner).not.toMatch(/const aGoal =/);
