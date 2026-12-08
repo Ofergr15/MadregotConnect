@@ -33,8 +33,10 @@ export function WeekSummaryCard({ card }: { card: WeekCard }) {
           {bars.map((h, i) => (
             <li key={i} className="flex flex-1 flex-col items-center gap-1">
               <span className={cn('w-full rounded-md', h > 0 ? 'bg-brand' : 'bg-page')} style={{ height: `${Math.max(h * 56, 4)}px` }}
-                title={`${kmLabel(card.dayKm[i] ?? 0)} ${t('km')}`} />
+                title={`${kmLabel(card.dayKm[i] ?? 0)} ${t('km')}`} aria-hidden />
               <small className="text-[11px] text-ink-400">{t(`dow.${(i + 1) % 7}`)}</small>
+              {/* The bar's km lived only in a hover title: a screen reader heard the day letters alone (task 262). */}
+              <span className="sr-only">{`${kmLabel(card.dayKm[i] ?? 0)} ${t('km')}`}</span>
             </li>
           ))}
         </ol>
