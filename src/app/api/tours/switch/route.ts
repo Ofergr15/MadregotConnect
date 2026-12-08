@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireSession, authError } from '@/lib/auth-session';
 import { COACH_TOUR_KEY, isCoachTourOn, mayToggleCoachTour } from '@/lib/tour/switch';
+import { readJsonObject } from '@/lib/api/parse-body';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,7 +20,7 @@ export async function PUT(request: Request) {
   const auth = await requireSession(request);
   if (!auth.ok) return authError(auth);
   if (!mayToggleCoachTour(auth.user)) return NextResponse.json({ error: 'admin only' }, { status: 403 });
-  const body = (await request.json().catch(() => ({}))) as { on?: unknown };
+  const body = (await readJsonObject(request)) as { on?: unknown };
   if (typeof body.on !== 'boolean') return NextResponse.json({ error: 'on must be a boolean' }, { status: 400 });
   const db = createServerClient();
   const { error } = await db.from('app_settings').upsert({ key: COACH_TOUR_KEY, value: body.on ? 'on' : 'off' }, { onConflict: 'key' });

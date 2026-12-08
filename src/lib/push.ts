@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto';
 import { OUTBOUND_TIMEOUT_MS } from '@/lib/http/timeout';
+import { logRetry, withRetry } from '@/lib/http/retry';
 import { readCutoff, isMissingColumn } from '@/lib/notifications/seen';
 import { isTestAccount } from '@/lib/athletes/test-accounts';
 import * as webpush from 'web-push';   // 4.x is ESM with named exports only (no default)
@@ -257,7 +258,7 @@ export function matchesAudience(
  * Stream wins the tie for a reason: it knows when the message was actually READ, on
  * whichever device read it, and this table only knows when it was sent.
  */
-export const STREAM_OWNED_KINDS: readonly string[] = ['academy_message', 'academy_feedback', 'group_chat_message'];
+export const STREAM_OWNED_KINDS: readonly string[] = ['academy_message', 'academy_feedback', 'group_chat_message', 'group_chat_mention'];
 
 /**
  * Does this row count toward the app-icon badge for this athlete? Four rules,
@@ -692,11 +693,13 @@ export async function sendPushDetailed(
         return;
       }
       try {
-        await webpush.sendNotification(
+        // Retried only when the push service certainly didn't take it (refused, 429, 503) —
+        // a timeout may already be on the phone (lib/http/retry.ts).
+        await withRetry('webpush', () => webpush.sendNotification(
           { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
           body,
           { timeout: OUTBOUND_TIMEOUT_MS.webpush },
-        );
+        ), { idempotent: false, onRetry: logRetry });
         sent++;
         byAthlete[s.athlete_id] = (byAthlete[s.athlete_id] || 0) + 1;
         note([s], true, null);

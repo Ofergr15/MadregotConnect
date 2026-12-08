@@ -240,7 +240,8 @@ export function groupRunCard(p: {
     return {
       athleteId: r.athleteId, name: p.people.get(r.athleteId)?.name || '', avatarUrl: p.people.get(r.athleteId)?.avatarUrl ?? null,
       activityId: r.activityId, km: Math.round(r.distanceM / 100) / 10,
-      pace: r.paceHidden || !sec ? null : `${Math.floor(sec / 60)}:${String(Math.round(sec % 60) % 60).padStart(2, '0')}`,
+      // Whole seconds first, then split: `Math.round(sec % 60) % 60` turned 299.6 s/km into "4:00", a minute fast.
+      pace: r.paceHidden || !sec ? null : `${Math.floor(Math.round(sec) / 60)}:${String(Math.round(sec) % 60).padStart(2, '0')}`,
       isMe: r.athleteId === p.viewerId,
     };
   }).sort((a, b) => Number(a.isMe) - Number(b.isMe) || b.km - a.km);
