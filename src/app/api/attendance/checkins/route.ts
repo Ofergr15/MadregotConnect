@@ -1,0 +1,47 @@
+import { NextResponse } from 'next/server';
+import { createServerClient } from '@/lib/supabase/server';
+import { requireStaffCaller } from '@/lib/auth/self-or-staff';
+import { isMissingTable } from '@/lib/supabase/schema-drift';
+import { israelToday } from '@/lib/utils';
+import { isIsoDate, mergeDay, presenceKeyOf, type CheckinIn, type PresenceIn } from '@/lib/attendance/checkin';
+
+export const dynamic = 'force-dynamic';
+
+/**
+ * GET /api/attendance/checkins?date=YYYY-MM-DD (default today, Israel) — staff only.
+ *
+ * Who checked themselves in (practice_checkins, 352) beside what the coach marked
+ * (practice_presence, 197) for that day, one row per athlete, unconfirmed check-ins first.
+ * Marking stays on PUT /api/attendance/presence. Read-only. Each table degrades on its own.
+ */
+export async function GET(request: Request) {
+  const { denied } = await requireStaffCaller(request);
+  if (denied) return denied;
+  const asked = new URL(request.url).searchParams.get('date');
+  if (asked != null && !isIsoDate(asked)) return NextResponse.json({ error: 'date must be YYYY-MM-DD', code: 'bad_request' }, { status: 400 });
+  const date = asked ?? israelToday();
+  const { weekStart, day } = presenceKeyOf(date);
+  const db = createServerClient();
+  const [c, p] = await Promise.all([
+    db.from('practice_checkins').select('athlete_id, group_id, checked_in_at').eq('session_date', date).limit(1000),
+    db.from('practice_presence').select('athlete_id, present, group_label, marked_at').eq('week_start', weekStart).eq('day', day).limit(1000),
+  ]);
+  if ((c.error && !isMissingTable(c.error)) || (p.error && !isMissingTable(p.error))) {
+    return NextResponse.json({ error: 'Failed to load check-ins', code: 'internal' }, { status: 500 });
+  }
+  const checkins = (c.error ? [] : c.data || []) as CheckinIn[];
+  const presence = (p.error ? [] : p.data || []) as PresenceIn[];
+  const ids = [...new Set([...checkins, ...presence].map((r) => r.athlete_id))];
+  const names = new Map<string, string>();
+  if (ids.length) {
+    const { data } = await db.from('athletes').select('id, name').in('id', ids);
+    for (const a of (data || []) as Array<{ id: string; name: string | null }>) names.set(a.id, a.name || '');
+  }
+  const rows = mergeDay(checkins, presence, names);
+  return NextResponse.json({
+    date, weekStart, day, rows,
+    checkedIn: checkins.length,
+    needsConfirm: rows.filter((r) => r.needsConfirm).length,
+    ...(c.error ? { migrationPending: true } : {}),
+  });
+}
