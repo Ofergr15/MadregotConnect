@@ -103,8 +103,9 @@ export async function POST(request: Request) {
 async function openPackThread(caller: VerifiedCaller, packId: string) {
   if (!packId) return NextResponse.json({ error: 'packId required' }, { status: 400 });
   const supabase = createServerClient();
-  const members = await packThreadMembers(supabase, packId);
-  if (!members) return NextResponse.json({ error: 'not found' }, { status: 404 });
+  const roster = await packThreadMembers(supabase, packId);
+  if (!roster) return NextResponse.json({ error: 'not found' }, { status: 404 });
+  const members = roster.ids;
   if (!caller.isSuperUser && !(caller.athleteId && members.includes(caller.athleteId))) {
     return NextResponse.json({ error: 'forbidden' }, { status: 403 });
   }

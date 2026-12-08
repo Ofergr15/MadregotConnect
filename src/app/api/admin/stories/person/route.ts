@@ -7,6 +7,7 @@ import { birthdayYearCopy } from '@/lib/notifications/copy';
 import { STORY_FEATURES, readStorySettings, type StoryFeature } from '@/lib/stories/gate';
 import { publishBirthdayPosts } from '@/lib/feed/birthday-publish';
 import { effectiveFor, quickAction, readInstance, resetOverrides, validateOverrides, writeOverrides, type Overrides, type StoryInstance } from '@/lib/stories/instances';
+import { isCalendarDate } from '@/lib/calendar-date';
 
 export const dynamic = 'force-dynamic';
 
@@ -27,7 +28,7 @@ function readKey(sp: URLSearchParams | Record<string, unknown>) {
   const athleteId = get('athleteId');
   const feature = get('feature') as StoryFeature | null;
   const period = get('period');
-  if (!athleteId || !feature || !STORY_FEATURES.includes(feature) || !/^\d{4}-\d{2}-\d{2}$/.test(period || '')) return null;
+  if (!athleteId || !feature || !STORY_FEATURES.includes(feature) || !isCalendarDate(period || '')) return null;
   return { athleteId, feature, period: period! };
 }
 

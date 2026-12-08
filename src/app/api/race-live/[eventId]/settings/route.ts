@@ -14,12 +14,12 @@ export const dynamic = 'force-dynamic';
  */
 const COLS = 'poll_from, poll_to, race_start_at';
 const isMissingColumn = (e: { code?: string } | null) => e?.code === '42703' || e?.code === 'PGRST204';
-const notApplied = () => NextResponse.json({ error: 'migration 320 not applied (race_live_config.race_start_at)' }, { status: 503 });
+const notApplied = () => NextResponse.json({ error: 'migration 320 not applied (race_live_config.race_start_at)', code: 'unavailable' }, { status: 503 });
 
 async function gate(request: NextRequest) {
   const { denied, caller } = await resolveVerifiedCaller(request);
   if (denied) return denied;
-  if (!caller.isSuperUser && caller.role !== 'admin') return NextResponse.json({ error: 'Admin only' }, { status: 403 });
+  if (!caller.isSuperUser && caller.role !== 'admin') return NextResponse.json({ error: 'Admin only', code: 'forbidden' }, { status: 403 });
   return null;
 }
 
@@ -43,7 +43,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   if (no) return no;
   const { data, error } = await createServerClient().from('race_live_config').select(COLS).eq('event_id', eventId).maybeSingle();
   if (isMissingColumn(error)) return notApplied();
-  if (error) return NextResponse.json({ error: 'read failed' }, { status: 500 });
+  if (error) return NextResponse.json({ error: 'read failed', code: 'internal' }, { status: 500 });
   return NextResponse.json(view(toSettings(data)));
 }
 
@@ -53,7 +53,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   if (no) return no;
   const parsed = parseSettingsBody(await request.json().catch(() => null));
   if ('error' in parsed) return NextResponse.json(parsed, { status: 400 });
-  if (!Object.keys(parsed.patch).length) return NextResponse.json({ error: 'nothing to set' }, { status: 400 });
+  if (!Object.keys(parsed.patch).length) return NextResponse.json({ error: 'nothing to set', code: 'bad_request' }, { status: 400 });
 
   const db = createServerClient();
   const [{ data: event }, { data: cur, error: curErr }] = await Promise.all([
@@ -61,8 +61,8 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     db.from('race_live_config').select(COLS).eq('event_id', eventId).maybeSingle(),
   ]);
   if (isMissingColumn(curErr)) return notApplied();
-  if (curErr) return NextResponse.json({ error: 'read failed' }, { status: 500 });
-  if (!event) return NextResponse.json({ error: 'event not found' }, { status: 404 });
+  if (curErr) return NextResponse.json({ error: 'read failed', code: 'internal' }, { status: 500 });
+  if (!event) return NextResponse.json({ error: 'event not found', code: 'not_found' }, { status: 404 });
 
   const merged: RaceSettings = { ...toSettings(cur), ...parsed.patch };
   const invalid = validateRaceSettings(merged, (event as { date?: string | null }).date ?? null);
@@ -73,6 +73,6 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     updated_at: new Date().toISOString(),
   }, { onConflict: 'event_id' });
   if (isMissingColumn(error)) return notApplied();
-  if (error) return NextResponse.json({ error: 'save failed' }, { status: 500 });
+  if (error) return NextResponse.json({ error: 'save failed', code: 'internal' }, { status: 500 });
   return NextResponse.json({ ok: true, ...view(merged) });
 }

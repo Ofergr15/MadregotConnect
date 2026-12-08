@@ -148,7 +148,7 @@ export function LinkAthleteSheet({
         ) : loadFailed ? (
           <p className="flex items-center gap-1.5 rounded-card bg-page px-3.5 py-3 text-xs text-accent-red-ink" dir="auto">
             <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-            רשימת הספורטאים לא נטענה. נסה לסגור ולפתוח שוב.
+            רשימת הספורטאים לא נטענה. נסו לסגור ולפתוח שוב.
           </p>
         ) : (
           <>

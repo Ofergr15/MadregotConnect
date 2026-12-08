@@ -85,6 +85,9 @@ export function isWithinSyncWindow(hour: number): boolean {
  * Per-athlete, not the broadcast path, because the broadcast path syncs every
  * `data_source='strava'` athlete in one call and there is no way to ration it.
  */
+/** What one pass of the tick reports: its result, the error it threw, or null (skipped / nothing to do). */
+type Pass<F extends (...args: never[]) => Promise<unknown>> = Awaited<ReturnType<F>> | { error: string; synced?: undefined } | null;
+
 async function pollStravaOnlyAthletes() {
   const supabase = createServerClient();
   const { data, error } = await supabase
@@ -173,14 +176,15 @@ async function runSync(request: Request) {
   const deadline = Date.now() + TICK_DEADLINE_MS;
   const left = () => deadline - Date.now();
 
-  let stravaPoll: any = null;
+  let stravaPoll: Pass<typeof pollStravaOnlyAthletes> = null;
   try {
     stravaPoll = await pollStravaOnlyAthletes();
   } catch (e: any) {
     stravaPoll = { error: String(e?.message || e) };
   }
 
-  let garmin: any;
+  // The sync answers with its JSON body; only `synced` is read here, the rest is logged.
+  let garmin: { synced?: number; error?: string; [key: string]: unknown };
   try {
     garmin = await garminSync(budgetBody(Math.max(30_000, left() - AFTER_GARMIN_RESERVE_MS))).then((r) => r.json());
   } catch (e: any) {
@@ -192,7 +196,7 @@ async function runSync(request: Request) {
   // Straight after the sync it summarises: cheap, and what the leaderboard reads.
   // It used to come last, behind three backlog passes, so a tick that ran out of
   // time lost it first.
-  let snapshot: any = null;
+  let snapshot: Pass<typeof snapshotWeeklyKm> = null;
   try {
     snapshot = await snapshotWeeklyKm(1);
   } catch (e: any) {
@@ -203,7 +207,7 @@ async function runSync(request: Request) {
   // changed on Strava). Here, ahead of the history passes: last in line it never ran —
   // they spend the tick and the bonus budget was always gone. A few HEADs, once a day.
   // See lib/strava/avatar-refresh.
-  let stravaAvatars: any = null;
+  let stravaAvatars: Pass<typeof refreshStaleStravaAvatars> = null;
   try {
     stravaAvatars = await refreshStaleStravaAvatars(createServerClient());
   } catch (e: any) {
@@ -218,7 +222,7 @@ async function runSync(request: Request) {
   // Never let the Strava repair break the Garmin sync — it is a bonus pass over
   // history, and a Strava outage or a revoked token must not cost the club its
   // scheduled Garmin sync.
-  let stravaRoutes: any = null;
+  let stravaRoutes: Pass<typeof backfillStravaRoutes> = null;
   if (left() < BONUS_MIN_MS) bonusSkipped.push('stravaRoutes');
   else try {
     const result = await backfillStravaRoutes(createServerClient());
@@ -234,7 +238,7 @@ async function runSync(request: Request) {
   // the whole backlog — ~170 rows drained over about five hours of the window,
   // then silent. Isolated for the same reason: a bonus pass over history must not
   // cost the club its Garmin sync.
-  let stravaLaps: any = null;
+  let stravaLaps: Pass<typeof backfillStravaLaps> = null;
   if (left() < BONUS_MIN_MS) bonusSkipped.push('stravaLaps');
   else try {
     const result = await backfillStravaLaps(createServerClient());
@@ -256,7 +260,7 @@ async function runSync(request: Request) {
   // Last of the bonus passes, and isolated like them: it shares the club's single
   // Garmin credential with the sync above, and repairing months-old history must
   // never cost today's run its sync.
-  let garminHistory: any = null;
+  let garminHistory: Pass<typeof runScheduledHistoryBackfill> = null;
   if (left() < BONUS_MIN_MS) bonusSkipped.push('garminHistory');
   else try {
     garminHistory = await runScheduledHistoryBackfill(createServerClient());
