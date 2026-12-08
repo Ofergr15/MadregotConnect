@@ -36,16 +36,17 @@ const ChatBody = z.looseObject({
 async function gate(caller: VerifiedCaller, groupId: string) {
   if (!groupId) return { error: NextResponse.json({ error: 'groupId required' }, { status: 400 }) };
   const db = createServerClient();
-  const members = await groupChatMembers(db, groupId);
-  if (!members) return { error: NextResponse.json({ error: 'not found' }, { status: 404 }) };
-  if (!mayEnter(caller, members)) return { error: NextResponse.json({ error: 'forbidden' }, { status: 403 }) };
+  const roster = await groupChatMembers(db, groupId);
+  if (!roster) return { error: NextResponse.json({ error: 'not found' }, { status: 404 }) };
+  if (!mayEnter(caller, roster.ids)) return { error: NextResponse.json({ error: 'forbidden' }, { status: 403 }) };
   // Task 220: who left the chat is out of the room (and never re-added to Stream below);
   // who muted it stays in, but is skipped by the push. One read of group_chat_mutes; fails open.
-  const { muted, left } = await chatExclusions(db, groupId, members);
+  const { muted, left } = await chatExclusions(db, groupId, roster.ids);
   if (caller.athleteId && left.has(caller.athleteId)) {
-    return { error: NextResponse.json({ error: 'left this chat', left: true }, { status: 403 }) };
+    return { error: NextResponse.json({ error: 'left this chat', left: true, code: 'forbidden' }, { status: 403 }) };
   }
-  return { db, members: members.filter((id) => !left.has(id)), muted };
+  const room = roster.ids.filter((id) => !left.has(id));
+  return { db, roster: { ...roster, ids: room }, members: room, muted };
 }
 
 /** The message, only if it belongs to this group's channel (an id from another chat is a 404 here). */
@@ -74,17 +75,17 @@ export async function POST(request: Request) {
     if (!text) return NextResponse.json({ error: 'text empty or too long' }, { status: 400 });
     const g = await gate(caller, groupId);
     if (g.error) return g.error;
-    const { db, members, muted } = g;
+    const { db, roster, members, muted } = g;
 
     const stream = getStreamServerClient();
-    const { channel } = await ensureGroupChannel(stream, db, groupId, members, caller.athleteId);
+    const { channel } = await ensureGroupChannel(stream, db, groupId, roster, caller.athleteId);
     const id = cleanClientId(body?.id);
     const quoted = cleanClientId(body?.quotedMessageId);
     // The server client bypasses Stream's permissions, so a quote from another channel (a private
     // academy thread, a pain report) would be copied into the group. Only this chat's messages.
     if (body?.quotedMessageId != null && body.quotedMessageId !== '') {
       if (!quoted || !(await messageIn(groupId, quoted)).message) {
-        return NextResponse.json({ error: 'quoted message not in this chat' }, { status: 400 });
+        return NextResponse.json({ error: 'quoted message not in this chat', code: 'bad_request' }, { status: 400 });
       }
     }
     let sentId: string | null = id;
@@ -158,7 +159,7 @@ export async function PATCH(request: Request) {
     const { stream, message } = await messageIn(groupId, messageId);
     if (!message) return NextResponse.json({ error: 'not found' }, { status: 404 });
     if (!mayEdit(caller, message.user?.id)) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
-    if (message.type === 'deleted' || message.deleted_at) return NextResponse.json({ error: 'message deleted' }, { status: 409 });
+    if (message.type === 'deleted' || message.deleted_at) return NextResponse.json({ error: 'message deleted', code: 'conflict' }, { status: 409 });
     // Partial: set text only. A full updateMessage({id,text}) wipes the quote and the attachments.
     await stream.partialUpdateMessage(messageId, { set: { text } }, caller.athleteId!);
     return NextResponse.json({ ok: true });

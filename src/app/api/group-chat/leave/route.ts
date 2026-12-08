@@ -17,12 +17,12 @@ export const dynamic = 'force-dynamic';
  */
 
 async function gate(caller: VerifiedCaller, groupId: string) {
-  if (!groupId) return { error: NextResponse.json({ error: 'groupId required' }, { status: 400 }) };
-  if (!caller.athleteId) return { error: NextResponse.json({ error: 'no athlete identity' }, { status: 403 }) };
+  if (!groupId) return { error: NextResponse.json({ error: 'groupId required', code: 'bad_request' }, { status: 400 }) };
+  if (!caller.athleteId) return { error: NextResponse.json({ error: 'no athlete identity', code: 'forbidden' }, { status: 403 }) };
   const db = createServerClient();
-  const members = await groupChatMembers(db, groupId);
-  if (!members) return { error: NextResponse.json({ error: 'not found' }, { status: 404 }) };
-  if (!mayEnter(caller, members)) return { error: NextResponse.json({ error: 'forbidden' }, { status: 403 }) };
+  const roster = await groupChatMembers(db, groupId);
+  if (!roster) return { error: NextResponse.json({ error: 'not found', code: 'not_found' }, { status: 404 }) };
+  if (!mayEnter(caller, roster.ids)) return { error: NextResponse.json({ error: 'forbidden', code: 'forbidden' }, { status: 403 }) };
   return { db, athleteId: caller.athleteId };
 }
 
