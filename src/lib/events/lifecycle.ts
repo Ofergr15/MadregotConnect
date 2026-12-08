@@ -12,6 +12,8 @@
  * server for a non-staff caller.
  */
 
+import { withCleanCheerSpots } from './cheer-spots';
+
 export const EVENT_STATUSES = ['draft', 'scheduled', 'published'] as const;
 export type EventStatus = (typeof EVENT_STATUSES)[number];
 
@@ -132,9 +134,14 @@ export function sanitiseRaceDayInfo(config: unknown): RaceDayInfo {
   };
 }
 
-/** A block's config as stored / sent: race_day_info is sanitised, every other kind passes through. */
-function blockConfig(kind: BlockKind, config: Record<string, unknown>): Record<string, unknown> {
-  return kind === 'race_day_info' ? { ...sanitiseRaceDayInfo(config) } : config;
+/**
+ * A block's config as stored / sent: an object (else {}); race_day_info is sanitised; a `route` block's `cheerSpots`
+ * cleaned (lib/events/cheer-spots.ts); every other kind passes through.
+ */
+function blockConfig(kind: BlockKind, input: unknown): Record<string, unknown> {
+  const config = input && typeof input === 'object' && !Array.isArray(input) ? (input as Record<string, unknown>) : {};
+  if (kind === 'race_day_info') return { ...sanitiseRaceDayInfo(config) };
+  return kind === 'route' ? withCleanCheerSpots(config) : config;
 }
 
 /**
@@ -154,10 +161,7 @@ export function normaliseBlocks(input: unknown): EventBlock[] | null {
       kind: b.kind,
       position: out.length,
       enabled: b.enabled !== false,
-      config: blockConfig(
-        b.kind,
-        b.config && typeof b.config === 'object' && !Array.isArray(b.config) ? (b.config as Record<string, unknown>) : {},
-      ),
+      config: blockConfig(b.kind, b.config),
     });
   }
   return out;
