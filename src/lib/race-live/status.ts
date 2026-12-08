@@ -16,6 +16,8 @@ import type { Split } from './core';
 import { viewerLine, type ViewerLine } from './viewer';
 
 export const ERROR_WINDOW_MS = 10 * 60 * 1000;
+/** The official results job backs off up to an hour, so its failure stays on screen longer. */
+export const OFFICIAL_ERROR_WINDOW_MS = 2 * 3600 * 1000;
 
 export interface StatusRunnerInput {
   athleteId: string;
@@ -32,6 +34,8 @@ export interface StatusInputs {
   nowMs: number;
   runners: StatusRunnerInput[];
   poller: { last_polled_at: string | null; last_error: string | null; fail_count: number | null } | null;
+  /** The official results job's state for this event (official-results-server.ts), when it has run. */
+  official?: { lastRoundAt: string | null; lastError: string | null; failCount: number } | null;
 }
 
 export interface StatusRunner {
@@ -42,7 +46,7 @@ export interface StatusRunner {
   line: ViewerLine;
 }
 
-export interface StatusError { at: string; source: 'poller' | 'livetrack'; athleteId: string | null; name: string | null; message: string }
+export interface StatusError { at: string; source: 'poller' | 'livetrack' | 'official'; athleteId: string | null; name: string | null; message: string }
 
 export interface RaceDayStatus {
   counts: { sharing: number; optedOut: number; notStarted: number; running: number; stale: number; finished: number; gpsFinished: number };
@@ -83,6 +87,13 @@ export function raceDayStatus(p: StatusInputs): RaceDayStatus {
   const c = p.poller;
   if (c && (c.fail_count ?? 0) > 0 && c.last_error && within(p.nowMs, c.last_polled_at)) {
     errors.push({ at: c.last_polled_at!, source: 'poller', athleteId: null, name: null, message: `${c.fail_count} in a row — ${c.last_error.slice(0, 160)}` });
+  }
+  const o = p.official;
+  const oAt = o?.lastRoundAt ? Date.parse(o.lastRoundAt) : NaN;
+  if (o && o.failCount > 0 && o.lastError && Number.isFinite(oAt) && p.nowMs - oAt <= OFFICIAL_ERROR_WINDOW_MS) {
+    // A refusal is not retried around: the staff type the chip times instead.
+    const refused = /refused|captcha/.test(o.lastError);
+    errors.push({ at: o.lastRoundAt!, source: 'official', athleteId: null, name: null, message: `${o.failCount} in a row — ${o.lastError.slice(0, 120)}${refused ? ' — results site refused, use manual chip entry' : ''}` });
   }
   for (const r of sharing) {
     if (r.livetrackState?.startsWith('error') && within(p.nowMs, r.livetrackPolledAt)) {

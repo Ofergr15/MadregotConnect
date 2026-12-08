@@ -24,7 +24,7 @@ const notifyAthlete = vi.fn();
 vi.mock('@/lib/push', () => ({ notifyAthlete: (...a: unknown[]) => notifyAthlete(...a) }));
 
 let members: string[] | null = ['me', 'other', 'coach'];
-vi.mock('@/lib/group-chat/server', async (o) => ({ ...(await o<object>()), groupChatMembers: async () => members }));
+vi.mock('@/lib/group-chat/server', async (o) => ({ ...(await o<object>()), groupChatMembers: async () => (members ? { ids: members, complete: true } : null) }));
 
 const audit: unknown[] = [];
 let auditError: { code?: string; message: string } | null = null;

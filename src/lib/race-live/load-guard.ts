@@ -31,8 +31,13 @@ export const MAX_BUILDS_PER_BUSY_WINDOW = 80;
 export const BUSY_WINDOW_MS = 10_000;
 /** The shared snapshot is rebuilt at most this often. */
 export const SHARED_TTL_MS = 15_000;
-/** A viewer's own board is reused (when limited or degraded) up to this age. */
-export const VIEWER_CACHE_MAX_MS = 2 * 60_000;
+/**
+ * A viewer's own board is reused (when limited or degraded) up to this age. 30 s, not 2 min (d0112,
+ * Valencia): the native app refreshes every 30 s and must not be handed a board two polls old.
+ * Adds no builds: past it a busy viewer falls to the shared single-flight snapshot (SHARED_TTL_MS),
+ * and a limited one to the shared snapshot or a 429 with Retry-After — never a build of their own.
+ */
+export const VIEWER_CACHE_MAX_MS = 30_000;
 /** A failing DB still gets an answer from a snapshot up to this old. */
 export const STALE_ON_ERROR_MAX_MS = 10 * 60_000;
 /** Positions are never served from a cached board older than this. */
@@ -87,6 +92,7 @@ export function createBoardGuard<T extends WithRunners>(opts: { now?: () => numb
   const viewerCache = new Map<string, Snapshot<T>>();
   const shared = new Map<string, Snapshot<T>>();
   const sharedBuilding = new Map<string, Promise<T>>();
+  const epochs = new Map<string, number>();
   let inflight = 0;
   let builds: number[] = [];
 
@@ -126,9 +132,11 @@ export function createBoardGuard<T extends WithRunners>(opts: { now?: () => numb
       p = build(buildShared).finally(() => sharedBuilding.delete(eventId));
       sharedBuilding.set(eventId, p);
     }
+    const epoch = epochs.get(eventId) ?? 0;
     const board = await p;
     const snap = { at: now(), board };
-    shared.set(eventId, snap);
+    // Forgotten while it was building (an opt-out landed): serve it to this caller, never keep it.
+    if ((epochs.get(eventId) ?? 0) === epoch) shared.set(eventId, snap);
     return snap;
   }
 
@@ -163,8 +171,19 @@ export function createBoardGuard<T extends WithRunners>(opts: { now?: () => numb
         return c ? served(c, 'error', t) : { kind: 'failed', error };
       }
     },
+    /**
+     * A runner just opted out (task 302): every board this instance holds for the event may still
+     * carry their name, so drop them all — the next request builds fresh. A shared build already in
+     * flight when this is called is not stored either (epoch check in sharedSnapshot).
+     */
+    forgetEvent(eventId: string) {
+      for (const k of [...viewerCache.keys()]) if (k.startsWith(`${eventId}:`)) viewerCache.delete(k);
+      shared.delete(eventId);
+      sharedBuilding.delete(eventId);
+      epochs.set(eventId, (epochs.get(eventId) ?? 0) + 1);
+    },
     reset() {
-      viewerLimit.reset(); viewerCache.clear(); shared.clear(); sharedBuilding.clear(); inflight = 0; builds = [];
+      viewerLimit.reset(); viewerCache.clear(); shared.clear(); sharedBuilding.clear(); epochs.clear(); inflight = 0; builds = [];
     },
   };
 }

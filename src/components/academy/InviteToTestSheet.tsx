@@ -134,7 +134,7 @@ export function InviteToTestSheet({
             weekday and this is the only place the offer appears as appointments. */}
         <p className="rounded-card bg-page px-2.5 py-2 text-[11px] leading-relaxed text-ink-700" dir="auto">
           {slots.length === 0
-            ? 'בחר יום אחד לפחות.'
+            ? 'יש לבחור יום אחד לפחות.'
             : `${protocolLabel(protocol)} · ${offerSummary(slots)}`}
         </p>
         <p className="px-1 text-[11px] leading-relaxed text-ink-400">{reminderPromise()}</p>
@@ -149,7 +149,7 @@ export function InviteToTestSheet({
           disabled={busy || slots.length === 0 || !target}
           className="min-h-[48px] w-full rounded-card bg-brand-600 text-sm font-bold text-white disabled:opacity-50"
         >
-          {busy ? 'שולח…' : reOffer ? 'שלח זמנים חדשים' : 'שלח הזמנה'}
+          {busy ? 'שולח…' : reOffer ? 'שליחת זמנים חדשים' : 'שליחת הזמנה'}
         </button>
       </div>
     </Sheet>

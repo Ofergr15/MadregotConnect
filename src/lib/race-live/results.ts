@@ -19,12 +19,27 @@
  * The pure part (pick + order) is below; the DB read is loadRaceResults().
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { cleanSplits, RACE_M, type Split } from './core';
+import { cleanSplits, RACE_M, type PointKey, type Split } from './core';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { activityLocalDateStr, addDaysToDateStr } from '@/lib/utils';
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
 
-type Db = SupabaseClient<any, any, any>;
+type Db = SupabaseClient;
+
+interface EntryRow { athlete_id: string | number; bib: string | null; goal_sec: number | null; live_opt_out: boolean | null }
+/** As read; cleanSplits() drops unknown points and non-finite times. */
+interface SplitRow { athlete_id: string | number; point: PointKey; elapsed_sec: number; source: string | null }
+interface PersonRow { id: string | number; name: string | null }
+interface ActivityRow {
+  id: string | number;
+  athlete_id: string | number;
+  start_time: string;
+  distance: number | string | null;
+  duration: number | string | null;
+  elapsed_duration?: number | string | null;
+  garmin_activity_id: number | string | null;
+  strava_activity_id: number | string | null;
+}
 
 export type LiveSource = 'manual' | 'feed' | 'livetrack' | 'replay';
 export type ResultSource = 'garmin' | 'strava' | LiveSource;
@@ -91,7 +106,7 @@ function activitySource(r: { garmin_activity_id?: unknown; strava_activity_id?: 
   return null;
 }
 
-async function readActivities(db: Db, ids: string[], date: string): Promise<any[]> {
+async function readActivities(db: Db, ids: string[], date: string): Promise<ActivityRow[]> {
   if (!ids.length) return [];
   // start_time is the runner's local wall clock; take a ±1 day net and match the day exactly below.
   const from = `${addDaysToDateStr(date, -1)}T00:00:00`;
@@ -100,10 +115,15 @@ async function readActivities(db: Db, ids: string[], date: string): Promise<any[
   const run = (c: string) => db.from('athlete_activities').select(c).in('athlete_id', ids).or(RUNS_ONLY_OR)
     .gte('start_time', from).lte('start_time', to).limit(1000);
   const first = await run(`${cols}, elapsed_duration`);
-  if (!first.error) return first.data || [];
+  if (!first.error) return (first.data || []) as unknown as ActivityRow[];
   // 166 not applied: moving time only.
-  if (isMissingColumn(first.error, 'elapsed_duration')) return (await run(cols)).data || [];
-  return [];
+  if (isMissingColumn(first.error, 'elapsed_duration')) {
+    const second = await run(cols);
+    if (!second.error) return (second.data || []) as unknown as ActivityRow[];
+    throw new Error(`race results: athlete_activities read failed: ${second.error.message}`);
+  }
+  // Q29-4: a failed read is not "no activity" — that silently drops every Garmin/Strava time.
+  throw new Error(`race results: athlete_activities read failed: ${first.error.message}`);
 }
 
 /**
@@ -111,29 +131,35 @@ async function readActivities(db: Db, ids: string[], date: string): Promise<any[
  * own row. `date` is the event's calendar date (events.date, YYYY-MM-DD).
  */
 export async function loadRaceResults(db: Db, eventId: string, viewerId: string | null): Promise<{ date: string | null; runners: RunnerResult[] }> {
-  const [{ data: ev }, { data: entries }, { data: splitRows }] = await Promise.all([
+  const [evRes, entriesRes, splitsRes] = await Promise.all([
     db.from('events').select('date').eq('id', eventId).maybeSingle(),
     db.from('race_entries').select('athlete_id, bib, goal_sec, live_opt_out').eq('event_id', eventId),
     db.from('race_splits').select('athlete_id, point, elapsed_sec, source').eq('event_id', eventId),
   ]);
+  const failed = [evRes, entriesRes, splitsRes].find((r) => r.error);
+  if (failed?.error) throw new Error(`race results read failed: ${failed.error.message}`);
+  const ev = evRes.data as { date: string | null } | null;
+  const entries = entriesRes.data as EntryRow[] | null;
+  const splitRows = splitsRes.data as SplitRow[] | null;
   const date: string | null = ev?.date ? String(ev.date).slice(0, 10) : null;
-  const visible = (entries || []).filter((e: any) => !e.live_opt_out || String(e.athlete_id) === viewerId);
-  const ids = visible.map((e: any) => String(e.athlete_id));
-  const [{ data: people }, acts] = await Promise.all([
-    ids.length ? db.from('athletes').select('id, name').in('id', ids) : Promise.resolve({ data: [] as any[] }),
-    date ? readActivities(db, ids, date) : Promise.resolve([] as any[]),
+  const visible = ((entries || []) as EntryRow[]).filter((e) => !e.live_opt_out || String(e.athlete_id) === viewerId);
+  const ids = visible.map((e) => String(e.athlete_id));
+  const [{ data: people, error: peopleErr }, acts] = await Promise.all([
+    ids.length ? db.from('athletes').select('id, name').in('id', ids) : Promise.resolve({ data: [] as PersonRow[], error: null }),
+    date ? readActivities(db, ids, date) : Promise.resolve([] as ActivityRow[]),
   ]);
-  const nameOf = new Map((people || []).map((p: any) => [String(p.id), String(p.name ?? '')]));
-  const runners = visible.map((e: any): RunnerResult => {
+  if (peopleErr) throw new Error(`race results: athletes read failed: ${peopleErr.message}`);
+  const nameOf = new Map(((people || []) as PersonRow[]).map((p) => [String(p.id), String(p.name ?? '')]));
+  const runners = visible.map((e): RunnerResult => {
     const id = String(e.athlete_id);
-    const mine = (splitRows || []).filter((r: any) => String(r.athlete_id) === id);
-    const splits = cleanSplits(mine.map((r: any) => ({ point: r.point, elapsedSec: r.elapsed_sec })));
-    const fin = mine.find((r: any) => r.point === 'finish' && Number(r.elapsed_sec) > 0);
+    const mine = ((splitRows || []) as SplitRow[]).filter((r) => String(r.athlete_id) === id);
+    const splits = cleanSplits(mine.map((r) => ({ point: r.point, elapsedSec: r.elapsed_sec })));
+    const fin = mine.find((r) => r.point === 'finish' && Number(r.elapsed_sec) > 0);
     const live = fin ? { sec: Math.round(Number(fin.elapsed_sec)), source: fin.source as LiveSource } : null;
     const cands: ActivityCandidate[] = acts
-      .filter((a: any) => String(a.athlete_id) === id && date && activityLocalDateStr(String(a.start_time)) === date)
-      .map((a: any) => ({ a, source: activitySource(a) }))
-      .filter((x): x is { a: any; source: 'garmin' | 'strava' } => !!x.source)
+      .filter((a) => String(a.athlete_id) === id && date && activityLocalDateStr(String(a.start_time)) === date)
+      .map((a) => ({ a, source: activitySource(a) }))
+      .filter((x): x is { a: ActivityRow; source: 'garmin' | 'strava' } => !!x.source)
       .map(({ a, source }) => ({
         id: String(a.id), source, distanceM: Number(a.distance) || 0, startTime: String(a.start_time),
         sec: Math.round(Number(a.elapsed_duration) > 0 ? Number(a.elapsed_duration) : Number(a.duration) || 0),
