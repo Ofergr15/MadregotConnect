@@ -21,480 +21,480 @@
 
 export const FEATURES = {
   /** Post-workout feedback prompts + pain reports (design/feedback-prototype). */
-  feedback_pain: { label: 'משוב ודיווח כאב', defaultEnabled: false },
+  feedback_pain: { label: 'משוב ודיווח כאב', description: 'שאלון קצר אחרי אימון ודיווח כאב שמגיע לצוות', defaultEnabled: false },
   /** שיאים tab: weekly board, champions, squad comparison (design/records-prototype). */
-  records_tab: { label: 'לשונית שיאים', defaultEnabled: false },
+  records_tab: { label: 'לשונית שיאים', description: 'לשונית שיאים: לוח שבועי, אלופים והשוואת דבוקות', defaultEnabled: false },
   /** A feed card ("🏆 שיא אישי חדש ב־5 ק״מ") when a sync breaks a PR — no time on it (lib/prs/new-record-alert.ts). */
-  personal_record_feed: { label: 'כרטיס שיא אישי בפיד', defaultEnabled: false },
+  personal_record_feed: { label: 'כרטיס שיא אישי בפיד', description: 'כרטיס בפיד כשסנכרון שובר שיא אישי, בלי הזמן עצמו', defaultEnabled: false },
   /** Native השבוע in the בריאות grammar: structure bar, squad switch, week chart (design/week-health). */
-  week_health: { label: 'השבוע — עיצוב בריאות', defaultEnabled: false },
+  week_health: { label: 'השבוע — עיצוב בריאות', description: 'מסך השבוע בעיצוב הבריאות: פס מבנה, החלפת דבוקה וגרף שבועי', defaultEnabled: false },
   /** Race-day live tracking + milestone pushes (lib/race-live, migration 196). */
-  race_live: { label: 'מעקב חי במרוץ', defaultEnabled: false },
+  race_live: { label: 'מעקב חי במרוץ', description: 'מעקב חי ביום מרוץ והתראות על נקודות ציון', defaultEnabled: false },
   /** Race day: the cron tick reads OUR runners' official chip times off the organizer's public results search and
    *  pushes the staff once per finisher (lib/race-live/official-results*.ts). Club scope only; off = no request is made. */
-  race_official_results: { label: 'תוצאות רשמיות מהמארגנים (מרוץ)', defaultEnabled: false },
+  race_official_results: { label: 'תוצאות רשמיות מהמארגנים (מרוץ)', description: 'ביום מרוץ: קריאת זמני הצ׳יפ הרשמיים של הרצים שלנו מאתר המארגנים והתראה לצוות על כל מסיים', defaultEnabled: false },
   /** Native ולנסיה v3: Mediterranean timeline, countdown ring, a colour per stop (design/b24/valencia-v3, direction B). */
-  valencia_v3: { label: 'ולנסיה — עיצוב חדש', defaultEnabled: false },
+  valencia_v3: { label: 'ולנסיה — עיצוב חדש', description: 'מסך ולנסיה החדש: ציר זמן, טבעת ספירה לאחור וצבע לכל תחנה', defaultEnabled: false },
   /** b24: a runner on the board shares their phone's location during the race (POST /api/race-live/{id}/position). */
-  race_live_phone: { label: 'שיתוף מיקום מהטלפון במרוץ', defaultEnabled: false },
+  race_live_phone: { label: 'שיתוף מיקום מהטלפון במרוץ', description: 'רץ ברשימת המרוץ משתף מיקום מהטלפון בזמן המרוץ', defaultEnabled: false },
   /** Native היסטוריית אימונים: every own run, paged, month/type/plan filters (ios Features/History). */
-  history: { label: 'היסטוריית אימונים', defaultEnabled: false },
+  history: { label: 'היסטוריית אימונים', description: 'כל הריצות שלי בדפים, עם סינון לפי חודש, סוג ותוכנית', defaultEnabled: false },
   /** Native app: staff get the coach shell (CoachTabView) instead of the runner tabs. iOS build 15+. */
-  native_coach: { label: 'מסכי מאמן באפליקציה', defaultEnabled: false },
+  native_coach: { label: 'מסכי מאמן באפליקציה', description: 'אנשי צוות מקבלים באפליקציה את מסכי המאמן במקום מסכי הרץ', defaultEnabled: false },
   // ── Native build 16: build-15 surfaces no Release user could reach (review-2026-11-20 gap audit).
   /** אירועים: the entry row on השבוע → events list / RSVP. */
-  events: { label: 'אירועים', defaultEnabled: false },
+  events: { label: 'אירועים', description: 'שורת אירועים במסך השבוע: רשימת אירועים ואישור הגעה', defaultEnabled: false },
   /** ריצות משותפות: the השבוע chip and the feed strip. */
-  run_together: { label: 'ריצות משותפות', defaultEnabled: false },
+  run_together: { label: 'ריצות משותפות', description: 'ריצות משותפות: שבב במסך השבוע ופס בפיד', defaultEnabled: false },
   /** "קובץ התוכנית" opens the list of every week's files (off: this week's files only). */
-  program_files: { label: 'רשימת קבצי התוכנית', defaultEnabled: false },
+  program_files: { label: 'רשימת קבצי התוכנית', description: 'קובץ התוכנית פותח את קבצי כל השבועות ולא רק של השבוע', defaultEnabled: false },
   /** Academy registration submitted from the app against the live club server. */
-  academy_register: { label: 'הרשמה לאקדמיה מהאפליקציה', defaultEnabled: false },
+  academy_register: { label: 'הרשמה לאקדמיה מהאפליקציה', description: 'שליחת הרשמה לאקדמיה ישירות מהאפליקציה', defaultEnabled: false },
   /** U21 personal coach: the entry on the registration screen + POST /api/u21/register (club scope, signed-out readable). */
-  u21_entry: { label: 'הרשמה ל-U21 (מאמן אישי)', defaultEnabled: false },
+  u21_entry: { label: 'הרשמה ל-U21 (מאמן אישי)', description: 'כניסה להרשמת U21 (מאמן אישי) במסך ההרשמה, גלוי גם בלי התחברות', defaultEnabled: false },
   /** b23 GW1: the redesigned signed-out gateway in the native app (Ofer approved v4.1, 24.11). Public: read signed out. */
-  gateway_v4: { label: 'מסך כניסה חדש (v4)', defaultEnabled: false },
+  gateway_v4: { label: 'מסך כניסה חדש (v4)', description: 'מסך הכניסה החדש לפני התחברות (v4)', defaultEnabled: false },
   /** Sign in with Apple on the native sign-in screen + POST /api/auth/apple (App Store 4.8, next to Strava sign-in).
    *  Public: read signed out. Off → the button is hidden and the route answers 404. Needs APPLE_BUNDLE_ID. */
-  apple_signin: { label: 'כניסה עם Apple (אפליקציה)', defaultEnabled: false },
+  apple_signin: { label: 'כניסה עם Apple (אפליקציה)', description: 'כפתור כניסה עם Apple במסך הכניסה באפליקציה והמסלול שמאחוריו בשרת', defaultEnabled: false },
   /** r17: the NATIVE gate for the Sign in with Apple button (a build-side switch: entitlement + App Store review), on top of
    *  `apple_signin`, which stays the server route's switch (POST /api/auth/apple answers 404 while it is off). The app
    *  shows the button only when BOTH are on, so the button never taps into a 404. Public: read signed out. */
-  native_apple_signin: { label: 'כפתור כניסה עם Apple (אפליקציה)', defaultEnabled: false },
+  native_apple_signin: { label: 'כפתור כניסה עם Apple (אפליקציה)', description: 'המתג של האפליקציה לכפתור Apple; הכפתור מופיע רק כששני המתגים דולקים', defaultEnabled: false },
   /** תגים card on Profile (read-only GET /api/athletes/badges). */
-  profile_badges: { label: 'כרטיס תגים בפרופיל', defaultEnabled: false },
+  profile_badges: { label: 'כרטיס תגים בפרופיל', description: 'כרטיס התגים בפרופיל, לקריאה בלבד', defaultEnabled: false },
   /** לוח המועדון: native club calendar (practices + events) with practice RSVP via POST /api/attendance. */
-  calendar: { label: 'לוח המועדון', defaultEnabled: false },
+  calendar: { label: 'לוח המועדון', description: 'לוח המועדון: אימונים ואירועים עם אישור הגעה לאימון', defaultEnabled: false },
   /** Training attendance for staff (native coach shell), from GET /api/attendance/real. */
-  native_mgmt_attendance: { label: 'נוכחות באימונים (אפליקציה)', defaultEnabled: false },
+  native_mgmt_attendance: { label: 'נוכחות באימונים (אפליקציה)', description: 'נוכחות באימונים לצוות במסכי המאמן', defaultEnabled: false },
   /** Native academy coach tab (trainees, plans, hub) in the coach shell. */
-  academy_coach: { label: 'לשונית מאמן אקדמיה (אפליקציה)', defaultEnabled: false },
+  academy_coach: { label: 'לשונית מאמן אקדמיה (אפליקציה)', description: 'לשונית מאמן האקדמיה: מתאמנים, תוכניות ומרכז', defaultEnabled: false },
   /** Native academy trainee home + coach chat send. */
-  academy_trainee: { label: 'בית מתאמן אקדמיה (אפליקציה)', defaultEnabled: false },
+  academy_trainee: { label: 'בית מתאמן אקדמיה (אפליקציה)', description: 'בית המתאמן באקדמיה ושליחת הודעה למאמן', defaultEnabled: false },
   // ── Native admin ops (coach shell).
-  native_mgmt_entry_queue: { label: 'תור כניסה (אפליקציה)', defaultEnabled: false },
-  native_mgmt_onboarding_funnel: { label: 'משפך הצטרפות (אפליקציה)', defaultEnabled: false },
+  native_mgmt_entry_queue: { label: 'תור כניסה (אפליקציה)', description: 'תור הכניסה למועדון במסכי הניהול', defaultEnabled: false },
+  native_mgmt_onboarding_funnel: { label: 'משפך הצטרפות (אפליקציה)', description: 'משפך ההצטרפות: איפה כל מצטרף נתקע', defaultEnabled: false },
   /** Includes the maintenance toggle (PUT /api/maintenance, canApprove): changes the app for everyone. */
-  native_mgmt_control_room: { label: 'חדר בקרה (אפליקציה)', defaultEnabled: false },
-  native_mgmt_push_health: { label: 'בריאות התראות (אפליקציה)', defaultEnabled: false },
-  native_mgmt_data_check: { label: 'בדיקת נתונים (אפליקציה)', defaultEnabled: false },
+  native_mgmt_control_room: { label: 'חדר בקרה (אפליקציה)', description: 'חדר הבקרה, כולל מתג התחזוקה שמשפיע על כולם', defaultEnabled: false },
+  native_mgmt_push_health: { label: 'בריאות התראות (אפליקציה)', description: 'בריאות ההתראות: מי רשום ומה נכשל', defaultEnabled: false },
+  native_mgmt_data_check: { label: 'בדיקת נתונים (אפליקציה)', description: 'בדיקת נתונים: ריצות חסרות וחיבורים שבורים', defaultEnabled: false },
   /** Staff numbers: מדרגות במספרים + נפח הצוות (club-numbers, coach/volume). */
-  native_mgmt_numbers: { label: 'מדרגות במספרים (אפליקציה)', defaultEnabled: false },
+  native_mgmt_numbers: { label: 'מדרגות במספרים (אפליקציה)', description: 'מדרגות במספרים ונפח הצוות', defaultEnabled: false },
   /** Native coach insights screen (staff). */
-  native_mgmt_coach_insights: { label: 'תובנות מאמן (אפליקציה)', defaultEnabled: false },
+  native_mgmt_coach_insights: { label: 'תובנות מאמן (אפליקציה)', description: 'מסך תובנות למאמן', defaultEnabled: false },
   /** Native plan history screen (staff). */
-  native_mgmt_plan_history: { label: 'היסטוריית תוכניות (אפליקציה)', defaultEnabled: false },
+  native_mgmt_plan_history: { label: 'היסטוריית תוכניות (אפליקציה)', description: 'היסטוריית התוכניות לצוות', defaultEnabled: false },
   /** Native new-record celebration sheet. */
-  new_record_sheet: { label: 'מסך שיא חדש (אפליקציה)', defaultEnabled: false },
+  new_record_sheet: { label: 'מסך שיא חדש (אפליקציה)', description: 'מסך חגיגה כשרץ שובר שיא', defaultEnabled: false },
   /** Native wellness strip on home. */
-  wellness_strip: { label: 'פס בריאות (אפליקציה)', defaultEnabled: false },
+  wellness_strip: { label: 'פס בריאות (אפליקציה)', description: 'פס הבריאות במסך הבית', defaultEnabled: false },
   /** Native weekly summary card on the week tab, Sunday 19:00 – Monday (b25, GET /api/week-story?mode=summary). */
   /** Shoes without their own limit get a default retire threshold (700 km) and its push (lib/shoes/mileage). */
-  shoe_retire_alert: { label: 'התראת החלפת נעל (ברירת מחדל 700 ק״מ)', defaultEnabled: false },
+  shoe_retire_alert: { label: 'התראת החלפת נעל (ברירת מחדל 700 ק״מ)', description: 'נעל בלי מגבלה משלה מקבלת סף החלפה של 700 ק״מ והתראה כשמגיעים אליו', defaultEnabled: false },
   /** Web home: "today + my group's pace" card is the first element on the page (task 50). */
-  web_week_today_first: { label: 'היום והקצב של הדבוקה בראש העמוד (אתר)', defaultEnabled: false },
+  web_week_today_first: { label: 'היום והקצב של הדבוקה בראש העמוד (אתר)', description: 'כרטיס היום והקצב של הדבוקה מופיע ראשון בעמוד הבית באתר', defaultEnabled: false },
   /** Web feed: one-row "quiet" activity card (stats beside a small map), matching the approved native density. */
-  web_feed_quiet: { label: 'פיד שקט באתר (כרטיס בשורה אחת)', defaultEnabled: false },
+  web_feed_quiet: { label: 'פיד שקט באתר (כרטיס בשורה אחת)', description: 'כרטיס פעילות בשורה אחת בפיד באתר: נתונים ליד מפה קטנה', defaultEnabled: false },
   /** Task 249: the @-autocomplete in the web group chat composer, over the room's members. Rendering tags as @Name is always on. */
-  chat_mentions: { label: 'תיוג @ בצ׳אט קבוצה באתר', defaultEnabled: false },
-  week_summary: { label: 'סיכום שבועי (אפליקציה)', defaultEnabled: false },
+  chat_mentions: { label: 'תיוג @ בצ׳אט קבוצה באתר', description: 'השלמה אוטומטית של @ לחברי החדר בכתיבת הודעה בצ׳אט הקבוצה באתר', defaultEnabled: false },
+  week_summary: { label: 'סיכום שבועי (אפליקציה)', description: 'כרטיס סיכום שבועי במסך השבוע, מראשון 19:00 עד שני', defaultEnabled: false },
   /** Native birthday year-in-review card. */
-  birthday_year_card: { label: 'כרטיס שנה ביום הולדת (אפליקציה)', defaultEnabled: false },
+  birthday_year_card: { label: 'כרטיס שנה ביום הולדת (אפליקציה)', description: 'כרטיס "השנה שלך" ביום ההולדת', defaultEnabled: false },
   /** Native Apple Health data-source row. */
-  apple_health: { label: 'Apple Health (אפליקציה)', defaultEnabled: false },
+  apple_health: { label: 'Apple Health (אפליקציה)', description: 'שורת Apple Health במקורות הנתונים', defaultEnabled: false },
   /** Native academy pack (trainee home, self-report, coach-thread send). */
-  academy_pack: { label: 'חבילת אקדמיה (אפליקציה)', defaultEnabled: false },
+  academy_pack: { label: 'חבילת אקדמיה (אפליקציה)', description: 'חבילת האקדמיה: בית מתאמן, דיווח עצמי ושיחה עם המאמן', defaultEnabled: false },
   /** Native academy coach–trainee chat SEND (POST /api/academy/threads/messages). */
-  academy_chat_send: { label: 'שליחה בצ׳אט אקדמיה (אפליקציה)', defaultEnabled: false },
+  academy_chat_send: { label: 'שליחה בצ׳אט אקדמיה (אפליקציה)', description: 'שליחת הודעות בצ׳אט מאמן-מתאמן באקדמיה', defaultEnabled: false },
   /** Native weekly moments: trainee week card + coach queue/compose/receipts + manager on-time board (academy doc p.2–3). */
-  academy_week_moments: { label: 'רגעי השבוע באקדמיה (אפליקציה)', defaultEnabled: false },
+  academy_week_moments: { label: 'רגעי השבוע באקדמיה (אפליקציה)', description: 'רגעי השבוע באקדמיה: כרטיס מתאמן, תור מאמן ולוח מנהל', defaultEnabled: false },
   /** Native notification preferences screen (own categories). */
-  notif_prefs: { label: 'העדפות התראות (אפליקציה)', defaultEnabled: false },
+  notif_prefs: { label: 'העדפות התראות (אפליקציה)', description: 'מסך העדפות ההתראות האישי', defaultEnabled: false },
   /** Native packs management (staff): group edit + move runners, PUT /api/athletes, /api/groups. */
-  native_mgmt_packs: { label: 'ניהול דבוקות (אפליקציה)', defaultEnabled: false },
+  native_mgmt_packs: { label: 'ניהול דבוקות (אפליקציה)', description: 'ניהול דבוקות: עריכת קבוצה והעברת רצים', defaultEnabled: false },
   /** Native watch connections (Garmin/Strava connect from the app, /api/me/data-sources/**). */
-  data_sources: { label: 'חיבור שעון באפליקציה', defaultEnabled: false },
+  data_sources: { label: 'חיבור שעון באפליקציה', description: 'חיבור Garmin ו-Strava מתוך האפליקציה', defaultEnabled: false },
   /** Native season program (read-only, member routes). */
-  season_program: { label: 'תוכנית העונה (אפליקציה)', defaultEnabled: false },
+  season_program: { label: 'תוכנית העונה (אפליקציה)', description: 'תוכנית העונה לקריאה', defaultEnabled: false },
   /** Native profile editing (own profile). */
-  profile_edit: { label: 'עריכת פרופיל (אפליקציה)', defaultEnabled: false },
+  profile_edit: { label: 'עריכת פרופיל (אפליקציה)', description: 'עריכת הפרופיל האישי באפליקציה', defaultEnabled: false },
   /** Native club updates: publish from the phone (club-updates routes, resolveVerifiedCaller). */
-  native_club_updates: { label: 'עדכוני מועדון (אפליקציה)', defaultEnabled: false },
+  native_club_updates: { label: 'עדכוני מועדון (אפליקציה)', description: 'פרסום עדכוני מועדון מהטלפון', defaultEnabled: false },
   /** Native day / quality session for coaches. */
-  native_mgmt_day_session: { label: 'אימון איכות ויום אימון (אפליקציה)', defaultEnabled: false },
+  native_mgmt_day_session: { label: 'אימון איכות ויום אימון (אפליקציה)', description: 'אימון איכות ויום אימון למאמנים', defaultEnabled: false },
   // ── Native management screens (coach shell, read-only), iOS native-mgmt-readonly.
-  native_mgmt_registrations: { label: 'אישורי הרשמה (אפליקציה)', defaultEnabled: false },
-  native_mgmt_groups: { label: 'קבוצות וחברים (אפליקציה)', defaultEnabled: false },
-  native_mgmt_roles: { label: 'תפקידים וניתוב התראות (אפליקציה)', defaultEnabled: false },
-  native_mgmt_scheduled: { label: 'התראות מתוזמנות (אפליקציה)', defaultEnabled: false },
+  native_mgmt_registrations: { label: 'אישורי הרשמה (אפליקציה)', description: 'אישורי הרשמה לקריאה במסכי הניהול', defaultEnabled: false },
+  native_mgmt_groups: { label: 'קבוצות וחברים (אפליקציה)', description: 'קבוצות וחברים לקריאה במסכי הניהול', defaultEnabled: false },
+  native_mgmt_roles: { label: 'תפקידים וניתוב התראות (אפליקציה)', description: 'תפקידים וניתוב התראות לקריאה', defaultEnabled: false },
+  native_mgmt_scheduled: { label: 'התראות מתוזמנות (אפליקציה)', description: 'רשימת ההתראות המתוזמנות', defaultEnabled: false },
   // Gates the native PlanEdit, which writes PUT /api/plans and bypasses weekly_plan_versions.
   // Keep OFF until PlanEdit moves onto /api/plan-builder/* (the single writer) or is removed.
-  native_mgmt_staff_week: { label: 'תוכנית שבוע לצוות (אפליקציה) — לא להפעיל עדיין', defaultEnabled: false },
+  native_mgmt_staff_week: { label: 'תוכנית שבוע לצוות (אפליקציה) — לא להפעיל עדיין', description: 'עריכת תוכנית שבוע מהאפליקציה. לא להפעיל: עוקף את היסטוריית הגרסאות', defaultEnabled: false },
   // ── iOS: screens that replace hand-offs to the PWA (native-no-pwa).
   /** עזרה ואודות: native bug report (POST /api/feedback) + What's New (GET /api/whats-new). */
-  native_help: { label: 'עזרה ומה חדש (אפליקציה)', defaultEnabled: false },
+  native_help: { label: 'עזרה ומה חדש (אפליקציה)', description: 'עזרה ואודות: דיווח באג ומה חדש, בלי מעבר לאתר', defaultEnabled: false },
   /** Viewer accounts see the club feed inside the app instead of a link to the website. */
-  native_viewer_feed: { label: 'פיד לחשבון צפייה (אפליקציה)', defaultEnabled: false },
+  native_viewer_feed: { label: 'פיד לחשבון צפייה (אפליקציה)', description: 'חשבון צפייה רואה את הפיד בתוך האפליקציה', defaultEnabled: false },
   // ── Native build 21.
   /** Coach-tools hub in the coach shell. */
-  native_mgmt_coach_tools: { label: 'כלי מאמן (אפליקציה)', defaultEnabled: false },
+  native_mgmt_coach_tools: { label: 'כלי מאמן (אפליקציה)', description: 'מרכז כלי המאמן', defaultEnabled: false },
   /** Athletes directory for staff. */
-  native_mgmt_athletes: { label: 'רשימת הרצים (אפליקציה)', defaultEnabled: false },
+  native_mgmt_athletes: { label: 'רשימת הרצים (אפליקציה)', description: 'רשימת הרצים לצוות', defaultEnabled: false },
   /** Photos gallery (read-only, Drive-sourced). */
-  native_photos: { label: 'גלריית תמונות (אפליקציה)', defaultEnabled: false },
+  native_photos: { label: 'גלריית תמונות (אפליקציה)', description: 'גלריית התמונות מ-Drive, לקריאה', defaultEnabled: false },
   /** Native cache-first paint: main tabs show the saved copy instantly, refresh in the background. */
-  perf_cache_first: { label: 'פתיחה מיידית מהעותק השמור (אפליקציה)', defaultEnabled: false },
+  perf_cache_first: { label: 'פתיחה מיידית מהעותק השמור (אפליקציה)', description: 'הלשוניות נפתחות מיד מהעותק השמור ומתעדכנות ברקע', defaultEnabled: false },
   /** Native opts in to the lighter server shapes (#72): group on athletes/me, activities?shape=list. */
-  perf_server_shapes: { label: 'נתונים קלים יותר מהשרת (אפליקציה)', defaultEnabled: false },
+  perf_server_shapes: { label: 'נתונים קלים יותר מהשרת (אפליקציה)', description: 'בקשת נתונים קלים יותר מהשרת', defaultEnabled: false },
   // build 21 — every key the native app reads; all off until someone turns them on.
-  club_tab: { label: 'לשונית מועדון (אפליקציה)', defaultEnabled: false },
-  native_benefits: { label: 'הטבות (אפליקציה)', defaultEnabled: false },
-  native_club_stories: { label: 'סטוריז מועדון (אפליקציה)', defaultEnabled: false },
-  native_core_perks: { label: 'הטבות ליבה (אפליקציה)', defaultEnabled: false },
-  native_mgmt_access: { label: 'ניהול גישה (אפליקציה)', defaultEnabled: false },
-  native_mgmt_birthdays: { label: 'ימי הולדת (אפליקציה)', defaultEnabled: false },
+  club_tab: { label: 'לשונית מועדון (אפליקציה)', description: 'לשונית המועדון', defaultEnabled: false },
+  native_benefits: { label: 'הטבות (אפליקציה)', description: 'מסך ההטבות', defaultEnabled: false },
+  native_club_stories: { label: 'סטוריז מועדון (אפליקציה)', description: 'סטוריז של המועדון', defaultEnabled: false },
+  native_core_perks: { label: 'הטבות ליבה (אפליקציה)', description: 'הטבות לרצי הליבה', defaultEnabled: false },
+  native_mgmt_access: { label: 'ניהול גישה (אפליקציה)', description: 'ניהול הגישה לאפליקציה', defaultEnabled: false },
+  native_mgmt_birthdays: { label: 'ימי הולדת (אפליקציה)', description: 'ימי ההולדת הקרובים לצוות', defaultEnabled: false },
   // כספים (b22, native Features/Finance): manager-only finance screen — GET /api/admin/finance, POST /api/admin/finance/remind.
-  native_mgmt_finance: { label: 'כספים (אפליקציה)', defaultEnabled: false },
-  native_mgmt_content: { label: 'ניהול תוכן (אפליקציה)', defaultEnabled: false },
-  native_mgmt_pack_moves: { label: 'העברות בין דבוקות (אפליקציה)', defaultEnabled: false },
-  native_mgmt_pain: { label: 'דיווחי כאב (אפליקציה)', defaultEnabled: false },
-  native_mgmt_people: { label: 'אנשים (אפליקציה)', defaultEnabled: false },
-  native_mgmt_plan_builder: { label: 'בונה תוכניות (אפליקציה)', defaultEnabled: false },
-  native_mgmt_review: { label: 'סקירה (אפליקציה)', defaultEnabled: false },
-  native_mgmt_signup_tests: { label: 'מבחני הרשמה (אפליקציה)', defaultEnabled: false },
-  native_mgmt_team_volume: { label: 'נפח קבוצתי (אפליקציה)', defaultEnabled: false },
-  native_mgmt_training: { label: 'ניהול אימונים (אפליקציה)', defaultEnabled: false },
-  native_practice: { label: 'אימונים (אפליקציה)', defaultEnabled: false },
-  native_run_share: { label: 'שיתוף ריצה (אפליקציה)', defaultEnabled: false },
-  native_store: { label: 'חנות (אפליקציה)', defaultEnabled: false },
-  native_surveys: { label: 'סקרים (אפליקציה)', defaultEnabled: false },
-  perf_get_memo: { label: 'זיכרון בקשות (אפליקציה)', defaultEnabled: false },
-  profile_trend: { label: 'מגמה בפרופיל (אפליקציה)', defaultEnabled: false },
-  run_chat: { label: 'צ׳אט ריצה (אפליקציה)', defaultEnabled: false },
-  search: { label: 'חיפוש (אפליקציה)', defaultEnabled: false },
-  teammate_full: { label: 'פרופיל חבר מלא (אפליקציה)', defaultEnabled: false },
-  native_mgmt_pack_stories: { label: 'סטוריז דבוקה (אפליקציה)', defaultEnabled: false },
+  native_mgmt_finance: { label: 'כספים (אפליקציה)', description: 'מסך הכספים למנהל, כולל שליחת תזכורת תשלום', defaultEnabled: false },
+  native_mgmt_content: { label: 'ניהול תוכן (אפליקציה)', description: 'ניהול תוכן', defaultEnabled: false },
+  native_mgmt_pack_moves: { label: 'העברות בין דבוקות (אפליקציה)', description: 'בקשות העברה בין דבוקות', defaultEnabled: false },
+  native_mgmt_pain: { label: 'דיווחי כאב (אפליקציה)', description: 'דיווחי הכאב לצוות', defaultEnabled: false },
+  native_mgmt_people: { label: 'אנשים (אפליקציה)', description: 'מסך האנשים', defaultEnabled: false },
+  native_mgmt_plan_builder: { label: 'בונה תוכניות (אפליקציה)', description: 'בונה התוכניות', defaultEnabled: false },
+  native_mgmt_review: { label: 'סקירה (אפליקציה)', description: 'מסך הסקירה לצוות', defaultEnabled: false },
+  native_mgmt_signup_tests: { label: 'מבחני הרשמה (אפליקציה)', description: 'מבחני ההרשמה', defaultEnabled: false },
+  native_mgmt_team_volume: { label: 'נפח קבוצתי (אפליקציה)', description: 'נפח הריצה של כל דבוקה', defaultEnabled: false },
+  native_mgmt_training: { label: 'ניהול אימונים (אפליקציה)', description: 'ניהול האימונים', defaultEnabled: false },
+  native_practice: { label: 'אימונים (אפליקציה)', description: 'מסך האימונים', defaultEnabled: false },
+  native_run_share: { label: 'שיתוף ריצה (אפליקציה)', description: 'שיתוף ריצה כתמונה', defaultEnabled: false },
+  native_store: { label: 'חנות (אפליקציה)', description: 'החנות', defaultEnabled: false },
+  native_surveys: { label: 'סקרים (אפליקציה)', description: 'הסקרים', defaultEnabled: false },
+  perf_get_memo: { label: 'זיכרון בקשות (אפליקציה)', description: 'זיכרון בקשות קצר כדי לא לשאול את השרת פעמיים', defaultEnabled: false },
+  profile_trend: { label: 'מגמה בפרופיל (אפליקציה)', description: 'גרף מגמה בפרופיל', defaultEnabled: false },
+  run_chat: { label: 'צ׳אט ריצה (אפליקציה)', description: 'צ׳אט על ריצה', defaultEnabled: false },
+  search: { label: 'חיפוש (אפליקציה)', description: 'חיפוש באפליקציה', defaultEnabled: false },
+  teammate_full: { label: 'פרופיל חבר מלא (אפליקציה)', description: 'פרופיל מלא של חבר למועדון', defaultEnabled: false },
+  native_mgmt_pack_stories: { label: 'סטוריז דבוקה (אפליקציה)', description: 'סטוריז של דבוקה לצוות', defaultEnabled: false },
   /** b24 U21A: native הרשמות U21 (read-only GET /api/u21/registrations, super user or admin). Held: off until enabled. */
-  native_mgmt_u21_admin: { label: 'הרשמות U21 (אפליקציה)', defaultEnabled: false },
+  native_mgmt_u21_admin: { label: 'הרשמות U21 (אפליקציה)', description: 'רשימת הרשמות U21, למנהל בלבד', defaultEnabled: false },
   /** b24 REH: native חזרה לפני שחרור (super user only; reads GET /api/whats-new, writes nothing). */
-  native_mgmt_release_rehearsal: { label: 'חזרה לפני שחרור (אפליקציה)', defaultEnabled: false },
-  native_review: { label: 'סקירה (אפליקציה, מתאמן)', defaultEnabled: false },
+  native_mgmt_release_rehearsal: { label: 'חזרה לפני שחרור (אפליקציה)', description: 'חזרה לפני שחרור גרסה, למנהל-על בלבד', defaultEnabled: false },
+  native_review: { label: 'סקירה (אפליקציה, מתאמן)', description: 'מסך הסקירה למתאמן', defaultEnabled: false },
   /** "שלח שוב לשעון": a runner re-sends their own day's workout (POST /api/me/watch/resend). */
-  native_resend_workout: { label: 'שליחה חוזרת לשעון (אפליקציה)', defaultEnabled: false },
+  native_resend_workout: { label: 'שליחה חוזרת לשעון (אפליקציה)', description: 'רץ שולח שוב לשעון את האימון של היום', defaultEnabled: false },
   /** b22 run detail v2: short overview + charts/laps/more tabs, full plan-vs-actual, similar-workouts comparison (ios Features/RunDetail/V2). */
-  run_detail_v2: { label: 'פרטי ריצה — עיצוב חדש (אפליקציה)', defaultEnabled: false },
+  run_detail_v2: { label: 'פרטי ריצה — עיצוב חדש (אפליקציה)', description: 'פרטי ריצה בעיצוב החדש: תמצית, גרפים, הקפות והשוואה לאימונים דומים', defaultEnabled: false },
   /** b22 native onboarding after approval: welcome, setup checklist, resume card, paused / viewer gates (ios Onboarding). */
-  native_onboarding_setup: { label: 'הצטרפות — צ׳קליסט הגדרה (אפליקציה)', defaultEnabled: false },
+  native_onboarding_setup: { label: 'הצטרפות — צ׳קליסט הגדרה (אפליקציה)', description: 'הצטרפות אחרי אישור: ברוכים הבאים וצ׳קליסט הגדרה', defaultEnabled: false },
   /** אימוני כוח: קליטה מ-Garmin/Strava, כרטיס פיד, פירוט סטים, "בוצע" (review-2026-11-20/strength/plan.md). */
-  strength_training: { label: 'אימוני כוח', defaultEnabled: false },
+  strength_training: { label: 'אימוני כוח', description: 'אימוני כוח: קליטה מהשעון, כרטיס בפיד ופירוט סטים', defaultEnabled: false },
   /** Drive photos v2 (night queue #101): mirror status for staff, each folder tied to its day's session,
    *  album imports deduped. Source = the session-photos folder only. Face tagging stays off regardless. */
-  photos_drive_v2: { label: 'תמונות מ-Drive v2: סטטוס, קישור לאימון, בלי כפילויות', defaultEnabled: false },
+  photos_drive_v2: { label: 'תמונות מ-Drive v2: סטטוס, קישור לאימון, בלי כפילויות', description: 'תמונות מ-Drive: סטטוס לצוות, קישור לאימון של היום ובלי כפילויות', defaultEnabled: false },
   // ── Native build 22: surfaces the app reads that had no key here, so no admin could turn them on.
   /** A runner moves themselves to another pack from the app (onboarding/group-change). */
-  native_self_group_change: { label: 'שינוי דבוקה עצמי (אפליקציה)', defaultEnabled: false },
+  native_self_group_change: { label: 'שינוי דבוקה עצמי (אפליקציה)', description: 'רץ מעביר את עצמו לדבוקה אחרת מהאפליקציה', defaultEnabled: false },
   /** Club numbers month vs month (native club tab). */
-  club_stats_monthly: { label: 'המועדון חודש מול חודש (אפליקציה)', defaultEnabled: false },
+  club_stats_monthly: { label: 'המועדון חודש מול חודש (אפליקציה)', description: 'מספרי המועדון, חודש מול חודש', defaultEnabled: false },
   /** Leads list in the native management menu. */
-  native_mgmt_leads: { label: 'לידים (אפליקציה)', defaultEnabled: false },
+  native_mgmt_leads: { label: 'לידים (אפליקציה)', description: 'רשימת הלידים בתפריט הניהול', defaultEnabled: false },
   /** The redesigned manager home in the native coach shell. */
-  native_mgmt_manager_home_v2: { label: 'בית מנהל חדש (אפליקציה)', defaultEnabled: false },
+  native_mgmt_manager_home_v2: { label: 'בית מנהל חדש (אפליקציה)', description: 'מסך הבית החדש למנהל', defaultEnabled: false },
   /** Manual photo tags ("התמונות שלי") and likes ("אהבתי"), migration 214. Members only; the tagged person approves or removes.
    *  No face recognition. Off → /api/photos/tags* and /api/photos/likes* answer 404. */
-  photos_social: { label: 'תמונות: תיוג ידני (התמונות שלי) ולייקים (אהבתי)', defaultEnabled: false },
+  photos_social: { label: 'תמונות: תיוג ידני (התמונות שלי) ולייקים (אהבתי)', description: 'תיוג ידני בתמונות ולייקים, בלי זיהוי פנים', defaultEnabled: false },
   /** b23: pack attendance — watch auto-mark ±90 min + leader marks until 12:00 next day (migration 216). */
-  academy_pack_attendance: { label: 'נוכחות בדבוקה (אפליקציה)', defaultEnabled: false },
+  academy_pack_attendance: { label: 'נוכחות בדבוקה (אפליקציה)', description: 'נוכחות בדבוקה: סימון אוטומטי מהשעון וסימון של המוביל', defaultEnabled: false },
   /** b23: pack leader home — who read the plan, moments to send (migration 215). Never verdict/HR/pain. */
-  academy_pack_leader: { label: 'מוביל/ת דבוקה (אפליקציה)', defaultEnabled: false },
+  academy_pack_leader: { label: 'מוביל/ת דבוקה (אפליקציה)', description: 'בית מוביל הדבוקה: מי קרא את התוכנית ורגעים לשליחה', defaultEnabled: false },
   /** b23: a coach's race plan for a trainee's own race (migration 217). */
-  academy_race_plan: { label: 'תוכנית מרוץ ממאמן (אפליקציה)', defaultEnabled: false },
+  academy_race_plan: { label: 'תוכנית מרוץ ממאמן (אפליקציה)', description: 'תוכנית מרוץ שהמאמן כותב למרוץ של מתאמן', defaultEnabled: false },
   /** b23: a runner's own races list (migration 217). */
-  athlete_races: { label: 'המרוצים שלי (אפליקציה)', defaultEnabled: false },
+  athlete_races: { label: 'המרוצים שלי (אפליקציה)', description: 'רשימת המרוצים שלי', defaultEnabled: false },
   /** b23: pack chat + the staff-only weekly digest (migration 218). */
-  academy_pack_chat: { label: 'צ׳אט דבוקה + סיכום שבועי (אפליקציה)', defaultEnabled: false },
+  academy_pack_chat: { label: 'צ׳אט דבוקה + סיכום שבועי (אפליקציה)', description: 'צ׳אט הדבוקה והסיכום השבועי לצוות', defaultEnabled: false },
   /** b24 UNR: "hasn't read" nudge — the moment's coach / the pack's leader pushes a reminder to who hasn't
    *  read, one per person per Israel day (migration 219). Off → POST /api/academy/read-nudge answers 404. */
-  academy_read_nudge: { label: 'תזכורת למי שלא קרא (אפליקציה)', defaultEnabled: false },
+  academy_read_nudge: { label: 'תזכורת למי שלא קרא (אפליקציה)', description: 'תזכורת למי שלא קרא, פעם ביום לכל אדם', defaultEnabled: false },
   /** Native: staff edit a group chat's name / description / image (PATCH /api/chat/group). */
-  native_chat_group_edit: { label: 'עריכת קבוצת צ׳אט (אפליקציה)', defaultEnabled: false },
+  native_chat_group_edit: { label: 'עריכת קבוצת צ׳אט (אפליקציה)', description: 'הצוות עורך שם, תיאור ותמונה של קבוצת צ׳אט', defaultEnabled: false },
   /** Native ניהול V3 (owner approved 28.11): staff get one ניהול tab in place of סקירה — what waits (inline
    *  approve), the week per group, quick jobs (message composer, plan, move runner, rollout), then every area. */
-  mgmt_home_v3: { label: 'ניהול חדש: לשונית ניהול לצוות (אפליקציה)', defaultEnabled: false },
+  mgmt_home_v3: { label: 'ניהול חדש: לשונית ניהול לצוות (אפליקציה)', description: 'לשונית ניהול אחת לצוות: מה מחכה לאישור, השבוע לפי קבוצה ופעולות מהירות', defaultEnabled: false },
   /** v28 native: משתמשים וקבוצות — access groups: a group is people + a set of screens. Staff family (CoachMgmtFlag). */
-  native_mgmt_access_groups: { label: 'משתמשים וקבוצות (אפליקציה)', defaultEnabled: false },
-  feed_banner: { label: 'באנר עליון בפיד: ציון איכות, שיאים (אפליקציה)', defaultEnabled: false },
+  native_mgmt_access_groups: { label: 'משתמשים וקבוצות (אפליקציה)', description: 'ניהול משתמשים וקבוצות הרשאה באפליקציה: אנשים ומסכים לכל קבוצה', defaultEnabled: false },
+  feed_banner: { label: 'באנר עליון בפיד: ציון איכות, שיאים (אפליקציה)', description: 'באנר עליון בפיד: ציון איכות ושיאים', defaultEnabled: false },
   /** Native "אני מאחר": the coach shifts today's session start; runners coming get a push + banner. */
-  coach_late: { label: 'מאמן מאחר: הזזת שעת האימון (אפליקציה)', defaultEnabled: false },
+  coach_late: { label: 'מאמן מאחר: הזזת שעת האימון (אפליקציה)', description: 'המאמן מזיז את שעת האימון של היום, והרצים שמגיעים מקבלים התראה ובאנר', defaultEnabled: false },
   /** Native per-runner data check for staff (watch/sync/data health + one fix action). */
-  data_check: { label: 'בדיקת נתונים לרץ (אפליקציה)', defaultEnabled: false },
+  data_check: { label: 'בדיקת נתונים לרץ (אפליקציה)', description: 'בדיקת שעון, סנכרון ונתונים לרץ, עם פעולת תיקון אחת לצוות', defaultEnabled: false },
   /** Native email sign-in polish: "הדבקת קוד" and the mailed magic link. Public (signed out). */
-  signin_magic: { label: 'כניסה במייל: הדבקת קוד וקישור קסם (אפליקציה)', defaultEnabled: false },
+  signin_magic: { label: 'כניסה במייל: הדבקת קוד וקישור קסם (אפליקציה)', description: 'כניסה במייל: הדבקת קוד וקישור כניסה שנשלח במייל', defaultEnabled: false },
   /** Native "כניסה עם Strava" on the sign-in screen. Public (signed out). */
-  native_strava_signin: { label: 'כניסה עם Strava (אפליקציה)', defaultEnabled: false },
+  native_strava_signin: { label: 'כניסה עם Strava (אפליקציה)', description: 'כפתור כניסה עם Strava במסך הכניסה באפליקציה', defaultEnabled: false },
   /** Native group chat (club group or academy pack) over api/group-chat/messages. */
-  native_pack_chat: { label: 'צ׳אט קבוצה (אפליקציה)', defaultEnabled: false },
-  native_club_today: { label: 'היום במועדון ואירועים קרובים (אפליקציה)', defaultEnabled: false },
-  native_pack_standings: { label: 'טבלת הדבוקות (אפליקציה)', defaultEnabled: false },
-  native_race_history: { label: 'היסטוריית מרוצים בפרופיל (אפליקציה)', defaultEnabled: false },
-  native_plan_story: { label: 'סיפור המאמן ליום האימון (אפליקציה)', defaultEnabled: false },
-  native_mentions: { label: 'תיוג חברים עם @ (אפליקציה)', defaultEnabled: false },
-  native_chat_mute: { label: 'השתקת צ׳אט קבוצה (אפליקציה)', defaultEnabled: false },
-  native_chat_photos: { label: 'שליחת תמונות בצ׳אט קבוצה (אפליקציה)', defaultEnabled: false },
+  native_pack_chat: { label: 'צ׳אט קבוצה (אפליקציה)', description: 'צ׳אט קבוצה (קבוצת מועדון או דבוקת אקדמיה) באפליקציה', defaultEnabled: false },
+  native_club_today: { label: 'היום במועדון ואירועים קרובים (אפליקציה)', description: 'מה קורה היום במועדון ואירועים קרובים באפליקציה', defaultEnabled: false },
+  native_pack_standings: { label: 'טבלת הדבוקות (אפליקציה)', description: 'טבלת הדבוקות באפליקציה', defaultEnabled: false },
+  native_race_history: { label: 'היסטוריית מרוצים בפרופיל (אפליקציה)', description: 'רשימת המרוצים שרצתי בפרופיל באפליקציה', defaultEnabled: false },
+  native_plan_story: { label: 'סיפור המאמן ליום האימון (אפליקציה)', description: 'ההסבר של המאמן לאימון היום באפליקציה', defaultEnabled: false },
+  native_mentions: { label: 'תיוג חברים עם @ (אפליקציה)', description: 'תיוג חברים עם @ בצ׳אט באפליקציה', defaultEnabled: false },
+  native_chat_mute: { label: 'השתקת צ׳אט קבוצה (אפליקציה)', description: 'השתקת התראות של צ׳אט קבוצה', defaultEnabled: false },
+  native_chat_photos: { label: 'שליחת תמונות בצ׳אט קבוצה (אפליקציה)', description: 'שליחת תמונות בצ׳אט קבוצה', defaultEnabled: false },
   /** Native redesigned share sheet (swipeable card, "what's on the card" switches). */
-  native_share_v2: { label: 'שיתוף ריצה — עיצוב חדש (אפליקציה)', defaultEnabled: false },
+  native_share_v2: { label: 'שיתוף ריצה — עיצוב חדש (אפליקציה)', description: 'מסך שיתוף ריצה חדש: כרטיס להחלקה ובחירה מה מופיע עליו', defaultEnabled: false },
   /** Native: staff pin / unpin a club post on the feed after publishing (PATCH /api/feed/items/[id]/pin, #429). */
-  native_staff_pin: { label: 'הצמדת פוסט בפיד לצוות (אפליקציה)', defaultEnabled: false },
+  native_staff_pin: { label: 'הצמדת פוסט בפיד לצוות (אפליקציה)', description: 'אנשי צוות מצמידים ומבטלים הצמדה של פוסט מועדון בפיד', defaultEnabled: false },
   /** Native store order management for staff (PATCH /api/admin/store/orders/:id). */
-  native_store_orders: { label: 'ניהול הזמנות החנות (אפליקציה)', defaultEnabled: false },
+  native_store_orders: { label: 'ניהול הזמנות החנות (אפליקציה)', description: 'ניהול הזמנות החנות לצוות מתוך האפליקציה', defaultEnabled: false },
   /** Native MetricKit crash/hang/launch summaries → POST /api/client-metrics, linked to the member. */
-  native_metrickit: { label: 'דוחות קריסה ואיטיות מהטלפון (אפליקציה)', defaultEnabled: false },
+  native_metrickit: { label: 'דוחות קריסה ואיטיות מהטלפון (אפליקציה)', description: 'דוחות קריסה, תקיעות וזמן פתיחה מהטלפון, מקושרים לחבר', defaultEnabled: false },
   /** Native comment preview under a feed card (newest 1–2 + "הצגת כל N התגובות"); reads the feed's commentPreview. */
-  native_feed_comment_preview: { label: 'תצוגת תגובות בכרטיס בפיד (אפליקציה)', defaultEnabled: false },
-  native_mgmt_podium_admin: { label: 'ניהול פודיום (אפליקציה)', defaultEnabled: false },
+  native_feed_comment_preview: { label: 'תצוגת תגובות בכרטיס בפיד (אפליקציה)', description: 'תצוגת התגובות האחרונות מתחת לכרטיס בפיד', defaultEnabled: false },
+  native_mgmt_podium_admin: { label: 'ניהול פודיום (אפליקציה)', description: 'ניהול הזמנות פודיום', defaultEnabled: false },
   /** Native b23: חנות והטבות — the store, perks, badges and challenges row in ניהול. */
-  native_mgmt_rewards: { label: 'חנות והטבות (אפליקציה)', defaultEnabled: false },
+  native_mgmt_rewards: { label: 'חנות והטבות (אפליקציה)', description: 'חנות, הטבות, תגים ואתגרים בתפריט הניהול', defaultEnabled: false },
   /** Native משתמשים (role picker, GET/PUT/DELETE /api/admin/users). Off by default: the users manager is a pending
    *  product decision, so it ships only when an admin turns it on. */
   /** Task 81: מדרגות במספרים counts its weekly figures Mon–Sun (the activity week, CLAUDE.md)
    *  instead of Sun–Sat. Club scope; off = unchanged. */
-  club_numbers_activity_week: { label: 'מדרגות במספרים: שבוע שני–ראשון', defaultEnabled: false },
-  native_mgmt_users: { label: 'משתמשים (אפליקציה)', defaultEnabled: false },
+  club_numbers_activity_week: { label: 'מדרגות במספרים: שבוע שני–ראשון', description: 'מדרגות במספרים סופר את השבוע משני עד ראשון', defaultEnabled: false },
+  native_mgmt_users: { label: 'משתמשים (אפליקציה)', description: 'ניהול משתמשים ותפקידים. ממתין להחלטת מוצר', defaultEnabled: false },
   /** Native ניהול › דבוקות ורצים (round 16): pack cards with plan completion, the "שקטים 3+ ימים" list, a runner
    *  row → the athlete page. Reads GET /api/coach/roster only (requireStaff). */
-  native_mgmt_pack_board: { label: 'דבוקות ורצים: מי בכל דבוקה ומי שקט (אפליקציה)', defaultEnabled: false },
+  native_mgmt_pack_board: { label: 'דבוקות ורצים: מי בכל דבוקה ומי שקט (אפליקציה)', description: 'כרטיסי דבוקות עם השלמת תוכנית, רשימת השקטים 3+ ימים ומעבר לדף הרץ', defaultEnabled: false },
   /** Native ניהול › הודעות ועדכונים (round 16): the club updates stream with pin / unpin, the posts pinned on the feed
    *  (unpin via PATCH /api/feed/items/[id]/pin, #429) and the existing update composer. */
-  native_mgmt_messages: { label: 'הודעות ועדכוני מועדון לצוות (אפליקציה)', defaultEnabled: false },
+  native_mgmt_messages: { label: 'הודעות ועדכוני מועדון לצוות (אפליקציה)', description: 'זרם עדכוני המועדון לצוות, עם הצמדה, פוסטים נעוצים וכתיבת עדכון', defaultEnabled: false },
   /** Round 17: Settings → "דיווח על תקלה" — a sheet (type, screen, text, optional screenshot) over POST /api/feedback,
    *  queued on the phone while offline and deduped by client_id. Off = no row. */
-  native_bug_report: { label: 'דיווח על תקלה מההגדרות (אפליקציה)', defaultEnabled: false },
+  native_bug_report: { label: 'דיווח על תקלה מההגדרות (אפליקציה)', description: 'דיווח על תקלה מההגדרות: סוג, מסך, טקסט וצילום מסך, נשמר גם בלי רשת', defaultEnabled: false },
   /** Native Week (PWA gaps 01.12): "מה נשאר השבוע" — the plan's required km left this week, from GET /api/plans/week
    *  (plans.week.ring) and the plan week's km so far (athletes.stats.plan-week). */
-  native_week_left: { label: 'השבוע: מה נשאר השבוע (אפליקציה)', defaultEnabled: false },
+  native_week_left: { label: 'השבוע: מה נשאר השבוע (אפליקציה)', description: 'כמה ק״מ מהתוכנית נשארו השבוע', defaultEnabled: false },
   /** Native Week ring (PWA gaps 01.12): "היעד עד סוף היום" + "באותה נקודה בשבוע שעבר" — the plan's km due by tonight
    *  (plans.week.ring dailyDistances) and last week to this same minute (planWeek.lastWeekSoFar). */
-  native_week_where: { label: 'טבעת השבוע: היעד עד סוף היום ובשבוע שעבר (אפליקציה)', defaultEnabled: false },
+  native_week_where: { label: 'טבעת השבוע: היעד עד סוף היום ובשבוע שעבר (אפליקציה)', description: 'בטבעת השבוע: היעד עד סוף היום ואיפה היית באותה נקודה בשבוע שעבר', defaultEnabled: false },
   /** Native run detail (PWA gaps 01.12): "השיאים בריצה הזו" from GET /api/athletes/[id]/records/run/[activityId], with the
    *  owner's remove / restore over POST/DELETE /api/athletes/prs/exclusions. Optimistic with rollback. */
-  native_run_records: { label: 'השיאים בריצה הזו, עם הסרה והחזרה (אפליקציה)', defaultEnabled: false },
+  native_run_records: { label: 'השיאים בריצה הזו, עם הסרה והחזרה (אפליקציה)', description: 'השיאים שנקבעו בריצה, עם אפשרות לבעלים להסיר ולהחזיר', defaultEnabled: false },
   /** Native profile (PWA gaps 01.12): the needs-attention block — a broken watch connection (strava/account-check) and
    *  pushes not arriving (GET /api/push/health). Own profile only. */
-  native_profile_attention: { label: 'פרופיל: דורש תשומת לב — חיבור שעון והתראות (אפליקציה)', defaultEnabled: false },
+  native_profile_attention: { label: 'פרופיל: דורש תשומת לב — חיבור שעון והתראות (אפליקציה)', description: 'בפרופיל שלי: חיבור שעון שבור או התראות שלא מגיעות', defaultEnabled: false },
   /** Native "מחכה לך" (PWA gaps 01.12): the new app reports row, from GET /api/admin/needs-you (reports). Staff. */
-  native_waiting_reports: { label: 'מחכה לך: דיווחים חדשים מהאפליקציה (אפליקציה)', defaultEnabled: false },
+  native_waiting_reports: { label: 'מחכה לך: דיווחים חדשים מהאפליקציה (אפליקציה)', description: 'שורת דיווחים חדשים מהאפליקציה במסך מחכה לך לצוות', defaultEnabled: false },
   /** Native "מחכה לך" (PWA gaps 01.12): close a pain report (POST /api/pain-reports/[id]/close) or mark feedback handled
    *  without a reply (POST /api/workout-feedback/handled). Optimistic with rollback. Staff. */
-  native_waiting_close: { label: 'מחכה לך: סגירת דיווח כאב וטופל בלי הודעה (אפליקציה)', defaultEnabled: false },
+  native_waiting_close: { label: 'מחכה לך: סגירת דיווח כאב וטופל בלי הודעה (אפליקציה)', description: 'סגירת דיווח כאב וסימון משוב כטופל בלי הודעה, מתוך מחכה לך', defaultEnabled: false },
   /** Native Week (PWA gaps 01.12): the "שיתוף השבוע" door to the week story (GET /api/week-story). Shown only when
    *  GET /api/stories/weekly also allows it (lib/stories/gate.ts). */
-  native_week_share: { label: 'השבוע: שיתוף השבוע (אפליקציה)', defaultEnabled: false },
+  native_week_share: { label: 'השבוע: שיתוף השבוע (אפליקציה)', description: 'כניסה לשיתוף סיפור השבוע ממסך השבוע, כשהסיפור מותר', defaultEnabled: false },
   /** Native ניהול › הודעות ועדכונים (PWA gaps 01.12): scheduled messages (GET /api/admin/celebrations) and published
    *  posts with likes / comments / delivered (GET /api/admin/content recent). */
-  native_messages_results: { label: 'הודעות ועדכונים: מתוזמנות ופורסמו עם תוצאות (אפליקציה)', defaultEnabled: false },
+  native_messages_results: { label: 'הודעות ועדכונים: מתוזמנות ופורסמו עם תוצאות (אפליקציה)', description: 'הודעות מתוזמנות ופוסטים שפורסמו, עם מחיאות, תגובות ומסירה', defaultEnabled: false },
   /** Native profile records (PWA gaps 01.12): club rank per distance, this year's best (athletes.stats.year-bests)
    *  and the "לטבלת המועדון" link. Rank on the owner's own profile only, as on the web. */
-  native_profile_record_ranks: { label: 'פרופיל: דירוג במועדון ושיא השנה לכל מרחק (אפליקציה)', defaultEnabled: false },
+  native_profile_record_ranks: { label: 'פרופיל: דירוג במועדון ושיא השנה לכל מרחק (אפליקציה)', description: 'בשיאים בפרופיל: הדירוג במועדון לכל מרחק ושיא השנה', defaultEnabled: false },
   /** Night 01.12: a push or an app link opens its native screen — comment pushes open the run's comments, staff join /
    *  pain pushes open "מחכה לך", inbox rows for /updates, /dashboard/run-together, /dashboard/settings and
    *  /dashboard/move open their screens, and universal links (/feed?item=, /feed?activity=, /dashboard/activities/:id)
    *  route like a tap. Off = the app routes exactly as before. */
-  native_push_links: { label: 'התראות וקישורים פותחים את המסך (אפליקציה)', defaultEnabled: false },
+  native_push_links: { label: 'התראות וקישורים פותחים את המסך (אפליקציה)', description: 'התראה או קישור באפליקציה פותחים ישירות את המסך המתאים', defaultEnabled: false },
   /** Night 02.12 (native academy): action cards on the trainee's academy home — what to do next. Off = as before. */
-  native_academy_action_cards: { label: 'אקדמיה: כרטיסי פעולה בבית (אפליקציה)', defaultEnabled: false },
+  native_academy_action_cards: { label: 'אקדמיה: כרטיסי פעולה בבית (אפליקציה)', description: 'כרטיסי פעולה בבית האקדמיה של המתאמן: מה לעשות עכשיו', defaultEnabled: false },
   /** Night 02.12 (native academy): the "today" block on the trainee's academy home. Off = as before. */
-  native_academy_home_today: { label: 'אקדמיה: היום שלי בבית האקדמיה (אפליקציה)', defaultEnabled: false },
+  native_academy_home_today: { label: 'אקדמיה: היום שלי בבית האקדמיה (אפליקציה)', description: 'בלוק היום בבית האקדמיה של המתאמן', defaultEnabled: false },
   /** Night 02.12 (native academy): moving a trainee inside the pace band from the app. Off = no move action. */
-  native_academy_move_in_band: { label: 'אקדמיה: הזזה בתוך טווח הקצב (אפליקציה)', defaultEnabled: false },
+  native_academy_move_in_band: { label: 'אקדמיה: הזזה בתוך טווח הקצב (אפליקציה)', description: 'הזזת מתאמן בתוך טווח הקצב מתוך האפליקציה', defaultEnabled: false },
   /** Night 02.12 (native, F11): celebrations in the app. Off = no celebration surface. */
-  native_celebrations: { label: 'חגיגות ורגעים מיוחדים (אפליקציה)', defaultEnabled: false },
+  native_celebrations: { label: 'חגיגות ורגעים מיוחדים (אפליקציה)', description: 'חגיגות ורגעים מיוחדים באפליקציה', defaultEnabled: false },
   /** 03.12 (native, F2 gap 1): the club feed's other items — member posts, announcements, badges, "a new plan is out" —
    *  read from the same GET api/feed page as the runs. Off = runs only, as before. */
-  native_feed_posts: { label: 'פיד: פוסטים, הודעות ותגים (אפליקציה)', defaultEnabled: false },
+  native_feed_posts: { label: 'פיד: פוסטים, הודעות ותגים (אפליקציה)', description: 'הפיד מציג גם פוסטים של חברים, הודעות, תגים ותוכנית חדשה, לא רק ריצות', defaultEnabled: false },
   /** 03.12 (native, F2 gap 2): the feed's "new post" composer — text + up to 4 photos (POST api/feed/media, then
    *  POST api/feed/posts). Off = no composer in the app. */
-  native_feed_composer: { label: 'פיד: כתיבת פוסט חדש (אפליקציה)', defaultEnabled: false },
+  native_feed_composer: { label: 'פיד: כתיבת פוסט חדש (אפליקציה)', description: 'כתיבת פוסט חדש בפיד: טקסט ועד 4 תמונות', defaultEnabled: false },
   /** 03.12 (native, F2 gap 3): a day's sheet in the week lists that day's runs, each opening its run detail. Off = as before. */
-  native_week_open_run: { label: 'השבוע: ריצות היום נפתחות לפירוט (אפליקציה)', defaultEnabled: false },
+  native_week_open_run: { label: 'השבוע: ריצות היום נפתחות לפירוט (אפליקציה)', description: 'דף היום במסך השבוע מציג את ריצות היום, וכל אחת נפתחת לפירוט', defaultEnabled: false },
   /** 03.12 (native, F2 gap 4): after approving a registration, a hand-off sheet (WhatsApp / copy / share of the join
    *  link) and whether the approval mail went out — from POST api/admin/registrations/approve. Off = the old line. */
-  native_approve_handoff: { label: 'אישור הרשמה: שליחת קישור ההצטרפות (אפליקציה)', defaultEnabled: false },
+  native_approve_handoff: { label: 'אישור הרשמה: שליחת קישור ההצטרפות (אפליקציה)', description: 'אחרי אישור הרשמה: שליחת קישור ההצטרפות ובדיקה שמייל האישור יצא', defaultEnabled: false },
   /** 03.12 (native, F2 gap 5): Settings › notifications › stories — the member's own story opt-outs
    *  (GET/PUT api/me/story-prefs). Off = no stories card. */
-  native_story_prefs: { label: 'הגדרות: העדפות סיפורים (אפליקציה)', defaultEnabled: false },
+  native_story_prefs: { label: 'הגדרות: העדפות סיפורים (אפליקציה)', description: 'בהגדרות ההתראות: ביטול סיפורים לפי בחירת החבר', defaultEnabled: false },
   /** 03.12 (native, H1, PWA gap 12): the ניהול home's "סידור השבוע" card — a ring of the week's steps done, the next
    *  step and the last two "who did what" lines (GET api/week-setup). Off = no card. */
-  native_week_setup_progress: { label: 'ניהול: כרטיס התקדמות סידור השבוע (אפליקציה)', defaultEnabled: false },
+  native_week_setup_progress: { label: 'ניהול: כרטיס התקדמות סידור השבוע (אפליקציה)', description: 'כרטיס סידור השבוע בבית הניהול: טבעת התקדמות, הצעד הבא ומי עשה מה', defaultEnabled: false },
   /** 03.12 (native, H2, PWA gap 18): a search field on the ניהול home — the caller's own tools by name or common words,
    *  then "search X in people". No new read. Off = no search field. */
-  native_mgmt_tool_search: { label: 'ניהול: חיפוש כלים ואנשים (אפליקציה)', defaultEnabled: false },
+  native_mgmt_tool_search: { label: 'ניהול: חיפוש כלים ואנשים (אפליקציה)', description: 'שדה חיפוש בבית הניהול: כלים לפי שם, ואז חיפוש אנשים', defaultEnabled: false },
   /** 03.12 (native, H3, PWA gap 19): three more quick jobs on the ניהול home — invite a runner, tomorrow's session text,
    *  session photos — each only when its screen is offered. Off = the old quick jobs. */
-  native_mgmt_quick_actions: { label: 'ניהול: פעולות מהירות נוספות (אפליקציה)', defaultEnabled: false },
+  native_mgmt_quick_actions: { label: 'ניהול: פעולות מהירות נוספות (אפליקציה)', description: 'עוד פעולות מהירות בבית הניהול: הזמנת רץ, טקסט אימון מחר ותמונות אימון', defaultEnabled: false },
   /** 03.12 (native, H4, PWA gap 13): Settings › what's new › "the next version" — staff approve / withdraw tonight's
    *  release, star and reword its notes (GET/POST/DELETE/PATCH api/whats-new). Off = no approval screen. */
-  native_release_approval: { label: 'מה חדש: אישור הגרסה הבאה (אפליקציה)', defaultEnabled: false },
+  native_release_approval: { label: 'מה חדש: אישור הגרסה הבאה (אפליקציה)', description: 'אנשי צוות מאשרים או מושכים את הגרסה הבאה ועורכים את ההערות שלה', defaultEnabled: false },
   /** 03.12 (native, H5, PWA gap 30): ניהול › the entry queue searches by name or email, and the journey's
    *  "choose group and approve" opens it pre-searched. Local over GET api/admin/entry-queue. Off = no search. */
-  native_entry_queue_search: { label: 'תור הכניסה: חיפוש לפי שם או מייל (אפליקציה)', defaultEnabled: false },
+  native_entry_queue_search: { label: 'תור הכניסה: חיפוש לפי שם או מייל (אפליקציה)', description: 'חיפוש בתור הכניסה לפי שם או מייל', defaultEnabled: false },
   /** 03.12 (native, H6, PWA gap 25): ניהול › roles › a role holder → "send the notification again" and when it last
    *  went out (POST api/admin/roles action "notify", lastNotifiedAt). Off = no resend. */
-  native_roles_resend_push: { label: 'תפקידים: שליחת התראת התפקיד שוב (אפליקציה)', defaultEnabled: false },
+  native_roles_resend_push: { label: 'תפקידים: שליחת התראת התפקיד שוב (אפליקציה)', description: 'שליחה חוזרת של התראת התפקיד למחזיק התפקיד, ומתי נשלחה לאחרונה', defaultEnabled: false },
   /** 03.12 (native, H7, PWA gap 7): who clapped — the feed card's faces + names line from `likePreview`, and the full
    *  list sheet (GET api/feed/likes). Off = count only. */
-  native_feed_likers: { label: 'פיד: מי מחא כפיים (אפליקציה)', defaultEnabled: false },
+  native_feed_likers: { label: 'פיד: מי מחא כפיים (אפליקציה)', description: 'מי מחא כפיים: פרצופים ושמות בכרטיס הפיד ורשימה מלאה', defaultEnabled: false },
   /** 03.12 (native, H8, PWA gap 8): claps + comments on the feed's pinned posts and the session-photos card
    *  (POST api/feed/like + the item's comments). Off = no actions on those cards. */
-  native_pinned_social: { label: 'פיד: מחיאות ותגובות על פוסטים נעוצים ותמונות (אפליקציה)', defaultEnabled: false },
+  native_pinned_social: { label: 'פיד: מחיאות ותגובות על פוסטים נעוצים ותמונות (אפליקציה)', description: 'מחיאות כפיים ותגובות על פוסטים נעוצים ועל כרטיס תמונות האימון', defaultEnabled: false },
   /** 03.12 (native, H9, PWA gap 9): the feed's scope chip — what (all / runs / updates) and of whom (club, my pack, any
    *  pack, me, favourites, academy), via GET api/feed `squad` + `types`. Off = the old three-way title menu. */
-  native_feed_scope: { label: 'פיד: בחירת תצוגה ומי (אפליקציה)', defaultEnabled: false },
+  native_feed_scope: { label: 'פיד: בחירת תצוגה ומי (אפליקציה)', description: 'בחירת תצוגת הפיד: מה (הכל, ריצות, עדכונים) ושל מי', defaultEnabled: false },
   /** 03.12 (native, H10, PWA gap 20): "personal record · 10 km" on the feed card and the run header when the run holds
    *  a PR (one GET api/club/records?view=buckets per feed). Off = no badge. */
-  native_feed_pr_badge: { label: 'פיד: תג שיא אישי (אפליקציה)', defaultEnabled: false },
+  native_feed_pr_badge: { label: 'פיד: תג שיא אישי (אפליקציה)', description: 'תג שיא אישי על כרטיס הפיד ובראש הריצה כשהריצה מחזיקה שיא', defaultEnabled: false },
   /** 03.12 (native, H11, PWA gap 26): the run-chat button on the feed card for the run's athlete or staff (opens the
    *  existing run chat, so `run_chat` must be on too). No new read. Off = no button. */
-  native_feed_run_chat: { label: 'פיד: כפתור צ׳אט ריצה (אפליקציה)', defaultEnabled: false },
+  native_feed_run_chat: { label: 'פיד: כפתור צ׳אט ריצה (אפליקציה)', description: 'כפתור צ׳אט הריצה בכרטיס הפיד, לרץ ולצוות', defaultEnabled: false },
   /** 03.12 (native, H12, F2 gap 6): השבוע's default layout also shows tomorrow's team-day RSVP in the today / done /
    *  evening moments (GET/POST api/attendance). Off = only in the rest moment. */
-  native_week_tomorrow_rsvp: { label: 'השבוע: אישור הגעה למחר בכל שעות היום (אפליקציה)', defaultEnabled: false },
+  native_week_tomorrow_rsvp: { label: 'השבוע: אישור הגעה למחר בכל שעות היום (אפליקציה)', description: 'אישור הגעה ליום הקבוצתי של מחר מופיע במסך השבוע בכל שעות היום', defaultEnabled: false },
   /** 03.12 (native, H13, F2 gap 23): השבוע › each planned day row adds its session headline — main block + the viewer's
    *  target pace (from api/dashboard/weekly). No new read. Off = as before. */
-  native_week_session_headline: { label: 'השבוע: כותרת האימון בכל יום (אפליקציה)', defaultEnabled: false },
+  native_week_session_headline: { label: 'השבוע: כותרת האימון בכל יום (אפליקציה)', description: 'כל יום מתוכנן במסך השבוע מציג את כותרת האימון ואת קצב היעד', defaultEnabled: false },
   /** 03.12 (native, H14, PWA gap 14): the interval card on run detail — reps hit / total, each rep's pace against its
    *  target, its HR and the recovery after it (from the verdict's watch steps already read). No new request. Off = no card. */
-  native_run_intervals: { label: 'ריצה: כרטיס אינטרוולים (אפליקציה)', defaultEnabled: false },
+  native_run_intervals: { label: 'ריצה: כרטיס אינטרוולים (אפליקציה)', description: 'כרטיס אינטרוולים בפירוט הריצה: חזרות, קצב מול יעד, דופק והתאוששות', defaultEnabled: false },
   /** 03.12 (native, H15, PWA gap 10): my own followers / following on my profile — the counts, a sheet with both lists,
    *  unfollow (GET api/athletes/:id/connections, DELETE api/athletes/follow). Off = no follows on the profile. */
-  native_profile_follows: { label: 'פרופיל: עוקבים ונעקבים (אפליקציה)', defaultEnabled: false },
+  native_profile_follows: { label: 'פרופיל: עוקבים ונעקבים (אפליקציה)', description: 'עוקבים ונעקבים בפרופיל שלי, עם רשימות וביטול מעקב', defaultEnabled: false },
   /** 03.12 (native, I4, PWA gap 11): the runner's own active challenges with progress — on my profile (under the
    *  badges) and on the club tab's "יעד החודש" screen (GET api/challenges?athleteId=, self or staff). Off = no card. */
-  native_runner_challenges: { label: 'פרופיל: האתגרים הפעילים שלי והתקדמות (אפליקציה)', defaultEnabled: false },
+  native_runner_challenges: { label: 'פרופיל: האתגרים הפעילים שלי והתקדמות (אפליקציה)', description: 'האתגרים הפעילים שלי והתקדמות בהם, בפרופיל ובמסך יעד החודש', defaultEnabled: false },
   /** 03.12 (native, I4, PWA gap 15): the run's own feed post — caption, tag, up to 4 photos and "רק אני" from run detail
    *  (GET api/feed/items/:activityId?by=activity, PATCH api/feed/items/:id, POST api/feed/media), and the caption + tag
    *  on run cards in the feed. Off = no post editor, no captions on run cards. */
-  native_run_post_caption: { label: 'ריצה: כיתוב, תגית ותמונות לפוסט הריצה (אפליקציה)', defaultEnabled: false },
+  native_run_post_caption: { label: 'ריצה: כיתוב, תגית ותמונות לפוסט הריצה (אפליקציה)', description: 'עריכת פוסט הריצה מפירוט הריצה: כיתוב, תגית, עד 4 תמונות ורק אני', defaultEnabled: false },
   /** 03.12 (native, I4, PWA gap 16): the weekly summary of any past week, ‹ › between weeks, with the pack comparison
    *  and the 4-week trend (GET api/week-story/card?weekStart=). Entry row on השבוע. Off = no past-week summary. */
-  native_past_week_summary: { label: 'השבוע: סיכום של כל שבוע קודם (אפליקציה)', defaultEnabled: false },
+  native_past_week_summary: { label: 'השבוע: סיכום של כל שבוע קודם (אפליקציה)', description: 'סיכום של כל שבוע קודם, עם השוואה לדבוקה ומגמה של 4 שבועות', defaultEnabled: false },
   /** 03.12 (native, I4, PWA gap 17): a teammate's week against their plan on their profile — ring, "where" lines, day
    *  dots and a day sheet (stats planWeek + GET api/plans/week?lane=<id>). Off = no week-plan card on their profile. */
-  native_teammate_week_plan: { label: 'פרופיל: השבוע מול התוכנית בפרופיל של חברי המועדון (אפליקציה)', defaultEnabled: false },
+  native_teammate_week_plan: { label: 'פרופיל: השבוע מול התוכנית בפרופיל של חברי המועדון (אפליקציה)', description: 'בפרופיל של חבר מועדון: השבוע שלו מול התוכנית', defaultEnabled: false },
   /** 03.12 (native, I4, PWA gap 21): מועדון › טבלאות המועדון — this week's / month's km, week streak, workouts and
    *  events, with pack + gender filters (GET api/groups/leaderboard, any member). Off = no leaderboards screen. */
-  native_club_leaderboards: { label: 'מועדון: טבלאות המועדון (אפליקציה)', defaultEnabled: false },
+  native_club_leaderboards: { label: 'מועדון: טבלאות המועדון (אפליקציה)', description: 'טבלאות המועדון: ק״מ שבועי וחודשי, רצף, אימונים ואירועים, עם סינון', defaultEnabled: false },
   /** 03.12 (native, I4, PWA gap 22): "הודעה למועדון" › "איפה זה מופיע" — a feed post, the Madregot circle, or both
    *  (POST api/admin/club-stories + POST api/admin/publish/message). Story editors only. Off = feed post only. */
-  native_composer_story_place: { label: 'הודעה למועדון: איפה זה מופיע (אפליקציה)', defaultEnabled: false },
+  native_composer_story_place: { label: 'הודעה למועדון: איפה זה מופיע (אפליקציה)', description: 'בהודעה למועדון: בחירה אם מופיע בפיד, בעיגול מדרגות או בשניהם', defaultEnabled: false },
   /** 03.12 (native, I5): the ניהול home's "בלי סנכרון 7 ימים" card — active members with no sync in 7 Israel days (or
    *  nothing linked), first names, tap → full list oldest first (GET api/athletes lastSynced + GET api/admin/people).
    *  People-family callers only. Off = no card. */
-  native_mgmt_not_synced: { label: 'ניהול: בלי סנכרון 7 ימים (אפליקציה)', defaultEnabled: false },
+  native_mgmt_not_synced: { label: 'ניהול: בלי סנכרון 7 ימים (אפליקציה)', description: 'כרטיס בבית הניהול: חברים פעילים בלי סנכרון 7 ימים', defaultEnabled: false },
   /** 03.12 (native, I6): the profile records grid badges "חדש" on every record set in the last 7 days (Israel
    *  calendar), not only the newest one (api/athletes/prs, no new read). Off = newest-record-only badge. */
-  native_profile_pr_new_7d: { label: 'פרופיל: תג "חדש" לכל שיא מ-7 הימים האחרונים (אפליקציה)', defaultEnabled: false },
+  native_profile_pr_new_7d: { label: 'פרופיל: תג "חדש" לכל שיא מ-7 הימים האחרונים (אפליקציה)', description: 'תג חדש על כל שיא מ-7 הימים האחרונים בפרופיל, לא רק על האחרון', defaultEnabled: false },
   /** 04.12 (native, K, PWA gap 24): run detail › ניתוח — HR recovery between reps, cadence and stride per rep, and
    *  pace × HR (GET api/activities/analysis recovery / technique / workout.reps + the stream). Off = no rep charts. */
-  native_run_rep_charts: { label: 'ריצה: גרפים לכל חזרה — התאוששות, קדנס ודופק (אפליקציה)', defaultEnabled: false },
+  native_run_rep_charts: { label: 'ריצה: גרפים לכל חזרה — התאוששות, קדנס ודופק (אפליקציה)', description: 'גרפים לכל חזרה בניתוח הריצה: התאוששות דופק, קדנס וצעד, קצב מול דופק', defaultEnabled: false },
   /** 04.12 (native, K, PWA gap 27): הגדרות › עזרה ואודות › "מה חדש" — a badge with the notes this device has not seen,
    *  "חדש" on them, and a note's href opens its native screen (GET api/whats-new only). Off = the plain list. */
-  native_whats_new_unseen: { label: 'מה חדש: תג לעדכונים שלא נקראו (אפליקציה)', defaultEnabled: false },
+  native_whats_new_unseen: { label: 'מה חדש: תג לעדכונים שלא נקראו (אפליקציה)', description: 'תג במה חדש לעדכונים שלא נקראו במכשיר, וקישור מעדכון למסך שלו', defaultEnabled: false },
   /** 04.12 (native, K, PWA gap 28): Settings › ריצה — the Garmin Audio Prompts tip (steps already beep and vibrate,
    *  Audio Prompts add spoken cues), dismissible per device, only with a Garmin linked. Copy only. Off = no tip. */
-  native_watch_alerts_tip: { label: 'הגדרות: טיפ התראות קוליות בשעון גרמין (אפליקציה)', defaultEnabled: false },
+  native_watch_alerts_tip: { label: 'הגדרות: טיפ התראות קוליות בשעון גרמין (אפליקציה)', description: 'טיפ בהגדרות על הנחיות קוליות בשעון גרמין, רק כשגרמין מחובר', defaultEnabled: false },
   /** 04.12 (native, K, PWA gap 29): נפח קבוצתי › a runner → their profile — a "לפרופיל" row on the runner's volume
    *  detail and a VoiceOver action on the table row (api/athletes/:id/public + stats). Off = no link to the profile. */
-  native_team_volume_profile: { label: 'נפח קבוצתי: מעבר לפרופיל של רץ (אפליקציה)', defaultEnabled: false },
+  native_team_volume_profile: { label: 'נפח קבוצתי: מעבר לפרופיל של רץ (אפליקציה)', description: 'מעבר מרץ בנפח הקבוצתי לפרופיל שלו', defaultEnabled: false },
   /** 04.12 (native, K, PWA gap 31): השבוע › today's row and day sheet say "היום עוד פתוח" while today has a prescribed
    *  session and no run yet (the PWA WeekTab openToday). No new read. Off = no note. */
-  native_week_open_today: { label: 'השבוע: "היום עוד פתוח" כשעוד אין ריצה (אפליקציה)', defaultEnabled: false },
+  native_week_open_today: { label: 'השבוע: "היום עוד פתוח" כשעוד אין ריצה (אפליקציה)', description: 'במסך השבוע: היום עוד פתוח כשיש אימון היום ועוד אין ריצה', defaultEnabled: false },
   /** 04.12 (native, K7): the coach's runner card (RunnerView + the people wall's face card) gets three quick actions —
    *  message, the runner's last run, the runner's week plan (GET api/plans/week lane=<athleteId>). Off = the card as before. */
-  native_coach_card_actions: { label: 'מאמן: פעולות מהירות בכרטיס הרץ (אפליקציה)', defaultEnabled: false },
+  native_coach_card_actions: { label: 'מאמן: פעולות מהירות בכרטיס הרץ (אפליקציה)', description: 'שלוש פעולות מהירות בכרטיס הרץ של המאמן: הודעה, ריצה אחרונה ותוכנית השבוע', defaultEnabled: false },
   /** 04.12 (native, K8): every feed run card with a route shows a small map thumbnail beside its numbers instead of the
    *  big map, from the item's own routePreview (no new read). No GPS = no thumbnail. Off = the big map. */
-  native_feed_map_thumb: { label: 'פיד: מפה קטנה בכרטיס הריצה (אפליקציה)', defaultEnabled: false },
+  native_feed_map_thumb: { label: 'פיד: מפה קטנה בכרטיס הריצה (אפליקציה)', description: 'מפה קטנה ליד הנתונים בכרטיס ריצה בפיד במקום המפה הגדולה', defaultEnabled: false },
   /** 04.12 (native, K9): the club medal podium shows each runner's profile photo and step heights scaled from the
    *  results (avatarUrl from api/club/records, /podium, api/records/weekly). Client only. Off = initials, fixed steps. */
-  native_podium_real_heights: { label: 'מועדון: פודיום עם תמונות וגבהים לפי התוצאות (אפליקציה)', defaultEnabled: false },
+  native_podium_real_heights: { label: 'מועדון: פודיום עם תמונות וגבהים לפי התוצאות (אפליקציה)', description: 'פודיום המדליות עם תמונות פרופיל וגבהי מדרגות לפי התוצאות', defaultEnabled: false },
   /** 04.12 (native, K10): השבוע › a tap on a past day opens its run (one run), the day's run list (several) or the plan
    *  detail (none); today and future days unchanged (api/activities, no new read). Off = the day sheet as before. */
-  native_week_past_day_direct: { label: 'השבוע: לחיצה על יום שעבר פותחת ישר את הריצה (אפליקציה)', defaultEnabled: false },
+  native_week_past_day_direct: { label: 'השבוע: לחיצה על יום שעבר פותחת ישר את הריצה (אפליקציה)', description: 'לחיצה על יום שעבר במסך השבוע פותחת ישר את הריצה או את רשימת הריצות', defaultEnabled: false },
   /** 04.12 (native, K11): a ring around the profile's week-km number — progress to this week's plan target (GET
    *  api/dashboard/weekly), in the member's group colour; no target = the plain number. Off = no ring. */
-  native_profile_week_ring: { label: 'פרופיל: טבעת התקדמות ליעד השבועי (אפליקציה)', defaultEnabled: false },
+  native_profile_week_ring: { label: 'פרופיל: טבעת התקדמות ליעד השבועי (אפליקציה)', description: 'טבעת סביב הק״מ השבועי בפרופיל: התקדמות ליעד השבועי של התוכנית', defaultEnabled: false },
   /** 04.12 (native, K12): ניהול › דבוקות ורצים — a weekly-km sparkline on every pack card (GET api/coach/volume?weeks=8)
    *  and a "הכי הרבה זמן בלי ריצה" hero over the quiet list (GET api/coach/quiet). Off = cards without a trend. */
-  native_packs_sparkline: { label: 'ניהול: מגמת ק"מ לדבוקה והרץ השקט ביותר (אפליקציה)', defaultEnabled: false },
+  native_packs_sparkline: { label: 'ניהול: מגמת ק"מ לדבוקה והרץ השקט ביותר (אפליקציה)', description: 'מגמת ק״מ שבועית בכל כרטיס דבוקה, והרץ שהכי הרבה זמן בלי ריצה', defaultEnabled: false },
   /** 04.12 (native, M1): "פעילות החבר׳ה היום" at the top of the feed — today's runs of the caller's pack, sideways, a card
    *  opens the run (no read of its own: the feed's loaded pages + the saved group). Off = no strip. */
-  native_feed_pack_today: { label: 'פיד: פעילות החבר׳ה היום (אפליקציה)', defaultEnabled: false },
+  native_feed_pack_today: { label: 'פיד: פעילות החבר׳ה היום (אפליקציה)', description: 'פס בראש הפיד עם הריצות של הדבוקה שלי היום', defaultEnabled: false },
   /** 04.12 (native, M2): השבוע swipes between plan weeks (Sunday → Saturday) under a pinned week header with ‹ › buttons
    *  (GET api/plans/week?weekStart&lane=mine + api/activities scope=self). Off = this week only. */
-  native_week_swipe: { label: 'השבוע: החלקה בין שבועות התוכנית (אפליקציה)', defaultEnabled: false },
+  native_week_swipe: { label: 'השבוע: החלקה בין שבועות התוכנית (אפליקציה)', description: 'החלקה בין שבועות התוכנית במסך השבוע', defaultEnabled: false },
   /** 04.12 (native, M3): run detail › הקפות › לפי ק״מ — the fastest full kilometre marked in the member's group colour
    *  with "המהיר" beside it (splits from api/activities/stream or /details, no new read). Off = no mark. */
-  native_run_best_km: { label: 'ריצה: סימון הק״מ המהיר בפיצולים (אפליקציה)', defaultEnabled: false },
+  native_run_best_km: { label: 'ריצה: סימון הק״מ המהיר בפיצולים (אפליקציה)', description: 'סימון הק״מ המהיר ביותר בפיצולים של הריצה', defaultEnabled: false },
   /** 04.12 (native, M4): the own profile's "השנה במספרים" card — km, runs, the longest run and records this calendar
    *  year (GET api/athletes/:me/stats + api/activities?since=); hidden with no runs this year. Off = no card. */
-  native_profile_year_card: { label: 'פרופיל: השנה במספרים (אפליקציה)', defaultEnabled: false },
+  native_profile_year_card: { label: 'פרופיל: השנה במספרים (אפליקציה)', description: 'כרטיס השנה במספרים בפרופיל שלי: ק״מ, ריצות, הריצה הארוכה ושיאים', defaultEnabled: false },
   /** 04.12 (native, M5, on native_club_leaderboards): the viewer's own row stays pinned over the bottom while the board
    *  scrolls it off screen — this week's km in my pack and every other board (tap = scroll to it). Off = no pinned row. */
-  native_pack_week_leaderboard: { label: 'טבלאות המועדון: השורה שלי נעוצה בתחתית (אפליקציה)', defaultEnabled: false },
+  native_pack_week_leaderboard: { label: 'טבלאות המועדון: השורה שלי נעוצה בתחתית (אפליקציה)', description: 'בטבלאות המועדון: השורה שלי נשארת נעוצה בתחתית בזמן גלילה', defaultEnabled: false },
   /** 04.12 (native, M6): swipe actions on inbox rows — "סימון כנקרא" (POST api/notifications/seen only when nothing is
    *  left unread) and "השתקת השרשור" (local, per account on this phone). Off = no swipe actions. */
-  native_inbox_swipe_actions: { label: 'התראות: החלקה לסימון כנקרא ולהשתקה (אפליקציה)', defaultEnabled: false },
+  native_inbox_swipe_actions: { label: 'התראות: החלקה לסימון כנקרא ולהשתקה (אפליקציה)', description: 'החלקה על שורת התראה: סימון כנקרא והשתקת השרשור', defaultEnabled: false },
   /** 04.12 (native, M7): the ניהול home's "האימון היום" card on a team day — who said they're coming (GET
    *  api/attendance/lineup), who came (GET api/attendance/real), one tap to נוכחות באימון. Attendance-family callers
    *  only. Off = no card. */
-  native_mgmt_today_session: { label: 'ניהול: האימון היום — מי מגיע ומי הגיע (אפליקציה)', defaultEnabled: false },
+  native_mgmt_today_session: { label: 'ניהול: האימון היום — מי מגיע ומי הגיע (אפליקציה)', description: 'כרטיס האימון היום בבית הניהול: מי אמר שמגיע ומי הגיע', defaultEnabled: false },
   /** 04.12 (native, M8): כאב ומשוב › "כאב" — staff pain reports newest first, a row opens the runner's card, "לענות"
    *  opens the report (same list and read, GET api/pain-reports?staff=1). Off = the old rows. */
-  native_mgmt_pain_list: { label: 'ניהול: רשימת דיווחי כאב חדשה (אפליקציה)', defaultEnabled: false },
+  native_mgmt_pain_list: { label: 'ניהול: רשימת דיווחי כאב חדשה (אפליקציה)', description: 'רשימת דיווחי הכאב לצוות, החדשים קודם, עם מעבר לכרטיס הרץ', defaultEnabled: false },
   /** 04.12 (native, M9): הגדרות › התראות decides two rows the way the PWA's NotificationPrefs does — "ניהול המועדון" by
    *  the prefs answer's isStaff, "תזכורת בוקר" only for a non-staff academy member (api/athletes/notification-prefs).
    *  Off = the rows as before. */
-  native_notif_categories_v2: { label: 'התראות: קטגוריות לפי תפקיד, כמו באתר (אפליקציה)', defaultEnabled: false },
+  native_notif_categories_v2: { label: 'התראות: קטגוריות לפי תפקיד, כמו באתר (אפליקציה)', description: 'קטגוריות ההתראות בהגדרות נקבעות לפי תפקיד, כמו באתר', defaultEnabled: false },
   /** 04.12 (native, M10): the trainee's academy home — "האימון הבא · מחר" above the night hero when it isn't showing
    *  the next workout (api/academy/today + api/academy/me, already read). The day only, no countdown. Off = no line. */
-  native_academy_next_workout: { label: 'אקדמיה: האימון הבא בדף הבית של המתאמן (אפליקציה)', defaultEnabled: false },
+  native_academy_next_workout: { label: 'אקדמיה: האימון הבא בדף הבית של המתאמן (אפליקציה)', description: 'האימון הבא בבית האקדמיה של המתאמן', defaultEnabled: false },
   /** 05.12 (native, O5): the weekly recap on its own screen — my km vs the plan, the best run, my place in the pack, my
    *  streak, any past week ‹ ›, and a share image without the runner's hidden fields (GET api/week-story/card +
    *  api/athletes/me). Entry Sunday 19:00 through Monday on the feed and on השבוע. Off = no recap. */
-  native_week_recap: { label: 'סיכום שבועי עם תמונה לשיתוף (אפליקציה)', defaultEnabled: false },
+  native_week_recap: { label: 'סיכום שבועי עם תמונה לשיתוף (אפליקציה)', description: 'מסך סיכום שבועי: ק״מ מול תוכנית, ריצה טובה, מקום בדבוקה ותמונה לשיתוף', defaultEnabled: false },
   /** 05.12 (native, O6): the challenges hub from the profile (סקירה › אתגרים) — active / upcoming / past, a progress ring
    *  per challenge (GET api/challenges?athleteId=). Join / leave and the per-challenge board stay hidden. Off = no hub. */
-  native_challenges_hub: { label: 'מרכז האתגרים בפרופיל (אפליקציה)', defaultEnabled: false },
+  native_challenges_hub: { label: 'מרכז האתגרים בפרופיל (אפליקציה)', description: 'מרכז האתגרים בפרופיל: פעילים, קרובים ועברו, עם טבעת התקדמות', defaultEnabled: false },
   /** 05.12 (native, O7): the race hub — countdown, target pace, route, schedule, info and the live board for any race
    *  event (GET api/events/:id, api/race-live/:id); an upcoming race opens it instead of the event page. Off = the event
    *  page as before; the Valencia tab is untouched either way. */
-  native_race_hub: { label: 'מרכז מרוץ לכל מרוץ (אפליקציה)', defaultEnabled: false },
+  native_race_hub: { label: 'מרכז מרוץ לכל מרוץ (אפליקציה)', description: 'מרכז מרוץ: ספירה לאחור, קצב יעד, מסלול, לוח זמנים ולוח חי', defaultEnabled: false },
   /** 05.12 (native, O8): shoes on my profile, as the PWA's ShoeManager — pairs in use with their km, tap to make one
    *  active, retired ones collapsed (GET / PATCH api/shoes). Off = no shoes card. */
-  native_shoes: { label: 'נעליים בפרופיל (אפליקציה)', defaultEnabled: false },
+  native_shoes: { label: 'נעליים בפרופיל (אפליקציה)', description: 'הנעליים שלי בפרופיל: ק״מ לכל זוג, בחירת נעל פעילה ונעליים שפרשו', defaultEnabled: false },
   /** 05.12 (native, O9): "דף הרץ לצוות" from the staff runner card — header, last 8 weeks of km (api/athletes/volume-history),
    *  private coach notes (needs server PR #302) and pain follow-ups (needs #283; until then read-only). Off = no page. */
-  native_staff_athlete: { label: 'דף הרץ לצוות (אפליקציה)', defaultEnabled: false },
+  native_staff_athlete: { label: 'דף הרץ לצוות (אפליקציה)', description: 'דף הרץ לצוות: ק״מ של 8 שבועות, הערות מאמן ומעקב כאב', defaultEnabled: false },
   /** 05.12 (native, O10): נוכחות לפי יום — each runner's self check-in beside the coach's mark, unconfirmed first, confirm
    *  in one tap (PUT api/attendance/presence; self check-ins need server PR #355). Off = no day view. */
-  native_attendance_day: { label: 'נוכחות לפי יום (אפליקציה)', defaultEnabled: false },
+  native_attendance_day: { label: 'נוכחות לפי יום (אפליקציה)', description: 'נוכחות לפי יום: צ׳ק-אין של הרץ ליד סימון המאמן, ואישור בלחיצה', defaultEnabled: false },
   /** 05.12 (native, O11): ניהול › התראות › הודעות וסקרים מתוזמנים — compose a message or poll, audience, send time, repeat
    *  days and a dry run (api/admin/scheduled-composer, server PR #349 on #347 + #267). Off = no composer. */
-  native_scheduled_composer: { label: 'הודעות וסקרים מתוזמנים (אפליקציה)', defaultEnabled: false },
+  native_scheduled_composer: { label: 'הודעות וסקרים מתוזמנים (אפליקציה)', description: 'כתיבת הודעות וסקרים מתוזמנים: קהל, זמן שליחה, חזרות והרצת ניסיון', defaultEnabled: false },
   /** 05.12 (native, P5b): the annual story "השנה שלך" — a card on the feed top and the profile, the full-screen paged
    *  story and a share image that respects the hidden stats (GET api/stories/annual + POST api/stories/mark). The server
    *  gates the window (31.12 at its hour → 31.1), the stories gate and the opt-out. Off = no card. */
-  native_annual_story: { label: 'השנה שלך: הסיפור השנתי (אפליקציה)', defaultEnabled: false },
+  native_annual_story: { label: 'השנה שלך: הסיפור השנתי (אפליקציה)', description: 'הסיפור השנתי השנה שלך: כרטיס בפיד ובפרופיל, סיפור מלא ותמונה לשיתוף', defaultEnabled: false },
   /** 05.12 (native, P5a): delete your own feed post — the post card's ⋯ › מחיקת פוסט, a confirm, then
    *  DELETE api/feed/posts?id= with the card hidden at once and put back if the write fails. Own plain posts only;
    *  needs native_feed_posts. Off = no delete. */
-  native_feed_delete_own_post: { label: 'פיד: מחיקת פוסט שלי (אפליקציה)', defaultEnabled: false },
+  native_feed_delete_own_post: { label: 'פיד: מחיקת פוסט שלי (אפליקציה)', description: 'מחיקת פוסט שלי מהפיד, עם אישור', defaultEnabled: false },
   /** 05.12 (native, P5c): run detail › סקירה "לפי התוכנית: <type> · N%" — the run's km against the day's planned km
    *  (GET api/activities/[id]/plan-match), with a link to the week's plan. Off = no plan-match line. */
-  native_run_plan_match: { label: 'ריצה: לפי התוכנית — מול הק"מ המתוכנן (אפליקציה)', defaultEnabled: false },
+  native_run_plan_match: { label: 'ריצה: לפי התוכנית — מול הק"מ המתוכנן (אפליקציה)', description: 'בפירוט הריצה: הק״מ של הריצה מול הק״מ המתוכנן ליום', defaultEnabled: false },
   /** 05.12 (native, r16 + K9/Q6): the club medal podium — the records podium from the server (GET api/club/records/podium,
    *  competition ranking 1·1·3) and, on the club week board + records table, profile photos, step heights scaled from
    *  the results and the group-colour ring. Off = the table's first three, initials, fixed steps. */
-  native_club_podium: { label: 'מועדון: פודיום המדליות (אפליקציה)', defaultEnabled: false },
+  native_club_podium: { label: 'מועדון: פודיום המדליות (אפליקציה)', description: 'פודיום המדליות של המועדון, עם תמונות פרופיל וגבהי מדרגות', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;
