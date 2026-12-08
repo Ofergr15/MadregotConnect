@@ -49,7 +49,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     // The same numbers the feed card shows for this run: one source, lib/feed/interaction-counts
     // (task 257) — the trigger's total minus a test account's kudos this viewer can't see, and an
     // exact "given by me" lookup instead of a search of the capped giver list.
-    const viewer = { athleteId: viewerId, isStaff: !denied && !!caller?.isStaff };
+    // Who may be NAMED is decided by the verified caller, never by `?athleteId=`: otherwise a
+    // test-account caller (App Review) could ask as a real member and see real givers.
+    const viewer = { athleteId: denied ? null : (caller?.athleteId ?? null), isStaff: !denied && !!caller?.isStaff };
     const hidden = await hiddenInteractorsFor(supabase as never, viewer);
     const [{ data: counter }, { data, error }, mine] = await Promise.all([
       supabase.from('feed_items').select('like_count').eq('id', item.id).maybeSingle(),

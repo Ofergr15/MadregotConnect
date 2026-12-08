@@ -1,7 +1,9 @@
 import {
   computeMutedAthleteIds,
   notifyAthlete,
+  persistNotifications,
   resolveAudience,
+  sendPushDetailed,
   sendPushLocalized,
   subscriptionsForAthletes,
   suppressedForTestActor,
@@ -13,7 +15,7 @@ import { KIND_CATEGORY } from '@/lib/notifications/prefs';
 import { ROUTED_KIND_KEYS, recipientsForKind } from '@/lib/notifications/routing';
 import { quietDecision, readQuietHours } from '@/lib/notifications/quiet-hours';
 import { alreadySentKeys, dedupKey, dedupWindowFor } from '@/lib/notifications/dedup';
-import type { NotificationLocale } from '@/lib/notifications/locale';
+import { DEFAULT_NOTIFICATION_LOCALE, type NotificationLocale } from '@/lib/notifications/locale';
 import { noteSwallowed } from '@/lib/errors/swallowed';
 
 /**
@@ -38,6 +40,12 @@ import { noteSwallowed } from '@/lib/errors/swallowed';
  *      migration 400). Without it, nothing is deduplicated — exactly the old behaviour.
  *   5. Management kinds go through notification_routing: an explicit id list for a routed kind is NARROWED to
  *      the routed people (routing can only narrow, as the pain-report row says), never widened.
+ *
+ * EXACT mode (`payload.push`, d0112 `notif_unified_senders`): the senders that used to call the transport
+ * directly (the composer and its scanner, the cron tick, events, surveys, race-live, day-session …) hand over
+ * the push they always built and the devices / audience they always resolved, and get back exactly the
+ * transport calls they made before — see sendExact below for the rules and the options that carry each
+ * sender's special behaviour (one payload for all devices, quiet-hours exemption, skip-when-empty, inbox rows).
  *
  * Fails soft like every sender here: it never throws, so a notification can't fail the action behind it.
  */
@@ -67,8 +75,46 @@ export type NotificationPayload = {
   | { copy: (locale: NotificationLocale) => Copy; title?: never; body?: never }
 );
 
+/** The transport's own device rows (lib/push.ts SubRow) and inbox rows, by their call signatures. */
+export type DeviceRows = Parameters<typeof sendPushLocalized>[0];
+export type InboxRow = Parameters<typeof persistNotifications>[0][number];
+
+/**
+ * Exact mode's recipients: the devices the sender already resolved (its own filters — staff routing, RSVP
+ * non-responders, story gates, followers — stay where they were), or an audience descriptor resolved here with
+ * the same resolveAudience(type, id) call the broadcast senders made (`all` | `group` | `academy` | `athlete`).
+ */
+export type ExactRecipients =
+  | { devices: DeviceRows }
+  | { audience: string; id?: string | null };
+
+/**
+ * Exact mode's payload. Every field reproduces one thing a direct sender did; none of them is new behaviour.
+ * There is deliberately no objectId: these kinds repeat legitimately (a recurring broadcast, a reminder per
+ * team day, a milestone per runner) and each already has its own idempotency — the ledger row (`#ledger:`),
+ * the claimed scheduled_notifications row, race_milestones — so dedup is OFF for all of them (never asked,
+ * never suppresses). Moving one onto objectId dedup is a later, per-kind change.
+ */
+export interface ExactPayload {
+  /** The push, as the sender built it for a locale. Sent as-is: no kind / category is stamped from `kind`. */
+  push: (locale: NotificationLocale) => PushPayload;
+  /** 'localized' (default): sendPushLocalized, one payload per recipient language. 'single': one payload for
+   *  every device (sendPushDetailed, built once with the default locale) — the move check, the quiet re-send. */
+  transport?: 'localized' | 'single';
+  /** 'exempt': delivered inside the recipients' quiet hours (payload.deferred = true) — only the quiet-hours
+   *  re-send, which IS the delivery the window held back. Default 'respect' = the transport's quiet rules. */
+  quietHours?: 'respect' | 'exempt';
+  /** No devices → no transport call at all (the senders that checked `subs.length` first). */
+  skipEmptyPush?: boolean;
+  /** Inbox rows written AFTER the push with its real per-athlete counts (persistNotifications(rows, byAthlete)).
+   *  A function is called after the push, so reads it makes (the recipients' languages) keep their old order. */
+  inbox?: { rows: readonly InboxRow[] | (() => Promise<readonly InboxRow[]> | readonly InboxRow[]) };
+  objectId?: never;
+  dedupWindowMs?: never;
+}
+
 export interface SendNotificationResult {
-  mode: 'members' | 'routed' | 'broadcast';
+  mode: 'members' | 'routed' | 'broadcast' | 'exact';
   /** People it went to after routing and dedup. */
   recipients: number;
   /** Devices that accepted the push (0 when unknown). */
@@ -79,6 +125,8 @@ export interface SendNotificationResult {
   notRouted: number;
   /** objectId was given but nothing durable was written (push-only / broadcast) — the next send can't see this one. */
   dedupUnrecorded: boolean;
+  /** Exact mode: the transport's per-athlete device counts, as the direct call returned them. */
+  byAthlete?: Record<string, number>;
 }
 
 /** The transports, injectable for the tests. */
@@ -88,21 +136,27 @@ export interface SendDeps {
   resolveAudience: typeof resolveAudience;
   subscriptionsForAthletes: typeof subscriptionsForAthletes;
   sendPushLocalized: typeof sendPushLocalized;
+  sendPushDetailed: typeof sendPushDetailed;
+  persistNotifications: typeof persistNotifications;
   suppressedForTestActor: typeof suppressedForTestActor;
   recipientsForKind: typeof recipientsForKind;
   alreadySentKeys: typeof alreadySentKeys;
   now: () => number;
 }
 
+// Arrows, resolved at call time: a module that imports this file (every former direct sender does) must not
+// touch the transports at load — a test that mocks only part of lib/push would otherwise fail to import it.
 const LIVE: SendDeps = {
-  notifyAthlete,
-  notifyStaff,
-  resolveAudience,
-  subscriptionsForAthletes,
-  sendPushLocalized,
-  suppressedForTestActor,
-  recipientsForKind,
-  alreadySentKeys,
+  notifyAthlete: (...a) => notifyAthlete(...a),
+  notifyStaff: (...a) => notifyStaff(...a),
+  resolveAudience: (...a) => resolveAudience(...a),
+  subscriptionsForAthletes: (...a) => subscriptionsForAthletes(...a),
+  sendPushLocalized: (...a) => sendPushLocalized(...a),
+  sendPushDetailed: (...a) => sendPushDetailed(...a),
+  persistNotifications: (...a) => persistNotifications(...a),
+  suppressedForTestActor: (...a) => suppressedForTestActor(...a),
+  recipientsForKind: (...a) => recipientsForKind(...a),
+  alreadySentKeys: (...a) => alreadySentKeys(...a),
   now: () => Date.now(),
 };
 
@@ -193,13 +247,77 @@ function pushFor(kind: string, payload: NotificationPayload, copy: Copy): PushPa
 const empty = (mode: SendNotificationResult['mode']): SendNotificationResult =>
   ({ mode, recipients: 0, sent: 0, deduped: 0, notRouted: 0, dedupUnrecorded: false });
 
-export async function sendNotification(
+/**
+ * Exact mode. The transport calls are the ones the direct sender made, in the same order:
+ *   1. `{ audience }` → resolveAudience(type, id ?? null); `{ devices }` → as given;
+ *   2. unless skipEmptyPush and there are no devices: sendPushLocalized(devices, push) — or, 'single',
+ *      sendPushDetailed(devices, push(default locale)); quietHours 'exempt' adds `deferred: true`;
+ *   3. inbox → persistNotifications(rows, byAthlete).
+ * Unlike the other modes it does NOT swallow a throw: the direct call didn't, and each sender's own
+ * try/catch (a cron row marked failed, a 500, "best-effort") must see the same error it saw before.
+ */
+async function sendExact(
+  kind: string,
+  recipients: ExactRecipients,
+  payload: ExactPayload,
+  d: SendDeps,
+): Promise<SendNotificationResult & { byAthlete: Record<string, number> }> {
+  const devices = 'devices' in recipients
+    ? recipients.devices
+    : await d.resolveAudience(recipients.audience, recipients.id ?? null);
+  const exempt = payload.quietHours === 'exempt';
+  const build = (locale: NotificationLocale): PushPayload => (exempt ? { ...payload.push(locale), deferred: true } : payload.push(locale));
+  let r: { sent: number; byAthlete: Record<string, number> } = { sent: 0, byAthlete: {} };
+  if (!(payload.skipEmptyPush && devices.length === 0)) {
+    r = payload.transport === 'single'
+      ? await d.sendPushDetailed(devices, build(DEFAULT_NOTIFICATION_LOCALE))
+      : await d.sendPushLocalized(devices, build);
+  }
+  if (payload.inbox) {
+    const rows = typeof payload.inbox.rows === 'function' ? await payload.inbox.rows() : payload.inbox.rows;
+    await d.persistNotifications([...rows], r.byAthlete);
+  }
+  console.info(`[notify] exact kind=${kind} devices=${devices.length} sent=${r.sent}${payload.inbox ? ' inbox' : ''}`);
+  return {
+    mode: 'exact',
+    recipients: new Set(devices.map((s) => s.athlete_id)).size,
+    sent: r.sent,
+    deduped: 0,
+    notRouted: 0,
+    dedupUnrecorded: false,
+    byAthlete: r.byAthlete,
+  };
+}
+
+export function sendNotification(
+  kind: string,
+  recipients: ExactRecipients,
+  payload: ExactPayload,
+  deps?: Partial<SendDeps>,
+): Promise<SendNotificationResult & { byAthlete: Record<string, number> }>;
+export function sendNotification(
   kind: string,
   recipients: NotificationRecipients,
   payload: NotificationPayload,
+  deps?: Partial<SendDeps>,
+): Promise<SendNotificationResult>;
+export async function sendNotification(
+  kind: string,
+  recipients: NotificationRecipients | ExactRecipients,
+  payload: NotificationPayload | ExactPayload,
   deps: Partial<SendDeps> = {},
 ): Promise<SendNotificationResult> {
   const d: SendDeps = { ...LIVE, ...deps };
+  if ('push' in payload && typeof payload.push === 'function') return sendExact(kind, recipients as ExactRecipients, payload, d);
+  return sendRouted(kind, recipients as NotificationRecipients, payload as NotificationPayload, d);
+}
+
+async function sendRouted(
+  kind: string,
+  recipients: NotificationRecipients,
+  payload: NotificationPayload,
+  d: SendDeps,
+): Promise<SendNotificationResult> {
   const copy = copyOf(payload);
   const keyed = !!(payload.objectId && String(payload.objectId).trim());
 
