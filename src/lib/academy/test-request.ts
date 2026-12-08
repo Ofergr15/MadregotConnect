@@ -64,11 +64,12 @@ export function testRequestCopy(
 ): { title: string; body: string } {
   const coach = (p.coach || '').trim().split(/\s+/)[0] || '';
   // Hebrew verbs agree with the coach; gender is null on most rows, hence the neutral fallback.
-  const asks = p.coachGender === 'female' ? 'מבקשת' : p.coachGender === 'male' ? 'מבקש' : 'מבקש/ת';
+  const asks = p.coachGender === 'female' ? 'מבקשת' : p.coachGender === 'male' ? 'מבקש' : null;
+  const lead = coach ? (asks ? `${coach} ${asks}: ` : `בקשה מ־${coach}: `) : '';
   return locale === 'he'
     ? {
         title: '🎯 חסר לנו הטסט האחרון שלך',
-        body: `${coach ? `${coach} ${asks}: ` : ''}אפשר למצוא אותו בשעון או להקליד. ממנו נחשב לך קצבים אישיים לכל אימון.`,
+        body: `${lead}אפשר למצוא אותו בשעון או להקליד. ממנו נחשב לך קצבים אישיים לכל אימון.`,
       }
     : {
         title: '🎯 We are missing your latest test',

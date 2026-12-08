@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { COACH_ID } from '@/lib/constants';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { buildPlanWeek } from '@/lib/athletes/plan-week';
@@ -240,7 +241,10 @@ async function packFor(db: Db, athleteId: string, w: StoryWindow): Promise<Story
     db.from('groups').select('name').eq('id', groupId).maybeSingle(),
     db.from('athletes').select('id, name, avatar_url').eq('coach_id', COACH_ID).eq('group_id', groupId).eq('status', 'active'),
   ]);
-  const people = (members || []) as Array<{ id: string; name: string | null; avatar_url: string | null }>;
+  // Pack-mates as the story's owner may see them: no test account on a real runner's card, and
+  // a test account (App Review) sees only its demo group — never a real member's name or face.
+  const { sees } = await callerVisibility(db as never, { athleteId, isStaff: false });
+  const people = ((members || []) as Array<{ id: string; name: string | null; avatar_url: string | null }>).filter((p) => sees(p.id));
   if (people.length < 2) return null;
   const ids = people.map((p) => p.id);
   const lastStart = addDays(w.weekStart, -7);
@@ -347,12 +351,16 @@ async function greetName(db: Db, athleteId: string, latin: string | null): Promi
 export async function loadWeekStory(db: Db, athleteId: string, today: string, hour: number, now = new Date()): Promise<WeekStory | null> {
   const w = storyWindow(today, hour);
   if (!w) return null;
+  // The athlete row and the ten weeks of runs are independent: one round trip, not two
+  // (task 309). The runs are discarded unread when the athlete is not in the club.
+  const actsRead = runsBetween(db, athleteId, addDays(w.weekStart, -70), addDays(w.weekEnd, 1));
+  actsRead.catch(() => {});
   const { data: a } = await db.from('athletes').select('id, name, is_academy, notification_prefs')
     .eq('id', athleteId).eq('coach_id', COACH_ID).maybeSingle();
   const athlete = a as { name: string | null; is_academy: boolean | null; notification_prefs: Record<string, unknown> | null } | null;
   if (!athlete) return null;
 
-  const acts = await runsBetween(db, athleteId, addDays(w.weekStart, -70), addDays(w.weekEnd, 1));
+  const acts = await actsRead;
   const pw = buildPlanWeek(filterQualifyingRuns(acts), wallFor(w, now));
   if (!pw.runs) return null;
   const lastKm = pw.lastDays.reduce((s, k) => s + k, 0);

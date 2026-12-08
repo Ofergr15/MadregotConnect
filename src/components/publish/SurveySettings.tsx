@@ -24,7 +24,7 @@ export interface SurveyTemplate { key: string; emoji: string; question: string; 
 export const SURVEY_TEMPLATES: SurveyTemplate[] = [
   { key: 'date', emoji: '📅', question: 'איזה ערב מתאים לכם?', options: ['', '', 'לא אוכל להגיע'], multi: true },
   { key: 'yesno', emoji: '✅', question: '', options: ['כן', 'לא'] },
-  { key: 'race', emoji: '🏁', question: 'מי רץ במרוץ?', options: ['נרשמתי', 'מתלבט/ת', 'לא הפעם'] },
+  { key: 'race', emoji: '🏁', question: 'מי רץ במרוץ?', options: ['נרשמתי', 'עוד לא החלטתי', 'לא הפעם'] },
   { key: 'gear', emoji: '👕', question: 'איזו מידה להזמין לך?', options: ['XS', 'S', 'M', 'L', 'XL'] },
   { key: 'workout', emoji: '🏃', question: 'איזה אימון בא לכם?', options: ['', ''] },
   { key: 'blank', emoji: '✏️', question: '', options: ['', ''] },

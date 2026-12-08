@@ -25,8 +25,8 @@ describe('AcademyThreadPanel — a failed open is an error with a retry, not a s
     expect(errorAt).toBeLessThan(spinnerAt);
   });
 
-  it('offers נסה שוב', () => {
-    expect(src).toContain('נסה שוב');
+  it('offers נסו שוב', () => {
+    expect(src).toContain('נסו שוב');
     expect(src.match(/<RetryButton onRetry=/g)?.length).toBe(2);
   });
 });

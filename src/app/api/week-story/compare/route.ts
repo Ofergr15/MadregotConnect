@@ -3,9 +3,10 @@ import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { hasRole } from '@/lib/auth/roles';
 import { israelNow, israelToday } from '@/lib/utils';
+import { isCalendarDate } from '@/lib/calendar-date';
 import { lastClosedWindow } from '@/lib/week-story/summary';
 import { loadWeekCompare } from '@/lib/week-story/compare-server';
-import { isCalendarDate } from '@/lib/calendar-date';
+import { errorBody, internalErrorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,18 +33,18 @@ export async function GET(request: Request) {
   let weekStart: string;
   if (raw) {
     if (!isCalendarDate(raw) || new Date(`${raw}T12:00:00Z`).getUTCDay() !== 1) {
-      return NextResponse.json({ error: 'weekStart must be a Monday (YYYY-MM-DD)' }, { status: 400, headers: PRIVATE });
+      return NextResponse.json(errorBody(400, 'weekStart must be a Monday (YYYY-MM-DD)'), { status: 400, headers: PRIVATE });
     }
     weekStart = raw;
   } else {
     weekStart = lastClosedWindow(israelToday(), israelNow().hour).weekStart;
   }
-  if (weekStart > israelToday()) return NextResponse.json({ error: 'future week' }, { status: 400, headers: PRIVATE });
+  if (weekStart > israelToday()) return NextResponse.json(errorBody(400, 'future week'), { status: 400, headers: PRIVATE });
 
   try {
     return NextResponse.json({ compare: await loadWeekCompare(createServerClient(), athleteId, weekStart) }, { headers: PRIVATE });
   } catch (err) {
     console.error('week-story compare failed:', err);
-    return NextResponse.json({ error: 'Failed to read the week' }, { status: 500, headers: PRIVATE });
+    return NextResponse.json(internalErrorBody('Failed to read the week'), { status: 500, headers: PRIVATE });
   }
 }
