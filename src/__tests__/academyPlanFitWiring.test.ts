@@ -24,7 +24,7 @@ describe('advisory, never blocking', () => {
 
   it('keeps the clash on the day it is about rather than in a list at the bottom', () => {
     expect(composer).toContain('clashByDay.get(day)');
-    expect(composer).toContain('לא מתאמן/ת ביום זה');
+    expect(composer).toContain(': אין אימון ביום זה');
   });
 });
 
