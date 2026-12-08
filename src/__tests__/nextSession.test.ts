@@ -155,11 +155,15 @@ describe('from 20:00', () => {
 describe('the feed box', () => {
   const card = read('components/feed/NextSessionCard.tsx');
 
-  it('reads the watch and never pushes to it', () => {
-    // His instruction: the athlete can see whether it arrived, and cannot ask.
+  it('reads the watch, and pushes to it only from the red pill behind the personal_race_workout flag', () => {
+    // His first instruction: the athlete can see whether it arrived, and cannot ask. Changed
+    // 2026-12-05 (Valencia: he tapped the red watch and nothing happened) — but only behind a
+    // default-off flag, and only while the session is NOT on the watch.
     expect(card).toMatch(/useApi<WatchState>\('\/api\/my-watch'\)/);
-    expect(card).not.toMatch(/method: 'POST'/);
-    expect(card).not.toMatch(/sendToWatch/);
+    expect(card.match(/method: 'POST'/g)?.length).toBe(1);
+    expect(card).toMatch(/useFeature\('personal_race_workout'\)/);
+    expect(card).toMatch(/watchKnown && sendFromPill && watchState === 'none' &&/);
+    expect(card).toMatch(/watchKnown && !\(sendFromPill && watchState === 'none'\) &&/);
   });
 
   it('says nothing about the watch when there is no watch to ask about', () => {

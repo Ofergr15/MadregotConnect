@@ -793,6 +793,7 @@ Who may call each route, and why the public ones are safe, is in `docs/route-aut
 | route | methods | gate | flags | purpose |
 |---|---|---|---|---|
 | `/api/staff/attention` | GET | resolveVerifiedCaller | dyn | GET /api/staff/attention What is waiting for a coach, as counts: the dot on the "ניהול" tab and the numbers on the Management page's "היו… |
+| `/api/staff/personal-workout` | POST | requireSession | dyn | POST /api/staff/personal-workout — staff write ONE runner's race workout (their own manual week, lib/plans/personal-week.ts) and push it to their Garmin; `personal_race_workout` flag, 404 off. |
 
 ## store
 

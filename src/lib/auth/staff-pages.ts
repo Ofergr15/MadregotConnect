@@ -23,6 +23,7 @@ export const STAFF_ONLY_PATHS = [
   '/dashboard/move',
   '/dashboard/week',
   '/dashboard/race-day',
+  '/dashboard/personal-workout',
 ] as const;
 
 /** Any staff role opens them all; approving members is enough for the entry queue. */
