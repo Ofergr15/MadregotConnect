@@ -19,6 +19,7 @@ import { PLAN_DAYS_KEY, parsePlanDays, type PlanDays } from './plan-days';
 import { QUALITY_TYPES, SHARE_TYPES, pushReady, detectReps, fromMinutes, repPace, toMinutes, type QsSession, type QualityWorkout } from './model';
 
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
+import { pendingAthleteIds } from '@/lib/auth/pending-athletes';
 type Db = ReturnType<typeof createServerClient>;
 
 /**
@@ -226,7 +227,7 @@ export async function loadQualitySession(supabase: Db, date: string): Promise<Qs
   // Attendance weeks start on Sunday; the day is an offset into the week.
   const dow = dowOf(date);
   // start_time is local wall-clock time stored as +00:00, so a naive day range is the local day.
-  const [acts, att, aths, grps, stored, special, planDays] = await Promise.all([
+  const [acts, att, aths, grps, stored, special, planDays, pending] = await Promise.all([
     supabase.from('athlete_activities')
       .select('id, athlete_id, start_time, distance, duration, average_pace, average_hr, laps').or(RUNS_ONLY_OR)
       .gte('start_time', `${date}T00:00:00`)
@@ -241,12 +242,15 @@ export async function loadQualitySession(supabase: Db, date: string): Promise<Qs
     loadPlan(supabase, date),
     loadSpecialDays(supabase),
     loadPlanDays(supabase),
+    pendingAthleteIds(supabase as never),
   ]);
   const failed = [acts, att, aths, grps].find(r => r.error);
   if (failed?.error) throw failed.error;
 
   const workout = dayWorkout(stored, date, special, planDays);
-  const rows = ((acts.data || []) as Array<Omit<ActivityRow, 'gps_points'>>).map(r => ({ ...r, gps_points: null }));
+  // Unapproved runners (#77) are in no session the story editor publishes from.
+  const rows = ((acts.data || []) as Array<Omit<ActivityRow, 'gps_points'>>)
+    .filter(r => !pending.has(r.athlete_id)).map(r => ({ ...r, gps_points: null }));
   const lapsById = new Map(rows.map(r => [r.id, normalizeStoredLaps(r.laps)]));
   const athleteOf = new Map(rows.map(r => [r.id, r.athlete_id]));
   const base = buildSession(date, rows, (att.data || []) as AttendanceRow[], (aths.data || []) as AthleteRow[], (grps.data || []) as GroupRow[]);

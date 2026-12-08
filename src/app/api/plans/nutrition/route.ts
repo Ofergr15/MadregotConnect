@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { authError, requireSession } from '@/lib/auth-session';
+import { requireMember } from '@/lib/auth/self-or-staff';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,6 +19,10 @@ async function requireStaff(request: Request) {
 // GET - List all nutrition plans for the coach
 export async function GET(request: Request) {
   try {
+    // Members only (2026-12-02, docs/security/unauthenticated-writes-2026-12-02.md): the
+    // coach's whole plan library, `select('*')`, was readable with no session.
+    const denied = await requireMember(request);
+    if (denied) return denied;
     const supabase = createServerClient();
 
     const { data: plans, error } = await supabase

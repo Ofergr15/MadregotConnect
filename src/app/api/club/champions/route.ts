@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
-import { testAccountIds, hiddenTestAccountsFor } from '@/lib/athletes/test-accounts';
+import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { israelToday } from '@/lib/utils';
 import { readResults, readSuggestions } from '@/lib/champions/server';
 import { leaderboardOptOutIds } from '@/lib/records/opt-out';
@@ -20,7 +20,7 @@ export async function GET(request: Request) {
   const db = createServerClient();
   const { ready, rows: allRows } = await readResults(db);
   // Test accounts (migration 201) stay off the boards for other members; staff keep them.
-  const hiddenTest = hiddenTestAccountsFor(await testAccountIds(db), caller);
+  const hiddenTest = (await callerVisibility(db, caller)).hidden;
   // Opted out of the boards (migration 195): off the champions too, except to themselves (task 213).
   const optedOut = await leaderboardOptOutIds(db, [...new Set(allRows.map((r) => r.athleteId))]);
   const rows = allRows.filter((r) => !hiddenTest.has(r.athleteId) && (!optedOut.has(r.athleteId) || r.athleteId === caller.athleteId));
