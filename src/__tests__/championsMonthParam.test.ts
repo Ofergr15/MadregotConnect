@@ -19,7 +19,7 @@ function chain() {
   return c;
 }
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({ from: () => chain() }) }));
-vi.mock('@/lib/records/gate', () => ({ recordsGate: async () => ({ out: null }) }));
+vi.mock('@/lib/records/gate', () => ({ recordsGate: async () => ({ out: null, caller: { athleteId: 'a1' } }) }));
 vi.mock('@/lib/records/server', () => ({ readRoster: async () => [{ id: 'a1', name: 'A' }] }));
 vi.mock('@/lib/athletes/weekly-volume', () => ({ fetchWeeklyVolume: async () => ({ byAthlete: new Map() }) }));
 vi.mock('@/lib/prs/club-records-store', () => ({ getClubRecords: async () => ({ snapshot: { breaks: {} } }) }));

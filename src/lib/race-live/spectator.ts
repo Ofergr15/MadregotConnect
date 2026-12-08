@@ -19,18 +19,16 @@
  * SNAPSHOT_TTL_MS to show — the same order as the page's own poll.
  *
  * Why not a public CDN cache: the response differs by viewer (map opt-in) and is member-gated, so
- * a shared edge cache would hand one member's view to another. The route sends
- * `Cache-Control: private, max-age=5` instead (the browser and a native client keep it 5 s).
+ * a shared edge cache would hand one member's view to another. The route's Cache-Control is
+ * private (no-store inside the race window, max-age=30 outside — lib/race-live/cache-headers.ts).
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { liveBoard, type BoardRunner } from './server';
 import { phoneEtaSec, raceWindowOpen } from './phone';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Db = SupabaseClient<any, any, any>;
+type Db = SupabaseClient;
 
 export const SNAPSHOT_TTL_MS = 5_000;
-export const SPECTATOR_CACHE_CONTROL = 'private, max-age=5';
 
 type Board = Awaited<ReturnType<typeof liveBoard>>;
 interface PositionRow { athlete_id: string; lat: number; lon: number; distance_m: number; elapsed_sec: number | null; at: string }

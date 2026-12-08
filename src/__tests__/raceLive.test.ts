@@ -186,7 +186,7 @@ describe('replay dry run (whole path: feed → store → claim → push → feed
     expect(db.tables.race_milestones).toHaveLength(12);
     expect(sent.length).toBe(6);
     const r1Finish = sent.find((s) => s.tag === `race-${EVENT}-r1-finish`)!;
-    expect(r1Finish.body).toBe(`שם r1 סיים/ה ב-${formatClock(profileSplits(REPLAY_PROFILES[0]).at(-1)!.elapsedSec)} 🎉`);
+    expect(r1Finish.body).toBe(`שם r1 · סיום ב-${formatClock(profileSplits(REPLAY_PROFILES[0]).at(-1)!.elapsedSec)} 🎉`);
     expect(r1Finish.to).not.toContain('r1');
     expect(r1Finish.to).not.toContain('offFan');
     expect(r1Finish.to).toContain('fan2'); // finish reaches the whole enabled club

@@ -3,6 +3,8 @@ import { createServerClient } from '@/lib/supabase/server';
 import { requireMember } from '@/lib/auth/self-or-staff';
 import { requireAthlete, authError } from '@/lib/auth-session';
 import { israelToday } from '@/lib/utils';
+import { testAccountIds } from '@/lib/athletes/test-accounts';
+import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { notifyAthlete } from '@/lib/push';
 import { meetupPostedCopy, meetupCancelledCopy } from '@/lib/notifications/copy';
 import { CLUB_SPOTS, KIND_LABEL, validateMeetupDraft, sortMeetups, usualPace, addDaysIso, feedHiddenIds, paceToSeconds } from '@/lib/runs/meetups';
@@ -51,11 +53,17 @@ export async function GET(request: Request) {
     if (error) throw error;
     const allRows = (rows || []) as MeetupRow[];
     const allIds = allRows.map((m) => m.id);
-    const [reqs, invites, msgs] = await Promise.all([
+    const [reqsAll, invitesAll, msgs, testIds] = await Promise.all([
       allIds.length ? safeRows<RequestRow>(db.from('run_meetup_requests').select('meetup_id, athlete_id, status, created_at').in('meetup_id', allIds)) : [],
       allIds.length ? safeRows<{ meetup_id: string; athlete_id: string }>(db.from('run_meetup_invites').select('meetup_id, athlete_id').in('meetup_id', allIds)) : [],
       allIds.length ? safeRows<{ meetup_id: string }>(db.from('run_meetup_messages').select('meetup_id').in('meetup_id', allIds)) : [],
+      testAccountIds(db),
     ]);
+    // Test accounts (migration 201 — the App Review account): their runs, their joins and their
+    // requests are not on anyone else's board. Staff and the account itself still see them.
+    const hiddenTest = (await callerVisibility(db, { athleteId: viewerId, isStaff: auth.ok && auth.user.isStaff }, testIds)).hidden;
+    const reqs = hiddenTest.size ? reqsAll.filter((r) => !hiddenTest.has(r.athlete_id)) : reqsAll;
+    const invites = hiddenTest.size ? invitesAll.filter((r) => !hiddenTest.has(r.athlete_id)) : invitesAll;
     const groupId = viewerId ? ros.groupOf.get(viewerId) ?? null : null;
     const viewer = viewerId ? { id: viewerId, groupId } : null;
     const hidden = new Set(feedHiddenIds((me as { notification_prefs?: unknown } | null)?.notification_prefs));
@@ -63,6 +71,7 @@ export async function GET(request: Request) {
     for (const m of msgs) msgCount.set(m.meetup_id, (msgCount.get(m.meetup_id) || 0) + 1);
 
     let out = allRows.flatMap((m) => {
+      if (hiddenTest.has(m.host_athlete_id)) return [];
       const f = factsFor(m, reqs, invites, viewerId);
       if (!visibleTo(m, f, viewer, ros.groupOf.get(m.host_athlete_id))) return [];
       const involved = !!viewerId && (m.host_athlete_id === viewerId || f.myStatus === 'accepted' || f.myStatus === 'waitlist' || f.myStatus === 'pending');

@@ -21,7 +21,7 @@ export interface Intake {
 export const HEARD_FROM = ['club-member', 'saw-us', 'race', 'instagram', 'facebook', 'other'] as const;
 export type HeardFrom = (typeof HEARD_FROM)[number];
 export const HEARD_LABEL: Record<HeardFrom, string> = {
-  'club-member': 'חבר/ה במועדון', 'saw-us': 'ראיתי אותנו רצים', race: 'מרוץ', instagram: 'אינסטגרם', facebook: 'פייסבוק', other: 'אחר',
+  'club-member': 'חברים במועדון', 'saw-us': 'ראיתי אותנו רצים', race: 'מרוץ', instagram: 'אינסטגרם', facebook: 'פייסבוק', other: 'אחר',
 };
 
 const DISTANCES: Distance[] = ['marathon', 'half', '10k', '5k'];
@@ -60,9 +60,9 @@ export function intakeLines(raw: unknown): string[] {
     const where = [i.race, i.year].filter(Boolean).join(' ');
     out.push(`${DISTANCE_HE[i.bestDistance]} ${clock(i.bestSeconds)}${where ? ` · ${where}` : ''}`);
   } else if (i.noRace) {
-    out.push('עוד לא רץ/ה מרוץ');
+    out.push('עוד בלי מרוץ');
   }
-  if (i.heardFrom) out.push(`הגיע/ה דרך: ${HEARD_LABEL[i.heardFrom]}${i.heardWho ? ` — ${i.heardWho}` : ''}`);
-  if (i.academyInterest) out.push('מתעניין/ת גם באקדמיה');
+  if (i.heardFrom) out.push(`הגעה דרך: ${HEARD_LABEL[i.heardFrom]}${i.heardWho ? ` — ${i.heardWho}` : ''}`);
+  if (i.academyInterest) out.push('עניין גם באקדמיה');
   return out;
 }
