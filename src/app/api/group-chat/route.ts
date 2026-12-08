@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { mutedGroupsOf } from '@/lib/group-chat/mutes';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
@@ -21,11 +22,15 @@ export async function GET(request: Request) {
     if (denied) return denied;
     const db = createServerClient();
 
-    const [{ error, groups }, mutedGroups] = await Promise.all([
+    const [{ error, groups: visible }, mutedGroups, vis] = await Promise.all([
       visibleChatGroups(db, caller),
       mutedGroupsOf(db, caller.athleteId),
+      callerVisibility(db, caller),
     ]);
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    // App Review (01.12): a test-account caller only ever gets its demo group's chat, even if it
+    // were moved into a real group or made a pack leader.
+    const groups = visible.filter((g) => !vis.scope || vis.scope.groupIds.has(g.id));
     const ids = groups.map((g) => g.id);
     const name = new Map(groups.map((g) => [g.id, g.name]));
     const byChannel = new Map(ids.map((id) => [groupChannelId(id), id]));
@@ -91,11 +96,12 @@ export async function POST(request: Request) {
     const groupId = String(body?.groupId || '').trim();
     if (!groupId) return NextResponse.json({ error: 'groupId required' }, { status: 400 });
     const db = createServerClient();
-    const members = await groupChatMembers(db, groupId);
-    if (!members) return NextResponse.json({ error: 'not found' }, { status: 404 });
+    const roster = await groupChatMembers(db, groupId);
+    if (!roster) return NextResponse.json({ error: 'not found' }, { status: 404 });
+    const members = roster.ids;
     if (!mayEnter(caller, members)) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
     const { data: g } = await db.from('groups').select('name').eq('id', groupId).maybeSingle();
-    const { id, cid } = await ensureGroupChannel(getStreamServerClient(), db, groupId, members, caller.athleteId);
+    const { id, cid } = await ensureGroupChannel(getStreamServerClient(), db, groupId, roster, caller.athleteId);
     return NextResponse.json({ groupId, name: g?.name || groupId, channelId: id, cid, members, viewerId: caller.athleteId ?? null });
   } catch (err: unknown) {
     console.error('POST /api/group-chat error:', err);

@@ -21,13 +21,13 @@ export async function POST(request: Request) {
   try {
     const { denied, caller } = await resolveVerifiedCaller(request);
     if (denied) return denied;
-    if (!caller.athleteId) return NextResponse.json({ error: 'no athlete identity' }, { status: 403, headers: NO_STORE });
+    if (!caller.athleteId) return NextResponse.json({ error: 'no athlete identity', code: 'forbidden' }, { status: 403, headers: NO_STORE });
     const body = await request.json().catch(() => ({}));
     const groupId = typeof body?.groupId === 'string' ? body.groupId.trim() : '';
-    if (!groupId) return NextResponse.json({ error: 'groupId required' }, { status: 400, headers: NO_STORE });
-    const members = await groupChatMembers(createServerClient(), groupId);
-    if (!members) return NextResponse.json({ error: 'not found' }, { status: 404, headers: NO_STORE });
-    if (!mayEnter(caller, members)) return NextResponse.json({ error: 'forbidden' }, { status: 403, headers: NO_STORE });
+    if (!groupId) return NextResponse.json({ error: 'groupId required', code: 'bad_request' }, { status: 400, headers: NO_STORE });
+    const roster = await groupChatMembers(createServerClient(), groupId);
+    if (!roster) return NextResponse.json({ error: 'not found', code: 'not_found' }, { status: 404, headers: NO_STORE });
+    if (!mayEnter(caller, roster.ids)) return NextResponse.json({ error: 'forbidden', code: 'forbidden' }, { status: 403, headers: NO_STORE });
 
     if (!caller.viewingAsBy) {
       try {

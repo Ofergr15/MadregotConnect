@@ -14,7 +14,7 @@ let members: string[] | null = ['me', 'x'];
 let groups = [{ id: 'g1', name: 'A' }, { id: 'g2', name: 'B' }];
 vi.mock('@/lib/group-chat/server', async (o) => ({
   ...(await o<object>()),
-  groupChatMembers: async () => members,
+  groupChatMembers: async () => (members ? { ids: members, complete: true } : null),
   visibleChatGroups: async () => ({ error: null, groups }),
 }));
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({}) }));
