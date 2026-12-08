@@ -6,6 +6,7 @@ import { waShareUrl, waPhone } from '@/lib/academy/manage';
 import { meetupWaText } from '@/lib/runs/meetups';
 import { rosterFull, factsFor, visibleTo, areaOf, type MeetupRow, type RequestRow } from '@/lib/runs/meetups-server';
 import { canSeeExact } from '@/lib/runs/together';
+import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,6 +31,12 @@ export async function GET(request: Request, { params }: Params) {
   if (!row) return NextResponse.json({ error: 'No such run' }, { status: 404 });
   const m = row as MeetupRow;
   const me = auth.user.athleteId;
+  // Test accounts (App Review): the same rule as the run's detail — a test host's run doesn't exist
+  // for anyone else, and a test caller reaches only itself + its demo group, never a real member's
+  // number (security review of #477). Staff unchanged.
+  const vis = await callerVisibility(db, { athleteId: me, isStaff: auth.user.isStaff });
+  if (!vis.sees(m.host_athlete_id)) return NextResponse.json({ error: 'No such run', code: 'not_found' }, { status: 404 });
+  if (!vis.sees(to)) return NextResponse.json({ error: 'Not in this run', code: 'forbidden' }, { status: 403 });
   const f = factsFor(m, (reqs || []) as RequestRow[], inv.error ? [] : (inv.data || []) as Array<{ meetup_id: string; athlete_id: string }>, me);
   const going = [m.host_athlete_id, ...f.joinedIds];
   // Only for someone who may see this run, and only to the run's own people: this is not a

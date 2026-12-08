@@ -20,6 +20,11 @@ let caller: Record<string, unknown> = {};
 let acts: unknown[] = [];
 let hidesPace = false;
 
+vi.mock('@/lib/athletes/test-caller-scope', () => ({
+  // Not what these tests are about: no test-account caller here (App Review gate, test-caller-scope).
+  callerVisibility: async () => ({ scope: null, hidden: new Set<string>(), sees: () => true }),
+  isTestCaller: async () => false,
+}));
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({
     from: (table: string) => {
@@ -49,7 +54,7 @@ vi.mock('@/lib/auth/self-or-staff', async (orig) => ({
   requireStaffCaller: async () => ({ denied: null, caller }),
 }));
 vi.mock('@/lib/supabase/paginate', () => ({ fetchAllRows: async () => acts }));
-vi.mock('@/lib/athletes/test-accounts', () => ({ hiddenFromCaller: async () => false }));
+vi.mock('@/lib/athletes/test-accounts', () => ({ hiddenFromCaller: async () => false, testAccountIds: async () => new Set<string>() }));
 vi.mock('@/lib/athletes/week-pref', () => ({ readWeekStartDay: async () => 1 }));
 vi.mock('@/lib/wellness/read', () => ({ readWellnessNights: async () => [] }));
 vi.mock('@/lib/week-story/server', () => ({ planBreakdownFor: async () => null }));
