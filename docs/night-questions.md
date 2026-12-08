@@ -21,6 +21,9 @@ Open owner questions from the unattended night runs. Each has the safe default t
 ## Task 168 — Data retention
 
 - **Turn the purge on, and are the windows right?** Default shipped: the daily job is a **dry run** (counts only) until `RETENTION_PURGE=on` is set in Vercel. Windows: notifications 400 d (sent/cancelled, never ledger or recurring), push deliveries 90 d, client events 90 d, email log 365 d (bounces/complaints kept), race positions 2 d, login codes/handoffs 7 d after expiry. Chat is not purged (no approved policy).
+## Task 170: no `any` outside catch clauses
+
+- **Should the src/ ratchet fail on a stale baseline, like #224's does for src/app/api?** Default shipped: no. It fails only when a file gains an `any`. #205 and #224 remove `any` in parallel, so a strict check would turn main red for whichever PR merged second. Once those merge, switching to strict is a one-line change.
 
 ## Task 166 — One retry/backoff helper
 

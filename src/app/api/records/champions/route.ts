@@ -38,7 +38,7 @@ function monthBounds(month: string) {
  */
 export async function GET(request: Request) {
   try {
-    const { out } = await recordsGate(request);
+    const { out, caller } = await recordsGate(request);
     if (out) return out;
     const today = israelToday();
     const q = new URL(request.url).searchParams.get('month');
@@ -47,7 +47,7 @@ export async function GET(request: Request) {
     const month = q && /^\d{4}-(0[1-9]|1[0-2])$/.test(q) ? q : today.slice(0, 7);
     const { prev, start, next } = monthBounds(month);
     const db = createServerClient();
-    const roster = await readRoster(db, today);
+    const roster = await readRoster(db, today, { keepId: caller.athleteId, viewer: caller });
     const ids = roster.map((p) => p.id);
 
     const rows = ids.length ? await fetchAllRows<RunActivityRow & { athlete_id: string }>((from, to) =>
