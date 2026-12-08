@@ -35,8 +35,9 @@ export async function POST(request: Request) {
     if (!text) return NextResponse.json({ error: 'text empty or too long' }, { status: 400 });
 
     const db = createServerClient();
-    const all = await groupChatMembers(db, groupId);
-    if (!all) return NextResponse.json({ error: 'not found' }, { status: 404 });
+    const roster = await groupChatMembers(db, groupId);
+    if (!roster) return NextResponse.json({ error: 'not found' }, { status: 404 });
+    const all = roster.ids;
     const { left, muted } = await chatExclusions(db, groupId, all);
     const members = all.filter((id) => !left.has(id));
     const plan = await loadGroupChatPushPlan(db, { groupId, authorId: caller.athleteId, members, text, muted });

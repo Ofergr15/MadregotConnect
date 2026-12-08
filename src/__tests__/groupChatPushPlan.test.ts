@@ -64,7 +64,7 @@ vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client })
 const sendMessage = vi.fn(async (m: { id?: string }) => ({ message: { id: m.id || 'm1' } }));
 vi.mock('@/lib/group-chat/server', () => ({
   groupChannelId: (g: string) => `pack-${g}`,
-  groupChatMembers: async (_db: unknown, g: string) => (g === GROUP ? [AUTHOR, A, B, C] : null),
+  groupChatMembers: async (_db: unknown, g: string) => (g === GROUP ? { ids: [AUTHOR, A, B, C], complete: true } : null),
   ensureGroupChannel: async () => ({ channel: { sendMessage }, id: `pack-${GROUP}`, cid: 'x' }),
 }));
 vi.mock('@/lib/stream/server', () => ({ CHANNEL_TYPE: 'messaging', getStreamServerClient: () => ({}) }));

@@ -4,6 +4,7 @@ import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { cleanSplits, isPointKey, type Split } from '@/lib/race-live/core';
 import { raceWindowOpen } from '@/lib/race-live/phone';
 import { raceDayStatus, type StatusRunnerInput } from '@/lib/race-live/status';
+import { readOfficialState } from '@/lib/race-live/official-results-server';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,7 +18,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const { eventId } = await params;
   const { denied, caller } = await resolveVerifiedCaller(request);
   if (denied) return denied;
-  if (!caller.isSuperUser && !caller.isStaff) return NextResponse.json({ error: 'Staff only' }, { status: 403 });
+  if (!caller.isSuperUser && !caller.isStaff) return NextResponse.json({ error: 'Staff only', code: 'staff_required' }, { status: 403 });
   const db = createServerClient();
   try {
     const nowMs = Date.now();
@@ -61,10 +62,10 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         livetrackPolledAt: optOut ? null : e.livetrack_polled_at,
       };
     });
-    const status = raceDayStatus({ nowMs, runners, poller: cfg.data ?? null });
+    const status = raceDayStatus({ nowMs, runners, poller: cfg.data ?? null, official: (await readOfficialState(db))[eventId] ?? null });
     return NextResponse.json({ eventId, checkedAt: new Date(nowMs).toISOString(), windowOpen, ...status }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (err) {
     console.error('[race-live/status] failed', err);
-    return NextResponse.json({ error: 'Failed to load' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to load', code: 'internal' }, { status: 500 });
   }
 }

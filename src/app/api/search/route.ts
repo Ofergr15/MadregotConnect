@@ -4,7 +4,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { isCoreRunner } from '@/lib/core-runner';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
-import { testAccountIds, hiddenTestAccountsFor } from '@/lib/athletes/test-accounts';
+import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { containsPattern, quoteFilterValue } from '@/lib/db/like';
 import { nameMatches, textMatches } from '@/lib/search/match';
 import { STORE_OPEN } from '@/lib/nav-items';
@@ -38,9 +38,13 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     const q = (searchParams.get('q') || '').trim();
     const supabase = createServerClient();
+    // Who this caller may see: test accounts hidden from members; for a test-account caller (App
+    // Review, 01.12) everyone outside its demo group, and no photo albums (real faces).
+    const visRead = callerVisibility(supabase, caller);
+    visRead.catch(() => {});
     // `?start=1`: what the screen shows before anything is typed (mockup search-mockup.html,
     // Ofer 2026-10-19) — the caller's pack, the next races, the newest photo albums.
-    if (searchParams.get('start')) return NextResponse.json(await startOf(supabase, caller.athleteId, hiddenTestAccountsFor(await testAccountIds(supabase), caller)));
+    if (searchParams.get('start')) return NextResponse.json(await startOf(supabase, caller.athleteId, (await visRead).hidden, !!(await visRead).scope));
     if (q.length < MIN_QUERY_LENGTH) {
       return NextResponse.json({ members: [], events: [], products: [], perks: [], albums: [], runs: EMPTY_RUNS });
     }
@@ -104,7 +108,7 @@ export async function GET(request: Request) {
     // Not the ones waiting to be let in (approved = false), the same reading as runs.ts and
     // the feed: a pending applicant is not a club member a teammate can find yet.
     const pending = await pendingAthleteIds(supabase as never).catch(() => new Set<string>());
-    const hiddenTest = hiddenTestAccountsFor(await testAccountIds(supabase), caller);
+    const hiddenTest = (await visRead).hidden;
     const matched = (membersRes.error ? [] : membersRes.data || [])
       .filter((a: { id: string; name: string | null }) => !pending.has(a.id) && !hiddenTest.has(a.id) && nameMatches(a.name, q))
       .slice(0, RESULT_LIMIT) as Array<{ id: string; name: string; avatar_url: string | null; group_id?: string | null }>;
@@ -162,7 +166,7 @@ export async function GET(request: Request) {
     );
 
     const [albums, runs] = await Promise.all([albumsP, runsP]);
-    return NextResponse.json({ members, events, products, perks, albums, runs });
+    return NextResponse.json({ members, events, products, perks, albums: (await visRead).scope ? [] : albums, runs });
   } catch (error) {
     console.error('Search failed:', error);
     return NextResponse.json({ error: 'Search failed' }, { status: 500 });
@@ -201,7 +205,7 @@ async function albumRows(folders: PhotoFolder[]) {
 }
 
 /** Before typing: the caller's pack, the next three races, the three newest albums. */
-async function startOf(supabase: Db, athleteId: string | null | undefined, hiddenTest: Set<string> = new Set()) {
+async function startOf(supabase: Db, athleteId: string | null | undefined, hiddenTest: Set<string> = new Set(), noAlbums = false) {
   const today = israelToday();
   const { data: me } = athleteId
     ? await supabase.from('athletes').select('group_id').eq('id', athleteId).maybeSingle()
@@ -221,7 +225,7 @@ async function startOf(supabase: Db, athleteId: string | null | undefined, hidde
     packName: (groupRes.data as { name?: string } | null)?.name ?? null,
     races: ((racesRes.error ? [] : racesRes.data) || []).filter((e: { id: string }) => !hiddenRaces.has(e.id)) as Array<{ id: string; name: string; kind: string; date: string; location: string }>,
     // The pinned folder leads the photos home; here it is the newest that matter.
-    albums: await albumRows(folders.filter((f) => !f.pinned && hasMedia(f)).slice(0, 3)),
+    albums: noAlbums ? [] : await albumRows(folders.filter((f) => !f.pinned && hasMedia(f)).slice(0, 3)),
     today,
   };
 }

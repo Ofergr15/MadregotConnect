@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireSession, authError } from '@/lib/auth-session';
+import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 
 export const dynamic = 'force-dynamic';
 
@@ -50,7 +51,9 @@ export async function GET(
       .order('created_at', { ascending: true });
     if (error) throw error;
 
-    const rows = (data || []) as unknown as RawRegistration[];
+    // Test accounts (migration 201 — the App Review account) are on nobody's list but their own.
+    const hidden = (await callerVisibility(supabase, auth.user)).hidden;
+    const rows = ((data || []) as unknown as RawRegistration[]).filter((r) => !hidden.has(r.athlete_id));
     const participants = rows.map((row) => ({
       athleteId: row.athlete_id,
       name: row.athletes?.name || '',
