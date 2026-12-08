@@ -31,36 +31,36 @@ export async function POST(request: Request) {
   try {
     const { denied, caller } = await resolveVerifiedCaller(request);
     if (denied) return denied;
-    if (!caller.athleteId) return NextResponse.json({ error: 'no athlete identity' }, { status: 403 });
+    if (!caller.athleteId) return NextResponse.json({ error: 'no athlete identity', code: 'forbidden' }, { status: 403 });
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
     const groupId = String(body?.groupId || '').trim();
     const messageId = String(body?.messageId || '').trim();
     const reason = body?.reason;
-    if (!groupId || !messageId || messageId.length > 200) return NextResponse.json({ error: 'groupId and messageId required' }, { status: 400 });
-    if (!REASONS.includes(reason as never)) return NextResponse.json({ error: 'invalid reason' }, { status: 400 });
+    if (!groupId || !messageId || messageId.length > 200) return NextResponse.json({ error: 'groupId and messageId required', code: 'bad_request' }, { status: 400 });
+    if (!REASONS.includes(reason as never)) return NextResponse.json({ error: 'invalid reason', code: 'bad_request' }, { status: 400 });
     let note: string | null = null;
     if (body?.note != null) {
-      if (typeof body.note !== 'string' || body.note.length > NOTE_MAX) return NextResponse.json({ error: 'invalid note' }, { status: 400 });
+      if (typeof body.note !== 'string' || body.note.length > NOTE_MAX) return NextResponse.json({ error: 'invalid note', code: 'bad_request' }, { status: 400 });
       note = body.note.trim() || null;
     }
 
     const db = createServerClient();
-    const members = await groupChatMembers(db, groupId);
-    if (!members) return NextResponse.json({ error: 'not found' }, { status: 404 });
-    if (!mayEnter(caller, members)) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+    const roster = await groupChatMembers(db, groupId);
+    if (!roster) return NextResponse.json({ error: 'not found', code: 'not_found' }, { status: 404 });
+    if (!mayEnter(caller, roster.ids)) return NextResponse.json({ error: 'forbidden', code: 'forbidden' }, { status: 403 });
 
     const stream = getStreamServerClient();
     let authorId: string | null = null;
     try {
       const { message } = await stream.getMessage(messageId);
       if (!message || message.cid !== `${CHANNEL_TYPE}:${groupChannelId(groupId)}`) {
-        return NextResponse.json({ error: 'not found' }, { status: 404 });
+        return NextResponse.json({ error: 'not found', code: 'not_found' }, { status: 404 });
       }
       authorId = message.user?.id ?? null;
     } catch {
-      return NextResponse.json({ error: 'not found' }, { status: 404 });
+      return NextResponse.json({ error: 'not found', code: 'not_found' }, { status: 404 });
     }
-    if (authorId === caller.athleteId) return NextResponse.json({ error: 'cannot report your own message' }, { status: 400 });
+    if (authorId === caller.athleteId) return NextResponse.json({ error: 'cannot report your own message', code: 'bad_request' }, { status: 400 });
 
     const mine = await db.from('content_reports').select('id')
       .eq('reporter_athlete_id', caller.athleteId).eq('target_type', 'group_chat_message').eq('target_id', messageId).limit(1);
@@ -73,7 +73,7 @@ export async function POST(request: Request) {
       .eq('reporter_athlete_id', caller.athleteId).gte('created_at', since).limit(REPORTS_PER_HOUR);
     if (recent.error) return NextResponse.json(internalErrorBody(), { status: 500 });
     if ((recent.data?.length ?? 0) >= REPORTS_PER_HOUR) {
-      return NextResponse.json({ error: 'too many reports' }, { status: 429, headers: { 'Retry-After': '3600' } });
+      return NextResponse.json({ error: 'too many reports', code: 'rate_limited' }, { status: 429, headers: { 'Retry-After': '3600' } });
     }
 
     const { data, error } = await db.from('content_reports').insert({
@@ -109,4 +109,4 @@ export async function POST(request: Request) {
 }
 
 const unmigrated = () =>
-  NextResponse.json({ error: 'moderation not migrated yet (203 + 230)', migrated: false }, { status: 503 });
+  NextResponse.json({ error: 'moderation not migrated yet (203 + 230)', migrated: false, code: 'unavailable' }, { status: 503 });

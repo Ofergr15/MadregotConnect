@@ -19,7 +19,7 @@ vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client })
 let members: string[] | null = [ME, AUTHOR];
 vi.mock('@/lib/group-chat/server', () => ({
   groupChannelId: (g: string) => `academy-pack-${g}`,
-  groupChatMembers: async () => members,
+  groupChatMembers: async () => (members ? { ids: members, complete: true } : null),
 }));
 const messages: Record<string, { cid: string; user: { id: string } }> = {};
 vi.mock('@/lib/stream/server', () => ({

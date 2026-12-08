@@ -4,7 +4,8 @@ import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { getClubRecords } from '@/lib/prs/club-records-store';
 import { israelToday } from '@/lib/utils';
 import { clubRecordHistory, filterRecordTable, isOnTimeTable, paceHiddenRows, type SexFilter } from '@/lib/records/board';
-import { readRoster, officialActivityIds, benchmarkBests } from '@/lib/records/server';
+import { readRoster, officialActivityIds, benchmarkBests, scopeRecordsSnapshot } from '@/lib/records/server';
+import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 
 export const dynamic = 'force-dynamic';
 // The cold path is the full-history walk in computeClubRecordsSnapshot — thirty
@@ -36,6 +37,11 @@ export const maxDuration = 60;
 // rows (`seconds: null`, `paceHidden: true`, no rank, after the ranked rows); ranks
 // count visible runners only. `buckets`, `history` and `b2000` still drop them. The unfiltered per-athlete breaks in the snapshot are
 // never sent.
+//
+// `?view=buckets` (task 102) — the web's three readers (records page, PrBadge,
+// the profile's club ranks) only read `buckets`; `tables`, `history`, `b2000` and
+// `ageBands` are the native שיאים tab's and were half the bytes. Opt-in and
+// narrowing-only: the default answer is unchanged, so the native app is untouched.
 export async function GET(request: Request) {
   try {
     const { denied, caller } = await resolveVerifiedCaller(request);
@@ -43,17 +49,40 @@ export async function GET(request: Request) {
 
     const supabase = createServerClient();
     const refresh = new URL(request.url).searchParams.get('refresh') === '1';
+    // The roster (and, for the full answer, the official-race ids and 2000 m bests)
+    // depend on nothing the snapshot holds, so they go out beside it instead of after
+    // it (task 309: one round trip less on the snapshot hit, several on a recompute).
+    // Each is awaited below on every path that returns, so a rejection still lands in
+    // this try; the no-op catch only covers getClubRecords throwing first.
+    const url = new URL(request.url);
+    const bucketsOnly = url.searchParams.get('view') === 'buckets';
+    const rosterRead = readRoster(supabase, israelToday(), { viewer: caller });
+    const extrasRead = bucketsOnly ? null : Promise.all([officialActivityIds(supabase), benchmarkBests(supabase)]);
+    rosterRead.catch(() => {}); extrasRead?.catch(() => {});
     // An admin viewing the app as somebody (lib/auth/view-as.ts) reads the stored
     // snapshot and never rewrites it.
-    const { snapshot, recomputed } = await getClubRecords(supabase, { refresh, readOnly: !!caller.viewingAsBy });
+    const visRead = callerVisibility(supabase, caller);
+    visRead.catch(() => {});
+    const { snapshot: stored, recomputed } = await getClubRecords(supabase, { refresh, readOnly: !!caller.viewingAsBy });
+    // A test-account caller (App Review) sees only its demo group's records.
+    const vis = await visRead;
+    const snapshot = vis.scope ? scopeRecordsSnapshot(stored, vis.sees) : stored;
 
-    const url = new URL(request.url);
     const sexQ = url.searchParams.get('sex');
     const sex: SexFilter = sexQ === 'm' || sexQ === 'f' ? sexQ : 'all';
     const age = url.searchParams.get('age') || 'all';
     const racesOnly = url.searchParams.get('races') === '1';
 
-    const [roster, official, bench] = await Promise.all([readRoster(supabase, israelToday()), officialActivityIds(supabase), benchmarkBests(supabase)]);
+    if (bucketsOnly) {
+      const roster = await rosterRead;
+      const facts = new Map(roster.map((p) => [p.id, p]));
+      const buckets = snapshot.buckets.map((b) => ({ ...b, entries: b.entries.filter((e) => isOnTimeTable(facts.get(e.athleteId) ?? {})) }));
+      const { breaks: _drop, ...head } = snapshot;
+      void _drop;
+      return NextResponse.json({ ...head, buckets, recomputed });
+    }
+
+    const [roster, [official, bench]] = await Promise.all([rosterRead, extrasRead!]);
     const facts = new Map(roster.map((p) => [p.id, p]));
     const names = new Map(roster.map((p) => [p.id, p.name]));
     const visible = (id: string) => isOnTimeTable(facts.get(id) ?? {});
@@ -74,7 +103,7 @@ export async function GET(request: Request) {
         })),
       ),
     ]));
-    const b2000 = filterRecordTable(bench.map((x) => ({ ...x, activityId: null })), facts, () => true, { sex, age })
+    const b2000 = filterRecordTable(bench.filter((x) => vis.sees(x.athleteId)).map((x) => ({ ...x, activityId: null })), facts, () => true, { sex, age })
       .map(({ entry, rank, ageBand }) => ({ rank, athleteId: entry.athleteId, name: names.get(entry.athleteId) ?? '', gender: facts.get(entry.athleteId)?.gender ?? null, seconds: entry.seconds, date: entry.date, official: true, ageBand }));
     const history = Object.fromEntries(Object.entries(snapshot.breaks ?? {}).map(([key, byAthlete]) => [key,
       clubRecordHistory(new Map(Object.entries(byAthlete)), facts).map((h) => ({ ...h, name: names.get(h.athleteId) ?? '', official: isOfficial(h) })),

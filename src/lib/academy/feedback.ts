@@ -109,8 +109,8 @@ export interface FeedbackProblem {
  */
 export function validateFeedback(fb: WorkoutFeedback): FeedbackProblem[] {
   const out: FeedbackProblem[] = [];
-  if (fb.execution.length === 0) out.push({ field: 'execution', message: 'בחר לפחות תיאור אחד של הביצוע' });
-  if (!fb.action) out.push({ field: 'action', message: 'בחר מה קורה מכאן' });
+  if (fb.execution.length === 0) out.push({ field: 'execution', message: 'צריך לבחור לפחות תיאור אחד של הביצוע' });
+  if (!fb.action) out.push({ field: 'action', message: 'צריך לבחור מה קורה מכאן' });
   if (fb.note.length > NOTE_MAX) out.push({ field: 'note', message: `ההערה ארוכה מ-${NOTE_MAX} תווים` });
   if (fb.lapComments.some(c => c.text.length > LAP_COMMENT_MAX)) {
     out.push({ field: 'lapComments', message: `הערה ל-lap ארוכה מ-${LAP_COMMENT_MAX} תווים` });

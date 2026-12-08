@@ -125,6 +125,11 @@ interface RunRow extends RunActivityRow {
  * existed, so a failing laps read costs accuracy and not the page.
  */
 export async function computeClubRecordsSnapshot(supabase: SupabaseServer): Promise<ClubRecordsSnapshot> {
+  // The roster and the test-account ids are independent reads: together, not one after
+  // the other (task 309). The same for the runs + laps pair and the overrides +
+  // exclusions pair below — three round trips off every recompute.
+  const testRead = testAccountIds(supabase as never);
+  testRead.catch(() => {});
   const { data: athleteRows, error: athError } = await supabase
     .from('athletes')
     .select('id, name, group_id, gender')
@@ -135,7 +140,7 @@ export async function computeClubRecordsSnapshot(supabase: SupabaseServer): Prom
   // Test accounts (migration 201) never hold a club record. The snapshot is shared
   // by every viewer, so it can't be viewer-scoped: excluded for everyone, staff
   // included. Fails open (no column → nobody excluded).
-  const testIds = await testAccountIds(supabase as never);
+  const testIds = await testRead;
   const athletes: ClubRecordAthlete[] = ((athleteRows || []) as Array<{ id: string; name: string; group_id: string | null; gender: 'male' | 'female' | null }>)
     .filter((a) => !testIds.has(a.id)).map((a) => ({
     id: a.id,
@@ -148,6 +153,27 @@ export async function computeClubRecordsSnapshot(supabase: SupabaseServer): Prom
     return { computedAt: new Date().toISOString(), buckets: computeClubRecords({ athletes: [], runsByAthlete: new Map(), overridesByAthlete: new Map() }), athleteCount: 0 };
   }
 
+  const smallestBucket = Math.min(...PR_BUCKETS.map((b) => b.meters));
+  // Best-effort, so it settles to null instead of rejecting (handled where it is read).
+  const lapsRead = fetchAllRows<{ id: string; laps: LapLike[] | null }>((from, to) =>
+    supabase
+      .from('athlete_activities')
+      .select('id, laps')
+      .in('athlete_id', ids)
+      .gte('distance', smallestBucket)
+      .not('laps', 'is', null)
+      .order('id')
+      .range(from, to),
+  ).then((rows) => ({ rows, err: null as unknown }), (err: unknown) => ({ rows: null, err }));
+  // The overrides + exclusions depend on the ids only, so they go out with the runs too.
+  // A PostgREST builder is lazy (it runs on then): Promise.resolve starts it now.
+  const exclusionsRead = readAllPrExclusions(supabase);
+  exclusionsRead.catch(() => {});
+  const overridesRead = Promise.resolve(supabase
+    .from('athlete_pr_overrides')
+    .select('athlete_id, bucket_key, seconds, achieved_on, note, hidden')
+    .in('athlete_id', ids));
+  overridesRead.catch(() => {});
   // Paged: an unpaginated select stops at PostgREST's 1000-row ceiling without
   // saying so, and here that would silently drop most of the club's history.
   // Ordered by id so the pages are a stable partition rather than two requests
@@ -168,18 +194,10 @@ export async function computeClubRecordsSnapshot(supabase: SupabaseServer): Prom
     else runsByAthlete.set(run.athlete_id, [run]);
   }
 
-  const smallestBucket = Math.min(...PR_BUCKETS.map((b) => b.meters));
   try {
-    const lapRows = await fetchAllRows<{ id: string; laps: LapLike[] | null }>((from, to) =>
-      supabase
-        .from('athlete_activities')
-        .select('id, laps')
-        .in('athlete_id', ids)
-        .gte('distance', smallestBucket)
-        .not('laps', 'is', null)
-        .order('id')
-        .range(from, to),
-    );
+    const laps = await lapsRead;
+    if (laps.err) throw laps.err;
+    const lapRows = laps.rows!;
     const lapsById = new Map<string, LapLike[]>();
     for (const row of lapRows) {
       if (Array.isArray(row.laps) && row.laps.length > 0) lapsById.set(row.id, row.laps);
@@ -197,10 +215,7 @@ export async function computeClubRecordsSnapshot(supabase: SupabaseServer): Prom
   }
 
   const overridesByAthlete = new Map<string, PrOverride[]>();
-  const { data: overrideRows, error: ovError } = await supabase
-    .from('athlete_pr_overrides')
-    .select('athlete_id, bucket_key, seconds, achieved_on, note, hidden')
-    .in('athlete_id', ids);
+  const { data: overrideRows, error: ovError } = await overridesRead;
   // 42P01: migration 104 not pasted in yet. Same tolerance as the profile read —
   // an absent table means "nobody has stated a record", not a broken page.
   if (ovError && (ovError as { code?: string }).code !== UNDEFINED_TABLE) throw ovError;
@@ -217,7 +232,7 @@ export async function computeClubRecordsSnapshot(supabase: SupabaseServer): Prom
     overridesByAthlete.set(row.athlete_id, list);
   }
 
-  const exclusionsByAthlete = await readAllPrExclusions(supabase);
+  const exclusionsByAthlete = await exclusionsRead;
   const breaks: Record<string, Record<string, ClubSnapshotBreak[]>> = {};
   for (const b of PR_BUCKETS) {
     breaks[b.key] = {};
