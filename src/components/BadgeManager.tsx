@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils';
 import { Sheet, SegmentedControl, Button, LoadingBlock, EmptyState, ConfirmSheet, Switch } from '@/components/ui';
 import { InsetSection, InsetRow } from '@/components/ui/InsetList';
 import { authedFetch } from '@/lib/auth/authed-fetch';
+import { apiHeaders } from '@/lib/api';
 
 interface Badge {
   id: string;
@@ -76,7 +77,9 @@ export function BadgeManager() {
 
   const fetchBadges = () => {
     setLoading(true);
-    fetch('/api/badges')
+    // GET is requireStaff (03.12): send the bearer.
+    apiHeaders()
+      .then(headers => fetch('/api/badges', { headers }))
       .then(r => (r.ok ? r.json() : null))
       .then(d => setBadges(d?.badges || []))
       .catch(() => {})
