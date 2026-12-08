@@ -15,11 +15,11 @@ export async function GET(request: Request) {
   const { denied } = await requireStaffCaller(request);
   if (denied) return denied;
   const filter = readGroupFilter(new URL(request.url).searchParams.get('group'));
-  if (!filter) return NextResponse.json({ error: 'group must be a pack id, "none" or omitted' }, { status: 400 });
+  if (!filter) return NextResponse.json({ error: 'group must be a pack id, "none" or omitted', code: 'bad_request' }, { status: 400 });
   try {
     return NextResponse.json(await loadNotRun(createServerClient(), filter));
   } catch (err) {
     console.error('[api/admin/not-run]', err);
-    return NextResponse.json({ error: 'Failed to load' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to load', code: 'internal' }, { status: 500 });
   }
 }

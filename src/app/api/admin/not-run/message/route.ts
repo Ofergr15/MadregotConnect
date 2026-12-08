@@ -26,15 +26,15 @@ export const dynamic = 'force-dynamic';
 export async function POST(request: Request) {
   const { denied, caller } = await requireStaffCaller(request);
   if (denied) return denied;
-  if (caller.viewingAsBy) return NextResponse.json({ error: 'read-only while viewing as' }, { status: 403 });
+  if (caller.viewingAsBy) return NextResponse.json({ error: 'read-only while viewing as', code: 'view_as_read_only' }, { status: 403 });
   const body = (await request.json().catch(() => null)) as { text?: unknown; group?: unknown; dryRun?: unknown } | null;
-  if (!body || typeof body !== 'object') return NextResponse.json({ error: 'invalid body' }, { status: 400 });
-  if (body.dryRun === false) return NextResponse.json({ error: 'Only a dry run is available; nothing is sent.' }, { status: 400 });
+  if (!body || typeof body !== 'object') return NextResponse.json({ error: 'invalid body', code: 'bad_request' }, { status: 400 });
+  if (body.dryRun === false) return NextResponse.json({ error: 'Only a dry run is available; nothing is sent.', code: 'bad_request' }, { status: 400 });
   const text = typeof body.text === 'string' ? body.text.trim() : '';
-  if (!text) return NextResponse.json({ error: 'text is required' }, { status: 400 });
-  if (text.length > BULK_TEXT_MAX) return NextResponse.json({ error: `text is limited to ${BULK_TEXT_MAX} characters` }, { status: 400 });
+  if (!text) return NextResponse.json({ error: 'text is required', code: 'bad_request' }, { status: 400 });
+  if (text.length > BULK_TEXT_MAX) return NextResponse.json({ error: `text is limited to ${BULK_TEXT_MAX} characters`, code: 'bad_request' }, { status: 400 });
   const filter = readGroupFilter(body.group);
-  if (!filter) return NextResponse.json({ error: 'group must be a pack id, "none" or omitted' }, { status: 400 });
+  if (!filter) return NextResponse.json({ error: 'group must be a pack id, "none" or omitted', code: 'bad_request' }, { status: 400 });
 
   const db = createServerClient();
   try {
@@ -44,10 +44,10 @@ export async function POST(request: Request) {
       ? db.from('staff_bulk_message_log').select('id', { count: 'exact', head: true }).eq('actor_athlete_id', caller.athleteId).gte('created_at', since)
       : db.from('staff_bulk_message_log').select('id', { count: 'exact', head: true }).eq('actor_email', caller.email).gte('created_at', since);
     const { count, error: countError } = await recent;
-    if (isMissingTable(countError)) return NextResponse.json({ error: MIGRATION_325, message: MIGRATION_325_TEXT }, { status: 409 });
+    if (isMissingTable(countError)) return NextResponse.json({ error: MIGRATION_325, message: MIGRATION_325_TEXT, code: 'conflict' }, { status: 409 });
     if (countError) throw countError;
     if ((count ?? 0) >= BULK_DRY_RUNS_PER_HOUR) {
-      return NextResponse.json({ error: `Limit of ${BULK_DRY_RUNS_PER_HOUR} an hour reached` }, { status: 429, headers: { 'Retry-After': '3600' } });
+      return NextResponse.json({ error: `Limit of ${BULK_DRY_RUNS_PER_HOUR} an hour reached`, code: 'rate_limited' }, { status: 429, headers: { 'Retry-After': '3600' } });
     }
 
     const list = await loadNotRun(db, filter);
@@ -76,7 +76,7 @@ export async function POST(request: Request) {
       group_id: filter.kind === 'group' ? filter.id : null, no_group: filter.kind === 'none', text,
       recipient_count: plan.recipients, push_count: plan.push.length, inbox_only_count: plan.inboxOnly.length, muted_count: plan.muted.length,
     });
-    if (isMissingTable(auditError)) return NextResponse.json({ error: MIGRATION_325, message: MIGRATION_325_TEXT }, { status: 409 });
+    if (isMissingTable(auditError)) return NextResponse.json({ error: MIGRATION_325, message: MIGRATION_325_TEXT, code: 'conflict' }, { status: 409 });
     if (auditError) throw auditError;
 
     const name = new Map(people.map((p) => [p.id, p.name]));
@@ -95,6 +95,6 @@ export async function POST(request: Request) {
     });
   } catch (err) {
     console.error('[api/admin/not-run/message]', err);
-    return NextResponse.json({ error: 'Failed' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed', code: 'internal' }, { status: 500 });
   }
 }
