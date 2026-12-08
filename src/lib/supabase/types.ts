@@ -72,6 +72,8 @@ export interface Athlete {
   garmin_auth: Record<string, unknown> | null;
   status: AthleteStatus;
   invite_token: string | null;
+  /** Sign in with Apple `sub` (migration 398). Absent before the migration is pasted. */
+  apple_sub?: string | null;
   created_at: string; // timestamp
 }
 

@@ -4,6 +4,7 @@ import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { resolveGroup } from '@/lib/utils';
 import { buildLineup, type LineupRow } from '@/lib/attendance/lineup';
 import { isCalendarDate } from '@/lib/calendar-date';
+import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 
 export const dynamic = 'force-dynamic';
 
@@ -28,7 +29,10 @@ export async function GET(request: Request) {
     const { denied, caller } = await resolveVerifiedCaller(request);
     if (denied) return denied;
 
-    const { data, error } = await createServerClient()
+    const db = createServerClient();
+    // Test accounts (migration 201 — the App Review account) are in nobody's lineup but their own.
+    const hidden = (await callerVisibility(db, caller)).hidden;
+    const { data, error } = await db
       .from('workout_attendance')
       .select('athlete_id, attending, group_label, athletes(name, avatar_url, groups!group_id(name))')
       .eq('week_start_date', weekStart)
@@ -39,7 +43,7 @@ export async function GET(request: Request) {
     const me = caller.athleteId || null;
     // Only the caller's own "no" leaves the server; everyone else's is dropped here.
     const rows: LineupRow[] = (data || [])
-      .filter((r: any) => r.attending || r.athlete_id === me)
+      .filter((r: any) => (r.attending || r.athlete_id === me) && !hidden.has(r.athlete_id))
       .map((r: any) => ({
         athlete_id: r.athlete_id,
         attending: !!r.attending,

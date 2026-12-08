@@ -1,3 +1,4 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
 // Two submits of the same card in the same instant both passed the email_log "sent recently?"
@@ -107,7 +108,7 @@ describe('academy register: concurrent submits claim the mails once', () => {
 
   it('two afterSave claims on the same card: exactly one wins', async () => {
     const db = fakeDb();
-    const r = await Promise.all([claimFormMail(db, 'cand-1'), claimFormMail(db, 'cand-1')]);
+    const r = await Promise.all([claimFormMail(db as unknown as SupabaseClient, 'cand-1'), claimFormMail(db as unknown as SupabaseClient, 'cand-1')]);
     expect(r.filter(Boolean)).toHaveLength(1);
   });
 

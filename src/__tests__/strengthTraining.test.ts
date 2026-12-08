@@ -47,7 +47,7 @@ describe('strength rows change no km', () => {
   // filters. If one of these loses the filter, a strength session silently becomes a run.
   const SWEPT: Array<[string, number]> = [
     ['src/app/api/academy/members/route.ts', 1], ['src/app/api/academy/stats/route.ts', 1], ['src/lib/weekly-snapshots.ts', 1],
-    ['src/app/api/academy/me/route.ts', 1], ['src/app/api/academy/dispatch/route.ts', 1], ['src/app/api/plans/[planId]/matches/route.ts', 1],
+    ['src/lib/academy/me-reads.ts', 1], ['src/app/api/academy/dispatch/route.ts', 1], ['src/app/api/plans/[planId]/matches/route.ts', 1],
     ['src/lib/plans/match-athlete-activities.ts', 1], ['src/lib/races/match-athlete-races.ts', 1], ['src/app/api/search/route.ts', 1],
     ['src/lib/data-sources/server.ts', 2], ['src/app/api/run-chat/[chatId]/ai/route.ts', 4], ['src/app/api/pack-stories/route.ts', 1],
     ['src/lib/quality-session/server.ts', 1], ['src/lib/badges/award-engine.ts', 1], ['src/app/api/athletes/heatmap/route.ts', 1],
