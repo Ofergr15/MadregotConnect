@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { COACH_ID } from '@/lib/constants';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { buildPlanWeek } from '@/lib/athletes/plan-week';
@@ -240,7 +241,10 @@ async function packFor(db: Db, athleteId: string, w: StoryWindow): Promise<Story
     db.from('groups').select('name').eq('id', groupId).maybeSingle(),
     db.from('athletes').select('id, name, avatar_url').eq('coach_id', COACH_ID).eq('group_id', groupId).eq('status', 'active'),
   ]);
-  const people = (members || []) as Array<{ id: string; name: string | null; avatar_url: string | null }>;
+  // Pack-mates as the story's owner may see them: no test account on a real runner's card, and
+  // a test account (App Review) sees only its demo group — never a real member's name or face.
+  const { sees } = await callerVisibility(db as never, { athleteId, isStaff: false });
+  const people = ((members || []) as Array<{ id: string; name: string | null; avatar_url: string | null }>).filter((p) => sees(p.id));
   if (people.length < 2) return null;
   const ids = people.map((p) => p.id);
   const lastStart = addDays(w.weekStart, -7);

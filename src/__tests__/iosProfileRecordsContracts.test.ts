@@ -45,6 +45,13 @@ vi.mock('@/lib/auth/self-or-staff', async (orig) => ({
   resolveVerifiedCaller: async () => ({ denied: null, caller }),
   requireCallerForAthlete: async () => ({ denied: null, caller }),
 }));
+// The table mock ignores .eq('approved', false), so pendingAthleteIds would call every row pending
+// and callerVisibility (main #481) would drop them from b2000; nobody here is pending.
+vi.mock('@/lib/auth/pending-athletes', async (orig) => ({
+  ...(await orig<typeof import('@/lib/auth/pending-athletes')>()),
+  pendingAthleteIds: async () => new Set<string>(),
+  isPendingAthlete: async () => false,
+}));
 vi.mock('@/lib/features/server', async (orig) => ({
   ...(await orig<object>()),
   isFeatureEnabled: async (key: string) => (key === 'records_tab' ? h.recordsTab : false),
