@@ -74,7 +74,7 @@ describe('composeWhatsNew', () => {
   });
 
   it('picks only notes that exist', async () => {
-    const { BUNDLED_NOTES } = await import('@/lib/release-notes');
+    const { BUNDLED_NOTES } = await import('@/lib/release-notes-bundled');
     for (const id of EVENING_MORE) expect([...BUNDLED_NOTES, ...EVENING_EXTRA].find(x => x.id === id), id).toBeTruthy();
     expect(EVENING_EXTRA.every(x => EVENING_MORE.includes(x.id))).toBe(true);
   });
@@ -194,7 +194,7 @@ describe('the switch', () => {
 
 describe('the notes members see', () => {
   it('keep the academy and the admin screens to staff', async () => {
-    const { BUNDLED_NOTES } = await import('@/lib/release-notes');
+    const { BUNDLED_NOTES } = await import('@/lib/release-notes-bundled');
     const leaked = BUNDLED_NOTES.filter(n => n.date >= EVENING_SINCE && n.audience !== 'staff'
       && (n.id.startsWith('academy-') || ['approve-needs-pack', 'approvals-academy-split', 'role-switcher'].includes(n.id)));
     expect(leaked.map(n => n.id)).toEqual([]);

@@ -43,6 +43,7 @@ export const BUCKETS = {
   'reference-faces': { public: false, reason: 'Members’ enrolment selfies; /api/photos/selfie-url signs them.' },
   'club-photos': { public: false, reason: 'Drive photo mirror + photo indexes; lib/photos/mirror.ts signs them.' },
   'run-gpx': { public: false, reason: 'Where a member runs; /api/activities/gpx, owner only.' },
+  'group-chat-media': { public: false, reason: 'Group chat photos (private bucket from #285, migration 347); the dev seed uploads placeholders here (lib/dev-seed/screenshots.ts).' },
 } as const satisfies Record<string, BucketEntry>;
 
 export type BucketName = keyof typeof BUCKETS;

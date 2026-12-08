@@ -7,6 +7,7 @@ import { authorAlsoTagged, notifyFeedInteraction, notifyMentions, loadFeedItemMe
 import { COMMENT_SELECT, projectComment, validateCommentBody } from '@/lib/feed/comments';
 import { blockedAuthorIds } from '@/lib/moderation/blocks';
 import { hiddenInteractorsFor, visibleItemCount, withoutHiddenInteractors } from '@/lib/feed/test-account-filter';
+import { hiddenPlus } from '@/lib/athletes/test-accounts';
 
 export const dynamic = 'force-dynamic';
 
@@ -36,7 +37,8 @@ export async function GET(request: Request) {
       .limit(200);
     if (error) throw error;
 
-    const hidden = new Set([...(await hiddenRead), ...(await blockedRead)]);
+    // hiddenPlus, not a spread: a test-account caller's hidden set is an allow list (App Review).
+    const hidden = hiddenPlus(await hiddenRead, await blockedRead);
     const comments = withoutHiddenInteractors(data || [], hidden).map((row) =>
       projectComment(row, auth.user.athleteId, auth.user.isStaff),
     );
