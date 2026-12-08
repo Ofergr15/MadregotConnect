@@ -80,7 +80,7 @@ export async function sendPainAlert(db: Db, row: Pick<PainRow, 'athlete_id' | 'a
       category: 'management',
       actorAthleteId: row.athlete_id,
       icon: athlete?.avatar_url?.trim() || undefined,
-      copy: (locale) => painReportCopy(locale, { athleteName: athlete?.name || 'רץ/ה', area, severity: row.severity, severe: isSevere(row) }),
+      copy: (locale) => painReportCopy(locale, { athleteName: athlete?.name || 'מישהו מהמועדון', area, severity: row.severity, severe: isSevere(row) }),
     }).catch(swallowAs('feedback.pain.notify', null))));
     return ids.length;
   } catch {

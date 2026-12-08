@@ -20,7 +20,7 @@ const PAGE_MAX = 200;
 export async function GET(request: Request) {
   const auth = await requireSession(request);
   if (!auth.ok) return authError(auth);
-  if (!auth.user.canApprove) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+  if (!auth.user.canApprove) return NextResponse.json({ error: 'forbidden', code: 'forbidden' }, { status: 403 });
   try {
     const db = createServerClient();
     const cols = 'id, email, full_name, group_id, created_at, intake';
@@ -46,6 +46,6 @@ export async function GET(request: Request) {
     });
   } catch (err) {
     console.error('GET /api/admin/join-requests failed:', err);
-    return NextResponse.json({ error: 'Failed to load join requests' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to load join requests', code: 'internal' }, { status: 500 });
   }
 }

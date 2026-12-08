@@ -2,8 +2,14 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { checkShoeAlert } from '@/lib/shoes';
 import { requireCallerForAthlete } from '@/lib/auth/self-or-staff';
+import { isCalendarDate } from '@/lib/academy/test-input';
+import { addDaysToDateStr, israelToday } from '@/lib/utils';
 
 export const dynamic = 'force-dynamic';
+
+/** Sanity caps: a manual entry is one run, and it counts on every leaderboard. */
+const MAX_KM = 300;
+const MAX_SECONDS = 48 * 3600;
 
 /**
  * POST /api/athletes/activities/manual
@@ -45,16 +51,28 @@ export async function POST(req: NextRequest) {
     if (!athleteId || typeof athleteId !== 'string') {
       return NextResponse.json({ error: 'athleteId is required' }, { status: 400 });
     }
-    if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    // A calendar day, not just the shape: "2026-02-30" used to reach Postgres and come back
+    // as a 500. A day after tomorrow (Israel) is refused too — a future-dated run would sit on
+    // next week's leaderboard and streak before anyone ran it. Tomorrow is allowed for a
+    // member abroad whose evening is already tomorrow in Israel's eyes.
+    if (typeof date !== 'string' || !isCalendarDate(date)) {
       return NextResponse.json({ error: 'date is required (YYYY-MM-DD)' }, { status: 400 });
     }
+    if (date > addDaysToDateStr(israelToday(), 1)) {
+      return NextResponse.json({ error: 'date cannot be in the future' }, { status: 400 });
+    }
     const distance = Number(distanceKm);
-    if (!Number.isFinite(distance) || distance <= 0) {
-      return NextResponse.json({ error: 'distanceKm must be a positive number' }, { status: 400 });
+    if (!Number.isFinite(distance) || distance <= 0 || distance > MAX_KM) {
+      return NextResponse.json({ error: `distanceKm must be a positive number up to ${MAX_KM}` }, { status: 400 });
     }
     const duration = Number(durationSeconds);
-    if (!Number.isFinite(duration) || duration <= 0) {
-      return NextResponse.json({ error: 'durationSeconds must be a positive number' }, { status: 400 });
+    if (!Number.isFinite(duration) || duration <= 0 || duration > MAX_SECONDS) {
+      return NextResponse.json({ error: 'durationSeconds must be a positive number up to 48 hours' }, { status: 400 });
+    }
+    // "25:99" matched the old HH:MM shape and made an invalid timestamp (a 500).
+    const hm = typeof time === 'string' ? /^(\d{2}):(\d{2})$/.exec(time) : null;
+    if (hm && (Number(hm[1]) > 23 || Number(hm[2]) > 59)) {
+      return NextResponse.json({ error: 'time must be HH:MM' }, { status: 400 });
     }
 
     const { denied } = await requireCallerForAthlete(req, athleteId);
@@ -112,8 +130,10 @@ export async function POST(req: NextRequest) {
     }
 
     if (error || !inserted) {
+      console.error('Manual activity insert failed:', error);
       return NextResponse.json(
-        { error: 'Failed to save activity', details: error?.message },
+        // The DB message stays in the log, not the body (CLAUDE.md API conventions).
+        { error: 'Failed to save activity' },
         { status: 500 },
       );
     }
@@ -125,7 +145,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ activity: { id: inserted.id, ...row } });
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : 'Failed to save activity';
-    return NextResponse.json({ error: message }, { status: 500 });
+    console.error('Manual activity error:', error);
+    return NextResponse.json({ error: 'Failed to save activity' }, { status: 500 });
   }
 }

@@ -28,16 +28,16 @@ export const dynamic = 'force-dynamic';
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireSession(request);
   if (!auth.ok) return authError(auth);
-  if (!auth.user.canApprove) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+  if (!auth.user.canApprove) return NextResponse.json({ error: 'forbidden', code: 'forbidden' }, { status: 403 });
   const { id } = await params;
 
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
-  if (!body || typeof body !== 'object') return NextResponse.json({ error: 'invalid body' }, { status: 400 });
+  if (!body || typeof body !== 'object') return NextResponse.json({ error: 'invalid body', code: 'bad_request' }, { status: 400 });
   const action = body.action;
-  if (action !== 'approve' && action !== 'reject') return NextResponse.json({ error: 'action must be approve or reject' }, { status: 400 });
+  if (action !== 'approve' && action !== 'reject') return NextResponse.json({ error: 'action must be approve or reject', code: 'bad_request' }, { status: 400 });
   const reason = cleanReason(body.reason);
-  if (action === 'reject' && !reason) return NextResponse.json({ error: 'reason-required' }, { status: 400 });
-  if (body.groupId != null && typeof body.groupId !== 'string') return NextResponse.json({ error: 'groupId must be a string' }, { status: 400 });
+  if (action === 'reject' && !reason) return NextResponse.json({ error: 'reason-required', code: 'bad_request' }, { status: 400 });
+  if (body.groupId != null && typeof body.groupId !== 'string') return NextResponse.json({ error: 'groupId must be a string', code: 'bad_request' }, { status: 400 });
 
   try {
     const db = createServerClient();
@@ -45,7 +45,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     if (found.error && isMissingColumn(found.error)) found = await db.from('signup_requests').select('id, status, group_id').eq('id', id).maybeSingle();
     if (found.error) throw found.error;
     const req = found.data as { id: string; status: string; group_id: string | null; intake?: unknown } | null;
-    if (!req) return NextResponse.json({ error: 'not found' }, { status: 404 });
+    if (!req) return NextResponse.json({ error: 'not found', code: 'not_found' }, { status: 404 });
 
     const suggestion: GroupSuggestion = suggestGroup(req.intake, await loadPackGoals(db));
     let groupId: string | null | undefined;
@@ -82,6 +82,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     return NextResponse.json({ ...out, suggestion, reason, groupSource, auditStored: !audit.error });
   } catch (err) {
     console.error('POST /api/admin/join-requests/[id]/decision failed:', err);
-    return NextResponse.json({ error: 'Failed to decide join request' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to decide join request', code: 'internal' }, { status: 500 });
   }
 }
