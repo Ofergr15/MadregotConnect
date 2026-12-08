@@ -5,6 +5,7 @@ import { logWeek } from '@/lib/week-setup/server';
 import { requireSession, authError } from '@/lib/auth-session';
 import { nativePdfUrl } from '@/lib/native/supabase-proxy';
 import { fileRouteUrl } from '@/lib/storage/buckets';
+import { isCalendarDate } from '@/lib/calendar-date';
 
 export const dynamic = 'force-dynamic';
 
@@ -68,8 +69,10 @@ export async function POST(request: NextRequest) {
   // week's Sunday and derive the range server-side, so the stored row can never
   // be reversed or start on a non-Sunday (which produced a bad duplicate week
   // before). The client-supplied date_range, if any, is ignored.
+  // A real calendar day only: JS Date rolls an impossible one ("2026-02-30") into the next
+  // month, so the PDFs were filed — and the week upserted — under the wrong week.
   const picked = new Date(rawStartDate + 'T00:00:00');
-  if (isNaN(picked.getTime())) {
+  if (!isCalendarDate(rawStartDate) || isNaN(picked.getTime())) {
     return NextResponse.json({ error: 'Invalid week_start_date' }, { status: 400 });
   }
   const sunday = new Date(picked);

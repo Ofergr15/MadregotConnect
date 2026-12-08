@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
+import { parseJsonBody } from '@/lib/api/parse-body';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireAthlete, authError } from '@/lib/auth-session';
 import { notifyFeedInteraction, loadFeedItemMeta } from '@/lib/feed/notify';
@@ -7,9 +9,12 @@ import {
   LIKE_PREVIEW_COUNT,
   projectLike,
 } from '@/lib/feed/project';
-import { hiddenInteractorsFor, hiddenCountsByItem, visibleCount, withoutHiddenInteractors } from '@/lib/feed/test-account-filter';
+import { hiddenInteractorsFor, withoutHiddenInteractors } from '@/lib/feed/test-account-filter';
+import { visibleInteractionCounts } from '@/lib/feed/interaction-counts';
 
 export const dynamic = 'force-dynamic';
+
+const LikeBody = z.looseObject({ itemId: z.string().optional() });
 
 /** POST /api/feed/like  { itemId } */
 export async function POST(request: Request) {
@@ -17,7 +22,9 @@ export async function POST(request: Request) {
   if (!auth.ok) return authError(auth);
 
   try {
-    const { itemId } = await request.json();
+    const parsed = await parseJsonBody(request, LikeBody);
+    if (!parsed.ok) return parsed.response;
+    const { itemId } = parsed.data;
     if (!itemId || typeof itemId !== 'string') {
       return NextResponse.json({ error: 'itemId required' }, { status: 400 });
     }
@@ -64,7 +71,7 @@ export async function POST(request: Request) {
 
     // A test account's like is hidden from other non-staff members (migration 201).
     const hidden = await hiddenInteractorsFor(supabase as never, auth.user);
-    const [{ data: item }, { data: topLikes }, hiddenCounts] = await Promise.all([
+    const [{ data: item }, { data: topLikes }] = await Promise.all([
       supabase.from('feed_items').select('like_count').eq('id', itemId).maybeSingle(),
       supabase
         .from('feed_likes')
@@ -72,8 +79,10 @@ export async function POST(request: Request) {
         .eq('feed_item_id', itemId)
         .order('created_at', { ascending: false })
         .limit(LIKE_PREVIEW_COUNT + hidden.size),
-      hiddenCountsByItem(supabase as never, 'feed_likes', [itemId], hidden),
     ]);
+    // One source for the count (lib/feed/interaction-counts, task 257): the card, the run detail
+    // and this answer all subtract the same hidden rows.
+    const counts = item ? (await visibleInteractionCounts(supabase as never, [{ ...item, id: itemId }], auth.user, hidden)).get(itemId) : null;
 
     const likePreview = withoutHiddenInteractors(topLikes || [], hidden)
       .slice(0, LIKE_PREVIEW_COUNT)
@@ -81,7 +90,7 @@ export async function POST(request: Request) {
       .filter(projected => projected !== null)
       .map(projected => projected.liker);
 
-    return NextResponse.json({ liked, likeCount: visibleCount(item?.like_count, hiddenCounts.get(itemId)), likePreview });
+    return NextResponse.json({ liked, likeCount: counts?.likes ?? 0, likePreview });
   } catch (err: unknown) {
     console.error('Feed like error:', err);
     return NextResponse.json({ error: 'Failed' }, { status: 500 });

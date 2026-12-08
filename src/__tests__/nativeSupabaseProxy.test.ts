@@ -3,6 +3,17 @@ import { POST as refresh } from '@/app/api/native/auth/refresh/route';
 import { GET as storage } from '@/app/api/native/storage/program-plans/[folder]/[file]/route';
 import { nativePdfUrl, programPlanKeyFromStored } from '@/lib/native/supabase-proxy';
 import { __resetRateLimit } from '@/lib/onboarding/signup-status';
+import { GET as programWeeks } from '@/app/api/program-weeks/route';
+
+// The program-weeks route is imported with the file, not inside its test: a
+// `vi.resetModules()` + `await import(route)` inside the test re-transformed the
+// whole route graph (next/server, auth, cache …) within the 5 s test timeout, which
+// passed alone and timed out when the full suite loaded the machine (task 211).
+const programWeekRows = vi.hoisted(() => ({ rows: [] as unknown[] }));
+vi.mock('@/lib/supabase/server', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/supabase/server')>()),
+  createServerClient: () => ({ from: () => ({ select: () => ({ order: async () => ({ data: programWeekRows.rows, error: null }) }) }) }),
+}));
 
 const EU = 'https://euproject123.supabase.co';
 const RT = 'rt-SECRET-refresh-token-value';
@@ -122,18 +133,13 @@ describe('program-plans storage via our domain', () => {
 
 describe('GET /api/program-weeks', () => {
   it('adds *_native_url next to the unchanged stored URLs', async () => {
-    vi.resetModules();
     const rows = [{ week_start_date: '2026-11-22',
       training_pdf_url: 'https://old.supabase.co/storage/v1/object/public/program-plans/training-program/week-2026-11-22.pdf',
       nutrition_pdf_url: null }];
-    vi.doMock('@/lib/supabase/server', () => ({
-      createServerClient: () => ({ from: () => ({ select: () => ({ order: async () => ({ data: rows, error: null }) }) }) }),
-    }));
-    const { GET } = await import('@/app/api/program-weeks/route');
-    const out = await (await GET()).json();
+    programWeekRows.rows = rows;
+    const out = await (await programWeeks()).json();
     expect(out[0].training_pdf_url).toBe(rows[0].training_pdf_url);
     expect(out[0].training_pdf_native_url).toBe('/api/native/storage/program-plans/training-program/week-2026-11-22.pdf');
     expect(out[0].nutrition_pdf_native_url).toBeNull();
-    vi.doUnmock('@/lib/supabase/server');
   });
 });
