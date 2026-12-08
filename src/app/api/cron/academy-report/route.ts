@@ -7,6 +7,7 @@ import { cronPaused } from '@/lib/cron-pause';
 import { createServerClient } from '@/lib/supabase/server';
 import { allAcademyTraineeIds } from '@/lib/academy/book-server';
 import { sweepActivityLoads, type SweepResult } from '@/lib/academy/load-server';
+import { reportRows, reportSkip } from '@/lib/academy/report-preview';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -89,18 +90,11 @@ async function weeklyReport(request: Request): Promise<Record<string, unknown>> 
     return { sent: false, reason: 'no academy athletes', weekStart };
   }
 
-  const rows = report.athletes.map(a => ({
-    name: a.name,
-    completedCount: a.week.completedCount,
-    plannedCount: a.week.plannedCount,
-    completionRate: a.week.completionRate,
-    avgScore: a.week.avgScore,
-  }));
-
-  // Nothing planned for anyone → skip the email (avoids empty digests in off-weeks).
-  const anyPlanned = rows.some(r => r.plannedCount > 0);
-  if (!anyPlanned) {
-    return { sent: false, reason: 'no planned workouts', weekStart };
+  // Shared with the staff preview (lib/academy/report-preview) so both decide the same way.
+  const rows = reportRows(report);
+  const skip = reportSkip(rows);
+  if (skip) {
+    return { sent: false, reason: skip, weekStart };
   }
 
   // Send to the coach-configured recipients (comma-joined for nodemailer);
