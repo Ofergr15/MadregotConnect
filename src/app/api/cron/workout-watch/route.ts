@@ -1,6 +1,10 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
-import { subscriptionsForAthletes, sendPushLocalized } from '@/lib/push';
+import { subscriptionsForAthletes } from '@/lib/push';
+import { legacyPush } from '@/lib/notifications/legacy-transport';
+import { sendNotification } from '@/lib/notifications/send';
+import { unifiedSendersOn } from '@/lib/notifications/unified-flag';
+import type { NotificationLocale } from '@/lib/notifications/locale';
 import { workoutDetectedCopy } from '@/lib/notifications/copy';
 import { israelNow, israelToday, getPlanWeekStart } from '@/lib/utils';
 import { cronPaused } from '@/lib/cron-pause';
@@ -144,12 +148,16 @@ async function run(request: Request) {
       // time (start_time stores Garmin's own wall-clock, same read as todayStr
       // above — no timezone math needed).
       const timeStr = (a.start_time || '').split('T')[1]?.slice(0, 5) || '';
-      ({ sent } = await sendPushLocalized(subs, (locale) => ({
+      const push = (locale: NotificationLocale) => ({
         ...workoutDetectedCopy(locale, { activityType: a.activity_type, timeStr }),
         url: `/dashboard/feedback?activity=${a.garmin_activity_id}`,
         tag: `workout-detected-${a.garmin_activity_id}`,
-        category: 'workouts',
-      })));
+        category: 'workouts' as const,
+      });
+      // notif_unified_senders (d0112). The dry run never gets here (no devices), as before.
+      ({ sent } = (await unifiedSendersOn())
+        ? await sendNotification('workout_detected', { devices: subs }, { push })
+        : await legacyPush.localized(subs, push));
     }
     // Mark fired even when there were no subscriptions, so we never re-scan it.
     // In dry-run, don't write the ledger (keep the test repeatable / non-mutating).

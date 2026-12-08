@@ -2,7 +2,10 @@ import { createServerClient } from '@/lib/supabase/server';
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
 import { COACH_ID } from '@/lib/constants';
 import { CLUB_ACCOUNT_ROLE } from '@/lib/notifications/prefs';
-import { localesForAthletes, persistNotifications, sendPushLocalized, subscriptionsForAthletes } from '@/lib/push';
+import { localesForAthletes, subscriptionsForAthletes } from '@/lib/push';
+import { legacyPush } from '@/lib/notifications/legacy-transport';
+import { sendNotification } from '@/lib/notifications/send';
+import { unifiedSendersOn } from '@/lib/notifications/unified-flag';
 import { DEFAULT_NOTIFICATION_LOCALE, type NotificationLocale } from '@/lib/notifications/locale';
 import { addDaysToDateStr, israelToday, planWeekStartOf } from '@/lib/utils';
 import { DAY_SESSION_FOR_ALL } from './flag';
@@ -162,28 +165,33 @@ export async function sendDaySessionPush(s: DaySession, recipients: string[], no
   const today = israelToday(now);
   const url = '/feed';
   const subs = await subscriptionsForAthletes(recipients);
-  let sent = 0;
-  let byAthlete: Record<string, number> = {};
-  if (subs.length) {
-    const r = await sendPushLocalized(subs, (locale) => ({
-      ...daySessionCopy(locale, s, today, own),
-      url,
-      tag: `day-session:${s.date}`,
-      category: 'program',
-    }));
-    sent = r.sent;
-    byAthlete = r.byAthlete;
-  }
-  const locales = await localesForAthletes(recipients);
-  await persistNotifications(
-    recipients.map((athleteId) => ({
+  const push = (locale: NotificationLocale) => ({
+    ...daySessionCopy(locale, s, today, own),
+    url,
+    tag: `day-session:${s.date}`,
+    category: 'program' as const,
+  });
+  const inboxRows = async () => {
+    const locales = await localesForAthletes(recipients);
+    return recipients.map((athleteId) => ({
       athleteId,
       kind: 'day_session',
       ...daySessionCopy(locales.get(athleteId) ?? DEFAULT_NOTIFICATION_LOCALE, s, today, own),
       url,
-    })),
-    byAthlete,
-  );
+    }));
+  };
+  // notif_unified_senders (d0112): push to whoever has a device, an inbox row for every recipient.
+  if (await unifiedSendersOn()) {
+    return (await sendNotification('day_session', { devices: subs }, { push, skipEmptyPush: true, inbox: { rows: inboxRows } })).sent;
+  }
+  let sent = 0;
+  let byAthlete: Record<string, number> = {};
+  if (subs.length) {
+    const r = await legacyPush.localized(subs, push);
+    sent = r.sent;
+    byAthlete = r.byAthlete;
+  }
+  await legacyPush.persist(await inboxRows(), byAthlete);
   return sent;
 }
 
@@ -235,18 +243,23 @@ export async function sendLatePush(s: DaySession, late: LateNotice, recipients: 
   const url = '/feed';
   const copy = (locale: NotificationLocale) => latePushCopy(late, s, locale === 'en' ? 'en' : 'he');
   const subs = await subscriptionsForAthletes(recipients);
+  // One tag per date: a replacing notice replaces the banner too.
+  const push = (locale: NotificationLocale) => ({ ...copy(locale), url, tag: `day-session-late:${s.date}`, category: 'workouts' as const });
+  const inboxRows = async () => {
+    const locales = await localesForAthletes(recipients);
+    return recipients.map((athleteId) => ({ athleteId, kind: 'day_session_late', ...copy(locales.get(athleteId) ?? DEFAULT_NOTIFICATION_LOCALE), url }));
+  };
+  // notif_unified_senders (d0112). A replacing notice is a legitimate repeat: no dedup.
+  if (await unifiedSendersOn()) {
+    return (await sendNotification('day_session_late', { devices: subs }, { push, skipEmptyPush: true, inbox: { rows: inboxRows } })).sent;
+  }
   let sent = 0;
   let byAthlete: Record<string, number> = {};
   if (subs.length) {
-    // One tag per date: a replacing notice replaces the banner too.
-    const r = await sendPushLocalized(subs, (locale) => ({ ...copy(locale), url, tag: `day-session-late:${s.date}`, category: 'workouts' }));
+    const r = await legacyPush.localized(subs, push);
     sent = r.sent;
     byAthlete = r.byAthlete;
   }
-  const locales = await localesForAthletes(recipients);
-  await persistNotifications(
-    recipients.map((athleteId) => ({ athleteId, kind: 'day_session_late', ...copy(locales.get(athleteId) ?? DEFAULT_NOTIFICATION_LOCALE), url })),
-    byAthlete,
-  );
+  await legacyPush.persist(await inboxRows(), byAthlete);
   return sent;
 }

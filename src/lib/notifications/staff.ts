@@ -11,6 +11,7 @@ import { DEFAULT_NOTIFICATION_LOCALE, type NotificationLocale } from '@/lib/noti
 import { recipientsForKind } from '@/lib/notifications/routing';
 import { isTestAccount } from '@/lib/athletes/test-accounts';
 import { noteSwallowed } from '@/lib/errors/swallowed';
+import { alreadySentKeys, dedupKey, dedupWindowFor } from '@/lib/notifications/dedup';
 
 type PushCopy = { title: string; body: string };
 
@@ -136,7 +137,15 @@ export async function notifyStaff(opts: {
    * ever lives in `extra_roles` (migration 127), and routing matches `role`.
    */
   extraRecipientIds?: string[];
-}): Promise<{ recipients: number; sent: number }> {
+  /**
+   * d0112 (lib/notifications/send.ts): what this alert is about. When set, a recipient who already has a row
+   * for (kind, objectId) inside the window is skipped, and the new rows carry the key (migration 400).
+   */
+  objectId?: string | null;
+  dedupWindowMs?: number;
+  /** Injected clock for the dedup window (tests). */
+  now?: number;
+}): Promise<{ recipients: number; sent: number; deduped?: number }> {
   try {
     // `null` = this kind isn't in the routing table (migration not applied, or
     // unreadable) → the hardcoded list. `[]` = routed to nobody on purpose, which
@@ -149,6 +158,19 @@ export async function notifyStaff(opts: {
       recipients = recipients.filter((id) => id === opts.actorAthleteId);
     }
     if (recipients.length === 0) return { recipients: 0, sent: 0 };
+
+    // No double push for a keyed alert (lib/notifications/dedup.ts). Unkeyed alerts — every existing
+    // caller — skip this block entirely.
+    let deduped = 0;
+    const keyFor = (id: string) => dedupKey(opts.kind, opts.objectId, id);
+    if (opts.objectId) {
+      const since = new Date((opts.now ?? Date.now()) - dedupWindowFor(opts.kind, opts.dedupWindowMs)).toISOString();
+      const sent = await alreadySentKeys(recipients.map((id) => keyFor(id) ?? ''), since);
+      const kept = recipients.filter((id) => !sent.has(keyFor(id) ?? ''));
+      deduped = recipients.length - kept.length;
+      recipients = kept;
+      if (recipients.length === 0) return { recipients: 0, sent: 0, deduped };
+    }
 
     const subs = await subscriptionsForAthletes(recipients);
     let byAthlete: Record<string, number> = {};
@@ -179,11 +201,13 @@ export async function notifyStaff(opts: {
           actorAthleteId: opts.actorAthleteId ?? null,
           ...opts.copy(rowLocales.get(athleteId) ?? DEFAULT_NOTIFICATION_LOCALE),
           url: opts.url,
+          objectId: opts.objectId ?? null,
+          dedupKey: keyFor(athleteId),
         })),
         byAthlete,
       );
     }
-    return { recipients: recipients.length, sent };
+    return { recipients: recipients.length, sent, ...(opts.objectId ? { deduped } : {}) };
   } catch {
     return { recipients: 0, sent: 0 }; // best-effort
   }

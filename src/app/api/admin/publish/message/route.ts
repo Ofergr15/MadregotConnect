@@ -5,7 +5,10 @@ import { weekOfAction } from '@/lib/week-setup/log';
 import { israelParts } from '@/lib/week-setup/model';
 import { createServerClient } from '@/lib/supabase/server';
 import { publishGate } from '@/lib/access/publish-gate';
-import { resolveAudience, sendPushLocalized } from '@/lib/push';
+import { resolveAudience } from '@/lib/push';
+import { legacyPush } from '@/lib/notifications/legacy-transport';
+import { sendNotification } from '@/lib/notifications/send';
+import { unifiedSendersOn } from '@/lib/notifications/unified-flag';
 import { publishAnnouncement } from '@/lib/feed/announce';
 import { audienceTargets, readAudience, splitMessage } from '@/lib/publish/model';
 import { hasMigration161, pinPost, postWithText, publishClubPost } from '@/lib/publish/server';
@@ -60,11 +63,14 @@ export async function POST(request: Request) {
       if (error) throw error;
       rows++;
       if (scheduleAt) continue; // cron/notifications sends it and posts it then
-      const subs = await resolveAudience(row.audience_type, row.audience_id);
-      const r = await sendPushLocalized(subs, () => ({
-        title, body, url: row.url, tag: `notif-${created.id}`, category: 'news',
+      const push = () => ({
+        title, body, url: row.url, tag: `notif-${created.id}`, category: 'news' as const,
         ...(imageUrl ? { icon: imageUrl, image: imageUrl } : {}),
-      }));
+      });
+      // notif_unified_senders (d0112): same audience row, same resolve, same push.
+      const r = (await unifiedSendersOn())
+        ? await sendNotification('custom', { audience: row.audience_type, id: row.audience_id }, { push })
+        : await legacyPush.localized(await resolveAudience(row.audience_type, row.audience_id), push);
       sent += r.sent;
       await db.from('scheduled_notifications').update({ status: 'sent', last_sent_at: new Date().toISOString(), sent_count: r.sent }).eq('id', created.id);
       await publishAnnouncement(db, created);

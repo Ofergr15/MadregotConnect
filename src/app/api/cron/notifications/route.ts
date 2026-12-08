@@ -1,6 +1,10 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
-import { sendPushLocalized, resolveAudience, sendPushDetailed, subscriptionsForAthletes } from '@/lib/push';
+import { resolveAudience, subscriptionsForAthletes } from '@/lib/push';
+import { legacyPush } from '@/lib/notifications/legacy-transport';
+import { sendNotification } from '@/lib/notifications/send';
+import { unifiedSendersOn } from '@/lib/notifications/unified-flag';
+import type { NotificationLocale } from '@/lib/notifications/locale';
 import { QUIET_DEFERRED_KIND } from '@/lib/notifications/quiet-hours';
 import { deferredStillEligible } from '@/lib/notifications/quiet-deferred';
 import { pickBilingual } from '@/lib/notifications/copy';
@@ -54,6 +58,8 @@ async function run(request: Request) {
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
   const results: Array<{ id: string; sent: number }> = [];
+  // notif_unified_senders (d0112), read once per scan.
+  const unified = await unifiedSendersOn();
 
   for (const n of due || []) {
     try {
@@ -88,7 +94,14 @@ async function run(request: Request) {
           continue;
         }
         const one = n.audience_id ? await subscriptionsForAthletes([n.audience_id]) : [];
-        const { sent } = await sendPushDetailed(one, { title: n.title_he, body: n.body_he, url: n.url ?? undefined, category: 'management', kind: 'quiet_deferred', deferred: true });
+        // The one sender exempt from quiet hours: it IS the delivery the window held back.
+        const { sent } = unified
+          ? await sendNotification(QUIET_DEFERRED_KIND, { devices: one }, {
+            push: () => ({ title: n.title_he, body: n.body_he, url: n.url ?? undefined, category: 'management', kind: 'quiet_deferred' }),
+            transport: 'single',
+            quietHours: 'exempt',
+          })
+          : await legacyPush.detailed(one, { title: n.title_he, body: n.body_he, url: n.url ?? undefined, category: 'management', kind: 'quiet_deferred', deferred: true });
         await supabase.from('scheduled_notifications').update({ sent_count: sent }).eq('id', n.id);
         results.push({ id: n.id, sent });
         continue;
@@ -102,14 +115,13 @@ async function run(request: Request) {
         continue;
       }
 
-      const subs = await resolveAudience(n.audience_type, n.audience_id);
       // Recurring notifications reuse the same `notif-${n.id}` tag on every
       // fire (one-time ones only ever send once), so each new occurrence
       // REPLACES the prior one on the lock screen — set renotify so that
       // replacement still alerts the athlete instead of silently swapping it.
       // Each recipient gets the column they can read, falling back to
       // whichever one the admin actually filled in.
-      const { sent } = await sendPushLocalized(subs, (locale) => ({
+      const push = (locale: NotificationLocale) => ({
         title: pickBilingual(locale, { he: n.title_he, en: n.title_en }) || 'Madregot',
         body: pickBilingual(locale, { he: n.body_he, en: n.body_en }),
         url: n.url,
@@ -119,9 +131,13 @@ async function run(request: Request) {
         // — scheduled/recurring broadcasts are the same feature, just on a
         // timer, and shouldn't be forced-on while their immediate sibling
         // is mutable.
-        category: 'news',
+        category: 'news' as const,
         ...(n.image_url ? { icon: n.image_url, image: n.image_url } : {}),
-      }));
+      });
+      // The claimed row is the record; no dedup (a recurring row legitimately sends the same tag again).
+      const { sent } = unified
+        ? await sendNotification(String(n.kind || 'custom'), { audience: n.audience_type, id: n.audience_id }, { push })
+        : await legacyPush.localized(await resolveAudience(n.audience_type, n.audience_id), push);
       await supabase
         .from('scheduled_notifications')
         .update({ sent_count: (n.sent_count || 0) + sent })

@@ -9,12 +9,15 @@ import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { readReminderPatch, readReminderPref } from '@/lib/academy/morning-reminder';
 import { TRAINEE_V2_FOR_ALL } from '@/lib/trainee/flag';
 import { readQuietHours, readQuietPatch } from '@/lib/notifications/quiet-hours';
+import { applyGroup, groupStates, isPrefGroup } from '@/lib/notifications/categories';
 
 export const dynamic = 'force-dynamic';
 
 const PrefsBody = z.looseObject({
   athleteId: z.string().optional(),
   category: z.string().optional(),
+  // d0112: one of the five preference groups — sets each of its categories (lib/notifications/categories.ts).
+  group: z.string().optional(),
   enabled: z.boolean().optional(),
   language: z.string().optional(),
 });
@@ -41,7 +44,10 @@ async function gate(request: Request, athleteId: string): Promise<Response | nul
   return null;
 }
 
-// GET /api/athletes/notification-prefs?athleteId=… → { prefs, isStaff, morningReminder }
+// GET /api/athletes/notification-prefs?athleteId=… → { prefs, isStaff, morningReminder, quietHours, groups }
+//
+// `groups` (d0112, additive): the five preference groups' state, on / off / mixed, derived from `prefs`
+// (lib/notifications/categories.ts). Nothing renders it yet.
 //
 // `morningReminder` is the EFFECTIVE setting (academy/morning-reminder.ts readReminderPref):
 // the saved one, else the default once TRAINEE_V2_FOR_ALL is on — what the cron will do.
@@ -64,7 +70,7 @@ export async function GET(request: Request) {
     }
     const isStaff = isStaffRole(data?.role);
     const prefs = mergeWithDefaults(data?.notification_prefs as SavedPrefs | undefined, isStaff);
-    return NextResponse.json({ prefs, isStaff, morningReminder: readReminderPref(data?.notification_prefs, TRAINEE_V2_FOR_ALL), quietHours: readQuietHours(data?.notification_prefs) });
+    return NextResponse.json({ prefs, isStaff, morningReminder: readReminderPref(data?.notification_prefs, TRAINEE_V2_FOR_ALL), quietHours: readQuietHours(data?.notification_prefs), groups: groupStates(data?.notification_prefs as SavedPrefs | undefined, isStaff) });
   } catch (err: unknown) {
     return NextResponse.json({ error: (err as Error).message }, { status: 500 });
   }
@@ -72,6 +78,7 @@ export async function GET(request: Request) {
 
 // PUT /api/athletes/notification-prefs { athleteId, category, enabled }
 //                                    or { athleteId, language: 'he' | 'en' }
+//                                    or { athleteId, group, enabled } (d0112: every category of that group)
 // Owner-or-staff, enforced by `gate` above. Merges the single change into the
 // saved map. Degrades gracefully (501) if the column isn't migrated yet.
 //
@@ -83,12 +90,13 @@ export async function PUT(request: Request) {
   try {
     const parsed = await parseJsonBody(request, PrefsBody);
     if (!parsed.ok) return parsed.response;
-    const { athleteId, category, enabled, language } = parsed.data;
+    const { athleteId, category, enabled, language, group } = parsed.data;
     // Correlates with the client's logClient('notif-toggle-attempt', {actionId})
     // beacon — `vercel logs --search <actionId>` ties both sides together.
     console.log('[notification-prefs PUT]', request.headers.get('x-action-id'), { athleteId, category, enabled, language });
     const isLanguageChange = language !== undefined;
-    if (!athleteId || (isLanguageChange
+    const isGroupChange = !isLanguageChange && group !== undefined;
+    if (!athleteId || (isGroupChange ? !isPrefGroup(group) : isLanguageChange
       ? !isSupportedNotificationLocale(language)
       : !(CATEGORIES as readonly string[]).includes(category ?? ''))) {
       return NextResponse.json(
@@ -105,12 +113,16 @@ export async function PUT(request: Request) {
       return NextResponse.json({ error: 'notification_prefs not migrated (run migration 038)' }, { status: 501 });
     }
     if (cur.error) throw cur.error;
-    const next = {
-      ...(cur.data?.notification_prefs || {}),
-      // `language` is already known to be exactly 'he' or 'en' — the guard above
-      // is the strict check, so nothing needs normalizing on the way in.
-      ...(isLanguageChange ? { language } : { [category as string]: !!enabled }),
-    };
+    const saved = (cur.data?.notification_prefs || {}) as Record<string, unknown>;
+    const next = isGroupChange && isPrefGroup(group)
+      // Only that group's categories change; every other key is kept as it was (categories.ts applyGroup).
+      ? applyGroup(saved, group, !!enabled)
+      : {
+        ...saved,
+        // `language` is already known to be exactly 'he' or 'en' — the guard above
+        // is the strict check, so nothing needs normalizing on the way in.
+        ...(isLanguageChange ? { language } : { [category as string]: !!enabled }),
+      };
     const { error } = await supabase.from('athletes').update({ notification_prefs: next }).eq('id', athleteId);
     if (error) {
       if (isMigrationMissing(error)) {
@@ -119,7 +131,7 @@ export async function PUT(request: Request) {
       throw error;
     }
     const isStaff = isStaffRole(cur.data?.role);
-    return NextResponse.json({ prefs: mergeWithDefaults(next, isStaff), isStaff });
+    return NextResponse.json({ prefs: mergeWithDefaults(next as SavedPrefs, isStaff), isStaff, groups: groupStates(next as SavedPrefs, isStaff) });
   } catch (err: unknown) {
     return NextResponse.json({ error: (err as Error).message }, { status: 500 });
   }

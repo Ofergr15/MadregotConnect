@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireSession, authError } from '@/lib/auth-session';
-import { resolveAudience, sendPushLocalized } from '@/lib/push';
+import { sendNotification } from '@/lib/notifications/send';
 import { newPerkCopy } from '@/lib/notifications/copy';
 
 export const dynamic = 'force-dynamic';
@@ -100,17 +100,14 @@ export async function POST(request: Request) {
     // themselves — nothing ever surfaced it. Mutable (news), same as the
     // Notification Center's own broadcasts.
     try {
-      const subs = await resolveAudience('all', null);
-      if (subs.length > 0) {
-        // Only the header follows the reader's language — the sponsor and the
-        // perk title are whatever the admin typed, in whatever language.
-        await sendPushLocalized(subs, (locale) => ({
-          ...newPerkCopy(locale, { sponsor: sponsorName.trim(), title: titleHe.trim() }),
-          url: `/dashboard/benefits?perk=${data.id}`, // the page opens that perk's sheet
-          tag: `perk-${data.id}`,
-          category: 'news',
-        }));
-      }
+      // Through the one sender (lib/notifications/send.ts): club broadcast, push-only, category from the kind.
+      // Only the header follows the reader's language — the sponsor and the
+      // perk title are whatever the admin typed, in whatever language.
+      await sendNotification('perk_new', { audience: 'all' }, {
+        copy: (locale) => newPerkCopy(locale, { sponsor: sponsorName.trim(), title: titleHe.trim() }),
+        url: `/dashboard/benefits?perk=${data.id}`, // the page opens that perk's sheet
+        tag: `perk-${data.id}`,
+      });
     } catch {
       // best-effort — never let a push failure affect perk creation
     }
