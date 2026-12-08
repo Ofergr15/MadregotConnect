@@ -30,7 +30,7 @@ function walk(dir) {
 // ── 1. The enablement catalog (feature_enablements, migration 191).
 const flagsSrc = readFileSync(FLAGS, 'utf8');
 const catalogBody = flagsSrc.slice(flagsSrc.indexOf('export const FEATURES = {'), flagsSrc.indexOf('} as const') > 0 ? flagsSrc.indexOf('} as const') : flagsSrc.indexOf('export type FeatureKey'));
-const keys = [...catalogBody.matchAll(/^\s+([a-z][a-z0-9_]*): \{ label: '([^']*)', defaultEnabled: (true|false)/gm)].map((m) => ({
+const keys = [...catalogBody.matchAll(/^\s+([a-z][a-z0-9_]*): \{ label: '([^']*)', (?:description: '[^']*', )?defaultEnabled: (true|false)/gm)].map((m) => ({
   key: m[1], label: m[2], defaultEnabled: m[3] === 'true',
 }));
 const publicKeys = new Set(
