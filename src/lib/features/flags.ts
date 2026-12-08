@@ -33,6 +33,9 @@ export const FEATURES = {
   /** Race day: the cron tick reads OUR runners' official chip times off the organizer's public results search and
    *  pushes the staff once per finisher (lib/race-live/official-results*.ts). Club scope only; off = no request is made. */
   race_official_results: { label: 'תוצאות רשמיות מהמארגנים (מרוץ)', defaultEnabled: false },
+  /** Native coach-only "תוצאות רשמיות" (round 17): set the gun, paste "bib time" lines, preview, save through the job's
+   *  own write path (GET/PUT /api/race-live/[eventId]/start, POST …/official-results). Staff only. */
+  native_official_results: { label: 'תוצאות רשמיות — הזנה ידנית (אפליקציה)', defaultEnabled: false },
   /** Native ולנסיה v3: Mediterranean timeline, countdown ring, a colour per stop (design/b24/valencia-v3, direction B). */
   valencia_v3: { label: 'ולנסיה — עיצוב חדש', defaultEnabled: false },
   /** b24: a runner on the board shares their phone's location during the race (POST /api/race-live/{id}/position). */

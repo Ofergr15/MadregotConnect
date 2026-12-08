@@ -1,6 +1,6 @@
 # API route auth inventory
 
-Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-03 (506 routes). Pinned by
+Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-03 (508 routes). Pinned by
 `src/__tests__/routeAuthInventory.test.ts`: a new route must either gate on a verified
 session (or CRON_SECRET / a device token / a signed URL) or be added to the public allowlist
 there with a reason — so this file and the code cannot silently drift apart. The test reads the
@@ -522,10 +522,12 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/race-live/[eventId]/livetrack-test` | POST | resolveVerifiedCaller | verified |
 | `/api/race-live/[eventId]/manual` | POST | requireStaffCaller | verified |
 | `/api/race-live/[eventId]/map` | PUT | resolveVerifiedCaller | verified |
+| `/api/race-live/[eventId]/official-results` | POST | requireStaffCaller | verified |
 | `/api/race-live/[eventId]/position` | DELETE,POST | resolveVerifiedCaller | verified |
 | `/api/race-live/[eventId]/preflight` | GET | resolveVerifiedCaller | verified |
 | `/api/race-live/[eventId]/results` | GET | resolveVerifiedCaller | verified |
 | `/api/race-live/[eventId]/settings` | GET,PUT | resolveVerifiedCaller | verified |
+| `/api/race-live/[eventId]/start` | GET,PUT | requireStaffCaller | verified |
 | `/api/race-live/[eventId]/status` | GET | resolveVerifiedCaller | verified |
 | `/api/records/champions` | GET | recordsGate | verified |
 | `/api/records/privacy` | PATCH | resolveVerifiedCaller | verified |

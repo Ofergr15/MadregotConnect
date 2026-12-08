@@ -131,8 +131,6 @@ const UNRESOLVED: readonly string[] = [
   'api/client-metrics',
   'api/coach/quiet',
   'api/group-chat/photos',
-  'api/race-live/:param/official-results',
-  'api/race-live/:param/start',
   'api/workout-shares',
   'api/workout-shares/:param/respond',
 ];
