@@ -22,6 +22,9 @@
 export const FEATURES = {
   /** Post-workout feedback prompts + pain reports (design/feedback-prototype). */
   feedback_pain: { label: 'משוב ודיווח כאב', defaultEnabled: false },
+  /** Staff write a race/one-off workout for ONE runner and it is sent to their Garmin (POST /api/staff/personal-workout,
+   *  /dashboard/personal-workout); also turns the feed's red watch pill into a send button. Resolved for the CALLER. */
+  personal_race_workout: { label: 'אימון אישי לשעון (מרוץ)', defaultEnabled: false },
   /** שיאים tab: weekly board, champions, squad comparison (design/records-prototype). */
   records_tab: { label: 'לשונית שיאים', defaultEnabled: false },
   /** A feed card ("🏆 שיא אישי חדש ב־5 ק״מ") when a sync breaks a PR — no time on it (lib/prs/new-record-alert.ts). */
