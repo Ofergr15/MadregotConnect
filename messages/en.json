@@ -7079,5 +7079,16 @@
         }
       ]
     }
+  },
+  "cronRuns": {
+    "back": "‹ Manage",
+    "title": "Scheduled runs",
+    "notMigrated": "Waiting for migration 383 (cron_runs). Until then the crons run as usual, just without tracking.",
+    "manual": "Manual",
+    "open": "⏳ Open",
+    "ok": "✓ Succeeded",
+    "failed": "✗ Failed",
+    "failedRecently": "{count} recent failures",
+    "recentManual": "Recent manual runs"
   }
 }
