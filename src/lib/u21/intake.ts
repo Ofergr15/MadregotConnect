@@ -126,13 +126,13 @@ export const U21_FIELDS: U21Field[] = [
   { section: 'פרטים אישיים', key: 'guardianConsent', label: 'אישור הורה / אפוטרופוס להצטרפות (נוסח טיוטה)', type: 'checkbox', required: true },
   // Framework & goal
   { section: 'מסגרת ומטרה', key: 'framework', label: 'מסגרת נוכחית', type: 'radio', options: FRAMEWORKS, required: true },
-  { section: 'מסגרת ומטרה', key: 'frameworkOther', label: 'פרט/י (מסגרת אחרת)', type: 'text' },
+  { section: 'מסגרת ומטרה', key: 'frameworkOther', label: 'פירוט (מסגרת אחרת)', type: 'text' },
   { section: 'מסגרת ומטרה', key: 'goal', label: 'מה המטרה הספורטיבית שלך?', type: 'textarea', required: true, placeholder: 'למשל: גיבוש, שיפור 3 ק״מ, מבדק כושר' },
   { section: 'מסגרת ומטרה', key: 'targetDate', label: 'תאריך יעד (אם יש)', type: 'date' },
   // Experience & fitness
   { section: 'ניסיון וכושר', key: 'experience', label: 'ניסיון באימונים', type: 'radio', options: ['אין ניסיון', 'פחות משנה', '1–3 שנים', 'יותר מ־3 שנים'], required: true },
   { section: 'ניסיון וכושר', key: 'fitnessResults', label: 'תוצאות כושר נוכחיות (3 ק״מ, מתח, שכיבות סמיכה...)', type: 'textarea' },
-  { section: 'ניסיון וכושר', key: 'runsPerWeek', label: 'כמה פעמים בשבוע את/ה רץ/ה?', type: 'radio', options: ['0', '1–2', '3–4', '5+'], required: true },
+  { section: 'ניסיון וכושר', key: 'runsPerWeek', label: 'כמה ריצות בשבוע?', type: 'radio', options: ['0', '1–2', '3–4', '5+'], required: true },
   { section: 'ניסיון וכושר', key: 'weeklyKm', label: 'נפח ריצה שבועי משוער (ק״מ)', type: 'number' },
   { section: 'ניסיון וכושר', key: 'strengthExperience', label: 'ניסיון באימוני כוח', type: 'radio', options: ['אין', 'מעט', 'מתאמן/ת באופן קבוע'], required: true },
   { section: 'ניסיון וכושר', key: 'otherTraining', label: 'אימונים במסגרת אחרת (מכינה, קבוצה, חוג...)', type: 'textarea' },
@@ -141,7 +141,7 @@ export const U21_FIELDS: U21Field[] = [
   { section: 'זמינות וציוד', key: 'equipment', label: 'ציוד זמין', type: 'checkboxes', options: ['ללא ציוד', 'מתח', 'משקולות', 'חדר כושר', 'גומיות', 'מסלול / מגרש'] },
   // Recovery
   { section: 'שינה והתאוששות', key: 'sleepHours', label: 'כמה שעות שינה בלילה בממוצע?', type: 'radio', options: ['פחות מ־6', '6–7', '7–8', 'יותר מ־8'], required: true },
-  { section: 'שינה והתאוששות', key: 'recovery', label: 'איך את/ה מרגיש/ה מבחינת עייפות והתאוששות?', type: 'radio', options: ['טוב', 'בינוני', 'עייף/ה רוב הזמן'] },
+  { section: 'שינה והתאוששות', key: 'recovery', label: 'מה מצב העייפות וההתאוששות?', type: 'radio', options: ['טוב', 'בינוני', 'עייף/ה רוב הזמן'] },
   // Safety
   { section: 'בריאות ובטיחות', key: 'chestPain', label: 'האם חווית כאב / לחץ בחזה במהלך מאמץ?', type: 'yesno', required: true, redFlag: 'chest_pain' },
   { section: 'בריאות ובטיחות', key: 'fainting', label: 'האם התעלפת או כמעט התעלפת במהלך / אחרי מאמץ?', type: 'yesno', required: true, redFlag: 'fainting' },
