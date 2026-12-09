@@ -6982,6 +6982,9 @@
     "blockedTitle": "Official results unavailable",
     "blockedBody": "The results site refused our request ({reason}). Enter chip times manually."
   },
+  "raceResults": {
+    "unofficialTag": "Unofficial · by the watch"
+  },
   "raceLiveViewer": {
     "loadError": "Couldn't load the tracking. We'll try again in a moment.",
     "notOpen": "Live tracking isn't open yet.",
