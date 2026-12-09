@@ -20,7 +20,7 @@ import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { PHONE_MAX_DISTANCE_M, type PhonePosition } from './phone';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Db = SupabaseClient<any, any, any>;
+type Db = SupabaseClient;
 
 /** Faster than a 2:34/km pace is not a marathoner's gap. */
 export const MAX_GAP_SPEED_MPS = 6.5;
