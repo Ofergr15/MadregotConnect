@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils';
 import { Spinner } from '@/components/ui';
 import { dayHeading, KIND_LABEL, paceToSeconds, type MeetupPerson, type RunMeetup } from '@/lib/runs/meetups';
 import { Face, KindChip, MatchChip, PackChip, StaticMap, firstName, packHex } from '@/components/run-together/parts';
+import { useConfirm } from '@/components/ui/ConfirmStrip';
 
 // One run (mockup screen 4): where on a map, the host and what they said, who is
 // coming in their packs' colours, "אני מצטרף" in one tap, WhatsApp, the calendar,
@@ -55,6 +56,7 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
   const [busy, setBusy] = useState(false);
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
+  const { ask, confirmUi } = useConfirm();
 
   if (!data) return <div className="flex justify-center py-16"><Spinner /></div>;
   const m = data.meetup;
@@ -75,8 +77,8 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
       await Promise.all([mutate(), mutateBoard()]);
     } finally { setBusy(false); }
   };
-  const cancel = async () => {
-    if (!window.confirm('לבטל את הריצה? מי שהצטרף יראה שהיא בוטלה.')) return;
+  const cancel = () => ask('לבטל את הריצה? מי שהצטרף יראה שהיא בוטלה.', () => void doCancel(), 'כן, לבטל');
+  const doCancel = async () => {
     setBusy(true);
     await fetch(`/api/runs/meetups?id=${encodeURIComponent(m.id)}`, { method: 'DELETE', headers: await apiHeaders(true) }).catch(() => {});
     await mutateBoard();
@@ -89,7 +91,7 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
     if (res?.ok) { setText(''); await mutate(); }
     setSending(false);
   };
-  const shareText = `${firstName(m.host.name)} יוצא/ת ל${m.kind ? `ריצה ${KIND_LABEL[m.kind]}` : 'ריצה'} ${dateLine(m, today)} · ${m.location}${m.distanceKm ? ` · ${m.distanceKm} ק״מ` : ''}${m.plannedPace ? ` · קצב ${m.plannedPace}` : ''}. מצטרפים? https://www.madregot.app/dashboard/run-together/${m.id}`;
+  const shareText = `יוצאים ל${m.kind ? `ריצה ${KIND_LABEL[m.kind]}` : 'ריצה'} עם ${firstName(m.host.name)} ${dateLine(m, today)} · ${m.location}${m.distanceKm ? ` · ${m.distanceKm} ק״מ` : ''}${m.plannedPace ? ` · קצב ${m.plannedPace}` : ''}. מצטרפים? https://www.madregot.app/dashboard/run-together/${m.id}`;
   const canWrite = m.isHost || m.joined;
   // WhatsApp straight to one of the run's people: the server hands back the wa.me link,
   // so a member's number is never in this page's data.
@@ -101,6 +103,7 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
 
   return (
     <div dir="rtl" className="-mx-4 -mt-4 pb-32">
+      {confirmUi}
       <div className="relative h-[230px]">
         {m.lat != null && m.lng != null
           ? <StaticMap lat={m.lat} lng={m.lng} zoom={16} color={color} pinSize={30} className="absolute inset-0" />
@@ -129,7 +132,7 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
           <Face p={m.host} size={44} ring />
           <div className="min-w-0">
             <b className="block text-[15px] font-black text-ink-900"><bdi>{m.host.name}</bdi></b>
-            <small className="text-xs font-bold text-ink-400">מארח/ת{m.host.pack ? ` · דבוקה ${m.host.pack}` : ''}</small>
+            <small className="text-xs font-bold text-ink-400">אירוח{m.host.pack ? ` · דבוקה ${m.host.pack}` : ''}</small>
             {m.notes && <p className="mt-1.5 text-[14px] leading-relaxed text-ink-700" dir="auto">{m.notes}</p>}
           </div>
           {m.host.hasWhatsApp && (
@@ -157,7 +160,7 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
           {!m.joined && !m.isHost && !closed && (
             <button type="button" onClick={() => void join(true)} className="w-[54px] text-center">
               <span className="mx-auto flex h-11 w-11 items-center justify-center rounded-full border-2 border-dashed border-brand-600/40 text-brand-600"><Plus className="h-5 w-5" /></span>
-              <small className="mt-1.5 block text-[11.5px] font-extrabold text-brand-600">את/ה?</small>
+              <small className="mt-1.5 block text-[11.5px] font-extrabold text-brand-600">גם אני?</small>
             </button>
           )}
         </div>
@@ -197,14 +200,14 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
         <div className="fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+72px)] z-40 mx-auto flex max-w-xl items-center justify-between gap-3 border-t border-ink-900/[0.06] bg-card/95 px-4 py-3 backdrop-blur">
           {m.joined ? (
             <>
-              <div><b className="block text-[15px] font-black text-accent-900">✓ מגיע/ה</b><small className="text-xs font-bold text-ink-400">{firstName(m.host.name)} יודע/ת</small></div>
+              <div><b className="block text-[15px] font-black text-accent-900">✓ אגיע</b><small className="text-xs font-bold text-ink-400">עדכנו את {firstName(m.host.name)}</small></div>
               <button type="button" onClick={() => void join(false)} disabled={busy} className="h-11 rounded-xl px-4 text-[14px] font-extrabold text-ink-500">לא אוכל להגיע</button>
             </>
           ) : (
             <>
               <div><b className="block text-[15px] font-black text-ink-900">מצטרפים?</b><small className="text-xs font-bold text-ink-400">התראה תגיע ל{firstName(m.host.name)}</small></div>
               <button type="button" onClick={() => void join(true)} disabled={busy}
-                className="h-[50px] rounded-2xl bg-brand-600 px-6 text-base font-black text-white shadow-[0_8px_18px_-8px_rgba(21,37,255,0.7)] disabled:opacity-60">{busy ? '…' : 'אני מצטרף/ת'}</button>
+                className="h-[50px] rounded-2xl bg-brand-600 px-6 text-base font-black text-white shadow-[0_8px_18px_-8px_rgba(21,37,255,0.7)] disabled:opacity-60">{busy ? '…' : 'אצטרף'}</button>
             </>
           )}
         </div>

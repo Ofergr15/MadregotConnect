@@ -8,6 +8,7 @@ import { legacyClosed, loadStory } from '@/lib/birthday-year/server';
 import { defaultAccessDeps, storyAccess } from '@/lib/stories/access';
 import { recentBirthday } from '@/lib/stories/schedule';
 import { COACH_ID } from '@/lib/constants';
+import { hiddenFromCaller } from '@/lib/athletes/test-accounts';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,6 +35,9 @@ export async function GET(request: Request) {
   try {
     const now = new Date();
     const today = israelToday(now);
+    // Same as every per-athlete read: a pending or test account reads as not there, and a
+    // test-account caller (App Review) sees no real member's story (name, birthday, route).
+    if (await hiddenFromCaller(supabase, caller, athleteId)) return NextResponse.json({ story: null });
     const { data: a } = await supabase.from('athletes').select('birth_date').eq('id', athleteId).eq('coach_id', COACH_ID).maybeSingle();
     const period = recentBirthday((a as { birth_date?: string | null } | null)?.birth_date, today, 31);
     const access = await storyAccess('birthday', { viewerId: caller.athleteId, ownerId: athleteId, isAdmin, period, now, forcePreview },

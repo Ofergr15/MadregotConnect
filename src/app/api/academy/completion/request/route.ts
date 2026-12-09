@@ -68,7 +68,7 @@ async function planAndSend(request: Request, caller: StaffCaller) {
       .in('audience_id', ids);
     // Unreadable history must not turn the button into "ask everyone again".
     if (error) return NextResponse.json({ error: 'Failed to read earlier requests' }, { status: 500 });
-    for (const r of (data || []) as any[]) {
+    for (const r of (data || []) as Array<{ audience_id: string; last_sent_at: string | null; created_at: string | null }>) {
       prior.push({ athleteId: String(r.audience_id), sentAt: String(r.last_sent_at || r.created_at || '') });
     }
   }
@@ -77,7 +77,8 @@ async function planAndSend(request: Request, caller: StaffCaller) {
   let sender: { name: string | null; gender: string | null } = { name: null, gender: null };
   if (caller.athleteId) {
     const { data } = await supabase.from('athletes').select('name, gender').eq('id', caller.athleteId).maybeSingle();
-    sender = { name: (data as any)?.name ?? null, gender: (data as any)?.gender ?? null };
+    const who = data as { name?: string | null; gender?: string | null } | null;
+    sender = { name: who?.name ?? null, gender: who?.gender ?? null };
   }
   // The card lives on the trainee's home: the v2 home once it is everybody's, else the academy tab.
   const url = testEntryUrl({ traineeV2: TRAINEE_V2_FOR_ALL });
@@ -122,12 +123,14 @@ async function notToAsk(
       supabase.from('academy_test_invitations').select('athlete_id').in('athlete_id', ids).in('status', ['proposed', 'confirmed', 'other']),
       supabase.from('academy_candidates').select('athlete_id, source').in('athlete_id', ids),
     ]);
-    const joinedOn = new Map(((joined.error ? [] : joined.data) || []).map((a: any) => [String(a.id), a.academy_joined_on ?? null]));
+    const joinedOn = new Map((((joined.error ? [] : joined.data) || []) as Array<{ id: string; academy_joined_on: string | null }>)
+      .map((a) => [String(a.id), a.academy_joined_on ?? null]));
     // An existing trainee moved in this month is NOT brand-new: they have trained with us for
     // months and have a last test — that is exactly what "חסר לנו הטסט האחרון שלך" asks for.
-    const existing = new Set(((cards.error ? [] : cards.data) || []).filter((c: any) => c.source === 'existing').map((c: any) => String(c.athlete_id)));
+    const existing = new Set((((cards.error ? [] : cards.data) || []) as Array<{ athlete_id: string; source: string | null }>)
+      .filter((c) => c.source === 'existing').map((c) => String(c.athlete_id)));
     for (const r of rows) if (!existing.has(r.athleteId) && isBrandNew(r, joinedOn.get(r.athleteId), today)) out.add(r.athleteId);
-    for (const i of ((invites.error ? [] : invites.data) || []) as any[]) out.add(String(i.athlete_id));
+    for (const i of ((invites.error ? [] : invites.data) || []) as Array<{ athlete_id: string }>) out.add(String(i.athlete_id));
   } catch { /* skip nobody */ }
   return out;
 }

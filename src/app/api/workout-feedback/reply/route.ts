@@ -1,11 +1,17 @@
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
+import { parseJsonBody } from '@/lib/api/parse-body';
 import { createServerClient } from '@/lib/supabase/server';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { notifyAthlete } from '@/lib/push';
 import { coachReplyCopy } from '@/lib/notifications/copy';
 import { feedbackReplyUrl } from '@/lib/academy/member-links';
+import { staffAthleteScope } from '@/lib/academy/staff-scope';
 
 export const dynamic = 'force-dynamic';
+
+const ReplyBody = z.looseObject({ feedbackId: z.string().optional(), reply: z.string().optional() });
+const SeenBody = z.looseObject({ feedbackId: z.string().optional(), athleteId: z.string().optional() });
 
 // POST /api/workout-feedback/reply { feedbackId, reply }
 // A coach writes back on a post-workout feedback row. Staff-only (coach/admin/
@@ -24,7 +30,9 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'forbidden' }, { status: 403 });
     }
 
-    const { feedbackId, reply } = await request.json();
+    const parsed = await parseJsonBody(request, ReplyBody);
+    if (!parsed.ok) return parsed.response;
+    const { feedbackId, reply } = parsed.data;
     if (!feedbackId || typeof reply !== 'string' || !reply.trim()) {
       return NextResponse.json({ error: 'feedbackId and reply required' }, { status: 400 });
     }
@@ -37,7 +45,14 @@ export async function POST(request: Request) {
       .select('id, athlete_id, garmin_activity_id')
       .eq('id', feedbackId)
       .maybeSingle();
-    if (!fb) return NextResponse.json({ error: 'feedback not found' }, { status: 404 });
+    if (!fb) return NextResponse.json({ error: 'feedback not found', code: 'not_found' }, { status: 404 });
+    // `isStaff` includes academy coaches, and they answer only their own trainees'
+    // feedback (decision 28.11, #204 — the same line the thread and "handled" routes
+    // draw). Anyone else's row is a 404, as if it were not there: no reply, no push.
+    const scope = await staffAthleteScope(supabase, caller);
+    if (scope && !scope.has(fb.athlete_id)) {
+      return NextResponse.json({ error: 'feedback not found', code: 'not_found' }, { status: 404 });
+    }
 
     const { error } = await supabase
       .from('workout_feedback')
@@ -106,7 +121,9 @@ export async function PATCH(request: Request) {
     const { denied, caller } = await resolveVerifiedCaller(request);
     if (denied) return denied;
 
-    const { feedbackId, athleteId } = await request.json();
+    const parsed = await parseJsonBody(request, SeenBody);
+    if (!parsed.ok) return parsed.response;
+    const { feedbackId, athleteId } = parsed.data;
     if (!feedbackId || !athleteId) {
       return NextResponse.json({ error: 'feedbackId and athleteId required' }, { status: 400 });
     }

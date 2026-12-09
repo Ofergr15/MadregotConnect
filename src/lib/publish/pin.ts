@@ -80,3 +80,18 @@ export function untilLabel(iso: string, now: Date = new Date()): string {
   const [, m, dd] = day(d).split('-');
   return `עד ${wd} ${Number(dd)}.${m}`;
 }
+
+/** The longest a pin may be set for after publishing (PATCH /api/feed/items/[id]/pin). */
+export const MAX_PIN_DAYS = 30;
+
+/**
+ * When a pin set after publishing ends. A future `until` is kept, capped at
+ * MAX_PIN_DAYS; none, or one already past, is the publish screen's own default
+ * choice — 'day', 24h from now (dashboard/content/publish pinChoice).
+ */
+export function resolvePinUntil(until: string | undefined, now: Date): string {
+  const max = now.getTime() + MAX_PIN_DAYS * 86400000;
+  const at = until ? Date.parse(until) : NaN;
+  if (Number.isFinite(at) && at > now.getTime()) return new Date(Math.min(at, max)).toISOString();
+  return pinUntil('day', now) as string;
+}
