@@ -1,0 +1,77 @@
+import { NextResponse } from 'next/server';
+import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { isAcademyManager, visibleTraineeIds } from '@/lib/academy/pairing-server';
+import { loadAcademySettings } from '@/lib/academy/settings-server';
+import { buildWeeklyReport, kmWindowOf, mailParams, reportPlanWeek, skipReason, type WeeklyReportData } from '@/lib/academy/weekly-report';
+import { addDaysToDateStr } from '@/lib/utils';
+import { academyWeeklyReportEmail } from '@/lib/email';
+import { internalErrorBody } from '@/lib/api-error';
+import { isCalendarDate } from '@/lib/calendar-date';
+
+export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
+
+/**
+ * GET /api/academy/weekly-report/preview[?weekStart=YYYY-MM-DD][&scope=coach]
+ *
+ * DRY RUN of the Monday academy report: the same data and the same subject + HTML
+ * the cron (/api/cron/academy-report) would mail for that week — and nothing is
+ * sent, logged as sent, or written. Default week = the last completed plan week,
+ * exactly as the cron picks it.
+ *
+ * Scope (#204): the manager previews the whole academy, as the mail goes; an
+ * academy coach previews only their OWN trainees' rows (`visibleTraineeIds`), and
+ * the recipient list (email addresses) is shown to the manager only.
+ */
+export async function GET(request: Request) {
+  try {
+    const { denied, caller } = await resolveVerifiedCaller(request);
+    if (denied) return denied;
+    if (!caller.isSuperUser && !caller.isStaff) {
+      return NextResponse.json({ error: 'Staff access required', code: 'staff_required' }, { status: 403 });
+    }
+    const override = new URL(request.url).searchParams.get('weekStart');
+    if (override && !isCalendarDate(override)) {
+      return NextResponse.json({ error: 'weekStart must be YYYY-MM-DD', code: 'bad_request' }, { status: 400 });
+    }
+
+    const visible = await visibleTraineeIds(caller, request);
+    const weekStart = reportPlanWeek(override);
+    const data = visible === null
+      ? await buildWeeklyReport(weekStart)
+      : visible.size
+        ? await buildWeeklyReport(weekStart, { onlyAthleteIds: [...visible] })
+        : emptyWeek(weekStart);
+    const skip = skipReason(data);
+    const email = skip ? null : academyWeeklyReportEmail(mailParams(data));
+    const manager = isAcademyManager(caller);
+    const { recipients, day } = (await loadAcademySettings()).report;
+
+    return NextResponse.json(
+      {
+        dryRun: true,
+        scope: visible === null ? 'academy' : 'own',
+        wouldSend: !skip,
+        reason: skip,
+        reportDay: day,
+        ...(manager ? { recipients: recipients.length ? recipients : 'default' } : {}),
+        weekStart: data.weekStart,
+        weekEnd: data.weekEnd,
+        kmWeekStart: data.kmWeekStart,
+        kmWeekEnd: data.kmWeekEnd,
+        rows: data.rows,
+        subject: email?.subject ?? null,
+        html: email?.html ?? null,
+      },
+      { headers: { 'Cache-Control': 'private, no-store' } },
+    );
+  } catch (err: unknown) {
+    console.error('GET /api/academy/weekly-report/preview error:', err);
+    return NextResponse.json(internalErrorBody(), { status: 500 });
+  }
+}
+
+/** A coach with no trainees: the week's frame and no rows, without a report query. */
+function emptyWeek(weekStart: string): WeeklyReportData {
+  return { weekStart, weekEnd: addDaysToDateStr(weekStart, 6), ...kmWindowOf(weekStart), rows: [] };
+}
