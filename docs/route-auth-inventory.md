@@ -1,6 +1,6 @@
 # API route auth inventory
 
-Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-03 (506 routes). Pinned by
+Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-03 (508 routes). Pinned by
 `src/__tests__/routeAuthInventory.test.ts`: a new route must either gate on a verified
 session (or CRON_SECRET / a device token / a signed URL) or be added to the public allowlist
 there with a reason — so this file and the code cannot silently drift apart. The test reads the
@@ -389,8 +389,10 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/garmin/sync-activities` | GET,PATCH,POST,PUT | backfillGarminHistory, checkAndAwardBadges, checkAndAwardChallenges, checkShoeAlert, notifyAthlete, notifyMainWorkoutFeedback, notifyNewRecords, notifyTeammatesOfActivity, requireCallerForAthlete, resolveVerifiedCaller | verified |
 | `/api/garmin/ticket-auth` | POST | resolveGarminTarget, storeGarminAuth | verified |
 | `/api/group-chat` | GET,POST | resolveVerifiedCaller | verified |
+| `/api/group-chat/leave` | DELETE,POST | gate, mayEnter, resolveVerifiedCaller | verified |
 | `/api/group-chat/messages` | DELETE,PATCH,POST | cleanClientId, gate, mayDelete, mayEdit, notifyAthlete, resolveVerifiedCaller | verified |
-| `/api/group-chat/mute` | PUT | resolveVerifiedCaller | verified |
+| `/api/group-chat/mute` | DELETE,POST,PUT | gate, mayEnter, resolveVerifiedCaller | verified |
+| `/api/group-chat/push-preview` | POST | requireStaffCaller | verified |
 | `/api/groups` | DELETE,GET,POST,PUT | requireSession, requireStaff | verified |
 | `/api/groups/leaderboard` | GET | requireMember | verified |
 | `/api/groups/standings` | GET | requireMember | verified |

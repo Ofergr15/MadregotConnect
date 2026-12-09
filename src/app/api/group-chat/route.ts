@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { callerVisibility } from '@/lib/athletes/test-caller-scope';
-import { mutedGroupsOf } from '@/lib/group-chat/mutes';
+import { chatExclusions, isMutedAt, settingsForMember } from '@/lib/group-chat/mutes';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { getStreamServerClient, CHANNEL_TYPE } from '@/lib/stream/server';
@@ -22,27 +22,32 @@ export async function GET(request: Request) {
     if (denied) return denied;
     const db = createServerClient();
 
-    const [{ data: groups, error }, { data: me }, { data: led }, mutedGroups, vis] = await Promise.all([
+    const [{ data: groups, error }, { data: me }, { data: led }, settings, vis] = await Promise.all([
       db.from('groups').select('id, name'),
       caller.athleteId ? db.from('athletes').select('group_id').eq('id', caller.athleteId).maybeSingle() : Promise.resolve({ data: null }),
       caller.athleteId ? db.from('pack_leaders').select('pack_id').eq('athlete_id', caller.athleteId) : Promise.resolve({ data: [] }),
-      mutedGroupsOf(db, caller.athleteId),
+      settingsForMember(db, caller.athleteId),
       callerVisibility(db, caller),
     ]);
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
     const all = (groups || []) as Array<{ id: string; name: string | null }>;
-    const ids = visibleGroupIds(caller, all.map((g) => g.id), (me as { group_id?: string } | null)?.group_id ?? null,
+    const visible = visibleGroupIds(caller, all.map((g) => g.id), (me as { group_id?: string } | null)?.group_id ?? null,
       ((led || []) as Array<{ pack_id: string }>).map((r) => r.pack_id))
       // App Review (01.12): a test-account caller only ever gets its demo group's chat, even if it
       // were moved into a real group or made a pack leader.
       .filter((id) => !vis.scope || vis.scope.groupIds.has(id));
+    // Task 220: chats the caller left are off the list (named in `left`, so a client can offer
+    // "rejoin"); muted ones stay, flagged. One read of group_chat_mutes; fails open (nobody muted, nobody left).
+    const now = new Date();
+    const ids = visible.filter((id) => !settings.get(id)?.leftAt);
+    const leftIds = visible.filter((id) => settings.get(id)?.leftAt);
     const name = new Map(all.map((g) => [g.id, g.name || g.id]));
     const byChannel = new Map(ids.map((id) => [groupChannelId(id), id]));
     const rows = new Map<string, ChatRow>(ids.map((id) => [id, {
       groupId: id, name: name.get(id) || id, channelId: groupChannelId(id),
       lastText: null, lastAuthorId: null, lastAuthorName: null, lastAt: null, unread: 0, lastReadByOthers: null,
-      muted: mutedGroups.has(id),
+      muted: isMutedAt(settings.get(id), now),
     }]));
 
     let streamError: string | null = null;
@@ -79,9 +84,15 @@ export async function GET(request: Request) {
       }
     }
 
-    const list = sortRows([...rows.values()]);
-    // The tab total leaves muted chats out (WhatsApp does the same); each row keeps its own count.
-    return NextResponse.json({ chats: list, unreadTotal: list.reduce((s, r) => s + (r.muted ? 0 : r.unread), 0), streamError });
+    // `mutedUntil`: when a timed mute ends; null for an endless mute and for an unmuted chat.
+    const list = sortRows([...rows.values()]).map((r) => ({ ...r, mutedUntil: r.muted ? settings.get(r.groupId)?.mutedUntil ?? null : null }));
+    return NextResponse.json({
+      chats: list,
+      // The tab total leaves muted chats out (WhatsApp does the same); each row keeps its own count.
+      unreadTotal: list.reduce((s, r) => s + (r.muted ? 0 : r.unread), 0),
+      left: leftIds.map((id) => ({ groupId: id, name: name.get(id) || id })),
+      streamError,
+    });
   } catch (err: unknown) {
     console.error('GET /api/group-chat error:', err);
     return NextResponse.json(internalErrorBody(), { status: 500 });
@@ -105,9 +116,14 @@ export async function POST(request: Request) {
     if (!roster) return NextResponse.json({ error: 'not found' }, { status: 404 });
     const members = roster.ids;
     if (!mayEnter(caller, members)) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+    const { left } = await chatExclusions(db, groupId, members);
+    if (caller.athleteId && left.has(caller.athleteId)) {
+      return NextResponse.json({ error: 'left this chat', left: true, code: 'forbidden' }, { status: 403 });
+    }
+    const room = members.filter((id) => !left.has(id));
     const { data: g } = await db.from('groups').select('name').eq('id', groupId).maybeSingle();
-    const { id, cid } = await ensureGroupChannel(getStreamServerClient(), db, groupId, roster, caller.athleteId);
-    return NextResponse.json({ groupId, name: g?.name || groupId, channelId: id, cid, members, viewerId: caller.athleteId ?? null });
+    const { id, cid } = await ensureGroupChannel(getStreamServerClient(), db, groupId, { ...roster, ids: room }, caller.athleteId);
+    return NextResponse.json({ groupId, name: g?.name || groupId, channelId: id, cid, members: room, viewerId: caller.athleteId ?? null });
   } catch (err: unknown) {
     console.error('POST /api/group-chat error:', err);
     return NextResponse.json(internalErrorBody(), { status: 500 });

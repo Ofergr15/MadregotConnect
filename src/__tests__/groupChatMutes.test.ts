@@ -5,7 +5,7 @@ import { mutedAmong, mutedGroupsOf, setMuted, isMissingTable } from '@/lib/group
 function fakeDb(answer: { data?: unknown; error?: { code?: string; message?: string } | null } | 'throw') {
   const calls: Array<[string, unknown[]]> = [];
   const chain: Record<string, unknown> = {};
-  for (const m of ['from', 'select', 'eq', 'in', 'upsert', 'delete']) {
+  for (const m of ['from', 'select', 'eq', 'in', 'upsert', 'delete', 'maybeSingle']) {
     chain[m] = (...args: unknown[]) => { calls.push([m, args]); if (answer === 'throw' && m === 'select') throw new Error('boom'); return chain; };
   }
   chain.then = (res: (v: unknown) => unknown) => res(answer === 'throw' ? { data: null, error: null } : { data: answer.data ?? null, error: answer.error ?? null });
@@ -41,10 +41,21 @@ describe('group chat mutes (370)', () => {
     expect(await setMuted(fakeDb({ error: { code: '42P01' } }).db, 'me', 'g', true)).toBe('unavailable');
     expect(await setMuted(fakeDb({ error: { code: '23505', message: 'dup' } }).db, 'me', 'g', true)).toBe('failed');
   });
+  it('on 370 alone (385 columns missing) the on/off mute falls back to "row = muted"', async () => {
+    const on = fakeDb({ error: { code: '42703', message: 'column group_chat_mutes.muted does not exist' } });
+    // The fallback upsert answers the same error in this fake, which is "failed", not "unavailable":
+    // a missing COLUMN is never mistaken for a missing table.
+    expect(await setMuted(on.db, 'me', 'g', true)).toBe('failed');
+    expect(on.calls.filter((c) => c[0] === 'upsert').at(-1)?.[1][0]).toEqual({ athlete_id: 'me', group_id: 'g' });
+    const off = fakeDb({ error: { code: '42703', message: 'column group_chat_mutes.muted does not exist' } });
+    await setMuted(off.db, 'me', 'g', false);
+    expect(off.calls.map((c) => c[0])).toContain('delete');
+  });
   it('recognises a missing table by code or message', () => {
     expect(isMissingTable({ code: '42P01' })).toBe(true);
     expect(isMissingTable({ message: 'Could not find the table public.group_chat_mutes in the schema cache' })).toBe(true);
     expect(isMissingTable({ message: 'relation "athletes" does not exist' })).toBe(false);
     expect(isMissingTable(null)).toBe(false);
+    expect(isMissingTable({ code: '42703', message: 'column group_chat_mutes.muted does not exist' })).toBe(false);
   });
 });
