@@ -93,7 +93,9 @@ beforeEach(() => {
     { id: AUTHOR, name: 'Author', approved: true, status: 'active', role: 'runner', email: 'au@x' },
     { id: OTHER, name: 'Other', approved: true, status: 'active', role: 'runner', email: 'o@x' },
     { id: COACH, name: 'Coach One', approved: true, status: 'active', role: 'coach', email: 'co@x' },
-  ];
+  // Quiet hours off: the default (ON, 22:00–07:00 Israel) would drop every push when
+  // the suite happens to run at night, and this file is about the actor gate, not the clock.
+  ].map((a) => ({ ...a, notification_prefs: { quietHours: { enabled: false } } }));
   resetPendingActorMemo();
 });
 
