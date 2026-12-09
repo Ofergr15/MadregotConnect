@@ -3,7 +3,7 @@ import type { VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { callerMaySeePain } from '@/lib/feedback/pain-server';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Db = SupabaseClient<any, any, any>;
+type Db = SupabaseClient;
 
 /**
  * Private coach notes per athlete (task 190, migration 353). Staff-only, and the table is

@@ -6,7 +6,7 @@ import { loadPain } from '../load';
 
 export const dynamic = 'force-dynamic';
 
-const forbidden = () => NextResponse.json({ error: 'forbidden' }, { status: 403 });
+const forbidden = () => NextResponse.json({ error: 'forbidden', code: 'forbidden' }, { status: 403 });
 
 /**
  * Staff follow-up on one pain report (task 187, migration 351).
@@ -31,7 +31,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   if ((st.error && isMissingColumn(st.error)) || (notes.error && isMissingTable(notes.error))) {
     return NextResponse.json({ status: 'open', updatedAt: null, notes: [], migrationPending: true });
   }
-  if (st.error || notes.error) return NextResponse.json({ error: 'Failed to load follow-up' }, { status: 500 });
+  if (st.error || notes.error) return NextResponse.json({ error: 'Failed to load follow-up', code: 'internal' }, { status: 500 });
   const rows = (notes.data || []) as FollowupRow[];
   const authorIds = [...new Set(rows.map((r) => r.author_id).filter((x): x is string => !!x))];
   const names = new Map<string, string>();
@@ -51,16 +51,16 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const { id } = await params;
   const l = await loadPain(request, id, 'staff');
   if (l.res) return l.res;
-  if (l.caller.viewingAsBy) return NextResponse.json({ error: 'read-only while viewing as' }, { status: 403 });
+  if (l.caller.viewingAsBy) return NextResponse.json({ error: 'read-only while viewing as', code: 'view_as_read_only' }, { status: 403 });
   if (!(await mayFollowUp(l.db, l.caller, l.row.athlete_id))) return forbidden();
   const parsed = parseFollowupInput(await request.json().catch(() => null));
-  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error, code: 'bad_request' }, { status: 400 });
   const { status, note } = parsed.value;
 
   const cur = await l.db.from('pain_reports').select('followup_status').eq('id', id).maybeSingle();
   if (cur.error) {
-    if (isMissingColumn(cur.error)) return NextResponse.json({ error: 'migration 351 pending' }, { status: 503 });
-    return NextResponse.json({ error: 'Failed to save follow-up' }, { status: 500 });
+    if (isMissingColumn(cur.error)) return NextResponse.json({ error: 'migration 351 pending', code: 'unavailable' }, { status: 503 });
+    return NextResponse.json({ error: 'Failed to save follow-up', code: 'internal' }, { status: 500 });
   }
   const from = ((cur.data as { followup_status?: string } | null)?.followup_status ?? 'open') as FollowupStatus;
   const to = status && status !== from ? status : null;
@@ -69,14 +69,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const authorId = l.caller.athleteId;
   const ins = await l.db.from('pain_report_followups').insert({ report_id: id, author_id: authorId, status_from: to ? from : null, status_to: to, note });
   if (ins.error) {
-    if (isMissingTable(ins.error)) return NextResponse.json({ error: 'migration 351 pending' }, { status: 503 });
-    return NextResponse.json({ error: 'Failed to save follow-up' }, { status: 500 });
+    if (isMissingTable(ins.error)) return NextResponse.json({ error: 'migration 351 pending', code: 'unavailable' }, { status: 503 });
+    return NextResponse.json({ error: 'Failed to save follow-up', code: 'internal' }, { status: 500 });
   }
   if (to) {
     const up = await l.db.from('pain_reports')
       .update({ followup_status: to, followup_updated_at: new Date().toISOString(), followup_updated_by: authorId })
       .eq('id', id);
-    if (up.error) return NextResponse.json({ error: 'Failed to save follow-up' }, { status: 500 });
+    if (up.error) return NextResponse.json({ error: 'Failed to save follow-up', code: 'internal' }, { status: 500 });
   }
   return NextResponse.json({ ok: true, status: to ?? from, changed: !!to });
 }

@@ -3,7 +3,7 @@ import type { VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { callerMaySeePain, painRecipientIds } from './pain-server';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Db = SupabaseClient<any, any, any>;
+type Db = SupabaseClient;
 
 /**
  * Who works a pain report's follow-up: the people its alert is ROUTED to
