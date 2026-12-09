@@ -68,7 +68,11 @@ works the evening before with the personal link; board → map toggle + map; "(�
 - Migration `196_race_live.sql` (NOT applied): config, entries (bib, goal, opt-out), splits, milestone ledger.
 - Feature flag `race_live` (feature_enablements, default off): who sees the board and gets pushes.
 - `src/lib/race-live/core.ts` pure logic · `server.ts` tick/store/claim/push/feed card · `replay.ts`.
-- `POST /api/cron/race-live` (CRON_SECRET) · `.github/workflows/race-live.yml` loops every 60 s.
+- `/api/cron/race-live` (CRON_SECRET). **GET** = the Vercel cron in `vercel.json`, every minute, a no-op `{skipped}`
+  unless the `race_live_vercel_cron` feature is on club-wide AND a race window is open (`lib/race-live/vercel-cron-gate.ts`);
+  a tick that reports errors answers 500. **POST** = manual/fallback, ungated: `.github/workflows/race-live.yml`
+  (dispatch only, no schedule) loops every 60 s. To retire the workflow once the cron has carried a race: delete the
+  file; nothing else references it.
 - Pushes: start + half → the runner's followers; finish → followers + every member with the flag on.
   Kind `race_live`, category `events` (mutable), quiet hours applied by the send path. One per
   milestone per runner, ever (ledger PK); a missed poll announces only the furthest milestone.
