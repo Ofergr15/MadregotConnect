@@ -49,6 +49,15 @@
     "viewProfileOf": "צפייה בפרופיל של {name}",
     "confirmContinue": "כן, להמשיך"
   },
+  "staffHub": {
+    "back": "כלי צוות",
+    "rowLabel": "כלי צוות",
+    "rowSub": "העבודה היומית עם הרצים, במקום אחד",
+    "managersOnly": "העמוד הזה למנהלי המועדון בלבד.",
+    "staffOnly": "העמוד הזה לצוות המועדון בלבד.",
+    "loadFailed": "לא הצלחנו לטעון. נסו שוב בעוד רגע.",
+    "noPack": "בלי דבוקה"
+  },
   "nav": {
     "dashboard": "היום",
     "review": "משוב",
@@ -377,6 +386,33 @@
     "pollWaiting": "סקר פתוח מחכה לך",
     "pollClosesHours": "נסגר בעוד {n} ש׳",
     "pollClosesDays": "{n, plural, one {נסגר מחר} other {נסגר בעוד # ימים}}"
+  },
+  "staffNotRun": {
+    "title": "מי עוד לא רץ",
+    "packFilter": "דבוקה",
+    "all": "כולם",
+    "allRan": "כולם כבר רצו השבוע",
+    "summary": "{notRun} מתוך {members} עוד לא רצו השבוע",
+    "packLine": "{notRun} מתוך {members}",
+    "lastRun": "ריצה אחרונה: {day}",
+    "noRun": "בלי ריצה ב-{days} הימים האחרונים",
+    "composeLabel": "הודעה לכל מי שעוד לא רץ",
+    "placeholder": "למשל: מחר בבוקר ריצה קלה בפארק, מי מצטרף?",
+    "dryRun": "תצוגה מקדימה (בלי לשלוח)",
+    "checking": "בודקים…",
+    "dryRunNote": "זו בדיקה בלבד: שום הודעה לא נשלחת. כל בדיקה נרשמת.",
+    "previewLabel": "כך זה ייראה בטלפון",
+    "resultNone": "אין למי לשלוח — כולם כבר רצו השבוע",
+    "resultSummary": "{recipients} נמענים · {push} בהתראה · {inbox} רק בתיבה באפליקציה · {muted} כיבו הודעות מהמאמן",
+    "viaPush": "בהתראה",
+    "viaInbox": "רק בתיבה באפליקציה (אין מכשיר)",
+    "viaMuted": "כיבו הודעות מהמאמן",
+    "limitLine": "בדיקות בשעה האחרונה: {used}/{perHour} · נשלחו: 0",
+    "err_migration": "צריך להריץ מיגרציה 325 לפני שאפשר לבדוק שליחה",
+    "err_limit": "הגעת למגבלת הבדיקות לשעה הזו. אפשר לנסות שוב בעוד שעה.",
+    "err_staffOnly": "רק צוות המועדון יכול לבדוק שליחה.",
+    "err_invalid": "ההודעה לא תקינה",
+    "err_failed": "הבדיקה נכשלה. נסו שוב בעוד רגע."
   },
   "athletes": {
     "title": "ספורטאים",

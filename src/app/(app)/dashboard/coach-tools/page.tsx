@@ -70,6 +70,7 @@ function CoachToolsClassic() {
   // section below — same detail screens, just a one-tap-away entry point
   // instead of buried in the "More" overflow sheet.
   const ts = useTranslations('settings');
+  const th = useTranslations('staffHub');
   // Role scenarios / super-user resolve synchronously — no fetch needed.
   const viewMode = getViewMode();
   const previewRole = viewMode && viewMode !== MAINTENANCE_MODE ? viewMode : null;
@@ -274,6 +275,8 @@ function CoachToolsClassic() {
       </InsetSection>
 
       <InsetSection header={t('rosterAndGroups')}>
+        {/* כלי צוות (round 9): the coaching screens, one drill-in (lib/admin/manage-groups). */}
+        <InsetRow icon={Users} iconBg="bg-brand-600" label={th('rowLabel')} sublabel={th('rowSub')} href="/dashboard/manage/staff" />
         <InsetRow icon={Layers} iconBg="bg-accent-600" label={tn('groups')} href="/dashboard/groups" />
         {roleLoading ? (
           <AcademyRowSkeleton />
