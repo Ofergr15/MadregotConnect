@@ -101,7 +101,7 @@ export async function POST(request: Request) {
       if (error && error.code !== '42P01' && error.code !== '23505') throw error;
     } catch (err) {
       console.error('Failed to record a Resend email event:', err);
-      return NextResponse.json({ error: 'could not record' }, { status: 500 });
+      return NextResponse.json({ error: 'could not record', code: 'internal' }, { status: 500 });
     }
   }
 

@@ -7079,5 +7079,80 @@
         }
       ]
     }
+  },
+  "emailCenter": {
+    "title": "מרכז המיילים",
+    "tabs": {
+      "preview": "תצוגה מקדימה",
+      "compose": "עדכונים למועדון",
+      "sends": "שליחות ומעקב"
+    },
+    "totals": {
+      "recipients": "נמענים",
+      "delivered": "נמסרו",
+      "opened": "נפתחו*",
+      "clicked": "לחצו",
+      "bounced": "חזרו",
+      "failed": "נכשלו"
+    },
+    "mppNote": "* פתיחות הן הערכה: Apple Mail (הגנת פרטיות) מסמן כל מייל כ\"נפתח\", ומי שחוסם תמונות לא נספר. לחיצה על קישור היא הסימן האמין.",
+    "loading": "טוען…",
+    "sending": "שולח…",
+    "sendTest": "שלחו בדיקה אליי",
+    "notSent": "לא נשלח: {reason}",
+    "sentAt": "נשלח {when}",
+    "openedAt": "נפתח {when}",
+    "preview": {
+      "testSent": "נשלח מייל בדיקה אל {to}",
+      "kind": {
+        "welcome": "תודה שנרשמת",
+        "newsletter": "עדכונים (דוגמה)",
+        "declined": "ההרשמה לא אושרה"
+      },
+      "loadFailed": "לא נטען ({error})",
+      "subject": "נושא:",
+      "othersNote": "שאר המיילים (אישור הרשמה, קוד כניסה, תזכורות) כבר בנויים על אותה תבנית — תצוגות שלהם ב־design/b25/emails."
+    },
+    "compose": {
+      "saving": "שומר ושולח בדיקה…",
+      "saveFailed": "שמירה נכשלה",
+      "testSent": "בדיקה נשלחה אל {to}. בדקו אותה בתיבה לפני שליחה לכולם.",
+      "sendingAll": "שולח לכל החברים… (כדקה לכל 100)",
+      "sentCount": "נשלח ל־{sent} מתוך {recipients}.",
+      "titlePlaceholder": "כותרת — למשל: עדכוני דצמבר",
+      "introPlaceholder": "פתיח קצר",
+      "itemTitlePlaceholder": "עדכון {n} — כותרת",
+      "bodyPlaceholder": "טקסט",
+      "hrefPlaceholder": "קישור (https://…)",
+      "linkLabelPlaceholder": "טקסט הקישור",
+      "addItem": "+ עוד עדכון",
+      "sendAllTitle": "שליחה לכל חברי המועדון הפעילים",
+      "confirmPrompt": "כדי לאשר, הקלידו:",
+      "sendAll": "שלחו לכולם"
+    },
+    "sends": {
+      "loadError": "{error} — אם מיגרציה 222 לא הורצה, המעקב עוד לא פעיל.",
+      "campaignsTitle": "עדכונים שנשלחו",
+      "none": "עוד לא נשלח דבר.",
+      "resendKind": "שליחה חוזרת למי שלא פתח",
+      "transactionalTitle": "מיילים אוטומטיים · 30 יום"
+    },
+    "detail": {
+      "resending": "שולח שוב…",
+      "resentCount": "נשלח שוב ל־{sent} מתוך {recipients}.",
+      "onlyUnopened": "רק מי שלא פתח ({n})",
+      "typeConfirm": "הקלידו \"{phrase}\"",
+      "resendButton": "שלחו שוב רק ל־{n} שלא פתחו"
+    },
+    "state": {
+      "clicked": "נלחץ קישור",
+      "opened": "נפתח*",
+      "delivered": "נמסר",
+      "sent": "נשלח",
+      "bounced": "חזר",
+      "complained": "סומן כספאם",
+      "failed": "נכשל",
+      "skipped": "דולג"
+    }
   }
 }

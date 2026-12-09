@@ -7,7 +7,7 @@ import {
   newsletterEmail, welcomeEmail, registrationDeclinedEmail, SAMPLE_NEWSLETTER, cleanNewsletter,
   type BuiltEmail, type NewsletterInput,
 } from '@/lib/email/club-mail';
-import { recipientStatuses, campaignTotals, unopened, type LogRow } from '@/lib/email/tracking';
+import { recipientStatuses, campaignTotals, unopened, SEND_ALL_CONFIRM, type LogRow } from '@/lib/email/tracking';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
@@ -31,7 +31,7 @@ export const maxDuration = 300;
  * address; no body field can name a recipient.
  */
 
-const CONFIRM = 'שלח לכולם';
+const CONFIRM = SEND_ALL_CONFIRM;
 const MAX_RECIPIENTS = 400;
 /** Resend's default rate limit is 2 requests/s. */
 const SPACING_MS = 550;
@@ -40,16 +40,16 @@ async function gate(request: Request): Promise<{ denied: Response | null; caller
   const { denied, caller } = await resolveVerifiedCaller(request);
   if (denied) return { denied, caller };
   if (!caller.isSuperUser && caller.role !== 'admin') {
-    return { denied: NextResponse.json({ error: 'Admin access required' }, { status: 403 }), caller };
+    return { denied: NextResponse.json({ error: 'Admin access required', code: 'forbidden' }, { status: 403 }), caller };
   }
   if (!(await isFeatureEnabled('email_center', caller.athleteId).catch(() => false))) {
-    return { denied: NextResponse.json({ error: 'Not found' }, { status: 404 }), caller };
+    return { denied: NextResponse.json({ error: 'Not found', code: 'not_found' }, { status: 404 }), caller };
   }
   return { denied: null, caller };
 }
 
 const missingTable = (e: { code?: string } | null) => e?.code === '42P01';
-const notReady = () => NextResponse.json({ ready: false, error: 'migration 222 not applied' }, { status: 503 });
+const notReady = () => NextResponse.json({ ready: false, error: 'migration 222 not applied', code: 'unavailable' }, { status: 503 });
 
 function build(kind: string, input: NewsletterInput | null, name?: string | null): BuiltEmail | null {
   if (kind === 'welcome') return welcomeEmail({ name, coachName: null, groupName: null });
@@ -87,7 +87,7 @@ export async function GET(request: Request) {
     const preview = searchParams.get('preview');
     if (preview) {
       const built = build(preview, null, 'דנה');
-      return built ? NextResponse.json(built) : NextResponse.json({ error: 'unknown preview' }, { status: 400 });
+      return built ? NextResponse.json(built) : NextResponse.json({ error: 'unknown preview', code: 'bad_request' }, { status: 400 });
     }
 
     const db = createServerClient();
@@ -95,10 +95,10 @@ export async function GET(request: Request) {
     if (campaignId) {
       const { data: campaign, error } = await db.from('email_campaigns').select('*').eq('id', campaignId).maybeSingle();
       if (missingTable(error)) return notReady();
-      if (error) return NextResponse.json({ error: 'read failed' }, { status: 500 });
-      if (!campaign) return NextResponse.json({ error: 'not found' }, { status: 404 });
+      if (error) return NextResponse.json({ error: 'read failed', code: 'internal' }, { status: 500 });
+      if (!campaign) return NextResponse.json({ error: 'not found', code: 'not_found' }, { status: 404 });
       const res = await campaignRecipients(db, campaignId);
-      if ('error' in res && res.error) return NextResponse.json({ error: 'read failed' }, { status: 500 });
+      if ('error' in res && res.error) return NextResponse.json({ error: 'read failed', code: 'internal' }, { status: 500 });
       const rows = res.rows || [];
       // Names for the list — read here, never stored in email_events.
       const athleteIds = [...new Set(rows.map(r => r.athleteId).filter(Boolean))] as string[];
@@ -123,7 +123,7 @@ export async function GET(request: Request) {
       .order('created_at', { ascending: false })
       .limit(30);
     if (missingTable(error)) return notReady();
-    if (error) return NextResponse.json({ error: 'read failed' }, { status: 500 });
+    if (error) return NextResponse.json({ error: 'read failed', code: 'internal' }, { status: 500 });
 
     const out = [];
     for (const c of campaigns || []) {
@@ -156,7 +156,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ ready: true, campaigns: out, transactional });
   } catch (error: any) {
     console.error('email-center GET failed:', error);
-    return NextResponse.json({ error: 'failed' }, { status: 500 });
+    return NextResponse.json({ error: 'failed', code: 'internal' }, { status: 500 });
   }
 }
 
@@ -191,24 +191,24 @@ export async function POST(request: Request) {
 
     if (action === 'preview') {
       const input = cleanNewsletter(body.input);
-      if (!input) return NextResponse.json({ error: 'title required' }, { status: 400 });
+      if (!input) return NextResponse.json({ error: 'title required', code: 'bad_request' }, { status: 400 });
       return NextResponse.json(newsletterEmail(input));
     }
 
     if (action === 'test') {
       // To the caller only — the address comes from the verified session, never the body.
-      if (!caller.email) return NextResponse.json({ error: 'no address on this account' }, { status: 400 });
+      if (!caller.email) return NextResponse.json({ error: 'no address on this account', code: 'bad_request' }, { status: 400 });
       const kind = String(body.kind || 'newsletter');
       // A campaign's test is of the campaign's STORED content — what "send" will mail.
       let stored: unknown = body.input;
       if (body.campaignId) {
         const { data } = await db.from('email_campaigns').select('input').eq('id', String(body.campaignId)).maybeSingle();
-        if (!data) return NextResponse.json({ error: 'not found' }, { status: 404 });
+        if (!data) return NextResponse.json({ error: 'not found', code: 'not_found' }, { status: 404 });
         stored = data.input;
       }
       const input = kind === 'newsletter' ? cleanNewsletter(stored) : null;
       const built = build(kind, input, null);
-      if (!built) return NextResponse.json({ error: 'unknown kind' }, { status: 400 });
+      if (!built) return NextResponse.json({ error: 'unknown kind', code: 'bad_request' }, { status: 400 });
       const r = await sendEmail({
         template: 'email_center_test', to: caller.email, subject: `[בדיקה] ${built.subject}`, html: built.html,
         athleteId: caller.athleteId,
@@ -222,35 +222,35 @@ export async function POST(request: Request) {
 
     if (action === 'create') {
       const input = cleanNewsletter(body.input);
-      if (!input) return NextResponse.json({ error: 'title required' }, { status: 400 });
+      if (!input) return NextResponse.json({ error: 'title required', code: 'bad_request' }, { status: 400 });
       const { data, error } = await db.from('email_campaigns').insert({
         created_by_email: caller.email, kind: 'newsletter', subject: newsletterEmail(input).subject, input, status: 'draft',
       }).select('id').single();
       if (missingTable(error)) return notReady();
-      if (error) return NextResponse.json({ error: 'create failed' }, { status: 500 });
+      if (error) return NextResponse.json({ error: 'create failed', code: 'internal' }, { status: 500 });
       return NextResponse.json({ id: data.id });
     }
 
     if (action === 'send' || action === 'resend_unopened') {
-      if (body.confirm !== CONFIRM) return NextResponse.json({ error: `type "${CONFIRM}" to confirm` }, { status: 400 });
+      if (body.confirm !== CONFIRM) return NextResponse.json({ error: `type "${CONFIRM}" to confirm`, code: 'bad_request' }, { status: 400 });
       const campaignId = String(body.campaignId || '');
       const { data: campaign, error } = await db.from('email_campaigns').select('*').eq('id', campaignId).maybeSingle();
       if (missingTable(error)) return notReady();
-      if (error) return NextResponse.json({ error: 'read failed' }, { status: 500 });
-      if (!campaign) return NextResponse.json({ error: 'not found' }, { status: 404 });
+      if (error) return NextResponse.json({ error: 'read failed', code: 'internal' }, { status: 500 });
+      if (!campaign) return NextResponse.json({ error: 'not found', code: 'not_found' }, { status: 404 });
       const input = cleanNewsletter(campaign.input);
-      if (!input) return NextResponse.json({ error: 'campaign has no content' }, { status: 400 });
+      if (!input) return NextResponse.json({ error: 'campaign has no content', code: 'bad_request' }, { status: 400 });
 
       if (action === 'send') {
         // Nothing goes to everyone without a test having reached the admin first.
-        if (campaign.status !== 'tested') return NextResponse.json({ error: 'send a test to yourself first' }, { status: 409 });
+        if (campaign.status !== 'tested') return NextResponse.json({ error: 'send a test to yourself first', code: 'conflict' }, { status: 409 });
         // Claim it: only one request can move tested → sending.
         const claim = await db.from('email_campaigns').update({ status: 'sending' }).eq('id', campaignId).eq('status', 'tested').select('id');
-        if (claim.error || !(claim.data || []).length) return NextResponse.json({ error: 'already sending' }, { status: 409 });
+        if (claim.error || !(claim.data || []).length) return NextResponse.json({ error: 'already sending', code: 'conflict' }, { status: 409 });
         const { data: roster, error: rErr } = await db.from('athletes').select('id, name, email').eq('status', 'active').limit(MAX_RECIPIENTS + 1);
         if (rErr) {
           await db.from('email_campaigns').update({ status: 'tested' }).eq('id', campaignId);
-          return NextResponse.json({ error: 'roster read failed' }, { status: 500 });
+          return NextResponse.json({ error: 'roster read failed', code: 'internal' }, { status: 500 });
         }
         const seen = new Set<string>();
         const people = (roster || [])
@@ -263,14 +263,14 @@ export async function POST(request: Request) {
 
       // resend_unopened: a child campaign to exactly who hasn't opened the parent.
       const parent = await campaignRecipients(db, campaignId);
-      if ('error' in parent && parent.error) return NextResponse.json({ error: 'read failed' }, { status: 500 });
+      if ('error' in parent && parent.error) return NextResponse.json({ error: 'read failed', code: 'internal' }, { status: 500 });
       const targets = unopened(parent.rows || []);
       if (!targets.length) return NextResponse.json({ ok: true, recipients: 0, sent: 0, failed: 0 });
       const { data: child, error: cErr } = await db.from('email_campaigns').insert({
         created_by_email: caller.email, kind: 'resend_unopened', subject: campaign.subject, input: campaign.input,
         status: 'sending', parent_id: campaignId, tested_at: campaign.tested_at,
       }).select('id').single();
-      if (cErr) return NextResponse.json({ error: 'create failed' }, { status: 500 });
+      if (cErr) return NextResponse.json({ error: 'create failed', code: 'internal' }, { status: 500 });
       const ids = targets.map(t => t.athleteId).filter(Boolean) as string[];
       const names: Record<string, string> = {};
       if (ids.length) {
@@ -282,9 +282,9 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: true, campaignId: child.id, recipients: people.length, ...res });
     }
 
-    return NextResponse.json({ error: 'unknown action' }, { status: 400 });
+    return NextResponse.json({ error: 'unknown action', code: 'bad_request' }, { status: 400 });
   } catch (error: any) {
     console.error('email-center POST failed:', error);
-    return NextResponse.json({ error: 'failed' }, { status: 500 });
+    return NextResponse.json({ error: 'failed', code: 'internal' }, { status: 500 });
   }
 }
