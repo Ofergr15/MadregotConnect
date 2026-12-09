@@ -28,11 +28,11 @@ export async function GET(request: Request) {
     const { denied, caller } = await resolveVerifiedCaller(request);
     if (denied) return denied;
     if (!caller.isSuperUser && !caller.isStaff) {
-      return NextResponse.json({ error: 'Staff access required' }, { status: 403 });
+      return NextResponse.json({ error: 'Staff access required', code: 'staff_required' }, { status: 403 });
     }
     const override = new URL(request.url).searchParams.get('weekStart');
     if (override && !isCalendarDate(override)) {
-      return NextResponse.json({ error: 'weekStart must be YYYY-MM-DD' }, { status: 400 });
+      return NextResponse.json({ error: 'weekStart must be YYYY-MM-DD', code: 'bad_request' }, { status: 400 });
     }
 
     const visible = await visibleTraineeIds(caller, request);
