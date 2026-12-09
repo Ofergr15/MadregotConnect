@@ -240,6 +240,11 @@ export const FEATURES = {
   native_mentions: { label: 'תיוג חברים עם @ (אפליקציה)', defaultEnabled: false },
   native_chat_mute: { label: 'השתקת צ׳אט קבוצה (אפליקציה)', defaultEnabled: false },
   native_chat_photos: { label: 'שליחת תמונות בצ׳אט קבוצה (אפליקציה)', defaultEnabled: false },
+  /** S2: group-chat pushes (kinds group_chat_message / group_chat_mention) get their own notification switch,
+   *  `group_chat`, instead of sharing `teammates` with likes and comments; the inbox gives them their own icon and
+   *  honours that switch. Unset `group_chat` inherits the member's `teammates`, so nothing changes at the flip.
+   *  Club scope only (lib/group-chat/notif-kind.ts). Off = the pushes, the prefs API and the inbox exactly as before. */
+  group_chat_notif_kind: { label: 'צ׳אט קבוצה: ערוץ התראות נפרד', defaultEnabled: false },
   /** Native redesigned share sheet (swipeable card, "what's on the card" switches). */
   native_share_v2: { label: 'שיתוף ריצה — עיצוב חדש (אפליקציה)', defaultEnabled: false },
   /** Native: staff pin / unpin a club post on the feed after publishing (PATCH /api/feed/items/[id]/pin, #429). */
