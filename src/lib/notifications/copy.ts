@@ -1,6 +1,7 @@
 import type { NotificationLocale } from './locale';
 import { ageFrom, focusShort } from '@/lib/email/academy-new-applicant';
 import { isHumanName } from '@/lib/signup';
+import { mentionPreview } from '@/lib/feed/mentions';
 
 /**
  * Notification wording, per language.
@@ -35,10 +36,10 @@ export interface NotificationCopy {
  * this, which is why the copy is a function per language rather than one
  * template with swapped words.
  */
-function completedHe(gender: string | null | undefined): string {
+function completedHe(gender: string | null | undefined): string | null {
   if (gender === 'male') return 'סיים';
   if (gender === 'female') return 'סיימה';
-  return 'סיים/ה';
+  return null; // unknown: a noun phrase instead of a gender slash
 }
 
 /**
@@ -48,7 +49,7 @@ function completedHe(gender: string | null | undefined): string {
  * exists to close.
  */
 const FALLBACK_RUNNER_NAME: Record<NotificationLocale, string> = {
-  he: 'חבר/ה לקבוצה',
+  he: 'מישהו מהקבוצה',
   en: 'A teammate',
 };
 
@@ -62,8 +63,8 @@ export interface TeammateActivityParams {
 const teammateActivity: Record<NotificationLocale, (p: TeammateActivityParams) => NotificationCopy> = {
   he: ({ name, gender, km }) => ({
     pushTitle: '🏃 פעילות חדשה',
-    pushBody: `${name} ${completedHe(gender)} ריצה • ${km} ק"מ`,
-    historyTitle: `🏃 ${name} ${completedHe(gender)} ריצה`,
+    pushBody: completedHe(gender) ? `${name} ${completedHe(gender)} ריצה • ${km} ק"מ` : `ריצה חדשה של ${name} • ${km} ק"מ`,
+    historyTitle: completedHe(gender) ? `🏃 ${name} ${completedHe(gender)} ריצה` : `🏃 ריצה חדשה של ${name}`,
     historyBody: `${km} ק"מ`,
   }),
   en: ({ name, km }) => ({
@@ -210,7 +211,7 @@ export function shortDate(locale: NotificationLocale, date: string | Date): stri
 export function followCopy(locale: NotificationLocale, p: { name: string | null | undefined }): PushCopy {
   const who = (p.name || '').trim() || SOMEONE[locale];
   return locale === 'he'
-    ? { title: `${who} התחיל/ה לעקוב אחריך 👋`, body: 'היכנסו לפרופיל שלכם כדי לראות' }
+    ? { title: `עוקב חדש: ${who} 👋`, body: 'היכנסו לפרופיל שלכם כדי לראות' }
     : { title: `${who} started following you 👋`, body: 'Open your profile to take a look' };
 }
 
@@ -238,7 +239,7 @@ export function meetupAcceptedCopy(
   const who = (p.name || '').trim() || SOMEONE[locale];
   const when = `${shortDate(locale, p.date)} ${p.startTime}`;
   return locale === 'he'
-    ? { title: `${who} אישר/ה את ההצטרפות שלך 🎉`, body: `${when} · ${p.location}` }
+    ? { title: `ההצטרפות שלך אושרה · ${who} 🎉`, body: `${when} · ${p.location}` }
     : { title: `${who} accepted you on their run 🎉`, body: `${when} · ${p.location}` };
 }
 
@@ -263,7 +264,7 @@ export function meetupPostedCopy(
   const day = runDay(locale, p.date, p.today);
   const bits = [p.startTime, p.place, p.km ? (locale === 'he' ? `${p.km} ק״מ` : `${p.km} km`) : null, p.pace ? (locale === 'he' ? `קצב ${p.pace}` : `${p.pace}/km`) : null].filter(Boolean).join(' · ');
   return locale === 'he'
-    ? { title: `${who} יוצא/ת ${p.kind ? `ל${p.kind === 'איכות' ? 'אימון איכות' : `ריצה ${p.kind}`}` : 'לרוץ'} ${day} 🏃`, body: `${bits} — מצטרפים?` }
+    ? { title: `${who} · ${p.kind ? (p.kind === 'איכות' ? 'אימון איכות' : `ריצה ${p.kind}`) : 'ריצה'} ${day} 🏃`, body: `${bits} — מצטרפים?` }
     : { title: `${who} is going for a run ${day} 🏃`, body: `${bits} — join?` };
 }
 
@@ -275,7 +276,7 @@ export function meetupJoinedCopy(
   const who = ((p.name || '').trim().split(/\s+/)[0]) || SOMEONE[locale];
   const day = runDay(locale, p.date, p.today);
   return locale === 'he'
-    ? { title: `${who} מצטרף/ת לריצה שלך 🙌`, body: `${day} ${p.startTime} · ${p.place} · עכשיו ${p.going} מגיעים` }
+    ? { title: `מצטרפים לריצה שלך: ${who} 🙌`, body: `${day} ${p.startTime} · ${p.place} · עכשיו ${p.going} מגיעים` }
     : { title: `${who} is joining your run 🙌`, body: `${day} ${p.startTime} · ${p.place} · ${p.going} going` };
 }
 
@@ -300,7 +301,7 @@ export function meetupMessageCopy(locale: NotificationLocale, p: { name: string 
 export function kudosCopy(locale: NotificationLocale, p: { name: string | null | undefined }): PushCopy {
   const who = (p.name || '').trim() || SOMEONE[locale];
   return locale === 'he'
-    ? { title: `${who} נתן/ה לך כיף על הריצה! 👍`, body: 'לחצו לצפייה' }
+    ? { title: `כיף על הריצה מ־${who}! 👍`, body: 'לחצו לצפייה' }
     : { title: `${who} gave you kudos on your run! 👍`, body: 'Tap to view' };
 }
 
@@ -309,8 +310,7 @@ export function feedInteractionCopy(
   p: { name: string | null | undefined; kind: 'like' | 'comment'; commentBody?: string },
 ): PushCopy {
   const who = (p.name || '').trim() || SOMEONE[locale];
-  const preview = (p.commentBody || '').trim();
-  const clipped = preview.length > 80 ? `${preview.slice(0, 80)}…` : preview;
+  const clipped = mentionPreview(p.commentBody || '', 80);
   if (locale === 'he') {
     const fallback = 'היכנסו לפיד כדי לראות';
     return {
@@ -327,12 +327,18 @@ export function feedInteractionCopy(
 
 export function mentionCopy(
   locale: NotificationLocale,
-  p: { name: string | null | undefined; kind: 'post' | 'comment' },
+  p: { name: string | null | undefined; kind: 'post' | 'comment' | 'chat'; group?: string },
 ): { title: string } {
   const who = (p.name || '').trim() || SOMEONE[locale];
   // Body is the mention's own text, clipped by the caller — nothing to translate.
+  if (p.kind === 'chat') {
+    const group = (p.group || '').trim();
+    return locale === 'he'
+      ? { title: `תיוג בצ׳אט מ־${who}${group ? ` · ${group}` : ''} 🏷️` }
+      : { title: `${who} mentioned you in the chat${group ? ` · ${group}` : ''} 🏷️` };
+  }
   return locale === 'he'
-    ? { title: `${who} תייג/ה אותך ${p.kind === 'comment' ? 'בתגובה' : 'בפוסט'} 🏷️` }
+    ? { title: `תיוג ${p.kind === 'comment' ? 'בתגובה' : 'בפוסט'} מ־${who} 🏷️` }
     : { title: `${who} mentioned you in a ${p.kind === 'comment' ? 'comment' : 'post'} 🏷️` };
 }
 
@@ -343,7 +349,7 @@ export function feedPostCopy(
   const who = (p.name || '').trim() || SOMEONE[locale];
   const preview = (p.preview || '').trim();
   return locale === 'he'
-    ? { title: `${who} פרסם/ה בפיד 📸`, body: preview || 'לחצו לצפייה' }
+    ? { title: `פוסט חדש בפיד מ־${who} 📸`, body: preview || 'לחצו לצפייה' }
     : { title: `${who} posted in the feed 📸`, body: preview || 'Tap to view' };
 }
 
@@ -536,7 +542,7 @@ export function trainingEveningBeforeCopy(
 
 /** The ✅/❌ RSVP action buttons on a training reminder. */
 export const RSVP_ACTION_LABELS: Record<NotificationLocale, { yes: string; no: string }> = {
-  he: { yes: '✅ מגיע/ה', no: '❌ לא הפעם' },
+  he: { yes: '✅ מגיעים', no: '❌ לא הפעם' },
   en: { yes: "✅ I'm in", no: '❌ Not this time' },
 };
 
@@ -657,7 +663,7 @@ export function accountLinkedCopy(locale: NotificationLocale, p: { name: string 
       }
     : {
         title: `${hey}your account is connected ✅`,
-        body: 'We recognised the Strava sign-in as yours — your runs, your group and your history are inside',
+        body: 'We recognised the Strava sign-in as yours — your runs, your pack and your history are inside',
       };
 }
 
@@ -771,7 +777,7 @@ export function academyTraineesAssignedCopy(
   if (locale === 'he') {
     return names.length > 1
       ? { title: `🎓 ${names.length} מתאמנים חדשים אצלך`, body: `${names.slice(0, 3).join(', ')}${names.length > 3 ? ' ועוד' : ''}. לחיצה פותחת את המתאמנים שלך.` }
-      : { title: `🎓 מתאמן חדש אצלך: ${first}`, body: 'אפשר כבר להתחיל לבנות לו/ה תוכנית. לחיצה פותחת את הכרטיס.' };
+      : { title: `🎓 מתאמן חדש אצלך: ${first}`, body: 'אפשר כבר להתחיל לבנות תוכנית. לחיצה פותחת את הכרטיס.' };
   }
   return names.length > 1
     ? { title: `🎓 ${names.length} new trainees for you`, body: `${names.slice(0, 3).join(', ')}${names.length > 3 ? ' and more' : ''}. Tap to open your trainees.` }
@@ -786,7 +792,7 @@ export function academyTraineesAssignedCopy(
 export function academyTraineeJoinedCopy(locale: NotificationLocale, p: { name: string }): PushCopy {
   const who = (p.name || '').trim() || SOMEONE[locale];
   return locale === 'he'
-    ? { title: `✅ ${who} התחבר/ה`, body: 'זה הזמן לבנות את התוכנית הראשונה. לחיצה פותחת את הכרטיס.' }
+    ? { title: `✅ ${who} באפליקציה`, body: 'זה הזמן לבנות את התוכנית הראשונה. לחיצה פותחת את הכרטיס.' }
     : { title: `✅ ${who} signed in`, body: 'Time to build their first plan. Tap to open their card.' };
 }
 
@@ -797,8 +803,8 @@ export function academyTraineeJoinedCopy(locale: NotificationLocale, p: { name: 
 export function academyTraineeJoinedNoBandCopy(locale: NotificationLocale, p: { name: string }): PushCopy {
   const who = (p.name || '').trim() || SOMEONE[locale];
   return locale === 'he'
-    ? { title: `✅ ${who} התחבר/ה`, body: 'עדיין אין דבוקה. לחיצה פותחת את טופס ההתאמה כדי לקבוע אותה, ואז אפשר לבנות את התוכנית.' }
-    : { title: `✅ ${who} signed in`, body: 'No band yet. Tap to set it in their coaching form, then build their plan.' };
+    ? { title: `✅ ${who} באפליקציה`, body: 'עדיין אין דבוקה. לחיצה פותחת את טופס ההתאמה כדי לקבוע אותה, ואז אפשר לבנות את התוכנית.' }
+    : { title: `✅ ${who} signed in`, body: 'No pack yet. Tap to set it in their coaching form, then build their plan.' };
 }
 
 /**
@@ -808,8 +814,8 @@ export function academyTraineeJoinedNoBandCopy(locale: NotificationLocale, p: { 
 export function academyBandNoCoachCopy(locale: NotificationLocale, p: { name: string }): PushCopy {
   const who = (p.name || '').trim() || SOMEONE[locale];
   return locale === 'he'
-    ? { title: `⚠️ ${who} התחבר/ה בלי מאמן ובלי דבוקה`, body: 'צריך לשבץ מאמן. את הדבוקה יקבע המאמן בטופס ההתאמה. לחיצה פותחת את השיבוץ.' }
-    : { title: `⚠️ ${who} signed in with no coach and no band`, body: 'Assign a coach; the coach then sets the band in the coaching form. Tap to open coach assignment.' };
+    ? { title: `⚠️ ${who} באפליקציה, בלי מאמן ובלי דבוקה`, body: 'צריך לשבץ מאמן. את הדבוקה יקבע המאמן בטופס ההתאמה. לחיצה פותחת את השיבוץ.' }
+    : { title: `⚠️ ${who} signed in with no coach and no pack`, body: 'Assign a coach; the coach then sets the pack in the coaching form. Tap to open coach assignment.' };
 }
 
 /**
@@ -821,15 +827,15 @@ export function academyBandNoCoachCopy(locale: NotificationLocale, p: { name: st
 export function academyApprovalCopy(locale: NotificationLocale, p: { name?: string | null }): { title: string; body: string } {
   const who = (p.name || '').trim().split(/\s+/)[0];
   return locale === 'he'
-    ? { title: who ? `${who}, ההרשמה אושרה! 🎉` : 'ההרשמה אושרה! 🎉', body: 'באפליקציה תוכל/י לראות את התוכנית כשהמאמן יפרסם אותה, לתת משוב על האימונים ולשוחח עם המאמן.' }
+    ? { title: who ? `${who}, ההרשמה אושרה! 🎉` : 'ההרשמה אושרה! 🎉', body: 'באפליקציה אפשר לראות את התוכנית כשהמאמן יפרסם אותה, לתת משוב על האימונים ולשוחח עם המאמן.' }
     : { title: who ? `${who}, you're approved! 🎉` : "You're approved! 🎉", body: 'In the app you can see your plan once your coach publishes it, give feedback on workouts and talk to your coach.' };
 }
 
 export function academyTraineeComingCopy(locale: NotificationLocale, p: { name: string }): PushCopy {
   const who = (p.name || '').trim() || SOMEONE[locale];
   return locale === 'he'
-    ? { title: `🎓 ${who} מצטרף/ת אליך`, body: 'ייכנס/תיכנס לאפליקציה בקרוב. אפשר כבר להשלים את טופס ההתאמה: סוג ליווי, דבוקה ומטרה.' }
-    : { title: `🎓 ${who} is joining you`, body: "They'll be in the app soon. You can already fill in their coaching form: type, band and goal." };
+    ? { title: `🎓 מתאמן חדש אצלך: ${who}`, body: 'הכניסה לאפליקציה בקרוב. אפשר כבר להשלים את טופס ההתאמה: סוג ליווי, דבוקה ומטרה.' }
+    : { title: `🎓 ${who} is joining you`, body: "They'll be in the app soon. You can already fill in their coaching form: type, pack and goal." };
 }
 
 /** The "אינסטגרם" switch turned on (roles screen): they now share the group's workouts. */
@@ -1154,7 +1160,7 @@ export function feedbackAlertCopy(
     : { title: '⚠️ Session feedback', body: `${p.athleteName}: ${p.reason}` };
 }
 
-const AVAILABILITY_HE: Record<string, string> = { active: 'חזר/ה לרוץ', injured: 'סימן/ה פציעה', paused: 'סימן/ה הפסקה' };
+const AVAILABILITY_HE: Record<string, string> = { active: '· חזרה לריצה', injured: '· סימון פציעה', paused: '· סימון הפסקה' };
 const AVAILABILITY_EN: Record<string, string> = { active: 'is back running', injured: 'marked injured', paused: 'is taking a break' };
 
 export function availabilityChangeCopy(
@@ -1184,7 +1190,7 @@ export function storeOrderCopy(
   return locale === 'he'
     ? {
         title: '🛒 הזמנה חדשה בחנות',
-        body: `${name || 'ספורטאי/ת'}: ${p.itemCount} פריטים · ${p.total} ₪`,
+        body: `${name || 'מישהו מהמועדון'}: ${p.itemCount} פריטים · ${p.total} ₪`,
       }
     : {
         title: '🛒 New store order',
@@ -1210,7 +1216,7 @@ export function academyApplicantCopy(
   // Somebody who already trains with us filled the details form — not a new applicant.
   if (p.existingTrainee) {
     return locale === 'he'
-      ? { title: `📋 ${p.name} מילא/ה את הטופס`, body: 'מתאמן/ת קיים/ת — לא מועמד/ת חדש/ה. לחיצה לאישור.' }
+      ? { title: `📋 ${p.name} · הטופס מולא`, body: 'כבר באקדמיה — לא הרשמה חדשה. לחיצה לאישור.' }
       : { title: `📋 ${p.name} filled in the form`, body: 'An existing trainee, not a new applicant. Tap to approve.' };
   }
   const age = ageFrom(p.intake?.birthDate);
@@ -1285,7 +1291,7 @@ export function problemReportCopy(
   return locale === 'he'
     ? {
         title: '🐞 דיווח חדש על תקלה',
-        body: clipped ? `${name || 'רץ/ה'}: ${clipped}` : `${name || 'רץ/ה'} דיווח/ה על תקלה`,
+        body: clipped ? `${name || 'מישהו מהמועדון'}: ${clipped}` : `דיווח על תקלה מ־${name || 'מישהו מהמועדון'}`,
       }
     : {
         title: '🐞 New problem report',
@@ -1358,6 +1364,26 @@ export function videoBudgetCopy(
   return locale === 'he'
     ? { title: '🎬 חצי מדקות הצפייה החינמיות נוצלו', body: `${pct}% מהדקות החינמיות של החודש. ב־80% הסרטונים יעברו אוטומטית לגרסה המקורית, בלי עלות` }
     : { title: '🎬 Half the free viewing minutes are used', body: `${pct}% of this month's free minutes. At 80% the videos switch to the originals automatically, at no cost` };
+}
+
+/** Q27-1: Drive keeps refusing the quality session's photo folder. Staff only, once a day. */
+export function sessionFolderFailedCopy(
+  locale: NotificationLocale,
+  p: { day: string; failures: number; permission: boolean },
+): PushCopy {
+  return locale === 'he'
+    ? {
+        title: '📁 תיקיית התמונות לא נוצרה',
+        body: p.permission
+          ? `התיקייה של ${p.day} לא נוצרה (${p.failures} ניסיונות): לחשבון השירות של Google אין הרשאה. צריך לשתף איתו את תיקיית האב ב-Drive בהרשאת עורך (Editor). המערכת ממשיכה לנסות כל 5 דקות.`
+          : `התיקייה של ${p.day} לא נוצרה (${p.failures} ניסיונות) — Google Drive מחזיר שגיאה. המערכת ממשיכה לנסות כל 5 דקות.`,
+      }
+    : {
+        title: '📁 Photo folder not created',
+        body: p.permission
+          ? `${p.day}'s folder failed ${p.failures} times: the Google service account has no permission. Share the parent Drive folder with it as Editor. Retrying every 5 minutes.`
+          : `${p.day}'s folder failed ${p.failures} times — Google Drive returns an error. Retrying every 5 minutes.`,
+      };
 }
 
 export function syncStalledCopy(
@@ -1435,8 +1461,8 @@ export function surveyNudgeCopy(locale: NotificationLocale, p: { day: number }):
         body: `בחרו דבוקה לאימון יום ${dayName('he', p.day)} לפני שהזמן נגמר`,
       }
     : {
-        title: "Haven't picked your pace group? 🏃",
-        body: `Choose a pace group for ${dayName('en', p.day)}'s session before time runs out`,
+        title: "Haven't picked your pack? 🏃",
+        body: `Choose a pack for ${dayName('en', p.day)}'s session before time runs out`,
       };
 }
 
@@ -1458,7 +1484,7 @@ export function academyFeedbackCopy(
   const who = (p.mentorName || '').trim();
   return locale === 'he'
     ? {
-        title: who ? `${who} כתב/ה לך משוב על השבוע 📝` : 'יש לך משוב חדש על השבוע 📝',
+        title: who ? `משוב על השבוע מ־${who} 📝` : 'יש לך משוב חדש על השבוע 📝',
         body: 'לחצו לקרוא ולהגיב',
       }
     : {
@@ -1482,7 +1508,7 @@ export function academyThreadMessageCopy(
   const preview = p.text.trim().replace(/\s+/g, ' ');
   const clipped = preview.length > 90 ? `${preview.slice(0, 90)}…` : preview;
   return locale === 'he'
-    ? { title: `${who} כתב/ה לך 💬`, body: clipped || 'לחצו לקריאה' }
+    ? { title: `הודעה מ־${who} 💬`, body: clipped || 'לחצו לקריאה' }
     : { title: `${who} sent you a message 💬`, body: clipped || 'Tap to read' };
 }
 
@@ -1526,7 +1552,7 @@ export function academyGoalSetCopy(
 ): PushCopy {
   const name = (p.name || '').trim() || SOMEONE[locale];
   return locale === 'he'
-    ? { title: `🎯 ${name} קבע/ה מטרה: ${p.race}`, body: [p.detail, p.block].filter(Boolean).join(' · ') }
+    ? { title: `🎯 מטרה חדשה ל־${name}: ${p.race}`, body: [p.detail, p.block].filter(Boolean).join(' · ') }
     : { title: `🎯 ${name} set a goal: ${p.race}`, body: [p.detail, p.block].filter(Boolean).join(' · ') };
 }
 
@@ -1563,7 +1589,7 @@ export function academyQuestionsAnsweredCopy(
     ? [days, p.weeklyKm != null ? `${p.weeklyKm} ק״מ בשבוע` : null, p.limitations ? `מגבלות: ${p.limitations}` : 'בלי מגבלות']
     : [days, p.weeklyKm != null ? `${p.weeklyKm} km a week` : null, p.limitations ? `limitations: ${p.limitations}` : 'no limitations'];
   return locale === 'he'
-    ? { title: `📝 ${name} ענה/תה על השאלות`, body: parts.filter(Boolean).join(' · ') }
+    ? { title: `📝 תשובות על השאלות מ־${name}`, body: parts.filter(Boolean).join(' · ') }
     : { title: `📝 ${name} answered the questions`, body: parts.filter(Boolean).join(' · ') };
 }
 
@@ -1649,7 +1675,7 @@ const firstName = (n: string | null | undefined, locale: NotificationLocale) => 
 export function meetupTimeChangedCopy(locale: NotificationLocale, p: { hostName: string | null | undefined; from: string; to: string; title: string }): PushCopy {
   const host = firstName(p.hostName, locale);
   return locale === 'he'
-    ? { title: `השעה השתנתה: ${p.from} ← ${p.to}`, body: `${host} שינה/תה את ${p.title}. נשארת רשום/ה — אם לא מתאים, אפשר לצאת.` }
+    ? { title: `השעה השתנתה: ${p.from} ← ${p.to}`, body: `${p.title} · שינוי מ־${host}. ההרשמה שלך נשארת — אם לא מתאים, אפשר לצאת.` }
     : { title: `Time changed: ${p.from} → ${p.to}`, body: `${host} moved ${p.title}. You're still in — you can leave if it doesn't work.` };
 }
 
@@ -1657,14 +1683,14 @@ export function meetupTimeChangedCopy(locale: NotificationLocale, p: { hostName:
 export function meetupCancelledCopy(locale: NotificationLocale, p: { hostName: string | null | undefined; startTime: string; note: string | null }): PushCopy {
   const host = firstName(p.hostName, locale);
   return locale === 'he'
-    ? { title: `הריצה של ${p.startTime} בוטלה`, body: p.note ? `${host}: ${p.note}` : `${host} ביטל/ה את הריצה` }
+    ? { title: `הריצה של ${p.startTime} בוטלה`, body: p.note ? `${host}: ${p.note}` : `ביטול מ־${host}` }
     : { title: `The ${p.startTime} run is cancelled`, body: p.note ? `${host}: ${p.note}` : `${host} cancelled the run` };
 }
 
 /** A place opened and the waitlister is in. */
 export function meetupPromotedCopy(locale: NotificationLocale, p: { startTime: string; title: string }): PushCopy {
   return locale === 'he'
-    ? { title: `התפנה מקום — את/ה בפנים`, body: `${p.title} · ${p.startTime}. המקום המדויק והתיאום פתוחים.` }
+    ? { title: `התפנה מקום — ההרשמה שלך נקלטה`, body: `${p.title} · ${p.startTime}. המקום המדויק והתיאום פתוחים.` }
     : { title: `A place opened — you're in`, body: `${p.title} · ${p.startTime}. The exact spot and chat are open.` };
 }
 
@@ -1689,30 +1715,42 @@ export function painReportCopy(
 
 export function painFollowupCopy(locale: NotificationLocale, p: { area: string }): PushCopy {
   return locale === 'he'
-    ? { title: 'איך ה' + p.area + ' היום?', body: 'הקש כדי לעדכן — שנייה אחת' }
+    ? { title: 'איך ה' + p.area + ' היום?', body: 'לחיצה לעדכון — שנייה אחת' }
     : { title: `How is the ${p.area} today?`, body: 'Tap to update — one second' };
 }
 
 export function painNoCheckinCopy(locale: NotificationLocale, p: { athleteName: string; area: string }): PushCopy {
   return locale === 'he'
-    ? { title: 'דיווח כאב בלי עדכון', body: `${p.athleteName} לא עדכן/ה על ה${p.area} כבר שבועיים — כדאי לבדוק` }
+    ? { title: 'דיווח כאב בלי עדכון', body: `${p.athleteName} · אין עדכון על ה${p.area} כבר שבועיים — כדאי לבדוק` }
     : { title: 'Pain report, no update', body: `${p.athleteName} hasn't updated the ${p.area} report in two weeks` };
 }
 
 export function painReplyCopy(locale: NotificationLocale, p: { coachName: string; text: string }): PushCopy {
   const body = p.text.length > 160 ? `${p.text.slice(0, 157)}…` : p.text;
   return locale === 'he'
-    ? { title: `${p.coachName} ענה/תה על הדיווח`, body }
+    ? { title: `תשובה על הדיווח מ־${p.coachName}`, body }
     : { title: `${p.coachName} replied to your report`, body };
 }
 
 /** Group chat (b26): "<name> · <group>" over the message, like a group chat banner everywhere else. */
-export function groupChatMessageCopy(
+/** Someone @mentioned you in a group chat: says so up front, then the line. */
+export function groupChatMentionCopy(
   locale: NotificationLocale,
   p: { name: string | null | undefined; group: string; text: string },
 ): PushCopy {
   const who = (p.name || '').trim() || SOMEONE[locale];
   const preview = p.text.trim().replace(/\s+/g, ' ');
   const clipped = preview.length > 90 ? `${preview.slice(0, 90)}…` : preview;
+  const title = locale === 'he' ? `אזכור מ־${who} · ${p.group}` : `${who} mentioned you · ${p.group}`;
+  return { title, body: clipped || (locale === 'he' ? 'לחצו לקריאה' : 'Tap to read') };
+}
+
+export function groupChatMessageCopy(
+  locale: NotificationLocale,
+  p: { name: string | null | undefined; group: string; text: string },
+): PushCopy {
+  const who = (p.name || '').trim() || SOMEONE[locale];
+  // A tagged teammate reads as @Name, not the raw `@[Name](uuid)` token.
+  const clipped = mentionPreview(p.text, 90);
   return { title: `${who} · ${p.group}`, body: clipped || (locale === 'he' ? 'לחצו לקריאה' : 'Tap to read') };
 }
