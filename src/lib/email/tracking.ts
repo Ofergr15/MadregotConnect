@@ -9,6 +9,9 @@
  * and the "who hasn't opened" resend is a nudge, not proof somebody missed it.
  */
 
+/** The phrase the admin types to mail the whole club (email center send / resend). Checked by the route. */
+export const SEND_ALL_CONFIRM = 'שלח לכולם';
+
 export type EmailEventType = 'sent' | 'delivered' | 'opened' | 'clicked' | 'bounced' | 'complained' | 'delayed';
 
 export const EVENT_BY_WEBHOOK: Record<string, EmailEventType> = {
