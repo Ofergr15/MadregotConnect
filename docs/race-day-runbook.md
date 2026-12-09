@@ -90,6 +90,11 @@ the warm instances. With the load guard it also resets the in-memory rate limits
      (`minutes: 420`) at ~07:45 Valencia. It has no schedule any more. A failed poll is an
      `::error::` annotation and fails the run at the end; the loop keeps going.
    Both at once are harmless (the milestone ledger claims each push once), but stop one.
+   - **Pull now (staff, same flag):** with `race_live_vercel_cron` on, the race-day status screen
+     (`/dashboard/race-day/<eventId>`) shows "למשוך עכשיו": `POST /api/admin/race-live/pull {eventId}`
+     runs one tick for that race at once (forced, not waiting for the timer), staff only, one per
+     event per 15 s. It answers the tick result; a tick that throws or reports errors is a 500 with
+     a `code` (`race_live_tick_failed` / `race_live_tick_errors`) and the errors. Flag off → 404.
 4. **First poll answers.** In the workflow log (or Vercel → Logs, filtered to `/api/cron/race-live`), each minute prints the tick result:
    `{"races":1,"polled":…,"changed":…,"pushed":…,"errors":[]}`. `races:0` means the config is not
    active or the migration is missing. `{"paused":true}` means `cron_paused` is on. `401` means the

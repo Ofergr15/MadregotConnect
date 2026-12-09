@@ -38,10 +38,18 @@ export function eventsNeedingTick(configs: GateConfig[], nowMs: number): string[
     .map((c) => c.event_id);
 }
 
-export async function vercelCronGate(db: Db, nowMs: number): Promise<GateResult> {
+/**
+ * Is `race_live_vercel_cron` on club-wide? Shared by the cron gate below and the staff "pull now"
+ * route (POST /api/admin/race-live/pull). A failed read throws — never "off", never "on".
+ */
+export async function vercelCronFlagOn(db: Db): Promise<boolean> {
   const { rows, failed } = await readEnablementRows([VERCEL_CRON_FEATURE], db);
   if (failed) throw new Error('race-live cron gate: feature_enablements read failed');
-  if (!resolveClubScope(VERCEL_CRON_FEATURE, rows ?? [])) return { open: false, skipped: 'flag_off' };
+  return resolveClubScope(VERCEL_CRON_FEATURE, rows ?? []);
+}
+
+export async function vercelCronGate(db: Db, nowMs: number): Promise<GateResult> {
+  if (!(await vercelCronFlagOn(db))) return { open: false, skipped: 'flag_off' };
 
   const { data, error } = await db.from('race_live_config').select('event_id, active, poll_from, poll_to').eq('active', true);
   if (error) {

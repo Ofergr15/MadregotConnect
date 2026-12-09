@@ -6973,7 +6973,11 @@
     "errLiveTrack": "LiveTrack של {name}",
     "runners": "רצים",
     "noRunners": "אין רצים משתפים במרוץ הזה.",
-    "stale": "לא מעודכן · {ago}"
+    "stale": "לא מעודכן · {ago}",
+    "pullNow": "למשוך עכשיו",
+    "pulling": "מושכים…",
+    "pullDone": "נמשך: {polled} מקורות, {changed} עדכונים",
+    "pullFailed": "המשיכה נכשלה ({code})"
   },
   "raceOfficial": {
     "staffTitle": "תוצאה רשמית · מרתון ולנסיה",
