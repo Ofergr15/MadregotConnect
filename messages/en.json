@@ -49,6 +49,7 @@
     "viewProfileOf": "View {name}'s profile",
     "confirmContinue": "Yes, continue"
   },
+
   "nav": {
     "dashboard": "Today",
     "review": "Feedback",
@@ -1786,6 +1787,40 @@
   },
   "locale": {
     "switchTo": "עברית"
+  },
+  "staffAthlete": {
+    "sectionTitle": "Staff only",
+    "sectionNote": "The runner doesn't see anything here.",
+    "notesTitle": "Coach notes",
+    "notesEmpty": "No notes yet.",
+    "notesPending": "Notes appear after migration 353.",
+    "notePlaceholder": "A private note about the runner…",
+    "noteLabel": "New note",
+    "add": "Add",
+    "saving": "Saving…",
+    "edit": "Edit",
+    "save": "Save",
+    "cancel": "Cancel",
+    "delete": "Delete",
+    "deleteAsk": "Delete this note?",
+    "deleteYes": "Yes, delete",
+    "edited": "edited",
+    "painTitle": "Pain follow-up",
+    "painEmpty": "No open pain reports routed to you.",
+    "painPending": "Follow-up appears after migration 351.",
+    "severity": "Severity {n}/10",
+    "fu_open": "Open",
+    "fu_contacted": "Contacted",
+    "fu_closed": "Closed",
+    "statusLabel": "Follow-up status",
+    "thread": "History",
+    "hideThread": "Hide",
+    "fuNoteLabel": "Follow-up note",
+    "fuNotePlaceholder": "What was said, what was decided…",
+    "moved": "{from} → {to}",
+    "err_failed": "Something failed. Try again in a moment.",
+    "err_forbidden": "You don't have access to this.",
+    "err_migration": "The migration has to run first."
   },
   "profile": {
     "myWeek": "My week",

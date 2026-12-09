@@ -49,6 +49,7 @@
     "viewProfileOf": "צפייה בפרופיל של {name}",
     "confirmContinue": "כן, להמשיך"
   },
+
   "nav": {
     "dashboard": "היום",
     "review": "משוב",
@@ -1786,6 +1787,40 @@
   },
   "locale": {
     "switchTo": "English"
+  },
+  "staffAthlete": {
+    "sectionTitle": "לצוות בלבד",
+    "sectionNote": "הרץ לא רואה את מה שכאן.",
+    "notesTitle": "הערות מאמן",
+    "notesEmpty": "אין עדיין הערות.",
+    "notesPending": "ההערות יופיעו אחרי מיגרציה 353.",
+    "notePlaceholder": "הערה פרטית על הרץ…",
+    "noteLabel": "הערה חדשה",
+    "add": "הוספה",
+    "saving": "שומרים…",
+    "edit": "עריכה",
+    "save": "שמירה",
+    "cancel": "ביטול",
+    "delete": "מחיקה",
+    "deleteAsk": "למחוק את ההערה?",
+    "deleteYes": "כן, למחוק",
+    "edited": "נערך",
+    "painTitle": "מעקב כאב",
+    "painEmpty": "אין דיווחי כאב פתוחים שמגיעים אליך.",
+    "painPending": "המעקב יופיע אחרי מיגרציה 351.",
+    "severity": "עוצמה {n}/10",
+    "fu_open": "פתוח",
+    "fu_contacted": "דיברנו",
+    "fu_closed": "סגור",
+    "statusLabel": "סטטוס המעקב",
+    "thread": "היסטוריה",
+    "hideThread": "הסתרה",
+    "fuNoteLabel": "הערת מעקב",
+    "fuNotePlaceholder": "מה נאמר, מה הוחלט…",
+    "moved": "{from} ← {to}",
+    "err_failed": "משהו נכשל. נסו שוב בעוד רגע.",
+    "err_forbidden": "אין לך הרשאה לזה.",
+    "err_migration": "צריך להריץ קודם את המיגרציה."
   },
   "profile": {
     "myWeek": "השבוע שלי",
