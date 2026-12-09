@@ -118,7 +118,7 @@ export async function POST(request: Request) {
     if (!mayEnter(caller, members)) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
     const { left } = await chatExclusions(db, groupId, members);
     if (caller.athleteId && left.has(caller.athleteId)) {
-      return NextResponse.json({ error: 'left this chat', left: true }, { status: 403 });
+      return NextResponse.json({ error: 'left this chat', left: true, code: 'forbidden' }, { status: 403 });
     }
     const room = members.filter((id) => !left.has(id));
     const { data: g } = await db.from('groups').select('name').eq('id', groupId).maybeSingle();

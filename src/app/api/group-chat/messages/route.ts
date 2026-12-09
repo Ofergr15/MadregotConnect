@@ -41,7 +41,7 @@ async function gate(caller: VerifiedCaller, groupId: string) {
   // who muted it stays in, but is skipped by the push. One read of group_chat_mutes; fails open.
   const { muted, left } = await chatExclusions(db, groupId, roster.ids);
   if (caller.athleteId && left.has(caller.athleteId)) {
-    return { error: NextResponse.json({ error: 'left this chat', left: true }, { status: 403 }) };
+    return { error: NextResponse.json({ error: 'left this chat', left: true, code: 'forbidden' }, { status: 403 }) };
   }
   const members = roster.ids.filter((id) => !left.has(id));
   return { db, roster: { ...roster, ids: members }, members, muted };

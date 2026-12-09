@@ -27,16 +27,16 @@ export async function POST(request: Request) {
   try {
     const { denied, caller } = await requireStaffCaller(request);
     if (denied) return denied;
-    if (!caller.athleteId) return NextResponse.json({ error: 'no athlete identity' }, { status: 403 });
+    if (!caller.athleteId) return NextResponse.json({ error: 'no athlete identity', code: 'forbidden' }, { status: 403 });
     const body = await request.json().catch(() => ({}));
     const groupId = String(body?.groupId || '').trim();
-    if (!groupId) return NextResponse.json({ error: 'groupId required' }, { status: 400 });
+    if (!groupId) return NextResponse.json({ error: 'groupId required', code: 'bad_request' }, { status: 400 });
     const text = cleanText(body?.text);
-    if (!text) return NextResponse.json({ error: 'text empty or too long' }, { status: 400 });
+    if (!text) return NextResponse.json({ error: 'text empty or too long', code: 'bad_request' }, { status: 400 });
 
     const db = createServerClient();
     const roster = await groupChatMembers(db, groupId);
-    if (!roster) return NextResponse.json({ error: 'not found' }, { status: 404 });
+    if (!roster) return NextResponse.json({ error: 'not found', code: 'not_found' }, { status: 404 });
     const all = roster.ids;
     const { left, muted } = await chatExclusions(db, groupId, all);
     const members = all.filter((id) => !left.has(id));

@@ -21,12 +21,12 @@ export const dynamic = 'force-dynamic';
  */
 
 async function gate(caller: VerifiedCaller, groupId: string) {
-  if (!groupId) return { error: NextResponse.json({ error: 'groupId required' }, { status: 400 }) };
-  if (!caller.athleteId) return { error: NextResponse.json({ error: 'no athlete identity' }, { status: 403 }) };
+  if (!groupId) return { error: NextResponse.json({ error: 'groupId required', code: 'bad_request' }, { status: 400 }) };
+  if (!caller.athleteId) return { error: NextResponse.json({ error: 'no athlete identity', code: 'forbidden' }, { status: 403 }) };
   const db = createServerClient();
   const roster = await groupChatMembers(db, groupId);
-  if (!roster) return { error: NextResponse.json({ error: 'not found' }, { status: 404 }) };
-  if (!mayEnter(caller, roster.ids)) return { error: NextResponse.json({ error: 'forbidden' }, { status: 403 }) };
+  if (!roster) return { error: NextResponse.json({ error: 'not found', code: 'not_found' }, { status: 404 }) };
+  if (!mayEnter(caller, roster.ids)) return { error: NextResponse.json({ error: 'forbidden', code: 'forbidden' }, { status: 403 }) };
   return { db, athleteId: caller.athleteId };
 }
 
@@ -38,7 +38,7 @@ export async function POST(request: Request) {
     const body = await request.json().catch(() => ({}));
     const groupId = String(body?.groupId || '').trim();
     const duration = parseMuteDuration(body?.duration);
-    if (!duration) return NextResponse.json({ error: "duration must be '8h', '1w' or 'always'" }, { status: 400 });
+    if (!duration) return NextResponse.json({ error: "duration must be '8h', '1w' or 'always'", code: 'bad_request' }, { status: 400 });
     const g = await gate(caller, groupId);
     if (g.error) return g.error;
     const mutedUntil = muteUntil(duration, new Date());
