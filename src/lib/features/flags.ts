@@ -506,6 +506,10 @@ export const FEATURES = {
    *  competition ranking 1·1·3) and, on the club week board + records table, profile photos, step heights scaled from
    *  the results and the group-colour ring. Off = the table's first three, initials, fixed steps. */
   native_club_podium: { label: 'מועדון: פודיום המדליות (אפליקציה)', defaultEnabled: false },
+  /** n0112 App Review 5.1.1(v): Settings → "מחיקת חשבון" deletes the member's own account at once
+   *  (POST /api/account/delete — anonymise + sign-out + tokens revoked). Off = 404 there and the app
+   *  keeps the request-to-admin flow (POST /api/account/delete-request). MUST be on for App Review. */
+  native_account_delete: { label: 'מחיקת חשבון מיידית (אפליקציה)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;

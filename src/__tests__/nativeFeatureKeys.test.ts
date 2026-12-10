@@ -52,6 +52,7 @@ const NATIVE_KEYS = [
   "native_academy_home_today",
   "native_academy_move_in_band",
   "native_academy_next_workout",
+  "native_account_delete",
   "native_annual_story",
   "native_apple_signin",
   "native_approve_handoff",

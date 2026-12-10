@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { GET } from '@/app/api/config/route';
+import { expectIosContract } from './helpers/ios-contract';
 
 const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url');
 const jwt = (role: string) => `${b64({ alg: 'HS256' })}.${b64({ role })}.sig`;
@@ -51,10 +52,35 @@ describe('GET /api/config', () => {
       expect(src).not.toMatch(/SERVICE_ROLE/);
       expect(src).not.toMatch(/createServerClient/);
       for (const m of src.matchAll(/env\.([A-Z0-9_]+)/g)) {
-        expect(m[1].startsWith('NEXT_PUBLIC_') || m[1] === 'NATIVE_MIN_APP_VERSION').toBe(true);
+        expect(m[1].startsWith('NEXT_PUBLIC_') || m[1] === 'NATIVE_MIN_APP_VERSION' || m[1] === 'NATIVE_UPDATE_URL').toBe(true);
       }
     }
     const route = readFileSync(join(__dirname, '../app/api/config/route.ts'), 'utf8');
     expect(route).toMatch(/export const dynamic = 'force-dynamic'/);
+  });
+
+  it('n0112: updateUrl only for an https App Store / TestFlight link; junk min versions are dropped', async () => {
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', URL_);
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY', ANON);
+    vi.stubEnv('NATIVE_MIN_APP_VERSION', '2.42.0');
+    vi.stubEnv('NATIVE_UPDATE_URL', 'https://testflight.apple.com/join/AbCdEf12');
+    expect(await GET().json()).toEqual({ supabaseUrl: URL_, supabaseAnonKey: ANON, minAppVersion: '2.42.0', updateUrl: 'https://testflight.apple.com/join/AbCdEf12' });
+    for (const bad of ['http://apps.apple.com/app/id1', 'https://evil.example/app', 'https://apps.apple.com.evil.example/x', 'javascript:alert(1)', 'https://u:p@apps.apple.com/x']) {
+      vi.stubEnv('NATIVE_UPDATE_URL', bad);
+      expect((await GET().json()).updateUrl).toBeUndefined();
+    }
+    vi.stubEnv('NATIVE_UPDATE_URL', '');
+    for (const junk of ['latest', '2.x', '<script>', '1.2.3.4.5']) {
+      vi.stubEnv('NATIVE_MIN_APP_VERSION', junk);
+      expect((await GET().json()).minAppVersion).toBeUndefined();
+    }
+  });
+
+  it('n0112: the body matches the iOS contract', async () => {
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', URL_);
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY', ANON);
+    vi.stubEnv('NATIVE_MIN_APP_VERSION', '2.42.0');
+    vi.stubEnv('NATIVE_UPDATE_URL', 'https://apps.apple.com/app/id1234567890');
+    expectIosContract('config.get', await GET().json());
   });
 });
