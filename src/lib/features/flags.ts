@@ -477,6 +477,8 @@ export const FEATURES = {
    *  event (GET api/events/:id, api/race-live/:id); an upcoming race opens it instead of the event page. Off = the event
    *  page as before; the Valencia tab is untouched either way. */
   native_race_hub: { label: 'מרכז מרוץ לכל מרוץ (אפליקציה)', defaultEnabled: false },
+  /** Native: dark mode across the whole app (R13, one cross-screen project). */
+  native_dark_mode: { label: 'מצב כהה (אפליקציה)', defaultEnabled: false },
   /** 05.12 (native, O8): shoes on my profile, as the PWA's ShoeManager — pairs in use with their km, tap to make one
    *  active, retired ones collapsed (GET / PATCH api/shoes). Off = no shoes card. */
   native_shoes: { label: 'נעליים בפרופיל (אפליקציה)', defaultEnabled: false },
