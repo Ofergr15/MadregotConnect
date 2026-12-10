@@ -582,6 +582,10 @@
         }
       }
     },
+    "device.revoke": {
+      "method": "POST", "path": "/api/device/revoke",
+      "response": { "type": "object", "required": ["revoked"], "properties": { "revoked": { "type": "boolean" } } }
+    },
     "dashboard.weekly": {
       "method": "GET", "path": "/api/dashboard/weekly",
       "response": {
@@ -1237,6 +1241,41 @@
             }
           }
         }
+      }
+    },
+    "account.delete": {
+      "method": "POST", "path": "/api/account/delete",
+      "note": "n0112 App Review 5.1.1(v). Body { confirm: \"DELETE\" }. Self only (session), refused in view-as and for staff (403 staff_account), 400 confirm_required, 404 not_enabled while native_account_delete is off, 503 migration_pending without 193. Idempotent.",
+      "response": {
+        "type": "object", "required": ["deleted", "signedOut"],
+        "properties": {
+          "deleted": { "type": "boolean" },
+          "alreadyDeleted": { "type": "boolean" },
+          "stravaDeauthorized": { "type": ["boolean", "null"] },
+          "signedOut": { "type": "boolean" }
+        }
+      }
+    },
+    "config.get": {
+      "method": "GET", "path": "/api/config",
+      "note": "Public. The native update gate: minAppVersion (dotted digits) blocks older builds with the update screen, softAppVersion shows a dismissible banner, updateUrl is an https App Store / TestFlight link. r17: from the app_settings row native_min_version (no redeploy), field by field over the env (NATIVE_MIN_APP_VERSION). All optional; the app never blocks when this can't be read. updateUrl is validated by lib/public-config safeUpdateUrl (n0112).",
+      "response": {
+        "type": "object", "required": ["supabaseUrl", "supabaseAnonKey"],
+        "properties": {
+          "supabaseUrl": { "type": "string" },
+          "supabaseAnonKey": { "type": "string" },
+          "minAppVersion": { "type": "string" },
+          "softAppVersion": { "type": "string" },
+          "updateUrl": { "type": "string" }
+        }
+      }
+    },
+    "client-diagnostics.post": {
+      "method": "POST", "path": "/api/client-diagnostics",
+      "note": "r17 native crash reports (MetricKit diagnostics). Member session; 404 while native_crash_reports is off for the caller; 413 over 32 KB; 429 over 20/h per athlete; 400 bad-shape / unsupported-kind / no-diagnostics. Body { v: 1, kind: 'diagnostic', app, build, os, device, day, diagnostics[≤5] }.",
+      "response": {
+        "type": "object", "required": ["accepted"],
+        "properties": { "accepted": { "type": "number" } }
       }
     }
   }
