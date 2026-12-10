@@ -17,12 +17,20 @@ const SCHEMA = {
   detected_faces: ['id', 'athlete_id', 'created_at'],
   athlete_devices: ['id', 'athlete_id', 'apns_token', 'revoked_at', 'created_at'],
   device_tokens: ['id', 'device_id', 'token_hash', 'revoked_at', 'created_at'],
+  athlete_activities: ['id', 'athlete_id', 'distance_km', 'created_at'],
+  activity_streams: ['activity_id', 'series', 'created_at'],
+  feed_comments: ['id', 'athlete_id', 'feed_item_id', 'body', 'deleted_at', 'created_at'],
 };
 
 let db = createMemoryDb({ schema: SCHEMA });
 let authUsers: Array<{ id: string; email: string }> = [];
 let rpcCalls: Array<{ fn: string; args: Record<string, unknown> }> = [];
 let rpcMissing = false;
+// Storage: bucket → object paths. Failures injected per op.
+let objects: Record<string, string[]> = {};
+let storageFail: { op: 'list' | 'remove'; bucket: string } | null = null;
+let authDeleteFails = false;
+let softRemoveFails = false;
 
 function wire() {
   db.client.rpc = async (fn: string, args: Record<string, unknown>) => {
@@ -39,9 +47,41 @@ function wire() {
   db.client.auth = {
     admin: {
       listUsers: async () => ({ data: { users: authUsers }, error: null }),
-      deleteUser: async (uid: string) => { authUsers = authUsers.filter((u) => u.id !== uid); return { error: null }; },
+      deleteUser: async (uid: string) => {
+        if (authDeleteFails) return { error: { message: 'auth admin down' } };
+        authUsers = authUsers.filter((u) => u.id !== uid); return { error: null };
+      },
     },
   };
+  (db.client as any).storage = {
+    from: (bucket: string) => ({
+      list: async (prefix: string, o: { search?: string } = {}) => {
+        if (storageFail?.op === 'list' && storageFail.bucket === bucket) return { data: null, error: { message: 'list failed' } };
+        const all = objects[bucket] ?? [];
+        const rows = prefix
+          ? all.filter((p) => p.startsWith(`${prefix}/`)).map((p) => ({ name: p.slice(prefix.length + 1) }))
+          : all.filter((p) => !p.includes('/') && (!o.search || p.includes(o.search))).map((p) => ({ name: p }));
+        return { data: rows, error: null };
+      },
+      remove: async (paths: string[]) => {
+        if (storageFail?.op === 'remove' && storageFail.bucket === bucket) return { data: null, error: { message: 'remove failed' } };
+        objects[bucket] = (objects[bucket] ?? []).filter((p) => !paths.includes(p));
+        return { data: paths, error: null };
+      },
+    }),
+  };
+  if (softRemoveFails) {
+    const from = db.client.from.bind(db.client);
+    (db.client as any).from = (t: string) => {
+      const q = from(t);
+      if (t !== 'athletes') return q;
+      const update = q.update.bind(q);
+      q.update = (p: Record<string, unknown>) => (p.status === 'removed'
+        ? { eq: async () => ({ error: { code: 'XX000', message: 'update refused' } }) }
+        : update(p)) as never;
+      return q;
+    };
+  }
 }
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
 
@@ -75,6 +115,7 @@ beforeEach(() => {
   db = createMemoryDb({ schema: SCHEMA });
   wire();
   rpcCalls = []; rpcMissing = false; flagOn = true;
+  storageFail = null; authDeleteFails = false; softRemoveFails = false;
   notified.length = 0; fetches.length = 0; invalidated.length = 0;
   caller = { athleteId: ME, email: 'strava_42@strava.madregot.local', isStaff: false, isSuperUser: false, role: 'runner', roles: ['runner'] };
   db.tables.athletes.push(
@@ -84,6 +125,16 @@ beforeEach(() => {
   db.tables.push_subscriptions.push({ id: 'p1', athlete_id: ME, endpoint: 'https://push/1' }, { id: 'p2', athlete_id: OTHER, endpoint: 'https://push/2' });
   db.tables.account_deletion_requests.push({ id: 'r1', athlete_id: ME, status: 'pending' });
   db.tables.athlete_faces.push({ id: 'f1', athlete_id: ME }, { id: 'f2', athlete_id: OTHER });
+  db.tables.athlete_activities.push({ id: 'a1', athlete_id: ME, distance_km: 10 }, { id: 'a2', athlete_id: OTHER, distance_km: 5 });
+  db.tables.activity_streams.push({ activity_id: 'a1', series: { lat: [32.1] } }, { activity_id: 'a2', series: { lat: [32.2] } });
+  db.tables.feed_comments.push(
+    { id: 'c1', athlete_id: ME, feed_item_id: 'fi', body: 'my words', deleted_at: null },
+    { id: 'c2', athlete_id: OTHER, feed_item_id: 'fi', body: 'theirs', deleted_at: null },
+  );
+  objects = {
+    avatars: [`${ME}.jpg`, `${OTHER}.jpg`],
+    'feed-media': [`${ME}/p1.jpg`, `${ME}/p2.png`, `${OTHER}/p3.jpg`],
+  };
   db.tables.athlete_devices.push({ id: 'd1', athlete_id: ME, apns_token: 'apns', revoked_at: null }, { id: 'd2', athlete_id: OTHER, apns_token: 'apns2', revoked_at: null });
   db.tables.device_tokens.push({ id: 't1', device_id: 'd1', token_hash: 'h', revoked_at: null }, { id: 't2', device_id: 'd2', token_hash: 'h2', revoked_at: null });
   authUsers = [
@@ -185,12 +236,70 @@ describe('POST /api/account/delete', () => {
     expect(me().name).toBe('Dana Runner');
   });
 
-  it('500 when anonymise fails; the login is NOT deleted', async () => {
+  it('500 when anonymise fails; the profile is untouched and the member is not told it is gone', async () => {
+    // Logins are deleted first (see self-delete.ts); the member signs in again with an email code and retries.
     rpcMissing = true;
     const r = await post({ confirm: CONFIRM_WORD });
     expect(r.status).toBe(500);
-    expect(authUsers).toHaveLength(3);
+    expect(me()).toMatchObject({ name: 'Dana Runner', status: 'active' });
+    expect(db.tables.activity_streams).toHaveLength(2);
     expect(invalidated).toHaveLength(0);
+  });
+});
+
+describe('POST /api/account/delete — what anonymise leaves behind', () => {
+  it('deletes the traces, clears comment text, removes avatar and feed uploads — only the caller\'s', async () => {
+    const r = await post({ confirm: CONFIRM_WORD });
+    expect(r.status).toBe(200);
+    expect(db.tables.activity_streams.map((s) => s.activity_id)).toEqual(['a2']);
+    expect(db.tables.athlete_activities.map((a) => a.id)).toEqual(['a1', 'a2']); // the anonymous numbers stay
+    const c1 = db.tables.feed_comments.find((c) => c.id === 'c1')!;
+    expect(c1.body).toBe('');
+    expect(c1.deleted_at).not.toBeNull();
+    expect(db.tables.feed_comments.find((c) => c.id === 'c2')).toMatchObject({ body: 'theirs', deleted_at: null });
+    expect(objects.avatars).toEqual([`${OTHER}.jpg`]);
+    expect(objects['feed-media']).toEqual([`${OTHER}/p3.jpg`]);
+  });
+});
+
+describe('POST /api/account/delete — a failed step is never ok', () => {
+  it('500 when softRemove fails, and a retry finishes the job', async () => {
+    const plain = db.client.from;
+    softRemoveFails = true; wire();
+    expect(await post({ confirm: CONFIRM_WORD })).toMatchObject({ status: 500, body: { code: 'failed' } });
+    expect(invalidated).toEqual([]);
+    softRemoveFails = false; (db.client as any).from = plain;
+    const r = await post({ confirm: CONFIRM_WORD });
+    expect(me().status).toBe('removed');
+    expect(r).toMatchObject({ status: 200, body: { deleted: true, alreadyDeleted: true } });
+  });
+
+  it('500 when the auth-user delete fails — before anything is anonymised; the retry deletes every login', async () => {
+    authDeleteFails = true;
+    expect(await post({ confirm: CONFIRM_WORD })).toMatchObject({ status: 500, body: { code: 'failed' } });
+    expect(rpcCalls).toHaveLength(0);
+    expect(me().email).toBe('dana@example.test');
+    expect(invalidated).toEqual([]);
+    authDeleteFails = false;
+    const r = await post({ confirm: CONFIRM_WORD });
+    expect(r).toMatchObject({ status: 200, body: { deleted: true } });
+    expect(authUsers.map((u) => u.id)).toEqual(['u-other']);
+    expect(rpcCalls).toHaveLength(1);
+  });
+
+  it.each([['list', 'avatars'], ['remove', 'feed-media']] as const)('500 when storage %s fails on %s', async (op, bucket) => {
+    storageFail = { op, bucket };
+    expect(await post({ confirm: CONFIRM_WORD })).toMatchObject({ status: 500, body: { code: 'failed' } });
+  });
+
+  it('500 when deleting activity_streams fails', async () => {
+    const from = db.client.from.bind(db.client);
+    (db.client as any).from = (t: string) => {
+      const q = from(t);
+      if (t === 'activity_streams') q.delete = () => ({ in: async () => ({ error: { code: 'XX000', message: 'denied' } }) }) as never;
+      return q;
+    };
+    expect(await post({ confirm: CONFIRM_WORD })).toMatchObject({ status: 500, body: { code: 'failed' } });
   });
 });
 

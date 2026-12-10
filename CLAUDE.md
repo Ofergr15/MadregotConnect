@@ -597,8 +597,11 @@ through `writePosition()` and check `positionSharingOn()` first.
 
 Recorded exposure change, **2026-12-01** (App Store 5.1.1(v)): `POST /api/account/delete` is
 the **first self-service destructive route**. A member deletes their own account at once:
-Strava deauthorize, `anonymise_athlete(self)` (migration 193), `softRemove`, face rows,
-native devices revoked, Supabase auth users deleted (`lib/account/self-delete.ts`). Identity
+Supabase auth users deleted **first** (while the real address is still on the row), Strava
+deauthorize, `anonymise_athlete(self)` (migration 193), `softRemove`, face rows,
+`activity_streams` traces, comment text cleared, avatar + `feed-media` uploads removed, native
+devices revoked (`lib/account/self-delete.ts`). Any failed step answers 500, never "deleted";
+a retry on an anonymised row resumes after the anonymise step. Identity
 is the session only (no id in the body is read); refused in view-as, for staff / super users
 / protected addresses (403 `staff_account`, they go through the admin), and without
 `{ confirm: "DELETE" }`. Behind `native_account_delete` (default off → 404, the app keeps the

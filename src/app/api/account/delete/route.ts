@@ -47,6 +47,13 @@ export async function POST(request: Request) {
 
   const token = request.headers.get('authorization')?.replace(/^Bearer\s+/i, '') || '';
   if (self.email && DELETED_EMAIL.test(self.email)) {
+    // Already anonymised. Redo the idempotent steps, so a call that failed half-way (login or
+    // traces left) is finished by the retry instead of being answered "deleted".
+    const again = await selfDeleteAccount(db, self, caller.email || null, { resume: true });
+    if (!again.ok) {
+      console.error('[account/delete] resume failed:', again.error);
+      return NextResponse.json({ error: 'failed to delete', code: 'failed' }, { status: 500 });
+    }
     if (token) invalidateToken(token);
     return NextResponse.json({ deleted: true, alreadyDeleted: true, stravaDeauthorized: null, signedOut: true });
   }

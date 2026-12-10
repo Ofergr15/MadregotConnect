@@ -94,18 +94,21 @@ export function stravaLoginEmail(stravaAthleteId: number | null | undefined): st
 export async function deleteAuthUsersByEmail(db: SupabaseClient, addresses: Array<string | null | undefined>): Promise<{ deleted: number; error?: string }> {
   const emails = new Set(addresses.filter((e): e is string => !!e).map((e) => e.toLowerCase()));
   let deleted = 0;
+  const errors: string[] = [];
   try {
     for (let page = 1; page <= 20 && emails.size; page++) {
-      const { data } = await db.auth.admin.listUsers({ page, perPage: 1000 });
+      const { data, error: listError } = await db.auth.admin.listUsers({ page, perPage: 1000 });
+      if (listError) return { deleted, error: `listUsers: ${listError.message}` };
       const users = data?.users ?? [];
       for (const u of users) {
         if (u.email && emails.has(u.email.toLowerCase())) {
           const r = await db.auth.admin.deleteUser(u.id);
           if (!r.error) { deleted++; emails.delete(u.email.toLowerCase()); }
+          else errors.push(`deleteUser ${u.id}: ${r.error.message}`); // a login left alive is a failure, not a skip
         }
       }
       if (users.length < 1000) break;
     }
   } catch (e) { return { deleted, error: (e as Error).message }; }
-  return { deleted };
+  return errors.length ? { deleted, error: errors.join('; ') } : { deleted };
 }
