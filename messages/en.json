@@ -6974,7 +6974,11 @@
     "errLiveTrack": "{name}'s LiveTrack",
     "runners": "Runners",
     "noRunners": "No runners are sharing in this race.",
-    "stale": "Not updating · {ago}"
+    "stale": "Not updating · {ago}",
+    "pullNow": "Pull now",
+    "pulling": "Pulling…",
+    "pullDone": "Pulled: {polled} sources, {changed} updates",
+    "pullFailed": "Pull failed ({code})"
   },
   "raceOfficial": {
     "staffTitle": "Official result · Valencia Marathon",

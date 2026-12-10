@@ -251,11 +251,13 @@ export async function postFinisherCard(db: Db, eventId: string, athleteId: strin
 }
 
 /** One poller tick for every active race. Called every minute on race day. */
-export async function raceLiveTick(opts: { nowMs?: number; db?: Db; fetcher?: typeof fetch; force?: boolean } = {}): Promise<{ races: number; polled: number; changed: number; pushed: number; errors: string[] }> {
+export async function raceLiveTick(opts: { nowMs?: number; db?: Db; fetcher?: typeof fetch; force?: boolean; eventId?: string } = {}): Promise<{ races: number; polled: number; changed: number; pushed: number; errors: string[] }> {
   const db = opts.db ?? createServerClient();
   const nowMs = opts.nowMs ?? Date.now();
   const out = { races: 0, polled: 0, changed: 0, pushed: 0, errors: [] as string[] };
-  const { data, error } = await db.from('race_live_config').select('*').eq('active', true);
+  // `eventId`: one race only (the staff "pull now", POST /api/admin/race-live/pull). Absent = every active race.
+  const active = db.from('race_live_config').select('*').eq('active', true);
+  const { data, error } = await (opts.eventId ? active.eq('event_id', opts.eventId) : active);
   if (error) { if (!isMissingTable(error)) out.errors.push(error.message); return out; }
   for (const cfg of (data || []) as RaceConfig[]) {
     out.races++;

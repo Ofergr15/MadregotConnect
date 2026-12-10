@@ -78,10 +78,24 @@ the warm instances. With the load guard it also resets the in-memory rate limits
    curl -s -X PUT $APP_URL/api/race-live/$EVENT_ID/config -H "Authorization: Bearer $JWT" \
      -H 'Content-Type: application/json' -d '{"active":true,"pushEnabled":true}'
    ```
-3. **Start the poller by hand** at ~07:45 Valencia: GitHub → Actions → `race-live` → Run
-   workflow (`minutes: 420`). The 06:45 UTC schedule is only a backup, because GitHub schedules lag.
-   Two runs at once are harmless (the milestone ledger claims each push once), but cancel the extra one.
-4. **First poll answers.** In the workflow log, each minute prints the tick result:
+3. **Start the poller.** Two ways (R12); pick ONE:
+   - **Vercel cron (default once the owner OKs it):** Vercel calls `GET /api/cron/race-live` every
+     minute (`vercel.json`). It does nothing — it answers `{"skipped":"flag_off"}` — until the
+     `race_live_vercel_cron` feature has a **club-scope** row turned on (Settings → feature flags,
+     admin only). Even on, it answers `{"skipped":"no_race_window"}` and polls nothing unless an
+     active config is inside `pollFrom`…`pollTo` (or the purge day, `pollTo` + 24 h … + 48 h). Turn
+     the flag on the evening before; nothing to start by hand on the morning. Vercel crons run on
+     **production deployments only**, so the R12 code must be on `production`.
+   - **GitHub Actions (manual fallback):** GitHub → Actions → `race-live` → Run workflow
+     (`minutes: 420`) at ~07:45 Valencia. It has no schedule any more. A failed poll is an
+     `::error::` annotation and fails the run at the end; the loop keeps going.
+   Both at once are harmless (the milestone ledger claims each push once), but stop one.
+   - **Pull now (staff, same flag):** with `race_live_vercel_cron` on, the race-day status screen
+     (`/dashboard/race-day/<eventId>`) shows "למשוך עכשיו": `POST /api/admin/race-live/pull {eventId}`
+     runs one tick for that race at once (forced, not waiting for the timer), staff only, one per
+     event per 15 s. It answers the tick result; a tick that throws or reports errors is a 500 with
+     a `code` (`race_live_tick_failed` / `race_live_tick_errors`) and the errors. Flag off → 404.
+4. **First poll answers.** In the workflow log (or Vercel → Logs, filtered to `/api/cron/race-live`), each minute prints the tick result:
    `{"races":1,"polled":…,"changed":…,"pushed":…,"errors":[]}`. `races:0` means the config is not
    active or the migration is missing. `{"paused":true}` means `cron_paused` is on. `401` means the
    `CRON_SECRET` values don't match **(owner)**.
@@ -122,7 +136,8 @@ the warm instances. With the load guard it also resets the in-memory rate limits
 3. After the last runner: `PUT …/config {"active":false}`. Positions disappear from the board at
    once and phone writes get `409 out-of-window`. The board stays as results. With #218 merged,
    it freezes as results 30 min after `pollTo` anyway.
-4. Cancel the `race-live` workflow run (it would otherwise loop until `minutes` runs out).
+4. Cancel the `race-live` workflow run if one is going (it would otherwise loop until `minutes` runs out).
+   The Vercel cron stops polling by itself once `active` is false or `pollTo` passes.
 5. **Retention:** every position and LiveTrack link is purged 24 h after `pollTo` by the poller's
    own tick. With the poller stopped, that purge runs on the next tick that sees the config. If
    positions must go now, a runner's own `DELETE …/position` (or opting out) deletes their row.
@@ -145,7 +160,7 @@ the warm instances. With the load guard it also resets the in-memory rate limits
 | `status: degraded`, HTTP 200 | a job is late. On race morning, look at **which** check | below |
 | `status: down`, HTTP **503** | all DB reads failed: the board and phone writes will fail too | rollback step 4 |
 | `checks.db.state: down` | Supabase (or the service key) unreachable | Supabase status page. Rollback step 4 |
-| `checks.cron_tick.state: stale` (> 20 min) | the Vercel 5-min tick stopped. Reminders and scheduled pushes are late. **The race poller does not depend on it** (GitHub Actions drives it) | `docs/runbook.md` → "A cron fails". Not a race stopper |
+| `checks.cron_tick.state: stale` (> 20 min) | the Vercel 5-min tick stopped. Reminders and scheduled pushes are late. **The race poller does not depend on it** (its own every-minute Vercel cron, or the GitHub Actions fallback, drives it) | `docs/runbook.md` → "A cron fails". Not a race stopper |
 | `checks.garmin_sync` / `strava_sync: stale` | activity sync is behind. Post-race activities land late. Live tracking is unaffected | not a race stopper |
 
 `/api/health` does **not** tell you whether the race poller is running. For that, read
@@ -175,7 +190,8 @@ provider, cron, error and queue counts. Use it for "are pushes failing" (`errors
    - A bad deploy (it broke after a release): **(owner)** Vercel → Deployments → the previous
      production deployment → *Instant Rollback*. Or move `production` back: run the daily-release
      workflow with an approval of the previous commit. Don't push to `production` by hand on race day.
-5. **The poller is the problem** (a runaway or failing tick, a Garmin `error:refused`): cancel the
+5. **The poller is the problem** (a runaway or failing tick, a Garmin `error:refused`): turn the
+   `race_live_vercel_cron` club row off (the next minute answers `{skipped}`) and/or cancel the
    `race-live` workflow run. Manual entry keeps working without it, and staff typing times is the
    race-day plan anyway. Without the poller there are no LiveTrack positions and no 24 h purge
    until it runs again.
