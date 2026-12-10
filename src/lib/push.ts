@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto';
 import { OUTBOUND_TIMEOUT_MS } from '@/lib/http/timeout';
+import { logRetry, withRetry } from '@/lib/http/retry';
 import { readCutoff, isMissingColumn } from '@/lib/notifications/seen';
 import { isTestAccount } from '@/lib/athletes/test-accounts';
 import * as webpush from 'web-push';   // 4.x is ESM with named exports only (no default)
@@ -10,7 +11,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID, isStaffRole } from '@/lib/constants';
 import { streamUnreadForAthlete, streamUnreadForAthletes } from './stream/unread';
 import { kudosScope, rsvpScope, signActionToken } from '@/lib/auth/action-token';
-import { CLUB_ACCOUNT_ROLE, defaultsFor, isClubAccount, isKindMuted, isLedgerRow, type Category } from '@/lib/notifications/prefs';
+import { CLUB_ACCOUNT_ROLE, isKindMuted, isLedgerRow, isPushCategoryMuted, type PushCategory } from '@/lib/notifications/prefs';
 import {
   DEFAULT_NOTIFICATION_LOCALE,
   localeFromPrefs,
@@ -82,7 +83,9 @@ function ensureConfigured(): boolean {
 // keep a hand-written copy of the seven names, which is one edit away from a
 // category that the send path silently ignores because it isn't in the local
 // list. There is now exactly one place to add one.
-export type NotificationCategory = Category;
+// `group_chat` (S2, flag group_chat_notif_kind) is a push category without being in CATEGORIES —
+// see prefs.ts GROUP_CHAT_CATEGORY for why.
+export type NotificationCategory = PushCategory;
 
 export interface PushPayload {
   title: string;
@@ -175,11 +178,10 @@ export function computeMutedAthleteIds(
   category: NotificationCategory,
 ): Set<string> {
   const muted = new Set<string>();
+  // One rule with the badge and the inbox (prefs.ts isPushCategoryMuted): club account, explicit
+  // false, else the reader's baseline — and `group_chat` inherits `teammates` while unset.
   for (const a of athleteRows) {
-    if (isClubAccount(a.role) && category !== 'management') { muted.add(a.id); continue; }
-    const saved = a.notification_prefs?.[category];
-    if (saved === false) { muted.add(a.id); continue; }
-    if (saved === undefined && defaultsFor(isStaffRole(a.role))[category] === false) muted.add(a.id);
+    if (isPushCategoryMuted(category, a.notification_prefs, isStaffRole(a.role), a.role)) muted.add(a.id);
   }
   return muted;
 }
@@ -692,11 +694,13 @@ export async function sendPushDetailed(
         return;
       }
       try {
-        await webpush.sendNotification(
+        // Retried only when the push service certainly didn't take it (refused, 429, 503) —
+        // a timeout may already be on the phone (lib/http/retry.ts).
+        await withRetry('webpush', () => webpush.sendNotification(
           { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
           body,
           { timeout: OUTBOUND_TIMEOUT_MS.webpush },
-        );
+        ), { idempotent: false, onRetry: logRetry });
         sent++;
         byAthlete[s.athlete_id] = (byAthlete[s.athlete_id] || 0) + 1;
         note([s], true, null);
