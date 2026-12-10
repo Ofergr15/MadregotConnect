@@ -8,7 +8,7 @@ const EVENT = 'ev-1';
 const tables = (withStart: boolean) => ({
   race_live_config: ['event_id', 'source', 'active', 'last_polled_at', 'poll_from', 'poll_to', ...(withStart ? ['race_start_at'] : [])],
   race_entries: ['event_id', 'athlete_id', 'bib', 'live_opt_out', 'goal_sec', 'livetrack_url', 'livetrack_state'],
-  race_splits: ['event_id', 'athlete_id', 'point', 'elapsed_sec', 'source'],
+  race_splits: ['event_id', 'athlete_id', 'point', 'elapsed_sec', 'source', 'recorded_at'],
   race_positions: ['event_id', 'athlete_id', 'lat', 'lon', 'distance_m', 'elapsed_sec', 'at'],
   race_map_viewers: ['event_id', 'athlete_id'],
   athletes: ['id', 'name', 'avatar_url'],

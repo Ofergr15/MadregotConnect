@@ -24,7 +24,10 @@ vi.mock('@/lib/supabase/server', () => ({
     },
   }),
 }));
-vi.mock('@/lib/packs/thread-server', () => ({ packThreadMembers: async () => h.members }));
+vi.mock('@/lib/packs/thread-server', async (orig) => {
+  const real = await orig<typeof import('@/lib/packs/thread-server')>();
+  return { ...real, packThreadMembers: async () => (h.members ? { ids: h.members, complete: true } : null) };
+});
 vi.mock('@/lib/push', () => ({ notifyAthlete: vi.fn(async () => undefined) }));
 vi.mock('@/lib/stream/server', () => ({
   CHANNEL_TYPE: 'messaging',
@@ -73,7 +76,7 @@ describe('group chat membership', () => {
 
   it('removes members who changed group, left the pack or were removed as coach', async () => {
     h.current = ['a', 'b', 'moved', 'removed-coach'];
-    const r = await ensureGroupChannel(h.stream as never, {} as never, 'g1', ['a', 'b'], 'a');
+    const r = await ensureGroupChannel(h.stream as never, {} as never, 'g1', { ids: ['a', 'b'], complete: true }, 'a');
     expect(h.channel.addMembers).toHaveBeenCalledWith(['a', 'b']);
     expect(h.channel.removeMembers).toHaveBeenCalledWith(['moved', 'removed-coach']);
     expect(r.removed).toEqual(['moved', 'removed-coach']);
@@ -81,7 +84,7 @@ describe('group chat membership', () => {
 
   it('removes nobody when the channel already matches', async () => {
     h.current = ['a', 'b'];
-    await ensureGroupChannel(h.stream as never, {} as never, 'g1', ['a', 'b'], 'a');
+    await ensureGroupChannel(h.stream as never, {} as never, 'g1', { ids: ['a', 'b'], complete: true }, 'a');
     expect(h.channel.removeMembers).not.toHaveBeenCalled();
   });
 });
