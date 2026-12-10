@@ -72,6 +72,7 @@ const NATIVE_KEYS = [
   "native_coach_card_actions",
   "native_composer_story_place",
   "native_core_perks",
+  "native_crash_reports",
   "native_entry_queue_search",
   "native_feed_comment_preview",
   "native_feed_composer",

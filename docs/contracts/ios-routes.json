@@ -1269,6 +1269,14 @@
           "updateUrl": { "type": "string" }
         }
       }
+    },
+    "client-diagnostics.post": {
+      "method": "POST", "path": "/api/client-diagnostics",
+      "note": "r17 native crash reports (MetricKit diagnostics). Member session; 404 while native_crash_reports is off for the caller; 413 over 32 KB; 429 over 20/h per athlete; 400 bad-shape / unsupported-kind / no-diagnostics. Body { v: 1, kind: 'diagnostic', app, build, os, device, day, diagnostics[≤5] }.",
+      "response": {
+        "type": "object", "required": ["accepted"],
+        "properties": { "accepted": { "type": "number" } }
+      }
     }
   }
 }

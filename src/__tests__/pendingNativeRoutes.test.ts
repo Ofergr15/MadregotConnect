@@ -126,7 +126,6 @@ const UNRESOLVED: readonly string[] = [
   'api/admin/users/:param/screens',
   'api/auth/email-link/redeem',
   'api/chat',
-  'api/client-diagnostics',
   'api/client-metrics',
   'api/coach/quiet',
   'api/group-chat/photos',
