@@ -20,6 +20,7 @@ import { FEATURES } from '@/lib/features/flags';
  * 05.12: + native_week_recap / _challenges_hub / _race_hub / _shoes / _staff_athlete / _attendance_day /
  *        _scheduled_composer (native O5-O11; O12 uses the existing native_store).
  * 05.12: + native_annual_story / _feed_delete_own_post / _run_plan_match (native P5b / P5a / P5c).
+ * 10.12: + native_inbox_kudos / native_mgmt_waiting (native round 16; were missing from FEATURES).
  * 05.12: + native_club_podium (native r16 key, the K9 medal podium; was missing from FEATURES).
  */
 const NATIVE_KEYS = [
@@ -211,7 +212,9 @@ const NATIVE_KEYS = [
   "u21_entry",
   "valencia_v3",
   "week_summary",
-  "wellness_strip"
+  "wellness_strip",
+  "native_inbox_kudos",
+  "native_mgmt_waiting",
 ] as const;
 
 
