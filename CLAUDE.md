@@ -698,6 +698,14 @@ Recorded exposure changes, **2026-12-03** (owner approved both):
   "you're in" push can never reach an iPhone. They act only on the caller's own device
   and watch; `/api/device/activities`, `/pending-workouts` and `/deliveries` stay gated.
 
+Recorded exposure change, **2026-12-10** (owner approved Sentry): error events, stack
+traces, performance traces and logs now go to **Sentry EU** (ingest.de). PII is scrubbed
+before send in `scrubEvent` (`src/lib/sentry/options.ts`): emails anywhere, name/email/
+token-like keys, auth headers, cookies and client IP headers; auth route bodies
+(`/api/auth`, admin login, Garmin auth, connect, join, account) are never sent. Only the
+user id may travel. If you add a route that takes a password, token or other secret in
+its body, add it to `AUTH_PATH` there.
+
 ## The AI parser — the accuracy-critical path
 
 `src/lib/ai/parser.ts` + `prompt.ts`. Two tiers:
@@ -746,6 +754,18 @@ matters: `ConvertOptions.paceTarget`.
   the runner drifts off pace.
 
 Set per-athlete from `is_academy` in `POST /api/garmin/push-workouts`.
+
+## Monitoring
+
+**Sentry** (org `madregot`, project `madregot-web`, EU region) handles errors and
+performance for web and server; **PostHog** handles usage. Init is in
+`src/instrumentation-client.ts`, `sentry.server.config.ts`, `sentry.edge.config.ts`
+and `src/instrumentation.ts`; shared options and PII scrubbing in
+`src/lib/sentry/options.ts`. Traces 10% in production, 100% elsewhere; logs on;
+Session Replay off; `sendDefaultPii: false`. Every `/api/cron/*` route is wrapped in
+`monitorCron()` (`src/lib/sentry/cron.ts`), whose schedule comes from `vercel.json`.
+A new cron route should be wrapped too. Source maps upload in the build only when
+`SENTRY_AUTH_TOKEN` is set (Vercel Preview + Production).
 
 ## Scheduled work
 
