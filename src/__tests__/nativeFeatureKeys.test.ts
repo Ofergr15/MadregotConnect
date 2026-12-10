@@ -178,6 +178,7 @@ const NATIVE_KEYS = [
   "native_surveys",
   "native_team_volume_profile",
   "native_teammate_week_plan",
+  "native_update_gate",
   "native_waiting_close",
   "native_waiting_reports",
   "native_watch_alerts_tip",

@@ -1258,13 +1258,14 @@
     },
     "config.get": {
       "method": "GET", "path": "/api/config",
-      "note": "Public. n0112: minAppVersion (dotted digits) blocks older builds with the update screen; updateUrl is an https App Store / TestFlight link. Both optional; the app never blocks when this can't be read.",
+      "note": "Public. The native update gate: minAppVersion (dotted digits) blocks older builds with the update screen, softAppVersion shows a dismissible banner, updateUrl is an https App Store / TestFlight link. r17: from the app_settings row native_min_version (no redeploy), field by field over the env (NATIVE_MIN_APP_VERSION). All optional; the app never blocks when this can't be read. updateUrl is validated by lib/public-config safeUpdateUrl (n0112).",
       "response": {
         "type": "object", "required": ["supabaseUrl", "supabaseAnonKey"],
         "properties": {
           "supabaseUrl": { "type": "string" },
           "supabaseAnonKey": { "type": "string" },
           "minAppVersion": { "type": "string" },
+          "softAppVersion": { "type": "string" },
           "updateUrl": { "type": "string" }
         }
       }

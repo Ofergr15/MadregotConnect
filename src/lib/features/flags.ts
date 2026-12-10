@@ -54,6 +54,10 @@ export const FEATURES = {
   u21_entry: { label: 'הרשמה ל-U21 (מאמן אישי)', defaultEnabled: false },
   /** b23 GW1: the redesigned signed-out gateway in the native app (Ofer approved v4.1, 24.11). Public: read signed out. */
   gateway_v4: { label: 'מסך כניסה חדש (v4)', defaultEnabled: false },
+  /** r17: the native "יש גרסה חדשה" gate — blocking screen below minAppVersion, dismissible banner below softAppVersion
+   *  (GET /api/config, app_settings `native_min_version` editable via PUT /api/admin/native-min-version, env fallback).
+   *  Public: read signed out (the gate sits over the sign-in screen too). Off = the app never shows either. */
+  native_update_gate: { label: 'מסך "יש גרסה חדשה" (אפליקציה)', defaultEnabled: false },
   /** Sign in with Apple on the native sign-in screen + POST /api/auth/apple (App Store 4.8, next to Strava sign-in).
    *  Public: read signed out. Off → the button is hidden and the route answers 404. Needs APPLE_BUNDLE_ID. */
   apple_signin: { label: 'כניסה עם Apple (אפליקציה)', defaultEnabled: false },
@@ -524,7 +528,7 @@ export function isFeatureKey(v: unknown): v is FeatureKey {
  * on the signed-out gateway, where there is no caller to resolve. Only a club-wide switch is ever
  * disclosed — never a per-athlete/squad/role row.
  */
-export const PUBLIC_FEATURE_KEYS: readonly FeatureKey[] = ['academy_register', 'u21_entry', 'native_onboarding_setup', 'gateway_v4', 'apple_signin', 'native_apple_signin'];
+export const PUBLIC_FEATURE_KEYS: readonly FeatureKey[] = ['academy_register', 'u21_entry', 'native_onboarding_setup', 'gateway_v4', 'apple_signin', 'native_apple_signin', 'native_update_gate'];
 
 /** The club-wide answer alone: only a `club` row counts; no row = the default (off). */
 export function resolveClubScope(feature: FeatureKey, rows: EnablementRow[]): boolean {

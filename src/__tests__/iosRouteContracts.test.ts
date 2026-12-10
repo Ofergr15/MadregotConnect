@@ -24,7 +24,7 @@ const BASELINE: ContractFile = JSON.parse(readFileSync(join(process.cwd(), 'docs
 
 describe('iOS contract file', () => {
   it('covers exactly 53 routes', () => {
-    // main (34) + 16 PWA-gap routes (n0112-pwa-gaps) + device.revoke (d0112) + 2 n0112 App Review routes (account.delete, config.get).
+    // main (34) + 16 PWA-gap routes (n0112-pwa-gaps) + device.revoke (d0112) + 2 n0112 App Review routes (account.delete, config.get; softAppVersion added by #468).
     expect(Object.keys(IOS_CONTRACT.routes)).toHaveLength(53);
   });
 
