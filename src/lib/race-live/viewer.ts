@@ -49,7 +49,7 @@ export function viewerLine(r: ViewerRunnerInput, nowMs: number, opts: { frozen?:
   const pos = opts.frozen ? null : r.position;
   if (pos && isGpsFinish(pos.distanceM)) {
     const clock = pos.elapsedSec != null ? ` · ${formatClock(pos.elapsedSec)}` : '';
-    return { kind: 'gps_finished', text: `סיים/ה לפי GPS${clock} (ממתין לזמן רשמי)`, stale: false };
+    return { kind: 'gps_finished', text: `סיום לפי GPS${clock} (בהמתנה לזמן רשמי)`, stale: false };
   }
   const at = pos ? Date.parse(pos.at) : NaN;
   if (pos && Number.isFinite(at) && Number.isFinite(pos.distanceM) && pos.distanceM >= 0) {

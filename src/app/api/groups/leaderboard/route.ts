@@ -2,8 +2,11 @@ import { NextResponse } from 'next/server';
 import { unstable_cache } from 'next/cache';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
-import { requireMember } from '@/lib/auth/self-or-staff';
+import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { pendingAthleteIds } from '@/lib/auth/pending-athletes';
+import { isTestCaller } from '@/lib/athletes/test-caller-scope';
 import { testAccountIds } from '@/lib/athletes/test-accounts';
+import { leaderboardOptOutIds } from '@/lib/records/opt-out';
 import { rethrowIfDynamicBailout } from '@/lib/dynamic-bailout';
 import { getActivityWeekStart, activityWeekStart, computeWeekStreak, israelDateAnchor } from '@/lib/utils';
 import { fetchAllRowsParallel } from '@/lib/supabase/paginate';
@@ -71,6 +74,10 @@ async function computeLeaderboard() {
   // weekly km here is the same figure the athlete's watch reports.
   const weekStart = getActivityWeekStart(now);
 
+  // The test-account ids don't depend on the roster: asked beside it (task 309).
+  const testRead = testAccountIds(supabase);
+  testRead.catch(() => {});
+  const pendingRead = pendingAthleteIds(supabase);
   const { data: athletesRaw, error: athError } = await supabase
     .from('athletes')
     .select('id, name, group_id, gender, status')
@@ -80,8 +87,10 @@ async function computeLeaderboard() {
   if (athError) throw athError;
   // Test accounts (migration 201) never enter the club ranking. This is computed
   // once and cached for every viewer, so they are dropped for staff too.
-  const testIds = await testAccountIds(supabase);
-  const athletes = (athletesRaw || []).filter(a => !testIds.has(a.id));
+  const testIds = await testRead;
+  // Unapproved runners (#77) aren't on the club board either — cached for every viewer, so for nobody.
+  const pending = await pendingRead;
+  const athletes = (athletesRaw || []).filter(a => !testIds.has(a.id) && !pending.has(a.id));
 
   const athleteIds = (athletes || []).map(a => a.id);
 
@@ -188,28 +197,37 @@ async function computeLeaderboard() {
     };
   });
 
-  // Three ranked views of the same entries, one per metric, so the UI can
-  // switch tabs instantly without a refetch.
-  const leaderboard = entries
+  // Opted out of the boards (migration 195; round 8, task 213): off every named club
+  // ranking below. They still count in their pack's breakdown (groupLeaderboards),
+  // which the pack card sums and matches by member id — see the owner question in #213.
+  const optedOut = await leaderboardOptOutIds(supabase, athleteIds);
+  const ranked = entries.filter(a => !optedOut.has(a.id));
+  const byDistance = entries
     .filter(a => a.distanceKm > 0)
     .sort((a, b) => b.distanceKm - a.distanceKm);
-  const leaderboardByStreak = entries
+
+  // Three ranked views of the same entries, one per metric, so the UI can
+  // switch tabs instantly without a refetch.
+  const leaderboard = ranked
+    .filter(a => a.distanceKm > 0)
+    .sort((a, b) => b.distanceKm - a.distanceKm);
+  const leaderboardByStreak = ranked
     .filter(a => a.weekStreak > 0)
     .sort((a, b) => b.weekStreak - a.weekStreak || b.distanceKm - a.distanceKm);
-  const leaderboardByRuns = entries
+  const leaderboardByRuns = ranked
     .filter(a => a.runs > 0)
     .sort((a, b) => b.runs - a.runs || b.distanceKm - a.distanceKm);
-  const leaderboardMonthly = entries
+  const leaderboardMonthly = ranked
     .filter(a => a.monthlyKm > 0)
     .sort((a, b) => b.monthlyKm - a.monthlyKm);
-  const leaderboardByEvents = entries
+  const leaderboardByEvents = ranked
     .filter(a => a.eventCount > 0)
     .sort((a, b) => b.eventCount - a.eventCount || b.distanceKm - a.distanceKm);
 
   // Group breakdown stays distance-based (squad-total km card on the Groups
   // page) — the metric tabs only apply to the flat "Overall" ranking.
   const groupLeaderboards: Record<string, LeaderboardEntry[]> = {};
-  for (const entry of leaderboard) {
+  for (const entry of byDistance) {
     if (entry.groupId) {
       if (!groupLeaderboards[entry.groupId]) {
         groupLeaderboards[entry.groupId] = [];
@@ -241,10 +259,18 @@ export async function GET(request: Request) {
     // the whole active roster by name with each person's weekly distance, run
     // count, streak and monthly volume — a training log for ~20 named people,
     // which was readable by anyone who knew the URL.
-    const denied = await requireMember(request);
+    const { denied, caller } = await resolveVerifiedCaller(request);
     if (denied) return denied;
 
-    return NextResponse.json(await cachedLeaderboard());
+    const [board, testCaller] = await Promise.all([cachedLeaderboard(), isTestCaller(createServerClient({ revalidateSeconds: 60 }), caller)]);
+    // App Review (01.12): the cached board is real members only (test accounts are taken out
+    // before the cache), so a test-account caller gets every ranking empty — never a real name.
+    if (testCaller) {
+      return NextResponse.json({
+        ...board, leaderboard: [], leaderboardByStreak: [], leaderboardByRuns: [], leaderboardMonthly: [], leaderboardByEvents: [], groupLeaderboards: {},
+      });
+    }
+    return NextResponse.json(board);
   } catch (error: any) {
     rethrowIfDynamicBailout(error);
     console.error('Leaderboard error:', error);

@@ -25,6 +25,7 @@ vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client })
 const { POST, DELETE } = await import('@/app/api/race-live/[eventId]/position/route');
 const { GET: BOARD } = await import('@/app/api/race-live/[eventId]/route');
 const { liveBoard } = await import('@/lib/race-live/server');
+const { resetSpectatorCache } = await import('@/lib/race-live/spectator');
 
 const START = Date.parse('2026-12-06T07:15:00Z');
 const as = (athleteId: string | null, denied: Response | null = null) =>
@@ -59,6 +60,7 @@ function seed(window: { from: string; to: string } = { from: '2026-12-06T06:45:0
 
 beforeEach(() => {
   seed();
+  resetSpectatorCache(); // the board's shared 5 s snapshot (task 218) is per process
   vi.useFakeTimers();
   vi.setSystemTime(START);
   as(RUNNER);
@@ -152,7 +154,11 @@ describe('who reads a position, and when', () => {
 
   it('a member without race_live gets no board at all', async () => {
     as(OUTSIDER);
-    expect(await (await BOARD(new Request('http://x') as any, ctx)).json()).toEqual({ enabled: false });
+    // Owner 01.12: only the gun (startAt, the organiser's published start) rides along so the app's countdown is
+    // right for everyone; no runners, no positions, nothing else.
+    const body = await (await BOARD(new Request('http://x') as any, ctx)).json();
+    expect(body.enabled).toBe(false);
+    expect(Object.keys(body).sort()).toEqual(['enabled', 'startAt']);
   });
 
   it('no session → the gate refuses, nothing is public', async () => {

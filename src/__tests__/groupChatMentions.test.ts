@@ -25,7 +25,7 @@ vi.mock('@/lib/supabase/server', () => ({
     },
   }),
 }));
-vi.mock('@/lib/packs/thread-server', () => ({ packThreadMembers: async () => h.members }));
+vi.mock('@/lib/packs/thread-server', () => ({ packThreadMembers: async () => (h.members ? { ids: h.members, complete: true } : null) }));
 vi.mock('@/lib/push', () => ({ notifyAthlete: vi.fn(async () => undefined) }));
 vi.mock('@/lib/stream/server', () => ({
   CHANNEL_TYPE: 'messaging',
