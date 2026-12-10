@@ -1,6 +1,6 @@
 # API route auth inventory
 
-Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-03 (508 routes). Pinned by
+Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-03 (510 routes). Pinned by
 `src/__tests__/routeAuthInventory.test.ts`: a new route must either gate on a verified
 session (or CRON_SECRET / a device token / a signed URL) or be added to the public allowlist
 there with a reason — so this file and the code cannot silently drift apart. The test reads the
@@ -167,6 +167,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/academy/workout` | GET | resolveVerifiedCaller | verified |
 | `/api/academy/workouts` | DELETE,GET,POST | requireSession, requireStaff | verified |
 | `/api/academy/zones` | GET,PUT | requireTraineeAccess | verified |
+| `/api/account/delete` | POST | resolveVerifiedCaller, isFeatureEnabled, notifyStaff | verified |
 | `/api/account/delete-request` | DELETE,GET,POST | notifyStaff, resolveVerifiedCaller | verified |
 | `/api/activities` | GET | requireCallerForAthlete | verified |
 | `/api/activities/[id]/kudos` | DELETE,GET,POST | notifyFeedInteraction, resolveVerifiedCaller | verified |
@@ -220,6 +221,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/admin/mobile-tab-permissions` | GET,PUT | requireSession, requireStaff | verified |
 | `/api/admin/move` | GET,POST | gate, requireSession, sendPushDetailed | verified |
 | `/api/admin/move/checks` | POST | requireSession | verified |
+| `/api/admin/native-min-version` | GET,PUT | resolveVerifiedCaller | verified |
 | `/api/admin/needs-you` | GET | requireStaffCaller | verified |
 | `/api/admin/notifications` | GET,PUT | resolveVerifiedCaller | verified |
 | `/api/admin/notifications/image` | POST | requireApprover | verified |
