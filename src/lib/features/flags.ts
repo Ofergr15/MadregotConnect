@@ -518,6 +518,22 @@ export const FEATURES = {
    *  (POST /api/account/delete — anonymise + sign-out + tokens revoked). Off = 404 there and the app
    *  keeps the request-to-admin flow (POST /api/account/delete-request). MUST be on for App Review. */
   native_account_delete: { label: 'מחיקת חשבון מיידית (אפליקציה)', defaultEnabled: false },
+  /** 10.12 native batch (second computer, T28–T42 + T8). All app-only, default off until walked + shot. */
+  native_tabbar_round2: { label: 'סרגל לשוניות: מרווחים ופס אטום (אפליקציה)', defaultEnabled: false },
+  native_run_detail_v3: { label: 'פירוט ריצה v3 (אפליקציה)', defaultEnabled: false },
+  native_pending_email_step: { label: 'הרשמה: מייל וקבוצת קצב לפני ההמתנה (אפליקציה)', defaultEnabled: false },
+  native_manual_run: { label: 'רישום אימון ידני (אפליקציה)', defaultEnabled: false },
+  native_search_start: { label: 'חיפוש: מסך פתיחה (אפליקציה)', defaultEnabled: false },
+  native_inbox_waiting: { label: 'תיבה: מחכה לתשובה שלך (אפליקציה)', defaultEnabled: false },
+  native_run_chat_attachments: { label: 'צ׳אט ריצה: כרטיסי אימון, ריצה ותמונה (אפליקציה)', defaultEnabled: false },
+  native_run_chat_plan_edit: { label: 'צ׳אט ריצה: עריכת אימון עם הנחיה (אפליקציה)', defaultEnabled: false },
+  native_mgmt_watch_changes: { label: 'ניהול: שינויים מאז השליחה לשעון (אפליקציה)', defaultEnabled: false },
+  native_mgmt_match_review: { label: 'ניהול: בדיקת התאמת ריצה לאימון (אפליקציה)', defaultEnabled: false },
+  native_pack_home: { label: 'דף הדבוקה (אפליקציה)', defaultEnabled: false },
+  native_mgmt_clipboards: { label: 'ניהול: לוחות אימון לדבוקות (אפליקציה)', defaultEnabled: false },
+  native_rt_strip_hide: { label: 'ריצות משותפות: הסתרה מהפס (אפליקציה)', defaultEnabled: false },
+  native_settings_map_prefs: { label: 'הגדרות: צבע מפה לפי קצב (אפליקציה)', defaultEnabled: false },
+  race_results_v2: { label: 'תוצאות מרוץ v2 (אפליקציה)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;
@@ -532,7 +548,7 @@ export function isFeatureKey(v: unknown): v is FeatureKey {
  * on the signed-out gateway, where there is no caller to resolve. Only a club-wide switch is ever
  * disclosed — never a per-athlete/squad/role row.
  */
-export const PUBLIC_FEATURE_KEYS: readonly FeatureKey[] = ['academy_register', 'u21_entry', 'native_onboarding_setup', 'gateway_v4', 'apple_signin', 'native_apple_signin', 'native_update_gate'];
+export const PUBLIC_FEATURE_KEYS: readonly FeatureKey[] = ['academy_register', 'u21_entry', 'native_onboarding_setup', 'gateway_v4', 'apple_signin', 'native_apple_signin', 'native_update_gate', 'native_pending_email_step'];
 
 /** The club-wide answer alone: only a `club` row counts; no row = the default (off). */
 export function resolveClubScope(feature: FeatureKey, rows: EnablementRow[]): boolean {
