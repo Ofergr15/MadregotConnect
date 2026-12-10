@@ -244,10 +244,19 @@ export const FEATURES = {
   native_mentions: { label: 'תיוג חברים עם @ (אפליקציה)', defaultEnabled: false },
   native_chat_mute: { label: 'השתקת צ׳אט קבוצה (אפליקציה)', defaultEnabled: false },
   native_chat_photos: { label: 'שליחת תמונות בצ׳אט קבוצה (אפליקציה)', defaultEnabled: false },
+  /** S2: group-chat pushes (kinds group_chat_message / group_chat_mention) get their own notification switch,
+   *  `group_chat`, instead of sharing `teammates` with likes and comments; the inbox gives them their own icon and
+   *  honours that switch. Unset `group_chat` inherits the member's `teammates`, so nothing changes at the flip.
+   *  Club scope only (lib/group-chat/notif-kind.ts). Off = the pushes, the prefs API and the inbox exactly as before. */
+  group_chat_notif_kind: { label: 'צ׳אט קבוצה: ערוץ התראות נפרד', defaultEnabled: false },
   /** Native redesigned share sheet (swipeable card, "what's on the card" switches). */
   native_share_v2: { label: 'שיתוף ריצה — עיצוב חדש (אפליקציה)', defaultEnabled: false },
   /** Native: staff pin / unpin a club post on the feed after publishing (PATCH /api/feed/items/[id]/pin, #429). */
   native_staff_pin: { label: 'הצמדת פוסט בפיד לצוות (אפליקציה)', defaultEnabled: false },
+  /** Native: kudos toggle on a teammate's run row in the inbox (POST / DELETE /api/activities/[id]/kudos). */
+  native_inbox_kudos: { label: 'תיבת התראות: מחיאת כפיים מהשורה (אפליקציה)', defaultEnabled: false },
+  /** Native: management "מחכה לך" list — approve / reply / publish from the row (existing staff routes). */
+  native_mgmt_waiting: { label: 'ניהול: רשימת ״מחכה לך״ (אפליקציה)', defaultEnabled: false },
   /** Native store order management for staff (PATCH /api/admin/store/orders/:id). */
   native_store_orders: { label: 'ניהול הזמנות החנות (אפליקציה)', defaultEnabled: false },
   /** Native MetricKit crash/hang/launch summaries → POST /api/client-metrics, linked to the member. */
@@ -472,6 +481,8 @@ export const FEATURES = {
    *  event (GET api/events/:id, api/race-live/:id); an upcoming race opens it instead of the event page. Off = the event
    *  page as before; the Valencia tab is untouched either way. */
   native_race_hub: { label: 'מרכז מרוץ לכל מרוץ (אפליקציה)', defaultEnabled: false },
+  /** Native: dark mode across the whole app (R13, one cross-screen project). */
+  native_dark_mode: { label: 'מצב כהה (אפליקציה)', defaultEnabled: false },
   /** 05.12 (native, O8): shoes on my profile, as the PWA's ShoeManager — pairs in use with their km, tap to make one
    *  active, retired ones collapsed (GET / PATCH api/shoes). Off = no shoes card. */
   native_shoes: { label: 'נעליים בפרופיל (אפליקציה)', defaultEnabled: false },
@@ -499,6 +510,10 @@ export const FEATURES = {
    *  competition ranking 1·1·3) and, on the club week board + records table, profile photos, step heights scaled from
    *  the results and the group-colour ring. Off = the table's first three, initials, fixed steps. */
   native_club_podium: { label: 'מועדון: פודיום המדליות (אפליקציה)', defaultEnabled: false },
+  /** n0112 App Review 5.1.1(v): Settings → "מחיקת חשבון" deletes the member's own account at once
+   *  (POST /api/account/delete — anonymise + sign-out + tokens revoked). Off = 404 there and the app
+   *  keeps the request-to-admin flow (POST /api/account/delete-request). MUST be on for App Review. */
+  native_account_delete: { label: 'מחיקת חשבון מיידית (אפליקציה)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;

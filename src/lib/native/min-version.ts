@@ -1,4 +1,5 @@
 import { createServerClient } from '@/lib/supabase/server';
+import { safeUpdateUrl } from '@/lib/public-config';
 
 // ═════════════════════════════════════════════════════════════════════════════
 // The native app's "update available" gate, editable WITHOUT a redeploy (r17, owner 01.12).
@@ -9,7 +10,7 @@ import { createServerClient } from '@/lib/supabase/server';
 //   soft       below it (but not below min) a dismissible "יש גרסה חדשה" banner
 //   updateUrl  the button's link — https on Apple's own hosts only
 // Every field is optional. GET /api/config reads it and the row wins over the env
-// (NATIVE_MIN_APP_VERSION, and NATIVE_UPDATE_URL once #454 lands); no row = the env as before.
+// (NATIVE_MIN_APP_VERSION, NATIVE_UPDATE_URL — lib/public-config.ts); no row = the env as before.
 //
 // Fails OPEN: no row, junk JSON, a junk version or a DB error all mean "no row" — a typo
 // here must never lock every phone out (the app also refuses to block on junk).
@@ -26,7 +27,6 @@ export interface NativeVersionGate {
 
 /** "2.41.300" style only: 1–4 dot-separated groups of 1–4 digits. */
 const VERSION = /^\d{1,4}(\.\d{1,4}){0,3}$/;
-const UPDATE_HOSTS = ['apps.apple.com', 'testflight.apple.com', 'itunes.apple.com'];
 const MAX_VALUE_CHARS = 1_024;
 
 export function safeVersion(raw: unknown): string | null {
@@ -35,19 +35,10 @@ export function safeVersion(raw: unknown): string | null {
   return VERSION.test(v) ? v : null;
 }
 
-/** https on Apple's App Store / TestFlight hosts, no credentials, no port. Anything else → null. */
+/** https on Apple's App Store / TestFlight hosts — the one validator lives in lib/public-config (#454). */
 export function safeAppleUpdateUrl(raw: unknown): string | null {
-  if (typeof raw !== 'string') return null;
-  const v = raw.trim();
-  if (!v || v.length > 512) return null;
-  try {
-    const u = new URL(v);
-    if (u.protocol !== 'https:' || u.username || u.password || u.port) return null;
-    if (!UPDATE_HOSTS.includes(u.hostname.toLowerCase())) return null;
-    return u.toString();
-  } catch {
-    return null;
-  }
+  if (typeof raw !== 'string' || raw.length > 512) return null;
+  return safeUpdateUrl(raw);
 }
 
 /** The stored text → the validated gate; null when nothing usable is in it. */

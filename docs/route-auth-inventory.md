@@ -167,6 +167,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/academy/workout` | GET | resolveVerifiedCaller | verified |
 | `/api/academy/workouts` | DELETE,GET,POST | requireSession, requireStaff | verified |
 | `/api/academy/zones` | GET,PUT | requireTraineeAccess | verified |
+| `/api/account/delete` | POST | resolveVerifiedCaller, isFeatureEnabled, notifyStaff | verified |
 | `/api/account/delete-request` | DELETE,GET,POST | notifyStaff, resolveVerifiedCaller | verified |
 | `/api/activities` | GET | requireCallerForAthlete | verified |
 | `/api/activities/[id]/kudos` | DELETE,GET,POST | notifyFeedInteraction, resolveVerifiedCaller | verified |
