@@ -8,6 +8,7 @@
  * Open an album with /api/photos/albums/photos?key=<key>.
  */
 import { NextResponse } from 'next/server';
+import { errorBody } from '@/lib/api-error';
 import { requireMember } from '@/lib/auth/self-or-staff';
 import { createServerClient } from '@/lib/supabase/server';
 import { THUMB, listPhotoFolders, signedImageUrl } from '@/lib/photos/drive-browse';
@@ -26,7 +27,7 @@ export async function GET(request: Request) {
   if (denied) return denied;
   const { searchParams } = new URL(request.url);
   const by = searchParams.get('by') || 'week';
-  if (by !== 'week' && by !== 'event') return NextResponse.json({ error: 'by must be week or event' }, { status: 400 });
+  if (by !== 'week' && by !== 'event') return NextResponse.json(errorBody(400, 'by must be week or event'), { status: 400 });
   const limit = clampLimit(searchParams.get('limit'), ALBUMS_PAGE_DEFAULT, ALBUMS_PAGE_MAX);
   try {
     const folders = await listPhotoFolders();
@@ -62,6 +63,6 @@ export async function GET(request: Request) {
     }, { headers: PRIVATE });
   } catch (error) {
     console.error('photos albums failed:', error);
-    return NextResponse.json({ error: 'Failed to load albums' }, { status: 500 });
+    return NextResponse.json(errorBody(500, 'Failed to load albums'), { status: 500 });
   }
 }

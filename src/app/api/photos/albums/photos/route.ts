@@ -7,6 +7,7 @@
  * → { album: { key, kind, title, from, to, count }, photos: [{ id, folderId, w, h, t, thumb, full, blur }], nextOffset }
  */
 import { NextResponse } from 'next/server';
+import { errorBody } from '@/lib/api-error';
 import { requireMember } from '@/lib/auth/self-or-staff';
 import { createServerClient } from '@/lib/supabase/server';
 import { FULL, THUMB, listFolderPhotos, listPhotoFolders, signedImageUrl } from '@/lib/photos/drive-browse';
@@ -27,11 +28,11 @@ export async function GET(request: Request) {
   if (denied) return denied;
   const { searchParams } = new URL(request.url);
   const key = parseAlbumKey(searchParams.get('key'));
-  if (!key) return NextResponse.json({ error: 'invalid album key' }, { status: 400 });
+  if (!key) return NextResponse.json(errorBody(400, 'invalid album key'), { status: 400 });
   const limit = clampLimit(searchParams.get('limit'), ALBUM_PHOTOS_PAGE_DEFAULT, ALBUM_PHOTOS_PAGE_MAX);
   try {
     const folders = await listPhotoFolders();
-    if (!folders) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+    if (!folders) return NextResponse.json(errorBody(404, 'Not found'), { status: 404 });
 
     let album;
     if (key.kind === 'week') {
@@ -41,7 +42,7 @@ export async function GET(request: Request) {
       if (error && !/invalid input syntax/i.test(error.message)) throw new Error(error.message);
       album = data ? eventAlbums(folders, [data as ClubEvent])[0] : undefined;
     }
-    if (!album) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+    if (!album) return NextResponse.json(errorBody(404, 'Not found'), { status: 404 });
 
     const listed = await Promise.all(album.folderIds.map(async (id) => [id, await listFolderPhotos(id)] as const));
     const all = listed.flatMap(([folderId, res]) => (res?.photos ?? []).map((p) => ({ ...p, folderId, t: exifToIso(p.at) })))
@@ -62,6 +63,6 @@ export async function GET(request: Request) {
     }, { headers: PRIVATE });
   } catch (error) {
     console.error('photos album photos failed:', error);
-    return NextResponse.json({ error: 'Failed to load the album' }, { status: 500 });
+    return NextResponse.json(errorBody(500, 'Failed to load the album'), { status: 500 });
   }
 }
