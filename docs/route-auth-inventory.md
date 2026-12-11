@@ -1,6 +1,6 @@
 # API route auth inventory
 
-Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-03 (513 routes). Pinned by
+Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-03 (514 routes). Pinned by
 `src/__tests__/routeAuthInventory.test.ts`: a new route must either gate on a verified
 session (or CRON_SECRET / a device token / a signed URL) or be added to the public allowlist
 there with a reason — so this file and the code cannot silently drift apart. The test reads the
@@ -339,6 +339,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/cron/sync` | GET,POST | runScheduledHistoryBackfill | cron |
 | `/api/cron/tick` | GET,POST | afterPackMove, dispatchDueTestReminders, dispatchMorningReminders, dispatchScheduledMoments, gateState, notifyAthlete, notifyStaff, reconcileResolvedReports, runPainFollowups, runPendingReminders, runPodiumPushes, runScheduledPlanPublishes, runSessionPhotoFolders, sendDuePolls, sendEveningWatchReminders, sendMeetupReminders, sendPushLocalized, sendSoonReminders | cron |
 | `/api/cron/wellness` | GET,POST | - | cron |
+| `/api/cron/week-summary-push` | GET | - | cron (fails closed without CRON_SECRET; dry run, sends nothing) |
 | `/api/cron/workout-watch` | GET,POST | sendPushLocalized | cron |
 | `/api/dashboard/stats` | GET | requireStaff | verified |
 | `/api/dashboard/weekly` | GET | resolveVerifiedCaller | verified |
