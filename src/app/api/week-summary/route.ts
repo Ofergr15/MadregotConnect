@@ -6,7 +6,7 @@ import { errorBody, internalErrorBody } from '@/lib/api-error';
 import { isCalendarDate } from '@/lib/calendar-date';
 import { israelToday } from '@/lib/utils';
 import { FEATURE_KEY, UNSUPPORTED_FIELDS, WEEK_RANGES, windowContaining, windowFrom, type WeekRange } from '@/lib/week-summary/model';
-import { loadMeSummary, readClubDefault, readMine, settingsView } from '@/lib/week-summary/server';
+import { loadMeSummary, readClubDefault, readMe, readMine, settingsView } from '@/lib/week-summary/server';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,7 +21,7 @@ const PRIVATE = { 'Cache-Control': 'private, no-store' };
  * staff get their own week like anyone else. `range` defaults to the caller's effective setting,
  * `weekStart` to the week containing today (Israel); a weekStart off the range's first weekday is 400.
  *
- * 200 → { summary: MeWeekSummary | null, settings: { effective, mine, club, customised }, unsupported }
+ * 200 → { summary: MeWeekSummary | null, window, me: { name, group }, settings: { effective, mine, club, customised }, unsupported }
  *   summary null = no run that week. A null number = no data → the client hides the row.
  * 404 when the flag is off for the caller.
  */
@@ -48,8 +48,8 @@ export async function GET(request: Request) {
     const range = (rangeRaw as WeekRange | null) ?? settings.effective.range;
     const w = startRaw ? windowFrom(range, startRaw) : windowContaining(range, israelToday());
     if (!w) return NextResponse.json(errorBody(400, 'weekStart is not the first day of that range'), { status: 400, headers: PRIVATE });
-    const summary = await loadMeSummary(db, caller.athleteId, w);
-    return NextResponse.json({ summary, window: w, settings, unsupported: UNSUPPORTED_FIELDS }, { headers: PRIVATE });
+    const [summary, me] = await Promise.all([loadMeSummary(db, caller.athleteId, w), readMe(db, caller.athleteId)]);
+    return NextResponse.json({ summary, window: w, me, settings, unsupported: UNSUPPORTED_FIELDS }, { headers: PRIVATE });
   } catch (err) {
     console.error('[week-summary] read failed:', err);
     return NextResponse.json(internalErrorBody('Failed to read the week'), { status: 500, headers: PRIVATE });

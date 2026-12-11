@@ -131,6 +131,7 @@ let flagOn = true;
 vi.mock('@/lib/features/server', () => ({ isFeatureEnabled: async () => flagOn }));
 vi.mock('@/lib/utils', async (orig) => ({ ...(await orig<object>()), israelToday: () => '2026-12-10' }));
 vi.mock('@/lib/constants', async (orig) => ({ ...(await orig<object>()), COACH_ID: 'club' }));
+vi.mock('@/lib/plans/match-athlete-activities', () => ({ groupNumberForAthlete: async () => 2 }));
 
 const call = async (path: 'me' | 'settings' | 'admin', method: string, body?: unknown, qs = '') => {
   const mod = path === 'me' ? await import('@/app/api/week-summary/route')
@@ -179,6 +180,7 @@ describe('GET /api/week-summary', () => {
     expect(r.body.summary.restingHr).toBe(44);
     expect(r.body.window).toEqual({ range: 'sunSat', weekStart: '2026-12-06', weekEnd: '2026-12-12' });
     expect(r.body.unsupported).toEqual(['sleepScore', 'steps', 'stress']);
+    expect(r.body.me).toEqual({ name: 'Me', group: 2 });
     expect(r.body.summary.runCalories).toBe(600); // not the other runner's 2000
   });
   it('staff read their OWN week too (no other-athlete path)', async () => {

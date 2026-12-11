@@ -3,6 +3,7 @@ import { COACH_ID } from '@/lib/constants';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { filterQualifyingRuns } from '@/lib/prs/pr-buckets';
 import { addDays } from '@/lib/week-story/model';
+import { groupNumberForAthlete } from '@/lib/plans/match-athlete-activities';
 import {
   buildMeSummary, cleanStored, CLUB_DEFAULT_KEY, effectiveSettings, mergeStored,
   type MeWeekSummary, type RangeWindow, type StoredSettings, type SummaryActivity, type WeekSummarySettings, type WellnessDay,
@@ -57,6 +58,16 @@ export async function weekWellness(db: Db, athleteId: string, w: RangeWindow): P
 export async function loadMeSummary(db: Db, athleteId: string, w: RangeWindow): Promise<MeWeekSummary | null> {
   const [acts, wellness] = await Promise.all([weekActivities(db, athleteId, w), weekWellness(db, athleteId, w)]);
   return buildMeSummary(w, acts, wellness);
+}
+
+/** The caller's own name (the share image greets it) and pack lane 1–3 (the "group colour" image style). */
+export async function readMe(db: Db, athleteId: string): Promise<{ name: string | null; group: number | null }> {
+  const [{ data }, group] = await Promise.all([
+    db.from('athletes').select('name').eq('id', athleteId).eq('coach_id', COACH_ID).maybeSingle(),
+    groupNumberForAthlete(db as never, athleteId).catch(() => null),
+  ]);
+  const name = typeof data?.name === 'string' && data.name.trim() ? data.name.trim() : null;
+  return { name, group: group && group >= 1 && group <= 3 ? group : null };
 }
 
 // ── Settings ─────────────────────────────────────────────────────────────────
