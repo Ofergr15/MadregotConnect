@@ -1,4 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { expectIosContract } from './helpers/ios-contract';
 import { DEFAULT_ACADEMY_SETTINGS } from '@/lib/academy/settings';
 
 /**
@@ -308,11 +309,13 @@ describe('GET /api/academy/segments?verdict=1', () => {
   it('verdict.parts: weights sum to 1 on a graded verdict; a teammate gets no verdict at all', async () => {
     const body = await (await call(`athleteId=${ATHLETE}&date=${DATE}&verdict=1&activityId=act-session`)).json();
     expect(body.verdict.status).toBe('graded');
+    expectIosContract('academy.segments', body);
     const sum = body.verdict.parts.reduce((s: number, p: { weight: number }) => s + p.weight, 0);
     expect(sum).toBeCloseTo(1, 9);
     mayActFor.mockReturnValue(false);
     const denied = await (await call(`athleteId=${ATHLETE}&date=${DATE}&verdict=1&activityId=act-session`)).json();
     expect(denied.verdict).toBeNull();
+    expectIosContract('academy.segments', denied);
   });
 
   it('requires a verified caller', async () => {
