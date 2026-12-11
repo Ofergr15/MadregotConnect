@@ -12,7 +12,7 @@
   ],
   "x-excluded": {
     "staff": 145,
-    "cron": 15
+    "cron": 16
   },
   "components": {
     "securitySchemes": {

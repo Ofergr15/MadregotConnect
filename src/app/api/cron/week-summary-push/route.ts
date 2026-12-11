@@ -30,11 +30,11 @@ async function run(request: Request) {
   if (await cronPaused()) return NextResponse.json({ paused: true });
   const secret = process.env.CRON_SECRET;
   if (!secret || request.headers.get('authorization') !== `Bearer ${secret}`) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    return NextResponse.json({ error: 'Unauthorized', code: 'unauthorized' }, { status: 401 });
   }
   const atRaw = new URL(request.url).searchParams.get('at');
   const now = atRaw ? new Date(atRaw) : new Date();
-  if (Number.isNaN(now.getTime())) return NextResponse.json({ error: 'at must be an ISO instant' }, { status: 400 });
+  if (Number.isNaN(now.getTime())) return NextResponse.json({ error: 'at must be an ISO instant', code: 'invalid_at' }, { status: 400 });
   const window = summaryPushWindow(now);
   if (!window) return NextResponse.json({ dryRun: true, due: false, at: now.toISOString() });
   try {
