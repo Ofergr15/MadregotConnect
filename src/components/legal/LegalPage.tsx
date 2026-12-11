@@ -4,7 +4,8 @@ import en from '../../../messages/en.json';
 import { getLocaleFromCookie } from '@/i18n/locale';
 
 // ═════════════════════════════════════════════════════════════════════════════
-// /privacy and /support — the two public pages App Store Connect links to.
+// /privacy, /terms and /support — the public pages App Store Connect and the native app link to
+// (the app opens /privacy?lang= and /terms?lang= from Settings › עזרה ואודות and the sign-in screen).
 //
 // Public, no login (lib/public-paths). The copy lives in messages/{he,en}.json under
 // `legalPages`, and both languages are always reachable by URL: `?lang=en` / `?lang=he`
@@ -27,11 +28,15 @@ export interface LegalCopy {
   intro: string;
   sections: LegalSection[];
   switchTo: string;
-  /** Support only: the label of the link to /privacy. */
+  /** Support and terms: the label of the link to /privacy. */
   privacyLink?: string;
+  /** A text not yet approved by the owner: shown as a banner above the title until removed from messages. */
+  draft?: string;
 }
 
-type Messages = { legalPages: { privacy: LegalCopy; support: LegalCopy; brand: string; contactEmail: string; contactLabel: string } };
+export type LegalPageKey = 'privacy' | 'terms' | 'support';
+
+type Messages = { legalPages: { privacy: LegalCopy; terms: LegalCopy; support: LegalCopy; brand: string; contactEmail: string; contactLabel: string } };
 
 export async function resolveLegalLocale(lang: string | string[] | undefined): Promise<LegalLocale> {
   const q = Array.isArray(lang) ? lang[0] : lang;
@@ -44,7 +49,7 @@ export function legalCopy(locale: LegalLocale): Messages['legalPages'] {
 }
 
 /** Plain, readable, both directions. The contact address is a mailto link, not hidden in prose. */
-export function LegalPage({ locale, page, path }: { locale: LegalLocale; page: 'privacy' | 'support'; path: string }) {
+export function LegalPage({ locale, page, path }: { locale: LegalLocale; page: LegalPageKey; path: string }) {
   const all = legalCopy(locale);
   const copy = all[page];
   const other: LegalLocale = locale === 'he' ? 'en' : 'he';
@@ -57,6 +62,9 @@ export function LegalPage({ locale, page, path }: { locale: LegalLocale; page: '
             {copy.switchTo}
           </Link>
         </div>
+        {copy.draft && (
+          <p role="note" data-testid="legal-draft" className="mb-4 rounded-[12px] bg-[#FFF4D6] px-4 py-3 text-[14px] font-bold text-[#5C4300]">{copy.draft}</p>
+        )}
         <h1 className="text-[28px] font-black leading-tight text-[#1D1E26]">{copy.title}</h1>
         <p className="mt-1 text-[13px] text-[#5B5F73]">{copy.updated}</p>
         <p className="mt-4 text-[16px] leading-relaxed">{copy.intro}</p>

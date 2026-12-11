@@ -7082,6 +7082,61 @@
           "body": "In the app, Settings → \"Delete account\", or by email below (email requests are handled within 7 days). See the Privacy Policy for what is deleted."
         }
       ]
+    },
+    "terms": {
+      "title": "Terms of Use",
+      "draft": "Draft — this text has not been finally approved and may change.",
+      "updated": "Last updated: December 11, 2026",
+      "intro": "These terms apply to the Madregot app and website (madregot.app), the Madregot running club's service for its members. By using the app you agree to these terms.",
+      "switchTo": "עברית",
+      "privacyLink": "Privacy Policy",
+      "sections": [
+        {
+          "title": "Who the service is for",
+          "items": [
+            "The app is for members of the Madregot running club, club staff, and people the club has approved to join.",
+            "Your account is personal. Do not share your sign-in details, and tell the club if it looks like someone else has signed in to your account.",
+            "Joining requires approval by club staff, and the club may suspend or close the account of someone who is no longer a member or does not follow these terms."
+          ]
+        },
+        {
+          "title": "Training and health",
+          "items": [
+            "Training plans, paces and feedback are the coaches' recommendations, not medical advice.",
+            "You run and train at your own risk. Before starting to train, and with any medical condition, consult a doctor.",
+            "Pain, dizziness or anything unusual is a reason to stop, and to tell your coach before continuing.",
+            "Answers in the training chat are written with the help of AI and can be wrong. If something does not look right, ask your coach."
+          ]
+        },
+        {
+          "title": "Conduct in the club",
+          "items": [
+            "In the feed, chat and comments, write respectfully: no harassment, abuse, offensive content or advertising.",
+            "Only upload photos and content you have the right to share, and be considerate of the people in them.",
+            "Club staff may remove inappropriate content and restrict an account that keeps posting it."
+          ]
+        },
+        {
+          "title": "Your content",
+          "body": "The content you upload — runs, photos, comments and messages — stays yours. Uploading it lets the club show it to club members inside the service, as described in the Privacy Policy."
+        },
+        {
+          "title": "Third-party services",
+          "body": "Connecting Garmin and Strava is your choice, and their own terms apply to it as well. Powered by Strava. Works with Garmin. Garmin and Strava are trademarks of their respective owners, and Madregot is not an official partner of either."
+        },
+        {
+          "title": "Availability",
+          "body": "The service is provided as is. We try to keep it working at all times, but there may be faults, updates and interruptions, and watch sync also depends on outside services. To the extent the law allows, the club is not liable for damage caused by using the service or by it being unavailable."
+        },
+        {
+          "title": "Ending and deletion",
+          "body": "You can stop using the service at any time and delete your account in Settings → \"Delete account\" or by email. What is deleted and what is kept is described in the Privacy Policy."
+        },
+        {
+          "title": "Changes",
+          "body": "When these terms change, this page is updated together with the date at the top. Continuing to use the service after an update means you accept the updated terms."
+        }
+      ]
     }
   }
 }
