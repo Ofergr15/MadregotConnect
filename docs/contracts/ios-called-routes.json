@@ -28,6 +28,9 @@
     { "method": "POST", "path": "/api/device/register", "contract": "device.register", "source": "API_CONTRACT.md §8" },
     { "method": "POST", "path": "/api/device/token", "contract": "device.token", "source": "API_CONTRACT.md §8" },
     { "method": "POST", "path": "/api/device/revoke", "contract": "device.revoke", "source": "API_CONTRACT.md §8" },
+    { "method": "POST", "path": "/api/account/delete", "contract": "account.delete", "source": "n0112 App Review (contract on main)" },
+    { "method": "GET", "path": "/api/config", "contract": "config.get", "source": "n0112 App Review (contract on main, softAppVersion #468)" },
+    { "method": "POST", "path": "/api/client-diagnostics", "contract": "client-diagnostics.post", "source": "#470 (contract on main)" },
     { "method": "GET", "path": "/api/dashboard/weekly", "contract": "dashboard.weekly", "source": "u21-native Core/Club/ClubClients.swift" },
     { "method": "GET", "path": "/api/public/groups", "contract": "public.groups", "source": "u21-native Core/Registration/RegistrationClient.swift" },
     { "method": "POST", "path": "/api/public/signup", "contract": "public.signup", "source": "u21-native Core/Registration/RegistrationClient.swift" },
@@ -48,7 +51,6 @@
     { "method": "POST", "path": "/api/feed/media", "excluded": "phase 2: UGC waits for App Store guideline 1.2 moderation", "source": "API_CONTRACT.md §6" },
     { "method": "POST", "path": "/api/push/subscribe", "excluded": "Web Push only; the doc says not usable by a native app", "source": "API_CONTRACT.md §7" },
     { "method": "POST", "path": "/api/auth/resolve-role", "excluded": "gap G5: the app must not call it", "source": "API_CONTRACT.md gaps" },
-    { "method": "POST", "path": "/api/push/apns", "excluded": "gap G2 proposal; the route does not exist yet", "source": "API_CONTRACT.md gaps" },
-    { "method": "POST", "path": "/api/account/delete", "excluded": "gap G6 proposal; the route does not exist yet", "source": "API_CONTRACT.md gaps" }
+    { "method": "POST", "path": "/api/push/apns", "excluded": "gap G2 proposal; the route does not exist yet", "source": "API_CONTRACT.md gaps" }
   ]
 }
