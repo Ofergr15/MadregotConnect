@@ -63,6 +63,7 @@ import { overrideFor, withOverrideCopy, type OverrideStore } from '@/lib/week-se
 import { loadOverrides } from '@/lib/week-setup/server';
 import { sendDuePolls } from '@/lib/week-setup/planned-polls-server';
 import { isSummaryTick, writePackWeekSummaries } from '@/lib/packs/week-summary-server';
+import { isSendDay as isWeekSummarySendDay, runWeekSummaryPushes, type WeekSummaryRun } from '@/lib/week-summary/sender';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -1058,6 +1059,19 @@ async function run(request: Request) {
     if (packSummaries.written) fired.push(`packWeekSummaries → ${packSummaries.written}`);
   }
 
+  // T94b: the weekly summary push, per runner on THEIR range's last day at THEIR time
+  // (lib/week-summary/sender.ts). Behind native_week_summary per runner, and a DRY RUN until
+  // app_settings week_summary_push = 'on' — the outcomes ride in the response either way.
+  let weekSummary: WeekSummaryRun | null = null;
+  if (isWeekSummarySendDay(weekday)) {
+    try {
+      weekSummary = await runWeekSummaryPushes(supabase, now);
+      if (weekSummary.sent) fired.push(`weekSummary → ${weekSummary.sent}`);
+    } catch (err) {
+      cron.fail('week summary', err);
+    }
+  }
+
   // Admin scheduled/recurring notifications are NOT sent from here any more: their own
   // cron (/api/cron/notifications) runs every minute, and the two used to collide.
 
@@ -1100,7 +1114,7 @@ async function run(request: Request) {
   if (timingError) console.warn('[cron/tick] could not record timing:', timingError.message);
 
   const errors = cron.finish({ fired: fired.length });
-  return NextResponse.json({ ok: true, israel: { weekday, hour }, fired, resolvedReports, setupSnapshot, testReminders, morningReminders, durationMs, errors });
+  return NextResponse.json({ ok: true, israel: { weekday, hour }, fired, resolvedReports, setupSnapshot, testReminders, morningReminders, weekSummary, durationMs, errors });
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
