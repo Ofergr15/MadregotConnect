@@ -17,6 +17,7 @@ import { likedActivityIds } from '@/lib/feed/likes';
 import { localeFromPrefs } from '@/lib/notifications/locale';
 import { readCutoff, isMissingColumn } from '@/lib/notifications/seen';
 import { isStaffRole, mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { groupChatKindOptions } from '@/lib/group-chat/notif-kind';
 
 export const dynamic = 'force-dynamic';
 
@@ -148,6 +149,8 @@ export async function GET(request: Request) {
     // Started now, awaited below: independent of the two reads in between.
     const clubPostsRead = fetchClubPosts(supabase);
     clubPostsRead.catch(() => {});
+    // S2: group chat as its own channel (club switch, off = the old rule). Never rejects.
+    const groupChatOpts = groupChatKindOptions(supabase);
 
     // `role` for the mute rule below — see countsTowardBadge in push.ts. notifications_seen_at
     // is migration 213; before it is pasted, the select without it (old cutoff).
@@ -221,6 +224,7 @@ export async function GET(request: Request) {
       a.notification_prefs as Record<string, boolean> | null,
       isStaffRole(a.role),
       a.role,
+      await groupChatOpts,
     );
     // Merged bursts are composed here rather than at send time, so they need
     // the athlete's notification language too.
