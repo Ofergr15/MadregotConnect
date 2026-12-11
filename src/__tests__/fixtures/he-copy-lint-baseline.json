@@ -65,6 +65,7 @@
     "src/lib/academy/test-request.ts": 1,
     "src/lib/club-updates/server.ts": 1,
     "src/lib/email/academy-new-applicant.ts": 8,
+    "src/lib/email/club-mail.ts": 3,
     "src/lib/email/index.ts": 11,
     "src/lib/features/flags.ts": 1,
     "src/lib/feedback/followups-server.ts": 1,

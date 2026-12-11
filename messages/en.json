@@ -7083,5 +7083,79 @@
         }
       ]
     }
+  },
+  "emailCenter": {
+    "title": "Email center",
+    "tabs": {
+      "preview": "Preview",
+      "compose": "Club updates",
+      "sends": "Sends and tracking"
+    },
+    "totals": {
+      "recipients": "Recipients",
+      "delivered": "Delivered",
+      "opened": "Opened*",
+      "clicked": "Clicked",
+      "bounced": "Bounced",
+      "failed": "Failed"
+    },
+    "mppNote": "* Opens are an estimate: Apple Mail (Privacy Protection) marks every email as \"opened\", and people who block images are not counted. A link click is the reliable signal.",
+    "loading": "Loading…",
+    "sending": "Sending…",
+    "sendTest": "Send a test to me",
+    "notSent": "Not sent: {reason}",
+    "sentAt": "Sent {when}",
+    "openedAt": "Opened {when}",
+    "preview": {
+      "testSent": "Test email sent to {to}",
+      "kind": {
+        "welcome": "Thanks for registering",
+        "newsletter": "Updates (sample)"
+      },
+      "loadFailed": "Could not load ({error})",
+      "subject": "Subject:",
+      "othersNote": "The other emails (registration approved, login code, reminders) are built on the same template; their previews are in design/b25/emails."
+    },
+    "compose": {
+      "saving": "Saving and sending a test…",
+      "saveFailed": "Save failed",
+      "testSent": "Test sent to {to}. Check it in your inbox before sending to everyone.",
+      "sendingAll": "Sending to all members… (about a minute per 100)",
+      "sentCount": "Sent to {sent} of {recipients}.",
+      "titlePlaceholder": "Title, e.g. December updates",
+      "introPlaceholder": "Short intro",
+      "itemTitlePlaceholder": "Update {n}: title",
+      "bodyPlaceholder": "Text",
+      "hrefPlaceholder": "Link (https://…)",
+      "linkLabelPlaceholder": "Link text",
+      "addItem": "+ Another update",
+      "sendAllTitle": "Send to all active club members",
+      "confirmPrompt": "To confirm, type:",
+      "sendAll": "Send to everyone"
+    },
+    "sends": {
+      "loadError": "{error}. If migration 222 has not been run, tracking is not active yet.",
+      "campaignsTitle": "Updates sent",
+      "none": "Nothing sent yet.",
+      "resendKind": "Resend to who did not open",
+      "transactionalTitle": "Automatic emails · 30 days"
+    },
+    "detail": {
+      "resending": "Resending…",
+      "resentCount": "Resent to {sent} of {recipients}.",
+      "onlyUnopened": "Only who did not open ({n})",
+      "typeConfirm": "Type \"{phrase}\"",
+      "resendButton": "Resend only to the {n} who did not open"
+    },
+    "state": {
+      "clicked": "Clicked a link",
+      "opened": "Opened*",
+      "delivered": "Delivered",
+      "sent": "Sent",
+      "bounced": "Bounced",
+      "complained": "Marked as spam",
+      "failed": "Failed",
+      "skipped": "Skipped"
+    }
   }
 }

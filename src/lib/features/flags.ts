@@ -224,6 +224,9 @@ export const FEATURES = {
   academy_read_nudge: { label: 'תזכורת למי שלא קרא (אפליקציה)', defaultEnabled: false },
   /** Native: staff edit a group chat's name / description / image (PATCH /api/chat/group). */
   native_chat_group_edit: { label: 'עריכת קבוצת צ׳אט (אפליקציה)', defaultEnabled: false },
+  /** b25 email center: admin-only preview + test-to-me, newsletter send to all members, delivery tracking
+   *  (migration 222). Off → /api/admin/email-center answers 404. Enable for the admin's own athlete row. */
+  email_center: { label: 'מרכז המיילים (ניהול)', defaultEnabled: false },
   /** Native ניהול V3 (owner approved 28.11): staff get one ניהול tab in place of סקירה — what waits (inline
    *  approve), the week per group, quick jobs (message composer, plan, move runner, rollout), then every area. */
   mgmt_home_v3: { label: 'ניהול חדש: לשונית ניהול לצוות (אפליקציה)', defaultEnabled: false },
@@ -536,7 +539,6 @@ export const FEATURES = {
   native_mgmt_clipboards: { label: 'ניהול: לוחות אימון לדבוקות (אפליקציה)', defaultEnabled: false },
   native_rt_strip_hide: { label: 'ריצות משותפות: הסתרה מהפס (אפליקציה)', defaultEnabled: false },
   native_settings_map_prefs: { label: 'הגדרות: צבע מפה לפי קצב (אפליקציה)', defaultEnabled: false },
-  race_results_v2: { label: 'תוצאות מרוץ v2 (אפליקציה)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;
