@@ -198,6 +198,9 @@ export async function auditSelfDelete(db: SupabaseClient, athleteId: string, req
         .eq('athlete_id', athleteId);
       return error ? 'failed' : 'request_closed';
     }
+    // A retry (resume path) finds nothing pending: don't write a second ledger row.
+    const { data: existing } = await db.from('account_deletion_requests').select('id').eq('athlete_id', athleteId).eq('reason', SELF_DELETE_REASON).limit(1);
+    if (((existing ?? []) as unknown[]).length > 0) return 'request_closed';
     const { error } = await db.from('account_deletion_requests').insert({
       athlete_id: athleteId, reason: SELF_DELETE_REASON, status: 'done', created_at: startedAt, handled_at: now, handled_by: athleteId,
     });
