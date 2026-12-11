@@ -1,3 +1,4 @@
+import { isRunType } from '@/lib/activities/sport';
 import type { createServerClient } from '@/lib/supabase/server';
 import { listRounds } from '@/lib/podium/server';
 import { roundState, type PodiumRound } from '@/lib/podium/model';
@@ -37,7 +38,7 @@ export async function addPreview(db: Db, athleteId: string) {
   ]);
   const row = a as { name: string | null; gender: string | null; created_at: string | null; groups?: { name?: string } | null } | null;
   const list = ((runs || []) as Array<{ distance: number | null; workout_title: string | null; activity_type: string | null }>)
-    .filter((r) => !r.activity_type || /run/i.test(r.activity_type));
+    .filter((r) => isRunType(r.activity_type));
   return {
     person: {
       name: row?.name ?? null,

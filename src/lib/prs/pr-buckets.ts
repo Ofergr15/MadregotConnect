@@ -10,6 +10,7 @@
  * Distance bests use a tolerance window so real-world runs (never exactly
  * 5.00km) still count as a "5K effort".
  */
+import { isRunType, isUnmeasuredRunType, RUN_TYPES, UNMEASURED_RUN_TYPES as SHARED_UNMEASURED } from '@/lib/activities/sport';
 import { bestSegmentSeconds, type LapLike, FASTEST_PLAUSIBLE_PACE_SEC_PER_KM } from './best-segment';
 import { isExcluded, type PrExclusions } from './exclusions-store';
 
@@ -59,15 +60,8 @@ export const PR_BUCKETS: PrBucket[] = [
 // "the number on the app doesn't match my watch" report that keeps coming in. Only
 // 18 rows in prod carry these types today, but the divergence would recur forever.
 // This list and the two ingest lists have to be read as one thing.
-export const PR_RUN_TYPES = [
-  'running',
-  'trail_running',
-  'treadmill_running',
-  'track_running',
-  'virtual_run',
-  'street_running',
-  'indoor_running',
-];
+/** The shared run list (lib/activities/sport.ts). Kept under this name for its many readers. */
+export const PR_RUN_TYPES: string[] = [...RUN_TYPES];
 
 export interface RunActivityRow {
   id?: string;
@@ -97,12 +91,12 @@ export interface RunActivityRow {
  * than as `.in('activity_type', …)` because that would drop the untyped rows.
  */
 export function isRunActivityType(type: string | null | undefined): boolean {
-  return !type || PR_RUN_TYPES.includes(type);
+  return isRunType(type);
 }
 
 export function filterQualifyingRuns<T extends RunActivityRow>(acts: T[]): T[] {
   return acts.filter(
-    (a) => a.distance > 0 && a.duration > 0 && (!a.activity_type || PR_RUN_TYPES.includes(a.activity_type)),
+    (a) => a.distance > 0 && a.duration > 0 && isRunType(a.activity_type),
   );
 }
 
@@ -152,7 +146,7 @@ export interface DistanceBest {
  * record (29:53) and its second 5K (14:46). They still count for volume and for
  * the longest run — only the time-for-distance bests leave them out.
  */
-export const UNMEASURED_RUN_TYPES = ['treadmill_running', 'virtual_run', 'indoor_running'];
+export const UNMEASURED_RUN_TYPES: string[] = [...SHARED_UNMEASURED];
 
 /**
  * Faster than 2:45/km is not a run, whatever the row says: 13:45 for 5K, under the
@@ -164,7 +158,7 @@ export { FASTEST_PLAUSIBLE_PACE_SEC_PER_KM };
 
 /** The runs whose distance the watch measured over ground (see UNMEASURED_RUN_TYPES). */
 export function measuredRuns<T extends RunActivityRow>(runs: T[]): T[] {
-  return runs.filter(r => !r.activity_type || !UNMEASURED_RUN_TYPES.includes(r.activity_type));
+  return runs.filter(r => !isUnmeasuredRunType(r.activity_type));
 }
 
 /**

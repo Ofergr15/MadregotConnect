@@ -16,6 +16,7 @@
  * item → `{ sessions: [], masked: true }`; `heart_rate` hidden → every HR field null.
  * A failed hidden-stats read fails closed (lib/activities/hidden-stats).
  */
+import { isRunType } from '@/lib/activities/sport';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
@@ -38,7 +39,6 @@ interface Row {
   average_pace: number | null; average_hr: number | null; laps: unknown; executed_workout: unknown;
 }
 
-const isRun = (t: string | null) => !t || /run/i.test(t);
 
 function shape(row: Row, w: Workout | null, hideHr: boolean): SimilarSession {
   const dist = Number(row.distance) || 0;
@@ -112,7 +112,7 @@ export async function GET(request: Request) {
     const picked: SimilarSession[] = [];
     for (const r of (past || []) as unknown as Row[]) {
       if (picked.length >= MAX_SESSIONS) break;
-      if (!isRun(r.activity_type)) continue;
+      if (!isRunType(r.activity_type)) continue;
       const w = read(r);
       if (matchesScope(scope, todayFacts, facts(r, w))) picked.push(shape(r, w, hideHr));
     }
