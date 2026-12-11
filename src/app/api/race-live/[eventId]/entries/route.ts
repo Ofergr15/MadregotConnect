@@ -4,6 +4,8 @@ import { resolveVerifiedCaller, mayActFor } from '@/lib/auth/self-or-staff';
 import { normalizeBib } from '@/lib/race-live/core';
 import { parseLiveTrackUrl, linkToUrl } from '@/lib/race-live/livetrack';
 import { purgeLiveTrack } from '@/lib/race-live/server';
+import { raceBoardGuard } from '@/lib/race-live/load-guard';
+import { forgetSpectatorSnapshot } from '@/lib/race-live/spectator';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,6 +36,11 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   const { error } = await createServerClient().from('race_entries').upsert(patch, { onConflict: 'event_id,athlete_id' });
   if (error) return NextResponse.json({ error: 'save failed' }, { status: error.code === '23505' ? 409 : 500 });
   // Opting out deletes the link and the last position at once — nothing to keep for a hidden runner.
-  if (body.liveOptOut === true) await purgeLiveTrack(createServerClient(), eventId, athleteId);
+  if (body.liveOptOut === true) {
+    await purgeLiveTrack(createServerClient(), eventId, athleteId);
+    // …and no board this instance cached before the switch still carries their name (task 302).
+    raceBoardGuard.forgetEvent(eventId);
+    forgetSpectatorSnapshot(eventId);
+  }
   return NextResponse.json({ ok: true });
 }

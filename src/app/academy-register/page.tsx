@@ -70,7 +70,7 @@ const FIELDS: Field[] = [
   // Asked in its own words, and first on the running page: it took the place of the
   // goal question (four fixed goals), which said less than a sentence does.
   { key: 'runningHistory', label: 'מה היה הרקע שלך בריצה בשנה האחרונה?', type: 'textarea', required: true },
-  { key: 'achievements', label: 'במידה ויש הישגים בתחום הריצה אנא פרט/י', type: 'textarea' },
+  { key: 'achievements', label: 'הישגים בתחום הריצה, אם יש', type: 'textarea' },
   // One answer, not several (2.41.63): "healthy" next to "chronic problem" said nothing.
   { key: 'medicalHistory', label: 'עבר רפואי', type: 'radio', required: true, options: [
     HEALTHY,
@@ -81,7 +81,7 @@ const FIELDS: Field[] = [
   // Required once it shows, and asked in the words of the answer above it (2026-10-20):
   // "אנא פרט/י" under any of three answers said nothing about what to write, and being
   // optional, "chronic problem" arrived at the fit call with no word on what it was.
-  { key: 'medicalDetails', label: 'אנא פרט/י', type: 'textarea', required: true },
+  { key: 'medicalDetails', label: 'פירוט', type: 'textarea', required: true },
   { key: 'hearAbout', label: 'איך שמעת על קבוצת הריצה', type: 'radio', options: ['אינסטגרם', 'פייסבוק', 'חברים', 'אחר'] },
   { key: 'hearAboutOther', label: 'ספרו לנו איך', type: 'text', required: true },
   // ── Kit sizes — NOT asked any more (see FULL_STEPS); kept for older intakes ──
@@ -98,7 +98,7 @@ const FIELDS: Field[] = [
   { key: 'gender', label: 'מגדר', type: 'radio', required: true, options: [...GENDER_OPTIONS] },
   // Asked about the answer the file already has ("עדיין 'בריא לחלוטין'?"); "השתנה" opens the
   // medical questions again. The label is the answer's, see labelOf.
-  { key: 'stillHealthy', label: 'עדיין בריא/ה לחלוטין?', type: 'radio', required: true, options: [STILL_HEALTHY_YES, STILL_HEALTHY_CHANGED] },
+  { key: 'stillHealthy', label: 'המצב הבריאותי עדיין תקין לחלוטין?', type: 'radio', required: true, options: [STILL_HEALTHY_YES, STILL_HEALTHY_CHANGED] },
 ];
 
 
@@ -362,8 +362,8 @@ export default function AcademyRegisterPage() {
       if (!f?.required || !isShown(key)) continue;
       const v = values[f.key];
       const empty = f.type === 'checkboxes' ? !(v && v.length) : !(v && String(v).trim());
-      if (empty) return { key, message: `אנא מלא/י: ${labelOf(f)}` };
-      if (f.type === 'date' && !isWholeDate(v)) return { key, message: `אנא בחר/י יום, חודש ושנה: ${labelOf(f)}` };
+      if (empty) return { key, message: `יש למלא: ${labelOf(f)}` };
+      if (f.type === 'date' && !isWholeDate(v)) return { key, message: `יש לבחור יום, חודש ושנה: ${labelOf(f)}` };
     }
     // Same rule the server enforces, said on the FIRST page so it is a correction
     // and not a rejection: nobody should fill in twenty fields and then be told no.

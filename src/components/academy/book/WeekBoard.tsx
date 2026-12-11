@@ -383,7 +383,7 @@ function GroupWeek({ athleteId, weekStart, days, today, name, replaces, onTake, 
       </div>
       {confirm && (
         <div className="mt-2 rounded-xl bg-[#FDF0E2] px-3 py-2.5 text-[13px] font-bold text-[#8A4308]">
-          זה מחליף את השבוע ש־{name} כבר קיבל/ה.
+          זה מחליף את השבוע שכבר נשלח ל־{name}.
           <div className="mt-2 flex gap-2">
             <button type="button" disabled={busy} onClick={() => void copyAll()} className="min-h-[40px] rounded-xl bg-brand-600 px-4 text-[13px] font-extrabold text-white">{busy ? '…' : 'להחליף'}</button>
             <button type="button" onClick={() => setConfirm(false)} className="min-h-[40px] rounded-xl bg-white px-3 text-[13px] font-extrabold text-ink-700">ביטול</button>
