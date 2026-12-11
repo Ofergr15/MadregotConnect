@@ -2,6 +2,7 @@
 // manual entries kept off. Synthetic names/times only.
 import { describe, it, expect, vi } from 'vitest';
 import { podium, type PodiumInput } from '@/lib/records/podium';
+import { expectIosContract } from './helpers/ios-contract';
 
 const e = (id: string, seconds: number, o: Partial<PodiumInput> = {}): PodiumInput => ({ athleteId: id, name: `R ${id}`, seconds, date: '2026-10-01', source: 'auto', ...o });
 const places = (rows: ReturnType<typeof podium>['rows']) => rows.map((r) => `${r.place}${r.tied ? '=' : ''}:${r.entry.athleteId}`);
@@ -58,7 +59,8 @@ vi.mock('@/lib/records/server', () => ({
   readRoster: async () => [{ id: 'a', name: 'A', gender: 'male' }, { id: 'hidden', name: 'H', gender: 'male', leaderboardOptOut: true }],
   officialActivityIds: async () => new Set(['x1']),
 }));
-vi.mock('@/lib/records/board', () => ({
+vi.mock('@/lib/records/board', async (o) => ({
+  ...(await o<object>()),
   filterRecordTable: (entries: Array<{ athleteId: string }>) => entries.filter((x) => x.athleteId !== 'hidden').map((entry, i) => ({ entry, rank: i + 1, official: true, ageBand: null })),
 }));
 const { GET } = await import('@/app/api/club/records/podium/route');
@@ -73,5 +75,6 @@ describe('GET /api/club/records/podium', () => {
     const body = await (await GET(new Request('http://x'))).json();
     expect(body.podiums['10k'].rows).toEqual([expect.objectContaining({ place: 1, tied: false, athleteId: 'a', official: true })]);
     expect(JSON.stringify(body)).not.toContain('hidden');
+    expectIosContract('club.records.podium', body);
   });
 });

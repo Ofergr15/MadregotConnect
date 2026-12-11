@@ -8,6 +8,7 @@ import { SkeletonList, SegmentedControl, EmptyState } from '@/components/ui';
 import { AthleteLink } from '@/components/AthleteLink';
 import { formatTime } from '@/lib/academy/benchmark';
 import { cn } from '@/lib/utils';
+import { competitionRank } from '@/lib/records/board';
 import { Champions } from '@/components/records/Champions';
 
 /**
@@ -111,7 +112,7 @@ export default function ClubRecordsPage() {
           ) : (
             <div className="overflow-hidden rounded-card border border-page/50 bg-card/50">
               {bucket.entries.map((entry, index) => (
-                <RecordRow key={entry.athleteId} entry={entry} rank={index + 1} isMe={entry.athleteId === me} />
+                <RecordRow key={entry.athleteId} entry={entry} rank={competitionRank(bucket.entries, index)} isMe={entry.athleteId === me} />
               ))}
             </div>
           )}

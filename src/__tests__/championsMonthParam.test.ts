@@ -2,6 +2,7 @@
 // as the window's upper bound and 2026-00 built `2026--1-01` as the lower one, both of
 // which Postgres refuses (22008) — a 500. An impossible month now reads as no month.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { expectIosContract } from './helpers/ios-contract';
 
 const bounds: Array<[string, string]> = [];
 const VALID = /^\d{4}-\d{2}-\d{2}$/;
@@ -45,6 +46,8 @@ describe('champions ?month=', () => {
   });
   it('a real month is answered for that month', async () => {
     const r = await get('2026-10');
-    expect((await r.json()).month).toBe('2026-10');
+    const body = await r.json();
+    expect(body.month).toBe('2026-10');
+    expectIosContract('records.champions', body);
   });
 });

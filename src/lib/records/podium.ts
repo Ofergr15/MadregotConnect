@@ -12,6 +12,7 @@
 // `excluded`, so a typo ("4:12" for a 10K) can't take first place.
 
 import { prSecondsProblem } from '@/lib/prs/overrides';
+import { recordTableOrder } from '@/lib/records/board';
 
 export interface PodiumInput {
   athleteId: string;
@@ -36,11 +37,8 @@ export function podium<T extends PodiumInput>(bucketKey: string, entries: T[]): 
     if (e.source === 'manual' && prSecondsProblem(bucketKey, e.seconds)) { excluded++; return false; }
     return true;
   });
-  const sorted = [...valid].sort((a, b) =>
-    a.seconds - b.seconds
-    || (a.date ?? '9999').localeCompare(b.date ?? '9999')
-    || a.name.localeCompare(b.name, 'he')
-    || a.athleteId.localeCompare(b.athleteId));
+  // The records table's own order (lib/records/board.ts), so a tie lists the same way in both.
+  const sorted = [...valid].sort(recordTableOrder);
   const count = new Map<number, number>();
   for (const e of sorted) count.set(e.seconds, (count.get(e.seconds) ?? 0) + 1);
   const rows: PodiumRow<T>[] = [];
