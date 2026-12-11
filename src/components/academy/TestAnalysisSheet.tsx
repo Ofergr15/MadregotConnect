@@ -336,7 +336,7 @@ export function TestAnalysisSheet({
                     className="flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 text-[11px] font-semibold text-brand-600"
                   >
                     <Pencil className="h-3 w-3" />
-                    {editing ? 'סיום עריכה' : 'ערוך'}
+                    {editing ? 'סיום עריכה' : 'עריכה'}
                   </button>
                 </div>
 
@@ -448,7 +448,7 @@ export function TestAnalysisSheet({
                     disabled={busy}
                     className="min-h-[48px] flex-1 rounded-card bg-page text-sm font-bold text-ink-700 disabled:opacity-50"
                   >
-                    שמור טיוטה
+                    שמירת טיוטה
                   </button>
                   <button
                     type="button"
@@ -509,7 +509,7 @@ export function TestAnalysisSheet({
                       >
                         {sent && !error
                           ? 'נשלח'
-                          : stored?.sentAt ? 'שלח שוב עם הנוסח המעודכן' : 'שלח למתאמן'}
+                          : stored?.sentAt ? 'שליחה חוזרת עם הנוסח המעודכן' : 'שליחה למתאמן'}
                       </button>
                       <p className="text-[11px] leading-relaxed text-ink-400">
                         הסיכום נשלח לשרשור האקדמיה של המתאמן — אותו שרשור שבו הוא מקבל את הפידבק

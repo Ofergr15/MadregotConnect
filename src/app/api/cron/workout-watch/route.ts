@@ -1,3 +1,4 @@
+import { monitorCron } from '@/lib/sentry/cron';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { subscriptionsForAthletes, sendPushLocalized } from '@/lib/push';
@@ -160,5 +161,5 @@ async function run(request: Request) {
   return NextResponse.json({ ok: true, israel: { weekday, hour, minute }, weekStart, synced, fired });
 }
 
-export async function GET(request: Request) { return run(request); }
-export async function POST(request: Request) { return run(request); }
+export const GET = monitorCron('/api/cron/workout-watch', run);
+export const POST = monitorCron('/api/cron/workout-watch', run);
