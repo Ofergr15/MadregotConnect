@@ -40,9 +40,9 @@ async function gate(caller: VerifiedCaller, groupId: string, messageId: string, 
   if (!groupId || !messageId) return { error: NextResponse.json({ error: 'groupId and messageId required' }, { status: 400 }) };
   if (!isReactionType(type)) return { error: NextResponse.json({ error: 'unknown reaction' }, { status: 400 }) };
   const db = createServerClient();
-  const members = await groupChatMembers(db, groupId);
-  if (!members) return { error: NextResponse.json({ error: 'not found' }, { status: 404 }) };
-  if (!mayEnter(caller, members)) return { error: NextResponse.json({ error: 'forbidden' }, { status: 403 }) };
+  const roster = await groupChatMembers(db, groupId);
+  if (!roster) return { error: NextResponse.json({ error: 'not found' }, { status: 404 }) };
+  if (!mayEnter(caller, roster.ids)) return { error: NextResponse.json({ error: 'forbidden' }, { status: 403 }) };
   const stream = getStreamServerClient();
   let message: { cid?: string; type?: string; deleted_at?: unknown } | null = null;
   try {

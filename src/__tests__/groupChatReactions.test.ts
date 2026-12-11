@@ -19,7 +19,7 @@ vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({}) }));
 vi.mock('@/lib/features/server', () => ({ isFeatureEnabled: vi.fn(async () => h.flag) }));
 vi.mock('@/lib/group-chat/server', async (orig) => ({
   ...(await orig<typeof import('@/lib/group-chat/server')>()),
-  groupChatMembers: async () => h.members,
+  groupChatMembers: async () => (h.members ? { ids: h.members, complete: true } : null),
 }));
 vi.mock('@/lib/stream/server', () => ({ CHANNEL_TYPE: 'messaging', getStreamServerClient: () => h.stream }));
 
