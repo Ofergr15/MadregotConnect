@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { expectIosContract } from './helpers/ios-contract';
 
 /**
  * CONTRACT for the native iOS companion app: the /api/device/* routes (plan H5–H7,
@@ -173,6 +174,7 @@ describe('POST /api/device/register', () => {
     expect(res.headers.get('cache-control')).toBe('no-store');
     const body = await res.json();
     expect(Object.keys(body).sort()).toEqual(['accessToken', 'accessTokenExpiresAt', 'deviceId', 'refreshToken']);
+    expectIosContract('device.register', body);
     expect(body.refreshToken).toMatch(/^wrt1\./);
     expect(body.accessToken).toMatch(/^wat1\./);
     expect(body.accessTokenExpiresAt).toBe(new Date(NOW.getTime() + 15 * 60_000).toISOString());
@@ -184,7 +186,7 @@ describe('POST /api/device/register', () => {
   it('no session → 401 (requireAthlete answer, passed through); view-as → 403', async () => {
     const res = await register.POST(post({ installationId: 'i' }));
     expect(res.status).toBe(401);
-    expect(await res.json()).toEqual({ error: 'Authentication required' });
+    expect(await res.json()).toEqual({ error: 'Authentication required', code: 'unauthenticated' });
     session = { athleteId: ME, viewingAsBy: 'admin' };
     const res2 = await register.POST(post({ installationId: 'i' }, 'jwt'));
     expect(res2.status).toBe(403);
@@ -491,7 +493,9 @@ describe('POST /api/device/revoke', () => {
   it('with the device\'s own access token → { revoked: true }; that device is dead afterwards', async () => {
     const reg = await registered();
     const res = await revoke.POST(post(undefined, reg.accessToken));
-    expect(await res.json()).toEqual({ revoked: true });
+    const body = await res.json();
+    expect(body).toEqual({ revoked: true });
+    expectIosContract('device.revoke', body);
     expect((await pending.GET(get(reg.accessToken))).status).toBe(401);
     expect(await (await token.POST(post({ refreshToken: reg.refreshToken }))).json()).toEqual({ error: 'refresh-revoked' });
   });
@@ -511,5 +515,48 @@ describe('POST /api/device/revoke', () => {
     expect(await notMine.json()).toEqual({ error: 'Device not found' });
     session = { athleteId: ME };
     expect(await (await revoke.POST(post({ deviceId: reg.deviceId }, 'supabase-jwt'))).json()).toEqual({ revoked: true });
+  });
+
+  // Native sign-out (d0112): the app sends the refresh token it got from register, with NO
+  // Authorization header, so sign-out works even after the access token expired.
+  it('sign-out by { refreshToken }: fits the contract, kills the token, and the phone leaves the APNs targets', async () => {
+    const { nativeDevicesForAthletes } = await import('@/lib/watch/devices');
+    session = { athleteId: ME };
+    const reg = (await (await register.POST(post({ platform: 'ios', installationId: 'inst-push', apnsToken: 'ab'.repeat(32) }, 'supabase-jwt'))).json()) as { deviceId: string; refreshToken: string };
+    session = null;
+    expect((await nativeDevicesForAthletes(db as never, [ME])).map((d) => d.id)).toEqual([reg.deviceId]);
+
+    const res = await revoke.POST(post({ refreshToken: reg.refreshToken }));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expectIosContract('device.revoke', body);
+    expect(await nativeDevicesForAthletes(db as never, [ME])).toEqual([]);
+    expect(await (await token.POST(post({ refreshToken: reg.refreshToken }))).json()).toEqual({ error: 'refresh-revoked' });
+  });
+
+  it('sign-out is idempotent: a second revoke with the same refresh token is still { revoked: true }', async () => {
+    const reg = await registered();
+    expect(await (await revoke.POST(post({ refreshToken: reg.refreshToken }))).json()).toEqual({ revoked: true });
+    const firstAt = tables.athlete_devices[0].revoked_at;
+    const again = await (await revoke.POST(post({ refreshToken: reg.refreshToken }))).json();
+    expect(again).toEqual({ revoked: true });
+    expectIosContract('device.revoke', again);
+    expect(tables.athlete_devices[0].revoked_at).toBe(firstAt);
+  });
+
+  it('a refresh token revokes only the device it belongs to — the member\'s other phone keeps its pushes', async () => {
+    const a = await registered('inst-a');
+    const b = await registered('inst-b');
+    await revoke.POST(post({ refreshToken: a.refreshToken }));
+    const byId = Object.fromEntries(tables.athlete_devices.map((d) => [d.id, d.revoked_at]));
+    expect(byId[a.deviceId]).not.toBeNull();
+    expect(byId[b.deviceId]).toBeNull();
+  });
+
+  it('athlete session + { deviceId }: the contract holds for the session path too', async () => {
+    const reg = await registered();
+    session = { athleteId: ME };
+    const body = await (await revoke.POST(post({ deviceId: reg.deviceId }, 'supabase-jwt'))).json();
+    expectIosContract('device.revoke', body);
   });
 });

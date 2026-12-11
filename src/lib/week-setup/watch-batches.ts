@@ -1,6 +1,6 @@
 import type { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
-import { paceGroupKeyFor, type PaceGroupSource } from '@/lib/plans/pace-group';
+import { clubPaceGroupOf, type PaceGroupSource } from '@/lib/plans/pace-group';
 import { selectedSessions } from '@/lib/plans/push-selection';
 import type { ParsedWorkout } from '@/lib/ai/types';
 
@@ -30,7 +30,11 @@ export async function watchBatches(supabase: Db, weekStart: string, only?: strin
     .map((g) => ({ id: g.id, marathonGoal: g.pace_profile?.marathonGoal || '' }));
   const people = ((athletes ?? []) as Array<{ id: string; group_id: string | null }>).filter((a) => !only || only.includes(a.id));
   const byGroup: Record<string, string[]> = { group1: [], group2: [], group3: [] };
-  for (const a of people) byGroup[paceGroupKeyFor(sources, a.group_id)].push(a.id);
+  // Only pace groups 1–3 receive the club week (2026-12-01): no group2 default for the rest.
+  for (const a of people) {
+    const key = clubPaceGroupOf(sources, a.group_id);
+    if (key) byGroup[key].push(a.id);
+  }
   const batches = Object.entries(byGroup)
     .filter(([, ids]) => ids.length)
     .map(([g, ids]) => ({ workouts: selectedSessions(plan.parsed_workouts?.[g]?.workouts ?? [], null), athleteIds: ids }))

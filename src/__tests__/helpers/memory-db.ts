@@ -56,10 +56,24 @@ export function createMemoryDb(opts: MemoryDbOptions) {
   };
   const GENERATED_FROM: Record<string, string> = { has_garmin: 'garmin_auth', has_strava: 'strava_auth' };
 
+  /** Split a select list on its top-level commas: `a, b(c, d), e` → `a`, `b(c, d)`, `e`. */
+  function splitTop(columns: string): string[] {
+    const out: string[] = [];
+    let depth = 0; let cur = '';
+    for (const ch of columns) {
+      if (ch === '(') depth++;
+      if (ch === ')') depth--;
+      if (ch === ',' && depth === 0) { out.push(cur); cur = ''; continue; }
+      cur += ch;
+    }
+    out.push(cur);
+    return out;
+  }
+
   function project(table: string, row: Row, columns: string): Row {
     if (!columns || columns.trim() === '*') return { ...row };
     const out: Row = {};
-    for (const raw of columns.split(',').map((c) => c.trim()).filter(Boolean)) {
+    for (const raw of splitTop(columns).map((c) => c.trim().replace(/\s+\(/, '(')).filter(Boolean)) {
       // `alias:col->N`: the Nth element of a JSON array column (PostgREST's arrow).
       const arrow = /^(\w+):(\w+)->(\d+)$/.exec(raw);
       if (arrow) {
@@ -90,8 +104,7 @@ export function createMemoryDb(opts: MemoryDbOptions) {
   }
 
   function parseColumns(table: string, columns: string): string[] {
-    return columns
-      .split(',')
+    return splitTop(columns)
       .map((c) => c.trim())
       .map((c) => c.replace(/^\w+:(\w+)->\d+$/, '$1'))
       .map((c) => c.replace(/^\w+:(\w+)$/, '$1'))
@@ -161,14 +174,21 @@ export function createMemoryDb(opts: MemoryDbOptions) {
       if (op !== 'is') throw new Error(`memory-db: not.${op} unsupported`);
       return this.add(`${c}=not.is.${v}`, (r) => (v === null ? r[c] != null : r[c] !== v));
     }
+    /** `.filter(col, 'eq', v)` — PostgREST's raw filter; an array column compares against a `{a,b}` literal. */
+    filter(c: string, op: string, v: unknown) {
+      if (op !== 'eq') throw new Error(`memory-db: filter ${op} unsupported`);
+      return this.add(`${c}=eq.${v}`, (r) => (Array.isArray(r[c]) ? `{${(r[c] as unknown[]).join(',')}}` : String(r[c])) === String(v));
+    }
     or(expr: string) {
-      const parts = expr.split(',').map((p) => {
+      // Commas inside `in.(a,b)` are not separators: protect them before splitting.
+      const parts = expr.replace(/\(([^)]*)\)/g, (_m, inner: string) => `(${inner.replace(/,/g, '|')})`).split(',').map((p) => {
         const [c, op, ...rest] = p.split('.');
         const v = rest.join('.');
         if (op === 'eq') return (r: Row) => String(r[c]) === v;
         // SQL semantics: NULL <> 'x' is NULL (excluded) — callers pair it with `is.null` (lib/activities/kinds.ts RUNS_ONLY_OR).
         if (op === 'neq') return (r: Row) => r[c] != null && String(r[c]) !== v;
         if (op === 'is' && v === 'null') return (r: Row) => r[c] == null;
+        if (op === 'in') { const vs = v.replace(/^\(|\)$/g, '').split('|'); return (r: Row) => vs.includes(String(r[c])); }
         throw new Error(`memory-db: or ${p} unsupported`);
       });
       return this.add(`or=(${expr})`, (r) => parts.some((f) => f(r)));

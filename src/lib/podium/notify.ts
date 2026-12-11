@@ -111,7 +111,7 @@ export async function tellRunner(opts: { athleteId: string; kind: 'approved' | '
     rejected: { title: 'ההזמנה שלך מפודיום מעל התקציב', body: `צריך להוריד ל-${shekel(budget)} או לדבר עם המועדון.` },
     edited: { title: '✏️ ההזמנה שלך מפודיום עודכנה', body: `המועדון עדכן את ההזמנה. סה״כ עכשיו ${shekel(opts.total)}.` },
     // Someone allowed to order for others filled it (Ofer, 10-29): who, and what it comes to.
-    orderedFor: { title: `🛒 ${opts.actorName || 'המועדון'} הזמין/ה עבורך מפודיום`, body: `סה״כ ${shekel(opts.total)} מתוך ${shekel(budget)}. אפשר לראות ולשנות עד הסגירה.` },
+    orderedFor: { title: `🛒 הזמנה עבורך מפודיום · ${opts.actorName || 'המועדון'}`, body: `סה״כ ${shekel(opts.total)} מתוך ${shekel(budget)}. אפשר לראות ולשנות עד הסגירה.` },
   }[opts.kind];
   await notifyAthlete({ athleteId: opts.athleteId, kind: 'podium_update', url: PODIUM_URL, tag: `podium-${opts.kind}-${opts.round.id}`, category: 'news', actorAthleteId: opts.actorId, ...copy });
 }
