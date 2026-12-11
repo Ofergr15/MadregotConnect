@@ -268,6 +268,9 @@ export const FEATURES = {
    *  → POST /api/client-diagnostics (client_diagnostics, migration 402), staff read GET /api/admin/client-diagnostics.
    *  Per caller (404 off). Only the athlete id is personal; everything else is allowlisted technical fields. */
   native_crash_reports: { label: 'דוחות קריסה מהטלפון (אפליקציה)', defaultEnabled: false },
+  /** r17 (native-private r17-ai-consent-mockup): the one-time consent sheet before the first @aicoach reply
+   *  (App Store 5.1.2(i), docs/app-store/privacy-labels.md F2). Mockup only, no server gating yet. Default off. */
+  native_ai_consent: { label: 'הסכמה לשליחה ל-AI (אפליקציה)', defaultEnabled: false },
   /** Native comment preview under a feed card (newest 1–2 + "הצגת כל N התגובות"); reads the feed's commentPreview. */
   native_feed_comment_preview: { label: 'תצוגת תגובות בכרטיס בפיד (אפליקציה)', defaultEnabled: false },
   native_mgmt_podium_admin: { label: 'ניהול פודיום (אפליקציה)', defaultEnabled: false },
