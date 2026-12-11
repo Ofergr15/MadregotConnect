@@ -32,17 +32,17 @@ type Gate =
   | { error?: undefined; channel: ReturnType<ReturnType<typeof getStreamServerClient>['channel']>; athleteId: string; type: ReactionType };
 
 async function gate(caller: VerifiedCaller, groupId: string, messageId: string, type: unknown): Promise<Gate> {
-  if (!caller.athleteId) return { error: NextResponse.json({ error: 'no athlete identity' }, { status: 403 }) };
+  if (!caller.athleteId) return { error: NextResponse.json({ error: 'no athlete identity', code: 'no_athlete' }, { status: 403 }) };
   // Gated rollout: chat_reactions is off by default and the server enforces it, not just the page.
   if (!(await isFeatureEnabled('chat_reactions', caller.athleteId).catch(() => false))) {
-    return { error: NextResponse.json({ error: 'Not found' }, { status: 404 }) };
+    return { error: NextResponse.json({ error: 'Not found', code: 'not_found' }, { status: 404 }) };
   }
-  if (!groupId || !messageId) return { error: NextResponse.json({ error: 'groupId and messageId required' }, { status: 400 }) };
-  if (!isReactionType(type)) return { error: NextResponse.json({ error: 'unknown reaction' }, { status: 400 }) };
+  if (!groupId || !messageId) return { error: NextResponse.json({ error: 'groupId and messageId required', code: 'bad_request' }, { status: 400 }) };
+  if (!isReactionType(type)) return { error: NextResponse.json({ error: 'unknown reaction', code: 'unknown_reaction' }, { status: 400 }) };
   const db = createServerClient();
   const roster = await groupChatMembers(db, groupId);
-  if (!roster) return { error: NextResponse.json({ error: 'not found' }, { status: 404 }) };
-  if (!mayEnter(caller, roster.ids)) return { error: NextResponse.json({ error: 'forbidden' }, { status: 403 }) };
+  if (!roster) return { error: NextResponse.json({ error: 'not found', code: 'not_found' }, { status: 404 }) };
+  if (!mayEnter(caller, roster.ids)) return { error: NextResponse.json({ error: 'forbidden', code: 'forbidden' }, { status: 403 }) };
   const stream = getStreamServerClient();
   let message: { cid?: string; type?: string; deleted_at?: unknown } | null = null;
   try {
@@ -52,9 +52,9 @@ async function gate(caller: VerifiedCaller, groupId: string, messageId: string, 
   }
   // An id from another chat (a private academy thread) is a 404 here, same as a missing one.
   if (!message || message.cid !== `${CHANNEL_TYPE}:${groupChannelId(groupId)}`) {
-    return { error: NextResponse.json({ error: 'not found' }, { status: 404 }) };
+    return { error: NextResponse.json({ error: 'not found', code: 'not_found' }, { status: 404 }) };
   }
-  if (message.type === 'deleted' || message.deleted_at) return { error: NextResponse.json({ error: 'message deleted' }, { status: 409 }) };
+  if (message.type === 'deleted' || message.deleted_at) return { error: NextResponse.json({ error: 'message deleted', code: 'message_deleted' }, { status: 409 }) };
   return { channel: stream.channel(CHANNEL_TYPE, groupChannelId(groupId)), athleteId: caller.athleteId, type };
 }
 
