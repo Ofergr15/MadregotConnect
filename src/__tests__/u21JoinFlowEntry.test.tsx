@@ -71,7 +71,7 @@ describe('the live registration screen (JoinFlow path step)', () => {
     const screen = getByTestId('join-path');
     expect(screen.contains(sec)).toBe(true);
     // Bottom means after the "not sure?" guidance line that closes the picker.
-    const unsure = [...screen.querySelectorAll('p')].find(p => p.textContent?.includes('לא בטוח'));
+    const unsure = [...screen.querySelectorAll('p')].find(p => p.textContent?.includes('עוד מתלבטים'));
     expect(unsure).toBeTruthy();
     expect(unsure!.compareDocumentPosition(sec) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const hrefs = [...sec.querySelectorAll('a')].map(a => a.getAttribute('href'));
