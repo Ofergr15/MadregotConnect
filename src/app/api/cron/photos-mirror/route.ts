@@ -1,3 +1,4 @@
+import { monitorCron } from '@/lib/sentry/cron';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { cronPaused } from '@/lib/cron-pause';
@@ -88,4 +89,4 @@ async function run(request: Request) {
   }
 }
 
-export const GET = run;
+export const GET = monitorCron('/api/cron/photos-mirror', run);

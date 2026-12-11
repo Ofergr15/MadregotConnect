@@ -198,6 +198,21 @@ export function bucketEffort(
   return { seconds, fromSegment: false };
 }
 
+/** Wall-clock order of two start_time strings (Convention A); unparseable sorts last. */
+function startMs(startTime: string | null | undefined): number {
+  if (!startTime) return Number.POSITIVE_INFINITY;
+  const s = startTime.trim().replace(' ', 'T');
+  const ms = Date.parse(/(Z|[+-]\d{2}:?\d{2})$/.test(s) ? s : `${s}Z`);
+  return Number.isNaN(ms) ? Number.POSITIVE_INFINITY : ms;
+}
+
+/** The tie rule for equal times: earlier start, then the smaller id. Order-independent. */
+function runsBefore(r: RunActivityRow, best: { date: string; id: string | null }): boolean {
+  const a = startMs(r.start_time), b = startMs(best.date);
+  if (a !== b) return a < b;
+  return (r.id ?? '\uffff') < (best.id ?? '\uffff');
+}
+
 export function computeDistanceBests<T extends RunActivityRow>(
   runs: T[],
   /**
@@ -219,7 +234,13 @@ export function computeDistanceBests<T extends RunActivityRow>(
       const effort = bucketEffort(r, b);
       if (!effort) continue;
 
-      if (!best || effort.seconds < best.seconds) {
+      // A tie goes to the EARLIER run (then the smaller id), whatever order the rows came in.
+      // It used to be "first row wins", so the answer followed each caller's query order:
+      // /api/athletes/prs reads newest-first and the club snapshot reads by id, and two equal
+      // times put one run on the profile and another in the club table (d0112 item 7). Earlier
+      // is also what the record history says: an equal time never broke the record
+      // (record-history.ts walks by date, strictly faster only).
+      if (!best || effort.seconds < best.seconds || (effort.seconds === best.seconds && runsBefore(r, best))) {
         best = {
           seconds: effort.seconds,
           date: r.start_time,

@@ -12,6 +12,8 @@
  * server for a non-staff caller.
  */
 
+import { withCleanCheerSpots } from './cheer-spots';
+
 export const EVENT_STATUSES = ['draft', 'scheduled', 'published'] as const;
 export type EventStatus = (typeof EVENT_STATUSES)[number];
 
@@ -97,10 +99,16 @@ export function normaliseBlocks(input: unknown): EventBlock[] | null {
       kind: b.kind,
       position: out.length,
       enabled: b.enabled !== false,
-      config: b.config && typeof b.config === 'object' && !Array.isArray(b.config) ? (b.config as Record<string, unknown>) : {},
+      config: blockConfig(b.kind, b.config),
     });
   }
   return out;
+}
+
+/** A block's config as stored: an object (else {}); a `route` block's `cheerSpots` cleaned (lib/events/cheer-spots.ts). */
+function blockConfig(kind: BlockKind, input: unknown): Record<string, unknown> {
+  const config = input && typeof input === 'object' && !Array.isArray(input) ? (input as Record<string, unknown>) : {};
+  return kind === 'route' ? withCleanCheerSpots(config) : config;
 }
 
 /** Blocks a caller should see, in order. Members get enabled blocks only. */

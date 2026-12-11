@@ -553,7 +553,7 @@ export default function RegistrationsQueue() {
             onClick={() => mutate()}
             className="mt-3 w-full min-h-[44px] rounded-full bg-page text-sm font-semibold text-ink-700 active:bg-ink-300/40"
           >
-            נסה שוב
+            נסו שוב
           </button>
         </div>
       ) : (
