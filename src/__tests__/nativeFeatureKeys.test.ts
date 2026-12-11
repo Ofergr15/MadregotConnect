@@ -26,6 +26,7 @@ import { FEATURES } from '@/lib/features/flags';
  * 11.12 (T96): + 22 keys from native-private o-integration-11 (b26ce8dd0), t75–t79 and t92 that FEATURES
  *        lacked (r18 academy x5, T48/T53/T57–T63, n0312, official results, workout share, mgmt surveys, rsvp ink,
  *        settings design, run status tone, inbox runs today, week type match). valencia_v4 / _v4_extras skipped (Valencia is over).
+ * 11.12 (T108): + native_flag_catalog (the staged-rollout screen fed by the /api/features/me catalog).
  */
 const NATIVE_KEYS = [
   "academy_chat_send",
@@ -94,6 +95,7 @@ const NATIVE_KEYS = [
   "native_feed_pr_badge",
   "native_feed_run_chat",
   "native_feed_scope",
+  "native_flag_catalog",
   "native_foreground_refresh",
   "native_inbox_fold_likes",
   "native_inbox_fold_runs",

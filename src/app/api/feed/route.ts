@@ -11,6 +11,7 @@ import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { loadFeedContext } from '@/lib/feed/context';
 import { blockedAuthorIds } from '@/lib/moderation/blocks';
 import { parseSquadParam } from '@/lib/feed/squad-filter';
+import { internalErrorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,6 +19,9 @@ export const dynamic = 'force-dynamic';
  *  than passed through, so the param can't be used to probe for other values. */
 const FILTERABLE_TYPES = ['activity', 'post', 'achievement', 'announcement', 'new_plan'];
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** T106: a page the server-side filters emptied, with more behind it, is re-read from its own end at most
+ *  this many times, so the client never gets `items: []` with a nextCursor (which read as "the feed is empty"). */
+export const MAX_EXTRA_FEED_READS = 2;
 
 /**
  * GET /api/feed?cursor=<occurredAt>,<id>&limit=20&types=announcement,post&squad=<groupId|academy|favorites|mine>
@@ -123,7 +127,7 @@ async function handleGET(request: Request) {
     // nothing would read as an empty club), and without author-less club posts.
     const visRead = testRead.then((ids) => callerVisibility(supabase, auth.user, ids));
     visRead.catch(() => {});
-    const pageQuery = (authors: string[] | null) => {
+    const pageQuery = (authors: string[] | null, cursor: typeof parsedCursor = parsedCursor) => {
       let q = supabase
         .from('feed_items')
         .select(FEED_SELECT)
@@ -137,9 +141,9 @@ async function handleGET(request: Request) {
 
       // Cursor is "<iso timestamp>,<uuid>": strictly-after in the composite sort order.
       // Both parts are validated by parseFeedCursor before they reach this filter string.
-      if (parsedCursor) {
-        const orFilter = feedCursorOrFilter(parsedCursor);
-        q = orFilter ? q.or(orFilter) : q.lt('occurred_at', parsedCursor.time);
+      if (cursor) {
+        const orFilter = feedCursorOrFilter(cursor);
+        q = orFilter ? q.or(orFilter) : q.lt('occurred_at', cursor.time);
       }
       return q;
     };
@@ -147,11 +151,13 @@ async function handleGET(request: Request) {
     const firstRead = Promise.resolve(pageQuery(squadAuthorIds));
     firstRead.catch(() => {});
     let pageRead = firstRead;
+    let pageAuthors = squadAuthorIds;
     const vis = await visRead;
     if (vis.scope) {
       const allowed = vis.scope.athleteIds;
       const narrowed = (squadAuthorIds ?? [...allowed]).filter((id) => allowed.has(id));
       if (narrowed.length === 0) return NextResponse.json({ items: [], nextCursor: null });
+      pageAuthors = narrowed;
       pageRead = Promise.resolve(pageQuery(narrowed));
     }
 
@@ -159,25 +165,41 @@ async function handleGET(request: Request) {
     // alongside it rather than after it: one function↔DB round trip (~225 ms to
     // Tokyo) less on the request the first card waits for. pendingAthleteIds never
     // rejects (a failed read is an empty set).
-    const { data: rows, error } = await pageRead;
-    if (error) throw error;
+    let hidden: Set<string> | null = null;
+    let raw: Record<string, unknown>[] = [];
+    let hasMore = false;
+    let page: typeof raw = [];
+    for (let extraReads = 0; ; extraReads++) {
+      const { data: rows, error } = await pageRead;
+      if (error) throw error;
 
-    const raw = (rows || []).slice(0, limit);
-    const hasMore = (rows || []).length > limit;
-    // A runner the club hasn't approved yet stays out of everyone's feed but
-    // their own (#77). Filtered after the slice so the cursor still walks the
-    // raw order — a page may come back short, never skipped.
-    const pending = await pendingRead;
-    if (auth.user.athleteId) pending.delete(auth.user.athleteId);
-    // Test accounts (migration 201): hidden from other members, visible to
-    // themselves and staff — dropped through the same filter as pending authors.
-    // A test-account caller: everyone outside its demo group (already narrowed in the query).
-    for (const id of vis.hidden) pending.add(id);
-    // Members this viewer blocked (migration 203) — fails open to nobody.
-    for (const id of await blockedRead) pending.add(id);
-    // A birthday set to "circle only" (story_instances.placement, 162) lives on the circles, not in the list.
-    const page = (withoutPendingAuthors(raw as { author_athlete_id?: string | null }[], pending) as typeof raw)
-      .filter((r) => !((r as { payload?: { circleOnly?: unknown } | null }).payload?.circleOnly));
+      raw = ((rows || []) as unknown as Record<string, unknown>[]).slice(0, limit);
+      hasMore = (rows || []).length > limit;
+      if (!hidden) {
+        // A runner the club hasn't approved yet stays out of everyone's feed but
+        // their own (#77). Filtered after the slice so the cursor still walks the
+        // raw order — a page may come back short, never skipped.
+        const pending = await pendingRead;
+        if (auth.user.athleteId) pending.delete(auth.user.athleteId);
+        // Test accounts (migration 201): hidden from other members, visible to
+        // themselves and staff — dropped through the same filter as pending authors.
+        // A test-account caller: everyone outside its demo group (already narrowed in the query).
+        for (const id of vis.hidden) pending.add(id);
+        // Members this viewer blocked (migration 203) — fails open to nobody.
+        for (const id of await blockedRead) pending.add(id);
+        hidden = pending;
+      }
+      // A birthday set to "circle only" (story_instances.placement, 162) lives on the circles, not in the list.
+      page = (withoutPendingAuthors(raw as { author_athlete_id?: string | null }[], hidden) as typeof raw)
+        .filter((r) => !((r as { payload?: { circleOnly?: unknown } | null }).payload?.circleOnly));
+
+      // T106: every row of this page was filtered out but more exist — an empty page with a nextCursor reads
+      // as "nothing here" on the client. Re-read from this page's end, at most MAX_EXTRA_FEED_READS times;
+      // past that the client gets the empty page and its cursor, and keeps paging as before.
+      const end = raw[raw.length - 1] as { occurred_at: string; id: string } | undefined;
+      if (page.length > 0 || !hasMore || !end || extraReads >= MAX_EXTRA_FEED_READS) break;
+      pageRead = Promise.resolve(pageQuery(pageAuthors, parseFeedCursor(encodeFeedCursor(end))));
+    }
 
     // Likes, comment previews and plan verdicts for the whole page — see
     // lib/feed/context.ts, which the single-item route uses too so a card opened
@@ -196,7 +218,8 @@ async function handleGET(request: Request) {
     return NextResponse.json({ items, nextCursor });
   } catch (err: unknown) {
     console.error('Feed fetch error:', err);
-    return NextResponse.json({ error: 'Failed to load feed' }, { status: 500 });
+    // Fixed body: the raw error (a PostgREST message, a column name) never reaches the client.
+    return NextResponse.json(internalErrorBody('Failed to load feed'), { status: 500 });
   }
 }
 
