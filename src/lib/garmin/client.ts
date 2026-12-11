@@ -60,20 +60,16 @@ export class GarminClient {
    * value the watch didn't record (no watch worn, or the phone hasn't synced
    * yet) — never zero, since a zero would average into the week as a real night.
    */
-  async getWellness(date: string): Promise<{ sleepSeconds: number | null; restingHr: number | null }> {
+  async getWellness(date: string): Promise<WellnessNight> {
     if (!this.wellnessSession) {
       await this.restoreSession();
       this.wellnessSession = true;
     }
     // Noon UTC, so the library's local-date formatting lands on `date` in any server timezone.
     const data = (await this.gc.getSleepData(new Date(`${date}T12:00:00Z`))) as any;
-    const sleep = Number(data?.dailySleepDTO?.sleepTimeSeconds);
-    const rhr = Number(data?.restingHeartRate);
-    if (!(sleep > 0) && !(rhr > 0)) noteEmptyWellness(data);
-    return {
-      sleepSeconds: Number.isFinite(sleep) && sleep > 0 ? Math.round(sleep) : null,
-      restingHr: Number.isFinite(rhr) && rhr > 0 ? Math.round(rhr) : null,
-    };
+    const night = parseSleepPayload(data);
+    if (night.sleepSeconds == null && night.restingHr == null) noteEmptyWellness(data);
+    return night;
   }
 
   /**
@@ -339,6 +335,32 @@ export class GarminClient {
       return false;
     }
   }
+}
+
+// ── The daily-sleep payload, read ─────────────────────────────────────────────
+export type WellnessNight = { sleepSeconds: number | null; restingHr: number | null; sleepScore: number | null };
+
+/**
+ * One `sleep-service/sleep/dailySleepData` answer → the night's numbers. Null for a value
+ * the watch didn't record (no watch worn, the phone hasn't synced yet, or a device with no
+ * sleep score) — never zero, since a zero would average into the week as a real night.
+ *
+ * The sleep score is Garmin's 0-100 overall score at `dailySleepDTO.sleepScores.overall.value`
+ * (garmin-connect 1.6 `SleepDTO`). It arrives in the same answer as the sleep time, so storing
+ * it costs no extra call. Garmin answers 0 for a night it could not score; outside 1-100 is
+ * treated the same way.
+ */
+export function parseSleepPayload(data: unknown): WellnessNight {
+  const d = data as { dailySleepDTO?: { sleepTimeSeconds?: unknown; sleepScores?: { overall?: { value?: unknown } } }; restingHeartRate?: unknown } | null;
+  const sleep = Number(d?.dailySleepDTO?.sleepTimeSeconds);
+  const rhr = Number(d?.restingHeartRate);
+  const rawScore = d?.dailySleepDTO?.sleepScores?.overall?.value;
+  const score = rawScore == null ? NaN : Number(rawScore);
+  return {
+    sleepSeconds: Number.isFinite(sleep) && sleep > 0 ? Math.round(sleep) : null,
+    restingHr: Number.isFinite(rhr) && rhr > 0 ? Math.round(rhr) : null,
+    sleepScore: Number.isFinite(score) && score > 0 && score <= 100 ? Math.round(score) : null,
+  };
 }
 
 // ── Diagnostics: what an empty wellness answer looked like (2026-10-11) ──────
