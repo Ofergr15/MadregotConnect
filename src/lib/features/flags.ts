@@ -610,6 +610,10 @@ export const FEATURES = {
   native_inbox_runs_today: { label: 'תיבה: ריצות החברים היום בשורה אחת (אפליקציה)', defaultEnabled: false },
   /** T79: a run done on another day matches the workout of its TYPE (client side, no new request). */
   native_week_type_match: { label: 'השבוע: התאמת ריצה לאימון לפי סוג (אפליקציה)', defaultEnabled: false },
+  /** T94b: the weekly summary card on השבוע, its editor + share image, the staff club default, and the
+   *  per-runner push on the runner's own week range (GET /api/week-summary, /api/week-summary/settings,
+   *  /api/admin/week-summary-default, cron/tick). Off = 404 on those routes and no push. */
+  native_week_summary: { label: 'השבוע: סיכום שבועי, עריכה ושיתוף (אפליקציה)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;

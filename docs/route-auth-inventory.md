@@ -1,6 +1,6 @@
 # API route auth inventory
 
-Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-03 (513 routes). Pinned by
+Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-03 (516 routes). Pinned by
 `src/__tests__/routeAuthInventory.test.ts`: a new route must either gate on a verified
 session (or CRON_SECRET / a device token / a signed URL) or be added to the public allowlist
 there with a reason — so this file and the code cannot silently drift apart. The test reads the
@@ -262,6 +262,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/admin/trainee-data-coverage` | GET | resolveVerifiedCaller | verified |
 | `/api/admin/users` | DELETE,GET,PUT | requireStaff, resolveVerifiedCaller | verified |
 | `/api/admin/view-as` | GET | requireSession | verified |
+| `/api/admin/week-summary-default` | GET,PUT | requireStaffCaller | verified |
 | `/api/athletes` | DELETE,GET,POST,PUT | afterPackMove, notifyPackScheduled, requireSession, requireStaff | verified |
 | `/api/athletes/[id]/availability` | PUT | notifyStaff, resolveVerifiedCaller, staff | verified |
 | `/api/athletes/[id]/connections` | GET | resolveVerifiedCaller | verified |
@@ -587,6 +588,8 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/week-setup/polls` | DELETE,POST | gate, publishPoll, requireStaffCaller | verified |
 | `/api/week-setup/skip` | POST | requireStaffCaller | verified |
 | `/api/week-setup/watches` | GET | requireStaffCaller | verified |
+| `/api/week-summary` | GET | resolveVerifiedCaller | verified |
+| `/api/week-summary/settings` | DELETE,GET,PUT | resolveVerifiedCaller | verified |
 | `/api/week-story` | GET,PATCH | resolveVerifiedCaller | verified |
 | `/api/week-story/card` | GET | resolveVerifiedCaller | verified |
 | `/api/week-story/compare` | GET | resolveVerifiedCaller | verified |

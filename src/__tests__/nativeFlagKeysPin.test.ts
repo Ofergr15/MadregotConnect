@@ -202,6 +202,7 @@ const NATIVE_KEYS = [
   'native_week_session_headline',
   'native_week_setup_progress',
   'native_week_share',
+  'native_week_summary',
   'native_week_swipe',
   'native_week_ten',
   'native_week_tomorrow_rsvp',
