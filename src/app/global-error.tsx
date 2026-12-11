@@ -1,5 +1,7 @@
 'use client';
 
+import { useEffect } from 'react';
+import * as Sentry from '@sentry/nextjs';
 import { CrashScreen } from '@/components/CrashScreen';
 
 /**
@@ -20,6 +22,7 @@ export default function GlobalError({
   error: Error & { digest?: string };
   retry: () => void;
 }) {
+  useEffect(() => { Sentry.captureException(error); }, [error]);
   return (
     <html lang="he" dir="rtl">
       <body>
