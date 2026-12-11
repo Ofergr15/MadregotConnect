@@ -32,7 +32,7 @@ async function run(request: Request) {
     const url = new URL(request.url);
     const sunday = url.searchParams.get('sunday') ?? israelDateAnchor(new Date()).toISOString().slice(0, 10);
     if (!isCalendarDate(sunday) || !isSunday(sunday)) {
-      return NextResponse.json({ error: 'sunday must be a Sunday (YYYY-MM-DD)' }, { status: 400 });
+      return NextResponse.json({ error: 'sunday must be a Sunday (YYYY-MM-DD)', code: 'invalid_sunday' }, { status: 400 });
     }
     const w = yourWeekWindows(sunday);
     const db = createServerClient();
