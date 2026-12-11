@@ -12,6 +12,9 @@ vi.mock('@/i18n/locale', () => ({ getLocaleFromCookie: async () => cookieLocale 
 
 const { default: PrivacyPage } = await import('@/app/privacy/page');
 const { default: SupportPage } = await import('@/app/support/page');
+const { default: TermsPage } = await import('@/app/terms/page');
+const { proxy } = await import('@/proxy');
+const { NextRequest } = await import('next/server');
 const { isPublicPath } = await import('@/lib/public-paths');
 const { lintHebrewCopy } = await import('@/lib/i18n/he-copy-lint');
 
@@ -30,6 +33,34 @@ describe('legal pages', () => {
   it('are public: no sign-in, no maintenance cover', () => {
     expect(isPublicPath('/privacy')).toBe(true);
     expect(isPublicPath('/support')).toBe(true);
+    expect(isPublicPath('/terms')).toBe(true);
+  });
+
+  it('each answers 200 to a caller with no session or cookies', async () => {
+    const pages = { '/privacy': PrivacyPage, '/support': SupportPage, '/terms': TermsPage } as const;
+    for (const [path, Page] of Object.entries(pages)) {
+      const res = proxy(new NextRequest(`https://madregot.app${path}`));
+      expect(res.status, path).toBe(200);
+      expect(res.headers.get('location'), path).toBeNull();
+      const v = render(await Page(sp()));
+      expect(v.getByRole('heading', { level: 1 }).textContent).toBeTruthy();
+      cleanup();
+    }
+  });
+
+  it('every page is marked טיוטה at the top until the owner approves the wording', async () => {
+    for (const Page of [PrivacyPage, SupportPage, TermsPage]) {
+      const v = render(await Page(sp('he')));
+      const note = v.getByTestId('legal-draft');
+      expect(note.textContent).toMatch(/^טיוטה/);
+      expect(note.compareDocumentPosition(v.getByRole('heading', { level: 1 })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      cleanup();
+    }
+  });
+
+  it('terms link to the privacy policy', async () => {
+    const v = render(await TermsPage(sp('he')));
+    expect(v.getByRole('link', { name: he.legalPages.terms.privacyLink }).getAttribute('href')).toBe('/privacy?lang=he');
   });
 
   it('Hebrew by default (cookie), English by ?lang=en whatever the cookie says', async () => {
@@ -55,7 +86,7 @@ describe('legal pages', () => {
   });
 
   it('he and en say the same things: same sections, same number of points', () => {
-    for (const page of ['privacy', 'support'] as const) {
+    for (const page of ['privacy', 'support', 'terms'] as const) {
       const h = he.legalPages[page] as Copy;
       const e = en.legalPages[page] as Copy;
       expect(e.sections.map((s) => [!!s.body, s.items?.length ?? 0])).toEqual(h.sections.map((s) => [!!s.body, s.items?.length ?? 0]));
@@ -63,7 +94,7 @@ describe('legal pages', () => {
   });
 
   it('English copy has no Hebrew except the language switch; Hebrew copy passes the house lint', () => {
-    for (const page of ['privacy', 'support'] as const) {
+    for (const page of ['privacy', 'support', 'terms'] as const) {
       const e = en.legalPages[page] as Copy & Record<string, unknown>;
       expect(strings(e).filter((s) => HEB.test(s) && s !== e.switchTo)).toEqual([]);
       const h = he.legalPages[page] as Copy & Record<string, unknown>;
