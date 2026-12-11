@@ -401,6 +401,16 @@ function loadBoardConfig(db: Db, eventId: string) {
     : r).then((r) => ({ data: checked<BoardConfigRow>(r as unknown as CheckedRead<BoardConfigRow>, 'race_live_config', { missingOk: true }) }));
 }
 
+/** The gun alone (race_live_config.race_start_at, ISO), for the `{enabled:false}` answer: a member without race_live
+ *  still counts down to the real start (the app's feed band and Valencia tab, owner 01.12). null when unset, when the
+ *  event has no config row, or on a pre-320 database (no column). Not a secret: the same instant the organiser publishes. */
+export async function raceStartAt(db: Db, eventId: string): Promise<string | null> {
+  const r = await db.from('race_live_config').select('race_start_at').eq('event_id', eventId).maybeSingle();
+  if (r.error || !r.data) return null;
+  const v = (r.data as { race_start_at?: string | null }).race_start_at;
+  return typeof v === 'string' && v ? v : null;
+}
+
 /** The race_live_config columns liveBoard reads; race_start_at is absent on a pre-320 database. */
 type BoardConfigRow = { source: string | null; active: boolean | null; last_polled_at: string | null; poll_from: string | null; poll_to: string | null; race_start_at?: string | null };
 /** One event_group_assignments row with its pace group's label. */

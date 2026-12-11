@@ -6,6 +6,7 @@ import { israelToday } from '@/lib/utils';
 import { clubRecordHistory, filterRecordTable, isOnTimeTable, paceHiddenRows, type SexFilter } from '@/lib/records/board';
 import { readRoster, officialActivityIds, benchmarkBests, scopeRecordsSnapshot } from '@/lib/records/server';
 import { plausibleBuckets } from '@/lib/prs/club-records';
+import { officialRecordTimesFor, withOfficialBuckets } from '@/lib/race-results/records';
 import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 
 export const dynamic = 'force-dynamic';
@@ -64,13 +65,15 @@ export async function GET(request: Request) {
     // snapshot and never rewrites it.
     const visRead = callerVisibility(supabase, caller);
     visRead.catch(() => {});
+    // S4c (race_results_v2, default off): a run with an official race result reads the official time.
+    const officialTimesRead = officialRecordTimesFor(supabase, caller.athleteId);
     const { snapshot: stored, recomputed } = await getClubRecords(supabase, { refresh, readOnly: !!caller.viewingAsBy });
     // A test-account caller (App Review) sees only its demo group's records.
     const vis = await visRead;
     const scoped = vis.scope ? scopeRecordsSnapshot(stored, vis.sees) : stored;
     // d0112 item 4: a stored snapshot may predate the one plausibility rule — drop any stated
     // time it fails (recordBests already does on every recompute; synced rows pass untouched).
-    const snapshot = { ...scoped, buckets: plausibleBuckets(scoped.buckets) };
+    const snapshot = withOfficialBuckets({ ...scoped, buckets: plausibleBuckets(scoped.buckets) }, await officialTimesRead);
 
     const sexQ = url.searchParams.get('sex');
     const sex: SexFilter = sexQ === 'm' || sexQ === 'f' ? sexQ : 'all';
