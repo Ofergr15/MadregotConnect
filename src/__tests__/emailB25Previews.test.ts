@@ -31,7 +31,6 @@ async function renderAll() {
 
   add('01-welcome.html', 'תודה שנרשמת', club.welcomeEmail({ name: 'דנה כהן', coachName: 'עופר', groupName: 'קבוצה 2' }));
   add('02-newsletter.html', 'עדכונים (ניוזלטר)', club.newsletterEmail({ ...club.SAMPLE_NEWSLETTER, name: 'דנה' }));
-  add('03-registration-declined.html', 'ההרשמה לא אושרה', club.registrationDeclinedEmail({ name: 'דנה' }));
 
   await mail.notifyRegistrationReceived({ email: 'dana@example.com', name: 'דנה' });
   add('04-registration-received.html', 'ההרשמה התקבלה', captured.registration_received);

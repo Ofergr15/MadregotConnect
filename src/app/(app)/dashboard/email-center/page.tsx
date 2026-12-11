@@ -102,7 +102,6 @@ function PreviewTab() {
         <select value={kind} onChange={e => setKind(e.target.value)} className="rounded-xl border px-3 py-2 text-sm">
           <option value="welcome">{t('preview.kind.welcome')}</option>
           <option value="newsletter">{t('preview.kind.newsletter')}</option>
-          <option value="declined">{t('preview.kind.declined')}</option>
         </select>
         <button onClick={test} className="rounded-full bg-[#F0643C] px-4 py-2 text-sm font-bold text-white">{t('sendTest')}</button>
         {msg && <span className="text-sm text-ink-500">{msg}</span>}

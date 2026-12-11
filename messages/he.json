@@ -7106,8 +7106,7 @@
       "testSent": "נשלח מייל בדיקה אל {to}",
       "kind": {
         "welcome": "תודה שנרשמת",
-        "newsletter": "עדכונים (דוגמה)",
-        "declined": "ההרשמה לא אושרה"
+        "newsletter": "עדכונים (דוגמה)"
       },
       "loadFailed": "לא נטען ({error})",
       "subject": "נושא:",

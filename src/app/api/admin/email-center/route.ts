@@ -4,7 +4,7 @@ import { resolveVerifiedCaller, type VerifiedCaller } from '@/lib/auth/self-or-s
 import { isFeatureEnabled } from '@/lib/features/server';
 import { sendEmail } from '@/lib/email/send';
 import {
-  newsletterEmail, welcomeEmail, registrationDeclinedEmail, SAMPLE_NEWSLETTER, cleanNewsletter,
+  newsletterEmail, welcomeEmail, SAMPLE_NEWSLETTER, cleanNewsletter,
   type BuiltEmail, type NewsletterInput,
 } from '@/lib/email/club-mail';
 import { recipientStatuses, campaignTotals, unopened, SEND_ALL_CONFIRM, type LogRow } from '@/lib/email/tracking';
@@ -15,7 +15,7 @@ export const maxDuration = 300;
 /**
  * /api/admin/email-center — b25 club email center (flag `email_center`, migration 222).
  *
- *   GET  ?preview=welcome|newsletter|declined   → { subject, html } (sample data)
+ *   GET  ?preview=welcome|newsletter            → { subject, html } (sample data)
  *   GET                                        → campaigns with totals + transactional mail by template (30 days)
  *   GET  ?campaign=<id>                        → per-recipient status + who hasn't opened
  *   POST { action: 'preview', input }          → { subject, html } of a composed newsletter
@@ -53,7 +53,6 @@ const notReady = () => NextResponse.json({ ready: false, error: 'migration 222 n
 
 function build(kind: string, input: NewsletterInput | null, name?: string | null): BuiltEmail | null {
   if (kind === 'welcome') return welcomeEmail({ name, coachName: null, groupName: null });
-  if (kind === 'declined') return registrationDeclinedEmail({ name });
   if (kind === 'newsletter') return newsletterEmail({ ...(input || SAMPLE_NEWSLETTER), name });
   return null;
 }

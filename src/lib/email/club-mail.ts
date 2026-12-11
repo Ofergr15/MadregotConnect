@@ -4,8 +4,8 @@ import { renderEmail, renderSteps, renderNextUp, renderTip, esc } from './templa
 
 /**
  * b25 — the club mails that are not a reaction to one person's action: the welcome
- * after sign-up and the periodic "עדכונים" newsletter, plus the sign-up declined mail
- * the club never had. Builders only — pure, no I/O — so the admin preview screen, the
+ * after sign-up and the periodic "עדכונים" newsletter. A declined sign-up is never
+ * emailed (owner decision, 2026-12-11). Builders only — pure, no I/O — so the admin preview screen, the
  * design previews (design/b25/emails/) and the real send all render the same bytes.
  *
  * All three go through renderEmail: one shell, so the newsletter cannot drift off the
@@ -108,25 +108,6 @@ export function newsletterEmail(p: NewsletterInput): BuiltEmail {
       bodyHtml: newsletterItems(p.items),
       cta,
       footerNote: 'קיבלת את המייל כי את/ה חבר/ה במועדון מדרגות. לא רוצה עדכונים במייל? משיבים "הסר" ונוריד אותך מהרשימה.',
-    }),
-  };
-}
-
-/** Sign-up declined. Kind, short, and it gives a reason to come back. */
-export function registrationDeclinedEmail(p: { name?: string | null; reason?: string | null }): BuiltEmail {
-  const name = first(p.name);
-  return {
-    subject: 'לגבי ההרשמה שלך למדרגות',
-    html: renderEmail({
-      eyebrow: 'לגבי ההרשמה',
-      title: name ? `${name}, תודה שפנית אלינו` : 'תודה שפנית אלינו',
-      preheader: 'הפעם לא נוכל לצרף אותך, וזה לא סוף הדרך.',
-      paragraphs: [
-        'עברנו על ההרשמה, והפעם לא נוכל לצרף אותך למועדון.',
-        ...(p.reason ? [p.reason] : ['לרוב זה עניין של מקום בקבוצות או של רמת הכושר הנדרשת כרגע.']),
-        'נשמח לראות אותך שוב בעתיד. אפשר להשיב למייל הזה בכל שאלה.',
-      ],
-      signoff: 'בהצלחה בריצות,',
     }),
   };
 }

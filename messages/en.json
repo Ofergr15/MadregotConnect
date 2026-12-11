@@ -7106,8 +7106,7 @@
       "testSent": "Test email sent to {to}",
       "kind": {
         "welcome": "Thanks for registering",
-        "newsletter": "Updates (sample)",
-        "declined": "Registration not approved"
+        "newsletter": "Updates (sample)"
       },
       "loadFailed": "Could not load ({error})",
       "subject": "Subject:",
