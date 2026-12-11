@@ -2647,6 +2647,7 @@
       "achievements": "Achievements and recaps",
       "program": "Weekly program",
       "teammates": "Workouts from your teammates",
+      "group_chat": "Group chat",
       "news": "Updates and announcements",
       "events": "Event and race reminders",
       "management": "Running the club",
@@ -6982,6 +6983,9 @@
     "blockedTitle": "Official results unavailable",
     "blockedBody": "The results site refused our request ({reason}). Enter chip times manually."
   },
+  "raceResults": {
+    "unofficialTag": "Unofficial · by the watch"
+  },
   "raceLiveViewer": {
     "loadError": "Couldn't load the tracking. We'll try again in a moment.",
     "notOpen": "Live tracking isn't open yet.",
@@ -6999,7 +7003,7 @@
     "contactEmail": "madregot.club@gmail.com",
     "privacy": {
       "title": "Privacy Policy",
-      "updated": "Last updated: November 30, 2026",
+      "updated": "Last updated: December 10, 2026",
       "intro": "The Madregot app and website (madregot.app) serve the members of the Madregot running club: training plans, watch sync, the feed, chat and club activity. This page explains what is collected, why, and who sees it.",
       "switchTo": "עברית",
       "sections": [
@@ -7007,7 +7011,7 @@
           "title": "What we collect",
           "items": [
             "Account details: name, email, phone, birth date, gender, height and weight, shoe and kit sizes — what you enter when you register and in your profile.",
-            "Training data: when you connect Garmin or Strava, your activities come from them — distance, time, pace, heart rate, laps and the GPS route of each run. Garmin sign-in details are stored encrypted, only to keep the connection working.",
+            "Training data: when you connect Garmin or Strava, your activities come from them — distance, time, pace, heart rate, laps and the GPS route of each run. Garmin sign-in details are stored encrypted, only to keep the connection working. Madregot is not an official Garmin partner: the connection uses your own Garmin Connect sign-in, and Garmin may ask you to reconnect from time to time. We read your runs and send the club's workouts to your watch; we do not read sleep, weight or other health data from Garmin or Strava.",
             "Health information you choose to report: pain reports, workout feedback and the academy intake form.",
             "Content you create: photos, comments, chat messages, notes, event replies and club store orders.",
             "Location from your phone — in two cases only, see \"Location\" below.",
@@ -7038,13 +7042,13 @@
         },
         {
           "title": "Service providers",
-          "body": "Some of the work is done by providers that process data for us, only to provide the service: hosting and database (Vercel, Supabase), email (Resend), chat (Stream), notifications (Apple), Garmin and Strava (only if you connect them), AI services (Anthropic, OpenAI) that read training plan files and answer in the chat about your runs, and Google Drive for the club's photo albums. The website (not the iOS app) uses PostHog for usage analytics, including recordings of website sessions with typed text masked, and Vercel Speed Insights."
+          "body": "Some of the work is done by providers that process data for us, only to provide the service: hosting and database (Vercel, Supabase), email (Resend), chat (Stream), notifications (Apple), Garmin and Strava (only if you connect them), AI services (Anthropic, OpenAI) that read training plan files and answer in the chat about your runs, and Google Drive for the club's photo albums. The website uses PostHog for usage analytics, including recordings of website sessions with typed text masked, and Vercel Speed Insights. The iOS app sends usage analytics (screens opened, key actions, and the error type of a crash) to the same PostHog project, linked to your account, with no advertising id and no tracking across other companies; you can turn it off in Settings → Privacy → \"Share usage data\"."
         },
         {
           "title": "Retention and deletion",
           "items": [
             "Your data is kept while your account is active in the club.",
-            "Deleting your account: in the app, Settings → \"Delete account\" sends a request to the club admin, handled within 7 days. Your identifying details are removed; anonymous numbers stay in the club's statistics. You can also email us.",
+            "Deleting your account: in the app, Settings → \"Delete account\". You can also email us; email requests are handled within 7 days. Your identifying details are removed; anonymous numbers stay in the club's statistics. You can also email us.",
             "Race and \"near me\" locations: as described above."
           ]
         },
@@ -7056,7 +7060,7 @@
     },
     "support": {
       "title": "Support",
-      "updated": "Last updated: November 30, 2026",
+      "updated": "Last updated: December 10, 2026",
       "intro": "Madregot is the app of the Madregot running club. You sign in with the email you registered with the club.",
       "switchTo": "עברית",
       "privacyLink": "Privacy Policy",
@@ -7075,7 +7079,7 @@
         },
         {
           "title": "Deleting your account",
-          "body": "In the app, Settings → \"Delete account\", or by email below. Requests are handled within 7 days."
+          "body": "In the app, Settings → \"Delete account\", or by email below (email requests are handled within 7 days). See the Privacy Policy for what is deleted."
         }
       ]
     }

@@ -117,7 +117,6 @@ const BLOCKED_GAPS: Record<string, string> = {};
 /** Native paths with no route on main (a 404, so nothing to gate). Kept exact so the fixture stays honest. */
 const UNRESOLVED: readonly string[] = [
   'api/academy',
-  'api/account/delete',
   'api/admin/access-groups',
   'api/admin/access-groups/:param',
   'api/admin/access-groups/:param/members',
@@ -127,7 +126,6 @@ const UNRESOLVED: readonly string[] = [
   'api/admin/users/:param/screens',
   'api/auth/email-link/redeem',
   'api/chat',
-  'api/client-diagnostics',
   'api/client-metrics',
   'api/coach/quiet',
   'api/group-chat/photos',
