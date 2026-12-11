@@ -1,15 +1,29 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
-import { FEATURE_KEYS } from '@/lib/features/flags';
+import { FEATURES, FEATURE_KEYS, isAdminOnlyFeature } from '@/lib/features/flags';
 import { featureResolutions } from '@/lib/features/server';
 import { allowedScopeTypes } from '@/lib/features/flags';
 
 export const dynamic = 'force-dynamic';
 
-// GET /api/features/me → { features: { feedback_pain: boolean }, manage: ScopeType[] }
+// GET /api/features/me → { features: { feedback_pain: boolean }, manage: ScopeType[], catalog?: CatalogEntry[] }
 // What THIS caller sees switched on, plus which scopes they may manage (for the
 // staff screen's entry point). Fails closed: no row / no table = off.
+// `catalog` (T93) is every key in FEATURES with its Hebrew label, so the native staged-rollout
+// screen can list all flags, not only the ones it hard-codes. Only sent when `manage` is
+// non-empty: a regular runner gets no catalog field at all.
+interface CatalogEntry { key: string; label: string; defaultEnabled: boolean; adminOnly: boolean }
+
+function featureCatalog(): CatalogEntry[] {
+  return FEATURE_KEYS.map((key) => ({
+    key,
+    label: FEATURES[key].label,
+    defaultEnabled: FEATURES[key].defaultEnabled,
+    adminOnly: isAdminOnlyFeature(key),
+  }));
+}
+
 export async function GET(request: Request) {
   const { denied, caller } = await resolveVerifiedCaller(request);
   if (denied) { denied.headers.set('Cache-Control', 'private, no-store'); return denied; }
@@ -25,7 +39,8 @@ export async function GET(request: Request) {
     : [];
   // Per caller with no Vary: any max-age lets iOS URLCache / a browser hand the previous
   // user's flags to the next one on a shared iPad (QA 24.11 Q24-1). Same as me/capabilities.
-  return NextResponse.json({ features, manage }, {
+  const body = manage.length > 0 ? { features, manage, catalog: featureCatalog() } : { features, manage };
+  return NextResponse.json(body, {
     headers: { 'Cache-Control': 'private, no-store', 'Server-Timing': `db;dur=${dbMs.toFixed(1)}` },
   });
 }

@@ -1,0 +1,63 @@
+import { describe, expect, it, vi } from 'vitest';
+import { FEATURES, FEATURE_KEYS } from '@/lib/features/flags';
+
+/**
+ * T93: GET /api/features/me adds `catalog` (every FEATURES key with its label) for callers who
+ * may manage flags, so the native staged-rollout screen can list them all. A runner gets no
+ * catalog field at all.
+ */
+type Caller = { athleteId: string; isStaff: boolean; isSuperUser: boolean; role: string; roles: string[] };
+let caller: Caller = { athleteId: 'a1', isStaff: false, isSuperUser: false, role: 'runner', roles: [] };
+vi.mock('@/lib/auth/self-or-staff', () => ({
+  resolveVerifiedCaller: async () => ({ denied: null, caller }),
+}));
+vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({}) }));
+vi.mock('@/lib/features/server', () => ({
+  featureResolutions: async (keys: string[]) => Object.fromEntries(keys.map((k) => [k, { enabled: false }])),
+}));
+
+const { GET } = await import('@/app/api/features/me/route');
+
+interface CatalogEntry { key: string; label: string; defaultEnabled: boolean; adminOnly: boolean }
+interface Body { features: Record<string, boolean>; manage: string[]; catalog?: CatalogEntry[] }
+
+async function call(c: Caller): Promise<{ body: Body; cc: string }> {
+  caller = c;
+  const r = await GET(new Request('https://x.test/api/features/me'));
+  return { body: (await r.json()) as Body, cc: r.headers.get('cache-control') || '' };
+}
+
+describe('GET /api/features/me catalog', () => {
+  it('a regular runner gets no catalog field', async () => {
+    const { body, cc } = await call({ athleteId: 'a1', isStaff: false, isSuperUser: false, role: 'runner', roles: [] });
+    expect(body.manage).toEqual([]);
+    expect('catalog' in body).toBe(false);
+    expect(cc).toBe('private, no-store');
+  });
+
+  it('a coach with a manage list gets the full catalog', async () => {
+    const { body, cc } = await call({ athleteId: 'c1', isStaff: true, isSuperUser: false, role: 'coach', roles: ['coach'] });
+    expect(body.manage.length).toBeGreaterThan(0);
+    expect(body.catalog).toHaveLength(FEATURE_KEYS.length);
+    expect(cc).toBe('private, no-store');
+  });
+
+  it('an admin gets every FEATURES key with its label, default and adminOnly', async () => {
+    const { body } = await call({ athleteId: 'ad1', isStaff: true, isSuperUser: false, role: 'admin', roles: ['admin'] });
+    const catalog = body.catalog ?? [];
+    expect(catalog).toHaveLength(Object.keys(FEATURES).length);
+    expect(catalog.map((e) => e.key).sort()).toEqual([...FEATURE_KEYS].sort());
+    for (const e of catalog) {
+      const def = FEATURES[e.key as keyof typeof FEATURES];
+      expect(e.label).toBe(def.label);
+      expect(e.defaultEnabled).toBe(def.defaultEnabled);
+      expect(e.adminOnly).toBe(e.key.startsWith('native_mgmt_'));
+    }
+  });
+
+  it('a staff member whose roles grant no scope gets no catalog', async () => {
+    const { body } = await call({ athleteId: 's1', isStaff: true, isSuperUser: false, role: 'runner', roles: [] });
+    expect(body.manage).toEqual([]);
+    expect('catalog' in body).toBe(false);
+  });
+});
