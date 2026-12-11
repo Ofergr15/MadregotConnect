@@ -1,6 +1,29 @@
 {
   "$comment": "Response contracts for the routes the native iOS app calls (ios/docs/API_CONTRACT.md on branch native-ios + the Swift client on u21-native). Success (2xx) bodies only. Validated by src/__tests__/iosRouteContracts.test.ts; breaking changes against docs/contracts/ios-routes.baseline.json fail CI. Subset of JSON Schema: type, properties, required, items, enum, $ref to #/$defs.",
   "$defs": {
+    "ClubTrend": {
+      "$comment": "lib/admin/club-week.ts Trend: this club week so far vs the same stretch of last week.",
+      "type": "object", "required": ["now", "prev"],
+      "properties": { "now": { "type": "number" }, "prev": { "type": "number" } }
+    },
+    "LeaderboardEntry": {
+      "$comment": "GET /api/groups/leaderboard row (one member). distanceKm/runs/durationMin = this Monday-based activity week; monthlyKm/monthlyRuns = this Israel calendar month; km one decimal.",
+      "type": "object",
+      "required": ["id", "name", "groupId", "gender", "distanceKm", "runs", "durationMin", "weekStreak", "monthlyKm", "monthlyRuns", "eventCount"],
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": ["string", "null"] },
+        "groupId": { "type": ["string", "null"] },
+        "gender": { "type": ["string", "null"] },
+        "distanceKm": { "type": "number" },
+        "runs": { "type": "number" },
+        "durationMin": { "type": "number" },
+        "weekStreak": { "type": "number" },
+        "monthlyKm": { "type": "number" },
+        "monthlyRuns": { "type": "number" },
+        "eventCount": { "type": "number" }
+      }
+    },
     "Liker": {
       "type": "object",
       "required": ["athleteId", "name", "avatarUrl"],
@@ -1621,6 +1644,235 @@
               "reachedMonth": { "$comment": "YYYY-MM", "type": ["string", "null"] }
             }
           }
+        }
+      }
+    },
+    "admin.finance": {
+      "method": "GET", "path": "/api/admin/finance",
+      "note": "d0112 \"מחכה לך\" money rows + ניהול › כספים (?month=YYYY-MM, default this Israel month). MANAGER ONLY (super user or role admin): a coach gets 403. Built by buildFinance (lib/finance/summary.ts). todo is oldest-first; every group has at least one item; names are first name + initial. academy.tableMissing true = migration 115 not applied (no go_* groups then).",
+      "response": {
+        "type": "object",
+        "required": ["month", "collectedIls", "expectedIls", "missingIls", "changePct", "trend", "streams", "todo", "todoCount", "todoAmountIls", "allClosed"],
+        "properties": {
+          "month": { "type": "string" },
+          "collectedIls": { "type": "number" },
+          "expectedIls": { "type": "number" },
+          "missingIls": { "type": "number" },
+          "changePct": { "type": ["number", "null"] },
+          "trend": {
+            "type": "array",
+            "items": { "type": "object", "required": ["month", "collectedIls"], "properties": { "month": { "type": "string" }, "collectedIls": { "type": "number" } } }
+          },
+          "streams": {
+            "type": "object", "required": ["academy", "store", "podium"],
+            "properties": {
+              "academy": {
+                "type": "object", "required": ["collectedIls", "paid", "trainees", "tableMissing"],
+                "properties": { "collectedIls": { "type": "number" }, "paid": { "type": "number" }, "trainees": { "type": "number" }, "tableMissing": { "type": "boolean" } }
+              },
+              "store": {
+                "type": "object", "required": ["collectedIls", "paidOrders"],
+                "properties": { "collectedIls": { "type": "number" }, "paidOrders": { "type": "number" } }
+              },
+              "podium": {
+                "type": "object", "required": ["collectedIls", "exceptions", "clubFundsIls"],
+                "properties": { "collectedIls": { "type": "number" }, "exceptions": { "type": "number" }, "clubFundsIls": { "type": "number" } }
+              }
+            }
+          },
+          "todo": {
+            "type": "array",
+            "items": {
+              "type": "object", "required": ["kind", "title", "subtitle", "count", "amountIls", "oldestDays", "stale", "items"],
+              "properties": {
+                "kind": { "type": "string", "enum": ["go_links", "go_failed", "store_unpaid", "store_undelivered", "podium_pending"] },
+                "title": { "type": "string" },
+                "subtitle": { "type": "string" },
+                "count": { "type": "number" },
+                "amountIls": { "type": "number" },
+                "oldestDays": { "type": "number" },
+                "stale": { "type": "boolean" },
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "$comment": "id = athlete id (go_*) or order id. remindable is true only on go_* rows (POST /api/admin/finance/remind).",
+                    "type": "object", "required": ["id", "athleteId", "name", "amountIls", "days", "detail", "sentAt", "sentBy", "remindable"],
+                    "properties": {
+                      "id": { "type": "string" },
+                      "athleteId": { "type": ["string", "null"] },
+                      "name": { "type": "string" },
+                      "amountIls": { "type": ["number", "null"] },
+                      "days": { "type": ["number", "null"] },
+                      "detail": { "type": "string" },
+                      "sentAt": { "type": ["string", "null"] },
+                      "sentBy": { "type": ["string", "null"] },
+                      "remindable": { "type": "boolean" }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "todoCount": { "type": "number" },
+          "todoAmountIls": { "type": "number" },
+          "allClosed": { "type": "boolean" }
+        }
+      }
+    },
+    "admin.overview": {
+      "method": "GET", "path": "/api/admin/overview",
+      "note": "d0112 \"מחכה לך\" setup row (attention.unfinishedOnboarding). Staff only. A count whose table/column is not migrated yet is null (the row hides); any other read error counts 0. nextWeekStart is the plan week after the current one (YYYY-MM-DD). week is the Sunday club week so far; appOpeners null when PostHog is not configured.",
+      "response": {
+        "type": "object", "required": ["attention", "club", "week", "system"],
+        "properties": {
+          "attention": {
+            "type": "object", "required": ["pendingRegistrations", "openReports", "unfinishedOnboarding", "nextWeekStart", "nextWeekPublished"],
+            "properties": {
+              "pendingRegistrations": { "type": ["number", "null"] },
+              "openReports": { "type": ["number", "null"] },
+              "unfinishedOnboarding": { "type": ["number", "null"] },
+              "nextWeekStart": { "type": "string" },
+              "nextWeekPublished": { "type": "boolean" }
+            }
+          },
+          "club": {
+            "type": "object", "required": ["athleteCount", "groupCount", "deliverySuccessRate"],
+            "properties": { "athleteCount": { "type": "number" }, "groupCount": { "type": "number" }, "deliverySuccessRate": { "type": ["number", "null"] } }
+          },
+          "week": {
+            "type": "object", "required": ["weekStart", "members", "activeMembers", "km", "runs", "silent7d", "appOpeners"],
+            "properties": {
+              "weekStart": { "type": "string" },
+              "members": { "type": "number" },
+              "activeMembers": { "$ref": "#/$defs/ClubTrend" },
+              "km": { "$ref": "#/$defs/ClubTrend" },
+              "runs": { "$ref": "#/$defs/ClubTrend" },
+              "silent7d": { "type": "number" },
+              "appOpeners": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/ClubTrend" }] }
+            }
+          },
+          "system": {
+            "type": "object", "required": ["maintenance", "syncedLast24h"],
+            "properties": { "maintenance": { "type": "boolean" }, "syncedLast24h": { "type": "number" } }
+          }
+        }
+      }
+    },
+    "activities.analysis.linked": {
+      "method": "GET", "path": "/api/activities/analysis",
+      "note": "d0112 run detail: only `linked`, the warm-up / cool-down saved as a run of its own the same day (<= 6 km, within 45 min before the start or after the end); the rest of this payload is activities.analysis. start is the stored wall-clock HH:mm; km one decimal; after true = after this run (cool-down), false = before it (warm-up). null when there is none. Not masked by hidden pace.",
+      "response": {
+        "type": "object", "required": ["linked"],
+        "properties": {
+          "linked": {
+            "type": ["object", "null"], "required": ["id", "start", "km", "after"],
+            "properties": { "id": { "type": "string" }, "start": { "type": "string" }, "km": { "type": "number" }, "after": { "type": "boolean" } }
+          }
+        }
+      }
+    },
+    "activities.details.rep-target": {
+      "method": "GET", "path": "/api/activities/details",
+      "note": "d0112 run detail \"החזרות מול היעד\": only repTarget + qualityName; the rest of this payload is activities.details. repTarget (lib/activities/rep-target.ts) is the repeated distance step on the watch's workout with the club's pack notation in its note: pace = this runner's pack, min/max = the packs' range, all sec/km; meters = rep length; reps = iterations. null when the workout has no such step. qualityName = the coach's name for the day's quality session when this run is it, else null.",
+      "response": {
+        "type": "object", "required": ["repTarget", "qualityName"],
+        "properties": {
+          "repTarget": {
+            "type": ["object", "null"], "required": ["pace", "min", "max", "meters", "reps"],
+            "properties": { "pace": { "type": "number" }, "min": { "type": "number" }, "max": { "type": "number" }, "meters": { "type": "number" }, "reps": { "type": "number" } }
+          },
+          "qualityName": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "onboarding": {
+      "method": "GET", "path": "/api/onboarding",
+      "note": "d0112 own-profile setup card. Self only (the session's athlete, no ?id=). { applicable: false } alone for an admin or an account with no athlete row; otherwise the full state (lib/onboarding/setup-tasks.ts computeSetupState). migrated false = migration 078 not applied: tourSeen true, tourSeenAt/completedAt null. pct 0-100; nextKey null when allDone.",
+      "response": {
+        "oneOf": [
+          {
+            "type": "object", "required": ["applicable"],
+            "properties": { "applicable": { "type": "boolean", "enum": [false] } }
+          },
+          {
+            "type": "object",
+            "required": ["applicable", "migrated", "tourSeen", "tourSeenAt", "memberSince", "completed", "completedAt", "tasks", "info", "doneCount", "totalCount", "pct", "nextKey", "allDone", "phoneApp"],
+            "properties": {
+              "applicable": { "type": "boolean", "enum": [true] },
+              "migrated": { "type": "boolean" },
+              "tourSeen": { "type": "boolean" },
+              "tourSeenAt": { "type": ["string", "null"] },
+              "memberSince": { "type": ["string", "null"] },
+              "completed": { "type": "boolean" },
+              "completedAt": { "type": ["string", "null"] },
+              "tasks": {
+                "type": "array",
+                "items": {
+                  "type": "object", "required": ["key", "done"],
+                  "properties": {
+                    "key": { "type": "string", "enum": ["watch", "photo", "personalInfo", "sizes", "notifications"] },
+                    "done": { "type": "boolean" },
+                    "meta": {
+                      "type": "object",
+                      "properties": { "source": { "type": "string" }, "filled": { "type": "number" }, "total": { "type": "number" }, "missing": { "type": "array", "items": { "type": "string" } } }
+                    }
+                  }
+                }
+              },
+              "info": {
+                "type": "array",
+                "items": {
+                  "type": "object", "required": ["key", "done", "waiting"],
+                  "properties": {
+                    "key": { "type": "string", "enum": ["paceGroup", "activeShoe"] },
+                    "done": { "type": "boolean" },
+                    "waiting": { "type": "boolean" },
+                    "meta": { "type": "object", "properties": { "groupName": { "type": "string" } } }
+                  }
+                }
+              },
+              "doneCount": { "type": "number" },
+              "totalCount": { "type": "number" },
+              "pct": { "type": "number" },
+              "nextKey": { "type": ["string", "null"], "enum": ["watch", "photo", "personalInfo", "sizes", "notifications", null] },
+              "allDone": { "type": "boolean" },
+              "phoneApp": {
+                "type": "object", "required": ["opened", "link"],
+                "properties": { "opened": { "type": "boolean" }, "link": { "type": ["string", "null"] } }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "groups.leaderboard": {
+      "method": "GET", "path": "/api/groups/leaderboard",
+      "note": "d0112 ניהול › דבוקות ורצים run count per pack. Any member. Club-wide, cached ~2 min, test accounts never in it. groupLeaderboards: pack id → that pack's members with km > 0 this activity week, most km first (each value an array of LeaderboardEntry; opted-out members stay here, so a pack's runs = the sum of its rows' runs). The five flat boards drop opted-out members and members with 0 on their metric. weekStart = Monday of the activity week, monthStart = YYYY-MM-01.",
+      "response": {
+        "type": "object",
+        "required": ["leaderboard", "leaderboardByStreak", "leaderboardByRuns", "leaderboardMonthly", "leaderboardByEvents", "groupLeaderboards", "weekStart", "monthStart"],
+        "properties": {
+          "leaderboard": { "type": "array", "items": { "$ref": "#/$defs/LeaderboardEntry" } },
+          "leaderboardByStreak": { "type": "array", "items": { "$ref": "#/$defs/LeaderboardEntry" } },
+          "leaderboardByRuns": { "type": "array", "items": { "$ref": "#/$defs/LeaderboardEntry" } },
+          "leaderboardMonthly": { "type": "array", "items": { "$ref": "#/$defs/LeaderboardEntry" } },
+          "leaderboardByEvents": { "type": "array", "items": { "$ref": "#/$defs/LeaderboardEntry" } },
+          "groupLeaderboards": { "type": "object" },
+          "weekStart": { "type": "string" },
+          "monthStart": { "type": "string" }
+        }
+      }
+    },
+    "onboarding.mark": {
+      "method": "POST", "path": "/api/onboarding",
+      "note": "d0112 own-profile setup card, the \"יאללה\" celebration button. Self only (the session's athlete). Body { markCompleted?: true, markTourSeen?: true }: one-way, idempotent stamps; the answer echoes each stamped column with its ISO time. 400 { error: 'Nothing to mark' } when neither is set; 403 { error } for an account with no athlete row; 501 { error } before migration 078 (treat as 'could not remember', not a failure). resetForTest (super user only) answers { ok: true, reset: true }.",
+      "response": {
+        "type": "object", "required": ["ok"],
+        "properties": {
+          "ok": { "type": "boolean", "enum": [true] },
+          "onboarding_completed_at": { "type": "string" },
+          "onboarding_tour_seen_at": { "type": "string" },
+          "reset": { "type": "boolean" }
         }
       }
     },
