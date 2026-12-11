@@ -1,16 +1,17 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { mayActFor, requireCallerForAthlete, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
-import { filterQualifyingRuns, computeDistanceBests, type RunActivityRow } from '@/lib/prs/pr-buckets';
+import { filterQualifyingRuns, type RunActivityRow } from '@/lib/prs/pr-buckets';
+import { recordBests } from '@/lib/prs/record-bests';
 import { attachLapsForPrs } from '@/lib/prs/attach-laps';
-import { applyPrOverrides, parsePrSeconds, prBucket, prSecondsProblem } from '@/lib/prs/overrides';
+import { parsePrSeconds, prBucket, prSecondsProblem } from '@/lib/prs/overrides';
 import { checkAchievedOn, cleanNote, normaliseTimeInput, overrideAuditRow } from '@/lib/prs/manual-entry';
 import { readPrOverrides, UNDEFINED_TABLE } from '@/lib/prs/overrides-store';
 import { readPrExclusions } from '@/lib/prs/exclusions-store';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { activityLocalDateStr, israelToday } from '@/lib/utils';
 import { computeRecordHistory } from '@/lib/prs/record-history';
-import { readClubRecords } from '@/lib/prs/club-records-store';
+import { markClubRecordsStale, readClubRecords } from '@/lib/prs/club-records-store';
 import { readRoster } from '@/lib/records/server';
 import { clubRankFor, improvedBySec } from '@/lib/records/board';
 import { internalErrorBody } from '@/lib/api-error';
@@ -84,10 +85,9 @@ export async function GET(request: Request) {
     // why a stated time replaces rather than competes with the derived one, and why
     // the badge engine deliberately never sees this.
     const excluded = await readPrExclusions(supabase, athleteId);
-    const bests = applyPrOverrides(
-      computeDistanceBests(runs, { excluded }),
-      await readPrOverrides(supabase, athleteId),
-    );
+    // recordBests — the same function the club table (computeClubRecords) and a teammate's
+    // profile (/api/athletes/[id]/stats) use, so the 5K here is the 5K there (d0112 item 7).
+    const bests = recordBests(runs, { excluded, overrides: await readPrOverrides(supabase, athleteId) });
 
     // b23: `improvedBySec` — what this best took off the previous record at the
     // distance (record-history's breaks, the same list as the stats route's
@@ -234,6 +234,10 @@ export async function PUT(request: Request) {
       previousSeconds: (prev as { seconds?: number | null } | null)?.seconds ?? null,
       achievedOn: date.value, changedBy: caller?.athleteId ?? null,
     }));
+    // The club table reads a snapshot: date it back so the next read has the stated time,
+    // the same as a run taken out does (exclusions/route.ts). Without this the profile said
+    // 19:58 and the club table the old 20:40 for up to six hours (d0112 item 7).
+    await markClubRecordsStale(supabase).catch(() => {});
     return NextResponse.json({ success: true, bucketKey, seconds, hidden });
   } catch (err: any) {
     console.error('PR override save error:', err);
@@ -269,6 +273,8 @@ export async function DELETE(request: Request) {
         athleteId, bucketKey, action: 'clear', seconds: null,
         previousSeconds: (prev as { seconds?: number | null }).seconds ?? null, achievedOn: null, changedBy: caller?.athleteId ?? null,
       }));
+      // Back to the derived best: the club table must follow at once (see PUT).
+      await markClubRecordsStale(supabase).catch(() => {});
     }
 
     return NextResponse.json({ success: true });

@@ -5,6 +5,7 @@ import { getClubRecords } from '@/lib/prs/club-records-store';
 import { israelToday } from '@/lib/utils';
 import { clubRecordHistory, filterRecordTable, isOnTimeTable, paceHiddenRows, type SexFilter } from '@/lib/records/board';
 import { readRoster, officialActivityIds, benchmarkBests, scopeRecordsSnapshot } from '@/lib/records/server';
+import { officialRecordTimesFor, withOfficialBuckets } from '@/lib/race-results/records';
 import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { internalErrorBody } from '@/lib/api-error';
 
@@ -64,10 +65,12 @@ export async function GET(request: Request) {
     // snapshot and never rewrites it.
     const visRead = callerVisibility(supabase, caller);
     visRead.catch(() => {});
+    // S4c (race_results_v2, default off): a run with an official race result reads the official time.
+    const officialTimesRead = officialRecordTimesFor(supabase, caller.athleteId);
     const { snapshot: stored, recomputed } = await getClubRecords(supabase, { refresh, readOnly: !!caller.viewingAsBy });
     // A test-account caller (App Review) sees only its demo group's records.
     const vis = await visRead;
-    const snapshot = vis.scope ? scopeRecordsSnapshot(stored, vis.sees) : stored;
+    const snapshot = withOfficialBuckets(vis.scope ? scopeRecordsSnapshot(stored, vis.sees) : stored, await officialTimesRead);
 
     const sexQ = url.searchParams.get('sex');
     const sex: SexFilter = sexQ === 'm' || sexQ === 'f' ? sexQ : 'all';
