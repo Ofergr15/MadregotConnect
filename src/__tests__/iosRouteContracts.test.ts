@@ -27,10 +27,9 @@ import { IOS_CONTRACT, expectIosContract } from './helpers/ios-contract';
 const BASELINE: ContractFile = JSON.parse(readFileSync(join(process.cwd(), 'docs/contracts/ios-routes.baseline.json'), 'utf8'));
 
 describe('iOS contract file', () => {
-  it('covers exactly 61 routes', () => {
-    // main (34) + 11 round-16 profile + records reads (activities.list was already on main; groups is shared with #445)
-    // + 16 PWA-gap routes (n0112-pwa-gaps).
-    expect(Object.keys(IOS_CONTRACT.routes)).toHaveLength(61);
+  it('covers exactly 65 routes', () => {
+    // main (34) + 16 PWA-gap routes (n0112-pwa-gaps) + device.revoke (d0112) + 2 n0112 App Review routes (account.delete, config.get; softAppVersion added by #468) + client-diagnostics.post (#470) + 11 round-16 profile + records reads (#447).
+    expect(Object.keys(IOS_CONTRACT.routes)).toHaveLength(65);
   });
 
   it.each(Object.entries(IOS_CONTRACT.routes))('%s → the route file exists and exports its method', (_id, route) => {

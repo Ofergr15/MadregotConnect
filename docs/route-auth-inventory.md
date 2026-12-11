@@ -1,6 +1,6 @@
 # API route auth inventory
 
-Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-03 (506 routes). Pinned by
+Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-03 (513 routes). Pinned by
 `src/__tests__/routeAuthInventory.test.ts`: a new route must either gate on a verified
 session (or CRON_SECRET / a device token / a signed URL) or be added to the public allowlist
 there with a reason — so this file and the code cannot silently drift apart. The test reads the
@@ -167,6 +167,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/academy/workout` | GET | resolveVerifiedCaller | verified |
 | `/api/academy/workouts` | DELETE,GET,POST | requireSession, requireStaff | verified |
 | `/api/academy/zones` | GET,PUT | requireTraineeAccess | verified |
+| `/api/account/delete` | POST | resolveVerifiedCaller, isFeatureEnabled, notifyStaff | verified |
 | `/api/account/delete-request` | DELETE,GET,POST | notifyStaff, resolveVerifiedCaller | verified |
 | `/api/activities` | GET | requireCallerForAthlete | verified |
 | `/api/activities/[id]/kudos` | DELETE,GET,POST | notifyFeedInteraction, resolveVerifiedCaller | verified |
@@ -193,6 +194,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/admin/champions` | DELETE,GET,PATCH,POST | requireContentStaff | verified |
 | `/api/admin/cheers` | POST | publishGate, sendPushLocalized | verified |
 | `/api/admin/cheers/suggestions` | GET | requireApprover | verified |
+| `/api/admin/client-diagnostics` | GET | requireStaffCaller | verified |
 | `/api/admin/club-numbers` | GET | resolveVerifiedCaller | verified |
 | `/api/admin/club-stories` | DELETE,POST | publishGate, requireContentStaff, sendPushLocalized | verified |
 | `/api/admin/club-updates` | GET,PUT | clubUpdatesCaller | verified |
@@ -219,6 +221,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/admin/mobile-tab-permissions` | GET,PUT | requireSession, requireStaff | verified |
 | `/api/admin/move` | GET,POST | gate, requireSession, sendPushDetailed | verified |
 | `/api/admin/move/checks` | POST | requireSession | verified |
+| `/api/admin/native-min-version` | GET,PUT | resolveVerifiedCaller | verified |
 | `/api/admin/needs-you` | GET | requireStaffCaller | verified |
 | `/api/admin/notifications` | GET,PUT | resolveVerifiedCaller | verified |
 | `/api/admin/notifications/image` | POST | requireApprover | verified |
@@ -305,6 +308,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/birthday-year` | GET | resolveVerifiedCaller, storyAccess | verified |
 | `/api/challenges` | GET | resolveVerifiedCaller | verified |
 | `/api/chat/group` | PATCH | requireStaffCaller | verified |
+| `/api/client-diagnostics` | POST | resolveVerifiedCaller, isFeatureEnabled | verified |
 | `/api/client-events` | POST | resolveVerifiedCaller | verified |
 | `/api/client-log` | POST | - | allowlisted |
 | `/api/club-updates` | GET,POST | clubUpdatesCaller, sendUpdatePush | verified |
@@ -522,11 +526,14 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/race-live/[eventId]/livetrack-test` | POST | resolveVerifiedCaller | verified |
 | `/api/race-live/[eventId]/manual` | POST | requireStaffCaller | verified |
 | `/api/race-live/[eventId]/map` | PUT | resolveVerifiedCaller | verified |
+| `/api/race-live/[eventId]/official-backfill` | POST | resolveVerifiedCaller | verified |
 | `/api/race-live/[eventId]/position` | DELETE,POST | resolveVerifiedCaller | verified |
 | `/api/race-live/[eventId]/preflight` | GET | resolveVerifiedCaller | verified |
 | `/api/race-live/[eventId]/results` | GET | resolveVerifiedCaller | verified |
+| `/api/race-live/[eventId]/results-v2` | GET | resolveVerifiedCaller | verified |
 | `/api/race-live/[eventId]/settings` | GET,PUT | resolveVerifiedCaller | verified |
 | `/api/race-live/[eventId]/status` | GET | resolveVerifiedCaller | verified |
+| `/api/race-live/[eventId]/watch-link` | PUT | resolveVerifiedCaller | verified |
 | `/api/records/champions` | GET | recordsGate | verified |
 | `/api/records/privacy` | PATCH | resolveVerifiedCaller | verified |
 | `/api/records/progress` | GET | recordsGate | verified |

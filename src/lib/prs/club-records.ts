@@ -1,7 +1,8 @@
-import { computeDistanceBests, filterQualifyingRuns, PR_BUCKETS, type RunActivityRow } from './pr-buckets';
+import { filterQualifyingRuns, PR_BUCKETS, type RunActivityRow } from './pr-buckets';
 import type { PrExclusions } from './exclusions-store';
-import { applyPrOverrides, type PrOverride } from './overrides';
+import type { PrOverride } from './overrides';
 import { competitionRank } from '@/lib/records/board';
+import { recordBests } from './record-bests';
 
 /**
  * The club's records, one ranked table per distance.
@@ -19,9 +20,9 @@ import { competitionRank } from '@/lib/records/board';
  * ONCE and hands the grouped rows in here, and the arithmetic — which is the part
  * that has to agree exactly with the profile — stays testable without a database.
  *
- * `computeDistanceBests` + `applyPrOverrides` are called per athlete, in that
- * order, for exactly that reason: a record in this table is the same number the
- * athlete's own profile shows, including a time they stated by hand. If it were
+ * `recordBests` (computeDistanceBests + applyPrOverrides, record-bests.ts) is called
+ * per athlete for exactly that reason — the same function the profile routes call:
+ * a record in this table is the same number the athlete's own profile shows, including a time they stated by hand. If it were
  * derived-only, the first thing anyone would notice is that the table disagrees
  * with the profile it links to.
  *
@@ -91,10 +92,11 @@ export function computeClubRecords({ athletes, runsByAthlete, overridesByAthlete
     const runs = filterQualifyingRuns(runsByAthlete.get(athlete.id) || []);
     if (runs.length === 0 && !overridesByAthlete.get(athlete.id)?.length) continue;
 
-    const bests = applyPrOverrides(
-      computeDistanceBests(runs, { excluded: exclusionsByAthlete?.get(athlete.id) }),
-      overridesByAthlete.get(athlete.id) || [],
-    );
+    // recordBests: the exact function /api/athletes/prs and the stats route call (d0112 item 7).
+    const bests = recordBests(runs, {
+      excluded: exclusionsByAthlete?.get(athlete.id),
+      overrides: overridesByAthlete.get(athlete.id) || [],
+    });
     for (const best of bests) {
       if (best.seconds == null) continue;
       byKey.get(best.key)?.entries.push({
