@@ -14,7 +14,7 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireSession(request);
   if (!auth.ok) return authError(auth);
-  if (!auth.user.isStaff) return NextResponse.json({ error: 'Staff access required' }, { status: 403 });
+  if (!auth.user.isStaff) return NextResponse.json({ error: 'Staff access required', code: 'staff_required' }, { status: 403 });
 
   try {
     const { id } = await params;
@@ -22,11 +22,11 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const { data: order, error } = await supabase
       .from('store_orders').select('id, athlete_id, status, total').eq('id', id).maybeSingle();
     if (error) throw error;
-    if (!order) return NextResponse.json({ error: 'not found' }, { status: 404 });
+    if (!order) return NextResponse.json({ error: 'not found', code: 'not_found' }, { status: 404 });
 
     const asked = new URL(request.url).searchParams.get('status');
     const status = asked == null || asked === '' ? order.status : asked;
-    if (!isOrderStatus(status)) return NextResponse.json({ error: 'unknown status' }, { status: 400 });
+    if (!isOrderStatus(status)) return NextResponse.json({ error: 'unknown status', code: 'bad_request' }, { status: 400 });
 
     const [{ data: items }, { data: athlete }] = await Promise.all([
       supabase.from('store_order_items').select('product_name_he, size, color, quantity, unit_price').eq('order_id', id),
@@ -59,6 +59,6 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (err) {
     console.error('GET /api/admin/store/orders/[id]/email-preview error:', err);
-    return NextResponse.json({ error: 'Failed to build preview' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to build preview', code: 'internal' }, { status: 500 });
   }
 }
