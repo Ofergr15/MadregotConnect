@@ -3,9 +3,10 @@ import { createServerClient } from '@/lib/supabase/server';
 import { requireStaffCaller, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { APP_VERSION } from '@/lib/version';
 import {
-  BUNDLED_NOTES, isSha, shownNotes, unreleased,
+  isSha, shownNotes, unreleased,
   type NotePick, type ReleaseNote, type ReleaseRow,
 } from '@/lib/release-notes';
+import { BUNDLED_NOTES } from '@/lib/release-notes-bundled';
 import { activeApproval, deployedSha, mainHead, markShipped, notesAt, onProduction } from '@/lib/release-server';
 
 export const dynamic = 'force-dynamic';

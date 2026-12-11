@@ -4,12 +4,13 @@ import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useTranslations, useLocale } from 'next-intl';
-import { Bell, MessageSquare, Trophy, Flame, Calendar, Activity, CheckCheck, ThumbsUp, CheckCircle2, XCircle, SlidersHorizontal, Footprints, Archive, Bug, Gauge } from 'lucide-react';
+import { Bell, MessageSquare, MessagesSquare, Trophy, Flame, Calendar, Activity, CheckCheck, ThumbsUp, CheckCircle2, XCircle, SlidersHorizontal, Footprints, Archive, Bug, Gauge } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { rsvpOpen, sessionDate } from '@/lib/attendance/rsvp-open';
 import { useApi, apiHeaders } from '@/lib/api';
 import { useSWRConfig } from 'swr';
 import { useAthleteId } from '@/lib/use-athlete-id';
+import { useFeature } from '@/lib/features/use-feature';
 import { SkeletonList, EmptyState, InsetSection, InsetRow } from '@/components/ui';
 import {
   type HistoryItem as Item,
@@ -56,10 +57,12 @@ const STYLE_BY_KIND: Record<ReturnType<typeof styleKindFor>, { Icon: typeof Acti
   race: { Icon: Trophy, tile: 'bg-band-3' },
   achievement: { Icon: Flame, tile: 'bg-accent-600' },
   workout: { Icon: Calendar, tile: 'bg-brand-600' },
+  // S2: only with group_chat_notif_kind on (styleKindFor's opts).
+  groupChat: { Icon: MessagesSquare, tile: 'bg-band-3' },
   default: { Icon: Activity, tile: 'bg-ink-300' },
 };
-function styleFor(it: Item): { Icon: typeof Activity; tile: string } {
-  return STYLE_BY_KIND[styleKindFor(it)];
+function styleFor(it: Item, groupChatKind: boolean): { Icon: typeof Activity; tile: string } {
+  return STYLE_BY_KIND[styleKindFor(it, { groupChatKind })];
 }
 
 interface Section {
@@ -243,6 +246,8 @@ export default function NotificationsInboxPage() {
   // was that a null SWR key on render #1 gave the persisted cache nothing to
   // paint. See src/lib/use-athlete-id.ts. '' = no athlete row.
   const athleteId = useAthleteId();
+  // S2: group-chat rows get their own icon only with group_chat_notif_kind on (fails closed).
+  const groupChatKind = useFeature('group_chat_notif_kind');
 
   const { data } = useApi<{ items?: Item[] }>(
     athleteId ? `/api/notifications/inbox?athleteId=${encodeURIComponent(athleteId)}` : null,
@@ -373,7 +378,7 @@ export default function NotificationsInboxPage() {
   });
 
   const renderRow = (it: Item, note?: string) => {
-    const { Icon, tile } = styleFor(it);
+    const { Icon, tile } = styleFor(it, groupChatKind);
     const unread = isUnread(it);
     const kudosId = kudosActivityId(it);
     const rsvp = rsvpTarget(it);

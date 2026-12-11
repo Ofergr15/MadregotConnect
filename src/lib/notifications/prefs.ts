@@ -135,6 +135,8 @@ export const KIND_CATEGORY: Record<string, Category> = {
   badge: 'achievements',
   // Race-day live milestones (lib/race-live): a club runner started / passed halfway / finished.
   race_live: 'events',
+  // To the staff only: a runner's official chip time came in from the organizer (lib/race-live/official-results-server.ts).
+  race_official_result: 'management',
   plan_pushed: 'program',
   plan_ready: 'plan_ready',
   // "אימון ליום אחד" published (lib/day-session): a session the coach wrote without a week.
@@ -227,13 +229,72 @@ export function isKindMuted(
   prefs: Partial<Record<Category, boolean>> | null | undefined,
   isStaff?: boolean,
   role?: string | null,
+  opts?: KindCategoryOptions,
 ): boolean {
-  const category = KIND_CATEGORY[kind];
+  const category = kindCategory(kind, opts);
   if (!category) return false;
+  return isPushCategoryMuted(category, prefs, isStaff, role);
+}
+
+// ── S2: group chat as its own notification channel (flag group_chat_notif_kind, default off) ──
+//
+// A group-chat message ('group_chat_message') and an @mention in it ('group_chat_mention') have
+// always had their own `kind`, but their pushes go out under `teammates` — the same switch as a
+// like, a comment and a teammate's finished run — and KIND_CATEGORY has no row for them, so the
+// inbox never treated them as muted. With the flag on they get their own channel, `group_chat`.
+//
+// `group_chat` is NOT in CATEGORIES on purpose: CATEGORIES is what the prefs API returns, what the
+// Control Room grid lists and what the prefs PUT accepts, and with the flag off all three must stay
+// exactly as they are. The flag-aware list is categoriesFor() below.
+//
+// Nobody's setting changes at the flip: a member who never touched `group_chat` inherits their
+// EFFECTIVE `teammates` (saved, else the staff-quiet baseline), which is precisely what governed
+// the chat pushes before. Only an explicit `group_chat` value splits the two.
+export const GROUP_CHAT_CATEGORY = 'group_chat' as const;
+export type PushCategory = Category | typeof GROUP_CHAT_CATEGORY;
+export const GROUP_CHAT_KINDS: readonly string[] = ['group_chat_message', 'group_chat_mention'];
+
+export interface KindCategoryOptions {
+  /** group_chat_notif_kind is on: the group-chat kinds resolve to `group_chat`. */
+  groupChatKind?: boolean;
+}
+
+/** The switch that governs `kind` (undefined = none). Off = KIND_CATEGORY exactly as before. */
+export function kindCategory(kind: string, opts?: KindCategoryOptions): PushCategory | undefined {
+  if (opts?.groupChatKind && GROUP_CHAT_KINDS.includes(kind)) return GROUP_CHAT_CATEGORY;
+  return KIND_CATEGORY[kind];
+}
+
+/** The categories a member can switch: CATEGORIES, plus `group_chat` while the flag is on. */
+export function categoriesFor(opts?: KindCategoryOptions): readonly PushCategory[] {
+  return opts?.groupChatKind ? [...CATEGORIES, GROUP_CHAT_CATEGORY] : CATEGORIES;
+}
+
+/**
+ * Is this push category muted for this reader? The one rule the send path (push.ts
+ * computeMutedAthleteIds), the badge and the inbox share. For a `Category` it is the rule
+ * isKindMuted always had; `group_chat` falls back to `teammates` while it is unset.
+ */
+export function isPushCategoryMuted(
+  category: PushCategory,
+  prefs: Partial<Record<string, unknown>> | null | undefined,
+  isStaff?: boolean,
+  role?: string | null,
+): boolean {
   if (isClubAccount(role) && category !== 'management') return true;
+  if (category === GROUP_CHAT_CATEGORY) {
+    const own = prefs?.[GROUP_CHAT_CATEGORY];
+    if (typeof own === 'boolean') return own === false;
+    return isPushCategoryMuted('teammates', prefs, isStaff, role);
+  }
   const saved = prefs?.[category];
   if (saved === undefined) return defaultsFor(isStaff)[category] === false;
   return saved === false;
+}
+
+/** The effective `group_chat` switch for the prefs screen (true = on). */
+export function groupChatEnabled(prefs: Partial<Record<string, unknown>> | null | undefined, isStaff?: boolean, role?: string | null): boolean {
+  return !isPushCategoryMuted(GROUP_CHAT_CATEGORY, prefs, isStaff, role);
 }
 
 /**

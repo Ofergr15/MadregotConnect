@@ -288,10 +288,10 @@ export function AcceptSheet({
       if (!ok) { setMessage({ ok: false, text: sendError(json, 'הקבלה נכשלה') }); return; }
       onDone();
       if (json.email && json.email.ok === false) {
-        setMessage({ ok: false, text: `התקבל/ה, אבל המייל לא יצא: ${json.email.reason}` });
+        setMessage({ ok: false, text: `הקבלה נרשמה, אבל המייל לא יצא: ${json.email.reason}` });
         return;
       }
-      setMessage({ ok: true, text: `התקבל/ה לאקדמיה אצל ${json.coachName}` });
+      setMessage({ ok: true, text: `הקבלה לאקדמיה נרשמה · בליווי ${json.coachName}` });
     } finally {
       setBusy(false);
     }
