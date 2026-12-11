@@ -20,6 +20,8 @@ import { FEATURES } from '@/lib/features/flags';
  * 05.12: + native_week_recap / _challenges_hub / _race_hub / _shoes / _staff_athlete / _attendance_day /
  *        _scheduled_composer (native O5-O11; O12 uses the existing native_store).
  * 05.12: + native_annual_story / _feed_delete_own_post / _run_plan_match (native P5b / P5a / P5c).
+ * 10.12: + native_dark_mode (R13).
+ * 10.12: + native_inbox_kudos / native_mgmt_waiting (native round 16; were missing from FEATURES).
  * 05.12: + native_club_podium (native r16 key, the K9 medal podium; was missing from FEATURES).
  */
 const NATIVE_KEYS = [
@@ -50,6 +52,7 @@ const NATIVE_KEYS = [
   "native_academy_home_today",
   "native_academy_move_in_band",
   "native_academy_next_workout",
+  "native_account_delete",
   "native_annual_story",
   "native_apple_signin",
   "native_approve_handoff",
@@ -69,6 +72,7 @@ const NATIVE_KEYS = [
   "native_coach_card_actions",
   "native_composer_story_place",
   "native_core_perks",
+  "native_crash_reports",
   "native_entry_queue_search",
   "native_feed_comment_preview",
   "native_feed_composer",
@@ -150,6 +154,7 @@ const NATIVE_KEYS = [
   "native_push_links",
   "native_race_history",
   "native_race_hub",
+  "native_dark_mode",
   "native_release_approval",
   "native_resend_workout",
   "native_roles_resend_push",
@@ -174,6 +179,7 @@ const NATIVE_KEYS = [
   "native_surveys",
   "native_team_volume_profile",
   "native_teammate_week_plan",
+  "native_update_gate",
   "native_waiting_close",
   "native_waiting_reports",
   "native_watch_alerts_tip",
@@ -211,7 +217,9 @@ const NATIVE_KEYS = [
   "u21_entry",
   "valencia_v3",
   "week_summary",
-  "wellness_strip"
+  "wellness_strip",
+  "native_inbox_kudos",
+  "native_mgmt_waiting",
 ] as const;
 
 
