@@ -50,6 +50,10 @@ type ActivityRow = MatchableActivity & ActivityWithGarminWorkout & ActivityWithP
  */
 const PROVIDER_PLAN_RETRY_MS = 10 * 60_000;
 let providerPlanMissingUntil = 0;
+/** Test seam: forget that a pre-138 database was seen (the probe is module state). */
+export function resetProviderPlanProbe(): void {
+  providerPlanMissingUntil = 0;
+}
 
 /**
  * The athlete's activities, with the Garmin workout id when the database has that
