@@ -51,6 +51,7 @@ interface SegmentActRow {
   laps: unknown;
   executed_workout?: unknown;
 }
+import { internalErrorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
 
@@ -543,7 +544,7 @@ async function handleGET(request: Request) {
     return NextResponse.json({ ...report, activityId: activity.id, efforts, blocks });
   } catch (error: any) {
     console.error('Academy segments error:', error);
-    return NextResponse.json({ error: 'Failed to compute segments' }, { status: 500 });
+    return NextResponse.json(internalErrorBody('Failed to compute segments'), { status: 500 });
   }
 }
 

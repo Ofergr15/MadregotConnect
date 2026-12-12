@@ -131,6 +131,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ report: shapePain(row), recipients, availability });
   } catch (error: any) {
     console.error('[pain-reports] POST failed', error);
-    return NextResponse.json({ error: error?.message || 'Failed' }, { status: 500 });
+    return NextResponse.json(internalErrorBody('Failed'), { status: 500 });
   }
 }

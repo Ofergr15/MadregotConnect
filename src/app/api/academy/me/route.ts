@@ -32,6 +32,7 @@ import {
   type HomeRaceResult,
 } from '@/lib/academy/trainee-home';
 
+import { internalErrorBody } from '@/lib/api-error';
 export const dynamic = 'force-dynamic';
 
 /**
@@ -352,6 +353,6 @@ export async function GET(request: Request) {
     return NextResponse.json(body);
   } catch (error: any) {
     console.error('Academy me error:', error);
-    return NextResponse.json({ error: 'Failed to load academy view' }, { status: 500 });
+    return NextResponse.json(internalErrorBody('Failed to load academy view'), { status: 500 });
   }
 }

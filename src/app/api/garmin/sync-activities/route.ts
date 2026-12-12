@@ -27,6 +27,7 @@ import { requireCallerForAthlete, resolveVerifiedCaller } from '@/lib/auth/self-
 import { looksLikeAuthFailure, markProviderAuthFailed, markProviderSynced } from '@/lib/providers/health';
 import { isAuthFailing, shouldAttemptGarmin } from '@/lib/garmin/auth-backoff';
 import { fillMissingProfileFields, garminProfileFields } from '@/lib/providers/profile';
+import { internalErrorBody } from '@/lib/api-error';
 
 /** The athletes columns the broadcast/single sync selects (cols is a runtime string, so no inference). */
 interface SyncAthleteRow {
@@ -704,7 +705,7 @@ export async function runSyncRequest(request: Request) {
     return NextResponse.json({ synced: totalSynced, results, ...(skipped.length ? { skipped } : {}), ...(backedOff.length ? { backedOff: backedOff.length } : {}) });
   } catch (error: any) {
     console.error('Activity sync error:', error);
-    return NextResponse.json({ error: 'Sync failed' }, { status: 500 });
+    return NextResponse.json(internalErrorBody('Sync failed'), { status: 500 });
   }
 }
 
@@ -1077,6 +1078,6 @@ export async function GET(request: Request) {
     return NextResponse.json({ activities: enriched });
   } catch (error: any) {
     console.error('Fetch activities error:', error);
-    return NextResponse.json({ error: 'Failed to fetch' }, { status: 500 });
+    return NextResponse.json(internalErrorBody('Failed to fetch'), { status: 500 });
   }
 }

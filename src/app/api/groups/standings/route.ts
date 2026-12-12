@@ -7,6 +7,7 @@ import { pendingAthleteIds } from '@/lib/auth/pending-athletes';
 import { rethrowIfDynamicBailout } from '@/lib/dynamic-bailout';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { resolveGroup, getActivityWeekStart, israelDateAnchor } from '@/lib/utils';
+import { internalErrorBody } from '@/lib/api-error';
 
 // Weekly squad rivalry, rolled up — a few minutes of staleness is invisible
 // against a week-long window, so this participates in Next's Data Cache
@@ -171,6 +172,6 @@ export async function GET(request: Request) {
   } catch (error: any) {
     rethrowIfDynamicBailout(error);
     console.error('Standings error:', error);
-    return NextResponse.json({ error: 'Failed' }, { status: 500 });
+    return NextResponse.json(internalErrorBody('Failed'), { status: 500 });
   }
 }
