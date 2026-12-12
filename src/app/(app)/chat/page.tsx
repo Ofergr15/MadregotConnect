@@ -42,8 +42,9 @@ export default function GroupChatListPage() {
         </span>
         <h1 className="flex-1 text-[30px] font-extrabold tracking-[-0.4px] text-ink-900">{t('title')}</h1>
         {!!data?.unreadTotal && (
-          <span className="rounded-full bg-orange px-2.5 py-0.5 text-[13px] font-extrabold text-white" aria-label={t('unreadTotal', { n: data.unreadTotal })}>
-            {data.unreadTotal}
+          <span className="rounded-full bg-orange px-2.5 py-0.5 text-[13px] font-extrabold text-white">
+            <span aria-hidden>{data.unreadTotal}</span>
+            <span className="sr-only">{t('unreadTotal', { n: data.unreadTotal })}</span>
           </span>
         )}
       </div>
@@ -75,10 +76,11 @@ export default function GroupChatListPage() {
                     <small className="text-[11px] text-ink-400">{lastAtLabel(c.lastAt)}</small>
                     {badge && (
                       <span data-quiet={badge.quiet ? '' : undefined}
-                        aria-label={badge.quiet ? t('unreadQuiet', { n: c.unread }) : t('unread', { n: c.unread })}
                         className={cn('min-w-[22px] rounded-full px-1.5 text-center text-[12px] font-extrabold',
                           badge.quiet ? 'bg-page text-ink-400' : 'bg-brand text-white')}>
-                        {badge.count}
+                        {/* aria-label on a plain span is ignored; the count is read from the hidden text (task 262). */}
+                        <span aria-hidden>{badge.count}</span>
+                        <span className="sr-only">{badge.quiet ? t('unreadQuiet', { n: c.unread }) : t('unread', { n: c.unread })}</span>
                       </span>
                     )}
                   </span>

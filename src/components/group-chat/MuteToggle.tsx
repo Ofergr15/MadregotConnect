@@ -40,7 +40,9 @@ export function MuteToggle({ groupId, muted, onChange, onFail, className }: {
   const Icon = muted ? BellOff : Bell;
   return (
     <button type="button" onClick={(e) => { e.preventDefault(); e.stopPropagation(); void toggle(); }}
-      aria-pressed={muted} aria-label={muted ? t('unmute') : t('mute')} title={muted ? t('unmute') : t('mute')}
+      // A toggle keeps ONE name and says its state with aria-pressed ("mute chat, pressed");
+      // a name that flips with the state reads as its opposite (task 262).
+      aria-pressed={muted} aria-label={t('mute')} title={muted ? t('unmute') : t('mute')}
       disabled={busy}
       className={cn('grid h-11 w-11 shrink-0 place-items-center rounded-full active:bg-page disabled:opacity-50',
         muted ? 'text-ink-400' : 'text-brand', className)}>
