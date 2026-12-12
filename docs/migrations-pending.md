@@ -24,6 +24,12 @@ Already on main and needed by the board: `320_race_live_start_at.sql` (gun time,
 |---|------|---------|------|-------|
 | 404 | `supabase/migrations/404_race_result_links.sql` | S4 race results | `race_result_links` (staff attach / no-run / hide per runner per race), `race_live_config.race_time_zone` | **Needs the owner's OK; not applied.** Before it: results derive automatically (`linksReady: false`), `PUT …/watch-link` answers 503 `unavailable`, the zone is inferred (Valencia → Europe/Madrid, else Israel). |
 
+## Roi 12.12 item 12 — content items (flag `content_items`, default off)
+
+| # | File | From PR | Adds | Notes |
+|---|------|---------|------|-------|
+| 407 | `supabase/migrations/407_content_items.sql` | content items | `content_items` (event / zoom / content, audience club / academy / pack) | **Not applied.** Before it: GET answers `{ available: false }`, POST 503 `unavailable`. Service role only (RLS on, no policies). |
+
 ## T122 — workout library (flag `workout_library`, default off)
 
 | # | File | From PR | Adds | Notes |
