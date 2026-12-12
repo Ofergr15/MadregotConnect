@@ -46,7 +46,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
       if (/availability/.test(error.message || '')) {
         return NextResponse.json({ error: 'migration_pending', details: 'migration 186 not applied' }, { status: 503 });
       }
-      return NextResponse.json({ error: 'Failed to update', details: error.message }, { status: 500 });
+      return NextResponse.json({ error: 'Failed to update' }, { status: 500 });
     }
     if (!data) return NextResponse.json({ error: 'Athlete not found' }, { status: 404 });
 

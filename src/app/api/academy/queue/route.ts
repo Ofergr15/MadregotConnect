@@ -51,7 +51,7 @@ export async function GET(request: Request) {
     // error is a real failure and says so, because silently sorting a queue wrong is
     // worse than not showing it.
     if (error && !isMissingFeedbackTable(error)) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      return NextResponse.json({ error: 'Internal error' }, { status: 500 });
     }
     const unmigrated = !!error;
     const reviewed = new Set(

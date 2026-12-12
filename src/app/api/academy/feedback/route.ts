@@ -71,7 +71,7 @@ export async function GET(request: Request) {
       // should render the workout with an empty form rather than an error banner —
       // reviewing is still possible, saving is what isn't.
       if (isMissingFeedbackTable(error)) return NextResponse.json({ feedback: date ? null : [], unmigrated: true });
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      return NextResponse.json({ error: 'Internal error' }, { status: 500 });
     }
 
     // Who wrote it, by name. The trainee's card is addressed — "המשוב שלך מיוסי" —
@@ -218,7 +218,7 @@ export async function POST(request: Request) {
           { status: 503 }
         );
       }
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      return NextResponse.json({ error: 'Internal error' }, { status: 500 });
     }
 
     // ── Deliver it ────────────────────────────────────────────────────────────

@@ -4,6 +4,10 @@ import { APPROVER_EMAILS } from '@/lib/constants';
 import { recipientsForKind } from '@/lib/notifications/routing';
 import { mintMemberSession } from '@/lib/auth/member-session';
 import { groupDisplayName, resolveGroup } from '@/lib/utils';
+import { COACH_ID } from '@/lib/constants';
+import { readEnablementRows } from '@/lib/features/server';
+import { resolveClubScope } from '@/lib/features/flags';
+import { assignmentFor, type Assignment } from '@/lib/join/assignment';
 import { firstNames, publicStatusFor, rateLimited, statusSecretMatches } from '@/lib/onboarding/signup-status';
 
 export const dynamic = 'force-dynamic';
@@ -47,6 +51,27 @@ async function approverFirstNames(supabase: Db): Promise<string[]> {
     return firstNames(((data || []) as Array<{ name: string | null }>).map((r) => r.name));
   } catch {
     return [];
+  }
+}
+
+/**
+ * Roi 12.12 item 13: where the questionnaire points this applicant — flag `signup_assignment`
+ * (club scope, default off). Only this request's own answers (the secret already matched) and the
+ * club's pack names, which /api/public/groups already serves. Best effort: a failed read → null,
+ * pre-158 (no `intake` column) → null; the status answer never fails over it.
+ */
+async function assignmentOf(supabase: Db, id: string): Promise<Assignment | null> {
+  try {
+    const { rows, failed } = await readEnablementRows(['signup_assignment'], supabase);
+    if (failed || !resolveClubScope('signup_assignment', rows ?? [])) return null;
+    const [{ data: req, error }, { data: groups }] = await Promise.all([
+      supabase.from('signup_requests').select('intake').eq('id', id).maybeSingle(),
+      supabase.from('groups').select('id, name').eq('coach_id', COACH_ID),
+    ]);
+    if (error || !req) return null;
+    return assignmentFor((req as { intake?: unknown }).intake ?? null, (groups || []) as Array<{ id: string; name: string | null }>);
+  } catch {
+    return null;
   }
 }
 
@@ -120,6 +145,8 @@ export async function POST(request: Request) {
         }
       }
     }
+    const assignment = await assignmentOf(supabase, id);
+    if (assignment) out.assignment = assignment;
     return NextResponse.json(out);
   } catch (err) {
     console.error('[signup/status] failed:', err);

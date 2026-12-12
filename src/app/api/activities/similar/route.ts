@@ -73,7 +73,7 @@ export async function GET(request: Request) {
     const supabase = createServerClient();
     const SELECT = 'id, athlete_id, start_time, activity_name, activity_type, distance, duration, moving_duration, average_pace, average_hr, laps, executed_workout';
     const { data: row, error } = await supabase.from('athlete_activities').select(SELECT).eq('id', id).maybeSingle();
-    if (error) return NextResponse.json({ error: 'Failed to read activity', details: error.message }, { status: 500 });
+    if (error) return NextResponse.json({ error: 'Failed to read activity' }, { status: 500 });
     if (!row) return NextResponse.json({ error: 'Activity not found' }, { status: 404 });
     const todayRow = row as unknown as Row;
     if (!mayActFor(caller, todayRow.athlete_id)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
@@ -107,7 +107,7 @@ export async function GET(request: Request) {
       .gte('start_time', new Date(startMs - WINDOW_DAYS * 86_400_000).toISOString().slice(0, 10))
       .lt('start_time', String(todayRow.start_time))
       .order('start_time', { ascending: false }).limit(400);
-    if (pastErr) return NextResponse.json({ error: 'Failed to read history', details: pastErr.message }, { status: 500 });
+    if (pastErr) return NextResponse.json({ error: 'Failed to read history' }, { status: 500 });
 
     // Newest first, so the cap keeps the most recent matches; then put in date order.
     const picked: SimilarSession[] = [];

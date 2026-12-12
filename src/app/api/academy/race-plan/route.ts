@@ -64,7 +64,7 @@ export async function PUT(request: Request) {
       race_id: g.raceId, goal_sec: plan.goalSec, segments: plan.segments, fuel: plan.fuel, note: plan.note,
       author_id: g.caller.athleteId, sent_at: now, updated_at: now,
     }, { onConflict: 'race_id' });
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (error) return NextResponse.json({ error: 'Internal error' }, { status: 500 });
     return NextResponse.json({ plan: await readPlan(g.db, g.raceId) });
   } catch (err: any) {
     console.error('PUT /api/academy/race-plan error:', err);

@@ -75,7 +75,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         })),
         { onConflict: 'pack_id,session_date,athlete_id' },
       );
-      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+      if (error) return NextResponse.json({ error: 'Internal error' }, { status: 500 });
     }
     return NextResponse.json(forLeader(await respond(db, id, date, pack.groupIndex)));
   } catch (err: any) {

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { parseJsonBody } from '@/lib/api/parse-body';
 import { strengthForFeed } from '@/lib/activities/strength-feed';
 import { NextResponse } from 'next/server';
+import { errorBody } from '@/lib/api-error';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireAthlete, requireSession, authError } from '@/lib/auth-session';
 import { FEED_SELECT, projectFeedItem } from '@/lib/feed/project';
@@ -11,6 +12,7 @@ import { isTestCaller } from '@/lib/athletes/test-caller-scope';
 import { loadFeedContext } from '@/lib/feed/context';
 import { sanitizeMediaList } from '@/lib/feed/media';
 import { internalErrorBody } from '@/lib/api-error';
+import { visibleToViewer } from '@/lib/feed/audience';
 
 export const dynamic = 'force-dynamic';
 
@@ -66,6 +68,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     // (no author) included — and hiddenFromCaller hides every real author from it.
     if (author ? await hiddenFromCaller(supabase, auth.user, author) : await isTestCaller(supabase, auth.user)) {
       return NextResponse.json({ error: 'Feed item not found' }, { status: 404 });
+    }
+    // T121: another pack's post reads as not there (lib/feed/audience.ts).
+    if (!visibleToViewer(data as { payload?: unknown; author_athlete_id?: string | null }, auth.user)) {
+      return NextResponse.json(errorBody(404, 'Feed item not found'), { status: 404 });
     }
 
     // The same likes/comments/plan-verdict context the club feed builds. This card

@@ -39,7 +39,7 @@ export async function GET(request: Request) {
   const { data, error } = await db.from('account_deletion_requests').select('status, created_at')
     .eq('athlete_id', c.athleteId).eq('status', 'pending').maybeSingle();
   if (unmigrated(error)) return NextResponse.json({ request: null, migrated: false });
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: 'Internal error' }, { status: 500 });
   return NextResponse.json({ request: shape(data), migrated: true });
 }
 
@@ -83,6 +83,6 @@ export async function DELETE(request: Request) {
   const { error } = await db.from('account_deletion_requests').update({ status: 'cancelled', handled_at: new Date().toISOString() })
     .eq('athlete_id', c.athleteId).eq('status', 'pending');
   if (unmigrated(error)) return NextResponse.json({ request: null, migrated: false });
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: 'Internal error' }, { status: 500 });
   return NextResponse.json({ request: null });
 }

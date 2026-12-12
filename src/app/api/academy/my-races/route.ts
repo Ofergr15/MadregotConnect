@@ -67,7 +67,7 @@ export async function POST(request: Request) {
     const { data, error } = await g.db.from('athlete_races')
       .insert({ ...parsed.row, athlete_id: g.athleteId, created_by: g.caller.athleteId })
       .select(RACE_COLS).single();
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (error) return NextResponse.json({ error: 'Internal error' }, { status: 500 });
     return NextResponse.json({ race: toRace(data as RaceRow, false) }, { status: 201 });
   } catch (err: any) {
     console.error('POST /api/academy/my-races error:', err);
@@ -94,7 +94,7 @@ export async function PATCH(request: Request) {
     if (!parsed.ok) return NextResponse.json({ error: `invalid ${parsed.field}`, field: parsed.field }, { status: 400 });
     const { data, error } = await g.db.from('athlete_races')
       .update({ ...parsed.row, updated_at: new Date().toISOString() }).eq('id', g.race.id).select(RACE_COLS).single();
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (error) return NextResponse.json({ error: 'Internal error' }, { status: 500 });
     const { data: plan } = await g.db.from('race_plans').select('race_id').eq('race_id', g.race.id).maybeSingle();
     return NextResponse.json({ race: toRace(data as RaceRow, !!plan) });
   } catch (err: any) {
@@ -108,7 +108,7 @@ export async function DELETE(request: Request) {
     const g = await forRace(request);
     if (g.denied) return g.denied;
     const { error } = await g.db.from('athlete_races').delete().eq('id', g.race.id);
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (error) return NextResponse.json({ error: 'Internal error' }, { status: 500 });
     return NextResponse.json({ ok: true });
   } catch (err: any) {
     console.error('DELETE /api/academy/my-races error:', err);
