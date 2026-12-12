@@ -725,6 +725,15 @@ token-like keys, auth headers, cookies and client IP headers; auth route bodies
 user id may travel. If you add a route that takes a password, token or other secret in
 its body, add it to `AUTH_PATH` there.
 
+Recorded exposure change, **2026-12-12** (T121, a narrowing, flag `pack_feed_audience`, off):
+a staff message to one pack (דבוקה) can be a **pack-only feed post** (`payload.audienceGroupId`
++ `group_id` + `visibility='group'`). Only that pack, staff/super users and the author read it;
+every feed read drops it on the server (`src/lib/feed/audience.ts`): `GET /api/feed` (incl.
+`?athlete=` and `?types=`), `GET /api/feed/items/[id]`, `/api/feed/pinned`,
+`/api/feed/celebrations`, `GET /api/feed/comments`, `GET /api/feed/likes`, and the like/comment
+writes answer 404. The read rule is not behind the flag, so turning it off never exposes a pack
+post. If you add a route that reads `feed_items` for members, filter it with `visibleToViewer`.
+
 ## The AI parser — the accuracy-critical path
 
 `src/lib/ai/parser.ts` + `prompt.ts`. Two tiers:
