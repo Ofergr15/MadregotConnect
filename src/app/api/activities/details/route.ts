@@ -220,8 +220,10 @@ async function handleGET(request: Request) {
     // here too from everyone but the runner and staff, as the feed card already does
     // (lib/feed/project.ts maskHiddenStats). Total distance and time stay. A per-km split's
     // duration IS its pace, so it goes with pace; its distance stays.
+    let paceHidden = false;
     if (!mayActFor(caller, r.athlete_id)) {
       const hidden = (await hiddenRead)!;
+      paceHidden = hidden.has('pace');
       if (hidden.has('pace')) {
         activity.average_pace = null;
         for (const sp of splits as unknown as Array<Record<string, unknown>>) { sp.averagePace = null; sp.duration = null; }
@@ -258,9 +260,13 @@ async function handleGET(request: Request) {
       repTargetOut = repTarget((ex as { executed_workout?: unknown } | null)?.executed_workout, { group1: 0, group2: 1, group3: 2 }[key]);
     } catch { /* no target: the chart draws without one */ }
 
+    // The reps' target is the pace this runner's pack was asked for: with pace hidden it is
+    // withheld from a teammate like the pace itself, and `paceHidden` says so explicitly so a
+    // client never has to infer the mask from a missing average (the runner and staff: never).
     return NextResponse.json({
       qualityName,
-      repTarget: repTargetOut,
+      repTarget: paceHidden ? null : repTargetOut,
+      ...(paceHidden ? { paceHidden: true } : {}),
       // Start/finish privacy zone: a teammate never receives the first/last 200 m.
       gpsPoints: routeForViewer(gps_points || [], caller, r.athlete_id) ?? [],
       splits,
