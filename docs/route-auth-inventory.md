@@ -326,6 +326,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/coach/lists/[id]` | DELETE,PUT | requireStaffCaller | verified |
 | `/api/coach/message` | POST | notifyAthlete, requireStaffCaller | verified |
 | `/api/coach/pulse` | GET | requireStaff | verified |
+| `/api/coach/quiet` | GET | requireStaff | verified |
 | `/api/coach/roster` | GET | requireStaff | verified |
 | `/api/coach/volume` | GET | requireStaff | verified |
 | `/api/config` | GET | - | allowlisted |
