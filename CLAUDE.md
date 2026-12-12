@@ -698,6 +698,17 @@ Recorded exposure changes, **2026-12-03** (owner approved both):
   "you're in" push can never reach an iPhone. They act only on the caller's own device
   and watch; `/api/device/activities`, `/pending-workouts` and `/deliveries` stay gated.
 
+Recorded exposure change, **2026-12-12** (T120, `ask_coach_unhandled`, club scope, default off):
+"לא טופל" = an academy thread where the trainee wrote last and no staff message came after
+(computed from Stream, `awaitingReply`; no column, no migration). New staff read
+`GET /api/academy/threads/unhandled` (`requireStaffCaller`; a manager sees the academy, a coach
+only their own trainees; 404 while off) — it returns trainee names, the wait and the newest
+message's text. New push to a runner: after `ASK_COACH_LEADER_REMINDER_HOURS` (12,
+`lib/academy/ask-coach-unhandled.ts`) the `cron/tick` reminds the **leader of that trainee's own
+pack** once per question (`ask_coach_unhandled`, ledger tag `askCoachUnhandled:<id>:<askedAt>`):
+the name and the hours only, **never the text**, linking to `/dashboard`. Pinned by
+`src/__tests__/askCoachUnhandled.test.ts`.
+
 Recorded exposure change, **2026-12-12** (T119, `ask_coach_leader_routing`, default off, per
 trainee): a trainee's message in their own academy thread ("שאל את המאמן") now also pushes the
 **leader of that trainee's own pack** (`pack_leaders` for their `group_id`, no other pack's).
@@ -724,6 +735,16 @@ token-like keys, auth headers, cookies and client IP headers; auth route bodies
 (`/api/auth`, admin login, Garmin auth, connect, join, account) are never sent. Only the
 user id may travel. If you add a route that takes a password, token or other secret in
 its body, add it to `AUTH_PATH` there.
+
+Recorded exposure change, **2026-12-12** (T123, Roi 12.12 item 8, flag `pack_leader_status`
+default off): `GET /api/packs/{id}/leader-status` is the first read of **member adherence by a
+non-staff pack leader** — per member, per plan day, whether they ran the workout, and whether
+they wrote to the coach and still wait. Gate `requirePackLeader` (leader of THAT pack or staff),
+response through `forLeader`. It is deliberately coarse: a status (`done`/`partial`/`missed`/
+`pending`/`upcoming`/`rest`) from `assessWorkout`'s distance row only — no score, pace, HR or
+verdict — and the ask-coach wait is `since` + hours, never the message text (T120's `lastText`
+stays staff-only). If you add a field, it must not tell a leader *how well* a teammate ran.
+Pinned by `src/__tests__/packLeaderStatus.test.ts`; contract `docs/native-contracts/packs-leader-status.md`.
 
 Recorded exposure change, **2026-12-12** (T121, a narrowing, flag `pack_feed_audience`, off):
 a staff message to one pack (דבוקה) can be a **pack-only feed post** (`payload.audienceGroupId`

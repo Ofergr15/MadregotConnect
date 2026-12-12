@@ -122,7 +122,7 @@ export async function POST(request: Request) {
     const body = await request.json().catch(() => ({}));
     const athleteId = String(body?.athleteId || '').trim() || caller.athleteId;
     const text = String(body?.text ?? '').trim().slice(0, TEXT_MAX);
-    if (!text) return NextResponse.json({ error: 'text required' }, { status: 400 });
+    if (!text) return NextResponse.json({ error: 'text required', code: 'bad_request' }, { status: 400 });
     // Screen 6 says which workout the message is about; it rides as a custom field on the
     // Stream message, the way the review's `academy_feedback` does.
     const workoutDate = typeof body?.workoutDate === 'string' && isCalendarDate(body.workoutDate) ? body.workoutDate : null;

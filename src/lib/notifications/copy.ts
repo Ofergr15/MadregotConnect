@@ -1513,6 +1513,17 @@ export function academyThreadMessageCopy(
 }
 
 /**
+ * T120: a question from a trainee in the leader's pack has waited N hours with no answer. To a
+ * pack leader, a runner: the name and the wait, never the text (lib/packs/leader-safe.ts).
+ */
+export function askCoachUnhandledLeaderCopy(locale: NotificationLocale, p: { name: string | null | undefined; hours: number }): PushCopy {
+  const who = (p.name || '').trim() || SOMEONE[locale];
+  return locale === 'he'
+    ? { title: `⏳ השאלה של ${who} למאמן עדיין לא טופלה`, body: `${p.hours} שעות בלי תשובה. שווה לבדוק שמישהו עונה` }
+    : { title: `⏳ ${who}'s question to their coach is still unanswered`, body: `${p.hours} hours with no reply. Worth checking someone answers` };
+}
+
+/**
  * T119: a trainee in the leader's pack asked their coach something. To a pack leader, who is
  * a runner: the name only, never the text (it can be about pain — lib/packs/leader-safe.ts).
  */
