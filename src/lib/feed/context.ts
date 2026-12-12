@@ -9,10 +9,13 @@ import {
   COMMENT_SELECT,
   COMMENT_PREVIEW_COUNT,
   buildCommentPreviewIndex,
+  buildFirstCommentIndex,
 } from '@/lib/feed/comments';
+import { blockedAuthorIds } from '@/lib/moderation/blocks';
 import { loadFeedPlanVerdicts, type VerdictActivityRow } from '@/lib/feed/plan-verdicts';
 import { qualityNamesForPage } from '@/lib/activities/quality-name';
 import { hiddenInteractorsFor, hiddenCountsByItem, withoutHiddenInteractors } from '@/lib/feed/test-account-filter';
+import { hiddenPlus } from '@/lib/athletes/test-accounts';
 import { likedByViewer } from '@/lib/feed/interaction-counts';
 
 type SupabaseServer = ReturnType<typeof createServerClient>;
@@ -76,14 +79,36 @@ export async function loadFeedContext(
   // Test accounts' likes/comments are hidden from other non-staff viewers, and the
   // counts drop them too (lib/feed/test-account-filter.ts). Fails open.
   const hiddenRead = hiddenInteractorsFor(supabase as never, viewer);
-  // The hidden counts need only the hidden set and the item ids, so they chain off
-  // hiddenRead instead of waiting for the likes/comments round as well (task 309: one
-  // round trip off the feed's critical path).
-  const hiddenCountsRead = hiddenRead.then((hidden) => Promise.all([
-    hiddenCountsByItem(supabase as never, 'feed_likes', itemIds, hidden),
-    hiddenCountsByItem(supabase as never, 'feed_comments', itemIds, hidden),
-  ]));
-  hiddenCountsRead.catch(() => {});
+  // A member the viewer blocked (migration 203) is dropped from the comment preview
+  // and its count, the same as GET /api/feed/comments drops them from the thread —
+  // otherwise the card showed a comment the opened thread then didn't. Fails open.
+  const blockedRead = blockedAuthorIds(supabase, viewer.athleteId);
+  // Threads longer than the preview also carry their opening comment. Only those
+  // items are asked for, so a page with short threads costs no extra query. The
+  // stored total is an upper bound on the visible one, so this never misses a
+  // thread that needs it.
+  const longThreadIds = (rows as Array<{ id?: string; comment_count?: number | null } | null>)
+    .filter((r): r is { id: string; comment_count?: number | null } => !!r?.id && (r.comment_count ?? 0) > COMMENT_PREVIEW_COUNT)
+    .map((r) => r.id);
+  const firstCommentsRead = longThreadIds.length === 0
+    ? Promise.resolve({ data: [] as unknown[], error: null })
+    : Promise.resolve(
+      supabase
+        .from('feed_comments')
+        .select(COMMENT_SELECT)
+        .in('feed_item_id', longThreadIds)
+        .is('deleted_at', null)
+        .order('created_at', { ascending: true })
+        .limit(longThreadIds.length * 10),
+    ).catch(() => ({ data: [] as unknown[], error: null }));
+  // The hidden counts chain off their own reads instead of waiting for the likes/comments round
+  // as well (task 309: one round trip off the feed's critical path). Comments also drop the
+  // members the viewer blocked (task 155), so that count chains off both reads.
+  const hiddenLikesRead = hiddenRead.then((hidden) => hiddenCountsByItem(supabase as never, 'feed_likes', itemIds, hidden));
+  hiddenLikesRead.catch(() => {});
+  const hiddenCommentsRead = Promise.all([hiddenRead, blockedRead])
+    .then(([hidden, blocked]) => hiddenCountsByItem(supabase as never, 'feed_comments', itemIds, hiddenPlus(hidden, blocked)));
+  hiddenCommentsRead.catch(() => {});
   // "Liked by me" is an exact lookup (lib/feed/interaction-counts, task 257): the likes read below
   // is one PostgREST page (≤ 1000 rows) for the whole feed page, so on a busy page an early ❤️ of
   // the viewer's could fall off it and the card drew it un-liked while the run detail said given.
@@ -127,19 +152,33 @@ export async function loadFeedContext(
   if (commentsRes.error) throw commentsRes.error;
 
   const hidden = await hiddenRead;
-  const [hiddenLikeCountByItem, hiddenCommentCountByItem] = await hiddenCountsRead;
+  // hiddenPlus keeps a test-account caller's allow list an allow list (a plain Set spread would not).
+  const hiddenCommenters = hiddenPlus(hidden, await blockedRead);
+  const [hiddenLikeCountByItem, hiddenCommentCountByItem, firstRes] = await Promise.all([
+    hiddenLikesRead,
+    hiddenCommentsRead,
+    firstCommentsRead,
+  ]);
 
+  const commentsByItem = buildCommentPreviewIndex(
+    withoutHiddenInteractors(commentsRes.data || [], hiddenCommenters),
+    viewer.athleteId,
+    viewer.isStaff,
+    COMMENT_PREVIEW_COUNT,
+  );
   const likes = buildLikeIndex(withoutHiddenInteractors(likesRes.data || [], hidden), viewer.athleteId, LIKE_PREVIEW_COUNT);
 
   return {
     ...base,
     likedItemIds: new Set([...likes.likedItemIds, ...(await mineRead)]),
     likersByItem: likes.likersByItem,
-    commentsByItem: buildCommentPreviewIndex(
-      withoutHiddenInteractors(commentsRes.data || [], hidden),
+    commentsByItem,
+    // A failed read is no opening comment, never a failed page.
+    firstCommentByItem: buildFirstCommentIndex(
+      firstRes.error ? [] : withoutHiddenInteractors((firstRes.data || []) as unknown[], hiddenCommenters),
       viewer.athleteId,
       viewer.isStaff,
-      COMMENT_PREVIEW_COUNT,
+      commentsByItem,
     ),
     planVerdictsByActivity: verdicts,
     qualityNameByActivity,
