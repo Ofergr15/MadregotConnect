@@ -32,7 +32,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     if (!on) return NextResponse.json({ error: 'not found', code: 'feature_off' }, { status: 404 });
 
     const pack = await loadPack(db, id);
-    if (!pack) return NextResponse.json({ error: 'not found' }, { status: 404 });
+    if (!pack) return NextResponse.json({ error: 'not found', code: 'not_found' }, { status: 404 });
     const today = israelToday();
     const [members, { weekStart, workouts }] = await Promise.all([
       packMembers(db, id),
@@ -57,6 +57,6 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     }));
   } catch (err: any) {
     console.error('GET /api/packs/[id]/leader-status error:', err);
-    return NextResponse.json({ error: err?.message || 'failed' }, { status: 500 });
+    return NextResponse.json({ error: err?.message || 'failed', code: 'internal' }, { status: 500 });
   }
 }

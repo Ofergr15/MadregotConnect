@@ -62,5 +62,5 @@ still wait for an answer.
 | 401 | `{ error }` | no / bad session |
 | 403 | `{ error: "forbidden", code: "forbidden" }` | not a leader of this pack, not staff |
 | 404 | `{ error: "not found", code: "feature_off" }` | flag off |
-| 404 | `{ error: "not found" }` | unknown pack |
+| 404 | `{ error: "not found", code: "not_found" }` | unknown pack |
 | 500 | `{ error }` | server failure |
