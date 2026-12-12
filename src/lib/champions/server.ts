@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { COACH_ID } from '@/lib/constants';
-import { distanceOf, packNumber, relevantSuggestions, type ChampDistance, type ResultRow } from './table';
+import { distanceOf, externalRunnerId, packNumber, relevantSuggestions, type ChampDistance, type ResultRow } from './table';
 import { activityLocalDateStr, addDaysToDateStr, israelToday } from '@/lib/utils';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
@@ -26,19 +26,27 @@ async function people(db: Db, ids: string[]): Promise<Map<string, Person & { pac
   return out;
 }
 
+export { externalRunnerId, isExternalRunnerId } from './table';
+
 /** Every approved result, with the person. `ready:false` before 163 is pasted. */
 export async function readResults(db: Db): Promise<{ ready: boolean; rows: ResultRow[] }> {
-  const { data, error } = await db.from('race_results').select('id, athlete_id, distance, seconds, race_name, race_date')
+  const { data, error } = await db.from('race_results').select('*')
     .is('deleted_at', null).limit(5000);
   if (error) {
     if (isMissing163(error)) return { ready: false, rows: [] };
     throw error;
   }
-  const raw = (data || []) as Array<{ id: string; athlete_id: string; distance: ChampDistance; seconds: number; race_name: string | null; race_date: string }>;
-  const who = await people(db, [...new Set(raw.map((r) => r.athlete_id))]);
+  const raw = (data || []) as Array<{ id: string; athlete_id: string | null; runner_name?: string | null; runner_gender?: string | null; distance: ChampDistance; seconds: number; race_name: string | null; race_date: string }>;
+  const who = await people(db, [...new Set(raw.flatMap((r) => (r.athlete_id ? [r.athlete_id] : [])))]);
   return {
     ready: true,
     rows: raw.flatMap((r) => {
+      // A club runner who isn't in the app (408): named, no profile, one identity per name.
+      if (!r.athlete_id) {
+        const name = (r.runner_name || '').trim();
+        if (!name) return [];
+        return [{ id: r.id, athleteId: externalRunnerId(name), name, avatarUrl: null, gender: r.runner_gender ?? null, pack: null, external: true, distance: r.distance, seconds: r.seconds, raceName: r.race_name, raceDate: r.race_date }];
+      }
       const p = who.get(r.athlete_id);
       if (!p) return [];
       return [{ id: r.id, athleteId: r.athlete_id, name: p.name || '', avatarUrl: p.avatar_url, gender: p.gender, pack: p.pack, distance: r.distance, seconds: r.seconds, raceName: r.race_name, raceDate: r.race_date }];
