@@ -34,7 +34,7 @@ export async function GET(request: Request) {
   const db = createServerClient();
   const { data, error } = await db.from('athlete_blocks').select('blocked_athlete_id').eq('blocker_athlete_id', c.athleteId);
   if (moderationUnmigrated(error)) return unmigratedResponse();
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: 'Internal error' }, { status: 500 });
   return NextResponse.json({ blocked: (data || []).map((r: { blocked_athlete_id: string }) => r.blocked_athlete_id) });
 }
 
@@ -52,7 +52,7 @@ export async function POST(request: Request) {
       { onConflict: 'blocker_athlete_id,blocked_athlete_id', ignoreDuplicates: true },
     );
   if (moderationUnmigrated(error)) return unmigratedResponse();
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: 'Internal error' }, { status: 500 });
   return NextResponse.json({ ok: true });
 }
 
@@ -68,6 +68,6 @@ export async function DELETE(request: Request) {
     .eq('blocker_athlete_id', c.athleteId)
     .eq('blocked_athlete_id', target);
   if (moderationUnmigrated(error)) return unmigratedResponse();
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: 'Internal error' }, { status: 500 });
   return NextResponse.json({ ok: true });
 }

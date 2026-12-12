@@ -214,6 +214,7 @@ async function handleGET(request: Request) {
       conditions: cond ? { ...cond, costSec: hidePace ? null : workout ? heatCostSec(cond.tempC, cond.dewC, workout.avgPace) : heatCostSec(cond.tempC, cond.dewC, pace), calc: hidePace ? false : paceMatters } : null,
       trainingEffect: teRow,
       hrVisible: hrOk,
+      ...(hidePace ? { paceHidden: true } : {}),
     // Without the trace (it lands minutes after the run) the answer is partial: never kept.
     }, { headers: { 'Cache-Control': tr ? 'private, max-age=300' : 'no-store' } });
   } catch (err) {

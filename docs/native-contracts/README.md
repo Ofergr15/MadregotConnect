@@ -1,0 +1,18 @@
+# Native contracts — Roi 12.12
+
+One file per route, written so the native app can be built from the file alone. Every route is
+behind a default-off flag; a 404 with `code: "feature_off"` / `"not_found"` means "hide the feature".
+
+| Roi item | PR | file | flag |
+|---|---|---|---|
+| ask-coach → pack leader | #525 | `academy-ask-coach-leader.md` | `ask_coach_leader_routing` |
+| pack-only coach posts | #526 | `feed-pack-posts.md` | `pack_feed_audience` |
+| "לא טופל" list | #527 | `academy-threads-unhandled.md` | `ask_coach_unhandled` |
+| workout library | #528 | `workouts-library.md` | `workout_library` |
+| pack-leader status (8) | #532 | `packs-leader-status.md` | `pack_leader_status` |
+| "השבוע שלי" (5) | #533 | `feed-my-week.md` | `feed_my_week` |
+| coach packs overview + push (10) | #534 | `coach-packs-overview.md` | `coach_packs_overview` |
+| content items (12) | #535 | `content-items.md` | `content_items` |
+| questionnaire assignment (13) | #536 | `signup-assignment.md` | `signup_assignment` |
+
+Native neighbours are paths under `ios/Madregot/` on `native-private/release/tf-12.12`.

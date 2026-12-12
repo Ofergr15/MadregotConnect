@@ -93,6 +93,8 @@ export async function GET(request: Request) {
       .from('academy_payments')
       .select('athlete_id, period, amount_ils, source')
       .eq('period', period);
+    // A failed read must not render as "nobody paid" — that would put the whole roster on the unpaid list.
+    if (paid.error) return NextResponse.json({ error: 'Failed to read payments', code: 'server-error' }, { status: 500 });
     const payments: PaymentRecord[] = (paid.data || []).map(r => ({
       athleteId: String(r.athlete_id),
       period: String(r.period),
@@ -103,6 +105,7 @@ export async function GET(request: Request) {
     const rates = await supabase
       .from('academy_coach_pay')
       .select('coach_id, per_trainee_ils, monthly_flat_ils, active');
+    if (rates.error && !isMissingTable(rates.error)) return NextResponse.json({ error: 'Failed to read coach pay', code: 'server-error' }, { status: 500 });
     const coachPay: CoachPayRecord[] = (rates.data || []).map(r => ({
       coachId: String(r.coach_id),
       perTraineeIls: r.per_trainee_ils === null || r.per_trainee_ils === undefined ? null : Number(r.per_trainee_ils),

@@ -9,7 +9,8 @@ Every call needs `Authorization: Bearer <supabase jwt>`.
 - `cursor`: send `nextCursor` back verbatim (URL-encode it). It is `"<occurredAt>,<id>"` and you should treat it
   as opaque. `nextCursor: null` means you are on the last page. A page can come back **shorter than `limit`, or
   even empty, while `nextCursor` is still set**, because unapproved runners are filtered out after the page is
-  cut. Keep paging. A short page does not mean you reached the end.
+  cut. Keep paging. A short page does not mean you reached the end. A page the filters emptied entirely is re-read
+  on the server from its end, up to 2 extra reads (T106), so an empty page with a cursor is now rare, not impossible.
 - The cursor is stable: keyset on `(occurredAt DESC, id DESC)`, so new items arriving while you scroll never repeat
   or skip a row (`feedStableCursor.test.ts`). UTC times come back as `…Z`, microseconds kept. Still dedupe by `id`
   when appending a page (`appendFeedPage` on the web): a refreshed first page swapped in under an older cursor can
@@ -17,7 +18,7 @@ Every call needs `Authorization: Bearer <supabase jwt>`.
 - Optional filters: `types=announcement,post` (unknown values are ignored), `squad=<groupId|academy|favorites|mine>`,
   `athlete=<uuid>` (a bad uuid gets 400 `{ error: "Invalid athlete" }`).
 - Errors: 401/403 `{ error }` come from the session gate (403 means pending, inactive or no membership).
-  An unparseable cursor gets 400 `{ error: "Invalid cursor" }`. Anything else is 500 `{ error: "Failed to load feed" }` (never DB text).
+  An unparseable cursor gets 400 `{ error: "Invalid cursor" }`. Anything else is 500 `{ error: "Failed to load feed", code: "internal" }` (fixed; never DB text).
 
 `FeedItem` = `{ id, type: "activity"|"post"|"achievement"|"announcement"|"new_plan", author: { athleteId|null, name,
 avatarUrl|null, groupName|null }, body|null, media: [{ path, url, w|null, h|null }], payload|null, occurredAt,
