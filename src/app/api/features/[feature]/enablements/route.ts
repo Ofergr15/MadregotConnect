@@ -47,7 +47,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ feat
     });
   } catch (error: any) {
     console.error('[features] GET failed', error);
-    return NextResponse.json({ error: error?.message || 'Failed' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed' }, { status: 500 });
   }
 }
 
@@ -97,6 +97,6 @@ export async function PUT(request: Request, { params }: { params: Promise<{ feat
     return NextResponse.json({ ok: true, scopeType, scopeId, enabled, setBy, setAt: now });
   } catch (error: any) {
     console.error('[features] PUT failed', error);
-    return NextResponse.json({ error: error?.message || 'Failed' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed' }, { status: 500 });
   }
 }
