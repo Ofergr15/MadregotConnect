@@ -1,5 +1,7 @@
 # Sign-up questionnaire → assignment (`POST /api/public/signup/status`)
 
+**מה המשתמש רואה:** בסוף השאלון המצטרף רואה לאן הוא מתאים — דבוקה מסוימת, אקדמיה פרונטלית או אקדמיה אונליין — בזמן שהוא מחכה לאישור.
+
 Roi 12.12, item 13: the questionnaire ends with a pack, the frontal academy or the online academy.
 Rule: `src/lib/join/assignment.ts` (`assignmentFor`, pure). Route: `src/app/api/public/signup/status/route.ts`.
 
@@ -55,3 +57,22 @@ Existing fields unchanged, plus `assignment` (any status, while the flag is on):
 
 Unchanged: `404 { error: "not-found" }` (wrong id/secret), `429 { error: "too-many" }`, `500 { error: "failed" }`.
 The assignment itself never produces an error.
+
+## Native neighbour
+
+`Features/Onboarding/PendingMemberView.swift`, fed by `Core/Onboarding/OnboardingClient.swift`
+(`signup/status`) and `OnboardingModels.swift` — add an optional `assignment` to the status model.
+The `canAttend` question goes in the sign-up questionnaire next to the existing `academyInterest`.
+
+## Screen states
+
+| state | show |
+|---|---|
+| loading | the pending screen as today |
+| `assignment` absent | the pending screen as today — no placeholder |
+| `kind: "pack"` | "נראה שתתאים לדבוקה <name>" with the pack colour (`GET /api/public/groups`) |
+| `academy_frontal` | "נראה שתתאים לאקדמיה (אימונים במועדון)" |
+| `academy_online` | "נראה שתתאים לאקדמיה אונליין" |
+| error | as today (the assignment never errors on its own) |
+
+Always add "ההחלטה הסופית אחרי אישור המאמן".

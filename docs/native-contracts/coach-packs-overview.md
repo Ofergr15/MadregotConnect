@@ -1,5 +1,7 @@
 # `/api/coach/packs/overview` — coach pack switcher + push from the library
 
+**מה המשתמש רואה:** המאמן עובר בין הדבוקות, רואה את השבוע של כל אחת בכתיב הקצבים של המועדון, ודוחף אימון מהספרייה לדבוקה אחת לשעון.
+
 Roi 12.12, item 10 (ממשק מאמן). Server: `src/app/api/coach/packs/overview/route.ts`,
 logic `src/lib/coach/packs-overview.ts`. Depends on the workout library (T122, PR #528,
 migration 406) for the POST.
@@ -90,3 +92,22 @@ An empty pack answers `{ "results": [], "pushed": 0, "packId": …, "date": … 
 | 400 | `bad_request` | missing `libraryItemId` / `packId`; `date` not `YYYY-MM-DD` or in the past (Israel date) |
 | 503 | `unavailable` | migration 406 (workout library) not applied yet |
 | 500 | `internal` | anything else |
+
+## Native neighbour
+
+`Features/Coach/CoachTools.swift` / `Features/Coach/CoachManagement.swift` (entry) and
+`Features/Coach/CoachShell.swift` (`CoachPlanView`) for the week view; the library picker is
+`workouts-library.md`.
+
+## Screen states
+
+| state | show |
+|---|---|
+| loading | pack switcher chips + day list skeleton |
+| `hasPlan: false` | packs listed, "אין תוכנית לשבוע הזה" under each |
+| pack with `memberCount: 0` | the pack greyed; the push button disabled |
+| push in flight | button spinner; keep the sheet open |
+| push 200 | "נשלח ל-N מתוך M" from `results[].status`; list the failed names with `error` |
+| error | "לא הצלחנו לטעון" + retry; a failed push keeps the selection |
+| 503 | "ספריית האימונים עוד לא זמינה" |
+| 404 | hide the entry |
