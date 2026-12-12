@@ -1,6 +1,29 @@
 {
   "$comment": "Response contracts for the routes the native iOS app calls (ios/docs/API_CONTRACT.md on branch native-ios + the Swift client on u21-native). Success (2xx) bodies only. Validated by src/__tests__/iosRouteContracts.test.ts; breaking changes against docs/contracts/ios-routes.baseline.json fail CI. Subset of JSON Schema: type, properties, required, items, enum, $ref to #/$defs.",
   "$defs": {
+    "ClubTrend": {
+      "$comment": "lib/admin/club-week.ts Trend: this club week so far vs the same stretch of last week.",
+      "type": "object", "required": ["now", "prev"],
+      "properties": { "now": { "type": "number" }, "prev": { "type": "number" } }
+    },
+    "LeaderboardEntry": {
+      "$comment": "GET /api/groups/leaderboard row (one member). distanceKm/runs/durationMin = this Monday-based activity week; monthlyKm/monthlyRuns = this Israel calendar month; km one decimal.",
+      "type": "object",
+      "required": ["id", "name", "groupId", "gender", "distanceKm", "runs", "durationMin", "weekStreak", "monthlyKm", "monthlyRuns", "eventCount"],
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": ["string", "null"] },
+        "groupId": { "type": ["string", "null"] },
+        "gender": { "type": ["string", "null"] },
+        "distanceKm": { "type": "number" },
+        "runs": { "type": "number" },
+        "durationMin": { "type": "number" },
+        "weekStreak": { "type": "number" },
+        "monthlyKm": { "type": "number" },
+        "monthlyRuns": { "type": "number" },
+        "eventCount": { "type": "number" }
+      }
+    },
     "Liker": {
       "type": "object",
       "required": ["athleteId", "name", "avatarUrl"],
@@ -449,6 +472,11 @@
         }
       }
     },
+    "activities.kudos.give": {
+      "method": "POST", "path": "/api/activities/[id]/kudos",
+      "note": "Idempotent give. Same id and schema as open PR #327.",
+      "response": { "type": "object", "required": ["given"], "properties": { "given": { "type": "boolean" } } }
+    },
     "feed": {
       "method": "GET", "path": "/api/feed",
       "response": {
@@ -560,7 +588,11 @@
                 "sentAt": { "type": "string" },
                 "unread": { "type": "boolean" },
                 "actorName": { "type": ["string", "null"] },
-                "actorAvatarUrl": { "type": ["string", "null"] }
+                "actorAvatarUrl": { "type": ["string", "null"] },
+                "toAll": { "type": "boolean", "$comment": "Sent to the whole club (audience all) or a club post — the club tab." },
+                "kudosGiven": { "type": "boolean", "$comment": "kudos_activity rows only, when the bulk lookup answered; absent = load it per row." },
+                "rsvpAttending": { "type": ["boolean", "null"], "$comment": "training_before rows only; null = no answer yet, absent = lookup failed." },
+                "answered": { "type": "boolean", "$comment": "post_workout_prompt rows only: the caller already has workout_feedback for that run." }
               }
             }
           },
@@ -571,6 +603,333 @@
     "notifications.unread": {
       "method": "GET", "path": "/api/notifications/unread",
       "response": { "type": "object", "required": ["count"], "properties": { "count": { "type": "number" } } }
+    },
+    "notifications.seen": {
+      "method": "POST", "path": "/api/notifications/seen",
+      "note": "The native inbox stamps its read cutoff on open. 204 (no body) while viewing as someone else.",
+      "response": { "type": "object", "required": ["seenAt"], "properties": { "seenAt": { "type": "string" } } }
+    },
+    "workout-feedback": {
+      "method": "GET", "path": "/api/workout-feedback",
+      "note": "Two reads on one path: ?athleteId&activityId (the post-run prompt) and ?list=1[&days] (staff triage).",
+      "response": {
+        "$comment": "One GET, two shapes, so nothing is required at the top. ?athleteId&activityId answers { activity, watchRpe, watchFeel, existing } (existing = null until the runner answered). ?list=1 answers { items, missing, counts }, staff only; an item is answered when coachReply is set or a messages[] entry has fromStaff true.",
+        "type": "object",
+        "properties": {
+          "activity": {
+            "type": ["object", "null"],
+            "properties": {
+              "id": { "type": "string" },
+              "activity_name": { "type": ["string", "null"] },
+              "activity_type": { "type": ["string", "null"] },
+              "distance": { "type": ["number", "null"] },
+              "start_time": { "type": ["string", "null"] },
+              "perceived_rpe": { "type": ["number", "null"] },
+              "perceived_feel": { "type": ["number", "null"] }
+            }
+          },
+          "watchRpe": { "type": ["number", "null"] },
+          "watchFeel": { "type": ["number", "null"] },
+          "existing": {
+            "type": ["object", "null"],
+            "required": ["id"],
+            "properties": {
+              "id": { "type": "string" },
+              "difficulty": { "type": ["number", "null"] },
+              "feel": { "type": ["number", "null"] },
+              "pain": { "type": ["boolean", "null"] },
+              "pain_detail": { "type": ["string", "null"] },
+              "wants_feedback": { "type": ["boolean", "null"] },
+              "comment": { "type": ["string", "null"] },
+              "coach_reply": { "type": ["string", "null"] },
+              "coach_reply_at": { "type": ["string", "null"] },
+              "reply_seen_at": { "type": ["string", "null"] }
+            }
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "messages", "athleteId", "name", "avatarUrl", "squad", "activityId", "activityName", "activityType", "distance", "startTime", "coachReply", "coachReplyAt"],
+              "properties": {
+                "id": { "type": "string" },
+                "messages": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["id", "body", "createdAt", "isMine", "senderName", "senderAvatarUrl"],
+                    "properties": {
+                      "id": { "type": "string" },
+                      "body": { "type": "string" },
+                      "createdAt": { "type": "string" },
+                      "isMine": { "type": "boolean" },
+                      "senderName": { "type": ["string", "null"] },
+                      "senderAvatarUrl": { "type": ["string", "null"] },
+                      "fromStaff": { "type": "boolean" }
+                    }
+                  }
+                },
+                "athleteId": { "type": "string" },
+                "name": { "type": "string" },
+                "avatarUrl": { "type": ["string", "null"] },
+                "squad": { "type": ["string", "null"] },
+                "activityId": { "type": ["number", "null"] },
+                "activityName": { "type": ["string", "null"] },
+                "activityType": { "type": ["string", "null"] },
+                "distance": { "type": ["number", "null"] },
+                "startTime": { "type": ["string", "null"] },
+                "difficulty": { "type": ["number", "null"] },
+                "feel": { "type": ["number", "null"] },
+                "pain": { "type": ["boolean", "null"] },
+                "painDetail": { "type": ["string", "null"] },
+                "wantsFeedback": { "type": ["boolean", "null"] },
+                "comment": { "type": ["string", "null"] },
+                "coachReply": { "type": ["string", "null"] },
+                "coachReplyAt": { "type": ["string", "null"] },
+                "createdAt": { "type": "string" }
+              }
+            }
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["athleteId", "name", "avatarUrl", "squad", "activityId", "activityName", "activityType", "distance", "startTime"],
+              "properties": {
+                "athleteId": { "type": "string" },
+                "name": { "type": ["string", "null"] },
+                "avatarUrl": { "type": ["string", "null"] },
+                "squad": { "type": ["string", "null"] },
+                "activityId": { "type": "number" },
+                "activityName": { "type": ["string", "null"] },
+                "activityType": { "type": ["string", "null"] },
+                "distance": { "type": ["number", "null"] },
+                "startTime": { "type": ["string", "null"] }
+              }
+            }
+          },
+          "counts": {
+            "type": "object",
+            "required": ["total", "pain", "wantsFeedback", "withComment", "missing"],
+            "properties": {
+              "total": { "type": "number" },
+              "pain": { "type": "number" },
+              "wantsFeedback": { "type": "number" },
+              "withComment": { "type": "number" },
+              "missing": { "type": "number" }
+            }
+          }
+        }
+      }
+    },
+    "workout-feedback.post": {
+      "method": "POST", "path": "/api/workout-feedback",
+      "note": "painTo / noCoach only when this save turned pain on and someone was told.",
+      "response": {
+        "type": "object", "required": ["success"],
+        "properties": { "success": { "type": "boolean" }, "painTo": { "type": "string" }, "noCoach": { "type": "boolean" } }
+      }
+    },
+    "attendance.rsvp": {
+      "method": "POST", "path": "/api/attendance",
+      "response": { "type": "object", "required": ["success"], "properties": { "success": { "type": "boolean" } } }
+    },
+    "activities.kudos.remove": {
+      "method": "DELETE", "path": "/api/activities/[id]/kudos",
+      "note": "Idempotent take-back; a run with no feed item also answers { given: false }.",
+      "response": { "type": "object", "required": ["given"], "properties": { "given": { "type": "boolean" } } }
+    },
+    "admin.registrations": {
+      "method": "GET", "path": "/api/admin/registrations",
+      "note": "canApprove only. ?status=pending (default) is oldest first. Before migration 083: { requests: [], migrated: false, error }.",
+      "response": {
+        "type": "object", "required": ["requests", "migrated"],
+        "properties": {
+          "migrated": { "type": "boolean" },
+          "requests": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "email", "groupId", "groupName", "status", "createdAt", "athleteId", "stage", "athleteName", "fullName", "hasStrava", "hasGarmin", "lastSeenAt", "inviteToken", "unplaced", "matchCandidates"],
+              "properties": {
+                "id": { "type": "string" },
+                "email": { "type": "string" },
+                "groupId": { "type": ["string", "null"] },
+                "groupName": { "type": ["string", "null"] },
+                "status": { "type": "string" },
+                "createdAt": { "type": "string" },
+                "approvedAt": { "type": ["string", "null"] },
+                "approvedBy": { "type": ["string", "null"] },
+                "rejectedAt": { "type": ["string", "null"] },
+                "rejectedBy": { "type": ["string", "null"] },
+                "athleteId": { "type": ["string", "null"] },
+                "stage": { "type": "string" },
+                "athleteName": { "type": ["string", "null"] },
+                "fullName": { "type": ["string", "null"] },
+                "hasStrava": { "type": "boolean" },
+                "hasGarmin": { "type": "boolean" },
+                "lastSeenAt": { "type": ["string", "null"] },
+                "inviteToken": { "type": ["string", "null"] },
+                "unplaced": { "type": "boolean" },
+                "matchCandidates": {
+                  "type": "array",
+                  "items": {
+                    "type": "object", "required": ["id", "name", "confidence"],
+                    "properties": { "id": { "type": "string" }, "name": { "type": ["string", "null"] }, "confidence": { "type": "string" } }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "admin.registrations.approve": {
+      "method": "POST", "path": "/api/admin/registrations/approve",
+      "note": "Body { id, action?: approve|reject, groupId? }. Three 200s: already handled { ok, alreadyHandled }, rejected { ok, status }, approved { ok, status, athleteId, … }. No group → 400 group-required.",
+      "response": {
+        "type": "object", "required": ["ok"],
+        "properties": {
+          "ok": { "type": "boolean" },
+          "alreadyHandled": { "type": "string" },
+          "status": { "type": "string" },
+          "athleteId": { "type": "string" },
+          "activated": { "type": "boolean" },
+          "emailed": { "type": "boolean" },
+          "emailReason": { "type": ["string", "null"] },
+          "inviteToken": { "type": "string" },
+          "joinUrl": { "type": "string" },
+          "v2": { "type": "boolean" },
+          "groupName": { "type": ["string", "null"] },
+          "fullName": { "type": ["string", "null"] },
+          "whatsapp": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "pain-reports": {
+      "method": "GET", "path": "/api/pain-reports",
+      "note": "?staff=1 → { items } (open + withdrawn, the caller's scope, with athleteName/avatarUrl). Own/one runner → { enabled, items }. Before the migration: migrationPending true.",
+      "response": {
+        "type": "object", "required": ["items"],
+        "properties": {
+          "enabled": { "type": "boolean" },
+          "migrationPending": { "type": "boolean" },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "athleteId", "area", "areaLabel", "side", "severity", "since", "effect", "note", "activityId", "status", "resolvedBy", "createdAt", "editedAt", "withdrawnAt", "resolvedAt", "seenAt", "severe"],
+              "properties": {
+                "id": { "type": "string" },
+                "athleteId": { "type": "string" },
+                "area": { "type": "string" },
+                "areaLabel": { "type": "string" },
+                "side": { "type": ["string", "null"] },
+                "severity": { "type": "number" },
+                "since": { "type": "string" },
+                "effect": { "type": "string" },
+                "note": { "type": ["string", "null"] },
+                "activityId": { "type": ["string", "null"] },
+                "status": { "type": "string" },
+                "resolvedBy": { "type": ["string", "null"] },
+                "createdAt": { "type": "string" },
+                "editedAt": { "type": ["string", "null"] },
+                "withdrawnAt": { "type": ["string", "null"] },
+                "resolvedAt": { "type": ["string", "null"] },
+                "seenAt": { "type": ["string", "null"] },
+                "severe": { "type": "boolean" },
+                "athleteName": { "type": ["string", "null"] },
+                "avatarUrl": { "type": ["string", "null"] }
+              }
+            }
+          }
+        }
+      }
+    },
+    "pain-reports.reply": {
+      "method": "POST", "path": "/api/pain-reports/[id]/reply",
+      "note": "Body { text } (1–2000). Scoped staff only; also marks the report seen.",
+      "response": {
+        "type": "object", "required": ["message"],
+        "properties": {
+          "message": {
+            "type": "object", "required": ["id", "createdAt", "body", "fromStaff"],
+            "properties": { "id": { "type": "string" }, "createdAt": { "type": "string" }, "body": { "type": "string" }, "fromStaff": { "type": "boolean" } }
+          }
+        }
+      }
+    },
+    "workout-feedback.reply": {
+      "method": "POST", "path": "/api/workout-feedback/reply",
+      "note": "Body { feedbackId, reply }. Staff only. 501 before migration 036.",
+      "response": { "type": "object", "required": ["success"], "properties": { "success": { "type": "boolean" } } }
+    },
+    "plan-builder.config": {
+      "method": "GET", "path": "/api/plan-builder/config",
+      "response": {
+        "type": "object",
+        "required": ["defaultPublishMode", "defaultPublishWeekday", "defaultPublishHourIL", "flagsBlockPublish", "changeNoticeScope", "defaultOverwriteWatch", "editLockMode", "lockTtlSec", "copyLastWeekPaceShiftSec"],
+        "properties": {
+          "defaultPublishMode": { "type": "string" },
+          "defaultPublishWeekday": { "type": "number" },
+          "defaultPublishHourIL": { "type": "number" },
+          "flagsBlockPublish": { "type": "boolean" },
+          "changeNoticeScope": { "type": "string" },
+          "defaultOverwriteWatch": { "type": "boolean" },
+          "editLockMode": { "type": "string" },
+          "lockTtlSec": { "type": "number" },
+          "copyLastWeekPaceShiftSec": { "type": "number" }
+        }
+      }
+    },
+    "plan-builder.week": {
+      "method": "GET", "path": "/api/plan-builder/weeks/[week]",
+      "note": "[week] = a plan-week Sunday. published = null → the week is not published yet. ?athleteId adds { athleteId, fromClub }.",
+      "response": {
+        "type": "object", "required": ["week", "published", "draft", "audience", "diff", "lock", "push", "lastWeek"],
+        "properties": {
+          "week": { "type": "string" },
+          "published": { "type": ["object", "null"] },
+          "draft": { "type": ["object", "null"] },
+          "audience": {
+            "type": "object", "required": ["runners", "garmin", "academy"],
+            "properties": { "runners": { "type": "number" }, "garmin": { "type": "number" }, "academy": { "type": "number" } }
+          },
+          "diff": {
+            "type": "object", "required": ["changes", "groups", "message"],
+            "properties": { "changes": { "type": "array" }, "groups": { "type": "array", "items": { "type": "number" } }, "message": { "type": "string" } }
+          },
+          "lock": {
+            "type": "object", "required": ["state", "editorName", "expiresInSec", "releaseRequestedBy"],
+            "properties": {
+              "state": { "type": "string" },
+              "editorName": { "type": ["string", "null"] },
+              "expiresInSec": { "type": ["number", "null"] },
+              "releaseRequestedBy": { "type": ["string", "null"] }
+            }
+          },
+          "push": { "type": ["object", "null"] },
+          "lastWeek": { "type": "boolean" },
+          "athleteId": { "type": "string" },
+          "fromClub": { "type": "boolean" }
+        }
+      }
+    },
+    "plan-builder.publish": {
+      "method": "POST", "path": "/api/plan-builder/weeks/[week]/publish",
+      "note": "Body { mode?: now|scheduled, publishAt?, notify?, push?, overwriteWatch?, message? }. Two 200s: { scheduled, publishAt } or { published, planId, scope, notified, pushed }. 409 = no draft.",
+      "response": {
+        "type": "object",
+        "properties": {
+          "scheduled": { "type": "boolean" },
+          "publishAt": { "type": "string" },
+          "published": { "type": "boolean" },
+          "planId": { "type": ["string", "null"] },
+          "scope": { "type": ["array", "null"], "items": { "type": "number" } },
+          "notified": { "type": "number" },
+          "pushed": { "type": "number" }
+        }
+      }
     },
     "device.register": {
       "method": "POST", "path": "/api/device/register",
@@ -583,6 +942,10 @@
           "accessTokenExpiresAt": { "type": ["string", "number"] }
         }
       }
+    },
+    "device.revoke": {
+      "method": "POST", "path": "/api/device/revoke",
+      "response": { "type": "object", "required": ["revoked"], "properties": { "revoked": { "type": "boolean" } } }
     },
     "dashboard.weekly": {
       "method": "GET", "path": "/api/dashboard/weekly",
@@ -729,6 +1092,51 @@
                 "paceOffsetSeconds": { "type": "number" },
                 "level": { "type": "string", "enum": ["fast", "medium", "slow"] },
                 "marathonGoal": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "groups": {
+      "method": "GET",
+      "path": "/api/groups",
+      "note": "Any member. The app reads id → name (\"Group N\" via groupDisplayName); athletes[].email is staff-only (null for everyone else).",
+      "response": {
+        "type": "object",
+        "required": ["groups", "academyCount"],
+        "properties": {
+          "academyCount": {"type": ["number", "null"]},
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "name", "paceOffsetSeconds", "level", "marathonGoal", "athleteCount", "athletes", "createdAt"],
+              "properties": {
+                "id": {"type": "string"},
+                "name": {"type": "string"},
+                "paceOffsetSeconds": {"type": "number"},
+                "level": {"type": "string", "enum": ["fast", "medium", "slow"]},
+                "marathonGoal": {"type": "string"},
+                "athleteCount": {"type": "number"},
+                "athlete_count": {"type": "number"},
+                "createdAt": {"type": "string"},
+                "athletes": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["id", "name", "email", "status", "hasGarmin", "hasStrava", "dataSource"],
+                    "properties": {
+                      "id": {"type": "string"},
+                      "name": {"type": ["string", "null"]},
+                      "email": {"type": ["string", "null"]},
+                      "status": {"type": ["string", "null"]},
+                      "hasGarmin": {"type": "boolean"},
+                      "hasStrava": {"type": "boolean"},
+                      "dataSource": {"type": "string"}
+                    }
+                  }
+                }
               }
             }
           }
@@ -1271,6 +1679,270 @@
             }
           }
         }
+      }
+    },
+    "admin.finance": {
+      "method": "GET", "path": "/api/admin/finance",
+      "note": "d0112 \"מחכה לך\" money rows + ניהול › כספים (?month=YYYY-MM, default this Israel month). MANAGER ONLY (super user or role admin): a coach gets 403. Built by buildFinance (lib/finance/summary.ts). todo is oldest-first; every group has at least one item; names are first name + initial. academy.tableMissing true = migration 115 not applied (no go_* groups then).",
+      "response": {
+        "type": "object",
+        "required": ["month", "collectedIls", "expectedIls", "missingIls", "changePct", "trend", "streams", "todo", "todoCount", "todoAmountIls", "allClosed"],
+        "properties": {
+          "month": { "type": "string" },
+          "collectedIls": { "type": "number" },
+          "expectedIls": { "type": "number" },
+          "missingIls": { "type": "number" },
+          "changePct": { "type": ["number", "null"] },
+          "trend": {
+            "type": "array",
+            "items": { "type": "object", "required": ["month", "collectedIls"], "properties": { "month": { "type": "string" }, "collectedIls": { "type": "number" } } }
+          },
+          "streams": {
+            "type": "object", "required": ["academy", "store", "podium"],
+            "properties": {
+              "academy": {
+                "type": "object", "required": ["collectedIls", "paid", "trainees", "tableMissing"],
+                "properties": { "collectedIls": { "type": "number" }, "paid": { "type": "number" }, "trainees": { "type": "number" }, "tableMissing": { "type": "boolean" } }
+              },
+              "store": {
+                "type": "object", "required": ["collectedIls", "paidOrders"],
+                "properties": { "collectedIls": { "type": "number" }, "paidOrders": { "type": "number" } }
+              },
+              "podium": {
+                "type": "object", "required": ["collectedIls", "exceptions", "clubFundsIls"],
+                "properties": { "collectedIls": { "type": "number" }, "exceptions": { "type": "number" }, "clubFundsIls": { "type": "number" } }
+              }
+            }
+          },
+          "todo": {
+            "type": "array",
+            "items": {
+              "type": "object", "required": ["kind", "title", "subtitle", "count", "amountIls", "oldestDays", "stale", "items"],
+              "properties": {
+                "kind": { "type": "string", "enum": ["go_links", "go_failed", "store_unpaid", "store_undelivered", "podium_pending"] },
+                "title": { "type": "string" },
+                "subtitle": { "type": "string" },
+                "count": { "type": "number" },
+                "amountIls": { "type": "number" },
+                "oldestDays": { "type": "number" },
+                "stale": { "type": "boolean" },
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "$comment": "id = athlete id (go_*) or order id. remindable is true only on go_* rows (POST /api/admin/finance/remind).",
+                    "type": "object", "required": ["id", "athleteId", "name", "amountIls", "days", "detail", "sentAt", "sentBy", "remindable"],
+                    "properties": {
+                      "id": { "type": "string" },
+                      "athleteId": { "type": ["string", "null"] },
+                      "name": { "type": "string" },
+                      "amountIls": { "type": ["number", "null"] },
+                      "days": { "type": ["number", "null"] },
+                      "detail": { "type": "string" },
+                      "sentAt": { "type": ["string", "null"] },
+                      "sentBy": { "type": ["string", "null"] },
+                      "remindable": { "type": "boolean" }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "todoCount": { "type": "number" },
+          "todoAmountIls": { "type": "number" },
+          "allClosed": { "type": "boolean" }
+        }
+      }
+    },
+    "admin.overview": {
+      "method": "GET", "path": "/api/admin/overview",
+      "note": "d0112 \"מחכה לך\" setup row (attention.unfinishedOnboarding). Staff only. A count whose table/column is not migrated yet is null (the row hides); any other read error counts 0. nextWeekStart is the plan week after the current one (YYYY-MM-DD). week is the Sunday club week so far; appOpeners null when PostHog is not configured.",
+      "response": {
+        "type": "object", "required": ["attention", "club", "week", "system"],
+        "properties": {
+          "attention": {
+            "type": "object", "required": ["pendingRegistrations", "openReports", "unfinishedOnboarding", "nextWeekStart", "nextWeekPublished"],
+            "properties": {
+              "pendingRegistrations": { "type": ["number", "null"] },
+              "openReports": { "type": ["number", "null"] },
+              "unfinishedOnboarding": { "type": ["number", "null"] },
+              "nextWeekStart": { "type": "string" },
+              "nextWeekPublished": { "type": "boolean" }
+            }
+          },
+          "club": {
+            "type": "object", "required": ["athleteCount", "groupCount", "deliverySuccessRate"],
+            "properties": { "athleteCount": { "type": "number" }, "groupCount": { "type": "number" }, "deliverySuccessRate": { "type": ["number", "null"] } }
+          },
+          "week": {
+            "type": "object", "required": ["weekStart", "members", "activeMembers", "km", "runs", "silent7d", "appOpeners"],
+            "properties": {
+              "weekStart": { "type": "string" },
+              "members": { "type": "number" },
+              "activeMembers": { "$ref": "#/$defs/ClubTrend" },
+              "km": { "$ref": "#/$defs/ClubTrend" },
+              "runs": { "$ref": "#/$defs/ClubTrend" },
+              "silent7d": { "type": "number" },
+              "appOpeners": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/ClubTrend" }] }
+            }
+          },
+          "system": {
+            "type": "object", "required": ["maintenance", "syncedLast24h"],
+            "properties": { "maintenance": { "type": "boolean" }, "syncedLast24h": { "type": "number" } }
+          }
+        }
+      }
+    },
+    "activities.analysis.linked": {
+      "method": "GET", "path": "/api/activities/analysis",
+      "note": "d0112 run detail: only `linked`, the warm-up / cool-down saved as a run of its own the same day (<= 6 km, within 45 min before the start or after the end); the rest of this payload is activities.analysis. start is the stored wall-clock HH:mm; km one decimal; after true = after this run (cool-down), false = before it (warm-up). null when there is none. Not masked by hidden pace.",
+      "response": {
+        "type": "object", "required": ["linked"],
+        "properties": {
+          "linked": {
+            "type": ["object", "null"], "required": ["id", "start", "km", "after"],
+            "properties": { "id": { "type": "string" }, "start": { "type": "string" }, "km": { "type": "number" }, "after": { "type": "boolean" } }
+          }
+        }
+      }
+    },
+    "activities.details.rep-target": {
+      "method": "GET", "path": "/api/activities/details",
+      "note": "d0112 run detail \"החזרות מול היעד\": only repTarget + qualityName; the rest of this payload is activities.details. repTarget (lib/activities/rep-target.ts) is the repeated distance step on the watch's workout with the club's pack notation in its note: pace = this runner's pack, min/max = the packs' range, all sec/km; meters = rep length; reps = iterations. null when the workout has no such step. qualityName = the coach's name for the day's quality session when this run is it, else null.",
+      "response": {
+        "type": "object", "required": ["repTarget", "qualityName"],
+        "properties": {
+          "repTarget": {
+            "type": ["object", "null"], "required": ["pace", "min", "max", "meters", "reps"],
+            "properties": { "pace": { "type": "number" }, "min": { "type": "number" }, "max": { "type": "number" }, "meters": { "type": "number" }, "reps": { "type": "number" } }
+          },
+          "qualityName": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "onboarding": {
+      "method": "GET", "path": "/api/onboarding",
+      "note": "d0112 own-profile setup card. Self only (the session's athlete, no ?id=). { applicable: false } alone for an admin or an account with no athlete row; otherwise the full state (lib/onboarding/setup-tasks.ts computeSetupState). migrated false = migration 078 not applied: tourSeen true, tourSeenAt/completedAt null. pct 0-100; nextKey null when allDone.",
+      "response": {
+        "oneOf": [
+          {
+            "type": "object", "required": ["applicable"],
+            "properties": { "applicable": { "type": "boolean", "enum": [false] } }
+          },
+          {
+            "type": "object",
+            "required": ["applicable", "migrated", "tourSeen", "tourSeenAt", "memberSince", "completed", "completedAt", "tasks", "info", "doneCount", "totalCount", "pct", "nextKey", "allDone", "phoneApp"],
+            "properties": {
+              "applicable": { "type": "boolean", "enum": [true] },
+              "migrated": { "type": "boolean" },
+              "tourSeen": { "type": "boolean" },
+              "tourSeenAt": { "type": ["string", "null"] },
+              "memberSince": { "type": ["string", "null"] },
+              "completed": { "type": "boolean" },
+              "completedAt": { "type": ["string", "null"] },
+              "tasks": {
+                "type": "array",
+                "items": {
+                  "type": "object", "required": ["key", "done"],
+                  "properties": {
+                    "key": { "type": "string", "enum": ["watch", "photo", "personalInfo", "sizes", "notifications"] },
+                    "done": { "type": "boolean" },
+                    "meta": {
+                      "type": "object",
+                      "properties": { "source": { "type": "string" }, "filled": { "type": "number" }, "total": { "type": "number" }, "missing": { "type": "array", "items": { "type": "string" } } }
+                    }
+                  }
+                }
+              },
+              "info": {
+                "type": "array",
+                "items": {
+                  "type": "object", "required": ["key", "done", "waiting"],
+                  "properties": {
+                    "key": { "type": "string", "enum": ["paceGroup", "activeShoe"] },
+                    "done": { "type": "boolean" },
+                    "waiting": { "type": "boolean" },
+                    "meta": { "type": "object", "properties": { "groupName": { "type": "string" } } }
+                  }
+                }
+              },
+              "doneCount": { "type": "number" },
+              "totalCount": { "type": "number" },
+              "pct": { "type": "number" },
+              "nextKey": { "type": ["string", "null"], "enum": ["watch", "photo", "personalInfo", "sizes", "notifications", null] },
+              "allDone": { "type": "boolean" },
+              "phoneApp": {
+                "type": "object", "required": ["opened", "link"],
+                "properties": { "opened": { "type": "boolean" }, "link": { "type": ["string", "null"] } }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "groups.leaderboard": {
+      "method": "GET", "path": "/api/groups/leaderboard",
+      "note": "d0112 ניהול › דבוקות ורצים run count per pack. Any member. Club-wide, cached ~2 min, test accounts never in it. groupLeaderboards: pack id → that pack's members with km > 0 this activity week, most km first (each value an array of LeaderboardEntry; opted-out members stay here, so a pack's runs = the sum of its rows' runs). The five flat boards drop opted-out members and members with 0 on their metric. weekStart = Monday of the activity week, monthStart = YYYY-MM-01.",
+      "response": {
+        "type": "object",
+        "required": ["leaderboard", "leaderboardByStreak", "leaderboardByRuns", "leaderboardMonthly", "leaderboardByEvents", "groupLeaderboards", "weekStart", "monthStart"],
+        "properties": {
+          "leaderboard": { "type": "array", "items": { "$ref": "#/$defs/LeaderboardEntry" } },
+          "leaderboardByStreak": { "type": "array", "items": { "$ref": "#/$defs/LeaderboardEntry" } },
+          "leaderboardByRuns": { "type": "array", "items": { "$ref": "#/$defs/LeaderboardEntry" } },
+          "leaderboardMonthly": { "type": "array", "items": { "$ref": "#/$defs/LeaderboardEntry" } },
+          "leaderboardByEvents": { "type": "array", "items": { "$ref": "#/$defs/LeaderboardEntry" } },
+          "groupLeaderboards": { "type": "object" },
+          "weekStart": { "type": "string" },
+          "monthStart": { "type": "string" }
+        }
+      }
+    },
+    "onboarding.mark": {
+      "method": "POST", "path": "/api/onboarding",
+      "note": "d0112 own-profile setup card, the \"יאללה\" celebration button. Self only (the session's athlete). Body { markCompleted?: true, markTourSeen?: true }: one-way, idempotent stamps; the answer echoes each stamped column with its ISO time. 400 { error: 'Nothing to mark' } when neither is set; 403 { error } for an account with no athlete row; 501 { error } before migration 078 (treat as 'could not remember', not a failure). resetForTest (super user only) answers { ok: true, reset: true }.",
+      "response": {
+        "type": "object", "required": ["ok"],
+        "properties": {
+          "ok": { "type": "boolean", "enum": [true] },
+          "onboarding_completed_at": { "type": "string" },
+          "onboarding_tour_seen_at": { "type": "string" },
+          "reset": { "type": "boolean" }
+        }
+      }
+    },
+    "account.delete": {
+      "method": "POST", "path": "/api/account/delete",
+      "note": "n0112 App Review 5.1.1(v). Body { confirm: \"DELETE\" }. Self only (session), refused in view-as and for staff (403 staff_account), 400 confirm_required, 404 not_enabled while native_account_delete is off, 503 migration_pending without 193. Idempotent.",
+      "response": {
+        "type": "object", "required": ["deleted", "signedOut"],
+        "properties": {
+          "deleted": { "type": "boolean" },
+          "alreadyDeleted": { "type": "boolean" },
+          "stravaDeauthorized": { "type": ["boolean", "null"] },
+          "signedOut": { "type": "boolean" }
+        }
+      }
+    },
+    "config.get": {
+      "method": "GET", "path": "/api/config",
+      "note": "Public. The native update gate: minAppVersion (dotted digits) blocks older builds with the update screen, softAppVersion shows a dismissible banner, updateUrl is an https App Store / TestFlight link. r17: from the app_settings row native_min_version (no redeploy), field by field over the env (NATIVE_MIN_APP_VERSION). All optional; the app never blocks when this can't be read. updateUrl is validated by lib/public-config safeUpdateUrl (n0112).",
+      "response": {
+        "type": "object", "required": ["supabaseUrl", "supabaseAnonKey"],
+        "properties": {
+          "supabaseUrl": { "type": "string" },
+          "supabaseAnonKey": { "type": "string" },
+          "minAppVersion": { "type": "string" },
+          "softAppVersion": { "type": "string" },
+          "updateUrl": { "type": "string" }
+        }
+      }
+    },
+    "client-diagnostics.post": {
+      "method": "POST", "path": "/api/client-diagnostics",
+      "note": "r17 native crash reports (MetricKit diagnostics). Member session; 404 while native_crash_reports is off for the caller; 413 over 32 KB; 429 over 20/h per athlete; 400 bad-shape / unsupported-kind / no-diagnostics. Body { v: 1, kind: 'diagnostic', app, build, os, device, day, diagnostics[≤5] }.",
+      "response": {
+        "type": "object", "required": ["accepted"],
+        "properties": { "accepted": { "type": "number" } }
       }
     }
   }

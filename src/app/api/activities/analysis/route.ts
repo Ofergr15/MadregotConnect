@@ -25,9 +25,9 @@ import { COACH_ID } from '@/lib/constants';
 import { paceGroupKeyFor } from '@/lib/plans/pace-group';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { athleteHidesPace } from '@/lib/records/pace-privacy';
-import { computeDistanceBests, filterQualifyingRuns, type RunActivityRow } from '@/lib/prs/pr-buckets';
+import { filterQualifyingRuns, type RunActivityRow } from '@/lib/prs/pr-buckets';
+import { recordBests } from '@/lib/prs/record-bests';
 import { attachLapsForPrs } from '@/lib/prs/attach-laps';
-import { applyPrOverrides } from '@/lib/prs/overrides';
 import { readPrOverrides } from '@/lib/prs/overrides-store';
 import { readPrExclusions } from '@/lib/prs/exclusions-store';
 import { classifyWorkout } from '@/lib/plans/session-summary';
@@ -151,7 +151,7 @@ async function handleGET(request: Request) {
         .neq('id', row.id).order('start_time', { ascending: false }).order('id').range(from, to));
       const runs = await attachLapsForPrs(supabase, row.athlete_id, filterQualifyingRuns(acts));
       const [excluded, overrides] = await Promise.all([readPrExclusions(supabase, row.athlete_id), readPrOverrides(supabase, row.athlete_id)]);
-      const bests = applyPrOverrides(computeDistanceBests(runs, { excluded }), overrides);
+      const bests = recordBests(runs, { excluded, overrides });
       for (const k of wanted) {
         const b = bests.find((x) => x.key === k);
         prs[k] = b?.seconds ? { seconds: b.seconds, date: b.date ? String(b.date).slice(0, 10) : null } : null;

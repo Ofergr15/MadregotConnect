@@ -1,3 +1,4 @@
+import { monitorCron } from '@/lib/sentry/cron';
 import { startCronRun } from '@/lib/observability/cron-run';
 import { requestIdOf } from '@/lib/observability/request-id';
 import { invalidateShared, SHARED_TAGS } from '@/lib/cache/shared';
@@ -1298,5 +1299,5 @@ async function runSetupSnapshots(
   return { mode, candidates: outcomes.length, sent, outcomes };
 }
 
-export async function GET(request: Request) { return run(request); }
-export async function POST(request: Request) { return run(request); }
+export const GET = monitorCron('/api/cron/tick', run);
+export const POST = monitorCron('/api/cron/tick', run);
