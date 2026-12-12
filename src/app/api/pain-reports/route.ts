@@ -9,7 +9,6 @@ import { fetchAllRows } from '@/lib/supabase/paginate';
 import { internalErrorBody } from '@/lib/api-error';
 import { notifyStaff } from '@/lib/notifications/staff';
 import { availabilityChangeCopy } from '@/lib/notifications/copy';
-import { internalErrorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
 

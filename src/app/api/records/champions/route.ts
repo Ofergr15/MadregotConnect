@@ -10,7 +10,6 @@ import { getActivityWeekStart, israelDateAnchor, israelToday } from '@/lib/utils
 import { clubRecordHistory, monthlyChampions } from '@/lib/records/board';
 import { readRoster } from '@/lib/records/server';
 import { recordsGate } from '@/lib/records/gate';
-import { internalErrorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
 
