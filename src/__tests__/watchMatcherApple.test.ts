@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { createMemoryDb } from './helpers/memory-db';
-import { findComputedActivityMatch, matchAthleteActivities } from '@/lib/plans/match-athlete-activities';
+import { findComputedActivityMatch, matchAthleteActivities, resetProviderPlanProbe } from '@/lib/plans/match-athlete-activities';
 import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
 import { pairByProviderPlanId } from '@/lib/watch/plan-matches';
 
@@ -33,6 +33,10 @@ function seed() {
 }
 
 describe('Apple plan-id attribution', () => {
+  // Shared-pool files reuse one module instance: a pre-138 schema in an earlier file
+  // switches provider_plan_id off for 10 minutes and these two tests then read [].
+  beforeEach(() => resetProviderPlanProbe());
+
   it('pairs the run HealthKit stamped with our plan id, even when the distance would not', async () => {
     const { db, keys } = seed();
     // Day 1, 5 km: the heuristic would never call this the 12 km on day 2 — but the watch says it was.
