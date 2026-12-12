@@ -118,6 +118,8 @@ export const FEATURES = {
   academy_week_moments: { label: 'רגעי השבוע באקדמיה (אפליקציה)', defaultEnabled: false },
   /** Native notification preferences screen (own categories). */
   notif_prefs: { label: 'העדפות התראות (אפליקציה)', defaultEnabled: false },
+  // 12.12: the redesigned iPhone notifications screen — test push, quiet hours, picked runners' runs (teammateRuns), reminder time.
+  notif_settings_v2: { label: 'מסך התראות חדש (אפליקציה)', defaultEnabled: false },
   /** Native packs management (staff): group edit + move runners, PUT /api/athletes, /api/groups. */
   native_mgmt_packs: { label: 'ניהול דבוקות (אפליקציה)', defaultEnabled: false },
   /** Native watch connections (Garmin/Strava connect from the app, /api/me/data-sources/**). */
