@@ -772,6 +772,17 @@ async function run(request: Request) {
     cron.fail('race official results', err);
   }
 
+  // ── "לא טופל" (T120, lib/academy/ask-coach-unhandled*): an ask-coach message unanswered for
+  // ASK_COACH_LEADER_REMINDER_HOURS reminds the trainee's pack leader, once per question (ledger).
+  // OFF unless `ask_coach_unhandled` has a club row on. Never fails the tick.
+  try {
+    const { runAskCoachLeaderReminders } = await import('@/lib/academy/ask-coach-unhandled-server');
+    const n = await runAskCoachLeaderReminders(supabase, now, { already, markFired });
+    if (n) fired.push(`askCoachUnhandled → ${n}`);
+  } catch (err) {
+    cron.fail('ask-coach unhandled', err);
+  }
+
   // ── The academy's test reminders ─────────────────────────────────────────
   // The two rows a confirmed test invitation arms (migration 112). Beside the
   // broadcast scanner below rather than inside it, because the follow-up — "we

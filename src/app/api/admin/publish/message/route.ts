@@ -8,7 +8,8 @@ import { publishGate } from '@/lib/access/publish-gate';
 import { resolveAudience, sendPushLocalized } from '@/lib/push';
 import { publishAnnouncement } from '@/lib/feed/announce';
 import { audienceTargets, readAudience, splitMessage } from '@/lib/publish/model';
-import { hasMigration161, pinPost, postWithText, publishClubPost } from '@/lib/publish/server';
+import { hasMigration161, pinPost, postIdsWithText, postWithText, publishClubPost } from '@/lib/publish/server';
+import { packFeedAudienceOn } from '@/lib/feed/audience';
 import { MIGRATION_161, pinUntil, readPinChoice } from '@/lib/publish/pin';
 
 export const dynamic = 'force-dynamic';
@@ -41,11 +42,16 @@ export async function POST(request: Request) {
   const pin = scheduleAt ? null : pinUntil(readPinChoice(b?.pin), new Date(), { date: typeof b?.pinDate === 'string' ? b.pinDate : null });
   try {
     if (pin && !(await hasMigration161(db))) return NextResponse.json({ error: MIGRATION_161 }, { status: 409 });
+    // T121 (flag pack_feed_audience): a message to packs is one pack-only post per pack.
+    const packPosts = audience.mode === 'groups' && (await packFeedAudienceOn(db));
     if (b?.push === false) {
-      const id = await publishClubPost(db, { body: text, media: imageUrl ? [{ path: '', url: imageUrl, w: null, h: null }] : [], payload: { message: true } });
-      if (pin && id) await pinPost(db, id, pin);
+      const media = imageUrl ? [{ path: '', url: imageUrl, w: null, h: null }] : [];
+      const ids = packPosts
+        ? await Promise.all(audienceTargets(audience).map((t) => publishClubPost(db, { body: text, media, payload: { message: true }, audienceGroupId: t.audience_id })))
+        : [await publishClubPost(db, { body: text, media, payload: { message: true } })];
+      if (pin) for (const id of ids) if (id) await pinPost(db, id, pin);
       await logMessage();
-      return NextResponse.json({ feedItemId: id, notifications: 0, sent: 0 });
+      return NextResponse.json({ feedItemId: ids[0] ?? null, notifications: 0, sent: 0 });
     }
     const { title, body } = splitMessage(text);
     let sent = 0; let rows = 0;
@@ -69,7 +75,8 @@ export async function POST(request: Request) {
       await db.from('scheduled_notifications').update({ status: 'sent', last_sent_at: new Date().toISOString(), sent_count: r.sent }).eq('id', created.id);
       await publishAnnouncement(db, created);
     }
-    if (pin) { const id = await postWithText(db, text); if (id) await pinPost(db, id, pin); }
+    if (pin && packPosts) { for (const id of await postIdsWithText(db, text)) await pinPost(db, id, pin); }
+    else if (pin) { const id = await postWithText(db, text); if (id) await pinPost(db, id, pin); }
     await logMessage();
     return NextResponse.json({ notifications: rows, sent, scheduled: !!scheduleAt });
   } catch (err) {
