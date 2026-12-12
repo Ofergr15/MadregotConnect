@@ -3,7 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { isMissingTable } from '@/lib/supabase/schema-drift';
 import {
-  ACADEMY_SCOPE_ID, CLUB_SCOPE_ID, allowedScopeTypes, isFeatureKey, isScopeType, mayToggle, type ScopeType,
+  ACADEMY_SCOPE_ID, CLUB_SCOPE_ID, allowedScopeTypes, isAdminCaller, isFeatureKey, isScopeType, mayToggle, type ScopeType,
 } from '@/lib/features/flags';
 import { ENABLEMENTS_TABLE, ENABLEMENT_AUDIT_TABLE } from '@/lib/features/server';
 import { athleteToggleFacts, managedAthletes, toggleCaller } from '@/lib/features/manage-server';
@@ -27,18 +27,20 @@ export async function GET(request: Request, { params }: { params: Promise<{ feat
     const db = createServerClient();
     const m = await managedAthletes(db, caller, feature);
     const allowedScopes = allowedScopeTypes(toggleCaller(caller));
+    // Admins see every row; since 12.12 they may no longer WRITE the club row (owner only).
+    const fullView = isAdminCaller(toggleCaller(caller));
     const visible = new Set(m.athletes.map((a) => a.id));
     const { data: audit, error: auditErr } = await db.from(ENABLEMENT_AUDIT_TABLE)
       .select('id, scope_type, scope_id, enabled, previous, set_by, set_by_name, set_at')
       .eq('feature', feature).order('set_at', { ascending: false }).limit(200);
     const auditRows = ((audit || []) as Array<{ scope_type: ScopeType; scope_id: string }>)
       .filter((r) => r.scope_type !== 'athlete' || visible.has(r.scope_id))
-      .filter((r) => r.scope_type === 'athlete' || allowedScopes.includes(r.scope_type) || allowedScopes.length === 5)
+      .filter((r) => r.scope_type === 'athlete' || allowedScopes.includes(r.scope_type) || fullView)
       .slice(0, 50);
     return NextResponse.json({
       feature, ...m,
       // Non-admins see only the rows they could have written.
-      enablements: allowedScopes.length === 5 ? m.enablements : m.enablements.filter((e) =>
+      enablements: fullView ? m.enablements : m.enablements.filter((e) =>
         (e.scope_type === 'athlete' && visible.has(e.scope_id)) || (e.scope_type === 'academy' && allowedScopes.includes('academy'))),
       allowedScopes, audit: auditRows,
       migrationPending: auditErr ? isMissingTable(auditErr) : false,

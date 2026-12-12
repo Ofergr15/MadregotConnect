@@ -698,6 +698,16 @@ Recorded exposure changes, **2026-12-03** (owner approved both):
   "you're in" push can never reach an iPhone. They act only on the caller's own device
   and watch; `/api/device/activities`, `/pending-workouts` and `/deliveries` stay gated.
 
+Recorded exposure change, **2026-12-12** (owner decision, a narrowing): **only the owner switches a
+feature on for the whole club or for himself.** `mayToggle` (`lib/features/flags.ts`) now answers the
+`club` scope and the caller's own `athlete` row with `isSuperUser` alone — before, every admin could write
+both. Admins keep athlete (others) / squad / academy / role, coaches and the academy manager are unchanged,
+and the admin GET still shows every row (`fullView`). New read: `GET /api/features/owner` — every flag with
+its club row, the owner's own row and what he sees — super user only, 403 for everyone else and in view-as.
+Native ניהול › "הפיצ'רים שלי" behind `native_owner_flags` (default off). Pinned by
+`src/__tests__/ownerFlagsGate.test.ts` and `featureFlags.test.ts`. Don't widen the club scope back to
+`isAdminCaller` — the owner asked that nobody else can do it.
+
 Recorded exposure change, **2026-12-10** (owner approved Sentry): error events, stack
 traces, performance traces and logs now go to **Sentry EU** (ingest.de). PII is scrubbed
 before send in `scrubEvent` (`src/lib/sentry/options.ts`): emails anywhere, name/email/
