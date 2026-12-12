@@ -43,6 +43,8 @@ export interface AnnouncementSource {
   audience_type?: string | null;
   /** The pack (audience_type 'group') or person it went to. */
   audience_id?: string | null;
+  /** FU1: one id per send, shared by every pack's copy, so staff see a multi-pack message once. */
+  message_id?: string | null;
 }
 
 /** Whether a broadcast is the kind of thing that belongs in the feed at all. */
@@ -110,7 +112,7 @@ export async function publishAnnouncement(
       author_athlete_id: null,
       body: text,
       ...(n.image_url ? { media: [{ path: '', url: n.image_url, w: null, h: null }] } : {}),
-      payload: { notificationId: n.id, ...(packId ? { audienceGroupId: packId } : {}) },
+      payload: { notificationId: n.id, ...(packId ? { audienceGroupId: packId, ...(n.message_id ? { messageId: n.message_id } : {}) } : {}) },
       ...(packId ? packAudienceColumns(packId) : {}),
       occurred_at: occurredAt,
     });
