@@ -1,6 +1,6 @@
 # API route auth inventory
 
-Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-03 (514 routes). Pinned by
+Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-03 (515 routes). Pinned by
 `src/__tests__/routeAuthInventory.test.ts`: a new route must either gate on a verified
 session (or CRON_SECRET / a device token / a signed URL) or be added to the public allowlist
 there with a reason — so this file and the code cannot silently drift apart. The test reads the
@@ -598,3 +598,4 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/workout-feedback/[id]/messages` | GET,POST | notifyAthlete, resolveVerifiedCaller | verified |
 | `/api/workout-feedback/handled` | POST | resolveVerifiedCaller | verified |
 | `/api/workout-feedback/reply` | PATCH,POST | notifyAthlete, resolveVerifiedCaller | verified |
+| `/api/workouts/library` | GET | requireStaff | verified |

@@ -698,6 +698,13 @@ Recorded exposure changes, **2026-12-03** (owner approved both):
   "you're in" push can never reach an iPhone. They act only on the caller's own device
   and watch; `/api/device/activities`, `/pending-workouts` and `/deliveries` stay gated.
 
+Recorded exposure change, **2026-12-12** (T122, flag `workout_library`, off; migration 406
+unapplied): a new staff-only route `GET /api/workouts/library` (requireStaff) lists every
+workout saved into `weekly_plans` — including academy trainees' personal weeks — once per pack
+(`workout_library`, `src/lib/workouts/library.ts`). The table keeps the workout and its source
+plan id, never the athlete it was for. Members cannot read it (route 403, RLS on, no policies).
+Flag off: nothing is written and the route answers 404.
+
 Recorded exposure change, **2026-12-10** (owner approved Sentry): error events, stack
 traces, performance traces and logs now go to **Sentry EU** (ingest.de). PII is scrubbed
 before send in `scrubEvent` (`src/lib/sentry/options.ts`): emails anywhere, name/email/

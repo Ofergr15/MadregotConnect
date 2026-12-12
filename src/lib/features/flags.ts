@@ -612,6 +612,9 @@ export const FEATURES = {
   native_week_type_match: { label: 'השבוע: התאמת ריצה לאימון לפי סוג (אפליקציה)', defaultEnabled: false },
   /** T93/T108: the native staged-rollout screen that lists every flag from the GET /api/features/me catalog. */
   native_flag_catalog: { label: 'ניהול: קטלוג הדגלים להפעלה מדורגת (אפליקציה)', defaultEnabled: false },
+  /** T122: every workout saved into weekly_plans is kept in `workout_library` (migration 406), and the staff read it
+   *  through GET /api/workouts/library (type / distance / pack filters). Club scope. Off = nothing written, the route 404s. */
+  workout_library: { label: 'ספריית אימונים', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;
