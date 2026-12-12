@@ -1,0 +1,18 @@
+{
+  "$comment": "Round 16 inbox + מחכה לך (#445). Same shape as ../ios-called-routes.json; read by src/__tests__/iosCalledRoutes.test.ts (from #327) when it is on main.",
+  "called": [
+    { "method": "POST", "path": "/api/notifications/seen", "contract": "notifications.seen", "source": "native-private polish/inbox-v30 (docs/round-16-summary.md screen 5; contract #445)" },
+    { "method": "GET", "path": "/api/workout-feedback", "contract": "workout-feedback", "source": "native-private polish/inbox-v30 (docs/round-16-summary.md screen 5; contract #445)" },
+    { "method": "POST", "path": "/api/workout-feedback", "contract": "workout-feedback.post", "source": "native-private polish/inbox-v30 (docs/round-16-summary.md screen 5; contract #445)" },
+    { "method": "POST", "path": "/api/attendance", "contract": "attendance.rsvp", "source": "native-private polish/inbox-v30 (docs/round-16-summary.md screen 5; contract #445)" },
+    { "method": "DELETE", "path": "/api/activities/[id]/kudos", "contract": "activities.kudos.remove", "source": "native-private polish/inbox-v30 (docs/round-16-summary.md screen 5; contract #445)" },
+    { "method": "GET", "path": "/api/admin/registrations", "contract": "admin.registrations", "source": "native-private polish/mgmt-waiting-v30 (docs/round-16-summary.md screen 6; contract #445)" },
+    { "method": "POST", "path": "/api/admin/registrations/approve", "contract": "admin.registrations.approve", "source": "native-private polish/mgmt-waiting-v30 (docs/round-16-summary.md screen 6; contract #445)" },
+    { "method": "GET", "path": "/api/pain-reports", "contract": "pain-reports", "source": "native-private polish/mgmt-waiting-v30 (docs/round-16-summary.md screen 6; contract #445)" },
+    { "method": "POST", "path": "/api/pain-reports/[id]/reply", "contract": "pain-reports.reply", "source": "native-private polish/mgmt-waiting-v30 (docs/round-16-summary.md screen 6; contract #445)" },
+    { "method": "POST", "path": "/api/workout-feedback/reply", "contract": "workout-feedback.reply", "source": "native-private polish/mgmt-waiting-v30 (docs/round-16-summary.md screen 6; contract #445)" },
+    { "method": "GET", "path": "/api/plan-builder/config", "contract": "plan-builder.config", "source": "native-private polish/mgmt-waiting-v30 (docs/round-16-summary.md screen 6; contract #445)" },
+    { "method": "GET", "path": "/api/plan-builder/weeks/[week]", "contract": "plan-builder.week", "source": "native-private polish/mgmt-waiting-v30 (docs/round-16-summary.md screen 6; contract #445)" },
+    { "method": "POST", "path": "/api/plan-builder/weeks/[week]/publish", "contract": "plan-builder.publish", "source": "native-private polish/mgmt-waiting-v30 (docs/round-16-summary.md screen 6; contract #445)" }
+  ]
+}

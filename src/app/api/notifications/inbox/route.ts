@@ -236,6 +236,9 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ items, unread: items.filter((i) => i.unread).length });
   } catch (err: unknown) {
-    return NextResponse.json({ error: (err as Error).message, items: [], unread: 0 }, { status: 500 });
+    // The real error goes to the log only: a PostgrestError's text names columns,
+    // filters and ids (T111).
+    console.error('GET /api/notifications/inbox error:', err);
+    return NextResponse.json({ error: 'Failed to load notifications', code: 'internal', items: [], unread: 0 }, { status: 500 });
   }
 }

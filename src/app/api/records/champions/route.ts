@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { internalErrorBody } from '@/lib/api-error';
 import { createServerClient } from '@/lib/supabase/server';
 import { getClubRecords } from '@/lib/prs/club-records-store';
 import type { RunActivityRow } from '@/lib/prs/pr-buckets';
@@ -71,7 +72,8 @@ export async function GET(request: Request) {
 
     const champions = monthlyChampions({ people: roster, monthKm, prevMonthKm, weeksHit, monthRecordBreaks });
     return NextResponse.json({ enabled: true, month, ...champions });
-  } catch (err: any) {
+  } catch (err: unknown) {
+    // The log gets the real error; the caller a fixed message, never Supabase's text (T111).
     console.error('records/champions error:', err);
     return NextResponse.json(internalErrorBody('Failed to compute champions'), { status: 500 });
   }
