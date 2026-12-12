@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { isMissingTable } from '@/lib/supabase/schema-drift';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { authError, requireSession } from '@/lib/auth-session';
@@ -35,12 +36,13 @@ export async function GET(request: Request) {
       .eq('coach_id', COACH_ID)
       .order('created_at', { ascending: false });
 
-    // Table may not be migrated yet → return an empty library rather than erroring.
-    if (error) return NextResponse.json({ workouts: [] });
+    // Table not migrated yet → an empty library. Any other failure is an error, never "no workouts".
+    if (error && isMissingTable(error)) return NextResponse.json({ workouts: [] });
+    if (error) return NextResponse.json({ error: 'Failed to read the workout library', code: 'server-error' }, { status: 500 });
     return NextResponse.json({ workouts: data || [] });
   } catch (error: any) {
     console.error('Academy workouts GET error:', error);
-    return NextResponse.json({ workouts: [] });
+    return NextResponse.json({ error: 'Failed to read the workout library', code: 'server-error' }, { status: 500 });
   }
 }
 
