@@ -83,6 +83,9 @@ export async function GET(request: Request) {
       .select(`${ROSTER}, garmin_last_sync_at, strava_last_sync_at`)
       .eq('coach_id', coachId)
       .order('created_at', { ascending: false });
+    // Without the stamps every lastSynced reads null — which a client would show as "never synced" for the whole
+    // club. Say so in the answer instead of letting null carry two meanings.
+    const syncKnown = !result.error;
     if (result.error) {
       result = await supabase
         .from('athletes')
@@ -143,7 +146,7 @@ export async function GET(request: Request) {
       createdAt: athlete.created_at,
     }));
 
-    return NextResponse.json({ athletes: transformedAthletes || [] });
+    return NextResponse.json({ athletes: transformedAthletes || [], syncKnown });
   } catch (error) {
     console.error('Failed to fetch athletes:', error);
     return NextResponse.json(
