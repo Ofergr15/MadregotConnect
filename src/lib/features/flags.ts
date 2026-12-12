@@ -616,6 +616,9 @@ export const FEATURES = {
   /** Owner 12.12: ניהול › "הפיצ'רים שלי" — every flag with two switches, for me / for everyone. Owner only
    *  (GET /api/features/owner + mayToggle club/self = super user). Default off; enable for his athlete id. */
   native_owner_flags: { label: 'ניהול: הפיצ׳רים שלי — הדלקה אצלי או לכולם (בעלים בלבד)', defaultEnabled: false },
+  /** Roi 12.12 item 12: POST/GET /api/content/items — an event, a Zoom link or a content item for the club, the
+   *  academy or one pack (migration 407). Staff + academy manager. Club scope; off = 404. */
+  content_items: { label: 'כלי תוכן: אירוע, זום ופריט תוכן', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;
