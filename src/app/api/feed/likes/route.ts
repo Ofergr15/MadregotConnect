@@ -1,8 +1,10 @@
 import { NextResponse } from 'next/server';
+import { errorBody } from '@/lib/api-error';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireSession, authError } from '@/lib/auth-session';
 import { LIKER_SELECT, projectLike } from '@/lib/feed/project';
 import { hiddenInteractorsFor, withoutHiddenInteractors } from '@/lib/feed/test-account-filter';
+import { itemHiddenByAudience } from '@/lib/feed/audience';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,6 +36,8 @@ export async function GET(request: Request) {
     // Uses the index behind UNIQUE(feed_item_id, athlete_id).
     // A test account's like is hidden from other non-staff members (migration 201).
     const hiddenRead = hiddenInteractorsFor(supabase as never, auth.user);
+    // T121: another pack's post has no likers for this viewer (lib/feed/audience.ts). Asked alongside.
+    const packHiddenRead = itemHiddenByAudience(supabase, itemId, auth.user);
     const { data, error } = await supabase
       .from('feed_likes')
       .select(LIKER_SELECT)
@@ -41,6 +45,7 @@ export async function GET(request: Request) {
       .order('created_at', { ascending: false })
       .limit(MAX_LIKERS);
     if (error) throw error;
+    if (await packHiddenRead) return NextResponse.json(errorBody(404, 'Feed item not found'), { status: 404 });
 
     const likers = withoutHiddenInteractors(data || [], await hiddenRead)
       .map(projectLike)

@@ -117,6 +117,6 @@ export async function GET(request: Request) {
     return NextResponse.json({ athletes: result, team, weekStart });
   } catch (error: any) {
     console.error('Academy stats error:', error);
-    return NextResponse.json({ error: error.message || 'Failed to compute stats' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to compute stats' }, { status: 500 });
   }
 }
