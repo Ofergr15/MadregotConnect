@@ -329,6 +329,7 @@ Who may call each route, and why the public ones are safe, is in `docs/route-aut
 | `/api/coach/lists` | GET,POST | requireStaff, requireStaffCaller | dyn |  |
 | `/api/coach/message` | POST | requireStaffCaller | dyn |  |
 | `/api/coach/pulse` | GET | requireStaff | dyn | The columns the PR + standout-week comparison needs. |
+| `/api/coach/quiet` | GET | requireStaff | dyn | ?days=3: active members with no activity for N+ days (Israel date), or never; injured/paused excluded. |
 | `/api/coach/roster` | GET | requireStaff | dyn 60s |  |
 | `/api/coach/volume` | GET | requireStaff | dyn |  |
 
