@@ -1,0 +1,6 @@
+{
+  "$comment": "Round 16: the groups read, shared by #445 and #447 (identical file in both). Same shape as ../ios-called-routes.json; read by src/__tests__/iosCalledRoutes.test.ts (from #327) when it is on main.",
+  "called": [
+    { "method": "GET", "path": "/api/groups", "contract": "groups", "source": "native-private polish/profile-v30 + polish/mgmt-waiting-v30 (docs/round-16-summary.md screens 3, 6: GroupChip, approve with a group pick; contracts #445, #447)" }
+  ]
+}

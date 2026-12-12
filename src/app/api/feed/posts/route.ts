@@ -88,6 +88,8 @@ export async function POST(request: Request) {
             url: `/feed?item=${created.id}`,
             tag: `feed-post-${created.id}`,
             category: 'teammates',
+            // The author — routes the group push through the actor gate in sendPushDetailed.
+            actorAthleteId: auth.user.athleteId,
           }));
         }
       }

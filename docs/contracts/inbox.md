@@ -21,7 +21,7 @@ Tests: `inboxContract.test.ts`. All three routes need `Authorization: Bearer <su
 - Auth: no session → 401; another athlete's id → 403 `{ error: "forbidden" }` (staff/super user may).
 - Surprise: a missing or non-UUID `athleteId` → **200 `{ items: [], unread: 0 }` before the auth
   check**, so a bad id looks like an empty inbox, not an error. Always send the caller's own UUID.
-- Unknown athlete → `{ items: [], unread: 0 }`. Failure → 500 `{ error, items: [], unread: 0 }`.
+- Unknown athlete → `{ items: [], unread: 0 }`. Failure → 500 `{ error: "Failed to load notifications", code: "internal", items: [], unread: 0 }` — a fixed message, never the DB text (T111).
 
 ## `GET /api/notifications/unread?athleteId={uuid}` → `{ count }`
 - The app-icon badge: unread notification **pushes** (not folded: five likes count five)
