@@ -17,3 +17,21 @@ independent of each other; the numbers are not the paste order (365 was reserved
 later), so follow the table, not the file names.
 
 Already on main and needed by the board: `320_race_live_start_at.sql` (gun time, added by #262; whether it is pasted on prod is not checked here).
+
+## S4 — race results v2 (flag `race_results_v2`, default off)
+
+| # | File | From PR | Adds | Notes |
+|---|------|---------|------|-------|
+| 404 | `supabase/migrations/404_race_result_links.sql` | S4 race results | `race_result_links` (staff attach / no-run / hide per runner per race), `race_live_config.race_time_zone` | **Needs the owner's OK; not applied.** Before it: results derive automatically (`linksReady: false`), `PUT …/watch-link` answers 503 `unavailable`, the zone is inferred (Valencia → Europe/Madrid, else Israel). |
+
+## Roi 12.12 item 12 — content items (flag `content_items`, default off)
+
+| # | File | From PR | Adds | Notes |
+|---|------|---------|------|-------|
+| 407 | `supabase/migrations/407_content_items.sql` | content items | `content_items` (event / zoom / content, audience club / academy / pack) | **Not applied.** Before it: GET answers `{ available: false }`, POST 503 `unavailable`. Service role only (RLS on, no policies). |
+
+## T122 — workout library (flag `workout_library`, default off)
+
+| # | File | From PR | Adds | Notes |
+|---|------|---------|------|-------|
+| 406 | `supabase/migrations/406_workout_library.sql` | T122 | `workout_library` (one row per distinct workout per pack; RLS on, no policies) | **Ofer/Mac must apply; not applied.** Before it: plan saves skip the library silently, `GET /api/workouts/library` answers 200 `{ available: false, items: [] }`. Verify: `SELECT to_regclass('public.workout_library');` |

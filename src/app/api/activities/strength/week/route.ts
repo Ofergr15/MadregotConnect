@@ -39,7 +39,7 @@ export async function GET(request: Request) {
       .in('athlete_id', ids)
       .gte('start_time', `${from}T00:00:00`)
       .lt('start_time', `${to}T23:59:59.999`);
-    if (error) return NextResponse.json({ error: 'read failed', details: error.message }, { status: 500 });
+    if (error) return NextResponse.json({ error: 'read failed' }, { status: 500 });
     const sessions: Record<string, Array<{ date: string; durationSec: number; activityId: string }>> = {};
     for (const r of (data || []) as Array<{ id: string; athlete_id: string; start_time: string; duration: number | null }>) {
       (sessions[r.athlete_id] ??= []).push({ date: activityLocalDateStr(r.start_time), durationSec: r.duration ?? 0, activityId: r.id });

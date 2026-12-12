@@ -1,0 +1,40 @@
+import { NextResponse } from 'next/server';
+import { requireStaffCaller } from '@/lib/auth/self-or-staff';
+import { createServerClient } from '@/lib/supabase/server';
+import { isAcademyManager } from '@/lib/academy/pairing-server';
+import { traineeIdsOfCoach } from '@/lib/academy/trainee-coaches';
+import { loadUnhandled, unhandledEnabled } from '@/lib/academy/ask-coach-unhandled-server';
+import { ASK_COACH_LEADER_REMINDER_HOURS, dueForLeaderReminder } from '@/lib/academy/ask-coach-unhandled';
+import { internalErrorBody } from '@/lib/api-error';
+
+export const dynamic = 'force-dynamic';
+
+/**
+ * GET /api/academy/threads/unhandled — "לא טופל" (T120): every academy thread where the
+ * trainee wrote last and no staff message came after, longest-waiting first.
+ *
+ * STAFF ONLY (requireStaffCaller), scoped like the inbox: a manager sees the whole academy,
+ * a coach only their own trainees. The rows carry the newest message's text, so never a
+ * runner — the pack leader's reminder is a separate push with no text in it.
+ * 404 while `ask_coach_unhandled` is off (club scope).
+ */
+export async function GET(request: Request) {
+  try {
+    const { denied, caller } = await requireStaffCaller(request);
+    if (denied) return denied;
+    const db = createServerClient();
+    if (!(await unhandledEnabled(db))) return NextResponse.json({ error: 'not found', code: 'not_found' }, { status: 404 });
+    const onlyIds = isAcademyManager(caller) ? null : caller.athleteId ? await traineeIdsOfCoach(db, caller.athleteId) : [];
+    const { rows, degraded } = await loadUnhandled(db, { onlyIds });
+    return NextResponse.json({
+      rows: rows.map((r) => ({ ...r, reminderDue: dueForLeaderReminder(r) })),
+      count: rows.length,
+      reminderHours: ASK_COACH_LEADER_REMINDER_HOURS,
+      scope: onlyIds ? 'coach' : 'academy',
+      ...(degraded ? { degraded: true } : {}),
+    });
+  } catch (err: unknown) {
+    console.error('GET /api/academy/threads/unhandled error:', err);
+    return NextResponse.json(internalErrorBody(), { status: 500 });
+  }
+}

@@ -33,6 +33,6 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
   const { id } = await params;
   const db = createServerClient();
   const { error } = await db.from('athlete_lists').delete().eq('id', id);
-  if (error) return NextResponse.json({ error: 'Failed to delete list', details: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: 'Failed to delete list' }, { status: 500 });
   return NextResponse.json({ ok: true });
 }

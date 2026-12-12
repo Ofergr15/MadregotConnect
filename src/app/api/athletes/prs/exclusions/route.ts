@@ -67,7 +67,7 @@ async function write(request: Request, remove: boolean) {
     return NextResponse.json({ ok: true });
   } catch (error: any) {
     console.error('PR exclusion error:', error);
-    return NextResponse.json({ error: error.message || 'Failed' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed' }, { status: 500 });
   }
 }
 

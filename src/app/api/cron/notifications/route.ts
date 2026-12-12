@@ -1,3 +1,4 @@
+import { monitorCron } from '@/lib/sentry/cron';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { sendPushLocalized, resolveAudience, sendPushDetailed, subscriptionsForAthletes } from '@/lib/push';
@@ -51,7 +52,7 @@ async function run(request: Request) {
     .not('kind', 'in', `(${ACADEMY_REMINDER_KINDS.join(',')})`)
     .lte('next_run_at', nowIso);
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: 'Internal error' }, { status: 500 });
 
   const results: Array<{ id: string; sent: number }> = [];
 
@@ -154,9 +155,5 @@ async function surveyReminder(supabase: ReturnType<typeof createServerClient>, n
   });
 }
 
-export async function GET(request: Request) {
-  return run(request);
-}
-export async function POST(request: Request) {
-  return run(request);
-}
+export const GET = monitorCron('/api/cron/notifications', run);
+export const POST = monitorCron('/api/cron/notifications', run);

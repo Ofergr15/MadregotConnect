@@ -11,6 +11,7 @@ import { requireStaff, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { notifyAthlete } from '@/lib/push';
 import { problemReportCopy } from '@/lib/notifications/copy';
 import { notifyStaff } from '@/lib/notifications/staff';
+import { notifyTechProblemReport } from '@/lib/email';
 import { shouldNotifyReporter, type ResolutionStatus } from '@/lib/feedback-resolution';
 import { notifyReportResolved } from '@/lib/feedback-notify';
 
@@ -174,10 +175,23 @@ export async function POST(request: Request) {
       copy: (locale) => problemReportCopy(locale, { athleteName: athleteName, preview: row.message }),
     });
 
+    // Owner 2026-12-12: every report also lands in the technical mailbox. Same
+    // rule as the push above — a mail failure must never fail a saved report.
+    try {
+      await notifyTechProblemReport({
+        ticketNo,
+        athleteName: athleteName || 'Anonymous',
+        category: row.category,
+        message: row.message,
+      });
+    } catch (mailError) {
+      console.error('Tech problem-report mail failed:', mailError);
+    }
+
     return NextResponse.json({ success: true, ticket_no: ticketNo });
   } catch (error: any) {
     console.error('Feedback submit error:', error);
-    return NextResponse.json({ error: error.message || 'Failed to submit' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to submit' }, { status: 500 });
   }
 }
 
@@ -272,7 +286,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ feedback });
   } catch (error: any) {
     console.error('Feedback fetch error:', error);
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ error: 'Internal error' }, { status: 500 });
   }
 }
 
@@ -297,7 +311,7 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ success: true });
   } catch (error: any) {
     console.error('Feedback delete error:', error);
-    return NextResponse.json({ error: error.message || 'Failed to delete' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to delete' }, { status: 500 });
   }
 }
 
@@ -454,7 +468,7 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ success: true, lifecycleSaved });
   } catch (error: any) {
     console.error('Feedback update error:', error);
-    return NextResponse.json({ error: error.message || 'Failed to update' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to update' }, { status: 500 });
   }
 }
 
@@ -499,6 +513,6 @@ export async function PUT(request: Request) {
     return NextResponse.json({ success: true });
   } catch (error: any) {
     console.error('Feedback verify error:', error);
-    return NextResponse.json({ error: error.message || 'Failed to verify' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to verify' }, { status: 500 });
   }
 }
