@@ -15,7 +15,8 @@ import { IOS_CONTRACT, expectIosContract } from './helpers/ios-contract';
  *     Accepting a break on purpose = coordinate a native release, then
  *     `cp docs/contracts/ios-routes.json docs/contracts/ios-routes.baseline.json`.
  *  3. Real handlers are run against the schema here (version, public groups,
- *     likes, comments, plan weeks, unread) and in the per-route contract tests
+ *     likes, comments, plan weeks, unread, notifications/seen, attendance RSVP,
+ *     kudos give/take back, groups, plan-builder config) and in the per-route contract tests
  *     (feed, like, plans/week, dashboard/weekly, inbox, activity details, device
  *     register) via expectIosContract().
  */
@@ -23,9 +24,9 @@ import { IOS_CONTRACT, expectIosContract } from './helpers/ios-contract';
 const BASELINE: ContractFile = JSON.parse(readFileSync(join(process.cwd(), 'docs/contracts/ios-routes.baseline.json'), 'utf8'));
 
 describe('iOS contract file', () => {
-  it('covers exactly 54 routes', () => {
-    // main (34) + 16 PWA-gap routes (n0112-pwa-gaps) + device.revoke (d0112) + 2 n0112 App Review routes (account.delete, config.get; softAppVersion added by #468) + client-diagnostics.post (#470).
-    expect(Object.keys(IOS_CONTRACT.routes)).toHaveLength(54);
+  it('covers exactly 77 routes', () => {
+    // main (34) + 16 PWA-gap routes (n0112-pwa-gaps) + device.revoke (d0112) + 2 n0112 App Review routes (account.delete, config.get; softAppVersion added by #468) + client-diagnostics.post (#470) + 7 from #464 (admin.finance, admin.overview, activities.analysis.linked, activities.details.rep-target, onboarding, groups.leaderboard, onboarding.mark) + 15 round-16 inbox / מחכה לך routes (#445) + coach.quiet (#459).
+    expect(Object.keys(IOS_CONTRACT.routes)).toHaveLength(77);
   });
 
   it.each(Object.entries(IOS_CONTRACT.routes))('%s → the route file exists and exports its method', (_id, route) => {
@@ -112,7 +113,7 @@ vi.mock('@/lib/supabase/server', () => ({
         return { data: span ? rows.slice(span[0], span[1] + 1) : rows, error: null };
       };
       const c: any = {};
-      for (const m of ['select', 'eq', 'is', 'in', 'order', 'limit']) c[m] = () => c;
+      for (const m of ['select', 'eq', 'is', 'in', 'not', 'or', 'order', 'limit', 'update', 'upsert', 'delete']) c[m] = () => c;
       c.range = (from: number, to: number) => { span = [from, to]; return c; };
       c.maybeSingle = () => Promise.resolve({ data: (tableRows[table] ?? [])[0] ?? null, error: null });
       c.then = (ok: (v: unknown) => unknown, bad?: (e: unknown) => unknown) => Promise.resolve(result()).then(ok, bad);
@@ -128,6 +129,7 @@ vi.mock('@/lib/auth/self-or-staff', async (orig) => ({
   ...(await orig<object>()),
   requireMember: async () => null,
   resolveVerifiedCaller: async () => ({ denied: null, caller: { athleteId: ME, isStaff: false, isSuperUser: false, role: 'runner' } }),
+  requireStaffCaller: async () => ({ denied: null, caller: { athleteId: ME, isStaff: true, isSuperUser: false, role: 'coach' } }),
 }));
 vi.mock('@/lib/feed/test-account-filter', async (orig) => ({
   ...(await orig<object>()),
@@ -137,6 +139,9 @@ vi.mock('@/lib/moderation/blocks', () => ({ blockedAuthorIds: async () => new Se
 vi.mock('@/lib/push', () => ({ unreadCountForAthlete: async () => 3 }));
 
 const get = (path: string) => new Request(`http://x${path}`, { headers: { authorization: 'Bearer t' } });
+const send = (method: string, path: string, body: unknown) => new Request(`http://x${path}`, {
+  method, headers: { authorization: 'Bearer t', 'content-type': 'application/json' }, body: JSON.stringify(body),
+});
 const bodyOf = async (res: Response) => {
   expect(res.status).toBe(200);
   return res.json();
@@ -209,5 +214,51 @@ describe('real handlers fit the iOS contract', () => {
     const body = await bodyOf(await GET(get(`/api/notifications/unread?athleteId=${ME}`)));
     expect(body).toEqual({ count: 3 });
     expectIosContract('notifications.unread', body);
+  });
+
+  // r16: the native inbox and the management "מחכה לך" list.
+  it('POST /api/notifications/seen', async () => {
+    const { POST } = await import('@/app/api/notifications/seen/route');
+    const body = await bodyOf(await POST(send('POST', '/api/notifications/seen', {})));
+    expect(typeof body.seenAt).toBe('string');
+    expectIosContract('notifications.seen', body);
+  });
+
+  it('POST /api/attendance (RSVP)', async () => {
+    const { POST } = await import('@/app/api/attendance/route');
+    const body = await bodyOf(await POST(send('POST', '/api/attendance', { athleteId: ME, weekStart: '2026-11-29', day: 2, attending: true })));
+    expect(body).toEqual({ success: true });
+    expectIosContract('attendance.rsvp', body);
+  });
+
+  it('POST + DELETE /api/activities/[id]/kudos', async () => {
+    const { POST, DELETE } = await import('@/app/api/activities/[id]/kudos/route');
+    const params = Promise.resolve({ id: 'a1' });
+    tableRows.feed_items = [{ id: 'fi', author_athlete_id: '22222222-2222-4222-8222-222222222222' }];
+    const given = await bodyOf(await POST(send('POST', '/api/activities/a1/kudos', { athleteId: ME }), { params }));
+    expect(given).toEqual({ given: true });
+    expectIosContract('activities.kudos.give', given);
+    const removed = await bodyOf(await DELETE(send('DELETE', '/api/activities/a1/kudos', { athleteId: ME }), { params }));
+    expect(removed).toEqual({ given: false });
+    expectIosContract('activities.kudos.remove', removed);
+    tableRows.feed_items = [];
+    expectIosContract('activities.kudos.remove', await bodyOf(await DELETE(send('DELETE', '/api/activities/a1/kudos', { athleteId: ME }), { params })));
+  });
+
+  it('GET /api/groups', async () => {
+    tableRows.groups = [{
+      id: 'g1', name: 'Group 1', pace_profile: { offsetSeconds: 0 }, created_at: '2026-01-01T00:00:00Z',
+      athletes: [{ id: ME, name: 'אני', email: 'me@x', status: 'active', data_source: null, avatar_url: null }],
+    }];
+    tableRows.athletes = [{ id: ME }];
+    const { GET } = await import('@/app/api/groups/route');
+    const body = await bodyOf(await GET(get('/api/groups')));
+    expect(body.groups[0].athletes[0].email).toBeNull(); // a runner caller: no addresses
+    expectIosContract('groups', body);
+  });
+
+  it('GET /api/plan-builder/config', async () => {
+    const { GET } = await import('@/app/api/plan-builder/config/route');
+    expectIosContract('plan-builder.config', await bodyOf(await GET(get('/api/plan-builder/config') as never)));
   });
 });

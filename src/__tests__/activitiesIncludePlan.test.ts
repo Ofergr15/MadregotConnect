@@ -1,11 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
+import { expectIosContract } from './helpers/ios-contract';
 
 // GET /api/activities?include=plan stamps plan_matched on the rows the self-or-staff gate
 // already returned, never adds a row, and leaves the field off when the read fails.
 const state = vi.hoisted(() => ({ matchError: false, matchIds: ['a1'] as string[], denied: null as Response | null }));
 const ROWS = [
-  { id: 'a1', athlete_id: 'me', start_time: '2026-11-20', athletes: { name: 'Me' } },
-  { id: 'a2', athlete_id: 'me', start_time: '2026-11-19', athletes: { name: 'Me' } },
+  { id: 'a1', athlete_id: 'me', start_time: '2026-11-20', distance: 10000, duration: 3000, moving_duration: 2950, average_pace: 295, athletes: { name: 'Me' } },
+  { id: 'a2', athlete_id: 'me', start_time: '2026-11-19', distance: null, duration: null, moving_duration: null, average_pace: null, athletes: { name: 'Me' } },
 ];
 function from(table: string) {
   const b: Record<string, unknown> = {};
@@ -28,7 +29,9 @@ const get = async (qs: string) => GET(new Request(`http://x/api/activities?${qs}
 describe('include=plan', () => {
   it('stamps plan_matched on the returned rows only', async () => {
     state.matchError = false; state.denied = null;
-    const { activities } = await (await get('athleteId=me&scope=self&include=plan')).json();
+    const body = await (await get('athleteId=me&scope=self&include=plan')).json();
+    expectIosContract('activities.list', body);
+    const { activities } = body;
     expect(activities.map((a: { id: string; plan_matched?: boolean }) => [a.id, a.plan_matched])).toEqual([['a1', true], ['a2', false]]);
   });
   it('leaves the field off when the match read fails', async () => {

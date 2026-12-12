@@ -28,6 +28,7 @@
  * nothing in the meantime.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { packAudienceColumns, packFeedAudienceOn } from './audience';
 
 /** The subset of a `scheduled_notifications` row this needs. */
 export interface AnnouncementSource {
@@ -40,6 +41,8 @@ export interface AnnouncementSource {
   image_url?: string | null;
   /** Who it went to. The feed is the whole club's, so a push to one person never posts there. */
   audience_type?: string | null;
+  /** The pack (audience_type 'group') or person it went to. */
+  audience_id?: string | null;
 }
 
 /** Whether a broadcast is the kind of thing that belongs in the feed at all. */
@@ -73,6 +76,9 @@ export async function publishAnnouncement(
   if (!text) return;
 
   try {
+    // T121 (flag pack_feed_audience): a message to one pack is that pack's post, not the club's.
+    const packId = n.audience_type === 'group' && n.audience_id && (await packFeedAudienceOn(supabase as never))
+      ? n.audience_id : null;
     // A cron tick that died after sending but before marking the row `sent` would
     // otherwise post the same announcement twice.
     const { data: existing } = await supabase
@@ -84,14 +90,19 @@ export async function publishAnnouncement(
     if (existing) return;
     // One message sent to several packs or people is one row per audience (lib/publish), but
     // ONE post: the same text from the club in the last ten minutes is that post already.
-    const { data: twin } = await supabase
+    // A pack post folds only into the same pack's twin (T121) — folding pack 2's copy into
+    // pack 1's post would hide it from pack 2 — and a club-wide post never into a pack's.
+    const twinQuery = supabase
       .from('feed_items')
       .select('id')
       .eq('type', 'announcement')
       .is('author_athlete_id', null)
       .eq('body', text)
-      .gte('occurred_at', new Date(Date.parse(occurredAt) - 10 * 60 * 1000).toISOString())
-      .limit(1);
+      .gte('occurred_at', new Date(Date.parse(occurredAt) - 10 * 60 * 1000).toISOString());
+    const { data: twin } = await (packId
+      ? twinQuery.eq('payload->>audienceGroupId', packId)
+      : twinQuery.is('payload->>audienceGroupId', null)
+    ).limit(1);
     if ((twin || []).length) return;
 
     const { error } = await supabase.from('feed_items').insert({
@@ -99,7 +110,8 @@ export async function publishAnnouncement(
       author_athlete_id: null,
       body: text,
       ...(n.image_url ? { media: [{ path: '', url: n.image_url, w: null, h: null }] } : {}),
-      payload: { notificationId: n.id },
+      payload: { notificationId: n.id, ...(packId ? { audienceGroupId: packId } : {}) },
+      ...(packId ? packAudienceColumns(packId) : {}),
       occurred_at: occurredAt,
     });
     if (error) console.warn(`publishAnnouncement ${n.id} failed:`, error.message);

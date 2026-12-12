@@ -27,7 +27,7 @@ export async function GET(request: Request) {
     const weekStart = planWeekStartOf(new URL(request.url).searchParams.get('weekStart'));
     return NextResponse.json(await coachWeek(createServerClient(), caller.athleteId, weekStart, new Date().toISOString()));
   } catch (e) {
-    if (e instanceof MomentsNotMigrated) return NextResponse.json({ error: e.message, code: e.code }, { status: 503 });
+    if (e instanceof MomentsNotMigrated) return NextResponse.json({ error: 'Internal error', code: e.code }, { status: 503 });
     console.error('GET /api/academy/week-moments', e);
     return NextResponse.json({ error: 'Failed to load' }, { status: 500 });
   }

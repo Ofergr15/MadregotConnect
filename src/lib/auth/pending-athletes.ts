@@ -14,6 +14,9 @@
  */
 
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { isSuperUser, STAFF_ROLES } from '@/lib/constants';
+import { heldRoles, holdsStaffRole } from '@/lib/auth/roles';
+import { membershipFor } from '@/lib/auth/membership';
 
 /** Ids of every athlete still waiting for approval. Empty on a read error — never hide the whole feed. */
 export async function pendingAthleteIds(supabase: SupabaseClient): Promise<Set<string>> {
@@ -49,3 +52,31 @@ export function withoutPendingAuthors<T extends { author_athlete_id?: string | n
 /** Whether the caller may still see a pending runner: themselves, or staff approving them. */
 export const seesPending = (caller: { isStaff?: boolean; athleteId?: string | null }, targetId: string) =>
   !!caller.isStaff || caller.athleteId === targetId;
+
+/**
+ * "Does this ACTOR's action notify anybody?" (follow-up to #481/#482). A pending
+ * runner is not in the app, so their like / comment / kudos / mention / RSVP /
+ * synced run / race split must not reach another member's phone or inbox.
+ *
+ * Same reading as requireSession (#482): `membershipFor(row, staffOrSuper)` —
+ * `approved = false` is pending, staff and super users never are. Fails OPEN
+ * (false) on a read error or a database without the columns: a broken read must
+ * not silence the whole club, and requireSession already keeps a pending caller
+ * out of every member route.
+ */
+export async function isPendingActor(supabase: SupabaseClient, athleteId: string | null | undefined): Promise<boolean> {
+  if (!athleteId) return false;
+  try {
+    let res = await supabase.from('athletes').select('approved, status, role, extra_roles, is_super_user, email').eq('id', athleteId).maybeSingle();
+    // An older database without extra_roles / is_super_user: the primary role still decides.
+    if (res.error) res = await supabase.from('athletes').select('approved, status, role, email').eq('id', athleteId).maybeSingle();
+    if (res.error || !res.data) return false;
+    const row = res.data as { approved?: boolean | null; status?: string | null; role?: string | null; extra_roles?: unknown; is_super_user?: boolean | null; email?: string | null };
+    const roles = heldRoles(row.role, row.extra_roles);
+    const staffOrSuper = STAFF_ROLES.includes(row.role || 'runner') || holdsStaffRole(roles)
+      || row.is_super_user === true || isSuperUser(row.email);
+    return membershipFor(row, staffOrSuper) === 'pending';
+  } catch {
+    return false;
+  }
+}
