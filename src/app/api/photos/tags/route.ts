@@ -24,7 +24,7 @@ export async function GET(request: Request) {
     const db = createServerClient();
     const { data, error } = await db.from('photo_tags').select('*').eq('folder_id', folderId);
     if (missingTable(error)) return NextResponse.json({ error: 'not ready' }, { status: 503 });
-    if (error) return NextResponse.json({ error: 'failed', details: error.message }, { status: 500 });
+    if (error) return NextResponse.json({ error: 'failed' }, { status: 500 });
     // Test accounts (migration 201 — the App Review account): a tag of one, or by one, is seen
     // only by that account and staff.
     const hidden = (await callerVisibility(db, g.actor)).hidden;
@@ -59,7 +59,7 @@ export async function POST(request: Request) {
     // An existing tag is kept as it is (never downgraded from approved, never re-attributed).
     const { data, error } = await db.from('photo_tags').upsert(row, { onConflict: 'photo_id,athlete_id', ignoreDuplicates: true }).select('*');
     if (missingTable(error)) return NextResponse.json({ error: 'not ready' }, { status: 503 });
-    if (error) return NextResponse.json({ error: 'failed', details: error.message }, { status: 500 });
+    if (error) return NextResponse.json({ error: 'failed' }, { status: 500 });
     let saved = (data as PhotoTagRow[] | null)?.[0];
     if (!saved) {
       const { data: existing } = await db.from('photo_tags').select('*').eq('photo_id', photoId).eq('athlete_id', athleteId).maybeSingle<PhotoTagRow>();
@@ -86,7 +86,7 @@ export async function DELETE(request: Request) {
     const db = createServerClient();
     const { data: tag, error } = await db.from('photo_tags').select('*').eq('photo_id', photoId).eq('athlete_id', athleteId).maybeSingle<PhotoTagRow>();
     if (missingTable(error)) return NextResponse.json({ error: 'not ready' }, { status: 503 });
-    if (error) return NextResponse.json({ error: 'failed', details: error.message }, { status: 500 });
+    if (error) return NextResponse.json({ error: 'failed' }, { status: 500 });
     if (!tag) return NextResponse.json({ ok: true });
     if (!mayRemove(g.actor, tag)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     const del = await db.from('photo_tags').delete().eq('id', tag.id);

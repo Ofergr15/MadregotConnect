@@ -745,6 +745,7 @@ response through `forLeader`. It is deliberately coarse: a status (`done`/`parti
 verdict — and the ask-coach wait is `since` + hours, never the message text (T120's `lastText`
 stays staff-only). If you add a field, it must not tell a leader *how well* a teammate ran.
 Pinned by `src/__tests__/packLeaderStatus.test.ts`; contract `docs/native-contracts/packs-leader-status.md`.
+
 Recorded exposure change, **2026-12-12** (T121, a narrowing, flag `pack_feed_audience`, off):
 a staff message to one pack (דבוקה) can be a **pack-only feed post** (`payload.audienceGroupId`
 + `group_id` + `visibility='group'`). Only that pack, staff/super users and the author read it;
