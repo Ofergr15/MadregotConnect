@@ -123,7 +123,7 @@ const ATHLETE_COLS = 'id, name, avatar_url, group_id, is_academy, created_at, st
 
 // Row shapes of the reads below. The Supabase client here is untyped, so these are what
 // the select strings ask for, nothing more.
-interface AthleteRow {
+export interface AthleteRow {
   id: string;
   name: string | null;
   avatar_url: string | null;
@@ -156,7 +156,7 @@ interface MatchRow { athlete_id: string; weekly_plan_id: string; workout_key: st
 interface LapRow { id: string; laps: unknown; executed_workout?: unknown }
 
 /** The athletes, with availability when migration 186 is in; without it, everyone is active. */
-async function readAthletes(db: Db): Promise<{ rows: AthleteRow[]; availability: boolean }> {
+export async function readAthletes(db: Db): Promise<{ rows: AthleteRow[]; availability: boolean }> {
   const withAvail = await db
     .from('athletes')
     .select(`${ATHLETE_COLS}, availability, availability_set_by`)
@@ -178,7 +178,7 @@ export async function readLists(db: Db): Promise<{ lists: AthleteListRow[]; memb
 }
 
 /** Members who log in to the app (not a staff account with no training). */
-function isRosterMember(a: Pick<AthleteRow, 'approved'>): boolean {
+export function isRosterMember(a: Pick<AthleteRow, 'approved'>): boolean {
   if (a.approved === false) return false;
   return true;
 }

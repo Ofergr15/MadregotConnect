@@ -25,9 +25,11 @@ Needs `Authorization: Bearer`. Any verified club member can read any member's ru
   whether the key is there. Don't expect a 403.
 
 ## Errors
-400 `{ error: "activityId required" }` (checked before auth) · 401 with no session or an expired one · 403 when
-signed in but not an approved member · 404 `{ error: "Activity not found" }`, which a pending runner's run also
-returns · 500 `{ error: "Failed to fetch" }` (never DB text).
+400 `{ error: "activityId required", code: "bad_request" }` (checked before auth) · 400 `{ error: "Invalid activityId" |
+"Invalid athleteId", code: "bad_request" }` when `activityId` is neither a uuid nor a provider's integer id, or
+`athleteId` is not a uuid (T111: these were 500s; checked before auth, nothing is read) · 401 with no session or an
+expired one · 403 when signed in but not an approved member · 404 `{ error: "Activity not found", code: "not_found" }`,
+which a pending runner's run also returns · 500 `{ error: "Failed to fetch", code: "internal" }` (never DB text).
 
 ## Caveat
 For anyone but the runner, this screen applies the feed's `payload.hiddenFields` (`maskDetailForViewer`):
