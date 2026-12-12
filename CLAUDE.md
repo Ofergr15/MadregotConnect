@@ -595,6 +595,19 @@ being told they weren't (Q26-5). Only `POST { resume: true }` lifts the stop. Sp
 route answers `durable: false` and behaves as before. If you add a third writer, go
 through `writePosition()` and check `positionSharingOn()` first.
 
+Recorded exposure change, **2026-12-01** (App Store 5.1.1(v)): `POST /api/account/delete` is
+the **first self-service destructive route**. A member deletes their own account at once:
+Supabase auth users deleted **first** (while the real address is still on the row), Strava
+deauthorize, `anonymise_athlete(self)` (migration 193), `softRemove`, face rows,
+`activity_streams` traces, comment text cleared, avatar + `feed-media` uploads removed, native
+devices revoked (`lib/account/self-delete.ts`). Any failed step answers 500, never "deleted";
+a retry on an anonymised row resumes after the anonymise step. Identity
+is the session only (no id in the body is read); refused in view-as, for staff / super users
+/ protected addresses (403 `staff_account`, they go through the admin), and without
+`{ confirm: "DELETE" }`. Behind `native_account_delete` (default off → 404, the app keeps the
+request flow). Pinned by `src/__tests__/accountDeleteRoute.test.ts`. Never widen it to act on
+another member — that is `api/admin/people/delete`.
+
 Recorded exposure change, **2026-12-01** (owner decision 01.12, App Review): a **production
 password door for exactly one account**. `POST /api/auth/reviewer` (`lib/auth/reviewer-login.ts`)
 is 404 unless `REVIEWER_LOGIN_EMAIL` names one address (and, if set, before
@@ -685,6 +698,14 @@ Recorded exposure changes, **2026-12-03** (owner approved both):
   "you're in" push can never reach an iPhone. They act only on the caller's own device
   and watch; `/api/device/activities`, `/pending-workouts` and `/deliveries` stay gated.
 
+Recorded exposure change, **2026-12-10** (owner approved Sentry): error events, stack
+traces, performance traces and logs now go to **Sentry EU** (ingest.de). PII is scrubbed
+before send in `scrubEvent` (`src/lib/sentry/options.ts`): emails anywhere, name/email/
+token-like keys, auth headers, cookies and client IP headers; auth route bodies
+(`/api/auth`, admin login, Garmin auth, connect, join, account) are never sent. Only the
+user id may travel. If you add a route that takes a password, token or other secret in
+its body, add it to `AUTH_PATH` there.
+
 ## The AI parser — the accuracy-critical path
 
 `src/lib/ai/parser.ts` + `prompt.ts`. Two tiers:
@@ -733,6 +754,18 @@ matters: `ConvertOptions.paceTarget`.
   the runner drifts off pace.
 
 Set per-athlete from `is_academy` in `POST /api/garmin/push-workouts`.
+
+## Monitoring
+
+**Sentry** (org `madregot`, project `madregot-web`, EU region) handles errors and
+performance for web and server; **PostHog** handles usage. Init is in
+`src/instrumentation-client.ts`, `sentry.server.config.ts`, `sentry.edge.config.ts`
+and `src/instrumentation.ts`; shared options and PII scrubbing in
+`src/lib/sentry/options.ts`. Traces 10% in production, 100% elsewhere; logs on;
+Session Replay off; `sendDefaultPii: false`. Every `/api/cron/*` route is wrapped in
+`monitorCron()` (`src/lib/sentry/cron.ts`), whose schedule comes from `vercel.json`.
+A new cron route should be wrapped too. Source maps upload in the build only when
+`SENTRY_AUTH_TOKEN` is set (Vercel Preview + Production).
 
 ## Scheduled work
 
