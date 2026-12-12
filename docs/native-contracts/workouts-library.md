@@ -20,7 +20,7 @@ Every workout saved into a weekly plan is kept once per pack; this lists them.
 |---|---|
 | `type` | `long_run`, `intervals`, `tempo`, `fartlek`, `progressive`, `easy` |
 | `minKm`, `maxKm` | non-negative numbers, inclusive, `minKm ≤ maxKm` |
-| `group` | `1`, `2`, `3` (a single-pack week's workouts have no pack and match no group filter) |
+| `group` | `1`, `2`, `3` — that pack's workouts plus the club-wide ones (no pack, `group: null`, from a single-pack week) |
 | `limit` | 1–200, default 50 |
 
 ## Response 200

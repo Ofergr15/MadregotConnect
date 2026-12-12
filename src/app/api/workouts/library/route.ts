@@ -18,7 +18,7 @@ const MAX_LIMIT = 200;
 // never the raw database error.
 //   type  — one of LIBRARY_TYPES (classifyWorkout's types without rest)
 //   minKm / maxKm — the estimated distance, km, inclusive
-//   group — pack 1–3; a flat (single-pack) week's workouts have no pack and match no group filter
+//   group — pack 1–3: that pack's workouts plus the club-wide ones (no pack, from a flat week)
 export async function GET(request: Request) {
   const denied = await requireStaff(request);
   if (denied) return denied;
