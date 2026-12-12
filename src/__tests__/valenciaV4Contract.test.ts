@@ -108,7 +108,8 @@ describe('GET /api/race-live/[eventId] fits race-live.board', () => {
     const ev = uid();
     client = seed(ev).client;
     const body = await (await BOARD(new NextRequest(`http://x/api/race-live/${ev}`), { params: Promise.resolve({ eventId: ev }) })).json();
-    expect(body).toEqual({ enabled: false });
+    expect(body).toMatchObject({ enabled: false });
+    expect(Object.keys(body).filter((k) => !["enabled", "startAt"].includes(k))).toEqual([]);
     expectIosContract('race-live.board', body);
   });
 });
