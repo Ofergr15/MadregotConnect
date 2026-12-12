@@ -236,6 +236,7 @@ const NATIVE_KEYS = [
   "native_workout_share",
   "new_record_sheet",
   "notif_prefs",
+  "notif_settings_v2",
   "perf_cache_first",
   "perf_get_memo",
   "perf_server_shapes",

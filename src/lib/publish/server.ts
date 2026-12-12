@@ -3,6 +3,7 @@ import { COACH_ID } from '@/lib/constants';
 import { BUCKET_LABEL, clock, parseRecordUrl } from './model';
 import { sessionDayLabel, toSessionPhotos } from '@/lib/quality-session/photos';
 import { isMissingColumn } from './pin';
+import { packAudienceColumns } from '@/lib/feed/audience';
 
 // The writes and reads behind "לפרסם" (lib/publish/model.ts for the rules).
 
@@ -13,13 +14,16 @@ export async function publishClubPost(db: Db, p: {
   body: string;
   media?: Array<{ path: string; url: string; w: number | null; h: number | null }>;
   payload: Record<string, unknown>;
+  /** T121: a post for this one pack only (lib/feed/audience.ts). Absent = club-wide. */
+  audienceGroupId?: string | null;
 }): Promise<string | null> {
   const { data, error } = await db.from('feed_items').insert({
     type: 'announcement',
     author_athlete_id: null,
     body: p.body,
     ...(p.media?.length ? { media: p.media } : {}),
-    payload: p.payload,
+    payload: p.audienceGroupId ? { ...p.payload, audienceGroupId: p.audienceGroupId } : p.payload,
+    ...(p.audienceGroupId ? packAudienceColumns(p.audienceGroupId) : {}),
     occurred_at: new Date().toISOString(),
   }).select('id').single();
   if (error) throw error;
@@ -162,6 +166,14 @@ export async function hasMigration161(db: Db): Promise<boolean> {
 export async function pinPost(db: Db, id: string, until: string): Promise<void> {
   const { error } = await db.from('feed_items').update({ pinned_until: until }).eq('id', id);
   if (error) throw error;
+}
+
+/** T121: every post a just-sent message became — one per pack when it went to packs as pack posts. */
+export async function postIdsWithText(db: Db, text: string): Promise<string[]> {
+  const { data } = await db.from('feed_items').select('id').eq('type', 'announcement').is('author_athlete_id', null)
+    .eq('body', text).gte('occurred_at', new Date(Date.now() - 10 * 60 * 1000).toISOString())
+    .order('occurred_at', { ascending: false }).limit(50);
+  return ((data || []) as Array<{ id: string }>).map((r) => r.id);
 }
 
 /** The club post a just-sent message became (lib/feed/announce.ts folds packs into one): newest with that text. */

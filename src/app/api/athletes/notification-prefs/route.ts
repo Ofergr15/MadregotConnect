@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { parseJsonBody } from '@/lib/api/parse-body';
 import { createServerClient } from '@/lib/supabase/server';
-import { categoriesFor, defaultsFor, GROUP_CHAT_CATEGORY, groupChatEnabled, isMigrationMissing, mergeWithDefaults, type SavedPrefs } from '@/lib/notifications/prefs';
+import { categoriesFor, defaultsFor, GROUP_CHAT_CATEGORY, readTeammateRuns, readTeammateRunsPatch, groupChatEnabled, isMigrationMissing, mergeWithDefaults, type SavedPrefs } from '@/lib/notifications/prefs';
 import { groupChatKindOn } from '@/lib/group-chat/notif-kind';
 import { isStaffRole } from '@/lib/constants';
 import { isSupportedNotificationLocale } from '@/lib/notifications/locale';
@@ -43,6 +43,22 @@ async function gate(request: Request, athleteId: string): Promise<Response | nul
 }
 
 /**
+ * The picked runners as the screen draws them: id, name, avatar — club-visible fields only, and only
+ * approved, non-test members (a test account must never surface here, either way round).
+ */
+async function pickedRunnerCards(supabase: ReturnType<typeof createServerClient>, ids: string[]) {
+  if (ids.length === 0) return [] as Array<{ id: string; name: string; avatarUrl: string | null }>;
+  type Row = { id: string; name: string | null; avatar_url: string | null; is_test_account?: boolean | null; approved?: boolean | null };
+  const full = await supabase.from('athletes').select('id, name, avatar_url, approved, is_test_account').in('id', ids);
+  // Pre-201 (no is_test_account column): read without it rather than lose the whole list.
+  const rows = (full.error
+    ? (await supabase.from('athletes').select('id, name, avatar_url, approved').in('id', ids)).data
+    : full.data) as Row[] | null ?? [];
+  const byId = new Map(rows.filter((r) => !r.is_test_account && r.approved !== false).map((r) => [r.id, r]));
+  return ids.flatMap((id) => { const r = byId.get(id); return r ? [{ id, name: r.name || '', avatarUrl: r.avatar_url }] : []; });
+}
+
+/**
  * S2: while group_chat_notif_kind is on, the prefs carry the effective `group_chat` switch too —
  * the saved one, else the member's `teammates` (prefs.ts isPushCategoryMuted). Off = untouched.
  */
@@ -79,7 +95,14 @@ export async function GET(request: Request) {
       mergeWithDefaults(data?.notification_prefs as SavedPrefs | undefined, isStaff),
       data?.notification_prefs, isStaff, data?.role, await groupChatKindOn(supabase),
     );
-    return NextResponse.json({ prefs, isStaff, morningReminder: readReminderPref(data?.notification_prefs, TRAINEE_V2_FOR_ALL), quietHours: readQuietHours(data?.notification_prefs) });
+    const teammateRuns = readTeammateRuns(data?.notification_prefs, isStaff, data?.role);
+    return NextResponse.json({
+      prefs, isStaff,
+      morningReminder: readReminderPref(data?.notification_prefs, TRAINEE_V2_FOR_ALL),
+      quietHours: readQuietHours(data?.notification_prefs),
+      teammateRuns,
+      pickedRunners: await pickedRunnerCards(supabase, teammateRuns.picked),
+    });
   } catch (err: unknown) {
     return NextResponse.json({ error: (err as Error).message }, { status: 500 });
   }
@@ -156,6 +179,23 @@ export async function PATCH(request: Request) {
     const athleteId = body && typeof body.athleteId === 'string' ? body.athleteId : '';
     // { athleteId, quietHours: { enabled, from, to } } — its own body, like the reminder.
     const quiet = body && 'quietHours' in body ? readQuietPatch(body.quietHours) : undefined;
+    // { athleteId, teammateRuns: { scope: 'all'|'picked'|'off', picked: athleteId[] } } — its own body, like the reminder.
+    if (body && 'teammateRuns' in body) {
+      const runs = readTeammateRunsPatch(body.teammateRuns);
+      if (!athleteId || !runs) return NextResponse.json({ error: "teammateRuns { scope: 'all'|'picked'|'off', picked: string[] } required", code: 'bad_request' }, { status: 400 });
+      const denied = await gate(request, athleteId);
+      if (denied) return denied;
+      const supabase = createServerClient();
+      const cur = await supabase.from('athletes').select('role, notification_prefs').eq('id', athleteId).maybeSingle();
+      if (isMigrationMissing(cur.error)) return NextResponse.json({ error: 'notification_prefs not migrated (run migration 038)' }, { status: 501 });
+      if (cur.error) throw cur.error;
+      // Only real members can be picked, and never yourself: unknown ids are dropped, not stored.
+      const known = await pickedRunnerCards(supabase, runs.picked.filter((id) => id !== athleteId));
+      const next = { ...((cur.data?.notification_prefs || {}) as SavedPrefs), teammateRuns: { scope: runs.scope, picked: known.map((r) => r.id) } };
+      const { error } = await supabase.from('athletes').update({ notification_prefs: next }).eq('id', athleteId);
+      if (error) throw error;
+      return NextResponse.json({ prefs: mergeWithDefaults(next, isStaffRole(cur.data?.role)), teammateRuns: next.teammateRuns, pickedRunners: known });
+    }
     const patch = quiet === undefined ? readReminderPatch(body) : null;
     if (athleteId && quiet) {
       const denied = await gate(request, athleteId);
