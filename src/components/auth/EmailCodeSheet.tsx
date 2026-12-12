@@ -34,6 +34,7 @@ export function EmailCodeSheet({ open, onOpenChange }: { open: boolean; onOpenCh
       const res = await post({ action: 'send', email: email.trim() });
       if (res.status === 429) throw new Error('נשלחו כבר כמה קודים. נסו שוב בעוד רבע שעה.');
       if (res.status === 503) throw new Error('הכניסה עם קוד עוד לא פעילה. בינתיים כתבו לנו ונכניס אתכם.');
+      if (res.status === 502) throw new Error('לא הצלחנו לשלוח את הקוד. נסו שוב בעוד דקה.');
       if (!res.ok) throw new Error('הכתובת לא נראית תקינה');
       setStep('code');
       setCode('');
