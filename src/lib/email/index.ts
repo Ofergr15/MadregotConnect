@@ -1053,3 +1053,35 @@ export async function notifyPushDown(p: { to: string; sent: number; accepted: nu
     }),
   });
 }
+
+// ── Technical mailbox ────────────────────────────────────────────────────────────
+// Owner decision 2026-12-12: everything technical ("something is broken") also
+// lands in one dedicated mailbox, separate from the club's main address (which
+// stays the public contact) and from anyone's private inbox.
+export const TECH_EMAIL = process.env.TECH_EMAIL || 'app@madregot.app';
+
+export async function notifyTechProblemReport(p: {
+  ticketNo: number | null;
+  athleteName: string;
+  category: string;
+  message: string;
+  appVersion?: string | null;
+}): Promise<SendResult> {
+  const tag = p.ticketNo ? `#${p.ticketNo} ` : '';
+  return sendEmail({
+    template: 'tech_problem_report',
+    to: TECH_EMAIL,
+    subject: `🛠️ דיווח תקלה ${tag}— ${p.athleteName}`,
+    html: renderEmail({
+      signoff: false,
+      eyebrow: 'דיווח תקלה',
+      title: `${tag}${p.athleteName}`,
+      preheader: p.message.slice(0, 120),
+      paragraphs: [
+        `סוג: ${p.category}${p.appVersion ? ` · גרסה ${p.appVersion}` : ''}`,
+        p.message,
+      ],
+      cta: { label: 'לדיווחים ←', href: openInAppHref(APP_URL, '/dashboard/review') },
+    }),
+  });
+}
