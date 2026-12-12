@@ -1524,6 +1524,17 @@ export function askCoachUnhandledLeaderCopy(locale: NotificationLocale, p: { nam
 }
 
 /**
+ * T119: a trainee in the leader's pack asked their coach something. To a pack leader, who is
+ * a runner: the name only, never the text (it can be about pain — lib/packs/leader-safe.ts).
+ */
+export function askCoachLeaderCopy(locale: NotificationLocale, p: { name: string | null | undefined }): PushCopy {
+  const who = (p.name || '').trim() || SOMEONE[locale];
+  return locale === 'he'
+    ? { title: `💬 ${who} שאלו את המאמן`, body: 'שווה לבדוק שמישהו עונה' }
+    : { title: `💬 ${who} asked their coach a question`, body: 'Worth checking someone answers' };
+}
+
+/**
  * A coach moved this member to another pace pack (lib/groups/pack-move.ts). The
  * member's own Saturday change sends nothing: they asked for it. The watch line is
  * the reassurance they would otherwise ask the coach for — the workouts already on

@@ -371,6 +371,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/features/[feature]/athletes/[id]` | GET | requireStaffCaller | verified |
 | `/api/features/[feature]/enablements` | GET,PUT | requireStaffCaller | verified |
 | `/api/features/me` | GET | resolveVerifiedCaller | verified |
+| `/api/features/owner` | GET | resolveVerifiedCaller + isSuperUser (not view-as) | owner |
 | `/api/features/public` | GET | - | allowlisted |
 | `/api/feed` | GET | requireSession | verified |
 | `/api/feed/celebrations` | GET | requireSession | verified |
@@ -380,6 +381,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/feed/items/[id]/pin` | PATCH | requireStaffCaller | verified |
 | `/api/feed/like` | POST | notifyFeedInteraction, requireAthlete | verified |
 | `/api/feed/likes` | GET | requireSession | verified |
+| `/api/feed/my-week` | GET | resolveVerifiedCaller | verified |
 | `/api/feed/media` | POST | requireAthlete | verified |
 | `/api/feed/pinned` | GET | requireSession | verified |
 | `/api/feed/posts` | DELETE,POST | notifyMentions, requireAthlete, requireSession, sendPushLocalized | verified |

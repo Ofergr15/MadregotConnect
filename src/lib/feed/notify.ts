@@ -1,4 +1,5 @@
 import { createServerClient } from '@/lib/supabase/server';
+import { audienceGroupOf } from './audience';
 import { notifyAthlete } from '@/lib/push';
 import { feedInteractionCopy, kudosCopy, mentionCopy } from '@/lib/notifications/copy';
 import { uniqueMentionedAthleteIds, mentionPreview } from '@/lib/feed/mentions';
@@ -190,7 +191,7 @@ export async function notifyMentions(opts: {
 
 export async function loadFeedItemMeta(
   feedItemId: string,
-): Promise<{ authorAthleteId: string | null; type: string | null } | null> {
+): Promise<{ authorAthleteId: string | null; type: string | null; audienceGroupId?: string | null } | null> {
   const supabase = createServerClient();
   const { data } = await supabase
     .from('feed_items')
@@ -205,5 +206,7 @@ export async function loadFeedItemMeta(
   return {
     authorAthleteId: data.author_athlete_id ?? (typeof honoree === 'string' ? honoree : null),
     type: (data.type as string) ?? null,
+    // T121: the pack a pack-only post is for (lib/feed/audience.ts) — the like/comment routes check it.
+    audienceGroupId: audienceGroupOf(data.payload),
   };
 }

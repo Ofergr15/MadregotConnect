@@ -5,6 +5,7 @@ import { FEED_SELECT, projectFeedItem } from '@/lib/feed/project';
 import { loadFeedContext } from '@/lib/feed/context';
 import { isTestCaller } from '@/lib/athletes/test-caller-scope';
 import { isMissingColumn } from '@/lib/publish/pin';
+import { withoutOtherPacks } from '@/lib/feed/audience';
 
 export const dynamic = 'force-dynamic';
 
@@ -33,7 +34,8 @@ export async function GET(request: Request) {
       if (isMissingColumn(error)) return NextResponse.json({ items: [] });
       throw error;
     }
-    const rows = (data || []) as unknown as Array<Record<string, unknown> & { pinned_until: string }>;
+    // T121: another pack's pinned post is not this viewer's (lib/feed/audience.ts).
+    const rows = withoutOtherPacks((data || []) as unknown as Array<Record<string, unknown> & { pinned_until: string; payload?: unknown; author_athlete_id?: string | null }>, auth.user);
     if (!rows.length || (await testCallerRead)) return NextResponse.json({ items: [] });
     const ctx = await loadFeedContext(db, rows as never, { athleteId: auth.user.athleteId, isStaff: auth.user.isStaff });
     const items = rows.map((r) => ({ ...projectFeedItem(r as never, ctx), pinnedUntil: r.pinned_until }));

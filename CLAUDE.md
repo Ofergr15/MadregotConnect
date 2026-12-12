@@ -709,6 +709,25 @@ pack** once per question (`ask_coach_unhandled`, ledger tag `askCoachUnhandled:<
 the name and the hours only, **never the text**, linking to `/dashboard`. Pinned by
 `src/__tests__/askCoachUnhandled.test.ts`.
 
+Recorded exposure change, **2026-12-12** (T119, `ask_coach_leader_routing`, default off, per
+trainee): a trainee's message in their own academy thread ("שאל את המאמן") now also pushes the
+**leader of that trainee's own pack** (`pack_leaders` for their `group_id`, no other pack's).
+The leader is a runner, so the push (`ask_coach_leader`, `askCoachLeaderCopy`) names the trainee
+and carries **none of the text**, and links to `/dashboard`, not the thread — the thread GET/POST
+gate is unchanged (trainee / coach / manager). The staff side is routed (`notification_routing`
+kind `ask_coach`); a null answer keeps today's coaches + managers, and the trainee's own coaches
+are always on it. Pinned by `src/__tests__/askCoachRouting.test.ts`.
+
+Recorded exposure change, **2026-12-12** (owner decision, a narrowing): **only the owner switches a
+feature on for the whole club or for himself.** `mayToggle` (`lib/features/flags.ts`) now answers the
+`club` scope and the caller's own `athlete` row with `isSuperUser` alone — before, every admin could write
+both. Admins keep athlete (others) / squad / academy / role, coaches and the academy manager are unchanged,
+and the admin GET still shows every row (`fullView`). New read: `GET /api/features/owner` — every flag with
+its club row, the owner's own row and what he sees — super user only, 403 for everyone else and in view-as.
+Native ניהול › "הפיצ'רים שלי" behind `native_owner_flags` (default off). Pinned by
+`src/__tests__/ownerFlagsGate.test.ts` and `featureFlags.test.ts`. Don't widen the club scope back to
+`isAdminCaller` — the owner asked that nobody else can do it.
+
 Recorded exposure change, **2026-12-10** (owner approved Sentry): error events, stack
 traces, performance traces and logs now go to **Sentry EU** (ingest.de). PII is scrubbed
 before send in `scrubEvent` (`src/lib/sentry/options.ts`): emails anywhere, name/email/
@@ -726,6 +745,14 @@ response through `forLeader`. It is deliberately coarse: a status (`done`/`parti
 verdict — and the ask-coach wait is `since` + hours, never the message text (T120's `lastText`
 stays staff-only). If you add a field, it must not tell a leader *how well* a teammate ran.
 Pinned by `src/__tests__/packLeaderStatus.test.ts`; contract `docs/native-contracts/packs-leader-status.md`.
+Recorded exposure change, **2026-12-12** (T121, a narrowing, flag `pack_feed_audience`, off):
+a staff message to one pack (דבוקה) can be a **pack-only feed post** (`payload.audienceGroupId`
++ `group_id` + `visibility='group'`). Only that pack, staff/super users and the author read it;
+every feed read drops it on the server (`src/lib/feed/audience.ts`): `GET /api/feed` (incl.
+`?athlete=` and `?types=`), `GET /api/feed/items/[id]`, `/api/feed/pinned`,
+`/api/feed/celebrations`, `GET /api/feed/comments`, `GET /api/feed/likes`, and the like/comment
+writes answer 404. The read rule is not behind the flag, so turning it off never exposes a pack
+post. If you add a route that reads `feed_items` for members, filter it with `visibleToViewer`.
 
 ## The AI parser — the accuracy-critical path
 
