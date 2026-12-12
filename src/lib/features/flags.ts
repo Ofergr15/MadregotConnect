@@ -610,6 +610,8 @@ export const FEATURES = {
   native_inbox_runs_today: { label: 'תיבה: ריצות החברים היום בשורה אחת (אפליקציה)', defaultEnabled: false },
   /** T79: a run done on another day matches the workout of its TYPE (client side, no new request). */
   native_week_type_match: { label: 'השבוע: התאמת ריצה לאימון לפי סוג (אפליקציה)', defaultEnabled: false },
+  /** T93/T108: the native staged-rollout screen that lists every flag from the GET /api/features/me catalog. */
+  native_flag_catalog: { label: 'ניהול: קטלוג הדגלים להפעלה מדורגת (אפליקציה)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;

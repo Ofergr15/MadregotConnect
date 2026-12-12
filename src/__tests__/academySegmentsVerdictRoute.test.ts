@@ -1,4 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { expectIosContract } from './helpers/ios-contract';
 import { DEFAULT_ACADEMY_SETTINGS } from '@/lib/academy/settings';
 
 /**
@@ -308,15 +309,62 @@ describe('GET /api/academy/segments?verdict=1', () => {
   it('verdict.parts: weights sum to 1 on a graded verdict; a teammate gets no verdict at all', async () => {
     const body = await (await call(`athleteId=${ATHLETE}&date=${DATE}&verdict=1&activityId=act-session`)).json();
     expect(body.verdict.status).toBe('graded');
+    expectIosContract('academy.segments', body);
     const sum = body.verdict.parts.reduce((s: number, p: { weight: number }) => s + p.weight, 0);
     expect(sum).toBeCloseTo(1, 9);
     mayActFor.mockReturnValue(false);
     const denied = await (await call(`athleteId=${ATHLETE}&date=${DATE}&verdict=1&activityId=act-session`)).json();
     expect(denied.verdict).toBeNull();
+    expectIosContract('academy.segments', denied);
   });
 
   it('requires a verified caller', async () => {
     resolveVerifiedCaller.mockResolvedValue({ denied: new Response('nope', { status: 401 }) });
     expect((await call(`athleteId=${ATHLETE}&date=${DATE}&verdict=1`)).status).toBe(401);
+  });
+});
+
+// 01.12 (native run detail mask): the runner hid pace on the run on screen. A teammate gets no
+// bands and no verdict, flagged `paceHidden`; the runner and staff are never masked; a failed
+// hidden-fields read fails closed. Same rule as details / stream / analysis.
+describe('GET /api/academy/segments — hidden pace on the named run', () => {
+  const withFeed = (feed: { data: unknown[] | null; error: unknown }) => {
+    const base = respond;
+    respond = (op) => (op.table === 'feed_items' ? feed : base(op));
+  };
+  const q = `athleteId=${ATHLETE}&date=${DATE}&bands=1&verdict=1&activityId=act-session`;
+
+  it('teammate: bands null, verdict null, paceHidden true; fits the iOS contract; never reads the run', async () => {
+    mayActFor.mockReturnValue(false);
+    withFeed({ data: [{ payload: { hiddenFields: ['pace'] } }], error: null });
+    const body = await (await call(q)).json();
+    expectIosContract('academy.segments', body);
+    expect(body).toEqual({ bands: null, verdict: null, paceHidden: true });
+    expect(ops.some(o => o.table === 'athlete_activities')).toBe(false);
+    expect(ops.some(o => o.table === 'weekly_plans')).toBe(false);
+  });
+
+  it('teammate, only heart rate hidden: the bands stay, no flag', async () => {
+    mayActFor.mockReturnValue(false);
+    withFeed({ data: [{ payload: { hiddenFields: ['heart_rate'] } }], error: null });
+    const body = await (await call(q)).json();
+    expect(Array.isArray(body.bands)).toBe(true);
+    expect(body.paceHidden).toBeUndefined();
+  });
+
+  it('teammate, the hidden-fields read fails: fails closed', async () => {
+    mayActFor.mockReturnValue(false);
+    withFeed({ data: null, error: { message: 'boom' } });
+    expect((await (await call(q)).json()).paceHidden).toBe(true);
+  });
+
+  it('the runner (or staff — mayActFor) keeps the bands and the verdict; the hidden fields are not even read', async () => {
+    withFeed({ data: [{ payload: { hiddenFields: ['pace'] } }], error: null });
+    const body = await (await call(q)).json();
+    expectIosContract('academy.segments', body);
+    expect(Array.isArray(body.bands)).toBe(true);
+    expect(body.verdict).toBeTruthy();
+    expect(body.paceHidden).toBeUndefined();
+    expect(ops.some(o => o.table === 'feed_items')).toBe(false);
   });
 });

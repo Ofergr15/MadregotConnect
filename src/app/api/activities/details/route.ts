@@ -34,6 +34,7 @@ import { COACH_ID } from '@/lib/constants';
 import { repTarget, type RepTarget } from '@/lib/activities/rep-target';
 import { paceGroupKeyFor } from '@/lib/plans/pace-group';
 import { NextResponse } from 'next/server';
+import { internalErrorBody } from '@/lib/api-error';
 import { createServerClient } from '@/lib/supabase/server';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { hiddenFromCaller } from '@/lib/athletes/test-accounts';
@@ -52,6 +53,8 @@ import type { Lane } from '@/lib/academy/group-lane';
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
 import { isRunType } from '@/lib/activities/sport';
 export const dynamic = 'force-dynamic';
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Everything the detail UI shows above the charts. */
 const SUMMARY_COLS = `
@@ -76,7 +79,19 @@ async function handleGET(request: Request) {
     const athleteId = searchParams.get('athleteId');
 
     if (!activityId) {
-      return NextResponse.json({ error: 'activityId required' }, { status: 400 });
+      return NextResponse.json({ error: 'activityId required', code: 'bad_request' }, { status: 400 });
+    }
+    // T111: a malformed id answered 500. `abc` became `strava_activity_id.eq.NaN`, and a
+    // 36-character run of hex and dashes passed the old /^[0-9a-f-]{36}$/ but is no uuid
+    // — both refused by Postgres, rethrown, and read as a server failure. Only a real
+    // uuid or a provider's integer id reaches the query; anything else is the caller's.
+    const isUuid = UUID_RE.test(activityId);
+    const providerId = !isUuid && /^-?\d{1,16}$/.test(activityId) ? Number(activityId) : null;
+    if (!isUuid && (providerId === null || !Number.isSafeInteger(providerId))) {
+      return NextResponse.json({ error: 'Invalid activityId', code: 'bad_request' }, { status: 400 });
+    }
+    if (athleteId && !UUID_RE.test(athleteId)) {
+      return NextResponse.json({ error: 'Invalid athleteId', code: 'bad_request' }, { status: 400 });
     }
 
     const { denied, caller } = await resolveVerifiedCaller(request);
@@ -85,13 +100,12 @@ async function handleGET(request: Request) {
     const supabase = createServerClient();
 
     // Prefer DB uuid; also accept legacy garmin_activity_id / strava_activity_id.
-    const isUuid = /^[0-9a-f-]{36}$/i.test(activityId);
     const runQuery = (cols: string) => {
       let q = supabase.from('athlete_activities').select(cols);
       if (athleteId) q = q.eq('athlete_id', athleteId);
       if (isUuid) q = q.eq('id', activityId);
       else {
-        const n = Number(activityId);
+        const n = providerId as number;
         q = q.or(`strava_activity_id.eq.${Math.abs(n)},garmin_activity_id.eq.${n}`);
       }
       return q.maybeSingle();
@@ -105,7 +119,7 @@ async function handleGET(request: Request) {
     }
     if (error) throw error;
     if (!row) {
-      return NextResponse.json({ error: 'Activity not found' }, { status: 404 });
+      return NextResponse.json({ error: 'Activity not found', code: 'not_found' }, { status: 404 });
     }
 
     const r = row as any;
@@ -123,10 +137,10 @@ async function handleGET(request: Request) {
       r.athlete_id ? hiddenFromCaller(supabase, caller, r.athlete_id) : false,
     ]);
     if (pendingHidden) {
-      return NextResponse.json({ error: 'Activity not found' }, { status: 404 });
+      return NextResponse.json({ error: 'Activity not found', code: 'not_found' }, { status: 404 });
     }
     if (testHidden) {
-      return NextResponse.json({ error: 'Activity not found' }, { status: 404 });
+      return NextResponse.json({ error: 'Activity not found', code: 'not_found' }, { status: 404 });
     }
     // The splits the UI draws, on the kilometre grid it labels them with — from
     // whichever column is the finer record of the run (see `displaySplits`). The
@@ -212,8 +226,10 @@ async function handleGET(request: Request) {
     // here too from everyone but the runner and staff, as the feed card already does
     // (lib/feed/project.ts maskHiddenStats). Total distance and time stay. A per-km split's
     // duration IS its pace, so it goes with pace; its distance stays.
+    let paceHidden = false;
     if (!mayActFor(caller, r.athlete_id)) {
       const hidden = (await hiddenRead)!;
+      paceHidden = hidden.has('pace');
       if (hidden.has('pace')) {
         activity.average_pace = null;
         for (const sp of splits as unknown as Array<Record<string, unknown>>) { sp.averagePace = null; sp.duration = null; }
@@ -250,9 +266,13 @@ async function handleGET(request: Request) {
       repTargetOut = repTarget((ex as { executed_workout?: unknown } | null)?.executed_workout, { group1: 0, group2: 1, group3: 2 }[key]);
     } catch { /* no target: the chart draws without one */ }
 
+    // The reps' target is the pace this runner's pack was asked for: with pace hidden it is
+    // withheld from a teammate like the pace itself, and `paceHidden` says so explicitly so a
+    // client never has to infer the mask from a missing average (the runner and staff: never).
     return NextResponse.json({
       qualityName,
-      repTarget: repTargetOut,
+      repTarget: paceHidden ? null : repTargetOut,
+      ...(paceHidden ? { paceHidden: true } : {}),
       // Start/finish privacy zone: a teammate never receives the first/last 200 m.
       gpsPoints: routeForViewer(gps_points || [], caller, r.athlete_id) ?? [],
       splits,
@@ -264,7 +284,7 @@ async function handleGET(request: Request) {
     });
   } catch (error: any) {
     console.error('Activity details error:', error);
-    return NextResponse.json({ error: 'Failed to fetch' }, { status: 500 });
+    return NextResponse.json(internalErrorBody('Failed to fetch'), { status: 500 });
   }
 }
 
