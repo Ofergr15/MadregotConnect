@@ -27,7 +27,7 @@ async function run(request: Request) {
   try {
     const secret = process.env.CRON_SECRET;
     if (!secret || request.headers.get('authorization') !== `Bearer ${secret}`) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+      return NextResponse.json({ error: 'Unauthorized', code: 'unauthorized' }, { status: 401 });
     }
     const url = new URL(request.url);
     const sunday = url.searchParams.get('sunday') ?? israelDateAnchor(new Date()).toISOString().slice(0, 10);
