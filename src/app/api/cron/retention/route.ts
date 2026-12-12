@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
+import { apiError } from '@/lib/api-error';
 import { cronPaused } from '@/lib/cron-pause';
 import { runRetention, retentionModeFromEnv, type RetentionDb } from '@/lib/retention/run';
 
@@ -13,7 +14,7 @@ async function run(request: NextRequest) {
   if (await cronPaused()) return NextResponse.json({ paused: true });
   const secret = process.env.CRON_SECRET;
   if (!secret || request.headers.get('authorization') !== `Bearer ${secret}`) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    return apiError(401, 'Unauthorized');
   }
   const report = await runRetention(createServerClient() as unknown as RetentionDb, { mode: retentionModeFromEnv(process.env) });
   console.log(`[retention] ${report.mode}: ${report.rules.map((r) => `${r.id}=${r.rows ?? `err(${r.error})`}`).join(' ')}`);
