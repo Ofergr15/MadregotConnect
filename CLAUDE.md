@@ -717,6 +717,16 @@ token-like keys, auth headers, cookies and client IP headers; auth route bodies
 user id may travel. If you add a route that takes a password, token or other secret in
 its body, add it to `AUTH_PATH` there.
 
+Recorded exposure change, **2026-12-12** (T123, Roi 12.12 item 8, flag `pack_leader_status`
+default off): `GET /api/packs/{id}/leader-status` is the first read of **member adherence by a
+non-staff pack leader** — per member, per plan day, whether they ran the workout, and whether
+they wrote to the coach and still wait. Gate `requirePackLeader` (leader of THAT pack or staff),
+response through `forLeader`. It is deliberately coarse: a status (`done`/`partial`/`missed`/
+`pending`/`upcoming`/`rest`) from `assessWorkout`'s distance row only — no score, pace, HR or
+verdict — and the ask-coach wait is `since` + hours, never the message text (T120's `lastText`
+stays staff-only). If you add a field, it must not tell a leader *how well* a teammate ran.
+Pinned by `src/__tests__/packLeaderStatus.test.ts`; contract `docs/native-contracts/packs-leader-status.md`.
+
 ## The AI parser — the accuracy-critical path
 
 `src/lib/ai/parser.ts` + `prompt.ts`. Two tiers:
