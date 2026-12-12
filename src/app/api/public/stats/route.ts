@@ -3,6 +3,7 @@ import { isRunActivityType } from '@/lib/prs/pr-buckets';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { fetchAllRows } from '@/lib/supabase/paginate';
+import { pendingAthleteIds } from '@/lib/auth/pending-athletes';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -77,9 +78,12 @@ export async function GET() {
     const [totals, bench] = await Promise.all([
       (async () => {
         // Totals across activities SINCE the season start for the coach's athletes.
-        const { data: ath } = await supabase
-          .from('athletes').select('id').eq('coach_id', COACH_ID);
-        const ids = (ath || []).map((a: any) => a.id);
+        const [{ data: ath }, pending] = await Promise.all([
+          supabase.from('athletes').select('id').eq('coach_id', COACH_ID),
+          pendingAthleteIds(supabase),
+        ]);
+        // Unapproved runners (#77) don't count toward the club's public totals.
+        const ids = (ath || []).map((a: any) => a.id).filter((id: string) => !pending.has(id));
         if (!ids.length) return null;
         // fetchAllRows, not a hand-rolled offset walk: that one had no ORDER BY, so each
         // page could come back in a different order and the walk counted some runs twice

@@ -2,7 +2,8 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { parseJsonBody } from '@/lib/api/parse-body';
 import { createServerClient } from '@/lib/supabase/server';
-import { CATEGORIES, defaultsFor, isMigrationMissing, mergeWithDefaults, type SavedPrefs } from '@/lib/notifications/prefs';
+import { categoriesFor, defaultsFor, GROUP_CHAT_CATEGORY, groupChatEnabled, isMigrationMissing, mergeWithDefaults, type SavedPrefs } from '@/lib/notifications/prefs';
+import { groupChatKindOn } from '@/lib/group-chat/notif-kind';
 import { isStaffRole } from '@/lib/constants';
 import { isSupportedNotificationLocale } from '@/lib/notifications/locale';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
@@ -41,6 +42,17 @@ async function gate(request: Request, athleteId: string): Promise<Response | nul
   return null;
 }
 
+/**
+ * S2: while group_chat_notif_kind is on, the prefs carry the effective `group_chat` switch too —
+ * the saved one, else the member's `teammates` (prefs.ts isPushCategoryMuted). Off = untouched.
+ */
+function withGroupChat<T extends object>(
+  prefs: T, saved: unknown, isStaff: boolean, role: string | null | undefined, on: boolean,
+): T {
+  if (!on) return prefs;
+  return { ...prefs, [GROUP_CHAT_CATEGORY]: groupChatEnabled(saved as Record<string, unknown> | null, isStaff, role) };
+}
+
 // GET /api/athletes/notification-prefs?athleteId=… → { prefs, isStaff, morningReminder }
 //
 // `morningReminder` is the EFFECTIVE setting (academy/morning-reminder.ts readReminderPref):
@@ -63,7 +75,10 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
     const isStaff = isStaffRole(data?.role);
-    const prefs = mergeWithDefaults(data?.notification_prefs as SavedPrefs | undefined, isStaff);
+    const prefs = withGroupChat(
+      mergeWithDefaults(data?.notification_prefs as SavedPrefs | undefined, isStaff),
+      data?.notification_prefs, isStaff, data?.role, await groupChatKindOn(supabase),
+    );
     return NextResponse.json({ prefs, isStaff, morningReminder: readReminderPref(data?.notification_prefs, TRAINEE_V2_FOR_ALL), quietHours: readQuietHours(data?.notification_prefs) });
   } catch (err: unknown) {
     return NextResponse.json({ error: (err as Error).message }, { status: 500 });
@@ -88,9 +103,11 @@ export async function PUT(request: Request) {
     // beacon — `vercel logs --search <actionId>` ties both sides together.
     console.log('[notification-prefs PUT]', request.headers.get('x-action-id'), { athleteId, category, enabled, language });
     const isLanguageChange = language !== undefined;
+    // S2: `group_chat` is a valid category only while group_chat_notif_kind is on (off = 400, as before).
+    const groupChatOn = !isLanguageChange && category === GROUP_CHAT_CATEGORY ? await groupChatKindOn() : false;
     if (!athleteId || (isLanguageChange
       ? !isSupportedNotificationLocale(language)
-      : !(CATEGORIES as readonly string[]).includes(category ?? ''))) {
+      : !(categoriesFor({ groupChatKind: groupChatOn }) as readonly string[]).includes(category ?? ''))) {
       return NextResponse.json(
         { error: 'athleteId and either a valid category or a supported language required' },
         { status: 400 },
@@ -119,7 +136,8 @@ export async function PUT(request: Request) {
       throw error;
     }
     const isStaff = isStaffRole(cur.data?.role);
-    return NextResponse.json({ prefs: mergeWithDefaults(next, isStaff), isStaff });
+    const showGroupChat = groupChatOn || (await groupChatKindOn(supabase));
+    return NextResponse.json({ prefs: withGroupChat(mergeWithDefaults(next, isStaff), next, isStaff, cur.data?.role, showGroupChat), isStaff });
   } catch (err: unknown) {
     return NextResponse.json({ error: (err as Error).message }, { status: 500 });
   }

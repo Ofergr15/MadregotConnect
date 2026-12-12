@@ -4,7 +4,9 @@
  * ever listed (lib/photos/drive-browse.ts). Any verified member.
  */
 import { after, NextResponse } from 'next/server';
-import { requireMember } from '@/lib/auth/self-or-staff';
+import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { createServerClient } from '@/lib/supabase/server';
+import { isTestCaller } from '@/lib/athletes/test-caller-scope';
 import { FULL, THUMB, listFolderPhotos, signedImageUrl, signedVideoUrl } from '@/lib/photos/drive-browse';
 import { mirroredUrls } from '@/lib/photos/mirror';
 import { exifToIso } from '@/lib/photos/video-time';
@@ -22,14 +24,17 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
 export async function GET(request: Request) {
-  const denied = await requireMember(request);
+  // requireMember's gate, keeping the caller.
+  const { denied, caller } = await resolveVerifiedCaller(request);
   if (denied) return denied;
   const id = new URL(request.url).searchParams.get('id') || '';
   try {
+    // App Review (01.12): no club album (real faces, signed links) for a test-account caller.
+    if (await isTestCaller(createServerClient(), caller)) return NextResponse.json({ error: 'Folder not found', code: 'not_found' }, { status: 404 });
     const t0 = Date.now();
     const res = await listFolderPhotos(id);
     const tList = Date.now() - t0;
-    if (!res) return NextResponse.json({ error: 'Folder not found' }, { status: 404 });
+    if (!res) return NextResponse.json({ error: 'Folder not found', code: 'not_found' }, { status: 404 });
     // Our own copy where there is one (lib/photos/mirror.ts), Drive's link where not.
     const [m, copies] = await Promise.all([
       mirroredUrls([...res.photos.map((p) => p.id), ...res.videos.map((v) => v.id)]),
