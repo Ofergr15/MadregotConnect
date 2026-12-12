@@ -321,6 +321,50 @@
         "connectedAt": { "type": ["string", "null"] },
         "connectedVia": { "type": ["string", "null"], "enum": ["sso", "password", "oauth", null] }
       }
+    },
+    "BoardRunner": {
+      "$comment": "One runner on the live race board (lib/race-live/server.ts BoardRunner). paceGroup = the EVENT pace group label; clubGroup = the club squad 1/2/3 (resolveGroup), null when none.",
+      "type": "object",
+      "required": ["athleteId", "name", "avatarUrl", "bib", "goalSec", "paceGroup", "clubGroup", "state", "splits", "predictedSec", "isSelf", "lastSource", "position", "liveTrack"],
+      "properties": {
+        "athleteId": { "type": "string" },
+        "name": { "type": "string" },
+        "avatarUrl": { "type": ["string", "null"] },
+        "bib": { "type": ["string", "null"] },
+        "goalSec": { "type": ["number", "null"] },
+        "paceGroup": { "type": ["string", "null"] },
+        "clubGroup": { "type": ["integer", "null"], "enum": [1, 2, 3, null] },
+        "state": { "type": "string", "enum": ["not_started", "running", "finished"] },
+        "splits": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["point", "elapsedSec"],
+            "properties": { "point": { "type": "string" }, "elapsedSec": { "type": "number" } }
+          }
+        },
+        "predictedSec": { "type": ["number", "null"] },
+        "isSelf": { "type": "boolean" },
+        "lastSource": { "type": ["string", "null"] },
+        "position": {
+          "$comment": "Only for a viewer who opted in to the map, inside the race window; never for an opted-out runner.",
+          "type": ["object", "null"],
+          "properties": {
+            "lat": { "type": "number" },
+            "lon": { "type": "number" },
+            "distanceM": { "type": "number" },
+            "elapsedSec": { "type": ["number", "null"] },
+            "etaSec": { "type": ["number", "null"] },
+            "at": { "type": "string" }
+          }
+        },
+        "liveTrack": {
+          "$comment": "Only on the viewer's own row.",
+          "type": ["object", "null"],
+          "required": ["set", "state"],
+          "properties": { "set": { "type": "boolean" }, "state": { "type": ["string", "null"] } }
+        }
+      }
     }
   },
   "routes": {
@@ -1909,6 +1953,82 @@
       "response": {
         "type": "object", "required": ["accepted"],
         "properties": { "accepted": { "type": "number" } }
+      }
+    },
+    "race-live.board": {
+      "method": "GET",
+      "path": "/api/race-live/[eventId]",
+      "note": "race_live off → { enabled: false } only, so every other key is optional. A cached board also carries degraded + snapshotAt.",
+      "response": {
+        "type": "object",
+        "required": ["enabled"],
+        "properties": {
+          "enabled": { "type": "boolean" },
+          "active": { "type": "boolean" },
+          "source": { "type": "string" },
+          "updatedAt": { "type": ["string", "null"] },
+          "mapOptIn": { "type": "boolean" },
+          "windowEnd": { "type": ["string", "null"] },
+          "startAt": { "type": ["string", "null"] },
+          "runners": { "type": "array", "items": { "$ref": "#/$defs/BoardRunner" } }
+        }
+      }
+    },
+    "race-live.results": {
+      "method": "GET",
+      "path": "/api/race-live/[eventId]/results",
+      "note": "race_live off → { enabled: false } only. runners[] finished first, by finishSec.",
+      "response": {
+        "type": "object",
+        "required": ["enabled"],
+        "properties": {
+          "enabled": { "type": "boolean" },
+          "date": { "type": ["string", "null"] },
+          "runners": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["athleteId", "name", "bib", "goalSec", "finishSec", "source"],
+              "properties": {
+                "athleteId": { "type": "string" },
+                "name": { "type": "string" },
+                "bib": { "type": ["string", "null"] },
+                "goalSec": { "type": ["number", "null"] },
+                "finishSec": { "type": ["number", "null"] },
+                "source": { "type": ["string", "null"], "$comment": "manual | garmin | strava | feed | livetrack | replay" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "events.list": {
+      "method": "GET",
+      "path": "/api/events",
+      "note": "The raw events rows (select *, snake_case) plus schedule. No auth.",
+      "response": {
+        "type": "object",
+        "required": ["events"],
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "kind", "name", "date", "start_time", "location", "lat", "lng", "agenda"],
+              "properties": {
+                "id": { "type": "string" },
+                "kind": { "type": "string" },
+                "name": { "type": "string" },
+                "date": { "type": "string" },
+                "start_time": { "type": ["string", "null"], "$comment": "Postgres TIME, HH:MM:SS; null = all day" },
+                "location": { "type": "string" },
+                "lat": { "type": ["number", "null"] },
+                "lng": { "type": ["number", "null"] },
+                "agenda": { "$comment": "author-supplied jsonb, not validated server-side: normally [{ time, title }] or null" }
+              }
+            }
+          }
+        }
       }
     }
   }
