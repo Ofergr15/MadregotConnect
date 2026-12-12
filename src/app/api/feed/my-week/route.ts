@@ -39,6 +39,6 @@ export async function GET(request: Request) {
     });
   } catch (err: any) {
     console.error('GET /api/feed/my-week error:', err);
-    return NextResponse.json({ error: err?.message || 'failed' }, { status: 500 });
+    return NextResponse.json({ code: 'server-error', error: err?.message || 'failed' }, { status: 500 });
   }
 }

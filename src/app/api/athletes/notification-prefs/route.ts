@@ -182,7 +182,7 @@ export async function PATCH(request: Request) {
     // { athleteId, teammateRuns: { scope: 'all'|'picked'|'off', picked: athleteId[] } } — its own body, like the reminder.
     if (body && 'teammateRuns' in body) {
       const runs = readTeammateRunsPatch(body.teammateRuns);
-      if (!athleteId || !runs) return NextResponse.json({ error: "teammateRuns { scope: 'all'|'picked'|'off', picked: string[] } required" }, { status: 400 });
+      if (!athleteId || !runs) return NextResponse.json({ code: 'bad-request', error: "teammateRuns { scope: 'all'|'picked'|'off', picked: string[] } required" }, { status: 400 });
       const denied = await gate(request, athleteId);
       if (denied) return denied;
       const supabase = createServerClient();
