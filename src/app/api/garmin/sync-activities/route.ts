@@ -166,9 +166,10 @@ export async function runSyncRequest(request: Request) {
     // drops is at the front of the next one.
     const buildAthleteQuery = (cols: string, stalestFirst = true) => {
       const base = supabase.from('athletes').select(cols);
+      // Nobody who left the club (people/delete soft, or deleted their own account —
+      // api/account/delete) is pulled, credentials or not, on either path.
       const filtered = athleteId
-        ? base.eq('id', athleteId)
-        // Nobody who left the club (people/delete soft) is pulled, credentials or not.
+        ? base.eq('id', athleteId).neq('status', 'removed')
         : base.eq('coach_id', COACH_ID).not('garmin_auth', 'is', null).neq('status', 'removed');
       const ordered =
         !athleteId && stalestFirst
