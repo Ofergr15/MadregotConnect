@@ -4,7 +4,10 @@ import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { getClubRecords } from '@/lib/prs/club-records-store';
 import { israelToday } from '@/lib/utils';
 import { clubRecordHistory, filterRecordTable, isOnTimeTable, paceHiddenRows, type SexFilter } from '@/lib/records/board';
-import { readRoster, officialActivityIds, benchmarkBests } from '@/lib/records/server';
+import { readRoster, officialActivityIds, benchmarkBests, scopeRecordsSnapshot } from '@/lib/records/server';
+import { plausibleBuckets } from '@/lib/prs/club-records';
+import { officialRecordTimesFor, withOfficialBuckets } from '@/lib/race-results/records';
+import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 
 export const dynamic = 'force-dynamic';
 // The cold path is the full-history walk in computeClubRecordsSnapshot — thirty
@@ -55,12 +58,22 @@ export async function GET(request: Request) {
     // this try; the no-op catch only covers getClubRecords throwing first.
     const url = new URL(request.url);
     const bucketsOnly = url.searchParams.get('view') === 'buckets';
-    const rosterRead = readRoster(supabase, israelToday());
+    const rosterRead = readRoster(supabase, israelToday(), { viewer: caller });
     const extrasRead = bucketsOnly ? null : Promise.all([officialActivityIds(supabase), benchmarkBests(supabase)]);
     rosterRead.catch(() => {}); extrasRead?.catch(() => {});
     // An admin viewing the app as somebody (lib/auth/view-as.ts) reads the stored
     // snapshot and never rewrites it.
-    const { snapshot, recomputed } = await getClubRecords(supabase, { refresh, readOnly: !!caller.viewingAsBy });
+    const visRead = callerVisibility(supabase, caller);
+    visRead.catch(() => {});
+    // S4c (race_results_v2, default off): a run with an official race result reads the official time.
+    const officialTimesRead = officialRecordTimesFor(supabase, caller.athleteId);
+    const { snapshot: stored, recomputed } = await getClubRecords(supabase, { refresh, readOnly: !!caller.viewingAsBy });
+    // A test-account caller (App Review) sees only its demo group's records.
+    const vis = await visRead;
+    const scoped = vis.scope ? scopeRecordsSnapshot(stored, vis.sees) : stored;
+    // d0112 item 4: a stored snapshot may predate the one plausibility rule — drop any stated
+    // time it fails (recordBests already does on every recompute; synced rows pass untouched).
+    const snapshot = withOfficialBuckets({ ...scoped, buckets: plausibleBuckets(scoped.buckets) }, await officialTimesRead);
 
     const sexQ = url.searchParams.get('sex');
     const sex: SexFilter = sexQ === 'm' || sexQ === 'f' ? sexQ : 'all';
@@ -97,7 +110,7 @@ export async function GET(request: Request) {
         })),
       ),
     ]));
-    const b2000 = filterRecordTable(bench.map((x) => ({ ...x, activityId: null })), facts, () => true, { sex, age })
+    const b2000 = filterRecordTable(bench.filter((x) => vis.sees(x.athleteId)).map((x) => ({ ...x, activityId: null })), facts, () => true, { sex, age })
       .map(({ entry, rank, ageBand }) => ({ rank, athleteId: entry.athleteId, name: names.get(entry.athleteId) ?? '', gender: facts.get(entry.athleteId)?.gender ?? null, seconds: entry.seconds, date: entry.date, official: true, ageBand }));
     const history = Object.fromEntries(Object.entries(snapshot.breaks ?? {}).map(([key, byAthlete]) => [key,
       clubRecordHistory(new Map(Object.entries(byAthlete)), facts).map((h) => ({ ...h, name: names.get(h.athleteId) ?? '', official: isOfficial(h) })),
