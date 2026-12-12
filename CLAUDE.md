@@ -698,6 +698,15 @@ Recorded exposure changes, **2026-12-03** (owner approved both):
   "you're in" push can never reach an iPhone. They act only on the caller's own device
   and watch; `/api/device/activities`, `/pending-workouts` and `/deliveries` stay gated.
 
+Recorded exposure change, **2026-12-12** (T119, `ask_coach_leader_routing`, default off, per
+trainee): a trainee's message in their own academy thread ("שאל את המאמן") now also pushes the
+**leader of that trainee's own pack** (`pack_leaders` for their `group_id`, no other pack's).
+The leader is a runner, so the push (`ask_coach_leader`, `askCoachLeaderCopy`) names the trainee
+and carries **none of the text**, and links to `/dashboard`, not the thread — the thread GET/POST
+gate is unchanged (trainee / coach / manager). The staff side is routed (`notification_routing`
+kind `ask_coach`); a null answer keeps today's coaches + managers, and the trainee's own coaches
+are always on it. Pinned by `src/__tests__/askCoachRouting.test.ts`.
+
 Recorded exposure change, **2026-12-10** (owner approved Sentry): error events, stack
 traces, performance traces and logs now go to **Sentry EU** (ingest.de). PII is scrubbed
 before send in `scrubEvent` (`src/lib/sentry/options.ts`): emails anywhere, name/email/
