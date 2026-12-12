@@ -82,7 +82,7 @@ export async function POST(request: Request) {
       await recordLegacyPlanWrite(supabase, { weekStart: week.weekStart, athleteId: null, parsed: (inserted as any)?.parsed_workouts, status: 'pushed', planId: String((inserted as any)?.id), kind: 'reimport' });
       results.push({ week: week.weekStart, status: 'reimported' });
     } catch (e: any) {
-      results.push({ week: week.weekStart, status: 'error', error: e.message });
+      results.push({ week: week.weekStart, status: 'error', error: 'Internal error' });
     }
   }
 
