@@ -698,6 +698,17 @@ Recorded exposure changes, **2026-12-03** (owner approved both):
   "you're in" push can never reach an iPhone. They act only on the caller's own device
   and watch; `/api/device/activities`, `/pending-workouts` and `/deliveries` stay gated.
 
+Recorded exposure change, **2026-12-12** (T120, `ask_coach_unhandled`, club scope, default off):
+"לא טופל" = an academy thread where the trainee wrote last and no staff message came after
+(computed from Stream, `awaitingReply`; no column, no migration). New staff read
+`GET /api/academy/threads/unhandled` (`requireStaffCaller`; a manager sees the academy, a coach
+only their own trainees; 404 while off) — it returns trainee names, the wait and the newest
+message's text. New push to a runner: after `ASK_COACH_LEADER_REMINDER_HOURS` (12,
+`lib/academy/ask-coach-unhandled.ts`) the `cron/tick` reminds the **leader of that trainee's own
+pack** once per question (`ask_coach_unhandled`, ledger tag `askCoachUnhandled:<id>:<askedAt>`):
+the name and the hours only, **never the text**, linking to `/dashboard`. Pinned by
+`src/__tests__/askCoachUnhandled.test.ts`.
+
 Recorded exposure change, **2026-12-10** (owner approved Sentry): error events, stack
 traces, performance traces and logs now go to **Sentry EU** (ingest.de). PII is scrubbed
 before send in `scrubEvent` (`src/lib/sentry/options.ts`): emails anywhere, name/email/
