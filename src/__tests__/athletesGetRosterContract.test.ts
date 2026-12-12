@@ -62,12 +62,15 @@ describe('GET /api/athletes roster contract', () => {
     expect(a.lastSynced).toBe('2026-11-19T05:00:00.000Z');
     // b: Strava connected but no stamp recorded -> unknown, not "now".
     expect(b.lastSynced).toBeNull();
+    expect(r.body.syncKnown).toBe(true);
   });
   it('B24: a database without the sync-stamp columns keeps the full roster (middle fallback), lastSynced null', async () => {
     seed(BASE);
     const r = await get();
     const b = r.body.athletes.find((x: any) => x.id === 'b');
     expect(b).toMatchObject({ dataSource: 'strava', hasStrava: true, isAcademy: true, lastSynced: null });
+    // The null above means "not read", not "never synced" — and the answer says so.
+    expect(r.body.syncKnown).toBe(false);
   });
   it('FIXED (B25): on the core fallback the provider is reported as unknown (null), not "garmin"/false', async () => {
     seed(['id', 'coach_id', 'name', 'email', 'status', 'created_at', 'garmin_auth', 'strava_auth', 'group_id']);
