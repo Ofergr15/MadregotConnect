@@ -55,6 +55,7 @@ const NATIVE_KEYS = [
   'native_feed_run_chat',
   'native_feed_scope',
   'native_flag_catalog',
+  'native_owner_flags',
   'native_foreground_refresh',
   'native_help',
   'native_inbox_fold_likes',

@@ -19,7 +19,7 @@ export async function GET(request: Request) {
   const headers = { 'Cache-Control': 'private, no-store' };
   if (denied) { denied.headers.set('Cache-Control', 'private, no-store'); return denied; }
   if (!caller.isSuperUser || caller.viewingAsBy || !caller.athleteId) {
-    return NextResponse.json({ error: 'forbidden' }, { status: 403, headers });
+    return NextResponse.json({ error: 'forbidden', code: 'owner_only' }, { status: 403, headers });
   }
   try {
     const db = createServerClient();
@@ -32,7 +32,7 @@ export async function GET(request: Request) {
       athleteFacts(me, db),
     ]);
     if (read.error && !isMissingTable(read.error)) {
-      return NextResponse.json({ error: 'Failed to read', details: read.error.message }, { status: 500, headers });
+      return NextResponse.json({ error: 'Failed to read', code: 'read_failed', details: read.error.message }, { status: 500, headers });
     }
     const rows = (read.data || []) as EnablementRow[];
     const features = FEATURE_KEYS.map((key) => {
