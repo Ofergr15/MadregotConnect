@@ -22,6 +22,9 @@ Open owner questions from the unattended night runs. Each has the safe default t
 
 - **Should the src/ ratchet fail on a stale baseline, like #224's does for src/app/api?** Default shipped: no. It fails only when a file gains an `any`. #205 and #224 remove `any` in parallel, so a strict check would turn main red for whichever PR merged second. Once those merge, switching to strict is a one-line change.
 
+## Task 232 — error codes on the remaining routes
+
+- **Should `/api/auth/email-code` keep its own codes (`wrong-code`, `expired`, `bad-code`, `unknown-link`) or fold them into the catalogue (`session_invalid` / `bad_request` / `not_found`)?** Default shipped: its own codes, the same slugs its `error` already carried — the sign-in screen has to tell "wrong code, N left" from "expired", and two 401s with one catalogue code can't. The remaining ~1,935 inline literals stay on the ratchet; this PR converted the 16 iOS-called routes and 13 busy routes no open PR touches.
 ## Task 166 — One retry/backoff helper
 
 - **Should Garmin calls retry?** Default shipped: no (1 attempt). Garmin SSO locks accounts that log in too often and #230 already backs off a refused credential; a GET-only retry for activity downloads can be switched on in `RETRY_POLICY.garmin` later.

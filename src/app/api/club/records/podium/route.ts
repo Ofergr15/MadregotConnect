@@ -4,7 +4,9 @@ import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { getClubRecords } from '@/lib/prs/club-records-store';
 import { israelToday } from '@/lib/utils';
 import { filterRecordTable, type SexFilter } from '@/lib/records/board';
-import { readRoster, officialActivityIds } from '@/lib/records/server';
+import { readRoster, officialActivityIds, scopeRecordsSnapshot } from '@/lib/records/server';
+import { officialRecordTimesFor, withOfficialBuckets } from '@/lib/race-results/records';
+import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { podium } from '@/lib/records/podium';
 import { internalErrorBody } from '@/lib/api-error';
 
@@ -21,14 +23,20 @@ export async function GET(request: Request) {
     const { denied, caller } = await resolveVerifiedCaller(request);
     if (denied) return denied;
     const supabase = createServerClient();
-    const { snapshot } = await getClubRecords(supabase, { refresh: false, readOnly: !!caller.viewingAsBy });
+    const visRead = callerVisibility(supabase, caller);
+    visRead.catch(() => {});
+    const { snapshot: stored } = await getClubRecords(supabase, { refresh: false, readOnly: !!caller.viewingAsBy });
+    // A test-account caller (App Review) sees only its demo group's records.
+    const vis = await visRead;
+    // S4c (race_results_v2, default off): the podium reads the official time on a run that has one.
+    const snapshot = withOfficialBuckets(vis.scope ? scopeRecordsSnapshot(stored, vis.sees) : stored, await officialRecordTimesFor(supabase, caller.athleteId));
     const url = new URL(request.url);
     const sexQ = url.searchParams.get('sex');
     const sex: SexFilter = sexQ === 'm' || sexQ === 'f' ? sexQ : 'all';
     const age = url.searchParams.get('age') || 'all';
     const racesOnly = url.searchParams.get('races') === '1';
 
-    const [roster, official] = await Promise.all([readRoster(supabase, israelToday()), officialActivityIds(supabase)]);
+    const [roster, official] = await Promise.all([readRoster(supabase, israelToday(), { viewer: caller }), officialActivityIds(supabase)]);
     const facts = new Map(roster.map((p) => [p.id, p]));
     const isOfficial = (e: { activityId: string | null }) => !!e.activityId && official.has(e.activityId);
 

@@ -21,17 +21,17 @@ export async function GET(request: Request) {
   const auth = await requireSession(request);
   if (!auth.ok) return authError(auth);
   if (!auth.user.isSuperUser && !(await isStoryEditor(createServerClient(), auth.user.athleteId))) {
-    return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    return NextResponse.json({ error: 'Forbidden', code: 'forbidden' }, { status: 403 });
   }
 
   const date = new URL(request.url).searchParams.get('date') || '';
-  if (!isCalendarDate(date)) return NextResponse.json({ error: 'date must be YYYY-MM-DD' }, { status: 400 });
+  if (!isCalendarDate(date)) return NextResponse.json({ error: 'date must be YYYY-MM-DD', code: 'bad_request' }, { status: 400 });
 
   try {
     return NextResponse.json(await loadQualitySession(createServerClient(), date));
   } catch (err) {
     console.error('[quality-session] GET failed:', err);
-    return NextResponse.json({ error: 'Failed to load the session' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to load the session', code: 'internal' }, { status: 500 });
   }
 }
 
@@ -43,19 +43,19 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const auth = await requireSession(request);
   if (!auth.ok) return authError(auth);
-  if (!auth.user.athleteId) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  if (!auth.user.athleteId) return NextResponse.json({ error: 'Forbidden', code: 'forbidden' }, { status: 403 });
   if (!auth.user.isSuperUser && !(await isStoryEditor(createServerClient(), auth.user.athleteId))) {
-    return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    return NextResponse.json({ error: 'Forbidden', code: 'forbidden' }, { status: 403 });
   }
 
   const body = await request.json().catch(() => ({}));
   const date = typeof body?.date === 'string' ? body.date : '';
-  if (!isCalendarDate(date)) return NextResponse.json({ error: 'date must be YYYY-MM-DD' }, { status: 400 });
+  if (!isCalendarDate(date)) return NextResponse.json({ error: 'date must be YYYY-MM-DD', code: 'bad_request' }, { status: 400 });
   const at = typeof body?.at === 'string' && parseAt(body.at)?.date === date ? body.at : null;
 
   try {
     const push = await qualityPush(createServerClient(), date);
-    if (!push) return NextResponse.json({ error: 'Not a quality day' }, { status: 404 });
+    if (!push) return NextResponse.json({ error: 'Not a quality day', code: 'not_found' }, { status: 404 });
     await notifyAthlete({
       athleteId: auth.user.athleteId,
       kind: 'quality_session',
@@ -67,7 +67,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true });
   } catch (err) {
     console.error('[quality-session] POST failed:', err);
-    return NextResponse.json({ error: 'Failed to send' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to send', code: 'internal' }, { status: 500 });
   }
 }
 
@@ -78,11 +78,11 @@ export async function POST(request: Request) {
 export async function PUT(request: Request) {
   const auth = await requireSession(request);
   if (!auth.ok) return authError(auth);
-  if (!auth.user.isSuperUser) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  if (!auth.user.isSuperUser) return NextResponse.json({ error: 'Forbidden', code: 'forbidden' }, { status: 403 });
 
   const body = await request.json().catch(() => ({}));
   const date = typeof body?.date === 'string' ? body.date : '';
-  if (!isCalendarDate(date)) return NextResponse.json({ error: 'date must be YYYY-MM-DD' }, { status: 400 });
+  if (!isCalendarDate(date)) return NextResponse.json({ error: 'date must be YYYY-MM-DD', code: 'bad_request' }, { status: 400 });
   const special = body?.special === true;
 
   try {
@@ -98,6 +98,6 @@ export async function PUT(request: Request) {
     return NextResponse.json({ ok: true, special });
   } catch (err) {
     console.error('[quality-session] PUT failed:', err);
-    return NextResponse.json({ error: 'Failed to save' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to save', code: 'internal' }, { status: 500 });
   }
 }

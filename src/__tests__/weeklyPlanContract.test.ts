@@ -112,11 +112,13 @@ describe('GET /api/plans/week?weekStart=YYYY-MM-DD', () => {
     caller = { athleteId: ME, isStaff: false, isSuperUser: false };
     const res = await getWeek('weekStart=2026-11-1');
     expect(res.status).toBe(400);
-    expect(await res.json()).toEqual({ error: 'weekStart (YYYY-MM-DD) is required' });
+    expect(await res.json()).toEqual({ error: 'weekStart (YYYY-MM-DD) is required', code: 'bad_request' });
   });
   it('no plan → exact empty shape with hasPlan:false (never another week\'s plan)', async () => {
     tables.weekly_plans = [plan({ week_start_date: '2026-11-08' })];
-    expect(await (await getWeek()).json()).toEqual({
+    const empty = await (await getWeek()).json();
+    expectIosContract('plans.week.ring', empty);
+    expect(empty).toEqual({
       hasPlan: false, hasClubPlan: false, weekStart: WEEK, dailyDistances: [], sessions: [], typeDistribution: {}, weekTotalMin: 0, weekTotalMax: 0, trainingDays: 0,
     });
   });
@@ -127,6 +129,7 @@ describe('GET /api/plans/week?weekStart=YYYY-MM-DD', () => {
     expect(body).toMatchObject({ hasPlan: true, hasClubPlan: true, weekStart: WEEK, publishedAt: p.created_at, lane: null, ownPlan: false, weekTotalMax: 12, trainingDays: 1 });
     expect(body.dailyDistances.map((d: Row) => d.dayOfWeek)).toEqual([0, 1, 2, 3, 4, 5, 6]);
     expectIosContract('plans.week', body);
+    expectIosContract('plans.week.ring', body);
     expect(body.dailyDistances[2]).toMatchObject({ dayOfWeek: 2, max: 12 });
     expect(Object.keys(body).sort()).toEqual(['dailyDistances', 'hasClubPlan', 'hasPlan', 'lane', 'ownPlan', 'publishedAt', 'sessions', 'trainingDays', 'typeDistribution', 'weekRequiredMax', 'weekRequiredMin', 'weekStart', 'weekTotalMax', 'weekTotalMin']);
   });
@@ -215,6 +218,6 @@ describe('GET /api/plans (raw rows) is staff-only', () => {
   it('a runner → 403', async () => {
     const res = await plans.GET(new NextRequest(`http://x/api/plans?coach_id=${COACH_ID}`));
     expect(res.status).toBe(403);
-    expect(await res.json()).toEqual({ error: 'Staff access required' });
+    expect(await res.json()).toEqual({ error: 'Staff access required', code: 'forbidden' });
   });
 });

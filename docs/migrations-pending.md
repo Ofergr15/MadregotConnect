@@ -17,3 +17,9 @@ independent of each other; the numbers are not the paste order (365 was reserved
 later), so follow the table, not the file names.
 
 Already on main and needed by the board: `320_race_live_start_at.sql` (gun time, added by #262; whether it is pasted on prod is not checked here).
+
+## S4 — race results v2 (flag `race_results_v2`, default off)
+
+| # | File | From PR | Adds | Notes |
+|---|------|---------|------|-------|
+| 404 | `supabase/migrations/404_race_result_links.sql` | S4 race results | `race_result_links` (staff attach / no-run / hide per runner per race), `race_live_config.race_time_zone` | **Needs the owner's OK; not applied.** Before it: results derive automatically (`linksReady: false`), `PUT …/watch-link` answers 503 `unavailable`, the zone is inferred (Valencia → Europe/Madrid, else Israel). |

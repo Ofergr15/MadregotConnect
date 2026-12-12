@@ -9,6 +9,7 @@ import { addDaysToDateStr, planWeekStartOf, resolveGroup } from '@/lib/utils';
 import { extractWorkouts } from '@/lib/plans/workout-parsing';
 import { PLAN_STATUSES } from '@/lib/plans/plan-status';
 import { fetchAllRows } from '@/lib/supabase/paginate';
+import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { autoMarks, buildRows, parseTimeOfDay, type AttendanceRow, type StoredMark } from './attendance';
 
 type Db = SupabaseClient;
@@ -37,7 +38,9 @@ export async function packMembers(db: Db, packId: string): Promise<PackMember[]>
 export async function packLeaderIds(db: Db, packId: string, opts: { strict?: boolean } = {}): Promise<string[]> {
   const { data, error } = await db.from('pack_leaders').select('athlete_id').eq('pack_id', packId);
   if (error) {
-    if (opts.strict) throw new Error(`pack_leaders read failed: ${error.message}`);
+    // No pack_leaders table (migration 215 not pasted) = no leaders, a complete answer. Anything
+    // else under strict is unknown, and a membership diff must not read it as "nobody".
+    if (opts.strict && !isSchemaMissing(error)) throw new Error(`pack_leaders read failed: ${error.message}`);
     return [];
   }
   return ((data || []) as Array<{ athlete_id: string }>).map((r) => r.athlete_id);

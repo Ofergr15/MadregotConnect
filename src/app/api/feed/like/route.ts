@@ -26,11 +26,11 @@ export async function POST(request: Request) {
     if (!parsed.ok) return parsed.response;
     const { itemId } = parsed.data;
     if (!itemId || typeof itemId !== 'string') {
-      return NextResponse.json({ error: 'itemId required' }, { status: 400 });
+      return NextResponse.json({ error: 'itemId required', code: 'bad_request' }, { status: 400 });
     }
 
     const meta = await loadFeedItemMeta(itemId);
-    if (!meta) return NextResponse.json({ error: 'Feed item not found' }, { status: 404 });
+    if (!meta) return NextResponse.json({ error: 'Feed item not found', code: 'not_found' }, { status: 404 });
 
     const supabase = createServerClient();
     const athleteId = auth.user.athleteId;
@@ -93,6 +93,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ liked, likeCount: counts?.likes ?? 0, likePreview });
   } catch (err: unknown) {
     console.error('Feed like error:', err);
-    return NextResponse.json({ error: 'Failed' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed', code: 'internal' }, { status: 500 });
   }
 }

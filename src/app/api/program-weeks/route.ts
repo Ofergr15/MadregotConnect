@@ -32,7 +32,8 @@ export async function GET() {
       })),
     );
   } catch (err) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Failed' }, { status: 500 });
+    console.error('Program weeks read error:', err);
+    return NextResponse.json({ error: 'Failed', code: 'internal' }, { status: 500 });
   }
 }
 
@@ -46,7 +47,7 @@ export async function POST(request: NextRequest) {
   const auth = await requireSession(request);
   if (!auth.ok) return authError(auth);
   if (!auth.user.isStaff) {
-    return NextResponse.json({ error: 'Staff access required' }, { status: 403 });
+    return NextResponse.json({ error: 'Staff access required', code: 'forbidden' }, { status: 403 });
   }
 
   const supabase = createServerClient();
@@ -72,7 +73,7 @@ export async function POST(request: NextRequest) {
   // month, so the PDFs were filed — and the week upserted — under the wrong week.
   const picked = new Date(rawStartDate + 'T00:00:00');
   if (!isCalendarDate(rawStartDate) || isNaN(picked.getTime())) {
-    return NextResponse.json({ error: 'Invalid week_start_date' }, { status: 400 });
+    return NextResponse.json({ error: 'Invalid week_start_date', code: 'bad_request' }, { status: 400 });
   }
   const sunday = new Date(picked);
   sunday.setDate(picked.getDate() - picked.getDay()); // getDay(): 0 = Sunday
@@ -139,7 +140,8 @@ export async function POST(request: NextRequest) {
     .single();
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    console.error('Program weeks save error:', error);
+    return NextResponse.json({ error: 'Failed to save program week', code: 'internal' }, { status: 500 });
   }
   invalidateShared(SHARED_TAGS.programWeeks);
 

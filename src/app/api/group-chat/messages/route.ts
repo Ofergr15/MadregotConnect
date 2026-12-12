@@ -14,6 +14,7 @@ import {
 } from '@/lib/group-chat/logic';
 import { internalErrorBody } from '@/lib/api-error';
 import { mutedAmong } from '@/lib/group-chat/mutes';
+import { groupChatKindOn, groupChatPushCategory } from '@/lib/group-chat/notif-kind';
 
 export const dynamic = 'force-dynamic';
 
@@ -36,10 +37,10 @@ const ChatBody = z.looseObject({
 async function gate(caller: VerifiedCaller, groupId: string) {
   if (!groupId) return { error: NextResponse.json({ error: 'groupId required' }, { status: 400 }) };
   const db = createServerClient();
-  const members = await groupChatMembers(db, groupId);
-  if (!members) return { error: NextResponse.json({ error: 'not found' }, { status: 404 }) };
-  if (!mayEnter(caller, members)) return { error: NextResponse.json({ error: 'forbidden' }, { status: 403 }) };
-  return { db, members };
+  const roster = await groupChatMembers(db, groupId);
+  if (!roster) return { error: NextResponse.json({ error: 'not found' }, { status: 404 }) };
+  if (!mayEnter(caller, roster.ids)) return { error: NextResponse.json({ error: 'forbidden' }, { status: 403 }) };
+  return { db, roster, members: roster.ids };
 }
 
 /** The message, only if it belongs to this group's channel (an id from another chat is a 404 here). */
@@ -68,10 +69,10 @@ export async function POST(request: Request) {
     if (!text) return NextResponse.json({ error: 'text empty or too long' }, { status: 400 });
     const g = await gate(caller, groupId);
     if (g.error) return g.error;
-    const { db, members } = g;
+    const { db, roster, members } = g;
 
     const stream = getStreamServerClient();
-    const { channel } = await ensureGroupChannel(stream, db, groupId, members, caller.athleteId);
+    const { channel } = await ensureGroupChannel(stream, db, groupId, roster, caller.athleteId);
     const id = cleanClientId(body?.id);
     const quoted = cleanClientId(body?.quotedMessageId);
     // The server client bypasses Stream's permissions, so a quote from another channel (a private
@@ -94,10 +95,14 @@ export async function POST(request: Request) {
       throw err;
     }
 
-    const [{ data: author }, { data: group }] = await Promise.all([
+    const [{ data: author }, { data: group }, ownChannel] = await Promise.all([
       db.from('athletes').select('name').eq('id', caller.athleteId).maybeSingle(),
       db.from('groups').select('name').eq('id', groupId).maybeSingle(),
+      // S2 (group_chat_notif_kind, default off): on = the chat's own `group_chat` switch governs
+      // these pushes; off (or a failed read) = `teammates`, as always.
+      groupChatKindOn(db),
     ]);
+    const category = groupChatPushCategory(ownChannel);
     // b27: members who muted this chat get no push (fails open: a broken read pushes everyone).
     // @mentions: a mentioned member of THIS group gets the mention push instead of the plain one; a mute still wins.
     // Task 156: a tagged member who blocked the author gets neither push (fails open like the mute read).
@@ -122,7 +127,7 @@ export async function POST(request: Request) {
           copy: (locale) => copyOf(locale, { name: author?.name ?? null, group: group?.name || '', text: shown }),
           url: groupChatUrl(groupId),
           tag,
-          category: 'teammates',
+          category,
         });
       } catch (e) {
         // The message is in the chat already; a failed push must not fail the send.

@@ -83,3 +83,20 @@ export function errorCodeOf(status: number, body: unknown): ErrorCode | (string 
   const code = (body as { code?: unknown } | null)?.code;
   return typeof code === 'string' && CODE_SLUG.test(code) ? code : errorCodeForStatus(status);
 }
+
+/**
+ * The code of a failed fetch, read from the response itself. The body may be missing,
+ * not JSON, or carry a code that is not a slug (a leaked Postgres code like `PGRST205`) —
+ * in every one of those cases the status decides, so a client never ends up without a
+ * stable code to switch on. Reads a clone, so the caller can still read the body.
+ */
+export async function errorCodeOfResponse(res: Pick<Response, 'status'> & { clone?: () => { json(): Promise<unknown> }; json?: () => Promise<unknown> }): Promise<ErrorCode | (string & {})> {
+  let body: unknown = null;
+  try {
+    const reader = typeof res.clone === 'function' ? res.clone() : res;
+    body = typeof reader.json === 'function' ? await reader.json() : null;
+  } catch {
+    body = null;
+  }
+  return errorCodeOf(res.status, body);
+}

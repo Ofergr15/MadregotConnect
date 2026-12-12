@@ -9,7 +9,8 @@ Every call needs `Authorization: Bearer <supabase jwt>`.
 - `cursor`: send `nextCursor` back verbatim (URL-encode it). It is `"<occurredAt>,<id>"` and you should treat it
   as opaque. `nextCursor: null` means you are on the last page. A page can come back **shorter than `limit`, or
   even empty, while `nextCursor` is still set**, because unapproved runners are filtered out after the page is
-  cut. Keep paging. A short page does not mean you reached the end.
+  cut. Keep paging. A short page does not mean you reached the end. A page the filters emptied entirely is re-read
+  on the server from its end, up to 2 extra reads (T106), so an empty page with a cursor is now rare, not impossible.
 - The cursor is stable: keyset on `(occurredAt DESC, id DESC)`, so new items arriving while you scroll never repeat
   or skip a row (`feedStableCursor.test.ts`). UTC times come back as `…Z`, microseconds kept. Still dedupe by `id`
   when appending a page (`appendFeedPage` on the web): a refreshed first page swapped in under an older cursor can
@@ -17,7 +18,7 @@ Every call needs `Authorization: Bearer <supabase jwt>`.
 - Optional filters: `types=announcement,post` (unknown values are ignored), `squad=<groupId|academy|favorites|mine>`,
   `athlete=<uuid>` (a bad uuid gets 400 `{ error: "Invalid athlete" }`).
 - Errors: 401/403 `{ error }` come from the session gate (403 means pending, inactive or no membership).
-  An unparseable cursor gets 400 `{ error: "Invalid cursor" }`. Anything else is 500 `{ error: "Failed to load feed" }` (never DB text).
+  An unparseable cursor gets 400 `{ error: "Invalid cursor" }`. Anything else is 500 `{ error: "Failed to load feed", code: "internal" }` (fixed; never DB text).
 
 `FeedItem` = `{ id, type: "activity"|"post"|"achievement"|"announcement"|"new_plan", author: { athleteId|null, name,
 avatarUrl|null, groupName|null }, body|null, media: [{ path, url, w|null, h|null }], payload|null, occurredAt,
@@ -37,7 +38,17 @@ planVerdict|null, qualityName|null }`.
   nulls `averagePace`, `paceBands`, `lapBands`, `stepBands` and `planVerdict`. Hiding heart rate nulls
   `averageHr`/`maxHr` and removes `hr` from the bands. Show a null as "—". Never work it out from other fields.
 - `lapBands[].hr` is a lap's average heart rate and is visible to teammates unless the athlete hid heart rate.
-- `planVerdict` only appears on the viewer's own runs, or for staff. Treat it as optional.
+- `planVerdict` only appears on the viewer's own runs, or for staff. Treat it as optional. When present it is
+  `{ activityId, status, score|null, direction, workoutName|null, plannedKm|null, plannedType|null,
+  mainBlock|null, partsNotReps?, matchedLane?, laneSource? }`. `plannedKm` (km, one decimal) and `plannedType` (`long_run` | `intervals` | `tempo` |
+  `fartlek` | `progressive` | `easy` | `rest`, as `classifyWorkout` names it) describe the workout the run was graded
+  against, so the card can cap a short run's ring even when the run isn't in the week the app has saved.
+- `planVerdict.mainBlock` is `{ plannedKm: number|null, ranKm: number|null } | null`: the session's main block, the
+  same stretch the run detail's `paceScope` names (warm-up and cool-down never count). `plannedKm` is the whole
+  block in km, every repeat included, one decimal; null when the block was written in time or is unknown. `ranKm`
+  is how much of it was run, one decimal; null when unknown. A 2 km warm-up + 10 km tempo reads `{ 10, 10 }`, not
+  12; stopping 6 km into the tempo reads `ranKm: 6`. `mainBlock` is null when there is no main block (a one-step
+  plan such as an easy run, where the block would be the whole run, or nothing could be located).
 - This response never contains the raw `laps`, the `splits` or the full GPS track. For those, see `run-details.md`.
 
 ## `POST /api/feed/like { itemId }`

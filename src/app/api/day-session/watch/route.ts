@@ -21,38 +21,38 @@ export const maxDuration = 300;
 export async function GET(request: Request) {
   const auth = await requireSession(request);
   if (!auth.ok) return authError(auth);
-  if (!mayEditDaySession(auth.user)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  if (!mayEditDaySession(auth.user)) return NextResponse.json({ error: 'Forbidden', code: 'forbidden' }, { status: 403 });
   const date = new URL(request.url).searchParams.get('date') || '';
-  if (!isCalendarDate(date)) return NextResponse.json({ error: 'date must be YYYY-MM-DD' }, { status: 400 });
+  if (!isCalendarDate(date)) return NextResponse.json({ error: 'date must be YYYY-MM-DD', code: 'bad_request' }, { status: 400 });
   try {
     return NextResponse.json(await watchStatus(date));
   } catch (err) {
     console.error('[day-session/watch] GET failed:', err);
-    return NextResponse.json({ error: 'Failed to read' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to read', code: 'internal' }, { status: 500 });
   }
 }
 
 export async function POST(request: Request) {
   const auth = await requireSession(request);
   if (!auth.ok) return authError(auth);
-  if (!mayEditDaySession(auth.user)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-  if (auth.user.viewingAsBy) return NextResponse.json({ error: 'Not while viewing as somebody' }, { status: 403 });
+  if (!mayEditDaySession(auth.user)) return NextResponse.json({ error: 'Forbidden', code: 'forbidden' }, { status: 403 });
+  if (auth.user.viewingAsBy) return NextResponse.json({ error: 'Not while viewing as somebody', code: 'forbidden' }, { status: 403 });
   const body = (await request.json().catch(() => null)) as { date?: unknown; athleteIds?: unknown } | null;
   const date = typeof body?.date === 'string' ? body.date : '';
-  if (!isCalendarDate(date)) return NextResponse.json({ error: 'date must be YYYY-MM-DD' }, { status: 400 });
+  if (!isCalendarDate(date)) return NextResponse.json({ error: 'date must be YYYY-MM-DD', code: 'bad_request' }, { status: 400 });
   const ids = Array.isArray(body?.athleteIds)
     ? [...new Set(body.athleteIds.filter((x): x is string => typeof x === 'string' && x.length <= 64))].slice(0, 300)
     : [];
-  if (!ids.length) return NextResponse.json({ error: 'nobody picked' }, { status: 400 });
+  if (!ids.length) return NextResponse.json({ error: 'nobody picked', code: 'bad_request' }, { status: 400 });
   try {
     const { setup, session } = await readDaySession(date);
-    if (!setup) return NextResponse.json({ error: 'not_set_up' }, { status: 503 });
-    if (!session || !session.steps.length) return NextResponse.json({ error: 'no session for that date' }, { status: 404 });
+    if (!setup) return NextResponse.json({ error: 'not_set_up', code: 'migration_pending' }, { status: 503 });
+    if (!session || !session.steps.length) return NextResponse.json({ error: 'no session for that date', code: 'not_found' }, { status: 404 });
     const { queued, skipped, work } = await startDaySessionSend(session, ids, auth.user.athleteId);
     after(work.catch((err) => console.error('[day-session/watch] delivery failed:', err)));
     return NextResponse.json({ queued, skipped });
   } catch (err) {
     console.error('[day-session/watch] failed:', err);
-    return NextResponse.json({ error: 'Failed to send' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to send', code: 'internal' }, { status: 500 });
   }
 }

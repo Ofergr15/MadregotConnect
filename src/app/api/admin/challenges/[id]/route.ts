@@ -16,7 +16,7 @@ type Scope = (typeof SCOPES)[number];
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireSession(request);
   if (!auth.ok) return authError(auth);
-  if (!auth.user.isStaff) return NextResponse.json({ error: 'Staff access required' }, { status: 403 });
+  if (!auth.user.isStaff) return NextResponse.json({ error: 'Staff access required', code: 'forbidden' }, { status: 403 });
 
   try {
     const { id } = await params;
@@ -37,31 +37,31 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     if (active !== undefined) updates.active = !!active;
     if (metric !== undefined) {
       if (!METRICS.includes(metric as Metric)) {
-        return NextResponse.json({ error: `metric must be one of ${METRICS.join(', ')}` }, { status: 400 });
+        return NextResponse.json({ error: `metric must be one of ${METRICS.join(', ')}`, code: 'bad_request' }, { status: 400 });
       }
       updates.metric = metric;
     }
     if (targetValue !== undefined) {
       const target = Number(targetValue);
       if (!Number.isFinite(target) || target <= 0) {
-        return NextResponse.json({ error: 'targetValue must be a positive number' }, { status: 400 });
+        return NextResponse.json({ error: 'targetValue must be a positive number', code: 'bad_request' }, { status: 400 });
       }
       updates.target_value = target;
     }
     if (scope !== undefined) {
       if (!SCOPES.includes(scope as Scope)) {
-        return NextResponse.json({ error: `scope must be one of ${SCOPES.join(', ')}` }, { status: 400 });
+        return NextResponse.json({ error: `scope must be one of ${SCOPES.join(', ')}`, code: 'bad_request' }, { status: 400 });
       }
       updates.scope = scope;
     }
     if (startDate !== undefined) updates.start_date = startDate;
     if (endDate !== undefined) updates.end_date = endDate;
     if (updates.start_date && updates.end_date && (updates.end_date as string) < (updates.start_date as string)) {
-      return NextResponse.json({ error: 'endDate must not be before startDate' }, { status: 400 });
+      return NextResponse.json({ error: 'endDate must not be before startDate', code: 'bad_request' }, { status: 400 });
     }
 
     if (Object.keys(updates).length === 0 && Object.keys(badgeUpdates).length === 0) {
-      return NextResponse.json({ error: 'No fields to update' }, { status: 400 });
+      return NextResponse.json({ error: 'No fields to update', code: 'bad_request' }, { status: 400 });
     }
 
     const supabase = createServerClient();
@@ -76,7 +76,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     return NextResponse.json({ challenge });
   } catch (error) {
     console.error('Failed to update challenge:', error);
-    return NextResponse.json({ error: 'Failed to update challenge' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to update challenge', code: 'internal' }, { status: 500 });
   }
 }
 
@@ -88,7 +88,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireSession(request);
   if (!auth.ok) return authError(auth);
-  if (!auth.user.isStaff) return NextResponse.json({ error: 'Staff access required' }, { status: 403 });
+  if (!auth.user.isStaff) return NextResponse.json({ error: 'Staff access required', code: 'forbidden' }, { status: 403 });
 
   try {
     const { id } = await params;
@@ -100,7 +100,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
       .eq('id', id)
       .maybeSingle();
     if (fetchError) throw fetchError;
-    if (!challenge) return NextResponse.json({ error: 'Challenge not found' }, { status: 404 });
+    if (!challenge) return NextResponse.json({ error: 'Challenge not found', code: 'not_found' }, { status: 404 });
 
     const { count, error: countError } = await supabase
       .from('athlete_badges')
@@ -122,6 +122,6 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
     return NextResponse.json({ success: true });
   } catch (error) {
     console.error('Failed to delete challenge:', error);
-    return NextResponse.json({ error: 'Failed to delete challenge' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to delete challenge', code: 'internal' }, { status: 500 });
   }
 }

@@ -141,6 +141,7 @@ Who may call each route, and why the public ones are safe, is in `docs/route-aut
 | `/api/admin/club-numbers` | GET | resolveVerifiedCaller | dyn 60s |  |
 | `/api/admin/club-stories` | DELETE,POST | requireContentStaff | dyn |  |
 | `/api/admin/club-updates` | GET,PUT |  | dyn | GET /api/admin/club-updates — the switch, the writers, and the members to pick from. |
+| `/api/admin/club-week/cleanup` | POST | requireStaffCaller | dyn 300s | Take the club week off the watches of runners NOT in pace group 1–3; admin-only, `dryRun` required. |
 | `/api/admin/content/drafts` | GET,POST |  | dyn | "מחכה לאישורך" — what level-2 publishers sent (lib/access/drafts). |
 | `/api/admin/content/post` | GET |  | dyn |  |
 | `/api/admin/content` | GET |  | dyn cached | The notifications a person composed or scheduled, not the automatic checks. |
@@ -328,6 +329,7 @@ Who may call each route, and why the public ones are safe, is in `docs/route-aut
 | `/api/coach/lists` | GET,POST | requireStaff, requireStaffCaller | dyn |  |
 | `/api/coach/message` | POST | requireStaffCaller | dyn |  |
 | `/api/coach/pulse` | GET | requireStaff | dyn | The columns the PR + standout-week comparison needs. |
+| `/api/coach/quiet` | GET | requireStaff | dyn | ?days=3: active members with no activity for N+ days (Israel date), or never; injured/paused excluded. |
 | `/api/coach/roster` | GET | requireStaff | dyn 60s |  |
 | `/api/coach/volume` | GET | requireStaff | dyn |  |
 

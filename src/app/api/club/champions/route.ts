@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
+import { internalErrorBody } from '@/lib/api-error';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
-import { testAccountIds, hiddenTestAccountsFor } from '@/lib/athletes/test-accounts';
+import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { israelToday } from '@/lib/utils';
 import { readResults, readSuggestions } from '@/lib/champions/server';
 import { leaderboardOptOutIds } from '@/lib/records/opt-out';
@@ -17,25 +18,32 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: Request) {
   const { denied, caller } = await resolveVerifiedCaller(request);
   if (denied) return denied;
-  const db = createServerClient();
-  const { ready, rows: allRows } = await readResults(db);
-  // Test accounts (migration 201) stay off the boards for other members; staff keep them.
-  const hiddenTest = hiddenTestAccountsFor(await testAccountIds(db), caller);
-  // Opted out of the boards (migration 195): off the champions too, except to themselves (task 213).
-  const optedOut = await leaderboardOptOutIds(db, [...new Set(allRows.map((r) => r.athleteId))]);
-  const rows = allRows.filter((r) => !hiddenTest.has(r.athleteId) && (!optedOut.has(r.athleteId) || r.athleteId === caller.athleteId));
-  const today = israelToday();
-  const boards: Record<string, ReturnType<typeof board>> = {};
-  for (const distance of CHAMP_DISTANCES)
-    for (const sex of ['men', 'women', 'all'] as ChampSex[])
-      for (const scope of ['year', 'all'] as ChampScope[])
-        boards[`${distance}:${sex}:${scope}`] = board(rows, { distance, sex, scope, today, viewerId: caller.athleteId });
-  const canManage = caller.isStaff || caller.isSuperUser;
-  // Staff see how many race-day runs wait for them — every result goes through approval.
-  let pending = 0;
-  if (canManage && ready) {
-    const { data: used } = await db.from('race_results').select('activity_id').not('activity_id', 'is', null);
-    pending = (await readSuggestions(db, new Set(((used || []) as { activity_id: string }[]).map((r) => r.activity_id))).catch(() => [])).length;
+  try {
+    const db = createServerClient();
+    const { ready, rows: allRows } = await readResults(db);
+    // Test accounts (migration 201) stay off the boards for other members; staff keep them.
+    const hiddenTest = (await callerVisibility(db, caller)).hidden;
+    // Opted out of the boards (migration 195): off the champions too, except to themselves (task 213).
+    const optedOut = await leaderboardOptOutIds(db, [...new Set(allRows.map((r) => r.athleteId))]);
+    const rows = allRows.filter((r) => !hiddenTest.has(r.athleteId) && (!optedOut.has(r.athleteId) || r.athleteId === caller.athleteId));
+    const today = israelToday();
+    const boards: Record<string, ReturnType<typeof board>> = {};
+    for (const distance of CHAMP_DISTANCES)
+      for (const sex of ['men', 'women', 'all'] as ChampSex[])
+        for (const scope of ['year', 'all'] as ChampScope[])
+          boards[`${distance}:${sex}:${scope}`] = board(rows, { distance, sex, scope, today, viewerId: caller.athleteId });
+    const canManage = caller.isStaff || caller.isSuperUser;
+    // Staff see how many race-day runs wait for them — every result goes through approval.
+    let pending = 0;
+    if (canManage && ready) {
+      const { data: used } = await db.from('race_results').select('activity_id').not('activity_id', 'is', null);
+      pending = (await readSuggestions(db, new Set(((used || []) as { activity_id: string }[]).map((r) => r.activity_id))).catch(() => [])).length;
+    }
+    return NextResponse.json({ ready, today, boards, canManage, pending });
+  } catch (err: unknown) {
+    // readResults rethrows a PostgrestError; it went out as Next's bare 500. The log gets
+    // the real error, the caller a fixed body with a code — never Supabase's text (T111).
+    console.error('GET /api/club/champions error:', err);
+    return NextResponse.json(internalErrorBody('Failed to load champions'), { status: 500 });
   }
-  return NextResponse.json({ ready, today, boards, canManage, pending });
 }

@@ -184,6 +184,59 @@ describe('GET /api/feed — item shape', () => {
     expect(verdictViewers).toEqual([{ athleteId: MATE, isStaff: false }]);
     expect(items[0].activity.planVerdict).toEqual({ score: 92 });
   });
+
+  it('planVerdict carries plannedKm + plannedType, and the body fits the iOS contract (Q30 native short-run cap)', async () => {
+    session = member({ athleteId: MATE });
+    const verdict = {
+      activityId: 'act-1', status: 'graded', score: 64, direction: 'too_slow', workoutName: 'ריצה ארוכה',
+      plannedKm: 22, plannedType: 'long_run', mainBlock: { plannedKm: 20, ranKm: 20 },
+    };
+    verdicts = new Map([['act-1', verdict]]);
+    feedRows = [ROW()];
+    const body = await (await get()).json();
+    expect(body.items[0].activity.planVerdict).toEqual(verdict);
+    expectIosContract('feed', body);
+    // Null is a valid answer for both (a timed session, an unclassifiable one).
+    verdicts = new Map([['act-1', { ...verdict, plannedKm: null, plannedType: null }]]);
+    expectIosContract('feed', await (await get()).json());
+  });
+
+  it('planVerdict.mainBlock: full, null, and nulls inside all fit the iOS contract and pass through as built', async () => {
+    session = member({ athleteId: MATE });
+    const base = {
+      activityId: 'act-1', status: 'graded', score: 88, direction: 'on_target', workoutName: 'חימום + 10 ק״מ טמפו',
+      plannedKm: 12, plannedType: 'tempo',
+    };
+    for (const mainBlock of [
+      { plannedKm: 10, ranKm: 10 },
+      null,
+      { plannedKm: null, ranKm: 6.4 },
+      { plannedKm: 10, ranKm: null },
+      { plannedKm: null, ranKm: null },
+    ]) {
+      verdicts = new Map([['act-1', { ...base, mainBlock }]]);
+      feedRows = [ROW()];
+      const body = await (await get()).json();
+      expect(body.items[0].activity.planVerdict.mainBlock).toEqual(mainBlock);
+      expectIosContract('feed', body);
+    }
+  });
+
+  it('the iOS contract rejects a planVerdict without plannedKm/plannedType/mainBlock, an unknown type, or a malformed mainBlock', async () => {
+    const { validate } = await import('@/lib/contracts/json-schema');
+    const { IOS_CONTRACT } = await import('./helpers/ios-contract');
+    const schema = IOS_CONTRACT.$defs.FeedActivity.properties!.planVerdict;
+    const ok = { activityId: 'a', status: 'graded', score: 90, direction: 'on_target', workoutName: null, plannedKm: 10, plannedType: 'easy', mainBlock: null };
+    expect(validate(schema, ok, IOS_CONTRACT.$defs)).toEqual([]);
+    const { mainBlock: _mb, ...noMainBlock } = ok;
+    expect(validate(schema, noMainBlock, IOS_CONTRACT.$defs)).not.toEqual([]);
+    expect(validate(schema, { ...ok, mainBlock: { plannedKm: 10 } }, IOS_CONTRACT.$defs)).not.toEqual([]);
+    expect(validate(schema, { ...ok, mainBlock: { plannedKm: '10', ranKm: 10 } }, IOS_CONTRACT.$defs)).not.toEqual([]);
+    expect(validate(schema, null, IOS_CONTRACT.$defs)).toEqual([]);
+    const { plannedKm: _km, ...noKm } = ok;
+    expect(validate(schema, noKm, IOS_CONTRACT.$defs)).not.toEqual([]);
+    expect(validate(schema, { ...ok, plannedType: 'jog' }, IOS_CONTRACT.$defs)).not.toEqual([]);
+  });
 });
 
 describe('GET /api/feed — hidden fields', () => {
@@ -249,7 +302,7 @@ describe('GET /api/feed — paging', () => {
     session = member();
     const res = await get('?cursor=yesterday,abc');
     expect(res.status).toBe(400);
-    expect(await res.json()).toEqual({ error: 'Invalid cursor' });
+    expect(await res.json()).toEqual({ error: 'Invalid cursor', code: 'bad_request' });
   });
   it('a page can come back SHORT (pending authors dropped after the slice) while nextCursor is still set', async () => {
     session = member();
@@ -259,12 +312,12 @@ describe('GET /api/feed — paging', () => {
     expect(body.items).toEqual([]);
     expect(body.nextCursor).toBe(`${(feedRows[1] as { occurred_at: string }).occurred_at},${(feedRows[1] as { id: string }).id}`);
   });
-  it('a DB error → 500 { error }', async () => {
+  it('a DB error → 500 { error, code } — the fixed body, never the DB text (T106)', async () => {
     session = member();
     answer = (q) => (q.table === 'feed_items' ? { data: null, error: { message: 'boom' } } : feedDb(q));
     const res = await get();
     expect(res.status).toBe(500);
-    expect(Object.keys(await res.json())).toEqual(['error']);
+    expect(await res.json()).toEqual({ error: 'Failed to load feed', code: 'internal' });
   });
 });
 
@@ -296,11 +349,11 @@ describe('POST /api/feed/like', () => {
     session = member();
     const bad = await post({});
     expect(bad.status).toBe(400);
-    expect(await bad.json()).toEqual({ error: 'itemId required' });
+    expect(await bad.json()).toEqual({ error: 'itemId required', code: 'bad_request' });
     answer = () => ({ data: null, error: null });
     const missing = await post({ itemId: 'nope' });
     expect(missing.status).toBe(404);
-    expect(await missing.json()).toEqual({ error: 'Feed item not found' });
+    expect(await missing.json()).toEqual({ error: 'Feed item not found', code: 'not_found' });
   });
   it('not yet liked → inserts, { liked: true, likeCount, likePreview } and notifies the author once', async () => {
     session = member();
