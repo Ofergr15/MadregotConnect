@@ -47,7 +47,7 @@ export async function POST(req: NextRequest) {
     // Read succeeded mechanically but found no workouts — not a server fault,
     // and the one failure the coach can actually act on.
     if (error instanceof ParseTimeoutError) {
-      return NextResponse.json({ error: error.message, code: error.code }, { status: 504 });
+      return NextResponse.json({ error: 'Internal error', code: error.code }, { status: 504 });
     }
 
     if (error instanceof EmptyParseError) {

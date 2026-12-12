@@ -100,7 +100,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `race_live_phone` | שיתוף מיקום מהטלפון במרוץ | off |  | `app/api/race-live/[eventId]/position/route.ts` | — | `lib/dev-seed/review-demo.ts` | — | server-gated |
 | `history` | היסטוריית אימונים | off |  | — | — | `app/(app)/dashboard/coach-tools/page.tsx`, `app/(app)/dashboard/history/page.tsx` +5 | `ios/Madregot/Core/DataSources/DataSourcesService.swift`, `ios/Madregot/Features/Records/RecordsModel.swift` +3 | native (branch) |
 | `native_coach` | מסכי מאמן באפליקציה | off |  | — | — | — | — | catalog-only |
-| `events` | אירועים | off |  | — | — | `app/(app)/dashboard/content/page.tsx`, `app/(app)/dashboard/search/page.tsx` +35 | `ios/Madregot/Features/Events/EventsClient.swift`, `ios/Madregot/Features/Settings/SettingsProfileModel.swift` +2 | native (branch) |
+| `events` | אירועים | off |  | — | — | `app/(app)/dashboard/content/page.tsx`, `app/(app)/dashboard/search/page.tsx` +36 | `ios/Madregot/Features/Events/EventsClient.swift`, `ios/Madregot/Features/Settings/SettingsProfileModel.swift` +2 | native (branch) |
 | `run_together` | ריצות משותפות | off |  | — | — | `lib/dev-seed/review-demo.ts` | — | catalog-only |
 | `program_files` | רשימת קבצי התוכנית | off |  | — | — | — | — | catalog-only |
 | `academy_register` | הרשמה לאקדמיה מהאפליקציה | off | yes | — | — | — | — | catalog-only |
