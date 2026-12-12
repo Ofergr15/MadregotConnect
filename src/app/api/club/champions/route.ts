@@ -4,9 +4,9 @@ import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { israelToday } from '@/lib/utils';
-import { isExternalRunnerId, readResults, readSuggestions } from '@/lib/champions/server';
+import { readResults, readSuggestions } from '@/lib/champions/server';
 import { leaderboardOptOutIds } from '@/lib/records/opt-out';
-import { CHAMP_DISTANCES, board, type ChampScope, type ChampSex } from '@/lib/champions/table';
+import { CHAMP_DISTANCES, board, isExternalRunnerId, type ChampScope, type ChampSex } from '@/lib/champions/table';
 
 export const dynamic = 'force-dynamic';
 

@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { COACH_ID } from '@/lib/constants';
-import { distanceOf, packNumber, relevantSuggestions, type ChampDistance, type ResultRow } from './table';
+import { distanceOf, externalRunnerId, packNumber, relevantSuggestions, type ChampDistance, type ResultRow } from './table';
 import { activityLocalDateStr, addDaysToDateStr, israelToday } from '@/lib/utils';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
@@ -26,9 +26,7 @@ async function people(db: Db, ids: string[]): Promise<Map<string, Person & { pac
   return out;
 }
 
-/** A stable id for a runner who isn't in the app, so their results group as one person. Never a uuid. */
-export const externalRunnerId = (name: string) => `ext:${name.trim().toLowerCase().replace(/\s+/g, ' ')}`;
-export const isExternalRunnerId = (id: string) => id.startsWith('ext:');
+export { externalRunnerId, isExternalRunnerId } from './table';
 
 /** Every approved result, with the person. `ready:false` before 163 is pasted. */
 export async function readResults(db: Db): Promise<{ ready: boolean; rows: ResultRow[] }> {
