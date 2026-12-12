@@ -24,9 +24,9 @@ import { IOS_CONTRACT, expectIosContract } from './helpers/ios-contract';
 const BASELINE: ContractFile = JSON.parse(readFileSync(join(process.cwd(), 'docs/contracts/ios-routes.baseline.json'), 'utf8'));
 
 describe('iOS contract file', () => {
-  it('covers exactly 77 routes', () => {
-    // main (34) + 16 PWA-gap routes (n0112-pwa-gaps) + device.revoke (d0112) + 2 n0112 App Review routes (account.delete, config.get; softAppVersion added by #468) + client-diagnostics.post (#470) + 7 from #464 (admin.finance, admin.overview, activities.analysis.linked, activities.details.rep-target, onboarding, groups.leaderboard, onboarding.mark) + 15 round-16 inbox / מחכה לך routes (#445) + coach.quiet (#459).
-    expect(Object.keys(IOS_CONTRACT.routes)).toHaveLength(77);
+  it('covers exactly 87 routes', () => {
+    // main (34) + 16 PWA-gap routes (n0112-pwa-gaps) + device.revoke (d0112) + 2 n0112 App Review routes (account.delete, config.get; softAppVersion added by #468) + client-diagnostics.post (#470) + 7 from #464 (admin.finance, admin.overview, activities.analysis.linked, activities.details.rep-target, onboarding, groups.leaderboard, onboarding.mark) + 15 round-16 inbox / מחכה לך routes (#445) + coach.quiet (#459) + 10 more from task 233 (#327; the rest already on main).
+    expect(Object.keys(IOS_CONTRACT.routes)).toHaveLength(87);
   });
 
   it.each(Object.entries(IOS_CONTRACT.routes))('%s → the route file exists and exports its method', (_id, route) => {
