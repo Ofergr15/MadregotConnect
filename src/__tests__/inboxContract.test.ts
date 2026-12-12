@@ -100,6 +100,20 @@ describe('GET /api/notifications/inbox', () => {
       unread: 1,
     });
   });
+  it('row actions ride the contract: kudosGiven, rsvpAttending, answered (native inbox, r16)', async () => {
+    caller = { athleteId: ME, isStaff: false, isSuperUser: false };
+    answer = inboxDb([
+      { ...ROW, id: 'k1', kind: 'kudos_activity', url: '/feed?activity=a1', audience_type: 'athlete' },
+      { ...ROW, id: 'r1', kind: 'training_before', url: '/dashboard/plan?rsvp=2026-11-15:2', audience_type: 'group' },
+      { ...ROW, id: 'p1', kind: 'post_workout_prompt', url: '/dashboard/feedback?activity=123', audience_type: 'athlete' },
+    ]);
+    const body = await (await inbox.GET(req(`/api/notifications/inbox?athleteId=${ME}`))).json();
+    expectIosContract('notifications.inbox', body);
+    const byId = Object.fromEntries(body.items.map((i: { id: string }) => [i.id, i]));
+    expect(byId.k1).toMatchObject({ kudosGiven: false, toAll: false });
+    expect(byId.r1).toMatchObject({ rsvpAttending: null });
+    expect(byId.p1).toMatchObject({ answered: false });
+  });
   it('a read row (sent before last_seen_at) has unread:false; a "#" url falls back to /dashboard', async () => {
     caller = { athleteId: ME, isStaff: false, isSuperUser: false };
     answer = inboxDb([{ ...ROW, last_sent_at: '2026-11-18T00:00:00Z', url: null, audience_type: 'athlete', actor: null }]);
