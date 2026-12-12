@@ -615,6 +615,12 @@ export const FEATURES = {
   native_week_type_match: { label: 'השבוע: התאמת ריצה לאימון לפי סוג (אפליקציה)', defaultEnabled: false },
   /** T93/T108: the native staged-rollout screen that lists every flag from the GET /api/features/me catalog. */
   native_flag_catalog: { label: 'ניהול: קטלוג הדגלים להפעלה מדורגת (אפליקציה)', defaultEnabled: false },
+  /** T122: every workout saved into weekly_plans is kept in `workout_library` (migration 406), and the staff read it
+   *  through GET /api/workouts/library (type / distance / pack filters). Club scope. Off = nothing written, the route 404s. */
+  workout_library: { label: 'ספריית אימונים', defaultEnabled: false },
+  /** Roi 12.12 item 10: GET/POST /api/coach/packs/overview — every pack's week with the club pace notation, and a
+   *  library workout (T122) pushed to one pack through POST /api/garmin/push-workouts. Club scope; off = 404. */
+  coach_packs_overview: { label: 'ממשק מאמן: דבוקות ודחיפה מהספרייה', defaultEnabled: false },
   /** T120: "לא טופל" — ask-coach messages nobody answered: GET /api/academy/threads/unhandled (staff) and a reminder to
    *  the trainee's pack leader after ASK_COACH_LEADER_REMINDER_HOURS (cron/tick). Club scope only. lib/academy/ask-coach-unhandled.ts. */
   ask_coach_unhandled: { label: 'שאלות למאמן שלא טופלו + תזכורת למובילי הדבוקה', defaultEnabled: false },
