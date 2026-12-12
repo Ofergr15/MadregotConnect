@@ -72,7 +72,7 @@ export async function GET(request: Request) {
       .from('athletes').select('role, notification_prefs').eq('id', athleteId).maybeSingle();
     if (error) {
       if (isMigrationMissing(error)) return NextResponse.json({ prefs: defaultsFor(false), isStaff: false });
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      return NextResponse.json({ error: 'Internal error' }, { status: 500 });
     }
     const isStaff = isStaffRole(data?.role);
     const prefs = withGroupChat(

@@ -44,7 +44,7 @@ async function run(request: Request) {
     .eq('coach_id', COACH_ID)
     .eq('status', 'active');
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ error: 'Internal error' }, { status: 500 });
   }
 
   // Piggybacks on this sweep because it needs the same thing the sweep does —

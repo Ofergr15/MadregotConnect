@@ -64,7 +64,7 @@ export async function POST(req: NextRequest) {
       .upsert(rows, { onConflict: 'drive_file_id', ignoreDuplicates: false });
 
     if (error) {
-      return NextResponse.json({ error: 'DB upsert failed', details: error.message }, { status: 500 });
+      return NextResponse.json({ error: 'DB upsert failed' }, { status: 500 });
     }
 
     // Return IDs of photos that still need processing (no processed_at)

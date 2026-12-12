@@ -98,7 +98,7 @@ export async function POST(req: NextRequest) {
     if (error) {
       console.error('Error creating plan:', error);
       return NextResponse.json(
-        { error: 'Failed to create plan', details: error.message },
+        { error: 'Failed to create plan' },
         { status: 500 }
       );
     }
@@ -125,7 +125,7 @@ export async function POST(req: NextRequest) {
   } catch (error: any) {
     console.error('Create plan error:', error);
     return NextResponse.json(
-      { error: error.message || 'Failed to create plan' },
+      { error: 'Failed to create plan' },
       { status: 500 }
     );
   }
@@ -206,7 +206,7 @@ export async function GET(req: NextRequest) {
     if (error) {
       console.error('Error fetching plans:', error);
       return NextResponse.json(
-        { error: 'Failed to fetch plans', details: error.message },
+        { error: 'Failed to fetch plans' },
         { status: 500 }
       );
     }
@@ -215,7 +215,7 @@ export async function GET(req: NextRequest) {
   } catch (error: any) {
     console.error('Fetch plans error:', error);
     return NextResponse.json(
-      { error: error.message || 'Failed to fetch plans' },
+      { error: 'Failed to fetch plans' },
       { status: 500 }
     );
   }
@@ -250,7 +250,7 @@ export async function DELETE(req: NextRequest) {
     const { data: target, error: targetErr } = await supabase
       .from('weekly_plans').select('athlete_id').eq('id', plan_id).maybeSingle();
     if (targetErr) {
-      return NextResponse.json({ error: 'Failed to load plan', details: targetErr.message }, { status: 500 });
+      return NextResponse.json({ error: 'Failed to load plan' }, { status: 500 });
     }
     if (!target) return NextResponse.json({ error: 'Plan not found' }, { status: 404 });
     const owner = (target as any).athlete_id as string | null;
@@ -266,7 +266,7 @@ export async function DELETE(req: NextRequest) {
     if (error) {
       console.error('Error deleting plan:', error);
       return NextResponse.json(
-        { error: 'Failed to delete plan', details: error.message },
+        { error: 'Failed to delete plan' },
         { status: 500 }
       );
     }
@@ -276,7 +276,7 @@ export async function DELETE(req: NextRequest) {
   } catch (error: any) {
     console.error('Delete plan error:', error);
     return NextResponse.json(
-      { error: error.message || 'Failed to delete plan' },
+      { error: 'Failed to delete plan' },
       { status: 500 }
     );
   }
@@ -318,7 +318,7 @@ export async function PUT(req: NextRequest) {
     const { data: target, error: targetErr } = await supabase
       .from('weekly_plans').select('athlete_id').eq('id', plan_id).maybeSingle();
     if (targetErr) {
-      return NextResponse.json({ error: 'Failed to load plan', details: targetErr.message }, { status: 500 });
+      return NextResponse.json({ error: 'Failed to load plan' }, { status: 500 });
     }
     if (!target) return NextResponse.json({ error: 'Plan not found' }, { status: 404 });
     const owner = (target as any).athlete_id as string | null;
@@ -341,7 +341,7 @@ export async function PUT(req: NextRequest) {
     if (error) {
       console.error('Error updating plan:', error);
       return NextResponse.json(
-        { error: 'Failed to update plan', details: error.message },
+        { error: 'Failed to update plan' },
         { status: 500 }
       );
     }
@@ -354,7 +354,7 @@ export async function PUT(req: NextRequest) {
   } catch (error: any) {
     console.error('Update plan error:', error);
     return NextResponse.json(
-      { error: error.message || 'Failed to update plan' },
+      { error: 'Failed to update plan' },
       { status: 500 }
     );
   }

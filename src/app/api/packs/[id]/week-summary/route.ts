@@ -30,6 +30,6 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     });
   } catch (err: any) {
     console.error('GET /api/packs/[id]/week-summary error:', err);
-    return NextResponse.json({ error: err?.message || 'failed' }, { status: 500 });
+    return NextResponse.json({ error: 'failed' }, { status: 500 });
   }
 }

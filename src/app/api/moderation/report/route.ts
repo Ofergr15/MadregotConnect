@@ -150,7 +150,7 @@ export async function GET(request: Request) {
   let { data, error } = await list(`${LIST_COLUMNS}, author_verified`);
   if (error && isMissingColumn(error, 'author_verified')) ({ data, error } = await list(LIST_COLUMNS));   // pre-220
   if (moderationUnmigrated(error)) return unmigratedResponse();
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: 'Internal error' }, { status: 500 });
   return NextResponse.json({ reports: data || [] });
 }
 
@@ -167,7 +167,7 @@ export async function PATCH(request: Request) {
     .eq('id', body.id)
     .select('id');
   if (moderationUnmigrated(error)) return unmigratedResponse();
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: 'Internal error' }, { status: 500 });
   if (!data || data.length === 0) return NextResponse.json({ error: 'not found' }, { status: 404 });
   return NextResponse.json({ ok: true });
 }
