@@ -626,6 +626,14 @@ export const FEATURES = {
   ask_coach_unhandled: { label: 'שאלות למאמן שלא טופלו + תזכורת למובילי הדבוקה', defaultEnabled: false },
   /** T123 (Roi 12.12 #8): GET /api/packs/:id/leader-status — the pack's week, who did each day, who waits for the coach. Leader of that pack + staff. */
   pack_leader_status: { label: 'מוביל דבוקה: מי עשה את האימון ומי מחכה לתשובה', defaultEnabled: false },
+  /** Native (second computer, build 41): records card shows a partial list while the rest loads. */
+  native_club_records_partial: { label: 'שיאים: מציג חלק בזמן טעינה', defaultEnabled: false },
+  /** Native (build 41): week rings read from the athlete's own feed. */
+  native_week_rings_own_feed: { label: 'טבעות השבוע מהפיד שלי', defaultEnabled: false },
+  /** Native (with #459): quiet management home — fewer nudges for staff. */
+  native_mgmt_quiet: { label: 'ניהול: מסך בית שקט', defaultEnabled: false },
+  /** Native (build 41): join requests show applicants still in progress. */
+  native_joiners_in_progress: { label: 'בקשות הצטרפות: גם מי שבתהליך', defaultEnabled: false },
   /** T121: a staff message to one pack (דבוקה) is written as a pack-only feed post (payload.audienceGroupId); members of
    *  other packs never get it from any feed read (lib/feed/audience.ts). Club scope. Off = the post lands club-wide, as before. */
   pack_feed_audience: { label: 'הודעה לדבוקה: רק הדבוקה רואה בפיד', defaultEnabled: false },
