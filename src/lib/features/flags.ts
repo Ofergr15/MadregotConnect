@@ -616,6 +616,9 @@ export const FEATURES = {
   /** Owner 12.12: ניהול › "הפיצ'רים שלי" — every flag with two switches, for me / for everyone. Owner only
    *  (GET /api/features/owner + mayToggle club/self = super user). Default off; enable for his athlete id. */
   native_owner_flags: { label: 'ניהול: הפיצ׳רים שלי — הדלקה אצלי או לכולם (בעלים בלבד)', defaultEnabled: false },
+  /** Roi 12.12 item 13: the sign-up questionnaire ends with an assignment (pack / frontal academy / online academy),
+   *  answered as `assignment` by POST /api/public/signup/status (lib/join/assignment.ts). Club scope; off = no field. */
+  signup_assignment: { label: 'שאלון הרשמה: שיוך לדבוקה או לאקדמיה', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;
