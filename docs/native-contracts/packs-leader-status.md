@@ -1,5 +1,7 @@
 # GET /api/packs/{id}/leader-status
 
+**מה המשתמש רואה:** מוביל הדבוקה רואה את השבוע של הדבוקה יום־יום, מי מהחברים עשה כל אימון, ומי כתב למאמן ועוד מחכה לתשובה.
+
 Pack-leader status screen (T123, Roi 12.12 item 8). This plan week of the pack's plan, day by
 day, and for each member: did they do each day's workout, and did they write to the coach and
 still wait for an answer.
@@ -63,4 +65,22 @@ still wait for an answer.
 | 403 | `{ error: "forbidden", code: "forbidden" }` | not a leader of this pack, not staff |
 | 404 | `{ error: "not found", code: "feature_off" }` | flag off |
 | 404 | `{ error: "not found", code: "not_found" }` | unknown pack |
-| 500 | `{ error }` | server failure |
+| 500 | `{ error, code: "internal" }` | server failure |
+
+## Native neighbour
+
+`Features/Academy/B23/PackLeaderViews.swift` (`PackLeaderHomeView`) — a "השבוע של הדבוקה" section
+or a pushed screen from it; the client sits next to `api/packs/\(pack)/home` in
+`Features/Academy/B23/B23Kit.swift` (`ACX.get`, same 403 text).
+
+## Screen states
+
+| state | show |
+|---|---|
+| loading | 7-day header + member rows as skeletons |
+| `hasPlan: false` | the day header greyed, "אין תוכנית לשבוע הזה עדיין"; members still listed |
+| no members | "אין עדיין חברים בדבוקה" |
+| `waitingDegraded: true` | hide the "מחכה לתשובה" markers and show one line "לא הצלחנו לבדוק שאלות למאמן" |
+| error (500 / network) | "לא הצלחנו לטעון" + retry |
+| 403 | "רק מוביל הקבוצה רואה את המסך הזה." (the home's own text) |
+| 404 `feature_off` | hide the entry |
