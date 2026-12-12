@@ -9,7 +9,8 @@
 //   coach            → an athlete they coach (club coach: any club runner;
 //                      academy coach: their own trainees)
 //   academy manager  → any academy trainee, one by one, or the whole academy
-//   admin / super    → anyone: athlete, squad, role, academy, or the whole club
+//   admin            → anyone: athlete, squad, role, academy (not the club, not self)
+//   super (owner)    → all of the above, plus the whole club and his own row (12.12)
 //
 // Precedence is MOST SPECIFIC WINS, and an explicit `enabled: false` is an answer,
 // not an absence: a coach can switch one runner off inside a squad an admin turned on.
@@ -117,6 +118,8 @@ export const FEATURES = {
   academy_week_moments: { label: 'רגעי השבוע באקדמיה (אפליקציה)', defaultEnabled: false },
   /** Native notification preferences screen (own categories). */
   notif_prefs: { label: 'העדפות התראות (אפליקציה)', defaultEnabled: false },
+  // 12.12: the redesigned iPhone notifications screen — test push, quiet hours, picked runners' runs (teammateRuns), reminder time.
+  notif_settings_v2: { label: 'מסך התראות חדש (אפליקציה)', defaultEnabled: false },
   /** Native packs management (staff): group edit + move runners, PUT /api/athletes, /api/groups. */
   native_mgmt_packs: { label: 'ניהול דבוקות (אפליקציה)', defaultEnabled: false },
   /** Native watch connections (Garmin/Strava connect from the app, /api/me/data-sources/**). */
@@ -615,6 +618,11 @@ export const FEATURES = {
   /** T119: a trainee's ask-coach message also reaches the leader of THEIR pack (a nudge, no text); staff side via
    *  notification_routing kind `ask_coach` (null = today's coaches + managers). Resolved per trainee. lib/academy/ask-coach.ts. */
   ask_coach_leader_routing: { label: 'שאלה למאמן: גם למובילי הדבוקה', defaultEnabled: false },
+  /** Owner 12.12: ניהול › "הפיצ'רים שלי" — every flag with two switches, for me / for everyone. Owner only
+   *  (GET /api/features/owner + mayToggle club/self = super user). Default off; enable for his athlete id. */
+  native_owner_flags: { label: 'ניהול: הפיצ׳רים שלי — הדלקה אצלי או לכולם (בעלים בלבד)', defaultEnabled: false },
+  /** T124 (Roi 12.12 #5): GET /api/feed/my-week — "השבוע שלי" at the top of the feed: own pack's week, coach's note, next 2 events. */
+  feed_my_week: { label: 'פיד: "השבוע שלי" בראש הפיד (אפליקציה)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;
@@ -746,7 +754,8 @@ export function isAcademyManagerCaller(c: ToggleCaller): boolean {
 
 /** Which scope types this caller may write at all — what the management screen offers. */
 export function allowedScopeTypes(c: ToggleCaller): ScopeType[] {
-  if (isAdminCaller(c)) return [...SCOPE_TYPES];
+  if (c.isSuperUser) return [...SCOPE_TYPES];
+  if (isAdminCaller(c)) return SCOPE_TYPES.filter((t) => t !== 'club');
   const out: ScopeType[] = [];
   if (isAcademyManagerCaller(c) || has(c, 'coach') || has(c, 'academy_coach')) out.push('athlete');
   if (isAcademyManagerCaller(c)) out.push('academy');
@@ -758,6 +767,9 @@ export function allowedScopeTypes(c: ToggleCaller): ScopeType[] {
  * route derives `coachedByCaller` and `isAcademy` from the DB, not the request.
  */
 export function mayToggle(c: ToggleCaller, t: ToggleTarget): boolean {
+  // Owner 12.12: the whole club, and the owner's own row, are his alone — not every admin's.
+  if (t.scopeType === 'club') return c.isSuperUser;
+  if (t.scopeType === 'athlete' && c.athleteId && t.scopeId === c.athleteId) return c.isSuperUser;
   if (isAdminCaller(c)) return true;
   if (isAdminOnlyFeature(t.feature)) return false;
   if (t.scopeType === 'academy') return isAcademyManagerCaller(c) && t.scopeId === ACADEMY_SCOPE_ID;
