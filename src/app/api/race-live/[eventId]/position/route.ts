@@ -4,6 +4,7 @@ import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isFeatureEnabled } from '@/lib/features/server';
 import { runnerPositionLimiter } from '@/lib/race-live/load-guard';
 import { mergePhonePosition, parsePhonePosition, phoneWriteAllowed } from '@/lib/race-live/phone';
+import { fillOfflineGap } from '@/lib/race-live/gap-fill';
 import { entriesWithSharing, writePosition } from '@/lib/race-live/server';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
 
@@ -54,10 +55,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   // Monotonic clamp / resumed-session continuation only against the phone's own previous point
   // (the watch's may be further along).
   const phonePrev = prev && prev.source !== 'livetrack' ? prev : null;
-  const row = mergePhonePosition(phonePrev, next);
+  // A restarted phone's offline gap, estimated (task 215; RACE_LIVE_GAP_FILL, default off).
+  const { row, extra, estimatedGapM } = await fillOfflineGap(db, { eventId, athleteId: caller.athleteId, next, row: mergePhonePosition(phonePrev, next) });
   const { error } = await writePosition(db, {
     event_id: eventId, athlete_id: caller.athleteId, lat: next.lat, lon: next.lon,
-    distance_m: row.distance_m, elapsed_sec: row.elapsed_sec, at: next.at,
+    distance_m: row.distance_m, elapsed_sec: row.elapsed_sec, at: next.at, ...extra,
     source: 'phone',
   });
   if (error) {
@@ -66,7 +68,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   }
   // On a resumed session the phone adds these to its own counters from now on.
   return NextResponse.json(row.baseDistanceM
-    ? { ok: true, resumed: true, distanceM: row.distance_m, baseDistanceM: row.baseDistanceM, baseElapsedSec: row.baseElapsedSec }
+    ? { ok: true, resumed: true, distanceM: row.distance_m, baseDistanceM: row.baseDistanceM, baseElapsedSec: row.baseElapsedSec, ...(estimatedGapM ? { estimatedGapM } : {}) }
     : { ok: true, distanceM: row.distance_m });
 }
 
