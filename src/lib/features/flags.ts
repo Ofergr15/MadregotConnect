@@ -615,6 +615,9 @@ export const FEATURES = {
   /** T122: every workout saved into weekly_plans is kept in `workout_library` (migration 406), and the staff read it
    *  through GET /api/workouts/library (type / distance / pack filters). Club scope. Off = nothing written, the route 404s. */
   workout_library: { label: 'ספריית אימונים', defaultEnabled: false },
+  /** Roi 12.12 item 10: GET/POST /api/coach/packs/overview — every pack's week with the club pace notation, and a
+   *  library workout (T122) pushed to one pack through POST /api/garmin/push-workouts. Club scope; off = 404. */
+  coach_packs_overview: { label: 'ממשק מאמן: דבוקות ודחיפה מהספרייה', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;
