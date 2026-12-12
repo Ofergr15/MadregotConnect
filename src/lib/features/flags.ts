@@ -618,6 +618,8 @@ export const FEATURES = {
   /** Owner 12.12: ניהול › "הפיצ'רים שלי" — every flag with two switches, for me / for everyone. Owner only
    *  (GET /api/features/owner + mayToggle club/self = super user). Default off; enable for his athlete id. */
   native_owner_flags: { label: 'ניהול: הפיצ׳רים שלי — הדלקה אצלי או לכולם (בעלים בלבד)', defaultEnabled: false },
+  /** T124 (Roi 12.12 #5): GET /api/feed/my-week — "השבוע שלי" at the top of the feed: own pack's week, coach's note, next 2 events. */
+  feed_my_week: { label: 'פיד: "השבוע שלי" בראש הפיד (אפליקציה)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;
