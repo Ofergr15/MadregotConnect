@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { recordLegacyPlanWrite } from '@/lib/plan-builder/server';
+import { saveWorkoutsToLibrary } from '@/lib/workouts/library';
 import { createServerClient } from '@/lib/supabase/server';
 import { revalidateWeeklyPlans } from '@/lib/plans/cache';
 import { parseWorkoutPlan } from '@/lib/ai/parser';
@@ -68,6 +69,8 @@ export async function POST(request: Request) {
       if (error) throw error;
       // Option C (2026-11-22): recorded as the group week's plan-builder version too.
       await recordLegacyPlanWrite(supabase, { weekStart: week.weekStart, athleteId: null, parsed: (inserted as any)?.parsed_workouts, status: 'pushed', planId: String((inserted as any)?.id), kind: 'import-program' });
+      // T122 (flag workout_library): the week's workouts into the library. Best effort.
+      await saveWorkoutsToLibrary(supabase, { planId: (inserted as { id?: string } | null)?.id, parsed: (inserted as { parsed_workouts?: unknown } | null)?.parsed_workouts });
       results.push({ week: week.dateRange, status: 'imported', });
     } catch (e: any) {
       results.push({ week: week.dateRange, status: 'error', error: e.message });

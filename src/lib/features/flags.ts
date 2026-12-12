@@ -118,6 +118,8 @@ export const FEATURES = {
   academy_week_moments: { label: 'רגעי השבוע באקדמיה (אפליקציה)', defaultEnabled: false },
   /** Native notification preferences screen (own categories). */
   notif_prefs: { label: 'העדפות התראות (אפליקציה)', defaultEnabled: false },
+  // 12.12: the redesigned iPhone notifications screen — test push, quiet hours, picked runners' runs (teammateRuns), reminder time.
+  notif_settings_v2: { label: 'מסך התראות חדש (אפליקציה)', defaultEnabled: false },
   /** Native packs management (staff): group edit + move runners, PUT /api/athletes, /api/groups. */
   native_mgmt_packs: { label: 'ניהול דבוקות (אפליקציה)', defaultEnabled: false },
   /** Native watch connections (Garmin/Strava connect from the app, /api/me/data-sources/**). */
@@ -613,12 +615,31 @@ export const FEATURES = {
   native_week_type_match: { label: 'השבוע: התאמת ריצה לאימון לפי סוג (אפליקציה)', defaultEnabled: false },
   /** T93/T108: the native staged-rollout screen that lists every flag from the GET /api/features/me catalog. */
   native_flag_catalog: { label: 'ניהול: קטלוג הדגלים להפעלה מדורגת (אפליקציה)', defaultEnabled: false },
+  /** T122: every workout saved into weekly_plans is kept in `workout_library` (migration 406), and the staff read it
+   *  through GET /api/workouts/library (type / distance / pack filters). Club scope. Off = nothing written, the route 404s. */
+  workout_library: { label: 'ספריית אימונים', defaultEnabled: false },
+  /** Roi 12.12 item 10: GET/POST /api/coach/packs/overview — every pack's week with the club pace notation, and a
+   *  library workout (T122) pushed to one pack through POST /api/garmin/push-workouts. Club scope; off = 404. */
+  coach_packs_overview: { label: 'ממשק מאמן: דבוקות ודחיפה מהספרייה', defaultEnabled: false },
+  /** T120: "לא טופל" — ask-coach messages nobody answered: GET /api/academy/threads/unhandled (staff) and a reminder to
+   *  the trainee's pack leader after ASK_COACH_LEADER_REMINDER_HOURS (cron/tick). Club scope only. lib/academy/ask-coach-unhandled.ts. */
+  ask_coach_unhandled: { label: 'שאלות למאמן שלא טופלו + תזכורת למובילי הדבוקה', defaultEnabled: false },
+  /** T123 (Roi 12.12 #8): GET /api/packs/:id/leader-status — the pack's week, who did each day, who waits for the coach. Leader of that pack + staff. */
+  pack_leader_status: { label: 'מוביל דבוקה: מי עשה את האימון ומי מחכה לתשובה', defaultEnabled: false },
+  /** T121: a staff message to one pack (דבוקה) is written as a pack-only feed post (payload.audienceGroupId); members of
+   *  other packs never get it from any feed read (lib/feed/audience.ts). Club scope. Off = the post lands club-wide, as before. */
+  pack_feed_audience: { label: 'הודעה לדבוקה: רק הדבוקה רואה בפיד', defaultEnabled: false },
+  /** T119: a trainee's ask-coach message also reaches the leader of THEIR pack (a nudge, no text); staff side via
+   *  notification_routing kind `ask_coach` (null = today's coaches + managers). Resolved per trainee. lib/academy/ask-coach.ts. */
+  ask_coach_leader_routing: { label: 'שאלה למאמן: גם למובילי הדבוקה', defaultEnabled: false },
   /** Owner 12.12: ניהול › "הפיצ'רים שלי" — every flag with two switches, for me / for everyone. Owner only
    *  (GET /api/features/owner + mayToggle club/self = super user). Default off; enable for his athlete id. */
   native_owner_flags: { label: 'ניהול: הפיצ׳רים שלי — הדלקה אצלי או לכולם (בעלים בלבד)', defaultEnabled: false },
   /** Roi 12.12 item 12: POST/GET /api/content/items — an event, a Zoom link or a content item for the club, the
    *  academy or one pack (migration 407). Staff + academy manager. Club scope; off = 404. */
   content_items: { label: 'כלי תוכן: אירוע, זום ופריט תוכן', defaultEnabled: false },
+  /** T124 (Roi 12.12 #5): GET /api/feed/my-week — "השבוע שלי" at the top of the feed: own pack's week, coach's note, next 2 events. */
+  feed_my_week: { label: 'פיד: "השבוע שלי" בראש הפיד (אפליקציה)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;

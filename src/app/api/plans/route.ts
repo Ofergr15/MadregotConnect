@@ -7,6 +7,7 @@ import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
 import { academyTraineesNotYours } from '@/lib/academy/pairing-server';
 import { COACH_ID } from '@/lib/constants';
 import { recordLegacyPlanWrite } from '@/lib/plan-builder/server';
+import { saveWorkoutsToLibrary } from '@/lib/workouts/library';
 
 export const dynamic = 'force-dynamic';
 
@@ -108,6 +109,8 @@ export async function POST(req: NextRequest) {
     revalidateWeeklyPlans();
     // Option C (2026-11-22): a sent save is also recorded as a plan-builder version.
     await recordLegacyPlanWrite(supabase, { weekStart: String(week_start_date), athleteId: athlete_id ? String(athlete_id) : null, parsed: insertRow.parsed_workouts, status, planId: String((data as any).id), by: auth.user.athleteId ?? null, kind: 'pwa' });
+    // T122 (flag workout_library): every workout of the week into the library. Best effort, never throws.
+    await saveWorkoutsToLibrary(supabase, { planId: (data as { id?: string } | null)?.id, parsed: insertRow.parsed_workouts });
     // The club's week (not one runner's): in the week's log, and — when the coach uploaded it —
     // the admins hear it is their turn (lib/week-setup, Ofer 10-24). After the reply.
     if (!athlete_id) {
@@ -350,6 +353,8 @@ export async function PUT(req: NextRequest) {
     // Option C (2026-11-22): a sent save is also recorded as a plan-builder version.
     const row = data as any;
     if (row) await recordLegacyPlanWrite(supabase, { weekStart: String(row.week_start_date), athleteId: row.athlete_id ?? null, parsed: row.parsed_workouts, status: row.status, planId: String(row.id), by: auth.user.athleteId ?? null, kind: 'pwa' });
+    // T122 (flag workout_library): an edit's workouts into the library too.
+    if (row && updates.parsed_workouts) await saveWorkoutsToLibrary(supabase, { planId: String(row.id), parsed: row.parsed_workouts });
     return NextResponse.json({ plan: data });
   } catch (error: any) {
     console.error('Update plan error:', error);
