@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { createTranslator } from 'next-intl';
 import he from '../../messages/he.json';
 import en from '../../messages/en.json';
-import { CATEGORIES } from '@/lib/notifications/prefs';
+import { CATEGORIES, categoriesFor } from '@/lib/notifications/prefs';
 
 /**
  * The two message files are edited by hand, one screen at a time, and next-intl
@@ -88,7 +88,8 @@ describe('notificationPrefs', () => {
     const labelled = Object.keys(HE)
       .filter((k) => k.startsWith('notificationPrefs.categories.'))
       .map((k) => k.split('.').pop());
-    expect(labelled.sort()).toEqual([...CATEGORIES].sort());
+    // Every switch, the flag-gated `group_chat` (S2) included: its row renders once the flag is on.
+    expect(labelled.sort()).toEqual([...categoriesFor({ groupChatKind: true })].sort());
   });
 
   it('keeps the language row bilingual in BOTH locales', () => {

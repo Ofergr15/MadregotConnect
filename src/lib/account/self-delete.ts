@@ -1,0 +1,189 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { STAFF_ROLES, type VerifiedCaller } from '@/lib/auth/self-or-staff';
+import { isProtectedEmail } from '@/lib/constants';
+import { decrypt } from '@/lib/encryption';
+import { getValidStravaToken } from '@/lib/strava/enrich';
+import { WATCH_TABLES } from '@/lib/watch/schema';
+import { deleteAuthUsersByEmail, softRemove, stravaLoginEmail } from '@/lib/admin/purge-athlete';
+
+/**
+ * A member deletes their own account, in the app, at once (App Store guideline 5.1.1(v)).
+ * Until now `POST /api/account/delete-request` only filed a request and an admin ran
+ * `anonymise_athlete()` by hand (review-2026-11-20/APPSTORE-SERVER-PLAN.md §2).
+ *
+ * What it does, in order — the same building blocks the admin paths already use:
+ *  1. Strava is told (`oauth/deauthorize`), best effort, BEFORE the token is erased.
+ *  2. `anonymise_athlete(self)` (migration 193): name, contact, avatar, provider tokens,
+ *     GPS traces, feed presence and web-push subscriptions go; the run numbers stay in
+ *     coach and club stats under an anonymous name. It also marks a pending request done.
+ *  3. `softRemove` (lib/admin/purge-athlete): status 'removed', so every club-facing read
+ *     drops them; tokens and push subscriptions again (idempotent).
+ *  4. Face-recognition rows (athlete_faces / detected_faces) deleted.
+ *  5. Native devices revoked (athlete_devices + device_tokens): no more APNs pushes and the
+ *     phone's device credentials stop working.
+ *  5b. eraseMemberContent: activity_streams traces, comment text, avatar + feed uploads.
+ *  0. (first, see below) The Supabase auth user(s) deleted — the session's address, the row's, the Strava one —
+ *     so the refresh token dies and the next sign-in creates nobody.
+ * Garmin has no deregistration call in this codebase; its credential is erased (2 + 3).
+ * Any failed step → ok:false (the route answers 500); a retry resumes after the anonymise step.
+ */
+
+export type Refusal = { status: number; code: string; error: string };
+
+export interface SelfRow {
+  id: string;
+  email: string | null;
+  role: string | null;
+  extra_roles?: string[] | null;
+  is_super_user: boolean | null;
+  strava_athlete_id: number | null;
+  strava_auth: string | null;
+}
+
+export const CONFIRM_WORD = 'DELETE';
+export const DELETED_EMAIL = /^deleted\+[0-9a-f-]+@invalid$/i;
+
+/** Pure: may this caller delete this row (their own) now? null = yes. */
+export function selfDeleteRefusal(
+  caller: Pick<VerifiedCaller, 'athleteId' | 'isStaff' | 'isSuperUser' | 'roles' | 'role' | 'viewingAsBy'>,
+  row: SelfRow | null,
+  confirm: unknown,
+): Refusal | null {
+  if (caller.viewingAsBy) return { status: 403, code: 'view_as', error: 'view-as cannot delete an account' };
+  if (!caller.athleteId) return { status: 403, code: 'no_athlete', error: 'no athlete' };
+  if (!row || row.id !== caller.athleteId) return { status: 404, code: 'not_found', error: 'athlete not found' };
+  const roles = [caller.role, ...(caller.roles ?? []), row.role, ...(row.extra_roles ?? [])];
+  if (caller.isStaff || caller.isSuperUser || row.is_super_user || roles.some((r) => !!r && STAFF_ROLES.includes(r)) || isProtectedEmail(row.email)) {
+    return { status: 403, code: 'staff_account', error: 'חשבון צוות נמחק דרך מנהל המועדון.' };
+  }
+  if (confirm !== CONFIRM_WORD) return { status: 400, code: 'confirm_required', error: `send { confirm: "${CONFIRM_WORD}" }` };
+  return null;
+}
+
+const missing = (e: { code?: string } | null) => !!e && (e.code === '42P01' || e.code === 'PGRST205' || e.code === '42703' || e.code === 'PGRST204');
+
+/** Migration 193 (table + anonymise_athlete) present? Probed before anything is changed. */
+export async function anonymiseAvailable(db: SupabaseClient): Promise<boolean> {
+  const { error } = await db.from('account_deletion_requests').select('id').limit(1);
+  return !missing(error);
+}
+
+async function deauthorizeStrava(db: SupabaseClient, row: SelfRow): Promise<boolean | null> {
+  if (!row.strava_auth) return null;
+  try {
+    const token = await getValidStravaToken(db as never, row.id, decrypt(row.strava_auth) as never);
+    if (!token) return false;
+    const res = await fetch('https://www.strava.com/oauth/deauthorize', { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export interface SelfDeleteResult {
+  ok: boolean;
+  error?: string;
+  stravaDeauthorized: boolean | null;
+  devicesRevoked: number;
+  authUsers: number;
+  failed: string[];
+}
+
+/** Buckets that hold a member's own uploads, and how an object is theirs. */
+export const MEMBER_STORAGE: Array<{ bucket: string; layout: 'file' | 'folder' }> = [
+  { bucket: 'avatars', layout: 'file' },      // `${athleteId}.${ext}` (api/athletes/avatar)
+  { bucket: 'feed-media', layout: 'folder' }, // `${athleteId}/${uuid}.${ext}` (api/feed/media)
+];
+
+/** Delete every object a member uploaded to `bucket`. Returns an error string, or null. */
+async function removeMemberObjects(db: SupabaseClient, athleteId: string, bucket: string, layout: 'file' | 'folder'): Promise<string | null> {
+  if (!db.storage) return 'storage client unavailable';
+  const store = db.storage.from(bucket);
+  for (let round = 0; round < 50; round++) {
+    const { data, error } = layout === 'folder'
+      ? await store.list(athleteId, { limit: 1000 })
+      : await store.list('', { limit: 1000, search: athleteId });
+    if (error) return error.message;
+    const paths = ((data ?? []) as Array<{ name: string }>)
+      .filter((o) => layout === 'folder' || o.name.startsWith(`${athleteId}.`))
+      .map((o) => (layout === 'folder' ? `${athleteId}/${o.name}` : o.name));
+    if (paths.length === 0) return null;
+    const { error: rmError } = await store.remove(paths);
+    if (rmError) return rmError.message;
+  }
+  return 'too many objects';
+}
+
+/**
+ * What `anonymise_athlete` (193) leaves behind and a self-delete must not:
+ *  - `activity_streams`: the full per-second traces (lat/lng) of every run;
+ *  - the text of the member's feed comments (the row stays, soft-deleted, so threads read);
+ *  - the member's uploads in storage (avatar, feed photos).
+ * The `athlete_activities` rows stay (gps already nulled by 193) — the anonymous numbers in club stats.
+ */
+export async function eraseMemberContent(db: SupabaseClient, athleteId: string): Promise<string[]> {
+  const failed: string[] = [];
+  const { data: acts, error: actErr } = await db.from('athlete_activities').select('id').eq('athlete_id', athleteId);
+  if (actErr && !missing(actErr)) failed.push(`activities: ${actErr.message}`);
+  const ids = ((acts ?? []) as Array<{ id: string }>).map((a) => a.id);
+  for (let i = 0; i < ids.length; i += 200) {
+    const { error } = await db.from('activity_streams').delete().in('activity_id', ids.slice(i, i + 200));
+    if (error && !missing(error)) { failed.push(`activity_streams: ${error.message}`); break; }
+  }
+
+  const at = new Date().toISOString();
+  const { error: c1 } = await db.from('feed_comments').update({ body: '', deleted_at: at }).eq('athlete_id', athleteId).is('deleted_at', null);
+  const { error: c2 } = c1 ? { error: null } : await db.from('feed_comments').update({ body: '' }).eq('athlete_id', athleteId);
+  const cErr = c1 ?? c2;
+  if (cErr && !missing(cErr)) failed.push(`feed_comments: ${cErr.message}`);
+
+  for (const { bucket, layout } of MEMBER_STORAGE) {
+    const e = await removeMemberObjects(db, athleteId, bucket, layout);
+    if (e) failed.push(`storage ${bucket}: ${e}`);
+  }
+  return failed;
+}
+
+/**
+ * `resume`: the row is already anonymised (an earlier call got that far and then failed) — skip
+ * Strava and the RPC, redo every idempotent step after it. Any step that fails makes the result
+ * `ok: false`: a member is never told their account is gone while their login or traces remain.
+ */
+export async function selfDeleteAccount(db: SupabaseClient, row: SelfRow, sessionEmail: string | null, opts: { resume?: boolean } = {}): Promise<SelfDeleteResult> {
+  const failed: string[] = [];
+  const stravaDeauthorized = opts.resume ? null : await deauthorizeStrava(db, row);
+
+  // Logins go FIRST, while row.email is still the real address: anonymise rewrites it, and a retry
+  // after that could only find the session's address. A failure here stops before anything else changes.
+  const auth = await deleteAuthUsersByEmail(db, [sessionEmail, row.email, stravaLoginEmail(row.strava_athlete_id)]);
+  if (auth.error) return { ok: false, error: `auth: ${auth.error}`, stravaDeauthorized, devicesRevoked: 0, authUsers: auth.deleted, failed: [`auth: ${auth.error}`] };
+
+  if (!opts.resume) {
+    const { error: rpcError } = await db.rpc('anonymise_athlete', { target: row.id, admin_id: null });
+    if (rpcError) return { ok: false, error: `anonymise: ${rpcError.message}`, stravaDeauthorized, devicesRevoked: 0, authUsers: 0, failed };
+  }
+
+  const soft = await softRemove(db, row.id);
+  if (!soft.ok) failed.push(`softRemove: ${soft.error}`);
+
+  failed.push(...(await eraseMemberContent(db, row.id)));
+
+  for (const table of ['athlete_faces', 'detected_faces']) {
+    const { error } = await db.from(table).delete().eq('athlete_id', row.id);
+    if (error && !missing(error)) failed.push(`${table}: ${error.message}`);
+  }
+
+  let devicesRevoked = 0;
+  const at = new Date().toISOString();
+  const { data: devices, error: devErr } = await db.from(WATCH_TABLES.devices).select('id').eq('athlete_id', row.id).is('revoked_at', null);
+  if (devErr && !missing(devErr)) failed.push(`devices: ${devErr.message}`);
+  for (const d of (devices ?? []) as Array<{ id: string }>) {
+    const { error: e1 } = await db.from(WATCH_TABLES.devices).update({ revoked_at: at }).eq('id', d.id);
+    const { error: e2 } = await db.from(WATCH_TABLES.tokens).update({ revoked_at: at }).eq('device_id', d.id).is('revoked_at', null);
+    if (e1 || e2) failed.push(`device ${d.id}: ${(e1 ?? e2)!.message}`); else devicesRevoked++;
+  }
+
+
+  const ok = failed.length === 0;
+  return { ok, ...(ok ? {} : { error: failed.join('; ') }), stravaDeauthorized, devicesRevoked, authUsers: auth.deleted, failed };
+}
