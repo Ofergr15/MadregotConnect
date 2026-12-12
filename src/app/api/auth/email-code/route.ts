@@ -11,7 +11,8 @@ import { deviceFromUa, recordOnbEvent } from '@/lib/onboarding/events';
 export const dynamic = 'force-dynamic';
 
 // POST /api/auth/email-code
-//   { action: 'send', email }          -> { ok: true }   (always, see below)
+//   { action: 'send', email }          -> { ok: true }   (see below; 502 send-failed only
+//                                         when the mail to a member could not be sent)
 //   { action: 'verify', email, code }  -> { ok, session, athleteId, … } | 401
 //
 // Sign in with a 6-digit code (lib/auth/email-code). Only to an address that is
@@ -123,6 +124,16 @@ export async function POST(request: Request) {
       const mail = await notifyLoginCode({ email, code, name: member.name, athleteId: member.id });
       if (!mail.ok) console.error('[email-code] mail not sent', mail.code, mail.reason);
       await recordOnbEvent({ step: 'code_sent', athleteId: member.id, device: deviceFromUa(request.headers.get('user-agent')), meta: { mailed: mail.ok } });
+      // T110: the provider refused or the call threw, so no code is on its way. Saying
+      // ok left the member waiting for a mail that never comes. Only this branch can
+      // answer 502: it runs after the member gate, for an address the route really
+      // mailed, so a stranger (or a removed member) still gets the plain { ok: true }
+      // above and the two cannot be told apart. 'skipped' (no key on a preview, a
+      // synthetic Strava address, the dev-surface guard) is not a provider failure and
+      // keeps the old answer.
+      if (!mail.ok && mail.status !== 'skipped') {
+        return NextResponse.json({ error: 'send-failed', code: 'unavailable' }, { status: 502 });
+      }
       return NextResponse.json({ ok: true });
     }
 
