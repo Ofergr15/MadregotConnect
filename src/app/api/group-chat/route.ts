@@ -29,7 +29,7 @@ export async function GET(request: Request) {
       mutedGroupsOf(db, caller.athleteId),
       callerVisibility(db, caller),
     ]);
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (error) return NextResponse.json({ error: 'Internal error' }, { status: 500 });
 
     const all = (groups || []) as Array<{ id: string; name: string | null }>;
     const ids = visibleGroupIds(caller, all.map((g) => g.id), (me as { group_id?: string } | null)?.group_id ?? null,
