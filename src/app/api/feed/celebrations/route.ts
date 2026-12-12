@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { visibleToViewer } from '@/lib/feed/audience';
 import { createServerClient } from '@/lib/supabase/server';
 import { authError, requireSession } from '@/lib/auth-session';
 import { FEED_SELECT, projectFeedItem, type FeedItem } from '@/lib/feed/project';
@@ -49,6 +50,8 @@ export async function GET(request: Request) {
     if (await testCallerRead) return NextResponse.json({ today, entries: [], club: [] });
     const rows = (data || []).filter((r) => {
       const row = r as { payload: Record<string, unknown> | null; occurred_at: string };
+      // T121: another pack's post is not this viewer's (lib/feed/audience.ts).
+      if (!visibleToViewer(row, auth.user)) return false;
       // "post only" (story_instances.placement, 162): stays off the circles.
       if ((row.payload as { noCircle?: unknown } | null)?.noCircle) return false;
       return isCelebrationActive(row.payload, today, israelDateOf(row.occurred_at));

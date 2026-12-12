@@ -12,6 +12,7 @@ import { loadFeedContext } from '@/lib/feed/context';
 import { blockedAuthorIds } from '@/lib/moderation/blocks';
 import { parseSquadParam } from '@/lib/feed/squad-filter';
 import { internalErrorBody } from '@/lib/api-error';
+import { visibleToViewer } from '@/lib/feed/audience';
 
 export const dynamic = 'force-dynamic';
 
@@ -191,7 +192,9 @@ async function handleGET(request: Request) {
       }
       // A birthday set to "circle only" (story_instances.placement, 162) lives on the circles, not in the list.
       page = (withoutPendingAuthors(raw as { author_athlete_id?: string | null }[], hidden) as typeof raw)
-        .filter((r) => !((r as { payload?: { circleOnly?: unknown } | null }).payload?.circleOnly));
+        .filter((r) => !((r as { payload?: { circleOnly?: unknown } | null }).payload?.circleOnly))
+        // T121: a pack's post (payload.audienceGroupId) only for that pack, staff and its author (lib/feed/audience.ts).
+        .filter((r) => visibleToViewer(r as { payload?: unknown; author_athlete_id?: string | null }, auth.user));
 
       // T106: every row of this page was filtered out but more exist — an empty page with a nextCursor reads
       // as "nothing here" on the client. Re-read from this page's end, at most MAX_EXTRA_FEED_READS times;

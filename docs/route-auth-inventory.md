@@ -1,6 +1,6 @@
 # API route auth inventory
 
-Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-03 (516 routes). Pinned by
+Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-12 (518 routes). Pinned by
 `src/__tests__/routeAuthInventory.test.ts`: a new route must either gate on a verified
 session (or CRON_SECRET / a device token / a signed URL) or be added to the public allowlist
 there with a reason — so this file and the code cannot silently drift apart. The test reads the
@@ -153,6 +153,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/academy/threads/inbox` | GET | resolveVerifiedCaller | verified |
 | `/api/academy/threads/messages` | GET,POST | notifyAthlete, resolveVerifiedCaller | verified |
 | `/api/academy/threads/read` | POST | resolveVerifiedCaller | verified |
+| `/api/academy/threads/unhandled` | GET | requireStaffCaller | verified |
 | `/api/academy/today` | GET | requireCallerForAthlete | verified |
 | `/api/academy/trainee-setup` | GET,PUT | gate, resolveVerifiedCaller | verified |
 | `/api/academy/trends` | GET | requireStaffCaller | verified |
@@ -326,7 +327,6 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/coach/lists/[id]` | DELETE,PUT | requireStaffCaller | verified |
 | `/api/coach/message` | POST | notifyAthlete, requireStaffCaller | verified |
 | `/api/coach/pulse` | GET | requireStaff | verified |
-| `/api/coach/packs/overview` | GET,POST | requireStaff | verified |
 | `/api/coach/quiet` | GET | requireStaff | verified |
 | `/api/coach/roster` | GET | requireStaff | verified |
 | `/api/coach/volume` | GET | requireStaff | verified |
@@ -371,6 +371,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/features/[feature]/athletes/[id]` | GET | requireStaffCaller | verified |
 | `/api/features/[feature]/enablements` | GET,PUT | requireStaffCaller | verified |
 | `/api/features/me` | GET | resolveVerifiedCaller | verified |
+| `/api/features/owner` | GET | resolveVerifiedCaller + isSuperUser (not view-as) | owner |
 | `/api/features/public` | GET | - | allowlisted |
 | `/api/feed` | GET | requireSession | verified |
 | `/api/feed/celebrations` | GET | requireSession | verified |
@@ -380,6 +381,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/feed/items/[id]/pin` | PATCH | requireStaffCaller | verified |
 | `/api/feed/like` | POST | notifyFeedInteraction, requireAthlete | verified |
 | `/api/feed/likes` | GET | requireSession | verified |
+| `/api/feed/my-week` | GET | resolveVerifiedCaller | verified |
 | `/api/feed/media` | POST | requireAthlete | verified |
 | `/api/feed/pinned` | GET | requireSession | verified |
 | `/api/feed/posts` | DELETE,POST | notifyMentions, requireAthlete, requireSession, sendPushLocalized | verified |
@@ -438,6 +440,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/packs/[id]/attendance` | GET,POST | requirePackLeader | verified |
 | `/api/packs/[id]/attendance/history` | GET | requirePackLeader | verified |
 | `/api/packs/[id]/home` | GET | requirePackLeader | verified |
+| `/api/packs/[id]/leader-status` | GET | requirePackLeader | verified |
 | `/api/packs/[id]/moments/[mid]/send` | POST | requirePackLeader | verified |
 | `/api/packs/[id]/week-summary` | GET | requireStaff | verified |
 | `/api/packs/mine` | GET | resolveVerifiedCaller | verified |
@@ -599,4 +602,3 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/workout-feedback/[id]/messages` | GET,POST | notifyAthlete, resolveVerifiedCaller | verified |
 | `/api/workout-feedback/handled` | POST | resolveVerifiedCaller | verified |
 | `/api/workout-feedback/reply` | PATCH,POST | notifyAthlete, resolveVerifiedCaller | verified |
-| `/api/workouts/library` | GET | requireStaff | verified |
