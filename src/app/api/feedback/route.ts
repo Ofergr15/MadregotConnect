@@ -11,6 +11,7 @@ import { requireStaff, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { notifyAthlete } from '@/lib/push';
 import { problemReportCopy } from '@/lib/notifications/copy';
 import { notifyStaff } from '@/lib/notifications/staff';
+import { notifyTechProblemReport } from '@/lib/email';
 import { shouldNotifyReporter, type ResolutionStatus } from '@/lib/feedback-resolution';
 import { notifyReportResolved } from '@/lib/feedback-notify';
 
@@ -173,6 +174,19 @@ export async function POST(request: Request) {
       actorAthleteId: caller.athleteId || null,
       copy: (locale) => problemReportCopy(locale, { athleteName: athleteName, preview: row.message }),
     });
+
+    // Owner 2026-12-12: every report also lands in the technical mailbox. Same
+    // rule as the push above — a mail failure must never fail a saved report.
+    try {
+      await notifyTechProblemReport({
+        ticketNo,
+        athleteName: athleteName || 'Anonymous',
+        category: row.category,
+        message: row.message,
+      });
+    } catch (mailError) {
+      console.error('Tech problem-report mail failed:', mailError);
+    }
 
     return NextResponse.json({ success: true, ticket_no: ticketNo });
   } catch (error: any) {
