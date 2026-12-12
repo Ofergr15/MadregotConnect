@@ -99,6 +99,7 @@ export async function GET(request: Request) {
       zones: hrVisible ? streamHrZones(series, maxHr) : null,
       maxHr,
       hrVisible,
+      ...(hidePace ? { paceHidden: true } : {}),
     }, { headers: { 'Cache-Control': 'private, max-age=300' } });
   } catch (error) {
     console.error('activities/stream failed:', error);
