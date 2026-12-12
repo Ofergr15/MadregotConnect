@@ -742,6 +742,14 @@ token-like keys, auth headers, cookies and client IP headers; auth route bodies
 user id may travel. If you add a route that takes a password, token or other secret in
 its body, add it to `AUTH_PATH` there.
 
+Recorded exposure change, **2026-12-12** (Roi item 13, flag `signup_assignment`, default off):
+`POST /api/public/signup/status` — public, keyed by the applicant's own secret — now also answers
+`assignment` (`pack` + `packId` / `academy_frontal` / `academy_online`, a reason and the marathon
+equivalent), computed by `assignmentFor` (`lib/join/assignment.ts`) from **that request's own
+`intake`** and the club's pack names (already public via `/api/public/groups`). Nothing about anyone
+else leaves; the secret gate is unchanged and the read fails soft (no field). Contract:
+`docs/native-contracts/signup-assignment.md`. Pinned by `src/__tests__/signupAssignment.test.ts`.
+
 Recorded exposure change, **2026-12-12** (T123, Roi 12.12 item 8, flag `pack_leader_status`
 default off): `GET /api/packs/{id}/leader-status` is the first read of **member adherence by a
 non-staff pack leader** — per member, per plan day, whether they ran the workout, and whether
