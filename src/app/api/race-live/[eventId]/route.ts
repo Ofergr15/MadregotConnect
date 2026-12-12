@@ -4,7 +4,7 @@ import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { testAccountIds } from '@/lib/athletes/test-accounts';
 import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { isFeatureEnabled } from '@/lib/features/server';
-import { liveBoard, optedOutIds, withoutOptedOut } from '@/lib/race-live/server';
+import { liveBoard, optedOutIds, raceStartAt, withoutOptedOut } from '@/lib/race-live/server';
 import { spectatorBoard } from '@/lib/race-live/spectator';
 import { liveCacheControl, liveWindowOpenForCache } from '@/lib/race-live/cache-headers';
 import { raceBoardGuard } from '@/lib/race-live/load-guard';
@@ -24,8 +24,9 @@ async function boardTestIds(db: ReturnType<typeof createServerClient>): Promise<
   return ids;
 }
 
-// GET the live board. Any verified member with race_live ON (staff always). Off → {enabled:false},
-// which the tab renders as the pre-race content it already has.
+// GET the live board. Any verified member with race_live ON (staff always). Off → {enabled:false, startAt},
+// which the tab renders as the pre-race content it already has; startAt (race_start_at, null when unset) so the
+// app's countdowns use the real gun for every member (owner 01.12). A failed read of it is null, never a 500.
 export async function GET(request: NextRequest, { params }: { params: Promise<{ eventId: string }> }) {
   const { eventId } = await params;
   const { denied, caller } = await resolveVerifiedCaller(request);
@@ -33,7 +34,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   try {
     const db = createServerClient();
     const on = caller.isStaff || caller.isSuperUser || (await isFeatureEnabled('race_live', caller.athleteId, db));
-    if (!on) return NextResponse.json({ enabled: false });
+    if (!on) return NextResponse.json({ enabled: false, startAt: await raceStartAt(db, eventId).catch(() => null) });
     // Load guard (task 176): per-viewer limit, and a cached snapshot when busy or the DB fails.
     // Inside it, spectators (not on the board themselves) read one shared 5 s snapshot (task 218,
     // lib/race-live/spectator.ts); a runner gets their own full board. RACE_LIVE_SPECTATOR_CACHE=0 turns the snapshot off.

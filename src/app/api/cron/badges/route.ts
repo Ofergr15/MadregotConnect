@@ -1,3 +1,4 @@
+import { monitorCron } from '@/lib/sentry/cron';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
@@ -43,7 +44,7 @@ async function run(request: Request) {
     .eq('coach_id', COACH_ID)
     .eq('status', 'active');
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ error: 'Internal error' }, { status: 500 });
   }
 
   // Piggybacks on this sweep because it needs the same thing the sweep does —
@@ -88,5 +89,5 @@ async function run(request: Request) {
   return NextResponse.json({ ok: true, checked, total: roster.length, partial, awarded, follows });
 }
 
-export async function GET(request: Request) { return run(request); }
-export async function POST(request: Request) { return run(request); }
+export const GET = monitorCron('/api/cron/badges', run);
+export const POST = monitorCron('/api/cron/badges', run);
