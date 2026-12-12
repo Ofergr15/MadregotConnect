@@ -12,7 +12,7 @@ import { loadFeedContext } from '@/lib/feed/context';
 import { blockedAuthorIds } from '@/lib/moderation/blocks';
 import { parseSquadParam } from '@/lib/feed/squad-filter';
 import { internalErrorBody } from '@/lib/api-error';
-import { visibleToViewer } from '@/lib/feed/audience';
+import { oncePerMessage, visibleToViewer } from '@/lib/feed/audience';
 
 export const dynamic = 'force-dynamic';
 
@@ -195,6 +195,8 @@ async function handleGET(request: Request) {
         .filter((r) => !((r as { payload?: { circleOnly?: unknown } | null }).payload?.circleOnly))
         // T121: a pack's post (payload.audienceGroupId) only for that pack, staff and its author (lib/feed/audience.ts).
         .filter((r) => visibleToViewer(r as { payload?: unknown; author_athlete_id?: string | null }, auth.user));
+      // FU1: staff read every pack's copy of a message sent to several packs — show it once.
+      page = oncePerMessage(page as Array<{ payload?: unknown; body?: unknown; occurred_at?: unknown }>, auth.user) as typeof raw;
 
       // T106: every row of this page was filtered out but more exist — an empty page with a nextCursor reads
       // as "nothing here" on the client. Re-read from this page's end, at most MAX_EXTRA_FEED_READS times;
