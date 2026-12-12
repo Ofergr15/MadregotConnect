@@ -3076,6 +3076,21 @@
       "unavailable": "Muting isn't available yet. Try again soon.",
       "off": "Muting isn't open yet.",
       "failed": "Couldn't change mute."
+    },
+    "reactions": {
+      "add": "Add a reaction",
+      "picker": "Choose a reaction",
+      "chip": "{emoji} {n}, add your reaction",
+      "chipMine": "{emoji} {n}, including yours. Tap to remove",
+      "fail": "Reaction not saved. Try again.",
+      "type": {
+        "like": "Like",
+        "love": "Love",
+        "fire": "Fire",
+        "clap": "Clap",
+        "haha": "Laugh",
+        "wow": "Wow"
+      }
     }
   },
   "teammate": {
