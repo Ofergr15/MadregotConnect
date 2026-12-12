@@ -7,6 +7,7 @@ import { FEATURES, FEATURE_KEYS } from '@/lib/features/flags';
 // add it here too. Every native key must default off.
 // 11.12 (T96): + the 22 app keys FEATURES lacked (see nativeFeatureKeys.test.ts), and the 10 d0112 keys #464
 // added without pinning them here (main CI red since #464).
+// 11.12 (T108): + native_flag_catalog.
 const NATIVE_KEYS = [
   'native_academy_action_cards',
   'native_academy_bulk_band',
@@ -53,6 +54,7 @@ const NATIVE_KEYS = [
   'native_feed_pr_badge',
   'native_feed_run_chat',
   'native_feed_scope',
+  'native_flag_catalog',
   'native_foreground_refresh',
   'native_help',
   'native_inbox_fold_likes',
