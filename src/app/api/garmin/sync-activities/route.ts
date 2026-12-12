@@ -695,7 +695,7 @@ export async function runSyncRequest(request: Request) {
         });
       } catch (e: any) {
         if (looksLikeAuthFailure(e)) await markFailed(athlete);
-        results.push({ athleteId: athlete.id, name: athlete.name, synced: 0, error: e.message });
+        results.push({ athleteId: athlete.id, name: athlete.name, synced: 0, error: 'Internal error' });
       }
     }
 
@@ -704,7 +704,7 @@ export async function runSyncRequest(request: Request) {
     return NextResponse.json({ synced: totalSynced, results, ...(skipped.length ? { skipped } : {}), ...(backedOff.length ? { backedOff: backedOff.length } : {}) });
   } catch (error: any) {
     console.error('Activity sync error:', error);
-    return NextResponse.json({ error: error.message || 'Sync failed' }, { status: 500 });
+    return NextResponse.json({ error: 'Sync failed' }, { status: 500 });
   }
 }
 
@@ -966,7 +966,7 @@ export async function PATCH(request: Request) {
       errors: errors.length > 0 ? errors : undefined,
     });
   } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ error: 'Internal error' }, { status: 500 });
   }
 }
 
@@ -1013,7 +1013,7 @@ export async function PUT(request: Request) {
     };
     return NextResponse.json({ keys, relevant, raw: sample });
   } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ error: 'Internal error' }, { status: 500 });
   }
 }
 
@@ -1077,6 +1077,6 @@ export async function GET(request: Request) {
     return NextResponse.json({ activities: enriched });
   } catch (error: any) {
     console.error('Fetch activities error:', error);
-    return NextResponse.json({ error: error.message || 'Failed to fetch' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to fetch' }, { status: 500 });
   }
 }

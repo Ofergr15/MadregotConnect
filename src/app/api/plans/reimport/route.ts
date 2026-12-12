@@ -85,7 +85,7 @@ export async function POST(request: Request) {
       await saveWorkoutsToLibrary(supabase, { planId: (inserted as { id?: string } | null)?.id, parsed: (inserted as { parsed_workouts?: unknown } | null)?.parsed_workouts });
       results.push({ week: week.weekStart, status: 'reimported' });
     } catch (e: any) {
-      results.push({ week: week.weekStart, status: 'error', error: e.message });
+      results.push({ week: week.weekStart, status: 'error', error: 'Internal error' });
     }
   }
 
