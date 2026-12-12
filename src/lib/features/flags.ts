@@ -495,6 +495,10 @@ export const FEATURES = {
    *  competition ranking 1·1·3) and, on the club week board + records table, profile photos, step heights scaled from
    *  the results and the group-colour ring. Off = the table's first three, initials, fixed steps. */
   native_club_podium: { label: 'מועדון: פודיום המדליות (אפליקציה)', defaultEnabled: false },
+  /** R10: a report on a group-chat message is its own kind. On (for the reporter) → POST /api/moderation/report accepts
+   *  targetType 'group_chat_message' and the staff push names it; off = only the old five kinds, so a group-chat report
+   *  can only be filed as 'run_chat_message'. Needs migration 230 (PR #189) for the CHECK. */
+  group_chat_report_kind: { label: 'דיווח על הודעה בצ׳אט קבוצה כסוג נפרד', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;

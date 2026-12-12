@@ -3,7 +3,8 @@ import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller, requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { notifyStaff } from '@/lib/notifications/staff';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
-import { moderationUnmigrated, unmigratedResponse, validateReport, UUID_RE } from '@/lib/moderation/blocks';
+import { moderationUnmigrated, unmigratedResponse, validateReport, UUID_RE, GROUP_CHAT_TARGET } from '@/lib/moderation/blocks';
+import { isFeatureEnabled } from '@/lib/features/server';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,6 +12,7 @@ export const dynamic = 'force-dynamic';
  * Content reports (App Store guideline 1.2, migration 203; author_verified in 220).
  *
  * POST  { targetType, targetId, authorId?, reason, note? } → 201 { id }   (any verified member)
+ *       targetType 'group_chat_message' only with group_chat_report_kind on (R10; needs 230)
  * GET   ?status=open|actioned|dismissed → { reports: [...] }               (staff)
  * PATCH { id, status: 'actioned'|'dismissed' } → { ok: true }              (staff)
  *
@@ -47,7 +49,11 @@ export async function POST(request: Request) {
     if (denied) return denied;
     if (!caller.athleteId) return NextResponse.json({ error: 'no athlete' }, { status: 403 });
     const body = await request.json().catch(() => null);
-    const v = validateReport(body);
+    // R10: 'group_chat_message' is its own kind only behind group_chat_report_kind (default off). The flag is read
+    // only when the body asks for that kind, so every other report costs nothing extra.
+    const asksGroupChat = (body as { targetType?: unknown } | null)?.targetType === GROUP_CHAT_TARGET;
+    const groupChatKind = asksGroupChat && await isFeatureEnabled('group_chat_report_kind', caller.athleteId).catch(() => false);
+    const v = validateReport(body, { groupChatKind });
     if (!v.ok) return NextResponse.json({ error: v.error }, { status: 400 });
     const input = v.value;
     const db = createServerClient();

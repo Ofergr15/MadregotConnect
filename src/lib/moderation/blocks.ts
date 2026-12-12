@@ -10,6 +10,9 @@ import { NextResponse } from 'next/server';
 type Db = any;
 
 export const TARGET_TYPES = ['feed_item', 'comment', 'run_chat_message', 'academy_message', 'photo'] as const;
+/** A report on a group-chat message (migration 230 widens the CHECK). Accepted by the generic route only with
+ *  the `group_chat_report_kind` flag on; POST /api/group-chat/report always writes it. */
+export const GROUP_CHAT_TARGET = 'group_chat_message' as const;
 export const REASONS = ['offensive', 'harassment', 'spam', 'privacy', 'other'] as const;
 export const NOTE_MAX = 500;
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -40,16 +43,20 @@ export async function blockedAuthorIds(db: Db, viewerId: string | null | undefin
 }
 
 export interface ReportInput {
-  targetType: (typeof TARGET_TYPES)[number];
+  targetType: (typeof TARGET_TYPES)[number] | typeof GROUP_CHAT_TARGET;
   targetId: string;
   authorId: string | null;
   reason: (typeof REASONS)[number];
   note: string | null;
 }
 
-export function validateReport(body: unknown): { ok: true; value: ReportInput } | { ok: false; error: string } {
+export function validateReport(
+  body: unknown,
+  opts: { groupChatKind?: boolean } = {},
+): { ok: true; value: ReportInput } | { ok: false; error: string } {
   const b = (body ?? {}) as Record<string, unknown>;
-  if (!TARGET_TYPES.includes(b.targetType as never)) return { ok: false, error: 'invalid targetType' };
+  const groupChat = opts.groupChatKind === true && b.targetType === GROUP_CHAT_TARGET;
+  if (!groupChat && !TARGET_TYPES.includes(b.targetType as never)) return { ok: false, error: 'invalid targetType' };
   const targetId = typeof b.targetId === 'string' ? b.targetId.trim() : '';
   if (!targetId || targetId.length > 200) return { ok: false, error: 'invalid targetId' };
   if (!REASONS.includes(b.reason as never)) return { ok: false, error: 'invalid reason' };
