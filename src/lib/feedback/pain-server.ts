@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { coachIdsOf } from '@/lib/academy/trainee-coaches';
+import { coachIdsByTrainee, coachIdsOf } from '@/lib/academy/trainee-coaches';
 import { academyManagerAthleteIds } from '@/lib/academy/thread-server';
 import { isFixtureEmail } from '@/lib/notifications/feedback-recipients';
 import { rolesForKind } from '@/lib/notifications/routing';
@@ -98,6 +98,31 @@ export async function callerMaySeePain(db: Db, caller: VerifiedCaller, runnerId:
   const roles = caller.roles ?? [caller.role];
   return staffMaySeePain({ athleteId: caller.athleteId, isSuperUser: caller.isSuperUser, roles }, { isAcademy, academyCoachIds })
     ? 'staff' : null;
+}
+
+/**
+ * callerMaySeePain for many runners at once, for the staff list (T112). The list asked
+ * callerMaySeePain once per report — an athletes read (plus a coach-links read for an
+ * academy runner) per row, 200+ round trips for one page. This reads the runners in ONE
+ * `.in()` query and the academy ones' coaches in one batch, then applies the same rule
+ * (staffMaySeePain) to each. Returns the runners the caller sees AS STAFF; the caller's
+ * own id is never in it ('owner', not 'staff' — the staff list has always left it out).
+ */
+export async function runnersCallerSeesAsStaff(db: Db, caller: VerifiedCaller, runnerIds: string[]): Promise<Set<string>> {
+  const out = new Set<string>();
+  if (!caller.isStaff && !caller.isSuperUser) return out;
+  const ids = [...new Set(runnerIds)].filter((id) => id && id !== caller.athleteId);
+  if (!ids.length) return out;
+  const { data, error } = await db.from('athletes').select('id, is_academy').in('id', ids);
+  if (error) throw error;
+  const academy = new Set(((data || []) as Array<{ id: string; is_academy: boolean | null }>).filter((r) => r.is_academy).map((r) => r.id));
+  const coaches = academy.size ? await coachIdsByTrainee(db, [...academy]).catch(() => new Map<string, string[]>()) : new Map<string, string[]>();
+  const roles = caller.roles ?? [caller.role];
+  for (const id of ids) {
+    const isAcademy = academy.has(id);
+    if (staffMaySeePain({ athleteId: caller.athleteId, isSuperUser: caller.isSuperUser, roles }, { isAcademy, academyCoachIds: isAcademy ? coaches.get(id) ?? [] : [] })) out.add(id);
+  }
+  return out;
 }
 
 /** Report + check-ins + thread, shaped for both sides. */

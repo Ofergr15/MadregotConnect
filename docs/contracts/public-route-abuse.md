@@ -62,6 +62,7 @@ bucket boundary can split two simultaneous submits (both land); outside a race #
 | 6 | No-code / expired / used-up / wrong all answer the same 401 with the same work shape | — | `verify` | 401 `wrong-code` |
 | 7 | `who` only for a join-link token; unknown token and non-member identical | — | route | 404 `unknown-link` |
 | 8 | Code stored only as HMAC bound to the address; 10-minute TTL; one use | — | `lib/auth/email-code.ts` | — |
+| 9 | Provider refused/threw on a member's code mail (T110): no code is on its way, so say so. Only after the member gate; a stranger's / removed member's answer never depends on the provider. `skipped` (no key, synthetic address) keeps 200 | — | route | 502 `{ error: 'send-failed', code: 'unavailable' }` (`emailCodeSendFailure.test.ts`) |
 
 **Send cap under concurrency (fixed).** #3 is count-then-insert: six concurrent sends for one
 member (different instances/IPs, so #1 never bites) all read 0 and all mailed. #4 recounts after
