@@ -1,3 +1,4 @@
+import { isRunRow } from '@/lib/activities/sport';
 import { withoutTwins } from './twins';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
@@ -311,7 +312,7 @@ export async function computeAcademyWeekAdherence(opts: {
   const actualByAthlete = new Map<string, ActualActivity[]>();
   const lapsByActivity = new Map<string, Lap[]>();
   // A run recorded twice (Garmin + its Strava copy) is one run (twins.ts).
-  for (const r of withoutTwins((acts.data || []) as any[])) {
+  for (const r of withoutTwins(((acts.data || []) as any[]).filter(isRunRow))) {
     if (opts.withExecution) lapsByActivity.set(r.id, normalizeStoredLaps(r.laps));
     const arr = actualByAthlete.get(r.athlete_id) || [];
     arr.push({
@@ -540,7 +541,7 @@ export async function computeAthleteWeekHistory(opts: {
   }
 
   const actsByWeek = new Map<string, ActualActivity[]>();
-  for (const r of withoutTwins((actsRes.error ? [] : actsRes.data || []) as any[])) {
+  for (const r of withoutTwins(((actsRes.error ? [] : actsRes.data || []) as any[]).filter(isRunRow))) {
     if (!r.start_time) continue;
     const date = activityLocalDateStr(r.start_time);
     const week = sundayOf(date);

@@ -51,6 +51,7 @@ import { groupNumberForAthlete } from '@/lib/plans/match-athlete-activities';
 import type { Lane } from '@/lib/academy/group-lane';
 
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
+import { isRunType } from '@/lib/activities/sport';
 export const dynamic = 'force-dynamic';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -122,6 +123,11 @@ async function handleGET(request: Request) {
     }
 
     const r = row as any;
+    // Run detail is for runs (lib/activities/sport.ts). Strength has its own detail route
+    // (/api/activities/strength); a ride or a swim has none and reads as not there.
+    if (!isRunType(r.activity_type)) {
+      return NextResponse.json({ error: 'Activity not found' }, { status: 404 });
+    }
     // A pending runner's activity reads as not there to the rest of the club (#77).
     // A QA test account's runs read as not there to everyone but itself and staff (migration 201).
     // Both checks are asked at once (they were two round trips in a row); either one hides it.

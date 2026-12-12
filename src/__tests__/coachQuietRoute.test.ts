@@ -30,12 +30,14 @@ function builder(table: string) {
   b.lte = (c: string, v: string) => { filters.push((r) => col(c)(r) <= v); return b; };
   // PostgREST `or`: comma-separated `col.is.null` / `col.neq.v` / `col.eq.v` terms (all RUNS_ONLY_OR uses).
   b.or = (expr: string) => {
-    const terms = expr.split(',').map((t) => {
+    const terms = expr.split(/,(?![^(]*\))/).map((t) => {
       const [c, op, ...rest] = t.split('.');
       const v = rest.join('.');
       if (op === 'is' && v === 'null') return (r: Row) => r[c] == null;
       if (op === 'neq') return (r: Row) => r[c] != null && r[c] !== v;
       if (op === 'eq') return (r: Row) => r[c] === v;
+      if (op === 'in') { const set = v.slice(1, -1).split(','); return (r: Row) => set.includes(r[c] as string); }
+      if (op === 'like') { const re = new RegExp('^' + v.replace(/\*/g, '.*') + '$'); return (r: Row) => typeof r[c] === 'string' && re.test(r[c] as string); }
       throw new Error(`fake or: unsupported term ${t}`);
     });
     filters.push((r) => terms.some((f) => f(r)));

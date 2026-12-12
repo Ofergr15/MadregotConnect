@@ -1,3 +1,4 @@
+import { RUN_TYPES } from '@/lib/activities/sport';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
@@ -15,7 +16,6 @@ import { addDaysToDateStr } from '@/lib/utils';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
-const RUN_TYPES = ['running', 'road_running', 'trail_running', 'track_running', 'treadmill_running', 'indoor_running'];
 const PACE_WEEKS = 8;
 
 // GET /api/coach/athlete/[id] — the staff-only block of "רץ בעיני המאמן".

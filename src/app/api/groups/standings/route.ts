@@ -1,3 +1,4 @@
+import { isRunType } from '@/lib/activities/sport';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
@@ -37,7 +38,6 @@ export const revalidate = 300;
 // still member-gated now: it's a per-member breakdown of how hard each squad in
 // a private club trains, which isn't ours to publish, and leaving one club
 // aggregate open makes "is this route gated?" a per-route question again.
-const RUN_TYPES = ['running', 'trail_running', 'treadmill_running', 'track_running', 'virtual_run'];
 
 const iso = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -92,7 +92,7 @@ export async function GET(request: Request) {
     const perGroupKm = new Map<string, number>();
     const ranThisWeekByGroup = new Map<string, Set<string>>();
     for (const r of acts) {
-      if (!(r.distance != null && r.distance > 0) || (r.activity_type && !RUN_TYPES.includes(r.activity_type))) continue;
+      if (!(r.distance != null && r.distance > 0) || !isRunType(r.activity_type)) continue;
       const g = idToGroup.get(r.athlete_id);
       if (!g) continue;
       perGroupKm.set(g, (perGroupKm.get(g) || 0) + r.distance / 1000);

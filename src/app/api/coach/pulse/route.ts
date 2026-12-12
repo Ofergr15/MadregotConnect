@@ -1,3 +1,4 @@
+import { isRunType } from '@/lib/activities/sport';
 import { NextResponse } from 'next/server';
 import { unstable_cache } from 'next/cache';
 import { createServerClient } from '@/lib/supabase/server';
@@ -24,7 +25,6 @@ export const dynamic = 'force-dynamic';
 //  celebrate: athletes who set a PR (5K/10K/HM/FM) or ran a standout week in the
 //             window.
 // Staff-only (coach/admin/academy_coach, from the verified session).
-const RUN_TYPES = ['running', 'trail_running', 'treadmill_running', 'track_running', 'virtual_run'];
 const BUCKETS = [
   { key: '5k', label: '5K', meters: 5000, tol: 0.06 },
   { key: '10k', label: '10K', meters: 10000, tol: 0.05 },
@@ -110,7 +110,7 @@ async function computePulse(days: number) {
     );
     const byAthlete = new Map<string, any[]>();
     for (const r of acts as any[]) {
-      if (!(r.distance > 0) || !(r.duration > 0) || (r.activity_type && !RUN_TYPES.includes(r.activity_type))) continue;
+      if (!(r.distance > 0) || !(r.duration > 0) || !isRunType(r.activity_type)) continue;
       const arr = byAthlete.get(r.athlete_id) || [];
       arr.push(r);
       byAthlete.set(r.athlete_id, arr);

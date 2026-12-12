@@ -1,3 +1,4 @@
+import { isRunRow } from '@/lib/activities/sport';
 import { routeForViewer } from '@/lib/privacy/route-trim';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
@@ -46,7 +47,7 @@ export async function GET(
       .order('start_time', { ascending: false });
     if (error) throw error;
 
-    const runs = buildRangeRuns(data ?? []).map((r) => ({ ...r, routePreview: routeForViewer(r.routePreview, caller, id) }));
+    const runs = buildRangeRuns((data ?? []).filter(isRunRow)).map((r) => ({ ...r, routePreview: routeForViewer(r.routePreview, caller, id) }));
     return NextResponse.json({ runs });
   } catch (error) {
     console.error('Failed to fetch athlete runs:', error);

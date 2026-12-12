@@ -1,3 +1,4 @@
+import { isRunType } from '@/lib/activities/sport';
 import type { createServerClient } from '@/lib/supabase/server';
 import { resolveGroup } from '@/lib/utils';
 import { toRoute } from '@/lib/feed/project';
@@ -30,7 +31,7 @@ export async function sessionsBetween(db: Db, from: string, to: string, today: s
       const { data } = await db.from('athlete_activities').select('athlete_id, start_time, activity_type, route_preview')
         .gte('start_time', `${date}T04:00:00`).lt('start_time', `${date}T09:00:00`).gt('distance', 2000);
       groups = groupsOf(((data || []) as Array<{ athlete_id: string; start_time: string; activity_type: string | null; route_preview: unknown }>)
-        .filter((r) => /run/i.test(r.activity_type || ''))
+        .filter((r) => !!r.activity_type && isRunType(r.activity_type))   // a typed run (untyped rows never counted here)
         .map((r) => ({ athleteId: r.athlete_id, startMs: Date.parse(r.start_time), route: toRoute(r.route_preview) ?? [] })));
     }
     return { date, held, groups, came: groups.flat(), said: [...(said.get(date) ?? [])] };

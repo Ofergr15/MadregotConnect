@@ -1,3 +1,4 @@
+import { RUN_TYPES } from '@/lib/activities/sport';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireCallerForAthlete } from '@/lib/auth/self-or-staff';
@@ -11,7 +12,6 @@ import { paceAtHr, type PaceRunInput, type RunKind } from '@/lib/fitness/pace-at
 export const dynamic = 'force-dynamic';
 
 const PERIODS: Record<string, number> = { '3m': 13, '2m': 9, '1y': 52 };
-const RUN_TYPES = ['running', 'road_running', 'trail_running', 'track_running', 'treadmill_running', 'indoor_running'];
 
 // GET /api/athletes/[id]/pace-at-hr?period=2m|3m|1y
 //   -> paceAtHr(...) — "pace at the same heart rate" for the profile (#105).

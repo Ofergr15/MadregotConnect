@@ -215,3 +215,19 @@ describe('GET /api/activities/details — include=hr (owner only)', () => {
     expect('hrTrace' in body).toBe(false);
   });
 });
+
+describe('GET /api/activities/details — runs only (lib/activities/sport.ts)', () => {
+  it.each(['cycling', 'lap_swimming', 'strength_training'])('a %s row reads as not there (404)', async (type) => {
+    as({ athleteId: OWNER });
+    row = { ...ROW, activity_type: type };
+    const res = await get(`?activityId=${ACT_ID}`);
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: 'Activity not found' });
+  });
+
+  it.each(['running', 'trail_running', null])('a %s row still opens', async (type) => {
+    as({ athleteId: OWNER });
+    row = { ...ROW, activity_type: type };
+    expect((await get(`?activityId=${ACT_ID}`)).status).toBe(200);
+  });
+});
