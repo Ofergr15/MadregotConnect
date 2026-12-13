@@ -458,7 +458,7 @@ Who may call each route, and why the public ones are safe, is in `docs/route-aut
 | `/api/feed/highlight` | GET |  | dyn | GET /api/feed/highlight The card pinned above the feed: this week's kilometres against the week's target, and the active challenge with w… |
 | `/api/feed/items/[id]/pin` | PATCH | requireStaffCaller | dyn | PATCH /api/feed/items/[id]/pin Body: { pinned: boolean, until?: ISO string } -> 200 { id, pinnedUntil: string / null } Staff pin or unpin… |
 | `/api/feed/items/[id]` | GET,PATCH |  | dyn | GET /api/feed/items/[id]?by=activity Fetch a single feed item. |
-| `/api/feed/like` | POST |  | dyn | POST /api/feed/like { itemId } |
+| `/api/feed/like` | POST |  | dyn | POST /api/feed/like { itemId, liked?: boolean } |
 | `/api/feed/likes` | GET |  | dyn | GET /api/feed/likes?itemId=… — everyone who liked an item, newest first. |
 | `/api/feed/media` | POST |  | dyn | What the client is told when the upload fails; the cause stays in the server log. |
 | `/api/feed/my-week` | GET | resolveVerifiedCaller | dyn | GET /api/feed/my-week — T124 (Roi 12.12 item 5), "השבוע שלי" at the top of the feed. |
