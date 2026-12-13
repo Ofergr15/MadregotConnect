@@ -8,7 +8,7 @@
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyRequest, isStaff } from '@/lib/auth/verify';
-import { resolveAudience, sendPushToSubscriptions } from '@/lib/push';
+import { sendNotification } from '@/lib/notifications/send';
 import { internalErrorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
@@ -22,17 +22,13 @@ export async function POST(req: NextRequest) {
     const { date } = await req.json();
     if (!date) return NextResponse.json({ error: 'date required' }, { status: 400 });
 
-    const subs = await resolveAudience('all', null);
-    let sent = 0;
-    if (subs.length > 0) {
-      sent = await sendPushToSubscriptions(subs, {
-        title: '📸 תמונות חדשות עלו!',
-        body: `תמונות מהריצה בתאריך ${date} זמינות לצפייה`,
-        url: '/dashboard/photos', // the photos page is live (was /feed while it was off)
-        tag: `photos-import-${date}`,
-        category: 'news',
-      });
-    }
+    // Through the one sender (lib/notifications/send.ts): club broadcast, push-only, category from the kind.
+    const { sent } = await sendNotification('photos_import', { audience: 'all' }, {
+      title: '📸 תמונות חדשות עלו!',
+      body: `תמונות מהריצה בתאריך ${date} זמינות לצפייה`,
+      url: '/dashboard/photos', // the photos page is live (was /feed while it was off)
+      tag: `photos-import-${date}`,
+    });
     return NextResponse.json({ sent });
   } catch (error: unknown) {
     console.error('POST /api/photos/notify-import error:', error);

@@ -87,6 +87,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 
 **282 enablement keys**: 34 server-gated, 5 read only by web UI, 5 read only on the native branch, **238 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
 **281 enablement keys**: 33 server-gated, 5 read only by web UI, 1 read only on the native branch, **242 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
+**282 enablement keys**: 35 server-gated, 5 read only by web UI, 1 read only on the native branch, **241 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
 
 | key | label | default | public | server gate | web UI | other mentions | iOS (native-ios) | status |
 |---|---|---|---|---|---|---|---|---|
@@ -101,7 +102,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `race_live_phone` | שיתוף מיקום מהטלפון במרוץ | off |  | `app/api/race-live/[eventId]/position/route.ts` | — | `lib/dev-seed/review-demo.ts` | — | server-gated |
 | `history` | היסטוריית אימונים | off |  | — | — | `app/(app)/dashboard/coach-tools/page.tsx`, `app/(app)/dashboard/history/page.tsx` +5 | — | catalog-only |
 | `native_coach` | מסכי מאמן באפליקציה | off |  | — | — | — | — | catalog-only |
-| `events` | אירועים | off |  | — | — | `app/(app)/dashboard/content/page.tsx`, `app/(app)/dashboard/search/page.tsx` +37 | — | catalog-only |
+| `events` | אירועים | off |  | — | — | `app/(app)/dashboard/content/page.tsx`, `app/(app)/dashboard/search/page.tsx` +38 | — | catalog-only |
 | `run_together` | ריצות משותפות | off |  | — | — | `lib/dev-seed/review-demo.ts` | — | catalog-only |
 | `program_files` | רשימת קבצי התוכנית | off |  | — | — | — | — | catalog-only |
 | `academy_register` | הרשמה לאקדמיה מהאפליקציה | off | yes | — | — | — | — | catalog-only |
@@ -308,6 +309,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `native_feed_delete_own_post` | פיד: מחיקת פוסט שלי (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_run_plan_match` | ריצה: לפי התוכנית — מול הק"מ המתוכנן (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_club_podium` | מועדון: פודיום המדליות (אפליקציה) | off |  | — | — | — | — | catalog-only |
+| `notif_unified_senders` | כל ההתראות דרך שולח אחד (שרת) | off |  | `lib/notifications/legacy-transport.ts`, `lib/notifications/unified-flag.ts` | — | `lib/notifications/send.ts` | — | server-gated |
 | `native_waiting_money` | מחכה לך: כספים לגבייה (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_waiting_setup` | מחכה לך: מי שלא סיים להגדיר את האפליקציה (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_week_ten` | השבוע: 10 שבועות אחרונים (אפליקציה) | off |  | — | — | — | — | catalog-only |
@@ -343,7 +345,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `native_same_number` | אותו מספר בכל המסכים: ק״מ שבועי, ציון ותכנון היום (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_score_explain` | פירוט ריצה: הסבר הציון (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_watch_sent_status` | היום: נשלח לשעון או לא, ולנסות שוב (אפליקציה) | off |  | — | — | — | — | catalog-only |
-| `native_workout_share` | שיתוף אימון עם חברי המועדון (אפליקציה) | off |  | — | — | — | — | catalog-only |
+| `native_workout_share` | שיתוף אימון עם חברי המועדון (אפליקציה) | off |  | `lib/workout-shares/server.ts` | — | — | — | server-gated |
 | `native_academy_bulk_band` | אקדמיה: שיוך דבוקה לכמה מתאמנים יחד (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_academy_feel` | אקדמיה: איך הרגשת? באימון של המתאמן (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_academy_pack_capacity` | אקדמיה: קיבולת דבוקה בהגדרות (אפליקציה) | off |  | — | — | — | — | catalog-only |
@@ -376,6 +378,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `signup_assignment` | שאלון הרשמה: שיוך לדבוקה או לאקדמיה | off |  | `app/api/public/signup/status/route.ts`, `lib/join/assignment.ts` | — | — | — | server-gated |
 | `content_items` | כלי תוכן: אירוע, זום ופריט תוכן | off |  | `app/api/content/items/route.ts`, `lib/content/items.ts` | — | `lib/academy/online-server.ts` | — | server-gated |
 | `feed_my_week` | פיד: "השבוע שלי" בראש הפיד (אפליקציה) | off |  | `app/api/feed/my-week/route.ts`, `lib/feed/my-week.ts` | — | — | — | server-gated |
+| `notif_workout_share` | התראה על שיתוף אימון | off |  | `lib/workout-shares/server.ts` | — | — | — | server-gated |
 
 ### Code-constant rollout switches (`*_FOR_ALL`)
 
