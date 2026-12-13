@@ -159,9 +159,9 @@ describe('activities/stream — hidden pace and heart rate', () => {
     expect(body.hrVisible).toBe(false);
     expect(body.stream.t).toEqual([]);
   });
-  it('cache scope unchanged: private, per viewer', async () => {
+  it('cache: private; a teammate keeps no copy (max-age=0) — S5, the runner can hide stats any time', async () => {
     asTeammate(); hide('pace');
-    expect((await stream()).cache).toBe('private, max-age=300');
+    expect((await stream()).cache).toBe('private, max-age=0');
   });
   it('pending runner still reads as 404 to a teammate (unchanged)', async () => {
     asTeammate(); h.pending = true;

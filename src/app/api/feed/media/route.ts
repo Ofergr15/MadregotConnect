@@ -6,6 +6,9 @@ import { internalErrorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
 
+/** What the client is told when the upload fails; the cause stays in the server log. */
+const UPLOAD_FAILED = 'Upload failed, please try again';
+
 /**
  * POST /api/feed/media  (multipart: file, w?, h?)
  *
@@ -45,7 +48,9 @@ export async function POST(request: Request) {
       .from('feed-media')
       .upload(path, buffer, { contentType: file.type, upsert: false });
     if (uploadError) {
-      return NextResponse.json({ error: `Upload failed: ${uploadError.message}` }, { status: 500 });
+      // The storage error names buckets, policies and paths: logged here, never sent.
+      console.error('Feed media upload: storage rejected the upload:', uploadError.message);
+      return NextResponse.json({ error: UPLOAD_FAILED }, { status: 500 });
     }
 
     const { data: urlData } = supabase.storage.from('feed-media').getPublicUrl(path);
@@ -62,6 +67,6 @@ export async function POST(request: Request) {
     });
   } catch (err: unknown) {
     console.error('Feed media upload error:', err);
-    return NextResponse.json(internalErrorBody('Failed'), { status: 500 });
+    return NextResponse.json({ error: UPLOAD_FAILED }, { status: 500 });
   }
 }

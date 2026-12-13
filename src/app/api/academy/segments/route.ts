@@ -6,6 +6,7 @@ import { GarminClient } from '@/lib/garmin/client';
 import type { GarminAuth } from '@/lib/garmin/types';
 import { activityLocalDateStr, planWeekStartOf } from '@/lib/utils';
 import { ParsedWorkout } from '@/lib/ai/types';
+import { paceBandTolerancesFor } from '@/lib/pace-band/server';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isPendingAthlete, seesPending } from '@/lib/auth/pending-athletes';
@@ -153,7 +154,11 @@ async function handleGET(request: Request) {
     // The tolerances aren't needed until the grading below, so they load alongside
     // the lane and the plan instead of in front of them (lab 2026-10-17: one
     // function↔DB round trip off every activity detail).
-    const settingsPromise = loadAcademySettings();
+    // With `pace_band_setting` on, the pace part is this runner's band (lib/pace-band) — and the
+    // `tolerances` this route returns carry it, which is what the app draws the band with.
+    const gradedAthlete = athleteId;
+    const settingsPromise = loadAcademySettings()
+      .then(async (st) => ({ ...st, tolerances: (await paceBandTolerancesFor(supabase, st.tolerances, [gradedAthlete]))(gradedAthlete) }));
     settingsPromise.catch(() => {});
 
     // Which of the three pace lanes this athlete runs. It has to be resolved

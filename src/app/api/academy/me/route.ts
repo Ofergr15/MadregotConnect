@@ -213,7 +213,8 @@ export async function GET(request: Request) {
       loadPaceUpdateCard(supabase, athleteId, today),
     ]);
 
-    const tolerances = settings.tolerances;
+    // The report for one trainee carries THEIR band (pace_band_setting on); the club's otherwise.
+    const tolerances = adherence.tolerances ?? settings.tolerances;
     const band = bandRes.data ? toBand(bandRes.data as never) : null;
     const coachRows = (coachRes.data || []) as Array<{ id: string; name: string; avatar_url: string | null }>;
     const coach = coachRows[0] ?? null;
