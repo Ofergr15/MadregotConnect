@@ -836,7 +836,10 @@ one small indexed read (`idx_athletes_is_youth`, at most once a minute); the onl
 health card (`youth_health`) and guardian consent (`youth_guardian_consent`) are service-role only (RLS on, anon
 and authenticated revoked) and **no route reads them yet**: a future one must be `requireStaff`. The `u21` role
 can only sit on a youth row (CHECK). Pinned by `src/__tests__/youthClosedWorld.test.ts` (one test per route, both
-directions, youth↔youth hidden, youth↔staff visible, + GPS + fast path). If you add a member-facing list of people, a feed read, a map or a push, filter it
+directions, youth↔youth hidden, youth↔staff visible, + GPS + fast path). Y6 (14.12) closed the boards that read `readRoster(…, { viewer })` (pack page, champions, weekly,
+podium, progress — it used to read only a test caller's `scope`, so an adult's roster kept every youth), the pack-leader
+screens (`packMembers(db, id, viewer)`), the academy benchmark board and `/api/public/stats`; pinned by
+`src/__tests__/youthAdultRoutesY6.test.ts`. If you add a member-facing list of people, a feed read, a map or a push, filter it
 through `callerVisibility(db, caller)` / `hiddenFromCaller` / `gpsWithheld` / `sameWorldRecipients`, or a minor
 shows up in it.
 
