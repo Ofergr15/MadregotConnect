@@ -35,3 +35,9 @@ Already on main and needed by the board: `320_race_live_start_at.sql` (gun time,
 | # | File | From PR | Adds | Notes |
 |---|------|---------|------|-------|
 | 406 | `supabase/migrations/406_workout_library.sql` | T122 | `workout_library` (one row per distinct workout per pack; RLS on, no policies) | **Ofer/Mac must apply; not applied.** Before it: plan saves skip the library silently, `GET /api/workouts/library` answers 200 `{ available: false, items: [] }`. Verify: `SELECT to_regclass('public.workout_library');` |
+
+## Set 13.12 — online academy (flag `native_academy_online`, default off)
+
+| # | File | From PR | Adds | Notes |
+|---|------|---------|------|-------|
+| 411 | `supabase/migrations/411_academy_online.sql` | academy-online | `academy_online_goals`, `athletes.academy_track` | Not applied. Before it: `/api/academy/online/me` answers frontal + no goals, goal routes 503 `unavailable`. |
