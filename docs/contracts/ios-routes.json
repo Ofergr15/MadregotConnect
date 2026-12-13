@@ -4,7 +4,7 @@
     "WorkoutShare": {
       "type": "object",
       "note": "d0112 workout sharing (lib/workout-shares/model.ts shapeShare). Never any GPS: no polyline, stream or position field, by construction.",
-      "required": ["id", "from", "toAthleteId", "groupId", "planDay", "activityId", "message", "status", "myStatus", "counts", "createdAt"],
+      "required": ["id", "from", "toAthleteId", "groupId", "planDay", "activityId", "message", "status", "myStatus", "counts", "createdAt", "workout"],
       "properties": {
         "id": { "type": "string" },
         "from": {
@@ -25,7 +25,12 @@
           "type": ["object", "null"], "required": ["seen", "joined", "declined"],
           "properties": { "seen": { "type": "number" }, "joined": { "type": "number" }, "declined": { "type": "number" } }
         },
-        "createdAt": { "type": "string" }
+        "createdAt": { "type": "string" },
+        "workout": {
+          "type": ["object", "null"], "required": ["title", "sub"],
+          "note": "13.12: the card's line — a plan day's workout name + planned km, or the shared run's name + km. Never a pace. Null when it can't be named.",
+          "properties": { "title": { "type": "string" }, "sub": { "type": ["string", "null"] } }
+        }
       }
     },
     "Liker": {

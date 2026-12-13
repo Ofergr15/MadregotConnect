@@ -177,6 +177,38 @@ export interface ShareOut {
   /** Outgoing only: how many answered each way. */
   counts: { seen: number; joined: number; declined: number } | null;
   createdAt: string;
+  /**
+   * 13.12 (r-workout-share): what the card says about the workout — `{ title, sub }`, or null when it can't
+   * be named (no plan that week, the activity gone). A name and a distance only: never a pace, a time of day
+   * or anything from the track, so a share shows nothing the sender's feed card doesn't already show.
+   */
+  workout: WorkoutSummary | null;
+}
+
+export interface WorkoutSummary { title: string; sub: string | null }
+
+const TITLE_MAX = 80;
+
+/** "9.5 ק״מ" (one decimal, trailing .0 dropped); null for no distance. */
+export function kmLabel(meters: number | null | undefined): string | null {
+  if (typeof meters !== 'number' || !Number.isFinite(meters) || meters <= 0) return null;
+  const km = Math.round(meters / 100) / 10;
+  return `${Number.isInteger(km) ? km.toFixed(0) : km.toFixed(1)} ק״מ`;
+}
+
+/** A plan day's card: the workout's own name, and its planned distance. Pure. */
+export function planDaySummary(w: { workoutName?: unknown; name?: unknown } | null | undefined, meters: number | null): WorkoutSummary | null {
+  if (!w) return null;
+  const title = String(w.workoutName || w.name || '').trim().slice(0, TITLE_MAX);
+  if (!title) return null;
+  return { title, sub: kmLabel(meters) };
+}
+
+/** A shared run's card: its name (else "ריצה") and its distance. No pace — the sender may hide it. Pure. */
+export function activitySummary(a: { name?: unknown; distance?: unknown } | null | undefined): WorkoutSummary | null {
+  if (!a) return null;
+  const title = String(a.name || '').trim().slice(0, TITLE_MAX) || 'ריצה';
+  return { title, sub: kmLabel(typeof a.distance === 'number' ? a.distance : Number(a.distance)) };
 }
 
 const asStatus = (v: unknown): ShareStatus => ((SHARE_STATUSES as readonly string[]).includes(v as string) ? (v as ShareStatus) : 'sent');
@@ -185,7 +217,7 @@ const asStatus = (v: unknown): ShareStatus => ((SHARE_STATUSES as readonly strin
 export function shapeShare(
   row: ShareRow,
   people: ReadonlyMap<string, { name: string | null; avatar_url: string | null }>,
-  extra: { myStatus?: ShareStatus | null; counts?: ShareOut['counts'] } = {},
+  extra: { myStatus?: ShareStatus | null; counts?: ShareOut['counts']; workout?: WorkoutSummary | null } = {},
 ): ShareOut {
   const p = people.get(row.from_athlete);
   return {
@@ -200,6 +232,7 @@ export function shapeShare(
     myStatus: extra.myStatus ?? null,
     counts: extra.counts ?? null,
     createdAt: row.created_at,
+    workout: extra.workout ?? null,
   };
 }
 

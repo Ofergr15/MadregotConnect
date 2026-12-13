@@ -6,6 +6,9 @@ import { COACH_ID } from '@/lib/constants';
 import { blockedAuthorIds, recipientsWhoBlocked } from '@/lib/moderation/blocks';
 import { sendNotification } from '@/lib/notifications/send';
 import { noteSwallowed } from '@/lib/errors/swallowed';
+import { loadPackLanes } from '@/lib/groups/pack-history';
+import { workoutPlanForGroup } from '@/lib/plans/match-athlete-activities';
+import { workoutDistanceMeters } from '@/lib/workout-distance';
 import {
   SHARE_ERRORS,
   nextStatus,
@@ -16,6 +19,8 @@ import {
   parseShareRequest,
   respondRateLimited,
   responseCopy,
+  activitySummary,
+  planDaySummary,
   shapeShare,
   shareCopy,
   shareRateLimited,
@@ -24,6 +29,7 @@ import {
   type ShareOut,
   type ShareRow,
   type ShareStatus,
+  type WorkoutSummary,
 } from '@/lib/workout-shares/model';
 
 /**
@@ -77,6 +83,59 @@ async function people(db: Db, ids: string[]): Promise<Map<string, { name: string
   if (list.length === 0) return out;
   const { data } = await db.from('athletes').select('id, name, avatar_url').in('id', list);
   for (const r of (data || []) as Array<{ id: string; name: string | null; avatar_url: string | null }>) out.set(r.id, { name: r.name, avatar_url: r.avatar_url });
+  return out;
+}
+
+const addDays = (ymd: string, n: number) => {
+  const d = new Date(`${ymd}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+
+/**
+ * The `workout: { title, sub }` of each share, in three reads at most whatever the page size: the club week
+ * plans of the weeks named (the sender's pack that day picks the lane), and the shared activities. Club week
+ * rows only — a trainee's personal week is not named to a teammate. Best effort: a failed read leaves the
+ * summaries null and the app falls back to the plan day.
+ */
+export async function loadSummaries(db: Db, rows: ShareRow[]): Promise<Map<string, WorkoutSummary | null>> {
+  const out = new Map<string, WorkoutSummary | null>();
+  try {
+    const planRows = rows.filter((r) => r.plan_week_start != null && r.plan_day != null);
+    const actRows = rows.filter((r) => r.activity_id);
+    const weeks = [...new Set(planRows.map((r) => String(r.plan_week_start).slice(0, 10)))];
+    const actIds = [...new Set(actRows.map((r) => r.activity_id as string))];
+    const [plansRes, actsRes, laneOf] = await Promise.all([
+      weeks.length
+        ? db.from('weekly_plans').select('week_start_date, parsed_workouts').eq('coach_id', COACH_ID).is('athlete_id', null).in('week_start_date', weeks)
+        : Promise.resolve({ data: [] as unknown[] }),
+      actIds.length
+        ? db.from('athlete_activities').select('id, athlete_id, name, distance').in('id', actIds)
+        : Promise.resolve({ data: [] as unknown[] }),
+      planRows.length ? loadPackLanes(db, planRows.map((r) => r.from_athlete)) : Promise.resolve(() => 2),
+    ]);
+    const plans = new Map<string, unknown>();
+    for (const p of (plansRes.data || []) as Array<{ week_start_date: string; parsed_workouts: unknown }>) {
+      plans.set(String(p.week_start_date).slice(0, 10), p.parsed_workouts);
+    }
+    const acts = new Map(((actsRes.data || []) as Array<{ id: string; athlete_id: string; name: string | null; distance: number | null }>).map((a) => [a.id, a]));
+    for (const r of planRows) {
+      const week = String(r.plan_week_start).slice(0, 10);
+      const day = Number(r.plan_day);
+      const lane = (laneOf as (id: string, date: string) => number)(r.from_athlete, addDays(week, day));
+      const w = workoutPlanForGroup(plans.get(week), lane)?.workouts?.find((x) => Number(x?.dayOfWeek) === day && Array.isArray(x?.steps) && x.steps.length > 0) ?? null;
+      let meters: number | null = null;
+      if (w) { try { meters = workoutDistanceMeters(w); } catch { meters = null; } }
+      out.set(r.id, planDaySummary(w, meters));
+    }
+    for (const r of actRows) {
+      const a = acts.get(r.activity_id as string);
+      // Only the sender's own run is ever named (the create route already insists on it).
+      out.set(r.id, a && a.athlete_id === r.from_athlete ? activitySummary(a) : null);
+    }
+  } catch (err) {
+    noteSwallowed('workout-shares.summaries', err);
+  }
   return out;
 }
 
@@ -158,7 +217,7 @@ export async function createShare(request: Request, g: Extract<ShareGate, { deni
       } catch (err) { noteSwallowed('workout-shares.notify', err); }
     }
 
-    const share = shapeShare(row, await people(db, [me.id]));
+    const share = shapeShare(row, await people(db, [me.id]), { workout: (await loadSummaries(db, [row])).get(row.id) ?? null });
     return NextResponse.json({ share, notified }, { status: 201 });
   } catch (err) {
     noteSwallowed('workout-shares.create', err);
@@ -197,16 +256,17 @@ export async function listShares(request: Request, g: Extract<ShareGate, { denie
     const answers = ids.length
       ? ((await db.from('workout_share_responses').select('share_id, athlete_id, status').in('share_id', ids)).data || []) as Array<{ share_id: string; athlete_id: string; status: ShareStatus }>
       : [];
-    const pp = await people(db, rows.map((r) => r.from_athlete));
+    const [pp, summaries] = await Promise.all([people(db, rows.map((r) => r.from_athlete)), loadSummaries(db, rows)]);
+    const workout = (r: ShareRow) => summaries.get(r.id) ?? null;
 
     const shares: ShareOut[] = rows.map((r) => {
       if (box === 'incoming') {
         const mine = answers.find((a) => a.share_id === r.id && a.athlete_id === me.id);
-        return shapeShare(r, pp, { myStatus: mine?.status ?? null });
+        return shapeShare(r, pp, { myStatus: mine?.status ?? null, workout: workout(r) });
       }
       const of = answers.filter((a) => a.share_id === r.id);
       const count = (s: ShareStatus) => of.filter((a) => a.status === s).length;
-      return shapeShare(r, pp, { counts: { seen: count('seen'), joined: count('joined'), declined: count('declined') } });
+      return shapeShare(r, pp, { counts: { seen: count('seen'), joined: count('joined'), declined: count('declined') }, workout: workout(r) });
     });
     const nextBefore = (data || []).length === limit && rows.length > 0 ? (data as ShareRow[])[(data as ShareRow[]).length - 1].created_at : null;
     return NextResponse.json({ box, shares, nextBefore });
@@ -270,7 +330,7 @@ export async function respondToShare(request: Request, g: Extract<ShareGate, { d
       } catch (err) { noteSwallowed('workout-shares.respond.notify', err); }
     }
 
-    const share = shapeShare(row, await people(db, [row.from_athlete]), { myStatus: next });
+    const share = shapeShare(row, await people(db, [row.from_athlete]), { myStatus: next, workout: (await loadSummaries(db, [row])).get(row.id) ?? null });
     return NextResponse.json({ share });
   } catch (err) {
     noteSwallowed('workout-shares.respond', err);

@@ -12,6 +12,9 @@ import {
   responseCopy,
   shareCopy,
   shareRateLimited,
+  activitySummary,
+  kmLabel,
+  planDaySummary,
 } from '@/lib/workout-shares/model';
 
 /**
@@ -133,7 +136,8 @@ beforeEach(() => {
     schema: {
       athletes: ['id', 'name', 'avatar_url', 'group_id', 'status', 'coach_id'],
       groups: ['id', 'name'],
-      athlete_activities: ['id', 'athlete_id', 'summary_polyline'],
+      athlete_activities: ['id', 'athlete_id', 'summary_polyline', 'name', 'distance'],
+      weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'parsed_workouts'],
       athlete_blocks: ['blocker_athlete_id', 'blocked_athlete_id'],
       workout_shares: ['id', 'from_athlete', 'to_athlete', 'group_id', 'plan_week_start', 'plan_day', 'activity_id', 'message', 'status', 'created_at', 'updated_at'],
       workout_share_responses: ['share_id', 'athlete_id', 'status', 'updated_at'],
@@ -149,7 +153,7 @@ beforeEach(() => {
     { id: OUTSIDER, name: 'מועדון אחר', avatar_url: null, group_id: G2, status: 'active', coach_id: uid() },
   );
   db.tables.groups.push({ id: G2, name: 'Group 2' }, { id: G3, name: 'Group 3' });
-  db.tables.athlete_activities.push({ id: ACT, athlete_id: ME, summary_polyline: 'secret' }, { id: OTHERS_ACT, athlete_id: MATE, summary_polyline: 'secret' });
+  db.tables.athlete_activities.push({ id: ACT, athlete_id: ME, summary_polyline: 'secret', name: 'ריצת בוקר', distance: 9480 }, { id: OTHERS_ACT, athlete_id: MATE, summary_polyline: 'secret' });
   flags.native_workout_share = true; flags.notif_workout_share = true;
   sent.length = 0;
   as(ME);
@@ -337,5 +341,58 @@ describe('POST /api/workout-shares/:id/respond', () => {
     const id = (await json(await create({ toAthleteId: MATE, activityId: ACT }))).body.share.id as string;
     as(MATE);
     expect(await json(await respond(id, { action: 'maybe' }))).toMatchObject({ status: 400, body: { code: 'invalid_body' } });
+  });
+});
+
+// ── 13.12: the card's `workout: { title, sub }` ───────────────────────────────────────────────────────────
+
+describe('workout summary', () => {
+  it('model: name + km, never a pace; nothing to name → null', () => {
+    expect(kmLabel(9480)).toBe('9.5 ק״מ');
+    expect(kmLabel(10000)).toBe('10 ק״מ');
+    expect(kmLabel(0)).toBeNull();
+    expect(planDaySummary({ workoutName: '8×400 מ׳' }, 9500)).toEqual({ title: '8×400 מ׳', sub: '9.5 ק״מ' });
+    expect(planDaySummary({ workoutName: '  ' }, 9500)).toBeNull();
+    expect(planDaySummary(null, null)).toBeNull();
+    expect(activitySummary({ name: '', distance: 5000 })).toEqual({ title: 'ריצה', sub: '5 ק״מ' });
+  });
+
+  it('an activity share names the run and its km, in create, list and respond', async () => {
+    const r = await json(await create({ toAthleteId: MATE, activityId: ACT }));
+    expect(r.body.share.workout).toEqual({ title: 'ריצת בוקר', sub: '9.5 ק״מ' });
+    expectIosContract('workout-shares.create', r.body);
+    as(MATE);
+    const l = await json(await list('box=incoming'));
+    expect(l.body.shares[0].workout).toEqual({ title: 'ריצת בוקר', sub: '9.5 ק״מ' });
+    expectIosContract('workout-shares.list', l.body);
+    const a = await json(await respond(r.body.share.id, { action: 'join' }));
+    expect(a.body.share.workout).toEqual({ title: 'ריצת בוקר', sub: '9.5 ק״מ' });
+    expect(JSON.stringify(l.body)).not.toMatch(/pace|secret/);
+  });
+
+  it("a plan-day share names that day's club workout; a personal week is never read", async () => {
+    db.tables.weekly_plans.push(
+      { id: uid(), coach_id: COACH_ID, athlete_id: null, week_start_date: '2026-11-29', parsed_workouts: { workouts: [
+        { dayOfWeek: 2, workoutName: 'אינטרוולים 8×400', steps: [{ type: 'interval', durationType: 'distance', durationValue: 400 }] },
+        { dayOfWeek: 4, workoutName: 'ריצה קלה', steps: [{ type: 'run', durationType: 'distance', durationValue: 8000 }] },
+      ] } },
+      { id: uid(), coach_id: COACH_ID, athlete_id: ME, week_start_date: '2026-12-06', parsed_workouts: { workouts: [
+        { dayOfWeek: 1, workoutName: 'אישי — סודי', steps: [{ type: 'run', durationType: 'distance', durationValue: 5000 }] },
+      ] } },
+    );
+    const club = await json(await create({ groupId: G2, planDay: { weekStart: '2026-11-29', day: 4 } }));
+    expect(club.body.share.workout).toMatchObject({ title: 'ריצה קלה' });
+    const personal = await json(await create({ toAthleteId: MATE, planDay: { weekStart: '2026-12-06', day: 1 } }));
+    expect(personal.body.share.workout).toBeNull();
+    const rest = await json(await create({ toAthleteId: MATE, planDay: { weekStart: '2026-11-29', day: 6 } }));
+    expect(rest.body.share.workout).toBeNull();
+  });
+
+  it("someone else's activity is never named", async () => {
+    db.tables.workout_shares.push({ id: uid(), from_athlete: ME, to_athlete: MATE, group_id: null, plan_week_start: null, plan_day: null,
+      activity_id: OTHERS_ACT, message: null, status: 'sent', created_at: new Date().toISOString(), updated_at: new Date().toISOString() });
+    as(MATE);
+    const l = await json(await list('box=incoming'));
+    expect(l.body.shares[0].workout).toBeNull();
   });
 });
