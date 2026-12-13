@@ -856,6 +856,16 @@ or settings row uses the key, so **nothing changes for any other role**. `youth_
 on, anon/authenticated revoked). Contract `docs/native-contracts/youth-messages.md`; pinned by
 `src/__tests__/youthMessages.test.ts`.
 
+Recorded exposure change, **2026-12-14** (Y4, a new read of minors' health answers; no migration; flag `youth_u21`
+stays **off**, club scope): **the youth coach's registration queue**, GET `/api/youth/registrations` + POST
+`/[id]/approve` / `/[id]/hold` (`src/lib/youth/coach-queue.ts`, `-server.ts`). **Coaching staff only** (a youth row is
+never staff here; a failed youth read is 403), `Cache-Control: private, no-store`, writes refused in view-as. The item
+carries the questionnaire's health section (בריאות ובטיחות) and the four red flags, **no** contact details, birth
+date or intake beyond that. States ride the existing `u21_registrations.status` CHECK (`reviewed` = held by the coach);
+a red-flag registration is approved only with `healthCleared: true` (409 `health_review_required`). Approving changes
+the status only — no account, mail or push. Contract `docs/native-contracts/youth-coach-queue.md`; pinned by
+`src/__tests__/youthCoachQueue.test.ts`.
+
 ## The AI parser — the accuracy-critical path
 
 `src/lib/ai/parser.ts` + `prompt.ts`. Two tiers:

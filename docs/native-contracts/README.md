@@ -38,5 +38,6 @@ behind a default-off flag; a 404 with `code: "feature_off"` / `"not_found"` mean
 | notifications: mark all read syncs across devices (owner 13.12 F3, migration 417) | this PR | `notifications-read-sync.md` | `notif_read_sync` |
 | pace band setting (F1 13.12) | #583 | `pace-band.md` | `pace_band_setting` |
 | feed like sets the state `{ itemId, liked }` (13.12) | this PR | `feed-like.md` | — (optional field; absent = toggle) |
+| youth coach registration queue + approve / hold (Y4, 14.12) | this PR | `youth-coach-queue.md` | `youth_u21` (club scope) |
 
 Native neighbours are paths under `ios/Madregot/` on `native-private/release/tf-12.12`.
