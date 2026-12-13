@@ -8,6 +8,7 @@ behind a default-off flag; a 404 with `code: "feature_off"` / `"not_found"` mean
 | ask-coach → pack leader | #525 | `academy-ask-coach-leader.md` | `ask_coach_leader_routing` |
 | pack-only coach posts | #526 | `feed-pack-posts.md` | `pack_feed_audience` |
 | "לא טופל" list | #527 | `academy-threads-unhandled.md` | `ask_coach_unhandled` |
+| "לא טופל" reminder hours (G8) | this PR | `academy-threads-unhandled.md` § settings | `ask_coach_unhandled` |
 | workout library | #528 | `workouts-library.md` | `workout_library` |
 | pack-leader status (8) | #532 | `packs-leader-status.md` | `pack_leader_status` |
 | "השבוע שלי" (5) | #533 | `feed-my-week.md` | `feed_my_week` |
