@@ -203,8 +203,11 @@ beforeEach(() => {
 
 const as = async (u: Caller, run: () => Promise<Response>) => { h.user = u; return JSON.stringify(await (await run()).json()); };
 
-/** An adult's answer names no youth (and still names the club); a youth's answer names no adult. */
-async function worlds(run: () => Promise<Response>, opts: { youthSeesYouth?: boolean; adultSeesClub?: boolean } = {}) {
+/**
+ * An adult's answer names no youth (and still names the club); a youth's answer names no adult
+ * and (F4, owner 13.12) no other youth either: a youth sees only themselves + the staff.
+ */
+async function worlds(run: () => Promise<Response>, opts: { youthSeesStaff?: boolean; adultSeesClub?: boolean } = {}) {
   const adult = await as(DANA_U, run);
   if (opts.adultSeesClub !== false) expect(adult, 'an adult still sees the club').toContain(REAL);
   expect(adult, 'an adult sees no youth').not.toContain(NOA_NAME);
@@ -214,43 +217,44 @@ async function worlds(run: () => Promise<Response>, opts: { youthSeesYouth?: boo
   expect(youth, 'a youth sees no adult member').not.toContain(REAL);
   expect(youth).not.toContain('Dana Member');
   expect(youth).not.toContain(`img/${ROY}`);
-  if (opts.youthSeesYouth) expect(youth, 'the youth world is still there').toContain(NOA_NAME);
+  expect(youth, 'a youth sees no other youth (F4)').not.toContain(NOA_NAME);
+  expect(youth).not.toContain(`img/${NOA}`);
+  if (opts.youthSeesStaff) expect(youth, 'the staff still reach a youth').toContain(KOBI_NAME);
   return { adult, youth };
 }
 
 const req = (path: string) => new Request(`http://x${path}`);
 
-describe('closed world, per route: adults never see youth, youth see only youth + staff', () => {
+describe('closed world, per route: adults never see youth, youth see only self + staff (F4)', () => {
   it('GET /api/feed', async () => {
     const { GET } = await import('@/app/api/feed/route');
-    const { youth } = await worlds(() => GET(req('/api/feed?limit=20')), { youthSeesYouth: true });
-    expect(youth, 'the coach is in the youth world').toContain(KOBI_NAME);
+    await worlds(() => GET(req('/api/feed?limit=20')), { youthSeesStaff: true });
   });
 
   it('GET /api/attendance/lineup', async () => {
     const { GET } = await import('@/app/api/attendance/lineup/route');
-    await worlds(() => GET(req('/api/attendance/lineup?weekStart=2026-11-29&day=2')), { youthSeesYouth: true });
+    await worlds(() => GET(req('/api/attendance/lineup?weekStart=2026-11-29&day=2')));
   });
 
   it('GET /api/events/[id]/registrations', async () => {
     const { GET } = await import('@/app/api/events/[id]/registrations/route');
-    await worlds(() => GET(req('/api/events/ev1/registrations'), { params: Promise.resolve({ id: 'ev1' }) }), { youthSeesYouth: true });
+    await worlds(() => GET(req('/api/events/ev1/registrations'), { params: Promise.resolve({ id: 'ev1' }) }));
   });
 
   it('GET /api/athletes (the roster)', async () => {
     const { GET } = await import('@/app/api/athletes/route');
-    await worlds(() => GET(req('/api/athletes')), { youthSeesYouth: true });
+    await worlds(() => GET(req('/api/athletes')));
   });
 
   it('GET /api/athletes/discover (also the @-mention candidates)', async () => {
     const { GET } = await import('@/app/api/athletes/discover/route');
-    await worlds(() => GET(req('/api/athletes/discover')), { youthSeesYouth: true });
+    await worlds(() => GET(req('/api/athletes/discover')));
   });
 
   it('GET /api/search (people + runs, and ?start=1)', async () => {
     const { GET } = await import('@/app/api/search/route');
     await worlds(() => GET(req('/api/search?q=Roy')));
-    await worlds(() => GET(req('/api/search?q=Youth')), { adultSeesClub: false, youthSeesYouth: true });
+    await worlds(() => GET(req('/api/search?q=Youth')), { adultSeesClub: false });
     await worlds(() => GET(req('/api/search?q=morning')));
     await worlds(() => GET(req('/api/search?start=1')), { adultSeesClub: false });
   });
@@ -274,7 +278,7 @@ describe('closed world, per route: adults never see youth, youth see only youth 
     h.user = YOUTH_U;
     const youth = JSON.stringify(await (await GET(req(`/api/notifications/inbox?athleteId=${YAEL}`))).json());
     expect(youth).not.toContain(REAL);
-    expect(youth).toContain(NOA_NAME);
+    expect(youth, 'F4: no row from another youth either').not.toContain(NOA_NAME);
   });
 
   it('GET /api/feed/likes and /api/feed/comments (an adult\'s item: the youth like is hidden; a youth can\'t read it)', async () => {
@@ -284,7 +288,7 @@ describe('closed world, per route: adults never see youth, youth see only youth 
     await worlds(() => comments.GET(req(`/api/feed/comments?itemId=${ITEM_REAL}`)));
   });
 
-  it('GET /api/feed/items/[id]: a youth item is not there for an adult; an adult item not for a youth', async () => {
+  it('GET /api/feed/items/[id]: a youth item is not there for an adult or another youth; a coach item is', async () => {
     const { GET } = await import('@/app/api/feed/items/[id]/route');
     const get = (id: string) => GET(req(`/api/feed/items/${id}`), { params: Promise.resolve({ id }) });
     h.user = DANA_U;
@@ -292,7 +296,8 @@ describe('closed world, per route: adults never see youth, youth see only youth 
     expect((await get(ITEM_YOUTH)).status).toBe(404);
     h.user = YOUTH_U;
     expect((await get(ITEM_REAL)).status).toBe(404);
-    expect((await get(ITEM_YOUTH)).status).toBe(200);
+    expect((await get(ITEM_YOUTH)).status, 'F4: another youth\'s item').toBe(404);
+    expect((await get('00000000-0000-4000-8000-00000000f001')).status, 'a coach item reaches a youth').toBe(200);
     h.user = STAFF_U;
     expect((await get(ITEM_YOUTH)).status).toBe(200);
   });
@@ -305,7 +310,7 @@ describe('closed world, per route: adults never see youth, youth see only youth 
     expect((await get(NOA)).status).toBe(404);
     h.user = YOUTH_U;
     expect((await get(ROY)).status).toBe(404);
-    expect((await get(NOA)).status).not.toBe(404);
+    expect((await get(NOA)).status, 'F4: another youth').toBe(404);
     expect((await get(KOBI)).status).not.toBe(404);
   });
 
@@ -325,7 +330,7 @@ describe('closed world, per route: adults never see youth, youth see only youth 
     await worlds(() => GET(req('/api/groups/leaderboard')));
   });
 
-  it('GET /api/groups: an adult sees no youth group or member; a youth sees only the youth group', async () => {
+  it('GET /api/groups: an adult sees no youth group or member; a youth sees no other member', async () => {
     const { GET } = await import('@/app/api/groups/route');
     const { adult, youth } = await worlds(() => GET(req('/api/groups')), { adultSeesClub: false });
     expect(adult).not.toContain('"U21"');
@@ -349,11 +354,11 @@ describe('closed world, per route: adults never see youth, youth see only youth 
     await worlds(() => tags.GET(req(`/api/photos/tags?folderId=${FOLDER}`)));
   });
 
-  it('GET /api/group-chat: a youth gets only the youth group\'s chat', async () => {
+  it('GET /api/group-chat: a youth gets no chat shared with another athlete (F4: not even the youth group)', async () => {
     const { GET } = await import('@/app/api/group-chat/route');
     h.user = YOUTH_U;
     const body = await (await GET(req('/api/group-chat'))).json() as { chats: Array<{ groupId: string }> };
-    expect(body.chats.map((c) => c.groupId)).toEqual([YG]);
+    expect(body.chats.map((c) => c.groupId)).toEqual([]);
     h.user = DANA_U;
     const adult = await (await GET(req('/api/group-chat'))).json() as { chats: Array<{ groupId: string }> };
     expect(adult.chats.map((c) => c.groupId)).toEqual([G1]);
@@ -372,15 +377,15 @@ describe('closed world, per route: adults never see youth, youth see only youth 
     const live = await import('@/app/api/race-live/[eventId]/route');
     const res = await import('@/app/api/race-live/[eventId]/results/route');
     const { NextRequest } = await import('next/server');
-    await worlds(() => live.GET(new NextRequest('http://x/api/race-live/ev1'), { params: Promise.resolve({ eventId: 'ev1' }) }), { youthSeesYouth: true });
-    await worlds(() => res.GET(new NextRequest('http://x/api/race-live/ev1/results'), { params: Promise.resolve({ eventId: 'ev1' }) }), { youthSeesYouth: true });
+    await worlds(() => live.GET(new NextRequest('http://x/api/race-live/ev1'), { params: Promise.resolve({ eventId: 'ev1' }) }));
+    await worlds(() => res.GET(new NextRequest('http://x/api/race-live/ev1/results'), { params: Promise.resolve({ eventId: 'ev1' }) }));
   });
 
   it('GET /api/club/records and /podium', async () => {
     const rec = await import('@/app/api/club/records/route');
     const pod = await import('@/app/api/club/records/podium/route');
-    await worlds(() => rec.GET(req('/api/club/records')), { youthSeesYouth: true });
-    await worlds(() => pod.GET(req('/api/club/records/podium')), { youthSeesYouth: true });
+    await worlds(() => rec.GET(req('/api/club/records')));
+    await worlds(() => pod.GET(req('/api/club/records/podium')));
   });
 
   it('run-together: no meetup from the other world, and a youth can\'t publish one (no location)', async () => {
@@ -494,19 +499,36 @@ describe('no GPS for youth', () => {
 });
 
 describe('the gate itself (lib/youth/world.ts through callerVisibility / hiddenFromCaller / isTestCaller)', () => {
-  it('callerVisibility: adult hides every youth; youth sees self + youth + staff; staff see all', async () => {
+  it('callerVisibility: adult hides every youth; youth sees self + staff (F4); staff see all', async () => {
     const { callerVisibility } = await import('@/lib/athletes/test-caller-scope');
     const db = fakeDb() as never;
     const adult = await callerVisibility(db, DANA_U);
     expect(adult.scope).toBeNull();
     expect([DANA, ROY, KOBI, YAEL, NOA].map(adult.sees)).toEqual([true, true, true, false, false]);
     const youth = await callerVisibility(db, YOUTH_U);
-    expect([...youth.scope!.athleteIds].sort()).toEqual([YAEL, NOA, KOBI].sort());
-    expect([...youth.scope!.groupIds]).toEqual([YG]);
-    expect([DANA, ROY, KOBI, YAEL, NOA, 'unknown-id'].map(youth.sees)).toEqual([false, false, true, true, true, false]);
+    expect([...youth.scope!.athleteIds].sort()).toEqual([YAEL, KOBI].sort());
+    // The youth group holds another youth, so it is not the caller's alone.
+    expect([...youth.scope!.groupIds]).toEqual([]);
+    expect([DANA, ROY, KOBI, YAEL, NOA, 'unknown-id'].map(youth.sees)).toEqual([false, false, true, true, false, false]);
     expect(youth.hidden.has('unknown-id')).toBe(true);
     const staff = await callerVisibility(db, STAFF_U);
     expect(staff.hidden.size).toBe(0);
+  });
+
+  it('youthCallerVisibility (pure): a group whose only non-staff member is the caller stays; a coach marked youth is still staff', async () => {
+    const { youthCallerVisibility } = await import('@/lib/youth/world');
+    const { visibilityFromIds } = await import('@/lib/athletes/test-accounts');
+    const base = await visibilityFromIds(fakeDb() as never, YOUTH_U, new Set());
+    const SOLO = '00000000-0000-4000-8000-0000000000b8';
+    const roster = [
+      { id: YAEL, group_id: SOLO, status: 'active', role: 'u21' },
+      { id: KOBI, group_id: SOLO, status: 'active', role: 'coach' },
+      { id: NOA, group_id: YG, status: 'active', role: 'coach' },
+      { id: ROY, group_id: G1, status: 'active', role: 'runner' },
+    ];
+    const v = youthCallerVisibility(base, new Set([YAEL, NOA]), roster, YAEL);
+    expect([...v.scope!.groupIds]).toEqual([SOLO]);
+    expect([YAEL, KOBI, NOA, ROY].map(v.sees)).toEqual([true, true, true, false]);
   });
 
   it('hiddenFromCaller', async () => {
@@ -514,7 +536,7 @@ describe('the gate itself (lib/youth/world.ts through callerVisibility / hiddenF
     const db = fakeDb() as never;
     expect(await hiddenFromCaller(db, DANA_U, ROY)).toBe(false);
     expect(await hiddenFromCaller(db, DANA_U, NOA)).toBe(true);
-    expect(await hiddenFromCaller(db, YOUTH_U, NOA)).toBe(false);
+    expect(await hiddenFromCaller(db, YOUTH_U, NOA)).toBe(true);
     expect(await hiddenFromCaller(db, YOUTH_U, KOBI)).toBe(false);
     expect(await hiddenFromCaller(db, YOUTH_U, ROY)).toBe(true);
     expect(await hiddenFromCaller(db, YOUTH_U, YAEL)).toBe(false);
@@ -564,10 +586,11 @@ describe('the gate itself (lib/youth/world.ts through callerVisibility / hiddenF
     expect([DANA, ROY, NOA, YAEL, KOBI].map(now.sees)).toEqual([DANA, ROY, NOA, YAEL, KOBI].map(before.sees));
   });
 
-  it('sameWorldRecipients: pushes, inbox rows and mentions never cross (staff excepted)', async () => {
+  it('sameWorldRecipients: nothing between two athletes when either is youth, youth↔youth included (staff excepted)', async () => {
     const { sameWorldRecipients } = await import('@/lib/youth/world');
     const db = fakeDb() as never;
-    expect((await sameWorldRecipients(db, NOA, [YAEL, DANA, ROY, KOBI])).sort()).toEqual([YAEL, KOBI].sort());
+    expect((await sameWorldRecipients(db, NOA, [YAEL, DANA, ROY, KOBI])).sort()).toEqual([KOBI]);
+    expect(await sameWorldRecipients(db, NOA, [NOA])).toEqual([NOA]);
     expect((await sameWorldRecipients(db, ROY, [YAEL, DANA, KOBI])).sort()).toEqual([DANA, KOBI].sort());
     expect((await sameWorldRecipients(db, KOBI, [YAEL, DANA])).sort()).toEqual([YAEL, DANA].sort());
   });
@@ -576,7 +599,8 @@ describe('the gate itself (lib/youth/world.ts through callerVisibility / hiddenF
     const { suppressedForActor } = await import('@/lib/push');
     expect(await suppressedForActor(NOA, DANA)).toBe(true);
     expect(await suppressedForActor(ROY, YAEL)).toBe(true);
-    expect(await suppressedForActor(NOA, YAEL)).toBe(false);
+    expect(await suppressedForActor(NOA, YAEL), 'F4: youth to youth').toBe(true);
+    expect(await suppressedForActor(KOBI, YAEL), 'staff reach a youth').toBe(false);
     expect(await suppressedForActor(ROY, DANA)).toBe(false);
     expect(await suppressedForActor(NOA, KOBI)).toBe(false);
   });
