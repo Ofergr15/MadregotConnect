@@ -455,7 +455,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/packs/[id]/attendance/history` | GET | requirePackLeader | verified |
 | `/api/packs/[id]/home` | GET | requirePackLeader | verified |
 | `/api/packs/[id]/leader-status` | GET | requirePackLeader | verified |
-| `/api/packs/[id]/leaders` | POST | requireStaffCaller | verified |
+| `/api/packs/[id]/leaders` | GET,POST | requireStaffCaller | verified |
 | `/api/packs/[id]/moments/[mid]/send` | POST | requirePackLeader | verified |
 | `/api/packs/[id]/week-summary` | GET | requireStaff | verified |
 | `/api/packs/mine` | GET | resolveVerifiedCaller | verified |

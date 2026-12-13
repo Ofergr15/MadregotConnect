@@ -56,11 +56,11 @@ export const FEATURES = {
   academy_register: { label: 'הרשמה לאקדמיה מהאפליקציה', defaultEnabled: false },
   /** U21 personal coach: the entry on the registration screen + POST /api/u21/register (club scope, signed-out readable). */
   u21_entry: { label: 'הרשמה ל-U21 (מאמן אישי)', defaultEnabled: false },
-  /** Set 13.12 C10: the U21 youth app (בית / פיד נוער / הודעות / אני). Club scope only, fails closed. First server reader:
-   *  the youth ↔ staff thread, GET/POST /api/youth/messages (docs/native-contracts/youth-messages.md). Off → 404
-   *  `feature_off`. Stays off (legal opinion pending). The closed world (lib/youth/world.ts) is data-based and holds
-   *  with this off. */
-  youth_u21: { label: 'אפליקציית נוער U21', defaultEnabled: false },
+  /** 13.12 (native C11, r-u21-app): a caller whose role is `u21` gets the youth shell (Features/Youth) instead of the
+   *  member shell. Server reader (C10): the youth ↔ staff thread, GET/POST /api/youth/messages
+   *  (docs/native-contracts/youth-messages.md), club scope, fails closed; off → 404 `feature_off`. The youth closed
+   *  world (lib/youth/world.ts, migration 414) is data-based and holds with this off. Owner 13.12: stays OFF. */
+  youth_u21: { label: 'U21: אפליקציית הנוער (מעטפת נוער)', defaultEnabled: false },
   /** b23 GW1: the redesigned signed-out gateway in the native app (Ofer approved v4.1, 24.11). Public: read signed out. */
   gateway_v4: { label: 'מסך כניסה חדש (v4)', defaultEnabled: false },
   /** r17: the native "יש גרסה חדשה" gate — blocking screen below minAppVersion, dismissible banner below softAppVersion
