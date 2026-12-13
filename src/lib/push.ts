@@ -3,6 +3,7 @@ import { OUTBOUND_TIMEOUT_MS } from '@/lib/http/timeout';
 import { logRetry, withRetry } from '@/lib/http/retry';
 import { readCutoff, isMissingColumn } from '@/lib/notifications/seen';
 import { isTestAccount } from '@/lib/athletes/test-accounts';
+import { sameWorldRecipients } from '@/lib/youth/world';
 import { isPendingActor } from '@/lib/auth/pending-athletes';
 import * as webpush from 'web-push';   // 4.x is ESM with named exports only (no default)
 import { msUntilQuietEnds, quietDecision, readQuietHours, QUIET_DEFERRED_KIND } from '@/lib/notifications/quiet-hours';
@@ -1028,7 +1029,8 @@ export async function notifyTeammatesOfActivity(activity: {
   // Runs of runners I picked (prefs.ts teammateRunAllowed): a follower who chose "only the runners I
   // picked" and didn't pick this one gets neither the push nor the history row. `off` and the
   // inherited `teammates` mute are left to the category filter below, as before (row kept, no buzz).
-  const followerIds = await followersWhoPickedOrAll(supabase, allFollowerIds, activity.athleteId);
+  // U21 youth (migration 414, F4): a youth's run reaches only staff followers, and an adult's reaches no youth.
+  const followerIds = await sameWorldRecipients(supabase, activity.athleteId, await followersWhoPickedOrAll(supabase, allFollowerIds, activity.athleteId));
   if (followerIds.length === 0) return 0;
 
   const subs = await subscriptionsForAthletes(followerIds);
@@ -1310,6 +1312,9 @@ export async function suppressedForTestActor(actorAthleteId: string | null | und
 export async function suppressedForActor(actorAthleteId: string | null | undefined, recipientId: string): Promise<boolean> {
   if (!actorAthleteId || actorAthleteId === recipientId) return false;
   if (await suppressedForTestActor(actorAthleteId, recipientId)) return true;
+  // U21 youth closed world (migration 414, F4): nothing passes between two athletes when either is youth
+  // unless one side is staff. Fails closed.
+  if ((await sameWorldRecipients(createServerClient(), actorAthleteId, [recipientId])).length === 0) return true;
   return pendingActorCached(actorAthleteId);
 }
 

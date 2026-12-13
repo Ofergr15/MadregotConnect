@@ -74,7 +74,9 @@ export async function storyAuthors(db: any, emails: Array<string | null | undefi
     const { data, error } = await db.from('athletes').select('id, email, name, avatar_url, status, approved').in('email', want);
     if (error) return out;
     const { testAccountIds } = await import('@/lib/athletes/test-accounts');
-    const tests = await testAccountIds(db);
+    const { clubHiddenIds } = await import('@/lib/youth/world');
+    // Test accounts + U21 youth (migration 414): not in the club's stories.
+    const tests = await clubHiddenIds(db, testAccountIds(db));
     for (const a of (data || []) as Array<{ id: string; email: string; name: string | null; avatar_url: string | null; status: string | null; approved: boolean | null }>) {
       if (a.status !== 'active' || a.approved === false || tests.has(a.id) || !a.name) continue;
       out.set(String(a.email || '').toLowerCase(), { name: a.name, avatarUrl: a.avatar_url ?? null });

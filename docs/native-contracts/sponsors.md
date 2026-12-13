@@ -44,10 +44,33 @@ table `sponsors` (migration **412**, not applied yet: run after merge).
 | 503 | `maintenance` | maintenance window |
 | 500 | `internal` | anything else (the log gets the detail) |
 
-## Writing
+## Staff writes: /api/sponsors/manage (set 13.12 B6)
 
-There is no write route yet. Staff add rows in the Supabase SQL editor. A `placement='event'` row needs
-`event_id`, and a `home` row must not have one (a CHECK enforces both).
+Staff add, edit and remove sponsors here, and the member card above serves what they write. Server:
+`src/app/api/sponsors/manage/route.ts`, `src/app/api/sponsors/manage/[id]/route.ts`, gate
+`src/lib/sponsors/manage-server.ts`, rules `validSponsorWrite` in `src/lib/sponsors/sponsors.ts`.
+
+- **Auth:** `requireStaff`. No session → `401`; a member → `403 { code: "staff_required" }` on every verb.
+  **There is no member or public write.** Writes are refused while viewing-as (`403 view_as`).
+- **Flag:** `native_sponsors`, resolved like the member read. Off → `404 feature_off`.
+- Before migration 412 → `503 { code: "unavailable" }`.
+
+| route | body | answer |
+|---|---|---|
+| `GET /api/sponsors/manage` | — | `{ sponsors: [StaffSponsor] }`: every row, out-of-window too, by placement, `sort_order`, `created_at` |
+| `POST /api/sponsors/manage` | `{ name, placement, eventId?, tagline?, logoUrl?, link?, activeFrom?, activeUntil?, sortOrder? }` | `201 { sponsor }` |
+| `PATCH /api/sponsors/manage/{id}` | any POST field; absent = unchanged, `null` clears an optional one | `{ sponsor }` |
+| `DELETE /api/sponsors/manage/{id}` | — | `204` |
+
+`StaffSponsor` = the card item plus `{ placement, eventId, activeFrom, activeUntil, sortOrder, live }`, where `live` means
+the member card serves it today.
+
+Validation (`400 { code: "bad_request", fields: [...] }`, naming every bad field; nothing is written):
+- `name` 1–120 characters (trimmed). `tagline` ≤ 200 or null. `logoUrl` / `link`: `https://` or null.
+- `placement` `home` | `event`. An `event` row needs `eventId` (a uuid of an existing event, else
+  `400 unknown_event`). A `home` row must not have one; PATCHing a row to `home` drops its event.
+- `activeFrom` / `activeUntil`: real `YYYY-MM-DD` or null, and from ≤ until. `sortOrder`: an integer.
+- Unknown or malformed `{id}` → `404 not_found`.
 
 ## Native neighbour
 
