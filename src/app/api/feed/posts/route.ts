@@ -6,6 +6,7 @@ import { requireAthlete, requireSession, authError } from '@/lib/auth-session';
 import { FEED_SELECT, projectFeedItem } from '@/lib/feed/project';
 import { sanitizeMediaList } from '@/lib/feed/media';
 import { notifyMentions } from '@/lib/feed/notify';
+import { clipPreview } from '@/lib/feed/mentions';
 import { resolveAudience } from '@/lib/push';
 import { legacyPush } from '@/lib/notifications/legacy-transport';
 import { sendNotification } from '@/lib/notifications/send';
@@ -86,7 +87,7 @@ export async function POST(request: Request) {
         const subs = (await resolveAudience('group', auth.user.groupId))
           .filter((s) => s.athlete_id !== auth.user.athleteId);
         if (subs.length > 0) {
-          const preview = body.length > 80 ? `${body.slice(0, 80)}…` : body;
+          const preview = clipPreview(body, 80);
           const push = (locale: NotificationLocale) => ({
             ...feedPostCopy(locale, { name: auth.user.name, preview }),
             url: `/feed?item=${created.id}`,
