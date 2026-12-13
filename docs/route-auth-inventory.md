@@ -1,6 +1,6 @@
 # API route auth inventory
 
-Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-13 (540 routes). Pinned by
+Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-13 (542 routes). Pinned by
 `src/__tests__/routeAuthInventory.test.ts`: a new route must either gate on a verified
 session (or CRON_SECRET / a device token / a signed URL) or be added to the public allowlist
 there with a reason — so this file and the code cannot silently drift apart. The test reads the
@@ -580,6 +580,8 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/shoes` | DELETE,GET,PATCH,POST | checkShoeAlert, requireCallerForAthlete | verified |
 | `/api/social/folders` | GET,PATCH,POST | createFolderNow, gate, requireSession | verified |
 | `/api/sponsors` | GET | resolveVerifiedCaller | verified |
+| `/api/sponsors/manage` | GET,POST | sponsorStaffGate, requireStaffCaller | verified |
+| `/api/sponsors/manage/[id]` | DELETE,PATCH | sponsorStaffGate, requireStaffCaller | verified |
 | `/api/staff/attention` | GET | resolveVerifiedCaller | verified |
 | `/api/store/orders` | GET,POST | notifyStaff, requireCallerForAthlete | verified |
 | `/api/store/products` | GET | - | allowlisted |
