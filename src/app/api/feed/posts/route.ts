@@ -92,6 +92,8 @@ export async function POST(request: Request) {
             url: `/feed?item=${created.id}`,
             tag: `feed-post-${created.id}`,
             category: 'teammates' as const,
+            // The author — routes the group push through the actor gate in sendPushDetailed.
+            actorAthleteId: auth.user.athleteId,
           });
           // notif_unified_senders (d0112): the group minus the author, resolved above, as before.
           if (await unifiedSendersOn()) await sendNotification('feed_post', { devices: subs }, { push });

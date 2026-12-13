@@ -312,12 +312,12 @@ describe('GET /api/feed — paging', () => {
     expect(body.items).toEqual([]);
     expect(body.nextCursor).toBe(`${(feedRows[1] as { occurred_at: string }).occurred_at},${(feedRows[1] as { id: string }).id}`);
   });
-  it('a DB error → 500 { error }', async () => {
+  it('a DB error → 500 { error, code } — the fixed body, never the DB text (T106)', async () => {
     session = member();
     answer = (q) => (q.table === 'feed_items' ? { data: null, error: { message: 'boom' } } : feedDb(q));
     const res = await get();
     expect(res.status).toBe(500);
-    expect(Object.keys(await res.json())).toEqual(['error']);
+    expect(await res.json()).toEqual({ error: 'Failed to load feed', code: 'internal' });
   });
 });
 
