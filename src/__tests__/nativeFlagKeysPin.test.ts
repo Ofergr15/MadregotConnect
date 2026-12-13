@@ -178,6 +178,7 @@ const NATIVE_KEYS = [
   'native_scheduled_composer',
   'native_score_explain',
   'native_search_start',
+  'native_season_change',
   'native_self_group_change',
   'native_settings_design',
   'native_settings_map_prefs',
