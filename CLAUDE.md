@@ -779,7 +779,8 @@ Pinned by `src/__tests__/academyOnline.test.ts`; contract `docs/native-contracts
 Recorded exposure change, **2026-12-13** (set 13.12, flag `pack_leader_status`): the first write of `pack_leaders`
 outside the SQL editor — `POST /api/packs/{id}/leaders { athleteId, leader }`, **staff only** (`requireStaffCaller`;
 a leader cannot appoint another), active club members only. Making someone a leader is what gives them T123's
-leader-status read and the b23 leader reads of that pack, so it stays a staff decision. Pinned by
+leader-status read and the b23 leader reads of that pack, so it stays a staff decision. `GET` on the same path
+(B9) reads the leaders back, under the same staff gate and flag, as names only. Pinned by
 `src/__tests__/packLeaderAssign.test.ts`; contract `docs/native-contracts/packs-leader-assign.md`.
 Recorded exposure change, **2026-12-13** (Roi 12.12 item 12 option a, flag `ai_week_suggest`, default off;
 migration 409 unapplied): `week_suggestions` holds a coach's **draft** of next week per pack, built deterministically
