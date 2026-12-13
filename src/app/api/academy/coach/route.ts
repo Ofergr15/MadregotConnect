@@ -129,6 +129,6 @@ export async function PUT(request: Request) {
     });
   } catch (error: any) {
     console.error('Academy coach assign error:', error);
-    return NextResponse.json({ error: error.message || 'Failed to assign the coach' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to assign the coach' }, { status: 500 });
   }
 }
