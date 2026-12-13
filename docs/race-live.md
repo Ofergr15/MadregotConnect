@@ -144,6 +144,9 @@ Rehearse this exact flow on the rehearsal day with `source: "manual"` and pushes
 Research: review-2026-11-20/valencia-live-research.md — the organizer publishes no feed and LiveTrack is
 share-link only, so **the runner's own phone is the only legal source at 1–2 minute freshness.**
 
+- **U21 youth (migration 414, set 13.12 C10):** a youth athlete's position is never stored — the phone POST
+  answers 403 `{ error: 'youth', code: 'youth_no_live_location' }` and `writePosition` refuses LiveTrack rows too;
+  the board drops any youth position and serves no map to a youth viewer. Data-based (`athletes.is_youth`), flags off too.
 - **Write:** `POST /api/race-live/{eventId}/position { lat, lon, distanceM, elapsedSec, at }` — the CALLER's
   own row only. Identity is the JWT (`resolveVerifiedCaller`); there is no athlete id in the body, and staff
   cannot write for anyone. Refused unless: `race_live_phone` on for the caller, the race window is open

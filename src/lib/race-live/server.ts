@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { youthAthleteIds } from '@/lib/youth/world';
 import { createServerClient } from '@/lib/supabase/server';
 import { isMissingTable, isMissingColumn } from '@/lib/supabase/schema-drift';
 
@@ -115,6 +116,10 @@ export async function entriesWithSharing<T = Record<string, unknown>>(db: Db, ev
 
 /** The one race_positions write (phone + LiveTrack). Stamps `source`; retries without it pre-225. */
 export async function writePosition(db: Db, row: Record<string, unknown> & { source: 'phone' | 'livetrack' }): Promise<{ error: unknown }> {
+  // U21 youth (migration 414): a youth athlete's live location is never stored (phone or LiveTrack).
+  // Fails closed: a failed youth read stores nothing.
+  const youth = await youthAthleteIds(db as never);
+  if (youth.failed || youth.ids.has(String(row.athlete_id))) return { error: { message: 'youth_no_live_location', code: 'youth_no_live_location' } };
   const first = await db.from('race_positions').upsert(row, { onConflict: 'event_id,athlete_id' });
   if (!first.error || !isMissingColumn(first.error, 'source')) return { error: first.error };
   const { source: _drop, ...rest } = row;
@@ -453,7 +458,11 @@ export async function liveBoard(db: Db, eventId: string, viewerId: string | null
   // Live location is a race-window thing only: outside it nobody's position is read at all,
   // whatever the purge has or hasn't deleted yet.
   const windowOpen = raceWindowOpen(cfg ? { active: !!cfg.active, poll_from: cfg.poll_from ?? null, poll_to: cfg.poll_to ?? null } : null, nowMs);
-  const posRows = mapOn && windowOpen ? checked(await db.from('race_positions').select('athlete_id, lat, lon, distance_m, elapsed_sec, at').eq('event_id', eventId), 'race_positions') : [] as any[];
+  // U21 youth (migration 414): no live position of a youth on the map, and no map for a youth viewer.
+  const youth = await youthAthleteIds(db as never);
+  const noMapForViewer = youth.failed || (!!viewerId && youth.ids.has(viewerId));
+  const posRowsRaw = mapOn && windowOpen && !noMapForViewer ? checked(await db.from('race_positions').select('athlete_id, lat, lon, distance_m, elapsed_sec, at').eq('event_id', eventId), 'race_positions') : [] as any[];
+  const posRows = (posRowsRaw || []).filter((r: { athlete_id: unknown }) => !youth.ids.has(String(r.athlete_id)));
   const ltOf = new Map((goals || []).map((g: any) => [String(g.athlete_id), g]));
   const groupOf = new Map((groups || []).map((g: any) => [String(g.athlete_id), g.event_pace_groups?.label ?? null]));
   const goalOf = new Map((goals || []).map((g: any) => [String(g.athlete_id), g.goal_sec ?? null]));
