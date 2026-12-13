@@ -222,7 +222,7 @@ describe('GET /api/activities/details — runs only (lib/activities/sport.ts)', 
     row = { ...ROW, activity_type: type };
     const res = await get(`?activityId=${ACT_ID}`);
     expect(res.status).toBe(404);
-    expect(await res.json()).toEqual({ error: 'Activity not found' });
+    expect(await res.json()).toMatchObject({ error: 'Activity not found' });
   });
 
   it.each(['running', 'trail_running', null])('a %s row still opens', async (type) => {

@@ -146,7 +146,7 @@ describe('every surface reads the shared rule', () => {
   const src = (p: string) => readFileSync(p, 'utf8');
   it.each([
     ['src/lib/activities/strength-feed.ts', /dropNonRunActivities\(/],
-    ['src/app/api/activities/details/route.ts', /if \(!isRunType\(r\.activity_type\)\) \{\s*return NextResponse\.json\(\{ error: 'Activity not found' \}, \{ status: 404 \}\)/],
+    ['src/app/api/activities/details/route.ts', /if \(!isRunType\(r\.activity_type\)\) \{\s*return NextResponse\.json\(errorBody\(404, 'Activity not found'\), \{ status: 404 \}\)/],
     ['src/app/api/club/today/route.ts', /filterQualifyingRuns\(/],
     ['src/app/api/athletes/[id]/runs/route.ts', /buildRangeRuns\(\(data \?\? \[\]\)\.filter\(isRunRow\)\)/],
     ['src/app/api/athletes/[id]/stats/route.ts', /const acts = allActs\.filter\(isRunRow\)/],
