@@ -148,6 +148,8 @@ const athlete = (id: string, name: string, group: string | null, extra: Row = {}
 });
 
 let people: Row[] = [];
+// The youth list is cached for 60 s per process; every test here builds its own roster.
+beforeEach(async () => (await import('@/lib/youth/world')).clearYouthCache());
 beforeEach(() => {
   h.testIds = new Set();
   h.user = DANA_U;
@@ -582,9 +584,11 @@ describe('the gate itself (lib/youth/world.ts through callerVisibility / hiddenF
   });
 
   it('clubHiddenIds: test accounts + youth; throws (fails closed) on a failed youth read', async () => {
-    const { clubHiddenIds } = await import('@/lib/youth/world');
+    const { clubHiddenIds, clearYouthCache } = await import('@/lib/youth/world');
     const ids = await clubHiddenIds(fakeDb() as never, new Set(['t1']));
     expect([...ids].sort()).toEqual(['t1', NOA, YAEL].sort());
+    // With no good list in the cache (a cold instance), a failed read fails closed.
+    clearYouthCache();
     const broken = { from: () => ({ select: () => ({ eq: async () => ({ data: null, error: { code: '57014', message: 'timeout' } }) }) }) } as never;
     await expect(clubHiddenIds(broken, new Set())).rejects.toThrow();
   });

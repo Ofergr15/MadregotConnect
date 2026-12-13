@@ -805,11 +805,13 @@ and rides the existing gates: `callerVisibility` (both directions), `hiddenFromC
 member-to-member notification), `clubHiddenIds` (the cached, viewer-independent lists: leaderboard, standings,
 club records, club stories, birthday posts, the birthdays lane), plus `forYouthWorld` (`/api/groups`),
 `withoutYouthRecords` (a stored records snapshot), `gpsWithheld` / `stripGps` / `routeForViewer(…, youth)` and
-`ProjectContext.youth` (the feed projection). **Fails closed** for youth: a failed youth read leaves a non-staff
+`ProjectContext.youth` (the feed projection). The youth list is **cached 60 s per process**
+(`youthAthleteIds`; `clearYouthCache()` for tests), and a failed read **reuses the last good list**. **Fails
+closed** only when no list was ever read on that instance: a failed youth read then leaves a non-staff
 caller with only themselves, withholds GPS, stores no position, and makes a shared list answer its usual error
 rather than cache a minor in it; a *missing* column (414 not pasted) is not an error — there are no youth.
 **What changes for adults today: nothing** — no row has `is_youth`, so every function hands back its input after
-one small indexed read (`idx_athletes_is_youth`); the only difference is on a failed youth read (above). The
+one small indexed read (`idx_athletes_is_youth`, at most once a minute); the only difference is on a failed youth read (above). The
 health card (`youth_health`) and guardian consent (`youth_guardian_consent`) are service-role only (RLS on, anon
 and authenticated revoked) and **no route reads them yet**: a future one must be `requireStaff`. The `u21` role
 can only sit on a youth row (CHECK). Pinned by `src/__tests__/youthClosedWorld.test.ts` (one test per route, both
