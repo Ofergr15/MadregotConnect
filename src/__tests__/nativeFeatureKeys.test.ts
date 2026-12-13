@@ -29,6 +29,7 @@ import { FEATURES } from '@/lib/features/flags';
  * 11.12 (T108): + native_flag_catalog (the staged-rollout screen fed by the /api/features/me catalog).
  * 13.12: + native_academy_online (native r-academy-online, the online academy track).
  * 13.12: + ai_week_suggest (native r-ai-suggest, the coach week-suggestion screen).
+ * 13.12 (owner F2): + joiners_in_progress (the joiners screen's in-progress list + remind, docs/native-contracts/joiners-in-progress.md).
  */
 const NATIVE_KEYS = [
   "academy_chat_send",
@@ -54,6 +55,7 @@ const NATIVE_KEYS = [
   "data_sources",
   "feed_banner",
   "gateway_v4",
+  "joiners_in_progress",
   "mgmt_home_v3",
   "native_academy_action_cards",
   "native_academy_bulk_band",

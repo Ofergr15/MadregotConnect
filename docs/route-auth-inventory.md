@@ -1,6 +1,6 @@
 # API route auth inventory
 
-Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-13 (542 routes). Pinned by
+Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-13 (544 routes). Pinned by
 `src/__tests__/routeAuthInventory.test.ts`: a new route must either gate on a verified
 session (or CRON_SECRET / a device token / a signed URL) or be added to the public allowlist
 there with a reason — so this file and the code cannot silently drift apart. The test reads the
@@ -215,11 +215,13 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/admin/data-check` | GET | requireStaff | verified |
 | `/api/admin/email-health` | GET | requireStaff | verified |
 | `/api/admin/entry-queue` | GET | requireStaffCaller | verified |
-| `/api/admin/entry-queue/nudge` | POST | notifyAthlete, requireStaffCaller | verified |
+| `/api/admin/entry-queue/nudge` | POST | nudgeOne, requireStaffCaller | verified |
 | `/api/admin/entry-queue/remove` | POST | requireStaffCaller | verified |
 | `/api/admin/finance` | GET | resolveVerifiedCaller | verified |
 | `/api/admin/finance/remind` | POST | notifyAthlete, resolveVerifiedCaller | verified |
 | `/api/admin/group-change-requests` | GET,POST | requireStaffCaller | verified |
+| `/api/admin/joiners/in-progress` | GET | joinersGate, requireStaffCaller | verified |
+| `/api/admin/joiners/remind` | POST | joinersGate, requireStaffCaller | verified |
 | `/api/admin/leads` | GET | requireStaffCaller | verified |
 | `/api/admin/leads/touch` | POST | requireStaffCaller | verified |
 | `/api/admin/login` | POST | - | allowlisted |
