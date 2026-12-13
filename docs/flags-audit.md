@@ -85,7 +85,7 @@ Order is cheapest-and-safest first. Each step is its own small PR; none needs a 
 
 Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests excluded), plus a read-only `git grep` of `native-ios @ 07b242fb (2026-11-22)`.
 
-**288 enablement keys**: 41 server-gated, 5 read only by web UI, 5 read only on the native branch, **237 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
+**289 enablement keys**: 41 server-gated, 5 read only by web UI, 5 read only on the native branch, **238 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
 
 | key | label | default | public | server gate | web UI | other mentions | iOS (native-ios) | status |
 |---|---|---|---|---|---|---|---|---|
@@ -370,6 +370,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `native_week_rings_own_feed` | טבעות השבוע מהפיד שלי | off |  | — | — | — | — | catalog-only |
 | `native_mgmt_quiet` | ניהול: מסך בית שקט | off |  admin-only | — | — | — | — | catalog-only |
 | `native_joiners_in_progress` | בקשות הצטרפות: גם מי שבתהליך | off |  | — | — | — | — | catalog-only |
+| `native_club_day_bars` | מועדון: עמודות ק״מ יומיות לדבוקות וקו "שבוע חדש" (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `pack_feed_audience` | הודעה לדבוקה: רק הדבוקה רואה בפיד | off |  | `lib/feed/audience.ts` | — | — | — | server-gated |
 | `ask_coach_leader_routing` | שאלה למאמן: גם למובילי הדבוקה | off |  | `app/api/academy/threads/messages/route.ts` | — | `lib/academy/ask-coach.ts` | — | server-gated |
 | `native_owner_flags` | ניהול: הפיצ׳רים שלי — הדלקה אצלי או לכולם (בעלים בלבד) | off |  | — | — | — | — | catalog-only |
