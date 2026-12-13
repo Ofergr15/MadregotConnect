@@ -1,6 +1,7 @@
 {
   "$comment": "Response contracts for the routes the native iOS app calls (ios/docs/API_CONTRACT.md on branch native-ios + the Swift client on u21-native). Success (2xx) bodies only. Validated by src/__tests__/iosRouteContracts.test.ts; breaking changes against docs/contracts/ios-routes.baseline.json fail CI. Subset of JSON Schema: type, properties, required, items, enum, $ref to #/$defs.",
   "$defs": {
+    "AcademyOnlineGoal": {"type": "object", "required": ["id", "title", "done", "doneAt"], "properties": {"id": {"type": "string"}, "title": {"type": "string"}, "done": {"type": "boolean"}, "doneAt": {"type": ["string", "null"]}}},
     "ClubTrend": {
       "$comment": "lib/admin/club-week.ts Trend: this club week so far vs the same stretch of last week.",
       "type": "object", "required": ["now", "prev"],
@@ -1946,6 +1947,26 @@
         "type": "object", "required": ["accepted"],
         "properties": { "accepted": { "type": "number" } }
       }
+    },
+    "academy-online.me": {
+      "method": "GET", "path": "/api/academy/online/me",
+      "note": "13.12 r-academy-online (AcademyOnlineModel.swift AOParse.home). The caller's own online academy: track online|frontal (null column = frontal), the first academy coach, the season's one Zoom link (app_settings academy_online_season; zoomNextDate every zoomEveryDays from zoomFirstDate), academy+club content_items (content newest first; event/zoom from today, soonest first), own goals oldest first. 404 while native_academy_online is off; 403 not_academy outside the academy. docs/native-contracts/academy-online.md.",
+      "response": {"type": "object", "required": ["track", "coach", "season", "content", "events", "goals"], "properties": {"track": {"type": "string", "enum": ["online", "frontal"]}, "coach": {"type": ["object", "null"], "required": ["name"], "properties": {"name": {"type": "string"}}}, "season": {"type": ["object", "null"], "required": ["name", "zoomLink", "zoomFirstDate", "zoomTime", "zoomEveryDays", "zoomNextDate"], "properties": {"name": {"type": ["string", "null"]}, "zoomLink": {"type": ["string", "null"]}, "zoomFirstDate": {"type": ["string", "null"]}, "zoomTime": {"type": ["string", "null"]}, "zoomEveryDays": {"type": "number"}, "zoomNextDate": {"type": ["string", "null"]}}}, "content": {"type": "array", "items": {"type": "object", "required": ["id", "title", "body", "link", "date"], "properties": {"id": {"type": "string"}, "title": {"type": "string"}, "body": {"type": ["string", "null"]}, "link": {"type": ["string", "null"]}, "date": {"type": ["string", "null"]}}}}, "events": {"type": "array", "items": {"type": "object", "required": ["id", "title", "date", "startTime", "location"], "properties": {"id": {"type": "string"}, "title": {"type": "string"}, "date": {"type": "string"}, "startTime": {"type": ["string", "null"]}, "location": {"type": ["string", "null"]}}}}, "goals": {"type": "array", "items": {"$ref": "#/$defs/AcademyOnlineGoal"}}}}
+    },
+    "academy-online.goals.list": {
+      "method": "GET", "path": "/api/academy/online/goals",
+      "note": "?athleteId=<trainee>. The trainee's coaches or the academy manager; another coach 403 not_your_trainee. 404 flag off; 503 unavailable before migration 411.",
+      "response": {"type": "object", "required": ["goals"], "properties": {"goals": {"type": "array", "items": {"$ref": "#/$defs/AcademyOnlineGoal"}}}}
+    },
+    "academy-online.goals.create": {
+      "method": "POST", "path": "/api/academy/online/goals",
+      "note": "{ athleteId, title (1-120) } -> 201. Same gate as goals.list; 409 too_many over 50.",
+      "response": {"type": "object", "required": ["goal"], "properties": {"goal": {"$ref": "#/$defs/AcademyOnlineGoal"}}}
+    },
+    "academy-online.goals.update": {
+      "method": "PATCH", "path": "/api/academy/online/goals/[id]",
+      "note": "{ done: Bool }. The member's OWN goal only; anyone else's is 404 not_found.",
+      "response": {"type": "object", "required": ["goal"], "properties": {"goal": {"$ref": "#/$defs/AcademyOnlineGoal"}}}
     }
   }
 }

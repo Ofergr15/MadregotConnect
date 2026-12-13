@@ -638,6 +638,10 @@ export const FEATURES = {
   /** Set 12.12 B5: season change — GET/POST /api/season/next(/answer) (members: "continuing in your pack?" + the season
    *  that ends in numbers) and GET/PUT /api/admin/season/next + POST …/open (staff). Migration 413. Per athlete; off = 404. */
   native_season_change: { label: 'מעבר עונה: אישור דבוקה ופתיחת עונה', defaultEnabled: false },
+  /** Set 13.12 (native r-academy-online): the online academy — GET /api/academy/online/me (the member's own
+   *  track, coach, season Zoom, academy content/events, goals) and /api/academy/online/goals (coaches set, the
+   *  member ticks). Per caller; off = 404 on every online route. Migration 411. lib/academy/online.ts. */
+  native_academy_online: { label: 'האקדמיה אונליין: תוכן, זום ויעדים אישיים (אפליקציה)', defaultEnabled: false },
   /** Native (second computer, build 41): records card shows a partial list while the rest loads. */
   native_club_records_partial: { label: 'שיאים: מציג חלק בזמן טעינה', defaultEnabled: false },
   /** Native (build 41): week rings read from the athlete's own feed. */
