@@ -1,4 +1,4 @@
-# POST /api/packs/{id}/leaders
+# GET + POST /api/packs/{id}/leaders
 
 **מה המשתמש רואה:** איש צוות משבץ מוביל לדבוקה (או מסיר אותו) ישירות מהאפליקציה, במקום לשלוח את השם לעופר או לרועי.
 
@@ -11,7 +11,16 @@ The staff path of native `r-pack-leader-empty` (`PackLeaderNoLeaderView.assignCa
   leader included, gets `403 { code: "staff_required" }`. View-as → `403 { code: "view_as" }`.
 - A pack may have several leaders (`pack_leaders` key = pack + athlete), so the write is per person.
 
-## Request
+## GET — who leads the pack now
+
+`GET /api/packs/{id}/leaders`, no body. The same gate and flag as the POST (staff only, `pack_leader_status`),
+and the same 200 body as below, so the staff screen can show the current leaders before changing them.
+View-as may read (it is not a write). A pack with no leaders answers `leaders: []`.
+
+Errors: `403 staff_required`, `404 not_found` (no such pack, or not a uuid), `404 feature_off`, `503 unavailable`
+(migration 215 not pasted). No `400`: there is no body.
+
+## POST request
 
 ```json
 { "athleteId": "uuid", "leader": true }
@@ -19,7 +28,7 @@ The staff path of native `r-pack-leader-empty` (`PackLeaderNoLeaderView.assignCa
 
 `leader: true` adds them (idempotent); `leader: false` removes them (removing a non-leader is a no-op, 200).
 
-## Response 200 — the pack's leaders after the write
+## Response 200 — the pack's leaders (GET), or after the write (POST)
 
 ```json
 {
@@ -30,7 +39,7 @@ The staff path of native `r-pack-leader-empty` (`PackLeaderNoLeaderView.assignCa
 
 `inPack: false` = the leader runs in another pack (allowed; show it so staff notice). Sorted by name.
 
-## Errors
+## POST errors
 
 | status | code | when |
 |---|---|---|

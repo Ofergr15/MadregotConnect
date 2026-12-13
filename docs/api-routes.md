@@ -605,7 +605,7 @@ Who may call each route, and why the public ones are safe, is in `docs/route-aut
 | `/api/packs/[id]/attendance` | GET,POST | requirePackLeader | dyn | GET /api/packs/:id/attendance?date=YYYY-MM-DD — the pack's register for one session. |
 | `/api/packs/[id]/home` | GET | requirePackLeader | dyn | GET /api/packs/:id/home — the leader's home: today's session, who read the plan, days since each member's last run, and the pack's moments. |
 | `/api/packs/[id]/leader-status` | GET | requirePackLeader | dyn | GET /api/packs/:id/leader-status — T123 (Roi 12.12 item 8). |
-| `/api/packs/[id]/leaders` | POST | requireStaffCaller | dyn | POST /api/packs/:id/leaders { athleteId, leader: true / false } → { pack, leaders: [{ athleteId, name, inPack }] } Staff only (requireSta… |
+| `/api/packs/[id]/leaders` | GET,POST | requireStaffCaller | dyn | GET /api/packs/:id/leaders → { pack, leaders: [{ athleteId, name, inPack }] } The same staff gate and flag as the POST below, and the sam… |
 | `/api/packs/[id]/moments/[mid]/send` | POST | requirePackLeader | dyn | POST /api/packs/:id/moments/:mid/send — a person presses send; nothing sends on its own. |
 | `/api/packs/[id]/week-summary` | GET | requireStaff | dyn | GET /api/packs/:id/week-summary?week=YYYY-MM-DD — the cron's digest of the pack chat. |
 | `/api/packs/mine` | GET | resolveVerifiedCaller | dyn | GET /api/packs/mine — the caller's own pack (role 'member') and every pack they lead (role 'leader', migration 215). |

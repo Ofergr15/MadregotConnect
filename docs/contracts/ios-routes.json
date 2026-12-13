@@ -748,6 +748,9 @@
                 "string",
                 "null"
               ]
+            },
+            "isStaff": {
+              "type": "boolean"
             }
           }
         },

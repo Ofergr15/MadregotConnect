@@ -48,6 +48,18 @@ export async function readLeaders(db: Db, packId: string): Promise<LeaderOut[] |
     .sort((a, b) => a.name.localeCompare(b.name, 'he'));
 }
 
+/**
+ * GET: the pack's leaders, the same body the POST answers after a write. No such pack is 404; a missing `pack_leaders` (migration 215) is 503 like the POST.
+ */
+export async function listLeaders(db: Db, packId: string): Promise<Response> {
+  if (!UUID_RE.test(packId)) return err(404, 'not_found', 'No such pack');
+  const pack = await loadPack(db as never, packId);
+  if (!pack) return err(404, 'not_found', 'No such pack');
+  const leaders = await readLeaders(db, packId);
+  if (leaders === null) return err(503, 'unavailable', 'pack_leaders is not there yet (migration 215)');
+  return NextResponse.json({ pack: { id: pack.id, name: pack.name, groupIndex: pack.groupIndex }, leaders });
+}
+
 export async function assignLeader(db: Db, caller: VerifiedCaller, packId: string, body: unknown): Promise<Response> {
   if (!UUID_RE.test(packId)) return err(404, 'not_found', 'No such pack');
   const input = parseAssign(body);

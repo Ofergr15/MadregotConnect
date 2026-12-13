@@ -395,6 +395,10 @@ paces are pace at a finer grain and would hand back the average the athlete just
 visibly in the colours and exactly in the JSON. If you add anything else derived from
 `splits` to the feed, mask it the same way.
 
+Feed items also carry `author.isStaff` (X3, 2026-12-13): a boolean saying the author holds a staff role
+(primary or extra), plus `true` for an authorless announcement. Only the boolean ships, never the role names.
+Contract `docs/native-contracts/feed-author-is-staff.md`, pinned by `src/__tests__/feedAuthorIsStaff.test.ts`.
+
 Recorded exposure change, **2026-09-06**: the plan verdict now reaches every athlete
 for their OWN runs, on the feed card and the run detail — the academy compliance table
 only ever answered "did this match the plan" for the one athlete flagged `is_academy`
@@ -781,7 +785,8 @@ Pinned by `src/__tests__/academyOnline.test.ts`; contract `docs/native-contracts
 Recorded exposure change, **2026-12-13** (set 13.12, flag `pack_leader_status`): the first write of `pack_leaders`
 outside the SQL editor — `POST /api/packs/{id}/leaders { athleteId, leader }`, **staff only** (`requireStaffCaller`;
 a leader cannot appoint another), active club members only. Making someone a leader is what gives them T123's
-leader-status read and the b23 leader reads of that pack, so it stays a staff decision. Pinned by
+leader-status read and the b23 leader reads of that pack, so it stays a staff decision. `GET` on the same path
+(B9) reads the leaders back, under the same staff gate and flag, as names only. Pinned by
 `src/__tests__/packLeaderAssign.test.ts`; contract `docs/native-contracts/packs-leader-assign.md`.
 Recorded exposure change, **2026-12-13** (Roi 12.12 item 12 option a, flag `ai_week_suggest`, default off;
 migration 409 unapplied): `week_suggestions` holds a coach's **draft** of next week per pack, built deterministically
@@ -795,27 +800,31 @@ Recorded exposure change, **2026-12-13** (set 13.12 C10, owner decision 13.12, a
 unapplied; flags `youth_u21` / `u21_entry` stay **off**, legal opinion pending): **U21 youth is a closed world.**
 `athletes.is_youth` is the one switch, and it is **data-based, not flag-based**: the filter holds with every flag
 off. **An adult** (any non-staff caller who is not youth) never sees a youth athlete — not their runs, posts,
-likes, comments, name, photo, birthday, board row or record. **A youth caller** sees only other youth and the
-staff (coaches), never an adult member, and every club-wide list (leaderboard, pinned posts, celebrations,
+likes, comments, name, photo, birthday, board row or record. **A youth caller** sees only **themselves and the
+staff** (coaches): never an adult member and, since F4 (owner decision 13.12, stricter than #570), never another
+youth either: no youth group chat or pack list shared with another athlete, and no youth-to-youth push, inbox row or
+mention. Coach and staff posts still reach them. Every club-wide list (leaderboard, pinned posts, celebrations,
 birthdays, photo albums) answers empty for them. **Staff** see everyone, as before. **No GPS for youth**: no
 route trace, preview, start point or live location of a youth's run, to anyone (staff included), and a youth
 caller gets no map of anyone; a youth's race-live position is never stored (phone POST 403
 `youth_no_live_location`, `writePosition` refuses LiveTrack too) and a youth cannot host a run-together (POST 403
-`youth_no_location`). Notifications never cross worlds (staff excepted). It all lives in `src/lib/youth/world.ts`
+`youth_no_location`). Notifications pass between two athletes only when neither is youth (staff excepted). It all lives in `src/lib/youth/world.ts`
 and rides the existing gates: `callerVisibility` (both directions), `hiddenFromCaller` (per-athlete reads),
 `isTestCaller` (now "closed-world caller": a test account OR a youth), `suppressedForActor` (every
 member-to-member notification), `clubHiddenIds` (the cached, viewer-independent lists: leaderboard, standings,
 club records, club stories, birthday posts, the birthdays lane), plus `forYouthWorld` (`/api/groups`),
 `withoutYouthRecords` (a stored records snapshot), `gpsWithheld` / `stripGps` / `routeForViewer(…, youth)` and
-`ProjectContext.youth` (the feed projection). **Fails closed** for youth: a failed youth read leaves a non-staff
+`ProjectContext.youth` (the feed projection). The youth list is **cached 60 s per process**
+(`youthAthleteIds`; `clearYouthCache()` for tests), and a failed read **reuses the last good list**. **Fails
+closed** only when no list was ever read on that instance: a failed youth read then leaves a non-staff
 caller with only themselves, withholds GPS, stores no position, and makes a shared list answer its usual error
 rather than cache a minor in it; a *missing* column (414 not pasted) is not an error — there are no youth.
 **What changes for adults today: nothing** — no row has `is_youth`, so every function hands back its input after
-one small indexed read (`idx_athletes_is_youth`); the only difference is on a failed youth read (above). The
+one small indexed read (`idx_athletes_is_youth`, at most once a minute); the only difference is on a failed youth read (above). The
 health card (`youth_health`) and guardian consent (`youth_guardian_consent`) are service-role only (RLS on, anon
 and authenticated revoked) and **no route reads them yet**: a future one must be `requireStaff`. The `u21` role
 can only sit on a youth row (CHECK). Pinned by `src/__tests__/youthClosedWorld.test.ts` (one test per route, both
-directions, + GPS + fast path). If you add a member-facing list of people, a feed read, a map or a push, filter it
+directions, youth↔youth hidden, youth↔staff visible, + GPS + fast path). If you add a member-facing list of people, a feed read, a map or a push, filter it
 through `callerVisibility(db, caller)` / `hiddenFromCaller` / `gpsWithheld` / `sameWorldRecipients`, or a minor
 shows up in it.
 
