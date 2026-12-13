@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { errorBody } from '@/lib/api-error';
 import { z } from 'zod';
 import { parseJsonBody } from '@/lib/api/parse-body';
 import { createServerClient } from '@/lib/supabase/server';
@@ -11,6 +12,7 @@ import {
 } from '@/lib/feed/project';
 import { hiddenInteractorsFor, withoutHiddenInteractors } from '@/lib/feed/test-account-filter';
 import { visibleInteractionCounts } from '@/lib/feed/interaction-counts';
+import { visibleToViewer } from '@/lib/feed/audience';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,6 +33,10 @@ export async function POST(request: Request) {
 
     const meta = await loadFeedItemMeta(itemId);
     if (!meta) return NextResponse.json({ error: 'Feed item not found' }, { status: 404 });
+    // T121: another pack's post reads as not there — no like/comment on what the feed never showed.
+    if (!visibleToViewer({ payload: { audienceGroupId: meta.audienceGroupId } }, auth.user)) {
+      return NextResponse.json(errorBody(404, 'Feed item not found'), { status: 404 });
+    }
 
     const supabase = createServerClient();
     const athleteId = auth.user.athleteId;

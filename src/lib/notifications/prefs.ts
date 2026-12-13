@@ -76,6 +76,8 @@ export type SavedPrefs = Partial<Record<Category, boolean>> & {
   morningReminder?: { enabled: boolean; time: string };
   /** Quiet hours (notifications/quiet-hours.ts). Absent = on, 22:00–07:00. */
   quietHours?: { enabled: boolean; from: string; to: string };
+  /** Whose finished runs buzz this member (TEAMMATE_RUNS_CATEGORY). Absent = inherit `teammates`. */
+  teammateRuns?: { scope: 'all' | 'picked' | 'off'; picked: string[] };
 };
 
 // Merge a partial saved map over this reader's defaults so any category they
@@ -249,7 +251,60 @@ export function isKindMuted(
 // EFFECTIVE `teammates` (saved, else the staff-quiet baseline), which is precisely what governed
 // the chat pushes before. Only an explicit `group_chat` value splits the two.
 export const GROUP_CHAT_CATEGORY = 'group_chat' as const;
-export type PushCategory = Category | typeof GROUP_CHAT_CATEGORY;
+export type PushCategory = Category | typeof GROUP_CHAT_CATEGORY | typeof TEAMMATE_RUNS_CATEGORY;
+
+// ── Runs of runners I picked (Ofer 12.12: "mark a runner, get a push every time they finish") ──
+//
+// "X finished a run" (`kudos_activity`) used to answer only to `teammates` — the same switch as a
+// like on your own run — and since every member follows every other (follows/club-sync.ts) it was
+// the whole club or nobody. It now has its own push category, `teammate_runs`, driven by
+// `notification_prefs.teammateRuns = { scope: 'all' | 'picked' | 'off', picked: athleteId[] }`.
+//
+// Stored inside the existing jsonb: no migration. Nobody's setting changes at deploy: while
+// `teammateRuns` is unset the channel inherits the EFFECTIVE `teammates`, exactly what governed
+// these pushes before. Only the new native screen writes the key.
+export const TEAMMATE_RUNS_CATEGORY = 'teammate_runs' as const;
+export const TEAMMATE_RUN_SCOPES = ['all', 'picked', 'off'] as const;
+export type TeammateRunsScope = (typeof TEAMMATE_RUN_SCOPES)[number];
+export interface TeammateRuns { scope: TeammateRunsScope; picked: string[] }
+/** Cap on picked runners: the club is ~25 people; this only bounds a hostile body. */
+export const MAX_PICKED_RUNNERS = 100;
+
+/** The saved choice, or null while the member never set one (= inherit `teammates`). */
+export function readSavedTeammateRuns(prefs: unknown): TeammateRuns | null {
+  const t = (prefs as { teammateRuns?: unknown } | null | undefined)?.teammateRuns as Partial<TeammateRuns> | undefined;
+  if (!t || typeof t !== 'object' || !TEAMMATE_RUN_SCOPES.includes(t.scope as TeammateRunsScope)) return null;
+  const picked = Array.isArray(t.picked) ? t.picked.filter((x): x is string => typeof x === 'string') : [];
+  return { scope: t.scope as TeammateRunsScope, picked };
+}
+
+/** The effective choice for the screen: saved, else `all`/`off` from the member's `teammates`. */
+export function readTeammateRuns(prefs: unknown, isStaff?: boolean, role?: string | null): TeammateRuns {
+  return readSavedTeammateRuns(prefs)
+    ?? { scope: isPushCategoryMuted('teammates', prefs as Record<string, unknown>, isStaff, role) ? 'off' : 'all', picked: [] };
+}
+
+/** Validates a PATCH body's `teammateRuns`; null = 400. Dedupes, drops non-strings. */
+export function readTeammateRunsPatch(v: unknown): TeammateRuns | null {
+  if (!v || typeof v !== 'object') return null;
+  const t = v as Record<string, unknown>;
+  if (!TEAMMATE_RUN_SCOPES.includes(t.scope as TeammateRunsScope)) return null;
+  if (!Array.isArray(t.picked) || t.picked.length > MAX_PICKED_RUNNERS) return null;
+  if (!t.picked.every((x) => typeof x === 'string' && /^[0-9a-f-]{8,64}$/i.test(x))) return null;
+  return { scope: t.scope as TeammateRunsScope, picked: [...new Set(t.picked as string[])] };
+}
+
+/**
+ * Does this reader get "<runner> finished a run"? Mirrors isPushCategoryMuted for the category,
+ * plus the one thing a category can't know: which runner it is about.
+ */
+export function teammateRunAllowed(
+  runnerId: string, prefs: Partial<Record<string, unknown>> | null | undefined, isStaff?: boolean, role?: string | null,
+): boolean {
+  if (isPushCategoryMuted(TEAMMATE_RUNS_CATEGORY, prefs, isStaff, role)) return false;
+  const saved = readSavedTeammateRuns(prefs);
+  return saved?.scope !== 'picked' || saved.picked.includes(runnerId);
+}
 export const GROUP_CHAT_KINDS: readonly string[] = ['group_chat_message', 'group_chat_mention'];
 
 export interface KindCategoryOptions {
@@ -260,6 +315,8 @@ export interface KindCategoryOptions {
 /** The switch that governs `kind` (undefined = none). Off = KIND_CATEGORY exactly as before. */
 export function kindCategory(kind: string, opts?: KindCategoryOptions): PushCategory | undefined {
   if (opts?.groupChatKind && GROUP_CHAT_KINDS.includes(kind)) return GROUP_CHAT_CATEGORY;
+  // Inherits `teammates` while unset (isPushCategoryMuted), so the badge counts exactly as before.
+  if (kind === 'kudos_activity') return TEAMMATE_RUNS_CATEGORY;
   return KIND_CATEGORY[kind];
 }
 
@@ -280,6 +337,12 @@ export function isPushCategoryMuted(
   role?: string | null,
 ): boolean {
   if (isClubAccount(role) && category !== 'management') return true;
+  if (category === TEAMMATE_RUNS_CATEGORY) {
+    // `picked` is not muted as a category: the runner filter (teammateRunAllowed) decides.
+    const saved = readSavedTeammateRuns(prefs);
+    if (saved) return saved.scope === 'off';
+    return isPushCategoryMuted('teammates', prefs, isStaff, role);
+  }
   if (category === GROUP_CHAT_CATEGORY) {
     const own = prefs?.[GROUP_CHAT_CATEGORY];
     if (typeof own === 'boolean') return own === false;

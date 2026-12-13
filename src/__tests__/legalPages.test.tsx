@@ -102,12 +102,14 @@ describe('legal pages', () => {
     }
   });
 
-  it('the policy names both location uses, the background reason and the deletion path', () => {
+  it('the policy names both location uses, that race sharing is foreground-only (1.0 ships no Always), the providers and the deletion path', () => {
     const p = en.legalPages.privacy as Copy;
     const text = strings(p as Copy & Record<string, unknown>).join(' ');
     expect(text).toMatch(/near me/);
-    expect(text).toMatch(/Always/);
-    expect(text).toMatch(/blue location indicator/);
+    // 1.0 builds with RACE_HUB_BACKGROUND_LOCATION = NO: no Always prompt, so the policy must not describe one.
+    expect(text).not.toMatch(/"Always"/);
+    expect(text).toMatch(/While Using the App/);
+    expect(text).toMatch(/Sentry/);
     expect(text).toMatch(/24 hours after the race window/);
     expect(text).toMatch(/Delete account/);
     expect(text).toMatch(/no tracking/);
