@@ -3,6 +3,7 @@ import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { join } from 'path';
 import { createMemoryDb, uid } from './helpers/memory-db';
+import { expectIosContract } from './helpers/ios-contract';
 import { activityMonth, countsInTotals, currentPeriod, km1, kmWhole, periodTotals, periodTotalsByAthlete } from '@/lib/activities/period-totals';
 import { buildMonthTotals, buildYearTotals } from '@/lib/athletes/profile-stats';
 
@@ -113,6 +114,7 @@ describe('/api/athletes/summary thisMonthRuns = the profile month tile', () => {
     const profile = buildMonthTotals(rows as never, currentPeriod().today);
     expect(profile.monthRuns).toBe(2);
     expect(body.thisMonthRuns).toBe(profile.monthRuns);
+    expectIosContract('athletes.summary', body);
   });
 });
 
