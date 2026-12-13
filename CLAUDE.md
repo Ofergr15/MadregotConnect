@@ -781,6 +781,13 @@ outside the SQL editor — `POST /api/packs/{id}/leaders { athleteId, leader }`,
 a leader cannot appoint another), active club members only. Making someone a leader is what gives them T123's
 leader-status read and the b23 leader reads of that pack, so it stays a staff decision. Pinned by
 `src/__tests__/packLeaderAssign.test.ts`; contract `docs/native-contracts/packs-leader-assign.md`.
+Recorded exposure change, **2026-12-13** (Roi 12.12 item 12 option a, flag `ai_week_suggest`, default off;
+migration 409 unapplied): `week_suggestions` holds a coach's **draft** of next week per pack, built deterministically
+from the last 4 sent club weeks + `activity_plan_matches` completion (no LLM). Read and written only by
+`/api/coach/week-suggestion*` (`requireStaffCaller`); **runners never read a draft** — no other module touches the
+table (`weekSuggestionIsolation.test.ts`). The approve writes `weekly_plans` through the coach save
+(`lib/plans/save-week.ts`, now shared with POST /api/plans) as a `draft` week, so runners see it only once the coach
+sends it. Contract `docs/native-contracts/coach-week-suggestion.md`.
 
 ## The AI parser — the accuracy-critical path
 

@@ -57,3 +57,8 @@ Already on main and needed by the board: `320_race_live_start_at.sql` (gun time,
 | # | File | From PR | Adds | Notes |
 |---|------|---------|------|-------|
 | 411 | `supabase/migrations/411_academy_online.sql` | academy-online | `academy_online_goals`, `athletes.academy_track` | Not applied. Before it: `/api/academy/online/me` answers frontal + no goals, goal routes 503 `unavailable`. |
+## Roi 12.12 item 12 option a — week suggestions (flag `ai_week_suggest`, default off)
+
+| # | File | From PR | Adds | Notes |
+|---|------|---------|------|-------|
+| 409 | `supabase/migrations/409_week_suggestions.sql` | week-suggestion | `week_suggestions` (staff drafts of next week per pack) | Not applied. Before it the routes answer 503 `unavailable`. |
