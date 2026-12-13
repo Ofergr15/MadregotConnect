@@ -15,6 +15,7 @@ behind a default-off flag; a 404 with `code: "feature_off"` / `"not_found"` mean
 | content items (12) | #535 | `content-items.md` | `content_items` |
 | questionnaire assignment (13) | #536 | `signup-assignment.md` | `signup_assignment` |
 | pack page — Sub 3 (17) | this PR | `pack-page.md` | `native_pack_page` |
+| pro tab: focus / strength / nutrition (4) | this PR | `pro-week.md` | `native_pro_tab` |
 | week story `highlight.biggestInWeeks` (day 13.12, 9) | #558 | `week-story-highlight.md` | none (additive) |
 | payments "may pay?" (day 13.12, 11) | #561 | `academy-payments-eligible.md` | none (caller-only answer) |
 

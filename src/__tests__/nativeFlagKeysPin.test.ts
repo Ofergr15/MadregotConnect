@@ -143,6 +143,7 @@ const NATIVE_KEYS = [
   'native_plan_story',
   'native_podium_real_heights',
   'native_practice',
+  'native_pro_tab',
   'native_profile_attention',
   'native_profile_follows',
   'native_profile_pr_new_7d',

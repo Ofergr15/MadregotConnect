@@ -35,3 +35,9 @@ Already on main and needed by the board: `320_race_live_start_at.sql` (gun time,
 | # | File | From PR | Adds | Notes |
 |---|------|---------|------|-------|
 | 406 | `supabase/migrations/406_workout_library.sql` | T122 | `workout_library` (one row per distinct workout per pack; RLS on, no policies) | **Ofer/Mac must apply; not applied.** Before it: plan saves skip the library silently, `GET /api/workouts/library` answers 200 `{ available: false, items: [] }`. Verify: `SELECT to_regclass('public.workout_library');` |
+
+## Roi 12.12 item 4 — pro tab (flag `native_pro_tab`, default off)
+
+| # | File | From PR | Adds | Notes |
+|---|------|---------|------|-------|
+| 410 | `supabase/migrations/410_pro_weeks.sql` | pro week | `pro_weeks` (one row per plan week: focus, strength, nutrition, author) | **Not applied — run after merge.** Before it: GET answers the week with no sections, PUT 503 `unavailable`. Service role only (RLS on, no policies). |
