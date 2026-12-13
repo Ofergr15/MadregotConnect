@@ -6,6 +6,7 @@ import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { pendingAthleteIds, seesPending } from '@/lib/auth/pending-athletes';
 import { resolveGroup } from '@/lib/utils';
 import { ageBand, hidesPace, type BoardPerson, type RecordFacts } from './board';
+import { handEnteredTimeProblem } from '@/lib/prs/plausible-time';
 
 type Db = ReturnType<typeof createServerClient>;
 
@@ -118,6 +119,9 @@ export async function benchmarkBests(db: Db): Promise<Array<{ athleteId: string;
   for (const r of (data || []) as unknown as BenchmarkRow[]) {
     const s = Number(r.time_seconds);
     if (!Number.isFinite(s) || s <= 0) continue;
+    // A typed benchmark faster than the 2000 m world record or slower than a walk is a typo, not
+    // their best (d0112 item 4, lib/prs/plausible-time.ts) — their next-best real result counts.
+    if (handEnteredTimeProblem(2000, Math.round(s))) continue;
     const cur = best.get(r.athlete_id);
     if (!cur || s < cur.seconds) best.set(r.athlete_id, { athleteId: String(r.athlete_id), seconds: Math.round(s), date: r.recorded_on ?? null });
   }

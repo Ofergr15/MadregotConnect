@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { expectIosContract } from './helpers/ios-contract';
 
 /**
  * Hidden stats on /api/activities/analysis, through the real handler. A teammate with pace
@@ -152,5 +153,22 @@ describe('activities/analysis — record times of a pace-hider', () => {
   it('a failed read of the setting withholds them', async () => {
     asTeammate(); h.athlete = { data: null, error: { code: 'XX000' } };
     expect((await analysis()).body.prs).toEqual({});
+  });
+});
+
+// 01.12 (native run detail mask): the explicit flag, so a client never infers the mask.
+describe('activities/analysis — paceHidden flag', () => {
+  it('teammate, pace hidden: paceHidden true and the masked body fits the iOS contract', async () => {
+    asTeammate(); hide('pace');
+    const { body } = await analysis();
+    expectIosContract('activities.analysis', body);
+    expect(body.paceHidden).toBe(true);
+    expect(body.workout).toBeNull();
+  });
+  it.each([['owner', asOwner], ['staff', asStaff]])('%s: no paceHidden', async (_n, as) => {
+    as(); hide('pace');
+    const { body } = await analysis();
+    expectIosContract('activities.analysis', body);
+    expect(body.paceHidden).toBeUndefined();
   });
 });

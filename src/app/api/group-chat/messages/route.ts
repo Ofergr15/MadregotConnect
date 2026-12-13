@@ -14,6 +14,7 @@ import {
 } from '@/lib/group-chat/logic';
 import { internalErrorBody } from '@/lib/api-error';
 import { mutedAmong } from '@/lib/group-chat/mutes';
+import { groupChatKindOn, groupChatPushCategory } from '@/lib/group-chat/notif-kind';
 
 export const dynamic = 'force-dynamic';
 
@@ -94,10 +95,14 @@ export async function POST(request: Request) {
       throw err;
     }
 
-    const [{ data: author }, { data: group }] = await Promise.all([
+    const [{ data: author }, { data: group }, ownChannel] = await Promise.all([
       db.from('athletes').select('name').eq('id', caller.athleteId).maybeSingle(),
       db.from('groups').select('name').eq('id', groupId).maybeSingle(),
+      // S2 (group_chat_notif_kind, default off): on = the chat's own `group_chat` switch governs
+      // these pushes; off (or a failed read) = `teammates`, as always.
+      groupChatKindOn(db),
     ]);
+    const category = groupChatPushCategory(ownChannel);
     // b27: members who muted this chat get no push (fails open: a broken read pushes everyone).
     // @mentions: a mentioned member of THIS group gets the mention push instead of the plain one; a mute still wins.
     // Task 156: a tagged member who blocked the author gets neither push (fails open like the mute read).
@@ -122,7 +127,7 @@ export async function POST(request: Request) {
           copy: (locale) => copyOf(locale, { name: author?.name ?? null, group: group?.name || '', text: shown }),
           url: groupChatUrl(groupId),
           tag,
-          category: 'teammates',
+          category,
         });
       } catch (e) {
         // The message is in the chat already; a failed push must not fail the send.

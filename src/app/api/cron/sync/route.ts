@@ -1,3 +1,4 @@
+import { monitorCron } from '@/lib/sentry/cron';
 import { NextResponse } from 'next/server';
 import { runSyncRequest as garminSync } from '../../garmin/sync-activities/route';
 import { runStravaSyncRequest as stravaSync } from '../../strava/sync-activities/route';
@@ -273,10 +274,6 @@ async function runSync(request: Request) {
   return NextResponse.json({ ok: true, totalSynced, garmin, stravaPoll, stravaRoutes, stravaLaps, garminHistory, stravaAvatars, snapshot, skipped });
 }
 
-export async function GET(request: Request) {
-  return runSync(request);
-}
+export const GET = monitorCron('/api/cron/sync', runSync);
 
-export async function POST(request: Request) {
-  return runSync(request);
-}
+export const POST = monitorCron('/api/cron/sync', runSync);
