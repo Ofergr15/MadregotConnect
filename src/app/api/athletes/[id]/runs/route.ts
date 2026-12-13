@@ -1,4 +1,5 @@
 import { routeForViewer } from '@/lib/privacy/route-trim';
+import { youthAthleteIds } from '@/lib/youth/world';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
@@ -46,7 +47,9 @@ export async function GET(
       .order('start_time', { ascending: false });
     if (error) throw error;
 
-    const runs = buildRangeRuns(data ?? []).map((r) => ({ ...r, routePreview: routeForViewer(r.routePreview, caller, id) }));
+    // U21 youth (migration 414): no route preview of a youth's run.
+    const youth = await youthAthleteIds(supabase);
+    const runs = buildRangeRuns(data ?? []).map((r) => ({ ...r, routePreview: routeForViewer(r.routePreview, caller, id, youth) }));
     return NextResponse.json({ runs });
   } catch (error) {
     console.error('Failed to fetch athlete runs:', error);

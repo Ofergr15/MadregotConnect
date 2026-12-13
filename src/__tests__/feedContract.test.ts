@@ -142,7 +142,7 @@ describe('GET /api/feed — item shape', () => {
     const [run, post] = body.items;
     expect(run).toEqual({
       id: 'fi-run', type: 'activity',
-      author: { athleteId: MATE, name: 'חבר', avatarUrl: null, groupName: 'קבוצה 1' },
+      author: { athleteId: MATE, name: 'חבר', avatarUrl: null, groupName: 'קבוצה 1', isStaff: false },
       body: null, media: [], payload: null, occurredAt: '2026-11-19T06:10:00+00:00',
       likeCount: 2, commentCount: 0, likedByMe: true,
       likePreview: [{ athleteId: ME, name: 'אני', avatarUrl: null }, { athleteId: MATE, name: 'חבר', avatarUrl: null }],

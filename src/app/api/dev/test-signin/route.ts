@@ -76,7 +76,7 @@ export async function POST(req: NextRequest) {
     const { data: athlete, error: athleteErr } = await q.maybeSingle();
     if (athleteErr || !athlete?.email) {
       return NextResponse.json(
-        { error: athleteErr?.message || 'No Strava-linked athlete found — use Strava login first' },
+        { error: 'No Strava-linked athlete found — use Strava login first' },
         { status: 404 },
       );
     }

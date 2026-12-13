@@ -14,7 +14,7 @@ export async function GET(request: Request) {
     const { data, error } = await db.from('photo_tags').select('*').eq('athlete_id', g.actor.athleteId)
       .order('created_at', { ascending: false }).limit(1000);
     if (missingTable(error)) return NextResponse.json({ error: 'not ready' }, { status: 503 });
-    if (error) return NextResponse.json({ error: 'failed', details: error.message }, { status: 500 });
+    if (error) return NextResponse.json({ error: 'failed' }, { status: 500 });
     const tags = project(g.actor, (data || []) as PhotoTagRow[], await namesFor(db, [g.actor.athleteId]));
     return NextResponse.json({ approved: tags.filter((t) => t.status === 'approved'), pending: tags.filter((t) => t.status === 'pending') });
   } catch (err) {

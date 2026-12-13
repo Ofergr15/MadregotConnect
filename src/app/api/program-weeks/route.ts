@@ -140,8 +140,7 @@ export async function POST(request: NextRequest) {
     .single();
 
   if (error) {
-    console.error('Program weeks save error:', error);
-    return NextResponse.json({ error: 'Failed to save program week', code: 'internal' }, { status: 500 });
+    return NextResponse.json({ error: 'Internal error', code: 'internal' }, { status: 500 });
   }
   invalidateShared(SHARED_TAGS.programWeeks);
 
