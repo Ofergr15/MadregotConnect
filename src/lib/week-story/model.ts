@@ -56,23 +56,29 @@ export interface WeekNumbers {
   packRank: { rank: number; of: number; lastRank: number | null } | null;
 }
 
-export type Highlight =
+/**
+ * `biggestInWeeks` is on every highlight, as a number: N when this week is the biggest in N
+ * weeks (N ≥ 2 — the bigWeek line itself needs 8+), else 0. The app read it out of `text`
+ * before; `text` stays as it was for builds that still do.
+ */
+export type Highlight = { biggestInWeeks: number } & (
   | { kind: 'record'; text: string }
   | { kind: 'fullPlan'; text: string }
   | { kind: 'bigWeek'; text: string }
   | { kind: 'up'; text: string }
-  | { kind: 'easy'; text: string };
+  | { kind: 'easy'; text: string });
 
 const fmtKm = (km: number) => (Math.round(km * 10) / 10).toLocaleString('en-US');
 
 /** The one thing that stood out this week, for the push and the opening slide. */
 export function highlightOf(n: WeekNumbers, biggestInWeeks = 0): Highlight {
-  if (n.records.length) return { kind: 'record', text: `שיא חדש ב־${n.records[0].label}!` };
+  const weeks = Number.isFinite(biggestInWeeks) && biggestInWeeks > 0 ? Math.floor(biggestInWeeks) : 0;
+  if (n.records.length) return { kind: 'record', text: `שיא חדש ב־${n.records[0].label}!`, biggestInWeeks: weeks };
   // The same rounding as the "N% מהתוכנית" beside it: 0.9907 is 99% there, so it is not "100%" here.
-  if (n.planShare != null && Math.round(n.planShare * 100) >= 100) return { kind: 'fullPlan', text: '100% מהתוכנית!' };
-  if (biggestInWeeks >= 8) return { kind: 'bigWeek', text: `השבוע הכי גדול שלך ב־${biggestInWeeks} שבועות!` };
-  if (n.lastWeekKm != null && n.km - n.lastWeekKm >= 3) return { kind: 'up', text: `${fmtKm(n.km - n.lastWeekKm)} ק״מ יותר משבוע שעבר.` };
-  return { kind: 'easy', text: 'כל ק״מ נספר.' };
+  if (n.planShare != null && Math.round(n.planShare * 100) >= 100) return { kind: 'fullPlan', text: '100% מהתוכנית!', biggestInWeeks: weeks };
+  if (weeks >= 8) return { kind: 'bigWeek', text: `השבוע הכי גדול שלך ב־${weeks} שבועות!`, biggestInWeeks: weeks };
+  if (n.lastWeekKm != null && n.km - n.lastWeekKm >= 3) return { kind: 'up', text: `${fmtKm(n.km - n.lastWeekKm)} ק״מ יותר משבוע שעבר.`, biggestInWeeks: weeks };
+  return { kind: 'easy', text: 'כל ק״מ נספר.', biggestInWeeks: weeks };
 }
 
 /** The Saturday-noon push (Ofer: from 12:00): the week's line and its highlight. */
