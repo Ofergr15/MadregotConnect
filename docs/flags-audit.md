@@ -85,7 +85,7 @@ Order is cheapest-and-safest first. Each step is its own small PR; none needs a 
 
 Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests excluded), plus a read-only `git grep` of `native-ios @ 07b242fb (2026-11-22)`.
 
-**289 enablement keys**: 41 server-gated, 5 read only by web UI, 5 read only on the native branch, **238 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
+**290 enablement keys**: 42 server-gated, 5 read only by web UI, 5 read only on the native branch, **238 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
 
 | key | label | default | public | server gate | web UI | other mentions | iOS (native-ios) | status |
 |---|---|---|---|---|---|---|---|---|
@@ -105,6 +105,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `program_files` | רשימת קבצי התוכנית | off |  | — | — | — | — | catalog-only |
 | `academy_register` | הרשמה לאקדמיה מהאפליקציה | off | yes | — | — | — | — | catalog-only |
 | `u21_entry` | הרשמה ל-U21 (מאמן אישי) | off | yes | `lib/u21/flag.ts` | `app/register/U21RegisterEntry.tsx` | — | — | server-gated |
+| `youth_u21` | אפליקציית נוער U21 | off |  | `app/api/youth/messages/route.ts`, `lib/youth/messages.ts`, `lib/youth/world.ts` | — | `lib/youth/messages-server.ts` | — | server-gated |
 | `gateway_v4` | מסך כניסה חדש (v4) | off | yes | — | — | — | — | catalog-only |
 | `native_update_gate` | מסך "יש גרסה חדשה" (אפליקציה) | off | yes | — | — | — | — | catalog-only |
 | `apple_signin` | כניסה עם Apple (אפליקציה) | off | yes | `lib/auth/apple-signin.ts` | — | `app/api/auth/apple/route.ts` | — | server-gated |

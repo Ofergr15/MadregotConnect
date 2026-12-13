@@ -56,6 +56,11 @@ export const FEATURES = {
   academy_register: { label: 'הרשמה לאקדמיה מהאפליקציה', defaultEnabled: false },
   /** U21 personal coach: the entry on the registration screen + POST /api/u21/register (club scope, signed-out readable). */
   u21_entry: { label: 'הרשמה ל-U21 (מאמן אישי)', defaultEnabled: false },
+  /** Set 13.12 C10: the U21 youth app (בית / פיד נוער / הודעות / אני). Club scope only, fails closed. First server reader:
+   *  the youth ↔ staff thread, GET/POST /api/youth/messages (docs/native-contracts/youth-messages.md). Off → 404
+   *  `feature_off`. Stays off (legal opinion pending). The closed world (lib/youth/world.ts) is data-based and holds
+   *  with this off. */
+  youth_u21: { label: 'אפליקציית נוער U21', defaultEnabled: false },
   /** b23 GW1: the redesigned signed-out gateway in the native app (Ofer approved v4.1, 24.11). Public: read signed out. */
   gateway_v4: { label: 'מסך כניסה חדש (v4)', defaultEnabled: false },
   /** r17: the native "יש גרסה חדשה" gate — blocking screen below minAppVersion, dismissible banner below softAppVersion

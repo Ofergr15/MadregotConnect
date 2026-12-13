@@ -27,5 +27,6 @@ behind a default-off flag; a 404 with `code: "feature_off"` / `"not_found"` mean
 | week suggestion (12, option a) | this PR | `coach-week-suggestion.md` | `ai_week_suggest` |
 | payments "may pay?" (day 13.12, 11) | #561 | `academy-payments-eligible.md` | none (caller-only answer) |
 | workout share `workout { title, sub }` (13.12) | #551 | `workout-share-summary.md` | `native_workout_share` |
+| youth ↔ staff messages, tab הודעות (13.12 C10) | this PR | `youth-messages.md` | `youth_u21` (club scope; migration 415) |
 
 Native neighbours are paths under `ios/Madregot/` on `native-private/release/tf-12.12`.

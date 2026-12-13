@@ -817,6 +817,22 @@ directions, + GPS + fast path). If you add a member-facing list of people, a fee
 through `callerVisibility(db, caller)` / `hiddenFromCaller` / `gpsWithheld` / `sameWorldRecipients`, or a minor
 shows up in it.
 
+Recorded exposure change, **2026-12-13** (set 13.12 C10, a new read + write for minors; migration 415 unapplied;
+flag `youth_u21` stays **off**, club scope): **the U21 youth ↔ staff thread**, GET/POST `/api/youth/messages`
+(`src/lib/youth/messages-server.ts`). A thread is **one youth and the club's staff** — there is no youth↔youth and no
+youth↔adult-runner thread, and no route can make one. **A youth** (own row `is_youth`, status `active`, their role's
+`messages` key on in `role_mobile_tab_permissions`) reads and writes **only their own thread** (naming any other id is
+403); **staff** (or the super user) list every youth thread and read one by `athleteId`, and may **answer, not open**
+(409 `no_thread` until the youth wrote). **Everyone else — every adult runner — is 403** on both verbs. Text only
+(1–1000 chars; any other body key 400 `text_only`), append-only (no PATCH/DELETE, the lib never updates or deletes a
+row), youth sends rate-limited (5/min, 30/h, from the stored rows, 429 `rate_limited`), writes refused in view-as.
+Pushes (`youth_message`) carry **no text**, go youth → staff / staff → that youth only, through
+`sameWorldRecipients` + `suppressedForActor`, and a failed youth read notifies nobody. The new `messages` permission
+key is seeded for `u21` **only** (both matrices, `DO NOTHING`): a missing row reads as off everywhere and no nav item
+or settings row uses the key, so **nothing changes for any other role**. `youth_messages` is service role only (RLS
+on, anon/authenticated revoked). Contract `docs/native-contracts/youth-messages.md`; pinned by
+`src/__tests__/youthMessages.test.ts`.
+
 ## The AI parser — the accuracy-critical path
 
 `src/lib/ai/parser.ts` + `prompt.ts`. Two tiers:
