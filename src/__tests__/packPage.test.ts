@@ -87,8 +87,8 @@ describe('pure rules', () => {
     expect(formatPbTime(1170)).toBe('19:30');
   });
   it('picks the longest distance, best time', () => {
-    expect(memberPb('m1', (snapshot as { breaks: never }).breaks)).toEqual({ label: 'מרתון · ולנסיה 2026', time: '2:57:12' });
-    expect(memberPb('m2', (snapshot as { breaks: never }).breaks)).toEqual({ label: 'חצי מרתון', time: '1:24:05' });
+    expect(memberPb('m1', (snapshot as { breaks: never }).breaks)).toEqual({ distance: 'fm', label: 'מרתון · ולנסיה 2026', time: '2:57:12' });
+    expect(memberPb('m2', (snapshot as { breaks: never }).breaks)).toEqual({ distance: 'hm', label: 'חצי מרתון', time: '1:24:05' });
     expect(memberPb('zz', (snapshot as { breaks: never }).breaks)).toBeNull();
     expect(memberPb('m1', null)).toBeNull();
   });
@@ -128,7 +128,7 @@ describe('GET /api/pack-page', () => {
     expect(j.week.days.map((d: { title: string | null }) => d.title)).toEqual(['12 ק״מ קל', null, '3×3 ק״מ בקצב מרתון', null, null, 'ארוך 30 ק״מ', null]);
     expect(j.members.map((m: { athleteId: string }) => m.athleteId).sort()).toEqual(['m1', 'm2', 'm3', 'm4']);
     const by = Object.fromEntries(j.members.map((m: { athleteId: string }) => [m.athleteId, m]));
-    expect(by.m1).toEqual({ athleteId: 'm1', name: 'יואב שחר', avatarUrl: null, pb: { label: 'מרתון · ולנסיה 2026', time: '2:57:12' } });
+    expect(by.m1).toEqual({ athleteId: 'm1', name: 'יואב שחר', avatarUrl: null, pb: { distance: 'fm', label: 'מרתון · ולנסיה 2026', time: '2:57:12' } });
     expect(by.m3.pb).toBeNull();
     expect(by.m4.pb).toBeNull();
     for (const m of j.members) expect(Object.keys(m).sort()).toEqual(['athleteId', 'avatarUrl', 'name', 'pb']);

@@ -65,19 +65,20 @@ export function formatPbTime(totalSec: number): string {
 
 /**
  * The member's best in the longest distance they have a record at, from the club records
- * snapshot's per-athlete breaks. `label` = "מרתון" or "מרתון · <run name>" (name cut at 60).
+ * snapshot's per-athlete breaks. `distance` = 'fm' | 'hm' | '10k' | '5k' (the app keys on it),
+ * `label` = "מרתון" or "מרתון · <run name>" (name cut at 60).
  */
 export function memberPb(
   athleteId: string,
   breaks: Record<string, Record<string, ClubSnapshotBreak[]>> | null | undefined,
-): { label: string; time: string } | null {
+): { distance: string; label: string; time: string } | null {
   if (!breaks) return null;
   for (const b of PB_ORDER) {
     const list = (breaks[b.key]?.[athleteId] ?? []).filter((x) => Number.isFinite(x.seconds) && x.seconds > 0);
     if (!list.length) continue;
     const best = list.reduce((a, x) => (x.seconds < a.seconds ? x : a));
     const name = (best.activityName || '').trim().slice(0, 60);
-    return { label: name ? `${b.label} · ${name}` : b.label, time: formatPbTime(best.seconds) };
+    return { distance: b.key, label: name ? `${b.label} · ${name}` : b.label, time: formatPbTime(best.seconds) };
   }
   return null;
 }

@@ -32,7 +32,7 @@ the club records snapshot (`app_settings`).
     ]
   },
   "members": [
-    { "athleteId": "uuid", "name": "יואב שחר", "avatarUrl": null, "pb": { "label": "מרתון · ולנסיה 2026", "time": "2:57:12" } },
+    { "athleteId": "uuid", "name": "יואב שחר", "avatarUrl": null, "pb": { "distance": "fm", "label": "מרתון · ולנסיה 2026", "time": "2:57:12" } },
     { "athleteId": "uuid", "name": "גיא לנדאו", "avatarUrl": null, "pb": null }
   ]
 }
@@ -44,7 +44,7 @@ the club records snapshot (`app_settings`).
 | `coach` | the club's coach row (`coaches.name` for `COACH_ID`); `avatarUrl` null. `null` when there is no name. |
 | `week` | this **plan week** (Sunday, `planWeekStartOf(israelToday())`), always 7 days. A published one-day session (`day_sessions`) wins its date; otherwise the club group plan's workout for that day (`workoutName` or `name`). No session = `title: null`. |
 | `members` | active members of the pack from the boards' roster (`readRoster`: no test accounts, no unapproved runners), sorted by name (he). |
-| `pb` | from the club records snapshot's per-athlete breaks: the best time at the **longest** distance the member has (מרתון > חצי מרתון > 10 ק״מ > 5 ק״מ). `label` = distance, plus ` · <run name>` when the run has one (≤ 60 chars). `time` = `h:mm:ss`, or `m:ss` under an hour. **`null`** when the member opts out of the boards or hides pace (same rule as the record tables), or has no record. |
+| `pb` | from the club records snapshot's per-athlete breaks: the best time at the **longest** distance the member has (מרתון > חצי מרתון > 10 ק״מ > 5 ק״מ). `distance` = `"fm"` | `"hm"` | `"10k"` | `"5k"`, the key the app reads. `label` = distance, plus ` · <run name>` when the run has one (≤ 60 chars). `time` = `h:mm:ss`, or `m:ss` under an hour. **`null`** when the member opts out of the boards or hides pace (same rule as the record tables), or has no record. |
 
 Never pace zones, HR, verdicts or pain.
 
