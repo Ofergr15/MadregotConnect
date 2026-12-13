@@ -626,6 +626,9 @@ export const FEATURES = {
   ask_coach_unhandled: { label: 'שאלות למאמן שלא טופלו + תזכורת למובילי הדבוקה', defaultEnabled: false },
   /** T123 (Roi 12.12 #8): GET /api/packs/:id/leader-status — the pack's week, who did each day, who waits for the coach. Leader of that pack + staff. */
   pack_leader_status: { label: 'מוביל דבוקה: מי עשה את האימון ומי מחכה לתשובה', defaultEnabled: false },
+  /** Roi 12.12 item 17 (native r-sub3-page): GET /api/pack-page?slug= — one pack's page (name, coach, this plan week,
+   *  members + best time from the club records). Any member; resolved per caller. Off = 404 feature_off. */
+  native_pack_page: { label: 'עמוד דבוקה (Sub 3): שם, מאמן, השבוע וחברים עם שיא', defaultEnabled: false },
   /** Native (second computer, build 41): records card shows a partial list while the rest loads. */
   native_club_records_partial: { label: 'שיאים: מציג חלק בזמן טעינה', defaultEnabled: false },
   /** Native (build 41): week rings read from the athlete's own feed. */

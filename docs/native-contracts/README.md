@@ -14,5 +14,6 @@ behind a default-off flag; a 404 with `code: "feature_off"` / `"not_found"` mean
 | coach packs overview + push (10) | #534 | `coach-packs-overview.md` | `coach_packs_overview` |
 | content items (12) | #535 | `content-items.md` | `content_items` |
 | questionnaire assignment (13) | #536 | `signup-assignment.md` | `signup_assignment` |
+| pack page — Sub 3 (17) | this PR | `pack-page.md` | `native_pack_page` |
 
 Native neighbours are paths under `ios/Madregot/` on `native-private/release/tf-12.12`.
