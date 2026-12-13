@@ -83,9 +83,15 @@ export function storyPushCopy(n: WeekNumbers, biggestInWeeks = 0): { title: stri
   return { title: 'השבוע שלך מוכן 🏅', body: `${parts.join(' · ')} — ${h.text} לחיצה לסטורי של השבוע.` };
 }
 
+/**
+ * "h:mm" for the week's time. Minutes are FLOORED, as the app does (WeekStoryView.duration:
+ * `s / 3600, (s % 3600) / 60` in Int): rounding them turned 59:30+ into "60" and printed
+ * "1:60" for 1h59m45s — and made the web and the app disagree by a minute.
+ */
 export const fmtDuration = (sec: number) => {
-  const h = Math.floor(sec / 3600);
-  const m = Math.round((sec % 3600) / 60);
+  const s = Math.max(0, Math.floor(sec));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
   return `${h}:${String(m).padStart(2, '0')}`;
 };
 
