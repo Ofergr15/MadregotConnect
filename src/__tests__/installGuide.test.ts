@@ -143,7 +143,9 @@ describe('the approval message', () => {
 
   it('only the super user sends it while it is tried, and the queue keeps the link to send on WhatsApp', () => {
     expect(read('app/api/admin/registrations/approve/route.ts')).toMatch(/const v2 = ONBOARDING_V2_FOR_ALL \|\| !!auth\.user\.isSuperUser;/);
-    expect(read('app/api/admin/registrations/resend/route.ts')).toMatch(/const v2 = ONBOARDING_V2_FOR_ALL \|\| !!auth\.user\.isSuperUser;/);
+    // The resend core moved to lib/admin/join-link-resend.ts (shared with /api/admin/joiners/remind); the route passes the super-user bit.
+    expect(read('lib/admin/join-link-resend.ts')).toMatch(/const v2 = ONBOARDING_V2_FOR_ALL \|\| superUser;/);
+    expect(read('app/api/admin/registrations/resend/route.ts')).toMatch(/resendJoinLink\(createServerClient\(\), id, !!auth\.user\.isSuperUser\)/);
     expect(read('app/(app)/dashboard/entry-queue/page.tsx')).toMatch(/approvalWhatsAppText\(a\.url, a\.groupName, a\.fullName\)/);
   });
 

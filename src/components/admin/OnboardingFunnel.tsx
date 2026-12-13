@@ -10,6 +10,8 @@ import { cn } from '@/lib/utils';
 import { Card, Spinner } from '@/components/ui';
 import { AthleteLink } from '@/components/AthleteLink';
 import { laneStages, type JourneyPerson, type LaneStage } from '@/lib/onboarding/journey';
+import { useFeature } from '@/lib/features/use-feature';
+import { JoinersInProgressList, useInProgressBoard } from '@/components/admin/JoinersInProgress';
 
 // ═════════════════════════════════════════════════════════════════════════════
 // /dashboard/onboarding-funnel — the joining journey, both lanes (2026-10-19).
@@ -61,6 +63,11 @@ export function OnboardingFunnel() {
     return st ? { lane: searchParams.get('lane') === 'academy' ? 'academy' : 'club', stage: st } : null;
   });
   const [showWaiting, setShowWaiting] = useState(false);
+  // joiners_in_progress (owner 13.12 F2): an "on the way in" tile whose count opens the list behind it.
+  // Off: no tile, no request — the page exactly as before.
+  const ipOn = useFeature('joiners_in_progress');
+  const ip = useInProgressBoard(ipOn);
+  const [ipOpen, setIpOpen] = useState(false);
 
   // The range is a cohort: who STARTED joining in it. Steps and counts are recomputed
   // over that cohort, so "30 days" is a funnel of the last month's joiners.
@@ -106,12 +113,25 @@ export function OnboardingFunnel() {
         <Seg options={[['all', t('j.laneAll')], ['club', t('j.laneClub')], ['academy', t('j.laneAcademy')]]} value={lane} onChange={(v) => { setLane(v as LaneKey); setPicked(null); }} />
       </div>
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <div className={cn('grid grid-cols-2 gap-3', ip.data ? 'md:grid-cols-5' : 'md:grid-cols-4')}>
+        {ip.data && (
+          <button type="button" onClick={() => setIpOpen((o) => !o)} aria-expanded={ipOpen} className="text-start" data-testid="joiners-in-progress-tile">
+            <Tile label={t('ip.kpi')} value={String(ip.data.total)} hint={t(ipOpen ? 'ip.close' : 'ip.open')} />
+          </button>
+        )}
         <Tile label={t('j.kpiStarted')} value={String(started)} />
         <Tile label={t('j.kpiFinished')} value={String(finished)} tone="ok" />
         <Tile label={t('j.kpiStuck')} value={String(stuckNow.length)} tone={stuckNow.length ? 'bad' : 'ok'} />
         <Tile label={t('j.kpiApproval')} value={dur(approvalH, t)} hint={t('median')} />
       </div>
+
+      {ip.data && ipOpen && (
+        <Card>
+          <h2 className="text-base font-bold text-ink-700">{t('ip.title', { n: ip.data.total })}</h2>
+          <p className="mb-1 text-xs text-ink-500">{t('ip.hint')}</p>
+          <JoinersInProgressList board={ip.data} dur={(h) => dur(h, t)} onSent={() => { void ip.mutate(); }} />
+        </Card>
+      )}
 
       <div className={cn('grid gap-4', lanes.length === 2 && 'md:grid-cols-2')}>
         {lanes.map((l) => (
