@@ -381,6 +381,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `feed_my_week` | פיד: "השבוע שלי" בראש הפיד (אפליקציה) | off |  | `app/api/feed/my-week/route.ts`, `lib/feed/my-week.ts` | — | — | — | server-gated |
 | `notif_workout_share` | התראה על שיתוף אימון | off |  | `lib/workout-shares/server.ts` | — | — | — | server-gated |
 | `joiners_in_progress` | מצטרפים: רשימת "בדרך" ותזכורת לכל מי שנספר למעלה | off |  | `lib/onboarding/in-progress.ts` | `components/admin/OnboardingFunnel.tsx` | — | — | server-gated |
+| `notif_read_sync` | התראות: "סימון הכל כנקרא" מסונכרן בין מכשירים | off |  | `lib/notifications/read-sync.ts` | `app/(app)/dashboard/notifications/page.tsx` | — | — | server-gated |
 
 ### Code-constant rollout switches (`*_FOR_ALL`)
 

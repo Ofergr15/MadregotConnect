@@ -248,6 +248,9 @@ export default function NotificationsInboxPage() {
   const athleteId = useAthleteId();
   // S2: group-chat rows get their own icon only with group_chat_notif_kind on (fails closed).
   const groupChatKind = useFeature('group_chat_notif_kind');
+  // notif_read_sync (owner 13.12 F3): "mark all as read" is also stored on the server, per tab, so the
+  // member's other devices agree. Off = the local-only mark below, exactly as before.
+  const readSync = useFeature('notif_read_sync');
 
   const { data } = useApi<{ items?: Item[] }>(
     athleteId ? `/api/notifications/inbox?athleteId=${encodeURIComponent(athleteId)}` : null,
@@ -354,6 +357,17 @@ export default function NotificationsInboxPage() {
     const ids = items.filter(isUnread).map(i => i.id);
     if (ids.length === 0) return;
     markSeen();   // the server's cutoff too, so the bell on other screens agrees
+    if (readSync && athleteId) {
+      // Up to the newest row on screen, not "now": one that lands while reading stays unread elsewhere.
+      const newest = items.reduce<Item | null>((a, it) => (!a || it.sentAt > a.sentAt ? it : a), null);
+      const inboxKey = `/api/notifications/inbox?athleteId=${encodeURIComponent(athleteId)}`;
+      apiHeaders(true)
+        .then((headers) => fetch('/api/notifications/mark-all-read', {
+          method: 'POST', headers, body: JSON.stringify({ inbox: tab, upTo: newest?.sentAt, lastSeenId: newest?.id }),
+        }))
+        .then(() => mutate(inboxKey))
+        .catch(() => { /* the local mark below still holds on this device */ });
+    }
     setClearedIds(prev => {
       const next = new Set(prev);
       ids.forEach(id => next.add(id));
