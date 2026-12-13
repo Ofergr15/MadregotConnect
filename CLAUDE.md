@@ -794,7 +794,8 @@ from the last 4 sent club weeks + `activity_plan_matches` completion (no LLM). R
 `/api/coach/week-suggestion*` (`requireStaffCaller`); **runners never read a draft** — no other module touches the
 table (`weekSuggestionIsolation.test.ts`). The approve writes `weekly_plans` through the coach save
 (`lib/plans/save-week.ts`, now shared with POST /api/plans) as a `draft` week, so runners see it only once the coach
-sends it. Contract `docs/native-contracts/coach-week-suggestion.md`.
+sends it. **No youth data enters a pack's basis** (Y1): `loadBasis` drops youth members and youth
+`activity_plan_matches` rows, and throws on a failed youth read (no draft stored). Contract `docs/native-contracts/coach-week-suggestion.md`.
 
 Recorded exposure change, **2026-12-13** (F1, owner decision 13.12, flag `pace_band_setting` club scope, default off;
 migration 416 unapplied): the **pace band** (how far from the target pace still counts as on target) becomes a
