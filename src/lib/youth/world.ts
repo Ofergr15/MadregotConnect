@@ -14,9 +14,11 @@
  * Fast path: with no youth rows (today, and before migration 414 is pasted) the one extra read
  * returns an empty set and every function here hands back its input unchanged.
  *
- * Fails CLOSED for a non-staff caller: if the youth read returns an error (the column exists but
- * the read failed — timeout, permission, network), the caller sees only themselves — a minor's row is never shown because a read
- * failed. A missing column (migration not pasted) is not an error: there are no youth.
+ * The list is cached for 60 s per process. A failed read (the column exists but the read failed —
+ * timeout, permission, network) reuses the last good list. Only when no list was ever read does it
+ * fail CLOSED for a non-staff caller: the caller sees only themselves — a minor's row is never
+ * shown because a read failed. A missing column (migration not pasted) is not an error: there are
+ * no youth.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
@@ -34,23 +36,56 @@ export interface YouthRead {
 
 export const NO_YOUTH: YouthRead = Object.freeze({ ids: new Set<string>(), failed: false }) as YouthRead;
 
-/** One small indexed read (`idx_athletes_is_youth`). */
+/**
+ * Cached for 60 s per process: this read runs on most member requests (every visibility gate
+ * calls it) and the answer changes only when an admin marks someone `is_youth`. The window is
+ * how long such a change takes to reach every instance.
+ */
+const YOUTH_TTL_MS = 60_000;
+let youthCache: { ids: Set<string>; at: number } | null = null;
+
+/** Tests only (and a route that just changed `is_youth`): forget the cached list. */
+export function clearYouthCache(): void {
+  youthCache = null;
+}
+
+/**
+ * One small indexed read (`idx_athletes_is_youth`), cached for 60 s.
+ *
+ * On a failed read the last good list is reused, however old: a list that was right a minute
+ * ago is a far better answer than hiding the whole club from every member. Only when no list
+ * has ever been read in this process does a failure fail closed (`failed: true`).
+ */
 export async function youthAthleteIds(db: SupabaseClient): Promise<YouthRead> {
+  if (youthCache && Date.now() - youthCache.at < YOUTH_TTL_MS) return { ids: new Set(youthCache.ids), failed: false };
+  const fresh = await readYouthIds(db);
+  if (fresh === 'failed') {
+    if (youthCache) return { ids: new Set(youthCache.ids), failed: false };
+    return { ids: new Set(), failed: true };
+  }
+  if (fresh === 'uncached') return NO_YOUTH;
+  youthCache = { ids: fresh, at: Date.now() };
+  return { ids: new Set(fresh), failed: false };
+}
+
+/** The read itself: the ids, `'failed'` (errored with the column present), or `'uncached'` (not PostgREST). */
+async function readYouthIds(db: SupabaseClient): Promise<Set<string> | 'failed' | 'uncached'> {
   try {
     const { data, error } = await db.from('athletes').select('id, is_youth').eq('is_youth', true);
     if (error) {
-      if (isMissingColumn(error, 'is_youth')) return NO_YOUTH;
+      // A missing column (migration not pasted) is a good read: there are no youth.
+      if (isMissingColumn(error, 'is_youth')) return new Set();
       console.error('youthAthleteIds:', error.message);
-      return { ids: new Set(), failed: true };
+      return 'failed';
     }
     // Re-checked per row: only an explicit `true` makes anyone youth.
     const rows = (Array.isArray(data) ? data : []) as { id: string; is_youth?: boolean | null }[];
-    return { ids: new Set(rows.filter((r) => r.is_youth === true).map((r) => r.id)), failed: false };
+    return new Set(rows.filter((r) => r.is_youth === true).map((r) => r.id));
   } catch {
-    // supabase-js reports every DB and network failure in `error` (handled above, fails closed); it
-    // does not throw. A throw means a client that is not PostgREST (a test double without this
-    // query): no youth rows can come from it.
-    return NO_YOUTH;
+    // supabase-js reports every DB and network failure in `error` (handled above); it does not
+    // throw. A throw means a client that is not PostgREST (a test double without this query):
+    // no youth rows can come from it, and it is not a list worth keeping.
+    return 'uncached';
   }
 }
 
