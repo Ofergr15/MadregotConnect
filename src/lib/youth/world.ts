@@ -1,10 +1,14 @@
 /**
- * U21 youth: a closed world (owner decision 13.12; migration 414, `athletes.is_youth`).
+ * U21 youth: a closed world (owner decisions 13.12; migration 414, `athletes.is_youth`).
  *
  *  - An adult (any non-staff caller who is not youth) never sees a youth athlete's runs,
  *    posts, likes, comments, name, photo, birthday or place on a board.
- *  - A youth caller sees only other youth and the staff (coaches) — never an adult member.
+ *  - A youth caller sees only THEMSELVES and the staff (coaches): never an adult member and,
+ *    since F4 (13.12, stricter than #570), never another youth either. Coach and staff posts
+ *    still reach them.
  *  - Staff see everyone, as today.
+ *  - Notifications follow the same rule: nothing between two non-staff athletes when either
+ *    is youth (youth-to-youth included); staff on either side always pass.
  *
  * This is DATA-based, not flag-based: it holds with `youth_u21` / `u21_entry` off, because
  * those flags gate the youth app, not who may see a minor. The visibility gate
@@ -102,28 +106,28 @@ function selfOnly(me: string | null): CallerVisibility {
 }
 
 /**
- * What a youth caller may see, from the roster: self, every other youth and the staff, minus
- * anyone the base visibility already hides (pending runners, blocked, a test scope). Pure;
- * exported for tests.
+ * What a youth caller may see, from the roster: self and the staff (F4: no other youth, no
+ * adult), minus anyone the base visibility already hides (pending runners, blocked, a test
+ * scope). A staff row counts as staff even if it is also marked youth. Pure; exported for tests.
  */
 export function youthCallerVisibility(base: CallerVisibility, youth: Set<string>, roster: RosterRow[], me: string): CallerVisibility {
   const allowed = new Set<string>([me]);
   for (const r of roster) {
     if (r.status === 'removed' || r.id === me) continue;
-    if (!(youth.has(r.id) || isStaffRow(r))) continue;
+    if (!isStaffRow(r)) continue;
     if (base.hidden.has(r.id)) continue;
     allowed.add(r.id);
   }
-  // Youth groups: every live non-staff member is youth (a coach in the group doesn't make it mixed).
-  // A youth caller's group chat / pack lists stay inside them.
-  const mixed = new Set<string>();
-  const youthGroups = new Set<string>();
+  // Groups: only one whose every live non-staff member is the caller (a coach in it doesn't count).
+  // A group with any other athlete in it — youth or adult — would show them in its chat / pack list.
+  const shared = new Set<string>();
+  const ownGroups = new Set<string>();
   for (const r of roster) {
-    if (!r.group_id || r.status === 'removed' || (!youth.has(r.id) && isStaffRow(r))) continue;
-    (youth.has(r.id) ? youthGroups : mixed).add(r.group_id);
+    if (!r.group_id || r.status === 'removed' || isStaffRow(r)) continue;
+    (r.id === me ? ownGroups : shared).add(r.group_id);
   }
-  for (const g of mixed) youthGroups.delete(g);
-  const groupIds = base.scope ? new Set([...youthGroups].filter((g) => base.scope!.groupIds.has(g))) : youthGroups;
+  for (const g of shared) ownGroups.delete(g);
+  const groupIds = base.scope ? new Set([...ownGroups].filter((g) => base.scope!.groupIds.has(g))) : ownGroups;
   return {
     scope: { athleteIds: allowed, groupIds },
     hidden: new AllowOnlyHidden(allowed, roster.map((r) => r.id)),
@@ -191,7 +195,7 @@ export async function isYouthCaller(db: SupabaseClient, viewer: Viewer, youth?: 
 /**
  * Whether the youth world hides `targetId` from this caller (the per-athlete read routes).
  * Self and staff: never. Adult caller: hidden iff the target is youth. Youth caller: hidden
- * unless the target is youth or staff.
+ * unless the target is staff (F4: another youth is hidden too).
  */
 export async function youthHidesTarget(db: SupabaseClient, caller: Viewer, targetId: string | null | undefined): Promise<boolean> {
   if (!targetId || caller.isStaff || caller.athleteId === targetId) return false;
@@ -200,7 +204,6 @@ export async function youthHidesTarget(db: SupabaseClient, caller: Viewer, targe
   if (youth.ids.size === 0) return false;
   const callerIsYouth = !!caller.athleteId && youth.ids.has(caller.athleteId);
   if (!callerIsYouth) return youth.ids.has(targetId);
-  if (youth.ids.has(targetId)) return false;
   try {
     const { data, error } = await db.from('athletes').select('id, role, extra_roles').eq('id', targetId).maybeSingle();
     if (error || !data) return true;
@@ -228,8 +231,8 @@ export async function clubHiddenIds(db: SupabaseClient, testIds: Promise<Set<str
 
 /**
  * The U21 youth closed world (migration 414) over the GET /api/groups answer, after forCaller. An adult: no youth member
- * in any list, and no group whose every member is youth. A youth caller: only groups with youth
- * in them, listing the youth members only. Staff, or no youth anywhere: unchanged. A failed youth read: an empty list (fails closed).
+ * in any list, and no group whose every member is youth. A youth caller (F4): only their own group,
+ * listing themselves only — no other youth, no adult. Staff, or no youth anywhere: unchanged. A failed youth read: an empty list (fails closed).
  * Pure.
  */
 export function forYouthWorld<B extends { groups: Array<{ athletes: Array<{ id?: string }> }> }>(
@@ -241,11 +244,12 @@ export function forYouthWorld<B extends { groups: Array<{ athletes: Array<{ id?:
   if (youth.failed) return { ...body, groups: [] };
   if (youth.ids.size === 0) return body;
   const isYouth = (id?: string) => !!id && youth.ids.has(id);
-  const callerIsYouth = isYouth(caller.athleteId ?? undefined);
+  const me = caller.athleteId ?? undefined;
+  const callerIsYouth = isYouth(me);
   const groups = body.groups.flatMap((g) => {
     const all = g.athletes;
-    // A youth caller: groups with youth in them, youth members only. An adult: the rest.
-    const athletes = all.filter((a) => isYouth(a.id) === callerIsYouth);
+    // A youth caller: their own group, themselves only. An adult: every non-youth member.
+    const athletes = callerIsYouth ? all.filter((a) => !!a.id && a.id === me) : all.filter((a) => !isYouth(a.id));
     const hasYouth = all.some((a) => isYouth(a.id));
     if (callerIsYouth ? athletes.length === 0 : hasYouth && athletes.length === 0) return [];
     if (athletes.length === all.length) return [g];
@@ -255,8 +259,9 @@ export function forYouthWorld<B extends { groups: Array<{ athletes: Array<{ id?:
 }
 
 /**
- * Of `recipientIds`, those `actorId` may reach (a push, an inbox row, a mention): the same world
- * as the actor, or staff on either side. With no youth, all of them, after one empty read.
+ * Of `recipientIds`, those `actorId` may reach (a push, an inbox row, a mention). Two non-staff
+ * athletes reach each other only when neither is youth: adult↔youth and (F4) youth↔youth are both
+ * cut; staff on either side always pass. With no youth, all of them, after one empty read.
  * Fails closed: a failed read keeps only the actor themselves.
  */
 export async function sameWorldRecipients(db: SupabaseClient, actorId: string | null | undefined, recipientIds: string[]): Promise<string[]> {
@@ -265,7 +270,8 @@ export async function sameWorldRecipients(db: SupabaseClient, actorId: string | 
   if (youth.failed) return recipientIds.filter((id) => id === actorId);
   if (youth.ids.size === 0) return recipientIds;
   const actorYouth = youth.ids.has(actorId);
-  const crossing = recipientIds.filter((id) => id !== actorId && youth.ids.has(id) !== actorYouth);
+  // Any pair with a youth in it, the actor's own copy aside.
+  const crossing = recipientIds.filter((id) => id !== actorId && (actorYouth || youth.ids.has(id)));
   if (crossing.length === 0) return recipientIds;
   // Staff cross freely: a coach is in both worlds. One read of the people involved.
   const staff = new Set<string>();

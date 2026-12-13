@@ -793,13 +793,15 @@ Recorded exposure change, **2026-12-13** (set 13.12 C10, owner decision 13.12, a
 unapplied; flags `youth_u21` / `u21_entry` stay **off**, legal opinion pending): **U21 youth is a closed world.**
 `athletes.is_youth` is the one switch, and it is **data-based, not flag-based**: the filter holds with every flag
 off. **An adult** (any non-staff caller who is not youth) never sees a youth athlete — not their runs, posts,
-likes, comments, name, photo, birthday, board row or record. **A youth caller** sees only other youth and the
-staff (coaches), never an adult member, and every club-wide list (leaderboard, pinned posts, celebrations,
+likes, comments, name, photo, birthday, board row or record. **A youth caller** sees only **themselves and the
+staff** (coaches): never an adult member and, since F4 (owner decision 13.12, stricter than #570), never another
+youth either: no youth group chat or pack list shared with another athlete, and no youth-to-youth push, inbox row or
+mention. Coach and staff posts still reach them. Every club-wide list (leaderboard, pinned posts, celebrations,
 birthdays, photo albums) answers empty for them. **Staff** see everyone, as before. **No GPS for youth**: no
 route trace, preview, start point or live location of a youth's run, to anyone (staff included), and a youth
 caller gets no map of anyone; a youth's race-live position is never stored (phone POST 403
 `youth_no_live_location`, `writePosition` refuses LiveTrack too) and a youth cannot host a run-together (POST 403
-`youth_no_location`). Notifications never cross worlds (staff excepted). It all lives in `src/lib/youth/world.ts`
+`youth_no_location`). Notifications pass between two athletes only when neither is youth (staff excepted). It all lives in `src/lib/youth/world.ts`
 and rides the existing gates: `callerVisibility` (both directions), `hiddenFromCaller` (per-athlete reads),
 `isTestCaller` (now "closed-world caller": a test account OR a youth), `suppressedForActor` (every
 member-to-member notification), `clubHiddenIds` (the cached, viewer-independent lists: leaderboard, standings,
@@ -815,7 +817,7 @@ one small indexed read (`idx_athletes_is_youth`, at most once a minute); the onl
 health card (`youth_health`) and guardian consent (`youth_guardian_consent`) are service-role only (RLS on, anon
 and authenticated revoked) and **no route reads them yet**: a future one must be `requireStaff`. The `u21` role
 can only sit on a youth row (CHECK). Pinned by `src/__tests__/youthClosedWorld.test.ts` (one test per route, both
-directions, + GPS + fast path). If you add a member-facing list of people, a feed read, a map or a push, filter it
+directions, youth↔youth hidden, youth↔staff visible, + GPS + fast path). If you add a member-facing list of people, a feed read, a map or a push, filter it
 through `callerVisibility(db, caller)` / `hiddenFromCaller` / `gpsWithheld` / `sameWorldRecipients`, or a minor
 shows up in it.
 
