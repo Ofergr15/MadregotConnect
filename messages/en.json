@@ -7023,7 +7023,7 @@
           "title": "Location",
           "items": [
             "Runs near me: when you open \"near me\" in shared runs, the app asks for location while in use, sends it once to sort the list, and it is not stored.",
-            "Race live sharing: only during a race, and only if you choose to share on the race board. Your phone's position is sent once a minute (every two minutes in Low Power Mode) to club members following the race map, also with the screen off — which is why iOS asks for \"Always\" location permission. iOS shows the blue location indicator while sharing.",
+            "Race live sharing: only during a race, and only if you choose to share on the race board. Your phone's position is sent once a minute (every two minutes in Low Power Mode) to club members following the race map, only while the app is open on screen (\"While Using the App\" location permission). Your location is not sent while the app is closed or in the background.",
             "During a race only the latest point is kept, never a route. Sharing stops at the finish, after 7 hours, or when you tap stop. Stopping deletes the point at once, and it is deleted in any case 24 hours after the race window ends.",
             "Apart from these two, the app does not use your phone's location. The GPS routes of your runs come from Garmin or Strava, not from the app."
           ]
@@ -7042,7 +7042,7 @@
         },
         {
           "title": "Service providers",
-          "body": "Some of the work is done by providers that process data for us, only to provide the service: hosting and database (Vercel, Supabase), email (Resend), chat (Stream), notifications (Apple), Garmin and Strava (only if you connect them), AI services (Anthropic, OpenAI) that read training plan files and answer in the chat about your runs, and Google Drive for the club's photo albums. The website uses PostHog for usage analytics, including recordings of website sessions with typed text masked, and Vercel Speed Insights. The iOS app sends usage analytics (screens opened, key actions, and the error type of a crash) to the same PostHog project, linked to your account, with no advertising id and no tracking across other companies; you can turn it off in Settings → Privacy → \"Share usage data\"."
+          "body": "Some of the work is done by providers that process data for us, only to provide the service: hosting and database (Vercel, Supabase), email (Resend), chat (Stream), notifications (Apple), Garmin and Strava (only if you connect them), AI services (Anthropic, OpenAI) that read training plan files and answer in the chat about your runs, and Google Drive for the club's photo albums. The app's crash and performance reports go to Sentry, linked only to your account id, with no name, email, screenshots or content. The website uses PostHog for usage analytics, including recordings of website sessions with typed text masked, and Vercel Speed Insights. The iOS app sends usage analytics (screens opened, key actions, and the error type of a crash) to the same PostHog project, linked to your account, with no advertising id and no tracking across other companies; you can turn it off in Settings → Privacy → \"Share usage data\"."
         },
         {
           "title": "Retention and deletion",
