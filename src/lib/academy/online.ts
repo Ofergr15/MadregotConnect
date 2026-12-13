@@ -161,3 +161,51 @@ export function splitContent(rows: ContentRow[], today: string): { content: Onli
     }));
   return { content, events };
 }
+
+/** A real calendar date in YYYY-MM-DD (2026-02-31 is not). */
+function realYmd(v: string): boolean {
+  if (!YMD.test(v)) return false;
+  const d = new Date(`${v}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+}
+
+export interface SeasonInput { name: string | null; zoomLink: string | null; zoomFirstDate: string | null; zoomTime: string | null; zoomEveryDays: number }
+
+/**
+ * The staff PUT body for the season row. Strict where parseSeason is lenient: a present-but-bad field is a
+ * 400 naming it (parseSeason would quietly drop it and the coach would never know). `zoomLink` is required —
+ * https, or `null` to take the link down; a link needs `zoomFirstDate` so the app can compute the next date.
+ */
+export function validSeasonInput(body: unknown): { ok: true; value: SeasonInput } | { ok: false; fields: string[] } {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return { ok: false, fields: ['body'] };
+  const b = body as Record<string, unknown>;
+  const fields: string[] = [];
+  const absent = (v: unknown) => v === undefined || v === null || v === '';
+
+  let name: string | null = null;
+  if (!absent(b.name)) {
+    if (typeof b.name !== 'string' || !b.name.trim() || Array.from(b.name.trim()).length > 120) fields.push('name');
+    else name = b.name.trim();
+  }
+  let zoomLink: string | null = null;
+  if (b.zoomLink === null) zoomLink = null;
+  else if (!(zoomLink = httpsLink(b.zoomLink))) fields.push('zoomLink');
+  let zoomFirstDate: string | null = null;
+  if (!absent(b.zoomFirstDate)) {
+    if (typeof b.zoomFirstDate !== 'string' || !realYmd(b.zoomFirstDate)) fields.push('zoomFirstDate');
+    else zoomFirstDate = b.zoomFirstDate;
+  } else if (zoomLink) fields.push('zoomFirstDate');
+  let zoomTime: string | null = null;
+  if (!absent(b.zoomTime)) {
+    if (typeof b.zoomTime !== 'string' || !HHMM.test(b.zoomTime)) fields.push('zoomTime');
+    else zoomTime = b.zoomTime;
+  }
+  let zoomEveryDays = 14;
+  if (!absent(b.zoomEveryDays)) {
+    const n = b.zoomEveryDays;
+    if (typeof n !== 'number' || !Number.isInteger(n) || n < 1 || n > 90) fields.push('zoomEveryDays');
+    else zoomEveryDays = n;
+  }
+  if (fields.length) return { ok: false, fields: [...new Set(fields)] };
+  return { ok: true, value: { name, zoomLink, zoomFirstDate, zoomTime, zoomEveryDays } };
+}

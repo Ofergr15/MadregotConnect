@@ -120,3 +120,18 @@ export async function onlineHome(db: Db, athleteId: string): Promise<Response> {
     goals: goals ?? [],
   });
 }
+
+/**
+ * The staff writes (track + season): a verified, flagged caller who is not viewing-as. `manager` = the
+ * academy manager only (the track is the manager's decision, migration 411); otherwise any staff member
+ * (the season row is "edited by staff only"). Everyone else is 403 `staff_required` / `manager_required`.
+ */
+export async function onlineStaffGate(request: Request, need: 'staff' | 'manager'): Promise<OnlineGate> {
+  const g = await onlineGate(request);
+  if (g.denied) return g;
+  if (g.caller.viewingAsBy) return { denied: err(403, 'view_as', 'Read-only while viewing as someone else') };
+  const c = g.caller;
+  if (!c.isSuperUser && !c.isStaff && !isAcademyManager(c)) return { denied: err(403, 'staff_required', 'Staff access required') };
+  if (need === 'manager' && !isAcademyManager(c)) return { denied: err(403, 'manager_required', 'Academy manager only') };
+  return g;
+}

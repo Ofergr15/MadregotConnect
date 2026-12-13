@@ -1,6 +1,6 @@
 # API route auth inventory
 
-Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-13 (538 routes). Pinned by
+Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-13 (540 routes). Pinned by
 `src/__tests__/routeAuthInventory.test.ts`: a new route must either gate on a verified
 session (or CRON_SECRET / a device token / a signed URL) or be added to the public allowlist
 there with a reason — so this file and the code cannot silently drift apart. The test reads the
@@ -129,6 +129,8 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/academy/online/goals` | GET,POST | onlineGate, mayManageGoals | verified |
 | `/api/academy/online/goals/[id]` | DELETE,PATCH | onlineGate, mayManageGoals | verified |
 | `/api/academy/online/me` | GET | onlineGate | verified |
+| `/api/academy/online/season` | GET,PUT | onlineStaffGate | verified |
+| `/api/academy/online/track` | PUT | onlineStaffGate | verified |
 | `/api/academy/pace-update` | POST | buildCoachTools, notifyPaceUpdate, requireTraineeAccess, reresolveFuturePlans | verified |
 | `/api/academy/payments` | GET,POST | resolveVerifiedCaller | verified |
 | `/api/academy/plan-inputs` | GET | resolveVerifiedCaller | verified |

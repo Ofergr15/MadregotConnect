@@ -49,8 +49,29 @@ The trainee's coaches (any of them) or the academy manager. Another coach → `4
 
 `204`, no body. The trainee's coaches or the academy manager.
 
-## Season settings (staff)
+## PUT /api/academy/online/track (academy manager)
+
+`{ athleteId, track: "online" | "frontal" }` → `200 { athleteId, track }`. Moves a trainee between the frontal and the online academy (`athletes.academy_track`); the coaches stay the same.
+
+- **The academy manager only** (admin / `academy_manager` / super user; the track is the manager's decision, migration 411). No session → `401`; a runner or trainee → `403 staff_required`; a coach who isn't the manager → `403 manager_required`; viewing-as → `403 view_as`.
+- `athleteId` not a uuid, or `track` anything else → `400 bad_request`. Unknown athlete → `404 not_found`; not in the academy → `400 not_academy`.
+- Before migration 411 → `503 unavailable`. Flag off → `404 not_found`.
+
+## GET / PUT /api/academy/online/season (staff)
+
+`GET` → `{ season }`: the current row in the same shape `/me` returns (`null` = nothing set yet).
+
+`PUT { name?, zoomLink, zoomFirstDate, zoomTime?, zoomEveryDays? }` → `200 { season }` (with `zoomNextDate`). Replaces the whole row.
+
+- **Staff** (any staff member, the academy manager, super user). No session → `401`; non-staff → `403 staff_required` (the GET too); viewing-as → `403 view_as` on PUT.
+- Validation (`400 { code: "bad_request", fields: [...] }`, naming every bad field; nothing is written):
+  - `zoomLink`: required: an `https://` URL, or `null` to take the link down.
+  - `zoomFirstDate`: a real `YYYY-MM-DD`; required when there is a link.
+  - `zoomTime`: `HH:MM` (24h), optional. `zoomEveryDays`: an integer 1–90, optional (default 14). `name`: 1–120 characters, optional.
+- Flag off → `404 not_found`.
+
+## Season settings (storage)
 
 One row, `app_settings.key = 'academy_online_season'`, value JSON:
 `{ "name": "עונת חורף 2026", "zoomLink": "https://zoom.us/j/…", "zoomFirstDate": "YYYY-MM-DD", "zoomTime": "HH:MM", "zoomEveryDays": 14 }`.
-No edit route in this PR; set it in the SQL editor until a staff screen exists. The online track itself is `athletes.academy_track = 'online'` (manager decision; no route yet either).
+Written by `PUT /api/academy/online/season` (above). The online track itself is `athletes.academy_track = 'online'`, written by `PUT /api/academy/online/track`.
