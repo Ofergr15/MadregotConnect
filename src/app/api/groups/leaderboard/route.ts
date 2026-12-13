@@ -6,6 +6,7 @@ import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { pendingAthleteIds } from '@/lib/auth/pending-athletes';
 import { isTestCaller } from '@/lib/athletes/test-caller-scope';
 import { testAccountIds } from '@/lib/athletes/test-accounts';
+import { clubHiddenIds } from '@/lib/youth/world';
 import { leaderboardOptOutIds } from '@/lib/records/opt-out';
 import { rethrowIfDynamicBailout } from '@/lib/dynamic-bailout';
 import { getActivityWeekStart, activityWeekStart, computeWeekStreak, israelDateAnchor } from '@/lib/utils';
@@ -76,7 +77,8 @@ async function computeLeaderboard() {
   const weekStart = getActivityWeekStart(now);
 
   // The test-account ids don't depend on the roster: asked beside it (task 309).
-  const testRead = testAccountIds(supabase);
+  // Test accounts + U21 youth (migration 414): neither is on the shared club board.
+  const testRead = clubHiddenIds(supabase, testAccountIds(supabase));
   testRead.catch(() => {});
   const pendingRead = pendingAthleteIds(supabase);
   const { data: athletesRaw, error: athError } = await supabase

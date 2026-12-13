@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { testAccountIds } from '@/lib/athletes/test-accounts';
 import { callerVisibility } from '@/lib/athletes/test-caller-scope';
+import { youthAthleteIds, youthWorldActive, type YouthRead } from '@/lib/youth/world';
 import { isFeatureEnabled } from '@/lib/features/server';
 import { liveBoard, optedOutIds, raceStartAt, withoutOptedOut } from '@/lib/race-live/server';
 import { spectatorBoard } from '@/lib/race-live/spectator';
@@ -17,6 +18,15 @@ export const dynamic = 'force-dynamic';
 // the app on race morning (docs/race-live-perf.md), and the list changes once per App Review.
 const TEST_IDS_TTL_MS = 60_000;
 let testIdsMemo: { ids: string[]; at: number } | null = null;
+// The U21 youth ids (migration 414), held the same 60 s for the same reason. Only a read that
+// answered is held: a failed one fails closed for this request and is asked again on the next.
+let youthMemo: { youth: YouthRead; at: number } | null = null;
+async function boardYouth(db: ReturnType<typeof createServerClient>): Promise<YouthRead> {
+  if (youthMemo && Date.now() - youthMemo.at < TEST_IDS_TTL_MS) return youthMemo.youth;
+  const youth = await youthAthleteIds(db);
+  if (!youth.failed) youthMemo = { youth, at: Date.now() };
+  return youth;
+}
 async function boardTestIds(db: ReturnType<typeof createServerClient>): Promise<string[]> {
   if (testIdsMemo && Date.now() - testIdsMemo.at < TEST_IDS_TTL_MS) return testIdsMemo.ids;
   const ids = [...(await testAccountIds(db))];
@@ -52,7 +62,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     // And the other way (App Review, 01.12): a test-account caller sees only itself + its demo
     // group on the board — no real runner's name or position. Free for everyone else: the check
     // is against the memoised ids, and only a test caller pays the roster read.
-    const sees = caller.athleteId && testHidden.includes(caller.athleteId)
+    // + the U21 youth closed world (migration 414): while any youth exist, every non-staff board is scoped.
+    const sees = (caller.athleteId && testHidden.includes(caller.athleteId)) || (await youthWorldActive(db, caller, caller.isStaff ? undefined : await boardYouth(db)))
       ? (await callerVisibility(db, caller, new Set(testHidden))).sees
       : null;
     const scoped = <B extends { runners: Array<{ athleteId: string }> }>(b: B): B => (sees ? { ...b, runners: b.runners.filter((r) => sees(r.athleteId)) } : b);

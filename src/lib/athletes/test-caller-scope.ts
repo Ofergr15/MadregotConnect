@@ -10,6 +10,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { hiddenPlus, testAccountIds, visibilityFromIds, type CallerVisibility } from '@/lib/athletes/test-accounts';
 import { pendingAthleteIds } from '@/lib/auth/pending-athletes';
+import { NO_YOUTH, withYouthWorld, youthAthleteIds, type YouthRead } from '@/lib/youth/world';
 
 type Viewer = { athleteId?: string | null; isStaff?: boolean };
 
@@ -19,13 +20,18 @@ type Viewer = { athleteId?: string | null; isStaff?: boolean };
  * Also hides unapproved runners (#77, 02.12): their runs, posts, likes, comments and name reach
  * only themselves and staff, on every surface that already asks this gate. A test caller's
  * allow list already excludes them. Fails open with `pendingAthleteIds` (read error → none).
+ *
+ * And the U21 youth closed world (migration 414, lib/youth/world.ts): an adult never sees a
+ * youth athlete, a youth caller sees only youth + staff. Data-based (flags off too); with no
+ * youth rows the extra read is empty and nothing changes. Fails closed for youth.
  */
 export async function callerVisibility(db: SupabaseClient, viewer: Viewer, testIds?: Set<string>): Promise<CallerVisibility> {
-  const [vis, pending] = await Promise.all([
+  const [vis, pending, youth] = await Promise.all([
     visibilityFromIds(db, viewer, testIds ?? (await testAccountIds(db))),
     viewer.isStaff ? Promise.resolve(new Set<string>()) : pendingAthleteIds(db),
+    viewer.isStaff ? Promise.resolve(NO_YOUTH) : youthAthleteIds(db),
   ]);
-  return withPendingHidden(vis, pending, viewer);
+  return withYouthWorld(db, withPendingHidden(vis, pending, viewer), viewer, youth);
 }
 
 /** `vis` with the pending runners other than the viewer added to `hidden`. Pure; exported for tests. */
@@ -37,8 +43,15 @@ export function withPendingHidden(vis: CallerVisibility, pending: Set<string>, v
   return { scope: null, hidden, sees: (id) => !id || !hidden.has(id) };
 }
 
-/** Whether this caller is a (non-staff) test account. One test-id read; no roster read. */
-export async function isTestCaller(db: SupabaseClient, viewer: Viewer, testIds?: Set<string>): Promise<boolean> {
+/**
+ * Whether this caller lives in a closed world: a (non-staff) test account, or a U21 youth athlete
+ * (migration 414). Every club-wide list that answers "empty" for a test caller (leaderboard,
+ * pinned posts, celebrations, birthdays, photo folders) answers empty for a youth caller too —
+ * those lists are of adults. One test-id read + one youth read; no roster read. Fails closed on
+ * a failed youth read.
+ */
+export async function isTestCaller(db: SupabaseClient, viewer: Viewer, testIds?: Set<string>, youth?: YouthRead): Promise<boolean> {
   if (viewer.isStaff || !viewer.athleteId) return false;
-  return (testIds ?? (await testAccountIds(db))).has(viewer.athleteId);
+  const [ids, y] = await Promise.all([testIds ?? testAccountIds(db), youth ?? youthAthleteIds(db)]);
+  return ids.has(viewer.athleteId) || y.failed || y.ids.has(viewer.athleteId);
 }
