@@ -839,6 +839,11 @@ can only sit on a youth row (CHECK). Pinned by `src/__tests__/youthClosedWorld.t
 directions, youth↔youth hidden, youth↔staff visible, + GPS + fast path). If you add a member-facing list of people, a feed read, a map or a push, filter it
 through `callerVisibility(db, caller)` / `hiddenFromCaller` / `gpsWithheld` / `sameWorldRecipients`, or a minor
 shows up in it.
+**A youth's week is only their own** (Y2): `youthPlanReader` (`src/lib/plans/scope-server.ts`) makes a youth read
+like an academy-only trainee — their own `weekly_plans` rows (academy or not) or nothing, never the club week or its
+day sessions — on the home (`/api/dashboard/weekly`), `/api/me/plan-history`, `/api/plans/week`, the feed week
+target and the watch (`loadOwnWeek`, `resendOwnDay`). A failed youth read keeps the club week (not youth data).
+Pinned by `src/__tests__/youthOwnWeekY2.test.ts`.
 
 Recorded exposure change, **2026-12-13** (set 13.12 C10, a new read + write for minors; migration 415 unapplied;
 flag `youth_u21` stays **off**, club scope): **the U21 youth ↔ staff thread**, GET/POST `/api/youth/messages`
