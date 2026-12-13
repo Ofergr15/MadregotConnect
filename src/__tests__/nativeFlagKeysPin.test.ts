@@ -8,6 +8,7 @@ import { FEATURES, FEATURE_KEYS } from '@/lib/features/flags';
 // 11.12 (T96): + the 22 app keys FEATURES lacked (see nativeFeatureKeys.test.ts), and the 10 d0112 keys #464
 // added without pinning them here (main CI red since #464).
 // 11.12 (T108): + native_flag_catalog.
+// 13.12 (Roi item 18): + native_sponsors.
 const NATIVE_KEYS = [
   'native_academy_action_cards',
   'native_academy_bulk_band',
@@ -183,6 +184,7 @@ const NATIVE_KEYS = [
   'native_settings_map_prefs',
   'native_share_v2',
   'native_shoes',
+  'native_sponsors',
   'native_staff_athlete',
   'native_staff_pin',
   'native_store',

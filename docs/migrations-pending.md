@@ -35,3 +35,9 @@ Already on main and needed by the board: `320_race_live_start_at.sql` (gun time,
 | # | File | From PR | Adds | Notes |
 |---|------|---------|------|-------|
 | 406 | `supabase/migrations/406_workout_library.sql` | T122 | `workout_library` (one row per distinct workout per pack; RLS on, no policies) | **Ofer/Mac must apply; not applied.** Before it: plan saves skip the library silently, `GET /api/workouts/library` answers 200 `{ available: false, items: [] }`. Verify: `SELECT to_regclass('public.workout_library');` |
+
+## Roi 12.12 item 18 — sponsors (flag `native_sponsors`, default off)
+
+| # | File | From PR | Adds | Notes |
+|---|------|---------|------|-------|
+| 412 | `supabase/migrations/412_sponsors.sql` | sponsors | `sponsors` (name, tagline, https logo/link, placement home / event + event_id, active window, sort order) | **Not applied; run after merge.** Before it: `GET /api/sponsors` answers `200 { sponsors: [] }` (no card). Service role only (RLS on, no policies). |
