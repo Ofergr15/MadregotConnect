@@ -30,8 +30,35 @@ Already on main and needed by the board: `320_race_live_start_at.sql` (gun time,
 |---|------|---------|------|-------|
 | 407 | `supabase/migrations/407_content_items.sql` | content items | `content_items` (event / zoom / content, audience club / academy / pack) | **Not applied.** Before it: GET answers `{ available: false }`, POST 503 `unavailable`. Service role only (RLS on, no policies). |
 
+## Set 12.12 B5 — season change (flag `native_season_change`, default off)
+
+| # | File | From PR | Adds | Notes |
+|---|------|---------|------|-------|
+| 413 | `supabase/migrations/413_season_change.sql` | season change | `seasons` (draft / open / archived, one draft + one open at most), `season_answers` (continue / move per runner per season) | **Run after merge; not applied.** Before it: `GET /api/season/next` answers `season: null`, `GET /api/admin/season/next` 404 `not_found`, the POSTs and PUT 503 `unavailable`. Service role only (RLS on, no policies). Verify: `SELECT to_regclass('public.seasons'), to_regclass('public.season_answers');` |
+
 ## T122 — workout library (flag `workout_library`, default off)
 
 | # | File | From PR | Adds | Notes |
 |---|------|---------|------|-------|
 | 406 | `supabase/migrations/406_workout_library.sql` | T122 | `workout_library` (one row per distinct workout per pack; RLS on, no policies) | **Ofer/Mac must apply; not applied.** Before it: plan saves skip the library silently, `GET /api/workouts/library` answers 200 `{ available: false, items: [] }`. Verify: `SELECT to_regclass('public.workout_library');` |
+
+## Roi 12.12 item 4 — pro tab (flag `native_pro_tab`, default off)
+
+| # | File | From PR | Adds | Notes |
+|---|------|---------|------|-------|
+| 410 | `supabase/migrations/410_pro_weeks.sql` | pro week | `pro_weeks` (one row per plan week: focus, strength, nutrition, author) | **Not applied — run after merge.** Before it: GET answers the week with no sections, PUT 503 `unavailable`. Service role only (RLS on, no policies). |
+## Roi 12.12 item 18 — sponsors (flag `native_sponsors`, default off)
+
+| # | File | From PR | Adds | Notes |
+|---|------|---------|------|-------|
+| 412 | `supabase/migrations/412_sponsors.sql` | sponsors | `sponsors` (name, tagline, https logo/link, placement home / event + event_id, active window, sort order) | **Not applied; run after merge.** Before it: `GET /api/sponsors` answers `200 { sponsors: [] }` (no card). Service role only (RLS on, no policies). |
+## Set 13.12 — online academy (flag `native_academy_online`, default off)
+
+| # | File | From PR | Adds | Notes |
+|---|------|---------|------|-------|
+| 411 | `supabase/migrations/411_academy_online.sql` | academy-online | `academy_online_goals`, `athletes.academy_track` | Not applied. Before it: `/api/academy/online/me` answers frontal + no goals, goal routes 503 `unavailable`. |
+## Roi 12.12 item 12 option a — week suggestions (flag `ai_week_suggest`, default off)
+
+| # | File | From PR | Adds | Notes |
+|---|------|---------|------|-------|
+| 409 | `supabase/migrations/409_week_suggestions.sql` | week-suggestion | `week_suggestions` (staff drafts of next week per pack) | Not applied. Before it the routes answer 503 `unavailable`. |

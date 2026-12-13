@@ -769,6 +769,26 @@ every feed read drops it on the server (`src/lib/feed/audience.ts`): `GET /api/f
 writes answer 404. The read rule is not behind the flag, so turning it off never exposes a pack
 post. If you add a route that reads `feed_items` for members, filter it with `visibleToViewer`.
 
+Recorded exposure change, **2026-12-13** (set 13.12, flag `native_academy_online`, default off; migration 411
+unapplied): the online academy. `GET /api/academy/online/me` gives an academy member **their own** track, first
+coach's name, the season Zoom link (app_settings `academy_online_season`), academy + club `content_items` (never
+pack-only ones) and their own goals — identity from the JWT, 403 outside the academy. Goals
+(`academy_online_goals`) are listed / added / removed by **that trainee's coaches or the academy manager only**
+(`mayManageGoals`, the `requireTraineeAccess` line); the member ticks only their own (anyone else's is 404).
+Pinned by `src/__tests__/academyOnline.test.ts`; contract `docs/native-contracts/academy-online.md`.
+Recorded exposure change, **2026-12-13** (set 13.12, flag `pack_leader_status`): the first write of `pack_leaders`
+outside the SQL editor — `POST /api/packs/{id}/leaders { athleteId, leader }`, **staff only** (`requireStaffCaller`;
+a leader cannot appoint another), active club members only. Making someone a leader is what gives them T123's
+leader-status read and the b23 leader reads of that pack, so it stays a staff decision. Pinned by
+`src/__tests__/packLeaderAssign.test.ts`; contract `docs/native-contracts/packs-leader-assign.md`.
+Recorded exposure change, **2026-12-13** (Roi 12.12 item 12 option a, flag `ai_week_suggest`, default off;
+migration 409 unapplied): `week_suggestions` holds a coach's **draft** of next week per pack, built deterministically
+from the last 4 sent club weeks + `activity_plan_matches` completion (no LLM). Read and written only by
+`/api/coach/week-suggestion*` (`requireStaffCaller`); **runners never read a draft** — no other module touches the
+table (`weekSuggestionIsolation.test.ts`). The approve writes `weekly_plans` through the coach save
+(`lib/plans/save-week.ts`, now shared with POST /api/plans) as a `draft` week, so runners see it only once the coach
+sends it. Contract `docs/native-contracts/coach-week-suggestion.md`.
+
 ## The AI parser — the accuracy-critical path
 
 `src/lib/ai/parser.ts` + `prompt.ts`. Two tiers:
