@@ -35,3 +35,9 @@ Already on main and needed by the board: `320_race_live_start_at.sql` (gun time,
 | # | File | From PR | Adds | Notes |
 |---|------|---------|------|-------|
 | 406 | `supabase/migrations/406_workout_library.sql` | T122 | `workout_library` (one row per distinct workout per pack; RLS on, no policies) | **Ofer/Mac must apply; not applied.** Before it: plan saves skip the library silently, `GET /api/workouts/library` answers 200 `{ available: false, items: [] }`. Verify: `SELECT to_regclass('public.workout_library');` |
+
+## Roi 12.12 item 12 option a — week suggestions (flag `ai_week_suggest`, default off)
+
+| # | File | From PR | Adds | Notes |
+|---|------|---------|------|-------|
+| 409 | `supabase/migrations/409_week_suggestions.sql` | week-suggestion | `week_suggestions` (staff drafts of next week per pack) | Not applied. Before it the routes answer 503 `unavailable`. |

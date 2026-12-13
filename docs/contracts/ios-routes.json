@@ -1,6 +1,7 @@
 {
   "$comment": "Response contracts for the routes the native iOS app calls (ios/docs/API_CONTRACT.md on branch native-ios + the Swift client on u21-native). Success (2xx) bodies only. Validated by src/__tests__/iosRouteContracts.test.ts; breaking changes against docs/contracts/ios-routes.baseline.json fail CI. Subset of JSON Schema: type, properties, required, items, enum, $ref to #/$defs.",
   "$defs": {
+    "WeekSuggestion": {"type": ["object", "null"], "required": ["id", "group", "weekStart", "workouts", "basis"], "properties": {"id": {"type": "string"}, "group": {"type": "number"}, "weekStart": {"type": "string"}, "workouts": {"type": "array", "items": {"type": "object", "required": ["dayOfWeek", "name"], "properties": {"dayOfWeek": {"type": "number"}, "name": {"type": "string"}}}}, "basis": {"type": "object", "required": ["weeks", "completionPct", "sourceWeek"], "properties": {"weeks": {"type": "number"}, "completionPct": {"type": ["number", "null"]}, "sourceWeek": {"type": ["string", "null"]}}}}},
     "ClubTrend": {
       "$comment": "lib/admin/club-week.ts Trend: this club week so far vs the same stretch of last week.",
       "type": "object", "required": ["now", "prev"],
@@ -1944,6 +1945,21 @@
         "type": "object", "required": ["accepted"],
         "properties": { "accepted": { "type": "number" } }
       }
+    },
+    "coach.week-suggestion.get": {
+      "method": "GET", "path": "/api/coach/week-suggestion",
+      "note": "Roi 12.12 item 12 option a, r-ai-suggest (WeekSuggestion.swift WSParse). ?group=1..3. Staff only (runner 403); 404 while ai_week_suggest is off; 503 before migration 409. Next week's draft, deterministic from the pack's last 4 sent weeks + completion; null = nothing to build from or already approved. docs/native-contracts/coach-week-suggestion.md.",
+      "response": {"type": "object", "required": ["suggestion"], "properties": {"suggestion": {"$ref": "#/$defs/WeekSuggestion"}}}
+    },
+    "coach.week-suggestion.put": {
+      "method": "PUT", "path": "/api/coach/week-suggestion/[id]",
+      "note": "{ workouts } (each { dayOfWeek 0-6, name, ...kept as sent }). Still a draft. 409 not_draft once approved.",
+      "response": {"type": "object", "required": ["suggestion"], "properties": {"suggestion": {"$ref": "#/$defs/WeekSuggestion"}}}
+    },
+    "coach.week-suggestion.approve": {
+      "method": "POST", "path": "/api/coach/week-suggestion/[id]/approve",
+      "note": "Copies the draft into weekly_plans through the coach save (status draft; the coach sends it as usual). 409 not_draft / week_already_sent.",
+      "response": {"type": "object", "required": ["approved", "planId", "weekStart", "group"], "properties": {"approved": {"type": "boolean"}, "planId": {"type": "string"}, "weekStart": {"type": "string"}, "group": {"type": "number"}}}
     }
   }
 }

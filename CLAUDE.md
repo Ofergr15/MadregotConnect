@@ -769,6 +769,14 @@ every feed read drops it on the server (`src/lib/feed/audience.ts`): `GET /api/f
 writes answer 404. The read rule is not behind the flag, so turning it off never exposes a pack
 post. If you add a route that reads `feed_items` for members, filter it with `visibleToViewer`.
 
+Recorded exposure change, **2026-12-13** (Roi 12.12 item 12 option a, flag `ai_week_suggest`, default off;
+migration 409 unapplied): `week_suggestions` holds a coach's **draft** of next week per pack, built deterministically
+from the last 4 sent club weeks + `activity_plan_matches` completion (no LLM). Read and written only by
+`/api/coach/week-suggestion*` (`requireStaffCaller`); **runners never read a draft** — no other module touches the
+table (`weekSuggestionIsolation.test.ts`). The approve writes `weekly_plans` through the coach save
+(`lib/plans/save-week.ts`, now shared with POST /api/plans) as a `draft` week, so runners see it only once the coach
+sends it. Contract `docs/native-contracts/coach-week-suggestion.md`.
+
 ## The AI parser — the accuracy-critical path
 
 `src/lib/ai/parser.ts` + `prompt.ts`. Two tiers:
