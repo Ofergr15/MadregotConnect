@@ -632,6 +632,9 @@ export const FEATURES = {
   /** Roi 12.12 item 4: GET /api/pro/week (members) + PUT /api/admin/pro/week (staff) — the native "מקצועי" tab's focus /
    *  strength / nutrition for the plan week (migration 410). Per athlete; off = 404 and the tab stays השבוע. */
   native_pro_tab: { label: 'טאב מקצועי: דגשים, כוח ותזונה לשבוע', defaultEnabled: false },
+  /** Roi 12.12 item 18: GET /api/sponsors?placement=home|event — the sponsor card on the club home and an event page
+   *  (table `sponsors`, migration 412). Member; per athlete, club scope for staff without a row. Off = 404. */
+  native_sponsors: { label: 'חסויות: כרטיס נותני חסות בבית המועדון ובעמוד אירוע', defaultEnabled: false },
   /** Native (second computer, build 41): records card shows a partial list while the rest loads. */
   native_club_records_partial: { label: 'שיאים: מציג חלק בזמן טעינה', defaultEnabled: false },
   /** Native (build 41): week rings read from the athlete's own feed. */

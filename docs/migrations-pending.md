@@ -41,3 +41,8 @@ Already on main and needed by the board: `320_race_live_start_at.sql` (gun time,
 | # | File | From PR | Adds | Notes |
 |---|------|---------|------|-------|
 | 410 | `supabase/migrations/410_pro_weeks.sql` | pro week | `pro_weeks` (one row per plan week: focus, strength, nutrition, author) | **Not applied — run after merge.** Before it: GET answers the week with no sections, PUT 503 `unavailable`. Service role only (RLS on, no policies). |
+## Roi 12.12 item 18 — sponsors (flag `native_sponsors`, default off)
+
+| # | File | From PR | Adds | Notes |
+|---|------|---------|------|-------|
+| 412 | `supabase/migrations/412_sponsors.sql` | sponsors | `sponsors` (name, tagline, https logo/link, placement home / event + event_id, active window, sort order) | **Not applied; run after merge.** Before it: `GET /api/sponsors` answers `200 { sponsors: [] }` (no card). Service role only (RLS on, no policies). |
