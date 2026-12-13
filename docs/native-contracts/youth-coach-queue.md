@@ -22,9 +22,17 @@ Set Y4 (14.12). Native: the youth coach's queue screen.
   "track": "basic" | "advanced" | "pro",
   "status": "pending_review" | "reviewed" | "accepted" | "declined",
   "state": "pending" | "held" | "approved" | "declined",
-  "holdReason": "health" | "coach" | null,
+  "holdReason": "guardian" | "health" | "coach" | null,
   "createdAt": "2026-12-14T08:00:00.000Z",
   "updatedAt": "2026-12-14T09:00:00.000Z" | null,
+  "guardian": {
+    "required": true,
+    "approved": true,
+    "name": "דנה כהן" | null,
+    "phone": "0521234567" | null,
+    "approvalText": "[נוסח זמני — ממתין לאישור עו״ד] …" | null,
+    "wordingPlaceholder": true
+  },
   "health": {
     "needsAttention": true,
     "redFlags": ["chest_pain" | "fainting" | "bone_pain" | "acute_injury"],
@@ -33,10 +41,11 @@ Set Y4 (14.12). Native: the youth coach's queue screen.
 }
 ```
 
-- `state` is what to show. `pending` = new; `held` = waiting: `holdReason: "health"` (a red-flag answer — approve needs `healthCleared: true`) or `"coach"` (the coach put it on hold); `approved` / `declined` = done.
+- `state` is what to show. `pending` = new; `held` = waiting: `holdReason: "guardian"` (under 18 and no complete stored parent sign-off — cannot be approved), `"health"` (a red-flag answer — approve needs `healthCleared: true`) or `"coach"` (the coach put it on hold); `approved` / `declined` = done.
 - `health.answers` = the questionnaire's health section (בריאות ובטיחות), in form order: the four yes/no questions and the free-text injuries field. `answer: null` = not answered.
 - **Which answers need attention:** any of the four yes/no questions answered "yes" (chest pain, fainting, bone pain, acute injury). This is the draft red-flag list (pending coach Roi and legal review); the free-text field is shown but does not hold.
-- No contact details, birth date or guardian fields in this item (the guardian block is added by Y7).
+- No contact details or birth date of the applicant in this item.
+- **`guardian` (Y7, parent sign-off option A):** `required` = under 18 (`ageBand: "16-17"`). `approved` = the row holds a complete stored approval: the parent's typed name (2–80 characters), their phone and the "I approve" checkbox exactly `true`. `approvalText` = the sentence they agreed to; `wordingPlaceholder: true` while it is the placeholder pending the lawyer (show it as such). 18+: `required: false` and `name` / `phone` / `approvalText` are `null`. Staff only, like the rest of the item.
 
 ## GET /api/youth/registrations
 
@@ -51,6 +60,7 @@ Set Y4 (14.12). Native: the youth coach's queue screen.
 Body: `{}` or `{ "healthCleared": true }` (any other key → `400 bad_request`).
 
 - `200 { "item": Item }` — now `state: "approved"`.
+- `409 { "code": "guardian_approval_missing", "item": Item }` — under 18 without a complete stored parent sign-off. Checked first, and `healthCleared` does not override it. The app has no way to add it: the registration stays held (the parent signs in the form; a new submit is a new registration).
 - `409 { "code": "health_review_required", "item": Item }` — a red-flag registration without `healthCleared: true`. App: show the health answers and a "I read the health answers" confirmation, then send again with `healthCleared: true`.
 - `409 { "code": "not_open", "item"?: Item }` — already approved / declined (or changed meanwhile).
 - `404 { "code": "not_found" }` — no such id (or not a uuid).
