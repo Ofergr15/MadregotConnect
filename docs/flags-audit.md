@@ -85,7 +85,7 @@ Order is cheapest-and-safest first. Each step is its own small PR; none needs a 
 
 Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests excluded), plus a read-only `git grep` of `native-ios @ 07b242fb (2026-11-22)`.
 
-**275 enablement keys**: 31 server-gated, 5 read only by web UI, 5 read only on the native branch, **234 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
+**276 enablement keys**: 32 server-gated, 5 read only by web UI, 5 read only on the native branch, **234 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
 
 | key | label | default | public | server gate | web UI | other mentions | iOS (native-ios) | status |
 |---|---|---|---|---|---|---|---|---|
@@ -362,6 +362,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `pack_feed_audience` | הודעה לדבוקה: רק הדבוקה רואה בפיד | off |  | `lib/feed/audience.ts` | — | — | — | server-gated |
 | `ask_coach_leader_routing` | שאלה למאמן: גם למובילי הדבוקה | off |  | `app/api/academy/threads/messages/route.ts` | — | `lib/academy/ask-coach.ts` | — | server-gated |
 | `native_owner_flags` | ניהול: הפיצ׳רים שלי — הדלקה אצלי או לכולם (בעלים בלבד) | off |  | — | — | — | — | catalog-only |
+| `signup_assignment` | שאלון הרשמה: שיוך לדבוקה או לאקדמיה | off |  | `app/api/public/signup/status/route.ts`, `lib/join/assignment.ts` | — | — | — | server-gated |
 | `content_items` | כלי תוכן: אירוע, זום ופריט תוכן | off |  | `app/api/content/items/route.ts`, `lib/content/items.ts` | — | — | — | server-gated |
 | `feed_my_week` | פיד: "השבוע שלי" בראש הפיד (אפליקציה) | off |  | `app/api/feed/my-week/route.ts`, `lib/feed/my-week.ts` | — | — | — | server-gated |
 

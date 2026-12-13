@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { logWeek } from '@/lib/week-setup/server';
 import { israelToday } from '@/lib/utils';
@@ -44,10 +45,12 @@ export async function POST(request: Request) {
     if (pin && !(await hasMigration161(db))) return NextResponse.json({ error: MIGRATION_161 }, { status: 409 });
     // T121 (flag pack_feed_audience): a message to packs is one pack-only post per pack.
     const packPosts = audience.mode === 'groups' && (await packFeedAudienceOn(db));
+    // FU1: every pack's copy carries this send's id, so staff see the message once (lib/feed/audience oncePerMessage).
+    const messageId = packPosts ? randomUUID() : null;
     if (b?.push === false) {
       const media = imageUrl ? [{ path: '', url: imageUrl, w: null, h: null }] : [];
       const ids = packPosts
-        ? await Promise.all(audienceTargets(audience).map((t) => publishClubPost(db, { body: text, media, payload: { message: true }, audienceGroupId: t.audience_id })))
+        ? await Promise.all(audienceTargets(audience).map((t) => publishClubPost(db, { body: text, media, payload: { message: true, messageId }, audienceGroupId: t.audience_id })))
         : [await publishClubPost(db, { body: text, media, payload: { message: true } })];
       if (pin) for (const id of ids) if (id) await pinPost(db, id, pin);
       await logMessage();
@@ -73,7 +76,7 @@ export async function POST(request: Request) {
       }));
       sent += r.sent;
       await db.from('scheduled_notifications').update({ status: 'sent', last_sent_at: new Date().toISOString(), sent_count: r.sent }).eq('id', created.id);
-      await publishAnnouncement(db, created);
+      await publishAnnouncement(db, { ...created, message_id: messageId });
     }
     if (pin && packPosts) { for (const id of await postIdsWithText(db, text)) await pinPost(db, id, pin); }
     else if (pin) { const id = await postWithText(db, text); if (id) await pinPost(db, id, pin); }

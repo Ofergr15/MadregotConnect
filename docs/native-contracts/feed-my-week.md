@@ -1,5 +1,7 @@
 # GET /api/feed/my-week
 
+**מה המשתמש רואה:** בראש הפיד כרטיס "השבוע שלי": האימון של היום לדבוקה שלי, למה המאמן נתן אותו, ושני האירועים הקרובים.
+
 "השבוע שלי" — the card at the top of the feed (T124, Roi 12.12 item 5): this week's workouts
 for the caller's own pack, today's one picked out, the coach's note on each, and the next two
 club events.
@@ -55,4 +57,22 @@ club events.
 |---|---|---|
 | 401 | `{ error }` | no / bad session |
 | 404 | `{ error: "not found", code: "feature_off" }` | flag off, or no athlete row |
-| 500 | `{ error }` | server failure |
+| 500 | `{ error, code: "internal" }` | server failure |
+
+## Native neighbour
+
+`Features/Feed/FeedView.swift` — a card above the first feed item (next to
+`Features/Feed/FeedHighlightBanner.swift`). Events open `Features/Events/EventPageView.swift`
+via `Features/Events/EventsClient.swift`.
+
+## Screen states
+
+| state | show |
+|---|---|
+| loading | one card-height skeleton; never push the feed down after it loads |
+| `pack: null` | events only, plus "עוד לא שובצת לדבוקה" |
+| `hasPlan: false` | "התוכנית לשבוע הזה עוד לא פורסמה" + events |
+| `todayWorkout: null`, `hasPlan: true` | "היום מנוחה" + the next day that has a workout |
+| no events | omit the events row |
+| error / network | hide the card (the feed is the screen; this is extra) |
+| 404 | hide the card |

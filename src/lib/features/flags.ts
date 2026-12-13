@@ -626,6 +626,14 @@ export const FEATURES = {
   ask_coach_unhandled: { label: 'שאלות למאמן שלא טופלו + תזכורת למובילי הדבוקה', defaultEnabled: false },
   /** T123 (Roi 12.12 #8): GET /api/packs/:id/leader-status — the pack's week, who did each day, who waits for the coach. Leader of that pack + staff. */
   pack_leader_status: { label: 'מוביל דבוקה: מי עשה את האימון ומי מחכה לתשובה', defaultEnabled: false },
+  /** Native (second computer, build 41): records card shows a partial list while the rest loads. */
+  native_club_records_partial: { label: 'שיאים: מציג חלק בזמן טעינה', defaultEnabled: false },
+  /** Native (build 41): week rings read from the athlete's own feed. */
+  native_week_rings_own_feed: { label: 'טבעות השבוע מהפיד שלי', defaultEnabled: false },
+  /** Native (with #459): quiet management home — fewer nudges for staff. */
+  native_mgmt_quiet: { label: 'ניהול: מסך בית שקט', defaultEnabled: false },
+  /** Native (build 41): join requests show applicants still in progress. */
+  native_joiners_in_progress: { label: 'בקשות הצטרפות: גם מי שבתהליך', defaultEnabled: false },
   /** T121: a staff message to one pack (דבוקה) is written as a pack-only feed post (payload.audienceGroupId); members of
    *  other packs never get it from any feed read (lib/feed/audience.ts). Club scope. Off = the post lands club-wide, as before. */
   pack_feed_audience: { label: 'הודעה לדבוקה: רק הדבוקה רואה בפיד', defaultEnabled: false },
@@ -635,6 +643,9 @@ export const FEATURES = {
   /** Owner 12.12: ניהול › "הפיצ'רים שלי" — every flag with two switches, for me / for everyone. Owner only
    *  (GET /api/features/owner + mayToggle club/self = super user). Default off; enable for his athlete id. */
   native_owner_flags: { label: 'ניהול: הפיצ׳רים שלי — הדלקה אצלי או לכולם (בעלים בלבד)', defaultEnabled: false },
+  /** Roi 12.12 item 13: the sign-up questionnaire ends with an assignment (pack / frontal academy / online academy),
+   *  answered as `assignment` by POST /api/public/signup/status (lib/join/assignment.ts). Club scope; off = no field. */
+  signup_assignment: { label: 'שאלון הרשמה: שיוך לדבוקה או לאקדמיה', defaultEnabled: false },
   /** Roi 12.12 item 12: POST/GET /api/content/items — an event, a Zoom link or a content item for the club, the
    *  academy or one pack (migration 407). Staff + academy manager. Club scope; off = 404. */
   content_items: { label: 'כלי תוכן: אירוע, זום ופריט תוכן', defaultEnabled: false },

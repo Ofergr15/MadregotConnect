@@ -23,6 +23,14 @@ function builder(table: string) {
   b.eq = (c: string, v: unknown) => { filters.push((r) => r[c] === v); return b; };
   b.gte = (c: string, v: number) => { filters.push((r) => r[c] != null && Number(r[c]) >= v); return b; };
   b.lte = (c: string, v: number) => { filters.push((r) => r[c] != null && Number(r[c]) <= v); return b; };
+  b.or = (expr: string) => {
+    // Only the form readWorkoutLibrary sends: `<col>.eq.<n>,<col>.is.null`.
+    const m = /^(\w+)\.eq\.(\d+),(\w+)\.is\.null$/.exec(expr);
+    if (!m || m[1] !== m[3]) throw new Error(`unexpected or(): ${expr}`);
+    const [, col, n] = m;
+    filters.push((r) => r[col] == null || r[col] === Number(n));
+    return b;
+  };
   b.order = () => b;
   b.limit = (n: number) => { limit = n; return b; };
   b.upsert = (rows: Row[], opts: unknown) => {
@@ -170,6 +178,24 @@ describe('GET /api/workouts/library', () => {
     expect(body.available).toBe(true);
     expect(body.items.map((i) => i.id)).toEqual(['a']);
     expect(body.items[0]).toMatchObject({ type: 'intervals', distanceKm: 10, group: 2 });
+  });
+
+  it('group=2: pack 2 plus the club-wide (no-pack) workouts, never pack 1', async () => {
+    libraryRows = [
+      row({ id: 'p2', group_number: 2 }),
+      row({ id: 'club', group_number: null }),
+      row({ id: 'p1', group_number: 1 }),
+      row({ id: 'p3', group_number: 3 }),
+    ];
+    const body = JSON.parse((await get('?group=2')).text) as { items: Array<{ id: string; group: number | null }> };
+    expect(body.items.map((i) => i.id).sort()).toEqual(['club', 'p2']);
+    expect(body.items.find((i) => i.id === 'club')?.group).toBeNull();
+  });
+
+  it('no group filter: every row, as before', async () => {
+    libraryRows = [row({ id: 'p1', group_number: 1 }), row({ id: 'p2', group_number: 2 }), row({ id: 'club', group_number: null })];
+    const body = JSON.parse((await get()).text) as { items: Array<{ id: string }> };
+    expect(body.items.map((i) => i.id).sort()).toEqual(['club', 'p1', 'p2']);
   });
 
   it('rejects bad filters with 400', async () => {

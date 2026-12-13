@@ -1,7 +1,9 @@
 # `/api/content/items` — content tools for Dan and the academy manager
 
+**מה המשתמש רואה:** דן ומנהלת האקדמיה מוסיפים אירוע, זום או תוכן — למועדון, לאקדמיה או לדבוקה אחת — ורואים את הרשימה שפרסמו.
+
 Roi 12.12, item 12. Server: `src/app/api/content/items/route.ts`, rules `src/lib/content/items.ts`,
-table `content_items` (migration **407**, written, not applied).
+table `content_items` (migration **407**, applied in prod 12.12).
 
 - **Flag:** `content_items` (club scope, default **off**). Off → `404 { code: "not_found" }`.
 - **Who:** staff (admin / coach / academy coach / owner) — any audience; the **academy manager**
@@ -72,3 +74,21 @@ Before migration 407: `200 { "available": false, "items": [] }`.
 | 400 | `bad_request` | validation (the `error` string names the field) |
 | 503 | `unavailable` | POST before migration 407 |
 | 500 | `internal` | anything else |
+
+## Native neighbour
+
+`Features/ContentHub/ContentHubView.swift` + `ContentHubClient.swift` (a "זום / אירוע / תוכן"
+section and an add sheet). A club-wide event or zoom also appears in `Features/Calendar/ClubCalendarView.swift`
+and `Features/Events/EventsListView.swift` through `events` with no extra work.
+
+## Screen states
+
+| state | show |
+|---|---|
+| loading | list skeleton |
+| empty / `available: false` | "עוד לא פורסם כאן כלום" + the add button |
+| error | "לא הצלחנו לטעון" + retry |
+| POST 400 | inline under the named field (`error` says which) |
+| POST 403 (manager → club/pack) | the audience picker offers only "אקדמיה" for a non-staff manager, so this should not happen |
+| 503 | "התכונה עוד לא זמינה" |
+| 404 | hide the entry |

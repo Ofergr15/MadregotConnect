@@ -88,7 +88,7 @@ const CARD: Shape = {
     myKm: 'number', myRank: NUM_OR_NULL, vsAvgPct: NUM_OR_NULL,
   } },
   trend: { avg4Km: NUM_OR_NULL, deltaPct: NUM_OR_NULL, direction: 'string|null' },
-  highlight: { kind: 'string', text: 'string' },
+  highlight: { kind: 'string', text: 'string', biggestInWeeks: 'number' },
 };
 
 function check(value: unknown, shape: Shape, path = 'card'): void {
