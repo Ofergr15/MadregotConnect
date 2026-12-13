@@ -220,6 +220,8 @@ export async function sendMilestonePush(db: Db, p: { eventId: string; athleteId:
     kind: 'race_live',
     category: 'events',
     url,
+    // The runner — so the actor gate in sendPushDetailed applies (a pending runner's splits tell nobody).
+    actorAthleteId: p.athleteId,
     // One tag per runner+milestone: even a duplicate delivery collapses on the phone.
     tag: `race-${p.eventId}-${p.athleteId}-${p.milestone}`,
   }));

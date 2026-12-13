@@ -3,6 +3,7 @@ import { OUTBOUND_TIMEOUT_MS } from '@/lib/http/timeout';
 import { logRetry, withRetry } from '@/lib/http/retry';
 import { readCutoff, isMissingColumn } from '@/lib/notifications/seen';
 import { isTestAccount } from '@/lib/athletes/test-accounts';
+import { isPendingActor } from '@/lib/auth/pending-athletes';
 import * as webpush from 'web-push';   // 4.x is ESM with named exports only (no default)
 import { msUntilQuietEnds, quietDecision, readQuietHours, QUIET_DEFERRED_KIND } from '@/lib/notifications/quiet-hours';
 import { DEFERRED_SOURCE_PREFIX } from '@/lib/notifications/quiet-deferred';
@@ -11,7 +12,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID, isStaffRole } from '@/lib/constants';
 import { streamUnreadForAthlete, streamUnreadForAthletes } from './stream/unread';
 import { kudosScope, rsvpScope, signActionToken } from '@/lib/auth/action-token';
-import { CLUB_ACCOUNT_ROLE, isKindMuted, isLedgerRow, isPushCategoryMuted, type PushCategory } from '@/lib/notifications/prefs';
+import { CLUB_ACCOUNT_ROLE, isKindMuted, isLedgerRow, isPushCategoryMuted, readSavedTeammateRuns, TEAMMATE_RUNS_CATEGORY, type PushCategory } from '@/lib/notifications/prefs';
 import {
   DEFAULT_NOTIFICATION_LOCALE,
   localeFromPrefs,
@@ -538,6 +539,15 @@ export async function sendPushDetailed(
 ): Promise<{ sent: number; byAthlete: Record<string, number> }> {
   const empty = { sent: 0, byAthlete: {} as Record<string, number> };
   if (subs.length === 0) return empty;
+  // A pending (not-yet-approved) actor notifies nobody but themselves (#481/#482
+  // follow-up) — the push half of the one actor gate; persistNotifications is the
+  // inbox half. Only payloads that name an actor are checked: a staff alert ABOUT
+  // a pending runner (signup, delete request) carries no actor here on purpose.
+  if (payload.actorAthleteId && await pendingActorCached(payload.actorAthleteId)) {
+    const actor = payload.actorAthleteId;
+    subs = subs.filter((s) => s.athlete_id === actor);
+    if (subs.length === 0) return empty;
+  }
   // Dev surface: no web push to anyone (the dev DB may hold a real person's old subscription).
   if (isDevSurface()) {
     console.warn(`[push] dev surface — suppressed "${payload.title}" for ${subs.length} subscription(s)`);
@@ -919,6 +929,27 @@ export function isFreshEnoughToAnnounce(
 }
 
 /**
+ * Drops followers whose saved `teammateRuns` is `picked` without this runner. Fails open (all
+ * followers) on a read error, like filterByCategory — a missed preference must not silence the club.
+ */
+export async function followersWhoPickedOrAll(
+  supabase: ReturnType<typeof createServerClient>, followerIds: string[], runnerId: string,
+): Promise<string[]> {
+  try {
+    const { data, error } = await supabase.from('athletes').select('id, notification_prefs').in('id', followerIds);
+    if (error || !data) return followerIds;
+    const drop = new Set(
+      (data as Array<{ id: string; notification_prefs: unknown }>)
+        .filter((r) => { const t = readSavedTeammateRuns(r.notification_prefs); return t?.scope === 'picked' && !t.picked.includes(runnerId); })
+        .map((r) => r.id),
+    );
+    return followerIds.filter((id) => !drop.has(id));
+  } catch {
+    return followerIds;
+  }
+}
+
+/**
  * Notify an athlete's followers (everyone with an athlete_follows row where
  * followee_id = this athlete — see migration 060) that they just finished a
  * run. The push carries a fixed header title and puts who-did-what in the
@@ -992,7 +1023,12 @@ export async function notifyTeammatesOfActivity(activity: {
     .from('athlete_follows')
     .select('follower_id')
     .eq('followee_id', activity.athleteId);
-  const followerIds = (followerLinks || []).map((f: { follower_id: string }) => f.follower_id);
+  const allFollowerIds = (followerLinks || []).map((f: { follower_id: string }) => f.follower_id);
+  if (allFollowerIds.length === 0) return 0;
+  // Runs of runners I picked (prefs.ts teammateRunAllowed): a follower who chose "only the runners I
+  // picked" and didn't pick this one gets neither the push nor the history row. `off` and the
+  // inherited `teammates` mute are left to the category filter below, as before (row kept, no buzz).
+  const followerIds = await followersWhoPickedOrAll(supabase, allFollowerIds, activity.athleteId);
   if (followerIds.length === 0) return 0;
 
   const subs = await subscriptionsForAthletes(followerIds);
@@ -1043,7 +1079,7 @@ export async function notifyTeammatesOfActivity(activity: {
     body: copyFor(locale).pushBody,
     url,
     tag: `teammate-activity-${activity.activityKey}`,
-    category: 'teammates',
+    category: TEAMMATE_RUNS_CATEGORY,
     actions: [{ action: 'kudos', title: KUDOS_ACTION_LABEL[locale] }],
     kudosActivityId: activity.activityId,
     // Both are sent and BOTH are ignored on iOS — measured from a real lock
@@ -1110,7 +1146,14 @@ export async function persistNotifications(
     url: string;
   }>,
   sentByAthlete?: Record<string, number>,
+  /**
+   * `staffAlert`: rows going to staff ABOUT the actor (notifyStaff) — a signup or a
+   * delete request from a pending runner is exactly what staff must still hear.
+   */
+  opts?: { staffAlert?: boolean },
 ): Promise<void> {
+  if (rows.length === 0) return;
+  if (!opts?.staffAlert) rows = await withoutPendingActorRows(rows);
   if (rows.length === 0) return;
   try {
     const supabase = createServerClient();
@@ -1181,7 +1224,8 @@ export interface NotifyResult {
 export async function notifyAthlete(opts: NotifyAthleteOptions): Promise<NotifyResult> {
   // A QA test account (migration 201) acting on someone else notifies nobody: no push,
   // no inbox row. What it does to itself, and anything with no actor, is untouched.
-  if (await suppressedForTestActor(opts.actorAthleteId, opts.athleteId)) return { subscriptions: 0, delivered: 0 };
+  // A pending (not-yet-approved) actor, likewise (#481/#482 follow-up).
+  if (await suppressedForActor(opts.actorAthleteId, opts.athleteId)) return { subscriptions: 0, delivered: 0 };
   // The recipient's language, resolved once and used for both the push and the
   // history row — they must agree, or opening the app would undo the setting.
   const { title, body } = opts.copy
@@ -1239,6 +1283,49 @@ export async function suppressedForTestActor(actorAthleteId: string | null | und
   } catch {
     return false;
   }
+}
+
+/**
+ * The one actor gate every member-to-member notification goes through: true when
+ * `actorAthleteId` is a QA test account (migration 201) or a pending runner (not yet
+ * approved — same reading as requireSession, lib/auth/pending-athletes.ts), and the
+ * recipient is somebody else. Both halves fail open.
+ */
+export async function suppressedForActor(actorAthleteId: string | null | undefined, recipientId: string): Promise<boolean> {
+  if (!actorAthleteId || actorAthleteId === recipientId) return false;
+  if (await suppressedForTestActor(actorAthleteId, recipientId)) return true;
+  return pendingActorCached(actorAthleteId);
+}
+
+/**
+ * isPendingActor with a few seconds of memory: notifyAthlete checks the actor and then
+ * hands the same actor to sendPushDetailed, and a mention fans one actor out to many
+ * recipients — one read, not one per hop. Short enough that an approval lands at once.
+ */
+const PENDING_ACTOR_TTL_MS = 5_000;
+const pendingActorMemo = new Map<string, { at: number; pending: Promise<boolean> }>();
+export function pendingActorCached(actorAthleteId: string): Promise<boolean> {
+  const now = Date.now();
+  const hit = pendingActorMemo.get(actorAthleteId);
+  if (hit && now - hit.at < PENDING_ACTOR_TTL_MS) return hit.pending;
+  if (pendingActorMemo.size > 500) pendingActorMemo.clear();
+  const pending = (async () => {
+    try { return await isPendingActor(createServerClient(), actorAthleteId); } catch { return false; }
+  })();
+  pendingActorMemo.set(actorAthleteId, { at: now, pending });
+  return pending;
+}
+/** Tests only: forget the memo between cases. */
+export function resetPendingActorMemo(): void { pendingActorMemo.clear(); }
+
+/** Inbox rows minus those a pending actor would write into someone else's inbox. */
+async function withoutPendingActorRows<T extends { athleteId: string; actorAthleteId?: string | null }>(rows: T[]): Promise<T[]> {
+  const actors = [...new Set(rows.map((r) => r.actorAthleteId).filter((a): a is string => !!a))];
+  if (actors.length === 0) return rows;
+  const pending = new Set<string>();
+  for (const a of actors) if (await pendingActorCached(a)) pending.add(a);
+  if (pending.size === 0) return rows;
+  return rows.filter((r) => !r.actorAthleteId || !pending.has(r.actorAthleteId) || r.actorAthleteId === r.athleteId);
 }
 
 /** All athlete ids of the club (for computing non-responders). */

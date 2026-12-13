@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { expectIosContract } from './helpers/ios-contract';
 
 /**
  * Hidden stats (share sheet "פרטים מוסתרים", feed_items.payload.hiddenFields) on the run
@@ -115,6 +116,7 @@ describe('activities/stream — hidden pace and heart rate', () => {
   it('teammate, pace hidden: no pace line, no elapsed-time axis, per-km and per-lap pace/duration null; distance axis stays', async () => {
     asTeammate(); hide('pace');
     const { body } = await stream();
+    expectIosContract('activities.stream', body);
     expect(body.stream.pace.every((p: unknown) => p == null)).toBe(true);
     expect(body.stream.t).toEqual([]);
     expect(body.stream.d.length).toBeGreaterThan(0);
@@ -134,6 +136,7 @@ describe('activities/stream — hidden pace and heart rate', () => {
   it('HR trace consent unchanged: nothing hidden, runner allows → teammate sees the HR line', async () => {
     asTeammate(); h.runnerAllowsHr = true;
     const { body } = await stream();
+    expectIosContract('activities.stream', body);
     expect(body.hrVisible).toBe(true);
     expect(body.stream.hr?.length).toBeGreaterThan(0);
   });
