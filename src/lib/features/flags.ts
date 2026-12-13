@@ -626,6 +626,9 @@ export const FEATURES = {
   ask_coach_unhandled: { label: 'שאלות למאמן שלא טופלו + תזכורת למובילי הדבוקה', defaultEnabled: false },
   /** T123 (Roi 12.12 #8): GET /api/packs/:id/leader-status — the pack's week, who did each day, who waits for the coach. Leader of that pack + staff. */
   pack_leader_status: { label: 'מוביל דבוקה: מי עשה את האימון ומי מחכה לתשובה', defaultEnabled: false },
+  /** Roi 12.12 item 4: GET /api/pro/week (members) + PUT /api/admin/pro/week (staff) — the native "מקצועי" tab's focus /
+   *  strength / nutrition for the plan week (migration 410). Per athlete; off = 404 and the tab stays השבוע. */
+  native_pro_tab: { label: 'טאב מקצועי: דגשים, כוח ותזונה לשבוע', defaultEnabled: false },
   /** Native (second computer, build 41): records card shows a partial list while the rest loads. */
   native_club_records_partial: { label: 'שיאים: מציג חלק בזמן טעינה', defaultEnabled: false },
   /** Native (build 41): week rings read from the athlete's own feed. */
