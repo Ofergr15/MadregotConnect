@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic';
 
 // POST /api/youth/registrations/{id}/hold — the youth coach puts a new registration on hold (Y4): it stays
 // in the queue as `held` (holdReason `coach`) until approved. Idempotent on a held one; an approved or
-// declined one is 409 not_open. Coaching staff only; flag `youth_u21`.
+// declined one is 409 not_open. The youth coach or an admin (Y8); flag `youth_u21`.
 export async function POST(request: Request, ctx: { params: Promise<{ id: string }> }) {
   try {
     const g = await coachQueueGate(request, true);
