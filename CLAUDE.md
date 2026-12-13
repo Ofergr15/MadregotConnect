@@ -393,6 +393,10 @@ paces are pace at a finer grain and would hand back the average the athlete just
 visibly in the colours and exactly in the JSON. If you add anything else derived from
 `splits` to the feed, mask it the same way.
 
+Feed items also carry `author.isStaff` (X3, 2026-12-13): a boolean saying the author holds a staff role
+(primary or extra), plus `true` for an authorless announcement. Only the boolean ships, never the role names.
+Contract `docs/native-contracts/feed-author-is-staff.md`, pinned by `src/__tests__/feedAuthorIsStaff.test.ts`.
+
 Recorded exposure change, **2026-09-06**: the plan verdict now reaches every athlete
 for their OWN runs, on the feed card and the run detail — the academy compliance table
 only ever answered "did this match the plan" for the one athlete flagged `is_academy`
