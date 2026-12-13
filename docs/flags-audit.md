@@ -85,7 +85,7 @@ Order is cheapest-and-safest first. Each step is its own small PR; none needs a 
 
 Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests excluded), plus a read-only `git grep` of `native-ios @ 07b242fb (2026-11-22)`.
 
-**276 enablement keys**: 32 server-gated, 5 read only by web UI, 5 read only on the native branch, **234 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
+**289 enablement keys**: 41 server-gated, 5 read only by web UI, 5 read only on the native branch, **238 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
 
 | key | label | default | public | server gate | web UI | other mentions | iOS (native-ios) | status |
 |---|---|---|---|---|---|---|---|---|
@@ -100,7 +100,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `race_live_phone` | שיתוף מיקום מהטלפון במרוץ | off |  | `app/api/race-live/[eventId]/position/route.ts` | — | `lib/dev-seed/review-demo.ts` | — | server-gated |
 | `history` | היסטוריית אימונים | off |  | — | — | `app/(app)/dashboard/coach-tools/page.tsx`, `app/(app)/dashboard/history/page.tsx` +5 | `ios/Madregot/Core/DataSources/DataSourcesService.swift`, `ios/Madregot/Features/Records/RecordsModel.swift` +3 | native (branch) |
 | `native_coach` | מסכי מאמן באפליקציה | off |  | — | — | — | — | catalog-only |
-| `events` | אירועים | off |  | — | — | `app/(app)/dashboard/content/page.tsx`, `app/(app)/dashboard/search/page.tsx` +37 | `ios/Madregot/Features/Events/EventsClient.swift`, `ios/Madregot/Features/Settings/SettingsProfileModel.swift` +2 | native (branch) |
+| `events` | אירועים | off |  | — | — | `app/(app)/dashboard/content/page.tsx`, `app/(app)/dashboard/search/page.tsx` +39 | `ios/Madregot/Features/Events/EventsClient.swift`, `ios/Madregot/Features/Settings/SettingsProfileModel.swift` +2 | native (branch) |
 | `run_together` | ריצות משותפות | off |  | — | — | `lib/dev-seed/review-demo.ts` | — | catalog-only |
 | `program_files` | רשימת קבצי התוכנית | off |  | — | — | — | — | catalog-only |
 | `academy_register` | הרשמה לאקדמיה מהאפליקציה | off | yes | — | — | — | — | catalog-only |
@@ -307,6 +307,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `native_feed_delete_own_post` | פיד: מחיקת פוסט שלי (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_run_plan_match` | ריצה: לפי התוכנית — מול הק"מ המתוכנן (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_club_podium` | מועדון: פודיום המדליות (אפליקציה) | off |  | — | — | — | — | catalog-only |
+| `notif_unified_senders` | כל ההתראות דרך שולח אחד (שרת) | off |  | `lib/notifications/legacy-transport.ts`, `lib/notifications/unified-flag.ts` | — | `lib/notifications/send.ts` | — | server-gated |
 | `native_waiting_money` | מחכה לך: כספים לגבייה (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_waiting_setup` | מחכה לך: מי שלא סיים להגדיר את האפליקציה (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_week_ten` | השבוע: 10 שבועות אחרונים (אפליקציה) | off |  | — | — | — | — | catalog-only |
@@ -342,7 +343,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `native_same_number` | אותו מספר בכל המסכים: ק״מ שבועי, ציון ותכנון היום (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_score_explain` | פירוט ריצה: הסבר הציון (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_watch_sent_status` | היום: נשלח לשעון או לא, ולנסות שוב (אפליקציה) | off |  | — | — | — | — | catalog-only |
-| `native_workout_share` | שיתוף אימון עם חברי המועדון (אפליקציה) | off |  | — | — | — | — | catalog-only |
+| `native_workout_share` | שיתוף אימון עם חברי המועדון (אפליקציה) | off |  | `lib/workout-shares/server.ts` | — | — | — | server-gated |
 | `native_academy_bulk_band` | אקדמיה: שיוך דבוקה לכמה מתאמנים יחד (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_academy_feel` | אקדמיה: איך הרגשת? באימון של המתאמן (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_academy_pack_capacity` | אקדמיה: קיבולת דבוקה בהגדרות (אפליקציה) | off |  | — | — | — | — | catalog-only |
@@ -355,16 +356,28 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `native_inbox_runs_today` | תיבה: ריצות החברים היום בשורה אחת (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_week_type_match` | השבוע: התאמת ריצה לאימון לפי סוג (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_flag_catalog` | ניהול: קטלוג הדגלים להפעלה מדורגת (אפליקציה) | off |  | — | — | — | — | catalog-only |
-| `workout_library` | ספריית אימונים | off |  | `app/api/workouts/library/route.ts`, `lib/workouts/library.ts` | — | — | — | server-gated |
+| `workout_library` | ספריית אימונים | off |  | `app/api/workouts/library/route.ts`, `lib/workouts/library.ts` | — | `lib/workouts/library-backfill.ts` | — | server-gated |
 | `coach_packs_overview` | ממשק מאמן: דבוקות ודחיפה מהספרייה | off |  | `app/api/coach/packs/overview/route.ts`, `lib/coach/packs-overview.ts` | — | — | — | server-gated |
 | `ask_coach_unhandled` | שאלות למאמן שלא טופלו + תזכורת למובילי הדבוקה | off |  | `lib/academy/ask-coach-unhandled-server.ts` | — | `app/api/academy/threads/unhandled/route.ts`, `app/api/cron/tick/route.ts` +1 | — | server-gated |
-| `pack_leader_status` | מוביל דבוקה: מי עשה את האימון ומי מחכה לתשובה | off |  | `app/api/packs/[id]/leader-status/route.ts`, `lib/packs/leader-status.ts` | — | — | — | server-gated |
+| `pack_leader_status` | מוביל דבוקה: מי עשה את האימון ומי מחכה לתשובה | off |  | `app/api/packs/[id]/leader-status/route.ts`, `app/api/packs/[id]/leaders/route.ts`, `lib/packs/leader-status.ts` | — | `lib/packs/leader-assign.ts` | — | server-gated |
+| `native_pack_page` | עמוד דבוקה (Sub 3): שם, מאמן, השבוע וחברים עם שיא | off |  | `app/api/pack-page/route.ts`, `lib/packs/pack-page.ts` | — | — | — | server-gated |
+| `native_pro_tab` | טאב מקצועי: דגשים, כוח ותזונה לשבוע | off |  | `app/api/admin/pro/week/route.ts`, `app/api/pro/week/route.ts`, `lib/pro/week.ts` | — | — | — | server-gated |
+| `native_sponsors` | חסויות: כרטיס נותני חסות בבית המועדון ובעמוד אירוע | off |  | `app/api/sponsors/route.ts`, `lib/sponsors/sponsors.ts` | — | — | — | server-gated |
+| `native_season_change` | מעבר עונה: אישור דבוקה ופתיחת עונה | off |  | `app/api/admin/season/next/route.ts`, `app/api/season/next/route.ts`, `lib/season/change.ts` | — | `app/api/admin/season/next/open/route.ts` | — | server-gated |
+| `native_academy_online` | האקדמיה אונליין: תוכן, זום ויעדים אישיים (אפליקציה) | off |  | `lib/academy/online-server.ts`, `lib/academy/online.ts` | — | — | — | server-gated |
+| `ai_week_suggest` | הצעה לשבוע הבא לדבוקה (מאמן) | off |  | `lib/coach/week-suggestion-server.ts`, `lib/coach/week-suggestion.ts` | — | — | — | server-gated |
+| `native_club_records_partial` | שיאים: מציג חלק בזמן טעינה | off |  | — | — | — | — | catalog-only |
+| `native_week_rings_own_feed` | טבעות השבוע מהפיד שלי | off |  | — | — | — | — | catalog-only |
+| `native_mgmt_quiet` | ניהול: מסך בית שקט | off |  admin-only | — | — | — | — | catalog-only |
+| `native_joiners_in_progress` | בקשות הצטרפות: גם מי שבתהליך | off |  | — | — | — | — | catalog-only |
+| `native_club_day_bars` | מועדון: עמודות ק״מ יומיות לדבוקות וקו "שבוע חדש" (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `pack_feed_audience` | הודעה לדבוקה: רק הדבוקה רואה בפיד | off |  | `lib/feed/audience.ts` | — | — | — | server-gated |
 | `ask_coach_leader_routing` | שאלה למאמן: גם למובילי הדבוקה | off |  | `app/api/academy/threads/messages/route.ts` | — | `lib/academy/ask-coach.ts` | — | server-gated |
 | `native_owner_flags` | ניהול: הפיצ׳רים שלי — הדלקה אצלי או לכולם (בעלים בלבד) | off |  | — | — | — | — | catalog-only |
 | `signup_assignment` | שאלון הרשמה: שיוך לדבוקה או לאקדמיה | off |  | `app/api/public/signup/status/route.ts`, `lib/join/assignment.ts` | — | — | — | server-gated |
-| `content_items` | כלי תוכן: אירוע, זום ופריט תוכן | off |  | `app/api/content/items/route.ts`, `lib/content/items.ts` | — | — | — | server-gated |
+| `content_items` | כלי תוכן: אירוע, זום ופריט תוכן | off |  | `app/api/content/items/route.ts`, `lib/content/items.ts` | — | `lib/academy/online-server.ts` | — | server-gated |
 | `feed_my_week` | פיד: "השבוע שלי" בראש הפיד (אפליקציה) | off |  | `app/api/feed/my-week/route.ts`, `lib/feed/my-week.ts` | — | — | — | server-gated |
+| `notif_workout_share` | התראה על שיתוף אימון | off |  | `lib/workout-shares/server.ts` | — | — | — | server-gated |
 
 ### Code-constant rollout switches (`*_FOR_ALL`)
 

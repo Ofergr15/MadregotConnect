@@ -4,6 +4,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { revalidateWeeklyPlans } from '@/lib/plans/cache';
 import { requireSession, authError } from '@/lib/auth-session';
 import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
+import { saveWeekPlanRow } from '@/lib/plans/save-week';
 import { academyTraineesNotYours } from '@/lib/academy/pairing-server';
 import { COACH_ID } from '@/lib/constants';
 import { recordLegacyPlanWrite } from '@/lib/plan-builder/server';
@@ -50,51 +51,17 @@ export async function POST(req: NextRequest) {
 
     const supabase = createServerClient();
 
-    const insertRow: Record<string, unknown> = {
-      coach_id,
-      week_start_date,
-      original_input: original_input || null,
-      // Stamp the matcher hints (workoutKey / expectedDistanceM / partIndex) on
-      // the way in. Without this the planner's own saves produced plans that
-      // activity-matcher.ts rejects outright, so nothing an athlete ran could
-      // ever be attributed to the workout it was run for.
-      parsed_workouts: normalizeParsedWorkouts(parsed_workouts),
+    // The coach save (normalize → check-then-update/insert → cache → version → workout library)
+    // lives in lib/plans/save-week.ts so item 12's coach approve takes the same path.
+    const { data, error, existed } = await saveWeekPlanRow(supabase, {
+      weekStart: String(week_start_date),
+      parsed: parsed_workouts,
       status,
-    };
-    // Only include athlete_id when targeting an individual athlete, so group-plan
-    // saves keep working on DBs where the column hasn't been migrated yet.
-    if (athlete_id) insertRow.athlete_id = athlete_id;
-
-    // No DB-level uniqueness on (coach_id, week_start_date[, athlete_id]) — two
-    // near-simultaneous creates for the same week (e.g. the same coach open in
-    // two tabs, both saving right after a 30-180s AI parse) would otherwise
-    // insert two rows and leave one an invisible orphan. Check-then-update
-    // instead of a blind insert closes that window without needing a
-    // migration; still update (not truly atomic), but the realistic race is
-    // "minutes apart", not "same millisecond".
-    let existingQuery = supabase
-      .from('weekly_plans')
-      .select('id')
-      .eq('coach_id', coach_id)
-      .eq('week_start_date', week_start_date);
-    existingQuery = athlete_id ? existingQuery.eq('athlete_id', athlete_id) : existingQuery.is('athlete_id', null);
-    const { data: existing, error: existingError } = await existingQuery.maybeSingle();
-
-    let data, error;
-    if (!existingError && existing) {
-      ({ data, error } = await supabase
-        .from('weekly_plans')
-        .update(insertRow)
-        .eq('id', existing.id)
-        .select()
-        .single());
-    } else {
-      ({ data, error } = await supabase
-        .from('weekly_plans')
-        .insert(insertRow)
-        .select()
-        .single());
-    }
+      athleteId: athlete_id ? String(athlete_id) : null,
+      originalInput: original_input || null,
+      by: auth.user.athleteId ?? null,
+      kind: 'pwa',
+    });
 
     if (error) {
       console.error('Error creating plan:', error);
@@ -104,20 +71,13 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Athletes read the plan through a 300s-cached query; without this they keep
-    // being told there is no plan for up to five minutes after there is one.
-    revalidateWeeklyPlans();
-    // Option C (2026-11-22): a sent save is also recorded as a plan-builder version.
-    await recordLegacyPlanWrite(supabase, { weekStart: String(week_start_date), athleteId: athlete_id ? String(athlete_id) : null, parsed: insertRow.parsed_workouts, status, planId: String((data as any).id), by: auth.user.athleteId ?? null, kind: 'pwa' });
-    // T122 (flag workout_library): every workout of the week into the library. Best effort, never throws.
-    await saveWorkoutsToLibrary(supabase, { planId: (data as { id?: string } | null)?.id, parsed: insertRow.parsed_workouts });
     // The club's week (not one runner's): in the week's log, and — when the coach uploaded it —
     // the admins hear it is their turn (lib/week-setup, Ofer 10-24). After the reply.
     if (!athlete_id) {
       const who = { athleteId: auth.user.athleteId, name: auth.user.name };
       const isAdmin = auth.user.isSuperUser || auth.user.role === 'admin' || !!auth.user.roles?.includes('admin');
       after(async () => {
-        await logWeek(supabase, String(week_start_date), who, 'workouts', 'plan_uploaded', existing ? 'עודכנה' : undefined);
+        await logWeek(supabase, String(week_start_date), who, 'workouts', 'plan_uploaded', existed ? 'עודכנה' : undefined);
         if (!isAdmin) await tellWeekAdmins(supabase, String(week_start_date), who.athleteId, {
           title: `📋 התכנית לשבוע ${Number(String(week_start_date).slice(8, 10))}.${Number(String(week_start_date).slice(5, 7))} עלתה`,
           body: `העלה: ${who.name} · אפשר להמשיך בסידור השבוע — תזונה, ימי איכות, התראות וסקרים`,

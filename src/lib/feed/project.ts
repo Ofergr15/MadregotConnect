@@ -1,6 +1,7 @@
 import { maskClubRecordPayload } from '@/lib/records/club-record-card';
 import { countsFromHidden } from './visible-count';
 import { seesFullRoute, trimRouteEnds } from '@/lib/privacy/route-trim';
+import { gpsWithheld, type YouthRead } from '@/lib/youth/world';
 import { birthdayBodyAsOf } from '@/lib/feed/birthday';
 import { israelToday } from '@/lib/utils';
 /**
@@ -468,6 +469,12 @@ export function withoutHeartRate(item: FeedItem): FeedItem {
 }
 
 export interface ProjectContext {
+  /**
+   * The U21 youth ids (migration 414, lib/youth/world.ts). A youth's run ships no route map, and
+   * a youth viewer gets no map of anyone. Optional: a caller that doesn't read it ships maps as
+   * before (loadFeedContext always reads it).
+   */
+  youth?: YouthRead;
   /** Verified athlete id of the caller (null for staff without an athlete row). */
   viewerAthleteId: string | null;
   /** Verified staff flag — staff may delete anyone's item (moderation). */
@@ -519,7 +526,12 @@ export function projectFeedItem(value: unknown, ctx: ProjectContext): FeedItem {
     : null;
   // Start/finish privacy zone (lib/privacy/route-trim.ts): other members get the
   // route minus its first and last 200 m; the runner and staff get all of it.
-  const activity = projected && !seesFullRoute(
+  const noGps = !!projected && !!ctx.youth && gpsWithheld(
+    ctx.youth, { athleteId: ctx.viewerAthleteId, isStaff: ctx.viewerIsStaff }, row.athlete_activities?.athlete_id,
+  );
+  const activity = projected && noGps
+    ? { ...projected, routePreview: null, routeFull: null, hasRoute: false }
+    : projected && !seesFullRoute(
     { athleteId: ctx.viewerAthleteId, isStaff: ctx.viewerIsStaff },
     row.athlete_activities?.athlete_id,
   )

@@ -1,0 +1,302 @@
+/**
+ * U21 youth: a closed world (owner decision 13.12; migration 414, `athletes.is_youth`).
+ *
+ *  - An adult (any non-staff caller who is not youth) never sees a youth athlete's runs,
+ *    posts, likes, comments, name, photo, birthday or place on a board.
+ *  - A youth caller sees only other youth and the staff (coaches) — never an adult member.
+ *  - Staff see everyone, as today.
+ *
+ * This is DATA-based, not flag-based: it holds with `youth_u21` / `u21_entry` off, because
+ * those flags gate the youth app, not who may see a minor. The visibility gate
+ * (`callerVisibility`, lib/athletes/test-caller-scope.ts) and its siblings call in here, so
+ * every surface that already asks that gate gets both directions.
+ *
+ * Fast path: with no youth rows (today, and before migration 414 is pasted) the one extra read
+ * returns an empty set and every function here hands back its input unchanged.
+ *
+ * Fails CLOSED for a non-staff caller: if the youth read returns an error (the column exists but
+ * the read failed — timeout, permission, network), the caller sees only themselves — a minor's row is never shown because a read
+ * failed. A missing column (migration not pasted) is not an error: there are no youth.
+ */
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { isMissingColumn } from '@/lib/supabase/schema-drift';
+import { AllowOnlyHidden, hiddenPlus, type CallerVisibility } from '@/lib/athletes/test-accounts';
+import { STAFF_ROLES } from '@/lib/constants';
+
+type Viewer = { athleteId?: string | null; isStaff?: boolean };
+
+export interface YouthRead {
+  /** Athlete ids with `is_youth = true`. */
+  ids: Set<string>;
+  /** The read errored with the column present: callers must fail closed. */
+  failed: boolean;
+}
+
+export const NO_YOUTH: YouthRead = Object.freeze({ ids: new Set<string>(), failed: false }) as YouthRead;
+
+/** One small indexed read (`idx_athletes_is_youth`). */
+export async function youthAthleteIds(db: SupabaseClient): Promise<YouthRead> {
+  try {
+    const { data, error } = await db.from('athletes').select('id, is_youth').eq('is_youth', true);
+    if (error) {
+      if (isMissingColumn(error, 'is_youth')) return NO_YOUTH;
+      console.error('youthAthleteIds:', error.message);
+      return { ids: new Set(), failed: true };
+    }
+    // Re-checked per row: only an explicit `true` makes anyone youth.
+    const rows = (Array.isArray(data) ? data : []) as { id: string; is_youth?: boolean | null }[];
+    return { ids: new Set(rows.filter((r) => r.is_youth === true).map((r) => r.id)), failed: false };
+  } catch {
+    // supabase-js reports every DB and network failure in `error` (handled above, fails closed); it
+    // does not throw. A throw means a client that is not PostgREST (a test double without this
+    // query): no youth rows can come from it.
+    return NO_YOUTH;
+  }
+}
+
+type RosterRow = { id: string; group_id?: string | null; status?: string | null; role?: string | null; extra_roles?: string[] | null };
+
+export function isStaffRow(r: RosterRow): boolean {
+  return (!!r.role && STAFF_ROLES.includes(r.role)) || (r.extra_roles || []).some((x) => STAFF_ROLES.includes(x));
+}
+
+/** Only the caller, nothing else: the fail-closed visibility. */
+function selfOnly(me: string | null): CallerVisibility {
+  const athleteIds = new Set<string>(me ? [me] : []);
+  return { scope: { athleteIds, groupIds: new Set() }, hidden: new AllowOnlyHidden(athleteIds), sees: (id) => !!id && athleteIds.has(id) };
+}
+
+/**
+ * What a youth caller may see, from the roster: self, every other youth and the staff, minus
+ * anyone the base visibility already hides (pending runners, blocked, a test scope). Pure;
+ * exported for tests.
+ */
+export function youthCallerVisibility(base: CallerVisibility, youth: Set<string>, roster: RosterRow[], me: string): CallerVisibility {
+  const allowed = new Set<string>([me]);
+  for (const r of roster) {
+    if (r.status === 'removed' || r.id === me) continue;
+    if (!(youth.has(r.id) || isStaffRow(r))) continue;
+    if (base.hidden.has(r.id)) continue;
+    allowed.add(r.id);
+  }
+  // Youth groups: every live non-staff member is youth (a coach in the group doesn't make it mixed).
+  // A youth caller's group chat / pack lists stay inside them.
+  const mixed = new Set<string>();
+  const youthGroups = new Set<string>();
+  for (const r of roster) {
+    if (!r.group_id || r.status === 'removed' || (!youth.has(r.id) && isStaffRow(r))) continue;
+    (youth.has(r.id) ? youthGroups : mixed).add(r.group_id);
+  }
+  for (const g of mixed) youthGroups.delete(g);
+  const groupIds = base.scope ? new Set([...youthGroups].filter((g) => base.scope!.groupIds.has(g))) : youthGroups;
+  return {
+    scope: { athleteIds: allowed, groupIds },
+    hidden: new AllowOnlyHidden(allowed, roster.map((r) => r.id)),
+    sees: (id) => !!id && allowed.has(id),
+  };
+}
+
+/** An adult's visibility with every youth athlete hidden. Pure; exported for tests. */
+export function adultVisibility(base: CallerVisibility, youth: Set<string>, me: string | null): CallerVisibility {
+  const others = [...youth].filter((id) => id !== me);
+  if (others.length === 0) return base;
+  const hidden = hiddenPlus(base.hidden, others);
+  if (base.scope) {
+    const athleteIds = new Set([...base.scope.athleteIds].filter((id) => !hidden.has(id) || id === me));
+    return { scope: { athleteIds, groupIds: base.scope.groupIds }, hidden, sees: (id) => !!id && athleteIds.has(id) };
+  }
+  return { scope: null, hidden, sees: (id) => !id || !hidden.has(id) };
+}
+
+async function readRoster(db: SupabaseClient): Promise<RosterRow[] | null> {
+  try {
+    const { data, error } = await db.from('athletes').select('id, group_id, status, role, extra_roles');
+    if (error) return null;
+    return (data || []) as RosterRow[];
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * `base` (the test-account + pending visibility) narrowed by the youth world. Staff: unchanged.
+ * No youth anywhere: unchanged, no further read. A youth caller: one roster read.
+ */
+export async function withYouthWorld(db: SupabaseClient, base: CallerVisibility, viewer: Viewer, youth: YouthRead): Promise<CallerVisibility> {
+  if (viewer.isStaff) return base;
+  const me = viewer.athleteId || null;
+  if (youth.failed) return selfOnly(me);
+  if (youth.ids.size === 0) return base;
+  if (me && youth.ids.has(me)) {
+    const roster = await readRoster(db);
+    if (!roster) return selfOnly(me);
+    return youthCallerVisibility(base, youth.ids, roster, me);
+  }
+  return adultVisibility(base, youth.ids, me);
+}
+
+/**
+ * Whether the youth world narrows anything for this caller: a non-staff caller while youth rows
+ * exist (or the youth read failed). Routes that only build a visibility for a test caller (the
+ * race boards) ask this too, so the common "no youth" case stays free.
+ */
+export async function youthWorldActive(db: SupabaseClient, viewer: Viewer, youth?: YouthRead): Promise<boolean> {
+  if (viewer.isStaff) return false;
+  const y = youth ?? (await youthAthleteIds(db));
+  return y.failed || y.ids.size > 0;
+}
+
+/** Whether this (non-staff) caller is a youth athlete. Fails closed: a failed read says yes. */
+export async function isYouthCaller(db: SupabaseClient, viewer: Viewer, youth?: YouthRead): Promise<boolean> {
+  if (viewer.isStaff || !viewer.athleteId) return false;
+  const y = youth ?? (await youthAthleteIds(db));
+  return y.failed || y.ids.has(viewer.athleteId);
+}
+
+/**
+ * Whether the youth world hides `targetId` from this caller (the per-athlete read routes).
+ * Self and staff: never. Adult caller: hidden iff the target is youth. Youth caller: hidden
+ * unless the target is youth or staff.
+ */
+export async function youthHidesTarget(db: SupabaseClient, caller: Viewer, targetId: string | null | undefined): Promise<boolean> {
+  if (!targetId || caller.isStaff || caller.athleteId === targetId) return false;
+  const youth = await youthAthleteIds(db);
+  if (youth.failed) return true;
+  if (youth.ids.size === 0) return false;
+  const callerIsYouth = !!caller.athleteId && youth.ids.has(caller.athleteId);
+  if (!callerIsYouth) return youth.ids.has(targetId);
+  if (youth.ids.has(targetId)) return false;
+  try {
+    const { data, error } = await db.from('athletes').select('id, role, extra_roles').eq('id', targetId).maybeSingle();
+    if (error || !data) return true;
+    return !isStaffRow(data as RosterRow);
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Ids every club-wide, viewer-independent list leaves out (the cached leaderboard, standings,
+ * club records, club stories, the birthdays lane, birthday posts): the test accounts plus the
+ * youth. A youth caller gets those lists empty (isTestCaller answers yes for a youth caller), so
+ * leaving the youth out of the shared copy is what keeps both directions.
+ *
+ * Fails closed: if the youth read fails (column present), this throws, so the shared list is
+ * neither built nor cached with a minor in it — the route answers its usual error instead.
+ */
+export async function clubHiddenIds(db: SupabaseClient, testIds: Promise<Set<string>> | Set<string>): Promise<Set<string>> {
+  const [tests, youth] = await Promise.all([testIds, youthAthleteIds(db)]);
+  if (youth.failed) throw new Error('youth read failed');
+  if (youth.ids.size === 0) return tests;
+  return new Set([...tests, ...youth.ids]);
+}
+
+/**
+ * The U21 youth closed world (migration 414) over the GET /api/groups answer, after forCaller. An adult: no youth member
+ * in any list, and no group whose every member is youth. A youth caller: only groups with youth
+ * in them, listing the youth members only. Staff, or no youth anywhere: unchanged. A failed youth read: an empty list (fails closed).
+ * Pure.
+ */
+export function forYouthWorld<B extends { groups: Array<{ athletes: Array<{ id?: string }> }> }>(
+  body: B,
+  caller: Viewer,
+  youth: YouthRead,
+): B {
+  if (caller.isStaff) return body;
+  if (youth.failed) return { ...body, groups: [] };
+  if (youth.ids.size === 0) return body;
+  const isYouth = (id?: string) => !!id && youth.ids.has(id);
+  const callerIsYouth = isYouth(caller.athleteId ?? undefined);
+  const groups = body.groups.flatMap((g) => {
+    const all = g.athletes;
+    // A youth caller: groups with youth in them, youth members only. An adult: the rest.
+    const athletes = all.filter((a) => isYouth(a.id) === callerIsYouth);
+    const hasYouth = all.some((a) => isYouth(a.id));
+    if (callerIsYouth ? athletes.length === 0 : hasYouth && athletes.length === 0) return [];
+    if (athletes.length === all.length) return [g];
+    return [{ ...g, athletes, athleteCount: athletes.length, athlete_count: athletes.length }];
+  });
+  return { ...body, groups };
+}
+
+/**
+ * Of `recipientIds`, those `actorId` may reach (a push, an inbox row, a mention): the same world
+ * as the actor, or staff on either side. With no youth, all of them, after one empty read.
+ * Fails closed: a failed read keeps only the actor themselves.
+ */
+export async function sameWorldRecipients(db: SupabaseClient, actorId: string | null | undefined, recipientIds: string[]): Promise<string[]> {
+  if (!actorId || recipientIds.length === 0) return recipientIds;
+  const youth = await youthAthleteIds(db);
+  if (youth.failed) return recipientIds.filter((id) => id === actorId);
+  if (youth.ids.size === 0) return recipientIds;
+  const actorYouth = youth.ids.has(actorId);
+  const crossing = recipientIds.filter((id) => id !== actorId && youth.ids.has(id) !== actorYouth);
+  if (crossing.length === 0) return recipientIds;
+  // Staff cross freely: a coach is in both worlds. One read of the people involved.
+  const staff = new Set<string>();
+  try {
+    const { data, error } = await db.from('athletes').select('id, role, extra_roles').in('id', [actorId, ...crossing]);
+    if (error) return recipientIds.filter((id) => !crossing.includes(id));
+    for (const r of (data || []) as RosterRow[]) if (isStaffRow(r)) staff.add(r.id);
+  } catch {
+    return recipientIds.filter((id) => !crossing.includes(id));
+  }
+  if (staff.has(actorId)) return recipientIds;
+  return recipientIds.filter((id) => !crossing.includes(id) || staff.has(id));
+}
+
+/**
+ * A stored club-records snapshot without the youth rows, for a non-staff caller (staff: as is).
+ * No youth: the same object. A failed youth read: every entry but the caller's own goes.
+ */
+export function withoutYouthRecords<
+  S extends { buckets: Array<{ entries: Array<{ athleteId: string }> }>; breaks?: Record<string, Record<string, unknown>> },
+>(snapshot: S, youth: YouthRead, viewer: Viewer): S {
+  if (viewer.isStaff || (!youth.failed && youth.ids.size === 0)) return snapshot;
+  const me = viewer.athleteId || null;
+  const sees = (id: string) => id === me || (!youth.failed && !youth.ids.has(id));
+  return {
+    ...snapshot,
+    buckets: snapshot.buckets.map((b) => ({ ...b, entries: b.entries.filter((e) => sees(e.athleteId)) })),
+    ...(snapshot.breaks
+      ? { breaks: Object.fromEntries(Object.entries(snapshot.breaks).map(([k, by]) => [k, Object.fromEntries(Object.entries(by).filter(([id]) => sees(id)))])) }
+      : {}),
+  };
+}
+
+// ── No GPS for youth ─────────────────────────────────────────────────────────────────────────
+//
+// No map, no route trace, no start point and no live location of a youth athlete, to anyone
+// (staff included — the coaches see pace and distance, not where a minor lives). And a youth
+// caller is served no map of anyone. The fields below are every GPS-bearing key the activity /
+// run / race-live payloads carry; stripping is by key so a new endpoint can reuse it.
+
+export const GPS_KEYS = [
+  'polyline', 'summary_polyline', 'map_polyline', 'map', 'latlng', 'start_latlng', 'end_latlng',
+  'start_lat', 'start_lng', 'end_lat', 'end_lng', 'lat', 'lng', 'lon', 'latitude', 'longitude',
+  'coordinates', 'route', 'gps', 'track', 'positions', 'last_position', 'lastPosition',
+  'startLatLng', 'endLatLng', 'summaryPolyline', 'mapPolyline',
+  'gps_points', 'gpsPoints', 'route_preview', 'route_preview_hd', 'routePreview', 'routeFull',
+] as const;
+
+/** A shallow copy of `row` with every GPS key nulled. Non-objects pass through. */
+export function stripGps<T>(row: T): T {
+  if (!row || typeof row !== 'object' || Array.isArray(row)) return row;
+  const out = { ...(row as Record<string, unknown>) };
+  for (const k of GPS_KEYS) if (k in out) out[k] = null;
+  if ('has_polyline' in out) out.has_polyline = false;
+  if ('hasPolyline' in out) out.hasPolyline = false;
+  if ('hasRoute' in out) out.hasRoute = false;
+  return out as T;
+}
+
+/**
+ * Whether GPS must be withheld for this (viewer, owner) pair: the owner is youth, or the viewer
+ * is a youth caller. Fails closed on a failed youth read.
+ */
+export function gpsWithheld(youth: YouthRead, viewer: Viewer, ownerId: string | null | undefined): boolean {
+  if (youth.failed) return true;
+  if (youth.ids.size === 0) return false;
+  if (ownerId && youth.ids.has(ownerId)) return true;
+  return !viewer.isStaff && !!viewer.athleteId && youth.ids.has(viewer.athleteId);
+}
