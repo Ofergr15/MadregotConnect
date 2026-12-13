@@ -29,6 +29,7 @@ import { withServerTiming } from '@/lib/perf/server-timing';
  * with `hr` — the targets are the athlete's plan.
  */
 import { routeForViewer, seesFullRoute } from '@/lib/privacy/route-trim';
+import { gpsWithheld, stripGps, youthAthleteIds } from '@/lib/youth/world';
 import { qualityNames } from '@/lib/activities/quality-name';
 import { COACH_ID } from '@/lib/constants';
 import { repTarget, type RepTarget } from '@/lib/activities/rep-target';
@@ -221,6 +222,9 @@ async function handleGET(request: Request) {
       (activity as Record<string, unknown>).start_lat = null;
       (activity as Record<string, unknown>).start_lng = null;
     }
+    // U21 youth (migration 414): no map and no coordinates of a youth's run, to anyone, and no
+    // map of anyone for a youth caller. Data-based; with no youth this is one empty read.
+    const noGps = gpsWithheld(await youthAthleteIds(supabase), caller, r.athlete_id);
 
     // Stats the runner hid in the share sheet (feed_items.payload.hiddenFields) are withheld
     // here too from everyone but the runner and staff, as the feed card already does
@@ -274,11 +278,11 @@ async function handleGET(request: Request) {
       repTarget: paceHidden ? null : repTargetOut,
       ...(paceHidden ? { paceHidden: true } : {}),
       // Start/finish privacy zone: a teammate never receives the first/last 200 m.
-      gpsPoints: routeForViewer(gps_points || [], caller, r.athlete_id) ?? [],
+      gpsPoints: noGps ? [] : routeForViewer(gps_points || [], caller, r.athlete_id) ?? [],
       splits,
-      hasPolyline: !!r.has_polyline,
+      hasPolyline: noGps ? false : !!r.has_polyline,
       source: r.source || 'strava',
-      activity,
+      activity: noGps ? stripGps(activity) : activity,
       ...(hrTrace ? { hrTrace } : {}),
       ...(stepBands !== undefined ? { stepBands } : {}),
     });

@@ -5,6 +5,7 @@ import { feedInteractionCopy, kudosCopy, mentionCopy } from '@/lib/notifications
 import { uniqueMentionedAthleteIds, mentionPreview } from '@/lib/feed/mentions';
 import { recipientsWhoBlocked } from '@/lib/moderation/blocks';
 import { isTestAccount } from '@/lib/athletes/test-accounts';
+import { sameWorldRecipients } from '@/lib/youth/world';
 
 export interface FeedInteractionInput {
   authorAthleteId: string | null;
@@ -87,6 +88,8 @@ export async function notifyFeedInteraction(opts: {
   if (!shouldNotifyFeedInteraction(opts)) return;
   // A test account's likes/comments never reach a real member (migration 201).
   if (await isTestAccount(createServerClient(), actorAthleteId)) return;
+  // U21 youth closed world (migration 414): no like/comment notice across worlds (staff excepted).
+  if (authorAthleteId && (await sameWorldRecipients(createServerClient(), actorAthleteId, [authorAthleteId])).length === 0) return;
 
   const { isKudos, historyKind } = likeAnnouncement(itemType);
   const asKudos = kind === 'like' && isKudos;

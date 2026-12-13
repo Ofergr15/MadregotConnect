@@ -1,4 +1,5 @@
 import { routeForViewer } from '@/lib/privacy/route-trim';
+import { youthAthleteIds } from '@/lib/youth/world';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
@@ -48,7 +49,7 @@ export async function GET(request: Request) {
     // Start/finish privacy zone (lib/privacy/route-trim.ts): a teammate opening someone's
     // birthday story gets the run of the year minus its first/last 200 m.
     if (story.stats?.moment?.route) {
-      const shown = routeForViewer(story.stats.moment.route, { athleteId: caller.athleteId, isStaff: caller.isStaff, isSuperUser: caller.isSuperUser }, athleteId);
+      const shown = routeForViewer(story.stats.moment.route, { athleteId: caller.athleteId, isStaff: caller.isStaff, isSuperUser: caller.isSuperUser }, athleteId, await youthAthleteIds(supabase));
       story.stats.moment = shown ? { ...story.stats.moment, route: shown } : null;
     }
     const headline = access.instance?.custom_text?.headline || null;

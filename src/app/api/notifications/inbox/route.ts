@@ -18,6 +18,7 @@ import { localeFromPrefs } from '@/lib/notifications/locale';
 import { readCutoff, isMissingColumn } from '@/lib/notifications/seen';
 import { isStaffRole, mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { groupChatKindOptions } from '@/lib/group-chat/notif-kind';
+import { applyReadState, readStateIfOn, unreadCounts } from '@/lib/notifications/read-sync';
 
 export const dynamic = 'force-dynamic';
 
@@ -232,9 +233,14 @@ export async function GET(request: Request) {
     // After aggregate(), so a merged burst is asked about once rather than per
     // row it swallowed.
     const withPosts = vis.scope ? aggregated : mergeClubPosts(await clubPostsRead, a.group_id, since, aggregated);
-    const items = await withRowActions(supabase, athleteId, withPosts);
+    let items = await withRowActions(supabase, athleteId, withPosts);
 
-    return NextResponse.json({ items, unread: items.filter((i) => i.unread).length });
+    // notif_read_sync (owner 13.12 F3, off = no read, the answer as before): "mark all as read" from any
+    // device — each inbox's last-seen (migration 417) turns the rows it covers read. Only unread → read.
+    const readState = await readStateIfOn(supabase, athleteId);
+    if (readState) items = applyReadState(items, readState);
+
+    return NextResponse.json({ items, unread: items.filter((i) => i.unread).length, ...(readState ? { unreadByInbox: unreadCounts(items) } : {}) });
   } catch (err: unknown) {
     // The real error goes to the log only: a PostgrestError's text names columns,
     // filters and ids (T111).
