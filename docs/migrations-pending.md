@@ -62,3 +62,9 @@ Already on main and needed by the board: `320_race_live_start_at.sql` (gun time,
 | # | File | From PR | Adds | Notes |
 |---|------|---------|------|-------|
 | 409 | `supabase/migrations/409_week_suggestions.sql` | week-suggestion | `week_suggestions` (staff drafts of next week per pack) | Not applied. Before it the routes answer 503 `unavailable`. |
+
+## Set 13.12 C10 — U21 youth closed world (flags `youth_u21` / `u21_entry` stay off)
+
+| # | File | From PR | Adds | Notes |
+|---|------|---------|------|-------|
+| 414 | `supabase/migrations/414_youth_closed_world.sql` | U21 closed world | `athletes.is_youth` (+ partial index), `athletes.birth_date` (already on prod: no-op), CHECK `u21` role ⇒ `is_youth`, `youth_health` (staff-only health card), `youth_guardian_consent` (consent history), `u21` rows in `role_tab_permissions` + `role_mobile_tab_permissions` | **Run after merge; not applied.** Before it: the gate sees no `is_youth` column, so there are no youth and nothing is filtered. Service role only for the two new tables (RLS on, anon/authenticated revoked). Verify: `SELECT column_name FROM information_schema.columns WHERE table_name = 'athletes' AND column_name IN ('is_youth','birth_date');` and `SELECT to_regclass('public.youth_health'), to_regclass('public.youth_guardian_consent');` and `SELECT count(*) FROM role_tab_permissions WHERE role = 'u21';` (20). |

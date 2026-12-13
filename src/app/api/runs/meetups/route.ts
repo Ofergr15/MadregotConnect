@@ -10,6 +10,7 @@ import { meetupPostedCopy, meetupCancelledCopy } from '@/lib/notifications/copy'
 import { CLUB_SPOTS, KIND_LABEL, validateMeetupDraft, sortMeetups, usualPace, addDaysIso, feedHiddenIds, paceToSeconds } from '@/lib/runs/meetups';
 import { rosterFull, toMeetup, factsFor, visibleTo, runBand, type MeetupRow, type RequestRow } from '@/lib/runs/meetups-server';
 import { clubSpots, hostStarts, cancelRun } from '@/lib/runs/together-server';
+import { isYouthCaller } from '@/lib/youth/world';
 import { createFanout, changeFanout, distanceM, homeProximityWarning, jitterArea, parseVisibility, sortNear } from '@/lib/runs/together';
 
 export const dynamic = 'force-dynamic';
@@ -116,6 +117,8 @@ export async function POST(request: Request) {
     const db = createServerClient();
     const today = israelToday();
     const hostId = auth.user.athleteId;
+    // U21 youth (migration 414): a youth athlete does not publish a run-together place. Fails closed.
+    if (await isYouthCaller(db, auth.user)) return NextResponse.json({ error: 'youth', code: 'youth_no_location' }, { status: 403 });
 
     // A club spot fills the place; a custom pin keeps the host's own name for it.
     const spots = await clubSpots(db);
