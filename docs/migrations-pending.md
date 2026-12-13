@@ -75,3 +75,9 @@ Already on main and needed by the board: `320_race_live_start_at.sql` (gun time,
 | # | File | From PR | Adds | Notes |
 |---|------|---------|------|-------|
 | 417 | `supabase/migrations/417_notification_read_state.sql` | notif-read-sync | `notification_read_state` (athlete × inbox `you`/`club` → `last_seen_at`, `last_seen_id`) | **Not applied; run after merge.** 415 / 416 belong to other lanes. Before it: `GET /api/notifications/read-state` answers every inbox as never marked, `POST /api/notifications/mark-all-read` 503 `unavailable`, the inbox as before. Service role only (RLS on, anon/authenticated revoked). Verify: `SELECT to_regclass('public.notification_read_state');` |
+
+## F1 13.12 — pace band as a setting (flag `pace_band_setting`, default off)
+
+| # | File | From PR | Adds | Notes |
+|---|------|---------|------|-------|
+| 416 | `supabase/migrations/416_pace_band_settings.sql` | pace band setting | `pace_band_settings` (scope club / pack / trainee, `scope_key`, `sec_per_km` 0..30) | **Run after merge; not applied.** Before it: with the flag on every runner resolves to the default ±2, `GET /api/pace-band` answers `available: false`, the PUTs 503 `unavailable`; with the flag off nothing reads it. Service role only (RLS on, no policies). Verify: `SELECT to_regclass('public.pace_band_settings');` |

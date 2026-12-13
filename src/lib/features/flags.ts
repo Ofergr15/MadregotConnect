@@ -698,6 +698,10 @@ export const FEATURES = {
    *  GET /api/notifications/inbox applies the marks (+ `unreadByInbox`). Per athlete; off = 404 on the two routes,
    *  the inbox exactly as before. lib/notifications/read-sync.ts, docs/native-contracts/notifications-read-sync.md. */
   notif_read_sync: { label: 'התראות: "סימון הכל כנקרא" מסונכרן בין מכשירים', defaultEnabled: false },
+  /** Owner 13.12 (F1): the pace band (how far from the target pace still counts as on target) becomes a setting —
+   *  trainee > pack > club > default 2 s/km (lib/pace-band, migration 416), and GET/PUT /api/pace-band*. Club scope.
+   *  Off = every scorer grades with academy_settings' paceSec (±10) exactly as before, and the routes answer 404. */
+  pace_band_setting: { label: 'טווח קצב כהגדרה: מתאמן > דבוקה > מועדון (ברירת מחדל ±2)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;
