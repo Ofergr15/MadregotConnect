@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { HONEYPOT_FIELD } from '@/lib/academy/intake';
 import {
-  DATE_HINT, DRAFT_NOTE, U21_FIELDS, U21_TRACKS, ageOn, fieldVisible, validateU21Intake,
+  DATE_HINT, U21_FIELDS, U21_TRACKS, ageOn, fieldVisible, validateU21Intake,
   type U21Answers, type U21Field, type U21Track,
 } from '@/lib/u21/intake';
 import { parseU21TrackParam } from '@/lib/u21/entry';
@@ -216,9 +216,6 @@ export default function U21Page() {
           return (
             <section key={s.title} className="rounded-2xl bg-white p-5 shadow-sm">
               <h2 className="mb-1 text-lg font-semibold">{s.title}</h2>
-              {(s.title === 'בריאות ובטיחות' || visible.some(f => f.type === 'checkbox')) && (
-                <p className="mb-3 inline-block rounded bg-amber-100 px-2 py-0.5 text-xs text-amber-800">{DRAFT_NOTE}</p>
-              )}
               <div className="mb-3" />
               <div className="space-y-4">
                 {visible.map(f => <FieldInput key={f.key} f={f} value={answers[f.key]} error={errors[f.key]} onChange={v => set(f.key, v)} />)}
