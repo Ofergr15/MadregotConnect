@@ -117,7 +117,9 @@ The other trap: a plan day carries only a `dayOfWeek`, and the week
 preview). Turn it into a date with `planDayKey(weekStart, dayOfWeek)` from
 `src/lib/plans/workout-parsing.ts` and compare dates — never `d.dayOfWeek ===
 new Date().getDay()`. That route also reports `hasPlan: false` for a week with no
-plan rather than substituting another week's; check it before rendering anything.
+plan rather than substituting another week's; check it before rendering anything. It also names the plan's author
+as `planCoach: { id, name } | null` (X4), read from the live `weekly_plan_versions` row (`published_by`, else
+`created_by`), and only a staff author is named (`src/lib/plans/plan-coach.ts`).
 
 ### Activity timestamps are UTC-shaped, not UTC
 
