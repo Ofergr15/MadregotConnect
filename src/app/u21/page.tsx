@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { HONEYPOT_FIELD } from '@/lib/academy/intake';
 import {
-  DATE_HINT, U21_FIELDS, U21_TRACKS, ageOn, fieldVisible, validateU21Intake,
+  DATE_HINT, GUARDIAN_APPROVAL_TEXT, U21_FIELDS, U21_TRACKS, ageOn, fieldVisible, validateU21Intake,
   type U21Answers, type U21Field, type U21Track,
 } from '@/lib/u21/intake';
 import { parseU21TrackParam } from '@/lib/u21/entry';
@@ -312,6 +312,8 @@ function FieldInput({ f, value, error, onChange }: {
             <input id={id} type="checkbox" className="mt-1" checked={value === true} onChange={e => onChange(e.target.checked)} {...aria} />
             <span>{f.label}{star}</span>
           </label>
+          {/* F5: the "I approve" sentence. Placeholder wording, pending the lawyer (lib/u21/intake.ts). */}
+          {f.key === 'guardianConsent' && <p className="text-xs text-ink-400 mt-1 ms-6">{GUARDIAN_APPROVAL_TEXT}</p>}
           {errorText}
         </div>
       );

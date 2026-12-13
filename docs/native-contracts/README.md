@@ -29,5 +29,12 @@ behind a default-off flag; a 404 with `code: "feature_off"` / `"not_found"` mean
 | payments "may pay?" (day 13.12, 11) | #561 | `academy-payments-eligible.md` | none (caller-only answer) |
 | workout share `workout { title, sub }` (13.12) | #551 | `workout-share-summary.md` | `native_workout_share` |
 | feed `author.isStaff` (13.12 X3) | this PR | `feed-author-is-staff.md` | — (additive, no flag) |
+| joiners: the list behind the count + remind (owner 13.12 F2) | this PR | `joiners-in-progress.md` | `joiners_in_progress` |
+| feed `author.isStaff` (13.12 X3) | #578 | `feed-author-is-staff.md` | — (additive, no flag) |
+| weekly dashboard `planCoach` (13.12 X4) | this PR | `dashboard-weekly-plan-coach.md` | — (additive, no flag) |
+| feed `author.isStaff` (13.12 X3) | #578 | `feed-author-is-staff.md` | — (additive, no flag) |
+| youth ↔ staff messages, tab הודעות (13.12 C10) | this PR | `youth-messages.md` | `youth_u21` (club scope; migration 415) |
+| notifications: mark all read syncs across devices (owner 13.12 F3, migration 417) | this PR | `notifications-read-sync.md` | `notif_read_sync` |
+| pace band setting (F1 13.12) | #583 | `pace-band.md` | `pace_band_setting` |
 
 Native neighbours are paths under `ios/Madregot/` on `native-private/release/tf-12.12`.
