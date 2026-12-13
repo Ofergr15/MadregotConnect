@@ -241,6 +241,11 @@ describe('every weekly_plans write saves to the library', () => {
   });
 
   it('the POST and PATCH of /api/plans both save', () => {
-    expect(readFileSync('src/app/api/plans/route.ts', 'utf8').match(/await saveWorkoutsToLibrary\(/g)).toHaveLength(2);
+    // PATCH saves in the route; POST goes through the shared coach save (lib/plans/save-week.ts),
+    // which the week-suggestion approve reuses too.
+    const route = readFileSync('src/app/api/plans/route.ts', 'utf8');
+    expect(route.match(/await saveWorkoutsToLibrary\(/g)).toHaveLength(1);
+    expect(route).toMatch(/await saveWeekPlanRow\(/);
+    expect(readFileSync('src/lib/plans/save-week.ts', 'utf8').match(/await saveWorkoutsToLibrary\(/g)).toHaveLength(1);
   });
 });

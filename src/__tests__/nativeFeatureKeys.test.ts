@@ -27,6 +27,8 @@ import { FEATURES } from '@/lib/features/flags';
  *        lacked (r18 academy x5, T48/T53/T57–T63, n0312, official results, workout share, mgmt surveys, rsvp ink,
  *        settings design, run status tone, inbox runs today, week type match). valencia_v4 / _v4_extras skipped (Valencia is over).
  * 11.12 (T108): + native_flag_catalog (the staged-rollout screen fed by the /api/features/me catalog).
+ * 13.12: + native_academy_online (native r-academy-online, the online academy track).
+ * 13.12: + ai_week_suggest (native r-ai-suggest, the coach week-suggestion screen).
  */
 const NATIVE_KEYS = [
   "academy_chat_send",
@@ -40,6 +42,7 @@ const NATIVE_KEYS = [
   "academy_register",
   "academy_trainee",
   "academy_week_moments",
+  "ai_week_suggest",
   "apple_health",
   "apple_signin",
   "athlete_races",
@@ -55,6 +58,7 @@ const NATIVE_KEYS = [
   "native_academy_action_cards",
   "native_academy_bulk_band",
   "native_academy_feel",
+  "native_academy_online",
   "native_academy_home_today",
   "native_academy_move_in_band",
   "native_academy_next_workout",
