@@ -523,6 +523,10 @@ export const FEATURES = {
    *  competition ranking 1·1·3) and, on the club week board + records table, profile photos, step heights scaled from
    *  the results and the group-colour ring. Off = the table's first three, initials, fixed steps. */
   native_club_podium: { label: 'מועדון: פודיום המדליות (אפליקציה)', defaultEnabled: false },
+  /** d0112: the 14 senders that still called the push transport directly go through sendNotification
+   *  (lib/notifications/send.ts, exact mode) — same pushes, same inbox rows. Club scope only, server-side
+   *  (lib/notifications/unified-flag.ts). Off = each sender's pre-d0112 direct call, unchanged. */
+  notif_unified_senders: { label: 'כל ההתראות דרך שולח אחד (שרת)', defaultEnabled: false },
   /** Native "מחכה לך" (PWA gaps 01.12, d0112): money to collect — the "לטפל" groups of GET /api/admin/finance
    *  (admin.finance todo: kind, count, amountIls, oldestDays), opening ניהול › כספים. Manager only, as the route. */
   native_waiting_money: { label: 'מחכה לך: כספים לגבייה (אפליקציה)', defaultEnabled: false },
@@ -632,6 +636,20 @@ export const FEATURES = {
   /** Roi 12.12 item 4: GET /api/pro/week (members) + PUT /api/admin/pro/week (staff) — the native "מקצועי" tab's focus /
    *  strength / nutrition for the plan week (migration 410). Per athlete; off = 404 and the tab stays השבוע. */
   native_pro_tab: { label: 'טאב מקצועי: דגשים, כוח ותזונה לשבוע', defaultEnabled: false },
+  /** Roi 12.12 item 18: GET /api/sponsors?placement=home|event — the sponsor card on the club home and an event page
+   *  (table `sponsors`, migration 412). Member; per athlete, club scope for staff without a row. Off = 404. */
+  native_sponsors: { label: 'חסויות: כרטיס נותני חסות בבית המועדון ובעמוד אירוע', defaultEnabled: false },
+  /** Set 12.12 B5: season change — GET/POST /api/season/next(/answer) (members: "continuing in your pack?" + the season
+   *  that ends in numbers) and GET/PUT /api/admin/season/next + POST …/open (staff). Migration 413. Per athlete; off = 404. */
+  native_season_change: { label: 'מעבר עונה: אישור דבוקה ופתיחת עונה', defaultEnabled: false },
+  /** Set 13.12 (native r-academy-online): the online academy — GET /api/academy/online/me (the member's own
+   *  track, coach, season Zoom, academy content/events, goals) and /api/academy/online/goals (coaches set, the
+   *  member ticks). Per caller; off = 404 on every online route. Migration 411. lib/academy/online.ts. */
+  native_academy_online: { label: 'האקדמיה אונליין: תוכן, זום ויעדים אישיים (אפליקציה)', defaultEnabled: false },
+  /** Roi 12.12 item 12 (option a, native r-ai-suggest): "הצעה לשבוע הבא" — GET/PUT /api/coach/week-suggestion and
+   *  POST …/:id/approve. Staff only; a deterministic draft (no LLM) in its own table (migration 409) that runners
+   *  never read; approve copies it into weekly_plans as a draft week. Off = 404. lib/coach/week-suggestion.ts. */
+  ai_week_suggest: { label: 'הצעה לשבוע הבא לדבוקה (מאמן)', defaultEnabled: false },
   /** Native (second computer, build 41): records card shows a partial list while the rest loads. */
   native_club_records_partial: { label: 'שיאים: מציג חלק בזמן טעינה', defaultEnabled: false },
   /** Native (build 41): week rings read from the athlete's own feed. */
@@ -657,6 +675,9 @@ export const FEATURES = {
   content_items: { label: 'כלי תוכן: אירוע, זום ופריט תוכן', defaultEnabled: false },
   /** T124 (Roi 12.12 #5): GET /api/feed/my-week — "השבוע שלי" at the top of the feed: own pack's week, coach's note, next 2 events. */
   feed_my_week: { label: 'פיד: "השבוע שלי" בראש הפיד (אפליקציה)', defaultEnabled: false },
+  /** d0112: a share (and its answer) notifies through lib/notifications/send.ts — kind workout_share /
+   *  workout_share_response, category `sharing`. Off = shares are stored but nobody is pushed or gets an inbox row. */
+  notif_workout_share: { label: 'התראה על שיתוף אימון', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;

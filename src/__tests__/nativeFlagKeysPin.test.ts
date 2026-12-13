@@ -9,12 +9,14 @@ import { FEATURES, FEATURE_KEYS } from '@/lib/features/flags';
 // added without pinning them here (main CI red since #464).
 // 11.12 (T108): + native_flag_catalog.
 // 13.12: + native_pack_page (GET /api/pack-page).
+// 13.12 (Roi item 18): + native_sponsors.
 const NATIVE_KEYS = [
   'native_academy_action_cards',
   'native_academy_bulk_band',
   'native_academy_feel',
   'native_academy_home_today',
   'native_academy_move_in_band',
+  'native_academy_online',
   'native_academy_next_workout',
   'native_academy_pack_capacity',
   'native_academy_undo_move',
@@ -181,11 +183,13 @@ const NATIVE_KEYS = [
   'native_scheduled_composer',
   'native_score_explain',
   'native_search_start',
+  'native_season_change',
   'native_self_group_change',
   'native_settings_design',
   'native_settings_map_prefs',
   'native_share_v2',
   'native_shoes',
+  'native_sponsors',
   'native_staff_athlete',
   'native_staff_pin',
   'native_store',

@@ -7,7 +7,11 @@ import { FEED_SELECT, projectFeedItem } from '@/lib/feed/project';
 import { sanitizeMediaList } from '@/lib/feed/media';
 import { notifyMentions } from '@/lib/feed/notify';
 import { clipPreview } from '@/lib/feed/mentions';
-import { resolveAudience, sendPushLocalized } from '@/lib/push';
+import { resolveAudience } from '@/lib/push';
+import { legacyPush } from '@/lib/notifications/legacy-transport';
+import { sendNotification } from '@/lib/notifications/send';
+import { unifiedSendersOn } from '@/lib/notifications/unified-flag';
+import type { NotificationLocale } from '@/lib/notifications/locale';
 import { feedPostCopy } from '@/lib/notifications/copy';
 
 export const dynamic = 'force-dynamic';
@@ -84,14 +88,17 @@ export async function POST(request: Request) {
           .filter((s) => s.athlete_id !== auth.user.athleteId);
         if (subs.length > 0) {
           const preview = clipPreview(body, 80);
-          await sendPushLocalized(subs, (locale) => ({
+          const push = (locale: NotificationLocale) => ({
             ...feedPostCopy(locale, { name: auth.user.name, preview }),
             url: `/feed?item=${created.id}`,
             tag: `feed-post-${created.id}`,
-            category: 'teammates',
+            category: 'teammates' as const,
             // The author — routes the group push through the actor gate in sendPushDetailed.
             actorAthleteId: auth.user.athleteId,
-          }));
+          });
+          // notif_unified_senders (d0112): the group minus the author, resolved above, as before.
+          if (await unifiedSendersOn()) await sendNotification('feed_post', { devices: subs }, { push });
+          else await legacyPush.localized(subs, push);
         }
       }
     } catch {
