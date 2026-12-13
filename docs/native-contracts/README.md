@@ -30,5 +30,7 @@ behind a default-off flag; a 404 with `code: "feature_off"` / `"not_found"` mean
 | workout share `workout { title, sub }` (13.12) | #551 | `workout-share-summary.md` | `native_workout_share` |
 | feed `author.isStaff` (13.12 X3) | this PR | `feed-author-is-staff.md` | — (additive, no flag) |
 | joiners: the list behind the count + remind (owner 13.12 F2) | this PR | `joiners-in-progress.md` | `joiners_in_progress` |
+| feed `author.isStaff` (13.12 X3) | #578 | `feed-author-is-staff.md` | — (additive, no flag) |
+| weekly dashboard `planCoach` (13.12 X4) | this PR | `dashboard-weekly-plan-coach.md` | — (additive, no flag) |
 
 Native neighbours are paths under `ios/Madregot/` on `native-private/release/tf-12.12`.
