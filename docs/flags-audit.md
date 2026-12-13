@@ -85,7 +85,7 @@ Order is cheapest-and-safest first. Each step is its own small PR; none needs a 
 
 Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests excluded), plus a read-only `git grep` of `native-ios @ 07b242fb (2026-11-22)`.
 
-**289 enablement keys**: 41 server-gated, 5 read only by web UI, 5 read only on the native branch, **238 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
+**290 enablement keys**: 42 server-gated, 5 read only by web UI, 5 read only on the native branch, **238 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
 
 | key | label | default | public | server gate | web UI | other mentions | iOS (native-ios) | status |
 |---|---|---|---|---|---|---|---|---|
@@ -378,6 +378,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `content_items` | כלי תוכן: אירוע, זום ופריט תוכן | off |  | `app/api/content/items/route.ts`, `lib/content/items.ts` | — | `lib/academy/online-server.ts` | — | server-gated |
 | `feed_my_week` | פיד: "השבוע שלי" בראש הפיד (אפליקציה) | off |  | `app/api/feed/my-week/route.ts`, `lib/feed/my-week.ts` | — | — | — | server-gated |
 | `notif_workout_share` | התראה על שיתוף אימון | off |  | `lib/workout-shares/server.ts` | — | — | — | server-gated |
+| `notif_read_sync` | התראות: "סימון הכל כנקרא" מסונכרן בין מכשירים | off |  | `lib/notifications/read-sync.ts` | `app/(app)/dashboard/notifications/page.tsx` | — | — | server-gated |
 
 ### Code-constant rollout switches (`*_FOR_ALL`)
 

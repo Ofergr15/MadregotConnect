@@ -682,6 +682,11 @@ export const FEATURES = {
   /** d0112: a share (and its answer) notifies through lib/notifications/send.ts — kind workout_share /
    *  workout_share_response, category `sharing`. Off = shares are stored but nobody is pushed or gets an inbox row. */
   notif_workout_share: { label: 'התראה על שיתוף אימון', defaultEnabled: false },
+  /** Owner 13.12 F3: "mark all as read" syncs across devices — per member, per inbox (`you` / `club`) last-seen on
+   *  the server (migration 417). GET /api/notifications/read-state + POST /api/notifications/mark-all-read, and
+   *  GET /api/notifications/inbox applies the marks (+ `unreadByInbox`). Per athlete; off = 404 on the two routes,
+   *  the inbox exactly as before. lib/notifications/read-sync.ts, docs/native-contracts/notifications-read-sync.md. */
+  notif_read_sync: { label: 'התראות: "סימון הכל כנקרא" מסונכרן בין מכשירים', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;

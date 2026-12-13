@@ -29,6 +29,7 @@ import { FEATURES } from '@/lib/features/flags';
  * 11.12 (T108): + native_flag_catalog (the staged-rollout screen fed by the /api/features/me catalog).
  * 13.12: + native_academy_online (native r-academy-online, the online academy track).
  * 13.12: + ai_week_suggest (native r-ai-suggest, the coach week-suggestion screen).
+ * 13.12 (owner F3): + notif_read_sync (mark all read synced across devices, docs/native-contracts/notifications-read-sync.md).
  */
 const NATIVE_KEYS = [
   "academy_chat_send",
@@ -240,6 +241,7 @@ const NATIVE_KEYS = [
   "native_workout_share",
   "new_record_sheet",
   "notif_prefs",
+  "notif_read_sync",
   "notif_settings_v2",
   "perf_cache_first",
   "perf_get_memo",
