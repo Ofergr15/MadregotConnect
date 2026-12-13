@@ -7,7 +7,7 @@
  * group is any group a live youth athlete (`athletes.is_youth`, migration 414) belongs to. Admins and the
  * super user always pass. Adding a leader to a youth group is admin-only (`POST /api/packs/[id]/leaders`).
  *
- * Fails closed: any failed read → not the youth coach (an admin still passes).
+ * Fails closed. A failed read → not the youth coach (an admin still passes).
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { hasRole } from '@/lib/auth/roles';
