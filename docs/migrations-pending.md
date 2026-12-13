@@ -30,6 +30,12 @@ Already on main and needed by the board: `320_race_live_start_at.sql` (gun time,
 |---|------|---------|------|-------|
 | 407 | `supabase/migrations/407_content_items.sql` | content items | `content_items` (event / zoom / content, audience club / academy / pack) | **Not applied.** Before it: GET answers `{ available: false }`, POST 503 `unavailable`. Service role only (RLS on, no policies). |
 
+## Set 12.12 B5 — season change (flag `native_season_change`, default off)
+
+| # | File | From PR | Adds | Notes |
+|---|------|---------|------|-------|
+| 413 | `supabase/migrations/413_season_change.sql` | season change | `seasons` (draft / open / archived, one draft + one open at most), `season_answers` (continue / move per runner per season) | **Run after merge; not applied.** Before it: `GET /api/season/next` answers `season: null`, `GET /api/admin/season/next` 404 `not_found`, the POSTs and PUT 503 `unavailable`. Service role only (RLS on, no policies). Verify: `SELECT to_regclass('public.seasons'), to_regclass('public.season_answers');` |
+
 ## T122 — workout library (flag `workout_library`, default off)
 
 | # | File | From PR | Adds | Notes |
