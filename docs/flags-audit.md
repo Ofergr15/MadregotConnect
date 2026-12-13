@@ -85,7 +85,7 @@ Order is cheapest-and-safest first. Each step is its own small PR; none needs a 
 
 Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests excluded), plus a read-only `git grep` of `native-ios @ 07b242fb (2026-11-22)`.
 
-**290 enablement keys**: 41 server-gated, 5 read only by web UI, 5 read only on the native branch, **239 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
+**291 enablement keys**: 42 server-gated, 5 read only by web UI, 5 read only on the native branch, **239 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
 
 | key | label | default | public | server gate | web UI | other mentions | iOS (native-ios) | status |
 |---|---|---|---|---|---|---|---|---|
@@ -379,6 +379,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `content_items` | כלי תוכן: אירוע, זום ופריט תוכן | off |  | `app/api/content/items/route.ts`, `lib/content/items.ts` | — | `lib/academy/online-server.ts` | — | server-gated |
 | `feed_my_week` | פיד: "השבוע שלי" בראש הפיד (אפליקציה) | off |  | `app/api/feed/my-week/route.ts`, `lib/feed/my-week.ts` | — | — | — | server-gated |
 | `notif_workout_share` | התראה על שיתוף אימון | off |  | `lib/workout-shares/server.ts` | — | — | — | server-gated |
+| `joiners_in_progress` | מצטרפים: רשימת "בדרך" ותזכורת לכל מי שנספר למעלה | off |  | `lib/onboarding/in-progress.ts` | `components/admin/OnboardingFunnel.tsx` | — | — | server-gated |
 
 ### Code-constant rollout switches (`*_FOR_ALL`)
 
@@ -387,7 +388,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `DAY_SESSION_FOR_ALL` | `true` | `lib/day-session/flag.ts` | `app/(app)/dashboard/coach-tools/page.tsx`, `app/(app)/dashboard/day-session/page.tsx`, `app/api/day-session/route.ts`, `lib/day-session/model.ts` +1 |
 | `JOIN_UNIFIED_FOR_ALL` | `true` | `lib/join/flag.ts` | `app/api/admin/tests/route.ts`, `app/register/page.tsx`, `components/join/JoinFlow.tsx` |
 | `MANDATORY_UPDATE_FOR_ALL` | `true` | `components/UpdatePrompt.tsx` | — |
-| `ONBOARDING_V2_FOR_ALL` | `false` | `lib/install/flag.ts` | `app/api/admin/registrations/approve/route.ts`, `app/api/admin/registrations/resend/route.ts`, `app/api/public/signup/route.ts`, `lib/install/v2.ts` +1 |
+| `ONBOARDING_V2_FOR_ALL` | `false` | `lib/install/flag.ts` | `app/api/admin/registrations/approve/route.ts`, `app/api/public/signup/route.ts`, `lib/admin/join-link-resend.ts`, `lib/install/v2.ts` +1 |
 | `SETUP_GATE_FOR_ALL` | `true` | `lib/setup/flag.ts` | `app/api/admin/tests/route.ts`, `app/api/setup/route.ts`, `app/join/[token]/page.tsx`, `lib/email/index.ts` +1 |
 | `TRAINEE_V2_FOR_ALL` | `false` | `lib/trainee/flag.ts` | `app/api/academy/completion/request/route.ts`, `app/api/admin/trainee-data-coverage/route.ts`, `app/api/athletes/notification-prefs/route.ts`, `lib/academy/deep-links.ts` +3 |
 

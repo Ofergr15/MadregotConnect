@@ -686,6 +686,12 @@ export const FEATURES = {
   /** d0112: a share (and its answer) notifies through lib/notifications/send.ts — kind workout_share /
    *  workout_share_response, category `sharing`. Off = shares are stored but nobody is pushed or gets an inbox row. */
   notif_workout_share: { label: 'התראה על שיתוף אימון', defaultEnabled: false },
+  /** Owner 13.12 F2: מצטרפים — everyone the joiners count at the top counts can be opened and reminded.
+   *  GET /api/admin/joiners/in-progress (the people behind each step, with their stage; adults and youth in
+   *  separate lists) + POST /api/admin/joiners/remind (the stage's existing reminder, once per person per Israel
+   *  day). Approvers / super user only; per caller; off = 404 on both, and /dashboard/onboarding-funnel as before.
+   *  lib/onboarding/in-progress.ts, docs/native-contracts/joiners-in-progress.md. */
+  joiners_in_progress: { label: 'מצטרפים: רשימת "בדרך" ותזכורת לכל מי שנספר למעלה', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;
