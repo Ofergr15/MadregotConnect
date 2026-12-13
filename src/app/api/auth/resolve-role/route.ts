@@ -66,7 +66,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Invalid or missing session' }, { status: 401 });
     }
     // The body's email is ignored: identity comes from the token only.
-    const { name, avatarUrl } = await req.json();
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== 'object') return NextResponse.json({ error: 'Bad request' }, { status: 400 });
+    const { name, avatarUrl } = body as { name?: string; avatarUrl?: string };
 
     const supabase = createServerClient();
     const lowerEmail = sessionEmail;
