@@ -3,9 +3,9 @@ import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller, mayActFor } from '@/lib/auth/self-or-staff';
 import { MASKED_STATS, parseHiddenStats, type MaskedStat } from '@/lib/activities/hidden-stats';
 import { hiddenFromCaller } from '@/lib/athletes/test-accounts';
-import { computeDistanceBests, filterQualifyingRuns, type RunActivityRow } from '@/lib/prs/pr-buckets';
+import { filterQualifyingRuns, type RunActivityRow } from '@/lib/prs/pr-buckets';
 import { applyPrLaps, loadPrLaps } from '@/lib/prs/attach-laps';
-import { applyPrOverrides } from '@/lib/prs/overrides';
+import { recordBests } from '@/lib/prs/record-bests';
 import { readPrOverrides } from '@/lib/prs/overrides-store';
 import { readPrExclusions, excludedRunsByBucket } from '@/lib/prs/exclusions-store';
 import { computeRecordHistory, yearBests } from '@/lib/prs/record-history';
@@ -157,7 +157,7 @@ export async function GET(
     // as "no corrections" — see overrides-store.ts.
     // And the runs they took out of their records (migration 146): out of the record,
     // its history, this year's best — the same run everywhere, or it reappears.
-    const prs = applyPrOverrides(computeDistanceBests(prRuns, { excluded: prExclusions }), prOverrides);
+    const prs = recordBests(prRuns, { excluded: prExclusions, overrides: prOverrides });
     // Each record's history, off the same runs and the same per-run arithmetic, so
     // its last break IS the record above. A bucket the athlete took down (hidden)
     // keeps no history either: hiding a record that the timeline still drew would
