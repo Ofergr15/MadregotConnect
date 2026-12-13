@@ -682,6 +682,10 @@ export const FEATURES = {
   /** d0112: a share (and its answer) notifies through lib/notifications/send.ts — kind workout_share /
    *  workout_share_response, category `sharing`. Off = shares are stored but nobody is pushed or gets an inbox row. */
   notif_workout_share: { label: 'התראה על שיתוף אימון', defaultEnabled: false },
+  /** Owner 13.12 (F1): the pace band (how far from the target pace still counts as on target) becomes a setting —
+   *  trainee > pack > club > default 2 s/km (lib/pace-band, migration 416), and GET/PUT /api/pace-band*. Club scope.
+   *  Off = every scorer grades with academy_settings' paceSec (±10) exactly as before, and the routes answer 404. */
+  pace_band_setting: { label: 'טווח קצב כהגדרה: מתאמן > דבוקה > מועדון (ברירת מחדל ±2)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;

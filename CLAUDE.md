@@ -789,6 +789,18 @@ table (`weekSuggestionIsolation.test.ts`). The approve writes `weekly_plans` thr
 (`lib/plans/save-week.ts`, now shared with POST /api/plans) as a `draft` week, so runners see it only once the coach
 sends it. Contract `docs/native-contracts/coach-week-suggestion.md`.
 
+Recorded exposure change, **2026-12-13** (F1, owner decision 13.12, flag `pace_band_setting` club scope, default off;
+migration 416 unapplied): the **pace band** (how far from the target pace still counts as on target) becomes a
+setting — trainee > pack > club > default **±2** s/km (`lib/pace-band/resolve.ts`), stored in `pace_band_settings`
+(service role only). With the flag **off every scorer grades exactly as before** (academy_settings `paceSec`, ±10)
+and the routes answer 404. New read `GET /api/pace-band[?athleteId=]` — a runner's band and its source, **own or
+staff** (the same line as the score). New writes: `PUT /api/pace-band/club` (**admin / owner only**),
+`PUT /api/pace-band/pack/{id}` (**that pack's leader** or staff — the first band a non-staff runner can set; it says
+nothing about how a teammate ran), `PUT /api/pace-band/trainee/{id}` (that trainee's coach or staff above a single
+coach). View-as refused on writes. Scorers take tolerances per run's athlete (`paceBandTolerancesFor`). Pinned by
+`src/__tests__/paceBand.test.ts`; contract `docs/native-contracts/pace-band.md`; replay
+`scripts/replay-pace-band.mts` (read-only).
+
 Recorded exposure change, **2026-12-13** (set 13.12 C10, owner decision 13.12, a narrowing; migration 414
 unapplied; flags `youth_u21` / `u21_entry` stay **off**, legal opinion pending): **U21 youth is a closed world.**
 `athletes.is_youth` is the one switch, and it is **data-based, not flag-based**: the filter holds with every flag
