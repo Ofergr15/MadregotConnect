@@ -19,6 +19,14 @@
  * as a pack post. Off = the old behaviour: a message to a pack also lands on the club-wide feed.
  * The read rule is NOT behind the flag, so switching the flag back off never exposes a pack
  * post that was written while it was on.
+ *
+ * ── One message, several packs (FU1) ────────────────────────────────────────────
+ * A message sent to packs 1, 2 and 3 is three posts, one per pack — each pack reads only its own.
+ * Staff read all three, so their feed shows it ONCE: `oncePerMessage` keeps the first (newest)
+ * copy per originating message. The key is `payload.messageId` (one id per send, written on every
+ * copy by POST /api/admin/publish/message); a pack post without one (a scheduled send, which the
+ * cron posts one row at a time in the same tick, or a post from before FU1) falls back to its text
+ * + occurred_at. Members are untouched: they only ever have their own pack's copy.
  */
 import { readEnablementRows } from '@/lib/features/server';
 import { resolveClubScope } from '@/lib/features/flags';
@@ -68,6 +76,30 @@ export function visibleToViewer(
   if (viewer.isStaff || viewer.isSuperUser) return true;
   if (viewer.athleteId && row.author_athlete_id && row.author_athlete_id === viewer.athleteId) return true;
   return !!viewer.groupId && viewer.groupId === pack;
+}
+
+/** The originating message of a pack post, or null for a row that is not a pack post. */
+export function packMessageKey(row: { payload?: unknown; body?: unknown; occurred_at?: unknown }): string | null {
+  if (!audienceGroupOf(row.payload)) return null;
+  const id = (row.payload as { messageId?: unknown } | null | undefined)?.messageId;
+  if (typeof id === 'string' && id) return `m:${id}`;
+  return typeof row.body === 'string' && typeof row.occurred_at === 'string' ? `t:${row.occurred_at}|${row.body}` : null;
+}
+
+/** Staff/super: one copy per multi-pack message (the first in order). Anyone else: the rows as they are. */
+export function oncePerMessage<T extends { payload?: unknown; body?: unknown; occurred_at?: unknown }>(
+  rows: T[],
+  viewer: AudienceViewer,
+): T[] {
+  if (!viewer.isStaff && !viewer.isSuperUser) return rows;
+  const seen = new Set<string>();
+  return rows.filter((r) => {
+    const key = packMessageKey(r);
+    if (!key) return true;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 /** The rows of a page this viewer may see. */
