@@ -11,8 +11,7 @@
     }
   ],
   "x-excluded": {
-    "staff": 150,
-    "staff": 151,
+    "staff": 154,
     "cron": 15
   },
   "components": {
