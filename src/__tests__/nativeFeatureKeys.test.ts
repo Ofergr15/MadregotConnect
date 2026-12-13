@@ -29,6 +29,9 @@ import { FEATURES } from '@/lib/features/flags';
  * 11.12 (T108): + native_flag_catalog (the staged-rollout screen fed by the /api/features/me catalog).
  * 13.12: + native_academy_online (native r-academy-online, the online academy track).
  * 13.12: + ai_week_suggest (native r-ai-suggest, the coach week-suggestion screen).
+ * 13.12: + youth_u21 (native C11 r-u21-app, the youth shell for a u21 caller; owner: stays off).
+ * 13.12 (owner F2): + joiners_in_progress (the joiners screen's in-progress list + remind, docs/native-contracts/joiners-in-progress.md).
+ * 13.12 (owner F3): + notif_read_sync (mark all read synced across devices, docs/native-contracts/notifications-read-sync.md).
  */
 const NATIVE_KEYS = [
   "academy_chat_send",
@@ -54,6 +57,7 @@ const NATIVE_KEYS = [
   "data_sources",
   "feed_banner",
   "gateway_v4",
+  "joiners_in_progress",
   "mgmt_home_v3",
   "native_academy_action_cards",
   "native_academy_bulk_band",
@@ -240,6 +244,7 @@ const NATIVE_KEYS = [
   "native_workout_share",
   "new_record_sheet",
   "notif_prefs",
+  "notif_read_sync",
   "notif_settings_v2",
   "perf_cache_first",
   "perf_get_memo",
@@ -262,6 +267,7 @@ const NATIVE_KEYS = [
   "valencia_v3",
   "week_summary",
   "wellness_strip",
+  "youth_u21",
 ] as const;
 
 
@@ -273,5 +279,13 @@ describe('native feature keys are all known to the server', () => {
   it('every native key is off by default', () => {
     const on = NATIVE_KEYS.filter((k) => (FEATURES as Record<string, { defaultEnabled: boolean }>)[k]?.defaultEnabled);
     expect(on).toEqual([]);
+  });
+});
+
+describe('youth_u21 (X2, owner 13.12: stays off)', () => {
+  it('is in FEATURES, default off, and not readable signed out', async () => {
+    const { PUBLIC_FEATURE_KEYS } = await import('@/lib/features/flags');
+    expect((FEATURES as Record<string, { defaultEnabled: boolean }>).youth_u21).toMatchObject({ defaultEnabled: false });
+    expect(PUBLIC_FEATURE_KEYS).not.toContain('youth_u21');
   });
 });
