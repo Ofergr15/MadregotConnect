@@ -31,6 +31,7 @@ import { FEATURES } from '@/lib/features/flags';
  * 13.12: + ai_week_suggest (native r-ai-suggest, the coach week-suggestion screen).
  * 13.12: + youth_u21 (native C11 r-u21-app, the youth shell for a u21 caller; owner: stays off).
  * 13.12 (owner F2): + joiners_in_progress (the joiners screen's in-progress list + remind, docs/native-contracts/joiners-in-progress.md).
+ * 13.12 (owner F3): + notif_read_sync (mark all read synced across devices, docs/native-contracts/notifications-read-sync.md).
  */
 const NATIVE_KEYS = [
   "academy_chat_send",
@@ -243,6 +244,7 @@ const NATIVE_KEYS = [
   "native_workout_share",
   "new_record_sheet",
   "notif_prefs",
+  "notif_read_sync",
   "notif_settings_v2",
   "perf_cache_first",
   "perf_get_memo",

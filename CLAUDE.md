@@ -117,7 +117,9 @@ The other trap: a plan day carries only a `dayOfWeek`, and the week
 preview). Turn it into a date with `planDayKey(weekStart, dayOfWeek)` from
 `src/lib/plans/workout-parsing.ts` and compare dates — never `d.dayOfWeek ===
 new Date().getDay()`. That route also reports `hasPlan: false` for a week with no
-plan rather than substituting another week's; check it before rendering anything.
+plan rather than substituting another week's; check it before rendering anything. It also names the plan's author
+as `planCoach: { id, name } | null` (X4), read from the live `weekly_plan_versions` row (`published_by`, else
+`created_by`), and only a staff author is named (`src/lib/plans/plan-coach.ts`).
 
 ### Activity timestamps are UTC-shaped, not UTC
 
@@ -794,6 +796,18 @@ table (`weekSuggestionIsolation.test.ts`). The approve writes `weekly_plans` thr
 (`lib/plans/save-week.ts`, now shared with POST /api/plans) as a `draft` week, so runners see it only once the coach
 sends it. Contract `docs/native-contracts/coach-week-suggestion.md`.
 
+Recorded exposure change, **2026-12-13** (F1, owner decision 13.12, flag `pace_band_setting` club scope, default off;
+migration 416 unapplied): the **pace band** (how far from the target pace still counts as on target) becomes a
+setting — trainee > pack > club > default **±2** s/km (`lib/pace-band/resolve.ts`), stored in `pace_band_settings`
+(service role only). With the flag **off every scorer grades exactly as before** (academy_settings `paceSec`, ±10)
+and the routes answer 404. New read `GET /api/pace-band[?athleteId=]` — a runner's band and its source, **own or
+staff** (the same line as the score). New writes: `PUT /api/pace-band/club` (**admin / owner only**),
+`PUT /api/pace-band/pack/{id}` (**that pack's leader** or staff — the first band a non-staff runner can set; it says
+nothing about how a teammate ran), `PUT /api/pace-band/trainee/{id}` (that trainee's coach or staff above a single
+coach). View-as refused on writes. Scorers take tolerances per run's athlete (`paceBandTolerancesFor`). Pinned by
+`src/__tests__/paceBand.test.ts`; contract `docs/native-contracts/pace-band.md`; replay
+`scripts/replay-pace-band.mts` (read-only).
+
 Recorded exposure change, **2026-12-13** (set 13.12 C10, owner decision 13.12, a narrowing; migration 414
 unapplied; flags `youth_u21` / `u21_entry` stay **off**, legal opinion pending): **U21 youth is a closed world.**
 `athletes.is_youth` is the one switch, and it is **data-based, not flag-based**: the filter holds with every flag
@@ -825,6 +839,22 @@ can only sit on a youth row (CHECK). Pinned by `src/__tests__/youthClosedWorld.t
 directions, youth↔youth hidden, youth↔staff visible, + GPS + fast path). If you add a member-facing list of people, a feed read, a map or a push, filter it
 through `callerVisibility(db, caller)` / `hiddenFromCaller` / `gpsWithheld` / `sameWorldRecipients`, or a minor
 shows up in it.
+
+Recorded exposure change, **2026-12-13** (set 13.12 C10, a new read + write for minors; migration 415 unapplied;
+flag `youth_u21` stays **off**, club scope): **the U21 youth ↔ staff thread**, GET/POST `/api/youth/messages`
+(`src/lib/youth/messages-server.ts`). A thread is **one youth and the club's staff** — there is no youth↔youth and no
+youth↔adult-runner thread, and no route can make one. **A youth** (own row `is_youth`, status `active`, their role's
+`messages` key on in `role_mobile_tab_permissions`) reads and writes **only their own thread** (naming any other id is
+403); **staff** (or the super user) list every youth thread and read one by `athleteId`, and may **answer, not open**
+(409 `no_thread` until the youth wrote). **Everyone else — every adult runner — is 403** on both verbs. Text only
+(1–1000 chars; any other body key 400 `text_only`), append-only (no PATCH/DELETE, the lib never updates or deletes a
+row), youth sends rate-limited (5/min, 30/h, from the stored rows, 429 `rate_limited`), writes refused in view-as.
+Pushes (`youth_message`) carry **no text**, go youth → staff / staff → that youth only, through
+`sameWorldRecipients` + `suppressedForActor`, and a failed youth read notifies nobody. The new `messages` permission
+key is seeded for `u21` **only** (both matrices, `DO NOTHING`): a missing row reads as off everywhere and no nav item
+or settings row uses the key, so **nothing changes for any other role**. `youth_messages` is service role only (RLS
+on, anon/authenticated revoked). Contract `docs/native-contracts/youth-messages.md`; pinned by
+`src/__tests__/youthMessages.test.ts`.
 
 ## The AI parser — the accuracy-critical path
 
