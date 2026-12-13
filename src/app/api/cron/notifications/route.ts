@@ -52,7 +52,7 @@ async function run(request: Request) {
     .not('kind', 'in', `(${ACADEMY_REMINDER_KINDS.join(',')})`)
     .lte('next_run_at', nowIso);
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: 'Internal error' }, { status: 500 });
 
   const results: Array<{ id: string; sent: number }> = [];
 

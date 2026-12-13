@@ -33,6 +33,8 @@ const db: {
 
 /** Set to make the three tables of migration 115 read as absent. */
 let billingMissing = false;
+/** Set to make one table's read fail with a real (non-missing-table) error. */
+let failingTable: string | null = null;
 
 class Query implements PromiseLike<{ data: unknown; error: unknown }> {
   private filters: Array<(r: Row) => boolean> = [];
@@ -45,6 +47,7 @@ class Query implements PromiseLike<{ data: unknown; error: unknown }> {
     if (billingMissing && table.startsWith('academy_') && table !== 'academy_bands') {
       this.error = { code: 'PGRST205', message: 'Could not find the table' };
     }
+    if (failingTable === table) this.error = { code: '57014', message: 'canceling statement due to statement timeout' };
   }
 
   select() { return this; }
@@ -129,6 +132,7 @@ beforeEach(() => {
   db.academy_payments = [];
   db.academy_coach_pay = [{ coach_id: 'coach-1', per_trainee_ils: 220, monthly_flat_ils: null, active: true }];
   billingMissing = false;
+  failingTable = null;
   asManager();
 });
 
@@ -152,6 +156,13 @@ describe('who may look at the money', () => {
 });
 
 describe('reading the board', () => {
+  it('answers 500 when the payments read fails, never a board of everyone unpaid', async () => {
+    failingTable = 'academy_payments';
+    const r = await get();
+    expect(r.status).toBe(500);
+    expect((await r.json()).board).toBeUndefined();
+  });
+
   it('lists only academy trainees, with their band and mentor', async () => {
     const body = await (await get()).json();
     expect(body.board.rows).toHaveLength(2);

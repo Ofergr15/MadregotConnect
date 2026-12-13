@@ -13,6 +13,7 @@ import { fetchAllRowsParallel } from '@/lib/supabase/paginate';
 
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
 import { km1, periodTotalsByAthlete } from '@/lib/activities/period-totals';
+import { emptyLastWeek, groupDayKmFor, lastWeekFor } from '@/lib/groups/board-days';
 /** The columns the streak and monthly boards derive from. */
 interface HistoryRow {
   athlete_id: string;
@@ -98,6 +99,7 @@ async function computeLeaderboard() {
     return {
       leaderboard: [], leaderboardByStreak: [], leaderboardByRuns: [], leaderboardMonthly: [], leaderboardByEvents: [],
       groupLeaderboards: {}, weekStart, monthStart: monthStartIso(now),
+      groupDayKm: {}, lastWeek: emptyLastWeek(weekStart),
     };
   }
 
@@ -236,13 +238,21 @@ async function computeLeaderboard() {
     }
   }
 
+  // Stacked day bars and the Monday "new week" line (additive, day 13.12 #12): from the rows
+  // already read — this week's runs and the history — over the same roster as the packs.
+  const groupOf = new Map<string, string | null>(athletes.map(a => [a.id as string, (a.group_id as string | null) ?? null]));
+  const groupDayKm = groupDayKmFor(
+    (weeklyRes.data || []) as Array<{ athlete_id: string; distance: number | null; start_time: string }>, groupOf, weekStart,
+  );
+  const lastWeek = lastWeekFor(history, groupOf, weekStart);
+
   return {
     leaderboard, leaderboardByStreak, leaderboardByRuns, leaderboardMonthly, leaderboardByEvents,
-    groupLeaderboards, weekStart, monthStart,
+    groupLeaderboards, weekStart, monthStart, groupDayKm, lastWeek,
   };
 }
 
-const cachedCompute = unstable_cache(computeLeaderboard, ['groups-leaderboard-v1'], { revalidate: 120 });
+const cachedCompute = unstable_cache(computeLeaderboard, ['groups-leaderboard-v2'], { revalidate: 120 });
 /** The cached answer; computed directly where there is no Next cache (tests, scripts). */
 async function cachedLeaderboard() {
   try {
@@ -268,12 +278,13 @@ export async function GET(request: Request) {
     if (testCaller) {
       return NextResponse.json({
         ...board, leaderboard: [], leaderboardByStreak: [], leaderboardByRuns: [], leaderboardMonthly: [], leaderboardByEvents: [], groupLeaderboards: {},
+        groupDayKm: {}, lastWeek: emptyLastWeek(board.weekStart),
       });
     }
     return NextResponse.json(board);
   } catch (error: any) {
     rethrowIfDynamicBailout(error);
     console.error('Leaderboard error:', error);
-    return NextResponse.json({ error: error.message || 'Failed' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed' }, { status: 500 });
   }
 }
