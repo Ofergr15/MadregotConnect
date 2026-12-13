@@ -10,6 +10,7 @@ import { FEATURES, FEATURE_KEYS } from '@/lib/features/flags';
 // 11.12 (T108): + native_flag_catalog.
 // 13.12: + native_pack_page (GET /api/pack-page).
 // 13.12 (Roi item 18): + native_sponsors.
+// 13.12 (native r-club-day-bars): + native_club_day_bars.
 const NATIVE_KEYS = [
   'native_academy_action_cards',
   'native_academy_bulk_band',
@@ -34,6 +35,7 @@ const NATIVE_KEYS = [
   'native_chat_group_edit',
   'native_chat_mute',
   'native_chat_photos',
+  'native_club_day_bars',
   'native_club_leaderboards',
   'native_club_podium',
   'native_club_stories',

@@ -19,6 +19,7 @@ behind a default-off flag; a 404 with `code: "feature_off"` / `"not_found"` mean
 | pro tab: focus / strength / nutrition (4) | this PR | `pro-week.md` | `native_pro_tab` |
 | sponsors (18) | #550 | `sponsors.md` | `native_sponsors` |
 | sponsors staff add / edit / remove (13.12 B6) | this PR | `sponsors.md` | `native_sponsors` |
+| club board day bars `groupDayKm` + `lastWeek` (13.12) | #562 + this PR | `club-board-days.md` | `native_club_day_bars` (native-only; fields always sent) |
 | week story `highlight.biggestInWeeks` (day 13.12, 9) | #558 | `week-story-highlight.md` | none (additive) |
 | online academy (13.12, E11) | #557 | `academy-online.md` | `native_academy_online` |
 | online academy staff: track + season Zoom (13.12 B5) | #568 | `academy-online.md` | `native_academy_online` |
