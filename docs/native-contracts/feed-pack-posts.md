@@ -14,6 +14,10 @@ feed post per pack, visible only to that pack's members, staff and the author.
   receives the row — it is dropped on the server in `GET /api/feed` (incl. `?athlete=`),
   `/api/feed/items/{id}`, `/api/feed/pinned`, `/api/feed/celebrations`, `/api/feed/comments`,
   `/api/feed/likes`, and like/comment writes. No client filtering is needed or wanted.
+- **One message to several packs (FU1):** one post per pack, all with the same
+  `payload.messageId`. A staff/super caller gets it **once** in `GET /api/feed` and
+  `/api/feed/pinned` (the newest copy); a member gets only their own pack's copy. No client
+  dedupe is needed.
 - **Native neighbour:** writing — `Features/NotificationDraft/PublishMessageView.swift`
   (`PublishMessageDraft`), the audience picker's "דבוקות" mode; reading — `Features/Feed/FeedView.swift`
   and `Features/Feed/FeedClubPosts.swift` (the club-post card).

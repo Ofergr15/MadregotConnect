@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { logWeek } from '@/lib/week-setup/server';
 import { israelToday } from '@/lib/utils';
@@ -5,7 +6,10 @@ import { weekOfAction } from '@/lib/week-setup/log';
 import { israelParts } from '@/lib/week-setup/model';
 import { createServerClient } from '@/lib/supabase/server';
 import { publishGate } from '@/lib/access/publish-gate';
-import { resolveAudience, sendPushLocalized } from '@/lib/push';
+import { resolveAudience } from '@/lib/push';
+import { legacyPush } from '@/lib/notifications/legacy-transport';
+import { sendNotification } from '@/lib/notifications/send';
+import { unifiedSendersOn } from '@/lib/notifications/unified-flag';
 import { publishAnnouncement } from '@/lib/feed/announce';
 import { audienceTargets, readAudience, splitMessage } from '@/lib/publish/model';
 import { hasMigration161, pinPost, postIdsWithText, postWithText, publishClubPost } from '@/lib/publish/server';
@@ -44,10 +48,12 @@ export async function POST(request: Request) {
     if (pin && !(await hasMigration161(db))) return NextResponse.json({ error: MIGRATION_161 }, { status: 409 });
     // T121 (flag pack_feed_audience): a message to packs is one pack-only post per pack.
     const packPosts = audience.mode === 'groups' && (await packFeedAudienceOn(db));
+    // FU1: every pack's copy carries this send's id, so staff see the message once (lib/feed/audience oncePerMessage).
+    const messageId = packPosts ? randomUUID() : null;
     if (b?.push === false) {
       const media = imageUrl ? [{ path: '', url: imageUrl, w: null, h: null }] : [];
       const ids = packPosts
-        ? await Promise.all(audienceTargets(audience).map((t) => publishClubPost(db, { body: text, media, payload: { message: true }, audienceGroupId: t.audience_id })))
+        ? await Promise.all(audienceTargets(audience).map((t) => publishClubPost(db, { body: text, media, payload: { message: true, messageId }, audienceGroupId: t.audience_id })))
         : [await publishClubPost(db, { body: text, media, payload: { message: true } })];
       if (pin) for (const id of ids) if (id) await pinPost(db, id, pin);
       await logMessage();
@@ -66,14 +72,17 @@ export async function POST(request: Request) {
       if (error) throw error;
       rows++;
       if (scheduleAt) continue; // cron/notifications sends it and posts it then
-      const subs = await resolveAudience(row.audience_type, row.audience_id);
-      const r = await sendPushLocalized(subs, () => ({
-        title, body, url: row.url, tag: `notif-${created.id}`, category: 'news',
+      const push = () => ({
+        title, body, url: row.url, tag: `notif-${created.id}`, category: 'news' as const,
         ...(imageUrl ? { icon: imageUrl, image: imageUrl } : {}),
-      }));
+      });
+      // notif_unified_senders (d0112): same audience row, same resolve, same push.
+      const r = (await unifiedSendersOn())
+        ? await sendNotification('custom', { audience: row.audience_type, id: row.audience_id }, { push })
+        : await legacyPush.localized(await resolveAudience(row.audience_type, row.audience_id), push);
       sent += r.sent;
       await db.from('scheduled_notifications').update({ status: 'sent', last_sent_at: new Date().toISOString(), sent_count: r.sent }).eq('id', created.id);
-      await publishAnnouncement(db, created);
+      await publishAnnouncement(db, { ...created, message_id: messageId });
     }
     if (pin && packPosts) { for (const id of await postIdsWithText(db, text)) await pinPost(db, id, pin); }
     else if (pin) { const id = await postWithText(db, text); if (id) await pinPost(db, id, pin); }

@@ -184,7 +184,9 @@ export const LIBRARY_SELECT = 'id, name, workout_type, distance_km, duration_sec
 export async function readWorkoutLibrary(db: Db, f: LibraryFilters): Promise<LibraryRead> {
   let q = db.from(WORKOUT_LIBRARY_TABLE).select(LIBRARY_SELECT);
   if (f.type) q = q.eq('workout_type', f.type);
-  if (f.group != null) q = q.eq('group_number', f.group);
+  // A workout with no pack (a flat week, group_number null) is club-wide: it belongs to every pack's list.
+  // `f.group` is validated as an integer by the route, so it is safe inside the PostgREST `or` string.
+  if (f.group != null) q = q.or(`group_number.eq.${Math.trunc(f.group)},group_number.is.null`);
   if (f.minKm != null) q = q.gte('distance_km', f.minKm);
   if (f.maxKm != null) q = q.lte('distance_km', f.maxKm);
   const { data, error } = await q.order('last_seen_at', { ascending: false }).limit(f.limit);

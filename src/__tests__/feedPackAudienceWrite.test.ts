@@ -62,4 +62,16 @@ describe('T121: publishAnnouncement', () => {
     expect(inserts[0].payload).toEqual({ notificationId: 'n1' });
     expect(twinFilters).toEqual([['is', 'payload->>audienceGroupId', null]]);
   });
+
+  it('FU1: flag on, the send\'s message id rides on every pack copy (staff see it once)', async () => {
+    flagOn = true;
+    await send({ audience_type: 'group', audience_id: PACK, message_id: 'm-1' });
+    expect(inserts[0].payload).toEqual({ notificationId: 'n1', audienceGroupId: PACK, messageId: 'm-1' });
+  });
+
+  it('FU1: a club-wide post never carries a message id', async () => {
+    flagOn = true;
+    await send({ audience_type: 'all', audience_id: null, message_id: 'm-1' });
+    expect(inserts[0].payload).toEqual({ notificationId: 'n1' });
+  });
 });
