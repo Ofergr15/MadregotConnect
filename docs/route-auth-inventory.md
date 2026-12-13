@@ -1,6 +1,6 @@
 # API route auth inventory
 
-Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-13 (551 routes). Pinned by
+Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-14 (554 routes). Pinned by
 `src/__tests__/routeAuthInventory.test.ts`: a new route must either gate on a verified
 session (or CRON_SECRET / a device token / a signed URL) or be added to the public allowlist
 there with a reason — so this file and the code cannot silently drift apart. The test reads the
@@ -455,8 +455,11 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/onboarding/setup` | POST | resolveVerifiedCaller | verified |
 | `/api/pace-band` | GET | resolveVerifiedCaller | verified |
 | `/api/pace-band/club` | GET,PUT | resolveVerifiedCaller | verified |
+| `/api/pace-band/overrides` | GET | resolveVerifiedCaller | verified |
 | `/api/pace-band/pack/[id]` | GET,PUT | resolveVerifiedCaller | verified |
+| `/api/pace-band/pack/[id]/members` | GET | resolveVerifiedCaller | verified |
 | `/api/pace-band/trainee/[id]` | PUT | resolveVerifiedCaller | verified |
+| `/api/pace-band/trainee/[id]/last-runs` | GET | resolveVerifiedCaller | verified |
 | `/api/pack-page` | GET | resolveVerifiedCaller | verified |
 | `/api/pack-stories` | GET | requireSession | verified |
 | `/api/packs/[id]/attendance` | GET,POST | requirePackLeader | verified |
