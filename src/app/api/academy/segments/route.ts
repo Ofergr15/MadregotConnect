@@ -10,6 +10,7 @@ import { loadAcademySettings } from '@/lib/academy/settings-server';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isPendingAthlete, seesPending } from '@/lib/auth/pending-athletes';
 import { isTestAccount } from '@/lib/athletes/test-accounts';
+import { readHiddenStats } from '@/lib/activities/hidden-stats';
 import { assessWorkout, buildPlannedWorkout } from '@/lib/academy/adherence';
 import {
   flattenPlannedSteps,
@@ -131,6 +132,19 @@ async function handleGET(request: Request) {
       return NextResponse.json({ error: 'forbidden' }, { status: 403 });
     }
     const emitVerdict = wantsVerdict && mayReadVerdict;
+    // The runner hid pace on the run on screen (share sheet, feed_items.payload.hiddenFields):
+    // a teammate gets no bands either — the target band beside the run is the pace frame the
+    // feed card hides with it (lib/feed/project.ts maskHiddenStats drops planVerdict too).
+    // Same rule as details/stream/analysis: the runner and staff are never masked, and a failed
+    // read fails closed (lib/activities/hidden-stats). Only a request that names its run asks.
+    const namedRun = searchParams.get('activityId');
+    if (!mayReadVerdict && namedRun && (await readHiddenStats(createServerClient(), namedRun)).has('pace')) {
+      return NextResponse.json({
+        ...(wantsBands ? { bands: null } : {}),
+        ...(wantsVerdict ? { verdict: null } : {}),
+        paceHidden: true,
+      });
+    }
 
     const supabase = createServerClient();
     const weekStart = planWeekStartOf(date);
@@ -529,7 +543,7 @@ async function handleGET(request: Request) {
     return NextResponse.json({ ...report, activityId: activity.id, efforts, blocks });
   } catch (error: any) {
     console.error('Academy segments error:', error);
-    return NextResponse.json({ error: error.message || 'Failed to compute segments' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to compute segments' }, { status: 500 });
   }
 }
 
