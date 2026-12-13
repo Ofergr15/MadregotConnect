@@ -46,7 +46,7 @@ yet (it is keyed by an athlete row, which does not exist at intake).
 **All wording here is a PLACEHOLDER, pending the lawyer:** the field labels ("(נוסח טיוטה)") and the sentence beside
 the checkbox, `GUARDIAN_APPROVAL_TEXT` in `src/lib/u21/intake.ts`:
 
-> [נוסח זמני — ממתין לאישור עו״ד] אני ההורה / האפוטרופוס של הנרשם/ת ומאשר/ת את ההצטרפות לתוכנית.
+> [נוסח זמני — ממתין לאישור עו״ד] בסימון התיבה ניתן אישור הורה או אפוטרופוס להצטרפות לתוכנית.
 
 Native: show it under the checkbox, verbatim, until the approved text replaces it. Flags `u21_entry` / `youth_u21`
 stay off.
