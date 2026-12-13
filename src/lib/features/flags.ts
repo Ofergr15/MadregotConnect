@@ -56,6 +56,11 @@ export const FEATURES = {
   academy_register: { label: 'הרשמה לאקדמיה מהאפליקציה', defaultEnabled: false },
   /** U21 personal coach: the entry on the registration screen + POST /api/u21/register (club scope, signed-out readable). */
   u21_entry: { label: 'הרשמה ל-U21 (מאמן אישי)', defaultEnabled: false },
+  /** 13.12 (native C11, r-u21-app): a caller whose role is `u21` gets the youth shell (Features/Youth) instead of the
+   *  member shell. Server reader (C10): the youth ↔ staff thread, GET/POST /api/youth/messages
+   *  (docs/native-contracts/youth-messages.md), club scope, fails closed; off → 404 `feature_off`. The youth closed
+   *  world (lib/youth/world.ts, migration 414) is data-based and holds with this off. Owner 13.12: stays OFF. */
+  youth_u21: { label: 'U21: אפליקציית הנוער (מעטפת נוער)', defaultEnabled: false },
   /** b23 GW1: the redesigned signed-out gateway in the native app (Ofer approved v4.1, 24.11). Public: read signed out. */
   gateway_v4: { label: 'מסך כניסה חדש (v4)', defaultEnabled: false },
   /** r17: the native "יש גרסה חדשה" gate — blocking screen below minAppVersion, dismissible banner below softAppVersion
@@ -523,6 +528,10 @@ export const FEATURES = {
    *  competition ranking 1·1·3) and, on the club week board + records table, profile photos, step heights scaled from
    *  the results and the group-colour ring. Off = the table's first three, initials, fixed steps. */
   native_club_podium: { label: 'מועדון: פודיום המדליות (אפליקציה)', defaultEnabled: false },
+  /** d0112: the 14 senders that still called the push transport directly go through sendNotification
+   *  (lib/notifications/send.ts, exact mode) — same pushes, same inbox rows. Club scope only, server-side
+   *  (lib/notifications/unified-flag.ts). Off = each sender's pre-d0112 direct call, unchanged. */
+  notif_unified_senders: { label: 'כל ההתראות דרך שולח אחד (שרת)', defaultEnabled: false },
   /** Native "מחכה לך" (PWA gaps 01.12, d0112): money to collect — the "לטפל" groups of GET /api/admin/finance
    *  (admin.finance todo: kind, count, amountIls, oldestDays), opening ניהול › כספים. Manager only, as the route. */
   native_waiting_money: { label: 'מחכה לך: כספים לגבייה (אפליקציה)', defaultEnabled: false },
@@ -626,6 +635,26 @@ export const FEATURES = {
   ask_coach_unhandled: { label: 'שאלות למאמן שלא טופלו + תזכורת למובילי הדבוקה', defaultEnabled: false },
   /** T123 (Roi 12.12 #8): GET /api/packs/:id/leader-status — the pack's week, who did each day, who waits for the coach. Leader of that pack + staff. */
   pack_leader_status: { label: 'מוביל דבוקה: מי עשה את האימון ומי מחכה לתשובה', defaultEnabled: false },
+  /** Roi 12.12 item 17 (native r-sub3-page): GET /api/pack-page?slug= — one pack's page (name, coach, this plan week,
+   *  members + best time from the club records). Any member; resolved per caller. Off = 404 feature_off. */
+  native_pack_page: { label: 'עמוד דבוקה (Sub 3): שם, מאמן, השבוע וחברים עם שיא', defaultEnabled: false },
+  /** Roi 12.12 item 4: GET /api/pro/week (members) + PUT /api/admin/pro/week (staff) — the native "מקצועי" tab's focus /
+   *  strength / nutrition for the plan week (migration 410). Per athlete; off = 404 and the tab stays השבוע. */
+  native_pro_tab: { label: 'טאב מקצועי: דגשים, כוח ותזונה לשבוע', defaultEnabled: false },
+  /** Roi 12.12 item 18: GET /api/sponsors?placement=home|event — the sponsor card on the club home and an event page
+   *  (table `sponsors`, migration 412). Member; per athlete, club scope for staff without a row. Off = 404. */
+  native_sponsors: { label: 'חסויות: כרטיס נותני חסות בבית המועדון ובעמוד אירוע', defaultEnabled: false },
+  /** Set 12.12 B5: season change — GET/POST /api/season/next(/answer) (members: "continuing in your pack?" + the season
+   *  that ends in numbers) and GET/PUT /api/admin/season/next + POST …/open (staff). Migration 413. Per athlete; off = 404. */
+  native_season_change: { label: 'מעבר עונה: אישור דבוקה ופתיחת עונה', defaultEnabled: false },
+  /** Set 13.12 (native r-academy-online): the online academy — GET /api/academy/online/me (the member's own
+   *  track, coach, season Zoom, academy content/events, goals) and /api/academy/online/goals (coaches set, the
+   *  member ticks). Per caller; off = 404 on every online route. Migration 411. lib/academy/online.ts. */
+  native_academy_online: { label: 'האקדמיה אונליין: תוכן, זום ויעדים אישיים (אפליקציה)', defaultEnabled: false },
+  /** Roi 12.12 item 12 (option a, native r-ai-suggest): "הצעה לשבוע הבא" — GET/PUT /api/coach/week-suggestion and
+   *  POST …/:id/approve. Staff only; a deterministic draft (no LLM) in its own table (migration 409) that runners
+   *  never read; approve copies it into weekly_plans as a draft week. Off = 404. lib/coach/week-suggestion.ts. */
+  ai_week_suggest: { label: 'הצעה לשבוע הבא לדבוקה (מאמן)', defaultEnabled: false },
   /** Native (second computer, build 41): records card shows a partial list while the rest loads. */
   native_club_records_partial: { label: 'שיאים: מציג חלק בזמן טעינה', defaultEnabled: false },
   /** Native (build 41): week rings read from the athlete's own feed. */
@@ -634,6 +663,10 @@ export const FEATURES = {
   native_mgmt_quiet: { label: 'ניהול: מסך בית שקט', defaultEnabled: false },
   /** Native (build 41): join requests show applicants still in progress. */
   native_joiners_in_progress: { label: 'בקשות הצטרפות: גם מי שבתהליך', defaultEnabled: false },
+  /** 13.12 (native r-club-day-bars): the club tab's stacked per-pack day bars + the Monday "new week" line, drawn
+   *  from `groupDayKm` / `lastWeek` on GET /api/groups/leaderboard (#562, additive, no gate). Client-only switch: the
+   *  server never reads it; off = the board as before. docs/native-contracts/club-board-days.md. */
+  native_club_day_bars: { label: 'מועדון: עמודות ק״מ יומיות לדבוקות וקו "שבוע חדש" (אפליקציה)', defaultEnabled: false },
   /** T121: a staff message to one pack (דבוקה) is written as a pack-only feed post (payload.audienceGroupId); members of
    *  other packs never get it from any feed read (lib/feed/audience.ts). Club scope. Off = the post lands club-wide, as before. */
   pack_feed_audience: { label: 'הודעה לדבוקה: רק הדבוקה רואה בפיד', defaultEnabled: false },
@@ -651,6 +684,24 @@ export const FEATURES = {
   content_items: { label: 'כלי תוכן: אירוע, זום ופריט תוכן', defaultEnabled: false },
   /** T124 (Roi 12.12 #5): GET /api/feed/my-week — "השבוע שלי" at the top of the feed: own pack's week, coach's note, next 2 events. */
   feed_my_week: { label: 'פיד: "השבוע שלי" בראש הפיד (אפליקציה)', defaultEnabled: false },
+  /** d0112: a share (and its answer) notifies through lib/notifications/send.ts — kind workout_share /
+   *  workout_share_response, category `sharing`. Off = shares are stored but nobody is pushed or gets an inbox row. */
+  notif_workout_share: { label: 'התראה על שיתוף אימון', defaultEnabled: false },
+  /** Owner 13.12 F2: מצטרפים — everyone the joiners count at the top counts can be opened and reminded.
+   *  GET /api/admin/joiners/in-progress (the people behind each step, with their stage; adults and youth in
+   *  separate lists) + POST /api/admin/joiners/remind (the stage's existing reminder, once per person per Israel
+   *  day). Approvers / super user only; per caller; off = 404 on both, and /dashboard/onboarding-funnel as before.
+   *  lib/onboarding/in-progress.ts, docs/native-contracts/joiners-in-progress.md. */
+  joiners_in_progress: { label: 'מצטרפים: רשימת "בדרך" ותזכורת לכל מי שנספר למעלה', defaultEnabled: false },
+  /** Owner 13.12 F3: "mark all as read" syncs across devices — per member, per inbox (`you` / `club`) last-seen on
+   *  the server (migration 417). GET /api/notifications/read-state + POST /api/notifications/mark-all-read, and
+   *  GET /api/notifications/inbox applies the marks (+ `unreadByInbox`). Per athlete; off = 404 on the two routes,
+   *  the inbox exactly as before. lib/notifications/read-sync.ts, docs/native-contracts/notifications-read-sync.md. */
+  notif_read_sync: { label: 'התראות: "סימון הכל כנקרא" מסונכרן בין מכשירים', defaultEnabled: false },
+  /** Owner 13.12 (F1): the pace band (how far from the target pace still counts as on target) becomes a setting —
+   *  trainee > pack > club > default 2 s/km (lib/pace-band, migration 416), and GET/PUT /api/pace-band*. Club scope.
+   *  Off = every scorer grades with academy_settings' paceSec (±10) exactly as before, and the routes answer 404. */
+  pace_band_setting: { label: 'טווח קצב כהגדרה: מתאמן > דבוקה > מועדון (ברירת מחדל ±2)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;

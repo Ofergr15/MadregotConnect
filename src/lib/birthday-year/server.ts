@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { COACH_ID } from '@/lib/constants';
 import { nextBirthday } from '@/lib/events/upcoming';
 import { isExcluded, readPrExclusions } from '@/lib/prs/exclusions-store';
+import { fetchAllRows } from '@/lib/supabase/paginate';
 import { addDaysIso, computeYearStats, daysBetweenIso, momentOf, yearWindow, type YearActivityRow, type YearStats } from './stats';
 
 /**
@@ -86,13 +87,67 @@ export async function writeConfig(supabase: Db, athleteId: string, birthday: str
   return !error;
 }
 
+const YEAR_ROW_COLS = 'id, activity_type, activity_name, start_time, distance, duration, elevation_gain, calories';
+
+function yearRow(r: Record<string, unknown>): YearActivityRow {
+  return {
+    ...(r as unknown as YearActivityRow),
+    distance: Number(r.distance) || 0,
+    duration: Number(r.duration) || 0,
+    elevation_gain: r.elevation_gain == null ? null : Number(r.elevation_gain),
+    calories: r.calories == null ? null : Number(r.calories),
+  };
+}
+
+/**
+ * Many people's runs over one span, read in one query per chunk of ids instead of one per
+ * person (Sentry WEB-6: the tick's story runners loaded every due story's year on its own).
+ * A story whose window lies inside [from, to] takes its rows from here (yearStats).
+ */
+export interface YearRowsPool { from: string; to: string; byAthlete: Map<string, YearActivityRow[]> }
+
+const POOL_CHUNK = 50;
+
+export async function preloadYearRows(supabase: Db, athleteIds: string[], from: string, to: string): Promise<YearRowsPool> {
+  const byAthlete = new Map<string, YearActivityRow[]>();
+  const ids = Array.from(new Set(athleteIds));
+  for (const id of ids) byAthlete.set(id, []);
+  for (let i = 0; i < ids.length; i += POOL_CHUNK) {
+    const chunk = ids.slice(i, i + POOL_CHUNK);
+    const rows = await fetchAllRows<Record<string, unknown>>((a, b) => supabase.from('athlete_activities')
+      .select(`athlete_id, ${YEAR_ROW_COLS}`)
+      .in('athlete_id', chunk)
+      .gte('start_time', `${from}T00:00:00`)
+      .lte('start_time', `${to}T23:59:59`)
+      .order('start_time', { ascending: true })
+      .order('id', { ascending: true })
+      .range(a, b));
+    for (const r of rows) {
+      const { athlete_id, ...rest } = r as { athlete_id: string } & Record<string, unknown>;
+      byAthlete.get(athlete_id)?.push(yearRow(rest));
+    }
+  }
+  return { from, to, byAthlete };
+}
+
+/** The pool's rows for one window, or null when the pool does not cover it (then read alone). */
+function fromPool(pool: YearRowsPool | null | undefined, athleteId: string, window: { from: string; to: string }): YearActivityRow[] | null {
+  if (!pool || window.from < pool.from || window.to > pool.to) return null;
+  const rows = pool.byAthlete.get(athleteId);
+  if (!rows) return null;
+  return rows.filter((r) => {
+    const day = String(r.start_time).slice(0, 10);
+    return day >= window.from && day <= window.to;
+  });
+}
+
 /** Every run of the window, paged (a heavy year is ~700 rows). */
 async function loadRows(supabase: Db, athleteId: string, from: string, to: string): Promise<YearActivityRow[]> {
   const out: YearActivityRow[] = [];
   for (let page = 0; page < 5; page++) {
     const { data, error } = await supabase.from('athlete_activities')
       // No routes here: a year of them is ~2 MB and two seconds, and one is drawn (attachMoment).
-      .select('id, activity_type, activity_name, start_time, distance, duration, elevation_gain, calories')
+      .select(YEAR_ROW_COLS)
       .eq('athlete_id', athleteId)
       .gte('start_time', `${from}T00:00:00`)
       .lte('start_time', `${to}T23:59:59`)
@@ -100,15 +155,7 @@ async function loadRows(supabase: Db, athleteId: string, from: string, to: strin
       .range(page * 1000, page * 1000 + 999);
     if (error) throw error;
     const rows = (data || []) as Array<Record<string, unknown>>;
-    for (const r of rows) {
-      out.push({
-        ...(r as unknown as YearActivityRow),
-        distance: Number(r.distance) || 0,
-        duration: Number(r.duration) || 0,
-        elevation_gain: r.elevation_gain == null ? null : Number(r.elevation_gain),
-        calories: r.calories == null ? null : Number(r.calories),
-      });
-    }
+    for (const r of rows) out.push(yearRow(r));
     if (rows.length < 1000) break;
   }
   return out;
@@ -122,13 +169,13 @@ async function loadRows(supabase: Db, athleteId: string, from: string, to: strin
 const CACHE_MS = 10 * 60_000;
 const yearCache = new Map<string, { at: number; stats: Promise<YearStats> }>();
 
-function yearStats(supabase: Db, athleteId: string, window: { from: string; to: string }): Promise<YearStats> {
+function yearStats(supabase: Db, athleteId: string, window: { from: string; to: string }, pool?: YearRowsPool | null): Promise<YearStats> {
   const k = `${athleteId}:${window.to}`;
   const hit = yearCache.get(k);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.stats;
   const stats = (async () => {
     const [rows, excluded] = await Promise.all([
-      loadRows(supabase, athleteId, window.from, window.to),
+      fromPool(pool, athleteId, window) ?? loadRows(supabase, athleteId, window.from, window.to),
       readPrExclusions(supabase as never, athleteId).catch(() => undefined),
     ]);
     const s = computeYearStats(rows, window);
@@ -169,7 +216,7 @@ export interface BirthdayStory {
   config: BirthdayConfig;
 }
 
-export async function loadStory(supabase: Db, athleteId: string, today: string, opts: { preview?: boolean; lookbackDays?: number } = {}): Promise<BirthdayStory | null> {
+export async function loadStory(supabase: Db, athleteId: string, today: string, opts: { preview?: boolean; lookbackDays?: number; pool?: YearRowsPool | null } = {}): Promise<BirthdayStory | null> {
   const { data: a } = await supabase.from('athletes').select('id, name, avatar_url, birth_date, gender')
     .eq('id', athleteId).eq('coach_id', COACH_ID).maybeSingle();
   const athlete = a as { id: string; name: string | null; avatar_url: string | null; birth_date: string | null; gender?: string | null } | null;
@@ -180,7 +227,7 @@ export async function loadStory(supabase: Db, athleteId: string, today: string, 
   const full = yearWindow(birthday);
   const window = { from: full.from, to: full.to < today ? full.to : addDaysIso(today, -1) };
   const [stats, config] = await Promise.all([
-    yearStats(supabase, athleteId, window),
+    yearStats(supabase, athleteId, window, opts.pool),
     readConfig(supabase, athleteId, birthday),
   ]);
   if (stats.moment && config.momentSeconds) stats.moment = { ...stats.moment, seconds: config.momentSeconds };
@@ -201,7 +248,7 @@ export async function loadStory(supabase: Db, athleteId: string, today: string, 
  * period date (Dec 31) so the client renders it like a birthday story for now; the
  * annual's own slides are phase 3.
  */
-export async function loadAnnualStory(supabase: Db, athleteId: string, year: number, today: string): Promise<BirthdayStory | null> {
+export async function loadAnnualStory(supabase: Db, athleteId: string, year: number, today: string, pool?: YearRowsPool | null): Promise<BirthdayStory | null> {
   const { data: a } = await supabase.from('athletes').select('id, name, avatar_url, gender')
     .eq('id', athleteId).eq('coach_id', COACH_ID).maybeSingle();
   const athlete = a as { id: string; name: string | null; avatar_url: string | null; gender?: string | null } | null;
@@ -210,7 +257,7 @@ export async function loadAnnualStory(supabase: Db, athleteId: string, year: num
   const from = `${year}-01-01`;
   const to = period <= today ? period : addDaysIso(today, -1);
   if (to < from) return null;
-  const stats = await yearStats(supabase, athleteId, { from, to });
+  const stats = await yearStats(supabase, athleteId, { from, to }, pool);
   return {
     athleteId,
     name: (athlete.name || '').trim().split(/\s+/)[0] || '',

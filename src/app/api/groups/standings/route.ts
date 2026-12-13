@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { requireMember } from '@/lib/auth/self-or-staff';
 import { testAccountIds } from '@/lib/athletes/test-accounts';
+import { clubHiddenIds } from '@/lib/youth/world';
 import { pendingAthleteIds } from '@/lib/auth/pending-athletes';
 import { rethrowIfDynamicBailout } from '@/lib/dynamic-bailout';
 import { fetchAllRows } from '@/lib/supabase/paginate';
@@ -61,7 +62,7 @@ export async function GET(request: Request) {
       .eq('status', 'active');
     if (aErr) throw aErr;
     // Test accounts (migration 201) never count toward squad standings.
-    const [testIds, pending] = await Promise.all([testAccountIds(supabase), pendingAthleteIds(supabase)]);
+    const [testIds, pending] = await Promise.all([clubHiddenIds(supabase, testAccountIds(supabase)), pendingAthleteIds(supabase)]);
     // Unapproved runners (#77) don't count toward squad standings either.
     const athletes = (athletesRaw || []).filter((a: { id: string }) => !testIds.has(a.id) && !pending.has(a.id));
 
