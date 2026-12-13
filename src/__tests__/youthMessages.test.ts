@@ -76,6 +76,8 @@ const json = async (r: Response) => ({ status: r.status, body: await r.json(), h
 const get = (q = '') => GET(new Request(`http://x/api/youth/messages${q}`)).then(json);
 const post = (b: unknown) => POST(new Request('http://x/api/youth/messages', { method: 'POST', headers: H, body: JSON.stringify(b) })).then(json);
 
+// The youth list is cached 60 s per process (#572); every test here builds its own roster.
+beforeEach(async () => (await import('@/lib/youth/world')).clearYouthCache());
 beforeEach(() => {
   makeDb();
   flagOn.current = true;
