@@ -1,3 +1,4 @@
+import { youthHidesTarget } from '@/lib/youth/world';
 import { withoutDraftsFor } from '@/lib/plans/scope';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
@@ -56,6 +57,10 @@ export async function GET(req: NextRequest) {
     if (forOther && req.nextUrl.searchParams.get('academy') === '1') {
       const access = await requireTraineeAccess(req, laneParam as string);
       if (!access.denied) asTrainee = laneParam;
+    }
+    // Y6: a U21 youth's lane is not there for an adult (nor another athlete's for a youth).
+    if (forOther && !asTrainee && (await youthHidesTarget(createServerClient(), caller, laneParam))) {
+      return NextResponse.json({ error: 'not found', code: 'not_found' }, { status: 404 });
     }
     const whose = asTrainee ?? caller.athleteId;
     // A week can have more than one row (e.g. a draft + a pushed version) —
