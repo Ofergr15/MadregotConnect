@@ -23,5 +23,6 @@ behind a default-off flag; a 404 with `code: "feature_off"` / `"not_found"` mean
 | pack-leader assign (13.12, staff) | this PR | `packs-leader-assign.md` | `pack_leader_status` |
 | week suggestion (12, option a) | this PR | `coach-week-suggestion.md` | `ai_week_suggest` |
 | payments "may pay?" (day 13.12, 11) | #561 | `academy-payments-eligible.md` | none (caller-only answer) |
+| workout share `workout { title, sub }` (13.12) | #551 | `workout-share-summary.md` | `native_workout_share` |
 
 Native neighbours are paths under `ios/Madregot/` on `native-private/release/tf-12.12`.
