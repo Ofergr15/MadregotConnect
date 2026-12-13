@@ -34,7 +34,7 @@ Test: `src/__tests__/weekCardContract.test.ts` (pins the exact shape). Needs a s
     "myKm": 41.1, "myRank": 1, "vsAvgPct": 25   // myRank/vsAvgPct: number|null
   },
   "trend": { "avg4Km": 7.5, "deltaPct": 448, "direction": "up" },   // all nullable; ±10% = "steady"
-  "highlight": { "kind": "fullPlan", "text": "…" }
+  "highlight": { "kind": "fullPlan", "text": "…", "biggestInWeeks": 0 }   // biggestInWeeks: number, N = biggest week in N weeks, 0 = not; the "bigWeek" line needs 8+. `text` unchanged (older builds parse it)
 } }
 ```
 
