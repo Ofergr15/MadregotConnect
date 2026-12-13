@@ -776,6 +776,11 @@ pack-only ones) and their own goals — identity from the JWT, 403 outside the a
 (`academy_online_goals`) are listed / added / removed by **that trainee's coaches or the academy manager only**
 (`mayManageGoals`, the `requireTraineeAccess` line); the member ticks only their own (anyone else's is 404).
 Pinned by `src/__tests__/academyOnline.test.ts`; contract `docs/native-contracts/academy-online.md`.
+Recorded exposure change, **2026-12-13** (set 13.12, flag `pack_leader_status`): the first write of `pack_leaders`
+outside the SQL editor — `POST /api/packs/{id}/leaders { athleteId, leader }`, **staff only** (`requireStaffCaller`;
+a leader cannot appoint another), active club members only. Making someone a leader is what gives them T123's
+leader-status read and the b23 leader reads of that pack, so it stays a staff decision. Pinned by
+`src/__tests__/packLeaderAssign.test.ts`; contract `docs/native-contracts/packs-leader-assign.md`.
 
 ## The AI parser — the accuracy-critical path
 

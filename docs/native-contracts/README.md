@@ -20,6 +20,7 @@ behind a default-off flag; a 404 with `code: "feature_off"` / `"not_found"` mean
 | sponsors (18) | this PR | `sponsors.md` | `native_sponsors` |
 | week story `highlight.biggestInWeeks` (day 13.12, 9) | #558 | `week-story-highlight.md` | none (additive) |
 | online academy (13.12, E11) | this PR | `academy-online.md` | `native_academy_online` |
+| pack-leader assign (13.12, staff) | this PR | `packs-leader-assign.md` | `pack_leader_status` |
 | payments "may pay?" (day 13.12, 11) | #561 | `academy-payments-eligible.md` | none (caller-only answer) |
 
 Native neighbours are paths under `ios/Madregot/` on `native-private/release/tf-12.12`.

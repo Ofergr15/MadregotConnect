@@ -1,0 +1,47 @@
+# POST /api/packs/{id}/leaders
+
+**מה המשתמש רואה:** איש צוות משבץ מוביל לדבוקה (או מסיר אותו) ישירות מהאפליקציה, במקום לשלוח את השם לעופר או לרועי.
+
+The staff path of native `r-pack-leader-empty` (`PackLeaderNoLeaderView.assignCard`). Today that card says
+"עוד אי אפשר לשבץ מוביל מהאפליקציה" and the branch calls nothing; this is the route it can wire later.
+
+- **Flag:** `pack_leader_status` (default off), resolved for the caller's athlete row (club scope for a staff
+  account without one). Off → `404 { code: "feature_off" }`.
+- **Auth:** `Authorization: Bearer <supabase jwt>`. **Staff only** (`requireStaffCaller`) → a runner, a pack
+  leader included, gets `403 { code: "staff_required" }`. View-as → `403 { code: "view_as" }`.
+- A pack may have several leaders (`pack_leaders` key = pack + athlete), so the write is per person.
+
+## Request
+
+```json
+{ "athleteId": "uuid", "leader": true }
+```
+
+`leader: true` adds them (idempotent); `leader: false` removes them (removing a non-leader is a no-op, 200).
+
+## Response 200 — the pack's leaders after the write
+
+```json
+{
+  "pack": { "id": "uuid", "name": "דבוקה 2", "groupIndex": 2 },
+  "leaders": [ { "athleteId": "uuid", "name": "אלה", "inPack": true } ]
+}
+```
+
+`inPack: false` = the leader runs in another pack (allowed; show it so staff notice). Sorted by name.
+
+## Errors
+
+| status | code | when |
+|---|---|---|
+| 400 | `bad_request` | body is not `{ athleteId: uuid, leader: boolean }` |
+| 400 | `invalid_athlete` | `leader: true` for someone who is not an active member of this club |
+| 404 | `not_found` | no such pack |
+| 404 | `feature_off` | flag off |
+| 503 | `unavailable` | `pack_leaders` missing (migration 215 not pasted) |
+
+## After a write
+
+The leader's own `GET /api/packs/mine` lists the pack with `role: "leader"`, and `GET /api/packs/{id}/leader-status`
+opens for them (no more 403 → "no leaders yet" empty state). The pack chat picks the leader up on its next open
+(`lib/packs/thread-server.ts` syncs membership from `pack_leaders`).
