@@ -15,5 +15,6 @@ behind a default-off flag; a 404 with `code: "feature_off"` / `"not_found"` mean
 | content items (12) | #535 | `content-items.md` | `content_items` |
 | questionnaire assignment (13) | #536 | `signup-assignment.md` | `signup_assignment` |
 | sponsors (18) | this PR | `sponsors.md` | `native_sponsors` |
+| week story `highlight.biggestInWeeks` (day 13.12, 9) | #558 | `week-story-highlight.md` | none (additive) |
 
 Native neighbours are paths under `ios/Madregot/` on `native-private/release/tf-12.12`.
