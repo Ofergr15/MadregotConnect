@@ -20,7 +20,8 @@ behind a default-off flag; a 404 with `code: "feature_off"` / `"not_found"` mean
 | sponsors (18) | #550 | `sponsors.md` | `native_sponsors` |
 | sponsors staff add / edit / remove (13.12 B6) | this PR | `sponsors.md` | `native_sponsors` |
 | week story `highlight.biggestInWeeks` (day 13.12, 9) | #558 | `week-story-highlight.md` | none (additive) |
-| online academy (13.12, E11) | this PR | `academy-online.md` | `native_academy_online` |
+| online academy (13.12, E11) | #557 | `academy-online.md` | `native_academy_online` |
+| online academy staff: track + season Zoom (13.12 B5) | this PR | `academy-online.md` | `native_academy_online` |
 | pack-leader assign (13.12, staff) | this PR | `packs-leader-assign.md` | `pack_leader_status` |
 | week suggestion (12, option a) | this PR | `coach-week-suggestion.md` | `ai_week_suggest` |
 | payments "may pay?" (day 13.12, 11) | #561 | `academy-payments-eligible.md` | none (caller-only answer) |

@@ -80,6 +80,8 @@ vi.mock('@/lib/utils', async (orig) => ({ ...(await orig<typeof import('@/lib/ut
 const { GET: ME } = await import('@/app/api/academy/online/me/route');
 const { GET: LIST, POST: ADD } = await import('@/app/api/academy/online/goals/route');
 const { PATCH: TICK, DELETE: REMOVE } = await import('@/app/api/academy/online/goals/[id]/route');
+const { PUT: SET_TRACK } = await import('@/app/api/academy/online/track/route');
+const { GET: GET_SEASON, PUT: SET_SEASON } = await import('@/app/api/academy/online/season/route');
 
 const H = { authorization: 'Bearer t', 'content-type': 'application/json' };
 const json = async (r: Response) => ({ status: r.status, body: r.status === 204 ? null : await r.json() });
@@ -88,6 +90,9 @@ const list = (athleteId: string) => LIST(new Request(`http://x/api/academy/onlin
 const add = (body: unknown) => ADD(new Request('http://x/api/academy/online/goals', { method: 'POST', headers: H, body: JSON.stringify(body) }));
 const ctx = (id: string) => ({ params: Promise.resolve({ id }) });
 const tick = (id: string, done: unknown) => TICK(new Request(`http://x/api/academy/online/goals/${id}`, { method: 'PATCH', headers: H, body: JSON.stringify({ done }) }), ctx(id));
+const setTrack = (body: unknown, headers: Record<string, string> = H) => SET_TRACK(new Request('http://x/api/academy/online/track', { method: 'PUT', headers, body: JSON.stringify(body) }));
+const setSeason = (body: unknown, headers: Record<string, string> = H) => SET_SEASON(new Request('http://x/api/academy/online/season', { method: 'PUT', headers, body: JSON.stringify(body) }));
+const getSeason = (headers: Record<string, string> = H) => GET_SEASON(new Request('http://x/api/academy/online/season', { headers }));
 const remove = (id: string) => REMOVE(new Request(`http://x/api/academy/online/goals/${id}`, { method: 'DELETE', headers: H }), ctx(id));
 
 const as = (athleteId: string, kind: 'trainee' | 'coach' | 'manager' | 'runner') => {
@@ -272,5 +277,104 @@ describe('goals', () => {
     makeDb({ migrated: false });
     expect(await json(await list(TRAINEE))).toMatchObject({ status: 503, body: { code: 'unavailable' } });
     expect((await add({ athleteId: TRAINEE, title: 'x' })).status).toBe(503);
+  });
+});
+
+describe('staff: PUT /api/academy/online/track', () => {
+  const trackOfRow = (id: string) => db.tables.athletes.find((a) => a.id === id)?.academy_track;
+
+  it('the manager moves a trainee to online and back; /me follows', async () => {
+    as(MANAGER, 'manager');
+    expect(await json(await setTrack({ athleteId: OTHER_TRAINEE, track: 'online' }))).toEqual({ status: 200, body: { athleteId: OTHER_TRAINEE, track: 'online' } });
+    expect(trackOfRow(OTHER_TRAINEE)).toBe('online');
+    as(OTHER_TRAINEE, 'trainee');
+    expect((await json(await me())).body.track).toBe('online');
+    as(MANAGER, 'manager');
+    expect((await json(await setTrack({ athleteId: OTHER_TRAINEE, track: 'frontal' }))).body.track).toBe('frontal');
+    expect(trackOfRow(OTHER_TRAINEE)).toBe('frontal');
+  });
+
+  it('no session 401; a runner / trainee 403 staff_required; a coach 403 manager_required; view-as 403', async () => {
+    as(MANAGER, 'manager');
+    expect((await setTrack({ athleteId: OTHER_TRAINEE, track: 'online' }, { 'content-type': 'application/json' })).status).toBe(401);
+    as(RUNNER, 'runner');
+    expect(await json(await setTrack({ athleteId: OTHER_TRAINEE, track: 'online' }))).toMatchObject({ status: 403, body: { code: 'staff_required' } });
+    as(TRAINEE, 'trainee');
+    expect(await json(await setTrack({ athleteId: TRAINEE, track: 'frontal' }))).toMatchObject({ status: 403, body: { code: 'staff_required' } });
+    as(OTHER_COACH, 'coach');
+    expect(await json(await setTrack({ athleteId: OTHER_TRAINEE, track: 'online' }))).toMatchObject({ status: 403, body: { code: 'manager_required' } });
+    as(MANAGER, 'manager');
+    caller.current = { ...caller.current, viewingAsBy: MANAGER };
+    expect(await json(await setTrack({ athleteId: OTHER_TRAINEE, track: 'online' }))).toMatchObject({ status: 403, body: { code: 'view_as' } });
+    expect(trackOfRow(OTHER_TRAINEE)).toBeNull();
+    expect(trackOfRow(TRAINEE)).toBe('online');
+  });
+
+  it('400 on bad input; 404 unknown athlete; 400 not_academy; flag off 404; before 411 503', async () => {
+    as(MANAGER, 'manager');
+    expect((await setTrack({ track: 'online' })).status).toBe(400);
+    expect((await setTrack({ athleteId: 'nope', track: 'online' })).status).toBe(400);
+    expect((await setTrack({ athleteId: OTHER_TRAINEE, track: 'zoom' })).status).toBe(400);
+    expect((await setTrack({ athleteId: OTHER_TRAINEE })).status).toBe(400);
+    expect(await json(await setTrack({ athleteId: uid(), track: 'online' }))).toMatchObject({ status: 404, body: { code: 'not_found' } });
+    expect(await json(await setTrack({ athleteId: RUNNER, track: 'online' }))).toMatchObject({ status: 400, body: { code: 'not_academy' } });
+    flagOn.current = false;
+    expect((await setTrack({ athleteId: OTHER_TRAINEE, track: 'online' })).status).toBe(404);
+    flagOn.current = true;
+    makeDb({ migrated: false });
+    expect(await json(await setTrack({ athleteId: OTHER_TRAINEE, track: 'online' }))).toMatchObject({ status: 503, body: { code: 'unavailable' } });
+  });
+});
+
+describe('staff: /api/academy/online/season', () => {
+  const stored = () => JSON.parse(String(db.tables.app_settings.find((r) => r.key === 'academy_online_season')?.value));
+
+  it('staff set the Zoom link; /me reads the new season', async () => {
+    as(COACH, 'coach');
+    const r = await json(await setSeason({ name: ' עונת אביב 2027 ', zoomLink: 'https://zoom.us/j/999', zoomFirstDate: '2026-12-15', zoomTime: '21:00', zoomEveryDays: 7 }));
+    expect(r).toEqual({ status: 200, body: { season: { name: 'עונת אביב 2027', zoomLink: 'https://zoom.us/j/999', zoomFirstDate: '2026-12-15', zoomTime: '21:00', zoomEveryDays: 7, zoomNextDate: '2026-12-15' } } });
+    expect(db.tables.app_settings.filter((x) => x.key === 'academy_online_season')).toHaveLength(1);
+    expect(stored()).toMatchObject({ zoomLink: 'https://zoom.us/j/999', zoomEveryDays: 7 });
+    expect((await json(await getSeason())).body.season).toEqual(r.body.season);
+    as(TRAINEE, 'trainee');
+    expect((await json(await me())).body.season).toMatchObject({ zoomLink: 'https://zoom.us/j/999', zoomNextDate: '2026-12-15' });
+  });
+
+  it('zoomLink null takes the link down; the season stays', async () => {
+    as(MANAGER, 'manager');
+    const r = await json(await setSeason({ name: 'חורף', zoomLink: null }));
+    expect(r.body.season).toMatchObject({ name: 'חורף', zoomLink: null, zoomNextDate: null, zoomEveryDays: 14 });
+  });
+
+  it('no session 401; non-staff 403 (read and write); view-as 403; flag off 404', async () => {
+    const good = { zoomLink: 'https://zoom.us/j/1', zoomFirstDate: '2026-12-15' };
+    expect((await setSeason(good, { 'content-type': 'application/json' })).status).toBe(401);
+    expect((await getSeason({})).status).toBe(401);
+    for (const who of [TRAINEE, RUNNER]) {
+      as(who, who === TRAINEE ? 'trainee' : 'runner');
+      expect(await json(await setSeason(good))).toMatchObject({ status: 403, body: { code: 'staff_required' } });
+      expect((await getSeason()).status).toBe(403);
+    }
+    as(COACH, 'coach');
+    caller.current = { ...caller.current, viewingAsBy: MANAGER };
+    expect(await json(await setSeason(good))).toMatchObject({ status: 403, body: { code: 'view_as' } });
+    as(COACH, 'coach');
+    flagOn.current = false;
+    expect((await setSeason(good)).status).toBe(404);
+    expect(stored()).toMatchObject({ zoomLink: 'https://zoom.us/j/123456' });
+  });
+
+  it('400 names each bad field; nothing is written', async () => {
+    as(COACH, 'coach');
+    const bad = async (body: unknown) => (await json(await setSeason(body)));
+    expect(await bad({ zoomLink: 'http://zoom.us/j/1', zoomFirstDate: '2026-12-15' })).toMatchObject({ status: 400, body: { fields: ['zoomLink'] } });
+    expect((await bad({ zoomFirstDate: '2026-12-15' })).body.fields).toEqual(['zoomLink']);
+    expect((await bad({ zoomLink: 'https://zoom.us/j/1' })).body.fields).toEqual(['zoomFirstDate']);
+    expect((await bad({ zoomLink: 'https://zoom.us/j/1', zoomFirstDate: '2026-02-31' })).body.fields).toEqual(['zoomFirstDate']);
+    expect((await bad({ zoomLink: 'https://zoom.us/j/1', zoomFirstDate: '2026-12-15', zoomTime: '25:00', zoomEveryDays: 0, name: 'א'.repeat(121) })).body.fields.sort())
+      .toEqual(['name', 'zoomEveryDays', 'zoomTime']);
+    expect((await bad([1])).status).toBe(400);
+    expect((await bad(null)).status).toBe(400);
+    expect(stored()).toMatchObject({ zoomLink: 'https://zoom.us/j/123456' });
   });
 });
