@@ -94,6 +94,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ sent, already, skipped });
   } catch (err: any) {
     console.error('POST /api/academy/read-nudge error:', err);
-    return NextResponse.json({ error: err?.message || 'failed' }, { status: 500 });
+    return NextResponse.json({ error: 'failed' }, { status: 500 });
   }
 }
