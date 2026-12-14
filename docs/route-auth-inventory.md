@@ -319,6 +319,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/athletes/update-group` | POST | resolveVerifiedCaller | verified |
 | `/api/athletes/volume-history` | GET | resolveVerifiedCaller | verified |
 | `/api/athletes` | DELETE,GET,POST,PUT | afterPackMove, notifyPackScheduled, requireSession, requireStaff | verified |
+| `/api/attendance` | GET,POST | resolveVerifiedCaller | verified |
 | `/api/attendance/checkin` | DELETE,GET,POST | resolveVerifiedCaller | verified |
 | `/api/attendance/checkins` | GET | requireStaffCaller | verified |
 | `/api/attendance/lineup` | GET | resolveVerifiedCaller | verified |
