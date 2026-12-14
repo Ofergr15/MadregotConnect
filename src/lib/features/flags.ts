@@ -61,6 +61,12 @@ export const FEATURES = {
    *  (docs/native-contracts/youth-messages.md), club scope, fails closed; off → 404 `feature_off`. The youth closed
    *  world (lib/youth/world.ts, migration 414) is data-based and holds with this off. Owner 13.12: stays OFF. */
   youth_u21: { label: 'U21: אפליקציית הנוער (מעטפת נוער)', defaultEnabled: false },
+  /** S5 14.12 (native Y3 `youth_photos`): photos in the youth world. Off → a youth's POST /api/feed/media is 403
+   *  `youth_photos_off` (nothing stored); on → Y3 (re-encoded, no location, youth world only). Club scope. */
+  youth_photos: { label: 'נוער: תמונות וסטוריז בעולם הנוער', defaultEnabled: false },
+  /** S5 14.12 (native Y4 CoachMgmtFlag): the ניהול › הרשמות לנוער entry in the app. The server queue itself rides
+   *  `youth_u21` (GET /api/youth/registrations); this key only lets the app show the entry. Club scope. */
+  native_mgmt_youth_queue: { label: 'הרשמות לנוער (אפליקציה)', defaultEnabled: false },
   /** b23 GW1: the redesigned signed-out gateway in the native app (Ofer approved v4.1, 24.11). Public: read signed out. */
   gateway_v4: { label: 'מסך כניסה חדש (v4)', defaultEnabled: false },
   /** r17: the native "יש גרסה חדשה" gate — blocking screen below minAppVersion, dismissible banner below softAppVersion

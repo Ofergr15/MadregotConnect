@@ -121,9 +121,12 @@ vi.mock('@/lib/prs/club-records-store', async (orig) => ({
   readClubRecords: async () => h.snapshot,
 }));
 vi.mock('@/lib/push', async (orig) => ({ ...(await orig<object>()), notifyAthlete: async () => undefined }));
+const photos = vi.hoisted(() => ({ on: true }));
 vi.mock('@/lib/features/server', async (orig) => ({
   ...(await orig<object>()),
   isFeatureEnabled: async () => true,
+  // S5: `youth_photos` (club scope) — on for the Y3 tests below, off in its own test.
+  enablementRows: async (f: string) => (f === 'youth_photos' && photos.on ? [{ feature: f, scope_type: 'club', scope_id: '*', enabled: true }] : []),
 }));
 
 
@@ -298,6 +301,20 @@ describe('Y3: a youth photo carries no location', () => {
     expect(upload.last!.contentType).toBe('image/jpeg');
     expect((await send(DANA_U, src)).status).toBe(200);
     expect(Buffer.compare(upload.last!.body, src), 'adult: untouched').toBe(0);
+  });
+
+  it('S5: flag youth_photos off → a youth upload is 403 youth_photos_off and nothing is stored; an adult is unchanged', async () => {
+    photos.on = false;
+    try {
+      upload.last = null;
+      const res = await send(YOUTH_U, await jpegWithGps());
+      expect(res.status).toBe(403);
+      expect((await res.json()).code).toBe('youth_photos_off');
+      expect(upload.last).toBeNull();
+      expect((await send(DANA_U, await jpegWithGps())).status).toBe(200);
+    } finally {
+      photos.on = true;
+    }
   });
 
   it('a youth file the server cannot re-encode is refused (415), never stored with its metadata', async () => {

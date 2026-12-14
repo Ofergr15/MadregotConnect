@@ -855,6 +855,10 @@ like an academy-only trainee — their own `weekly_plans` rows (academy or not) 
 day sessions — on the home (`/api/dashboard/weekly`), `/api/me/plan-history`, `/api/plans/week`, the feed week
 target and the watch (`loadOwnWeek`, `resendOwnDay`). A failed youth read keeps the club week (not youth data).
 Pinned by `src/__tests__/youthOwnWeekY2.test.ts`.
+**Youth photos are a switch** (S5 14.12, a narrowing; flag `youth_photos`, club scope, **default off**): off → a known youth's
+`POST /api/feed/media` is 403 `youth_photos_off` and nothing is stored (a failed youth read does not refuse; it strips, as Y3);
+on → Y3. `native_mgmt_youth_queue` (default off) is the app's entry key for the youth queue; the queue routes still ride
+`youth_u21`. Pinned by `src/__tests__/youthMediaY3.test.ts`.
 
 Recorded exposure change, **2026-12-13** (set 13.12 C10, a new read + write for minors; migration 415 unapplied;
 flag `youth_u21` stays **off**, club scope): **the U21 youth ↔ staff thread**, GET/POST `/api/youth/messages`
