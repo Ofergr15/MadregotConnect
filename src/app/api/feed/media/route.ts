@@ -4,6 +4,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { isYouthCaller } from '@/lib/youth/world';
 import { requireAthlete, authError } from '@/lib/auth-session';
 import { MAX_MEDIA_BYTES, isAllowedMediaType, extensionForMimeType } from '@/lib/feed/media';
+import { internalErrorBody } from '@/lib/api-error';
 import { PHOTO_VARIANT_SIZES, withVariantMarker } from '@/lib/images/variants';
 import { storeVariants } from '@/lib/images/variants-server';
 
