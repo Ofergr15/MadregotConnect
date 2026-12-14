@@ -4,11 +4,16 @@ import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isMissingTable } from '@/lib/supabase/schema-drift';
 import { isFeatureEnabled } from '@/lib/features/server';
 import { parsePainInput } from '@/lib/feedback/pain';
-import { PAIN_SELECT, callerMaySeePain, sendPainAlert, shapePain, type PainRow } from '@/lib/feedback/pain-server';
+import { PAIN_SELECT, callerMaySeePain, runnersCallerSeesAsStaff, sendPainAlert, shapePain, type PainRow } from '@/lib/feedback/pain-server';
+import { fetchAllRows } from '@/lib/supabase/paginate';
+import { internalErrorBody } from '@/lib/api-error';
 import { notifyStaff } from '@/lib/notifications/staff';
 import { availabilityChangeCopy } from '@/lib/notifications/copy';
 
 export const dynamic = 'force-dynamic';
+
+const STAFF_STATUSES = ['open', 'withdrawn'];
+const STAFF_LIST_LIMIT = 200;
 
 // Pain reports — NAMED HEALTH DATA WITH A BODY LOCATION (lib/feedback/pain.ts).
 //
@@ -26,17 +31,39 @@ export async function GET(request: Request) {
   try {
     if (searchParams.get('staff') === '1') {
       if (!caller.isStaff && !caller.isSuperUser) return NextResponse.json({ error: 'Staff access required' }, { status: 403 });
-      const { data, error } = await db.from('pain_reports').select(`${PAIN_SELECT}, athletes!athlete_id(name, avatar_url)`)
-        .in('status', ['open', 'withdrawn']).order('created_at', { ascending: false }).limit(200);
+      // T112: the scope filter runs BEFORE the 200-row cap. It used to read the newest 200
+      // open reports and then drop the ones outside the caller's scope (one or two queries
+      // per report), so a coach whose runners' reports sat below 200 newer out-of-scope
+      // ones saw an empty list. Now: which runners have an open report (ids only, every
+      // page), which of them the caller sees (one batched read), and only their reports
+      // are paged — a constant number of queries, whatever the count.
+      let open: Array<{ id: string; athlete_id: string }>;
+      try {
+        open = await fetchAllRows<{ id: string; athlete_id: string }>((from, to) =>
+          db.from('pain_reports').select('id, athlete_id').in('status', STAFF_STATUSES).order('id').range(from, to));
+      } catch (err) {
+        if (isMissingTable(err)) return NextResponse.json({ items: [], migrationPending: true });
+        throw err;
+      }
+      const runners = [...new Set(open.map((r) => r.athlete_id))];
+      const visible = await runnersCallerSeesAsStaff(db, caller, runners);
+      if (!visible.size) return NextResponse.json({ items: [] });
+      let q = db.from('pain_reports').select(`${PAIN_SELECT}, athletes!athlete_id(name, avatar_url)`).in('status', STAFF_STATUSES);
+      // The shorter list goes on the URL: none for a whole scope (admin), else the runners
+      // in scope or the ones out of it. Either way the filter is in the query, before the cap.
+      const hidden = runners.filter((id) => !visible.has(id));
+      if (hidden.length && hidden.length < visible.size) q = q.not('athlete_id', 'in', `(${hidden.join(',')})`);
+      else if (hidden.length) q = q.in('athlete_id', [...visible]);
+      const { data, error } = await q.order('created_at', { ascending: false }).order('id').limit(STAFF_LIST_LIMIT);
       if (error) {
         if (isMissingTable(error)) return NextResponse.json({ items: [], migrationPending: true });
-        return NextResponse.json({ error: 'Failed to load', details: error.message }, { status: 500 });
+        console.error('[pain-reports] staff list failed', error);
+        return NextResponse.json(internalErrorBody('Failed to load'), { status: 500 });
       }
-      const items = [];
-      for (const r of (data || []) as Array<PainRow & { athletes?: { name?: string; avatar_url?: string } | null }>) {
-        if ((await callerMaySeePain(db, caller, r.athlete_id)) !== 'staff') continue;
-        items.push({ ...shapePain(r), athleteName: r.athletes?.name ?? null, avatarUrl: r.athletes?.avatar_url ?? null });
-      }
+      // A report filed after the id read, by a runner not checked above, stays out (fail closed).
+      const items = ((data || []) as Array<PainRow & { athletes?: { name?: string; avatar_url?: string } | null }>)
+        .filter((r) => visible.has(r.athlete_id))
+        .map((r) => ({ ...shapePain(r), athleteName: r.athletes?.name ?? null, avatarUrl: r.athletes?.avatar_url ?? null }));
       return NextResponse.json({ items });
     }
 
@@ -54,9 +81,9 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'Failed to load', details: error.message }, { status: 500 });
     }
     return NextResponse.json({ enabled: true, items: ((data || []) as PainRow[]).map(shapePain) });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('[pain-reports] GET failed', error);
-    return NextResponse.json({ error: error?.message || 'Failed' }, { status: 500 });
+    return NextResponse.json(internalErrorBody('Failed'), { status: 500 });
   }
 }
 

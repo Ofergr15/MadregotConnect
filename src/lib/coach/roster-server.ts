@@ -22,6 +22,7 @@ import {
 } from '@/lib/utils';
 import { assessWeek, type ActualActivity, type PlannedWorkout, type WorkoutAdherence } from '@/lib/academy/adherence';
 import { extractWorkouts, plannedForWeek } from '@/lib/academy/report';
+import { paceBandTolerancesFor } from '@/lib/pace-band/server';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
 import { withoutTwins } from '@/lib/academy/twins';
 import { isMissingMatchesTable } from '@/lib/plans/match-athlete-activities';
@@ -123,7 +124,7 @@ const ATHLETE_COLS = 'id, name, avatar_url, group_id, is_academy, created_at, st
 
 // Row shapes of the reads below. The Supabase client here is untyped, so these are what
 // the select strings ask for, nothing more.
-interface AthleteRow {
+export interface AthleteRow {
   id: string;
   name: string | null;
   avatar_url: string | null;
@@ -156,7 +157,7 @@ interface MatchRow { athlete_id: string; weekly_plan_id: string; workout_key: st
 interface LapRow { id: string; laps: unknown; executed_workout?: unknown }
 
 /** The athletes, with availability when migration 186 is in; without it, everyone is active. */
-async function readAthletes(db: Db): Promise<{ rows: AthleteRow[]; availability: boolean }> {
+export async function readAthletes(db: Db): Promise<{ rows: AthleteRow[]; availability: boolean }> {
   const withAvail = await db
     .from('athletes')
     .select(`${ATHLETE_COLS}, availability, availability_set_by`)
@@ -178,7 +179,7 @@ export async function readLists(db: Db): Promise<{ lists: AthleteListRow[]; memb
 }
 
 /** Members who log in to the app (not a staff account with no training). */
-function isRosterMember(a: Pick<AthleteRow, 'approved'>): boolean {
+export function isRosterMember(a: Pick<AthleteRow, 'approved'>): boolean {
   if (a.approved === false) return false;
   return true;
 }
@@ -249,6 +250,8 @@ export async function computeRoster(
   const tolerances = settings.tolerances;
   const athletes = athleteRows.filter(isRosterMember).filter((a) => !opts.onlyAthleteId || a.id === opts.onlyAthleteId);
   const ids = athletes.map((a) => a.id);
+  // The pace band per member while `pace_band_setting` is on (lib/pace-band); the club's otherwise.
+  const tolerancesFor = await paceBandTolerancesFor(db, tolerances, ids);
   const groupNames = new Map<string, string>(((groupsRes.data || []) as Array<{ id: string; name: string }>).map((g) => [g.id, g.name]));
 
   const sharedByWeek = new Map<string, PlanRow>();
@@ -346,7 +349,7 @@ export async function computeRoster(
       // A member's sessions before they joined are not theirs to miss.
       const planned = all.filter((p) => !joined || p.date >= joined);
       const end = addDaysToDateStr(week, 6);
-      const adh = assessWeek(planned, acts.filter((x) => x.date >= week && x.date <= end), tolerances,
+      const adh = assessWeek(planned, acts.filter((x) => x.date >= week && x.date <= end), tolerancesFor(a.id),
         plan ? attribution.get(`${a.id}|${plan.id}`) : undefined);
       return { week, planId: plan?.id ?? null, planned, raw: rawByDate, adh };
     });
@@ -373,7 +376,7 @@ export async function computeRoster(
   }
   const blockByActivity = new Map<string, GradedPaceSession>();
   for (const q of qualityNeeds) {
-    blockByActivity.set(q.w.actual!.id, blockPaceOf(q.raw, q.w, lapRows.get(q.w.actual!.id), q.lane, tolerances.paceSec));
+    blockByActivity.set(q.w.actual!.id, blockPaceOf(q.raw, q.w, lapRows.get(q.w.actual!.id), q.lane, tolerancesFor(q.athleteId).paceSec));
   }
 
   // Feedback (pain) per athlete.

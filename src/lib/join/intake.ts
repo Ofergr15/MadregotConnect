@@ -16,6 +16,8 @@ export interface Intake {
   heardFrom: HeardFrom | null;
   heardWho: string | null;
   academyInterest: boolean;
+  /** Can come to the club's practices. Only present when the form asked (Roi 12.12 item 13); false → online academy. */
+  canAttend?: boolean;
 }
 
 export const HEARD_FROM = ['club-member', 'saw-us', 'race', 'instagram', 'facebook', 'other'] as const;
@@ -42,6 +44,7 @@ export function cleanIntake(raw: unknown): Intake | null {
     heardFrom: HEARD_FROM.includes(r.heardFrom as HeardFrom) ? (r.heardFrom as HeardFrom) : null,
     heardWho: text(r.heardWho, 60),
     academyInterest: r.academyInterest === true,
+    ...(typeof r.canAttend === 'boolean' ? { canAttend: r.canAttend } : {}),
   };
 }
 
