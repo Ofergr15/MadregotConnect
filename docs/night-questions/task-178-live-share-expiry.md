@@ -1,0 +1,3 @@
+# Task 178 — Live share expiry
+
+- **Is 2 h after the finish the right cut-off, and should the clock start at the moment the finish time reached us (`race_splits.recorded_at`) rather than the actual line crossing?** Default shipped: 2 h from the earliest of the finish split's `recorded_at` and a GPS-only finish estimate (≥ 42.3 km, from the device's own pace). A finish that staff type in late starts the 2 h late too. Stop-sharing (`sharing_stopped_at`, #154) is honoured as soon as that column is selected by the board; until #154 merges it is a no-op. Read side only: the board stops serving the position; the row itself still goes with the 24 h purge.
