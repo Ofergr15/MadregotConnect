@@ -30,6 +30,7 @@ Each note is backed by tests that run the real route handlers against a fake dat
 | Abuse controls on public routes (u21 register, email-code) | `public-route-abuse.md` | `u21RegisterConcurrency`, `emailCodeMembershipOracle`, `emailCodeVerifyRace` |
 | **iOS app: JSON Schemas for its 20 routes, breaking-change gate** | `ios-routes.json` (baseline: `ios-routes.baseline.json`) | `iosRouteContracts` + `expectIosContract()` in the per-route tests above |
 | Staff write permissions by role | `staff-write-authz.md` | `staffWriteAuthz` |
+| iOS app: every route it calls, with its source, has a contract or a stated reason (task 233) | `ios-called-routes.json` (+ `ios-called-routes.d/*.json`) | `iosCalledRoutes`, `iosRouteContractsWrites` |
 | Club week: pace groups 1–3 only; admin cleanup (dry run) | `club-week-pace-groups.md` | `clubWeekPaceGroups` |
 
 ## Not built on the server (no contract possible yet)

@@ -6,6 +6,15 @@ import { israelToday } from '@/lib/utils';
 
 export const dynamic = 'force-dynamic';
 
+/** How far back ?window=all reaches for ended challenges. */
+const PAST_DAYS = 90;
+
+function addDaysIso(day: string, n: number): string {
+  const d = new Date(`${day}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
 // GET /api/challenges?athleteId=…
 // Roadmap #13, Phase 4 — currently-active challenges (today within their
 // start/end window) with this athlete's live progress against each. The
@@ -36,13 +45,18 @@ export async function GET(request: Request) {
     // The club's day, not UTC's: between 00:00 and 02:00/03:00 Israel the UTC date is
     // still yesterday, which hid a challenge starting today and showed one that ended.
     const today = israelToday();
-    const { data: rows, error } = await supabase
+    // ?window=all (native challenges hub): also upcoming challenges and those that ended in the
+    // last PAST_DAYS days, for its פעילים / בקרוב / הסתיימו lists. Default = running today only,
+    // which the PWA grid and native_runner_challenges rely on.
+    const all = searchParams.get('window') === 'all';
+    let q = supabase
       .from('challenges')
       .select('id, badge_id, name_he, name_en, description_he, description_en, metric, target_value, scope, start_date, end_date')
-      .eq('active', true)
-      .lte('start_date', today)
-      .gte('end_date', today)
-      .order('end_date', { ascending: true });
+      .eq('active', true);
+    q = all
+      ? q.gte('end_date', addDaysIso(today, -PAST_DAYS))
+      : q.lte('start_date', today).gte('end_date', today);
+    const { data: rows, error } = await q.order('end_date', { ascending: true });
     if (error) {
       // migration 062 may not be applied yet in this environment — degrade to
       // "no challenges" instead of 500ing the whole route. PostgREST reports
@@ -79,7 +93,8 @@ export async function GET(request: Request) {
       catalog.map(async (c) => {
         const badge = badgeById.get(c.badge_id);
         const completedAt = awardByBadgeId.get(c.badge_id) || null;
-        const current = completedAt ? c.target_value : await computeChallengeProgress(supabase, athleteId, c);
+        // Not started yet: no progress to compute.
+        const current = completedAt ? c.target_value : c.start_date > today ? 0 : await computeChallengeProgress(supabase, athleteId, c);
         return {
           id: c.id,
           nameHe: c.name_he,

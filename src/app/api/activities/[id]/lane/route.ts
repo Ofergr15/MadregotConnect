@@ -68,6 +68,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     return reply({ lane });
   } catch (error: any) {
     console.error('Activity lane override error:', error);
-    return reply({ error: error?.message || 'Failed to save the pack' }, 500);
+    return reply({ error: 'Failed to save the pack' }, 500);
   }
 }

@@ -1,3 +1,4 @@
+import { monitorCron } from '@/lib/sentry/cron';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { sweepWellness } from '@/lib/wellness/sweep';
@@ -60,5 +61,5 @@ async function run(request: Request) {
   }
 }
 
-export const GET = run;
-export const POST = run;
+export const GET = monitorCron('/api/cron/wellness', run);
+export const POST = monitorCron('/api/cron/wellness', run);
