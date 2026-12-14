@@ -31,10 +31,13 @@ export interface GroupChatThreadProps {
 
   /** Before the text box (the photo button). */
   composerExtra?: ReactNode;
+  /** Every time the thread changes (photo messages need their links signed). */
+  onLines?: (lines: ThreadLine[]) => void;
 }
 
 export function GroupChatThread(props: GroupChatThreadProps) {
   const { tokenData, groupId, channelId, viewerId, renderExtra, composerExtra } = props;
+  const { onLines } = props;
   const t = useTranslations('groupChat');
   const client = useConnectedStreamClient(tokenData);
   const [lines, setLines] = useState<ThreadLine[] | null>(null);
@@ -73,6 +76,7 @@ export function GroupChatThread(props: GroupChatThreadProps) {
   }, [client, channelId, sync]);
 
   useEffect(() => { end.current?.scrollIntoView?.({ block: 'end' }); }, [lines?.length]);
+  useEffect(() => { if (lines) onLines?.(lines); }, [lines, onLines]);
 
   const send = async () => {
     const body = text.trim();

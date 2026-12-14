@@ -24,7 +24,7 @@ async function me(request: Request) {
   if (!caller.athleteId) return { res: NextResponse.json({ error: 'member account required', code: 'forbidden' }, { status: 403 }) } as const;
   return { res: null, caller, athleteId: caller.athleteId } as const;
 }
-const pending = () => NextResponse.json({ error: 'check-in table missing — migration 352 not applied', code: 'migration_pending' }, { status: 503 });
+const pending = () => NextResponse.json({ error: 'check-in table missing — migration 352 not applied', code: 'unavailable' }, { status: 503 });
 
 export async function GET(request: Request) {
   const m = await me(request);
@@ -43,7 +43,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const m = await me(request);
   if (m.res) return m.res;
-  if (m.caller.viewingAsBy) return NextResponse.json({ error: 'read-only while viewing as', code: 'view_as_read_only' }, { status: 403 });
+  if (m.caller.viewingAsBy) return NextResponse.json({ error: 'read-only while viewing as', code: 'forbidden' }, { status: 403 });
   const db = createServerClient();
   const date = israelToday();
   const { data: athlete } = await db.from('athletes').select('group_id, status').eq('id', m.athleteId).maybeSingle();
@@ -64,7 +64,7 @@ export async function POST(request: Request) {
 export async function DELETE(request: Request) {
   const m = await me(request);
   if (m.res) return m.res;
-  if (m.caller.viewingAsBy) return NextResponse.json({ error: 'read-only while viewing as', code: 'view_as_read_only' }, { status: 403 });
+  if (m.caller.viewingAsBy) return NextResponse.json({ error: 'read-only while viewing as', code: 'forbidden' }, { status: 403 });
   const date = israelToday();
   const { error } = await createServerClient().from('practice_checkins').delete()
     .eq('athlete_id', m.athleteId).eq('session_date', date);

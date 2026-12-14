@@ -1,0 +1,68 @@
+import type { createServerClient } from '@/lib/supabase/server';
+import { revalidateWeeklyPlans } from '@/lib/plans/cache';
+import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
+import { COACH_ID } from '@/lib/constants';
+import { recordLegacyPlanWrite } from '@/lib/plan-builder/server';
+import { saveWorkoutsToLibrary } from '@/lib/workouts/library';
+
+type Db = ReturnType<typeof createServerClient>;
+
+export interface SaveWeekInput {
+  weekStart: string;
+  parsed: unknown;
+  status: string;
+  /** A trainee's personal week; omit / null for the club's week. */
+  athleteId?: string | null;
+  /** undefined = keep the row's own (an update); null / text = write it. */
+  originalInput?: string | null;
+  by: string | null;
+  /** recordLegacyPlanWrite's kind ('pwa', 'week_suggestion', …). */
+  kind: string;
+}
+
+/**
+ * The coach's save of one `weekly_plans` row — extracted from POST /api/plans so every door that
+ * writes a week the way a coach save does takes the same steps, in the same order:
+ *   1. normalize (matcher hints: workoutKey / expectedDistanceM / partIndex),
+ *   2. check-then-update the week's row, else insert (no DB uniqueness on the week — see the route),
+ *   3. revalidate the 300s plan cache,
+ *   4. record a plan-builder version for a sent status (Option C),
+ *   5. every workout into the workout library (T122, flag workout_library; best effort).
+ * Returns the row and whether it already existed; on a write error nothing after step 2 runs.
+ */
+export async function saveWeekPlanRow(supabase: Db, input: SaveWeekInput): Promise<{ data: Record<string, unknown> | null; error: unknown; existed: boolean }> {
+  const insertRow: Record<string, unknown> = {
+    coach_id: COACH_ID,
+    week_start_date: input.weekStart,
+    parsed_workouts: normalizeParsedWorkouts(input.parsed as never),
+    status: input.status,
+  };
+  // undefined = leave the row's original_input as it is (the approve of a suggestion into a week the
+  // coach already started); POST /api/plans always passes one.
+  if (input.originalInput !== undefined) insertRow.original_input = input.originalInput || null;
+  // Only include athlete_id when targeting an individual athlete, so group-plan
+  // saves keep working on DBs where the column hasn't been migrated yet.
+  if (input.athleteId) insertRow.athlete_id = input.athleteId;
+
+  let existingQuery = supabase
+    .from('weekly_plans')
+    .select('id')
+    .eq('coach_id', COACH_ID)
+    .eq('week_start_date', input.weekStart);
+  existingQuery = input.athleteId ? existingQuery.eq('athlete_id', input.athleteId) : existingQuery.is('athlete_id', null);
+  const { data: existing, error: existingError } = await existingQuery.maybeSingle();
+
+  const { data, error } = !existingError && existing
+    ? await supabase.from('weekly_plans').update(insertRow).eq('id', (existing as { id: string }).id).select().single()
+    : await supabase.from('weekly_plans').insert(insertRow).select().single();
+  if (error) return { data: null, error, existed: !!existing };
+
+  revalidateWeeklyPlans();
+  const planId = String((data as { id?: string } | null)?.id);
+  await recordLegacyPlanWrite(supabase, {
+    weekStart: String(input.weekStart), athleteId: input.athleteId ? String(input.athleteId) : null,
+    parsed: insertRow.parsed_workouts, status: input.status, planId, by: input.by, kind: input.kind,
+  });
+  await saveWorkoutsToLibrary(supabase, { planId: (data as { id?: string } | null)?.id, parsed: insertRow.parsed_workouts });
+  return { data: data as Record<string, unknown>, error: null, existed: !!existing };
+}
