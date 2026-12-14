@@ -855,6 +855,10 @@ like an academy-only trainee — their own `weekly_plans` rows (academy or not) 
 day sessions — on the home (`/api/dashboard/weekly`), `/api/me/plan-history`, `/api/plans/week`, the feed week
 target and the watch (`loadOwnWeek`, `resendOwnDay`). A failed youth read keeps the club week (not youth data).
 Pinned by `src/__tests__/youthOwnWeekY2.test.ts`.
+**No AI for youth** (owner rule 14.12, a narrowing; flag `youth_no_ai`, club scope, **default off**; a failed flag read counts as on): `POST /api/run-chat/[chatId]/ai` refuses a model turn (403
+`youth_no_ai`) when the chat's runner is a youth or the caller is a youth — staff included — before the turn is
+claimed, Stream is read or the model is called; a failed youth read refuses too (`aiWithheld`, `lib/youth/no-ai.ts`; switch `youthGuardOn`, `lib/youth/flag-guard.ts`).
+Pinned by `src/__tests__/youthNoAiRunChat.test.ts`.
 
 Recorded exposure change, **2026-12-13** (set 13.12 C10, a new read + write for minors; migration 415 unapplied;
 flag `youth_u21` stays **off**, club scope): **the U21 youth ↔ staff thread**, GET/POST `/api/youth/messages`
@@ -886,6 +890,17 @@ before health, `healthCleared` does not override it) unless that sign-off is com
 (`lib/youth/coach-role.ts`: a staff account that leads a youth group in `pack_leaders` — no new role value, no
 migration) or an admin; another coach is 403. Only an admin changes a youth group's leaders (403 `admin_only`) and only
 a staff account can lead one (400 `youth_group_staff_only`).
+
+Recorded change, **2026-12-11** (T94b, draft — `native_week_summary`, default off): the native
+weekly summary. `GET /api/week-summary` returns the CALLER's own runs, km, run time, Garmin run
+calories, average sleep and resting HR for one week of their chosen range — self only, no
+athleteId parameter even for staff, `Cache-Control: private, no-store` (sleep/HR are health
+data). The range (Sun–Sat or Mon–Sun) is the feature's own and lives only in
+`lib/week-summary`; it does **not** move the activity-week rule above. Settings: the runner's in
+`notification_prefs.weekSummary`, the club default in `app_settings.week_summary_default`
+(staff, `/api/admin/week-summary-default`); the runner wins field by field. The push
+(`cron/tick` → `lib/week-summary/sender.ts`) goes on the range's last day at the runner's time
+and is a dry run until `app_settings.week_summary_push = 'on'`. No migration.
 
 ## The AI parser — the accuracy-critical path
 

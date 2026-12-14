@@ -157,6 +157,7 @@ export const DEV_API_ALLOWLIST: ReadonlyArray<readonly [string, string]> = [
   ['GET', '/api/feed/likes'],
   ['GET', '/api/feed/pinned'],
   ['GET', '/api/feed/session-photos'],
+  ['GET', '/api/feed/top'],
   ['GET', '/api/feedback-prompts'],
   ['GET', '/api/me/data-sources'],
   ['GET', '/api/me/data-sources/disconnect'],
