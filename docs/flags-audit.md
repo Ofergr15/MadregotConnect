@@ -85,7 +85,7 @@ Order is cheapest-and-safest first. Each step is its own small PR; none needs a 
 
 Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests excluded), plus a read-only `git grep` of `native-ios @ 8bc60bf5 (2026-11-18)`.
 
-**303 enablement keys**: 51 server-gated, 7 read only by web UI, 1 read only on the native branch, **244 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
+**304 enablement keys**: 52 server-gated, 7 read only by web UI, 1 read only on the native branch, **244 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
 
 | key | label | default | public | server gate | web UI | other mentions | iOS (native-ios) | status |
 |---|---|---|---|---|---|---|---|---|
@@ -131,6 +131,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `native_mgmt_plan_history` | היסטוריית תוכניות (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
 | `new_record_sheet` | מסך שיא חדש (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `wellness_strip` | פס בריאות (אפליקציה) | off |  | — | — | — | — | catalog-only |
+| `your_week_push` | התראת "השבוע שלך" ביום ראשון (ניסוי) | off |  | `app/api/cron/your-week/route.ts` | — | — | — | server-gated |
 | `shoe_retire_alert` | התראת החלפת נעל (ברירת מחדל 700 ק״מ) | off |  | `lib/shoes/mileage.ts`, `lib/shoes.ts` | — | — | — | server-gated |
 | `web_week_today_first` | היום והקצב של הדבוקה בראש העמוד (אתר) | off |  | — | `app/(app)/dashboard/page.tsx` | — | — | web-read |
 | `web_feed_quiet` | פיד שקט באתר (כרטיס בשורה אחת) | off |  | — | `components/FeedCard.tsx` | — | — | web-read |
