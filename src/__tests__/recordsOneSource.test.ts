@@ -173,10 +173,15 @@ describe('wiring — every record reader goes through recordBests', () => {
     'src/app/api/athletes/prs/route.ts',
     'src/app/api/athletes/[id]/stats/route.ts',
     'src/lib/prs/club-records.ts',
-    'src/app/api/activities/analysis/route.ts',
   ])('%s', (p) => {
     const s = src(p);
     expect(s).toMatch(/recordBests\(/);
     expect(s).not.toMatch(/applyPrOverrides\(\s*computeDistanceBests/);
+  });
+  // S5: the run page reads the stored club table, which club-records.ts computes through recordBests.
+  it('src/app/api/activities/analysis/route.ts reads the club records snapshot, never its own walk', () => {
+    const s = src('src/app/api/activities/analysis/route.ts');
+    expect(s).toMatch(/readClubRecords\(/);
+    expect(s).not.toMatch(/computeDistanceBests|recordBests\(/);
   });
 });

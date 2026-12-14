@@ -22,7 +22,7 @@ type Viewer = { athleteId?: string | null; isStaff?: boolean };
  * allow list already excludes them. Fails open with `pendingAthleteIds` (read error → none).
  *
  * And the U21 youth closed world (migration 414, lib/youth/world.ts): an adult never sees a
- * youth athlete, a youth caller sees only youth + staff. Data-based (flags off too); with no
+ * youth athlete, a youth caller sees only self + staff (F4). Data-based (flags off too); with no
  * youth rows the extra read is empty and nothing changes. Fails closed for youth.
  */
 export async function callerVisibility(db: SupabaseClient, viewer: Viewer, testIds?: Set<string>): Promise<CallerVisibility> {

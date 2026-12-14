@@ -68,3 +68,16 @@ Already on main and needed by the board: `320_race_live_start_at.sql` (gun time,
 | # | File | From PR | Adds | Notes |
 |---|------|---------|------|-------|
 | 414 | `supabase/migrations/414_youth_closed_world.sql` | U21 closed world | `athletes.is_youth` (+ partial index), `athletes.birth_date` (already on prod: no-op), CHECK `u21` role ⇒ `is_youth`, `youth_health` (staff-only health card), `youth_guardian_consent` (consent history), `u21` rows in `role_tab_permissions` + `role_mobile_tab_permissions` | **Run after merge; not applied.** Before it: the gate sees no `is_youth` column, so there are no youth and nothing is filtered. Service role only for the two new tables (RLS on, anon/authenticated revoked). Verify: `SELECT column_name FROM information_schema.columns WHERE table_name = 'athletes' AND column_name IN ('is_youth','birth_date');` and `SELECT to_regclass('public.youth_health'), to_regclass('public.youth_guardian_consent');` and `SELECT count(*) FROM role_tab_permissions WHERE role = 'u21';` (20). |
+| 415 | `supabase/migrations/415_youth_messages.sql` | U21 youth messages | `youth_messages` (one youth ↔ the club's staff, text only, append-only), `u21` / `messages` row in `role_mobile_tab_permissions` + `role_tab_permissions` (u21 only) | **Run after merge, after 414; not applied.** Before it: GET/POST /api/youth/messages answer 503 `unavailable` (flag `youth_u21` off → 404 first). Service role only (RLS on, anon/authenticated revoked). Verify: `SELECT to_regclass('public.youth_messages');` and `SELECT role, tab, enabled FROM role_mobile_tab_permissions WHERE tab = 'messages';` (one row, `u21` / true) and the same on `role_tab_permissions`. |
+
+## Owner 13.12 F3 — notifications read sync (flag `notif_read_sync`, default off)
+
+| # | File | From PR | Adds | Notes |
+|---|------|---------|------|-------|
+| 417 | `supabase/migrations/417_notification_read_state.sql` | notif-read-sync | `notification_read_state` (athlete × inbox `you`/`club` → `last_seen_at`, `last_seen_id`) | **Not applied; run after merge.** 415 / 416 belong to other lanes. Before it: `GET /api/notifications/read-state` answers every inbox as never marked, `POST /api/notifications/mark-all-read` 503 `unavailable`, the inbox as before. Service role only (RLS on, anon/authenticated revoked). Verify: `SELECT to_regclass('public.notification_read_state');` |
+
+## F1 13.12 — pace band as a setting (flag `pace_band_setting`, default off)
+
+| # | File | From PR | Adds | Notes |
+|---|------|---------|------|-------|
+| 416 | `supabase/migrations/416_pace_band_settings.sql` | pace band setting | `pace_band_settings` (scope club / pack / trainee, `scope_key`, `sec_per_km` 0..30) | **Run after merge; not applied.** Before it: with the flag on every runner resolves to the default ±2, `GET /api/pace-band` answers `available: false`, the PUTs 503 `unavailable`; with the flag off nothing reads it. Service role only (RLS on, no policies). Verify: `SELECT to_regclass('public.pace_band_settings');` |

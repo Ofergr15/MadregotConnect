@@ -1046,7 +1046,7 @@ export async function notifyTeammatesOfActivity(activity: {
   // Runs of runners I picked (prefs.ts teammateRunAllowed): a follower who chose "only the runners I
   // picked" and didn't pick this one gets neither the push nor the history row. `off` and the
   // inherited `teammates` mute are left to the category filter below, as before (row kept, no buzz).
-  // U21 youth (migration 414): a youth's run reaches only youth followers + staff, and the other way.
+  // U21 youth (migration 414, F4): a youth's run reaches only staff followers, and an adult's reaches no youth.
   const followerIds = await sameWorldRecipients(supabase, activity.athleteId, await followersWhoPickedOrAll(supabase, allFollowerIds, activity.athleteId));
   if (followerIds.length === 0) return 0;
 
@@ -1329,7 +1329,7 @@ export async function suppressedForTestActor(actorAthleteId: string | null | und
 export async function suppressedForActor(actorAthleteId: string | null | undefined, recipientId: string): Promise<boolean> {
   if (!actorAthleteId || actorAthleteId === recipientId) return false;
   if (await suppressedForTestActor(actorAthleteId, recipientId)) return true;
-  // U21 youth closed world (migration 414): nothing crosses between an adult and a youth athlete
+  // U21 youth closed world (migration 414, F4): nothing passes between two athletes when either is youth
   // unless one side is staff. Fails closed.
   if ((await sameWorldRecipients(createServerClient(), actorAthleteId, [recipientId])).length === 0) return true;
   return pendingActorCached(actorAthleteId);
