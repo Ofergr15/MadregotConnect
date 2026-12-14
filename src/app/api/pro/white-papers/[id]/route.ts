@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic';
 //
 // Staff, or the academy manager for an academy item (the same line as the upload). Removes the row and
 // then its file (best effort: a file left behind is unreachable without a row to sign it). Only a
-// white_paper row: any other content item is the same 404 as a missing one. Flag `pro_white_papers`
+// white_paper row: every other content item is the same 404 as a missing one. Flag `pro_white_papers`
 // (off → 404); before migration 421 → 503 `unavailable`. Contract docs/native-contracts/pro-white-papers.md.
 
 type Ctx = { params: Promise<{ id: string }> };

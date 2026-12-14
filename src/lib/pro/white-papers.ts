@@ -84,7 +84,7 @@ export function parseMeta(fields: { title?: unknown; body?: unknown; audience?: 
   return { ok: true, meta: { title, body, audience: audience as WhitePaperAudience } };
 }
 
-/** Staff: any audience. The academy manager who isn't staff: the academy only. */
+/** Staff: every audience. The academy manager who isn't staff: the academy only. */
 export function mayPublish(who: { isStaff: boolean; isManager: boolean }, audience: WhitePaperAudience): boolean {
   if (who.isStaff) return true;
   return who.isManager && audience === 'academy';

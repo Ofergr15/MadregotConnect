@@ -17,7 +17,7 @@ export const dynamic = 'force-dynamic';
 //
 // Owner item 21: summaries (PDF) and posters (image) in the "מקצועי" tab. Contract
 // docs/native-contracts/pro-white-papers.md. Flag `pro_white_papers` (per caller, default off → 404).
-//  - GET: any verified member. The club audience; the academy audience too for an academy member, staff or
+//  - GET: every verified member. The club audience; the academy audience too for an academy member, staff or
 //    the academy manager. Files come as signed links to the private `content-files` bucket (10 minutes).
 //    PDF items only with `pro_white_papers_pdf` (default off). `section.position` = app_settings
 //    `pro_white_papers_position` ('first' | 'last', default 'last'): where the app draws the section.
