@@ -11,8 +11,10 @@ import { isCalendarDate } from '@/lib/calendar-date';
 export const dynamic = 'force-dynamic';
 
 
-async function respond(db: ReturnType<typeof createServerClient>, packId: string, date: string, groupIndex: number) {
-  const [members, session] = await Promise.all([packMembers(db, packId), packSession(db, date, groupIndex)]);
+type Viewer = { athleteId?: string | null; isStaff?: boolean };
+
+async function respond(db: ReturnType<typeof createServerClient>, packId: string, date: string, groupIndex: number, viewer: Viewer) {
+  const [members, session] = await Promise.all([packMembers(db, packId, viewer), packSession(db, date, groupIndex)]);
   const rows = await attendanceRows(db, packId, date, members, session);
   return {
     session: session ? { date: session.date, title: session.title, place: session.place } : null,
@@ -28,14 +30,14 @@ async function respond(db: ReturnType<typeof createServerClient>, packId: string
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
-    const { denied } = await requirePackLeader(request, id);
+    const { denied, caller } = await requirePackLeader(request, id);
     if (denied) return denied;
     const date = new URL(request.url).searchParams.get('date') || israelToday();
     if (!isCalendarDate(date)) return NextResponse.json({ error: 'date must be YYYY-MM-DD' }, { status: 400 });
     const db = createServerClient();
     const pack = await loadPack(db, id);
     if (!pack) return NextResponse.json({ error: 'not found' }, { status: 404 });
-    return NextResponse.json(forLeader(await respond(db, id, date, pack.groupIndex)));
+    return NextResponse.json(forLeader(await respond(db, id, date, pack.groupIndex, { athleteId: caller.athleteId, isStaff: caller.isStaff || caller.isSuperUser })));
   } catch (err: any) {
     console.error('GET /api/packs/[id]/attendance error:', err);
     return NextResponse.json(internalErrorBody('failed'), { status: 500 });
@@ -63,7 +65,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const db = createServerClient();
     const pack = await loadPack(db, id);
     if (!pack) return NextResponse.json({ error: 'not found' }, { status: 404 });
-    const members = await packMembers(db, id);
+    // Y6: a leader can mark only the members they can see (no U21 youth).
+    const members = await packMembers(db, id, { athleteId: caller.athleteId, isStaff: caller.isStaff || caller.isSuperUser });
     const marks = parseMarks(body?.marks, new Set(members.map((m) => m.athleteId)));
     if (!marks) return NextResponse.json({ error: 'marks must be [{ athleteId (a pack member), status }]' }, { status: 400 });
     if (marks.length) {
@@ -77,7 +80,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       );
       if (error) return NextResponse.json({ error: 'Internal error' }, { status: 500 });
     }
-    return NextResponse.json(forLeader(await respond(db, id, date, pack.groupIndex)));
+    return NextResponse.json(forLeader(await respond(db, id, date, pack.groupIndex, { athleteId: caller.athleteId, isStaff: caller.isStaff || caller.isSuperUser })));
   } catch (err: any) {
     console.error('POST /api/packs/[id]/attendance error:', err);
     return NextResponse.json(internalErrorBody('failed'), { status: 500 });

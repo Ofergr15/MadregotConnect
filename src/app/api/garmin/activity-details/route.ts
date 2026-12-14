@@ -1,3 +1,4 @@
+import { gpsWithheld, youthAthleteIds } from '@/lib/youth/world';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
@@ -240,16 +241,19 @@ export async function GET(request: Request) {
       }
     }
 
+    // Y5: no map, start/end point or place of a U21 youth's run in the answer, to anyone (staff
+    // included; the read paths strip what the sync stores the same way). Fails closed.
+    const noGps = gpsWithheld(await youthAthleteIds(supabase), caller, athleteId);
     return NextResponse.json({
-      gpsPoints,
+      gpsPoints: noGps ? [] : gpsPoints,
       splits,
       detailsError,
       summary: {
-        startLatitude: activity?.startLatitude,
-        startLongitude: activity?.startLongitude,
-        endLatitude: activity?.endLatitude,
-        endLongitude: activity?.endLongitude,
-        locationName: activity?.locationName,
+        startLatitude: noGps ? null : activity?.startLatitude,
+        startLongitude: noGps ? null : activity?.startLongitude,
+        endLatitude: noGps ? null : activity?.endLatitude,
+        endLongitude: noGps ? null : activity?.endLongitude,
+        locationName: noGps ? null : activity?.locationName,
         movingDuration: summ.movingDuration || activity?.movingDuration,
         calories: summ.calories || activity?.calories,
         averageHR: summ.averageHR || activity?.averageHR,
