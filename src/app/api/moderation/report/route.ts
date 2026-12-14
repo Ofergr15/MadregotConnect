@@ -46,10 +46,10 @@ export async function POST(request: Request) {
   try {
     const { denied, caller } = await resolveVerifiedCaller(request);
     if (denied) return denied;
-    if (!caller.athleteId) return NextResponse.json({ error: 'no athlete' }, { status: 403 });
+    if (!caller.athleteId) return NextResponse.json({ error: 'no athlete', code: 'forbidden' }, { status: 403 });
     const body = await request.json().catch(() => null);
     const v = validateReport(body);
-    if (!v.ok) return NextResponse.json({ error: v.error }, { status: 400 });
+    if (!v.ok) return NextResponse.json({ error: v.error, code: 'bad_request' }, { status: 400 });
     const input = v.value;
     const db = createServerClient();
 
@@ -58,16 +58,16 @@ export async function POST(request: Request) {
       .eq('reporter_athlete_id', caller.athleteId).eq('target_type', input.targetType).eq('target_id', input.targetId)
       .limit(1);
     if (moderationUnmigrated(mine.error)) return unmigratedResponse();
-    if (mine.error) return NextResponse.json({ error: 'Failed to save report' }, { status: 500 });
+    if (mine.error) return NextResponse.json({ error: 'Failed to save report', code: 'internal' }, { status: 500 });
     if (mine.data?.length) return NextResponse.json({ id: (mine.data[0] as { id: string }).id }, { status: 201 });
 
     // 2. Per-reporter cap, so a loop can't fan pushes out to every staff phone.
     const since = new Date(Date.now() - 3600_000).toISOString();
     const recent = await db.from('content_reports').select('id')
       .eq('reporter_athlete_id', caller.athleteId).gte('created_at', since).limit(REPORTS_PER_HOUR);
-    if (recent.error) return NextResponse.json({ error: 'Failed to save report' }, { status: 500 });
+    if (recent.error) return NextResponse.json({ error: 'Failed to save report', code: 'internal' }, { status: 500 });
     if ((recent.data?.length ?? 0) >= REPORTS_PER_HOUR) {
-      return NextResponse.json({ error: 'too many reports' }, { status: 429, headers: { 'Retry-After': '3600' } });
+      return NextResponse.json({ error: 'too many reports', code: 'rate_limited' }, { status: 429, headers: { 'Retry-After': '3600' } });
     }
 
     // 3. Is this target already open with staff? Then the new report is recorded but not pushed.
@@ -106,13 +106,13 @@ export async function POST(request: Request) {
     const { error, created } = ins;
     let data = ins.data;
     if (moderationUnmigrated(error)) return unmigratedResponse();
-    if (error) return NextResponse.json({ error: 'Failed to save report' }, { status: 500 });
+    if (error) return NextResponse.json({ error: 'Failed to save report', code: 'internal' }, { status: 500 });
     if (!created || !data) {
       const twin = await db.from('content_reports').select('id')
         .eq('reporter_athlete_id', caller.athleteId).eq('target_type', input.targetType).eq('target_id', input.targetId)
         .limit(1);
       data = (twin.data?.[0] as { id: string } | undefined) ?? null;
-      if (!data) return NextResponse.json({ error: 'Failed to save report' }, { status: 500 });
+      if (!data) return NextResponse.json({ error: 'Failed to save report', code: 'internal' }, { status: 500 });
       return NextResponse.json({ id: data.id }, { status: 201 });
     }
 
@@ -150,7 +150,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ id }, { status: 201 });
   } catch (err: unknown) {
     console.error('[moderation/report] failed:', err);
-    return NextResponse.json({ error: 'Failed' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed', code: 'internal' }, { status: 500 });
   }
 }
 
@@ -160,14 +160,14 @@ export async function GET(request: Request) {
   const { denied } = await requireStaffCaller(request);
   if (denied) return denied;
   const status = new URL(request.url).searchParams.get('status') || 'open';
-  if (!['open', 'actioned', 'dismissed'].includes(status)) return NextResponse.json({ error: 'invalid status' }, { status: 400 });
+  if (!['open', 'actioned', 'dismissed'].includes(status)) return NextResponse.json({ error: 'invalid status', code: 'bad_request' }, { status: 400 });
   const db = createServerClient();
   const list = (cols: string) => db.from('content_reports').select(cols).eq('status', status)
     .order('created_at', { ascending: false }).limit(200);
   let { data, error } = await list(`${LIST_COLUMNS}, author_verified`);
   if (error && isMissingColumn(error, 'author_verified')) ({ data, error } = await list(LIST_COLUMNS));   // pre-220
   if (moderationUnmigrated(error)) return unmigratedResponse();
-  if (error) return NextResponse.json({ error: 'Internal error' }, { status: 500 });
+  if (error) return NextResponse.json({ error: 'Internal error', code: 'internal' }, { status: 500 });
   return NextResponse.json({ reports: data || [] });
 }
 
@@ -175,8 +175,8 @@ export async function PATCH(request: Request) {
   const { denied, caller } = await requireStaffCaller(request);
   if (denied) return denied;
   const body = await request.json().catch(() => ({}));
-  if (typeof body?.id !== 'string' || !UUID_RE.test(body.id)) return NextResponse.json({ error: 'invalid id' }, { status: 400 });
-  if (!['actioned', 'dismissed'].includes(body?.status)) return NextResponse.json({ error: 'invalid status' }, { status: 400 });
+  if (typeof body?.id !== 'string' || !UUID_RE.test(body.id)) return NextResponse.json({ error: 'invalid id', code: 'bad_request' }, { status: 400 });
+  if (!['actioned', 'dismissed'].includes(body?.status)) return NextResponse.json({ error: 'invalid status', code: 'bad_request' }, { status: 400 });
   const db = createServerClient();
   const { data, error } = await db
     .from('content_reports')
@@ -184,7 +184,7 @@ export async function PATCH(request: Request) {
     .eq('id', body.id)
     .select('id');
   if (moderationUnmigrated(error)) return unmigratedResponse();
-  if (error) return NextResponse.json({ error: 'Internal error' }, { status: 500 });
-  if (!data || data.length === 0) return NextResponse.json({ error: 'not found' }, { status: 404 });
+  if (error) return NextResponse.json({ error: 'Internal error', code: 'internal' }, { status: 500 });
+  if (!data || data.length === 0) return NextResponse.json({ error: 'not found', code: 'not_found' }, { status: 404 });
   return NextResponse.json({ ok: true });
 }
