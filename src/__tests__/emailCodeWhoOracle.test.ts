@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { expectIosContract } from './helpers/ios-contract';
 
 /**
  * POST /api/auth/email-code, action 'who'. Only a join link may ask whose it is:
@@ -62,6 +63,12 @@ describe("POST /api/auth/email-code action 'who'", () => {
     const body = await res.json();
     expect(body.firstName).toBe('Synthetic');
     expect(body.maskedEmail).toBe('m•••@example.com');
+  });
+
+  it("action 'send' for a stranger answers the iOS send contract { ok: true }", async () => {
+    const res = await post({ action: 'send', email: 'nobody@example.com' });
+    expect(res.status).toBe(200);
+    expectIosContract('auth.email-code.send', await res.json());
   });
 
   it('an email alongside no token cannot borrow the token path', async () => {

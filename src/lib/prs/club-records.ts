@@ -1,7 +1,8 @@
 import { filterQualifyingRuns, PR_BUCKETS, type RunActivityRow } from './pr-buckets';
 import type { PrExclusions } from './exclusions-store';
-import type { PrOverride } from './overrides';
 import { recordBests } from './record-bests';
+import { isPlausibleRecord } from './plausible-time';
+import { prBucket, type PrOverride } from './overrides';
 
 /**
  * The club's records, one ranked table per distance.
@@ -150,4 +151,16 @@ export function profileClubRanks(
 ): Record<string, { rank: number; of: number }> {
   if (!isOwnProfile || !buckets) return {};
   return clubRankFor(buckets, athleteId);
+}
+
+/**
+ * d0112 item 4: the club table's buckets with every stated (manual) time that fails the one
+ * plausibility rule left out (lib/prs/plausible-time.ts). Synced rows pass untouched. For a
+ * stored snapshot computed before the rule; a fresh compute already went through recordBests.
+ */
+export function plausibleBuckets<B extends { key: string; entries: Array<{ seconds: number; source?: 'auto' | 'manual' }> }>(buckets: B[]): B[] {
+  return buckets.map((b) => {
+    const meters = prBucket(b.key)?.meters;
+    return { ...b, entries: b.entries.filter((e) => isPlausibleRecord(e, meters)) };
+  });
 }
