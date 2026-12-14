@@ -7284,7 +7284,11 @@
     "errLiveTrack": "LiveTrack של {name}",
     "runners": "רצים",
     "noRunners": "אין רצים משתפים במרוץ הזה.",
-    "stale": "לא מעודכן · {ago}"
+    "stale": "לא מעודכן · {ago}",
+    "pullNow": "למשוך עכשיו",
+    "pulling": "מושכים…",
+    "pullDone": "נמשך: {polled} מקורות, {changed} עדכונים",
+    "pullFailed": "המשיכה נכשלה ({code})"
   },
   "raceOfficial": {
     "staffTitle": "תוצאה רשמית · מרתון ולנסיה",
@@ -7435,5 +7439,29 @@
       "שישי",
       "שבת"
     ]
+  },
+  "personalWorkout": {
+    "closed": "המסך הזה עוד לא פתוח.",
+    "title": "אימון אישי לשעון",
+    "intro": "רק לרץ שנבחר. נשמר כשבוע אישי ונשלח ל־Garmin שלו. בלי התראות קצב — הקצב כתוב בהערה.",
+    "runner": "רץ",
+    "choose": "בחירה…",
+    "date": "תאריך",
+    "name": "שם האימון",
+    "namePlaceholder": "ולנסיה 2:45",
+    "steps": "שלבים",
+    "total": "{km} ק״מ + פתוח",
+    "km": "ק״מ",
+    "open": "פתוח (לאפ)",
+    "remove": "מחיקה",
+    "notePlaceholder": "3:55-3:59 זינוק · עם כולם",
+    "addStep": "+ שלב",
+    "saving": "שומר ושולח…",
+    "save": "שמירה ושליחה לשעון",
+    "onGarmin": "ב־Garmin ✓ — לסנכרן את השעון (Garmin Connect ליד השעון)",
+    "notConfirmed": "נשמר, אבל Garmin לא אישר ({detail})",
+    "error": "שגיאה: {error}",
+    "toolsRow": "אימון אישי לשעון",
+    "toolsRowSub": "מרוץ / אימון לרץ אחד, ישר ל־Garmin"
   }
 }

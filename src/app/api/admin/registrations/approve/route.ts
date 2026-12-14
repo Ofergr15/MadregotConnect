@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { carryAppleSubToAthlete } from '@/lib/auth/apple-signup';
 import { randomBytes } from 'crypto';
 import { createServerClient } from '@/lib/supabase/server';
 import { APP_URL, COACH_ID } from '@/lib/constants';
@@ -245,6 +246,10 @@ export async function POST(request: Request) {
       .eq('id', id)
       .eq('status', 'pending');
     if (markError) throw markError;
+
+    // Sign in with Apple joiner (migration 422): the verified sub captured at signup goes
+    // onto the athlete, unless another athlete already holds it. Never fails the approval.
+    if (athleteId) await carryAppleSubToAthlete(supabase, id, athleteId);
 
     // Isolated: the approval is already committed, and a Resend outage must not undo
     // it or make the queue look like nothing happened. If this fails, the link is
