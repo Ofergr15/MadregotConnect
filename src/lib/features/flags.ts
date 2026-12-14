@@ -591,8 +591,6 @@ export const FEATURES = {
   native_foreground_refresh: { label: 'רענון המסכים בחזרה לאפליקציה (אפליקציה)', defaultEnabled: false },
   /** T57: one keyboard behaviour in every form (הבא / סיום, focused field above the keyboard). Public: sign-in, join and the pending-email step are signed out. */
   native_keyboard_forms: { label: 'מקלדת בטפסים: הבא / סיום וגלילה לשדה (אפליקציה)', defaultEnabled: false },
-  /** Round 17: staff official results by hand (gun time, paste bib-time lines, preview, save). Routes: PR #452. */
-  native_official_results: { label: 'תוצאות רשמיות — הזנה ידנית (אפליקציה)', defaultEnabled: false },
   /** T48: what looked empty or broken for the App Review account (help links, pack chip, empty sections, 404 profile). Client only. */
   native_reviewer_polish: { label: 'תיקוני תצוגה לחשבון הבדיקה של App Review (אפליקציה)', defaultEnabled: false },
   /** T61: unread counters on every way into a run chat, failed send kept with "שוב". Stream read state, no server route. */
