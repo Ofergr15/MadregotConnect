@@ -23,10 +23,10 @@ export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
     const athleteId = searchParams.get('athleteId');
-    if (!athleteId) return NextResponse.json({ error: 'athleteId required' }, { status: 400 });
+    if (!athleteId) return NextResponse.json({ error: 'athleteId required', code: 'bad_request' }, { status: 400 });
     const weekStartParam = searchParams.get('weekStart');
     if (weekStartParam && !isCalendarDate(weekStartParam)) {
-      return NextResponse.json({ error: 'weekStart must be YYYY-MM-DD' }, { status: 400 });
+      return NextResponse.json({ error: 'weekStart must be YYYY-MM-DD', code: 'bad_request' }, { status: 400 });
     }
     const { denied } = await requireSelfOrTraineeAccess(request, athleteId);
     if (denied) return denied;

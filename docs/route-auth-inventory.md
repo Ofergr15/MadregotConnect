@@ -1,6 +1,6 @@
 # API route auth inventory
 
-Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-14 (574 routes). Pinned by
+Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-14 (576 routes). Pinned by
 `src/__tests__/routeAuthInventory.test.ts`: a new route must either gate on a verified
 session (or CRON_SECRET / a device token / a signed URL) or be added to the public allowlist
 there with a reason — so this file and the code cannot silently drift apart. The test reads the
@@ -171,6 +171,8 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/academy/week-moments/receipts` | GET | resolveVerifiedCaller | verified |
 | `/api/academy/week-moments/send` | POST | requireStaffCaller, sendMoment | verified |
 | `/api/academy/week-moments` | GET,PUT | requireStaffCaller | verified |
+| `/api/academy/week-view` | GET | requireSelfOrTraineeAccess | verified |
+| `/api/academy/week-vs-plan` | GET | requireCallerForAthlete | verified |
 | `/api/academy/workout` | GET | resolveVerifiedCaller | verified |
 | `/api/academy/workouts` | DELETE,GET,POST | requireSession, requireStaff | verified |
 | `/api/academy/zones` | GET,PUT | requireTraineeAccess | verified |
@@ -340,10 +342,9 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/club/today` | GET | resolveVerifiedCaller | verified |
 | `/api/club/upcoming` | GET | requireMember | verified |
 | `/api/coach-space/switch` | GET,PUT | requireSession | verified |
-| `/api/coach/athlete/[id]` | GET | requireStaffCaller | verified |
 | `/api/coach/athlete/[id]/notes/[noteId]` | DELETE,PATCH | requireStaffCaller | verified |
 | `/api/coach/athlete/[id]/notes` | GET,POST | requireStaffCaller | verified |
-| `/api/coach/lists` | GET,POST | requireStaff, requireStaffCaller | verified |
+| `/api/coach/athlete/[id]` | GET | requireStaffCaller | verified |
 | `/api/coach/lists/[id]` | DELETE,PUT | requireStaffCaller | verified |
 | `/api/coach/lists` | GET,POST | requireStaff, requireStaffCaller | verified |
 | `/api/coach/message` | POST | notifyAthlete, requireStaffCaller | verified |

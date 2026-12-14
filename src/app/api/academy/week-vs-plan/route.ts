@@ -22,10 +22,10 @@ export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
     const athleteId = searchParams.get('athleteId');
-    if (!athleteId) return NextResponse.json({ error: 'athleteId required' }, { status: 400 });
+    if (!athleteId) return NextResponse.json({ error: 'athleteId required', code: 'bad_request' }, { status: 400 });
     const { denied, caller } = await requireCallerForAthlete(request, athleteId);
     if (denied) return denied;
-    if (!(await mayCoach(caller, athleteId))) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+    if (!(await mayCoach(caller, athleteId))) return NextResponse.json({ error: 'forbidden', code: 'forbidden' }, { status: 403 });
 
     const report = await computeAcademyWeekAdherence({
       weekStart: searchParams.get('weekStart'),
