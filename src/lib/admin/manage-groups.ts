@@ -15,6 +15,7 @@ export const MANAGE_GROUPS: ManageGroup[] = [
       { label: 'מחכה לך', sub: 'הצטרפות, כאב ותשלומים — עם הפעולה', href: '/dashboard/staff/waiting', also: 'ממתינים בקשות כאב תשלום' },
       { label: 'מי עוד לא רץ', sub: 'השבוע, לפי דבוקה, עם הודעה לכולם', href: '/dashboard/staff/not-run', also: 'לא רצו השבוע הודעה תזכורת' },
       { label: 'העברת רץ לדבוקה', sub: 'מה ישתנה בשעון — לפני שמאשרים', href: '/dashboard/staff/pack-move', also: 'העברה דבוקה קבוצה שעון' },
+      { label: 'הודעות מתוזמנות', sub: 'הודעות וסקרים לפי שעה וימים', href: '/dashboard/staff/scheduled', also: 'תזמון הודעה סקר שעה חוזר' },
     ],
   },
   {
