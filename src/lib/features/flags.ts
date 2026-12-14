@@ -308,6 +308,8 @@ export const FEATURES = {
   native_mgmt_podium_admin: { label: 'ניהול פודיום (אפליקציה)', defaultEnabled: false },
   /** Native b23: חנות והטבות — the store, perks, badges and challenges row in ניהול. */
   native_mgmt_rewards: { label: 'חנות והטבות (אפליקציה)', defaultEnabled: false },
+  /** Task 92: staff see who hasn't answered an event (GET /api/events/[id]/rsvp-reminder). Data only, no send. */
+  event_rsvp_reminder: { label: 'תזכורת הרשמה לאירוע (צוות)', defaultEnabled: false },
   /** Native משתמשים (role picker, GET/PUT/DELETE /api/admin/users). Off by default: the users manager is a pending
    *  product decision, so it ships only when an admin turns it on. */
   /** Task 81: מדרגות במספרים counts its weekly figures Mon–Sun (the activity week, CLAUDE.md)
@@ -734,6 +736,10 @@ export const FEATURES = {
    *  per-runner push on the runner's own week range (GET /api/week-summary, /api/week-summary/settings,
    *  /api/admin/week-summary-default, cron/tick). Off = 404 on those routes and no push. */
   native_week_summary: { label: 'השבוע: סיכום שבועי, עריכה ושיתוף (אפליקציה)', defaultEnabled: false },
+  /** T-16 (owner 14.12, N-6): a live iPhone-frame preview beside the staff editors — לפרסם › הודעה / ברכה / סקר and
+   *  הודעות מתוזמנות (message + poll) — drawn with the feed's own card. Web only, client-only switch: the server never
+   *  reads it. Off = the editors exactly as before (the publish page keeps its "איך זה ייראה" strip). */
+  editor_phone_preview: { label: 'עורכי הודעות: תצוגת טלפון חיה (צוות, אתר)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;

@@ -9,6 +9,7 @@ import type { FeedItem } from '@/lib/feed/project';
 import type { CelebrationType } from '@/lib/feed/celebration';
 import { PIN_LABEL, type PinChoice } from '@/lib/publish/pin';
 import { cn } from '@/lib/utils';
+import { PhoneFrame } from '@/components/publish/PhonePreview';
 import '@/components/feed/celebrations.css';
 
 // "איך זה ייראה" (mockup publish-preview-v2, Ofer 10-20): above every kind of post, what
@@ -19,14 +20,16 @@ import '@/components/feed/celebrations.css';
 export type Place = 'feed' | 'circle' | 'push';
 const PLACE_LABEL: Record<Place, string> = { feed: 'בפיד', circle: 'בעיגול', push: 'בהתראה' };
 
-export function PreviewStage({ places, children }: { places: Place[]; children: (p: Place) => ReactNode }) {
+/** `framed` (T-16, flag `editor_phone_preview`): the same stage, the place drawn inside an iPhone frame. */
+export function PreviewStage({ places, children, framed }: { places: Place[]; children: (p: Place) => ReactNode; framed?: boolean }) {
   const [at, setAt] = useState<Place>(places[0] ?? 'feed');
   // A place switched off below (no push any more): the stage moves to one still on.
   useEffect(() => { if (!places.includes(at) && places[0]) setAt(places[0]); }, [places, at]);
   if (!places.length) return null;
+  const shown = children(places.includes(at) ? at : places[0]);
   return (
-    <section className="rounded-[22px] bg-gradient-to-b from-[#E9E9F0] to-[#E1E1EA] p-2.5" aria-label="איך זה ייראה">
-      <div className="mb-2 flex items-center justify-between gap-2 px-1">
+    <section className={cn('rounded-[22px] p-2.5', framed ? 'bg-transparent px-0' : 'bg-gradient-to-b from-[#E9E9F0] to-[#E1E1EA]')} aria-label="איך זה ייראה">
+      <div className={cn('mb-2 flex items-center justify-between gap-2 px-1', framed && 'mx-auto max-w-[360px]')}>
         <b className="flex items-center gap-1.5 text-[12.5px] font-extrabold text-ink-500">
           <span aria-hidden className="h-[7px] w-[7px] rounded-full bg-[#34C759] shadow-[0_0_0_3px_rgba(52,199,89,0.2)]" />איך זה ייראה
         </b>
@@ -40,7 +43,9 @@ export function PreviewStage({ places, children }: { places: Place[]; children: 
         </div>
       </div>
       {/* The cards are the feed's own; nothing in the preview is tappable. */}
-      <div className="pointer-events-none select-none" aria-hidden>{children(places.includes(at) ? at : places[0])}</div>
+      {framed
+        ? <PhoneFrame dark={(places.includes(at) ? at : places[0]) === 'push'}><div className="pointer-events-none select-none" aria-hidden>{shown}</div></PhoneFrame>
+        : <div className="pointer-events-none select-none" aria-hidden>{shown}</div>}
     </section>
   );
 }
@@ -108,10 +113,10 @@ export function CheerCirclePreview({ name, type, text }: { name: string; type: C
 }
 
 /** The notification on a locked phone. */
-export function LockPreview({ title, body }: { title: string; body: string }) {
+export function LockPreview({ title, body, framed }: { title: string; body: string; framed?: boolean }) {
   return (
-    <div className="rounded-[18px] bg-[#1c1c2e] bg-gradient-to-b from-[#2b2b48] to-[#151522] p-3 pt-6">
-      <p className="mb-3 text-center text-[30px] font-light leading-none text-white"><bdi dir="ltr">9:41</bdi></p>
+    <div className={framed ? 'px-1 pt-6' : 'rounded-[18px] bg-[#1c1c2e] bg-gradient-to-b from-[#2b2b48] to-[#151522] p-3 pt-6'}>
+      <p className={cn('text-center font-light leading-none text-white', framed ? 'mb-8 text-[64px]' : 'mb-3 text-[30px]')}><bdi dir="ltr">9:41</bdi></p>
       <div className="rounded-[16px] bg-white/90 px-3.5 py-2.5 backdrop-blur">
         <div className="flex items-center gap-2 text-xs font-bold text-ink-400">
           {/* eslint-disable-next-line @next/next/no-img-element */}

@@ -1,6 +1,6 @@
 # API route auth inventory
 
-Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-14 (605 routes). Pinned by
+Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-14 (611 routes). Pinned by
 `src/__tests__/routeAuthInventory.test.ts`: a new route must either gate on a verified
 session (or CRON_SECRET / a device token / a signed URL) or be added to the public allowlist
 there with a reason — so this file and the code cannot silently drift apart. The test reads the
@@ -284,6 +284,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/admin/store/orders/[id]` | PATCH | requireSession | verified |
 | `/api/admin/store/orders/[id]/email-preview` | GET | requireSession | verified |
 | `/api/admin/store/orders` | GET | requireSession | verified |
+| `/api/admin/store/orders/[id]/history` | GET | requireSession | verified |
 | `/api/admin/store/products` | GET,POST | requireSession | verified |
 | `/api/admin/store/products/[id]` | PATCH | requireSession | verified |
 | `/api/admin/store/products/image` | POST | requireSession | verified |
@@ -326,6 +327,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/athletes/update-group` | POST | resolveVerifiedCaller | verified |
 | `/api/athletes/volume-history` | GET | resolveVerifiedCaller | verified |
 | `/api/athletes` | DELETE,GET,POST,PUT | afterPackMove, notifyPackScheduled, requireSession, requireStaff | verified |
+| `/api/athletes/[id]/headline` | GET | resolveVerifiedCaller | verified |
 | `/api/attendance` | GET,POST | resolveVerifiedCaller | verified |
 | `/api/attendance/checkin` | DELETE,GET,POST | resolveVerifiedCaller | verified |
 | `/api/attendance/checkins` | GET | requireStaffCaller | verified |
@@ -423,6 +425,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/events/images` | POST | requireStaff | verified |
 | `/api/events/resolve-map-link` | POST | requireSession | verified |
 | `/api/events` | GET,POST | optionalCaller, requireSession, sendPushLocalized | verified |
+| `/api/events/[id]/rsvp-reminder` | GET | requireStaffCaller | verified |
 | `/api/features/[feature]/athletes/[id]` | GET | requireStaffCaller | verified |
 | `/api/features/[feature]/enablements` | GET,PUT | requireStaffCaller | verified |
 | `/api/features/me` | GET | resolveVerifiedCaller | verified |
@@ -462,6 +465,9 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/group-chat/push-preview` | POST | requireStaffCaller | verified |
 | `/api/group-chat/reactions` | DELETE,POST | gate, resolveVerifiedCaller | verified |
 | `/api/group-chat` | GET,POST | resolveVerifiedCaller | verified |
+| `/api/group-chat/read` | POST | resolveVerifiedCaller | verified |
+| `/api/group-chat/search` | GET | resolveVerifiedCaller | verified |
+| `/api/group-chat/unread` | GET | resolveVerifiedCaller | verified |
 | `/api/groups` | DELETE,GET,POST,PUT | requireSession, requireStaff | verified |
 | `/api/groups/leaderboard` | GET | requireMember | verified |
 | `/api/groups/standings` | GET | requireMember | verified |
