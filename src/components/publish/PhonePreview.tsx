@@ -1,6 +1,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
+import { useTranslations } from 'next-intl';
 import { cn } from '@/lib/utils';
 
 // T-16 (owner 14.12): the staff editors with a phone beside them — edit on one side, the post as a
@@ -41,12 +42,13 @@ export function PhoneFrame({ children, dark = false }: { children: ReactNode; da
  * `preview` is what goes in the phone; the caller decides what that is per kind of post.
  */
 export function EditorPhoneLayout({ on, preview, children }: { on: boolean; preview: ReactNode; children: ReactNode }) {
+  const t = useTranslations('publish');
   if (!on) return <>{children}</>;
   return (
     <div dir="rtl" data-testid="editor-phone-layout" className="lg:grid lg:grid-cols-[360px_minmax(0,1fr)] lg:items-start lg:gap-8">
-      <aside aria-label="תצוגה מקדימה בטלפון" className="hidden lg:sticky lg:top-4 lg:block">
+      <aside aria-label={t('phonePreviewLabel')} className="hidden lg:sticky lg:top-4 lg:block">
         {preview}
-        <p className="mx-auto mt-2 max-w-[360px] text-center text-[12px] text-ink-400">מתעדכן תוך כדי הקלדה</p>
+        <p className="mx-auto mt-2 max-w-[360px] text-center text-[12px] text-ink-400">{t('phonePreviewLive')}</p>
       </aside>
       <div className="min-w-0">{children}</div>
     </div>
