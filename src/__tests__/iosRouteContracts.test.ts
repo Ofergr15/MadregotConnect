@@ -19,14 +19,18 @@ import { IOS_CONTRACT, expectIosContract } from './helpers/ios-contract';
  *     kudos give/take back, groups, plan-builder config) and in the per-route contract tests
  *     (feed, like, plans/week, dashboard/weekly, inbox, activity details, device
  *     register) via expectIosContract().
+ *  4. The profile + records reads (round 16: volume-history, heatmap, prs, stats,
+ *     activities, shoes, club records + podium, records weekly/progress/champions,
+ *     groups) run in iosProfileRecordsContracts.test.ts, plus recordsPodium,
+ *     activitiesIncludePlan, groupsCacheEmails, statsAsMember and championsMonthParam.
  */
 
 const BASELINE: ContractFile = JSON.parse(readFileSync(join(process.cwd(), 'docs/contracts/ios-routes.baseline.json'), 'utf8'));
 
 describe('iOS contract file', () => {
-  it('covers exactly 97 routes', () => {
-    // main (34) + 16 PWA-gap routes (n0112-pwa-gaps) + device.revoke (d0112) + 2 n0112 App Review routes (account.delete, config.get; softAppVersion added by #468) + client-diagnostics.post (#470) + 7 from #464 (admin.finance, admin.overview, activities.analysis.linked, activities.details.rep-target, onboarding, groups.leaderboard, onboarding.mark) + 15 round-16 inbox / מחכה לך routes (#445) + coach.quiet (#459) + 3 from PR #463 (workout-shares.*) + 10 more from task 233 (#327).
-    expect(Object.keys(IOS_CONTRACT.routes)).toHaveLength(97);
+  it('covers exactly 107 routes', () => {
+    // main (34) + 16 PWA-gap routes (n0112-pwa-gaps) + device.revoke (d0112) + 2 n0112 App Review routes (account.delete, config.get; softAppVersion added by #468) + client-diagnostics.post (#470) + 7 from #464 (admin.finance, admin.overview, activities.analysis.linked, activities.details.rep-target, onboarding, groups.leaderboard, onboarding.mark) + 15 round-16 inbox / מחכה לך routes (#445) + coach.quiet (#459) + 3 from PR #463 (workout-shares.*) + 10 more from task 233 (#327) + the round-16 profile + records reads (#447; ten routes).
+    expect(Object.keys(IOS_CONTRACT.routes)).toHaveLength(107);
   });
 
   it.each(Object.entries(IOS_CONTRACT.routes))('%s → the route file exists and exports its method', (_id, route) => {
