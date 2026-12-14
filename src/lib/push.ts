@@ -3,6 +3,7 @@ import { OUTBOUND_TIMEOUT_MS } from '@/lib/http/timeout';
 import { logRetry, withRetry } from '@/lib/http/retry';
 import { readCutoff, isMissingColumn } from '@/lib/notifications/seen';
 import { isTestAccount } from '@/lib/athletes/test-accounts';
+import { sameWorldRecipients } from '@/lib/youth/world';
 import { isPendingActor } from '@/lib/auth/pending-athletes';
 import * as webpush from 'web-push';   // 4.x is ESM with named exports only (no default)
 import { msUntilQuietEnds, quietDecision, readQuietHours, QUIET_DEFERRED_KIND } from '@/lib/notifications/quiet-hours';
@@ -22,6 +23,7 @@ import { KUDOS_ACTION_LABEL, teammateActivityCopy } from '@/lib/notifications/co
 import { apnsConfig, buildApnsPayload, sendApns } from '@/lib/apns';
 import { duplicateInstalls, siblingGhosts, type SubDevice, type SubHealth } from '@/lib/push-ghosts';
 import { isDevSurface } from '@/lib/dev-api-allowlist';
+import { DRY_RUN_MARK, isDeadStatus, pushDryRunTransport } from '@/lib/push-dry-run';
 import { noteSwallowed } from '@/lib/errors/swallowed';
 
 /**
@@ -560,15 +562,18 @@ export async function sendPushDetailed(
   const note = (list: SubRow[], accepted: boolean, error: string | null) => {
     for (const s of list) deliveries.push({ nid, athlete_id: s.athlete_id || null, subscription_id: s.id, kind: payload.kind ?? payload.category ?? null, title: payload.title.slice(0, 120), accepted, error });
   };
-  if (!ensureConfigured()) {
+  // Task 196: a dry run needs no keys — nothing leaves the process (lib/push-dry-run).
+  const dry = pushDryRunTransport();
+  if (dry) console.warn(`[push] dry run — "${payload.title}" for ${subs.length} subscription(s), nothing sent`);
+  if (!dry && !ensureConfigured()) {
     // Web-push can't go out, but an iOS device still can (APNs has its own keys).
     const web = subs.filter((s) => !s.apns_token);
     if (web.length > 0) console.warn(`[push] VAPID keys missing — dropped "${payload.title}" for ${web.length} subscription(s)`);
     subs = subs.filter((s) => s.apns_token);
     if (subs.length === 0) return empty;
   }
-  const apns = apnsConfig();
-  subs = subs.filter((s) => !s.apns_token || apns);
+  const apns = dry ? null : apnsConfig();
+  if (!dry) subs = subs.filter((s) => !s.apns_token || apns);
   const supabase = createServerClient();
 
   // While maintenance mode is ON, only the allowlist (+ approvers) may receive
@@ -689,6 +694,19 @@ export async function sendPushDetailed(
         athleteId: s.athlete_id,
         ...(actionToken ? { actionToken } : {}),
       });
+      if (dry) {
+        const r = await dry({ subscriptionId: s.id, athleteId: s.athlete_id, channel: s.apns_token ? 'apns' : 'webpush', body });
+        if (r.ok) {
+          sent++;
+          byAthlete[s.athlete_id] = (byAthlete[s.athlete_id] || 0) + 1;
+          note([s], true, DRY_RUN_MARK);
+        } else {
+          note([s], false, `${DRY_RUN_MARK}:${r.status}`);
+          if (isDeadStatus(r.status)) (s.apns_token ? deadApns : deadIds).push(s.id);
+          else failures.push(`${DRY_RUN_MARK}:${s.id}=${r.status}`);
+        }
+        return;
+      }
       if (s.apns_token) {
         if (!apns) return;
         const r = await sendApns(apns, s.apns_token, buildApnsPayload(payload, { nid, badge, athleteId: s.athlete_id }), { collapseId: payload.tag });
@@ -1028,7 +1046,8 @@ export async function notifyTeammatesOfActivity(activity: {
   // Runs of runners I picked (prefs.ts teammateRunAllowed): a follower who chose "only the runners I
   // picked" and didn't pick this one gets neither the push nor the history row. `off` and the
   // inherited `teammates` mute are left to the category filter below, as before (row kept, no buzz).
-  const followerIds = await followersWhoPickedOrAll(supabase, allFollowerIds, activity.athleteId);
+  // U21 youth (migration 414, F4): a youth's run reaches only staff followers, and an adult's reaches no youth.
+  const followerIds = await sameWorldRecipients(supabase, activity.athleteId, await followersWhoPickedOrAll(supabase, allFollowerIds, activity.athleteId));
   if (followerIds.length === 0) return 0;
 
   const subs = await subscriptionsForAthletes(followerIds);
@@ -1310,6 +1329,9 @@ export async function suppressedForTestActor(actorAthleteId: string | null | und
 export async function suppressedForActor(actorAthleteId: string | null | undefined, recipientId: string): Promise<boolean> {
   if (!actorAthleteId || actorAthleteId === recipientId) return false;
   if (await suppressedForTestActor(actorAthleteId, recipientId)) return true;
+  // U21 youth closed world (migration 414, F4): nothing passes between two athletes when either is youth
+  // unless one side is staff. Fails closed.
+  if ((await sameWorldRecipients(createServerClient(), actorAthleteId, [recipientId])).length === 0) return true;
   return pendingActorCached(actorAthleteId);
 }
 

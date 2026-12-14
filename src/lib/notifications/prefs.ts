@@ -16,6 +16,13 @@ export const DEFAULTS: Record<Category, boolean> = {
 };
 
 /**
+ * Categories a member turns on only by asking for them (DEFAULTS false for everyone): today `plan_ready`,
+ * the "notify me when the plan is published" button. A group switch never turns one of these ON
+ * (lib/notifications/categories.ts applyGroup) — "club on" is not "send me a second plan ping".
+ */
+export const OPT_IN_CATEGORIES: readonly Category[] = ['plan_ready'];
+
+/**
  * Categories that default to OFF for staff (admin / coach / academy_coach).
  *
  * An admin's notifications should be about things that need them — a sign-up
@@ -210,6 +217,8 @@ export const KIND_CATEGORY: Record<string, Category> = {
   coach_message: 'coach',
   // Tomorrow's pre-workout pushes waiting for an admin's OK (lib/notifications/approval.ts).
   push_approval: 'management',
+  // The Sunday 19:00 weekly summary push (lib/weekly-summary/summary-push.ts, dry run for now) — like the weekly recap.
+  week_summary: 'achievements',
   // d0112 (lib/notifications/send.ts): broadcasts that used to call the push transport directly. Each keeps the
   // category it was already sent with, so muting behaves exactly as before; they are push-only (no inbox row).
   cheer: 'teammates',

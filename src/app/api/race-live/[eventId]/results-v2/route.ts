@@ -4,6 +4,7 @@ import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isFeatureEnabled } from '@/lib/features/server';
 import { testAccountIds } from '@/lib/athletes/test-accounts';
 import { callerVisibility } from '@/lib/athletes/test-caller-scope';
+import { youthWorldActive } from '@/lib/youth/world';
 import { internalErrorBody } from '@/lib/api-error';
 import { loadRaceResultsV2 } from '@/lib/race-results/server';
 import { memberView, pickLocale, staffView } from '@/lib/race-results/view';
@@ -36,7 +37,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       return NextResponse.json({ enabled: true, ...staffView(loaded.rows, loaded.frame, locale, loaded.linksReady) }, { headers: { 'Cache-Control': 'private, no-store' } });
     }
     const testIds = await testAccountIds(db);
-    const sees = caller.athleteId && testIds.has(caller.athleteId) ? (await callerVisibility(db, caller, testIds)).sees : null;
+    // + the U21 youth closed world (migration 414): scoped for every non-staff caller while youth exist.
+    const sees = (caller.athleteId && testIds.has(caller.athleteId)) || (await youthWorldActive(db, caller)) ? (await callerVisibility(db, caller, testIds)).sees : null;
     const visible = loaded.rows.filter((r) => {
       const self = r.athleteId === caller.athleteId;
       if (r.optOut && !self) return false;
