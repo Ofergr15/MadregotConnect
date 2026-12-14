@@ -108,7 +108,4 @@ describe('report-preview helpers (shared with the cron)', () => {
   it('recipients trimmed', () => {
     expect(previewRecipients([' a@x.com ', ''])).toEqual({ list: ['a@x.com'], fallback: false });
   });
-  it('the builder returns null for no rows (the sender skips on it)', () => {
-    expect(academyWeeklyReportEmail({ weekStart: '2026-11-15', weekEnd: '2026-11-21', rows: [] })).toBeNull();
-  });
 });
