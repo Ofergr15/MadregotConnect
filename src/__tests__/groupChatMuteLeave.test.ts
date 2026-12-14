@@ -26,6 +26,7 @@ const removeMembers = vi.fn(async (_ids: string[]) => ({}));
 const addMembers = vi.fn(async (_ids: string[]) => ({}));
 vi.mock('@/lib/group-chat/server', () => ({
   groupChannelId: (g: string) => `pack-${g}`,
+  // main's Roster shape ({ ids, complete }, #432)
   groupChatMembers: async (_db: unknown, g: string) => (rooms[g] ? { ids: rooms[g], complete: true } : null),
   ensureGroupChannel: async (_s: unknown, _db: unknown, g: string, roster: { ids: string[] }) => {
     ensureGroupChannel(g, roster.ids);

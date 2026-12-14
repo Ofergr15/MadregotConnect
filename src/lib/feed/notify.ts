@@ -1,9 +1,11 @@
 import { createServerClient } from '@/lib/supabase/server';
+import { audienceGroupOf } from './audience';
 import { notifyAthlete } from '@/lib/push';
 import { feedInteractionCopy, kudosCopy, mentionCopy } from '@/lib/notifications/copy';
 import { uniqueMentionedAthleteIds, mentionPreview } from '@/lib/feed/mentions';
 import { recipientsWhoBlocked } from '@/lib/moderation/blocks';
 import { isTestAccount } from '@/lib/athletes/test-accounts';
+import { sameWorldRecipients } from '@/lib/youth/world';
 
 export interface FeedInteractionInput {
   authorAthleteId: string | null;
@@ -86,6 +88,8 @@ export async function notifyFeedInteraction(opts: {
   if (!shouldNotifyFeedInteraction(opts)) return;
   // A test account's likes/comments never reach a real member (migration 201).
   if (await isTestAccount(createServerClient(), actorAthleteId)) return;
+  // U21 youth closed world (migration 414): no like/comment notice across worlds (staff excepted).
+  if (authorAthleteId && (await sameWorldRecipients(createServerClient(), actorAthleteId, [authorAthleteId])).length === 0) return;
 
   const { isKudos, historyKind } = likeAnnouncement(itemType);
   const asKudos = kind === 'like' && isKudos;
@@ -190,7 +194,7 @@ export async function notifyMentions(opts: {
 
 export async function loadFeedItemMeta(
   feedItemId: string,
-): Promise<{ authorAthleteId: string | null; type: string | null } | null> {
+): Promise<{ authorAthleteId: string | null; type: string | null; audienceGroupId?: string | null } | null> {
   const supabase = createServerClient();
   const { data } = await supabase
     .from('feed_items')
@@ -205,5 +209,7 @@ export async function loadFeedItemMeta(
   return {
     authorAthleteId: data.author_athlete_id ?? (typeof honoree === 'string' ? honoree : null),
     type: (data.type as string) ?? null,
+    // T121: the pack a pack-only post is for (lib/feed/audience.ts) — the like/comment routes check it.
+    audienceGroupId: audienceGroupOf(data.payload),
   };
 }
