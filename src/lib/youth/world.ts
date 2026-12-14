@@ -341,3 +341,14 @@ export function gpsWithheld(youth: YouthRead, viewer: Viewer, ownerId: string | 
   if (ownerId && youth.ids.has(ownerId)) return true;
   return !viewer.isStaff && !!viewer.athleteId && youth.ids.has(viewer.athleteId);
 }
+
+/**
+ * No AI for youth (owner rule, 14.12): whether a U21 youth's data — or a youth caller — may reach a
+ * model. True when the data's owner is youth, or the caller is a youth. Staff do not lift it: a
+ * coach's @aicoach on a youth's run is refused too. Fails closed on a failed youth read.
+ */
+export function aiWithheld(youth: YouthRead, ownerId: string | null | undefined, callerId?: string | null): boolean {
+  if (youth.failed) return true;
+  if (youth.ids.size === 0) return false;
+  return (!!ownerId && youth.ids.has(ownerId)) || (!!callerId && youth.ids.has(callerId));
+}

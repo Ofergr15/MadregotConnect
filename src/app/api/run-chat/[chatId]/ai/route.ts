@@ -5,7 +5,7 @@
  * Runs a toolRunner turn, then posts the reply into the Stream channel
  * as the aicoach bot user.
  */
-import { gpsWithheld, youthAthleteIds } from '@/lib/youth/world';
+import { aiWithheld, gpsWithheld, youthAthleteIds } from '@/lib/youth/world';
 import { NextResponse } from 'next/server';
 import { israelToday } from '@/lib/utils';
 import { z } from 'zod';
@@ -162,6 +162,12 @@ export async function POST(
 
     if (!chat) return NextResponse.json({ error: 'Not found' }, { status: 404 });
     if (!canAccessChat(user, chat)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    // No AI for youth (owner rule, 14.12): a U21 youth's run chat never goes to the model — not the
+    // runs, laps, messages or name — whoever mentions @aicoach (the youth, the coach, an admin).
+    // Before any claim, Stream read or model call. Fails closed: a failed youth read refuses too.
+    if (aiWithheld(await youthAthleteIds(supabase as never), chat.athlete_id, user.athleteId)) {
+      return NextResponse.json({ error: 'The AI coach is not available in this chat', code: 'youth_no_ai' }, { status: 403 });
+    }
 
     let messageId: string | undefined;
     try {
