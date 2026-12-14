@@ -1,8 +1,13 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireCallerForAthlete } from '@/lib/auth/self-or-staff';
+import { AVATAR_VARIANT_SIZES, withVariantMarker } from '@/lib/images/variants';
+import { storeVariants } from '@/lib/images/variants-server';
 
 export const dynamic = 'force-dynamic';
+
+/** What the client is told when the upload fails; the cause stays in the server log. */
+const UPLOAD_FAILED = 'Upload failed, please try again';
 
 // Upload a manual profile photo → avatars bucket → save on the athlete.
 //
@@ -37,20 +42,27 @@ export async function POST(request: Request) {
       .from('avatars')
       .upload(path, buffer, { contentType: file.type, upsert: true });
     if (uploadError) {
-      return NextResponse.json({ error: `Upload failed: ${uploadError.message}` }, { status: 500 });
+      // The storage error names buckets, policies and paths: logged here, never sent.
+      console.error('Avatar upload: storage rejected the upload:', uploadError.message);
+      return NextResponse.json({ error: UPLOAD_FAILED }, { status: 500 });
     }
 
     const { data: urlData } = supabase.storage.from('avatars').getPublicUrl(path);
     const avatarUrl = `${urlData.publicUrl}?v=${Date.now()}`;
+    // 128/512 px square WebP copies (lib/images/variants.ts). Best effort: a photo
+    // sharp can't decode still saves, just without the `sz` marker.
+    const sizes = await storeVariants(supabase.storage.from('avatars'), buffer, path, AVATAR_VARIANT_SIZES, { square: true });
+    const storedUrl = withVariantMarker(avatarUrl, sizes);
 
     const { error: updateError } = await supabase
       .from('athletes')
-      .update({ avatar_url: avatarUrl })
+      .update({ avatar_url: storedUrl })
       .eq('id', athleteId);
     if (updateError) throw updateError;
 
-    return NextResponse.json({ avatarUrl });
+    return NextResponse.json({ avatarUrl: storedUrl });
   } catch (err: unknown) {
-    return NextResponse.json({ error: (err as Error).message || 'Failed' }, { status: 500 });
+    console.error('Avatar upload error:', err);
+    return NextResponse.json({ error: UPLOAD_FAILED }, { status: 500 });
   }
 }

@@ -56,10 +56,24 @@ export function createMemoryDb(opts: MemoryDbOptions) {
   };
   const GENERATED_FROM: Record<string, string> = { has_garmin: 'garmin_auth', has_strava: 'strava_auth' };
 
+  /** Split a select list on its top-level commas: `a, b(c, d), e` → `a`, `b(c, d)`, `e`. */
+  function splitTop(columns: string): string[] {
+    const out: string[] = [];
+    let depth = 0; let cur = '';
+    for (const ch of columns) {
+      if (ch === '(') depth++;
+      if (ch === ')') depth--;
+      if (ch === ',' && depth === 0) { out.push(cur); cur = ''; continue; }
+      cur += ch;
+    }
+    out.push(cur);
+    return out;
+  }
+
   function project(table: string, row: Row, columns: string): Row {
     if (!columns || columns.trim() === '*') return { ...row };
     const out: Row = {};
-    for (const raw of columns.split(',').map((c) => c.trim()).filter(Boolean)) {
+    for (const raw of splitTop(columns).map((c) => c.trim().replace(/\s+\(/, '(')).filter(Boolean)) {
       // `alias:col->N`: the Nth element of a JSON array column (PostgREST's arrow).
       const arrow = /^(\w+):(\w+)->(\d+)$/.exec(raw);
       if (arrow) {
@@ -76,10 +90,11 @@ export function createMemoryDb(opts: MemoryDbOptions) {
         continue;
       }
       if (GENERATED[raw]) { out[raw] = GENERATED[raw](row); continue; }
-      const embed = /^(\w+)(?:!inner)?\(([^)]*)\)$/.exec(raw);
+      // `parent!fk_col(...)` names the foreign-key column (PostgREST's FK hint); `!inner` keeps the default.
+      const embed = /^(\w+)(?:!(\w+))?\(([^)]*)\)$/.exec(raw);
       if (embed) {
-        const [, parent, inner] = embed;
-        const fk = row[`${parent.replace(/s$/, '')}_id`];
+        const [, parent, hint, inner] = embed;
+        const fk = row[hint && hint !== 'inner' ? hint : `${parent.replace(/s$/, '')}_id`];
         const parentRow = (tables[parent] || []).find((r) => r.id === fk);
         out[parent] = parentRow ? project(parent, parentRow, inner) : null;
         continue;
@@ -90,8 +105,7 @@ export function createMemoryDb(opts: MemoryDbOptions) {
   }
 
   function parseColumns(table: string, columns: string): string[] {
-    return columns
-      .split(',')
+    return splitTop(columns)
       .map((c) => c.trim())
       .map((c) => c.replace(/^\w+:(\w+)->\d+$/, '$1'))
       .map((c) => c.replace(/^\w+:(\w+)$/, '$1'))

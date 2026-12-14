@@ -89,3 +89,46 @@ export function paceGroupKeyFor(
   if (!groupId) return 'group2';
   return paceGroupMap(groups)[groupId] || 'group2';
 }
+
+/**
+ * Is the club's pace-group ordering trustworthy enough to drop people by it? Only when the
+ * club has EXACTLY three groups and every goal reads as a time (`goalOf`), all different.
+ * Two groups, a fourth group, a goal like "TBD" or two equal goals all make "fastest first"
+ * a guess — and dropping a runner off the club week on a guess is worse than the old
+ * `group2` default. Readers that would filter or clean check this first and refuse.
+ */
+export function clubPaceGroupsClear(groups: PaceGroupSource[]): boolean {
+  if (groups.length !== 3) return false;
+  const goals = groups.map(goalOf);
+  return goals.every((g) => g !== NO_GOAL) && new Set(goals).size === 3;
+}
+
+/** Why the cleanup refused to run (`clubPaceGroupsClear` false). */
+export const PACE_GROUPS_UNCLEAR = 'pace groups unclear' as const;
+
+/**
+ * The owner's rule (Ofer, 2026-12-01): ONLY runners in pace group 1, 2 or 3 receive the
+ * club week. So for a CLUB week there is no `group2` default: an athlete with no group
+ * (an academy-only trainee, someone not placed yet) or in a group the caller didn't load
+ * gets `null` — they are skipped, never guessed into the middle pack.
+ *
+ * SAFETY: only while `clubPaceGroupsClear(groups)`. Otherwise the ordering is unreliable and
+ * this answers exactly what the club week always did — `paceGroupKeyFor`, `group2` default
+ * included — so nobody is dropped on a guess (review of #480).
+ *
+ * The planner (plan/new pushToAthletes), the Saturday screen's batches
+ * (lib/week-setup/watch-batches) and the send route (api/garmin/push-workouts) all
+ * read it, so the three can't disagree about who gets the week.
+ */
+export function clubPaceGroupOf(
+  groups: PaceGroupSource[],
+  groupId: string | null | undefined,
+): PaceGroupKey | null {
+  if (!clubPaceGroupsClear(groups)) return paceGroupKeyFor(groups, groupId);
+  if (!groupId) return null;
+  const i = sortByPaceGroup(groups).findIndex((g) => g.id === groupId);
+  return i === 0 ? 'group1' : i === 1 ? 'group2' : i === 2 ? 'group3' : null;
+}
+
+/** Why a club-week send left an athlete out — the `skipped` value in push-workouts' results. */
+export const NOT_IN_PACE_GROUP = 'not-in-pace-group' as const;

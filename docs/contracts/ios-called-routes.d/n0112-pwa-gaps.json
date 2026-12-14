@@ -1,0 +1,21 @@
+{
+  "$comment": "n0112 PWA gaps (#456). Same shape as ../ios-called-routes.json; read by src/__tests__/iosCalledRoutes.test.ts (from #327) when it is on main. Sources are on native-private branch n0112-pwa-gaps.",
+  "called": [
+    { "method": "GET", "path": "/api/athletes/[id]/stats", "contract": "athletes.stats.plan-week", "source": "native-private n0112-pwa-gaps ios/Madregot/Features/Today/WeekStandingStore.swift:103 (PlanWeekStats.parse, the week ring; contract #456)" },
+    { "method": "GET", "path": "/api/plans/week", "contract": "plans.week.ring", "source": "native-private n0112-pwa-gaps ios/Madregot/Features/Today/WeekStandingStore.swift:106,115 (RingPlan.parse, the week ring; contract #456)" },
+    { "method": "GET", "path": "/api/athletes/[id]/records/run/[activityId]", "contract": "athletes.records.run", "source": "native-private n0112-pwa-gaps ios/Madregot/Features/Profile/TeammateRecords.swift:118 (run detail records; contract #456)" },
+    { "method": "POST", "path": "/api/athletes/prs/exclusions", "contract": "athletes.prs.exclusions.add", "source": "native-private n0112-pwa-gaps ios/Madregot/Core/Profile/PRCorrections.swift:69 (contract #456)" },
+    { "method": "DELETE", "path": "/api/athletes/prs/exclusions", "contract": "athletes.prs.exclusions.remove", "source": "native-private n0112-pwa-gaps ios/Madregot/Core/Profile/PRCorrections.swift:73 (contract #456)" },
+    { "method": "GET", "path": "/api/push/health", "contract": "push.health", "source": "native-private n0112-pwa-gaps ios/Madregot/Features/Profile/ProfileAttention.swift:172 (contract #456)" },
+    { "method": "GET", "path": "/api/strava/account-check", "contract": "strava.account-check", "source": "native-private n0112-pwa-gaps ios/Madregot/Features/Profile/ProfileAttention.swift:177 + Features/DataSources/StravaAccountCheck.swift:54 (contract #456)" },
+    { "method": "GET", "path": "/api/admin/needs-you", "contract": "admin.needs-you", "source": "native-private n0112-pwa-gaps ios/Madregot/Features/Coach/CoachClient.swift:66 + Features/Coach/CoachManagement.swift:450 (contract #456)" },
+    { "method": "POST", "path": "/api/pain-reports/[id]/close", "contract": "pain-reports.close", "source": "native-private n0112-pwa-gaps ios/Madregot/Features/Feedback/FeedbackClient.swift:114 (MgmtWaitingStore, PWA gap 6; contract #456)" },
+    { "method": "POST", "path": "/api/workout-feedback/handled", "contract": "workout-feedback.handled", "source": "native-private n0112-pwa-gaps ios/Madregot/Features/StaffPain/PainTriageClient.swift:81 (MgmtWaitingStore, PWA gap 6; contract #456)" },
+    { "method": "GET", "path": "/api/athletes/[id]/stats", "contract": "athletes.stats.year-bests", "source": "native-private n0112-pwa-gaps ios/Madregot/Features/Profile/ProfileRecordRanks.swift:96 (prYear/prYearBests; contract #456)" },
+    { "method": "GET", "path": "/api/stories/weekly", "contract": "stories.weekly", "source": "native-private n0112-pwa-gaps ios/Madregot/Features/Today/WeekStandingViews.swift:208 (story gate; contract #456)" },
+    { "method": "GET", "path": "/api/week-story", "contract": "week-story", "source": "native-private n0112-pwa-gaps ios/Madregot/Features/ClubStories/WeekStoryView.swift:80 (WeekStoryScreen; contract #456)" },
+    { "method": "GET", "path": "/api/admin/content", "contract": "admin.content", "source": "native-private n0112-pwa-gaps ios/Madregot/Features/MgmtV3/MgmtMessagesResults.swift:115 + Features/ContentHub/ContentHubClient.swift:45 (PWA gap 8; contract #456)" },
+    { "method": "GET", "path": "/api/admin/celebrations", "contract": "admin.celebrations", "source": "native-private n0112-pwa-gaps ios/Madregot/Features/MgmtV3/MgmtMessagesResults.swift:116 + Features/ContentHub/ContentHubClient.swift:46 (PWA gap 8; contract #456)" },
+    { "method": "GET", "path": "/api/club/records", "contract": "club.records.buckets", "source": "native-private n0112-pwa-gaps ios/Madregot/Features/Profile/ProfileRecordRanks.swift:92 (?view=buckets, PWA gap 10; contract #456)" }
+  ]
+}

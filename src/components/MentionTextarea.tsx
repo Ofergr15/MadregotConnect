@@ -36,6 +36,7 @@ export function MentionTextarea({
   maxLength,
   wrapperClassName = 'relative',
   above = false,
+  ariaLabel,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -55,6 +56,8 @@ export function MentionTextarea({
   wrapperClassName?: string;
   /** Open the list above the box (a composer pinned to the bottom of the screen). */
   above?: boolean;
+  /** The box's accessible name. Default: the placeholder, unless an `id` says a <label for> names it. */
+  ariaLabel?: string;
 }) {
   const t = useTranslations('mentions');
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -98,6 +101,9 @@ export function MentionTextarea({
         value={value}
         maxLength={maxLength}
         role="combobox"
+        // A placeholder vanishes on the first letter; without a name the screen reader announces
+        // a bare "combobox" (task 262). An id means the caller has a <label htmlFor>.
+        aria-label={ariaLabel ?? (id ? undefined : placeholder)}
         aria-autocomplete="list"
         aria-expanded={showing}
         aria-controls={showing ? listId : undefined}

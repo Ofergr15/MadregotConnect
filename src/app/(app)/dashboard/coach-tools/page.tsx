@@ -12,6 +12,7 @@ import { flowGroup, type EntryQueueMember } from '@/lib/admin/entry-queue';
 import { getSupabase } from '@/lib/supabase/client';
 import { isViewingPerson } from '@/lib/view-as-person';
 import { useApi } from '@/lib/api';
+import { useFeature } from '@/lib/features/use-feature';
 import { isSuperUser } from '@/lib/constants';
 import { getViewMode, MAINTENANCE_MODE } from '@/lib/impersonation';
 import { getActiveViewRole, getStoredView } from '@/lib/role-views';
@@ -70,6 +71,7 @@ function CoachToolsClassic() {
   // section below — same detail screens, just a one-tap-away entry point
   // instead of buried in the "More" overflow sheet.
   const ts = useTranslations('settings');
+  const th = useTranslations('staffHub');
   // Role scenarios / super-user resolve synchronously — no fetch needed.
   const viewMode = getViewMode();
   const previewRole = viewMode && viewMode !== MAINTENANCE_MODE ? viewMode : null;
@@ -105,6 +107,9 @@ function CoachToolsClassic() {
   const held = previewRole ? [previewRole] : (data?.roles?.length ? data.roles : role ? [role] : []);
   const isAdminLens = role === 'admin' || held.includes('admin') || (!previewRole && isSuperUser(email));
   const isClubCoachLens = isAdminLens || held.includes('coach');
+  // A race workout for one runner, straight to their Garmin (personal_race_workout flag).
+  const personalWorkout = useFeature('personal_race_workout');
+  const tpw = useTranslations('personalWorkout');
   // A manager is stored as academy_coach + academy_manager, so both parts would show.
   // The top bar's view switch (lib/role-views.ts) decides: in the manager view the
   // academy summary, in the coach view their own trainees; no choice made, both.
@@ -192,6 +197,12 @@ function CoachToolsClassic() {
       )}
       <ActionCards approveNote cards={actionCards} href={(k) => ACTION_HREF[k] ?? null} />
 
+      {personalWorkout && isClubCoachLens && (
+        <InsetSection>
+          <InsetRow icon={Footprints} iconBg="bg-brand-600" label={tpw('toolsRow')} sublabel={tpw('toolsRowSub')} href="/dashboard/personal-workout" />
+        </InsetSection>
+      )}
+
       {/* ── The academy coach: their trainees, today (academy-coach.html) ── */}
       {isAcademyCoachLens && (
         <section className="space-y-2">
@@ -274,6 +285,8 @@ function CoachToolsClassic() {
       </InsetSection>
 
       <InsetSection header={t('rosterAndGroups')}>
+        {/* כלי צוות (round 9): the coaching screens, one drill-in (lib/admin/manage-groups). */}
+        <InsetRow icon={Users} iconBg="bg-brand-600" label={th('rowLabel')} sublabel={th('rowSub')} href="/dashboard/manage/staff" />
         <InsetRow icon={Layers} iconBg="bg-accent-600" label={tn('groups')} href="/dashboard/groups" />
         {roleLoading ? (
           <AcademyRowSkeleton />

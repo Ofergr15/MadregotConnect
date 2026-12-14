@@ -186,7 +186,7 @@ describe('replay dry run (whole path: feed → store → claim → push → feed
     expect(db.tables.race_milestones).toHaveLength(12);
     expect(sent.length).toBe(6);
     const r1Finish = sent.find((s) => s.tag === `race-${EVENT}-r1-finish`)!;
-    expect(r1Finish.body).toBe(`שם r1 סיים/ה ב-${formatClock(profileSplits(REPLAY_PROFILES[0]).at(-1)!.elapsedSec)} 🎉`);
+    expect(r1Finish.body).toBe(`שם r1 · סיום ב-${formatClock(profileSplits(REPLAY_PROFILES[0]).at(-1)!.elapsedSec)} 🎉`);
     expect(r1Finish.to).not.toContain('r1');
     expect(r1Finish.to).not.toContain('offFan');
     expect(r1Finish.to).toContain('fan2'); // finish reaches the whole enabled club
@@ -203,6 +203,17 @@ describe('replay dry run (whole path: feed → store → claim → push → feed
         feedCards: db.tables.feed_items.map((f: any) => `${f.author_athlete_id} ${f.body}`),
       }, null, 1));
     }
+  });
+
+  it('eventId (the staff "pull now"): only that race is ticked; another active race is untouched', async () => {
+    const db = seed();
+    db.tables.race_live_config.push({ ...db.tables.race_live_config[0], event_id: 'ev-other', last_polled_at: null });
+    const out = await raceLiveTick({ db, nowMs: 600e3, force: true, eventId: EVENT });
+    expect(out.races).toBe(1);
+    expect(db.tables.race_live_config.find((c: any) => c.event_id === 'ev-other').last_polled_at).toBeNull();
+    expect(db.tables.race_live_config.find((c: any) => c.event_id === EVENT).last_polled_at).not.toBeNull();
+    const none = await raceLiveTick({ db, nowMs: 600e3, force: true, eventId: 'ev-missing' });
+    expect(none.races).toBe(0);
   });
 
   it('an opted-out runner is never stored, announced or shown to others', async () => {

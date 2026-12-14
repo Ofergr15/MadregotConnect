@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { fetchWeeklyVolume } from '@/lib/athletes/weekly-volume';
 import { addDaysToDateStr, getActivityWeekStart, israelDateAnchor, israelToday } from '@/lib/utils';
-import { weeklyBoard, squadStandings, SHOW_SQUAD_STANDINGS, type BoardMetric } from '@/lib/records/board';
+import { weeklyBoard, isOnBoard, squadStandings, SHOW_SQUAD_STANDINGS, type BoardMetric } from '@/lib/records/board';
 import { readRoster, myPrivacy } from '@/lib/records/server';
 import { recordsGate } from '@/lib/records/gate';
 import { dayKmOf, parseWeekOffset, type DayKmRow } from '@/lib/records/day-km';
@@ -25,7 +25,7 @@ export const dynamic = 'force-dynamic';
  * (periodStart/periodEnd; weekStart/weekEnd are null then). Squad standings stay
  * club-wide and week-only.
  *
- * Week only (b23): `dayKm[7]` — the club's km per day, Monday first — and `myDayKm[7]`
+ * Week only (b23): `dayKm[7]` — the board's km per day (same group + opt-out filter), Monday first — and `myDayKm[7]`
  * for the verified caller (never a caller-supplied id). `weekOffset=-1` reads last
  * activity week instead, so the screen can fall back when this week is still empty.
  */
@@ -39,7 +39,7 @@ export async function GET(request: Request) {
     const group = parseBoardGroup(params.get('group'));
     const db = createServerClient();
     const today = israelToday();
-    const roster = await readRoster(db, today);
+    const roster = await readRoster(db, today, { keepId: caller.athleteId, viewer: caller });
     const ranked = rosterInGroup(roster, group);
     const privacy = myPrivacy(roster.find((p) => p.id === caller.athleteId));
 
@@ -79,7 +79,11 @@ export async function GET(request: Request) {
     const board = weeklyBoard(ranked, totals, caller.athleteId, metric);
     const weekEnd = addDaysToDateStr(weekStart, 6);
     const daysLeft = Math.max(0, Math.round((Date.parse(`${weekEnd}T12:00:00Z`) - Date.parse(`${today}T12:00:00Z`)) / 86400000));
-    const { dayKm, myDayKm } = dayKmOf(await dayRowsP, weekStart, caller.athleteId);
+    // The club's day columns are the board's people only: the pace group asked for, without opt-outs
+    // (QA 26.11 #8). Otherwise the columns don't add up to the board under ?group=, and the gap between
+    // them leaks an opted-out runner's km. The caller's own row (myDayKm) is theirs regardless.
+    const onBoard = new Set(ranked.filter(isOnBoard).map((p) => p.id));
+    const { dayKm, myDayKm } = dayKmOf(await dayRowsP, weekStart, caller.athleteId, onBoard);
     return NextResponse.json({
       enabled: true,
       period,

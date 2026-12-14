@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireApprover } from '@/lib/auth/require-approver';
+import { requireMember } from '@/lib/auth/self-or-staff';
 
 export const dynamic = 'force-dynamic';
 
@@ -47,7 +48,13 @@ function sanitize(list: unknown): PracticeVideo[] {
   return clean.length ? clean : DEFAULT;
 }
 
-export async function GET() {
+// GET is member-gated (owner 03.12, CLAUDE.md "Recorded exposure change"): club content
+// for signed-in members — the practice page and the native Practice screen both send the
+// bearer. The gate sits outside the try so a failing auth lookup can never fall through to
+// the catch's 200 + DEFAULT.
+export async function GET(request: Request) {
+  const denied = await requireMember(request);
+  if (denied) return denied;
   try {
     const supabase = createServerClient();
     const { data } = await supabase.from('app_settings').select('value').eq('key', 'practice_videos').maybeSingle();
