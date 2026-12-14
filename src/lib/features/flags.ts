@@ -101,7 +101,6 @@ export const FEATURES = {
   new_record_sheet: { label: 'מסך שיא חדש (אפליקציה)', defaultEnabled: false },
   /** Native wellness strip on home. */
   wellness_strip: { label: 'פס בריאות (אפליקציה)', defaultEnabled: false },
-  /** Native weekly summary card on the week tab, Sunday 19:00 – Monday (b25, GET /api/week-story?mode=summary). */
   /** Shoes without their own limit get a default retire threshold (700 km) and its push (lib/shoes/mileage). */
   shoe_retire_alert: { label: 'התראת החלפת נעל (ברירת מחדל 700 ק״מ)', defaultEnabled: false },
   /** Web home: "today + my group's pace" card is the first element on the page (task 50). */
@@ -110,7 +109,12 @@ export const FEATURES = {
   web_feed_quiet: { label: 'פיד שקט באתר (כרטיס בשורה אחת)', defaultEnabled: false },
   /** Task 249: the @-autocomplete in the web group chat composer, over the room's members. Rendering tags as @Name is always on. */
   chat_mentions: { label: 'תיוג @ בצ׳אט קבוצה באתר', defaultEnabled: false },
+  /** Task 304: emoji reactions on group chat messages (web + POST/DELETE /api/group-chat/reactions, server-enforced). */
+  chat_reactions: { label: 'תגובות אימוג׳י בצ׳אט קבוצה', defaultEnabled: false },
+  /** Native weekly summary card on the week tab, Sunday 19:00 – Monday (b25, GET /api/week-story?mode=summary). */
   week_summary: { label: 'סיכום שבועי (אפליקציה)', defaultEnabled: false },
+  /** Task 303: the Sunday 19:00 weekly summary push. DRY RUN ONLY — GET /api/cron/week-summary-push sends nothing. */
+  week_summary_push: { label: 'התראת סיכום שבועי ביום ראשון 19:00 (ניסוי)', defaultEnabled: false },
   /** Native birthday year-in-review card. */
   birthday_year_card: { label: 'כרטיס שנה ביום הולדת (אפליקציה)', defaultEnabled: false },
   /** Native Apple Health data-source row. */
@@ -705,6 +709,9 @@ export const FEATURES = {
   /** Native (Messages): tapping a club update or pinned post opens it (native). Client-only switch: the server
    *  never reads it; off = the row is not tappable, as before. */
   native_msg_open_post: { label: 'הודעות: הקשה על עדכון מועדון או פוסט נעוץ פותחת אותו (אפליקציה)', defaultEnabled: false },
+  /** Native: how many hours until an ask-coach message counts as "לא טופל" on the app's staff screens (native).
+   *  Client-only switch: the server never reads it; off = the app keeps its built-in threshold, as before. */
+  native_unhandled_hours: { label: 'שעות עד "לא טופל" (אפליקציה)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;

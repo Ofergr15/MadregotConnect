@@ -4,6 +4,9 @@ import type { VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { COACH_ID } from '@/lib/constants';
 import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { loadPack } from './server';
+import { hasRole } from '@/lib/auth/roles';
+import { youthGroupIds } from '@/lib/youth/coach-role';
+import { isStaffRow } from '@/lib/youth/world';
 
 /**
  * Staff assign / clear a pack leader (set 13.12, native r-pack-leader-empty's staff path, flag
@@ -66,12 +69,20 @@ export async function assignLeader(db: Db, caller: VerifiedCaller, packId: strin
   if (!input) return err(400, 'bad_request', 'Body must be { athleteId: uuid, leader: boolean }');
   const pack = await loadPack(db as never, packId);
   if (!pack) return err(404, 'not_found', 'No such pack');
+  // Y8: leading a youth group makes a staff account the youth coach (lib/youth/coach-role.ts), so only an
+  // admin changes its leaders, and only a staff account can lead it (no adult runner leads minors).
+  // A failed youth read counts as a youth group (fails closed).
+  const youthGroups = await youthGroupIds(db as never);
+  const isYouthGroup = !youthGroups || youthGroups.has(packId);
+  if (isYouthGroup && !caller.isSuperUser && !hasRole(caller, 'admin')) return err(403, 'admin_only', 'Only an admin sets the youth coach');
 
   if (input.leader) {
-    const { data: a } = await db.from('athletes').select('id, status, coach_id').eq('id', input.athleteId)
-      .maybeSingle<{ id: string; status: string | null; coach_id: string | null }>();
+    // The role columns only for a youth group: every other pack reads exactly what it did before.
+    const { data: a } = await db.from('athletes').select(isYouthGroup ? 'id, status, coach_id, role, extra_roles' : 'id, status, coach_id').eq('id', input.athleteId)
+      .maybeSingle<{ id: string; status: string | null; coach_id: string | null; role?: string | null; extra_roles?: string[] | null }>();
     // Only an active member of this club can lead; anyone else is the same 400.
     if (!a || a.coach_id !== COACH_ID || (a.status ?? 'active') !== 'active') return err(400, 'invalid_athlete', 'Not an active club member');
+    if (isYouthGroup && !isStaffRow(a)) return err(400, 'youth_group_staff_only', 'A youth group is led by a staff account only');
     const { error } = await db.from('pack_leaders')
       .upsert({ pack_id: packId, athlete_id: input.athleteId, created_by: caller.athleteId }, { onConflict: 'pack_id,athlete_id', ignoreDuplicates: true });
     if (error) {
