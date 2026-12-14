@@ -13,6 +13,7 @@ export const MANAGE_GROUPS: ManageGroup[] = [
     key: 'staff', title: 'כלי צוות',
     items: [
       { label: 'מחכה לך', sub: 'הצטרפות, כאב ותשלומים — עם הפעולה', href: '/dashboard/staff/waiting', also: 'ממתינים בקשות כאב תשלום' },
+      { label: 'מי עוד לא רץ', sub: 'השבוע, לפי דבוקה, עם הודעה לכולם', href: '/dashboard/staff/not-run', also: 'לא רצו השבוע הודעה תזכורת' },
     ],
   },
   {
