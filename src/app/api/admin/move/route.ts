@@ -2,7 +2,9 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { authError, requireSession } from '@/lib/auth-session';
 import { readMaintenance } from '@/lib/maintenance';
-import { sendPushDetailed } from '@/lib/push';
+import { legacyPush } from '@/lib/notifications/legacy-transport';
+import { sendNotification } from '@/lib/notifications/send';
+import { unifiedSendersOn } from '@/lib/notifications/unified-flag';
 import { appendMoveLog, baseInfo, onNewProject, readMoveSnapshot, readMoveStatus, writeMoveSnapshot } from '@/lib/move/state';
 import { takeSnapshot } from '@/lib/move/checks';
 
@@ -66,7 +68,11 @@ export async function POST(request: Request) {
         const athleteId = g.auth.user.athleteId;
         if (!athleteId) return NextResponse.json({ error: 'No athlete row to push to.' }, { status: 400 });
         const { data } = await createServerClient().from('push_subscriptions').select('id, endpoint, p256dh, auth, athlete_id').eq('athlete_id', athleteId);
-        const r = await sendPushDetailed((data || []) as never, { title: 'בדיקת מעבר', body: `התראה מהשרת ב-${baseInfo().functionRegion}, מסד ${baseInfo().ref}`, url: '/dashboard/move', tag: 'move-check' });
+        const push = { title: 'בדיקת מעבר', body: `התראה מהשרת ב-${baseInfo().functionRegion}, מסד ${baseInfo().ref}`, url: '/dashboard/move', tag: 'move-check' };
+        // notif_unified_senders (d0112): one payload for every device, exactly as before.
+        const r = (await unifiedSendersOn())
+          ? await sendNotification('move_check', { devices: (data || []) as never }, { push: () => push, transport: 'single' })
+          : await legacyPush.detailed((data || []) as never, push);
         return NextResponse.json({ sent: r.sent, devices: (data || []).length });
       }
       default:
