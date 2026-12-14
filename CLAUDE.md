@@ -794,7 +794,8 @@ from the last 4 sent club weeks + `activity_plan_matches` completion (no LLM). R
 `/api/coach/week-suggestion*` (`requireStaffCaller`); **runners never read a draft** — no other module touches the
 table (`weekSuggestionIsolation.test.ts`). The approve writes `weekly_plans` through the coach save
 (`lib/plans/save-week.ts`, now shared with POST /api/plans) as a `draft` week, so runners see it only once the coach
-sends it. Contract `docs/native-contracts/coach-week-suggestion.md`.
+sends it. **No youth data enters a pack's basis** (Y1): `loadBasis` drops youth members and youth
+`activity_plan_matches` rows, and throws on a failed youth read (no draft stored). Contract `docs/native-contracts/coach-week-suggestion.md`.
 
 Recorded exposure change, **2026-12-13** (F1, owner decision 13.12, flag `pace_band_setting` club scope, default off;
 migration 416 unapplied): the **pace band** (how far from the target pace still counts as on target) becomes a
@@ -836,12 +837,20 @@ one small indexed read (`idx_athletes_is_youth`, at most once a minute); the onl
 health card (`youth_health`) and guardian consent (`youth_guardian_consent`) are service-role only (RLS on, anon
 and authenticated revoked) and **no route reads them yet**: a future one must be `requireStaff`. The `u21` role
 can only sit on a youth row (CHECK). Pinned by `src/__tests__/youthClosedWorld.test.ts` (one test per route, both
-directions, youth↔youth hidden, youth↔staff visible, + GPS + fast path). Y5 (14.12) closed the rest of the location surface: no LiveTrack link stored for a youth (race-live
+directions, youth↔youth hidden, youth↔staff visible, + GPS + fast path). Y6 (14.12) closed the boards that read `readRoster(…, { viewer })` (pack page, champions, weekly,
+podium, progress — it used to read only a test caller's `scope`, so an adult's roster kept every youth), the pack-leader
+screens (`packMembers(db, id, viewer)`), the academy benchmark board and `/api/public/stats`; pinned by
+`src/__tests__/youthAdultRoutesY6.test.ts`. Y5 (14.12) closed the rest of the location surface: no LiveTrack link stored for a youth (race-live
 `entries`), no live-map opt-in, no GPX (`activities/gpx`, the youth included), no trace / start point / place from
 `garmin/activity-details`, no route in the week story's long run or the academy workout sheet, and nothing to the run-chat
 model or its run cards — pinned by `src/__tests__/youthNoLocationY5.test.ts`. If you add a member-facing list of people, a feed read, a map or a push, filter it
 through `callerVisibility(db, caller)` / `hiddenFromCaller` / `gpsWithheld` / `sameWorldRecipients`, or a minor
 shows up in it.
+**A youth's week is only their own** (Y2): `youthPlanReader` (`src/lib/plans/scope-server.ts`) makes a youth read
+like an academy-only trainee — their own `weekly_plans` rows (academy or not) or nothing, never the club week or its
+day sessions — on the home (`/api/dashboard/weekly`), `/api/me/plan-history`, `/api/plans/week`, the feed week
+target and the watch (`loadOwnWeek`, `resendOwnDay`). A failed youth read keeps the club week (not youth data).
+Pinned by `src/__tests__/youthOwnWeekY2.test.ts`.
 
 Recorded exposure change, **2026-12-13** (set 13.12 C10, a new read + write for minors; migration 415 unapplied;
 flag `youth_u21` stays **off**, club scope): **the U21 youth ↔ staff thread**, GET/POST `/api/youth/messages`

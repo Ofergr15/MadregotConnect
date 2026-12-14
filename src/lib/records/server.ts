@@ -68,9 +68,16 @@ export async function readRoster(
   const all = (rows || []).filter((a) => !pending.has(String(a.id)) || String(a.id) === opts.keepId
     || (!!opts.viewer && seesPending(opts.viewer, String(a.id))));
   const test = await testRead;
-  const scope = opts.viewer && test.size > 0 ? (await callerVisibility(db as never, opts.viewer, test)).scope : null;
+  // Y6: the viewer's whole visibility, not only a test caller's scope. Before, it was asked only when
+  // test accounts existed and only `.scope` was read, so an adult's roster (scope null, the youth in
+  // `hidden`) still carried every U21 youth onto the pack page, champions, weekly and podium boards.
+  const vis = opts.viewer ? await callerVisibility(db as never, opts.viewer, test) : null;
+  const scope = vis?.scope ?? null;
   if (scope) rows = all.filter((a) => scope.athleteIds.has(String(a.id)));
-  else if (test.size > 0) rows = all.filter((a) => !test.has(String(a.id)) || String(a.id) === opts.keepId);
+  else {
+    rows = test.size > 0 ? all.filter((a) => !test.has(String(a.id)) || String(a.id) === opts.keepId) : all;
+    if (vis) rows = rows.filter((a) => String(a.id) === opts.keepId || vis.sees(String(a.id)));
+  }
 
   return (rows || []).map((a) => {
     const g = resolveGroup(a.groups?.name ?? null);

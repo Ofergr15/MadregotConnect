@@ -6,7 +6,7 @@ import { normalizeWorkoutParts } from '@/lib/plans/normalize-plan';
 import { withGroupPaces } from '@/lib/plans/watch-paces';
 import { paceGroupKeyFor } from '@/lib/plans/pace-group';
 import { pushWeekToAthlete } from '@/lib/garmin/push-week';
-import { isManualPlan } from '@/lib/plans/scope-server';
+import { isManualPlan, youthPlanReader } from '@/lib/plans/scope-server';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { appleCandidates, deliverWeek, resolveWatchProvider, type WatchProvider } from './index';
 
@@ -20,7 +20,7 @@ type Db = ReturnType<typeof createServerClient>;
 export async function loadOwnWeek(athleteId: string, weekStartDate = getDisplayWeekStart(new Date())) {
   const supabase = createServerClient();
   // The row and the plan don't depend on each other: asked together, one round trip.
-  const [{ data: athlete }, { data: clubRow }, { data: manualRows }] = await Promise.all([supabase
+  const [{ data: athlete }, { data: clubRow }, { data: manualRows }, youth] = await Promise.all([supabase
     .from('athletes')
     .select('id, name, garmin_auth, is_academy, group_id, groups!group_id(pace_profile)')
     .eq('id', athleteId)
@@ -45,11 +45,14 @@ export async function loadOwnWeek(athleteId: string, weekStartDate = getDisplayW
     .eq('coach_id', COACH_ID)
     .eq('week_start_date', weekStartDate)
     .eq('athlete_id', athleteId)
-    .order('created_at', { ascending: false })]);
+    .order('created_at', { ascending: false }),
+  // A youth has no club week either: only a week written for them (Y2, scope-server.ts).
+  youthPlanReader(athleteId)]);
   const manual = ((manualRows || []) as { id: string; parsed_workouts: unknown; status: string }[]).find(isManualPlan);
   // An academy-only trainee (no club group) has no club week: only a week written for them.
-  const plan = isAcademyOnly(athlete as { is_academy?: boolean | null; group_id?: string | null } | null) ? null : clubRow;
-  return { supabase, weekStartDate, athlete, plan: manual || plan };
+  const ownOnly = youth || isAcademyOnly(athlete as { is_academy?: boolean | null; group_id?: string | null } | null);
+  const plan = ownOnly ? null : clubRow;
+  return { supabase, weekStartDate, athlete, plan: manual || plan, ownOnly };
 }
 
 /** Garmin when the row says so — decided without a query. Otherwise the Apple lookup. */
