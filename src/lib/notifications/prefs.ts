@@ -2,14 +2,25 @@
 // categories in src/lib/push.ts. A missing key = opted IN (receive everything),
 // so defaults are all-on and nothing is silenced unless explicitly turned off —
 // except for the staff exception below.
-export const CATEGORIES = ['workouts', 'coach', 'achievements', 'program', 'teammates', 'news', 'events', 'management', 'plan_ready'] as const;
+export const CATEGORIES = ['workouts', 'coach', 'achievements', 'program', 'teammates', 'news', 'events', 'management', 'plan_ready', 'sharing'] as const;
 export type Category = (typeof CATEGORIES)[number];
 export const DEFAULTS: Record<Category, boolean> = {
   workouts: true, coach: true, achievements: true, program: true, teammates: true, news: true, events: true, management: true,
   // Opt-in (Ofer, 2026-11-21): "notify me when the plan is published" — the button on השבוע's no-plan card.
   // Off until the member asks, so nobody gets a second ping beside the coach's own 'program' notice.
   plan_ready: false,
+  // d0112: a teammate shared a workout with you / answered your share (lib/workout-shares). On by default, like
+  // every member channel; no toggle renders it yet (NotificationPrefs.tsx lists its rows by hand) — the UI round
+  // adds the row. Grouped under 'sharing' in lib/notifications/categories.ts.
+  sharing: true,
 };
+
+/**
+ * Categories a member turns on only by asking for them (DEFAULTS false for everyone): today `plan_ready`,
+ * the "notify me when the plan is published" button. A group switch never turns one of these ON
+ * (lib/notifications/categories.ts applyGroup) — "club on" is not "send me a second plan ping".
+ */
+export const OPT_IN_CATEGORIES: readonly Category[] = ['plan_ready'];
 
 /**
  * Categories that default to OFF for staff (admin / coach / academy_coach).
@@ -208,6 +219,16 @@ export const KIND_CATEGORY: Record<string, Category> = {
   push_approval: 'management',
   // The Sunday 19:00 weekly summary push (lib/weekly-summary/summary-push.ts, dry run for now) — like the weekly recap.
   week_summary: 'achievements',
+  // d0112 (lib/notifications/send.ts): broadcasts that used to call the push transport directly. Each keeps the
+  // category it was already sent with, so muting behaves exactly as before; they are push-only (no inbox row).
+  cheer: 'teammates',
+  club_story: 'news',
+  perk_new: 'news',
+  photos_import: 'news',
+  photos_tagged: 'news',
+  // d0112 workout sharing (lib/workout-shares, flag notif_workout_share): a share to you, and the answer to yours.
+  workout_share: 'sharing',
+  workout_share_response: 'sharing',
 };
 
 /**
