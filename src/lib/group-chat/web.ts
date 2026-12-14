@@ -3,6 +3,7 @@
 // becomes on screen. The pages are thin; everything decided here is pinned by groupChatWeb.test.ts.
 
 import type { ChatRow } from './logic';
+import { reactionChips, type ReactionChip, type ReactionFieldsLike } from './reactions';
 
 export interface ChatList {
   chats: ChatRow[];
@@ -47,7 +48,7 @@ export function lastAtLabel(iso: string | null, now: Date = new Date()): string 
 }
 
 /** The few fields of a Stream message the thread reads. */
-export interface StreamMessageLike {
+export interface StreamMessageLike extends ReactionFieldsLike {
   id: string;
   text?: string | null;
   type?: string;
@@ -66,6 +67,8 @@ export interface ThreadLine {
   at: string | null;
   mine: boolean;
   attachments: unknown[];
+  /** Task 304: the emoji chips under the bubble (empty when nobody reacted). */
+  reactions: ReactionChip[];
 }
 
 /** Top-level, not deleted, oldest first — the thread as a member reads it. */
@@ -80,6 +83,7 @@ export function threadLines(messages: readonly StreamMessageLike[], viewerId: st
       at: m.created_at ? new Date(m.created_at).toISOString() : null,
       mine: !!viewerId && m.user?.id === viewerId,
       attachments: Array.isArray(m.attachments) ? m.attachments : [],
+      reactions: reactionChips(m),
     }))
     .sort((a, b) => (a.at && b.at ? Date.parse(a.at) - Date.parse(b.at) : 0));
 }
