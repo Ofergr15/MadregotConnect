@@ -2,6 +2,7 @@ import type { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { activityLocalDateStr, planWeekStartOf } from '@/lib/utils';
 import { assessWorkout, buildPlannedWorkout, type WorkoutAdherence } from '@/lib/academy/adherence';
+import { paceBandOn, paceBandTolerancesFor } from '@/lib/pace-band/server';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
 import { laneWorkouts, type Lane } from '@/lib/academy/group-lane';
 import { loadAttendedLanes, loadPackLanes } from '@/lib/groups/pack-history';
@@ -231,7 +232,7 @@ export async function loadFeedPlanVerdicts(
     // workout's entire content, its per-rep paces, is unreadable, so `buildVerdict`
     // correctly refuses to score it and the card loses its ring. Nothing off them
     // reaches the client; only the five-field summary crosses the wire.
-    const [laneOn, indivRes, sharedRes, settings, executed, runMatches, satellites] = await Promise.all([
+    const [laneOn, indivRes, sharedRes, settings, executed, runMatches, satellites, paceBandIsOn] = await Promise.all([
       // The pack each runner was in ON the run's day, not today's (migration 145).
       loadPackLanes(supabase, athleteIds),
       supabase
@@ -252,8 +253,11 @@ export async function loadFeedPlanVerdicts(
       // Warm-ups and cool-downs saved on their own are part of a session, never a try at it.
       // Depends only on the runs, so it rides in this batch instead of a round trip after it.
       satelliteIds(supabase, runs).catch(() => new Set<string>()),
+      // `pace_band_setting` — one fixed read, in this wave so it costs no round trip.
+      paceBandOn(supabase),
     ]);
-    const { tolerances } = settings;
+    // The pace band per runner while `pace_band_setting` is on; the club's (±10) for all otherwise.
+    const tolerancesFor = await paceBandTolerancesFor(supabase, settings.tolerances, athleteIds, paceBandIsOn);
 
     // Newest-first from the queries, so the FIRST row seen for a key wins and
     // duplicate plans for one week resolve the same way the segments route does.
@@ -320,6 +324,7 @@ export async function loadFeedPlanVerdicts(
       laneWrites.push(saveResolvedLane(supabase, row.id, { lane, source: laneSource }, match));
       const planned = plannedFor(lane);
       if (!planned) continue;
+      const tolerances = tolerancesFor(row.athlete_id);
 
       const graded = assessWorkout(
         buildPlannedWorkout(planned, date),
