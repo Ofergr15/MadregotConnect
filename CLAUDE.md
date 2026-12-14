@@ -845,7 +845,9 @@ picked runners, `academy/segments` bands, `plans/week?lane=`, follow and the qua
 public post) — pinned by `src/__tests__/youthAdultRoutesY6b.test.ts`. Y5 (14.12) closed the rest of the location surface: no LiveTrack link stored for a youth (race-live
 `entries`), no live-map opt-in, no GPX (`activities/gpx`, the youth included), no trace / start point / place from
 `garmin/activity-details`, no route in the week story's long run or the academy workout sheet, and nothing to the run-chat
-model or its run cards — pinned by `src/__tests__/youthNoLocationY5.test.ts`. If you add a member-facing list of people, a feed read, a map or a push, filter it
+model or its run cards — pinned by `src/__tests__/youthNoLocationY5.test.ts`. Y3 (14.12): a youth's `POST /api/feed/media` is re-encoded by sharp (EXIF/GPS dropped,
+always JPEG; an unreadable file such as HEIC is 415 `youth_photo_format`); photo posts and pack stories are pinned
+both ways in `src/__tests__/youthMediaY3.test.ts`. If you add a member-facing list of people, a feed read, a map or a push, filter it
 through `callerVisibility(db, caller)` / `hiddenFromCaller` / `gpsWithheld` / `sameWorldRecipients`, or a minor
 shows up in it.
 **A youth's week is only their own** (Y2): `youthPlanReader` (`src/lib/plans/scope-server.ts`) makes a youth read
