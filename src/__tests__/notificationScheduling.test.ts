@@ -111,6 +111,9 @@ describe('describeNotificationRow', () => {
   it('a one-off scheduled notification with a next_run_at shows the formatted date', () => {
     const result = describeNotificationRow({ ...base, next_run_at: '2026-03-01T10:00:00.000Z' });
     expect(result.statusText).not.toBe('מתוזמן'); // real date, not the generic fallback
+    // 10:00Z on 1.3 is 12:00 in Israel — whatever zone the viewer's browser is in.
+    expect(result.statusText).toMatch(/12:00/);
+    expect(result.statusText).toMatch(/1\.3\.2026/);
     expect(result.iconKind).toBe('scheduled');
     expect(result.iconBg).toBe('bg-band-3');
   });

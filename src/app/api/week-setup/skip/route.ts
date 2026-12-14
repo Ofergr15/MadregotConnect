@@ -4,10 +4,10 @@ import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { canEdit } from '@/lib/week-setup/model';
 import { ownerSectionOf, STEPS, type Step } from '@/lib/week-setup/log';
 import { loadOwners, logWeek, whoOf } from '@/lib/week-setup/server';
+import { isCalendarDate } from '@/lib/calendar-date';
 
 export const dynamic = 'force-dynamic';
 
-const SUNDAY = /^\d{4}-\d{2}-\d{2}$/;
 /** What a week may do without (lib/week-setup/model readiness). */
 const SKIPPABLE: Step[] = ['nutrition', 'polls', 'message'];
 
@@ -18,7 +18,7 @@ export async function POST(request: Request) {
   const { denied, caller } = await requireStaffCaller(request);
   if (denied) return denied;
   const body = await request.json().catch(() => null);
-  const week = typeof body?.week === 'string' && SUNDAY.test(body.week) ? body.week : null;
+  const week = typeof body?.week === 'string' && isCalendarDate(body.week) ? body.week : null;
   const step = STEPS.includes(body?.step) ? (body.step as Step) : null;
   if (!week || !step || !SKIPPABLE.includes(step)) return NextResponse.json({ error: 'week and a skippable step are required' }, { status: 400 });
   const supabase = createServerClient();

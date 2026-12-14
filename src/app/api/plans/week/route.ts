@@ -1,3 +1,4 @@
+import { youthHidesTarget } from '@/lib/youth/world';
 import { withoutDraftsFor } from '@/lib/plans/scope';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
@@ -6,11 +7,12 @@ import { COACH_ID } from '@/lib/constants';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { pickPlan, planRowsFilter, isAcademyOnly, rowsForReader } from '@/lib/plans/scope';
 import { buildWeekBreakdown } from '@/lib/plans/workout-parsing';
-import { ownPlanRowsCount, withoutOwnRows } from '@/lib/plans/scope-server';
+import { ownPlanRowsCount, withoutOwnRows, youthPlanReader } from '@/lib/plans/scope-server';
 import { laneWorkouts, type Lane } from '@/lib/academy/group-lane';
 import { groupNumberForAthlete } from '@/lib/plans/match-athlete-activities';
 import { daySessionWorkouts, mergeDaySessions } from '@/lib/day-session/week-merge';
 import { requireTraineeAccess } from '@/lib/academy/pairing-server';
+import { isCalendarDate } from '@/lib/calendar-date';
 
 export const dynamic = 'force-dynamic';
 
@@ -38,7 +40,7 @@ export async function GET(req: NextRequest) {
     if (denied) return denied;
 
     const weekStart = req.nextUrl.searchParams.get('weekStart');
-    if (!weekStart || !/^\d{4}-\d{2}-\d{2}$/.test(weekStart)) {
+    if (!weekStart || !isCalendarDate(weekStart)) {
       return NextResponse.json({ error: 'weekStart (YYYY-MM-DD) is required' }, { status: 400 });
     }
 
@@ -56,13 +58,17 @@ export async function GET(req: NextRequest) {
       const access = await requireTraineeAccess(req, laneParam as string);
       if (!access.denied) asTrainee = laneParam;
     }
+    // Y6: a U21 youth's lane is not there for an adult (nor another athlete's for a youth).
+    if (forOther && !asTrainee && (await youthHidesTarget(createServerClient(), caller, laneParam))) {
+      return NextResponse.json({ error: 'not found', code: 'not_found' }, { status: 404 });
+    }
     const whose = asTrainee ?? caller.athleteId;
     // A week can have more than one row (e.g. a draft + a pushed version) —
     // prefer 'pushed', same precedence as /api/dashboard/weekly.
     // Everything this answer may need goes out at once (it was three waves in a row, on
     // every home and feed open): the row that says academy-only, the day sessions and the
     // reader's lane are read alongside the plan rows, and dropped when they turn out unused.
-    const [{ data: rowsRaw }, ownCounts, whoseRow, daySessionsAll, laneRead] = await Promise.all([
+    const [{ data: rowsRaw }, ownCounts, whoseRow, daySessionsAll, laneRead, whoseYouth] = await Promise.all([
       supabase
         .from('weekly_plans')
         .select('parsed_workouts, status, created_at, athlete_id')
@@ -74,10 +80,12 @@ export async function GET(req: NextRequest) {
       laneParam ? supabase.from('athletes').select('is_academy, group_id').eq('id', whose).maybeSingle().then((r) => r.data) : Promise.resolve(null),
       daySessionWorkouts(weekStart),
       laneOf ? groupNumberForAthlete(supabase, laneOf, weekStart) : Promise.resolve(null),
+      // A youth's week is only their own rows, on the Program page too (Y2, scope-server.ts).
+      youthPlanReader(whose),
     ]);
     // An academy-only trainee's "my week" (their own card, or their coach's `&academy=1` read)
     // is only the week their coach writes — never the club's rows or day sessions.
-    const academyOnly = !!laneParam && (!forOther || !!asTrainee) && isAcademyOnly(whoseRow);
+    const academyOnly = (!forOther || !!asTrainee) && ((!!laneParam && isAcademyOnly(whoseRow)) || whoseYouth);
     const rows = forOther && !asTrainee ? (rowsRaw || []).filter((r) => !r.athlete_id) : rowsForReader(withoutOwnRows(rowsRaw, ownCounts), whose, academyOnly);
 
     // The caller's own academy week first, never another trainee's (lib/plans/scope.ts).

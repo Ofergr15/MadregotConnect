@@ -5,6 +5,8 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getStreamServerClient } from '@/lib/stream/server';
+import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
+import { isRunActivityType } from '@/lib/prs/pr-buckets';
 import { readCharacterization, type Characterization } from './characterization';
 import { loadGoal } from './goal-server';
 import type { GoalKind } from './goal';
@@ -83,4 +85,37 @@ export async function loadGoalCharacterization(supabase: Db, athleteId: string):
 /** The red dot. Never throws and never waits more than 1.5 s. */
 export async function loadTraineeUnread(athleteId: string): Promise<number> {
   try { return await traineeUnreadCount(getStreamServerClient(), athleteId); } catch { return 0; }
+}
+
+/**
+ * Every activity since they joined, for the journey tiles — runs, kilometres and
+ * the longest one. Paged because PostgREST caps a response at 1000 rows, and ordered
+ * by id because without a total order each page may come back in a different order:
+ * past 1000 runs (a member with no join date reads their whole history) the tiles
+ * counted some runs twice and others never.
+ */
+export async function loadJourneyActivities(
+  supabase: Db,
+  athleteId: string,
+  since: string | null,
+): Promise<{ runs: number; meters: number; longest: number }> {
+  const acc = { runs: 0, meters: 0, longest: 0 };
+  for (let offset = 0; ; offset += 1000) {
+    let q = supabase
+      .from('athlete_activities')
+      .select('distance, activity_type').or(RUNS_ONLY_OR)
+      .eq('athlete_id', athleteId);
+    if (since) q = q.gte('start_time', `${since}T00:00:00Z`);
+    const { data: page, error } = await q.order('id').range(offset, offset + 999);
+    if (error || !page || page.length === 0) break;
+    for (const r of page as Array<{ distance: unknown; activity_type?: string | null }>) {
+      if (!isRunActivityType(r.activity_type)) continue;   // a ride is not km on the running board (#82)
+      const d = Number(r.distance) || 0;
+      acc.runs += 1;
+      acc.meters += d;
+      if (d > acc.longest) acc.longest = d;
+    }
+    if (page.length < 1000) break;
+  }
+  return acc;
 }

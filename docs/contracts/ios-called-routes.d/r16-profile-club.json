@@ -1,0 +1,15 @@
+{
+  "$comment": "Round 16 profile + records (#447). Same shape as ../ios-called-routes.json; read by src/__tests__/iosCalledRoutes.test.ts (from #327) when it is on main.",
+  "called": [
+    { "method": "GET", "path": "/api/athletes/volume-history", "contract": "athletes.volume-history", "source": "native-private polish/profile-v30 (docs/round-16-summary.md screen 3; contract #447)" },
+    { "method": "GET", "path": "/api/athletes/heatmap", "contract": "athletes.heatmap", "source": "native-private polish/profile-v30 (docs/round-16-summary.md screen 3; contract #447)" },
+    { "method": "GET", "path": "/api/athletes/prs", "contract": "athletes.prs", "source": "native-private polish/profile-v30 (docs/round-16-summary.md screen 3; contract #447)" },
+    { "method": "GET", "path": "/api/athletes/[id]/stats", "contract": "athletes.stats", "source": "native-private polish/profile-v30 (docs/round-16-summary.md screen 3; contract #447)" },
+    { "method": "GET", "path": "/api/shoes", "contract": "shoes.list", "source": "native-private polish/profile-v30 (docs/round-16-summary.md screen 3; contract #447)" },
+    { "method": "GET", "path": "/api/club/records", "contract": "club.records", "source": "native-private polish/club-v30 (docs/round-16-summary.md screen 4; contract #447)" },
+    { "method": "GET", "path": "/api/club/records/podium", "contract": "club.records.podium", "source": "native-private polish/club-v30 (docs/round-16-summary.md screen 4; contract #447)" },
+    { "method": "GET", "path": "/api/records/weekly", "contract": "records.weekly", "source": "native-private polish/club-v30 (docs/round-16-summary.md screen 4; contract #447)" },
+    { "method": "GET", "path": "/api/records/progress", "contract": "records.progress", "source": "native-private polish/club-v30 (docs/round-16-summary.md screen 4; contract #447)" },
+    { "method": "GET", "path": "/api/records/champions", "contract": "records.champions", "source": "native-private polish/club-v30 (docs/round-16-summary.md screen 4; contract #447)" }
+  ]
+}

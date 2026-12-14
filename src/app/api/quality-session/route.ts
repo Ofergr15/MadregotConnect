@@ -5,10 +5,10 @@ import { SPECIAL_DAYS_KEY, loadQualitySession, loadSpecialDays, qualityPush } fr
 import { parseAt } from '@/lib/quality-session/model';
 import { notifyAthlete } from '@/lib/push';
 import { isStoryEditor } from '@/lib/quality-session/access';
+import { isCalendarDate } from '@/lib/calendar-date';
 
 export const dynamic = 'force-dynamic';
 
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 // GET /api/quality-session?date=YYYY-MM-DD
 //   -> { date, label, workout, runs } — is it a quality day (workout null when
@@ -25,7 +25,7 @@ export async function GET(request: Request) {
   }
 
   const date = new URL(request.url).searchParams.get('date') || '';
-  if (!DATE.test(date)) return NextResponse.json({ error: 'date must be YYYY-MM-DD' }, { status: 400 });
+  if (!isCalendarDate(date)) return NextResponse.json({ error: 'date must be YYYY-MM-DD' }, { status: 400 });
 
   try {
     return NextResponse.json(await loadQualitySession(createServerClient(), date));
@@ -50,7 +50,7 @@ export async function POST(request: Request) {
 
   const body = await request.json().catch(() => ({}));
   const date = typeof body?.date === 'string' ? body.date : '';
-  if (!DATE.test(date)) return NextResponse.json({ error: 'date must be YYYY-MM-DD' }, { status: 400 });
+  if (!isCalendarDate(date)) return NextResponse.json({ error: 'date must be YYYY-MM-DD' }, { status: 400 });
   const at = typeof body?.at === 'string' && parseAt(body.at)?.date === date ? body.at : null;
 
   try {
@@ -82,7 +82,7 @@ export async function PUT(request: Request) {
 
   const body = await request.json().catch(() => ({}));
   const date = typeof body?.date === 'string' ? body.date : '';
-  if (!DATE.test(date)) return NextResponse.json({ error: 'date must be YYYY-MM-DD' }, { status: 400 });
+  if (!isCalendarDate(date)) return NextResponse.json({ error: 'date must be YYYY-MM-DD' }, { status: 400 });
   const special = body?.special === true;
 
   try {

@@ -31,7 +31,7 @@ const KM_READERS = [
   'lib/reports/last-7-days.ts',             // weekly recap push
   'lib/weekly-snapshots.ts',                // durable rollup (#82)
   'app/api/public/stats/route.ts',          // signed-out club totals (#82)
-  'app/api/academy/me/route.ts',            // trainee totals (#82)
+  'lib/academy/me-reads.ts',                // trainee journey totals, for /api/academy/me (#82)
   'app/api/academy/stats/route.ts',         // academy totals (#82)
   'app/api/academy/members/route.ts',       // kmWeek on the members table (#82)
   'app/api/academy/trends/route.ts',        // weekly km trend (#82)

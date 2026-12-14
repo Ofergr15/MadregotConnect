@@ -122,7 +122,8 @@ export interface ReminderForm {
   band: FormBandKey;
 }
 
-const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, '0')}`;
+// Whole seconds first, then split — rounding only the remainder printed 299.6 s as "4:60".
+const clock = (sec: number) => { const r = Math.round(sec); return `${Math.floor(r / 60)}:${String(r % 60).padStart(2, '0')}`; };
 const kmText = (m: number) => {
   const v = Math.round(m / 100) / 10;
   return Number.isInteger(v) ? String(v) : v.toFixed(1);

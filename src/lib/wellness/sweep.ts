@@ -3,6 +3,7 @@ import { rotateAfter } from '@/lib/cron/budget';
 import { GarminClient } from '@/lib/garmin/client';
 import { israelToday } from '@/lib/utils';
 import { isPartialNight } from '@/lib/academy/normal-range';
+import { isMissingColumn } from '@/lib/supabase/schema-drift';
 
 /**
  * The nightly sleep + resting-HR pull (#69).
@@ -114,6 +115,33 @@ export function deepPassPicks(candidates: Array<{ id: string; lastDeepPass: stri
   return new Set(order.slice(0, slots).map(c => c.id));
 }
 
+type WellnessRow = {
+  athlete_id: string; date: string; sleep_seconds: number | null; resting_hr: number | null;
+  sleep_score?: number | null; fetched_at: string;
+};
+
+/**
+ * Upsert wellness rows, surviving a database that does not have `sleep_score` yet
+ * (migration 405, pasted by hand): on a missing-column error the same rows go again
+ * without it, like the `is_academy` fallback above. `state.noScore` remembers the answer,
+ * so a sweep asks the database once, not once per athlete.
+ */
+export async function upsertWellnessRows(
+  supabase: SupabaseClient,
+  rows: WellnessRow[],
+  state: { noScore?: boolean } = {},
+): Promise<{ error: unknown; scoreStored: boolean }> {
+  const strip = () => rows.map(({ sleep_score: _drop, ...r }) => r);
+  if (!state.noScore) {
+    const { error } = await supabase.from('athlete_wellness').upsert(rows, { onConflict: 'athlete_id,date' });
+    if (!error) return { error: null, scoreStored: true };
+    if (!isMissingColumn(error, 'sleep_score')) return { error, scoreStored: false };
+    state.noScore = true;
+  }
+  const { error } = await supabase.from('athlete_wellness').upsert(strip(), { onConflict: 'athlete_id,date' });
+  return { error: error ?? null, scoreStored: false };
+}
+
 export async function sweepWellness(
   supabase: SupabaseClient,
   today = israelToday(),
@@ -144,6 +172,8 @@ export async function sweepWellness(
   /** Nights Garmin answered with an error (not "nothing that night"). */
   let nightErrors = 0;
   const failed: string[] = [];
+  /** Shared by every upsert this run: set once the database says `sleep_score` is missing. */
+  const upsertState: { noScore?: boolean } = {};
 
   // ── What each athlete has, and who gets tonight's deep passes ──
   // Rotated past the last run's cursor, so athletes a cut-short run never reached go first.
@@ -185,7 +215,7 @@ export async function sweepWellness(
       if (lookback > LOOKBACK_DAYS) backfilled += 1;
 
       const client = new GarminClient(athlete.garmin_auth as any);
-      const rows: Array<{ athlete_id: string; date: string; sleep_seconds: number | null; resting_hr: number | null; fetched_at: string }> = [];
+      const rows: WellnessRow[] = [];
       let errors = 0;
       for (const date of nights) {
         try {
@@ -193,7 +223,7 @@ export async function sweepWellness(
           fetched++;
           rows.push({
             athlete_id: athlete.id, date,
-            sleep_seconds: w.sleepSeconds, resting_hr: w.restingHr,
+            sleep_seconds: w.sleepSeconds, resting_hr: w.restingHr, sleep_score: w.sleepScore ?? null,
             fetched_at: new Date().toISOString(),
           });
         } catch {
@@ -210,11 +240,11 @@ export async function sweepWellness(
       if (lookback > LOOKBACK_DAYS && !rows.some(r => dayGap(r.date, r.fetched_at) > LOOKBACK_DAYS)) {
         const oldest = daysBefore(today, BACKFILL_LOOKBACK_DAYS - 1);
         if (!have.some(r => r.date === oldest && (r.sleep_seconds != null || r.resting_hr != null)) && !rows.some(r => r.date === oldest)) {
-          rows.push({ athlete_id: athlete.id, date: oldest, sleep_seconds: null, resting_hr: null, fetched_at: new Date().toISOString() });
+          rows.push({ athlete_id: athlete.id, date: oldest, sleep_seconds: null, resting_hr: null, sleep_score: null, fetched_at: new Date().toISOString() });
         }
       }
       if (rows.length) {
-        const { error: upErr } = await supabase.from('athlete_wellness').upsert(rows, { onConflict: 'athlete_id,date' });
+        const { error: upErr } = await upsertWellnessRows(supabase, rows, upsertState);
         if (upErr) throw upErr;
         stored += rows.filter(r => r.sleep_seconds != null || r.resting_hr != null).length;
       }
@@ -247,10 +277,9 @@ export async function fetchNight(
     const w = await Promise.race([client.getWellness(date), timeout]).finally(() => clearTimeout(timer));
     if (!w) return null;
     const row = { sleep_seconds: w.sleepSeconds, resting_hr: w.restingHr };
-    await supabase.from('athlete_wellness').upsert(
-      { athlete_id: athleteId, date, ...row, fetched_at: new Date().toISOString() },
-      { onConflict: 'athlete_id,date' },
-    );
+    await upsertWellnessRows(supabase, [
+      { athlete_id: athleteId, date, ...row, sleep_score: w.sleepScore ?? null, fetched_at: new Date().toISOString() },
+    ]);
     return row;
   } catch {
     return null;

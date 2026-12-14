@@ -7,10 +7,10 @@ import { canEdit } from '@/lib/week-setup/model';
 import { loadOwners, whoOf } from '@/lib/week-setup/server';
 import { removePoll, upsertPoll, validPoll, type PlannedPoll } from '@/lib/week-setup/planned-polls';
 import { loadPlannedPolls, publishPoll, savePlannedPolls } from '@/lib/week-setup/planned-polls-server';
+import { isCalendarDate } from '@/lib/calendar-date';
 
 export const dynamic = 'force-dynamic';
 
-const SUNDAY = /^\d{4}-\d{2}-\d{2}$/;
 const UUID = /^[0-9a-f-]{36}$/i;
 
 /** The polls' owner who may also publish (a poll goes out to members as the club). */
@@ -32,7 +32,7 @@ export async function POST(request: Request) {
   const g = await gate(request);
   if ('denied' in g) return g.denied;
   const body = await request.json().catch(() => null);
-  const week = typeof body?.week === 'string' && SUNDAY.test(body.week) ? body.week : null;
+  const week = typeof body?.week === 'string' && isCalendarDate(body.week) ? body.week : null;
   const x = (body?.poll ?? {}) as Partial<PlannedPoll>;
   if (!week) return NextResponse.json({ error: 'week is required' }, { status: 400 });
   const now = new Date().toISOString();
@@ -82,7 +82,7 @@ export async function DELETE(request: Request) {
   const g = await gate(request);
   if ('denied' in g) return g.denied;
   const body = await request.json().catch(() => null);
-  const week = typeof body?.week === 'string' && SUNDAY.test(body.week) ? body.week : null;
+  const week = typeof body?.week === 'string' && isCalendarDate(body.week) ? body.week : null;
   const id = typeof body?.id === 'string' && UUID.test(body.id) ? body.id : null;
   if (!week || !id) return NextResponse.json({ error: 'week and id are required' }, { status: 400 });
   const supabase = createServerClient();

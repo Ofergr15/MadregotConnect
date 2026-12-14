@@ -4,10 +4,10 @@ import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { canEdit } from '@/lib/week-setup/model';
 import { loadOwners } from '@/lib/week-setup/server';
 import { watchBatches } from '@/lib/week-setup/watch-batches';
+import { isCalendarDate } from '@/lib/calendar-date';
 
 export const dynamic = 'force-dynamic';
 
-const SUNDAY = /^\d{4}-\d{2}-\d{2}$/;
 const UUID = /^[0-9a-f-]{36}$/i;
 
 // GET /api/week-setup/watches?week=YYYY-MM-DD[&only=id,id] → { planId, batches, runners } — the
@@ -18,7 +18,7 @@ export async function GET(request: Request) {
   if (denied) return denied;
   const url = new URL(request.url);
   const week = url.searchParams.get('week') || '';
-  if (!SUNDAY.test(week)) return NextResponse.json({ error: 'week is required' }, { status: 400 });
+  if (!isCalendarDate(week)) return NextResponse.json({ error: 'week is required' }, { status: 400 });
   const only = (url.searchParams.get('only') || '').split(',').filter((x) => UUID.test(x));
   const supabase = createServerClient();
   const roles = caller.roles ?? [caller.role];

@@ -80,7 +80,7 @@ function PhotoSlide({ p, active }: { p: ViewerPhoto; active: boolean }) {
   );
 }
 
-export function MediaViewer({ items, startId, title, onClose, from, filter: startFilter = 'all', onShareFolder, onCover }: {
+export function MediaViewer({ items, startId, title, onClose, from, filter: startFilter = 'all', onShareFolder, onCover, plain = false }: {
   /** The session, photos and videos, in the order they were shot. */
   items: MediaItem[];
   startId: string;
@@ -94,6 +94,8 @@ export function MediaViewer({ items, startId, title, onClose, from, filter: star
   onShareFolder?: () => void;
   /** The admin's only: this photo or video's frame becomes the folder's cover. */
   onCover?: (id: string) => void;
+  /** No save / share: the URLs are short-lived signed links to a private bucket, never opened or handed out. */
+  plain?: boolean;
 }) {
   const t = useTranslations('photosPage');
   const hasBoth = items.some((x) => x.kind === 'photo') && items.some((x) => x.kind === 'video');
@@ -277,6 +279,16 @@ export function MediaViewer({ items, startId, title, onClose, from, filter: star
     return () => { el.removeEventListener('scroll', onScroll); el.removeEventListener('scrollend', landed); cancelAnimationFrame(raf); if (settle) clearTimeout(settle); };
   }, [apply, settleOn]);
 
+  // ── focus: into the dialog on open, back where it was on close (task 262) ──────────
+  // A modal that leaves focus on the page behind it reads the hidden page to a screen
+  // reader and Tab walks the grid under the black.
+  const closeRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    closeRef.current?.focus({ preventScroll: true });
+    return () => { before?.focus?.({ preventScroll: true }); };
+  }, []);
+
   // ── keys, and the page behind ──────────────────────────────────────────────────
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -458,7 +470,7 @@ export function MediaViewer({ items, startId, title, onClose, from, filter: star
     <div className="fixed inset-0 z-[2000] text-white" role="dialog" aria-modal="true" aria-label={title} dir="rtl">
       <div ref={bgRef} className={cn('absolute inset-0 bg-black transition-opacity duration-300', opening?.at === 'from' ? 'opacity-0' : 'opacity-100')} />
 
-      <div ref={stageRef} onClick={onTap} className={cn('absolute inset-0 select-none overflow-hidden', opening && 'opacity-0')}>
+      <div ref={stageRef} onClick={onTap} data-pointer-only className={cn('absolute inset-0 select-none overflow-hidden', opening && 'opacity-0')}>
         <div
           ref={trackRef}
           // Native snap + momentum; while zoomed the track stops paging and the finger pans.
@@ -481,10 +493,10 @@ export function MediaViewer({ items, startId, title, onClose, from, filter: star
           })}
         </div>
         {i < list.length - 1 && (
-          <button onClick={() => go(i + 1)} aria-label={t('next')} className={cn(chromeCls, 'absolute left-3 top-1/2 z-10 hidden h-11 w-11 -translate-y-1/2 place-items-center rounded-full bg-black/40 sm:grid')}><ChevronLeft className="h-6 w-6" /></button>
+          <button type="button" onClick={() => go(i + 1)} aria-label={t('next')} className={cn(chromeCls, 'absolute left-3 top-1/2 z-10 hidden h-11 w-11 -translate-y-1/2 place-items-center rounded-full bg-black/40 sm:grid')}><ChevronLeft className="h-6 w-6" /></button>
         )}
         {i > 0 && (
-          <button onClick={() => go(i - 1)} aria-label={t('prev')} className={cn(chromeCls, 'absolute right-3 top-1/2 z-10 hidden h-11 w-11 -translate-y-1/2 place-items-center rounded-full bg-black/40 sm:grid')}><ChevronRight className="h-6 w-6" /></button>
+          <button type="button" onClick={() => go(i - 1)} aria-label={t('prev')} className={cn(chromeCls, 'absolute right-3 top-1/2 z-10 hidden h-11 w-11 -translate-y-1/2 place-items-center rounded-full bg-black/40 sm:grid')}><ChevronRight className="h-6 w-6" /></button>
         )}
       </div>
 
@@ -513,7 +525,7 @@ export function MediaViewer({ items, startId, title, onClose, from, filter: star
       {/* Touches pass through the bar to the track; only its buttons take them. */}
       <div className={cn(chromeCls, 'pointer-events-none absolute inset-x-0 top-0 z-20 bg-gradient-to-b from-black/50 to-transparent px-3 pb-6 pt-[max(env(safe-area-inset-top),12px)] [&_button]:pointer-events-auto')}>
         <div className="flex items-center justify-between">
-          <button onClick={onClose} aria-label={t('close')} className="grid h-11 w-11 place-items-center rounded-full bg-black/40"><X className="h-5 w-5" /></button>
+          <button ref={closeRef} type="button" onClick={onClose} aria-label={t('close')} className="grid h-11 w-11 place-items-center rounded-full bg-black/40"><X className="h-5 w-5" /></button>
           <div className="min-w-0 px-2 text-center leading-tight">
             <b className="block truncate text-[14px] font-extrabold" dir="auto">{title}</b>
             <span className="text-[12px] opacity-80"><bdi dir="ltr">{hhmm(item.t)}</bdi>{item.t ? ' · ' : ''}{isVideo ? 'סרטון' : 'תמונה'} <bdi dir="ltr">{counted}</bdi> מתוך <bdi dir="ltr">{list.filter((x) => x.kind === item.kind).length}</bdi></span>
@@ -540,12 +552,12 @@ export function MediaViewer({ items, startId, title, onClose, from, filter: star
 
       {/* The side: save (the original, full quality), share, the cover (the admin's). */}
       <div className={cn(chromeCls, 'absolute bottom-[calc(env(safe-area-inset-bottom)+128px)] start-3 z-20 flex flex-col items-center gap-3.5 text-[11px] font-bold')}>
-        {saveHref && (
+        {saveHref && !plain && (
           <a href={saveHref} download={item.kind === 'photo' ? `madregot-${item.id}.jpg` : true} aria-label={t('save')} className="flex flex-col items-center gap-1">
             <span className="grid h-11 w-11 place-items-center rounded-full bg-black/40"><Download className="h-5 w-5" /></span>{t('save')}
           </a>
         )}
-        {(item.kind === 'photo' || onShareFolder) && (
+        {!plain && (item.kind === 'photo' || onShareFolder) && (
           <button type="button" onClick={() => { if (item.kind === 'photo') void sharePhoto(item); else onShareFolder?.(); }} className="flex flex-col items-center gap-1">
             <span className="grid h-11 w-11 place-items-center rounded-full bg-black/40"><Share2 className="h-5 w-5" /></span>{t('share')}
           </button>

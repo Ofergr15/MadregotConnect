@@ -22,7 +22,7 @@ describe('the feed\'s athlete filter', () => {
   });
 
   it('still drops pending authors afterwards', () => {
-    const narrow = ROUTE.indexOf("query = query.in('author_athlete_id', squadAuthorIds)");
+    const narrow = ROUTE.indexOf("if (authors) q = q.in('author_athlete_id', authors)");
     const pending = ROUTE.indexOf('withoutPendingAuthors(');
     expect(narrow).toBeGreaterThan(0);
     expect(pending).toBeGreaterThan(narrow);

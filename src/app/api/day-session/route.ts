@@ -6,10 +6,10 @@ import {
   claimNotify, daySessionRecipients, deleteDaySession, readDaySession, readFromToday, readUpcoming, saveDaySession, sendDaySessionPush,
 } from '@/lib/day-session/server';
 import { watchHolders } from '@/lib/day-session/watch';
+import { isCalendarDate } from '@/lib/calendar-date';
 
 export const dynamic = 'force-dynamic';
 
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 // "אימון ליום אחד" (mockup manual-day-workout, migration 150).
 //
@@ -43,7 +43,7 @@ export async function GET(request: Request) {
     }
     if (date !== null) {
       if (!mayEditDaySession(auth.user)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-      if (!DATE.test(date)) return NextResponse.json({ error: 'date must be YYYY-MM-DD' }, { status: 400 });
+      if (!isCalendarDate(date)) return NextResponse.json({ error: 'date must be YYYY-MM-DD' }, { status: 400 });
       return NextResponse.json(await readDaySession(date));
     }
     if (!maySeeDaySession(auth.user)) return NextResponse.json({ setup: true, sessions: [] });
@@ -119,7 +119,7 @@ export async function DELETE(request: Request) {
   if (!mayEditDaySession(auth.user)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   if (auth.user.viewingAsBy) return NextResponse.json({ error: 'Not while viewing as somebody' }, { status: 403 });
   const date = new URL(request.url).searchParams.get('date') || '';
-  if (!DATE.test(date)) return NextResponse.json({ error: 'date must be YYYY-MM-DD' }, { status: 400 });
+  if (!isCalendarDate(date)) return NextResponse.json({ error: 'date must be YYYY-MM-DD' }, { status: 400 });
   try {
     // The watches come off first, from the screen (api/day-session/remove): one runner at a
     // time, each removal checked back with Garmin and shown. This only drops the row.

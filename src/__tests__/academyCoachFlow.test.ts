@@ -243,7 +243,7 @@ describe('the funnel accept writes the whole set', () => {
     const { academyAcceptedEmail } = await import('@/lib/email');
     // No coach by name in the trainee's mail: several coaches send these (Ofer, 2026-10-19).
     expect(academyAcceptedEmail({ name: 'Tal', token: null, coachName: 'Guy ו־Avi', coachCount: 2 }).html).not.toContain('Guy');
-    expect(academyAcceptedEmail({ name: 'Tal', token: null, coachName: 'Guy' }).html).toContain('מהמאמן/ת שלך');
+    expect(academyAcceptedEmail({ name: 'Tal', token: null, coachName: 'Guy' }).html).toContain('מהמאמן שלך');
     // History follows the first coach only (077's one open row).
     expect((db.academy_coach_history || []).filter((h) => h.athlete_id === 'tal')).toEqual([
       expect.objectContaining({ coach_id: 'guy', reason: 'accepted from the funnel' }),

@@ -60,7 +60,7 @@ export async function verifyRequest(req: NextRequest): Promise<VerifiedUser | nu
     const supabase = createServerClient();
     const { data: athlete, error: athleteErr } = await supabase
       .from('athletes')
-      .select('id, role')
+      .select('id, role, approved, is_super_user')
       // escapeLike, not the raw address: `_` is a LIKE wildcard AND a legal
       // character in an email, so `first_last@x.com` also matched
       // `firstXlast@x.com` — a cross-account resolution, silently.
@@ -68,8 +68,12 @@ export async function verifyRequest(req: NextRequest): Promise<VerifiedUser | nu
       .maybeSingle();
 
     if (athleteErr || !athlete) return null;
+    // Owner rule 2026-12-02: an unapproved runner is not in the app, here as in
+    // requireSession (lib/auth/approval-gate.ts). Staff and super users never are.
+    const row = athlete as { id: string; role: string; approved?: boolean | null; is_super_user?: boolean | null };
+    if (row.approved === false && !isStaff(row.role) && row.is_super_user !== true) return null;
 
-    return { email, athleteId: athlete.id, role: athlete.role };
+    return { email, athleteId: row.id, role: row.role };
   } catch {
     return null;
   }
