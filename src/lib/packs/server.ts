@@ -10,6 +10,7 @@ import { extractWorkouts } from '@/lib/plans/workout-parsing';
 import { PLAN_STATUSES } from '@/lib/plans/plan-status';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { isSchemaMissing } from '@/lib/supabase/schema-drift';
+import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { autoMarks, buildRows, parseTimeOfDay, type AttendanceRow, type StoredMark } from './attendance';
 
 type Db = SupabaseClient;
@@ -24,13 +25,20 @@ export async function loadPack(db: Db, packId: string): Promise<{ id: string; na
   return { id: data.id, name: data.name, groupIndex: idx >= 0 ? idx + 1 : 0 };
 }
 
-export async function packMembers(db: Db, packId: string): Promise<PackMember[]> {
-  const { data, error } = await db.from('athletes')
-    .select('id, name, avatar_url, last_seen_at, status')
-    .eq('group_id', packId);
+/**
+ * The pack's active members. Pass `viewer` on every member-facing read (a pack leader is a runner):
+ * the list then goes through the one visibility gate, so a leader never sees a U21 youth, a test
+ * account or a pending runner (Y6). Without `viewer` (staff, cron, counts) it is the full list.
+ */
+export async function packMembers(db: Db, packId: string, viewer?: { athleteId?: string | null; isStaff?: boolean }): Promise<PackMember[]> {
+  const [{ data, error }, vis] = await Promise.all([
+    db.from('athletes').select('id, name, avatar_url, last_seen_at, status').eq('group_id', packId),
+    viewer ? callerVisibility(db, viewer) : Promise.resolve(null),
+  ]);
   if (error) throw new Error(error.message);
   return ((data || []) as Array<{ id: string; name: string | null; avatar_url: string | null; last_seen_at: string | null; status: string | null }>)
     .filter((a) => (a.status ?? 'active') === 'active')
+    .filter((a) => !vis || a.id === viewer?.athleteId || vis.sees(a.id))
     .map((a) => ({ athleteId: a.id, name: a.name || '', avatarUrl: a.avatar_url, lastSeenAt: a.last_seen_at }))
     .sort((a, b) => a.name.localeCompare(b.name, 'he'));
 }

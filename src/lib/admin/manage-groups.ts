@@ -29,6 +29,7 @@ export const MANAGE_GROUPS: ManageGroup[] = [
     items: [
       { label: 'הרשאות', sub: 'מי רואה ומפרסם מה, עמודים והתראות ניהול', href: '/dashboard/access', also: 'הרשאות תוכן מפרסם עמודים טאבים התראות ניהול ניתוב' },
       { label: 'תפקידים', sub: 'מאמנים, מנהלים, גרעין', href: '/dashboard/roles' },
+      { label: 'שגיאות השרת', sub: 'מה נשבר השבוע ובאיזו תדירות', href: '/dashboard/errors', also: 'שגיאות לוג באגים' },
       { label: 'מצב תחזוקה', sub: 'מי נכנס בזמן תחזוקה', href: '/dashboard/athletes', also: 'תחזוקה' },
       { label: 'כל ההגדרות', sub: 'כל השאר', href: '/dashboard/settings' },
     ],

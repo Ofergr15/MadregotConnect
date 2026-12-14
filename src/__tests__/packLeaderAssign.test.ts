@@ -11,7 +11,7 @@ import { parseAssign } from '@/lib/packs/leader-assign';
 
 const PACK = uid(), OTHER_PACK = uid(), RUNNER = uid(), LEADER = uid(), STAFF = uid(), INVITED = uid(), OUTSIDER = uid();
 
-type Caller = { athleteId: string | null; isStaff: boolean; isSuperUser: boolean; viewingAsBy?: string };
+type Caller = { athleteId: string | null; isStaff: boolean; isSuperUser: boolean; viewingAsBy?: string; role?: string };
 const caller: { current: Caller } = { current: { athleteId: STAFF, isStaff: true, isSuperUser: false } };
 vi.mock('@/lib/auth/self-or-staff', () => ({
   requireStaffCaller: async (r: Request) => {
@@ -43,7 +43,7 @@ beforeEach(() => {
   db = createMemoryDb({
     schema: {
       groups: ['id', 'name'],
-      athletes: ['id', 'name', 'group_id', 'status', 'coach_id'],
+      athletes: ['id', 'name', 'group_id', 'status', 'coach_id', 'role', 'extra_roles', 'is_youth'],
       pack_leaders: ['pack_id', 'athlete_id', 'created_by', 'created_at'],
     },
     unique: { pack_leaders: [['pack_id', 'athlete_id']] },
@@ -164,5 +164,35 @@ describe('GET /api/packs/:id/leaders (B9)', () => {
     db = createMemoryDb({ schema: { groups: ['id', 'name'], athletes: ['id', 'name', 'group_id', 'status', 'coach_id'] } });
     db.tables.groups.push({ id: PACK, name: 'Group 2' });
     expect(await get(PACK)).toMatchObject({ status: 503, body: { code: 'unavailable' } });
+  });
+});
+
+describe('Y8: a youth group\'s leader is the youth coach — admin sets it, staff only', () => {
+  const YOUTH = uid(), YG = uid(), COACH2 = uid();
+  beforeEach(async () => {
+    (await import('@/lib/youth/world')).clearYouthCache();
+    db.tables.groups.push({ id: YG, name: 'U21' });
+    db.tables.athletes.push(
+      { id: YOUTH, name: 'נועה', group_id: YG, status: 'active', coach_id: COACH_ID, role: 'u21', extra_roles: [], is_youth: true },
+      { id: COACH2, name: 'רועי', group_id: null, status: 'active', coach_id: COACH_ID, role: 'coach', extra_roles: [], is_youth: false },
+    );
+  });
+
+  it('a coach who is not an admin cannot change a youth group\'s leaders (other packs: as before)', async () => {
+    caller.current = { athleteId: STAFF, isStaff: true, isSuperUser: false, role: 'coach' };
+    const res = await post(YG, { athleteId: COACH2, leader: true });
+    expect([res.status, res.body.code]).toEqual([403, 'admin_only']);
+    expect((await post(PACK, { athleteId: RUNNER, leader: true })).status).toBe(200);
+  });
+
+  it('an admin sets a staff account as the youth coach; an adult runner cannot lead a youth group', async () => {
+    caller.current = { athleteId: STAFF, isStaff: true, isSuperUser: false, role: 'admin' };
+    const runner = await post(YG, { athleteId: RUNNER, leader: true });
+    expect([runner.status, runner.body.code]).toEqual([400, 'youth_group_staff_only']);
+    const ok = await post(YG, { athleteId: COACH2, leader: true });
+    expect(ok.status).toBe(200);
+    const { youthCoachSeat } = await import('@/lib/youth/coach-role');
+    expect(await youthCoachSeat(db.client as never, { athleteId: COACH2, isStaff: true, role: 'coach' })).toBe('youth_coach');
+    expect(await youthCoachSeat(db.client as never, { athleteId: STAFF, isStaff: true, role: 'coach' })).toBeNull();
   });
 });
