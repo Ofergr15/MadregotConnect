@@ -1,3 +1,4 @@
+import { youthAthleteIds } from '@/lib/youth/world';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { COACH_ID } from '@/lib/constants';
@@ -382,6 +383,11 @@ export async function loadWeekStory(db: Db, athleteId: string, today: string, ho
     weekStats(db, athleteId, w).catch(() => undefined),
   ]);
 
+  // Y5: a U21 youth's long run carries no route trace in their story (no map for anyone). Fails closed.
+  if (long?.route) {
+    const youth = await youthAthleteIds(db as never);
+    if (youth.failed || youth.ids.has(athleteId)) delete long.route;
+  }
   const sum = lastWeekSummary(plan?.dailyDistances, pw.days, pw.dayRuns);
   const prefs = (athlete.notification_prefs?.weekStory || {}) as { hidePack?: boolean };
   const mine = memberChoices(prefs, w.weekEnd);

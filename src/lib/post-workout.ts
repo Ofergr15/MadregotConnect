@@ -3,6 +3,7 @@ import { notifyAthlete } from '@/lib/push';
 import { postWorkoutPromptCopy } from '@/lib/notifications/copy';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
 import { resolveExecutionVerdict } from '@/lib/plan-execution/resolve';
+import { paceBandTolerancesForActivities } from '@/lib/pace-band/server';
 import { getPlanWeekStart } from '@/lib/utils';
 import { buildWeekBreakdown } from '@/lib/plans/workout-parsing';
 import { COACH_ID } from '@/lib/constants';
@@ -117,7 +118,8 @@ async function gradeForPush(
   try {
     const supabase = createServerClient();
     const { tolerances } = await loadAcademySettings();
-    const verdict = await resolveExecutionVerdict(supabase, activityId, tolerances);
+    // Per run's athlete while `pace_band_setting` is on; the club's tolerances otherwise.
+    const verdict = await resolveExecutionVerdict(supabase, activityId, await paceBandTolerancesForActivities(supabase, tolerances, [activityId]));
     if (!verdict || verdict.status !== 'graded' || verdict.score == null) return null;
     if (verdict.direction === 'unknown') return null;
     return { score: verdict.score, direction: verdict.direction };
