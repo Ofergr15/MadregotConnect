@@ -4,9 +4,21 @@
  * at most. Every href is an existing screen; nothing here is a copy of one.
  */
 export interface ManageItem { label: string; sub?: string; href: string; also?: string }
-export interface ManageGroup { key: 'club' | 'notify' | 'access'; title: string; items: ManageItem[] }
+export interface ManageGroup { key: 'staff' | 'club' | 'notify' | 'access'; title: string; items: ManageItem[] }
 
 export const MANAGE_GROUPS: ManageGroup[] = [
+  // כלי צוות (round 9, tasks 250–255): the coaching screens under /dashboard/staff/*, one
+  // row each. First, because it is the daily work; every screen's API still gates itself.
+  {
+    key: 'staff', title: 'כלי צוות',
+    items: [
+      { label: 'מחכה לך', sub: 'הצטרפות, כאב ותשלומים — עם הפעולה', href: '/dashboard/staff/waiting', also: 'ממתינים בקשות כאב תשלום' },
+      { label: 'מי עוד לא רץ', sub: 'השבוע, לפי דבוקה, עם הודעה לכולם', href: '/dashboard/staff/not-run', also: 'לא רצו השבוע הודעה תזכורת' },
+      { label: 'העברת רץ לדבוקה', sub: 'מה ישתנה בשעון — לפני שמאשרים', href: '/dashboard/staff/pack-move', also: 'העברה דבוקה קבוצה שעון' },
+      { label: 'הודעות מתוזמנות', sub: 'הודעות וסקרים לפי שעה וימים', href: '/dashboard/staff/scheduled', also: 'תזמון הודעה סקר שעה חוזר' },
+      { label: 'נוכחות לפי יום', sub: 'מי עשה צ׳ק־אין, ואישור בלחיצה', href: '/dashboard/staff/attendance-day', also: 'נוכחות צק אין הגיע אימון' },
+    ],
+  },
   {
     key: 'club', title: 'המועדון',
     items: [
@@ -29,6 +41,7 @@ export const MANAGE_GROUPS: ManageGroup[] = [
     items: [
       { label: 'הרשאות', sub: 'מי רואה ומפרסם מה, עמודים והתראות ניהול', href: '/dashboard/access', also: 'הרשאות תוכן מפרסם עמודים טאבים התראות ניהול ניתוב' },
       { label: 'תפקידים', sub: 'מאמנים, מנהלים, גרעין', href: '/dashboard/roles' },
+      { label: 'שגיאות השרת', sub: 'מה נשבר השבוע ובאיזו תדירות', href: '/dashboard/errors', also: 'שגיאות לוג באגים' },
       { label: 'מצב תחזוקה', sub: 'מי נכנס בזמן תחזוקה', href: '/dashboard/athletes', also: 'תחזוקה' },
       { label: 'כל ההגדרות', sub: 'כל השאר', href: '/dashboard/settings' },
     ],
