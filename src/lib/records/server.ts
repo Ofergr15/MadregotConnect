@@ -6,6 +6,7 @@ import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { pendingAthleteIds, seesPending } from '@/lib/auth/pending-athletes';
 import { resolveGroup } from '@/lib/utils';
 import { ageBand, hidesPace, type BoardPerson, type RecordFacts } from './board';
+import { handEnteredTimeProblem } from '@/lib/prs/plausible-time';
 
 type Db = ReturnType<typeof createServerClient>;
 
@@ -67,9 +68,16 @@ export async function readRoster(
   const all = (rows || []).filter((a) => !pending.has(String(a.id)) || String(a.id) === opts.keepId
     || (!!opts.viewer && seesPending(opts.viewer, String(a.id))));
   const test = await testRead;
-  const scope = opts.viewer && test.size > 0 ? (await callerVisibility(db as never, opts.viewer, test)).scope : null;
+  // Y6: the viewer's whole visibility, not only a test caller's scope. Before, it was asked only when
+  // test accounts existed and only `.scope` was read, so an adult's roster (scope null, the youth in
+  // `hidden`) still carried every U21 youth onto the pack page, champions, weekly and podium boards.
+  const vis = opts.viewer ? await callerVisibility(db as never, opts.viewer, test) : null;
+  const scope = vis?.scope ?? null;
   if (scope) rows = all.filter((a) => scope.athleteIds.has(String(a.id)));
-  else if (test.size > 0) rows = all.filter((a) => !test.has(String(a.id)) || String(a.id) === opts.keepId);
+  else {
+    rows = test.size > 0 ? all.filter((a) => !test.has(String(a.id)) || String(a.id) === opts.keepId) : all;
+    if (vis) rows = rows.filter((a) => String(a.id) === opts.keepId || vis.sees(String(a.id)));
+  }
 
   return (rows || []).map((a) => {
     const g = resolveGroup(a.groups?.name ?? null);
@@ -118,6 +126,9 @@ export async function benchmarkBests(db: Db): Promise<Array<{ athleteId: string;
   for (const r of (data || []) as unknown as BenchmarkRow[]) {
     const s = Number(r.time_seconds);
     if (!Number.isFinite(s) || s <= 0) continue;
+    // A typed benchmark faster than the 2000 m world record or slower than a walk is a typo, not
+    // their best (d0112 item 4, lib/prs/plausible-time.ts) — their next-best real result counts.
+    if (handEnteredTimeProblem(2000, Math.round(s))) continue;
     const cur = best.get(r.athlete_id);
     if (!cur || s < cur.seconds) best.set(r.athlete_id, { athleteId: String(r.athlete_id), seconds: Math.round(s), date: r.recorded_on ?? null });
   }

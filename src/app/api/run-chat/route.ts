@@ -88,7 +88,7 @@ export async function DELETE(request: Request) {
     .delete()
     .eq('activity_id', activityId);
   if (deleteError) {
-    return NextResponse.json({ error: deleteError.message }, { status: 500 });
+    return NextResponse.json({ error: 'Internal error' }, { status: 500 });
   }
 
   const { data: artifacts } = await supabase.storage.from('run-chat').list(activityId);

@@ -53,6 +53,18 @@ describe('dashboard stats', () => {
   it('the delivery rate is over every delivery, not the first thousand rows', async () => {
     counts.total = 4000; counts.ok = 3000;
     const r = await get();
-    expect((await r.json()).deliverySuccessRate).toBe(75);
+    expect(await r.json()).toMatchObject({ deliverySuccessRate: 75, deliveryCount: 4000 });
+  });
+  // 14.12 report: a club with no deliveries yet read "0% הגיעו לשעון" — as if every workout failed.
+  it('nothing sent yet: the rate is null (no data), not 0, and deliveryCount says 0', async () => {
+    counts.total = 0; counts.ok = 0;
+    const body = await (await get()).json();
+    expect(body.deliverySuccessRate).toBeNull();
+    expect(body.deliveryCount).toBe(0);
+    expect(Object.keys(body)).toEqual(expect.arrayContaining(['athleteCount', 'totalAthletes', 'groupCount', 'planCount', 'deliverySuccessRate', 'recentActivity']));
+  });
+  it('every delivery failed is still a real 0%, not null', async () => {
+    counts.total = 5; counts.ok = 0;
+    expect(await (await get()).json()).toMatchObject({ deliverySuccessRate: 0, deliveryCount: 5 });
   });
 });
