@@ -18,6 +18,7 @@ import { MIGRATION_161, pinUntil, readPinChoice } from '@/lib/publish/pin';
 
 export const dynamic = 'force-dynamic';
 
+/** Publish a club message (לפרסם › הודעה): one feed post, plus an optional push sent now or at scheduleAt. */
 // POST { text, imageUrl?, audience: { mode: all|groups|people, groupIds?, athleteIds? }, scheduleAt?, push, pin?, pinDate? }
 //   -> { feedItemId? , notifications: n, sent }
 //
