@@ -49,6 +49,15 @@
     "viewProfileOf": "View {name}'s profile",
     "confirmContinue": "Yes, continue"
   },
+  "staffHub": {
+    "back": "Staff tools",
+    "rowLabel": "Staff tools",
+    "rowSub": "The day-to-day work with the runners, in one place",
+    "managersOnly": "This page is for club managers only.",
+    "staffOnly": "This page is for club staff only.",
+    "loadFailed": "Couldn't load. Try again in a moment.",
+    "noPack": "No pack"
+  },
   "nav": {
     "dashboard": "Today",
     "review": "Feedback",
@@ -158,6 +167,23 @@
   "adminLogin": {
     "footnote": "This is a separate admin session. Your regular Google account is unaffected.",
     "loginFailed": "Login failed"
+  },
+  "staffWaiting": {
+    "title": "Waiting for you",
+    "headline": "{count, plural, =0 {Nothing is waiting for you} one {One thing is waiting for you} other {# things are waiting for you}}",
+    "kind_pain": "Pain reports with no reply",
+    "kind_join": "Join requests",
+    "kind_unpaid": "Unpaid orders",
+    "action_pain": "Reply",
+    "action_join": "Approve",
+    "action_unpaid": "Handle",
+    "oldest": "{days, plural, =0 {Since today} one {Oldest waiting 1 day} other {Oldest waiting # days}}",
+    "none": "Nothing now",
+    "tooLong": "Waiting too long: ",
+    "weekHeader": "This week by pack · who ran and who hasn't yet",
+    "ran": "{count} ran",
+    "notYet": "{count} not yet",
+    "noGroups": "No packs yet."
   },
   "home": {
     "redefining": "Redefining",
