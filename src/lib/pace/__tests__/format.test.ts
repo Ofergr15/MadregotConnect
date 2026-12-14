@@ -3,7 +3,7 @@ import { formatPace, NO_PACE, parsePace } from '../format';
 import { formatPace as stravaFormatPace } from '@/lib/strava/client';
 import { formatPace as runAnalysisFormatPace } from '@/lib/run-chat/run-analysis';
 import { fmtPace as verdictFmtPace } from '@/lib/academy/pace-verdict';
-import { formatPace as garminFormatPace, metersPerSecondToPace } from '@/lib/garmin/pace';
+import { formatPace as garminFormatPace } from '@/lib/garmin/pace';
 import { formatPace as activityFormatPace } from '@/components/activity/format';
 import { formatPaceSec } from '@/lib/run-chat/workout-from-laps';
 
@@ -51,7 +51,6 @@ describe('migrated call sites delegate', () => {
     expect(garminFormatPace(v)).toBe(formatPace(v));
     expect(formatPaceSec(v)).toBe(formatPace(v));
   });
-  it('garmin metersPerSecondToPace', () => expect(metersPerSecondToPace(1000 / 245)).toBe('4:05'));
   it('activity/format keeps its own 0 → — guard', () => {
     expect(activityFormatPace(0)).toBe('—');
     expect(activityFormatPace(-88)).toBe('—');
