@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils';
 import { Sheet, SegmentedControl, Button, LoadingBlock, EmptyState, Switch } from '@/components/ui';
 import { InsetSection, InsetRow } from '@/components/ui/InsetList';
 import { authedFetch } from '@/lib/auth/authed-fetch';
+import { OrderEmailPreview } from '@/components/store/OrderEmailPreview';
 
 interface Product {
   id: string;
@@ -63,6 +64,8 @@ export function StoreManager() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [ordersLoading, setOrdersLoading] = useState(true);
   const [updatingOrder, setUpdatingOrder] = useState<string | null>(null);
+  // Task 307: which order's status-mail preview is open (dry run, nothing is sent).
+  const [mailPreview, setMailPreview] = useState<Order | null>(null);
 
   const fetchProducts = () => {
     setProductsLoading(true);
@@ -269,6 +272,10 @@ export function StoreManager() {
                   {o.notes && <p className="text-xs text-ink-400 mb-1.5" dir="auto">{o.notes}</p>}
                   <div className="flex items-center justify-between mt-2">
                     <span className="text-sm font-bold text-brand-600">{o.total} ₪</span>
+                    <button type="button" onClick={() => setMailPreview(o)}
+                      className="min-h-[44px] px-2 text-xs font-semibold text-brand-600 underline-offset-2 hover:underline">
+                      {t('emailPreview.open')}
+                    </button>
                     <select
                       value={o.status}
                       disabled={updatingOrder === o.id}
@@ -285,6 +292,11 @@ export function StoreManager() {
             </div>
           )}
         </div>
+      )}
+
+      {mailPreview && (
+        <OrderEmailPreview orderId={mailPreview.id} initialStatus={mailPreview.status} open
+          onOpenChange={(o) => { if (!o) setMailPreview(null); }} />
       )}
 
       <Sheet open={sheetOpen} onOpenChange={(o) => { setSheetOpen(o); if (!o) resetForm(); }} title={editingId ? t('editProduct') : t('newProduct')}>

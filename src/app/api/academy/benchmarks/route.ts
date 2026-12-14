@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { staffAthleteScope } from '@/lib/academy/staff-scope';
 
 export const dynamic = 'force-dynamic';
@@ -81,7 +82,10 @@ export async function GET(request: Request) {
       data = (retry.data || []).map((r: any) => ({ ...r, status: 'approved' }));
     }
 
-    const rows = (data || []) as any[];
+    // Y6: the club board through the one visibility gate, before the ranks, so an adult's board has no
+    // U21 youth (and no gap in the numbers) and a youth's has only themselves. Staff: everyone.
+    const vis = await callerVisibility(supabase, { athleteId: verified.caller.athleteId, isStaff: verified.caller.isStaff || verified.caller.isSuperUser });
+    const rows = ((data || []) as any[]).filter((r) => !r.athlete_id || r.athlete_id === verified.caller.athleteId || vis.sees(String(r.athlete_id)));
 
     // Rank within each test over APPROVED results only (pending don't take a slot yet).
     const rankByTest: Record<string, number> = {};
