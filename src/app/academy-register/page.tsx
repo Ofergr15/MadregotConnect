@@ -70,7 +70,7 @@ const FIELDS: Field[] = [
   // Asked in its own words, and first on the running page: it took the place of the
   // goal question (four fixed goals), which said less than a sentence does.
   { key: 'runningHistory', label: 'מה היה הרקע שלך בריצה בשנה האחרונה?', type: 'textarea', required: true },
-  { key: 'achievements', label: 'במידה ויש הישגים בתחום הריצה אנא פרט/י', type: 'textarea' },
+  { key: 'achievements', label: 'הישגים בתחום הריצה, אם יש', type: 'textarea' },
   // One answer, not several (2.41.63): "healthy" next to "chronic problem" said nothing.
   { key: 'medicalHistory', label: 'עבר רפואי', type: 'radio', required: true, options: [
     HEALTHY,
@@ -81,7 +81,7 @@ const FIELDS: Field[] = [
   // Required once it shows, and asked in the words of the answer above it (2026-10-20):
   // "אנא פרט/י" under any of three answers said nothing about what to write, and being
   // optional, "chronic problem" arrived at the fit call with no word on what it was.
-  { key: 'medicalDetails', label: 'אנא פרט/י', type: 'textarea', required: true },
+  { key: 'medicalDetails', label: 'פירוט', type: 'textarea', required: true },
   { key: 'hearAbout', label: 'איך שמעת על קבוצת הריצה', type: 'radio', options: ['אינסטגרם', 'פייסבוק', 'חברים', 'אחר'] },
   { key: 'hearAboutOther', label: 'ספרו לנו איך', type: 'text', required: true },
   // ── Kit sizes — NOT asked any more (see FULL_STEPS); kept for older intakes ──
@@ -98,7 +98,7 @@ const FIELDS: Field[] = [
   { key: 'gender', label: 'מגדר', type: 'radio', required: true, options: [...GENDER_OPTIONS] },
   // Asked about the answer the file already has ("עדיין 'בריא לחלוטין'?"); "השתנה" opens the
   // medical questions again. The label is the answer's, see labelOf.
-  { key: 'stillHealthy', label: 'עדיין בריא/ה לחלוטין?', type: 'radio', required: true, options: [STILL_HEALTHY_YES, STILL_HEALTHY_CHANGED] },
+  { key: 'stillHealthy', label: 'המצב הבריאותי עדיין תקין לחלוטין?', type: 'radio', required: true, options: [STILL_HEALTHY_YES, STILL_HEALTHY_CHANGED] },
 ];
 
 
@@ -155,6 +155,8 @@ const EXISTING_STEPS: typeof FULL_STEPS = [
 // parts until all three are chosen ("-03-" is month only).
 const MONTHS_HE = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
 const pad2 = (n: number) => String(n).padStart(2, '0');
+/** What the form says when the server's reply cannot be read: it can be sent again. */
+const RETRY_MESSAGE = 'ההרשמה נכשלה, אפשר לנסות שוב';
 
 function isWholeDate(v: unknown): boolean {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v ?? ''));
@@ -254,7 +256,7 @@ export default function AcademyRegisterPage() {
   // again on every render rather than frozen as a string, so it goes away the moment
   // the field is filled — the old page said "אנא מלא/י: שם פרטי" under a filled name.
   const [tried, setTried] = useState<number | null>(null);
-  const [step, setStep] = useState(0);
+  const [rawStep, setStep] = useState(0);
   // Door A's personal link (?i=) and door B's source (?src=ig). Read from the URL
   // on mount rather than useSearchParams, which would need a Suspense boundary for
   // a page that is otherwise fully static.
@@ -268,6 +270,11 @@ export default function AcademyRegisterPage() {
   const [imported, setImported] = useState<Record<string, string> | null>(null);
   const [phoneEdit, setPhoneEdit] = useState(false);
   const STEPS = imported ? importSteps(imported) : existing ? EXISTING_STEPS : FULL_STEPS;
+  // The page in range of the steps there are NOW (Sentry WEB-7). The invite's prefill can land
+  // after the applicant already pressed המשך, and an existing or imported card swaps the four
+  // pages for one: `STEPS[1]` was undefined and the render threw, which crashed the page and
+  // left the applicant unable to sign up. Clamped, they land on the one page, filled in.
+  const step = Math.min(rawStep, STEPS.length - 1);
   const [honeypot, setHoneypot] = useState('');
   // The manager's open/closed switch (lib/academy/registration.ts), answered for
   // this visitor: a personal invitation (?i=) gets through a closed door. Null
@@ -362,8 +369,8 @@ export default function AcademyRegisterPage() {
       if (!f?.required || !isShown(key)) continue;
       const v = values[f.key];
       const empty = f.type === 'checkboxes' ? !(v && v.length) : !(v && String(v).trim());
-      if (empty) return { key, message: `אנא מלא/י: ${labelOf(f)}` };
-      if (f.type === 'date' && !isWholeDate(v)) return { key, message: `אנא בחר/י יום, חודש ושנה: ${labelOf(f)}` };
+      if (empty) return { key, message: `יש למלא: ${labelOf(f)}` };
+      if (f.type === 'date' && !isWholeDate(v)) return { key, message: `יש לבחור יום, חודש ושנה: ${labelOf(f)}` };
     }
     // Same rule the server enforces, said on the FIRST page so it is a correction
     // and not a rejection: nobody should fill in twenty fields and then be told no.
@@ -379,7 +386,7 @@ export default function AcademyRegisterPage() {
     setError(null);
     if (problemOn(step)) { setTried(step); return; }
     setTried(null);
-    setStep(s => Math.min(s + 1, STEPS.length - 1));
+    setStep(Math.min(step + 1, STEPS.length - 1));
     window.scrollTo({ top: 0 });
   };
 
@@ -411,15 +418,17 @@ export default function AcademyRegisterPage() {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name, email, phone, intake, inviteToken, src, [HONEYPOT_FIELD]: honeypot }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.message || data.error || 'ההרשמה נכשלה');
+      // A reply that is not JSON (a gateway or timeout page) is said in the form's words: the
+      // browser's own parser message ("Unexpected token '<'…") told the applicant nothing.
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data) throw new Error(data?.message || data?.error || RETRY_MESSAGE);
       // An imported card that was not let in (the accept refused) reads as a regular "received".
       if (data.letIn === false) setImported(null);
       if (data.alreadyIn) setAlreadyIn(true);
       ok = true;
       setDone(true);
     } catch (err: any) {
-      setError(err.message || 'ההרשמה נכשלה');
+      setError(err?.message || RETRY_MESSAGE);
     } finally {
       // A success keeps the lock: the form is done, there is nothing left to send.
       if (!ok) inFlight.current = false;
@@ -689,7 +698,7 @@ export default function AcademyRegisterPage() {
           <div className="flex gap-2.5 px-[18px] pb-3 pt-3">
             {step > 0 && (
               <button type="button" disabled={submitting}
-                onClick={() => { setError(null); setTried(null); setStep(s => s - 1); window.scrollTo({ top: 0 }); }}
+                onClick={() => { setError(null); setTried(null); setStep(Math.max(0, step - 1)); window.scrollTo({ top: 0 }); }}
                 className="h-[54px] w-24 shrink-0 rounded-[15px] border border-[#E6E6EC] bg-white text-[16.5px] font-extrabold text-[#4A4B57] disabled:opacity-50">
                 חזרה
               </button>

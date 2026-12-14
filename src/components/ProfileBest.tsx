@@ -59,7 +59,7 @@ export function ProfileBest({ athleteId, athleteName }: { athleteId: string; ath
       setPending(pend?.results || []);
 
       // Available tests (from the approved board / settings).
-      const all = await (await fetch('/api/academy/benchmarks')).json();
+      const all = await (await fetch('/api/academy/benchmarks', { headers: await apiHeaders() })).json();
       setTests(all?.tests?.length ? all.tests : ['2000m']);
     } catch {
       /* optional section */

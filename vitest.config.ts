@@ -1,6 +1,6 @@
 import { defineConfig } from 'vitest/config';
-import { readdirSync, readFileSync } from 'fs';
 import path from 'path';
+import { splitTestPools, TEST_GLOB } from './vitest.pools';
 
 const alias = { '@': path.resolve(__dirname, './src') };
 
@@ -16,31 +16,9 @@ const alias = { '@': path.resolve(__dirname, './src') };
  *    (mocks, spies, timers, stubs), `process.env`, globals, or the DOM. Anything else
  *    stays isolated exactly as before. A new test lands in the right pool by itself;
  *    to force a file into the isolated pool, put `// @isolate` anywhere in it.
+ *    The split lives in vitest.pools.ts; testPools.test.ts proves no file is lost.
  */
-const LEAKY = /\bvi\.|process\.env|globalThis|\bwindow\b|localStorage|sessionStorage|\bdocument\b|@isolate|jsdom|happy-dom/;
-const TEST_FILE = /\.(test|spec)\.tsx?$/;
-
-function testFiles(dir: string): string[] {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
-    const p = path.join(dir, e.name);
-    if (e.isDirectory()) return e.name === 'node_modules' ? [] : testFiles(p);
-    return TEST_FILE.test(e.name) ? [p] : [];
-  });
-}
-
-/**
- * A file that assigns `process.env.TZ` needs its own process: inside a worker thread the env is a
- * per-thread copy, so the assignment never reaches the timezone Date uses and the test silently
- * runs in the machine's zone (weekStart.test.ts failed in CI exactly that way). Those files run
- * forked, still isolated per file.
- */
-const SETS_TZ = /process\.env\.TZ\s*=[^=]/;
-
-const all = testFiles(path.resolve(__dirname, 'src'));
-const rel = (f: string) => path.relative(__dirname, f);
-const src = new Map(all.map((f) => [f, readFileSync(f, 'utf8')]));
-const forked = all.filter((f) => SETS_TZ.test(src.get(f)!)).map(rel);
-const shared = all.filter((f) => !LEAKY.test(src.get(f)!)).map(rel);
+const { shared, forked } = splitTestPools(__dirname);
 
 export default defineConfig({
   resolve: { alias },
@@ -50,7 +28,8 @@ export default defineConfig({
     // A single test slower than this is flagged in the reporter output.
     slowTestThreshold: 500,
     projects: [
-      { extends: true, test: { name: 'isolated', include: ['src/**/*.{test,spec}.{ts,tsx}'], exclude: [...shared, ...forked] } },
+      { extends: true, test: { name: 'isolated', include: [TEST_GLOB], exclude: [...shared, ...forked] } },
+      // Files that set process.env.TZ: a worker thread's env copy never reaches Date (see vitest.pools.ts).
       { extends: true, test: { name: 'forked', include: forked, pool: 'forks' } },
       { extends: true, test: { name: 'shared', include: shared, isolate: false } },
     ],

@@ -69,19 +69,28 @@ export function normalizeBib(v: unknown): string | null {
   return stripped || null;
 }
 
-/** Split labels in timing feeds: "5K", "Km 5", "HALF", "Media", "21K", "Meta", "FINISH". */
+/** A distance label within this many km of a timing point is that point ("21,1 km" is the half, "42K" the finish). */
+const LABEL_KM_TOLERANCE = 0.2;
+
+/**
+ * Split labels in timing feeds: "5K", "Km 5", "HALF", "Media", "Medio maratón", "21K", "Meta", "FINISH",
+ * and distances written with decimals the Spanish way: "21,097 km" (half), "42,195 km" (finish).
+ * Before docs/race-poller-check.md the decimal forms fell through to their last two digits
+ * ("21,097 km" read as "97 k" → no point), so a feed labelled that way lost the half and the finish.
+ */
 export function pointFromLabel(label: unknown): PointKey | null {
   if (typeof label !== 'string') return null;
   const s = label.trim().toLowerCase();
   if (isPointKey(s)) return s;
   if (/^(salida|start|inicio)$/.test(s)) return 'start';
   if (/^(meta|finish|llegada|final)$/.test(s)) return 'finish';
-  if (/(half|media|21[.,]?1?\s*k|^21k$|^hm$)/.test(s)) return 'half';
-  const km = s.match(/(\d{1,2})\s*k(m)?|km\s*(\d{1,2})/);
-  const n = km ? Number(km[1] || km[3]) : NaN;
-  if ([5, 10, 15, 20, 25, 30, 35, 40].includes(n)) return `${n}k` as PointKey;
-  if (n === 42) return 'finish';
-  return null;
+  // Whole words only: "Intermedio 2" / "intermedia" (Spanish for an intermediate split) is not the half.
+  if (/\b(half|media|medio)\b|^hm$/.test(s)) return 'half';
+  const km = s.match(/(\d{1,2}(?:[.,]\d+)?)\s*k(?:m)?|km\.?\s*(\d{1,2}(?:[.,]\d+)?)/);
+  const n = km ? Number((km[1] ?? km[2]).replace(',', '.')) : NaN;
+  if (!Number.isFinite(n)) return null;
+  const hit = POINTS.find((p) => p.m > 0 && Math.abs(p.m / 1000 - n) <= LABEL_KM_TOLERANCE);
+  return hit ? hit.key : null;
 }
 
 /** Keep the plausible splits only: known point, monotonic in distance AND time. */
@@ -190,7 +199,8 @@ export function mapFeedToEntries(feed: FeedRunner[], entries: Entry[]): Map<stri
  * Best-effort normaliser for a timing-feed JSON body. The organizer publishes no schema, so this
  * accepts the common shapes (an array or {data|results|athletes|participants: [...]}, each with a
  * bib/dorsal field and splits as an array of {name|label|point, time|value} or a {label: time}
- * object). UNVERIFIED against the real feed — run `npm run race:probe` against it before race day.
+ * object). UNVERIFIED against a real JSON feed: the organizer's results site serves HTML only (see
+ * docs/race-poller-check.md for what a real past race returned and the field mapping).
  */
 export function normalizeFeedBody(body: unknown): FeedRunner[] {
   const list: unknown[] = Array.isArray(body)
@@ -222,7 +232,9 @@ export function normalizeFeedBody(body: unknown): FeedRunner[] {
         if (point && t !== null) splits.push({ point, elapsedSec: t });
       }
     }
-    const fin = parseClock(r.chipTime ?? r.netTime ?? r.finishTime ?? r.tiempoNeto);
+    // Chip (net) time only. Valencia's results show both "Tiempo oficial" (gun) and "Tiempo real" (chip):
+    // the gun time is never read as the runner's finish (docs/race-poller-check.md).
+    const fin = parseClock(r.chipTime ?? r.netTime ?? r.finishTime ?? r.tiempoNeto ?? r.tiempoReal ?? r.tiempo_real);
     if (fin !== null && fin > 0) splits.push({ point: 'finish', elapsedSec: fin });
     if (splits.length && !splits.some((s) => s.point === 'start')) splits.push({ point: 'start', elapsedSec: 0 });
     out.push({ bib, splits: cleanSplits(splits) });
@@ -253,16 +265,16 @@ export function recipientsFor(p: {
 }
 
 export function milestoneCopy(locale: 'he' | 'en', p: { name: string; milestone: Milestone; elapsedSec: number; predictedSec: number | null }): { title: string; body: string } {
-  const name = p.name.trim() || (locale === 'he' ? 'רץ/ת מהמועדון' : 'A club runner');
+  const name = p.name.trim() || (locale === 'he' ? 'מישהו מהמועדון' : 'A club runner');
   const t = formatClock(p.elapsedSec);
   if (locale === 'en') {
     if (p.milestone === 'start') return { title: 'Valencia Marathon', body: `${name} crossed the start 🏁` };
     if (p.milestone === 'half') return { title: 'Valencia Marathon', body: `${name} passed halfway in ${t}${p.predictedSec ? ` · on course for ${formatClock(p.predictedSec)}` : ''}` };
     return { title: 'Valencia Marathon 🎉', body: `${name} finished in ${t} 🎉` };
   }
-  if (p.milestone === 'start') return { title: 'מרתון ולנסיה', body: `${name} יצא/ה לדרך 🏁` };
-  if (p.milestone === 'half') return { title: 'מרתון ולנסיה', body: `${name} עבר/ה את חצי המרתון ב-${t}${p.predictedSec ? ` · צפי ${formatClock(p.predictedSec)}` : ''}` };
-  return { title: 'מרתון ולנסיה 🎉', body: `${name} סיים/ה ב-${t} 🎉` };
+  if (p.milestone === 'start') return { title: 'מרתון ולנסיה', body: `${name} · יציאה לדרך 🏁` };
+  if (p.milestone === 'half') return { title: 'מרתון ולנסיה', body: `${name} · חצי מרתון ב-${t}${p.predictedSec ? ` · צפי ${formatClock(p.predictedSec)}` : ''}` };
+  return { title: 'מרתון ולנסיה 🎉', body: `${name} · סיום ב-${t} 🎉` };
 }
 
 // ─── poll schedule ─────────────────────────────────────────────────────────────

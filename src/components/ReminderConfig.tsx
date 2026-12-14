@@ -37,7 +37,8 @@ export function ReminderConfig() {
   const [locDraft, setLocDraft] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch('/api/reminder-config').then(r => r.ok ? r.json() : null).then(d => setCfg(d?.config || null)).catch(() => {});
+    // GET is requireMember (03.12): send the bearer.
+    apiHeaders().then(headers => fetch('/api/reminder-config', { headers })).then(r => r.ok ? r.json() : null).then(d => setCfg(d?.config || null)).catch(() => {});
   }, []);
 
   const save = async (next: Cfg) => {

@@ -8,6 +8,9 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { addDaysToDateStr, planWeekStartOf, resolveGroup } from '@/lib/utils';
 import { extractWorkouts } from '@/lib/plans/workout-parsing';
 import { PLAN_STATUSES } from '@/lib/plans/plan-status';
+import { fetchAllRows } from '@/lib/supabase/paginate';
+import { isSchemaMissing } from '@/lib/supabase/schema-drift';
+import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { autoMarks, buildRows, parseTimeOfDay, type AttendanceRow, type StoredMark } from './attendance';
 
 type Db = SupabaseClient;
@@ -22,13 +25,20 @@ export async function loadPack(db: Db, packId: string): Promise<{ id: string; na
   return { id: data.id, name: data.name, groupIndex: idx >= 0 ? idx + 1 : 0 };
 }
 
-export async function packMembers(db: Db, packId: string): Promise<PackMember[]> {
-  const { data, error } = await db.from('athletes')
-    .select('id, name, avatar_url, last_seen_at, status')
-    .eq('group_id', packId);
+/**
+ * The pack's active members. Pass `viewer` on every member-facing read (a pack leader is a runner):
+ * the list then goes through the one visibility gate, so a leader never sees a U21 youth, a test
+ * account or a pending runner (Y6). Without `viewer` (staff, cron, counts) it is the full list.
+ */
+export async function packMembers(db: Db, packId: string, viewer?: { athleteId?: string | null; isStaff?: boolean }): Promise<PackMember[]> {
+  const [{ data, error }, vis] = await Promise.all([
+    db.from('athletes').select('id, name, avatar_url, last_seen_at, status').eq('group_id', packId),
+    viewer ? callerVisibility(db, viewer) : Promise.resolve(null),
+  ]);
   if (error) throw new Error(error.message);
   return ((data || []) as Array<{ id: string; name: string | null; avatar_url: string | null; last_seen_at: string | null; status: string | null }>)
     .filter((a) => (a.status ?? 'active') === 'active')
+    .filter((a) => !vis || a.id === viewer?.athleteId || vis.sees(a.id))
     .map((a) => ({ athleteId: a.id, name: a.name || '', avatarUrl: a.avatar_url, lastSeenAt: a.last_seen_at }))
     .sort((a, b) => a.name.localeCompare(b.name, 'he'));
 }
@@ -36,7 +46,9 @@ export async function packMembers(db: Db, packId: string): Promise<PackMember[]>
 export async function packLeaderIds(db: Db, packId: string, opts: { strict?: boolean } = {}): Promise<string[]> {
   const { data, error } = await db.from('pack_leaders').select('athlete_id').eq('pack_id', packId);
   if (error) {
-    if (opts.strict) throw new Error(`pack_leaders read failed: ${error.message}`);
+    // No pack_leaders table (migration 215 not pasted) = no leaders, a complete answer. Anything
+    // else under strict is unknown, and a membership diff must not read it as "nobody".
+    if (opts.strict && !isSchemaMissing(error)) throw new Error(`pack_leaders read failed: ${error.message}`);
     return [];
   }
   return ((data || []) as Array<{ athlete_id: string }>).map((r) => r.athlete_id);
@@ -90,10 +102,20 @@ export async function daysSinceRun(db: Db, ids: string[], today: string): Promis
   const out = new Map<string, number | null>(ids.map((id) => [id, null]));
   if (!ids.length) return out;
   const since = addDaysToDateStr(today, -60);
-  const { data } = await db.from('athlete_activities').select('athlete_id, start_time')
-    .in('athlete_id', ids).gte('start_time', `${since}T00:00:00`)
-    .order('start_time', { ascending: false }).limit(1000);
-  for (const r of (data || []) as Array<{ athlete_id: string; start_time: string }>) {
+  // Every row of the 60 days, not the newest 1000: the whole pack's runs (twins from two
+  // providers included) pass that, and a member whose last run was older than the
+  // thousandth row read as "no run on record". Newest first, id as the tiebreak.
+  let rows: Array<{ athlete_id: string; start_time: string }> = [];
+  try {
+    rows = await fetchAllRows<{ athlete_id: string; start_time: string }>((from, to) => db.from('athlete_activities')
+      .select('athlete_id, start_time')
+      .in('athlete_id', ids).gte('start_time', `${since}T00:00:00`)
+      .order('start_time', { ascending: false }).order('id')
+      .range(from, to));
+  } catch (err) {
+    console.error('[packs] daysSinceRun read failed:', err);
+  }
+  for (const r of rows) {
     if (out.get(r.athlete_id) != null) continue;
     const day = r.start_time.slice(0, 10); // UTC-shaped local: the date part IS the athlete's day
     out.set(r.athlete_id, Math.max(0, Math.round((Date.parse(today) - Date.parse(day)) / 86_400_000)));
@@ -124,10 +146,15 @@ export async function attendanceRows(
 
 /** Last `n` sessions' counts, newest first, from stored rows. */
 export async function attendanceHistory(db: Db, packId: string, n: number, memberCount: number) {
-  const { data } = await db.from('pack_attendance').select('session_date, status')
-    .eq('pack_id', packId).order('session_date', { ascending: false }).limit(2000);
+  // Paged: `.limit(2000)` was still cut at PostgREST's 1000 rows without a word, so with
+  // a full pack the oldest sessions asked for came back short — fewer present than were,
+  // or missing altogether. Newest first, id as the tiebreak so pages never overlap.
+  const rows = await fetchAllRows<{ session_date: string; status: string }>((from, to) => db.from('pack_attendance')
+    .select('session_date, status')
+    .eq('pack_id', packId).order('session_date', { ascending: false }).order('id')
+    .range(from, to));
   const byDate = new Map<string, number>();
-  for (const r of (data || []) as Array<{ session_date: string; status: string }>) {
+  for (const r of rows) {
     byDate.set(r.session_date, (byDate.get(r.session_date) ?? 0) + (r.status === 'present' ? 1 : 0));
   }
   return [...byDate.entries()].slice(0, n).map(([date, present]) => ({ date, present, total: memberCount }));

@@ -98,11 +98,11 @@ describe('spectatorBoard', () => {
 
 describe('GET /api/race-live/{eventId}', () => {
   const get = async (who: string) => { caller.current = who; return BOARD(new Request('http://x') as never, ctx); };
-  it('a spectator: private 5 s cache header; a runner: their own full board with isSelf', async () => {
+  it('inside the race window both a spectator and a runner get private, no-store (d0112); a runner gets their own board with isSelf', async () => {
     const fan = await get(FANS[0]);
-    expect(fan.headers.get('cache-control')).toBe('private, max-age=5');
+    expect(fan.headers.get('cache-control')).toBe('private, no-store');
     const me = await get(HIDDEN);
-    expect(me.headers.get('cache-control')).toBeNull();
+    expect(me.headers.get('cache-control')).toBe('private, no-store');
     const body = await me.json();
     expect(body.runners.find((r: { athleteId: string }) => r.athleteId === HIDDEN)).toMatchObject({ isSelf: true });
   });

@@ -11,6 +11,7 @@ const h = vi.hoisted(() => ({
   likes: [] as Array<{ feed_item_id: string; athlete_id: string; created_at: string; athletes: { id: string; name: string; avatar_url: null } }>,
   likeCount: 0,
   testIds: [] as string[],
+  callerId: 'signed-in',
 }));
 
 vi.mock('@/lib/athletes/test-accounts', async (orig) => ({
@@ -21,7 +22,7 @@ vi.mock('@/lib/athletes/test-accounts', async (orig) => ({
 // #311 (task 213): names and "by me" need a verified session — these tests are signed in.
 vi.mock('@/lib/auth/self-or-staff', async (orig) => ({
   ...(await orig<object>()),
-  resolveVerifiedCaller: async () => ({ denied: null, caller: { athleteId: 'signed-in', isStaff: false, isSuperUser: false } }),
+  resolveVerifiedCaller: async () => ({ denied: null, caller: { athleteId: h.callerId, isStaff: false, isSuperUser: false } }),
 }));
 
 vi.mock('@/lib/supabase/server', () => ({
@@ -61,7 +62,7 @@ async function get(athleteId: string) {
 }
 
 describe('GET /api/activities/[id]/kudos — same numbers as the feed card', () => {
-  beforeEach(() => { h.likes = []; h.likeCount = 0; h.testIds = []; });
+  beforeEach(() => { h.likes = []; h.likeCount = 0; h.testIds = []; h.callerId = 'signed-in'; });
 
   it('drops a test account from the givers and the count for another member', async () => {
     h.likes = [like(TESTER, 0), like('a', 1), like('b', 2)];
@@ -72,13 +73,24 @@ describe('GET /api/activities/[id]/kudos — same numbers as the feed card', () 
     expect(body.givers.map((g: { name: string }) => g.name)).toEqual(['a', 'b']);
   });
 
-  it('the test account still sees its own kudos', async () => {
+  it('the test account still sees its own kudos — and, since App Review (01.12), no real giver', async () => {
     h.likes = [like(TESTER, 0), like('a', 1)];
     h.likeCount = 2;
     h.testIds = [TESTER];
+    h.callerId = TESTER;
     const body = await get(TESTER);
-    expect(body.count).toBe(2);
+    expect(body.count).toBe(1);
+    expect(body.givers.map((g: { name: string }) => g.name)).toEqual([TESTER]);
     expect(body.givenByMe).toBe(true);
+  });
+
+  it('?athleteId= never decides who is named: a test-account caller asking as a real member sees no real giver', async () => {
+    h.likes = [like(TESTER, 0), like('a', 1)];
+    h.likeCount = 2;
+    h.testIds = [TESTER];
+    h.callerId = TESTER;
+    const body = await get('a');
+    expect(body.givers.map((g: { name: string }) => g.name)).toEqual([TESTER]);
   });
 
   it('givenByMe is exact for a giver past the 20-name cap', async () => {

@@ -12,7 +12,7 @@ import { cn } from '@/lib/utils';
  */
 export function CoachStatStrip({ weekly, stats }: {
   weekly: { weekTotalMin: number; weekTotalMax: number; weekDelta: number; trainingDays: number } | undefined;
-  stats: { athleteCount: number; groupCount: number; deliverySuccessRate: number } | undefined;
+  stats: { athleteCount: number; groupCount: number; deliverySuccessRate: number | null } | undefined;
 }) {
   const t = useTranslations('dashboard');
   const tc = useTranslations('common');
@@ -39,7 +39,7 @@ export function CoachStatStrip({ weekly, stats }: {
         </Card>
         <Card variant="muted">
           <BigStat
-            value={<>{stats?.deliverySuccessRate || 0}<span className="text-sm font-medium text-ink-400">%</span></>}
+            value={stats?.deliverySuccessRate == null ? '—' : <>{stats.deliverySuccessRate}<span className="text-sm font-medium text-ink-400">%</span></>}
             label={t('delivery')}
           />
           <p className="text-sm text-ink-400 mt-1 text-center">{t('successRate')}</p>

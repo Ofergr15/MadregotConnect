@@ -45,13 +45,13 @@ export async function POST(request: Request) {
       .select('id, athlete_id, garmin_activity_id')
       .eq('id', feedbackId)
       .maybeSingle();
-    if (!fb) return NextResponse.json({ error: 'feedback not found' }, { status: 404 });
+    if (!fb) return NextResponse.json({ error: 'feedback not found', code: 'not_found' }, { status: 404 });
     // `isStaff` includes academy coaches, and they answer only their own trainees'
     // feedback (decision 28.11, #204 — the same line the thread and "handled" routes
     // draw). Anyone else's row is a 404, as if it were not there: no reply, no push.
     const scope = await staffAthleteScope(supabase, caller);
     if (scope && !scope.has(fb.athlete_id)) {
-      return NextResponse.json({ error: 'feedback not found' }, { status: 404 });
+      return NextResponse.json({ error: 'feedback not found', code: 'not_found' }, { status: 404 });
     }
 
     const { error } = await supabase

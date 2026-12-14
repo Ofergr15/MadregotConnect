@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { testAccountIds, hiddenTestAccountsFor } from '@/lib/athletes/test-accounts';
+import { AllowOnlyHidden } from '@/lib/athletes/test-accounts';
+import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { visibleCount } from './visible-count';
 
 /**
@@ -19,7 +20,8 @@ export async function hiddenInteractorsFor(
   viewer: { athleteId?: string | null; isStaff?: boolean },
 ): Promise<Set<string>> {
   if (viewer.isStaff) return new Set();
-  return hiddenTestAccountsFor(await testAccountIds(db), viewer);
+  // A real member: the test accounts. A test-account caller: everyone outside its demo group.
+  return (await callerVisibility(db, viewer)).hidden;
 }
 
 /** feed_item_id -> rows by hidden athletes, in `feed_likes` or (live) `feed_comments`. */
@@ -32,7 +34,9 @@ export async function hiddenCountsByItem(
   const counts = new Map<string, number>();
   if (hidden.size === 0 || itemIds.length === 0) return counts;
   try {
-    let q = db.from(table).select('feed_item_id, athlete_id').in('feed_item_id', itemIds).in('athlete_id', [...hidden]);
+    // A test caller's hidden set is the whole roster: filter in memory, not in the URL.
+    let q = db.from(table).select('feed_item_id, athlete_id').in('feed_item_id', itemIds);
+    if (!(hidden instanceof AllowOnlyHidden)) q = q.in('athlete_id', [...hidden]);
     if (table === 'feed_comments') q = q.is('deleted_at', null);
     const { data, error } = await q;
     if (error) return counts;

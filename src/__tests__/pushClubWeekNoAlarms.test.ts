@@ -31,7 +31,10 @@ vi.mock('@/lib/supabase/server', () => ({
       q.insert = async () => ({ error: null });
       q.eq = () => (table === 'athletes'
         ? Promise.resolve({ data: [{ id: 'ofer', name: 'Ofer', is_academy: true, group_id: 'g3' }], error: null })
-        : q);
+        // Pack ❸ is a pace group, so the club week reaches him (2026-12-01 rule).
+        : table === 'groups'
+          ? Promise.resolve({ data: [{ id: 'g1', pace_profile: { marathonGoal: 'SUB 2:30' } }, { id: 'g2', pace_profile: { marathonGoal: 'SUB 2:35' } }, { id: 'g3', pace_profile: { marathonGoal: 'SUB 2:45' } }], error: null })
+          : q);
       q.maybeSingle = async () => ({ data: table === 'weekly_plans' ? { parsed_workouts: { workouts: [] }, athlete_id: h.planAthlete } : null, error: null });
       q.then = (res: (v: unknown) => unknown) => Promise.resolve({ data: null, error: null }).then(res);
       return q;

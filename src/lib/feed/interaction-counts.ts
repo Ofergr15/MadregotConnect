@@ -19,8 +19,7 @@ import { countsFromHidden, type CountRow, type VisibleCounts } from './visible-c
 
 export { countsFromHidden, type CountRow, type VisibleCounts };
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Db = SupabaseClient<any, any, any>;
+type Db = SupabaseClient;
 
 export interface Viewer { athleteId?: string | null; isStaff?: boolean }
 

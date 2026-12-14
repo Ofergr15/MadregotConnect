@@ -180,7 +180,7 @@ describe('routes under the guard', () => {
     const res = await post(START + 20_000, 500);
     expect(res.status).toBe(429);
     expect(Number(res.headers.get('retry-after'))).toBeGreaterThan(0);
-    expect(await res.json()).toEqual({ error: 'rate-limited' });
+    expect(await res.json()).toEqual({ error: 'rate-limited', code: 'rate_limited' });
     // The next minute is open again.
     vi.setSystemTime(START + 61_000);
     expect((await post(START + 61_000, 1000)).status).toBe(200);

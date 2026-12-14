@@ -5,8 +5,8 @@
 //   - the same event (activity id + aspect + event_time) seen again → skip (a retry)
 //   - `create` for an activity already stored (athlete_activities.strava_activity_id) → skip
 //     (the cron or the app-open sync got there first)
-//   - an athlete whose sync is already running in this instance → skip (that sync will pick
-//     the new activity up; the import upserts on (athlete_id, garmin_activity_id = −strava id))
+//   - an athlete whose sync is already running in this instance: an `update` → skip; a `create`
+//     → queue one more pass after it (the running sync may have listed before the run existed)
 //   - otherwise → sync
 //
 // In-memory, per instance: Strava's retries land on a warm instance within seconds, which is
@@ -44,7 +44,7 @@ export function createSeenSet(ttlMs = SEEN_TTL_MS) {
   };
 }
 
-export type WebhookDecision = 'ignore' | 'sync' | 'skip_retry' | 'skip_stored' | 'skip_inflight';
+export type WebhookDecision = 'ignore' | 'sync' | 'skip_retry' | 'skip_stored' | 'skip_inflight' | 'queue_rerun';
 
 export function webhookDecision(
   e: StravaEvent,
@@ -53,6 +53,20 @@ export function webhookDecision(
   if (e.object_type !== 'activity' || e.aspect_type === 'delete' || !e.owner_id) return 'ignore';
   if (!facts.firstTime) return 'skip_retry';
   if (e.aspect_type === 'create' && facts.alreadyStored) return 'skip_stored';
-  if (facts.inflight) return 'skip_inflight';
+  // Q29-5: a `create` during a running sync may be a run that sync's list call already missed
+  // (a run, then the cool-down jog). Queue one more pass rather than wait ~4 h for the cron.
+  if (facts.inflight) return e.aspect_type === 'create' ? 'queue_rerun' : 'skip_inflight';
   return 'sync';
+}
+
+/**
+ * Is this POST from our subscription? Strava doesn't sign webhooks; the payload's
+ * `subscription_id` is the one thing it carries that a stranger has to guess. Unset
+ * STRAVA_WEBHOOK_SUBSCRIPTION_ID = not checked (pre-configuration fallback; the answer is the
+ * same `{}` either way, so this only saves the work, it is not the privacy boundary).
+ */
+export function fromOurSubscription(payload: { subscription_id?: unknown }, configured = process.env.STRAVA_WEBHOOK_SUBSCRIPTION_ID): boolean {
+  const want = (configured || '').trim();
+  if (!want) return true;
+  return String(payload.subscription_id ?? '') === want;
 }
