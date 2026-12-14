@@ -705,6 +705,9 @@ export const FEATURES = {
   /** Native (Messages): tapping a club update or pinned post opens it (native). Client-only switch: the server
    *  never reads it; off = the row is not tappable, as before. */
   native_msg_open_post: { label: 'הודעות: הקשה על עדכון מועדון או פוסט נעוץ פותחת אותו (אפליקציה)', defaultEnabled: false },
+  /** Native: how many hours until an ask-coach message counts as "לא טופל" on the app's staff screens (native).
+   *  Client-only switch: the server never reads it; off = the app keeps its built-in threshold, as before. */
+  native_unhandled_hours: { label: 'שעות עד "לא טופל" (אפליקציה)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;

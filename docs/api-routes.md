@@ -194,7 +194,7 @@ Who may call each route, and why the public ones are safe, is in `docs/route-aut
 | `/api/admin/podium/receive` | GET,POST | requireStaffCaller | dyn | Receiving a round's goods (lib/podium/receive). |
 | `/api/admin/podium` | GET,POST | requireStaffCaller | dyn | הזמנת פודיום, the admin's side. |
 | `/api/admin/pro/week` | PUT | requireStaffCaller | dyn | PUT /api/admin/pro/week { weekStart, focus?, strength?, nutrition? |
-| `/api/admin/publish/message` | POST |  | dyn | Deletes a failed request's still-'scheduled' rows so cron/notifications never sends them. |
+| `/api/admin/publish/message` | POST |  | dyn | Publish a club message (לפרסם › הודעה): one feed post, plus an optional push sent now or at scheduleAt. |
 | `/api/admin/push-health` | GET | resolveVerifiedCaller | dyn | ניהול ← בריאות ההתראות (mockups/push-health.html, Ofer 10-23). |
 | `/api/admin/registrations/approve` | POST |  | dyn | The name and phone the v2 form asked for (migration 131), for the queue's WhatsApp send. |
 | `/api/admin/registrations/link` | POST |  | dyn | POST /api/admin/registrations/link Body: { id: string (signup_request), athleteId: string (the roster row) } "This sign-in is somebody we… |
