@@ -59,15 +59,27 @@ export const U21_MAX_AGE = 21;
 
 export type U21AgeBand = 'under16' | '16-17' | '18-21' | 'over21';
 
-/** Whole years on `now`'s date. null for an unparseable or future date. */
+/** 'YYYY-MM-DD' of `now` on the club's calendar (Asia/Jerusalem). */
+function israelDayParts(now: Date): [number, number, number] {
+  const [y, m, d] = now.toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' }).split('-').map(Number);
+  return [y, m, d];
+}
+
+/**
+ * Whole years between the birth date (a calendar day, YYYY-MM-DD) and today's calendar day in
+ * Asia/Jerusalem — so a 16th birthday counts from 00:00 Israel time, not from 02:00/03:00 when the
+ * UTC day turns. The iOS app reads the same Israel day (U21Intake.age). null for an unparseable
+ * or future date.
+ */
 export function ageOn(birthDate: string, now = new Date()): number | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(birthDate ?? '');
   if (!m) return null;
   const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
   const probe = new Date(Date.UTC(y, mo - 1, d));
   if (probe.getUTCMonth() !== mo - 1 || probe.getUTCDate() !== d) return null;
-  let age = now.getUTCFullYear() - y;
-  const beforeBirthday = now.getUTCMonth() + 1 < mo || (now.getUTCMonth() + 1 === mo && now.getUTCDate() < d);
+  const [ny, nm, nd] = israelDayParts(now);
+  let age = ny - y;
+  const beforeBirthday = nm < mo || (nm === mo && nd < d);
   if (beforeBirthday) age -= 1;
   return age < 0 ? null : age;
 }
@@ -101,18 +113,30 @@ export type RedFlagKey =
 
 export const RED_FLAG_KEYS: RedFlagKey[] = ['chest_pain', 'fainting', 'bone_pain', 'acute_injury'];
 
-/** Shown next to the red-flag questions and the guardian consent in the UI. */
-export const DRAFT_NOTE = 'טיוטה - ממתין לאישור המאמן והיבטים משפטיים';
-
-/** Under every date field. The native picker's day/month order follows the device and
- *  browser, not the page locale, so this names no order and gives no numeric example. */
-export const DATE_HINT = 'יש לבחור תאריך באמצעות סמל לוח השנה. סדר היום והחודש בתצוגה נקבע לפי הגדרות המכשיר או הדפדפן.';
+/** Under every date field. The native picker's day/month order follows the device, not
+ *  the page locale, so this names no order and gives no numeric example. Same string as
+ *  native U21Intake.dateHint (U21FieldSpecSyncTests). */
+export const DATE_HINT = 'יש לבחור תאריך באמצעות סמל לוח השנה. סדר היום והחודש בתצוגה נקבע לפי הגדרות המכשיר.';
 
 /** Shown at the top of every /u21 screen while this is a protected test preview. */
 export const TEST_PREVIEW_NOTE = 'גרסת בדיקה: יש להזין פרטים בדויים בלבד. אין להזין פרטים אישיים או רפואיים אמיתיים.';
 
 /** Guardian fields only show (and are only required) for an applicant under 18. */
 export const GUARDIAN_KEYS = ['guardianName', 'guardianPhone', 'guardianConsent'] as const;
+
+/**
+ * F5 parent sign-off (13.12): under 18, the parent / guardian signs off with a typed full name (2–80 characters),
+ * their phone (the same Israeli mobile rule as `phone`) and an "I approve" checkbox that must be `true`. Stored on
+ * the u21_registrations row (guardian_name / guardian_phone / guardian_consent, migration 199).
+ *
+ * PLACEHOLDER wording — pending the lawyer. Every string below (and the field labels' "(נוסח טיוטה)") is a draft
+ * until legal approves it; `GUARDIAN_WORDING_PLACEHOLDER` says so to any screen that shows it.
+ */
+export const GUARDIAN_NAME_MIN = 2;
+export const GUARDIAN_NAME_MAX = 80;
+export const GUARDIAN_WORDING_PLACEHOLDER = true;
+/** The sentence beside the "I approve" checkbox. [PLACEHOLDER — pending the lawyer] */
+export const GUARDIAN_APPROVAL_TEXT = '[נוסח זמני — ממתין לאישור עו״ד] בסימון התיבה ניתן אישור הורה או אפוטרופוס להצטרפות לתוכנית.';
 
 export const U21_FIELDS: U21Field[] = [
   // Personal
@@ -211,6 +235,12 @@ export function validateU21Intake(track: unknown, answers: U21Answers, now = new
   }
 
   if (typeof answers.email === 'string' && answers.email && !EMAIL_RE.test(answers.email.trim())) errors.email = 'אימייל לא תקין';
+  // F5: the parent's typed name, 2–80 characters after the trim (code points), only when the guardian block is asked.
+  const gName = answers.guardianName;
+  if (typeof gName === 'string' && gName.trim() && !errors.guardianName && fieldVisible('guardianName', answers, age)) {
+    const n = [...gName.trim()].length;
+    if (n < GUARDIAN_NAME_MIN || n > GUARDIAN_NAME_MAX) errors.guardianName = `שם ההורה / האפוטרופוס: ${GUARDIAN_NAME_MIN}–${GUARDIAN_NAME_MAX} תווים`;
+  }
   for (const k of ['phone', 'guardianPhone']) {
     const v = answers[k];
     if (typeof v === 'string' && v && fieldVisible(k, answers, age) && !PHONE_RE.test(normPhone(v))) errors[k] = 'מספר טלפון לא תקין';
