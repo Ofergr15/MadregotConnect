@@ -30,7 +30,7 @@ export async function GET(request: Request) {
 
     const members = await groupChatMembers(createServerClient(), groupId);
     if (!members) return NextResponse.json({ error: 'not found' }, { status: 404, headers: NO_STORE });
-    if (!mayEnter(caller, members)) return NextResponse.json({ error: 'forbidden' }, { status: 403, headers: NO_STORE });
+    if (!mayEnter(caller, members.ids)) return NextResponse.json({ error: 'forbidden' }, { status: 403, headers: NO_STORE });
 
     const cid = `${CHANNEL_TYPE}:${groupChannelId(groupId)}`;
     const next = cleanCursor(sp.get('next'));

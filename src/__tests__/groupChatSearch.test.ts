@@ -6,7 +6,7 @@ const resolveVerifiedCaller = vi.fn();
 vi.mock('@/lib/auth/self-or-staff', async (o) => ({ ...(await o<object>()), resolveVerifiedCaller: (r: Request) => resolveVerifiedCaller(r) }));
 const search = vi.fn();
 vi.mock('@/lib/stream/server', () => ({ CHANNEL_TYPE: 'messaging', getStreamServerClient: () => ({ search: (...a: unknown[]) => search(...a) }) }));
-let members: string[] | null = ['me'];
+let members: { ids: string[]; complete: boolean } | null = { ids: ['me'], complete: true };
 vi.mock('@/lib/group-chat/server', async (o) => ({ ...(await o<object>()), groupChatMembers: async () => members }));
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({}) }));
 const { groupChannelId } = await import('@/lib/group-chat/server');
@@ -16,7 +16,7 @@ const CID = `messaging:${groupChannelId('g1')}`;
 const get = (qs: string) => GET(new Request(`http://x/api/group-chat/search?${qs}`));
 const msg = (id: string, o: object = {}) => ({ message: { id, text: `t ${id}`, cid: CID, type: 'regular', created_at: '2026-11-20T10:00:00Z', user: { id: 'u', name: 'U' }, ...o } });
 beforeEach(() => {
-  search.mockReset(); members = ['me'];
+  search.mockReset(); members = { ids: ['me'], complete: true };
   resolveVerifiedCaller.mockResolvedValue({ denied: null, caller: { athleteId: 'me', isStaff: false, isSuperUser: false } });
 });
 
@@ -49,7 +49,7 @@ describe('GET /api/group-chat/search', () => {
     expect(body).toEqual({ hits: [expect.objectContaining({ id: '1' })], next: 'n2' });
   });
   it('a non-member gets 403 and Stream is never asked', async () => {
-    members = ['someone'];
+    members = { ids: ['someone'], complete: true };
     expect((await get('groupId=g1&q=hello')).status).toBe(403);
     expect(search).not.toHaveBeenCalled();
   });
