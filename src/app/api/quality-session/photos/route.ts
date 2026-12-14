@@ -5,10 +5,10 @@ import { isStoryEditor } from '@/lib/quality-session/access';
 import { sanitizeMediaList } from '@/lib/feed/media';
 import { MAX_SESSION_PHOTOS, cleanPhotosLink, toSessionPhotos } from '@/lib/quality-session/photos';
 import { cardFor, publishSessionPhotos, readFolderLedger } from '@/lib/quality-session/photos-server';
+import { isCalendarDate } from '@/lib/calendar-date';
 
 export const dynamic = 'force-dynamic';
 
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 // /api/quality-session/photos — the day's "photos from the session" card (#106).
 // Same gate as the quality-session screen it lives on: the super user and the
@@ -29,7 +29,7 @@ export async function GET(request: Request) {
   const g = await gate(request);
   if ('denied' in g) return g.denied;
   const date = new URL(request.url).searchParams.get('date') || '';
-  if (!DATE.test(date)) return NextResponse.json({ error: 'date must be YYYY-MM-DD' }, { status: 400 });
+  if (!isCalendarDate(date)) return NextResponse.json({ error: 'date must be YYYY-MM-DD' }, { status: 400 });
   const [row, ledger] = await Promise.all([cardFor(g.supabase, date), readFolderLedger(g.supabase)]);
   const p = toSessionPhotos(row?.payload);
   return NextResponse.json({
@@ -49,7 +49,7 @@ export async function POST(request: Request) {
   const { auth, supabase } = g;
   const body = await request.json().catch(() => ({}));
   const date = typeof body?.date === 'string' ? body.date : '';
-  if (!DATE.test(date)) return NextResponse.json({ error: 'date must be YYYY-MM-DD' }, { status: 400 });
+  if (!isCalendarDate(date)) return NextResponse.json({ error: 'date must be YYYY-MM-DD' }, { status: 400 });
   const link = cleanPhotosLink(body?.link);
   if (!link) return NextResponse.json({ error: 'bad-link' }, { status: 400 });
   const raw = Array.isArray(body?.media) ? body.media : [];
@@ -76,7 +76,7 @@ export async function DELETE(request: Request) {
   const g = await gate(request);
   if ('denied' in g) return g.denied;
   const date = new URL(request.url).searchParams.get('date') || '';
-  if (!DATE.test(date)) return NextResponse.json({ error: 'date must be YYYY-MM-DD' }, { status: 400 });
+  if (!isCalendarDate(date)) return NextResponse.json({ error: 'date must be YYYY-MM-DD' }, { status: 400 });
   const row = await cardFor(g.supabase, date);
   if (!row) return NextResponse.json({ ok: true });
   const { error } = await g.supabase.from('feed_items').update({ deleted_at: new Date().toISOString() }).eq('id', row.id);

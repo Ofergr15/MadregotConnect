@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireContentStaff } from '@/lib/auth/require-content-staff';
 import { dayWatchChanges, planWatchChanges } from '@/lib/watch/changes';
+import { isCalendarDate } from '@/lib/calendar-date';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,7 +15,7 @@ export async function GET(request: Request) {
     const planId = q.get('planId');
     const date = q.get('date');
     if (planId) return NextResponse.json(await planWatchChanges(planId));
-    if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) return NextResponse.json(await dayWatchChanges(date));
+    if (date && isCalendarDate(date)) return NextResponse.json(await dayWatchChanges(date));
     return NextResponse.json({ error: 'planId or date required' }, { status: 400 });
   } catch (err) {
     console.error('[watch/changes] failed:', err);

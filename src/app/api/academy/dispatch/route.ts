@@ -17,6 +17,7 @@ import { coachIdsByTrainee, coachesTrainee } from '@/lib/academy/trainee-coaches
 
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
 import { internalErrorBody } from '@/lib/api-error';
+import { isCalendarDate } from '@/lib/calendar-date';
 export const dynamic = 'force-dynamic';
 
 /**
@@ -48,7 +49,7 @@ export async function GET(request: Request) {
     // `?scope=coach` narrows a manager in their coach view to their own trainees (launch N19).
     const isManager = isAcademyManager(caller) && url.searchParams.get('scope') !== 'coach';
     const weekStart = url.searchParams.get('weekStart') || '';
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(weekStart)) {
+    if (!isCalendarDate(weekStart)) {
       return NextResponse.json({ error: 'weekStart=YYYY-MM-DD is required' }, { status: 400 });
     }
     const end = weekEnd(weekStart);

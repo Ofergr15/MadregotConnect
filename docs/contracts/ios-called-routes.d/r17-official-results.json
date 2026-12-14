@@ -1,0 +1,8 @@
+{
+  "$comment": "The three round-17 race-live staff routes (#452, native_official_results, off). Added to ios-routes.json by #452 before #327's registry check existed. Same shape as ../ios-called-routes.json.",
+  "called": [
+    { "method": "GET", "path": "/api/race-live/[eventId]/start", "contract": "race-live.start.get", "source": "native race-live staff screen: gun time (#452)" },
+    { "method": "PUT", "path": "/api/race-live/[eventId]/start", "contract": "race-live.start.put", "source": "native race-live staff screen: gun time (#452)" },
+    { "method": "POST", "path": "/api/race-live/[eventId]/official-results", "contract": "race-live.official-results", "source": "native race-live staff screen: official results paste/preview/apply (#452)" }
+  ]
+}

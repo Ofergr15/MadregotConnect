@@ -1,7 +1,10 @@
 import { NextResponse } from 'next/server';
 import { isRunActivityType } from '@/lib/prs/pr-buckets';
 import { createServerClient } from '@/lib/supabase/server';
+import { youthAthleteIds } from '@/lib/youth/world';
 import { COACH_ID } from '@/lib/constants';
+import { fetchAllRows } from '@/lib/supabase/paginate';
+import { pendingAthleteIds } from '@/lib/auth/pending-athletes';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -76,32 +79,37 @@ export async function GET() {
     const [totals, bench] = await Promise.all([
       (async () => {
         // Totals across activities SINCE the season start for the coach's athletes.
-        const { data: ath } = await supabase
-          .from('athletes').select('id').eq('coach_id', COACH_ID);
-        const ids = (ath || []).map((a: any) => a.id);
+        const [{ data: ath }, pending] = await Promise.all([
+          supabase.from('athletes').select('id').eq('coach_id', COACH_ID),
+          pendingAthleteIds(supabase),
+        ]);
+        // Unapproved runners (#77) don't count toward the club's public totals.
+        const ids = (ath || []).map((a: any) => a.id).filter((id: string) => !pending.has(id));
         if (!ids.length) return null;
-        const rows: any[] = [];
-        for (let offset = 0; ; offset += 1000) {
-          const { data: page } = await supabase
-            .from('athlete_activities')
-            .select('distance, duration, athlete_id, activity_type')
-            .in('athlete_id', ids)
-            .gte('start_time', `${SINCE}T00:00:00Z`)
-            .range(offset, offset + 999);
-          if (!page || page.length === 0) break;
-          rows.push(...page.filter((r: { activity_type?: string | null }) => isRunActivityType(r.activity_type)));   // runs only (#82)
-          if (page.length < 1000) break;
-        }
-        return rows;
+        // fetchAllRows, not a hand-rolled offset walk: that one had no ORDER BY, so each
+        // page could come back in a different order and the walk counted some runs twice
+        // and others never; and a page that errored ended the walk quietly, so a partial
+        // total was memoised and CDN-cached as if it were the season.
+        type Row = { distance: number | null; duration: number | null; athlete_id: string; activity_type: string | null };
+        const rows = await fetchAllRows<Row>((from, to) => supabase
+          .from('athlete_activities')
+          .select('id, distance, duration, athlete_id, activity_type')
+          .in('athlete_id', ids)
+          .gte('start_time', `${SINCE}T00:00:00Z`)
+          .order('id')
+          .range(from, to));
+        return rows.filter((r) => isRunActivityType(r.activity_type));   // runs only (#82)
       })(),
       // Top-3 approved 2000m (or the first available test), with the test date.
       supabase
         .from('benchmark_results')
-        .select('athlete_name, time_seconds, test_name, status, recorded_on')
+        .select('athlete_name, athlete_id, time_seconds, test_name, status, recorded_on')
         .eq('coach_id', COACH_ID)
         .order('time_seconds', { ascending: true })
         .then(({ data }) => data),
     ]);
+    // Y6: a U21 youth's name is never on the public page. A failed youth read names nobody.
+    const youth = await youthAthleteIds(supabase);
 
     if (totals) {
       out.workouts = totals.length;
@@ -111,7 +119,7 @@ export async function GET() {
     }
 
     if (bench && bench.length) {
-      const approved = bench.filter((b: any) => (b.status ?? 'approved') === 'approved');
+      const approved = youth.failed ? [] : bench.filter((b: any) => (b.status ?? 'approved') === 'approved' && !(b.athlete_id && youth.ids.has(String(b.athlete_id))));
       const test = approved.find((b: any) => b.test_name === '2000m')?.test_name || approved[0]?.test_name;
       const forTest = approved.filter((b: any) => b.test_name === test);
       out.topResults = forTest.slice(0, 3).map((b: any) => ({ name: b.athlete_name, timeSeconds: Number(b.time_seconds), test: b.test_name }));

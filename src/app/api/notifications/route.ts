@@ -1,13 +1,26 @@
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
-import { sendPushLocalized, resolveAudience } from '@/lib/push';
+import { resolveAudience } from '@/lib/push';
+import { legacyPush } from '@/lib/notifications/legacy-transport';
+import { sendNotification } from '@/lib/notifications/send';
+import { unifiedSendersOn } from '@/lib/notifications/unified-flag';
+import type { NotificationLocale } from '@/lib/notifications/locale';
 import { pickBilingual } from '@/lib/notifications/copy';
 import { publishAnnouncement } from '@/lib/feed/announce';
 import { requireApprover } from '@/lib/auth/require-approver';
 import { isPastSchedule } from '@/lib/notifications/scheduling';
 
 export const dynamic = 'force-dynamic';
+
+// A schedule that needs a time and was handed one that is not a time ("tomorrow", "") —
+// `new Date(x).toISOString()` throws on it, so it used to come back as a 500.
+function badScheduledAt(scheduleType: unknown, scheduledAt: unknown): boolean {
+  if (scheduleType !== 'once_at' && scheduleType !== 'recurring') return false;
+  if (scheduledAt == null || scheduledAt === '') return false; // no time = now (computeNextRun)
+  return typeof scheduledAt !== 'string' || !Number.isFinite(Date.parse(scheduledAt));
+}
+const BAD_TIME = { error: 'scheduled_at must be a date-time', code: 'bad-scheduled-at' };
 
 // Compute the initial next_run_at from the schedule fields.
 function computeNextRun(body: any): string | null {
@@ -65,6 +78,7 @@ export async function POST(request: Request) {
     }
     // A time that has gone by used to send at the next scan, unannounced — and a recurring
     // one would then fire once for every run it had "missed".
+    if (badScheduledAt(body.schedule_type, body.scheduled_at)) return NextResponse.json(BAD_TIME, { status: 400 });
     if ((body.schedule_type === 'once_at' || body.schedule_type === 'recurring') && isPastSchedule(body.scheduled_at, Date.now())) {
       return NextResponse.json({ error: 'השעה שבחרת כבר עברה — בחרו שעה מאוחרת יותר' }, { status: 400 });
     }
@@ -112,11 +126,10 @@ export async function POST(request: Request) {
     // Send-now: deliver immediately and mark sent, rather than waiting for the
     // scanner cron's next tick.
     if (row.schedule_type === 'now') {
-      const subs = await resolveAudience(row.audience_type, row.audience_id);
       // Each recipient gets the column they can read. This used to be
       // `title_he || title_en`, which meant an admin who filled in BOTH
       // languages still only ever reached Hebrew.
-      const { sent } = await sendPushLocalized(subs, (locale) => ({
+      const push = (locale: NotificationLocale) => ({
         title: pickBilingual(locale, { he: row.title_he, en: row.title_en }) || 'Madregot',
         body: pickBilingual(locale, { he: row.body_he, en: row.body_en }),
         url: row.url,
@@ -125,9 +138,14 @@ export async function POST(request: Request) {
         // used to be unmutable by design; the athlete-facing ask was
         // explicitly to be able to turn general news on/off, so it's now a
         // normal category like everything else instead of forced-on.
-        category: 'news',
+        category: 'news' as const,
         ...(row.image_url ? { icon: row.image_url, image: row.image_url } : {}),
-      }));
+      });
+      // notif_unified_senders (d0112): the same audience resolve + push through sendNotification. The
+      // scheduled_notifications row above stays the broadcast's record (no inbox rows per member, as before).
+      const { sent } = (await unifiedSendersOn())
+        ? await sendNotification('custom', { audience: row.audience_type, id: row.audience_id }, { push })
+        : await legacyPush.localized(await resolveAudience(row.audience_type, row.audience_id), push);
       await supabase
         .from('scheduled_notifications')
         .update({ status: 'sent', last_sent_at: new Date().toISOString(), sent_count: sent })
@@ -168,12 +186,37 @@ export async function PUT(request: Request) {
     }
 
     const supabase = createServerClient();
+    // next_run_at is derived from BOTH schedule fields. A PUT carrying only one of them
+    // used to recompute from the body alone: a new time without schedule_type set
+    // next_run_at to null (never sent), a schedule_type without the time set it to now
+    // (sent at once). The missing one comes from the stored row.
+    let schedule: { schedule_type: unknown; scheduled_at: unknown } | null = null;
+    if ('scheduled_at' in body || 'schedule_type' in body) {
+      schedule = { schedule_type: body.schedule_type, scheduled_at: body.scheduled_at };
+      if (!('scheduled_at' in body && 'schedule_type' in body)) {
+        const { data: stored } = await supabase
+          .from('scheduled_notifications')
+          .select('schedule_type, scheduled_at')
+          .eq('id', id)
+          .maybeSingle();
+        if (!stored) return NextResponse.json({ error: 'notification not found', code: 'not_found' }, { status: 404 });
+        schedule = {
+          schedule_type: 'schedule_type' in body ? body.schedule_type : stored.schedule_type,
+          scheduled_at: 'scheduled_at' in body ? body.scheduled_at : stored.scheduled_at,
+        };
+      }
+      if (body.status !== 'cancelled' && badScheduledAt(schedule.schedule_type, schedule.scheduled_at)) {
+        return NextResponse.json(BAD_TIME, { status: 400 });
+      }
+    }
     const update: any = { updated_at: new Date().toISOString() };
     for (const k of ['title_he', 'body_he', 'title_en', 'body_en', 'url', 'image_url', 'audience_type', 'audience_id', 'schedule_type', 'scheduled_at', 'recur_interval', 'recur_unit', 'status']) {
       if (k in body) update[k] = body[k];
     }
-    if ('scheduled_at' in body || 'schedule_type' in body) {
-      update.next_run_at = computeNextRun({ ...body });
+    if (schedule) {
+      update.next_run_at = body.status === 'cancelled' && badScheduledAt(schedule.schedule_type, schedule.scheduled_at)
+        ? null
+        : computeNextRun(schedule);
     }
 
     let { data, error } = await supabase

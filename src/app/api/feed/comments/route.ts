@@ -1,12 +1,19 @@
 import { after, NextResponse } from 'next/server';
+import { errorBody } from '@/lib/api-error';
+import { z } from 'zod';
+import { parseJsonBody } from '@/lib/api/parse-body';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireSession, requireAthlete, authError } from '@/lib/auth-session';
-import { notifyFeedInteraction, notifyMentions, loadFeedItemMeta } from '@/lib/feed/notify';
+import { authorAlsoTagged, notifyFeedInteraction, notifyMentions, loadFeedItemMeta } from '@/lib/feed/notify';
 import { COMMENT_SELECT, projectComment, validateCommentBody } from '@/lib/feed/comments';
 import { blockedAuthorIds } from '@/lib/moderation/blocks';
 import { hiddenInteractorsFor, visibleItemCount, withoutHiddenInteractors } from '@/lib/feed/test-account-filter';
+import { hiddenPlus } from '@/lib/athletes/test-accounts';
+import { itemHiddenByAudience, visibleToViewer } from '@/lib/feed/audience';
 
 export const dynamic = 'force-dynamic';
+
+const CommentBody = z.looseObject({ itemId: z.string().optional(), body: z.string().optional() });
 
 /** GET /api/feed/comments?itemId=… — flat, oldest first (reads like a conversation). */
 export async function GET(request: Request) {
@@ -23,6 +30,8 @@ export async function GET(request: Request) {
     const hiddenRead = hiddenInteractorsFor(supabase as never, auth.user);
     // ...and so is a member this viewer blocked (migration 203, fails open).
     const blockedRead = blockedAuthorIds(supabase, auth.user.athleteId);
+    // T121: another pack's post has no comments for this viewer (lib/feed/audience.ts). Asked alongside.
+    const packHiddenRead = itemHiddenByAudience(supabase, itemId, auth.user);
     const { data, error } = await supabase
       .from('feed_comments')
       .select(COMMENT_SELECT)
@@ -31,8 +40,10 @@ export async function GET(request: Request) {
       .order('created_at', { ascending: true })
       .limit(200);
     if (error) throw error;
+    if (await packHiddenRead) return NextResponse.json(errorBody(404, 'Feed item not found'), { status: 404 });
 
-    const hidden = new Set([...(await hiddenRead), ...(await blockedRead)]);
+    // hiddenPlus, not a spread: a test-account caller's hidden set is an allow list (App Review).
+    const hidden = hiddenPlus(await hiddenRead, await blockedRead);
     const comments = withoutHiddenInteractors(data || [], hidden).map((row) =>
       projectComment(row, auth.user.athleteId, auth.user.isStaff),
     );
@@ -49,7 +60,9 @@ export async function POST(request: Request) {
   if (!auth.ok) return authError(auth);
 
   try {
-    const payload = await request.json();
+    const parsed = await parseJsonBody(request, CommentBody);
+    if (!parsed.ok) return parsed.response;
+    const payload = parsed.data;
     const itemId = payload?.itemId;
 
     if (!itemId || typeof itemId !== 'string') {
@@ -61,6 +74,10 @@ export async function POST(request: Request) {
 
     const meta = await loadFeedItemMeta(itemId);
     if (!meta) return NextResponse.json({ error: 'Feed item not found' }, { status: 404 });
+    // T121: another pack's post reads as not there — no like/comment on what the feed never showed.
+    if (!visibleToViewer({ payload: { audienceGroupId: meta.audienceGroupId } }, auth.user)) {
+      return NextResponse.json(errorBody(404, 'Feed item not found'), { status: 404 });
+    }
 
     const supabase = createServerClient();
     const { data, error } = await supabase
@@ -76,15 +93,20 @@ export async function POST(request: Request) {
     // their own comment to appear (lab 2026-10-17). A failure there no longer
     // turns a saved comment into a 500 either.
     const actor = { actorAthleteId: auth.user.athleteId, actorName: auth.user.name };
+    // The item's author tagged in a comment on their own item gets ONE push — the
+    // mention, which says more — not "X commented" and "X tagged you" side by side.
+    const authorTagged = authorAlsoTagged(body, auth.user.athleteId, meta.authorAthleteId);
     after(async () => {
       try {
-        await notifyFeedInteraction({
-          feedItemId: itemId,
-          authorAthleteId: meta.authorAthleteId,
-          ...actor,
-          kind: 'comment',
-          commentBody: body,
-        });
+        if (!authorTagged) {
+          await notifyFeedInteraction({
+            feedItemId: itemId,
+            authorAthleteId: meta.authorAthleteId,
+            ...actor,
+            kind: 'comment',
+            commentBody: body,
+          });
+        }
       } catch (err) { console.error('Feed comment notify error:', err); }
       try {
         await notifyMentions({ feedItemId: itemId, body, ...actor, kind: 'comment' });

@@ -1,7 +1,10 @@
 import { maskClubRecordPayload } from '@/lib/records/club-record-card';
+import { countsFromHidden } from './visible-count';
 import { seesFullRoute, trimRouteEnds } from '@/lib/privacy/route-trim';
+import { gpsWithheld, type YouthRead } from '@/lib/youth/world';
 import { birthdayBodyAsOf } from '@/lib/feed/birthday';
 import { israelToday } from '@/lib/utils';
+import { heldRoles, holdsStaffRole } from '@/lib/auth/roles';
 /**
  * The ONE place that decides which fields of a feed item leave the server.
  *
@@ -29,6 +32,12 @@ export interface FeedAuthor {
   name: string;
   avatarUrl: string | null;
   groupName: string | null;
+  /**
+   * The author holds a staff role (admin / coach / academy coach / academy manager, primary or
+   * extra), so the app can label coach runs and posts "מאמן". An authorless announcement is staff
+   * by definition (only staff can write one). Additive (X3, 13.12).
+   */
+  isStaff: boolean;
 }
 
 export interface FeedActivity {
@@ -208,6 +217,8 @@ interface RawFeedRow {
     id: string;
     name: string | null;
     avatar_url: string | null;
+    role?: string | null;
+    extra_roles?: unknown;
     groups?: { name: string | null } | null;
   } | null;
   athlete_activities?: RawActivityRow | null;
@@ -467,6 +478,12 @@ export function withoutHeartRate(item: FeedItem): FeedItem {
 }
 
 export interface ProjectContext {
+  /**
+   * The U21 youth ids (migration 414, lib/youth/world.ts). A youth's run ships no route map, and
+   * a youth viewer gets no map of anyone. Optional: a caller that doesn't read it ships maps as
+   * before (loadFeedContext always reads it).
+   */
+  youth?: YouthRead;
   /** Verified athlete id of the caller (null for staff without an athlete row). */
   viewerAthleteId: string | null;
   /** Verified staff flag — staff may delete anyone's item (moderation). */
@@ -518,7 +535,12 @@ export function projectFeedItem(value: unknown, ctx: ProjectContext): FeedItem {
     : null;
   // Start/finish privacy zone (lib/privacy/route-trim.ts): other members get the
   // route minus its first and last 200 m; the runner and staff get all of it.
-  const activity = projected && !seesFullRoute(
+  const noGps = !!projected && !!ctx.youth && gpsWithheld(
+    ctx.youth, { athleteId: ctx.viewerAthleteId, isStaff: ctx.viewerIsStaff }, row.athlete_activities?.athlete_id,
+  );
+  const activity = projected && noGps
+    ? { ...projected, routePreview: null, routeFull: null, hasRoute: false }
+    : projected && !seesFullRoute(
     { athleteId: ctx.viewerAthleteId, isStaff: ctx.viewerIsStaff },
     row.athlete_activities?.athlete_id,
   )
@@ -536,6 +558,9 @@ export function projectFeedItem(value: unknown, ctx: ProjectContext): FeedItem {
       name: row.athletes?.name || 'Madregot',
       avatarUrl: row.athletes?.avatar_url || null,
       groupName: row.athletes?.groups?.name || null,
+      isStaff: row.athletes
+        ? holdsStaffRole(heldRoles(row.athletes.role, row.athletes.extra_roles))
+        : row.type === 'announcement' && !row.author_athlete_id,
     },
     // A birthday post kept up for days says "אתמול" the day after (lib/feed/birthday.ts).
     body: birthdayBodyAsOf(row.body, (payload as Record<string, unknown> | null)?.date, israelToday()),
@@ -544,8 +569,9 @@ export function projectFeedItem(value: unknown, ctx: ProjectContext): FeedItem {
     payload: maskClubRecordPayload(payload),
     occurredAt: row.occurred_at,
     // Minus a test account's rows this viewer can't see (lib/feed/test-account-filter.ts).
-    likeCount: Math.max(0, (row.like_count ?? 0) - (ctx.hiddenLikeCountByItem?.get(row.id) ?? 0)),
-    commentCount: Math.max(0, (row.comment_count ?? 0) - (ctx.hiddenCommentCountByItem?.get(row.id) ?? 0)),
+    // One source with the run detail and the like/comment answers (lib/feed/interaction-counts).
+    likeCount: countsFromHidden(row, ctx.hiddenLikeCountByItem, ctx.hiddenCommentCountByItem).likes,
+    commentCount: countsFromHidden(row, ctx.hiddenLikeCountByItem, ctx.hiddenCommentCountByItem).comments,
     likedByMe: ctx.likedItemIds.has(row.id),
     likePreview: ctx.likersByItem?.get(row.id) ?? [],
     commentPreview: ctx.commentsByItem?.get(row.id) ?? [],
@@ -599,7 +625,7 @@ export function projectLike(value: unknown): { itemId: string; liker: FeedLiker 
 export const FEED_SELECT = `
   id, type, author_athlete_id, body, media, payload, occurred_at,
   like_count, comment_count,
-  athletes ( id, name, avatar_url, groups!group_id(name ) ),
+  athletes ( id, name, avatar_url, role, extra_roles, groups!group_id(name ) ),
   athlete_activities (
     id, athlete_id, garmin_activity_id, activity_name, activity_type, start_time,
     distance, duration, moving_duration, average_pace, average_hr, max_hr,

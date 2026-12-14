@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useState, type ReactNode } from 'react';
+import { useTranslations } from 'next-intl';
 
 // An in-app confirmation instead of window.confirm(). In an installed PWA the
 // browser's native dialog looks like the browser breaking through the app (see the
@@ -18,10 +19,12 @@ import { useCallback, useState, type ReactNode } from 'react';
 interface Pending { message: string; confirmLabel: string; run: () => void }
 
 export function useConfirm(): { ask: (message: string, run: () => void, confirmLabel?: string) => void; confirmUi: ReactNode; pending: boolean } {
+  const t = useTranslations('common');
+  const yes = t('confirmContinue');
   const [req, setReq] = useState<Pending | null>(null);
-  const ask = useCallback((message: string, run: () => void, confirmLabel = 'כן, להמשיך') => {
+  const ask = useCallback((message: string, run: () => void, confirmLabel = yes) => {
     setReq({ message, run, confirmLabel });
-  }, []);
+  }, [yes]);
   const confirmUi = req ? (
     <ConfirmStrip
       message={req.message}
@@ -36,6 +39,7 @@ export function useConfirm(): { ask: (message: string, run: () => void, confirmL
 export function ConfirmStrip({ message, confirmLabel, onConfirm, onCancel }: {
   message: string; confirmLabel: string; onConfirm: () => void; onCancel: () => void;
 }) {
+  const t = useTranslations('common');
   return (
     <div
       role="alertdialog"
@@ -50,7 +54,7 @@ export function ConfirmStrip({ message, confirmLabel, onConfirm, onCancel }: {
           {confirmLabel}
         </button>
         <button type="button" onClick={onCancel} autoFocus className="flex min-h-[44px] flex-1 items-center justify-center rounded-pill bg-page text-[14px] font-extrabold text-ink-700">
-          ביטול
+          {t('cancel')}
         </button>
       </div>
     </div>

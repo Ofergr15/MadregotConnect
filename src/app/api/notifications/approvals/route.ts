@@ -16,12 +16,12 @@ import { loadOverrides } from '@/lib/week-setup/server';
 import { overrideFor, slotKey, withOverrideCopy, type OverrideStore } from '@/lib/week-setup/model';
 import { COACH_ID } from '@/lib/constants';
 import { planWeekStartOf } from '@/lib/utils';
+import { isCalendarDate } from '@/lib/calendar-date';
 
 const DAY_HE = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
 
 export const dynamic = 'force-dynamic';
 
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const DEFAULT_CFG = { teamDays: [2, 5], dayBefore: { enabled: true, hour: 8 }, eveningBefore: { enabled: true, hour: 18 } };
 const hh = (h: number) => `${String(h).padStart(2, '0')}:00`;
 
@@ -59,7 +59,7 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => ({}));
   const date = typeof body?.date === 'string' ? body.date : '';
   const action = body?.action;
-  if (!DATE.test(date) || !['approve', 'skip', 'reset'].includes(action)) {
+  if (!isCalendarDate(date) || !['approve', 'skip', 'reset'].includes(action)) {
     return NextResponse.json({ error: 'date YYYY-MM-DD and action approve|skip|reset' }, { status: 400 });
   }
   try {

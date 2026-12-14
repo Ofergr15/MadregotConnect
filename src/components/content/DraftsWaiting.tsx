@@ -32,7 +32,7 @@ export function DraftsWaiting() {
     setBusy(d.id); setMsg(null);
     try {
       const res = await fetch('/api/admin/content/drafts', { method: 'POST', headers: await apiHeaders(true), body: JSON.stringify({ id: d.id, action }) });
-      setMsg(res.ok ? (action === 'approve' ? `✓ פורסם · ${d.byName ?? ''} קיבל/ה התראה` : 'לא פורסם · נשלחה לו/ה התראה') : 'לא הצליח. אפשר לנסות שוב.');
+      setMsg(res.ok ? (action === 'approve' ? `✓ פורסם · נשלחה התראה ל${d.byName ?? ''}` : 'לא פורסם · נשלחה התראה') : 'לא הצליח. אפשר לנסות שוב.');
       await mutate();
     } finally { setBusy(null); }
   };

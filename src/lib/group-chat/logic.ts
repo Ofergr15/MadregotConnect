@@ -87,3 +87,36 @@ export function sortRows(rows: ChatRow[]): ChatRow[] {
 export const groupChatTag = (groupId: string) => `group-chat-${groupId}`;
 /** Where the push lands: the native app and the PWA both route /chat/<groupId>. */
 export const groupChatUrl = (groupId: string) => `/chat/${encodeURIComponent(groupId)}`;
+
+/**
+ * @mentions — the composer writes `@[Name](athleteId)`. Only ids of members of THIS group count: a mention of someone
+ * outside the chat (a pasted id, another pack) never pushes them — they can't open the chat it points at.
+ */
+const MENTION_RE = /@\[([^\]\n]{1,80})\]\(([A-Za-z0-9_-]{1,64})\)/g;
+
+export function mentionedIds(text: string, members: readonly string[]): string[] {
+  const inGroup = new Set(members);
+  const out: string[] = [];
+  for (const m of text.matchAll(MENTION_RE)) {
+    const id = m[2];
+    if (inGroup.has(id) && !out.includes(id)) out.push(id);
+  }
+  return out;
+}
+
+/** The text people read in a push: `@[Name](id)` → `@Name`. */
+export function mentionDisplayText(text: string): string {
+  return text.replace(MENTION_RE, (_all, name: string) => `@${name}`);
+}
+
+/**
+ * Who gets which push for one message: a mentioned member gets the mention push, every other member the usual
+ * message push, the author nobody, and a member who muted the chat nothing at all (a mute is a mute, a mention included).
+ */
+export function routeGroupPush(
+  members: readonly string[], authorId: string, muted: ReadonlySet<string>, mentioned: readonly string[],
+): { mention: string[]; message: string[] } {
+  const recipients = pushRecipients(members, authorId).filter((id) => !muted.has(id));
+  const tagged = new Set(mentioned);
+  return { mention: recipients.filter((id) => tagged.has(id)), message: recipients.filter((id) => !tagged.has(id)) };
+}

@@ -1,3 +1,4 @@
+import { fetchAllRows } from '@/lib/supabase/paginate';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireContentStaff } from '@/lib/auth/require-content-staff';
@@ -7,6 +8,7 @@ import { CLUB_STORIES_KEY, readClubStories } from '@/lib/feed/club-stories';
 import { birthdayBodyAsOf } from '@/lib/feed/birthday';
 import { israelDayOf } from '@/lib/content/hub';
 import { BIRTHDAY_DAYS_KEY, readBirthdayDays } from '@/lib/feed/celebration-days';
+import { isCalendarDate } from '@/lib/calendar-date';
 
 export const dynamic = 'force-dynamic';
 
@@ -54,7 +56,10 @@ export async function GET(request: Request) {
         active: day <= today && today <= until, likes: 0, auto: typeof row.payload!.birthdayOf === 'string' }];
     });
     if (feed.length) {
-      const { data: likes } = await db.from('feed_likes').select('feed_item_id').in('feed_item_id', feed.map((f) => f.id));
+      // Paged: Supabase caps a select at 1000 rows and reports the cut as success (CLAUDE.md, weekly km).
+      const ids = feed.map((f) => f.id);
+      const likes = await fetchAllRows<{ feed_item_id: string }>((from, to) =>
+        db.from('feed_likes').select('feed_item_id').in('feed_item_id', ids).order('feed_item_id').range(from, to)).catch(() => []);
       const n = new Map<string, number>();
       for (const l of (likes || []) as Array<{ feed_item_id: string }>) n.set(l.feed_item_id, (n.get(l.feed_item_id) ?? 0) + 1);
       for (const f of feed) f.likes = n.get(f.id) ?? 0;
@@ -111,7 +116,7 @@ export async function PATCH(request: Request) {
     const id = typeof b?.id === 'string' ? b.id : '';
     const today = israelToday();
     const until = b?.end === true ? addDaysToDateStr(today, -1)
-      : typeof b?.until === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b.until) ? b.until : '';
+      : typeof b?.until === 'string' && isCalendarDate(b.until) ? b.until : '';
     if (!id || !until) return NextResponse.json({ error: 'id and until required' }, { status: 400 });
     if (b?.source === 'club') {
       const list = readClubStories(await settings(db, CLUB_STORIES_KEY)).map((s) => (s.id === id ? { ...s, until } : s));

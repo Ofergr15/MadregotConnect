@@ -6,6 +6,7 @@ import { laneWorkouts } from '@/lib/academy/group-lane';
 import { withLanePaces } from '@/lib/plans/story-lanes';
 import { workoutStoryText } from '@/lib/plans/workout-story-text';
 import type { WorkoutStep } from '@/lib/ai/types';
+import { isCalendarDate } from '@/lib/calendar-date';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,7 +23,7 @@ export async function GET(request: Request) {
   const weekStart = q.get('weekStart') || '';
   const key = q.get('key') || '';
   const day = Number(q.get('day'));
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(weekStart) || !key) return NextResponse.json({ error: 'weekStart and key' }, { status: 400 });
+  if (!isCalendarDate(weekStart) || !key) return NextResponse.json({ error: 'weekStart and key' }, { status: 400 });
   const db = createServerClient();
   const { data } = await db.from('weekly_plans').select('parsed_workouts')
     .eq('coach_id', COACH_ID).eq('week_start_date', weekStart).is('athlete_id', null)

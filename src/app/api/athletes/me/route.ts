@@ -6,6 +6,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { requireCallerForAthlete } from '@/lib/auth/self-or-staff';
 import { KIT_SIZE_FIELDS } from '@/lib/kit-sizes';
 import { PROVIDER_HEALTH_COLUMNS_101, connectionState } from '@/lib/providers/health';
+import { garminReconnect } from '@/lib/garmin/auth-backoff';
 import { nameProblem, normalizeDisplayName } from '@/lib/names/latin';
 import { historyImportStatus, readHistoryCursors, type HistoryImportStatus } from '@/lib/garmin/history-schedule';
 import { weekStartDayOf } from '@/lib/utils';
@@ -185,6 +186,9 @@ async function handleGET(req: NextRequest) {
         authFailedAt: (data as unknown as AthleteMeExtras).garmin_auth_failed_at,
       }),
       garminLastSyncAt: (data as unknown as AthleteMeExtras).garmin_last_sync_at || null,
+      // Task 94: what to tell a member whose credential Garmin refuses — reconnect, since when,
+      // and when the sync will next try on its own (it backs off, lib/garmin/auth-backoff.ts).
+      garminReconnect: garminReconnect(data as unknown as Parameters<typeof garminReconnect>[0], Date.now()),
       stravaState: connectionState({
         hasAuth: !!data.strava_auth,
         lastSyncAt: (data as unknown as AthleteMeExtras).strava_last_sync_at,
@@ -313,7 +317,9 @@ export async function PUT(req: NextRequest) {
       if (res === 'ok') defaultHiddenSaved = list;
     }
     if (Object.keys(updates).length === 0) {
-      return NextResponse.json({ athlete: { id, hrTracePublic: !!hrTracePublic, hrTraceSaved, defaultHiddenFields: defaultHiddenSaved } });
+      // The iOS contract (athletes.me.put) requires athlete.name on every 200, privacy-only saves included.
+      const { data: own } = await supabase.from('athletes').select('name').eq('id', id).maybeSingle();
+      return NextResponse.json({ athlete: { id, name: (own as { name: string | null } | null)?.name ?? null, hrTracePublic: !!hrTracePublic, hrTraceSaved, defaultHiddenFields: defaultHiddenSaved } });
     }
     // PRE_101, not FULL: this handler neither writes nor returns the connection
     // health timestamps, so naming them here would only add a fourth way for a

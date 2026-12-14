@@ -88,4 +88,29 @@ describe('the four questions, answered by the trainee', () => {
     expect(db.academy_candidates).toHaveLength(1);
     expect(db.academy_characterizations[0]).toMatchObject({ goal_type: 'full', fit: 'yes', available_days: [1], weekly_km: 30 });
   });
+
+  it('an empty limitations keeps the coach\'s note and the coach as recorder', async () => {
+    db.academy_candidates = [{ id: 'c1', athlete_id: 'shahar', source: 'instagram' }];
+    db.academy_characterizations = [{ candidate_id: 'c1', limitations: 'ברך שמאל — מהשיחה', recorded_by: 'coach@club.co' }];
+    for (const limitations of [undefined, '', '   ', null]) {
+      const res = await put({ availableDays: [1, 3], weeklyKm: 30, limitations });
+      expect(res.status).toBe(200);
+      expect((await res.json()).limitations).toBe('ברך שמאל — מהשיחה');
+    }
+    expect(db.academy_characterizations[0]).toMatchObject({ limitations: 'ברך שמאל — מהשיחה', recorded_by: 'coach@club.co', available_days: [1, 3] });
+  });
+  it('a non-empty value replaces the note but keeps the recorder; clearLimitations clears it', async () => {
+    db.academy_candidates = [{ id: 'c1', athlete_id: 'shahar', source: 'instagram' }];
+    db.academy_characterizations = [{ candidate_id: 'c1', limitations: 'old', recorded_by: 'coach@club.co' }];
+    await put({ availableDays: [1], weeklyKm: 30, limitations: ' new ' });
+    expect(db.academy_characterizations[0]).toMatchObject({ limitations: 'new', recorded_by: 'coach@club.co' });
+    const res = await put({ availableDays: [1], weeklyKm: 30, limitations: '', clearLimitations: true });
+    expect((await res.json()).limitations).toBeNull();
+    expect(db.academy_characterizations[0]).toMatchObject({ limitations: null, recorded_by: 'coach@club.co' });
+  });
+  it('a new row records the trainee as recorder', async () => {
+    await put({ availableDays: [1], weeklyKm: 30 });
+    expect(db.academy_characterizations[0]).toMatchObject({ recorded_by: 'me@x.co' });
+    expect(db.academy_characterizations[0]).not.toHaveProperty('limitations');
+  });
 });

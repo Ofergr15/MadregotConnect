@@ -183,8 +183,9 @@ describe('the send path uses one batching rule for pushes and retries', () => {
   });
 
   it('sends a custom week as its own request, not inside a pace-group batch', () => {
-    expect(src).toMatch(/athletes\.filter\(\(x\) => hasCustomWeek\(x\.id\)\)/);
+    // `inPack`: only pace groups 1–3 are sent the club week (2026-12-01).
+    expect(src).toMatch(/inPack\.filter\(\(x\) => hasCustomWeek\(x\.id\)\)/);
     expect(src).toMatch(/remapForAthlete\(sessions, dayMaps\[a\.id\]\)/);
-    expect(src).toMatch(/athletes\.filter\(\(x\) => !hasCustomWeek\(x\.id\)\)/);
+    expect(src).toMatch(/inPack\.filter\(\(x\) => !hasCustomWeek\(x\.id\)\)/);
   });
 });
