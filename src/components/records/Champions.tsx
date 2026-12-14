@@ -106,7 +106,7 @@ export function Champions() {
 function Step({ r, medal, size, ring, h, bg }: { r?: Ranked; medal: string; size: number; ring: string; h: number; bg: string }) {
   if (!r) return <div className="flex-1" />;
   return (
-    <AthleteLink athleteId={r.athleteId} name={r.name} className="flex flex-1 flex-col items-center text-center">
+    <AthleteLink athleteId={r.external ? undefined : r.athleteId} name={r.name} className="flex flex-1 flex-col items-center text-center">
       <span className="relative block rounded-full p-[3px]" style={{ background: ring }}>
         <span className="block overflow-hidden rounded-full border-2 border-white bg-white" style={{ width: size, height: size, fontSize: size / 3 }}>
           <FeedAvatar name={r.name} url={r.avatarUrl} className="h-full w-full" />
@@ -123,7 +123,7 @@ function Step({ r, medal, size, ring, h, bg }: { r?: Ranked; medal: string; size
 
 function Row({ r, me }: { r: Ranked; me?: boolean }) {
   return (
-    <AthleteLink athleteId={r.athleteId} name={r.name}
+    <AthleteLink athleteId={r.external ? undefined : r.athleteId} name={r.name}
       className={cn('flex min-h-[56px] items-center gap-2.5 border-b-[0.5px] border-black/[0.08] px-3 py-2 last:border-b-0', me && 'bg-[#EEF1FF]')}>
       <span className="w-6 text-center text-[14px] font-black text-ink-400 tabular-nums">{r.rank}</span>
       <FeedAvatar name={r.name} url={r.avatarUrl} className="h-9 w-9 text-[13px]" />

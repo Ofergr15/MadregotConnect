@@ -1,5 +1,23 @@
 import { createServerClient } from '@/lib/supabase/server';
 import { isAcademyOnly } from '@/lib/plans/scope';
+import { youthAthleteIds } from '@/lib/youth/world';
+
+/**
+ * Is this reader a youth (`athletes.is_youth`, migration 414)? A youth's week is only the
+ * week written for them (their own `weekly_plans` rows) — never the adult club week or its
+ * one-day sessions (Y2, youth spec: "a youth sees only the U21 world … their own plan").
+ * A failed youth read keeps today's behaviour (false): the club week is not youth data, and
+ * hiding a real member's plan is the worse failure. Reads the 60 s youth list (lib/youth/world.ts).
+ */
+export async function youthPlanReader(athleteId: string | null | undefined): Promise<boolean> {
+  if (!athleteId) return false;
+  try {
+    const youth = await youthAthleteIds(createServerClient());
+    return !youth.failed && youth.ids.has(athleteId);
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Does this reader's OWN plan row still count? Only while they are in the academy
@@ -14,12 +32,14 @@ import { isAcademyOnly } from '@/lib/plans/scope';
  */
 export async function ownPlanRowsCount(athleteId: string | null | undefined): Promise<boolean> {
   if (!athleteId) return false;
+  // A youth's own rows always count, academy or not (Y2): they are the youth's only week.
+  const youth = youthPlanReader(athleteId);
   try {
-    const { data, error } = await createServerClient()
-      .from('athletes')
-      .select('is_academy')
-      .eq('id', athleteId)
-      .maybeSingle();
+    const [{ data, error }, isYouth] = await Promise.all([
+      createServerClient().from('athletes').select('is_academy').eq('id', athleteId).maybeSingle(),
+      youth,
+    ]);
+    if (isYouth) return true;
     if (error || !data) return true;
     return (data as { is_academy?: boolean | null }).is_academy !== false;
   } catch {
@@ -49,15 +69,17 @@ export function withoutOwnRows<T extends { athlete_id?: string | null; parsed_wo
  * (QA 11-18: the feed showed an academy-only trainee with no plan the CLUB week and a
  * "not on the watch" warning for it). Fails CLOSED to "club member" (false): an error keeps
  * today's behaviour. Uncached for the same reason as ownPlanRowsCount.
+ * A youth reads like an academy-only trainee: their own week or nothing (youthPlanReader).
  */
 export async function academyOnlyReader(athleteId: string | null | undefined): Promise<boolean> {
   if (!athleteId) return false;
+  const youth = youthPlanReader(athleteId);
   try {
-    const { data, error } = await createServerClient()
-      .from('athletes')
-      .select('is_academy, group_id')
-      .eq('id', athleteId)
-      .maybeSingle();
+    const [{ data, error }, isYouth] = await Promise.all([
+      createServerClient().from('athletes').select('is_academy, group_id').eq('id', athleteId).maybeSingle(),
+      youth,
+    ]);
+    if (isYouth) return true;
     if (error || !data) return false;
     return isAcademyOnly(data as { is_academy?: boolean | null; group_id?: string | null });
   } catch {

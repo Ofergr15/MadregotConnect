@@ -25,15 +25,14 @@ import { streamHrZones, streamKmSplits, streamView } from '@/lib/activities/stre
 import { mayViewHrTrace, readHrTracePublic } from '@/lib/athletes/hr-trace-privacy';
 import { DEFAULT_MAX_HR } from '@/components/activity/format';
 import { readHiddenStats, type MaskedStat } from '@/lib/activities/hidden-stats';
+import { UUID_RE, activityCacheControl, badActivityId } from '@/lib/activities/activity-id';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
   try {
     const activityId = new URL(request.url).searchParams.get('activityId');
-    if (!activityId || !/^[0-9a-f-]{36}$/i.test(activityId)) {
-      return NextResponse.json({ error: 'activityId (uuid) required' }, { status: 400 });
-    }
+    if (!activityId || !UUID_RE.test(activityId)) return badActivityId();
 
     const { denied, caller } = await resolveVerifiedCaller(request);
     if (denied) return denied;
@@ -99,7 +98,8 @@ export async function GET(request: Request) {
       zones: hrVisible ? streamHrZones(series, maxHr) : null,
       maxHr,
       hrVisible,
-    }, { headers: { 'Cache-Control': 'private, max-age=300' } });
+      ...(hidePace ? { paceHidden: true } : {}),
+    }, { headers: { 'Cache-Control': activityCacheControl(selfOrStaff) } });
   } catch (error) {
     console.error('activities/stream failed:', error);
     return NextResponse.json({ error: 'Failed to load the trace' }, { status: 500 });
