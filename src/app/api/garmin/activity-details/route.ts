@@ -1,3 +1,4 @@
+import { omitStoredGps, youthGpsStoreWithheld } from '@/lib/youth/no-gps-store';
 import { gpsWithheld, youthAthleteIds } from '@/lib/youth/world';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
@@ -216,7 +217,8 @@ export async function GET(request: Request) {
 
     // Cache splits, laps, and enrichment data to DB — except while an admin views
     // the app as this athlete (lib/auth/view-as.ts), which writes nothing.
-    const updatePayload: any = { ...enrichData };
+    // S5 (flag `youth_no_gps_store`, off): no point, place or polyline flag stored for a U21 youth's run.
+    const updatePayload: any = (await youthGpsStoreWithheld(supabase, athleteId)) ? omitStoredGps({ ...enrichData }) : { ...enrichData };
     if (splits.length > 0) updatePayload.splits = splits;
     if (laps.length > 0) updatePayload.laps = laps;
 

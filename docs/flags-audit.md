@@ -85,7 +85,7 @@ Order is cheapest-and-safest first. Each step is its own small PR; none needs a 
 
 Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests excluded), plus a read-only `git grep` of `native-ios @ 8bc60bf5 (2026-11-18)`.
 
-**296 enablement keys**: 46 server-gated, 5 read only by web UI, 1 read only on the native branch, **244 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
+**297 enablement keys**: 47 server-gated, 5 read only by web UI, 1 read only on the native branch, **244 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
 
 | key | label | default | public | server gate | web UI | other mentions | iOS (native-ios) | status |
 |---|---|---|---|---|---|---|---|---|
@@ -183,6 +183,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `teammate_full` | פרופיל חבר מלא (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_mgmt_pack_stories` | סטוריז דבוקה (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
 | `native_mgmt_u21_admin` | הרשמות U21 (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `youth_no_gps_store` | נוער: הסנכרון לא שומר מיקום ומסלול | off |  | `app/api/garmin/activity-details/route.ts`, `app/api/garmin/sync-activities/route.ts`, `app/api/strava/sync-activities/route.ts` +5 | — | — | — | server-gated |
 | `native_mgmt_release_rehearsal` | חזרה לפני שחרור (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
 | `native_review` | סקירה (אפליקציה, מתאמן) | off |  | — | — | — | — | catalog-only |
 | `native_resend_workout` | שליחה חוזרת לשעון (אפליקציה) | off |  | `app/api/me/watch/resend/route.ts` | — | — | — | server-gated |

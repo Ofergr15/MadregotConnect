@@ -194,6 +194,10 @@ export const FEATURES = {
   native_mgmt_pack_stories: { label: 'סטוריז דבוקה (אפליקציה)', defaultEnabled: false },
   /** b24 U21A: native הרשמות U21 (read-only GET /api/u21/registrations, super user or admin). Held: off until enabled. */
   native_mgmt_u21_admin: { label: 'הרשמות U21 (אפליקציה)', defaultEnabled: false },
+  /** S5 14.12: the Strava / Garmin / Apple syncs store no GPS for a U21 youth's run (start/end point, place, trace,
+   *  polyline flag, GPX file) — left out of the write, nothing already stored is deleted (lib/youth/no-gps-store.ts).
+   *  Club scope; a failed flag read counts as on. */
+  youth_no_gps_store: { label: 'נוער: הסנכרון לא שומר מיקום ומסלול', defaultEnabled: false },
   /** b24 REH: native חזרה לפני שחרור (super user only; reads GET /api/whats-new, writes nothing). */
   native_mgmt_release_rehearsal: { label: 'חזרה לפני שחרור (אפליקציה)', defaultEnabled: false },
   native_review: { label: 'סקירה (אפליקציה, מתאמן)', defaultEnabled: false },
