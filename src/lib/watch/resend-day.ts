@@ -1,7 +1,7 @@
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { isAcademyOnly } from '@/lib/plans/scope';
-import { isManualPlan } from '@/lib/plans/scope-server';
+import { isManualPlan, youthPlanReader } from '@/lib/plans/scope-server';
 import { planDayKey } from '@/lib/plans/workout-parsing';
 import { normalizeWorkoutParts } from '@/lib/plans/normalize-plan';
 import { withGroupPaces } from '@/lib/plans/watch-paces';
@@ -28,7 +28,7 @@ export type ResendDayResult =
 
 export async function resendOwnDay(athleteId: string, date: string, supabase: Db = createServerClient()): Promise<ResendDayResult> {
   const weekStartDate = planWeekStartOf(date);
-  const [{ data: athlete }, { data: clubRow }, { data: ownRows }] = await Promise.all([
+  const [{ data: athlete }, { data: clubRow }, { data: ownRows }, youth] = await Promise.all([
     supabase.from('athletes')
       .select('id, name, garmin_auth, is_academy, group_id, groups!group_id(pace_profile)')
       .eq('id', athleteId).maybeSingle(),
@@ -38,6 +38,8 @@ export async function resendOwnDay(athleteId: string, date: string, supabase: Db
     supabase.from('weekly_plans').select('id, parsed_workouts, status, athlete_id')
       .eq('week_start_date', weekStartDate).eq('athlete_id', athleteId)
       .order('created_at', { ascending: false }),
+    // A youth's day is only from a week written for them (Y2, scope-server.ts).
+    youthPlanReader(athleteId),
   ]);
   if (!athlete?.garmin_auth) return { status: 'garmin-not-connected' };
 
@@ -45,9 +47,9 @@ export async function resendOwnDay(athleteId: string, date: string, supabase: Db
   const own = ((ownRows || []) as PlanRow[]).filter((p) => p.athlete_id === athleteId);
   const manual = own.find(isManualPlan);
   const individual = own.find((p) => !isManualPlan(p)) || null;
-  const club = isAcademyOnly(athlete as { is_academy?: boolean | null; group_id?: string | null }) ? null : (clubRow as PlanRow | null);
+  const club = youth || isAcademyOnly(athlete as { is_academy?: boolean | null; group_id?: string | null }) ? null : (clubRow as PlanRow | null);
   // Trainee's individual academy week > a hand-written week > the club's.
-  const plan = (athlete.is_academy && individual) || manual || club;
+  const plan = ((athlete.is_academy || youth) && individual) || manual || club;
   if (!plan?.parsed_workouts) return { status: 'no-workout' };
 
   const { data: groups } = await supabase.from('groups').select('id, pace_profile').eq('coach_id', COACH_ID);

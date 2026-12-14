@@ -21,7 +21,6 @@
   "src/app/api/activities/stream/route.ts": 1,
   "src/app/api/activities/strength/week/route.ts": 1,
   "src/app/api/admin/approve/route.ts": 2,
-  "src/app/api/admin/finance/route.ts": 1,
   "src/app/api/admin/roles/route.ts": 1,
   "src/app/api/admin/users/route.ts": 3,
   "src/app/api/athletes/connect/route.ts": 3,
