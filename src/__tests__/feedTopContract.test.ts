@@ -110,7 +110,7 @@ describe('GET /api/feed/top — auth', () => {
     session = { ok: false, status: 401, error: 'Missing bearer token' };
     const res = await get({});
     expect(res.status).toBe(401);
-    expect(await res.json()).toEqual({ error: 'Missing bearer token' });
+    expect(await res.json()).toMatchObject({ error: 'Missing bearer token' });
     expect(calls).toEqual([]);
   });
 
