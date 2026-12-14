@@ -1513,6 +1513,26 @@ export function academyThreadMessageCopy(
 }
 
 /**
+ * Set 13.12 C10: a new message in a U21 youth ↔ staff thread (POST /api/youth/messages). NEVER the text: the
+ * banner sits on a lock screen, and the thread is a minor's. To the youth: who wrote is "the coaches", not a
+ * name. To staff: the youth's first name, so they know whose thread to open.
+ */
+export function youthMessageCopy(
+  locale: NotificationLocale,
+  p: { toStaff: boolean; youthName?: string | null },
+): PushCopy {
+  if (!p.toStaff) {
+    return locale === 'he'
+      ? { title: 'הודעה חדשה מהמאמנים 💬', body: 'לחצו לקריאה' }
+      : { title: 'New message from your coaches 💬', body: 'Tap to read' };
+  }
+  const first = (p.youthName || '').trim().split(/\s+/)[0] || SOMEONE[locale];
+  return locale === 'he'
+    ? { title: `הודעה מ־${first} (U21) 💬`, body: 'לחצו לקריאה' }
+    : { title: `${first} (U21) sent a message 💬`, body: 'Tap to read' };
+}
+
+/**
  * T120: a question from a trainee in the leader's pack has waited N hours with no answer. To a
  * pack leader, a runner: the name and the wait, never the text (lib/packs/leader-safe.ts).
  */

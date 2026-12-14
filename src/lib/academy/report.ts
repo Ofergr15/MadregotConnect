@@ -13,6 +13,7 @@ import {
   WeekAdherence,
   WorkoutAdherence,
 } from './adherence';
+import { paceBandTolerancesFor } from '@/lib/pace-band/server';
 import { loadAcademySettings } from './settings-server';
 import { isMissingMatchesTable } from '@/lib/plans/match-athlete-activities';
 import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
@@ -223,6 +224,10 @@ export async function computeAcademyWeekAdherence(opts: {
   if (!athletes.length) return { weekStart, weekEnd, athletes: [], tolerances };
 
   const athleteIds = athletes.map(a => a.id);
+  // The pace band per trainee while `pace_band_setting` is on (lib/pace-band); the club's otherwise.
+  // Starts now and is awaited at the grading, so it rides alongside the reads below.
+  const tolerancesForRead = paceBandTolerancesFor(supabase, tolerances, athleteIds);
+  tolerancesForRead.catch(() => {});
 
   const groupNames = new Map<string, string>(
     (groupsRes.data || []).map((g: any) => [g.id, g.name]),
@@ -328,11 +333,12 @@ export async function computeAcademyWeekAdherence(opts: {
   }
 
   // 4) Assess each athlete.
+  const tolerancesFor = await tolerancesForRead;
   const result: AthleteAdherence[] = athletes.map(a => {
     const week = assessWeek(
       plannedByAthlete.get(a.id) || [],
       actualByAthlete.get(a.id) || [],
-      tolerances,
+      tolerancesFor(a.id),
       attributionByAthlete.get(a.id),
     );
     if (!opts.withExecution) return { athleteId: a.id, name: a.name, week };
@@ -349,6 +355,7 @@ export async function computeAcademyWeekAdherence(opts: {
    * fallback) settled and a second pass could settle differently.
    */
   function withAccuracy(week: WeekAdherence, athleteId: string): AcademyWeek {
+    const tolerances = tolerancesFor(athleteId);
     const rawByDate = rawByAthlete.get(athleteId);
     const workouts: WorkoutAdherenceRow[] = week.workouts.map((w) => {
       const raw = rawByDate?.get(w.date);
@@ -399,7 +406,8 @@ export async function computeAcademyWeekAdherence(opts: {
     };
   }
 
-  return { weekStart, weekEnd, athletes: result, tolerances };
+  // One trainee's report says what "on target" meant for THEM (their band, with the flag on).
+  return { weekStart, weekEnd, athletes: result, tolerances: opts.onlyAthleteId ? tolerancesFor(opts.onlyAthleteId) : tolerances };
 }
 
 /** Which of the plan's three group variants an athlete is graded against. See extractWorkouts. */

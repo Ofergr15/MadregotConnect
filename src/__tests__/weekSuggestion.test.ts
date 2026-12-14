@@ -115,7 +115,7 @@ function makeDb(opts: { migrated?: boolean } = {}) {
     schema: {
       weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'parsed_workouts', 'status', 'original_input', 'created_at'],
       groups: ['id', 'name'],
-      athletes: ['id', 'coach_id', 'group_id', 'status'],
+      athletes: ['id', 'coach_id', 'group_id', 'status', 'is_youth'],
       activity_plan_matches: ['weekly_plan_id', 'workout_key', 'group_number', 'athlete_id'],
       ...(opts.migrated === false ? {} : {
         week_suggestions: ['id', 'group_number', 'week_start', 'workouts', 'basis', 'status', 'plan_id', 'created_by', 'updated_by', 'approved_by', 'approved_at', 'created_at', 'updated_at'],
@@ -257,5 +257,37 @@ describe('PUT + approve', () => {
     caller.current = { athleteId: uid(), isStaff: true, isSuperUser: false, viewingAsBy: uid() };
     expect((await json(await approve(s.id))).body.code).toBe('view_as');
     expect(db.tables.week_suggestions[0].status).toBe('draft');
+  });
+});
+
+describe('Y1 — no youth data in a pack\'s basis', () => {
+  beforeEach(async () => { (await import('@/lib/youth/world')).clearYouthCache(); });
+
+  it('youth members and their runs never count toward a pack\'s completion', async () => {
+    // Same pack, plus 4 youth members whose runs would inflate 12-13 to full.
+    const youthIds = Array.from({ length: 4 }, () => uid());
+    for (const id of youthIds) db.tables.athletes.push({ id, coach_id: COACH_ID, group_id: G2, status: 'active', is_youth: true });
+    const keysA = (workoutPlanForGroup(db.tables.weekly_plans[0].parsed_workouts, 2)?.workouts ?? []).map((w) => w.workoutKey as string);
+    for (const id of youthIds) for (const k of keysA) db.tables.activity_plan_matches.push({ weekly_plan_id: PLAN_A, workout_key: k, group_number: 2, athlete_id: id });
+    const r = await json(await get('group=2'));
+    expect(r.status).toBe(200);
+    // Exactly the adult-only numbers of the first test: 87.5% and 25% over 4 adult members.
+    expect(r.body.suggestion.basis.completionPct).toBeCloseTo((87.5 + 25) / 2, 1);
+  });
+
+  it('a failed youth read stores no draft (fails closed)', async () => {
+    const realFrom = db.client.from.bind(db.client);
+    (db.client as { from: unknown }).from = (t: string) => {
+      const b = realFrom(t);
+      if (t !== 'athletes') return b;
+      const realSelect = b.select.bind(b);
+      b.select = ((cols: string) => cols.includes('is_youth')
+        ? { eq: () => Promise.resolve({ data: null, error: { message: 'boom', code: '57014' } }) }
+        : realSelect(cols)) as typeof b.select;
+      return b;
+    };
+    const r = await get('group=2').catch(() => null);
+    expect(r === null || r.status >= 500).toBe(true);
+    expect(db.tables.week_suggestions).toHaveLength(0);
   });
 });

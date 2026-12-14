@@ -13,6 +13,11 @@ vi.mock('@/lib/auth-session', () => ({
   authError: (r: { status: number; error: string }) => new Response(JSON.stringify({ error: r.error }), { status: r.status }),
 }));
 vi.mock('@/lib/maintenance', () => ({ readMaintenance: async () => null, maintenanceBlocks: () => false }));
+// The visibility gate (youth / test / pending) has its own tests (youthAdultRoutesY6): here everyone is visible.
+vi.mock('@/lib/athletes/test-caller-scope', () => ({
+  callerVisibility: async () => ({ scope: null, hidden: new Set<string>(), sees: () => true }),
+  isTestCaller: async () => false,
+}));
 
 let tables: Record<string, (op: Op) => unknown[]> = {};
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => makeFakeDb(tables) }));

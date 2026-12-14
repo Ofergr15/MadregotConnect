@@ -41,12 +41,12 @@ vi.mock('@/lib/run-analysis/workout', () => ({
   recoveries: (tr: { hr?: number[] }) => (tr.hr ? [{ rep: 1, from: 170, to: 130 }] : []),
   technique: () => [{ rep: 1, cadence: 182, stride: 1.4 }],
 }));
-vi.mock('@/lib/supabase/paginate', () => ({ fetchAllRows: vi.fn(async () => []) }));
-vi.mock('@/lib/prs/pr-buckets', () => ({ filterQualifyingRuns: (x: unknown) => x, computeDistanceBests: () => [{ key: '5k', seconds: 1150, date: '2026-10-01' }] }));
-vi.mock('@/lib/prs/attach-laps', () => ({ attachLapsForPrs: vi.fn(async (_db: unknown, _id: unknown, r: unknown) => r) }));
-vi.mock('@/lib/prs/overrides', () => ({ applyPrOverrides: (b: unknown) => b }));
-vi.mock('@/lib/prs/overrides-store', () => ({ readPrOverrides: vi.fn(async () => []) }));
-vi.mock('@/lib/prs/exclusions-store', () => ({ readPrExclusions: vi.fn(async () => []) }));
+// The records come off the stored club records table (S5), not a recompute.
+vi.mock('@/lib/prs/club-records-store', () => ({
+  readClubRecords: vi.fn(async () => ({ computedAt: '2026-11-19T00:00:00Z', athleteCount: 1, buckets: [
+    { key: '5k', label: '5K', meters: 5000, entries: [{ athleteId: 'owner-athlete', seconds: 1150, date: '2026-10-01', activityId: 'earlier-run' }] },
+  ] })),
+}));
 
 const ROW = { id: ACT, athlete_id: OWNER, start_time: '2026-11-19T06:00:00+00:00', distance: 5200, duration: 1300, average_pace: 250,
   start_lat: 32.1, start_lng: 34.8, laps: [], executed_workout: { steps: [] } };

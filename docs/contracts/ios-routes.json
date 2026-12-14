@@ -3334,6 +3334,24 @@
               },
               "longRunProgression": {
                 "type": "array"
+              },
+              "planCoach": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "required": [
+                  "id",
+                  "name"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                }
               }
             }
           }

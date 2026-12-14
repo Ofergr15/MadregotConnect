@@ -1,6 +1,6 @@
 # API route auth inventory
 
-Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-13 (542 routes). Pinned by
+Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-14 (552 routes). Pinned by
 `src/__tests__/routeAuthInventory.test.ts`: a new route must either gate on a verified
 session (or CRON_SECRET / a device token / a signed URL) or be added to the public allowlist
 there with a reason — so this file and the code cannot silently drift apart. The test reads the
@@ -159,6 +159,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/academy/threads/messages` | GET,POST | notifyAthlete, resolveVerifiedCaller | verified |
 | `/api/academy/threads/read` | POST | resolveVerifiedCaller | verified |
 | `/api/academy/threads/unhandled` | GET | requireStaffCaller | verified |
+| `/api/academy/threads/unhandled/settings` | GET,PUT | requireStaffCaller | verified |
 | `/api/academy/today` | GET | requireCallerForAthlete | verified |
 | `/api/academy/trainee-setup` | GET,PUT | gate, resolveVerifiedCaller | verified |
 | `/api/academy/trends` | GET | requireStaffCaller | verified |
@@ -215,11 +216,13 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/admin/data-check` | GET | requireStaff | verified |
 | `/api/admin/email-health` | GET | requireStaff | verified |
 | `/api/admin/entry-queue` | GET | requireStaffCaller | verified |
-| `/api/admin/entry-queue/nudge` | POST | notifyAthlete, requireStaffCaller | verified |
+| `/api/admin/entry-queue/nudge` | POST | nudgeOne, requireStaffCaller | verified |
 | `/api/admin/entry-queue/remove` | POST | requireStaffCaller | verified |
 | `/api/admin/finance` | GET | resolveVerifiedCaller | verified |
 | `/api/admin/finance/remind` | POST | notifyAthlete, resolveVerifiedCaller | verified |
 | `/api/admin/group-change-requests` | GET,POST | requireStaffCaller | verified |
+| `/api/admin/joiners/in-progress` | GET | joinersGate, requireStaffCaller | verified |
+| `/api/admin/joiners/remind` | POST | joinersGate, requireStaffCaller | verified |
 | `/api/admin/leads` | GET | requireStaffCaller | verified |
 | `/api/admin/leads/touch` | POST | requireStaffCaller | verified |
 | `/api/admin/login` | POST | - | allowlisted |
@@ -441,6 +444,8 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/notifications` | DELETE,GET,POST,PUT | requireApprover, resolveVerifiedCaller, sendPushLocalized | verified |
 | `/api/notifications/approvals` | GET,POST,PUT | gate, gateState, requireSession | verified |
 | `/api/notifications/inbox` | GET | resolveVerifiedCaller | verified |
+| `/api/notifications/mark-all-read` | POST | readSyncGate, requireSession | verified |
+| `/api/notifications/read-state` | GET | readSyncGate, requireSession | verified |
 | `/api/notifications/seen` | POST | requireSession | verified |
 | `/api/notifications/unread` | GET | resolveVerifiedCaller | verified |
 | `/api/onboarding` | GET,POST | requireSession | verified |
@@ -449,6 +454,10 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/onboarding/notify-email` | GET,POST | announceSignupRequest, gate, requireSession | verified |
 | `/api/onboarding/phone-open` | POST | requireSession | verified |
 | `/api/onboarding/setup` | POST | resolveVerifiedCaller | verified |
+| `/api/pace-band` | GET | resolveVerifiedCaller | verified |
+| `/api/pace-band/club` | GET,PUT | resolveVerifiedCaller | verified |
+| `/api/pace-band/pack/[id]` | GET,PUT | resolveVerifiedCaller | verified |
+| `/api/pace-band/trainee/[id]` | PUT | resolveVerifiedCaller | verified |
 | `/api/pack-page` | GET | resolveVerifiedCaller | verified |
 | `/api/pack-stories` | GET | requireSession | verified |
 | `/api/packs/[id]/attendance` | GET,POST | requirePackLeader | verified |
@@ -626,3 +635,4 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/workout-shares` | GET,POST | shareGate | verified |
 | `/api/workout-shares/[id]/respond` | POST | shareGate | verified |
 | `/api/workouts/library` | GET | requireStaff | verified |
+| `/api/youth/messages` | GET,POST | youthMessagesGate, resolveVerifiedCaller | verified |

@@ -9,6 +9,7 @@ import { PLAN_STATUSES } from '@/lib/plans/plan-status';
 import { workoutPlanForGroup } from '@/lib/plans/match-athlete-activities';
 import { saveWeekPlanRow } from '@/lib/plans/save-week';
 import { isMissingTable } from '@/lib/supabase/schema-drift';
+import { youthAthleteIds } from '@/lib/youth/world';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import {
   BASIS_WEEKS, WEEK_SUGGESTIONS_TABLE, WEEK_SUGGEST_FEATURE,
@@ -56,15 +57,23 @@ export function parseGroup(v: string | null): number | null {
 
 const isGrouped = (p: unknown) => !!p && typeof p === 'object' && [1, 2, 3].some((g) => Array.isArray((p as Record<string, { workouts?: unknown }>)[`group${g}`]?.workouts));
 
-/** The pack's last BASIS_WEEKS sent weeks, newest first, each with its completion. */
+/**
+ * The pack's last BASIS_WEEKS sent weeks, newest first, each with its completion.
+ * No youth data enters a pack's basis (Y1): a youth (`athletes.is_youth`) is neither counted as a
+ * member nor their runs as completions. Fails closed — a failed youth read throws (the GET is a 500
+ * and no draft is stored), rather than build a draft that may carry a minor's runs.
+ */
 export async function loadBasis(db: Db, group: number, target: string): Promise<{ weeks: BasisWeek[]; shape: SourceShape }> {
   const starts = Array.from({ length: BASIS_WEEKS }, (_, i) => shiftWeekStart(target, -(i + 1)));
-  const [plansRes, groupsRes] = await Promise.all([
+  const [plansRes, groupsRes, youth] = await Promise.all([
     db.from('weekly_plans').select('id, week_start_date, parsed_workouts, status, created_at')
       .eq('coach_id', COACH_ID).is('athlete_id', null).in('week_start_date', starts).in('status', [...PLAN_STATUSES]),
     db.from('groups').select('id, name'),
+    youthAthleteIds(db),
   ]);
   if (plansRes.error) throw new Error(plansRes.error.message);
+  if (youth.failed) throw new Error('youth read failed');
+  const adult = (id: string | null | undefined) => !id || !youth.ids.has(id);
   type PlanRow = { id: string; week_start_date: string; parsed_workouts: unknown; status: string; created_at: string | null };
   const newest = new Map<string, PlanRow>();
   for (const r of (plansRes.data || []) as PlanRow[]) {
@@ -77,11 +86,12 @@ export async function loadBasis(db: Db, group: number, target: string): Promise<
   let members = 0;
   if (packIds.length) {
     const { data } = await db.from('athletes').select('id, status').eq('coach_id', COACH_ID).in('group_id', packIds);
-    members = ((data || []) as Array<{ status: string | null }>).filter((a) => (a.status ?? 'active') === 'active').length;
+    members = ((data || []) as Array<{ id: string; status: string | null }>).filter((a) => (a.status ?? 'active') === 'active' && adult(a.id)).length;
   }
   const planIds = [...newest.values()].map((r) => r.id);
   const matches = planIds.length
-    ? (((await db.from('activity_plan_matches').select('weekly_plan_id, workout_key').in('weekly_plan_id', planIds).eq('group_number', group)).data || []) as Array<{ weekly_plan_id: string; workout_key: string }>)
+    ? (((await db.from('activity_plan_matches').select('weekly_plan_id, workout_key, athlete_id').in('weekly_plan_id', planIds).eq('group_number', group)).data || []) as Array<{ weekly_plan_id: string; workout_key: string; athlete_id: string | null }>)
+        .filter((m) => adult(m.athlete_id))
     : [];
   let shape: SourceShape = 'club';
   const weeks: BasisWeek[] = starts.flatMap((ws) => {
