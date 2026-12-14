@@ -85,7 +85,7 @@ export function ChatPhotoPicker({ groupId, onProblem }: { groupId: string; onPro
   };
   return (
     <>
-      <input ref={input} type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" className="hidden"
+      <input ref={input} type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" className="hidden" tabIndex={-1} aria-label={t('sendPhoto')}
         data-testid="chat-photo-input" onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(f); }} />
       <button type="button" disabled={busy} onClick={() => input.current?.click()} aria-label={t('sendPhoto')}
         className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-brand active:bg-page disabled:opacity-50">
