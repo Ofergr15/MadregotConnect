@@ -15,6 +15,7 @@ import { AthleteLink } from '@/components/AthleteLink';
 import { useFeatureState } from '@/lib/features/use-feature';
 import { GROUP_CHAT_TEXT_MAX } from '@/lib/group-chat/logic';
 import { cn } from '@/lib/utils';
+import { ReactionBar } from './ReactionBar';
 
 /**
  * One group's conversation on the web (task 245). Read live from Stream as the member; SENT through
@@ -31,10 +32,13 @@ export interface GroupChatThreadProps {
 
   /** Before the text box (the photo button). */
   composerExtra?: ReactNode;
+  /** Every time the thread changes (photo messages need their links signed). */
+  onLines?: (lines: ThreadLine[]) => void;
 }
 
 export function GroupChatThread(props: GroupChatThreadProps) {
   const { tokenData, groupId, channelId, viewerId, renderExtra, composerExtra } = props;
+  const { onLines } = props;
   const t = useTranslations('groupChat');
   const client = useConnectedStreamClient(tokenData);
   const [lines, setLines] = useState<ThreadLine[] | null>(null);
@@ -45,6 +49,8 @@ export function GroupChatThread(props: GroupChatThreadProps) {
   const [sendFail, setSendFail] = useState(false);
   // Task 249: the composer's @-autocomplete over the room's members, behind chat_mentions.
   const mentions = useFeatureState('chat_mentions') === true;
+  // Task 304: emoji reactions, behind chat_reactions (the route enforces it too).
+  const reactions = useFeatureState('chat_reactions') === true;
   const end = useRef<HTMLDivElement>(null);
 
   const sync = useCallback((ch: StreamChannel) => {
@@ -64,7 +70,7 @@ export function GroupChatThread(props: GroupChatThreadProps) {
       })
       .catch((e: unknown) => { console.error('group chat watch', e); if (!cancelled) setFailed(true); });
     const onEvent = () => { if (!cancelled) { sync(ch); ch.markRead().catch(() => undefined); } };
-    const subs = ['message.new', 'message.updated', 'message.deleted'].map((ev) => ch.on(ev as 'message.new', onEvent));
+    const subs = ['message.new', 'message.updated', 'message.deleted', 'reaction.new', 'reaction.updated', 'reaction.deleted'].map((ev) => ch.on(ev as 'message.new', onEvent));
     return () => {
       cancelled = true;
       subs.forEach((s) => s.unsubscribe());
@@ -73,6 +79,7 @@ export function GroupChatThread(props: GroupChatThreadProps) {
   }, [client, channelId, sync]);
 
   useEffect(() => { end.current?.scrollIntoView?.({ block: 'end' }); }, [lines?.length]);
+  useEffect(() => { if (lines) onLines?.(lines); }, [lines, onLines]);
 
   const send = async () => {
     const body = text.trim();
@@ -114,6 +121,7 @@ export function GroupChatThread(props: GroupChatThreadProps) {
                 </p>
               )}
             </div>
+            {reactions && <ReactionBar groupId={groupId} messageId={l.id} chips={l.reactions} mine={l.mine} />}
             <small className="px-1 text-[11px] text-ink-400">{lastAtLabel(l.at)}</small>
           </li>
         ))}

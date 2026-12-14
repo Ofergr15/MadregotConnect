@@ -229,6 +229,7 @@ describe('POST /api/device/token — rotation', () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(Object.keys(body).sort()).toEqual(['accessToken', 'accessTokenExpiresAt', 'refreshToken']);
+    expectIosContract('device.token', body);
     expect(body.refreshToken).toMatch(/^wrt1\./);
     expect(body.refreshToken).not.toBe(reg.refreshToken);
     const spent = tables.device_tokens.find((t) => t.token_hash === hashToken(reg.refreshToken))!;
