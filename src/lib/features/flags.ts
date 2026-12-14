@@ -43,6 +43,10 @@ export const FEATURES = {
   /** Native coach-only "תוצאות רשמיות" (round 17): set the gun, paste "bib time" lines, preview, save through the job's
    *  own write path (GET/PUT /api/race-live/[eventId]/start, POST …/official-results). Staff only. */
   native_official_results: { label: 'תוצאות רשמיות — הזנה ידנית (אפליקציה)', defaultEnabled: false },
+  /** R12: the Vercel cron (vercel.json, every minute → GET /api/cron/race-live) that replaces the GitHub Actions
+   *  race-live loop. Club scope only (lib/race-live/vercel-cron-gate.ts); even on, it ticks only while an active
+   *  race_live_config is in its poll window (or the purge day after). Off = the scheduled call answers {skipped}. */
+  race_live_vercel_cron: { label: 'מעקב חי במרוץ: משיכת תוצאות כל דקה (Vercel)', defaultEnabled: false },
   /** Native ולנסיה v3: Mediterranean timeline, countdown ring, a colour per stop (design/b24/valencia-v3, direction B). */
   valencia_v3: { label: 'ולנסיה — עיצוב חדש', defaultEnabled: false },
   /** Native ולנסיה v4: full redesign of the Valencia marathon tab (race 2026-12-06); reads clubGroup off the race-live board. */
