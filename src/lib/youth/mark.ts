@@ -10,7 +10,7 @@
  *   - the athlete row is the registrant (same email, case-insensitive), active, not staff, and holds no extra roles.
  *
  * What it writes (migration 414 tables, service role only):
- *   1. youth_health  — the red flags from the questionnaire and, when any, the coach's clearance time (the approve).
+ *   1. youth_health  — the red flags from the questionnaire and, if flagged, the coach's clearance time (the approve).
  *   2. youth_guardian_consent — under 18: the parent's typed name + phone, method `in_app`, the placeholder wording's
  *      version, the submit time as the consent time.
  *   3. athletes      — is_youth = true and role = 'u21' (the 414 CHECK allows u21 only on a youth row). Last, so a
@@ -67,12 +67,12 @@ export function markRefusal(reg: MarkRegistration, athlete: MarkAthlete, now = n
 
 export function healthRow(reg: MarkRegistration, athleteId: string, nowIso: string) {
   const flags: RedFlagKey[] = redFlagsOf(reg);
-  const any = flags.length > 0 || reg.red_flag === true;
+  const flagged = flags.length > 0 || reg.red_flag === true;
   return {
     athlete_id: athleteId,
     red_flags: flags.filter((f) => RED_FLAG_KEYS.includes(f)),
     // The approve (Y4) was refused on a red flag without healthCleared, so an accepted flagged row was cleared then.
-    cleared_at: any ? reg.updated_at ?? nowIso : null,
+    cleared_at: flagged ? reg.updated_at ?? nowIso : null,
     updated_at: nowIso,
   };
 }
