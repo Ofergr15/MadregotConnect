@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
- * No AI for youth (owner rule, 14.12): POST /api/run-chat/[chatId]/ai never runs a model turn on a U21 youth's
+ * No AI for youth (owner rule, 14.12; flag `youth_no_ai`, default off): POST /api/run-chat/[chatId]/ai never runs a model turn on a U21 youth's
  * run chat — whoever mentions @aicoach (the youth, the coach, an admin) — and a youth caller gets no turn either.
  * Refused before the turn is claimed, before Stream is read and before the model is called. Fails closed on a
  * failed youth read. An adult's chat is unchanged.
@@ -10,6 +10,7 @@ const h = vi.hoisted(() => ({
   user: { athleteId: 'adult-1', isStaff: false } as Record<string, unknown>,
   chat: { id: 'chat-1', activity_id: 'act-1', athlete_id: 'adult-1', coach_id: 'coach-1', planned_text: null, planned_workout: null } as Record<string, unknown>,
   youth: { ids: new Set<string>(), failed: false },
+  flag: true as boolean,
   claim: vi.fn(() => false),
   model: vi.fn(),
   stream: vi.fn(),
@@ -31,6 +32,7 @@ vi.mock('@/lib/supabase/server', () => ({
   }),
 }));
 vi.mock('@/lib/youth/world', async (orig) => ({ ...(await orig<object>()), youthAthleteIds: async () => h.youth }));
+vi.mock('@/lib/youth/flag-guard', () => ({ youthGuardOn: async () => h.flag }));
 vi.mock('@/lib/run-chat/ai-lock', () => ({ claimAiTurn: h.claim, releaseAiTurn: vi.fn() }));
 vi.mock('@/lib/run-chat/ai-complete', () => ({ completeCoachTurn: h.model }));
 vi.mock('@/lib/stream/server', () => ({
@@ -48,6 +50,7 @@ beforeEach(() => {
   h.user = { athleteId: 'adult-1', isStaff: false };
   h.chat = { ...h.chat, athlete_id: 'adult-1' };
   h.youth = { ids: new Set(['youth-1']), failed: false };
+  h.flag = true;
   h.claim.mockClear();
   h.model.mockClear();
   h.stream.mockClear();
@@ -91,6 +94,14 @@ describe('no AI for youth: run-chat @aicoach', () => {
     expect(h.claim).not.toHaveBeenCalled();
   });
 
+  it('flag youth_no_ai off (the default): a youth chat behaves as before (turn claimed)', async () => {
+    h.flag = false;
+    h.user = { athleteId: 'youth-1', isStaff: false };
+    h.chat = { ...h.chat, athlete_id: 'youth-1' };
+    expect((await call()).status).toBe(200);
+    expect(h.claim).toHaveBeenCalledTimes(1);
+  });
+
   it('fast path: no youth at all → unchanged', async () => {
     h.youth = { ids: new Set(), failed: false };
     expect((await call()).status).toBe(200);
@@ -99,7 +110,7 @@ describe('no AI for youth: run-chat @aicoach', () => {
 
 describe('aiWithheld', () => {
   it('owner youth, caller youth, failed read → withheld; otherwise not', async () => {
-    const { aiWithheld } = await import('@/lib/youth/world');
+    const { aiWithheld } = await import('@/lib/youth/no-ai');
     const y = { ids: new Set(['y']), failed: false };
     expect(aiWithheld(y, 'y')).toBe(true);
     expect(aiWithheld(y, 'a', 'y')).toBe(true);

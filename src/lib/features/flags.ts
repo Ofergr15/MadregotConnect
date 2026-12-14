@@ -61,6 +61,9 @@ export const FEATURES = {
    *  (docs/native-contracts/youth-messages.md), club scope, fails closed; off → 404 `feature_off`. The youth closed
    *  world (lib/youth/world.ts, migration 414) is data-based and holds with this off. Owner 13.12: stays OFF. */
   youth_u21: { label: 'U21: אפליקציית הנוער (מעטפת נוער)', defaultEnabled: false },
+  /** S5 14.12 (owner rule "no AI for youth"): POST /api/run-chat/[chatId]/ai refuses a model turn (403 `youth_no_ai`) on a
+   *  youth's run chat or for a youth caller, staff included. Club scope; a failed flag read counts as on (fails closed). */
+  youth_no_ai: { label: 'נוער: בלי מאמן AI בצ׳אט הריצה', defaultEnabled: false },
   /** b23 GW1: the redesigned signed-out gateway in the native app (Ofer approved v4.1, 24.11). Public: read signed out. */
   gateway_v4: { label: 'מסך כניסה חדש (v4)', defaultEnabled: false },
   /** r17: the native "יש גרסה חדשה" gate — blocking screen below minAppVersion, dismissible banner below softAppVersion
