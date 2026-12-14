@@ -19,6 +19,8 @@ vi.mock('@/lib/api', () => ({
   useApi: (k: string | null) => ({ mutate: async () => undefined, ...((k && h.byKey[k]) || {}) }),
   apiHeaders: async () => ({ 'Content-Type': 'application/json', Authorization: 'Bearer t' }),
 }));
+// The phone preview's flag (T-16) reads /api/features/me; off here, so the fetch log stays the composer's.
+vi.mock('@/lib/features/use-feature', () => ({ useFeature: () => false }));
 vi.mock('next/link', () => ({ default: ({ href, children, ...p }: { href: string; children: React.ReactNode }) => <a href={href} {...p}>{children}</a> }));
 
 const { default: ScheduledPage } = await import('@/app/(app)/dashboard/staff/scheduled/page');

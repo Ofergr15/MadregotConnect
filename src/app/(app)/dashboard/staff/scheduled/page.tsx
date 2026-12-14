@@ -8,7 +8,10 @@ import { cn, israelToday, memberPackName } from '@/lib/utils';
 import { StaffBack } from '@/components/staff/StaffBack';
 import { useConfirm } from '@/components/ui/ConfirmStrip';
 import { BODY_MAX, POLL_OPTIONS_MAX, TITLE_MAX, type ComposerItem } from '@/lib/scheduled-composer/model';
-import { composerErrorKey, draftBody, draftFrom, emptyDraft, repeatKey, toggleDay, whenParts, type Draft } from '@/lib/scheduled-composer/view';
+import { composerErrorKey, draftBody, draftFrom, emptyDraft, previewPost, repeatKey, toggleDay, whenParts, type Draft } from '@/lib/scheduled-composer/view';
+import { useFeature } from '@/lib/features/use-feature';
+import { EditorPhoneLayout } from '@/components/publish/PhonePreview';
+import { draftItem, FeedPreview, LockPreview, PreviewStage } from '@/components/publish/PublishPreview';
 
 // ═════════════════════════════════════════════════════════════════════════════
 // ניהול ← כלי צוות ← הודעות מתוזמנות (task 253) over /api/admin/scheduled-composer (#267):
@@ -115,6 +118,16 @@ function Editor({ draft: d, setDraft, err, call, when, onSaved, onCancel }: {
   const field = 'min-h-[44px] w-full rounded-xl border border-black/10 bg-page px-3 text-[15px] focus:outline-none focus:ring-2 focus:ring-brand-600';
   const label = 'block px-1 pb-1.5 pt-3.5 text-[12.5px] font-extrabold text-ink-500';
   const chip = (on: boolean) => cn('min-h-[44px] rounded-full px-3.5 text-[13.5px] font-bold', on ? 'bg-ink-900 text-white' : 'bg-card text-ink-700');
+  // T-16: the post as a member will see it, in a phone beside the editor (flag `editor_phone_preview`, default off).
+  const phone = useFeature('editor_phone_preview');
+  const post = previewPost(d);
+  const stage = (framed: boolean) => (
+    <PreviewStage places={post.push ? ['feed', 'push'] : ['feed']} framed={framed}>
+      {(p) => p === 'feed'
+        ? <FeedPreview item={draftItem({ body: post.body, payload: post.payload })} pinnedUntil={null} />
+        : <LockPreview title={post.push?.title ?? ''} body={post.push?.body ?? ''} framed={framed} />}
+    </PreviewStage>
+  );
 
   const runPreview = async () => {
     setBusy('preview');
@@ -130,9 +143,12 @@ function Editor({ draft: d, setDraft, err, call, when, onSaved, onCancel }: {
   };
 
   return (
+    <EditorPhoneLayout on={phone} preview={stage(true)}>
     <div className="pb-10" dir="rtl">
       <button type="button" onClick={onCancel} className="inline-flex min-h-[44px] items-center px-1 text-[16px] text-brand-600">‹ {t('title')}</button>
       <h1 className="px-1 pb-1 text-[24px] font-extrabold text-ink-900">{d.id ? t('editorEdit') : t('editorNew')}</h1>
+      {/* Narrower than lg the phone frame is not drawn; the same preview, unframed, under the title. */}
+      {phone && <div className="pt-2 lg:hidden">{stage(false)}</div>}
 
       <div role="radiogroup" aria-label={t('kindLabel')} className="flex gap-1.5 pt-2">
         {(['message', 'poll'] as const).map((k) => <button key={k} type="button" role="radio" aria-checked={d.kind === k} onClick={() => set({ kind: k })} className={chip(d.kind === k)}>{t(`kind_${k}`)}</button>)}
@@ -237,5 +253,6 @@ function Editor({ draft: d, setDraft, err, call, when, onSaved, onCancel }: {
         <button type="button" onClick={onCancel} className="min-h-[48px] rounded-full px-4 text-[14.5px] text-ink-500">{t('cancel')}</button>
       </div>
     </div>
+    </EditorPhoneLayout>
   );
 }
