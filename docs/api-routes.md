@@ -958,7 +958,7 @@ Who may call each route, and why the public ones are safe, is in `docs/route-aut
 | `/api/strava/disconnect` | POST | requireCallerForAthlete | dyn | POST /api/strava/disconnect Body: { athleteId: string } Unlinks a Strava account from an athlete. |
 | `/api/strava` | GET | requireCallerForAthlete | dyn | GET /api/strava?mode=login[&challenge=<base64url sha256>] GET /api/strava?athleteId=<uuid> (link Strava onto an existing athlete) GET /ap… |
 | `/api/strava/sync-activities` | PATCH,POST | requireCallerForAthlete, resolveVerifiedCaller | dyn 300s | POST /api/strava/sync-activities Body: { athleteId?: string, recentOnly?: boolean, suppressPush?: boolean } Syncs Strava runs into athlet… |
-| `/api/strava/webhook` | GET,POST |  | dyn 300s | GET /api/strava/webhook — Strava's one-time subscription verification handshake. |
+| `/api/strava/webhook` | GET,POST |  | dyn 300s | For tests. |
 
 ## surveys
 
