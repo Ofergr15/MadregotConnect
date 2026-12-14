@@ -25,13 +25,13 @@ export async function GET(request: Request) {
     const supabase = createServerClient();
     const isStaff = !!(caller.isStaff || caller.isSuperUser);
     if (!isStaff && (!caller.athleteId || (await isPendingAthlete(supabase as never, caller.athleteId)))) {
-      return NextResponse.json({ error: 'Members only' }, { status: 403 });
+      return NextResponse.json({ error: 'Members only', code: 'forbidden' }, { status: 403 });
     }
 
     const key = caller.athleteId || caller.email || 'staff';
     if (!memberSearchLimiter.allow(key)) {
       return NextResponse.json(
-        { error: 'Too many searches, try again in a moment' },
+        { error: 'Too many searches, try again in a moment', code: 'rate_limited' },
         { status: 429, headers: { 'Retry-After': String(memberSearchLimiter.retryAfterSec(key)) } },
       );
     }
@@ -39,7 +39,7 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     const q = (searchParams.get('q') || '').trim().slice(0, 60);
     const pack = (searchParams.get('pack') || '').trim() || null;
-    if (pack && !UUID.test(pack)) return NextResponse.json({ error: 'Invalid pack' }, { status: 400 });
+    if (pack && !UUID.test(pack)) return NextResponse.json({ error: 'Invalid pack', code: 'bad_request' }, { status: 400 });
     if (q.length < MEMBER_SEARCH_MIN_QUERY) return NextResponse.json({ members: [] });
 
     let roster = supabase.from('athletes').select('id, name, avatar_url, group_id').eq('status', 'active');
@@ -52,7 +52,7 @@ export async function GET(request: Request) {
     ]);
     if (rosterRes.error) {
       console.error('Member search failed:', rosterRes.error.message);
-      return NextResponse.json({ error: 'Search failed' }, { status: 500 });
+      return NextResponse.json({ error: 'Search failed', code: 'internal' }, { status: 500 });
     }
     const hidden = new Set<string>([...pending, ...hiddenTestAccountsFor(testIds, caller)]);
     // A pending caller never gets here; staff still don't list pending applicants — this is
@@ -62,6 +62,6 @@ export async function GET(request: Request) {
     return NextResponse.json({ members });
   } catch (error) {
     console.error('Member search failed:', error);
-    return NextResponse.json({ error: 'Search failed' }, { status: 500 });
+    return NextResponse.json({ error: 'Search failed', code: 'internal' }, { status: 500 });
   }
 }
