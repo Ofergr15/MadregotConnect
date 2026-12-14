@@ -40,6 +40,7 @@ behind a default-off flag; a 404 with `code: "feature_off"` / `"not_found"` mean
 | feed like sets the state `{ itemId, liked }` (13.12) | this PR | `feed-like.md` | — (optional field; absent = toggle) |
 | coach stats: nothing sent = `deliverySuccessRate: null` + `deliveryCount: 0` (14.12) | this PR | `dashboard-stats.md` | — (additive; null was already the app's "no data") |
 | youth coach registration queue + approve / hold (Y4, 14.12) | #599 | `youth-coach-queue.md` | `youth_u21` (club scope) |
-| parent sign-off in the queue + enforced on approve (Y7, 14.12) | this PR | `youth-coach-queue.md` § guardian | `youth_u21` (club scope) |
+| parent sign-off in the queue + enforced on approve (Y7, 14.12) | #600 | `youth-coach-queue.md` § guardian | `youth_u21` (club scope) |
+| youth coach role: queue gated to youth coach + admin; youth-group leaders admin-only, staff-only (Y8, 14.12) | this PR | `youth-coach-queue.md`, `packs-leader-assign.md` | `youth_u21` / `pack_leader_status` |
 
 Native neighbours are paths under `ios/Madregot/` on `native-private/release/tf-12.12`.

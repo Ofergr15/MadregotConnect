@@ -6,7 +6,7 @@ Set Y4 (14.12). Native: the youth coach's queue screen.
 
 - **Flag:** `youth_u21` (club scope only, default off, stays off — legal opinion pending). Off → `404 { code: "feature_off" }` (app: hide the screen).
 - **Auth:** `Authorization: Bearer <supabase jwt>`. No session → `401`.
-- **Who:** coaching staff (admin, coach, academy coach) or the super user, decided on the server. Anyone else → `403 { code: "forbidden" }`. A youth row is never staff here. A failed youth read → `403` (fails closed).
+- **Who (Y8):** the **youth coach** or an **admin** (or the super user), decided on the server. The youth coach = a staff account (coach / academy coach) that leads a youth group in `pack_leaders` — a youth group is any group a live youth athlete is in. Only an admin sets it (`POST /api/packs/{youthGroupId}/leaders { athleteId, leader: true }`, see `packs-leader-assign.md`). Anyone else — another coach included — → `403 { code: "forbidden" }`. A youth row never passes. A failed read → `403` (fails closed; an admin still passes).
 - **View-as:** GET works; approve / hold → `403 { code: "view_as" }`.
 - **Never cache:** every answer is `Cache-Control: private, no-store`; the app must not keep it in its SWR / disk cache (spec rule 5: health answers).
 - **No migration.** Before migration 199 (`u21_registrations`): GET → `{ "ready": false, "items": [] }`, approve / hold → `503 { code: "unavailable" }`.
@@ -52,7 +52,7 @@ Set Y4 (14.12). Native: the youth coach's queue screen.
 `?status=open` (default) — every registration still waiting on the coach (`pending` or `held`), oldest first. `?status=all` — every one. Anything else → `400 { code: "bad_request" }`. At most 500.
 
 ```json
-{ "ready": true, "items": [Item, …] }
+{ "ready": true, "seat": "youth_coach" | "admin", "items": [Item, …] }
 ```
 
 ## POST /api/youth/registrations/{id}/approve

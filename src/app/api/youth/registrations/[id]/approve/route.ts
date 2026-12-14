@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic';
 
 // POST /api/youth/registrations/{id}/approve { healthCleared?: true } — the youth coach approves (Y4).
 // A registration with a red-flag health answer needs `healthCleared: true` (409 health_review_required).
-// Only an open one (new or held) can be approved (409 not_open). Coaching staff only; flag `youth_u21`.
+// Only an open one (new or held) can be approved (409 not_open). The youth coach or an admin (Y8); flag `youth_u21`.
 export async function POST(request: Request, ctx: { params: Promise<{ id: string }> }) {
   try {
     const g = await coachQueueGate(request, true);

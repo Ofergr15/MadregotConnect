@@ -880,7 +880,10 @@ a red-flag registration is approved only with `healthCleared: true` (409 `health
 the status only — no account, mail or push. Contract `docs/native-contracts/youth-coach-queue.md`; pinned by
 `src/__tests__/youthCoachQueue.test.ts`. Y7: under 18 the item also carries the stored parent sign-off (typed name,
 phone, the "I approve" text + placeholder flag), and approve is refused (409 `guardian_approval_missing`, checked
-before health, `healthCleared` does not override it) unless that sign-off is complete on the row.
+before health, `healthCleared` does not override it) unless that sign-off is complete on the row. Y8: the queue is gated to the **youth coach**
+(`lib/youth/coach-role.ts`: a staff account that leads a youth group in `pack_leaders` — no new role value, no
+migration) or an admin; another coach is 403. Only an admin changes a youth group's leaders (403 `admin_only`) and only
+a staff account can lead one (400 `youth_group_staff_only`).
 
 ## The AI parser — the accuracy-critical path
 

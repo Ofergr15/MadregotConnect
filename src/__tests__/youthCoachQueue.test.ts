@@ -11,6 +11,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 type Row = Record<string, unknown>;
 const h = vi.hoisted(() => ({
   rows: [] as Record<string, unknown>[],
+  tables: {} as Record<string, Record<string, unknown>[]>,
   flag: true,
   youth: { ids: new Set<string>(), failed: false },
   caller: { athleteId: 'coach-1', isStaff: true, isSuperUser: false, role: 'coach', email: 'c@x', canApprove: true, isCoreRunner: false } as Record<string, unknown>,
@@ -19,8 +20,8 @@ const h = vi.hoisted(() => ({
 
 function fakeDb() {
   return {
-    from() {
-      let rows = [...h.rows];
+    from(table: string) {
+      let rows = table === 'u21_registrations' ? [...h.rows] : [...(h.tables[table] || [])];
       let patch: Record<string, unknown> | null = null;
       const b: Record<string, unknown> = {};
       const self = () => b;
@@ -64,9 +65,16 @@ const reg = (id: string, extra: Row = {}): Row => ({
 const COACH = { athleteId: 'coach-1', isStaff: true, isSuperUser: false, role: 'coach', email: 'c@x', canApprove: true, isCoreRunner: false };
 const RUNNER = { ...COACH, athleteId: 'runner-1', isStaff: false, role: 'runner' };
 
+const YOUTH_1 = 'youth-1';
+const YG = 'group-youth';
 beforeEach(() => {
   h.flag = true;
-  h.youth = { ids: new Set(), failed: false };
+  // One youth in the youth group, led by coach-1: coach-1 is the youth coach (Y8, lib/youth/coach-role.ts).
+  h.youth = { ids: new Set([YOUTH_1]), failed: false };
+  h.tables = {
+    athletes: [{ id: YOUTH_1, group_id: YG, status: 'active' }],
+    pack_leaders: [{ pack_id: YG, athlete_id: 'coach-1' }],
+  };
   h.caller = { ...COACH };
   h.updates = [];
   h.rows = [
@@ -112,11 +120,11 @@ describe('GET /api/youth/registrations', () => {
     h.caller = { ...RUNNER };
     expect((await list()).status).toBe(403);
     h.caller = { ...COACH };
-    h.youth = { ids: new Set(['coach-1']), failed: false };
+    h.youth = { ids: new Set(['coach-1', YOUTH_1]), failed: false };
     expect((await list()).status).toBe(403);
     h.youth = { ids: new Set(), failed: true };
     expect((await list()).status, 'fails closed').toBe(403);
-    h.youth = { ids: new Set(), failed: false };
+    h.youth = { ids: new Set([YOUTH_1]), failed: false };
     h.flag = false;
     const off = await list();
     expect(off.status).toBe(404);
@@ -214,5 +222,38 @@ describe('Y7: parent sign-off (option A) — the server enforces it', () => {
     const v = validateU21Intake('basic', { firstName: 'N', lastName: 'C', email: 'n@x.co', phone: '0501234567', birthDate: birth, guardianName: 'Dana Cohen', guardianPhone: '0521234567', guardianConsent: false });
     expect(v.ok).toBe(false);
     expect(v.errors.guardianConsent).toBeTruthy();
+  });
+});
+
+describe('Y8: the youth coach (a staff account leading a youth group) and admins — nobody else', () => {
+  const OTHER = { ...COACH, athleteId: 'coach-2' };
+  const ADMIN = { ...COACH, athleteId: 'admin-1', role: 'admin' };
+
+  it('the youth coach and an admin get the queue (with their seat); another coach is 403 on every route', async () => {
+    expect((await (await list()).json()).seat).toBe('youth_coach');
+    h.caller = { ...ADMIN };
+    expect((await (await list()).json()).seat).toBe('admin');
+    h.caller = { ...COACH, athleteId: null, isSuperUser: true };
+    expect((await list()).status, 'the super user').toBe(200);
+    h.caller = { ...OTHER };
+    expect((await list()).status).toBe(403);
+    expect((await approve(ID_OK)).status).toBe(403);
+    expect((await hold(ID_OK)).status).toBe(403);
+    expect(h.updates).toHaveLength(0);
+  });
+
+  it('leading a non-youth group does not make a coach the youth coach; a youth group stops being one when its youth leave', async () => {
+    h.tables.pack_leaders = [{ pack_id: 'group-adults', athlete_id: 'coach-1' }];
+    expect((await list()).status).toBe(403);
+    h.tables.pack_leaders = [{ pack_id: YG, athlete_id: 'coach-1' }];
+    h.tables.athletes = [{ id: YOUTH_1, group_id: YG, status: 'removed' }];
+    expect((await list()).status).toBe(403);
+  });
+
+  it('youthCoachSeat fails closed on a failed read (an admin still passes)', async () => {
+    const { youthCoachSeat } = await import('@/lib/youth/coach-role');
+    h.youth = { ids: new Set(), failed: true };
+    expect(await youthCoachSeat(fakeDb() as never, COACH)).toBeNull();
+    expect(await youthCoachSeat(fakeDb() as never, ADMIN)).toBe('admin');
   });
 });
