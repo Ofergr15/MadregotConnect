@@ -29,7 +29,7 @@ export async function GET(request: Request) {
       settingsForMember(db, caller.athleteId),
       callerVisibility(db, caller),
     ]);
-    if (error) return NextResponse.json({ error: 'Internal error' }, { status: 500 });
+    if (error) return NextResponse.json({ error: 'Internal error', code: 'internal' }, { status: 500 });
 
     const all = (groups || []) as Array<{ id: string; name: string | null }>;
     const visible = visibleGroupIds(caller, all.map((g) => g.id), (me as { group_id?: string } | null)?.group_id ?? null,
@@ -110,12 +110,12 @@ export async function POST(request: Request) {
     if (denied) return denied;
     const body = await request.json().catch(() => ({}));
     const groupId = String(body?.groupId || '').trim();
-    if (!groupId) return NextResponse.json({ error: 'groupId required' }, { status: 400 });
+    if (!groupId) return NextResponse.json({ error: 'groupId required', code: 'bad_request' }, { status: 400 });
     const db = createServerClient();
     const roster = await groupChatMembers(db, groupId);
-    if (!roster) return NextResponse.json({ error: 'not found' }, { status: 404 });
+    if (!roster) return NextResponse.json({ error: 'not found', code: 'not_found' }, { status: 404 });
     const members = roster.ids;
-    if (!mayEnter(caller, members)) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+    if (!mayEnter(caller, members)) return NextResponse.json({ error: 'forbidden', code: 'forbidden' }, { status: 403 });
     const { left } = await chatExclusions(db, groupId, members);
     if (caller.athleteId && left.has(caller.athleteId)) {
       return NextResponse.json({ error: 'left this chat', left: true, code: 'forbidden' }, { status: 403 });

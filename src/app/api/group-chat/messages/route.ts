@@ -36,11 +36,11 @@ const ChatBody = z.looseObject({
  */
 
 async function gate(caller: VerifiedCaller, groupId: string) {
-  if (!groupId) return { error: NextResponse.json({ error: 'groupId required' }, { status: 400 }) };
+  if (!groupId) return { error: NextResponse.json({ error: 'groupId required', code: 'bad_request' }, { status: 400 }) };
   const db = createServerClient();
   const roster = await groupChatMembers(db, groupId);
-  if (!roster) return { error: NextResponse.json({ error: 'not found' }, { status: 404 }) };
-  if (!mayEnter(caller, roster.ids)) return { error: NextResponse.json({ error: 'forbidden' }, { status: 403 }) };
+  if (!roster) return { error: NextResponse.json({ error: 'not found', code: 'not_found' }, { status: 404 }) };
+  if (!mayEnter(caller, roster.ids)) return { error: NextResponse.json({ error: 'forbidden', code: 'forbidden' }, { status: 403 }) };
   // Task 220: who left the chat is out of the room (and never re-added to Stream below);
   // who muted it stays in, but is skipped by the push. One read of group_chat_mutes; fails open.
   const { muted, left } = await chatExclusions(db, groupId, roster.ids);
@@ -68,13 +68,13 @@ export async function POST(request: Request) {
   try {
     const { denied, caller } = await resolveVerifiedCaller(request);
     if (denied) return denied;
-    if (!caller.athleteId) return NextResponse.json({ error: 'no athlete identity' }, { status: 403 });
+    if (!caller.athleteId) return NextResponse.json({ error: 'no athlete identity', code: 'forbidden' }, { status: 403 });
     const parsed = await parseJsonBody(request, ChatBody);
     if (!parsed.ok) return parsed.response;
     const body = parsed.data;
     const groupId = String(body?.groupId || '').trim();
     const text = cleanText(body?.text);
-    if (!text) return NextResponse.json({ error: 'text empty or too long' }, { status: 400 });
+    if (!text) return NextResponse.json({ error: 'text empty or too long', code: 'bad_request' }, { status: 400 });
     const g = await gate(caller, groupId);
     if (g.error) return g.error;
     const { db, roster, members, muted } = g;
@@ -159,16 +159,16 @@ export async function PATCH(request: Request) {
     const groupId = String(body?.groupId || '').trim();
     const messageId = String(body?.messageId || '').trim();
     const text = cleanText(body?.text);
-    if (!messageId || !text) return NextResponse.json({ error: 'messageId and text required' }, { status: 400 });
+    if (!messageId || !text) return NextResponse.json({ error: 'messageId and text required', code: 'bad_request' }, { status: 400 });
     const g = await gate(caller, groupId);
     if (g.error) return g.error;
     const { stream, message } = await messageIn(groupId, messageId);
-    if (!message) return NextResponse.json({ error: 'not found' }, { status: 404 });
+    if (!message) return NextResponse.json({ error: 'not found', code: 'not_found' }, { status: 404 });
     // A deleted message is refused before the guard, so a refused edit writes no audit row.
     if (message.type === 'deleted' || message.deleted_at) return NextResponse.json({ error: 'message deleted', code: 'conflict' }, { status: 409 });
     const refused = await guardChatChange(g.db, { actor: caller, action: 'edit', groupId, message, newText: text });
     if (refused) return refused;
-    if (!mayEdit(caller, message.user?.id)) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+    if (!mayEdit(caller, message.user?.id)) return NextResponse.json({ error: 'forbidden', code: 'forbidden' }, { status: 403 });
     // Partial: set text only. A full updateMessage({id,text}) wipes the quote and the attachments.
     await stream.partialUpdateMessage(messageId, { set: { text } }, caller.athleteId!);
     return NextResponse.json({ ok: true });
@@ -186,14 +186,14 @@ export async function DELETE(request: Request) {
     const { searchParams } = new URL(request.url);
     const groupId = (searchParams.get('groupId') || '').trim();
     const messageId = (searchParams.get('messageId') || '').trim();
-    if (!messageId) return NextResponse.json({ error: 'messageId required' }, { status: 400 });
+    if (!messageId) return NextResponse.json({ error: 'messageId required', code: 'bad_request' }, { status: 400 });
     const g = await gate(caller, groupId);
     if (g.error) return g.error;
     const { stream, message } = await messageIn(groupId, messageId);
-    if (!message) return NextResponse.json({ error: 'not found' }, { status: 404 });
+    if (!message) return NextResponse.json({ error: 'not found', code: 'not_found' }, { status: 404 });
     const refused = await guardChatChange(g.db, { actor: caller, action: 'delete', groupId, message });
     if (refused) return refused;
-    if (!mayDelete(caller, message.user?.id)) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+    if (!mayDelete(caller, message.user?.id)) return NextResponse.json({ error: 'forbidden', code: 'forbidden' }, { status: 403 });
     await stream.deleteMessage(messageId);
     return NextResponse.json({ ok: true });
   } catch (err: unknown) {
