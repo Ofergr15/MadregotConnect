@@ -80,12 +80,12 @@ describe('the grouped answers', () => {
 
   it('sorts them under the five headings and lists the skipped ones last', () => {
     const html = renderToStaticMarkup(<IntakeAnswers intake={intake} phone="052-555-1234" email="noa@example.com" cityInHeader />);
-    const order = ['הריצה', 'בריאות', 'עליו/ה', 'מידות לערכה', 'פרטי קשר', 'לא ענה/תה'].map(h => html.indexOf(`>${h}<`));
+    const order = ['הריצה', 'בריאות', 'רקע', 'מידות לערכה', 'פרטי קשר', 'ללא תשובה'].map(h => html.indexOf(`>${h}<`));
     expect(order.every(i => i >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     expect(html).toContain('חברה מהעבודה');
     // achievements was skipped: it is in the grey list, and nowhere else.
-    const skipped = html.slice(html.indexOf('>לא ענה/תה<'));
+    const skipped = html.slice(html.indexOf('>ללא תשובה<'));
     expect(skipped).toContain('הישגים');
     expect(skipped).not.toContain('משקל');
   });

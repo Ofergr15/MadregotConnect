@@ -75,9 +75,12 @@ function prune(store: PlannedPollStore | null | undefined, today: string): Plann
 
 /** A poll as the screen sends it, checked: the question, two answers at least, a moment to go. */
 export function validPoll(x: Partial<PlannedPoll>, nowIso: string): string | null {
-  if (!x.question?.trim()) return 'question';
-  if ((x.options || []).map((o) => o.trim()).filter(Boolean).length < 2) return 'options';
-  if (!x.sendAt || !Number.isFinite(Date.parse(x.sendAt))) return 'sendAt';
+  // The body is JSON from the client, not a PlannedPoll: `question: 5`, `options: [null, 'x']`
+  // or `options: 'ab'` made `.trim()`/`.map` throw outside the route's try — a 500 instead of the 400 below.
+  if (typeof x.question !== 'string' || !x.question.trim()) return 'question';
+  if (!Array.isArray(x.options) || x.options.filter((o: unknown) => (typeof o === 'string' || typeof o === 'number') && String(o).trim()).length < 2) return 'options';
+  if (typeof x.sendAt !== 'string' || !Number.isFinite(Date.parse(x.sendAt))) return 'sendAt';
+  if (x.closesAt != null && typeof x.closesAt !== 'string') return 'closesAt';
   if (x.closesAt && Date.parse(x.closesAt) <= Math.max(Date.parse(x.sendAt), Date.parse(nowIso)) + 5 * 60_000) return 'closesAt';
   return null;
 }

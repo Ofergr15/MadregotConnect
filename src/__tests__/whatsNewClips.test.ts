@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { existsSync } from 'fs';
-import { applyPick, releaseEntries, BUNDLED_NOTES, type ReleaseNote, type WhatsNewRelease } from '@/lib/release-notes';
+import { applyPick, releaseEntries, type ReleaseNote, type WhatsNewRelease } from '@/lib/release-notes';
+import { BUNDLED_NOTES } from '@/lib/release-notes-bundled';
 import { weeksOf } from '@/components/whats-new/WhatsNewWeeks';
 
 const note = (id: string, extra: Partial<ReleaseNote> = {}): ReleaseNote =>

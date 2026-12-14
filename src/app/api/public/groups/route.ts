@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { groupDisplayName, resolveGroup } from '@/lib/utils';
+import { testOnlyGroupIds } from '@/lib/athletes/test-accounts';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -22,15 +23,15 @@ export async function GET() {
   try {
     const supabase = createServerClient();
 
-    const { data: groups, error } = await supabase
-      .from('groups')
-      .select('id, name, pace_profile')
-      .eq('coach_id', COACH_ID)
-      .order('name');
+    const [{ data: groups, error }, testOnly] = await Promise.all([
+      supabase.from('groups').select('id, name, pace_profile').eq('coach_id', COACH_ID).order('name'),
+      // The App Review account's private demo group is nobody's to pick (migration 201).
+      testOnlyGroupIds(supabase),
+    ]);
 
     if (error) throw error;
 
-    const out = (groups || []).map((group: { id: string; name: string; pace_profile: unknown }) => {
+    const out = (groups || []).filter((g: { id: string }) => !testOnly.has(g.id)).map((group: { id: string; name: string; pace_profile: unknown }) => {
       const paceProfile = (group.pace_profile ?? null) as {
         offsetSeconds?: number;
         level?: 'fast' | 'medium' | 'slow';

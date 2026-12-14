@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { useTranslations } from 'next-intl';
-import { Calendar, MessageSquare, Flame, ClipboardList, Users, Megaphone, PartyPopper, BellRing, Send, RefreshCw, Globe, ShieldCheck, Share, ExternalLink, BellOff } from 'lucide-react';
+import { Calendar, MessageSquare, MessagesSquare, Flame, ClipboardList, Users, Megaphone, PartyPopper, BellRing, Send, RefreshCw, Globe, ShieldCheck, Share, ExternalLink, BellOff } from 'lucide-react';
 import { useApi, apiHeaders } from '@/lib/api';
 import { InsetSection, InsetRow } from '@/components/ui/InsetList';
 import { Switch } from '@/components/ui';
@@ -13,9 +13,10 @@ import { logClient } from '@/lib/client-log';
 import { useNavIdentity } from '@/lib/nav-items';
 import { MorningReminderRow, type MorningReminderValue } from '@/components/trainee/MorningReminderRow';
 
-type Category = 'workouts' | 'coach' | 'achievements' | 'program' | 'teammates' | 'news' | 'events' | 'management';
+type Category = 'workouts' | 'coach' | 'achievements' | 'program' | 'teammates' | 'news' | 'events' | 'management' | 'group_chat';
 type Language = 'he' | 'en';
-type Prefs = Record<Category, boolean> & { language?: Language };
+// `group_chat` is only in the answer while group_chat_notif_kind is on (S2) — hence optional.
+type Prefs = Record<Exclude<Category, 'group_chat'>, boolean> & { group_chat?: boolean; language?: Language };
 
 // Each language named in itself, never translated — the same reason the section
 // header below stays bilingual: someone stuck in a language they can't read has
@@ -42,12 +43,15 @@ function readLocaleCookie(): Language {
 // alert, so the toggle would be a control over nothing. `isStaff` comes from the
 // prefs API (derived from the athlete's role server-side) rather than being
 // guessed here, so this screen and the send path agree on who counts as staff.
-const ROWS: { key: Category; icon: typeof Calendar; bg: string; staffOnly?: boolean }[] = [
+// `serverGated` rows render only when the prefs answer carries their key: `group_chat` (S2) is
+// sent by the server only while group_chat_notif_kind is on, so off = the screen as before.
+const ROWS: { key: Category; icon: typeof Calendar; bg: string; staffOnly?: boolean; serverGated?: boolean }[] = [
   { key: 'workouts', icon: Calendar, bg: 'bg-brand-600' },
   { key: 'coach', icon: MessageSquare, bg: 'bg-band-2' },
   { key: 'achievements', icon: Flame, bg: 'bg-accent-600' },
   { key: 'program', icon: ClipboardList, bg: 'bg-band-3' },
   { key: 'teammates', icon: Users, bg: 'bg-band-3' },
+  { key: 'group_chat', icon: MessagesSquare, bg: 'bg-band-2', serverGated: true },
   { key: 'news', icon: Megaphone, bg: 'bg-accent-red' },
   { key: 'events', icon: PartyPopper, bg: 'bg-violet-500' },
   { key: 'management', icon: ShieldCheck, bg: 'bg-ink-700', staffOnly: true },
@@ -406,8 +410,8 @@ export function NotificationPrefs({ athleteId }: { athleteId: string }) {
         </InsetSection>
       )}
       <InsetSection header={t('categoriesHeader')}>
-        {ROWS.filter((r) => !r.staffOnly || data?.isStaff).map(({ key, icon, bg, staffOnly }) => {
-          const on = prefs[key];
+        {ROWS.filter((r) => (!r.staffOnly || data?.isStaff) && (!r.serverGated || typeof prefs[r.key] === 'boolean')).map(({ key, icon, bg, staffOnly }) => {
+          const on = !!prefs[key];
           const label = t(`categories.${key}`);
           return (
             <InsetRow

@@ -25,6 +25,7 @@ served without any SELECT policy; private buckets use `createSignedUrl()` (servi
 | `api/quality-session/photos`, `lib/quality-session/album-fetch.ts` | feed-media | upload, getPublicUrl | service role |
 | `api/admin/badges/icon` | badge-icons | upload, getPublicUrl | service role |
 | `api/admin/notifications/image` | notification-images | upload, getPublicUrl | service role |
+| `lib/account/self-delete.ts` | avatars, feed-media | list, remove (the caller's own objects, on self-delete) | service role (passed in) |
 | `api/admin/perks/image` | perk-images | upload, getPublicUrl | service role |
 | `api/admin/store/products/image` | store-products | upload, getPublicUrl | service role |
 | `api/events/images` | event-images | upload, getPublicUrl | service role |
@@ -32,6 +33,7 @@ served without any SELECT policy; private buckets use `createSignedUrl()` (servi
 | `api/photos/enroll-selfie`, `api/photos/selfie-url` | reference-faces (private) | upload (upsert), remove, list, createSignedUrl | service role |
 | `api/activities/gpx`, `lib/strava/gpx-store.ts`, `lib/strava/enrich.ts` | run-gpx (private) | upload (upsert), download, createSignedUrl | service role (passed in) |
 | `lib/photos/drive-browse.ts`, `mux.ts`, `video-time.ts`, `mirror.ts` | photo mirror buckets | upload (upsert), download, list | service role (passed in, cron/route) |
+| `api/group-chat/photos`, `lib/group-chat/photos-server.ts` | group-chat-media (private, migration 347) | upload, remove, createSignedUrls (5 min) | service role (passed in) |
 
 Browser code (`src/lib/supabase/client.ts`, anon key) never calls `.storage`: the web uploads
 by POSTing the file to the routes above.

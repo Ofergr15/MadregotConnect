@@ -284,8 +284,10 @@ export function recommendBand(
 
 /** Hebrew `m:ss` for a pace, LTR-safe at the call site. */
 function mmss(sec: number): string {
-  const m = Math.floor(sec / 60);
-  const s = Math.round(sec % 60);
+  // Whole seconds first, then split — rounding only the remainder printed 299.6 s as "4:60".
+  const t = Math.round(sec);
+  const m = Math.floor(t / 60);
+  const s = t % 60;
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
