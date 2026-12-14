@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { errorBody } from '@/lib/api-error';
 import { z } from 'zod';
 import { parseJsonBody } from '@/lib/api/parse-body';
 import { createServerClient } from '@/lib/supabase/server';
@@ -9,13 +10,18 @@ import {
   LIKE_PREVIEW_COUNT,
   projectLike,
 } from '@/lib/feed/project';
-import { hiddenInteractorsFor, hiddenCountsByItem, visibleCount, withoutHiddenInteractors } from '@/lib/feed/test-account-filter';
+import { hiddenInteractorsFor, withoutHiddenInteractors } from '@/lib/feed/test-account-filter';
+import { visibleInteractionCounts } from '@/lib/feed/interaction-counts';
+import { visibleToViewer } from '@/lib/feed/audience';
 
 export const dynamic = 'force-dynamic';
 
-const LikeBody = z.looseObject({ itemId: z.string().optional() });
+// `liked` (optional): the state to SET. Present → idempotent (a replay can't flip it back);
+// absent → the old toggle, so clients that send only { itemId } behave exactly as before.
+// Present but not a boolean (null, "true", 1) → 400.
+const LikeBody = z.looseObject({ itemId: z.string().optional(), liked: z.boolean().optional() });
 
-/** POST /api/feed/like  { itemId } */
+/** POST /api/feed/like  { itemId, liked?: boolean } */
 export async function POST(request: Request) {
   const auth = await requireAthlete(request);
   if (!auth.ok) return authError(auth);
@@ -23,13 +29,17 @@ export async function POST(request: Request) {
   try {
     const parsed = await parseJsonBody(request, LikeBody);
     if (!parsed.ok) return parsed.response;
-    const { itemId } = parsed.data;
+    const { itemId, liked: want } = parsed.data;
     if (!itemId || typeof itemId !== 'string') {
       return NextResponse.json({ error: 'itemId required' }, { status: 400 });
     }
 
     const meta = await loadFeedItemMeta(itemId);
     if (!meta) return NextResponse.json({ error: 'Feed item not found' }, { status: 404 });
+    // T121: another pack's post reads as not there — no like/comment on what the feed never showed.
+    if (!visibleToViewer({ payload: { audienceGroupId: meta.audienceGroupId } }, auth.user)) {
+      return NextResponse.json(errorBody(404, 'Feed item not found'), { status: 404 });
+    }
 
     const supabase = createServerClient();
     const athleteId = auth.user.athleteId;
@@ -41,11 +51,13 @@ export async function POST(request: Request) {
       .eq('athlete_id', athleteId)
       .maybeSingle();
 
-    let liked: boolean;
-    if (existing) {
+    // The end state: what the caller asked for, else the opposite of now (toggle).
+    const liked = want ?? !existing;
+    if (liked === !!existing) {
+      // Already in the asked-for state: nothing to write, nobody to tell.
+    } else if (existing) {
       const { error } = await supabase.from('feed_likes').delete().eq('id', existing.id);
       if (error) throw error;
-      liked = false;
     } else {
       const { error } = await supabase
         .from('feed_likes')
@@ -54,7 +66,6 @@ export async function POST(request: Request) {
       // that's already the desired end state, so treat it as success — but the
       // request that won the race is the one that tells the author, not both.
       if (error && error.code !== '23505') throw error;
-      liked = true;
 
       if (!error) await notifyFeedInteraction({
         feedItemId: itemId,
@@ -70,7 +81,7 @@ export async function POST(request: Request) {
 
     // A test account's like is hidden from other non-staff members (migration 201).
     const hidden = await hiddenInteractorsFor(supabase as never, auth.user);
-    const [{ data: item }, { data: topLikes }, hiddenCounts] = await Promise.all([
+    const [{ data: item }, { data: topLikes }] = await Promise.all([
       supabase.from('feed_items').select('like_count').eq('id', itemId).maybeSingle(),
       supabase
         .from('feed_likes')
@@ -78,8 +89,10 @@ export async function POST(request: Request) {
         .eq('feed_item_id', itemId)
         .order('created_at', { ascending: false })
         .limit(LIKE_PREVIEW_COUNT + hidden.size),
-      hiddenCountsByItem(supabase as never, 'feed_likes', [itemId], hidden),
     ]);
+    // One source for the count (lib/feed/interaction-counts, task 257): the card, the run detail
+    // and this answer all subtract the same hidden rows.
+    const counts = item ? (await visibleInteractionCounts(supabase as never, [{ ...item, id: itemId }], auth.user, hidden)).get(itemId) : null;
 
     const likePreview = withoutHiddenInteractors(topLikes || [], hidden)
       .slice(0, LIKE_PREVIEW_COUNT)
@@ -87,7 +100,7 @@ export async function POST(request: Request) {
       .filter(projected => projected !== null)
       .map(projected => projected.liker);
 
-    return NextResponse.json({ liked, likeCount: visibleCount(item?.like_count, hiddenCounts.get(itemId)), likePreview });
+    return NextResponse.json({ liked, likeCount: counts?.likes ?? 0, likePreview });
   } catch (err: unknown) {
     console.error('Feed like error:', err);
     return NextResponse.json({ error: 'Failed' }, { status: 500 });

@@ -4,6 +4,7 @@ import { groupDisplayName } from '@/lib/utils';
 import { placeholderNameFromEmail } from '@/lib/signup';
 import { nameProblem, normalizeDisplayName } from '@/lib/names/latin';
 import { quoteFilterValue } from '@/lib/db/like';
+import { testOnlyGroupIds } from '@/lib/athletes/test-accounts';
 
 export const dynamic = 'force-dynamic';
 
@@ -41,11 +42,14 @@ export async function GET(req: NextRequest) {
     // An academy trainee arrives here from the "you're in" email and is not choosing
     // a club pace group: their coach places them. No groups = no group step, and the
     // join screen's "pick a group" check has nothing to demand.
-    const { data: groups } = athlete.is_academy ? { data: [] as any[] } : await supabase
+    const { data: listed } = athlete.is_academy ? { data: [] as any[] } : await supabase
       .from('groups')
       .select('id, name, pace_profile')
       .eq('coach_id', athlete.coach_id)
       .order('name');
+    // A group only test accounts are in (the App Review demo group, migration 201) is not offered.
+    const testOnly = listed?.length ? await testOnlyGroupIds(supabase) : new Set<string>();
+    const groups = (listed || []).filter((g: { id: string }) => !testOnly.has(g.id));
 
     // Transform to include pace offset info and marathon goal
     const transformedGroups = groups?.map(group => {

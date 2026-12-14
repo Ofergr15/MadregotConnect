@@ -23,7 +23,7 @@ vi.mock('@/lib/push', () => ({ notifyAthlete: (...a: unknown[]) => notifyAthlete
 let members: string[] | null = ['me', 'other'];
 vi.mock('@/lib/group-chat/server', async (o) => ({
   ...(await o<object>()),
-  groupChatMembers: async () => members,
+  groupChatMembers: async () => (members ? { ids: members, complete: true } : null),
   ensureGroupChannel: async () => ({ channel: { sendMessage: (...a: unknown[]) => sendMessage(...a) } }),
 }));
 

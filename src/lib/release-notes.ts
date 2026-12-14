@@ -21,7 +21,6 @@
  *   at most, only over a loaded feed. A day of fixes adds no entry at all.
  */
 
-import notesJson from '@/content/release-notes.json';
 import { compareAppVersions } from '@/lib/feedback/lifecycle';
 import { israelToday } from '@/lib/utils';
 import type { WhatsNewEntry } from '@/lib/whats-new/entries';
@@ -68,7 +67,9 @@ export interface ShownNote extends ReleaseNote {
   edited: boolean;
 }
 
-export const BUNDLED_NOTES = notesJson as ReleaseNote[];
+// BUNDLED_NOTES (the 180 kB release-notes.json) lives in release-notes-bundled.ts: this
+// module is imported by client screens (the What's New sheet, the share editors through
+// whats-new/evening) and must not drag the whole file into their bundles (task 231).
 
 /** The branch production deploys. Only a deploy of it records a release. */
 export const RELEASE_BRANCH = 'production';

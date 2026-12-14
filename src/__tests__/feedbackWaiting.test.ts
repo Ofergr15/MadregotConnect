@@ -31,6 +31,21 @@ describe('the runner card', () => {
     ];
     expect(recurringPain(items, now)).toEqual({ label: 'שין ספלינטס', count: 3 });
   });
+  it('back pain written in Hebrew is called out (JS \\b never matched after a Hebrew letter)', () => {
+    const items = [
+      fb({ id: 'a', pain: true, painDetail: 'כאב גב', createdAt: '2026-10-01T06:00:00Z' }),
+      fb({ id: 'b', pain: true, painDetail: 'כאבי גב חזקים', createdAt: '2026-10-08T06:00:00Z' }),
+      fb({ id: 'c', pain: true, painDetail: 'משהו בגב.', createdAt: '2026-10-15T06:00:00Z' }),
+    ];
+    expect(recurringPain(items, now)).toEqual({ label: 'גב', count: 3 });
+  });
+  it('a word that only starts with גב is not the back', () => {
+    const items = [
+      fb({ id: 'a', pain: true, painDetail: 'דופק גבוה', createdAt: '2026-10-01T06:00:00Z' }),
+      fb({ id: 'b', pain: true, painDetail: 'עלייה בגבעה, דופק גבוה', createdAt: '2026-10-08T06:00:00Z' }),
+    ];
+    expect(recurringPain(items, now)).toBeNull();
+  });
   it('one card per runner, pain first, then whoever has waited longest', () => {
     const g = groupByRunner([
       fb({ id: '1', athleteId: 'roy', comment: 'עופר המלך!', createdAt: '2026-09-12T06:00:00Z' }),

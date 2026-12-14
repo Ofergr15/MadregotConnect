@@ -7,6 +7,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  */
 
 const caller = vi.fn();
+vi.mock('@/lib/athletes/test-accounts', async (orig) => ({
+  ...(await orig<typeof import('@/lib/athletes/test-accounts')>()),
+  // Not what these tests are about: nobody here is pending or a test account.
+  hiddenFromCaller: async () => false,
+}));
 vi.mock('@/lib/auth/self-or-staff', () => ({ resolveVerifiedCaller: () => caller() }));
 const db = { from: () => ({ select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { birth_date: '1990-10-19' } }) }) }) }) }) };
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db }));

@@ -91,8 +91,8 @@ describe('U21 questionnaire usability', () => {
     expect(queryByText('שם הורה / אפוטרופוס')).toBeNull();
     fireEvent.change(getByLabelText(/תאריך לידה/), { target: { value: '2010-01-01' } });
     await waitFor(() => expect(queryByText('שם הורה / אפוטרופוס')).toBeTruthy());
-    expect(queryByText('פרט/י (מסגרת אחרת)')).toBeNull();
+    expect(queryByText('פירוט (מסגרת אחרת)')).toBeNull();
     fireEvent.click(getByText('אחר'));
-    await waitFor(() => expect(getByLabelText('פרט/י (מסגרת אחרת)')).toBeTruthy());
+    await waitFor(() => expect(getByLabelText('פירוט (מסגרת אחרת)')).toBeTruthy());
   });
 });

@@ -45,7 +45,7 @@ describe('an academy-only trainee lands on their own screen and never sees the c
 describe('the approval push does not promise a plan', () => {
   it('says the plan appears when the coach publishes it', () => {
     const c = academyApprovalCopy('he', { name: 'רוני גור' });
-    expect(c.body).toBe('באפליקציה תוכל/י לראות את התוכנית כשהמאמן יפרסם אותה, לתת משוב על האימונים ולשוחח עם המאמן.');
+    expect(c.body).toBe('באפליקציה אפשר לראות את התוכנית כשהמאמן יפרסם אותה, לתת משוב על האימונים ולשוחח עם המאמן.');
     expect(c.title).toBe('רוני, ההרשמה אושרה! 🎉');
   });
 });

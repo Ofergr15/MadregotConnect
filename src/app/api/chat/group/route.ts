@@ -48,6 +48,6 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ ok: true, channelId, ...parsed.patch });
   } catch (error: any) {
     console.error('chat/group PATCH failed', error);
-    return NextResponse.json({ error: error.message || 'update failed' }, { status: 500 });
+    return NextResponse.json({ error: 'update failed' }, { status: 500 });
   }
 }

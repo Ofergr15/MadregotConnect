@@ -5,6 +5,7 @@
  * Runs a toolRunner turn, then posts the reply into the Stream channel
  * as the aicoach bot user.
  */
+import { gpsWithheld, youthAthleteIds } from '@/lib/youth/world';
 import { NextResponse } from 'next/server';
 import { israelToday } from '@/lib/utils';
 import { z } from 'zod';
@@ -187,6 +188,8 @@ export async function POST(
       return NextResponse.json({ ok: true, deduped: true });
     }
     const messages = buildClaudeMessages(streamMessages, chat.athlete_id);
+    // Y5: a U21 youth's route (GPX, points) never goes to the model or into an attachment. Fails closed.
+    const noGps = gpsWithheld(await youthAthleteIds(supabase as never), { athleteId: chat.athlete_id, isStaff: false }, chat.athlete_id);
     const traceSteps: ToolTraceStep[] = [];
     const relatedRuns = new Map<string, RunSummaryPayload>();
     let traceMessageId: string | null = null;
@@ -350,6 +353,7 @@ export async function POST(
           .eq('id', chat.activity_id)
           .maybeSingle();
         if (!act) return 'No activity found.';
+        if (noGps) return JSON.stringify({ route: null, note: 'No route is shared for this runner.', distance: act.distance, elevation_gain: act.elevation_gain });
         if (act.strava_gpx_url) {
           // From the private bucket (lib/strava/gpx-store); there is no public link any more.
           const gpx = await readGpx(supabase as never, act.strava_gpx_url).catch(() => null);
@@ -565,9 +569,9 @@ export async function POST(
           : null,
         chat_url: `/dashboard/run-chat/${summary.id}`,
         // The gated route, never the bucket (lib/strava/gpx-store).
-        gpx_url: row?.strava_gpx_url ? gpxHref(summary.id) : null,
+        gpx_url: !noGps && row?.strava_gpx_url ? gpxHref(summary.id) : null,
         laps_image_url: lapsImageUrl,
-        route_points: downsampleRoute(row?.gps_points as RoutePoint[] | null, 20),
+        route_points: noGps ? [] : downsampleRoute(row?.gps_points as RoutePoint[] | null, 20),
       });
     }
 
