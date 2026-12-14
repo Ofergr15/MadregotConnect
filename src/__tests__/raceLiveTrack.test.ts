@@ -157,7 +157,7 @@ describe('LiveTrack through the race pipeline', () => {
     expect(tags).toEqual([`race-${EVENT}-r1-start`, `race-${EVENT}-r1-half`, `race-${EVENT}-r1-finish`]);
     // r2 opted out of being SHOWN, not of hearing about teammates.
     expect(sent[2].to.sort()).toEqual(['fan1', 'fan2', 'r2']);
-    expect(sent[2].body).toMatch(/^שם r1 סיים\/ה ב-2:5\d:\d\d 🎉$/);
+    expect(sent[2].body).toMatch(/^שם r1 · סיום ב-2:5\d:\d\d 🎉$/);
     expect(calls.some((c) => c.includes('hidden-one'))).toBe(false);
     // Polite: every 2 minutes, not every tick (3 requests per read: page, sessions, points + user).
     const pointReads = calls.filter((c) => c.includes('track-points')).length;
@@ -202,6 +202,25 @@ describe('LiveTrack through the race pipeline', () => {
     const own = await liveBoard(db, EVENT, 'r1', clock.now);
     expect(JSON.stringify(own)).not.toContain('dana-runs');
     expect(own.runners.find((r) => r.athleteId === 'r1')?.liveTrack?.set).toBe(true);
+  });
+
+  it('Q26-5: a stop is durable: the poller keeps the splits but never writes the position back, and the board hides it', async () => {
+    const db = seed();
+    const clock = { now: T0 + 3600e3 };
+    await raceLiveTick({ db, nowMs: clock.now, fetcher: fakeGarmin(clock) });
+    expect(db.tables.race_positions.find((r: any) => r.athlete_id === 'r1')?.source).toBe('livetrack');
+    // What DELETE /position does: the stop on race_entries, then the row goes.
+    db.tables.race_entries.find((e: any) => e.athlete_id === 'r1').sharing_stopped_at = new Date(clock.now).toISOString();
+    db.tables.race_positions = db.tables.race_positions.filter((r: any) => r.athlete_id !== 'r1');
+    const splitsBefore = db.tables.race_splits.filter((s: any) => s.athlete_id === 'r1').length;
+    clock.now += 1800e3;
+    await raceLiveTick({ db, nowMs: clock.now, fetcher: fakeGarmin(clock) });
+    expect(db.tables.race_positions.find((r: any) => r.athlete_id === 'r1')).toBeUndefined();
+    expect(db.tables.race_splits.filter((s: any) => s.athlete_id === 'r1').length).toBeGreaterThan(splitsBefore);
+    // Even a row that slipped in (an in-flight write) is not shown.
+    db.tables.race_positions.push({ event_id: EVENT, athlete_id: 'r1', lat: 1, lon: 1, distance_m: 1, elapsed_sec: 1, at: 'x' });
+    const fan1 = await liveBoard(db, EVENT, 'fan1');
+    expect(fan1.runners.find((r) => r.athleteId === 'r1')?.position).toBeNull();
   });
 
   it('a passcode link is marked and not retried; everything is deleted 24 h after the window', async () => {

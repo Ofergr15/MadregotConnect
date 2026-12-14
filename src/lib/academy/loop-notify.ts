@@ -56,7 +56,7 @@ export function testConfirmedCopy(locale: NotificationLocale, p: { trainee?: str
   const who = (p.trainee || '').trim() || (locale === 'he' ? 'מתאמן' : 'A trainee');
   const slot = (p.slot || '').trim();
   return locale === 'he'
-    ? { title: `🎯 ${who} אישר/ה מועד לטסט`, body: slot ? `${slot}. לחיצה פותחת את הטסטים.` : 'לחיצה פותחת את הטסטים.' }
+    ? { title: `🎯 מועד לטסט אושר · ${who}`, body: slot ? `${slot}. לחיצה פותחת את הטסטים.` : 'לחיצה פותחת את הטסטים.' }
     : { title: `🎯 ${who} confirmed a test time`, body: slot ? `${slot}. Tap to open the tests.` : 'Tap to open the tests.' };
 }
 
@@ -64,14 +64,14 @@ export function testOtherTimeCopy(locale: NotificationLocale, p: { trainee?: str
   const who = (p.trainee || '').trim() || (locale === 'he' ? 'מתאמן' : 'A trainee');
   const note = (p.note || '').trim().slice(0, 120);
   return locale === 'he'
-    ? { title: `🎯 ${who} ביקש/ה זמן אחר לטסט`, body: note ? `״${note}״ · לחיצה פותחת את הטסטים.` : 'אף אחד מהזמנים לא מסתדר. לחיצה פותחת את הטסטים.' }
+    ? { title: `🎯 בקשה לזמן אחר לטסט · ${who}`, body: note ? `״${note}״ · לחיצה פותחת את הטסטים.` : 'אף אחד מהזמנים לא מסתדר. לחיצה פותחת את הטסטים.' }
     : { title: `🎯 ${who} asked for another test time`, body: note ? `"${note}" · Tap to open the tests.` : 'None of the times work. Tap to open the tests.' };
 }
 
 export function testSubmittedCopy(locale: NotificationLocale, p: { trainee?: string | null }): PushCopy {
   const who = (p.trainee || '').trim() || (locale === 'he' ? 'מתאמן' : 'A trainee');
   return locale === 'he'
-    ? { title: `🎯 ${who} שלח/ה תוצאת טסט`, body: 'מחכה לאישור שלך. לחיצה פותחת את הטסטים.' }
+    ? { title: `🎯 תוצאת טסט חדשה · ${who}`, body: 'מחכה לאישור שלך. לחיצה פותחת את הטסטים.' }
     : { title: `🎯 ${who} sent a test result`, body: 'Waiting for your approval. Tap to open the tests.' };
 }
 
@@ -84,7 +84,7 @@ export function testApprovedCopy(locale: NotificationLocale): PushCopy {
 export function testAnalysisCopy(locale: NotificationLocale, p: { coach?: string | null }): PushCopy {
   const who = first(p.coach);
   return locale === 'he'
-    ? { title: '🎯 ניתוח הטסט שלך מחכה', body: `${who ? `${who} שלח/ה ` : 'נשלח '}את הניתוח לשיחה שלכם. לחיצה פותחת אותה.` }
+    ? { title: '🎯 ניתוח הטסט שלך מחכה', body: `${who ? `הניתוח מ־${who} נשלח` : 'הניתוח נשלח'} לשיחה שלכם. לחיצה פותחת אותה.` }
     : { title: '🎯 Your test analysis is in', body: `${who ? `${who} sent it ` : 'It was sent '}to your conversation. Tap to open it.` };
 }
 

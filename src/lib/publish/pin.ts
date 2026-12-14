@@ -3,7 +3,6 @@
 // until it is pasted the routes answer MIGRATION_161 and the feed simply has no pins.
 
 export type PinChoice = 'evening' | 'day' | '3d' | 'week' | 'date' | 'close';
-export const PIN_CHOICES: PinChoice[] = ['evening', 'day', '3d', 'week', 'date'];
 export const PIN_LABEL: Record<PinChoice, string> = {
   evening: 'עד הערב', day: 'יום', '3d': '3 ימים', week: 'שבוע', date: 'עד תאריך…', close: 'עד שנסגר',
 };
@@ -79,4 +78,19 @@ export function untilLabel(iso: string, now: Date = new Date()): string {
   const wd = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'][new Date(`${day(d)}T12:00:00Z`).getUTCDay()];
   const [, m, dd] = day(d).split('-');
   return `עד ${wd} ${Number(dd)}.${m}`;
+}
+
+/** The longest a pin may be set for after publishing (PATCH /api/feed/items/[id]/pin). */
+export const MAX_PIN_DAYS = 30;
+
+/**
+ * When a pin set after publishing ends. A future `until` is kept, capped at
+ * MAX_PIN_DAYS; none, or one already past, is the publish screen's own default
+ * choice — 'day', 24h from now (dashboard/content/publish pinChoice).
+ */
+export function resolvePinUntil(until: string | undefined, now: Date): string {
+  const max = now.getTime() + MAX_PIN_DAYS * 86400000;
+  const at = until ? Date.parse(until) : NaN;
+  if (Number.isFinite(at) && at > now.getTime()) return new Date(Math.min(at, max)).toISOString();
+  return pinUntil('day', now) as string;
 }

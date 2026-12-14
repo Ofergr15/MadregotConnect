@@ -52,11 +52,11 @@ describe('what the trainee reads', () => {
 describe('what the manager reads when the form comes back', () => {
   it('says "existing trainee, not new" — push and mail', () => {
     expect(academyApplicantCopy('he', { name: 'יוסי לוי', existingTrainee: true })).toEqual({
-      title: '📋 יוסי לוי מילא/ה את הטופס', body: 'מתאמן/ת קיים/ת — לא מועמד/ת חדש/ה. לחיצה לאישור.',
+      title: '📋 יוסי לוי · הטופס מולא', body: 'כבר באקדמיה — לא הרשמה חדשה. לחיצה לאישור.',
     });
-    expect(newApplicantSubject({ name: 'יוסי לוי', existingTrainee: true })).toBe('📋 יוסי לוי מילא/ה את הטופס · מתאמן/ת קיים/ת');
+    expect(newApplicantSubject({ name: 'יוסי לוי', existingTrainee: true })).toBe('📋 יוסי לוי · הטופס מולא · כבר באקדמיה');
     const html = renderAcademyNewApplicant({ name: 'יוסי לוי', email: 'y@x.co', existingTrainee: true, href: 'https://x' });
-    expect(html).toContain('לא מועמד/ת חדש/ה');
+    expect(html).toContain('לא הרשמה חדשה');
     expect(html).toContain('לאישור של');
   });
   it('a new applicant reads as before', () => {
@@ -67,16 +67,16 @@ describe('what the manager reads when the form comes back', () => {
 describe('the coach', () => {
   it('4 · at the approval of somebody not in the app yet: a heads-up', () => {
     expect(academyTraineeComingCopy('he', { name: 'יוסי לוי' })).toEqual({
-      title: '🎓 יוסי לוי מצטרף/ת אליך', body: 'ייכנס/תיכנס לאפליקציה בקרוב. אפשר כבר להשלים את טופס ההתאמה: סוג ליווי, דבוקה ומטרה.',
+      title: '🎓 מתאמן חדש אצלך: יוסי לוי', body: 'הכניסה לאפליקציה בקרוב. אפשר כבר להשלים את טופס ההתאמה: סוג ליווי, דבוקה ומטרה.',
     });
   });
   it('6 · when they signed in from the app: build the first plan', () => {
     const c = academyTraineeJoinedCopy('he', { name: 'יוסי לוי' });
-    expect(c.title).toBe('✅ יוסי לוי התחבר/ה');
+    expect(c.title).toBe('✅ יוסי לוי באפליקציה');
     expect(c.body).toContain('התוכנית הראשונה');
   });
   it('a trainee who is already in the app (moved from the club): the plan can start now', () => {
-    expect(academyTraineesAssignedCopy('he', { names: ['דנה'] }).body).toContain('לבנות לו/ה תוכנית');
+    expect(academyTraineesAssignedCopy('he', { names: ['דנה'] }).body).toContain('לבנות תוכנית');
   });
 });
 

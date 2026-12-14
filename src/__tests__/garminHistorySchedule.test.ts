@@ -59,6 +59,7 @@ function fakeSupabase() {
         const chain: Record<string, unknown> = {
           select: () => chain,
           not: () => chain,
+          neq: () => chain,
           then: (...args: Parameters<typeof result.then>) => result.then(...args),
         };
         return chain;

@@ -149,7 +149,10 @@ export function computeWeekStreak(weekKeys: Set<string>, now: Date = new Date())
   // 00:00 and 03:00 Israel, and on a Monday that's a whole week off.
   let cursor = israelDateAnchor(now);
   const thisWeekKey = getActivityWeekStart(cursor);
-  if (!weekKeys.has(thisWeekKey)) cursor = new Date(now.getTime() - 7 * 86400_000);
+  // Step back from the ANCHOR, not from `now`: between 00:00 and 03:00 Israel on a
+  // Monday the raw instant is still Sunday in UTC, so `now − 7 d` fell in the week
+  // BEFORE last and the streak skipped last week (two runs in a row read as 1).
+  if (!weekKeys.has(thisWeekKey)) cursor = new Date(cursor.getTime() - 7 * 86400_000);
   for (let i = 0; i < 260; i++) { // cap ~5 years
     const key = getActivityWeekStart(cursor);
     if (weekKeys.has(key)) { streak++; cursor = new Date(cursor.getTime() - 7 * 86400_000); }
@@ -322,6 +325,16 @@ export function formatActivityDate(startTime: string, locale: string = 'en-US'):
   return parseActivityInstant(startTime).toLocaleDateString(locale, {
     weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC',
   });
+}
+
+/**
+ * An activity's date in any `toLocaleDateString` shape — the caller's options, with
+ * the timezone pinned to UTC because the athlete's wall clock IS the stored UTC
+ * parts (CLAUDE.md). Without the pin an Israel browser reads a 22:30 run three
+ * hours later, on the NEXT day.
+ */
+export function formatActivityDateWith(startTime: string, locale: string, options: Intl.DateTimeFormatOptions): string {
+  return parseActivityInstant(startTime).toLocaleDateString(locale, { ...options, timeZone: 'UTC' });
 }
 
 /** Athlete-local hour (0-23) of an activity, for morning/evening labels etc. */

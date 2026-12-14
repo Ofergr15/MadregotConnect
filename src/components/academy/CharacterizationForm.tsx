@@ -402,7 +402,7 @@ export function CharacterizationForm({
 
       <div className="mt-4 flex items-center justify-between gap-3">
         <span className="text-xs text-ink-400" dir="auto">
-          {status === 'saving' ? 'שומר…' : status === 'failed' ? 'השמירה נכשלה — נסה שוב' : 'נשמר אוטומטית'}
+          {status === 'saving' ? 'שומר…' : status === 'failed' ? 'השמירה נכשלה — נסו שוב' : 'נשמר אוטומטית'}
         </span>
         {completed ? (
           <span className="text-xs font-bold text-accent-700" dir="auto">שיחת האפיון נרשמה</span>

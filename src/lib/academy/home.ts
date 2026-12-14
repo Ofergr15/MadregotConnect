@@ -411,7 +411,7 @@ export function buildWaiting(input: WaitingInput): WaitingItem[] {
   const quiet = tr.filter((t) => { const h = hoursSince(t.lastSeenAt, now); return h !== null && h >= QUIET_DAYS * 24; });
   group('quiet', quiet,
     // Short enough for 390px next to the age chip, which already says how long.
-    (n) => `${n} · לא נכנס/ה`, (c) => `${c} לא נכנסו לאפליקציה`, `לאפליקציה, יותר מ־${QUIET_DAYS} ימים`, 'לפתוח',
+    (n) => `${n} · בלי כניסה`, (c) => `${c} לא נכנסו לאפליקציה`, `לאפליקציה, יותר מ־${QUIET_DAYS} ימים`, 'לפתוח',
     (t) => hoursSince(t.lastSeenAt, now));
   group('no_test', tr.filter((t) => t.hasTest === false),
     (n) => `${n} · אין טסט`, (c) => `${c} מתאמנים בלי טסט`, 'אחרי טסט הקצבים יהיו אישיים', 'לפתוח');

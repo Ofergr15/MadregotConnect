@@ -1,0 +1,68 @@
+import { randomBytes } from 'crypto';
+import type { createServerClient } from '@/lib/supabase/server';
+import { APP_URL } from '@/lib/constants';
+import { ONBOARDING_V2_FOR_ALL, joinLinkV2 } from '@/lib/install/flag';
+import { notifyRegistrationApproved } from '@/lib/email';
+import { groupDisplayName } from '@/lib/utils';
+
+// The join-link resend (the approval mail again, for a request that is ALREADY approved), moved out of
+// POST /api/admin/registrations/resend so POST /api/admin/joiners/remind sends the very same mail.
+// The why is in that route's header.
+
+export type ResendResult =
+  | { found: false; approved?: undefined }
+  | { found: true; approved: false }
+  | { found: true; approved: true; emailed: boolean; emailReason?: string; joinUrl: string };
+
+export async function resendJoinLink(
+  supabase: ReturnType<typeof createServerClient>,
+  id: string,
+  superUser: boolean,
+): Promise<ResendResult> {
+  const { data: reqRow, error: findError } = await supabase
+    .from('signup_requests')
+    .select('id, email, status, group_id, invite_token, athlete_id')
+    .eq('id', id)
+    .maybeSingle();
+  if (findError) throw findError;
+  if (!reqRow) return { found: false };
+  if (reqRow.status !== 'approved') return { found: true, approved: false };
+
+  // A row approved before the token was stamped on the request has none, and a
+  // link cannot be conjured from nothing — so mint one and put it on BOTH rows.
+  // The athlete row is what /join/{token} actually looks the token up on; a token
+  // that only exists on the request would 404 on the join page.
+  let token = reqRow.invite_token as string | null;
+  if (!token) {
+    token = randomBytes(16).toString('hex');
+    const target = reqRow.athlete_id
+      ? supabase.from('athletes').update({ invite_token: token }).eq('id', reqRow.athlete_id)
+      : supabase.from('athletes').update({ invite_token: token }).eq('email', reqRow.email);
+    const { error: stampError } = await target;
+    if (stampError) throw stampError;
+    await supabase.from('signup_requests').update({ invite_token: token }).eq('id', id);
+  }
+
+  let groupName: string | null = null;
+  if (reqRow.group_id) {
+    const { data: group } = await supabase.from('groups').select('name').eq('id', reqRow.group_id).maybeSingle();
+    groupName = group?.name ? groupDisplayName(group.name) : null;
+  }
+
+  const v2 = ONBOARDING_V2_FOR_ALL || superUser;
+  const mail = await notifyRegistrationApproved({
+    email: reqRow.email,
+    token,
+    groupName,
+    athleteId: reqRow.athlete_id,
+    signupRequestId: id,
+    v2,
+  });
+  return {
+    found: true,
+    approved: true,
+    emailed: mail.ok,
+    emailReason: mail.ok ? undefined : mail.code === 'email-not-configured' ? mail.code : mail.reason,
+    joinUrl: joinLinkV2(APP_URL, token, v2),
+  };
+}

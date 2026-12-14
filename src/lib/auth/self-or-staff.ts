@@ -65,6 +65,12 @@ export interface VerifiedCaller {
    */
   isCoreRunner: boolean;
   /**
+   * The caller's own group (`athletes.group_id`), straight off the session like
+   * `role` — so a route that needs "my pack" does not read the athlete row again.
+   * Optional so hand-built callers in tests stay valid; null/absent = no group.
+   */
+  groupId?: string | null;
+  /**
    * Set while an admin views the app as this caller (lib/auth/view-as.ts). A GET
    * that writes as a side effect — a read mark, a cache fill, a token refresh —
    * checks it and skips the write.
@@ -127,7 +133,7 @@ export async function resolveVerifiedCaller(
   if (blockedByMaintenance) {
     return {
       denied: NextResponse.json(
-        { error: 'maintenance', message: 'האפליקציה בעבודות תחזוקה — ננסה שוב בקרוב.' },
+        { error: 'maintenance', code: 'maintenance', message: 'האפליקציה בעבודות תחזוקה — ננסה שוב בקרוב.' },
         { status: 503 },
       ),
       caller: { email: '', isSuperUser: false, canApprove: false, isStaff: false, athleteId: null, role: '', isCoreRunner: false },
@@ -148,6 +154,7 @@ export async function resolveVerifiedCaller(
       role: auth.user.role,
       roles: auth.user.roles ?? [auth.user.role],
       isCoreRunner: auth.user.isCoreRunner,
+      groupId: auth.user.groupId ?? null,
       ...(auth.user.viewingAsBy ? { viewingAsBy: auth.user.viewingAsBy } : {}),
     },
   };
@@ -191,7 +198,7 @@ export async function requireStaffCaller(
   const { denied, caller } = await resolveVerifiedCaller(request);
   if (denied) return { denied, caller };
   if (!caller.isSuperUser && !caller.isStaff) {
-    return { denied: NextResponse.json({ error: 'Staff access required' }, { status: 403 }), caller };
+    return { denied: NextResponse.json({ error: 'Staff access required', code: 'staff_required' }, { status: 403 }), caller };
   }
   return { denied: null, caller };
 }
@@ -212,7 +219,7 @@ export async function requireCallerForAthlete(
   if (!targetAthleteId) {
     if (!caller.isSuperUser && !caller.isStaff) {
       return {
-        denied: NextResponse.json({ error: 'Staff access required' }, { status: 403 }),
+        denied: NextResponse.json({ error: 'Staff access required', code: 'staff_required' }, { status: 403 }),
         caller,
       };
     }
@@ -220,7 +227,7 @@ export async function requireCallerForAthlete(
   }
 
   if (!mayActFor(caller, targetAthleteId)) {
-    return { denied: NextResponse.json({ error: 'forbidden' }, { status: 403 }), caller };
+    return { denied: NextResponse.json({ error: 'forbidden', code: 'forbidden' }, { status: 403 }), caller };
   }
   return { denied: null, caller };
 }
@@ -249,7 +256,7 @@ export async function requirePackLeader(
   if (denied) return { denied, caller, asLeader: false };
   if (caller.isSuperUser || caller.isStaff) return { denied: null, caller, asLeader: false };
   if (!caller.athleteId || !packId) {
-    return { denied: NextResponse.json({ error: 'forbidden' }, { status: 403 }), caller, asLeader: false };
+    return { denied: NextResponse.json({ error: 'forbidden', code: 'forbidden' }, { status: 403 }), caller, asLeader: false };
   }
   const { data, error } = await createServerClient()
     .from('pack_leaders')
@@ -258,7 +265,7 @@ export async function requirePackLeader(
     .eq('athlete_id', caller.athleteId)
     .maybeSingle();
   if (error || !data) {
-    return { denied: NextResponse.json({ error: 'forbidden' }, { status: 403 }), caller, asLeader: false };
+    return { denied: NextResponse.json({ error: 'forbidden', code: 'forbidden' }, { status: 403 }), caller, asLeader: false };
   }
   return { denied: null, caller, asLeader: true };
 }

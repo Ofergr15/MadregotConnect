@@ -1,8 +1,11 @@
 import { createServerClient } from '@/lib/supabase/server';
+import { audienceGroupOf } from './audience';
 import { notifyAthlete } from '@/lib/push';
 import { feedInteractionCopy, kudosCopy, mentionCopy } from '@/lib/notifications/copy';
-import { uniqueMentionedAthleteIds } from '@/lib/feed/mentions';
+import { uniqueMentionedAthleteIds, mentionPreview } from '@/lib/feed/mentions';
+import { recipientsWhoBlocked } from '@/lib/moderation/blocks';
 import { isTestAccount } from '@/lib/athletes/test-accounts';
+import { sameWorldRecipients } from '@/lib/youth/world';
 
 export interface FeedInteractionInput {
   authorAthleteId: string | null;
@@ -85,6 +88,8 @@ export async function notifyFeedInteraction(opts: {
   if (!shouldNotifyFeedInteraction(opts)) return;
   // A test account's likes/comments never reach a real member (migration 201).
   if (await isTestAccount(createServerClient(), actorAthleteId)) return;
+  // U21 youth closed world (migration 414): no like/comment notice across worlds (staff excepted).
+  if (authorAthleteId && (await sameWorldRecipients(createServerClient(), actorAthleteId, [authorAthleteId])).length === 0) return;
 
   const { isKudos, historyKind } = likeAnnouncement(itemType);
   const asKudos = kind === 'like' && isKudos;
@@ -114,6 +119,14 @@ export async function notifyFeedInteraction(opts: {
   });
 }
 
+/**
+ * The item's author is tagged in a comment on their own item: they get the mention
+ * push only, not "X commented" next to "X tagged you" for the same words.
+ */
+export function authorAlsoTagged(body: string, actorAthleteId: string, authorAthleteId: string | null): boolean {
+  return !!authorAthleteId && uniqueMentionedAthleteIds(body, actorAthleteId).includes(authorAthleteId);
+}
+
 export interface MentionNotificationInput {
   body: string;
   actorAthleteId: string;
@@ -135,9 +148,8 @@ export function buildMentionNotification(
   const mentionedIds = uniqueMentionedAthleteIds(body, actorAthleteId);
   if (mentionedIds.length === 0) return null;
 
-  const preview = body.length > 80 ? `${body.slice(0, 80)}…` : body;
-
-  return { mentionedIds, body: preview };
+  // Tokens rendered as @Name — the raw `@[Name](uuid)` used to reach the lock screen.
+  return { mentionedIds, body: mentionPreview(body, 80) };
 }
 
 /**
@@ -158,7 +170,10 @@ export async function notifyMentions(opts: {
   const { feedItemId, actorAthleteId, actorName, kind } = opts;
   const notification = buildMentionNotification(opts);
   if (!notification) return;
-  const { mentionedIds, body: preview } = notification;
+  const { body: preview } = notification;
+  // Someone who blocked the actor isn't told the actor tagged them (fails open).
+  const blockers = await recipientsWhoBlocked(createServerClient(), actorAthleteId, notification.mentionedIds);
+  const mentionedIds = notification.mentionedIds.filter((id) => !blockers.has(id));
 
   await Promise.all(
     mentionedIds.map((athleteId) =>
@@ -179,7 +194,7 @@ export async function notifyMentions(opts: {
 
 export async function loadFeedItemMeta(
   feedItemId: string,
-): Promise<{ authorAthleteId: string | null; type: string | null } | null> {
+): Promise<{ authorAthleteId: string | null; type: string | null; audienceGroupId?: string | null } | null> {
   const supabase = createServerClient();
   const { data } = await supabase
     .from('feed_items')
@@ -194,5 +209,7 @@ export async function loadFeedItemMeta(
   return {
     authorAthleteId: data.author_athlete_id ?? (typeof honoree === 'string' ? honoree : null),
     type: (data.type as string) ?? null,
+    // T121: the pack a pack-only post is for (lib/feed/audience.ts) — the like/comment routes check it.
+    audienceGroupId: audienceGroupOf(data.payload),
   };
 }

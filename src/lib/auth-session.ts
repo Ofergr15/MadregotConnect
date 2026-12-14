@@ -8,6 +8,7 @@ import { pickAthleteRow, stravaIdFromAuthEmail } from '@/lib/auth/athlete-identi
 import { hasRole, heldRoles, holdsStaffRole } from '@/lib/auth/roles';
 import { membershipFor, type Membership } from '@/lib/auth/membership';
 import { blockedFromApp, pathnameOf, requiresApproval } from '@/lib/auth/approval-gate';
+import { errorCodeForStatus, type ErrorCode } from '@/lib/api-error';
 import { looksLikeAthleteId, VIEW_AS_HEADER, viewAsApplies } from '@/lib/auth/view-as';
 import {
   entryExpiry,
@@ -275,6 +276,10 @@ async function requireSessionUntimed(request: Request): Promise<AuthResult> {
 function athleteSessionUser(athlete: AthleteRow, email: string, approvalKnown: boolean): SessionUser {
   const role = athlete.role || 'runner';
   const roles = heldRoles(role, athlete.extra_roles);
+  const isStaffHere = STAFF_ROLES.includes(role) || holdsStaffRole(roles);
+  const isSuperHere = athlete.is_super_user === true || isSuperUser(email) || isSuperUser(athlete.email);
+  // Staff and super users are never pending-blocked (owner rule, 2026-12-02).
+  const staffOrSuper = isStaffHere || isSuperHere;
   return {
     email,
     athleteEmail: athlete.email && athlete.email !== email ? athlete.email : null,
@@ -288,7 +293,7 @@ function athleteSessionUser(athlete: AthleteRow, email: string, approvalKnown: b
     // here so the SERVER can act on it too — see lib/auth/approval-gate.ts.
     // 'active' when the column could not be read: a database with no `approved`
     // has no approval to enforce, and guessing "unapproved" locks out the club.
-    membership: approvalKnown ? membershipFor(athlete) : 'active',
+    membership: approvalKnown ? membershipFor(athlete, staffOrSuper) : 'active',
     // Any held role, not just the primary one: an academy manager's primary
     // role is still `runner` (the enum has no manager value).
     isStaff: STAFF_ROLES.includes(role) || holdsStaffRole(roles),
@@ -498,8 +503,27 @@ export async function requireAthlete(
 }
 
 /** Standard error response for a failed auth check. */
+/** The stable `code` (lib/api-error.ts) for each `error` the session gates produce. */
+const AUTH_ERROR_CODES: Record<string, ErrorCode> = {
+  'Missing bearer token': 'unauthenticated',
+  'Invalid or expired session': 'session_invalid',
+  'Session has no email': 'session_invalid',
+  'Could not verify session, try again': 'auth_unavailable',
+  'Bad view-as id': 'bad_request',
+  view_as_read_only: 'view_as_read_only',
+  'Viewed athlete not found': 'not_found',
+  pending: 'pending',
+  pending_approval: 'pending',
+  inactive: 'inactive',
+  'Staff access required': 'staff_required',
+};
+
+export function authErrorCode(result: { status: number; error: string }): ErrorCode {
+  return AUTH_ERROR_CODES[result.error] ?? errorCodeForStatus(result.status);
+}
+
 export function authError(result: { status: number; error: string }): Response {
-  return new Response(JSON.stringify({ error: result.error }), {
+  return new Response(JSON.stringify({ error: result.error, code: authErrorCode(result) }), {
     status: result.status,
     headers: { 'Content-Type': 'application/json' },
   });

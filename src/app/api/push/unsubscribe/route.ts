@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { readJsonObject } from '@/lib/api/parse-body';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 
@@ -16,8 +17,9 @@ export const dynamic = 'force-dynamic';
 // silence. Now the caller must own the row, unless they're staff.
 export async function POST(request: Request) {
   try {
-    const { endpoint } = await request.json();
-    if (!endpoint) {
+    // Not JSON, `null` or a non-string endpoint used to throw and come back as a 500.
+    const { endpoint } = await readJsonObject(request);
+    if (!endpoint || typeof endpoint !== 'string') {
       return NextResponse.json({ error: 'endpoint required' }, { status: 400 });
     }
 

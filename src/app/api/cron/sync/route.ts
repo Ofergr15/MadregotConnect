@@ -1,3 +1,4 @@
+import { monitorCron } from '@/lib/sentry/cron';
 import { NextResponse } from 'next/server';
 import { runSyncRequest as garminSync } from '../../garmin/sync-activities/route';
 import { runStravaSyncRequest as stravaSync } from '../../strava/sync-activities/route';
@@ -10,6 +11,7 @@ import { refreshStaleStravaAvatars } from '@/lib/strava/avatar-refresh';
 import { createServerClient } from '@/lib/supabase/server';
 import { israelNow } from '@/lib/utils';
 import { cronPaused } from '@/lib/cron-pause';
+import { withCronLock } from '@/lib/cron/lock';
 
 // Give the sync enough time to walk every athlete (Pro plan allows up to 300s).
 export const maxDuration = 300;
@@ -21,6 +23,13 @@ const AFTER_GARMIN_RESERVE_MS = 45_000;
 /** A bonus (history-repair) pass starts only with at least this much left. */
 export const BONUS_MIN_MS = 40_000;
 export const dynamic = 'force-dynamic';
+
+/**
+ * Lease on the overlap lock (lib/cron/lock). Longer than maxDuration (300 s), so a
+ * live tick never outlives it; short enough that a tick the platform killed frees
+ * it by the next-but-one tick.
+ */
+export const SYNC_LOCK_TTL_SECONDS = 330;
 
 // Runs every 5 minutes, but only during Israeli waking hours — nobody uploads a
 // run at 03:00, and each pass costs a Garmin round trip per athlete.
@@ -84,6 +93,9 @@ export function isWithinSyncWindow(hour: number): boolean {
  * Per-athlete, not the broadcast path, because the broadcast path syncs every
  * `data_source='strava'` athlete in one call and there is no way to ration it.
  */
+/** What one pass of the tick reports: its result, the error it threw, or null (skipped / nothing to do). */
+type Pass<F extends (...args: never[]) => Promise<unknown>> = Awaited<ReturnType<F>> | { error: string; synced?: undefined } | null;
+
 async function pollStravaOnlyAthletes() {
   const supabase = createServerClient();
   const { data, error } = await supabase
@@ -141,6 +153,14 @@ async function runSync(request: Request) {
     return NextResponse.json({ ok: true, skipped: `${hour}:00 Israel is outside ${FIRST_HOUR}:00-${LAST_HOUR}:00` });
   }
 
+  // No two syncs at once: a tick that ran long (or a manual forced sync) would
+  // otherwise race the next one over the same athletes' tokens and Strava quota.
+  const outcome = await withCronLock('sync', SYNC_LOCK_TTL_SECONDS, syncPasses);
+  if (!outcome.ran) return NextResponse.json({ ok: true, skipped: 'another sync is still running' });
+  return outcome.value;
+}
+
+async function syncPasses() {
   const budgetBody = (budgetMs: number) =>
     new Request('http://internal/cron', {
       method: 'POST',
@@ -172,14 +192,15 @@ async function runSync(request: Request) {
   const deadline = Date.now() + TICK_DEADLINE_MS;
   const left = () => deadline - Date.now();
 
-  let stravaPoll: any = null;
+  let stravaPoll: Pass<typeof pollStravaOnlyAthletes> = null;
   try {
     stravaPoll = await pollStravaOnlyAthletes();
   } catch (e: any) {
     stravaPoll = { error: String(e?.message || e) };
   }
 
-  let garmin: any;
+  // The sync answers with its JSON body; only `synced` is read here, the rest is logged.
+  let garmin: { synced?: number; error?: string; [key: string]: unknown };
   try {
     garmin = await garminSync(budgetBody(Math.max(30_000, left() - AFTER_GARMIN_RESERVE_MS))).then((r) => r.json());
   } catch (e: any) {
@@ -191,7 +212,7 @@ async function runSync(request: Request) {
   // Straight after the sync it summarises: cheap, and what the leaderboard reads.
   // It used to come last, behind three backlog passes, so a tick that ran out of
   // time lost it first.
-  let snapshot: any = null;
+  let snapshot: Pass<typeof snapshotWeeklyKm> = null;
   try {
     snapshot = await snapshotWeeklyKm(1);
   } catch (e: any) {
@@ -202,7 +223,7 @@ async function runSync(request: Request) {
   // changed on Strava). Here, ahead of the history passes: last in line it never ran —
   // they spend the tick and the bonus budget was always gone. A few HEADs, once a day.
   // See lib/strava/avatar-refresh.
-  let stravaAvatars: any = null;
+  let stravaAvatars: Pass<typeof refreshStaleStravaAvatars> = null;
   try {
     stravaAvatars = await refreshStaleStravaAvatars(createServerClient());
   } catch (e: any) {
@@ -217,7 +238,7 @@ async function runSync(request: Request) {
   // Never let the Strava repair break the Garmin sync — it is a bonus pass over
   // history, and a Strava outage or a revoked token must not cost the club its
   // scheduled Garmin sync.
-  let stravaRoutes: any = null;
+  let stravaRoutes: Pass<typeof backfillStravaRoutes> = null;
   if (left() < BONUS_MIN_MS) bonusSkipped.push('stravaRoutes');
   else try {
     const result = await backfillStravaRoutes(createServerClient());
@@ -233,7 +254,7 @@ async function runSync(request: Request) {
   // the whole backlog — ~170 rows drained over about five hours of the window,
   // then silent. Isolated for the same reason: a bonus pass over history must not
   // cost the club its Garmin sync.
-  let stravaLaps: any = null;
+  let stravaLaps: Pass<typeof backfillStravaLaps> = null;
   if (left() < BONUS_MIN_MS) bonusSkipped.push('stravaLaps');
   else try {
     const result = await backfillStravaLaps(createServerClient());
@@ -255,7 +276,7 @@ async function runSync(request: Request) {
   // Last of the bonus passes, and isolated like them: it shares the club's single
   // Garmin credential with the sync above, and repairing months-old history must
   // never cost today's run its sync.
-  let garminHistory: any = null;
+  let garminHistory: Pass<typeof runScheduledHistoryBackfill> = null;
   if (left() < BONUS_MIN_MS) bonusSkipped.push('garminHistory');
   else try {
     garminHistory = await runScheduledHistoryBackfill(createServerClient());
@@ -269,10 +290,6 @@ async function runSync(request: Request) {
   return NextResponse.json({ ok: true, totalSynced, garmin, stravaPoll, stravaRoutes, stravaLaps, garminHistory, stravaAvatars, snapshot, skipped });
 }
 
-export async function GET(request: Request) {
-  return runSync(request);
-}
+export const GET = monitorCron('/api/cron/sync', runSync);
 
-export async function POST(request: Request) {
-  return runSync(request);
-}
+export const POST = monitorCron('/api/cron/sync', runSync);

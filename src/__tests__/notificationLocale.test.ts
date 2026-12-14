@@ -88,7 +88,7 @@ describe('teammate-activity copy in both languages', () => {
     expect(teammateActivityCopy('he', { ...params, gender: 'female' }).pushBody).toContain('סיימה');
     expect(teammateActivityCopy('he', { ...params, gender: 'male' }).pushBody).toContain('סיים ');
     // gender is optional (migration 057) and null on most rows — the common path.
-    expect(teammateActivityCopy('he', { ...params, gender: null }).pushBody).toContain('סיים/ה');
+    expect(teammateActivityCopy('he', { ...params, gender: null }).pushBody).toBe('ריצה חדשה של Itai Spiegel • 20.1 ק"מ');
     expect(teammateActivityCopy('en', { ...params, gender: null }).pushBody).toBe(
       'Itai Spiegel completed a run • 20.1 km',
     );
@@ -101,7 +101,7 @@ describe('teammate-activity copy in both languages', () => {
       expect(teammateActivityCopy('en', { ...params, name }).pushBody).toBe(
         'A teammate completed a run • 20.1 km',
       );
-      expect(teammateActivityCopy('he', { ...params, name }).pushBody).toContain('חבר/ה לקבוצה');
+      expect(teammateActivityCopy('he', { ...params, name }).pushBody).toContain('מישהו מהקבוצה');
     }
   });
 });

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { expectIosContract } from './helpers/ios-contract';
 import { matchesScope, paceAtHrOf } from '@/lib/run-analysis/similar';
 
 /**
@@ -88,6 +89,12 @@ describe('gate', () => {
   it('a teammate gets 403', async () => { asTeammate(); expect((await similar()).status).toBe(403); });
   it('self is ok', async () => { asOwner(); expect((await ok()).masked).toBe(false); });
   it('staff is ok', async () => { asStaff(); expect((await ok()).kind).toBe('quality'); });
+  it('answers the iOS contract, masked and not', async () => {
+    asOwner();
+    for (const scope of ['same', 'type', 'all']) expectIosContract('activities.similar', await ok(scope));
+    h.feed = { data: [{ payload: { hiddenFields: ['pace'] } }], error: null };
+    expectIosContract('activities.similar', await ok());
+  });
   it('rejects a bad scope', async () => {
     asOwner();
     const { GET } = await import('@/app/api/activities/similar/route');

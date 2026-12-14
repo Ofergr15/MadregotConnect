@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
+import { isCalendarDate } from '@/lib/academy/test-input';
 import { logWeek, tellWeekAdmins } from '@/lib/week-setup/server';
 import { SECTIONS, type Section } from '@/lib/week-setup/model';
 
@@ -14,7 +15,7 @@ export async function POST(request: Request) {
   const { denied, caller } = await requireStaffCaller(request);
   if (denied) return denied;
   const body = await request.json().catch(() => null);
-  const week = typeof body?.week === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.week) ? body.week : null;
+  const week = typeof body?.week === 'string' && isCalendarDate(body.week) ? body.week : null;
   const sections = (Array.isArray(body?.sections) ? body.sections : []).filter((s: unknown): s is Section => SECTIONS.includes(s as Section));
   if (!week || sections.length === 0) return NextResponse.json({ error: 'week and sections are required' }, { status: 400 });
   const supabase = createServerClient();

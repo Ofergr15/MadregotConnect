@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { HONEYPOT_FIELD } from '@/lib/academy/intake';
 import {
-  DATE_HINT, DRAFT_NOTE, U21_FIELDS, U21_TRACKS, ageOn, fieldVisible, validateU21Intake,
+  DATE_HINT, GUARDIAN_APPROVAL_TEXT, U21_FIELDS, U21_TRACKS, ageOn, fieldVisible, validateU21Intake,
   type U21Answers, type U21Field, type U21Track,
 } from '@/lib/u21/intake';
 import { parseU21TrackParam } from '@/lib/u21/entry';
@@ -119,7 +119,7 @@ export default function U21Page() {
         <h1 className="mb-2 text-3xl font-bold">מדרגות · מאמן אישי U21</h1>
         <p className="mb-6 text-gray-600">
           תוכנית שבועית לריצה, כוח ומוביליטי לגילאי 16–21 — מכינות, שנת שירות ותיכון.
-          כל תוכנית עוברת את המאמן רועי לפני שהיא נשלחת, וכל מצטרף/ת הופך/ת לחלק מקהילת מדרגות.
+          כל תוכנית עוברת את המאמן רועי לפני שהיא נשלחת, והמצטרפים הופכים לחלק מקהילת מדרגות.
         </p>
         <div className="space-y-4">
           {U21_TRACKS.map(t => (
@@ -216,9 +216,6 @@ export default function U21Page() {
           return (
             <section key={s.title} className="rounded-2xl bg-white p-5 shadow-sm">
               <h2 className="mb-1 text-lg font-semibold">{s.title}</h2>
-              {(s.title === 'בריאות ובטיחות' || visible.some(f => f.type === 'checkbox')) && (
-                <p className="mb-3 inline-block rounded bg-amber-100 px-2 py-0.5 text-xs text-amber-800">{DRAFT_NOTE}</p>
-              )}
               <div className="mb-3" />
               <div className="space-y-4">
                 {visible.map(f => <FieldInput key={f.key} f={f} value={answers[f.key]} error={errors[f.key]} onChange={v => set(f.key, v)} />)}
@@ -228,7 +225,7 @@ export default function U21Page() {
         })}
       </div>
       <p className="mt-4 text-xs text-gray-500">
-        השאלון אינו מהווה אבחון רפואי. במקרה של ספק בנוגע למצב בריאותי יש להתייעץ עם רופא/ה.
+        השאלון אינו מהווה אבחון רפואי. במקרה של ספק בנוגע למצב בריאותי יש להתייעץ עם רופא או רופאה.
       </p>
       {serverError && <p className="mt-3 text-sm text-red-700">{serverError}</p>}
       <button
@@ -315,6 +312,8 @@ function FieldInput({ f, value, error, onChange }: {
             <input id={id} type="checkbox" className="mt-1" checked={value === true} onChange={e => onChange(e.target.checked)} {...aria} />
             <span>{f.label}{star}</span>
           </label>
+          {/* F5: the "I approve" sentence. Placeholder wording, pending the lawyer (lib/u21/intake.ts). */}
+          {f.key === 'guardianConsent' && <p className="text-xs text-ink-400 mt-1 ms-6">{GUARDIAN_APPROVAL_TEXT}</p>}
           {errorText}
         </div>
       );
