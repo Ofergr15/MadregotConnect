@@ -85,7 +85,7 @@ Order is cheapest-and-safest first. Each step is its own small PR; none needs a 
 
 Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests excluded), plus a read-only `git grep` of `native-ios @ 8bc60bf5 (2026-11-18)`.
 
-**303 enablement keys**: 51 server-gated, 7 read only by web UI, 1 read only on the native branch, **244 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
+**306 enablement keys**: 54 server-gated, 7 read only by web UI, 1 read only on the native branch, **244 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
 
 | key | label | default | public | server gate | web UI | other mentions | iOS (native-ios) | status |
 |---|---|---|---|---|---|---|---|---|
@@ -105,7 +105,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `race_live_phone` | שיתוף מיקום מהטלפון במרוץ | off |  | `app/api/race-live/[eventId]/position/route.ts` | — | `lib/dev-seed/review-demo.ts` | — | server-gated |
 | `history` | היסטוריית אימונים | off |  | — | — | `app/(app)/dashboard/coach-tools/page.tsx`, `app/(app)/dashboard/history/page.tsx` +5 | — | catalog-only |
 | `native_coach` | מסכי מאמן באפליקציה | off |  | — | — | — | — | catalog-only |
-| `events` | אירועים | off |  | — | — | `app/(app)/dashboard/content/page.tsx`, `app/(app)/dashboard/search/page.tsx` +45 | — | catalog-only |
+| `events` | אירועים | off |  | — | — | `app/(app)/dashboard/content/page.tsx`, `app/(app)/dashboard/search/page.tsx` +46 | — | catalog-only |
 | `run_together` | ריצות משותפות | off |  | — | — | `lib/dev-seed/review-demo.ts` | — | catalog-only |
 | `program_files` | רשימת קבצי התוכנית | off |  | — | — | — | — | catalog-only |
 | `academy_register` | הרשמה לאקדמיה מהאפליקציה | off | yes | — | — | — | — | catalog-only |
@@ -131,6 +131,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `native_mgmt_plan_history` | היסטוריית תוכניות (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
 | `new_record_sheet` | מסך שיא חדש (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `wellness_strip` | פס בריאות (אפליקציה) | off |  | — | — | — | — | catalog-only |
+| `your_week_push` | התראת "השבוע שלך" ביום ראשון (ניסוי) | off |  | `app/api/cron/your-week/route.ts` | — | — | — | server-gated |
 | `shoe_retire_alert` | התראת החלפת נעל (ברירת מחדל 700 ק״מ) | off |  | `lib/shoes/mileage.ts`, `lib/shoes.ts` | — | — | — | server-gated |
 | `web_week_today_first` | היום והקצב של הדבוקה בראש העמוד (אתר) | off |  | — | `app/(app)/dashboard/page.tsx` | — | — | web-read |
 | `web_feed_quiet` | פיד שקט באתר (כרטיס בשורה אחת) | off |  | — | `components/FeedCard.tsx` | — | — | web-read |
@@ -236,6 +237,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `native_feed_comment_preview` | תצוגת תגובות בכרטיס בפיד (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_mgmt_podium_admin` | ניהול פודיום (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
 | `native_mgmt_rewards` | חנות והטבות (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `event_rsvp_reminder` | תזכורת הרשמה לאירוע (צוות) | off |  | `app/api/events/[id]/rsvp-reminder/route.ts` | — | `lib/events/rsvp-reminder.ts` | — | server-gated |
 | `club_numbers_activity_week` | מדרגות במספרים: שבוע שני–ראשון | off |  | `app/api/admin/club-numbers/route.ts`, `lib/club-numbers/compute.ts` | — | — | — | server-gated |
 | `native_mgmt_users` | משתמשים (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
 | `native_mgmt_pack_board` | דבוקות ורצים: מי בכל דבוקה ומי שקט (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
@@ -392,6 +394,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `native_msg_open_post` | הודעות: הקשה על עדכון מועדון או פוסט נעוץ פותחת אותו (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_unhandled_hours` | שעות עד "לא טופל" (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_week_summary` | השבוע: סיכום שבועי, עריכה ושיתוף (אפליקציה) | off |  | `lib/week-summary/model.ts`, `lib/week-summary/sender.ts` | — | — | — | server-gated |
+| `editor_phone_preview` | עורכי הודעות: תצוגת טלפון חיה (צוות, אתר) | off |  | `lib/scheduled-composer/view.ts` | `app/(app)/dashboard/content/publish/page.tsx`, `app/(app)/dashboard/staff/scheduled/page.tsx`, `components/publish/PublishPreview.tsx` | `components/publish/PhonePreview.tsx` | — | server-gated |
 
 ### Code-constant rollout switches (`*_FOR_ALL`)
 
