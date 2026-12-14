@@ -5,9 +5,11 @@
  * (lib/group-chat/logic.ts groupChatUrl). Opens the chat with POST /api/group-chat (membership
  * gate, channel find-or-create), then reads it live. The bell in the header mutes it for this
  * member (native_chat_mute). Behind native_pack_chat.
+ * Task 246: photo messages (native_chat_photos) — send from the composer, signed links per read,
+ * opened in the in-page viewer.
  */
 
-import { use, useEffect, useState } from 'react';
+import { use, useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { apiHeaders, useApi } from '@/lib/api';
@@ -15,7 +17,9 @@ import { useFeatureState } from '@/lib/features/use-feature';
 import { useStreamTokenState } from '@/lib/stream/client';
 import { GroupChatThread } from '@/components/group-chat/GroupChatThread';
 import { MuteToggle } from '@/components/group-chat/MuteToggle';
-import { withMuted, type ChatList, type MuteFailure } from '@/lib/group-chat/web';
+import { ChatPhotoBubble, ChatPhotoPicker, ChatPhotoViewer, useChatPhotos, useRefreshBeforeExpiry } from '@/components/group-chat/ChatPhotos';
+import { withMuted, type ChatList, type MuteFailure, type ThreadLine } from '@/lib/group-chat/web';
+import type { PickProblem } from '@/lib/group-chat/web-photos';
 
 interface Opened { groupId: string; name: string; channelId: string; viewerId: string | null }
 
@@ -31,6 +35,15 @@ export default function GroupChatPage({ params }: { params: Promise<{ groupId: s
   const [bearer, setBearer] = useState<string | null>(null);
   const [notice, setNotice] = useState<MuteFailure | null>(null);
   const token = useStreamTokenState(bearer);
+  const photosOn = useFeatureState('native_chat_photos') === true;
+  const photos = useChatPhotos(groupId);
+  const lines = useRef<ThreadLine[]>([]);
+  const [viewing, setViewing] = useState<string | null>(null);
+  const [photoProblem, setPhotoProblem] = useState<PickProblem | 'failed'>(null);
+  const { sign } = photos;
+  const onLines = useCallback((l: ThreadLine[]) => { lines.current = l; if (photosOn) void sign(l); }, [photosOn, sign]);
+  const resign = useCallback(() => { if (photosOn) void sign(lines.current, true); }, [photosOn, sign]);
+  useRefreshBeforeExpiry(photos.expiresAt, resign);
 
   useEffect(() => {
     if (!chatOn) return;
@@ -71,8 +84,16 @@ export default function GroupChatPage({ params }: { params: Promise<{ groupId: s
       {notice && <p role="status" className="mb-2 text-[14px] font-semibold text-accent-red-ink">{t(`muteFail.${notice}`)}</p>}
       {openFail && <p className="py-6 text-center font-bold text-accent-red-ink">{t(openFail === 'forbidden' ? 'forbidden' : 'loadFail')}</p>}
       {token.failed && <p className="py-6 text-center font-bold text-accent-red-ink">{t('loadFail')}</p>}
+      {photoProblem && <p role="alert" className="mb-2 text-[14px] font-semibold text-accent-red-ink">{t(`photoFail.${photoProblem}`)}</p>}
       {!openFail && opened && token.data && (
-        <GroupChatThread tokenData={token.data} groupId={groupId} channelId={opened.channelId} viewerId={opened.viewerId} />
+        <GroupChatThread tokenData={token.data} groupId={groupId} channelId={opened.channelId} viewerId={opened.viewerId}
+          onLines={onLines}
+          renderExtra={(l) => <ChatPhotoBubble line={l} photos={photosOn ? photos.byMessage.get(l.id) : undefined} onOpen={setViewing} />}
+          composerExtra={photosOn ? <ChatPhotoPicker groupId={groupId} onProblem={setPhotoProblem} /> : undefined} />
+      )}
+      {viewing && (
+        <ChatPhotoViewer order={lines.current.map((l) => l.id)} byMessage={photos.byMessage} startId={viewing}
+          title={opened?.name ?? ''} onClose={() => setViewing(null)} />
       )}
       {!openFail && !token.failed && !(opened && token.data) && <p className="py-6 text-center text-ink-400">{t('loading')}</p>}
     </div>

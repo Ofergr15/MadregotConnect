@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { expectIosContract } from './helpers/ios-contract';
 
 /**
  * CONTRACT for the native U21 questionnaire client: POST /api/u21/register.
@@ -59,7 +60,9 @@ describe('request → 200 { ok: true, status: "pending_review" }', () => {
   it('an adult: stores one row, trimmed, lower-cased email, guardian null, unknown keys dropped', async () => {
     const res = await send({ track: 'advanced', answers: ADULT });
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true, status: 'pending_review' });
+    const body = await res.json();
+    expect(body).toEqual({ ok: true, status: 'pending_review' });
+    expectIosContract('u21.register', body);
     expect(rows).toHaveLength(1);
     const r = rows[0];
     expect(r).toMatchObject({

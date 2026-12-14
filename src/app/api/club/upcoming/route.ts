@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { testAccountIds } from '@/lib/athletes/test-accounts';
+import { clubHiddenIds } from '@/lib/youth/world';
 import { isTestCaller } from '@/lib/athletes/test-caller-scope';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { rethrowIfDynamicBailout } from '@/lib/dynamic-bailout';
@@ -65,7 +66,9 @@ export async function GET(request: Request) {
     // races and club events are the part somebody opened this for.
     // Test accounts (migration 201 — the App Review account) are in nobody's birthdays lane;
     // the response is cached club-wide, so not even their own.
-    const testIds = await testAccountIds(supabase);
+    // + U21 youth (migration 414): an adult never sees a minor's birthday; a youth caller's lane
+    // is empty below (isTestCaller answers yes for youth).
+    const testIds = await clubHiddenIds(supabase, testAccountIds(supabase));
     // And the other way (App Review, 01.12): a test-account caller sees no real member's birthday,
     // so its lane is empty (its demo group are test accounts, already out).
     const athletes = (await isTestCaller(supabase, caller, testIds))

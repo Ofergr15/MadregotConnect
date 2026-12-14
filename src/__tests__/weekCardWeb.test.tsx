@@ -36,7 +36,7 @@ const card: WeekCard = {
   best: { longestRun: { day: '2026-11-20', km: 21.1 }, fastestKm: { day: '2026-11-17', seconds: 280 }, dayStreak: 2, weekStreak: 9 },
   group: { groupId: 'g2', name: 'Group 2', runners: 4, avgKm: 32.8, medianKm: 35.6, myKm: 41.1, myRank: 1, vsAvgPct: 25 },
   trend: { avg4Km: 7.5, deltaPct: 448, direction: 'up' },
-  highlight: { kind: 'fullPlan', text: 'שבוע מלא' },
+  highlight: { kind: 'fullPlan', text: 'שבוע מלא', biggestInWeeks: 0 },
 };
 
 async function mount(node: React.ReactNode) {

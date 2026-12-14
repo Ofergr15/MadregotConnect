@@ -7,6 +7,7 @@ import type { PrOverride } from './overrides';
 import { UNDEFINED_TABLE } from './overrides-store';
 import { readAllPrExclusions } from './exclusions-store';
 import { testAccountIds } from '@/lib/athletes/test-accounts';
+import { clubHiddenIds } from '@/lib/youth/world';
 import { recordBreaks, realBreaks } from './record-history';
 import { postClubRecordCards } from '@/lib/records/club-record-card-server';
 import { computeClubRecords, type ClubRecordAthlete, type ClubRecordBucket } from './club-records';
@@ -128,7 +129,8 @@ export async function computeClubRecordsSnapshot(supabase: SupabaseServer): Prom
   // The roster and the test-account ids are independent reads: together, not one after
   // the other (task 309). The same for the runs + laps pair and the overrides +
   // exclusions pair below — three round trips off every recompute.
-  const testRead = testAccountIds(supabase as never);
+  // Test accounts + U21 youth (migration 414) never enter the shared club records.
+  const testRead = clubHiddenIds(supabase as never, testAccountIds(supabase as never));
   testRead.catch(() => {});
   const { data: athleteRows, error: athError } = await supabase
     .from('athletes')

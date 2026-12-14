@@ -4,6 +4,7 @@
  *  - actuals: Strava link + laps PNG + GPX file (when Strava activity exists)
  */
 
+import { youthAthleteIds } from '@/lib/youth/world';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Channel as StreamChannel } from 'stream-chat';
 import { createHash } from 'crypto';
@@ -499,8 +500,11 @@ async function ensureHistoricalRunAttachments(
 
   const { data: rows } = await supabase
     .from('athlete_activities')
-    .select('id, activity_name, distance, duration, average_pace, average_hr, laps, gps_points')
+    .select('id, athlete_id, activity_name, distance, duration, average_pace, average_hr, laps, gps_points')
     .in('id', [...activityIds]);
+  // Y5: no route on a U21 youth's run card (no map for anyone). Fails closed.
+  const youth = await youthAthleteIds(supabase as never);
+  const noRoute = (row: { athlete_id?: string | null }) => youth.failed || (!!row.athlete_id && youth.ids.has(String(row.athlete_id)));
   const rowsById = new Map((rows || []).map((row) => [row.id, row]));
   const rowLapCount = (row: { laps: unknown }) => (Array.isArray(row.laps) ? row.laps.length : 0);
 
@@ -545,7 +549,8 @@ async function ensureHistoricalRunAttachments(
         continue;
       }
 
-      const routePoints = attachment.route_points || downsampleRoute(row.gps_points, 16);
+      const stored = attachment.route_points as unknown[] | undefined;
+      const routePoints = noRoute(row) ? (stored?.length ? [] : stored) : stored || downsampleRoute(row.gps_points, 16);
       const refreshLaps = needsLapsArtifact(attachment, row);
       const lapsImageUrl = refreshLaps ? await lapsArtifactFor(id, row) : attachment.laps_image_url;
       if (routePoints === attachment.route_points && !refreshLaps) {

@@ -21,6 +21,50 @@ Open owner questions from the unattended night runs. Each has the safe default t
 ## Task 151 — "Who hasn't run" + bulk message
 
 - **Should the bulk message to "who hasn't run" really send (one `coach_message` per person, the same as POST /api/coach/message), and is 20 dry runs an hour per staff member the right limit?** Default shipped: dry run only — `dryRun: false` is refused with 400; every dry run is an audit row in `staff_bulk_message_log` (migration 325, file only), and those rows are the rate limit (20/hour per staff member). "Hasn't run" = no run in the current activity week (Monday–Sunday, the watch's week); strength sessions don't count as a run.
+## Task 164 — Sized image variants
+
+- **Backfill variants for avatars and feed photos uploaded before this?** Default shipped: no backfill. Only new uploads get `sized/…@128/512.webp` (avatars) and `@640/1080.webp` (feed photos); an old URL has no `sz=` marker and is drawn as before. A one-off script could re-render the existing ~club-size set; not written, it would write to prod storage.
+- **Supabase's own image transformations (`/render/image/…?width=`) instead?** Default: not used — it needs the Pro plan's transformation add-on and bills per origin image; the upload-time copies cost one sharp pass and a few KB of storage each.
+
+## Task 183 — photo gallery albums
+
+- **Which week should the gallery group by?** Default shipped: the *plan* week (Sunday–Saturday), because a photo folder is a club session and sessions are planned Sun–Sat. Not the activity week. Event albums take every folder dated inside the event's `[date, end_date]`. `GET /api/photos/albums?by=week|event` (keyset `cursor`) and `GET /api/photos/albums/photos?key=` (offset paging) use the existing signing (mirrored copy, else a signed Drive link), member-only. Open: Monday weeks instead, and should videos be in albums too (photos only for now)?
+## Task 226 — Academy weekly report anchors + dry-run preview
+
+- **The km column counts the Monday activity week inside the reported plan week (watch's numbers). If the report day is ever set to Sunday, that activity week is still running when the mail goes — send on Monday only, or keep the configurable day?** Default shipped: day stays configurable (default Monday, when both weeks are complete); the mail's note names the exact Mon–Sun dates the km cover.
+- **Should an academy coach be able to preview (dry run) only their own trainees' rows?** Default shipped: yes — coach sees own rows and no recipient addresses; the manager sees the whole mail exactly as it would go.
+## Task 185 — staff moderation API
+
+- **Should the reporter be told when their report is acted on?** Default shipped: nobody is notified — not the reporters, not the author. `POST /api/moderation/reports {reportId, action: dismiss|resolve|hide, note?}` decides on the report's *target*, so every open report on that post/comment/message closes at once, and one `moderation_actions` row (migration 348) records who, what, the outcome and how many reports it closed. "Hide" uses the content's own soft delete (feed `deleted_at`, Stream soft delete for chat). Drive photos answer 422. Open: notify reporters? And should hide on a photo untag/hide it from the gallery?
+- Separate routes (`/api/moderation/reports`, `/api/moderation/actions`); the existing `/api/moderation/report` (and #155's dedupe change to it) is untouched.
+## Task 220 — group chat mute / leave (migration 385, on 370's `group_chat_mutes`)
+
+- **May a runner leave their own group's chat (not just mute it)?** Default shipped: yes, like WhatsApp — leaving only removes them from the chat (list, Stream channel, pushes), never from the group, and they can rejoin any time with no approval. Staff can't see who left. If you want "mute only" for a member's own group, it is one check in `/api/group-chat/leave`.
+- **Mute lengths:** shipped 8 hours / 1 week / always (WhatsApp's set). Say if you want different ones.
+
+## Task 219 — group chat push payloads (builds on #220's mute)
+
+- Decided by the owner (29.11): aligned to main's b27 chat @mention push — kind `group_chat_mention`, main's routing (a mute wins over a mention) and main's copy. The planner keeps its own value: one planner for the real send and the staff dry run, mutes (timed + b27 on/off) and blocks respected, the dry run names nobody.
+## Task 191 — Garmin credential health for staff
+
+- **Should the reconnect prompt be pushed to the member automatically, or only shown to staff to send?** Default shipped: built, never sent. `GET /api/admin/garmin-health` returns it per refused athlete in their language; nothing sends it. #230 already gives the member's own screen `garminReconnect`.
+## Task 186 — join-request decision: reason, pace suggestion, audit
+
+- **Should approve fall back to the pace suggestion when the approver sends no group?** Default shipped: no — the suggestion is applied only with an explicit `acceptSuggestion: true`; without a group it is still `group-required`. The reason is staff-only and never mailed. #179's reason codes (on `signup_requests`) and this free-text audit row can coexist; say if you want one of them only.
+## Task 193 — cron overlap lock
+
+- **When the lock table cannot be read (migration 355 not applied, database hiccup), should the sync run anyway or skip?** Default shipped: run anyway (fail open), logged as `[cron-lock] ... running unlocked` — the same behaviour as before the lock existed. Only `cron/sync` takes the lock; `withCronLock` is generic if you want it on tick/wellness too.
+## Task 165 — Staff status API
+
+- **Want a web page on top of `GET /api/admin/status`, and alert thresholds?** Default shipped: the API only (counts + timestamps, staff-only, no-store). No thresholds are applied; the public `/api/health` keeps the alerting verdicts. Cron detail is per-cron once `cron_runs` (#236) is applied, the tick heartbeat until then.
+
+## Task 197 — iOS route contracts
+
+- **Should a new enum value (e.g. a sixth feed item `type`) count as breaking?** Default shipped: yes — Swift `Codable` string enums throw on an unknown value, so `iosRouteContracts` fails until the baseline is re-accepted (`cp docs/contracts/ios-routes.json docs/contracts/ios-routes.baseline.json`). If the native app decodes enums leniently (`unknown` fallback case), say so and the rule can drop to a warning.
+
+## Task 233 — contracts for every iOS-called route
+
+- **Contract the academy trainee routes (`/api/academy/today`, `/api/academy/workout`, `/api/academy/week*`) now?** Default shipped: no. `ios/docs/API_CONTRACT.md` marks them phase 2, so they are listed in `docs/contracts/ios-called-routes.json` as excluded with that reason (as are `feed/posts`, `feed/media`, the Strava callback redirect, and the gap proposals that have no route yet). When the app starts calling one, flip its entry to a `contract` id and add the schema; the test forces both.
 ## Task 170: no `any` outside catch clauses
 
 - **Should the src/ ratchet fail on a stale baseline, like #224's does for src/app/api?** Default shipped: no. It fails only when a file gains an `any`. #205 and #224 remove `any` in parallel, so a strict check would turn main red for whichever PR merged second. Once those merge, switching to strict is a one-line change.
@@ -47,6 +91,10 @@ Open owner questions from the unattended night runs. Each has the safe default t
 ## Task 146 — race-day dry run
 
 - **A phone that restarts mid-race loses the distance run while it was off (≈ 700 m for 3 min).** Should the server fill the gap (e.g. estimate from the last pace × offline time, or snap to the next official split), or keep showing only what was measured? Default shipped: nothing changes in the server — the dry run just measures and documents it (docs/race-day-dryrun.md). The board's official splits are unaffected.
+## Task 182 — group chat photo messages
+
+- **How long should a chat photo link live, and should we keep the camera original?** Default shipped: links are signed for 5 minutes per read (the client re-asks with `GET /api/group-chat/photos?messageIds=`), and only three re-encoded WebP sizes (320 / 1080 / 2048 long edge, EXIF and GPS dropped) are stored in the private `group-chat-media` bucket (migration 347) — the original is never kept. Open: longer TTL for flaky connections, or a full-resolution download for staff?
+- Built standalone from main (does not import #255's variant helpers or #246's `/api/files` route, both still open); when those merge, the sharp step can move onto `lib/images/variants-server.ts`.
 
 ## Task 157 — Kudos counts consistent between feed, run detail and notifications
 
