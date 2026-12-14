@@ -87,6 +87,31 @@ async function withRowActions(
 
 type ClubPost = { id: string; body: string | null; occurred_at: string; group_id: string | null };
 
+/** How many of the caller's club posts the club tab shows. */
+const CLUB_POSTS_CAP = 20;
+/**
+ * How many rows the early, group-blind read takes. The cap of 20 used to apply to this read
+ * and the group filter after it, so a week where other groups posted 20 times left a member
+ * with none of their own group's posts. Reading wider and capping AFTER the filter fixes it;
+ * when even this many come back (truncated), a second read filtered by the caller's group in
+ * SQL fills the gap, so the answer is exact either way.
+ */
+const CLUB_POSTS_SCAN = 100;
+
+type ClubPostsRead = { rows: ClubPost[]; truncated: boolean } | null;
+
+function clubPostsQuery(supabase: ReturnType<typeof createServerClient>, limit: number, groupId?: string | null) {
+  const weekAgo = new Date(Date.now() - CLUB_POSTS_DAYS * 86_400_000).toISOString();
+  let q = supabase
+    .from('feed_items')
+    .select('id, body, occurred_at, group_id')
+    .eq('type', 'announcement')
+    .is('deleted_at', null)
+    .gte('occurred_at', weekAgo);
+  if (groupId !== undefined) q = groupId ? q.or(`group_id.is.null,group_id.eq.${groupId}`) : q.is('group_id', null);
+  return q.order('occurred_at', { ascending: false }).limit(limit);
+}
+
 /**
  * The week's club posts (feed announcements). Depends on nothing per-athlete — the
  * group filter is applied in mergeClubPosts — so GET starts it right after the
@@ -94,24 +119,32 @@ type ClubPost = { id: string; body: string | null; occurred_at: string; group_id
  * round trip after them. Never rejects: fail open, the inbox without the club's
  * posts is still the inbox.
  */
-function fetchClubPosts(supabase: ReturnType<typeof createServerClient>): Promise<ClubPost[] | null> {
-  const weekAgo = new Date(Date.now() - CLUB_POSTS_DAYS * 86_400_000).toISOString();
-  return Promise.resolve(
-    supabase
-      .from('feed_items')
-      .select('id, body, occurred_at, group_id')
-      .eq('type', 'announcement')
-      .is('deleted_at', null)
-      .gte('occurred_at', weekAgo)
-      .order('occurred_at', { ascending: false })
-      .limit(20),
-  ).then(({ data, error }) => (error || !data ? null : (data as ClubPost[])), () => null);
+function fetchClubPosts(supabase: ReturnType<typeof createServerClient>): Promise<ClubPostsRead> {
+  return Promise.resolve(clubPostsQuery(supabase, CLUB_POSTS_SCAN)).then(
+    ({ data, error }) => (error || !data ? null : { rows: data as ClubPost[], truncated: data.length >= CLUB_POSTS_SCAN }),
+    () => null,
+  );
+}
+
+/**
+ * The caller's posts: club-wide or their own group, newest first, capped AFTER the filter.
+ * Only when the wide read was truncated and left fewer than the cap does it read again,
+ * filtered by group in SQL. That re-read fails open to what the wide read had.
+ */
+async function callerClubPosts(supabase: ReturnType<typeof createServerClient>, read: ClubPostsRead, groupId: string | null): Promise<ClubPost[] | null> {
+  if (!read) return null;
+  const mine = read.rows.filter((p) => !p.group_id || p.group_id === groupId);
+  if (!read.truncated || mine.length >= CLUB_POSTS_CAP) return mine.slice(0, CLUB_POSTS_CAP);
+  try {
+    const { data, error } = await clubPostsQuery(supabase, CLUB_POSTS_CAP, groupId ?? null);
+    if (!error && data) return data as ClubPost[];
+  } catch { /* fail open */ }
+  return mine.slice(0, CLUB_POSTS_CAP);
 }
 
 /** The club posts merged in by time — the club tab's other half. */
-function mergeClubPosts(posts: ClubPost[] | null, groupId: string | null, since: string, items: RawItem[]): RawItem[] {
-  if (!posts) return items;
-  const mine = posts.filter((p) => !p.group_id || p.group_id === groupId);
+function mergeClubPosts(mine: ClubPost[] | null, since: string, items: RawItem[]): RawItem[] {
+  if (!mine) return items;
   const pushed = new Set(items.filter((i) => i.toAll).map((i) => i.title.trim()));
   return [...items, ...clubPostItems(mine, since, pushed)].sort((x, y) => (y.sentAt || '').localeCompare(x.sentAt || ''));
 }
@@ -232,7 +265,7 @@ export async function GET(request: Request) {
     const aggregated = aggregate(rawItems, localeFromPrefs(a.notification_prefs));
     // After aggregate(), so a merged burst is asked about once rather than per
     // row it swallowed.
-    const withPosts = vis.scope ? aggregated : mergeClubPosts(await clubPostsRead, a.group_id, since, aggregated);
+    const withPosts = vis.scope ? aggregated : mergeClubPosts(await callerClubPosts(supabase, await clubPostsRead, a.group_id ?? null), since, aggregated);
     let items = await withRowActions(supabase, athleteId, withPosts);
 
     // notif_read_sync (owner 13.12 F3, off = no read, the answer as before): "mark all as read" from any

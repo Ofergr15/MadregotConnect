@@ -1,4 +1,4 @@
-import { CATEGORIES, defaultsFor, type Category } from '@/lib/notifications/prefs';
+import { CATEGORIES, OPT_IN_CATEGORIES, defaultsFor, type Category } from '@/lib/notifications/prefs';
 
 /**
  * The five notification preference GROUPS (d0112, notifications module): what a member will see as
@@ -62,10 +62,17 @@ export function groupStates(
 /**
  * The saved prefs after switching one group: every category of that group set to `enabled`, every other key
  * (other categories, `language`, `quietHours`, `morningReminder`, …) exactly as it was. Pure.
+ *
+ * Except opt-in categories (prefs.ts OPT_IN_CATEGORIES — `plan_ready` in 'club'): switching the group ON
+ * leaves them as they were, because they are on only when the member asked for them. Switching it OFF still
+ * turns them off — "club off" silences the club.
  */
 export function applyGroup<T extends Record<string, unknown>>(saved: T | null | undefined, group: PrefGroup, enabled: boolean): T {
   const next: Record<string, unknown> = { ...(saved || {}) };
-  for (const c of GROUP_CATEGORIES[group]) next[c] = enabled;
+  for (const c of GROUP_CATEGORIES[group]) {
+    if (enabled && OPT_IN_CATEGORIES.includes(c)) continue;
+    next[c] = enabled;
+  }
   return next as T;
 }
 

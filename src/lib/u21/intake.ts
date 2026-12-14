@@ -124,7 +124,7 @@ export const GUARDIAN_NAME_MIN = 2;
 export const GUARDIAN_NAME_MAX = 80;
 export const GUARDIAN_WORDING_PLACEHOLDER = true;
 /** The sentence beside the "I approve" checkbox. [PLACEHOLDER — pending the lawyer] */
-export const GUARDIAN_APPROVAL_TEXT = '[נוסח זמני — ממתין לאישור עו״ד] אני ההורה / האפוטרופוס של הנרשם/ת ומאשר/ת את ההצטרפות לתוכנית.';
+export const GUARDIAN_APPROVAL_TEXT = '[נוסח זמני — ממתין לאישור עו״ד] בסימון התיבה ניתן אישור הורה או אפוטרופוס להצטרפות לתוכנית.';
 
 export const U21_FIELDS: U21Field[] = [
   // Personal

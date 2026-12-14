@@ -12,7 +12,8 @@ import { packLeaderIds } from '@/lib/packs/server';
 import { askCoachUnhandledLeaderCopy } from '@/lib/notifications/copy';
 import { academyChannelId, snapshotFromMessages, type ThreadSnapshot } from './thread';
 import {
-  ASK_COACH_UNHANDLED_KIND, dueForLeaderReminder, leaderReminderTag, unhandledList, type UnhandledAskCoach,
+  ASK_COACH_LEADER_REMINDER_HOURS, ASK_COACH_REMINDER_HOURS_KEY, ASK_COACH_UNHANDLED_KIND, dueForLeaderReminder,
+  leaderReminderTag, parseReminderHours, unhandledList, type UnhandledAskCoach,
 } from './ask-coach-unhandled';
 
 export const UNHANDLED_FEATURE = 'ask_coach_unhandled' as const;
@@ -25,6 +26,22 @@ const CHANNEL_PAGE = 30;
 export async function unhandledEnabled(db: SupabaseClient): Promise<boolean> {
   const rows = await enablementRows(UNHANDLED_FEATURE, db);
   return resolveClubScope(UNHANDLED_FEATURE, rows ?? []);
+}
+
+/**
+ * The staff-set reminder hours (G8, app_settings `ask_coach_unhandled_hours`). Best-effort: no row,
+ * a bad value or a failed read → the default 12, with `isDefault: true`. Never throws.
+ */
+export async function readReminderHours(db: SupabaseClient): Promise<{ hours: number; isDefault: boolean }> {
+  try {
+    const { data, error } = await db.from('app_settings').select('value').eq('key', ASK_COACH_REMINDER_HOURS_KEY).maybeSingle();
+    if (error) throw error;
+    const hours = parseReminderHours((data as { value: string | null } | null)?.value ?? null);
+    return hours == null ? { hours: ASK_COACH_LEADER_REMINDER_HOURS, isDefault: true } : { hours, isDefault: false };
+  } catch (err) {
+    console.error('[ask-coach-unhandled] reminder hours unreadable, using the default:', err);
+    return { hours: ASK_COACH_LEADER_REMINDER_HOURS, isDefault: true };
+  }
 }
 
 export interface UnhandledRow extends UnhandledAskCoach { groupId: string | null }
@@ -76,7 +93,7 @@ export async function loadUnhandled(
 
 /**
  * The cron tick's step: remind the trainee's pack leader once per question that has
- * waited ASK_COACH_LEADER_REMINDER_HOURS. The leader gets the name, never the text.
+ * waited the staff-set hours (readReminderHours, default 12). The leader gets the name, never the text.
  */
 export async function runAskCoachLeaderReminders(
   db: SupabaseClient,
@@ -84,10 +101,10 @@ export async function runAskCoachLeaderReminders(
   ledger: { already: (tag: string) => Promise<boolean>; markFired: (tag: string, count: number) => Promise<void> },
 ): Promise<number> {
   if (!(await unhandledEnabled(db))) return 0;
-  const { rows } = await loadUnhandled(db, { nowMs: now.getTime() });
+  const [{ rows }, { hours }] = await Promise.all([loadUnhandled(db, { nowMs: now.getTime() }), readReminderHours(db)]);
   let sent = 0;
   for (const u of rows) {
-    if (!dueForLeaderReminder(u) || !u.groupId) continue;
+    if (!dueForLeaderReminder(u, hours) || !u.groupId) continue;
     const tag = leaderReminderTag(u);
     if (await ledger.already(tag)) continue;
     const leaders = (await packLeaderIds(db, u.groupId)).filter((id) => id !== u.athleteId);

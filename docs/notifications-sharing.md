@@ -81,7 +81,8 @@ number. Pinned by `notificationUnreadSource.test.ts`.
 
 A group is `on` when all its categories are on, `off` when all are off, `mixed` otherwise — so a single switched-off
 category is never rounded away. `GET /api/athletes/notification-prefs` adds `groups`; `PUT { athleteId, group, enabled }`
-writes only that group's categories (every other key kept). `notificationCategoriesContract.test.ts` walks all 1024 saved
+writes only that group's categories (every other key kept); switching a group ON never turns on an opt-in category
+(`OPT_IN_CATEGORIES` in `prefs.ts`: `plan_ready` in `club`), switching it OFF does. `notificationCategoriesContract.test.ts` walks all 1024 saved
 combinations. Native mirror: `NotificationCategoryGroups.swift`, pinned by its test against the same table.
 
 ## 5. Workout sharing

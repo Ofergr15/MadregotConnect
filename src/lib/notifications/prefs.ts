@@ -16,6 +16,13 @@ export const DEFAULTS: Record<Category, boolean> = {
 };
 
 /**
+ * Categories a member turns on only by asking for them (DEFAULTS false for everyone): today `plan_ready`,
+ * the "notify me when the plan is published" button. A group switch never turns one of these ON
+ * (lib/notifications/categories.ts applyGroup) — "club on" is not "send me a second plan ping".
+ */
+export const OPT_IN_CATEGORIES: readonly Category[] = ['plan_ready'];
+
+/**
  * Categories that default to OFF for staff (admin / coach / academy_coach).
  *
  * An admin's notifications should be about things that need them — a sign-up

@@ -8,6 +8,7 @@ behind a default-off flag; a 404 with `code: "feature_off"` / `"not_found"` mean
 | ask-coach → pack leader | #525 | `academy-ask-coach-leader.md` | `ask_coach_leader_routing` |
 | pack-only coach posts | #526 | `feed-pack-posts.md` | `pack_feed_audience` |
 | "לא טופל" list | #527 | `academy-threads-unhandled.md` | `ask_coach_unhandled` |
+| "לא טופל" reminder hours (G8) | this PR | `academy-threads-unhandled.md` § settings | `ask_coach_unhandled` |
 | workout library | #528 | `workouts-library.md` | `workout_library` |
 | pack-leader status (8) | #532 | `packs-leader-status.md` | `pack_leader_status` |
 | "השבוע שלי" (5) | #533 | `feed-my-week.md` | `feed_my_week` |
@@ -36,5 +37,6 @@ behind a default-off flag; a 404 with `code: "feature_off"` / `"not_found"` mean
 | youth ↔ staff messages, tab הודעות (13.12 C10) | this PR | `youth-messages.md` | `youth_u21` (club scope; migration 415) |
 | notifications: mark all read syncs across devices (owner 13.12 F3, migration 417) | this PR | `notifications-read-sync.md` | `notif_read_sync` |
 | pace band setting (F1 13.12) | #583 | `pace-band.md` | `pace_band_setting` |
+| feed like sets the state `{ itemId, liked }` (13.12) | this PR | `feed-like.md` | — (optional field; absent = toggle) |
 
 Native neighbours are paths under `ios/Madregot/` on `native-private/release/tf-12.12`.
