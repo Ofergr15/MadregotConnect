@@ -44,7 +44,7 @@ export function PreviewStage({ places, children, framed }: { places: Place[]; ch
       </div>
       {/* The cards are the feed's own; nothing in the preview is tappable. */}
       {framed
-        ? <PhoneFrame><div className="pointer-events-none select-none" aria-hidden>{shown}</div></PhoneFrame>
+        ? <PhoneFrame dark={(places.includes(at) ? at : places[0]) === 'push'}><div className="pointer-events-none select-none" aria-hidden>{shown}</div></PhoneFrame>
         : <div className="pointer-events-none select-none" aria-hidden>{shown}</div>}
     </section>
   );
@@ -113,10 +113,10 @@ export function CheerCirclePreview({ name, type, text }: { name: string; type: C
 }
 
 /** The notification on a locked phone. */
-export function LockPreview({ title, body }: { title: string; body: string }) {
+export function LockPreview({ title, body, framed }: { title: string; body: string; framed?: boolean }) {
   return (
-    <div className="rounded-[18px] bg-[#1c1c2e] bg-gradient-to-b from-[#2b2b48] to-[#151522] p-3 pt-6">
-      <p className="mb-3 text-center text-[30px] font-light leading-none text-white"><bdi dir="ltr">9:41</bdi></p>
+    <div className={framed ? 'px-1 pt-6' : 'rounded-[18px] bg-[#1c1c2e] bg-gradient-to-b from-[#2b2b48] to-[#151522] p-3 pt-6'}>
+      <p className={cn('text-center font-light leading-none text-white', framed ? 'mb-8 text-[64px]' : 'mb-3 text-[30px]')}><bdi dir="ltr">9:41</bdi></p>
       <div className="rounded-[16px] bg-white/90 px-3.5 py-2.5 backdrop-blur">
         <div className="flex items-center gap-2 text-xs font-bold text-ink-400">
           {/* eslint-disable-next-line @next/next/no-img-element */}

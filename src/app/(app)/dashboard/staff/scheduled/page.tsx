@@ -121,11 +121,11 @@ function Editor({ draft: d, setDraft, err, call, when, onSaved, onCancel }: {
   // T-16: the post as a member will see it, in a phone beside the editor (flag `editor_phone_preview`, default off).
   const phone = useFeature('editor_phone_preview');
   const post = previewPost(d);
-  const phonePreview = (
-    <PreviewStage places={post.push ? ['feed', 'push'] : ['feed']} framed>
+  const stage = (framed: boolean) => (
+    <PreviewStage places={post.push ? ['feed', 'push'] : ['feed']} framed={framed}>
       {(p) => p === 'feed'
         ? <FeedPreview item={draftItem({ body: post.body, payload: post.payload })} pinnedUntil={null} />
-        : <LockPreview title={post.push?.title ?? ''} body={post.push?.body ?? ''} />}
+        : <LockPreview title={post.push?.title ?? ''} body={post.push?.body ?? ''} framed={framed} />}
     </PreviewStage>
   );
 
@@ -143,10 +143,12 @@ function Editor({ draft: d, setDraft, err, call, when, onSaved, onCancel }: {
   };
 
   return (
-    <EditorPhoneLayout on={phone} preview={phonePreview}>
+    <EditorPhoneLayout on={phone} preview={stage(true)}>
     <div className="pb-10" dir="rtl">
       <button type="button" onClick={onCancel} className="inline-flex min-h-[44px] items-center px-1 text-[16px] text-brand-600">‹ {t('title')}</button>
       <h1 className="px-1 pb-1 text-[24px] font-extrabold text-ink-900">{d.id ? t('editorEdit') : t('editorNew')}</h1>
+      {/* Narrower than lg the phone frame is not drawn; the same preview, unframed, under the title. */}
+      {phone && <div className="pt-2 lg:hidden">{stage(false)}</div>}
 
       <div role="radiogroup" aria-label={t('kindLabel')} className="flex gap-1.5 pt-2">
         {(['message', 'poll'] as const).map((k) => <button key={k} type="button" role="radio" aria-checked={d.kind === k} onClick={() => set({ kind: k })} className={chip(d.kind === k)}>{t(`kind_${k}`)}</button>)}

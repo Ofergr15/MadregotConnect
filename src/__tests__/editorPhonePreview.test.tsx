@@ -51,7 +51,7 @@ describe('previewPost (scheduled composer draft → the post a member sees)', ()
   });
   it('a poll: the question with its answers, blanks numbered; no push when push is off', () => {
     const p = previewPost({ ...d, kind: 'poll', titleHe: 'מגיעים?', pollOptionsHe: ['כן', ' '], push: false });
-    expect(p.payload).toEqual({ surveyDraft: { options: ['כן', 'תשובה 2'], closesAt: null, multi: false } });
+    expect(p.payload).toEqual({ surveyDraft: { options: ['כן', 'אפשרות 2'], closesAt: null, multi: false } });
     expect(p.push).toBeNull();
   });
   it('nothing written yet: a placeholder, never an empty card', () => {
@@ -109,7 +109,9 @@ describe('publish › message', () => {
     expect(within(frame).getByTestId('feed-card').textContent).toContain('שבת שלום לכולם');
     fireEvent.change(box, { target: { value: 'שבת שלום לכולם, נתראה בפארק' } });
     expect(within(frame).getByTestId('feed-card').textContent).toContain('נתראה בפארק');
-    expect(r.getAllByTestId('feed-card')).toHaveLength(1);
+    // The frame (lg up) and the unframed strip kept for narrow screens (lg:hidden): one card each.
+    expect(r.getAllByTestId('feed-card')).toHaveLength(2);
+    expect(r.getByTestId('editor-phone-layout').querySelector('aside')?.className).toMatch(/^hidden .*lg:block/);
   });
 
   it('flag off: no phone frame; the "איך זה ייראה" strip stays as before', () => {

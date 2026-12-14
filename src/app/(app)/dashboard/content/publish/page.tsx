@@ -290,20 +290,20 @@ export default function PublishPage() {
         <PreviewStage places={msgPlaces} framed={framed}>
           {(p) => p === 'feed' ? <FeedPreview item={draftItem({ body: text || 'מה שתכתבו יופיע כאן', imageUrl })} pinnedUntil={msgPinned} />
             : p === 'circle' ? <ClubCirclePreview title={preview.title} text={preview.body} />
-              : <LockPreview title={preview.title} body={preview.body} />}
+              : <LockPreview title={preview.title} body={preview.body} framed={framed} />}
         </PreviewStage>
       )}
       {kind === 'cheer' && (
         <PreviewStage places={push ? ['circle', 'push'] : ['circle']} framed={framed}>
           {(p) => p === 'circle' ? <CheerCirclePreview name={who?.name ?? ''} type={cheerType} text={cheerShown} />
-            : <LockPreview title={who ? `🏅 מגיע ל־${who.name.split(' ')[0]} ברכה` : '🏅 ברכה'} body={cheerShown.slice(0, 160)} />}
+            : <LockPreview title={who ? `🏅 מגיע ל־${who.name.split(' ')[0]} ברכה` : '🏅 ברכה'} body={cheerShown.slice(0, 160)} framed={framed} />}
         </PreviewStage>
       )}
       {kind === 'survey' && (
         <PreviewStage places={push ? ['feed', 'push'] : ['feed']} framed={framed}>
           {(p) => p === 'feed'
             ? <FeedPreview item={draftItem({ body: question || 'השאלה', payload: { surveyDraft: { options: options.map((o, i) => o.trim() || `תשובה ${i + 1}`), closesAt: surveyCloses, multi } } })} pinnedUntil={surveyPinned} />
-            : <LockPreview title={question || 'השאלה'} body="לחצו לענות על הסקר" />}
+            : <LockPreview title={question || 'השאלה'} body="לחצו לענות על הסקר" framed={framed} />}
         </PreviewStage>
       )}
     </>
@@ -318,7 +318,8 @@ export default function PublishPage() {
       <h1 className="text-[26px] font-black text-ink-700">{t(`title_${kind}`)}</h1>
       <Seg value={kind} options={[['message', `📣 ${t('typeMessage')}`], ['cheer', `🏅 ${t('typeCheer')}`], ['survey', `📊 ${t('typeSurvey')}`]]} onChange={(k) => { setKind(k); setMsg(null); }} />
 
-      {!phone && stages(false)}
+      {/* With the phone on, the frame is drawn from lg up; narrower, the same strip stays here. */}
+      {phone ? <div className="lg:hidden">{stages(false)}</div> : stages(false)}
       {kind === 'message' && (
         <>
           <p className={LABEL}>{t('whatToSay')}</p>

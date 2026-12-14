@@ -100,7 +100,7 @@ export function previewPost(d: Draft): { body: string; payload: Record<string, u
   const text = d.bodyHe.trim();
   const push = d.push ? { title, body: d.kind === 'poll' ? 'לחצו לענות על הסקר' : text } : null;
   if (d.kind === 'poll') {
-    const options = d.pollOptionsHe.map((o, i) => o.trim() || `תשובה ${i + 1}`);
+    const options = d.pollOptionsHe.map((o, i) => o.trim() || `אפשרות ${i + 1}`);
     return { body: text ? `${title}\n${text}` : title, payload: { surveyDraft: { options, closesAt: null, multi: false } }, push };
   }
   return { body: text ? `${title}\n${text}` : title, payload: { message: true }, push };
