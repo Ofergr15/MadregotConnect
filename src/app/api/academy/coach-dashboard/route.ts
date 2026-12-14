@@ -30,7 +30,7 @@ export async function GET(request: Request) {
     const { denied, caller } = await resolveVerifiedCaller(request);
     if (denied) return denied;
     if (!caller.isSuperUser && !caller.isStaff) {
-      return NextResponse.json({ error: 'Staff access required' }, { status: 403 });
+      return NextResponse.json({ error: 'Staff access required', code: 'forbidden' }, { status: 403 });
     }
     const today = israelToday();
     const thisWeek = planWeekStartOf(today);
