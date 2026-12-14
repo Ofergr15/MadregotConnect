@@ -2,7 +2,11 @@ import { ACADEMY_PATH, upgradeLegacyAcademyUrl } from './deep-links';
 import type { createServerClient } from '@/lib/supabase/server';
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
 import { pickBilingual } from '@/lib/notifications/copy';
-import { resolveAudience, sendPushLocalized } from '@/lib/push';
+import { resolveAudience } from '@/lib/push';
+import { legacyPush } from '@/lib/notifications/legacy-transport';
+import { sendNotification } from '@/lib/notifications/send';
+import { unifiedSendersOn } from '@/lib/notifications/unified-flag';
+import type { NotificationLocale } from '@/lib/notifications/locale';
 import {
   ACADEMY_REMINDER_KINDS,
   plannedReminders,
@@ -204,8 +208,7 @@ export async function dispatchDueTestReminders(
           continue;
         }
 
-        const subs = await resolveAudience(String(row.audience_type || 'athlete'), (row.audience_id as string) || null);
-        const { sent } = await sendPushLocalized(subs, locale => ({
+        const push = (locale: NotificationLocale) => ({
           title: pickBilingual(locale, { he: row.title_he as string, en: row.title_en as string | null }) || 'Madregot',
           body: pickBilingual(locale, { he: row.body_he as string, en: row.body_en as string | null }),
           // A row scheduled before the deep link existed still carries the bare academy
@@ -218,8 +221,14 @@ export async function dispatchDueTestReminders(
           tag: `notif-${id}`,
           // 'workouts', matching KIND_CATEGORY: this is a message about the athlete's own
           // training, and the badge counter has to agree with the send path about that.
-          category: 'workouts',
-        }));
+          category: 'workouts' as const,
+        });
+        // notif_unified_senders (d0112): the row's own audience, resolved the same way; the row is the record.
+        const audienceType = String(row.audience_type || 'athlete');
+        const audienceId = (row.audience_id as string) || null;
+        const { sent } = (await unifiedSendersOn())
+          ? await sendNotification(kind, { audience: audienceType, id: audienceId }, { push })
+          : await legacyPush.localized(await resolveAudience(audienceType, audienceId), push);
 
         // Marked sent whatever the push count was, INCLUDING zero. A trainee with no push
         // subscription still has an inbox, and re-examining the row on the next tick — every

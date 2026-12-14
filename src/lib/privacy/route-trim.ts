@@ -9,6 +9,8 @@
  *
  * A route of 400 m or less trims to nothing (null) — there is no middle to show.
  */
+import { gpsWithheld, type YouthRead } from '@/lib/youth/world';
+
 export const ROUTE_TRIM_M = 200;
 
 export type LatLng = { lat: number; lng: number };
@@ -43,12 +45,17 @@ export function seesFullRoute(
   return !!ownerAthleteId && viewer.athleteId === ownerAthleteId;
 }
 
-/** The route as this viewer may see it. */
+/**
+ * The route as this viewer may see it. With `youth` (lib/youth/world.ts, migration 414): no route
+ * at all for a youth's run, to anyone, and none for a youth viewer.
+ */
 export function routeForViewer<P extends LatLng>(
   points: P[] | null | undefined,
   viewer: { athleteId: string | null; isStaff: boolean; isSuperUser?: boolean },
   ownerAthleteId: string | null | undefined,
+  youth?: YouthRead,
 ): P[] | null {
   if (!Array.isArray(points)) return null;
+  if (youth && gpsWithheld(youth, viewer, ownerAthleteId)) return null;
   return seesFullRoute(viewer, ownerAthleteId) ? points : trimRouteEnds(points);
 }

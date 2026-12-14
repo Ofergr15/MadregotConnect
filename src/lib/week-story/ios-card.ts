@@ -52,7 +52,8 @@ export interface WeekCard {
   } | null;
   /** This week against the mean of the four before. */
   trend: { avg4Km: number | null; deltaPct: number | null; direction: 'up' | 'down' | 'steady' | null };
-  highlight: { kind: string; text: string };
+  /** `biggestInWeeks`: N when the biggest week in N weeks, else 0 (additive; `text` unchanged). */
+  highlight: { kind: string; text: string; biggestInWeeks: number };
 }
 
 export function buildWeekCard(summary: WeekSummary, compare: WeekCompare | null): WeekCard {
@@ -88,6 +89,6 @@ export function buildWeekCard(summary: WeekSummary, compare: WeekCompare | null)
     trend: compare
       ? { avg4Km: compare.trend.avg4Km, deltaPct: compare.trend.deltaPct, direction: compare.trend.direction }
       : { avg4Km: null, deltaPct: null, direction: null },
-    highlight: { kind: summary.highlight.kind, text: summary.highlight.text },
+    highlight: { kind: summary.highlight.kind, text: summary.highlight.text, biggestInWeeks: summary.highlight.biggestInWeeks },
   };
 }

@@ -23,23 +23,26 @@ import { normalizeStoredLaps } from '@/lib/garmin/laps';
 import { mayViewHrTrace, readHrTracePublic } from '@/lib/athletes/hr-trace-privacy';
 import { COACH_ID } from '@/lib/constants';
 import { paceGroupKeyFor } from '@/lib/plans/pace-group';
-import { fetchAllRows } from '@/lib/supabase/paginate';
 import { athleteHidesPace } from '@/lib/records/pace-privacy';
-import { computeDistanceBests, filterQualifyingRuns, type RunActivityRow } from '@/lib/prs/pr-buckets';
-import { attachLapsForPrs } from '@/lib/prs/attach-laps';
-import { applyPrOverrides } from '@/lib/prs/overrides';
-import { readPrOverrides } from '@/lib/prs/overrides-store';
-import { readPrExclusions } from '@/lib/prs/exclusions-store';
+import { readClubRecords } from '@/lib/prs/club-records-store';
+import { priorRecordFromSnapshot } from '@/lib/prs/prior-record';
 import { classifyWorkout } from '@/lib/plans/session-summary';
 import { workoutPlanForGroup } from '@/lib/plans/match-athlete-activities';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { bestEffort, heatCostSec, readWorkout, recoveries, technique, type Seg, type Workout, type WStep } from '@/lib/run-analysis/workout';
 
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
+import { UUID_RE, activityCacheControl, badActivityId } from '@/lib/activities/activity-id';
 export const dynamic = 'force-dynamic';
 
 const EFFORTS: Array<[string, number]> = [['400', 400], ['1k', 1000], ['mile', 1609], ['5k', 5000], ['10k', 10000]];
 const PR_RANGE = { '5k': 5000, '10k': 10000 };
+/** How many recent runs the similar-sessions search looks at. */
+const SIMILAR_WINDOW = 120;
+/** Laps are read for this many candidates at a time. */
+const SIMILAR_BATCH = 40;
+/** How many similar sessions the page shows. */
+const SIMILAR_SHOWN = 4;
 
 async function weather(lat: number, lng: number, localIso: string): Promise<{ tempC: number; dewC: number; humidity: number; feelsC: number | null } | null> {
   const date = localIso.slice(0, 10); const hour = Number(localIso.slice(11, 13));
@@ -80,7 +83,7 @@ async function plannedHard(supabase: ReturnType<typeof createServerClient>, acti
 
 async function handleGET(request: Request) {
   const activityId = new URL(request.url).searchParams.get('activityId');
-  if (!activityId || !/^[0-9a-f-]{36}$/i.test(activityId)) return NextResponse.json({ error: 'activityId (uuid) required' }, { status: 400 });
+  if (!activityId || !UUID_RE.test(activityId)) return badActivityId();
   const { denied, caller } = await resolveVerifiedCaller(request);
   if (denied) return denied;
   const supabase = createServerClient();
@@ -138,24 +141,17 @@ async function handleGET(request: Request) {
       const b = bestEffort(tr, m);
       return b ? { key: k, meters: m, seconds: b.seconds, start: b.start, rep: workout ? workout.reps.findIndex((r) => b.start >= r.start - 20 && b.start + b.seconds <= r.start + r.seconds + 20) + 1 || null : null } : null;
     }).filter(Boolean) : [];
-    // The runner's 5K / 10K record BEFORE this run — the same records the profile shows
-    // (lib/prs: the fastest stretch inside any run, their own exclusions and stated
-    // times), not just whole runs of that length.
+    // The runner's 5K / 10K record not counting this run — the same records the profile shows
+    // (lib/prs: the fastest stretch inside any run, their own exclusions and stated times),
+    // read off the stored club records table (club-records-store) instead of re-walking the
+    // runner's whole history on every run page open. A missing snapshot means no records shown.
     const prs: Record<string, { seconds: number; date: string | null } | null> = {};
     const wanted = Object.keys(PR_RANGE).filter((k) => efforts.some((e) => e!.key === k));
     // The records, the similar sessions and the "was this planned hard" read depend on
     // the first wave only, not on each other: one more wave, not three.
     const prsWork = (async () => { if (wanted.length) {
-      const acts = await fetchAllRows<RunActivityRow & { id: string }>((from, to) => supabase.from('athlete_activities')
-        .select('id, activity_name, activity_type, start_time, distance, duration').eq('athlete_id', row.athlete_id)
-        .neq('id', row.id).order('start_time', { ascending: false }).order('id').range(from, to));
-      const runs = await attachLapsForPrs(supabase, row.athlete_id, filterQualifyingRuns(acts));
-      const [excluded, overrides] = await Promise.all([readPrExclusions(supabase, row.athlete_id), readPrOverrides(supabase, row.athlete_id)]);
-      const bests = applyPrOverrides(computeDistanceBests(runs, { excluded }), overrides);
-      for (const k of wanted) {
-        const b = bests.find((x) => x.key === k);
-        prs[k] = b?.seconds ? { seconds: b.seconds, date: b.date ? String(b.date).slice(0, 10) : null } : null;
-      }
+      const snapshot = await readClubRecords(supabase).catch(() => null);
+      for (const k of wanted) prs[k] = priorRecordFromSnapshot(snapshot, row.athlete_id, k, row.id);
     } })();
 
     const startMs = Date.parse(String(row.start_time).slice(0, 19) + 'Z');
@@ -172,14 +168,27 @@ async function handleGET(request: Request) {
     // throw here and fail the whole analysis with a 500 (10-23).
     const len = workout?.reps[0]?.meters ?? 0;
     if (workout && len > 0) {
-      const { data: past } = await supabase.from('athlete_activities').select('id, start_time, laps, executed_workout')
+      // Two steps: the candidate window first (ids + start times only, newest first — ordered
+      // BEFORE the limit, so the cap keeps the most recent runs and not whatever the planner
+      // returned first), then laps for those runs only, newest batch first, stopping once the
+      // SIMILAR_SHOWN most recent matches are in hand — the same four the full read picked.
+      const { data: candidates } = await supabase.from('athlete_activities').select('id, start_time')
         .eq('athlete_id', row.athlete_id).neq('id', row.id).not('laps', 'is', null)
-        .gte('start_time', new Date(startMs - 63 * 86_400_000).toISOString().slice(0, 10)).lt('start_time', String(row.start_time)).limit(120);
-      similar = (past || []).map((a) => {
-        const w = readWorkout(normalizeStoredLaps(a.laps) as never, a.executed_workout as { steps?: WStep[] } | null, packIndex);
-        const m = w?.reps[0]?.meters;
-        return w && m && Math.abs(m - len) / len <= 0.25 ? { id: a.id, date: String(a.start_time).slice(0, 10), title: w.title, avgPace: w.avgPace } : null;
-      }).filter((x): x is NonNullable<typeof x> => !!x).sort((a, b) => a.date.localeCompare(b.date)).slice(-4);
+        .gte('start_time', new Date(startMs - 63 * 86_400_000).toISOString().slice(0, 10)).lt('start_time', String(row.start_time))
+        .order('start_time', { ascending: false }).order('id').limit(SIMILAR_WINDOW);
+      const ids = ((candidates || []) as Array<{ id: string }>).map((a) => a.id);
+      const found: typeof similar = [];
+      for (let i = 0; i < ids.length && found.length < SIMILAR_SHOWN; i += SIMILAR_BATCH) {
+        const { data: past } = await supabase.from('athlete_activities').select('id, start_time, laps, executed_workout')
+          .in('id', ids.slice(i, i + SIMILAR_BATCH));
+        for (const a of past || []) {
+          const w = readWorkout(normalizeStoredLaps(a.laps) as never, a.executed_workout as { steps?: WStep[] } | null, packIndex);
+          const m = w?.reps[0]?.meters;
+          if (w && m && Math.abs(m - len) / len <= 0.25) found.push({ id: a.id, date: String(a.start_time).slice(0, 10), title: w.title, avgPace: w.avgPace });
+        }
+      }
+      // A batch can add more than needed: keep the most recent SIMILAR_SHOWN, oldest first.
+      similar = found.sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id)).slice(-SIMILAR_SHOWN);
     }
     })();
     // "How much faster in other conditions" is for the runs where the pace is the point — a
@@ -214,8 +223,9 @@ async function handleGET(request: Request) {
       conditions: cond ? { ...cond, costSec: hidePace ? null : workout ? heatCostSec(cond.tempC, cond.dewC, workout.avgPace) : heatCostSec(cond.tempC, cond.dewC, pace), calc: hidePace ? false : paceMatters } : null,
       trainingEffect: teRow,
       hrVisible: hrOk,
+      ...(hidePace ? { paceHidden: true } : {}),
     // Without the trace (it lands minutes after the run) the answer is partial: never kept.
-    }, { headers: { 'Cache-Control': tr ? 'private, max-age=300' : 'no-store' } });
+    }, { headers: { 'Cache-Control': tr ? activityCacheControl(selfOrStaff) : 'no-store' } });
   } catch (err) {
     console.error('[activities/analysis] failed:', err);
     return NextResponse.json({ error: 'Failed' }, { status: 500 });

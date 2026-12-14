@@ -11,6 +11,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { isPendingAthlete } from '@/lib/auth/pending-athletes';
+import { youthHidesTarget } from '@/lib/youth/world';
 
 export async function testAccountIds(db: SupabaseClient): Promise<Set<string>> {
   try {
@@ -61,7 +62,9 @@ export async function hiddenFromCaller(
   targetId: string | null | undefined,
 ): Promise<boolean> {
   if (!targetId || caller.isStaff || caller.athleteId === targetId) return false;
-  const [pending, ids] = await Promise.all([isPendingAthlete(db, targetId), testAccountIds(db)]);
+  const [pending, ids, youthHides] = await Promise.all([isPendingAthlete(db, targetId), testAccountIds(db), youthHidesTarget(db, caller, targetId)]);
+  // The U21 youth closed world (migration 414): an adult never reads a youth, a youth only self + staff (F4).
+  if (youthHides) return true;
   if (pending || ids.has(targetId)) {
     // A test account is hidden from real members — but not from a fellow demo-group member.
     if (!pending && caller.athleteId && ids.has(caller.athleteId)) return !(await visibilityFromIds(db, caller, ids)).sees(targetId);
