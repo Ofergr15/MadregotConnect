@@ -4,6 +4,9 @@ import { requireCallerForAthlete } from '@/lib/auth/self-or-staff';
 
 export const dynamic = 'force-dynamic';
 
+/** What the client is told when the upload fails; the cause stays in the server log. */
+const UPLOAD_FAILED = 'Upload failed, please try again';
+
 // Upload a manual profile photo → avatars bucket → save on the athlete.
 //
 // Self-or-staff on the `athleteId` in the form. The upload path is
@@ -37,7 +40,9 @@ export async function POST(request: Request) {
       .from('avatars')
       .upload(path, buffer, { contentType: file.type, upsert: true });
     if (uploadError) {
-      return NextResponse.json({ error: `Upload failed: ${uploadError.message}` }, { status: 500 });
+      // The storage error names buckets, policies and paths: logged here, never sent.
+      console.error('Avatar upload: storage rejected the upload:', uploadError.message);
+      return NextResponse.json({ error: UPLOAD_FAILED }, { status: 500 });
     }
 
     const { data: urlData } = supabase.storage.from('avatars').getPublicUrl(path);
@@ -51,6 +56,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ avatarUrl });
   } catch (err: unknown) {
-    return NextResponse.json({ error: (err as Error).message || 'Failed' }, { status: 500 });
+    console.error('Avatar upload error:', err);
+    return NextResponse.json({ error: UPLOAD_FAILED }, { status: 500 });
   }
 }

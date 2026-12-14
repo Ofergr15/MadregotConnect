@@ -8,11 +8,40 @@ behind a default-off flag; a 404 with `code: "feature_off"` / `"not_found"` mean
 | ask-coach → pack leader | #525 | `academy-ask-coach-leader.md` | `ask_coach_leader_routing` |
 | pack-only coach posts | #526 | `feed-pack-posts.md` | `pack_feed_audience` |
 | "לא טופל" list | #527 | `academy-threads-unhandled.md` | `ask_coach_unhandled` |
+| "לא טופל" reminder hours (G8) | this PR | `academy-threads-unhandled.md` § settings | `ask_coach_unhandled` |
 | workout library | #528 | `workouts-library.md` | `workout_library` |
 | pack-leader status (8) | #532 | `packs-leader-status.md` | `pack_leader_status` |
 | "השבוע שלי" (5) | #533 | `feed-my-week.md` | `feed_my_week` |
 | coach packs overview + push (10) | #534 | `coach-packs-overview.md` | `coach_packs_overview` |
 | content items (12) | #535 | `content-items.md` | `content_items` |
+| season change (B5) | this PR | `season-change.md` | `native_season_change` |
 | questionnaire assignment (13) | #536 | `signup-assignment.md` | `signup_assignment` |
+| pack page — Sub 3 (17) | this PR | `pack-page.md` | `native_pack_page` |
+| pro tab: focus / strength / nutrition (4) | this PR | `pro-week.md` | `native_pro_tab` |
+| sponsors (18) | #550 | `sponsors.md` | `native_sponsors` |
+| sponsors staff add / edit / remove (13.12 B6) | this PR | `sponsors.md` | `native_sponsors` |
+| club board day bars `groupDayKm` + `lastWeek` (13.12) | #562 + this PR | `club-board-days.md` | `native_club_day_bars` (native-only; fields always sent) |
+| week story `highlight.biggestInWeeks` (day 13.12, 9) | #558 | `week-story-highlight.md` | none (additive) |
+| online academy (13.12, E11) | #557 | `academy-online.md` | `native_academy_online` |
+| online academy staff: track + season Zoom (13.12 B5) | #568 | `academy-online.md` | `native_academy_online` |
+| pack-leader assign (13.12, staff) | #559 | `packs-leader-assign.md` | `pack_leader_status` |
+| pack-leader list GET (13.12 B9, staff) | this PR | `packs-leader-assign.md` | `pack_leader_status` |
+| week suggestion (12, option a) | this PR | `coach-week-suggestion.md` | `ai_week_suggest` |
+| payments "may pay?" (day 13.12, 11) | #561 | `academy-payments-eligible.md` | none (caller-only answer) |
+| workout share `workout { title, sub }` (13.12) | #551 | `workout-share-summary.md` | `native_workout_share` |
+| feed `author.isStaff` (13.12 X3) | this PR | `feed-author-is-staff.md` | — (additive, no flag) |
+| joiners: the list behind the count + remind (owner 13.12 F2) | this PR | `joiners-in-progress.md` | `joiners_in_progress` |
+| feed `author.isStaff` (13.12 X3) | #578 | `feed-author-is-staff.md` | — (additive, no flag) |
+| weekly dashboard `planCoach` (13.12 X4) | this PR | `dashboard-weekly-plan-coach.md` | — (additive, no flag) |
+| feed `author.isStaff` (13.12 X3) | #578 | `feed-author-is-staff.md` | — (additive, no flag) |
+| youth ↔ staff messages, tab הודעות (13.12 C10) | this PR | `youth-messages.md` | `youth_u21` (club scope; migration 415) |
+| notifications: mark all read syncs across devices (owner 13.12 F3, migration 417) | this PR | `notifications-read-sync.md` | `notif_read_sync` |
+| pace band setting (F1 13.12) | #583 | `pace-band.md` | `pace_band_setting` |
+| feed like sets the state `{ itemId, liked }` (13.12) | this PR | `feed-like.md` | — (optional field; absent = toggle) |
+| coach stats: nothing sent = `deliverySuccessRate: null` + `deliveryCount: 0` (14.12) | #606 | `dashboard-stats.md` | — (additive; null was already the app's "no data") |
+| youth coach registration queue + approve / hold (Y4, 14.12) | #599 | `youth-coach-queue.md` | `youth_u21` (club scope) |
+| parent sign-off in the queue + enforced on approve (Y7, 14.12) | #600 | `youth-coach-queue.md` § guardian | `youth_u21` (club scope) |
+| youth coach role: queue gated to youth coach + admin; youth-group leaders admin-only, staff-only (Y8, 14.12) | this PR | `youth-coach-queue.md`, `packs-leader-assign.md` | `youth_u21` / `pack_leader_status` |
+| youth photos: no location, closed world (Y3, 14.12) | this PR | `youth-media.md` | — (data-based, `athletes.is_youth`) |
 
 Native neighbours are paths under `ios/Madregot/` on `native-private/release/tf-12.12`.
