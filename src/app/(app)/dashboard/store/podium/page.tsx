@@ -142,8 +142,8 @@ export default function PodiumOrderPage() {
       {others && (
         <p className="rounded-2xl bg-brand-600/10 px-3.5 py-2.5 text-13 font-bold leading-relaxed text-brand-700">
           {target?.kind === 'group'
-            ? <>את/ה ממלא/ת את הזמנת הקבוצה „{target.name}”. היא נכנסת לסיכום ולקובץ לפודיום כמו כל הזמנה.</>
-            : <>את/ה ממלא/ת את ההזמנה של {whoName}. כשתשלח/י, {whoName} יקבל/תקבל התראה ויוכל/תוכל לראות ולשנות עד הסגירה.</>}
+            ? <>כאן ממלאים את הזמנת הקבוצה „{target.name}”. היא נכנסת לסיכום ולקובץ לפודיום כמו כל הזמנה.</>
+            : <>כאן ממלאים את ההזמנה של {whoName}. אחרי השליחה תגיע ל{whoName} התראה, ואפשר יהיה לראות ולשנות עד הסגירה.</>}
         </p>
       )}
 

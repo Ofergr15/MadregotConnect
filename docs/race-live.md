@@ -94,6 +94,11 @@ works the evening before with the personal link; board → map toggle + map; "(�
 6. **Race morning 6 Dec:** `PUT …/config {"source":"manual","active":true,"pushEnabled":true,"pollFrom":"2026-12-06T07:45:00+01:00","pollTo":"2026-12-06T14:30:00+01:00"}`
    (or `source:"feed"` + `feedUrl` if an endpoint is confirmed), enable `race_live` for the club,
    start the `race-live` workflow by hand at ~07:45 Valencia (the schedule is a backup).
+   Then one READY / NOT READY answer from prod's read-only routes (version, health, preflight,
+   status, board — GETs only; exit 0 = READY):
+   `RACE_CHECK_TOKEN=<staff access token> node scripts/race-day-check.ts --event <eventId>`
+   (`EXPECTED_VERSION=<x>` to also demand the shipped version; `--json` for the raw verdict).
+   A "route not deployed" line means production is behind main — deploy before race day.
 7. Staff watch the official app and enter half + finish for each runner (start optional) —
    see "Manual entry" below.
 8. After: `active:false`. The board stays as results. Turn the flag off on 2026-12-08 with the tab.
@@ -139,6 +144,11 @@ Rehearse this exact flow on the rehearsal day with `source: "manual"` and pushes
 Research: review-2026-11-20/valencia-live-research.md — the organizer publishes no feed and LiveTrack is
 share-link only, so **the runner's own phone is the only legal source at 1–2 minute freshness.**
 
+- **U21 youth (migration 414, set 13.12 C10):** a youth athlete's position is never stored — the phone POST
+  answers 403 `{ error: 'youth', code: 'youth_no_live_location' }` and `writePosition` refuses LiveTrack rows too;
+  the board drops any youth position and serves no map to a youth viewer. Data-based (`athletes.is_youth`), flags off too.
+  Y5 (14.12): `PUT …/entries` refuses a LiveTrack link for a youth (403 `youth_no_live_location`, self or staff; clearing
+  it is allowed) and `PUT …/map { on: true }` refuses a youth caller (403 `youth_no_location`). A failed youth read refuses both.
 - **Write:** `POST /api/race-live/{eventId}/position { lat, lon, distanceM, elapsedSec, at }` — the CALLER's
   own row only. Identity is the JWT (`resolveVerifiedCaller`); there is no athlete id in the body, and staff
   cannot write for anyone. Refused unless: `race_live_phone` on for the caller, the race window is open
@@ -159,4 +169,26 @@ share-link only, so **the runner's own phone is the only legal source at 1–2 m
   become public, never get a trail, and never outlive the purge. Splits are NOT derived from the phone (that
   would need a 'phone' split source — migration 220, not proposed here).
 - **Client:** opt-in sheet with explicit consent copy; background location only while sharing, only in the
+
+### Offline gap fill — native-side contract (tasks 215 / 259)
+
+Behind `RACE_LIVE_GAP_FILL=1` (default off) and migrations **365** (`gap_fill_m`) + **382**
+(`gap_fill_sec`); with either missing the server simply does not fill.
+
+- **The phone does nothing new.** After a restart it keeps sending `resume: true` with counters from 0,
+  exactly as today. It must keep adding the returned `baseDistanceM` / `baseElapsedSec` to its own
+  counters — that base now INCLUDES the estimated offline metres, so the phone's own display carries
+  the estimate too.
+- **POST response on a filled restart:** `{ ok, resumed: true, distanceM, baseDistanceM, baseElapsedSec, estimatedGapM }`.
+  `estimatedGapM` (metres) is present only when something was filled. The app may show it ("כולל הערכה
+  של ~700 מ׳ בזמן שהטלפון היה כבוי") but must not treat it as measured.
+- **Board (`GET /api/race-live/{eventId}`):** `position.estimatedM` = how many metres of
+  `position.distanceM` are estimated (null = all measured). Clients should mark such a row
+  (e.g. "≈" before the km). `position.etaSec` is computed from the MEASURED pace only —
+  (distanceM − estimatedM) over (elapsedSec − the offline seconds) × 42.195 km — so the estimate never
+  moves the finish prediction. Clients must not compute their own pace from `distanceM / elapsedSec`
+  when `estimatedM` is set; use `etaSec`.
+- **Splits are never estimated.** Official splits (feed / staff / LiveTrack) are facts; the estimate
+  lives only on the phone position row and is purged with it (24 h after `poll_to`).
+- Tests: `raceLiveGapFill.test.ts` (estimate, route), `raceLiveGapFillPace.test.ts` (flag + pace).
   race window; stops at the finish line distance, after 7 h, or by the runner; 120 s posts in Low Power Mode.

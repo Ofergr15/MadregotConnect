@@ -1,7 +1,15 @@
 name: CI
 
-# Typecheck + tests + lint on every push and PR. These are the same checks
+# Typecheck + tests + lint + build on every push and PR. These are the same checks
 # `npm run check` runs locally, so a green local run means a green CI run.
+#
+# Task 228: the four checks run as PARALLEL jobs (tests split in two shards) instead of one
+# job in sequence, and node_modules / the tsc, eslint and Next caches are restored from the
+# Actions cache. One sequential job took ~10 min (npm ci 1:08, typecheck 1:42, tests 2:24,
+# lint 1:46, build 2:54); now the wall time is the slowest job, the build. docs/ci.md.
+#
+# The `check` job at the end keeps the old single status name: it passes only when every
+# job above it passed, so a branch rule that requires "check" keeps working unchanged.
 #
 # Node 22 is required, not a preference: the vitest 4 toolchain pulls a native
 # rolldown binding whose engines field is "^20.19.0 || >=22.12.0". On an older
@@ -14,39 +22,122 @@ on:
   pull_request:
   workflow_dispatch: {}
 
+# A newer push to the same PR cancels the run it replaces.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# The native server code roughly doubled the app: typecheck and `next build` both OOM on
+# Node's default ~2 GB heap (runners have 16 GB). One setting for every job.
+env:
+  NODE_OPTIONS: --max-old-space-size=6144
+
 jobs:
-  check:
+  typecheck:
     runs-on: ubuntu-latest
-    # The native server code roughly doubled the app: typecheck and `next build` both OOM on
-    # Node's default ~2 GB heap (runners have 16 GB). One setting for every step.
-    env:
-      NODE_OPTIONS: --max-old-space-size=6144
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
-          cache: npm
+      # node_modules keyed on the lockfile + Node version; a hit skips `npm ci` entirely.
+      - id: nm
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: nm-${{ runner.os }}-${{ hashFiles('.nvmrc') }}-${{ hashFiles('package-lock.json') }}
+      - if: steps.nm.outputs.cache-hit != 'true'
+        run: npm ci
+      # tsconfig has `incremental: true`; the buildinfo from the last run makes tsc skip unchanged files.
+      - uses: actions/cache@v4
+        with:
+          path: tsconfig.tsbuildinfo
+          key: tsc-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ github.sha }}
+          restore-keys: tsc-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
+      - run: npm run typecheck
 
-      - run: npm ci
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - id: nm
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: nm-${{ runner.os }}-${{ hashFiles('.nvmrc') }}-${{ hashFiles('package-lock.json') }}
+      - if: steps.nm.outputs.cache-hit != 'true'
+        run: npm ci
+      # Same suite as `npm test`, split by file across two runners.
+      - run: npx vitest run --shard=${{ matrix.shard }}/2
 
-      - name: Typecheck
-        run: npm run typecheck
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - id: nm
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: nm-${{ runner.os }}-${{ hashFiles('.nvmrc') }}-${{ hashFiles('package-lock.json') }}
+      - if: steps.nm.outputs.cache-hit != 'true'
+        run: npm ci
+      # eslint's own cache: only files whose content changed are linted again.
+      - uses: actions/cache@v4
+        with:
+          path: .eslintcache
+          key: eslint-${{ runner.os }}-${{ hashFiles('package-lock.json', 'eslint.config.*') }}-${{ github.sha }}
+          restore-keys: eslint-${{ runner.os }}-${{ hashFiles('package-lock.json', 'eslint.config.*') }}-
+      - run: npx eslint . --cache --cache-location .eslintcache --cache-strategy content
 
-      - name: Unit tests
-        run: npm test
-
-      - name: Lint
-        run: npm run lint
-
-      # Catches build-time breakage (bad imports, server/client boundary
-      # violations) that tsc alone doesn't. Env vars are placeholders — the
-      # build must not need real credentials.
-      - name: Build
-        run: npm run build
+  # Catches build-time breakage (bad imports, server/client boundary
+  # violations) that tsc alone doesn't. Env vars are placeholders — the
+  # build must not need real credentials.
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - id: nm
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: nm-${{ runner.os }}-${{ hashFiles('.nvmrc') }}-${{ hashFiles('package-lock.json') }}
+      - if: steps.nm.outputs.cache-hit != 'true'
+        run: npm ci
+      # Next's own build cache (the documented CI setup).
+      - uses: actions/cache@v4
+        with:
+          path: .next/cache
+          key: next-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ github.sha }}
+          restore-keys: next-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
+      - run: npm run build
         env:
           NEXT_PUBLIC_SUPABASE_URL: https://placeholder.supabase.co
           NEXT_PUBLIC_SUPABASE_ANON_KEY: placeholder
           SUPABASE_SERVICE_ROLE_KEY: placeholder
           ANTHROPIC_API_KEY: placeholder
+
+  # The single status the branch rules know. Green only if every job above is green.
+  check:
+    if: always()
+    needs: [typecheck, test, lint, build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: All checks passed
+        run: |
+          test '${{ needs.typecheck.result }}' = success
+          test '${{ needs.test.result }}' = success
+          test '${{ needs.lint.result }}' = success
+          test '${{ needs.build.result }}' = success

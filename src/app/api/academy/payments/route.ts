@@ -16,6 +16,7 @@ export const dynamic = 'force-dynamic';
  * Payment status beside coaching status — flow-map row 12, and the last section of the mockup.
  *
  *   GET  /api/academy/payments?period=2026-09-01   → the board, the KPIs and the mentor payouts
+ *   GET  /api/academy/payments?mode=eligible       → { mayPay, reason? } — the hub's cheap "may I open it?"
  *   POST /api/academy/payments                     → mark a status, mark a month paid, set a rate
  *
  * ── MANAGER ONLY, BOTH WAYS ───────────────────────────────────────────────────────────────
@@ -62,11 +63,24 @@ function money(value: unknown, max = 6000): number | null {
 
 /** The academy roster this screen is about: everybody being coached, with their band and mentor. */
 
+/** The one rule for this screen, for the board and for the eligibility answer alike. */
+const mayManagePayments = (caller: { isSuperUser?: boolean; role?: string | null }) =>
+  !!(caller.isSuperUser || caller.role === 'admin');
+
 export async function GET(request: Request) {
   try {
     const { denied, caller } = await resolveVerifiedCaller(request);
     if (denied) return denied;
-    if (!(caller.isSuperUser || caller.role === 'admin')) {
+    // The hub's question — "show the payments entry?" — answered from the caller alone: no roster,
+    // no billing, no money read. It used to fetch the whole board and look at the status code.
+    // A verified session is still required (above); the answer is only about the caller.
+    if (new URL(request.url).searchParams.get('mode') === 'eligible') {
+      return NextResponse.json(
+        mayManagePayments(caller) ? { mayPay: true } : { mayPay: false, reason: 'not_manager' },
+        { headers: { 'Cache-Control': 'private, no-store' } },
+      );
+    }
+    if (!mayManagePayments(caller)) {
       return NextResponse.json({ error: 'Manager access required' }, { status: 403 });
     }
 
@@ -93,6 +107,8 @@ export async function GET(request: Request) {
       .from('academy_payments')
       .select('athlete_id, period, amount_ils, source')
       .eq('period', period);
+    // A failed read must not render as "nobody paid" — that would put the whole roster on the unpaid list.
+    if (paid.error) return NextResponse.json({ error: 'Failed to read payments', code: 'server-error' }, { status: 500 });
     const payments: PaymentRecord[] = (paid.data || []).map(r => ({
       athleteId: String(r.athlete_id),
       period: String(r.period),
@@ -103,6 +119,7 @@ export async function GET(request: Request) {
     const rates = await supabase
       .from('academy_coach_pay')
       .select('coach_id, per_trainee_ils, monthly_flat_ils, active');
+    if (rates.error && !isMissingTable(rates.error)) return NextResponse.json({ error: 'Failed to read coach pay', code: 'server-error' }, { status: 500 });
     const coachPay: CoachPayRecord[] = (rates.data || []).map(r => ({
       coachId: String(r.coach_id),
       perTraineeIls: r.per_trainee_ils === null || r.per_trainee_ils === undefined ? null : Number(r.per_trainee_ils),
@@ -150,7 +167,7 @@ export async function POST(request: Request) {
   try {
     const { denied, caller } = await resolveVerifiedCaller(request);
     if (denied) return denied;
-    if (!(caller.isSuperUser || caller.role === 'admin')) {
+    if (!mayManagePayments(caller)) {
       return NextResponse.json({ error: 'Manager access required' }, { status: 403 });
     }
 

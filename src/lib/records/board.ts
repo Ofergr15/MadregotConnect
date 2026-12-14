@@ -166,7 +166,11 @@ export function squadStandings(
 
 // ── age bands ────────────────────────────────────────────────────────────────
 
-/** 10-year bands: 18–24, 25–34, 35–44, … ; null without a (plausible) birth date. */
+/**
+ * 10-year bands: 10–17, 18–24, 25–34, 35–44, … ; null without a (plausible) birth date.
+ * Juniors (the U21 squad's 16–17s) get their own band: they used to fall into 18–24,
+ * so a 16-year-old's time sat on the adults' 18–24 board.
+ */
 export function ageBand(birthDate: string | null | undefined, todayIso: string): string | null {
   if (!birthDate || !/^\d{4}-\d{2}-\d{2}/.test(birthDate)) return null;
   const [by, bm, bd] = birthDate.slice(0, 10).split('-').map(Number);
@@ -174,6 +178,7 @@ export function ageBand(birthDate: string | null | undefined, todayIso: string):
   let age = ty - by;
   if (tm < bm || (tm === bm && td < bd)) age -= 1;
   if (age < 10 || age > 100) return null;
+  if (age < 18) return '10–17';
   if (age < 25) return '18–24';
   const lo = Math.floor((age - 25) / 10) * 10 + 25;
   return `${lo}–${lo + 9}`;

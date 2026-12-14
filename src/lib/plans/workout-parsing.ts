@@ -466,7 +466,7 @@ export function buildWeekSessions(workouts: ParsedWorkout[]): WeekSession[] {
       key: w.workoutKey || `day-${w.dayOfWeek}-part-${w.partIndex ?? i + 1}`,
       dayOfWeek: w.dayOfWeek,
       name: w.description || w.name,
-      type: classifyWorkout(w),
+      type: classifyWorkout(w, { easyBand: opts.easyBand }),
       kind,
       partIndex: w.partIndex ?? 1,
       partCount: w.partCount ?? dayParts.length,
@@ -552,8 +552,10 @@ export function buildWeekBreakdown(parsedWorkouts: StoredPlanShape): WeekBreakdo
   const weekRequiredMax = round1(rawWeekReqMax);
 
   const typeDistribution: Record<string, number> = {};
+  // The same week band the sessions were typed with, so the split and the days agree.
+  const classifyOpts = { easyBand: planEstimateOptions(workouts).easyBand };
   for (const w of workouts) {
-    const t = classifyWorkout(w);
+    const t = classifyWorkout(w, classifyOpts);
     const km = getWorkoutKm(w);
     // Rounded once at the end, not per workout: rounding each session first lost
     // up to 500 m a time, so a week of five sessions could report 2 km less

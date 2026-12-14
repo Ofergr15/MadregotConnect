@@ -2,6 +2,7 @@
 
 import { useState, type ReactNode } from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import { useTranslations } from 'next-intl';
 import { Check, ChevronLeft, Clock, Share2 } from 'lucide-react';
 import { useApi } from '@/lib/api';
@@ -19,10 +20,15 @@ import { packPaces, rangeBar, runClock, runVerdict, steadyTarget, type SteadyTar
 import type { PlanWeekStats } from '@/lib/athletes/plan-week';
 import type { ShareSubject } from '@/lib/share/sheet-model';
 import { WatchStatus } from '@/components/WatchStatus';
-import { WorkoutDetailModal, type WorkoutDetailSession } from '@/components/WorkoutDetailModal';
-import { ShareSheet } from '@/components/ShareSheet';
+import type { WorkoutDetailSession } from '@/components/WorkoutDetailModal';
 import { TomorrowCard } from './TomorrowCard';
 import { OpenPolls } from './OpenPolls';
+
+// Task 231: both open only on a tap (share button, session row), so neither is on the
+// home screen's first download. ShareSheet alone pulled the two share editors, their
+// canvas renderers and — through whats-new/evening — the release-notes file.
+const ShareSheet = dynamic(() => import('@/components/ShareSheet').then((m) => m.ShareSheet), { ssr: false });
+const WorkoutDetailModal = dynamic(() => import('@/components/WorkoutDetailModal').then((m) => m.WorkoutDetailModal), { ssr: false });
 
 /**
  * "היום" — the runner's home (mockup ~/.cache/madregot/today-mockup.html, approved by Ofer

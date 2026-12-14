@@ -116,7 +116,7 @@ function CoreAddSheet({ ask, onClose }: { ask: Ask | null; onClose: () => void }
           <div className="space-y-2.5 px-3.5 pb-6" dir="rtl">
             <div className="px-0.5">
               <h2 className="text-[20px] font-black text-ink-900">{ask.adding ? `להוסיף את ${name} לגרעין?` : `להסיר את ${name} מהגרעין?`}</h2>
-              <p className="text-[13.5px] text-ink-500">{ask.adding ? 'יקבל/תקבל את כל ההטבות של רצי הגרעין ואת ההזמנות של החנות.' : 'ההטבות וההזמנות של הגרעין ייסגרו בפניו/ה. בלי התראה.'}</p>
+              <p className="text-[13.5px] text-ink-500">{ask.adding ? 'כל ההטבות של רצי הגרעין וההזמנות של החנות נפתחות.' : 'ההטבות וההזמנות של הגרעין נסגרות. בלי התראה.'}</p>
             </div>
             {ask.adding && (
               <section className="rounded-[18px] bg-card px-3.5 py-3">
@@ -133,11 +133,11 @@ function CoreAddSheet({ ask, onClose }: { ask: Ask | null; onClose: () => void }
               </section>
             )}
             {ask.adding && data && (
-              <PushCard icon="🌟" label="התראת ברוך הבא" sub="נשלחת עכשיו, רק אליו/ה" on={welcomeOn} setOn={setWelcomeOn}
+              <PushCard icon="🌟" label="התראת ברוך הבא" sub="נשלחת עכשיו, רק לאדם הזה" on={welcomeOn} setOn={setWelcomeOn}
                 title={wt ?? data.welcome.title} body={wb ?? data.welcome.body} setTitle={setWt} setBody={setWb} />
             )}
             {ask.adding && data && (podium ? (
-              <PushCard icon="🛍️" label={`${podium.title} פתוחה`} sub={`נסגרת ${when(podium.locksAt)} · רק אליו/ה`} on={podiumOn} setOn={setPodiumOn}
+              <PushCard icon="🛍️" label={`${podium.title} פתוחה`} sub={`נסגרת ${when(podium.locksAt)} · רק לאדם הזה`} on={podiumOn} setOn={setPodiumOn}
                 title={pt ?? podium.copy.title} body={pb ?? podium.copy.body} setTitle={setPt} setBody={setPb} />
             ) : (
               <section className="rounded-[18px] bg-card px-3.5 py-3"><b className="block text-[15px] text-ink-900">🛍️ הזמנה מהחנות</b><small className="text-12 text-ink-400">אין כרגע הזמנה פתוחה — כשתיפתח, יקבל/תקבל אותה עם כולם.</small></section>

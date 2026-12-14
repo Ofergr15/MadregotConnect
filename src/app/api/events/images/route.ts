@@ -40,7 +40,11 @@ export async function POST(request: Request) {
     const supabase = createServerClient();
     const path = `${slot}/${crypto.randomUUID()}.webp`;
     const { error } = await supabase.storage.from('event-images').upload(path, out, { contentType: 'image/webp', upsert: false });
-    if (error) return NextResponse.json({ error: `Upload failed: ${error.message}` }, { status: 500 });
+    if (error) {
+      // The storage error names buckets, policies and paths: logged here, never sent.
+      console.error('Event image upload: storage rejected the upload:', error.message);
+      return NextResponse.json({ error: 'Failed to upload image' }, { status: 500 });
+    }
     const { data } = supabase.storage.from('event-images').getPublicUrl(path);
     return NextResponse.json({ url: data.publicUrl, path, bytes: out.length });
   } catch (err) {

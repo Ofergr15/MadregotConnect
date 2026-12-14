@@ -5,7 +5,7 @@ import { APP_URL, COACH_ID, isProtectedEmail } from '@/lib/constants';
 import { groupDisplayName, israelToday } from '@/lib/utils';
 import { syncClubFollows } from '@/lib/follows/club-sync';
 import { authError, requireSession, type SessionUser } from '@/lib/auth-session';
-import { testAccountIds, hiddenTestAccountsFor } from '@/lib/athletes/test-accounts';
+import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { athleteWriteError, denyAthleteWrite } from '@/lib/auth/athlete-write-scope';
 import { groupChangeDate } from '@/lib/groups/pending-change';
 import { afterPackMove, notifyPackScheduled } from '@/lib/groups/pack-move';
@@ -83,6 +83,9 @@ export async function GET(request: Request) {
       .select(`${ROSTER}, garmin_last_sync_at, strava_last_sync_at`)
       .eq('coach_id', coachId)
       .order('created_at', { ascending: false });
+    // Without the stamps every lastSynced reads null — which a client would show as "never synced" for the whole
+    // club. Say so in the answer instead of letting null carry two meanings.
+    const syncKnown = !result.error;
     if (result.error) {
       result = await supabase
         .from('athletes')
@@ -109,7 +112,7 @@ export async function GET(request: Request) {
     if (error) throw error;
 
     // Test accounts (migration 201) leave the roster for other members; staff keep them.
-    const hiddenTest = hiddenTestAccountsFor(await testAccountIds(supabase), auth.user);
+    const hiddenTest = (await callerVisibility(supabase, auth.user)).hidden;
     if (hiddenTest.size) athletes = (athletes || []).filter((a: { id: string }) => !hiddenTest.has(a.id));
 
     // Transform data to include group name and last synced
@@ -143,7 +146,7 @@ export async function GET(request: Request) {
       createdAt: athlete.created_at,
     }));
 
-    return NextResponse.json({ athletes: transformedAthletes || [] });
+    return NextResponse.json({ athletes: transformedAthletes || [], syncKnown });
   } catch (error) {
     console.error('Failed to fetch athletes:', error);
     return NextResponse.json(

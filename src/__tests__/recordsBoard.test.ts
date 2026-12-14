@@ -74,6 +74,10 @@ describe('ageBand', () => {
     expect(ageBand('1992-11-22', '2026-11-21')).toBe('25–34'); // turns 34 tomorrow
     expect(ageBand('1981-11-21', '2026-11-21')).toBe('45–54');
     expect(ageBand('2005-01-01', '2026-11-21')).toBe('18–24');
+    // Juniors are not 18–24: a 16-year-old (U21 squad) was put on the adults' band.
+    expect(ageBand('2010-06-01', '2026-11-21')).toBe('10–17');
+    expect(ageBand('2008-11-22', '2026-11-21')).toBe('10–17'); // turns 18 tomorrow
+    expect(ageBand('2008-11-21', '2026-11-21')).toBe('18–24'); // 18 today
   });
   it('no birth date → no band', () => {
     expect(ageBand(null, '2026-11-21')).toBeNull();

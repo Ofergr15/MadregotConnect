@@ -36,7 +36,8 @@ describe('pure', () => {
     expect(webhookDecision({ object_type: 'activity', aspect_type: 'create', owner_id: 1 }, { ...f, firstTime: false })).toBe('skip_retry');
     expect(webhookDecision({ object_type: 'activity', aspect_type: 'create', owner_id: 1 }, { ...f, alreadyStored: true })).toBe('skip_stored');
     expect(webhookDecision({ object_type: 'activity', aspect_type: 'update', owner_id: 1 }, { ...f, alreadyStored: true })).toBe('sync');
-    expect(webhookDecision({ object_type: 'activity', aspect_type: 'create', owner_id: 1 }, { ...f, inflight: true })).toBe('skip_inflight');
+    expect(webhookDecision({ object_type: 'activity', aspect_type: 'create', owner_id: 1 }, { ...f, inflight: true })).toBe('queue_rerun');
+    expect(webhookDecision({ object_type: 'activity', aspect_type: 'update', owner_id: 1 }, { ...f, inflight: true })).toBe('skip_inflight');
   });
 });
 
@@ -45,21 +46,22 @@ describe('POST /api/strava/webhook', () => {
     await post({ aspect_type: 'create', object_id: 1001, event_time: 1 });
     await drain();
     const again = await post({ aspect_type: 'create', object_id: 1001, event_time: 1 });
-    expect(await again.json()).toEqual({ skipped: 'skip_retry' });
+    expect(await again.json()).toEqual({});
     await drain();
     expect(h.synced).toBe(1);
   });
-  it('create for an activity already stored is skipped (always 200)', async () => {
+  it('create for an activity already stored is skipped, behind the same 200 {}', async () => {
     h.stored.add(2002);
     const res = await post({ aspect_type: 'create', object_id: 2002, event_time: 2 });
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ skipped: 'skip_stored' });
-    expect(h.kept).toHaveLength(0);
+    expect(await res.json()).toEqual({});
+    await drain();
+    expect(h.synced).toBe(0);
   });
   it('create + update while the sync is still running → one sync', async () => {
     await post({ aspect_type: 'create', object_id: 3003, event_time: 3 });
     const upd = await post({ aspect_type: 'update', object_id: 3003, event_time: 4 });
-    expect(await upd.json()).toEqual({ skipped: 'skip_inflight' });
+    expect(await upd.json()).toEqual({});
     await drain();
     expect(h.synced).toBe(1);
   });
