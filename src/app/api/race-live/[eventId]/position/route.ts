@@ -6,6 +6,7 @@ import { runnerPositionLimiter } from '@/lib/race-live/load-guard';
 import { mergePhonePosition, parsePhonePosition, phoneWriteAllowed } from '@/lib/race-live/phone';
 import { entriesWithSharing, writePosition } from '@/lib/race-live/server';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
+import { isYouthCaller } from '@/lib/youth/world';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,6 +26,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const { denied, caller } = await resolveVerifiedCaller(request);
   if (denied) return denied;
   if (!caller.athleteId) return NextResponse.json({ error: 'no athlete' }, { status: 403 });
+  // U21 youth (migration 414): no live location for a youth athlete. Fails closed.
+  if (await isYouthCaller(createServerClient(), caller)) return NextResponse.json({ error: 'youth', code: 'youth_no_live_location' }, { status: 403 });
   // Per-runner brake (task 176), before any DB read: a retry storm costs nothing downstream.
   const limitKey = `${eventId}:${caller.athleteId}`;
   if (!runnerPositionLimiter.allow(limitKey)) {

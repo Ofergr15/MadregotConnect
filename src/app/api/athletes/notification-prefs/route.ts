@@ -4,18 +4,22 @@ import { parseJsonBody } from '@/lib/api/parse-body';
 import { createServerClient } from '@/lib/supabase/server';
 import { categoriesFor, defaultsFor, GROUP_CHAT_CATEGORY, readTeammateRuns, readTeammateRunsPatch, groupChatEnabled, isMigrationMissing, mergeWithDefaults, type SavedPrefs } from '@/lib/notifications/prefs';
 import { groupChatKindOn } from '@/lib/group-chat/notif-kind';
+import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { isStaffRole } from '@/lib/constants';
 import { isSupportedNotificationLocale } from '@/lib/notifications/locale';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { readReminderPatch, readReminderPref } from '@/lib/academy/morning-reminder';
 import { TRAINEE_V2_FOR_ALL } from '@/lib/trainee/flag';
 import { readQuietHours, readQuietPatch } from '@/lib/notifications/quiet-hours';
+import { applyGroup, groupStates, isPrefGroup } from '@/lib/notifications/categories';
 
 export const dynamic = 'force-dynamic';
 
 const PrefsBody = z.looseObject({
   athleteId: z.string().optional(),
   category: z.string().optional(),
+  // d0112: one of the five preference groups — sets each of its categories (lib/notifications/categories.ts).
+  group: z.string().optional(),
   enabled: z.boolean().optional(),
   language: z.string().optional(),
 });
@@ -46,8 +50,10 @@ async function gate(request: Request, athleteId: string): Promise<Response | nul
  * The picked runners as the screen draws them: id, name, avatar — club-visible fields only, and only
  * approved, non-test members (a test account must never surface here, either way round).
  */
-async function pickedRunnerCards(supabase: ReturnType<typeof createServerClient>, ids: string[]) {
+async function pickedRunnerCards(supabase: ReturnType<typeof createServerClient>, ids: string[], owner: { athleteId: string; isStaff: boolean }) {
   if (ids.length === 0) return [] as Array<{ id: string; name: string; avatarUrl: string | null }>;
+  // Y6: only runners the prefs' OWNER may see (no U21 youth for an adult, nobody but staff for a youth). Fails closed.
+  const vis = await callerVisibility(supabase, owner);
   type Row = { id: string; name: string | null; avatar_url: string | null; is_test_account?: boolean | null; approved?: boolean | null };
   const full = await supabase.from('athletes').select('id, name, avatar_url, approved, is_test_account').in('id', ids);
   // Pre-201 (no is_test_account column): read without it rather than lose the whole list.
@@ -55,7 +61,7 @@ async function pickedRunnerCards(supabase: ReturnType<typeof createServerClient>
     ? (await supabase.from('athletes').select('id, name, avatar_url, approved').in('id', ids)).data
     : full.data) as Row[] | null ?? [];
   const byId = new Map(rows.filter((r) => !r.is_test_account && r.approved !== false).map((r) => [r.id, r]));
-  return ids.flatMap((id) => { const r = byId.get(id); return r ? [{ id, name: r.name || '', avatarUrl: r.avatar_url }] : []; });
+  return ids.flatMap((id) => { const r = vis.sees(id) ? byId.get(id) : undefined; return r ? [{ id, name: r.name || '', avatarUrl: r.avatar_url }] : []; });
 }
 
 /**
@@ -69,7 +75,10 @@ function withGroupChat<T extends object>(
   return { ...prefs, [GROUP_CHAT_CATEGORY]: groupChatEnabled(saved as Record<string, unknown> | null, isStaff, role) };
 }
 
-// GET /api/athletes/notification-prefs?athleteId=… → { prefs, isStaff, morningReminder }
+// GET /api/athletes/notification-prefs?athleteId=… → { prefs, isStaff, morningReminder, quietHours, teammateRuns, pickedRunners, groups }
+//
+// `groups` (d0112, additive): the five preference groups' state, on / off / mixed, derived from `prefs`
+// (lib/notifications/categories.ts). Nothing renders it yet.
 //
 // `morningReminder` is the EFFECTIVE setting (academy/morning-reminder.ts readReminderPref):
 // the saved one, else the default once TRAINEE_V2_FOR_ALL is on — what the cron will do.
@@ -101,7 +110,8 @@ export async function GET(request: Request) {
       morningReminder: readReminderPref(data?.notification_prefs, TRAINEE_V2_FOR_ALL),
       quietHours: readQuietHours(data?.notification_prefs),
       teammateRuns,
-      pickedRunners: await pickedRunnerCards(supabase, teammateRuns.picked),
+      pickedRunners: await pickedRunnerCards(supabase, teammateRuns.picked, { athleteId, isStaff }),
+      groups: groupStates(data?.notification_prefs as SavedPrefs | undefined, isStaff),
     });
   } catch (err: unknown) {
     return NextResponse.json({ error: (err as Error).message }, { status: 500 });
@@ -110,6 +120,7 @@ export async function GET(request: Request) {
 
 // PUT /api/athletes/notification-prefs { athleteId, category, enabled }
 //                                    or { athleteId, language: 'he' | 'en' }
+//                                    or { athleteId, group, enabled } (d0112: every category of that group)
 // Owner-or-staff, enforced by `gate` above. Merges the single change into the
 // saved map. Degrades gracefully (501) if the column isn't migrated yet.
 //
@@ -121,14 +132,15 @@ export async function PUT(request: Request) {
   try {
     const parsed = await parseJsonBody(request, PrefsBody);
     if (!parsed.ok) return parsed.response;
-    const { athleteId, category, enabled, language } = parsed.data;
+    const { athleteId, category, enabled, language, group } = parsed.data;
     // Correlates with the client's logClient('notif-toggle-attempt', {actionId})
     // beacon — `vercel logs --search <actionId>` ties both sides together.
     console.log('[notification-prefs PUT]', request.headers.get('x-action-id'), { athleteId, category, enabled, language });
     const isLanguageChange = language !== undefined;
+    const isGroupChange = !isLanguageChange && group !== undefined;
     // S2: `group_chat` is a valid category only while group_chat_notif_kind is on (off = 400, as before).
-    const groupChatOn = !isLanguageChange && category === GROUP_CHAT_CATEGORY ? await groupChatKindOn() : false;
-    if (!athleteId || (isLanguageChange
+    const groupChatOn = !isLanguageChange && !isGroupChange && category === GROUP_CHAT_CATEGORY ? await groupChatKindOn() : false;
+    if (!athleteId || (isGroupChange ? !isPrefGroup(group) : isLanguageChange
       ? !isSupportedNotificationLocale(language)
       : !(categoriesFor({ groupChatKind: groupChatOn }) as readonly string[]).includes(category ?? ''))) {
       return NextResponse.json(
@@ -145,12 +157,16 @@ export async function PUT(request: Request) {
       return NextResponse.json({ error: 'notification_prefs not migrated (run migration 038)' }, { status: 501 });
     }
     if (cur.error) throw cur.error;
-    const next = {
-      ...(cur.data?.notification_prefs || {}),
-      // `language` is already known to be exactly 'he' or 'en' — the guard above
-      // is the strict check, so nothing needs normalizing on the way in.
-      ...(isLanguageChange ? { language } : { [category as string]: !!enabled }),
-    };
+    const saved = (cur.data?.notification_prefs || {}) as Record<string, unknown>;
+    const next = isGroupChange && isPrefGroup(group)
+      // Only that group's categories change; every other key is kept as it was (categories.ts applyGroup).
+      ? applyGroup(saved, group, !!enabled)
+      : {
+        ...saved,
+        // `language` is already known to be exactly 'he' or 'en' — the guard above
+        // is the strict check, so nothing needs normalizing on the way in.
+        ...(isLanguageChange ? { language } : { [category as string]: !!enabled }),
+      };
     const { error } = await supabase.from('athletes').update({ notification_prefs: next }).eq('id', athleteId);
     if (error) {
       if (isMigrationMissing(error)) {
@@ -160,7 +176,11 @@ export async function PUT(request: Request) {
     }
     const isStaff = isStaffRole(cur.data?.role);
     const showGroupChat = groupChatOn || (await groupChatKindOn(supabase));
-    return NextResponse.json({ prefs: withGroupChat(mergeWithDefaults(next, isStaff), next, isStaff, cur.data?.role, showGroupChat), isStaff });
+    return NextResponse.json({
+      prefs: withGroupChat(mergeWithDefaults(next as SavedPrefs, isStaff), next, isStaff, cur.data?.role, showGroupChat),
+      isStaff,
+      groups: groupStates(next as SavedPrefs, isStaff),
+    });
   } catch (err: unknown) {
     return NextResponse.json({ error: (err as Error).message }, { status: 500 });
   }
@@ -190,7 +210,7 @@ export async function PATCH(request: Request) {
       if (isMigrationMissing(cur.error)) return NextResponse.json({ error: 'notification_prefs not migrated (run migration 038)' }, { status: 501 });
       if (cur.error) throw cur.error;
       // Only real members can be picked, and never yourself: unknown ids are dropped, not stored.
-      const known = await pickedRunnerCards(supabase, runs.picked.filter((id) => id !== athleteId));
+      const known = await pickedRunnerCards(supabase, runs.picked.filter((id) => id !== athleteId), { athleteId, isStaff: isStaffRole(cur.data?.role) });
       const next = { ...((cur.data?.notification_prefs || {}) as SavedPrefs), teammateRuns: { scope: runs.scope, picked: known.map((r) => r.id) } };
       const { error } = await supabase.from('athletes').update({ notification_prefs: next }).eq('id', athleteId);
       if (error) throw error;

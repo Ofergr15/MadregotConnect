@@ -22,6 +22,7 @@ import {
 } from '@/lib/utils';
 import { assessWeek, type ActualActivity, type PlannedWorkout, type WorkoutAdherence } from '@/lib/academy/adherence';
 import { extractWorkouts, plannedForWeek } from '@/lib/academy/report';
+import { paceBandTolerancesFor } from '@/lib/pace-band/server';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
 import { withoutTwins } from '@/lib/academy/twins';
 import { isMissingMatchesTable } from '@/lib/plans/match-athlete-activities';
@@ -249,6 +250,8 @@ export async function computeRoster(
   const tolerances = settings.tolerances;
   const athletes = athleteRows.filter(isRosterMember).filter((a) => !opts.onlyAthleteId || a.id === opts.onlyAthleteId);
   const ids = athletes.map((a) => a.id);
+  // The pace band per member while `pace_band_setting` is on (lib/pace-band); the club's otherwise.
+  const tolerancesFor = await paceBandTolerancesFor(db, tolerances, ids);
   const groupNames = new Map<string, string>(((groupsRes.data || []) as Array<{ id: string; name: string }>).map((g) => [g.id, g.name]));
 
   const sharedByWeek = new Map<string, PlanRow>();
@@ -346,7 +349,7 @@ export async function computeRoster(
       // A member's sessions before they joined are not theirs to miss.
       const planned = all.filter((p) => !joined || p.date >= joined);
       const end = addDaysToDateStr(week, 6);
-      const adh = assessWeek(planned, acts.filter((x) => x.date >= week && x.date <= end), tolerances,
+      const adh = assessWeek(planned, acts.filter((x) => x.date >= week && x.date <= end), tolerancesFor(a.id),
         plan ? attribution.get(`${a.id}|${plan.id}`) : undefined);
       return { week, planId: plan?.id ?? null, planned, raw: rawByDate, adh };
     });
@@ -373,7 +376,7 @@ export async function computeRoster(
   }
   const blockByActivity = new Map<string, GradedPaceSession>();
   for (const q of qualityNeeds) {
-    blockByActivity.set(q.w.actual!.id, blockPaceOf(q.raw, q.w, lapRows.get(q.w.actual!.id), q.lane, tolerances.paceSec));
+    blockByActivity.set(q.w.actual!.id, blockPaceOf(q.raw, q.w, lapRows.get(q.w.actual!.id), q.lane, tolerancesFor(q.athleteId).paceSec));
   }
 
   // Feedback (pain) per athlete.

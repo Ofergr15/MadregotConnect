@@ -6,7 +6,10 @@ import { weekOfAction } from '@/lib/week-setup/log';
 import { israelParts } from '@/lib/week-setup/model';
 import { createServerClient } from '@/lib/supabase/server';
 import { publishGate } from '@/lib/access/publish-gate';
-import { resolveAudience, sendPushLocalized } from '@/lib/push';
+import { resolveAudience } from '@/lib/push';
+import { legacyPush } from '@/lib/notifications/legacy-transport';
+import { sendNotification } from '@/lib/notifications/send';
+import { unifiedSendersOn } from '@/lib/notifications/unified-flag';
 import { publishAnnouncement } from '@/lib/feed/announce';
 import { audienceTargets, readAudience, splitMessage } from '@/lib/publish/model';
 import { hasMigration161, pinPost, postIdsWithText, postWithText, publishClubPost } from '@/lib/publish/server';
@@ -41,6 +44,10 @@ export async function POST(request: Request) {
     { athleteId: g.user.athleteId ?? null, name: g.user.name ?? '' }, 'message', 'message_sent', text.split('\n')[0].slice(0, 60));
   // "נעוץ בראש הפיד" (161). Not for a scheduled message: its post does not exist yet.
   const pin = scheduleAt ? null : pinUntil(readPinChoice(b?.pin), new Date(), { date: typeof b?.pinDate === 'string' ? b.pinDate : null });
+  // The rows this request inserted that are still 'scheduled'. If the request fails, they go:
+  // the coach sees "the publish failed" and retries, and a left-over 'scheduled' row would be
+  // sent by cron/notifications a minute later too, so members got the push twice (14.12 report).
+  const pending = new Set<string>();
   try {
     if (pin && !(await hasMigration161(db))) return NextResponse.json({ error: MIGRATION_161 }, { status: 409 });
     // T121 (flag pack_feed_audience): a message to packs is one pack-only post per pack.
@@ -67,15 +74,21 @@ export async function POST(request: Request) {
       };
       const { data: created, error } = await db.from('scheduled_notifications').insert(row).select().single();
       if (error) throw error;
+      pending.add(created.id);
       rows++;
       if (scheduleAt) continue; // cron/notifications sends it and posts it then
-      const subs = await resolveAudience(row.audience_type, row.audience_id);
-      const r = await sendPushLocalized(subs, () => ({
-        title, body, url: row.url, tag: `notif-${created.id}`, category: 'news',
+      const push = () => ({
+        title, body, url: row.url, tag: `notif-${created.id}`, category: 'news' as const,
         ...(imageUrl ? { icon: imageUrl, image: imageUrl } : {}),
-      }));
+      });
+      // notif_unified_senders (d0112): same audience row, same resolve, same push.
+      const r = (await unifiedSendersOn())
+        ? await sendNotification('custom', { audience: row.audience_type, id: row.audience_id }, { push })
+        : await legacyPush.localized(await resolveAudience(row.audience_type, row.audience_id), push);
       sent += r.sent;
-      await db.from('scheduled_notifications').update({ status: 'sent', last_sent_at: new Date().toISOString(), sent_count: r.sent }).eq('id', created.id);
+      const marked = await db.from('scheduled_notifications').update({ status: 'sent', last_sent_at: new Date().toISOString(), sent_count: r.sent }).eq('id', created.id);
+      if (marked.error) throw marked.error;
+      pending.delete(created.id);
       await publishAnnouncement(db, { ...created, message_id: messageId });
     }
     if (pin && packPosts) { for (const id of await postIdsWithText(db, text)) await pinPost(db, id, pin); }
@@ -84,6 +97,19 @@ export async function POST(request: Request) {
     return NextResponse.json({ notifications: rows, sent, scheduled: !!scheduleAt });
   } catch (err) {
     console.error('[publish/message] failed:', err);
+    await dropPending(db, [...pending]);
     return NextResponse.json({ error: 'Failed to publish' }, { status: 500 });
   }
+}
+
+/**
+ * Deletes a failed request's still-'scheduled' rows so cron/notifications never sends them.
+ * The table has no 'failed' state (027: draft | scheduled | sent | cancelled, + 'silent'), and
+ * 'cancelled' would read in the Notification Center as a staff cancel. Only rows still
+ * 'scheduled' match, so one the cron already claimed is left alone.
+ */
+async function dropPending(db: ReturnType<typeof createServerClient>, ids: string[]) {
+  if (ids.length === 0) return;
+  const { error } = await db.from('scheduled_notifications').delete().in('id', ids).eq('status', 'scheduled');
+  if (error) console.error('[publish/message] could not drop the failed rows:', ids, error);
 }

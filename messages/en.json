@@ -2651,7 +2651,8 @@
       "news": "Updates and announcements",
       "events": "Event and race reminders",
       "management": "Running the club",
-      "plan_ready": "When the week's plan is published"
+      "plan_ready": "When the week's plan is published",
+      "sharing": "When a club member shares a workout"
     },
     "managementHint": "Sign-up requests, problem reports and system alerts",
     "morningHeader": "Morning reminder"
@@ -4739,6 +4740,32 @@
       },
       "actApproveNow": "Approve",
       "actApproved": "Approved — link sent"
+    },
+    "ip": {
+      "kpi": "On the way in",
+      "open": "Tap for the list",
+      "close": "Tap to close",
+      "title": "On the way in · {n}",
+      "hint": "Everyone counted above, by step. One reminder per person per day — the same one the step always sends.",
+      "empty": "Nobody is on the way in right now",
+      "world": {
+        "adult": "Club",
+        "youth": "Youth"
+      },
+      "step": {
+        "approve": "Waiting for approval",
+        "app": "Not in the app yet",
+        "watch": "No watch connected yet",
+        "firstRun": "No first run yet"
+      },
+      "stuckN": "{n} stuck",
+      "stuck": "Stuck",
+      "line": "{stage} · at this step {wait}",
+      "remind": "Remind",
+      "remindLink": "Send the link again",
+      "sentToday": "Reminded today",
+      "staffStep": "Waiting on staff",
+      "failed": "Not sent — try again"
     }
   },
   "pendingEmail": {
