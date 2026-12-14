@@ -36,6 +36,31 @@ const CONCURRENCY = 4;
 const MEMBER_COLS = `id, name, status, role, academy_band_id, notification_prefs, max_hr_bpm, ${DATA_FEED_COLUMNS}`;
 const MEMBER_COLS_FALLBACK = 'id, name, status, approved, role, academy_band_id, notification_prefs, garmin_auth, strava_auth';
 
+/** One academy member, as either select string returns it (the fallback lacks the sync columns). */
+interface CoverageMember {
+  id: string;
+  name: string | null;
+  status: string | null;
+  role: string | null;
+  academy_band_id: string | null;
+  notification_prefs: unknown;
+  max_hr_bpm?: number | null;
+  garmin_auth?: unknown;
+  strava_auth?: unknown;
+  garmin_last_sync_at?: string | null;
+  garmin_auth_failed_at?: string | null;
+  strava_last_sync_at?: string | null;
+  strava_auth_failed_at?: string | null;
+}
+interface Run42Row {
+  id: string; athlete_id: string; start_time: string; activity_type: string | null;
+  average_hr: number | null; source: string | null; lap2: unknown; split2: unknown;
+}
+interface Run180Row { id: string; athlete_id: string; start_time: string; activity_type: string | null; max_hr: number | null }
+interface NightRow { athlete_id: string; date: string; sleep_seconds: number | null; resting_hr: number | null }
+interface BandRow { id: string; band_number: number | null; name: string | null }
+interface PlanRow { week_start_date: string; athlete_id: string | null; status: string | null; created_at: string }
+
 /**
  * GET /api/admin/trainee-data-coverage[?format=text]
  *
@@ -62,7 +87,7 @@ export async function GET(request: Request) {
   const { denied, caller } = await resolveVerifiedCaller(request);
   if (denied) return denied;
   if (caller.viewingAsBy) {
-    return NextResponse.json({ error: 'view_as_refused', message: 'לא זמין בזמן "צפייה בתור". צא מהצפייה ונסה שוב.' }, { status: 403 });
+    return NextResponse.json({ error: 'view_as_refused', message: 'לא זמין בזמן "צפייה בתור". צאו מהצפייה ונסו שוב.' }, { status: 403 });
   }
   if (!caller.isSuperUser && !hasRole(caller, 'admin')) {
     return NextResponse.json({ error: 'Admin access required' }, { status: 403 });
@@ -78,19 +103,19 @@ export async function GET(request: Request) {
     const weekStart = planWeekStartOf(today);
 
     // ── Who: every academy member of the club (any status; the status is a column) ──
-    let members: any[] = [];
+    let members: CoverageMember[] = [];
     {
       const read = (cols: string) => supabase.from('athletes').select(cols).eq('coach_id', COACH_ID).eq('is_academy', true).order('name', { ascending: true });
-      let res: any = await read(MEMBER_COLS);
+      let res: { data: unknown; error: { code?: string; message?: string } | null } = await read(MEMBER_COLS);
       if (res.error && isMissingColumn(res.error)) res = await read(MEMBER_COLS_FALLBACK);
       if (res.error) throw res.error;
-      members = res.data || [];
+      members = (res.data as CoverageMember[] | null) || [];
       // Not an applicant still waiting for the manager (launch N12): they have no data to
       // check. A separate read, so a schema without `approved` still answers.
       const waiting = await supabase.from('athletes').select('id').eq('coach_id', COACH_ID).eq('is_academy', true).eq('approved', false);
       if (!waiting.error && waiting.data?.length) {
         const out = new Set((waiting.data as Array<{ id: string }>).map((w) => String(w.id)));
-        members = members.filter((m: any) => !out.has(String(m.id)));
+        members = members.filter((m) => !out.has(String(m.id)));
       }
     }
     const ids = members.map(m => String(m.id));
@@ -115,23 +140,23 @@ export async function GET(request: Request) {
       supabase.from('weekly_plans').select('week_start_date, athlete_id, status, created_at')
         .eq('coach_id', COACH_ID).eq('week_start_date', weekStart).order('created_at', { ascending: true }),
       // Only the second lap/split (two or more = laps, lapsWhy's rule), never the arrays.
-      readAll<any>((from, to) => supabase.from('athlete_activities')
+      readAll<Run42Row>((from, to) => supabase.from('athlete_activities')
         .select('id, athlete_id, start_time, activity_type, average_hr, source, lap2:laps->1, split2:splits->1').or(RUNS_ONLY_OR)
         .in('athlete_id', ids).gte('start_time', `${since42}T00:00:00Z`)
         .order('start_time', { ascending: true }).order('id', { ascending: true }).range(from, to)),
-      readAll<any>((from, to) => supabase.from('athlete_activities')
+      readAll<Run180Row>((from, to) => supabase.from('athlete_activities')
         .select('id, athlete_id, start_time, activity_type, max_hr').or(RUNS_ONLY_OR)
         .in('athlete_id', ids).gte('start_time', `${since180}T00:00:00Z`)
         .order('start_time', { ascending: true }).order('id', { ascending: true }).range(from, to)),
-      readAll<any>((from, to) => supabase.from('athlete_wellness')
+      readAll<NightRow>((from, to) => supabase.from('athlete_wellness')
         .select('athlete_id, date, sleep_seconds, resting_hr')
         .in('athlete_id', ids).gte('date', since30).lte('date', today)
         .order('date', { ascending: true }).order('athlete_id', { ascending: true }).range(from, to)),
     ]);
-    const bands = new Map(((bandsRes.error ? [] : bandsRes.data) || []).map((b: any) => [String(b.id), b]));
+    const bands = new Map((((bandsRes.error ? [] : bandsRes.data) || []) as BandRow[]).map((b) => [String(b.id), b]));
     const subs = new Map<string, number>();
-    for (const s of ((subsRes.error ? [] : subsRes.data) || []) as any[]) subs.set(String(s.athlete_id), (subs.get(String(s.athlete_id)) ?? 0) + 1);
-    const planRows = ((plansRes.error ? [] : plansRes.data) || []) as any[];
+    for (const s of ((subsRes.error ? [] : subsRes.data) || []) as Array<{ athlete_id: string }>) subs.set(String(s.athlete_id), (subs.get(String(s.athlete_id)) ?? 0) + 1);
+    const planRows = ((plansRes.error ? [] : plansRes.data) || []) as PlanRow[];
     const by = <T extends { athlete_id: unknown }>(rows: T[]) => {
       const m = new Map<string, T[]>();
       for (const r of rows) { const k = String(r.athlete_id); if (!m.has(k)) m.set(k, []); m.get(k)!.push(r); }
@@ -171,7 +196,7 @@ export async function GET(request: Request) {
         test: { kind: 'none', date: null, old: false, threshold: false, thresholdSec: null },
         band: band ? { number: band.band_number ?? null, name: band.name ?? null } : null,
         maxHr: {
-          fromRuns: maxHrNow((acts180By.get(id) || []) as any[], today),
+          fromRuns: maxHrNow(acts180By.get(id) || [], today),
           profile: Number(m.max_hr_bpm) > 0 ? Number(m.max_hr_bpm) : null,
         },
         wellness30: {
@@ -221,7 +246,7 @@ export async function GET(request: Request) {
           const row = loads.rows.find(r => r.activityId === String(last.id));
           latestRun = {
             date: activityLocalDateStr(last.start_time),
-            lapsWhy: lapsWhy((full as any) ?? { source: last.source, laps: null, splits: null }),
+            lapsWhy: lapsWhy((full as { source?: string | null; laps?: unknown; splits?: unknown } | null) ?? { source: last.source, laps: null, splits: null }),
             source: row?.source ?? null,
             noLoad: row?.source === 'none' ? noLoadReason(Number(last.average_hr) > 0 ? Number(last.average_hr) : null) : null,
           };

@@ -3,9 +3,10 @@ import { createServerClient } from '@/lib/supabase/server';
 import { requireStaffCaller, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { APP_VERSION } from '@/lib/version';
 import {
-  BUNDLED_NOTES, isSha, shownNotes, unreleased,
+  isSha, shownNotes, unreleased,
   type NotePick, type ReleaseNote, type ReleaseRow,
 } from '@/lib/release-notes';
+import { BUNDLED_NOTES } from '@/lib/release-notes-bundled';
 import { activeApproval, deployedSha, mainHead, markShipped, notesAt, onProduction } from '@/lib/release-server';
 
 export const dynamic = 'force-dynamic';
@@ -123,7 +124,7 @@ export async function PATCH(request: Request) {
   const { data: existing } = await supabase.from('release_note_picks').select('note_id').eq('note_id', b.note_id).maybeSingle();
   if (!existing && row.featured === undefined) row.featured = false;
   const { error } = await supabase.from('release_note_picks').upsert(row, { onConflict: 'note_id' });
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: 'Internal error' }, { status: 500 });
   return NextResponse.json({ success: true });
 }
 
@@ -140,7 +141,7 @@ export async function POST(request: Request) {
   const ids = unreleased(notes, (rel.data ?? []) as Pick<ReleaseRow, 'note_ids'>[]).map(n => n.id);
   const { error } = await supabase.from('release_approvals')
     .insert({ sha: b.sha, note_ids: ids, approved_by: caller.athleteId });
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: 'Internal error' }, { status: 500 });
   return NextResponse.json({ success: true });
 }
 
@@ -149,6 +150,6 @@ export async function DELETE(request: Request) {
   if (denied) return denied;
   const supabase = createServerClient();
   const { error } = await supabase.from('release_approvals').delete().is('shipped_at', null);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: 'Internal error' }, { status: 500 });
   return NextResponse.json({ success: true });
 }

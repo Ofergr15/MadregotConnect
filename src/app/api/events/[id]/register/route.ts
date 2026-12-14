@@ -66,6 +66,13 @@ export async function POST(
     }
     if (!event) return NextResponse.json({ error: 'Event not found' }, { status: 404 });
 
+    // Fill any free spots from the waitlist, oldest first, BEFORE deciding this caller (QA 29.11
+    // #9). A rebalance that failed after a cancel or a capacity edit is never retried otherwise,
+    // and the free spot then went to whoever tapped "coming" next — a waitlisted member jumping
+    // the older waiters, or a newcomer jumping all of them. Best-effort: the decision below still
+    // counts what is actually registered.
+    try { await rebalanceWaitlist(supabase, eventId, event.capacity ?? null); } catch (e) { console.error('register: waitlist rebalance failed:', e); }
+
     const { count: othersRegistered, error: countError } = await supabase
       .from('event_registrations')
       .select('id', { count: 'exact', head: true })

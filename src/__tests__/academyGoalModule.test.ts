@@ -120,7 +120,7 @@ describe("the coach's message when a trainee sets a goal", () => {
   });
   it('names the trainee and the race in the title', () => {
     const c = academyGoalSetCopy('he', { name: 'מיכל רז', race: 'מרתון ברלין', detail: '42.2 · 26.9 · יעד 3:15:00', block: 'קודם בסיס' });
-    expect(c.title).toBe('🎯 מיכל רז קבע/ה מטרה: מרתון ברלין');
+    expect(c.title).toBe('🎯 מטרה חדשה ל־מיכל רז: מרתון ברלין');
     expect(c.body).toBe('42.2 · 26.9 · יעד 3:15:00 · קודם בסיס');
   });
 });

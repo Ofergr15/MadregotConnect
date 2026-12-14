@@ -438,6 +438,9 @@ export interface BlockVerdict {
   /** Task 258: graded over the laps wholly inside the rep (a lap shorter than planned),
    *  because every full-length window on this lap trace took in a recovery jog. */
   innerWindow?: boolean;
+  /** Set when `plannedLengthM` was estimated through the target pace — the plan wrote
+   *  (part of) this block in time, so its length in km is not a number the coach gave. */
+  lengthEstimated?: boolean;
 }
 
 export interface BlockReport {
@@ -557,6 +560,7 @@ export function gradePlanBlocks(
       status: assessPace(actualPace, block.paceMin, block.paceMax, paceSec),
       truncated,
       ...(inner ? { innerWindow: true } : {}),
+      ...(block.lengthEstimated ? { lengthEstimated: true } : {}),
     });
     if (window) cursor = window.endM;
   }

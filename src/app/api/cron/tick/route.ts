@@ -1,3 +1,4 @@
+import { monitorCron } from '@/lib/sentry/cron';
 import { startCronRun } from '@/lib/observability/cron-run';
 import { requestIdOf } from '@/lib/observability/request-id';
 import { invalidateShared, SHARED_TAGS } from '@/lib/cache/shared';
@@ -8,7 +9,10 @@ import { sendMeetupReminders } from '@/lib/runs/meetups-server';
 import { publishBirthdayPosts } from '@/lib/feed/birthday-publish';
 import { runAnnualStoryPushes, runBirthdayStoryPushes } from '@/lib/stories/runners';
 import { createServerClient } from '@/lib/supabase/server';
-import { sendPushLocalized, resolveAudience, subscriptionsForAthletes, allAthleteIds, persistNotifications, localesForAthletes, notifyAthlete } from '@/lib/push';
+import { resolveAudience, subscriptionsForAthletes, allAthleteIds, localesForAthletes, notifyAthlete } from '@/lib/push';
+import { legacyPush } from '@/lib/notifications/legacy-transport';
+import { sendNotification } from '@/lib/notifications/send';
+import { unifiedSendersOn } from '@/lib/notifications/unified-flag';
 import {
   trainingDayBeforeCopy, trainingEveningBeforeCopy, RSVP_ACTION_LABELS, newWeekProgramCopy,
   eventTomorrowCopy, eventClosingCopy, weeklyRecapCopy, syncStalledCopy,
@@ -275,21 +279,22 @@ async function run(request: Request) {
       } else if (!(await already(tag))) {
         const url = `/dashboard?rsvp=${teamDayWeekStart}:${teamDay}`;
         const subs = await resolveAudience(ovMorning?.audience ? 'group' : 'all', ovMorning?.audience ?? null);
+        const unified = await unifiedSendersOn();
         // A club poll published in the hours before this push rides inside it, so the
         // club gets one push today, not two (lib/surveys dayBeforePushSoon, mockup
         // polls-proposal). Claimed first, so its own fallback push never goes as well.
         const joined = await claimJoinedPolls(supabase, now).catch(() => []);
         const withPolls = (c: PushCopy): PushCopy => (joined.length ? { ...c, body: `${c.body}\n📊 ${joined.map((j) => j.question).join(' · ')}` } : c);
         const build = (locale: NotificationLocale) => withPolls(withOverrideCopy(trainingDayBeforeCopy(locale, { day: teamDay }), ovMorning));
-        const { sent, byAthlete } = await sendPushLocalized(subs, (locale) => ({
+        const push = (locale: NotificationLocale) => ({
           ...build(locale), url, tag,
-          category: 'workouts',
+          category: 'workouts' as const,
           actions: [
             { action: 'rsvp_yes', title: RSVP_ACTION_LABELS[locale].yes },
             { action: 'rsvp_no', title: RSVP_ACTION_LABELS[locale].no },
           ],
           rsvp: { weekStart: teamDayWeekStart, day: teamDay },
-        }));
+        });
         // Persist a real per-athlete row (not just the #ledger: idempotency
         // marker) so this reminder actually shows up in the in-app inbox with
         // a parseable url — GET /api/notifications/inbox excludes #ledger:
@@ -298,13 +303,24 @@ async function run(request: Request) {
         // Localized per recipient for the same reason the push is: these rows
         // ARE the in-app inbox, so a Hebrew row would undo the setting the
         // moment the athlete opened the app.
-        const rowLocales = await localesForAthletes([...new Set(subs.map((s) => s.athlete_id))]);
-        await persistNotifications(subs.map((s) => ({
-          athleteId: s.athlete_id,
-          kind: 'training_before',
-          ...build(rowLocales.get(s.athlete_id) ?? DEFAULT_NOTIFICATION_LOCALE),
-          url,
-        })), byAthlete);
+        const inboxRows = async () => {
+          const rowLocales = await localesForAthletes([...new Set(subs.map((s) => s.athlete_id))]);
+          return subs.map((s) => ({
+            athleteId: s.athlete_id,
+            kind: 'training_before',
+            ...build(rowLocales.get(s.athlete_id) ?? DEFAULT_NOTIFICATION_LOCALE),
+            url,
+          }));
+        };
+        // notif_unified_senders (d0112): the same push, then the same rows with the same per-athlete counts.
+        let sent: number;
+        if (unified) {
+          ({ sent } = await sendNotification('training_before', { devices: subs }, { push, inbox: { rows: inboxRows } }));
+        } else {
+          let byAthlete: Record<string, number>;
+          ({ sent, byAthlete } = await legacyPush.localized(subs, push));
+          await legacyPush.persist(await inboxRows(), byAthlete);
+        }
         await markFired(tag, sent);
         if (joined.length) await supabase.from('scheduled_notifications').update({ sent_count: sent }).in('id', joined.map((j) => j.id));
         fired.push(`${tag} → ${sent}${joined.length ? ` (+${joined.length} poll)` : ''}`);
@@ -338,26 +354,37 @@ async function run(request: Request) {
           nonResponders = nonResponders.filter((id) => ids.has(id));
         }
         const subs = await subscriptionsForAthletes(nonResponders);
+        const unified = await unifiedSendersOn();
         const url = `/dashboard?rsvp=${teamDayWeekStart}:${teamDay}`;
         const build = (locale: NotificationLocale) => withOverrideCopy(trainingEveningBeforeCopy(locale, { day: teamDay, goingCount }), ovEvening);
-        const { sent, byAthlete } = await sendPushLocalized(subs, (locale) => ({
+        const push = (locale: NotificationLocale) => ({
           ...build(locale), url, tag,
-          category: 'workouts',
+          category: 'workouts' as const,
           actions: [
             { action: 'rsvp_yes', title: RSVP_ACTION_LABELS[locale].yes },
             { action: 'rsvp_no', title: RSVP_ACTION_LABELS[locale].no },
           ],
           rsvp: { weekStart: teamDayWeekStart, day: teamDay },
-        }));
+        });
         // Non-responders without a subscription still get an inbox row, so their
         // language is looked up from the id list rather than from `subs`.
-        const rowLocales = await localesForAthletes(nonResponders);
-        await persistNotifications(nonResponders.map((athleteId) => ({
-          athleteId,
-          kind: 'training_before',
-          ...build(rowLocales.get(athleteId) ?? DEFAULT_NOTIFICATION_LOCALE),
-          url,
-        })), byAthlete);
+        const inboxRows = async () => {
+          const rowLocales = await localesForAthletes(nonResponders);
+          return nonResponders.map((athleteId) => ({
+            athleteId,
+            kind: 'training_before',
+            ...build(rowLocales.get(athleteId) ?? DEFAULT_NOTIFICATION_LOCALE),
+            url,
+          }));
+        };
+        let sent: number;
+        if (unified) {
+          ({ sent } = await sendNotification('training_before', { devices: subs }, { push, inbox: { rows: inboxRows } }));
+        } else {
+          let byAthlete: Record<string, number>;
+          ({ sent, byAthlete } = await legacyPush.localized(subs, push));
+          await legacyPush.persist(await inboxRows(), byAthlete);
+        }
         await markFired(tag, sent);
         fired.push(`${tag} → ${sent}`);
       }
@@ -410,12 +437,17 @@ async function run(request: Request) {
           coachIds = (coaches || []).map((c: { id: string }) => c.id);
         }
         const subs = await subscriptionsForAthletes(coachIds);
-        const { sent } = await sendPushLocalized(subs, (locale) => ({
+        const push = (locale: NotificationLocale) => ({
           ...newWeekProgramCopy(locale, { dateLabel: upcomingDateLabel, parts }),
           url: `/dashboard/week?week=${upcomingWeek}`,
           tag,
-          category: 'program',
-        }));
+          category: 'program' as const,
+        });
+        // notif_unified_senders (d0112): the routed coaches above stay the recipients (devices, not
+        // `{ routed }` — the APPROVER_EMAILS fallback is this sender's own, notifyStaff doesn't have it).
+        const { sent } = (await unifiedSendersOn())
+          ? await sendNotification('program_week_missing', { devices: subs }, { push })
+          : await legacyPush.localized(subs, push);
         await markFired(tag, sent);
         fired.push(`${tag} → ${sent} (training:${hasTraining} nutrition:${hasNutrition})`);
       } else {
@@ -455,12 +487,15 @@ async function run(request: Request) {
 
       const subs = await subscriptionsForAthletes(athleteIds);
       const timeLabel = ev.start_time ? ` בשעה ${String(ev.start_time).slice(0, 5)}` : '';
-      const { sent } = await sendPushLocalized(subs, (locale) => ({
+      const push = (locale: NotificationLocale) => ({
         ...eventTomorrowCopy(locale, { name: ev.name, timeLabel, location: ev.location }),
         url: `/dashboard/calendar/${ev.id}`,
         tag,
-        category: 'events',
-      }));
+        category: 'events' as const,
+      });
+      const { sent } = (await unifiedSendersOn())
+        ? await sendNotification('event_tomorrow', { devices: subs }, { push })
+        : await legacyPush.localized(subs, push);
       await markFired(tag, sent);
       fired.push(`${tag} → ${sent}`);
     }
@@ -498,12 +533,15 @@ async function run(request: Request) {
       if (notRegisteredIds.length === 0) { await markFired(tag, 0); continue; }
 
       const subs = await subscriptionsForAthletes(notRegisteredIds);
-      const { sent } = await sendPushLocalized(subs, (locale) => ({
+      const push = (locale: NotificationLocale) => ({
         ...eventClosingCopy(locale, { name: ev.name }),
         url: `/dashboard/calendar/${ev.id}`,
         tag,
-        category: 'events',
-      }));
+        category: 'events' as const,
+      });
+      const { sent } = (await unifiedSendersOn())
+        ? await sendNotification('event_registration_closing', { devices: subs }, { push })
+        : await legacyPush.localized(subs, push);
       await markFired(tag, sent);
       fired.push(`${tag} → ${sent}`);
     }
@@ -601,6 +639,7 @@ async function run(request: Request) {
           return e.on && e.sendPush;
         });
         const allSubs = await subscriptionsForAthletes(runnerIds);
+        const unified = await unifiedSendersOn();
         const subsByAthlete = new Map<string, typeof allSubs>();
         for (const s of allSubs) {
           const arr = subsByAthlete.get(s.athlete_id) || [];
@@ -613,12 +652,16 @@ async function run(request: Request) {
             const subs = subsByAthlete.get(athleteId) || [];
             if (subs.length === 0) return 0;
             const paceStr = report.paceSeconds ? formatReportPace(report.paceSeconds) : null;
-            const { sent } = await sendPushLocalized(subs, (locale) => ({
+            const push = (locale: NotificationLocale) => ({
               ...(locale === 'he' ? storyPushCopy(numbers) : weeklyRecapCopy(locale, { km: numbers.km, runs: report.runs, pace: paceStr })),
               url: '/feed?weekStory=1',
               tag,
-              category: 'achievements',
-            }));
+              category: 'achievements' as const,
+            });
+            // notif_unified_senders (d0112): one personal push per runner, to that runner's devices.
+            const { sent } = unified
+              ? await sendNotification('weekly_report', { devices: subs }, { push })
+              : await legacyPush.localized(subs, push);
             return sent;
           }),
         );
@@ -755,6 +798,31 @@ async function run(request: Request) {
     if (polls) fired.push(`plannedPolls → ${polls}`);
   } catch (err) {
     cron.fail('planned polls', err);
+  }
+
+  // ── Race day: official chip times from the organizer (lib/race-live/official-results*.ts) ──
+  // OFF unless the `race_official_results` feature has a club row on; then only inside the results
+  // window (race_start_at + 2:45 → + 7:45), at most one request per bib per round, ≤ ~20 s of this tick.
+  // Staff get one push per finisher; members get nothing from here. Never fails the tick.
+  try {
+    const { runOfficialResults } = await import('@/lib/race-live/official-results-server');
+    const official = await runOfficialResults(supabase, { nowMs: now.getTime() });
+    for (const ev of official.events) {
+      if (ev.ran || ev.error) fired.push(`raceOfficial:${ev.eventId} → asked ${ev.asked}, written ${ev.written.length}${ev.error ? `, stopped: ${ev.error}` : ''}`);
+    }
+  } catch (err) {
+    cron.fail('race official results', err);
+  }
+
+  // ── "לא טופל" (T120, lib/academy/ask-coach-unhandled*): an ask-coach message unanswered for
+  // ASK_COACH_LEADER_REMINDER_HOURS reminds the trainee's pack leader, once per question (ledger).
+  // OFF unless `ask_coach_unhandled` has a club row on. Never fails the tick.
+  try {
+    const { runAskCoachLeaderReminders } = await import('@/lib/academy/ask-coach-unhandled-server');
+    const n = await runAskCoachLeaderReminders(supabase, now, { already, markFired });
+    if (n) fired.push(`askCoachUnhandled → ${n}`);
+  } catch (err) {
+    cron.fail('ask-coach unhandled', err);
   }
 
   // ── The academy's test reminders ─────────────────────────────────────────
@@ -1284,5 +1352,5 @@ async function runSetupSnapshots(
   return { mode, candidates: outcomes.length, sent, outcomes };
 }
 
-export async function GET(request: Request) { return run(request); }
-export async function POST(request: Request) { return run(request); }
+export const GET = monitorCron('/api/cron/tick', run);
+export const POST = monitorCron('/api/cron/tick', run);

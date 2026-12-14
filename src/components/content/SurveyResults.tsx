@@ -16,7 +16,8 @@ export interface SurveyResultsData {
   survey: { id: string; question: string; closesAt: string | null; createdAt: string; open: boolean; audience: string; pack: string | null; multi: boolean; anonymous: boolean; postId: string | null };
   asked: number;
   answered: number;
-  options: Array<{ option: string; people: Array<{ id: string; name: string }> }>;
+  /** `count` = people who picked it; `people` is empty on an anonymous poll (never named, task 212). */
+  options: Array<{ option: string; count?: number; people: Array<{ id: string; name: string }> }>;
   waiting: Array<{ pack: string | null; people: Array<{ id: string; name: string; push: boolean }> }>;
   push: { status: string; sent: number; at: string | null } | null;
   reminders: Array<{ id: string; at: string | null; state: 'scheduled' | 'sent' | 'cancelled'; sent: number; after: number | null }>;
@@ -40,9 +41,10 @@ export function SurveyResultsView({ data, busy, note, confirmClose, onAskClose, 
   const waitingCount = data.waiting.reduce((n, g) => n + g.people.length, 0);
   const noPush = data.waiting.flatMap((g) => g.people.filter((p) => !p.push));
   const withPush = waitingCount - noPush.length;
-  const total = data.options.reduce((n, o) => n + o.people.length, 0);
+  const picked = (o: SurveyResultsData['options'][number]) => o.count ?? o.people.length;
+  const total = data.options.reduce((n, o) => n + picked(o), 0);
   const share = (n: number) => (s.multi ? (data.answered ? n / data.answered : 0) : (total ? n / total : 0));
-  const top = Math.max(0, ...data.options.map((o) => o.people.length));
+  const top = Math.max(0, ...data.options.map(picked));
   const audience = s.audience === 'group' ? `דבוקה ${s.pack ?? ''}`.trim() : s.audience === 'academy' ? 'האקדמיה' : 'כל המועדון';
 
   return (
@@ -62,7 +64,7 @@ export function SurveyResultsView({ data, busy, note, confirmClose, onAskClose, 
           <small className="text-13 text-ink-400">
             {audience} · {when(s.closesAt) ? (s.open ? <>נסגר <bdi dir="ltr">{when(s.closesAt)}</bdi></> : 'נסגר') : s.open ? 'פתוח' : 'נסגר'}
             {data.push?.status === 'sent' && data.push.sent ? ` · התראה ל-${data.push.sent}` : data.push?.status === 'scheduled' ? ' · ההתראה עוד לא יצאה' : ''}
-            {s.anonymous ? ' · אנונימי לרצים' : ''}
+            {s.anonymous ? ' · אנונימי — בלי שמות' : ''}
           </small>
         </div>
         <div className="flex items-center gap-3 px-3.5 pb-3">
@@ -76,7 +78,7 @@ export function SurveyResultsView({ data, busy, note, confirmClose, onAskClose, 
 
       <Group className="mb-2.5">
         {data.options.map((o) => {
-          const n = o.people.length;
+          const n = picked(o);
           return (
             <div key={o.option} className="border-b border-[#F0F0F3] px-3.5 py-3 last:border-0">
               <div className="flex items-baseline justify-between gap-2">
@@ -86,7 +88,7 @@ export function SurveyResultsView({ data, busy, note, confirmClose, onAskClose, 
               <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-[#eeeef2]">
                 <i className="block h-full rounded-full" style={{ width: `${share(n) * 100}%`, background: 'var(--c)' }} />
               </div>
-              {n > 0 && (
+              {o.people.length > 0 && (
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   {o.people.map((p) => <span key={p.id} dir="auto" className="rounded-full bg-page px-2.5 py-1 text-[12px] font-semibold text-ink-600">{p.name}</span>)}
                 </div>
