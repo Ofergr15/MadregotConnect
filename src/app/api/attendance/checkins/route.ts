@@ -18,7 +18,7 @@ export async function GET(request: Request) {
   const { denied } = await requireStaffCaller(request);
   if (denied) return denied;
   const asked = new URL(request.url).searchParams.get('date');
-  if (asked != null && !isIsoDate(asked)) return NextResponse.json({ error: 'date must be YYYY-MM-DD' }, { status: 400 });
+  if (asked != null && !isIsoDate(asked)) return NextResponse.json({ error: 'date must be YYYY-MM-DD', code: 'bad_request' }, { status: 400 });
   const date = asked ?? israelToday();
   const { weekStart, day } = presenceKeyOf(date);
   const db = createServerClient();
@@ -27,7 +27,7 @@ export async function GET(request: Request) {
     db.from('practice_presence').select('athlete_id, present, group_label, marked_at').eq('week_start', weekStart).eq('day', day).limit(1000),
   ]);
   if ((c.error && !isMissingTable(c.error)) || (p.error && !isMissingTable(p.error))) {
-    return NextResponse.json({ error: 'Failed to load check-ins' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to load check-ins', code: 'internal' }, { status: 500 });
   }
   const checkins = (c.error ? [] : c.data || []) as CheckinIn[];
   const presence = (p.error ? [] : p.data || []) as PresenceIn[];
