@@ -19,7 +19,8 @@
 import { activityLocalDateStr, addDaysToDateStr } from '@/lib/utils';
 import type { NotificationLocale } from '@/lib/notifications/locale';
 
-export const RUN_TYPES = ['running', 'trail_running', 'treadmill_running', 'track_running', 'virtual_run'] as const;
+import { isRunType } from '@/lib/activities/sport';
+export { RUN_TYPES } from '@/lib/activities/sport';
 
 export interface YourWeekWindows {
   /** Monday of the activity week closing on `sunday` (inclusive). */
@@ -58,7 +59,7 @@ export interface YourWeekNumbers {
   planWeekRuns: number;
 }
 
-const isRun = (a: ActivityRow) => (a.distance ?? 0) > 0 && (!a.activity_type || (RUN_TYPES as readonly string[]).includes(a.activity_type));
+const isRun = (a: ActivityRow) => (a.distance ?? 0) > 0 && isRunType(a.activity_type);
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
 /**
