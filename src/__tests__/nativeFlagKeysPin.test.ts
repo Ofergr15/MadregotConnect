@@ -13,6 +13,7 @@ import { FEATURES, FEATURE_KEYS } from '@/lib/features/flags';
 // 13.12 (native r-club-day-bars): + native_club_day_bars.
 // 14.12: + native_msg_open_post (Messages: tap a club update / pinned post to open it).
 // 14.12: + native_unhandled_hours (hours until an ask-coach message counts as unhandled).
+// 14.12 (S5): + native_mgmt_youth_queue (the app's youth-queue entry key).
 const NATIVE_KEYS = [
   'native_academy_action_cards',
   'native_academy_bulk_band',
@@ -81,6 +82,7 @@ const NATIVE_KEYS = [
   'native_club_records_partial',
   'native_week_rings_own_feed',
   'native_mgmt_quiet',
+  'native_mgmt_youth_queue',
   'native_joiners_in_progress',
   'native_mgmt_access',
   'native_mgmt_access_groups',
