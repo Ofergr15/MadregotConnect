@@ -80,7 +80,9 @@ interface DashboardStats {
   totalAthletes: number;
   groupCount: number;
   planCount: number;
-  deliverySuccessRate: number;
+  /** null = nothing delivered yet (deliveryCount 0), not 0%. */
+  deliverySuccessRate: number | null;
+  deliveryCount?: number;
   recentActivity: Array<{ type: string; description: string; timestamp: string }>;
 }
 
