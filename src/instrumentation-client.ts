@@ -1,3 +1,5 @@
+import * as Sentry from '@sentry/nextjs';
+import { sentryBase } from '@/lib/sentry/options';
 import { loadPostHog } from '@/lib/analytics/posthog';
 
 // This module runs BEFORE hydration, so nothing heavy may be imported at the top
@@ -17,3 +19,8 @@ if (typeof window !== 'undefined') {
   else window.addEventListener('load', start, { once: true });
   window.setTimeout(start, 3000);
 }
+
+// Errors + performance (Sentry EU). Replay stays off; see lib/sentry/options.
+Sentry.init({ dsn: process.env.NEXT_PUBLIC_SENTRY_DSN, ...sentryBase });
+
+export const onRouterTransitionStart = Sentry.captureRouterTransitionStart;
