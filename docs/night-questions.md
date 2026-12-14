@@ -18,6 +18,24 @@ Open owner questions from the unattended night runs. Each has the safe default t
 
 - **Is per-instance (in-memory) dedupe enough, or do you want a DB table of processed Strava event ids?** Default shipped: in-memory per warm instance, plus a DB check that a `create` for an already-stored activity is skipped. A duplicate can still cost one extra sync on a cold instance, never a duplicate run (the import upserts on the Strava id). A table would need a migration; not added.
 
+## Task 189 — attendance: member self check-in
+
+- **Should self check-in be limited to a time window around a practice (e.g. 60 min before to 90 min after), or to days with a session?** Default shipped: any time on the same Israel date, today only, active members only; it is a claim the coach confirms through the existing `PUT /api/attendance/presence` (staff marking already existed, so this PR adds only the member side + a staff day view `GET /api/attendance/checkins`). A self check-in never writes `practice_presence`.
+## Task 190 — private coach notes per athlete
+
+- **Who should see a runner's coach notes?** Default shipped: the same scope as their pain reports (admins + club coaches for club runners; the academy manager + the runner's own academy coaches for trainees); edit/delete by the author or an admin; soft delete. Never the runner (even if staff), never any member response — a test fails if any other file reads `athlete_coach_notes`.
+## Task 187 — pain report staff follow-up
+
+- **Should a follow-up "closed" also resolve the runner's report (stop the 2-day check-in questions)?** Default shipped: no — follow-up status is the staff side only; closing the report stays on `POST /api/pain-reports/{id}/close`. Who may work it: the report's routed recipients (`painRecipientIds`, i.e. the `pain_report` routing rows) plus admins; a coach the routing screen switched off can still read the report but gets 403 on the follow-up.
+## Task 153 — Scheduled messages/polls (composer model + dry-run sender)
+
+- **When should the composer really send, and should `/api/cron/scheduled-composer` be put on a schedule?** Default shipped: the model is a separate table (`scheduled_composer_items`, migration 327, file only), so the real sender (`/api/cron/notifications`, which reads `scheduled_notifications`) never sees these rows. The cron is a dry run only: it records each due occurrence in `scheduled_composer_dry_runs` with its audience and device counts, then moves the item on to its next time. It is NOT in vercel.json. Writes are for approvers, admins and the super user (the same people who publish surveys); reads are for any staff member. "High" importance is stored but changes nothing yet; it is meant to map to a time-sensitive push once sending exists.
+## Task 152 — Move runner between packs (atomic)
+
+- **Should the existing coach move in PUT /api/athletes (the web pack sheet) also go through `move_athlete_group()` once migration 326 is applied?** Default shipped: no. The new `POST /api/admin/pack-move` (for the native screens) is atomic and audited: one function writes group_id, the pack history and the audit row in a single transaction, and returns 409 until 326 is pasted. PUT /api/athletes keeps its current best-effort path. Any staff member can move a runner, the same as today. The move takes effect from today, and a member's pending Saturday change is cancelled and named in the summary.
+## Task 151 — "Who hasn't run" + bulk message
+
+- **Should the bulk message to "who hasn't run" really send (one `coach_message` per person, the same as POST /api/coach/message), and is 20 dry runs an hour per staff member the right limit?** Default shipped: dry run only — `dryRun: false` is refused with 400; every dry run is an audit row in `staff_bulk_message_log` (migration 325, file only), and those rows are the rate limit (20/hour per staff member). "Hasn't run" = no run in the current activity week (Monday–Sunday, the watch's week); strength sessions don't count as a run.
 ## Task 164 — Sized image variants
 
 - **Backfill variants for avatars and feed photos uploaded before this?** Default shipped: no backfill. Only new uploads get `sized/…@128/512.webp` (avatars) and `@640/1080.webp` (feed photos); an old URL has no `sz=` marker and is drawn as before. A one-off script could re-render the existing ~club-size set; not written, it would write to prod storage.
@@ -88,6 +106,10 @@ Open owner questions from the unattended night runs. Each has the safe default t
 ## Task 146 — race-day dry run
 
 - **A phone that restarts mid-race loses the distance run while it was off (≈ 700 m for 3 min).** Should the server fill the gap (e.g. estimate from the last pace × offline time, or snap to the next official split), or keep showing only what was measured? Default shipped: nothing changes in the server — the dry run just measures and documents it (docs/race-day-dryrun.md). The board's official splits are unaffected.
+## Task 182 — group chat photo messages
+
+- **How long should a chat photo link live, and should we keep the camera original?** Default shipped: links are signed for 5 minutes per read (the client re-asks with `GET /api/group-chat/photos?messageIds=`), and only three re-encoded WebP sizes (320 / 1080 / 2048 long edge, EXIF and GPS dropped) are stored in the private `group-chat-media` bucket (migration 347) — the original is never kept. Open: longer TTL for flaky connections, or a full-resolution download for staff?
+- Built standalone from main (does not import #255's variant helpers or #246's `/api/files` route, both still open); when those merge, the sharp step can move onto `lib/images/variants-server.ts`.
 
 ## Task 157 — Kudos counts consistent between feed, run detail and notifications
 
