@@ -842,7 +842,10 @@ podium, progress — it used to read only a test caller's `scope`, so an adult's
 screens (`packMembers(db, id, viewer)`), the academy benchmark board and `/api/public/stats`; pinned by
 `src/__tests__/youthAdultRoutesY6.test.ts`. Y6b (14.12): workout shares (list, respond, create, pack-share push), the notification-prefs
 picked runners, `academy/segments` bands, `plans/week?lane=`, follow and the quality session (no youth at all: it feeds a
-public post) — pinned by `src/__tests__/youthAdultRoutesY6b.test.ts`. If you add a member-facing list of people, a feed read, a map or a push, filter it
+public post) — pinned by `src/__tests__/youthAdultRoutesY6b.test.ts`. Y5 (14.12) closed the rest of the location surface: no LiveTrack link stored for a youth (race-live
+`entries`), no live-map opt-in, no GPX (`activities/gpx`, the youth included), no trace / start point / place from
+`garmin/activity-details`, no route in the week story's long run or the academy workout sheet, and nothing to the run-chat
+model or its run cards — pinned by `src/__tests__/youthNoLocationY5.test.ts`. If you add a member-facing list of people, a feed read, a map or a push, filter it
 through `callerVisibility(db, caller)` / `hiddenFromCaller` / `gpsWithheld` / `sameWorldRecipients`, or a minor
 shows up in it.
 **A youth's week is only their own** (Y2): `youthPlanReader` (`src/lib/plans/scope-server.ts`) makes a youth read
