@@ -955,6 +955,11 @@ export interface AcademyReportRow {
   plannedCount: number;
   completionRate: number; // 0..1
   avgScore: number; // 0..1
+  /**
+   * Run km in the ACTIVITY week (Mon–Sun) inside the plan week — the figure the
+   * trainee's watch shows. Absent → the column is not drawn.
+   */
+  kmWeek?: number;
 }
 
 function pct(n: number): string {
@@ -967,16 +972,32 @@ function rateColor(rate: number): string {
   return '#AD3838';
 }
 
-export async function sendAcademyWeeklyReport(params: {
+export interface AcademyWeeklyReportParams {
+  /** Plan week (Sun–Sat): the compliance columns. */
   weekStart: string;
   weekEnd: string;
+  /** Activity week (Mon–Sun) the km column counts; required for the column to show. */
+  kmWeekStart?: string;
+  kmWeekEnd?: string;
   rows: AcademyReportRow[];
   to?: string;
-}): Promise<SendResult> {
-  const { weekStart, weekEnd, rows } = params;
-  if (rows.length === 0) {
+}
+
+export async function sendAcademyWeeklyReport(params: AcademyWeeklyReportParams): Promise<SendResult> {
+  if (params.rows.length === 0) {
     return { ok: false, status: 'skipped', code: 'no-rows', reason: 'No athletes to report on', logId: null };
   }
+  const { subject, html } = academyWeeklyReportEmail(params);
+  return sendEmail({ template: 'academy_weekly_report', to: params.to || ADMIN_EMAIL, subject, html });
+}
+
+/**
+ * The weekly report's subject + HTML, built without sending — what the cron mails
+ * and what GET /api/academy/weekly-report/preview shows (dry run).
+ */
+export function academyWeeklyReportEmail(params: AcademyWeeklyReportParams): { subject: string; html: string } {
+  const { weekStart, weekEnd, rows } = params;
+  const showKm = !!params.kmWeekStart && !!params.kmWeekEnd && rows.some(r => typeof r.kmWeek === 'number');
 
   // 4.10 — how the club writes a date. Pure string work, so no timezone can move it.
   const fmt = (d: string) => { const [, m, day] = d.split('-'); return `${Number(day)}.${Number(m)}`; };
@@ -995,13 +1016,12 @@ export async function sendAcademyWeeklyReport(params: {
         <td style="${cell} text-align: right; font-weight: 700; color: #1D1E26;">${esc(r.name)}</td>
         <td style="${cell} color: #2D2E38;">${r.completedCount}/${r.plannedCount}</td>
         <td style="${cell} font-weight: 800; color: ${rateColor(r.completionRate)};">${pct(r.completionRate)}</td>
-        <td style="${cell} color: #5F5F5F;">${pct(r.avgScore)}</td>
+        <td style="${cell} color: #5F5F5F;">${pct(r.avgScore)}</td>${showKm ? `
+        <td style="${cell} color: #2D2E38;">${(r.kmWeek ?? 0).toFixed(1)}</td>` : ''}
       </tr>`)
     .join('');
 
-  return sendEmail({
-    template: 'academy_weekly_report',
-    to: params.to || ADMIN_EMAIL,
+  return {
     subject: `🎓 דוח אקדמיה שבועי · ${fmt(weekStart)}–${fmt(weekEnd)}`,
     html: renderEmail({
       signoff: false,
@@ -1020,15 +1040,22 @@ export async function sendAcademyWeeklyReport(params: {
               <th style="padding: 8px; text-align: right;">מתאמן</th>
               <th style="padding: 8px;">בוצעו</th>
               <th style="padding: 8px;">ביצוע</th>
-              <th style="padding: 8px;">לפי התוכנית</th>
+              <th style="padding: 8px;">לפי התוכנית</th>${showKm ? `
+              <th style="padding: 8px;">ק״מ</th>` : ''}
             </tr>
           </thead>
           <tbody>${tableRows}</tbody>
         </table>`,
       cta: { label: 'לאקדמיה ←', href: openInAppHref(APP_URL, '/dashboard/academy') },
-      notes: ['"לפי התוכנית" = כמה מיעדי המרחק, הזמן והקצב הושגו בממוצע באימונים שבוצעו.'],
+      notes: [
+        '"לפי התוכנית" = כמה מיעדי המרחק, הזמן והקצב הושגו בממוצע באימונים שבוצעו.',
+        // The two anchors, said out loud (CLAUDE.md "Week starts"): the plan counts
+        // Sun–Sat, the km column counts the watch's Mon–Sun, so neither looks wrong
+        // next to the device.
+        ...(showKm ? [`ק״מ = ריצות ${fmt(params.kmWeekStart!)}–${fmt(params.kmWeekEnd!)} (שבוע שני–ראשון, כמו בשעון).`] : []),
+      ],
     }),
-  });
+  };
 }
 
 /**
