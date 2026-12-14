@@ -4,6 +4,7 @@ import { isFeatureEnabled } from '@/lib/features/server';
 import { createRateLimiter } from '@/lib/academy/intake';
 import { resendOwnDay } from '@/lib/watch/resend-day';
 import { israelToday } from '@/lib/utils';
+import { isCalendarDate } from '@/lib/calendar-date';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 120;
@@ -20,7 +21,6 @@ export const maxDuration = 120;
  * Never returns Garmin tokens.
  */
 const allow = createRateLimiter(5, 60 * 60 * 1000);
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export async function POST(request: Request) {
   try {
@@ -33,7 +33,7 @@ export async function POST(request: Request) {
 
     const body = await request.json().catch(() => ({})) as { date?: unknown };
     const date = body?.date === undefined || body?.date === null ? israelToday() : body.date;
-    if (typeof date !== 'string' || !DATE_RE.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`))) {
+    if (typeof date !== 'string' || !isCalendarDate(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`))) {
       return NextResponse.json({ error: 'date must be YYYY-MM-DD' }, { status: 400 });
     }
 

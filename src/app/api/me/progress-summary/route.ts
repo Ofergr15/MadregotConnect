@@ -109,6 +109,6 @@ export async function GET(request: Request) {
     });
   } catch (err: any) {
     console.error('[me/progress-summary] failed:', err);
-    return NextResponse.json({ error: err?.message || 'Failed to load' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to load' }, { status: 500 });
   }
 }

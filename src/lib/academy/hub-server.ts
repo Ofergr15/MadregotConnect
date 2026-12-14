@@ -14,6 +14,7 @@ import {
 } from './service-promises';
 import { capacityOf, loadState, type LoadState } from './capacity';
 import { pipeline, roundBuckets, type HubView, type PipelineCounts } from './hub';
+import { noteSwallowed } from '@/lib/errors/swallowed';
 
 type Db = ReturnType<typeof createServerClient>;
 
@@ -142,7 +143,12 @@ export async function readHub(opts: {
         const n = active.get(c.id) || 0; const cap = capacityOf(c.academy_capacity);
         return { id: c.id, name: c.name, active: n, capacity: cap, state: loadState(n, cap), broken: payload.counts.byCoach[c.id] || 0 };
       });
-    const registered = await safe<any[]>(supabase.from('academy_candidates').select('id').is('accepted_at', null), []);
+    // "נרשמו": candidates still in the funnel — not accepted (126) and not archived (110). Archived
+    // ones counted too, so the number never matched the funnel list (which hides archived by
+    // default) and only grew (14.12 report). If the archived filter errors, the old count stands.
+    const candidates = () => supabase.from('academy_candidates').select('id').is('accepted_at', null);
+    const registered = (await safe<{ id: string }[] | null>(candidates().is('archived_at', null), null))
+      ?? await safe<{ id: string }[]>(candidates(), []);
     payload.pipeline = pipeline(trainees.map((t) => ({ coachIds: t.coachIds, paused: t.paused, hasAnyPlan: by(plans, t.athleteId).length > 0 })), registered.length);
     const tests = await safe<any[]>(supabase.from('benchmark_results').select('athlete_id, time_seconds, test_name').in('athlete_id', ids), []);
     payload.roundBuckets = roundBuckets(tests.filter((t) => /2000/.test(String(t.test_name || ''))).map((t) => Number(t.time_seconds)));
@@ -186,7 +192,7 @@ async function readSelf(
   try {
     const v = await fetchWeeklyVolume(supabase, { athleteIds: [id], weeks: 12, currentWeekStart: getActivityWeekStart(now) });
     weeklyKm = (v.byAthlete.get(id) || []).map((w) => ({ weekStart: w.weekStart, km: Math.round(w.meters / 100) / 10 }));
-  } catch { /* volume is decoration on this screen */ }
+  } catch (err) { noteSwallowed('academy.hub.volume', err); /* volume is decoration on this screen */ }
   return {
     coach: coach ? { id: coach.id, name: coach.name, medianReplyHours: medianReplyHours(pairs), lastWroteAt: coachFb.map((f) => f.sent_at || f.created_at).sort().at(-1) ?? null } : null,
     reportOpenFor: null,

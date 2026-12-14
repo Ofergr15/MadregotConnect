@@ -80,7 +80,38 @@ describe('POST /api/feed/like contract', () => {
       expect(notified).toHaveLength(0);
     } finally { db.client.from = sel; }
   });
-  it('malformed JSON is 500', async () => {
-    expect((await like(null, '{')).status).toBe(500);
+  it('liked:true sets the state idempotently: a replay stays liked and notifies once', async () => {
+    const first = await like({ itemId: 'post', liked: true });
+    expect(first).toMatchObject({ status: 200, body: { liked: true } });
+    const replay = await like({ itemId: 'post', liked: true });
+    expect(replay).toMatchObject({ status: 200, body: { liked: true } });
+    expect(mine()).toBe(1);
+    expect(notified).toHaveLength(1);
+  });
+  it('liked:false sets the state idempotently: unlikes, and a replay stays unliked', async () => {
+    await like({ itemId: 'post' });
+    expect((await like({ itemId: 'post', liked: false })).body.liked).toBe(false);
+    expect(mine()).toBe(0);
+    expect((await like({ itemId: 'post', liked: false })).body.liked).toBe(false);
+    expect(mine()).toBe(0);
+    expect(notified).toHaveLength(1); // only the first like
+  });
+  it('liked:false on an item never liked is a no-op', async () => {
+    const r = await like({ itemId: 'post', liked: false });
+    expect(r).toMatchObject({ status: 200, body: { liked: false } });
+    expect(mine()).toBe(0);
+    expect(notified).toHaveLength(0);
+  });
+  it('liked present but not a boolean is 400 and writes nothing', async () => {
+    for (const liked of [null, 'true', 1, {}]) {
+      const r = await like({ itemId: 'post', liked });
+      expect(r.status).toBe(400);
+      expect(r.body.error).toBe('Invalid body');
+    }
+    expect(mine()).toBe(0);
+    expect(notified).toHaveLength(0);
+  });
+  it('malformed JSON is 400 (task 107 body validation)', async () => {
+    expect((await like(null, '{')).status).toBe(400);
   });
 });

@@ -10,11 +10,11 @@ import {
   daysFrom, loadDecisions, loadTestBasis, recordDecision, writeWeek,
 } from '@/lib/academy/coach-tools-server';
 import type { ParsedWorkout } from '@/lib/ai/types';
+import { isCalendarDate } from '@/lib/calendar-date';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 120;
 
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
  * POST /api/academy/missed-week { athleteId, weekStart, option } — "לעדכן את השבוע הבא" on
@@ -34,7 +34,7 @@ export async function POST(request: Request) {
   try {
     const body = await request.json().catch(() => ({}));
     const athleteId = typeof body?.athleteId === 'string' ? body.athleteId.trim() : '';
-    const weekStart = typeof body?.weekStart === 'string' && DATE.test(body.weekStart) ? planWeekStartOf(body.weekStart) : '';
+    const weekStart = typeof body?.weekStart === 'string' && isCalendarDate(body.weekStart) ? planWeekStartOf(body.weekStart) : '';
     const option = body?.option as MissedOption;
     if (!athleteId || !weekStart || !MISSED_OPTIONS.includes(option)) {
       return NextResponse.json({ error: 'athleteId, weekStart and option are required' }, { status: 400 });

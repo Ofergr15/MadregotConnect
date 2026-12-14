@@ -1,7 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { classifyWorkout, sessionFrame, sessionHeadline } from '@/lib/plans/session-summary';
 import { LATIN_UNITS } from '@/lib/plans/step-display';
 import type { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
+
+vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({}) }));
+const { buildWeekSessions } = await import('@/lib/plans/workout-parsing');
+const { qualityWorkout } = await import('@/lib/quality-session/server');
 
 // The shapes here are the real week of 2026-09-06 (group ❶), reduced to the
 // parts each assertion is about. Every one of them was rendered wrong before:
@@ -32,6 +36,8 @@ describe('classifyWorkout', () => {
   it('takes the coach\'s word for it', () => {
     expect(classifyWorkout(workout('יום שישי - ITALIAN MEDIO', [km(20)]))).toBe('tempo');
     expect(classifyWorkout(workout('Fartlek 20/40', [km(10)]))).toBe('fartlek');
+    expect(classifyWorkout(workout('פארטלק 20/40', [km(10)]))).toBe('fartlek');
+    expect(classifyWorkout(workout('פרטלק 20/40', [km(10)]))).toBe('fartlek');
     expect(classifyWorkout(workout('Pyramid session', [km(10)]))).toBe('intervals');
   });
 
@@ -57,6 +63,84 @@ describe('classifyWorkout', () => {
       step({ repeatCount: 5, repeatSteps: [step({ type: 'interval', durationType: 'distance', durationValue: 300 })] }),
     ]);
     expect(classifyWorkout(tuesday)).toBe('intervals');
+  });
+
+  // Round 16: a session named only by its date, written "חימום + 10 ק״מ בקצב", used to fall
+  // through to easy — so the quality name, the plan type and the score ring all skipped it.
+  describe('a sustained block faster than easy is tempo', () => {
+    const WEEK_EASY = { min: 290, max: 330 }; // the club's 4:50–5:30
+
+    const dateNamedTempo = (paceMin = 265, paceMax = 275) => workout('יום ראשון', [
+      step({ type: 'warmup', durationType: 'distance', durationValue: 2000, targetZone: 'easy' }),
+      km(10, { targetType: 'pace', targetPaceMinPerKm: paceMin, targetPaceMaxPerKm: paceMax }),
+    ]);
+
+    it('against the week\'s easy band', () => {
+      expect(classifyWorkout(dateNamedTempo(), { easyBand: WEEK_EASY })).toBe('tempo');
+    });
+
+    it('without the week, against the session\'s own warm-up pace', () => {
+      const w = workout('יום שלישי', [
+        km(2, { type: 'warmup', targetPaceMinPerKm: 310, targetPaceMaxPerKm: 330 }),
+        km(8, { targetPaceMinPerKm: 250, targetPaceMaxPerKm: 260 }),
+        km(2, { type: 'cooldown', targetPaceMinPerKm: 310, targetPaceMaxPerKm: 330 }),
+      ]);
+      expect(classifyWorkout(w)).toBe('tempo');
+    });
+
+    it('with no easy pace written anywhere, against the global default', () => {
+      expect(classifyWorkout(dateNamedTempo())).toBe('tempo');
+    });
+
+    it('from a work zone, with no pace at all', () => {
+      const w = workout('יום חמישי', [
+        step({ type: 'warmup', durationType: 'distance', durationValue: 2000 }),
+        km(8, { targetType: 'pace', targetZone: 'marathon_pace' }),
+      ]);
+      expect(classifyWorkout(w)).toBe('tempo');
+    });
+
+    it('leaves an easy run at the easy band easy', () => {
+      const easy = workout('יום שני', [km(12, { targetPaceMinPerKm: 290, targetPaceMaxPerKm: 330 })]);
+      expect(classifyWorkout(easy, { easyBand: WEEK_EASY })).toBe('easy');
+      expect(classifyWorkout(easy)).toBe('easy');
+    });
+
+    it('leaves a gently faster second half easy (not clear of its own easy pace)', () => {
+      const w = workout('יום רביעי', [
+        km(5, { type: 'warmup', targetPaceMinPerKm: 320, targetPaceMaxPerKm: 330 }),
+        km(5, { targetPaceMinPerKm: 300, targetPaceMaxPerKm: 310 }),
+      ]);
+      expect(classifyWorkout(w)).toBe('easy');
+    });
+
+    it('does not count a fast warm-up or cool-down', () => {
+      const w = workout('יום שישי', [
+        km(3, { type: 'warmup', targetPaceMinPerKm: 250, targetPaceMaxPerKm: 260 }),
+        km(9, { targetPaceMinPerKm: 300, targetPaceMaxPerKm: 330 }),
+      ]);
+      expect(classifyWorkout(w, { easyBand: WEEK_EASY })).toBe('easy');
+    });
+
+    it('needs a real slab of the session, not a short pickup', () => {
+      const w = workout('יום ראשון', [
+        km(12, { targetPaceMinPerKm: 300, targetPaceMaxPerKm: 330 }),
+        km(1, { targetPaceMinPerKm: 250, targetPaceMaxPerKm: 260 }),
+      ]);
+      expect(classifyWorkout(w, { easyBand: WEEK_EASY })).toBe('easy');
+    });
+
+    it('keeps a 20 km+ run with a marathon-pace block the long run', () => {
+      const w = workout('יום שישי', [
+        km(2, { type: 'warmup' }),
+        km(20, { targetPaceMinPerKm: 265, targetPaceMaxPerKm: 270 }),
+      ]);
+      expect(classifyWorkout(w, { easyBand: WEEK_EASY })).toBe('long_run');
+    });
+
+    it('the name still wins', () => {
+      expect(classifyWorkout(workout('ריצת שחרור', dateNamedTempo().steps), { easyBand: WEEK_EASY })).toBe('easy');
+    });
   });
 
   it('falls back to easy with nothing to go on', () => {
@@ -147,5 +231,24 @@ describe('sessionFrame', () => {
       km(5, { targetPaceMinPerKm: 280, targetPaceMaxPerKm: 300 }),
     ];
     expect(sessionFrame(friday, FRAME)).toBe('5 km');
+  });
+});
+
+// Round 16: what api/dashboard/weekly (`sessions[].type`) and the quality name read.
+describe('date-named tempo through the week builders', () => {
+  const easyDay = (dow: number) => workout('יום', [km(12, { targetPaceMinPerKm: 290, targetPaceMaxPerKm: 330 })], { dayOfWeek: dow });
+  const tempoDay = workout('יום ראשון', [
+    step({ type: 'warmup', durationType: 'distance', durationValue: 2000, targetZone: 'easy' }),
+    km(10, { targetType: 'pace', targetPaceMinPerKm: 265, targetPaceMaxPerKm: 275 }),
+  ], { dayOfWeek: 0 });
+
+  it('types the session tempo in the week, and leaves the easy days easy', () => {
+    const sessions = buildWeekSessions([tempoDay, easyDay(1), easyDay(3)]);
+    expect(sessions.map((s) => s.type)).toEqual(['tempo', 'easy', 'easy']);
+  });
+
+  it('makes it the day\'s quality session', () => {
+    expect(qualityWorkout([tempoDay, easyDay(1)], 0)).toEqual({ name: 'יום ראשון', type: 'tempo' });
+    expect(qualityWorkout([tempoDay, easyDay(1)], 1)).toBeNull();
   });
 });

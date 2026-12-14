@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { expectIosContract } from './helpers/ios-contract';
 
 /**
  * GET /api/groups memoises its body for 10s per coach, and the body depends on the
@@ -50,5 +51,17 @@ describe('groups list cache', () => {
     expect(await emails('c-runner-first')).toEqual([null]);
     h.isStaff = true;
     expect(await emails('c-runner-first')).toEqual(['dana@example.com']);
+  });
+
+  it('fits the iOS groups contract for a runner and for staff', async () => {
+    const { GET } = await import('@/app/api/groups/route');
+    for (const staff of [false, true]) {
+      h.isStaff = staff;
+      const res = await GET(new Request(`http://x/api/groups?coach_id=c-contract-${staff}`));
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.groups).toHaveLength(1);
+      expectIosContract('groups', body);
+    }
   });
 });

@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireContentStaff } from '@/lib/auth/require-content-staff';
-import { israelToday } from '@/lib/utils';
+import { addDaysToDateStr, israelToday } from '@/lib/utils';
+import { isCalendarDate } from '@/lib/academy/test-input';
 import { mentionToken } from '@/lib/feed/mentions';
 import { publishClubPost } from '@/lib/publish/server';
 import { isMissing163, readResults, readSuggestions } from '@/lib/champions/server';
@@ -39,7 +40,7 @@ export async function POST(request: Request) {
   const distance = b.distance as ChampDistance;
   const seconds = Number(b.seconds);
   const raceDate = String(b.raceDate || '');
-  if (typeof b.athleteId !== 'string' || !CHAMP_DISTANCES.includes(distance) || !Number.isInteger(seconds) || seconds <= 0 || !/^\d{4}-\d{2}-\d{2}$/.test(raceDate)) {
+  if (typeof b.athleteId !== 'string' || !CHAMP_DISTANCES.includes(distance) || !Number.isInteger(seconds) || seconds <= 0 || !validRaceDate(raceDate)) {
     return NextResponse.json({ error: 'bad result' }, { status: 400 });
   }
   const db = createServerClient();
@@ -56,8 +57,8 @@ export async function POST(request: Request) {
   const today = israelToday();
   const place = mine ? placeOf(rows, mine, today) : null;
   let posted = false;
-  if (mine && place && place <= TOP && raceDate >= addDays(today, -30)) {
-    const until = addDays(today, 3);
+  if (mine && place && place <= TOP && raceDate >= addDaysToDateStr(today, -30)) {
+    const until = addDaysToDateStr(today, 3);
     await publishClubPost(db, {
       body: `🏅 ${mentionToken(mine.name, mine.athleteId)} ${enteredVerb(mine.gender)} למקום ${place} באלופי המדרגות · ${DISTANCE_LONG[distance]} · ${fmtRaceTime(seconds)}`,
       payload: { kind: 'celebration', celebrationType: 'achievement', honoreeIds: [mine.athleteId], honoreeId: mine.athleteId, date: today, until, champions: { distance, place, resultId: id } },
@@ -77,7 +78,7 @@ export async function DELETE(request: Request) {
 
 const valid = (x: Record<string, unknown>) =>
   typeof x.athleteId === 'string' && CHAMP_DISTANCES.includes(x.distance as ChampDistance)
-  && Number.isInteger(Number(x.seconds)) && Number(x.seconds) > 0 && /^\d{4}-\d{2}-\d{2}$/.test(String(x.raceDate || ''));
+  && Number.isInteger(Number(x.seconds)) && Number(x.seconds) > 0 && validRaceDate(x.raceDate);
 
 async function bulk(items: Array<Record<string, unknown>>, by: string | null) {
   const db = createServerClient();
@@ -107,13 +108,18 @@ export async function PATCH(request: Request) {
   const patch: Record<string, unknown> = {};
   if ('seconds' in b) { const n = Number(b.seconds); if (!Number.isInteger(n) || n <= 0) return NextResponse.json({ error: 'bad time' }, { status: 400 }); patch.seconds = n; }
   if ('distance' in b) { if (!CHAMP_DISTANCES.includes(b.distance as ChampDistance)) return NextResponse.json({ error: 'bad distance' }, { status: 400 }); patch.distance = b.distance; }
-  if ('raceDate' in b) { if (!/^\d{4}-\d{2}-\d{2}$/.test(String(b.raceDate))) return NextResponse.json({ error: 'bad date' }, { status: 400 }); patch.race_date = b.raceDate; }
+  if ('raceDate' in b) { if (!validRaceDate(b.raceDate)) return NextResponse.json({ error: 'bad date' }, { status: 400 }); patch.race_date = b.raceDate; }
   if ('raceName' in b) patch.race_name = typeof b.raceName === 'string' && b.raceName.trim() ? b.raceName.trim().slice(0, 80) : null;
   if (!Object.keys(patch).length) return NextResponse.json({ error: 'nothing to change' }, { status: 400 });
   const { error } = await createServerClient().from('race_results').update(patch).eq('id', b.id).is('deleted_at', null);
   return error ? NextResponse.json({ error: 'failed' }, { status: 500 }) : NextResponse.json({ ok: true });
 }
 
-function addDays(iso: string, n: number) {
-  const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10);
+/**
+ * A race date: a real calendar day, not after today (Israel). "2026-02-30" used to pass the
+ * shape check and fail in Postgres as a 500 ("save failed"); a future date put a result on
+ * the board before the race was run (round 8 bug hunt).
+ */
+function validRaceDate(v: unknown, today = israelToday()): v is string {
+  return typeof v === 'string' && isCalendarDate(v) && v <= today;
 }

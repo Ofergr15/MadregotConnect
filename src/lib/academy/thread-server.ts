@@ -7,6 +7,7 @@ import {
   type AcademyFeedbackAttachment,
 } from './thread';
 import { coachIdsOf } from './trainee-coaches';
+import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 import type { TraineeFeedback } from '@/components/academy/FeedbackCard';
 
 // ── The academy thread, server side ─────────────────────────────────────────
@@ -16,39 +17,66 @@ import type { TraineeFeedback } from '@/components/academy/FeedbackCard';
 // bearing, not tidiness.
 
 /**
+ * A roster read for a membership diff: the ids, and whether every read behind them succeeded.
+ * Only a complete roster may drive a removal — a failed read (timeout, 5xx) reads as "nobody" and
+ * diffing against it ejects staff (Q29-2). A source whose table or column doesn't exist yet
+ * (42P01 / 42703, a migration not pasted) is complete and empty: it holds nobody, for certain.
+ */
+export interface Roster { ids: string[]; complete: boolean }
+
+type Read = () => PromiseLike<{ data: unknown; error: unknown }>;
+
+/** Run roster reads; ids from every read that answered, complete unless one failed for a reason other than missing schema. */
+export async function readRoster(reads: Read[]): Promise<Roster & { errors: unknown[] }> {
+  const ids = new Set<string>();
+  const errors: unknown[] = [];
+  await Promise.all(reads.map(async (q) => {
+    try {
+      const { data, error } = await q();
+      if (error) throw error;
+      for (const r of (data || []) as Array<{ id: string }>) if (r?.id) ids.add(r.id);
+    } catch (err) {
+      if (!isSchemaMissing(err)) errors.push(err);
+    }
+  }));
+  return { ids: [...ids], complete: errors.length === 0, errors };
+}
+
+function errText(err: unknown): string {
+  return String((err as { message?: unknown } | null)?.message ?? err);
+}
+
+/**
  * The academy's managers, by the same definition `isAcademyManager` gates on
  * (pairing-server.ts): everyone holding `academy_manager` (in `extra_roles`, migration
  * 127 — never an account's primary role, see lib/auth/roles.ts) and every super user
  * (Ofer, 2026-10-19: he sees the whole academy the way Eldar does). Admins are added
- * by `academyManagerSeatIds`. Best-effort per source: a database without 127 or 084,
- * or any error, is simply nobody from that source.
+ * by `academyManagerSeatIds`. A database without 127 or 084 is simply nobody from that
+ * source; any other error is nobody too, unless `strict` (then it throws).
  */
-export async function academyManagerAthleteIds(supabase: SupabaseClient): Promise<string[]> {
-  const ids = new Set<string>();
-  const read = async (q: () => PromiseLike<{ data: unknown; error: unknown }>) => {
-    try {
-      const { data, error } = await q();
-      if (!error) for (const r of (data || []) as Array<{ id: string }>) if (r.id) ids.add(r.id);
-    } catch {
-      // That source is unavailable; the other still counts.
-    }
-  };
-  await Promise.all([
-    read(() => supabase.from('athletes').select('id').contains('extra_roles', ['academy_manager'])),
-    read(() => supabase.from('athletes').select('id').eq('is_super_user', true)),
+export async function academyManagerAthleteIds(supabase: SupabaseClient, opts: { strict?: boolean } = {}): Promise<string[]> {
+  const r = await readRoster([
+    () => supabase.from('athletes').select('id').contains('extra_roles', ['academy_manager']),
+    () => supabase.from('athletes').select('id').eq('is_super_user', true),
   ]);
-  return [...ids];
+  if (opts.strict && !r.complete) throw new Error(`academy managers read failed: ${r.errors.map(errText).join('; ')}`);
+  return r.ids;
 }
 
-/** The manager seat: every admin and every academy manager. */
-export async function academyManagerSeatIds(supabase: SupabaseClient): Promise<string[]> {
-  const { data: admins } = await supabase
-    .from('athletes')
-    .select('id')
-    .eq('role', 'admin');
-  const ids = new Set<string>((admins || []).map((a: { id: string }) => a.id).filter(Boolean));
-  for (const id of await academyManagerAthleteIds(supabase)) ids.add(id);
-  return [...ids];
+/** The manager seat (every admin and every academy manager), with whether every read succeeded. */
+export async function academyManagerSeatRoster(supabase: SupabaseClient): Promise<Roster & { errors: unknown[] }> {
+  return readRoster([
+    () => supabase.from('athletes').select('id').eq('role', 'admin'),
+    () => supabase.from('athletes').select('id').contains('extra_roles', ['academy_manager']),
+    () => supabase.from('athletes').select('id').eq('is_super_user', true),
+  ]);
+}
+
+/** The manager seat: every admin and every academy manager. `strict` throws when a read failed. */
+export async function academyManagerSeatIds(supabase: SupabaseClient, opts: { strict?: boolean } = {}): Promise<string[]> {
+  const r = await academyManagerSeatRoster(supabase);
+  if (opts.strict && !r.complete) throw new Error(`manager seat read failed: ${r.errors.map(errText).join('; ')}`);
+  return r.ids;
 }
 
 /**
@@ -69,9 +97,17 @@ export async function academyThreadMembers(
   supabase: SupabaseClient,
   athleteId: string,
 ): Promise<string[]> {
+  return (await academyThreadRoster(supabase, athleteId)).ids;
+}
+
+/** `academyThreadMembers`, plus whether the reads that decide removal (trainee row, manager seat) all succeeded. */
+export async function academyThreadRoster(
+  supabase: SupabaseClient,
+  athleteId: string,
+): Promise<Roster> {
   const members = new Set<string>([athleteId]);
 
-  const { data: trainee } = await supabase
+  const { data: trainee, error: traineeErr } = await supabase
     .from('athletes')
     .select('academy_coach_id')
     .eq('id', athleteId)
@@ -83,9 +119,11 @@ export async function academyThreadMembers(
   // `academy_coach_id` points at athletes.id, unlike run-chat's `coach_id` which
   // points at coaches.id and needs resolving across two identity spaces by email.
   // One less place for those to disagree.
-  for (const id of await academyManagerSeatIds(supabase)) members.add(id);
+  const seat = await academyManagerSeatRoster(supabase);
+  for (const id of seat.ids) members.add(id);
 
-  return [...members].filter(Boolean);
+  const traineeOk = !traineeErr || isSchemaMissing(traineeErr);
+  return { ids: [...members].filter(Boolean), complete: traineeOk && seat.complete };
 }
 
 /**
@@ -102,7 +140,8 @@ export async function ensureAcademyThread(
   athleteId: string,
   openedByStreamId?: string | null,
 ) {
-  const members = await academyThreadMembers(supabase, athleteId);
+  const roster = await academyThreadRoster(supabase, athleteId);
+  const members = [...roster.ids];
   if (openedByStreamId) members.push(openedByStreamId);
   const unique = [...new Set(members)];
 
@@ -126,7 +165,7 @@ export async function ensureAcademyThread(
     // Existing members are harmless; a real failure surfaces on the caller's watch.
   }
 
-  return { channel, channelId: id, cid: `${CHANNEL_TYPE}:${id}`, members: unique };
+  return { channel, channelId: id, cid: `${CHANNEL_TYPE}:${id}`, members: unique, complete: roster.complete };
 }
 
 /**
@@ -142,7 +181,13 @@ export async function syncAcademyThreadCoaches(
   athleteId: string,
   removed: string[],
 ): Promise<{ members: string[]; removed: string[] }> {
-  const { channel, members } = await ensureAcademyThread(stream, supabase, athleteId);
+  const { channel, members, complete } = await ensureAcademyThread(stream, supabase, athleteId);
+  // A removed coach who is also an admin or academy manager stays — and a failed manager-seat
+  // read can't tell us whether they are, so nobody leaves on it (the next sync retries).
+  if (!complete) {
+    console.warn('academy thread: roster incomplete, skipping coach removal', athleteId);
+    return { members, removed: [] };
+  }
   const leaving = removed.filter((id) => id && !members.includes(id));
   if (leaving.length) await channel.removeMembers(leaving);
   return { members, removed: leaving };

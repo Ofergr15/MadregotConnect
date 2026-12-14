@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireContentLevel } from '@/lib/access/require-content';
 import { sessionPhotosStatus, setSessionPhotosAuto } from '@/lib/quality-session/photos-server';
+import { isCalendarDate } from '@/lib/calendar-date';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,7 +25,7 @@ export async function PATCH(request: Request) {
   const { denied } = await requireContentLevel(request, 'photos', 3, (u) => u.isSuperUser || u.isStaff || !!u.canApprove);
   if (denied) return denied;
   const b = (await request.json().catch(() => null)) as { date?: string; auto?: boolean } | null;
-  if (!b?.date || !/^\d{4}-\d{2}-\d{2}$/.test(b.date)) return NextResponse.json({ error: 'date required' }, { status: 400 });
+  if (!b?.date || !isCalendarDate(b.date)) return NextResponse.json({ error: 'date required' }, { status: 400 });
   await setSessionPhotosAuto(createServerClient(), b.date, b.auto === true);
   return NextResponse.json({ ok: true });
 }

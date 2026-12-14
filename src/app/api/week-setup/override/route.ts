@@ -4,10 +4,10 @@ import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { israelToday } from '@/lib/utils';
 import { canEdit, withOverride, OVERRIDES_KEY, type NotifOverride } from '@/lib/week-setup/model';
 import { loadOverrides, loadOwners, writeSetting, logWeek, whoOf } from '@/lib/week-setup/server';
+import { isCalendarDate } from '@/lib/calendar-date';
 
 export const dynamic = 'force-dynamic';
 
-const SUNDAY = /^\d{4}-\d{2}-\d{2}$/;
 const KEY = /^(dayBefore|eveningBefore):[0-6]$|^weekStory$/;
 
 // PUT /api/week-setup/override { week, key, value }  — this week's change to one automatic
@@ -18,7 +18,7 @@ export async function PUT(request: Request) {
   const body = await request.json().catch(() => null);
   const week = typeof body?.week === 'string' ? body.week : '';
   const key = typeof body?.key === 'string' ? body.key : '';
-  if (!SUNDAY.test(week) || !KEY.test(key)) return NextResponse.json({ error: 'week (a Sunday) and a notification key are required' }, { status: 400 });
+  if (!isCalendarDate(week) || !KEY.test(key)) return NextResponse.json({ error: 'week (a Sunday) and a notification key are required' }, { status: 400 });
   const supabase = createServerClient();
   const roles = caller.roles ?? [caller.role];
   const owners = await loadOwners(supabase);

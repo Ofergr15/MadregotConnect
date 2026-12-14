@@ -91,7 +91,7 @@ export function AskOtherTimeSheet({
           disabled={busy}
           className="min-h-[48px] w-full rounded-card bg-brand-600 text-sm font-bold text-white disabled:opacity-50"
         >
-          {busy ? 'שולח…' : 'שלח בקשה'}
+          {busy ? 'שולח…' : 'שליחת בקשה'}
         </button>
       </div>
     </Sheet>

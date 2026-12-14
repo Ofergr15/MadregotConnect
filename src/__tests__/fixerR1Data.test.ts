@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { canReceiveWatch, nightFeed, runFeed } from '@/lib/academy/data-feed';
 import { testStateOf } from '@/lib/academy/test-state';
 import { gateStatus, loadStatus } from '@/lib/academy/pmc';
@@ -168,7 +168,12 @@ describe('loads (issues 6, 20, 21)', () => {
   });
   it('withRetry tries a transient error again and answers a missing table at once', async () => {
     let n = 0;
-    const flaky = await withRetry(async () => (++n < 3 ? { data: null, error: { message: 'socket hang up' } } : { data: [1], error: null }));
+    // The backoff (150 + 300 ms) on a fake setTimeout: same tries, no real wait (task 260).
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    const pending = withRetry(async () => (++n < 3 ? { data: null, error: { message: 'socket hang up' } } : { data: [1], error: null }));
+    await vi.advanceTimersByTimeAsync(1000);
+    const flaky = await pending;
+    vi.useRealTimers();
     expect(flaky).toEqual({ data: [1], error: null });
     expect(n).toBe(3);
     let m = 0;

@@ -28,7 +28,8 @@ export const isPdf = (f: File | null | undefined): f is File =>
  */
 export async function storeWeekTrainingPdf(file: File, weekStart: string): Promise<string | null> {
   try {
-    const rows = await fetch('/api/program-weeks').then((r) => (r.ok ? r.json() : [])) as WeekRow[];
+    // Bearer sent ahead of the approved requireMember gate (owner 03.12), held until the native client sends one too.
+    const rows = await fetch('/api/program-weeks', { headers: await bearerHeaders(false) }).then((r) => (r.ok ? r.json() : [])) as WeekRow[];
     if (rows.find((r) => r.week_start_date === weekStart)?.training_pdf_url) return null;
     const fd = new FormData();
     fd.append('week_number', String(weekNumberFor(rows, weekStart)));

@@ -3,6 +3,7 @@ import { notifyAthlete } from '@/lib/push';
 import { postWorkoutPromptCopy } from '@/lib/notifications/copy';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
 import { resolveExecutionVerdict } from '@/lib/plan-execution/resolve';
+import { paceBandTolerancesForActivities } from '@/lib/pace-band/server';
 import { getPlanWeekStart } from '@/lib/utils';
 import { buildWeekBreakdown } from '@/lib/plans/workout-parsing';
 import { COACH_ID } from '@/lib/constants';
@@ -10,6 +11,7 @@ import { pickPlan, planRowsFilter } from '@/lib/plans/scope';
 import { ownPlanRowsCount, withoutOwnRows } from '@/lib/plans/scope-server';
 import { isFeatureEnabled } from '@/lib/features/server';
 import { evaluateFeedbackPrompt } from '@/lib/feedback/prompts-server';
+import { noteSwallowed } from '@/lib/errors/swallowed';
 
 // Activities recorded within this many ms of each other are treated as one
 // session (e.g. a watch auto-splitting a long run around a pause, or a
@@ -116,7 +118,8 @@ async function gradeForPush(
   try {
     const supabase = createServerClient();
     const { tolerances } = await loadAcademySettings();
-    const verdict = await resolveExecutionVerdict(supabase, activityId, tolerances);
+    // Per run's athlete while `pace_band_setting` is on; the club's tolerances otherwise.
+    const verdict = await resolveExecutionVerdict(supabase, activityId, await paceBandTolerancesForActivities(supabase, tolerances, [activityId]));
     if (!verdict || verdict.status !== 'graded' || verdict.score == null) return null;
     if (verdict.direction === 'unknown') return null;
     return { score: verdict.score, direction: verdict.direction };
@@ -208,5 +211,5 @@ export async function notifyMainWorkoutFeedback(opts: { athleteId: string; dateS
       last_sent_at: new Date().toISOString(), sent_count: 1,
       url: `#ledger:${tag}`,
     });
-  } catch { /* best-effort — never break the sync call that triggered this */ }
+  } catch (err) { noteSwallowed('post-workout', err); /* best-effort — never break the sync call that triggered this */ }
 }

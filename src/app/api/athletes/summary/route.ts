@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
-import { activityWeekStart, activityLocalDateStr, computeWeekStreak, israelDateAnchor, toISODate, weekStartOn } from '@/lib/utils';
+import { activityWeekStart, computeWeekStreak, israelDateAnchor, weekStartOn } from '@/lib/utils';
+import { countsInTotals, currentPeriod, periodTotals } from '@/lib/activities/period-totals';
 import { readWeekStartDay } from '@/lib/athletes/week-pref';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 
@@ -21,7 +22,6 @@ export const dynamic = 'force-dynamic';
 //    denominator capped to weeks-since-first-activity so a newer athlete isn't
 //    penalized for weeks before they joined.
 // Scoped auth identical to /prs: own athlete, staff, or super-user.
-const RUN_TYPES = ['running', 'trail_running', 'treadmill_running', 'track_running', 'virtual_run'];
 
 interface ActivityRow {
   activity_type: string | null;
@@ -63,9 +63,9 @@ export async function GET(request: Request) {
         .range(from, to),
     );
 
-    const runs = acts.filter(
-      (a) => a.distance > 0 && (!a.activity_type || RUN_TYPES.includes(a.activity_type))
-    );
+    // The one qualifying-run rule every km total uses (lib/activities/period-totals, task 256):
+    // this used to be a 5-type list with no duration check, so these tiles and the profile disagreed.
+    const runs = acts.filter((a) => countsInTotals({ ...a, duration: a.duration ?? 0 }));
 
     // All-time total km/hours + this-calendar-month run count (dashboard/stats).
     const now = new Date();
@@ -74,20 +74,15 @@ export async function GET(request: Request) {
     // "this month" would both be a period behind — and on a Sunday or the 1st
     // of a month, off by a whole week/month.
     const today = israelDateAnchor(now);
-    // The month boundary as a DATE STRING, compared against each activity's own
-    // local date. `new Date(r.start_time).getTime()` read the wall clock stored in
-    // that column as UTC and shifted it, so a run late on the last evening of a
-    // month counted into the next one — the same mistake the week bucketing below
-    // uses `activityWeekStart` to avoid.
-    const monthStartKey = toISODate(new Date(today.getFullYear(), today.getMonth(), 1));
     let totalKm = 0;
     let totalDurationSec = 0;
-    let thisMonthRuns = 0;
     for (const r of runs) {
       totalKm += r.distance / 1000;
       totalDurationSec += r.duration || 0;
-      if (activityLocalDateStr(r.start_time) >= monthStartKey) thisMonthRuns += 1;
     }
+    // This calendar month (Israel) on each run's own wall clock, both ends bounded (a future-dated
+    // row no longer counts) — the profile's month tile reads the same helper.
+    const thisMonthRuns = periodTotals(runs.map((r) => ({ ...r, duration: r.duration ?? 0 })), { month: currentPeriod(now).month }).runs;
 
     // TOTALS are bucketed on the member's own week (athletes.week_start_day,
     // migration 119); the STREAK below is not, and deliberately — see there.
