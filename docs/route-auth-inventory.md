@@ -511,6 +511,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/perks` | GET | resolveVerifiedCaller | verified |
 | `/api/photos/albums/photos` | GET | requireMember | verified |
 | `/api/photos/albums` | GET | requireMember | verified |
+| `/api/photos` | GET | verifyRequest | verified |
 | `/api/photos/browse` | GET | resolveVerifiedCaller | verified |
 | `/api/photos` | GET | verifyRequest | verified |
 | `/api/photos/browse/folder` | GET | requireMember | verified |
