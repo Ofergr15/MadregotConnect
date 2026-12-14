@@ -117,7 +117,9 @@ The other trap: a plan day carries only a `dayOfWeek`, and the week
 preview). Turn it into a date with `planDayKey(weekStart, dayOfWeek)` from
 `src/lib/plans/workout-parsing.ts` and compare dates — never `d.dayOfWeek ===
 new Date().getDay()`. That route also reports `hasPlan: false` for a week with no
-plan rather than substituting another week's; check it before rendering anything.
+plan rather than substituting another week's; check it before rendering anything. It also names the plan's author
+as `planCoach: { id, name } | null` (X4), read from the live `weekly_plan_versions` row (`published_by`, else
+`created_by`), and only a staff author is named (`src/lib/plans/plan-coach.ts`).
 
 ### Activity timestamps are UTC-shaped, not UTC
 
@@ -392,6 +394,10 @@ It is masked by the same `pace` key: hiding pace nulls the bands too, because pe
 paces are pace at a finer grain and would hand back the average the athlete just hid,
 visibly in the colours and exactly in the JSON. If you add anything else derived from
 `splits` to the feed, mask it the same way.
+
+Feed items also carry `author.isStaff` (X3, 2026-12-13): a boolean saying the author holds a staff role
+(primary or extra), plus `true` for an authorless announcement. Only the boolean ships, never the role names.
+Contract `docs/native-contracts/feed-author-is-staff.md`, pinned by `src/__tests__/feedAuthorIsStaff.test.ts`.
 
 Recorded exposure change, **2026-09-06**: the plan verdict now reaches every athlete
 for their OWN runs, on the feed card and the run detail — the academy compliance table
@@ -698,6 +704,42 @@ Recorded exposure changes, **2026-12-03** (owner approved both):
   "you're in" push can never reach an iPhone. They act only on the caller's own device
   and watch; `/api/device/activities`, `/pending-workouts` and `/deliveries` stay gated.
 
+Recorded exposure change, **2026-12-12** (T122, flag `workout_library`, off; migration 406
+unapplied): a new staff-only route `GET /api/workouts/library` (requireStaff) lists every
+workout saved into `weekly_plans` — including academy trainees' personal weeks — once per pack
+(`workout_library`, `src/lib/workouts/library.ts`). The table keeps the workout and its source
+plan id, never the athlete it was for. Members cannot read it (route 403, RLS on, no policies).
+Flag off: nothing is written and the route answers 404.
+Recorded exposure change, **2026-12-12** (T120, `ask_coach_unhandled`, club scope, default off):
+"לא טופל" = an academy thread where the trainee wrote last and no staff message came after
+(computed from Stream, `awaitingReply`; no column, no migration). New staff read
+`GET /api/academy/threads/unhandled` (`requireStaffCaller`; a manager sees the academy, a coach
+only their own trainees; 404 while off) — it returns trainee names, the wait and the newest
+message's text. New push to a runner: after `ASK_COACH_LEADER_REMINDER_HOURS` (12,
+`lib/academy/ask-coach-unhandled.ts`) the `cron/tick` reminds the **leader of that trainee's own
+pack** once per question (`ask_coach_unhandled`, ledger tag `askCoachUnhandled:<id>:<askedAt>`):
+the name and the hours only, **never the text**, linking to `/dashboard`. Pinned by
+`src/__tests__/askCoachUnhandled.test.ts`.
+
+Recorded exposure change, **2026-12-12** (T119, `ask_coach_leader_routing`, default off, per
+trainee): a trainee's message in their own academy thread ("שאל את המאמן") now also pushes the
+**leader of that trainee's own pack** (`pack_leaders` for their `group_id`, no other pack's).
+The leader is a runner, so the push (`ask_coach_leader`, `askCoachLeaderCopy`) names the trainee
+and carries **none of the text**, and links to `/dashboard`, not the thread — the thread GET/POST
+gate is unchanged (trainee / coach / manager). The staff side is routed (`notification_routing`
+kind `ask_coach`); a null answer keeps today's coaches + managers, and the trainee's own coaches
+are always on it. Pinned by `src/__tests__/askCoachRouting.test.ts`.
+
+Recorded exposure change, **2026-12-12** (owner decision, a narrowing): **only the owner switches a
+feature on for the whole club or for himself.** `mayToggle` (`lib/features/flags.ts`) now answers the
+`club` scope and the caller's own `athlete` row with `isSuperUser` alone — before, every admin could write
+both. Admins keep athlete (others) / squad / academy / role, coaches and the academy manager are unchanged,
+and the admin GET still shows every row (`fullView`). New read: `GET /api/features/owner` — every flag with
+its club row, the owner's own row and what he sees — super user only, 403 for everyone else and in view-as.
+Native ניהול › "הפיצ'רים שלי" behind `native_owner_flags` (default off). Pinned by
+`src/__tests__/ownerFlagsGate.test.ts` and `featureFlags.test.ts`. Don't widen the club scope back to
+`isAdminCaller` — the owner asked that nobody else can do it.
+
 Recorded exposure change, **2026-12-10** (owner approved Sentry): error events, stack
 traces, performance traces and logs now go to **Sentry EU** (ingest.de). PII is scrubbed
 before send in `scrubEvent` (`src/lib/sentry/options.ts`): emails anywhere, name/email/
@@ -705,6 +747,145 @@ token-like keys, auth headers, cookies and client IP headers; auth route bodies
 (`/api/auth`, admin login, Garmin auth, connect, join, account) are never sent. Only the
 user id may travel. If you add a route that takes a password, token or other secret in
 its body, add it to `AUTH_PATH` there.
+
+Recorded exposure change, **2026-12-12** (Roi item 13, flag `signup_assignment`, default off):
+`POST /api/public/signup/status` — public, keyed by the applicant's own secret — now also answers
+`assignment` (`pack` + `packId` / `academy_frontal` / `academy_online`, a reason and the marathon
+equivalent), computed by `assignmentFor` (`lib/join/assignment.ts`) from **that request's own
+`intake`** and the club's pack names (already public via `/api/public/groups`). Nothing about anyone
+else leaves; the secret gate is unchanged and the read fails soft (no field). Contract:
+`docs/native-contracts/signup-assignment.md`. Pinned by `src/__tests__/signupAssignment.test.ts`.
+
+Recorded exposure change, **2026-12-12** (T123, Roi 12.12 item 8, flag `pack_leader_status`
+default off): `GET /api/packs/{id}/leader-status` is the first read of **member adherence by a
+non-staff pack leader** — per member, per plan day, whether they ran the workout, and whether
+they wrote to the coach and still wait. Gate `requirePackLeader` (leader of THAT pack or staff),
+response through `forLeader`. It is deliberately coarse: a status (`done`/`partial`/`missed`/
+`pending`/`upcoming`/`rest`) from `assessWorkout`'s distance row only — no score, pace, HR or
+verdict — and the ask-coach wait is `since` + hours, never the message text (T120's `lastText`
+stays staff-only). If you add a field, it must not tell a leader *how well* a teammate ran.
+Pinned by `src/__tests__/packLeaderStatus.test.ts`; contract `docs/native-contracts/packs-leader-status.md`.
+
+Recorded exposure change, **2026-12-12** (T121, a narrowing, flag `pack_feed_audience`, off):
+a staff message to one pack (דבוקה) can be a **pack-only feed post** (`payload.audienceGroupId`
++ `group_id` + `visibility='group'`). Only that pack, staff/super users and the author read it;
+every feed read drops it on the server (`src/lib/feed/audience.ts`): `GET /api/feed` (incl.
+`?athlete=` and `?types=`), `GET /api/feed/items/[id]`, `/api/feed/pinned`,
+`/api/feed/celebrations`, `GET /api/feed/comments`, `GET /api/feed/likes`, and the like/comment
+writes answer 404. The read rule is not behind the flag, so turning it off never exposes a pack
+post. If you add a route that reads `feed_items` for members, filter it with `visibleToViewer`.
+
+Recorded exposure change, **2026-12-13** (set 13.12, flag `native_academy_online`, default off; migration 411
+unapplied): the online academy. `GET /api/academy/online/me` gives an academy member **their own** track, first
+coach's name, the season Zoom link (app_settings `academy_online_season`), academy + club `content_items` (never
+pack-only ones) and their own goals — identity from the JWT, 403 outside the academy. Goals
+(`academy_online_goals`) are listed / added / removed by **that trainee's coaches or the academy manager only**
+(`mayManageGoals`, the `requireTraineeAccess` line); the member ticks only their own (anyone else's is 404).
+Pinned by `src/__tests__/academyOnline.test.ts`; contract `docs/native-contracts/academy-online.md`.
+Recorded exposure change, **2026-12-13** (set 13.12, flag `pack_leader_status`): the first write of `pack_leaders`
+outside the SQL editor — `POST /api/packs/{id}/leaders { athleteId, leader }`, **staff only** (`requireStaffCaller`;
+a leader cannot appoint another), active club members only. Making someone a leader is what gives them T123's
+leader-status read and the b23 leader reads of that pack, so it stays a staff decision. `GET` on the same path
+(B9) reads the leaders back, under the same staff gate and flag, as names only. Pinned by
+`src/__tests__/packLeaderAssign.test.ts`; contract `docs/native-contracts/packs-leader-assign.md`.
+Recorded exposure change, **2026-12-13** (Roi 12.12 item 12 option a, flag `ai_week_suggest`, default off;
+migration 409 unapplied): `week_suggestions` holds a coach's **draft** of next week per pack, built deterministically
+from the last 4 sent club weeks + `activity_plan_matches` completion (no LLM). Read and written only by
+`/api/coach/week-suggestion*` (`requireStaffCaller`); **runners never read a draft** — no other module touches the
+table (`weekSuggestionIsolation.test.ts`). The approve writes `weekly_plans` through the coach save
+(`lib/plans/save-week.ts`, now shared with POST /api/plans) as a `draft` week, so runners see it only once the coach
+sends it. **No youth data enters a pack's basis** (Y1): `loadBasis` drops youth members and youth
+`activity_plan_matches` rows, and throws on a failed youth read (no draft stored). Contract `docs/native-contracts/coach-week-suggestion.md`.
+
+Recorded exposure change, **2026-12-13** (F1, owner decision 13.12, flag `pace_band_setting` club scope, default off;
+migration 416 unapplied): the **pace band** (how far from the target pace still counts as on target) becomes a
+setting — trainee > pack > club > default **±2** s/km (`lib/pace-band/resolve.ts`), stored in `pace_band_settings`
+(service role only). With the flag **off every scorer grades exactly as before** (academy_settings `paceSec`, ±10)
+and the routes answer 404. New read `GET /api/pace-band[?athleteId=]` — a runner's band and its source, **own or
+staff** (the same line as the score). New writes: `PUT /api/pace-band/club` (**admin / owner only**),
+`PUT /api/pace-band/pack/{id}` (**that pack's leader** or staff — the first band a non-staff runner can set; it says
+nothing about how a teammate ran), `PUT /api/pace-band/trainee/{id}` (that trainee's coach or staff above a single
+coach). View-as refused on writes. Scorers take tolerances per run's athlete (`paceBandTolerancesFor`). Pinned by
+`src/__tests__/paceBand.test.ts`; contract `docs/native-contracts/pace-band.md`; replay
+`scripts/replay-pace-band.mts` (read-only).
+
+Recorded exposure change, **2026-12-13** (set 13.12 C10, owner decision 13.12, a narrowing; migration 414
+unapplied; flags `youth_u21` / `u21_entry` stay **off**, legal opinion pending): **U21 youth is a closed world.**
+`athletes.is_youth` is the one switch, and it is **data-based, not flag-based**: the filter holds with every flag
+off. **An adult** (any non-staff caller who is not youth) never sees a youth athlete — not their runs, posts,
+likes, comments, name, photo, birthday, board row or record. **A youth caller** sees only **themselves and the
+staff** (coaches): never an adult member and, since F4 (owner decision 13.12, stricter than #570), never another
+youth either: no youth group chat or pack list shared with another athlete, and no youth-to-youth push, inbox row or
+mention. Coach and staff posts still reach them. Every club-wide list (leaderboard, pinned posts, celebrations,
+birthdays, photo albums) answers empty for them. **Staff** see everyone, as before. **No GPS for youth**: no
+route trace, preview, start point or live location of a youth's run, to anyone (staff included), and a youth
+caller gets no map of anyone; a youth's race-live position is never stored (phone POST 403
+`youth_no_live_location`, `writePosition` refuses LiveTrack too) and a youth cannot host a run-together (POST 403
+`youth_no_location`). Notifications pass between two athletes only when neither is youth (staff excepted). It all lives in `src/lib/youth/world.ts`
+and rides the existing gates: `callerVisibility` (both directions), `hiddenFromCaller` (per-athlete reads),
+`isTestCaller` (now "closed-world caller": a test account OR a youth), `suppressedForActor` (every
+member-to-member notification), `clubHiddenIds` (the cached, viewer-independent lists: leaderboard, standings,
+club records, club stories, birthday posts, the birthdays lane), plus `forYouthWorld` (`/api/groups`),
+`withoutYouthRecords` (a stored records snapshot), `gpsWithheld` / `stripGps` / `routeForViewer(…, youth)` and
+`ProjectContext.youth` (the feed projection). The youth list is **cached 60 s per process**
+(`youthAthleteIds`; `clearYouthCache()` for tests), and a failed read **reuses the last good list**. **Fails
+closed** only when no list was ever read on that instance: a failed youth read then leaves a non-staff
+caller with only themselves, withholds GPS, stores no position, and makes a shared list answer its usual error
+rather than cache a minor in it; a *missing* column (414 not pasted) is not an error — there are no youth.
+**What changes for adults today: nothing** — no row has `is_youth`, so every function hands back its input after
+one small indexed read (`idx_athletes_is_youth`, at most once a minute); the only difference is on a failed youth read (above). The
+health card (`youth_health`) and guardian consent (`youth_guardian_consent`) are service-role only (RLS on, anon
+and authenticated revoked) and **no route reads them yet**: a future one must be `requireStaff`. The `u21` role
+can only sit on a youth row (CHECK). Pinned by `src/__tests__/youthClosedWorld.test.ts` (one test per route, both
+directions, youth↔youth hidden, youth↔staff visible, + GPS + fast path). Y6 (14.12) closed the boards that read `readRoster(…, { viewer })` (pack page, champions, weekly,
+podium, progress — it used to read only a test caller's `scope`, so an adult's roster kept every youth), the pack-leader
+screens (`packMembers(db, id, viewer)`), the academy benchmark board and `/api/public/stats`; pinned by
+`src/__tests__/youthAdultRoutesY6.test.ts`. Y6b (14.12): workout shares (list, respond, create, pack-share push), the notification-prefs
+picked runners, `academy/segments` bands, `plans/week?lane=`, follow and the quality session (no youth at all: it feeds a
+public post) — pinned by `src/__tests__/youthAdultRoutesY6b.test.ts`. Y5 (14.12) closed the rest of the location surface: no LiveTrack link stored for a youth (race-live
+`entries`), no live-map opt-in, no GPX (`activities/gpx`, the youth included), no trace / start point / place from
+`garmin/activity-details`, no route in the week story's long run or the academy workout sheet, and nothing to the run-chat
+model or its run cards — pinned by `src/__tests__/youthNoLocationY5.test.ts`. Y3 (14.12): a youth's `POST /api/feed/media` is re-encoded by sharp (EXIF/GPS dropped,
+always JPEG; an unreadable file such as HEIC is 415 `youth_photo_format`); photo posts and pack stories are pinned
+both ways in `src/__tests__/youthMediaY3.test.ts`. If you add a member-facing list of people, a feed read, a map or a push, filter it
+through `callerVisibility(db, caller)` / `hiddenFromCaller` / `gpsWithheld` / `sameWorldRecipients`, or a minor
+shows up in it.
+**A youth's week is only their own** (Y2): `youthPlanReader` (`src/lib/plans/scope-server.ts`) makes a youth read
+like an academy-only trainee — their own `weekly_plans` rows (academy or not) or nothing, never the club week or its
+day sessions — on the home (`/api/dashboard/weekly`), `/api/me/plan-history`, `/api/plans/week`, the feed week
+target and the watch (`loadOwnWeek`, `resendOwnDay`). A failed youth read keeps the club week (not youth data).
+Pinned by `src/__tests__/youthOwnWeekY2.test.ts`.
+
+Recorded exposure change, **2026-12-13** (set 13.12 C10, a new read + write for minors; migration 415 unapplied;
+flag `youth_u21` stays **off**, club scope): **the U21 youth ↔ staff thread**, GET/POST `/api/youth/messages`
+(`src/lib/youth/messages-server.ts`). A thread is **one youth and the club's staff** — there is no youth↔youth and no
+youth↔adult-runner thread, and no route can make one. **A youth** (own row `is_youth`, status `active`, their role's
+`messages` key on in `role_mobile_tab_permissions`) reads and writes **only their own thread** (naming any other id is
+403); **staff** (or the super user) list every youth thread and read one by `athleteId`, and may **answer, not open**
+(409 `no_thread` until the youth wrote). **Everyone else — every adult runner — is 403** on both verbs. Text only
+(1–1000 chars; any other body key 400 `text_only`), append-only (no PATCH/DELETE, the lib never updates or deletes a
+row), youth sends rate-limited (5/min, 30/h, from the stored rows, 429 `rate_limited`), writes refused in view-as.
+Pushes (`youth_message`) carry **no text**, go youth → staff / staff → that youth only, through
+`sameWorldRecipients` + `suppressedForActor`, and a failed youth read notifies nobody. The new `messages` permission
+key is seeded for `u21` **only** (both matrices, `DO NOTHING`): a missing row reads as off everywhere and no nav item
+or settings row uses the key, so **nothing changes for any other role**. `youth_messages` is service role only (RLS
+on, anon/authenticated revoked). Contract `docs/native-contracts/youth-messages.md`; pinned by
+`src/__tests__/youthMessages.test.ts`.
+
+Recorded exposure change, **2026-12-14** (Y4, a new read of minors' health answers; no migration; flag `youth_u21`
+stays **off**, club scope): **the youth coach's registration queue**, GET `/api/youth/registrations` + POST
+`/[id]/approve` / `/[id]/hold` (`src/lib/youth/coach-queue.ts`, `-server.ts`). **Coaching staff only** (a youth row is
+never staff here; a failed youth read is 403), `Cache-Control: private, no-store`, writes refused in view-as. The item
+carries the questionnaire's health section (בריאות ובטיחות) and the four red flags, **no** contact details, birth
+date or intake beyond that. States ride the existing `u21_registrations.status` CHECK (`reviewed` = held by the coach);
+a red-flag registration is approved only with `healthCleared: true` (409 `health_review_required`). Approving changes
+the status only — no account, mail or push. Contract `docs/native-contracts/youth-coach-queue.md`; pinned by
+`src/__tests__/youthCoachQueue.test.ts`. Y7: under 18 the item also carries the stored parent sign-off (typed name,
+phone, the "I approve" text + placeholder flag), and approve is refused (409 `guardian_approval_missing`, checked
+before health, `healthCleared` does not override it) unless that sign-off is complete on the row. Y8: the queue is gated to the **youth coach**
+(`lib/youth/coach-role.ts`: a staff account that leads a youth group in `pack_leaders` — no new role value, no
+migration) or an admin; another coach is 403. Only an admin changes a youth group's leaders (403 `admin_only`) and only
+a staff account can lead one (400 `youth_group_staff_only`).
 
 ## The AI parser — the accuracy-critical path
 

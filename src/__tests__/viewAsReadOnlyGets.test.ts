@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { readFileSync } from 'fs';
+import { expectIosContract } from './helpers/ios-contract';
 
 // The GET routes that write as a side effect — a last-seen stamp, a read mark, a
 // cache fill, a token refresh, a race recompute — skip the write while an admin
@@ -88,7 +89,9 @@ beforeEach(() => {
 describe('side-effect GETs while viewing as somebody', () => {
   it('/api/auth/me answers without stamping last_seen_at (and does stamp it for real)', async () => {
     singles.athletes = { is_academy: false, approved: true, first_seen_at: null };
-    expect((await me(get('/api/auth/me'))).status).toBe(200);
+    const res = await me(get('/api/auth/me'));
+    expect(res.status).toBe(200);
+    expectIosContract('auth.me', await res.json());
     expect(writes).toEqual([]);
     viewing = false;
     await me(get('/api/auth/me'));

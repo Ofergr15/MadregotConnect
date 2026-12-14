@@ -64,16 +64,17 @@ import {
   type ExecutionSummary,
   type ExecutionVerdict,
 } from './verdict';
+import { tolerancesOf, type TolerancesArg } from '@/lib/pace-band/server';
 
 type SupabaseServer = ReturnType<typeof createServerClient>;
 
 /** Columns a verdict needs off the activity row. */
-const ACTIVITY_SELECT = `
+export const ACTIVITY_SELECT = `
   id, athlete_id, garmin_activity_id, start_time, distance, duration, moving_duration,
   average_pace, activity_type, laps, executed_workout
 `;
 
-interface ActivityRow {
+export interface ActivityRow {
   id: string;
   athlete_id: string;
   garmin_activity_id: number | null;
@@ -248,7 +249,8 @@ function verdictFor(
 export async function resolveExecutionSummaries(
   supabase: SupabaseServer,
   activityIds: string[],
-  tolerances: AdherenceTolerances,
+  /** One set for every run, or per run's athlete (lib/pace-band, flag `pace_band_setting`). */
+  tolerances: TolerancesArg,
 ): Promise<ExecutionSummary[]> {
   if (activityIds.length === 0) return [];
 
@@ -284,6 +286,23 @@ export async function resolveExecutionSummaries(
     for (const plan of planRows || []) plansById.set(plan.id, plan.parsed_workouts);
   }
 
+  return summariesFromRows(activities, matches, plansById, tolerances);
+}
+
+/** A stored plan match, as `activity_plan_matches` holds it. */
+export interface StoredPlanMatch { activity_id: string; weekly_plan_id: string; workout_key: string; group_number: number }
+
+/**
+ * The pure half of `resolveExecutionSummaries`: rows in, summaries out, no DB. Shared with the
+ * pace-band replay (scripts/replay-pace-band.mts), so the replay grades a run exactly as the
+ * batch route does.
+ */
+export function summariesFromRows(
+  activities: ActivityRow[],
+  matches: StoredPlanMatch[],
+  plansById: Map<string, unknown>,
+  tolerances: TolerancesArg,
+): ExecutionSummary[] {
   const matchByActivity = new Map(matches.map((match) => [match.activity_id, match]));
   // One plan is shared by everyone in a lane, so the flatten-and-normalize pass
   // is cached per (plan, lane) instead of run once per card.
@@ -304,7 +323,7 @@ export async function resolveExecutionSummaries(
       ? workoutsFor(match.weekly_plan_id, match.group_number)
         .find((candidate) => candidate.workoutKey === match.workout_key) ?? null
       : null;
-    return toExecutionSummary(verdictFor(row, workout, tolerances, normalizeStoredLaps(row.laps)));
+    return toExecutionSummary(verdictFor(row, workout, tolerancesOf(tolerances, row.athlete_id), normalizeStoredLaps(row.laps)));
   });
 }
 
@@ -318,7 +337,8 @@ export async function resolveExecutionSummaries(
 export async function resolveExecutionVerdict(
   supabase: SupabaseServer,
   activityId: string,
-  tolerances: AdherenceTolerances,
+  /** One set, or per the run's athlete (lib/pace-band, flag `pace_band_setting`). */
+  tolerancesArg: TolerancesArg,
   /** Persist nothing: no match rows, no cached laps (lib/auth/view-as.ts). */
   opts: { readOnly?: boolean } = {},
 ): Promise<ExecutionVerdict | null> {
@@ -331,6 +351,7 @@ export async function resolveExecutionVerdict(
   if (!data) return null;
 
   const row = data as unknown as ActivityRow;
+  const tolerances = tolerancesOf(tolerancesArg, row.athlete_id);
   // A warm-up or cool-down saved on its own (satellite.ts) is not graded against the session.
   if ((await satelliteIds(supabase, [row])).has(row.id)) return verdictFor(row, null, tolerances, []);
   const matched = await ensureMatchedWorkout(supabase, row.id, row.athlete_id, opts);

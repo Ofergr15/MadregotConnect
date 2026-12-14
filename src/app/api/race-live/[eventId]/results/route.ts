@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { testAccountIds } from '@/lib/athletes/test-accounts';
 import { callerVisibility } from '@/lib/athletes/test-caller-scope';
+import { youthWorldActive } from '@/lib/youth/world';
 import { isFeatureEnabled } from '@/lib/features/server';
 import { loadRaceResults } from '@/lib/race-live/results';
 import { liveCacheControl, liveWindowOpenForCache } from '@/lib/race-live/cache-headers';
@@ -30,7 +31,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     ]);
     // Test accounts (migration 201 — the App Review account) are in nobody's results but their own.
     // And the other way (App Review, 01.12): a test-account caller gets only itself + its demo group.
-    const sees = caller.athleteId && testIds.has(caller.athleteId) ? (await callerVisibility(db, caller, testIds)).sees : null;
+    // + the U21 youth closed world (migration 414): scoped for every non-staff caller while youth exist.
+    const sees = (caller.athleteId && testIds.has(caller.athleteId)) || (await youthWorldActive(db, caller)) ? (await callerVisibility(db, caller, testIds)).sees : null;
     const results = sees
       ? { ...loaded, runners: loaded.runners.filter((r) => sees(r.athleteId)) }
       : testIds.size
