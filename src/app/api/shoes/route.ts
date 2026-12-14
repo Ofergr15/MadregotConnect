@@ -21,12 +21,17 @@ const ShoeBody = z.looseObject({
 });
 
 const MAX_NAME_LENGTH = 60;
+const MAX_LIMIT_KM = 5000;
 
 /** distanceLimitKm null = untracked (never alerts); alertBeforeKm can legitimately be 0
  *  ("only alert exactly at the limit") — validated against the effective limit either way. */
 function validateLimits(distanceLimitKm: number | null, alertBeforeKm: number): string | null {
   if (distanceLimitKm != null && (!Number.isFinite(distanceLimitKm) || distanceLimitKm <= 0)) {
     return 'Distance limit must be a positive number';
+  }
+  // No shoe lasts 5,000 km; a 20-digit slip used to save and then crash the native list on render.
+  if (distanceLimitKm != null && distanceLimitKm > MAX_LIMIT_KM) {
+    return `Distance limit can be at most ${MAX_LIMIT_KM} km`;
   }
   if (!Number.isFinite(alertBeforeKm) || alertBeforeKm < 0) {
     return 'Alert threshold must be zero or a positive number';

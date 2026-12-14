@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { parseJsonBody } from '@/lib/api/parse-body';
 import { createServerClient } from '@/lib/supabase/server';
+import { guardChatChange } from '@/lib/group-chat/change-guard';
 import { resolveVerifiedCaller, type VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { getStreamServerClient, CHANNEL_TYPE } from '@/lib/stream/server';
 import { notifyAthlete } from '@/lib/push';
@@ -14,6 +15,7 @@ import {
   routeGroupPush,
 } from '@/lib/group-chat/logic';
 import { internalErrorBody } from '@/lib/api-error';
+import { groupChatKindOn, groupChatPushCategory } from '@/lib/group-chat/notif-kind';
 
 export const dynamic = 'force-dynamic';
 
@@ -101,10 +103,14 @@ export async function POST(request: Request) {
       throw err;
     }
 
-    const [{ data: author }, { data: group }] = await Promise.all([
+    const [{ data: author }, { data: group }, ownChannel] = await Promise.all([
       db.from('athletes').select('name').eq('id', caller.athleteId).maybeSingle(),
       db.from('groups').select('name').eq('id', groupId).maybeSingle(),
+      // S2 (group_chat_notif_kind, default off): on = the chat's own `group_chat` switch governs
+      // these pushes; off (or a failed read) = `teammates`, as always.
+      groupChatKindOn(db),
     ]);
+    const category = groupChatPushCategory(ownChannel);
     // Muted members get no push: an endless (b27, #305) or a still-running timed mute (task 220), both
     // in `muted` from the gate (one read of group_chat_mutes, fails open: a broken read pushes everyone).
     // @mentions: a mentioned member of THIS group gets the mention push instead of the plain one; a mute still wins.
@@ -128,7 +134,7 @@ export async function POST(request: Request) {
           copy: (locale) => copyOf(locale, { name: author?.name ?? null, group: group?.name || '', text: shown }),
           url: groupChatUrl(groupId),
           tag,
-          category: 'teammates',
+          category,
         });
       } catch (e) {
         // The message is in the chat already; a failed push must not fail the send.
@@ -142,7 +148,7 @@ export async function POST(request: Request) {
   }
 }
 
-/** PATCH {groupId, messageId, text} — the author edits their own message. Nobody is pushed. */
+/** PATCH {groupId, messageId, text} — the author edits their own message, within 15 min (audited). Nobody is pushed. */
 export async function PATCH(request: Request) {
   try {
     const { denied, caller } = await resolveVerifiedCaller(request);
@@ -158,8 +164,11 @@ export async function PATCH(request: Request) {
     if (g.error) return g.error;
     const { stream, message } = await messageIn(groupId, messageId);
     if (!message) return NextResponse.json({ error: 'not found' }, { status: 404 });
-    if (!mayEdit(caller, message.user?.id)) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+    // A deleted message is refused before the guard, so a refused edit writes no audit row.
     if (message.type === 'deleted' || message.deleted_at) return NextResponse.json({ error: 'message deleted', code: 'conflict' }, { status: 409 });
+    const refused = await guardChatChange(g.db, { actor: caller, action: 'edit', groupId, message, newText: text });
+    if (refused) return refused;
+    if (!mayEdit(caller, message.user?.id)) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
     // Partial: set text only. A full updateMessage({id,text}) wipes the quote and the attachments.
     await stream.partialUpdateMessage(messageId, { set: { text } }, caller.athleteId!);
     return NextResponse.json({ ok: true });
@@ -169,7 +178,7 @@ export async function PATCH(request: Request) {
   }
 }
 
-/** DELETE ?groupId=&messageId= — the author, or staff. Soft delete: the bubble becomes "deleted" for everyone. */
+/** DELETE ?groupId=&messageId= — the author within 15 min, or staff at any age (audited). Soft delete: the bubble becomes "deleted" for everyone. */
 export async function DELETE(request: Request) {
   try {
     const { denied, caller } = await resolveVerifiedCaller(request);
@@ -182,6 +191,8 @@ export async function DELETE(request: Request) {
     if (g.error) return g.error;
     const { stream, message } = await messageIn(groupId, messageId);
     if (!message) return NextResponse.json({ error: 'not found' }, { status: 404 });
+    const refused = await guardChatChange(g.db, { actor: caller, action: 'delete', groupId, message });
+    if (refused) return refused;
     if (!mayDelete(caller, message.user?.id)) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
     await stream.deleteMessage(messageId);
     return NextResponse.json({ ok: true });

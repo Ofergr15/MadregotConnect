@@ -23,6 +23,26 @@ Open owner questions from the unattended night runs. Each has the safe default t
 - **May a runner leave their own group's chat (not just mute it)?** Default shipped: yes, like WhatsApp — leaving only removes them from the chat (list, Stream channel, pushes), never from the group, and they can rejoin any time with no approval. Staff can't see who left. If you want "mute only" for a member's own group, it is one check in `/api/group-chat/leave`.
 - **Mute lengths:** shipped 8 hours / 1 week / always (WhatsApp's set). Say if you want different ones.
 
+## Task 191 — Garmin credential health for staff
+
+- **Should the reconnect prompt be pushed to the member automatically, or only shown to staff to send?** Default shipped: built, never sent. `GET /api/admin/garmin-health` returns it per refused athlete in their language; nothing sends it. #230 already gives the member's own screen `garminReconnect`.
+## Task 186 — join-request decision: reason, pace suggestion, audit
+
+- **Should approve fall back to the pace suggestion when the approver sends no group?** Default shipped: no — the suggestion is applied only with an explicit `acceptSuggestion: true`; without a group it is still `group-required`. The reason is staff-only and never mailed. #179's reason codes (on `signup_requests`) and this free-text audit row can coexist; say if you want one of them only.
+## Task 193 — cron overlap lock
+
+- **When the lock table cannot be read (migration 355 not applied, database hiccup), should the sync run anyway or skip?** Default shipped: run anyway (fail open), logged as `[cron-lock] ... running unlocked` — the same behaviour as before the lock existed. Only `cron/sync` takes the lock; `withCronLock` is generic if you want it on tick/wellness too.
+## Task 165 — Staff status API
+
+- **Want a web page on top of `GET /api/admin/status`, and alert thresholds?** Default shipped: the API only (counts + timestamps, staff-only, no-store). No thresholds are applied; the public `/api/health` keeps the alerting verdicts. Cron detail is per-cron once `cron_runs` (#236) is applied, the tick heartbeat until then.
+
+## Task 197 — iOS route contracts
+
+- **Should a new enum value (e.g. a sixth feed item `type`) count as breaking?** Default shipped: yes — Swift `Codable` string enums throw on an unknown value, so `iosRouteContracts` fails until the baseline is re-accepted (`cp docs/contracts/ios-routes.json docs/contracts/ios-routes.baseline.json`). If the native app decodes enums leniently (`unknown` fallback case), say so and the rule can drop to a warning.
+
+## Task 233 — contracts for every iOS-called route
+
+- **Contract the academy trainee routes (`/api/academy/today`, `/api/academy/workout`, `/api/academy/week*`) now?** Default shipped: no. `ios/docs/API_CONTRACT.md` marks them phase 2, so they are listed in `docs/contracts/ios-called-routes.json` as excluded with that reason (as are `feed/posts`, `feed/media`, the Strava callback redirect, and the gap proposals that have no route yet). When the app starts calling one, flip its entry to a `contract` id and add the schema; the test forces both.
 ## Task 170: no `any` outside catch clauses
 
 - **Should the src/ ratchet fail on a stale baseline, like #224's does for src/app/api?** Default shipped: no. It fails only when a file gains an `any`. #205 and #224 remove `any` in parallel, so a strict check would turn main red for whichever PR merged second. Once those merge, switching to strict is a one-line change.

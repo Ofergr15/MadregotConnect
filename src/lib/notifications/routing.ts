@@ -118,6 +118,12 @@ export const ROUTED_KINDS: RoutedKind[] = [
     source: 'api/onboarding/group-change',
   },
   {
+    kind: 'ask_coach',
+    label: 'שאלה למאמן (אקדמיה)',
+    hint: 'מתאמן כתב בשיחה שלו עם המאמן — המאמנים שלו מקבלים תמיד; בלי ניתוב גם מנהלי האקדמיה',
+    source: 'api/academy/threads/messages',
+  },
+  {
     kind: 'academy_applicant',
     label: 'מועמד חדש לאקדמיה',
     hint: 'מישהו מילא את טופס האקדמיה (מנהלי האקדמיה מקבלים תמיד)',

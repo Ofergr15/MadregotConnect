@@ -16,7 +16,7 @@ export async function POST(request: Request) {
       .update({ status: 'approved', approved_at: new Date().toISOString() })
       .eq('photo_id', b!.photoId as string).eq('athlete_id', g.actor.athleteId).eq('status', 'pending').select('id');
     if (missingTable(error)) return NextResponse.json({ error: 'not ready' }, { status: 503 });
-    if (error) return NextResponse.json({ error: 'failed', details: error.message }, { status: 500 });
+    if (error) return NextResponse.json({ error: 'failed' }, { status: 500 });
     if (!data?.length) return NextResponse.json({ error: 'Not found' }, { status: 404 });
     return NextResponse.json({ ok: true });
   } catch (err) {
