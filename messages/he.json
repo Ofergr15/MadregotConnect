@@ -6673,7 +6673,9 @@
     "namesShownSub": "כולם רואים מי בחר מה",
     "namesHiddenSub": "הרצים רואים רק כמה בחרו; הצוות רואה שמות",
     "publishedJoined": "פורסם — ההתראה תצא יחד עם \"מגיעים מחר?\" ב-{time}",
-    "choseLikeYou": "בחרו כמוך: {names}"
+    "choseLikeYou": "בחרו כמוך: {names}",
+    "phonePreviewLabel": "תצוגה מקדימה בטלפון",
+    "phonePreviewLive": "מתעדכן תוך כדי הקלדה"
   },
   "photosPage": {
     "title": "תמונות",
