@@ -1,14 +1,18 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { authError, requireSession } from '@/lib/auth-session';
+import { requireStaff } from '@/lib/auth/self-or-staff';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
-// Same split as /api/admin/tab-permissions: open GET (the tab bar needs it on
-// every load), staff-only PUT.
+// Both methods are staff-only (owner 03.12, CLAUDE.md "Recorded exposure change").
+// The GET used to be open "for the tab bar", but no tab bar reads it any more (web
+// or native); its readers are the staff settings screen and the native Access screen.
 
-export async function GET() {
+export async function GET(request: Request) {
+  const denied = await requireStaff(request);
+  if (denied) return denied;
   try {
     const supabase = createServerClient();
     const { data, error } = await supabase

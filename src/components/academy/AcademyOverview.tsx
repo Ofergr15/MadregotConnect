@@ -318,7 +318,7 @@ export function diffLabel(diff: number, suffix: string, unit = ''): { text: stri
 }
 
 function attentionLine(m: AcademyMember): string {
-  if (m.daysSinceActivity !== null && m.daysSinceActivity >= 7) return `לא רץ/ה ${m.daysSinceActivity} ימים`;
+  if (m.daysSinceActivity !== null && m.daysSinceActivity >= 7) return `בלי ריצה ${m.daysSinceActivity} ימים`;
   if (m.plannedCount > 0) return `${m.completedCount} מתוך ${m.plannedCount} אימונים`;
   const names = memberCoachNames(m).filter(Boolean);
   return names.length ? `אצל ${joinHebrewList(names)}` : 'בלי מאמן';

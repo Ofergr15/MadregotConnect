@@ -96,4 +96,22 @@ describe("who's coming — across RSVPs, repeats, cancels and edits", () => {
     expect(b.registration.status).toBe('registered');
     expect(b.registeredCount).toBe(1);
   });
+
+  it('after a failed rebalance, the next RSVP fills the spot oldest-first — no one jumps the line', async () => {
+    seed(2);
+    await rsvp('a1'); await rsvp('a2'); await tick();
+    await rsvp('w1'); await tick();
+    await rsvp('w2'); await tick();
+    // A cancel whose rebalance never ran (the failure case): one spot free, two still waiting.
+    db.tables.event_registrations.find((r) => r.athlete_id === 'a1')!.status = 'cancelled';
+    // The younger waiter taps again: the older one gets the spot, they keep waiting.
+    const b = await rsvp('w2');
+    expect(statusOf('w1')).toBe('registered');
+    expect(b.registration.status).toBe('waitlisted');
+    // A newcomer doesn't jump the remaining waiter either.
+    db.tables.event_registrations.find((r) => r.athlete_id === 'a2')!.status = 'cancelled';
+    const n = await rsvp('n1');
+    expect(statusOf('w2')).toBe('registered');
+    expect(n.registration.status).toBe('waitlisted');
+  });
 });

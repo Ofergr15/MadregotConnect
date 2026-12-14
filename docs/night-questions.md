@@ -2,6 +2,7 @@
 
 Moved: one file per PR under [`docs/night-questions/`](night-questions/README.md), so branches stop
 conflicting on this file. Do not append here; add `docs/night-questions/task-<NNN>-<slug>.md`.
+
 ## Task 104: "today" in plan-inputs and the run-chat AI clock tool
 `/api/academy/plan-inputs` (the `weeksToRace` countdown) and the run-chat AI's "what is the date" tool used the server's UTC date. Between 00:00 and 03:00 Israel time that date is still yesterday. PR 104's second commit switches both to `israelToday()`. That changes behaviour: during that window the countdown and the AI's answer move to Israel's date. Should both follow Israel's calendar?
 Safe default chosen: yes, Israel's date, as `israelToday()` already does everywhere else. The change is a separate commit, so it can be reverted alone.
@@ -17,15 +18,85 @@ Open owner questions from the unattended night runs. Each has the safe default t
 
 - **Is per-instance (in-memory) dedupe enough, or do you want a DB table of processed Strava event ids?** Default shipped: in-memory per warm instance, plus a DB check that a `create` for an already-stored activity is skipped. A duplicate can still cost one extra sync on a cold instance, never a duplicate run (the import upserts on the Strava id). A table would need a migration; not added.
 
+## Task 164 — Sized image variants
+
+- **Backfill variants for avatars and feed photos uploaded before this?** Default shipped: no backfill. Only new uploads get `sized/…@128/512.webp` (avatars) and `@640/1080.webp` (feed photos); an old URL has no `sz=` marker and is drawn as before. A one-off script could re-render the existing ~club-size set; not written, it would write to prod storage.
+- **Supabase's own image transformations (`/render/image/…?width=`) instead?** Default: not used — it needs the Pro plan's transformation add-on and bills per origin image; the upload-time copies cost one sharp pass and a few KB of storage each.
+
+## Task 183 — photo gallery albums
+
+- **Which week should the gallery group by?** Default shipped: the *plan* week (Sunday–Saturday), because a photo folder is a club session and sessions are planned Sun–Sat. Not the activity week. Event albums take every folder dated inside the event's `[date, end_date]`. `GET /api/photos/albums?by=week|event` (keyset `cursor`) and `GET /api/photos/albums/photos?key=` (offset paging) use the existing signing (mirrored copy, else a signed Drive link), member-only. Open: Monday weeks instead, and should videos be in albums too (photos only for now)?
+## Task 226 — Academy weekly report anchors + dry-run preview
+
+- **The km column counts the Monday activity week inside the reported plan week (watch's numbers). If the report day is ever set to Sunday, that activity week is still running when the mail goes — send on Monday only, or keep the configurable day?** Default shipped: day stays configurable (default Monday, when both weeks are complete); the mail's note names the exact Mon–Sun dates the km cover.
+- **Should an academy coach be able to preview (dry run) only their own trainees' rows?** Default shipped: yes — coach sees own rows and no recipient addresses; the manager sees the whole mail exactly as it would go.
+## Task 185 — staff moderation API
+
+- **Should the reporter be told when their report is acted on?** Default shipped: nobody is notified — not the reporters, not the author. `POST /api/moderation/reports {reportId, action: dismiss|resolve|hide, note?}` decides on the report's *target*, so every open report on that post/comment/message closes at once, and one `moderation_actions` row (migration 348) records who, what, the outcome and how many reports it closed. "Hide" uses the content's own soft delete (feed `deleted_at`, Stream soft delete for chat). Drive photos answer 422. Open: notify reporters? And should hide on a photo untag/hide it from the gallery?
+- Separate routes (`/api/moderation/reports`, `/api/moderation/actions`); the existing `/api/moderation/report` (and #155's dedupe change to it) is untouched.
+## Task 220 — group chat mute / leave (migration 385, on 370's `group_chat_mutes`)
+
+- **May a runner leave their own group's chat (not just mute it)?** Default shipped: yes, like WhatsApp — leaving only removes them from the chat (list, Stream channel, pushes), never from the group, and they can rejoin any time with no approval. Staff can't see who left. If you want "mute only" for a member's own group, it is one check in `/api/group-chat/leave`.
+- **Mute lengths:** shipped 8 hours / 1 week / always (WhatsApp's set). Say if you want different ones.
+
+## Task 219 — group chat push payloads (builds on #220's mute)
+
+- Decided by the owner (29.11): aligned to main's b27 chat @mention push — kind `group_chat_mention`, main's routing (a mute wins over a mention) and main's copy. The planner keeps its own value: one planner for the real send and the staff dry run, mutes (timed + b27 on/off) and blocks respected, the dry run names nobody.
+## Task 191 — Garmin credential health for staff
+
+- **Should the reconnect prompt be pushed to the member automatically, or only shown to staff to send?** Default shipped: built, never sent. `GET /api/admin/garmin-health` returns it per refused athlete in their language; nothing sends it. #230 already gives the member's own screen `garminReconnect`.
+## Task 186 — join-request decision: reason, pace suggestion, audit
+
+- **Should approve fall back to the pace suggestion when the approver sends no group?** Default shipped: no — the suggestion is applied only with an explicit `acceptSuggestion: true`; without a group it is still `group-required`. The reason is staff-only and never mailed. #179's reason codes (on `signup_requests`) and this free-text audit row can coexist; say if you want one of them only.
+## Task 193 — cron overlap lock
+
+- **When the lock table cannot be read (migration 355 not applied, database hiccup), should the sync run anyway or skip?** Default shipped: run anyway (fail open), logged as `[cron-lock] ... running unlocked` — the same behaviour as before the lock existed. Only `cron/sync` takes the lock; `withCronLock` is generic if you want it on tick/wellness too.
+## Task 165 — Staff status API
+
+- **Want a web page on top of `GET /api/admin/status`, and alert thresholds?** Default shipped: the API only (counts + timestamps, staff-only, no-store). No thresholds are applied; the public `/api/health` keeps the alerting verdicts. Cron detail is per-cron once `cron_runs` (#236) is applied, the tick heartbeat until then.
+
+## Task 197 — iOS route contracts
+
+- **Should a new enum value (e.g. a sixth feed item `type`) count as breaking?** Default shipped: yes — Swift `Codable` string enums throw on an unknown value, so `iosRouteContracts` fails until the baseline is re-accepted (`cp docs/contracts/ios-routes.json docs/contracts/ios-routes.baseline.json`). If the native app decodes enums leniently (`unknown` fallback case), say so and the rule can drop to a warning.
+
+## Task 233 — contracts for every iOS-called route
+
+- **Contract the academy trainee routes (`/api/academy/today`, `/api/academy/workout`, `/api/academy/week*`) now?** Default shipped: no. `ios/docs/API_CONTRACT.md` marks them phase 2, so they are listed in `docs/contracts/ios-called-routes.json` as excluded with that reason (as are `feed/posts`, `feed/media`, the Strava callback redirect, and the gap proposals that have no route yet). When the app starts calling one, flip its entry to a `contract` id and add the schema; the test forces both.
+## Task 170: no `any` outside catch clauses
+
+- **Should the src/ ratchet fail on a stale baseline, like #224's does for src/app/api?** Default shipped: no. It fails only when a file gains an `any`. #205 and #224 remove `any` in parallel, so a strict check would turn main red for whichever PR merged second. Once those merge, switching to strict is a one-line change.
+
+## Task 166 — One retry/backoff helper
+
+- **Should Garmin calls retry?** Default shipped: no (1 attempt). Garmin SSO locks accounts that log in too often and #230 already backs off a refused credential; a GET-only retry for activity downloads can be switched on in `RETRY_POLICY.garmin` later.
+- **Retry pushes on a timeout?** Default: no — a timed-out push may already be on the phone, and a duplicate notification is worse than a missed retry. Pushes retry only on refused connections, 429 and 503.
+## Task 149 — Valencia schedule in Israel and Spain time
+
+- **Where do the departures live, and should events carry an explicit time zone?** The server has no departure-specific data: the Wed/Thu/Fri 2–4.12 departures are whatever events (or event blocks) the staff authored, so the tests use fixture events at Ben Gurion. Shipped: every event in `GET /api/events` and `GET /api/events/{id}` gets an additive `schedule` (UTC `starts_at` + the wall clock at the venue and in Israel), the zone read from the venue's coordinates (Israel / Spain) and otherwise Israel. Default: no migration, no `time_zone` column — if a future trip is outside Israel/Spain, add `events.time_zone` (the code already honours it when present). Also: if the departures are inside a `schedule`/`travel_lodging` block rather than their own events, their times are not converted — tell me the block's config shape and I'll cover it.
+## Task 156 — @mentions in comments and group chat
+
+- **Should a mention reach a coach whose `teammates` category is at its staff default (off)?** Default shipped: no — a mention is kind `mention` → category `teammates`, so a coach who never turned teammates on is not pushed (the inbox row is still written). Say if mentions should bypass the staff-quiet default.
+- **Group chat text now carries the feed's `@[Name](id)` token when the composer inserts one.** The web/native chat bubble must render it as @Name (`renderMentionSegments`). Default: server only; no client change in this PR.
 ## Task 204 — seed: race-live in progress
 
 - **Wire `buildRaceLiveScenario` into `scripts/seed-dev.mts` once #233/#263 merge (runners = the seed club's first 8, viewers = 3 others, anchor = the seed's anchor date at 10:25Z)?** Default shipped: the pure builder and its tests only. `scripts/seed-dev.mts` does not exist on main yet, and editing it here would conflict with #233/#263. The access-groups scenario is not built: its tables come from #245, which is unmerged.
+
 ## Task 176 — Race-live load guard
 
 - **Are the in-memory, per-instance limits right for race morning: 12 position writes/min per runner, 6 board builds/min per viewer, degraded mode at 8 boards building at once or 80 built in 10 s on one instance?** Default shipped: those numbers. A viewer over the limit gets their own last board back (200, `degraded: "viewer-limit"`); a busy instance serves one shared no-viewer snapshot per event (no positions, no opted-out runners, rebuilt at most every 15 s); a failing DB serves the last snapshot up to 10 min old (`degraded: "error"`). Cached boards never carry positions older than 60 s. The viewer page ignores the new `degraded`/`snapshotAt` fields for now; showing a "delayed" note is a UI follow-up.
+
 ## Task 146 — race-day dry run
 
 - **A phone that restarts mid-race loses the distance run while it was off (≈ 700 m for 3 min).** Should the server fill the gap (e.g. estimate from the last pace × offline time, or snap to the next official split), or keep showing only what was measured? Default shipped: nothing changes in the server — the dry run just measures and documents it (docs/race-day-dryrun.md). The board's official splits are unaffected.
+
+## Task 157 — Kudos counts consistent between feed, run detail and notifications
+
+- **`GET /api/activities/[id]/kudos` has no verified viewer (the service worker calls it), so it answers as a non-staff member: a test account's kudos is hidden from everyone but that account.** Staff see those kudos on the feed card but not here. Default shipped: the member view. Gating the route on a session would change who can call it, so that is left for a decision.
+
+## Task 213 — names next to a choice/vote/answer: sweep
+
+- **Pack breakdowns still name an opted-out runner.** `/api/groups/leaderboard` → `groupLeaderboards` (the pack card's per-person km, summed for the pack total and matched by member id on the pack page) still lists people with `leaderboard_opt_out`; the flat club rankings no longer do. Should the opt-out hide them inside their own pack too? Default shipped: no — the pack card needs them for its total, and the pack sees each other at practice anyway.
+- **Event registrations (`/api/events/[id]/registrations`, any member) and the practice lineup (`/api/attendance/lineup`, yes-answers only) name people next to their answer, with no opt-out column.** Want a "don't show me in who's coming" switch? Default shipped: no change (no such flag exists).
 
 ## Task 147 — race-live viewer stale fallbacks
 
@@ -35,6 +106,7 @@ Open owner questions from the unattended night runs. Each has the safe default t
 
 - **Admin race settings have no web screen, so the smoke covers only the viewer and the event-page button.** Race settings are the config API (`PUT /api/race-live/[eventId]/config`; task 148 adds the admin endpoint). Default: no UI test until there is a screen. Should the web get a staff settings page, or is that native-only?
 - **When should it run?** Default: by hand, `npm run test:race-live` (a fake-env build plus 6 tests, about 13 s once built). It is not on pull_request or nightly. Suggestion: run it once before 6.12.
+
 ## Task 216 — race preflight
 
 - **`GET /api/race-live/{eventId}/preflight` is staff-wide (any coach) and read-only. Should the window check also compare against the gun time (event start, venue time) instead of only "≥ 6.5 h long and on the race day"?** Default shipped: length + race day only — the gun-time rule needs #262's `race_start_at` / #265's venue time zone, both still open; once they merge it is one more check.

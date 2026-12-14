@@ -18,6 +18,7 @@ import { clientIp, createRateLimiter } from '@/lib/academy/intake';
 const allowSubmit = createRateLimiter(5, 60_000);
 const allowFromIp = createRateLimiter(40, 60_000);
 import { hashStatusSecret, newStatusSecret } from '@/lib/onboarding/signup-status';
+import { testOnlyGroupIds } from '@/lib/athletes/test-accounts';
 
 export const dynamic = 'force-dynamic';
 
@@ -129,8 +130,10 @@ export async function POST(request: Request) {
         .eq('id', groupId)
         .eq('coach_id', COACH_ID)
         .maybeSingle();
-      resolvedGroupId = group?.id || null;
-      groupName = group?.name ? groupDisplayName(group.name) : null;
+      // The App Review demo group (only test accounts in it, migration 201) reads as no group.
+      const testOnly = group?.id ? await testOnlyGroupIds(supabase) : new Set<string>();
+      resolvedGroupId = group?.id && !testOnly.has(group.id) ? group.id : null;
+      groupName = resolvedGroupId && group?.name ? groupDisplayName(group.name) : null;
     }
 
     // ── The three outcomes, and they are now told apart ──────────────────────

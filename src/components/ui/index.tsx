@@ -212,7 +212,7 @@ export function LoadError({
         title={title}
         description={description}
         className={className}
-        action={<Button onClick={onRetry}>נסה שוב</Button>}
+        action={<Button onClick={onRetry}>נסו שוב</Button>}
       />
     </div>
   );
