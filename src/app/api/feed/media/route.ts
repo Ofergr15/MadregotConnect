@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
+import sharp from 'sharp';
 import { createServerClient } from '@/lib/supabase/server';
+import { isYouthCaller } from '@/lib/youth/world';
 import { requireAthlete, authError } from '@/lib/auth-session';
 import { MAX_MEDIA_BYTES, isAllowedMediaType, extensionForMimeType } from '@/lib/feed/media';
 
@@ -37,15 +39,30 @@ export async function POST(request: Request) {
     }
 
     const supabase = createServerClient();
-    const ext = extensionForMimeType(file.type);
+    let ext = extensionForMimeType(file.type);
+    let contentType = file.type;
+    let buffer = Buffer.from(await file.arrayBuffer());
+
+    // Y3: a U21 youth's photo never carries a location. The image is re-encoded server-side (sharp drops
+    // EXIF/XMP, GPS included; `rotate()` bakes the orientation in first) — the client's resize is not
+    // trusted for a minor. A file sharp cannot read (e.g. HEIC) is refused rather than stored with its
+    // metadata. Fails closed: a failed youth read strips too.
+    if (await isYouthCaller(supabase, auth.user)) {
+      try {
+        buffer = await sharp(buffer).rotate().jpeg({ quality: 85 }).toBuffer();
+        ext = 'jpg';
+        contentType = 'image/jpeg';
+      } catch {
+        return NextResponse.json({ error: 'This photo format cannot be used, please send a JPEG or PNG', code: 'youth_photo_format' }, { status: 415 });
+      }
+    }
 
     // crypto.randomUUID is available in the Node runtime Next uses for route handlers.
     const path = `${auth.user.athleteId}/${crypto.randomUUID()}.${ext}`;
-    const buffer = Buffer.from(await file.arrayBuffer());
 
     const { error: uploadError } = await supabase.storage
       .from('feed-media')
-      .upload(path, buffer, { contentType: file.type, upsert: false });
+      .upload(path, buffer, { contentType, upsert: false });
     if (uploadError) {
       // The storage error names buckets, policies and paths: logged here, never sent.
       console.error('Feed media upload: storage rejected the upload:', uploadError.message);
