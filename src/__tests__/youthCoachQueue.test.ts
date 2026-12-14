@@ -1,0 +1,174 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+/**
+ * Y4 — the youth coach's registration queue (/api/youth/registrations, /[id]/approve, /[id]/hold).
+ * Pinned: coaching staff only (a runner and a youth are 403), the flag gates everything (404 feature_off),
+ * a red-flag health answer holds the registration until the coach approves with healthCleared, health
+ * answers are in the staff answer only and never cached, hold is idempotent, a done one is not_open,
+ * and a failed youth read refuses (fails closed).
+ */
+
+type Row = Record<string, unknown>;
+const h = vi.hoisted(() => ({
+  rows: [] as Record<string, unknown>[],
+  flag: true,
+  youth: { ids: new Set<string>(), failed: false },
+  caller: { athleteId: 'coach-1', isStaff: true, isSuperUser: false, role: 'coach', email: 'c@x', canApprove: true, isCoreRunner: false } as Record<string, unknown>,
+  updates: [] as Record<string, unknown>[],
+}));
+
+function fakeDb() {
+  return {
+    from() {
+      let rows = [...h.rows];
+      let patch: Record<string, unknown> | null = null;
+      const b: Record<string, unknown> = {};
+      const self = () => b;
+      b.select = self; b.order = self; b.limit = self;
+      b.eq = (k: string, v: unknown) => { rows = rows.filter((r) => r[k] === v); return b; };
+      b.in = (k: string, v: unknown[]) => { rows = rows.filter((r) => v.includes(r[k])); return b; };
+      b.update = (p: Record<string, unknown>) => { patch = p; return b; };
+      const apply = () => {
+        if (!patch) return rows;
+        h.updates.push(patch);
+        for (const r of rows) Object.assign(r, patch);
+        return rows;
+      };
+      b.maybeSingle = async () => ({ data: apply()[0] ?? null, error: null });
+      b.then = (res: (v: unknown) => unknown) => Promise.resolve({ data: apply(), error: null }).then(res);
+      return b;
+    },
+  };
+}
+
+vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => fakeDb() }));
+vi.mock('@/lib/u21/env-guard', () => ({ assertU21ServerEnv: () => ({ denied: null }) }));
+vi.mock('@/lib/auth/self-or-staff', async (orig) => ({
+  ...(await orig<object>()),
+  resolveVerifiedCaller: async () => ({ denied: null, caller: { ...h.caller, roles: [h.caller.role] } }),
+}));
+vi.mock('@/lib/youth/messages-server', async (orig) => ({ ...(await orig<object>()), youthU21On: async () => h.flag }));
+vi.mock('@/lib/youth/world', async (orig) => ({ ...(await orig<object>()), youthAthleteIds: async () => h.youth }));
+
+const ID_OK = '00000000-0000-4000-8000-000000000001';
+const ID_FLAG = '00000000-0000-4000-8000-000000000002';
+const ID_DONE = '00000000-0000-4000-8000-000000000003';
+const reg = (id: string, extra: Row = {}): Row => ({
+  id, track: 'basic', first_name: 'Noa', last_name: 'Cohen', age_band: '16-17', red_flag: false,
+  flag_chest_pain: false, flag_fainting: false, flag_bone_pain: false, flag_acute_injury: false,
+  intake: { chestPain: 'no', fainting: 'no', bonePain: 'no', acuteInjury: 'no', injuries: 'old ankle sprain', email: 'noa@x', phone: '0501234567' },
+  status: 'pending_review', created_at: '2026-12-14T08:00:00Z', updated_at: null, ...extra,
+});
+
+const COACH = { athleteId: 'coach-1', isStaff: true, isSuperUser: false, role: 'coach', email: 'c@x', canApprove: true, isCoreRunner: false };
+const RUNNER = { ...COACH, athleteId: 'runner-1', isStaff: false, role: 'runner' };
+
+beforeEach(() => {
+  h.flag = true;
+  h.youth = { ids: new Set(), failed: false };
+  h.caller = { ...COACH };
+  h.updates = [];
+  h.rows = [
+    reg(ID_OK),
+    reg(ID_FLAG, { red_flag: true, flag_chest_pain: true, intake: { chestPain: 'yes', fainting: 'no', bonePain: 'no', acuteInjury: 'no' } }),
+    reg(ID_DONE, { status: 'accepted' }),
+  ];
+});
+
+const list = async (qs = '') => (await import('@/app/api/youth/registrations/route')).GET(new Request(`http://x/api/youth/registrations${qs}`));
+const post = (body?: unknown) => new Request('http://x', { method: 'POST', ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+const approve = async (id: string, body?: unknown) =>
+  (await import('@/app/api/youth/registrations/[id]/approve/route')).POST(post(body), { params: Promise.resolve({ id }) });
+const hold = async (id: string, body?: unknown) =>
+  (await import('@/app/api/youth/registrations/[id]/hold/route')).POST(post(body), { params: Promise.resolve({ id }) });
+
+describe('GET /api/youth/registrations', () => {
+  it('staff: the open queue, oldest first, with the health answers, never cached; no contact details', async () => {
+    const res = await list();
+    expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toBe('private, no-store');
+    const body = await res.json();
+    expect(body.items.map((i: { id: string }) => i.id)).toEqual([ID_OK, ID_FLAG]);
+    const flagged = body.items[1];
+    expect(flagged.state).toBe('held');
+    expect(flagged.holdReason).toBe('health');
+    expect(flagged.health.needsAttention).toBe(true);
+    expect(flagged.health.redFlags).toEqual(['chest_pain']);
+    expect(flagged.health.answers.find((a: { key: string }) => a.key === 'chestPain').answer).toBe('כן');
+    expect(body.items[0].state).toBe('pending');
+    expect(body.items[0].health.answers.find((a: { key: string }) => a.key === 'injuries').answer).toBe('old ankle sprain');
+    const s = JSON.stringify(body);
+    expect(s).not.toContain('noa@x');
+    expect(s).not.toContain('0501234567');
+  });
+
+  it('?status=all adds the done ones; a bad status is 400', async () => {
+    expect((await (await list('?status=all')).json()).items).toHaveLength(3);
+    expect((await list('?status=x')).status).toBe(400);
+  });
+
+  it('a runner is 403, a youth with a staff role is 403, flag off is 404, a failed youth read is 403', async () => {
+    h.caller = { ...RUNNER };
+    expect((await list()).status).toBe(403);
+    h.caller = { ...COACH };
+    h.youth = { ids: new Set(['coach-1']), failed: false };
+    expect((await list()).status).toBe(403);
+    h.youth = { ids: new Set(), failed: true };
+    expect((await list()).status, 'fails closed').toBe(403);
+    h.youth = { ids: new Set(), failed: false };
+    h.flag = false;
+    const off = await list();
+    expect(off.status).toBe(404);
+    expect((await off.json()).code).toBe('feature_off');
+  });
+});
+
+describe('POST approve / hold', () => {
+  it('a clean registration is approved', async () => {
+    const res = await approve(ID_OK);
+    expect(res.status).toBe(200);
+    expect((await res.json()).item.state).toBe('approved');
+    expect(h.updates[0]).toMatchObject({ status: 'accepted' });
+  });
+
+  it('a red-flag registration is held until the coach approves with healthCleared', async () => {
+    const first = await approve(ID_FLAG);
+    expect(first.status).toBe(409);
+    expect((await first.json()).code).toBe('health_review_required');
+    expect(h.updates).toHaveLength(0);
+    expect((await approve(ID_FLAG, { healthCleared: false })).status).toBe(409);
+    const ok = await approve(ID_FLAG, { healthCleared: true });
+    expect(ok.status).toBe(200);
+    expect((await ok.json()).item.state).toBe('approved');
+  });
+
+  it('a done one is not_open; an unknown id 404; an unknown body key 400', async () => {
+    expect((await (await approve(ID_DONE)).json()).code).toBe('not_open');
+    expect((await approve('00000000-0000-4000-8000-0000000000ff')).status).toBe(404);
+    expect((await approve('nope')).status).toBe(404);
+    expect((await approve(ID_OK, { status: 'accepted' })).status).toBe(400);
+  });
+
+  it('hold: pending → held (coach); idempotent; a done one is not_open; then approve works', async () => {
+    const res = await hold(ID_OK);
+    expect(res.status).toBe(200);
+    const item = (await res.json()).item;
+    expect([item.state, item.holdReason]).toEqual(['held', 'coach']);
+    expect((await hold(ID_OK)).status).toBe(200);
+    expect(h.updates).toHaveLength(1);
+    expect((await hold(ID_DONE)).status).toBe(409);
+    expect((await hold(ID_OK, { x: 1 })).status).toBe(400);
+    expect((await approve(ID_OK)).status).toBe(200);
+  });
+
+  it('writes: a runner is 403; view-as is 403 view_as', async () => {
+    h.caller = { ...RUNNER };
+    expect((await approve(ID_OK)).status).toBe(403);
+    expect((await hold(ID_OK)).status).toBe(403);
+    h.caller = { ...COACH, viewingAsBy: 'admin@x' };
+    const res = await approve(ID_OK);
+    expect(res.status).toBe(403);
+    expect((await res.json()).code).toBe('view_as');
+    expect(h.updates).toHaveLength(0);
+  });
+});
