@@ -88,13 +88,51 @@ function rollup(runs: ReplayRun[]): Rollup {
 
 const grade = (s: ExecutionSummary): ReplayGrade => ({ score: s.score, direction: s.direction, status: s.status });
 
-export function replayPaceBand(input: ReplayInput): ReplayReport {
+/** The stored pace_band_settings rows → lookup layers (the same shape readBandLayers returns). */
+export function layersFromRows(rows: ReplayInput['bandRows']): BandLayers {
   const layers: BandLayers = { club: null, packs: new Map(), trainees: new Map() };
-  for (const r of input.bandRows) {
+  for (const r of rows) {
     if (r.scope === 'club' && r.scope_key === 'club') layers.club = Number(r.sec_per_km);
     else if (r.scope === 'pack') layers.packs.set(r.scope_key, Number(r.sec_per_km));
     else if (r.scope === 'trainee') layers.trainees.set(r.scope_key, Number(r.sec_per_km));
   }
+  return layers;
+}
+
+/**
+ * The core of the replay: every PLANNED run graded twice through `summariesFromRows` — with `today`
+ * (the club's tolerances, ±10 by default) and with `today` + the runner's band — in the order given.
+ * An unplanned run (no stored match) is dropped: it scores nothing under either band.
+ * Shared by replayPaceBand and GET /api/pace-band/trainee/:id/last-runs.
+ */
+export function gradeTwice(
+  activities: ActivityRow[],
+  matches: StoredPlanMatch[],
+  plansById: Map<string, unknown>,
+  today: AdherenceTolerances,
+  bandOf: (athleteId: string) => PaceBand,
+): Array<ReplayRun & { athleteId: string }> {
+  const matched = new Set(matches.map((m) => m.activity_id));
+  const acts = activities.filter((a) => matched.has(a.id));
+  const before = summariesFromRows(acts, matches, plansById, today);
+  const after = summariesFromRows(acts, matches, plansById, (id) => withPaceBand(today, bandOf(id)));
+  const afterById = new Map(after.map((s) => [s.activityId, s]));
+  return before.map((b, i) => {
+    const a = afterById.get(b.activityId)!;
+    return {
+      athleteId: acts[i].athlete_id,
+      activityId: b.activityId,
+      date: activityLocalDateStr(acts[i].start_time),
+      workoutName: b.workoutName,
+      before: grade(b),
+      after: grade(a),
+      verdictChanged: b.direction !== a.direction,
+    };
+  });
+}
+
+export function replayPaceBand(input: ReplayInput): ReplayReport {
+  const layers = layersFromRows(input.bandRows);
   if (input.clubOverride != null) layers.club = input.clubOverride;
 
   const athlete = new Map(input.athletes.map((a) => [a.id, a]));
@@ -102,33 +140,14 @@ export function replayPaceBand(input: ReplayInput): ReplayReport {
   const bandOf = (athleteId: string) => bandFrom(layers, athleteId, athlete.get(athleteId)?.group_id ?? null);
   const plansById = new Map(input.plans.map((p) => [p.id, p.parsed_workouts]));
 
-  // Only runs that had a plan to be graded against are in the replay: an unplanned run scores
-  // nothing under either band.
-  const matched = new Set(input.matches.map((m) => m.activity_id));
-  const acts = input.activities.filter((a) => matched.has(a.id));
-
-  const before = summariesFromRows(acts, input.matches, plansById, input.today);
-  const after = summariesFromRows(acts, input.matches, plansById, (id) => withPaceBand(input.today, bandOf(id)));
-  const afterById = new Map(after.map((s) => [s.activityId, s]));
-
   const byRunner = new Map<string, ReplayRun[]>();
   const transitions: Record<string, number> = {};
-  for (const [i, b] of before.entries()) {
-    const row = acts[i];
-    const a = afterById.get(b.activityId)!;
-    const run: ReplayRun = {
-      activityId: b.activityId,
-      date: activityLocalDateStr(row.start_time),
-      workoutName: b.workoutName,
-      before: grade(b),
-      after: grade(a),
-      verdictChanged: b.direction !== a.direction,
-    };
+  for (const { athleteId, ...run } of gradeTwice(input.activities, input.matches, plansById, input.today, bandOf)) {
     if (run.verdictChanged) {
-      const k = `${b.direction}→${a.direction}`;
+      const k = `${run.before.direction}→${run.after.direction}`;
       transitions[k] = (transitions[k] ?? 0) + 1;
     }
-    byRunner.set(row.athlete_id, [...(byRunner.get(row.athlete_id) ?? []), run]);
+    byRunner.set(athleteId, [...(byRunner.get(athleteId) ?? []), run]);
   }
 
   const runners: ReplayRunner[] = [...byRunner].map(([athleteId, detail]) => {

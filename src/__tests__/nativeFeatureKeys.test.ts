@@ -162,6 +162,7 @@ const NATIVE_KEYS = [
   "native_mgmt_u21_admin",
   "native_mgmt_users",
   "native_mgmt_waiting",
+  "native_official_results",
   "native_notif_categories_v2",
   "native_official_results",
   "native_onboarding_setup",

@@ -59,15 +59,27 @@ export const U21_MAX_AGE = 21;
 
 export type U21AgeBand = 'under16' | '16-17' | '18-21' | 'over21';
 
-/** Whole years on `now`'s date. null for an unparseable or future date. */
+/** 'YYYY-MM-DD' of `now` on the club's calendar (Asia/Jerusalem). */
+function israelDayParts(now: Date): [number, number, number] {
+  const [y, m, d] = now.toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' }).split('-').map(Number);
+  return [y, m, d];
+}
+
+/**
+ * Whole years between the birth date (a calendar day, YYYY-MM-DD) and today's calendar day in
+ * Asia/Jerusalem — so a 16th birthday counts from 00:00 Israel time, not from 02:00/03:00 when the
+ * UTC day turns. The iOS app reads the same Israel day (U21Intake.age). null for an unparseable
+ * or future date.
+ */
 export function ageOn(birthDate: string, now = new Date()): number | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(birthDate ?? '');
   if (!m) return null;
   const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
   const probe = new Date(Date.UTC(y, mo - 1, d));
   if (probe.getUTCMonth() !== mo - 1 || probe.getUTCDate() !== d) return null;
-  let age = now.getUTCFullYear() - y;
-  const beforeBirthday = now.getUTCMonth() + 1 < mo || (now.getUTCMonth() + 1 === mo && now.getUTCDate() < d);
+  const [ny, nm, nd] = israelDayParts(now);
+  let age = ny - y;
+  const beforeBirthday = nm < mo || (nm === mo && nd < d);
   if (beforeBirthday) age -= 1;
   return age < 0 ? null : age;
 }
