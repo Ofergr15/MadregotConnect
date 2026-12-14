@@ -52,6 +52,11 @@ Already on main and needed by the board: `320_race_live_start_at.sql` (gun time,
 | # | File | From PR | Adds | Notes |
 |---|------|---------|------|-------|
 | 412 | `supabase/migrations/412_sponsors.sql` | sponsors | `sponsors` (name, tagline, https logo/link, placement home / event + event_id, active window, sort order) | **Not applied; run after merge.** Before it: `GET /api/sponsors` answers `200 { sponsors: [] }` (no card). Service role only (RLS on, no policies). |
+## Owner item 14 — online academy track (flag `academy_online_track`, default off)
+
+| # | File | From PR | Adds | Notes |
+|---|------|---------|------|-------|
+| 420 | `supabase/migrations/420_academy_online_track.sql` | s3-academy-online-track | `athletes.academy_track_source`, `athletes.academy_online_cohort_id`, `academy_online_cohorts` (Zoom link + biweekly meeting per cohort), `academy_online_goals.updated_at/updated_by` | **Not applied; run after merge, after 411.** Before it: the track comes from the stored questionnaire when unset, cohort routes 503 `unavailable`, online trainees fall back to the season Zoom. Service role only. |
 ## Set 13.12 — online academy (flag `native_academy_online`, default off)
 
 | # | File | From PR | Adds | Notes |
