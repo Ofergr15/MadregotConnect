@@ -519,7 +519,10 @@ export async function POST(request: Request) {
         .eq('id', athleteId)
         .maybeSingle();
       const name = athlete?.name || 'מישהו מהמועדון';
-      const reason = pain ? 'דיווח על כאב' : (difficulty != null && difficulty >= 9 ? 'קושי גבוה מאוד' : 'בקשת משוב');
+      // The trigger that FIRED this alert, not the current answers: a pain reported on an
+      // earlier save is still `pain: true`, and named every later hard/ask alert "pain".
+      // Pain first when one save brings two.
+      const reason = painNew ? 'דיווח על כאב' : hardNew ? 'קושי גבוה מאוד' : 'בקשת משוב';
       // Was a hand-rolled fan-out over APPROVER_EMAILS that sent a push and
       // persisted NOTHING — so a coach whose phone was off never found out an
       // athlete had reported pain, and the club's own admin (synthetic Strava
