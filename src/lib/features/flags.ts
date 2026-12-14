@@ -732,6 +732,10 @@ export const FEATURES = {
    *  per-runner push on the runner's own week range (GET /api/week-summary, /api/week-summary/settings,
    *  /api/admin/week-summary-default, cron/tick). Off = 404 on those routes and no push. */
   native_week_summary: { label: 'השבוע: סיכום שבועי, עריכה ושיתוף (אפליקציה)', defaultEnabled: false },
+  /** T-16 (owner 14.12, N-6): a live iPhone-frame preview beside the staff editors — לפרסם › הודעה / ברכה / סקר and
+   *  הודעות מתוזמנות (message + poll) — drawn with the feed's own card. Web only, client-only switch: the server never
+   *  reads it. Off = the editors exactly as before (the publish page keeps its "איך זה ייראה" strip). */
+  editor_phone_preview: { label: 'עורכי הודעות: תצוגת טלפון חיה (צוות, אתר)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;
