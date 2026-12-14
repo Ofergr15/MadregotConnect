@@ -27,10 +27,15 @@ vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client })
 const flagOn = { current: true };
 vi.mock('@/lib/features/server', () => ({ isFeatureEnabled: async () => flagOn.current, enablementRows: async () => [] }));
 
-const { POST } = await import('@/app/api/packs/[id]/leaders/route');
+const { GET, POST } = await import('@/app/api/packs/[id]/leaders/route');
 const H = { authorization: 'Bearer t', 'content-type': 'application/json' };
 const post = async (packId: string, body: unknown, headers: Record<string, string> = H) => {
   const r = await POST(new Request(`http://x/api/packs/${packId}/leaders`, { method: 'POST', headers, body: JSON.stringify(body) }), { params: Promise.resolve({ id: packId }) });
+  return { status: r.status, body: await r.json() };
+};
+
+const get = async (packId: string, headers: Record<string, string> = H) => {
+  const r = await GET(new Request(`http://x/api/packs/${packId}/leaders`, { headers }), { params: Promise.resolve({ id: packId }) });
   return { status: r.status, body: await r.json() };
 };
 
@@ -121,5 +126,43 @@ describe('POST /api/packs/:id/leaders', () => {
     db.tables.groups.push({ id: PACK, name: 'Group 2' });
     db.tables.athletes.push({ id: RUNNER, name: 'יואב', group_id: PACK, status: 'active', coach_id: COACH_ID });
     expect(await post(PACK, { athleteId: RUNNER, leader: true })).toMatchObject({ status: 503, body: { code: 'unavailable' } });
+  });
+});
+
+describe('GET /api/packs/:id/leaders (B9)', () => {
+  it('staff read the pack leaders: the same shape the POST answers', async () => {
+    const r = await get(PACK);
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({ pack: { id: PACK, name: 'Group 2', groupIndex: 2 }, leaders: [{ athleteId: LEADER, name: 'אלה', inPack: true }] });
+    const after = await post(PACK, { athleteId: RUNNER, leader: true });
+    expect((await get(PACK)).body).toEqual(after.body);
+  });
+
+  it('a pack with no leaders is an empty list; a leader of another pack is inPack false', async () => {
+    expect((await get(OTHER_PACK)).body).toEqual({ pack: { id: OTHER_PACK, name: 'Group 3', groupIndex: 3 }, leaders: [] });
+    await post(OTHER_PACK, { athleteId: LEADER, leader: true });
+    expect((await get(OTHER_PACK)).body.leaders).toEqual([{ athleteId: LEADER, name: 'אלה', inPack: false }]);
+  });
+
+  it('a runner, even this pack\'s leader, gets 403; no session is 401', async () => {
+    caller.current = { athleteId: LEADER, isStaff: false, isSuperUser: false };
+    expect(await get(PACK)).toMatchObject({ status: 403, body: { code: 'staff_required' } });
+    expect((await get(PACK, {})).status).toBe(401);
+  });
+
+  it('unknown or malformed pack 404 not_found; flag off 404 feature_off; view-as may read', async () => {
+    expect((await get(uid())).body.code).toBe('not_found');
+    expect((await get('nope')).body.code).toBe('not_found');
+    flagOn.current = false;
+    expect(await get(PACK)).toMatchObject({ status: 404, body: { code: 'feature_off' } });
+    flagOn.current = true;
+    caller.current = { athleteId: STAFF, isStaff: true, isSuperUser: false, viewingAsBy: STAFF };
+    expect((await get(PACK)).status).toBe(200);
+  });
+
+  it('before migration 215: 503 unavailable', async () => {
+    db = createMemoryDb({ schema: { groups: ['id', 'name'], athletes: ['id', 'name', 'group_id', 'status', 'coach_id'] } });
+    db.tables.groups.push({ id: PACK, name: 'Group 2' });
+    expect(await get(PACK)).toMatchObject({ status: 503, body: { code: 'unavailable' } });
   });
 });

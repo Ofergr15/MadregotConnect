@@ -63,7 +63,7 @@ export async function hiddenFromCaller(
 ): Promise<boolean> {
   if (!targetId || caller.isStaff || caller.athleteId === targetId) return false;
   const [pending, ids, youthHides] = await Promise.all([isPendingAthlete(db, targetId), testAccountIds(db), youthHidesTarget(db, caller, targetId)]);
-  // The U21 youth closed world (migration 414): an adult never reads a youth, a youth only youth + staff.
+  // The U21 youth closed world (migration 414): an adult never reads a youth, a youth only self + staff (F4).
   if (youthHides) return true;
   if (pending || ids.has(targetId)) {
     // A test account is hidden from real members — but not from a fellow demo-group member.

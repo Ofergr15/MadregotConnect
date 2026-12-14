@@ -16,9 +16,12 @@ import { visibleToViewer } from '@/lib/feed/audience';
 
 export const dynamic = 'force-dynamic';
 
-const LikeBody = z.looseObject({ itemId: z.string().optional() });
+// `liked` (optional): the state to SET. Present → idempotent (a replay can't flip it back);
+// absent → the old toggle, so clients that send only { itemId } behave exactly as before.
+// Present but not a boolean (null, "true", 1) → 400.
+const LikeBody = z.looseObject({ itemId: z.string().optional(), liked: z.boolean().optional() });
 
-/** POST /api/feed/like  { itemId } */
+/** POST /api/feed/like  { itemId, liked?: boolean } */
 export async function POST(request: Request) {
   const auth = await requireAthlete(request);
   if (!auth.ok) return authError(auth);
@@ -26,7 +29,7 @@ export async function POST(request: Request) {
   try {
     const parsed = await parseJsonBody(request, LikeBody);
     if (!parsed.ok) return parsed.response;
-    const { itemId } = parsed.data;
+    const { itemId, liked: want } = parsed.data;
     if (!itemId || typeof itemId !== 'string') {
       return NextResponse.json({ error: 'itemId required' }, { status: 400 });
     }
@@ -48,11 +51,13 @@ export async function POST(request: Request) {
       .eq('athlete_id', athleteId)
       .maybeSingle();
 
-    let liked: boolean;
-    if (existing) {
+    // The end state: what the caller asked for, else the opposite of now (toggle).
+    const liked = want ?? !existing;
+    if (liked === !!existing) {
+      // Already in the asked-for state: nothing to write, nobody to tell.
+    } else if (existing) {
       const { error } = await supabase.from('feed_likes').delete().eq('id', existing.id);
       if (error) throw error;
-      liked = false;
     } else {
       const { error } = await supabase
         .from('feed_likes')
@@ -61,7 +66,6 @@ export async function POST(request: Request) {
       // that's already the desired end state, so treat it as success — but the
       // request that won the race is the one that tells the author, not both.
       if (error && error.code !== '23505') throw error;
-      liked = true;
 
       if (!error) await notifyFeedInteraction({
         feedItemId: itemId,

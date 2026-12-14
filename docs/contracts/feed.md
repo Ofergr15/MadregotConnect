@@ -51,10 +51,15 @@ planVerdict|null, qualityName|null }`.
   plan such as an easy run, where the block would be the whole run, or nothing could be located).
 - This response never contains the raw `laps`, the `splits` or the full GPS track. For those, see `run-details.md`.
 
-## `POST /api/feed/like { itemId }`
-- This is a **toggle**. 200 `{ liked: boolean, likeCount, likePreview: Liker[] }`. Replace the card's like state
-  with what comes back.
-- 400 `{ error: "itemId required" }` · 404 `{ error: "Feed item not found" }` · 401 with no session ·
+## `POST /api/feed/like { itemId, liked? }`
+- **With `liked: boolean`** (since 2026-12-13, preferred): sets that state. It is idempotent: repeating the call
+  never flips it, a `liked: true` replay does not notify the author again, and `liked: false` on an item you never
+  liked is a no-op. Send the state the user tapped to, not "toggle".
+- **Without `liked`**: the old **toggle**, unchanged for clients that send only `{ itemId }`.
+- 200 `{ liked: boolean, likeCount, likePreview: Liker[] }` either way. Replace the card's like state with what
+  comes back.
+- 400 `{ error: "itemId required" }` · 400 `{ error: "Invalid body", details }` when `liked` is present but not a
+  boolean (`null`, `"true"`, `1`) · 404 `{ error: "Feed item not found" }` · 401 with no session ·
   403 for a session with no active athlete row (for example a coach-only account) · 500 `{ error: "Failed" }`.
-- If a double tap races, the result is still `liked: true`. Debounce anyway, because two taps that don't race
-  turn the like back off.
+- Toggle mode only: if a double tap races, the result is still `liked: true`. Debounce anyway, because two taps that
+  don't race turn the like back off. With `liked` there is nothing to debounce.

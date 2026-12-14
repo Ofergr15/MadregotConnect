@@ -6,7 +6,7 @@ import { COACH_ID } from '@/lib/constants';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { pickPlan, planRowsFilter, isAcademyOnly, rowsForReader } from '@/lib/plans/scope';
 import { buildWeekBreakdown } from '@/lib/plans/workout-parsing';
-import { ownPlanRowsCount, withoutOwnRows } from '@/lib/plans/scope-server';
+import { ownPlanRowsCount, withoutOwnRows, youthPlanReader } from '@/lib/plans/scope-server';
 import { laneWorkouts, type Lane } from '@/lib/academy/group-lane';
 import { groupNumberForAthlete } from '@/lib/plans/match-athlete-activities';
 import { daySessionWorkouts, mergeDaySessions } from '@/lib/day-session/week-merge';
@@ -63,7 +63,7 @@ export async function GET(req: NextRequest) {
     // Everything this answer may need goes out at once (it was three waves in a row, on
     // every home and feed open): the row that says academy-only, the day sessions and the
     // reader's lane are read alongside the plan rows, and dropped when they turn out unused.
-    const [{ data: rowsRaw }, ownCounts, whoseRow, daySessionsAll, laneRead] = await Promise.all([
+    const [{ data: rowsRaw }, ownCounts, whoseRow, daySessionsAll, laneRead, whoseYouth] = await Promise.all([
       supabase
         .from('weekly_plans')
         .select('parsed_workouts, status, created_at, athlete_id')
@@ -75,10 +75,12 @@ export async function GET(req: NextRequest) {
       laneParam ? supabase.from('athletes').select('is_academy, group_id').eq('id', whose).maybeSingle().then((r) => r.data) : Promise.resolve(null),
       daySessionWorkouts(weekStart),
       laneOf ? groupNumberForAthlete(supabase, laneOf, weekStart) : Promise.resolve(null),
+      // A youth's week is only their own rows, on the Program page too (Y2, scope-server.ts).
+      youthPlanReader(whose),
     ]);
     // An academy-only trainee's "my week" (their own card, or their coach's `&academy=1` read)
     // is only the week their coach writes — never the club's rows or day sessions.
-    const academyOnly = !!laneParam && (!forOther || !!asTrainee) && isAcademyOnly(whoseRow);
+    const academyOnly = (!forOther || !!asTrainee) && ((!!laneParam && isAcademyOnly(whoseRow)) || whoseYouth);
     const rows = forOther && !asTrainee ? (rowsRaw || []).filter((r) => !r.athlete_id) : rowsForReader(withoutOwnRows(rowsRaw, ownCounts), whose, academyOnly);
 
     // The caller's own academy week first, never another trainee's (lib/plans/scope.ts).

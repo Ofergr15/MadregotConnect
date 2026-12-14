@@ -69,6 +69,7 @@ const TABLES: Record<string, Row[]> = {
     { pack_id: 'pack-2', athlete_id: 'leader-2' },
   ],
 };
+const settingsReadFails = vi.fn(() => false);
 vi.mock('@/lib/constants', async (orig) => ({ ...(await orig<typeof import('@/lib/constants')>()), COACH_ID: 'club' }));
 
 const db = {
@@ -78,6 +79,16 @@ const db = {
     Object.assign(q, {
       select: () => q,
       eq: (c: string, v: unknown) => { rows = rows.filter((r) => r[c] === v); return q; },
+      maybeSingle: async () => {
+        if (table === 'app_settings' && settingsReadFails()) return { data: null, error: { message: 'down' } };
+        return { data: rows[0] ?? null, error: null };
+      },
+      upsert: async (row: Row) => {
+        const list = (TABLES[table] ??= []);
+        const i = list.findIndex((r) => r.key === row.key);
+        if (i >= 0) list[i] = row; else list.push(row);
+        return { error: null };
+      },
       then: (res: (r: { data: Row[]; error: null }) => unknown) => res({ data: rows, error: null }),
     });
     return q;
@@ -86,6 +97,7 @@ const db = {
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db }));
 
 const { GET } = await import('@/app/api/academy/threads/unhandled/route');
+const settingsRoute = await import('@/app/api/academy/threads/unhandled/settings/route');
 const { runAskCoachLeaderReminders } = await import('@/lib/academy/ask-coach-unhandled-server');
 const { ASK_COACH_LEADER_REMINDER_HOURS, dueForLeaderReminder, isUnhandled, leaderReminderTag } = await import('@/lib/academy/ask-coach-unhandled');
 const { snapshotFromMessages } = await import('@/lib/academy/thread');
@@ -94,6 +106,8 @@ const get = () => GET(new Request('http://x/api/academy/threads/unhandled'));
 
 beforeEach(() => {
   pushes.length = 0;
+  TABLES.app_settings = [];
+  settingsReadFails.mockReturnValue(false);
   caller.mockReturnValue({ athleteId: 'mgr', isStaff: true, isSuperUser: false, role: 'admin' });
   manager.mockReturnValue(true);
   flagOn.mockReturnValue(true);
@@ -175,5 +189,74 @@ describe('runAskCoachLeaderReminders', () => {
     flagOn.mockReturnValue(false);
     expect(await runAskCoachLeaderReminders(db as never, new Date(NOW), ledger())).toBe(0);
     expect(pushes).toEqual([]);
+  });
+});
+
+describe('G8: staff-set reminder hours (GET/PUT /api/academy/threads/unhandled/settings)', () => {
+  const URL_ = 'http://x/api/academy/threads/unhandled/settings';
+  const put = (b: unknown) => settingsRoute.PUT(new Request(URL_, { method: 'PUT', body: JSON.stringify(b) }));
+  const getS = () => settingsRoute.GET(new Request(URL_));
+  const ledger = () => {
+    const fired = new Set<string>();
+    return { already: async (t: string) => fired.has(t), markFired: async (t: string) => { fired.add(t); } };
+  };
+
+  it('no row → the default 12, marked isDefault', async () => {
+    const res = await getS();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ reminderHours: 12, isDefault: true, defaultHours: 12, minHours: 1, maxHours: 168 });
+  });
+
+  it('PUT stores a whole number 1..168 and GET returns it', async () => {
+    const res = await put({ reminderHours: 24 });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ reminderHours: 24, isDefault: false });
+    expect(TABLES.app_settings).toEqual([expect.objectContaining({ key: 'ask_coach_unhandled_hours', value: '24' })]);
+    expect(await (await getS()).json()).toMatchObject({ reminderHours: 24, isDefault: false });
+  });
+
+  it.each([0, 169, 12.5, '12', null, -3])('PUT %s → 400 naming the field, nothing written', async (v) => {
+    const res = await put({ reminderHours: v });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: 'bad_request', field: 'reminderHours' });
+    expect(TABLES.app_settings).toEqual([]);
+  });
+
+  it('refuses a non-staff caller (both verbs) and a viewing-as write', async () => {
+    caller.mockReturnValue({ athleteId: 'leader-1', isStaff: false, isSuperUser: false, role: 'runner' });
+    expect((await getS()).status).toBe(403);
+    expect((await put({ reminderHours: 5 })).status).toBe(403);
+    caller.mockReturnValue({ athleteId: 'mgr', isStaff: true, isSuperUser: false, role: 'admin', viewingAsBy: 'owner@x' });
+    const res = await put({ reminderHours: 5 });
+    expect(res.status).toBe(403);
+    expect((await res.json()).code).toBe('view_as');
+    expect(TABLES.app_settings).toEqual([]);
+  });
+
+  it('404 on both verbs while the flag is off', async () => {
+    flagOn.mockReturnValue(false);
+    expect((await getS()).status).toBe(404);
+    expect((await put({ reminderHours: 5 })).status).toBe(404);
+  });
+
+  it('the reminder job and the list read the setting (24h: the 13h question is not due yet)', async () => {
+    TABLES.app_settings = [{ key: 'ask_coach_unhandled_hours', value: '24' }];
+    expect(await runAskCoachLeaderReminders(db as never, new Date(NOW), ledger())).toBe(0);
+    const body = await (await get()).json();
+    expect(body.reminderHours).toBe(24);
+    expect(body.rows[0]).toMatchObject({ athleteId: 't-old', reminderDue: false });
+    // 1h: both open questions are due; only pack-1's leader exists for them.
+    TABLES.app_settings = [{ key: 'ask_coach_unhandled_hours', value: '1' }];
+    expect(await runAskCoachLeaderReminders(db as never, new Date(NOW), ledger())).toBe(2);
+  });
+
+  it('falls back to 12 on a bad stored value or a failed read', async () => {
+    TABLES.app_settings = [{ key: 'ask_coach_unhandled_hours', value: 'abc' }];
+    expect(await (await getS()).json()).toMatchObject({ reminderHours: 12, isDefault: true });
+    expect(await runAskCoachLeaderReminders(db as never, new Date(NOW), ledger())).toBe(1);
+    TABLES.app_settings = [{ key: 'ask_coach_unhandled_hours', value: '24' }];
+    settingsReadFails.mockReturnValue(true);
+    expect(await (await getS()).json()).toMatchObject({ reminderHours: 12, isDefault: true });
+    expect(await runAskCoachLeaderReminders(db as never, new Date(NOW), ledger())).toBe(1);
   });
 });

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb, uid } from './helpers/memory-db';
-import { CATEGORIES, KIND_CATEGORY, type Category } from '@/lib/notifications/prefs';
+import { CATEGORIES, DEFAULTS, KIND_CATEGORY, OPT_IN_CATEGORIES, type Category } from '@/lib/notifications/prefs';
 import {
   GROUP_CATEGORIES,
   PREF_GROUPS,
@@ -74,10 +74,13 @@ describe('category groups: no setting is lost', () => {
       for (const g of PREF_GROUPS) {
         for (const on of [true, false]) {
           const next = applyGroup(withExtras, g, on);
-          for (const c of CATEGORIES) expect(next[c], `${g}=${on} ${c}`).toBe(GROUP_CATEGORIES[g].includes(c) ? on : saved[c]);
+          // An opt-in category (plan_ready) is never switched ON by its group; OFF takes it along.
+          const changes = (c: Category) => GROUP_CATEGORIES[g].includes(c) && !(on && OPT_IN_CATEGORIES.includes(c));
+          for (const c of CATEGORIES) expect(next[c], `${g}=${on} ${c}`).toBe(changes(c) ? on : saved[c]);
           expect(next.language).toBe('en');
           expect(next.quietHours).toEqual(withExtras.quietHours);
-          expect(groupStates(next, false)[g]).toBe(on ? 'on' : 'off');
+          const optInLeftOff = on && GROUP_CATEGORIES[g].some((c) => OPT_IN_CATEGORIES.includes(c) && !saved[c]);
+          expect(groupStates(next, false)[g]).toBe(on ? (optInLeftOff ? 'mixed' : 'on') : 'off');
         }
       }
     }
@@ -87,6 +90,24 @@ describe('category groups: no setting is lost', () => {
     expect(groupStates(null, false)).toEqual({ club: 'mixed', coach: 'on', social: 'on', sharing: 'on', management: 'on' });
     // club is mixed for everyone untouched: plan_ready is opt-in (prefs.ts DEFAULTS).
     expect(groupStates({}, true).social).toBe('mixed');
+  });
+});
+
+describe("category groups: opt-in categories (S7)", () => {
+  it('OPT_IN_CATEGORIES is exactly the categories that default off for everyone', () => {
+    expect([...OPT_IN_CATEGORIES].sort()).toEqual(CATEGORIES.filter((c) => !DEFAULTS[c]).sort());
+    expect(OPT_IN_CATEGORIES).toContain('plan_ready');
+  });
+
+  it("applyGroup('club', true) does not turn plan_ready on", () => {
+    expect(applyGroup({}, 'club', true)).toEqual({ news: true, events: true, program: true, workouts: true });
+    expect(applyGroup({ plan_ready: false, news: false }, 'club', true)).toMatchObject({ plan_ready: false, news: true });
+    expect(applyGroup(null, 'club', true)).not.toHaveProperty('plan_ready');
+  });
+
+  it("…keeps it on for a member who asked for it, and 'club' off still turns it off", () => {
+    expect(applyGroup({ plan_ready: true }, 'club', true).plan_ready).toBe(true);
+    expect(applyGroup({ plan_ready: true }, 'club', false)).toEqual({ news: false, events: false, program: false, plan_ready: false, workouts: false });
   });
 });
 
@@ -124,6 +145,11 @@ describe('GET/PUT /api/athletes/notification-prefs — groups (additive)', () =>
     expect(res.status).toBe(200);
     expect(saved()).toEqual({ teammates: true, achievements: true, language: 'en', news: false });
     expect((await res.json()).groups.social).toBe('on');
+  });
+
+  it("PUT { group: 'club', enabled: true } leaves the opt-in plan_ready off", async () => {
+    await put({ athleteId: ME, group: 'club', enabled: true });
+    expect(saved()).toEqual({ teammates: false, language: 'en', news: true, events: true, program: true, workouts: true });
   });
 
   it('PUT with an unknown group is a 400 and writes nothing', async () => {
