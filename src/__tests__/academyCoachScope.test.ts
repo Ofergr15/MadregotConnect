@@ -19,6 +19,7 @@ class Query {
   eq(col: string, v: unknown) { this.rows = this.rows.filter(r => col === 'coach_id' || r[col] === v); return this; }
   in() { return this; }
   range() { return this; }
+  order() { return this; } // paged reads order before range (round-12 paging fix)
   maybeSingle() { return Promise.resolve({ data: this.rows[0] ?? null, error: null }); }
   then(res: (v: unknown) => unknown) { return Promise.resolve({ data: this.rows, error: null }).then(res); }
 }

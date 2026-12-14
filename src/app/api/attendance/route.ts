@@ -6,6 +6,8 @@ import { PR_RUN_TYPES } from '@/lib/prs/pr-buckets';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { ACTION_TOKEN_HEADER, rsvpScope, verifyActionToken } from '@/lib/auth/action-token';
 import { fetchAllRows } from '@/lib/supabase/paginate';
+import { isCalendarDate } from '@/lib/calendar-date';
+import { internalErrorBody } from '@/lib/api-error';
 
 interface RsvpDbRow {
   athlete_id: string;
@@ -225,8 +227,15 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ error: 'athleteId or roster required' }, { status: 400 });
   } catch (err: unknown) {
-    return NextResponse.json({ error: (err as Error).message }, { status: 500 });
+    console.error('GET /api/attendance error:', err);
+    return NextResponse.json(internalErrorBody(), { status: 500 });
   }
+}
+
+/** 0 (Sunday) … 6 (Saturday), as an integer or its decimal string; anything else is null. */
+function parseDayOfWeek(day: unknown): number | null {
+  const n = typeof day === 'number' ? day : typeof day === 'string' && /^\s*\d+\s*$/.test(day) ? Number(day) : NaN;
+  return Number.isInteger(n) && n >= 0 && n <= 6 ? n : null;
 }
 
 // POST /api/attendance  { athleteId, weekStart, day, attending, groupLabel }
@@ -237,6 +246,16 @@ export async function POST(request: Request) {
     const { athleteId, weekStart, day, attending, groupLabel } = parsed.data;
     if (!athleteId || !weekStart || day == null || attending == null) {
       return NextResponse.json({ error: 'athleteId, weekStart, day, attending required' }, { status: 400 });
+    }
+    // A bad date or day used to reach Postgres: "2026-02-30" failed the DATE cast and
+    // day 9 / 1.5 / "x" either broke the upsert or wrote a row no week view ever reads —
+    // all of it surfacing as a 500 with the raw database message (Q30-5).
+    if (!isCalendarDate(weekStart)) {
+      return NextResponse.json({ error: 'weekStart must be a YYYY-MM-DD calendar date', code: 'invalid_week_start' }, { status: 400 });
+    }
+    const dayOfWeek = parseDayOfWeek(day);
+    if (dayOfWeek == null) {
+      return NextResponse.json({ error: 'day must be an integer 0-6', code: 'invalid_day' }, { status: 400 });
     }
     // Two ways to be authorized here, because two very different callers post
     // to this route:
@@ -266,7 +285,7 @@ export async function POST(request: Request) {
         {
           athlete_id: athleteId,
           week_start_date: weekStart,
-          day_of_week: Number(day),
+          day_of_week: dayOfWeek,
           attending: !!attending,
           group_label: groupLabel || null,
           updated_at: new Date().toISOString(),
@@ -276,6 +295,7 @@ export async function POST(request: Request) {
     if (error) throw error;
     return NextResponse.json({ success: true });
   } catch (err: unknown) {
-    return NextResponse.json({ error: (err as Error).message }, { status: 500 });
+    console.error('POST /api/attendance error:', err);
+    return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }

@@ -6,6 +6,7 @@
 
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { classifyWorkout } from '@/lib/plans/session-summary';
+import { easyPaceBand, type Range } from '@/lib/plans/step-estimate';
 import { isOptionalWorkout } from '@/lib/plans/normalize-plan';
 import { QUALITY_TYPES } from './model';
 
@@ -40,16 +41,17 @@ export interface WeekQuality {
 }
 
 const morning = (w: ParsedWorkout) => w.partKind !== 'evening';
-const isQuality = (w: ParsedWorkout) => QUALITY_TYPES.includes(classifyWorkout(w));
+const isQuality = (w: ParsedWorkout, easyBand?: Range) => QUALITY_TYPES.includes(classifyWorkout(w, { easyBand }));
 const hasSet = (w: ParsedWorkout) =>
   (w.steps || []).some(s => (s.repeatCount ?? 0) > 1 && (s.type === 'interval' || (s.repeatSteps || []).some(x => x.type === 'interval')));
 
 export function weekQuality(lists: ParsedWorkout[][], picked: number[] | undefined): WeekQuality {
   const auto: number[] = [], suggested: number[] = [];
+  const easyBand = easyPaceBand(lists.flat()) ?? undefined;
   for (let dow = 0; dow <= 6; dow++) {
     const day = lists.flatMap(ws => ws.filter(w => w.dayOfWeek === dow && morning(w)));
-    if (day.some(w => !isOptionalWorkout(w) && isQuality(w))) auto.push(dow);
-    else if (day.some(w => isQuality(w) || hasSet(w))) suggested.push(dow);
+    if (day.some(w => !isOptionalWorkout(w) && isQuality(w, easyBand))) auto.push(dow);
+    else if (day.some(w => isQuality(w, easyBand) || hasSet(w))) suggested.push(dow);
   }
   return { auto, suggested, days: picked ?? auto, manual: picked !== undefined };
 }

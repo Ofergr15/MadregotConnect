@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
+import { requireStaff } from '@/lib/auth/self-or-staff';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -7,13 +8,17 @@ export const revalidate = 0;
 /**
  * GET /api/badges — the full badge catalog (seeded + admin-created), newest first.
  *
- * No auth required — same "public read" convention as /api/events: the badges
- * table only holds catalog metadata (name/description/icon/rule), never anything
- * athlete-specific, and both the admin Badge Manager and the athlete-facing
- * badges display need to read it. Reads via the service-role client since
- * `badges` RLS (migration 059) only grants the service role, not anon/authed.
+ * Staff only (owner 03.12, CLAUDE.md "Recorded exposure change"). It used to be a
+ * public read, but it returns INACTIVE (unreleased) badges and their rule_type /
+ * rule_params / created_by, and its only readers are the admin Badge Manager and
+ * the native ניהול › rewards screen — no athlete-facing screen reads it (an
+ * athlete's own badges come from /api/athletes/badges). Reads via the
+ * service-role client since `badges` RLS (migration 059) only grants the service
+ * role, not anon/authed.
  */
-export async function GET() {
+export async function GET(request: Request) {
+  const denied = await requireStaff(request);
+  if (denied) return denied;
   try {
     const supabase = createServerClient();
     const { data, error } = await supabase

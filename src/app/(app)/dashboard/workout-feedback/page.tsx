@@ -7,7 +7,7 @@ import { apiHeaders } from '@/lib/api';
 import { WAITING_DAYS, groupByRunner, isWaiting, type RunnerGroup } from '@/lib/feedback/waiting';
 import { MessageSquare, AlertTriangle, MessageCircle, Bell } from 'lucide-react';
 import { feelInfo, rpeHex, rpeLabel } from '@/lib/feedback-scales';
-import { cn, resolveGroup, memberPackName } from '@/lib/utils';
+import { cn, resolveGroup, memberPackName, formatActivityDateWith } from '@/lib/utils';
 import { useApi } from '@/lib/api';
 import { SkeletonList, SegmentedControl, Card, EmptyState } from '@/components/ui';
 import { FeedbackThread, type ThreadMessage } from '@/components/FeedbackThread';
@@ -390,7 +390,7 @@ function AllFeedback() {
 
 function MissingCard({ m }: { m: MissingEntry }) {
   const rg = m.squad ? resolveGroup(m.squad) : null;
-  const dateStr = m.startTime ? new Date(m.startTime).toLocaleDateString('he-IL', { day: 'numeric', month: 'short' }) : '';
+  const dateStr = m.startTime ? formatActivityDateWith(m.startTime, 'he-IL', { day: 'numeric', month: 'short' }) : '';
   const km = m.distance != null ? (m.distance / 1000).toFixed(1) : null;
 
   return (
@@ -506,7 +506,7 @@ function FeedbackCard({ it }: { it: FeedbackItem }) {
           )}
           {it.wantsFeedback && (
             <span className="inline-flex items-center gap-1 text-2xs font-bold px-2 py-1 rounded-lg bg-band-2/15 text-band-2-ink border border-band-2/30">
-              <Bell className="h-3 w-3" /> ביקש/ה משוב
+              <Bell className="h-3 w-3" /> בקשת משוב
             </span>
           )}
         </div>

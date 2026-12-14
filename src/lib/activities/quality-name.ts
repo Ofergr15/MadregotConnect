@@ -91,6 +91,10 @@ export function wholeDays(page: NamedRun[], sameDays: NamedRun[]): NamedRun[] {
 /** `qualityNames` for a feed page: decided over each runner's whole day, answered for the page's runs only. Never throws. */
 export async function qualityNamesForPage(db: Db, page: NamedRun[]): Promise<Map<string, string>> {
   if (page.length === 0) return new Map();
+  // The days to name are the page's own days whatever the whole-day read below adds
+  // (wholeDays only adds runs on a runner-day the page already holds), so their names
+  // go out beside that read instead of after it (task 309: one round trip off the feed).
+  const namesRead = namesOfDays(db, [...new Set(page.map((r) => dayOf(r.start_time)))].sort().reverse().slice(0, 14));
   let runs = page;
   try {
     const days = page.map((r) => dayOf(r.start_time)).sort();
@@ -100,7 +104,12 @@ export async function qualityNamesForPage(db: Db, page: NamedRun[]): Promise<Map
       .limit(1000);
     if (!error && data) runs = wholeDays(page, data as NamedRun[]);
   } catch { /* the page alone, as before */ }
-  const all = await qualityNames(db, runs);
+  const names = await namesRead;
   const ids = new Set(page.map((r) => r.id));
-  return new Map([...all].filter(([id]) => ids.has(id)));
+  const out = new Map<string, string>();
+  for (const [id, day] of longestPerDay(runs)) {
+    const n = ids.has(id) ? names.get(day) : null;
+    if (n) out.set(id, n);
+  }
+  return out;
 }

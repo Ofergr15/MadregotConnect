@@ -1,14 +1,37 @@
 import { defineConfig } from 'vitest/config';
 import path from 'path';
+import { splitTestPools, TEST_GLOB } from './vitest.pools';
+
+const alias = { '@': path.resolve(__dirname, './src') };
+
+/**
+ * Test speed (task 109). Two things keep `npm test` fast as the suite grows:
+ *
+ * 1. Worker threads, not forked processes: ~880 files each import their own module
+ *    graph, and a thread starts and imports cheaper than a child process.
+ *
+ * 2. Files that cannot leak state run WITHOUT per-file isolation, so their imports
+ *    are shared inside a worker instead of re-done per file. "Cannot leak" is decided
+ *    from the source, every run: a file is shared only if it never touches `vi.`
+ *    (mocks, spies, timers, stubs), `process.env`, globals, or the DOM. Anything else
+ *    stays isolated exactly as before. A new test lands in the right pool by itself;
+ *    to force a file into the isolated pool, put `// @isolate` anywhere in it.
+ *    The split lives in vitest.pools.ts; testPools.test.ts proves no file is lost.
+ */
+const { shared, forked } = splitTestPools(__dirname);
 
 export default defineConfig({
+  resolve: { alias },
   test: {
     globals: true,
-    include: ['src/**/*.{test,spec}.{ts,tsx}'],
-  },
-  resolve: {
-    alias: {
-      '@': path.resolve(__dirname, './src'),
-    },
+    pool: 'threads',
+    // A single test slower than this is flagged in the reporter output.
+    slowTestThreshold: 500,
+    projects: [
+      { extends: true, test: { name: 'isolated', include: [TEST_GLOB], exclude: [...shared, ...forked] } },
+      // Files that set process.env.TZ: a worker thread's env copy never reaches Date (see vitest.pools.ts).
+      { extends: true, test: { name: 'forked', include: forked, pool: 'forks' } },
+      { extends: true, test: { name: 'shared', include: shared, isolate: false } },
+    ],
   },
 });

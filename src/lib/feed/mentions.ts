@@ -60,3 +60,37 @@ export function uniqueMentionedAthleteIds(body: string, authorAthleteId: string)
 export function mentionToken(name: string, athleteId: string): string {
   return `@[${name}](${athleteId})`;
 }
+
+/**
+ * The body as a person reads it: every `@[Name](id)` token becomes `@Name`. For
+ * push previews and any other plain-text surface — a lock screen used to show the
+ * raw token, uuid and all, under "X tagged you".
+ */
+export function mentionPlainText(body: string): string {
+  return body.replace(MENTION_RE, (_m, name: string) => `@${name}`);
+}
+
+/**
+ * `text` cut to `max` characters as a person counts them (code points), with "…" when cut.
+ * `String.slice` counts UTF-16 units, so a cut through an emoji left half a surrogate pair
+ * on the lock screen (a "?" box where the 🏃 was).
+ */
+export function clipPreview(text: string, max = 80): string {
+  const chars = Array.from(text);
+  return chars.length > max ? `${chars.slice(0, max).join('')}…` : text;
+}
+
+/** A plain-text preview of a body, tokens rendered, whitespace collapsed, clipped at `max`. */
+export function mentionPreview(body: string, max = 80): string {
+  return clipPreview(mentionPlainText(body).trim().replace(/\s+/g, ' '), max);
+}
+
+/**
+ * Who a chat message tags: the unique mentioned ids that are in the room, minus the
+ * author. A token naming someone outside the room is ignored — they can't open the
+ * chat the push would send them to.
+ */
+export function mentionedRoomMembers(text: string, authorAthleteId: string, members: readonly string[]): string[] {
+  const room = new Set(members);
+  return uniqueMentionedAthleteIds(text, authorAthleteId).filter((id) => room.has(id));
+}

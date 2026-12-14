@@ -6,6 +6,7 @@ import { buildSession, type ActivityRow, type AthleteRow, type AttendanceRow, ty
 
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
 import { isCalendarDate } from '@/lib/calendar-date';
+import { youthAthleteIds } from '@/lib/youth/world';
 export const dynamic = 'force-dynamic';
 
 
@@ -45,9 +46,12 @@ export async function GET(request: Request) {
     const failed = [acts, att, aths, grps].find(r => r.error);
     if (failed?.error) throw failed.error;
 
+    // U21 youth (migration 414): this screen is every runner's GPS route, so a youth run is not on it.
+    const youth = await youthAthleteIds(supabase);
+    if (youth.failed) throw new Error('youth read failed');
     return NextResponse.json(buildSession(
       date,
-      (acts.data || []) as ActivityRow[],
+      ((acts.data || []) as ActivityRow[]).filter((a) => !youth.ids.has(String((a as { athlete_id?: unknown }).athlete_id))),
       (att.data || []) as AttendanceRow[],
       (aths.data || []) as AthleteRow[],
       (grps.data || []) as GroupRow[],

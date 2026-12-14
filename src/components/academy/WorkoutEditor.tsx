@@ -48,7 +48,7 @@ import { KIND_LABEL, ZONE_LABEL } from './libraryText';
 
 const HELP: Record<DraftProblem, string> = {
   'no-name': 'לאימון צריך שם — זה מה שתחפש בספר.',
-  'no-steps': 'הוסף לפחות צעד אחד.',
+  'no-steps': 'צריך לפחות צעד אחד.',
   'zero-value': 'יש צעד בלי אורך.',
   'zero-count': 'סדרה היא שתי חזרות ומעלה.',
   'hr-band': 'טווח הדופק הפוך — המספר הראשון נמוך מהשני.',
