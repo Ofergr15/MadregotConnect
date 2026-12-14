@@ -53,6 +53,11 @@ Already on main and needed by the board: `320_race_live_start_at.sql` (gun time,
 | # | File | From PR | Adds | Notes |
 |---|------|---------|------|-------|
 | 412 | `supabase/migrations/412_sponsors.sql` | sponsors | `sponsors` (name, tagline, https logo/link, placement home / event + event_id, active window, sort order) | **Not applied; run after merge.** Before it: `GET /api/sponsors` answers `200 { sponsors: [] }` (no card). Service role only (RLS on, no policies). |
+## Owner item 14 — online academy track (flag `academy_online_track`, default off)
+
+| # | File | From PR | Adds | Notes |
+|---|------|---------|------|-------|
+| 420 | `supabase/migrations/420_academy_online_track.sql` | s3-academy-online-track | `athletes.academy_track_source`, `athletes.academy_online_cohort_id`, `academy_online_cohorts` (Zoom link + biweekly meeting per cohort), `academy_online_goals.updated_at/updated_by` | **Not applied; run after merge, after 411.** Before it: the track comes from the stored questionnaire when unset, cohort routes 503 `unavailable`, online trainees fall back to the season Zoom. Service role only. |
 ## Set 13.12 — online academy (flag `native_academy_online`, default off)
 
 | # | File | From PR | Adds | Notes |
@@ -82,3 +87,9 @@ Already on main and needed by the board: `320_race_live_start_at.sql` (gun time,
 | # | File | From PR | Adds | Notes |
 |---|------|---------|------|-------|
 | 416 | `supabase/migrations/416_pace_band_settings.sql` | pace band setting | `pace_band_settings` (scope club / pack / trainee, `scope_key`, `sec_per_km` 0..30) | **Run after merge; not applied.** Before it: with the flag on every runner resolves to the default ±2, `GET /api/pace-band` answers `available: false`, the PUTs 503 `unavailable`; with the flag off nothing reads it. Service role only (RLS on, no policies). Verify: `SELECT to_regclass('public.pace_band_settings');` |
+
+## Owner item 21 — white papers in the "מקצועי" tab (flag `pro_white_papers`, default off)
+
+| # | File | From PR | Adds | Notes |
+|---|------|---------|------|-------|
+| 421 | `supabase/migrations/421_content_white_papers.sql` | pro white papers | `content_items.category` (NULL / `white_paper`), `file_path`, `file_mime` (`application/pdf` / `image/webp`), `file_bytes` (≤ 15 MB), index `(category, created_at DESC)`, **private** bucket `content-files` | **Run after merge; not applied.** After 407. Before it: `GET /api/pro/white-papers` answers `{ available: false, items: [] }`, POST 503 `unavailable`. Existing rows keep `category` NULL. No storage.objects policy (service role + signed links only). Verify: `SELECT column_name FROM information_schema.columns WHERE table_name = 'content_items' AND column_name IN ('category','file_path','file_mime','file_bytes');` (4) and `SELECT id, public FROM storage.buckets WHERE id = 'content-files';` (public = false). |

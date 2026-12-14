@@ -23,6 +23,9 @@
 export const FEATURES = {
   /** Post-workout feedback prompts + pain reports (design/feedback-prototype). */
   feedback_pain: { label: 'משוב ודיווח כאב', defaultEnabled: false },
+  /** Staff write a race/one-off workout for ONE runner and it is sent to their Garmin (POST /api/staff/personal-workout,
+   *  /dashboard/personal-workout); also turns the feed's red watch pill into a send button. Resolved for the CALLER. */
+  personal_race_workout: { label: 'אימון אישי לשעון (מרוץ)', defaultEnabled: false },
   /** שיאים tab: weekly board, champions, squad comparison (design/records-prototype). */
   records_tab: { label: 'לשונית שיאים', defaultEnabled: false },
   /** A feed card ("🏆 שיא אישי חדש ב־5 ק״מ") when a sync breaks a PR — no time on it (lib/prs/new-record-alert.ts). */
@@ -40,8 +43,17 @@ export const FEATURES = {
   /** Native coach-only "תוצאות רשמיות" (round 17): set the gun, paste "bib time" lines, preview, save through the job's
    *  own write path (GET/PUT /api/race-live/[eventId]/start, POST …/official-results). Staff only. */
   native_official_results: { label: 'תוצאות רשמיות — הזנה ידנית (אפליקציה)', defaultEnabled: false },
+  /** R12: the Vercel cron (vercel.json, every minute → GET /api/cron/race-live) that replaces the GitHub Actions
+   *  race-live loop. Club scope only (lib/race-live/vercel-cron-gate.ts); even on, it ticks only while an active
+   *  race_live_config is in its poll window (or the purge day after). Off = the scheduled call answers {skipped}. */
+  race_live_vercel_cron: { label: 'מעקב חי במרוץ: משיכת תוצאות כל דקה (Vercel)', defaultEnabled: false },
   /** Native ולנסיה v3: Mediterranean timeline, countdown ring, a colour per stop (design/b24/valencia-v3, direction B). */
   valencia_v3: { label: 'ולנסיה — עיצוב חדש', defaultEnabled: false },
+  /** Native ולנסיה v4: full redesign of the Valencia marathon tab (race 2026-12-06); reads clubGroup off the race-live board. */
+  valencia_v4: { label: 'ולנסיה v4 — עיצוב מלא חדש', defaultEnabled: false },
+  /** Native ולנסיה v4 extras (owner 01.12): the v4 מסלול · לו״ז · מידע tabs. Off = v4 ships only בית · חי · תוצאות, and
+   *  לו״ז · מידע are the existing screens under the v4 header. Needs valencia_v4 on to matter. */
+  valencia_v4_extras: { label: 'ולנסיה v4 — מסלול, לו״ז ומידע בעיצוב החדש', defaultEnabled: false },
   /** b24: a runner on the board shares their phone's location during the race (POST /api/race-live/{id}/position). */
   race_live_phone: { label: 'שיתוף מיקום מהטלפון במרוץ', defaultEnabled: false },
   /** Native היסטוריית אימונים: every own run, paged, month/type/plan filters (ios Features/History). */
@@ -64,6 +76,9 @@ export const FEATURES = {
    *  (docs/native-contracts/youth-messages.md), club scope, fails closed; off → 404 `feature_off`. The youth closed
    *  world (lib/youth/world.ts, migration 414) is data-based and holds with this off. Owner 13.12: stays OFF. */
   youth_u21: { label: 'U21: אפליקציית הנוער (מעטפת נוער)', defaultEnabled: false },
+  /** S5 14.12 (owner rule "no AI for youth"): POST /api/run-chat/[chatId]/ai refuses a model turn (403 `youth_no_ai`) on a
+   *  youth's run chat or for a youth caller, staff included. Club scope; a failed flag read counts as on (fails closed). */
+  youth_no_ai: { label: 'נוער: בלי מאמן AI בצ׳אט הריצה', defaultEnabled: false },
   /** b23 GW1: the redesigned signed-out gateway in the native app (Ofer approved v4.1, 24.11). Public: read signed out. */
   gateway_v4: { label: 'מסך כניסה חדש (v4)', defaultEnabled: false },
   /** r17: the native "יש גרסה חדשה" gate — blocking screen below minAppVersion, dismissible banner below softAppVersion
@@ -713,6 +728,10 @@ export const FEATURES = {
   /** Native: how many hours until an ask-coach message counts as "לא טופל" on the app's staff screens (native).
    *  Client-only switch: the server never reads it; off = the app keeps its built-in threshold, as before. */
   native_unhandled_hours: { label: 'שעות עד "לא טופל" (אפליקציה)', defaultEnabled: false },
+  /** T94b: the weekly summary card on השבוע, its editor + share image, the staff club default, and the
+   *  per-runner push on the runner's own week range (GET /api/week-summary, /api/week-summary/settings,
+   *  /api/admin/week-summary-default, cron/tick). Off = 404 on those routes and no push. */
+  native_week_summary: { label: 'השבוע: סיכום שבועי, עריכה ושיתוף (אפליקציה)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;
