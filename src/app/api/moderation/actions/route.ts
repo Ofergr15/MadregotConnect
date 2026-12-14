@@ -19,12 +19,12 @@ export async function GET(request: Request) {
   const q = new URL(request.url).searchParams;
   const rawCursor = q.get('cursor');
   const cursor = parseCursor(rawCursor);
-  if (rawCursor && !cursor) return NextResponse.json({ error: 'invalid cursor' }, { status: 400 });
+  if (rawCursor && !cursor) return NextResponse.json({ error: 'invalid cursor', code: 'bad_request' }, { status: 400 });
   const n = Number(q.get('limit'));
   const limit = Number.isInteger(n) && n > 0 ? Math.min(n, LIST_PAGE_MAX) : LIST_PAGE_DEFAULT;
   const targetType = q.get('targetType');
   const targetId = q.get('targetId');
-  if (!!targetType !== !!targetId) return NextResponse.json({ error: 'targetType and targetId go together' }, { status: 400 });
+  if (!!targetType !== !!targetId) return NextResponse.json({ error: 'targetType and targetId go together', code: 'bad_request' }, { status: 400 });
   try {
     let sel = createServerClient().from('moderation_actions')
       .select('id, report_id, target_type, target_id, action, outcome, actor_athlete_id, note, reports_closed, created_at');
