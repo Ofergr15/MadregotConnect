@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { expectIosContract } from './helpers/ios-contract';
 
 /**
  * /api/activities/analysis on a run started as a structured workout (laps stamped with
@@ -93,6 +94,7 @@ describe('analysis on a structured workout — hidden heart rate', () => {
   it('teammate: every segment / rep / stride hr and maxHr, and avgHr, are null; paces and technique stay', async () => {
     asTeammate(); hide('heart_rate');
     const b = await analysis();
+    expectIosContract('activities.analysis', b);
     expect(b.hrVisible).toBe(false);
     expect(b.recovery).toEqual([]);
     expect(b.workout.avgHr).toBeNull();

@@ -5,7 +5,7 @@
 ## What changed
 - **Spectators** (a viewer who is not on the board themselves) read one **shared snapshot per event**, built at most once every **5 s** per server instance (`lib/race-live/spectator.ts`). The build is single-flight: a burst of fans waits on the same build. The snapshot holds the viewer-independent board, the map positions and the map-opt-in ids. Each fan's board is then projected in memory, with zero queries.
 - **A runner on the board** (opted out or not) still gets their own full `liveBoard()`: their own row, `isSelf`, their LiveTrack state.
-- Spectator responses carry `Cache-Control: private, max-age=5`. **Not a public CDN cache:** the board is member-gated and differs by viewer (map opt-in), so a shared edge cache would hand one member's view to another.
+- Board and results responses carry `Cache-Control: private, no-store` inside the race window (config active, up to `poll_to` + 30 min results grace) and `private, max-age=30` outside it (d0112, `lib/race-live/cache-headers.ts`) so the native 30 s refresh never reuses a copy; the 5 s snapshot still bounds the DB load. A degraded board is a viewer's own copy for at most 30 s (`VIEWER_CACHE_MAX_MS`, was 2 min). **Not a public CDN cache:** the board is member-gated and differs by viewer (map opt-in), so a shared edge cache would hand one member's view to another.
 - Off switch: `RACE_LIVE_SPECTATOR_CACHE=0` (env) brings back the old per-viewer path for everyone.
 
 ## Privacy, unchanged

@@ -39,8 +39,8 @@ export function AcademyResults() {
     setLoading(true);
     try {
       const [approvedRes, pendingRes] = await Promise.all([
-        fetch('/api/academy/benchmarks'),
-        // The pending queue is staff-only now, so it carries the session.
+        // Both carry the session: the board is members-only, the pending queue staff's.
+        apiHeaders().then(headers => fetch('/api/academy/benchmarks', { headers })),
         apiHeaders().then(headers => fetch('/api/academy/benchmarks?status=pending', { headers })),
       ]);
       const data = await approvedRes.json();

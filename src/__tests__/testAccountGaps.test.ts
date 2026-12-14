@@ -137,12 +137,12 @@ describe('likes and comments on a feed item', () => {
     expect(item.commentCount).toBe(1);
   });
 
-  it('the test account sees its own', async () => {
+  it('the test account sees its own — and, since App Review (01.12), no real member\'s', async () => {
     const item = await card(SELF);
-    expect(item.likePreview).toHaveLength(2);
-    expect(item.commentPreview).toHaveLength(2);
-    expect(item.likeCount).toBe(2);
-    expect(item.commentCount).toBe(2);
+    expect(item.likePreview.map((l) => l.athleteId)).toEqual(['qa']);
+    expect(item.commentPreview.map((c) => c.author.athleteId)).toEqual(['qa']);
+    expect(item.likeCount).toBe(1);
+    expect(item.commentCount).toBe(1);
   });
 
   it('staff see everything', async () => {
@@ -162,7 +162,8 @@ describe('likes and comments on a feed item', () => {
     h.user = MEMBER;
     expect(await lists()).toEqual({ likers: 1, comments: 1 });
     h.user = SELF;
-    expect(await lists()).toEqual({ likers: 2, comments: 2 });
+    // A test-account caller sees only itself + its demo group (App Review, 01.12).
+    expect(await lists()).toEqual({ likers: 1, comments: 1 });
     h.user = STAFF;
     expect(await lists()).toEqual({ likers: 2, comments: 2 });
   });
@@ -186,20 +187,27 @@ describe('feed paging with test accounts filtered', () => {
     return (await feedGET(new Request(url))).json() as Promise<{ items: { id: string }[]; nextCursor: string | null }>;
   };
 
-  it('an emptied page still returns a cursor, and the next page advances', async () => {
+  it('an emptied page is re-read from its end on the server (T106), so the first answer is the real items', async () => {
     const p1 = await page();
-    expect(p1.items).toEqual([]);
-    expect(p1.nextCursor).toBe(`2026-11-04T00:00:00Z,${B}`);
-    const p2 = await page(p1.nextCursor!);
-    expect(p2.items.map((i) => i.id)).toEqual([C, D]);
+    expect(p1.items.map((i) => i.id)).toEqual([C, D]);
+    expect(p1.nextCursor).toBeNull();
+  });
+
+  it('a cursor still advances past the filtered rows', async () => {
+    // After A: B (filtered) and C — partially filtered, so no re-read; the cursor names C.
+    const p = await page(`2026-11-05T00:00:00Z,${A}`);
+    expect(p.items.map((i) => i.id)).toEqual([C]);
+    expect(p.nextCursor).toBe(`2026-11-03T00:00:00Z,${C}`);
+    const p2 = await page(p.nextCursor!);
+    expect(p2.items.map((i) => i.id)).toEqual([D]);
     expect(p2.nextCursor).toBeNull();
   });
 
-  it('the test account pages through its own items normally', async () => {
+  it('the test account pages through its own items normally — and never reaches a real member\'s', async () => {
     h.user = SELF;
     const p1 = await page();
     expect(p1.items.map((i) => i.id)).toEqual([A, B]);
-    const p2 = await page(p1.nextCursor!);
-    expect(p2.items.map((i) => i.id)).toEqual([C, D]);
+    // App Review (01.12): narrowed in the query to itself + its demo group, so omer's C/D never come.
+    if (p1.nextCursor) expect((await page(p1.nextCursor)).items).toEqual([]);
   });
 });

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
-import { testAccountIds, hiddenTestAccountsFor } from '@/lib/athletes/test-accounts';
+import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 
 export const dynamic = 'force-dynamic';
 
@@ -65,7 +65,7 @@ export async function GET(request: Request) {
     if (groupsRes.error) throw groupsRes.error;
     if (followingRes.error) throw followingRes.error;
 
-    const hiddenTest = hiddenTestAccountsFor(await testAccountIds(supabase), caller);
+    const hiddenTest = (await callerVisibility(supabase, caller)).hidden;
     const groupNameById = new Map(
       ((groupsRes.data || []) as Array<{ id: string; name: string }>).map((g) => [g.id, g.name]),
     );

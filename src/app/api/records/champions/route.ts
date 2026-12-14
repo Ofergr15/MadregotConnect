@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { internalErrorBody } from '@/lib/api-error';
 import { createServerClient } from '@/lib/supabase/server';
 import { getClubRecords } from '@/lib/prs/club-records-store';
 import type { RunActivityRow } from '@/lib/prs/pr-buckets';
@@ -38,7 +39,7 @@ function monthBounds(month: string) {
  */
 export async function GET(request: Request) {
   try {
-    const { out } = await recordsGate(request);
+    const { out, caller } = await recordsGate(request);
     if (out) return out;
     const today = israelToday();
     const q = new URL(request.url).searchParams.get('month');
@@ -47,7 +48,7 @@ export async function GET(request: Request) {
     const month = q && /^\d{4}-(0[1-9]|1[0-2])$/.test(q) ? q : today.slice(0, 7);
     const { prev, start, next } = monthBounds(month);
     const db = createServerClient();
-    const roster = await readRoster(db, today);
+    const roster = await readRoster(db, today, { keepId: caller.athleteId, viewer: caller });
     const ids = roster.map((p) => p.id);
 
     const rows = ids.length ? await fetchAllRows<RunActivityRow & { athlete_id: string }>((from, to) =>
@@ -70,8 +71,9 @@ export async function GET(request: Request) {
 
     const champions = monthlyChampions({ people: roster, monthKm, prevMonthKm, weeksHit, monthRecordBreaks });
     return NextResponse.json({ enabled: true, month, ...champions });
-  } catch (err: any) {
+  } catch (err: unknown) {
+    // The log gets the real error; the caller a fixed message, never Supabase's text (T111).
     console.error('records/champions error:', err);
-    return NextResponse.json({ error: err.message || 'Failed to compute champions' }, { status: 500 });
+    return NextResponse.json(internalErrorBody('Failed to compute champions'), { status: 500 });
   }
 }

@@ -3,6 +3,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb } from './helpers/memory-db';
 import { MAX_PIN_DAYS, resolvePinUntil } from '@/lib/publish/pin';
+import { expectIosContract } from './helpers/ios-contract';
 
 const db = createMemoryDb({
   schema: { feed_items: ['id', 'author_athlete_id', 'deleted_at', 'pinned_until'] },
@@ -99,6 +100,11 @@ describe('PATCH /api/feed/items/[id]/pin', () => {
     const r = await pin('pinned', { pinned: false });
     expect(r).toEqual({ status: 200, body: { id: 'pinned', pinnedUntil: null } });
     expect(row('pinned')!.pinned_until).toBeNull();
+  });
+
+  it('both 200 bodies fit the iOS contract (feed.item.pin): pinnedUntil a string, or null', async () => {
+    expectIosContract('feed.item.pin', (await pin('club', { pinned: true })).body);
+    expectIosContract('feed.item.pin', (await pin('club', { pinned: false })).body);
   });
 });
 

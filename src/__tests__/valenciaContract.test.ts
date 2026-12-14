@@ -181,13 +181,16 @@ describe('GET /api/surveys/open', () => {
 
 describe('GET /api/surveys/[id]', () => {
   const get = (q = '') => surveyOne.GET(new NextRequest(`http://x/api/surveys/s1${q}`), ctx('s1'));
-  it('without athleteId → { survey (raw row), myResponse:null, myResponses:[], results:null }', async () => {
+  // The row minus `created_by` (a staff email, and this route answers without a session) — 2026-12-02.
+  const { created_by: _author, ...SURVEY_OUT } = SURVEY;
+  void _author;
+  it('without athleteId → { survey (row minus created_by), myResponse:null, myResponses:[], results:null }', async () => {
     answer = () => ({ data: SURVEY, error: null });
-    expect(await (await get()).json()).toEqual({ survey: SURVEY, myResponse: null, myResponses: [], results: null });
+    expect(await (await get()).json()).toEqual({ survey: SURVEY_OUT, myResponse: null, myResponses: [], results: null });
   });
   it('athleteId but no session → only { survey, myResponse:null } (myResponses/results ABSENT)', async () => {
     answer = () => ({ data: SURVEY, error: null });
-    expect(await (await get('?athleteId=me')).json()).toEqual({ survey: SURVEY, myResponse: null });
+    expect(await (await get('?athleteId=me')).json()).toEqual({ survey: SURVEY_OUT, myResponse: null });
   });
   it('signed in as self → my answers plus who picked what, one entry per option', async () => {
     caller = { athleteId: 'me', isStaff: false, isSuperUser: false };
@@ -198,7 +201,7 @@ describe('GET /api/surveys/[id]', () => {
       return { data: [{ option_index: 0 }], error: null };
     };
     expect(await (await get('?athleteId=me')).json()).toEqual({
-      survey: SURVEY, myResponse: 0, myResponses: [0],
+      survey: SURVEY_OUT, myResponse: 0, myResponses: [0],
       results: [{ optionIndex: 0, people: [{ id: 'me', name: 'אני' }] }, { optionIndex: 1, people: [] }],
     });
   });

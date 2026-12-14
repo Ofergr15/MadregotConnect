@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
-import { testAccountIds, hiddenTestAccountsFor } from '@/lib/athletes/test-accounts';
+import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { surveyAudienceAllows } from '@/lib/survey-audience';
 
 export const dynamic = 'force-dynamic';
@@ -21,9 +21,14 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const athleteId = request.nextUrl.searchParams.get('athleteId');
 
     const supabase = createServerClient();
-    const { data: survey, error } = await supabase.from('surveys').select('*').eq('id', id).maybeSingle();
+    const { data: surveyRow, error } = await supabase.from('surveys').select('*').eq('id', id).maybeSingle();
     if (error) throw error;
-    if (!survey) return NextResponse.json({ error: 'Survey not found' }, { status: 404 });
+    if (!surveyRow) return NextResponse.json({ error: 'Survey not found' }, { status: 404 });
+    // Never the author (2026-12-02, docs/security/unauthenticated-writes-2026-12-02.md):
+    // `created_by` holds the creating staff member's EMAIL, and this route answers
+    // callers with no session. No client reads it here; staff get it from admin/content.
+    const { created_by: _author, ...survey } = surveyRow;
+    void _author;
 
     let myResponse: number | null = null;
     // Every answer of mine: one, or several on a survey with more than one answer (160).
@@ -73,7 +78,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         // user too (round 8, task 212: "never return voter names, for every caller").
         // One stand-in per voter, so a multi-answer poll still counts people right.
         // Test accounts (migration 201): out of the counts and names for other members.
-        const hiddenTest = hiddenTestAccountsFor(await testAccountIds(supabase), caller);
+        const hiddenTest = (await callerVisibility(supabase, caller)).hidden;
         const hide = survey.anonymous === true;
         const stand = new Map<string, string>();
         const anonId = (id: string) => { if (!stand.has(id)) stand.set(id, `anon-${stand.size}`); return stand.get(id)!; };
