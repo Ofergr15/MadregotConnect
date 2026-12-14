@@ -725,6 +725,10 @@ export const FEATURES = {
   /** Native: how many hours until an ask-coach message counts as "לא טופל" on the app's staff screens (native).
    *  Client-only switch: the server never reads it; off = the app keeps its built-in threshold, as before. */
   native_unhandled_hours: { label: 'שעות עד "לא טופל" (אפליקציה)', defaultEnabled: false },
+  /** T94b: the weekly summary card on השבוע, its editor + share image, the staff club default, and the
+   *  per-runner push on the runner's own week range (GET /api/week-summary, /api/week-summary/settings,
+   *  /api/admin/week-summary-default, cron/tick). Off = 404 on those routes and no push. */
+  native_week_summary: { label: 'השבוע: סיכום שבועי, עריכה ושיתוף (אפליקציה)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;
