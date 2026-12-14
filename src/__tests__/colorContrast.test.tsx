@@ -7,7 +7,9 @@
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { cleanup, render } from '@testing-library/react';
+import { cleanup, render as rtlRender } from '@testing-library/react';
+import { NextIntlClientProvider } from 'next-intl';
+import he from '../../messages/he.json';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   AA_MIN, contrastBlocks, contrastMode, contrastRatio, formatRatio, gradePairs, parseHex, passesAA, relativeLuminance,
@@ -17,6 +19,7 @@ import { ContrastCheck } from '@/components/staff/ContrastCheck';
 import { FEATURES } from '@/lib/features/flags';
 
 afterEach(cleanup);
+const render = (el: React.ReactElement) => rtlRender(<NextIntlClientProvider locale="he" messages={he} timeZone="Asia/Jerusalem">{el}</NextIntlClientProvider>);
 const r2 = (n: number | null) => (n == null ? null : Math.round(n * 100) / 100);
 
 describe('WCAG 2.1 ratio maths', () => {
@@ -69,6 +72,7 @@ describe('blocking', () => {
     const src = readFileSync(join(process.cwd(), 'src/components/share/WorkoutShareEditor.tsx'), 'utf8');
     expect(src).toContain('disabled={rendering || !previewUrl || contrastHeld}');
     expect(src).toContain('if (!contrastHeld) applyAll.onApply(');
+    expect(src).toContain('aria-describedby={contrast ? CONTRAST_STATUS_ID : undefined}');
     const flow = readFileSync(join(process.cwd(), 'src/components/share/PackShareFlow.tsx'), 'utf8');
     expect(flow).toContain("contrastMode(useFeature('staff_color_contrast'), useFeature('staff_color_contrast_warn_only'))");
     expect(flow).toContain('contrast={contrast}');
@@ -89,6 +93,10 @@ describe('the pack card pairs', () => {
     expect(bgText.pass).toBe(true);
     expect(bgText.bg).not.toBe('#ffee00');
   });
+  it('a white line on a picked colour is the white numbers again: said once', () => {
+    const res = cardContrastPairs({ bg: 'color', bgColor: '#E2561B', accent: 'white', accentOk: true });
+    expect(res.map((r) => r.key)).toEqual(['bg-text']);
+  });
   it('orange line on an orange card fails', () => {
     const res = gradePairs(cardContrastPairs({ bg: 'color', bgColor: '#E2561B', accent: 'orange', accentOk: true }));
     expect(res.find((r) => r.key === 'accent-bg')?.pass).toBe(false);
@@ -101,21 +109,30 @@ describe('the pack card pairs', () => {
 
 describe('<ContrastCheck>', () => {
   const results = gradePairs([
-    { key: 'a', label: 'טקסט על הצבע', fg: '#ffffff', bg: '#1525FF', use: 'text' },
-    { key: 'b', label: 'הקו על הרקע', fg: '#FF5315', bg: '#1525FF', use: 'ui' },
+    { key: 'bg-text', label: 'x', fg: '#ffffff', bg: '#1525FF', use: 'large' },
+    { key: 'accent-bg', label: 'y', fg: '#FF5315', bg: '#1525FF', use: 'ui' },
   ]);
+  it('all passing: one line, the status region still mounted and empty', () => {
+    const ok = gradePairs([{ key: 'bg-text', label: 'x', fg: '#ffffff', bg: '#1525FF', use: 'large' }]);
+    const { getByTestId } = render(<ContrastCheck results={ok} mode="block" />);
+    expect(getByTestId('contrast-check').textContent).toContain('הניגודיות תקינה');
+    expect(getByTestId('contrast-check').querySelector('[role=status]')?.textContent).toBe('');
+  });
   it('each pair with its ratio and pass / fail in words', () => {
     const { getByTestId } = render(<ContrastCheck results={results} mode="block" />);
     const text = getByTestId('contrast-check').textContent ?? '';
     expect(text).toContain('עובר AA');
     expect(text).toContain('לא עובר AA');
     expect(text).toContain('2.37:1');
-    expect(text).toContain('אי אפשר לשמור');
+    expect(text).toContain('אי אפשר להחיל');
+    expect(text).toContain('כדאי לבחור קו לבן');
+    expect(text).toContain('נדרש 3:1 לפחות');
+    expect(getByTestId('contrast-check').querySelector('[role=status]')?.id).toBe('contrast-check-status');
     expect(getByTestId('contrast-check').getAttribute('dir')).toBe('rtl');
   });
   it('warn-only says saving is still possible', () => {
     const { getByTestId } = render(<ContrastCheck results={results} mode="warn" />);
-    expect(getByTestId('contrast-check').textContent).toContain('אפשר לשמור בכל זאת');
+    expect(getByTestId('contrast-check').textContent).toContain('אפשר להחיל בכל זאת');
   });
   it('nothing graded: nothing shown', () => {
     const { container } = render(<ContrastCheck results={[]} mode="block" />);

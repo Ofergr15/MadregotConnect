@@ -7,7 +7,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { cn } from '@/lib/utils';
 import { contrastBlocks, gradePairs, type ContrastMode } from '@/lib/color/contrast';
 import { cardContrastPairs } from '@/lib/share/card-contrast';
-import { ContrastCheck } from '@/components/staff/ContrastCheck';
+import { CONTRAST_STATUS_ID, ContrastCheck } from '@/components/staff/ContrastCheck';
 import {
   renderShareCard, shareCard, supportsPhoto, supportsShoe, supportsTransparent,
   ACCENT_HEX, SHARE_ACCENT_KEYS, SHARE_BRAND_KEYS, STORY_H, STORY_W,
@@ -1206,9 +1206,11 @@ export function WorkoutShareEditor({ item: given, onClose, onShared, initialLook
             <button
               onClick={() => { if (!contrastHeld) applyAll.onApply(look, bg === 'photo' ? photo : null); }}
               disabled={rendering || !previewUrl || contrastHeld}
+              aria-describedby={contrast ? CONTRAST_STATUS_ID : undefined}
               className={cn(
                 'mt-2 flex min-h-[50px] w-full items-center [@media(max-height:699px)]:min-h-[44px] justify-center gap-2 rounded-2xl text-base font-extrabold transition-all active:scale-[0.98]',
                 rendering || !previewUrl || contrastHeld ? 'bg-white/10 text-white/40' : 'bg-white text-ink-900',
+                contrastHeld && 'cursor-not-allowed',
               )}
             >
               <Layers className="h-5 w-5" />

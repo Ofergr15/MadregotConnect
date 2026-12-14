@@ -21,7 +21,9 @@ export const CLUB_CARD_BLUE = '#1525FF';
 export function cardContrastPairs(p: { bg: WorkoutBackground; bgColor: string; accent: ShareAccent; accentOk: boolean }): ContrastPair[] {
   const surface = p.bg === 'color' ? readableColor(p.bgColor) : p.bg === 'club' ? CLUB_CARD_BLUE : null;
   const pairs: ContrastPair[] = [];
-  if (p.bg === 'color' && surface) pairs.push({ key: 'bg-text', label: 'מספרים לבנים על צבע הרקע', fg: '#ffffff', bg: surface, use: 'large' });
-  if (p.accentOk && surface) pairs.push({ key: 'accent-bg', label: 'צבע הקו על הרקע', fg: ACCENT_HEX[p.accent], bg: surface, use: 'ui' });
+  if (p.bg === 'color' && surface) pairs.push({ key: 'bg-text', label: 'מספרים לבנים על הרקע (אחרי הכהיה אוטומטית)', fg: '#ffffff', bg: surface, use: 'large' });
+  // A white line on a picked colour is the same pair as the white numbers: said once.
+  const sameAsNumbers = p.bg === 'color' && ACCENT_HEX[p.accent].toLowerCase() === '#ffffff';
+  if (p.accentOk && surface && !sameAsNumbers) pairs.push({ key: 'accent-bg', label: 'צבע הקו על הרקע', fg: ACCENT_HEX[p.accent], bg: surface, use: 'ui' });
   return pairs;
 }

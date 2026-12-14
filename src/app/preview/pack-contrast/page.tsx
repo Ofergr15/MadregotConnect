@@ -14,11 +14,11 @@ function item(): FeedItem {
   for (let i = 0; i <= 120; i++) { const t = (i / 120) * Math.PI * 2; pts.push({ lat: 32.08 + 0.018 * Math.sin(t), lng: 34.78 + 0.026 * Math.cos(t) }); }
   return {
     id: 'preview', type: 'activity',
-    author: { athleteId: 'a', name: 'דבוקה 1', avatarUrl: null } as never,
+    author: { athleteId: 'a', name: 'Pack 1', avatarUrl: null } as never,
     body: null, media: [], payload: null, occurredAt: '2026-12-15T04:30:00Z',
     likeCount: 0, commentCount: 0, likedByMe: false, likePreview: [], commentPreview: [], canDelete: false,
     activity: {
-      id: 'act', athleteId: 'a', garminActivityId: null, activityName: 'אימון איכות', activityType: 'running',
+      id: 'act', athleteId: 'a', garminActivityId: null, activityName: 'Quality session', activityType: 'running',
       startTime: '2026-12-15T06:30:00', distance: 14_200, duration: 3_960, movingDuration: 3_930, averagePace: 279,
       averageHr: 158, maxHr: 176, calories: 900, elevationGain: 22, locationName: null, perceivedRpe: null, perceivedFeel: null,
       routePreview: pts, hasRoute: true, paceBands: Array.from({ length: 14 }, (_, i) => 270 + ((i * 7) % 11)), planVerdict: null,
