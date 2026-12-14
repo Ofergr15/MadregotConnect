@@ -154,7 +154,11 @@ describe('who reads a position, and when', () => {
 
   it('a member without race_live gets no board at all', async () => {
     as(OUTSIDER);
-    expect(await (await BOARD(new Request('http://x') as any, ctx)).json()).toEqual({ enabled: false });
+    // Owner 01.12: only the gun (startAt, the organiser's published start) rides along so the app's countdown is
+    // right for everyone; no runners, no positions, nothing else.
+    const body = await (await BOARD(new Request('http://x') as any, ctx)).json();
+    expect(body.enabled).toBe(false);
+    expect(Object.keys(body).sort()).toEqual(['enabled', 'startAt']);
   });
 
   it('no session → the gate refuses, nothing is public', async () => {

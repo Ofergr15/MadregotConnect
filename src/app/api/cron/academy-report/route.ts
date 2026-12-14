@@ -1,5 +1,6 @@
+import { monitorCron } from '@/lib/sentry/cron';
 import { NextResponse } from 'next/server';
-import { computeAcademyWeekAdherence, addDaysStr, sundayOf } from '@/lib/academy/report';
+import { buildWeeklyReport, mailParams, reportPlanWeek, skipReason } from '@/lib/academy/weekly-report';
 import { sendAcademyWeeklyReport } from '@/lib/email';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
 import { israelNow } from '@/lib/utils';
@@ -7,7 +8,6 @@ import { cronPaused } from '@/lib/cron-pause';
 import { createServerClient } from '@/lib/supabase/server';
 import { allAcademyTraineeIds } from '@/lib/academy/book-server';
 import { sweepActivityLoads, type SweepResult } from '@/lib/academy/load-server';
-import { reportRows, reportSkip } from '@/lib/academy/report-preview';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -33,7 +33,7 @@ async function run(request: Request) {
   if (cronSecret) {
     const authHeader = request.headers.get('authorization');
     if (authHeader !== `Bearer ${cronSecret}`) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+      return NextResponse.json({ error: 'Unauthorized', code: 'unauthenticated' }, { status: 401 });
     }
   }
 
@@ -81,31 +81,18 @@ async function weeklyReport(request: Request): Promise<Record<string, unknown>> 
     return { sent: false, reason: 'not the configured report day', today: israelNow().weekday, reportDay };
   }
 
-  // Previous completed week: this week's Sunday minus 7 days. Allow ?weekStart= override for testing.
-  const weekStart = override ? sundayOf(override) : addDaysStr(sundayOf(null), -7);
-
-  const report = await computeAcademyWeekAdherence({ weekStart });
-
-  if (!report.athletes.length) {
-    return { sent: false, reason: 'no academy athletes', weekStart };
-  }
-
-  // Shared with the staff preview (lib/academy/report-preview) so both decide the same way.
-  const rows = reportRows(report);
-  const skip = reportSkip(rows);
-  if (skip) {
-    return { sent: false, reason: skip, weekStart };
-  }
+  // The last completed PLAN week (Sun–Sat) for compliance, and the Monday ACTIVITY
+  // week inside it for km — lib/academy/weekly-report.ts. ?weekStart= overrides.
+  const data = await buildWeeklyReport(reportPlanWeek(override));
+  const weekStart = data.weekStart;
+  // No athletes, or nothing planned for anyone → no mail (avoids empty digests in off-weeks).
+  const skip = skipReason(data);
+  if (skip) return { sent: false, reason: skip, weekStart };
 
   // Send to the coach-configured recipients (comma-joined for nodemailer);
   // falls back to ADMIN_EMAIL inside the mailer when none are set.
   const to = recipients.length > 0 ? recipients.join(', ') : undefined;
-  const result = await sendAcademyWeeklyReport({
-    weekStart: report.weekStart,
-    weekEnd: report.weekEnd,
-    rows,
-    to,
-  });
+  const result = await sendAcademyWeeklyReport({ ...mailParams(data), to });
 
   // `sent` used to be a bare boolean that was true whenever nothing threw — and
   // nothing threw, because Resend resolves refusals. This is a weekly cron whose only
@@ -113,15 +100,12 @@ async function weeklyReport(request: Request): Promise<Record<string, unknown>> 
   return {
     sent: result.ok,
     reason: result.ok ? undefined : result.reason,
-    weekStart: report.weekStart,
-    athletes: rows.length,
+    weekStart,
+    kmWeekStart: data.kmWeekStart,
+    athletes: data.rows.length,
     recipients: recipients.length || 'default',
   };
 }
 
-export async function GET(request: Request) {
-  return run(request);
-}
-export async function POST(request: Request) {
-  return run(request);
-}
+export const GET = monitorCron('/api/cron/academy-report', run);
+export const POST = monitorCron('/api/cron/academy-report', run);

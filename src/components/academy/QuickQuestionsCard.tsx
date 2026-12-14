@@ -47,7 +47,7 @@ export function QuickQuestionsCard({ athleteId }: { athleteId: string }) {
   const save = async () => {
     setBusy(true); setError(null);
     try {
-      await sendJson('PUT', '/api/academy/characterization/self', { availableDays: days, weeklyKm: kmNum, limitations: limits });
+      await sendJson('PUT', '/api/academy/characterization/self', { availableDays: days, weeklyKm: kmNum, limitations: limits, clearLimitations: !limits.trim() && !!data.limitations });
       setOpen(false);
       await mutate();
     } catch (e) {

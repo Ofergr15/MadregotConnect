@@ -2,6 +2,7 @@
 // uploaded plan), and the morning's runs with their reps. Shared by
 // GET /api/quality-session and the 7:30 stage of /api/cron/tick.
 
+import { youthAthleteIds } from '@/lib/youth/world';
 import type { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
@@ -246,14 +247,18 @@ export async function loadQualitySession(supabase: Db, date: string): Promise<Qs
   ]);
   const failed = [acts, att, aths, grps].find(r => r.error);
   if (failed?.error) throw failed.error;
+  // Y6: no U21 youth in the session (its readers include non-staff story editors, and it is the source of
+  // a public post). Fails closed: a failed youth read answers the route's error, never a list with a minor.
+  const youth = await youthAthleteIds(supabase as never);
+  if (youth.failed) throw new Error('youth read failed');
 
   const workout = dayWorkout(stored, date, special, planDays);
   // Unapproved runners (#77) are in no session the story editor publishes from.
   const rows = ((acts.data || []) as Array<Omit<ActivityRow, 'gps_points'>>)
-    .filter(r => !pending.has(r.athlete_id)).map(r => ({ ...r, gps_points: null }));
+    .filter(r => !pending.has(r.athlete_id) && !youth.ids.has(r.athlete_id)).map(r => ({ ...r, gps_points: null }));
   const lapsById = new Map(rows.map(r => [r.id, normalizeStoredLaps(r.laps)]));
   const athleteOf = new Map(rows.map(r => [r.id, r.athlete_id]));
-  const base = buildSession(date, rows, (att.data || []) as AttendanceRow[], (aths.data || []) as AthleteRow[], (grps.data || []) as GroupRow[]);
+  const base = buildSession(date, rows, ((att.data || []) as AttendanceRow[]).filter(a => !youth.ids.has(a.athlete_id)), ((aths.data || []) as AthleteRow[]).filter(a => !youth.ids.has(a.id)), (grps.data || []) as GroupRow[]);
 
   return {
     date,
