@@ -8,6 +8,7 @@ import { readRoster, officialActivityIds, benchmarkBests, scopeRecordsSnapshot }
 import { plausibleBuckets } from '@/lib/prs/club-records';
 import { officialRecordTimesFor, withOfficialBuckets } from '@/lib/race-results/records';
 import { callerVisibility } from '@/lib/athletes/test-caller-scope';
+import { internalErrorBody } from '@/lib/api-error';
 import { withoutYouthRecords, youthAthleteIds } from '@/lib/youth/world';
 
 export const dynamic = 'force-dynamic';
@@ -125,6 +126,6 @@ export async function GET(request: Request) {
     return NextResponse.json({ ...rest, buckets, tables, b2000, history, ageBands, filters: { sex, age, racesOnly }, recomputed });
   } catch (err: any) {
     console.error('Club records error:', err);
-    return NextResponse.json({ error: 'Failed to compute club records' }, { status: 500 });
+    return NextResponse.json(internalErrorBody('Failed to compute club records'), { status: 500 });
   }
 }

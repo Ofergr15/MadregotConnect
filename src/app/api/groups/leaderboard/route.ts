@@ -13,6 +13,7 @@ import { getActivityWeekStart, activityWeekStart, computeWeekStreak, israelDateA
 import { fetchAllRowsParallel } from '@/lib/supabase/paginate';
 
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
+import { internalErrorBody } from '@/lib/api-error';
 import { km1, periodTotalsByAthlete } from '@/lib/activities/period-totals';
 import { emptyLastWeek, groupDayKmFor, lastWeekFor } from '@/lib/groups/board-days';
 /** The columns the streak and monthly boards derive from. */
@@ -287,6 +288,6 @@ export async function GET(request: Request) {
   } catch (error: any) {
     rethrowIfDynamicBailout(error);
     console.error('Leaderboard error:', error);
-    return NextResponse.json({ error: 'Failed' }, { status: 500 });
+    return NextResponse.json(internalErrorBody('Failed'), { status: 500 });
   }
 }

@@ -88,3 +88,20 @@ export function whenParts(iso: string): { dow: number; date: string; time: strin
   const dow = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(get('weekday'));
   return { dow, date: `${Number(get('day'))}.${Number(get('month'))}`, time: `${get('hour')}:${get('minute')}` };
 }
+
+/**
+ * T-16 (flag `editor_phone_preview`): the post a member will see for this draft, for the phone
+ * preview beside the editor — the title as the post's first line and the text under it, or for a
+ * poll the question with its answers (the feed's own survey card, fed a draft). The notification
+ * carries the title and the text. Placeholders stand in for what is not written yet.
+ */
+export function previewPost(d: Draft): { body: string; payload: Record<string, unknown>; push: { title: string; body: string } | null } {
+  const title = d.titleHe.trim() || (d.kind === 'poll' ? 'השאלה' : 'הכותרת');
+  const text = d.bodyHe.trim();
+  const push = d.push ? { title, body: d.kind === 'poll' ? 'לחצו לענות על הסקר' : text } : null;
+  if (d.kind === 'poll') {
+    const options = d.pollOptionsHe.map((o, i) => o.trim() || `אפשרות ${i + 1}`);
+    return { body: text ? `${title}\n${text}` : title, payload: { surveyDraft: { options, closesAt: null, multi: false } }, push };
+  }
+  return { body: text ? `${title}\n${text}` : title, payload: { message: true }, push };
+}
