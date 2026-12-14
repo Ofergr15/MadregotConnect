@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  weeklyBoard, squadStandings, ageBand, filterRecordTable, clubRecordHistory, monthlyChampions,
+  weeklyBoard, squadStandings, ageBand, filterRecordTable, competitionRank, clubRecordHistory, monthlyChampions,
   trailingStreak, bestByMonth, squadMedianSeries, median, monthAxis, fourthTab, hidesPace,
   type BoardPerson, type RecordFacts,
 } from '@/lib/records/board';
@@ -111,6 +111,46 @@ describe('filterRecordTable', () => {
     expect(filterRecordTable(entries, facts, official, { sex: 'f' }).map((r) => r.entry.athleteId)).toEqual(['f1', 'f2']);
     expect(filterRecordTable(entries, facts, official, { sex: 'f', age: '35–44' }).map((r) => r.entry.athleteId)).toEqual(['f1']);
     expect(filterRecordTable(entries, facts, official, { racesOnly: true }).map((r) => [r.entry.athleteId, r.official])).toEqual([['f1', true]]);
+  });
+
+  // Competition ranking, same as GET /api/club/records/podium, so the table never
+  // disagrees with the podium above it.
+  const tie = [
+    { athleteId: 'd', name: 'דנה', seconds: 1300, activityId: 'r9', date: '2026-01-01' },
+    { athleteId: 'n', name: 'נועם', seconds: 1200, activityId: null, date: null },
+    { athleteId: 'b', name: 'בני', seconds: 1200, activityId: 'r7', date: '2026-02-01' },
+    { athleteId: 'a', name: 'אורי', seconds: 1200, activityId: 'r8', date: '2026-02-01' },
+    { athleteId: 'f', name: 'יעל', seconds: 1100, activityId: 'r6', date: '2026-03-01' },
+    { athleteId: 'z', name: 'זיו', seconds: 1400, activityId: 'r5', date: '2026-01-01' },
+  ];
+  it('equal times share a rank and the next time skips (1, 2, 2, 2, 5, 6)', () => {
+    const t = filterRecordTable(tie, new Map(), () => false, {});
+    expect(t.map((r) => r.rank)).toEqual([1, 2, 2, 2, 5, 6]);
+  });
+  it('1, 1, 3 at the top', () => {
+    const t = filterRecordTable(tie.filter((e) => e.athleteId !== 'f' && e.athleteId !== 'n'), new Map(), () => false, {});
+    expect(t.map((r) => [r.entry.athleteId, r.rank])).toEqual([['a', 1], ['b', 1], ['d', 3], ['z', 4]]);
+  });
+  it('orders a tie like the podium: earlier date, no date last, then name (he), then id', () => {
+    const t = filterRecordTable(tie, new Map(), () => false, {});
+    expect(t.map((r) => r.entry.athleteId)).toEqual(['f', 'a', 'b', 'n', 'd', 'z']);
+    const sameName = [
+      { athleteId: 'y', name: 'X', seconds: 900, activityId: null, date: '2026-01-01' },
+      { athleteId: 'x', name: 'X', seconds: 900, activityId: null, date: '2026-01-01' },
+    ];
+    expect(filterRecordTable(sameName, new Map(), () => false, {}).map((r) => [r.entry.athleteId, r.rank])).toEqual([['x', 1], ['y', 1]]);
+  });
+  it('ranks count the rows the filters keep, ties included', () => {
+    const facts2 = new Map<string, RecordFacts>([['f', { hidesPace: true }], ['a', { optOut: true }]]);
+    expect(filterRecordTable(tie, facts2, () => false, {}).map((r) => [r.entry.athleteId, r.rank]))
+      .toEqual([['b', 1], ['n', 1], ['d', 3], ['z', 4]]);
+  });
+});
+
+describe('competitionRank', () => {
+  it('1 + rows strictly faster', () => {
+    const list = [{ seconds: 10 }, { seconds: 10 }, { seconds: 12 }, { seconds: 13 }, { seconds: 13 }];
+    expect(list.map((_, i) => competitionRank(list, i))).toEqual([1, 1, 3, 4, 4]);
   });
 });
 

@@ -11,9 +11,15 @@ export type ChampSex = 'men' | 'women' | 'all';
 export type ChampScope = 'year' | 'all';
 export const TOP = 10;
 
+/** A stable id for a runner who isn't in the app, so their results group as one person. Never a uuid. */
+export const externalRunnerId = (name: string) => `ext:${name.trim().toLowerCase().replace(/\s+/g, ' ')}`;
+export const isExternalRunnerId = (id: string) => id.startsWith('ext:');
+
 export interface ResultRow {
   id: string; athleteId: string; name: string; avatarUrl: string | null;
   gender: string | null; pack: number | null;
+  /** A club runner who isn't in the app (408): no profile to open. */
+  external?: boolean;
   distance: ChampDistance; seconds: number; raceName: string | null; raceDate: string;
 }
 export interface Ranked extends ResultRow { rank: number; isNew: boolean }

@@ -8,12 +8,18 @@ import { FEATURES, FEATURE_KEYS } from '@/lib/features/flags';
 // 11.12 (T96): + the 22 app keys FEATURES lacked (see nativeFeatureKeys.test.ts), and the 10 d0112 keys #464
 // added without pinning them here (main CI red since #464).
 // 11.12 (T108): + native_flag_catalog.
+// 13.12: + native_pack_page (GET /api/pack-page).
+// 13.12 (Roi item 18): + native_sponsors.
+// 13.12 (native r-club-day-bars): + native_club_day_bars.
+// 14.12: + native_msg_open_post (Messages: tap a club update / pinned post to open it).
+// 14.12: + native_unhandled_hours (hours until an ask-coach message counts as unhandled).
 const NATIVE_KEYS = [
   'native_academy_action_cards',
   'native_academy_bulk_band',
   'native_academy_feel',
   'native_academy_home_today',
   'native_academy_move_in_band',
+  'native_academy_online',
   'native_academy_next_workout',
   'native_academy_pack_capacity',
   'native_academy_undo_move',
@@ -31,6 +37,7 @@ const NATIVE_KEYS = [
   'native_chat_group_edit',
   'native_chat_mute',
   'native_chat_photos',
+  'native_club_day_bars',
   'native_club_leaderboards',
   'native_club_podium',
   'native_club_stories',
@@ -55,6 +62,7 @@ const NATIVE_KEYS = [
   'native_feed_run_chat',
   'native_feed_scope',
   'native_flag_catalog',
+  'native_owner_flags',
   'native_foreground_refresh',
   'native_help',
   'native_inbox_fold_likes',
@@ -69,6 +77,11 @@ const NATIVE_KEYS = [
   'native_mentions',
   'native_messages_results',
   'native_metrickit',
+  'native_msg_open_post',
+  'native_club_records_partial',
+  'native_week_rings_own_feed',
+  'native_mgmt_quiet',
+  'native_joiners_in_progress',
   'native_mgmt_access',
   'native_mgmt_access_groups',
   'native_mgmt_athletes',
@@ -125,6 +138,7 @@ const NATIVE_KEYS = [
   'native_onboarding_setup',
   'native_pack_chat',
   'native_pack_home',
+  'native_pack_page',
   'native_pack_runs',
   'native_pack_standings',
   'native_pack_week_leaderboard',
@@ -136,6 +150,7 @@ const NATIVE_KEYS = [
   'native_plan_story',
   'native_podium_real_heights',
   'native_practice',
+  'native_pro_tab',
   'native_profile_attention',
   'native_profile_follows',
   'native_profile_pr_new_7d',
@@ -173,11 +188,13 @@ const NATIVE_KEYS = [
   'native_scheduled_composer',
   'native_score_explain',
   'native_search_start',
+  'native_season_change',
   'native_self_group_change',
   'native_settings_design',
   'native_settings_map_prefs',
   'native_share_v2',
   'native_shoes',
+  'native_sponsors',
   'native_staff_athlete',
   'native_staff_pin',
   'native_store',
@@ -188,6 +205,7 @@ const NATIVE_KEYS = [
   'native_tabbar_round2',
   'native_team_volume_profile',
   'native_teammate_week_plan',
+  'native_unhandled_hours',
   'native_update_gate',
   'native_viewer_feed',
   'native_waiting_close',
