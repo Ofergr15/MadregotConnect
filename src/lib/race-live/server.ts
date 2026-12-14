@@ -34,6 +34,7 @@ import {
 } from './livetrack';
 import { phoneEtaSec, positionSharingOn, raceWindowOpen } from './phone';
 import { shareExpired } from './share-expiry';
+import { estimatedMetres, measuredEtaSec, readRacePositions } from './gap-fill';
 
 export type SplitSource = 'manual' | 'feed' | 'livetrack' | 'replay';
 /** Who wins the same point: staff's official chip time, then the organizer's feed, then the watch. */
@@ -405,7 +406,11 @@ export interface BoardRunner {
   /** When the latest split was stored (race_splits.recorded_at) — the viewer's per-row "updated X ago". */
   lastSplitAt: string | null;
   /** Only for a viewer who opted in to the map, and never for an opted-out runner. */
-  position: { lat: number; lon: number; distanceM: number; elapsedSec?: number | null; etaSec?: number | null; at: string } | null;
+  /**
+   * `estimatedM`: metres of distanceM that are an offline-gap ESTIMATE (task 215/259), null when all
+   * measured. `etaSec` is from the measured pace only — the estimated segment never moves it.
+   */
+  position: { lat: number; lon: number; distanceM: number; elapsedSec?: number | null; etaSec?: number | null; estimatedM?: number | null; at: string } | null;
   /** Only on the viewer's own row: is their LiveTrack link set and readable. Never the URL. */
   liveTrack: { set: boolean; state: string | null } | null;
 }
@@ -462,7 +467,7 @@ export async function liveBoard(db: Db, eventId: string, viewerId: string | null
   // U21 youth (migration 414): no live position of a youth on the map, and no map for a youth viewer.
   const youth = await youthAthleteIds(db as never);
   const noMapForViewer = youth.failed || (!!viewerId && youth.ids.has(viewerId));
-  const posRowsRaw = mapOn && windowOpen && !noMapForViewer ? checked(await db.from('race_positions').select('athlete_id, lat, lon, distance_m, elapsed_sec, at').eq('event_id', eventId), 'race_positions') : [] as any[];
+  const posRowsRaw = mapOn && windowOpen && !noMapForViewer ? await readRacePositions(db, eventId) : [];
   const posRows = (posRowsRaw || []).filter((r: { athlete_id: unknown }) => !youth.ids.has(String(r.athlete_id)));
   // Task 178: a finished runner's share ends 2 h after the finish (share-expiry.ts). An unreadable
   // recorded_at (older schema) just means no finish-based expiry, never a failed board.
@@ -498,7 +503,7 @@ export async function liveBoard(db: Db, eventId: string, viewerId: string | null
         const pr = (posRows || []).find((r: any) => String(r.athlete_id) === e.athleteId);
         if (pr && shareExpired({ nowMs, position: pr, sharingStoppedAt: ltOf.get(e.athleteId)?.sharing_stopped_at ?? null, finishRecordedAt: finishAt.get(e.athleteId) ?? null })) return null;
         // b24: elapsed + a finish estimate from the device's own pace (phone or watch) for the fans' map.
-        return pr ? { lat: pr.lat, lon: pr.lon, distanceM: pr.distance_m, elapsedSec: pr.elapsed_sec ?? null, etaSec: phoneEtaSec(pr.distance_m, pr.elapsed_sec ?? 0), at: pr.at } : null;
+        return pr ? { lat: pr.lat, lon: pr.lon, distanceM: pr.distance_m, elapsedSec: pr.elapsed_sec ?? null, etaSec: measuredEtaSec(pr), estimatedM: estimatedMetres(pr), at: pr.at } : null;
       })(),
       liveTrack: e.athleteId === viewerId ? { set: !!ltOf.get(e.athleteId)?.livetrack_url, state: ltOf.get(e.athleteId)?.livetrack_state ?? null } : null,
     } as BoardRunner;
