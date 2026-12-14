@@ -123,9 +123,10 @@ describe('the profile route and the club table — same input, same record', () 
     expect(by.get('5k')).toMatchObject({ seconds: 1200, activityId: 'y-5k-old' });   // earlier of the tie
     expect(by.get('10k')).toMatchObject({ seconds: 2500, activityId: 'e-10k' });     // taken-out run stays out, ride never in
     expect(by.get('hm')).toMatchObject({ seconds: 5900, source: 'manual' });
-    // A typo'd stated time is the athlete's record on BOTH (neither the profile nor the table
-    // filters it; only the podium's plausibility gate leaves it off the top three).
-    expect(by.get('fm')).toMatchObject({ seconds: 240, source: 'manual' });
+    // A typo'd stated time (faster than the world record) is ignored on BOTH — the one
+    // plausibility rule (lib/prs/plausible-time.ts, d0112 item 4) — so with no marathon run
+    // behind it the bucket is empty on the profile and a1 is absent from the club table.
+    expect(by.get('fm')).toMatchObject({ seconds: null, source: 'auto' });
   });
 
   it('an opted-out runner keeps their record on their profile and is simply absent from the shown table', async () => {
@@ -172,10 +173,15 @@ describe('wiring — every record reader goes through recordBests', () => {
     'src/app/api/athletes/prs/route.ts',
     'src/app/api/athletes/[id]/stats/route.ts',
     'src/lib/prs/club-records.ts',
-    'src/app/api/activities/analysis/route.ts',
   ])('%s', (p) => {
     const s = src(p);
     expect(s).toMatch(/recordBests\(/);
     expect(s).not.toMatch(/applyPrOverrides\(\s*computeDistanceBests/);
+  });
+  // S5: the run page reads the stored club table, which club-records.ts computes through recordBests.
+  it('src/app/api/activities/analysis/route.ts reads the club records snapshot, never its own walk', () => {
+    const s = src('src/app/api/activities/analysis/route.ts');
+    expect(s).toMatch(/readClubRecords\(/);
+    expect(s).not.toMatch(/computeDistanceBests|recordBests\(/);
   });
 });

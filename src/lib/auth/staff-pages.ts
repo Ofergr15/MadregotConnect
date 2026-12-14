@@ -13,6 +13,7 @@ export const STAFF_ONLY_PATHS = [
   '/dashboard/roles',
   '/dashboard/access',
   '/dashboard/push-health',
+  '/dashboard/errors',
   '/dashboard/entry-queue',
   '/dashboard/athletes',
   '/dashboard/groups',
@@ -22,6 +23,8 @@ export const STAFF_ONLY_PATHS = [
   '/dashboard/control-room',
   '/dashboard/move',
   '/dashboard/week',
+  // Round 9's coaching screens (כלי צוות), all under one prefix.
+  '/dashboard/staff',
   '/dashboard/race-day',
 ] as const;
 

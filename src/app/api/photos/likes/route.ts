@@ -20,7 +20,7 @@ export async function GET(request: Request) {
   if (!isDriveId(folderId)) return NextResponse.json({ error: 'folderId required' }, { status: 400 });
   const { data, error } = await createServerClient().from('photo_likes').select('media_id, athlete_id').eq('folder_id', folderId);
   if (missingTable(error)) return NextResponse.json({ error: 'not ready' }, { status: 503 });
-  if (error) return NextResponse.json({ error: 'failed', details: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: 'failed' }, { status: 500 });
   return NextResponse.json({ likes: likeCounts((data || []) as Array<{ media_id: string; athlete_id: string }>, g.actor.athleteId) });
 }
 
@@ -36,7 +36,7 @@ export async function POST(request: Request) {
   const { error } = await createServerClient().from('photo_likes')
     .upsert({ media_id: mediaId, folder_id: folderId, kind, athlete_id: g.actor.athleteId }, { onConflict: 'media_id,athlete_id', ignoreDuplicates: true });
   if (missingTable(error)) return NextResponse.json({ error: 'not ready' }, { status: 503 });
-  if (error) return NextResponse.json({ error: 'failed', details: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: 'failed' }, { status: 500 });
   return NextResponse.json({ ok: true });
 }
 
@@ -47,6 +47,6 @@ export async function DELETE(request: Request) {
   if (!isDriveId(b?.mediaId)) return NextResponse.json({ error: 'mediaId required' }, { status: 400 });
   const { error } = await createServerClient().from('photo_likes').delete().eq('media_id', b!.mediaId as string).eq('athlete_id', g.actor.athleteId);
   if (missingTable(error)) return NextResponse.json({ error: 'not ready' }, { status: 503 });
-  if (error) return NextResponse.json({ error: 'failed', details: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: 'failed' }, { status: 500 });
   return NextResponse.json({ ok: true });
 }

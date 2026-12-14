@@ -1,6 +1,6 @@
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { activityLocalDay } from '@/lib/utils';
-import { classifyWorkout } from '@/lib/plans/session-summary';
+import { classifyWorkout, isQualityWorkout } from '@/lib/plans/session-summary';
 
 export interface MatchableActivity {
   id: string;
@@ -58,9 +58,9 @@ const MAX_EARLY_DAYS = 2;
 const MAX_LATE_DAYS = 1;
 
 function workoutKind(workout: ParsedWorkout): 'quality' | 'easy' | 'other' {
+  if (isQualityWorkout(workout)) return 'quality';
   try {
-    const k = classifyWorkout(workout);
-    return k === 'intervals' || k === 'tempo' || k === 'fartlek' || k === 'progressive' ? 'quality' : k === 'easy' ? 'easy' : 'other';
+    return classifyWorkout(workout) === 'easy' ? 'easy' : 'other';
   } catch { return 'other'; }
 }
 

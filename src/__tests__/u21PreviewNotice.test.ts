@@ -21,8 +21,20 @@ describe('/u21 test-preview notice', () => {
 describe('/u21 date hint', () => {
   it('points to the calendar and defers the order to the device, claiming no fixed format', () => {
     expect(DATE_HINT).toContain('לוח השנה');
-    expect(DATE_HINT).toContain('הגדרות המכשיר או הדפדפן');
+    expect(DATE_HINT).toBe('יש לבחור תאריך באמצעות סמל לוח השנה. סדר היום והחודש בתצוגה נקבע לפי הגדרות המכשיר.');
+    expect(DATE_HINT).not.toContain('הדפדפן');
     expect(DATE_HINT).not.toMatch(/\d/);
     expect(DATE_HINT).not.toMatch(/יום\/חודש|חודש\/יום|DD|MM/);
+  });
+});
+
+describe('/u21 draft copy is gone', () => {
+  it('no screen renders the old draft note', () => {
+    for (const f of ['src/app/u21/page.tsx', 'src/app/u21/admin/page.tsx', 'src/lib/u21/intake.ts']) {
+      const src = readFileSync(join(process.cwd(), f), 'utf8');
+      expect(src).not.toContain('DRAFT_NOTE');
+      expect(src).not.toContain('טיוטה - ממתין לאישור');
+      expect(src).not.toContain('לא לשימוש אמיתי');
+    }
   });
 });
