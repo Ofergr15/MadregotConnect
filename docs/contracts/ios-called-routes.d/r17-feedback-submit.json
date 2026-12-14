@@ -1,0 +1,6 @@
+{
+  "$comment": "Round 17 native bug report (#450 added the feedback.submit contract on main without a called-route entry). Same shape as ../ios-called-routes.json; read by src/__tests__/iosCalledRoutes.test.ts.",
+  "called": [
+    { "method": "POST", "path": "/api/feedback", "contract": "feedback.submit", "source": "native round 17 Settings → bug report (native_bug_report flag); spec in #450 / src/__tests__/feedbackSubmitContract.test.ts" }
+  ]
+}

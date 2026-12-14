@@ -49,7 +49,7 @@ export function PreviewStage({ places, children }: { places: Place[]; children: 
 export function draftItem(p: { body: string; imageUrl?: string | null; payload?: Record<string, unknown> }): FeedItem {
   return {
     id: 'draft', type: 'announcement',
-    author: { athleteId: null, name: 'Madregot', avatarUrl: null, groupName: null },
+    author: { athleteId: null, name: 'Madregot', avatarUrl: null, groupName: null, isStaff: true },
     body: p.body || null,
     media: p.imageUrl ? [{ path: '', url: p.imageUrl, w: null, h: null }] : [],
     payload: p.payload ?? { message: true },
