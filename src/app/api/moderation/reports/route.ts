@@ -72,7 +72,7 @@ export async function POST(request: Request) {
   if (denied) return denied;
   if (caller.viewingAsBy) return NextResponse.json({ error: 'read-only while viewing as', code: 'forbidden' }, { status: 403 });
   const parsed = parseAction(await request.json().catch(() => null));
-  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error, code: 'bad_request' }, { status: 400 });
   const { reportId, action, note } = parsed.value;
   try {
     const db = createServerClient();

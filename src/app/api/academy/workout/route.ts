@@ -1,3 +1,4 @@
+import { gpsWithheld, youthAthleteIds } from '@/lib/youth/world';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { formatActivityTime, israelToday } from '@/lib/utils';
@@ -222,6 +223,8 @@ export async function GET(request: Request) {
       }
     }
 
+    // Y5: no map and no place name of a U21 youth's run, to anyone (staff included). Fails closed.
+    const noGps = !!activity && gpsWithheld(await youthAthleteIds(supabase), caller, athleteId);
     const sheet = buildWorkoutSheet({
       row,
       tolerances: report.tolerances,
@@ -229,8 +232,8 @@ export async function GET(request: Request) {
       activity: activity
         ? {
           startClock: activity.start_time ? formatActivityTime(activity.start_time) : null,
-          locationName: activity.location_name || null,
-          route: toRoute(activity.route_preview),
+          locationName: noGps ? null : activity.location_name || null,
+          route: noGps ? null : toRoute(activity.route_preview),
         }
         : null,
       feedback,

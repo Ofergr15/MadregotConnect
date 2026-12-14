@@ -86,7 +86,7 @@ describe('GET /api/dashboard/weekly — shape', () => {
     const body = await res.json();
     expectIosContract('dashboard.weekly', body);
     expect(Object.keys(body).sort()).toEqual([
-      'currentWeekStart', 'dailyDistances', 'hasClubPlan', 'hasPlan', 'longRunProgression', 'prevWeekTotal',
+      'currentWeekStart', 'dailyDistances', 'hasClubPlan', 'hasPlan', 'longRunProgression', 'planCoach', 'prevWeekTotal',
       'publishedAt', 'sessions', 'trainingDays', 'typeDistribution', 'weekDelta', 'weekTotalMax', 'weekTotalMin', 'weeklyVolumes',
     ]);
     expect(body).toMatchObject({
@@ -168,5 +168,73 @@ describe('GET /api/dashboard/weekly — plan week anchor and Saturday 20:00 Isra
     at('2026-11-21T19:00:00Z');
     const body = await (await weekly.GET(req())).json();
     expect(body).toMatchObject({ currentWeekStart: '2026-11-22', hasPlan: true, prevWeekTotal: 10, weekDelta: 50 });
+  });
+});
+
+describe('GET /api/dashboard/weekly — planCoach (X4)', () => {
+  const COACH = '22222222-2222-4222-8222-222222222222';
+  const RUNNER = '33333333-3333-4333-8333-333333333333';
+  const people: Record<string, Record<string, unknown>> = {
+    [COACH]: { id: COACH, name: 'קובי', role: 'coach', extra_roles: [] },
+    [RUNNER]: { id: RUNNER, name: 'דנה', role: 'runner', extra_roles: [] },
+  };
+  let versions: unknown[] | 'missing' = [];
+  const withVersions = (q: Q) => {
+    if (q.table === 'weekly_plan_versions') {
+      return versions === 'missing'
+        ? { data: null, error: { code: '42P01', message: 'relation "weekly_plan_versions" does not exist' } }
+        : { data: versions, error: null };
+    }
+    if (q.table === 'athletes') {
+      const eqId = q.ops.find((o) => o[0] === 'eq' && o[1] === 'id');
+      if (eqId) return { data: people[String(eqId[2])] ?? null, error: null };
+    }
+    return dbFor(q);
+  };
+  const body = async () => (await weekly.GET(req())).json();
+  beforeEach(() => {
+    at('2026-11-18T09:00:00Z');
+    plans = [plan('2026-11-15', [run(0, 12000)])];
+    versions = [];
+    answer = withVersions;
+  });
+
+  it('names the staff member who published the displayed week\'s plan', async () => {
+    versions = [{ published_by: COACH, created_by: RUNNER, published_at: '2026-11-15T06:00:00Z' }];
+    const b = await body();
+    expect(b.planCoach).toEqual({ id: COACH, name: 'קובי' });
+    expectIosContract('dashboard.weekly', b);
+    const q = log.find((x) => x.table === 'weekly_plan_versions')!;
+    expect(q.ops).toContainEqual(['eq', 'plan_id', 'p-2026-11-15']);
+    expect(q.ops).toContainEqual(['eq', 'state', 'published']);
+  });
+
+  it('falls back to created_by when published_by is empty', async () => {
+    versions = [{ published_by: null, created_by: COACH, published_at: '2026-11-15T06:00:00Z' }];
+    expect((await body()).planCoach).toEqual({ id: COACH, name: 'קובי' });
+  });
+
+  it('null when the author is not staff, unknown, or there is no version row', async () => {
+    versions = [{ published_by: RUNNER, created_by: null, published_at: 'x' }];
+    expect((await body()).planCoach).toBeNull();
+    versions = [{ published_by: '44444444-4444-4444-8444-444444444444', created_by: null, published_at: 'x' }];
+    expect((await body()).planCoach).toBeNull();
+    versions = [];
+    const b = await body();
+    expect(b.planCoach).toBeNull();
+    expectIosContract('dashboard.weekly', b);
+  });
+
+  it('null before migration 187 (no versions table): the dashboard still answers 200', async () => {
+    versions = 'missing';
+    const res = await weekly.GET(req());
+    expect(res.status).toBe(200);
+    expect((await res.json()).planCoach).toBeNull();
+  });
+
+  it('no plan this week → null, and no versions read', async () => {
+    plans = [];
+    expect((await body()).planCoach).toBeNull();
+    expect(log.some((x) => x.table === 'weekly_plan_versions')).toBe(false);
   });
 });

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { expectIosContract } from './helpers/ios-contract';
 import { verifyLinkState } from '@/lib/strava/link-state';
 import { createMemoryDb } from './helpers/memory-db';
 
@@ -154,6 +155,7 @@ describe('GET /api/strava — login branch stays open', () => {
     const res = await get('?mode=login');
     expect(res.status).toBe(200);
     expect(requireSession).not.toHaveBeenCalled();
+    expectIosContract('strava.login', await res.json());
   });
 
   // The bare-URL default is login too (DevIdentitySwitcher and older callers).
