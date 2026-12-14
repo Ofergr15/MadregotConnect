@@ -56,6 +56,9 @@ export const FEATURES = {
   academy_register: { label: 'הרשמה לאקדמיה מהאפליקציה', defaultEnabled: false },
   /** U21 personal coach: the entry on the registration screen + POST /api/u21/register (club scope, signed-out readable). */
   u21_entry: { label: 'הרשמה ל-U21 (מאמן אישי)', defaultEnabled: false },
+  /** S5 14.12: a U21 youth's run start point is never sent to Open-Meteo (GET /api/activities/analysis: no conditions card
+   *  for a youth's run). Club scope; a failed flag read counts as on (lib/youth/flag-guard.ts). */
+  youth_no_weather_point: { label: 'נוער: בלי שליחת נקודת ההתחלה לשירות מזג האוויר', defaultEnabled: false },
   /** 13.12 (native C11, r-u21-app): a caller whose role is `u21` gets the youth shell (Features/Youth) instead of the
    *  member shell. Server reader (C10): the youth ↔ staff thread, GET/POST /api/youth/messages
    *  (docs/native-contracts/youth-messages.md), club scope, fails closed; off → 404 `feature_off`. The youth closed
