@@ -3320,6 +3320,21 @@
       "type": "Only photos can be sent (JPG, PNG, WebP, HEIC).",
       "size": "That photo is too large (12 MB max).",
       "failed": "Photo not sent. Try again."
+    },
+    "reactions": {
+      "add": "Add a reaction",
+      "picker": "Choose a reaction",
+      "chip": "{emoji} {n}, add your reaction",
+      "chipMine": "{emoji} {n}, including yours. Tap to remove",
+      "fail": "Reaction not saved. Try again.",
+      "type": {
+        "like": "Like",
+        "love": "Love",
+        "fire": "Fire",
+        "clap": "Clap",
+        "haha": "Laugh",
+        "wow": "Wow"
+      }
     }
   },
   "teammate": {
