@@ -142,7 +142,7 @@ describe('GET /api/feed — item shape', () => {
     const [run, post] = body.items;
     expect(run).toEqual({
       id: 'fi-run', type: 'activity',
-      author: { athleteId: MATE, name: 'חבר', avatarUrl: null, groupName: 'קבוצה 1' },
+      author: { athleteId: MATE, name: 'חבר', avatarUrl: null, groupName: 'קבוצה 1', isStaff: false },
       body: null, media: [], payload: null, occurredAt: '2026-11-19T06:10:00+00:00',
       likeCount: 2, commentCount: 0, likedByMe: true,
       likePreview: [{ athleteId: ME, name: 'אני', avatarUrl: null }, { athleteId: MATE, name: 'חבר', avatarUrl: null }],
@@ -312,12 +312,12 @@ describe('GET /api/feed — paging', () => {
     expect(body.items).toEqual([]);
     expect(body.nextCursor).toBe(`${(feedRows[1] as { occurred_at: string }).occurred_at},${(feedRows[1] as { id: string }).id}`);
   });
-  it('a DB error → 500 { error }', async () => {
+  it('a DB error → 500 { error, code } — the fixed body, never the DB text (T106)', async () => {
     session = member();
     answer = (q) => (q.table === 'feed_items' ? { data: null, error: { message: 'boom' } } : feedDb(q));
     const res = await get();
     expect(res.status).toBe(500);
-    expect(Object.keys(await res.json())).toEqual(['error']);
+    expect(await res.json()).toEqual({ error: 'Failed to load feed', code: 'internal' });
   });
 });
 

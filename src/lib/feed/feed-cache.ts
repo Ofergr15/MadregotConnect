@@ -48,7 +48,7 @@ const each = (c: Check): Check => v => Array.isArray(v) && v.every(c);
 const fields = <T,>(spec: { [K in RequiredKeys<T>]: Check }): Check =>
   v => obj(v) && Object.entries(spec).every(([k, c]) => (c as Check)((v as Record<string, unknown>)[k]));
 
-const authorOk = fields<FeedAuthor>({ athleteId: orNull(str), name: str, avatarUrl: orNull(str), groupName: orNull(str) });
+const authorOk = fields<FeedAuthor>({ athleteId: orNull(str), name: str, avatarUrl: orNull(str), groupName: orNull(str), isStaff: bool });
 const likerOk = fields<FeedLiker>({ athleteId: str, name: str, avatarUrl: orNull(str) });
 const commentOk = fields<FeedComment>({
   id: str, itemId: str, body: str, createdAt: str, canDelete: bool,

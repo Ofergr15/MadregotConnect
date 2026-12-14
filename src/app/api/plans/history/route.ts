@@ -255,7 +255,7 @@ export async function GET(req: NextRequest) {
   } catch (error: any) {
     console.error('History API error:', error);
     return NextResponse.json(
-      { error: error.message || 'Failed to fetch history' },
+      { error: 'Failed to fetch history' },
       { status: 500 }
     );
   }

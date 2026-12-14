@@ -1,4 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { expectIosContract } from './helpers/ios-contract';
 
 /**
  * POST /api/public/signup, the third of its three outcomes: the submitter already
@@ -91,7 +92,9 @@ describe('POST /api/public/signup — an existing member submits the form', () =
   it('records the submission instead of dropping it', async () => {
     const res = await post(MEMBER);
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true, state: 'member' });
+    const body = await res.json();
+    expect(body).toEqual({ ok: true, state: 'member' });
+    expectIosContract('public.signup', body);
     expect(inserts()).toHaveLength(1);
   });
 
@@ -148,7 +151,9 @@ describe('POST /api/public/signup — an existing member submits the form', () =
   it('leaves the other two outcomes alone', async () => {
     // A stranger: still queued as pending, and the approvers still hear about it.
     const res = await post('stranger@gmail.com');
-    expect(await res.json()).toEqual({ ok: true, state: 'new' });
+    const body = await res.json();
+    expect(body).toEqual({ ok: true, state: 'new' });
+    expectIosContract('public.signup', body);
     expect(inserts()[0].row!.status).toBe('pending');
     expect(mailed).toBe(1);
   });

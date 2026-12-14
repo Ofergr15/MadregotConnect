@@ -5,6 +5,7 @@ import { groupDisplayName } from '@/lib/utils';
 import { paceLevelFromOffset } from '@/lib/groups/pace-level';
 import { authError, requireSession } from '@/lib/auth-session';
 import { hiddenTestAccountsFor, testAccountIds } from '@/lib/athletes/test-accounts';
+import { forYouthWorld, youthAthleteIds } from '@/lib/youth/world';
 
 const DEMO_COACH_ID = COACH_ID;
 
@@ -102,11 +103,11 @@ export async function GET(request: Request) {
     // Keyed by coach: the id is caller-supplied, so one coach's roster must not
     // be served from another's entry. (In practice it is always the default.)
     const hit = memo.get(coachId);
-    if (hit && hit.expires > Date.now()) {
-      return NextResponse.json(forCaller(hit.body, auth.user, hit.testIds));
-    }
-
     const supabase = createServerClient();
+    if (hit && hit.expires > Date.now()) {
+      const youth = auth.user.isStaff ? { ids: new Set<string>(), failed: false } : await youthAthleteIds(supabase);
+      return NextResponse.json(forYouthWorld(forCaller(hit.body, auth.user, hit.testIds), auth.user, youth));
+    }
 
     // `garmin_auth` / `strava_auth` are deliberately NOT selected here even
     // though the response needs their nullness. They are ~4 KB and ~0.25 KB of
@@ -228,7 +229,8 @@ export async function GET(request: Request) {
     const testIds = await testRead;
     memo.set(coachId, { body, testIds, expires: Date.now() + MEMO_TTL_MS });
 
-    return NextResponse.json(forCaller(body, auth.user, testIds));
+    const youth = auth.user.isStaff ? { ids: new Set<string>(), failed: false } : await youthAthleteIds(supabase);
+    return NextResponse.json(forYouthWorld(forCaller(body, auth.user, testIds), auth.user, youth));
   } catch (error) {
     console.error('Failed to fetch groups:', error);
     return NextResponse.json(
