@@ -15,10 +15,21 @@ const h = vi.hoisted(() => ({
   posts: [] as Array<Record<string, unknown>>,
 }));
 
+vi.mock('@/lib/athletes/test-caller-scope', () => ({
+  // Not what these tests are about: no test-account caller here (App Review gate, test-caller-scope).
+  callerVisibility: async () => ({ scope: null, hidden: new Set<string>(), sees: () => true }),
+  isTestCaller: async () => false,
+}));
 vi.mock('@/lib/auth/self-or-staff', async (orig) => ({
   ...(await orig<typeof import('@/lib/auth/self-or-staff')>()),
   resolveVerifiedCaller: async () =>
     h.caller ? { denied: null, caller: h.caller } : { denied: new Response('no', { status: 401 }), caller: null },
+}));
+
+// notif_read_sync (F3) off: its flag read is not what these tests are about, and this db has no feature tables.
+vi.mock('@/lib/notifications/read-sync', async (orig) => ({
+  ...(await orig<typeof import('@/lib/notifications/read-sync')>()),
+  readStateIfOn: async () => null,
 }));
 
 vi.mock('@/lib/supabase/server', () => ({

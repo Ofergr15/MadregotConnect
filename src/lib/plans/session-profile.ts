@@ -64,5 +64,6 @@ export function packPace(steps: WorkoutStep[], index: number): PaceRange | null 
   return best?.pace ?? null;
 }
 
-export const clockPace = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, '0')}`;
+// Whole seconds first, then split — rounding only the remainder printed 299.6 s as "4:60".
+export const clockPace = (sec: number) => { const r = Math.round(sec); return `${Math.floor(r / 60)}:${String(r % 60).padStart(2, '0')}`; };
 export const paceRangeText = (p: PaceRange) => (p.min === p.max ? clockPace(p.min) : `${clockPace(p.min)}–${clockPace(p.max)}`);

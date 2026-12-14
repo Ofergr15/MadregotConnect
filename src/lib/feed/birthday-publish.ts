@@ -1,5 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { COACH_ID } from '@/lib/constants';
+import { testAccountIds } from '@/lib/athletes/test-accounts';
+import { clubHiddenIds } from '@/lib/youth/world';
 import { nextBirthday } from '@/lib/events/upcoming';
 import { BIRTHDAY_DAYS_KEY, readBirthdayDays, untilAfter } from '@/lib/feed/celebration-days';
 import { birthdayBody, birthdayPostAllowed } from '@/lib/feed/birthday';
@@ -20,8 +22,11 @@ export async function publishBirthdayPosts(supabase: SupabaseClient, today: stri
     const birthdayDays = readBirthdayDays((daysRow as { value?: string } | null)?.value);
     const { data } = await supabase.from('athletes').select('id, name, birth_date')
       .eq('coach_id', COACH_ID).eq('status', 'active').not('birth_date', 'is', null);
+    // A test account (migration 201 — the App Review account) never gets a club-wide birthday post.
+    // Test accounts + U21 youth (migration 414): no club birthday post for either.
+    const testIds = await clubHiddenIds(supabase, testAccountIds(supabase));
     const born = ((data || []) as Array<{ id: string; name: string | null; birth_date: string }>)
-      .filter((a) => a.name && nextBirthday(a.birth_date, today) === today && (!opts.athleteId || a.id === opts.athleteId));
+      .filter((a) => a.name && !testIds.has(a.id) && nextBirthday(a.birth_date, today) === today && (!opts.athleteId || a.id === opts.athleteId));
     if (born.length === 0) return 0;
     const gated = await storyGateMany('birthday', born.map((a) => a.id), { db: supabase as never, forPush: false });
     const prefs = new Map<string, unknown>();

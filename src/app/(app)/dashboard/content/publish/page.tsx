@@ -215,7 +215,7 @@ export default function PublishPage() {
       // "מפרסם באישור" (lib/access/drafts): kept for an admin, not posted yet.
       sent = true;
       if (done.draft) {
-        setMsg({ ok: true, text: 'נשלח לאישור. כשמנהל יאשר — זה יוצא, ותקבל/י התראה.' });
+        setMsg({ ok: true, text: 'נשלח לאישור. כשמנהל יאשר — זה יוצא, ותגיע אליך התראה.' });
         setTimeout(() => router.push('/dashboard/content'), 1600);
         return;
       }

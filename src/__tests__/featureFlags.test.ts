@@ -43,13 +43,19 @@ const runner = { athleteId: 'r9', role: 'runner', roles: ['runner'], isSuperUser
 const ath = (isAcademy: boolean, coachedByCaller: boolean) => ({ scopeType: 'athlete' as const, scopeId: 'a1', athlete: { isAcademy, coachedByCaller } });
 
 describe('mayToggle — who may toggle what', () => {
-  it('admin and super user: every scope', () => {
+  it('admin and super user: every scope below the club', () => {
     for (const c of [admin, sup]) {
       for (const t of [ath(false, false), { scopeType: 'squad' as const, scopeId: 'g1' }, { scopeType: 'role' as const, scopeId: 'runner' },
-        { scopeType: 'academy' as const, scopeId: 'academy' }, { scopeType: 'club' as const, scopeId: '*' }]) {
+        { scopeType: 'academy' as const, scopeId: 'academy' }]) {
         expect(mayToggle(c, t)).toBe(true);
       }
     }
+  });
+  it('owner 12.12: the club row and his own row are the super user\'s alone', () => {
+    expect(mayToggle(sup, { scopeType: 'club', scopeId: '*' })).toBe(true);
+    expect(mayToggle(admin, { scopeType: 'club', scopeId: '*' })).toBe(false);
+    expect(mayToggle(sup, { scopeType: 'athlete', scopeId: sup.athleteId!, athlete: { isAcademy: false, coachedByCaller: false } })).toBe(true);
+    expect(mayToggle(admin, { scopeType: 'athlete', scopeId: admin.athleteId!, athlete: { isAcademy: false, coachedByCaller: false } })).toBe(false);
   });
   it('academy manager: any academy trainee and the whole academy; not club runners, squads, roles, club', () => {
     expect(mayToggle(manager, ath(true, false))).toBe(true);
@@ -93,7 +99,8 @@ describe('mayToggle — who may toggle what', () => {
     expect(mayToggle(manager, { scopeType: 'academy', scopeId: 'other' })).toBe(false);
   });
   it('allowed scopes per role', () => {
-    expect(allowedScopeTypes(admin)).toHaveLength(5);
+    expect(allowedScopeTypes(admin)).toEqual(['athlete', 'squad', 'academy', 'role']);
+    expect(allowedScopeTypes(sup)).toHaveLength(5);
     expect(allowedScopeTypes(manager)).toEqual(['athlete', 'academy']);
     expect(allowedScopeTypes(clubCoach)).toEqual(['athlete']);
   });

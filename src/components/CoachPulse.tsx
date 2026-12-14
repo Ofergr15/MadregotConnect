@@ -46,7 +46,7 @@ export function CoachPulse() {
   const reasonLabel = (a: Attn) => {
     if (a.painTimes >= 2) return `כאב ×${a.painTimes}${a.painDetail ? ` · ${a.painDetail}` : ''}`;
     if (a.reasons.includes('pain')) return `כאב${a.painDetail ? ` · ${a.painDetail}` : ''}`;
-    if (a.reasons.includes('wants')) return 'ביקש/ה משוב';
+    if (a.reasons.includes('wants')) return 'בקשת משוב';
     return 'אימון קשה מאוד';
   };
 

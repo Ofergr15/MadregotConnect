@@ -40,6 +40,23 @@ export const APPROVAL_EXEMPT_PREFIXES = [
   // …and its other half, for an iPhone Safari tab that cannot get a push at all:
   // "tell me by email" (lib/onboarding/notify-email, analysis 2026-10-10).
   '/api/onboarding/notify-email',
+  // Owner rule 2026-12-02: a pending member may connect and sync THEIR OWN watch
+  // account (the sync routes are self-or-staff, so "everybody" stays staff-only),
+  // and may ask for their account to be deleted. Sign-out is under /api/auth/.
+  '/api/garmin/authenticate',
+  '/api/garmin/sso-callback',
+  '/api/garmin/ticket-auth',
+  '/api/garmin/sync-activities',
+  '/api/strava/',
+  // Owner rule 2026-12-03: the native app's half of the same two things. Without
+  // these the iPhone never stores its APNs token for a pending member, so the
+  // "you're in" push can never reach them, and they cannot connect their own watch.
+  // Exact routes only: /api/device/activities and /pending-workouts stay gated.
+  '/api/device/register',
+  '/api/device/token',
+  '/api/device/revoke',
+  '/api/me/data-sources/garmin/',
+  '/api/account/delete-request',
 ] as const;
 
 /**
@@ -75,8 +92,8 @@ export function requiresApproval(pathname: string): boolean {
 export function blockedFromApp(user: {
   membership: string;
   athleteStatus: string | null;
-}): 'pending-approval' | 'account-inactive' | null {
-  if (user.membership === 'pending') return 'pending-approval';
+}): 'pending_approval' | 'account-inactive' | null {
+  if (user.membership === 'pending') return 'pending_approval';
   if (user.athleteStatus === 'inactive') return 'account-inactive';
   return null;
 }

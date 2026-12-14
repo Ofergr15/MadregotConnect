@@ -10,6 +10,7 @@ import { storyGate } from '@/lib/stories/gate';
 import { addDays } from '@/lib/notifications/approval';
 import { isTheme, withMemberChoice, type Theme, type WorkoutPick } from '@/lib/week-story/layout';
 import { isCalendarDate } from '@/lib/calendar-date';
+import { readJsonObject } from '@/lib/api/parse-body';
 
 export const dynamic = 'force-dynamic';
 
@@ -87,7 +88,7 @@ export async function PATCH(request: Request) {
   const { denied, caller } = await resolveVerifiedCaller(request);
   if (denied) return denied;
   if (!caller.athleteId) return NextResponse.json({ error: 'no athlete' }, { status: 400 });
-  const body = (await request.json().catch(() => ({}))) as { hidePack?: unknown; workout?: unknown; weekEnd?: unknown; theme?: unknown; name?: unknown };
+  const body = (await readJsonObject(request)) as { hidePack?: unknown; workout?: unknown; weekEnd?: unknown; theme?: unknown; name?: unknown };
   const change: { hidePack?: boolean; workout?: WorkoutPick; weekEnd?: string; theme?: Theme; name?: string } = {};
   if ('hidePack' in body) {
     if (typeof body.hidePack !== 'boolean') return NextResponse.json({ error: 'hidePack must be true or false' }, { status: 400 });
@@ -111,11 +112,11 @@ export async function PATCH(request: Request) {
   if (!Object.keys(change).length) return NextResponse.json({ error: 'nothing to change' }, { status: 400 });
   const db = createServerClient();
   const { data, error } = await db.from('athletes').select('notification_prefs').eq('id', caller.athleteId).maybeSingle();
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: 'Internal error' }, { status: 500 });
   const prefs = ((data?.notification_prefs as Record<string, unknown> | null) || {});
   const weekStory = withMemberChoice(prefs.weekStory, change);
   if (change.hidePack !== undefined) weekStory.hidePack = change.hidePack;
   const { error: upErr } = await db.from('athletes').update({ notification_prefs: { ...prefs, weekStory } }).eq('id', caller.athleteId);
-  if (upErr) return NextResponse.json({ error: upErr.message }, { status: 500 });
+  if (upErr) return NextResponse.json({ error: 'Internal error' }, { status: 500 });
   return NextResponse.json({ ok: true, ...change });
 }

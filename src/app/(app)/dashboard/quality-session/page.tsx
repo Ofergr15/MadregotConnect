@@ -173,7 +173,7 @@ export default function QualitySessionPage() {
         <h1 className="ttl">אימון האיכות</h1>
         {previewHidesShare(viewAs) && access === 'yes' ? (
           <div className="card empty">
-            את/ה כרגע בתצוגה של משתמש אחר, ושם הדף הזה לא פתוח.
+            כרגע מוצגת תצוגה של משתמש אחר, ושם הדף הזה לא פתוח.
             <button className="try" onClick={exitViewAs}>לחזור לתצוגה שלי ולפתוח</button>
           </div>
         ) : access === 'no' ? (
@@ -331,7 +331,7 @@ export default function QualitySessionPage() {
                   <button className="btn all" onClick={() => setPackShare(packChoices)}>שיתוף כל הדבוקות · מראה אחד</button>
                 )}
                 <button className="btn" disabled={!picked} onClick={() => { setDetail(true); top(); }}>
-                  {picked ? <>לאימון של <bdi dir="ltr">{first(picked.runner.run.name)}</bdi> ›</> : `בחר רץ ב${packName(pack)}`}
+                  {picked ? <>לאימון של <bdi dir="ltr">{first(picked.runner.run.name)}</bdi> ›</> : `בחירת רץ ב${packName(pack)}`}
                 </button>
               </div>
             </>
