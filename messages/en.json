@@ -1229,7 +1229,19 @@
     "status_pending_payment": "Awaiting Payment",
     "status_paid": "Paid",
     "status_fulfilled": "Fulfilled",
-    "status_cancelled": "Cancelled"
+    "status_cancelled": "Cancelled",
+    "emailPreview": {
+      "open": "Email preview",
+      "title": "Order status email",
+      "dryRun": "Preview only. This email is not sent, and status emails aren't sent yet at all.",
+      "statusLabel": "The email sent when the status is",
+      "loading": "Loading…",
+      "loadFail": "Couldn't build the preview. Try again.",
+      "noAddress": "This member has no email address, so the email would not arrive.",
+      "subject": "Subject",
+      "frameTitle": "The status email as it would be sent",
+      "none": "No email is sent for this status."
+    }
   },
   "staffPackMove": {
     "title": "Move a runner to a pack",
@@ -7272,7 +7284,11 @@
     "errLiveTrack": "{name}'s LiveTrack",
     "runners": "Runners",
     "noRunners": "No runners are sharing in this race.",
-    "stale": "Not updating · {ago}"
+    "stale": "Not updating · {ago}",
+    "pullNow": "Pull now",
+    "pulling": "Pulling…",
+    "pullDone": "Pulled: {polled} sources, {changed} updates",
+    "pullFailed": "Pull failed ({code})"
   },
   "raceOfficial": {
     "staffTitle": "Official result · Valencia Marathon",
@@ -7394,5 +7410,58 @@
     "new": "New",
     "lastSeen": "Last seen {when}",
     "empty": "No errors in the last week."
+  },
+  "academyReportPreview": {
+    "back": "Back",
+    "title": "Preview: weekly report",
+    "dryRun": "Preview only. Nothing is sent from here; the report itself goes out automatically on the send day.",
+    "weekNav": "Choose a week",
+    "prevWeek": "Previous week",
+    "nextWeek": "Next week",
+    "week": "{from} to {to}",
+    "loading": "Loading…",
+    "forbidden": "This preview is for academy staff.",
+    "loadFail": "Couldn't load the report. Try again.",
+    "sendDay": "Send day",
+    "to": "Sent to",
+    "toDefault": "The club address (no recipients set in academy settings)",
+    "trainees": "Trainees in the report",
+    "subject": "Subject",
+    "frameTitle": "The weekly report as it will be sent",
+    "skipNoTrainees": "No academy trainees, so no report is sent this week.",
+    "skipNoPlanned": "No workouts were planned this week, so no report is sent.",
+    "days": [
+      "Sunday",
+      "Monday",
+      "Tuesday",
+      "Wednesday",
+      "Thursday",
+      "Friday",
+      "Saturday"
+    ]
+  },
+  "personalWorkout": {
+    "closed": "This screen isn't open yet.",
+    "title": "Personal workout to the watch",
+    "intro": "Only for the chosen runner. Saved as their own week and sent to their Garmin. No pace alerts — the pace is in the note.",
+    "runner": "Runner",
+    "choose": "Choose…",
+    "date": "Date",
+    "name": "Workout name",
+    "namePlaceholder": "Valencia 2:45",
+    "steps": "Steps",
+    "total": "{km} km + open",
+    "km": "km",
+    "open": "Open (lap)",
+    "remove": "Remove",
+    "notePlaceholder": "3:55-3:59 start · with the pack",
+    "addStep": "+ Step",
+    "saving": "Saving and sending…",
+    "save": "Save and send to watch",
+    "onGarmin": "On Garmin ✓ — sync the watch (Garmin Connect next to it)",
+    "notConfirmed": "Saved, but Garmin did not confirm ({detail})",
+    "error": "Error: {error}",
+    "toolsRow": "Personal workout to the watch",
+    "toolsRowSub": "Race / one runner's workout, straight to Garmin"
   }
 }
