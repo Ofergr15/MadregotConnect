@@ -18,6 +18,7 @@ function checked<T = any>(res: CheckedRead<T>, what: string, opts: { missingOk?:
 }
 import { enablementRows } from '@/lib/features/server';
 import { resolveFeature } from '@/lib/features/flags';
+import { resolveGroup } from '@/lib/utils';
 import { subscriptionsForAthletes } from '@/lib/push';
 import { legacyPush } from '@/lib/notifications/legacy-transport';
 import { sendNotification } from '@/lib/notifications/send';
@@ -33,6 +34,8 @@ import {
   LIVETRACK_POLL_SEC, LiveTrackError, parseLiveTrackUrl, progressToSplits, readLiveTrack, sessionLooksEnded, trackProgress,
 } from './livetrack';
 import { phoneEtaSec, positionSharingOn, raceWindowOpen } from './phone';
+import { shareExpired } from './share-expiry';
+import { estimatedMetres, measuredEtaSec, readRacePositions } from './gap-fill';
 
 export type SplitSource = 'manual' | 'feed' | 'livetrack' | 'replay';
 /** Who wins the same point: staff's official chip time, then the organizer's feed, then the watch. */
@@ -273,11 +276,13 @@ export async function postFinisherCard(db: Db, eventId: string, athleteId: strin
 }
 
 /** One poller tick for every active race. Called every minute on race day. */
-export async function raceLiveTick(opts: { nowMs?: number; db?: Db; fetcher?: typeof fetch; force?: boolean } = {}): Promise<{ races: number; polled: number; changed: number; pushed: number; errors: string[] }> {
+export async function raceLiveTick(opts: { nowMs?: number; db?: Db; fetcher?: typeof fetch; force?: boolean; eventId?: string } = {}): Promise<{ races: number; polled: number; changed: number; pushed: number; errors: string[] }> {
   const db = opts.db ?? createServerClient();
   const nowMs = opts.nowMs ?? Date.now();
   const out = { races: 0, polled: 0, changed: 0, pushed: 0, errors: [] as string[] };
-  const { data, error } = await db.from('race_live_config').select('*').eq('active', true);
+  // `eventId`: one race only (the staff "pull now", POST /api/admin/race-live/pull). Absent = every active race.
+  const active = db.from('race_live_config').select('*').eq('active', true);
+  const { data, error } = await (opts.eventId ? active.eq('event_id', opts.eventId) : active);
   if (error) { if (!isMissingTable(error)) out.errors.push(error.message); return out; }
   for (const cfg of (data || []) as RaceConfig[]) {
     out.races++;
@@ -392,7 +397,11 @@ export interface BoardRunner {
   avatarUrl: string | null;
   bib: string | null;
   goalSec: number | null;
+  /** The EVENT pace group (event_pace_groups.label) — not the club squad. */
   paceGroup: string | null;
+  /** The runner's club squad 1/2/3 (athletes.group_id → groups.name through resolveGroup); null = no / unknown squad.
+   *  Native group-colour ring (valencia_v4). */
+  clubGroup: number | null;
   state: 'not_started' | 'running' | 'finished';
   splits: Split[];
   lastPoint: string | null;
@@ -404,9 +413,20 @@ export interface BoardRunner {
   /** When the latest split was stored (race_splits.recorded_at) — the viewer's per-row "updated X ago". */
   lastSplitAt: string | null;
   /** Only for a viewer who opted in to the map, and never for an opted-out runner. */
-  position: { lat: number; lon: number; distanceM: number; elapsedSec?: number | null; etaSec?: number | null; at: string } | null;
+  /**
+   * `estimatedM`: metres of distanceM that are an offline-gap ESTIMATE (task 215/259), null when all
+   * measured. `etaSec` is from the measured pace only — the estimated segment never moves it.
+   */
+  position: { lat: number; lon: number; distanceM: number; elapsedSec?: number | null; etaSec?: number | null; estimatedM?: number | null; at: string } | null;
   /** Only on the viewer's own row: is their LiveTrack link set and readable. Never the URL. */
   liveTrack: { set: boolean; state: string | null } | null;
+}
+
+/** Club squad name → 1/2/3 (resolveGroup index 0..2); anything else → null. */
+function clubGroupOf(name: string | null | undefined): number | null {
+  if (!name) return null;
+  const i = resolveGroup(name).index;
+  return i >= 0 ? i + 1 : null;
 }
 
 /**
@@ -451,7 +471,7 @@ export async function liveBoard(db: Db, eventId: string, viewerId: string | null
   ]);
   const visible = entries.filter((e) => !e.optOut || e.athleteId === viewerId);
   const ids = visible.map((e) => e.athleteId);
-  const people = ids.length ? checked(await db.from('athletes').select('id, name, avatar_url').in('id', ids), 'athletes') : [] as any[];
+  const people = ids.length ? checked(await db.from('athletes').select('id, name, avatar_url, group_id, groups!group_id(name)').in('id', ids), 'athletes') : [] as any[];
   const goals = await entriesWithSharing(db, eventId, 'athlete_id, goal_sec, livetrack_url, livetrack_state', undefined, { strict: true });
   const srcRows = checked(await db.from('race_splits').select('athlete_id, point, source, recorded_at').eq('event_id', eventId), 'race_splits sources');
   const mapOn = viewerId ? !!(checked(await db.from('race_map_viewers').select('athlete_id').eq('event_id', eventId).eq('athlete_id', viewerId), 'race_map_viewers', { missingOk: true }) || []).length : false;
@@ -461,8 +481,15 @@ export async function liveBoard(db: Db, eventId: string, viewerId: string | null
   // U21 youth (migration 414): no live position of a youth on the map, and no map for a youth viewer.
   const youth = await youthAthleteIds(db as never);
   const noMapForViewer = youth.failed || (!!viewerId && youth.ids.has(viewerId));
-  const posRowsRaw = mapOn && windowOpen && !noMapForViewer ? checked(await db.from('race_positions').select('athlete_id, lat, lon, distance_m, elapsed_sec, at').eq('event_id', eventId), 'race_positions') : [] as any[];
+  const posRowsRaw = mapOn && windowOpen && !noMapForViewer ? await readRacePositions(db, eventId) : [];
   const posRows = (posRowsRaw || []).filter((r: { athlete_id: unknown }) => !youth.ids.has(String(r.athlete_id)));
+  // Task 178: a finished runner's share ends 2 h after the finish (share-expiry.ts). An unreadable
+  // recorded_at (older schema) just means no finish-based expiry, never a failed board.
+  type FinishRow = { athlete_id: string | number; recorded_at: string | null };
+  const finRows: FinishRow[] = posRows.length
+    ? ((await db.from('race_splits').select('athlete_id, recorded_at').eq('event_id', eventId).eq('point', 'finish')).data ?? []) as FinishRow[]
+    : [];
+  const finishAt = new Map(finRows.map((r) => [String(r.athlete_id), r.recorded_at ?? null]));
   const ltOf = new Map((goals || []).map((g: any) => [String(g.athlete_id), g]));
   const groupOf = new Map((groups || []).map((g: any) => [String(g.athlete_id), g.event_pace_groups?.label ?? null]));
   const goalOf = new Map((goals || []).map((g: any) => [String(g.athlete_id), g.goal_sec ?? null]));
@@ -477,6 +504,7 @@ export async function liveBoard(db: Db, eventId: string, viewerId: string | null
       bib: e.bib,
       goalSec: goalOf.get(e.athleteId) ?? null,
       paceGroup: groupOf.get(e.athleteId) ?? null,
+      clubGroup: clubGroupOf(p?.groups?.name),
       state: !last ? 'not_started' : last.point === 'finish' ? 'finished' : 'running',
       splits: s,
       lastPoint: last?.point ?? null,
@@ -488,8 +516,9 @@ export async function liveBoard(db: Db, eventId: string, viewerId: string | null
       position: (() => {
         if (e.optOut || ltOf.get(e.athleteId)?.sharing_stopped_at) return null;
         const pr = (posRows || []).find((r: any) => String(r.athlete_id) === e.athleteId);
+        if (pr && shareExpired({ nowMs, position: pr, sharingStoppedAt: ltOf.get(e.athleteId)?.sharing_stopped_at ?? null, finishRecordedAt: finishAt.get(e.athleteId) ?? null })) return null;
         // b24: elapsed + a finish estimate from the device's own pace (phone or watch) for the fans' map.
-        return pr ? { lat: pr.lat, lon: pr.lon, distanceM: pr.distance_m, elapsedSec: pr.elapsed_sec ?? null, etaSec: phoneEtaSec(pr.distance_m, pr.elapsed_sec ?? 0), at: pr.at } : null;
+        return pr ? { lat: pr.lat, lon: pr.lon, distanceM: pr.distance_m, elapsedSec: pr.elapsed_sec ?? null, etaSec: measuredEtaSec(pr), estimatedM: estimatedMetres(pr), at: pr.at } : null;
       })(),
       liveTrack: e.athleteId === viewerId ? { set: !!ltOf.get(e.athleteId)?.livetrack_url, state: ltOf.get(e.athleteId)?.livetrack_state ?? null } : null,
     } as BoardRunner;
