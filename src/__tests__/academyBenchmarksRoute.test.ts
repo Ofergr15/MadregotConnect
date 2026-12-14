@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextResponse } from 'next/server';
 
 /**
- * GET /api/academy/benchmarks — the approved board is public; the pending queue and
+ * GET /api/academy/benchmarks — the approved board is members-only; the pending queue and
  * `status=all` name results nobody has vetted, so they are staff's — plus the athlete
  * asking for their OWN (ProfileBest), checked against the session.
  */
@@ -61,12 +61,16 @@ beforeEach(() => {
   ];
 });
 
-describe('the approved board stays public', () => {
-  it('needs no session', async () => {
+describe('the approved board is members-only (2026-12-02)', () => {
+  it('401 without a session', async () => {
     anonymous();
+    expect((await get('')).status).toBe(401);
+  });
+
+  it('any member reads it, unchanged', async () => {
+    as({ athleteId: 'a1' });
     const body = await (await get('')).json();
     expect(body.results.map((r: Row) => r.id)).toEqual(['r2']);
-    expect(resolveVerifiedCaller).not.toHaveBeenCalled();
   });
 });
 

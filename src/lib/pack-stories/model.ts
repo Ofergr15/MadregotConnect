@@ -85,7 +85,8 @@ export function initialState(): StoryState {
 
 // ── formatting ──────────────────────────────────────────────────────────
 export const fmtPace = (s: number | null | undefined) =>
-  s ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}` : '–';
+  // Whole seconds first, then split — rounding only the remainder printed 299.6 s as "4:60".
+  s ? `${Math.floor(Math.round(s) / 60)}:${String(Math.round(s) % 60).padStart(2, '0')}` : '–';
 export const fmtKm = (m: number) => (m / 1000).toFixed(2);
 export function fmtDur(sec: number): string {
   const s = Math.round(sec), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);

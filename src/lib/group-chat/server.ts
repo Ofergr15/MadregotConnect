@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { StreamChat } from 'stream-chat';
-import { isCompleteRoster, packThreadMembers } from '@/lib/packs/thread-server';
+import { packThreadMembers, type Roster } from '@/lib/packs/thread-server';
 import { packChannelId } from '@/lib/packs/server';
 import { CHANNEL_TYPE, getStreamServerClient, upsertStreamUsersFromAthletes } from '@/lib/stream/server';
 
@@ -10,7 +10,7 @@ import { CHANNEL_TYPE, getStreamServerClient, upsertStreamUsersFromAthletes } fr
  */
 export const groupChannelId = packChannelId;
 
-/** Who sits in the room. Null = no such group. Members, leaders, active club coaches and the manager seat. */
+/** Who sits in the room (`{ ids, complete }`). Null = no such group. Members, leaders, active club coaches and the manager seat. */
 export const groupChatMembers = packThreadMembers;
 
 /** Who is in the Stream channel but no longer belongs (changed group, left the pack, removed coach). */
@@ -36,16 +36,17 @@ async function currentMemberIds(channel: ReturnType<StreamChat['channel']>): Pro
 }
 
 /**
- * Find-or-create the channel and make its membership exactly `members`: adds whoever belongs and
+ * Find-or-create the channel and make its membership exactly `roster.ids`: adds whoever belongs and
  * removes whoever no longer does (the client reads the channel straight from Stream, so a member
  * left in it keeps reading history and live messages). Same diff as `syncAcademyThreadCoaches`.
  * Idempotent; membership errors are logged, not thrown — the next open or move retries.
- * Removal runs only for a roster `packThreadMembers` built from reads that all succeeded: one
- * failed read must never eject the staff (Q29-2). Adds always run.
+ * Removal runs only when `roster.complete` (every read behind it succeeded, or found no such
+ * table/column): one failed read must never eject the staff (Q29-2). Adds always run.
  */
 export async function ensureGroupChannel(
-  stream: StreamChat, db: SupabaseClient, groupId: string, members: string[], createdBy: string | null,
+  stream: StreamChat, db: SupabaseClient, groupId: string, roster: Roster, createdBy: string | null,
 ) {
+  const members = roster.ids;
   await upsertStreamUsersFromAthletes(stream, db, members);
   const id = groupChannelId(groupId);
   const channel = stream.channel(CHANNEL_TYPE, id, { members, created_by_id: createdBy || members[0] } as Record<string, unknown>);
@@ -54,7 +55,7 @@ export async function ensureGroupChannel(
     try { await channel.addMembers(members); } catch (err) { console.warn('group chat: addMembers failed', err); }
   }
   let removed: string[] = [];
-  if (!isCompleteRoster(members)) {
+  if (!roster.complete) {
     console.warn('group chat: roster incomplete, skipping stale-member removal', id);
     return { channel, id, cid: `${CHANNEL_TYPE}:${id}`, removed };
   }

@@ -101,9 +101,9 @@ async function resendRolePush(athleteId: string): Promise<string | null> {
       headers: await apiHeaders(true),
       body: JSON.stringify({ athleteId, action: 'notify' }),
     });
-    return res.ok ? null : 'השליחה נכשלה. נסה שוב.';
+    return res.ok ? null : 'השליחה נכשלה. נסו שוב.';
   } catch {
-    return 'השליחה נכשלה. נסה שוב.';
+    return 'השליחה נכשלה. נסו שוב.';
   }
 }
 
@@ -387,7 +387,7 @@ function EditRolesSheet({
               ? 'המתג "אינסטגרם" יעבוד אחרי מיגרציה 129.'
             : res.status === 403
               ? 'רק חשבון המועדון יכול לתת או להסיר אדמין.'
-              : 'השמירה נכשלה. נסה שוב.',
+              : 'השמירה נכשלה. נסו שוב.',
         );
         return;
       }
@@ -395,7 +395,7 @@ function EditRolesSheet({
       await onSaved(!!body.notified || !!body.academyNotified || !!body.storyNotified,
         { count: Number(body.traineesReleased) || 0, orphaned: Number(body.traineesOrphaned) || 0 });
     } catch {
-      setFailed('השמירה נכשלה. נסה שוב.');
+      setFailed('השמירה נכשלה. נסו שוב.');
     } finally {
       setSaving(false);
     }

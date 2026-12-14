@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { israelToday } from '@/lib/utils';
+import { isCalendarDate } from '@/lib/academy/test-input';
 import { daysBetweenIso } from '@/lib/birthday-year/stats';
 import { PHOTO_SLOTS, readConfig, sendingOn, storyBirthday, writeConfig, type BirthdayConfig } from '@/lib/birthday-year/server';
 import { readStorySettings } from '@/lib/stories/gate';
@@ -56,7 +57,7 @@ export async function PUT(request: Request) {
   if ('sending' in body) return NextResponse.json({ error: 'moved to /dashboard/stories' }, { status: 410 });
   if ((await birthdayState()) === 'off') return NextResponse.json({ error: 'birthday stories are off' }, { status: 409 });
   const athleteId = typeof body.athleteId === 'string' ? body.athleteId : '';
-  const birthday = typeof body.birthday === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.birthday) ? body.birthday : '';
+  const birthday = typeof body.birthday === 'string' && isCalendarDate(body.birthday) ? body.birthday : '';
   if (!athleteId || !birthday) return NextResponse.json({ error: 'athleteId and birthday are required' }, { status: 400 });
   const photos: BirthdayConfig['photos'] = {};
   for (const slot of PHOTO_SLOTS) {
