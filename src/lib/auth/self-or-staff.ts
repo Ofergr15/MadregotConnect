@@ -65,6 +65,12 @@ export interface VerifiedCaller {
    */
   isCoreRunner: boolean;
   /**
+   * The caller's own group (`athletes.group_id`), straight off the session like
+   * `role` — so a route that needs "my pack" does not read the athlete row again.
+   * Optional so hand-built callers in tests stay valid; null/absent = no group.
+   */
+  groupId?: string | null;
+  /**
    * Set while an admin views the app as this caller (lib/auth/view-as.ts). A GET
    * that writes as a side effect — a read mark, a cache fill, a token refresh —
    * checks it and skips the write.
@@ -148,6 +154,7 @@ export async function resolveVerifiedCaller(
       role: auth.user.role,
       roles: auth.user.roles ?? [auth.user.role],
       isCoreRunner: auth.user.isCoreRunner,
+      groupId: auth.user.groupId ?? null,
       ...(auth.user.viewingAsBy ? { viewingAsBy: auth.user.viewingAsBy } : {}),
     },
   };

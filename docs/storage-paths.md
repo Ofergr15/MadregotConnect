@@ -25,6 +25,7 @@ served without any SELECT policy; private buckets use `createSignedUrl()` (servi
 | `api/quality-session/photos`, `lib/quality-session/album-fetch.ts` | feed-media | upload, getPublicUrl | service role |
 | `api/admin/badges/icon` | badge-icons | upload, getPublicUrl | service role |
 | `api/admin/notifications/image` | notification-images | upload, getPublicUrl | service role |
+| `lib/account/self-delete.ts` | avatars, feed-media | list, remove (the caller's own objects, on self-delete) | service role (passed in) |
 | `api/admin/perks/image` | perk-images | upload, getPublicUrl | service role |
 | `api/admin/store/products/image` | store-products | upload, getPublicUrl | service role |
 | `api/events/images` | event-images | upload, getPublicUrl | service role |
