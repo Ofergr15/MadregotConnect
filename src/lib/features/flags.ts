@@ -655,6 +655,11 @@ export const FEATURES = {
    *  POST …/:id/approve. Staff only; a deterministic draft (no LLM) in its own table (migration 409) that runners
    *  never read; approve copies it into weekly_plans as a draft week. Off = 404. lib/coach/week-suggestion.ts. */
   ai_week_suggest: { label: 'הצעה לשבוע הבא לדבוקה (מאמן)', defaultEnabled: false },
+  /** Owner item 15 (14.12): AI (claude-haiku-4-5) drafts next week per pack from the pack's last 4 weeks + the coach's
+   *  workout library — GET/POST /api/coach/week-suggestion/ai, PATCH …/ai/items/:id, POST …/ai/approve. Staff only;
+   *  each workout is a draft item (migration 419) the coach approves, edits or rejects; only approved items reach
+   *  weekly_plans (a draft week). Runners never read them. Off = 404. lib/coach/ai-week-suggestion.ts. */
+  ai_week_suggest_llm: { label: 'הצעת AI לשבוע הבא לדבוקה (מאמן, באישור)', defaultEnabled: false },
   /** Native (second computer, build 41): records card shows a partial list while the rest loads. */
   native_club_records_partial: { label: 'שיאים: מציג חלק בזמן טעינה', defaultEnabled: false },
   /** Native (build 41): week rings read from the athlete's own feed. */

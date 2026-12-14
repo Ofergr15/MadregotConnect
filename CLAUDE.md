@@ -797,6 +797,17 @@ table (`weekSuggestionIsolation.test.ts`). The approve writes `weekly_plans` thr
 sends it. **No youth data enters a pack's basis** (Y1): `loadBasis` drops youth members and youth
 `activity_plan_matches` rows, and throws on a failed youth read (no draft stored). Contract `docs/native-contracts/coach-week-suggestion.md`.
 
+Recorded exposure change, **2026-12-14** (owner item 15, flag `ai_week_suggest_llm`, default off; migration 419
+unapplied): **AI week suggestions.** `POST /api/coach/week-suggestion/ai { group }` sends the pack's last 4 sent club weeks
+(`loadBasis` — youth excluded, fails closed) with completion %, plus up to 30 workout-library rows whose source is a **club**
+week, to `claude-haiku-4-5` (structured output, re-validated by zod; a bad reply is 502 `ai_invalid_output` and stores
+nothing). Sent: day, name, steps, this pack's pace — **no athlete id/name, description or step notes, HR or health data**.
+Each workout is a draft row in `week_suggestion_items` (service role only), read and written only by
+`lib/coach/ai-week-suggestion-server.ts` behind `aiSuggestGate` (`requireStaffCaller`); runners never read one
+(`aiWeekSuggestionIsolation.test.ts`). The coach approves, edits or rejects each item; `POST …/ai/approve { itemIds }` adds
+exactly those to the pack's week through `saveWeekPlanRow` as a **draft** week — no push, feed, notification or watch sync.
+Contract `docs/native-contracts/coach-ai-week-suggestion.md`; pinned by `src/__tests__/aiWeekSuggestion.test.ts`.
+
 Recorded exposure change, **2026-12-13** (F1, owner decision 13.12, flag `pace_band_setting` club scope, default off;
 migration 416 unapplied): the **pace band** (how far from the target pace still counts as on target) becomes a
 setting — trainee > pack > club > default **±2** s/km (`lib/pace-band/resolve.ts`), stored in `pace_band_settings`

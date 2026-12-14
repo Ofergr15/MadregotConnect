@@ -81,3 +81,9 @@ Already on main and needed by the board: `320_race_live_start_at.sql` (gun time,
 | # | File | From PR | Adds | Notes |
 |---|------|---------|------|-------|
 | 416 | `supabase/migrations/416_pace_band_settings.sql` | pace band setting | `pace_band_settings` (scope club / pack / trainee, `scope_key`, `sec_per_km` 0..30) | **Run after merge; not applied.** Before it: with the flag on every runner resolves to the default ±2, `GET /api/pace-band` answers `available: false`, the PUTs 503 `unavailable`; with the flag off nothing reads it. Service role only (RLS on, no policies). Verify: `SELECT to_regclass('public.pace_band_settings');` |
+
+## Owner item 15 — AI week suggestions (flag `ai_week_suggest_llm`, default off)
+
+| # | File | From PR | Adds | Notes |
+|---|------|---------|------|-------|
+| 419 | `supabase/migrations/419_week_suggestion_items.sql` | MIGRATION 419 | `week_suggestion_items` (one AI-suggested workout per row; draft / approved / rejected / superseded) | **Run after merge; not applied.** Before it every `/api/coach/week-suggestion/ai*` route answers 503 `unavailable` and no model call is made. Service role only (RLS on, no policies). Verify: `SELECT to_regclass('public.week_suggestion_items');` |
