@@ -732,6 +732,13 @@ export const FEATURES = {
    *  per-runner push on the runner's own week range (GET /api/week-summary, /api/week-summary/settings,
    *  /api/admin/week-summary-default, cron/tick). Off = 404 on those routes and no push. */
   native_week_summary: { label: 'השבוע: סיכום שבועי, עריכה ושיתוף (אפליקציה)', defaultEnabled: false },
+  /** T-17 (owner 14.12, N-6): the WCAG 2.1 contrast check on the staff colour pickers — today the pack-share card's
+   *  background and line colours (quality session › "להחיל על N הדבוקות", components/share/PackShareFlow). Ratio
+   *  against the text the colour carries and the colour it sits on, AA pass / fail (4.5:1 text, 3:1 large text + UI);
+   *  a fail holds the save. Web only, client-only switch. Off = no check, the pickers as before. */
+  staff_color_contrast: { label: 'צוות: בדיקת ניגודיות (WCAG) בבחירת צבע', defaultEnabled: false },
+  /** T-17: with `staff_color_contrast` on, a failing colour is only warned about — saving is not held. Off = block. */
+  staff_color_contrast_warn_only: { label: 'צוות: בדיקת ניגודיות — אזהרה בלבד, בלי חסימה', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;
