@@ -1,3 +1,4 @@
+import { youthHidesTarget } from '@/lib/youth/world';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { parseJsonBody } from '@/lib/api/parse-body';
@@ -51,6 +52,11 @@ export async function POST(request: Request) {
     if (denied) return denied;
 
     const supabase = createServerClient();
+    // Y6: no follow across the U21 closed world — in the follower's world, a youth (for an adult) or
+    // another athlete (for a youth) is not there. Staff rows always pass. Fails closed.
+    if (await youthHidesTarget(supabase, { athleteId: followerId, isStaff: false }, followeeId)) {
+      return NextResponse.json({ error: 'Not found' }, { status: 404 });
+    }
     // ignoreDuplicates + select(): a genuinely new follow returns the inserted
     // row; an already-following repeat call returns nothing — that distinction
     // is exactly "should this notify" (never re-notify for the same pair).
