@@ -1,0 +1,31 @@
+import type { ClubRecordsSnapshot } from './club-records-store';
+
+/**
+ * The runner's record for `bucketKey` that one run is held against, read off the club
+ * records snapshot (club-records-store: the stored table, not a recompute). It is the record
+ * NOT counting this run — the same answer as recomputing their bests over every other run:
+ *
+ *  - their table entry, when it was set on another run (or is a stated time);
+ *  - when this run IS the record, the break before it in their record history.
+ *
+ * Null when the snapshot has no entry for them (no qualifying run, or an athlete the shared
+ * table leaves out: test accounts, U21). Pure; exported for tests.
+ */
+export function priorRecordFromSnapshot(
+  snapshot: Pick<ClubRecordsSnapshot, 'buckets' | 'breaks'> | null,
+  athleteId: string | null,
+  bucketKey: string,
+  activityId: string,
+): { seconds: number; date: string | null } | null {
+  if (!snapshot || !athleteId) return null;
+  const entry = snapshot.buckets.find((b) => b.key === bucketKey)?.entries.find((e) => e.athleteId === athleteId);
+  if (!entry) return null;
+  if (entry.activityId !== activityId) {
+    return entry.seconds ? { seconds: entry.seconds, date: entry.date ? String(entry.date).slice(0, 10) : null } : null;
+  }
+  // This run is the record: the one it broke. Breaks are oldest first, each faster than the last.
+  const history = snapshot.breaks?.[bucketKey]?.[athleteId] ?? [];
+  const at = history.findIndex((b) => b.activityId === activityId);
+  const prev = at > 0 ? history[at - 1] : null;
+  return prev?.seconds ? { seconds: prev.seconds, date: prev.date ? String(prev.date).slice(0, 10) : null } : null;
+}

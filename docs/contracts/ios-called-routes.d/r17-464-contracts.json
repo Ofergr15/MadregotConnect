@@ -1,0 +1,12 @@
+{
+  "$comment": "Contracts #464 added on main without a called-route entry. Same shape as ../ios-called-routes.json; read by src/__tests__/iosCalledRoutes.test.ts.",
+  "called": [
+    {"method":"GET","path":"/api/admin/finance","contract":"admin.finance","source":"contract added on main by #464 without a called-route entry"},
+    {"method":"GET","path":"/api/admin/overview","contract":"admin.overview","source":"contract added on main by #464 without a called-route entry"},
+    {"method":"GET","path":"/api/activities/analysis","contract":"activities.analysis.linked","source":"contract added on main by #464 without a called-route entry"},
+    {"method":"GET","path":"/api/activities/details","contract":"activities.details.rep-target","source":"contract added on main by #464 without a called-route entry"},
+    {"method":"GET","path":"/api/onboarding","contract":"onboarding","source":"contract added on main by #464 without a called-route entry"},
+    {"method":"GET","path":"/api/groups/leaderboard","contract":"groups.leaderboard","source":"contract added on main by #464 without a called-route entry"},
+    {"method":"POST","path":"/api/onboarding","contract":"onboarding.mark","source":"contract added on main by #464 without a called-route entry"}
+  ]
+}
