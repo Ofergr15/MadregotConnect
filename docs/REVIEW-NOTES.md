@@ -1,4 +1,4 @@
-# App Review notes (round 17)
+# App Review notes (round 17, updated n0112 01.12)
 
 Covers how an Apple reviewer signs in, what each demo account sees, how to reach each feature
 (race-live background location included), the flags the demo accounts need, and what the owner
@@ -8,6 +8,55 @@ file is not in this public repo. Keep the two in sync.
 
 Seed: `scripts/seed-review-demo.mts` (`npm run seed:review-demo`). Logic and guard:
 `src/lib/dev-seed/review-demo.ts`. Tests: `src/__tests__/seedReviewDemo.test.ts`.
+
+## 0. Reviewer quick sheet (n0112, paste-ready English for App Store Connect → Review Notes)
+
+> **Sign in:** on the sign-in screen choose *Sign in with email*, enter the demo address below and
+> tap send, then type the 6-digit code given here. No email arrives; that is expected. Two demo
+> accounts: a runner and a coach (staff view). Do not use Sign in with Apple: an Apple ID that is
+> not linked to a club member is refused by design (this is a private running club).
+>
+> **Demo accounts:** `review-runner@<domain>` / `review-coach@<domain>`, code `<6 digits>` (§2-3).
+>
+> **Permissions, each asked only when the feature is opened:**
+> - *Location, While Using:* the "run together" list shows group runs near you, and race-day
+>   live sharing (below) starts from it.
+> - *Location, Always (background):* **only** for race-day live sharing. The runner opens the
+>   race tab → live card → turns on "share my location", accepts the in-app consent screen, and
+>   iOS then asks. While sharing, the phone sends one point a minute to club members on the race
+>   board, with a visible Stop button. It stops by itself at the finish distance, after 7 hours,
+>   when the race board marks the runner finished, or on Stop (which deletes the stored position
+>   at once). No location is collected at any other time.
+> - *Photos:* choosing a profile picture or an image for a post/bug report goes through the system
+>   photo picker; "save to Photos" on club albums asks for add-only access.
+> - *Camera:* only when the member chooses "take a photo" for their profile picture.
+> - *Notifications:* asked after an in-app screen that lists the three default alerts (tomorrow's
+>   workout, a coach reply, a cancellation or change). Never at launch.
+>
+> **Account deletion (5.1.1(v)):** Profile tab → Settings (the sliders button at the top) → Account (חשבון) → **מחיקת החשבון**
+> ("Delete account") → a screen listing what is deleted and what stays (anonymised) → type the
+> confirmation → the account is deleted at once and the app signs out. Staff accounts are
+> deleted through the club admin.
+>
+> **Race tab timing:** the race tab belongs to the Valencia marathon (6 Dec 2026) and is hidden
+> after 8 Dec 2026. Please review the race-day sharing before then (see §4).
+
+What makes each line above true, and what the owner has to switch on:
+
+| claim | where | owner action |
+|---|---|---|
+| deletion is immediate | `POST /api/account/delete` (`lib/account/self-delete.ts`), native Settings → מחיקת החשבון | **turn on `native_account_delete`** (club scope, or at least both demo accounts). Off = the app shows the older "request to admin" flow, which Apple may reject (initiated in app but completed by a person) |
+| update screen | `GET /api/config` → `minAppVersion` (`NATIVE_MIN_APP_VERSION`) + `updateUrl` (`NATIVE_UPDATE_URL`, https apps.apple.com / testflight.apple.com only) | optional; leave `NATIVE_MIN_APP_VERSION` unset during review so the reviewer's build is never blocked |
+| purpose strings | native `ios/Madregot/InfoPlist.xcstrings` (he + en) | none |
+| crash reporting | MetricKit, flag `native_metrickit` (off); proposal in native `ios/docs/crash-reporting-proposal.md` | if turned on, the privacy label gains "Diagnostics — Crash Data / Performance Data, linked" |
+
+### Guideline 2.5.4 / 8 Dec risk in one line
+
+Background location is declared for one feature that exists only inside the Valencia race window.
+After **8 Dec 2026** the path is gone, so a review (or re-review of an update) after that date sees
+`UIBackgroundModes: location` with nothing behind it. Either review before 8 Dec with `--race-window`
+open, or ship the next build without the background mode until there is a date-independent race
+entry (§4).
 
 ## 1. Which backend does the review build use? (owner decides first)
 
@@ -86,6 +135,10 @@ doesn't even create a client.
 2. Enter `review-runner@<domain>` (or `review-coach@<domain>` for the staff view) and tap send.
 3. Enter the 6-digit code from the Review Notes. No email arrives, and that is expected.
 4. You're in. To switch accounts: Profile → sign out, then repeat with the other address.
+5. Account deletion: Profile → Settings → חשבון → מחיקת החשבון (see §0). **Don't let the reviewer delete the
+   only seeded runner right before a re-review** — after a deletion, re-run the seed with `--apply`
+   (it upserts the demo rows by their fixed ids, so name, address and `status: 'active'` come back;
+   the next sign-in recreates the auth user).
 
 Limits the reviewer may run into: at most **3 code requests per 15 minutes** per address (429
 "too many"), 5 wrong tries burn a code, and a code expires after 10 minutes. Each new "send"
@@ -182,6 +235,8 @@ aren't per-athlete:
       Review Notes in native-private `docs/app-store-privacy.md` (sign-in steps, the race-live path,
       why background location is requested).
 - [ ] Watch the 8 Dec date (§4).
+- [ ] Turn on `native_account_delete` for the review (§0). Without it the app only files a deletion request.
+- [ ] Leave `NATIVE_MIN_APP_VERSION` unset (or at/below the review build) while the review is open; set `NATIVE_UPDATE_URL` to the TestFlight or App Store link once it exists.
 - [ ] After approval: `--reset --apply`, then remove the two addresses from `DEV_FIXED_LOGIN_EMAILS`.
       The Supabase auth users that sign-in created for the two addresses are not removed by the
       reset. Delete them in Authentication → Users if wanted.
