@@ -24,6 +24,8 @@ Roi 12.12 item 12, **option a**. Native `r-ai-suggest` (`PlanBuilder/WeekSuggest
 
 **How the draft is built:** the pack's last 4 **sent** club weeks (`weekly_plans`, `athlete_id IS NULL`, status `pushed`/`partial`; drafts and trainee weeks never count). Each week's completion = matched sessions for this pack (`activity_plan_matches.group_number = N`) ÷ (sessions × the pack's active members). The template = the most recent week at ≥ 70 %, else the best-completed one. Its workouts are copied with the per-copy fields stripped (`workoutKey`, `originalKey`, clipboard artifacts, auto-fix notes); the save re-derives keys and matcher hints. `basis.completionPct` = the average over the weeks used.
 
+**No youth data (Y1):** a youth (`athletes.is_youth`) is neither a pack member nor a completion in the basis — their rows are dropped from the member count and from `activity_plan_matches`. A failed youth read fails closed: the GET answers `500` and stores no draft.
+
 Workouts are the server's dictionaries (ParsedWorkout); the app edits only `name`/`workoutName`, `description`, `distanceMinKm`/`distanceMaxKm` and sends the rest back untouched.
 
 ## PUT /api/coach/week-suggestion/{id}

@@ -1,4 +1,7 @@
 import { NextResponse } from 'next/server';
+import { callerVisibility } from '@/lib/athletes/test-caller-scope';
+import { hiddenFromCaller } from '@/lib/athletes/test-accounts';
+import { sameWorldRecipients } from '@/lib/youth/world';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller, type VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isFeatureEnabled } from '@/lib/features/server';
@@ -75,6 +78,11 @@ async function gate(request: Request, db: Db): Promise<ShareGate> {
   }>();
   if (!row || row.status !== 'active' || row.coach_id !== COACH_ID) return { denied: shareError('not_member') };
   return { denied: null, me: { id: row.id, name: row.name, group_id: row.group_id, isStaff: caller.isStaff }, caller, db };
+}
+
+/** The caller as the visibility gate reads it. */
+function viewerOf(g: Extract<ShareGate, { denied: null }>) {
+  return { athleteId: g.me.id, isStaff: g.caller.isStaff || g.caller.isSuperUser };
 }
 
 async function people(db: Db, ids: string[]): Promise<Map<string, { name: string | null; avatar_url: string | null }>> {
@@ -162,6 +170,8 @@ export async function createShare(request: Request, g: Extract<ShareGate, { deni
       if (!to || to.status !== 'active' || to.coach_id !== COACH_ID) return shareError('invalid_target');
       const [iBlocked, theyBlocked] = await Promise.all([blockedAuthorIds(db, me.id), recipientsWhoBlocked(db, me.id, [target.id])]);
       if (iBlocked.has(target.id) || theyBlocked.has(target.id)) return shareError('invalid_target');
+      // Y6: no share across the U21 closed world (adult ↔ youth, youth ↔ youth); staff pass.
+      if (await hiddenFromCaller(db, viewerOf(g), target.id)) return shareError('invalid_target');
     } else {
       if (target.id !== me.group_id && !me.isStaff) return shareError('invalid_target');
       const { data: grp } = await db.from('groups').select('id').eq('id', target.id).maybeSingle();
@@ -206,6 +216,8 @@ export async function createShare(request: Request, g: Extract<ShareGate, { deni
           const blockedMe = await recipientsWhoBlocked(db, me.id, ids);
           recipients = ids.filter((id) => !blockedMe.has(id));
         }
+        // Y6: never across the U21 closed world (a youth's pack share reaches staff only). Fails closed.
+        recipients = await sameWorldRecipients(db, me.id, recipients);
         const r = await sendNotification('workout_share', recipients, {
           copy: (locale) => shareCopy(locale, me.name, message),
           url: shareUrl(row.id),
@@ -251,6 +263,9 @@ export async function listShares(request: Request, g: Extract<ShareGate, { denie
     if (box === 'incoming') {
       const blocked = await blockedAuthorIds(db, me.id);
       rows = rows.filter((r) => !blocked.has(r.from_athlete));
+      // Y6: a share from someone the caller may not see (a U21 youth for an adult) is not there.
+      const vis = await callerVisibility(db, viewerOf(g));
+      rows = rows.filter((r) => vis.sees(r.from_athlete));
     }
     const ids = rows.map((r) => r.id);
     const answers = ids.length
@@ -297,6 +312,7 @@ export async function respondToShare(request: Request, g: Extract<ShareGate, { d
     if (!row || !isRecipient) return shareError('not_found');
     const blocked = await blockedAuthorIds(db, me.id);
     if (blocked.has(row.from_athlete)) return shareError('not_found');
+    if (await hiddenFromCaller(db, viewerOf(g), row.from_athlete)) return shareError('not_found');
 
     const now = Date.now();
     const { data: recent } = await db.from('workout_share_responses').select('updated_at')
