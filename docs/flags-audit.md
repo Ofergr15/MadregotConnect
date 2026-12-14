@@ -85,7 +85,7 @@ Order is cheapest-and-safest first. Each step is its own small PR; none needs a 
 
 Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests excluded), plus a read-only `git grep` of `native-ios @ 07b242fb (2026-11-22)`.
 
-**295 enablement keys**: 45 server-gated, 5 read only by web UI, 5 read only on the native branch, **240 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
+**297 enablement keys**: 47 server-gated, 5 read only by web UI, 5 read only on the native branch, **240 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
 
 | key | label | default | public | server gate | web UI | other mentions | iOS (native-ios) | status |
 |---|---|---|---|---|---|---|---|---|
@@ -384,6 +384,8 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `pace_band_setting` | טווח קצב כהגדרה: מתאמן > דבוקה > מועדון (ברירת מחדל ±2) | off |  | `app/api/pace-band/club/route.ts`, `app/api/pace-band/pack/[id]/route.ts`, `app/api/pace-band/route.ts` +5 | — | `app/api/academy/segments/route.ts`, `app/api/plan-execution/route.ts` +4 | — | server-gated |
 | `native_msg_open_post` | הודעות: הקשה על עדכון מועדון או פוסט נעוץ פותחת אותו (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_unhandled_hours` | שעות עד "לא טופל" (אפליקציה) | off |  | — | — | — | — | catalog-only |
+| `pro_white_papers` | מקצועי: White paper — סיכומים ופוסטרים לקריאה | off |  | `app/api/pro/white-papers/[id]/route.ts`, `app/api/pro/white-papers/route.ts`, `lib/pro/white-papers-server.ts` +1 | — | — | — | server-gated |
+| `pro_white_papers_pdf` | מקצועי: White paper — גם קובצי PDF | off |  | `lib/pro/white-papers.ts` | — | `app/api/pro/white-papers/route.ts` | — | server-gated |
 
 ### Code-constant rollout switches (`*_FOR_ALL`)
 

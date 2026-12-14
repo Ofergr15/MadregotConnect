@@ -1,0 +1,45 @@
+import { NextResponse } from 'next/server';
+import { internalErrorBody } from '@/lib/api-error';
+import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
+import { fail, whitePapersGate, writerDenied } from '@/lib/pro/white-papers-server';
+import { CONTENT_FILES_BUCKET, WHITE_PAPER_CATEGORY, isUuid, mayPublish, type WhitePaperAudience } from '@/lib/pro/white-papers';
+
+export const dynamic = 'force-dynamic';
+
+// DELETE /api/pro/white-papers/:id → 204
+//
+// Staff, or the academy manager for an academy item (the same line as the upload). Removes the row and
+// then its file (best effort: a file left behind is unreachable without a row to sign it). Only a
+// white_paper row: any other content item is the same 404 as a missing one. Flag `pro_white_papers`
+// (off → 404); before migration 421 → 503 `unavailable`. Contract docs/native-contracts/pro-white-papers.md.
+
+type Ctx = { params: Promise<{ id: string }> };
+
+export async function DELETE(request: Request, ctx: Ctx) {
+  const g = await whitePapersGate(request);
+  if (g.denied) return g.denied;
+  const no = writerDenied(g.who);
+  if (no) return no;
+  const { id } = await ctx.params;
+  if (!isUuid(id)) return fail(404, 'not_found', 'Not found');
+  try {
+    const { data: row, error } = await g.db.from('content_items').select('id, audience, file_path')
+      .eq('id', id).eq('category', WHITE_PAPER_CATEGORY).maybeSingle<{ id: string; audience: string; file_path: string | null }>();
+    if (error) {
+      if (isMissingTable(error) || isMissingColumn(error)) return fail(503, 'unavailable', 'White papers are not available yet');
+      throw error;
+    }
+    if (!row) return fail(404, 'not_found', 'Not found');
+    if (!mayPublish(g.who, row.audience as WhitePaperAudience)) return fail(403, 'forbidden', 'The academy manager removes academy items only');
+    const del = await g.db.from('content_items').delete().eq('id', id).eq('category', WHITE_PAPER_CATEGORY);
+    if (del.error) throw del.error;
+    if (row.file_path) {
+      const rm = await g.db.storage.from(CONTENT_FILES_BUCKET).remove([row.file_path]);
+      if (rm.error) console.error('[pro/white-papers/:id] file left behind:', rm.error.message);
+    }
+    return new NextResponse(null, { status: 204 });
+  } catch (err) {
+    console.error('[pro/white-papers/:id] DELETE failed:', err);
+    return NextResponse.json(internalErrorBody('Failed to delete the white paper'), { status: 500 });
+  }
+}

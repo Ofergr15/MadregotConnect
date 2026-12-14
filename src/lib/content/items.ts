@@ -18,6 +18,8 @@ export const CONTENT_ITEMS_FEATURE = 'content_items' as const;
 export const CONTENT_ITEMS_TABLE = 'content_items';
 export const CONTENT_KINDS = ['event', 'zoom', 'content'] as const;
 export const CONTENT_AUDIENCES = ['club', 'academy', 'pack'] as const;
+/** Migration 421: NULL for every item before it; 'white_paper' = a file in the "מקצועי" tab (lib/pro/white-papers.ts). */
+export const CONTENT_CATEGORIES = ['white_paper'] as const;
 export type ContentKind = (typeof CONTENT_KINDS)[number];
 export type ContentAudience = (typeof CONTENT_AUDIENCES)[number];
 
@@ -47,6 +49,8 @@ export interface ContentItem extends ContentInput {
   eventId: string | null;
   createdBy: string | null;
   createdAt: string;
+  /** Migration 421; null before it and for every item that isn't a white paper. */
+  category: string | null;
 }
 
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
@@ -124,5 +128,6 @@ export function fromRow(r: Record<string, unknown>): ContentItem {
     eventId: (r.event_id as string | null) ?? null,
     createdBy: (r.created_by as string | null) ?? null,
     createdAt: String(r.created_at ?? ''),
+    category: (r.category as string | null) ?? null,
   };
 }
