@@ -3,6 +3,7 @@ import { OUTBOUND_TIMEOUT_MS } from '@/lib/http/timeout';
 import { logRetry, withRetry } from '@/lib/http/retry';
 import { readCutoff, isMissingColumn } from '@/lib/notifications/seen';
 import { isTestAccount } from '@/lib/athletes/test-accounts';
+import { sameWorldRecipients } from '@/lib/youth/world';
 import { isPendingActor } from '@/lib/auth/pending-athletes';
 import * as webpush from 'web-push';   // 4.x is ESM with named exports only (no default)
 import { msUntilQuietEnds, quietDecision, readQuietHours, QUIET_DEFERRED_KIND } from '@/lib/notifications/quiet-hours';
@@ -12,7 +13,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID, isStaffRole } from '@/lib/constants';
 import { streamUnreadForAthlete, streamUnreadForAthletes } from './stream/unread';
 import { kudosScope, rsvpScope, signActionToken } from '@/lib/auth/action-token';
-import { CLUB_ACCOUNT_ROLE, isKindMuted, isLedgerRow, isPushCategoryMuted, type PushCategory } from '@/lib/notifications/prefs';
+import { CLUB_ACCOUNT_ROLE, isKindMuted, isLedgerRow, isPushCategoryMuted, readSavedTeammateRuns, TEAMMATE_RUNS_CATEGORY, type PushCategory } from '@/lib/notifications/prefs';
 import {
   DEFAULT_NOTIFICATION_LOCALE,
   localeFromPrefs,
@@ -929,6 +930,27 @@ export function isFreshEnoughToAnnounce(
 }
 
 /**
+ * Drops followers whose saved `teammateRuns` is `picked` without this runner. Fails open (all
+ * followers) on a read error, like filterByCategory — a missed preference must not silence the club.
+ */
+export async function followersWhoPickedOrAll(
+  supabase: ReturnType<typeof createServerClient>, followerIds: string[], runnerId: string,
+): Promise<string[]> {
+  try {
+    const { data, error } = await supabase.from('athletes').select('id, notification_prefs').in('id', followerIds);
+    if (error || !data) return followerIds;
+    const drop = new Set(
+      (data as Array<{ id: string; notification_prefs: unknown }>)
+        .filter((r) => { const t = readSavedTeammateRuns(r.notification_prefs); return t?.scope === 'picked' && !t.picked.includes(runnerId); })
+        .map((r) => r.id),
+    );
+    return followerIds.filter((id) => !drop.has(id));
+  } catch {
+    return followerIds;
+  }
+}
+
+/**
  * Notify an athlete's followers (everyone with an athlete_follows row where
  * followee_id = this athlete — see migration 060) that they just finished a
  * run. The push carries a fixed header title and puts who-did-what in the
@@ -1002,7 +1024,13 @@ export async function notifyTeammatesOfActivity(activity: {
     .from('athlete_follows')
     .select('follower_id')
     .eq('followee_id', activity.athleteId);
-  const followerIds = (followerLinks || []).map((f: { follower_id: string }) => f.follower_id);
+  const allFollowerIds = (followerLinks || []).map((f: { follower_id: string }) => f.follower_id);
+  if (allFollowerIds.length === 0) return 0;
+  // Runs of runners I picked (prefs.ts teammateRunAllowed): a follower who chose "only the runners I
+  // picked" and didn't pick this one gets neither the push nor the history row. `off` and the
+  // inherited `teammates` mute are left to the category filter below, as before (row kept, no buzz).
+  // U21 youth (migration 414, F4): a youth's run reaches only staff followers, and an adult's reaches no youth.
+  const followerIds = await sameWorldRecipients(supabase, activity.athleteId, await followersWhoPickedOrAll(supabase, allFollowerIds, activity.athleteId));
   if (followerIds.length === 0) return 0;
 
   const subs = await subscriptionsForAthletes(followerIds);
@@ -1053,7 +1081,7 @@ export async function notifyTeammatesOfActivity(activity: {
     body: copyFor(locale).pushBody,
     url,
     tag: `teammate-activity-${activity.activityKey}`,
-    category: 'teammates',
+    category: TEAMMATE_RUNS_CATEGORY,
     actions: [{ action: 'kudos', title: KUDOS_ACTION_LABEL[locale] }],
     kudosActivityId: activity.activityId,
     // Both are sent and BOTH are ignored on iOS — measured from a real lock
@@ -1118,6 +1146,9 @@ export async function persistNotifications(
     title: string;
     body: string;
     url: string;
+    /** d0112 (migration 400): what this is about, and its (kind, object, recipient) key — lib/notifications/send.ts. */
+    objectId?: string | null;
+    dedupKey?: string | null;
   }>,
   sentByAthlete?: Record<string, number>,
   /**
@@ -1131,8 +1162,7 @@ export async function persistNotifications(
   if (rows.length === 0) return;
   try {
     const supabase = createServerClient();
-    await supabase.from('scheduled_notifications').insert(
-      rows.map((r) => ({
+    const shaped = rows.map((r) => ({
         kind: r.kind,
         title_he: r.title,
         body_he: r.body,
@@ -1144,8 +1174,17 @@ export async function persistNotifications(
         status: 'sent',
         last_sent_at: new Date().toISOString(),
         sent_count: sentByAthlete ? (sentByAthlete[r.athleteId] ?? 0) : 1,
-      })),
-    );
+        // Only when a sender keyed the row — so every existing insert is byte-for-byte what it was.
+        ...(r.objectId ? { object_id: r.objectId } : {}),
+        ...(r.dedupKey ? { dedup_key: r.dedupKey } : {}),
+      }));
+    const { error } = await supabase.from('scheduled_notifications').insert(shaped);
+    // Migration 400 not applied yet: the row matters more than its key — write it without the two columns.
+    if (error && isMissingColumn(error) && shaped.some((r) => 'object_id' in r || 'dedup_key' in r)) {
+      await supabase.from('scheduled_notifications').insert(
+        shaped.map(({ object_id: _o, dedup_key: _d, ...rest }: Record<string, unknown>) => rest),
+      );
+    }
   } catch (err) { noteSwallowed('push.persistNotifications', err); /* best-effort */ }
 }
 
@@ -1168,6 +1207,9 @@ interface NotifyAthleteBase {
   tag?: string;
   category?: NotificationCategory;
   icon?: string;
+  /** d0112: what this is about + its dedup key, written on the inbox row (migration 400). Set by sendNotification. */
+  objectId?: string | null;
+  dedupKey?: string | null;
 }
 
 /**
@@ -1242,6 +1284,8 @@ export async function notifyAthlete(opts: NotifyAthleteOptions): Promise<NotifyR
     title,
     body,
     url: opts.url,
+    objectId: opts.objectId ?? null,
+    dedupKey: opts.dedupKey ?? null,
   }], byAthlete);
   return { subscriptions, delivered: byAthlete ? byAthlete[opts.athleteId] ?? 0 : null };
 }
@@ -1268,6 +1312,9 @@ export async function suppressedForTestActor(actorAthleteId: string | null | und
 export async function suppressedForActor(actorAthleteId: string | null | undefined, recipientId: string): Promise<boolean> {
   if (!actorAthleteId || actorAthleteId === recipientId) return false;
   if (await suppressedForTestActor(actorAthleteId, recipientId)) return true;
+  // U21 youth closed world (migration 414, F4): nothing passes between two athletes when either is youth
+  // unless one side is staff. Fails closed.
+  if ((await sameWorldRecipients(createServerClient(), actorAthleteId, [recipientId])).length === 0) return true;
   return pendingActorCached(actorAthleteId);
 }
 

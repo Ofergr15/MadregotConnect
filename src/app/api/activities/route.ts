@@ -24,6 +24,7 @@
  * caller sees, so none needs its own authorization.
  */
 import { NextResponse } from 'next/server';
+import { gpsWithheld, stripGps, youthAthleteIds } from '@/lib/youth/world';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireCallerForAthlete } from '@/lib/auth/self-or-staff';
 
@@ -188,7 +189,10 @@ export async function GET(request: Request) {
       if (!mErr) matched = new Set((m || []).map((r: any) => r.activity_id));
     }
 
-    const enriched = (activities || []).map((a: any) => ({
+    // U21 youth (migration 414): no GPS trace, preview or start point on a youth's run, and none
+    // for a youth caller. Data-based; with no youth nothing is stripped.
+    const youth = await youthAthleteIds(supabase);
+    const enriched = (activities || []).map((row: { athlete_id?: string | null }) => (gpsWithheld(youth, caller, row.athlete_id) ? stripGps(row) : row)).map((a: any) => ({
       ...a,
       athlete_name: a.athletes?.name || 'Unknown',
       athletes: undefined,
@@ -198,6 +202,6 @@ export async function GET(request: Request) {
     return NextResponse.json({ activities: enriched });
   } catch (error: any) {
     console.error('Fetch activities error:', error);
-    return NextResponse.json({ error: error.message || 'Failed to fetch' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to fetch' }, { status: 500 });
   }
 }
