@@ -1,4 +1,5 @@
 import { PR_BUCKETS, type DistanceBest } from './pr-buckets';
+import { handEnteredTimeProblem, plausibleTimeBounds } from './plausible-time';
 
 /**
  * Athlete-stated personal records, layered over the derived ones.
@@ -50,26 +51,16 @@ export interface MergedPr extends DistanceBest {
 }
 
 /**
- * How wrong a stated time has to be before it is refused, per bucket.
- *
- * Bounds rather than free text because the input is a person typing on a phone,
- * and the two mistakes it makes are a factor-of-60 slip (`20:06` entered as
- * `20:06:00`) and a missing digit. Both land far outside these.
- *
- * The floor is a metres-per-second cap, not a table of times: 6.5 m/s is 2:34/km,
- * comfortably faster than any world record at these distances and far faster than
- * anyone in this club, so it rejects the impossible without arguing with anybody's
- * actual result. The ceiling is 10 hours for a marathon at the same ratio, which
- * a walked marathon fits inside.
+ * How wrong a stated time has to be before it is refused, per bucket: faster than the world
+ * record or slower than a walk — the ONE rule in lib/prs/plausible-time.ts (d0112 item 4), the
+ * same one the podium, the profile records and the club table apply. The two typing mistakes on a
+ * phone (a factor-of-60 slip, `20:06` as `20:06:00`, and a missing digit) land far outside it.
+ * Throws for a distance with no record (no PR bucket has one).
  */
-const MAX_SPEED_MPS = 6.5;
-const MIN_SPEED_MPS = 1.1;
-
 export function prSecondsBounds(meters: number): { min: number; max: number } {
-  return {
-    min: Math.ceil(meters / MAX_SPEED_MPS),
-    max: Math.floor(meters / MIN_SPEED_MPS),
-  };
+  const b = plausibleTimeBounds(meters);
+  if (!b) throw new Error(`no plausibility bounds for ${meters} m`);
+  return b;
 }
 
 /** The bucket, or undefined for a key no build of the app knows. */
@@ -85,10 +76,8 @@ export function prSecondsProblem(bucketKey: string, seconds: number): 'unknown-b
   const bucket = prBucket(bucketKey);
   if (!bucket) return 'unknown-bucket';
   if (!Number.isFinite(seconds) || !Number.isInteger(seconds)) return 'too-fast';
-  const { min, max } = prSecondsBounds(bucket.meters);
-  if (seconds < min) return 'too-fast';
-  if (seconds > max) return 'too-slow';
-  return null;
+  const problem = handEnteredTimeProblem(bucket.meters, seconds);
+  return problem === 'unknown-distance' ? 'unknown-bucket' : problem;
 }
 
 /**

@@ -3,7 +3,11 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireSession, authError } from '@/lib/auth-session';
 import { EVENT_KINDS, isCourseGpxUrl, isEventKind } from '@/lib/events';
-import { resolveAudience, sendPushLocalized } from '@/lib/push';
+import { resolveAudience } from '@/lib/push';
+import { legacyPush } from '@/lib/notifications/legacy-transport';
+import { sendNotification } from '@/lib/notifications/send';
+import { unifiedSendersOn } from '@/lib/notifications/unified-flag';
+import type { NotificationLocale } from '@/lib/notifications/locale';
 import { newEventCopy } from '@/lib/notifications/copy';
 import { israelToday } from '@/lib/utils';
 import { isMissingSchema, normaliseBlocks, projectEvents } from '@/lib/events/lifecycle';
@@ -187,14 +191,20 @@ export async function POST(request: Request) {
     // see registration_deadline for the only other date involved), so one
     // push covers both "there's a new event" and "you can register now."
     if (notify !== false) try {
-      const subs = await resolveAudience('all', null);
-      if (subs.length > 0) {
-        await sendPushLocalized(subs, (locale) => ({
-          ...newEventCopy(locale, { kind, name, date }),
-          url: `/dashboard/calendar/${data.id}`,
-          tag: `event-${data.id}`,
-          category: 'events',
-        }));
+      const push = (locale: NotificationLocale) => ({
+        ...newEventCopy(locale, { kind, name, date }),
+        url: `/dashboard/calendar/${data.id}`,
+        tag: `event-${data.id}`,
+        category: 'events' as const,
+      });
+      // notif_unified_senders (d0112): the whole club, nothing sent to an empty audience — as before.
+      if (await unifiedSendersOn()) {
+        await sendNotification('event_new', { audience: 'all', id: null }, { push, skipEmptyPush: true });
+      } else {
+        const subs = await resolveAudience('all', null);
+        if (subs.length > 0) {
+          await legacyPush.localized(subs, push);
+        }
       }
     } catch {
       // best-effort — never let a push failure affect event creation

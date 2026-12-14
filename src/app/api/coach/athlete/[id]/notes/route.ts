@@ -53,7 +53,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const { data, error } = await db.from('athlete_coach_notes')
     .insert({ athlete_id: id, author_id: caller.athleteId, body }).select(NOTE_COLUMNS).single();
   if (error) {
-    if (isMissingTable(error)) return NextResponse.json({ error: 'notes table missing — migration 353 not applied', code: 'unavailable' }, { status: 503 });
+    if (isMissingTable(error)) return NextResponse.json({ error: 'notes table missing — migration 353 not applied', code: 'migration_pending' }, { status: 503 });
     return NextResponse.json({ error: 'Failed to save note', code: 'internal' }, { status: 500 });
   }
   return NextResponse.json({ note: shapeNote(data as NoteRow, new Map(), caller) }, { status: 201 });

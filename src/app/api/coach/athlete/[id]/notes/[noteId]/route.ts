@@ -22,7 +22,7 @@ async function load(request: Request, ctx: Ctx) {
   const { data, error } = await db.from('athlete_coach_notes').select(NOTE_COLUMNS)
     .eq('id', noteId).eq('athlete_id', id).is('deleted_at', null).maybeSingle();
   if (error) {
-    if (isMissingTable(error)) return { res: NextResponse.json({ error: 'notes table missing — migration 353 not applied', code: 'unavailable' }, { status: 503 }) } as const;
+    if (isMissingTable(error)) return { res: NextResponse.json({ error: 'notes table missing — migration 353 not applied', code: 'migration_pending' }, { status: 503 }) } as const;
     return { res: NextResponse.json({ error: 'Failed to load note', code: 'internal' }, { status: 500 }) } as const;
   }
   if (!data) return { res: NextResponse.json({ error: 'not found', code: 'not_found' }, { status: 404 }) } as const;

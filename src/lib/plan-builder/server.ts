@@ -1,4 +1,5 @@
 import { createServerClient } from '@/lib/supabase/server';
+import { saveWorkoutsToLibrary } from '@/lib/workouts/library';
 import { parseWorkoutPlan, EmptyParseError, ParseTimeoutError } from '@/lib/ai/parser';
 import type { ParsedWeeklyPlan } from '@/lib/ai/types';
 import { normalizeParsedWorkouts, normalizeWorkoutParts } from '@/lib/plans/normalize-plan';
@@ -308,6 +309,8 @@ async function writeLegacyPlan(db: Db, week: string, body: ParsedWeeklyPlan, sta
     ? check(await db.from('weekly_plans').update(row).eq('id', existing).select('id').single())
     : check(await db.from('weekly_plans').insert(who ? { ...row, athlete_id: who, original_input: '[built in-app]' } : row as typeof row).select('id').single());
   revalidateWeeklyPlans();
+  // T122 (flag workout_library): the week's workouts into the library. Best effort, never throws.
+  await saveWorkoutsToLibrary(db, { planId: (saved as { id?: string } | null)?.id, parsed: row.parsed_workouts });
   return (saved as any).id as string;
 }
 
@@ -483,6 +486,8 @@ export async function writeIndividualWeek(db: Db, w: IndividualWrite): Promise<{
     }).select('id').single();
   if (saved.error || !saved.data) return { planId: null, error: saved.error?.message ?? 'save failed' };
   const planId = String((saved.data as any).id);
+  // T122 (flag workout_library): the trainee's workouts into the library. Best effort, never throws.
+  await saveWorkoutsToLibrary(db, { planId, parsed: w.parsed });
   // A re-price that kept the row's status (setStatusOnUpdate:false, nothing sent) is not a
   // publish: recording one would supersede the live version and cancel a SCHEDULED trainee
   // publish back to draft (QA 23.11 #5). The row is updated; the version stream is left alone.

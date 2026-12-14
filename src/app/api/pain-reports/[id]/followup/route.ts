@@ -59,7 +59,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
   const cur = await l.db.from('pain_reports').select('followup_status').eq('id', id).maybeSingle();
   if (cur.error) {
-    if (isMissingColumn(cur.error)) return NextResponse.json({ error: 'migration 351 pending', code: 'unavailable' }, { status: 503 });
+    if (isMissingColumn(cur.error)) return NextResponse.json({ error: 'migration 351 pending', code: 'migration_pending' }, { status: 503 });
     return NextResponse.json({ error: 'Failed to save follow-up', code: 'internal' }, { status: 500 });
   }
   const from = ((cur.data as { followup_status?: string } | null)?.followup_status ?? 'open') as FollowupStatus;
@@ -69,7 +69,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const authorId = l.caller.athleteId;
   const ins = await l.db.from('pain_report_followups').insert({ report_id: id, author_id: authorId, status_from: to ? from : null, status_to: to, note });
   if (ins.error) {
-    if (isMissingTable(ins.error)) return NextResponse.json({ error: 'migration 351 pending', code: 'unavailable' }, { status: 503 });
+    if (isMissingTable(ins.error)) return NextResponse.json({ error: 'migration 351 pending', code: 'migration_pending' }, { status: 503 });
     return NextResponse.json({ error: 'Failed to save follow-up', code: 'internal' }, { status: 500 });
   }
   if (to) {
