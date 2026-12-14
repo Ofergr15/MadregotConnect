@@ -15,7 +15,7 @@ const item = (id: string, pad = 0) => ({ id, type: 'run', note: 'x'.repeat(pad) 
 /** Real-shaped items, typed so a new required field breaks this fixture too. */
 function postItem(id: string): FeedItem {
   return {
-    id, type: 'post', author: { athleteId: 'a2', name: 'Dana', avatarUrl: null, groupName: 'דבוקה 1' },
+    id, type: 'post', author: { athleteId: 'a2', name: 'Dana', avatarUrl: null, groupName: 'דבוקה 1', isStaff: false },
     body: 'שלום', media: [{ path: 'p/1.jpg', url: 'https://x/1.jpg', w: 1080, h: 1350 }], payload: null,
     occurredAt: '2026-10-16T06:00:00Z', likeCount: 1, commentCount: 1, likedByMe: false,
     likePreview: [{ athleteId: 'a3', name: 'Tal', avatarUrl: null }],

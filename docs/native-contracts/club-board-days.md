@@ -1,6 +1,7 @@
 # Club board: `groupDayKm` + `lastWeek`
 
-Additive fields on `GET /api/groups/leaderboard`, the club board. No flag. Every existing field is unchanged.
+Additive fields on `GET /api/groups/leaderboard`, the club board. No server flag: the fields are always sent. Every existing field is unchanged.
+Native draws them (stacked day bars + the Monday "new week" line) only when `native_club_day_bars` is on (default off, client-only switch).
 Gate: same as before, any verified member (`resolveVerifiedCaller`). The board is cached ~2 min and is club-wide.
 Pinned by `src/__tests__/clubBoardGroupDayKm.test.ts` and `docs/contracts/ios-routes.json` (`groups.leaderboard`).
 

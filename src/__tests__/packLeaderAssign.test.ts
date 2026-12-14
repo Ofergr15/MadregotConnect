@@ -1,0 +1,168 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createMemoryDb, uid } from './helpers/memory-db';
+import { COACH_ID } from '@/lib/constants';
+import { parseAssign } from '@/lib/packs/leader-assign';
+
+/**
+ * POST /api/packs/:id/leaders (set 13.12, r-pack-leader-empty's staff path, flag pack_leader_status):
+ * staff add / remove one leader in pack_leaders; a runner — a leader included — cannot; flag off is 404;
+ * only an active club member can lead; the answer is the pack's leaders by name.
+ */
+
+const PACK = uid(), OTHER_PACK = uid(), RUNNER = uid(), LEADER = uid(), STAFF = uid(), INVITED = uid(), OUTSIDER = uid();
+
+type Caller = { athleteId: string | null; isStaff: boolean; isSuperUser: boolean; viewingAsBy?: string };
+const caller: { current: Caller } = { current: { athleteId: STAFF, isStaff: true, isSuperUser: false } };
+vi.mock('@/lib/auth/self-or-staff', () => ({
+  requireStaffCaller: async (r: Request) => {
+    if (!r.headers.get('authorization')) return { denied: new Response('{}', { status: 401 }), caller: {} };
+    const c = { email: 'x', canApprove: false, role: 'coach', isCoreRunner: false, ...caller.current };
+    return c.isStaff || c.isSuperUser
+      ? { denied: null, caller: c }
+      : { denied: new Response(JSON.stringify({ code: 'staff_required' }), { status: 403 }), caller: c };
+  },
+}));
+let db: ReturnType<typeof createMemoryDb>;
+vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
+const flagOn = { current: true };
+vi.mock('@/lib/features/server', () => ({ isFeatureEnabled: async () => flagOn.current, enablementRows: async () => [] }));
+
+const { GET, POST } = await import('@/app/api/packs/[id]/leaders/route');
+const H = { authorization: 'Bearer t', 'content-type': 'application/json' };
+const post = async (packId: string, body: unknown, headers: Record<string, string> = H) => {
+  const r = await POST(new Request(`http://x/api/packs/${packId}/leaders`, { method: 'POST', headers, body: JSON.stringify(body) }), { params: Promise.resolve({ id: packId }) });
+  return { status: r.status, body: await r.json() };
+};
+
+const get = async (packId: string, headers: Record<string, string> = H) => {
+  const r = await GET(new Request(`http://x/api/packs/${packId}/leaders`, { headers }), { params: Promise.resolve({ id: packId }) });
+  return { status: r.status, body: await r.json() };
+};
+
+beforeEach(() => {
+  db = createMemoryDb({
+    schema: {
+      groups: ['id', 'name'],
+      athletes: ['id', 'name', 'group_id', 'status', 'coach_id'],
+      pack_leaders: ['pack_id', 'athlete_id', 'created_by', 'created_at'],
+    },
+    unique: { pack_leaders: [['pack_id', 'athlete_id']] },
+    defaults: { pack_leaders: () => ({ created_at: new Date().toISOString() }) },
+  });
+  db.tables.groups.push({ id: PACK, name: 'Group 2' }, { id: OTHER_PACK, name: 'Group 3' });
+  db.tables.athletes.push(
+    { id: RUNNER, name: 'יואב', group_id: PACK, status: 'active', coach_id: COACH_ID },
+    { id: LEADER, name: 'אלה', group_id: PACK, status: 'active', coach_id: COACH_ID },
+    { id: STAFF, name: 'דן', group_id: null, status: 'active', coach_id: COACH_ID },
+    { id: INVITED, name: 'ממתין', group_id: PACK, status: 'invited', coach_id: COACH_ID },
+    { id: OUTSIDER, name: 'מועדון אחר', group_id: PACK, status: 'active', coach_id: uid() },
+  );
+  db.tables.pack_leaders.push({ pack_id: PACK, athlete_id: LEADER, created_by: STAFF, created_at: '2026-12-01T00:00:00Z' });
+  flagOn.current = true;
+  caller.current = { athleteId: STAFF, isStaff: true, isSuperUser: false };
+});
+
+describe('parseAssign', () => {
+  it('needs a uuid athleteId and a boolean leader', () => {
+    expect(parseAssign({ athleteId: RUNNER, leader: true })).toEqual({ athleteId: RUNNER, leader: true });
+    expect(parseAssign({ athleteId: RUNNER })).toBeNull();
+    expect(parseAssign({ athleteId: 'x', leader: true })).toBeNull();
+    expect(parseAssign(null)).toBeNull();
+  });
+});
+
+describe('POST /api/packs/:id/leaders', () => {
+  it('staff add a leader: the row, created_by, and the pack leaders by name', async () => {
+    const r = await post(PACK, { athleteId: RUNNER, leader: true });
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({
+      pack: { id: PACK, name: 'Group 2', groupIndex: 2 },
+      leaders: [{ athleteId: LEADER, name: 'אלה', inPack: true }, { athleteId: RUNNER, name: 'יואב', inPack: true }],
+    });
+    expect(db.tables.pack_leaders.find((r) => r.athlete_id === RUNNER)).toMatchObject({ pack_id: PACK, created_by: STAFF });
+  });
+
+  it('adding twice is one row; a leader of another pack is allowed and marked inPack false', async () => {
+    await post(PACK, { athleteId: RUNNER, leader: true });
+    await post(PACK, { athleteId: RUNNER, leader: true });
+    expect(db.tables.pack_leaders.filter((r) => r.athlete_id === RUNNER)).toHaveLength(1);
+    const r = await post(OTHER_PACK, { athleteId: LEADER, leader: true });
+    expect(r.body.leaders).toEqual([{ athleteId: LEADER, name: 'אלה', inPack: false }]);
+  });
+
+  it('staff clear a leader: that row only', async () => {
+    await post(PACK, { athleteId: RUNNER, leader: true });
+    const r = await post(PACK, { athleteId: LEADER, leader: false });
+    expect(r.body.leaders.map((l: { athleteId: string }) => l.athleteId)).toEqual([RUNNER]);
+    expect((await post(PACK, { athleteId: LEADER, leader: false })).status).toBe(200);
+  });
+
+  it('a runner — even this pack\'s leader — cannot assign (403); no session is 401', async () => {
+    caller.current = { athleteId: LEADER, isStaff: false, isSuperUser: false };
+    expect((await post(PACK, { athleteId: RUNNER, leader: true })).status).toBe(403);
+    expect(db.tables.pack_leaders).toHaveLength(1);
+    expect((await post(PACK, { athleteId: RUNNER, leader: true }, {})).status).toBe(401);
+  });
+
+  it('only an active member of this club can lead', async () => {
+    expect((await post(PACK, { athleteId: INVITED, leader: true })).body.code).toBe('invalid_athlete');
+    expect((await post(PACK, { athleteId: OUTSIDER, leader: true })).body.code).toBe('invalid_athlete');
+    expect((await post(PACK, { athleteId: uid(), leader: true })).body.code).toBe('invalid_athlete');
+    expect(db.tables.pack_leaders).toHaveLength(1);
+  });
+
+  it('bad body 400, unknown pack 404, flag off 404 feature_off, view-as 403', async () => {
+    expect((await post(PACK, { athleteId: RUNNER })).status).toBe(400);
+    expect((await post(uid(), { athleteId: RUNNER, leader: true })).body.code).toBe('not_found');
+    flagOn.current = false;
+    expect(await post(PACK, { athleteId: RUNNER, leader: true })).toMatchObject({ status: 404, body: { code: 'feature_off' } });
+    flagOn.current = true;
+    caller.current = { athleteId: STAFF, isStaff: true, isSuperUser: false, viewingAsBy: STAFF };
+    expect((await post(PACK, { athleteId: RUNNER, leader: true })).body.code).toBe('view_as');
+  });
+
+  it('before migration 215: 503 unavailable', async () => {
+    db = createMemoryDb({ schema: { groups: ['id', 'name'], athletes: ['id', 'name', 'group_id', 'status', 'coach_id'] } });
+    db.tables.groups.push({ id: PACK, name: 'Group 2' });
+    db.tables.athletes.push({ id: RUNNER, name: 'יואב', group_id: PACK, status: 'active', coach_id: COACH_ID });
+    expect(await post(PACK, { athleteId: RUNNER, leader: true })).toMatchObject({ status: 503, body: { code: 'unavailable' } });
+  });
+});
+
+describe('GET /api/packs/:id/leaders (B9)', () => {
+  it('staff read the pack leaders: the same shape the POST answers', async () => {
+    const r = await get(PACK);
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({ pack: { id: PACK, name: 'Group 2', groupIndex: 2 }, leaders: [{ athleteId: LEADER, name: 'אלה', inPack: true }] });
+    const after = await post(PACK, { athleteId: RUNNER, leader: true });
+    expect((await get(PACK)).body).toEqual(after.body);
+  });
+
+  it('a pack with no leaders is an empty list; a leader of another pack is inPack false', async () => {
+    expect((await get(OTHER_PACK)).body).toEqual({ pack: { id: OTHER_PACK, name: 'Group 3', groupIndex: 3 }, leaders: [] });
+    await post(OTHER_PACK, { athleteId: LEADER, leader: true });
+    expect((await get(OTHER_PACK)).body.leaders).toEqual([{ athleteId: LEADER, name: 'אלה', inPack: false }]);
+  });
+
+  it('a runner, even this pack\'s leader, gets 403; no session is 401', async () => {
+    caller.current = { athleteId: LEADER, isStaff: false, isSuperUser: false };
+    expect(await get(PACK)).toMatchObject({ status: 403, body: { code: 'staff_required' } });
+    expect((await get(PACK, {})).status).toBe(401);
+  });
+
+  it('unknown or malformed pack 404 not_found; flag off 404 feature_off; view-as may read', async () => {
+    expect((await get(uid())).body.code).toBe('not_found');
+    expect((await get('nope')).body.code).toBe('not_found');
+    flagOn.current = false;
+    expect(await get(PACK)).toMatchObject({ status: 404, body: { code: 'feature_off' } });
+    flagOn.current = true;
+    caller.current = { athleteId: STAFF, isStaff: true, isSuperUser: false, viewingAsBy: STAFF };
+    expect((await get(PACK)).status).toBe(200);
+  });
+
+  it('before migration 215: 503 unavailable', async () => {
+    db = createMemoryDb({ schema: { groups: ['id', 'name'], athletes: ['id', 'name', 'group_id', 'status', 'coach_id'] } });
+    db.tables.groups.push({ id: PACK, name: 'Group 2' });
+    expect(await get(PACK)).toMatchObject({ status: 503, body: { code: 'unavailable' } });
+  });
+});

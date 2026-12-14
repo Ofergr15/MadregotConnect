@@ -35,7 +35,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     if (!pack) return NextResponse.json({ error: 'not found', code: 'not_found' }, { status: 404 });
     const today = israelToday();
     const [members, { weekStart, workouts }] = await Promise.all([
-      packMembers(db, id),
+      packMembers(db, id, { athleteId: caller.athleteId, isStaff: caller.isStaff || caller.isSuperUser }),
       packWeekWorkouts(db, today, pack.groupIndex),
     ]);
     const ids = members.map((m) => m.athleteId);
