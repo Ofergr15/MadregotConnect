@@ -31,6 +31,6 @@ export async function GET(request: Request) {
     return NextResponse.json({ packs });
   } catch (err: any) {
     console.error('GET /api/packs/mine error:', err);
-    return NextResponse.json({ error: err?.message || 'failed' }, { status: 500 });
+    return NextResponse.json({ error: 'failed' }, { status: 500 });
   }
 }

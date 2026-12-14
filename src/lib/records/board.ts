@@ -197,6 +197,8 @@ export interface RecordFacts {
 
 export interface RecordEntryLike {
   athleteId: string;
+  /** Only orders a tie (after the date); the rank itself never depends on it. */
+  name?: string;
   seconds: number;
   activityId: string | null;
   date: string | null;
@@ -210,9 +212,28 @@ export interface FilteredEntry<E> {
 }
 
 /**
+ * Table order, the same one the podium uses (lib/records/podium.ts): time, then
+ * whoever ran it first (no date goes after dated ones), then name, then id — so
+ * two requests, the table and the podium above it all list a tie the same way.
+ */
+export function recordTableOrder(
+  a: Pick<RecordEntryLike, 'athleteId' | 'name' | 'seconds' | 'date'>,
+  b: Pick<RecordEntryLike, 'athleteId' | 'name' | 'seconds' | 'date'>,
+): number {
+  return a.seconds - b.seconds
+    || (a.date ?? '9999').localeCompare(b.date ?? '9999')
+    || (a.name ?? '').localeCompare(b.name ?? '', 'he')
+    || a.athleteId.localeCompare(b.athleteId);
+}
+
+/**
  * One bucket's table for a member. Opt-out and hidden pace are absolute; sex /
  * age / races-only are the caller's filters. A runner without a birth date only
  * appears under "all ages".
+ *
+ * Ranks are competition ranks, like the podium's places: equal times share a
+ * rank and the next time down skips (1, 1, 3 — never 1, 1, 2). Ranks count the
+ * rows that survive the filters, so a filtered table starts again at 1.
  */
 export function filterRecordTable<E extends RecordEntryLike>(
   entries: E[],
@@ -223,7 +244,7 @@ export function filterRecordTable<E extends RecordEntryLike>(
   const sex = opts.sex ?? 'all';
   const age = opts.age ?? 'all';
   const out: FilteredEntry<E>[] = [];
-  for (const e of [...entries].sort((a, b) => a.seconds - b.seconds)) {
+  for (const e of [...entries].sort(recordTableOrder)) {
     const f = facts.get(e.athleteId) ?? {};
     if (!isOnTimeTable(f)) continue;
     if (sex === 'm' && f.gender !== 'male') continue;
@@ -232,9 +253,23 @@ export function filterRecordTable<E extends RecordEntryLike>(
     if (age !== 'all' && band !== age) continue;
     const official = isOfficial(e);
     if (opts.racesOnly && !official) continue;
-    out.push({ entry: e, rank: out.length + 1, official, ageBand: band });
+    const prev = out[out.length - 1];
+    const rank = prev && prev.entry.seconds === e.seconds ? prev.rank : out.length + 1;
+    out.push({ entry: e, rank, official, ageBand: band });
   }
   return out;
+}
+
+/**
+ * Competition rank of `list[index]` on a time table: 1 + rows strictly faster, so
+ * equal times share a place (1, 1, 3). For readers that rank a list themselves
+ * (the web records page, the profile's club ranks) instead of via filterRecordTable.
+ */
+export function competitionRank(list: Array<{ seconds: number }>, index: number): number {
+  const mine = list[index].seconds;
+  let faster = 0;
+  for (const e of list) if (e.seconds < mine) faster++;
+  return faster + 1;
 }
 
 /** A pace-hiding runner's place-holder row: who, never how fast. */
