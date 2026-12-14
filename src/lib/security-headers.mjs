@@ -35,6 +35,7 @@ export const CSP_DIRECTIVES = {
     'https://api.open-meteo.com',
     'https://nominatim.openstreetmap.org',
     'https://*.mux.com',
+    'https://*.ingest.de.sentry.io',
   ],
   'media-src': ["'self'", 'blob:', 'https://*.mux.com', 'https://*.googleusercontent.com', 'https://drive.google.com'],
   'frame-src': ["'self'", 'https://www.youtube.com', 'https://www.youtube-nocookie.com', 'https://drive.google.com', 'https://player.mux.com'],

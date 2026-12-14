@@ -7,6 +7,7 @@ import { mergePhonePosition, parsePhonePosition, phoneWriteAllowed } from '@/lib
 import { fillOfflineGap } from '@/lib/race-live/gap-fill';
 import { entriesWithSharing, writePosition } from '@/lib/race-live/server';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
+import { isYouthCaller } from '@/lib/youth/world';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,19 +26,21 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const { eventId } = await params;
   const { denied, caller } = await resolveVerifiedCaller(request);
   if (denied) return denied;
-  if (!caller.athleteId) return NextResponse.json({ error: 'no athlete' }, { status: 403 });
+  if (!caller.athleteId) return NextResponse.json({ error: 'no athlete', code: 'forbidden' }, { status: 403 });
+  // U21 youth (migration 414): no live location for a youth athlete. Fails closed.
+  if (await isYouthCaller(createServerClient(), caller)) return NextResponse.json({ error: 'youth', code: 'youth_no_live_location' }, { status: 403 });
   // Per-runner brake (task 176), before any DB read: a retry storm costs nothing downstream.
   const limitKey = `${eventId}:${caller.athleteId}`;
   if (!runnerPositionLimiter.allow(limitKey)) {
     return NextResponse.json({ error: 'rate-limited', code: 'rate_limited' }, { status: 429, headers: { 'retry-after': String(runnerPositionLimiter.retryAfterSec(limitKey)) } });
   }
   const db = createServerClient();
-  if (!(await isFeatureEnabled('race_live_phone', caller.athleteId, db).catch(() => false))) return NextResponse.json({ error: 'off' }, { status: 403 });
+  if (!(await isFeatureEnabled('race_live_phone', caller.athleteId, db).catch(() => false))) return NextResponse.json({ error: 'off', code: 'forbidden' }, { status: 403 });
   const nowMs = Date.now();
   const body = await request.json().catch(() => null);
   const next = parsePhonePosition(body, nowMs);
   const resume = (body as { resume?: unknown } | null)?.resume === true;
-  if (!next) return NextResponse.json({ error: 'bad-body' }, { status: 400 });
+  if (!next) return NextResponse.json({ error: 'bad-body', code: 'bad_request' }, { status: 400 });
   const [{ data: cfg }, entries, prev] = await Promise.all([
     db.from('race_live_config').select('active, poll_from, poll_to').eq('event_id', eventId).maybeSingle(),
     entriesWithSharing<{ live_opt_out: boolean; sharing_stopped_at?: string | null }>(db, eventId, 'live_opt_out', caller.athleteId),
@@ -64,7 +67,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   });
   if (error) {
     console.error('race-live position save', error);
-    return NextResponse.json({ error: 'save failed' }, { status: 500 });
+    return NextResponse.json({ error: 'save failed', code: 'internal' }, { status: 500 });
   }
   // On a resumed session the phone adds these to its own counters from now on.
   return NextResponse.json(row.baseDistanceM
@@ -76,19 +79,19 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
   const { eventId } = await params;
   const { denied, caller } = await resolveVerifiedCaller(request);
   if (denied) return denied;
-  if (!caller.athleteId) return NextResponse.json({ error: 'no athlete' }, { status: 403 });
+  if (!caller.athleteId) return NextResponse.json({ error: 'no athlete', code: 'forbidden' }, { status: 403 });
   const db = createServerClient();
   // The stop first, so a poll racing this request cannot re-create the row after the delete.
   const stop = await db.from('race_entries').update({ sharing_stopped_at: new Date().toISOString() })
     .eq('event_id', eventId).eq('athlete_id', caller.athleteId);
   if (stop.error && !isMissingColumn(stop.error, 'sharing_stopped_at')) {
     console.error('race-live stop sharing', stop.error);
-    return NextResponse.json({ error: 'delete failed' }, { status: 500 });
+    return NextResponse.json({ error: 'delete failed', code: 'internal' }, { status: 500 });
   }
   const { error } = await db.from('race_positions').delete().eq('event_id', eventId).eq('athlete_id', caller.athleteId);
   if (error) {
     console.error('race-live position delete', error);
-    return NextResponse.json({ error: 'delete failed' }, { status: 500 });
+    return NextResponse.json({ error: 'delete failed', code: 'internal' }, { status: 500 });
   }
   // durable: false = 225 not pasted yet, so the next LiveTrack poll may write the row back.
   return NextResponse.json({ ok: true, durable: !stop.error });

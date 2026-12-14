@@ -46,7 +46,7 @@ export async function POST(req: NextRequest) {
 
     if (lookupError) {
       return NextResponse.json(
-        { error: 'Could not look up the program for this week.', details: lookupError.message },
+        { error: 'Could not look up the program for this week.' },
         { status: 500 }
       );
     }
@@ -101,7 +101,7 @@ export async function POST(req: NextRequest) {
     // Same as /api/parse-workout: a structurally valid but empty read is a
     // 422 the coach can act on, not a 500.
     if (error instanceof ParseTimeoutError) {
-      return NextResponse.json({ error: error.message, code: error.code }, { status: 504 });
+      return NextResponse.json({ error: 'Internal error', code: error.code }, { status: 504 });
     }
 
     if (error instanceof EmptyParseError) {
