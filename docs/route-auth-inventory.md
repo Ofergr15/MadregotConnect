@@ -1,6 +1,6 @@
 # API route auth inventory
 
-Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-14 (558 routes). Pinned by
+Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-14 (560 routes). Pinned by
 `src/__tests__/routeAuthInventory.test.ts`: a new route must either gate on a verified
 session (or CRON_SECRET / a device token / a signed URL) or be added to the public allowlist
 there with a reason — so this file and the code cannot silently drift apart. The test reads the
@@ -126,8 +126,10 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/academy/missed-week` | POST | notifyMissedWeek, requireTraineeAccess, writeWeek | verified |
 | `/api/academy/month` | GET | requireCallerForAthlete | verified |
 | `/api/academy/my-races` | DELETE,GET,PATCH,POST | gate, resolveVerifiedCaller | verified |
-| `/api/academy/online/goals` | GET,POST | onlineGate, mayManageGoals | verified |
-| `/api/academy/online/goals/[id]` | DELETE,PATCH | onlineGate, mayManageGoals | verified |
+| `/api/academy/online/cohorts` | GET,POST | cohortGate (onlineStaffGate + academy_online_track) | verified |
+| `/api/academy/online/cohorts/[id]` | DELETE,PATCH | cohortGate (onlineStaffGate + academy_online_track) | verified |
+| `/api/academy/online/goals` | GET,POST | onlineGate, mayTouchGoals (self with academy_online_track) / mayManageGoals | verified |
+| `/api/academy/online/goals/[id]` | DELETE,PATCH | onlineGate, mayTouchGoals (self with academy_online_track) / mayManageGoals | verified |
 | `/api/academy/online/me` | GET | onlineGate | verified |
 | `/api/academy/online/season` | GET,PUT | onlineStaffGate | verified |
 | `/api/academy/online/track` | PUT | onlineStaffGate | verified |

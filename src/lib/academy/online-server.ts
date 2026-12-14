@@ -8,6 +8,11 @@ import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
 import { COACH_ID } from '@/lib/constants';
 import { israelToday } from '@/lib/utils';
 import {
+  ACADEMY_ONLINE_COHORTS_TABLE, ACADEMY_ONLINE_TRACK_FEATURE, COHORT_COLS, cohortOut, effectiveTrack, zoomBlock,
+  questionnaireMaySet, trackFromIntake,
+  type CohortRow,
+} from './online-track';
+import {
   ACADEMY_ONLINE_FEATURE, ACADEMY_ONLINE_GOALS_TABLE, ACADEMY_ONLINE_SEASON_KEY,
   goalOut, parseSeason, splitContent, trackOf,
   type ContentRow, type GoalRow, type OnlineGoal,
@@ -76,32 +81,65 @@ export async function readGoal(db: Db, id: string): Promise<GoalRow | null | 'un
   return data ?? null;
 }
 
-interface MeRow { id: string; is_academy: boolean | null; academy_track?: string | null; academy_coach_id?: string | null }
+interface MeRow {
+  id: string; is_academy: boolean | null; academy_track?: string | null; academy_coach_id?: string | null;
+  academy_track_source?: string | null; academy_online_cohort_id?: string | null; academy_intake?: unknown;
+}
 
-/** GET /api/academy/online/me — the AOHome the app draws. */
-export async function onlineHome(db: Db, athleteId: string): Promise<Response> {
-  let me: MeRow | null = null;
-  const full = await db.from('athletes').select('id, is_academy, academy_track, academy_coach_id')
-    .eq('id', athleteId).eq('coach_id', COACH_ID).maybeSingle<MeRow>();
-  if (full.error && isMissingColumn(full.error)) {
-    // Before 411 there is no track column: everyone is frontal.
-    const fb = await db.from('athletes').select('id, is_academy, academy_coach_id').eq('id', athleteId).eq('coach_id', COACH_ID).maybeSingle<MeRow>();
-    if (fb.error) throw fb.error;
-    me = fb.data ?? null;
-  } else if (full.error) {
-    throw full.error;
-  } else {
-    me = full.data ?? null;
+/** Is the item-14 track layer (`academy_online_track`) on for this athlete. */
+export async function trackLayerOn(db: Db, athleteId: string | null): Promise<boolean> {
+  return !!athleteId && (await isFeatureEnabled(ACADEMY_ONLINE_TRACK_FEATURE, athleteId, db));
+}
+
+/**
+ * The caller's athlete row, newest schema first: 420 (track source + cohort) → 411 (track) → before 411.
+ * `academy_intake` is read only for the track rule (its `focus` / `canAttend`); it never leaves the server.
+ */
+async function readMe(db: Db, athleteId: string, withTrack: boolean): Promise<MeRow | null> {
+  const attempts = [
+    ...(withTrack ? ['id, is_academy, academy_track, academy_coach_id, academy_track_source, academy_online_cohort_id, academy_intake',
+      'id, is_academy, academy_track, academy_coach_id, academy_intake'] : []),
+    'id, is_academy, academy_track, academy_coach_id',
+    'id, is_academy, academy_coach_id',
+  ];
+  for (const cols of attempts) {
+    const r = await db.from('athletes').select(cols).eq('id', athleteId).eq('coach_id', COACH_ID).maybeSingle<MeRow>();
+    if (r.error && isMissingColumn(r.error)) continue;
+    if (r.error) throw r.error;
+    return r.data ?? null;
   }
+  return null;
+}
+
+/** One cohort row, or null (none, archived is still returned and filtered by zoomBlock; before 420 = null). */
+export async function readCohort(db: Db, id: string | null | undefined): Promise<CohortRow | null> {
+  if (!id) return null;
+  const { data, error } = await db.from(ACADEMY_ONLINE_COHORTS_TABLE).select(COHORT_COLS).eq('id', id).maybeSingle<CohortRow>();
+  if (error) {
+    if (isMissingTable(error)) return null;
+    throw error;
+  }
+  return data ?? null;
+}
+
+/**
+ * GET /api/academy/online/me — the AOHome the app draws. With `academy_online_track` on for the caller
+ * (`trackOn`): the track is the effective one (stored, else the questionnaire), the season's Zoom link is
+ * blanked for a frontal trainee, and an online trainee gets `zoom` (their cohort's link + the next meetings,
+ * else the season's) and `trackSource`. Off = exactly the 411 answer.
+ */
+export async function onlineHome(db: Db, athleteId: string, trackOn = false, nowMs = Date.now()): Promise<Response> {
+  const me = await readMe(db, athleteId, trackOn);
   if (!me || !me.is_academy) return err(403, 'not_academy', 'Not an academy member');
 
   const today = israelToday();
-  const [coachIds, seasonRes, contentRes, goals] = await Promise.all([
+  const [coachIds, seasonRes, contentRes, goals, cohortRow] = await Promise.all([
     coachIdsOf(db, athleteId, me.academy_coach_id ?? null).catch(() => [] as string[]),
     db.from('app_settings').select('value').eq('key', ACADEMY_ONLINE_SEASON_KEY).maybeSingle<{ value: string | null }>(),
     db.from('content_items').select('id, kind, title, body, date, start_time, link, audience, created_at')
       .in('audience', ['academy', 'club']).order('created_at', { ascending: false }).limit(100),
     readGoals(db, athleteId),
+    trackOn ? readCohort(db, me.academy_online_cohort_id) : Promise.resolve(null),
   ]);
   let coach: { name: string } | null = null;
   if (coachIds[0]) {
@@ -111,13 +149,22 @@ export async function onlineHome(db: Db, athleteId: string): Promise<Response> {
   // content_items before 407 → no content; any other error is real.
   if (contentRes.error && !isMissingTable(contentRes.error)) throw contentRes.error;
   const { content, events } = splitContent((contentRes.data || []) as ContentRow[], today);
+  const season = parseSeason(seasonRes.data?.value ?? null, today);
+  const rest = { content, events, goals: goals ?? [] };
+  if (!trackOn) return NextResponse.json({ track: trackOf(me.academy_track), coach, season, ...rest });
+
+  const { track, source } = effectiveTrack(me);
+  if (track !== 'online') {
+    // The Zoom is the online track's: a frontal trainee never gets the link (nor when it is).
+    return NextResponse.json({
+      track, coach,
+      season: season ? { ...season, zoomLink: null, zoomNextDate: null } : null,
+      ...rest, trackSource: source, zoom: null,
+    });
+  }
   return NextResponse.json({
-    track: trackOf(me.academy_track),
-    coach,
-    season: parseSeason(seasonRes.data?.value ?? null, today),
-    content,
-    events,
-    goals: goals ?? [],
+    track, coach, season, ...rest, trackSource: source,
+    zoom: zoomBlock(cohortRow ? cohortOut(cohortRow) : null, season, nowMs),
   });
 }
 
@@ -134,4 +181,54 @@ export async function onlineStaffGate(request: Request, need: 'staff' | 'manager
   if (!c.isSuperUser && !c.isStaff && !isAcademyManager(c)) return { denied: err(403, 'staff_required', 'Staff access required') };
   if (need === 'manager' && !isAcademyManager(c)) return { denied: err(403, 'manager_required', 'Academy manager only') };
   return g;
+}
+
+/**
+ * Goals, with `academy_online_track` on (item 14): the trainee themself OR the line `mayManageGoals` draws
+ * (the trainee's coaches, the academy manager). Off: `mayManageGoals` only, as in 411. The self case still
+ * needs an academy member (403 not_academy otherwise). Another trainee is always refused.
+ */
+export async function mayTouchGoals(db: Db, caller: VerifiedCaller, athleteId: string, trackOn: boolean): Promise<{ ok: true; self: boolean } | { ok: false; res: Response }> {
+  if (trackOn && caller.athleteId && caller.athleteId === athleteId) {
+    const { data, error } = await db.from('athletes').select('id, is_academy').eq('id', athleteId).eq('coach_id', COACH_ID)
+      .maybeSingle<{ id: string; is_academy: boolean | null }>();
+    if (error) throw error;
+    if (!data?.is_academy) return { ok: false, res: err(403, 'not_academy', 'Not an academy member') };
+    return { ok: true, self: true };
+  }
+  const may = await mayManageGoals(caller, athleteId);
+  return may.ok ? { ok: true, self: false } : may;
+}
+
+/**
+ * The academy questionnaire sets the track (item 14): called by POST /api/academy/register after it saved the
+ * intake on the trainee's row. Flag `academy_online_track` for that athlete; only over no track or an earlier
+ * questionnaire's (a staff choice stands, `academy_track_source`). Best effort: never fails the form; before
+ * 420 (no source column) it does nothing, so a manager's 411 choice can't be overwritten.
+ */
+export async function applyQuestionnaireTrack(db: Db, athleteId: string | null, intake: unknown): Promise<'set' | 'kept' | 'skipped'> {
+  try {
+    if (!athleteId) return 'skipped';
+    const track = trackFromIntake(intake);
+    if (!track) return 'skipped';
+    if (!(await isFeatureEnabled(ACADEMY_ONLINE_TRACK_FEATURE, athleteId, db))) return 'skipped';
+    const { data, error } = await db.from('athletes').select('id, academy_track, academy_track_source')
+      .eq('id', athleteId).eq('coach_id', COACH_ID).maybeSingle<{ id: string; academy_track: string | null; academy_track_source: string | null }>();
+    if (error || !data) return 'skipped';
+    if (!questionnaireMaySet(data)) return 'kept';
+    if (data.academy_track === track && data.academy_track_source === 'questionnaire') return 'set';
+    let q = db.from('athletes').update({ academy_track: track, academy_track_source: 'questionnaire' })
+      .eq('id', athleteId).eq('coach_id', COACH_ID);
+    // Conditional on what was read: a staff write in between wins.
+    q = data.academy_track == null ? q.is('academy_track', null) : q.eq('academy_track_source', 'questionnaire');
+    const { error: upErr } = await q;
+    if (upErr) {
+      if (!isMissingColumn(upErr)) console.error('[academy/online] questionnaire track write failed:', upErr.message);
+      return 'skipped';
+    }
+    return 'set';
+  } catch (e) {
+    console.error('[academy/online] questionnaire track threw:', e);
+    return 'skipped';
+  }
 }

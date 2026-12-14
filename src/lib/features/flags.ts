@@ -708,6 +708,14 @@ export const FEATURES = {
   /** Native: how many hours until an ask-coach message counts as "לא טופל" on the app's staff screens (native).
    *  Client-only switch: the server never reads it; off = the app keeps its built-in threshold, as before. */
   native_unhandled_hours: { label: 'שעות עד "לא טופל" (אפליקציה)', defaultEnabled: false },
+  /** Owner item 14: the online academy TRACK on top of native_academy_online (411). The academy form's `focus`
+   *  answer (or the sign-up's canAttend=false) sets athletes.academy_track unless staff chose one
+   *  (academy_track_source, migration 420); the Zoom link reaches only online-track trainees (+ staff); online
+   *  cohorts each with a Zoom + a biweekly meeting at HH:MM Asia/Jerusalem, next meetings computed server-side
+   *  (/api/academy/online/cohorts, /me `zoom`); the trainee adds, edits and deletes their own goals. Per athlete;
+   *  off = the 411 behaviour exactly, cohort routes 404. lib/academy/online-track.ts,
+   *  docs/native-contracts/academy-online-track.md. */
+  academy_online_track: { label: 'אקדמיה אונליין: מסלול מהשאלון, זום לקבוצה, מפגש דו־שבועי ויעדים אישיים לעריכה', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;
