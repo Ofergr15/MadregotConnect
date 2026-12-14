@@ -79,14 +79,14 @@ describe('counts and lists come from one place', () => {
 describe('one tap per state', () => {
   it('offers a paid month an undo, not a second marking', () => {
     expect(screen).toContain("row.state === 'paid' ?");
-    expect(screen).toContain('בטל סימון');
+    expect(screen).toContain('ביטול סימון');
   });
 
   it('offers a link to somebody who has never had one, and a reminder to somebody who has', () => {
     // A failed standing order needs a phone call and not another link; somebody with no link yet
     // needs a link and not a reminder about one nobody sent.
     expect(screen).toContain("row.state === 'awaiting_link' ?");
-    expect(screen).toContain('סמן: נשלח קישור');
+    expect(screen).toContain('סימון: נשלח קישור');
     expect(screen).toContain('נוסח תזכורת');
   });
 });

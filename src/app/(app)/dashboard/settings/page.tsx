@@ -745,7 +745,8 @@ export default function SettingsPage() {
   const fetchMobilePermissions = async () => {
     try {
       setMobilePermissionsLoading(true);
-      const response = await fetch('/api/admin/mobile-tab-permissions');
+      // GET is requireStaff (03.12): send the bearer.
+      const response = await fetch('/api/admin/mobile-tab-permissions', { headers: await apiHeaders() });
       if (!response.ok) {
         setMobilePermissions([]);
         setSavedMobilePermissions([]);

@@ -108,7 +108,9 @@ export function describeNotificationRow(n: NotificationStatusRow): {
   const statusText = n.status === 'sent' ? `נשלח (${n.sent_count})`
     : n.status === 'cancelled' ? 'בוטל'
     : n.schedule_type === 'recurring' ? recurrenceText(n.recur_interval, n.recur_unit)
-    : n.next_run_at ? new Date(n.next_run_at).toLocaleString('he-IL') : 'מתוזמן';
+    // Israel wall time, like every other time in this module (TZ): the screen runs in the
+    // viewer's browser, and staff abroad (the Valencia trip) read a scheduled 07:00 as 06:00.
+    : n.next_run_at ? new Date(n.next_run_at).toLocaleString('he-IL', { timeZone: TZ }) : 'מתוזמן';
   const audienceText = n.audience_type === 'all' ? 'הכל' : n.audience_type === 'group' ? 'קבוצה' : n.audience_type === 'academy' ? 'אקדמיה' : 'אדם';
   const iconKind: StatusIconKind = n.status === 'sent' ? 'sent' : n.status === 'cancelled' ? 'cancelled' : n.schedule_type === 'recurring' ? 'recurring' : 'scheduled';
   // Light-system fills for the row's icon tile: sent = the accent green, still

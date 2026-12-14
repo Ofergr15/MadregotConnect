@@ -1,9 +1,12 @@
+import { youthAthleteIds } from '@/lib/youth/world';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller, mayActFor } from '@/lib/auth/self-or-staff';
 import { normalizeBib } from '@/lib/race-live/core';
 import { parseLiveTrackUrl, linkToUrl } from '@/lib/race-live/livetrack';
 import { purgeLiveTrack } from '@/lib/race-live/server';
+import { raceBoardGuard } from '@/lib/race-live/load-guard';
+import { forgetSpectatorSnapshot } from '@/lib/race-live/spectator';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,7 +25,13 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   if ('goalSec' in body) patch.goal_sec = body.goalSec === null ? null : Math.round(Number(body.goalSec)) || null;
   if ('liveOptOut' in body) patch.live_opt_out = !!body.liveOptOut;
   if ('livetrackUrl' in body) {
-    if (body.livetrackUrl === null || body.livetrackUrl === '') {
+    // Y5: a U21 youth's live location is never collected — not even the LiveTrack link. Fails closed.
+    const clearing = body.livetrackUrl === null || body.livetrackUrl === '';
+    if (!clearing) {
+      const youth = await youthAthleteIds(createServerClient());
+      if (youth.failed || youth.ids.has(athleteId)) return NextResponse.json({ error: 'no live location for youth', code: 'youth_no_live_location' }, { status: 403 });
+    }
+    if (clearing) {
       patch.livetrack_url = null; patch.livetrack_state = null;
     } else {
       const link = parseLiveTrackUrl(body.livetrackUrl);
@@ -32,8 +41,13 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     }
   }
   const { error } = await createServerClient().from('race_entries').upsert(patch, { onConflict: 'event_id,athlete_id' });
-  if (error) return NextResponse.json({ error: 'save failed', details: error.message }, { status: error.code === '23505' ? 409 : 500 });
+  if (error) return NextResponse.json({ error: 'save failed' }, { status: error.code === '23505' ? 409 : 500 });
   // Opting out deletes the link and the last position at once — nothing to keep for a hidden runner.
-  if (body.liveOptOut === true) await purgeLiveTrack(createServerClient(), eventId, athleteId);
+  if (body.liveOptOut === true) {
+    await purgeLiveTrack(createServerClient(), eventId, athleteId);
+    // …and no board this instance cached before the switch still carries their name (task 302).
+    raceBoardGuard.forgetEvent(eventId);
+    forgetSpectatorSnapshot(eventId);
+  }
   return NextResponse.json({ ok: true });
 }

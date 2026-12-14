@@ -239,7 +239,7 @@ export function TourOverlay() {
           {step.id === 'text' && (
             <button type="button" onClick={() => window.dispatchEvent(new Event(TOUR_FILL_EVENT))}
               className="min-h-[40px] rounded-xl px-3 text-[13.5px] font-black text-white" style={{ background: `linear-gradient(90deg,#7C3AED,${BLUE})` }}>
-              ✨ הקלד בשבילי דוגמה
+              ✨ להקליד בשבילי דוגמה
             </button>
           )}
           {doing

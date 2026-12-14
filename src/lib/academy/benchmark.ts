@@ -8,13 +8,18 @@
  */
 export function parseTime(input: string): number | null {
   if (input == null) return null;
-  const s = String(input).trim();
+  // A decimal comma ("5:46,96") is how a Hebrew keyboard often types it.
+  const s = String(input).trim().replace(',', '.');
   if (!s) return null;
 
   const parts = s.split(':');
-  // Every part except the last must be a whole number; the last may be decimal.
-  const nums = parts.map((p, i) => (i === parts.length - 1 ? parseFloat(p) : parseInt(p, 10)));
-  if (nums.some(n => Number.isNaN(n))) return null;
+  // Every part except the last must be a whole number; the last may be decimal. Checked
+  // whole-part, not with parseInt/parseFloat alone: those read a prefix, so "5x:30" was 330
+  // and "-0:30" was 30.
+  if (!parts.every((p, i) => (i === parts.length - 1 ? /^\d+(\.\d+)?$/ : /^\d+$/).test(p))) return null;
+  const nums = parts.map(Number);
+  // Below the leading unit, minutes and seconds are clock digits: "5:75" is a typo, not 6:15.
+  if (nums.slice(1).some(n => n >= 60)) return null;
 
   let seconds: number;
   if (parts.length === 1) {
@@ -35,8 +40,11 @@ export function parseTime(input: string): number | null {
  */
 export function formatTime(totalSeconds: number): string {
   if (totalSeconds == null || Number.isNaN(totalSeconds) || totalSeconds < 0) return '';
-  const whole = Math.floor(totalSeconds);
-  const frac = totalSeconds - whole;
+  // Round to the centisecond FIRST, so the carry reaches the seconds: 59.996 rounded only
+  // in the fraction read ".00" and printed "0:59" for a time that is 1:00.
+  const centis = Math.round(totalSeconds * 100);
+  const whole = Math.floor(centis / 100);
+  const frac = (centis % 100) / 100;
 
   const h = Math.floor(whole / 3600);
   const m = Math.floor((whole % 3600) / 60);

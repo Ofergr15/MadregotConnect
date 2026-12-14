@@ -2,12 +2,12 @@ import { NextResponse } from 'next/server';
 import { authError, requireSession } from '@/lib/auth-session';
 import { mayEditDaySession } from '@/lib/day-session/model';
 import { removeFromOneWatch, watchHolders } from '@/lib/day-session/watch';
+import { isCalendarDate } from '@/lib/calendar-date';
 
 export const dynamic = 'force-dynamic';
 // One runner per call: a Garmin login, the delete and the check back.
 export const maxDuration = 60;
 
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 // Taking a one-day session off the watches before it is deleted (lib/day-session/watch.ts).
 //
@@ -21,7 +21,7 @@ export async function GET(request: Request) {
   if (!auth.ok) return authError(auth);
   if (!mayEditDaySession(auth.user)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   const date = new URL(request.url).searchParams.get('date') || '';
-  if (!DATE.test(date)) return NextResponse.json({ error: 'date must be YYYY-MM-DD' }, { status: 400 });
+  if (!isCalendarDate(date)) return NextResponse.json({ error: 'date must be YYYY-MM-DD' }, { status: 400 });
   try {
     const holders = await watchHolders(date);
     return NextResponse.json({ holders: holders.map(({ athleteId, name, apple }) => ({ athleteId, name, apple })) });
@@ -39,7 +39,7 @@ export async function POST(request: Request) {
   const body = (await request.json().catch(() => null)) as { date?: unknown; athleteId?: unknown } | null;
   const date = typeof body?.date === 'string' ? body.date : '';
   const athleteId = typeof body?.athleteId === 'string' ? body.athleteId.slice(0, 64) : '';
-  if (!DATE.test(date) || !athleteId) return NextResponse.json({ error: 'date and athleteId are required' }, { status: 400 });
+  if (!isCalendarDate(date) || !athleteId) return NextResponse.json({ error: 'date and athleteId are required' }, { status: 400 });
   try {
     return NextResponse.json(await removeFromOneWatch(date, athleteId));
   } catch (err) {

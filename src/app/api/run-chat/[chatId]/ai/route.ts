@@ -5,7 +5,11 @@
  * Runs a toolRunner turn, then posts the reply into the Stream channel
  * as the aicoach bot user.
  */
+import { gpsWithheld, youthAthleteIds } from '@/lib/youth/world';
+import { aiWithheld } from '@/lib/youth/no-ai';
+import { youthGuardOn } from '@/lib/youth/flag-guard';
 import { NextResponse } from 'next/server';
+import { israelToday } from '@/lib/utils';
 import { z } from 'zod';
 import { completeCoachTurn, type CoachTool } from '@/lib/run-chat/ai-complete';
 import { claimAiTurn, releaseAiTurn } from '@/lib/run-chat/ai-lock';
@@ -160,6 +164,13 @@ export async function POST(
 
     if (!chat) return NextResponse.json({ error: 'Not found' }, { status: 404 });
     if (!canAccessChat(user, chat)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    // No AI for youth (owner rule, 14.12; flag `youth_no_ai`, club scope, default off): a U21 youth's run
+    // chat never goes to the model — not the runs, laps, messages or name — whoever mentions @aicoach (the
+    // youth, the coach, an admin). Before any claim, Stream read or model call. Fails closed: a failed youth
+    // read (or flag read) refuses too.
+    if (await youthGuardOn(supabase as never, 'youth_no_ai') && aiWithheld(await youthAthleteIds(supabase as never), chat.athlete_id, user.athleteId)) {
+      return NextResponse.json({ error: 'The AI coach is not available in this chat', code: 'youth_no_ai' }, { status: 403 });
+    }
 
     let messageId: string | undefined;
     try {
@@ -186,6 +197,8 @@ export async function POST(
       return NextResponse.json({ ok: true, deduped: true });
     }
     const messages = buildClaudeMessages(streamMessages, chat.athlete_id);
+    // Y5: a U21 youth's route (GPX, points) never goes to the model or into an attachment. Fails closed.
+    const noGps = gpsWithheld(await youthAthleteIds(supabase as never), { athleteId: chat.athlete_id, isStaff: false }, chat.athlete_id);
     const traceSteps: ToolTraceStep[] = [];
     const relatedRuns = new Map<string, RunSummaryPayload>();
     let traceMessageId: string | null = null;
@@ -273,8 +286,9 @@ export async function POST(
         const now = new Date();
         return JSON.stringify({
           iso: now.toISOString(),
-          date: now.toISOString().slice(0, 10),
-          day_of_week: now.toLocaleDateString('en-US', { weekday: 'long' }),
+          // Israel's calendar day, not the server's UTC one (still yesterday 00:00-03:00 Israel).
+          date: israelToday(now),
+          day_of_week: now.toLocaleDateString('en-US', { weekday: 'long', timeZone: 'Asia/Jerusalem' }),
         });
       }),
     };
@@ -348,6 +362,7 @@ export async function POST(
           .eq('id', chat.activity_id)
           .maybeSingle();
         if (!act) return 'No activity found.';
+        if (noGps) return JSON.stringify({ route: null, note: 'No route is shared for this runner.', distance: act.distance, elevation_gain: act.elevation_gain });
         if (act.strava_gpx_url) {
           // From the private bucket (lib/strava/gpx-store); there is no public link any more.
           const gpx = await readGpx(supabase as never, act.strava_gpx_url).catch(() => null);
@@ -563,9 +578,9 @@ export async function POST(
           : null,
         chat_url: `/dashboard/run-chat/${summary.id}`,
         // The gated route, never the bucket (lib/strava/gpx-store).
-        gpx_url: row?.strava_gpx_url ? gpxHref(summary.id) : null,
+        gpx_url: !noGps && row?.strava_gpx_url ? gpxHref(summary.id) : null,
         laps_image_url: lapsImageUrl,
-        route_points: downsampleRoute(row?.gps_points as RoutePoint[] | null, 20),
+        route_points: noGps ? [] : downsampleRoute(row?.gps_points as RoutePoint[] | null, 20),
       });
     }
 

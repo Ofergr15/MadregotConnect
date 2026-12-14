@@ -8,8 +8,7 @@ import { withGroupPaces } from '@/lib/plans/watch-paces';
 import { paceGroupKeyFor } from '@/lib/plans/pace-group';
 import { loadOwnWeek, providerFor, pushOwnWeek } from '@/lib/watch/own-week';
 import { missingForAthletes } from '@/lib/watch/missing';
-import { isAcademyOnly } from '@/lib/plans/scope';
-import { israelToday } from '@/lib/utils';
+import { israelToday, addDaysToDateStr } from '@/lib/utils';
 import { appleCandidates, deliverWeek, resolveWatchProvider, type WatchProvider } from '@/lib/watch';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { watchDays, type WatchDay } from '@/lib/watch/day-status';
@@ -95,9 +94,7 @@ async function readDeliveries(
   athleteId: string,
   weekStartDate: string,
 ): Promise<DeliveryRow[]> {
-  const weekEnd = new Date(weekStartDate);
-  weekEnd.setDate(weekEnd.getDate() + 6);
-  const weekEndStr = weekEnd.toISOString().split('T')[0];
+  const weekEndStr = addDaysToDateStr(weekStartDate, 6);
 
   const { data } = await supabase
     .from('workout_deliveries')
@@ -134,7 +131,7 @@ export async function GET(request: Request) {
     // The deliveries need only who and which week, so they are read alongside the
     // row and the plan; the provider needs the row, so it comes after.
     const weekStartDate = getDisplayWeekStart(new Date());
-    const [{ supabase, athlete, plan }, deliveries] = await Promise.all([
+    const [{ supabase, athlete, plan, ownOnly }, deliveries] = await Promise.all([
       loadOwnWeek(auth.user.athleteId, weekStartDate),
       readDeliveries(createServerClient(), auth.user.athleteId, weekStartDate),
     ]);
@@ -144,8 +141,8 @@ export async function GET(request: Request) {
     // answer just drops it.
     const [provider, missingAll] = await Promise.all([
       providerFor(supabase, athlete),
-      // An academy-only trainee was sent no club week, so there is nothing "missing" from it.
-      athlete && !isAcademyOnly(athlete) ? missingForAthletes([athlete], weekStartDate, israelToday(), supabase) : Promise.resolve(null),
+      // An academy-only trainee (or a youth) was sent no club week, so there is nothing "missing" from it.
+      athlete && !ownOnly ? missingForAthletes([athlete], weekStartDate, israelToday(), supabase) : Promise.resolve(null),
     ]);
     const missing = athlete && provider !== 'apple' ? missingAll?.get(athlete.id) ?? null : null;
 
@@ -187,6 +184,6 @@ export async function POST(request: Request) {
     );
   } catch (error: any) {
     console.error('my-watch push error:', error);
-    return NextResponse.json({ error: error.message || 'Failed to push to watch' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to push to watch' }, { status: 500 });
   }
 }

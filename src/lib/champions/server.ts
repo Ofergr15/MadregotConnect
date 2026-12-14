@@ -1,7 +1,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { COACH_ID } from '@/lib/constants';
-import { distanceOf, packNumber, relevantSuggestions, type ChampDistance, type ResultRow } from './table';
-import { israelToday } from '@/lib/utils';
+import { distanceOf, externalRunnerId, packNumber, relevantSuggestions, type ChampDistance, type ResultRow } from './table';
+import { activityLocalDateStr, addDaysToDateStr, israelToday } from '@/lib/utils';
+import { fetchAllRows } from '@/lib/supabase/paginate';
+import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
 
 // The DB half of אלופי המדרגות: approved official results (race_results, 163), and the
 // watch's race-day runs that could become one (race_matches) for staff to confirm.
@@ -24,19 +26,27 @@ async function people(db: Db, ids: string[]): Promise<Map<string, Person & { pac
   return out;
 }
 
+export { externalRunnerId, isExternalRunnerId } from './table';
+
 /** Every approved result, with the person. `ready:false` before 163 is pasted. */
 export async function readResults(db: Db): Promise<{ ready: boolean; rows: ResultRow[] }> {
-  const { data, error } = await db.from('race_results').select('id, athlete_id, distance, seconds, race_name, race_date')
+  const { data, error } = await db.from('race_results').select('*')
     .is('deleted_at', null).limit(5000);
   if (error) {
     if (isMissing163(error)) return { ready: false, rows: [] };
     throw error;
   }
-  const raw = (data || []) as Array<{ id: string; athlete_id: string; distance: ChampDistance; seconds: number; race_name: string | null; race_date: string }>;
-  const who = await people(db, [...new Set(raw.map((r) => r.athlete_id))]);
+  const raw = (data || []) as Array<{ id: string; athlete_id: string | null; runner_name?: string | null; runner_gender?: string | null; distance: ChampDistance; seconds: number; race_name: string | null; race_date: string }>;
+  const who = await people(db, [...new Set(raw.flatMap((r) => (r.athlete_id ? [r.athlete_id] : [])))]);
   return {
     ready: true,
     rows: raw.flatMap((r) => {
+      // A club runner who isn't in the app (408): named, no profile, one identity per name.
+      if (!r.athlete_id) {
+        const name = (r.runner_name || '').trim();
+        if (!name) return [];
+        return [{ id: r.id, athleteId: externalRunnerId(name), name, avatarUrl: null, gender: r.runner_gender ?? null, pack: null, external: true, distance: r.distance, seconds: r.seconds, raceName: r.race_name, raceDate: r.race_date }];
+      }
       const p = who.get(r.athlete_id);
       if (!p) return [];
       return [{ id: r.id, athleteId: r.athlete_id, name: p.name || '', avatarUrl: p.avatar_url, gender: p.gender, pack: p.pack, distance: r.distance, seconds: r.seconds, raceName: r.race_name, raceDate: r.race_date }];
@@ -51,7 +61,12 @@ export async function readSuggestions(db: Db, taken: Set<string>): Promise<Sugge
   const { data } = await db.from('race_matches')
     .select('activity_id, athlete_id, evidence, athlete_activities(distance, duration, start_time), events(name, location)')
     .eq('is_race', true).order('created_at', { ascending: false }).limit(300);
-  const rows = (data || []) as unknown as Array<{ activity_id: string; athlete_id: string; evidence: { eventName?: string } | null; athlete_activities: { distance: number | null; duration: number | null; start_time: string } | null; events: { name: string; location: string | null } | null }>;
+  const matched = (data || []) as unknown as MatchRow[];
+  // race_matches is filled lazily — only when someone opens that runner's race history
+  // (GET /api/athletes/races). Valencia '26: 21 club marathons on 2026-12-06, 2 matched, so
+  // 19 never reached staff and the champions card had no marathon at all. Race-day runs are
+  // therefore also read straight off the calendar for recent races.
+  const rows = mergeMatches(matched, await recentRaceDayRuns(db).catch(() => []));
   const fit = rows.flatMap((r) => {
     const a = r.athlete_activities;
     const d = distanceOf(a?.distance);
@@ -64,7 +79,9 @@ export async function readSuggestions(db: Db, taken: Set<string>): Promise<Sugge
   const all = fit.filter((x) => ok.has(x.r.athlete_id)).map(({ r, a, d }) => ({
     activityId: r.activity_id, athleteId: r.athlete_id, name: who.get(r.athlete_id)?.name || '', avatarUrl: who.get(r.athlete_id)?.avatar_url ?? null,
     distance: d, watchSeconds: Math.round(a.duration!), raceName: r.events?.name ?? r.evidence?.eventName ?? null,
-    raceDate: new Date(a.start_time).toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' }),
+    // start_time is the athlete's wall clock in UTC parts; converting it to Israel time
+    // again moved a late race onto the next day.
+    raceDate: activityLocalDateStr(a.start_time),
     gender: who.get(r.athlete_id)?.gender ?? null,
     location: r.events?.location ?? null,
   }));
@@ -73,4 +90,48 @@ export async function readSuggestions(db: Db, taken: Set<string>): Promise<Sugge
   // list, the pending count and the 20:00 push all count the same thing.
   const { rows: results } = await readResults(db);
   return relevantSuggestions(results, all, israelToday());
+}
+
+type MatchRow = { activity_id: string; athlete_id: string; evidence: { eventName?: string } | null; athlete_activities: { distance: number | null; duration: number | null; start_time: string } | null; events: { name: string; location: string | null } | null };
+
+/** How far back a race's day still yields suggestions without a race_matches row. */
+export const RACE_DAY_LOOKBACK_DAYS = 60;
+
+/**
+ * PURE: runs that fall on the local calendar day of a race event, shaped like race_matches rows.
+ * `notRace` = activities a person marked "not a race" (manual is_race=false) — never suggested.
+ */
+export function raceDayMatches(
+  events: Array<{ id: string; name: string; date: string; location: string | null }>,
+  runs: Array<{ id: string; athlete_id: string; distance: number | null; duration: number | null; start_time: string }>,
+  notRace: Set<string>,
+): MatchRow[] {
+  const byDate = new Map(events.map((e) => [e.date, e]));
+  return runs.flatMap((a) => {
+    const ev = byDate.get(activityLocalDateStr(a.start_time));
+    if (!ev || notRace.has(a.id)) return [];
+    return [{ activity_id: a.id, athlete_id: a.athlete_id, evidence: { eventName: ev.name }, athlete_activities: { distance: a.distance, duration: a.duration, start_time: a.start_time }, events: { name: ev.name, location: ev.location } }];
+  });
+}
+
+/** race_matches rows first (they carry manual tags), then calendar-derived ones for activities not already there. */
+export function mergeMatches(matched: MatchRow[], derived: MatchRow[]): MatchRow[] {
+  const seen = new Set(matched.map((m) => m.activity_id));
+  return [...matched, ...derived.filter((d) => !seen.has(d.activity_id))];
+}
+
+async function recentRaceDayRuns(db: Db): Promise<MatchRow[]> {
+  const today = israelToday();
+  const from = addDaysToDateStr(today, -RACE_DAY_LOOKBACK_DAYS);
+  const { data: evs, error } = await db.from('events').select('id, name, date, location').eq('kind', 'race').gte('date', from).lte('date', today);
+  if (error || !evs?.length) return [];
+  const events = evs as Array<{ id: string; name: string; date: string; location: string | null }>;
+  const dates = events.map((e) => e.date).sort();
+  // start_time is wall-clock-as-UTC, so a day either side covers the local date.
+  const lo = addDaysToDateStr(dates[0], -1), hi = addDaysToDateStr(dates[dates.length - 1], 2);
+  const runs = await fetchAllRows<{ id: string; athlete_id: string; distance: number | null; duration: number | null; start_time: string }>((f, t) =>
+    db.from('athlete_activities').select('id, athlete_id, distance, duration, start_time').or(RUNS_ONLY_OR)
+      .gte('start_time', lo).lt('start_time', hi).gte('distance', 4800).order('id').range(f, t));
+  const { data: off } = await db.from('race_matches').select('activity_id').eq('is_race', false);
+  return raceDayMatches(events, runs, new Set(((off || []) as { activity_id: string }[]).map((r) => r.activity_id)));
 }

@@ -8,13 +8,18 @@ beforeAll(() => { process.env.ENCRYPTION_KEY = 'test-key'; });
 
 describe('a video link', () => {
   it('is signed for one file and expires', async () => {
-    const { signedVideoUrl, verifyVideoUrl } = await import('@/lib/photos/drive-browse');
+    // The light module (no googleapis): the signing is pure (task 260).
+    const { signedVideoUrl, verifyVideoUrl } = await import('@/lib/photos/signed-urls');
     const now = Date.parse('2026-10-23T10:00:00Z');
     const url = new URL(`http://x${signedVideoUrl('1AbCdEfGhIjK', now)!}`);
     const e = Number(url.searchParams.get('e')); const sig = url.searchParams.get('sig')!;
     expect(verifyVideoUrl('1AbCdEfGhIjK', e, sig, now)).toBe(true);
     expect(verifyVideoUrl('1ZzzzzzzzzzZ', e, sig, now)).toBe(false);
     expect(verifyVideoUrl('1AbCdEfGhIjK', e, sig, (e + 1) * 1000)).toBe(false);
+  });
+  it('drive-browse still exports the signers, so the routes importing them from there keep working', () => {
+    expect(fs.readFileSync('src/lib/photos/drive-browse.ts', 'utf8'))
+      .toMatch(/export \{ signedImageUrl, verifyImageUrl, signedVideoUrl, verifyVideoUrl \} from '\.\/signed-urls';/);
   });
 });
 

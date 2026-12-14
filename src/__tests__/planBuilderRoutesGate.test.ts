@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { readdirSync, readFileSync, statSync } from 'fs';
 import { join } from 'path';
+import { awaitedCalls, exportedHandlers } from './helpers/routeGates';
 
 /** Every plan-builder route is JWT-verified staff (BUILD-BRIEF item 8). Real gates; only the session is faked. */
 let user: any;
@@ -74,9 +75,10 @@ describe('plan-builder routes', () => {
     const files = walk('src/app/api/plan-builder').filter((f) => f.endsWith('route.ts'));
     expect(files.length).toBeGreaterThanOrEqual(10);
     for (const f of files) {
+      // Counted on the syntax tree, so `await staff(req)` in a comment is not a gate.
       const src = readFileSync(f, 'utf8');
-      const handlers = (src.match(/export async function (GET|POST|PUT|DELETE)/g) || []).length;
-      expect((src.match(/await (staff|gate)\(req\)/g) || []).length, f).toBe(handlers);
+      const handlers = exportedHandlers(src, f).length;
+      expect(awaitedCalls(src, f).filter((c) => c === 'staff' || c === 'gate').length, f).toBe(handlers);
     }
   });
 });

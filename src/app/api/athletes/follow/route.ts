@@ -1,4 +1,7 @@
+import { youthHidesTarget } from '@/lib/youth/world';
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
+import { parseJsonBody } from '@/lib/api/parse-body';
 import { createServerClient } from '@/lib/supabase/server';
 import { notifyAthlete } from '@/lib/push';
 import { followCopy } from '@/lib/notifications/copy';
@@ -6,6 +9,11 @@ import { requireCallerForAthlete } from '@/lib/auth/self-or-staff';
 import { teammateHref } from '@/lib/athletes/profile-link';
 
 export const dynamic = 'force-dynamic';
+
+const FollowBody = z.looseObject({
+  followerId: z.string().optional(),
+  followeeId: z.string().optional(),
+});
 
 /**
  * The caller has to BE the follower (or be staff acting for them).
@@ -29,8 +37,9 @@ async function gateAsFollower(request: Request, followerId: string): Promise<Res
 // the UI never has to special-case a double-tap or a stale button state.
 export async function POST(request: Request) {
   try {
-    const body = await request.json().catch(() => ({}));
-    const { followerId, followeeId } = body as { followerId?: string; followeeId?: string };
+    const parsed = await parseJsonBody(request, FollowBody);
+    if (!parsed.ok) return parsed.response;
+    const { followerId, followeeId } = parsed.data;
 
     if (!followerId || !followeeId) {
       return NextResponse.json({ error: 'followerId and followeeId are required' }, { status: 400 });
@@ -43,6 +52,11 @@ export async function POST(request: Request) {
     if (denied) return denied;
 
     const supabase = createServerClient();
+    // Y6: no follow across the U21 closed world — in the follower's world, a youth (for an adult) or
+    // another athlete (for a youth) is not there. Staff rows always pass. Fails closed.
+    if (await youthHidesTarget(supabase, { athleteId: followerId, isStaff: false }, followeeId)) {
+      return NextResponse.json({ error: 'Not found' }, { status: 404 });
+    }
     // ignoreDuplicates + select(): a genuinely new follow returns the inserted
     // row; an already-following repeat call returns nothing — that distinction
     // is exactly "should this notify" (never re-notify for the same pair).
@@ -82,8 +96,9 @@ export async function POST(request: Request) {
 // Unfollow. Also idempotent — deleting a non-existent row is not an error.
 export async function DELETE(request: Request) {
   try {
-    const body = await request.json().catch(() => ({}));
-    const { followerId, followeeId } = body as { followerId?: string; followeeId?: string };
+    const parsed = await parseJsonBody(request, FollowBody);
+    if (!parsed.ok) return parsed.response;
+    const { followerId, followeeId } = parsed.data;
 
     if (!followerId || !followeeId) {
       return NextResponse.json({ error: 'followerId and followeeId are required' }, { status: 400 });

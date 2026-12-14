@@ -46,7 +46,7 @@ export async function POST(req: NextRequest) {
         .update({ cluster_id: targetClusterId })
         .eq('cluster_id', sourceClusterId);
 
-      if (mergeErr) return NextResponse.json({ error: mergeErr.message }, { status: 500 });
+      if (mergeErr) return NextResponse.json({ error: 'Internal error' }, { status: 500 });
       return NextResponse.json({ merged: true });
     }
 
