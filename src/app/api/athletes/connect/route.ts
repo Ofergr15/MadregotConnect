@@ -240,7 +240,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ success: true, athlete: created });
   } catch (error: any) {
     return NextResponse.json(
-      { error: error.message || 'Internal error' },
+      { error: 'Internal error' },
       { status: 500 }
     );
   }
