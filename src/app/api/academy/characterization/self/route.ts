@@ -16,9 +16,15 @@ export const dynamic = 'force-dynamic';
  * limitations. (The fourth, the goal, is the goal module's own screen.)
  *
  * GET: what is on record, and a weekly-km suggestion from their own last four weeks of runs.
- * PUT `{ availableDays, weeklyKm, limitations }`: written onto THEIR card's characterization —
- * the same row the call fills in, so the plan composer reads it unchanged. A trainee with no
- * card gets one that says 'existing' (they are in the academy; the funnel counts them joined).
+ * PUT `{ availableDays, weeklyKm, limitations?, clearLimitations? }`: written onto THEIR card's
+ * characterization — the same row the call fills in, so the plan composer reads it unchanged. A
+ * trainee with no card gets one that says 'existing' (they are in the academy; the funnel counts
+ * them joined).
+ *
+ * The row is shared with the coach's call, so the PUT only touches what the trainee answered:
+ * `limitations` is written when the body carries a non-empty value, or set to null on an
+ * explicit `clearLimitations: true`; an empty/missing value keeps the coach's note. `recorded_by`
+ * is set only when this PUT creates the row — an existing row keeps whoever recorded it.
  *
  * The caller's own answers only: this is not a way into anybody else's characterization, which
  * stays staff-only (it holds the coach's private fit verdict).
@@ -78,7 +84,8 @@ export async function PUT(request: Request) {
       : [];
     const km = Number(b.weeklyKm);
     const weeklyKm = b.weeklyKm != null && b.weeklyKm !== '' && Number.isFinite(km) && km >= 0 && km <= 400 ? Math.round(km * 10) / 10 : null;
-    const limitations = typeof b.limitations === 'string' && b.limitations.trim() ? b.limitations.trim().slice(0, 500) : null;
+    const limitationsIn = typeof b.limitations === 'string' && b.limitations.trim() ? b.limitations.trim().slice(0, 500) : null;
+    const clearLimitations = b.clearLimitations === true;
     if (!days.length) return NextResponse.json({ error: 'availableDays is required', fields: ['availableDays'] }, { status: 400 });
     if (weeklyKm == null) return NextResponse.json({ error: 'weeklyKm is required', fields: ['weeklyKm'] }, { status: 400 });
 
@@ -93,10 +100,19 @@ export async function PUT(request: Request) {
       card = ins.data;
     }
     const candidateId = (card as { id: string }).id;
-    const { error } = await supabase.from('academy_characterizations').upsert({
-      candidate_id: candidateId, available_days: days, weekly_km: weeklyKm, limitations,
-      recorded_by: caller.email || null, updated_at: new Date().toISOString(),
-    }, { onConflict: 'candidate_id' });
+    const { data: existing } = await supabase.from('academy_characterizations').select('candidate_id, limitations').eq('candidate_id', candidateId).maybeSingle();
+    const row: Record<string, unknown> = {
+      candidate_id: candidateId, available_days: days, weekly_km: weeklyKm, updated_at: new Date().toISOString(),
+    };
+    // Only what the trainee actually said: an empty box must not wipe the coach's note.
+    if (limitationsIn) row.limitations = limitationsIn;
+    else if (clearLimitations) row.limitations = null;
+    // The coach who recorded the call stays the recorder; the trainee is only that on a new row.
+    if (!existing) row.recorded_by = caller.email || null;
+    const limitations = 'limitations' in row
+      ? (row.limitations as string | null)
+      : ((existing as { limitations?: string | null } | null)?.limitations ?? null);
+    const { error } = await supabase.from('academy_characterizations').upsert(row, { onConflict: 'candidate_id' });
     if (error) {
       return isMissingTable(error)
         ? NextResponse.json({ error: 'Characterizations are not set up yet', tableMissing: true }, { status: 503 })

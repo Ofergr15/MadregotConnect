@@ -5,7 +5,9 @@ import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { getStreamServerClient, CHANNEL_TYPE } from '@/lib/stream/server';
 import { academyChannelId, messagesForWorkout, seatFor, toThreadMessages, type StreamMessageLike } from '@/lib/academy/thread';
 import { notifyAthlete } from '@/lib/push';
-import { academyThreadMessageCopy } from '@/lib/notifications/copy';
+import { academyThreadMessageCopy, askCoachLeaderCopy } from '@/lib/notifications/copy';
+import { ASK_COACH_LEADER_KIND, askCoachRecipients } from '@/lib/academy/ask-coach';
+import { isFeatureEnabled } from '@/lib/features/server';
 import { isAcademyManager } from '@/lib/academy/pairing-server';
 import { coachIdsOf } from '@/lib/academy/trainee-coaches';
 import { academyManagerAthleteIds } from '@/lib/academy/thread-server';
@@ -51,7 +53,7 @@ export async function GET(request: Request) {
       .select('id, name, is_academy, academy_coach_id')
       .eq('id', athleteId)
       .maybeSingle();
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (error) return NextResponse.json({ error: 'Internal error' }, { status: 500 });
     if (!trainee) return NextResponse.json({ error: 'not found' }, { status: 404 });
 
     const isSelf = caller.athleteId === trainee.id;
@@ -120,7 +122,7 @@ export async function POST(request: Request) {
     const body = await request.json().catch(() => ({}));
     const athleteId = String(body?.athleteId || '').trim() || caller.athleteId;
     const text = String(body?.text ?? '').trim().slice(0, TEXT_MAX);
-    if (!text) return NextResponse.json({ error: 'text required' }, { status: 400 });
+    if (!text) return NextResponse.json({ error: 'text required', code: 'bad_request' }, { status: 400 });
     // Screen 6 says which workout the message is about; it rides as a custom field on the
     // Stream message, the way the review's `academy_feedback` does.
     const workoutDate = typeof body?.workoutDate === 'string' && isCalendarDate(body.workoutDate) ? body.workoutDate : null;
@@ -131,7 +133,7 @@ export async function POST(request: Request) {
       .select('id, name, is_academy, academy_coach_id')
       .eq('id', athleteId)
       .maybeSingle();
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (error) return NextResponse.json({ error: 'Internal error' }, { status: 500 });
     if (!trainee) return NextResponse.json({ error: 'not found' }, { status: 404 });
 
     // The same three-way gate as POST /api/academy/threads, deliberately repeated
@@ -168,9 +170,20 @@ export async function POST(request: Request) {
     // The exception is a trainee nobody hears: no coach and no manager, so a message
     // from them would reach nobody at all. That falls back to the admins, because
     // "this one is nobody's job" is exactly when it has to reach somebody.
+    //
+    // T119 (`ask_coach_leader_routing`, default off, per trainee): the staff side is routed
+    // (kind `ask_coach`, null = exactly the set below) and the leader of the trainee's OWN
+    // pack gets a nudge without the text (lib/academy/ask-coach.ts).
     const recipients: Array<{ id: string; staff: boolean }> = [];
+    const leaders: string[] = [];
     if (isSelf) {
-      const hearing = new Set<string>([...coachIds, ...(await academyManagerAthleteIds(supabase))]);
+      const managerIds = await academyManagerAthleteIds(supabase);
+      let hearing = new Set<string>([...coachIds, ...managerIds]);
+      if (await isFeatureEnabled('ask_coach_leader_routing', trainee.id, supabase).catch(() => false)) {
+        const routed = await askCoachRecipients(supabase, { traineeId: trainee.id, coachIds, managerIds });
+        hearing = new Set(routed.staff);
+        leaders.push(...routed.leaders);
+      }
       if (hearing.size) {
         for (const id of hearing) recipients.push({ id, staff: true });
       } else {
@@ -214,6 +227,25 @@ export async function POST(request: Request) {
         } catch (notifyError) {
           // The message is already in the thread. A failed push must not fail the send.
           console.error('Academy thread notification failed:', notifyError);
+        }
+      }));
+
+    // The trainee's pack leader: who asked, never what (they are a runner, not staff).
+    await Promise.all(leaders
+      .filter(id => id !== caller.athleteId && !recipients.some(r => r.id === id))
+      .map(async (id) => {
+        try {
+          await notifyAthlete({
+            athleteId: id,
+            kind: ASK_COACH_LEADER_KIND,
+            actorAthleteId: caller.athleteId,
+            copy: (locale) => askCoachLeaderCopy(locale, { name: author?.name ?? null }),
+            url: '/dashboard',
+            tag: `ask-coach-leader-${trainee.id}`,
+            category: 'coach',
+          });
+        } catch (notifyError) {
+          console.error('Ask-coach leader notification failed:', notifyError);
         }
       }));
 

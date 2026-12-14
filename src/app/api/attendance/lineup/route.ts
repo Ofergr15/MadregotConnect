@@ -5,6 +5,7 @@ import { resolveGroup } from '@/lib/utils';
 import { buildLineup, type LineupRow } from '@/lib/attendance/lineup';
 import { isCalendarDate } from '@/lib/calendar-date';
 import { callerVisibility } from '@/lib/athletes/test-caller-scope';
+import { errorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,14 +31,23 @@ export async function GET(request: Request) {
     if (denied) return denied;
 
     const db = createServerClient();
-    // Test accounts (migration 201 — the App Review account) are in nobody's lineup but their own.
-    const hidden = (await callerVisibility(db, caller)).hidden;
-    const { data, error } = await db
-      .from('workout_attendance')
-      .select('athlete_id, attending, group_label, athletes(name, avatar_url, groups!group_id(name))')
-      .eq('week_start_date', weekStart)
-      .eq('day_of_week', day)
-      .order('updated_at', { ascending: true });
+    // The caller's pack comes off the verified session (caller.groupId); only its name is read,
+    // on the same client and alongside the lineup read — not a second athlete lookup.
+    const [vis, lineup, home] = await Promise.all([
+      // Test accounts (migration 201 — the App Review account) are in nobody's lineup but their own.
+      callerVisibility(db, caller),
+      db
+        .from('workout_attendance')
+        .select('athlete_id, attending, group_label, athletes(name, avatar_url, groups!group_id(name))')
+        .eq('week_start_date', weekStart)
+        .eq('day_of_week', day)
+        .order('updated_at', { ascending: true }),
+      caller.groupId
+        ? db.from('groups').select('name').eq('id', caller.groupId).maybeSingle()
+        : Promise.resolve({ data: null }),
+    ]);
+    const hidden = vis.hidden;
+    const { data, error } = lineup;
     if (error) throw error;
 
     const me = caller.athleteId || null;
@@ -53,14 +63,12 @@ export async function GET(request: Request) {
         home: r.athletes?.groups?.name ? resolveGroup(r.athletes.groups.name).index : -1,
       }));
     // The caller's own pack, so the card can put their lane first before they answer.
-    let homeIndex = -1;
-    if (me) {
-      const { data: a } = await createServerClient().from('athletes').select('groups!group_id(name)').eq('id', me).maybeSingle();
-      const gname = (a as any)?.groups?.name as string | undefined;
-      if (gname) homeIndex = resolveGroup(gname).index;
-    }
+    const gname = (home.data as { name?: string | null } | null)?.name;
+    const homeIndex = gname ? resolveGroup(gname).index : -1;
     return NextResponse.json({ ...buildLineup(rows, me), homeIndex });
   } catch (err: unknown) {
-    return NextResponse.json({ error: (err as Error).message }, { status: 500 });
+    // The real error goes to the log; the body is fixed (a PostgrestError's text can name rows).
+    console.error('[attendance/lineup]', err);
+    return NextResponse.json(errorBody(500, 'Could not load the lineup', 'internal'), { status: 500 });
   }
 }

@@ -1,3 +1,4 @@
+import { monitorCron } from '@/lib/sentry/cron';
 import { NextResponse } from 'next/server';
 import { buildWeeklyReport, mailParams, reportPlanWeek, skipReason } from '@/lib/academy/weekly-report';
 import { sendAcademyWeeklyReport } from '@/lib/email';
@@ -106,9 +107,5 @@ async function weeklyReport(request: Request): Promise<Record<string, unknown>> 
   };
 }
 
-export async function GET(request: Request) {
-  return run(request);
-}
-export async function POST(request: Request) {
-  return run(request);
-}
+export const GET = monitorCron('/api/cron/academy-report', run);
+export const POST = monitorCron('/api/cron/academy-report', run);
