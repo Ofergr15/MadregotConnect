@@ -21,6 +21,9 @@ Open owner questions from the unattended night runs. Each has the safe default t
 ## Task 193 — cron overlap lock
 
 - **When the lock table cannot be read (migration 355 not applied, database hiccup), should the sync run anyway or skip?** Default shipped: run anyway (fail open), logged as `[cron-lock] ... running unlocked` — the same behaviour as before the lock existed. Only `cron/sync` takes the lock; `withCronLock` is generic if you want it on tick/wellness too.
+## Task 165 — Staff status API
+
+- **Want a web page on top of `GET /api/admin/status`, and alert thresholds?** Default shipped: the API only (counts + timestamps, staff-only, no-store). No thresholds are applied; the public `/api/health` keeps the alerting verdicts. Cron detail is per-cron once `cron_runs` (#236) is applied, the tick heartbeat until then.
 
 ## Task 197 — iOS route contracts
 
