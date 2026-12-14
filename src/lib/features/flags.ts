@@ -61,6 +61,10 @@ export const FEATURES = {
    *  (docs/native-contracts/youth-messages.md), club scope, fails closed; off → 404 `feature_off`. The youth closed
    *  world (lib/youth/world.ts, migration 414) is data-based and holds with this off. Owner 13.12: stays OFF. */
   youth_u21: { label: 'U21: אפליקציית הנוער (מעטפת נוער)', defaultEnabled: false },
+  /** S5 14.12: an ADMIN marks a registrant's athlete row as a U21 youth (POST /api/youth/registrations/[id]/mark): only from
+   *  a coach-approved registration, parent sign-off + age re-checked, same email, not staff. Writes youth_health,
+   *  youth_guardian_consent (under 18), then athletes.is_youth + role u21. Club scope; a failed flag read counts as off. */
+  youth_admin_mark: { label: 'נוער: אדמין מסמן חשבון כנוער מתוך הרשמה מאושרת', defaultEnabled: false },
   /** b23 GW1: the redesigned signed-out gateway in the native app (Ofer approved v4.1, 24.11). Public: read signed out. */
   gateway_v4: { label: 'מסך כניסה חדש (v4)', defaultEnabled: false },
   /** r17: the native "יש גרסה חדשה" gate — blocking screen below minAppVersion, dismissible banner below softAppVersion
