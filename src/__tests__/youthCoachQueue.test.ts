@@ -54,7 +54,8 @@ const ID_OK = '00000000-0000-4000-8000-000000000001';
 const ID_FLAG = '00000000-0000-4000-8000-000000000002';
 const ID_DONE = '00000000-0000-4000-8000-000000000003';
 const reg = (id: string, extra: Row = {}): Row => ({
-  id, track: 'basic', first_name: 'Noa', last_name: 'Cohen', age_band: '16-17', red_flag: false,
+  id, track: 'basic', first_name: 'Noa', last_name: 'Cohen', age_band: '16-17',
+  guardian_name: 'Dana Cohen', guardian_phone: '0521234567', guardian_consent: true, red_flag: false,
   flag_chest_pain: false, flag_fainting: false, flag_bone_pain: false, flag_acute_injury: false,
   intake: { chestPain: 'no', fainting: 'no', bonePain: 'no', acuteInjury: 'no', injuries: 'old ankle sprain', email: 'noa@x', phone: '0501234567' },
   status: 'pending_review', created_at: '2026-12-14T08:00:00Z', updated_at: null, ...extra,
@@ -170,5 +171,48 @@ describe('POST approve / hold', () => {
     expect(res.status).toBe(403);
     expect((await res.json()).code).toBe('view_as');
     expect(h.updates).toHaveLength(0);
+  });
+});
+
+describe('Y7: parent sign-off (option A) — the server enforces it', () => {
+  const ID_MINOR = '00000000-0000-4000-8000-000000000004';
+  const ID_ADULT = '00000000-0000-4000-8000-000000000005';
+  const items = async () => (await (await list()).json()).items as Array<Record<string, any>>;
+
+  it('staff read the stored approval in the queue (name, phone, wording, placeholder flag)', async () => {
+    const it0 = (await items()).find((i) => i.id === ID_OK)!;
+    expect(it0.guardian).toEqual({
+      required: true, approved: true, name: 'Dana Cohen', phone: '0521234567',
+      approvalText: expect.stringContaining('אישור הורה'), wordingPlaceholder: true,
+    });
+  });
+
+  it('a minor without a complete stored approval stays held (guardian) and cannot be approved, even with healthCleared', async () => {
+    for (const missing of [{ guardian_consent: false }, { guardian_name: null }, { guardian_name: 'D' }, { guardian_phone: '' }, { guardian_name: 'x'.repeat(81) }]) {
+      h.rows = [reg(ID_MINOR, missing)];
+      h.updates = [];
+      const it0 = (await items())[0];
+      expect([it0.state, it0.holdReason, it0.guardian.approved]).toEqual(['held', 'guardian', false]);
+      const res = await approve(ID_MINOR, { healthCleared: true });
+      expect(res.status).toBe(409);
+      expect((await res.json()).code).toBe('guardian_approval_missing');
+      expect(h.updates, 'nothing written').toHaveLength(0);
+    }
+  });
+
+  it('18+: no sign-off needed, no guardian fields in the item', async () => {
+    h.rows = [reg(ID_ADULT, { age_band: '18-21', guardian_name: null, guardian_phone: null, guardian_consent: false })];
+    const it0 = (await items())[0];
+    expect(it0.guardian).toMatchObject({ required: false, name: null, phone: null });
+    expect(it0.state).toBe('pending');
+    expect((await approve(ID_ADULT)).status).toBe(200);
+  });
+
+  it('the register route still refuses a minor without the sign-off (the first lock)', async () => {
+    const { validateU21Intake } = await import('@/lib/u21/intake');
+    const birth = new Date(Date.now() - 17 * 365.25 * 86_400_000).toISOString().slice(0, 10);
+    const v = validateU21Intake('basic', { firstName: 'N', lastName: 'C', email: 'n@x.co', phone: '0501234567', birthDate: birth, guardianName: 'Dana Cohen', guardianPhone: '0521234567', guardianConsent: false });
+    expect(v.ok).toBe(false);
+    expect(v.errors.guardianConsent).toBeTruthy();
   });
 });

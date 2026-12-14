@@ -878,7 +878,9 @@ carries the questionnaire's health section (בריאות ובטיחות) and the
 date or intake beyond that. States ride the existing `u21_registrations.status` CHECK (`reviewed` = held by the coach);
 a red-flag registration is approved only with `healthCleared: true` (409 `health_review_required`). Approving changes
 the status only — no account, mail or push. Contract `docs/native-contracts/youth-coach-queue.md`; pinned by
-`src/__tests__/youthCoachQueue.test.ts`.
+`src/__tests__/youthCoachQueue.test.ts`. Y7: under 18 the item also carries the stored parent sign-off (typed name,
+phone, the "I approve" text + placeholder flag), and approve is refused (409 `guardian_approval_missing`, checked
+before health, `healthCleared` does not override it) unless that sign-off is complete on the row.
 
 ## The AI parser — the accuracy-critical path
 

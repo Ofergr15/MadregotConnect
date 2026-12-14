@@ -16,15 +16,22 @@
  * lib/u21/intake.ts: chest pain, fainting, bone pain, acute injury). A flagged registration can be
  * approved only with `healthCleared: true` — the coach's explicit "I read the health answers".
  *
+ * Y7 (parent sign-off, option A): under 18 a registration stays held (holdReason `guardian`) and cannot be
+ * approved (409 guardian_approval_missing) until the row holds a complete stored approval — the parent's typed
+ * name (2–80), phone and `guardian_consent = true`. The register route and the DB CHECK (migration 199) already
+ * refuse a minor's submit without it; this is the second lock, on the approve.
+ *
  * Pure parts here; the routes are /api/youth/registrations (+ /[id]/approve, /[id]/hold).
  */
-import { RED_FLAG_KEYS, U21_FIELDS, type RedFlagKey } from '@/lib/u21/intake';
+import {
+  GUARDIAN_APPROVAL_TEXT, GUARDIAN_NAME_MAX, GUARDIAN_NAME_MIN, GUARDIAN_WORDING_PLACEHOLDER, RED_FLAG_KEYS, U21_FIELDS, type RedFlagKey,
+} from '@/lib/u21/intake';
 
 export const YOUTH_QUEUE_TABLE = 'u21_registrations';
 
 /** Everything the queue reads. The row never leaves the server as is: `toQueueItem` picks from it. */
 export const YOUTH_QUEUE_COLUMNS =
-  'id, track, first_name, last_name, age_band, red_flag, flag_chest_pain, flag_fainting, flag_bone_pain, flag_acute_injury, intake, status, created_at, updated_at';
+  'id, track, first_name, last_name, age_band, guardian_name, guardian_phone, guardian_consent, red_flag, flag_chest_pain, flag_fainting, flag_bone_pain, flag_acute_injury, intake, status, created_at, updated_at';
 
 export type QueueStatus = 'pending_review' | 'reviewed' | 'accepted' | 'declined';
 export type QueueState = 'pending' | 'held' | 'approved' | 'declined';
@@ -37,6 +44,9 @@ export interface QueueRow {
   first_name: string;
   last_name: string;
   age_band: string;
+  guardian_name?: string | null;
+  guardian_phone?: string | null;
+  guardian_consent?: boolean | null;
   red_flag: boolean | null;
   flag_chest_pain?: boolean | null;
   flag_fainting?: boolean | null;
@@ -59,9 +69,23 @@ export interface QueueItem {
   status: QueueStatus;
   state: QueueState;
   /** Why it is held: a red flag in the health answers, or the coach's hold. Null when not held. */
-  holdReason: 'health' | 'coach' | null;
+  holdReason: 'guardian' | 'health' | 'coach' | null;
   createdAt: string;
   updatedAt: string | null;
+  /**
+   * Y7 parent sign-off (F5, option A): under 18 the parent's typed name, phone and "I approve" stored on the
+   * row. `required: false` (18+) → the other fields are null. Staff only, like the rest of the item.
+   */
+  guardian: {
+    required: boolean;
+    /** A complete stored approval: name 2–80 characters, a phone, and the checkbox exactly true. */
+    approved: boolean;
+    name: string | null;
+    phone: string | null;
+    /** The sentence the parent agreed to, and whether it is still the placeholder wording (pending legal). */
+    approvalText: string | null;
+    wordingPlaceholder: boolean;
+  };
   health: {
     /** At least one red flag: approval needs `healthCleared: true`. */
     needsAttention: boolean;
@@ -90,11 +114,21 @@ export function needsAttention(row: QueueRow): boolean {
   return row.red_flag === true || redFlagsOf(row).length > 0;
 }
 
+/** Under 18: the guardian sign-off is required (age band from the submit, lib/u21/intake ageBand). */
+export const guardianRequired = (row: QueueRow) => row.age_band === '16-17';
+
+/** The stored approval is complete — the server's own check, not the form's (Y7: the server enforces it). */
+export function guardianApproved(row: QueueRow): boolean {
+  const n = [...String(row.guardian_name ?? '').trim()].length;
+  return row.guardian_consent === true && n >= GUARDIAN_NAME_MIN && n <= GUARDIAN_NAME_MAX && !!String(row.guardian_phone ?? '').trim();
+}
+
 const isStatus = (s: string): s is QueueStatus => ['pending_review', 'reviewed', 'accepted', 'declined'].includes(s);
 
 export function stateOf(row: QueueRow): { state: QueueState; holdReason: QueueItem['holdReason'] } {
   if (row.status === 'accepted') return { state: 'approved', holdReason: null };
   if (row.status === 'declined') return { state: 'declined', holdReason: null };
+  if (guardianRequired(row) && !guardianApproved(row)) return { state: 'held', holdReason: 'guardian' };
   if (row.status === 'reviewed') return { state: 'held', holdReason: needsAttention(row) ? 'health' : 'coach' };
   return needsAttention(row) ? { state: 'held', holdReason: 'health' } : { state: 'pending', holdReason: null };
 }
@@ -121,6 +155,16 @@ export function toQueueItem(row: QueueRow): QueueItem {
     holdReason,
     createdAt: row.created_at,
     updatedAt: row.updated_at ?? null,
+    guardian: guardianRequired(row)
+      ? {
+        required: true,
+        approved: guardianApproved(row),
+        name: row.guardian_name?.trim() || null,
+        phone: row.guardian_phone?.trim() || null,
+        approvalText: GUARDIAN_APPROVAL_TEXT,
+        wordingPlaceholder: GUARDIAN_WORDING_PLACEHOLDER,
+      }
+      : { required: false, approved: false, name: null, phone: null, approvalText: null, wordingPlaceholder: GUARDIAN_WORDING_PLACEHOLDER },
     health: {
       needsAttention: needsAttention(row),
       redFlags: redFlagsOf(row),
@@ -134,11 +178,13 @@ export function toQueueItem(row: QueueRow): QueueItem {
   };
 }
 
-export type ApproveRefusal = 'not_open' | 'health_review_required';
+export type ApproveRefusal = 'not_open' | 'guardian_approval_missing' | 'health_review_required';
 
 /** Whether this row may be approved now. Pure. */
 export function approveRefusal(row: QueueRow, body: { healthCleared?: unknown }): ApproveRefusal | null {
   if (!OPEN_STATUSES.includes(row.status as QueueStatus)) return 'not_open';
+  // Y7: under 18, no approve without a complete stored parent sign-off — whatever the body says.
+  if (guardianRequired(row) && !guardianApproved(row)) return 'guardian_approval_missing';
   if (needsAttention(row) && body.healthCleared !== true) return 'health_review_required';
   return null;
 }
