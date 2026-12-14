@@ -256,7 +256,8 @@ describe('"last … ago"', () => {
 
 describe('profileClubRanks — the rank shows on your own profile only', () => {
   const entries = (n: number, meAt: number) =>
-    Array.from({ length: n }, (_, i) => ({ athleteId: i === meAt ? 'me' : `x${i}` })) as ClubRecordBucket['entries'];
+    // Fastest first, one distinct time each (the rank is a competition rank over `seconds`).
+    Array.from({ length: n }, (_, i) => ({ athleteId: i === meAt ? 'me' : `x${i}`, seconds: 1000 + i * 10 })) as ClubRecordBucket['entries'];
   const buckets = [
     { key: '5k', label: '5K', meters: 5000, entries: entries(26, 19) },
     { key: '10k', label: '10K', meters: 10000, entries: entries(25, 18) },

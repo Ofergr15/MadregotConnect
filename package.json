@@ -1,6 +1,6 @@
 {
   "name": "madregot-connect",
-  "version": "2.41.504",
+  "version": "2.41.505",
   "private": true,
   "scripts": {
     "predev": "node scripts/copy-pdf-worker.mjs",
@@ -43,6 +43,7 @@
     "@radix-ui/react-slot": "^1.3.3",
     "@radix-ui/react-tooltip": "^1.2.16",
     "@resvg/resvg-js": "^2.6.2",
+    "@sentry/nextjs": "^11.25.0",
     "@supabase/auth-js": "2.112.4",
     "@supabase/supabase-js": "^2.43.0",
     "@types/web-push": "^3.6.4",

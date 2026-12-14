@@ -1,0 +1,6 @@
+{
+  "$comment": "coach.quiet was added to ios-routes.json by #459 on main without a called-route entry; merged with #327's registry check. Same shape as ../ios-called-routes.json.",
+  "called": [
+    { "method": "GET", "path": "/api/coach/quiet", "contract": "coach.quiet", "source": "native ניהול › דבוקות ורצים 'שקטים 3+ ימים' (#459)" }
+  ]
+}

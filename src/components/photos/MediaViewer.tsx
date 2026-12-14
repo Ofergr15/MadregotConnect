@@ -80,7 +80,7 @@ function PhotoSlide({ p, active }: { p: ViewerPhoto; active: boolean }) {
   );
 }
 
-export function MediaViewer({ items, startId, title, onClose, from, filter: startFilter = 'all', onShareFolder, onCover }: {
+export function MediaViewer({ items, startId, title, onClose, from, filter: startFilter = 'all', onShareFolder, onCover, plain = false }: {
   /** The session, photos and videos, in the order they were shot. */
   items: MediaItem[];
   startId: string;
@@ -94,6 +94,8 @@ export function MediaViewer({ items, startId, title, onClose, from, filter: star
   onShareFolder?: () => void;
   /** The admin's only: this photo or video's frame becomes the folder's cover. */
   onCover?: (id: string) => void;
+  /** No save / share: the URLs are short-lived signed links to a private bucket, never opened or handed out. */
+  plain?: boolean;
 }) {
   const t = useTranslations('photosPage');
   const hasBoth = items.some((x) => x.kind === 'photo') && items.some((x) => x.kind === 'video');
@@ -550,12 +552,12 @@ export function MediaViewer({ items, startId, title, onClose, from, filter: star
 
       {/* The side: save (the original, full quality), share, the cover (the admin's). */}
       <div className={cn(chromeCls, 'absolute bottom-[calc(env(safe-area-inset-bottom)+128px)] start-3 z-20 flex flex-col items-center gap-3.5 text-[11px] font-bold')}>
-        {saveHref && (
+        {saveHref && !plain && (
           <a href={saveHref} download={item.kind === 'photo' ? `madregot-${item.id}.jpg` : true} aria-label={t('save')} className="flex flex-col items-center gap-1">
             <span className="grid h-11 w-11 place-items-center rounded-full bg-black/40"><Download className="h-5 w-5" /></span>{t('save')}
           </a>
         )}
-        {(item.kind === 'photo' || onShareFolder) && (
+        {!plain && (item.kind === 'photo' || onShareFolder) && (
           <button type="button" onClick={() => { if (item.kind === 'photo') void sharePhoto(item); else onShareFolder?.(); }} className="flex flex-col items-center gap-1">
             <span className="grid h-11 w-11 place-items-center rounded-full bg-black/40"><Share2 className="h-5 w-5" /></span>{t('share')}
           </button>
