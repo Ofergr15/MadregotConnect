@@ -54,3 +54,12 @@ Errors: `403 staff_required`, `404 not_found` (no such pack, or not a uuid), `40
 The leader's own `GET /api/packs/mine` lists the pack with `role: "leader"`, and `GET /api/packs/{id}/leader-status`
 opens for them (no more 403 → "no leaders yet" empty state). The pack chat picks the leader up on its next open
 (`lib/packs/thread-server.ts` syncs membership from `pack_leaders`).
+
+## Youth groups (Y8, 14.12)
+
+A youth group = any group a live U21 youth athlete (`athletes.is_youth`) is in. Its leader is the **youth coach** (lib/youth/coach-role.ts), so on a youth group:
+
+- only an **admin** (or the super user) may add or remove a leader → otherwise `403 { "code": "admin_only" }` (a failed youth read counts as a youth group);
+- only a **staff** account can lead it → an adult runner is `400 { "code": "youth_group_staff_only" }`.
+
+Every other pack: unchanged.

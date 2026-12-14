@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { youthHidesTarget } from '@/lib/youth/world';
 import { withServerTiming } from '@/lib/perf/server-timing';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
@@ -127,6 +128,10 @@ async function handleGET(request: Request) {
       return NextResponse.json({ error: 'Activity not found' }, { status: 404 });
     }
     const mayReadVerdict = mayActFor(caller, athleteId);
+    // Y6: a U21 youth's plan/run is not there for an adult (and another athlete's not there for a youth).
+    if (!mayReadVerdict && (await youthHidesTarget(createServerClient(), caller, athleteId))) {
+      return NextResponse.json({ error: 'Activity not found' }, { status: 404 });
+    }
     // The per-segment default mode is every rep this person ran: self-or-staff,
     // and here there is nothing left to answer with, so it stays a refusal.
     if (!wantsBands && !wantsVerdict && !mayReadVerdict) {
