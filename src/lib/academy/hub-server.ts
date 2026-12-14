@@ -147,8 +147,8 @@ export async function readHub(opts: {
     // ones counted too, so the number never matched the funnel list (which hides archived by
     // default) and only grew (14.12 report). If the archived filter errors, the old count stands.
     const candidates = () => supabase.from('academy_candidates').select('id').is('accepted_at', null);
-    const registered = (await safe<any[] | null>(candidates().is('archived_at', null), null))
-      ?? await safe<any[]>(candidates(), []);
+    const registered = (await safe<{ id: string }[] | null>(candidates().is('archived_at', null), null))
+      ?? await safe<{ id: string }[]>(candidates(), []);
     payload.pipeline = pipeline(trainees.map((t) => ({ coachIds: t.coachIds, paused: t.paused, hasAnyPlan: by(plans, t.athleteId).length > 0 })), registered.length);
     const tests = await safe<any[]>(supabase.from('benchmark_results').select('athlete_id, time_seconds, test_name').in('athlete_id', ids), []);
     payload.roundBuckets = roundBuckets(tests.filter((t) => /2000/.test(String(t.test_name || ''))).map((t) => Number(t.time_seconds)));
