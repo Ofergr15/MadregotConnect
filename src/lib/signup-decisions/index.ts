@@ -25,7 +25,7 @@ export type RejectReason = (typeof REJECT_REASONS)[number];
 export const REJECT_REASON_LABELS_HE: Record<RejectReason, string> = {
   spam: 'ספאם',
   duplicate: 'בקשה כפולה',
-  not_in_club: 'לא חבר/ה במועדון',
+  not_in_club: 'לא מחברי המועדון',
   wrong_details: 'פרטים שגויים',
   other: 'אחר',
 };
