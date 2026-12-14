@@ -15,6 +15,8 @@ vi.mock('@/lib/auth/self-or-staff', () => ({ resolveVerifiedCaller: (r: Request)
 vi.mock('@/lib/features/server', () => ({ isFeatureEnabled: async () => true }));
 let db: ReturnType<typeof createMemoryDb>;
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
+// U21 youth gate (migration 414) is not under test here: an adult runner.
+vi.mock('@/lib/youth/world', async (orig) => ({ ...(await orig<object>()), isYouthCaller: async () => false, youthAthleteIds: async () => ({ ids: new Set<string>(), failed: false }) }));
 const { POST } = await import('@/app/api/race-live/[eventId]/position/route');
 
 const START = Date.parse('2026-12-06T08:15:00Z');
