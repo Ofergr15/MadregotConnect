@@ -6673,7 +6673,9 @@
     "namesShownSub": "Everybody sees who chose what",
     "namesHiddenSub": "Runners see only how many chose; staff see names",
     "publishedJoined": "Published — the push goes out with \"Coming tomorrow?\" at {time}",
-    "choseLikeYou": "Chose like you: {names}"
+    "choseLikeYou": "Chose like you: {names}",
+    "phonePreviewLabel": "Phone preview",
+    "phonePreviewLive": "Updates as you type"
   },
   "photosPage": {
     "title": "Photos",
