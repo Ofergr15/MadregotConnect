@@ -30,7 +30,7 @@ computer merges — re-run `gh pr list --search "head:claude/r9-"` for the live 
 | 256 | #350 | open | One year/month km + run-count helper (profile, tiles, monthly board, champions) | — |
 | 257 | #351 | open | One source for kudos/comment counts and "liked by me" | #311 |
 | 258 | #354 | open | Strava-only interval copies graded on the right laps (6×2 km: 3/6 → 6/6) | — |
-| 259 | #348 | open | Estimated offline segment flagged and left out of the ETA; native contract; migration 382 | #320 |
+| 259 | #348 | open | Estimated offline segment flagged and left out of the ETA; native contract; migration 384 | #320 |
 | 260 | #341 | open | ConfirmStrip strings into messages/, off the Hebrew-literal allowlist | — |
 | 260 | #346 | open | CI measured (7:00 sequential → ~2:30 once #304's workflow lands) + slow tests trimmed | — |
 | 261 | #334 | open | Sentry-style server error groups + staff page "שגיאות השרת", migration 397 | — |
@@ -68,7 +68,7 @@ belong to their earlier parent PR — paste them with the parent.
 | 3 | `327_scheduled_composer.sql` | #267 (→ #347, #349 — same file) | with #267 |
 | 4 | `347_group_chat_media_bucket.sql` | #285 (→ #337) | with #285 |
 | 5 | `365_race_positions_gap_fill.sql` | #320 (→ #348) | with #320 |
-| 6 | **`382_race_positions_gap_fill_sec.sql`** | **#348** | **after 365**, before `RACE_LIVE_GAP_FILL` goes on; deploy order doesn't matter |
+| 6 | **`384_race_positions_gap_fill_sec.sql`** | **#348** | **after 365**, before `RACE_LIVE_GAP_FILL` goes on; deploy order doesn't matter |
 | 7 | **`397_server_error_groups.sql`** | **#334** | any time; before it the grouper switches itself off and the page says "waiting for 397" |
 
 Verify (each returns true):
@@ -97,7 +97,7 @@ SELECT to_regclass('public.server_error_groups') IS NOT NULL
 
 - **#334** server errors page: admins only, or coaches too? *Default: admins.* Retention (never purged, ~18K rows/yr)? *Default: keep, add to the 90-day purge later.*
 - **#342** turn the automatic results cards on for Valencia (`RACE_RESULTS_FEED=on`)? *Default: off, staff post by hand.*
-- **#348** 382 + 365 before `RACE_LIVE_GAP_FILL`. *Default: flag off for Valencia.*
+- **#348** 384 + 365 before `RACE_LIVE_GAP_FILL`. *Default: flag off for Valencia.*
 - **#346** keep the 4 h race dry run at full size in CI? *Default: yes until after Valencia.* CI < 4 min needs #304's workflow commit pushed (`gh auth refresh -h github.com -u Ofergr15 -s workflow`, then push `~/work/mc-r8-228`).
 - **#331 / #340 / #344** no nav entry yet for `/chat`, `/dashboard/my-week`, `/dashboard/photos/albums` — where to link them? *Default: URL / push only.*
 - **#337** with `native_chat_photos` off a received photo is a grey placeholder — gate only sending instead? *Default: placeholder.*

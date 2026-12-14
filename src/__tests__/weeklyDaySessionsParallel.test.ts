@@ -51,7 +51,14 @@ const req = () => new Request('http://x/api/dashboard/weekly');
 async function run(h: (r: Request) => Promise<Response>) {
   state.log = []; T0 = performance.now();
   const res = await h(req());
-  return { ms: performance.now() - T0, status: res.status, body: await res.json(), log: state.log };
+  // X4 added `planCoach` after the baseline was frozen; the rest must stay identical. It is null in
+  // this fixture (no versions row), and pinned in weeklyDashboardContract.test.ts.
+  const body = await res.json();
+  if (h === patched && body && typeof body === 'object' && 'planCoach' in body) {
+    expect(body.planCoach).toBeNull();
+    delete body.planCoach;
+  }
+  return { ms: performance.now() - T0, status: res.status, body, log: state.log };
 }
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-11-21T19:00:00Z')); state.denied = false; state.academyOnly = false; state.dayThrows = false; });

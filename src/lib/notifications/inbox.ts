@@ -1,7 +1,7 @@
 import { upgradeLegacyAcademyUrl } from '@/lib/academy/deep-links';
 import { DEFAULT_NOTIFICATION_LOCALE, type NotificationLocale } from '@/lib/notifications/locale';
 import { kudosActivityId, rsvpTarget } from '@/lib/notifications/history';
-import { isKindMuted } from '@/lib/notifications/prefs';
+import { isKindMuted, type KindCategoryOptions } from '@/lib/notifications/prefs';
 
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -127,9 +127,11 @@ export function clearMutedUnread(
   // everything but management muted. Without it the bell said 0 while the inbox
   // showed unread dots on every club-wide broadcast.
   role?: string | null,
+  // S2 (group_chat_notif_kind): with the flag on, a group-chat row answers to the `group_chat` switch.
+  opts?: KindCategoryOptions,
 ): RawItem[] {
   return items.map((it) =>
-    it.unread && isKindMuted(it.kind, prefs, isStaff, role) ? { ...it, unread: false } : it,
+    it.unread && isKindMuted(it.kind, prefs, isStaff, role, opts) ? { ...it, unread: false } : it,
   );
 }
 

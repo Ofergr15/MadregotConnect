@@ -43,6 +43,7 @@ function run(opts: RunOpts): FeedItem {
       name: opts.name || opts.athleteId,
       avatarUrl: null,
       groupName: 'קבוצה 1',
+      isStaff: false,
     },
     body: null,
     media: [],
@@ -84,7 +85,7 @@ function post(id: string): FeedItem {
   return {
     id,
     type: 'post',
-    author: { athleteId: 'someone', name: 'Someone', avatarUrl: null, groupName: null },
+    author: { athleteId: 'someone', name: 'Someone', avatarUrl: null, groupName: null, isStaff: false },
     body: 'hello',
     media: [],
     payload: null,
