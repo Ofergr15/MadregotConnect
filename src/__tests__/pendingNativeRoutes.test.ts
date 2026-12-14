@@ -127,12 +127,8 @@ const UNRESOLVED: readonly string[] = [
   'api/auth/email-link/redeem',
   'api/chat',
   'api/client-metrics',
-  'api/coach/quiet',
-  'api/group-chat/photos',
   'api/race-live/:param/official-results',
   'api/race-live/:param/start',
-  'api/workout-shares',
-  'api/workout-shares/:param/respond',
 ];
 
 // ─── static analysis: route file + does each handler reach requireSession ─────────────────────────────────────

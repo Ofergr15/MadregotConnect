@@ -317,7 +317,9 @@ export async function PUT(req: NextRequest) {
       if (res === 'ok') defaultHiddenSaved = list;
     }
     if (Object.keys(updates).length === 0) {
-      return NextResponse.json({ athlete: { id, hrTracePublic: !!hrTracePublic, hrTraceSaved, defaultHiddenFields: defaultHiddenSaved } });
+      // The iOS contract (athletes.me.put) requires athlete.name on every 200, privacy-only saves included.
+      const { data: own } = await supabase.from('athletes').select('name').eq('id', id).maybeSingle();
+      return NextResponse.json({ athlete: { id, name: (own as { name: string | null } | null)?.name ?? null, hrTracePublic: !!hrTracePublic, hrTraceSaved, defaultHiddenFields: defaultHiddenSaved } });
     }
     // PRE_101, not FULL: this handler neither writes nor returns the connection
     // health timestamps, so naming them here would only add a fourth way for a
