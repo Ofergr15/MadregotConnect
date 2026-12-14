@@ -2,7 +2,8 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
-import { testAccountIds, hiddenTestAccountsFor } from '@/lib/athletes/test-accounts';
+import { testAccountIds } from '@/lib/athletes/test-accounts';
+import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { addDaysToDateStr, israelToday, memberPackName } from '@/lib/utils';
 import { filterQualifyingRuns } from '@/lib/prs/pr-buckets';
 
@@ -47,7 +48,7 @@ export async function GET(request: Request) {
       supabase.from('groups').select('id, name'),
     ]);
     // Test accounts (migration 201) count only for themselves and staff.
-    const hiddenTest = hiddenTestAccountsFor(await testRead, caller);
+    const hiddenTest = (await callerVisibility(supabase, caller, await testRead)).hidden;
     const member = new Map(((athletes || []) as Ath[]).filter((a) => !hiddenTest.has(a.id)).map((a) => [a.id, a]));
     const runs = filterQualifyingRuns((acts || []) as Act[]).filter((a) => member.has(a.athlete_id));
 

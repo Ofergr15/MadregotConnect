@@ -2,9 +2,10 @@ import { describe, it, expect } from 'vitest';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  BUNDLED_NOTES, applyPick, isSha, releaseEntries, shownNotes, splitByApproval, unreleased,
+  applyPick, isSha, releaseEntries, shownNotes, splitByApproval, unreleased,
   type ReleaseNote, type WhatsNewRelease,
 } from '@/lib/release-notes';
+import { BUNDLED_NOTES } from '@/lib/release-notes-bundled';
 import { initLedger, readWhatsNewLedger, unseenEntries } from '@/lib/whats-new/ledger';
 
 const note = (id: string, extra: Partial<ReleaseNote> = {}): ReleaseNote => ({

@@ -158,7 +158,7 @@ function CandidateCard({
     <button
       type="button"
       onClick={() => onOpen(candidate.id)}
-      className="w-full flex items-center gap-3 px-4 py-3 min-h-[56px] text-right active:bg-page/60"
+      className="w-full flex items-center gap-3 px-4 py-3 min-h-[56px] text-start active:bg-page/60"
     >
       <span className={cn(
         'shrink-0 w-8 h-8 rounded-full flex items-center justify-center text-2xs font-bold',
@@ -333,7 +333,7 @@ export function FunnelBoardView({
                   key={candidate.id}
                   type="button"
                   onClick={() => onOpen(candidate.id)}
-                  className="w-full flex items-center gap-3 px-4 py-3 min-h-[44px] text-right active:bg-page/60"
+                  className="w-full flex items-center gap-3 px-4 py-3 min-h-[44px] text-start active:bg-page/60"
                 >
                   <span className="flex-1 min-w-0">
                     <span className="block text-sm text-ink-500 truncate" dir="auto">{candidate.name}</span>
@@ -759,7 +759,7 @@ export function CandidateSheet({
     age ? <>גיל <bdi dir="ltr">{age}</bdi></> : null,
     city || null,
     // A roster name is Latin by rule, so it is isolated or its words swap in an RTL line.
-    candidate.coachName ? <>מאמן/ת <bdi dir="ltr">{candidate.coachName}</bdi></> : null,
+    candidate.coachName ? <>ליווי: <bdi dir="ltr">{candidate.coachName}</bdi></> : null,
   ].filter(Boolean);
   const firstName = candidate.name.trim().split(/\s+/)[0] || candidate.name;
   const ownerName = placed.owner === 'manager' ? 'מנהל האקדמיה'
@@ -805,7 +805,7 @@ export function CandidateSheet({
       ? onOpenTrainee && candidate.athleteId && (
           <button type="button" onClick={() => onOpenTrainee(candidate.athleteId!)}
             className={cn(FOOT_BTN, 'flex-1 border border-[#E6E6EC] bg-white text-[#4A4B57]')}>
-            לפתוח את המתאמן/ת
+            לפתוח את כרטיס המתאמן
           </button>
         )
       : (onArchive || onAccept) && (
@@ -1020,7 +1020,7 @@ export function CandidateSheet({
               קבלה לאקדמיה
             </span>
             <span className="text-xs font-medium text-ink-400" dir="auto">
-              התקבל/ה <bdi dir="ltr">{shortDate(candidate.acceptedAt)}</bdi>
+              קבלה: <bdi dir="ltr">{shortDate(candidate.acceptedAt)}</bdi>
             </span>
           </button>
         )}

@@ -3,11 +3,17 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireSession, authError } from '@/lib/auth-session';
 import { EVENT_KINDS, isCourseGpxUrl, isEventKind } from '@/lib/events';
-import { resolveAudience, sendPushLocalized } from '@/lib/push';
+import { resolveAudience } from '@/lib/push';
+import { legacyPush } from '@/lib/notifications/legacy-transport';
+import { sendNotification } from '@/lib/notifications/send';
+import { unifiedSendersOn } from '@/lib/notifications/unified-flag';
+import type { NotificationLocale } from '@/lib/notifications/locale';
 import { newEventCopy } from '@/lib/notifications/copy';
 import { israelToday } from '@/lib/utils';
 import { isMissingSchema, normaliseBlocks, projectEvents } from '@/lib/events/lifecycle';
 import { callerIsStaff, optionalCaller, replaceBlocks } from '@/lib/events/server';
+import { withSchedule } from '@/lib/events/schedule';
+import { isCalendarDate } from '@/lib/calendar-date';
 
 export const dynamic = 'force-dynamic';
 
@@ -47,7 +53,7 @@ export async function GET(request: Request) {
     // covers, but was never given it), and an event already under way out of
     // "upcoming". Ends on its own date when it has no end_date.
     // `from` reaches a PostgREST filter string below, so it must be a plain date.
-    const isDate = (v: string | null) => v === null || /^\d{4}-\d{2}-\d{2}$/.test(v);
+    const isDate = (v: string | null) => v === null || isCalendarDate(v);
     if (!isDate(from) || !isDate(to)) {
       return NextResponse.json({ error: 'from/to must be YYYY-MM-DD' }, { status: 400 });
     }
@@ -57,7 +63,9 @@ export async function GET(request: Request) {
     // Events v2: drafts and not-yet-live scheduled events only for verified staff;
     // `pending` never leaves for anyone else. Rows without `status` (pre-184) pass.
     const caller = await optionalCaller(request);
-    return NextResponse.json({ events: projectEvents(data || [], callerIsStaff(caller), new Date()) });
+    // `schedule` (task 149): the start as an instant + the wall clock at the venue and in Israel, so a
+    // phone in Spain and one in Israel count down to the same moment (lib/events/schedule.ts).
+    return NextResponse.json({ events: projectEvents(data || [], callerIsStaff(caller), new Date()).map(withSchedule) });
   } catch (error) {
     console.error('Failed to fetch events:', error);
     return NextResponse.json({ error: 'Failed to fetch events' }, { status: 500 });
@@ -183,14 +191,20 @@ export async function POST(request: Request) {
     // see registration_deadline for the only other date involved), so one
     // push covers both "there's a new event" and "you can register now."
     if (notify !== false) try {
-      const subs = await resolveAudience('all', null);
-      if (subs.length > 0) {
-        await sendPushLocalized(subs, (locale) => ({
-          ...newEventCopy(locale, { kind, name, date }),
-          url: `/dashboard/calendar/${data.id}`,
-          tag: `event-${data.id}`,
-          category: 'events',
-        }));
+      const push = (locale: NotificationLocale) => ({
+        ...newEventCopy(locale, { kind, name, date }),
+        url: `/dashboard/calendar/${data.id}`,
+        tag: `event-${data.id}`,
+        category: 'events' as const,
+      });
+      // notif_unified_senders (d0112): the whole club, nothing sent to an empty audience — as before.
+      if (await unifiedSendersOn()) {
+        await sendNotification('event_new', { audience: 'all', id: null }, { push, skipEmptyPush: true });
+      } else {
+        const subs = await resolveAudience('all', null);
+        if (subs.length > 0) {
+          await legacyPush.localized(subs, push);
+        }
       }
     } catch {
       // best-effort — never let a push failure affect event creation

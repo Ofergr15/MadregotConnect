@@ -1,6 +1,9 @@
-import { computeDistanceBests, filterQualifyingRuns, PR_BUCKETS, type RunActivityRow } from './pr-buckets';
+import { filterQualifyingRuns, PR_BUCKETS, type RunActivityRow } from './pr-buckets';
 import type { PrExclusions } from './exclusions-store';
-import { applyPrOverrides, type PrOverride } from './overrides';
+import { competitionRank } from '@/lib/records/board';
+import { recordBests } from './record-bests';
+import { isPlausibleRecord } from './plausible-time';
+import { prBucket, type PrOverride } from './overrides';
 
 /**
  * The club's records, one ranked table per distance.
@@ -18,9 +21,9 @@ import { applyPrOverrides, type PrOverride } from './overrides';
  * ONCE and hands the grouped rows in here, and the arithmetic — which is the part
  * that has to agree exactly with the profile — stays testable without a database.
  *
- * `computeDistanceBests` + `applyPrOverrides` are called per athlete, in that
- * order, for exactly that reason: a record in this table is the same number the
- * athlete's own profile shows, including a time they stated by hand. If it were
+ * `recordBests` (computeDistanceBests + applyPrOverrides, record-bests.ts) is called
+ * per athlete for exactly that reason — the same function the profile routes call:
+ * a record in this table is the same number the athlete's own profile shows, including a time they stated by hand. If it were
  * derived-only, the first thing anyone would notice is that the table disagrees
  * with the profile it links to.
  *
@@ -90,10 +93,11 @@ export function computeClubRecords({ athletes, runsByAthlete, overridesByAthlete
     const runs = filterQualifyingRuns(runsByAthlete.get(athlete.id) || []);
     if (runs.length === 0 && !overridesByAthlete.get(athlete.id)?.length) continue;
 
-    const bests = applyPrOverrides(
-      computeDistanceBests(runs, { excluded: exclusionsByAthlete?.get(athlete.id) }),
-      overridesByAthlete.get(athlete.id) || [],
-    );
+    // recordBests: the exact function /api/athletes/prs and the stats route call (d0112 item 7).
+    const bests = recordBests(runs, {
+      excluded: exclusionsByAthlete?.get(athlete.id),
+      overrides: overridesByAthlete.get(athlete.id) || [],
+    });
     for (const best of bests) {
       if (best.seconds == null) continue;
       byKey.get(best.key)?.entries.push({
@@ -122,13 +126,14 @@ export function computeClubRecords({ athletes, runsByAthlete, overridesByAthlete
  * Where an athlete stands in each table — the profile links here, so it can say
  * "3rd in the club at 10K" instead of just offering a page.
  *
- * 1-based, and absent for a bucket they have no time in.
+ * 1-based competition rank (equal times share a place, like the board and its
+ * podium), and absent for a bucket they have no time in.
  */
 export function clubRankFor(buckets: ClubRecordBucket[], athleteId: string): Record<string, { rank: number; of: number }> {
   const ranks: Record<string, { rank: number; of: number }> = {};
   for (const bucket of buckets) {
     const index = bucket.entries.findIndex((e) => e.athleteId === athleteId);
-    if (index >= 0) ranks[bucket.key] = { rank: index + 1, of: bucket.entries.length };
+    if (index >= 0) ranks[bucket.key] = { rank: competitionRank(bucket.entries, index), of: bucket.entries.length };
   }
   return ranks;
 }
@@ -148,4 +153,16 @@ export function profileClubRanks(
 ): Record<string, { rank: number; of: number }> {
   if (!isOwnProfile || !buckets) return {};
   return clubRankFor(buckets, athleteId);
+}
+
+/**
+ * d0112 item 4: the club table's buckets with every stated (manual) time that fails the one
+ * plausibility rule left out (lib/prs/plausible-time.ts). Synced rows pass untouched. For a
+ * stored snapshot computed before the rule; a fresh compute already went through recordBests.
+ */
+export function plausibleBuckets<B extends { key: string; entries: Array<{ seconds: number; source?: 'auto' | 'manual' }> }>(buckets: B[]): B[] {
+  return buckets.map((b) => {
+    const meters = prBucket(b.key)?.meters;
+    return { ...b, entries: b.entries.filter((e) => isPlausibleRecord(e, meters)) };
+  });
 }

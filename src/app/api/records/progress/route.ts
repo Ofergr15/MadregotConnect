@@ -36,7 +36,7 @@ export async function GET(request: Request) {
     const db = createServerClient();
     const today = israelToday();
     const [{ snapshot }, roster, bench, own] = await Promise.all([
-      getClubRecords(db), readRoster(db, today), benchmarkBests(db),
+      getClubRecords(db), readRoster(db, today, { viewer: caller }), benchmarkBests(db),
       // The caller's stated times — the PR table applies them, so the curve must too (lib/records/mine-overrides).
       db.from('athlete_pr_overrides').select('bucket_key, seconds, achieved_on, hidden').eq('athlete_id', caller.athleteId)
         .then(({ data }) => new Map(((data || []) as Array<{ bucket_key: string; seconds: number | null; achieved_on: string | null; hidden: boolean | null }>)
@@ -87,6 +87,6 @@ export async function GET(request: Request) {
     });
   } catch (err: any) {
     console.error('records/progress error:', err);
-    return NextResponse.json({ error: err.message || 'Failed to build progress' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to build progress' }, { status: 500 });
   }
 }

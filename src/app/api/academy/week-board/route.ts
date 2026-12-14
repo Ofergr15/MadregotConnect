@@ -26,10 +26,10 @@ import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { COACH_ID } from '@/lib/constants';
 import { planRowsFilter } from '@/lib/plans/scope';
 import { watchDates } from '@/lib/academy/day-cards';
+import { isCalendarDate } from '@/lib/calendar-date';
 
 export const dynamic = 'force-dynamic';
 
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
  * The reps' pace, but only when it was read off the WORK. On a session cut short the effort
@@ -70,7 +70,7 @@ export async function GET(request: Request) {
     const athleteId = searchParams.get('athleteId') || '';
     const asked = searchParams.get('weekStart') || '';
     if (!athleteId) return NextResponse.json({ error: 'athleteId is required' }, { status: 400 });
-    const weekStart = planWeekStartOf(DATE.test(asked) ? asked : null);
+    const weekStart = planWeekStartOf(isCalendarDate(asked) ? asked : null);
     const weekEnd = addDaysToDateStr(weekStart, 6);
 
     const { denied, caller } = await resolveVerifiedCaller(request);

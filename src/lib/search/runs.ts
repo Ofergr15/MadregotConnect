@@ -1,6 +1,7 @@
 import type { createServerClient } from '@/lib/supabase/server';
 import { pendingAthleteIds } from '@/lib/auth/pending-athletes';
-import { testAccountIds, hiddenTestAccountsFor } from '@/lib/athletes/test-accounts';
+import { testAccountIds } from '@/lib/athletes/test-accounts';
+import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { containsPattern, quoteFilterValue } from '@/lib/db/like';
 import { israelToday } from '@/lib/utils';
@@ -49,7 +50,12 @@ export async function searchRuns(supabase: Db, q: string, caller: { athleteId?: 
   const [{ data: people }, pending] = await Promise.all([
     supabase.from('athletes').select('id, name').in('id', ids).eq('status', 'active'),
     Promise.all([pendingAthleteIds(supabase as never), testAccountIds(supabase as never)])
-      .then(([p, t]) => new Set([...p, ...hiddenTestAccountsFor(t, caller)])).catch(() => new Set<string>()),
+      .then(async ([p, t]) => {
+        const { hidden } = await callerVisibility(supabase as never, caller, t);
+        // Pending runners + whoever this caller may not see (for a test-account caller: everyone
+        // outside its demo group — kept as the AllowOnlyHidden set so `has` stays an allow list).
+        return { has: (id: string) => p.has(id) || hidden.has(id) };
+      }).catch(() => ({ has: (_id: string) => false })),
   ]);
   const name = new Map(((people || []) as Array<{ id: string; name: string | null }>).map((p) => [p.id, p.name || '']));
   const me = caller.athleteId ?? null;

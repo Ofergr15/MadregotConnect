@@ -57,7 +57,13 @@ describe('the copy job', () => {
       return new Response(JSON.stringify({ data: { id: `asset-${body.passthrough}`, playback_ids: [{ id: `pb-${body.passthrough}`, policy: 'signed' }] } }), { status: 201 });
     }));
     const videos = ['a', 'b', 'c'].map((id) => ({ id, ms: 50_000, src: () => `https://app/v/${id}` }));
-    const r = await syncMuxCopies(videos, Date.now() + 5000);
+    // The job waits 1.1 s between creates (Mux's rate limit); a fake setTimeout skips the wait
+    // without faking Date, so the deadline check still reads the real clock (task 260).
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    const run = syncMuxCopies(videos, Date.now() + 5000);
+    await vi.advanceTimersByTimeAsync(5000);
+    const r = await run;
+    vi.useRealTimers();
     // 2-minute ceiling, 50 s each: two fit, the third would pass it.
     expect(sent).toEqual(['a', 'b']);
     expect(r).toMatchObject({ sent: 2, preparing: 2 });

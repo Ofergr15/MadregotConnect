@@ -157,6 +157,16 @@ describe('clubRankFor', () => {
     expect(clubRankFor(buckets, 'b')).toEqual({ '5k': { rank: 1, of: 2 } });
     expect(clubRankFor(buckets, 'nobody')).toEqual({});
   });
+  it('equal times share a place, like the board and its podium', () => {
+    const buckets = computeClubRecords({
+      athletes: [athlete('a', 'Dana'), athlete('b', 'Noam'), athlete('c', 'Yael')],
+      runsByAthlete: new Map([['a', [run(5000, 1200)]], ['b', [run(5000, 1200)]], ['c', [run(5000, 1300)]]]),
+      overridesByAthlete: new Map(),
+    });
+    expect(['a', 'b', 'c'].map((id) => clubRankFor(buckets, id)['5k'])).toEqual([
+      { rank: 1, of: 3 }, { rank: 1, of: 3 }, { rank: 3, of: 3 },
+    ]);
+  });
 });
 
 describe('snapshot freshness', () => {

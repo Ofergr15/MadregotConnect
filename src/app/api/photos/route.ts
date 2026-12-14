@@ -11,6 +11,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyRequest, isStaff } from '@/lib/auth/verify';
 import { createServerClient } from '@/lib/supabase/server';
+import { callerVisibility } from '@/lib/athletes/test-caller-scope';
+import { internalErrorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
 
@@ -33,7 +35,7 @@ export async function GET(req: NextRequest) {
         .from('run_photos')
         .select('run_date')
         .order('run_date', { ascending: false });
-      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+      if (error) return NextResponse.json({ error: 'Internal error' }, { status: 500 });
       const dates = [...new Set((data ?? []).map(r => r.run_date))];
       return NextResponse.json({ dates });
     }
@@ -46,7 +48,7 @@ export async function GET(req: NextRequest) {
         .select('id, thumbnail_url, drive_url, filename, processed_at, faces_detected')
         .eq('drive_folder_id', folderId)
         .order('taken_at', { ascending: true });
-      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+      if (error) return NextResponse.json({ error: 'Internal error' }, { status: 500 });
       return NextResponse.json({ photos: data });
     }
 
@@ -66,8 +68,19 @@ export async function GET(req: NextRequest) {
         .eq('run_date', date)
         .order('taken_at', { ascending: true });
 
-      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-      return NextResponse.json({ photos: data });
+      if (error) return NextResponse.json({ error: 'Internal error' }, { status: 500 });
+      // A face matched to a test account (migration 201 — the App Review account) is shown as an
+      // unnamed face to everyone but that account and staff.
+      const vis = await callerVisibility(supabase, { athleteId: user.athleteId, isStaff: isStaff(user.role) });
+      // App Review (01.12): club photos are real members' faces — none for a test-account caller.
+      if (vis.scope) return NextResponse.json({ photos: [] });
+      const hidden = vis.hidden;
+      if (hidden.size === 0) return NextResponse.json({ photos: data });
+      const photos = ((data || []) as Array<{ detected_faces?: Array<{ athlete_id: string | null; athletes?: unknown }> | null }>).map((p) => ({
+        ...p,
+        detected_faces: (p.detected_faces || []).map((f) => (f.athlete_id && hidden.has(f.athlete_id) ? { ...f, athlete_id: null, athletes: null } : f)),
+      }));
+      return NextResponse.json({ photos });
     }
 
     if (rawAthleteId !== null) {
@@ -85,7 +98,7 @@ export async function GET(req: NextRequest) {
         .eq('athlete_id', resolvedId)
         .order('created_at', { ascending: false });
 
-      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+      if (error) return NextResponse.json({ error: 'Internal error' }, { status: 500 });
       return NextResponse.json({ faces: data });
     }
 
@@ -104,7 +117,7 @@ export async function GET(req: NextRequest) {
       .order('created_at', { ascending: false })
       .limit(500);
 
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (error) return NextResponse.json({ error: 'Internal error' }, { status: 500 });
 
     // Group into clusters (null cluster_id = one card per face)
     const clusterMap = new Map<string, {
@@ -134,6 +147,6 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ clusters });
   } catch (error: unknown) {
     console.error('GET /api/photos error:', error);
-    return NextResponse.json({ error: String(error) }, { status: 500 });
+    return NextResponse.json(internalErrorBody(), { status: 500 });
   }
 }

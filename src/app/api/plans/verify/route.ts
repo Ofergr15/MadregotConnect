@@ -6,11 +6,11 @@ import { authError, requireSession } from '@/lib/auth-session';
 import { COACH_ID } from '@/lib/constants';
 import { pdfGlyphs } from '@/lib/plans/verify/pdf-glyphs';
 import { verifyPlan } from '@/lib/plans/verify/compare';
+import { isCalendarDate } from '@/lib/calendar-date';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 // GET /api/plans/verify?week=YYYY-MM-DD → { report, planSavedAt, pdfUrl }
 //
@@ -24,7 +24,7 @@ export async function GET(request: Request) {
   if (!auth.user.isStaff && !auth.user.isSuperUser) return NextResponse.json({ error: 'Staff access required' }, { status: 403 });
 
   const week = new URL(request.url).searchParams.get('week') || '';
-  if (!DATE.test(week)) return NextResponse.json({ error: 'week must be YYYY-MM-DD' }, { status: 400 });
+  if (!isCalendarDate(week)) return NextResponse.json({ error: 'week must be YYYY-MM-DD' }, { status: 400 });
 
   try {
     const supabase = createServerClient();

@@ -3,6 +3,7 @@ import { unstable_cache } from 'next/cache';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireStaff } from '@/lib/auth/self-or-staff';
 import { computeRoster } from '@/lib/coach/roster-server';
+import { isCalendarDate } from '@/lib/calendar-date';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -36,12 +37,12 @@ export async function GET(request: Request) {
   if (denied) return denied;
   try {
     const week = new URL(request.url).searchParams.get('week') || '';
-    if (week && !/^\d{4}-\d{2}-\d{2}$/.test(week)) {
+    if (week && !isCalendarDate(week)) {
       return NextResponse.json({ error: 'week must be YYYY-MM-DD' }, { status: 400 });
     }
     return NextResponse.json(await roster(week));
   } catch (error: any) {
     console.error('[coach/roster] failed:', error);
-    return NextResponse.json({ error: error?.message || 'Failed to load roster' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to load roster' }, { status: 500 });
   }
 }

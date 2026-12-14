@@ -1,4 +1,5 @@
 import { withoutDraftsFor } from '@/lib/plans/scope';
+import { shiftWeekStart } from '@/lib/utils';
 import { withServerTiming } from '@/lib/perf/server-timing';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
@@ -10,6 +11,7 @@ import { rethrowIfDynamicBailout } from '@/lib/dynamic-bailout';
 import { getDisplayWeekStart, extractWorkouts, getWorkoutKm, buildWeekBreakdown, dedupeWorkoutsByDay } from '@/lib/plans/workout-parsing';
 import { academyOnlyReader, ownPlanRowsCount, withoutOwnRows } from '@/lib/plans/scope-server';
 import { daySessionWorkouts, mergeDaySessions } from '@/lib/day-session/week-merge';
+import { planCoachFor } from '@/lib/plans/plan-coach';
 
 // A coach pushes a new plan roughly once a week (weekly_plans has only 10
 // rows total, live-verified), so a few minutes of staleness is invisible to
@@ -97,13 +99,13 @@ async function handleGET(request: Request) {
 
     // Previous week = 7 days before the DISPLAYED week (keeps the delta correct
     // after the Saturday-evening rollover).
-    const prevWeek = new Date(currentWeekStart);
-    prevWeek.setUTCDate(prevWeek.getUTCDate() - 7);
-    const previousWeekStartStr = prevWeek.toISOString().split('T')[0];
+    const previousWeekStartStr = shiftWeekStart(currentWeekStart, -1);
     // Same rule as the current week, for the same reason: a delta against an
     // arbitrary older week is not a week-over-week delta. No previous plan means
     // no comparison, which `weekDelta` already expresses as 0 (the pill hides).
     const prevPlan = uniquePlans.find(p => p.week_start_date === previousWeekStartStr);
+    // Who wrote the displayed week's plan (X4): a staff author from the plan-builder versions, else null.
+    const planCoachRead = planCoachFor(supabase as never, currentPlan?.id);
 
     // Per-day distances/types + every session of the displayed week — shared
     // with /api/plans/week so the Program page's arbitrary-week view can never
@@ -175,6 +177,9 @@ async function handleGET(request: Request) {
       // Lets the dashboard hero card show a "new workouts" badge for a
       // couple of days after the plan first went out.
       publishedAt: currentPlan?.status === 'pushed' ? currentPlan.created_at : null,
+      // The coach who wrote this week's plan, `{ id, name }` — null when there is no plan, no
+      // recorded author, or the author is not staff (lib/plans/plan-coach.ts). Additive.
+      planCoach: await planCoachRead,
     });
   } catch (error) {
     rethrowIfDynamicBailout(error);

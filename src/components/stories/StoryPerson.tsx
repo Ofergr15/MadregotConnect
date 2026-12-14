@@ -76,7 +76,7 @@ export function StoryPerson({ feature, athleteId, period, backHref }: { feature:
   }, [p]);
 
   const first = (row?.config.displayName || p?.name || '').trim().split(/\s+/)[0];
-  const body = birthdayBody(first || 'חבר/ה', athleteId);
+  const body = birthdayBody(first || 'מישהו מהמועדון', athleteId);
   const publicOn = isBirthday && !!p?.settings.feed_post;
   const places: Place[] = [];
   if (publicOn && placement !== 'circle') places.push('feed');
@@ -169,7 +169,7 @@ export function StoryPerson({ feature, athleteId, period, backHref }: { feature:
         </div>}
         <div className="flex min-h-[60px] items-center gap-3 border-t-[0.5px] border-black/[0.08] px-4 py-2">
           <span className="min-w-0 flex-1">
-            <b className="block text-[15px] text-ink-900">התראה ל{first || 'חוגג/ת'}</b>
+            <b className="block text-[15px] text-ink-900">התראה{first ? ` ל${first}` : ''}</b>
             <small className="block truncate text-13 text-ink-400">
               {p?.settings.send_push === false ? 'התראות כבויות לכל המועדון' : p ? `${feature === 'weekly' ? 'שבת מ־12:00' : `${dayWord(dayOf(p.effective.publishAt), p.today)} ${clock(p.effective.publishAt)}`} · ״${p.push?.title ?? ''}״` : ''}
             </small>
@@ -201,7 +201,7 @@ export function StoryPerson({ feature, athleteId, period, backHref }: { feature:
       </div>}
 
       <button type="button" disabled={busy} onClick={() => void patch({ action: skipped ? 'unskip' : 'skip_year' }, skipped ? 'חזר' : 'לא יישלח השנה')}
-        className="mt-3 block w-full py-2 text-center text-13 text-ink-400">{skipped ? 'בכל זאת לשלוח' : `לא לשלוח ל${first || 'חוגג/ת'} ${isBirthday ? 'השנה' : 'הפעם'}`}</button>
+        className="mt-3 block w-full py-2 text-center text-13 text-ink-400">{skipped ? 'בכל זאת לשלוח' : `לא לשלוח${first ? ` ל${first}` : ''} ${isBirthday ? 'השנה' : 'הפעם'}`}</button>
 
       {msg && <p role="status" className={cn('mt-1 text-center text-13 font-bold', msg.bad ? 'text-accent-red-ink' : 'text-[#15803d]')}>{msg.text}</p>}
 

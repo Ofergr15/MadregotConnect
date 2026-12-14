@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Clock, EyeOff, Send, Watch } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Clock, EyeOff, Watch } from 'lucide-react';
 import { apiHeaders } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { initialsOf } from './types';
@@ -288,7 +288,7 @@ function Row({ row }: { row: DispatchRow }) {
   const detail = detailText(row);
 
   return (
-    <div className="flex items-center gap-3 rounded-card bg-card px-3 py-3 text-right">
+    <div className="flex items-center gap-3 rounded-card bg-card px-3 py-3 text-start">
       <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-page text-xs font-bold text-ink-500">
         {initialsOf(row.name)}
       </div>
@@ -410,6 +410,3 @@ export function WatchDispatch({
   if (!report) return <p className="py-6 text-center text-xs text-ink-400">טוען…</p>;
   return <DispatchList report={report} weekStart={weekStart} onBuild={onBuild} onChanged={() => setReload(n => n + 1)} />;
 }
-
-/** The icon the tab uses, exported so the page does not import lucide twice. */
-export const DispatchIcon = Send;

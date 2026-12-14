@@ -48,6 +48,15 @@ export function isMissingTable(error: unknown): boolean {
   return code === '42P01' || code === 'PGRST205';
 }
 
+/**
+ * True when `error` says the table OR a column it reads isn't there (42P01/PGRST205, 42703/PGRST204).
+ * A roster read that hits this has read the whole truth — the source doesn't exist yet, so nobody
+ * comes from it — which is different from a timeout, where the truth is unknown.
+ */
+export function isSchemaMissing(error: unknown): boolean {
+  return isMissingTable(error) || isMissingColumn(error);
+}
+
 /** Drop keys from every row of an insert payload, for the retry after the above. */
 export function withoutColumns<T extends Record<string, unknown>>(
   rows: T[],

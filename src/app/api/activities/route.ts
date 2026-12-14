@@ -24,6 +24,7 @@
  * caller sees, so none needs its own authorization.
  */
 import { NextResponse } from 'next/server';
+import { gpsWithheld, stripGps, youthAthleteIds } from '@/lib/youth/world';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireCallerForAthlete } from '@/lib/auth/self-or-staff';
 
@@ -107,10 +108,14 @@ export async function GET(request: Request) {
     // of widening this stays visible.
     const volumeCols = `id, athlete_id, start_time, distance`;
 
+    // `calories` (task 102): the weekly report (WeekSummaryCard, share → this week)
+    // sums it, and it is one number — additive for the native list readers.
+    // `max_hr` + `location_name` (decision 28.11): the week screen's collapsed card draws
+    // them (HR-zone ceiling, "time · place") and that screen moved to this shape.
     const listCols = `
         id, athlete_id, source, activity_name, activity_type,
-        start_time, distance, duration, moving_duration, average_pace, average_hr,
-        elevation_gain, has_polyline, created_at,
+        start_time, distance, duration, moving_duration, average_pace, average_hr, max_hr,
+        elevation_gain, calories, location_name, has_polyline, created_at,
         athletes (name)`;
 
     const baseCols = `
@@ -184,7 +189,10 @@ export async function GET(request: Request) {
       if (!mErr) matched = new Set((m || []).map((r: any) => r.activity_id));
     }
 
-    const enriched = (activities || []).map((a: any) => ({
+    // U21 youth (migration 414): no GPS trace, preview or start point on a youth's run, and none
+    // for a youth caller. Data-based; with no youth nothing is stripped.
+    const youth = await youthAthleteIds(supabase);
+    const enriched = (activities || []).map((row: { athlete_id?: string | null }) => (gpsWithheld(youth, caller, row.athlete_id) ? stripGps(row) : row)).map((a: any) => ({
       ...a,
       athlete_name: a.athletes?.name || 'Unknown',
       athletes: undefined,
@@ -194,6 +202,6 @@ export async function GET(request: Request) {
     return NextResponse.json({ activities: enriched });
   } catch (error: any) {
     console.error('Fetch activities error:', error);
-    return NextResponse.json({ error: error.message || 'Failed to fetch' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to fetch' }, { status: 500 });
   }
 }

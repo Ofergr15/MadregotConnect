@@ -1,7 +1,7 @@
 'use client';
 
 import { SurveyVote, type SurveyDraft } from '@/components/feed/SurveyVote';
-import { useState, useCallback } from 'react';
+import { useState, useCallback, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { hintActivityAthlete } from '@/lib/activity/open-hint';
@@ -10,9 +10,11 @@ import { activityDayRelation, cn, formatActivityDate, formatActivityTime, resolv
 import { useTranslations, useFormatter, useLocale, useNow } from 'next-intl';
 import { toggleLike } from '@/lib/feed-client';
 import { FeedLikesSheet } from '@/components/FeedLikesSheet';
+import { sizedImageUrl } from '@/lib/images/variants';
 import { FeedAvatar } from '@/components/FeedAvatar';
 import { ShareSheet } from '@/components/ShareSheet';
 import { RouteMinimap } from '@/components/RouteMinimap';
+import { useFeature } from '@/lib/features/use-feature';
 import { FeedBodyText } from '@/components/FeedBodyText';
 import { ExecutionBadge } from '@/components/activity/ExecutionBadge';
 import { toAchievementPayload } from '@/lib/feed/project';
@@ -373,7 +375,8 @@ export function ActionRow({
       <div className={cn(bleed, 'mt-1 flex items-stretch border-t border-page')}>
         <button
           onClick={handleLike}
-          aria-label={liked ? t('unlike') : t('like')}
+          // No aria-label: the visible "אהבתי" + aria-pressed say it all, and a "בטל לייק"
+          // label over a visible "אהבתי" failed WCAG 2.5.3 "label in name" (task 111).
           aria-pressed={liked}
           className={cn(
             'flex min-h-11 flex-1 items-center justify-center gap-1.5 text-[13px] font-semibold transition-colors active:bg-page/60',
@@ -384,10 +387,12 @@ export function ActionRow({
           {t('actionLike')}
         </button>
 
-        {/* The label is not decoration: without it VoiceOver announced a bare "3". */}
+        {/* The label is not decoration: without it VoiceOver announced a bare "3". It
+            starts with the visible word, so it also passes WCAG 2.5.3 "label in name"
+            (a "תגובות" label over a visible "תגובה" failed it — axe, task 111). */}
         <button
           onClick={onCommentPress}
-          aria-label={t('comments')}
+          aria-label={commentCount > 0 ? `${t('actionComment')} ${commentCount}` : t('actionComment')}
           className="flex min-h-11 flex-1 items-center justify-center gap-1.5 border-s border-page text-[13px] font-semibold text-ink-500 transition-colors hover:text-ink-700 active:bg-page/60"
         >
           <MessageCircle className="h-[18px] w-[18px]" />
@@ -400,7 +405,8 @@ export function ActionRow({
         {item.activity && isMyActivity && (
           <button
             onClick={() => setShareOpen(true)}
-            aria-label={t('shareToStory')}
+            // Visible word first (WCAG 2.5.3 "label in name", task 111), the detail after it.
+            aria-label={`${t('actionShare')} · ${t('shareToStory')}`}
             className="flex min-h-11 flex-1 items-center justify-center gap-1.5 border-s border-page text-[13px] font-semibold text-ink-500 transition-colors hover:text-ink-700 active:bg-page/60"
           >
             <Share2 className="h-[18px] w-[18px]" />
@@ -411,7 +417,7 @@ export function ActionRow({
         {canOpenRunChat && (
           <button
             onClick={() => router.push(`/dashboard/run-chat/${item.activity!.id}`)}
-            aria-label={runChatLabel}
+            aria-label={`${t('actionChat')} · ${runChatLabel}`}
             className="flex min-h-11 flex-1 items-center justify-center gap-1.5 border-s border-page text-[13px] font-semibold text-ink-500 transition-colors hover:text-brand-600 active:bg-page/60"
           >
             <MessagesSquare className="h-[18px] w-[18px]" />
@@ -609,6 +615,25 @@ function ActivityCard({
   // elevation charts. It used to be a dead end — the only tap target was the
   // run-chat button in the action row.
   const openDetail = () => { hintActivityAthlete(act.id, act.athleteId); router.push(`/dashboard/activities/${act.id}`); };
+  // Flag `web_feed_quiet` (default off): the native app's approved "quiet" density.
+  const quiet = useFeature('web_feed_quiet');
+
+  if (quiet) {
+    return (
+      <QuietActivityCard
+        item={item}
+        commentCount={commentCount}
+        myAthleteId={myAthleteId}
+        isStaff={isStaff}
+        onComment={onComment}
+        onDelete={onDelete}
+        openDetail={openDetail}
+        title={displayRunName(act.activityName, act.startTime, locale, act.qualityName)}
+        viewDetailsLabel={t('viewDetails')}
+        prBadge={prBuckets ? <PrBadge buckets={prBuckets} /> : null}
+      />
+    );
+  }
 
   return (
     <div className="bg-card rounded-[20px] overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
@@ -636,7 +661,6 @@ function ActivityCard({
               openDetail();
             }
           }}
-          aria-label={t('viewDetails')}
           className="-mx-2 px-2 pt-0.5 pb-0 rounded-xl cursor-pointer transition-colors hover:bg-page/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600/40"
         >
           {/* Hebrew for the watch's automatic names, the time of day for a bare
@@ -646,6 +670,9 @@ function ActivityCard({
           </p>
 
           <CardStats act={act} />
+          {/* The hint rides AFTER the visible run name and stats instead of replacing
+              them as an aria-label did (WCAG 2.5.3 "label in name", task 111). */}
+          <span className="sr-only">{t('viewDetails')}</span>
 
           {/* Whether these were the numbers asked for — one slim line, for the
               runner and staff only (the payload carries no score for anyone else). */}
@@ -664,6 +691,82 @@ function ActivityCard({
           <p className="text-sm text-ink-500 mb-2 leading-relaxed"><FeedBodyText body={item.body} /></p>
         )}
 
+        <ActionRow
+          item={item}
+          commentCount={commentCount}
+          myAthleteId={myAthleteId}
+          isStaff={isStaff}
+          onCommentPress={onComment}
+          onDelete={onDelete}
+        />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The "quiet" activity card (flag `web_feed_quiet`): one row per run — title and
+ * the three numbers on the start side, a small square route map on the end side —
+ * the density the native feed shipped with. Same content and tap targets as the
+ * full card; only the layout is tighter. Masking is unchanged: everything here
+ * reads the same projected `act` fields.
+ */
+function QuietActivityCard({
+  item,
+  commentCount,
+  myAthleteId,
+  isStaff,
+  onComment,
+  onDelete,
+  openDetail,
+  title,
+  viewDetailsLabel,
+  prBadge,
+}: {
+  item: FeedItem;
+  commentCount: number;
+  myAthleteId: string | null;
+  isStaff: boolean;
+  onComment: () => void;
+  onDelete?: () => void;
+  openDetail: () => void;
+  title: string;
+  viewDetailsLabel: string;
+  prBadge: ReactNode;
+}) {
+  const act = item.activity!;
+  const hasRoute = !!act.routePreview && act.routePreview.length > 2;
+  return (
+    <div className="bg-card rounded-[20px] overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.04)]" data-density="quiet">
+      <div className="px-3.5 pt-2.5">
+        <div className="flex items-start gap-3">
+          <div className="flex-1 min-w-0"><AuthorRow item={item} /></div>
+          {prBadge && <div className="mt-1">{prBadge}</div>}
+        </div>
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={openDetail}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openDetail(); }
+          }}
+          aria-label={viewDetailsLabel}
+          className="-mx-2 flex items-center gap-3 rounded-xl px-2 py-1 cursor-pointer transition-colors hover:bg-page/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600/40"
+        >
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-extrabold leading-snug text-ink-900" dir="auto">{title}</p>
+            <CardStats act={act} />
+            <ExecutionBadge summary={act.planVerdict} showChevron compact />
+          </div>
+          {hasRoute && (
+            <div className="h-[72px] w-[72px] shrink-0 overflow-hidden rounded-tile">
+              <RouteMinimap points={act.routePreview!} paces={act.paceBands} width={72} height={72} flush />
+            </div>
+          )}
+        </div>
+        {item.body && (
+          <p className="text-sm text-ink-500 mb-1 leading-relaxed line-clamp-2"><FeedBodyText body={item.body} /></p>
+        )}
         <ActionRow
           item={item}
           commentCount={commentCount}
@@ -797,7 +900,7 @@ function SessionPhotosCard({
                 className={cn('relative overflow-hidden bg-page', shown.length === 3 && i === 0 && 'row-span-2', shown.length === 2 && 'row-span-2')}
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={m.url} alt="" className="h-full w-full object-cover" />
+                <img src={sizedImageUrl(m.url, shown.length === 1 ? 390 : 200) ?? m.url} alt="" className="h-full w-full object-cover" />
                 {more > 0 && i === shown.length - 1 && (
                   <span className="absolute inset-0 flex items-center justify-center bg-black/45 text-xl font-black text-white">
                     <bdi dir="ltr">+{more}</bdi>
@@ -954,7 +1057,7 @@ function PostCard({
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
-                  src={m.url}
+                  src={sizedImageUrl(m.url, item.media.length === 1 ? 390 : 200) ?? m.url}
                   alt=""
                   className="w-full object-cover"
                   style={{

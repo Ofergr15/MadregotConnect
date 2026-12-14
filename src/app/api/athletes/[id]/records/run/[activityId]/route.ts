@@ -95,6 +95,6 @@ export async function GET(
     return NextResponse.json({ unmeasured, records, excludedFrom });
   } catch (error: any) {
     console.error('Run records error:', error);
-    return NextResponse.json({ error: error.message || 'Failed' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed' }, { status: 500 });
   }
 }

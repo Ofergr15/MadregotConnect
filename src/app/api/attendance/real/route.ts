@@ -3,10 +3,10 @@ import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { israelToday } from '@/lib/utils';
 import { activeRoster, people, presenceBetween, sessionsBetween } from '@/lib/attendance/real-server';
+import { isCalendarDate } from '@/lib/calendar-date';
 
 export const dynamic = 'force-dynamic';
 
-const ISO = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
  * GET /api/attendance/real?from=YYYY-MM-DD&to=YYYY-MM-DD — staff only.
@@ -19,7 +19,7 @@ export async function GET(request: Request) {
   if (!caller.isSuperUser && !caller.isStaff) return NextResponse.json({ error: 'Staff access required' }, { status: 403 });
   const q = new URL(request.url).searchParams;
   const from = q.get('from') || '', to = q.get('to') || '';
-  if (!ISO.test(from) || !ISO.test(to) || from > to) return NextResponse.json({ error: 'from and to required' }, { status: 400 });
+  if (!isCalendarDate(from) || !isCalendarDate(to) || from > to) return NextResponse.json({ error: 'from and to required' }, { status: 400 });
   // At most ~10 weeks: each held day reads one morning of routes.
   if (Date.parse(to) - Date.parse(from) > 75 * 86_400_000) return NextResponse.json({ error: 'range too long' }, { status: 400 });
   try {

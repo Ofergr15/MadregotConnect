@@ -5,6 +5,7 @@ import { getStreamServerClient, CHANNEL_TYPE } from '@/lib/stream/server';
 import { academyChannelId } from '@/lib/academy/thread';
 import { isAcademyManager } from '@/lib/academy/pairing-server';
 import { coachIdsOf } from '@/lib/academy/trainee-coaches';
+import { internalErrorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
 
@@ -48,7 +49,7 @@ export async function POST(request: Request) {
       .select('id, academy_coach_id')
       .eq('id', athleteId)
       .maybeSingle();
-    if (error) return NextResponse.json({ error: error.message }, { status: 500, headers: NO_STORE });
+    if (error) return NextResponse.json({ error: 'Internal error' }, { status: 500, headers: NO_STORE });
     if (!trainee) return NextResponse.json({ error: 'not found' }, { status: 404, headers: NO_STORE });
 
     const isSelf = caller.athleteId === trainee.id;
@@ -68,6 +69,6 @@ export async function POST(request: Request) {
     );
   } catch (err: unknown) {
     console.error('POST /api/academy/threads/read error:', err);
-    return NextResponse.json({ error: String(err) }, { status: 500, headers: NO_STORE });
+    return NextResponse.json(internalErrorBody(), { status: 500, headers: NO_STORE });
   }
 }

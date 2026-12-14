@@ -1,0 +1,907 @@
+{
+ "from": "2026-12-06",
+ "to": "2026-12-12",
+ "today": {
+  "distance": 0.15,
+  "duration": 0.15,
+  "paceSec": 10,
+  "hrBpm": 5
+ },
+ "athletes": [
+  {
+   "id": "00000000-0000-4000-8000-000000000001",
+   "name": "נועה לוי",
+   "group_id": "00000000-0000-4000-8000-000000000901"
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000002",
+   "name": "איתי כהן",
+   "group_id": "00000000-0000-4000-8000-000000000901"
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000003",
+   "name": "שירה מזרחי",
+   "group_id": "00000000-0000-4000-8000-000000000901"
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000004",
+   "name": "עומר פרץ",
+   "group_id": "00000000-0000-4000-8000-000000000901"
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000005",
+   "name": "דנה אברהם",
+   "group_id": "00000000-0000-4000-8000-000000000902"
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000006",
+   "name": "יונתן ביטון",
+   "group_id": "00000000-0000-4000-8000-000000000902"
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000007",
+   "name": "מאיה פרידמן",
+   "group_id": "00000000-0000-4000-8000-000000000902"
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000008",
+   "name": "רועי שלום",
+   "group_id": "00000000-0000-4000-8000-000000000902"
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000009",
+   "name": "טל גבאי",
+   "group_id": "00000000-0000-4000-8000-000000000902"
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000010",
+   "name": "אורי חדד",
+   "group_id": "00000000-0000-4000-8000-000000000903"
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000011",
+   "name": "ליאור אזולאי",
+   "group_id": "00000000-0000-4000-8000-000000000903"
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000012",
+   "name": "הדר נחום",
+   "group_id": "00000000-0000-4000-8000-000000000903"
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000013",
+   "name": "גיל רוזן",
+   "group_id": "00000000-0000-4000-8000-000000000903"
+  }
+ ],
+ "groups": [
+  {
+   "id": "00000000-0000-4000-8000-000000000901",
+   "name": "Group 1"
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000902",
+   "name": "Group 2"
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000903",
+   "name": "Group 3"
+  }
+ ],
+ "activities": [
+  {
+   "id": "00000000-0000-4000-8000-000000005001",
+   "athlete_id": "00000000-0000-4000-8000-000000000001",
+   "garmin_activity_id": null,
+   "start_time": "2026-12-08T06:12:00",
+   "distance": 7623,
+   "duration": 1685,
+   "moving_duration": 1685,
+   "average_pace": 221,
+   "activity_type": "running",
+   "laps": null,
+   "executed_workout": null
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000005002",
+   "athlete_id": "00000000-0000-4000-8000-000000000001",
+   "garmin_activity_id": null,
+   "start_time": "2026-12-11T06:13:00",
+   "distance": 16170,
+   "duration": 4867,
+   "moving_duration": 4867,
+   "average_pace": 301,
+   "activity_type": "running",
+   "laps": null,
+   "executed_workout": null
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000005003",
+   "athlete_id": "00000000-0000-4000-8000-000000000002",
+   "garmin_activity_id": null,
+   "start_time": "2026-12-06T06:14:00",
+   "distance": 10186,
+   "duration": 3158,
+   "moving_duration": 3158,
+   "average_pace": 310,
+   "activity_type": "running",
+   "laps": null,
+   "executed_workout": null
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000005004",
+   "athlete_id": "00000000-0000-4000-8000-000000000002",
+   "garmin_activity_id": null,
+   "start_time": "2026-12-08T06:15:00",
+   "distance": 8181,
+   "duration": 1890,
+   "moving_duration": 1890,
+   "average_pace": 231,
+   "activity_type": "running",
+   "laps": null,
+   "executed_workout": null
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000005005",
+   "athlete_id": "00000000-0000-4000-8000-000000000002",
+   "garmin_activity_id": null,
+   "start_time": "2026-12-11T06:16:00",
+   "distance": 15646,
+   "duration": 4897,
+   "moving_duration": 4897,
+   "average_pace": 313,
+   "activity_type": "running",
+   "laps": null,
+   "executed_workout": null
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000005006",
+   "athlete_id": "00000000-0000-4000-8000-000000000003",
+   "garmin_activity_id": null,
+   "start_time": "2026-12-06T06:17:00",
+   "distance": 10004,
+   "duration": 2841,
+   "moving_duration": 2841,
+   "average_pace": 284,
+   "activity_type": "running",
+   "laps": null,
+   "executed_workout": null
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000005007",
+   "athlete_id": "00000000-0000-4000-8000-000000000003",
+   "garmin_activity_id": null,
+   "start_time": "2026-12-08T06:18:00",
+   "distance": 8273,
+   "duration": 1853,
+   "moving_duration": 1853,
+   "average_pace": 224,
+   "activity_type": "running",
+   "laps": null,
+   "executed_workout": null
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000005008",
+   "athlete_id": "00000000-0000-4000-8000-000000000003",
+   "garmin_activity_id": null,
+   "start_time": "2026-12-11T06:19:00",
+   "distance": 15547,
+   "duration": 4742,
+   "moving_duration": 4742,
+   "average_pace": 305,
+   "activity_type": "running",
+   "laps": null,
+   "executed_workout": null
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000005009",
+   "athlete_id": "00000000-0000-4000-8000-000000000004",
+   "garmin_activity_id": null,
+   "start_time": "2026-12-06T06:20:00",
+   "distance": 10027,
+   "duration": 3038,
+   "moving_duration": 3038,
+   "average_pace": 303,
+   "activity_type": "running",
+   "laps": null,
+   "executed_workout": null
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000005010",
+   "athlete_id": "00000000-0000-4000-8000-000000000004",
+   "garmin_activity_id": null,
+   "start_time": "2026-12-08T06:21:00",
+   "distance": 8085,
+   "duration": 2005,
+   "moving_duration": 2005,
+   "average_pace": 248,
+   "activity_type": "running",
+   "laps": null,
+   "executed_workout": null
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000005011",
+   "athlete_id": "00000000-0000-4000-8000-000000000004",
+   "garmin_activity_id": null,
+   "start_time": "2026-12-11T06:22:00",
+   "distance": 15786,
+   "duration": 4846,
+   "moving_duration": 4846,
+   "average_pace": 307,
+   "activity_type": "running",
+   "laps": null,
+   "executed_workout": null
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000005012",
+   "athlete_id": "00000000-0000-4000-8000-000000000005",
+   "garmin_activity_id": null,
+   "start_time": "2026-12-06T06:23:00",
+   "distance": 9863,
+   "duration": 2949,
+   "moving_duration": 2949,
+   "average_pace": 299,
+   "activity_type": "running",
+   "laps": null,
+   "executed_workout": null
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000005013",
+   "athlete_id": "00000000-0000-4000-8000-000000000005",
+   "garmin_activity_id": null,
+   "start_time": "2026-12-08T06:24:00",
+   "distance": 8184,
+   "duration": 2177,
+   "moving_duration": 2177,
+   "average_pace": 266,
+   "activity_type": "running",
+   "laps": null,
+   "executed_workout": null
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000005014",
+   "athlete_id": "00000000-0000-4000-8000-000000000005",
+   "garmin_activity_id": null,
+   "start_time": "2026-12-11T06:25:00",
+   "distance": 16730,
+   "duration": 5404,
+   "moving_duration": 5404,
+   "average_pace": 323,
+   "activity_type": "running",
+   "laps": null,
+   "executed_workout": null
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000005015",
+   "athlete_id": "00000000-0000-4000-8000-000000000006",
+   "garmin_activity_id": null,
+   "start_time": "2026-12-06T06:26:00",
+   "distance": 10362,
+   "duration": 3067,
+   "moving_duration": 3067,
+   "average_pace": 296,
+   "activity_type": "running",
+   "laps": null,
+   "executed_workout": null
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000005016",
+   "athlete_id": "00000000-0000-4000-8000-000000000006",
+   "garmin_activity_id": null,
+   "start_time": "2026-12-08T06:27:00",
+   "distance": 7785,
+   "duration": 2024,
+   "moving_duration": 2024,
+   "average_pace": 260,
+   "activity_type": "running",
+   "laps": null,
+   "executed_workout": null
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000005017",
+   "athlete_id": "00000000-0000-4000-8000-000000000006",
+   "garmin_activity_id": null,
+   "start_time": "2026-12-11T06:28:00",
+   "distance": 16116,
+   "duration": 5496,
+   "moving_duration": 5496,
+   "average_pace": 341,
+   "activity_type": "running",
+   "laps": null,
+   "executed_workout": null
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000005018",
+   "athlete_id": "00000000-0000-4000-8000-000000000007",
+   "garmin_activity_id": null,
+   "start_time": "2026-12-06T06:29:00",
+   "distance": 10142,
+   "duration": 3266,
+   "moving_duration": 3266,
+   "average_pace": 322,
+   "activity_type": "running",
+   "laps": null,
+   "executed_workout": null
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000005019",
+   "athlete_id": "00000000-0000-4000-8000-000000000008",
+   "garmin_activity_id": null,
+   "start_time": "2026-12-06T06:30:00",
+   "distance": 9881,
+   "duration": 3004,
+   "moving_duration": 3004,
+   "average_pace": 304,
+   "activity_type": "running",
+   "laps": null,
+   "executed_workout": null
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000005020",
+   "athlete_id": "00000000-0000-4000-8000-000000000008",
+   "garmin_activity_id": null,
+   "start_time": "2026-12-08T06:31:00",
+   "distance": 7928,
+   "duration": 2164,
+   "moving_duration": 2164,
+   "average_pace": 273,
+   "activity_type": "running",
+   "laps": null,
+   "executed_workout": null
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000005021",
+   "athlete_id": "00000000-0000-4000-8000-000000000009",
+   "garmin_activity_id": null,
+   "start_time": "2026-12-06T06:32:00",
+   "distance": 10044,
+   "duration": 3395,
+   "moving_duration": 3395,
+   "average_pace": 338,
+   "activity_type": "running",
+   "laps": null,
+   "executed_workout": null
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000005022",
+   "athlete_id": "00000000-0000-4000-8000-000000000009",
+   "garmin_activity_id": null,
+   "start_time": "2026-12-08T06:33:00",
+   "distance": 8350,
+   "duration": 2213,
+   "moving_duration": 2213,
+   "average_pace": 265,
+   "activity_type": "running",
+   "laps": null,
+   "executed_workout": null
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000005023",
+   "athlete_id": "00000000-0000-4000-8000-000000000009",
+   "garmin_activity_id": null,
+   "start_time": "2026-12-11T06:34:00",
+   "distance": 15927,
+   "duration": 4953,
+   "moving_duration": 4953,
+   "average_pace": 311,
+   "activity_type": "running",
+   "laps": null,
+   "executed_workout": null
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000005024",
+   "athlete_id": "00000000-0000-4000-8000-000000000010",
+   "garmin_activity_id": null,
+   "start_time": "2026-12-08T06:35:00",
+   "distance": 8335,
+   "duration": 2217,
+   "moving_duration": 2217,
+   "average_pace": 266,
+   "activity_type": "running",
+   "laps": null,
+   "executed_workout": null
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000005025",
+   "athlete_id": "00000000-0000-4000-8000-000000000010",
+   "garmin_activity_id": null,
+   "start_time": "2026-12-11T06:36:00",
+   "distance": 15620,
+   "duration": 5795,
+   "moving_duration": 5795,
+   "average_pace": 371,
+   "activity_type": "running",
+   "laps": null,
+   "executed_workout": null
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000005026",
+   "athlete_id": "00000000-0000-4000-8000-000000000011",
+   "garmin_activity_id": null,
+   "start_time": "2026-12-06T06:37:00",
+   "distance": 9517,
+   "duration": 3483,
+   "moving_duration": 3483,
+   "average_pace": 366,
+   "activity_type": "running",
+   "laps": null,
+   "executed_workout": null
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000005027",
+   "athlete_id": "00000000-0000-4000-8000-000000000011",
+   "garmin_activity_id": null,
+   "start_time": "2026-12-08T06:38:00",
+   "distance": 8149,
+   "duration": 2274,
+   "moving_duration": 2274,
+   "average_pace": 279,
+   "activity_type": "running",
+   "laps": null,
+   "executed_workout": null
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000005028",
+   "athlete_id": "00000000-0000-4000-8000-000000000011",
+   "garmin_activity_id": null,
+   "start_time": "2026-12-11T06:39:00",
+   "distance": 15351,
+   "duration": 5311,
+   "moving_duration": 5311,
+   "average_pace": 346,
+   "activity_type": "running",
+   "laps": null,
+   "executed_workout": null
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000005029",
+   "athlete_id": "00000000-0000-4000-8000-000000000012",
+   "garmin_activity_id": null,
+   "start_time": "2026-12-06T06:40:00",
+   "distance": 10098,
+   "duration": 3716,
+   "moving_duration": 3716,
+   "average_pace": 368,
+   "activity_type": "running",
+   "laps": null,
+   "executed_workout": null
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000005030",
+   "athlete_id": "00000000-0000-4000-8000-000000000012",
+   "garmin_activity_id": null,
+   "start_time": "2026-12-08T06:41:00",
+   "distance": 7633,
+   "duration": 2252,
+   "moving_duration": 2252,
+   "average_pace": 295,
+   "activity_type": "running",
+   "laps": null,
+   "executed_workout": null
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000005031",
+   "athlete_id": "00000000-0000-4000-8000-000000000012",
+   "garmin_activity_id": null,
+   "start_time": "2026-12-11T06:42:00",
+   "distance": 15585,
+   "duration": 5673,
+   "moving_duration": 5673,
+   "average_pace": 364,
+   "activity_type": "running",
+   "laps": null,
+   "executed_workout": null
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000005032",
+   "athlete_id": "00000000-0000-4000-8000-000000000013",
+   "garmin_activity_id": null,
+   "start_time": "2026-12-06T06:43:00",
+   "distance": 10364,
+   "duration": 3804,
+   "moving_duration": 3804,
+   "average_pace": 367,
+   "activity_type": "running",
+   "laps": null,
+   "executed_workout": null
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000005033",
+   "athlete_id": "00000000-0000-4000-8000-000000000013",
+   "garmin_activity_id": null,
+   "start_time": "2026-12-08T06:44:00",
+   "distance": 8361,
+   "duration": 2383,
+   "moving_duration": 2383,
+   "average_pace": 285,
+   "activity_type": "running",
+   "laps": null,
+   "executed_workout": null
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000005034",
+   "athlete_id": "00000000-0000-4000-8000-000000000013",
+   "garmin_activity_id": null,
+   "start_time": "2026-12-11T06:45:00",
+   "distance": 16213,
+   "duration": 5658,
+   "moving_duration": 5658,
+   "average_pace": 349,
+   "activity_type": "running",
+   "laps": null,
+   "executed_workout": null
+  }
+ ],
+ "matches": [
+  {
+   "activity_id": "00000000-0000-4000-8000-000000005001",
+   "weekly_plan_id": "00000000-0000-4000-8000-000000000800",
+   "workout_key": "day-2-part-1-single",
+   "group_number": 1
+  },
+  {
+   "activity_id": "00000000-0000-4000-8000-000000005002",
+   "weekly_plan_id": "00000000-0000-4000-8000-000000000800",
+   "workout_key": "day-5-part-1-single",
+   "group_number": 1
+  },
+  {
+   "activity_id": "00000000-0000-4000-8000-000000005003",
+   "weekly_plan_id": "00000000-0000-4000-8000-000000000800",
+   "workout_key": "day-0-part-1-single",
+   "group_number": 1
+  },
+  {
+   "activity_id": "00000000-0000-4000-8000-000000005004",
+   "weekly_plan_id": "00000000-0000-4000-8000-000000000800",
+   "workout_key": "day-2-part-1-single",
+   "group_number": 1
+  },
+  {
+   "activity_id": "00000000-0000-4000-8000-000000005005",
+   "weekly_plan_id": "00000000-0000-4000-8000-000000000800",
+   "workout_key": "day-5-part-1-single",
+   "group_number": 1
+  },
+  {
+   "activity_id": "00000000-0000-4000-8000-000000005006",
+   "weekly_plan_id": "00000000-0000-4000-8000-000000000800",
+   "workout_key": "day-0-part-1-single",
+   "group_number": 1
+  },
+  {
+   "activity_id": "00000000-0000-4000-8000-000000005007",
+   "weekly_plan_id": "00000000-0000-4000-8000-000000000800",
+   "workout_key": "day-2-part-1-single",
+   "group_number": 1
+  },
+  {
+   "activity_id": "00000000-0000-4000-8000-000000005008",
+   "weekly_plan_id": "00000000-0000-4000-8000-000000000800",
+   "workout_key": "day-5-part-1-single",
+   "group_number": 1
+  },
+  {
+   "activity_id": "00000000-0000-4000-8000-000000005009",
+   "weekly_plan_id": "00000000-0000-4000-8000-000000000800",
+   "workout_key": "day-0-part-1-single",
+   "group_number": 1
+  },
+  {
+   "activity_id": "00000000-0000-4000-8000-000000005010",
+   "weekly_plan_id": "00000000-0000-4000-8000-000000000800",
+   "workout_key": "day-2-part-1-single",
+   "group_number": 1
+  },
+  {
+   "activity_id": "00000000-0000-4000-8000-000000005011",
+   "weekly_plan_id": "00000000-0000-4000-8000-000000000800",
+   "workout_key": "day-5-part-1-single",
+   "group_number": 1
+  },
+  {
+   "activity_id": "00000000-0000-4000-8000-000000005012",
+   "weekly_plan_id": "00000000-0000-4000-8000-000000000800",
+   "workout_key": "day-0-part-1-single",
+   "group_number": 2
+  },
+  {
+   "activity_id": "00000000-0000-4000-8000-000000005013",
+   "weekly_plan_id": "00000000-0000-4000-8000-000000000800",
+   "workout_key": "day-2-part-1-single",
+   "group_number": 2
+  },
+  {
+   "activity_id": "00000000-0000-4000-8000-000000005014",
+   "weekly_plan_id": "00000000-0000-4000-8000-000000000800",
+   "workout_key": "day-5-part-1-single",
+   "group_number": 2
+  },
+  {
+   "activity_id": "00000000-0000-4000-8000-000000005015",
+   "weekly_plan_id": "00000000-0000-4000-8000-000000000800",
+   "workout_key": "day-0-part-1-single",
+   "group_number": 2
+  },
+  {
+   "activity_id": "00000000-0000-4000-8000-000000005016",
+   "weekly_plan_id": "00000000-0000-4000-8000-000000000800",
+   "workout_key": "day-2-part-1-single",
+   "group_number": 2
+  },
+  {
+   "activity_id": "00000000-0000-4000-8000-000000005017",
+   "weekly_plan_id": "00000000-0000-4000-8000-000000000800",
+   "workout_key": "day-5-part-1-single",
+   "group_number": 2
+  },
+  {
+   "activity_id": "00000000-0000-4000-8000-000000005018",
+   "weekly_plan_id": "00000000-0000-4000-8000-000000000800",
+   "workout_key": "day-0-part-1-single",
+   "group_number": 2
+  },
+  {
+   "activity_id": "00000000-0000-4000-8000-000000005019",
+   "weekly_plan_id": "00000000-0000-4000-8000-000000000800",
+   "workout_key": "day-0-part-1-single",
+   "group_number": 2
+  },
+  {
+   "activity_id": "00000000-0000-4000-8000-000000005020",
+   "weekly_plan_id": "00000000-0000-4000-8000-000000000800",
+   "workout_key": "day-2-part-1-single",
+   "group_number": 2
+  },
+  {
+   "activity_id": "00000000-0000-4000-8000-000000005021",
+   "weekly_plan_id": "00000000-0000-4000-8000-000000000800",
+   "workout_key": "day-0-part-1-single",
+   "group_number": 2
+  },
+  {
+   "activity_id": "00000000-0000-4000-8000-000000005022",
+   "weekly_plan_id": "00000000-0000-4000-8000-000000000800",
+   "workout_key": "day-2-part-1-single",
+   "group_number": 2
+  },
+  {
+   "activity_id": "00000000-0000-4000-8000-000000005023",
+   "weekly_plan_id": "00000000-0000-4000-8000-000000000800",
+   "workout_key": "day-5-part-1-single",
+   "group_number": 2
+  },
+  {
+   "activity_id": "00000000-0000-4000-8000-000000005024",
+   "weekly_plan_id": "00000000-0000-4000-8000-000000000800",
+   "workout_key": "day-2-part-1-single",
+   "group_number": 3
+  },
+  {
+   "activity_id": "00000000-0000-4000-8000-000000005025",
+   "weekly_plan_id": "00000000-0000-4000-8000-000000000800",
+   "workout_key": "day-5-part-1-single",
+   "group_number": 3
+  },
+  {
+   "activity_id": "00000000-0000-4000-8000-000000005026",
+   "weekly_plan_id": "00000000-0000-4000-8000-000000000800",
+   "workout_key": "day-0-part-1-single",
+   "group_number": 3
+  },
+  {
+   "activity_id": "00000000-0000-4000-8000-000000005027",
+   "weekly_plan_id": "00000000-0000-4000-8000-000000000800",
+   "workout_key": "day-2-part-1-single",
+   "group_number": 3
+  },
+  {
+   "activity_id": "00000000-0000-4000-8000-000000005028",
+   "weekly_plan_id": "00000000-0000-4000-8000-000000000800",
+   "workout_key": "day-5-part-1-single",
+   "group_number": 3
+  },
+  {
+   "activity_id": "00000000-0000-4000-8000-000000005029",
+   "weekly_plan_id": "00000000-0000-4000-8000-000000000800",
+   "workout_key": "day-0-part-1-single",
+   "group_number": 3
+  },
+  {
+   "activity_id": "00000000-0000-4000-8000-000000005030",
+   "weekly_plan_id": "00000000-0000-4000-8000-000000000800",
+   "workout_key": "day-2-part-1-single",
+   "group_number": 3
+  },
+  {
+   "activity_id": "00000000-0000-4000-8000-000000005031",
+   "weekly_plan_id": "00000000-0000-4000-8000-000000000800",
+   "workout_key": "day-5-part-1-single",
+   "group_number": 3
+  },
+  {
+   "activity_id": "00000000-0000-4000-8000-000000005032",
+   "weekly_plan_id": "00000000-0000-4000-8000-000000000800",
+   "workout_key": "day-0-part-1-single",
+   "group_number": 3
+  },
+  {
+   "activity_id": "00000000-0000-4000-8000-000000005033",
+   "weekly_plan_id": "00000000-0000-4000-8000-000000000800",
+   "workout_key": "day-2-part-1-single",
+   "group_number": 3
+  },
+  {
+   "activity_id": "00000000-0000-4000-8000-000000005034",
+   "weekly_plan_id": "00000000-0000-4000-8000-000000000800",
+   "workout_key": "day-5-part-1-single",
+   "group_number": 3
+  }
+ ],
+ "plans": [
+  {
+   "id": "00000000-0000-4000-8000-000000000800",
+   "parsed_workouts": {
+    "group1": {
+     "workouts": [
+      {
+       "dayOfWeek": 0,
+       "name": "ריצה קלה 10 ק״מ",
+       "steps": [
+        {
+         "order": 1,
+         "type": "active",
+         "durationType": "distance",
+         "durationValue": 10000,
+         "targetType": "pace",
+         "targetPaceMinPerKm": 290,
+         "targetPaceMaxPerKm": 300
+        }
+       ]
+      },
+      {
+       "dayOfWeek": 2,
+       "name": "טמפו 8 ק״מ",
+       "steps": [
+        {
+         "order": 1,
+         "type": "active",
+         "durationType": "distance",
+         "durationValue": 8000,
+         "targetType": "pace",
+         "targetPaceMinPerKm": 235,
+         "targetPaceMaxPerKm": 240
+        }
+       ]
+      },
+      {
+       "dayOfWeek": 5,
+       "name": "ארוכה 16 ק״מ",
+       "steps": [
+        {
+         "order": 1,
+         "type": "active",
+         "durationType": "distance",
+         "durationValue": 16000,
+         "targetType": "pace",
+         "targetPaceMinPerKm": 300,
+         "targetPaceMaxPerKm": 310
+        }
+       ]
+      }
+     ]
+    },
+    "group2": {
+     "workouts": [
+      {
+       "dayOfWeek": 0,
+       "name": "ריצה קלה 10 ק״מ",
+       "steps": [
+        {
+         "order": 1,
+         "type": "active",
+         "durationType": "distance",
+         "durationValue": 10000,
+         "targetType": "pace",
+         "targetPaceMinPerKm": 310,
+         "targetPaceMaxPerKm": 320
+        }
+       ]
+      },
+      {
+       "dayOfWeek": 2,
+       "name": "טמפו 8 ק״מ",
+       "steps": [
+        {
+         "order": 1,
+         "type": "active",
+         "durationType": "distance",
+         "durationValue": 8000,
+         "targetType": "pace",
+         "targetPaceMinPerKm": 255,
+         "targetPaceMaxPerKm": 260
+        }
+       ]
+      },
+      {
+       "dayOfWeek": 5,
+       "name": "ארוכה 16 ק״מ",
+       "steps": [
+        {
+         "order": 1,
+         "type": "active",
+         "durationType": "distance",
+         "durationValue": 16000,
+         "targetType": "pace",
+         "targetPaceMinPerKm": 320,
+         "targetPaceMaxPerKm": 330
+        }
+       ]
+      }
+     ]
+    },
+    "group3": {
+     "workouts": [
+      {
+       "dayOfWeek": 0,
+       "name": "ריצה קלה 10 ק״מ",
+       "steps": [
+        {
+         "order": 1,
+         "type": "active",
+         "durationType": "distance",
+         "durationValue": 10000,
+         "targetType": "pace",
+         "targetPaceMinPerKm": 340,
+         "targetPaceMaxPerKm": 350
+        }
+       ]
+      },
+      {
+       "dayOfWeek": 2,
+       "name": "טמפו 8 ק״מ",
+       "steps": [
+        {
+         "order": 1,
+         "type": "active",
+         "durationType": "distance",
+         "durationValue": 8000,
+         "targetType": "pace",
+         "targetPaceMinPerKm": 280,
+         "targetPaceMaxPerKm": 285
+        }
+       ]
+      },
+      {
+       "dayOfWeek": 5,
+       "name": "ארוכה 16 ק״מ",
+       "steps": [
+        {
+         "order": 1,
+         "type": "active",
+         "durationType": "distance",
+         "durationValue": 16000,
+         "targetType": "pace",
+         "targetPaceMinPerKm": 350,
+         "targetPaceMaxPerKm": 360
+        }
+       ]
+      }
+     ]
+    }
+   }
+  }
+ ],
+ "bandRows": [
+  {
+   "scope": "pack",
+   "scope_key": "00000000-0000-4000-8000-000000000903",
+   "sec_per_km": 5
+  },
+  {
+   "scope": "trainee",
+   "scope_key": "00000000-0000-4000-8000-000000000007",
+   "sec_per_km": 4
+  }
+ ]
+}

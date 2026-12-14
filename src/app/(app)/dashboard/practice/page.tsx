@@ -49,7 +49,9 @@ export default function PracticePage() {
     // signal as the Program page (a coach_email in localStorage); the actual
     // write is authorized server-side via canApprove.
     setCanEdit(!!localStorage.getItem('coach_email'));
-    fetch('/api/practice-videos')
+    // GET is requireMember (03.12): send the bearer.
+    apiHeaders()
+      .then((headers) => fetch('/api/practice-videos', { headers }))
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => { if (Array.isArray(d?.videos) && d.videos.length) setVideos(d.videos); })
       .catch(() => {});

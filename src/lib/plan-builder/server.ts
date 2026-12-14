@@ -1,5 +1,6 @@
 import { createServerClient } from '@/lib/supabase/server';
-import { parseWorkoutPlan, EmptyParseError } from '@/lib/ai/parser';
+import { saveWorkoutsToLibrary } from '@/lib/workouts/library';
+import { parseWorkoutPlan, EmptyParseError, ParseTimeoutError } from '@/lib/ai/parser';
 import type { ParsedWeeklyPlan } from '@/lib/ai/types';
 import { normalizeParsedWorkouts, normalizeWorkoutParts } from '@/lib/plans/normalize-plan';
 import { revalidateWeeklyPlans } from '@/lib/plans/cache';
@@ -15,6 +16,7 @@ import { lockView, mayTakeLock, type LockRow } from './lock';
 import { classifyPushError, nextRetryAt } from './push-status';
 import { CHANGE_NOTICE_SCOPE, COPY_LAST_WEEK_PACE_SHIFT_SEC, DEFAULT_OVERWRITE_WATCH } from './constants';
 import { shiftPaces } from './schedule';
+import { noteSwallowed, swallow } from '@/lib/errors/swallowed';
 
 type Db = ReturnType<typeof createServerClient>;
 
@@ -61,11 +63,12 @@ export async function runParseJob(db: Db, id: string, input: ParseInput, notifyI
       await notifyAthlete({
         athleteId: notifyId, kind: 'plan_parse_done', category: 'management', url: `/coach/plan?job=${id}`,
         title: 'התוכנית נקראה', body: result.flagCount ? `${result.flagCount} פריטים לבדיקה` : 'מוכנה לבדיקה',
-      }).catch(() => {});
+      }).catch(swallow('plan-builder.parseDoneNotify'));
     }
   } catch (err: any) {
     if (await cancelled().catch(() => false)) return;
     const code = err instanceof EmptyParseError ? 'empty_parse'
+      : err instanceof ParseTimeoutError ? 'parse_timeout'
       : /credit balance/i.test(err?.message || '') ? 'insufficient_credits'
       : err?.status === 429 || err?.status === 529 ? 'rate_limited' : 'parse_failed';
     await db.from('plan_parse_jobs').update({ status: 'failed', error_code: code, error: String(err?.message || err).slice(0, 500), finished_at: new Date().toISOString() }).eq('id', id);
@@ -267,7 +270,7 @@ export async function requestRelease(db: Db, week: string, me: string, myName: s
     const q = db.from('plan_edit_locks').update({ release_requested_by: myName, release_requested_at: new Date().toISOString() }).eq('week_start', week);
     return sc ? scopeTo(q as any, who) : q;
   });
-  await notifyAthlete({ athleteId: row.editor_id, kind: 'plan_lock_release', category: 'management', url: '/coach/plan', title: 'בקשה לסיים עריכה', body: `${myName} מבקש/ת לערוך את תוכנית השבוע` }).catch(() => {});
+  await notifyAthlete({ athleteId: row.editor_id, kind: 'plan_lock_release', category: 'management', url: '/coach/plan', title: 'בקשה לסיים עריכה', body: `בקשה מ־${myName} לערוך את תוכנית השבוע` }).catch(() => {});
   return true;
 }
 
@@ -306,6 +309,8 @@ async function writeLegacyPlan(db: Db, week: string, body: ParsedWeeklyPlan, sta
     ? check(await db.from('weekly_plans').update(row).eq('id', existing).select('id').single())
     : check(await db.from('weekly_plans').insert(who ? { ...row, athlete_id: who, original_input: '[built in-app]' } : row as typeof row).select('id').single());
   revalidateWeeklyPlans();
+  // T122 (flag workout_library): the week's workouts into the library. Best effort, never throws.
+  await saveWorkoutsToLibrary(db, { planId: (saved as { id?: string } | null)?.id, parsed: row.parsed_workouts });
   return (saved as any).id as string;
 }
 
@@ -437,7 +442,12 @@ export async function runScheduledPlanPublishes(db: Db, now = new Date()): Promi
       }
       await retryPush(db, vid, ids);
       fired.push(`planPushRetry ${ids.length}`);
-    } catch {}
+    } catch (err) {
+      // One version failing must not stop the others; but say so, in the log and in
+      // the tick's `fired` list, instead of leaving it to retry silently forever.
+      noteSwallowed('plan-builder.retryPushes', err);
+      fired.push(`planPushRetryFailed ${vid}`);
+    }
   }
   return fired;
 }
@@ -476,6 +486,8 @@ export async function writeIndividualWeek(db: Db, w: IndividualWrite): Promise<{
     }).select('id').single();
   if (saved.error || !saved.data) return { planId: null, error: saved.error?.message ?? 'save failed' };
   const planId = String((saved.data as any).id);
+  // T122 (flag workout_library): the trainee's workouts into the library. Best effort, never throws.
+  await saveWorkoutsToLibrary(db, { planId, parsed: w.parsed });
   // A re-price that kept the row's status (setStatusOnUpdate:false, nothing sent) is not a
   // publish: recording one would supersede the live version and cancel a SCHEDULED trainee
   // publish back to draft (QA 23.11 #5). The row is updated; the version stream is left alone.

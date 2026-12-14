@@ -6,11 +6,11 @@ import { loadPlanDays, planWorkoutLists } from '@/lib/quality-session/server';
 import { PLAN_DAYS_KEY, weekQuality } from '@/lib/quality-session/plan-days';
 import { loadOwners, logWeek } from '@/lib/week-setup/server';
 import { canEdit } from '@/lib/week-setup/model';
+import { isCalendarDate } from '@/lib/calendar-date';
 
 export const dynamic = 'force-dynamic';
 
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const isSunday = (d: string) => DATE.test(d) && new Date(`${d}T12:00:00Z`).getUTCDay() === 0;
+const isSunday = (d: string) => isCalendarDate(d) && new Date(`${d}T12:00:00Z`).getUTCDay() === 0;
 
 // GET /api/quality-session/plan-days?week=YYYY-MM-DD (the plan week's Sunday)
 //   -> { auto, suggested, days, manual } — the week's quality days: what the

@@ -2,6 +2,8 @@ import Anthropic from '@anthropic-ai/sdk';
 import { ParsedWeeklyPlan, ParsedWorkout, WorkoutStep } from './types';
 import { WORKOUT_PARSER_SYSTEM_PROMPT } from './prompt';
 import { normalizeWorkoutParts } from '@/lib/plans/normalize-plan';
+import { israelNow } from '@/lib/utils';
+import { sdkMaxRetries } from '@/lib/http/retry';
 
 // Re-exported from its old home: the normalizer moved to lib/plans so the READ
 // paths (matching, adherence) can use it without pulling the Anthropic client in.
@@ -9,6 +11,8 @@ export { normalizeWorkoutParts };
 
 const anthropic = new Anthropic({
   apiKey: process.env.ANTHROPIC_API_KEY,
+  // Same as the SDK default (2); named so every service's retry count lives in lib/http/retry.ts.
+  maxRetries: sdkMaxRetries('anthropic'),
 });
 
 /**
@@ -23,6 +27,24 @@ export class EmptyParseError extends Error {
     this.name = 'EmptyParseError';
   }
 }
+
+/**
+ * The read ran out of wall-clock before Vercel's 300 s function ceiling. Thrown
+ * by our own deadline so the route can answer with a real explanation instead of
+ * the platform killing the function mid-stream (a bare 504 with no body).
+ */
+export class ParseTimeoutError extends Error {
+  readonly code = 'parse_timeout';
+  constructor() {
+    super('Reading this plan took too long. Try again, or split the PDF into fewer pages.');
+    this.name = 'ParseTimeoutError';
+  }
+}
+
+/** Whole-parse budget (both attempts), kept well inside maxDuration = 300 on the routes. */
+export const PARSE_DEADLINE_MS = 270_000;
+/** A retry with less than this left would just be killed by the deadline — skip it. */
+export const MIN_RETRY_MS = 60_000;
 
 // --- Claude AI parser (for images/PDFs, or complex text fallback) ---
 
@@ -68,7 +90,7 @@ export function paceFromNotes(notes: string | undefined): { min: number; max: nu
   return null;
 }
 
-function validateAndFixStep(step: WorkoutStep): WorkoutStep {
+export function validateAndFixStep(step: WorkoutStep): WorkoutStep {
   const fixed = { ...step };
 
   // Skip duration validation for repeat parent steps — they don't need a duration
@@ -191,7 +213,12 @@ const TEXT_MODEL = 'claude-haiku-4-5-20251001';
 const VISION_EFFORT: 'low' | 'medium' | 'high' = 'low';
 
 async function parseWithClaude(content: Anthropic.MessageCreateParams['messages'][0]['content'], useVision = false): Promise<ParsedWeeklyPlan> {
+  const deadline = Date.now() + PARSE_DEADLINE_MS;
   const call = async (extra?: string): Promise<ParsedWeeklyPlan> => {
+    // Abort the stream at the deadline: an aborted request stops billing and
+    // returns control to us while there is still time to answer the coach.
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), Math.max(0, deadline - Date.now()));
     const msgContent = extra
       ? ([...(Array.isArray(content) ? content : [{ type: 'text', text: String(content) }]),
           { type: 'text', text: extra }] as typeof content)
@@ -216,8 +243,16 @@ async function parseWithClaude(content: Anthropic.MessageCreateParams['messages'
         : {}),
       system: WORKOUT_PARSER_SYSTEM_PROMPT,
       messages: [{ role: 'user', content: msgContent }],
-    });
-    const response = await stream.finalMessage();
+    }, { signal: controller.signal });
+    let response: Anthropic.Message;
+    try {
+      response = await stream.finalMessage();
+    } catch (err) {
+      if (controller.signal.aborted) throw new ParseTimeoutError();
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
 
     const text = response.content
       .filter((block): block is Anthropic.TextBlock => block.type === 'text')
@@ -241,7 +276,10 @@ async function parseWithClaude(content: Anthropic.MessageCreateParams['messages'
 
   try {
     return await call();
-  } catch {
+  } catch (err) {
+    // A timeout is final, and so is a retry that could not finish in time.
+    if (err instanceof ParseTimeoutError) throw err;
+    if (deadline - Date.now() < MIN_RETRY_MS) throw err;
     // One retry — transient truncation or a stray non-JSON preamble. Nudge the
     // model to return only the JSON object this time.
     return call('Return ONLY the JSON object, with no other text or markdown fences.');
@@ -300,14 +338,15 @@ function parseTime(str: string): number | null {
   return null;
 }
 
-function detectWorkoutType(text: string): string {
+export function detectWorkoutType(text: string): string {
   const lower = text.toLowerCase();
   if (/אינטרוול|interval|x\s*\(|פעמים/.test(lower)) return 'Interval Session';
   if (/ארוכה|long run/.test(lower)) return 'Long Run';
   if (/טמפו|tempo/.test(lower)) return 'Tempo Run';
   if (/שחרור|easy|קלה/.test(lower)) return 'Easy Run';
   if (/מתגברת|progressive/.test(lower)) return 'Progressive Run';
-  if (/fartlek|פרטלק/.test(lower)) return 'Fartlek';
+  // Both Hebrew spellings: פארטלק is canonical (docs/he-glossary.md), coaches also write פרטלק.
+  if (/fartlek|פא?רטלק/.test(lower)) return 'Fartlek';
   return 'Workout';
 }
 
@@ -430,7 +469,7 @@ function parseDayWorkout(dayText: string, dayOfWeek: number): ParsedWorkout {
   return { dayOfWeek, name: detectWorkoutType(dayText), steps };
 }
 
-function splitIntoDays(text: string): { day: number; content: string }[] {
+export function splitIntoDays(text: string, now: Date = new Date()): { day: number; content: string }[] {
   const results: { day: number; content: string }[] = [];
   // The separator after a day name is either an explicit dash/colon ("יום
   // שני:", "יום שני -") OR just a line break — a coach writing the day name
@@ -450,8 +489,9 @@ function splitIntoDays(text: string): { day: number; content: string }[] {
   }
 
   if (results.length === 0 && text.trim()) {
-    // Default to today's day (0=Sunday, 1=Monday, etc.)
-    const dayOfWeek = new Date().getDay();
+    // Default to today's day (0=Sunday, 1=Monday, etc.) — ISRAEL's today. The server
+    // clock is UTC, so a raw getDay() put a plan typed 00:00–03:00 Israel on yesterday.
+    const dayOfWeek = israelNow(now).weekday;
     results.push({ day: dayOfWeek, content: text.trim() });
   }
 

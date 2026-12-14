@@ -57,6 +57,11 @@ describe('club aggregates resolve a caller before answering', () => {
 // ---------------------------------------------------------------------------
 
 const requireSession = vi.fn();
+// These fixtures' athlete rows ignore the `approved = false` filter; nobody here is pending.
+vi.mock('@/lib/auth/pending-athletes', async (orig) => ({
+  ...(await orig<typeof import('@/lib/auth/pending-athletes')>()),
+  pendingAthleteIds: async () => new Set<string>(),
+}));
 vi.mock('@/lib/auth-session', () => ({
   // Only requireSession is mocked — the gates themselves (requireMember,
   // requireStaff, resolveVerifiedCaller in src/lib/auth/self-or-staff.ts) run
