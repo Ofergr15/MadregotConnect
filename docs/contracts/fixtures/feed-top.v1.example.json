@@ -1,0 +1,294 @@
+{
+  "_note": "Synthetic. Exact GET /api/feed/top body on Saturday 2026-11-28 19:00 Israel (feedTopContract.test.ts).",
+  "generatedAt": "2026-11-28T17:00:00.000Z",
+  "today": "2026-11-28",
+  "goalRace": {
+    "nameKey": "valenciaMarathon",
+    "date": "2026-12-06",
+    "days": 7,
+    "week": 16,
+    "totalWeeks": 17
+  },
+  "nextSession": {
+    "weekStart": "2026-11-22",
+    "hasClubPlan": true,
+    "next": {
+      "date": "2026-11-28",
+      "isToday": true,
+      "session": {
+        "key": "w-sat",
+        "dayOfWeek": 6,
+        "name": "ארוך",
+        "type": "long",
+        "kind": null,
+        "partIndex": 0,
+        "partCount": 1,
+        "optional": false,
+        "kmMin": 18,
+        "kmMax": 20,
+        "kmFrom": "distance",
+        "durationSec": 6600,
+        "steps": []
+      },
+      "index": 1,
+      "total": 1,
+      "asksRsvp": false,
+      "lineupWeekStart": "2026-11-22"
+    },
+    "doneToday": null
+  },
+  "weekWatch": {
+    "status": "missing",
+    "weekStartDate": "2026-11-22",
+    "expected": [
+      "2026-11-24",
+      "2026-11-28"
+    ],
+    "missing": [
+      "2026-11-28"
+    ],
+    "onWatch": [
+      "2026-11-24"
+    ],
+    "reason": "disconnected",
+    "fixable": true,
+    "latestSentAt": null
+  },
+  "highlight": {
+    "week": {
+      "weekStart": "2026-11-22",
+      "km": 19,
+      "targetMin": 30,
+      "targetMax": 32,
+      "dailyKm": [
+        0,
+        0,
+        11,
+        0,
+        8,
+        0,
+        0
+      ],
+      "daysElapsed": 7
+    },
+    "challenge": null
+  },
+  "weekRecap": true,
+  "lastWeek": {
+    "anchor": "2026-11-28",
+    "dismissKey": "mc:weekSummaryDismissed:2026-11-28",
+    "report": {
+      "days": [
+        {
+          "date": "2026-11-22",
+          "weekday": 0,
+          "km": 0,
+          "seconds": 0,
+          "runs": 0,
+          "elevation": 0,
+          "calories": 0,
+          "activities": []
+        },
+        {
+          "date": "2026-11-23",
+          "weekday": 1,
+          "km": 0,
+          "seconds": 0,
+          "runs": 0,
+          "elevation": 0,
+          "calories": 0,
+          "activities": []
+        },
+        {
+          "date": "2026-11-24",
+          "weekday": 2,
+          "km": 11,
+          "seconds": 3200,
+          "runs": 1,
+          "elevation": 20,
+          "calories": 500,
+          "activities": [
+            {
+              "id": "r-tue",
+              "km": 11
+            }
+          ]
+        },
+        {
+          "date": "2026-11-25",
+          "weekday": 3,
+          "km": 0,
+          "seconds": 0,
+          "runs": 0,
+          "elevation": 0,
+          "calories": 0,
+          "activities": []
+        },
+        {
+          "date": "2026-11-26",
+          "weekday": 4,
+          "km": 8,
+          "seconds": 2600,
+          "runs": 1,
+          "elevation": 20,
+          "calories": 500,
+          "activities": [
+            {
+              "id": "r-thu",
+              "km": 8
+            }
+          ]
+        },
+        {
+          "date": "2026-11-27",
+          "weekday": 5,
+          "km": 0,
+          "seconds": 0,
+          "runs": 0,
+          "elevation": 0,
+          "calories": 0,
+          "activities": []
+        },
+        {
+          "date": "2026-11-28",
+          "weekday": 6,
+          "km": 0,
+          "seconds": 0,
+          "runs": 0,
+          "elevation": 0,
+          "calories": 0,
+          "activities": []
+        }
+      ],
+      "from": "2026-11-22",
+      "to": "2026-11-28",
+      "km": 19,
+      "seconds": 5800,
+      "runs": 2,
+      "elevation": 40,
+      "calories": 1000,
+      "paceSeconds": 305.2631578947368,
+      "sleepSeconds": 25200,
+      "restingHr": 48
+    },
+    "previous": {
+      "days": [
+        {
+          "date": "2026-11-15",
+          "weekday": 0,
+          "km": 0,
+          "seconds": 0,
+          "runs": 0,
+          "elevation": 0,
+          "calories": 0,
+          "activities": []
+        },
+        {
+          "date": "2026-11-16",
+          "weekday": 1,
+          "km": 0,
+          "seconds": 0,
+          "runs": 0,
+          "elevation": 0,
+          "calories": 0,
+          "activities": []
+        },
+        {
+          "date": "2026-11-17",
+          "weekday": 2,
+          "km": 0,
+          "seconds": 0,
+          "runs": 0,
+          "elevation": 0,
+          "calories": 0,
+          "activities": []
+        },
+        {
+          "date": "2026-11-18",
+          "weekday": 3,
+          "km": 0,
+          "seconds": 0,
+          "runs": 0,
+          "elevation": 0,
+          "calories": 0,
+          "activities": []
+        },
+        {
+          "date": "2026-11-19",
+          "weekday": 4,
+          "km": 12,
+          "seconds": 3600,
+          "runs": 1,
+          "elevation": 20,
+          "calories": 500,
+          "activities": [
+            {
+              "id": "r-prev",
+              "km": 12
+            }
+          ]
+        },
+        {
+          "date": "2026-11-20",
+          "weekday": 5,
+          "km": 0,
+          "seconds": 0,
+          "runs": 0,
+          "elevation": 0,
+          "calories": 0,
+          "activities": []
+        },
+        {
+          "date": "2026-11-21",
+          "weekday": 6,
+          "km": 0,
+          "seconds": 0,
+          "runs": 0,
+          "elevation": 0,
+          "calories": 0,
+          "activities": []
+        }
+      ],
+      "from": "2026-11-15",
+      "to": "2026-11-21",
+      "km": 12,
+      "seconds": 3600,
+      "runs": 1,
+      "elevation": 20,
+      "calories": 500,
+      "paceSeconds": 300,
+      "sleepSeconds": null,
+      "restingHr": null
+    },
+    "access": {
+      "tester": false,
+      "preview": false
+    }
+  },
+  "celebrations": {
+    "today": "2026-11-28",
+    "entries": [
+      {
+        "item": {
+          "id": "fi-bday",
+          "type": "announcement",
+          "body": "מזל טוב @[חבר](22222222-2222-4222-8222-222222222222)"
+        },
+        "celebration": {
+          "kind": "birthday",
+          "honorees": [
+            "22222222-2222-4222-8222-222222222222"
+          ]
+        },
+        "honorees": [
+          {
+            "id": "22222222-2222-4222-8222-222222222222",
+            "name": "חבר",
+            "avatarUrl": null
+          }
+        ]
+      }
+    ],
+    "club": []
+  }
+}

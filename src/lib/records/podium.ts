@@ -7,11 +7,15 @@
 //   - Inside a tie, whoever ran it FIRST is listed first (earlier date), then by name; a stated
 //     time with no date goes after dated ones. Order only — the place is shared.
 //   - Everyone tied for 3rd is on the podium, so it may hold more than three names.
-// Manual entries: a stated time that fails the per-distance plausibility bounds
-// (prSecondsProblem — the same check the entry form runs) is left off the podium and counted in
-// `excluded`, so a typo ("4:12" for a 10K) can't take first place.
+// Manual entries: a stated time that fails the one plausibility rule (lib/prs/plausible-time.ts —
+// faster than the world record or slower than a walk; the same rule as the entry form, the profile
+// records and the club table) is left off the podium and counted in `excluded`, so a typo ("4:12"
+// for a 10K) can't take first place. A manual row for a bucket with no known distance is excluded
+// too. Synced ('auto') rows are never second-guessed here.
 
-import { prSecondsProblem } from '@/lib/prs/overrides';
+import { recordTableOrder } from '@/lib/records/board';
+import { isPlausibleRecord } from '@/lib/prs/plausible-time';
+import { prBucket } from '@/lib/prs/overrides';
 
 export interface PodiumInput {
   athleteId: string;
@@ -31,16 +35,14 @@ export const PODIUM_PLACES = 3;
 
 export function podium<T extends PodiumInput>(bucketKey: string, entries: T[]): { rows: PodiumRow<T>[]; excluded: number } {
   let excluded = 0;
+  const meters = prBucket(bucketKey)?.meters;
   const valid = entries.filter((e) => {
     if (!Number.isFinite(e.seconds) || e.seconds <= 0) { excluded++; return false; }
-    if (e.source === 'manual' && prSecondsProblem(bucketKey, e.seconds)) { excluded++; return false; }
+    if (!isPlausibleRecord(e, meters)) { excluded++; return false; }
     return true;
   });
-  const sorted = [...valid].sort((a, b) =>
-    a.seconds - b.seconds
-    || (a.date ?? '9999').localeCompare(b.date ?? '9999')
-    || a.name.localeCompare(b.name, 'he')
-    || a.athleteId.localeCompare(b.athleteId));
+  // The records table's own order (lib/records/board.ts), so a tie lists the same way in both.
+  const sorted = [...valid].sort(recordTableOrder);
   const count = new Map<number, number>();
   for (const e of sorted) count.set(e.seconds, (count.get(e.seconds) ?? 0) + 1);
   const rows: PodiumRow<T>[] = [];

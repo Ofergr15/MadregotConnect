@@ -4,7 +4,8 @@ import { israelToday } from '@/lib/utils';
 import { readStorySettings, storyGateMany, type StoryFeature, type StorySettingsRow } from './gate';
 import { assertNotPreview, claimPush, effectiveFor, pushDueAt, readInstances, type CustomText } from './instances';
 import { annualPeriod, recentBirthday } from './schedule';
-import type { BirthdayStory } from '@/lib/birthday-year/server';
+import type { BirthdayStory, YearRowsPool } from '@/lib/birthday-year/server';
+import { addDaysIso, yearWindow } from '@/lib/birthday-year/stats';
 
 /**
  * The cron side of the birthday and annual stories (called from /api/cron/tick on every
@@ -23,19 +24,22 @@ export interface Ledger { already: (tag: string) => Promise<boolean>; markFired:
 export interface RunnerDeps {
   readSettings: (f: StoryFeature) => Promise<StorySettingsRow | null>;
   gateMany: (f: StoryFeature, ids: string[]) => Promise<Set<string>>;
-  loadBirthday: (db: Db, athleteId: string, today: string) => Promise<BirthdayStory | null>;
-  loadAnnual: (db: Db, athleteId: string, year: number, today: string) => Promise<BirthdayStory | null>;
+  loadBirthday: (db: Db, athleteId: string, today: string, pool?: YearRowsPool | null) => Promise<BirthdayStory | null>;
+  loadAnnual: (db: Db, athleteId: string, year: number, today: string, pool?: YearRowsPool | null) => Promise<BirthdayStory | null>;
+  /** Every due story's runs in one read (Sentry WEB-6). Absent or failing: each story reads its own. */
+  preload?: (db: Db, athleteIds: string[], from: string, to: string) => Promise<YearRowsPool>;
   notify: (o: { athleteId: string; kind: string; copy: (l: 'he' | 'en') => { title: string; body: string }; url: string; tag: string }) => Promise<unknown>;
 }
 
 async function defaultDeps(): Promise<RunnerDeps> {
-  const { loadStory, loadAnnualStory } = await import('@/lib/birthday-year/server');
+  const { loadStory, loadAnnualStory, preloadYearRows } = await import('@/lib/birthday-year/server');
   const { notifyAthlete } = await import('@/lib/push');
   return {
     readSettings: (f) => readStorySettings(f),
     gateMany: (f, ids) => storyGateMany(f, ids),
-    loadBirthday: (db, id, today) => loadStory(db, id, today, { lookbackDays: 31 }),
+    loadBirthday: (db, id, today, pool) => loadStory(db, id, today, { lookbackDays: 31, pool }),
     loadAnnual: loadAnnualStory,
+    preload: preloadYearRows,
     notify: (o) => notifyAthlete(o as never),
   };
 }
@@ -48,7 +52,9 @@ interface Candidate { id: string; period: string }
 async function runFor(
   db: Db, feature: 'birthday' | 'annual', now: Date, ledger: Ledger, deps: RunnerDeps,
   candidates: Candidate[],
-  load: (c: Candidate, today: string) => Promise<BirthdayStory | null>,
+  load: (c: Candidate, today: string, pool: YearRowsPool | null) => Promise<BirthdayStory | null>,
+  /** The span of runs a candidate's story reads, for the one batched read. */
+  windowOf: (c: Candidate, today: string) => { from: string; to: string },
   copy: (story: BirthdayStory, locale: 'he' | 'en') => { title: string; body: string },
   url: string,
 ): Promise<number> {
@@ -59,13 +65,30 @@ async function runFor(
   const open = candidates.filter((c) => gated.has(c.id));
   if (open.length === 0) return 0;
   const { map } = await readInstances(db, feature, open.map((c) => c.period)).catch(() => ({ map: new Map(), ready: false }));
-  let sent = 0;
-  for (const c of open) {
+  const due = open.filter((c) => {
     const inst = map.get(`${c.id}:${c.period}`) ?? null;
-    const e = effectiveFor(settings, c.period, inst);
-    if (!pushDueAt(e, now, inst?.pushed_at)) continue;
+    return pushDueAt(effectiveFor(settings, c.period, inst), now, inst?.pushed_at);
+  });
+  if (due.length === 0) return 0;
+  // One read of every due story's runs, instead of one per story (Sentry WEB-6). A story whose
+  // window the pool does not cover, or a failed read, falls back to reading its own.
+  let pool: YearRowsPool | null = null;
+  if (deps.preload) {
+    const spans = due.map((c) => windowOf(c, today)).filter((w) => w.from <= w.to);
+    if (spans.length) {
+      const from = spans.reduce((m, w) => (w.from < m ? w.from : m), spans[0].from);
+      const to = spans.reduce((m, w) => (w.to > m ? w.to : m), spans[0].to);
+      pool = await deps.preload(db, due.map((c) => c.id), from, to).catch((err) => {
+        console.error(`story ${feature} preload failed:`, err);
+        return null;
+      });
+    }
+  }
+  let sent = 0;
+  for (const c of due) {
+    const inst = map.get(`${c.id}:${c.period}`) ?? null;
     try {
-      const story = await load(c, today);
+      const story = await load(c, today, pool);
       if (!story || story.birthday !== c.period) continue;
       const withRuns = effectiveFor(settings, c.period, inst, story.stats.runs);
       if (!withRuns.on || story.stats.runs === 0) continue;
@@ -108,7 +131,12 @@ export async function runBirthdayStoryPushes(db: Db, now: Date, ledger: Ledger, 
   }
   const { birthdayYearCopy } = await import('@/lib/notifications/copy');
   return runFor(db, 'birthday', now, ledger, { ...d, readSettings: async () => settings }, candidates,
-    (c, t) => d.loadBirthday(db, c.id, t),
+    (c, t, pool) => d.loadBirthday(db, c.id, t, pool),
+    (c, t) => {
+      // loadStory's window: the year before the birthday, stopping at yesterday.
+      const w = yearWindow(c.period);
+      return { from: w.from, to: w.to < t ? w.to : addDaysIso(t, -1) };
+    },
     (s, locale) => birthdayYearCopy(locale, { name: s.name, km: s.stats.km }),
     '/feed?birthdayYear=1');
 }
@@ -124,7 +152,8 @@ export async function runAnnualStoryPushes(db: Db, now: Date, ledger: Ledger, de
   const candidates = ((data || []) as { id: string }[]).map((a) => ({ id: a.id, period }));
   const year = Number(period.slice(0, 4));
   return runFor(db, 'annual', now, ledger, { ...d, readSettings: async () => settings }, candidates,
-    (c, t) => d.loadAnnual(db, c.id, year, t),
+    (c, t, pool) => d.loadAnnual(db, c.id, year, t, pool),
+    (c, t) => ({ from: `${year}-01-01`, to: c.period <= t ? c.period : addDaysIso(t, -1) }),
     (s, locale) => (locale === 'he'
       ? { title: `🏁 ${s.name}, השנה שלך בריצה`, body: `${s.stats.km.toLocaleString('en-US')} ק״מ ב־${year}. לחיצה ותראה.` }
       : { title: `🏁 ${s.name}, your year of running`, body: `${s.stats.km.toLocaleString('en-US')} km in ${year}. Tap to see it.` }),

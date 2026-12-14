@@ -93,8 +93,8 @@ export function AdminManage() {
           </InsetSection>
           <InsetSection>
             {MANAGE_GROUPS.map((g) => (
-              <InsetRow key={g.key} icon={g.key === 'club' ? Trophy : g.key === 'notify' ? Bell : ShieldCheck}
-                iconBg={g.key === 'club' ? 'bg-[#ff9500]' : g.key === 'notify' ? 'bg-accent-red' : 'bg-ink-400'}
+              <InsetRow key={g.key} icon={g.key === 'staff' ? Users : g.key === 'club' ? Trophy : g.key === 'notify' ? Bell : ShieldCheck}
+                iconBg={g.key === 'staff' ? 'bg-brand-600' : g.key === 'club' ? 'bg-[#ff9500]' : g.key === 'notify' ? 'bg-accent-red' : 'bg-ink-400'}
                 label={g.title} sublabel={g.items.map((i) => i.label).join(', ')} href={`/dashboard/manage/${g.key}`} />
             ))}
             <InsetRow icon={Gauge} iconBg="bg-ink-400" label="חדר בקרה" sublabel="התמונה המלאה של המערכת" href="/dashboard/control-room" />

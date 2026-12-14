@@ -1,5 +1,6 @@
 import createNextIntlPlugin from 'next-intl/plugin';
 import { withSerwist } from '@serwist/turbopack';
+import { withSentryConfig } from '@sentry/nextjs/config';
 import { securityHeaders } from './src/lib/security-headers.mjs';
 
 const withNextIntl = createNextIntlPlugin('./src/i18n/request.ts');
@@ -68,4 +69,14 @@ const nextConfig = {
   },
 };
 
-export default withSerwist(withNextIntl(nextConfig));
+// Sentry: source maps upload only when SENTRY_AUTH_TOKEN is set (Vercel); local builds skip it.
+export default withSentryConfig(withSerwist(withNextIntl(nextConfig)), {
+  org: process.env.SENTRY_ORG || 'madregot',
+  project: process.env.SENTRY_PROJECT || 'madregot-web',
+  authToken: process.env.SENTRY_AUTH_TOKEN,
+  sentryUrl: 'https://de.sentry.io/',
+  silent: !process.env.CI,
+  widenClientFileUpload: true,
+  sourcemaps: { disable: !process.env.SENTRY_AUTH_TOKEN, deleteSourcemapsAfterUpload: true },
+  telemetry: false,
+});

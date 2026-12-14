@@ -1,0 +1,64 @@
+{
+  "called": [
+    {
+      "method": "POST",
+      "path": "/api/workout-shares",
+      "contract": "workout-shares.create",
+      "source": "contract added on main after task 233 branched (#463, week-suggestion, academy-online)"
+    },
+    {
+      "method": "GET",
+      "path": "/api/workout-shares",
+      "contract": "workout-shares.list",
+      "source": "contract added on main after task 233 branched (#463, week-suggestion, academy-online)"
+    },
+    {
+      "method": "POST",
+      "path": "/api/workout-shares/[id]/respond",
+      "contract": "workout-shares.respond",
+      "source": "contract added on main after task 233 branched (#463, week-suggestion, academy-online)"
+    },
+    {
+      "method": "GET",
+      "path": "/api/coach/week-suggestion",
+      "contract": "coach.week-suggestion.get",
+      "source": "contract added on main after task 233 branched (#463, week-suggestion, academy-online)"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/coach/week-suggestion/[id]",
+      "contract": "coach.week-suggestion.put",
+      "source": "contract added on main after task 233 branched (#463, week-suggestion, academy-online)"
+    },
+    {
+      "method": "POST",
+      "path": "/api/coach/week-suggestion/[id]/approve",
+      "contract": "coach.week-suggestion.approve",
+      "source": "contract added on main after task 233 branched (#463, week-suggestion, academy-online)"
+    },
+    {
+      "method": "GET",
+      "path": "/api/academy/online/me",
+      "contract": "academy-online.me",
+      "source": "contract added on main after task 233 branched (#463, week-suggestion, academy-online)"
+    },
+    {
+      "method": "GET",
+      "path": "/api/academy/online/goals",
+      "contract": "academy-online.goals.list",
+      "source": "contract added on main after task 233 branched (#463, week-suggestion, academy-online)"
+    },
+    {
+      "method": "POST",
+      "path": "/api/academy/online/goals",
+      "contract": "academy-online.goals.create",
+      "source": "contract added on main after task 233 branched (#463, week-suggestion, academy-online)"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/academy/online/goals/[id]",
+      "contract": "academy-online.goals.update",
+      "source": "contract added on main after task 233 branched (#463, week-suggestion, academy-online)"
+    }
+  ]
+}
