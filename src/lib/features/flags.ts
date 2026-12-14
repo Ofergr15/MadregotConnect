@@ -119,6 +119,8 @@ export const FEATURES = {
   new_record_sheet: { label: 'מסך שיא חדש (אפליקציה)', defaultEnabled: false },
   /** Native wellness strip on home. */
   wellness_strip: { label: 'פס בריאות (אפליקציה)', defaultEnabled: false },
+  /** Opt-in Sunday "your week" push (activity week + plan week). DRY-RUN ONLY: GET /api/cron/your-week sends nothing. */
+  your_week_push: { label: 'התראת "השבוע שלך" ביום ראשון (ניסוי)', defaultEnabled: false },
   /** Shoes without their own limit get a default retire threshold (700 km) and its push (lib/shoes/mileage). */
   shoe_retire_alert: { label: 'התראת החלפת נעל (ברירת מחדל 700 ק״מ)', defaultEnabled: false },
   /** Web home: "today + my group's pace" card is the first element on the page (task 50). */
