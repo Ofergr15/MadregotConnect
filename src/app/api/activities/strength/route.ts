@@ -33,7 +33,7 @@ export async function GET(request: Request) {
     const { data: row, error } = await db.from('athlete_activities')
       .select('id, athlete_id, activity_type, activity_name, start_time, duration, average_hr, max_hr, calories, source')
       .eq('id', id).maybeSingle();
-    if (error) return NextResponse.json({ error: 'read failed', details: error.message }, { status: 500 });
+    if (error) return NextResponse.json({ error: 'read failed' }, { status: 500 });
     if (!row || !isStrengthType(row.activity_type)) return NextResponse.json({ error: 'not found' }, { status: 404 });
     if (!mayActFor(caller, row.athlete_id)) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
     if (!(await isFeatureEnabled('strength_training', caller.athleteId, db))) {

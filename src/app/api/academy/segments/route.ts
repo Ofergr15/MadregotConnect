@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { youthHidesTarget } from '@/lib/youth/world';
 import { withServerTiming } from '@/lib/perf/server-timing';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
@@ -6,10 +7,12 @@ import { GarminClient } from '@/lib/garmin/client';
 import type { GarminAuth } from '@/lib/garmin/types';
 import { activityLocalDateStr, planWeekStartOf } from '@/lib/utils';
 import { ParsedWorkout } from '@/lib/ai/types';
+import { paceBandTolerancesFor } from '@/lib/pace-band/server';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isPendingAthlete, seesPending } from '@/lib/auth/pending-athletes';
 import { isTestAccount } from '@/lib/athletes/test-accounts';
+import { readHiddenStats } from '@/lib/activities/hidden-stats';
 import { assessWorkout, buildPlannedWorkout } from '@/lib/academy/adherence';
 import {
   flattenPlannedSteps,
@@ -125,12 +128,29 @@ async function handleGET(request: Request) {
       return NextResponse.json({ error: 'Activity not found' }, { status: 404 });
     }
     const mayReadVerdict = mayActFor(caller, athleteId);
+    // Y6: a U21 youth's plan/run is not there for an adult (and another athlete's not there for a youth).
+    if (!mayReadVerdict && (await youthHidesTarget(createServerClient(), caller, athleteId))) {
+      return NextResponse.json({ error: 'Activity not found' }, { status: 404 });
+    }
     // The per-segment default mode is every rep this person ran: self-or-staff,
     // and here there is nothing left to answer with, so it stays a refusal.
     if (!wantsBands && !wantsVerdict && !mayReadVerdict) {
       return NextResponse.json({ error: 'forbidden' }, { status: 403 });
     }
     const emitVerdict = wantsVerdict && mayReadVerdict;
+    // The runner hid pace on the run on screen (share sheet, feed_items.payload.hiddenFields):
+    // a teammate gets no bands either — the target band beside the run is the pace frame the
+    // feed card hides with it (lib/feed/project.ts maskHiddenStats drops planVerdict too).
+    // Same rule as details/stream/analysis: the runner and staff are never masked, and a failed
+    // read fails closed (lib/activities/hidden-stats). Only a request that names its run asks.
+    const namedRun = searchParams.get('activityId');
+    if (!mayReadVerdict && namedRun && (await readHiddenStats(createServerClient(), namedRun)).has('pace')) {
+      return NextResponse.json({
+        ...(wantsBands ? { bands: null } : {}),
+        ...(wantsVerdict ? { verdict: null } : {}),
+        paceHidden: true,
+      });
+    }
 
     const supabase = createServerClient();
     const weekStart = planWeekStartOf(date);
@@ -138,7 +158,11 @@ async function handleGET(request: Request) {
     // The tolerances aren't needed until the grading below, so they load alongside
     // the lane and the plan instead of in front of them (lab 2026-10-17: one
     // function↔DB round trip off every activity detail).
-    const settingsPromise = loadAcademySettings();
+    // With `pace_band_setting` on, the pace part is this runner's band (lib/pace-band) — and the
+    // `tolerances` this route returns carry it, which is what the app draws the band with.
+    const gradedAthlete = athleteId;
+    const settingsPromise = loadAcademySettings()
+      .then(async (st) => ({ ...st, tolerances: (await paceBandTolerancesFor(supabase, st.tolerances, [gradedAthlete]))(gradedAthlete) }));
     settingsPromise.catch(() => {});
 
     // Which of the three pace lanes this athlete runs. It has to be resolved
@@ -529,7 +553,7 @@ async function handleGET(request: Request) {
     return NextResponse.json({ ...report, activityId: activity.id, efforts, blocks });
   } catch (error: any) {
     console.error('Academy segments error:', error);
-    return NextResponse.json({ error: error.message || 'Failed to compute segments' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to compute segments' }, { status: 500 });
   }
 }
 

@@ -86,7 +86,40 @@ describe('GET /api/activities/details — errors', () => {
   it('no activityId → 400 { error: "activityId required" } (checked before auth)', async () => {
     const res = await get('');
     expect(res.status).toBe(400);
-    expect(await res.json()).toEqual({ error: 'activityId required' });
+    expect(await res.json()).toEqual({ error: 'activityId required', code: 'bad_request' });
+  });
+  // T111: these answered 500 — `abc` became `strava_activity_id.eq.NaN`, and a 36-char run of
+  // hex and dashes passed the old loose regex but is no uuid; Postgres refused both.
+  it.each([
+    ['non-numeric', 'abc'],
+    ['36 dashes (passed the old /^[0-9a-f-]{36}$/)', '-'.repeat(36)],
+    ['uuid with the dashes misplaced', 'aaaaaaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa'],
+    ['uuid one char short', ACT_ID.slice(0, 35)],
+    ['decimal', '1.5'],
+    ['exponent', '1e5'],
+    ['past a safe integer', '99999999999999999999'],
+    ['an injected or-filter', '1,id.neq.0'],
+  ])('a malformed activityId (%s) → 400 bad_request, never 500, nothing read', async (_l, id) => {
+    as({ athleteId: MATE });
+    const res = await get(`?activityId=${encodeURIComponent(id)}`);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'Invalid activityId', code: 'bad_request' });
+    expect(log).toEqual([]);
+  });
+  it('a malformed athleteId → 400 bad_request, nothing read', async () => {
+    as({ athleteId: MATE });
+    const res = await get(`?activityId=${ACT_ID}&athleteId=not-a-uuid`);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'Invalid athleteId', code: 'bad_request' });
+    expect(log).toEqual([]);
+  });
+  it('a legacy numeric provider id still reaches the lookup (404 when no run has it)', async () => {
+    as({ athleteId: MATE });
+    row = null;
+    const res = await get('?activityId=12345678901');
+    expect(res.status).toBe(404);
+    const q = log.find((x) => x.table === 'athlete_activities')!;
+    expect(q.ops).toContainEqual(['or', 'strava_activity_id.eq.12345678901,garmin_activity_id.eq.12345678901']);
   });
   it('no session → 401 { error }, nothing read', async () => {
     const res = await get(`?activityId=${ACT_ID}`);
@@ -105,7 +138,7 @@ describe('GET /api/activities/details — errors', () => {
     row = null;
     const res = await get(`?activityId=${ACT_ID}`);
     expect(res.status).toBe(404);
-    expect(await res.json()).toEqual({ error: 'Activity not found' });
+    expect(await res.json()).toEqual({ error: 'Activity not found', code: 'not_found' });
   });
   it("a pending runner's run → 404 for a teammate (indistinguishable from missing)", async () => {
     as({ athleteId: MATE });
@@ -118,7 +151,7 @@ describe('GET /api/activities/details — errors', () => {
     answer = (q) => (q.table === 'athlete_activities' ? { data: null, error: { message: 'boom' } } : dbAnswer(q));
     const res = await get(`?activityId=${ACT_ID}`);
     expect(res.status).toBe(500);
-    expect(await res.json()).toEqual({ error: 'Failed to fetch' }); // never the DB text
+    expect(await res.json()).toEqual({ error: 'Failed to fetch', code: 'internal' }); // never the DB text
   });
 });
 
