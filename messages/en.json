@@ -7284,7 +7284,11 @@
     "errLiveTrack": "{name}'s LiveTrack",
     "runners": "Runners",
     "noRunners": "No runners are sharing in this race.",
-    "stale": "Not updating · {ago}"
+    "stale": "Not updating · {ago}",
+    "pullNow": "Pull now",
+    "pulling": "Pulling…",
+    "pullDone": "Pulled: {polled} sources, {changed} updates",
+    "pullFailed": "Pull failed ({code})"
   },
   "raceOfficial": {
     "staffTitle": "Official result · Valencia Marathon",
@@ -7435,5 +7439,29 @@
       "Friday",
       "Saturday"
     ]
+  },
+  "personalWorkout": {
+    "closed": "This screen isn't open yet.",
+    "title": "Personal workout to the watch",
+    "intro": "Only for the chosen runner. Saved as their own week and sent to their Garmin. No pace alerts — the pace is in the note.",
+    "runner": "Runner",
+    "choose": "Choose…",
+    "date": "Date",
+    "name": "Workout name",
+    "namePlaceholder": "Valencia 2:45",
+    "steps": "Steps",
+    "total": "{km} km + open",
+    "km": "km",
+    "open": "Open (lap)",
+    "remove": "Remove",
+    "notePlaceholder": "3:55-3:59 start · with the pack",
+    "addStep": "+ Step",
+    "saving": "Saving and sending…",
+    "save": "Save and send to watch",
+    "onGarmin": "On Garmin ✓ — sync the watch (Garmin Connect next to it)",
+    "notConfirmed": "Saved, but Garmin did not confirm ({detail})",
+    "error": "Error: {error}",
+    "toolsRow": "Personal workout to the watch",
+    "toolsRowSub": "Race / one runner's workout, straight to Garmin"
   }
 }
