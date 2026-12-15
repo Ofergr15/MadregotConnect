@@ -740,6 +740,11 @@ export const FEATURES = {
    *  day). Approvers / super user only; per caller; off = 404 on both, and /dashboard/onboarding-funnel as before.
    *  lib/onboarding/in-progress.ts, docs/native-contracts/joiners-in-progress.md. */
   joiners_in_progress: { label: 'מצטרפים: רשימת "בדרך" ותזכורת לכל מי שנספר למעלה', defaultEnabled: false },
+  /** SC-1 (15.12 gaps): a new comment also notifies everyone who commented on that post before (not only its author) —
+   *  once each, never the commenter, not someone this comment tags (they get the mention), not someone who blocked the
+   *  commenter, not someone who can no longer see a pack post. Kind `comment`, category `teammates` (mute + quiet
+   *  hours, like every comment push). Resolved for the commenter; off = only the author is notified, as before. */
+  notif_thread_replies: { label: 'התראות: תגובה בשרשור מגיעה לכל מי שהגיב בו', defaultEnabled: false },
   /** Owner 13.12 F3: "mark all as read" syncs across devices — per member, per inbox (`you` / `club`) last-seen on
    *  the server (migration 417). GET /api/notifications/read-state + POST /api/notifications/mark-all-read, and
    *  GET /api/notifications/inbox applies the marks (+ `unreadByInbox`). Per athlete; off = 404 on the two routes,
