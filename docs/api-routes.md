@@ -222,10 +222,10 @@ Who may call each route, and why the public ones are safe, is in `docs/route-aut
 | `/api/admin/season/next` | GET,PUT | requireStaffCaller | dyn | Every active member with a pack, their pack's name and their answer (null = not answered). |
 | `/api/admin/signup-queue` | GET,POST |  | dyn cached | /api/admin/signup-queue — the approval queue with reasons and an undo window. |
 | `/api/admin/status` | GET | requireStaff | dyn | GET /api/admin/status — staff-only status page data (task 165): last sync per provider, cron runs, error counts and queue depth. |
-| `/api/admin/store/orders/[id]/email-preview` | GET |  | dyn | GET /api/admin/store/orders/:id/email-preview?status=paid — staff only (the same gate as PATCH on the order). |
-| `/api/admin/store/orders/[id]/history` | GET |  | dyn |  |
-| `/api/admin/store/orders/[id]` | PATCH |  | dyn |  |
-| `/api/admin/store/orders` | GET |  | dyn |  |
+| `/api/admin/store/orders/[id]/email-preview` | GET | resolveVerifiedCaller | dyn | GET /api/admin/store/orders/:id/email-preview?status=paid — admin + super user only (the same gate as PATCH on the order). |
+| `/api/admin/store/orders/[id]/history` | GET | resolveVerifiedCaller | dyn |  |
+| `/api/admin/store/orders/[id]` | PATCH | resolveVerifiedCaller | dyn |  |
+| `/api/admin/store/orders` | GET | resolveVerifiedCaller | dyn |  |
 | `/api/admin/store/products/[id]` | PATCH |  | dyn |  |
 | `/api/admin/store/products/image` | POST |  | dyn |  |
 | `/api/admin/store/products` | GET,POST |  | dyn |  |
