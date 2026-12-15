@@ -16,7 +16,11 @@ export const dynamic = 'force-dynamic';
  * POST   { date, minutes (5–30), note? } -> { session, late, recipients, notified }
  *        Stores the notice on that date's session — a second POST REPLACES the first —
  *        and pushes `day_session_late` to that day's RSVPs ONLY (attending = true).
- * DELETE ?date=YYYY-MM-DD                -> { session, late: null }  clears it, no push.
+ *        `late` is GET's shape (lateForClient: date, originalStartsAt, startsAt on top of
+ *        minutes/note/at) plus `recipients`, so the native sheet parses the reply it just got
+ *        (CoachLate.parse needs date + originalStartsAt; without them it read "no notice").
+ * DELETE ?date=YYYY-MM-DD                -> { session, late: null }  clears it, no push
+ *        (the native client parses `late: null` as "no notice", which is right after a clear).
  *
  * GET    ?date=YYYY-MM-DD                -> { late }  the native banner's read (below).
  *
@@ -83,7 +87,8 @@ export async function POST(request: Request) {
     } catch (err) {
       console.error('[day-session/late] push failed:', err);
     }
-    return NextResponse.json({ session: saved, late: saved.late, recipients, notified });
+    const shaped = lateForClient(saved);
+    return NextResponse.json({ session: saved, late: shaped ? { ...shaped, recipients } : saved.late, recipients, notified });
   } catch (err) {
     console.error('[day-session/late] POST failed:', err);
     return NextResponse.json({ error: 'Failed to save' }, { status: 500 });

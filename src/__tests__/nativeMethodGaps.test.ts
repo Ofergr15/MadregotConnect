@@ -26,10 +26,10 @@ vi.mock('@/lib/auth-session', () => ({
   authError: () => NextResponse.json({ error: 'Unauthorized' }, { status: 401 }),
 }));
 
-const verified = vi.hoisted(() => ({ denied: null as Response | null, athleteId: null as string | null }));
+const verified = vi.hoisted(() => ({ denied: null as Response | null, athleteId: null as string | null, staff: false }));
 vi.mock('@/lib/auth/self-or-staff', () => ({
   resolveVerifiedCaller: async () => ({ denied: verified.denied, caller: { athleteId: verified.athleteId, isStaff: false } }),
-  requireStaffCaller: async () => ({ denied: forbid(), caller: {} }),
+  requireStaffCaller: async () => (verified.staff ? { denied: null, caller: { athleteId: 'coach', isStaff: true } } : { denied: forbid(), caller: {} }),
   requireMember: async () => null,
 }));
 
@@ -46,6 +46,7 @@ beforeEach(() => {
   session.user = { isSuperUser: false, role: 'runner', roles: ['runner'] };
   verified.denied = null;
   verified.athleteId = null;
+  verified.staff = false;
   for (const f of Object.values(ds)) f.mockReset();
 });
 
@@ -101,6 +102,92 @@ describe('GET /api/day-session/late', () => {
     const res = await get(`?date=${TODAY}`);
     expect(res.status).toBe(500);
     expect(await res.text()).not.toMatch(/secret/);
+  });
+});
+
+// ── POST / DELETE /api/day-session/late: the reply the coach's sheet parses ─────────────
+/**
+ * A TS mirror of the native CoachLate.parse (native-private Features/CoachLate/CoachLateModel.swift):
+ * nil unless `date`, a numeric `minutes` and an HH:MM `originalStartsAt`; `startsAt` falls back to
+ * original + minutes; recipients defaults to 0. The sheet reads its own POST reply through this, so a
+ * reply without date/originalStartsAt read as "no notice" right after posting.
+ */
+function parseCoachLate(j: Record<string, unknown> | null | undefined) {
+  const hhmm = (v: unknown) => {
+    if (typeof v !== 'string') return null;
+    const p = v.slice(0, 5).split(':');
+    if (p.length !== 2 || p[0].length > 2 || p[1].length !== 2) return null;
+    const h = Number(p[0]); const m = Number(p[1]);
+    return Number.isInteger(h) && Number.isInteger(m) && h >= 0 && h < 24 && m >= 0 && m < 60 ? h * 60 + m : null;
+  };
+  const fmt = (t: number) => `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
+  if (!j || typeof j.date !== 'string' || typeof j.minutes !== 'number') return null;
+  const orig = typeof j.originalStartsAt === 'string' ? j.originalStartsAt.slice(0, 5) : null;
+  const o = hhmm(orig);
+  if (orig === null || o === null) return null;
+  const minutes = j.minutes;
+  const own = typeof j.startsAt === 'string' && hhmm(j.startsAt) !== null ? j.startsAt.slice(0, 5) : null;
+  const startsAt = own ?? (minutes >= 0 && o + minutes < 24 * 60 ? fmt(o + minutes) : orig);
+  return {
+    date: j.date, minutes, startsAt, originalStartsAt: orig,
+    note: typeof j.note === 'string' && j.note ? j.note : null,
+    recipients: typeof j.recipients === 'number' ? j.recipients : 0,
+  };
+}
+
+describe('POST / DELETE /api/day-session/late (reply shape)', () => {
+  const row = { id: 's1', date: TODAY, startTime: '18:30', publishedAt: '2026-12-14T10:00:00Z', steps: null, late: null };
+  const post = (body: unknown) => import('@/app/api/day-session/late/route')
+    .then(({ POST }) => POST(new Request('http://x/api/day-session/late', { method: 'POST', body: JSON.stringify(body) })));
+
+  beforeEach(() => {
+    verified.staff = true;
+    ds.readDaySession.mockResolvedValue({ setup: true, session: row });
+    ds.setLate.mockImplementation(async (_d: string, late: unknown) => ({ ...row, late }));
+    ds.lateRecipients.mockResolvedValue(['r1', 'r2', 'r3']);
+    ds.sendLatePush.mockResolvedValue(3);
+  });
+
+  it('POST answers late in GET\'s shape, so CoachLate.parse reads the notice it just posted', async () => {
+    const res = await post({ date: TODAY, minutes: 15, note: 'parking' });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.late).toMatchObject({ date: TODAY, minutes: 15, note: 'parking', originalStartsAt: '18:30', startsAt: '18:45', recipients: 3 });
+    expect(parseCoachLate(body.late)).toEqual({
+      date: TODAY, minutes: 15, startsAt: '18:45', originalStartsAt: '18:30', note: 'parking', recipients: 3,
+    });
+  });
+
+  it('keeps the older fields (late.at, top-level recipients/notified/session) for older clients', async () => {
+    const body = await (await post({ date: TODAY, minutes: 10 })).json();
+    expect(typeof body.late.at).toBe('string');
+    expect(body.late.note).toBeNull();
+    expect(body.recipients).toBe(3);
+    expect(body.notified).toBe(3);
+    expect(body.session.late).toMatchObject({ minutes: 10 });
+    expect(parseCoachLate(body.late)?.startsAt).toBe('18:40');
+  });
+
+  it('the reply shape matches GET for the same stored notice', async () => {
+    const posted = (await (await post({ date: TODAY, minutes: 20 })).json()).late;
+    const stored = ds.setLate.mock.calls[0][1];
+    session.user = { isSuperUser: true };
+    ds.readDaySession.mockResolvedValue({ setup: true, session: { ...row, late: stored } });
+    const { GET } = await import('@/app/api/day-session/late/route');
+    const got = (await (await GET(new Request(`http://x/api/day-session/late?date=${TODAY}`))).json()).late;
+    const { recipients, ...rest } = posted;
+    expect(recipients).toBe(3);
+    expect(rest).toEqual(got);
+  });
+
+  it('DELETE answers late: null, which the client reads as "no notice"', async () => {
+    ds.setLate.mockResolvedValue({ ...row, late: null });
+    const { DELETE } = await import('@/app/api/day-session/late/route');
+    const res = await DELETE(new Request(`http://x/api/day-session/late?date=${TODAY}`, { method: 'DELETE' }));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.late).toBeNull();
+    expect(parseCoachLate(body.late)).toBeNull();
   });
 });
 
