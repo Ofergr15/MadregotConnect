@@ -25,6 +25,10 @@ const SCHEMA = {
   athlete_activities: ['id', 'athlete_id', 'distance_km', 'created_at'],
   activity_streams: ['activity_id', 'series', 'created_at'],
   feed_comments: ['id', 'athlete_id', 'feed_item_id', 'body', 'deleted_at', 'created_at'],
+  u21_registrations: ['id', 'email', 'guardian_name', 'guardian_phone', 'guardian_consent', 'created_at'],
+  youth_health: ['athlete_id', 'answers', 'created_at'],
+  youth_guardian_consent: ['id', 'athlete_id', 'guardian_email', 'consented_at'],
+  youth_messages: ['id', 'athlete_id', 'sender_id', 'body', 'created_at'],
 };
 
 let db = createMemoryDb({ schema: SCHEMA });
@@ -390,6 +394,57 @@ describe('POST /api/account/delete — a failed step is never ok', () => {
     (db.client as any).from = (t: string) => {
       const q = from(t);
       if (t === 'activity_streams') q.delete = () => ({ in: async () => ({ error: { code: 'XX000', message: 'denied' } }) }) as never;
+      return q;
+    };
+    expect(await post({ confirm: CONFIRM_WORD })).toMatchObject({ status: 500, body: { code: 'failed' } });
+  });
+});
+
+describe('POST /api/account/delete — youth data', () => {
+  const seedYouth = () => {
+    db.tables.u21_registrations.push(
+      { id: 'u1', email: 'DANA@example.test', guardian_name: 'Parent', guardian_phone: '052', guardian_consent: true },
+      { id: 'u2', email: 'other@example.test', guardian_name: 'P2', guardian_phone: '053', guardian_consent: true },
+    );
+    db.tables.youth_health.push({ athlete_id: ME, answers: {} }, { athlete_id: OTHER, answers: {} });
+    db.tables.youth_guardian_consent.push({ id: 'g1', athlete_id: ME, guardian_email: 'p@example.test' }, { id: 'g2', athlete_id: OTHER, guardian_email: 'q@example.test' });
+    db.tables.youth_messages.push({ id: 'm1', athlete_id: ME, sender_id: ME, body: 'hi' }, { id: 'm2', athlete_id: OTHER, sender_id: OTHER, body: 'yo' });
+  };
+
+  it('removes a youth member\'s registration (by address, any case), consent, health and messages; others untouched', async () => {
+    seedYouth();
+    expect((await post({ confirm: CONFIRM_WORD })).status).toBe(200);
+    expect(db.tables.u21_registrations.map((r) => r.id)).toEqual(['u2']);
+    expect(db.tables.youth_health.map((r) => r.athlete_id)).toEqual([OTHER]);
+    expect(db.tables.youth_guardian_consent.map((r) => r.id)).toEqual(['g2']);
+    expect(db.tables.youth_messages.map((r) => r.id)).toEqual(['m2']);
+  });
+
+  it('an adult with no youth rows is still deleted', async () => {
+    const r = await post({ confirm: CONFIRM_WORD });
+    expect(r).toMatchObject({ status: 200, body: { deleted: true } });
+    expect(me().email).toMatch(/^deleted\+/);
+  });
+
+  it('missing youth tables (unapplied migrations) do not fail the deletion', async () => {
+    const from = db.client.from.bind(db.client);
+    (db.client as any).from = (t: string) => {
+      if (['u21_registrations', 'youth_health', 'youth_guardian_consent', 'youth_messages'].includes(t)) {
+        const err = { error: { code: 'PGRST205', message: `Could not find the table 'public.${t}'` } };
+        return { delete: () => ({ eq: async () => err, ilike: async () => err }) } as never;
+      }
+      return from(t);
+    };
+    const r = await post({ confirm: CONFIRM_WORD });
+    expect(r).toMatchObject({ status: 200, body: { deleted: true } });
+  });
+
+  it('a real failure deleting youth data answers 500', async () => {
+    seedYouth();
+    const from = db.client.from.bind(db.client);
+    (db.client as any).from = (t: string) => {
+      const q = from(t);
+      if (t === 'youth_health') q.delete = () => ({ eq: async () => ({ error: { code: 'XX000', message: 'denied' } }) }) as never;
       return q;
     };
     expect(await post({ confirm: CONFIRM_WORD })).toMatchObject({ status: 500, body: { code: 'failed' } });
