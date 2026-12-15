@@ -279,6 +279,26 @@ export const FEATURES = {
   native_mentions: { label: 'תיוג חברים עם @ (אפליקציה)', defaultEnabled: false },
   native_chat_mute: { label: 'השתקת צ׳אט קבוצה (אפליקציה)', defaultEnabled: false },
   native_chat_photos: { label: 'שליחת תמונות בצ׳אט קבוצה (אפליקציה)', defaultEnabled: false },
+  /** r-chat-standard 1: live group chat over Stream's socket (api/run-chat/token JWT); the poll stays as the fallback. */
+  native_chat_live: { label: 'צ׳אט קבוצה בזמן אמת (אפליקציה)', defaultEnabled: false },
+  /** r-chat-standard 2: group chat opens at an "N new messages" divider above the first unread message. */
+  native_chat_unread_divider: { label: 'צ׳אט קבוצה: קו הודעות חדשות (אפליקציה)', defaultEnabled: false },
+  /** r-chat-standard 3: group chat scroll-back past the newest 200 (Stream id_lt cursor, 100 at a time). */
+  native_chat_history: { label: 'צ׳אט קבוצה: גלילה להודעות ישנות (אפליקציה)', defaultEnabled: false },
+  /** r-chat-standard 4: group chat reactions (long-press, one per person, counts under the bubble) on Stream. */
+  native_chat_reactions: { label: 'צ׳אט קבוצה: תגובות אימוג׳י (אפליקציה)', defaultEnabled: false },
+  /** r-chat-standard 5: tappable links in group chat bubbles (http/https/mailto), each in an LTR isolate. */
+  native_chat_links: { label: 'צ׳אט קבוצה: קישורים לחיצים (אפליקציה)', defaultEnabled: false },
+  /** r-chat-standard 6: photos v2 — older photo bubbles sign on demand (GET api/group-chat/photos); a sending photo
+   *  is its own bubble with "try again" on failure. */
+  native_chat_photos_v2: { label: 'צ׳אט קבוצה: תמונות משופרות ושליחה חוזרת (אפליקציה)', defaultEnabled: false },
+  /** r-chat-standard 7: the app-icon badge = unread across unmuted group chats + run chats. */
+  native_chat_app_badge: { label: 'מספר הודעות שלא נקראו על סמל האפליקציה (אפליקציה)', defaultEnabled: false },
+  /** r-chat-standard 8: run chat stops jumping to the bottom while reading, with a "new messages" pill; a failed send
+   *  in the run-together chat keeps its text with "שוב". */
+  native_run_chat_scroll: { label: 'צ׳אט ריצה: גלילה בלי קפיצות (אפליקציה)', defaultEnabled: false },
+  /** r-chat-standard SOON: run chat on group chat's conventions — day separators, layout by the app language. */
+  native_chat_converge: { label: 'צ׳אט ריצה: אחידות עם צ׳אט קבוצה (אפליקציה)', defaultEnabled: false },
   /** S2: group-chat pushes (kinds group_chat_message / group_chat_mention) get their own notification switch,
    *  `group_chat`, instead of sharing `teammates` with likes and comments; the inbox gives them their own icon and
    *  honours that switch. Unset `group_chat` inherits the member's `teammates`, so nothing changes at the flip.
