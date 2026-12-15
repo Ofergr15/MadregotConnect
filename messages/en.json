@@ -1672,6 +1672,7 @@
     "nudgeCta": "Finish it",
     "nudgeSkip": "Skip",
     "nudgeSkipNote": "Even after you skip, the score stays up top next to your notifications",
+    "nudgeSkipNoteV2": "We'll remind you again tomorrow, until everything is set.",
     "pillLabel": "to do",
     "pillAria": "Finish your profile — {done} of {total}",
     "destDatasource": "Profile · Data source",
@@ -2666,7 +2667,8 @@
     "weekStartDateHint": "Any day you pick snaps to that week's Sunday. The range is set automatically.",
     "choosePdf": "Choose PDF",
     "noFileSelected": "No file selected",
-    "uploadAtLeastOnePdf": "Please upload at least one PDF"
+    "uploadAtLeastOnePdf": "Please upload at least one PDF",
+    "nutritionDay": "Day {day}"
   },
   "install": {
     "title": "First — add it to your home screen",
@@ -2990,6 +2992,7 @@
   },
   "feed": {
     "composerPlaceholder": "What's new?",
+    "pinnedUp": "Pinned to top",
     "loadError": "Failed to load the feed",
     "deleteError": "Failed to delete",
     "retry": "Try again",
@@ -4701,6 +4704,10 @@
     "openPicker": "View as…"
   },
   "academyTools": {
+    "migrationEntryTitle": "Academy move",
+    "migrationEntryDone": "with a first week",
+    "migrationEntryOnTheWay": "on the way",
+    "migrationEntryStuck": "stuck",
     "waiting": {
       "paceFaster": "{name} is faster than the plan {kinds}",
       "paceSlower": "{name} is slower than the plan {kinds}",
@@ -6636,6 +6643,9 @@
     "surveyClosesHours": "Closes in {n, plural, one {an hour} other {# hours}}",
     "surveyAnswered": "{n, plural, =0 {No answers yet} one {1 answer} other {# answers}}",
     "whoAnswered": "Who answered",
+    "surveyDraftMulti": "You can pick several answers",
+    "surveyDraftSingle": "One answer",
+    "surveyMultiHint": "You can pick several",
     "whereShown": "Where it shows",
     "placeFeed": "Feed post",
     "placeCircle": "Madregot circle",

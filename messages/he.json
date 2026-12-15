@@ -1672,6 +1672,7 @@
     "nudgeCta": "להשלמה",
     "nudgeSkip": "דלג",
     "nudgeSkipNote": "גם אחרי דלג, הציון נשאר למעלה ליד ההתראות",
+    "nudgeSkipNoteV2": "נזכיר שוב מחר, עד שהכול מסודר.",
     "pillLabel": "להשלים",
     "pillAria": "השלמת הפרופיל — {done} מתוך {total}",
     "destDatasource": "פרופיל · מקור נתונים",
@@ -2666,7 +2667,8 @@
     "weekStartDateHint": "כל תאריך שתבחרו יתעגל ליום ראשון של אותו שבוע. הטווח נקבע אוטומטית.",
     "choosePdf": "בחירת PDF",
     "noFileSelected": "לא נבחר קובץ",
-    "uploadAtLeastOnePdf": "יש להעלות לפחות קובץ PDF אחד"
+    "uploadAtLeastOnePdf": "יש להעלות לפחות קובץ PDF אחד",
+    "nutritionDay": "יום {day}"
   },
   "install": {
     "title": "קודם כל — מוסיפים לבית",
@@ -2990,6 +2992,7 @@
   },
   "feed": {
     "composerPlaceholder": "מה חדש אצלך?",
+    "pinnedUp": "נעוץ למעלה",
     "loadError": "שגיאה בטעינת הפיד",
     "deleteError": "שגיאה במחיקה",
     "retry": "נסו שוב",
@@ -4701,6 +4704,10 @@
     "openPicker": "להתחבר בתור…"
   },
   "academyTools": {
+    "migrationEntryTitle": "מעבר האקדמיה",
+    "migrationEntryDone": "עם שבוע ראשון",
+    "migrationEntryOnTheWay": "בדרך",
+    "migrationEntryStuck": "תקועים",
     "waiting": {
       "paceFaster": "{name} מהיר מהתוכנית {kinds}",
       "paceSlower": "{name} איטי מהתוכנית {kinds}",
@@ -6636,6 +6643,9 @@
     "surveyClosesHours": "נסגר בעוד {n, plural, one {שעה} other {# שעות}}",
     "surveyAnswered": "{n, plural, =0 {עוד אף אחד לא ענה} one {ענה אחד} other {# ענו}}",
     "whoAnswered": "מי ענה",
+    "surveyDraftMulti": "אפשר לבחור כמה תשובות",
+    "surveyDraftSingle": "תשובה אחת",
+    "surveyMultiHint": "אפשר לבחור כמה",
     "whereShown": "איפה זה מופיע",
     "placeFeed": "פוסט בפיד",
     "placeCircle": "עיגול מדרגות",
