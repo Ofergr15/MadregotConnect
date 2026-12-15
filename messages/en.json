@@ -1497,6 +1497,8 @@
   "records": {
     "title": "Club Records",
     "subtitle": "The club's fastest time at each distance",
+    "viewChampions": "🏆 Stair champions",
+    "viewRecords": "Everyone's records",
     "empty": "No records yet",
     "emptyBucket": "Nobody has run this distance yet",
     "bucket_5k": "5K",
@@ -1672,6 +1674,7 @@
     "nudgeCta": "Finish it",
     "nudgeSkip": "Skip",
     "nudgeSkipNote": "Even after you skip, the score stays up top next to your notifications",
+    "nudgeSkipNoteV2": "We'll remind you again tomorrow, until everything is set.",
     "pillLabel": "to do",
     "pillAria": "Finish your profile — {done} of {total}",
     "destDatasource": "Profile · Data source",
@@ -2666,9 +2669,13 @@
     "weekStartDateHint": "Any day you pick snaps to that week's Sunday. The range is set automatically.",
     "choosePdf": "Choose PDF",
     "noFileSelected": "No file selected",
-    "uploadAtLeastOnePdf": "Please upload at least one PDF"
+    "uploadAtLeastOnePdf": "Please upload at least one PDF",
+    "nutritionDay": "Day {day}"
   },
   "install": {
+    "stripText": "The app isn't on your home screen yet.",
+    "stripAction": "Install",
+    "stripHide": "Hide for a week",
     "title": "First — add it to your home screen",
     "description": "That way it opens like an app, and notifications arrive like an app's. Thirty seconds, once.",
     "understood": "Got it, adding now",
@@ -2821,7 +2828,9 @@
     "surveysClosedSub": "closed · since {date}",
     "closedTag": "closed",
     "newSection": "New",
-    "newSectionHint": "Since you last looked"
+    "newSectionHint": "Since you last looked",
+    "kudosGiven": "Given",
+    "kudosGive": "Kudos"
   },
   "notificationPrefs": {
     "pushHeader": "Push",
@@ -2990,6 +2999,7 @@
   },
   "feed": {
     "composerPlaceholder": "What's new?",
+    "pinnedUp": "Pinned to top",
     "loadError": "Failed to load the feed",
     "deleteError": "Failed to delete",
     "retry": "Try again",
@@ -3300,7 +3310,8 @@
     "openFailed": "Couldn't open the chat.",
     "noSession": "Your sign-in has expired. Close the app and open it again.",
     "retry": "Try again",
-    "back": "Back"
+    "back": "Back",
+    "meSuffix": "me"
   },
   "groupChat": {
     "title": "Group chat",
@@ -4138,6 +4149,10 @@
     "inviteLinkOnlySub": "The email didn't go out — you can send them the link yourself.",
     "inviteCopy": "Copy the personal link"
   },
+  "folderLinks": {
+    "openInDrive": "Open {name} in Drive",
+    "copyLink": "Copy link to {name}"
+  },
   "contentHub": {
     "surveyOpened": "Opened {date}",
     "surveyStateOpen": "Open",
@@ -4560,6 +4575,8 @@
     "saveTaken": "The book already has a workout with this name",
     "saveFailed": "Couldn't save to the book",
     "sendAlso": "{n, plural, one {Also send to one} other {Also send to #}}",
+    "practiceNotice": "🎓 Practice — not sent. Nothing was saved and nothing reached the watch.",
+    "looksLike": "Looks like: {kind} — choose it",
     "result": {
       "sent": "Sent to the watch",
       "bandPace": "pack pace — no test yet",
@@ -4634,7 +4651,8 @@
       "save": "{n, plural, =0 {Pick workouts to save} one {Save one workout to the book} other {Save # workouts to the book}}",
       "written": "{n, plural, one {Saved one workout} other {Saved <m>#</m> workouts}} · Close",
       "failed": "Saving failed. Try again.",
-      "nameTaken": "One of the names is already in the book. Try again."
+      "nameTaken": "One of the names is already in the book. Try again.",
+      "looksLike": "Looks like: {kind} — tap to choose"
     },
     "fromClubNote": "No personal plan for this week yet: this is the senior group's week, at {name}'s pace.",
     "coachPaceBanner": "{name}'s paces come from the baseline you set — until the first test.",
@@ -4701,6 +4719,12 @@
     "openPicker": "View as…"
   },
   "academyTools": {
+    "weeklyReviewQueue": "Feedback queue",
+    "weeklyReviewRoster": "By roster",
+    "migrationEntryTitle": "Academy move",
+    "migrationEntryDone": "with a first week",
+    "migrationEntryOnTheWay": "on the way",
+    "migrationEntryStuck": "stuck",
     "waiting": {
       "paceFaster": "{name} is faster than the plan {kinds}",
       "paceSlower": "{name} is slower than the plan {kinds}",
@@ -6636,6 +6660,9 @@
     "surveyClosesHours": "Closes in {n, plural, one {an hour} other {# hours}}",
     "surveyAnswered": "{n, plural, =0 {No answers yet} one {1 answer} other {# answers}}",
     "whoAnswered": "Who answered",
+    "surveyDraftMulti": "You can pick several answers",
+    "surveyDraftSingle": "One answer",
+    "surveyMultiHint": "You can pick several",
     "whereShown": "Where it shows",
     "placeFeed": "Feed post",
     "placeCircle": "Madregot circle",
@@ -7492,5 +7519,31 @@
     "use_large": "large text",
     "use_ui": "UI part",
     "row": "{label}: {ratio}, {verdict}"
+  },
+  "csvDownload": {
+    "failed": "Download failed",
+    "httpError": "Error {status}"
+  },
+  "paceMark": {
+    "on": "on plan",
+    "fast": "faster than plan",
+    "slow": "slower than plan"
+  },
+  "raceHistory": {
+    "title": "Races",
+    "fallbackName": "Race",
+    "km": "{km} km",
+    "footnote": "Calculated automatically from your runs that match a race day on the calendar"
+  },
+  "inviteMailFailed": {
+    "resent": "Sent again ✓",
+    "notSent": "Still not sent",
+    "notSentWithReason": "Still not sent — {reason}",
+    "tooSoon": "Already sent just now — wait a moment before trying again",
+    "resendFailed": "Resending failed",
+    "formFailed": "The email was not sent (details form)",
+    "installFailed": "The email was not sent (install email)",
+    "sending": "Sending…",
+    "resend": "Resend"
   }
 }
