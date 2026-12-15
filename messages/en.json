@@ -3358,6 +3358,23 @@
         "haha": "Laugh",
         "wow": "Wow"
       }
+    },
+    "receipts": {
+      "stateSent": "Sent",
+      "stateDelivered": "Delivered",
+      "stateRead": "Read",
+      "open": "{state}. Message info and who read it",
+      "title": "Message info",
+      "readBy": "Read by",
+      "deliveredTo": "Delivered to",
+      "waiting": "Not delivered yet to",
+      "nobody": "No one yet",
+      "readAt": "Read {time}",
+      "deliveredAt": "Delivered {time}",
+      "close": "Close",
+      "avatars": "Read up to here by {names}",
+      "avatarsMore": "Read up to here by {names} and {n} more",
+      "note": "The read time is when they last opened the chat."
     }
   },
   "teammate": {
