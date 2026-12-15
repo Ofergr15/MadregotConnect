@@ -1,5 +1,4 @@
 [
-  "app/(app)/dashboard/academy/week/page.tsx",
   "app/(app)/dashboard/access/page.tsx",
   "app/(app)/dashboard/activities/[activityId]/page.tsx",
   "app/(app)/dashboard/athletes/page.tsx",
