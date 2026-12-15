@@ -21,13 +21,14 @@ interface Cfg {
   // while this is unset rather than showing an invented default.
   location?: string;
 }
-const DAYS = ['א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ש']; // Sun..Sat (Hebrew initials)
 
 type PickerTarget = 'dayBefore' | 'eveningBefore' | 'workoutHour' | null;
 
 export function ReminderConfig() {
   const t = useTranslations('settings');
   const tCommon = useTranslations('common');
+  const tPlanWatch = useTranslations('planWatch');
+  const DAYS = tPlanWatch.raw('dayLetters') as string[]; // Sun..Sat initials
   const [cfg, setCfg] = useState<Cfg | null>(null);
   const [saving, setSaving] = useState(false);
   const [flash, setFlash] = useState(false);

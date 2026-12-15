@@ -181,6 +181,7 @@ function KudosButton({
   athleteId,
   initialGiven,
 }: { activityId: string; athleteId: string; initialGiven?: boolean }) {
+  const tn = useTranslations('notifications');
   const [given, setGiven] = useState(!!initialGiven);
   const [busy, setBusy] = useState(false);
 
@@ -226,7 +227,7 @@ function KudosButton({
         given ? 'bg-brand-600 text-white' : 'bg-page/60 text-ink-500 hover:bg-ink-300/40',
       )}
     >
-      <ThumbsUp className="h-3.5 w-3.5" /> {given ? 'ניתן' : 'כיף'}
+      <ThumbsUp className="h-3.5 w-3.5" /> {given ? tn('kudosGiven') : tn('kudosGive')}
     </button>
   );
 }

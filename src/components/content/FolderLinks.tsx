@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { Check, Link2 } from 'lucide-react';
 
 // The folder's two quick doors (Ofer 10-23: "a quick button next to it, like the story copy,
@@ -21,6 +22,7 @@ export function DriveMark({ className = 'h-[18px] w-[18px]' }: { className?: str
 }
 
 export function FolderLinks({ link, name }: { link: string; name: string }) {
+  const t = useTranslations('folderLinks');
   const [copied, setCopied] = useState(false);
   if (!link) return null;
   const copy = async () => {
@@ -29,8 +31,8 @@ export function FolderLinks({ link, name }: { link: string; name: string }) {
   const btn = 'grid h-9 w-9 shrink-0 place-items-center rounded-full bg-page active:scale-95';
   return (
     <span className="flex shrink-0 items-center gap-1.5">
-      <a href={link} target="_blank" rel="noopener noreferrer" aria-label={`לפתוח את ${name} בדרייב`} className={btn}><DriveMark /></a>
-      <button type="button" onClick={() => void copy()} aria-label={`להעתיק קישור ל${name}`} className={btn}>
+      <a href={link} target="_blank" rel="noopener noreferrer" aria-label={t('openInDrive', { name })} className={btn}><DriveMark /></a>
+      <button type="button" onClick={() => void copy()} aria-label={t('copyLink', { name })} className={btn}>
         {copied ? <Check className="h-4 w-4 text-[#15803d]" strokeWidth={3} /> : <Link2 className="h-4 w-4 text-ink-700" />}
       </button>
     </span>

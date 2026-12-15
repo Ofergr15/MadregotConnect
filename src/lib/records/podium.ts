@@ -13,6 +13,7 @@
 // for a 10K) can't take first place. A manual row for a bucket with no known distance is excluded
 // too. Synced ('auto') rows are never second-guessed here.
 
+import { recordTableOrder } from '@/lib/records/board';
 import { isPlausibleRecord } from '@/lib/prs/plausible-time';
 import { prBucket } from '@/lib/prs/overrides';
 
@@ -40,11 +41,8 @@ export function podium<T extends PodiumInput>(bucketKey: string, entries: T[]): 
     if (!isPlausibleRecord(e, meters)) { excluded++; return false; }
     return true;
   });
-  const sorted = [...valid].sort((a, b) =>
-    a.seconds - b.seconds
-    || (a.date ?? '9999').localeCompare(b.date ?? '9999')
-    || a.name.localeCompare(b.name, 'he')
-    || a.athleteId.localeCompare(b.athleteId));
+  // The records table's own order (lib/records/board.ts), so a tie lists the same way in both.
+  const sorted = [...valid].sort(recordTableOrder);
   const count = new Map<number, number>();
   for (const e of sorted) count.set(e.seconds, (count.get(e.seconds) ?? 0) + 1);
   const rows: PodiumRow<T>[] = [];

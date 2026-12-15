@@ -894,6 +894,17 @@ before health, `healthCleared` does not override it) unless that sign-off is com
 migration) or an admin; another coach is 403. Only an admin changes a youth group's leaders (403 `admin_only`) and only
 a staff account can lead one (400 `youth_group_staff_only`).
 
+Recorded change, **2026-12-11** (T94b, draft — `native_week_summary`, default off): the native
+weekly summary. `GET /api/week-summary` returns the CALLER's own runs, km, run time, Garmin run
+calories, average sleep and resting HR for one week of their chosen range — self only, no
+athleteId parameter even for staff, `Cache-Control: private, no-store` (sleep/HR are health
+data). The range (Sun–Sat or Mon–Sun) is the feature's own and lives only in
+`lib/week-summary`; it does **not** move the activity-week rule above. Settings: the runner's in
+`notification_prefs.weekSummary`, the club default in `app_settings.week_summary_default`
+(staff, `/api/admin/week-summary-default`); the runner wins field by field. The push
+(`cron/tick` → `lib/week-summary/sender.ts`) goes on the range's last day at the runner's time
+and is a dry run until `app_settings.week_summary_push = 'on'`. No migration.
+
 ## The AI parser — the accuracy-critical path
 
 `src/lib/ai/parser.ts` + `prompt.ts`. Two tiers:

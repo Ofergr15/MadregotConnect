@@ -36,6 +36,28 @@ export function lateOfRow(r: Record<string, unknown>): LateNotice | null {
   };
 }
 
+/**
+ * GET /api/day-session/late's answer: the stored notice plus the two clock times the native banner draws
+ * ("starts 18:40 instead of 18:30"). Null without a notice. `originalStartsAt` is the session's own start
+ * (null when it has none), `startsAt` that plus the minutes, both HH:MM.
+ */
+export interface LateForClient extends LateNotice {
+  date: string;
+  originalStartsAt: string | null;
+  startsAt: string | null;
+}
+
+export function lateForClient(s: { date: string; startTime: string | null; late: LateNotice | null }): LateForClient | null {
+  if (!s.late) return null;
+  const m = /^(\d{2}):(\d{2})/.exec(s.startTime ?? '');
+  let startsAt: string | null = null;
+  if (m) {
+    const total = (Number(m[1]) * 60 + Number(m[2]) + s.late.minutes) % (24 * 60);
+    startsAt = `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+  }
+  return { ...s.late, date: s.date, originalStartsAt: m ? `${m[1]}:${m[2]}` : null, startsAt };
+}
+
 /** POST /api/day-session/late's body → the notice to store, or the 400 message. */
 export function readLateInput(body: unknown): { date: string; minutes: number; note: string | null } | string {
   if (!body || typeof body !== 'object') return 'body required';
