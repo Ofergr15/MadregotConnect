@@ -1,4 +1,5 @@
 import { after, NextResponse } from 'next/server';
+import { errorBody } from '@/lib/api-error';
 import { z } from 'zod';
 import { parseJsonBody } from '@/lib/api/parse-body';
 import { createServerClient } from '@/lib/supabase/server';
@@ -7,6 +8,9 @@ import { authorAlsoTagged, notifyFeedInteraction, notifyMentions, loadFeedItemMe
 import { COMMENT_SELECT, projectComment, validateCommentBody } from '@/lib/feed/comments';
 import { blockedAuthorIds } from '@/lib/moderation/blocks';
 import { hiddenInteractorsFor, visibleItemCount, withoutHiddenInteractors } from '@/lib/feed/test-account-filter';
+import { hiddenPlus } from '@/lib/athletes/test-accounts';
+import { internalErrorBody } from '@/lib/api-error';
+import { itemHiddenByAudience, visibleToViewer } from '@/lib/feed/audience';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,13 +24,15 @@ export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
     const itemId = searchParams.get('itemId');
-    if (!itemId) return NextResponse.json({ error: 'itemId required' }, { status: 400 });
+    if (!itemId) return NextResponse.json({ error: 'itemId required', code: 'bad_request' }, { status: 400 });
 
     const supabase = createServerClient();
     // A test account's comment is hidden from other non-staff members (migration 201).
     const hiddenRead = hiddenInteractorsFor(supabase as never, auth.user);
     // ...and so is a member this viewer blocked (migration 203, fails open).
     const blockedRead = blockedAuthorIds(supabase, auth.user.athleteId);
+    // T121: another pack's post has no comments for this viewer (lib/feed/audience.ts). Asked alongside.
+    const packHiddenRead = itemHiddenByAudience(supabase, itemId, auth.user);
     const { data, error } = await supabase
       .from('feed_comments')
       .select(COMMENT_SELECT)
@@ -35,15 +41,17 @@ export async function GET(request: Request) {
       .order('created_at', { ascending: true })
       .limit(200);
     if (error) throw error;
+    if (await packHiddenRead) return NextResponse.json(errorBody(404, 'Feed item not found'), { status: 404 });
 
-    const hidden = new Set([...(await hiddenRead), ...(await blockedRead)]);
+    // hiddenPlus, not a spread: a test-account caller's hidden set is an allow list (App Review).
+    const hidden = hiddenPlus(await hiddenRead, await blockedRead);
     const comments = withoutHiddenInteractors(data || [], hidden).map((row) =>
       projectComment(row, auth.user.athleteId, auth.user.isStaff),
     );
     return NextResponse.json({ comments });
   } catch (err: unknown) {
     console.error('Feed comments fetch error:', err);
-    return NextResponse.json({ error: (err as Error).message || 'Failed' }, { status: 500 });
+    return NextResponse.json(internalErrorBody('Failed'), { status: 500 });
   }
 }
 
@@ -59,14 +67,18 @@ export async function POST(request: Request) {
     const itemId = payload?.itemId;
 
     if (!itemId || typeof itemId !== 'string') {
-      return NextResponse.json({ error: 'itemId required' }, { status: 400 });
+      return NextResponse.json({ error: 'itemId required', code: 'bad_request' }, { status: 400 });
     }
     const validation = validateCommentBody(payload?.body);
-    if (!validation.ok) return NextResponse.json({ error: validation.error }, { status: 400 });
+    if (!validation.ok) return NextResponse.json({ error: validation.error, code: 'bad_request' }, { status: 400 });
     const { body } = validation;
 
     const meta = await loadFeedItemMeta(itemId);
-    if (!meta) return NextResponse.json({ error: 'Feed item not found' }, { status: 404 });
+    if (!meta) return NextResponse.json({ error: 'Feed item not found', code: 'not_found' }, { status: 404 });
+    // T121: another pack's post reads as not there — no like/comment on what the feed never showed.
+    if (!visibleToViewer({ payload: { audienceGroupId: meta.audienceGroupId } }, auth.user)) {
+      return NextResponse.json(errorBody(404, 'Feed item not found'), { status: 404 });
+    }
 
     const supabase = createServerClient();
     const { data, error } = await supabase
@@ -114,7 +126,7 @@ export async function POST(request: Request) {
     });
   } catch (err: unknown) {
     console.error('Feed comment create error:', err);
-    return NextResponse.json({ error: (err as Error).message || 'Failed' }, { status: 500 });
+    return NextResponse.json(internalErrorBody('Failed'), { status: 500 });
   }
 }
 
@@ -126,7 +138,7 @@ export async function DELETE(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');
-    if (!id) return NextResponse.json({ error: 'id required' }, { status: 400 });
+    if (!id) return NextResponse.json({ error: 'id required', code: 'bad_request' }, { status: 400 });
 
     const supabase = createServerClient();
     const { data: comment } = await supabase
@@ -136,10 +148,10 @@ export async function DELETE(request: Request) {
       .maybeSingle();
 
     if (!comment || comment.deleted_at) {
-      return NextResponse.json({ error: 'Comment not found' }, { status: 404 });
+      return NextResponse.json({ error: 'Comment not found', code: 'not_found' }, { status: 404 });
     }
     if (comment.athlete_id !== auth.user.athleteId && !auth.user.isStaff) {
-      return NextResponse.json({ error: 'Not allowed to delete this comment' }, { status: 403 });
+      return NextResponse.json({ error: 'Not allowed to delete this comment', code: 'forbidden' }, { status: 403 });
     }
 
     const { error } = await supabase
@@ -157,6 +169,6 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ success: true, commentCount: await visibleItemCount(supabase as never, 'feed_comments', comment.feed_item_id, item?.comment_count, auth.user) });
   } catch (err: unknown) {
     console.error('Feed comment delete error:', err);
-    return NextResponse.json({ error: (err as Error).message || 'Failed' }, { status: 500 });
+    return NextResponse.json(internalErrorBody('Failed'), { status: 500 });
   }
 }

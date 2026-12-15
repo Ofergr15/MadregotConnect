@@ -36,14 +36,26 @@ export type Membership = 'active' | 'pending' | 'inactive' | 'none';
 export const BLOCKED_MEMBERSHIPS = ['none', 'pending', 'inactive'] as const;
 export type BlockedMembership = (typeof BLOCKED_MEMBERSHIPS)[number];
 
-export function membershipFor(row: {
-  status?: string | null;
-  approved?: boolean | null;
-}): Exclude<Membership, 'none'> {
+export function membershipFor(
+  row: {
+    status?: string | null;
+    approved?: boolean | null;
+  },
+  /**
+   * Staff or super user. Never pending-blocked (owner rule, 2026-12-02): the
+   * approval flag is about runners walking in, and a coach locked out of the app
+   * cannot approve anybody. Only revoked access (`status = 'inactive'`) still counts.
+   */
+  staff = false,
+): Exclude<Membership, 'none'> {
+  if (staff) return row.status === 'inactive' ? 'inactive' : 'active';
+  // Owner rule, 2026-12-02: `approved === false` means NOT in the app, whatever
+  // `status` says. It used to read "status wins", which let an `active` row with
+  // approved=false read the whole club. Only an explicit false is pending.
+  if (row.approved === false) return 'pending';
   if (row.status === 'active') return 'active';
-  // `approved` is read as "has this account ever been let in", so only an explicit
-  // false is pending. An undefined — an older deploy, or a select that could not
-  // read the column — falls back to 'inactive', which is the answer that promises
-  // nothing.
-  return row.approved === false ? 'pending' : 'inactive';
+  // `approved` is read as "has this account ever been let in". An undefined — an
+  // older deploy, or a select that could not read the column — falls back to
+  // 'inactive', which is the answer that promises nothing.
+  return 'inactive';
 }

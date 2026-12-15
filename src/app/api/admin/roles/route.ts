@@ -44,7 +44,7 @@ async function requireRoleAdmin(request: Request) {
   const { denied, caller } = await resolveVerifiedCaller(request);
   if (denied) return { denied, caller };
   if (!caller.isSuperUser && !hasRole(caller, 'admin')) {
-    return { denied: NextResponse.json({ error: 'Admin access required' }, { status: 403 }), caller };
+    return { denied: NextResponse.json({ error: 'Admin access required', code: 'forbidden' }, { status: 403 }), caller };
   }
   return { denied: null, caller };
 }
@@ -243,7 +243,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ people, migrated, storyMigrated: editors !== null, canGrantAdmin: mayGrantAdmin(caller) });
   } catch (error) {
     console.error('Failed to list roles:', error);
-    return NextResponse.json({ error: 'Failed to list roles' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to list roles', code: 'internal' }, { status: 500 });
   }
 }
 
@@ -257,10 +257,10 @@ export async function PUT(request: Request) {
     if (!athleteId || !Array.isArray(body.roles) || (body.academy !== undefined && typeof body.academy !== 'boolean')
       || (body.storyEditor !== undefined && typeof body.storyEditor !== 'boolean')
       || (body.coreRunner !== undefined && typeof body.coreRunner !== 'boolean') || (body.clubManager !== undefined && typeof body.clubManager !== 'boolean')) {
-      return NextResponse.json({ error: 'athleteId and roles are required' }, { status: 400 });
+      return NextResponse.json({ error: 'athleteId and roles are required', code: 'bad_request' }, { status: 400 });
     }
     if (body.roles.some(r => !(GRANTABLE_ROLES as readonly unknown[]).includes(r))) {
-      return NextResponse.json({ error: 'Unknown role' }, { status: 400 });
+      return NextResponse.json({ error: 'Unknown role', code: 'bad_request' }, { status: 400 });
     }
     const wanted = body.roles as GrantableRole[];
 
@@ -273,7 +273,7 @@ export async function PUT(request: Request) {
     }
     if (found.error) throw found.error;
     const athlete = found.data as { id: string; name?: string | null; role: string | null; extra_roles?: string[] | null; is_academy?: boolean | null } | null;
-    if (!athlete) return NextResponse.json({ error: 'User not found' }, { status: 404 });
+    if (!athlete) return NextResponse.json({ error: 'User not found', code: 'not_found' }, { status: 404 });
     const wasAcademy = athlete.is_academy === true;
     const academy = typeof body.academy === 'boolean' ? body.academy : wasAcademy;
 
@@ -287,14 +287,14 @@ export async function PUT(request: Request) {
     // Nobody takes admin away from themselves here: it is the one change on this
     // screen that locks the person making it out of the screen.
     if (athlete.id === caller.athleteId && before.includes('admin') && !wanted.includes('admin')) {
-      return NextResponse.json({ error: 'You cannot remove your own admin role.' }, { status: 400 });
+      return NextResponse.json({ error: 'You cannot remove your own admin role.', code: 'bad_request' }, { status: 400 });
     }
 
     const next = rolesToColumns(wanted, athlete.role);
     if (!migrated && next.extra_roles.length) {
       // One role still fits the old column; two need 127. Say so rather than
       // silently saving half of what was asked for.
-      return NextResponse.json({ error: 'migration_127_required' }, { status: 409 });
+      return NextResponse.json({ error: 'migration_127_required', code: 'migration_pending' }, { status: 409 });
     }
 
     // The "אינסטגרם" switch, read on its own (no 129 yet: the read fails, and only
@@ -303,7 +303,7 @@ export async function PUT(request: Request) {
     const wasEditor = !story.error && (story.data as { is_story_editor?: boolean } | null)?.is_story_editor === true;
     const storyEditor = typeof body.storyEditor === 'boolean' ? body.storyEditor : wasEditor;
     if (storyEditor !== wasEditor && story.error) {
-      return NextResponse.json({ error: 'migration_129_required' }, { status: 409 });
+      return NextResponse.json({ error: 'migration_129_required', code: 'migration_pending' }, { status: 409 });
     }
 
     const update: Record<string, unknown> = migrated ? { role: next.role, extra_roles: next.extra_roles } : { role: next.role };
@@ -354,7 +354,7 @@ export async function PUT(request: Request) {
     return NextResponse.json({ success: true, roles, academy, storyEditor, coreRunner: typeof body.coreRunner === 'boolean' ? body.coreRunner : undefined, clubManager: typeof body.clubManager === 'boolean' ? body.clubManager : undefined, notified: notified ? added : null, academyNotified, storyNotified, traineesReleased: trainees.released, traineesOrphaned: trainees.orphaned });
   } catch (error) {
     console.error('Failed to update roles:', error);
-    return NextResponse.json({ error: 'Failed to update roles' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to update roles', code: 'internal' }, { status: 500 });
   }
 }
 
@@ -371,7 +371,7 @@ export async function POST(request: Request) {
     const body = (await request.json().catch(() => ({}))) as { athleteId?: unknown; action?: unknown };
     const athleteId = typeof body.athleteId === 'string' ? body.athleteId : '';
     if (!athleteId || body.action !== 'notify') {
-      return NextResponse.json({ error: 'athleteId and action=notify are required' }, { status: 400 });
+      return NextResponse.json({ error: 'athleteId and action=notify are required', code: 'bad_request' }, { status: 400 });
     }
 
     const supabase = createServerClient();
@@ -381,16 +381,16 @@ export async function POST(request: Request) {
     }
     if (found.error) throw found.error;
     const athlete = found.data as { id: string; role: string | null; extra_roles?: string[] | null } | null;
-    if (!athlete) return NextResponse.json({ error: 'User not found' }, { status: 404 });
+    if (!athlete) return NextResponse.json({ error: 'User not found', code: 'not_found' }, { status: 404 });
 
     const role = welcomeRoleOf(grantedRoles(athlete.role, athlete.extra_roles));
-    if (!role) return NextResponse.json({ error: 'no_role' }, { status: 400 });
+    if (!role) return NextResponse.json({ error: 'no_role', code: 'bad_request' }, { status: 400 });
 
     const sent = await sendRoleGranted(supabase, athlete.id, role, caller);
-    if (!sent) return NextResponse.json({ error: 'push_failed' }, { status: 502 });
+    if (!sent) return NextResponse.json({ error: 'push_failed', code: 'unavailable' }, { status: 502 });
     return NextResponse.json({ success: true, role, sentAt: new Date().toISOString() });
   } catch (error) {
     console.error('Failed to resend the role notification:', error);
-    return NextResponse.json({ error: 'Failed to send' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to send', code: 'internal' }, { status: 500 });
   }
 }

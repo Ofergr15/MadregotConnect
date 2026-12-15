@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { createHash, timingSafeEqual } from 'crypto';
 import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
 import { createSyntheticSession } from '@/lib/auth/synthetic-session';
 import { DEVICE_COOKIE, DEVICE_COOKIE_OPTIONS, signDeviceToken } from '@/lib/auth/device-token';
 
-// Best-effort throttle: this is a single shared password checked with a
-// plain !==, with no rate limiting at all before this. Module-scope state
+// Best-effort throttle: this is a single shared password (compared in constant time on
+// equal-length digests, samePassword below), with no rate limiting at all before this. Module-scope state
 // resets on a cold start, so it's not a hard guarantee on Vercel's
 // serverless runtime — but a warm instance handles many consecutive
 // requests, which is exactly what a naive brute-force script would produce.
@@ -30,6 +31,12 @@ function recordFailedAttempt(email: string): void {
   }
 }
 
+const digest = (v: string) => createHash('sha256').update(v, 'utf8').digest();
+/** Constant time on equal-length digests: the compare time says nothing about the password. */
+function samePassword(given: unknown, expected: string): boolean {
+  return timingSafeEqual(digest(String(given)), digest(expected));
+}
+
 export async function POST(req: NextRequest) {
   try {
     const { email, password } = await req.json();
@@ -48,7 +55,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Admin login not configured' }, { status: 500 });
     }
 
-    if (password !== adminPassword) {
+    if (!samePassword(password, adminPassword)) {
       recordFailedAttempt(normalizedEmail);
       return NextResponse.json({ error: 'Invalid credentials' }, { status: 401 });
     }

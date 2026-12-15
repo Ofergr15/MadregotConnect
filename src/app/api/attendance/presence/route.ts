@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { isMissingTable } from '@/lib/supabase/schema-drift';
 import { planWeekStartOf } from '@/lib/utils';
+import { internalErrorBody } from '@/lib/api-error';
 import { isCalendarDate } from '@/lib/calendar-date';
 
 export const dynamic = 'force-dynamic';
@@ -69,7 +70,7 @@ export async function PUT(request: Request) {
         .eq('week_start', weekStart).eq('day', day).in('athlete_id', unmark);
       if (error) {
         if (isMissingTable(error)) return missing();
-        return NextResponse.json({ error: 'Failed to clear presence', details: error.message }, { status: 500 });
+        return NextResponse.json({ error: 'Failed to clear presence' }, { status: 500 });
       }
     }
     const { error } = rows.length
@@ -77,11 +78,11 @@ export async function PUT(request: Request) {
       : { error: null };
     if (error) {
       if (isMissingTable(error)) return missing();
-      return NextResponse.json({ error: 'Failed to save presence', details: error.message }, { status: 500 });
+      return NextResponse.json({ error: 'Failed to save presence' }, { status: 500 });
     }
     return NextResponse.json({ ok: true, saved: rows.length, cleared: unmark.length });
   } catch (err: any) {
     console.error('attendance/presence failed:', err);
-    return NextResponse.json({ error: err?.message || 'Failed to save presence' }, { status: 500 });
+    return NextResponse.json(internalErrorBody('Failed to save presence'), { status: 500 });
   }
 }

@@ -41,7 +41,14 @@ lowercase slug (`CODE_SLUG`), documented in the route's header comment or its
 `docs/contracts/*.md` note, and the same stability promise as the catalogue. A new
 "migration not applied yet" case should use `migration_pending` (several spellings exist
 today: `migration-pending`, `not-migrated`, `unmigrated`, `table_missing` — keep them, they
-are read by clients).
+are read by clients). Task 232 gave the existing "not set up / needs migration N" bodies
+(`day-session*`, `admin/roles`, `events/[id]/pace-groups`, `athletes/me`) `code:
+'migration_pending'` and left their `error` text unchanged.
+
+**Route codes in use (task 232).** `/api/auth/email-code`: `unknown-link` (404), `bad-code`
+(400), `expired` (401), `wrong-code` (401, with `left`) — the same slugs its `error` already
+carried, so the sign-in screen can tell them apart; its other failures use catalogue codes
+(`rate_limited`, `unavailable`, `internal`, `bad_request`).
 
 ## Where `code` comes from today
 
@@ -51,13 +58,17 @@ are read by clients).
 | `resolveVerifiedCaller` + `requireStaffCaller` / `requireCallerForAthlete` / `requirePackLeader` (`lib/auth/self-or-staff.ts`), `require-approver`, `require-content-staff` | the shared 403s and the maintenance 503 |
 | `internalErrorBody()` | the 500s already converted (#175; #231 converts 87 more) |
 | `errorBody()` / `apiError()` | new code |
-| inline literals in route files | **not yet** — the ratchet counts them (2,158 at the start) and the count may only go down |
+| inline literals in route files | the 16 iOS-called routes (task 232) and 13 more busy routes carry `code`; the rest **not yet** — the ratchet counts them (2,158 at the start, 1,935 after task 232) and the count may only go down |
 
 ## For clients
 
 `errorCodeOf(status, body)` (`lib/api-error.ts`) returns the body's `code` when present and
 otherwise the generic code for the status, so a client gets a stable answer from routes
-that have not been converted yet. The iOS app should implement the same fallback.
+that have not been converted yet. `errorCodeOfResponse(res)` does the same from a
+`Response` (no JSON, empty body, or a non-slug code all fall back to the status), and
+`apiFetcher` / `useApi()` attach it to the error they throw as `err.code` next to
+`err.status`. Pinned by `src/__tests__/apiErrorClientFallback.test.ts`. The iOS app should
+implement the same fallback.
 
 ## Writing a new error
 

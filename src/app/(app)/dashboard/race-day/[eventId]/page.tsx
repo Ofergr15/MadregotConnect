@@ -2,7 +2,8 @@
 
 import { use, useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { useApi } from '@/lib/api';
+import { apiHeaders, useApi } from '@/lib/api';
+import { useFeature } from '@/lib/features/use-feature';
 import { cn } from '@/lib/utils';
 import { Spinner } from '@/components/ui';
 import { ageLabel } from '@/lib/race-live/viewer';
@@ -30,6 +31,23 @@ export default function RaceDayStatusPage({ params }: { params: Promise<{ eventI
   const pre = useApi<Preflight>(`/api/race-live/${id}/preflight`, { refreshInterval: 60_000 });
   const st = useApi<Status>(`/api/race-live/${id}/status`, { refreshInterval: 20_000 });
   const [now, setNow] = useState(() => Date.now());
+  // R12: "pull now" — one race-live tick for this race (POST /api/admin/race-live/pull), only while the
+  // Vercel cron flag is on (the route answers 404 otherwise, so the button is not drawn).
+  const pullOn = useFeature('race_live_vercel_cron');
+  const [pull, setPull] = useState<{ busy: boolean; msg: string | null }>({ busy: false, msg: null });
+  async function pullNow() {
+    setPull({ busy: true, msg: null });
+    try {
+      const res = await fetch('/api/admin/race-live/pull', {
+        method: 'POST', headers: await apiHeaders(true), body: JSON.stringify({ eventId }),
+      });
+      const body = await res.json().catch(() => ({}));
+      setPull({ busy: false, msg: res.ok ? t('pullDone', { polled: body.polled ?? 0, changed: body.changed ?? 0 }) : t('pullFailed', { code: String(body.code || res.status) }) });
+      if (res.ok) { void st.mutate(); void pre.mutate(); }
+    } catch {
+      setPull({ busy: false, msg: t('pullFailed', { code: 'network' }) });
+    }
+  }
   useEffect(() => { const i = setInterval(() => setNow(Date.now()), 15_000); return () => clearInterval(i); }, []);
 
   if (pre.error && st.error) return <p className="p-6 text-center text-ink-500">{t('loadFailed')}</p>;
@@ -48,8 +66,17 @@ export default function RaceDayStatusPage({ params }: { params: Promise<{ eventI
     <div dir="rtl" className="mx-auto max-w-2xl space-y-4 px-4 pb-24 pt-2">
       <header className="flex items-end justify-between gap-3">
         <h1 className="text-[26px] font-black text-ink-900">{t('title')}</h1>
-        {checkedAgo !== null && <span className="text-13 text-ink-500">{t('updated', { ago: ageLabel(checkedAgo) })}</span>}
+        <div className="flex items-center gap-2">
+          {checkedAgo !== null && <span className="text-13 text-ink-500">{t('updated', { ago: ageLabel(checkedAgo) })}</span>}
+          {pullOn && (
+            <button type="button" onClick={pullNow} disabled={pull.busy}
+              className="min-h-11 rounded-pill bg-brand px-4 text-13 font-bold text-white disabled:opacity-60">
+              {pull.busy ? t('pulling') : t('pullNow')}
+            </button>
+          )}
+        </div>
       </header>
+      {pull.msg && <p role="status" className="text-13 text-ink-700">{pull.msg}</p>}
 
       <section aria-labelledby="rd-pre" className="rounded-card bg-card p-4">
         <div className="mb-3 flex items-center justify-between">

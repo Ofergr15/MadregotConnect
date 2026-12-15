@@ -63,10 +63,13 @@ vi.mock('@/lib/auth/self-or-staff', () => ({
 }));
 vi.mock('@/lib/group-chat/server', () => ({
   groupChannelId: (g: string) => `g-${g}`,
-  groupChatMembers: async () => [ALICE, BOB, CAROL],
+  groupChatMembers: async () => ({ ids: [ALICE, BOB, CAROL], complete: true }),
   ensureGroupChannel: async () => ({ channel: { sendMessage: async (m: { id?: string }) => ({ message: { id: m.id ?? 'm1' } }) } }),
 }));
-vi.mock('@/lib/stream/server', () => ({ getStreamServerClient: () => ({}), CHANNEL_TYPE: 'messaging' }));
+vi.mock('@/lib/stream/server', () => ({
+  getStreamServerClient: () => ({ channel: () => ({ sendMessage: async (m: { id?: string }) => ({ message: { id: m.id ?? 'm1' } }) }) }),
+  CHANNEL_TYPE: 'messaging',
+}));
 vi.mock('@/lib/push', () => ({
   notifyAthlete: async (o: { athleteId: string; kind: string; tag: string; category: string; copy: (l: 'he' | 'en') => { title: string; body: string } }) => {
     const c = o.copy('en');

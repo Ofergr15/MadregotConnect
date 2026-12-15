@@ -187,7 +187,7 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
 
   const fetchLibrary = useCallback(async () => {
     try {
-      const res = await fetch('/api/academy/workouts');
+      const res = await fetch('/api/academy/workouts', { headers: await bearerHeaders(false) });
       const data = await res.json();
       setLibrary(data.workouts || []);
     } catch { /* library is optional */ }

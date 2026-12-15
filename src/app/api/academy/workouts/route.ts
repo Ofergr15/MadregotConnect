@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server';
+import { isMissingTable } from '@/lib/supabase/schema-drift';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { authError, requireSession } from '@/lib/auth-session';
+import { internalErrorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,8 +23,13 @@ async function requireStaff(request: Request) {
  * POST   → save a workout { name, workout }  (workout = ParsedWorkout JSON)
  * DELETE → remove one  ?id=xxx
  */
-export async function GET() {
+export async function GET(request: Request) {
   try {
+    // Staff only, like POST/DELETE (2026-12-02, docs/security/unauthenticated-writes-2026-12-02.md):
+    // the composer's workout library was readable with no session. Its one caller,
+    // AcademyPlanComposer, is a staff screen whose save/delete were already staff-gated.
+    const denied = await requireStaff(request);
+    if (denied) return denied;
     const supabase = createServerClient();
     const { data, error } = await supabase
       .from('academy_workouts')
@@ -30,12 +37,13 @@ export async function GET() {
       .eq('coach_id', COACH_ID)
       .order('created_at', { ascending: false });
 
-    // Table may not be migrated yet → return an empty library rather than erroring.
-    if (error) return NextResponse.json({ workouts: [] });
+    // Table not migrated yet → an empty library. Any other failure is an error, never "no workouts".
+    if (error && isMissingTable(error)) return NextResponse.json({ workouts: [] });
+    if (error) return NextResponse.json({ error: 'Failed to read the workout library', code: 'server-error' }, { status: 500 });
     return NextResponse.json({ workouts: data || [] });
   } catch (error: any) {
     console.error('Academy workouts GET error:', error);
-    return NextResponse.json({ workouts: [] });
+    return NextResponse.json({ error: 'Failed to read the workout library', code: 'server-error' }, { status: 500 });
   }
 }
 
@@ -59,12 +67,12 @@ export async function POST(request: Request) {
 
     if (error) {
       console.error('Academy workouts POST error:', error);
-      return NextResponse.json({ error: 'Failed to save workout', details: error.message }, { status: 500 });
+      return NextResponse.json({ error: 'Failed to save workout' }, { status: 500 });
     }
     return NextResponse.json({ workout: data }, { status: 201 });
   } catch (error: any) {
     console.error('Academy workouts POST error:', error);
-    return NextResponse.json({ error: error.message || 'Failed to save workout' }, { status: 500 });
+    return NextResponse.json(internalErrorBody('Failed to save workout'), { status: 500 });
   }
 }
 
@@ -91,6 +99,6 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ success: true });
   } catch (error: any) {
     console.error('Academy workouts DELETE error:', error);
-    return NextResponse.json({ error: error.message || 'Failed to delete workout' }, { status: 500 });
+    return NextResponse.json(internalErrorBody('Failed to delete workout'), { status: 500 });
   }
 }

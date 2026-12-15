@@ -4,9 +4,11 @@ import { createServerClient } from '@/lib/supabase/server';
 import { revalidateWeeklyPlans } from '@/lib/plans/cache';
 import { requireSession, authError } from '@/lib/auth-session';
 import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
+import { saveWeekPlanRow } from '@/lib/plans/save-week';
 import { academyTraineesNotYours } from '@/lib/academy/pairing-server';
 import { COACH_ID } from '@/lib/constants';
 import { recordLegacyPlanWrite } from '@/lib/plan-builder/server';
+import { saveWorkoutsToLibrary } from '@/lib/workouts/library';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,7 +22,7 @@ export async function POST(req: NextRequest) {
   const auth = await requireSession(req);
   if (!auth.ok) return authError(auth);
   if (!auth.user.isStaff) {
-    return NextResponse.json({ error: 'Staff access required' }, { status: 403 });
+    return NextResponse.json({ error: 'Staff access required', code: 'forbidden' }, { status: 403 });
   }
 
   try {
@@ -38,83 +40,44 @@ export async function POST(req: NextRequest) {
     // readers look it up there. A body-supplied coach_id is a caller-chosen identity, so it is
     // checked, never trusted: anything else would write a plan no screen reads.
     if (coach_id !== COACH_ID) {
-      return NextResponse.json({ error: 'Unknown coach_id' }, { status: 400 });
+      return NextResponse.json({ error: 'Unknown coach_id', code: 'bad_request' }, { status: 400 });
     }
 
     // A personal week for an academy trainee is their coaches' and the manager's
     // to write, not any staff account's (pairing-server.ts academyTraineesNotYours).
     if (athlete_id && (await academyTraineesNotYours(auth.user, [String(athlete_id)])).length) {
-      return NextResponse.json({ error: 'Not your trainee' }, { status: 403 });
+      return NextResponse.json({ error: 'Not your trainee', code: 'forbidden' }, { status: 403 });
     }
 
     const supabase = createServerClient();
 
-    const insertRow: Record<string, unknown> = {
-      coach_id,
-      week_start_date,
-      original_input: original_input || null,
-      // Stamp the matcher hints (workoutKey / expectedDistanceM / partIndex) on
-      // the way in. Without this the planner's own saves produced plans that
-      // activity-matcher.ts rejects outright, so nothing an athlete ran could
-      // ever be attributed to the workout it was run for.
-      parsed_workouts: normalizeParsedWorkouts(parsed_workouts),
+    // The coach save (normalize → check-then-update/insert → cache → version → workout library)
+    // lives in lib/plans/save-week.ts so item 12's coach approve takes the same path.
+    const { data, error, existed } = await saveWeekPlanRow(supabase, {
+      weekStart: String(week_start_date),
+      parsed: parsed_workouts,
       status,
-    };
-    // Only include athlete_id when targeting an individual athlete, so group-plan
-    // saves keep working on DBs where the column hasn't been migrated yet.
-    if (athlete_id) insertRow.athlete_id = athlete_id;
-
-    // No DB-level uniqueness on (coach_id, week_start_date[, athlete_id]) — two
-    // near-simultaneous creates for the same week (e.g. the same coach open in
-    // two tabs, both saving right after a 30-180s AI parse) would otherwise
-    // insert two rows and leave one an invisible orphan. Check-then-update
-    // instead of a blind insert closes that window without needing a
-    // migration; still update (not truly atomic), but the realistic race is
-    // "minutes apart", not "same millisecond".
-    let existingQuery = supabase
-      .from('weekly_plans')
-      .select('id')
-      .eq('coach_id', coach_id)
-      .eq('week_start_date', week_start_date);
-    existingQuery = athlete_id ? existingQuery.eq('athlete_id', athlete_id) : existingQuery.is('athlete_id', null);
-    const { data: existing, error: existingError } = await existingQuery.maybeSingle();
-
-    let data, error;
-    if (!existingError && existing) {
-      ({ data, error } = await supabase
-        .from('weekly_plans')
-        .update(insertRow)
-        .eq('id', existing.id)
-        .select()
-        .single());
-    } else {
-      ({ data, error } = await supabase
-        .from('weekly_plans')
-        .insert(insertRow)
-        .select()
-        .single());
-    }
+      athleteId: athlete_id ? String(athlete_id) : null,
+      originalInput: original_input || null,
+      by: auth.user.athleteId ?? null,
+      kind: 'pwa',
+    });
 
     if (error) {
       console.error('Error creating plan:', error);
       return NextResponse.json(
-        { error: 'Failed to create plan', details: error.message },
+        { error: 'Failed to create plan' },
         { status: 500 }
       );
     }
 
-    // Athletes read the plan through a 300s-cached query; without this they keep
-    // being told there is no plan for up to five minutes after there is one.
-    revalidateWeeklyPlans();
-    // Option C (2026-11-22): a sent save is also recorded as a plan-builder version.
-    await recordLegacyPlanWrite(supabase, { weekStart: String(week_start_date), athleteId: athlete_id ? String(athlete_id) : null, parsed: insertRow.parsed_workouts, status, planId: String((data as any).id), by: auth.user.athleteId ?? null, kind: 'pwa' });
     // The club's week (not one runner's): in the week's log, and — when the coach uploaded it —
     // the admins hear it is their turn (lib/week-setup, Ofer 10-24). After the reply.
     if (!athlete_id) {
       const who = { athleteId: auth.user.athleteId, name: auth.user.name };
       const isAdmin = auth.user.isSuperUser || auth.user.role === 'admin' || !!auth.user.roles?.includes('admin');
       after(async () => {
-        await logWeek(supabase, String(week_start_date), who, 'workouts', 'plan_uploaded', existing ? 'עודכנה' : undefined);
+        await logWeek(supabase, String(week_start_date), who, 'workouts', 'plan_uploaded', existed ? 'עודכנה' : undefined);
         if (!isAdmin) await tellWeekAdmins(supabase, String(week_start_date), who.athleteId, {
           title: `📋 התכנית לשבוע ${Number(String(week_start_date).slice(8, 10))}.${Number(String(week_start_date).slice(5, 7))} עלתה`,
           body: `העלה: ${who.name} · אפשר להמשיך בסידור השבוע — תזונה, ימי איכות, התראות וסקרים`,
@@ -125,7 +88,7 @@ export async function POST(req: NextRequest) {
   } catch (error: any) {
     console.error('Create plan error:', error);
     return NextResponse.json(
-      { error: error.message || 'Failed to create plan' },
+      { error: 'Failed to create plan' },
       { status: 500 }
     );
   }
@@ -148,7 +111,7 @@ export async function GET(req: NextRequest) {
   const auth = await requireSession(req);
   if (!auth.ok) return authError(auth);
   if (!auth.user.isStaff) {
-    return NextResponse.json({ error: 'Staff access required' }, { status: 403 });
+    return NextResponse.json({ error: 'Staff access required', code: 'forbidden' }, { status: 403 });
   }
 
   try {
@@ -206,7 +169,7 @@ export async function GET(req: NextRequest) {
     if (error) {
       console.error('Error fetching plans:', error);
       return NextResponse.json(
-        { error: 'Failed to fetch plans', details: error.message },
+        { error: 'Failed to fetch plans' },
         { status: 500 }
       );
     }
@@ -215,7 +178,7 @@ export async function GET(req: NextRequest) {
   } catch (error: any) {
     console.error('Fetch plans error:', error);
     return NextResponse.json(
-      { error: error.message || 'Failed to fetch plans' },
+      { error: 'Failed to fetch plans' },
       { status: 500 }
     );
   }
@@ -229,7 +192,7 @@ export async function DELETE(req: NextRequest) {
   const auth = await requireSession(req);
   if (!auth.ok) return authError(auth);
   if (!auth.user.isStaff) {
-    return NextResponse.json({ error: 'Staff access required' }, { status: 403 });
+    return NextResponse.json({ error: 'Staff access required', code: 'forbidden' }, { status: 403 });
   }
 
   try {
@@ -250,12 +213,12 @@ export async function DELETE(req: NextRequest) {
     const { data: target, error: targetErr } = await supabase
       .from('weekly_plans').select('athlete_id').eq('id', plan_id).maybeSingle();
     if (targetErr) {
-      return NextResponse.json({ error: 'Failed to load plan', details: targetErr.message }, { status: 500 });
+      return NextResponse.json({ error: 'Failed to load plan' }, { status: 500 });
     }
-    if (!target) return NextResponse.json({ error: 'Plan not found' }, { status: 404 });
+    if (!target) return NextResponse.json({ error: 'Plan not found', code: 'not_found' }, { status: 404 });
     const owner = (target as any).athlete_id as string | null;
     if (owner && (await academyTraineesNotYours(auth.user, [String(owner)])).length) {
-      return NextResponse.json({ error: 'Not your trainee' }, { status: 403 });
+      return NextResponse.json({ error: 'Not your trainee', code: 'forbidden' }, { status: 403 });
     }
 
     const { error } = await supabase
@@ -266,7 +229,7 @@ export async function DELETE(req: NextRequest) {
     if (error) {
       console.error('Error deleting plan:', error);
       return NextResponse.json(
-        { error: 'Failed to delete plan', details: error.message },
+        { error: 'Failed to delete plan' },
         { status: 500 }
       );
     }
@@ -276,7 +239,7 @@ export async function DELETE(req: NextRequest) {
   } catch (error: any) {
     console.error('Delete plan error:', error);
     return NextResponse.json(
-      { error: error.message || 'Failed to delete plan' },
+      { error: 'Failed to delete plan' },
       { status: 500 }
     );
   }
@@ -290,7 +253,7 @@ export async function PUT(req: NextRequest) {
   const auth = await requireSession(req);
   if (!auth.ok) return authError(auth);
   if (!auth.user.isStaff) {
-    return NextResponse.json({ error: 'Staff access required' }, { status: 403 });
+    return NextResponse.json({ error: 'Staff access required', code: 'forbidden' }, { status: 403 });
   }
 
   try {
@@ -318,12 +281,12 @@ export async function PUT(req: NextRequest) {
     const { data: target, error: targetErr } = await supabase
       .from('weekly_plans').select('athlete_id').eq('id', plan_id).maybeSingle();
     if (targetErr) {
-      return NextResponse.json({ error: 'Failed to load plan', details: targetErr.message }, { status: 500 });
+      return NextResponse.json({ error: 'Failed to load plan' }, { status: 500 });
     }
-    if (!target) return NextResponse.json({ error: 'Plan not found' }, { status: 404 });
+    if (!target) return NextResponse.json({ error: 'Plan not found', code: 'not_found' }, { status: 404 });
     const owner = (target as any).athlete_id as string | null;
     if (owner && (await academyTraineesNotYours(auth.user, [String(owner)])).length) {
-      return NextResponse.json({ error: 'Not your trainee' }, { status: 403 });
+      return NextResponse.json({ error: 'Not your trainee', code: 'forbidden' }, { status: 403 });
     }
 
     const updates: Record<string, unknown> = {};
@@ -341,7 +304,7 @@ export async function PUT(req: NextRequest) {
     if (error) {
       console.error('Error updating plan:', error);
       return NextResponse.json(
-        { error: 'Failed to update plan', details: error.message },
+        { error: 'Failed to update plan' },
         { status: 500 }
       );
     }
@@ -350,11 +313,13 @@ export async function PUT(req: NextRequest) {
     // Option C (2026-11-22): a sent save is also recorded as a plan-builder version.
     const row = data as any;
     if (row) await recordLegacyPlanWrite(supabase, { weekStart: String(row.week_start_date), athleteId: row.athlete_id ?? null, parsed: row.parsed_workouts, status: row.status, planId: String(row.id), by: auth.user.athleteId ?? null, kind: 'pwa' });
+    // T122 (flag workout_library): an edit's workouts into the library too.
+    if (row && updates.parsed_workouts) await saveWorkoutsToLibrary(supabase, { planId: String(row.id), parsed: row.parsed_workouts });
     return NextResponse.json({ plan: data });
   } catch (error: any) {
     console.error('Update plan error:', error);
     return NextResponse.json(
-      { error: error.message || 'Failed to update plan' },
+      { error: 'Failed to update plan' },
       { status: 500 }
     );
   }

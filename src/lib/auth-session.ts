@@ -276,6 +276,10 @@ async function requireSessionUntimed(request: Request): Promise<AuthResult> {
 function athleteSessionUser(athlete: AthleteRow, email: string, approvalKnown: boolean): SessionUser {
   const role = athlete.role || 'runner';
   const roles = heldRoles(role, athlete.extra_roles);
+  const isStaffHere = STAFF_ROLES.includes(role) || holdsStaffRole(roles);
+  const isSuperHere = athlete.is_super_user === true || isSuperUser(email) || isSuperUser(athlete.email);
+  // Staff and super users are never pending-blocked (owner rule, 2026-12-02).
+  const staffOrSuper = isStaffHere || isSuperHere;
   return {
     email,
     athleteEmail: athlete.email && athlete.email !== email ? athlete.email : null,
@@ -289,7 +293,7 @@ function athleteSessionUser(athlete: AthleteRow, email: string, approvalKnown: b
     // here so the SERVER can act on it too — see lib/auth/approval-gate.ts.
     // 'active' when the column could not be read: a database with no `approved`
     // has no approval to enforce, and guessing "unapproved" locks out the club.
-    membership: approvalKnown ? membershipFor(athlete) : 'active',
+    membership: approvalKnown ? membershipFor(athlete, staffOrSuper) : 'active',
     // Any held role, not just the primary one: an academy manager's primary
     // role is still `runner` (the enum has no manager value).
     isStaff: STAFF_ROLES.includes(role) || holdsStaffRole(roles),
@@ -509,6 +513,7 @@ const AUTH_ERROR_CODES: Record<string, ErrorCode> = {
   view_as_read_only: 'view_as_read_only',
   'Viewed athlete not found': 'not_found',
   pending: 'pending',
+  pending_approval: 'pending',
   inactive: 'inactive',
   'Staff access required': 'staff_required',
 };

@@ -69,17 +69,17 @@ export async function POST(request: Request) {
     if (b.action === 'create') {
       let { data, error } = await db.from('podium_rounds').insert({ ...row, created_by: caller.athleteId }).select('id').single();
       if (missingCol(error)) ({ data, error } = await db.from('podium_rounds').insert({ ...lean(row), created_by: caller.athleteId }).select('id').single());
-      if (error) return NextResponse.json({ error: 'failed' }, { status: 500 });
+      if (error) return NextResponse.json({ error: 'failed', code: 'internal' }, { status: 500 });
       return NextResponse.json({ id: (data as { id: string }).id });
     }
     const prev = b.id ? await loadRound(db, b.id) : null;
-    if (!prev) return NextResponse.json({ error: 'no round' }, { status: 404 });
+    if (!prev) return NextResponse.json({ error: 'no round', code: 'not_found' }, { status: 404 });
     // A later lock re-arms the reminder. ("It's open" keeps a per-person ledger, so widening the
     // audience tells only the newcomers — lib/podium/notify.)
     const rearm = Date.parse(b.locksAt!) !== Date.parse(prev.locksAt) ? { notified_remind_at: null, notified_lock_at: null } : {};
     let { error } = await db.from('podium_rounds').update({ ...row, ...rearm }).eq('id', prev.id);
     if (missingCol(error)) ({ error } = await db.from('podium_rounds').update({ ...lean(row), ...rearm }).eq('id', prev.id));
-    if (error) return NextResponse.json({ error: 'failed' }, { status: 500 });
+    if (error) return NextResponse.json({ error: 'failed', code: 'internal' }, { status: 500 });
     return NextResponse.json({ id: prev.id });
   }
   // Migration 175's columns: without them, say so instead of a bare 500.
@@ -90,7 +90,7 @@ export async function POST(request: Request) {
   if (b.action === 'budgets' && b.id && b.budgets && typeof b.budgets === 'object') {
     if (!caller.isSuperUser && caller.role !== 'admin' && !caller.roles?.includes('admin')) return NextResponse.json({ error: 'admin only', message: 'רק אדמין נותן קרדיט' }, { status: 403 });
     const round = await loadRound(db, b.id);
-    if (!round) return NextResponse.json({ error: 'no round' }, { status: 404 });
+    if (!round) return NextResponse.json({ error: 'no round', code: 'not_found' }, { status: 404 });
     const next: Record<string, number> = { ...(round.budgets ?? {}) };
     for (const [k, v] of Object.entries(b.budgets).slice(0, 200)) {
       if (!/^[0-9a-f-]{36}$/i.test(k)) continue;
@@ -99,7 +99,7 @@ export async function POST(request: Request) {
       if (a === null || a === round.budget) delete next[k]; else next[k] = a;
     }
     const { error } = await db.from('podium_rounds').update({ budgets: next }).eq('id', round.id);
-    if (error) return need175(error) ?? NextResponse.json({ error: 'failed' }, { status: 500 });
+    if (error) return need175(error) ?? NextResponse.json({ error: 'failed', code: 'internal' }, { status: 500 });
     return NextResponse.json({ budgets: next });
   }
   // How many orders the round should end with (the core plus the group ones); null = its audience.
@@ -107,14 +107,14 @@ export async function POST(request: Request) {
     const n = b.expectedCount == null ? null : Math.round(Number(b.expectedCount));
     if (n !== null && !(n >= 0 && n <= 500)) return NextResponse.json({ error: 'bad count', message: 'מספר לא תקין' }, { status: 400 });
     const { error } = await db.from('podium_rounds').update({ expected_count: n }).eq('id', b.id);
-    if (error) return need175(error) ?? NextResponse.json({ error: 'failed' }, { status: 500 });
+    if (error) return need175(error) ?? NextResponse.json({ error: 'failed', code: 'internal' }, { status: 500 });
     return NextResponse.json({ expectedCount: n });
   }
   // A group order ("אקסטרות"): a name, and its own budget only if an admin gives one.
   const isAdmin = caller.isSuperUser || caller.role === 'admin' || !!caller.roles?.includes('admin');
   if (b.action === 'group' && b.id) {
     const round = await loadRound(db, b.id);
-    if (!round) return NextResponse.json({ error: 'no round' }, { status: 404 });
+    if (!round) return NextResponse.json({ error: 'no round', code: 'not_found' }, { status: 404 });
     if (!b.label?.trim()) return NextResponse.json({ error: 'bad label', message: 'צריך שם להזמנה' }, { status: 400 });
     const a = isAdmin ? amount(b.groupBudget) : null;
     if (a === undefined) return NextResponse.json({ error: 'bad amount', message: 'סכום לא תקין' }, { status: 400 });
@@ -124,12 +124,12 @@ export async function POST(request: Request) {
     } catch (err) {
       const e = err as { code?: string };
       console.error('[admin/podium] group order failed', err);
-      return need175(e) ?? NextResponse.json({ error: 'failed' }, { status: 500 });
+      return need175(e) ?? NextResponse.json({ error: 'failed', code: 'internal' }, { status: 500 });
     }
   }
   if (b.action === 'groupUpdate' && b.orderId) {
     const o = await loadOrderById(db, b.orderId);
-    if (!o || o.athleteId) return NextResponse.json({ error: 'no such group order' }, { status: 404 });
+    if (!o || o.athleteId) return NextResponse.json({ error: 'no such group order', code: 'not_found' }, { status: 404 });
     const patch: Record<string, unknown> = {};
     if (typeof b.label === 'string') {
       if (!b.label.trim()) return NextResponse.json({ error: 'bad label', message: 'צריך שם להזמנה' }, { status: 400 });
@@ -142,13 +142,13 @@ export async function POST(request: Request) {
       patch.budget = a;
     }
     const { error } = await db.from('podium_orders').update(patch).eq('id', o.id);
-    if (error) return need175(error) ?? NextResponse.json({ error: 'failed' }, { status: 500 });
+    if (error) return need175(error) ?? NextResponse.json({ error: 'failed', code: 'internal' }, { status: 500 });
     return NextResponse.json({ ok: true });
   }
   // "🔔 לשלוח התראה עכשיו": to whoever hasn't had it, or ({ again: true }) to everyone in the audience.
   if (b.action === 'notify' && b.id) {
     const { data: raw } = await db.from('podium_rounds').select('*').eq('id', b.id).maybeSingle();
-    if (!raw) return NextResponse.json({ error: 'no round' }, { status: 404 });
+    if (!raw) return NextResponse.json({ error: 'no round', code: 'not_found' }, { status: 404 });
     const round = toRound(raw);
     if (roundState(round) !== 'open') return NextResponse.json({ error: 'not open', message: 'אפשר לשלוח התראה רק כשההזמנה פתוחה' }, { status: 409 });
     const only = Array.isArray(b.athleteIds) ? b.athleteIds.filter((x) => typeof x === 'string').slice(0, 50) : undefined;
@@ -161,8 +161,8 @@ export async function POST(request: Request) {
       ? db.from('podium_rounds').delete().eq('id', b.id)
       : db.from('podium_rounds').update({ sent_at: b.action === 'sent' ? new Date().toISOString() : null }).eq('id', b.id);
     const { error } = await q;
-    if (error) return NextResponse.json({ error: 'failed' }, { status: 500 });
+    if (error) return NextResponse.json({ error: 'failed', code: 'internal' }, { status: 500 });
     return NextResponse.json({ ok: true });
   }
-  return NextResponse.json({ error: 'unknown action' }, { status: 400 });
+  return NextResponse.json({ error: 'unknown action', code: 'bad_request' }, { status: 400 });
 }

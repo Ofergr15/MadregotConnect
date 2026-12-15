@@ -19,7 +19,7 @@ export async function GET(request: Request) {
     const { denied, caller } = await resolveVerifiedCaller(request);
     if (denied) return denied;
     if (!mayActFor(caller, athleteId)) {
-      return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+      return NextResponse.json({ error: 'forbidden', code: 'forbidden' }, { status: 403 });
     }
 
     const count = await unreadCountForAthlete(athleteId);

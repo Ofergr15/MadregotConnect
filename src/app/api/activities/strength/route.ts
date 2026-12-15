@@ -4,6 +4,7 @@ import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isFeatureEnabled } from '@/lib/features/server';
 import { isStrengthType } from '@/lib/activities/kinds';
 import { activeSets, exerciseCount, isMissingExerciseSetsColumn, type StrengthHr, type StrengthSet } from '@/lib/activities/strength';
+import { internalErrorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
 
@@ -33,7 +34,7 @@ export async function GET(request: Request) {
     const { data: row, error } = await db.from('athlete_activities')
       .select('id, athlete_id, activity_type, activity_name, start_time, duration, average_hr, max_hr, calories, source')
       .eq('id', id).maybeSingle();
-    if (error) return NextResponse.json({ error: 'read failed', details: error.message }, { status: 500 });
+    if (error) return NextResponse.json({ error: 'read failed' }, { status: 500 });
     if (!row || !isStrengthType(row.activity_type)) return NextResponse.json({ error: 'not found' }, { status: 404 });
     if (!mayActFor(caller, row.athlete_id)) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
     if (!(await isFeatureEnabled('strength_training', caller.athleteId, db))) {
@@ -88,6 +89,6 @@ export async function GET(request: Request) {
     });
   } catch (err: unknown) {
     console.error('GET /api/activities/strength error:', err);
-    return NextResponse.json({ error: (err as Error).message || 'Failed' }, { status: 500 });
+    return NextResponse.json(internalErrorBody('Failed'), { status: 500 });
   }
 }

@@ -19,6 +19,11 @@ const RESPONSES = [
 ];
 const NAMES: Record<string, string> = { a: 'Eylon', b: 'Asaf', me: 'Sahar', c: 'Noa' };
 
+vi.mock('@/lib/athletes/test-caller-scope', () => ({
+  // Not what these tests are about: no test-account caller here (App Review gate, test-caller-scope).
+  callerVisibility: async () => ({ scope: null, hidden: new Set<string>(), sees: () => true }),
+  isTestCaller: async () => false,
+}));
 vi.mock('@/lib/access/require-content', () => ({ requireContentLevel: async () => ({ denied: null }) }));
 vi.mock('@/lib/auth/require-approver', () => ({ requireApprover: async () => ({ denied: null, email: 'x' }) }));
 vi.mock('@/lib/surveys', () => ({

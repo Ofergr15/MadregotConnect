@@ -35,11 +35,11 @@ export async function GET(request: Request) {
     const supabase = createServerClient();
     const { searchParams } = new URL(request.url);
     const athleteId = searchParams.get('athleteId');
-    if (!athleteId) return NextResponse.json({ error: 'athleteId required' }, { status: 400 });
+    if (!athleteId) return NextResponse.json({ error: 'athleteId required', code: 'bad_request' }, { status: 400 });
 
     const { denied, caller } = await resolveVerifiedCaller(request);
     if (denied) return denied;
-    if (!mayActFor(caller, athleteId)) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+    if (!mayActFor(caller, athleteId)) return NextResponse.json({ error: 'forbidden', code: 'forbidden' }, { status: 403 });
 
     // The week preference needs only the athlete, so it is read alongside the runs.
     const startDayRead = readWeekStartDay(supabase, athleteId);
@@ -168,6 +168,6 @@ export async function GET(request: Request) {
     });
   } catch (err: any) {
     console.error('summary error:', err);
-    return NextResponse.json({ error: 'Failed' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed', code: 'internal' }, { status: 500 });
   }
 }

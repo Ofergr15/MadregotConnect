@@ -6,6 +6,7 @@ import { computeAcademyWeekAdherence, sundayOf, addDaysStr } from '@/lib/academy
 import { isMissingFeedbackTable } from '@/lib/academy/feedback';
 import { buildQueue } from '@/lib/academy/queue';
 import { activityLocalDateStr, israelToday } from '@/lib/utils';
+import { internalErrorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
 
@@ -50,7 +51,7 @@ export async function GET(request: Request) {
     // error is a real failure and says so, because silently sorting a queue wrong is
     // worse than not showing it.
     if (error && !isMissingFeedbackTable(error)) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      return NextResponse.json({ error: 'Internal error' }, { status: 500 });
     }
     const unmigrated = !!error;
     const reviewed = new Set(
@@ -62,7 +63,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ ...buildQueue(report, reviewed, { today: israelToday(), flagged }), unmigrated });
   } catch (error: any) {
     console.error('Academy queue error:', error);
-    return NextResponse.json({ error: error.message || 'Failed to build the queue' }, { status: 500 });
+    return NextResponse.json(internalErrorBody('Failed to build the queue'), { status: 500 });
   }
 }
 

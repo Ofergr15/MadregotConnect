@@ -27,6 +27,7 @@ import { requireCallerForAthlete, resolveVerifiedCaller } from '@/lib/auth/self-
 import { looksLikeAuthFailure, markProviderAuthFailed, markProviderSynced } from '@/lib/providers/health';
 import { isAuthFailing, shouldAttemptGarmin } from '@/lib/garmin/auth-backoff';
 import { fillMissingProfileFields, garminProfileFields } from '@/lib/providers/profile';
+import { internalErrorBody } from '@/lib/api-error';
 
 /** The athletes columns the broadcast/single sync selects (cols is a runtime string, so no inference). */
 interface SyncAthleteRow {
@@ -166,9 +167,10 @@ export async function runSyncRequest(request: Request) {
     // drops is at the front of the next one.
     const buildAthleteQuery = (cols: string, stalestFirst = true) => {
       const base = supabase.from('athletes').select(cols);
+      // Nobody who left the club (people/delete soft, or deleted their own account —
+      // api/account/delete) is pulled, credentials or not, on either path.
       const filtered = athleteId
-        ? base.eq('id', athleteId)
-        // Nobody who left the club (people/delete soft) is pulled, credentials or not.
+        ? base.eq('id', athleteId).neq('status', 'removed')
         : base.eq('coach_id', COACH_ID).not('garmin_auth', 'is', null).neq('status', 'removed');
       const ordered =
         !athleteId && stalestFirst
@@ -695,7 +697,7 @@ export async function runSyncRequest(request: Request) {
         });
       } catch (e: any) {
         if (looksLikeAuthFailure(e)) await markFailed(athlete);
-        results.push({ athleteId: athlete.id, name: athlete.name, synced: 0, error: e.message });
+        results.push({ athleteId: athlete.id, name: athlete.name, synced: 0, error: 'Internal error' });
       }
     }
 
@@ -704,7 +706,7 @@ export async function runSyncRequest(request: Request) {
     return NextResponse.json({ synced: totalSynced, results, ...(skipped.length ? { skipped } : {}), ...(backedOff.length ? { backedOff: backedOff.length } : {}) });
   } catch (error: any) {
     console.error('Activity sync error:', error);
-    return NextResponse.json({ error: error.message || 'Sync failed' }, { status: 500 });
+    return NextResponse.json(internalErrorBody('Sync failed'), { status: 500 });
   }
 }
 
@@ -966,7 +968,7 @@ export async function PATCH(request: Request) {
       errors: errors.length > 0 ? errors : undefined,
     });
   } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ error: 'Internal error' }, { status: 500 });
   }
 }
 
@@ -1013,7 +1015,7 @@ export async function PUT(request: Request) {
     };
     return NextResponse.json({ keys, relevant, raw: sample });
   } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ error: 'Internal error' }, { status: 500 });
   }
 }
 
@@ -1077,6 +1079,6 @@ export async function GET(request: Request) {
     return NextResponse.json({ activities: enriched });
   } catch (error: any) {
     console.error('Fetch activities error:', error);
-    return NextResponse.json({ error: error.message || 'Failed to fetch' }, { status: 500 });
+    return NextResponse.json(internalErrorBody('Failed to fetch'), { status: 500 });
   }
 }

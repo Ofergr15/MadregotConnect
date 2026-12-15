@@ -74,7 +74,7 @@ describe('GET /api/notifications/inbox', () => {
     caller = { athleteId: ME, isStaff: false, isSuperUser: false };
     const res = await inbox.GET(req(`/api/notifications/inbox?athleteId=${OTHER}`));
     expect(res.status).toBe(403);
-    expect(await res.json()).toEqual({ error: 'forbidden' });
+    expect(await res.json()).toEqual({ error: 'forbidden', code: 'forbidden' });
     caller = { athleteId: ME, isStaff: true, isSuperUser: false };
     answer = inboxDb([]);
     expect((await inbox.GET(req(`/api/notifications/inbox?athleteId=${OTHER}`))).status).toBe(200);
@@ -99,6 +99,20 @@ describe('GET /api/notifications/inbox', () => {
       ],
       unread: 1,
     });
+  });
+  it('row actions ride the contract: kudosGiven, rsvpAttending, answered (native inbox, r16)', async () => {
+    caller = { athleteId: ME, isStaff: false, isSuperUser: false };
+    answer = inboxDb([
+      { ...ROW, id: 'k1', kind: 'kudos_activity', url: '/feed?activity=a1', audience_type: 'athlete' },
+      { ...ROW, id: 'r1', kind: 'training_before', url: '/dashboard/plan?rsvp=2026-11-15:2', audience_type: 'group' },
+      { ...ROW, id: 'p1', kind: 'post_workout_prompt', url: '/dashboard/feedback?activity=123', audience_type: 'athlete' },
+    ]);
+    const body = await (await inbox.GET(req(`/api/notifications/inbox?athleteId=${ME}`))).json();
+    expectIosContract('notifications.inbox', body);
+    const byId = Object.fromEntries(body.items.map((i: { id: string }) => [i.id, i]));
+    expect(byId.k1).toMatchObject({ kudosGiven: false, toAll: false });
+    expect(byId.r1).toMatchObject({ rsvpAttending: null });
+    expect(byId.p1).toMatchObject({ answered: false });
   });
   it('a read row (sent before last_seen_at) has unread:false; a "#" url falls back to /dashboard', async () => {
     caller = { athleteId: ME, isStaff: false, isSuperUser: false };
@@ -142,7 +156,8 @@ describe('GET /api/notifications/inbox', () => {
     answer = (q) => (q.table === 'athletes' ? { data: null, error: { message: 'boom' } } : { data: [], error: null });
     const res = await inbox.GET(req(`/api/notifications/inbox?athleteId=${ME}`));
     expect(res.status).toBe(500);
-    expect(await res.json()).toEqual({ error: 'boom', items: [], unread: 0 });
+    // A fixed message and a code, never the DB text (T111).
+    expect(await res.json()).toEqual({ error: 'Failed to load notifications', code: 'internal', items: [], unread: 0 });
   });
   it('is read-only: opening the inbox does not mark anything read (no update issued)', async () => {
     caller = { athleteId: ME, isStaff: false, isSuperUser: false };
@@ -160,7 +175,7 @@ describe('GET /api/notifications/unread', () => {
     caller = { athleteId: ME, isStaff: false, isSuperUser: false };
     const res = await unread.GET(req(`/api/notifications/unread?athleteId=${OTHER}`));
     expect(res.status).toBe(403);
-    expect(await res.json()).toEqual({ error: 'forbidden' });
+    expect(await res.json()).toEqual({ error: 'forbidden', code: 'forbidden' });
   });
   it('missing / non-UUID athleteId → 200 { count: 0 }', async () => {
     expect(await (await unread.GET(new Request('http://x/api/notifications/unread'))).json()).toEqual({ count: 0 });

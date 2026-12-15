@@ -14,6 +14,11 @@ const h = vi.hoisted(() => ({
 }));
 let db: ReturnType<typeof createMemoryDb>;
 
+vi.mock('@/lib/athletes/test-caller-scope', () => ({
+  // Not what these tests are about: no test-account caller here (App Review gate, test-caller-scope).
+  callerVisibility: async () => ({ scope: null, hidden: new Set<string>(), sees: () => true }),
+  isTestCaller: async () => false,
+}));
 vi.mock('@/lib/auth/self-or-staff', async (orig) => ({
   ...(await orig<object>()),
   resolveVerifiedCaller: async () => ({ denied: h.denied, caller: h.caller }),

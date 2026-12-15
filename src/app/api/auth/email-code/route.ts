@@ -11,7 +11,8 @@ import { deviceFromUa, recordOnbEvent } from '@/lib/onboarding/events';
 export const dynamic = 'force-dynamic';
 
 // POST /api/auth/email-code
-//   { action: 'send', email }          -> { ok: true }   (always, see below)
+//   { action: 'send', email }          -> { ok: true }   (see below; 502 send-failed only
+//                                         when the mail to a member could not be sent)
 //   { action: 'verify', email, code }  -> { ok, session, athleteId, … } | 401
 //
 // Sign in with a 6-digit code (lib/auth/email-code). Only to an address that is
@@ -21,6 +22,9 @@ export const dynamic = 'force-dynamic';
 // "send" answers ok whether or not the address belongs to anyone: saying "no such
 // member" would let the form test addresses. The screen says "if it is registered
 // with us, a code is on its way", which is true either way.
+//
+// Error `code`s (docs/api-errors.md): unknown-link 404, bad-code 400, expired 401,
+// wrong-code 401 (+ `left`) — route codes, stable; the rest are catalogue codes.
 
 type Db = ReturnType<typeof createServerClient>;
 
@@ -73,9 +77,9 @@ export async function POST(request: Request) {
     // Only a join link may ask whose it is. Answered for a bare address, this told
     // anybody "member, first name X" versus 404 — the probe `send` refuses to be.
     // Same status and body as an unknown link, so the two cannot be told apart.
-    if (!token) return NextResponse.json({ error: 'unknown-link' }, { status: 404 });
+    if (!token) return NextResponse.json({ error: 'unknown-link', code: 'unknown-link' }, { status: 404 });
     const member = await memberFor(supabase, email);
-    if (!member) return NextResponse.json({ error: 'unknown-link' }, { status: 404 });
+    if (!member) return NextResponse.json({ error: 'unknown-link', code: 'unknown-link' }, { status: 404 });
     // The name they typed on the form (migration 131) reads better than the roster's
     // Latin placeholder, which for a /register applicant is made from the address.
     const { data: req } = await supabase.from('signup_requests').select('full_name').eq('athlete_id', member.id).not('full_name', 'is', null).limit(1).maybeSingle();
@@ -106,14 +110,14 @@ export async function POST(request: Request) {
       }
       const since = new Date(Date.now() - SEND_WINDOW_MS).toISOString();
       const { count } = await supabase.from('login_codes').select('id', { count: 'exact', head: true }).eq('email', email).gte('created_at', since);
-      if ((count ?? 0) >= MAX_SENDS) return NextResponse.json({ error: 'too-many' }, { status: 429 });
+      if ((count ?? 0) >= MAX_SENDS) return NextResponse.json({ error: 'too-many', code: 'rate_limited' }, { status: 429 });
       // Gap 1: dev project + seeded test address only (lib/auth/dev-login). Never prod.
       const code = devFixedCodeFor(email) ?? newCode();
       const hash = hashCode(email, code);
-      if (!hash) return NextResponse.json({ error: 'not-configured' }, { status: 500 });
+      if (!hash) return NextResponse.json({ error: 'not-configured', code: 'internal' }, { status: 500 });
       const { error } = await supabase.from('login_codes').insert({ email, code_hash: hash, expires_at: new Date(Date.now() + CODE_TTL_MS).toISOString() });
       // Migration 132 not pasted yet: say so, rather than fail as if the address were wrong.
-      if (error && (error.code === '42P01' || error.code === 'PGRST205')) return NextResponse.json({ error: 'not-ready' }, { status: 503 });
+      if (error && (error.code === '42P01' || error.code === 'PGRST205')) return NextResponse.json({ error: 'not-ready', code: 'unavailable' }, { status: 503 });
       if (error) throw error;
       // Dev backend only (no mail service there): print the code to the local server log.
       // Needs BOTH an explicit flag and a non-production build, so it can never run live.
@@ -123,12 +127,22 @@ export async function POST(request: Request) {
       const mail = await notifyLoginCode({ email, code, name: member.name, athleteId: member.id });
       if (!mail.ok) console.error('[email-code] mail not sent', mail.code, mail.reason);
       await recordOnbEvent({ step: 'code_sent', athleteId: member.id, device: deviceFromUa(request.headers.get('user-agent')), meta: { mailed: mail.ok } });
+      // T110: the provider refused or the call threw, so no code is on its way. Saying
+      // ok left the member waiting for a mail that never comes. Only this branch can
+      // answer 502: it runs after the member gate, for an address the route really
+      // mailed, so a stranger (or a removed member) still gets the plain { ok: true }
+      // above and the two cannot be told apart. 'skipped' (no key on a preview, a
+      // synthetic Strava address, the dev-surface guard) is not a provider failure and
+      // keeps the old answer.
+      if (!mail.ok && mail.status !== 'skipped') {
+        return NextResponse.json({ error: 'send-failed', code: 'unavailable' }, { status: 502 });
+      }
       return NextResponse.json({ ok: true });
     }
 
     if (body?.action === 'verify') {
       const code = normaliseCode(body?.code);
-      if (code.length !== 6) return NextResponse.json({ error: 'bad-code' }, { status: 400 });
+      if (code.length !== 6) return NextResponse.json({ error: 'bad-code', code: 'bad-code' }, { status: 400 });
       const { data: row } = await supabase
         .from('login_codes')
         .select('id, code_hash, expires_at, attempts')
@@ -137,7 +151,7 @@ export async function POST(request: Request) {
         .limit(1)
         .maybeSingle();
       if (!row || Date.parse(row.expires_at) < Date.now() || row.attempts >= MAX_ATTEMPTS) {
-        return NextResponse.json({ error: 'expired' }, { status: 401 });
+        return NextResponse.json({ error: 'expired', code: 'expired' }, { status: 401 });
       }
       // Claim the attempt BEFORE comparing the code, atomically: the UPDATE matches only
       // while `attempts` still holds the value read above. Read-then-write let N parallel
@@ -151,19 +165,19 @@ export async function POST(request: Request) {
         .lt('attempts', MAX_ATTEMPTS)
         .select('id');
       if (!claimed || claimed.length === 0) {
-        return NextResponse.json({ error: 'too-many' }, { status: 429 });
+        return NextResponse.json({ error: 'too-many', code: 'rate_limited' }, { status: 429 });
       }
       if (!codeMatches(email, code, row.code_hash)) {
-        return NextResponse.json({ error: 'wrong-code', left: Math.max(0, MAX_ATTEMPTS - row.attempts - 1) }, { status: 401 });
+        return NextResponse.json({ error: 'wrong-code', left: Math.max(0, MAX_ATTEMPTS - row.attempts - 1), code: 'wrong-code' }, { status: 401 });
       }
       const member = await memberFor(supabase, email);
-      if (!member) return NextResponse.json({ error: 'expired' }, { status: 401 });
+      if (!member) return NextResponse.json({ error: 'expired', code: 'expired' }, { status: 401 });
       // One use: every code for this address goes.
       await supabase.from('login_codes').delete().eq('email', email);
       const minted = await mintMemberSession(supabase, { ...member, email });
       if (!minted.ok) {
         console.error('[email-code] session mint failed:', minted.error);
-        return NextResponse.json({ error: 'failed' }, { status: 500 });
+        return NextResponse.json({ error: 'failed', code: 'internal' }, { status: 500 });
       }
       await recordOnbEvent({ step: 'code_verified', athleteId: member.id, device: deviceFromUa(request.headers.get('user-agent')) });
       const response = NextResponse.json(minted.body);
@@ -172,9 +186,9 @@ export async function POST(request: Request) {
       return response;
     }
 
-    return NextResponse.json({ error: 'bad-action' }, { status: 400 });
+    return NextResponse.json({ error: 'bad-action', code: 'bad_request' }, { status: 400 });
   } catch (err) {
     console.error('[email-code] failed:', err);
-    return NextResponse.json({ error: 'failed' }, { status: 500 });
+    return NextResponse.json({ error: 'failed', code: 'internal' }, { status: 500 });
   }
 }

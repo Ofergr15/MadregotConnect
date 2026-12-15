@@ -32,6 +32,7 @@ import {
   type HomeRaceResult,
 } from '@/lib/academy/trainee-home';
 
+import { internalErrorBody } from '@/lib/api-error';
 export const dynamic = 'force-dynamic';
 
 /**
@@ -212,7 +213,8 @@ export async function GET(request: Request) {
       loadPaceUpdateCard(supabase, athleteId, today),
     ]);
 
-    const tolerances = settings.tolerances;
+    // The report for one trainee carries THEIR band (pace_band_setting on); the club's otherwise.
+    const tolerances = adherence.tolerances ?? settings.tolerances;
     const band = bandRes.data ? toBand(bandRes.data as never) : null;
     const coachRows = (coachRes.data || []) as Array<{ id: string; name: string; avatar_url: string | null }>;
     const coach = coachRows[0] ?? null;
@@ -352,6 +354,6 @@ export async function GET(request: Request) {
     return NextResponse.json(body);
   } catch (error: any) {
     console.error('Academy me error:', error);
-    return NextResponse.json({ error: error.message || 'Failed to load academy view' }, { status: 500 });
+    return NextResponse.json(internalErrorBody('Failed to load academy view'), { status: 500 });
   }
 }

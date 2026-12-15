@@ -130,7 +130,7 @@ async function handleGET(request: Request) {
       row = data as Row | null;
     }
 
-    const membership = membershipFor({ status: auth.user.athleteStatus, approved: row?.approved });
+    const membership = membershipFor({ status: auth.user.athleteStatus, approved: row?.approved }, auth.user.isStaff || auth.user.isSuperUser);
 
     // The stamps are bookkeeping nobody waits on, so they run after the response
     // is sent (Vercel keeps the function alive for them via waitUntil).
@@ -187,14 +187,16 @@ async function handleGET(request: Request) {
       ? deriveSetup({ garminConnected: !!setupRow.garmin_auth, stravaConnected: setupRow.strava_athlete_id != null, avatarUrl: setupRow.avatar_url, progress: setupRow.setup_progress })
       : null;
 
-    return NextResponse.json({ role: auth.user.role || 'runner', roles, membership, isAcademy: !!row?.is_academy,
+    return NextResponse.json({ role: auth.user.role || 'runner', roles, membership,
+      // The raw flag, for clients that route on it (the native app): false = waiting.
+      approved: row?.approved !== false, isAcademy: !!row?.is_academy,
       // Native onboarding: who to greet, their pack, and where the checklist stands.
       ...(wantsSetup ? { athleteId, firstName: (setupRow?.name || '').trim().split(/\s+/)[0] || null, groupId: row?.group_id ?? null, setup } : {}),
       // In the academy and in no club group: the academy home only, never the club's week.
       academyOnly: !!row?.is_academy && row?.group_id == null, isSuper, canApprove: canApproveHere, isCoreRunner: isCore, qualitySession: qualitySessionFlag || sharesByGrant, isClubManager, contentLevels });
   } catch (error) {
     console.error('Failed to resolve user role:', error);
-    return NextResponse.json({ error: 'Failed to resolve role' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to resolve role', code: 'internal' }, { status: 500 });
   }
 }
 

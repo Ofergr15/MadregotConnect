@@ -7,6 +7,7 @@
 import { NextResponse } from 'next/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { createServerClient } from '@/lib/supabase/server';
+import { isTestCaller } from '@/lib/athletes/test-caller-scope';
 import { isFeatureEnabled } from '@/lib/features/server';
 import { folderSessions } from '@/lib/photos/status';
 import { FULL, THUMB, listPhotoFolders, signedImageUrl } from '@/lib/photos/drive-browse';
@@ -20,6 +21,9 @@ export async function GET(request: Request) {
   const { denied, caller } = await resolveVerifiedCaller(request);
   if (denied) return denied;
   try {
+    // App Review (01.12): club albums are real members' faces, so a test-account caller gets none
+    // (and so no signed image link to mint from). Reads as "no albums yet".
+    if (await isTestCaller(createServerClient(), caller)) return NextResponse.json({ configured: true, folders: [] });
     const t0 = Date.now();
     const folders = await listPhotoFolders();
     const tList = Date.now() - t0;

@@ -19,6 +19,10 @@ describe('.github/workflows/ci.yml', () => {
     for (const s of steps) expect(jobs, s).toContain(s);
   });
 
+  it('`npm run typecheck` raises the heap itself, so a bare local run does not OOM', () => {
+    expect(pkg.scripts.typecheck).toMatch(/^node --max-old-space-size=\d{4,} \.\/node_modules\/typescript\/bin\/tsc --noEmit$/);
+  });
+
   it('the tests run as complete shards of the same suite', () => {
     const shards = ci.match(/shard: \[([\d, ]+)\]/)?.[1].split(',').map((n) => Number(n.trim()));
     expect(shards).toEqual([1, 2]);
