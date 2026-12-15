@@ -85,7 +85,7 @@ Order is cheapest-and-safest first. Each step is its own small PR; none needs a 
 
 Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests excluded). No local `native-ios` branch, so the iOS column is empty.
 
-**311 enablement keys**: 54 server-gated, 9 read only by web UI, 0 read only on the native branch, **248 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
+**307 enablement keys**: 54 server-gated, 8 read only by web UI, 0 read only on the native branch, **245 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
 
 | key | label | default | public | server gate | web UI | other mentions | iOS (native-ios) | status |
 |---|---|---|---|---|---|---|---|---|
@@ -395,11 +395,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `native_unhandled_hours` | שעות עד "לא טופל" (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_week_summary` | השבוע: סיכום שבועי, עריכה ושיתוף (אפליקציה) | off |  | `lib/week-summary/model.ts`, `lib/week-summary/sender.ts` | — | — | — | server-gated |
 | `staff_color_contrast` | צוות: בדיקת ניגודיות (WCAG) בבחירת צבע | off |  | — | `components/share/PackShareFlow.tsx`, `components/share/WorkoutShareEditor.tsx` | — | — | web-read |
-| `staff_color_contrast_warn_only` | צוות: בדיקת ניגודיות — אזהרה בלבד, בלי חסימה | off |  | — | `components/share/PackShareFlow.tsx`, `components/share/WorkoutShareEditor.tsx` | — | — | web-read |
 | `editor_phone_preview` | עורכי הודעות: תצוגת טלפון חיה (צוות, אתר) | off |  | `lib/scheduled-composer/view.ts` | `app/(app)/dashboard/content/publish/page.tsx`, `app/(app)/dashboard/staff/scheduled/page.tsx`, `components/publish/PublishPreview.tsx` | `components/publish/PhonePreview.tsx` | — | server-gated |
-| `native_multi_role` | ריבוי תפקידים: מעבר בין תצוגות (אפליקציה) | off |  | — | — | — | — | catalog-only |
-| `native_ai_summaries` | סיכומי AI שבועיים וחודשיים (אפליקציה) | off |  | — | — | — | — | catalog-only |
-| `native_white_papers` | מקצועי: מאמרים מקצועיים ופוסטרים (אפליקציה) | off |  | — | — | — | — | catalog-only |
 
 ### Code-constant rollout switches (`*_FOR_ALL`)
 
