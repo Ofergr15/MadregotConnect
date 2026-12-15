@@ -1,0 +1,394 @@
+import { DEFAULT_NOTIFICATION_LOCALE, isSupportedNotificationLocale, type NotificationLocale } from './locale';
+import type { PushCopy } from './copy';
+import type { MomentKind } from '@/lib/academy/week-moments';
+
+/**
+ * SC-5: push wording as data — one he/en pair per message, `{name}` placeholders.
+ *
+ * copy.ts holds the notifications that need logic per language (gendered
+ * Hebrew verbs, list joining, day names). Everything here is a fixed sentence
+ * with slots, which is the shape most of the still-hardcoded Hebrew pushes
+ * have; keeping it as a table means a parity test can check that every key has
+ * both languages with the same slots, so an English recipient never gets a
+ * lock-screen line with a missing name or a raw `{count}` in it.
+ *
+ * Why not messages/he.json with next-intl: same reason as copy.ts — these are
+ * sent from cron jobs and sync routes with no request and no React, and the web
+ * bundle has no use for staff-only push copy.
+ *
+ * The Hebrew is the text the club receives today, byte for byte (see
+ * catalog.test.ts), with one listed exception: the podium over-budget push
+ * said "עליו/ה", a gender slash, and now names the runner instead.
+ *
+ * Choosing the language: callers pass the recipient's NotificationLocale
+ * (athletes.notification_prefs.language, resolved by notifyAthlete /
+ * notifyStaff / sendNotification's `copy: (locale) => …`). Anything that is not
+ * 'he' or 'en' falls back to Hebrew.
+ */
+
+type Entry = Readonly<Record<NotificationLocale, string>>;
+
+export const PUSH_CATALOG = {
+  // ── Podium store order (lib/podium/notify.ts) ────────────────────────────
+  'podium.open.title': { he: '🛒 {round} פתוחה', en: '🛒 {round} is open' },
+  'podium.open.body': {
+    he: 'ג׳לים, וופלים ומשקאות מפודיום, עד {budget} לכל אחד. אפשר להזמין עד {until}.',
+    en: 'Gels, waffles and drinks from Podium, up to {budget} each. Orders are open until {until}.',
+  },
+  'podium.remind.draft.title': { he: '⏰ ההזמנה שלך מפודיום עוד לא נשלחה', en: "⏰ Your Podium order hasn't been sent yet" },
+  'podium.remind.draft.body': {
+    he: 'יש לך סל שמחכה. צריך ללחוץ "שליחה" עד {until}.',
+    en: 'Your basket is waiting. Tap "Send" by {until}.',
+  },
+  'podium.remind.title': { he: '⏰ {round} נסגרת מחר', en: '⏰ {round} closes tomorrow' },
+  'podium.remind.body': {
+    he: 'מי שרוצה ג׳לים ותזונה מפודיום, אפשר להזמין עד {until}.',
+    en: 'Want gels or nutrition from Podium? You can order until {until}.',
+  },
+  'podium.locked.title': { he: '🔒 {round} נסגרה', en: '🔒 {round} is closed' },
+  'podium.locked.body': {
+    he: '{orders} הזמנות · {items} פריטים · ≈{total}.{over} הקובץ לפודיום מוכן.',
+    en: '{orders} orders · {items} items · ≈{total}.{over} The Podium file is ready.',
+  },
+  'podium.locked.over': { he: ' {count} מעל התקציב.', en: ' {count} over budget.' },
+  'podium.approval.title': { he: '💳 {name} מעל התקציב בפודיום', en: '💳 {name} is over the Podium budget' },
+  'podium.approval.body': {
+    he: '{total} מתוך {budget}. ההפרש {diff} על {name}. צריך לאשר.',
+    en: '{total} of {budget}. {name} covers the {diff} difference. Needs your approval.',
+  },
+  'podium.approved.title': { he: '✅ ההזמנה שלך מפודיום אושרה', en: '✅ Your Podium order is approved' },
+  'podium.approved.body': { he: 'סה״כ {total}.', en: 'Total {total}.' },
+  'podium.approved.bodyOver': {
+    he: 'סה״כ {total}. נשאר להעביר את ההפרש: {over}.',
+    en: 'Total {total}. The difference still to transfer: {over}.',
+  },
+  'podium.rejected.title': { he: 'ההזמנה שלך מפודיום מעל התקציב', en: 'Your Podium order is over the budget' },
+  'podium.rejected.body': { he: 'צריך להוריד ל-{budget} או לדבר עם המועדון.', en: 'Bring it down to {budget}, or talk to the club.' },
+  'podium.edited.title': { he: '✏️ ההזמנה שלך מפודיום עודכנה', en: '✏️ Your Podium order was updated' },
+  'podium.edited.body': { he: 'המועדון עדכן את ההזמנה. סה״כ עכשיו {total}.', en: 'The club updated your order. New total: {total}.' },
+  'podium.orderedFor.title': { he: '🛒 הזמנה עבורך מפודיום · {actor}', en: '🛒 A Podium order for you · {actor}' },
+  'podium.orderedFor.body': {
+    he: 'סה״כ {total} מתוך {budget}. אפשר לראות ולשנות עד הסגירה.',
+    en: 'Total {total} of {budget}. You can see it and change it until it closes.',
+  },
+  'podium.club': { he: 'המועדון', en: 'The club' },
+  'podium.delivered.title': { he: '📦 ההזמנה שלך מפודיום אצלך', en: '📦 Your Podium order is in your hands' },
+  'podium.delivered.partial': {
+    he: 'קיבלת {got} מתוך {ordered} פריטים. {missing} לא הגיעו מהחנות ({missingValue}).',
+    en: "You got {got} of {ordered} items. {missing} didn't arrive from the store ({missingValue}).",
+  },
+  'podium.delivered.all': { he: 'קיבלת את כל {got} הפריטים.', en: 'You got all {got} items.' },
+  'podium.delivered.owes': { he: 'להעביר למועדון: {owes}.', en: 'To transfer to the club: {owes}.' },
+
+  // ── Weekly plan (lib/plan-builder/server.ts) ─────────────────────────────
+  'plan.published.title': { he: 'תוכנית חדשה', en: 'New plan' },
+  'plan.published.body': { he: 'התוכנית לשבוע הבא עלתה', en: "Next week's plan is up" },
+  'plan.changed.title': { he: 'עדכון בתוכנית', en: 'Plan update' },
+  'plan.changed.staffTitle': { he: 'התוכנית עודכנה', en: 'The plan was updated' },
+  'plan.ready.title': { he: 'התוכנית לשבוע עלתה', en: "This week's plan is up" },
+  'plan.ready.body': { he: 'התוכנית לשבוע של {date} מחכה לך', en: 'The plan for the week of {date} is waiting for you' },
+  'plan.parsed.title': { he: 'התוכנית נקראה', en: 'The plan has been read' },
+  'plan.parsed.flags': { he: '{count} פריטים לבדיקה', en: '{count} items to check' },
+  'plan.parsed.ready': { he: 'מוכנה לבדיקה', en: 'Ready for review' },
+
+  // ── Academy coach → trainees (week-moments-server.ts, read-nudge.ts) ─────
+  'academy.coach': { he: 'המאמן', en: 'Your coach' },
+  'academy.moment.plan': { he: '{coach}: התוכנית לשבוע', en: "{coach}: this week's plan" },
+  'academy.moment.prep': { he: '{coach}: ההכנה למחר', en: '{coach}: getting ready for tomorrow' },
+  'academy.moment.summary': { he: '{coach}: סיכום השבוע', en: '{coach}: the week in review' },
+  'academy.readNudge.moment.title': { he: '{coach}: עוד לא קראת', en: "{coach}: you haven't read this yet" },
+  'academy.readNudge.moment.body': {
+    he: 'יש הודעה מהמאמן לשבוע הזה. לוקח דקה.',
+    en: "There's a message from your coach for this week. It takes a minute.",
+  },
+  'academy.readNudge.pack.title': { he: '{coach}: התוכנית לשבוע כבר כאן', en: "{coach}: this week's plan is here" },
+  'academy.readNudge.pack.body': { he: 'כדאי להציץ לפני האימון הבא.', en: 'Worth a look before your next session.' },
+
+  // ── Staff crons (cron/tick, quality-session/server.ts) ───────────────────
+  'champions.pending.title': { he: '🏆 אלופי המדרגות', en: '🏆 Stair champions' },
+  'champions.pending.one': { he: 'תוצאה אחת מחכה לאישור שלך', en: 'One result is waiting for your approval' },
+  'champions.pending.many': { he: '{count} תוצאות מחכות לאישור שלך', en: '{count} results are waiting for your approval' },
+  'quality.title': { he: '📸 {workout} של הבוקר', en: "📸 This morning's {workout}" },
+  'quality.workout': { he: 'אימון האיכות', en: 'quality session' },
+  'quality.body': { he: 'לבחור רץ מכל דבוקה ולשתף.', en: 'Pick a runner from each pack and share.' },
+  'quality.bodyDone': { he: '{count} כבר סיימו. לבחור רץ מכל דבוקה ולשתף.', en: '{count} have finished. Pick a runner from each pack and share.' },
+
+  // ── Photos ───────────────────────────────────────────────────────────────
+  'photos.import.title': { he: '📸 תמונות חדשות עלו!', en: '📸 New photos are up!' },
+  'photos.import.body': { he: 'תמונות מהריצה בתאריך {date} זמינות לצפייה', en: 'Photos from the {date} run are ready to view' },
+  'photos.tagged.title': { he: '📸 מצאנו תמונות שלך!', en: '📸 We found photos of you!' },
+  'photos.tagged.body': { he: '{count} תמונות מריצות קודמות מתויגות עליך', en: "You're tagged in {count} photos from past runs" },
+
+  // ── Garmin delivery of a day session (lib/day-session/watch.ts) ──────────
+  'watch.sync.title': { he: 'האימון של מחר נשלח ל־Garmin', en: "Tomorrow's session was sent to Garmin" },
+  'watch.sync.body': {
+    he: 'פתחו את Garmin Connect לרגע כדי שיסונכרן לשעון',
+    en: 'Open Garmin Connect for a moment so it syncs to your watch',
+  },
+  'watch.coach.title': { he: 'נשלח ל־Garmin אצל {ok} מתוך {total}', en: 'Sent to Garmin for {ok} of {total}' },
+  'watch.coach.all': {
+    he: 'האימון נשלח ל־Garmin של כולם. הוא יופיע בשעון אחרי סנכרון',
+    en: "The session reached everyone's Garmin. It shows on the watch after a sync",
+  },
+  'watch.coach.some': {
+    he: '{missed} לא קיבלו. נגיעה כדי לראות מי ולשלוח שוב',
+    en: "{missed} didn't get it. Tap to see who and send again",
+  },
+
+  // ── Week setup, to the admins (lib/week-setup/server.ts tellWeekAdmins) ──
+  'week.planUploaded.title': { he: '📋 התכנית לשבוע {date} עלתה', en: '📋 The plan for the week of {date} is up' },
+  'week.planUploaded.body': {
+    he: 'העלה: {name} · אפשר להמשיך בסידור השבוע — תזונה, ימי איכות, התראות וסקרים',
+    en: 'Uploaded by {name} · You can carry on with the week setup: nutrition, quality days, notifications and polls',
+  },
+  'week.done.title': { he: '{name}: {what} לשבוע מוכנים ✅', en: '{name}: {what} ready for the week ✅' },
+  'week.done.body': {
+    he: 'פותחים את "סידור השבוע" וממשיכים: התראות, סקרים וההודעה',
+    en: 'Open "Week setup" and carry on: notifications, polls and the message',
+  },
+  'week.coach': { he: 'המאמן', en: 'The coach' },
+  'week.section.workouts': { he: 'האימונים', en: 'workouts' },
+  'week.section.nutrition': { he: 'התזונה', en: 'nutrition' },
+  'week.section.quality': { he: 'ימי האיכות', en: 'quality days' },
+  'week.section.notifications': { he: 'ההתראות', en: 'notifications' },
+  'week.section.polls': { he: 'הסקרים', en: 'polls' },
+  'week.section.message': { he: 'ההודעה', en: 'the message' },
+
+  // ── Content drafts (access/publish-gate.ts, admin/content/drafts) ────────
+  'draft.request.title': { he: '📝 {name} מבקש לפרסם', en: '📝 {name} wants to publish' },
+  'draft.request.body': { he: 'בתוכן — מחכה לאישורך', en: 'In Content, waiting for your approval' },
+  'draft.someone': { he: 'מישהו', en: 'Someone' },
+  'draft.approved.title': { he: '✅ אושר ופורסם', en: '✅ Approved and published' },
+  'draft.approved.body': { he: 'מה ששלחת לאישור פורסם', en: 'What you sent for approval is now published' },
+  'draft.rejected.title': { he: 'לא אושר הפעם', en: 'Not approved this time' },
+  'draft.rejected.body': { he: 'מה ששלחת לאישור לא יצא', en: "What you sent for approval wasn't published" },
+
+  // ── Club cheer broadcast (admin/cheers) — the body is the admin's own text ─
+  'cheer.title': { he: '🏅 מגיע ל־{first} ברכה', en: '🏅 {first} deserves a cheer' },
+
+  // ── Core runners (lib/core-runner-add.ts) ────────────────────────────────
+  'core.welcome.female': { he: '🌟 ברוכה הבאה לגרעין!', en: '🌟 Welcome to the core runners!' },
+  'core.welcome.femaleNamed': { he: '🌟 ברוכה הבאה לגרעין, {first}!', en: '🌟 Welcome to the core runners, {first}!' },
+  'core.welcome.other': { he: '🌟 ברוך הבא לגרעין!', en: '🌟 Welcome to the core runners!' },
+  'core.welcome.otherNamed': { he: '🌟 ברוך הבא לגרעין, {first}!', en: '🌟 Welcome to the core runners, {first}!' },
+  'core.welcome.body': { he: '{count} הטבות מחכות לך: נעליים, פיזיו, LIFT ועוד', en: '{count} perks are waiting for you: shoes, physio, LIFT and more' },
+} as const satisfies Record<string, Entry>;
+
+export type CatalogKey = keyof typeof PUSH_CATALOG;
+/** Extra fields are allowed (callers pass their whole params object); only `{slots}` are read. */
+export type CatalogParams = Readonly<Record<string, string | number | boolean | null | undefined>>;
+
+/** 'he' or 'en'; anything else (null, 'fr', 'en-US' unnormalised) is Hebrew. */
+export function catalogLocale(locale: unknown): NotificationLocale {
+  return isSupportedNotificationLocale(locale) ? locale : DEFAULT_NOTIFICATION_LOCALE;
+}
+
+/** The `{name}` slots of a template, sorted — the unit the parity test compares. */
+export function placeholdersOf(template: string): string[] {
+  return [...new Set([...template.matchAll(/\{(\w+)\}/g)].map((m) => m[1]!))].sort();
+}
+
+/**
+ * One catalog line in the recipient's language. A slot with no value renders
+ * empty rather than as "{name}" or "undefined" — the per-kind tests are what
+ * guarantee every slot is filled.
+ */
+export function msg(locale: unknown, key: CatalogKey, params: CatalogParams = {}): string {
+  const template = PUSH_CATALOG[key][catalogLocale(locale)];
+  return template.replace(/\{(\w+)\}/g, (_, name: string) => {
+    const v = params[name];
+    return v === undefined || v === null ? '' : String(v);
+  });
+}
+
+/** The date/number locale that goes with a notification language. */
+export const INTL_LOCALE: Record<NotificationLocale, string> = { he: 'he-IL', en: 'en-GB' };
+
+// ── Per-kind builders: the call sites use these, the tests pin them. ───────
+
+export const firstNameOr = (locale: unknown, name: string | null | undefined, fallback: CatalogKey) =>
+  String(name || '').trim().split(/\s+/)[0] || msg(locale, fallback);
+
+/** podium_round — the round is open (cron fan-out, admin resend, a new core runner). */
+export function podiumOpenCopy(locale: unknown, p: { round: string; budget: string; until: string }): PushCopy {
+  return { title: msg(locale, 'podium.open.title', p), body: msg(locale, 'podium.open.body', p) };
+}
+
+/** podium_reminder — REMIND_HOURS before the lock, to whoever hasn't sent. */
+export function podiumReminderCopy(locale: unknown, p: { round: string; until: string; hasDraft: boolean }): PushCopy {
+  return p.hasDraft
+    ? { title: msg(locale, 'podium.remind.draft.title'), body: msg(locale, 'podium.remind.draft.body', p) }
+    : { title: msg(locale, 'podium.remind.title', p), body: msg(locale, 'podium.remind.body', p) };
+}
+
+/** podium_locked — to staff at the lock. */
+export function podiumLockedCopy(locale: unknown, p: { round: string; orders: number; items: number; total: string; over: number }): PushCopy {
+  return {
+    title: msg(locale, 'podium.locked.title', p),
+    body: msg(locale, 'podium.locked.body', { ...p, over: p.over ? msg(locale, 'podium.locked.over', { count: p.over }) : '' }),
+  };
+}
+
+/** podium_approval — a runner went over the budget; staff decide. */
+export function podiumApprovalCopy(locale: unknown, p: { name: string; total: string; budget: string; diff: string }): PushCopy {
+  return { title: msg(locale, 'podium.approval.title', p), body: msg(locale, 'podium.approval.body', p) };
+}
+
+/** podium_update — the answer to the runner, or an admin's edit / order on their behalf. */
+export function podiumUpdateCopy(
+  locale: unknown,
+  p: { kind: 'approved' | 'rejected' | 'edited' | 'orderedFor'; total: string; budget: string; over: string | null; actor?: string | null },
+): PushCopy {
+  switch (p.kind) {
+    case 'approved':
+      return { title: msg(locale, 'podium.approved.title'), body: p.over ? msg(locale, 'podium.approved.bodyOver', { total: p.total, over: p.over }) : msg(locale, 'podium.approved.body', p) };
+    case 'rejected':
+      return { title: msg(locale, 'podium.rejected.title'), body: msg(locale, 'podium.rejected.body', p) };
+    case 'edited':
+      return { title: msg(locale, 'podium.edited.title'), body: msg(locale, 'podium.edited.body', p) };
+    case 'orderedFor':
+      return {
+        title: msg(locale, 'podium.orderedFor.title', { actor: (p.actor || '').trim() || msg(locale, 'podium.club') }),
+        body: msg(locale, 'podium.orderedFor.body', p),
+      };
+  }
+}
+
+/** podium_update (delivered) — what they got and what is left to transfer. */
+export function podiumDeliveredCopy(
+  locale: unknown,
+  p: { got: number; ordered: number; missingValue: string; owes: string | null },
+): PushCopy {
+  const missing = p.ordered - p.got;
+  const body = [
+    missing > 0 ? msg(locale, 'podium.delivered.partial', { ...p, missing }) : msg(locale, 'podium.delivered.all', p),
+    p.owes ? msg(locale, 'podium.delivered.owes', { owes: p.owes }) : '',
+  ].filter(Boolean).join(' ');
+  return { title: msg(locale, 'podium.delivered.title'), body };
+}
+
+/** plan_published / plan_changed — the runners' push on publish. `body` is the coach's own text or the change list when there is one. */
+export function planPublishedCopy(locale: unknown, p: { changed: boolean; body: string | null }): PushCopy {
+  return {
+    title: msg(locale, p.changed ? 'plan.changed.title' : 'plan.published.title'),
+    body: (p.body ?? msg(locale, 'plan.published.body')).slice(0, 400),
+  };
+}
+
+/** plan_changed — the staff copy of a republish. */
+export function planChangedStaffCopy(locale: unknown, p: { body: string | null }): PushCopy {
+  return { title: msg(locale, 'plan.changed.staffTitle'), body: (p.body ?? msg(locale, 'plan.published.body')).slice(0, 400) };
+}
+
+/** plan_ready — opt-in "tell me when the plan is up". `week` is the YYYY-MM-DD Sunday. */
+export function planReadyCopy(locale: unknown, p: { week: string }): PushCopy {
+  return { title: msg(locale, 'plan.ready.title'), body: msg(locale, 'plan.ready.body', { date: p.week.split('-').reverse().slice(0, 2).join('.') }) };
+}
+
+/** plan_parse_done — the uploaded plan has been read. */
+export function planParsedCopy(locale: unknown, p: { flagCount: number }): PushCopy {
+  return { title: msg(locale, 'plan.parsed.title'), body: p.flagCount ? msg(locale, 'plan.parsed.flags', { count: p.flagCount }) : msg(locale, 'plan.parsed.ready') };
+}
+
+const MOMENT_KEY: Record<MomentKind, CatalogKey> = {
+  plan: 'academy.moment.plan', prep_tue: 'academy.moment.prep', prep_fri: 'academy.moment.prep', summary: 'academy.moment.summary',
+};
+
+/** academy_week_moment — the title; the body is the coach's own text. */
+export function academyMomentTitle(locale: unknown, p: { kind: MomentKind; coachName: string | null | undefined }): string {
+  return msg(locale, MOMENT_KEY[p.kind], { coach: firstNameOr(locale, p.coachName, 'academy.coach') });
+}
+
+/** academy_read_nudge — a coach pokes the trainees who haven't opened it. */
+export function academyReadNudgeCopy(locale: unknown, p: { coachName: string | null | undefined; context: 'moment' | 'pack' }): PushCopy {
+  const coach = firstNameOr(locale, p.coachName, 'academy.coach');
+  return p.context === 'moment'
+    ? { title: msg(locale, 'academy.readNudge.moment.title', { coach }), body: msg(locale, 'academy.readNudge.moment.body') }
+    : { title: msg(locale, 'academy.readNudge.pack.title', { coach }), body: msg(locale, 'academy.readNudge.pack.body') };
+}
+
+/** champions_pending — 20:00 cron, to staff. */
+export function championsPendingCopy(locale: unknown, p: { count: number }): PushCopy {
+  return {
+    title: msg(locale, 'champions.pending.title'),
+    body: p.count === 1 ? msg(locale, 'champions.pending.one') : msg(locale, 'champions.pending.many', p),
+  };
+}
+
+/** quality_session — the morning push to staff. */
+export function qualitySessionCopy(locale: unknown, p: { workout: string | null | undefined; finished: number }): PushCopy {
+  return {
+    title: msg(locale, 'quality.title', { workout: p.workout || msg(locale, 'quality.workout') }),
+    body: p.finished ? msg(locale, 'quality.bodyDone', { count: p.finished }) : msg(locale, 'quality.body'),
+  };
+}
+
+/** photos_import — club broadcast when an import run finishes a date. */
+export function photosImportCopy(locale: unknown, p: { date: string }): PushCopy {
+  return { title: msg(locale, 'photos.import.title'), body: msg(locale, 'photos.import.body', p) };
+}
+
+/** photos_tagged — a selfie enrolment found you in past photos. */
+export function photosTaggedCopy(locale: unknown, p: { count: number }): PushCopy {
+  return { title: msg(locale, 'photos.tagged.title'), body: msg(locale, 'photos.tagged.body', p) };
+}
+
+/** watch_sync — after 20:00, tomorrow's session reached Garmin; open Connect to sync. */
+export function watchSyncCopy(locale: unknown): PushCopy {
+  return { title: msg(locale, 'watch.sync.title'), body: msg(locale, 'watch.sync.body') };
+}
+
+/** day_session_watch — the coach's summary of a Garmin send. */
+export function daySessionWatchCopy(locale: unknown, p: { ok: number; total: number }): PushCopy {
+  return {
+    title: msg(locale, 'watch.coach.title', p),
+    body: p.ok === p.total ? msg(locale, 'watch.coach.all') : msg(locale, 'watch.coach.some', { missed: p.total - p.ok }),
+  };
+}
+
+/** week_setup_done (plan uploaded) — a coach uploaded the club's week. `week` is YYYY-MM-DD. */
+export function weekPlanUploadedCopy(locale: unknown, p: { week: string; name: string }): PushCopy {
+  const date = `${Number(p.week.slice(8, 10))}.${Number(p.week.slice(5, 7))}`;
+  return { title: msg(locale, 'week.planUploaded.title', { date }), body: msg(locale, 'week.planUploaded.body', p) };
+}
+
+export type WeekSection = 'workouts' | 'nutrition' | 'quality' | 'notifications' | 'polls' | 'message';
+
+/** week_setup_done ("סיימתי") — a coach's sections of the week are ready. */
+export function weekSectionsDoneCopy(locale: unknown, p: { name: string | null | undefined; sections: WeekSection[] }): PushCopy {
+  const loc = catalogLocale(locale);
+  const labels = p.sections.map((s) => msg(loc, `week.section.${s}` as CatalogKey));
+  const what = loc === 'he'
+    ? labels.join(' ו')
+    : labels.length <= 1 ? labels.join('') : `${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}`;
+  const name = p.name || msg(loc, 'week.coach');
+  return {
+    title: msg(loc, 'week.done.title', { name, what: loc === 'en' ? what.charAt(0).toUpperCase() + what.slice(1) : what }),
+    body: msg(loc, 'week.done.body'),
+  };
+}
+
+/** content_draft — someone without publish rights asks the owner. `title` is the draft's own title. */
+export function draftRequestCopy(locale: unknown, p: { name: string | null | undefined; title: string | null | undefined }): PushCopy {
+  return { title: msg(locale, 'draft.request.title', { name: p.name ?? msg(locale, 'draft.someone') }), body: p.title || msg(locale, 'draft.request.body') };
+}
+
+/** content_draft — the owner's answer to whoever asked. */
+export function draftDecisionCopy(locale: unknown, p: { approved: boolean; title: string | null | undefined }): PushCopy {
+  return p.approved
+    ? { title: msg(locale, 'draft.approved.title'), body: p.title || msg(locale, 'draft.approved.body') }
+    : { title: msg(locale, 'draft.rejected.title'), body: p.title || msg(locale, 'draft.rejected.body') };
+}
+
+/** cheer — the title of a club-wide cheer; `name` is the honoree's full name. */
+export function cheerTitle(locale: unknown, p: { name: string }): string {
+  return msg(locale, 'cheer.title', { first: p.name.split(' ')[0] });
+}
+
+/** core_welcome — added to the core runners. Hebrew agrees with `gender` when it is known. */
+export function coreWelcomeCopy(locale: unknown, p: { name: string | null | undefined; gender: string | null | undefined; perks: number }): PushCopy {
+  const first = (p.name || '').trim().split(/\s+/)[0];
+  const she = p.gender === 'female';
+  const key: CatalogKey = she ? (first ? 'core.welcome.femaleNamed' : 'core.welcome.female') : (first ? 'core.welcome.otherNamed' : 'core.welcome.other');
+  return { title: msg(locale, key, { first }), body: msg(locale, 'core.welcome.body', { count: p.perks }) };
+}

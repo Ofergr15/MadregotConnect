@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { apiHeaders } from '@/lib/api';
 import { isComputer } from '@/lib/install/platform';
 import { useOnboarding } from '@/lib/onboarding/use-onboarding';
@@ -21,6 +22,7 @@ const HIDE_KEY = 'mc-phone-strip-hidden-until';
 const SENT_KEY = 'mc-phone-open-sent';
 
 export function PhoneAppStrip() {
+  const t = useTranslations('onboarding');
   const { data } = useOnboarding();
   const [computer, setComputer] = useState(false);
   const [hidden, setHidden] = useState(true);
@@ -40,15 +42,15 @@ export function PhoneAppStrip() {
       <div className="mx-auto mb-3 flex max-w-xl items-center gap-3 rounded-[20px] bg-brand-600/10 px-4 py-3" dir="rtl" data-testid="phone-app-strip">
         <span className="text-xl" aria-hidden>📱</span>
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-bold text-ink-700">האפליקציה בטלפון עוד לא מותקנת</p>
-          <p className="text-xs text-ink-500">שם מגיעות ההתראות מהמאמן</p>
+          <p className="text-sm font-bold text-ink-700">{t('phoneStripTitle')}</p>
+          <p className="text-xs text-ink-500">{t('phoneStripSub')}</p>
         </div>
         {token && (
           <button type="button" onClick={() => setOpen(true)} className="min-h-[38px] rounded-pill border border-page bg-card px-4 text-sm font-bold text-ink-700">
-            להתקנה
+            {t('phoneStripInstall')}
           </button>
         )}
-        <button type="button" onClick={hide} aria-label="להסתיר לשבוע" className="min-h-[38px] px-1 text-lg text-ink-400">×</button>
+        <button type="button" onClick={hide} aria-label={t('phoneStripHide')} className="min-h-[38px] px-1 text-lg text-ink-400">×</button>
       </div>
       {open && token && <ContinueOnPhone token={token} onContinueHere={() => setOpen(false)} />}
     </>

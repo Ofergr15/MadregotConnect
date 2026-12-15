@@ -107,6 +107,10 @@
     "training": "Training"
   },
   "coachTools": {
+    "coachAreaLabel": "Coach area",
+    "coachAreaOn": "On for coaches",
+    "coachAreaOff": "Off for coaches · preview",
+    "coachAreaSub": "Today · Week · Runners · Insights",
     "title": "Management",
     "subtitle": "Planning, roster, and team insights",
     "planning": "Planning",
@@ -1789,7 +1793,11 @@
     "pendingSignOutLink": "Sign out",
     "pendingSignOut": "Sign out",
     "sessionExpired": "Your session expired. Please sign in again — your choices are saved.",
-    "signInAgain": "Sign in again"
+    "signInAgain": "Sign in again",
+    "phoneStripTitle": "The app isn't installed on your phone yet",
+    "phoneStripSub": "That is where the coach's notifications arrive",
+    "phoneStripInstall": "Install",
+    "phoneStripHide": "Hide for a week"
   },
   "join": {
     "joinYourTeam": "Join Your Team",
@@ -2716,6 +2724,8 @@
     "enabling": "Enabling…",
     "retry": "Try again",
     "failed": "That didn't work. Check your connection and try again.",
+    "slow": "Finishing the first-time setup of the app, one moment…",
+    "swNotReady": "The app is still finishing installing in the background. Try again in a minute.",
     "skip": "Not now",
     "dontAskAgain": "Don't ask again"
   },
@@ -3156,6 +3166,8 @@
     "celebrationWatch": "Watch the video"
   },
   "feedHighlight": {
+    "recapPillTop": "Your",
+    "recapPillBottom": "weekly recap",
     "unit_distance_km": "km",
     "unit_workout_count": "workouts",
     "unit_elevation_m": "m climbed",
@@ -3311,7 +3323,12 @@
     "noSession": "Your sign-in has expired. Close the app and open it again.",
     "retry": "Try again",
     "back": "Back",
-    "meSuffix": "me"
+    "meSuffix": "me",
+    "imageAlt": "Training plan",
+    "imageClose": "Close",
+    "imageEnlarge": "Enlarge image",
+    "aiAsk": "Ask the AI coach",
+    "aiAlt": "AI coach"
   },
   "groupChat": {
     "title": "Group chat",
@@ -3358,6 +3375,23 @@
         "haha": "Laugh",
         "wow": "Wow"
       }
+    },
+    "receipts": {
+      "stateSent": "Sent",
+      "stateDelivered": "Delivered",
+      "stateRead": "Read",
+      "open": "{state}. Message info and who read it",
+      "title": "Message info",
+      "readBy": "Read by",
+      "deliveredTo": "Delivered to",
+      "waiting": "Not delivered yet to",
+      "nobody": "No one yet",
+      "readAt": "Read {time}",
+      "deliveredAt": "Delivered {time}",
+      "close": "Close",
+      "avatars": "Read up to here by {names}",
+      "avatarsMore": "Read up to here by {names} and {n} more",
+      "note": "The read time is when they last opened the chat."
     }
   },
   "teammate": {
@@ -7394,7 +7428,7 @@
           "title": "Retention and deletion",
           "items": [
             "Your data is kept while your account is active in the club.",
-            "Deleting your account: in the app, Settings → \"Delete account\". You can also email us; email requests are handled within 7 days. Your identifying details are removed; anonymous numbers stay in the club's statistics. You can also email us.",
+            "Deleting your account: in the app, Settings → \"Delete account\". You can also email us; email requests are handled within 7 days. Your identifying details are removed; anonymous numbers stay in the club's statistics.",
             "Race and \"near me\" locations: as described above."
           ]
         },
@@ -7405,7 +7439,7 @@
             "What we collect at registration: name, email, phone and birth date; under 18, also a parent's or guardian's name, phone and consent; current framework and goal, training experience and fitness, available days and equipment, sleep and recovery, and health and safety questions. After joining, the same data is collected as for any club member, as described in \"What we collect\" above.",
             "Health answers and the parent's or guardian's details are seen only by the coaching staff and club admins.",
             "No public GPS or photos: the runs, GPS routes, photos and posts of program members are not shown publicly or outside the club. Inside the club, other members do not see them either, nor their name, photo, birthday or place on a board — only the young members themselves and the coaches and club staff.",
-            "A parent or guardian can ask us to delete a minor's account or registration form through the email address at the bottom of this page, like any email deletion request; the request is handled within 7 days."
+            "Deleting the account in the app (Settings → \"Delete account\") also deletes the registration form, including the parent's or guardian's details, their consent and the health answers. A parent or guardian can also ask us to delete a minor's account or registration form through the email address at the bottom of this page, like any email deletion request; the request is handled within 7 days."
           ]
         },
         {
@@ -7538,6 +7572,12 @@
     "km": "{km} km",
     "footnote": "Calculated automatically from your runs that match a race day on the calendar"
   },
+  "coachSpaceSwitch": {
+    "label": "Coach space (Today · Week · Runners · Insights)",
+    "subOn": "Coaches get the four tabs in the bottom bar",
+    "subOff": "Off — coaches see the Today bar. Preview: /dashboard/coach/today",
+    "aria": "Coach space"
+  },
   "inviteMailFailed": {
     "resent": "Sent again ✓",
     "notSent": "Still not sent",
@@ -7548,5 +7588,93 @@
     "installFailed": "The email was not sent (install email)",
     "sending": "Sending…",
     "resend": "Resend"
+  },
+  "watchWeekStory": {
+    "loadFailed": "We couldn't load the story",
+    "empty": "No story for this week",
+    "retryLater": "You can try again in a moment",
+    "onlyRunners": "The story is only built for members who ran this week",
+    "close": "Close"
+  },
+  "clubUpdatePost": {
+    "menuLabel": "Update actions",
+    "breaking": "Flash",
+    "edited": "edited",
+    "react": "React"
+  },
+  "coachTourSwitch": {
+    "label": "Coach tour and blue dots",
+    "subOn": "Coaches get the tour on first sign-in, and the dots appear",
+    "subOff": "Off for everyone — you can try it from “More → Coach tour”",
+    "aria": "Coach tour"
+  },
+  "patrick": {
+    "title": "Patrick",
+    "subtitle": "Madregot delivery manager",
+    "updated": "Queue updated {when}",
+    "doneNoEvidence": "{count} \"done\" without evidence",
+    "statNow": "In progress",
+    "statDone": "Done today",
+    "statWaiting": "Waiting on you",
+    "waiting": "Waiting on you",
+    "now": "Now",
+    "next": "Up next",
+    "emptyWaiting": "Nothing is waiting on you.",
+    "emptyNow": "Nothing in progress right now.",
+    "emptyNext": "The queue is empty.",
+    "emptyChat": "Write Patrick anything: a request, a bug, a question. He answers here.",
+    "reportPrefix": "Report:",
+    "defaultAt": "Defaults to \"{def}\" at {when}",
+    "queueTitle": "Queue · {count} items",
+    "emptyQueue": "Empty.",
+    "team": "Team",
+    "stale": "Stuck",
+    "emptyTeam": "No agents registered yet.",
+    "emptyReports": "No reports yet.",
+    "placeholder": "Write to Patrick…",
+    "send": "Send",
+    "evidenceOk": "Evidence ✓",
+    "evidenceBad": "Evidence ✗",
+    "signIn": "Please sign in.",
+    "adminOnly": "This screen is admin-only.",
+    "tab_home": "Home",
+    "tab_chat": "Ask",
+    "tab_queue": "Queue",
+    "tab_team": "Team",
+    "tab_reports": "Reports",
+    "tab_map": "Map",
+    "todayVsTarget": "Today vs target",
+    "todayItems": "Items: {actual} of {target}",
+    "todayChecks": "Green checks: {actual} of {target}",
+    "status_green": "On target",
+    "status_amber": "Close",
+    "status_red": "Below target",
+    "status_none": "No target",
+    "trend7": "Last 7 days",
+    "byMilestone": "Milestones",
+    "byLane": "By lane",
+    "done": "Done",
+    "inProgress": "In progress",
+    "left": "Left",
+    "emptyCard": "No data yet.",
+    "signInHint": "Sign in here once to talk to Patrick.",
+    "signInButton": "Sign in",
+    "greetMorning": "Good morning, Ofer",
+    "greetNoon": "Good afternoon, Ofer",
+    "greetEvening": "Good evening, Ofer",
+    "greetNight": "Good night, Ofer",
+    "connecting": "Connecting…",
+    "teamLive": "Team online",
+    "teamOff": "Mac is off",
+    "toMap": "Map",
+    "all": "All",
+    "chatTitle": "Ask Patrick",
+    "chatIntro": "Write a request, bug or question. Patrick hands it to the team and answers here. Upload, deploy and exposure decisions stay yours.",
+    "trySaying": "Start with one of these:",
+    "suggest1": "How are we doing today?",
+    "suggest2": "What's waiting for me?",
+    "suggest3": "What improved in the last retro?",
+    "mapTitle": "Progress map",
+    "teamIntro": "The agents working behind Patrick."
   }
 }
