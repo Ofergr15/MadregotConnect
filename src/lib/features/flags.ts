@@ -740,6 +740,10 @@ export const FEATURES = {
    *  day). Approvers / super user only; per caller; off = 404 on both, and /dashboard/onboarding-funnel as before.
    *  lib/onboarding/in-progress.ts, docs/native-contracts/joiners-in-progress.md. */
   joiners_in_progress: { label: 'מצטרפים: רשימת "בדרך" ותזכורת לכל מי שנספר למעלה', defaultEnabled: false },
+  /** SC-2 (15.12 gaps): quiet hours HOLD a member's own plan_ready and training_before pushes until their window ends
+   *  (the pain-report mechanism: a `quiet_deferred` row, re-sent by cron/notifications under the push's own category)
+   *  instead of dropping them. The inbox row is written at send time as before. Club scope; off = dropped, as before. */
+  notif_quiet_hold: { label: 'שעות שקט: תוכנית ותזכורת אימון נשלחות בסוף החלון במקום להיעלם', defaultEnabled: false },
   /** Owner 13.12 F3: "mark all as read" syncs across devices — per member, per inbox (`you` / `club`) last-seen on
    *  the server (migration 417). GET /api/notifications/read-state + POST /api/notifications/mark-all-read, and
    *  GET /api/notifications/inbox applies the marks (+ `unreadByInbox`). Per athlete; off = 404 on the two routes,
