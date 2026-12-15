@@ -740,6 +740,10 @@ export const FEATURES = {
    *  day). Approvers / super user only; per caller; off = 404 on both, and /dashboard/onboarding-funnel as before.
    *  lib/onboarding/in-progress.ts, docs/native-contracts/joiners-in-progress.md. */
   joiners_in_progress: { label: 'מצטרפים: רשימת "בדרך" ותזכורת לכל מי שנספר למעלה', defaultEnabled: false },
+  /** SC-3 (15.12 gaps): a club / group / academy broadcast through lib/notifications/send.ts (cheer, club story, perk,
+   *  photos import) also writes one inbox row per member its push was addressed to, same kind (so the same category)
+   *  as the push. Who receives it does not change. Club scope; off = push-only, as before. */
+  notif_broadcast_inbox: { label: 'התראות: הודעות מועדון נשמרות גם בתיבת ההתראות', defaultEnabled: false },
   /** Owner 13.12 F3: "mark all as read" syncs across devices — per member, per inbox (`you` / `club`) last-seen on
    *  the server (migration 417). GET /api/notifications/read-state + POST /api/notifications/mark-all-read, and
    *  GET /api/notifications/inbox applies the marks (+ `unreadByInbox`). Per athlete; off = 404 on the two routes,
