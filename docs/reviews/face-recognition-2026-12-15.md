@@ -183,7 +183,19 @@ The provider account and its bill would belong to the club, with Ofer as owner. 
 6. Which AWS account pays, and what monthly budget alarm?
 7. Is the native app in scope for the first version?
 
-## Questions for a lawyer
+## Legal review
+
+A lawyer should look at any face option before it is built. Face data is treated as especially sensitive information under Israel's Privacy Protection Law, and Amendment 13 strengthened the rules and the regulator's enforcement powers. Getting it wrong can mean fines and duties to report. This is context for the decision, not legal advice.
+
+What waits on the review, and what doesn't:
+
+- **Can go ahead now:** the turn-off plan and option B, which use no face data.
+- **Can be built now, launched after one answer:** option C, once the lawyer answers question 7 below.
+- **Waits for the review:** option D, and options E to G if one of them is chosen instead.
+
+Ofer would find a lawyer who knows Israeli privacy law, ideally with experience of biometric data, and share this document and the questions below with them.
+
+### Questions for a lawyer
 
 These are questions only; this document gives no legal advice.
 
