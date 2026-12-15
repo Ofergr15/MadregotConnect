@@ -49,6 +49,15 @@
     "viewProfileOf": "View {name}'s profile",
     "confirmContinue": "Yes, continue"
   },
+  "staffHub": {
+    "back": "Staff tools",
+    "rowLabel": "Staff tools",
+    "rowSub": "The day-to-day work with the runners, in one place",
+    "managersOnly": "This page is for club managers only.",
+    "staffOnly": "This page is for club staff only.",
+    "loadFailed": "Couldn't load. Try again in a moment.",
+    "noPack": "No pack"
+  },
   "nav": {
     "dashboard": "Today",
     "review": "Feedback",
@@ -158,6 +167,23 @@
   "adminLogin": {
     "footnote": "This is a separate admin session. Your regular Google account is unaffected.",
     "loginFailed": "Login failed"
+  },
+  "staffWaiting": {
+    "title": "Waiting for you",
+    "headline": "{count, plural, =0 {Nothing is waiting for you} one {One thing is waiting for you} other {# things are waiting for you}}",
+    "kind_pain": "Pain reports with no reply",
+    "kind_join": "Join requests",
+    "kind_unpaid": "Unpaid orders",
+    "action_pain": "Reply",
+    "action_join": "Approve",
+    "action_unpaid": "Handle",
+    "oldest": "{days, plural, =0 {Since today} one {Oldest waiting 1 day} other {Oldest waiting # days}}",
+    "none": "Nothing now",
+    "tooLong": "Waiting too long: ",
+    "weekHeader": "This week by pack · who ran and who hasn't yet",
+    "ran": "{count} ran",
+    "notYet": "{count} not yet",
+    "noGroups": "No packs yet."
   },
   "home": {
     "redefining": "Redefining",
@@ -377,6 +403,33 @@
     "pollWaiting": "A poll is waiting for you",
     "pollClosesHours": "closes in {n}h",
     "pollClosesDays": "{n, plural, one {closes tomorrow} other {closes in # days}}"
+  },
+  "staffNotRun": {
+    "title": "Who hasn't run yet",
+    "packFilter": "Pack",
+    "all": "Everyone",
+    "allRan": "Everyone has run this week",
+    "summary": "{notRun} of {members} haven't run this week",
+    "packLine": "{notRun} of {members}",
+    "lastRun": "Last run: {day}",
+    "noRun": "No run in the last {days} days",
+    "composeLabel": "Message everyone who hasn't run",
+    "placeholder": "e.g. Easy run in the park tomorrow morning, who's in?",
+    "dryRun": "Preview (doesn't send)",
+    "checking": "Checking…",
+    "dryRunNote": "A check only: nothing is sent. Every check is logged.",
+    "previewLabel": "How it will look on the phone",
+    "resultNone": "Nobody to send to — everyone has run this week",
+    "resultSummary": "{recipients} recipients · {push} by push · {inbox} inbox only · {muted} turned coach messages off",
+    "viaPush": "By push",
+    "viaInbox": "Inbox only (no device)",
+    "viaMuted": "Turned coach messages off",
+    "limitLine": "Checks in the last hour: {used}/{perHour} · Sent: 0",
+    "err_migration": "Migration 325 must run before a send can be checked",
+    "err_limit": "This hour's check limit is reached. Try again in an hour.",
+    "err_staffOnly": "Only club staff can check a send.",
+    "err_invalid": "The message isn't valid",
+    "err_failed": "The check failed. Try again in a moment."
   },
   "athletes": {
     "title": "Athletes",
@@ -1176,7 +1229,64 @@
     "status_pending_payment": "Awaiting Payment",
     "status_paid": "Paid",
     "status_fulfilled": "Fulfilled",
-    "status_cancelled": "Cancelled"
+    "status_cancelled": "Cancelled",
+    "emailPreview": {
+      "open": "Email preview",
+      "title": "Order status email",
+      "dryRun": "Preview only. This email is not sent, and status emails aren't sent yet at all.",
+      "statusLabel": "The email sent when the status is",
+      "loading": "Loading…",
+      "loadFail": "Couldn't build the preview. Try again.",
+      "noAddress": "This member has no email address, so the email would not arrive.",
+      "subject": "Subject",
+      "frameTitle": "The status email as it would be sent",
+      "none": "No email is sent for this status."
+    }
+  },
+  "staffPackMove": {
+    "title": "Move a runner to a pack",
+    "whoLabel": "Who moves",
+    "search": "Search by name",
+    "noMatch": "No runner by that name",
+    "toLabel": "To which pack",
+    "noPackOption": "No pack",
+    "current": "now",
+    "reasonLabel": "Reason (optional, kept in the log)",
+    "check": "What will change? (doesn't move)",
+    "checking": "Checking…",
+    "summaryTitle": "Before you confirm",
+    "fromTo": "From {from} to {to}",
+    "fromDate": "From today ({date}). Earlier runs stay with the previous pack.",
+    "watch_no_plan": "No weekly plan was sent to watches this week — nothing to update.",
+    "watch_flat_plan": "This week's plan is the same for every pack — the watch doesn't change.",
+    "watch_nothing_on_watch": "No workouts were sent to the watch for the rest of the week — nothing to update.",
+    "watch_same_variant": "The watch's paces come from the same pack — the watch doesn't change.",
+    "watch_same_workouts": "Same workouts, different paces — the watch already shows every pack's paces. Nothing is re-sent.",
+    "watch_resend": "Re-sent to the watch: {days} (a different workout in the new pack).",
+    "watch_unknown": "Couldn't check the watch — the move itself isn't affected.",
+    "day_0": "Sunday",
+    "day_1": "Monday",
+    "day_2": "Tuesday",
+    "day_3": "Wednesday",
+    "day_4": "Thursday",
+    "day_5": "Friday",
+    "day_6": "Saturday",
+    "cancelsPending": "The Saturday change they scheduled ({name}) is cancelled.",
+    "notifies": "The runner gets a notification about the move.",
+    "noNotify": "No pack — no notification is sent.",
+    "confirm": "Yes, move",
+    "cancel": "Cancel",
+    "change": "Change runner",
+    "moving": "Moving…",
+    "done": "{name} moved to {to}.",
+    "err_migration": "Migration 326 must run before runners can be moved",
+    "err_already": "Already in this pack",
+    "err_removed": "The runner was removed from the club",
+    "err_notFound": "Runner not found in the club",
+    "err_staffOnly": "Only club staff can move runners.",
+    "err_viewingAs": "Can't move while viewing as someone else",
+    "err_invalid": "The request isn't valid",
+    "err_failed": "The move failed. Try again in a moment."
   },
   "groups": {
     "title": "Training Groups",
@@ -1562,6 +1672,7 @@
     "nudgeCta": "Finish it",
     "nudgeSkip": "Skip",
     "nudgeSkipNote": "Even after you skip, the score stays up top next to your notifications",
+    "nudgeSkipNoteV2": "We'll remind you again tomorrow, until everything is set.",
     "pillLabel": "to do",
     "pillAria": "Finish your profile — {done} of {total}",
     "destDatasource": "Profile · Data source",
@@ -1786,6 +1897,40 @@
   },
   "locale": {
     "switchTo": "עברית"
+  },
+  "staffAthlete": {
+    "sectionTitle": "Staff only",
+    "sectionNote": "The runner doesn't see anything here.",
+    "notesTitle": "Coach notes",
+    "notesEmpty": "No notes yet.",
+    "notesPending": "Notes appear after migration 353.",
+    "notePlaceholder": "A private note about the runner…",
+    "noteLabel": "New note",
+    "add": "Add",
+    "saving": "Saving…",
+    "edit": "Edit",
+    "save": "Save",
+    "cancel": "Cancel",
+    "delete": "Delete",
+    "deleteAsk": "Delete this note?",
+    "deleteYes": "Yes, delete",
+    "edited": "edited",
+    "painTitle": "Pain follow-up",
+    "painEmpty": "No open pain reports routed to you.",
+    "painPending": "Follow-up appears after migration 351.",
+    "severity": "Severity {n}/10",
+    "fu_open": "Open",
+    "fu_contacted": "Contacted",
+    "fu_closed": "Closed",
+    "statusLabel": "Follow-up status",
+    "thread": "History",
+    "hideThread": "Hide",
+    "fuNoteLabel": "Follow-up note",
+    "fuNotePlaceholder": "What was said, what was decided…",
+    "moved": "{from} → {to}",
+    "err_failed": "Something failed. Try again in a moment.",
+    "err_forbidden": "You don't have access to this.",
+    "err_migration": "The migration has to run first."
   },
   "profile": {
     "myWeek": "My week",
@@ -2522,7 +2667,8 @@
     "weekStartDateHint": "Any day you pick snaps to that week's Sunday. The range is set automatically.",
     "choosePdf": "Choose PDF",
     "noFileSelected": "No file selected",
-    "uploadAtLeastOnePdf": "Please upload at least one PDF"
+    "uploadAtLeastOnePdf": "Please upload at least one PDF",
+    "nutritionDay": "Day {day}"
   },
   "install": {
     "title": "First — add it to your home screen",
@@ -2567,6 +2713,81 @@
     "failed": "That didn't work. Check your connection and try again.",
     "skip": "Not now",
     "dontAskAgain": "Don't ask again"
+  },
+  "staffScheduled": {
+    "title": "Scheduled messages and polls",
+    "new": "New",
+    "empty": "No scheduled messages yet.",
+    "dryRunOnly": "For now nothing is really sent — it's only checked and logged.",
+    "kind_message": "Message",
+    "kind_poll": "Poll",
+    "off": "Off",
+    "next": "Next: {when}",
+    "noNext": "No next time",
+    "edit": "Edit",
+    "delete": "Delete",
+    "deleteAsk": "Delete \"{title}\"?",
+    "deleteYes": "Yes, delete",
+    "enabledLabel": "On",
+    "editorNew": "New message",
+    "editorEdit": "Edit message",
+    "kindLabel": "Type",
+    "titleLabel": "Title",
+    "bodyLabel": "Text (optional)",
+    "optionsLabel": "Poll options",
+    "optionN": "Option {n}",
+    "addOption": "+ Another option",
+    "removeOption": "Remove option {n}",
+    "timeLabel": "Send time",
+    "repeatLabel": "Repeats on",
+    "repeat_never": "Never",
+    "repeat_daily": "Every day",
+    "repeat_weekdays": "Weekdays",
+    "repeat_weekend": "Weekend",
+    "onceDateLabel": "Date",
+    "audienceLabel": "Who",
+    "aud_all": "The whole club",
+    "aud_group": "A pack",
+    "aud_athlete": "One runner",
+    "aud_academy": "The academy",
+    "pickGroup": "Pick a pack",
+    "pickAthlete": "Pick a runner",
+    "importanceLabel": "Importance",
+    "imp_normal": "Normal",
+    "imp_high": "High",
+    "pushLabel": "Also send a push notification",
+    "preview": "Test send (doesn't send)",
+    "checking": "Checking…",
+    "save": "Save",
+    "saving": "Saving…",
+    "cancel": "Cancel",
+    "previewTitle": "What would happen",
+    "previewAudience": "{count, plural, =0 {Nobody is in this audience} one {One club member} other {# club members}}",
+    "previewPush": "{count, plural, =0 {No devices to notify} one {One device gets a push} other {# devices get a push}}",
+    "previewNoPush": "No push — inbox only",
+    "previewRuns": "Next times: {list}",
+    "previewNoRuns": "No future time — the date or time has passed",
+    "previewSent": "Sent: 0",
+    "day_0": "Su",
+    "day_1": "Mo",
+    "day_2": "Tu",
+    "day_3": "We",
+    "day_4": "Th",
+    "day_5": "Fr",
+    "day_6": "Sa",
+    "dayLong_0": "Sunday",
+    "dayLong_1": "Monday",
+    "dayLong_2": "Tuesday",
+    "dayLong_3": "Wednesday",
+    "dayLong_4": "Thursday",
+    "dayLong_5": "Friday",
+    "dayLong_6": "Saturday",
+    "err_migration": "Migration 327 must run before anything can be scheduled",
+    "err_past": "That time has already passed",
+    "err_notAllowed": "Only admins and approvers can schedule messages.",
+    "err_viewingAs": "Can't save while viewing as someone else",
+    "err_invalid": "Something is missing in the form",
+    "err_failed": "Something failed. Try again in a moment."
   },
   "notifications": {
     "tabYou": "For you",
@@ -2657,6 +2878,34 @@
     "managementHint": "Sign-up requests, problem reports and system alerts",
     "morningHeader": "Morning reminder"
   },
+  "staffAttendance": {
+    "title": "Attendance by day",
+    "prev": "Previous day",
+    "next": "Next day",
+    "today": "Today",
+    "dateLabel": "{dow} {date}",
+    "summary": "{checkedIn, plural, =0 {Nobody checked in} one {One check-in} other {# checked in}} · {needs, plural, =0 {all confirmed} other {# waiting to confirm}}",
+    "confirmAll": "Confirm all ({n})",
+    "confirm": "Came",
+    "absent": "Didn't come",
+    "undo": "Clear mark",
+    "st_toConfirm": "Checked in {time} · waiting to confirm",
+    "st_present": "Came",
+    "st_absent": "Didn't come",
+    "st_selfAbsent": "Checked in {time} · marked as not there",
+    "selfAt": "Checked in {time}",
+    "empty": "No check-ins or marks for this day.",
+    "pending": "Member check-ins appear after migration 352. Your own marks show as usual.",
+    "err_failed": "The mark wasn't saved. Try again.",
+    "err_forbidden": "Only club staff can mark attendance.",
+    "dow_0": "Sunday",
+    "dow_1": "Monday",
+    "dow_2": "Tuesday",
+    "dow_3": "Wednesday",
+    "dow_4": "Thursday",
+    "dow_5": "Friday",
+    "dow_6": "Saturday"
+  },
   "attendance": {
     "title": "Coming to today's workout?",
     "coming": "I'm coming",
@@ -2743,6 +2992,7 @@
   },
   "feed": {
     "composerPlaceholder": "What's new?",
+    "pinnedUp": "Pinned to top",
     "loadError": "Failed to load the feed",
     "deleteError": "Failed to delete",
     "retry": "Try again",
@@ -3053,7 +3303,8 @@
     "openFailed": "Couldn't open the chat.",
     "noSession": "Your sign-in has expired. Close the app and open it again.",
     "retry": "Try again",
-    "back": "Back"
+    "back": "Back",
+    "meSuffix": "me"
   },
   "groupChat": {
     "title": "Group chat",
@@ -3077,6 +3328,29 @@
       "unavailable": "Muting isn't available yet. Try again soon.",
       "off": "Muting isn't open yet.",
       "failed": "Couldn't change mute."
+    },
+    "photo": "Photo",
+    "openPhoto": "Open photo",
+    "sendPhoto": "Send a photo",
+    "photoFail": {
+      "type": "Only photos can be sent (JPG, PNG, WebP, HEIC).",
+      "size": "That photo is too large (12 MB max).",
+      "failed": "Photo not sent. Try again."
+    },
+    "reactions": {
+      "add": "Add a reaction",
+      "picker": "Choose a reaction",
+      "chip": "{emoji} {n}, add your reaction",
+      "chipMine": "{emoji} {n}, including yours. Tap to remove",
+      "fail": "Reaction not saved. Try again.",
+      "type": {
+        "like": "Like",
+        "love": "Love",
+        "fire": "Fire",
+        "clap": "Clap",
+        "haha": "Laugh",
+        "wow": "Wow"
+      }
     }
   },
   "teammate": {
@@ -4364,7 +4638,8 @@
       "save": "{n, plural, =0 {Pick workouts to save} one {Save one workout to the book} other {Save # workouts to the book}}",
       "written": "{n, plural, one {Saved one workout} other {Saved <m>#</m> workouts}} · Close",
       "failed": "Saving failed. Try again.",
-      "nameTaken": "One of the names is already in the book. Try again."
+      "nameTaken": "One of the names is already in the book. Try again.",
+      "looksLike": "Looks like: {kind} — tap to choose"
     },
     "fromClubNote": "No personal plan for this week yet: this is the senior group's week, at {name}'s pace.",
     "coachPaceBanner": "{name}'s paces come from the baseline you set — until the first test.",
@@ -4431,6 +4706,10 @@
     "openPicker": "View as…"
   },
   "academyTools": {
+    "migrationEntryTitle": "Academy move",
+    "migrationEntryDone": "with a first week",
+    "migrationEntryOnTheWay": "on the way",
+    "migrationEntryStuck": "stuck",
     "waiting": {
       "paceFaster": "{name} is faster than the plan {kinds}",
       "paceSlower": "{name} is slower than the plan {kinds}",
@@ -6366,6 +6645,9 @@
     "surveyClosesHours": "Closes in {n, plural, one {an hour} other {# hours}}",
     "surveyAnswered": "{n, plural, =0 {No answers yet} one {1 answer} other {# answers}}",
     "whoAnswered": "Who answered",
+    "surveyDraftMulti": "You can pick several answers",
+    "surveyDraftSingle": "One answer",
+    "surveyMultiHint": "You can pick several",
     "whereShown": "Where it shows",
     "placeFeed": "Feed post",
     "placeCircle": "Madregot circle",
@@ -6403,7 +6685,9 @@
     "namesShownSub": "Everybody sees who chose what",
     "namesHiddenSub": "Runners see only how many chose; staff see names",
     "publishedJoined": "Published — the push goes out with \"Coming tomorrow?\" at {time}",
-    "choseLikeYou": "Chose like you: {names}"
+    "choseLikeYou": "Chose like you: {names}",
+    "phonePreviewLabel": "Phone preview",
+    "phonePreviewLive": "Updates as you type"
   },
   "photosPage": {
     "title": "Photos",
@@ -6427,6 +6711,19 @@
     "next": "Next photo",
     "prev": "Previous photo",
     "openInDrive": "Open in Drive"
+  },
+  "albums": {
+    "title": "Albums",
+    "off": "Albums aren't open here yet.",
+    "notConfigured": "The gallery isn't connected yet.",
+    "empty": "No albums yet.",
+    "loadFail": "Couldn't load the photos",
+    "notFound": "This album wasn't found.",
+    "more": "More",
+    "open": "Open photo",
+    "byWeek": "By week",
+    "byEvent": "By event",
+    "count": "{n, plural, one {1 photo} other {# photos}}"
   },
   "todayHome": {
     "restTitle": "No workout today",
@@ -7001,7 +7298,11 @@
     "errLiveTrack": "{name}'s LiveTrack",
     "runners": "Runners",
     "noRunners": "No runners are sharing in this race.",
-    "stale": "Not updating · {ago}"
+    "stale": "Not updating · {ago}",
+    "pullNow": "Pull now",
+    "pulling": "Pulling…",
+    "pullDone": "Pulled: {polled} sources, {changed} updates",
+    "pullFailed": "Pull failed ({code})"
   },
   "raceOfficial": {
     "staffTitle": "Official result · Valencia Marathon",
@@ -7030,7 +7331,7 @@
     "contactEmail": "madregot.club@gmail.com",
     "privacy": {
       "title": "Privacy Policy",
-      "updated": "Last updated: December 10, 2026",
+      "updated": "Last updated: December 15, 2026",
       "intro": "The Madregot app and website (madregot.app) serve the members of the Madregot running club: training plans, watch sync, the feed, chat and club activity. This page explains what is collected, why, and who sees it.",
       "switchTo": "עברית",
       "sections": [
@@ -7080,6 +7381,16 @@
           ]
         },
         {
+          "title": "Minors (U21 program)",
+          "items": [
+            "The U21 program is for ages 16 to 21; registrations under 16 are not accepted. Under 18, joining requires a parent's or guardian's consent: the registration form asks for the parent's or guardian's full name and phone and their approval. The coaching staff review and approve every registration before anyone joins, and a minor's registration without a parent's or guardian's approval is not approved.",
+            "What we collect at registration: name, email, phone and birth date; under 18, also a parent's or guardian's name, phone and consent; current framework and goal, training experience and fitness, available days and equipment, sleep and recovery, and health and safety questions. After joining, the same data is collected as for any club member, as described in \"What we collect\" above.",
+            "Health answers and the parent's or guardian's details are seen only by the coaching staff and club admins.",
+            "No public GPS or photos: the runs, GPS routes, photos and posts of program members are not shown publicly or outside the club. Inside the club, other members do not see them either, nor their name, photo, birthday or place on a board — only the young members themselves and the coaches and club staff.",
+            "A parent or guardian can ask us to delete a minor's account or registration form through the email address at the bottom of this page, like any email deletion request; the request is handled within 7 days."
+          ]
+        },
+        {
           "title": "Changes",
           "body": "When this policy changes, this page is updated together with the date at the top."
         }
@@ -7110,5 +7421,93 @@
         }
       ]
     }
+  },
+  "serverErrors": {
+    "title": "Server errors",
+    "back": "‹ Management",
+    "waiting": "Waiting for migration 397 (server_error_groups). Until then errors go to the server log only.",
+    "window": "Last 7 days",
+    "summary": "errors in {groups, plural, one {one kind} other {# kinds}}",
+    "fresh": "{count, plural, one {one new kind this week} other {# new kinds this week}}",
+    "privacy": "Only the error's shape is stored: ids, numbers and quoted text are replaced before saving.",
+    "top": "Most frequent",
+    "new": "New",
+    "lastSeen": "Last seen {when}",
+    "empty": "No errors in the last week."
+  },
+  "academyReportPreview": {
+    "back": "Back",
+    "title": "Preview: weekly report",
+    "dryRun": "Preview only. Nothing is sent from here; the report itself goes out automatically on the send day.",
+    "weekNav": "Choose a week",
+    "prevWeek": "Previous week",
+    "nextWeek": "Next week",
+    "week": "{from} to {to}",
+    "loading": "Loading…",
+    "forbidden": "This preview is for academy staff.",
+    "loadFail": "Couldn't load the report. Try again.",
+    "sendDay": "Send day",
+    "to": "Sent to",
+    "toDefault": "The club address (no recipients set in academy settings)",
+    "trainees": "Trainees in the report",
+    "subject": "Subject",
+    "frameTitle": "The weekly report as it will be sent",
+    "skipNoTrainees": "No academy trainees, so no report is sent this week.",
+    "skipNoPlanned": "No workouts were planned this week, so no report is sent.",
+    "days": [
+      "Sunday",
+      "Monday",
+      "Tuesday",
+      "Wednesday",
+      "Thursday",
+      "Friday",
+      "Saturday"
+    ]
+  },
+  "personalWorkout": {
+    "closed": "This screen isn't open yet.",
+    "title": "Personal workout to the watch",
+    "intro": "Only for the chosen runner. Saved as their own week and sent to their Garmin. No pace alerts — the pace is in the note.",
+    "runner": "Runner",
+    "choose": "Choose…",
+    "date": "Date",
+    "name": "Workout name",
+    "namePlaceholder": "Valencia 2:45",
+    "steps": "Steps",
+    "total": "{km} km + open",
+    "km": "km",
+    "open": "Open (lap)",
+    "remove": "Remove",
+    "notePlaceholder": "3:55-3:59 start · with the pack",
+    "addStep": "+ Step",
+    "saving": "Saving and sending…",
+    "save": "Save and send to watch",
+    "onGarmin": "On Garmin ✓ — sync the watch (Garmin Connect next to it)",
+    "notConfirmed": "Saved, but Garmin did not confirm ({detail})",
+    "error": "Error: {error}",
+    "toolsRow": "Personal workout to the watch",
+    "toolsRowSub": "Race / one runner's workout, straight to Garmin"
+  },
+  "contrastCheck": {
+    "title": "Contrast check",
+    "pass": "Passes AA",
+    "fail": "Fails AA",
+    "allPass": "Contrast is fine",
+    "warned": "Contrast is too low and may be hard to read. You can still apply it.",
+    "fix_accent-bg": "Pick the white line.",
+    "fix_bg-text": "Pick a darker background colour.",
+    "fix_other": "Pick a darker or lighter colour.",
+    "pair_bg-text": "White numbers on the background (after auto-darkening)",
+    "pair_accent-bg": "Line colour on the background",
+    "needs": "Needs at least {min}:1 ({use})",
+    "use_text": "normal text",
+    "use_large": "large text",
+    "use_ui": "UI part",
+    "row": "{label}: {ratio}, {verdict}"
+  },
+  "paceMark": {
+    "on": "on plan",
+    "fast": "faster than plan",
+    "slow": "slower than plan"
   }
 }

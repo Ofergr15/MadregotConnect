@@ -1,5 +1,19 @@
 # Night questions
 
+Open owner questions from the unattended night runs. Each has the safe default the PR shipped.
+
+## Task 88 — group chat message search
+
+- **What does search cover?** Safe default shipped: top-level messages in that one group only. Thread replies and deleted messages are left out. The query must be 2–100 characters, pages are 20 by default (50 at most), and paging uses Stream's cursor. Open: include thread replies (each result would open its thread)?
+- **Stream plan:** search uses Stream's server-side message search. If the plan doesn't include it, the endpoint returns 503 "search unavailable" and nothing else breaks.
+## Task 87 — group chat unread counts + mark-read
+
+- **Should a staff member's unread badge count every group's chat?** Staff can enter every group, but Stream keeps a read point only for channel members. Safe default shipped: the count is Stream's per-member counter, so a group chat staff have never joined shows 0 for them, and there is no badge noise from groups they don't follow. Open: should staff get the full count across all groups?
+- **Mark-read while an admin is "viewing as" a member** does nothing, so it never moves the real member's read point. Open: confirm.
+## Task 92 — RSVP reminder (GET /api/events/[id]/rsvp-reminder)
+
+- **Should the reminder actually send a push, and to whom?** Safe default shipped: data only (dry run). Staff see who hasn't answered and the push copy they would get; nothing is sent, and the endpoint 404s until `event_rsvp_reminder` is turned on. Open: send on a staff tap, or on a schedule (e.g. 2 days before)? Everyone active, or only the event's group?
+- **Is a cancel an answer?** Default: yes — a cancelled registration means "not coming" and is not nagged.
 Moved: one file per PR under [`docs/night-questions/`](night-questions/README.md), so branches stop
 conflicting on this file. Do not append here; add `docs/night-questions/task-<NNN>-<slug>.md`.
 
@@ -18,6 +32,54 @@ Open owner questions from the unattended night runs. Each has the safe default t
 
 - **Is per-instance (in-memory) dedupe enough, or do you want a DB table of processed Strava event ids?** Default shipped: in-memory per warm instance, plus a DB check that a `create` for an already-stored activity is skipped. A duplicate can still cost one extra sync on a cold instance, never a duplicate run (the import upserts on the Strava id). A table would need a migration; not added.
 
+## Task 154 — Poll results per pack
+
+- **Should a runner count in the pack they were in when they answered, rather than the pack they are in now?** Default shipped: the pack they are in now, matching the "who hasn't answered" list on the same screen. `byGroup` holds counts only (asked, answered, per option, response %), so it is identical for anonymous polls. Note: the existing `options[].people` names on this route are returned even for an anonymous poll. That is unchanged here and left for the screen to hide; tell me if the server should drop them.
+## Task 168 — Data retention
+
+- **Turn the purge on, and are the windows right?** Default shipped: the daily job is a **dry run** (counts only) until `RETENTION_PURGE=on` is set in Vercel. Windows: notifications 400 d (sent/cancelled, never ledger or recurring), push deliveries 90 d, client events 90 d, email log 365 d (bounces/complaints kept), race positions 2 d, login codes/handoffs 7 d after expiry. Chat is not purged (no approved policy).
+## Task 189 — attendance: member self check-in
+
+- **Should self check-in be limited to a time window around a practice (e.g. 60 min before to 90 min after), or to days with a session?** Default shipped: any time on the same Israel date, today only, active members only; it is a claim the coach confirms through the existing `PUT /api/attendance/presence` (staff marking already existed, so this PR adds only the member side + a staff day view `GET /api/attendance/checkins`). A self check-in never writes `practice_presence`.
+## Task 190 — private coach notes per athlete
+
+- **Who should see a runner's coach notes?** Default shipped: the same scope as their pain reports (admins + club coaches for club runners; the academy manager + the runner's own academy coaches for trainees); edit/delete by the author or an admin; soft delete. Never the runner (even if staff), never any member response — a test fails if any other file reads `athlete_coach_notes`.
+## Task 187 — pain report staff follow-up
+
+- **Should a follow-up "closed" also resolve the runner's report (stop the 2-day check-in questions)?** Default shipped: no — follow-up status is the staff side only; closing the report stays on `POST /api/pain-reports/{id}/close`. Who may work it: the report's routed recipients (`painRecipientIds`, i.e. the `pain_report` routing rows) plus admins; a coach the routing screen switched off can still read the report but gets 403 on the follow-up.
+## Task 153 — Scheduled messages/polls (composer model + dry-run sender)
+
+- **When should the composer really send, and should `/api/cron/scheduled-composer` be put on a schedule?** Default shipped: the model is a separate table (`scheduled_composer_items`, migration 327, file only), so the real sender (`/api/cron/notifications`, which reads `scheduled_notifications`) never sees these rows. The cron is a dry run only: it records each due occurrence in `scheduled_composer_dry_runs` with its audience and device counts, then moves the item on to its next time. It is NOT in vercel.json. Writes are for approvers, admins and the super user (the same people who publish surveys); reads are for any staff member. "High" importance is stored but changes nothing yet; it is meant to map to a time-sensitive push once sending exists.
+## Task 152 — Move runner between packs (atomic)
+
+- **Should the existing coach move in PUT /api/athletes (the web pack sheet) also go through `move_athlete_group()` once migration 326 is applied?** Default shipped: no. The new `POST /api/admin/pack-move` (for the native screens) is atomic and audited: one function writes group_id, the pack history and the audit row in a single transaction, and returns 409 until 326 is pasted. PUT /api/athletes keeps its current best-effort path. Any staff member can move a runner, the same as today. The move takes effect from today, and a member's pending Saturday change is cancelled and named in the summary.
+## Task 151 — "Who hasn't run" + bulk message
+
+- **Should the bulk message to "who hasn't run" really send (one `coach_message` per person, the same as POST /api/coach/message), and is 20 dry runs an hour per staff member the right limit?** Default shipped: dry run only — `dryRun: false` is refused with 400; every dry run is an audit row in `staff_bulk_message_log` (migration 325, file only), and those rows are the rate limit (20/hour per staff member). "Hasn't run" = no run in the current activity week (Monday–Sunday, the watch's week); strength sessions don't count as a run.
+## Task 164 — Sized image variants
+
+- **Backfill variants for avatars and feed photos uploaded before this?** Default shipped: no backfill. Only new uploads get `sized/…@128/512.webp` (avatars) and `@640/1080.webp` (feed photos); an old URL has no `sz=` marker and is drawn as before. A one-off script could re-render the existing ~club-size set; not written, it would write to prod storage.
+- **Supabase's own image transformations (`/render/image/…?width=`) instead?** Default: not used — it needs the Pro plan's transformation add-on and bills per origin image; the upload-time copies cost one sharp pass and a few KB of storage each.
+
+## Task 183 — photo gallery albums
+
+- **Which week should the gallery group by?** Default shipped: the *plan* week (Sunday–Saturday), because a photo folder is a club session and sessions are planned Sun–Sat. Not the activity week. Event albums take every folder dated inside the event's `[date, end_date]`. `GET /api/photos/albums?by=week|event` (keyset `cursor`) and `GET /api/photos/albums/photos?key=` (offset paging) use the existing signing (mirrored copy, else a signed Drive link), member-only. Open: Monday weeks instead, and should videos be in albums too (photos only for now)?
+## Task 226 — Academy weekly report anchors + dry-run preview
+
+- **The km column counts the Monday activity week inside the reported plan week (watch's numbers). If the report day is ever set to Sunday, that activity week is still running when the mail goes — send on Monday only, or keep the configurable day?** Default shipped: day stays configurable (default Monday, when both weeks are complete); the mail's note names the exact Mon–Sun dates the km cover.
+- **Should an academy coach be able to preview (dry run) only their own trainees' rows?** Default shipped: yes — coach sees own rows and no recipient addresses; the manager sees the whole mail exactly as it would go.
+## Task 185 — staff moderation API
+
+- **Should the reporter be told when their report is acted on?** Default shipped: nobody is notified — not the reporters, not the author. `POST /api/moderation/reports {reportId, action: dismiss|resolve|hide, note?}` decides on the report's *target*, so every open report on that post/comment/message closes at once, and one `moderation_actions` row (migration 348) records who, what, the outcome and how many reports it closed. "Hide" uses the content's own soft delete (feed `deleted_at`, Stream soft delete for chat). Drive photos answer 422. Open: notify reporters? And should hide on a photo untag/hide it from the gallery?
+- Separate routes (`/api/moderation/reports`, `/api/moderation/actions`); the existing `/api/moderation/report` (and #155's dedupe change to it) is untouched.
+## Task 220 — group chat mute / leave (migration 385, on 370's `group_chat_mutes`)
+
+- **May a runner leave their own group's chat (not just mute it)?** Default shipped: yes, like WhatsApp — leaving only removes them from the chat (list, Stream channel, pushes), never from the group, and they can rejoin any time with no approval. Staff can't see who left. If you want "mute only" for a member's own group, it is one check in `/api/group-chat/leave`.
+- **Mute lengths:** shipped 8 hours / 1 week / always (WhatsApp's set). Say if you want different ones.
+
+## Task 219 — group chat push payloads (builds on #220's mute)
+
+- Decided by the owner (29.11): aligned to main's b27 chat @mention push — kind `group_chat_mention`, main's routing (a mute wins over a mention) and main's copy. The planner keeps its own value: one planner for the real send and the staff dry run, mutes (timed + b27 on/off) and blocks respected, the dry run names nobody.
 ## Task 191 — Garmin credential health for staff
 
 - **Should the reconnect prompt be pushed to the member automatically, or only shown to staff to send?** Default shipped: built, never sent. `GET /api/admin/garmin-health` returns it per refused athlete in their language; nothing sends it. #230 already gives the member's own screen `garminReconnect`.
@@ -67,6 +129,10 @@ Open owner questions from the unattended night runs. Each has the safe default t
 ## Task 146 — race-day dry run
 
 - **A phone that restarts mid-race loses the distance run while it was off (≈ 700 m for 3 min).** Should the server fill the gap (e.g. estimate from the last pace × offline time, or snap to the next official split), or keep showing only what was measured? Default shipped: nothing changes in the server — the dry run just measures and documents it (docs/race-day-dryrun.md). The board's official splits are unaffected.
+## Task 182 — group chat photo messages
+
+- **How long should a chat photo link live, and should we keep the camera original?** Default shipped: links are signed for 5 minutes per read (the client re-asks with `GET /api/group-chat/photos?messageIds=`), and only three re-encoded WebP sizes (320 / 1080 / 2048 long edge, EXIF and GPS dropped) are stored in the private `group-chat-media` bucket (migration 347) — the original is never kept. Open: longer TTL for flaky connections, or a full-resolution download for staff?
+- Built standalone from main (does not import #255's variant helpers or #246's `/api/files` route, both still open); when those merge, the sharp step can move onto `lib/images/variants-server.ts`.
 
 ## Task 157 — Kudos counts consistent between feed, run detail and notifications
 
