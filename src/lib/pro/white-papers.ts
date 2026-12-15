@@ -26,6 +26,8 @@ export const WHITE_PAPER_CATEGORY = 'white_paper' as const;
 export const CONTENT_FILES_BUCKET = 'content-files';
 export const WHITE_PAPER_AUDIENCES = ['club', 'academy'] as const;
 export type WhitePaperAudience = (typeof WHITE_PAPER_AUDIENCES)[number];
+/** The audience of an upload that names none (owner 15.12: academy, not club). */
+export const DEFAULT_WHITE_PAPER_AUDIENCE: WhitePaperAudience = 'academy';
 
 export const MAX_FILE_BYTES = 15 * 1024 * 1024;
 export const TITLE_MAX = 200;
@@ -77,7 +79,8 @@ export function parseMeta(fields: { title?: unknown; body?: unknown; audience?: 
   if (!title || Array.from(title).length > TITLE_MAX) return { ok: false, error: `title is required (≤ ${TITLE_MAX} chars)` };
   const body = str(fields.body) || null;
   if (body && Array.from(body).length > BODY_MAX) return { ok: false, error: `body must be ≤ ${BODY_MAX} chars` };
-  const audience = str(fields.audience) || 'club';
+  // Owner 15.12: no audience → the academy (the narrower one). Club needs an explicit `audience=club`.
+  const audience = str(fields.audience) || DEFAULT_WHITE_PAPER_AUDIENCE;
   if (!(WHITE_PAPER_AUDIENCES as readonly string[]).includes(audience)) {
     return { ok: false, error: `audience must be one of ${WHITE_PAPER_AUDIENCES.join(', ')}` };
   }

@@ -133,8 +133,8 @@ describe('upload rules (pure)', () => {
     expect(classifyUpload('application/pdf', MAX_FILE_BYTES + 1, PDF).ok).toBe(false);
     expect(classifyUpload('application/pdf', MAX_FILE_BYTES, PDF).ok).toBe(true);
   });
-  it('title 1–200 (characters, not bytes), body ≤ 5000, audience club | academy (default club)', () => {
-    expect(parseMeta({ title: '  סיכום  ' })).toEqual({ ok: true, meta: { title: 'סיכום', body: null, audience: 'club' } });
+  it('title 1–200 (characters, not bytes), body ≤ 5000, audience club | academy (default academy, owner 15.12)', () => {
+    expect(parseMeta({ title: '  סיכום  ' })).toEqual({ ok: true, meta: { title: 'סיכום', body: null, audience: 'academy' } });
     expect(parseMeta({ title: '' }).ok).toBe(false);
     expect(parseMeta({ title: 'א'.repeat(200) }).ok).toBe(true);
     expect(parseMeta({ title: 'א'.repeat(201) }).ok).toBe(false);
@@ -237,9 +237,9 @@ describe('POST /api/pro/white-papers', () => {
     expect(res.status).toBe(201);
     expect(uploads[0]).toMatchObject({ type: 'application/pdf', bytes: PDF.length });
     expect(uploads[0].path).toMatch(/^white-papers\/[0-9a-f-]{36}\.pdf$/);
-    expect(inserts[0]).toMatchObject({ kind: 'content', category: 'white_paper', audience: 'club', title: 'סיכום הרצאה', file_mime: 'application/pdf', created_by: 'dan' });
+    expect(inserts[0]).toMatchObject({ kind: 'content', category: 'white_paper', audience: 'academy', title: 'סיכום הרצאה', file_mime: 'application/pdf', created_by: 'dan' });
     const j = await res.json();
-    expect(j.item).toMatchObject({ kind: 'pdf', audience: 'club', url: `https://signed/${uploads[0].path}` });
+    expect(j.item).toMatchObject({ kind: 'pdf', audience: 'academy', url: `https://signed/${uploads[0].path}` });
   });
   it('a PDF needs pro_white_papers_pdf: off → 400 pdf_off, nothing uploaded; an image still goes', async () => {
     const { list } = await routes();
@@ -274,6 +274,15 @@ describe('POST /api/pro/white-papers', () => {
     caller = manager;
     expect((await list.POST(form({ title: 'x', audience: 'club' }, { bytes: PDF, type: 'application/pdf' }))).status).toBe(403);
     expect((await list.POST(form({ title: 'x', audience: 'academy' }, { bytes: PDF, type: 'application/pdf' }))).status).toBe(201);
+    // no audience = the academy default, so the manager's plain upload goes through
+    expect((await list.POST(form({ title: 'x' }, { bytes: PDF, type: 'application/pdf' }))).status).toBe(201);
+    expect(inserts.at(-1)).toMatchObject({ audience: 'academy' });
+  });
+  it('staff reach the club only by naming it: audience=club is stored as club', async () => {
+    const { list } = await routes();
+    caller = staff;
+    expect((await list.POST(form({ title: 'x', audience: 'club' }, { bytes: PDF, type: 'application/pdf' }))).status).toBe(201);
+    expect(inserts.at(-1)).toMatchObject({ audience: 'club' });
   });
   it('before migration 421: 503 unavailable and the uploaded file is removed again', async () => {
     const { list } = await routes();

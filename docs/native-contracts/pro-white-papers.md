@@ -44,7 +44,7 @@ Any verified member. Newest first, `limit` 1–100 (else `400 bad_request`).
 
 ## POST `/api/pro/white-papers` (staff, or the academy manager for the academy)
 
-`multipart/form-data`: `file`, `title`, `body?`, `audience?` (`club` default | `academy`) → **201** `{ item }`.
+`multipart/form-data`: `file`, `title`, `body?`, `audience?` (`academy` default | `club`; changed 15.12 from `club` — send `audience=club` explicitly to reach the whole club) → **201** `{ item }`.
 
 - **Staff** (admin / coach / academy coach / super user): any audience. **Academy manager** who isn't staff: `academy` only (`403 forbidden` for `club`). Anyone else `403 staff_required`. Viewing-as → `403 view_as`.
 - `file`: a PDF (`application/pdf`, must start with `%PDF-`; needs `pro_white_papers_pdf`, else `400 pdf_off`) or an image (jpeg / png / webp / heic / heif), ≤ 15 MB. An image is re-encoded to WebP, longest side ≤ 2000 px, orientation applied, **all metadata (EXIF, GPS) stripped**. Anything else → `400 bad_request` (the `error` names the problem).

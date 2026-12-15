@@ -13,7 +13,7 @@ import {
 export const dynamic = 'force-dynamic';
 
 // GET  /api/pro/white-papers[?limit=50] → { available: true, section, items } | { available: false, section, items: [] }
-// POST /api/pro/white-papers (multipart: file, title, body?, audience? club|academy) → 201 { item }
+// POST /api/pro/white-papers (multipart: file, title, body?, audience? academy (default)|club) → 201 { item }
 //
 // Owner item 21: summaries (PDF) and posters (image) in the "מקצועי" tab. Contract
 // docs/native-contracts/pro-white-papers.md. Flag `pro_white_papers` (per caller, default off → 404).
