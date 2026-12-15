@@ -21,17 +21,22 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+const ilDay = (ms = Date.now()) => new Date(ms).toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' });
+const dayOf = (v) => (v ? ilDay(Date.parse(v)) : '');
+
 
 const BASE = (process.env.PATRICK_URL || 'https://www.madregot.app').replace(/\/$/, '');
 const ROOT = process.env.PATRICK_ROOT || path.resolve(path.dirname(new URL(import.meta.url).pathname), '../design');
-const SECRET = fs.readFileSync(path.join(process.env.PATRICK_HOME || path.join(os.homedir(), '.patrick'), 'worker-secret'), 'utf8').trim();
+const SECRET_FILE = path.join(process.env.PATRICK_HOME || path.join(os.homedir(), '.patrick'), 'worker-secret');
+let SECRET = null; // read lazily: `print` runs with no key
+const secret = () => (SECRET ??= fs.readFileSync(SECRET_FILE, 'utf8').trim());
 
 const readJson = (p, d) => { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return d; } };
 
 async function api(p, body, method = body ? 'POST' : 'GET') {
   const r = await fetch(BASE + p, {
     method,
-    headers: { authorization: `Bearer ${SECRET}`, 'content-type': 'application/json' },
+    headers: { authorization: `Bearer ${secret()}`, 'content-type': 'application/json' },
     body: body ? JSON.stringify(body) : undefined,
   });
   const j = await r.json().catch(() => ({}));
@@ -58,11 +63,11 @@ function queue() {
   const ev = (id) => runs.filter((r) => r.id === id).sort((a, b) => b.file.localeCompare(a.file))[0] || null;
   // Only ids, titles and delivery fields — no member data leaves the Mac.
   const slim = (i) => ({ id: i.id, title: String(i.title || '').slice(0, 200), priority: i.priority, stage: i.stage, needs_owner: i.needs_owner, note: String(i.note || '').slice(0, 200), evidence: ev(i.id) && { green: ev(i.id).green } });
-  const today = new Date().toISOString().slice(0, 10);
+  const today = ilDay();
   const cfg = layoutConfig();
   const now = sorted.filter((i) => IN_PROGRESS.has(i.stage)).map(slim);
   const waiting = sorted.filter((i) => i.needs_owner && i.needs_owner !== 'none' && i.stage !== 'done').map(slim);
-  const doneToday = items.filter((i) => i.stage === 'done' && String(i.done_at || '').startsWith(today)).length;
+  const doneToday = items.filter((i) => i.stage === 'done' && dayOf(i.done_at) === today).length;
   return {
     layout: cfg.layout,
     texts: cfg.texts,
@@ -126,10 +131,9 @@ const bucket = (xs) => ({
   inProgress: xs.filter((i) => IN_PROGRESS.has(i.stage)).length,
   left: xs.filter((i) => i.stage !== 'done' && !IN_PROGRESS.has(i.stage)).length,
 });
-const dayOf = (v) => (v ? String(v).slice(0, 10) : '');
 
 function progress(items, runs, cfg) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = ilDay();
   const runDay = (r) => (r.file.match(/(\d{4}-\d{2}-\d{2})/) || [])[1] || '';
   const lanes = cfg.lanes.map((l) => ({ key: l, title: l, ...bucket(items.filter((i) => String(i.lane || '').toLowerCase() === l)) }));
   // An item belongs to a milestone when it names it, else to the first milestone on/after its eta.
@@ -142,7 +146,7 @@ function progress(items, runs, cfg) {
   const actual = doneOn(today), checks = checksOn(today);
   const ratio = (t.dailyItems + t.dailyChecks) > 0 ? (actual + checks) / (t.dailyItems + t.dailyChecks) : null;
   const trend = Array.from({ length: 7 }, (_, k) => {
-    const d = new Date(Date.now() - (6 - k) * 86400e3).toISOString().slice(0, 10);
+    const d = ilDay(Date.now() - (6 - k) * 86400e3);
     return { date: d, done: doneOn(d), checks: checksOn(d) };
   });
   return {
@@ -199,10 +203,11 @@ else if (cmd === 'ask') {
   if (path.resolve(a[0]) !== path.join(ROOT, 'patrick/reports', name)) fs.copyFileSync(a[0], path.join(ROOT, 'patrick/reports', name));
   out(await api('/api/patrick/worker/say', { kind: 'report', body: name, priority: flag('--priority')[0] || null, go: a.includes('--go') }));
   await api('/api/patrick/worker/snapshot', { kind: 'report', payload: reports() });
-} else if (cmd === 'once') await once();
+} else if (cmd === 'print') out({ queue: queue(), team: team(), report: reports() }); // local only, no network
+else if (cmd === 'once') await once();
 else if (cmd === 'run') {
   for (;;) {
     try { await once(); } catch (e) { console.error(new Date().toISOString(), String(e.message || e)); }
     await new Promise((r) => setTimeout(r, 60_000));
   }
-} else { console.error('usage: run|once|say|ask|report'); process.exit(2); }
+} else { console.error('usage: run|once|print|say|ask|report'); process.exit(2); }
