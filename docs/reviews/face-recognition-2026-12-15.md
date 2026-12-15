@@ -1,188 +1,208 @@
-# Review: face recognition in run photos (AWS Rekognition)
+# Face recognition in run photos: options and a safe design
 
-Date: 2026-12-15. Review only: no code was changed, nothing was run against production, Supabase or AWS, and no member data was read.
-Read at `main` 0cdb61a59. The face code is identical on `production` (e88909939, 2026-12-13).
+Date: 2026-12-15. Design proposal only: no code, configuration or data was changed, and no member data was read.
+Prices were read on the providers' own pages on 2026-12-15 (see Sources).
 
-> **This is the public version.** It names each finding with its severity and the smallest fix, but leaves out how a gap could be used, which settings switch the pipeline on and the names of cloud resources. The full report, with reproduction steps and the read-only checks, was shared privately with Ofer.
+> This file replaces the earlier public review in this PR. The review's full findings were shared privately with Ofer. This version states what any future version must do, not what the current code does.
 
 ## Summary for Ofer
 
-1. **What it is:** faces in processed club photos are detected, cropped, stored and indexed at AWS Rekognition. A member's selfie, or a coach's label, then ties a face to a member and tags matching photos, past and future.
-2. **Is it on?** The UI has been hidden since 2026-09-02, but the API routes are still live and no feature flag gates them. Whether it can run in production depends on deployment settings this review can't see `[?]`.
-3. **Is it safe today?** No, if it ever ran: there is no consent step, no exclusion for minors or bystanders, account deletion leaves biometric data behind, and enrolment can be misused (details shared privately).
-4. **It isn't disclosed:** the privacy policy and the App Store labels don't mention faces, biometrics or AWS.
-5. **Recommendation: turn off and purge.** Confirm the production state, remove the AWS credentials, close the face routes in code, then delete the stored faces and crops. Rebuild later only as an opt-in feature if the club wants it; manual photo tags (`photos_social`) already cover "photos of me" without biometrics.
+1. **The current face recognition should be switched off and its stored data deleted first,** whatever is decided about the future. The review's turn-off plan stays step one (below).
+2. **"Find my photos" can come back, but only as a different design:** a member opts in, their selfie is verified as their own, and photos are searched for opted-in members only. Every other face is checked once and discarded, never stored or named.
+3. **There are cheaper options with no biometrics at all:** albums from the sessions a member ran, and manual tagging made faster with face boxes drawn on the member's own device.
+4. **Recommendation:** switch off and purge now, ship the two no-biometric options next, and build the opt-in face search only if members still ask for it and a lawyer has looked at it.
+5. **Cost is not the deciding factor.** The opt-in face search costs roughly $3 to $10 a month at club scale on AWS, plus about $15 to $60 for each scan of the photo archive. The real cost is build time (3 to 4 weeks) and the legal review.
 
-## How it works
+## What comes first: the turn-off plan
 
-| Step | Where | What happens |
-|---|---|---|
-| Import | `src/app/api/photos/import/route.ts` | Staff only. Lists a Google Drive folder and writes one `run_photos` row per file. |
-| Process | `src/app/api/photos/process/route.ts` | Staff only, one photo per call, nothing automatic (no cron, no queue). Stores a thumbnail, detects every face, stores a crop of each, indexes **every** face at Rekognition, then auto-tags a match to an enrolled member and clusters the rest. |
-| Enroll selfie | `src/app/api/photos/enroll-selfie/route.ts` | Any verified member. Stores the selfie, indexes it as that member, then backfills matching photos. |
-| Backfill | `src/lib/photos/backfill.ts` | Tags every untagged matching face to the enrolled member. |
-| Label | `src/app/api/photos/label/route.ts` | Staff only. Tags a whole cluster to a member or to a free-text name; can promote a crop to a member's reference face. |
-| Clusters | `src/app/api/photos/clusters/route.ts` | Staff only. Merge or re-cluster. |
-| Read | `src/app/api/photos/route.ts` | Photos by date for members, own photos for a member, clusters for staff. |
+These steps from the review still come before any option below, in this order:
 
-The Rekognition client is `src/lib/rekognition/client.ts`.
+1. Ofer checks privately whether face processing ever ran, and how much was stored.
+2. Ofer removes the cloud credentials the current version uses and deactivates the key.
+3. A small PR switches the current face feature off in code (`fix/face-off-switch`).
+4. Ofer deletes what the current version stored, at the provider and in storage.
+5. Small PRs remove the old face code and drop its tables (`chore/remove-face-code`, then a migration).
 
-## Answers to the eight questions
+Nothing from the current version is reused: no face data, no keys, no cloud resources. Any option below starts empty.
 
-### 1. Is it live?
-- **No flag gates it.** `src/lib/features/flags.ts` has no face flag. Comments say face tagging "stays off" (`flags.ts:229-231`, `214_photo_tags_likes.sql:7`), but no code enforces it. CONFIRMED.
-- **The UI is hidden, the API isn't.** Commit 58fb151af (2026-09-02) parked the face UI (`dashboard/photos/page.disabled.tsx`) and kept the `/api/photos/*` routes live on purpose. CONFIRMED.
-- **Triggering:** manual only (staff for processing and labelling, any member for enrolment). No cron touches the face tables. CONFIRMED.
-- **Native app:** the iOS path list (`src/__tests__/fixtures/native-api-paths.ts`) includes the staff face routes; `docs/app-store/privacy-labels.md` says the face screens are DEBUG-only. Not verifiable from here `[?]`.
-- **So:** whether it runs in production today depends on deployment settings. SUSPECTED until Ofer checks.
+## Requirements for any future version
 
-### 2. Consent
-- Faces are indexed before, and without, any consent, for everyone in a processed photo. Nothing records consent. CONFIRMED.
-- The enrolment hint doesn't mention biometrics, AWS, retention or withdrawal (`messages/en.json:3206`). CONFIRMED.
-- People who never enrolled, including non-members, are indexed and clustered, and staff can name or tag them without asking. CONFIRMED.
+These come from the review. Every option is measured against them.
 
-### 3. Minors
-- No youth handling anywhere in the face pipeline (no `is_youth` or `lib/youth` check in the routes or the backfill). CONFIRMED.
-- On the read side, a youth's face loses its name for adult viewers but the face image itself is still returned. CONFIRMED. Whether that is acceptable is a product call (open question 4).
-- Bystander children (at races, runners' kids) have no age signal and are indexed like anyone else.
-
-### 4. Who can label whom
-| Route | Who |
+| # | Requirement |
 |---|---|
-| process, import, label, clusters | staff (admin, coach, academy_coach) via `src/lib/auth/verify.ts` |
-| enroll-selfie | any approved member |
-| selfie-url, `GET /api/photos?athleteId=` | self; staff for anyone |
-| `GET /api/photos?date=` | any member, including face images and names of tagged members |
+| R1 | Nobody's face is processed for recognition without their opt-in, and the opt-in is recorded (who, when, which notice). |
+| R2 | Faces of people who haven't opted in (other members, guests, bystanders, children) are never stored, cropped, clustered or named. |
+| R3 | A reference face is used only after it is verified as the member's own. |
+| R4 | Youth members can't opt in and are never matched. If the youth list can't be read, every face step refuses. |
+| R5 | Withdrawing, deleting the account or an admin purge removes the member's face data everywhere it is held, including at the provider, and the delete reports failure rather than success if any part fails. |
+| R6 | No face images are stored; photos are shown only through short-lived signed links. |
+| R7 | All processing and storage stay in the EU, set in code. |
+| R8 | A match is shown only to the matched member, who confirms it before anyone else sees a tag. |
+| R9 | Off by default, behind a code switch and a feature flag; rate limits per member and a monthly spend cap. |
+| R10 | The privacy policy and App Store labels say what is processed, by whom and where, before launch. |
 
-- Staff can tag a cluster to any athlete id with no check that it exists, is active or is a youth. CONFIRMED.
-- These routes use their own gate (`verify.ts`), separate from `self-or-staff.ts`. Low; finding 11.
+## Options compared
 
-### 5. Deletion and retention
-- Account self-delete and admin purge delete the face **rows** only. Nothing deletes the faces at AWS, the selfie or the stored crops. CONFIRMED.
-- Once the rows are gone, the pointer to the AWS faces is gone too. CONFIRMED.
-- There is no photo-delete path and no retention limit anywhere. CONFIRMED.
+| Option | What a member gets | Privacy risk | Build effort | Running cost a month | Needs from Ofer |
+|---|---|---|---|---|---|
+| **A. Keep it off, manual tags only** | Tags themselves or approves others' tags (exists today behind `photos_social`) | None new | None beyond the turn-off plan | $0 | Turn on `photos_social` if wanted |
+| **B. Albums from sessions I ran** | Albums from the days they ran with the club, from the run's date and the album's session date | Very low: no faces, uses data members already see | 2 to 3 days | $0 | Agree the matching rule |
+| **C. Face boxes on my device, no recognition** | Taps the box around their own face to tag themselves; detection runs on their phone or browser | Low: no identity, nothing leaves the device (lawyer to confirm detection alone isn't biometric processing) | 3 to 5 days (web and native) | $0 | Agree to the UI |
+| **D. Opt-in face search on AWS Rekognition (EU)** | "Is this you?" suggestions on new and past photos | Medium: biometric data of opted-in members at a processor; other faces checked once and discarded | 15 to 20 days | about $3 to $10, plus $15 to $60 per archive scan | Decide to build, legal review, AWS account, data-use opt-out, budget |
+| **E. Opt-in face search, self-hosted open source** | Same as D | Medium: no outside processor, but we run and secure the server and own the model's accuracy | 20 to 25 days, plus about 1 day a month to run | about €6 to €9 server, excl. VAT | As D, plus a server owner |
+| **F. Opt-in face search, Azure Face** | Same as D | As D | Not costed | Not costed | Microsoft approval, which a club is unlikely to get |
+| **G. Matching on the member's own phone** | Same as D, iPhone only | Lowest of the face options: the selfie and matches never leave the phone | 15+ days, native only | $0 | Native build time; the web gets nothing |
 
-### 6. Data location
-- Rekognition's region is set by deployment config with a US default `[?]`. The rest of the stack moved to the EU, and stored face images were copied in that move (`supabase/ops/eu-move/RUNBOOK.md`).
-- Source photos come from the club's Google Drive.
-- **What a lawyer would need to see** (no legal advice here): the purpose and whether a less intrusive way serves it; consent text and where it is recorded, including non-members and bystanders; handling of minors and guardian consent; retention and deletion, including at AWS; who has access; processors and their regions (AWS Rekognition, Supabase EU, Google Drive) and AWS's data-use terms; how many people's faces were ever processed and since when; the privacy notice; and whether the database triggers obligations under the Privacy Protection Law and Amendment 13.
+Notes on the options:
 
-### 7. Security
-- No face route trusts a caller-supplied identity; all use the verified JWT. CONFIRMED.
-- Findings 4, 5 and 9 below; details shared privately.
+- **B** builds on work already in the repo: the Drive photos v2 work ties each photo folder to its day's session. A member who ran on that date gets the album in "My photos". It doesn't say who is in which photo, only which albums are worth opening.
+- **C** keeps people in control: a box is only a hint, the member decides, and no face fingerprint exists anywhere. It speeds up the manual tags of option A.
+- **E**: the `face_recognition` library is MIT licensed and its README claims 99.38% on the LFW benchmark, but also says it "is trained on adults and does not work very well on children" and that accuracy may vary between ethnic groups. The InsightFace pretrained models are "available for non-commercial research purposes only", so they're not an option for the club.
+- **F**: Microsoft says Face identification and verification are Limited Access, "available only to customers managed by Microsoft", subject to its discretion and approved use cases. Its pricing page showed no figures on the day read.
+- **G** is the most private face option, but the phone has to download every candidate photo, and a suitable on-device model and its licence still have to be found. It's listed for completeness; it isn't costed in detail.
 
-### 8. Bottom line
-**Turn off and purge.**
+## Recommendation
 
-## Findings
+1. **Now:** the turn-off plan.
+2. **Next:** options B and C. They cover most of "find my photos" with no biometric data and no running cost.
+3. **Later, only if members still ask and a lawyer has reviewed it:** option D as a pilot with staff first. D is cheaper and simpler to run safely than E, and F isn't available to a club.
 
-| # | Sev | Status | Finding |
-|---|---|---|---|
-| 1 | High | CONFIRMED | "Off" is not enforced in code |
-| 2 | High | CONFIRMED | No consent: every face indexed, including non-members, bystanders and minors |
-| 3 | High | CONFIRMED | Account deletion leaves biometric data behind; no retention limit |
-| 4 | High | CONFIRMED (traced, not run) | Enrolment can be misused to reach another person's photos |
-| 5 | High | SUSPECTED | Stored face images may be more exposed than intended |
-| 6 | Medium | CONFIRMED | No youth handling in the pipeline |
-| 7 | Medium | CONFIRMED (default) | Rekognition defaults to a US region |
-| 8 | Medium | CONFIRMED | Not disclosed in the privacy policy or App Store labels |
-| 9 | Low | CONFIRMED | Enrolment has no size, type or rate limits |
-| 10 | Low | CONFIRMED | Loose clustering can name the wrong person to the club |
-| 11 | Low | CONFIRMED | Separate auth gate and no behaviour tests for the face routes |
-| 12 | Low | SUSPECTED | Replacing a selfie may leave the old one behind |
+## Option D in detail: opt-in face search
 
-**Smallest fixes**, in short:
-1. A hard off switch in code that closes every face route (the plan below).
-2. No indexing without opt-in. Not a small patch; a different design.
-3. On account delete: delete the faces at AWS and the stored images, and fail the delete if any step fails.
-4. Make enrolment staff-approved, or verify the selfie against the member. Closed by fix 1.
-5. Make the storage private (an unapplied migration, 223, already proposes part of this), or empty it.
-6. Never index or serve a youth's face.
-7. Pin an EU region in code if ever rebuilt.
-8. Keep `privacy-labels.md` F6 open until the purge; update the policy first if kept.
-9. Size and type checks and a per-member cap.
-10. Label face by face, confirmed by the person.
-11. Move to the shared gates and add route tests.
-12. A storage-mock test.
+### Opt in
+- A member opens Settings and sees a plain notice in Hebrew and English: what is collected (one selfie, turned into a face fingerprint at the provider), why, where (EU), how long (until they withdraw or leave), who sees results (only them until they confirm) and how to withdraw.
+- They confirm. The server stores a consent record: member, notice version, time, web or app. No selfie is accepted without a current record. A new notice version asks again.
 
-## Recommendation: turn off and purge
+### Selfie, verified as the member's own
+- Upload checks on the file's real type and size, one clear face, and a small daily number of tries.
+- The selfie waits in private storage until verified. Ofer picks the check: **staff approval** (a named staff member compares it with the member's profile photo), optionally helped by an **automatic comparison** with the profile photo. The comparison alone isn't enough, because members can change their own profile photo.
+- Only after approval is the face added to a collection that holds opted-in members only. The provider gets an opaque key, never a name, email or member id; the mapping stays in our database.
+- The selfie file is then deleted. The collection keeps a face fingerprint, not an image.
 
-Nobody has had a way in through the UI since 2026-09-02, the club already has manual tags, and making this lawful and safe needs a different design. Purging costs nothing members use today.
+### Matching a photo
+1. A staff-triggered job, with daily caps, processes each club photo once.
+2. The provider finds the face boxes. AWS describes this call as one that keeps nothing about the image.
+3. Faces that are too small or unclear are skipped, with a cap on faces per photo.
+4. Each face is cropped in memory and searched against the opted-in collection only. The probe face is never added to the collection.
+5. **No match:** the face is dropped. No row, no image, no log line describing it.
+6. **Match:** a pending tag for that member only, marked as found by face search, with the score kept for audit.
+7. The job records only that the photo was scanned, so it isn't scanned twice.
 
-## Implementation plan
+AWS's documentation doesn't state outright whether the probe face of a collection search is kept. That is a question for AWS and the lawyer before launch.
 
-Four manual operations by Ofer (**O**), four small PRs (**P**), one concern each, branch `ori/<topic>`, `npm run check` green before review. Nothing is deleted until the code can no longer write new faces.
+### The member confirms
+- A pending face tag is visible only to the member it matched, the way a manual tag waiting for approval already works in `photo_tags`.
+- "Is this you?" Yes makes it an ordinary approved tag. No deletes it and remembers the refusal, so the photo isn't suggested again.
+- Nobody else, staff included, sees a face tag before the member approves it. Nothing is named to the club automatically.
+- The match threshold starts high and is lowered only with pilot data.
 
-| # | Who | What | Reversible? |
-|---|---|---|---|
-| O1 | Ofer | Read-only checks of production state (shared privately). | n/a |
-| O2 | Ofer | Remove the AWS credentials from Vercel and deactivate the key. | Yes |
-| P1 | PR | Hard off switch in code. | Yes |
-| O3 | Ofer | Purge the faces at AWS, the stored images and the face rows, after P1 is live. | **No** |
-| P2 | PR | Remove the face code. | Yes |
-| P3 | PR + Ofer | Migration that drops the face tables, pasted after P2 is live. | **No** |
-| O4 | Ofer | Native: confirm the face screens stay off, drop the calls in the next build. | Yes |
-| P4 | PR | Records: CLAUDE.md exposure line, `privacy-labels.md` F6, `migrations-audit.md`. | Yes |
+### Past photos
+When members are verified, a capped job scans the archive back to a window Ofer picks (for example 6 months). One scan searches against every opted-in member at once, so new members are batched into one weekly scan.
 
-### P1 — `ori/face-off-switch` (exposure: narrowing)
-1. New `src/lib/rekognition/enabled.ts`: a constant `FACE_RECOGNITION_ENABLED = false` and `faceRecognitionClosed()`, which answers 404. A constant, not a feature flag, so turning it back on needs a code review.
-2. Call it first in the `process`, `enroll-selfie`, `label` (POST and DELETE), `clusters`, `selfie-url` and `import` handlers.
-3. In `client.ts`, every call except `deleteFace` throws while off, so no future caller reaches AWS. Removing data is never blocked.
-4. `GET /api/photos`: the date view returns `detected_faces: []` (same shape for the iOS app, no face data); the own-photos and cluster views answer 404.
-5. A dated "Recorded exposure change (narrowing)" line in CLAUDE.md.
+### Data handling
+- **Minors:** R4 at every step on the server, not only in the screen. Children who aren't members are covered by R2: they can't be in the collection.
+- **Withdraw and delete:** one erase step used by the withdraw button, account self-delete and admin purge. It deletes the face at the provider first, using the id stored in our database, then any waiting selfie, pending face tags and refusals, then marks consent withdrawn. Whether tags the member already approved stay is Ofer's choice; the safe default removes them. A weekly check compares the provider's collection with our records and deletes anything without an active, opted-in member.
+- **Storage:** no face images. Photos stay in the club's Drive and are shown through the existing signed, expiring links (`src/lib/photos/signed-urls.ts`). Face tables are server-only, with RLS on and no policies, like `photo_tags`.
+- **Region and provider:** an EU region set in code, matching the database in Frankfurt. Before building, confirm the face calls are offered there. AWS says Rekognition "may store and use image and video inputs" unless the account opts out with an AWS Organizations policy; that opt-out must be on before the first call. A new, narrowly scoped key, used for nothing else.
+- **Switches and limits:** a code switch that keeps every provider call off until a reviewed code change, plus a new feature flag (default off) for who sees the opt-in; per-member upload limits, a daily scan cap, a faces-per-photo cap and a monthly spend alarm.
+- **Disclosure:** privacy policy in both languages names the provider and explains opt-in, discard and withdrawal; App Store labels add face data; a dated exposure entry in CLAUDE.md. Whether a notice is needed where photos are taken is for the lawyer.
 
-### P2 — `ori/remove-face-code` (after O3)
-Delete `src/lib/rekognition/`, `src/lib/photos/backfill.ts`, `crop.ts`, the six face routes and the parked page; drop the face tables from `self-delete.ts` and `purge-athlete.ts`; remove the page's message keys from **both** `en.json` and `he.json`; remove the AWS block from `.env.local.example`; remove the Rekognition package (a dependency change, so Ofer's yes first); regenerate the route docs.
+### Phased rollout
 
-### P3 — `ori/drop-face-tables`
-An idempotent migration: `DROP TABLE IF EXISTS` for `athlete_faces`, `detected_faces` and `run_photos`, and the 044 storage policy. Keep the `photos` tab permissions (the gallery uses them).
+Each phase is one PR, `npm run check` green, behind the flag. Sizes are rough working days.
 
-### If Ofer picks "gate" instead
-P1 becomes a default-off flag, and fixes 2 to 8 land before it is ever turned on.
+| Phase | Branch | What | Size | Tests |
+|---|---|---|---|---|
+| 0 | `fix/face-off-switch`, `chore/remove-face-code` | The turn-off plan (above) | 3 to 4 | From the review's plan |
+| 1 | `feat/face-optin-foundation` | Code switch, flag, consent records, face tables (server-only), EU region constant, provider wrapper with no call possible while off | 2 to 3 | Every wrapper call refuses while off; region can't be changed by configuration; tables unreadable with the public key |
+| 2 | `feat/face-optin-enrol` | Notice and consent, selfie upload checks, staff approval queue, add to collection, delete the selfie; youth refused | 4 to 5 | No selfie without consent; youth refused, and refused when the youth read fails; wrong type, size or too many tries refused; selfie gone after approval; nothing added before approval |
+| 3 | `feat/face-optin-matching` | Detect, search opted-in only, pending tags, "Is this you?", refusals, caps, archive scan | 5 to 6 | A face with no match leaves no row and no stored image; a match is visible only to that member; staff can't see an unconfirmed tag; caps stop the job |
+| 4 | `feat/face-optin-erase` | Erase step in withdraw, self-delete and admin purge; weekly reconciliation | 2 to 3 | Withdraw deletes at the provider, storage and rows; a provider failure makes the delete fail; reconciliation removes an orphan |
+| 5 | `docs/face-optin-disclosure` | Privacy policy (en and he), App Store labels, exposure entry; staff-only pilot | 1 to 2, plus legal review | Message key parity; policy text present |
 
-## Tests
+Native screens for phases 2 and 3 are extra and depend on the native app's plan.
 
-Synthetic ids and a 1×1 JPEG only; Rekognition is mocked. Every step: `nvm use && npm ci`, `npx vitest run <file>` before the fix (to see it fail) and after, then `npm run check`.
+## FinOps
 
-### P1: `src/__tests__/faceRecognitionOff.test.ts`
-| Test | Asserts | Fails before P1? |
+### Assumptions
+- Club scale: about 25 to 60 active members, half of them opting in.
+- Photos: 500 a month (low) to 2,000 a month (high), with about 4 faces per photo on average.
+- Archive window for past photos: 6 months, so 3,000 (low) to 12,000 (high) photos per full scan.
+- Prices in USD unless marked; VAT and currency conversion not included.
+
+### Provider prices (read 2026-12-15)
+- **AWS Rekognition Image:** $0.0010 per image for both API groups for the first 1 million images a month; face vectors stored at $0.00001 each a month; a 12-month free tier of 1,000 images a month per group and 1,000 stored face vectors. The page's price table didn't load; these figures come from AWS's own worked examples on that page, which don't name a region. Confirm the EU price in the AWS pricing calculator.
+- **Hetzner Cloud (for option E):** cost-optimized servers from €5.99 a month (2 vCPU, 4 GB) and €8.99 (4 vCPU, 8 GB), excl. VAT, with 20 TB of traffic included in EU locations. The page showed these as unavailable on the day read.
+- **Azure Face (option F):** the pricing page showed no figures, only placeholders.
+
+### Running cost of option D
+Each photo costs one detection call plus one search per face, so about 5 calls.
+
+| Item | Low | High |
 |---|---|---|
-| each of the 7 handlers, called as staff | 404; AWS never called; no DB write, upload or Drive download | Yes |
-| `detectFaces`, `indexFace`, `searchByFaceId` | throw; AWS not called | Yes |
-| `deleteFace` | still reaches AWS | No (guard) |
-| `GET /api/photos?date=` | `detected_faces: []`, no face fields in the body | Yes |
-| `GET /api/photos?athleteId=` and the cluster view | 404 | Yes |
-| `GET /api/photos?importedDates=1` | unchanged | No (guard) |
+| New photos a month | 500 photos × 5 = 2,500 calls ≈ $2.50 | 2,000 × 5 = 10,000 calls ≈ $10 |
+| Enrolment (one-off, about 4 calls per member including tries) | 15 members ≈ $0.06 | 30 members ≈ $0.12 |
+| Stored face vectors | 15 × $0.00001 ≈ $0.0002 | 30 × $0.00001 ≈ $0.0003 |
+| One archive scan (6 months) | 3,000 × 5 = 15,000 calls ≈ $15 | 12,000 × 5 = 60,000 calls ≈ $60 |
 
-Re-run `youthClosedWorld`, `reviewerCallerScope`, `photoVerifyViewAs` and `pendingNativeRoutes`, and fix them only if they assert face data.
+The free tier, if the club's AWS account still has it, would cover most of the low case for a year. Batching new members into one weekly archive scan keeps scans to a few a month at most.
 
-### P2: `src/__tests__/noFaceRecognition.test.ts`
-No Rekognition package, no import of it under `src/`, no face storage names in `src/`, and the six route files gone. All fail before P2. Update `accountDeleteRoute.test.ts` for the shorter lists.
+### Storage and egress
+- **Option D stores no images.** Each photo is read from Drive by the server and sent to the provider as bytes. Storage cost is a few database rows per member and per tag.
+- The server time and data transfer per photo count against the app's hosting plan. They weren't priced here; measure them in the staff pilot.
+- **Option E** adds a server, its backups and its traffic; the 20 TB of included EU traffic far exceeds club use.
+- **Options A, B, C and G** add no storage or transfer beyond what the gallery already uses.
 
-### P3
-`npm run check`, and paste the migration twice into a **development** Supabase project to show it's idempotent.
+### One-off build cost
+| Option | Working days |
+|---|---|
+| A | 0 beyond the turn-off plan |
+| B | 2 to 3 |
+| C | 3 to 5 |
+| D | 15 to 20 |
+| E | 20 to 25, plus about 1 a month to run |
+| G | 15 or more, native only |
 
-## How the credentials work
+### Caps and alerts (option D)
+- Hard caps in code: selfie tries per member per day, photos scanned per day, faces searched per photo, archive scans per week.
+- A monthly budget alarm at a fixed amount Ofer picks (for example $20), and the job stops when its own monthly call count passes a set limit.
+- A monthly line for staff: photos scanned, calls made, matches confirmed and refused.
+- The code switch is the emergency stop: turning it off stops all provider calls at once.
 
-- **AWS:** a stored access key, read only on the server in `src/lib/rekognition/client.ts`. No `NEXT_PUBLIC_` prefix, so it never reaches the browser, and AWS errors aren't returned to callers. Vercel recommends short-lived OIDC credentials over stored keys ([Vercel guide](https://vercel.com/kb/guide/how-can-i-use-aws-sdk-environment-variables-on-vercel)).
-- **Supabase:** server routes use the service-role key, which bypasses RLS and is server-only; the anon key is public by design.
-- **Google Drive:** a server-only service account; the gallery still uses it.
-- **AI providers** (not part of the face pipeline): server-only keys; the run-chat coach uses OpenAI when its key is set, otherwise Anthropic (`src/lib/run-chat/ai-complete.ts:25-29`). The browser never holds a provider key.
+### Who pays
+The provider account and its bill would belong to the club, with Ofer as owner. Whether the club's existing AWS account is used, and whether it still has a free tier, is an open question.
 
 ## Open questions for Ofer
 
-1. Was face processing ever run against real club photos? (yes / no / don't know)
-2. Is the pipeline configured in Vercel production today? (yes / no)
-3. Turn off and purge, or gate and fix? (purge / gate)
-4. If kept: should an adult member ever see a youth's unnamed face image? (yes / no)
-5. Does the shipped iOS build call the face routes outside DEBUG? (yes / no / don't know)
+1. Do you want face search at all, or are options B and C enough?
+2. Will the club get a lawyer's review before any face option is built?
+3. For option D: staff approval of selfies, the automatic profile comparison, or both? Which staff approve?
+4. When a member withdraws, should tags they already approved stay?
+5. How far back should past photos be scanned?
+6. Which AWS account pays, and what monthly budget alarm?
+7. Is the native app in scope for the first version?
 
-## What I did not check
+## Questions for a lawyer
 
-- Any production state (Vercel, Supabase, AWS, logs, Sentry).
-- The native iOS code (private repo).
-- Runtime behaviour: nothing was executed.
-- AWS pricing and data-use terms.
-- Google Drive sharing of the source photos.
-- Unmerged photo branches were diffed against `main` on every face file: none touches the face code. Their other changes were not reviewed.
-- Legal analysis: none given.
+These are questions only; this document gives no legal advice.
+
+1. Is opt-in consent as described enough for processing biometric data under the Privacy Protection Law after Amendment 13, and what must the notice and the consent record contain?
+2. Does checking and discarding the faces of people who haven't opted in still count as processing their biometric data? Does it require notice to them, for example where club photos are taken?
+3. Does a collection of opted-in members' face data create registration, notification, security-officer or data-security-regulation obligations, and at what level?
+4. What are the rules for minors: is excluding everyone under 18 (and the youth program) enough, and what if a minor appears as a bystander?
+5. What contract terms are needed with AWS (or another provider), and is processing in an EU region acceptable for transfers from Israel?
+6. What retention period is acceptable, and what must happen on withdrawal or account deletion?
+7. Is detecting face boxes on the member's own device (option C) biometric processing at all?
+8. Does anything need to be done about face data processed before an opt-in existed, beyond deleting it?
+
+## Sources (read 2026-12-15)
+
+- [Amazon Rekognition pricing](https://aws.amazon.com/rekognition/pricing/)
+- [Amazon Rekognition FAQs](https://aws.amazon.com/rekognition/faqs/)
+- [Amazon Rekognition: storage and non-storage operations](https://docs.aws.amazon.com/rekognition/latest/dg/how-it-works-storage-non-storage.html)
+- [Azure Face pricing](https://azure.microsoft.com/en-us/pricing/details/cognitive-services/face-api/)
+- [Microsoft: Limited Access to Face](https://learn.microsoft.com/legal/cognitive-services/computer-vision/limited-access-identity)
+- [Hetzner Cloud cost-optimized plans](https://www.hetzner.com/cloud/cost-optimized)
+- [face_recognition README](https://github.com/ageitgey/face_recognition)
+- [InsightFace model zoo licence note](https://github.com/deepinsight/insightface/blob/e68b8b076fb11e9f75c87244d234385f0f318181/model_zoo/README.md)
