@@ -739,10 +739,9 @@ export const FEATURES = {
   /** T-17 (owner 14.12, N-6): the WCAG 2.1 contrast check on the staff colour pickers — today the pack-share card's
    *  background and line colours (quality session › "להחיל על N הדבוקות", components/share/PackShareFlow). Ratio
    *  against the text the colour carries and the colour it sits on, AA pass / fail (4.5:1 text, 3:1 large text + UI);
-   *  a fail holds the save. Web only, client-only switch. Off = no check, the pickers as before. */
+   *  a fail is warned about, saving is never held (owner 15.12; the `_warn_only` flag is removed). Web only,
+   *  client-only switch. Off = no check, the pickers as before. */
   staff_color_contrast: { label: 'צוות: בדיקת ניגודיות (WCAG) בבחירת צבע', defaultEnabled: false },
-  /** T-17: with `staff_color_contrast` on, a failing colour is only warned about — saving is not held. Off = block. */
-  staff_color_contrast_warn_only: { label: 'צוות: בדיקת ניגודיות — אזהרה בלבד, בלי חסימה', defaultEnabled: false },
   /** T-16 (owner 14.12, N-6): a live iPhone-frame preview beside the staff editors — לפרסם › הודעה / ברכה / סקר and
    *  הודעות מתוזמנות (message + poll) — drawn with the feed's own card. Web only, client-only switch: the server never
    *  reads it. Off = the editors exactly as before (the publish page keeps its "איך זה ייראה" strip). */

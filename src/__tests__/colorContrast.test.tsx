@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 /**
  * T-17 (owner 14.12, N-6) — the WCAG 2.1 contrast check on the staff colour pickers. Pins: the
- * ratio maths against known pairs; the AA bars (4.5 text, 3 large / UI); a failing colour holds
- * saving in 'block' mode, not in 'warn', and nothing is checked with the flag off; the pack card's
- * pairs; the check's words (pass / fail said in text, not colour alone).
+ * ratio maths against known pairs; the AA bars (4.5 text, 3 large / UI); a failing colour is warned
+ * about and never holds saving (owner 15.12 — no 'block' mode, no warn-only flag), nothing is checked
+ * with the flag off; the pack card's pairs; the check's words (pass / fail said in text, not colour
+ * alone) and the warning reaching screen readers.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -12,10 +13,10 @@ import { NextIntlClientProvider } from 'next-intl';
 import he from '../../messages/he.json';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  AA_MIN, contrastBlocks, contrastMode, contrastRatio, formatRatio, gradePairs, parseHex, passesAA, relativeLuminance,
+  AA_MIN, contrastMode, contrastRatio, formatRatio, gradePairs, parseHex, passesAA, relativeLuminance,
 } from '@/lib/color/contrast';
 import { cardContrastPairs, CLUB_CARD_BLUE } from '@/lib/share/card-contrast';
-import { ContrastCheck } from '@/components/staff/ContrastCheck';
+import { CONTRAST_STATUS_ID, ContrastCheck } from '@/components/staff/ContrastCheck';
 import { FEATURES } from '@/lib/features/flags';
 
 afterEach(cleanup);
@@ -52,30 +53,31 @@ describe('WCAG 2.1 ratio maths', () => {
   });
 });
 
-describe('blocking', () => {
-  const fail = gradePairs([{ key: 'a', label: 'x', fg: '#777777', bg: '#ffffff', use: 'text' }]);
-  const pass = gradePairs([{ key: 'a', label: 'x', fg: '#767676', bg: '#ffffff', use: 'text' }]);
-  it('a failing pair holds saving in block mode only', () => {
-    expect(contrastBlocks(fail, 'block')).toBe(true);
-    expect(contrastBlocks(fail, 'warn')).toBe(false);
-    expect(contrastBlocks(fail, null)).toBe(false);
-    expect(contrastBlocks(pass, 'block')).toBe(false);
-  });
-  it('the flags: off = no check, on = block, on + warn-only = warn; both default off', () => {
-    expect(contrastMode(false, true)).toBeNull();
-    expect(contrastMode(true, false)).toBe('block');
-    expect(contrastMode(true, true)).toBe('warn');
+describe('warn, never block (owner 15.12)', () => {
+  it('the flag: off = no check, on = warn; default off; the warn-only flag is gone', () => {
+    expect(contrastMode(false)).toBeNull();
+    expect(contrastMode(true)).toBe('warn');
     expect(FEATURES.staff_color_contrast.defaultEnabled).toBe(false);
-    expect(FEATURES.staff_color_contrast_warn_only.defaultEnabled).toBe(false);
+    expect('staff_color_contrast_warn_only' in FEATURES).toBe(false);
   });
-  it('the pack card editor holds "להחיל" while the check blocks', () => {
+  it('fail does not block: "להחיל" is never disabled or skipped by the check', () => {
     const src = readFileSync(join(process.cwd(), 'src/components/share/WorkoutShareEditor.tsx'), 'utf8');
-    expect(src).toContain('disabled={rendering || !previewUrl || contrastHeld}');
-    expect(src).toContain('if (!contrastHeld) applyAll.onApply(');
+    expect(src).toContain('disabled={rendering || !previewUrl}');
+    expect(src).toContain("onClick={() => applyAll.onApply(look, bg === 'photo' ? photo : null)}");
+    expect(src).not.toMatch(/contrastHeld|contrastBlocks|cursor-not-allowed/);
+    // the button still points at the check's live status line, so the warning is read with it
     expect(src).toContain('aria-describedby={contrast ? CONTRAST_STATUS_ID : undefined}');
+    expect(src).toContain('<ContrastCheck results={contrastResults} tone="dark" />');
     const flow = readFileSync(join(process.cwd(), 'src/components/share/PackShareFlow.tsx'), 'utf8');
-    expect(flow).toContain("contrastMode(useFeature('staff_color_contrast'), useFeature('staff_color_contrast_warn_only'))");
+    expect(flow).toContain("contrastMode(useFeature('staff_color_contrast'))");
+    expect(flow).not.toContain('staff_color_contrast_warn_only');
     expect(flow).toContain('contrast={contrast}');
+  });
+  it('no "blocked" wording left in either locale', () => {
+    const en = JSON.parse(readFileSync(join(process.cwd(), 'messages/en.json'), 'utf8'));
+    expect(he.contrastCheck).not.toHaveProperty('blocked');
+    expect(en.contrastCheck).not.toHaveProperty('blocked');
+    expect(Object.keys(en.contrastCheck).sort()).toEqual(Object.keys(he.contrastCheck).sort());
   });
 });
 
@@ -114,28 +116,44 @@ describe('<ContrastCheck>', () => {
   ]);
   it('all passing: one line, the status region still mounted and empty', () => {
     const ok = gradePairs([{ key: 'bg-text', label: 'x', fg: '#ffffff', bg: '#1525FF', use: 'large' }]);
-    const { getByTestId } = render(<ContrastCheck results={ok} mode="block" />);
+    const { getByTestId } = render(<ContrastCheck results={ok} />);
     expect(getByTestId('contrast-check').textContent).toContain('הניגודיות תקינה');
     expect(getByTestId('contrast-check').querySelector('[role=status]')?.textContent).toBe('');
   });
   it('each pair with its ratio and pass / fail in words', () => {
-    const { getByTestId } = render(<ContrastCheck results={results} mode="block" />);
+    const { getByTestId } = render(<ContrastCheck results={results} />);
     const text = getByTestId('contrast-check').textContent ?? '';
     expect(text).toContain('עובר AA');
     expect(text).toContain('לא עובר AA');
     expect(text).toContain('2.37:1');
-    expect(text).toContain('אי אפשר להחיל');
+    expect(text).not.toContain('אי אפשר להחיל');
     expect(text).toContain('כדאי לבחור קו לבן');
     expect(text).toContain('נדרש 3:1 לפחות');
     expect(getByTestId('contrast-check').querySelector('[role=status]')?.id).toBe('contrast-check-status');
     expect(getByTestId('contrast-check').getAttribute('dir')).toBe('rtl');
   });
-  it('warn-only says saving is still possible', () => {
-    const { getByTestId } = render(<ContrastCheck results={results} mode="warn" />);
+  it('a fail is a visible warning that says saving is still possible', () => {
+    const { getByTestId } = render(<ContrastCheck results={results} />);
     expect(getByTestId('contrast-check').textContent).toContain('אפשר להחיל בכל זאת');
+    expect(getByTestId('contrast-check').querySelector('[data-pass=false]')).not.toBeNull();
+  });
+  it('the warning is announced: role=status live region, and an enabled button described by it', () => {
+    const { getByTestId, getByRole } = render(
+      <div>
+        <ContrastCheck results={results} />
+        <button type="button" aria-describedby={CONTRAST_STATUS_ID}>להחיל</button>
+      </div>,
+    );
+    const status = getByTestId('contrast-check').querySelector('[role=status]')!;
+    expect(status.id).toBe(CONTRAST_STATUS_ID);
+    expect(status.textContent).toContain('הניגודיות נמוכה מדי');
+    expect(status.textContent).toContain('כדאי לבחור קו לבן');
+    const button = getByRole('button', { name: 'להחיל' }) as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+    expect(document.getElementById(button.getAttribute('aria-describedby')!)).toBe(status);
   });
   it('nothing graded: nothing shown', () => {
-    const { container } = render(<ContrastCheck results={[]} mode="block" />);
+    const { container } = render(<ContrastCheck results={[]} />);
     expect(container.innerHTML).toBe('');
   });
 });
