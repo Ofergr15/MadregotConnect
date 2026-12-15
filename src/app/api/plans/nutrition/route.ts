@@ -84,6 +84,52 @@ export async function POST(request: Request) {
   }
 }
 
+// PUT - Edit a nutrition plan in place { id, week_label, content } -> { plan }
+// The native staff editor's save (NutritionPlans.swift). Before this handler it got 405 and fell back
+// to create-then-delete. Same staff gate as POST/DELETE; only the coach's nutrition rows can change.
+export async function PUT(request: Request) {
+  try {
+    const denied = await requireStaff(request);
+    if (denied) return denied;
+
+    const body = await request.json().catch(() => null);
+    const id = typeof body?.id === 'string' ? body.id : '';
+    const { week_label, content } = body ?? {};
+    if (!id) {
+      return NextResponse.json({ error: 'Plan ID is required' }, { status: 400 });
+    }
+    if (!week_label || !content) {
+      return NextResponse.json(
+        { error: 'Week label and content are required' },
+        { status: 400 }
+      );
+    }
+
+    const supabase = createServerClient();
+    const { data: plan, error } = await supabase
+      .from('plans')
+      .update({ week_label, content })
+      .eq('id', id)
+      .eq('coach_id', COACH_ID)
+      .eq('type', 'nutrition')
+      .select()
+      .maybeSingle();
+
+    if (error) throw error;
+    if (!plan) {
+      return NextResponse.json({ error: 'Plan not found' }, { status: 404 });
+    }
+
+    return NextResponse.json({ plan });
+  } catch (error) {
+    console.error('Failed to update nutrition plan:', error);
+    return NextResponse.json(
+      { error: 'Failed to update nutrition plan' },
+      { status: 500 }
+    );
+  }
+}
+
 // DELETE - Delete a nutrition plan
 export async function DELETE(request: Request) {
   try {
