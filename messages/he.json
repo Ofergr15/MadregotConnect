@@ -2990,6 +2990,7 @@
   },
   "feed": {
     "composerPlaceholder": "מה חדש אצלך?",
+    "pinnedUp": "נעוץ למעלה",
     "loadError": "שגיאה בטעינת הפיד",
     "deleteError": "שגיאה במחיקה",
     "retry": "נסו שוב",
