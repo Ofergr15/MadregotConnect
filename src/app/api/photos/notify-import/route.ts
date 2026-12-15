@@ -9,6 +9,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyRequest, isStaff } from '@/lib/auth/verify';
 import { sendNotification } from '@/lib/notifications/send';
+import { photosImportCopy } from '@/lib/notifications/catalog';
 import { internalErrorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
@@ -24,8 +25,7 @@ export async function POST(req: NextRequest) {
 
     // Through the one sender (lib/notifications/send.ts): club broadcast, push-only, category from the kind.
     const { sent } = await sendNotification('photos_import', { audience: 'all' }, {
-      title: '📸 תמונות חדשות עלו!',
-      body: `תמונות מהריצה בתאריך ${date} זמינות לצפייה`,
+      copy: (locale) => photosImportCopy(locale, { date }),
       url: '/dashboard/photos', // the photos page is live (was /feed while it was off)
       tag: `photos-import-${date}`,
     });

@@ -325,6 +325,20 @@ export function feedInteractionCopy(
   };
 }
 
+/**
+ * SC-1: a new comment on a thread the recipient already commented on (not their own post — the author gets
+ * feedInteractionCopy). Gender-neutral Hebrew; the body previews the new comment like a comment push does.
+ */
+export function threadReplyCopy(
+  locale: NotificationLocale,
+  p: { name: string | null | undefined; commentBody?: string },
+): PushCopy {
+  const who = (p.name || '').trim() || SOMEONE[locale];
+  const clipped = mentionPreview(p.commentBody || '', 80);
+  if (locale === 'he') return { title: `תגובה חדשה מ־${who} בשרשור 💬`, body: clipped || 'היכנסו לפיד כדי לראות' };
+  return { title: `${who} also commented on a post you commented on 💬`, body: clipped || 'Open the feed to take a look' };
+}
+
 export function mentionCopy(
   locale: NotificationLocale,
   p: { name: string | null | undefined; kind: 'post' | 'comment' | 'chat'; group?: string },
