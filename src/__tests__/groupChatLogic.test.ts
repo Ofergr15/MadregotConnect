@@ -20,13 +20,17 @@ describe('group chat rules', () => {
   it('enters only as a member (or super user); an unknown group lets nobody in', () => {
     expect(mayEnter(runner, ['a'])).toBe(true);
     expect(mayEnter(runner, ['b'])).toBe(false);
-    expect(mayEnter({ ...runner, isSuperUser: true }, ['b'])).toBe(true);
+    // Owner 15.12: no bypass — staff and super users enter only groups whose roster holds them.
+    expect(mayEnter({ ...runner, isSuperUser: true }, ['b'])).toBe(false);
+    expect(mayEnter(coach, ['a'])).toBe(false);
+    expect(mayEnter(coach, ['c'])).toBe(true);
     expect(mayEnter({ ...runner, isSuperUser: true }, null)).toBe(false);
   });
-  it('a runner lists their own group and led packs; staff list all', () => {
-    expect(visibleGroupIds(runner, ['g1', 'g2', 'p'], 'g2', ['p'])).toEqual(['g2', 'p']);
-    expect(visibleGroupIds(runner, ['g1'], null, [])).toEqual([]);
-    expect(visibleGroupIds(coach, ['g1', 'g2'], null, [])).toEqual(['g1', 'g2']);
+  it('every caller, staff included, lists only groups whose roster holds them', () => {
+    const rosters = new Map<string, string[] | null>([['g1', ['x']], ['g2', ['a', 'c']], ['p', ['a']], ['n', null]]);
+    expect(visibleGroupIds(runner, ['g1', 'g2', 'p', 'n'], rosters)).toEqual(['g2', 'p']);
+    expect(visibleGroupIds(coach, ['g1', 'g2', 'p', 'n'], rosters)).toEqual(['g2']);
+    expect(visibleGroupIds({ ...coach, isSuperUser: true }, ['g1', 'p'], rosters)).toEqual([]);
   });
   it('validates text and client ids', () => {
     expect(cleanText('  hi ')).toBe('hi');
