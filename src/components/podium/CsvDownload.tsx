@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, type ReactNode } from 'react';
+import { useTranslations } from 'next-intl';
 import { apiHeaders } from '@/lib/api';
 
 /**
@@ -12,6 +13,7 @@ import { apiHeaders } from '@/lib/api';
  * the bearer, then hand the blob to the browser under the server's filename.
  */
 export function CsvDownload({ url, className, children }: { url: string; className?: string; children: ReactNode }) {
+  const t = useTranslations('csvDownload');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   async function go() {
@@ -20,7 +22,7 @@ export function CsvDownload({ url, className, children }: { url: string; classNa
       const r = await fetch(url, { headers: await apiHeaders() });
       if (!r.ok) {
         const j = await r.json().catch(() => ({})) as { message?: string };
-        throw new Error(j.message || `שגיאה ${r.status}`);
+        throw new Error(j.message || t('httpError', { status: r.status }));
       }
       const name = /filename="([^"]+)"/.exec(r.headers.get('Content-Disposition') ?? '')?.[1] ?? 'podium.csv';
       const href = URL.createObjectURL(await r.blob());
@@ -29,7 +31,7 @@ export function CsvDownload({ url, className, children }: { url: string; classNa
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(href), 10_000);
     } catch (e) {
-      setErr(e instanceof Error ? e.message : 'ההורדה נכשלה');
+      setErr(e instanceof Error ? e.message : t('failed'));
     } finally {
       setBusy(false);
     }

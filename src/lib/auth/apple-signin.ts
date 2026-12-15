@@ -76,11 +76,16 @@ export async function matchAppleIdentity(db: Db, claims: AppleClaims): Promise<A
   return { kind: 'member', member: toMember(row), via: 'email' };
 }
 
-export type AppleLinkResult = { ok: true } | { ok: false; error: 'apple-taken' | 'already-linked' | 'not-ready' | 'no-athlete' };
+export type AppleLinkError = 'apple-taken' | 'already-linked-self' | 'not-ready' | 'no-athlete';
+export type AppleLinkResult = { ok: true } | { ok: false; error: AppleLinkError };
 
 /**
  * A signed-in member ties their Apple ID to their own row (for a Hide-My-Email account, the only way
- * to link). Refuses a sub that is on another row, and a row already tied to a different sub.
+ * to link). Two distinct refusals (both 409 at the route):
+ *   - `apple-taken`          this Apple ID is already on ANOTHER athlete row;
+ *   - `already-linked-self`  the caller's row already holds a DIFFERENT Apple ID (never re-pointed here).
+ * Re-linking the same Apple ID to the same row is a success (idempotent), including when a racing
+ * request wrote it first. Neither refusal says whose row holds the sub, nor what the other sub is.
  */
 export async function linkAppleToAthlete(db: Db, athleteId: string, sub: string): Promise<AppleLinkResult> {
   const taken = await db.from('athletes').select('id').eq('apple_sub', sub).limit(1);
@@ -95,8 +100,14 @@ export async function linkAppleToAthlete(db: Db, athleteId: string, sub: string)
     return Promise.reject(updated.error);
   }
   if (!updated.data || updated.data.length === 0) {
-    const self = await db.from('athletes').select('id').eq('id', athleteId).limit(1);
-    return { ok: false, error: (self.data || []).length ? 'already-linked' : 'no-athlete' };
+    // Nothing written: the row is gone, or it already holds an Apple ID. Same one (a racing
+    // re-link) → success; a different one → already-linked-self.
+    const self = await db.from('athletes').select('id, apple_sub').eq('id', athleteId).limit(1);
+    if (self.error) return Promise.reject(self.error);
+    const row = (self.data || [])[0] as { id: string; apple_sub?: string | null } | undefined;
+    if (!row) return { ok: false, error: 'no-athlete' };
+    if (row.apple_sub === sub) return { ok: true };
+    return { ok: false, error: 'already-linked-self' };
   }
   return { ok: true };
 }

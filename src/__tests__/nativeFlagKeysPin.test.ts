@@ -13,6 +13,8 @@ import { FEATURES, FEATURE_KEYS } from '@/lib/features/flags';
 // 13.12 (native r-club-day-bars): + native_club_day_bars.
 // 14.12: + native_msg_open_post (Messages: tap a club update / pinned post to open it).
 // 14.12: + native_unhandled_hours (hours until an ask-coach message counts as unhandled).
+// 15.12: + the 9 native r-chat-standard keys (live, unread divider, history, reactions, links, photos v2, app badge,
+//        run chat scroll, converge).
 // 14.12 (S5): + native_mgmt_youth_queue (the app's youth-queue entry key).
 const NATIVE_KEYS = [
   'native_academy_action_cards',
@@ -35,9 +37,17 @@ const NATIVE_KEYS = [
   'native_bug_report',
   'native_celebrations',
   'native_challenges_hub',
+  'native_chat_app_badge',
+  'native_chat_converge',
   'native_chat_group_edit',
+  'native_chat_history',
+  'native_chat_links',
+  'native_chat_live',
   'native_chat_mute',
   'native_chat_photos',
+  'native_chat_photos_v2',
+  'native_chat_reactions',
+  'native_chat_unread_divider',
   'native_club_day_bars',
   'native_club_leaderboards',
   'native_club_podium',
@@ -174,6 +184,7 @@ const NATIVE_KEYS = [
   'native_run_chat_attachments',
   'native_run_chat_plan_edit',
   'native_run_chat_polish',
+  'native_run_chat_scroll',
   'native_run_detail_v3',
   'native_run_intervals',
   'native_run_linked',
@@ -224,6 +235,7 @@ const NATIVE_KEYS = [
   'native_week_session_headline',
   'native_week_setup_progress',
   'native_week_share',
+  'native_week_summary',
   'native_week_swipe',
   'native_week_ten',
   'native_week_tomorrow_rsvp',

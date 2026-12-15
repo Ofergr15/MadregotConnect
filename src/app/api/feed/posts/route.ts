@@ -4,7 +4,7 @@ import { parseJsonBody } from '@/lib/api/parse-body';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireAthlete, requireSession, authError } from '@/lib/auth-session';
 import { FEED_SELECT, projectFeedItem } from '@/lib/feed/project';
-import { sanitizeMediaList } from '@/lib/feed/media';
+import { sanitizeMediaList, storedMediaEntry } from '@/lib/feed/media';
 import { notifyMentions } from '@/lib/feed/notify';
 import { clipPreview } from '@/lib/feed/mentions';
 import { resolveAudience } from '@/lib/push';
@@ -13,6 +13,7 @@ import { sendNotification } from '@/lib/notifications/send';
 import { unifiedSendersOn } from '@/lib/notifications/unified-flag';
 import type { NotificationLocale } from '@/lib/notifications/locale';
 import { feedPostCopy } from '@/lib/notifications/copy';
+import { internalErrorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
 
@@ -44,10 +45,7 @@ export async function POST(request: Request) {
     }
 
     const supabase = createServerClient();
-    const media = sanitizeMediaList(rawMedia, auth.user.athleteId).map((m) => ({
-      ...m,
-      url: supabase.storage.from('feed-media').getPublicUrl(m.path).data.publicUrl,
-    }));
+    const media = sanitizeMediaList(rawMedia, auth.user.athleteId).map((m) => storedMediaEntry(m, supabase.storage.from('feed-media').getPublicUrl(m.path).data.publicUrl));
 
     if (!body && media.length === 0) {
       return NextResponse.json({ error: 'Add some text or a photo' }, { status: 400 });
@@ -114,7 +112,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ item });
   } catch (err: unknown) {
     console.error('Feed post create error:', err);
-    return NextResponse.json({ error: (err as Error).message || 'Failed' }, { status: 500 });
+    return NextResponse.json(internalErrorBody('Failed'), { status: 500 });
   }
 }
 
@@ -166,6 +164,6 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ success: true });
   } catch (err: unknown) {
     console.error('Feed post delete error:', err);
-    return NextResponse.json({ error: (err as Error).message || 'Failed' }, { status: 500 });
+    return NextResponse.json(internalErrorBody('Failed'), { status: 500 });
   }
 }

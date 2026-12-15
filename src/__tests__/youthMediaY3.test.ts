@@ -221,6 +221,8 @@ const req = (path: string) => new Request(`http://x${path}`);
  * carries no location (EXIF GPS). Harness copied from youthClosedWorld.test.ts.
  */
 const upload = vi.hoisted(() => ({ last: null as null | { path: string; body: Buffer; contentType: string } }));
+// 640/1080 WebP feed copies (lib/images/variants-server) are uploaded after the original; this suite checks the original.
+vi.mock('@/lib/images/variants-server', () => ({ storeVariants: async () => [] }));
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => {
     const db = fakeDb() as Record<string, any>;

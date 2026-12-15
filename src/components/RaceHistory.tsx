@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { useLocale, useTranslations } from 'next-intl';
 import { ChevronLeft, Flag } from 'lucide-react';
 import { useApi } from '@/lib/api';
 
@@ -29,6 +30,8 @@ interface RaceData {
 // tagging/correction on top. Sibling card to PersonalRecords; hidden entirely
 // if the athlete hasn't completed a race yet, so it never shows an empty shell.
 export function RaceHistory({ athleteId }: { athleteId: string }) {
+  const t = useTranslations('raceHistory');
+  const locale = useLocale();
   const { data } = useApi<RaceData>(
     athleteId ? `/api/athletes/races?athleteId=${encodeURIComponent(athleteId)}` : null,
   );
@@ -38,14 +41,14 @@ export function RaceHistory({ athleteId }: { athleteId: string }) {
   if (total === 0) return null;
 
   const fmtDate = (iso: string | null) =>
-    iso ? new Date(iso).toLocaleDateString('he-IL', { day: 'numeric', month: 'short', year: '2-digit' }) : '';
+    iso ? new Date(iso).toLocaleDateString(locale === 'he' ? 'he-IL' : 'en-GB', { day: 'numeric', month: 'short', year: '2-digit' }) : '';
 
   return (
     <div className="rounded-card bg-card/80 border border-page/50 p-5">
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-2">
           <Flag className="h-4 w-4 text-brand-600" />
-          <h2 className="text-sm font-semibold text-ink-700 uppercase tracking-wider">מרוצים</h2>
+          <h2 className="text-sm font-semibold text-ink-700 uppercase tracking-wider">{t('title')}</h2>
         </div>
         <span className="text-lg font-black text-ink-700 tabular-nums">{total}</span>
       </div>
@@ -62,7 +65,7 @@ export function RaceHistory({ athleteId }: { athleteId: string }) {
           >
             <div className="flex-1 min-w-0">
               <div className="text-sm font-semibold text-ink-700 truncate" dir="auto">
-                {r.eventName || r.activityName || 'מרוץ'}
+                {r.eventName || r.activityName || t('fallbackName')}
               </div>
               <div className="text-xs text-ink-400 truncate" dir="auto">
                 {fmtDate(r.date)}
@@ -71,14 +74,14 @@ export function RaceHistory({ athleteId }: { athleteId: string }) {
             </div>
             {r.distance ? (
               <div className="text-sm font-bold text-ink-500 tabular-nums shrink-0">
-                {Math.round((r.distance / 1000) * 10) / 10} ק״מ
+                {t('km', { km: Math.round((r.distance / 1000) * 10) / 10 })}
               </div>
             ) : null}
             <ChevronLeft className="h-4 w-4 shrink-0 text-ink-300" />
           </Link>
         ))}
       </div>
-      <p className="mt-3 text-2xs text-ink-400">מחושב אוטומטית מהריצות שלך שמתאימות ליום מרוץ בלוח השנה</p>
+      <p className="mt-3 text-2xs text-ink-400">{t('footnote')}</p>
     </div>
   );
 }

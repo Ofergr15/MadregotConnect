@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { NextIntlClientProvider } from 'next-intl';
+import he from '../../messages/he.json';
 
 // Ofer 11-17: an invite counted as done even when its mail failed. The failure must show on
 // its card (from email_log, so it survives a reload), and "שליחה חוזרת" must resend the same
@@ -87,7 +89,11 @@ describe('a failed send is reported as failed', () => {
 
   it('the failed card renders the red "המייל לא נשלח" state with the reason and a resend button', async () => {
     const { InviteMailFailed } = await import('@/components/academy/InviteMailFailed');
-    const html = renderToStaticMarkup(<InviteMailFailed cardId="c1" kind="form" error="Invalid `to` field" />);
+    const html = renderToStaticMarkup(
+      <NextIntlClientProvider locale="he" messages={he}>
+        <InviteMailFailed cardId="c1" kind="form" error="Invalid `to` field" />
+      </NextIntlClientProvider>,
+    );
     expect(html).toContain('המייל לא נשלח');
     expect(html).toContain('Invalid `to` field');
     expect(html).toContain('שליחה חוזרת');

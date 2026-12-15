@@ -4,6 +4,7 @@ import { COACH_ID } from '@/lib/constants';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { staffAthleteScope } from '@/lib/academy/staff-scope';
+import { internalErrorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
 
@@ -201,7 +202,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ result: data, pending: status === 'pending' }, { status: 201 });
   } catch (error: any) {
     console.error('Benchmarks POST error:', error);
-    return NextResponse.json({ error: 'Failed to save result' }, { status: 500 });
+    return NextResponse.json(internalErrorBody('Failed to save result'), { status: 500 });
   }
 }
 
@@ -233,7 +234,7 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ result: data });
   } catch (error: any) {
     console.error('Benchmarks PATCH error:', error);
-    return NextResponse.json({ error: 'Failed to update result' }, { status: 500 });
+    return NextResponse.json(internalErrorBody('Failed to update result'), { status: 500 });
   }
 }
 
@@ -258,7 +259,7 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ success: true });
   } catch (error: any) {
     console.error('Benchmarks DELETE error:', error);
-    return NextResponse.json({ error: 'Failed to delete result' }, { status: 500 });
+    return NextResponse.json(internalErrorBody('Failed to delete result'), { status: 500 });
   }
 }
 
