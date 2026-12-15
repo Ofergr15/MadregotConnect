@@ -7581,5 +7581,11 @@
     "retryLater": "You can try again in a moment",
     "onlyRunners": "The story is only built for members who ran this week",
     "close": "Close"
+  },
+  "clubUpdatePost": {
+    "menuLabel": "Update actions",
+    "breaking": "Flash",
+    "edited": "edited",
+    "react": "React"
   }
 }
