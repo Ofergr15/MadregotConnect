@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { sendJson } from './completion/shared';
 
 /**
@@ -11,6 +12,7 @@ import { sendJson } from './completion/shared';
 export function InviteMailFailed({ cardId, kind, error, onResent }: {
   cardId: string; kind: 'form' | 'install'; error: string | null; onResent?: () => void | Promise<void>;
 }) {
+  const t = useTranslations('inviteMailFailed');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const resend = async () => {
@@ -18,11 +20,11 @@ export function InviteMailFailed({ cardId, kind, error, onResent }: {
     setBusy(true); setMsg(null);
     try {
       const r = await sendJson<{ emailed: boolean; error?: string }>('POST', '/api/academy/members/invite/resend', { cardId, kind });
-      setMsg(r.emailed ? { ok: true, text: 'נשלח שוב ✓' } : { ok: false, text: `שוב לא נשלח${r.error ? ` — ${r.error}` : ''}` });
+      setMsg(r.emailed ? { ok: true, text: t('resent') } : { ok: false, text: r.error ? t('notSentWithReason', { reason: r.error }) : t('notSent') });
       if (r.emailed) await onResent?.();
     } catch (e) {
       const status = (e as { status?: number }).status;
-      setMsg({ ok: status === 429, text: status === 429 ? 'כבר נשלח עכשיו — רגע לפני שמנסים שוב' : 'השליחה החוזרת נכשלה' });
+      setMsg({ ok: status === 429, text: status === 429 ? t('tooSoon') : t('resendFailed') });
     } finally {
       setBusy(false);
     }
@@ -31,11 +33,11 @@ export function InviteMailFailed({ cardId, kind, error, onResent }: {
     <div className="mx-4 mb-3 rounded-xl bg-[#FEE2E2] px-3 py-2.5" role="alert">
       <div className="flex items-center gap-2">
         <p className="min-w-0 flex-1 text-[13.5px] font-extrabold text-[#B91C1C]">
-          {kind === 'form' ? 'המייל לא נשלח (טופס הפרטים)' : 'המייל לא נשלח (מייל ההתקנה)'}
+          {kind === 'form' ? t('formFailed') : t('installFailed')}
         </p>
         <button type="button" onClick={() => void resend()} disabled={busy}
           className="min-h-[36px] shrink-0 rounded-lg bg-white px-3 text-[13px] font-extrabold text-[#B91C1C] disabled:opacity-50">
-          {busy ? 'שולח…' : 'שליחה חוזרת'}
+          {busy ? t('sending') : t('resend')}
         </button>
       </div>
       {error && <p className="mt-0.5 break-all text-[12px] text-[#7F1D1D]"><bdi dir="ltr">{error}</bdi></p>}

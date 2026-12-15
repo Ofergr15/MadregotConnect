@@ -90,10 +90,11 @@ export function createMemoryDb(opts: MemoryDbOptions) {
         continue;
       }
       if (GENERATED[raw]) { out[raw] = GENERATED[raw](row); continue; }
-      const embed = /^(\w+)(?:!inner)?\(([^)]*)\)$/.exec(raw);
+      // `parent!fk_col(...)` names the foreign-key column (PostgREST's FK hint); `!inner` keeps the default.
+      const embed = /^(\w+)(?:!(\w+))?\(([^)]*)\)$/.exec(raw);
       if (embed) {
-        const [, parent, inner] = embed;
-        const fk = row[`${parent.replace(/s$/, '')}_id`];
+        const [, parent, hint, inner] = embed;
+        const fk = row[hint && hint !== 'inner' ? hint : `${parent.replace(/s$/, '')}_id`];
         const parentRow = (tables[parent] || []).find((r) => r.id === fk);
         out[parent] = parentRow ? project(parent, parentRow, inner) : null;
         continue;

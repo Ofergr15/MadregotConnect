@@ -51,7 +51,9 @@ function fakeDb() {
       const has = (r: Row, k: string) => Object.prototype.hasOwnProperty.call(r, k);
       const b: Record<string, unknown> = {};
       const self = () => b;
-      for (const m of ['order', 'or', 'like', 'ilike', 'returns', 'filter', 'match', 'textSearch', 'overlaps', 'contains']) b[m] = self;
+      for (const m of ['order', 'or', 'like', 'ilike', 'returns', 'filter', 'match', 'textSearch', 'overlaps']) b[m] = self;
+      // The chat list reads every group's roster (manager seat: extra_roles contains …), so this filters for real.
+      b.contains = (k: string, v: unknown[]) => { rows = rows.filter((r) => Array.isArray(r[k]) && v.every((x) => (r[k] as unknown[]).includes(x))); return b; };
       b.select = (_c?: string, o?: { head?: boolean }) => { head = !!o?.head; return b; };
       b.eq = (k: string, v: unknown) => { rows = rows.filter((r) => !has(r, k) || r[k] === v); return b; };
       b.neq = (k: string, v: unknown) => { rows = rows.filter((r) => !has(r, k) || r[k] !== v); return b; };
@@ -138,7 +140,7 @@ vi.mock('@/lib/features/server', async (orig) => ({
 
 const athlete = (id: string, name: string, group: string, extra: Row = {}): Row => ({
   id, name, avatar_url: `https://img/${id}.jpg`, group_id: group, status: 'active', coach_id: COACH, approved: true,
-  role: 'runner', gender: 'male', birth_date: '1990-12-03', email: `${id}@x`, ...extra,
+  role: 'runner', is_super_user: false, gender: 'male', birth_date: '1990-12-03', email: `${id}@x`, ...extra,
 });
 
 beforeEach(() => {

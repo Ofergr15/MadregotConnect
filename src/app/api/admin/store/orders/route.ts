@@ -1,16 +1,20 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
-import { requireSession, authError } from '@/lib/auth-session';
+import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 
 export const dynamic = 'force-dynamic';
 
-// GET /api/admin/store/orders — staff-only, every order across the club,
+// GET /api/admin/store/orders — admin + super user only, every order across the club,
 // newest first, joined to the athlete's name/phone for staff to arrange
 // payment/pickup (no processor connected yet — see migration 064).
 export async function GET(request: Request) {
-  const auth = await requireSession(request);
-  if (!auth.ok) return authError(auth);
-  if (!auth.user.isStaff) return NextResponse.json({ error: 'Staff access required' }, { status: 403 });
+  const { denied, caller } = await resolveVerifiedCaller(request);
+  if (denied) return denied;
+  // MANAGER ONLY (owner 15.12), the same gate as /api/admin/finance and /api/academy/payments:
+  // who ordered what and for how much is payment data, so a coach — staff — gets 403 here.
+  if (!(caller.isSuperUser || caller.role === 'admin')) {
+    return NextResponse.json({ error: 'Manager access required', code: 'forbidden' }, { status: 403 });
+  }
 
   const supabase = createServerClient();
   const { data: orders, error } = await supabase

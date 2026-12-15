@@ -21,6 +21,8 @@ import { closePreset, israelDateTime, israelLocalToIso } from '@/lib/survey-remi
 import { MIGRATION_164, MIGRATION_164_TEXT } from '@/lib/survey-messages';
 import { personMatches } from '@/lib/search/match';
 import { useContentLevels } from '@/components/content/use-hub';
+import { EditorPhoneLayout } from '@/components/publish/PhonePreview';
+import { useFeature } from '@/lib/features/use-feature';
 
 // ═════════════════════════════════════════════════════════════════════════════
 // לפרסם (mockup publish, C1–C3): a message, a cheer, a survey — each a post on the feed with
@@ -130,6 +132,8 @@ export default function PublishPage() {
   const t = useTranslations('publish');
   const router = useRouter();
   const { levels: contentLevels } = useContentLevels();
+  // T-16: the phone-frame preview beside the editor (flag `editor_phone_preview`, default off).
+  const phone = useFeature('editor_phone_preview');
   const club = useClub();
   const [kind, setKind] = useState<Kind>('message');
   const [place, setPlace] = useState<'feed' | 'circle' | 'both'>('feed');
@@ -279,7 +283,34 @@ export default function PublishPage() {
     }
   };
 
+  // The "איך זה ייראה" stage per kind; with the phone on (T-16) it moves into the frame beside the editor.
+  const stages = (framed: boolean) => (
+    <>
+      {kind === 'message' && (
+        <PreviewStage places={msgPlaces} framed={framed}>
+          {(p) => p === 'feed' ? <FeedPreview item={draftItem({ body: text || 'מה שתכתבו יופיע כאן', imageUrl })} pinnedUntil={msgPinned} />
+            : p === 'circle' ? <ClubCirclePreview title={preview.title} text={preview.body} />
+              : <LockPreview title={preview.title} body={preview.body} framed={framed} />}
+        </PreviewStage>
+      )}
+      {kind === 'cheer' && (
+        <PreviewStage places={push ? ['circle', 'push'] : ['circle']} framed={framed}>
+          {(p) => p === 'circle' ? <CheerCirclePreview name={who?.name ?? ''} type={cheerType} text={cheerShown} />
+            : <LockPreview title={who ? `🏅 מגיע ל־${who.name.split(' ')[0]} ברכה` : '🏅 ברכה'} body={cheerShown.slice(0, 160)} framed={framed} />}
+        </PreviewStage>
+      )}
+      {kind === 'survey' && (
+        <PreviewStage places={push ? ['feed', 'push'] : ['feed']} framed={framed}>
+          {(p) => p === 'feed'
+            ? <FeedPreview item={draftItem({ body: question || 'השאלה', payload: { surveyDraft: { options: options.map((o, i) => o.trim() || `תשובה ${i + 1}`), closesAt: surveyCloses, multi } } })} pinnedUntil={surveyPinned} />
+            : <LockPreview title={question || 'השאלה'} body="לחצו לענות על הסקר" framed={framed} />}
+        </PreviewStage>
+      )}
+    </>
+  );
+
   return (
+    <EditorPhoneLayout on={phone} preview={stages(true)}>
     <div className="space-y-3 pb-4" dir="rtl">
       <div className="flex items-center gap-2">
         <Link href="/dashboard/content" className="inline-flex min-h-[44px] items-center gap-0.5 text-[15px] font-semibold text-brand-600"><ChevronRight className="h-4 w-4" />{t('back')}</Link>
@@ -287,27 +318,8 @@ export default function PublishPage() {
       <h1 className="text-[26px] font-black text-ink-700">{t(`title_${kind}`)}</h1>
       <Seg value={kind} options={[['message', `📣 ${t('typeMessage')}`], ['cheer', `🏅 ${t('typeCheer')}`], ['survey', `📊 ${t('typeSurvey')}`]]} onChange={(k) => { setKind(k); setMsg(null); }} />
 
-      {kind === 'message' && (
-        <PreviewStage places={msgPlaces}>
-          {(p) => p === 'feed' ? <FeedPreview item={draftItem({ body: text || 'מה שתכתבו יופיע כאן', imageUrl })} pinnedUntil={msgPinned} />
-            : p === 'circle' ? <ClubCirclePreview title={preview.title} text={preview.body} />
-              : <LockPreview title={preview.title} body={preview.body} />}
-        </PreviewStage>
-      )}
-      {kind === 'cheer' && (
-        <PreviewStage places={push ? ['circle', 'push'] : ['circle']}>
-          {(p) => p === 'circle' ? <CheerCirclePreview name={who?.name ?? ''} type={cheerType} text={cheerShown} />
-            : <LockPreview title={who ? `🏅 מגיע ל־${who.name.split(' ')[0]} ברכה` : '🏅 ברכה'} body={cheerShown.slice(0, 160)} />}
-        </PreviewStage>
-      )}
-      {kind === 'survey' && (
-        <PreviewStage places={push ? ['feed', 'push'] : ['feed']}>
-          {(p) => p === 'feed'
-            ? <FeedPreview item={draftItem({ body: question || 'השאלה', payload: { surveyDraft: { options: options.map((o, i) => o.trim() || `תשובה ${i + 1}`), closesAt: surveyCloses, multi } } })} pinnedUntil={surveyPinned} />
-            : <LockPreview title={question || 'השאלה'} body="לחצו לענות על הסקר" />}
-        </PreviewStage>
-      )}
-
+      {/* With the phone on, the frame is drawn from lg up; narrower, the same strip stays here. */}
+      {phone ? <div className="lg:hidden">{stages(false)}</div> : stages(false)}
       {kind === 'message' && (
         <>
           <p className={LABEL}>{t('whatToSay')}</p>
@@ -474,5 +486,6 @@ export default function PublishPage() {
         </button>
       </div>
     </div>
+    </EditorPhoneLayout>
   );
 }
