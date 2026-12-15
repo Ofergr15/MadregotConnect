@@ -2720,6 +2720,8 @@
     "enabling": "Enabling…",
     "retry": "Try again",
     "failed": "That didn't work. Check your connection and try again.",
+    "slow": "Finishing the first-time setup of the app, one moment…",
+    "swNotReady": "The app is still finishing installing in the background. Try again in a minute.",
     "skip": "Not now",
     "dontAskAgain": "Don't ask again"
   },
