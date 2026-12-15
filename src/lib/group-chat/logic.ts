@@ -40,22 +40,36 @@ export function mayDelete(actor: ChatActor, authorId: string | null | undefined)
   return mayEdit(actor, authorId) || actor.isStaff || actor.isSuperUser;
 }
 
-/** May this caller sit in this group's chat: a member of the room, or a super user. */
+/**
+ * May this caller sit in this group's chat: only if the room's roster holds them. No bypass for
+ * staff or super users (owner, 15.12: "like WhatsApp — you see only groups you are in").
+ * The list (visibleGroupIds) uses this same rule.
+ */
 export function mayEnter(actor: ChatActor, members: readonly string[] | null): boolean {
   if (!members) return false;
-  return actor.isSuperUser || (!!actor.athleteId && members.includes(actor.athleteId));
+  return !!actor.athleteId && members.includes(actor.athleteId);
 }
 
-/** Which group chats a caller's list shows: staff see every group, everyone else their own + led ones. */
+/** Skip the heavy membership sync on a repeat open of the same chat within this window. */
+export const GROUP_CHAT_SYNC_TTL_MS = 5 * 60 * 1000;
+
+/** In-memory (per server instance) "this chat was synced recently" memo. Best-effort only. */
+export function createSyncMemo(ttlMs = GROUP_CHAT_SYNC_TTL_MS, now: () => number = Date.now) {
+  const at = new Map<string, number>();
+  return {
+    fresh: (key: string) => { const t = at.get(key); return t != null && now() - t < ttlMs; },
+    mark: (key: string) => { at.set(key, now()); },
+    clear: () => at.clear(),
+  };
+}
+
+/** Which group chats a caller's list shows: exactly the ones whose roster holds them (mayEnter), for every role. */
 export function visibleGroupIds(
   actor: ChatActor,
   allGroupIds: readonly string[],
-  ownGroupId: string | null,
-  ledGroupIds: readonly string[],
+  rosters: ReadonlyMap<string, readonly string[] | null>,
 ): string[] {
-  if (actor.isStaff || actor.isSuperUser) return [...allGroupIds];
-  const mine = new Set([...(ownGroupId ? [ownGroupId] : []), ...ledGroupIds]);
-  return allGroupIds.filter((id) => mine.has(id));
+  return allGroupIds.filter((id) => mayEnter(actor, rosters.get(id) ?? null));
 }
 
 export interface ChatRow {
@@ -87,6 +101,32 @@ export function sortRows(rows: ChatRow[]): ChatRow[] {
 export const groupChatTag = (groupId: string) => `group-chat-${groupId}`;
 /** Where the push lands: the native app and the PWA both route /chat/<groupId>. */
 export const groupChatUrl = (groupId: string) => `/chat/${encodeURIComponent(groupId)}`;
+
+/** What Stream returns per channel that the unread count needs (task 87). */
+export interface UnreadChannel {
+  id?: string;
+  state: { read?: Record<string, { unread_messages?: number } | undefined> };
+  countUnread?: () => number;
+}
+
+/**
+ * Unread per group for one member, from ONE Stream query's channels. Prefers the server's own
+ * per-user counter (`read[uid].unread_messages`, present even with message_limit 0) and falls
+ * back to counting loaded messages. Groups Stream didn't return (no channel yet) are 0.
+ */
+export function unreadByGroup(
+  channels: UnreadChannel[], groupOfChannel: Map<string, string>, userId: string,
+): { byGroup: Record<string, number>; total: number } {
+  const byGroup: Record<string, number> = Object.fromEntries([...groupOfChannel.values()].map((g) => [g, 0]));
+  for (const ch of channels) {
+    const gid = ch.id ? groupOfChannel.get(ch.id) : undefined;
+    if (!gid) continue;
+    let n = ch.state.read?.[userId]?.unread_messages;
+    if (typeof n !== 'number') { try { n = ch.countUnread?.() ?? 0; } catch { n = 0; } }
+    byGroup[gid] = Math.max(0, Math.floor(n || 0));
+  }
+  return { byGroup, total: Object.values(byGroup).reduce((s, v) => s + v, 0) };
+}
 
 /**
  * @mentions — the composer writes `@[Name](athleteId)`. Only ids of members of THIS group count: a mention of someone

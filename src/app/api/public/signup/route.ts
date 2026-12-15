@@ -19,6 +19,7 @@ const allowSubmit = createRateLimiter(5, 60_000);
 const allowFromIp = createRateLimiter(40, 60_000);
 import { hashStatusSecret, newStatusSecret } from '@/lib/onboarding/signup-status';
 import { testOnlyGroupIds } from '@/lib/athletes/test-accounts';
+import { stampSignupAppleSub, verifiedSignupAppleSub } from '@/lib/auth/apple-signup';
 
 export const dynamic = 'force-dynamic';
 
@@ -91,7 +92,7 @@ async function recordMemberSubmission(
 
 export async function POST(request: Request) {
   try {
-    const body = (await request.json().catch(() => ({}))) as { email?: string; groupId?: string; fullName?: string; phone?: string; onb?: string; intake?: unknown; channel?: unknown };
+    const body = (await request.json().catch(() => ({}))) as { email?: string; groupId?: string; fullName?: string; phone?: string; onb?: string; intake?: unknown; channel?: unknown; appleIdentityToken?: unknown; appleNonce?: unknown };
     const email = normaliseEmail(body.email || '');
     const ip = clientIp(request.headers);
     if (!allowFromIp(ip) || !allowSubmit(`${ip}|${email}`)) {
@@ -250,6 +251,15 @@ export async function POST(request: Request) {
           .select('id');
         if (!stampError && stamped && stamped.length > 0) statusKey = { id: created.id, secret, createdAt: created.created_at ?? null };
       } catch { /* pre-189: no status polling, the approval mail still goes */ }
+    }
+
+    // The Apple attempt that sent them here (iOS AppleJoinHint): store ONLY a sub we
+    // verified ourselves, and only on the row this submission created, so approval can
+    // link it (lib/auth/apple-signup). Never returned by any route. Bad/missing token or
+    // pre-migration-422 → nothing stored, the signup is exactly as before.
+    if (!insertError && created?.id && body.appleIdentityToken) {
+      const appleSub = await verifiedSignupAppleSub(body);
+      if (appleSub) await stampSignupAppleSub(supabase, created.id, appleSub);
     }
 
     if (!insertError) {

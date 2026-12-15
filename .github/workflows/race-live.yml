@@ -1,5 +1,12 @@
-# Race-day poller: one long job that hits /api/cron/race-live every 60s.
-# GitHub's own schedule is >=5 min and drifts, so a single job loops instead.
+# Race-day poller, MANUAL FALLBACK: one long job that POSTs /api/cron/race-live every 60s.
+#
+# R12: the scheduled poller is now the Vercel cron in vercel.json (GET /api/cron/race-live every
+# minute), which stays a no-op until the `race_live_vercel_cron` feature is turned on club-wide.
+# This workflow's own schedule is removed, so it never starts by itself; it runs only when someone
+# presses "Run workflow". POST stays ungated by that feature, exactly as before.
+# Once the Vercel cron has carried a race, delete this file (and the APP_URL Actions secret if
+# nothing else uses it) — see docs/race-day-runbook.md.
+#
 # Runs ONLY from the default branch — the server code must be on main first.
 name: race-live
 on:
@@ -8,9 +15,6 @@ on:
       minutes:
         description: 'How long to poll (minutes)'
         default: '360'
-  schedule:
-    # 06:45 UTC on 6 Dec = 07:45 Valencia (first start 08:15). Start it by hand too — schedules can lag.
-    - cron: '45 6 6 12 *'
 jobs:
   poll:
     runs-on: ubuntu-latest
@@ -22,9 +26,24 @@ jobs:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
           MINUTES: ${{ github.event.inputs.minutes || '360' }}
         run: |
+          set -u
+          if [ -z "${APP_URL:-}" ] || [ -z "${CRON_SECRET:-}" ]; then
+            echo "::error::APP_URL and CRON_SECRET secrets must both be set"
+            exit 1
+          fi
           end=$(( $(date +%s) + MINUTES * 60 ))
+          failed=0
           while [ "$(date +%s)" -lt "$end" ]; do
-            curl -sS -m 55 -X POST -H "Authorization: Bearer $CRON_SECRET" "$APP_URL/api/cron/race-live" || true
+            # One failed poll must not end the race-day loop, but it must not be swallowed either:
+            # each one is an annotation on the run, and the job fails at the end if any happened.
+            if ! curl -sS --fail-with-body -m 55 -X POST -H "Authorization: Bearer $CRON_SECRET" "$APP_URL/api/cron/race-live"; then
+              failed=$((failed + 1))
+              echo "::error::race-live poll failed at $(date -u +%H:%M:%SZ) ($failed so far)"
+            fi
             echo
             sleep 60
           done
+          if [ "$failed" -gt 0 ]; then
+            echo "::error::$failed race-live poll(s) failed"
+            exit 1
+          fi

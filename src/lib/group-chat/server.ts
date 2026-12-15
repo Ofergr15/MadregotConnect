@@ -3,6 +3,8 @@ import type { StreamChat } from 'stream-chat';
 import { packThreadMembers, type Roster } from '@/lib/packs/thread-server';
 import { packChannelId } from '@/lib/packs/server';
 import { CHANNEL_TYPE, getStreamServerClient, upsertStreamUsersFromAthletes } from '@/lib/stream/server';
+import { visibleGroupIds } from './logic';
+import type { VerifiedCaller } from '@/lib/auth/self-or-staff';
 
 /**
  * The group's channel id. Reuses the b23 pack channel key on purpose: a pack chat that already
@@ -85,4 +87,28 @@ export async function syncGroupChats(db: SupabaseClient, groupIds: Array<string 
       console.warn('group chat: membership sync failed', gid, err);
     }
   }
+}
+
+/** Every group's roster (same read mayEnter uses), keyed by group id. A failed read is null = not listed. */
+export async function groupRosters(db: SupabaseClient, groupIds: readonly string[]): Promise<Map<string, string[] | null>> {
+  const rows = await Promise.all(groupIds.map(async (id) => {
+    try { return [id, (await groupChatMembers(db, id))?.ids ?? null] as const; } catch { return [id, null] as const; }
+  }));
+  return new Map(rows);
+}
+
+/**
+ * The group chats this caller sits in, with names: only groups whose roster holds them, for every
+ * role. One place for the list GET /api/group-chat and GET …/unread both answer.
+ */
+export async function visibleChatGroups(
+  db: SupabaseClient, caller: Pick<VerifiedCaller, 'athleteId' | 'isStaff' | 'isSuperUser'>,
+): Promise<{ error: { message: string } | null; groups: Array<{ id: string; name: string }> }> {
+  const { data: groups, error } = await db.from('groups').select('id, name');
+  if (error) return { error, groups: [] };
+  const all = (groups || []) as Array<{ id: string; name: string | null }>;
+  const rosters = caller.athleteId ? await groupRosters(db, all.map((g) => g.id)) : new Map();
+  const ids = visibleGroupIds(caller, all.map((g) => g.id), rosters);
+  const name = new Map(all.map((g) => [g.id, g.name || g.id]));
+  return { error: null, groups: ids.map((id) => ({ id, name: name.get(id) || id })) };
 }

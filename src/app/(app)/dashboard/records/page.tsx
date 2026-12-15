@@ -8,6 +8,7 @@ import { SkeletonList, SegmentedControl, EmptyState } from '@/components/ui';
 import { AthleteLink } from '@/components/AthleteLink';
 import { formatTime } from '@/lib/academy/benchmark';
 import { cn } from '@/lib/utils';
+import { competitionRank } from '@/lib/records/board';
 import { Champions } from '@/components/records/Champions';
 
 /**
@@ -87,7 +88,7 @@ export default function ClubRecordsPage() {
       <SegmentedControl
         value={view}
         onChange={(v) => setView(v as 'champions' | 'records')}
-        options={[{ value: 'champions', label: '🏆 אלופי המדרגות' }, { value: 'records', label: 'השיאים של כולם' }]}
+        options={[{ value: 'champions', label: t('viewChampions') }, { value: 'records', label: t('viewRecords') }]}
         className="mb-4"
       />
 
@@ -111,7 +112,7 @@ export default function ClubRecordsPage() {
           ) : (
             <div className="overflow-hidden rounded-card border border-page/50 bg-card/50">
               {bucket.entries.map((entry, index) => (
-                <RecordRow key={entry.athleteId} entry={entry} rank={index + 1} isMe={entry.athleteId === me} />
+                <RecordRow key={entry.athleteId} entry={entry} rank={competitionRank(bucket.entries, index)} isMe={entry.athleteId === me} />
               ))}
             </div>
           )}

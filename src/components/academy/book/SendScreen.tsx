@@ -120,7 +120,7 @@ export function SendScreen({ data, draft, day, primary, onBack, onClose }: {
     >
       {practice && (
         <p role="status" className="rounded-2xl bg-[#EEF0FF] px-4 py-3 text-center text-[15px] font-black text-brand-600">
-          🎓 תרגול — לא נשלח. שום דבר לא נשמר ולא הגיע לשעון.
+          {t('practiceNotice')}
         </p>
       )}
       <div className={cn(CARD, 'p-4 text-center')}>
@@ -220,7 +220,7 @@ export function SendScreen({ data, draft, day, primary, onBack, onClose }: {
         <div className="space-y-1.5 px-1">
           {kindHint(draft.kind, saveKind) && (
             <button type="button" onClick={() => setSaveKind(draft.kind)} className="min-h-[36px] text-[13px] font-bold text-brand-600">
-              נראה כמו: {t(`chip.${draft.kind}`)} — לבחור
+              {t('looksLike', { kind: t(`chip.${draft.kind}`) })}
             </button>
           )}
           <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">

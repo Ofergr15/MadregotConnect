@@ -23,6 +23,9 @@
 export const FEATURES = {
   /** Post-workout feedback prompts + pain reports (design/feedback-prototype). */
   feedback_pain: { label: 'משוב ודיווח כאב', defaultEnabled: false },
+  /** Staff write a race/one-off workout for ONE runner and it is sent to their Garmin (POST /api/staff/personal-workout,
+   *  /dashboard/personal-workout); also turns the feed's red watch pill into a send button. Resolved for the CALLER. */
+  personal_race_workout: { label: 'אימון אישי לשעון (מרוץ)', defaultEnabled: false },
   /** שיאים tab: weekly board, champions, squad comparison (design/records-prototype). */
   records_tab: { label: 'לשונית שיאים', defaultEnabled: false },
   /** A feed card ("🏆 שיא אישי חדש ב־5 ק״מ") when a sync breaks a PR — no time on it (lib/prs/new-record-alert.ts). */
@@ -37,8 +40,20 @@ export const FEATURES = {
   /** S4: race results v2 — official time ranks, the watch run is a reference, watch-only runs listed apart and tagged;
    *  the staff backfill / cross-check routes; records + podium read the official time (lib/race-results). Default off. */
   race_results_v2: { label: 'תוצאות מרוץ: רשמי מול שעון', defaultEnabled: false },
+  /** Native coach-only "תוצאות רשמיות" (round 17): set the gun, paste "bib time" lines, preview, save through the job's
+   *  own write path (GET/PUT /api/race-live/[eventId]/start, POST …/official-results). Staff only. */
+  native_official_results: { label: 'תוצאות רשמיות — הזנה ידנית (אפליקציה)', defaultEnabled: false },
+  /** R12: the Vercel cron (vercel.json, every minute → GET /api/cron/race-live) that replaces the GitHub Actions
+   *  race-live loop. Club scope only (lib/race-live/vercel-cron-gate.ts); even on, it ticks only while an active
+   *  race_live_config is in its poll window (or the purge day after). Off = the scheduled call answers {skipped}. */
+  race_live_vercel_cron: { label: 'מעקב חי במרוץ: משיכת תוצאות כל דקה (Vercel)', defaultEnabled: false },
   /** Native ולנסיה v3: Mediterranean timeline, countdown ring, a colour per stop (design/b24/valencia-v3, direction B). */
   valencia_v3: { label: 'ולנסיה — עיצוב חדש', defaultEnabled: false },
+  /** Native ולנסיה v4: full redesign of the Valencia marathon tab (race 2026-12-06); reads clubGroup off the race-live board. */
+  valencia_v4: { label: 'ולנסיה v4 — עיצוב מלא חדש', defaultEnabled: false },
+  /** Native ולנסיה v4 extras (owner 01.12): the v4 מסלול · לו״ז · מידע tabs. Off = v4 ships only בית · חי · תוצאות, and
+   *  לו״ז · מידע are the existing screens under the v4 header. Needs valencia_v4 on to matter. */
+  valencia_v4_extras: { label: 'ולנסיה v4 — מסלול, לו״ז ומידע בעיצוב החדש', defaultEnabled: false },
   /** b24: a runner on the board shares their phone's location during the race (POST /api/race-live/{id}/position). */
   race_live_phone: { label: 'שיתוף מיקום מהטלפון במרוץ', defaultEnabled: false },
   /** Native היסטוריית אימונים: every own run, paged, month/type/plan filters (ios Features/History). */
@@ -104,7 +119,8 @@ export const FEATURES = {
   new_record_sheet: { label: 'מסך שיא חדש (אפליקציה)', defaultEnabled: false },
   /** Native wellness strip on home. */
   wellness_strip: { label: 'פס בריאות (אפליקציה)', defaultEnabled: false },
-  /** Native weekly summary card on the week tab, Sunday 19:00 – Monday (b25, GET /api/week-story?mode=summary). */
+  /** Opt-in Sunday "your week" push (activity week + plan week). DRY-RUN ONLY: GET /api/cron/your-week sends nothing. */
+  your_week_push: { label: 'התראת "השבוע שלך" ביום ראשון (ניסוי)', defaultEnabled: false },
   /** Shoes without their own limit get a default retire threshold (700 km) and its push (lib/shoes/mileage). */
   shoe_retire_alert: { label: 'התראת החלפת נעל (ברירת מחדל 700 ק״מ)', defaultEnabled: false },
   /** Web home: "today + my group's pace" card is the first element on the page (task 50). */
@@ -113,7 +129,15 @@ export const FEATURES = {
   web_feed_quiet: { label: 'פיד שקט באתר (כרטיס בשורה אחת)', defaultEnabled: false },
   /** Task 249: the @-autocomplete in the web group chat composer, over the room's members. Rendering tags as @Name is always on. */
   chat_mentions: { label: 'תיוג @ בצ׳אט קבוצה באתר', defaultEnabled: false },
+  /** Task 304: emoji reactions on group chat messages (web + POST/DELETE /api/group-chat/reactions, server-enforced). */
+  chat_reactions: { label: 'תגובות אימוג׳י בצ׳אט קבוצה', defaultEnabled: false },
+  /** 15.12: WhatsApp-style ✓ / ✓✓ / blue ✓✓ on own messages, the "who read" sheet and read avatars in the web group chat
+   *  (lib/group-chat/receipts.ts, from Stream read/delivery state). Web parity with the native receipts. */
+  chat_receipts_web: { label: 'אישורי קריאה בצ׳אט קבוצה באתר', defaultEnabled: false },
+  /** Native weekly summary card on the week tab, Sunday 19:00 – Monday (b25, GET /api/week-story?mode=summary). */
   week_summary: { label: 'סיכום שבועי (אפליקציה)', defaultEnabled: false },
+  /** Task 303: the Sunday 19:00 weekly summary push. DRY RUN ONLY — GET /api/cron/week-summary-push sends nothing. */
+  week_summary_push: { label: 'התראת סיכום שבועי ביום ראשון 19:00 (ניסוי)', defaultEnabled: false },
   /** Native birthday year-in-review card. */
   birthday_year_card: { label: 'כרטיס שנה ביום הולדת (אפליקציה)', defaultEnabled: false },
   /** Native Apple Health data-source row. */
@@ -262,6 +286,26 @@ export const FEATURES = {
   native_mentions: { label: 'תיוג חברים עם @ (אפליקציה)', defaultEnabled: false },
   native_chat_mute: { label: 'השתקת צ׳אט קבוצה (אפליקציה)', defaultEnabled: false },
   native_chat_photos: { label: 'שליחת תמונות בצ׳אט קבוצה (אפליקציה)', defaultEnabled: false },
+  /** r-chat-standard 1: live group chat over Stream's socket (api/run-chat/token JWT); the poll stays as the fallback. */
+  native_chat_live: { label: 'צ׳אט קבוצה בזמן אמת (אפליקציה)', defaultEnabled: false },
+  /** r-chat-standard 2: group chat opens at an "N new messages" divider above the first unread message. */
+  native_chat_unread_divider: { label: 'צ׳אט קבוצה: קו הודעות חדשות (אפליקציה)', defaultEnabled: false },
+  /** r-chat-standard 3: group chat scroll-back past the newest 200 (Stream id_lt cursor, 100 at a time). */
+  native_chat_history: { label: 'צ׳אט קבוצה: גלילה להודעות ישנות (אפליקציה)', defaultEnabled: false },
+  /** r-chat-standard 4: group chat reactions (long-press, one per person, counts under the bubble) on Stream. */
+  native_chat_reactions: { label: 'צ׳אט קבוצה: תגובות אימוג׳י (אפליקציה)', defaultEnabled: false },
+  /** r-chat-standard 5: tappable links in group chat bubbles (http/https/mailto), each in an LTR isolate. */
+  native_chat_links: { label: 'צ׳אט קבוצה: קישורים לחיצים (אפליקציה)', defaultEnabled: false },
+  /** r-chat-standard 6: photos v2 — older photo bubbles sign on demand (GET api/group-chat/photos); a sending photo
+   *  is its own bubble with "try again" on failure. */
+  native_chat_photos_v2: { label: 'צ׳אט קבוצה: תמונות משופרות ושליחה חוזרת (אפליקציה)', defaultEnabled: false },
+  /** r-chat-standard 7: the app-icon badge = unread across unmuted group chats + run chats. */
+  native_chat_app_badge: { label: 'מספר הודעות שלא נקראו על סמל האפליקציה (אפליקציה)', defaultEnabled: false },
+  /** r-chat-standard 8: run chat stops jumping to the bottom while reading, with a "new messages" pill; a failed send
+   *  in the run-together chat keeps its text with "שוב". */
+  native_run_chat_scroll: { label: 'צ׳אט ריצה: גלילה בלי קפיצות (אפליקציה)', defaultEnabled: false },
+  /** r-chat-standard SOON: run chat on group chat's conventions — day separators, layout by the app language. */
+  native_chat_converge: { label: 'צ׳אט ריצה: אחידות עם צ׳אט קבוצה (אפליקציה)', defaultEnabled: false },
   /** S2: group-chat pushes (kinds group_chat_message / group_chat_mention) get their own notification switch,
    *  `group_chat`, instead of sharing `teammates` with likes and comments; the inbox gives them their own icon and
    *  honours that switch. Unset `group_chat` inherits the member's `teammates`, so nothing changes at the flip.
@@ -291,6 +335,8 @@ export const FEATURES = {
   native_mgmt_podium_admin: { label: 'ניהול פודיום (אפליקציה)', defaultEnabled: false },
   /** Native b23: חנות והטבות — the store, perks, badges and challenges row in ניהול. */
   native_mgmt_rewards: { label: 'חנות והטבות (אפליקציה)', defaultEnabled: false },
+  /** Task 92: staff see who hasn't answered an event (GET /api/events/[id]/rsvp-reminder). Data only, no send. */
+  event_rsvp_reminder: { label: 'תזכורת הרשמה לאירוע (צוות)', defaultEnabled: false },
   /** Native משתמשים (role picker, GET/PUT/DELETE /api/admin/users). Off by default: the users manager is a pending
    *  product decision, so it ships only when an admin turns it on. */
   /** Task 81: מדרגות במספרים counts its weekly figures Mon–Sun (the activity week, CLAUDE.md)
@@ -591,8 +637,6 @@ export const FEATURES = {
   native_foreground_refresh: { label: 'רענון המסכים בחזרה לאפליקציה (אפליקציה)', defaultEnabled: false },
   /** T57: one keyboard behaviour in every form (הבא / סיום, focused field above the keyboard). Public: sign-in, join and the pending-email step are signed out. */
   native_keyboard_forms: { label: 'מקלדת בטפסים: הבא / סיום וגלילה לשדה (אפליקציה)', defaultEnabled: false },
-  /** Round 17: staff official results by hand (gun time, paste bib-time lines, preview, save). Routes: PR #452. */
-  native_official_results: { label: 'תוצאות רשמיות — הזנה ידנית (אפליקציה)', defaultEnabled: false },
   /** T48: what looked empty or broken for the App Review account (help links, pack chip, empty sections, 404 profile). Client only. */
   native_reviewer_polish: { label: 'תיקוני תצוגה לחשבון הבדיקה של App Review (אפליקציה)', defaultEnabled: false },
   /** T61: unread counters on every way into a run chat, failed send kept with "שוב". Stream read state, no server route. */
@@ -715,6 +759,20 @@ export const FEATURES = {
   /** Native: how many hours until an ask-coach message counts as "לא טופל" on the app's staff screens (native).
    *  Client-only switch: the server never reads it; off = the app keeps its built-in threshold, as before. */
   native_unhandled_hours: { label: 'שעות עד "לא טופל" (אפליקציה)', defaultEnabled: false },
+  /** T94b: the weekly summary card on השבוע, its editor + share image, the staff club default, and the
+   *  per-runner push on the runner's own week range (GET /api/week-summary, /api/week-summary/settings,
+   *  /api/admin/week-summary-default, cron/tick). Off = 404 on those routes and no push. */
+  native_week_summary: { label: 'השבוע: סיכום שבועי, עריכה ושיתוף (אפליקציה)', defaultEnabled: false },
+  /** T-17 (owner 14.12, N-6): the WCAG 2.1 contrast check on the staff colour pickers — today the pack-share card's
+   *  background and line colours (quality session › "להחיל על N הדבוקות", components/share/PackShareFlow). Ratio
+   *  against the text the colour carries and the colour it sits on, AA pass / fail (4.5:1 text, 3:1 large text + UI);
+   *  a fail is warned about, saving is never held (owner 15.12; the `_warn_only` flag is removed). Web only,
+   *  client-only switch. Off = no check, the pickers as before. */
+  staff_color_contrast: { label: 'צוות: בדיקת ניגודיות (WCAG) בבחירת צבע', defaultEnabled: false },
+  /** T-16 (owner 14.12, N-6): a live iPhone-frame preview beside the staff editors — לפרסם › הודעה / ברכה / סקר and
+   *  הודעות מתוזמנות (message + poll) — drawn with the feed's own card. Web only, client-only switch: the server never
+   *  reads it. Off = the editors exactly as before (the publish page keeps its "איך זה ייראה" strip). */
+  editor_phone_preview: { label: 'עורכי הודעות: תצוגת טלפון חיה (צוות, אתר)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;
