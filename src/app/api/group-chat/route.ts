@@ -3,12 +3,19 @@ import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { chatExclusions, isMutedAt, settingsForMember } from '@/lib/group-chat/mutes';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
-import { getStreamServerClient, CHANNEL_TYPE } from '@/lib/stream/server';
+import { getStreamServerClient, CHANNEL_TYPE, upsertStreamUsersFromAthletes } from '@/lib/stream/server';
 import { ensureGroupChannel, groupChannelId, groupChatMembers } from '@/lib/group-chat/server';
-import { mayEnter, sortRows, visibleGroupIds, type ChatRow } from '@/lib/group-chat/logic';
+import {
+  createSyncMemo, isStaffGuest, mayEnter, mayOpen, sortRows, visibleGroupIds, type ChatRow,
+} from '@/lib/group-chat/logic';
 import { internalErrorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
+
+/** Repeat opens within ~5 min skip the full membership sync (per instance, best-effort). */
+const recentlySynced = createSyncMemo();
+/** Test hook. */
+export function __resetGroupChatSyncMemo() { recentlySynced.clear(); }
 
 /**
  * GET /api/group-chat — the caller's chat list: one row per group chat they sit in, with the last
@@ -115,15 +122,45 @@ export async function POST(request: Request) {
     const roster = await groupChatMembers(db, groupId);
     if (!roster) return NextResponse.json({ error: 'not found', code: 'not_found' }, { status: 404 });
     const members = roster.ids;
-    if (!mayEnter(caller, members)) return NextResponse.json({ error: 'forbidden', code: 'forbidden' }, { status: 403 });
+    // Staff see every group in the list (visibleGroupIds), so they may open any group the list
+    // shows them — after the same test-account scope the list applies. Never wider than the list.
+    let listed = false;
+    if (!mayEnter(caller, members) && (caller.isStaff || caller.isSuperUser)) {
+      const vis = await callerVisibility(db, caller);
+      listed = !vis.scope || vis.scope.groupIds.has(groupId);
+    }
+    if (!mayOpen(caller, members, listed)) return NextResponse.json({ error: 'forbidden', code: 'forbidden' }, { status: 403 });
     const { left } = await chatExclusions(db, groupId, members);
     if (caller.athleteId && left.has(caller.athleteId)) {
       return NextResponse.json({ error: 'left this chat', left: true, code: 'forbidden' }, { status: 403 });
     }
     const room = members.filter((id) => !left.has(id));
-    const { data: g } = await db.from('groups').select('name').eq('id', groupId).maybeSingle();
-    const { id, cid } = await ensureGroupChannel(getStreamServerClient(), db, groupId, { ...roster, ids: room }, caller.athleteId);
-    return NextResponse.json({ groupId, name: g?.name || groupId, channelId: id, cid, members: room, viewerId: caller.athleteId ?? null });
+    const guest = isStaffGuest(caller, room) ? caller.athleteId : null;
+    const stream = getStreamServerClient();
+    const [{ data: g }] = await Promise.all([
+      db.from('groups').select('name').eq('id', groupId).maybeSingle(),
+      (async () => {
+        if (!recentlySynced.fresh(groupId)) {
+          await ensureGroupChannel(stream, db, groupId, { ...roster, ids: room }, caller.athleteId);
+          recentlySynced.mark(groupId);
+        }
+        // Like syncAcademyThreadCoaches: listed staff become channel members, so their Stream
+        // token can read the channel. (A later full sync drops them; the next open re-adds.)
+        if (guest) {
+          try {
+            await upsertStreamUsersFromAthletes(stream, db, [guest]);
+            await stream.channel(CHANNEL_TYPE, groupChannelId(groupId)).addMembers([guest]);
+          } catch (err) {
+            console.warn('group chat: adding staff member failed', err);
+          }
+        }
+      })(),
+    ]);
+    const id = groupChannelId(groupId);
+    return NextResponse.json({
+      groupId, name: g?.name || groupId, channelId: id, cid: `${CHANNEL_TYPE}:${id}`,
+      members: guest ? [...room, guest] : room, viewerId: caller.athleteId ?? null,
+    });
   } catch (err: unknown) {
     console.error('POST /api/group-chat error:', err);
     return NextResponse.json(internalErrorBody(), { status: 500 });

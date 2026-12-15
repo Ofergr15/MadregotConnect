@@ -46,6 +46,34 @@ export function mayEnter(actor: ChatActor, members: readonly string[] | null): b
   return actor.isSuperUser || (!!actor.athleteId && members.includes(actor.athleteId));
 }
 
+/**
+ * May this caller open/post in this group's chat. The list (visibleGroupIds) shows staff every
+ * group, so entry must agree with it: a roster member, a super user, or staff whose list shows
+ * the group (`listed` — after the test-account scope). Never wider than the list.
+ */
+export function mayOpen(actor: ChatActor, members: readonly string[] | null, listed: boolean): boolean {
+  if (!members) return false;
+  return mayEnter(actor, members) || ((actor.isStaff || actor.isSuperUser) && listed);
+}
+
+/** Staff who are let in without being on the roster: they are added to the Stream channel as members. */
+export function isStaffGuest(actor: ChatActor, members: readonly string[]): boolean {
+  return (actor.isStaff || actor.isSuperUser) && !!actor.athleteId && !members.includes(actor.athleteId);
+}
+
+/** Skip the heavy membership sync on a repeat open of the same chat within this window. */
+export const GROUP_CHAT_SYNC_TTL_MS = 5 * 60 * 1000;
+
+/** In-memory (per server instance) "this chat was synced recently" memo. Best-effort only. */
+export function createSyncMemo(ttlMs = GROUP_CHAT_SYNC_TTL_MS, now: () => number = Date.now) {
+  const at = new Map<string, number>();
+  return {
+    fresh: (key: string) => { const t = at.get(key); return t != null && now() - t < ttlMs; },
+    mark: (key: string) => { at.set(key, now()); },
+    clear: () => at.clear(),
+  };
+}
+
 /** Which group chats a caller's list shows: staff see every group, everyone else their own + led ones. */
 export function visibleGroupIds(
   actor: ChatActor,
