@@ -4146,6 +4146,10 @@
     "inviteLinkOnlySub": "The email didn't go out — you can send them the link yourself.",
     "inviteCopy": "Copy the personal link"
   },
+  "folderLinks": {
+    "openInDrive": "Open {name} in Drive",
+    "copyLink": "Copy link to {name}"
+  },
   "contentHub": {
     "surveyOpened": "Opened {date}",
     "surveyStateOpen": "Open",
