@@ -1513,6 +1513,26 @@ export function academyThreadMessageCopy(
 }
 
 /**
+ * Set 13.12 C10: a new message in a U21 youth ↔ staff thread (POST /api/youth/messages). NEVER the text: the
+ * banner sits on a lock screen, and the thread is a minor's. To the youth: who wrote is "the coaches", not a
+ * name. To staff: the youth's first name, so they know whose thread to open.
+ */
+export function youthMessageCopy(
+  locale: NotificationLocale,
+  p: { toStaff: boolean; youthName?: string | null },
+): PushCopy {
+  if (!p.toStaff) {
+    return locale === 'he'
+      ? { title: 'הודעה חדשה מהמאמנים 💬', body: 'לחצו לקריאה' }
+      : { title: 'New message from your coaches 💬', body: 'Tap to read' };
+  }
+  const first = (p.youthName || '').trim().split(/\s+/)[0] || SOMEONE[locale];
+  return locale === 'he'
+    ? { title: `הודעה מ־${first} (U21) 💬`, body: 'לחצו לקריאה' }
+    : { title: `${first} (U21) sent a message 💬`, body: 'Tap to read' };
+}
+
+/**
  * T120: a question from a trainee in the leader's pack has waited N hours with no answer. To a
  * pack leader, a runner: the name and the wait, never the text (lib/packs/leader-safe.ts).
  */
@@ -1681,12 +1701,6 @@ export function sessionPhotosStartedCopy(locale: NotificationLocale, p: { count:
   return locale === 'he'
     ? { title: '📸 התמונות של הבוקר מתחילות לעלות', body: `${p.count} ראשונות בתיקייה · נגיעה כדי לבדוק ולפרסם` }
     : { title: "📸 This morning's photos are coming in", body: `The first ${p.count} are in the folder · tap to check and publish` };
-}
-
-export function sessionPhotosFoundCopy(locale: NotificationLocale, p: { count: number; first: boolean }): PushCopy {
-  return locale === 'he'
-    ? { title: `📸 ${p.count} תמונות חדשות בתיקייה`, body: p.first ? 'מאימון האיכות של הבוקר. נגיעה כדי לבדוק ולפרסם.' : 'נוספו לתיקייה אחרי הפרסום. נגיעה כדי להוסיף אותן.' }
-    : { title: `📸 ${p.count} new photos in the folder`, body: p.first ? "From this morning's quality session. Tap to check and publish." : 'Added after publishing. Tap to add them.' };
 }
 
 // ── Run together v3 (migration 190) ─────────────────────────────────────────

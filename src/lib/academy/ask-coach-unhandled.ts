@@ -11,8 +11,32 @@
 
 import { awaitingReply, type ThreadSnapshot } from './thread';
 
-/** Hours an ask-coach message may wait unanswered before the pack leader is reminded. Change here. */
+/** Default hours an ask-coach message may wait unanswered before the pack leader is reminded.
+ *  Staff can change it (G8): app_settings `ask_coach_unhandled_hours`, read through
+ *  readReminderHours (./ask-coach-unhandled-server.ts) with this as the fallback. */
 export const ASK_COACH_LEADER_REMINDER_HOURS = 12;
+
+/** The app_settings key that holds the staff-set hours (an integer as text). */
+export const ASK_COACH_REMINDER_HOURS_KEY = 'ask_coach_unhandled_hours';
+export const ASK_COACH_REMINDER_HOURS_MIN = 1;
+export const ASK_COACH_REMINDER_HOURS_MAX = 168;
+
+function inRange(n: number): boolean {
+  return Number.isInteger(n) && n >= ASK_COACH_REMINDER_HOURS_MIN && n <= ASK_COACH_REMINDER_HOURS_MAX;
+}
+
+/** The stored value → hours. Missing, not a whole number or out of 1..168 → null (caller falls back to 12). */
+export function parseReminderHours(raw: string | null | undefined): number | null {
+  if (raw == null || !/^\s*\d+\s*$/.test(raw)) return null;
+  const n = Number(raw.trim());
+  return inRange(n) ? n : null;
+}
+
+/** PUT body `{ reminderHours }`: a whole number 1..168. Strings are refused (no "12" → 12 coercion). */
+export function validReminderHoursInput(body: unknown): { ok: true; value: number } | { ok: false } {
+  const v = (body && typeof body === 'object') ? (body as { reminderHours?: unknown }).reminderHours : undefined;
+  return typeof v === 'number' && inRange(v) ? { ok: true, value: v } : { ok: false };
+}
 
 /** The push kind of the leader's reminder. */
 export const ASK_COACH_UNHANDLED_KIND = 'ask_coach_unhandled';

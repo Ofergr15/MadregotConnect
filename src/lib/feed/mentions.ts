@@ -70,10 +70,19 @@ export function mentionPlainText(body: string): string {
   return body.replace(MENTION_RE, (_m, name: string) => `@${name}`);
 }
 
+/**
+ * `text` cut to `max` characters as a person counts them (code points), with "…" when cut.
+ * `String.slice` counts UTF-16 units, so a cut through an emoji left half a surrogate pair
+ * on the lock screen (a "?" box where the 🏃 was).
+ */
+export function clipPreview(text: string, max = 80): string {
+  const chars = Array.from(text);
+  return chars.length > max ? `${chars.slice(0, max).join('')}…` : text;
+}
+
 /** A plain-text preview of a body, tokens rendered, whitespace collapsed, clipped at `max`. */
 export function mentionPreview(body: string, max = 80): string {
-  const plain = mentionPlainText(body).trim().replace(/\s+/g, ' ');
-  return plain.length > max ? `${plain.slice(0, max)}…` : plain;
+  return clipPreview(mentionPlainText(body).trim().replace(/\s+/g, ' '), max);
 }
 
 /**
