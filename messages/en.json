@@ -1789,7 +1789,11 @@
     "pendingSignOutLink": "Sign out",
     "pendingSignOut": "Sign out",
     "sessionExpired": "Your session expired. Please sign in again — your choices are saved.",
-    "signInAgain": "Sign in again"
+    "signInAgain": "Sign in again",
+    "phoneStripTitle": "The app isn't installed on your phone yet",
+    "phoneStripSub": "That is where the coach's notifications arrive",
+    "phoneStripInstall": "Install",
+    "phoneStripHide": "Hide for a week"
   },
   "join": {
     "joinYourTeam": "Join Your Team",
@@ -3311,7 +3315,12 @@
     "noSession": "Your sign-in has expired. Close the app and open it again.",
     "retry": "Try again",
     "back": "Back",
-    "meSuffix": "me"
+    "meSuffix": "me",
+    "imageAlt": "Training plan",
+    "imageClose": "Close",
+    "imageEnlarge": "Enlarge image",
+    "aiAsk": "Ask the AI coach",
+    "aiAlt": "AI coach"
   },
   "groupChat": {
     "title": "Group chat",
@@ -3358,6 +3367,23 @@
         "haha": "Laugh",
         "wow": "Wow"
       }
+    },
+    "receipts": {
+      "stateSent": "Sent",
+      "stateDelivered": "Delivered",
+      "stateRead": "Read",
+      "open": "{state}. Message info and who read it",
+      "title": "Message info",
+      "readBy": "Read by",
+      "deliveredTo": "Delivered to",
+      "waiting": "Not delivered yet to",
+      "nobody": "No one yet",
+      "readAt": "Read {time}",
+      "deliveredAt": "Delivered {time}",
+      "close": "Close",
+      "avatars": "Read up to here by {names}",
+      "avatarsMore": "Read up to here by {names} and {n} more",
+      "note": "The read time is when they last opened the chat."
     }
   },
   "teammate": {
@@ -5086,7 +5112,10 @@
     "sentTitle": "The approval will arrive by email",
     "sentBody": "To <email></email>. When you're approved, the message goes there.",
     "sentHelp": "Didn't get it? Check spam",
-    "fix": "Fix the address"
+    "fix": "Fix the address",
+    "groupN": "Group {n}",
+    "goal": "Marathon goal {goal}",
+    "goalSub": "Marathon goal sub {time}"
   },
   "trainee": {
     "bands": {
@@ -7391,7 +7420,7 @@
           "title": "Retention and deletion",
           "items": [
             "Your data is kept while your account is active in the club.",
-            "Deleting your account: in the app, Settings → \"Delete account\". You can also email us; email requests are handled within 7 days. Your identifying details are removed; anonymous numbers stay in the club's statistics. You can also email us.",
+            "Deleting your account: in the app, Settings → \"Delete account\". You can also email us; email requests are handled within 7 days. Your identifying details are removed; anonymous numbers stay in the club's statistics.",
             "Race and \"near me\" locations: as described above."
           ]
         },
@@ -7402,7 +7431,7 @@
             "What we collect at registration: name, email, phone and birth date; under 18, also a parent's or guardian's name, phone and consent; current framework and goal, training experience and fitness, available days and equipment, sleep and recovery, and health and safety questions. After joining, the same data is collected as for any club member, as described in \"What we collect\" above.",
             "Health answers and the parent's or guardian's details are seen only by the coaching staff and club admins.",
             "No public GPS or photos: the runs, GPS routes, photos and posts of program members are not shown publicly or outside the club. Inside the club, other members do not see them either, nor their name, photo, birthday or place on a board — only the young members themselves and the coaches and club staff.",
-            "A parent or guardian can ask us to delete a minor's account or registration form through the email address at the bottom of this page, like any email deletion request; the request is handled within 7 days."
+            "Deleting the account in the app (Settings → \"Delete account\") also deletes the registration form, including the parent's or guardian's details, their consent and the health answers. A parent or guardian can also ask us to delete a minor's account or registration form through the email address at the bottom of this page, like any email deletion request; the request is handled within 7 days."
           ]
         },
         {
@@ -7520,6 +7549,10 @@
     "use_ui": "UI part",
     "row": "{label}: {ratio}, {verdict}"
   },
+  "csvDownload": {
+    "failed": "Download failed",
+    "httpError": "Error {status}"
+  },
   "paceMark": {
     "on": "on plan",
     "fast": "faster than plan",
@@ -7530,6 +7563,30 @@
     "fallbackName": "Race",
     "km": "{km} km",
     "footnote": "Calculated automatically from your runs that match a race day on the calendar"
+  },
+  "inviteMailFailed": {
+    "resent": "Sent again ✓",
+    "notSent": "Still not sent",
+    "notSentWithReason": "Still not sent — {reason}",
+    "tooSoon": "Already sent just now — wait a moment before trying again",
+    "resendFailed": "Resending failed",
+    "formFailed": "The email was not sent (details form)",
+    "installFailed": "The email was not sent (install email)",
+    "sending": "Sending…",
+    "resend": "Resend"
+  },
+  "watchWeekStory": {
+    "loadFailed": "We couldn't load the story",
+    "empty": "No story for this week",
+    "retryLater": "You can try again in a moment",
+    "onlyRunners": "The story is only built for members who ran this week",
+    "close": "Close"
+  },
+  "clubUpdatePost": {
+    "menuLabel": "Update actions",
+    "breaking": "Flash",
+    "edited": "edited",
+    "react": "React"
   },
   "coachTourSwitch": {
     "label": "Coach tour and blue dots",
