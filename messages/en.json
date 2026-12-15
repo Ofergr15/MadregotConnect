@@ -2823,7 +2823,9 @@
     "surveysClosedSub": "closed · since {date}",
     "closedTag": "closed",
     "newSection": "New",
-    "newSectionHint": "Since you last looked"
+    "newSectionHint": "Since you last looked",
+    "kudosGiven": "Given",
+    "kudosGive": "Kudos"
   },
   "notificationPrefs": {
     "pushHeader": "Push",

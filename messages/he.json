@@ -2823,7 +2823,9 @@
     "surveysClosedSub": "נסגרו · מ-{date}",
     "closedTag": "נסגר",
     "newSection": "חדש",
-    "newSectionHint": "מה שהגיע מאז שהסתכלת לאחרונה"
+    "newSectionHint": "מה שהגיע מאז שהסתכלת לאחרונה",
+    "kudosGiven": "ניתן",
+    "kudosGive": "כיף"
   },
   "notificationPrefs": {
     "pushHeader": "פוש",
