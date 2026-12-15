@@ -300,6 +300,12 @@ export const FEATURES = {
   /** r-chat-standard 8: run chat stops jumping to the bottom while reading, with a "new messages" pill; a failed send
    *  in the run-together chat keeps its text with "שוב". */
   native_run_chat_scroll: { label: 'צ׳אט ריצה: גלילה בלי קפיצות (אפליקציה)', defaultEnabled: false },
+  /** IC-1 (gaps-notifications 15.12 #1): the app-icon badge follows inbox unread (the bell's count): set on foreground,
+   *  after reading a row and on "mark all read"; 0 on sign-out, never in demo. Native branch r-ic1-badge. */
+  native_inbox_app_badge: { label: 'מספר ההתראות שלא נקראו על סמל האפליקציה (אפליקציה)', defaultEnabled: false },
+  /** IC-4 (gaps-ui-ux 15.12 #1): a launch that can't reach the server shows this account's saved feed / week / profile
+   *  under the offline banner (with retry) instead of the server-unavailable card. Native branch r-ic4-offline-launch. */
+  native_offline_launch: { label: 'פתיחה בלי רשת: הצגת התוכן השמור (אפליקציה)', defaultEnabled: false },
   /** r-chat-standard SOON: run chat on group chat's conventions — day separators, layout by the app language. */
   native_chat_converge: { label: 'צ׳אט ריצה: אחידות עם צ׳אט קבוצה (אפליקציה)', defaultEnabled: false },
   /** S2: group-chat pushes (kinds group_chat_message / group_chat_mention) get their own notification switch,
