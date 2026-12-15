@@ -1672,6 +1672,7 @@
     "nudgeCta": "Finish it",
     "nudgeSkip": "Skip",
     "nudgeSkipNote": "Even after you skip, the score stays up top next to your notifications",
+    "nudgeSkipNoteV2": "We'll remind you again tomorrow, until everything is set.",
     "pillLabel": "to do",
     "pillAria": "Finish your profile — {done} of {total}",
     "destDatasource": "Profile · Data source",
@@ -2666,7 +2667,8 @@
     "weekStartDateHint": "Any day you pick snaps to that week's Sunday. The range is set automatically.",
     "choosePdf": "Choose PDF",
     "noFileSelected": "No file selected",
-    "uploadAtLeastOnePdf": "Please upload at least one PDF"
+    "uploadAtLeastOnePdf": "Please upload at least one PDF",
+    "nutritionDay": "Day {day}"
   },
   "install": {
     "title": "First — add it to your home screen",
@@ -2990,6 +2992,7 @@
   },
   "feed": {
     "composerPlaceholder": "What's new?",
+    "pinnedUp": "Pinned to top",
     "loadError": "Failed to load the feed",
     "deleteError": "Failed to delete",
     "retry": "Try again",
@@ -3300,7 +3303,8 @@
     "openFailed": "Couldn't open the chat.",
     "noSession": "Your sign-in has expired. Close the app and open it again.",
     "retry": "Try again",
-    "back": "Back"
+    "back": "Back",
+    "meSuffix": "me"
   },
   "groupChat": {
     "title": "Group chat",
@@ -4634,7 +4638,8 @@
       "save": "{n, plural, =0 {Pick workouts to save} one {Save one workout to the book} other {Save # workouts to the book}}",
       "written": "{n, plural, one {Saved one workout} other {Saved <m>#</m> workouts}} · Close",
       "failed": "Saving failed. Try again.",
-      "nameTaken": "One of the names is already in the book. Try again."
+      "nameTaken": "One of the names is already in the book. Try again.",
+      "looksLike": "Looks like: {kind} — tap to choose"
     },
     "fromClubNote": "No personal plan for this week yet: this is the senior group's week, at {name}'s pace.",
     "coachPaceBanner": "{name}'s paces come from the baseline you set — until the first test.",
@@ -4701,6 +4706,10 @@
     "openPicker": "View as…"
   },
   "academyTools": {
+    "migrationEntryTitle": "Academy move",
+    "migrationEntryDone": "with a first week",
+    "migrationEntryOnTheWay": "on the way",
+    "migrationEntryStuck": "stuck",
     "waiting": {
       "paceFaster": "{name} is faster than the plan {kinds}",
       "paceSlower": "{name} is slower than the plan {kinds}",
@@ -6636,6 +6645,9 @@
     "surveyClosesHours": "Closes in {n, plural, one {an hour} other {# hours}}",
     "surveyAnswered": "{n, plural, =0 {No answers yet} one {1 answer} other {# answers}}",
     "whoAnswered": "Who answered",
+    "surveyDraftMulti": "You can pick several answers",
+    "surveyDraftSingle": "One answer",
+    "surveyMultiHint": "You can pick several",
     "whereShown": "Where it shows",
     "placeFeed": "Feed post",
     "placeCircle": "Madregot circle",
@@ -7538,5 +7550,10 @@
     "use_large": "large text",
     "use_ui": "UI part",
     "row": "{label}: {ratio}, {verdict}"
+  },
+  "paceMark": {
+    "on": "on plan",
+    "fast": "faster than plan",
+    "slow": "slower than plan"
   }
 }

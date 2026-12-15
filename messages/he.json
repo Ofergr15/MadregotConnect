@@ -1672,6 +1672,7 @@
     "nudgeCta": "להשלמה",
     "nudgeSkip": "דלג",
     "nudgeSkipNote": "גם אחרי דלג, הציון נשאר למעלה ליד ההתראות",
+    "nudgeSkipNoteV2": "נזכיר שוב מחר, עד שהכול מסודר.",
     "pillLabel": "להשלים",
     "pillAria": "השלמת הפרופיל — {done} מתוך {total}",
     "destDatasource": "פרופיל · מקור נתונים",
@@ -2666,7 +2667,8 @@
     "weekStartDateHint": "כל תאריך שתבחרו יתעגל ליום ראשון של אותו שבוע. הטווח נקבע אוטומטית.",
     "choosePdf": "בחירת PDF",
     "noFileSelected": "לא נבחר קובץ",
-    "uploadAtLeastOnePdf": "יש להעלות לפחות קובץ PDF אחד"
+    "uploadAtLeastOnePdf": "יש להעלות לפחות קובץ PDF אחד",
+    "nutritionDay": "יום {day}"
   },
   "install": {
     "title": "קודם כל — מוסיפים לבית",
@@ -2990,6 +2992,7 @@
   },
   "feed": {
     "composerPlaceholder": "מה חדש אצלך?",
+    "pinnedUp": "נעוץ למעלה",
     "loadError": "שגיאה בטעינת הפיד",
     "deleteError": "שגיאה במחיקה",
     "retry": "נסו שוב",
@@ -3300,7 +3303,8 @@
     "openFailed": "לא הצלחנו לפתוח את השיחה.",
     "noSession": "פג תוקף ההתחברות. סגור את האפליקציה ופתח אותה מחדש.",
     "retry": "נסו שוב",
-    "back": "חזרה"
+    "back": "חזרה",
+    "meSuffix": "אני"
   },
   "groupChat": {
     "title": "צ׳אט קבוצה",
@@ -4634,7 +4638,8 @@
       "save": "{n, plural, =0 {לבחור אימונים לשמירה} one {לשמור אימון אחד בספר} other {לשמור # אימונים בספר}}",
       "written": "{n, plural, one {נשמר אימון אחד} other {נשמרו <m>#</m> אימונים}} · סגירה",
       "failed": "השמירה נכשלה. נסו שוב.",
-      "nameTaken": "יש בספר כבר אימון באחד השמות. נסו שוב."
+      "nameTaken": "יש בספר כבר אימון באחד השמות. נסו שוב.",
+      "looksLike": "נראה כמו: {kind} — לבחור"
     },
     "fromClubNote": "אין עדיין תוכנית אישית לשבוע הזה: זה השבוע של הבוגרת, בקצב של {name}.",
     "coachPaceBanner": "הקצבים של {name} לפי בסיס הקצב שקבעת — עד הטסט הראשון.",
@@ -4701,6 +4706,10 @@
     "openPicker": "להתחבר בתור…"
   },
   "academyTools": {
+    "migrationEntryTitle": "מעבר האקדמיה",
+    "migrationEntryDone": "עם שבוע ראשון",
+    "migrationEntryOnTheWay": "בדרך",
+    "migrationEntryStuck": "תקועים",
     "waiting": {
       "paceFaster": "{name} מהיר מהתוכנית {kinds}",
       "paceSlower": "{name} איטי מהתוכנית {kinds}",
@@ -6636,6 +6645,9 @@
     "surveyClosesHours": "נסגר בעוד {n, plural, one {שעה} other {# שעות}}",
     "surveyAnswered": "{n, plural, =0 {עוד אף אחד לא ענה} one {ענה אחד} other {# ענו}}",
     "whoAnswered": "מי ענה",
+    "surveyDraftMulti": "אפשר לבחור כמה תשובות",
+    "surveyDraftSingle": "תשובה אחת",
+    "surveyMultiHint": "אפשר לבחור כמה",
     "whereShown": "איפה זה מופיע",
     "placeFeed": "פוסט בפיד",
     "placeCircle": "עיגול מדרגות",
@@ -7538,5 +7550,10 @@
     "use_large": "טקסט גדול",
     "use_ui": "רכיב",
     "row": "{label}: {ratio}, {verdict}"
+  },
+  "paceMark": {
+    "on": "בתוכנית",
+    "fast": "מהר מהתוכנית",
+    "slow": "איטי מהתוכנית"
   }
 }
