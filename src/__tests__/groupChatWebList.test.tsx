@@ -53,7 +53,9 @@ describe('/chat list', () => {
   it('muted chat: grey quiet badge with its count; the header total leaves it out', async () => {
     const { host } = await render();
     const quiet = host.querySelector('[data-quiet]');
-    expect(quiet?.textContent).toBe('7');
+    // The visible count; the screen reader gets the sentence in the sr-only span (task 262).
+    expect(quiet?.querySelector('[aria-hidden]')?.textContent).toBe('7');
+    expect(quiet?.querySelector('.sr-only')?.textContent).toContain('7');
     expect(quiet?.className).toContain('text-ink-400');
     expect(host.querySelector('h1')?.parentElement?.textContent).toContain('4');
     expect(host.querySelectorAll('a[href^="/chat/"]').length).toBe(2);

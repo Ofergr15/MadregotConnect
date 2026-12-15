@@ -22,6 +22,8 @@ import { deleteAuthUsersByEmail, softRemove, stravaLoginEmail } from '@/lib/admi
  *  4. Face-recognition rows (athlete_faces / detected_faces) deleted.
  *  5. Native devices revoked (athlete_devices + device_tokens): no more APNs pushes and the
  *     phone's device credentials stop working.
+ *  1b. eraseYouthData: u21_registrations (by address, before anonymise rewrites it), youth_health,
+ *      youth_guardian_consent, youth_messages.
  *  5b. eraseMemberContent: activity_streams traces, comment text, avatar + feed uploads.
  *  0. (first, see below) The Supabase auth user(s) deleted — the session's address, the row's, the Strava one —
  *     so the refresh token dies and the next sign-in creates nobody.
@@ -210,6 +212,34 @@ export async function auditSelfDelete(db: SupabaseClient, athleteId: string, req
   }
 }
 
+/** Youth tables keyed by athlete_id (migrations 414, 415). They cascade from athletes, but the
+ *  account is anonymised, not deleted, so the cascade never fires: delete them explicitly. */
+export const YOUTH_ATHLETE_TABLES = ['youth_health', 'youth_guardian_consent', 'youth_messages'] as const;
+
+/** Escape LIKE wildcards so an address is matched literally (case-insensitively) by ilike. */
+const likeLiteral = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
+
+/**
+ * Youth data: the U21 registration form (migration 199 — guardian name/phone/consent, health
+ * answers) has no athlete_id, so it is matched by the member's real address(es), case-insensitively.
+ * Runs BEFORE anonymise rewrites row.email. A missing table (unapplied migration) is nothing to delete.
+ */
+export async function eraseYouthData(db: SupabaseClient, athleteId: string, emails: Array<string | null | undefined>): Promise<string[]> {
+  const failed: string[] = [];
+  const real = [...new Set(emails
+    .filter((e): e is string => !!e && !DELETED_EMAIL.test(e) && !/@strava\.madregot\.local$/i.test(e))
+    .map((e) => e.trim().toLowerCase()))];
+  for (const email of real) {
+    const { error } = await db.from('u21_registrations').delete().ilike('email', likeLiteral(email));
+    if (error && !missing(error)) failed.push(`u21_registrations: ${error.message}`);
+  }
+  for (const table of YOUTH_ATHLETE_TABLES) {
+    const { error } = await db.from(table).delete().eq('athlete_id', athleteId);
+    if (error && !missing(error)) failed.push(`${table}: ${error.message}`);
+  }
+  return failed;
+}
+
 export async function selfDeleteAccount(db: SupabaseClient, row: SelfRow, sessionEmail: string | null, opts: { resume?: boolean } = {}): Promise<SelfDeleteResult> {
   const failed: string[] = [];
   const startedAt = new Date().toISOString();
@@ -220,6 +250,8 @@ export async function selfDeleteAccount(db: SupabaseClient, row: SelfRow, sessio
   // after that could only find the session's address. A failure here stops before anything else changes.
   const auth = await deleteAuthUsersByEmail(db, [sessionEmail, row.email, stravaLoginEmail(row.strava_athlete_id)]);
   if (auth.error) return { ok: false, error: `auth: ${auth.error}`, stravaDeauthorized, devicesRevoked: 0, authUsers: auth.deleted, failed: [`auth: ${auth.error}`] };
+
+  failed.push(...(await eraseYouthData(db, row.id, [sessionEmail, row.email])));
 
   if (!opts.resume) {
     const { error: rpcError } = await db.rpc('anonymise_athlete', { target: row.id, admin_id: null });

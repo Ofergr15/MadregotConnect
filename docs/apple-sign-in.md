@@ -21,6 +21,22 @@ must also offer Sign in with Apple. Shipped default **OFF** behind the club-wide
 
 A signed-in member can tie their Apple ID to their own row with `{ action: 'link', identityToken, nonce }` plus
 their Bearer token (the only way in for someone who chose Hide My Email). The native "link" UI is not built yet.
+The link answers (contract: `docs/native-contracts/apple-link.md`):
+
+| answer | when |
+|---|---|
+| `200 { ok: true, linked: true }` | linked now, **or** this same Apple ID was already on the caller's row (idempotent) |
+| `409 { error: 'already-linked-self' }` | the caller's row already holds a **different** Apple ID — it is never re-pointed from here |
+| `409 { error: 'apple-taken' }` | this Apple ID is already linked to **another** account |
+| `403 { error: 'no-athlete' }` / `401` | no athlete row behind the session / no verified session |
+| `503 { error: 'not-ready' }` | migration 398 not pasted |
+
+Neither 409 names the other account, and no answer echoes an Apple `sub` or an Apple email.
+
+`GET /api/auth/me` carries `appleLinked: boolean` — whether the **caller's own** row holds an Apple ID, so the app
+can show "linked" or offer the link button. Only the boolean: the `sub` and the Apple email never leave the server.
+It is `false` for a coaches-only account, a viewer, while viewing as someone, and when the read fails (e.g. 398
+not pasted). It is not behind `apple_signin` (it only describes the caller's own row).
 
 ## What the owner must do
 

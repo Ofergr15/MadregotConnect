@@ -161,7 +161,7 @@ export function BookImport({ onClose, onImported }: { onClose: () => void; onImp
                     <div className="border-b border-[#EFEFF4] px-4 pb-3" onClick={e => e.stopPropagation()}>
                       {kindHint(row.kind, kinds[row.key] ?? null) && (
                         <button type="button" onClick={() => setKinds(k => ({ ...k, [row.key]: row.kind }))} className="min-h-[36px] text-[13px] font-bold text-brand-600">
-                          נראה כמו: {t(`chip.${row.kind}`)} — לבחור
+                          {t('import.looksLike', { kind: t(`chip.${row.kind}`) })}
                         </button>
                       )}
                       <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1">
