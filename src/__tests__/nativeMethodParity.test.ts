@@ -16,7 +16,6 @@ const NO_ROUTE: readonly string[] = [
   'DELETE api/admin/access-groups/:param',
   'DELETE api/admin/access-groups/:param/members',
   'DELETE api/admin/surveys/recurring',
-  'DELETE api/pro/white-papers/:param',
   'GET api/admin/access-groups',
   'GET api/admin/access-groups/:param',
   'GET api/admin/ai-summaries',
@@ -24,7 +23,6 @@ const NO_ROUTE: readonly string[] = [
   'GET api/admin/users/:param/screens',
   'GET api/ai-summaries/:param',
   'GET api/ai-summaries/latest',
-  'GET api/pro/white-papers',
   'PATCH api/admin/access-groups/:param',
   'PATCH api/admin/surveys/recurring',
   'POST api/admin/access-groups',
@@ -35,7 +33,6 @@ const NO_ROUTE: readonly string[] = [
   'POST api/admin/surveys/recurring',
   'POST api/auth/email-link/redeem',
   'POST api/client-metrics',
-  'POST api/pro/white-papers',
   'PUT api/admin/access-groups/:param/screens',
   'PUT api/admin/ai-summaries/:param',
 ];
