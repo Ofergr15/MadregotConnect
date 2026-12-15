@@ -68,8 +68,14 @@ afterEach(() => {
 describe('pages on an empty API body ({})', () => {
   it('Home renders the public page, no stats band, no throw', async () => {
     const host = await render(HomePage);
-    expect(errors).toEqual([]);
+    // Home shows a text-less loading frame until its session check settles (two lazy imports +
+    // silent re-auth), which can outlast render()'s 20 ms on a loaded CI runner — wait for it.
+    // Each step is its own act() so React flushes the update between checks.
+    for (let i = 0; i < 150 && !host.textContent; i++) {
+      await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    }
     expect(host.textContent?.length).toBeGreaterThan(0);
+    expect(errors).toEqual([]);
   });
 
   it('/dashboard/week renders an empty week, no throw', async () => {

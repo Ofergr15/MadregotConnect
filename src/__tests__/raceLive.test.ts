@@ -205,6 +205,17 @@ describe('replay dry run (whole path: feed → store → claim → push → feed
     }
   });
 
+  it('eventId (the staff "pull now"): only that race is ticked; another active race is untouched', async () => {
+    const db = seed();
+    db.tables.race_live_config.push({ ...db.tables.race_live_config[0], event_id: 'ev-other', last_polled_at: null });
+    const out = await raceLiveTick({ db, nowMs: 600e3, force: true, eventId: EVENT });
+    expect(out.races).toBe(1);
+    expect(db.tables.race_live_config.find((c: any) => c.event_id === 'ev-other').last_polled_at).toBeNull();
+    expect(db.tables.race_live_config.find((c: any) => c.event_id === EVENT).last_polled_at).not.toBeNull();
+    const none = await raceLiveTick({ db, nowMs: 600e3, force: true, eventId: 'ev-missing' });
+    expect(none.races).toBe(0);
+  });
+
   it('an opted-out runner is never stored, announced or shown to others', async () => {
     const db = seed({ optOut: ['r1'] });
     for (let t = 0; t <= 4 * 3600; t += 300) await raceLiveTick({ db, nowMs: t * 1000, force: true });
