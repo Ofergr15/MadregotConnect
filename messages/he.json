@@ -7520,6 +7520,10 @@
     "use_ui": "רכיב",
     "row": "{label}: {ratio}, {verdict}"
   },
+  "csvDownload": {
+    "failed": "ההורדה נכשלה",
+    "httpError": "שגיאה {status}"
+  },
   "paceMark": {
     "on": "בתוכנית",
     "fast": "מהר מהתוכנית",

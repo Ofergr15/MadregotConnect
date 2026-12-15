@@ -7520,6 +7520,10 @@
     "use_ui": "UI part",
     "row": "{label}: {ratio}, {verdict}"
   },
+  "csvDownload": {
+    "failed": "Download failed",
+    "httpError": "Error {status}"
+  },
   "paceMark": {
     "on": "on plan",
     "fast": "faster than plan",
