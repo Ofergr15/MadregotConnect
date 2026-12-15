@@ -2666,7 +2666,8 @@
     "weekStartDateHint": "כל תאריך שתבחרו יתעגל ליום ראשון של אותו שבוע. הטווח נקבע אוטומטית.",
     "choosePdf": "בחירת PDF",
     "noFileSelected": "לא נבחר קובץ",
-    "uploadAtLeastOnePdf": "יש להעלות לפחות קובץ PDF אחד"
+    "uploadAtLeastOnePdf": "יש להעלות לפחות קובץ PDF אחד",
+    "nutritionDay": "יום {day}"
   },
   "install": {
     "title": "קודם כל — מוסיפים לבית",

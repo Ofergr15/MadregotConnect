@@ -139,7 +139,6 @@
   "components/MaintenanceToggle.tsx",
   "components/NotificationCenter.tsx",
   "components/NotificationPrefs.tsx",
-  "components/NutritionPlanView.tsx",
   "components/PersonalInfo.tsx",
   "components/PersonalRecords.tsx",
   "components/RaceHistory.tsx",
