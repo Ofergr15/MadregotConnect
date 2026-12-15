@@ -180,7 +180,6 @@
   "components/academy/ManageMembersSheets.tsx",
   "components/academy/MemberSheet.tsx",
   "components/academy/MigrationBoard.tsx",
-  "components/academy/MigrationEntry.tsx",
   "components/academy/MoveInPanel.tsx",
   "components/academy/MyTest.tsx",
   "components/academy/MyTestsCard.tsx",

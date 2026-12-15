@@ -4702,6 +4702,10 @@
     "openPicker": "View as…"
   },
   "academyTools": {
+    "migrationEntryTitle": "Academy move",
+    "migrationEntryDone": "with a first week",
+    "migrationEntryOnTheWay": "on the way",
+    "migrationEntryStuck": "stuck",
     "waiting": {
       "paceFaster": "{name} is faster than the plan {kinds}",
       "paceSlower": "{name} is slower than the plan {kinds}",
