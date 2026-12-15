@@ -1672,6 +1672,7 @@
     "nudgeCta": "להשלמה",
     "nudgeSkip": "דלג",
     "nudgeSkipNote": "גם אחרי דלג, הציון נשאר למעלה ליד ההתראות",
+    "nudgeSkipNoteV2": "נזכיר שוב מחר, עד שהכול מסודר.",
     "pillLabel": "להשלים",
     "pillAria": "השלמת הפרופיל — {done} מתוך {total}",
     "destDatasource": "פרופיל · מקור נתונים",
