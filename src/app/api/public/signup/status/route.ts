@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { reportRouteError } from '@/lib/sentry/report-route-error';
 import { createServerClient } from '@/lib/supabase/server';
 import { APPROVER_EMAILS } from '@/lib/constants';
 import { recipientsForKind } from '@/lib/notifications/routing';
@@ -150,6 +151,7 @@ export async function POST(request: Request) {
     return NextResponse.json(out);
   } catch (err) {
     console.error('[signup/status] failed:', err);
+    reportRouteError('public/signup/status', err);
     return NextResponse.json({ error: 'failed' }, { status: 500 });
   }
 }

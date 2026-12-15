@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { reportRouteError } from '@/lib/sentry/report-route-error';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 
@@ -11,6 +12,16 @@ export const dynamic = 'force-dynamic';
  * that rule. Only things that wait for an action; the screen hides a zero.
  */
 export async function GET(request: Request) {
+  try {
+    return await needsYou(request);
+  } catch (err) {
+    console.error('[admin/needs-you] failed:', err);
+    reportRouteError('admin/needs-you', err);
+    return NextResponse.json({ error: 'Failed to load' }, { status: 500 });
+  }
+}
+
+async function needsYou(request: Request) {
   const { denied } = await requireStaffCaller(request);
   if (denied) return denied;
   const db = createServerClient();

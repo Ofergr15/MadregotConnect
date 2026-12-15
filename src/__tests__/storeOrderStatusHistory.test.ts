@@ -2,8 +2,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createMemoryDb } from './helpers/memory-db';
 import { statusEvent, toHistory, isOrderStatus } from '@/lib/store/order-history';
 
-let user: { athleteId: string | null; name: string; isStaff: boolean } = { athleteId: 'staff-1', name: 'Dana Coach', isStaff: true };
-vi.mock('@/lib/auth-session', () => ({ requireSession: async () => ({ ok: true, user }), authError: () => new Response(null, { status: 401 }) }));
+type Caller = { athleteId: string | null; role: string; isSuperUser: boolean; isStaff: boolean };
+const ADMIN: Caller = { athleteId: 'staff-1', role: 'admin', isSuperUser: false, isStaff: true };
+let user: Caller = ADMIN;
+vi.mock('@/lib/auth/self-or-staff', () => ({ resolveVerifiedCaller: async () => ({ denied: null, caller: user }) }));
 let db: ReturnType<typeof createMemoryDb>;
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
 
@@ -17,13 +19,15 @@ function seed(migrated = true) {
   db = createMemoryDb({
     schema: {
       store_orders: ['id', 'athlete_id', 'status', 'total', 'contact_phone', 'notes', 'created_at'],
+      athletes: ['id', 'name', 'avatar_url'],
       ...(migrated ? { store_order_status_events: ['id', 'order_id', 'from_status', 'to_status', 'changed_by', 'changed_by_name', 'changed_at'] } : {}),
     },
   });
   db.tables.store_orders.push({ id: 'o1', athlete_id: 'a1', status: 'pending_payment', total: 120, created_at: '2026-11-01T10:00:00Z' });
+  db.tables.athletes.push({ id: 'staff-1', name: 'Dana Coach', avatar_url: null });
 }
 
-beforeEach(() => { seed(); user = { athleteId: 'staff-1', name: 'Dana Coach', isStaff: true }; });
+beforeEach(() => { seed(); user = ADMIN; });
 
 describe('order history helpers', () => {
   it('no event for a no-op change', () => {
@@ -62,15 +66,15 @@ describe('PATCH /api/admin/store/orders/[id] records who changed what', () => {
     expect((await patch({ status: 'fulfilled' })).status).toBe(200);
     expect(db.tables.store_orders[0].status).toBe('fulfilled');
   });
-  it('rejects a non-staff caller and a bad status', async () => {
+  it('rejects a coach and a bad status', async () => {
     expect((await patch({ status: 'shipped' })).status).toBe(400);
-    user = { athleteId: 'r1', name: 'Runner', isStaff: false };
+    user = { athleteId: 'c1', role: 'coach', isSuperUser: false, isStaff: true };
     expect((await patch({ status: 'paid' })).status).toBe(403);
   });
 });
 
 describe('GET …/history', () => {
-  it('staff read the history', async () => {
+  it('an admin reads the history', async () => {
     await patch({ status: 'paid' });
     await patch({ status: 'fulfilled' });
     const res = await get();
@@ -79,8 +83,8 @@ describe('GET …/history', () => {
     expect(h).toHaveLength(2);
     expect(h[0]).toMatchObject({ by: { id: 'staff-1', name: 'Dana Coach' } });
   });
-  it('is staff-only', async () => {
-    user = { athleteId: 'r1', name: 'Runner', isStaff: false };
+  it('is admin + super user only (a coach gets 403)', async () => {
+    user = { athleteId: 'c1', role: 'coach', isSuperUser: false, isStaff: true };
     expect((await get()).status).toBe(403);
   });
   it('503 before the migration', async () => {

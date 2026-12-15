@@ -5,15 +5,13 @@ import { createServerClient } from '@/lib/supabase/server';
 import { guardChatChange } from '@/lib/group-chat/change-guard';
 import { resolveVerifiedCaller, type VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { getStreamServerClient, CHANNEL_TYPE } from '@/lib/stream/server';
-import { notifyAthlete } from '@/lib/push';
 import { ensureGroupChannel, groupChannelId, groupChatMembers } from '@/lib/group-chat/server';
 import { chatExclusions } from '@/lib/group-chat/mutes';
-import { chatPushCopy, loadGroupChatPushPlan } from '@/lib/group-chat/push-server';
+import { pushGroupChatMessage } from '@/lib/group-chat/push-server';
 import {
   cleanClientId, cleanText, mayDelete, mayEdit, mayEnter,
 } from '@/lib/group-chat/logic';
 import { internalErrorBody } from '@/lib/api-error';
-import { groupChatKindOn, groupChatPushCategory } from '@/lib/group-chat/notif-kind';
 
 export const dynamic = 'force-dynamic';
 
@@ -122,41 +120,11 @@ export async function POST(request: Request) {
 
     // The sender gets {ok,id} now; the push fan-out runs after the response is sent.
     const authorId = caller.athleteId;
-    await afterResponse(async () => {
-      try {
-        const [{ data: author }, { data: group }, ownChannel] = await Promise.all([
-          db.from('athletes').select('name').eq('id', authorId).maybeSingle(),
-          db.from('groups').select('name').eq('id', groupId).maybeSingle(),
-          // S2 (group_chat_notif_kind, default off): on = the chat's own `group_chat` switch governs
-          // these pushes; off (or a failed read) = `teammates`, as always.
-          groupChatKindOn(db),
-        ]);
-        const category = groupChatPushCategory(ownChannel);
-        // Task 219: one planner decides who is pushed and with what (mute, @mention, blocks) — the
-        // same one the staff dry run (/api/group-chat/push-preview) answers with. `muted` comes from
-        // the gate: one read of group_chat_mutes, fails open.
-        const plan = await loadGroupChatPushPlan(db, { groupId, authorId, members, text, muted });
-        const ctx = { authorName: author?.name ?? null, groupName: group?.name || '', preview: plan.preview };
-        await Promise.all(plan.send.map(async (entry) => {
-          try {
-            await notifyAthlete({
-              athleteId: entry.athleteId,
-              kind: entry.kind,
-              actorAthleteId: authorId,
-              copy: (locale) => chatPushCopy(entry, locale, ctx),
-              url: entry.url,
-              tag: entry.tag,
-              category,
-            });
-          } catch (e) {
-            // The message is in the chat already; a failed push must not fail the send.
-            console.error('group chat notification failed:', e);
-          }
-        }));
-      } catch (e) {
-        console.error('group chat push fan-out failed:', e);
-      }
-    });
+    // Task 219: one planner decides who is pushed and with what (mute, @mention, blocks) — the
+    // same one the staff dry run (/api/group-chat/push-preview) answers with, and the photo send
+    // uses. `muted` comes from the gate: one read of group_chat_mutes, fails open. S2
+    // (group_chat_notif_kind, default off) picks the category inside pushGroupChatMessage.
+    await afterResponse(() => pushGroupChatMessage(db, { groupId, authorId, members, text, muted }));
     return NextResponse.json({ ok: true, id: sentId });
   } catch (err: unknown) {
     console.error('POST /api/group-chat/messages error:', err);

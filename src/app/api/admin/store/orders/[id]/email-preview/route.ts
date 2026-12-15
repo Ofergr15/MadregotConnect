@@ -1,20 +1,24 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
-import { requireSession, authError } from '@/lib/auth-session';
+import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { MAILED_STATUSES, isOrderStatus, orderStatusEmail } from '@/lib/store/order-status-email';
 
 export const dynamic = 'force-dynamic';
 
 /**
- * GET /api/admin/store/orders/:id/email-preview?status=paid — staff only (the same gate as PATCH on the
- * order). DRY RUN (task 307): builds the status mail this order's member would get and returns it;
+ * GET /api/admin/store/orders/:id/email-preview?status=paid — admin + super user only (the same gate as
+ * PATCH on the order). DRY RUN (task 307): builds the status mail this order's member would get and returns it;
  * nothing is sent and nothing is written (storeOrderStatusEmail.test.ts pins both). `status` defaults
  * to the order's current one. The member's address is never returned, only whether there is one.
  */
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const auth = await requireSession(request);
-  if (!auth.ok) return authError(auth);
-  if (!auth.user.isStaff) return NextResponse.json({ error: 'Staff access required', code: 'staff_required' }, { status: 403 });
+  const { denied, caller } = await resolveVerifiedCaller(request);
+  if (denied) return denied;
+  // MANAGER ONLY (owner 15.12), the same gate as /api/admin/finance and /api/academy/payments:
+  // who ordered what and for how much is payment data, so a coach — staff — gets 403 here.
+  if (!(caller.isSuperUser || caller.role === 'admin')) {
+    return NextResponse.json({ error: 'Manager access required', code: 'forbidden' }, { status: 403 });
+  }
 
   try {
     const { id } = await params;
