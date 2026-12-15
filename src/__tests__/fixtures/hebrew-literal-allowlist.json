@@ -130,7 +130,6 @@
   "components/FeedCard.tsx",
   "components/FeedHighlightCard.tsx",
   "components/ImpersonationBar.tsx",
-  "components/InstallPrompt.tsx",
   "components/LocaleSwitcher.tsx",
   "components/MaintenanceGate.tsx",
   "components/MaintenanceToggle.tsx",
