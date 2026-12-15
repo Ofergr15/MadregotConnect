@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { cn } from '@/lib/utils';
 import { pageToLines, type Glyph, type TextLine } from '@/lib/pdf/rtl-text';
 import { nutritionOutline, type NutritionOutline } from '@/lib/pdf/nutrition-outline';
@@ -65,6 +66,7 @@ function toGlyphs(items: Array<Record<string, unknown>>): Glyph[] {
 }
 
 export function NutritionPlanView({ url, title, onTextAvailable }: Props) {
+  const t = useTranslations('program');
   const [state, setState] = useState<'loading' | 'text' | 'pdf'>('loading');
   const [outline, setOutline] = useState<NutritionOutline | null>(null);
 
@@ -132,7 +134,7 @@ export function NutritionPlanView({ url, title, onTextAvailable }: Props) {
       {outline.sections.map((section, i) => (
         <div key={`${section.day ?? 'notes'}-${i}`} className="rounded-card bg-card p-4">
           {section.day && (
-            <h3 className="text-xs font-bold text-brand-700 mb-2">{`יום ${section.day}`}</h3>
+            <h3 className="text-xs font-bold text-brand-700 mb-2">{t('nutritionDay', { day: section.day })}</h3>
           )}
           <div className="space-y-1.5">
             {section.lines.map((line, j) => (

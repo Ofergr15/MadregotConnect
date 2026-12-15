@@ -2666,7 +2666,8 @@
     "weekStartDateHint": "Any day you pick snaps to that week's Sunday. The range is set automatically.",
     "choosePdf": "Choose PDF",
     "noFileSelected": "No file selected",
-    "uploadAtLeastOnePdf": "Please upload at least one PDF"
+    "uploadAtLeastOnePdf": "Please upload at least one PDF",
+    "nutritionDay": "Day {day}"
   },
   "install": {
     "title": "First — add it to your home screen",
