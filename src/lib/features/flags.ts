@@ -747,6 +747,16 @@ export const FEATURES = {
    *  הודעות מתוזמנות (message + poll) — drawn with the feed's own card. Web only, client-only switch: the server never
    *  reads it. Off = the editors exactly as before (the publish page keeps its "איך זה ייראה" strip). */
   editor_phone_preview: { label: 'עורכי הודעות: תצוגת טלפון חיה (צוות, אתר)', defaultEnabled: false },
+  /** M-2 (15.12): the native app's multi-role switcher — a member who holds several roles (athletes.extra_roles,
+   *  migration 127) switches between their views. Native-only; the server reads `roles` off GET /api/auth/me
+   *  either way. Off = the app shows the primary role only. Row seeded off (migration 423). */
+  native_multi_role: { label: 'ריבוי תפקידים: מעבר בין תצוגות (אפליקציה)', defaultEnabled: false },
+  /** M-2 (15.12): the native AI weekly / monthly summaries screens (personal + pack). Native-only switch; the
+   *  routes keep their own server flag. Off = the app hides the screens. Row seeded off (migration 423). */
+  native_ai_summaries: { label: 'סיכומי AI שבועיים וחודשיים (אפליקציה)', defaultEnabled: false },
+  /** M-2 (15.12): white papers (summaries + posters) in the app's "מקצועי" tab. Native-only switch; the routes
+   *  keep their own server flag. Off = the app hides the section. Row seeded off (migration 423). */
+  native_white_papers: { label: 'מקצועי: מאמרים מקצועיים ופוסטרים (אפליקציה)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;
