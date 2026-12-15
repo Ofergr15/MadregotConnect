@@ -3,7 +3,7 @@
   "short_name": "פטריק",
   "description": "המנכ״ל של מדרגות",
   "id": "/patrick",
-  "start_url": "/patrick",
+  "start_url": "/patrick?app=patrick",
   "scope": "/",
   "display": "standalone",
   "dir": "rtl",

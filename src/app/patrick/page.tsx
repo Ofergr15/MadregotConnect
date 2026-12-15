@@ -6,7 +6,7 @@ import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { readLayout } from '@/lib/patrick/layout';
 import { Bars, Card, Empty, ItemRow, LayoutCardView, Pill, Trend, type Item, type Labels, type TrendPoint } from '@/components/patrick/Cards';
 import type { Bar } from '@/lib/patrick/layout';
-import { PATRICK_RETURN_KEY } from '@/lib/patrick/return';
+import { PATRICK_APP_KEY, PATRICK_RETURN_KEY, isStandalone } from '@/lib/patrick/return';
 
 // Patrick — the owner's console (Q-055). Admin-only (enforced server-side by every
 // /api/patrick route); direct URL, not in the nav. Plain fetch, not useApi: this
@@ -49,6 +49,18 @@ export default function PatrickPage() {
     const r = await call<{ messages: Msg[] }>('/api/patrick/messages?since=0');
     if (r.status === 401 || r.status === 403) return setDenied(r.status);
     if (r.data) setMsgs(r.data.messages);
+  }, []);
+
+  // Opened from the Patrick icon: mark this home-screen container as Patrick's.
+  useEffect(() => {
+    try {
+      // ?app=patrick comes from the manifest's start_url; a standalone window whose very
+      // first page is /patrick was also launched from the Patrick icon (iOS may launch the
+      // saved URL instead of start_url). The club app never opens /patrick as its first page.
+      const fromIcon = new URLSearchParams(window.location.search).get('app') === 'patrick'
+        || (isStandalone() && window.history.length <= 1);
+      if (fromIcon) localStorage.setItem(PATRICK_APP_KEY, '1');
+    } catch {}
   }, []);
 
   useEffect(() => {
