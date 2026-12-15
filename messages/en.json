@@ -7566,6 +7566,12 @@
     "km": "{km} km",
     "footnote": "Calculated automatically from your runs that match a race day on the calendar"
   },
+  "coachSpaceSwitch": {
+    "label": "Coach space (Today · Week · Runners · Insights)",
+    "subOn": "Coaches get the four tabs in the bottom bar",
+    "subOff": "Off — coaches see the Today bar. Preview: /dashboard/coach/today",
+    "aria": "Coach space"
+  },
   "inviteMailFailed": {
     "resent": "Sent again ✓",
     "notSent": "Still not sent",
