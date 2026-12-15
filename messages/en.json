@@ -3318,7 +3318,9 @@
     "meSuffix": "me",
     "imageAlt": "Training plan",
     "imageClose": "Close",
-    "imageEnlarge": "Enlarge image"
+    "imageEnlarge": "Enlarge image",
+    "aiAsk": "Ask the AI coach",
+    "aiAlt": "AI coach"
   },
   "groupChat": {
     "title": "Group chat",
