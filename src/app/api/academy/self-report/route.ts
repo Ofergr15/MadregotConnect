@@ -2,9 +2,79 @@ import { NextResponse } from 'next/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { createServerClient } from '@/lib/supabase/server';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
-import { parseSelfReport } from '@/lib/academy/self-report';
+import { parseSelfReport, type SelfReport } from '@/lib/academy/self-report';
+import { isCalendarDate } from '@/lib/calendar-date';
 
 export const dynamic = 'force-dynamic';
+
+// The longest window GET answers (the native trainee home asks for one plan week).
+const MAX_RANGE_DAYS = 62;
+const DAY_MS = 86_400_000;
+
+/**
+ * GET /api/academy/self-report?from=YYYY-MM-DD&to=YYYY-MM-DD → { reports: SelfReport[] }
+ * The native trainee home's prefill (b22 academy-pack contract §2). SELF ONLY, as POST: the verified
+ * caller's own rows, never anybody else's (no athleteId is read). Window ≤ 62 days. 503
+ * migration_pending before 188. Before this handler the route answered 405 to every native load.
+ */
+export async function GET(request: Request) {
+  try {
+    const { denied, caller } = await resolveVerifiedCaller(request);
+    if (denied) return denied;
+    if (!caller.athleteId) return NextResponse.json({ error: 'athlete account required' }, { status: 403 });
+    const params = new URL(request.url).searchParams;
+    const from = params.get('from');
+    const to = params.get('to');
+    if (!isCalendarDate(from) || !isCalendarDate(to)) {
+      return NextResponse.json({ error: 'from and to must be YYYY-MM-DD' }, { status: 400 });
+    }
+    const span = (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS;
+    if (span < 0 || span > MAX_RANGE_DAYS) {
+      return NextResponse.json({ error: `range must be 0-${MAX_RANGE_DAYS} days` }, { status: 400 });
+    }
+    const supabase = createServerClient();
+    const { data, error } = await supabase
+      .from('academy_trainee_reports')
+      .select('workout_date, activity_id, rpe, effort, pain, pain_area, pain_level, note')
+      .eq('athlete_id', caller.athleteId)
+      .gte('workout_date', from)
+      .lte('workout_date', to)
+      .order('workout_date', { ascending: true });
+    if (error) {
+      if (isMissingColumn(error) || /relation .* does not exist|academy_trainee_reports/.test(error.message || '')) {
+        return NextResponse.json({ error: 'migration_pending' }, { status: 503 });
+      }
+      return NextResponse.json({ error: 'read failed' }, { status: 500 });
+    }
+    return NextResponse.json({ reports: ((data ?? []) as ReportRow[]).map(toReport) });
+  } catch {
+    return NextResponse.json({ error: 'self-report failed' }, { status: 500 });
+  }
+}
+
+interface ReportRow {
+  workout_date: string;
+  activity_id: string | null;
+  rpe: number;
+  effort: SelfReport['effort'];
+  pain: boolean | null;
+  pain_area: string | null;
+  pain_level: number | null;
+  note: string | null;
+}
+
+function toReport(r: ReportRow): SelfReport {
+  return {
+    workoutDate: String(r.workout_date),
+    activityId: r.activity_id ?? null,
+    rpe: Number(r.rpe),
+    effort: r.effort ?? null,
+    pain: r.pain === true,
+    painArea: r.pain_area ?? null,
+    painLevel: r.pain_level ?? null,
+    note: r.note ?? '',
+  };
+}
 
 /**
  * POST /api/academy/self-report — the trainee's RPE / effort / pain for one workout.
