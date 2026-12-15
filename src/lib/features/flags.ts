@@ -131,6 +131,9 @@ export const FEATURES = {
   chat_mentions: { label: 'תיוג @ בצ׳אט קבוצה באתר', defaultEnabled: false },
   /** Task 304: emoji reactions on group chat messages (web + POST/DELETE /api/group-chat/reactions, server-enforced). */
   chat_reactions: { label: 'תגובות אימוג׳י בצ׳אט קבוצה', defaultEnabled: false },
+  /** 15.12: WhatsApp-style ✓ / ✓✓ / blue ✓✓ on own messages, the "who read" sheet and read avatars in the web group chat
+   *  (lib/group-chat/receipts.ts, from Stream read/delivery state). Web parity with the native receipts. */
+  chat_receipts_web: { label: 'אישורי קריאה בצ׳אט קבוצה באתר', defaultEnabled: false },
   /** Native weekly summary card on the week tab, Sunday 19:00 – Monday (b25, GET /api/week-story?mode=summary). */
   week_summary: { label: 'סיכום שבועי (אפליקציה)', defaultEnabled: false },
   /** Task 303: the Sunday 19:00 weekly summary push. DRY RUN ONLY — GET /api/cron/week-summary-push sends nothing. */
@@ -279,6 +282,32 @@ export const FEATURES = {
   native_mentions: { label: 'תיוג חברים עם @ (אפליקציה)', defaultEnabled: false },
   native_chat_mute: { label: 'השתקת צ׳אט קבוצה (אפליקציה)', defaultEnabled: false },
   native_chat_photos: { label: 'שליחת תמונות בצ׳אט קבוצה (אפליקציה)', defaultEnabled: false },
+  /** r-chat-standard 1: live group chat over Stream's socket (api/run-chat/token JWT); the poll stays as the fallback. */
+  native_chat_live: { label: 'צ׳אט קבוצה בזמן אמת (אפליקציה)', defaultEnabled: false },
+  /** r-chat-standard 2: group chat opens at an "N new messages" divider above the first unread message. */
+  native_chat_unread_divider: { label: 'צ׳אט קבוצה: קו הודעות חדשות (אפליקציה)', defaultEnabled: false },
+  /** r-chat-standard 3: group chat scroll-back past the newest 200 (Stream id_lt cursor, 100 at a time). */
+  native_chat_history: { label: 'צ׳אט קבוצה: גלילה להודעות ישנות (אפליקציה)', defaultEnabled: false },
+  /** r-chat-standard 4: group chat reactions (long-press, one per person, counts under the bubble) on Stream. */
+  native_chat_reactions: { label: 'צ׳אט קבוצה: תגובות אימוג׳י (אפליקציה)', defaultEnabled: false },
+  /** r-chat-standard 5: tappable links in group chat bubbles (http/https/mailto), each in an LTR isolate. */
+  native_chat_links: { label: 'צ׳אט קבוצה: קישורים לחיצים (אפליקציה)', defaultEnabled: false },
+  /** r-chat-standard 6: photos v2 — older photo bubbles sign on demand (GET api/group-chat/photos); a sending photo
+   *  is its own bubble with "try again" on failure. */
+  native_chat_photos_v2: { label: 'צ׳אט קבוצה: תמונות משופרות ושליחה חוזרת (אפליקציה)', defaultEnabled: false },
+  /** r-chat-standard 7: the app-icon badge = unread across unmuted group chats + run chats. */
+  native_chat_app_badge: { label: 'מספר הודעות שלא נקראו על סמל האפליקציה (אפליקציה)', defaultEnabled: false },
+  /** r-chat-standard 8: run chat stops jumping to the bottom while reading, with a "new messages" pill; a failed send
+   *  in the run-together chat keeps its text with "שוב". */
+  native_run_chat_scroll: { label: 'צ׳אט ריצה: גלילה בלי קפיצות (אפליקציה)', defaultEnabled: false },
+  /** IC-1 (gaps-notifications 15.12 #1): the app-icon badge follows inbox unread (the bell's count): set on foreground,
+   *  after reading a row and on "mark all read"; 0 on sign-out, never in demo. Native branch r-ic1-badge. */
+  native_inbox_app_badge: { label: 'מספר ההתראות שלא נקראו על סמל האפליקציה (אפליקציה)', defaultEnabled: false },
+  /** IC-4 (gaps-ui-ux 15.12 #1): a launch that can't reach the server shows this account's saved feed / week / profile
+   *  under the offline banner (with retry) instead of the server-unavailable card. Native branch r-ic4-offline-launch. */
+  native_offline_launch: { label: 'פתיחה בלי רשת: הצגת התוכן השמור (אפליקציה)', defaultEnabled: false },
+  /** r-chat-standard SOON: run chat on group chat's conventions — day separators, layout by the app language. */
+  native_chat_converge: { label: 'צ׳אט ריצה: אחידות עם צ׳אט קבוצה (אפליקציה)', defaultEnabled: false },
   /** S2: group-chat pushes (kinds group_chat_message / group_chat_mention) get their own notification switch,
    *  `group_chat`, instead of sharing `teammates` with likes and comments; the inbox gives them their own icon and
    *  honours that switch. Unset `group_chat` inherits the member's `teammates`, so nothing changes at the flip.
@@ -717,6 +746,11 @@ export const FEATURES = {
    *  day). Approvers / super user only; per caller; off = 404 on both, and /dashboard/onboarding-funnel as before.
    *  lib/onboarding/in-progress.ts, docs/native-contracts/joiners-in-progress.md. */
   joiners_in_progress: { label: 'מצטרפים: רשימת "בדרך" ותזכורת לכל מי שנספר למעלה', defaultEnabled: false },
+  /** SC-1 (15.12 gaps): a new comment also notifies everyone who commented on that post before (not only its author) —
+   *  once each, never the commenter, not someone this comment tags (they get the mention), not someone who blocked the
+   *  commenter, not someone who can no longer see a pack post. Kind `comment`, category `teammates` (mute + quiet
+   *  hours, like every comment push). Resolved for the commenter; off = only the author is notified, as before. */
+  notif_thread_replies: { label: 'התראות: תגובה בשרשור מגיעה לכל מי שהגיב בו', defaultEnabled: false },
   /** Owner 13.12 F3: "mark all as read" syncs across devices — per member, per inbox (`you` / `club`) last-seen on
    *  the server (migration 417). GET /api/notifications/read-state + POST /api/notifications/mark-all-read, and
    *  GET /api/notifications/inbox applies the marks (+ `unreadByInbox`). Per athlete; off = 404 on the two routes,

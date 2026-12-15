@@ -2,6 +2,8 @@ import type { createServerClient } from '@/lib/supabase/server';
 import { listRounds } from '@/lib/podium/server';
 import { roundState, type PodiumRound } from '@/lib/podium/model';
 import { openCopy } from '@/lib/podium/notify';
+import { coreWelcomeCopy } from '@/lib/notifications/catalog';
+import type { NotificationLocale } from '@/lib/notifications/locale';
 
 // The "add to the core?" sheet (mockup ~/.cache/madregot/core-add, Ofer 10-27): who it is,
 // the welcome push as it will read, and — when a store order is open to the core — that
@@ -9,13 +11,9 @@ import { openCopy } from '@/lib/podium/notify';
 
 type Db = ReturnType<typeof createServerClient>;
 
-export function welcomeCopy(name: string | null | undefined, gender: string | null | undefined, perks: number) {
-  const first = (name || '').trim().split(/\s+/)[0];
-  const she = gender === 'female';
-  return {
-    title: `🌟 ${she ? 'ברוכה הבאה' : 'ברוך הבא'} לגרעין${first ? `, ${first}` : ''}!`,
-    body: `${perks} הטבות מחכות לך: נעליים, פיזיו, LIFT ועוד`,
-  };
+/** The welcome push. Without a locale it is the Hebrew one — what the admin sheet previews. */
+export function welcomeCopy(name: string | null | undefined, gender: string | null | undefined, perks: number, locale: NotificationLocale = 'he') {
+  return coreWelcomeCopy(locale, { name, gender, perks });
 }
 
 /** The store order a new core runner joins: open now, not sent, open to the core. */
