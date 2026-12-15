@@ -107,6 +107,10 @@
     "training": "Training"
   },
   "coachTools": {
+    "coachAreaLabel": "Coach area",
+    "coachAreaOn": "On for coaches",
+    "coachAreaOff": "Off for coaches · preview",
+    "coachAreaSub": "Today · Week · Runners · Insights",
     "title": "Management",
     "subtitle": "Planning, roster, and team insights",
     "planning": "Planning",

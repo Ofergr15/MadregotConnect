@@ -4,7 +4,6 @@
   "app/(app)/dashboard/athletes/page.tsx",
   "app/(app)/dashboard/birthdays/page.tsx",
   "app/(app)/dashboard/club-updates/page.tsx",
-  "app/(app)/dashboard/coach-tools/page.tsx",
   "app/(app)/dashboard/content/celebrations/page.tsx",
   "app/(app)/dashboard/content/cheers/page.tsx",
   "app/(app)/dashboard/content/circle/page.tsx",

@@ -107,6 +107,10 @@
     "training": "אימונים"
   },
   "coachTools": {
+    "coachAreaLabel": "אזור המאמן",
+    "coachAreaOn": "פעיל למאמנים",
+    "coachAreaOff": "כבוי למאמנים · תצוגה מקדימה",
+    "coachAreaSub": "היום · השבוע · רצים · תובנות",
     "title": "ניהול",
     "subtitle": "תכנון, ניהול ותובנות צוות",
     "planning": "תכנון",
