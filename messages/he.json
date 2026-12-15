@@ -4701,6 +4701,10 @@
     "openPicker": "להתחבר בתור…"
   },
   "academyTools": {
+    "migrationEntryTitle": "מעבר האקדמיה",
+    "migrationEntryDone": "עם שבוע ראשון",
+    "migrationEntryOnTheWay": "בדרך",
+    "migrationEntryStuck": "תקועים",
     "waiting": {
       "paceFaster": "{name} מהיר מהתוכנית {kinds}",
       "paceSlower": "{name} איטי מהתוכנית {kinds}",
