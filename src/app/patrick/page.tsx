@@ -6,6 +6,7 @@ import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { readLayout } from '@/lib/patrick/layout';
 import { Bars, Card, Empty, ItemRow, LayoutCardView, Pill, Trend, type Item, type Labels, type TrendPoint } from '@/components/patrick/Cards';
 import type { Bar } from '@/lib/patrick/layout';
+import { PATRICK_RETURN_KEY } from '@/lib/patrick/return';
 
 // Patrick — the owner's console (Q-055). Admin-only (enforced server-side by every
 // /api/patrick route); direct URL, not in the nav. Plain fetch, not useApi: this
@@ -74,7 +75,22 @@ export default function PatrickPage() {
   }
 
   if (denied) {
-    return <div dir="rtl" className="p-6 text-center text-gray-600">{denied === 401 ? t('signIn') : t('adminOnly')}</div>;
+    return (
+      <div dir="rtl" className="flex min-h-dvh flex-col items-center justify-center gap-6 p-8 text-center">
+        <img src="/patrick/icon-192.png" alt="" width={96} height={96} className="rounded-[22px] shadow-sm" />
+        <div className="text-2xl font-bold text-[#0B0D1A]">{t('title')}</div>
+        <div className="text-gray-600">{denied === 401 ? t('signInHint') : t('adminOnly')}</div>
+        {denied === 401 && (
+          <a
+            href="/welcome"
+            onClick={() => { try { localStorage.setItem(PATRICK_RETURN_KEY, String(Date.now())); } catch {} }}
+            className="min-h-11 rounded-full bg-[#0B0D1A] px-8 py-3 font-semibold text-white"
+          >
+            {t('signIn')}
+          </a>
+        )}
+      </div>
+    );
   }
 
   const q = state?.queue?.payload ?? {};
