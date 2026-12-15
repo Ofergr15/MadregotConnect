@@ -1789,7 +1789,11 @@
     "pendingSignOutLink": "יציאה",
     "pendingSignOut": "יציאה מהחשבון",
     "sessionExpired": "החיבור שלך פג. צריך להתחבר שוב — מה שבחרת נשמר.",
-    "signInAgain": "להתחברות מחדש"
+    "signInAgain": "להתחברות מחדש",
+    "phoneStripTitle": "האפליקציה בטלפון עוד לא מותקנת",
+    "phoneStripSub": "שם מגיעות ההתראות מהמאמן",
+    "phoneStripInstall": "להתקנה",
+    "phoneStripHide": "להסתיר לשבוע"
   },
   "join": {
     "joinYourTeam": "הצטרף לקבוצה שלך",
@@ -3311,7 +3315,10 @@
     "noSession": "פג תוקף ההתחברות. סגור את האפליקציה ופתח אותה מחדש.",
     "retry": "נסו שוב",
     "back": "חזרה",
-    "meSuffix": "אני"
+    "meSuffix": "אני",
+    "imageAlt": "תוכנית אימון",
+    "imageClose": "סגור",
+    "imageEnlarge": "הגדל תמונה"
   },
   "groupChat": {
     "title": "צ׳אט קבוצה",
@@ -5086,7 +5093,10 @@
     "sentTitle": "ההודעה על האישור תגיע למייל",
     "sentBody": "אל <email></email>. כשתאושרו, ההודעה תגיע לשם.",
     "sentHelp": "לא הגיע? כדאי לבדוק בספאם",
-    "fix": "תיקון הכתובת"
+    "fix": "תיקון הכתובת",
+    "groupN": "קבוצה {n}",
+    "goal": "יעד מרתון {goal}",
+    "goalSub": "יעד מרתון תת {time}"
   },
   "trainee": {
     "bands": {
@@ -7520,9 +7530,37 @@
     "use_ui": "רכיב",
     "row": "{label}: {ratio}, {verdict}"
   },
+  "csvDownload": {
+    "failed": "ההורדה נכשלה",
+    "httpError": "שגיאה {status}"
+  },
   "paceMark": {
     "on": "בתוכנית",
     "fast": "מהר מהתוכנית",
     "slow": "איטי מהתוכנית"
+  },
+  "raceHistory": {
+    "title": "מרוצים",
+    "fallbackName": "מרוץ",
+    "km": "{km} ק״מ",
+    "footnote": "מחושב אוטומטית מהריצות שלך שמתאימות ליום מרוץ בלוח השנה"
+  },
+  "inviteMailFailed": {
+    "resent": "נשלח שוב ✓",
+    "notSent": "שוב לא נשלח",
+    "notSentWithReason": "שוב לא נשלח — {reason}",
+    "tooSoon": "כבר נשלח עכשיו — רגע לפני שמנסים שוב",
+    "resendFailed": "השליחה החוזרת נכשלה",
+    "formFailed": "המייל לא נשלח (טופס הפרטים)",
+    "installFailed": "המייל לא נשלח (מייל ההתקנה)",
+    "sending": "שולח…",
+    "resend": "שליחה חוזרת"
+  },
+  "watchWeekStory": {
+    "loadFailed": "לא הצלחנו לטעון את הסטורי",
+    "empty": "אין סטורי לשבוע הזה",
+    "retryLater": "אפשר לנסות שוב בעוד רגע",
+    "onlyRunners": "הסטורי נבנה רק למי שרץ השבוע",
+    "close": "סגירה"
   }
 }
