@@ -1497,6 +1497,8 @@
   "records": {
     "title": "שיאי המועדון",
     "subtitle": "הזמן הטוב ביותר במועדון בכל מרחק",
+    "viewChampions": "🏆 אלופי המדרגות",
+    "viewRecords": "השיאים של כולם",
     "empty": "אין עוד שיאים",
     "emptyBucket": "אף אחד עוד לא רץ את המרחק הזה",
     "bucket_5k": "5 ק״מ",
@@ -2671,6 +2673,9 @@
     "nutritionDay": "יום {day}"
   },
   "install": {
+    "stripText": "האפליקציה עוד לא על המסך הראשי.",
+    "stripAction": "להתקנה",
+    "stripHide": "להסתיר לשבוע",
     "title": "קודם כל — מוסיפים לבית",
     "description": "ככה זה נפתח כמו אפליקציה, וההתראות מגיעות כמו של אפליקציה. שלושים שניות, פעם אחת.",
     "understood": "הבנתי, מוסיף עכשיו",
@@ -2823,7 +2828,9 @@
     "surveysClosedSub": "נסגרו · מ-{date}",
     "closedTag": "נסגר",
     "newSection": "חדש",
-    "newSectionHint": "מה שהגיע מאז שהסתכלת לאחרונה"
+    "newSectionHint": "מה שהגיע מאז שהסתכלת לאחרונה",
+    "kudosGiven": "ניתן",
+    "kudosGive": "כיף"
   },
   "notificationPrefs": {
     "pushHeader": "פוש",
@@ -3303,7 +3310,8 @@
     "openFailed": "לא הצלחנו לפתוח את השיחה.",
     "noSession": "פג תוקף ההתחברות. סגור את האפליקציה ופתח אותה מחדש.",
     "retry": "נסו שוב",
-    "back": "חזרה"
+    "back": "חזרה",
+    "meSuffix": "אני"
   },
   "groupChat": {
     "title": "צ׳אט קבוצה",
@@ -4141,6 +4149,10 @@
     "inviteLinkOnlySub": "המייל לא יצא — אפשר לשלוח לו את הקישור לבד.",
     "inviteCopy": "העתקת הקישור האישי"
   },
+  "folderLinks": {
+    "openInDrive": "לפתוח את {name} בדרייב",
+    "copyLink": "להעתיק קישור ל{name}"
+  },
   "contentHub": {
     "surveyOpened": "נפתח {date}",
     "surveyStateOpen": "פתוח",
@@ -4563,6 +4575,8 @@
     "saveTaken": "כבר יש בספר אימון בשם הזה",
     "saveFailed": "לא הצלחנו לשמור בספר",
     "sendAlso": "{n, plural, one {לשלוח גם לאחד} other {לשלוח גם ל־#}}",
+    "practiceNotice": "🎓 תרגול — לא נשלח. שום דבר לא נשמר ולא הגיע לשעון.",
+    "looksLike": "נראה כמו: {kind} — לבחור",
     "result": {
       "sent": "נשלח לשעון",
       "bandPace": "קצב לפי הדבוקה — עוד אין טסט",
@@ -4637,7 +4651,8 @@
       "save": "{n, plural, =0 {לבחור אימונים לשמירה} one {לשמור אימון אחד בספר} other {לשמור # אימונים בספר}}",
       "written": "{n, plural, one {נשמר אימון אחד} other {נשמרו <m>#</m> אימונים}} · סגירה",
       "failed": "השמירה נכשלה. נסו שוב.",
-      "nameTaken": "יש בספר כבר אימון באחד השמות. נסו שוב."
+      "nameTaken": "יש בספר כבר אימון באחד השמות. נסו שוב.",
+      "looksLike": "נראה כמו: {kind} — לבחור"
     },
     "fromClubNote": "אין עדיין תוכנית אישית לשבוע הזה: זה השבוע של הבוגרת, בקצב של {name}.",
     "coachPaceBanner": "הקצבים של {name} לפי בסיס הקצב שקבעת — עד הטסט הראשון.",
@@ -4704,6 +4719,8 @@
     "openPicker": "להתחבר בתור…"
   },
   "academyTools": {
+    "weeklyReviewQueue": "תור המשוב",
+    "weeklyReviewRoster": "לפי רוסטר",
     "migrationEntryTitle": "מעבר האקדמיה",
     "migrationEntryDone": "עם שבוע ראשון",
     "migrationEntryOnTheWay": "בדרך",
@@ -7506,5 +7523,16 @@
   "csvDownload": {
     "failed": "ההורדה נכשלה",
     "httpError": "שגיאה {status}"
+  },
+  "paceMark": {
+    "on": "בתוכנית",
+    "fast": "מהר מהתוכנית",
+    "slow": "איטי מהתוכנית"
+  },
+  "raceHistory": {
+    "title": "מרוצים",
+    "fallbackName": "מרוץ",
+    "km": "{km} ק״מ",
+    "footnote": "מחושב אוטומטית מהריצות שלך שמתאימות ליום מרוץ בלוח השנה"
   }
 }
