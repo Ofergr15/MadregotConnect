@@ -17,6 +17,7 @@ const { proxy } = await import('@/proxy');
 const { NextRequest } = await import('next/server');
 const { isPublicPath } = await import('@/lib/public-paths');
 const { lintHebrewCopy } = await import('@/lib/i18n/he-copy-lint');
+const { U21_MIN_AGE, U21_MAX_AGE } = await import('@/lib/u21/intake');
 
 afterEach(() => { cleanup(); cookieLocale = 'he'; });
 
@@ -113,6 +114,29 @@ describe('legal pages', () => {
     expect(text).toMatch(/24 hours after the race window/);
     expect(text).toMatch(/Delete account/);
     expect(text).toMatch(/no tracking/);
+  });
+
+  it('the policy has a minors section: U21 ages, guardian consent, staff approval, no public GPS/photos, deletion via the club contact', () => {
+    // Facts from lib/u21/intake.ts (U21_MIN_AGE / U21_MAX_AGE, guardian fields under 18) and lib/youth/coach-queue.ts.
+    for (const lang of [he, en]) {
+      const p = lang.legalPages.privacy as Copy;
+      const minors = p.sections.find((s) => /U21/.test(s.title));
+      expect(minors?.items?.length).toBe(5);
+      const text = (minors?.items ?? []).join(' ');
+      expect(text).toContain(String(U21_MIN_AGE));
+      expect(text).toContain(String(U21_MAX_AGE));
+      expect(text).toContain('18');
+      expect(text).toMatch(/GPS/);
+      // It sits right before "Changes", the last section.
+      expect(p.sections.indexOf(minors!)).toBe(p.sections.length - 2);
+    }
+    const en0 = (en.legalPages.privacy as Copy).sections.find((s) => /U21/.test(s.title))!.items!.join(' ');
+    expect(en0).toMatch(/parent's or guardian's consent/);
+    expect(en0).toMatch(/coaching staff review and approve every registration/);
+    expect(en0).toMatch(/not shown publicly or outside the club/);
+    expect(en0).toMatch(/email address at the bottom of this page/);
+    expect(en.legalPages.privacy.updated).toBe('Last updated: December 15, 2026');
+    expect(he.legalPages.privacy.updated).toBe('עודכן: 15 בדצמבר 2026');
   });
 
   it('has no axe issues', async () => {
