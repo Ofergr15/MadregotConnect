@@ -5,6 +5,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { useTranslations, useLocale } from 'next-intl';
 import { AlertCircle, Star, UserCheck, UserPlus } from 'lucide-react';
 import { apiHeaders, useApi } from '@/lib/api';
+import { StaffAthletePanel } from '@/components/staff/StaffAthletePanel';
 import { useAthleteId } from '@/lib/use-athlete-id';
 import { Button, EmptyState, LoadingBlock, Skeleton, BackNav } from '@/components/ui';
 import { cn, profilePackChip } from '@/lib/utils';
@@ -279,6 +280,8 @@ export default function TeammateProfilePage() {
       </div>
 
       <AthleteProfileBody athleteId={id} viewerId={viewerId} variant="peer" />
+      {/* Staff only: private coach notes + pain follow-ups (task 254). Renders nothing for anyone else. */}
+      <StaffAthletePanel athleteId={id} viewerId={viewerId} />
     </div>
   );
 }
