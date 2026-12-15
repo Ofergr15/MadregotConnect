@@ -7534,5 +7534,16 @@
     "fallbackName": "מרוץ",
     "km": "{km} ק״מ",
     "footnote": "מחושב אוטומטית מהריצות שלך שמתאימות ליום מרוץ בלוח השנה"
+  },
+  "inviteMailFailed": {
+    "resent": "נשלח שוב ✓",
+    "notSent": "שוב לא נשלח",
+    "notSentWithReason": "שוב לא נשלח — {reason}",
+    "tooSoon": "כבר נשלח עכשיו — רגע לפני שמנסים שוב",
+    "resendFailed": "השליחה החוזרת נכשלה",
+    "formFailed": "המייל לא נשלח (טופס הפרטים)",
+    "installFailed": "המייל לא נשלח (מייל ההתקנה)",
+    "sending": "שולח…",
+    "resend": "שליחה חוזרת"
   }
 }

@@ -168,7 +168,6 @@
   "components/academy/CoachesPicker.tsx",
   "components/academy/FeedbackCard.tsx",
   "components/academy/ImprovementChart.tsx",
-  "components/academy/InviteMailFailed.tsx",
   "components/academy/InviteToTestSheet.tsx",
   "components/academy/LinkAthleteSheet.tsx",
   "components/academy/ManageMembersSheets.tsx",
