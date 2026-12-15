@@ -1672,6 +1672,7 @@
     "nudgeCta": "Finish it",
     "nudgeSkip": "Skip",
     "nudgeSkipNote": "Even after you skip, the score stays up top next to your notifications",
+    "nudgeSkipNoteV2": "We'll remind you again tomorrow, until everything is set.",
     "pillLabel": "to do",
     "pillAria": "Finish your profile — {done} of {total}",
     "destDatasource": "Profile · Data source",
