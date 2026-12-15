@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb, uid } from './helpers/memory-db';
-import { createSyncMemo, isStaffGuest, mayEnter, mayOpen, visibleGroupIds } from '@/lib/group-chat/logic';
+import { createSyncMemo, mayEnter, visibleGroupIds } from '@/lib/group-chat/logic';
 
 /**
  * fix/group-chat-speed: (a) a send answers without the full membership sync and pushes after the
- * response; (b) staff may open every group their list shows (and only those), and are added to
- * the Stream channel; (c) a repeat open within ~5 min skips the membership sync.
+ * response; (b) owner 15.12 — like WhatsApp, every caller (staff and super users too) lists and
+ * enters only groups whose roster holds them; (c) a repeat open within ~5 min skips the sync.
  */
 
 const ME = uid();
@@ -37,11 +37,9 @@ vi.mock('@/lib/group-chat/server', () => ({
     return { channel: { sendMessage }, id: `pack-${g}`, cid: `messaging:pack-${g}` };
   },
 }));
-const upsertUsers = vi.fn(async () => undefined);
 vi.mock('@/lib/stream/server', () => ({
   CHANNEL_TYPE: 'messaging',
-  upsertStreamUsersFromAthletes: () => upsertUsers(),
-  getStreamServerClient: () => ({ channel: () => ({ sendMessage, addMembers }), getMessage: async () => ({}) }),
+  getStreamServerClient: () => ({ channel: () => ({ sendMessage, addMembers }), getMessage: async () => ({}), queryChannels: async () => [] }),
 }));
 let pushGate: Promise<void> = Promise.resolve();
 const notifyAthlete = vi.fn(async (_o: { athleteId: string }) => { await pushGate; return { subscriptions: 1, delivered: 1 }; });
@@ -83,50 +81,41 @@ beforeEach(() => {
   open.__resetGroupChatSyncMemo();
 });
 
-describe('entry agrees with the list', () => {
-  it('mayOpen: staff only when listed; runners only by roster', () => {
+describe('list and entry: one rule, roster only (owner 15.12)', () => {
+  it('mayEnter / visibleGroupIds: no staff or super-user bypass', () => {
     const staff = { athleteId: COACH, isStaff: true, isSuperUser: false };
-    const runner = { athleteId: ME, isStaff: false, isSuperUser: false };
+    const sup = { athleteId: COACH, isStaff: false, isSuperUser: true };
+    const rosters = new Map<string, string[] | null>([[GROUP, [ME, OTHER]], [OTHER_GROUP, [COACH]]]);
     expect(mayEnter(staff, [ME])).toBe(false);
-    expect(mayOpen(staff, [ME], true)).toBe(true);
-    expect(mayOpen(staff, [ME], false)).toBe(false);
-    expect(mayOpen(runner, [OTHER], true)).toBe(false);
-    expect(mayOpen(runner, [ME], false)).toBe(true);
-    expect(mayOpen(staff, null, true)).toBe(false);
-    expect(isStaffGuest(staff, [ME])).toBe(true);
-    expect(isStaffGuest(staff, [COACH])).toBe(false);
-    expect(isStaffGuest(runner, [OTHER])).toBe(false);
-    // Every group a staff list shows, staff may open: same set, nothing wider.
-    expect(visibleGroupIds(staff, [GROUP, OTHER_GROUP], null, [])).toEqual([GROUP, OTHER_GROUP]);
+    expect(mayEnter(sup, [ME])).toBe(false);
+    expect(visibleGroupIds(staff, [GROUP, OTHER_GROUP], rosters)).toEqual([OTHER_GROUP]);
+    expect(visibleGroupIds(sup, [GROUP], rosters)).toEqual([]);
   });
 
-  it('staff not in the roster opens a listed group and is added as a channel member', async () => {
-    as(COACH, true);
-    const res = await open.POST(json('/api/group-chat', { groupId: GROUP }));
-    expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body.members).toContain(COACH);
-    expect(addMembers).toHaveBeenCalledWith([COACH]);
-  });
-
-  it('staff scoped (test account) away from a group is still refused', async () => {
-    as(COACH, true);
-    scope = { groupIds: new Set([OTHER_GROUP]) };
-    const res = await open.POST(json('/api/group-chat', { groupId: GROUP }));
-    expect(res.status).toBe(403);
-  });
-
-  it('a runner outside the roster is still refused (no widening)', async () => {
-    as(ME);
-    const res = await open.POST(json('/api/group-chat', { groupId: OTHER_GROUP }));
-    expect(res.status).toBe(403);
+  it('staff not in the roster: not listed, 403 on open, 403 on send, never added to Stream', async () => {
+    for (const [staff, sup] of [[true, false], [false, true]] as const) {
+      as(COACH, staff, sup);
+      const list = await (await open.GET(new Request('http://x/api/group-chat'))).json();
+      expect(list.chats.map((c: { groupId: string }) => c.groupId)).not.toContain(GROUP);
+      expect((await open.POST(json('/api/group-chat', { groupId: GROUP }))).status).toBe(403);
+      expect((await messages.POST(json('/api/group-chat/messages', { groupId: GROUP, text: 'hi' }))).status).toBe(403);
+    }
     expect(addMembers).not.toHaveBeenCalled();
+    expect(sendMessage).not.toHaveBeenCalled();
   });
 
-  it('listed staff may also send', async () => {
+  it('staff on the roster lists, opens and sends as before', async () => {
+    rooms[GROUP] = [ME, OTHER, COACH];
     as(COACH, true);
-    const res = await messages.POST(json('/api/group-chat/messages', { groupId: GROUP, text: 'hi' }));
-    expect(res.status).toBe(200);
+    const list = await (await open.GET(new Request('http://x/api/group-chat'))).json();
+    expect(list.chats.map((c: { groupId: string }) => c.groupId)).toEqual([GROUP]);
+    expect((await open.POST(json('/api/group-chat', { groupId: GROUP }))).status).toBe(200);
+    expect((await messages.POST(json('/api/group-chat/messages', { groupId: GROUP, text: 'hi' }))).status).toBe(200);
+  });
+
+  it('a runner outside the roster is refused', async () => {
+    as(ME);
+    expect((await open.POST(json('/api/group-chat', { groupId: OTHER_GROUP }))).status).toBe(403);
   });
 });
 

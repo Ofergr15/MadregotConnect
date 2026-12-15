@@ -40,25 +40,14 @@ export function mayDelete(actor: ChatActor, authorId: string | null | undefined)
   return mayEdit(actor, authorId) || actor.isStaff || actor.isSuperUser;
 }
 
-/** May this caller sit in this group's chat: a member of the room, or a super user. */
+/**
+ * May this caller sit in this group's chat: only if the room's roster holds them. No bypass for
+ * staff or super users (owner, 15.12: "like WhatsApp — you see only groups you are in").
+ * The list (visibleGroupIds) uses this same rule.
+ */
 export function mayEnter(actor: ChatActor, members: readonly string[] | null): boolean {
   if (!members) return false;
-  return actor.isSuperUser || (!!actor.athleteId && members.includes(actor.athleteId));
-}
-
-/**
- * May this caller open/post in this group's chat. The list (visibleGroupIds) shows staff every
- * group, so entry must agree with it: a roster member, a super user, or staff whose list shows
- * the group (`listed` — after the test-account scope). Never wider than the list.
- */
-export function mayOpen(actor: ChatActor, members: readonly string[] | null, listed: boolean): boolean {
-  if (!members) return false;
-  return mayEnter(actor, members) || ((actor.isStaff || actor.isSuperUser) && listed);
-}
-
-/** Staff who are let in without being on the roster: they are added to the Stream channel as members. */
-export function isStaffGuest(actor: ChatActor, members: readonly string[]): boolean {
-  return (actor.isStaff || actor.isSuperUser) && !!actor.athleteId && !members.includes(actor.athleteId);
+  return !!actor.athleteId && members.includes(actor.athleteId);
 }
 
 /** Skip the heavy membership sync on a repeat open of the same chat within this window. */
@@ -74,16 +63,13 @@ export function createSyncMemo(ttlMs = GROUP_CHAT_SYNC_TTL_MS, now: () => number
   };
 }
 
-/** Which group chats a caller's list shows: staff see every group, everyone else their own + led ones. */
+/** Which group chats a caller's list shows: exactly the ones whose roster holds them (mayEnter), for every role. */
 export function visibleGroupIds(
   actor: ChatActor,
   allGroupIds: readonly string[],
-  ownGroupId: string | null,
-  ledGroupIds: readonly string[],
+  rosters: ReadonlyMap<string, readonly string[] | null>,
 ): string[] {
-  if (actor.isStaff || actor.isSuperUser) return [...allGroupIds];
-  const mine = new Set([...(ownGroupId ? [ownGroupId] : []), ...ledGroupIds]);
-  return allGroupIds.filter((id) => mine.has(id));
+  return allGroupIds.filter((id) => mayEnter(actor, rosters.get(id) ?? null));
 }
 
 export interface ChatRow {
