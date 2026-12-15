@@ -4572,6 +4572,8 @@
     "saveTaken": "The book already has a workout with this name",
     "saveFailed": "Couldn't save to the book",
     "sendAlso": "{n, plural, one {Also send to one} other {Also send to #}}",
+    "practiceNotice": "🎓 Practice — not sent. Nothing was saved and nothing reached the watch.",
+    "looksLike": "Looks like: {kind} — choose it",
     "result": {
       "sent": "Sent to the watch",
       "bandPace": "pack pace — no test yet",
