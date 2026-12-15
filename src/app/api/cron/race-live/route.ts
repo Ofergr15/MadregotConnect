@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { raceLiveTick } from '@/lib/race-live/server';
 import { vercelCronGate } from '@/lib/race-live/vercel-cron-gate';
 import { cronPaused } from '@/lib/cron-pause';
+import { internalErrorBody } from '@/lib/api-error';
 import { createServerClient } from '@/lib/supabase/server';
 
 export const dynamic = 'force-dynamic';
@@ -32,7 +33,7 @@ async function run(request: NextRequest) {
     return NextResponse.json(await raceLiveTick());
   } catch (error) {
     console.error('race-live tick failed', error);
-    return NextResponse.json({ error: 'tick failed', code: 'internal' }, { status: 500 });
+    return NextResponse.json(internalErrorBody('tick failed'), { status: 500 });
   }
 }
 export const POST = run;

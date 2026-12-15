@@ -1,5 +1,19 @@
 # Night questions
 
+Open owner questions from the unattended night runs. Each has the safe default the PR shipped.
+
+## Task 88 — group chat message search
+
+- **What does search cover?** Safe default shipped: top-level messages in that one group only. Thread replies and deleted messages are left out. The query must be 2–100 characters, pages are 20 by default (50 at most), and paging uses Stream's cursor. Open: include thread replies (each result would open its thread)?
+- **Stream plan:** search uses Stream's server-side message search. If the plan doesn't include it, the endpoint returns 503 "search unavailable" and nothing else breaks.
+## Task 87 — group chat unread counts + mark-read
+
+- **Should a staff member's unread badge count every group's chat?** Staff can enter every group, but Stream keeps a read point only for channel members. Safe default shipped: the count is Stream's per-member counter, so a group chat staff have never joined shows 0 for them, and there is no badge noise from groups they don't follow. Open: should staff get the full count across all groups?
+- **Mark-read while an admin is "viewing as" a member** does nothing, so it never moves the real member's read point. Open: confirm.
+## Task 92 — RSVP reminder (GET /api/events/[id]/rsvp-reminder)
+
+- **Should the reminder actually send a push, and to whom?** Safe default shipped: data only (dry run). Staff see who hasn't answered and the push copy they would get; nothing is sent, and the endpoint 404s until `event_rsvp_reminder` is turned on. Open: send on a staff tap, or on a schedule (e.g. 2 days before)? Everyone active, or only the event's group?
+- **Is a cancel an answer?** Default: yes — a cancelled registration means "not coming" and is not nagged.
 Moved: one file per PR under [`docs/night-questions/`](night-questions/README.md), so branches stop
 conflicting on this file. Do not append here; add `docs/night-questions/task-<NNN>-<slug>.md`.
 
@@ -18,6 +32,12 @@ Open owner questions from the unattended night runs. Each has the safe default t
 
 - **Is per-instance (in-memory) dedupe enough, or do you want a DB table of processed Strava event ids?** Default shipped: in-memory per warm instance, plus a DB check that a `create` for an already-stored activity is skipped. A duplicate can still cost one extra sync on a cold instance, never a duplicate run (the import upserts on the Strava id). A table would need a migration; not added.
 
+## Task 154 — Poll results per pack
+
+- **Should a runner count in the pack they were in when they answered, rather than the pack they are in now?** Default shipped: the pack they are in now, matching the "who hasn't answered" list on the same screen. `byGroup` holds counts only (asked, answered, per option, response %), so it is identical for anonymous polls. Note: the existing `options[].people` names on this route are returned even for an anonymous poll. That is unchanged here and left for the screen to hide; tell me if the server should drop them.
+## Task 168 — Data retention
+
+- **Turn the purge on, and are the windows right?** Default shipped: the daily job is a **dry run** (counts only) until `RETENTION_PURGE=on` is set in Vercel. Windows: notifications 400 d (sent/cancelled, never ledger or recurring), push deliveries 90 d, client events 90 d, email log 365 d (bounces/complaints kept), race positions 2 d, login codes/handoffs 7 d after expiry. Chat is not purged (no approved policy).
 ## Task 189 — attendance: member self check-in
 
 - **Should self check-in be limited to a time window around a practice (e.g. 60 min before to 90 min after), or to days with a session?** Default shipped: any time on the same Israel date, today only, active members only; it is a claim the coach confirms through the existing `PUT /api/attendance/presence` (staff marking already existed, so this PR adds only the member side + a staff day view `GET /api/attendance/checkins`). A self check-in never writes `practice_presence`.

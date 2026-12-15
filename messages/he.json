@@ -6673,7 +6673,9 @@
     "namesShownSub": "כולם רואים מי בחר מה",
     "namesHiddenSub": "הרצים רואים רק כמה בחרו; הצוות רואה שמות",
     "publishedJoined": "פורסם — ההתראה תצא יחד עם \"מגיעים מחר?\" ב-{time}",
-    "choseLikeYou": "בחרו כמוך: {names}"
+    "choseLikeYou": "בחרו כמוך: {names}",
+    "phonePreviewLabel": "תצוגה מקדימה בטלפון",
+    "phonePreviewLive": "מתעדכן תוך כדי הקלדה"
   },
   "photosPage": {
     "title": "תמונות",
@@ -7463,5 +7465,23 @@
     "error": "שגיאה: {error}",
     "toolsRow": "אימון אישי לשעון",
     "toolsRowSub": "מרוץ / אימון לרץ אחד, ישר ל־Garmin"
+  },
+  "contrastCheck": {
+    "title": "בדיקת ניגודיות",
+    "pass": "עובר AA",
+    "fail": "לא עובר AA",
+    "allPass": "הניגודיות תקינה",
+    "blocked": "הניגודיות נמוכה מדי, ולכן אי אפשר להחיל על הדבוקות.",
+    "warned": "הניגודיות נמוכה מדי וייתכן שיהיה קשה לקרוא. אפשר להחיל בכל זאת.",
+    "fix_accent-bg": "כדאי לבחור קו לבן.",
+    "fix_bg-text": "כדאי לבחור צבע רקע כהה יותר.",
+    "fix_other": "כדאי לבחור צבע כהה או בהיר יותר.",
+    "pair_bg-text": "מספרים לבנים על הרקע (אחרי הכהיה אוטומטית)",
+    "pair_accent-bg": "צבע הקו על הרקע",
+    "needs": "נדרש {min}:1 לפחות ({use})",
+    "use_text": "טקסט רגיל",
+    "use_large": "טקסט גדול",
+    "use_ui": "רכיב",
+    "row": "{label}: {ratio}, {verdict}"
   }
 }
