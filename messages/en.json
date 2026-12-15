@@ -1789,7 +1789,11 @@
     "pendingSignOutLink": "Sign out",
     "pendingSignOut": "Sign out",
     "sessionExpired": "Your session expired. Please sign in again — your choices are saved.",
-    "signInAgain": "Sign in again"
+    "signInAgain": "Sign in again",
+    "phoneStripTitle": "The app isn't installed on your phone yet",
+    "phoneStripSub": "That is where the coach's notifications arrive",
+    "phoneStripInstall": "Install",
+    "phoneStripHide": "Hide for a week"
   },
   "join": {
     "joinYourTeam": "Join Your Team",

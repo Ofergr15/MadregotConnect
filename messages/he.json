@@ -1789,7 +1789,11 @@
     "pendingSignOutLink": "יציאה",
     "pendingSignOut": "יציאה מהחשבון",
     "sessionExpired": "החיבור שלך פג. צריך להתחבר שוב — מה שבחרת נשמר.",
-    "signInAgain": "להתחברות מחדש"
+    "signInAgain": "להתחברות מחדש",
+    "phoneStripTitle": "האפליקציה בטלפון עוד לא מותקנת",
+    "phoneStripSub": "שם מגיעות ההתראות מהמאמן",
+    "phoneStripInstall": "להתקנה",
+    "phoneStripHide": "להסתיר לשבוע"
   },
   "join": {
     "joinYourTeam": "הצטרף לקבוצה שלך",
