@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { authError, requireSession } from '@/lib/auth-session';
 import { readDrafts, takeDraft, type DraftPath } from '@/lib/access/drafts';
 import { notifyAthlete } from '@/lib/push';
+import { draftDecisionCopy } from '@/lib/notifications/catalog';
 import { POST as publishMessage } from '@/app/api/admin/publish/message/route';
 import { POST as publishCheer } from '@/app/api/admin/cheers/route';
 import { POST as publishSurvey } from '@/app/api/admin/surveys/route';
@@ -65,8 +66,7 @@ export async function POST(request: Request) {
   if (draft.byId) {
     await notifyAthlete({
       athleteId: draft.byId, kind: 'content_draft', url: '/dashboard/content', tag: `draft:${draft.id}:done`,
-      title: action === 'approve' ? '✅ אושר ופורסם' : 'לא אושר הפעם',
-      body: draft.title || (action === 'approve' ? 'מה ששלחת לאישור פורסם' : 'מה ששלחת לאישור לא יצא'),
+      copy: (locale) => draftDecisionCopy(locale, { approved: action === 'approve', title: draft.title }),
     }).catch(() => null);
   }
   return NextResponse.json({ ok, result });
