@@ -7319,7 +7319,7 @@
     "contactEmail": "madregot.club@gmail.com",
     "privacy": {
       "title": "Privacy Policy",
-      "updated": "Last updated: December 10, 2026",
+      "updated": "Last updated: December 15, 2026",
       "intro": "The Madregot app and website (madregot.app) serve the members of the Madregot running club: training plans, watch sync, the feed, chat and club activity. This page explains what is collected, why, and who sees it.",
       "switchTo": "עברית",
       "sections": [
@@ -7366,6 +7366,16 @@
             "Your data is kept while your account is active in the club.",
             "Deleting your account: in the app, Settings → \"Delete account\". You can also email us; email requests are handled within 7 days. Your identifying details are removed; anonymous numbers stay in the club's statistics. You can also email us.",
             "Race and \"near me\" locations: as described above."
+          ]
+        },
+        {
+          "title": "Minors (U21 program)",
+          "items": [
+            "The U21 program is for ages 16 to 21; registrations under 16 are not accepted. Under 18, joining requires a parent's or guardian's consent: the registration form asks for the parent's or guardian's full name and phone and their approval. The coaching staff review and approve every registration before anyone joins, and a minor's registration without a parent's or guardian's approval is not approved.",
+            "What we collect at registration: name, email, phone and birth date; under 18, also a parent's or guardian's name, phone and consent; current framework and goal, training experience and fitness, available days and equipment, sleep and recovery, and health and safety questions. After joining, the same data is collected as for any club member, as described in \"What we collect\" above.",
+            "Health answers and the parent's or guardian's details are seen only by the coaching staff and club admins.",
+            "No public GPS or photos: the runs, GPS routes, photos and posts of program members are not shown publicly or outside the club. Inside the club, other members do not see them either, nor their name, photo, birthday or place on a board — only the young members themselves and the coaches and club staff.",
+            "A parent or guardian can ask us to delete a minor's account or registration form through the email address at the bottom of this page, like any email deletion request; the request is handled within 7 days."
           ]
         },
         {
