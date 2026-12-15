@@ -5086,7 +5086,10 @@
     "sentTitle": "The approval will arrive by email",
     "sentBody": "To <email></email>. When you're approved, the message goes there.",
     "sentHelp": "Didn't get it? Check spam",
-    "fix": "Fix the address"
+    "fix": "Fix the address",
+    "groupN": "Group {n}",
+    "goal": "Marathon goal {goal}",
+    "goalSub": "Marathon goal sub {time}"
   },
   "trainee": {
     "bands": {

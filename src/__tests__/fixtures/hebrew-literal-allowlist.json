@@ -243,7 +243,6 @@
   "components/install/InstallScene.tsx",
   "components/install/IosPermissionPreview.tsx",
   "components/join/JoinFlow.tsx",
-  "components/onboarding/ApprovalEmailStep.tsx",
   "components/onboarding/FirstRunFlow.tsx",
   "components/onboarding/LiveTour.tsx",
   "components/onboarding/NotificationsStep.tsx",
