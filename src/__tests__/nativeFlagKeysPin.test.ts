@@ -13,6 +13,7 @@ import { FEATURES, FEATURE_KEYS } from '@/lib/features/flags';
 // 13.12 (native r-club-day-bars): + native_club_day_bars.
 // 14.12: + native_msg_open_post (Messages: tap a club update / pinned post to open it).
 // 14.12: + native_unhandled_hours (hours until an ask-coach message counts as unhandled).
+// 15.12 (M-2, migration 423 seeds their rows off): + native_multi_role, native_ai_summaries, native_white_papers.
 const NATIVE_KEYS = [
   'native_academy_action_cards',
   'native_academy_bulk_band',
@@ -26,6 +27,7 @@ const NATIVE_KEYS = [
   'native_academy_workout_talk',
   'native_account_delete',
   'native_ai_consent',
+  'native_ai_summaries',
   'native_annual_story',
   'native_apple_signin',
   'native_approve_handoff',
@@ -78,6 +80,7 @@ const NATIVE_KEYS = [
   'native_messages_results',
   'native_metrickit',
   'native_msg_open_post',
+  'native_multi_role',
   'native_club_records_partial',
   'native_week_rings_own_feed',
   'native_mgmt_quiet',
@@ -229,6 +232,7 @@ const NATIVE_KEYS = [
   'native_week_type_match',
   'native_week_where',
   'native_whats_new_unseen',
+  'native_white_papers',
   'native_workout_share',
 ] as const;
 
