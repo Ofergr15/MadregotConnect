@@ -7471,7 +7471,6 @@
     "pass": "Passes AA",
     "fail": "Fails AA",
     "allPass": "Contrast is fine",
-    "blocked": "Contrast is too low, so this can't be applied to the packs.",
     "warned": "Contrast is too low and may be hard to read. You can still apply it.",
     "fix_accent-bg": "Pick the white line.",
     "fix_bg-text": "Pick a darker background colour.",
