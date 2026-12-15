@@ -3315,7 +3315,10 @@
     "noSession": "Your sign-in has expired. Close the app and open it again.",
     "retry": "Try again",
     "back": "Back",
-    "meSuffix": "me"
+    "meSuffix": "me",
+    "imageAlt": "Training plan",
+    "imageClose": "Close",
+    "imageEnlarge": "Enlarge image"
   },
   "groupChat": {
     "title": "Group chat",

@@ -3315,7 +3315,10 @@
     "noSession": "פג תוקף ההתחברות. סגור את האפליקציה ופתח אותה מחדש.",
     "retry": "נסו שוב",
     "back": "חזרה",
-    "meSuffix": "אני"
+    "meSuffix": "אני",
+    "imageAlt": "תוכנית אימון",
+    "imageClose": "סגור",
+    "imageEnlarge": "הגדל תמונה"
   },
   "groupChat": {
     "title": "צ׳אט קבוצה",
