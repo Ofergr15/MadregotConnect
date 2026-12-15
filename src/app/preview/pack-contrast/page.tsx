@@ -7,7 +7,7 @@ import type { ContrastMode } from '@/lib/color/contrast';
 import type { FeedItem } from '@/lib/feed/project';
 
 // T-17: the quality session's pack-share editor ("להחיל על 3 הדבוקות") with the WCAG check on its
-// colours, on a fixed run, for screenshots. ?mode=block|warn|off. Development only.
+// colours, on a fixed run, for screenshots. ?mode=warn|off (warn is the only mode since 15.12). Development only.
 
 function item(): FeedItem {
   const pts: Array<{ lat: number; lng: number }> = [];
@@ -39,7 +39,7 @@ if (typeof window !== 'undefined' && !(window as { __shareStub?: boolean }).__sh
 export default function PreviewPackContrast() {
   if (process.env.NODE_ENV === 'production') notFound();
   const [mode, setMode] = useState<ContrastMode | null | undefined>(undefined);
-  useEffect(() => { const m = new URLSearchParams(window.location.search).get('mode'); setMode(m === 'warn' ? 'warn' : m === 'off' ? null : 'block'); }, []);
+  useEffect(() => { const m = new URLSearchParams(window.location.search).get('mode'); setMode(m === 'off' ? null : 'warn'); }, []);
   if (mode === undefined) return null;
   return <WorkoutShareEditor item={item()} onClose={() => {}} applyAll={{ count: 3, onApply: () => {} }} contrast={mode} />;
 }

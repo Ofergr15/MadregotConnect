@@ -280,11 +280,11 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/admin/season/next` | GET,PUT | requireStaffCaller | verified |
 | `/api/admin/signup-queue` | GET,POST | gate, requireSession | verified |
 | `/api/admin/status` | GET | requireStaff | verified |
-| `/api/admin/store/orders` | GET | requireSession | verified |
-| `/api/admin/store/orders/[id]` | PATCH | requireSession | verified |
-| `/api/admin/store/orders/[id]/email-preview` | GET | requireSession | verified |
-| `/api/admin/store/orders` | GET | requireSession | verified |
-| `/api/admin/store/orders/[id]/history` | GET | requireSession | verified |
+| `/api/admin/store/orders` | GET | resolveVerifiedCaller | verified |
+| `/api/admin/store/orders/[id]` | PATCH | resolveVerifiedCaller | verified |
+| `/api/admin/store/orders/[id]/email-preview` | GET | resolveVerifiedCaller | verified |
+| `/api/admin/store/orders` | GET | resolveVerifiedCaller | verified |
+| `/api/admin/store/orders/[id]/history` | GET | resolveVerifiedCaller | verified |
 | `/api/admin/store/products` | GET,POST | requireSession | verified |
 | `/api/admin/store/products/[id]` | PATCH | requireSession | verified |
 | `/api/admin/store/products/image` | POST | requireSession | verified |

@@ -85,7 +85,7 @@ Order is cheapest-and-safest first. Each step is its own small PR; none needs a 
 
 Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests excluded). No local `native-ios` branch, so the iOS column is empty.
 
-**310 enablement keys**: 56 server-gated, 9 read only by web UI, 0 read only on the native branch, **245 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
+**307 enablement keys**: 54 server-gated, 8 read only by web UI, 0 read only on the native branch, **245 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
 
 | key | label | default | public | server gate | web UI | other mentions | iOS (native-ios) | status |
 |---|---|---|---|---|---|---|---|---|
@@ -385,7 +385,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `ask_coach_leader_routing` | שאלה למאמן: גם למובילי הדבוקה | off |  | `app/api/academy/threads/messages/route.ts` | — | `lib/academy/ask-coach.ts` | — | server-gated |
 | `native_owner_flags` | ניהול: הפיצ׳רים שלי — הדלקה אצלי או לכולם (בעלים בלבד) | off |  | — | — | — | — | catalog-only |
 | `signup_assignment` | שאלון הרשמה: שיוך לדבוקה או לאקדמיה | off |  | `app/api/public/signup/status/route.ts`, `lib/join/assignment.ts` | — | — | — | server-gated |
-| `content_items` | כלי תוכן: אירוע, זום ופריט תוכן | off |  | `app/api/content/items/route.ts`, `lib/content/items.ts` | — | `app/api/pro/white-papers/[id]/route.ts`, `app/api/pro/white-papers/route.ts` +2 | — | server-gated |
+| `content_items` | כלי תוכן: אירוע, זום ופריט תוכן | off |  | `app/api/content/items/route.ts`, `lib/content/items.ts` | — | `lib/academy/online-server.ts` | — | server-gated |
 | `feed_my_week` | פיד: "השבוע שלי" בראש הפיד (אפליקציה) | off |  | `app/api/feed/my-week/route.ts`, `lib/feed/my-week.ts` | — | — | — | server-gated |
 | `notif_workout_share` | התראה על שיתוף אימון | off |  | `lib/workout-shares/server.ts` | — | — | — | server-gated |
 | `joiners_in_progress` | מצטרפים: רשימת "בדרך" ותזכורת לכל מי שנספר למעלה | off |  | `lib/onboarding/in-progress.ts` | `components/admin/OnboardingFunnel.tsx` | — | — | server-gated |
@@ -393,11 +393,8 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `pace_band_setting` | טווח קצב כהגדרה: מתאמן > דבוקה > מועדון (ברירת מחדל ±2) | off |  | `app/api/pace-band/club/route.ts`, `app/api/pace-band/overrides/route.ts`, `app/api/pace-band/pack/[id]/members/route.ts` +9 | — | `app/api/academy/segments/route.ts`, `app/api/plan-execution/route.ts` +4 | — | server-gated |
 | `native_msg_open_post` | הודעות: הקשה על עדכון מועדון או פוסט נעוץ פותחת אותו (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_unhandled_hours` | שעות עד "לא טופל" (אפליקציה) | off |  | — | — | — | — | catalog-only |
-| `pro_white_papers` | מקצועי: White paper — סיכומים ופוסטרים לקריאה | off |  | `app/api/pro/white-papers/[id]/route.ts`, `app/api/pro/white-papers/route.ts`, `lib/pro/white-papers-server.ts` +1 | — | — | — | server-gated |
-| `pro_white_papers_pdf` | מקצועי: White paper — גם קובצי PDF | off |  | `lib/pro/white-papers.ts` | — | `app/api/pro/white-papers/route.ts` | — | server-gated |
 | `native_week_summary` | השבוע: סיכום שבועי, עריכה ושיתוף (אפליקציה) | off |  | `lib/week-summary/model.ts`, `lib/week-summary/sender.ts` | — | — | — | server-gated |
 | `staff_color_contrast` | צוות: בדיקת ניגודיות (WCAG) בבחירת צבע | off |  | — | `components/share/PackShareFlow.tsx`, `components/share/WorkoutShareEditor.tsx` | — | — | web-read |
-| `staff_color_contrast_warn_only` | צוות: בדיקת ניגודיות — אזהרה בלבד, בלי חסימה | off |  | — | `components/share/PackShareFlow.tsx`, `components/share/WorkoutShareEditor.tsx` | — | — | web-read |
 | `editor_phone_preview` | עורכי הודעות: תצוגת טלפון חיה (צוות, אתר) | off |  | `lib/scheduled-composer/view.ts` | `app/(app)/dashboard/content/publish/page.tsx`, `app/(app)/dashboard/staff/scheduled/page.tsx`, `components/publish/PublishPreview.tsx` | `components/publish/PhonePreview.tsx` | — | server-gated |
 
 ### Code-constant rollout switches (`*_FOR_ALL`)

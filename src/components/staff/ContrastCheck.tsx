@@ -2,20 +2,20 @@
 
 import { Check, TriangleAlert } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { formatRatio, type ContrastMode, type ContrastResult } from '@/lib/color/contrast';
+import { formatRatio, type ContrastResult } from '@/lib/color/contrast';
 import { cn } from '@/lib/utils';
 
 // T-17 (owner 14.12): beside a staff colour picker, the WCAG 2.1 contrast of the colour picked —
 // against the text it carries and against what it sits on — with AA pass / fail (4.5:1 normal
 // text, 3:1 large text and UI). Pass and fail are said in words and an icon, never by colour
 // alone. All passing it is one line; a fail opens the rows with each one's bar and what to pick
-// instead. In 'block' mode the caller holds saving while a pair fails; 'warn' only says so.
+// instead. It only warns (owner 15.12): saving is never held, the status line says so.
 // The status line is always mounted (a live region that appears with its text is often not
-// read), and its id is what the held button points at (aria-describedby).
+// read), and its id is what the save button points at (aria-describedby).
 
 export const CONTRAST_STATUS_ID = 'contrast-check-status';
 
-export function ContrastCheck({ results, mode, tone = 'light' }: { results: ContrastResult[]; mode: ContrastMode; tone?: 'light' | 'dark' }) {
+export function ContrastCheck({ results, tone = 'light' }: { results: ContrastResult[]; tone?: 'light' | 'dark' }) {
   const t = useTranslations('contrastCheck');
   if (!results.length) return null;
   const failing = results.filter((r) => !r.pass);
@@ -58,7 +58,7 @@ export function ContrastCheck({ results, mode, tone = 'light' }: { results: Cont
         </ul>
       )}
       <p id={CONTRAST_STATUS_ID} role="status" className={cn('text-[12.5px] leading-snug', failing.length && 'mt-1.5', dark ? 'text-white/75' : 'text-ink-600')}>
-        {failing.length ? `${mode === 'block' ? t('blocked') : t('warned')} ${fixes}` : ''}
+        {failing.length ? `${t('warned')} ${fixes}` : ''}
       </p>
     </section>
   );

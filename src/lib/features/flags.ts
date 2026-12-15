@@ -131,6 +131,9 @@ export const FEATURES = {
   chat_mentions: { label: 'תיוג @ בצ׳אט קבוצה באתר', defaultEnabled: false },
   /** Task 304: emoji reactions on group chat messages (web + POST/DELETE /api/group-chat/reactions, server-enforced). */
   chat_reactions: { label: 'תגובות אימוג׳י בצ׳אט קבוצה', defaultEnabled: false },
+  /** 15.12: WhatsApp-style ✓ / ✓✓ / blue ✓✓ on own messages, the "who read" sheet and read avatars in the web group chat
+   *  (lib/group-chat/receipts.ts, from Stream read/delivery state). Web parity with the native receipts. */
+  chat_receipts_web: { label: 'אישורי קריאה בצ׳אט קבוצה באתר', defaultEnabled: false },
   /** Native weekly summary card on the week tab, Sunday 19:00 – Monday (b25, GET /api/week-story?mode=summary). */
   week_summary: { label: 'סיכום שבועי (אפליקציה)', defaultEnabled: false },
   /** Task 303: the Sunday 19:00 weekly summary push. DRY RUN ONLY — GET /api/cron/week-summary-push sends nothing. */
@@ -279,6 +282,26 @@ export const FEATURES = {
   native_mentions: { label: 'תיוג חברים עם @ (אפליקציה)', defaultEnabled: false },
   native_chat_mute: { label: 'השתקת צ׳אט קבוצה (אפליקציה)', defaultEnabled: false },
   native_chat_photos: { label: 'שליחת תמונות בצ׳אט קבוצה (אפליקציה)', defaultEnabled: false },
+  /** r-chat-standard 1: live group chat over Stream's socket (api/run-chat/token JWT); the poll stays as the fallback. */
+  native_chat_live: { label: 'צ׳אט קבוצה בזמן אמת (אפליקציה)', defaultEnabled: false },
+  /** r-chat-standard 2: group chat opens at an "N new messages" divider above the first unread message. */
+  native_chat_unread_divider: { label: 'צ׳אט קבוצה: קו הודעות חדשות (אפליקציה)', defaultEnabled: false },
+  /** r-chat-standard 3: group chat scroll-back past the newest 200 (Stream id_lt cursor, 100 at a time). */
+  native_chat_history: { label: 'צ׳אט קבוצה: גלילה להודעות ישנות (אפליקציה)', defaultEnabled: false },
+  /** r-chat-standard 4: group chat reactions (long-press, one per person, counts under the bubble) on Stream. */
+  native_chat_reactions: { label: 'צ׳אט קבוצה: תגובות אימוג׳י (אפליקציה)', defaultEnabled: false },
+  /** r-chat-standard 5: tappable links in group chat bubbles (http/https/mailto), each in an LTR isolate. */
+  native_chat_links: { label: 'צ׳אט קבוצה: קישורים לחיצים (אפליקציה)', defaultEnabled: false },
+  /** r-chat-standard 6: photos v2 — older photo bubbles sign on demand (GET api/group-chat/photos); a sending photo
+   *  is its own bubble with "try again" on failure. */
+  native_chat_photos_v2: { label: 'צ׳אט קבוצה: תמונות משופרות ושליחה חוזרת (אפליקציה)', defaultEnabled: false },
+  /** r-chat-standard 7: the app-icon badge = unread across unmuted group chats + run chats. */
+  native_chat_app_badge: { label: 'מספר הודעות שלא נקראו על סמל האפליקציה (אפליקציה)', defaultEnabled: false },
+  /** r-chat-standard 8: run chat stops jumping to the bottom while reading, with a "new messages" pill; a failed send
+   *  in the run-together chat keeps its text with "שוב". */
+  native_run_chat_scroll: { label: 'צ׳אט ריצה: גלילה בלי קפיצות (אפליקציה)', defaultEnabled: false },
+  /** r-chat-standard SOON: run chat on group chat's conventions — day separators, layout by the app language. */
+  native_chat_converge: { label: 'צ׳אט ריצה: אחידות עם צ׳אט קבוצה (אפליקציה)', defaultEnabled: false },
   /** S2: group-chat pushes (kinds group_chat_message / group_chat_mention) get their own notification switch,
    *  `group_chat`, instead of sharing `teammates` with likes and comments; the inbox gives them their own icon and
    *  honours that switch. Unset `group_chat` inherits the member's `teammates`, so nothing changes at the flip.
@@ -748,10 +771,9 @@ export const FEATURES = {
   /** T-17 (owner 14.12, N-6): the WCAG 2.1 contrast check on the staff colour pickers — today the pack-share card's
    *  background and line colours (quality session › "להחיל על N הדבוקות", components/share/PackShareFlow). Ratio
    *  against the text the colour carries and the colour it sits on, AA pass / fail (4.5:1 text, 3:1 large text + UI);
-   *  a fail holds the save. Web only, client-only switch. Off = no check, the pickers as before. */
+   *  a fail is warned about, saving is never held (owner 15.12; the `_warn_only` flag is removed). Web only,
+   *  client-only switch. Off = no check, the pickers as before. */
   staff_color_contrast: { label: 'צוות: בדיקת ניגודיות (WCAG) בבחירת צבע', defaultEnabled: false },
-  /** T-17: with `staff_color_contrast` on, a failing colour is only warned about — saving is not held. Off = block. */
-  staff_color_contrast_warn_only: { label: 'צוות: בדיקת ניגודיות — אזהרה בלבד, בלי חסימה', defaultEnabled: false },
   /** T-16 (owner 14.12, N-6): a live iPhone-frame preview beside the staff editors — לפרסם › הודעה / ברכה / סקר and
    *  הודעות מתוזמנות (message + poll) — drawn with the feed's own card. Web only, client-only switch: the server never
    *  reads it. Off = the editors exactly as before (the publish page keeps its "איך זה ייראה" strip). */

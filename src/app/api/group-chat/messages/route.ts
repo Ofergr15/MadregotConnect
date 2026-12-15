@@ -1,19 +1,17 @@
-import { NextResponse } from 'next/server';
+import { NextResponse, after } from 'next/server';
 import { z } from 'zod';
 import { parseJsonBody } from '@/lib/api/parse-body';
 import { createServerClient } from '@/lib/supabase/server';
 import { guardChatChange } from '@/lib/group-chat/change-guard';
 import { resolveVerifiedCaller, type VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { getStreamServerClient, CHANNEL_TYPE } from '@/lib/stream/server';
-import { notifyAthlete } from '@/lib/push';
 import { ensureGroupChannel, groupChannelId, groupChatMembers } from '@/lib/group-chat/server';
 import { chatExclusions } from '@/lib/group-chat/mutes';
-import { chatPushCopy, loadGroupChatPushPlan } from '@/lib/group-chat/push-server';
+import { pushGroupChatMessage } from '@/lib/group-chat/push-server';
 import {
   cleanClientId, cleanText, mayDelete, mayEdit, mayEnter,
 } from '@/lib/group-chat/logic';
 import { internalErrorBody } from '@/lib/api-error';
-import { groupChatKindOn, groupChatPushCategory } from '@/lib/group-chat/notif-kind';
 
 export const dynamic = 'force-dynamic';
 
@@ -49,6 +47,14 @@ async function gate(caller: VerifiedCaller, groupId: string) {
   return { db, roster: { ...roster, ids: members }, members, muted };
 }
 
+/**
+ * Run work after the response is sent (next/server `after`). Outside a request scope (unit tests,
+ * scripts) `after` throws, so the work runs inline instead.
+ */
+async function afterResponse(work: () => Promise<void>): Promise<void> {
+  try { after(work); } catch { await work(); }
+}
+
 /** The message, only if it belongs to this group's channel (an id from another chat is a 404 here). */
 async function messageIn(groupId: string, messageId: string) {
   const stream = getStreamServerClient();
@@ -78,7 +84,9 @@ export async function POST(request: Request) {
     const { db, roster, members, muted } = g;
 
     const stream = getStreamServerClient();
-    const { channel } = await ensureGroupChannel(stream, db, groupId, roster, caller.athleteId);
+    // No full membership sync on send (that is the open's job, POST /api/group-chat): the gate
+    // above already checked the caller may be here. The channel is created only if it's missing.
+    let channel = stream.channel(CHANNEL_TYPE, groupChannelId(groupId));
     const id = cleanClientId(body?.id);
     const quoted = cleanClientId(body?.quotedMessageId);
     // The server client bypasses Stream's permissions, so a quote from another channel (a private
@@ -89,10 +97,19 @@ export async function POST(request: Request) {
       }
     }
     let sentId: string | null = id;
+    const payload = {
+      ...(id ? { id } : {}), text, user_id: caller.athleteId, ...(quoted ? { quoted_message_id: quoted } : {}),
+    } as Record<string, unknown>;
     try {
-      const sent = await channel.sendMessage({
-        ...(id ? { id } : {}), text, user_id: caller.athleteId, ...(quoted ? { quoted_message_id: quoted } : {}),
-      } as Record<string, unknown>);
+      let sent;
+      try {
+        sent = await channel.sendMessage(payload);
+      } catch (err) {
+        if (!/does not exist|can't find channel|not found/i.test(String(err))) throw err;
+        // First message in a never-opened chat: create it (with its members), then send once.
+        ({ channel } = await ensureGroupChannel(stream, db, groupId, roster, caller.athleteId));
+        sent = await channel.sendMessage(payload);
+      }
       sentId = sent?.message?.id ?? id;
     } catch (err) {
       // The outbox resent a message that already landed: it is there, so this is success,
@@ -101,36 +118,13 @@ export async function POST(request: Request) {
       throw err;
     }
 
-    const [{ data: author }, { data: group }, ownChannel] = await Promise.all([
-      db.from('athletes').select('name').eq('id', caller.athleteId).maybeSingle(),
-      db.from('groups').select('name').eq('id', groupId).maybeSingle(),
-      // S2 (group_chat_notif_kind, default off): on = the chat's own `group_chat` switch governs
-      // these pushes; off (or a failed read) = `teammates`, as always.
-      groupChatKindOn(db),
-    ]);
-    const category = groupChatPushCategory(ownChannel);
-    // Task 219: one planner decides who is pushed and with what (mute, @mention, blocks) — main's
-    // b27 routing (a mention gets 'group_chat_mention' instead of the plain push; a mute still wins) —
-    // the same one the staff dry run (/api/group-chat/push-preview) answers with. `muted` comes from
-    // the gate: one read of group_chat_mutes (endless b27 mutes + running timed ones), fails open.
-    const plan = await loadGroupChatPushPlan(db, { groupId, authorId: caller.athleteId, members, text, muted });
-    const ctx = { authorName: author?.name ?? null, groupName: group?.name || '', preview: plan.preview };
-    await Promise.all(plan.send.map(async (entry) => {
-      try {
-        await notifyAthlete({
-          athleteId: entry.athleteId,
-          kind: entry.kind,
-          actorAthleteId: caller.athleteId,
-          copy: (locale) => chatPushCopy(entry, locale, ctx),
-          url: entry.url,
-          tag: entry.tag,
-          category,
-        });
-      } catch (e) {
-        // The message is in the chat already; a failed push must not fail the send.
-        console.error('group chat notification failed:', e);
-      }
-    }));
+    // The sender gets {ok,id} now; the push fan-out runs after the response is sent.
+    const authorId = caller.athleteId;
+    // Task 219: one planner decides who is pushed and with what (mute, @mention, blocks) — the
+    // same one the staff dry run (/api/group-chat/push-preview) answers with, and the photo send
+    // uses. `muted` comes from the gate: one read of group_chat_mutes, fails open. S2
+    // (group_chat_notif_kind, default off) picks the category inside pushGroupChatMessage.
+    await afterResponse(() => pushGroupChatMessage(db, { groupId, authorId, members, text, muted }));
     return NextResponse.json({ ok: true, id: sentId });
   } catch (err: unknown) {
     console.error('POST /api/group-chat/messages error:', err);

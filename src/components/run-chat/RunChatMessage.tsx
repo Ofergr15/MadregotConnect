@@ -1,5 +1,6 @@
 'use client';
 
+import { useTranslations } from 'next-intl';
 import { MessageUI, useMessageContext } from 'stream-chat-react';
 import { RunChatAvatar } from '@/components/run-chat/RunChatAvatar';
 
@@ -9,6 +10,7 @@ import { RunChatAvatar } from '@/components/run-chat/RunChatAvatar';
  * render our own avatar aligned to the top of the bubble column.
  */
 export function RunChatMessageUI() {
+  const t = useTranslations('runChat');
   const { message, isMyMessage } = useMessageContext('RunChatMessageUI');
   const name = message.user?.name || message.user?.id || '';
   const mine = typeof isMyMessage === 'function' ? isMyMessage() : !!isMyMessage;
@@ -40,7 +42,7 @@ export function RunChatMessageUI() {
         {name && (
           <div className="run-chat-msg__name">
             {name}
-            {mine ? ' (אני)' : ''}
+            {mine ? ` (${t('meSuffix')})` : ''}
           </div>
         )}
         <MessageUI />
