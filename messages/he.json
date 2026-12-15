@@ -1497,6 +1497,8 @@
   "records": {
     "title": "שיאי המועדון",
     "subtitle": "הזמן הטוב ביותר במועדון בכל מרחק",
+    "viewChampions": "🏆 אלופי המדרגות",
+    "viewRecords": "השיאים של כולם",
     "empty": "אין עוד שיאים",
     "emptyBucket": "אף אחד עוד לא רץ את המרחק הזה",
     "bucket_5k": "5 ק״מ",
@@ -2671,6 +2673,9 @@
     "nutritionDay": "יום {day}"
   },
   "install": {
+    "stripText": "האפליקציה עוד לא על המסך הראשי.",
+    "stripAction": "להתקנה",
+    "stripHide": "להסתיר לשבוע",
     "title": "קודם כל — מוסיפים לבית",
     "description": "ככה זה נפתח כמו אפליקציה, וההתראות מגיעות כמו של אפליקציה. שלושים שניות, פעם אחת.",
     "understood": "הבנתי, מוסיף עכשיו",
@@ -2823,7 +2828,9 @@
     "surveysClosedSub": "נסגרו · מ-{date}",
     "closedTag": "נסגר",
     "newSection": "חדש",
-    "newSectionHint": "מה שהגיע מאז שהסתכלת לאחרונה"
+    "newSectionHint": "מה שהגיע מאז שהסתכלת לאחרונה",
+    "kudosGiven": "ניתן",
+    "kudosGive": "כיף"
   },
   "notificationPrefs": {
     "pushHeader": "פוש",
@@ -4142,6 +4149,10 @@
     "inviteLinkOnlySub": "המייל לא יצא — אפשר לשלוח לו את הקישור לבד.",
     "inviteCopy": "העתקת הקישור האישי"
   },
+  "folderLinks": {
+    "openInDrive": "לפתוח את {name} בדרייב",
+    "copyLink": "להעתיק קישור ל{name}"
+  },
   "contentHub": {
     "surveyOpened": "נפתח {date}",
     "surveyStateOpen": "פתוח",
@@ -4564,6 +4575,8 @@
     "saveTaken": "כבר יש בספר אימון בשם הזה",
     "saveFailed": "לא הצלחנו לשמור בספר",
     "sendAlso": "{n, plural, one {לשלוח גם לאחד} other {לשלוח גם ל־#}}",
+    "practiceNotice": "🎓 תרגול — לא נשלח. שום דבר לא נשמר ולא הגיע לשעון.",
+    "looksLike": "נראה כמו: {kind} — לבחור",
     "result": {
       "sent": "נשלח לשעון",
       "bandPace": "קצב לפי הדבוקה — עוד אין טסט",
@@ -4706,6 +4719,8 @@
     "openPicker": "להתחבר בתור…"
   },
   "academyTools": {
+    "weeklyReviewQueue": "תור המשוב",
+    "weeklyReviewRoster": "לפי רוסטר",
     "migrationEntryTitle": "מעבר האקדמיה",
     "migrationEntryDone": "עם שבוע ראשון",
     "migrationEntryOnTheWay": "בדרך",
@@ -5071,7 +5086,10 @@
     "sentTitle": "ההודעה על האישור תגיע למייל",
     "sentBody": "אל <email></email>. כשתאושרו, ההודעה תגיע לשם.",
     "sentHelp": "לא הגיע? כדאי לבדוק בספאם",
-    "fix": "תיקון הכתובת"
+    "fix": "תיקון הכתובת",
+    "groupN": "קבוצה {n}",
+    "goal": "יעד מרתון {goal}",
+    "goalSub": "יעד מרתון תת {time}"
   },
   "trainee": {
     "bands": {
@@ -7551,9 +7569,30 @@
     "use_ui": "רכיב",
     "row": "{label}: {ratio}, {verdict}"
   },
+  "csvDownload": {
+    "failed": "ההורדה נכשלה",
+    "httpError": "שגיאה {status}"
+  },
   "paceMark": {
     "on": "בתוכנית",
     "fast": "מהר מהתוכנית",
     "slow": "איטי מהתוכנית"
+  },
+  "raceHistory": {
+    "title": "מרוצים",
+    "fallbackName": "מרוץ",
+    "km": "{km} ק״מ",
+    "footnote": "מחושב אוטומטית מהריצות שלך שמתאימות ליום מרוץ בלוח השנה"
+  },
+  "inviteMailFailed": {
+    "resent": "נשלח שוב ✓",
+    "notSent": "שוב לא נשלח",
+    "notSentWithReason": "שוב לא נשלח — {reason}",
+    "tooSoon": "כבר נשלח עכשיו — רגע לפני שמנסים שוב",
+    "resendFailed": "השליחה החוזרת נכשלה",
+    "formFailed": "המייל לא נשלח (טופס הפרטים)",
+    "installFailed": "המייל לא נשלח (מייל ההתקנה)",
+    "sending": "שולח…",
+    "resend": "שליחה חוזרת"
   }
 }
