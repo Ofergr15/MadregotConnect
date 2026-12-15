@@ -6,6 +6,7 @@ import { requireApprover } from '@/lib/auth/require-approver';
 import { publishGate } from '@/lib/access/publish-gate';
 import { COACH_ID } from '@/lib/constants';
 import { sendNotification } from '@/lib/notifications/send';
+import { cheerTitle } from '@/lib/notifications/catalog';
 import { CHEER_REASONS, plainText, type CheerReason } from '@/lib/publish/model';
 import { publishClubPost } from '@/lib/publish/server';
 
@@ -36,8 +37,8 @@ export async function POST(request: Request) {
     if (b?.push === true && id) {
       // Through the one sender (lib/notifications/send.ts): club broadcast, push-only, category from the kind.
       const r = await sendNotification('cheer', { audience: 'all' }, {
-        title: `🏅 מגיע ל־${(who as { name: string }).name.split(' ')[0]} ברכה`,
-        body: plainText(text).slice(0, 160), url: `/feed?item=${id}`, tag: `cheer-${id}`,
+        copy: (locale) => ({ title: cheerTitle(locale, { name: (who as { name: string }).name }), body: plainText(text).slice(0, 160) }),
+        url: `/feed?item=${id}`, tag: `cheer-${id}`,
       });
       sent = r.sent;
     }

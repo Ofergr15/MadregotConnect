@@ -85,11 +85,11 @@ export async function POST(request: Request) {
     const already = eligible.filter((id) => !sent.includes(id));
 
     const { data: me } = await db.from('athletes').select('name').eq('id', caller.athleteId).maybeSingle();
-    const copy = nudgeCopy((me as { name?: string } | null)?.name, context.type);
+    const senderName = (me as { name?: string } | null)?.name;
     const url = context.type === 'moment' ? `/dashboard/academy?moment=${context.momentId}` : '/dashboard/plan';
     await Promise.all(sent.map((a) => notifyAthlete({
       athleteId: a, kind: 'academy_read_nudge', actorAthleteId: caller.athleteId,
-      title: copy.title, body: copy.body, url, tag: `read-nudge-${contextId}`,
+      copy: (locale) => nudgeCopy(senderName, context.type, locale), url, tag: `read-nudge-${contextId}`,
     }).catch(() => null)));
 
     return NextResponse.json({ sent, already, skipped });
