@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
 import { Send } from 'lucide-react';
 import type { Channel as StreamChannel } from 'stream-chat';
@@ -16,6 +16,10 @@ import { useFeatureState } from '@/lib/features/use-feature';
 import { GROUP_CHAT_TEXT_MAX } from '@/lib/group-chat/logic';
 import { cn } from '@/lib/utils';
 import { ReactionBar } from './ReactionBar';
+import { ReadAvatarRow, ReceiptButton, WhoReadSheet } from './Receipts';
+import {
+  RECEIPT_EVENTS, deliveryReported, readAvatars, receiptStates, snapshotReceipts, whoRead, type MemberMapLike, type ReadMapLike,
+} from '@/lib/group-chat/receipts';
 
 /**
  * One group's conversation on the web (task 245). Read live from Stream as the member; SENT through
@@ -51,11 +55,16 @@ export function GroupChatThread(props: GroupChatThreadProps) {
   const mentions = useFeatureState('chat_mentions') === true;
   // Task 304: emoji reactions, behind chat_reactions (the route enforces it too).
   const reactions = useFeatureState('chat_reactions') === true;
+  // 15.12: WhatsApp-style ✓ / ✓✓ / blue ✓✓, the who-read sheet and read avatars, behind chat_receipts_web.
+  const receiptsOn = useFeatureState('chat_receipts_web') === true;
+  const [receiptState, setReceiptState] = useState<{ read: ReadMapLike; members: MemberMapLike }>({ read: {}, members: {} });
+  const [infoFor, setInfoFor] = useState<string | null>(null);
   const end = useRef<HTMLDivElement>(null);
 
   const sync = useCallback((ch: StreamChannel) => {
     setLines(threadLines((ch.state.messages ?? []) as unknown as StreamMessageLike[], viewerId));
     setRoom(roomCandidates(ch.state.members as Parameters<typeof roomCandidates>[0]));
+    setReceiptState(snapshotReceipts(ch.state));
   }, [viewerId]);
 
   useEffect(() => {
@@ -71,15 +80,23 @@ export function GroupChatThread(props: GroupChatThreadProps) {
       .catch((e: unknown) => { console.error('group chat watch', e); if (!cancelled) setFailed(true); });
     const onEvent = () => { if (!cancelled) { sync(ch); ch.markRead().catch(() => undefined); } };
     const subs = ['message.new', 'message.updated', 'message.deleted', 'reaction.new', 'reaction.updated', 'reaction.deleted'].map((ev) => ch.on(ev as 'message.new', onEvent));
+    // Reads and deliveries only repaint: marking read again here would answer our own message.read forever.
+    const onReceipt = () => { if (!cancelled) sync(ch); };
+    if (receiptsOn) subs.push(...RECEIPT_EVENTS.map((ev) => ch.on(ev as 'message.read', onReceipt)));
     return () => {
       cancelled = true;
       subs.forEach((s) => s.unsubscribe());
       ch.stopWatching().catch(() => { /* unmounting anyway */ });
     };
-  }, [client, channelId, sync]);
+  }, [client, channelId, sync, receiptsOn]);
 
   useEffect(() => { end.current?.scrollIntoView?.({ block: 'end' }); }, [lines?.length]);
   useEffect(() => { if (lines) onLines?.(lines); }, [lines, onLines]);
+
+  const receiptCtx = useMemo(() => ({ viewerId, ...receiptState }), [viewerId, receiptState]);
+  const ticks = useMemo(() => (receiptsOn && lines ? receiptStates(lines, receiptCtx) : null), [receiptsOn, lines, receiptCtx]);
+  const avatars = useMemo(() => (receiptsOn && lines ? readAvatars(lines, receiptCtx) : null), [receiptsOn, lines, receiptCtx]);
+  const infoLine = infoFor ? lines?.find((l) => l.id === infoFor) : undefined;
 
   const send = async () => {
     const body = text.trim();
@@ -122,11 +139,18 @@ export function GroupChatThread(props: GroupChatThreadProps) {
               )}
             </div>
             {reactions && <ReactionBar groupId={groupId} messageId={l.id} chips={l.reactions} mine={l.mine} />}
-            <small className="px-1 text-[11px] text-ink-400">{lastAtLabel(l.at)}</small>
+            <div className="flex items-center gap-1 px-1">
+              <small className="text-[11px] text-ink-400">{lastAtLabel(l.at)}</small>
+              {ticks?.get(l.id) && <ReceiptButton state={ticks.get(l.id)!} onOpen={() => setInfoFor(l.id)} />}
+            </div>
+            {avatars?.get(l.id) && <ReadAvatarRow avatars={avatars.get(l.id)!} mine={l.mine} />}
           </li>
         ))}
       </ol>
       <div ref={end} />
+      {receiptsOn && infoLine && (
+        <WhoReadSheet info={whoRead(infoLine, receiptCtx)} deliveryKnown={deliveryReported(receiptState.read)} onClose={() => setInfoFor(null)} />
+      )}
       {sendFail && <p role="alert" className="text-sm font-bold text-accent-red-ink">{t('sendFail')}</p>}
       <form className="sticky bottom-0 flex items-end gap-2 rounded-2xl bg-card p-2" onSubmit={(e) => { e.preventDefault(); void send(); }}>
         {composerExtra}

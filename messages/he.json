@@ -3365,6 +3365,23 @@
         "haha": "צחוק",
         "wow": "וואו"
       }
+    },
+    "receipts": {
+      "stateSent": "נשלחה",
+      "stateDelivered": "נמסרה",
+      "stateRead": "נקראה",
+      "open": "{state}. פרטי ההודעה ומי קראו",
+      "title": "פרטי ההודעה",
+      "readBy": "נקראה על ידי",
+      "deliveredTo": "נמסרה ל־",
+      "waiting": "עוד לא נמסרה ל־",
+      "nobody": "עדיין אין",
+      "readAt": "נקראה {time}",
+      "deliveredAt": "נמסרה {time}",
+      "close": "סגירה",
+      "avatars": "נקראה עד כאן על ידי {names}",
+      "avatarsMore": "נקראה עד כאן על ידי {names} ועוד {n}",
+      "note": "שעת הקריאה היא הפעם האחרונה שהצ׳אט נפתח."
     }
   },
   "teammate": {
