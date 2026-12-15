@@ -72,15 +72,11 @@ export function gradePairs(pairs: ContrastPair[]): ContrastResult[] {
   return out;
 }
 
-export type ContrastMode = 'block' | 'warn';
+/** The check only ever warns (owner 15.12): a failing colour is said, saving is never held. The 'block'
+ *  mode and its `staff_color_contrast_warn_only` flag are gone. */
+export type ContrastMode = 'warn';
 
-/** Saving is held only in 'block' mode, and only while a graded pair fails. */
-export function contrastBlocks(results: ContrastResult[], mode: ContrastMode | null): boolean {
-  return mode === 'block' && results.some((r) => !r.pass);
-}
-
-/** The two flags → the mode: off = no check at all; on = block a fail, unless warn-only is on too. */
-export function contrastMode(check: boolean, warnOnly: boolean): ContrastMode | null {
-  if (!check) return null;
-  return warnOnly ? 'warn' : 'block';
+/** The flag → the mode: off = no check at all; on = warn on a fail. */
+export function contrastMode(check: boolean): ContrastMode | null {
+  return check ? 'warn' : null;
 }
