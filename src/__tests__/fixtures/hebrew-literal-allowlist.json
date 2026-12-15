@@ -245,7 +245,6 @@
   "components/onboarding/FirstRunFlow.tsx",
   "components/onboarding/LiveTour.tsx",
   "components/onboarding/NotificationsStep.tsx",
-  "components/onboarding/PhoneAppStrip.tsx",
   "components/onboarding/journey-ui.tsx",
   "components/photos/FolderMenu.tsx",
   "components/photos/MediaViewer.tsx",
