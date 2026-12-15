@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom';
 import { X, Share2, ImagePlus, Loader2, RotateCcw, Pencil, Check, ChevronLeft, ChevronRight, Layers } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { cn } from '@/lib/utils';
-import { contrastBlocks, gradePairs, type ContrastMode } from '@/lib/color/contrast';
+import { gradePairs, type ContrastMode } from '@/lib/color/contrast';
 import { cardContrastPairs } from '@/lib/share/card-contrast';
 import { CONTRAST_STATUS_ID, ContrastCheck } from '@/components/staff/ContrastCheck';
 import {
@@ -153,9 +153,9 @@ export function WorkoutShareEditor({ item: given, onClose, onShared, initialLook
    */
   applyAll?: { count: number; onApply: (look: WorkoutLook, photo: File | null) => void };
   /**
-   * T-17 (staff pack flow only, flags `staff_color_contrast` / `staff_color_contrast_warn_only`): the
-   * WCAG check on the card's background and line colours above "להחיל על N הדבוקות"; 'block' holds
-   * the button while a pair fails AA. null (the default, and every member share) = no check.
+   * T-17 (staff pack flow only, flag `staff_color_contrast`): the WCAG check on the card's background
+   * and line colours above "להחיל על N הדבוקות". It warns only (owner 15.12): a pair failing AA is said,
+   * the button stays enabled. null (the default, and every member share) = no check.
    */
   contrast?: ContrastMode | null;
 }) {
@@ -290,7 +290,6 @@ export function WorkoutShareEditor({ item: given, onClose, onShared, initialLook
   const inPart = mode !== 'looks';
   // Two pairs at most, graded on every render (cheap; a memo here trips react-hooks/preserve-manual-memoization).
   const contrastResults = contrast ? gradePairs(cardContrastPairs({ bg, bgColor, accent, accentOk })) : [];
-  const contrastHeld = contrastBlocks(contrastResults, contrast);
 
   useEffect(() => {
     setMounted(true);
@@ -1202,15 +1201,14 @@ export function WorkoutShareEditor({ item: given, onClose, onShared, initialLook
         {applyAll ? (
           <>
             {!editing && <p className="mt-1 text-center text-12 font-bold text-white/60">{t('applyAllHint', { n: applyAll.count })}</p>}
-            {contrast && <div className="mt-2"><ContrastCheck results={contrastResults} mode={contrast} tone="dark" /></div>}
+            {contrast && <div className="mt-2"><ContrastCheck results={contrastResults} tone="dark" /></div>}
             <button
-              onClick={() => { if (!contrastHeld) applyAll.onApply(look, bg === 'photo' ? photo : null); }}
-              disabled={rendering || !previewUrl || contrastHeld}
+              onClick={() => applyAll.onApply(look, bg === 'photo' ? photo : null)}
+              disabled={rendering || !previewUrl}
               aria-describedby={contrast ? CONTRAST_STATUS_ID : undefined}
               className={cn(
                 'mt-2 flex min-h-[50px] w-full items-center [@media(max-height:699px)]:min-h-[44px] justify-center gap-2 rounded-2xl text-base font-extrabold transition-all active:scale-[0.98]',
-                rendering || !previewUrl || contrastHeld ? 'bg-white/10 text-white/40' : 'bg-white text-ink-900',
-                contrastHeld && 'cursor-not-allowed',
+                rendering || !previewUrl ? 'bg-white/10 text-white/40' : 'bg-white text-ink-900',
               )}
             >
               <Layers className="h-5 w-5" />
