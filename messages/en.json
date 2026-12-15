@@ -7552,5 +7552,12 @@
     "installFailed": "The email was not sent (install email)",
     "sending": "Sending…",
     "resend": "Resend"
+  },
+  "watchWeekStory": {
+    "loadFailed": "We couldn't load the story",
+    "empty": "No story for this week",
+    "retryLater": "You can try again in a moment",
+    "onlyRunners": "The story is only built for members who ran this week",
+    "close": "Close"
   }
 }

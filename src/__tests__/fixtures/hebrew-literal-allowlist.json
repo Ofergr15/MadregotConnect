@@ -278,7 +278,6 @@
   "components/stories/StoryPerson.tsx",
   "components/stories/StoryPrefsSection.tsx",
   "components/stories/StoryTesterBar.tsx",
-  "components/stories/WatchWeekStory.tsx",
   "components/tour/CoachTourSwitchRow.tsx",
   "components/tour/Hotspot.tsx",
   "components/tour/TourOverlay.tsx",
