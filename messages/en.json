@@ -4701,6 +4701,8 @@
     "openPicker": "View as…"
   },
   "academyTools": {
+    "weeklyReviewQueue": "Feedback queue",
+    "weeklyReviewRoster": "By roster",
     "waiting": {
       "paceFaster": "{name} is faster than the plan {kinds}",
       "paceSlower": "{name} is slower than the plan {kinds}",

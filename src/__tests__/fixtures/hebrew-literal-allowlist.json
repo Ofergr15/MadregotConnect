@@ -200,7 +200,6 @@
   "components/academy/TraineeSetup.tsx",
   "components/academy/WatchDispatch.tsx",
   "components/academy/WeeklyQueue.tsx",
-  "components/academy/WeeklyReview.tsx",
   "components/academy/WorkoutBook.tsx",
   "components/academy/WorkoutEditor.tsx",
   "components/academy/WorkoutFeedback.tsx",

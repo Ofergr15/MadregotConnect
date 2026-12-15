@@ -4701,6 +4701,8 @@
     "openPicker": "להתחבר בתור…"
   },
   "academyTools": {
+    "weeklyReviewQueue": "תור המשוב",
+    "weeklyReviewRoster": "לפי רוסטר",
     "waiting": {
       "paceFaster": "{name} מהיר מהתוכנית {kinds}",
       "paceSlower": "{name} איטי מהתוכנית {kinds}",
