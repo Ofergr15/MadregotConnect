@@ -4706,6 +4706,8 @@
     "openPicker": "View as…"
   },
   "academyTools": {
+    "weeklyReviewQueue": "Feedback queue",
+    "weeklyReviewRoster": "By roster",
     "migrationEntryTitle": "Academy move",
     "migrationEntryDone": "with a first week",
     "migrationEntryOnTheWay": "on the way",
