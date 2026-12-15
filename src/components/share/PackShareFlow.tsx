@@ -50,9 +50,9 @@ export function PackShareFlow({ packs: given, onClose, onShared }: {
   onShared?: (pack: number) => void;
 }) {
   const [packs, setPacks] = useState(given);
-  // T-17: the WCAG check on the look's colours, staff only (this flow): on = a failing colour
-  // holds "להחיל", warn-only = it is said and nothing is held. Both default off.
-  const contrast = contrastMode(useFeature('staff_color_contrast'), useFeature('staff_color_contrast_warn_only'));
+  // T-17: the WCAG check on the look's colours, staff only (this flow): on = a failing colour is
+  // warned about and "להחיל" stays enabled (owner 15.12: warn, never block). Default off.
+  const contrast = contrastMode(useFeature('staff_color_contrast'));
   const [items, setItems] = useState<Record<string, FeedItem>>({});
   const [failed, setFailed] = useState<string | null>(null);
   const [look, setLook] = useState<WorkoutLook | null>(null);
