@@ -4638,7 +4638,8 @@
       "save": "{n, plural, =0 {Pick workouts to save} one {Save one workout to the book} other {Save # workouts to the book}}",
       "written": "{n, plural, one {Saved one workout} other {Saved <m>#</m> workouts}} · Close",
       "failed": "Saving failed. Try again.",
-      "nameTaken": "One of the names is already in the book. Try again."
+      "nameTaken": "One of the names is already in the book. Try again.",
+      "looksLike": "Looks like: {kind} — tap to choose"
     },
     "fromClubNote": "No personal plan for this week yet: this is the senior group's week, at {name}'s pace.",
     "coachPaceBanner": "{name}'s paces come from the baseline you set — until the first test.",
