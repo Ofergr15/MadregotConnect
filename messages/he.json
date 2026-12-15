@@ -3318,7 +3318,9 @@
     "meSuffix": "אני",
     "imageAlt": "תוכנית אימון",
     "imageClose": "סגור",
-    "imageEnlarge": "הגדל תמונה"
+    "imageEnlarge": "הגדל תמונה",
+    "aiAsk": "שאל את מאמן ה-AI",
+    "aiAlt": "מאמן AI"
   },
   "groupChat": {
     "title": "צ׳אט קבוצה",
