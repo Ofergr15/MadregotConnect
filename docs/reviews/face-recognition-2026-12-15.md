@@ -8,7 +8,7 @@ Prices were read on the providers' own pages on 2026-12-15 (see Sources).
 ## Summary for Ofer
 
 1. **The current face recognition should be switched off and its stored data deleted first,** whatever is decided about the future. The review's turn-off plan stays step one (below).
-2. **"Find my photos" can come back, but only as a different design:** a member opts in, their selfie is verified as their own, and photos are searched for opted-in members only. Every other face is checked once and discarded, never stored or named.
+2. **"Find my photos" can come back, but only as a different design:** a member opts in, their selfie is verified as their own, and photos are searched for opted-in members only. Every other face is checked once and discarded, never stored or named. A match is private for good: each member sees only their own photos, and nobody else, staff included, ever sees who was found in a photo.
 3. **There are cheaper options with no biometrics at all:** albums from the sessions a member ran, and manual tagging made faster with face boxes drawn on the member's own device.
 4. **Recommendation:** switch off and purge now, ship the two no-biometric options next, and build the opt-in face search only if members still ask for it and a lawyer has looked at it.
 5. **Cost is not the deciding factor.** The opt-in face search costs roughly $3 to $10 a month at club scale on AWS, plus about $15 to $60 for each scan of the photo archive. The real cost is build time (3 to 4 weeks) and the legal review.
@@ -38,7 +38,7 @@ These come from the review. Every option is measured against them.
 | R5 | Withdrawing, deleting the account or an admin purge removes the member's face data everywhere it is held, including at the provider, and the delete reports failure rather than success if any part fails. |
 | R6 | No face images are stored; photos are shown only through short-lived signed links. |
 | R7 | All processing and storage stay in the EU, set in code. |
-| R8 | A match is shown only to the matched member, who confirms it before anyone else sees a tag. |
+| R8 | A match is private to the matched member, permanently. It never becomes a tag, and it is never shown to staff or to other members. No screen or API answers "who is in this photo" or "photos of person X" for anyone but the member themselves. |
 | R9 | Off by default, behind a code switch and a feature flag; rate limits per member and a monthly spend cap. |
 | R10 | The privacy policy and App Store labels say what is processed, by whom and where, before launch. |
 
@@ -49,7 +49,7 @@ These come from the review. Every option is measured against them.
 | **A. Keep it off, manual tags only** | Tags themselves or approves others' tags (exists today behind `photos_social`) | None new | None beyond the turn-off plan | $0 | Turn on `photos_social` if wanted |
 | **B. Albums from sessions I ran** | Albums from the days they ran with the club, from the run's date and the album's session date | Very low: no faces, uses data members already see | 2 to 3 days | $0 | Agree the matching rule |
 | **C. Face boxes on my device, no recognition** | Taps the box around their own face to tag themselves; detection runs on their phone or browser | Low: no identity, nothing leaves the device (lawyer to confirm detection alone isn't biometric processing) | 3 to 5 days (web and native) | $0 | Agree to the UI |
-| **D. Opt-in face search on AWS Rekognition (EU)** | "Is this you?" suggestions on new and past photos | Medium: biometric data of opted-in members at a processor; other faces checked once and discarded | 15 to 20 days | about $3 to $10, plus $15 to $60 per archive scan | Decide to build, legal review, AWS account, data-use opt-out, budget |
+| **D. Opt-in face search on AWS Rekognition (EU)** | Private "Is this you?" suggestions on new and past photos, seen only by them | Medium: biometric data of opted-in members at a processor; other faces checked once and discarded | 15 to 20 days | about $3 to $10, plus $15 to $60 per archive scan | Decide to build, legal review, AWS account, data-use opt-out, budget |
 | **E. Opt-in face search, self-hosted open source** | Same as D | Medium: no outside processor, but we run and secure the server and own the model's accuracy | 20 to 25 days, plus about 1 day a month to run | about €6 to €9 server, excl. VAT | As D, plus a server owner |
 | **F. Opt-in face search, Azure Face** | Same as D | As D | Not costed | Not costed | Microsoft approval, which a club is unlikely to get |
 | **G. Matching on the member's own phone** | Same as D, iPhone only | Lowest of the face options: the selfie and matches never leave the phone | 15+ days, native only | $0 | Native build time; the web gets nothing |
@@ -71,7 +71,7 @@ Notes on the options:
 ## Option D in detail: opt-in face search
 
 ### Opt in
-- A member opens Settings and sees a plain notice in Hebrew and English: what is collected (one selfie, turned into a face fingerprint at the provider), why, where (EU), how long (until they withdraw or leave), who sees results (only them until they confirm) and how to withdraw.
+- A member opens Settings and sees a plain notice in Hebrew and English: what is collected (one selfie, turned into a face fingerprint at the provider), why, where (EU), how long (until they withdraw or leave), who sees results (only them, always) and how to withdraw.
 - They confirm. The server stores a consent record: member, notice version, time, web or app. No selfie is accepted without a current record. A new notice version asks again.
 
 ### Selfie, verified as the member's own
@@ -86,15 +86,17 @@ Notes on the options:
 3. Faces that are too small or unclear are skipped, with a cap on faces per photo.
 4. Each face is cropped in memory and searched against the opted-in collection only. The probe face is never added to the collection.
 5. **No match:** the face is dropped. No row, no image, no log line describing it.
-6. **Match:** a pending tag for that member only, marked as found by face search, with the score kept for audit.
+6. **Match:** a private "my photos" entry for that member only, with the score kept for audit. It is not a `photo_tags` row.
 7. The job records only that the photo was scanned, so it isn't scanned twice.
 
 AWS's documentation doesn't state outright whether the probe face of a collection search is kept. That is a question for AWS and the lawyer before launch.
 
-### The member confirms
-- A pending face tag is visible only to the member it matched, the way a manual tag waiting for approval already works in `photo_tags`.
-- "Is this you?" Yes makes it an ordinary approved tag. No deletes it and remembers the refusal, so the photo isn't suggested again.
-- Nobody else, staff included, sees a face tag before the member approves it. Nothing is named to the club automatically.
+### My photos: private to each member
+- A match appears only in that member's own "My photos" view. Nobody else, staff included, can see it, now or later.
+- "Is this you?" Yes keeps the photo in their own list. No deletes the match and remembers the refusal, so the photo isn't suggested again.
+- A match never turns into a tag, a name on the photo, a feed post or a notification to anyone else. Every read of matches is scoped to the signed-in member; there is no staff or admin view of other members' matches.
+- Staff see only counts (photos scanned, matches confirmed and refused), never who was matched.
+- The shared club gallery itself is unchanged and out of scope. Manual tags (options A and C) are a separate choice for Ofer and don't use face search.
 - The match threshold starts high and is lowered only with pilot data.
 
 ### Past photos
@@ -102,7 +104,7 @@ When members are verified, a capped job scans the archive back to a window Ofer 
 
 ### Data handling
 - **Minors:** R4 at every step on the server, not only in the screen. Children who aren't members are covered by R2: they can't be in the collection.
-- **Withdraw and delete:** one erase step used by the withdraw button, account self-delete and admin purge. It deletes the face at the provider first, using the id stored in our database, then any waiting selfie, pending face tags and refusals, then marks consent withdrawn. Whether tags the member already approved stay is Ofer's choice; the safe default removes them. A weekly check compares the provider's collection with our records and deletes anything without an active, opted-in member.
+- **Withdraw and delete:** one erase step used by the withdraw button, account self-delete and admin purge. It deletes the face at the provider first, using the id stored in our database, then any waiting selfie, all of that member's matches (confirmed or not) and refusals, then marks consent withdrawn. A weekly check compares the provider's collection with our records and deletes anything without an active, opted-in member.
 - **Storage:** no face images. Photos stay in the club's Drive and are shown through the existing signed, expiring links (`src/lib/photos/signed-urls.ts`). Face tables are server-only, with RLS on and no policies, like `photo_tags`.
 - **Region and provider:** an EU region set in code, matching the database in Frankfurt. Before building, confirm the face calls are offered there. AWS says Rekognition "may store and use image and video inputs" unless the account opts out with an AWS Organizations policy; that opt-out must be on before the first call. A new, narrowly scoped key, used for nothing else.
 - **Switches and limits:** a code switch that keeps every provider call off until a reviewed code change, plus a new feature flag (default off) for who sees the opt-in; per-member upload limits, a daily scan cap, a faces-per-photo cap and a monthly spend alarm.
@@ -117,7 +119,7 @@ Each phase is one PR, `npm run check` green, behind the flag. Sizes are rough wo
 | 0 | `fix/face-off-switch`, `chore/remove-face-code` | The turn-off plan (above) | 3 to 4 | From the review's plan |
 | 1 | `feat/face-optin-foundation` | Code switch, flag, consent records, face tables (server-only), EU region constant, provider wrapper with no call possible while off | 2 to 3 | Every wrapper call refuses while off; region can't be changed by configuration; tables unreadable with the public key |
 | 2 | `feat/face-optin-enrol` | Notice and consent, selfie upload checks, staff approval queue, add to collection, delete the selfie; youth refused | 4 to 5 | No selfie without consent; youth refused, and refused when the youth read fails; wrong type, size or too many tries refused; selfie gone after approval; nothing added before approval |
-| 3 | `feat/face-optin-matching` | Detect, search opted-in only, pending tags, "Is this you?", refusals, caps, archive scan | 5 to 6 | A face with no match leaves no row and no stored image; a match is visible only to that member; staff can't see an unconfirmed tag; caps stop the job |
+| 3 | `feat/face-optin-matching` | Detect, search opted-in only, private matches, "Is this you?", refusals, caps, archive scan | 5 to 6 | A face with no match leaves no row and no stored image; a match is visible only to that member; another member and staff get nothing for someone else's matches; no endpoint returns another person's matches or who is in a photo; caps stop the job |
 | 4 | `feat/face-optin-erase` | Erase step in withdraw, self-delete and admin purge; weekly reconciliation | 2 to 3 | Withdraw deletes at the provider, storage and rows; a provider failure makes the delete fail; reconciliation removes an orphan |
 | 5 | `docs/face-optin-disclosure` | Privacy policy (en and he), App Store labels, exposure entry; staff-only pilot | 1 to 2, plus legal review | Message key parity; policy text present |
 
@@ -149,7 +151,7 @@ Each photo costs one detection call plus one search per face, so about 5 calls.
 The free tier, if the club's AWS account still has it, would cover most of the low case for a year. Batching new members into one weekly archive scan keeps scans to a few a month at most.
 
 ### Storage and egress
-- **Option D stores no images.** Each photo is read from Drive by the server and sent to the provider as bytes. Storage cost is a few database rows per member and per tag.
+- **Option D stores no images.** Each photo is read from Drive by the server and sent to the provider as bytes. Storage cost is a few database rows per member and per match.
 - The server time and data transfer per photo count against the app's hosting plan. They weren't priced here; measure them in the staff pilot.
 - **Option E** adds a server, its backups and its traffic; the 20 TB of included EU traffic far exceeds club use.
 - **Options A, B, C and G** add no storage or transfer beyond what the gallery already uses.
@@ -167,7 +169,7 @@ The free tier, if the club's AWS account still has it, would cover most of the l
 ### Caps and alerts (option D)
 - Hard caps in code: selfie tries per member per day, photos scanned per day, faces searched per photo, archive scans per week.
 - A monthly budget alarm at a fixed amount Ofer picks (for example $20), and the job stops when its own monthly call count passes a set limit.
-- A monthly line for staff: photos scanned, calls made, matches confirmed and refused.
+- A monthly line for staff, counts only and no names: photos scanned, calls made, matches confirmed and refused.
 - The code switch is the emergency stop: turning it off stops all provider calls at once.
 
 ### Who pays
@@ -178,7 +180,7 @@ The provider account and its bill would belong to the club, with Ofer as owner. 
 1. Do you want face search at all, or are options B and C enough?
 2. Will the club get a lawyer's review before any face option is built?
 3. For option D: staff approval of selfies, the automatic profile comparison, or both? Which staff approve?
-4. When a member withdraws, should tags they already approved stay?
+4. Should a member be able to download or share a photo from their own "My photos" list, or only view it?
 5. How far back should past photos be scanned?
 6. Which AWS account pays, and what monthly budget alarm?
 7. Is the native app in scope for the first version?
