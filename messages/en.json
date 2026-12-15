@@ -1497,6 +1497,8 @@
   "records": {
     "title": "Club Records",
     "subtitle": "The club's fastest time at each distance",
+    "viewChampions": "🏆 Stair champions",
+    "viewRecords": "Everyone's records",
     "empty": "No records yet",
     "emptyBucket": "Nobody has run this distance yet",
     "bucket_5k": "5K",
