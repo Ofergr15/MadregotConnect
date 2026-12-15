@@ -208,7 +208,6 @@
   "components/academy/ZoneRows.tsx",
   "components/academy/book/AdjustScreen.tsx",
   "components/academy/book/BookFill.tsx",
-  "components/academy/book/BookImport.tsx",
   "components/academy/book/SendScreen.tsx",
   "components/academy/book/WeekBoard.tsx",
   "components/academy/tools/shared.tsx",
