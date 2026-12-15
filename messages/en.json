@@ -3303,7 +3303,8 @@
     "openFailed": "Couldn't open the chat.",
     "noSession": "Your sign-in has expired. Close the app and open it again.",
     "retry": "Try again",
-    "back": "Back"
+    "back": "Back",
+    "meSuffix": "me"
   },
   "groupChat": {
     "title": "Group chat",
