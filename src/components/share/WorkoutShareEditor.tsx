@@ -5,6 +5,9 @@ import { createPortal } from 'react-dom';
 import { X, Share2, ImagePlus, Loader2, RotateCcw, Pencil, Check, ChevronLeft, ChevronRight, Layers } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { cn } from '@/lib/utils';
+import { contrastBlocks, gradePairs, type ContrastMode } from '@/lib/color/contrast';
+import { cardContrastPairs } from '@/lib/share/card-contrast';
+import { CONTRAST_STATUS_ID, ContrastCheck } from '@/components/staff/ContrastCheck';
 import {
   renderShareCard, shareCard, supportsPhoto, supportsShoe, supportsTransparent,
   ACCENT_HEX, SHARE_ACCENT_KEYS, SHARE_BRAND_KEYS, STORY_H, STORY_W,
@@ -136,7 +139,7 @@ function Segmented<T extends string>({ items, value, onChange }: {
   );
 }
 
-export function WorkoutShareEditor({ item: given, onClose, onShared, initialLook, applyAll }: {
+export function WorkoutShareEditor({ item: given, onClose, onShared, initialLook, applyAll, contrast = null }: {
   item: FeedItem;
   onClose: () => void;
   /** The card really went out (shared or saved); a dismissed share sheet is not this. */
@@ -149,6 +152,12 @@ export function WorkoutShareEditor({ item: given, onClose, onShared, initialLook
    * photo picked for it, to the caller, which draws the same look on every pack's run.
    */
   applyAll?: { count: number; onApply: (look: WorkoutLook, photo: File | null) => void };
+  /**
+   * T-17 (staff pack flow only, flags `staff_color_contrast` / `staff_color_contrast_warn_only`): the
+   * WCAG check on the card's background and line colours above "להחיל על N הדבוקות"; 'block' holds
+   * the button while a pair fails AA. null (the default, and every member share) = no check.
+   */
+  contrast?: ContrastMode | null;
 }) {
   // The watch's heart rate, for the lap chart, fetched for the run's own athlete
   // (the route answers nobody else). Until it comes, or when there is none, the
@@ -279,6 +288,9 @@ export function WorkoutShareEditor({ item: given, onClose, onShared, initialLook
   const startOk = template === 'classic' || template === 'card';
   const shownBrand = brand ?? viewBrand(template);
   const inPart = mode !== 'looks';
+  // Two pairs at most, graded on every render (cheap; a memo here trips react-hooks/preserve-manual-memoization).
+  const contrastResults = contrast ? gradePairs(cardContrastPairs({ bg, bgColor, accent, accentOk })) : [];
+  const contrastHeld = contrastBlocks(contrastResults, contrast);
 
   useEffect(() => {
     setMounted(true);
@@ -1190,12 +1202,15 @@ export function WorkoutShareEditor({ item: given, onClose, onShared, initialLook
         {applyAll ? (
           <>
             {!editing && <p className="mt-1 text-center text-12 font-bold text-white/60">{t('applyAllHint', { n: applyAll.count })}</p>}
+            {contrast && <div className="mt-2"><ContrastCheck results={contrastResults} mode={contrast} tone="dark" /></div>}
             <button
-              onClick={() => applyAll.onApply(look, bg === 'photo' ? photo : null)}
-              disabled={rendering || !previewUrl}
+              onClick={() => { if (!contrastHeld) applyAll.onApply(look, bg === 'photo' ? photo : null); }}
+              disabled={rendering || !previewUrl || contrastHeld}
+              aria-describedby={contrast ? CONTRAST_STATUS_ID : undefined}
               className={cn(
                 'mt-2 flex min-h-[50px] w-full items-center [@media(max-height:699px)]:min-h-[44px] justify-center gap-2 rounded-2xl text-base font-extrabold transition-all active:scale-[0.98]',
-                rendering || !previewUrl ? 'bg-white/10 text-white/40' : 'bg-white text-ink-900',
+                rendering || !previewUrl || contrastHeld ? 'bg-white/10 text-white/40' : 'bg-white text-ink-900',
+                contrastHeld && 'cursor-not-allowed',
               )}
             >
               <Layers className="h-5 w-5" />
