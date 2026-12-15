@@ -128,7 +128,6 @@
   "components/CrashScreen.tsx",
   "components/EmailHealthBanner.tsx",
   "components/FeedCard.tsx",
-  "components/FeedHighlightCard.tsx",
   "components/ImpersonationBar.tsx",
   "components/LocaleSwitcher.tsx",
   "components/MaintenanceGate.tsx",
