@@ -137,7 +137,6 @@
   "components/NotificationPrefs.tsx",
   "components/PersonalInfo.tsx",
   "components/PersonalRecords.tsx",
-  "components/RaceHistory.tsx",
   "components/RegistrationsQueue.tsx",
   "components/ReminderConfig.tsx",
   "components/RoleSwitcher.tsx",
