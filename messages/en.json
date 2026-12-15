@@ -2990,6 +2990,7 @@
   },
   "feed": {
     "composerPlaceholder": "What's new?",
+    "pinnedUp": "Pinned to top",
     "loadError": "Failed to load the feed",
     "deleteError": "Failed to delete",
     "retry": "Try again",

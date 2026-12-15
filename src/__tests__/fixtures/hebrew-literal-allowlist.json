@@ -247,7 +247,6 @@
   "components/day-session/WatchSend.tsx",
   "components/feed/CelebrationStories.tsx",
   "components/feed/NextSessionCard.tsx",
-  "components/feed/PinnedPosts.tsx",
   "components/feed/QualitySessionRow.tsx",
   "components/feed/StaffSessionPhotos.tsx",
   "components/feed/SurveyVote.tsx",
