@@ -3166,6 +3166,8 @@
     "celebrationWatch": "Watch the video"
   },
   "feedHighlight": {
+    "recapPillTop": "Your",
+    "recapPillBottom": "weekly recap",
     "unit_distance_km": "km",
     "unit_workout_count": "workouts",
     "unit_elevation_m": "m climbed",
