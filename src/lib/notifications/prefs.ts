@@ -295,9 +295,10 @@ export const KIND_CATEGORY: Record<string, Category> = {
 // review_resolved — a direct answer to a message this person sent. entry_nudge / setup_snapshot:
 // finish-signing-up reminders nobody asked to mute. payment_reminder: an academy payment due.
 // push_test / move_check: test pushes. youth_message: category picked per recipient at the send site.
+// patrick: owner-only ops alert (lib/patrick/core.ts), no member switch governs it.
 export const UNMUTED_KINDS: readonly string[] = [
   'approval', 'review_resolved', 'role_granted', 'story_editor', 'entry_nudge', 'setup_snapshot',
-  'payment_reminder', 'push_test', 'move_check', 'youth_message',
+  'payment_reminder', 'push_test', 'move_check', 'youth_message', 'patrick',
 ];
 
 /**
