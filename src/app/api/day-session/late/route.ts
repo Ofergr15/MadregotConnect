@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
-import { readLateInput } from '@/lib/day-session/model';
+import { authError, requireSession } from '@/lib/auth-session';
+import { isOnFeed, lateForClient, mayEditDaySession, maySeeDaySession, readLateInput } from '@/lib/day-session/model';
 import { lateRecipients, readDaySession, sendLatePush, setLate } from '@/lib/day-session/server';
-import { israelToday } from '@/lib/utils';
+import { addDaysToDateStr, israelNow, israelToday } from '@/lib/utils';
 import { isCalendarDate } from '@/lib/calendar-date';
 
 export const dynamic = 'force-dynamic';
@@ -15,11 +16,48 @@ export const dynamic = 'force-dynamic';
  * POST   { date, minutes (5–30), note? } -> { session, late, recipients, notified }
  *        Stores the notice on that date's session — a second POST REPLACES the first —
  *        and pushes `day_session_late` to that day's RSVPs ONLY (attending = true).
- * DELETE ?date=YYYY-MM-DD                -> { session, late: null }  clears it, no push.
+ *        `late` is GET's shape (lateForClient: date, originalStartsAt, startsAt on top of
+ *        minutes/note/at) plus `recipients`, so the native sheet parses the reply it just got
+ *        (CoachLate.parse needs date + originalStartsAt; without them it read "no notice").
+ * DELETE ?date=YYYY-MM-DD                -> { session, late: null }  clears it, no push
+ *        (the native client parses `late: null` as "no notice", which is right after a clear).
+ *
+ * GET    ?date=YYYY-MM-DD                -> { late }  the native banner's read (below).
  *
  * The notice is read back on GET /api/day-session?date= (`session.late`) and on the
  * week's merged day-session workouts (`daySession.late`).
  */
+/**
+ * GET ?date=YYYY-MM-DD -> { late }   the native "coach is late" banner's read (it polls this every minute on השבוע).
+ * Before this handler the route had no GET and every poll was a 405.
+ *
+ * No wider than GET /api/day-session, which already carries `session.late`: whoever may edit day sessions
+ * reads that date's notice, published or not (as `?date=` there); anybody else only while the
+ * session is published and on the feed (isOnFeed, as the feed answer), else `late: null`.
+ * `setup: false` (migration 150/213 not pasted) answers `late: null` too — the banner stays quiet.
+ */
+export async function GET(request: Request) {
+  const auth = await requireSession(request);
+  if (!auth.ok) return authError(auth);
+  const date = new URL(request.url).searchParams.get('date') || '';
+  if (!isCalendarDate(date)) return NextResponse.json({ error: 'date must be YYYY-MM-DD' }, { status: 400 });
+  const editor = mayEditDaySession(auth.user);
+  if (!editor && !maySeeDaySession(auth.user)) return NextResponse.json({ late: null });
+  try {
+    const { session } = await readDaySession(date);
+    if (!session) return NextResponse.json({ late: null });
+    if (!editor) {
+      const today = israelToday();
+      const { hour, minute } = israelNow();
+      if (!isOnFeed(session, today, addDaysToDateStr(today, 1), hour * 60 + minute)) return NextResponse.json({ late: null });
+    }
+    return NextResponse.json({ late: lateForClient(session) });
+  } catch (err) {
+    console.error('[day-session/late] GET failed:', err);
+    return NextResponse.json({ error: 'Failed to read' }, { status: 500 });
+  }
+}
+
 export async function POST(request: Request) {
   const { denied, caller } = await requireStaffCaller(request);
   if (denied) return denied;
@@ -49,7 +87,8 @@ export async function POST(request: Request) {
     } catch (err) {
       console.error('[day-session/late] push failed:', err);
     }
-    return NextResponse.json({ session: saved, late: saved.late, recipients, notified });
+    const shaped = lateForClient(saved);
+    return NextResponse.json({ session: saved, late: shaped ? { ...shaped, recipients } : saved.late, recipients, notified });
   } catch (err) {
     console.error('[day-session/late] POST failed:', err);
     return NextResponse.json({ error: 'Failed to save' }, { status: 500 });
