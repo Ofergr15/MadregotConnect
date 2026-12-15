@@ -11,6 +11,8 @@ import { renderShareCard, shareCard } from '@/lib/feed/share-image';
 import { WORKOUT_CARD_TEXT } from '@/lib/share/card-text';
 import { shareFilename } from '@/lib/share/sheet-model';
 import { fitLook, loadLook, lookFits, lookRenderOptions, saveLook, type WorkoutLook } from '@/lib/share/workout-look';
+import { contrastMode } from '@/lib/color/contrast';
+import { useFeature } from '@/lib/features/use-feature';
 
 /**
  * ONE LOOK, EVERY PACK (Ofer 2026-10-20, mockups/post-session/v2).
@@ -48,6 +50,9 @@ export function PackShareFlow({ packs: given, onClose, onShared }: {
   onShared?: (pack: number) => void;
 }) {
   const [packs, setPacks] = useState(given);
+  // T-17: the WCAG check on the look's colours, staff only (this flow): on = a failing colour
+  // holds "להחיל", warn-only = it is said and nothing is held. Both default off.
+  const contrast = contrastMode(useFeature('staff_color_contrast'), useFeature('staff_color_contrast_warn_only'));
   const [items, setItems] = useState<Record<string, FeedItem>>({});
   const [failed, setFailed] = useState<string | null>(null);
   const [look, setLook] = useState<WorkoutLook | null>(null);
@@ -156,7 +161,7 @@ export function PackShareFlow({ packs: given, onClose, onShared }: {
           {failed ? <div className="text-center"><p>לא הצלחתי לפתוח את הריצה של {failed}</p><button className="mt-3 font-bold text-[#9AA0FF]" onClick={onClose}>סגירה</button></div> : <Loader2 className="h-6 w-6 animate-spin" />}
         </div>, document.body);
     }
-    return <WorkoutShareEditor item={firstItem} onClose={onClose} initialLook={opening} applyAll={{ count: packs.length, onApply: apply }} />;
+    return <WorkoutShareEditor item={firstItem} onClose={onClose} initialLook={opening} applyAll={{ count: packs.length, onApply: apply }} contrast={contrast} />;
   }
 
   const swapPack = swap != null ? packs.find(p => p.pack === swap) : null;

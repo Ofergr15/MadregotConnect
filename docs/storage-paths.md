@@ -34,6 +34,8 @@ served without any SELECT policy; private buckets use `createSignedUrl()` (servi
 | `api/pro/white-papers`, `api/pro/white-papers/[id]` | content-files (private, migration 421) | upload, remove, createSignedUrl(s) (10 min) | service role |
 | `api/activities/gpx`, `lib/strava/gpx-store.ts`, `lib/strava/enrich.ts` | run-gpx (private) | upload (upsert), download, createSignedUrl | service role (passed in) |
 | `lib/photos/drive-browse.ts`, `mux.ts`, `video-time.ts`, `mirror.ts` | photo mirror buckets | upload (upsert), download, list | service role (passed in, cron/route) |
+| `api/group-chat/photos`, `lib/group-chat/photos-server.ts` | group-chat-media (private, migration 347) | upload, remove, createSignedUrls (5 min) | service role (passed in) |
+| `api/photos/uploads`, `lib/photos/gallery-uploads-server.ts` | gallery-uploads (private, migration 371) | upload, remove, createSignedUrls (10 min) | service role (staff write, member read) |
 
 Browser code (`src/lib/supabase/client.ts`, anon key) never calls `.storage`: the web uploads
 by POSTing the file to the routes above.
