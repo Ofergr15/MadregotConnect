@@ -7492,5 +7492,10 @@
     "use_large": "large text",
     "use_ui": "UI part",
     "row": "{label}: {ratio}, {verdict}"
+  },
+  "paceMark": {
+    "on": "on plan",
+    "fast": "faster than plan",
+    "slow": "slower than plan"
   }
 }
