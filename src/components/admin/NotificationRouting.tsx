@@ -75,6 +75,17 @@ interface Payload {
   kinds: RoutedKind[];
   categories: string[];
   people: Person[];
+  /** GET defaults: every mapped kind, its category, its default and a sample push (lib/notifications/default-catalog.ts). */
+  defaults?: DefaultRow[];
+}
+
+type DefaultState = 'on' | 'off' | 'picked';
+interface DefaultRow {
+  kind: string;
+  category: string;
+  runner: DefaultState;
+  staff: DefaultState;
+  preview: { title: string; body: string } | null;
 }
 
 /** Hebrew role labels, matching the Role Manager's and הגרעין's chips. */
@@ -377,6 +388,37 @@ export default function NotificationRouting() {
           ואם הוא כיבה את ערוץ הניהול, הוא לא יקבל גם אם הוא מנותב.
         </p>
       </div>
+
+      <DefaultsList rows={data?.defaults || []} />
+    </div>
+  );
+}
+
+/** Read-only: what a member who never opened Settings gets, with a sample of each push. */
+function DefaultsList({ rows }: { rows: DefaultRow[] }) {
+  const t = useTranslations('notificationDefaults');
+  const tc = useTranslations('notificationPrefs');
+  const label = (c: string) => (tc.has(c) ? tc(c) : c);
+  if (!rows.length) return null;
+  return (
+    <div className="mt-4 space-y-2.5">
+      <SectionCaption>{t('title')}</SectionCaption>
+      <p className="text-xs leading-relaxed text-ink-400">{t('hint')}</p>
+      {rows.map((r) => (
+        <Card key={r.kind} className="p-3.5">
+          <div className="flex items-center gap-2">
+            <span className="flex-1 text-13 font-semibold text-ink-900">{label(r.category)}</span>
+            <span className="shrink-0 text-2xs text-ink-400">{t('runner')}: {t(r.runner)} · {t('staff')}: {t(r.staff)}</span>
+          </div>
+          {r.preview && (
+            <div className="mt-2 rounded-2xl bg-page/60 px-3 py-2" aria-label={t('preview')}>
+              <p className="text-13 font-semibold text-ink-900">{r.preview.title}</p>
+              {r.preview.body && <p className="mt-0.5 text-xs text-ink-700">{r.preview.body}</p>}
+            </div>
+          )}
+          <p className="mt-1 text-2xs text-ink-400" dir="ltr">{r.kind}</p>
+        </Card>
+      ))}
     </div>
   );
 }

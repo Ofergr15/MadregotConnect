@@ -7601,5 +7601,15 @@
     "subOn": "Coaches get the tour on first sign-in, and the dots appear",
     "subOff": "Off for everyone — you can try it from “More → Coach tour”",
     "aria": "Coach tour"
+  },
+  "notificationDefaults": {
+    "title": "What every member gets by default",
+    "hint": "Before anyone changes their settings. Built from the same map the senders use.",
+    "runner": "Runner",
+    "staff": "Staff",
+    "on": "On",
+    "off": "Off",
+    "picked": "Only picked runners",
+    "preview": "Preview"
   }
 }

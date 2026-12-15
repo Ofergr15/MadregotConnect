@@ -6,6 +6,16 @@ import { uniqueMentionedAthleteIds, mentionPreview } from '@/lib/feed/mentions';
 import { recipientsWhoBlocked } from '@/lib/moderation/blocks';
 import { isTestAccount } from '@/lib/athletes/test-accounts';
 import { sameWorldRecipients } from '@/lib/youth/world';
+import { isStaffRole } from '@/lib/constants';
+
+/**
+ * How a comment is announced: from staff (coach / academy_coach / admin) it is the coach's
+ * feedback on your run, under `coach` (kind coach_comment), so muting teammates' likes and
+ * comments doesn't also silence it. From anyone else it stays a `teammates` comment.
+ */
+export function commentNotice(actorRole: string | null | undefined): { kind: 'comment' | 'coach_comment'; category: 'teammates' | 'coach' } {
+  return isStaffRole(actorRole) ? { kind: 'coach_comment', category: 'coach' } : { kind: 'comment', category: 'teammates' };
+}
 
 export interface FeedInteractionInput {
   authorAthleteId: string | null;
@@ -99,9 +109,18 @@ export async function notifyFeedInteraction(opts: {
   // for the same teammate on the same run. Comments are each new, so only likes.
   if (kind === 'like' && await alreadyToldOfLike(authorAthleteId as string, actorAthleteId, feedItemId)) return;
 
+  let notice: ReturnType<typeof commentNotice> | null = null;
+  if (kind === 'comment') {
+    // Best-effort: a failed read keeps the old teammates comment rather than losing the push.
+    try {
+      const { data: actorRow } = await createServerClient().from('athletes').select('role').eq('id', actorAthleteId).maybeSingle();
+      notice = commentNotice((actorRow as { role?: string | null } | null)?.role);
+    } catch { notice = commentNotice(null); }
+  }
+
   await notifyAthlete({
     athleteId: authorAthleteId as string,
-    kind: kind === 'like' ? historyKind : kind,
+    kind: kind === 'like' ? historyKind : (notice?.kind ?? kind),
     actorAthleteId,
     copy: (locale) => (asKudos
       ? kudosCopy(locale, { name: actorName })
@@ -115,7 +134,7 @@ export async function notifyFeedInteraction(opts: {
     // Same "what my teammates are up to" bucket as notifyTeammatesOfActivity
     // — a like/comment is exactly this kind of low-stakes social ping, and
     // it shouldn't be forced-on when nothing else here is.
-    category: 'teammates',
+    category: notice?.category ?? 'teammates',
   });
 }
 

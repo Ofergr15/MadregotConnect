@@ -229,7 +229,76 @@ export const KIND_CATEGORY: Record<string, Category> = {
   // d0112 workout sharing (lib/workout-shares, flag notif_workout_share): a share to you, and the answer to yours.
   workout_share: 'sharing',
   workout_share_response: 'sharing',
+  // 15.12 audit gap 2: kinds that were sent but had no row, so a muted switch still let them into
+  // the inbox and the badge. Each keeps the category its push already went out under; the ones
+  // that went out with none now take this one (notifyAthlete defaults to KIND_CATEGORY[kind]).
+  // A comment from staff on your run (feed/notify.ts commentNotice): your coach, not a teammate.
+  coach_comment: 'coach',
+  // Shared runs (lib/runs): all pushed under `teammates`.
+  meetup_posted: 'teammates',
+  meetup_accepted: 'teammates',
+  meetup_promoted: 'teammates',
+  meetup_message: 'teammates',
+  meetup_time_changed: 'teammates',
+  meetup_reminder: 'teammates',
+  meetup_soon: 'teammates',
+  meetup_cancelled: 'teammates',
+  meetup_request: 'teammates',
+  meetup_joined: 'teammates',
+  // Club updates (lib/club-updates): the update is news; being tagged in one is social, as pushed.
+  club_update: 'news',
+  club_update_mention: 'teammates',
+  academy_move_in_nudge: 'coach',
+  // Group chat: `teammates` while group_chat_notif_kind is off (kindCategory overrides when on).
+  group_chat_message: 'teammates',
+  group_chat_mention: 'teammates',
+  feed_post: 'teammates',
+  // The academy conversation and loop, both directions (trainee <-> coach).
+  academy_message: 'coach',
+  academy_feedback: 'coach',
+  academy_goal_set: 'coach',
+  academy_questions_answered: 'coach',
+  academy_read_nudge: 'coach',
+  academy_week_moment: 'coach',
+  academy_trainee_assigned: 'coach',
+  academy_trainee_removed: 'coach',
+  academy_coach_role_removed: 'coach',
+  pack_moved: 'coach',
+  // Plans: `plan_changed` also reaches the editing staff under `management`; the runner's is the common one.
+  plan_published: 'program',
+  plan_changed: 'program',
+  program_week_missing: 'program',
+  watch_sync: 'workouts',
+  core_welcome: 'achievements',
+  weekly_report: 'achievements',
+  event_new: 'events',
+  event_tomorrow: 'events',
+  event_registration_closing: 'events',
+  survey_reminder: 'news',
+  quality_session: 'news',
+  session_photos: 'news',
+  champions_pending: 'management',
+  content_draft: 'management',
+  session_folder: 'management',
+  plan_lock_release: 'management',
+  plan_parse_done: 'management',
+  week_setup_done: 'management',
+  quiet_deferred: 'management',
 };
+
+/**
+ * Kinds sent on purpose with NO category: no switch mutes them, so the badge counts them too.
+ * The contract test (notificationKindCoverage.test.ts) requires every sent kind to be either in
+ * KIND_CATEGORY or here, so a new kind can't slip past the mute rule unnoticed.
+ */
+// approval / role_granted / story_editor: one-time "you are in" / "you have a new role".
+// review_resolved — a direct answer to a message this person sent. entry_nudge / setup_snapshot:
+// finish-signing-up reminders nobody asked to mute. payment_reminder: an academy payment due.
+// push_test / move_check: test pushes. youth_message: category picked per recipient at the send site.
+export const UNMUTED_KINDS: readonly string[] = [
+  'approval', 'review_resolved', 'role_granted', 'story_editor', 'entry_nudge', 'setup_snapshot',
+  'payment_reminder', 'push_test', 'move_check', 'youth_message',
+];
 
 /**
  * True when this kind belongs to a category the athlete explicitly muted.
@@ -301,10 +370,20 @@ export function readSavedTeammateRuns(prefs: unknown): TeammateRuns | null {
   return { scope: t.scope as TeammateRunsScope, picked };
 }
 
-/** The effective choice for the screen: saved, else `all`/`off` from the member's `teammates`. */
+/**
+ * The default while a member never chose (owner decision, 15.12): "only runners I picked", with
+ * nobody picked — so a teammate's finished run buzzes nobody until they pick someone. It used to
+ * inherit `teammates` (on), which with everyone following everyone was the whole club, all day.
+ * An explicit saved choice (`all` / `picked` / `off`) is never touched.
+ */
+export const DEFAULT_TEAMMATE_RUNS: TeammateRuns = { scope: 'picked', picked: [] };
+
+/** The effective choice: saved, else DEFAULT_TEAMMATE_RUNS (`off` when the club account/teammates mute applies). */
 export function readTeammateRuns(prefs: unknown, isStaff?: boolean, role?: string | null): TeammateRuns {
   return readSavedTeammateRuns(prefs)
-    ?? { scope: isPushCategoryMuted('teammates', prefs as Record<string, unknown>, isStaff, role) ? 'off' : 'all', picked: [] };
+    ?? (isPushCategoryMuted('teammates', prefs as Record<string, unknown>, isStaff, role)
+      ? { scope: 'off', picked: [] }
+      : { ...DEFAULT_TEAMMATE_RUNS, picked: [] });
 }
 
 /** Validates a PATCH body's `teammateRuns`; null = 400. Dedupes, drops non-strings. */
@@ -325,8 +404,8 @@ export function teammateRunAllowed(
   runnerId: string, prefs: Partial<Record<string, unknown>> | null | undefined, isStaff?: boolean, role?: string | null,
 ): boolean {
   if (isPushCategoryMuted(TEAMMATE_RUNS_CATEGORY, prefs, isStaff, role)) return false;
-  const saved = readSavedTeammateRuns(prefs);
-  return saved?.scope !== 'picked' || saved.picked.includes(runnerId);
+  const runs = readSavedTeammateRuns(prefs) ?? DEFAULT_TEAMMATE_RUNS;
+  return runs.scope !== 'picked' || runs.picked.includes(runnerId);
 }
 export const GROUP_CHAT_KINDS: readonly string[] = ['group_chat_message', 'group_chat_mention'];
 

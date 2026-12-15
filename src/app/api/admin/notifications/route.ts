@@ -11,6 +11,7 @@ import {
   type RoutableRole,
 } from '@/lib/notifications/routing';
 import { hasRole } from '@/lib/auth/roles';
+import { defaultCatalog } from '@/lib/notifications/default-catalog';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -118,6 +119,9 @@ export async function GET(request: Request) {
       roles: ROUTABLE_ROLES.map((r) => ({ role: r, people: (byRole.get(r) || []).length })),
       kinds,
       categories: CATEGORIES,
+      // What a member who never opened Settings gets, kind by kind, with a sample of the push (owner 15.12).
+      // Same KIND_CATEGORY + defaultsFor the senders read; no member data in it.
+      defaults: defaultCatalog(),
       people: athletes.map((a) => {
         // Categories only. `notification_prefs` also carries the athlete's
         // notification `language` (see notifications/locale.ts), and mergeWithDefaults

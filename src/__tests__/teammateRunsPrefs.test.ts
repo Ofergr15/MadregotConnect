@@ -39,9 +39,10 @@ describe('teammate_runs category', () => {
   });
 
   it('effective read for the screen', () => {
-    expect(readTeammateRuns({})).toEqual({ scope: 'all', picked: [] });
+    // Owner 15.12: never chosen = only picked runners, none picked.
+    expect(readTeammateRuns({})).toEqual({ scope: 'picked', picked: [] });
     expect(readTeammateRuns({ teammates: false })).toEqual({ scope: 'off', picked: [] });
-    expect(readTeammateRuns({ teammateRuns: { scope: 'nope' } })).toEqual({ scope: 'all', picked: [] });
+    expect(readTeammateRuns({ teammateRuns: { scope: 'nope' } })).toEqual({ scope: 'picked', picked: [] });
   });
 
   it('patch validation', () => {
@@ -100,12 +101,14 @@ describe('PATCH teammateRuns', () => {
 
 describe('send filter', () => {
   it('drops a picked-scope follower who did not pick this runner; keeps the rest', async () => {
-    const F1 = uid(), F2 = uid(), F3 = uid();
+    const F1 = uid(), F2 = uid(), F3 = uid(), F4 = uid();
     db.tables.athletes.push(
       { id: F1, notification_prefs: { teammateRuns: { scope: 'picked', picked: [A] } } },
       { id: F2, notification_prefs: { teammateRuns: { scope: 'picked', picked: [] } } },
       { id: F3, notification_prefs: null },
+      { id: F4, notification_prefs: { teammateRuns: { scope: 'all', picked: [] } } },
     );
-    expect(await followersWhoPickedOrAll(db.client as never, [F1, F2, F3], A)).toEqual([F1, F3]);
+    // F3 never chose: the default (owner 15.12) is picked-with-nobody, so dropped too.
+    expect(await followersWhoPickedOrAll(db.client as never, [F1, F2, F3, F4], A)).toEqual([F1, F4]);
   });
 });
