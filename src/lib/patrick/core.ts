@@ -2,10 +2,11 @@
  * Patrick — the owner's CEO-agent console (Q-055). Shared server logic.
  *
  * Two kinds of caller, two gates:
- *  - The OWNER (web page /patrick): verified Supabase JWT, admin or super user only —
- *    same strictness as /api/admin/notifications.
+ *  - The OWNER (web page /patrick): verified Supabase JWT, super user ONLY (the
+ *    SUPER_USER_EMAIL athlete). Not the admin role: input here reaches an agent
+ *    session that can act on a dev machine.
  *  - The MAC WORKER (scripts/patrick-worker.mjs): a bearer whose SHA-256 hex is a
- *    non-revoked row in `patrick_worker_keys` (migration 423). No env var: the raw
+ *    non-revoked row in `patrick_worker_keys` (migration 450). No env var: the raw
  *    secret exists only in ~/.patrick/worker-secret on the Mac.
  *
  * Nothing here executes anything. Messages are data; the worker hands them to the
@@ -15,7 +16,6 @@
 import { createHash, timingSafeEqual } from 'crypto';
 import { NextResponse } from 'next/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
-import { hasRole } from '@/lib/auth/roles';
 import { createServerClient } from '@/lib/supabase/server';
 import { inQuietWindow, israelMinuteOfDay } from '@/lib/notifications/quiet-hours';
 import { SUPER_USER_EMAIL } from '@/lib/constants';
@@ -32,12 +32,12 @@ export type SnapshotKind = (typeof SNAPSHOT_KINDS)[number];
 export const json = (body: unknown, status = 200) =>
   NextResponse.json(body, { status, headers: { 'cache-control': 'no-store' } });
 
-/** Owner gate: verified JWT, admin or super user. */
+/** Owner gate: verified JWT, super user only. */
 export async function requirePatrickOwner(request: Request) {
   const { denied, caller } = await resolveVerifiedCaller(request);
   if (denied) return { denied, caller };
-  if (!caller.isSuperUser && !hasRole(caller, 'admin')) {
-    return { denied: json({ error: 'Admin access required' }, 403), caller };
+  if (!caller.isSuperUser) {
+    return { denied: json({ error: 'Owner access required' }, 403), caller };
   }
   return { denied: null, caller };
 }
@@ -147,6 +147,13 @@ export function shouldPush(m: Pick<OutMessage, 'kind' | 'priority' | 'go'>, nowM
   return !inQuietWindow(PATRICK_QUIET, israelMinuteOfDay(nowMs));
 }
 
+export const PUSH_BODY_HE = 'פטריק שואל — פתח את הקונסולה';
+export const PUSH_BODY_EN = 'Patrick is asking — open the console';
+/** worker/say rate cap: out rows per rolling minute. */
+export const SAY_PER_MINUTE = 10;
+/** Snapshots kept per kind; older rows are pruned after each insert. */
+export const SNAPSHOTS_KEPT = 50;
+
 /** Best-effort push to the owner (the super-user athlete). Never throws. */
 export async function pushOwner(m: OutMessage, id: number): Promise<void> {
   try {
@@ -158,16 +165,17 @@ export async function pushOwner(m: OutMessage, id: number): Promise<void> {
     const { subscriptionsForAthletes } = await import('@/lib/push');
     const { sendNotification } = await import('@/lib/notifications/send');
     const devices = await subscriptionsForAthletes([ownerId]);
-    const push = () => ({
+    // Fixed text only: message content never leaves in a push (lock screens, push providers).
+    const push = (locale: string) => ({
       kind: 'patrick',
-      title: m.kind === 'question' ? 'פטריק שואל' : m.priority === 'P0' ? 'פטריק · P0' : 'פטריק',
-      body: m.body.slice(0, 140),
+      title: m.priority === 'P0' ? 'Patrick · P0' : locale === 'en' ? 'Patrick' : 'פטריק',
+      body: locale === 'en' ? PUSH_BODY_EN : PUSH_BODY_HE,
       url: '/patrick',
       tag: `patrick-${id}`,
     });
     // P0 has already passed Patrick's own night rule; 'exempt' skips the member quiet-hours layer.
     await sendNotification('patrick', { devices }, {
-      push, transport: 'single', skipEmptyPush: true, quietHours: m.priority === 'P0' ? 'exempt' : 'respect',
+      push, skipEmptyPush: true, quietHours: m.priority === 'P0' ? 'exempt' : 'respect',
     });
   } catch (err) {
     noteSwallowed('patrick.pushOwner', err);

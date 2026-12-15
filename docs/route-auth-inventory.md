@@ -537,10 +537,10 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/pain-reports/recipients` | GET | resolveVerifiedCaller | verified |
 | `/api/pain-reports` | GET,POST | notifyStaff, resolveVerifiedCaller, sendPainAlert | verified |
 | `/api/parse-workout` | POST | requireSession | verified |
-| `/api/patrick/answer` | POST | requirePatrickOwner (resolveVerifiedCaller, admin-only) | verified |
-| `/api/patrick/inbox` | POST | requirePatrickOwner (resolveVerifiedCaller, admin-only) | verified |
-| `/api/patrick/messages` | GET | requirePatrickOwner (resolveVerifiedCaller, admin-only) | verified |
-| `/api/patrick/state` | GET | requirePatrickOwner (resolveVerifiedCaller, admin-only) | verified |
+| `/api/patrick/answer` | POST | requirePatrickOwner (resolveVerifiedCaller, super user only) | verified |
+| `/api/patrick/inbox` | POST | requirePatrickOwner (resolveVerifiedCaller, super user only) | verified |
+| `/api/patrick/messages` | GET | requirePatrickOwner (resolveVerifiedCaller, super user only) | verified |
+| `/api/patrick/state` | GET | requirePatrickOwner (resolveVerifiedCaller, super user only) | verified |
 | `/api/patrick/worker/claim` | GET,POST | patrickWorkerGate (patrick_worker_keys SHA-256) | worker-key |
 | `/api/patrick/worker/say` | POST | patrickWorkerGate (patrick_worker_keys SHA-256) | worker-key |
 | `/api/patrick/worker/snapshot` | POST | patrickWorkerGate (patrick_worker_keys SHA-256) | worker-key |

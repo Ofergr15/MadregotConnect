@@ -1,5 +1,5 @@
 import { createServerClient } from '@/lib/supabase/server';
-import { json, RAW_BODY_MAX, readJsonBody, patrickWorkerGate, SNAPSHOT_KINDS, SNAPSHOT_MAX_BYTES, type SnapshotKind } from '@/lib/patrick/core';
+import { json, RAW_BODY_MAX, readJsonBody, patrickWorkerGate, SNAPSHOT_KINDS, SNAPSHOT_MAX_BYTES, SNAPSHOTS_KEPT, type SnapshotKind } from '@/lib/patrick/core';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,6 +18,11 @@ export async function POST(request: Request) {
     const supabase = createServerClient();
     const { error } = await supabase.from('patrick_snapshots').insert({ kind, payload });
     if (error) return json({ error: 'Failed to save', details: error.message }, 500);
+    // Keep the latest SNAPSHOTS_KEPT per kind. Best-effort: a failed prune doesn't fail the write.
+    const { data: keep } = await supabase.from('patrick_snapshots').select('id').eq('kind', kind)
+      .order('id', { ascending: false }).range(SNAPSHOTS_KEPT - 1, SNAPSHOTS_KEPT - 1);
+    const floor = Array.isArray(keep) ? (keep[0] as { id?: number } | undefined)?.id : undefined;
+    if (typeof floor === 'number') await supabase.from('patrick_snapshots').delete().eq('kind', kind).lt('id', floor);
     return json({ ok: true });
   } catch (error: unknown) {
     console.error('patrick/worker/snapshot', error);

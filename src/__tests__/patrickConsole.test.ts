@@ -14,7 +14,8 @@ vi.mock('@/lib/auth/self-or-staff', async (orig) => ({
   resolveVerifiedCaller: (req: Request) => resolveVerifiedCaller(req),
 }));
 vi.mock('@/lib/push', () => ({ subscriptionsForAthletes: async () => [] }));
-vi.mock('@/lib/notifications/send', () => ({ sendNotification: async () => ({}) }));
+const sent: Array<{ push: (l: string) => { title: string; body: string } }> = [];
+vi.mock('@/lib/notifications/send', () => ({ sendNotification: async (_k: string, _r: unknown, p: never) => { sent.push(p); return {}; } }));
 
 type Op = { table: string; calls: Array<[string, unknown[]]> };
 let ops: Op[] = [];
@@ -39,6 +40,7 @@ vi.mock('@/lib/supabase/server', () => ({
 
 const admin = { email: 'a@x', isSuperUser: false, canApprove: true, isStaff: true, athleteId: 'aaaaaaaa-0000-0000-0000-000000000001', role: 'admin', roles: ['admin'], isCoreRunner: false };
 const coach = { ...admin, role: 'coach', roles: ['coach'] };
+const owner = { ...admin, isSuperUser: true };
 const SECRET = 'f'.repeat(64);
 const HASH = createHash('sha256').update(SECRET).digest('hex');
 
@@ -68,8 +70,19 @@ describe('owner gate', () => {
     for (const r of await Promise.all(routes)) expect(r.status).toBe(403);
     expect(ops).toHaveLength(0);
   });
-  it('admin reads state', async () => {
+  it('admin who is not the super user → 403 on every owner route', async () => {
     resolveVerifiedCaller.mockResolvedValue({ denied: null, caller: admin });
+    const routes = [
+      (await import('@/app/api/patrick/state/route')).GET(req('/api/patrick/state')),
+      (await import('@/app/api/patrick/messages/route')).GET(req('/api/patrick/messages')),
+      (await import('@/app/api/patrick/inbox/route')).POST(req('/api/patrick/inbox', { text: 'hi' })),
+      (await import('@/app/api/patrick/answer/route')).POST(req('/api/patrick/answer', { id: 1, option: 'A' })),
+    ];
+    for (const r of await Promise.all(routes)) expect(r.status).toBe(403);
+    expect(ops).toHaveLength(0);
+  });
+  it('owner (super user) reads state', async () => {
+    resolveVerifiedCaller.mockResolvedValue({ denied: null, caller: owner });
     const { GET } = await import('@/app/api/patrick/state/route');
     expect((await GET(req('/api/patrick/state'))).status).toBe(200);
   });
@@ -105,7 +118,7 @@ describe('worker key', () => {
 
 describe('answer validation', () => {
   const q = { id: 5, kind: 'question', dir: 'out', options: ['A', 'B'], answer: null as string | null };
-  beforeEach(() => resolveVerifiedCaller.mockResolvedValue({ denied: null, caller: admin }));
+  beforeEach(() => resolveVerifiedCaller.mockResolvedValue({ denied: null, caller: owner }));
   it('option not offered → 400', async () => {
     respond = () => ({ data: q, error: null });
     const { POST } = await import('@/app/api/patrick/answer/route');
@@ -131,7 +144,7 @@ describe('answer validation', () => {
 });
 
 describe('length caps and JSON only', () => {
-  beforeEach(() => resolveVerifiedCaller.mockResolvedValue({ denied: null, caller: admin }));
+  beforeEach(() => resolveVerifiedCaller.mockResolvedValue({ denied: null, caller: owner }));
   it('inbox: 4001 chars → 400, empty → 400, non-JSON → 415', async () => {
     const { POST } = await import('@/app/api/patrick/inbox/route');
     expect((await POST(req('/api/patrick/inbox', { text: 'x'.repeat(4001) }))).status).toBe(400);
@@ -183,5 +196,40 @@ describe('server-driven layout', () => {
     expect(pick({ a: { b: 2 } }, 'a.b')).toBe(2);
     expect(pick({}, 'toString')).toBeUndefined();
     expect(pick({ a: 1 }, 'a.b')).toBeUndefined();
+  });
+});
+
+describe('worker say: rate cap and fixed push text', () => {
+  const auth = { authorization: `Bearer ${SECRET}` };
+  it('10 out rows in the last minute → 429, nothing inserted', async () => {
+    respond = (op) => (op.table === 'patrick_worker_keys' ? { data: { key_sha256: HASH }, error: null } : ({ data: null, error: null, count: 10 } as never));
+    const { POST } = await import('@/app/api/patrick/worker/say/route');
+    expect((await POST(req('/api/patrick/worker/say', { kind: 'text', body: 'x' }, auth))).status).toBe(429);
+    expect(ops.some((o) => has(o, 'insert'))).toBe(false);
+  });
+  it('a question push carries fixed text, never the message', async () => {
+    sent.length = 0;
+    respond = (op) => (op.table === 'patrick_worker_keys' ? { data: { key_sha256: HASH }, error: null } : ({ data: { id: 3 }, error: null, count: 0 } as never));
+    const { POST } = await import('@/app/api/patrick/worker/say/route');
+    const { shouldPush, PUSH_BODY_HE, PUSH_BODY_EN } = await import('@/lib/patrick/core');
+    const r = await POST(req('/api/patrick/worker/say', { kind: 'question', body: 'SECRET PLAN', options: ['A', 'B'], priority: 'P0' }, auth));
+    expect(r.status).toBe(200);
+    expect(shouldPush({ kind: 'question', priority: 'P0', go: false })).toBe(true);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].push('he').body).toBe(PUSH_BODY_HE);
+    expect(sent[0].push('en').body).toBe(PUSH_BODY_EN);
+    expect(JSON.stringify([sent[0].push('he'), sent[0].push('en')])).not.toContain('SECRET PLAN');
+  });
+});
+
+describe('worker snapshot prune', () => {
+  it('deletes rows of that kind older than the 50th newest', async () => {
+    respond = (op) => (op.table === 'patrick_worker_keys' ? { data: { key_sha256: HASH }, error: null }
+      : has(op, 'range') ? { data: [{ id: 900 }], error: null } : { data: null, error: null });
+    const { POST } = await import('@/app/api/patrick/worker/snapshot/route');
+    const r = await POST(req('/api/patrick/worker/snapshot', { kind: 'team', payload: [] }, { authorization: `Bearer ${SECRET}` }));
+    expect(r.status).toBe(200);
+    const del = ops.find((o) => has(o, 'delete'))!;
+    expect(del.calls).toEqual(expect.arrayContaining([['eq', ['kind', 'team']], ['lt', ['id', 900]]]));
   });
 });

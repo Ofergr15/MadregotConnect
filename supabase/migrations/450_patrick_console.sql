@@ -1,4 +1,4 @@
--- 423: Patrick — the owner's CEO-agent console (Q-055).
+-- 450: Patrick — the owner's CEO-agent console (Q-055).
 --
 -- Three tables, service-role only. The web app (admin-only owner routes) and the Mac
 -- worker (bearer whose SHA-256 is a live row in patrick_worker_keys) both go through createServerClient(); no anon

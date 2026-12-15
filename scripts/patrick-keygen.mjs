@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Patrick worker key. Generates a 256-bit secret into ~/.patrick/worker-secret (mode 600)
-// and prints ONLY the SQL to register its SHA-256 in patrick_worker_keys (migration 423).
+// and prints ONLY the SQL to register its SHA-256 in patrick_worker_keys (migration 450).
 // The raw secret never leaves this Mac. Refuses to overwrite an existing secret
 // unless --force (revoke the old row: update patrick_worker_keys set revoked_at = now() ...).
 import fs from 'node:fs';
