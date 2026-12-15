@@ -2673,6 +2673,9 @@
     "nutritionDay": "Day {day}"
   },
   "install": {
+    "stripText": "The app isn't on your home screen yet.",
+    "stripAction": "Install",
+    "stripHide": "Hide for a week",
     "title": "First — add it to your home screen",
     "description": "That way it opens like an app, and notifications arrive like an app's. Thirty seconds, once.",
     "understood": "Got it, adding now",
