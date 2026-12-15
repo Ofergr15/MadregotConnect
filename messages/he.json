@@ -4146,6 +4146,10 @@
     "inviteLinkOnlySub": "המייל לא יצא — אפשר לשלוח לו את הקישור לבד.",
     "inviteCopy": "העתקת הקישור האישי"
   },
+  "folderLinks": {
+    "openInDrive": "לפתוח את {name} בדרייב",
+    "copyLink": "להעתיק קישור ל{name}"
+  },
   "contentHub": {
     "surveyOpened": "נפתח {date}",
     "surveyStateOpen": "פתוח",
