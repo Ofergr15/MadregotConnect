@@ -33,6 +33,7 @@ import { recipientsForKind } from '@/lib/notifications/routing';
 import { CLUB_ACCOUNT_ROLE } from '@/lib/notifications/prefs';
 import { DEFAULT_NOTIFICATION_LOCALE, type NotificationLocale } from '@/lib/notifications/locale';
 import type { PushCopy } from '@/lib/notifications/copy';
+import { championsPendingCopy } from '@/lib/notifications/catalog';
 import { claimJoinedPolls } from '@/lib/surveys';
 import { runPainFollowups } from '@/lib/feedback/followups-server';
 import { israelNow, israelToday, getPlanWeekStart, addDaysToDateStr, shiftWeekStart } from '@/lib/utils';
@@ -999,7 +1000,7 @@ async function run(request: Request) {
           if (fresh.length) {
             ({ sent } = await notifyStaff({
               kind: 'champions_pending', url: '/dashboard/records', tag: 'champions-pending', category: 'management',
-              copy: () => ({ title: '🏆 אלופי המדרגות', body: `${waiting.length === 1 ? 'תוצאה אחת מחכה' : `${waiting.length} תוצאות מחכות`} לאישור שלך` }),
+              copy: (locale) => championsPendingCopy(locale, { count: waiting.length }),
             }));
           }
         }
