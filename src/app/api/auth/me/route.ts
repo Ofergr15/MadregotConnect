@@ -23,7 +23,7 @@ async function handleGET(request: Request) {
       // A verified account with no membership row is an answer, not a failure —
       // it's the 'viewer' this route already fell through to. Only a missing or
       // invalid token is a real 401.
-      if (auth.status === 403) return NextResponse.json({ role: 'viewer', membership: 'none' });
+      if (auth.status === 403) return NextResponse.json({ role: 'viewer', membership: 'none', appleLinked: false });
       return authError(auth);
     }
 
@@ -64,7 +64,8 @@ async function handleGET(request: Request) {
     // before this existed, a revoked account got the whole signed-in shell and
     // every card inside it failed on its own with a raw English 403.
     if (!auth.user.athleteId) {
-      return NextResponse.json({ role: auth.user.role || 'coach', roles, membership: 'active', isSuper, canApprove: canApproveHere, isCoreRunner: isCore, qualitySession: isSuper });
+      // No athletes row = nowhere to hold an Apple ID (athletes.apple_sub), so never linked.
+      return NextResponse.json({ role: auth.user.role || 'coach', roles, membership: 'active', isSuper, canApprove: canApproveHere, isCoreRunner: isCore, qualitySession: isSuper, appleLinked: false });
     }
 
     const supabase = createServerClient();
@@ -114,11 +115,23 @@ async function handleGET(request: Request) {
       const without = await supabase.from('athletes').select(cols).eq('id', athleteId).maybeSingle();
       return without.data as SetupRow | null;
     })().catch(() => null);
-    const full = await supabase
+    const fullRead$ = supabase
       .from('athletes')
       .select('is_academy, approved, first_seen_at, is_story_editor, group_id')
       .eq('id', athleteId)
       .maybeSingle();
+    // `appleLinked` (Sign in with Apple, migration 398): does the CALLER's own row hold an
+    // Apple ID? Its own one-column read, in parallel with the row read (no extra
+    // round trip on the critical path), so an unapplied 398 (missing column) can't take the
+    // membership columns down — any failure reads as false. Only the boolean leaves the server:
+    // the Apple `sub` and any Apple email never do. Viewing as somebody (lib/auth/view-as.ts)
+    // answers false: it is the real caller's own fact, never another member's.
+    const appleRead = auth.user.viewingAsBy ? Promise.resolve(false) : (async () => {
+      const { data, error } = await supabase.from('athletes').select('apple_sub').eq('id', athleteId).maybeSingle();
+      const sub = (data as { apple_sub?: unknown } | null)?.apple_sub;
+      return !error && typeof sub === 'string' && sub.length > 0;
+    })().catch(() => false);
+    const full = await fullRead$;
     let row = full.data as Row | null;
     const fullRead = !full.error;
     if (!fullRead) {
@@ -130,7 +143,7 @@ async function handleGET(request: Request) {
       row = data as Row | null;
     }
 
-    const membership = membershipFor({ status: auth.user.athleteStatus, approved: row?.approved });
+    const membership = membershipFor({ status: auth.user.athleteStatus, approved: row?.approved }, auth.user.isStaff || auth.user.isSuperUser);
 
     // The stamps are bookkeeping nobody waits on, so they run after the response
     // is sent (Vercel keeps the function alive for them via waitUntil).
@@ -183,15 +196,18 @@ async function handleGET(request: Request) {
     const sharesByGrant = roleLevels(auth.user).share === 0 && (contentLevels?.share ?? 0) >= 3;
 
     const setupRow = await setupRead;
+    const appleLinked = (await appleRead) === true;
     const setup = setupRow
       ? deriveSetup({ garminConnected: !!setupRow.garmin_auth, stravaConnected: setupRow.strava_athlete_id != null, avatarUrl: setupRow.avatar_url, progress: setupRow.setup_progress })
       : null;
 
-    return NextResponse.json({ role: auth.user.role || 'runner', roles, membership, isAcademy: !!row?.is_academy,
+    return NextResponse.json({ role: auth.user.role || 'runner', roles, membership,
+      // The raw flag, for clients that route on it (the native app): false = waiting.
+      approved: row?.approved !== false, isAcademy: !!row?.is_academy,
       // Native onboarding: who to greet, their pack, and where the checklist stands.
       ...(wantsSetup ? { athleteId, firstName: (setupRow?.name || '').trim().split(/\s+/)[0] || null, groupId: row?.group_id ?? null, setup } : {}),
       // In the academy and in no club group: the academy home only, never the club's week.
-      academyOnly: !!row?.is_academy && row?.group_id == null, isSuper, canApprove: canApproveHere, isCoreRunner: isCore, qualitySession: qualitySessionFlag || sharesByGrant, isClubManager, contentLevels });
+      academyOnly: !!row?.is_academy && row?.group_id == null, isSuper, canApprove: canApproveHere, isCoreRunner: isCore, qualitySession: qualitySessionFlag || sharesByGrant, isClubManager, contentLevels, appleLinked });
   } catch (error) {
     console.error('Failed to resolve user role:', error);
     return NextResponse.json({ error: 'Failed to resolve role' }, { status: 500 });

@@ -3,6 +3,7 @@ import { readFileSync, readdirSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { join } from 'path';
 import { canApprove, isSuperUser, SUPER_USER_EMAIL } from '@/lib/constants';
+import { routeGates } from './helpers/routeGates';
 
 /**
  * These routes used to take the caller's identity from `x-user-email` — a header
@@ -80,11 +81,12 @@ describe('verified identity on every API route', () => {
   // Every gate in lib/auth/self-or-staff.ts qualifies — they all funnel through
   // `resolveVerifiedCaller`, and which one a route picks is a scope decision
   // (self-or-staff vs. any club member vs. staff-only), not an identity one.
+  // A real call, read off the syntax tree: these files explain the old header
+  // in comments, and a comment naming a gate is not a gate.
+  const SESSION_GATE = /^(resolveVerifiedCaller|requireCallerForAthlete|requireSession|requireMember|requireStaff|requirePackLeader)$/;
   it.each(MIGRATED_ROUTES)('%s gates on a verified session', (route) => {
-    const source = readFileSync(new URL(route, SRC), 'utf8');
-    expect(source).toMatch(
-      /resolveVerifiedCaller|requireCallerForAthlete|requireSession|requireMember|requireStaff|requirePackLeader/,
-    );
+    const { calls } = routeGates(readFileSync(new URL(route, SRC), 'utf8'), route);
+    expect([...calls].filter((c) => SESSION_GATE.test(c)), route).not.toEqual([]);
   });
 
   // The client half: sending the header is what made forging it the obvious
@@ -225,7 +227,7 @@ describe('GET /api/auth/me', () => {
     requireSession.mockResolvedValue({ ok: false, status: 403, error: 'No membership found for this account' });
     const res = await me(new Request('https://example.test/api/auth/me'));
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ role: 'viewer', membership: 'none' });
+    expect(await res.json()).toEqual({ role: 'viewer', membership: 'none', appleLinked: false });
   });
 
   // The shell's gate. A revoked or not-yet-approved member keeps their ROLE, so
@@ -245,7 +247,7 @@ describe('GET /api/auth/me', () => {
     requireSession.mockResolvedValue(session({ role: 'coach', isStaff: true }));
     selected = { is_academy: true };
     const res = await me(new Request('https://example.test/api/auth/me'));
-    expect(await res.json()).toEqual({ role: 'coach', roles: ['coach'], membership: 'active', isAcademy: true, academyOnly: true, isSuper: false, canApprove: false, isCoreRunner: false, qualitySession: false, isClubManager: false, contentLevels: expect.any(Object) });
+    expect(await res.json()).toEqual({ role: 'coach', roles: ['coach'], membership: 'active', approved: true, isAcademy: true, academyOnly: true, isSuper: false, canApprove: false, isCoreRunner: false, qualitySession: false, isClubManager: false, contentLevels: expect.any(Object), appleLinked: false });
 
     const update = ops.find((o) => o.op === 'update');
     expect(update?.table).toBe('athletes');
@@ -261,7 +263,8 @@ describe('GET /api/auth/me', () => {
     selected = { is_academy: false, approved: true, first_seen_at: '2026-01-01T00:00:00Z', is_story_editor: true };
     const res = await me(new Request('https://example.test/api/auth/me'));
     expect(await res.json()).toMatchObject({ membership: 'active', qualitySession: true });
-    expect(ops.filter((o) => o.op === 'select')).toHaveLength(1);
+    // Plus `appleLinked`'s one-column read, issued beside it (parallel, not after it).
+    expect(ops.filter((o) => o.op === 'select').map((o) => o.filters[0]?.[1]?.[0])).toEqual(['is_academy, approved, first_seen_at, is_story_editor, group_id', 'apple_sub']);
     // first_seen_at was already set, so the only write is the last_seen stamp.
     expect(ops.filter((o) => o.op === 'update').map((o) => Object.keys(o.patch || {}))).toEqual([['last_seen_at']]);
   });
@@ -286,7 +289,7 @@ describe('GET /api/auth/me', () => {
     const res = await me(new Request('https://example.test/api/auth/me'));
     expect(await res.json()).toMatchObject({ membership: 'active', isAcademy: true, qualitySession: false });
     const selects = ops.filter((o) => o.op === 'select').map((o) => o.filters[0]?.[1]?.[0]);
-    expect(selects).toEqual(['is_academy, approved, first_seen_at, is_story_editor, group_id', 'is_academy, approved, group_id']);
+    expect(selects).toEqual(['is_academy, approved, first_seen_at, is_story_editor, group_id', 'apple_sub', 'is_academy, approved, group_id']);
     // The fallback knows nothing about first_seen_at, so it must not stamp it.
     expect(ops.some((o) => o.op === 'update' && o.patch && 'first_seen_at' in o.patch)).toBe(false);
   });
@@ -294,7 +297,7 @@ describe('GET /api/auth/me', () => {
   it('serves a legacy coaches-only account, which has no athletes row to read', async () => {
     requireSession.mockResolvedValue(session({ athleteId: null, role: 'coach', isStaff: true }));
     const res = await me(new Request('https://example.test/api/auth/me'));
-    expect(await res.json()).toEqual({ role: 'coach', roles: ['coach'], membership: 'active', isSuper: false, canApprove: false, isCoreRunner: false, qualitySession: false });
+    expect(await res.json()).toEqual({ role: 'coach', roles: ['coach'], membership: 'active', isSuper: false, canApprove: false, isCoreRunner: false, qualitySession: false, appleLinked: false });
     // Nothing to select or stamp — and stamping by a null id would touch rows.
     expect(ops).toHaveLength(0);
   });
@@ -304,7 +307,7 @@ describe('GET /api/auth/me', () => {
     requireSession.mockResolvedValue(session());
     selected = null;
     const res = await me(new Request('https://example.test/api/auth/me'));
-    expect(await res.json()).toEqual({ role: 'runner', roles: ['runner'], membership: 'active', isAcademy: false, academyOnly: false, isSuper: false, canApprove: false, isCoreRunner: false, qualitySession: false, isClubManager: false, contentLevels: expect.any(Object) });
+    expect(await res.json()).toEqual({ role: 'runner', roles: ['runner'], membership: 'active', approved: true, isAcademy: false, academyOnly: false, isSuper: false, canApprove: false, isCoreRunner: false, qualitySession: false, isClubManager: false, contentLevels: expect.any(Object), appleLinked: false });
   });
 
   // The view-as control was deciding "is this the super user" client-side, off

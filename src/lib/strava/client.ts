@@ -1,8 +1,10 @@
 import { fetchWithTimeout } from '@/lib/http/timeout';
+import { classifyResponse, logRetry, withRetry } from '@/lib/http/retry';
 /**
  * Strava API client — ported/adapted from RunGPT `lib/strava.ts`,
  * plus streams → GPX / gps_points for run-chat actuals.
  */
+import { formatPace as formatMmSs } from '@/lib/pace/format';
 
 const STRAVA_API_BASE = 'https://www.strava.com/api/v3';
 
@@ -126,7 +128,8 @@ export async function refreshStravaToken(refreshToken: string): Promise<StravaTo
   if (!clientId || !clientSecret) return null;
 
   try {
-    const response = await fetchWithTimeout('strava', 'https://www.strava.com/oauth/token', {
+    // Not idempotent as far as the retry policy is concerned: only a refused connection or a 503 is retried.
+    const response = await withRetry('strava', () => fetchWithTimeout('strava', 'https://www.strava.com/oauth/token', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -135,7 +138,7 @@ export async function refreshStravaToken(refreshToken: string): Promise<StravaTo
         grant_type: 'refresh_token',
         refresh_token: refreshToken,
       }),
-    });
+    }), { idempotent: false, classify: classifyResponse, noRetryStatuses: [429], onRetry: logRetry });
     if (!response.ok) {
       console.error('Failed to refresh Strava token:', await response.text());
       return null;
@@ -192,9 +195,11 @@ export class StravaClient {
         url.searchParams.append(key, String(value));
       }
     }
-    const response = await fetchWithTimeout('strava', url.toString(), {
+    // GETs: retried on network errors, timeouts and 5xx (lib/http/retry.ts). Never on 429 —
+    // Strava's limit is a 15-minute window, and asking again inside it only burns quota.
+    const response = await withRetry('strava', () => fetchWithTimeout('strava', url.toString(), {
       headers: { Authorization: `Bearer ${this.accessToken}` },
-    });
+    }), { idempotent: true, classify: classifyResponse, noRetryStatuses: [429], onRetry: logRetry });
     if (!response.ok) {
       // Message kept byte-identical to the string this used to throw, so any log
       // grep or test matching on it still matches.
@@ -266,18 +271,6 @@ export class StravaClient {
   }
 }
 
-/** Fetch laps; null on error (callers can skip). */
-export async function fetchStravaLaps(
-  activityId: number,
-  accessToken: string,
-): Promise<StravaLap[] | null> {
-  try {
-    return await new StravaClient(accessToken).getActivityLaps(activityId);
-  } catch {
-    return null;
-  }
-}
-
 /**
  * Turn Strava's auto per-km splits into the lap shape the rest of the app
  * consumes. Used when the watch recorded no manual/auto laps, so the actuals
@@ -322,10 +315,7 @@ export function stravaAuthEmail(stravaAthleteId: number): string {
 
 export function formatPace(metersPerSecond: number): string {
   if (!metersPerSecond) return '—';
-  // Round the total first; rounding the remainder alone can yield "3:60".
-  const secondsPerKm = Math.round(1000 / metersPerSecond);
-  const minutes = Math.floor(secondsPerKm / 60);
-  return `${minutes}:${(secondsPerKm % 60).toString().padStart(2, '0')}`;
+  return formatMmSs(1000 / metersPerSecond);
 }
 
 export function formatDistance(meters: number): string {

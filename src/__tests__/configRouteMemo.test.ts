@@ -209,37 +209,38 @@ describe('GET /api/groups — memoised', () => {
 
 describe('GET /api/reminder-config — memoised', () => {
   const load = () => import('@/app/api/reminder-config/route');
+  // GET is requireMember since 03.12 (mocked to pass above); the request is only its argument.
+  const r = () => new Request('https://madregot.app/api/reminder-config');
 
   it('answers the second caller without touching the database', async () => {
     // Four components on one dashboard load read this route.
     const { GET } = await load();
 
-    const first = await (await GET()).json();
-    const second = await (await GET()).json();
+    const first = await (await GET(r())).json();
+    const second = await (await GET(r())).json();
 
     expect(second.config).toMatchObject({ teamDays: [1, 4], workoutHour: 19 });
     expect(second).toEqual(first);
     expect(settingReads).toBe(1);
   });
 
-  it('does NOT memoise the default it falls back to when the read fails', async () => {
-    // The route answers with the built-in reminder times both when the club has
-    // never configured any and when the read simply failed, and only the first is
-    // an answer. Memoising a blip would show the admin their own settings
-    // reverting for the length of the window.
+  it('does NOT memoise a failed read (it answers 503, not the default)', async () => {
+    // A failed read is not an answer. Since 12.12 it is a 503 with a fixed body rather
+    // than 200 + DEFAULT, and it must not be memoised either: the next caller retries.
     settingFails = true;
     const { GET } = await load();
 
-    const res = await (await GET()).json();
-    expect(res.config).toMatchObject({ teamDays: [2, 5] });
-    await GET();
+    const res = await GET(r());
+    expect(res.status).toBe(503);
+    expect((await res.json()).config).toBeUndefined();
+    await GET(r());
 
     expect(settingReads).toBe(2);
   });
 
   it('drops the memo when an approver saves new reminder times', async () => {
     const { GET, PUT } = await load();
-    await GET();
+    await GET(r());
     expect(settingReads).toBe(1);
 
     const res = await PUT(new Request('https://madregot.app/api/reminder-config', {
@@ -248,7 +249,7 @@ describe('GET /api/reminder-config — memoised', () => {
     }));
     expect(res.status).toBe(200);
 
-    await GET();
+    await GET(r());
     expect(settingReads).toBe(2);
   });
 });

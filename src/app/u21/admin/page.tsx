@@ -1,7 +1,7 @@
 'use client';
 
 import { useApi } from '@/lib/api';
-import { DRAFT_NOTE, U21_TRACKS } from '@/lib/u21/intake';
+import { U21_TRACKS } from '@/lib/u21/intake';
 
 interface Row {
   id: string; first_name: string; last_name: string; age_band: string; track: string;
@@ -18,7 +18,7 @@ export default function U21AdminPage() {
   return (
     <div>
       <h1 className="mb-1 text-2xl font-bold">הרשמות U21</h1>
-      <p className="mb-4 text-xs text-amber-800">רשימת הדגלים היא {DRAFT_NOTE}. דגל אינו החלטה — רק סימון לבדיקה.</p>
+      <p className="mb-4 text-xs text-amber-800">דגל אינו החלטה — רק סימון לבדיקה.</p>
       {isLoading && <p>טוען…</p>}
       {error && <p className="text-red-700">אין הרשאה או שגיאה בטעינה (נדרשת התחברות כמנהל)</p>}
       {data && !data.ready && <p className="text-amber-700">הטבלה עדיין לא קיימת — יש להריץ את מיגרציה 180.</p>}

@@ -106,9 +106,11 @@ export function parseGoalBody(body: Record<string, unknown>): { goal: Goal; issu
 
 /** `3:15:00` / `48:30` for a goal time. */
 export function goalTimeText(sec: number): string {
-  const h = Math.floor(sec / 3600);
-  const m = Math.floor((sec % 3600) / 60);
-  const s = Math.round(sec % 60);
+  // Whole seconds first, then split — rounding only the remainder printed 2999.6 s as "49:60".
+  const t = Math.round(sec);
+  const h = Math.floor(t / 3600);
+  const m = Math.floor((t % 3600) / 60);
+  const s = t % 60;
   return h ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` : `${m}:${String(s).padStart(2, '0')}`;
 }
 

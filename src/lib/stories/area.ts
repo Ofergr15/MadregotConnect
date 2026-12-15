@@ -40,7 +40,7 @@ export const shortDate = (raw: string | null | undefined) => {
   return day ? `${DOW[new Date(`${day}T12:00:00Z`).getUTCDay()]} ${Number(day.slice(8, 10))}.${Number(day.slice(5, 7))}` : '';
 };
 
-const first = (name: string | null) => (name || '').trim().split(/\s+/)[0] || 'חבר/ה';
+const first = (name: string | null) => (name || '').trim().split(/\s+/)[0] || 'מישהו';
 
 /**
  * The hub's top: everything on air now, scheduled this week, or in testing — every kind

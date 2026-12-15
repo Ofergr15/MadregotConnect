@@ -46,7 +46,7 @@ export async function POST(request: Request) {
       .select('id, name, is_academy, academy_coach_id')
       .eq('id', athleteId)
       .maybeSingle();
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (error) return NextResponse.json({ error: 'Internal error' }, { status: 500 });
     if (!trainee) return NextResponse.json({ error: 'not found' }, { status: 404 });
 
     const isManager = isAcademyManager(caller);
@@ -103,8 +103,9 @@ export async function POST(request: Request) {
 async function openPackThread(caller: VerifiedCaller, packId: string) {
   if (!packId) return NextResponse.json({ error: 'packId required' }, { status: 400 });
   const supabase = createServerClient();
-  const members = await packThreadMembers(supabase, packId);
-  if (!members) return NextResponse.json({ error: 'not found' }, { status: 404 });
+  const roster = await packThreadMembers(supabase, packId);
+  if (!roster) return NextResponse.json({ error: 'not found' }, { status: 404 });
+  const members = roster.ids;
   if (!caller.isSuperUser && !(caller.athleteId && members.includes(caller.athleteId))) {
     return NextResponse.json({ error: 'forbidden' }, { status: 403 });
   }

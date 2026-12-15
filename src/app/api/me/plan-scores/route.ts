@@ -5,6 +5,7 @@ import { loadFeedPlanVerdicts, type VerdictActivityRow } from '@/lib/feed/plan-v
 import { readHiddenFields } from '@/lib/feed/project';
 import { PR_RUN_TYPES } from '@/lib/prs/pr-buckets';
 import { addDaysToDateStr, planWeekStartOf } from '@/lib/utils';
+import { internalErrorBody } from '@/lib/api-error';
 import { isCalendarDate } from '@/lib/calendar-date';
 
 export const dynamic = 'force-dynamic';
@@ -49,7 +50,7 @@ export async function GET(request: Request) {
       .lt('start_time', `${weekEnd}T00:00:00`)
       .order('start_time', { ascending: true })
       .order('id');
-    if (error) return NextResponse.json({ error: 'Failed to load', details: error.message }, { status: 500 });
+    if (error) return NextResponse.json({ error: 'Failed to load' }, { status: 500 });
     const rows = (data || []) as VerdictActivityRow[];
     if (rows.length === 0) return NextResponse.json({ weekStart, scores: [] });
 
@@ -67,7 +68,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ weekStart, scores });
   } catch (err: any) {
     console.error('[me/plan-scores] failed:', err);
-    return NextResponse.json({ error: err?.message || 'Failed to load' }, { status: 500 });
+    return NextResponse.json(internalErrorBody('Failed to load'), { status: 500 });
   }
 }
 

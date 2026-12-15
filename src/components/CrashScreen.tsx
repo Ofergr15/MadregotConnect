@@ -115,7 +115,7 @@ export function CrashScreen({
                 cursor: 'pointer',
               }}
             >
-              נסה שוב
+              נסו שוב
             </button>
           )}
           <button

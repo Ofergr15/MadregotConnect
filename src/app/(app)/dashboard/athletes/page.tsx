@@ -272,8 +272,8 @@ ${publicLink}`;
   const shareViaWhatsApp = () => {
     if (inviteLink) {
       const message = `היי! 🏃‍♂️
-הצטרף/י למדרגות After 2KM ב-Garmin Connect.
-לחץ/י על הלינק כדי לחבר את השעון שלך ולקבל את האימונים ישירות:
+הצטרפו למדרגות After 2KM ב-Garmin Connect.
+לחצו על הלינק כדי לחבר את השעון ולקבל את האימונים ישירות:
 ${inviteLink}`;
       const encodedMessage = encodeURIComponent(message);
       window.open(`https://wa.me/?text=${encodedMessage}`, '_blank');

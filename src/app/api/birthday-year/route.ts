@@ -1,4 +1,5 @@
 import { routeForViewer } from '@/lib/privacy/route-trim';
+import { youthAthleteIds } from '@/lib/youth/world';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
@@ -8,6 +9,7 @@ import { legacyClosed, loadStory } from '@/lib/birthday-year/server';
 import { defaultAccessDeps, storyAccess } from '@/lib/stories/access';
 import { recentBirthday } from '@/lib/stories/schedule';
 import { COACH_ID } from '@/lib/constants';
+import { hiddenFromCaller } from '@/lib/athletes/test-accounts';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,6 +36,9 @@ export async function GET(request: Request) {
   try {
     const now = new Date();
     const today = israelToday(now);
+    // Same as every per-athlete read: a pending or test account reads as not there, and a
+    // test-account caller (App Review) sees no real member's story (name, birthday, route).
+    if (await hiddenFromCaller(supabase, caller, athleteId)) return NextResponse.json({ story: null });
     const { data: a } = await supabase.from('athletes').select('birth_date').eq('id', athleteId).eq('coach_id', COACH_ID).maybeSingle();
     const period = recentBirthday((a as { birth_date?: string | null } | null)?.birth_date, today, 31);
     const access = await storyAccess('birthday', { viewerId: caller.athleteId, ownerId: athleteId, isAdmin, period, now, forcePreview },
@@ -44,7 +49,7 @@ export async function GET(request: Request) {
     // Start/finish privacy zone (lib/privacy/route-trim.ts): a teammate opening someone's
     // birthday story gets the run of the year minus its first/last 200 m.
     if (story.stats?.moment?.route) {
-      const shown = routeForViewer(story.stats.moment.route, { athleteId: caller.athleteId, isStaff: caller.isStaff, isSuperUser: caller.isSuperUser }, athleteId);
+      const shown = routeForViewer(story.stats.moment.route, { athleteId: caller.athleteId, isStaff: caller.isStaff, isSuperUser: caller.isSuperUser }, athleteId, await youthAthleteIds(supabase));
       story.stats.moment = shown ? { ...story.stats.moment, route: shown } : null;
     }
     const headline = access.instance?.custom_text?.headline || null;

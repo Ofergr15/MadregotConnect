@@ -3,12 +3,16 @@ import { z } from 'zod';
 import { parseJsonBody } from '@/lib/api/parse-body';
 import { strengthForFeed } from '@/lib/activities/strength-feed';
 import { NextResponse } from 'next/server';
+import { errorBody } from '@/lib/api-error';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireAthlete, requireSession, authError } from '@/lib/auth-session';
 import { FEED_SELECT, projectFeedItem } from '@/lib/feed/project';
 import { hiddenFromCaller } from '@/lib/athletes/test-accounts';
+import { isTestCaller } from '@/lib/athletes/test-caller-scope';
 import { loadFeedContext } from '@/lib/feed/context';
-import { sanitizeMediaList } from '@/lib/feed/media';
+import { sanitizeMediaList, storedMediaEntry } from '@/lib/feed/media';
+import { internalErrorBody } from '@/lib/api-error';
+import { visibleToViewer } from '@/lib/feed/audience';
 
 export const dynamic = 'force-dynamic';
 
@@ -60,8 +64,14 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     if (!data) return NextResponse.json({ error: 'Feed item not found' }, { status: 404 });
     // Same rule as the feed: a pending runner's post reads as not there (#77).
     const author = (data as { author_athlete_id?: string | null }).author_athlete_id;
-    if (author && (await hiddenFromCaller(supabase, auth.user, author))) {
+    // App Review (01.12): a test-account caller sees only its demo group's items — a club post
+    // (no author) included — and hiddenFromCaller hides every real author from it.
+    if (author ? await hiddenFromCaller(supabase, auth.user, author) : await isTestCaller(supabase, auth.user)) {
       return NextResponse.json({ error: 'Feed item not found' }, { status: 404 });
+    }
+    // T121: another pack's post reads as not there (lib/feed/audience.ts).
+    if (!visibleToViewer(data as { payload?: unknown; author_athlete_id?: string | null }, auth.user)) {
+      return NextResponse.json(errorBody(404, 'Feed item not found'), { status: 404 });
     }
 
     // The same likes/comments/plan-verdict context the club feed builds. This card
@@ -96,7 +106,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     return NextResponse.json({ item });
   } catch (err: unknown) {
     console.error('Feed item fetch error:', err);
-    return NextResponse.json({ error: (err as Error).message || 'Failed' }, { status: 500 });
+    return NextResponse.json(internalErrorBody('Failed'), { status: 500 });
   }
 }
 
@@ -166,10 +176,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       if (rawMedia.length > MAX_IMAGES) {
         return NextResponse.json({ error: `Up to ${MAX_IMAGES} images per post` }, { status: 400 });
       }
-      const media = sanitizeMediaList(rawMedia, auth.user.athleteId).map((m) => ({
-        ...m,
-        url: supabase.storage.from('feed-media').getPublicUrl(m.path).data.publicUrl,
-      }));
+      const media = sanitizeMediaList(rawMedia, auth.user.athleteId).map((m) => storedMediaEntry(m, supabase.storage.from('feed-media').getPublicUrl(m.path).data.publicUrl));
       update.media = media.length > 0 ? media : null;
     }
 
@@ -255,6 +262,6 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     return NextResponse.json({ item });
   } catch (err: unknown) {
     console.error('Feed item update error:', err);
-    return NextResponse.json({ error: (err as Error).message || 'Failed' }, { status: 500 });
+    return NextResponse.json(internalErrorBody('Failed'), { status: 500 });
   }
 }

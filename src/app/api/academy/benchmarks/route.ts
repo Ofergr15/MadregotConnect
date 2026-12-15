@@ -2,7 +2,9 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { staffAthleteScope } from '@/lib/academy/staff-scope';
+import { internalErrorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,8 +21,13 @@ async function resolveAthleteId(supabase: any, name: string): Promise<string | n
 
 /**
  * GET /api/academy/benchmarks?test=&athleteId=&name=&status=
- * status defaults to 'approved' (public board). Pass status=pending for the admin
+ * status defaults to 'approved' (the club board). Pass status=pending for the admin
  * queue, or status=all. Rank is computed over APPROVED results only.
+ *
+ * Members only (2026-12-02, docs/security/unauthenticated-writes-2026-12-02.md): the
+ * approved board names every runner with their time, notes and athlete id, and was
+ * readable with no session at all. Every caller (ProfileBest, AcademyResults, native)
+ * is signed in.
  */
 export async function GET(request: Request) {
   try {
@@ -30,9 +37,12 @@ export async function GET(request: Request) {
     const name = searchParams.get('name');
     const status = searchParams.get('status') || 'approved';
 
+    const verified = await resolveVerifiedCaller(request);
+    if (verified.denied) return verified.denied;
+
     const supabase = createServerClient();
 
-    // 'approved' is the public board and stays open. Anything else — the pending
+    // 'approved' is the club board: every verified member. Anything else — the pending
     // queue, or 'all' — names people whose result nobody has vetted yet, so it is
     // staff's, plus the athlete asking for their OWN (ProfileBest shows a runner
     // their submission waiting for approval). "Own" is checked against the session:
@@ -41,8 +51,7 @@ export async function GET(request: Request) {
     // academy coach sees their own trainees' results, a manager the academy's.
     let scope: Set<string> | null = null;
     if (status !== 'approved') {
-      const { denied, caller } = await resolveVerifiedCaller(request);
-      if (denied) return denied;
+      const { caller } = verified;
       if (caller.isStaff && !caller.isSuperUser) scope = await staffAthleteScope(supabase, caller);
       if (!caller.isSuperUser && !caller.isStaff) {
         let self = !!caller.athleteId && !!athleteId && athleteId === caller.athleteId;
@@ -74,7 +83,10 @@ export async function GET(request: Request) {
       data = (retry.data || []).map((r: any) => ({ ...r, status: 'approved' }));
     }
 
-    const rows = (data || []) as any[];
+    // Y6: the club board through the one visibility gate, before the ranks, so an adult's board has no
+    // U21 youth (and no gap in the numbers) and a youth's has only themselves. Staff: everyone.
+    const vis = await callerVisibility(supabase, { athleteId: verified.caller.athleteId, isStaff: verified.caller.isStaff || verified.caller.isSuperUser });
+    const rows = ((data || []) as any[]).filter((r) => !r.athlete_id || r.athlete_id === verified.caller.athleteId || vis.sees(String(r.athlete_id)));
 
     // Rank within each test over APPROVED results only (pending don't take a slot yet).
     const rankByTest: Record<string, number> = {};
@@ -190,7 +202,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ result: data, pending: status === 'pending' }, { status: 201 });
   } catch (error: any) {
     console.error('Benchmarks POST error:', error);
-    return NextResponse.json({ error: error.message || 'Failed to save result' }, { status: 500 });
+    return NextResponse.json(internalErrorBody('Failed to save result'), { status: 500 });
   }
 }
 
@@ -222,7 +234,7 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ result: data });
   } catch (error: any) {
     console.error('Benchmarks PATCH error:', error);
-    return NextResponse.json({ error: error.message || 'Failed to update result' }, { status: 500 });
+    return NextResponse.json(internalErrorBody('Failed to update result'), { status: 500 });
   }
 }
 
@@ -247,7 +259,7 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ success: true });
   } catch (error: any) {
     console.error('Benchmarks DELETE error:', error);
-    return NextResponse.json({ error: error.message || 'Failed to delete result' }, { status: 500 });
+    return NextResponse.json(internalErrorBody('Failed to delete result'), { status: 500 });
   }
 }
 

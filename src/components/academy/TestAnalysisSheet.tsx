@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { parsePace } from '@/lib/pace/format';
 import { Pencil, Target } from 'lucide-react';
 import { Sheet } from '@/components/ui';
 import { apiHeaders } from '@/lib/api';
@@ -46,8 +47,8 @@ const SOURCE_LABEL: Record<MetricSource, string> = {
 /** `4:45` / `285` → 285. Null when it is neither. */
 function parsePaceSec(text: string): number | null {
   const trimmed = text.trim();
-  const colon = /^(\d{1,3}):(\d{2})$/.exec(trimmed);
-  if (colon) return parseInt(colon[1], 10) * 60 + parseInt(colon[2], 10);
+  const colon = parsePace(trimmed);
+  if (colon !== null) return colon;
   const bare = Number(trimmed);
   return Number.isFinite(bare) && bare > 0 ? Math.round(bare) : null;
 }
@@ -335,7 +336,7 @@ export function TestAnalysisSheet({
                     className="flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 text-[11px] font-semibold text-brand-600"
                   >
                     <Pencil className="h-3 w-3" />
-                    {editing ? 'סיום עריכה' : 'ערוך'}
+                    {editing ? 'סיום עריכה' : 'עריכה'}
                   </button>
                 </div>
 
@@ -447,7 +448,7 @@ export function TestAnalysisSheet({
                     disabled={busy}
                     className="min-h-[48px] flex-1 rounded-card bg-page text-sm font-bold text-ink-700 disabled:opacity-50"
                   >
-                    שמור טיוטה
+                    שמירת טיוטה
                   </button>
                   <button
                     type="button"
@@ -508,7 +509,7 @@ export function TestAnalysisSheet({
                       >
                         {sent && !error
                           ? 'נשלח'
-                          : stored?.sentAt ? 'שלח שוב עם הנוסח המעודכן' : 'שלח למתאמן'}
+                          : stored?.sentAt ? 'שליחה חוזרת עם הנוסח המעודכן' : 'שליחה למתאמן'}
                       </button>
                       <p className="text-[11px] leading-relaxed text-ink-400">
                         הסיכום נשלח לשרשור האקדמיה של המתאמן — אותו שרשור שבו הוא מקבל את הפידבק

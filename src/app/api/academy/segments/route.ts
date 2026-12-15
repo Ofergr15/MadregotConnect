@@ -1,14 +1,18 @@
 import { NextResponse } from 'next/server';
+import { youthHidesTarget } from '@/lib/youth/world';
 import { withServerTiming } from '@/lib/perf/server-timing';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { GarminClient } from '@/lib/garmin/client';
+import type { GarminAuth } from '@/lib/garmin/types';
 import { activityLocalDateStr, planWeekStartOf } from '@/lib/utils';
 import { ParsedWorkout } from '@/lib/ai/types';
+import { paceBandTolerancesFor } from '@/lib/pace-band/server';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isPendingAthlete, seesPending } from '@/lib/auth/pending-athletes';
 import { isTestAccount } from '@/lib/athletes/test-accounts';
+import { readHiddenStats } from '@/lib/activities/hidden-stats';
 import { assessWorkout, buildPlannedWorkout } from '@/lib/academy/adherence';
 import {
   flattenPlannedSteps,
@@ -26,12 +30,30 @@ import { gradeWatchSteps } from '@/lib/academy/watch-steps';
 import { loadActivityStream } from '@/lib/garmin/stream-store';
 import { lapsWorthStoring, narrowLaps, normalizeStoredLaps, type StoredLap } from '@/lib/garmin/laps';
 import { narrowExecutedWorkout, type ExecutedWorkout } from '@/lib/garmin/executed-workout';
-import { groupNumberForAthlete } from '@/lib/plans/match-athlete-activities';
+import { loadAttendedLanes, loadPackLanes } from '@/lib/groups/pack-history';
 import { PLAN_STATUSES } from '@/lib/plans/plan-status';
 import { PR_RUN_TYPES } from '@/lib/prs/pr-buckets';
 import { laneWorkouts, type Lane } from '@/lib/academy/group-lane';
 import { pickPlanned, resolveRanLane, retargetToLane, type RanLane } from '@/lib/plan-execution/ran-lane';
-import { readRunMatch } from '@/lib/plan-execution/run-match';
+import { readRunMatch, saveResolvedLane } from '@/lib/plan-execution/run-match';
+
+/** The athlete_activities columns this route selects (`executed_workout` only on the first try). */
+interface SegmentActRow {
+  id: string;
+  /** Not selected; isSatellite only compares it when both rows carry it. */
+  athlete_id?: string;
+  garmin_activity_id: number | null;
+  garmin_workout_id: number | null;
+  start_time: string;
+  distance: number | null;
+  duration: number | null;
+  moving_duration: number | null;
+  average_pace: number | null;
+  activity_type: string | null;
+  laps: unknown;
+  executed_workout?: unknown;
+}
+import { internalErrorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
 
@@ -107,12 +129,29 @@ async function handleGET(request: Request) {
       return NextResponse.json({ error: 'Activity not found' }, { status: 404 });
     }
     const mayReadVerdict = mayActFor(caller, athleteId);
+    // Y6: a U21 youth's plan/run is not there for an adult (and another athlete's not there for a youth).
+    if (!mayReadVerdict && (await youthHidesTarget(createServerClient(), caller, athleteId))) {
+      return NextResponse.json({ error: 'Activity not found' }, { status: 404 });
+    }
     // The per-segment default mode is every rep this person ran: self-or-staff,
     // and here there is nothing left to answer with, so it stays a refusal.
     if (!wantsBands && !wantsVerdict && !mayReadVerdict) {
       return NextResponse.json({ error: 'forbidden' }, { status: 403 });
     }
     const emitVerdict = wantsVerdict && mayReadVerdict;
+    // The runner hid pace on the run on screen (share sheet, feed_items.payload.hiddenFields):
+    // a teammate gets no bands either — the target band beside the run is the pace frame the
+    // feed card hides with it (lib/feed/project.ts maskHiddenStats drops planVerdict too).
+    // Same rule as details/stream/analysis: the runner and staff are never masked, and a failed
+    // read fails closed (lib/activities/hidden-stats). Only a request that names its run asks.
+    const namedRun = searchParams.get('activityId');
+    if (!mayReadVerdict && namedRun && (await readHiddenStats(createServerClient(), namedRun)).has('pace')) {
+      return NextResponse.json({
+        ...(wantsBands ? { bands: null } : {}),
+        ...(wantsVerdict ? { verdict: null } : {}),
+        paceHidden: true,
+      });
+    }
 
     const supabase = createServerClient();
     const weekStart = planWeekStartOf(date);
@@ -120,7 +159,11 @@ async function handleGET(request: Request) {
     // The tolerances aren't needed until the grading below, so they load alongside
     // the lane and the plan instead of in front of them (lab 2026-10-17: one
     // function↔DB round trip off every activity detail).
-    const settingsPromise = loadAcademySettings();
+    // With `pace_band_setting` on, the pace part is this runner's band (lib/pace-band) — and the
+    // `tolerances` this route returns carry it, which is what the app draws the band with.
+    const gradedAthlete = athleteId;
+    const settingsPromise = loadAcademySettings()
+      .then(async (st) => ({ ...st, tolerances: (await paceBandTolerancesFor(supabase, st.tolerances, [gradedAthlete]))(gradedAthlete) }));
     settingsPromise.catch(() => {});
 
     // Which of the three pace lanes this athlete runs. It has to be resolved
@@ -131,7 +174,8 @@ async function handleGET(request: Request) {
     // Started here and awaited after the plan read below, so its two round trips
     // overlap that one instead of adding to the response time.
     // The pack on THAT day — a member who moved since is graded as they ran (145).
-    const lanePromise = groupNumberForAthlete(supabase, athleteId, date.slice(0, 10));
+    // Also the pack at the plan week's start: what the watch was pushed for (ran-lane.ts).
+    const lanePromise = loadPackLanes(supabase, [athleteId]);
     // The run's stored plan match, when the page names the run: which plan slot it was
     // attributed to (a run that did tomorrow's session today is graded against
     // tomorrow's), and the pack the runner said they ran with. Null before 221.
@@ -176,10 +220,14 @@ async function handleGET(request: Request) {
     // actually asked to run. An individual plan goes through it too — it's
     // single-lane, so a plain plan comes back untouched, and one that does carry
     // bracket notation resolves to this athlete's lane rather than the fastest.
-    const assignedLane = (await lanePromise) as Lane;
+    const laneOn = await lanePromise;
+    const assignedLane = laneOn(athleteId, date.slice(0, 10)) as Lane;
+    const pushedLane = laneOn(athleteId, weekStart) as Lane;
     const runMatch = await matchRead.catch(() => null);
-    // Until the run itself is read, the lane is the runner's say-so or their pack.
-    let lane: Lane = (runMatch?.ranLane as Lane | null) ?? assignedLane;
+    // Until the run itself is read, the lane is the runner's say-so, else the lane this
+    // run was already graded on (227) — which is what keeps a bands-only chart (a
+    // teammate's view) on the same lane as the owner's verdict (Q27-3) — else their pack.
+    let lane: Lane = (runMatch?.ranLane as Lane | null) ?? (runMatch?.resolvedLane as Lane | null) ?? assignedLane;
     let planBlob: unknown = null;
     if (!indiv.error && indiv.data && indiv.data.length) {
       planBlob = indiv.data[0].parsed_workouts;
@@ -249,35 +297,35 @@ async function handleGET(request: Request) {
     //    hand: without the fallback an unapplied migration returns no rows at all here,
     //    which this route would report as "no completed activity on this day".
     const activityColumns = activityColumnsEarly;
-    const dayRange = (q: any) => q
+    const selectActs = (cols: string) => supabase.from('athlete_activities').select(cols);
+    const dayRange = (q: ReturnType<typeof selectActs>) => q
       .eq('athlete_id', athleteId)
       .gte('start_time', `${date}T00:00:00Z`)
       .lte('start_time', `${date}T23:59:59Z`);
-    let actsRes = await (actsRead ?? dayRange(supabase.from('athlete_activities')
-      .select(`${activityColumns}, executed_workout`)));
+    let actsRes = await (actsRead ?? dayRange(selectActs(`${activityColumns}, executed_workout`)));
     if (actsRes.error) {
-      actsRes = await dayRange(supabase.from('athlete_activities').select(activityColumns));
+      actsRes = await dayRange(selectActs(activityColumns));
     }
-    const acts = actsRes.data;
-    const dayActs = (acts || []).filter((a: any) => activityLocalDateStr(a.start_time) === date);
+    const acts = actsRes.data as SegmentActRow[] | null;
+    const dayActs = (acts || []).filter((a) => activityLocalDateStr(a.start_time) === date);
     // A running plan grades runs. A ride or a swim on a plan day isn't a worse
     // version of the workout, it isn't the workout — and "closest to planned
     // distance" below would happily pick a 40 km ride over the 20 km run.
     const runActs = dayActs.filter(
-      (a: any) => !a.activity_type || PR_RUN_TYPES.includes(a.activity_type));
+      (a) => !a.activity_type || PR_RUN_TYPES.includes(a.activity_type));
     // A named activity wins: the detail page is asking about the run on screen,
     // and "closest to planned distance" would happily grade the other one.
     const pinnedId = searchParams.get('activityId');
     // Pick the activity closest to planned distance (mirrors adherence matching).
     const plannedDist = (planned.distanceMinKm || 0) * 1000;
     const activity = pinnedId
-      ? runActs.find((a: any) => a.id === pinnedId) || null
-      : runActs.sort((a: any, b: any) =>
+      ? runActs.find((a) => a.id === pinnedId) || null
+      : runActs.sort((a, b) =>
         Math.abs((a.distance || 0) - plannedDist) - Math.abs((b.distance || 0) - plannedDist))[0] || null;
 
     if (!activity) {
       // Say which it was: the caller pinned an activity that exists but isn't a run.
-      const reason = pinnedId && dayActs.some((a: any) => a.id === pinnedId)
+      const reason = pinnedId && dayActs.some((a) => a.id === pinnedId)
         ? 'activity is not a run'
         : 'no completed activity on this day';
       // Still hand back the bands: the plan is real even when this route can't find
@@ -313,7 +361,7 @@ async function handleGET(request: Request) {
         .from('athletes').select('garmin_auth').eq('id', athleteId).maybeSingle();
       if (ath?.garmin_auth) {
         try {
-          const client = new GarminClient(ath.garmin_auth as any);
+          const client = new GarminClient(ath.garmin_auth as GarminAuth | string);
           if (laps.length === 0 || wantsStamps) {
             // Through `narrowLaps`, not a hand-rolled map: the map this replaced kept
             // three fields, so `wktStepIndex` — the watch's own answer to "which step
@@ -362,13 +410,17 @@ async function handleGET(request: Request) {
       if (!laneCache.has(l)) laneCache.set(l, planBlob ? pickPlanned(laneWorkouts(planBlob, l), dayOfWeek, workoutKey) : undefined);
       return laneCache.get(l);
     };
+    // The stored match belongs to this run only when the page named it.
+    const ownMatch = byActivity === activity.id ? runMatch : null;
+    const attendedOn = await loadAttendedLanes(supabase, [athleteId], [date.slice(0, 10)]);
     const ranLane: RanLane = resolveRanLane({
       assigned: assignedLane,
-      override: runMatch?.ranLane ?? null,
+      override: ownMatch?.ranLane ?? null,
+      stored: ownMatch ? { lane: ownMatch.resolvedLane, source: ownMatch.laneSource } : null,
+      attended: attendedOn(athleteId, date.slice(0, 10)),
       executed: executedWorkout,
-      trace,
+      pushedLane,
       plannedFor,
-      paceSec,
     });
     if (ranLane.lane !== lane) {
       const relaned = plannedFor(ranLane.lane);
@@ -380,6 +432,8 @@ async function handleGET(request: Request) {
     }
     const matchedLane = lane;
     const laneSource = lane === ranLane.lane ? ranLane.source : 'assigned';
+    // Saved for the feed ring and the bands-only chart to read back (227, one verdict).
+    if (!caller.viewingAsBy) await saveResolvedLane(supabase, activity.id, { lane, source: laneSource }, ownMatch);
 
     // 4) Flatten + match + grade.
     const flat = flattenPlannedSteps(planned);
@@ -443,7 +497,8 @@ async function handleGET(request: Request) {
           duration: Number(activity.duration) || 0,
           movingDuration: activity.moving_duration != null ? Number(activity.moving_duration) : null,
           averagePace: activity.average_pace != null ? Number(activity.average_pace) : null,
-          activityType: activity.activity_type,
+          // Passed through as read (null included), as before; the engine's isRunType reads both alike.
+          activityType: activity.activity_type as string | undefined,
         },
         tolerances,
       );
@@ -499,7 +554,7 @@ async function handleGET(request: Request) {
     return NextResponse.json({ ...report, activityId: activity.id, efforts, blocks });
   } catch (error: any) {
     console.error('Academy segments error:', error);
-    return NextResponse.json({ error: error.message || 'Failed to compute segments' }, { status: 500 });
+    return NextResponse.json(internalErrorBody('Failed to compute segments'), { status: 500 });
   }
 }
 

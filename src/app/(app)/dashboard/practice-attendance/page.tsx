@@ -353,7 +353,7 @@ function DayView({ day, people }: { day: SessionDay; people: Record<string, Pers
           <p className="mt-2 text-[11.5px] text-ink-400">אולי רצו מסלול אחר, או בלי GPS.</p>
         </Card>
       )}
-      <p className="mt-2 px-1 text-[11.5px] leading-relaxed text-ink-400">✓ = אמר/ה מראש. ״רצו יחד״ — כמו בפיד: התחילו בהפרש של עד 5 דקות, ו־80% מהמסלול צמודים.</p>
+      <p className="mt-2 px-1 text-[11.5px] leading-relaxed text-ink-400">✓ = הודעה מראש. ״רצו יחד״ — כמו בפיד: התחילו בהפרש של עד 5 דקות, ו־80% מהמסלול צמודים.</p>
     </>
   );
 }

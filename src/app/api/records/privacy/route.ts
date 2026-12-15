@@ -4,6 +4,7 @@ import { parseJsonBody } from '@/lib/api/parse-body';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
+import { internalErrorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,11 +30,11 @@ export async function PATCH(request: Request) {
     const { error } = await createServerClient().from('athletes').update(patch).eq('id', caller.athleteId);
     if (error) {
       if (isMissingColumn(error)) return NextResponse.json({ error: 'migration 195 pending' }, { status: 409 });
-      return NextResponse.json({ error: 'update failed', details: error.message }, { status: 500 });
+      return NextResponse.json({ error: 'update failed' }, { status: 500 });
     }
     return NextResponse.json({ ok: true });
   } catch (err: any) {
     console.error('records/privacy error:', err);
-    return NextResponse.json({ error: err.message || 'Failed' }, { status: 500 });
+    return NextResponse.json(internalErrorBody('Failed'), { status: 500 });
   }
 }
