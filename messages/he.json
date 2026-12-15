@@ -7562,5 +7562,11 @@
     "retryLater": "אפשר לנסות שוב בעוד רגע",
     "onlyRunners": "הסטורי נבנה רק למי שרץ השבוע",
     "close": "סגירה"
+  },
+  "clubUpdatePost": {
+    "menuLabel": "פעולות על העדכון",
+    "breaking": "מבזק",
+    "edited": "נערך",
+    "react": "להגיב"
   }
 }
