@@ -7502,5 +7502,9 @@
     "use_large": "טקסט גדול",
     "use_ui": "רכיב",
     "row": "{label}: {ratio}, {verdict}"
+  },
+  "csvDownload": {
+    "failed": "ההורדה נכשלה",
+    "httpError": "שגיאה {status}"
   }
 }

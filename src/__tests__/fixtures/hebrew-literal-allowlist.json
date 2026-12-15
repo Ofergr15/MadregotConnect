@@ -263,7 +263,6 @@
   "components/photos/FolderMenu.tsx",
   "components/photos/MediaViewer.tsx",
   "components/photos/PhotosLoading.tsx",
-  "components/podium/CsvDownload.tsx",
   "components/podium/PodiumCard.tsx",
   "components/podium/ReceivePanels.tsx",
   "components/podium/StoreAdminSection.tsx",
