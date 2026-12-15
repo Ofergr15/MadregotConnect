@@ -11,7 +11,8 @@ Prices were read on the providers' own pages on 2026-12-15 (see Sources).
 2. **"Find my photos" can come back, but only as a different design:** a member opts in, their selfie is verified as their own, and photos are searched for opted-in members only. Every other face is checked once and discarded, never stored or named. A match is private for good: each member sees only their own photos, and nobody else, staff included, ever sees who was found in a photo.
 3. **There are cheaper options with no biometrics at all:** albums from the sessions a member ran, and manual tagging made faster with face boxes drawn on the member's own device.
 4. **Recommendation:** switch off and purge now, ship the two no-biometric options next, and build the opt-in face search only if members still ask for it and a lawyer has looked at it.
-5. **Cost is not the deciding factor.** The opt-in face search costs roughly $3 to $10 a month at club scale on AWS, plus about $15 to $60 for each scan of the photo archive. The real cost is build time (3 to 4 weeks) and the legal review.
+5. **Consent doesn't remove the need for a lawyer:** only members who opt in are stored, but matching has to read every face in a photo for a moment before discarding it, and consent still comes with duties. A short legal check of this design is enough (see Legal review).
+6. **Cost is not the deciding factor.** The opt-in face search costs roughly $3 to $10 a month at club scale on AWS, plus about $15 to $60 for each scan of the photo archive. The real cost is build time (3 to 4 weeks) and the legal review.
 
 ## What comes first: the turn-off plan
 
@@ -188,6 +189,13 @@ The provider account and its bill would belong to the club, with Ofer as owner. 
 ## Legal review
 
 A lawyer should look at any face option before it is built. Face data is treated as especially sensitive information under Israel's Privacy Protection Law, and Amendment 13 strengthened the rules and the regulator's enforcement powers. Getting it wrong can mean fines and duties to report. This is context for the decision, not legal advice.
+
+### What consent covers, and what it doesn't
+
+- **Only members who opt in are ever stored.** Nobody else's face fingerprint is kept, named or added to anything.
+- **But matching reads every face in a photo for a moment.** To know whether a face belongs to an opted-in member, the system has to look at each face in the photo, compare it, and then discard it. There is no way to match without this step. Whether that brief look counts as processing the bystanders' data is question 2 below.
+- **Consent is the basis for storing members' face fingerprints, but it doesn't remove the duties that come with it:** what the notice and the consent record must say, the level of security required, possibly registering the database, and how long data may be kept. That is why a lawyer is still needed.
+- **This is a short check of this design, not a big project.** Most answers would shape the wording of the notice and the settings (retention, who approves selfies), not what gets built.
 
 What waits on the review, and what doesn't:
 
