@@ -86,7 +86,7 @@ export default function PatrickPage() {
             onClick={() => { try { localStorage.setItem(PATRICK_RETURN_KEY, String(Date.now())); } catch {} }}
             className="min-h-11 rounded-full bg-[#0B0D1A] px-8 py-3 font-semibold text-white"
           >
-            {t('signIn')}
+            {t('signInButton')}
           </a>
         )}
       </div>

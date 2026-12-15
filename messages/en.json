@@ -7657,6 +7657,7 @@
     "inProgress": "In progress",
     "left": "Left",
     "emptyCard": "No data yet.",
-    "signInHint": "Sign in here once to talk to Patrick."
+    "signInHint": "Sign in here once to talk to Patrick.",
+    "signInButton": "Sign in"
   }
 }
