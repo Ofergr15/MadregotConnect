@@ -138,7 +138,6 @@
   "components/PersonalInfo.tsx",
   "components/PersonalRecords.tsx",
   "components/RegistrationsQueue.tsx",
-  "components/ReminderConfig.tsx",
   "components/RoleSwitcher.tsx",
   "components/RoleWelcome.tsx",
   "components/ShareSheet.tsx",
