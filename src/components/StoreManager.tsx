@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils';
 import { Sheet, SegmentedControl, Button, LoadingBlock, EmptyState, Switch } from '@/components/ui';
 import { InsetSection, InsetRow } from '@/components/ui/InsetList';
 import { authedFetch } from '@/lib/auth/authed-fetch';
+import { useApi } from '@/lib/api';
 import { OrderEmailPreview } from '@/components/store/OrderEmailPreview';
 
 interface Product {
@@ -39,6 +40,10 @@ const STATUSES = ['pending_payment', 'paid', 'fulfilled', 'cancelled'] as const;
 export function StoreManager() {
   const t = useTranslations('storeManager');
   const [tab, setTab] = useState<'products' | 'orders'>('products');
+  // Orders are admin + super user only (owner 15.12, same gate as the server): a coach keeps
+  // the catalog and never sees the tab. /api/auth/me is the Header's SWR key, so a cache read.
+  const { data: me } = useApi<{ role?: string; isSuper?: boolean }>('/api/auth/me');
+  const mayManageOrders = !!(me?.isSuper || me?.role === 'admin');
 
   const [products, setProducts] = useState<Product[]>([]);
   const [productsLoading, setProductsLoading] = useState(true);
@@ -84,7 +89,8 @@ export function StoreManager() {
       .finally(() => setOrdersLoading(false));
   };
 
-  useEffect(() => { fetchProducts(); fetchOrders(); }, []);
+  useEffect(() => { fetchProducts(); }, []);
+  useEffect(() => { if (mayManageOrders) fetchOrders(); }, [mayManageOrders]);
 
   const resetForm = () => {
     setEditingId(null);
@@ -189,15 +195,17 @@ export function StoreManager() {
 
   return (
     <div>
-      <SegmentedControl<'products' | 'orders'>
-        value={tab}
-        onChange={setTab}
-        options={[
-          { value: 'products', label: t('productsTab') },
-          { value: 'orders', label: t('ordersTab') },
-        ]}
-        className="mb-4"
-      />
+      {mayManageOrders && (
+        <SegmentedControl<'products' | 'orders'>
+          value={tab}
+          onChange={setTab}
+          options={[
+            { value: 'products', label: t('productsTab') },
+            { value: 'orders', label: t('ordersTab') },
+          ]}
+          className="mb-4"
+        />
+      )}
 
       {tab === 'products' && (
         <div>
@@ -243,7 +251,7 @@ export function StoreManager() {
         </div>
       )}
 
-      {tab === 'orders' && (
+      {tab === 'orders' && mayManageOrders && (
         <div>
           <h2 className="text-sm font-semibold text-ink-700 mb-4">{t('allOrders')}</h2>
           {ordersLoading ? (

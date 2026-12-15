@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { reportRouteError } from '@/lib/sentry/report-route-error';
 import { unstable_cache } from 'next/cache';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireStaff } from '@/lib/auth/self-or-staff';
@@ -44,6 +45,7 @@ export async function GET(request: Request) {
     return NextResponse.json(await roster(week));
   } catch (error: any) {
     console.error('[coach/roster] failed:', error);
+    reportRouteError('coach/roster', error);
     return NextResponse.json(internalErrorBody('Failed to load roster'), { status: 500 });
   }
 }
