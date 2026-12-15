@@ -248,7 +248,6 @@
   "components/feed/NextSessionCard.tsx",
   "components/feed/QualitySessionRow.tsx",
   "components/feed/StaffSessionPhotos.tsx",
-  "components/feed/SurveyVote.tsx",
   "components/feed/WeekWatchCard.tsx",
   "components/home/NewsHome.tsx",
   "components/install/ContinueOnPhone.tsx",
