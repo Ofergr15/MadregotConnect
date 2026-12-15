@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { GraduationCap } from 'lucide-react';
 import { useApi } from '@/lib/api';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
@@ -11,6 +12,7 @@ import { Switch } from '@/components/ui';
 // next to the maintenance switch. Off by default; admin and super user only (the PUT
 // answers 403 to anyone else, and the row hides itself the same way).
 export function CoachTourSwitchRow() {
+  const t = useTranslations('coachTourSwitch');
   const { data, mutate } = useApi<{ on: boolean; canToggle: boolean }>('/api/tours/switch');
   const [saving, setSaving] = useState(false);
   if (!data?.canToggle) return null;
@@ -29,9 +31,9 @@ export function CoachTourSwitchRow() {
     <InsetRow
       icon={GraduationCap}
       iconBg={on ? 'bg-brand-600' : 'bg-ink-300'}
-      label="סיור מאמן והנקודות הכחולות"
-      sublabel={on ? 'מאמנים מקבלים את הסיור בכניסה הראשונה, והנקודות מופיעות' : 'כבוי לכולם — אתה יכול לנסות מ״עוד ← סיור מאמן״'}
-      trailing={<Switch checked={on} onChange={toggle} disabled={saving} loading={saving} activeColor="bg-brand-600" ariaLabel="סיור מאמן" />}
+      label={t('label')}
+      sublabel={on ? t('subOn') : t('subOff')}
+      trailing={<Switch checked={on} onChange={toggle} disabled={saving} loading={saving} activeColor="bg-brand-600" ariaLabel={t('aria')} />}
     />
   );
 }

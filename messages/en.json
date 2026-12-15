@@ -7589,5 +7589,11 @@
     "breaking": "Flash",
     "edited": "edited",
     "react": "React"
+  },
+  "coachTourSwitch": {
+    "label": "Coach tour and blue dots",
+    "subOn": "Coaches get the tour on first sign-in, and the dots appear",
+    "subOff": "Off for everyone — you can try it from “More → Coach tour”",
+    "aria": "Coach tour"
   }
 }
