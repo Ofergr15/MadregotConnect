@@ -231,6 +231,12 @@ export function officialResultCopy(locale: 'he' | 'en', p: { name: string; chipS
   return { title: t('staffTitle'), body: t('staffBody', { name, time: formatClock(p.chipSec) }) };
 }
 
+/** SC-4: the runner's own official chip time, to that runner only, in their language. */
+export function officialSelfCopy(locale: 'he' | 'en', p: { chipSec: number }): { title: string; body: string } {
+  const t = createTranslator({ locale, messages: MESSAGES[locale], namespace: 'raceOfficial' });
+  return { title: t('selfTitle'), body: t('selfBody', { time: formatClock(p.chipSec) }) };
+}
+
 /** Once per event, when the results site refuses us: the staff switch to manual chip entry. */
 export function officialBlockedCopy(locale: 'he' | 'en', reason: string): { title: string; body: string } {
   const t = createTranslator({ locale, messages: MESSAGES[locale], namespace: 'raceOfficial' });

@@ -7361,7 +7361,9 @@
     "staffBody": "{name} · {time} · official chip time",
     "someone": "A club runner",
     "blockedTitle": "Official results unavailable",
-    "blockedBody": "The results site refused our request ({reason}). Enter chip times manually."
+    "blockedBody": "The results site refused our request ({reason}). Enter chip times manually.",
+    "selfTitle": "Your official result · Valencia Marathon",
+    "selfBody": "{time} · official chip time 🏅"
   },
   "raceResults": {
     "unofficialTag": "Unofficial · by the watch"
