@@ -1497,6 +1497,8 @@
   "records": {
     "title": "Club Records",
     "subtitle": "The club's fastest time at each distance",
+    "viewChampions": "🏆 Stair champions",
+    "viewRecords": "Everyone's records",
     "empty": "No records yet",
     "emptyBucket": "Nobody has run this distance yet",
     "bucket_5k": "5K",
@@ -2823,7 +2825,9 @@
     "surveysClosedSub": "closed · since {date}",
     "closedTag": "closed",
     "newSection": "New",
-    "newSectionHint": "Since you last looked"
+    "newSectionHint": "Since you last looked",
+    "kudosGiven": "Given",
+    "kudosGive": "Kudos"
   },
   "notificationPrefs": {
     "pushHeader": "Push",
@@ -3303,7 +3307,8 @@
     "openFailed": "Couldn't open the chat.",
     "noSession": "Your sign-in has expired. Close the app and open it again.",
     "retry": "Try again",
-    "back": "Back"
+    "back": "Back",
+    "meSuffix": "me"
   },
   "groupChat": {
     "title": "Group chat",
@@ -4637,7 +4642,8 @@
       "save": "{n, plural, =0 {Pick workouts to save} one {Save one workout to the book} other {Save # workouts to the book}}",
       "written": "{n, plural, one {Saved one workout} other {Saved <m>#</m> workouts}} · Close",
       "failed": "Saving failed. Try again.",
-      "nameTaken": "One of the names is already in the book. Try again."
+      "nameTaken": "One of the names is already in the book. Try again.",
+      "looksLike": "Looks like: {kind} — tap to choose"
     },
     "fromClubNote": "No personal plan for this week yet: this is the senior group's week, at {name}'s pace.",
     "coachPaceBanner": "{name}'s paces come from the baseline you set — until the first test.",
@@ -4704,6 +4710,8 @@
     "openPicker": "View as…"
   },
   "academyTools": {
+    "weeklyReviewQueue": "Feedback queue",
+    "weeklyReviewRoster": "By roster",
     "migrationEntryTitle": "Academy move",
     "migrationEntryDone": "with a first week",
     "migrationEntryOnTheWay": "on the way",
@@ -7502,5 +7510,10 @@
     "use_large": "large text",
     "use_ui": "UI part",
     "row": "{label}: {ratio}, {verdict}"
+  },
+  "paceMark": {
+    "on": "on plan",
+    "fast": "faster than plan",
+    "slow": "slower than plan"
   }
 }

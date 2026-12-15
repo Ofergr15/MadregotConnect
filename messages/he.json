@@ -1497,6 +1497,8 @@
   "records": {
     "title": "שיאי המועדון",
     "subtitle": "הזמן הטוב ביותר במועדון בכל מרחק",
+    "viewChampions": "🏆 אלופי המדרגות",
+    "viewRecords": "השיאים של כולם",
     "empty": "אין עוד שיאים",
     "emptyBucket": "אף אחד עוד לא רץ את המרחק הזה",
     "bucket_5k": "5 ק״מ",
@@ -2823,7 +2825,9 @@
     "surveysClosedSub": "נסגרו · מ-{date}",
     "closedTag": "נסגר",
     "newSection": "חדש",
-    "newSectionHint": "מה שהגיע מאז שהסתכלת לאחרונה"
+    "newSectionHint": "מה שהגיע מאז שהסתכלת לאחרונה",
+    "kudosGiven": "ניתן",
+    "kudosGive": "כיף"
   },
   "notificationPrefs": {
     "pushHeader": "פוש",
@@ -3303,7 +3307,8 @@
     "openFailed": "לא הצלחנו לפתוח את השיחה.",
     "noSession": "פג תוקף ההתחברות. סגור את האפליקציה ופתח אותה מחדש.",
     "retry": "נסו שוב",
-    "back": "חזרה"
+    "back": "חזרה",
+    "meSuffix": "אני"
   },
   "groupChat": {
     "title": "צ׳אט קבוצה",
@@ -4637,7 +4642,8 @@
       "save": "{n, plural, =0 {לבחור אימונים לשמירה} one {לשמור אימון אחד בספר} other {לשמור # אימונים בספר}}",
       "written": "{n, plural, one {נשמר אימון אחד} other {נשמרו <m>#</m> אימונים}} · סגירה",
       "failed": "השמירה נכשלה. נסו שוב.",
-      "nameTaken": "יש בספר כבר אימון באחד השמות. נסו שוב."
+      "nameTaken": "יש בספר כבר אימון באחד השמות. נסו שוב.",
+      "looksLike": "נראה כמו: {kind} — לבחור"
     },
     "fromClubNote": "אין עדיין תוכנית אישית לשבוע הזה: זה השבוע של הבוגרת, בקצב של {name}.",
     "coachPaceBanner": "הקצבים של {name} לפי בסיס הקצב שקבעת — עד הטסט הראשון.",
@@ -4704,6 +4710,8 @@
     "openPicker": "להתחבר בתור…"
   },
   "academyTools": {
+    "weeklyReviewQueue": "תור המשוב",
+    "weeklyReviewRoster": "לפי רוסטר",
     "migrationEntryTitle": "מעבר האקדמיה",
     "migrationEntryDone": "עם שבוע ראשון",
     "migrationEntryOnTheWay": "בדרך",
@@ -7502,5 +7510,10 @@
     "use_large": "טקסט גדול",
     "use_ui": "רכיב",
     "row": "{label}: {ratio}, {verdict}"
+  },
+  "paceMark": {
+    "on": "בתוכנית",
+    "fast": "מהר מהתוכנית",
+    "slow": "איטי מהתוכנית"
   }
 }
