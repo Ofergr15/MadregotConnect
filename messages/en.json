@@ -7656,6 +7656,7 @@
     "done": "Done",
     "inProgress": "In progress",
     "left": "Left",
-    "emptyCard": "No data yet."
+    "emptyCard": "No data yet.",
+    "signInHint": "Sign in here once to talk to Patrick."
   }
 }
