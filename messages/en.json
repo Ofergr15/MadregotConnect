@@ -7676,5 +7676,13 @@
     "suggest3": "What improved in the last retro?",
     "mapTitle": "Progress map",
     "teamIntro": "The agents working behind Patrick."
+  },
+  "emailHealthBanner": {
+    "failedTitle": "{count} emails did not arrive",
+    "failedDetail": "The approvals themselves went through — the emails were rejected or bounced. You can send the links by hand from the \"Approved\" tab.",
+    "fixLabel": "Fix:",
+    "close": "Close",
+    "details": "Details ({count})",
+    "noHistory": "No history — run <code>supabase/migrations/096_email_log.sql</code> in the Supabase SQL editor. Until then sends are not logged."
   }
 }
