@@ -249,9 +249,13 @@ function todayCounts(items, working, doneToday) {
   const pr = prCounts();
   const latest = latestByAgent(feed());
   const fresh = (r) => Date.now() - Date.parse(r.ts) < 2 * 3600e3;
+  // "Done today" = queue items closed today + PRs merged today. Merged PRs are finished work even
+  // when no queue item tracks them (auto-fixes, peer sessions); counting only gated queue items
+  // showed "1" on a day with 10+ merges and three deploys.
+  const done = doneToday + (pr?.mergedToday ?? 0);
   return {
-    tasks: working + doneToday,
-    done: doneToday,
+    tasks: working + done,
+    done,
     working,
     bugs: bugIds.size + bugsNoId,
     bugIds: [...bugIds].slice(0, 50),
@@ -267,6 +271,26 @@ function latestByAgent(rows) {
   return m;
 }
 const FEED_STATE = { started: 'running', progress: 'running', done: 'ok', failed: 'failed', 'bug-found': 'ok', 'pr-opened': 'ok' };
+
+// What Patrick already does about a known stuck job, said once, in plain Hebrew.
+const KNOWN_FIX = {
+  'רענון התור בלוח': 'שומר הסוכנים מרענן את הלוח במקומה כל 30 דקות. ממך לא צריך כלום.',
+  'ניקוי דיסק': 'מנסה שוב בריצה הבאה. אם גם היא תיעצר, פטריק יכתוב לך בצ׳אט.',
+};
+// ~/.patrick/disk-cleanup.json, written by the cleanup job itself, is fresher than the watchdog's guess.
+function diskCleanup(roster) {
+  const j = readJson(path.join(process.env.PATRICK_HOME || path.join(os.homedir(), '.patrick'), 'disk-cleanup.json'), null);
+  if (!j) return;
+  const r = roster.find((x) => x.agent === 'ניקוי דיסק');
+  if (!r) return;
+  const ts = j.finishedAt || j.ts || j.lastRun || j.startedAt || null;
+  if (r.ts && ts && Date.parse(ts) < Date.parse(r.ts)) return;
+  const ok = j.ok ?? j.status === 'ok';
+  const freed = j.freedGB ?? j.freed_gb;
+  Object.assign(r, ok
+    ? { state: 'ok', stale: false, last: `הריצה הסתיימה${freed != null ? `, פונו ${freed} GB` : ''}${j.next ? `; הבאה ב-${j.next}` : ''}`, ts }
+    : { state: 'failed', stale: true, last: String(j.error || j.reason || 'הריצה נעצרה לפני הסוף'), ts });
+}
 
 function team() {
   const now = new Date().toISOString();
@@ -309,8 +333,25 @@ function team() {
     if (r) { if (!r.ts || Date.parse(f.ts) >= Date.parse(r.ts)) Object.assign(r, row, { stale: !!row.stale }); }
     else roster.push({ agent: f.agent, role: 'מדווח', what: '', rank: 2, ...row });
   }
+  diskCleanup(roster);
+  // The team floor: what each agent did today, the item it is on, and since when.
+  const rows = feed();
+  const today = ilDay();
+  const items = readJson(path.join(ROOT, 'queue.json'), { items: [] }).items || [];
+  const byId = new Map(items.map((i) => [i.id, i]));
+  for (const a of roster) {
+    const mine = rows.filter((r) => r.agent === a.agent);
+    a.today = mine.filter((r) => dayOf(r.ts) === today).slice(-12).map((r) => ({ ts: r.ts, kind: r.kind, item: r.item || null, text: r.text ? String(r.text).slice(0, 240) : null }));
+    const run = mine.slice().reverse().find((r) => r.kind === 'started');
+    if (a.state === 'running' && run) a.since = run.ts;
+    const itemId = [...mine].reverse().find((r) => r.item)?.item;
+    const held = itemId ? byId.get(itemId) : items.find((i) => i.owner_session && String(i.owner_session).includes(a.agent) && !['done', 'dropped'].includes(i.stage));
+    if (held && a.state === 'running') a.item = { id: held.id, title: held.title || null, stage: held.stage || null };
+    if ((a.state === 'failed' || a.stale) && !a.action) a.action = KNOWN_FIX[a.agent] || null;
+  }
   roster.sort((x, y) => (y.stale ? 1 : 0) - (x.stale ? 1 : 0) || (x.rank ?? 0) - (y.rank ?? 0));
-  return roster.map((a) => ({ agent: a.agent, role: a.role || null, state: a.state, what: String(a.what || '').slice(0, 200), last: a.last ? String(a.last).slice(0, 400) : null, ts: a.ts || null, stale: !!a.stale, action: a.action ? String(a.action).slice(0, 200) : null }));
+  return roster.map((a) => ({ agent: a.agent, role: a.role || null, state: a.state, what: String(a.what || '').slice(0, 200), last: a.last ? String(a.last).slice(0, 400) : null, ts: a.ts || null, stale: !!a.stale, action: a.action ? String(a.action).slice(0, 200) : null,
+    item: a.item || null, since: a.since || null, today: a.today || [] }));
 }
 
 function reports() {

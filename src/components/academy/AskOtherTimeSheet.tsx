@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { Sheet } from '@/components/ui';
 
 /**
@@ -41,6 +42,7 @@ export function AskOtherTimeSheet({
   onSend: (note: string) => void;
   busy?: boolean;
 }) {
+  const t = useTranslations('academy.askOtherTime');
   const [note, setNote] = useState('');
 
   // Cleared on open rather than on close, so a request that fails to send can be reopened with
@@ -50,14 +52,14 @@ export function AskOtherTimeSheet({
   }, [open]);
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange} title="בקשת זמן אחר">
+    <Sheet open={open} onOpenChange={onOpenChange} title={t('title')}>
       <div className="space-y-3 px-4 pb-4" dir="rtl">
         {/* Two facts and nothing else: what happens next, and that the box is optional. The
             first draft also explained that writing something makes the next times more
             accurate — which is what the label below already asks for, so it spent a line of a
             sheet on repeating the question underneath it. */}
         <p className="text-xs leading-relaxed text-ink-700">
-          המאמן יראה את הבקשה ויציע זמנים חדשים. אפשר לשלוח גם בלי לכתוב כלום.
+          {t('intro')}
         </p>
         {/* The question as a real `<label>`, not as placeholder text. Two reasons and both were
             measured: a placeholder-only field has no accessible name, and a placeholder vanishes
@@ -65,7 +67,7 @@ export function AskOtherTimeSheet({
             it, exactly when they are mid-sentence and wondering. So the question stays put and
             the placeholder is reduced to the example. */}
         <label htmlFor="ask-other-note" className="block px-1 text-[11px] font-semibold text-ink-500">
-          מתי כן מסתדר לך?
+          {t('label')}
         </label>
         <textarea
           id="ask-other-note"
@@ -76,7 +78,7 @@ export function AskOtherTimeSheet({
           rows={3}
           disabled={busy}
           dir="auto"
-          placeholder="למשל: עובד במשמרות עד ה-20, אפשר רק בבוקר"
+          placeholder={t('placeholder')}
           // `text-base` and not `text-sm`, which is the house default for form text: iOS Safari
           // zooms the whole page in when a field under 16px takes focus, and it does not zoom
           // back out. On a sheet that means the keyboard comes up over a page that has grown
@@ -91,7 +93,7 @@ export function AskOtherTimeSheet({
           disabled={busy}
           className="min-h-[48px] w-full rounded-card bg-brand-600 text-sm font-bold text-white disabled:opacity-50"
         >
-          {busy ? 'שולח…' : 'שליחת בקשה'}
+          {busy ? t('sending') : t('send')}
         </button>
       </div>
     </Sheet>

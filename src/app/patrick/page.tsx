@@ -3,10 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
+import { RunningNow, TeamFlow } from '@/components/patrick/TeamFlow';
 import { Bars, Card, Empty, Icons, ItemRow, PATRICK_THEME, Pill, Ring, Trend, type Item, type Labels, type TrendPoint } from '@/components/patrick/Cards';
 import type { Bar } from '@/lib/patrick/layout';
-import { LiveBoard, TeamBoard, Dot, type OwnerQuestion, type TileKey, type Today as TodayCounts } from '@/components/patrick/Board';
-import { ago, buildBoard, ilDay, type BoardItem, type Stage } from '@/lib/patrick/board';
+import { AgentToday, LiveBoard, Dot, type OwnerQuestion, type TileKey, type Today as TodayCounts } from '@/components/patrick/Board';
+import { ago, buildBoard, ilDay, type BoardAgent, type BoardItem, type Stage } from '@/lib/patrick/board';
 import { PATRICK_APP_KEY, PATRICK_RETURN_KEY, isStandalone } from '@/lib/patrick/return';
 
 // Patrick — the owner's console (Q-055). Admin-only (enforced server-side by every
@@ -15,7 +16,7 @@ import { PATRICK_APP_KEY, PATRICK_RETURN_KEY, isStandalone } from '@/lib/patrick
 
 type Today = { itemsTarget?: number; itemsActual?: number; checksTarget?: number; checksActual?: number; status?: string };
 type QueueSnap = { layout?: unknown; progress?: { lanes?: Bar[]; milestones?: Bar[]; trend?: TrendPoint[]; today?: Today }; updated?: string; doneToday?: number; doneWithoutEvidence?: string[]; now?: Item[]; next?: Item[]; waiting?: Item[]; all?: Item[]; owner_questions?: OwnerQuestion[]; today?: TodayCounts };
-type Agent = { agent: string; role?: string | null; state?: string; what?: string; last?: string | null; ts?: string | null; stale?: boolean; action?: string | null };
+type Agent = BoardAgent;
 type Report = { name: string; text: string };
 type Snap<T> = { ts: string; payload: T } | null;
 type State = { queue: Snap<QueueSnap>; team: Snap<Agent[]>; report: Snap<Report[]> };
@@ -53,6 +54,7 @@ export default function PatrickPage() {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const bottom = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLElement>(null);
   const [clock, setClock] = useState(() => Date.now());
   useEffect(() => { const id = setInterval(() => setClock(Date.now()), 5_000); return () => clearInterval(id); }, []);
 
@@ -145,7 +147,7 @@ export default function PatrickPage() {
 
   if (denied) {
     return (
-      <div dir="rtl" style={theme} className="flex min-h-dvh flex-col items-center justify-center gap-6 p-8 text-center">
+      <div dir="rtl" style={theme} className="flex h-full flex-col items-center justify-center gap-6 overflow-y-auto p-8 text-center">
         <img src="/patrick/icon-192.png" alt="" width={88} height={88} className="rounded-[22px]" />
         <div className="text-[28px] font-bold">{t('title')}</div>
         <div className="max-w-xs text-[15px]" style={{ color: 'var(--p-muted)' }}>{denied === 401 ? t('signInHint') : t('adminOnly')}</div>
@@ -208,14 +210,17 @@ export default function PatrickPage() {
   const chatMsgs = msgs.filter((m) => m.kind !== 'answer');
   const suggestions = [t('suggest1'), t('suggest2'), t('suggest3')];
 
+  // overflow-wrap:anywhere is inherited by every row: one unbreakable token (a path, a
+  // commit id, an English word in a Hebrew title) used to make the page wider than the
+  // phone, iOS zoomed the layout out, and the tab bar slid off the bottom.
   return (
-    <div dir="rtl" style={theme} className="mx-auto min-h-dvh max-w-xl pb-[calc(96px+env(safe-area-inset-bottom))]">
-      <main className="px-4 pt-5">
+    <div dir="rtl" style={{ ...theme, overflowWrap: 'anywhere' }} className="mx-auto flex h-full max-w-xl flex-col overflow-x-clip">
+      <main ref={scroller} className="min-h-0 w-full flex-1 overflow-y-auto overflow-x-clip overscroll-contain px-4 pb-6 pt-5">
         {tab === 'home' && (
           <>
             <div className="flex min-h-11 items-center justify-between gap-3">
               <span className="truncate text-[14px]" style={muted}>{dateLine}</span>
-              <button type="button" onClick={() => setTab('team')} className="flex min-h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-full border px-3 text-[13px] active:opacity-60" style={{ borderColor: 'var(--p-border)', background: 'var(--p-surface)' }}>
+              <button type="button" onClick={() => setTab('team')} className="flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-full border px-3 text-[13px] active:opacity-60" style={{ borderColor: 'var(--p-border)', background: 'var(--p-surface)' }}>
                 <Dot pulse={live && !loading && !netFail} color={loading || !hasQueue || netFail ? 'var(--p-muted)' : live ? 'var(--p-green)' : 'var(--p-red)'} />
                 {loading ? (netFail ? t('noNetTitle') : t('connecting')) : !hasQueue ? t('noSnapshotChip') : netFail ? t('noNetChip', { ago: agoText }) : live ? t('liveAgo', { ago: agoText }) : t('offAgo', { ago: agoText })}
               </button>
@@ -332,7 +337,7 @@ export default function PatrickPage() {
               {qfLabel && qf.includes(':') ? <div className="mb-3 text-[14px]" style={muted}>{qfLabel}</div> : <div className="mb-2" />}
               <div className="mb-3 flex gap-2 overflow-x-auto">
                 {(['all', 'waiting', 'now', 'next'] as const).map((f) => (
-                  <button key={f} onClick={() => { setQf(f); setQfLabel(''); }} className="min-h-10 shrink-0 rounded-full border px-4 text-[14px]"
+                  <button key={f} onClick={() => { setQf(f); setQfLabel(''); }} className="min-h-11 shrink-0 rounded-full border px-4 text-[14px]"
                     style={qf === f ? { background: 'var(--p-accent)', color: '#0b0d12', borderColor: 'var(--p-accent)' } : { borderColor: 'var(--p-border)', background: 'var(--p-surface)', color: 'var(--p-text)' }}>
                     {t(`filter_${f}`)}
                   </button>
@@ -345,8 +350,10 @@ export default function PatrickPage() {
 
         {tab === 'team' && (
           <>
-            <h1 className="mb-1 text-[28px] font-bold">{t('team')}</h1>
-            {team.length ? <TeamBoard team={team} onAgent={setAgentOpen} /> : <Card><Empty text={t('emptyTeam')} /></Card>}
+            <h1 className="mb-1 text-[28px] font-bold">{t('flowTitle')}</h1>
+            <p className="mb-4 text-[15px] leading-snug" style={muted}>{t('flowSub')}</p>
+            <RunningNow team={team} next={q.next?.[0] ?? null} clock={clock} onAgent={setAgentOpen} />
+            <TeamFlow team={team} onAgent={setAgentOpen} />
           </>
         )}
 
@@ -367,8 +374,8 @@ export default function PatrickPage() {
 
       {tab === 'chat' && (
         <form onSubmit={(e) => { e.preventDefault(); send(); }}
-          className="fixed inset-x-0 bottom-[calc(64px+env(safe-area-inset-bottom))] mx-auto flex max-w-xl items-end gap-2 px-3 py-2"
-          style={{ background: 'var(--p-bg)' }}>
+          className="relative flex shrink-0 items-end gap-2 border-t px-3 py-2" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) window.scrollTo(0, 0); }}
+          style={{ background: 'var(--p-bg)', borderColor: 'var(--p-border)' }}>
           {sendErr ? <div role="alert" className="absolute -top-6 start-4 text-[13px]" style={{ color: 'var(--p-red)' }}>{t('sendFailed')}</div> : null}
           <textarea value={text} onChange={(e) => setText(e.target.value)} rows={1} maxLength={4000} placeholder={t('placeholder')}
             className="min-h-12 flex-1 resize-none rounded-2xl border px-4 py-3 text-base outline-none"
@@ -402,14 +409,24 @@ export default function PatrickPage() {
             style={{ background: 'var(--p-surface)', borderColor: 'var(--p-border)' }}>
             <div className="mx-auto mb-4 h-1 w-10 rounded-full" style={{ background: 'var(--p-border)' }} />
             <div className="mb-1 flex flex-wrap gap-2">{agentOpen.role ? <Pill>{agentOpen.role}</Pill> : null}
-              <Pill tone={agentOpen.stale ? 'bad' : 'ok'}>{agentOpen.state === 'failed' ? t('agentState_failed') : agentOpen.stale ? t('stale') : t.has(`agentState_${agentOpen.state}`) ? t(`agentState_${agentOpen.state}`) : agentOpen.state}</Pill></div>
+              {agentOpen.state ? <Pill tone={agentOpen.stale ? 'bad' : 'ok'}>{agentOpen.state === 'failed' ? t('agentState_failed') : agentOpen.stale ? t('stale') : t.has(`agentState_${agentOpen.state}`) ? t(`agentState_${agentOpen.state}`) : agentOpen.state}</Pill> : null}</div>
             <h2 className="mb-3 mt-2 text-[20px] font-bold">{agentOpen.agent}</h2>
             {agentOpen.what ? <p className="mb-4 text-[15px] leading-relaxed" style={muted}>{agentOpen.what}</p> : null}
+            {agentOpen.item ? (
+              <div className="mb-4 rounded-2xl p-3" style={{ background: 'var(--p-surface2)' }}>
+                <div className="text-[13px]" style={muted}>{t('flowNow')}</div>
+                <div className="text-[12px] tabular-nums" style={muted}>{agentOpen.item.id}</div>
+                <div dir="auto" className="text-[16px] leading-snug">{agentOpen.item.title}</div>
+                {agentOpen.since ? <div className="mt-1 text-[12px]" style={muted}>{t('since', { when: new Date(agentOpen.since).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Jerusalem' }) })}</div> : null}
+              </div>
+            ) : null}
             <div className="mb-1 text-[13px]" style={muted}>{t('lastDid')}</div>
             <p className="mb-2 whitespace-pre-wrap text-[16px] leading-relaxed">{agentOpen.last || t('lastUnknown')}</p>
             {agentOpen.stale || agentOpen.state === 'failed' ? (
               <p className="mb-2 text-[15px]"><span style={muted}>{t('nextStep')} </span>{agentOpen.action || t('nextStepDefault')}</p>
             ) : null}
+            <div className="mb-2 mt-4 text-[13px] font-semibold" style={muted}>{t('floorToday')}</div>
+            <div className="mb-4"><AgentToday a={agentOpen} /></div>
             {agentOpen.ts ? <div className="mb-5 text-[12px]" style={muted}>{t('lastRun', { when: new Date(agentOpen.ts).toLocaleString('he-IL', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' }) })}</div> : null}
             <button onClick={() => setAgentOpen(null)} className="min-h-12 w-full rounded-2xl border" style={{ borderColor: 'var(--p-border)' }}>{t('close')}</button>
           </div>
@@ -444,10 +461,10 @@ export default function PatrickPage() {
         </div>
       )}
 
-      <nav className="fixed inset-x-0 bottom-0 mx-auto flex max-w-xl border-t pb-[env(safe-area-inset-bottom)] backdrop-blur"
-        style={{ borderColor: 'var(--p-border)', background: 'color-mix(in srgb, var(--p-surface) 88%, transparent)' }}>
+      <nav className="flex w-full shrink-0 border-t pb-[env(safe-area-inset-bottom)]"
+        style={{ borderColor: 'var(--p-border)', background: 'var(--p-surface)' }}>
         {TABS.map((k) => (
-          <button key={k} onClick={() => setTab(k)} aria-current={tab === k ? 'page' : undefined}
+          <button key={k} onClick={() => { setTab(k); scroller.current?.scrollTo(0, 0); }} aria-current={tab === k ? 'page' : undefined}
             className="flex min-h-[60px] flex-1 flex-col items-center justify-center gap-1 text-[11px]"
             style={{ color: tab === k ? 'var(--p-accent)' : 'var(--p-muted)' }}>
             {Icons[k]}

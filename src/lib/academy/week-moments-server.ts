@@ -1,5 +1,5 @@
 import { createServerClient } from '@/lib/supabase/server';
-import { notifyAthlete } from '@/lib/push';
+import { notifyAthletes, type NotifyAthleteOptions } from '@/lib/push';
 import { academyMomentTitle } from '@/lib/notifications/catalog';
 import { traineeIdsOfCoach } from './trainee-coaches';
 import { MOMENT_KINDS, type MomentKind, draftFor, momentState, onTime, windowOf } from './week-moments';
@@ -112,11 +112,13 @@ export async function sendMoment(db: Db, momentId: string, nowIso: string): Prom
   const coachName = (coach as { name?: string } | null)?.name;
   // The title follows each trainee's language; the body is the coach's own words.
   const body = (a: string) => (row.notes?.[a] ? `${row.notes[a]} · ` : '') + row.body.slice(0, 140);
-  await Promise.all(trainees.map((a) => notifyAthlete({
+  const results = await notifyAthletes(trainees.map((a): NotifyAthleteOptions => ({
     athleteId: a, kind: 'academy_week_moment', actorAthleteId: row.author_id,
     copy: (locale) => ({ title: academyMomentTitle(locale, { kind: row.kind, coachName }), body: body(a) }),
     url: `/dashboard/academy?moment=${row.id}`, tag: `academy-moment-${row.kind}`,
-  }).catch(swallowAs('academy.week-moments.notify', null))));
+  })));
+  const swallow = swallowAs('academy.week-moments.notify', null);
+  for (const r of results) if (r.status === 'rejected') swallow(r.reason);
   return { sent: trainees.length };
 }
 

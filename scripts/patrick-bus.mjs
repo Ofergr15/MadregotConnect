@@ -134,6 +134,8 @@ export function teamRow() {
   try {
     const h = heartbeat();
     const what = h.online ? (h.task ? `עובד על #${h.task.issue}: ${h.task.title}` : 'פנוי, מחכה למשימה') : `לא מחובר${h.ts ? ' (דופק אחרון ' + new Date(h.ts).toLocaleString('he-IL', { timeZone: 'Asia/Jerusalem', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) + ')' : ''}`;
+    // Never started = not set up yet (waiting for the one-time paste on that computer), not a failure.
+    if (!h.online && !h.ts) return { agent: 'מחשב 2', role: 'כותב קוד', state: 'stopped', what: 'עוד לא הופעל — מחכה להדבקה החד-פעמית במחשב השני', ts: null, stale: false, rank: 5 };
     return { agent: 'מחשב 2', role: 'כותב קוד', state: h.online ? (h.task ? 'running' : 'ok') : 'failed', what, ts: h.ts, stale: !h.online, rank: 0 };
   } catch (e) {
     return { agent: 'מחשב 2', role: 'כותב קוד', state: 'failed', what: `לא הצלחתי לקרוא את הדופק: ${e.message.slice(0, 120)}`, ts: null, stale: true, rank: 0 };
