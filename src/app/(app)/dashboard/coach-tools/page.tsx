@@ -250,7 +250,7 @@ function CoachToolsClassic() {
       {isAdminLens && <InsetSection>
         {/* The coach space (lib/coach-space), first: the admin opens it here while it is still off
             for the coaches, and switches it on from its own screen (Ofer 10-23). */}
-        <InsetRow icon={Footprints} iconBg="bg-brand-600" label="אזור המאמן" sublabel={coachSpace ? (coachSpace.on ? 'פעיל למאמנים' : 'כבוי למאמנים · תצוגה מקדימה') : 'היום · השבוע · רצים · תובנות'} href="/dashboard/coach/today" />
+        <InsetRow icon={Footprints} iconBg="bg-brand-600" label={t('coachAreaLabel')} sublabel={coachSpace ? (coachSpace.on ? t('coachAreaOn') : t('coachAreaOff')) : t('coachAreaSub')} href="/dashboard/coach/today" />
         {/* The control room moved here from the admin's home (2026-10-20), which is now
             "מדרגות במספרים" — still reachable from here too. */}
         <InsetRow

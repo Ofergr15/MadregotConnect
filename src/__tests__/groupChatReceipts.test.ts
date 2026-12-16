@@ -55,6 +55,20 @@ describe('receipt per message', () => {
     expect(receiptOf(m1, ctx({}, members()))).toBe('sent');
   });
 
+  it('1:1 (owner rule 15.12): blue once the other person read it, grey once delivered', () => {
+    const one = members('a');
+    expect(receiptOf(m1, ctx({}, one))).toBe('sent');
+    expect(receiptOf(m1, ctx({ a: { last_delivered_at: T('10:01') } }, one))).toBe('delivered');
+    expect(receiptOf(m1, ctx({ a: { last_read_message_id: 'm1' } }, one))).toBe('read');
+  });
+
+  it('group (owner rule 15.12): one reader of three is not blue', () => {
+    const three = members('a', 'b', 'c');
+    expect(receiptOf(m1, ctx({ a: { last_read: T('10:05') } }, three))).toBe('sent');
+    expect(receiptOf(m1, ctx({ a: { last_read: T('10:05') }, b: { last_read: T('10:06') } }, three))).toBe('sent');
+    expect(receiptOf(m1, ctx({ a: { last_read: T('10:05') }, b: { last_read: T('10:06') }, c: { last_read: T('10:07') } }, three))).toBe('read');
+  });
+
   it('no member list: the read map is the room', () => {
     expect(receiptOf(m1, { viewerId: 'me', members: {}, read: { a: { user: { id: 'a' }, last_read: T('10:01') }, me: { last_read: T('10:00') } } })).toBe('read');
   });
