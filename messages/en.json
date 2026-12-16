@@ -3329,6 +3329,8 @@
     "tagAiCoach": "Tag @aicoach to ask the AI",
     "typing": "typing…",
     "sendMessage": "Send a message",
+    "composerPlaceholder": "Write a message",
+    "composerLabel": "Message",
     "coachChat": "Coach chat",
     "stravaExecution": "Strava execution",
     "run": "Run",
