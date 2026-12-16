@@ -327,6 +327,39 @@ describe('Drive refuses the folder (Q27-1)', () => {
     expect(await runSessionPhotoFolders(s, at('2026-10-20T03:05:00Z'))).not.toContain('sessionFolder:2026-10-20');
   });
 
+  it('a missing parent folder (404) warns once and with the alert, never as an error; the ledger and alert still work (Q-048)', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const s = db();
+      h.ensureDayFolder.mockRejectedValue(Object.assign(new Error('File not found: .'), { code: 404 }));
+      for (const t of ['17:00', '17:05', '17:10', '17:15', '17:20']) {
+        expect(await runSessionPhotoFolders(s, at(`2026-10-19T${t}:00Z`))).toContain('sessionFolderFailed:2026-10-20');
+      }
+      expect(error).not.toHaveBeenCalled();
+      expect(warn.mock.calls.map((c) => c[0])).toEqual([
+        '[session-folders] 2026-10-20: parent folder missing (attempt 1)',
+        '[session-folders] 2026-10-20: parent folder missing (attempt 3)',
+      ]);
+      expect(JSON.parse(h.settings[FOLDER_LEDGER_KEY])['2026-10-20'].failures).toBe(5);
+      expect(staff.notifyStaff).toHaveBeenCalledTimes(1);
+      const { copy } = staff.notifyStaff.mock.calls[0][0] as { copy: (l: string) => { body: string } };
+      expect(copy('he').body).toContain('לא נמצאה');
+      expect(copy('en').body).toContain('not found');
+    } finally { error.mockRestore(); warn.mockRestore(); }
+  });
+
+  it('an unexpected Drive failure is still logged as an error every time', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const s = db();
+      h.ensureDayFolder.mockRejectedValue(Object.assign(new Error('Backend Error'), { code: 500 }));
+      await runSessionPhotoFolders(s, at('2026-10-19T17:00:00Z'));
+      await runSessionPhotoFolders(s, at('2026-10-19T17:05:00Z'));
+      expect(error).toHaveBeenCalledTimes(2);
+    } finally { error.mockRestore(); }
+  });
+
   it('one failing day does not stop the others', async () => {
     h.qualityDays = new Set();
     h.settings[FOLDER_LEDGER_KEY] = JSON.stringify({
