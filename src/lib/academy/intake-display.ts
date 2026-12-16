@@ -57,3 +57,6 @@ export function groupTag(group: unknown): string {
 
 /** The medical answer that raises no flag. Same string the form stores. */
 export const HEALTHY_ANSWER = 'בריא לחלוטין';
+
+/** The stored "other" answer, which opens the free-text line. Same string the form stores. */
+export const OTHER_ANSWER = 'אחר';

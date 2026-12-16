@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import he from '../../messages/he.json';
 
 /**
  * The academy intake form and the coach-facing view of it are two files that have to
@@ -77,5 +78,8 @@ describe('academy registration kit sizes', () => {
     const lifted = new Set(['email', 'phone']);
     const missing = formKeys().filter(k => !lifted.has(k) && !labels.includes(k));
     expect(missing, `these would render as raw keys to the coach: ${missing.join(', ')}`).toEqual([]);
+    // The map holds message keys; the words themselves are in messages/.
+    const words: Record<string, string> = he.academyRegistrations.labels;
+    expect(labels.filter(k => !words[k])).toEqual([]);
   });
 });

@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { renderToStaticMarkup } from 'react-dom/server';
+import { renderToStaticMarkup as renderMarkup } from 'react-dom/server';
+import { NextIntlClientProvider } from 'next-intl';
+import he from '../../messages/he.json';
+import en from '../../messages/en.json';
 import { GROUP_DISPLAY, GROUP_TINT, groupTag } from '@/lib/academy/intake-display';
 import { IntakeAnswers, IntakeTags } from '@/components/AcademyRegistrations';
 import { StageLine } from '@/components/academy/CandidateFunnel';
@@ -11,6 +14,10 @@ import { candidateTimeline } from '@/lib/academy/funnel';
  * academy-form-v3.html: the restyled form and the manager's card. The stored answers must
  * not move — only how they are drawn — so most of this pins the seam between the two.
  */
+
+const renderToStaticMarkup = (node: React.ReactNode, locale: 'he' | 'en' = 'he') => renderMarkup(
+  <NextIntlClientProvider locale={locale} messages={locale === 'he' ? he : en} timeZone="Asia/Jerusalem">{node}</NextIntlClientProvider>,
+);
 
 const root = join(__dirname, '..', '..');
 const form = readFileSync(join(root, 'src/app/academy-register/page.tsx'), 'utf8');
@@ -88,6 +95,12 @@ describe('the grouped answers', () => {
     const skipped = html.slice(html.indexOf('>ללא תשובה<'));
     expect(skipped).toContain('הישגים');
     expect(skipped).not.toContain('משקל');
+  });
+
+  it('labels them in English for an English reader; the answers stay as written', () => {
+    const html = renderToStaticMarkup(<IntakeAnswers intake={intake} phone="052-555-1234" />, 'en');
+    for (const s of ['>Running<', '>Health<', '>Background<', '>Kit sizes<', '>Not answered<', '>Achievements<', '</bdi> cm', '</bdi> kg', 'חברה מהעבודה']) expect(html).toContain(s);
+    expect(html).not.toContain('academyRegistrations.');
   });
 
   it('flags a medical answer in yellow, and not "בריא לחלוטין"', () => {

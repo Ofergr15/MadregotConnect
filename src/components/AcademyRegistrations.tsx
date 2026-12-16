@@ -2,11 +2,12 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { ChevronDown, ChevronUp, Check, Trash2, Mail, Phone, ExternalLink, Copy, CheckCircle2, Clock } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { cn } from '@/lib/utils';
 import { canApprove } from '@/lib/constants';
 import { Spinner, SkeletonList, EmptyState, ConfirmSheet } from '@/components/ui';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
-import { focusShort, groupTag, HEALTHY_ANSWER } from '@/lib/academy/intake-display';
+import { focusShort, groupTag, HEALTHY_ANSWER, OTHER_ANSWER } from '@/lib/academy/intake-display';
 import { NumberRuns } from '@/components/trainee/ui';
 
 interface Registration {
@@ -21,36 +22,36 @@ interface Registration {
   createdAt: string;
 }
 
-// Human labels for the intake keys (match the public form).
+// Message keys (academyRegistrations.*) labelling the intake keys (match the public form).
 const LABELS: Record<string, string> = {
   // The intake blob keeps first/last separately as well as the joined `name`
   // column, so these two do get rendered here — unlabelled until now.
-  firstName: 'שם פרטי',
-  lastName: 'שם משפחה',
-  focus: 'מה מדבר אליך יותר',
-  age: 'גיל',
-  birthDate: 'תאריך לידה',
-  weight: 'משקל (ק״ג)',
-  height: 'גובה (ס״מ)',
-  city: 'מקום מגורים',
-  goal: 'מטרת ההשתתפות',
-  group: 'דבוקה',
-  runningHistory: 'רקע בריצה (שנה אחרונה)',
-  achievements: 'הישגים',
-  strava: 'סטראבה',
-  medicalHistory: 'עבר רפואי',
-  medicalDetails: 'פירוט רפואי',
-  hearAbout: 'מקור ההגעה',
-  hearAboutOther: 'מקור ההגעה (אחר)',
-  instagram: 'אינסטגרם',
-  shirtSize: 'מידת חולצה',
-  pantsSize: 'מידת מכנסיים',
-  tightsSize: 'מידת טייץ',
-  socksSize: 'מידת גרביים',
-  shoeSize: 'מידת נעליים',
+  firstName: 'labels.firstName',
+  lastName: 'labels.lastName',
+  focus: 'labels.focus',
+  age: 'labels.age',
+  birthDate: 'labels.birthDate',
+  weight: 'labels.weight',
+  height: 'labels.height',
+  city: 'labels.city',
+  goal: 'labels.goal',
+  group: 'labels.group',
+  runningHistory: 'labels.runningHistory',
+  achievements: 'labels.achievements',
+  strava: 'labels.strava',
+  medicalHistory: 'labels.medicalHistory',
+  medicalDetails: 'labels.medicalDetails',
+  hearAbout: 'labels.hearAbout',
+  hearAboutOther: 'labels.hearAboutOther',
+  instagram: 'labels.instagram',
+  shirtSize: 'labels.shirtSize',
+  pantsSize: 'labels.pantsSize',
+  tightsSize: 'labels.tightsSize',
+  socksSize: 'labels.socksSize',
+  shoeSize: 'labels.shoeSize',
   // The imported form (a card the academy's file opened): what the file never had.
-  gender: 'מגדר',
-  stillHealthy: 'עדיין כמו בקובץ (בריאות)',
+  gender: 'labels.gender',
+  stillHealthy: 'labels.stillHealthy',
 };
 
 // Questions the form no longer asks. Older registrations still carry the answer
@@ -93,7 +94,7 @@ const say = (v: unknown) => (Array.isArray(v) ? v.join(', ') : String(v ?? '').t
 /** Follow-ups only count as unanswered when their question called for them. */
 function wasAsked(key: string, intake: Record<string, any>): boolean {
   if (key === 'medicalDetails') return has(intake.medicalHistory) && intake.medicalHistory !== HEALTHY_ANSWER;
-  if (key === 'hearAboutOther') return intake.hearAbout === 'אחר';
+  if (key === 'hearAboutOther') return intake.hearAbout === OTHER_ANSWER;
   return true;
 }
 
@@ -130,17 +131,18 @@ function Prose({ label, text }: { label: string; text: string }) {
 
 /** "דבוקה 7 · חצי מרתון", "און ליין + מפגשים", and a soft-yellow "עבר רפואי". */
 export function IntakeTags({ intake }: { intake: Record<string, any> | null | undefined }) {
+  const t = useTranslations('academyRegistrations');
   if (!intake) return null;
   const flagged = has(intake.medicalHistory) && intake.medicalHistory !== HEALTHY_ANSWER;
   const tags = [groupTag(intake.group), focusShort(intake.focus)].filter(Boolean);
   if (!tags.length && !flagged) return null;
   return (
     <div className="flex flex-wrap gap-1.5">
-      {tags.map(t => (
-        <span key={t} className="rounded-[9px] border border-[#E6E6EC] bg-white px-2.5 py-1 text-[12.5px] font-bold text-[#4A4B57]"><NumberRuns text={t} /></span>
+      {tags.map(tag => (
+        <span key={tag} className="rounded-[9px] border border-[#E6E6EC] bg-white px-2.5 py-1 text-[12.5px] font-bold text-[#4A4B57]"><NumberRuns text={tag} /></span>
       ))}
       {flagged && (
-        <span className="rounded-[9px] border border-[#F1DFB4] bg-[#FBF3E2] px-2.5 py-1 text-[12.5px] font-bold text-[#8A5A00]">עבר רפואי</span>
+        <span className="rounded-[9px] border border-[#F1DFB4] bg-[#FBF3E2] px-2.5 py-1 text-[12.5px] font-bold text-[#8A5A00]">{t('labels.medicalHistory')}</span>
       )}
     </div>
   );
@@ -159,24 +161,25 @@ export function IntakeAnswers({
   /** The card's header already says where they live. */
   cityInHeader?: boolean;
 }) {
+  const t = useTranslations('academyRegistrations');
   const a = intake ?? {};
   const answered = (k: string) => has(a[k]);
 
   const running = (['runningHistory', 'achievements'] as const).filter(answered);
   const heightWeight = [
-    answered('height') ? <><bdi dir="ltr">{say(a.height)}</bdi> ס״מ</> : null,
-    answered('weight') ? <><bdi dir="ltr">{say(a.weight)}</bdi> ק״ג</> : null,
+    answered('height') ? <><bdi dir="ltr">{say(a.height)}</bdi> {t('unitCm')}</> : null,
+    answered('weight') ? <><bdi dir="ltr">{say(a.weight)}</bdi> {t('unitKg')}</> : null,
   ].filter(Boolean);
-  const heard = a.hearAbout === 'אחר' && has(a.hearAboutOther) ? say(a.hearAboutOther) : answered('hearAbout') ? say(a.hearAbout) : '';
+  const heard = a.hearAbout === OTHER_ANSWER&& has(a.hearAboutOther) ? say(a.hearAboutOther) : answered('hearAbout') ? say(a.hearAbout) : '';
   const about: Array<[string, React.ReactNode]> = [];
-  if (heightWeight.length) about.push(['גובה · משקל', <>{heightWeight.map((x, i) => <span key={i}>{i > 0 && ' · '}{x}</span>)}</>]);
-  if (answered('birthDate')) about.push(['תאריך לידה', <bdi key="b" dir="ltr">{birthDateLabel(a.birthDate)}</bdi>]);
-  if (!cityInHeader && answered('city')) about.push(['מקום מגורים', say(a.city)]);
-  if (heard) about.push(['מקור ההגעה', heard]);
-  const sizes = ([['shirtSize', 'חולצה'], ['pantsSize', 'מכנסיים'], ['tightsSize', 'טייץ'], ['shoeSize', 'נעליים']] as const);
+  if (heightWeight.length) about.push([t('heightWeight'),<>{heightWeight.map((x, i) => <span key={i}>{i > 0 && ' · '}{x}</span>)}</>]);
+  if (answered('birthDate')) about.push([t('labels.birthDate'),<bdi key="b" dir="ltr">{birthDateLabel(a.birthDate)}</bdi>]);
+  if (!cityInHeader && answered('city')) about.push([t('labels.city'), say(a.city)]);
+  if (heard) about.push([t('labels.hearAbout'), heard]);
+  const sizes = ['shirtSize', 'pantsSize', 'tightsSize', 'shoeSize'] as const;
   const contact: Array<[string, React.ReactNode]> = [];
-  if (phone) contact.push(['נייד', <bdi key="p" dir="ltr">{phone}</bdi>]);
-  if (email) contact.push(['אימייל', <bdi key="e" dir="ltr" className="text-[13.5px]">{email}</bdi>]);
+  if (phone) contact.push([t('phone'),<bdi key="p" dir="ltr">{phone}</bdi>]);
+  if (email) contact.push([t('email'),<bdi key="e" dir="ltr" className="text-[13.5px]">{email}</bdi>]);
   // Labelled answers an older form wrote (age, goal, strava…), so nothing goes missing.
   const more = Object.entries(a)
     .filter(([k]) => !RETIRED_KEYS.has(k)).filter(([k]) => k in LABELS)
@@ -186,42 +189,42 @@ export function IntakeAnswers({
   return (
     <div className="space-y-2.5" dir="rtl">
       {running.length > 0 && (
-        <Section title="הריצה">
-          {answered('runningHistory') && <Prose label="רקע בשנה האחרונה" text={say(a.runningHistory)} />}
-          {answered('achievements') && <Prose label="הישגים" text={say(a.achievements)} />}
+        <Section title={t('sectionRunning')}>
+          {answered('runningHistory') && <Prose label={t('runningLastYear')} text={say(a.runningHistory)} />}
+          {answered('achievements') && <Prose label={t('labels.achievements')} text={say(a.achievements)} />}
         </Section>
       )}
       {answered('medicalHistory') && (
-        <Section title="בריאות">
+        <Section title={t('sectionHealth')}>
           <p className="px-3.5 pb-3 text-[14.5px] leading-normal text-ink-900" dir="auto">
             <b className="font-extrabold">{say(a.medicalHistory)}</b>
             {answered('medicalDetails') && <> · {say(a.medicalDetails)}</>}
           </p>
         </Section>
       )}
-      {about.length > 0 && <Section title="רקע"><Rows rows={about} /></Section>}
-      {sizes.some(([k]) => answered(k)) && (
-        <Section title="מידות לערכה">
+      {about.length > 0 && <Section title={t('sectionAbout')}><Rows rows={about} /></Section>}
+      {sizes.some(answered) && (
+        <Section title={t('sectionSizes')}>
           <div className="grid grid-cols-4 gap-1.5 px-3.5 pb-3">
-            {sizes.map(([k, label]) => (
+            {sizes.map(k => (
               <div key={k} className="rounded-[10px] bg-[#F6F6F9] py-1.5 text-center">
-                <span className="block text-[11px] font-bold text-ink-400">{label}</span>
+                <span className="block text-[11px] font-bold text-ink-400">{t(`sizes.${k}`)}</span>
                 <bdi dir="ltr" className={cn('text-[15.5px] font-black', answered(k) ? 'text-ink-900' : 'text-ink-300')}>{answered(k) ? say(a[k]) : '—'}</bdi>
               </div>
             ))}
           </div>
         </Section>
       )}
-      {contact.length > 0 && <Section title="פרטי קשר"><Rows rows={contact} /></Section>}
+      {contact.length > 0 && <Section title={t('sectionContact')}><Rows rows={contact} /></Section>}
       {more.length > 0 && (
-        <Section title="עוד">
-          <Rows rows={more.map(([k, v]) => [LABELS[k], say(v)] as [string, React.ReactNode])} />
+        <Section title={t('sectionMore')}>
+          <Rows rows={more.map(([k, v]) => [t(LABELS[k]),say(v)] as [string, React.ReactNode])} />
         </Section>
       )}
       {intake && unanswered.length > 0 && (
-        <Section title="ללא תשובה">
+        <Section title={t('sectionUnanswered')}>
           <ul className="px-3.5 pb-3 text-[13.5px] leading-relaxed text-ink-400">
-            {unanswered.map(k => <li key={k}>{LABELS[k]}</li>)}
+            {unanswered.map(k => <li key={k}>{t(LABELS[k])}</li>)}
           </ul>
         </Section>
       )}
@@ -232,6 +235,7 @@ export function IntakeAnswers({
 const FORM_PATH = '/academy-register';
 
 export function AcademyRegistrations() {
+  const t = useTranslations('academyRegistrations');
   const [regs, setRegs] = useState<Registration[]>([]);
   const [showAll, setShowAll] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -301,35 +305,35 @@ export function AcademyRegistrations() {
       {/* Share the form */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 bg-card/50 border border-page/50 rounded-card p-4">
         <div>
-          <div className="text-sm font-semibold text-ink-700">טופס הרשמה</div>
-          <div className="text-xs text-ink-400">אפשר לשלוח קישור זה במקום טופס גוגל.</div>
+          <div className="text-sm font-semibold text-ink-700">{t('formTitle')}</div>
+          <div className="text-xs text-ink-400">{t('formHint')}</div>
         </div>
         <div className="flex items-center gap-2">
           <a href={FORM_PATH} target="_blank" rel="noopener noreferrer"
             className="flex items-center gap-1.5 px-3 min-h-[44px] rounded-lg bg-page hover:bg-ink-300/40 text-sm text-ink-700">
-            <ExternalLink className="h-4 w-4" /> פתיחה
+            <ExternalLink className="h-4 w-4" /> {t('open')}
           </a>
           <button onClick={copyLink}
             className="flex items-center gap-1.5 px-3 min-h-[44px] rounded-lg bg-brand-600 hover:bg-brand-700 text-sm text-white font-semibold">
-            {copied ? <CheckCircle2 className="h-4 w-4" /> : <Copy className="h-4 w-4" />} {copied ? 'הועתק' : 'העתקת קישור'}
+            {copied ? <CheckCircle2 className="h-4 w-4" /> : <Copy className="h-4 w-4" />} {copied ? t('copied') : t('copyLink')}
           </button>
         </div>
       </div>
 
       <div className="flex items-center gap-1 bg-card/50 border border-page/50 rounded-xl p-1 w-fit">
-        {([['pending', 'מחכות לאישור'], ['all', 'הכול']] as const).map(([k, label]) => (
+        {(['pending', 'all'] as const).map(k => (
           <button key={k} onClick={() => setShowAll(k === 'all')}
             className={cn('px-4 min-h-[44px] rounded-lg text-sm font-semibold transition-colors',
               (showAll ? 'all' : 'pending') === k ? 'bg-brand-600 text-white' : 'text-ink-400 hover:text-ink-900')}>
-            {label}
+            {t(k)}
           </button>
         ))}
       </div>
 
       {regs.length === 0 ? (
         <EmptyState
-          title={showAll ? 'עדיין אין הרשמות לאקדמיה' : 'אין הרשמות שמחכות לאישור'}
-          description="הרשמות חדשות מהטופס יופיעו כאן."
+          title={showAll ? t('emptyAll') : t('emptyPending')}
+          description={t('emptyHint')}
         />
       ) : (
         <div className="space-y-2">
@@ -350,11 +354,11 @@ export function AcademyRegistrations() {
                   </div>
                   {r.approved ? (
                     <span className="flex items-center gap-1 text-xs font-semibold text-accent-900 shrink-0">
-                      <CheckCircle2 className="h-4 w-4" /> {r.hasGarmin ? 'גרמין מחובר' : 'אושר'}
+                      <CheckCircle2 className="h-4 w-4" /> {r.hasGarmin ? t('garminConnected') : t('approved')}
                     </span>
                   ) : (
                     <span className="flex items-center gap-1 text-xs font-semibold text-band-3-ink shrink-0">
-                      <Clock className="h-4 w-4" /> מחכה
+                      <Clock className="h-4 w-4" /> {t('waiting')}
                     </span>
                   )}
                   {r.intake && (
@@ -377,15 +381,15 @@ export function AcademyRegistrations() {
                   <div className="border-t border-page/50 p-3 flex items-center justify-end gap-2">
                     <button onClick={() => setRejectTarget(r.id)} disabled={busy === r.id}
                       className="flex items-center gap-1.5 px-3 min-h-[44px] rounded-lg text-accent-red hover:bg-accent-red/10 active:bg-accent-red/10 text-sm font-semibold disabled:opacity-50">
-                      <Trash2 className="h-4 w-4" /> דחייה
+                      <Trash2 className="h-4 w-4" /> {t('reject')}
                     </button>
                     {canApproveHere ? (
                       <button onClick={() => approve(r.id)} disabled={busy === r.id}
                         className="flex items-center gap-1.5 px-4 min-h-[44px] rounded-lg bg-accent-700 hover:opacity-90 text-white text-sm font-semibold disabled:opacity-50">
-                        {busy === r.id ? <Spinner size={16} /> : <Check className="h-4 w-4" />} אישור
+                        {busy === r.id ? <Spinner size={16} /> : <Check className="h-4 w-4" />} {t('approve')}
                       </button>
                     ) : (
-                      <span className="text-xs font-medium text-ink-400 px-2">האישור מוגבל למאמני המועדון</span>
+                      <span className="text-xs font-medium text-ink-400 px-2">{t('approveRestricted')}</span>
                     )}
                   </div>
                 )}
@@ -398,10 +402,10 @@ export function AcademyRegistrations() {
       <ConfirmSheet
         open={!!rejectTarget}
         onOpenChange={(o) => !o && setRejectTarget(null)}
-        title="דחיית הרשמה"
-        description="הרישום יוסר לצמיתות. לא ניתן לשחזר."
-        confirmLabel="דחייה והסרה"
-        cancelLabel="ביטול"
+        title={t('rejectTitle')}
+        description={t('rejectHint')}
+        confirmLabel={t('rejectConfirm')}
+        cancelLabel={t('cancel')}
         onConfirm={() => { if (rejectTarget) reject(rejectTarget); }}
       />
     </div>
