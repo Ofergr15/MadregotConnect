@@ -7973,6 +7973,15 @@
     "today": "Today",
     "yesterday": "Yesterday"
   },
+  "statisticsScreen": {
+    "totalKm": "Total km",
+    "totalHours": "Running hours",
+    "totalRuns": "Runs",
+    "consistency": "Consistency",
+    "currentStreak": "Current streak (weeks)",
+    "longestStreak": "Longest streak",
+    "activeWeeks": "Active weeks (last year)"
+  },
   "roleSwitcher": {
     "switchedTo": "Switched to the {view} view",
     "myView": "My view",

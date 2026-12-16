@@ -7973,6 +7973,15 @@
     "today": "היום",
     "yesterday": "אתמול"
   },
+  "statisticsScreen": {
+    "totalKm": "ק״מ סה״כ",
+    "totalHours": "שעות ריצה",
+    "totalRuns": "ריצות",
+    "consistency": "עקביות",
+    "currentStreak": "רצף נוכחי (שבועות)",
+    "longestStreak": "הרצף הארוך ביותר",
+    "activeWeeks": "שבועות פעילים (שנה אחרונה)"
+  },
   "roleSwitcher": {
     "switchedTo": "עברת לתצוגת {view}",
     "myView": "התצוגה שלי",
