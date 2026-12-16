@@ -20,7 +20,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import * as bus from './patrick-bus.mjs';
 const ilDay = (ms = Date.now()) => new Date(ms).toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' });
 const dayOf = (v) => (v ? ilDay(Date.parse(v)) : '');
 
@@ -195,6 +196,7 @@ function team() {
   const lock = spawnSync('bash', [path.join(ROOT, 'qa-gate/buildlock.sh'), 'status'], { encoding: 'utf8', timeout: 20e3 });
   const ls = (lock.stdout || '').trim();
   roster.push({ agent: 'משבצת Xcode', role: 'מנעול בנייה', state: ls === 'free' ? 'ok' : 'running', what: ls === 'free' ? 'פנויה' : `תפוסה: ${ls.slice(0, 120)}`, ts: now });
+  roster.push(bus.teamRow()); // the second computer, from its heartbeat issue in the private repo
   let live = [];
   try { live = fs.readFileSync(path.join(ROOT, 'patrick/agents.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch {}
   for (const l of live) { const r = roster.find((x) => x.agent === l.agent); if (r) Object.assign(r, l); else roster.push(l); }
@@ -230,17 +232,41 @@ async function checkAuth(force = false) {
   fs.writeFileSync(AUTH_MARK, String(Date.now()));
 }
 
+function runAsync(cmd, args, { cwd, timeout }) {
+  return new Promise((resolve) => {
+    const c = spawn(cmd, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '', stderr = '';
+    c.stdout.on('data', (d) => { stdout += d; }); c.stderr.on('data', (d) => { stderr += d; });
+    const k = setTimeout(() => c.kill('SIGTERM'), timeout);
+    c.on('close', (status) => { clearTimeout(k); resolve({ status, stdout, stderr }); });
+    c.on('error', (e) => { clearTimeout(k); resolve({ status: -1, stdout, stderr: String(e) }); });
+  });
+}
+
+// Heartbeat: snapshots only, each independent, so one failed post can't skip the others.
+async function beat() {
+  for (const [kind, f] of [['queue', queue], ['team', team], ['report', reports]]) {
+    try { await api('/api/patrick/worker/snapshot', { kind, payload: f() }); }
+    catch (e) { console.error(new Date().toISOString(), 'beat', kind, String(e.message || e)); }
+  }
+}
+
+let answering = false;
 async function once() {
   await checkAuth().catch((e) => console.error('auth check', e.message));
-  await api('/api/patrick/worker/snapshot', { kind: 'queue', payload: queue() });
-  await api('/api/patrick/worker/snapshot', { kind: 'team', payload: team() });
-  await api('/api/patrick/worker/snapshot', { kind: 'report', payload: reports() });
+  try { for (const r of bus.collect({ root: ROOT })) console.log('mc2 collected', r.issue, r.ok ? 'done' : 'failed', r.branch, r.sha || ''); }
+  catch (e) { console.error('mc2 collect', e.message); }
+  await beat();
+  if (answering) return;
   const { messages } = await api('/api/patrick/worker/claim', {});
   if (!messages.length) return;
-  for (const m of messages) {
-    try { await answerOne(m); }
-    catch (e) { console.error('answer failed', m.id, e.message); await api('/api/patrick/worker/say', { kind: 'text', body: 'ההודעה שלך התקבלה אבל לא הצלחתי לענות. רשמתי אותה ופטריק יחזור אליך.' }).catch(() => {}); }
-  }
+  answering = true;
+  (async () => {
+    for (const m of messages) {
+      try { await answerOne(m); }
+      catch (e) { console.error('answer failed', m.id, e.message); await api('/api/patrick/worker/say', { kind: 'text', body: 'ההודעה שלך התקבלה אבל לא הצלחתי לענות. רשמתי אותה ופטריק יחזור אליך.' }).catch(() => {}); }
+    }
+  })().finally(() => { answering = false; });
 }
 
 // Answers in the app itself: a read-only Claude run over the design folder (queue, decisions,
@@ -261,7 +287,8 @@ async function answerOne(m) {
     String(m.body),
   ].join('\n');
   // argv, not a shell: the text is never interpreted.
-  const r = spawnSync('claude', ['-p', prompt, '--allowedTools', 'Read', 'Grep', 'Glob', '--permission-mode', 'dontAsk'], { cwd: ROOT, encoding: 'utf8', timeout: 5 * 60e3, maxBuffer: 8e6 });
+  // Async, so the heartbeat keeps posting while Claude thinks (a blocking run turned the app red).
+  const r = await runAsync('claude', ['-p', prompt, '--allowedTools', 'Read', 'Grep', 'Glob', '--permission-mode', 'dontAsk'], { cwd: ROOT, timeout: 5 * 60e3 });
   const text = (r.stdout || '').replace(/\*\*/g, '').trim();
   const body = r.status === 0 && text ? text.slice(0, 3900) : 'לא הצלחתי לענות עכשיו. רשמתי את ההודעה ופטריק יחזור אליך.';
   if (r.status !== 0) { console.error('answer exited', r.status, (r.stderr || '').slice(0, 300)); if (/auth|log ?in|token|401/i.test(r.stderr || '')) await checkAuth(true).catch(() => {}); }
@@ -288,6 +315,6 @@ else if (cmd === 'once') await once();
 else if (cmd === 'run') {
   for (;;) {
     try { await once(); } catch (e) { console.error(new Date().toISOString(), String(e.message || e)); }
-    await new Promise((r) => setTimeout(r, 60_000));
+    await new Promise((r) => setTimeout(r, 45_000));
   }
 } else { console.error('usage: run|once|print|say|ask|report'); process.exit(2); }
