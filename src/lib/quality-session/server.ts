@@ -2,6 +2,9 @@
 // uploaded plan), and the morning's runs with their reps. Shared by
 // GET /api/quality-session and the 7:30 stage of /api/cron/tick.
 
+import { qualitySessionCopy } from '@/lib/notifications/catalog';
+import type { PushCopy } from '@/lib/notifications/copy';
+import type { NotificationLocale } from '@/lib/notifications/locale';
 import { youthAthleteIds } from '@/lib/youth/world';
 import type { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 import { createServerClient } from '@/lib/supabase/server';
@@ -187,16 +190,14 @@ export function planWorkoutLists(value: unknown): ParsedWorkout[][] {
  * The 7:30 push for the date, or null when the plan does not call it a quality
  * day. One wording for the tick and for the screen's "send it to me".
  */
-export async function qualityPush(supabase: Db, date: string): Promise<{ title: string; body: string } | null> {
+export async function qualityPush(supabase: Db, date: string): Promise<{ copy: (locale: NotificationLocale) => PushCopy } | null> {
   const workout = await loadQualityWorkout(supabase, date);
   if (!workout) return null;
   const { count } = await supabase.from('athlete_activities').select('id', { count: 'exact', head: true })
     .gte('start_time', `${date}T00:00:00`).lt('start_time', `${date}T12:00:00`).gte('distance', 1000);
   const n = count || 0;
-  return {
-    title: `📸 ${workout.name || 'אימון האיכות'} של הבוקר`,
-    body: n ? `${n} כבר סיימו. לבחור רץ מכל דבוקה ולשתף.` : 'לבחור רץ מכל דבוקה ולשתף.',
-  };
+  // A builder, not strings: the tick sends one push to several staff, each in their own language.
+  return { copy: (locale) => qualitySessionCopy(locale, { workout: workout.name, finished: n }) };
 }
 
 /**

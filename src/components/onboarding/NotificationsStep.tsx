@@ -171,12 +171,12 @@ export function NotificationsStep() {
 
         {busy && slow && !error && (
           <p className="mt-4 text-center text-2xs font-light leading-relaxed text-ink-400">
-            מסיימים להכין את האפליקציה בפעם הראשונה, עוד רגע…
+            {t('slow')}
           </p>
         )}
         {error && (
           <p role="alert" className="mt-4 text-center text-2xs font-light leading-relaxed text-red-400">
-            {error === 'sw_not_ready' ? 'האפליקציה עוד מסיימת להתקין ברקע. נסו שוב בעוד דקה.' : t('failed')}
+            {error === 'sw_not_ready' ? t('swNotReady') : t('failed')}
           </p>
         )}
 
