@@ -7982,5 +7982,17 @@
     "breakingHint": "No notification",
     "copyLink": "Copy link",
     "delete": "Delete"
+  },
+  "storyPrefs": {
+    "header": "Stories",
+    "saveFailed": "Couldn't save, try again",
+    "weekly": "Weekly summary",
+    "weeklySub": "Saturday evening, your week of running",
+    "birthday": "Birthday story",
+    "birthdaySub": "Your year of running, on your birthday",
+    "birthday_feed_post": "Birthday post in the club feed",
+    "birthday_feed_postSub": "Everyone will see it's your birthday today (no age, no stats)",
+    "annual": "Year in review",
+    "annualSub": "31.12 in the evening, your year of running"
   }
 }
