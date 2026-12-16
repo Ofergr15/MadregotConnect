@@ -184,7 +184,6 @@
   "components/admin/NotificationRouting.tsx",
   "components/auth/EmailCodeSheet.tsx",
   "components/birthday/BirthdayPrep.tsx",
-  "components/birthday/BirthdayYearCard.tsx",
   "components/birthday/YearStory.tsx",
   "components/club-numbers/ClubNumbers.tsx",
   "components/club-numbers/Partners.tsx",
