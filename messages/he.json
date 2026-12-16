@@ -3266,6 +3266,7 @@
     "addComment": "הוספת תגובה...",
     "commentError": "שגיאה בשליחת תגובה",
     "commentDeleteError": "שגיאה במחיקת תגובה",
+    "commentsLoadError": "לא הצלחנו לטעון את התגובות",
     "viewAllComments": "כל {count} התגובות",
     "dayToday": "היום",
     "dayYesterday": "אתמול",
