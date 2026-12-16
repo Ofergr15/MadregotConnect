@@ -115,6 +115,8 @@ export async function runStravaSyncRequest(request: Request) {
       athleteId: string;
       name: string;
       synced: number;
+      /** The stored credential is dead: the member has to reconnect, a retry won't help. */
+      authFailed?: boolean;
       fetched?: number;
       runs?: number;
       /** Strength sessions stored (flag strength_training). */
@@ -190,6 +192,7 @@ export async function runStravaSyncRequest(request: Request) {
             athleteId: athlete.id,
             name: athlete.name,
             synced: 0,
+            authFailed: true,
             error: 'Token refresh failed',
           });
           continue;
