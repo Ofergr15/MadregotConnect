@@ -7900,5 +7900,15 @@
     "close": "Close",
     "details": "Details ({count})",
     "noHistory": "No history — run <code>supabase/migrations/096_email_log.sql</code> in the Supabase SQL editor. Until then sends are not logged."
+  },
+  "inviteToTestSheet": {
+    "titleReOffer": "Offer new times",
+    "titleNew": "Invite to a test",
+    "reOfferIntro": "The times offered didn't work.",
+    "testKindLabel": "Which test",
+    "pickDayHint": "Pick at least one day.",
+    "sending": "Sending…",
+    "sendReOffer": "Send new times",
+    "sendNew": "Send invitation"
   }
 }
