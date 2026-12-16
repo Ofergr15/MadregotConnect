@@ -1713,6 +1713,30 @@
       "placeholder": "למשל: עובד במשמרות עד ה-20, אפשר רק בבוקר",
       "sending": "שולח…",
       "send": "שליחת בקשה"
+    },
+    "chatList": {
+      "coachLine": "מאמן: {names}",
+      "degraded": "הצ׳אט לא זמין כרגע — הרשימה בלי ההודעות האחרונות.",
+      "emptyAcademy": "אין מתאמנים באקדמיה.",
+      "filterAll": "הכל",
+      "filterMine": "שלי",
+      "filterUnread": "לא נקראו",
+      "filterWaiting": "ממתינים לי",
+      "lastMessageAt": "הודעה אחרונה {time}",
+      "myTrainees": "כל המתאמנים שלי",
+      "neverWritten": "עוד לא נכתבה הודעה",
+      "newChat": "שיחה חדשה",
+      "noMatches": "אין שיחות שמתאימות.",
+      "open": "לפתוח",
+      "quietDays": "שקט <n>{days}</n> ימים",
+      "search": "חיפוש",
+      "searchPlaceholder": "חיפוש מתאמן או הודעה",
+      "sectionRecent": "אחרונות",
+      "sectionWaiting": "ממתינים לתשובה",
+      "traineeName": "שם מתאמן",
+      "waiting": "ממתין",
+      "withoutChat": "בלי שיחה עדיין",
+      "write": "לכתוב"
     }
   },
   "records": {

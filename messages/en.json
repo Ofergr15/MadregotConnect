@@ -1713,6 +1713,30 @@
       "placeholder": "For example: I work shifts until the 20th, mornings only",
       "sending": "Sending…",
       "send": "Send request"
+    },
+    "chatList": {
+      "coachLine": "Coach: {names}",
+      "degraded": "Chat isn't available right now — the list is missing the latest messages.",
+      "emptyAcademy": "No trainees in the academy.",
+      "filterAll": "All",
+      "filterMine": "Mine",
+      "filterUnread": "Unread",
+      "filterWaiting": "Waiting for me",
+      "lastMessageAt": "Last message: {time}",
+      "myTrainees": "All my trainees",
+      "neverWritten": "No messages yet",
+      "newChat": "New chat",
+      "noMatches": "No matching chats.",
+      "open": "Open",
+      "quietDays": "Quiet <n>{days}d</n>",
+      "search": "Search",
+      "searchPlaceholder": "Search trainees or messages",
+      "sectionRecent": "Recent",
+      "sectionWaiting": "Waiting for a reply",
+      "traineeName": "Trainee name",
+      "waiting": "Waiting",
+      "withoutChat": "No chat yet",
+      "write": "Write"
     }
   },
   "records": {
