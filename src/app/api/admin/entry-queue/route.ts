@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { reportRouteError } from '@/lib/sentry/report-route-error';
 import { intakeLines } from '@/lib/join/intake';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
@@ -323,6 +324,7 @@ export async function GET(request: Request) {
     });
   } catch (err) {
     console.error('Failed to build the entry queue:', err);
+    reportRouteError('admin/entry-queue', err);
     return NextResponse.json({ error: 'Failed to build the entry queue' }, { status: 500 });
   }
 }
