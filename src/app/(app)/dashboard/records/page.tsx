@@ -88,7 +88,7 @@ export default function ClubRecordsPage() {
       <SegmentedControl
         value={view}
         onChange={(v) => setView(v as 'champions' | 'records')}
-        options={[{ value: 'champions', label: '🏆 אלופי המדרגות' }, { value: 'records', label: 'השיאים של כולם' }]}
+        options={[{ value: 'champions', label: t('tabChampions') }, { value: 'records', label: t('tabRecords') }]}
         className="mb-4"
       />
 
