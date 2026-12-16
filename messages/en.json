@@ -47,7 +47,11 @@
     ],
     "viewProfile": "View profile",
     "viewProfileOf": "View {name}'s profile",
-    "confirmContinue": "Yes, continue"
+    "confirmContinue": "Yes, continue",
+    "slowNoticeTitle": "Something is taking longer than usual",
+    "slowNoticeBody": "The screen is still loading. You can wait a moment or try again.",
+    "slowNoticeAgain": "Try again",
+    "slowNoticeReported": "✓ We reported this automatically to the app admin"
   },
   "staffHub": {
     "back": "Staff tools",
