@@ -13,7 +13,7 @@ import { PATRICK_APP_KEY, PATRICK_RETURN_KEY, isStandalone } from '@/lib/patrick
 
 type Today = { itemsTarget?: number; itemsActual?: number; checksTarget?: number; checksActual?: number; status?: string };
 type QueueSnap = { layout?: unknown; progress?: { lanes?: Bar[]; milestones?: Bar[]; trend?: TrendPoint[]; today?: Today }; updated?: string; doneToday?: number; doneWithoutEvidence?: string[]; now?: Item[]; next?: Item[]; waiting?: Item[]; all?: Item[] };
-type Agent = { agent: string; state?: string; what?: string; ts?: string; stale?: boolean };
+type Agent = { agent: string; role?: string | null; state?: string; what?: string; ts?: string | null; stale?: boolean };
 type Report = { name: string; text: string };
 type Snap<T> = { ts: string; payload: T } | null;
 type State = { queue: Snap<QueueSnap>; team: Snap<Agent[]>; report: Snap<Report[]> };
@@ -33,6 +33,8 @@ async function call<T>(url: string, init?: RequestInit): Promise<{ status: numbe
 export default function PatrickPage() {
   const t = useTranslations('patrick');
   const [tab, setTab] = useState<Tab>('home');
+  const [open, setOpen] = useState<Item | null>(null);
+  const [qf, setQf] = useState<'all' | 'waiting' | 'now' | 'next'>('all');
   const [denied, setDenied] = useState<number | null>(null);
   const [state, setState] = useState<State | null>(null);
   const [msgs, setMsgs] = useState<Msg[]>([]);
@@ -110,7 +112,7 @@ export default function PatrickPage() {
   const reports = state?.report?.payload ?? [];
   const l: Labels = { evidenceOk: t('evidenceOk'), evidenceBad: t('evidenceBad'), empty: t('emptyCard'), done: t('done'), inProgress: t('inProgress'), left: t('left') };
   const list = (xs: Item[] | undefined, empty: string, max = 99) =>
-    xs && xs.length ? xs.slice(0, max).map((i) => <ItemRow key={i.id} i={i} l={l} />) : <Empty text={empty} />;
+    xs && xs.length ? xs.slice(0, max).map((i) => <ItemRow key={i.id} i={i} l={l} onOpen={setOpen} />) : <Empty text={empty} />;
   const pr = q.progress ?? {};
   const today = pr.today ?? {};
   const tone = today.status === 'green' ? 'ok' : today.status === 'amber' ? 'warn' : today.status === 'red' ? 'bad' : undefined;
@@ -139,9 +141,9 @@ export default function PatrickPage() {
             </div>
 
             <div className="mb-3 grid grid-cols-3 gap-2.5">
-              <StatTile value={q.waiting?.length ?? '–'} label={t('statWaiting')} tone="warn" />
-              <StatTile value={q.now?.length ?? '–'} label={t('statNow')} tone="accent" />
-              <StatTile value={q.doneToday ?? '–'} label={t('statDone')} tone="ok" />
+              <StatTile value={q.waiting?.length ?? '–'} label={t('statWaiting')} tone="warn" onClick={() => { setQf('waiting'); setTab('queue'); }} />
+              <StatTile value={q.now?.length ?? '–'} label={t('statNow')} tone="accent" onClick={() => { setQf('now'); setTab('queue'); }} />
+              <StatTile value={q.doneToday ?? '–'} label={t('statDone')} tone="ok" onClick={() => setTab('map')} />
             </div>
 
             <Card title={t('todayVsTarget')} icon={Icons.clock} glow
@@ -157,7 +159,7 @@ export default function PatrickPage() {
             </Card>
 
             <Card title={t('waiting')} icon={Icons.flag}
-              action={q.waiting?.length ? <button onClick={() => setTab('queue')} className="text-[13px]" style={muted}>{t('all')} ‹</button> : undefined}>
+              action={q.waiting?.length ? <button onClick={() => { setQf('waiting'); setTab('queue'); }} className="text-[13px]" style={muted}>{t('all')} ‹</button> : undefined}>
               {list(q.waiting?.map((i) => ({ ...i, note: i.needs_owner })), t('emptyWaiting'), 4)}
             </Card>
             <Card title={t('now')} icon={Icons.pulse}>{list(q.now, t('emptyNow'), 5)}</Card>
@@ -229,12 +231,23 @@ export default function PatrickPage() {
           </>
         )}
 
-        {tab === 'queue' && (
-          <>
-            <h1 className="mb-4 text-[28px] font-bold">{t('queueTitle', { count: q.all?.length ?? 0 })}</h1>
-            <Card>{list(q.all, t('emptyQueue'))}</Card>
-          </>
-        )}
+        {tab === 'queue' && (() => {
+          const src = qf === 'waiting' ? q.waiting?.map((i) => ({ ...i, note: i.needs_owner })) : qf === 'now' ? q.now : qf === 'next' ? q.next : q.all;
+          return (
+            <>
+              <h1 className="mb-3 text-[28px] font-bold">{t('queueTitle', { count: src?.length ?? 0 })}</h1>
+              <div className="mb-3 flex gap-2 overflow-x-auto">
+                {(['all', 'waiting', 'now', 'next'] as const).map((f) => (
+                  <button key={f} onClick={() => setQf(f)} className="min-h-10 shrink-0 rounded-full border px-4 text-[14px]"
+                    style={qf === f ? { background: 'var(--p-accent)', color: '#0b0d12', borderColor: 'var(--p-accent)' } : { borderColor: 'var(--p-border)', background: 'var(--p-surface)', color: 'var(--p-text)' }}>
+                    {t(`filter_${f}`)}
+                  </button>
+                ))}
+              </div>
+              <Card>{list(src, t('emptyQueue'))}</Card>
+            </>
+          );
+        })()}
 
         {tab === 'team' && (
           <>
@@ -246,8 +259,9 @@ export default function PatrickPage() {
                   <div>
                     <div className="text-[16px] font-semibold">{a.agent}</div>
                     {a.what ? <div className="mt-1 text-[14px] leading-relaxed" style={muted}>{a.what}</div> : null}
+                    {a.ts ? <div className="mt-1 text-[12px]" style={muted}>{t('lastRun', { when: new Date(a.ts).toLocaleString('he-IL', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' }) })}</div> : null}
                   </div>
-                  <Pill tone={a.stale ? 'bad' : a.state === 'stopped' ? undefined : 'ok'}>{a.stale ? t('stale') : a.state}</Pill>
+                  <span className="flex shrink-0 flex-col items-end gap-1">{a.role ? <Pill>{a.role}</Pill> : null}<Pill tone={a.stale ? 'bad' : a.state === 'running' ? 'ok' : undefined}>{a.stale ? t('stale') : t.has(`agentState_${a.state}`) ? t(`agentState_${a.state}`) : a.state}</Pill></span>
                 </div>
               </Card>
             )) : <Card><Empty text={t('emptyTeam')} /></Card>}
@@ -276,6 +290,34 @@ export default function PatrickPage() {
           <button disabled={busy || !text.trim()} className="min-h-12 rounded-2xl px-5 font-semibold disabled:opacity-40"
             style={{ background: 'var(--p-accent)', color: '#0b0d12' }}>{t('send')}</button>
         </form>
+      )}
+
+      {open && (
+        <div className="fixed inset-0 z-50 flex items-end bg-black/60" onClick={() => setOpen(null)}>
+          <div role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}
+            className="mx-auto max-h-[80dvh] w-full max-w-xl overflow-auto rounded-t-3xl border-t p-5 pb-[calc(20px+env(safe-area-inset-bottom))]"
+            style={{ background: 'var(--p-surface)', borderColor: 'var(--p-border)' }}>
+            <div className="mx-auto mb-4 h-1 w-10 rounded-full" style={{ background: 'var(--p-border)' }} />
+            <div className="mb-1 flex items-center gap-2 font-mono text-[13px]" style={muted}>
+              {open.id}{open.priority ? <Pill tone={open.priority === 'P0' ? 'bad' : open.priority === 'P1' ? 'warn' : undefined}>{open.priority}</Pill> : null}
+            </div>
+            <h2 className="mb-4 text-[20px] font-bold leading-snug">{open.title}</h2>
+            <dl className="mb-5 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2.5 text-[15px]">
+              {([['detailStage', open.stage ? (t.has(`stage_${open.stage}`) ? t(`stage_${open.stage}`) : open.stage) : null],
+                ['detailOwner', open.needs_owner && open.needs_owner !== 'none' ? open.needs_owner : null],
+                ['detailLane', open.lane], ['detailEta', open.eta], ['detailCreated', open.created ? String(open.created).slice(0, 10) : null],
+                ['detailEvidence', open.evidence ? (open.evidence.green ? t('evidenceOk') : t('evidenceBad')) : t('detailNoEvidence')],
+                ['detailNote', open.note]] as const).filter(([, v]) => v).map(([k, v]) => (
+                <div key={k} className="contents"><dt style={muted}>{t(k)}</dt><dd className="whitespace-pre-wrap break-words">{v}</dd></div>
+              ))}
+            </dl>
+            <div className="flex gap-2">
+              <button onClick={() => { setText(t('askAbout', { id: open.id })); setOpen(null); setTab('chat'); }}
+                className="min-h-12 flex-1 rounded-2xl font-semibold" style={{ background: 'var(--p-accent)', color: '#0b0d12' }}>{t('askPatrick')}</button>
+              <button onClick={() => setOpen(null)} className="min-h-12 rounded-2xl border px-5" style={{ borderColor: 'var(--p-border)' }}>{t('close')}</button>
+            </div>
+          </div>
+        </div>
       )}
 
       <nav className="fixed inset-x-0 bottom-0 mx-auto flex max-w-xl border-t pb-[env(safe-area-inset-bottom)] backdrop-blur"

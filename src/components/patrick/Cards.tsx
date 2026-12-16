@@ -24,7 +24,7 @@ export type Tone = 'ok' | 'bad' | 'warn' | 'accent' | 'violet';
 const toneVar = (t?: Tone) =>
   t === 'ok' ? 'var(--p-green)' : t === 'bad' ? 'var(--p-red)' : t === 'warn' ? 'var(--p-amber)' : t === 'violet' ? 'var(--p-violet)' : t === 'accent' ? 'var(--p-accent)' : 'var(--p-text)';
 
-export type Item = { id: string; title?: string; priority?: string; stage?: string; needs_owner?: string; note?: string; evidence?: { green?: boolean } | null };
+export type Item = { id: string; title?: string; priority?: string; stage?: string; needs_owner?: string; note?: string; lane?: string | null; eta?: string | null; created?: string | null; link?: string | null; evidence?: { green?: boolean } | null };
 export type Labels = { evidenceOk: string; evidenceBad: string; empty: string; done: string; inProgress: string; left: string };
 
 export function Pill({ children, tone }: { children: ReactNode; tone?: Tone }) {
@@ -53,12 +53,12 @@ export function Card({ title, icon, action, children, glow }: { title?: string; 
   );
 }
 
-export function StatTile({ value, label, tone }: { value: ReactNode; label: string; tone?: Tone }) {
+export function StatTile({ value, label, tone, onClick }: { value: ReactNode; label: string; tone?: Tone; onClick?: () => void }) {
   return (
-    <div className="rounded-2xl border px-2 py-3.5 text-center" style={{ borderColor: 'var(--p-border)', background: 'var(--p-surface)' }}>
+    <button type="button" onClick={onClick} className="rounded-2xl border px-2 py-3.5 text-center active:opacity-60" style={{ borderColor: 'var(--p-border)', background: 'var(--p-surface)' }}>
       <div className="text-[30px] font-bold leading-none tabular-nums" style={{ color: toneVar(tone) }}>{value}</div>
       <div className="mt-2 text-[13px]" style={{ color: 'var(--p-muted)' }}>{label}</div>
-    </div>
+    </button>
   );
 }
 
@@ -79,9 +79,10 @@ export function Ring({ value, target, size = 96, tone = 'accent' }: { value: num
   );
 }
 
-export function ItemRow({ i, l }: { i: Item; l: Labels }) {
+export function ItemRow({ i, l, onOpen }: { i: Item; l: Labels; onOpen?: (i: Item) => void }) {
   return (
-    <div className="flex min-h-[48px] items-start gap-3 border-t py-2.5 first:border-t-0" style={{ borderColor: 'var(--p-border)' }}>
+    <button type="button" onClick={() => onOpen?.(i)}
+      className="flex min-h-[48px] w-full items-start gap-3 border-t py-2.5 text-start first:border-t-0 active:opacity-60" style={{ borderColor: 'var(--p-border)' }}>
       <span className="mt-0.5 min-w-[50px] font-mono text-[12px]" style={{ color: 'var(--p-muted)' }}>{i.id}</span>
       <span className="flex-1 text-[15px] leading-snug" style={{ color: 'var(--p-text)' }}>
         {i.title}
@@ -91,7 +92,8 @@ export function ItemRow({ i, l }: { i: Item; l: Labels }) {
         {i.priority ? <Pill tone={i.priority === 'P0' ? 'bad' : i.priority === 'P1' ? 'warn' : undefined}>{i.priority}</Pill> : null}
         {i.evidence ? <Pill tone={i.evidence.green ? 'ok' : 'bad'}>{i.evidence.green ? l.evidenceOk : l.evidenceBad}</Pill> : null}
       </span>
-    </div>
+      {onOpen ? <span aria-hidden className="mt-0.5 text-[18px] leading-none" style={{ color: 'var(--p-muted)' }}>‹</span> : null}
+    </button>
   );
 }
 
