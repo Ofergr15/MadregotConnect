@@ -1502,7 +1502,15 @@
     "sectionGroup_training": "Training",
     "sectionGroup_progress": "Progress",
     "sectionGroup_manage": "Management",
-    "openWeek": "The whole week"
+    "openWeek": "The whole week",
+    "askOtherTime": {
+      "title": "Request another time",
+      "intro": "Your coach will see the request and suggest new times. You can also send it without writing anything.",
+      "label": "When does work for you?",
+      "placeholder": "For example: I work shifts until the 20th, mornings only",
+      "sending": "Sending…",
+      "send": "Send request"
+    }
   },
   "records": {
     "title": "Club Records",

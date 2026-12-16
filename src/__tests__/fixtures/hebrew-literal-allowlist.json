@@ -149,7 +149,6 @@
   "components/academy/AcademyThreadPanel.tsx",
   "components/academy/AcademyTrendChart.tsx",
   "components/academy/AdmitSheets.tsx",
-  "components/academy/AskOtherTimeSheet.tsx",
   "components/academy/BandPaces.tsx",
   "components/academy/CandidateFunnel.tsx",
   "components/academy/CharacterizationForm.tsx",
