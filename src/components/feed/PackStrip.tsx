@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl';
 import { ChevronLeft } from 'lucide-react';
 import { useApi } from '@/lib/api';
 import { resolveGroup } from '@/lib/utils';
+import { SizedImg } from '@/components/SizedImg';
 import { packWeek, type BoardEntry } from '@/lib/packs/pack-week';
 
 // The feed filtered to one pack opens with that pack's week in one line — faces,
@@ -36,8 +37,7 @@ export function PackStrip({ groupId }: { groupId: string }) {
     >
       <span className="flex">
         {faces.map((f, i) => (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img key={f.id} src={f.avatar_url!} alt="" className={`h-7 w-7 rounded-full border-2 border-white/90 object-cover ${i ? '-ms-2' : ''}`} />
+          <SizedImg key={f.id} src={f.avatar_url!} px={28} alt="" className={`h-7 w-7 rounded-full border-2 border-white/90 object-cover ${i ? '-ms-2' : ''}`} />
         ))}
         {members.length > faces.length && <span className="-ms-2 flex h-7 min-w-7 items-center justify-center rounded-full border-2 border-white/90 bg-white/25 px-1 text-3xs font-bold"><bdi dir="ltr">+{members.length - faces.length}</bdi></span>}
       </span>
