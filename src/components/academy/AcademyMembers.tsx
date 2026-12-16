@@ -1,7 +1,7 @@
 'use client';
 
-import { useMemo, useState } from 'react';
-import { useLocale } from 'next-intl';
+import { useMemo, useState, type ReactNode } from 'react';
+import { useLocale, useTranslations } from 'next-intl';
 import { Check, ChevronLeft, Search, SlidersHorizontal, UserPlus, Users, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
@@ -19,7 +19,7 @@ import {
 } from './ManageMembersSheets';
 import type { AcademyMember, AcademyMembersResponse } from './types';
 import { joinHebrewList, memberCoachIds, memberCoachNames } from '@/lib/academy/members';
-import { ASSIGN_COACHES_LABEL, bidiNames } from '@/lib/academy/coach-picker';
+import { bidiNames } from '@/lib/academy/coach-picker';
 import { CoachAvatarStack } from './CoachAvatarStack';
 import { personMatches } from '@/lib/search/match';
 
@@ -35,6 +35,14 @@ import { personMatches } from '@/lib/search/match';
 // roster — the routes refuse them anyway, this keeps it out of their way.
 
 type Filter = 'active' | 'nocoach' | 'pending' | 'left';
+
+/** `<m>` in the messages: a number kept left to right inside the Hebrew line. */
+const ltr = (c: ReactNode) => <bdi dir="ltr">{c}</bdi>;
+
+/** "Guy and Avi" in the reader's language; `bidiNames` joins with a Hebrew "and". */
+function namesInLine(names: string[], locale: string): string {
+  return locale === 'he' ? bidiNames(names) : new Intl.ListFormat(locale).format(names);
+}
 
 const MONTH_FMT = (locale: string) => new Intl.DateTimeFormat(locale, { month: 'long', timeZone: 'UTC' });
 
@@ -79,6 +87,7 @@ export function AcademyMembers({
   embedded?: boolean;
 }) {
   const locale = useLocale();
+  const t = useTranslations('academyMembers');
   const manager = isManager && data?.scope === 'academy';
   const { data: people, mutate: refreshPeople } = useApi<AcademyPeopleResponse>(manager ? '/api/academy/members/people' : null);
 
@@ -133,19 +142,19 @@ export function AcademyMembers({
   const bandChoices = useMemo(() => {
     const out = sortBands(bands).filter((b) => (b.trainees ?? 0) > 0).map((b) => ({ id: b.id, name: b.name, count: b.trainees ?? 0 }));
     const none = approved.filter((m) => !m.band).length;
-    if (none) out.push({ id: '__none__', name: 'בלי דבוקה', count: none });
+    if (none) out.push({ id: '__none__', name: t('noPack'), count: none });
     return out;
-  }, [bands, approved]);
+  }, [bands, approved, t]);
   const bandLabel = bandChoices.find((b) => b.id === bandId)?.name;
 
   if (isLoading && !data) return <SkeletonList count={8} />;
 
   const chips: Array<{ key: Filter; label: string; count: number; warn?: boolean }> = [
-    { key: 'active', label: 'פעילים', count: approved.length },
+    { key: 'active', label: t('filterActive'), count: approved.length },
     ...(manager ? [
-      { key: 'nocoach' as Filter, label: 'בלי מאמן', count: unpaired, warn: unpaired > 0 },
-      { key: 'pending' as Filter, label: 'ממתינים', count: pending.length },
-      { key: 'left' as Filter, label: 'עזבו', count: left.length },
+      { key: 'nocoach' as Filter, label: t('noCoach'), count: unpaired, warn: unpaired > 0 },
+      { key: 'pending' as Filter, label: t('filterPending'), count: pending.length },
+      { key: 'left' as Filter, label: t('filterLeft'), count: left.length },
     ] : []),
   ];
 
@@ -155,18 +164,18 @@ export function AcademyMembers({
       {(!embedded || selecting) && <div className="flex min-h-[44px] items-center justify-between gap-3">
         {selecting ? (
           <>
-            <h2 className="text-[22px] font-black text-ink-700">{selected.size ? <>בחרת <bdi dir="ltr">{selected.size}</bdi></> : 'בחירה'}</h2>
-            <button type="button" onClick={exitSelect} className="min-h-[44px] px-1 text-sm font-extrabold text-brand-600">ביטול</button>
+            <h2 className="text-[22px] font-black text-ink-700">{selected.size ? t.rich('selectedCount', { count: selected.size, m: ltr }) : t('select')}</h2>
+            <button type="button" onClick={exitSelect} className="min-h-[44px] px-1 text-sm font-extrabold text-brand-600">{t('cancel')}</button>
           </>
         ) : (
           <>
             <h2 className="text-[22px] font-black text-ink-700">
-              {manager ? 'מתאמנים' : 'המתאמנים שלי'} · <bdi dir="ltr">{approved.length}</bdi>
+              {manager ? t('trainees') : t('myTrainees')} · <bdi dir="ltr">{approved.length}</bdi>
             </h2>
             {manager && (
               <button type="button" onClick={() => setAddOpen(true)}
                 className="flex min-h-[40px] items-center gap-1 rounded-pill bg-brand-600 px-3.5 text-sm font-extrabold text-white active:scale-[0.98]">
-                <span aria-hidden>+</span> הוספה
+                <span aria-hidden>+</span> {t('add')}
               </button>
             )}
           </>
@@ -178,17 +187,17 @@ export function AcademyMembers({
           <div className="flex gap-2">
             <div className="relative flex-1">
               <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
-              <input aria-label="חיפוש לפי שם" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="חיפוש לפי שם"
+              <input aria-label={t('searchByName')} value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('searchByName')}
                 className="w-full min-h-[44px] rounded-xl bg-ink-300/25 ps-9 pe-9 text-[16px] text-ink-700 placeholder:text-ink-500 focus:outline-none" />
               {query && (
-                <button type="button" onClick={() => setQuery('')} aria-label="ניקוי"
+                <button type="button" onClick={() => setQuery('')} aria-label={t('clearSearch')}
                   className="absolute end-1 top-1/2 grid h-11 w-11 -translate-y-1/2 place-items-center text-ink-400">
                   <X className="h-4 w-4" />
                 </button>
               )}
             </div>
             {bandChoices.length > 1 && (filter === 'active' || filter === 'nocoach') && (
-              <button type="button" onClick={() => setBandFilterOpen(true)} aria-label="סינון לפי דבוקה"
+              <button type="button" onClick={() => setBandFilterOpen(true)} aria-label={t('filterByPack')}
                 className={cn('grid h-11 w-11 shrink-0 place-items-center rounded-xl',
                   bandId ? 'bg-brand-600 text-white' : 'bg-ink-300/25 text-ink-500')}>
                 <SlidersHorizontal className="h-4 w-4" />
@@ -238,16 +247,16 @@ export function AcademyMembers({
         <LeftList items={left} loading={!people} onChanged={refreshAll} flash={flash} />
       ) : approved.length === 0 ? (
         <div className="space-y-3">
-          <EmptyState icon={Users} title={manager ? 'אין עדיין מתאמנים' : 'אין לך עדיין מתאמנים'} description={manager ? 'מוסיפים חבר מועדון, או שולחים טופס למישהו חדש.' : 'מנהל האקדמיה משבץ אצלך מתאמנים.'} />
+          <EmptyState icon={Users} title={manager ? t('emptyTitle') : t('emptyTitleCoach')} description={manager ? t('emptyBody') : t('emptyBodyCoach')} />
           {manager && (
             <button type="button" onClick={() => setAddOpen(true)}
               className="flex w-full min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-brand-600 text-sm font-bold text-white">
-              <UserPlus className="h-4 w-4" /> הוספה לאקדמיה
+              <UserPlus className="h-4 w-4" /> {t('addToAcademy')}
             </button>
           )}
         </div>
       ) : sections.length === 0 ? (
-        <p className="rounded-card bg-card py-6 text-center text-sm text-ink-400">אין התאמה</p>
+        <p className="rounded-card bg-card py-6 text-center text-sm text-ink-400">{t('noMatch')}</p>
       ) : (
         sections.map((s) => {
           const ids = s.members.map((m) => m.athleteId);
@@ -258,7 +267,7 @@ export function AcademyMembers({
               {(manager || sections.length > 1) && (
                 <div className="mb-1 mt-1.5 flex min-h-[32px] items-center justify-between px-1">
                   <span className={cn('text-xs font-extrabold', isUnpaired ? 'text-band-3-ink' : 'text-ink-500')} dir="auto">
-                    {isUnpaired ? 'בלי מאמן' : s.coachName || 'מאמן'} · <bdi dir="ltr">{s.members.length}</bdi>
+                    {isUnpaired ? t('noCoach') : s.coachName || t('coach')} · <bdi dir="ltr">{s.members.length}</bdi>
                   </span>
                   {manager && (selecting ? (
                     <button type="button" className="min-h-[32px] px-1 text-xs font-extrabold text-brand-600"
@@ -267,17 +276,17 @@ export function AcademyMembers({
                         for (const id of ids) { if (allOn) next.delete(id); else next.add(id); }
                         return next;
                       })}>
-                      {allOn ? 'לנקות' : 'הכל'}
+                      {allOn ? t('clearAll') : t('selectAll')}
                     </button>
                   ) : isUnpaired ? (
                     <button type="button" className="min-h-[32px] px-1 text-xs font-extrabold text-brand-600"
                       onClick={() => setCoachSheet(s.members)}>
-                      {ASSIGN_COACHES_LABEL}
+                      {t('assignCoaches')}
                     </button>
                   ) : (
                     <button type="button" className="min-h-[32px] px-1 text-xs font-extrabold text-brand-600"
                       onClick={() => { setSelecting(true); setSelected(new Set()); }}>
-                      בחירה
+                      {t('select')}
                     </button>
                   ))}
                 </div>
@@ -304,7 +313,7 @@ export function AcademyMembers({
       {/* The selection's actions, above the tab bar. */}
       {selecting && (
         <div className="fixed inset-x-3 z-[60] mx-auto flex max-w-md items-center gap-1.5 rounded-[18px] bg-ink-900 px-3 py-2.5 text-white shadow-[0_8px_24px_rgba(0,0,0,.25)] bottom-[calc(env(safe-area-inset-bottom)+96px)]">
-          <b className="flex-1 text-sm"><bdi dir="ltr">{selected.size}</bdi> מתאמנים</b>
+          <b className="flex-1 text-sm">{t.rich('traineesCount', { count: selected.size, m: ltr })}</b>
           {(['coach', 'band', 'remove'] as const).map((a) => (
             <button key={a} type="button" disabled={!selected.size}
               onClick={() => {
@@ -313,7 +322,7 @@ export function AcademyMembers({
                 else setRemoveIds([...selected]);
               }}
               className={cn('min-h-[44px] rounded-xl bg-white/15 px-2.5 text-[13px] font-extrabold disabled:opacity-40', a === 'remove' && 'text-[#FFB4AE]')}>
-              {a === 'coach' ? ASSIGN_COACHES_LABEL : a === 'band' ? 'דבוקה' : 'להוציא'}
+              {a === 'coach' ? t('assignCoaches') : a === 'band' ? t('pack') : t('takeOut')}
             </button>
           ))}
         </div>
@@ -340,15 +349,15 @@ export function AcademyMembers({
             open={!!removeIds}
             onOpenChange={(o) => { if (!o) setRemoveIds(null); }}
             title={removeIds && removeIds.length === 1
-              ? `להוציא את ${byId.get(removeIds[0])?.name ?? ''} מהאקדמיה?`
-              : `להוציא ${removeIds?.length ?? 0} מתאמנים מהאקדמיה?`}
-            description="נשארים רצים במועדון. מי אימן אותם וכל ההיסטוריה נשמרים, ואפשר להחזיר מ״עזבו״."
-            confirmLabel="להוציא מהאקדמיה"
-            cancelLabel="ביטול"
+              ? t('removeOneTitle', { name: byId.get(removeIds[0])?.name ?? '' })
+              : t('removeManyTitle', { count: removeIds?.length ?? 0 })}
+            description={t('removeBody')}
+            confirmLabel={t('removeConfirm')}
+            cancelLabel={t('cancel')}
             onConfirm={async () => {
               const ids = removeIds ?? [];
               const r = await postBulk({ athleteIds: ids, action: 'remove' });
-              flash(r.ok, r.ok ? (ids.length === 1 ? 'הוצא מהאקדמיה' : `${ids.length} הוצאו מהאקדמיה`) : r.error || 'לא הצלחנו');
+              flash(r.ok, r.ok ? (ids.length === 1 ? t('removedOne') : t('removedMany', { count: ids.length })) : r.error || t('failed'));
               await refreshAll();
               exitSelect();
             }}
@@ -366,9 +375,9 @@ export function AcademyMembers({
         </>
       )}
 
-      <Sheet open={bandFilterOpen} onOpenChange={setBandFilterOpen} title="לפי דבוקה">
+      <Sheet open={bandFilterOpen} onOpenChange={setBandFilterOpen} title={t('byPack')}>
         <div className="overflow-hidden rounded-card bg-card divide-y divide-page" dir="rtl">
-          {[{ id: null as string | null, name: 'כל הדבוקות', count: approved.length }, ...bandChoices].map((b) => (
+          {[{ id: null as string | null, name: t('allPacks'), count: approved.length }, ...bandChoices].map((b) => (
             <button key={b.id ?? 'all'} type="button" onClick={() => { setBandId(b.id); setBandFilterOpen(false); }}
               className="flex w-full min-h-[52px] items-center gap-3 px-4 text-start active:bg-page/60">
               <span className="flex-1 text-[15px] font-semibold text-ink-700">{b.name}</span>
@@ -396,6 +405,7 @@ function MemberRow({
   checked: boolean;
   onTap: () => void;
 }) {
+  const t = useTranslations('academyMembers');
   const line = rowLine(m, today);
   const since = monthOf(m.academyJoinedOn, locale);
   // "גם אצל Guy" — the trainee's other coaches, seen from this section.
@@ -405,12 +415,12 @@ function MemberRow({
   const attention = line.kind === 'inactive' || line.kind === 'no_watch' || line.kind === 'never_ran';
   const sub = (() => {
     switch (line.kind) {
-      case 'inactive': return <>לא רץ <bdi dir="ltr">{line.days}</bdi> ימים</>;
-      case 'no_watch': return <>בלי שעון מחובר</>;
-      case 'never_ran': return <>עוד לא רץ באקדמיה</>;
-      case 'new': return line.days === 0 ? <>הצטרף היום</> : <>הצטרף לפני <bdi dir="ltr">{line.days}</bdi> ימים</>;
-      case 'week': return <>{since && <>מאז {since} · </>}<bdi dir="ltr">{line.done}/{line.planned}</bdi> השבוע</>;
-      default: return since ? <>מאז {since}</> : <>בלי תוכנית השבוע</>;
+      case 'inactive': return t.rich('rowInactive', { count: line.days, m: ltr });
+      case 'no_watch': return t('rowNoWatch');
+      case 'never_ran': return t('rowNeverRan');
+      case 'new': return line.days === 0 ? t('rowJoinedToday') : t.rich('rowJoinedDays', { count: line.days, m: ltr });
+      case 'week': return <>{since && <>{t('rowSince', { month: since })} · </>}{t.rich('rowWeek', { done: line.done, planned: line.planned, m: ltr })}</>;
+      default: return since ? t('rowSince', { month: since }) : t('rowNoPlan');
     }
   })();
 
@@ -427,7 +437,7 @@ function MemberRow({
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[14.5px] font-bold text-ink-700" dir="auto">{m.name}</span>
         <span className={cn('block truncate text-xs', attention ? 'font-semibold text-band-3-ink' : 'text-ink-400')}>
-          {others.length ? <>גם אצל {bidiNames(others)}</> : sub}
+          {others.length ? t('alsoWith', { names: namesInLine(others, locale) }) : sub}
         </span>
       </span>
       {/* Every coach of this trainee, at a glance — the shared ones too. */}
@@ -435,13 +445,13 @@ function MemberRow({
         <CoachAvatarStack size={22} coaches={coachIdsOf.map((id, i) => ({ id, name: coachNamesOf[i] || '' }))} />
       )}
       {others.length ? (
-        <span className="shrink-0 rounded-md bg-violet-600/10 px-1.5 py-0.5 text-[11px] font-extrabold text-violet-600">משותף</span>
+        <span className="shrink-0 rounded-md bg-violet-600/10 px-1.5 py-0.5 text-[11px] font-extrabold text-violet-600">{t('shared')}</span>
       ) : memberCoachIds(m).length === 0 ? (
-        <span className="shrink-0 rounded-md bg-band-3/15 px-1.5 py-0.5 text-[11px] font-extrabold text-band-3-ink">בלי מאמן</span>
+        <span className="shrink-0 rounded-md bg-band-3/15 px-1.5 py-0.5 text-[11px] font-extrabold text-band-3-ink">{t('noCoach')}</span>
       ) : m.band ? (
         <span className="shrink-0 rounded-md bg-brand-600/10 px-1.5 py-0.5 text-[11px] font-extrabold text-brand-600">{m.band.name}</span>
       ) : (
-        <span className="shrink-0 rounded-md bg-page px-1.5 py-0.5 text-[11px] font-extrabold text-ink-500">בלי דבוקה</span>
+        <span className="shrink-0 rounded-md bg-page px-1.5 py-0.5 text-[11px] font-extrabold text-ink-500">{t('noPack')}</span>
       )}
       {!selecting && <ChevronLeft className="h-4 w-4 shrink-0 text-ink-300" />}
     </button>
@@ -462,6 +472,7 @@ function PendingList({
   today: string;
   multiCoach?: boolean;
 }) {
+  const t = useTranslations('academyMembers');
   const [accepting, setAccepting] = useState<PendingApplicant | null>(null);
   const [deleting, setDeleting] = useState<PendingApplicant | null>(null);
   const [confirmTwice, setConfirmTwice] = useState<PendingApplicant | null>(null);
@@ -483,7 +494,7 @@ function PendingList({
         body: JSON.stringify({ athleteId: p.athleteId, candidateId: p.candidateId, confirm: 'delete' }),
       });
       const json = await res.json().catch(() => ({}));
-      if (!res.ok) setError(res.status === 409 ? `לא נמחק: ${json.error || 'זה חשבון של חבר מועדון'}` : json.error || 'המחיקה נכשלה');
+      if (!res.ok) setError(res.status === 409 ? t('notDeleted', { reason: json.error || t('clubMemberAccount') }) : json.error || t('deleteFailed'));
       await onChanged();
     } finally {
       setBusy(null);
@@ -492,16 +503,17 @@ function PendingList({
 
   if (loading) return <div className="flex justify-center py-8"><Spinner size={20} /></div>;
   if (!items.length) {
-    return <p className="rounded-card bg-card px-4 py-6 text-center text-sm text-ink-400">אין בקשות שממתינות. כשמישהו ממלא את הטופס, הוא מופיע כאן.</p>;
+    return <p className="rounded-card bg-card px-4 py-6 text-center text-sm text-ink-400">{t('pendingEmpty')}</p>;
   }
 
   return (
     <>
-      <div className="mb-1 mt-1.5 px-1 text-xs font-extrabold text-ink-500">ממתינים לאישור · <bdi dir="ltr">{items.length}</bdi></div>
+      <div className="mb-1 mt-1.5 px-1 text-xs font-extrabold text-ink-500">{t.rich('pendingTitle', { count: items.length, m: ltr })}</div>
       <div className="overflow-hidden rounded-2xl bg-card divide-y divide-page">
         {items.map((p) => {
           const days = p.appliedAt ? daysBetween(p.appliedAt, today) : null;
-          const when = days === null ? null : days === 0 ? 'היום' : days === 1 ? 'אתמול' : days === 2 ? 'לפני יומיים' : <>לפני <bdi dir="ltr">{days}</bdi> ימים</>;
+          const applied = days === null ? null : days === 0 ? t('appliedToday') : days === 1 ? t('appliedYesterday')
+            : days === 2 ? t('appliedTwoDays') : t.rich('appliedDays', { count: days, m: ltr });
           return (
             <div key={p.key}>
               <div className="flex min-h-[56px] items-center gap-2.5 px-3">
@@ -509,27 +521,27 @@ function PendingList({
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[14.5px] font-bold text-ink-700" dir="auto">{p.name}</span>
                   <span className="block truncate text-xs text-ink-400">
-                    {when && <>מילא טופס {when} · </>}{p.clubMember ? 'חבר מועדון' : 'לא חבר מועדון'}
+                    {applied && <>{applied} · </>}{p.clubMember ? t('clubMember') : t('notClubMember')}
                   </span>
                 </span>
                 <span className={cn('shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-extrabold',
                   p.clubMember ? 'bg-brand-600/10 text-brand-600' : 'bg-accent-600/15 text-accent-900')}>
-                  {p.clubMember ? 'מהמועדון' : 'חדש'}
+                  {p.clubMember ? t('tagFromClub') : t('tagNew')}
                 </span>
               </div>
               <div className="flex flex-wrap gap-2 px-3 pb-3">
                 {p.candidateId && p.athleteId && (
                   <button type="button" onClick={() => setAccepting(p)}
-                    className="min-h-[40px] rounded-xl bg-accent-600/15 px-3.5 text-[12.5px] font-extrabold text-accent-900">לקבל</button>
+                    className="min-h-[40px] rounded-xl bg-accent-600/15 px-3.5 text-[12.5px] font-extrabold text-accent-900">{t('accept')}</button>
                 )}
                 {p.candidateId && onOpenFunnel && (
                   <button type="button" onClick={() => onOpenFunnel(p.candidateId!)}
-                    className="min-h-[40px] rounded-xl bg-page px-3.5 text-[12.5px] font-extrabold text-ink-500">למשפך</button>
+                    className="min-h-[40px] rounded-xl bg-page px-3.5 text-[12.5px] font-extrabold text-ink-500">{t('toFunnel')}</button>
                 )}
                 {p.deletable && !p.clubMember && (
                   <button type="button" onClick={() => setDeleting(p)} disabled={busy === p.key}
                     className="min-h-[40px] rounded-xl bg-accent-red/10 px-3.5 text-[12.5px] font-extrabold text-accent-red-ink disabled:opacity-50">
-                    {busy === p.key ? 'מוחק…' : 'למחוק את הבקשה'}
+                    {busy === p.key ? t('deleting') : t('deleteApplication')}
                   </button>
                 )}
               </div>
@@ -539,7 +551,7 @@ function PendingList({
       </div>
       {error && <p className="mt-2 rounded-xl bg-accent-red/10 px-3 py-2 text-sm text-accent-red-ink" dir="auto">{error}</p>}
       <p className="mt-2 px-1 text-xs leading-relaxed text-ink-400">
-        ״למחוק״ קיים רק למי שאינו חבר מועדון: מוחק את הבקשה ואת החשבון שנפתח לו בטופס. חבר מועדון רק ״מוציאים״, והוא נשאר במועדון.
+        {t('deleteNote')}
       </p>
 
       {accepting && (
@@ -559,19 +571,19 @@ function PendingList({
       <ConfirmSheet
         open={!!deleting}
         onOpenChange={(o) => { if (!o) setDeleting(null); }}
-        title={`למחוק את הבקשה של ${deleting?.name ?? ''}?`}
-        description="נמחקים הכרטיס במשפך והחשבון שהטופס פתח. זה לא מוציא אף אחד מהמועדון."
-        confirmLabel="המשך"
-        cancelLabel="ביטול"
+        title={t('deleteTitle', { name: deleting?.name ?? '' })}
+        description={t('deleteBody')}
+        confirmLabel={t('continue')}
+        cancelLabel={t('cancel')}
         onConfirm={() => { const p = deleting; setDeleting(null); setTimeout(() => setConfirmTwice(p), 350); }}
       />
       <ConfirmSheet
         open={!!confirmTwice}
         onOpenChange={(o) => { if (!o) setConfirmTwice(null); }}
-        title="בטוח? אי אפשר לבטל את זה"
-        description={`הבקשה של ${confirmTwice?.name ?? ''} תימחק לגמרי, עם התשובות שלו בטופס.`}
-        confirmLabel="למחוק לגמרי"
-        cancelLabel="לא, להשאיר"
+        title={t('deleteSureTitle')}
+        description={t('deleteSureBody', { name: confirmTwice?.name ?? '' })}
+        confirmLabel={t('deleteForGood')}
+        cancelLabel={t('keep')}
         onConfirm={() => { if (confirmTwice) void remove(confirmTwice); }}
       />
     </>
@@ -588,15 +600,17 @@ function LeftList({
   onChanged: () => Promise<void>;
   flash: (ok: boolean, text: string) => void;
 }) {
+  const t = useTranslations('academyMembers');
   const [busy, setBusy] = useState<string | null>(null);
   if (loading) return <div className="flex justify-center py-8"><Spinner size={20} /></div>;
-  if (!items.length) return <p className="rounded-card bg-card px-4 py-6 text-center text-sm text-ink-400">אף אחד לא עזב את האקדמיה.</p>;
+  if (!items.length) return <p className="rounded-card bg-card px-4 py-6 text-center text-sm text-ink-400">{t('leftEmpty')}</p>;
 
   const restore = async (p: LeftMember) => {
     setBusy(p.athleteId);
     const r = await postBulk({ athleteIds: [p.athleteId], action: 'restore', notify: true });
     setBusy(null);
-    flash(r.ok, r.ok ? `${p.name} חזר לאקדמיה${p.previousCoachName ? `, אצל ${p.previousCoachName}` : ''}` : r.error || 'לא הצלחנו להחזיר');
+    const back = p.previousCoachName ? t('restoredWithCoach', { name: p.name, coach: p.previousCoachName }) : t('restored', { name: p.name });
+    flash(r.ok, r.ok ? back : r.error || t('restoreFailed'));
     await onChanged();
   };
 
@@ -611,15 +625,15 @@ function LeftList({
             <span className="block truncate text-[14.5px] font-bold text-ink-700" dir="auto">{p.name}</span>
             <span className="block truncate text-xs text-ink-400">
               {[
-                p.leftOn ? <>עזב ב־<bdi dir="ltr">{dayMonth(p.leftOn)}</bdi></> : <>עזב</>,
-                p.previousCoachName ? <>היה אצל {p.previousCoachName.split(' ')[0]}</> : null,
-                p.monthsIn ? (p.monthsIn === 1 ? <>חודש</> : <><bdi dir="ltr">{p.monthsIn}</bdi> חודשים</>) : null,
+                p.leftOn ? t.rich('leftOn', { day: dayMonth(p.leftOn), m: ltr }) : t('left'),
+                p.previousCoachName ? t('wasWith', { coach: p.previousCoachName.split(' ')[0] }) : null,
+                p.monthsIn ? (p.monthsIn === 1 ? t('oneMonth') : t.rich('months', { count: p.monthsIn, m: ltr })) : null,
               ].filter(Boolean).map((x, i) => <span key={i}>{i > 0 && ' · '}{x}</span>)}
             </span>
           </span>
           <button type="button" onClick={() => void restore(p)} disabled={busy === p.athleteId}
             className="min-h-[44px] shrink-0 px-2 text-[13px] font-extrabold text-brand-600 disabled:opacity-50">
-            {busy === p.athleteId ? <Spinner size={14} /> : 'להחזיר'}
+            {busy === p.athleteId ? <Spinner size={14} /> : t('bringBack')}
           </button>
         </div>
       ))}
