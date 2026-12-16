@@ -7708,5 +7708,11 @@
     "lastDid": "מה עשה לאחרונה",
     "lastUnknown": "אין עדיין דיווח",
     "readAll": "לקריאה המלאה"
+  },
+  "clubWeekStats": {
+    "km": "ק״מ",
+    "runners": "רצים",
+    "records": "שיאים",
+    "marathons": "ריצות באורך מרתון 🏁"
   }
 }

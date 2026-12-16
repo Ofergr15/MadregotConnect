@@ -7708,5 +7708,11 @@
     "lastDid": "Last did",
     "lastUnknown": "No report yet",
     "readAll": "Read in full"
+  },
+  "clubWeekStats": {
+    "km": "km",
+    "runners": "runners",
+    "records": "records",
+    "marathons": "marathon-length runs 🏁"
   }
 }

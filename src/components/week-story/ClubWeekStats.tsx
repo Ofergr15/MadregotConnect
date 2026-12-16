@@ -1,12 +1,14 @@
+import { useTranslations } from 'next-intl';
 import type { ClubWeekPayload } from '@/lib/week-story/model';
 
 /** The club week post's numbers (lib/week-story/model.ts CLUB_WEEK_KIND), under its line. */
 export function ClubWeekStats({ week }: { week: ClubWeekPayload }) {
+  const t = useTranslations('clubWeekStats');
   const tiles: Array<[number, string]> = [
-    [week.km, 'ק״מ'],
-    [week.runners, 'רצים'],
-    ...(week.records > 0 ? [[week.records, 'שיאים'] as [number, string]] : []),
-    ...(week.marathons > 0 ? [[week.marathons, 'ריצות באורך מרתון 🏁'] as [number, string]] : []),
+    [week.km, t('km')],
+    [week.runners, t('runners')],
+    ...(week.records > 0 ? [[week.records, t('records')] as [number, string]] : []),
+    ...(week.marathons > 0 ? [[week.marathons, t('marathons')] as [number, string]] : []),
   ];
   return (
     <div className="mt-3 grid grid-cols-2 gap-2" dir="rtl">
