@@ -133,7 +133,6 @@
   "components/RoleWelcome.tsx",
   "components/ShareSheet.tsx",
   "components/ShoeManager.tsx",
-  "components/StatisticsScreen.tsx",
   "components/VolumeHistory.tsx",
   "components/WorkoutDetailModal.tsx",
   "components/academy/AcademyAdmin.tsx",
