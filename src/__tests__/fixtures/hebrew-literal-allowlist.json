@@ -121,7 +121,6 @@
   "components/CoreAddConfirm.tsx",
   "components/CoreRunnersManager.tsx",
   "components/CrashScreen.tsx",
-  "components/EmailHealthBanner.tsx",
   "components/FeedCard.tsx",
   "components/LocaleSwitcher.tsx",
   "components/MaintenanceGate.tsx",

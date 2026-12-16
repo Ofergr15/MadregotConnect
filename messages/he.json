@@ -7892,5 +7892,13 @@
   "hotspot": {
     "newBadge": "חדש: {title}",
     "gotIt": "הבנתי"
+  },
+  "emailHealthBanner": {
+    "failedTitle": "{count} מיילים לא הגיעו ליעד",
+    "failedDetail": "האישורים עצמם עברו — המיילים נדחו או חזרו. אפשר לשלוח את הקישורים ידנית מהטאב \"אושרו\".",
+    "fixLabel": "התיקון:",
+    "close": "סגירה",
+    "details": "פירוט ({count})",
+    "noHistory": "אין היסטוריה — צריך להריץ את <code>supabase/migrations/096_email_log.sql</code> ב-Supabase SQL editor. עד אז לא נשמר תיעוד של שליחות."
   }
 }
