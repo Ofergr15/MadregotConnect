@@ -900,6 +900,7 @@ registrant (same email), active, not staff, with no extra roles (409 each, nothi
 (red flags + clearance time), `youth_guardian_consent` under 18 (placeholder wording version), then the athlete row.
 Marking moves the athlete into the closed world at once (the 60 s youth cache is cleared on this instance). No un-mark
 route. Contract `docs/native-contracts/youth-mark.md`; pinned by `src/__tests__/youthAdminMark.test.ts`.
+
 Recorded change, **2026-12-11** (T94b, draft — `native_week_summary`, default off): the native
 weekly summary. `GET /api/week-summary` returns the CALLER's own runs, km, run time, Garmin run
 calories, average sleep and resting HR for one week of their chosen range — self only, no
