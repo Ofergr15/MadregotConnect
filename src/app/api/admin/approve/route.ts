@@ -50,7 +50,7 @@ export async function POST(req: NextRequest) {
     let athlete: any = null;
     const primary = await supabase
       .from('athletes')
-      .select('id, name, email, approved, is_academy, garmin_auth, invite_token, group_id, first_seen_at, strava_auth')
+      .select('id, name, email, approved, is_academy, garmin_auth:has_garmin, invite_token, group_id, first_seen_at, strava_auth:has_strava')
       .eq('id', athleteId)
       .single();
     if (primary.error) {

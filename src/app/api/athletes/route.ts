@@ -36,6 +36,11 @@ export const dynamic = 'force-dynamic';
 
 const DEMO_COACH_ID = COACH_ID;
 
+// What POST and PUT answer about the row they wrote. Named, never a bare `.select()`: that
+// returned every column, so both sent the encrypted Garmin/Strava credentials and the
+// `invite_token` to the browser. The invite link is in POST's own `inviteLink`.
+const WRITTEN_COLUMNS = 'id, coach_id, name, email, status, approved, group_id, is_academy, created_at';
+
 function latestSync(...stamps: Array<string | null | undefined>): string | null {
   const ms = stamps.map((x) => (x ? Date.parse(x) : NaN)).filter((n) => !Number.isNaN(n));
   return ms.length ? new Date(Math.max(...ms)).toISOString() : null;
@@ -214,7 +219,7 @@ export async function POST(request: Request) {
         invite_token: inviteToken,
         ...(groupId ? { group_id: groupId } : {}),
       })
-      .select()
+      .select(WRITTEN_COLUMNS)
       .single();
 
     if (error) throw error;
@@ -334,7 +339,7 @@ export async function PUT(request: Request) {
       .update(updates)
       .eq('id', id)
       .eq('coach_id', DEMO_COACH_ID)
-      .select()
+      .select(WRITTEN_COLUMNS)
       .maybeSingle();
 
     if (error) throw error;
