@@ -62,7 +62,10 @@ function queue() {
   const runs = evidence();
   const ev = (id) => runs.filter((r) => r.id === id).sort((a, b) => b.file.localeCompare(a.file))[0] || null;
   // Only ids, titles and delivery fields — no member data leaves the Mac.
-  const slim = (i) => ({ id: i.id, title: String(i.title || '').slice(0, 200), priority: i.priority, stage: i.stage, needs_owner: i.needs_owner, note: String(i.note || '').slice(0, 600), lane: i.lane || null, eta: i.eta || null, created: i.created || null, link: i.link || i.pr || null, evidence: ev(i.id) && { green: ev(i.id).green } });
+  const cfg0 = layoutConfig();
+  const ms0 = [...cfg0.milestones].sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  const msKey = (i) => ((i.milestone && ms0.find((m) => m.key === i.milestone)) || (i.eta && ms0.find((m) => dayOf(i.eta) <= m.date)) || null)?.key || null;
+  const slim = (i) => ({ milestone: msKey(i), done: i.stage === 'done', id: i.id, title: String(i.title || '').slice(0, 200), priority: i.priority, stage: i.stage, needs_owner: i.needs_owner, note: String(i.note || '').slice(0, 600), lane: i.lane || null, eta: i.eta || null, created: i.created || null, link: i.link || i.pr || null, evidence: ev(i.id) && { green: ev(i.id).green } });
   const today = ilDay();
   const cfg = layoutConfig();
   const now = sorted.filter((i) => IN_PROGRESS.has(i.stage)).map(slim);
@@ -79,7 +82,7 @@ function queue() {
     now,
     next: sorted.filter((i) => i.stage === 'ready').slice(0, 10).map(slim),
     waiting,
-    all: sorted.slice(0, 300).map(slim),
+    all: sorted.slice(0, 400).map(slim),
   };
 }
 
@@ -178,12 +181,25 @@ function team() {
   for (const f of files) {
     const txt = fs.readFileSync(path.join(AGENTS_DIR, f), 'utf8');
     const desc = (txt.match(/^description:\s*(.+)$/m) || [])[1] || '';
-    roster.push({ agent: f.replace(/\.md$/, ''), role: 'בודק', state: 'on-demand', what: desc.replace(/^["']|["']$/g, '').slice(0, 200), ts: null });
+    const id = f.replace(/\.md$/, '');
+    const he = { 'ui-reviewer': ['בודק עיצוב', 'בודק מסכים מול שפת העיצוב של מדרגות'], 'ux-reviewer': ['בודק חוויה', 'עובר על תהליך כמו חבר, מאמן או מנהל ומדווח על חיכוכים'], 'security-reviewer': ['בודק אבטחה', 'בודק הרשאות, פרטיות וסודות בשרת ובאפליקציה'], 'pwa-gap-hunter': ['צייד פערים', 'משווה את האפליקציה לאתר, מסך אחר מסך'], 'product-reviewer': ['בודק מוצר', 'בודק שההיקף תואם ללוח ולתוכנית'], 'efficiency-reviewer': ['בודק מהירות', 'בודק זמן פתיחה, רשת וביצועים'] }[id];
+    roster.push({ agent: he ? he[0] : id, role: 'בודק לפי צורך', state: 'on-demand', what: he ? he[1] : desc.slice(0, 200), ts: null, rank: 3 });
   }
+  // Live agents, written every 30 min by the agents-watchdog task. A file older than an hour means the watchdog itself stopped.
+  const lv = readJson(path.join(ROOT, 'patrick/agents-live.json'), null);
+  if (lv?.agents) {
+    const old = Date.now() - Date.parse(lv.updated || 0) > 60 * 60e3;
+    for (const a of lv.agents) roster.push({ ...a, rank: 1, stale: old || a.state === 'failed' || a.state === 'stale' });
+    if (old) roster.unshift({ agent: 'שומר סוכנים', role: 'מתוזמן', state: 'failed', what: 'רשימת הסוכנים לא עודכנה יותר משעה', ts: lv.updated, stale: true });
+  }
+  const lock = spawnSync('bash', [path.join(ROOT, 'qa-gate/buildlock.sh'), 'status'], { encoding: 'utf8', timeout: 20e3 });
+  const ls = (lock.stdout || '').trim();
+  roster.push({ agent: 'משבצת Xcode', role: 'מנעול בנייה', state: ls === 'free' ? 'ok' : 'running', what: ls === 'free' ? 'פנויה' : `תפוסה: ${ls.slice(0, 120)}`, ts: now });
   let live = [];
   try { live = fs.readFileSync(path.join(ROOT, 'patrick/agents.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch {}
   for (const l of live) { const r = roster.find((x) => x.agent === l.agent); if (r) Object.assign(r, l); else roster.push(l); }
-  return roster.map((a) => ({ agent: a.agent, role: a.role || null, state: a.state, what: String(a.what || '').slice(0, 200), ts: a.ts || null, stale: false }));
+  roster.sort((x, y) => (y.stale ? 1 : 0) - (x.stale ? 1 : 0) || (x.rank ?? 0) - (y.rank ?? 0));
+  return roster.map((a) => ({ agent: a.agent, role: a.role || null, state: a.state, what: String(a.what || '').slice(0, 200), last: a.last ? String(a.last).slice(0, 400) : null, ts: a.ts || null, stale: !!a.stale }));
 }
 
 function reports() {
@@ -192,13 +208,39 @@ function reports() {
   return f.slice(0, 10).map((name) => ({ name, text: fs.readFileSync(path.join(dir, name), 'utf8').slice(0, 20000) }));
 }
 
+// Tells Ofer in the app before Claude's sign-in on this Mac runs out (answers stop after it).
+const AUTH_MARK = path.join(process.env.PATRICK_HOME || path.join(os.homedir(), '.patrick'), 'auth-notified');
+let authCheckedAt = 0;
+async function checkAuth(force = false) {
+  if (!force && Date.now() - authCheckedAt < 3 * 3600e3) return;
+  authCheckedAt = Date.now();
+  const r = spawnSync('claude', ['auth', 'status'], { encoding: 'utf8', timeout: 60e3 });
+  let st = {}; try { st = JSON.parse(r.stdout || '{}'); } catch {}
+  const exp = st.loginExpiresAt ? Date.parse(st.loginExpiresAt) : NaN;
+  const hoursLeft = Number.isFinite(exp) ? (exp - Date.now()) / 3600e3 : NaN;
+  const bad = st.loggedIn === false || (Number.isFinite(hoursLeft) && hoursLeft < 48);
+  if (!bad) return;
+  let last = 0; try { last = Number(fs.readFileSync(AUTH_MARK, 'utf8')) || 0; } catch {}
+  if (Date.now() - last < 12 * 3600e3) return;
+  const when = Number.isFinite(exp) ? new Date(exp).toLocaleString('he-IL', { timeZone: 'Asia/Jerusalem', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+  const body = st.loggedIn === false
+    ? 'החיבור של Claude במק נגמר, ולכן אני לא יכול לענות כאן. צריך להתחבר מחדש: בטרמינל במק להריץ claude setup-token (או claude auth login).'
+    : `החיבור של Claude במק נגמר ב-${when}. אחרי זה לא אוכל לענות כאן. כדאי להתחבר מחדש לפני כן: בטרמינל במק להריץ claude setup-token.`;
+  await api('/api/patrick/worker/say', { kind: 'text', body });
+  fs.writeFileSync(AUTH_MARK, String(Date.now()));
+}
+
 async function once() {
+  await checkAuth().catch((e) => console.error('auth check', e.message));
   await api('/api/patrick/worker/snapshot', { kind: 'queue', payload: queue() });
   await api('/api/patrick/worker/snapshot', { kind: 'team', payload: team() });
   await api('/api/patrick/worker/snapshot', { kind: 'report', payload: reports() });
   const { messages } = await api('/api/patrick/worker/claim', {});
   if (!messages.length) return;
-  for (const m of messages) await answerOne(m);
+  for (const m of messages) {
+    try { await answerOne(m); }
+    catch (e) { console.error('answer failed', m.id, e.message); await api('/api/patrick/worker/say', { kind: 'text', body: 'ההודעה שלך התקבלה אבל לא הצלחתי לענות. רשמתי אותה ופטריק יחזור אליך.' }).catch(() => {}); }
+  }
 }
 
 // Answers in the app itself: a read-only Claude run over the design folder (queue, decisions,
@@ -222,7 +264,7 @@ async function answerOne(m) {
   const r = spawnSync('claude', ['-p', prompt, '--allowedTools', 'Read', 'Grep', 'Glob', '--permission-mode', 'dontAsk'], { cwd: ROOT, encoding: 'utf8', timeout: 5 * 60e3, maxBuffer: 8e6 });
   const text = (r.stdout || '').replace(/\*\*/g, '').trim();
   const body = r.status === 0 && text ? text.slice(0, 3900) : 'לא הצלחתי לענות עכשיו. רשמתי את ההודעה ופטריק יחזור אליך.';
-  if (r.status !== 0) console.error('answer exited', r.status, (r.stderr || '').slice(0, 300));
+  if (r.status !== 0) { console.error('answer exited', r.status, (r.stderr || '').slice(0, 300)); if (/auth|log ?in|token|401/i.test(r.stderr || '')) await checkAuth(true).catch(() => {}); }
   await api('/api/patrick/worker/say', { kind: 'text', body });
 }
 

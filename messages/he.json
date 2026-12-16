@@ -7702,6 +7702,11 @@
     "stage_review": "בבדיקה",
     "stage_blocked": "חסום",
     "stage_done": "גמור",
-    "stage_dropped": "בוטל"
+    "stage_dropped": "בוטל",
+    "agentState_failed": "נכשל",
+    "agentState_ok": "תקין",
+    "lastDid": "מה עשה לאחרונה",
+    "lastUnknown": "אין עדיין דיווח",
+    "readAll": "לקריאה המלאה"
   }
 }

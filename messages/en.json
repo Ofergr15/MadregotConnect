@@ -7702,6 +7702,11 @@
     "stage_review": "In review",
     "stage_blocked": "Blocked",
     "stage_done": "Done",
-    "stage_dropped": "Dropped"
+    "stage_dropped": "Dropped",
+    "agentState_failed": "Failed",
+    "agentState_ok": "OK",
+    "lastDid": "Last did",
+    "lastUnknown": "No report yet",
+    "readAll": "Read in full"
   }
 }
