@@ -198,7 +198,9 @@ export async function notifyMainWorkoutFeedback(opts: { athleteId: string; dateS
         km,
         execution,
       }),
-      url: `/dashboard/feedback?activity=${main.garmin_activity_id}`,
+      // `activity` stays the Garmin id (the PWA form and workout_feedback key on it);
+      // `run` is the athlete_activities uuid the app opens the run by (Q-108).
+      url: postWorkoutPromptUrl(main.garmin_activity_id, main.id),
       tag: `post-workout-${main.garmin_activity_id}`,
       category: 'workouts',
     });
@@ -212,4 +214,15 @@ export async function notifyMainWorkoutFeedback(opts: { athleteId: string; dateS
       url: `#ledger:${tag}`,
     });
   } catch (err) { noteSwallowed('post-workout', err); /* best-effort — never break the sync call that triggered this */ }
+}
+
+/**
+ * The post-workout push url. `activity` = the Garmin id (what /dashboard/feedback and
+ * workout_feedback key on — unchanged); `run` = the athlete_activities uuid, which the native
+ * app opens the run by. The Garmin id alone was useless to the app, and for some rows negative.
+ */
+export function postWorkoutPromptUrl(garminActivityId: unknown, activityUuid: unknown): string {
+  const g = encodeURIComponent(String(garminActivityId ?? ''));
+  const u = typeof activityUuid === 'string' && activityUuid ? `&run=${encodeURIComponent(activityUuid)}` : '';
+  return `/dashboard/feedback?activity=${g}${u}`;
 }

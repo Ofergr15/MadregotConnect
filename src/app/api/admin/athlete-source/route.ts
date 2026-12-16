@@ -73,13 +73,13 @@ export async function GET(request: Request) {
 
     const result = await supabase
       .from('athletes')
-      .select('id, name, data_source, strava_auth, strava_enabled, garmin_auth')
+      .select('id, name, data_source, strava_auth:has_strava, strava_enabled, garmin_auth:has_garmin')
       .order('name');
 
     if (result.error) {
       const fallback = await supabase
         .from('athletes')
-        .select('id, name, garmin_auth')
+        .select('id, name, garmin_auth:has_garmin')
         .order('name');
       data = fallback.data;
       error = fallback.error;

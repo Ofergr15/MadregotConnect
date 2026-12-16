@@ -1,3 +1,4 @@
+import { omitStoredGps, youthGpsStoreWithheld } from '@/lib/youth/no-gps-store';
 import { createHash } from 'crypto';
 import { findCrossSourceDuplicate } from '@/lib/activity-dedup';
 import type { ParsedStream } from '@/lib/garmin/streams';
@@ -377,7 +378,9 @@ export async function ingestAppleActivity(
 ): Promise<IngestResult> {
   const { data: athleteRow } = await db.from('athletes').select('active_shoe_id').eq('id', athleteId).maybeSingle();
   const shoeId = ((athleteRow as { active_shoe_id?: string | null } | null)?.active_shoe_id) ?? null;
-  const row = buildAppleActivityRow(athleteId, upload, { shoeId });
+  const built = buildAppleActivityRow(athleteId, upload, { shoeId });
+  // S5 (flag `youth_no_gps_store`, off): no point or trace stored for a U21 youth's run (lib/youth/no-gps-store.ts).
+  const row = (await youthGpsStoreWithheld(db as never, athleteId)) ? omitStoredGps(built) : built;
 
   const finish = async (result: IngestResult, ranMatch: boolean): Promise<IngestResult> => {
     if (ranMatch) {

@@ -111,15 +111,23 @@ export async function GET(request: Request) {
         .order('id', { ascending: true })
         .range(from, to))
         .then((data) => ({ data, error: null }), (error) => ({ data: null, error })),
-      supabase.from('push_subscriptions').select('athlete_id, created_at, last_success_at'),
+      fetchAllRows<DeviceReceipt & { athlete_id: string | null }>((from, to) => supabase
+        .from('push_subscriptions')
+        .select('athlete_id, created_at, last_success_at')
+        .order('id')
+        .range(from, to))
+        .then((data) => ({ data, error: null }), (error) => ({ data: null, error })),
       // Who was SENT something lately, for "notifications aren't arriving" (lib/push-health).
-      supabase
+      // Paged for the reason the runs above are.
+      fetchAllRows<{ audience_id: string | null }>((from, to) => supabase
         .from('scheduled_notifications')
         .select('audience_id')
         .eq('audience_type', 'athlete')
         .eq('status', 'sent')
         .gt('last_sent_at', new Date(Date.now() - PUSH_DEAD_DAYS * 86_400_000).toISOString())
-        .limit(5000),
+        .order('id')
+        .range(from, to))
+        .then((data) => ({ data, error: null }), (error) => ({ data: null, error })),
       // How each member last opened the app — the home-screen install ('app') or a
       // browser tab — from the reporter's boot event (ClientEventReporter). Newest
       // first, so the first row per member is their latest.

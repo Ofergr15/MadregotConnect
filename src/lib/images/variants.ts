@@ -91,3 +91,34 @@ export function sizedImageUrl(url: string | null | undefined, cssPx: number, dpr
   const qs = params.toString();
   return `${m[1]}${variantPath(decodeURIComponent(m[2]), size)}${qs ? `?${qs}` : ''}`;
 }
+
+/**
+ * Seconds for the `cacheControl` of an upload whose URL never shows different bytes: a
+ * random path written once, or a stable path whose stored URL carries a `?v=` cache-bust.
+ * Never use it for a path that is overwritten under the same URL (run-chat, clipboards).
+ */
+export const IMMUTABLE_CACHE_SECONDS = '31536000';
+
+/** Widths next/image accepts by default (imageSizes + deviceSizes), up to what a phone needs. Any other is a 400. */
+const OPTIMIZER_WIDTHS = [64, 128, 256, 384, 640, 750, 828, 1080] as const;
+
+/** A PUBLIC object in a Supabase bucket. Signed URLs (`/object/sign/`) must never match: see next.config.mjs. */
+const PUBLIC_OBJECT = /^https:\/\/[a-z0-9-]+\.supabase\.co\/storage\/v1\/object\/public\//;
+
+/** Formats the optimizer can't usefully resize: HEIC (no decoder), animations, vectors. */
+const NOT_OPTIMIZABLE = /\.(heic|heif|gif|svg)$/i;
+
+/**
+ * The URL an `<img>` should load at `cssPx`: the stored variant when there is one, else —
+ * for a public Supabase image uploaded before variants existed — Next's image optimizer.
+ * Everything else (Strava/Google avatars, blob: previews, signed links) is unchanged.
+ * Draw it through `components/SizedImg`, which falls back to the original on an error.
+ */
+export function displayImageUrl(url: string | null | undefined, cssPx: number, dpr = 2): string | null {
+  const sized = sizedImageUrl(url, cssPx, dpr);
+  if (!url || sized !== url) return sized;
+  if (!PUBLIC_OBJECT.test(url) || NOT_OPTIMIZABLE.test(url.split(/[?#]/, 1)[0])) return url;
+  const want = Math.ceil(cssPx * dpr);
+  const w = OPTIMIZER_WIDTHS.find((s) => s >= want) ?? OPTIMIZER_WIDTHS[OPTIMIZER_WIDTHS.length - 1];
+  return `/_next/image?url=${encodeURIComponent(url)}&w=${w}&q=75`;
+}

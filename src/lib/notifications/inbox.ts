@@ -1,4 +1,5 @@
 import { upgradeLegacyAcademyUrl } from '@/lib/academy/deep-links';
+import { upgradeCoachMessageUrl } from '@/lib/notifications/coach-message-link';
 import { DEFAULT_NOTIFICATION_LOCALE, type NotificationLocale } from '@/lib/notifications/locale';
 import { kudosActivityId, rsvpTarget } from '@/lib/notifications/history';
 import { isKindMuted, type KindCategoryOptions } from '@/lib/notifications/prefs';
@@ -40,20 +41,27 @@ interface InboxRow {
 // `viewer` upgrades the academy rows sent before their deep links existed: a
 // thread or review notification stored as the bare `/dashboard/academy` opens the
 // conversation instead (see lib/academy/deep-links.ts). Optional, so a caller that
-// doesn't know the viewer's staffness gets the stored url unchanged.
+// doesn't know the viewer's staffness gets the stored url unchanged. A coach_message
+// stored with the inbox's own url is upgraded the same way (coach-message-link.ts).
 export function shapeInboxItem(
   row: InboxRow,
   sinceIso: string,
-  viewer?: { isStaff: boolean },
+  viewer?: { isStaff: boolean; isAcademy?: boolean },
 ): RawItem {
   const stored = row.url && !row.url.startsWith('#') ? row.url : '/dashboard';
+  const actorAthleteId = row.actor_athlete_id ?? null;
   return {
     id: row.id,
     kind: row.kind,
     title: row.title_he,
     body: row.body_he,
     url: viewer
-      ? upgradeLegacyAcademyUrl(row.kind, stored, { viewerIsStaff: viewer.isStaff, actorAthleteId: row.actor_athlete_id ?? null })
+      ? upgradeCoachMessageUrl(
+          row.kind,
+          upgradeLegacyAcademyUrl(row.kind, stored, { viewerIsStaff: viewer.isStaff, actorAthleteId }),
+          { isAcademy: !!viewer.isAcademy, isStaff: viewer.isStaff },
+          actorAthleteId,
+        )
       : stored,
     sentAt: row.last_sent_at || '',
     unread: !!row.last_sent_at && row.last_sent_at > sinceIso,

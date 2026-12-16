@@ -10,6 +10,7 @@
  * handler's own comment — the POST path only reaches an athlete's backlog when
  * that athlete personally opens the app.
  */
+import { omitStoredGps, youthGpsStoreGuard } from '@/lib/youth/no-gps-store';
 import { NextResponse } from 'next/server';
 import { isStravaStrength } from '@/lib/activities/kinds';
 import { syncStravaStrength } from '@/lib/activities/strength-sync';
@@ -84,6 +85,8 @@ export async function runStravaSyncRequest(request: Request) {
     // Strava quota up from the outside.
     const recentOnly = !!body?.recentOnly;
     const supabase = createServerClient();
+    // S5 (flag `youth_no_gps_store`, off): no GPS stored for a U21 youth's run (lib/youth/no-gps-store.ts).
+    const noYouthGps = await youthGpsStoreGuard(supabase);
 
     // .returns<any[]>() — cols is a runtime string (not a literal), so Supabase
     // can't infer a field-shaped row type from it; that would otherwise fall
@@ -312,7 +315,7 @@ export async function runStravaSyncRequest(request: Request) {
               const route = routeFromSummaryPolyline(a.map?.summary_polyline);
               // Nothing to draw and the flag already admits it: leave the row
               // alone instead of writing the same `false` back on every sync.
-              if (route || claimsRoute) {
+              if ((route || claimsRoute) && !noYouthGps(athlete.id)) {
                 const { error: routeError } = await supabase
                   .from('athlete_activities')
                   .update(
@@ -397,7 +400,7 @@ export async function runStravaSyncRequest(request: Request) {
           // garmin_activity_id is NOT NULL + UNIQUE(athlete_id, garmin_activity_id).
           // Never reuse a shared sentinel like -1 — that only lets one Strava row insert.
           // Negative Strava id stays out of the positive Garmin id space.
-          const row = {
+          const fullRow = {
             athlete_id: athlete.id,
             strava_activity_id: a.id,
             garmin_activity_id: -a.id,
@@ -435,6 +438,7 @@ export async function runStravaSyncRequest(request: Request) {
             has_polyline: !!route,
             shoe_id: athlete.active_shoe_id || null,
           };
+          const row = noYouthGps(athlete.id) ? omitStoredGps(fullRow) : fullRow;
 
           let { data: inserted, error: insertError } = await supabase
             .from('athlete_activities')

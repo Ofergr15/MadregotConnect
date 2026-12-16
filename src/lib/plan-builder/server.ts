@@ -19,6 +19,14 @@ import { CHANGE_NOTICE_SCOPE, COPY_LAST_WEEK_PACE_SHIFT_SEC, DEFAULT_OVERWRITE_W
 import { shiftPaces } from './schedule';
 import { noteSwallowed, swallow } from '@/lib/errors/swallowed';
 
+/**
+ * Where a plan push opens. Both must be push targets (lib/notifications/push-targets.ts):
+ * the old `/today` and `/coach/plan` were known to neither client, so a tap 404'd on
+ * the web and fell to the home screen in the app.
+ */
+export const PLAN_RUNNER_URL = '/dashboard';
+export const PLAN_STAFF_URL = '/dashboard/week';
+
 type Db = ReturnType<typeof createServerClient>;
 
 export class MigrationPending extends Error { code = 'migration_pending'; }
@@ -62,7 +70,7 @@ export async function runParseJob(db: Db, id: string, input: ParseInput, notifyI
     await db.from('plan_parse_jobs').update({ status: 'done', stage: 'done', result, finished_at: new Date().toISOString() }).eq('id', id);
     if (notifyId) {
       await notifyAthlete({
-        athleteId: notifyId, kind: 'plan_parse_done', category: 'management', url: `/coach/plan?job=${id}`,
+        athleteId: notifyId, kind: 'plan_parse_done', category: 'management', url: `${PLAN_STAFF_URL}?job=${id}`,
         copy: (locale) => planParsedCopy(locale, { flagCount: result.flagCount }),
       }).catch(swallow('plan-builder.parseDoneNotify'));
     }
@@ -213,7 +221,7 @@ export async function copyLastWeek(db: Db, week: string, by: string, who: Who = 
 
 /** Who a publish reaches: the sentence above the publish button. Counts only — never the credential. */
 export async function audience(db: Db, who: Who = null) {
-  let q = db.from('athletes').select('garmin_auth, is_academy');
+  let q = db.from('athletes').select('garmin_auth:has_garmin, is_academy');
   q = who ? q.eq('id', who) : q.eq('status', 'active');
   const { data } = await q;
   const rows = (data as any[]) || [];
@@ -271,7 +279,7 @@ export async function requestRelease(db: Db, week: string, me: string, myName: s
     const q = db.from('plan_edit_locks').update({ release_requested_by: myName, release_requested_at: new Date().toISOString() }).eq('week_start', week);
     return sc ? scopeTo(q as any, who) : q;
   });
-  await notifyAthlete({ athleteId: row.editor_id, kind: 'plan_lock_release', category: 'management', url: '/coach/plan', title: 'בקשה לסיים עריכה', body: `בקשה מ־${myName} לערוך את תוכנית השבוע` }).catch(() => {});
+  await notifyAthlete({ athleteId: row.editor_id, kind: 'plan_lock_release', category: 'management', url: PLAN_STAFF_URL, title: 'בקשה לסיים עריכה', body: `בקשה מ־${myName} לערוך את תוכנית השבוע` }).catch(() => {});
   return true;
 }
 
@@ -334,14 +342,14 @@ export async function publishVersion(db: Db, v: VersionRow, opts: PublishOpts, b
     // docs/notifications-copy.md); only the default line and the titles follow the reader.
     const own = opts.message || (changes ? changeMessage(changes) : null);
     await notifyAthletes(targets.map((a): NotifyAthleteOptions => ({
-      athleteId: a.id, kind: changes ? 'plan_changed' : 'plan_published', category: 'program', url: '/today',
+      athleteId: a.id, kind: changes ? 'plan_changed' : 'plan_published', category: 'program', url: PLAN_RUNNER_URL,
       copy: (locale) => planPublishedCopy(locale, { changed: !!changes, body: own }),
     })));
     // The staff copy is about the club's week; a trainee's own week is their coach's business.
     if (changes && !who) {
       const staff = (await recipientsForKind('plan_changed', db)) ?? [];
       await notifyAthletes(staff.filter((id) => id !== by).map((id): NotifyAthleteOptions => ({
-        athleteId: id, kind: 'plan_changed', category: 'management', url: '/coach/plan', copy: (locale) => planChangedStaffCopy(locale, { body: own }),
+        athleteId: id, kind: 'plan_changed', category: 'management', url: PLAN_STAFF_URL, copy: (locale) => planChangedStaffCopy(locale, { body: own }),
       })));
     }
   }
@@ -579,7 +587,7 @@ export async function notifyPlanReady(db: Db, week: string, ids: string[]) {
   if (error) return 0;
   const want = (data || []).filter((a: { notification_prefs: Record<string, unknown> | null }) => a.notification_prefs?.plan_ready === true);
   await notifyAthletes(want.map((a: { id: string }): NotifyAthleteOptions => ({
-    athleteId: a.id, kind: 'plan_ready', category: 'plan_ready', url: '/today',
+    athleteId: a.id, kind: 'plan_ready', category: 'plan_ready', url: PLAN_RUNNER_URL,
     copy: (locale) => planReadyCopy(locale, { week }),
   })));
   return want.length;

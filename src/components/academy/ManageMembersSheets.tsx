@@ -17,6 +17,7 @@ import { CoachesPicker } from './CoachesPicker';
 import { MoveInPanel } from './MoveInPanel';
 import { personMatches } from '@/lib/search/match';
 import { usableAvatarUrl } from '@/lib/avatar-url';
+import { SizedImg } from '@/components/SizedImg';
 
 // The manager's sheets on the members tab: move to a coach (one trainee or many),
 // set the band for many, and add somebody — a club member, or someone new. Every
@@ -88,8 +89,7 @@ function Radio({ on }: { on: boolean }) {
 function Avatar({ name, url, coach, size = 36 }: { name: string; url?: string | null; coach?: boolean; size?: number }) {
   const src = usableAvatarUrl(url);
   if (src) {
-    // eslint-disable-next-line @next/next/no-img-element
-    return <img src={src} alt="" style={{ width: size, height: size }} className="shrink-0 rounded-full object-cover" />;
+    return <SizedImg src={src} px={size} alt="" style={{ width: size, height: size }} className="shrink-0 rounded-full object-cover" />;
   }
   return (
     <span

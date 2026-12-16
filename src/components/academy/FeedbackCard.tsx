@@ -1,6 +1,7 @@
 'use client';
 
 import { Quote } from 'lucide-react';
+import { useLocale, useTranslations } from 'next-intl';
 import { BidiText } from '@/components/BidiText';
 import { cn, israelToday } from '@/lib/utils';
 import {
@@ -96,6 +97,8 @@ export function FeedbackCard({
   showSentAt?: boolean;
   className?: string;
 }) {
+  const t = useTranslations('feedbackCard');
+  const locale = useLocale();
   const { execution, effort, action, note, sentAt, mentorName } = feedback;
   const laps = feedback.lapComments.filter(c => c.text.trim());
   // Only what was actually filled in. A card with three empty labelled sections
@@ -106,10 +109,10 @@ export function FeedbackCard({
     <div className={cn('rounded-card bg-card p-4 space-y-3.5', className)} dir="rtl">
       <div className="flex items-baseline justify-between gap-2">
         <h3 className="text-sm font-bold text-ink-900">
-          {heading ?? `המשוב שלך${mentorName ? ` מ${mentorName}` : ''}`}
+          {heading ?? (mentorName ? t('headingFrom', { name: mentorName }) : t('heading'))}
         </h3>
         {showSentAt && sentAt && (
-          <span className="shrink-0 text-[11px] text-ink-400">{fmtSentAt(sentAt)}</span>
+          <span className="shrink-0 text-[11px] text-ink-400">{fmtSentAt(sentAt, locale, { today: t('today'), yesterday: t('yesterday') })}</span>
         )}
       </div>
       {workoutName && (
@@ -117,12 +120,12 @@ export function FeedbackCard({
       )}
 
       {!hasBody && !action ? (
-        <p className="text-xs text-ink-400">המלווה עוד לא כתב על האימון הזה.</p>
+        <p className="text-xs text-ink-400">{t('empty')}</p>
       ) : (
         <>
           {execution.length > 0 && (
             <div>
-              <Label>מה קרה באימון</Label>
+              <Label>{t('whatHappened')}</Label>
               <div className="flex flex-wrap gap-1.5">
                 {execution.map(t => (
                   <span
@@ -141,7 +144,7 @@ export function FeedbackCard({
 
           {effort && effort in EFFORT_LABELS && (
             <div>
-              <Label>תחושה</Label>
+              <Label>{t('feel')}</Label>
               <span className="rounded-pill bg-page px-2.5 py-1 text-xs font-semibold text-ink-700">
                 {EFFORT_LABELS[effort as keyof typeof EFFORT_LABELS]}
               </span>
@@ -150,7 +153,7 @@ export function FeedbackCard({
 
           {laps.length > 0 && (
             <div>
-              <Label>על חזרות מסוימות</Label>
+              <Label>{t('onReps')}</Label>
               <div className="space-y-1.5">
                 {laps.map(c => (
                   <div key={c.index} className="rounded-lg bg-page px-2.5 py-2">
@@ -178,7 +181,7 @@ export function FeedbackCard({
 
           {action && (
             <div className="pt-0.5">
-              <Label>מה ממשיכים מכאן</Label>
+              <Label>{t('whatNext')}</Label>
               <div className={cn('rounded-lg px-3 py-2.5 text-sm font-bold', ACTION_TONE[action])}>
                 {ACTION_LABELS[action]}
               </div>
@@ -198,7 +201,7 @@ function Label({ children }: { children: React.ReactNode }) {
  * When it was written, in the only terms that matter to someone deciding whether
  * they have already read it: today, yesterday, or a date.
  */
-function fmtSentAt(iso: string): string {
+function fmtSentAt(iso: string, locale: string, words: { today: string; yesterday: string }): string {
   const then = new Date(iso);
   if (Number.isNaN(then.getTime())) return '';
   // Israel wall-clock, not the device's. Mounted under a run this only ever ran on
@@ -207,7 +210,7 @@ function fmtSentAt(iso: string): string {
   // throws out the whole tree.
   const key = israelToday(then);
   const today = israelToday();
-  if (key >= today) return 'היום';
-  if (key === israelToday(new Date(Date.now() - 86400000))) return 'אתמול';
-  return then.toLocaleDateString('he-IL', { day: 'numeric', month: 'short', timeZone: 'Asia/Jerusalem' });
+  if (key >= today) return words.today;
+  if (key === israelToday(new Date(Date.now() - 86400000))) return words.yesterday;
+  return then.toLocaleDateString(locale === 'he' ? 'he-IL' : 'en-GB', { day: 'numeric', month: 'short', timeZone: 'Asia/Jerusalem' });
 }

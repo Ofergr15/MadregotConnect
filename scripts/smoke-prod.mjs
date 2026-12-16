@@ -7,11 +7,18 @@
  * Supabase's password grant, the same JWT the app sends, and checks the routes a release
  * just shipped. Run by .github/workflows/prod-smoke.yml after the daily release.
  *
+ * Also the hourly prod synthetic (qa-gate §6.1.6, Q-006): the same workflow on a schedule.
+ *
  * env: SMOKE_BASE_URL (default https://www.madregot.app), SUPABASE_URL, SUPABASE_ANON_KEY,
- *      SMOKE_EMAIL, SMOKE_PASSWORD, SMOKE_TRAINEE_ID (optional: an academy trainee's athlete id)
+ *      SMOKE_EMAIL, SMOKE_PASSWORD, SMOKE_TRAINEE_ID (optional: an academy trainee's athlete id),
+ *      SMOKE_REQUIRE_ACCOUNT=1 (hourly runs: no account configured is a FAILURE, not a skip —
+ *      a synthetic that only checks anonymous gates must never read as green),
+ *      SMOKE_RESULT_PATH (optional: writes {at, base, ok, checks:[{name, ok}]} — names and
+ *      verdicts only, no response values — for the qa-gate to read from the run artifact).
  */
+import { writeFileSync } from 'node:fs';
 const BASE = process.env.SMOKE_BASE_URL || 'https://www.madregot.app';
-const { SUPABASE_URL, SUPABASE_ANON_KEY, SMOKE_EMAIL, SMOKE_PASSWORD, SMOKE_TRAINEE_ID } = process.env;
+const { SUPABASE_URL, SUPABASE_ANON_KEY, SMOKE_EMAIL, SMOKE_PASSWORD, SMOKE_TRAINEE_ID, SMOKE_REQUIRE_ACCOUNT, SMOKE_RESULT_PATH } = process.env;
 
 const results = [];
 const check = async (name, fn) => {
@@ -53,6 +60,7 @@ async function main() {
 
   if (!SUPABASE_URL || !SUPABASE_ANON_KEY || !SMOKE_EMAIL || !SMOKE_PASSWORD) {
     console.log('No smoke account configured (SMOKE_EMAIL / SMOKE_PASSWORD secrets): signed-in checks skipped.');
+    if (SMOKE_REQUIRE_ACCOUNT === '1') results.push(['smoke account configured', 'FAIL: SMOKE_EMAIL / SMOKE_PASSWORD / SUPABASE_URL / SUPABASE_ANON_KEY secrets missing']);
   } else {
     const auth = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
       method: 'POST',
@@ -75,6 +83,15 @@ async function main() {
         const r = await get(`${pb}?athleteId=not-a-uuid`, token);
         expect(r.status === 400, `got ${r.status}`);
       });
+      // The screens every member opens first (hourly synthetic, Q-006). Reads only.
+      await check('feed reads (200)', async () => {
+        const r = await get('/api/feed?limit=5', token);
+        expect(r.status === 200, `got ${r.status} keys=${shape(r.body)}`);
+      });
+      await check('dashboard/weekly reads (200)', async () => {
+        const r = await get('/api/dashboard/weekly', token);
+        expect(r.status === 200 && typeof r.body?.hasPlan === 'boolean', `got ${r.status} keys=${shape(r.body)}`);
+      });
       if (SMOKE_TRAINEE_ID) {
         await check('trainee week reads with fromClub (200)', async () => {
           const r = await get(`${pb}?athleteId=${SMOKE_TRAINEE_ID}`, token);
@@ -86,6 +103,11 @@ async function main() {
     }
   }
 
+  if (SMOKE_RESULT_PATH) {
+    const ok = results.every(([, v]) => v === 'ok');
+    writeFileSync(SMOKE_RESULT_PATH, JSON.stringify({ at: new Date().toISOString(), base: BASE, ok,
+      checks: results.map(([name, v]) => ({ name, ok: v === 'ok' })) }, null, 1));
+  }
   for (const [n, s] of results) console.log(`${s === 'ok' ? '✓' : '✗'} ${n}${s === 'ok' ? '' : ` — ${s}`}`);
   if (results.some(([, s]) => s !== 'ok')) process.exit(1);
 }
