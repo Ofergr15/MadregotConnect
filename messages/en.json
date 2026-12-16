@@ -2524,6 +2524,7 @@
     "syncUpToDate": "Up to date · {time}",
     "syncFailed": "Sync didn't go through. Try again",
     "syncTimedOut": "Sync is taking too long. Try again",
+    "syncReconnect": "{provider, select, strava {Strava is disconnected} other {Garmin is disconnected}}. You can reconnect it in your profile",
     "sync": "Sync",
     "km": "km",
     "runs": "runs",
