@@ -25,7 +25,7 @@ const toneVar = (t?: Tone) =>
   t === 'ok' ? 'var(--p-green)' : t === 'bad' ? 'var(--p-red)' : t === 'warn' ? 'var(--p-amber)' : t === 'violet' ? 'var(--p-violet)' : t === 'accent' ? 'var(--p-accent)' : 'var(--p-text)';
 
 export type Item = { id: string; title?: string; priority?: string; stage?: string; needs_owner?: string; note?: string; milestone?: string | null; done?: boolean; lane?: string | null; eta?: string | null; created?: string | null; link?: string | null; owner_session?: string | null; started?: string | null; done_at?: string | null; evidence?: { green?: boolean } | null };
-export type Labels = { evidenceOk: string; evidenceBad: string; empty: string; done: string; inProgress: string; left: string };
+export type Labels = { evidenceOk: string; evidenceBad: string; empty: string; done: string; inProgress: string; left: string; trendUnit?: string };
 
 export function Pill({ children, tone }: { children: ReactNode; tone?: Tone }) {
   return (
@@ -85,8 +85,8 @@ export function ItemRow({ i, l, onOpen }: { i: Item; l: Labels; onOpen?: (i: Ite
       className="flex min-h-[48px] w-full items-start gap-3 border-t py-2.5 text-start first:border-t-0 active:opacity-60" style={{ borderColor: 'var(--p-border)' }}>
       <span className="mt-0.5 min-w-[50px] font-mono text-[12px]" style={{ color: 'var(--p-muted)' }}>{i.id}</span>
       <span className="flex-1 text-[15px] leading-snug" style={{ color: 'var(--p-text)' }}>
-        {i.title}
-        {i.note ? <div className="mt-0.5 text-[13px]" style={{ color: 'var(--p-muted)' }}>{String(i.note).slice(0, 140)}</div> : null}
+        <span dir="auto" className="block text-right">{i.title}</span>
+        {i.note ? <div dir="auto" className="mt-0.5 text-right text-[13px]" style={{ color: 'var(--p-muted)' }}>{String(i.note).slice(0, 140)}</div> : null}
       </span>
       <span className="flex shrink-0 flex-col items-end gap-1">
         {i.priority ? <Pill tone={i.priority === 'P0' ? 'bad' : i.priority === 'P1' ? 'warn' : undefined}>{i.priority}</Pill> : null}
@@ -112,7 +112,7 @@ export function Bars({ bars, l, onPick }: { bars: Bar[]; l: Labels; onPick?: (b:
           <button type="button" key={b.key ?? k} onClick={() => onPick?.(b)} disabled={!onPick} className="block w-full text-start active:opacity-60">
             <div className="mb-1.5 flex justify-between text-[14px]">
               <span style={{ color: 'var(--p-text)' }}>{b.title ?? b.key}</span>
-              <span className="tabular-nums" style={{ color: 'var(--p-muted)' }}>{b.done ?? 0}/{barTotal(b)}</span>
+              <span className="tabular-nums" style={{ color: 'var(--p-muted)' }}>{b.done ?? 0}/{barTotal(b)}{b.inProgress ? ` · ${b.inProgress} ${l.inProgress}` : ''}</span>
             </div>
             <div className="flex h-2 gap-0.5 overflow-hidden rounded-full" style={{ background: 'var(--p-surface2)' }} role="img"
               aria-label={`${l.done} ${b.done ?? 0}, ${l.inProgress} ${b.inProgress ?? 0}, ${l.left} ${b.left ?? 0}`}>
@@ -136,7 +136,8 @@ export function Trend({ points, l }: { points: TrendPoint[]; l: Labels }) {
   if (!points.length) return <Empty text={l.empty} />;
   const max = Math.max(1, ...points.map((p) => (p.done ?? 0) + (p.checks ?? 0)));
   return (
-    <div className="flex h-28 items-end gap-2" dir="ltr">
+    <>
+    <div className="flex h-28 items-end gap-2">
       {points.map((p, k) => {
         const v = (p.done ?? 0) + (p.checks ?? 0);
         const last = k === points.length - 1;
@@ -144,11 +145,13 @@ export function Trend({ points, l }: { points: TrendPoint[]; l: Labels }) {
           <div key={p.date} className="flex flex-1 flex-col items-center gap-1">
             <span className="text-[11px] tabular-nums" style={{ color: 'var(--p-muted)' }}>{v}</span>
             <div className="w-full rounded-md" style={{ height: `${(v / max) * 70}px`, minHeight: 3, background: last ? 'var(--p-accent)' : 'var(--p-surface2)' }} />
-            <span className="text-[10px]" style={{ color: 'var(--p-muted)' }}>{p.date.slice(8, 10)}.{p.date.slice(5, 7)}</span>
+            <span className="text-[11px]" style={{ color: 'var(--p-muted)' }}>{p.date.slice(8, 10)}.{p.date.slice(5, 7)}</span>
           </div>
         );
       })}
     </div>
+    {l.trendUnit ? <div className="mt-2 text-[12px]" style={{ color: 'var(--p-muted)' }}>{l.trendUnit}</div> : null}
+    </>
   );
 }
 

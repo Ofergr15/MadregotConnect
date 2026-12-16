@@ -105,7 +105,7 @@ function morningQuestions() {
     const kind = criticalKind(line);
     if (!kind) continue;
     const def = (line.match(/ברירת מחדל:\s*([^.]+)/) || [])[1]?.trim() || null;
-    const question = line.replace(/ברירת מחדל:[^.]*\.?/, '').replace(/\*\*?אין ברירת מחדל\*\*?[^.]*\.?/, '').trim();
+    const question = line.replace(/ברירת מחדל:[^.]*\.?/, '').replace(/אין ברירת מחדל[^.]*\.?/, '').trim();
     out.push({ id: `${f.replace('.md', '')}#${m[1]}`, kind, question: question.slice(0, 300), recommended: def, items: [...new Set(line.match(/Q-\d+/g) || [])] });
   }
   return out;

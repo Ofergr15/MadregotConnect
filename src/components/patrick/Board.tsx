@@ -15,7 +15,13 @@ const STAGE_COLOR: Record<Stage, string> = {
 const PER_STAGE = 3;
 const muted = { color: 'var(--p-muted)' };
 
-const dayTime = (iso?: string | null) => (iso ? new Date(iso).toLocaleString('he-IL', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' }) : '');
+// "16.12 · 07:22" — no comma, so the date and time can't swap places inside RTL text.
+const dayTime = (iso?: string | null) => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  const p = (o: Intl.DateTimeFormatOptions) => d.toLocaleString('en-GB', { ...o, timeZone: 'Asia/Jerusalem' });
+  return `${p({ day: 'numeric' })}.${p({ month: 'numeric' })} · ${p({ hour: '2-digit', minute: '2-digit', hour12: false })}`;
+};
 
 export function Dot({ color, pulse }: { color: string; pulse?: boolean }) {
   return (
@@ -109,17 +115,17 @@ export function LiveBoard({ board, team, questions, today, onItem, onAgent, onSt
       <h2 className="mb-2 mt-4 text-[13px] font-semibold" style={muted}>{t('todayTitle')}</h2>
       <div className="mb-3 grid grid-cols-3 gap-2">
         {tiles.map((x) => (
-          <button key={x.k} type="button" onClick={() => onTile(x.k)}
-            className="min-h-[88px] rounded-2xl border px-2.5 py-3 text-start active:opacity-60" style={{ borderColor: 'var(--p-border)', background: 'var(--p-surface)' }}>
+          <button key={x.k} type="button" onClick={() => onTile(x.k)} disabled={x.k === 'prs'}
+            className="min-h-[88px] rounded-2xl border px-2.5 py-3 text-start active:opacity-60 disabled:active:opacity-100" style={{ borderColor: 'var(--p-border)', background: 'var(--p-surface)' }}>
             <b className="block text-[26px] leading-none tabular-nums" style={{ color: x.n ? x.color : 'var(--p-muted)' }}>{x.n}</b>
             <span className="mt-1.5 block text-[13px] leading-tight">{t(`tile_${x.k}`)}</span>
-            <span className="mt-1 block text-[11px] leading-tight" style={muted}>{x.hint}</span>
+            <span className="mt-1 block text-[12px] leading-tight" style={muted}>{x.hint}</span>
           </button>
         ))}
       </div>
 
       {failed.length ? (
-        <Section title={t('failuresTitle', { count: failed.length })} tone="bad">
+        <Section title={t('failuresTitle', { count: failed.length })} sub={t('nextStepDefault')} tone="bad">
           {failed.map((a) => (
             <Row key={a.agent} onClick={() => onAgent(a)}>
               <span className="flex items-baseline justify-between gap-2">
@@ -127,7 +133,7 @@ export function LiveBoard({ board, team, questions, today, onItem, onAgent, onSt
                 {a.ts ? <span className="shrink-0 text-[12px]" style={muted}>{t('stuckSince', { when: dayTime(a.ts) })}</span> : null}
               </span>
               <span className="mt-1 block text-[14px] leading-snug">{a.last || (a.stale ? t('noReport') : a.what)}</span>
-              <span className="mt-1 block text-[13px]" style={muted}>{t('nextStep')} <span style={{ color: 'var(--p-text)' }}>{a.action || t('nextStepDefault')}</span></span>
+              {a.action ? <span className="mt-1 block text-[13px]" style={muted}>{t('nextStep')} <span style={{ color: 'var(--p-text)' }}>{a.action}</span></span> : null}
             </Row>
           ))}
         </Section>
@@ -160,7 +166,7 @@ export function LiveBoard({ board, team, questions, today, onItem, onAgent, onSt
                         <span className="font-mono">{i.id}</span>
                         {blocked ? <span style={{ color: 'var(--p-red)' }}>{t('blocked')}</span> : s === 'owner' ? <span style={{ color: 'var(--p-amber)' }}>{t(`kind_${decisionKind(i.needs_owner)}`)}</span> : null}
                       </span>
-                      <span className="mt-0.5 block text-[15px] leading-snug">{i.title}</span>
+                      <span dir="auto" className="mt-0.5 block text-right text-[15px] leading-snug">{i.title}</span>
                       {who && (s === 'working' || s === 'qa') ? (
                         <span className="mt-2 flex items-center gap-2 text-[13px]">
                           <Dot color={STAGE_COLOR[s]} />
@@ -196,7 +202,7 @@ export function TeamBoard({ team, onAgent }: { team: BoardAgent[]; onAgent: (a: 
         {t('teamSummary', { working: team.filter((a) => agentStatus(a) === 'working').length, failed: team.filter((a) => agentStatus(a) === 'failed').length, waiting: team.filter((a) => agentStatus(a) === 'waiting').length })}
       </p>
       {groups.map(({ g, xs }) => (
-        <Section key={g} title={t(`group_${g}`, { count: xs.length })} sub={t(`groupHint_${g}`)} tone={g === 'failed' ? 'bad' : undefined}>
+        <Section key={g} title={t(`group_${g}`, { count: xs.length })} sub={g === 'failed' ? t('nextStepDefault') : t(`groupHint_${g}`)} tone={g === 'failed' ? 'bad' : undefined}>
           {xs.map((a) => (
             <Row key={a.agent} onClick={() => onAgent(a)}>
               <span className="flex items-center gap-2">
@@ -205,7 +211,7 @@ export function TeamBoard({ team, onAgent }: { team: BoardAgent[]; onAgent: (a: 
                 {a.role ? <span className="truncate text-[12px]" style={muted}>{a.role}</span> : null}
               </span>
               <span className="mt-1 block text-[14px] leading-snug" style={g === 'failed' ? undefined : muted}>{(g === 'failed' ? a.last : null) || a.what}</span>
-              {g === 'failed' ? <span className="mt-1 block text-[13px]" style={muted}>{t('nextStep')} <span style={{ color: 'var(--p-text)' }}>{a.action || t('nextStepDefault')}</span></span> : null}
+              {g === 'failed' && a.action ? <span className="mt-1 block text-[13px]" style={muted}>{t('nextStep')} <span style={{ color: 'var(--p-text)' }}>{a.action}</span></span> : null}
               {a.ts ? <span className="mt-1 block text-[12px]" style={muted}>{g === 'failed' ? t('stuckSince', { when: dayTime(a.ts) }) : t('lastRun', { when: dayTime(a.ts) })}</span> : null}
             </Row>
           ))}

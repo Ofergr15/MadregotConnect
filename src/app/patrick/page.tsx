@@ -59,11 +59,17 @@ export default function PatrickPage() {
   // 'connecting' until a fresh server answer arrives (first load, and every return to the app):
   // the chip is red only when the SERVER's newest snapshot is old, never from a stale copy in memory.
   const [conn, setConn] = useState<'connecting' | 'ok'>('connecting');
+  const [netFail, setNetFail] = useState(false);
+  const [sendErr, setSendErr] = useState(false);
+  const [toast, setToast] = useState<{ text: string; bad: boolean } | null>(null);
+  const [focusMsg, setFocusMsg] = useState<number | null>(null);
   const [answered, setAnswered] = useState<Set<string>>(() => new Set());
   const loadState = useCallback(async () => {
     const r = await call<State>('/api/patrick/state');
     if (r.status === 401 || r.status === 403) return setDenied(r.status);
-    if (r.data) { setState(r.data); setConn('ok'); }
+    if (r.data) { setState(r.data); setConn('ok'); setNetFail(false); }
+    // A failed refresh keeps the last data on screen but says so; it never paints it as fresh or as red.
+    else if (r.status === 0 || r.status >= 500) { setNetFail(true); setConn('ok'); }
   }, []);
   const loadMsgs = useCallback(async () => {
     const r = await call<{ messages: Msg[] }>('/api/patrick/messages?since=0');
@@ -82,7 +88,8 @@ export default function PatrickPage() {
         || (isStandalone() && window.history.length <= 1);
       if (fromIcon) localStorage.setItem(PATRICK_APP_KEY, '1');
       // A push for one question deep-links here as ?m=<message id>: open the chat on it.
-      if (new URLSearchParams(window.location.search).get('m')) setTab('chat');
+      const m = Number(new URLSearchParams(window.location.search).get('m'));
+      if (m) { setFocusMsg(m); setTab('chat'); }
     } catch {}
   }, []);
 
@@ -101,12 +108,22 @@ export default function PatrickPage() {
       if (!stop) timer = setTimeout(tick, 5_000 * 2 ** fails > 60_000 ? 60_000 : 5_000 * 2 ** fails);
     };
     timer = setTimeout(tick, 5_000);
-    const onVis = () => { if (document.visibilityState === 'visible') { fails = 0; clearTimeout(timer); setConn('connecting'); setClock(Date.now()); loadState(); tick(); } };
+    let hiddenAt = 0;
+    const onVis = () => {
+      if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
+      // Back after a long time away: start from the home screen, not wherever it was left.
+      if (hiddenAt && Date.now() - hiddenAt > 30 * 60_000) setTab('home');
+      fails = 0; clearTimeout(timer); setConn('connecting'); setClock(Date.now()); loadState(); tick();
+    };
     document.addEventListener('visibilitychange', onVis);
     return () => { stop = true; clearTimeout(timer); document.removeEventListener('visibilitychange', onVis); };
   }, [loadState, loadMsgs]);
 
-  useEffect(() => { if (tab === 'chat') bottom.current?.scrollIntoView(); }, [tab, msgs.length]);
+  useEffect(() => {
+    if (tab !== 'chat') return;
+    const el = focusMsg ? document.getElementById(`m-${focusMsg}`) : null;
+    if (el) el.scrollIntoView({ block: 'center' }); else bottom.current?.scrollIntoView();
+  }, [tab, msgs.length, focusMsg]);
 
   async function send(preset?: string) {
     const v = (preset ?? text).trim();
@@ -114,12 +131,15 @@ export default function PatrickPage() {
     setBusy(true);
     const r = await call('/api/patrick/inbox', { method: 'POST', body: JSON.stringify({ text: v.slice(0, 4000) }) });
     setBusy(false);
+    setSendErr(r.status !== 200);
     if (r.status === 200) { setText(''); loadMsgs(); }
   }
   async function answer(id: number, option: string) {
-    await call('/api/patrick/answer', { method: 'POST', body: JSON.stringify({ id, option }) });
+    const r = await call('/api/patrick/answer', { method: 'POST', body: JSON.stringify({ id, option }) });
     loadMsgs();
+    return r.status === 200 || r.status === 409; // 409: already answered — the answer stands
   }
+  const flash = (text: string, bad = false) => { setToast({ text, bad }); setTimeout(() => setToast(null), 4000); };
 
   const theme = { ...PATRICK_THEME, background: 'var(--p-bg)', color: 'var(--p-text)' } as React.CSSProperties;
 
@@ -143,7 +163,7 @@ export default function PatrickPage() {
   const q = state?.queue?.payload ?? {};
   const team = (state?.team?.payload ?? []).map((a) => ({ ...a, stale: a.stale ?? (a.state !== 'stopped' && !!a.ts && Date.now() - Date.parse(a.ts) > STALE_MS) }));
   const reports = state?.report?.payload ?? [];
-  const l: Labels = { evidenceOk: t('evidenceOk'), evidenceBad: t('evidenceBad'), empty: t('emptyCard'), done: t('done'), inProgress: t('inProgress'), left: t('left') };
+  const l: Labels = { evidenceOk: t('evidenceOk'), evidenceBad: t('evidenceBad'), empty: t('emptyCard'), done: t('done'), inProgress: t('inProgress'), left: t('left'), trendUnit: t('trendUnit') };
   const list = (xs: Item[] | undefined, empty: string, max = 99) =>
     xs && xs.length ? xs.slice(0, max).map((i) => <ItemRow key={i.id} i={i} l={l} onOpen={setOpen} />) : <Empty text={empty} />;
   const pr = q.progress ?? {};
@@ -151,6 +171,7 @@ export default function PatrickPage() {
   const tone = today.status === 'green' ? 'ok' : today.status === 'amber' ? 'warn' : today.status === 'red' ? 'bad' : undefined;
   const live = !!state?.queue?.ts && clock - Date.parse(state.queue.ts) < LIVE_MS;
   const loading = !state || conn === 'connecting';
+  const hasQueue = !!state?.queue;
   const board = buildBoard((q.all ?? []) as BoardItem[], ilDay(clock), (iso) => ilDay(Date.parse(iso)));
   const a_ = ago(state?.queue?.ts, clock);
   const agoText = a_ ? t(`ago_${a_.unit}`, { n: a_.n }) : '';
@@ -159,15 +180,21 @@ export default function PatrickPage() {
   const questionRow = (q: OwnerQuestion) => msgs.find((m) => m.kind === 'question' && m.body.startsWith(`[${q.id}]`));
   const questions = (q.owner_questions ?? []).filter((x) => !answered.has(x.id) && !questionRow(x)?.answer);
   async function answerCritical(x: OwnerQuestion, option: string) {
-    setAnswered((s) => new Set(s).add(x.id));
+    // The card stays until the answer is actually stored; a failure says so and keeps it.
     const row = questionRow(x);
-    if (row && row.options?.includes(option)) await answer(row.id, option);
-    else await call('/api/patrick/inbox', { method: 'POST', body: JSON.stringify({ text: `[${x.id}] ${option}` }) });
+    const ok = row && row.options?.includes(option) ? await answer(row.id, option)
+      : (await call('/api/patrick/inbox', { method: 'POST', body: JSON.stringify({ text: `[${x.id}] ${option}` }) })).status === 200;
+    if (ok) { setAnswered((s) => new Set(s).add(x.id)); flash(t('answeredToast', { option })); }
+    else flash(t('answerFailed'), true);
     loadMsgs();
   }
+  const firstOpenQuestion = () => {
+    const m = msgs.find((x) => x.kind === 'question' && !x.answer);
+    if (m) setFocusMsg(m.id);
+    setTab('chat');
+  };
   const onTile = (k: TileKey) => {
     if (k === 'agents') return setTab('team');
-    if (k === 'prs') { window.open('https://github.com/Ofergr15/MadregotConnect/pulls', '_blank', 'noopener'); return; }
     if (k === 'done') return pick('stage:live', t('tile_done'));
     if (k === 'working') return pick('stage:working', t('tile_working'));
     if (k === 'bugs') return pick('bugs', t('tile_bugs'));
@@ -186,18 +213,35 @@ export default function PatrickPage() {
       <main className="px-4 pt-5">
         {tab === 'home' && (
           <>
-            <div className="text-[14px]" style={muted}>{dateLine}</div>
-            <div className="mb-5 mt-1 flex items-center justify-between gap-3">
-              <h1 className="text-[30px] font-bold leading-tight">{t(greet)}</h1>
-              <button type="button" onClick={() => setTab('team')} className="flex items-center gap-2 rounded-full border px-3 py-1.5 text-[13px] active:opacity-60" style={{ borderColor: 'var(--p-border)', background: 'var(--p-surface)' }}>
-                <Dot pulse={live} color={loading ? 'var(--p-muted)' : live ? 'var(--p-green)' : 'var(--p-red)'} />
-                {loading ? t('connecting') : live ? t('liveAgo', { ago: agoText }) : t('offAgo', { ago: agoText })}
+            <div className="flex min-h-11 items-center justify-between gap-3">
+              <span className="truncate text-[14px]" style={muted}>{dateLine}</span>
+              <button type="button" onClick={() => setTab('team')} className="flex min-h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-full border px-3 text-[13px] active:opacity-60" style={{ borderColor: 'var(--p-border)', background: 'var(--p-surface)' }}>
+                <Dot pulse={live && !loading && !netFail} color={loading || !hasQueue || netFail ? 'var(--p-muted)' : live ? 'var(--p-green)' : 'var(--p-red)'} />
+                {loading ? (netFail ? t('noNetTitle') : t('connecting')) : !hasQueue ? t('noSnapshotChip') : netFail ? t('noNetChip', { ago: agoText }) : live ? t('liveAgo', { ago: agoText }) : t('offAgo', { ago: agoText })}
               </button>
             </div>
+            <h1 className="mb-5 text-[30px] font-bold leading-tight">{t(greet)}</h1>
 
-            <LiveBoard board={board} team={team} questions={questions} today={q.today ?? {}}
-              onItem={setOpen} onAgent={setAgentOpen} onAnswer={answerCritical} onTile={onTile} onMoreQuestions={() => setTab('chat')}
-              onStage={(s: Stage) => pick(`stage:${s}`, t(`stage2_${s}`))} />
+            {/* Never show zeros or "nothing needs you" as facts when there is no fresh data. */}
+            {!hasQueue ? (
+              <Card>
+                <div className="text-[16px] font-semibold">{loading ? (netFail ? t('noNetTitle') : t('connecting')) : t('noSnapshotTitle')}</div>
+                <p className="mt-1 text-[14px] leading-relaxed" style={muted}>{loading ? (netFail ? t('noNetBody') : t('connectingBody')) : t('noSnapshotBody')}</p>
+              </Card>
+            ) : null}
+            {hasQueue && netFail && !loading ? (
+              <div role="status" className="mb-3 rounded-2xl border px-4 py-3 text-[14px]" style={{ borderColor: 'var(--p-border)', background: 'var(--p-surface)' }}>{t('noNetBody')}</div>
+            ) : null}
+            {hasQueue && !live && !loading && !netFail ? (
+              <div role="status" className="mb-3 rounded-2xl border px-4 py-3 text-[14px] leading-relaxed"
+                style={{ borderColor: 'color-mix(in srgb, var(--p-red) 45%, var(--p-border))', background: 'var(--p-surface)' }}>
+                {t('staleBanner', { when: state?.queue?.ts ? `${new Date(state.queue.ts).toLocaleDateString('en-GB', { day: 'numeric', month: 'numeric', timeZone: 'Asia/Jerusalem' }).replace('/', '.')} · ${new Date(state.queue.ts).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Jerusalem' })}` : '' })}
+              </div>
+            ) : null}
+
+            {hasQueue ? <LiveBoard board={board} team={team} questions={questions} today={q.today ?? {}}
+              onItem={setOpen} onAgent={setAgentOpen} onAnswer={answerCritical} onTile={onTile} onMoreQuestions={firstOpenQuestion}
+              onStage={(s: Stage) => pick(`stage:${s}`, t(`stage2_${s}`))} /> : null}
             <div className="mt-1 text-center text-[12px]" style={muted}>
               {q.updated ? t('updated', { when: new Date(q.updated).toLocaleString('he-IL', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' }) }) : t('subtitle')}
             </div>
@@ -221,14 +265,14 @@ export default function PatrickPage() {
                 </Card>
               )}
               {chatMsgs.map((m) => (
-                <div key={m.id}
-                  className={`max-w-[85%] whitespace-pre-wrap break-words rounded-2xl px-4 py-2.5 text-[15px] leading-relaxed ${m.dir === 'in' ? 'self-start' : 'self-end border'}`}
+                <div key={m.id} id={`m-${m.id}`}
+                  className={`max-w-[85%] ${focusMsg === m.id ? 'ring-2 ring-[var(--p-amber)]' : ''} whitespace-pre-wrap break-words rounded-2xl px-4 py-2.5 text-[15px] leading-relaxed ${m.dir === 'in' ? 'self-start' : 'self-end border'}`}
                   style={m.dir === 'in' ? { background: 'var(--p-accent)', color: '#0b0d12' } : { background: 'var(--p-surface)', borderColor: 'var(--p-border)' }}>
-                  {m.kind === 'report' ? `${t('reportPrefix')} ${m.body}` : m.body}
+                  {m.kind === 'report' ? `${t('reportPrefix')} ${m.body}` : m.body.replace(/^\[[^\]]{1,60}\]\s*/, '')}
                   {m.kind === 'question' && m.options ? (
                     <div className="mt-2.5 flex flex-wrap gap-2">
                       {m.options.map((o) => {
-                        const on = m.answer ? o === m.answer : o === m.def;
+                        const on = !!m.answer && o === m.answer; // the default is labelled below, never painted as chosen
                         return (
                           <button key={o} disabled={!!m.answer} onClick={() => answer(m.id, o)}
                             className="min-h-11 rounded-2xl border px-4 text-[14px] disabled:opacity-60"
@@ -239,8 +283,10 @@ export default function PatrickPage() {
                       })}
                     </div>
                   ) : null}
-                  {m.kind === 'question' && m.deadline && !m.answer ? (
-                    <div className="mt-1.5 text-[12px]" style={muted}>{t('defaultAt', { def: m.def ?? '', when: m.deadline.replace('T', ' ').slice(0, 16) })}</div>
+                  {m.kind === 'question' && !m.answer && m.def ? (
+                    <div className="mt-1.5 text-[12px]" style={muted}>
+                      {m.deadline ? t('defaultAt', { def: m.def, when: new Date(m.deadline).toLocaleString('he-IL', { weekday: 'short', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' }) }) : t('defaultIs', { def: m.def })}
+                    </div>
                   ) : null}
                   <div className="mt-1 text-[11px] opacity-70">
                     {new Date(m.ts).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })}
@@ -323,6 +369,7 @@ export default function PatrickPage() {
         <form onSubmit={(e) => { e.preventDefault(); send(); }}
           className="fixed inset-x-0 bottom-[calc(64px+env(safe-area-inset-bottom))] mx-auto flex max-w-xl items-end gap-2 px-3 py-2"
           style={{ background: 'var(--p-bg)' }}>
+          {sendErr ? <div role="alert" className="absolute -top-6 start-4 text-[13px]" style={{ color: 'var(--p-red)' }}>{t('sendFailed')}</div> : null}
           <textarea value={text} onChange={(e) => setText(e.target.value)} rows={1} maxLength={4000} placeholder={t('placeholder')}
             className="min-h-12 flex-1 resize-none rounded-2xl border px-4 py-3 text-base outline-none"
             style={{ background: 'var(--p-surface)', borderColor: 'var(--p-border)', color: 'var(--p-text)' }} />
@@ -330,6 +377,13 @@ export default function PatrickPage() {
             style={{ background: 'var(--p-accent)', color: '#0b0d12' }}>{t('send')}</button>
         </form>
       )}
+
+      {toast ? (
+        <div role="status" className="fixed inset-x-4 bottom-[calc(76px+env(safe-area-inset-bottom))] z-40 mx-auto max-w-md rounded-2xl border px-4 py-3 text-center text-[15px]"
+          style={{ background: 'var(--p-surface2)', borderColor: toast.bad ? 'var(--p-red)' : 'var(--p-border)', color: toast.bad ? 'var(--p-red)' : 'var(--p-text)' }}>
+          {toast.text}
+        </div>
+      ) : null}
 
       {report && (
         <div className="fixed inset-0 z-50 flex flex-col" style={{ background: 'var(--p-bg)' }}>
@@ -382,7 +436,7 @@ export default function PatrickPage() {
               ))}
             </dl>
             <div className="flex gap-2">
-              <button onClick={() => { setText(t('askAbout', { id: open.id })); setOpen(null); setTab('chat'); }}
+              <button onClick={() => { setText(t('askAbout', { id: open.id, title: String(open.title ?? '').slice(0, 80) })); setOpen(null); setTab('chat'); }}
                 className="min-h-12 flex-1 rounded-2xl font-semibold" style={{ background: 'var(--p-accent)', color: '#0b0d12' }}>{t('askPatrick')}</button>
               <button onClick={() => setOpen(null)} className="min-h-12 rounded-2xl border px-5" style={{ borderColor: 'var(--p-border)' }}>{t('close')}</button>
             </div>
