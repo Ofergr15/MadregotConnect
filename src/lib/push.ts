@@ -1223,6 +1223,11 @@ export async function persistNotifications(
  */
 interface NotifyAthleteBase {
   athleteId: string;
+  /**
+   * The recipient's language when the caller already has it (notifyAthletes reads a whole
+   * fan-out's languages in one query). Omitted: notifyAthlete reads it itself, one query.
+   */
+  locale?: NotificationLocale;
   /** Free-text category for this row's `kind` column, e.g. 'like' | 'comment' | 'badge' | 'follow' | 'feedback_reply'. */
   kind: string;
   /** Who did this to the recipient — null for system-generated (e.g. a badge award). */
@@ -1261,6 +1266,28 @@ export interface NotifyResult {
   delivered: number | null;
 }
 
+/** How many notifyAthlete calls one fan-out runs at once (same cap as feed/notify.ts). */
+export const NOTIFY_FANOUT_CONCURRENCY = 10;
+
+/**
+ * notifyAthlete for many recipients: their languages in ONE query (instead of one read per
+ * recipient that `copy` otherwise costs), then at most NOTIFY_FANOUT_CONCURRENCY sends at a
+ * time. Settled, in input order, so one failed send never stops the rest.
+ * Q-083 gate finding (16.12): plan publish, plan_ready, podium and academy moments fanned
+ * out one locale read per member with no concurrency cap.
+ */
+export async function notifyAthletes(list: NotifyAthleteOptions[]): Promise<PromiseSettledResult<NotifyResult>[]> {
+  const need = [...new Set(list.filter((o) => o.copy && !o.locale).map((o) => o.athleteId))];
+  const locales = need.length ? await localesForAthletes(need) : new Map<string, NotificationLocale>();
+  const withLocale = list.map((o) => (o.copy && !o.locale
+    ? { ...o, locale: locales.get(o.athleteId) ?? DEFAULT_NOTIFICATION_LOCALE } : o));
+  const out: PromiseSettledResult<NotifyResult>[] = [];
+  for (let i = 0; i < withLocale.length; i += NOTIFY_FANOUT_CONCURRENCY) {
+    out.push(...await Promise.allSettled(withLocale.slice(i, i + NOTIFY_FANOUT_CONCURRENCY).map((o) => notifyAthlete(o))));
+  }
+  return out;
+}
+
 export async function notifyAthlete(opts: NotifyAthleteOptions): Promise<NotifyResult> {
   // A QA test account (migration 201) acting on someone else notifies nobody: no push,
   // no inbox row. What it does to itself, and anything with no actor, is untouched.
@@ -1269,7 +1296,7 @@ export async function notifyAthlete(opts: NotifyAthleteOptions): Promise<NotifyR
   // The recipient's language, resolved once and used for both the push and the
   // history row — they must agree, or opening the app would undo the setting.
   const { title, body } = opts.copy
-    ? opts.copy(await notificationLocaleFor(opts.athleteId))
+    ? opts.copy(opts.locale ?? await notificationLocaleFor(opts.athleteId))
     : { title: opts.title, body: opts.body };
 
   // Send BEFORE persisting: computeUnreadCounts (inside sendPushToSubscriptions)
