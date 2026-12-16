@@ -10,11 +10,13 @@
 //   4. Otherwise                               → one 'group_chat_message' push.
 // A plain message goes out on the group's banner tag, so a burst replaces one banner instead of
 // stacking; a mention has its own banner (main, #252) so the next message in the burst can't replace the tag.
-// Every push goes out under the `teammates` category, so the recipient's own notification prefs
-// (and the staff-quiet default) still apply downstream in sendPushDetailed — the planner doesn't
-// second-guess them, it only reports them in the dry run.
+// Every push goes out under `category` — `teammates`, or the chat's own `group_chat` switch while
+// group_chat_notif_kind is on (notif-kind.ts) — so the recipient's own notification prefs (and the
+// staff-quiet default) still apply downstream in sendPushDetailed. The planner doesn't second-guess
+// them; it only carries the category, for the send and the dry run alike.
 //
-// Pure; the reads (mutes, blocks) live in the routes.
+// Pure; the reads (mutes, blocks, the flag) live in the routes.
+import type { PushCategory } from '@/lib/notifications/prefs';
 import { groupChatTag, groupChatUrl, mentionDisplayText, mentionedIds, pushRecipients, routeGroupPush } from './logic';
 
 export type ChatPushKind = 'group_chat_message' | 'group_chat_mention';
@@ -25,7 +27,7 @@ export interface ChatPushEntry {
   kind: ChatPushKind;
   tag: string;
   url: string;
-  category: 'teammates';
+  category: PushCategory;
 }
 
 export interface ChatPushPlan {
@@ -44,7 +46,10 @@ export function planGroupChatPush(input: {
   muted: ReadonlySet<string>;
   /** Recipients who blocked the author (athlete_blocks). */
   blockedAuthor: ReadonlySet<string>;
+  /** The switch that governs the push (groupChatPushCategory). Absent = `teammates`, the flag-off answer. */
+  category?: PushCategory;
 }): ChatPushPlan {
+  const category = input.category ?? 'teammates';
   const room = pushRecipients(input.members, input.authorId);
   const plan: ChatPushPlan = { send: [], skipped: [], preview: mentionDisplayText(input.text) };
   const out = new Set<string>();
@@ -62,7 +67,7 @@ export function planGroupChatPush(input: {
   ]);
   for (const id of room) {
     const kind = byId.get(id);
-    if (kind) plan.send.push({ athleteId: id, kind, tag: kind === 'group_chat_mention' ? `${tag}-mention-${id}` : tag, url, category: 'teammates' });
+    if (kind) plan.send.push({ athleteId: id, kind, tag: kind === 'group_chat_mention' ? `${tag}-mention-${id}` : tag, url, category });
   }
   return plan;
 }
