@@ -194,7 +194,6 @@
   "components/club-numbers/ClubNumbers.tsx",
   "components/club-numbers/Partners.tsx",
   "components/club-numbers/charts.tsx",
-  "components/club-updates/ClubUpdatesCard.tsx",
   "components/club-updates/UpdateComposer.tsx",
   "components/coach-space/Insights.tsx",
   "components/coach-space/RunnerCard.tsx",
