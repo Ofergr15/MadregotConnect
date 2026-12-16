@@ -72,6 +72,16 @@
     "slowNoticeAgain": "Try again",
     "slowNoticeReported": "✓ We reported this automatically to the app admin"
   },
+  "contentCircle": {
+    "add": "To the circle",
+    "live": "Live",
+    "loading": "Loading…",
+    "none": "No message in the circle right now. Use “＋ To the circle” above.",
+    "until": "Until {date}",
+    "today": "today",
+    "scheduled": "Scheduled",
+    "past": "Was in the circle"
+  },
   "staffHub": {
     "back": "Staff tools",
     "rowLabel": "Staff tools",
@@ -8003,14 +8013,12 @@
     "annual": "Year in review",
     "annualSub": "31.12 in the evening, your year of running"
   },
-  "contentCircle": {
-    "add": "To the circle",
-    "live": "Live",
-    "loading": "Loading…",
-    "none": "No message in the circle right now. Use “＋ To the circle” above.",
-    "until": "Until {date}",
-    "today": "today",
+  "contentMessages": {
+    "add": "Message",
     "scheduled": "Scheduled",
-    "past": "Was in the circle"
+    "goesOut": "Goes out {when}",
+    "published": "Published · how each one did",
+    "loading": "Loading…",
+    "none": "No message published yet."
   }
 }
