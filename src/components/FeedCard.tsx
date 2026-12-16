@@ -292,6 +292,17 @@ export function ActionRow({
   const t = useTranslations('feed');
   const tChat = useTranslations('runChat');
   const [busy, setBusy] = useState(false);
+  // The feed paints a saved page first and swaps in the fresh one under the
+  // same card key, so these three must follow the item when it changes, or
+  // the card keeps the saved page's hollow heart over a like already stored.
+  // Not while a tap is in flight: its own answer is the newer truth.
+  const [seen, setSeen] = useState({ likedByMe: item.likedByMe, likeCount: item.likeCount, likePreview: item.likePreview });
+  if (!busy && (seen.likedByMe !== item.likedByMe || seen.likeCount !== item.likeCount || seen.likePreview !== item.likePreview)) {
+    setSeen({ likedByMe: item.likedByMe, likeCount: item.likeCount, likePreview: item.likePreview });
+    setLiked(item.likedByMe);
+    setLikeCount(item.likeCount);
+    setLikers(item.likePreview);
+  }
   const [sheetOpen, setSheetOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const isMyActivity = !!myAthleteId && item.activity?.athleteId === myAthleteId;
@@ -305,7 +316,7 @@ export function ActionRow({
     setLiked(next);
     setLikeCount(c => c + (next ? 1 : -1));
     try {
-      const res = await toggleLike(item.id);
+      const res = await toggleLike(item.id, next);
       setLiked(res.liked);
       setLikeCount(res.likeCount);
       setLikers(res.likePreview);
