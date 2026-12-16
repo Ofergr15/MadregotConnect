@@ -114,7 +114,6 @@
   "components/AcademyResults.tsx",
   "components/AcademySettings.tsx",
   "components/ActivityFeed.tsx",
-  "components/ActivityHeatmap.tsx",
   "components/AttendanceRSVP.tsx",
   "components/BottomTabBar.tsx",
   "components/CoachPulse.tsx",
