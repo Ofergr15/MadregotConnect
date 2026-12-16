@@ -1503,6 +1503,18 @@
     "sectionGroup_progress": "Progress",
     "sectionGroup_manage": "Management",
     "openWeek": "The whole week",
+    "offerTimes": {
+      "timeLabel": "What time",
+      "otherTime": "Another time",
+      "daysLabel": "Which days · up to {max}",
+      "weekday0": "S",
+      "weekday1": "M",
+      "weekday2": "T",
+      "weekday3": "W",
+      "weekday4": "T",
+      "weekday5": "F",
+      "weekday6": "S"
+    },
     "askOtherTime": {
       "title": "Request another time",
       "intro": "Your coach will see the request and suggest new times. You can also send it without writing anything.",
