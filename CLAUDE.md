@@ -864,6 +864,10 @@ Pinned by `src/__tests__/youthNoAiRunChat.test.ts`.
 on → Y3. `native_mgmt_youth_queue` (default off) is the app's entry key for the youth queue; the queue routes still ride
 `youth_u21`. Pinned by `src/__tests__/youthMediaY3.test.ts`.
 
+**No youth start point to a third party** (S5 14.12, a narrowing; flag `youth_no_weather_point`, club scope, **default off**):
+with it on, `GET /api/activities/analysis` sends no Open-Meteo request for a youth's run (no conditions card, for anyone);
+a failed youth or flag read withholds (`lib/youth/no-weather-point.ts`). Pinned by `src/__tests__/youthNoWeatherPoint.test.ts`.
+
 Recorded exposure change, **2026-12-13** (set 13.12 C10, a new read + write for minors; migration 415 unapplied;
 flag `youth_u21` stays **off**, club scope): **the U21 youth ↔ staff thread**, GET/POST `/api/youth/messages`
 (`src/lib/youth/messages-server.ts`). A thread is **one youth and the club's staff** — there is no youth↔youth and no
