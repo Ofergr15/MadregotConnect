@@ -4750,7 +4750,10 @@
     "blockedToast": "קריאה בלבד: אפשר לראות מה {name} רואה, לא לשלוח בשמו",
     "chatHidden": "הצ׳אט לא מוצג בזמן צפייה בתור {name}",
     "viewing": "צופה בתור {name}",
-    "openPicker": "להתחבר בתור…"
+    "openPicker": "להתחבר בתור…",
+    "chooserButton": "תצוגת משתמש",
+    "backToMine": "חזרה לתצוגה שלי",
+    "roleReadOnlyNote": "תצוגה בלבד — שמירת נתונים מושבתת במצב זה."
   },
   "academyTools": {
     "weeklyReviewQueue": "תור המשוב",

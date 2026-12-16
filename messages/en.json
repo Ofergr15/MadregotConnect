@@ -4750,7 +4750,10 @@
     "blockedToast": "Read-only: you can see what {name} sees, not send as them",
     "chatHidden": "Chat isn't shown while viewing as {name}",
     "viewing": "Viewing as {name}",
-    "openPicker": "View as…"
+    "openPicker": "View as…",
+    "chooserButton": "User view",
+    "backToMine": "Back to my view",
+    "roleReadOnlyNote": "View only — saving data is disabled in this mode."
   },
   "academyTools": {
     "weeklyReviewQueue": "Feedback queue",
