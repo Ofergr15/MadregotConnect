@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { parseJsonBody } from '@/lib/api/parse-body';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireSession, requireAthlete, authError } from '@/lib/auth-session';
-import { authorAlsoTagged, notifyFeedInteraction, notifyMentions, loadFeedItemMeta } from '@/lib/feed/notify';
+import { authorAlsoTagged, notifyFeedInteraction, notifyMentions, notifyThreadParticipants, loadFeedItemMeta } from '@/lib/feed/notify';
 import { COMMENT_SELECT, projectComment, validateCommentBody } from '@/lib/feed/comments';
 import { blockedAuthorIds } from '@/lib/moderation/blocks';
 import { hiddenInteractorsFor, visibleItemCount, withoutHiddenInteractors } from '@/lib/feed/test-account-filter';
@@ -112,6 +112,16 @@ export async function POST(request: Request) {
       try {
         await notifyMentions({ feedItemId: itemId, body, ...actor, kind: 'comment' });
       } catch (err) { console.error('Feed comment mention error:', err); }
+      // SC-1: the thread's earlier commenters (flag notif_thread_replies).
+      try {
+        await notifyThreadParticipants({
+          feedItemId: itemId,
+          authorAthleteId: meta.authorAthleteId,
+          audienceGroupId: meta.audienceGroupId ?? null,
+          ...actor,
+          commentBody: body,
+        });
+      } catch (err) { console.error('Feed comment thread notify error:', err); }
     });
 
     const { data: item } = await supabase

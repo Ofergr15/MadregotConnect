@@ -2,8 +2,8 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { getStreamServerClient, CHANNEL_TYPE } from '@/lib/stream/server';
-import { groupChannelId, groupChatMembers } from '@/lib/group-chat/server';
-import { mayEnter } from '@/lib/group-chat/logic';
+import { groupChannelId } from '@/lib/group-chat/server';
+import { chatAccess, denialBody } from '@/lib/group-chat/access';
 import { cleanCursor, cleanQuery, pageSize, toHits } from '@/lib/group-chat/search';
 import { internalErrorBody } from '@/lib/api-error';
 
@@ -28,9 +28,9 @@ export async function GET(request: Request) {
     const q = cleanQuery(sp.get('q'));
     if (!q) return NextResponse.json({ error: 'q must be 2–100 characters' }, { status: 400, headers: NO_STORE });
 
-    const members = await groupChatMembers(createServerClient(), groupId);
-    if (!members) return NextResponse.json({ error: 'not found' }, { status: 404, headers: NO_STORE });
-    if (!mayEnter(caller, members.ids)) return NextResponse.json({ error: 'forbidden' }, { status: 403, headers: NO_STORE });
+    // Roster, closed-world scope (test/youth) and "left this chat" — the same gate as opening it (Q-097).
+    const access = await chatAccess(createServerClient(), caller, groupId);
+    if (access.denied) return NextResponse.json(denialBody(access.denied), { status: access.denied.status, headers: NO_STORE });
 
     const cid = `${CHANNEL_TYPE}:${groupChannelId(groupId)}`;
     const next = cleanCursor(sp.get('next'));

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { Sun } from 'lucide-react';
 import { useApi } from '@/lib/api';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
@@ -11,6 +12,7 @@ import { Switch } from '@/components/ui';
 // coach tour's. Off by default; admin and super user only (the PUT answers 403 to anyone else,
 // and the row hides itself the same way).
 export function CoachSpaceSwitchRow() {
+  const t = useTranslations('coachSpaceSwitch');
   const { data, mutate } = useApi<{ on: boolean; canToggle: boolean }>('/api/coach-space/switch');
   const [saving, setSaving] = useState(false);
   if (!data?.canToggle) return null;
@@ -29,9 +31,9 @@ export function CoachSpaceSwitchRow() {
     <InsetRow
       icon={Sun}
       iconBg={on ? 'bg-brand-600' : 'bg-ink-300'}
-      label="אזור המאמן (היום · השבוע · רצים · תובנות)"
-      sublabel={on ? 'למאמנים יש את ארבע הלשוניות בסרגל התחתון' : 'כבוי — מאמנים רואים את הסרגל של היום. תצוגה מקדימה: ‎/dashboard/coach/today'}
-      trailing={<Switch checked={on} onChange={toggle} disabled={saving} loading={saving} activeColor="bg-brand-600" ariaLabel="אזור המאמן" />}
+      label={t('label')}
+      sublabel={on ? t('subOn') : t('subOff')}
+      trailing={<Switch checked={on} onChange={toggle} disabled={saving} loading={saving} activeColor="bg-brand-600" ariaLabel={t('aria')} />}
     />
   );
 }

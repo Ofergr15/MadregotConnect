@@ -1,6 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { notifyAthlete } from '@/lib/push';
+import { notifyAthlete, notifyAthletes, type NotifyAthleteOptions } from '@/lib/push';
 import { notifyStaff } from '@/lib/notifications/staff';
+import { INTL_LOCALE, catalogLocale, podiumApprovalCopy, podiumDeliveredCopy, podiumLockedCopy, podiumOpenCopy, podiumReminderCopy, podiumUpdateCopy } from '@/lib/notifications/catalog';
+import type { NotificationLocale } from '@/lib/notifications/locale';
 import { REMIND_HOURS, itemCount, orderTotal, roundState, type PodiumProduct, type PodiumRound, budgetOf } from '@/lib/podium/model';
 import { audienceOf, loadOrders, loadProducts, toRound } from '@/lib/podium/server';
 
@@ -10,7 +12,8 @@ type Db = SupabaseClient<any, any, any>;
 export const PODIUM_URL = '/dashboard/store/podium';
 export const PODIUM_ADMIN_URL = '/dashboard/store/podium/admin';
 
-const when = (iso: string) => new Intl.DateTimeFormat('he-IL', { timeZone: 'Asia/Jerusalem', weekday: 'long', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso));
+/** The lock time in the recipient's language (Hebrew: exactly the format the pushes always had). */
+const when = (iso: string, locale: NotificationLocale = 'he') => new Intl.DateTimeFormat(INTL_LOCALE[catalogLocale(locale)], { timeZone: 'Asia/Jerusalem', weekday: 'long', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso));
 const shekel = (n: number) => `₪${Math.round(n)}`;
 
 /**
@@ -43,10 +46,9 @@ export async function runPodiumPushes(db: Db, now = new Date()): Promise<string[
       const sent = new Set(orders.filter((o) => o.submittedAt).map((o) => o.athleteId));
       const drafts = new Set(orders.filter((o) => !o.submittedAt && itemCount(o.items) > 0).map((o) => o.athleteId));
       const due = core.filter((a) => !sent.has(a.id));
-      await Promise.all(due.map((a) => notifyAthlete({
+      await notifyAthletes(due.map((a): NotifyAthleteOptions => ({
         athleteId: a.id, kind: 'podium_reminder', url: PODIUM_URL, tag: `podium-remind-${round.id}`, category: 'news',
-        title: drafts.has(a.id) ? '⏰ ההזמנה שלך מפודיום עוד לא נשלחה' : `⏰ ${round.title} נסגרת מחר`,
-        body: drafts.has(a.id) ? `יש לך סל שמחכה. צריך ללחוץ "שליחה" עד ${when(round.locksAt)}.` : `מי שרוצה ג׳לים ותזונה מפודיום, אפשר להזמין עד ${when(round.locksAt)}.`,
+        copy: (locale) => podiumReminderCopy(locale, { round: round.title, until: when(round.locksAt, locale), hasDraft: drafts.has(a.id) }),
       })));
       fired.push(`podiumRemind → ${due.length}`);
     }
@@ -58,10 +60,7 @@ export async function runPodiumPushes(db: Db, now = new Date()): Promise<string[
       const over = sent.filter((o) => orderTotal(o.items, products) > budgetOf(round, o)).length;
       await notifyStaff({
         kind: 'podium_locked', url: PODIUM_ADMIN_URL, tag: `podium-lock-${round.id}`, category: 'management',
-        copy: () => ({
-          title: `🔒 ${round.title} נסגרה`,
-          body: `${sent.length} הזמנות · ${items} פריטים · ≈${shekel(total)}.${over ? ` ${over} מעל התקציב.` : ''} הקובץ לפודיום מוכן.`,
-        }),
+        copy: (locale) => podiumLockedCopy(locale, { round: round.title, orders: sent.length, items, total: shekel(total), over }),
       });
       fired.push(`podiumLocked → ${sent.length}`);
     }
@@ -69,11 +68,16 @@ export async function runPodiumPushes(db: Db, now = new Date()): Promise<string[
   return fired;
 }
 
-/** The "it's open" wording: the admin's own text when set, else the default. */
-export function openCopy(round: PodiumRound, r: { notify_title?: string | null; notify_body?: string | null }) {
+/**
+ * The "it's open" wording: the admin's own text when set (sent as written, in any language),
+ * else the default in the recipient's language. Without a locale it is the Hebrew default —
+ * what the admin screens preview.
+ */
+export function openCopy(round: PodiumRound, r: { notify_title?: string | null; notify_body?: string | null }, locale: NotificationLocale = 'he') {
+  const def = podiumOpenCopy(locale, { round: round.title, budget: shekel(round.budget), until: when(round.locksAt, locale) });
   return {
-    title: r.notify_title?.trim() || `🛒 ${round.title} פתוחה`,
-    body: r.notify_body?.trim() || `ג׳לים, וופלים ומשקאות מפודיום, עד ${shekel(round.budget)} לכל אחד. אפשר להזמין עד ${when(round.locksAt)}.`,
+    title: r.notify_title?.trim() || def.title,
+    body: r.notify_body?.trim() || def.body,
   };
 }
 
@@ -95,9 +99,9 @@ export async function sendOpenPush(db: Db, round: PodiumRound, r: any, opts: { a
   const { data: got } = await db.from('podium_rounds').update({ notified_open_ids: next })
     .eq('id', round.id).filter('notified_open_ids', 'eq', `{${toldList.join(',')}}`).select('id');
   if (!got?.length) return 0;
-  const copy = openCopy(round, r);
-  await Promise.all(due.map((a) => notifyAthlete({
-    athleteId: a.id, kind: 'podium_round', url: PODIUM_URL, tag: `podium-open-${round.id}`, category: 'news', ...copy,
+  await notifyAthletes(due.map((a): NotifyAthleteOptions => ({
+    athleteId: a.id, kind: 'podium_round', url: PODIUM_URL, tag: `podium-open-${round.id}`, category: 'news',
+    copy: (locale) => openCopy(round, r, locale),
   })));
   return due.length;
 }
@@ -107,9 +111,8 @@ export async function askApproval(opts: { round: PodiumRound; athleteId: string;
   await notifyStaff({
     kind: 'podium_approval', url: `${PODIUM_ADMIN_URL}?order=${opts.orderId}`, tag: `podium-approval-${opts.orderId}`, category: 'management',
     actorAthleteId: opts.athleteId,
-    copy: () => ({
-      title: `💳 ${opts.name} מעל התקציב בפודיום`,
-      body: `${shekel(opts.total)} מתוך ${shekel(opts.round.budget)}. ההפרש ${shekel(opts.total - opts.round.budget)} עליו/ה. צריך לאשר.`,
+    copy: (locale) => podiumApprovalCopy(locale, {
+      name: opts.name, total: shekel(opts.total), budget: shekel(opts.round.budget), diff: shekel(opts.total - opts.round.budget),
     }),
   });
 }
@@ -118,14 +121,11 @@ export async function askApproval(opts: { round: PodiumRound; athleteId: string;
 export async function tellRunner(opts: { athleteId: string; kind: 'approved' | 'rejected' | 'edited' | 'orderedFor'; round: PodiumRound; total: number; actorId: string | null; actorName?: string }) {
   const budget = budgetOf(opts.round, null, opts.athleteId);
   const over = Math.max(0, opts.total - budget);
-  const copy = {
-    approved: { title: '✅ ההזמנה שלך מפודיום אושרה', body: over > 0 ? `סה״כ ${shekel(opts.total)}. נשאר להעביר את ההפרש: ${shekel(over)}.` : `סה״כ ${shekel(opts.total)}.` },
-    rejected: { title: 'ההזמנה שלך מפודיום מעל התקציב', body: `צריך להוריד ל-${shekel(budget)} או לדבר עם המועדון.` },
-    edited: { title: '✏️ ההזמנה שלך מפודיום עודכנה', body: `המועדון עדכן את ההזמנה. סה״כ עכשיו ${shekel(opts.total)}.` },
-    // Someone allowed to order for others filled it (Ofer, 10-29): who, and what it comes to.
-    orderedFor: { title: `🛒 הזמנה עבורך מפודיום · ${opts.actorName || 'המועדון'}`, body: `סה״כ ${shekel(opts.total)} מתוך ${shekel(budget)}. אפשר לראות ולשנות עד הסגירה.` },
-  }[opts.kind];
-  await notifyAthlete({ athleteId: opts.athleteId, kind: 'podium_update', url: PODIUM_URL, tag: `podium-${opts.kind}-${opts.round.id}`, category: 'news', actorAthleteId: opts.actorId, ...copy });
+  // orderedFor: someone allowed to order for others filled it (Ofer, 10-29): who, and what it comes to.
+  await notifyAthlete({
+    athleteId: opts.athleteId, kind: 'podium_update', url: PODIUM_URL, tag: `podium-${opts.kind}-${opts.round.id}`, category: 'news', actorAthleteId: opts.actorId,
+    copy: (locale) => podiumUpdateCopy(locale, { kind: opts.kind, total: shekel(opts.total), budget: shekel(budget), over: over > 0 ? shekel(over) : null, actor: opts.actorName }),
+  });
 }
 
 /** Handed over: what they got, what didn't arrive, and what to transfer now (recomputed on what they got). */
@@ -133,12 +133,10 @@ export async function tellDelivered(opts: { athleteId: string; round: PodiumRoun
   const { share } = opts;
   const got = Object.values(share.got).reduce((a, b) => a + b, 0);
   const ordered = got + Object.values(share.missing).reduce((a, b) => a + b, 0);
-  const miss = ordered - got;
-  const body = [
-    miss > 0 ? `קיבלת ${got} מתוך ${ordered} פריטים. ${miss} לא הגיעו מהחנות (${shekel(share.missingValue)}).` : `קיבלת את כל ${got} הפריטים.`,
-    share.owes > 0 ? `להעביר למועדון: ${shekel(share.owes)}.` : '',
-  ].filter(Boolean).join(' ');
-  await notifyAthlete({ athleteId: opts.athleteId, kind: 'podium_update', url: PODIUM_URL, tag: `podium-delivered-${opts.round.id}`, category: 'news', actorAthleteId: opts.actorId, title: '📦 ההזמנה שלך מפודיום אצלך', body });
+  await notifyAthlete({
+    athleteId: opts.athleteId, kind: 'podium_update', url: PODIUM_URL, tag: `podium-delivered-${opts.round.id}`, category: 'news', actorAthleteId: opts.actorId,
+    copy: (locale) => podiumDeliveredCopy(locale, { got, ordered, missingValue: shekel(share.missingValue), owes: share.owes > 0 ? shekel(share.owes) : null }),
+  });
 }
 
 export type { PodiumProduct };

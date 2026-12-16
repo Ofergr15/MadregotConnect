@@ -33,6 +33,7 @@ import { recipientsForKind } from '@/lib/notifications/routing';
 import { CLUB_ACCOUNT_ROLE } from '@/lib/notifications/prefs';
 import { DEFAULT_NOTIFICATION_LOCALE, type NotificationLocale } from '@/lib/notifications/locale';
 import type { PushCopy } from '@/lib/notifications/copy';
+import { championsPendingCopy } from '@/lib/notifications/catalog';
 import { claimJoinedPolls } from '@/lib/surveys';
 import { runPainFollowups } from '@/lib/feedback/followups-server';
 import { israelNow, israelToday, getPlanWeekStart, addDaysToDateStr, shiftWeekStart } from '@/lib/utils';
@@ -290,6 +291,7 @@ async function run(request: Request) {
         const push = (locale: NotificationLocale) => ({
           ...build(locale), url, tag,
           category: 'workouts' as const,
+          quietKind: 'training_before',
           actions: [
             { action: 'rsvp_yes', title: RSVP_ACTION_LABELS[locale].yes },
             { action: 'rsvp_no', title: RSVP_ACTION_LABELS[locale].no },
@@ -361,6 +363,7 @@ async function run(request: Request) {
         const push = (locale: NotificationLocale) => ({
           ...build(locale), url, tag,
           category: 'workouts' as const,
+          quietKind: 'training_before',
           actions: [
             { action: 'rsvp_yes', title: RSVP_ACTION_LABELS[locale].yes },
             { action: 'rsvp_no', title: RSVP_ACTION_LABELS[locale].no },
@@ -774,6 +777,15 @@ async function run(request: Request) {
   const setupSnapshot = await runSetupSnapshots(supabase, now);
   if (setupSnapshot.sent) fired.push(`setupSnapshot → ${setupSnapshot.sent}`);
 
+  // ── Patrick worker watchdog: one push to the owner per outage, one on recovery ──
+  try {
+    const { runPatrickWatchdog } = await import('@/lib/patrick/watchdog');
+    const w = await runPatrickWatchdog(supabase, now);
+    if (w) fired.push(`patrickWorker → ${w}`);
+  } catch (err) {
+    cron.fail('patrick watchdog', err);
+  }
+
   // ── Plan builder: scheduled publishes + Garmin backoff retries (lib/plan-builder) ──
   try {
     const { runScheduledPlanPublishes } = await import('@/lib/plan-builder/server');
@@ -997,7 +1009,7 @@ async function run(request: Request) {
           if (fresh.length) {
             ({ sent } = await notifyStaff({
               kind: 'champions_pending', url: '/dashboard/records', tag: 'champions-pending', category: 'management',
-              copy: () => ({ title: '🏆 אלופי המדרגות', body: `${waiting.length === 1 ? 'תוצאה אחת מחכה' : `${waiting.length} תוצאות מחכות`} לאישור שלך` }),
+              copy: (locale) => championsPendingCopy(locale, { count: waiting.length }),
             }));
           }
         }

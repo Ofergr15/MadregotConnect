@@ -1,5 +1,6 @@
 'use client';
 
+import { useTranslations } from 'next-intl';
 import { cn } from '@/lib/utils';
 import type { Channel as StreamChannel } from 'stream-chat';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -22,6 +23,7 @@ interface Props {
  * (DOM textarea hacks don't update Stream's textComposer state).
  */
 export function AiMentionButton({ channel, className }: Props) {
+  const t = useTranslations('runChat');
   const handleClick = async () => {
     const tc = channel.messageComposer?.textComposer;
     if (!tc) return;
@@ -48,15 +50,15 @@ export function AiMentionButton({ channel, className }: Props) {
             size="icon"
             onClick={() => void handleClick()}
             className={cn('h-9 w-9 shrink-0 rounded-full border-page bg-page p-0 hover:border-brand-600', className)}
-            aria-label="שאל את מאמן ה-AI"
+            aria-label={t('aiAsk')}
           >
             <Avatar className="h-full w-full bg-transparent">
-              <AvatarImage src="/aicoach.png" alt="מאמן AI" className="object-contain" />
+              <AvatarImage src="/aicoach.png" alt={t('aiAlt')} className="object-contain" />
               <AvatarFallback>AI</AvatarFallback>
             </Avatar>
           </Button>
         </TooltipTrigger>
-        <TooltipContent>שאל את מאמן ה-AI</TooltipContent>
+        <TooltipContent>{t('aiAsk')}</TooltipContent>
       </Tooltip>
     </TooltipProvider>
   );
