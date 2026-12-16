@@ -18,6 +18,9 @@
     "m10": "נוב",
     "m11": "דצמ"
   },
+  "coachPainRedirect": {
+    "opening": "פותח את דיווח הכאב…"
+  },
   "common": {
     "showPassword": "הצגת הסיסמה",
     "hidePassword": "הסתרת הסיסמה",

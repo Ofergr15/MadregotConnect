@@ -18,6 +18,9 @@
     "m10": "Nov",
     "m11": "Dec"
   },
+  "coachPainRedirect": {
+    "opening": "Opening the pain report…"
+  },
   "common": {
     "showPassword": "Show password",
     "hidePassword": "Hide password",
