@@ -3494,7 +3494,9 @@
     "statusPendingPayment": "מחכה לתשלום",
     "statusPaid": "שולם",
     "statusFulfilled": "סופק",
-    "statusCancelled": "בוטל"
+    "statusCancelled": "בוטל",
+    "podiumEmptyTitle": "אין כרגע הזמנה פתוחה",
+    "podiumEmptyDescription": "כשתיפתח הזמנה, היא תופיע כאן ותגיע התראה."
   },
   "perksManager": {
     "existingPerks": "שותפויות קיימות",

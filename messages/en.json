@@ -3494,7 +3494,9 @@
     "statusPendingPayment": "Awaiting Payment",
     "statusPaid": "Paid",
     "statusFulfilled": "Fulfilled",
-    "statusCancelled": "Cancelled"
+    "statusCancelled": "Cancelled",
+    "podiumEmptyTitle": "No order is open right now",
+    "podiumEmptyDescription": "When an order opens, it will appear here and you will get a notification."
   },
   "perksManager": {
     "existingPerks": "Existing Partnerships",
