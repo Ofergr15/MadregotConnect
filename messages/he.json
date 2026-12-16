@@ -7933,5 +7933,12 @@
     "whatNext": "מה ממשיכים מכאן",
     "today": "היום",
     "yesterday": "אתמול"
+  },
+  "roleSwitcher": {
+    "switchedTo": "עברת לתצוגת {view}",
+    "myView": "התצוגה שלי",
+    "chipAria": "תצוגה: {view}. החלפת תצוגה",
+    "sheetTitle": "לאיזו תצוגה לעבור?",
+    "sheetHint": "אפשר לחזור בכל רגע מהתווית שבראש המסך"
   }
 }
