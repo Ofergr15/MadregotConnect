@@ -7948,5 +7948,20 @@
     "failed": "Didn't work. You can try again.",
     "publish": "Publish",
     "notNow": "Not now"
+  },
+  "updateMenu": {
+    "title": "The update",
+    "edit": "Edit",
+    "editHint": "No repeat notification",
+    "unpin": "Unpin",
+    "pin": "Pin",
+    "unpinHint": "Leaves the feed after a day",
+    "pinHint": "Always in the feed and at the top of the stream",
+    "unbreaking": "Remove breaking",
+    "breaking": "Mark as breaking",
+    "unbreakingHint": "A sent notification stays",
+    "breakingHint": "No notification",
+    "copyLink": "Copy link",
+    "delete": "Delete"
   }
 }
