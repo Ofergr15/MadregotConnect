@@ -7785,7 +7785,7 @@
     "tile_tasks": "משימות היום",
     "tileHint_tasks": "בעבודה, בבדיקה ושעלו",
     "tile_done": "נגמרו היום",
-    "tileHint_done": "עלו, עם ראיה",
+    "tileHint_done": "משימות שנסגרו + PR שמוזגו",
     "tile_bugs": "באגים שנמצאו",
     "tileHint_bugs": "היום, מהתור ומהסוכנים",
     "tile_prs": "PR-ים פתוחים",
