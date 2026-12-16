@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireStaff } from '@/lib/auth/self-or-staff';
+import { fetchAllRows } from '@/lib/supabase/paginate';
+import { selectKnownColumns } from '@/lib/supabase/schema-drift';
 import { requireContentLevel } from '@/lib/access/require-content';
 import { requireApprover } from '@/lib/auth/require-approver';
 import { cancelSurveyReminders, notifySurveyNonResponders, surveyAudienceIds } from '@/lib/surveys';
@@ -21,10 +23,12 @@ type Survey = {
   id: string; question_he: string; options_he: string[]; closes_at: string | null; created_at: string;
   audience_type: string; audience_id: string | null; multi_answer?: boolean | null; anonymous?: boolean | null; created_by: string | null;
 };
+// multi_answer is migration 161, anonymous 164: a database without them retries on `*`.
+const SURVEY_COLUMNS = 'id, question_he, options_he, closes_at, created_at, audience_type, audience_id, multi_answer, anonymous, created_by';
 
 async function load(db: Db, id: string) {
-  const { data } = await db.from('surveys').select('*').eq('id', id).maybeSingle();
-  return data as Survey | null;
+  const { data } = await selectKnownColumns((cols) => db.from('surveys').select(cols).eq('id', id).maybeSingle(), SURVEY_COLUMNS);
+  return data as unknown as Survey | null;
 }
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -36,18 +40,21 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const s = await load(db, id);
     if (!s) return NextResponse.json({ error: 'Not found' }, { status: 404 });
     const asked = await surveyAudienceIds(db, s.audience_type, s.audience_id);
-    const [{ data: resp }, { data: people }, { data: groups }, { data: subs }, { data: notes }, { data: post }] = await Promise.all([
-      db.from('survey_responses').select('athlete_id, option_index, created_at').eq('survey_id', id).order('created_at'),
+    const [resp, { data: people }, { data: groups }, subs, { data: notes }, { data: post }] = await Promise.all([
+      // Paged both: a multi-answer poll has a row per answer, and a member a row per device.
+      fetchAllRows<{ athlete_id: string; option_index: number; created_at: string }>((from, to) => db.from('survey_responses')
+        .select('athlete_id, option_index, created_at').eq('survey_id', id).order('created_at').order('id').range(from, to)).catch(() => []),
       db.from('athletes').select('id, name, group_id').in('id', asked.length ? asked : ['00000000-0000-0000-0000-000000000000']),
       db.from('groups').select('id, name'),
-      db.from('push_subscriptions').select('athlete_id').in('athlete_id', asked.length ? asked : ['00000000-0000-0000-0000-000000000000']),
+      fetchAllRows<{ athlete_id: string }>((from, to) => db.from('push_subscriptions').select('athlete_id')
+        .in('athlete_id', asked.length ? asked : ['00000000-0000-0000-0000-000000000000']).order('id').range(from, to)).catch(() => []),
       db.from('scheduled_notifications').select('id, kind, status, next_run_at, scheduled_at, last_sent_at, sent_count').eq('survey_id', id).order('next_run_at'),
       db.from('feed_items').select('id').eq('type', 'announcement').is('deleted_at', null).eq('payload->>surveyId', id).limit(1),
     ]);
     const person = new Map(((people || []) as Array<{ id: string; name: string | null; group_id: string | null }>).map((p) => [p.id, p]));
     const groupName = new Map(((groups || []) as Array<{ id: string; name: string }>).map((g) => [g.id, g.name]));
-    const pushed = new Set(((subs || []) as Array<{ athlete_id: string }>).map((x) => x.athlete_id));
-    const rows = (resp || []) as Array<{ athlete_id: string; option_index: number }>;
+    const pushed = new Set(subs.map((x) => x.athlete_id));
+    const rows = resp;
     const answered = new Set(rows.map((r) => r.athlete_id));
     const nameOf = async (ids: string[]) => {
       // Someone who answered but is outside the audience now (moved pack): still named.
@@ -108,7 +115,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
         state: r.status === 'scheduled' ? 'scheduled' : r.status === 'cancelled' ? 'cancelled' : 'sent',
         sent: r.sent_count ?? 0,
         // Answers that came in after it went: what the reminder bought.
-        after: r.last_sent_at && r.status !== 'scheduled' ? new Set((resp || []).filter((x: { created_at: string }) => x.created_at > r.last_sent_at!).map((x: { athlete_id: string }) => x.athlete_id)).size : null,
+        after: r.last_sent_at && r.status !== 'scheduled' ? new Set(rows.filter((x) => x.created_at > r.last_sent_at!).map((x) => x.athlete_id)).size : null,
       })),
     });
   } catch (err) {

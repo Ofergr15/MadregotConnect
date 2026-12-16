@@ -31,7 +31,7 @@
   "src/app/api/coach/athlete/[id]/route.ts": 3,
   "src/app/api/coach/lists/route.ts": 2,
   "src/app/api/coach/message/route.ts": 1,
-  "src/app/api/coach/pulse/route.ts": 6,
+  "src/app/api/coach/pulse/route.ts": 5,
   "src/app/api/coach/volume/route.ts": 1,
   "src/app/api/cron/tick/route.ts": 3,
   "src/app/api/events/[id]/answers/route.ts": 1,

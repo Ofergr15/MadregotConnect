@@ -12,7 +12,7 @@ import { notifyEntryNudge } from '@/lib/email';
 // The why of every branch is in that route's header.
 
 const SETUP_COLUMNS =
-  'garmin_auth, strava_auth, data_source, avatar_url, phone, birth_date, gender, shirt_size, shoe_size, group_id, active_shoe_id';
+  'garmin_auth:has_garmin, strava_auth:has_strava, data_source, avatar_url, phone, birth_date, gender, shirt_size, shoe_size, group_id, active_shoe_id';
 
 /** One reminder. Shared so bulk and single can never drift into two behaviours. */
 export async function nudgeOne(
