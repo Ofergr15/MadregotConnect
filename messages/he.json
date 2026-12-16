@@ -3228,6 +3228,7 @@
     "composerPlaceholder": "מה חדש אצלך?",
     "pinnedUp": "נעוץ למעלה",
     "loadError": "שגיאה בטעינת הפיד",
+    "loadMoreError": "לא הצלחנו לטעון עוד פוסטים",
     "deleteError": "שגיאה במחיקה",
     "retry": "נסו שוב",
     "sessionExpiredTitle": "החיבור שלך פג",
