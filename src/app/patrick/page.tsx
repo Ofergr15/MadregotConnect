@@ -3,9 +3,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
+import { TeamFlow } from '@/components/patrick/TeamFlow';
 import { Bars, Card, Empty, Icons, ItemRow, PATRICK_THEME, Pill, Ring, Trend, type Item, type Labels, type TrendPoint } from '@/components/patrick/Cards';
 import type { Bar } from '@/lib/patrick/layout';
-import { AgentToday, LiveBoard, TeamFloor, Dot, type OwnerQuestion, type TileKey, type Today as TodayCounts } from '@/components/patrick/Board';
+import { AgentToday, LiveBoard, Dot, type OwnerQuestion, type TileKey, type Today as TodayCounts } from '@/components/patrick/Board';
 import { ago, buildBoard, ilDay, type BoardAgent, type BoardItem, type Stage } from '@/lib/patrick/board';
 import { PATRICK_APP_KEY, PATRICK_RETURN_KEY, isStandalone } from '@/lib/patrick/return';
 
@@ -345,9 +346,9 @@ export default function PatrickPage() {
 
         {tab === 'team' && (
           <>
-            <h1 className="mb-1 text-[28px] font-bold">{t('team')}</h1>
-            <p className="mb-4 text-[13px]" style={muted}>{state?.team?.ts ? t('floorUpdated', { ago: (() => { const x = ago(state.team.ts, clock); return x ? t(`ago_${x.unit}`, { n: x.n }) : ''; })() }) : ''}</p>
-            {team.length ? <TeamFloor team={team} now={clock} onAgent={setAgentOpen} /> : <Card><Empty text={t('emptyTeam')} /></Card>}
+            <h1 className="mb-1 text-[28px] font-bold">{t('flowTitle')}</h1>
+            <p className="mb-4 text-[15px] leading-snug" style={muted}>{t('flowSub')}</p>
+            <TeamFlow team={team} onAgent={setAgentOpen} />
           </>
         )}
 
@@ -403,9 +404,17 @@ export default function PatrickPage() {
             style={{ background: 'var(--p-surface)', borderColor: 'var(--p-border)' }}>
             <div className="mx-auto mb-4 h-1 w-10 rounded-full" style={{ background: 'var(--p-border)' }} />
             <div className="mb-1 flex flex-wrap gap-2">{agentOpen.role ? <Pill>{agentOpen.role}</Pill> : null}
-              <Pill tone={agentOpen.stale ? 'bad' : 'ok'}>{agentOpen.state === 'failed' ? t('agentState_failed') : agentOpen.stale ? t('stale') : t.has(`agentState_${agentOpen.state}`) ? t(`agentState_${agentOpen.state}`) : agentOpen.state}</Pill></div>
+              {agentOpen.state ? <Pill tone={agentOpen.stale ? 'bad' : 'ok'}>{agentOpen.state === 'failed' ? t('agentState_failed') : agentOpen.stale ? t('stale') : t.has(`agentState_${agentOpen.state}`) ? t(`agentState_${agentOpen.state}`) : agentOpen.state}</Pill> : null}</div>
             <h2 className="mb-3 mt-2 text-[20px] font-bold">{agentOpen.agent}</h2>
             {agentOpen.what ? <p className="mb-4 text-[15px] leading-relaxed" style={muted}>{agentOpen.what}</p> : null}
+            {agentOpen.item ? (
+              <div className="mb-4 rounded-2xl p-3" style={{ background: 'var(--p-surface2)' }}>
+                <div className="text-[13px]" style={muted}>{t('flowNow')}</div>
+                <div className="text-[12px] tabular-nums" style={muted}>{agentOpen.item.id}</div>
+                <div dir="auto" className="text-[16px] leading-snug">{agentOpen.item.title}</div>
+                {agentOpen.since ? <div className="mt-1 text-[12px]" style={muted}>{t('since', { when: new Date(agentOpen.since).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Jerusalem' }) })}</div> : null}
+              </div>
+            ) : null}
             <div className="mb-1 text-[13px]" style={muted}>{t('lastDid')}</div>
             <p className="mb-2 whitespace-pre-wrap text-[16px] leading-relaxed">{agentOpen.last || t('lastUnknown')}</p>
             {agentOpen.stale || agentOpen.state === 'failed' ? (

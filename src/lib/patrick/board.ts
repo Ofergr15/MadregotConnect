@@ -153,3 +153,16 @@ export function nextRunText(a: BoardAgent, nowMs: number = Date.now()): string |
   }
   return null;
 }
+
+/** Which team-snapshot rows feed each station of the "brain and team" flow. */
+export const FLOW_MATCH = {
+  patrick: /^פטריק$/,
+  polish: /משפר iOS|ליטוש|ios polish/i,
+  qaGate: /^qa-gate$|בודק איכות/i,
+  coder: /^מחשב (2|שני)$/,
+  watchdog: /שומר סוכנים/,
+  bugHunter: /צייד באגים/,
+  dailyQaAgent: /^QA יומי/,
+  disk: /ניקוי דיסק/,
+  boardRefresh: /רענון (התור|לוח)/,
+} as const;
