@@ -158,7 +158,7 @@ async function publish(
     .from('weekly_plans')
     .update({ parsed_workouts: grouped, status: 'pushed' })
     .eq('id', planId)
-    .select('*')
+    .select('id, week_start_date, status, created_at, parsed_workouts')
     .single();
   if (error) throw error;
   return updated;

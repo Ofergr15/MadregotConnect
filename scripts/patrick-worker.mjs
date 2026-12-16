@@ -141,11 +141,13 @@ function queue() {
   const now = sorted.filter((i) => IN_PROGRESS.has(i.stage)).map(slim);
   const waiting = sorted.filter((i) => i.needs_owner && i.needs_owner !== 'none' && i.stage !== 'done').map(slim);
   const doneToday = items.filter((i) => i.stage === 'done' && dayOf(i.done_at) === today).length;
+  // The headline counts all finished work: queue items closed today + PRs merged today.
+  const doneAll = doneToday + (prCounts()?.mergedToday ?? 0);
   return {
     layout: cfg.layout,
     texts: cfg.texts,
     progress: progress(items, runs, cfg),
-    stats: [{ label: 'בעבודה', value: now.length }, { label: 'נגמרו היום', value: doneToday }, { label: 'מחכים לך', value: waiting.length }],
+    stats: [{ label: 'בעבודה', value: now.length }, { label: 'נגמרו היום', value: doneAll }, { label: 'מחכים לך', value: waiting.length }],
     updated: q.updated,
     doneToday,
     doneWithoutEvidence: items.filter((i) => i.stage === 'done' && !ev(i.id)?.green).map((i) => i.id),
@@ -218,7 +220,7 @@ function progress(items, runs, cfg) {
   const doneOn = (d) => items.filter((i) => i.stage === 'done' && dayOf(i.done_at) === d).length;
   const checksOn = (d) => runs.filter((r) => runDay(r) === d && r.green).length;
   const t = cfg.targets;
-  const actual = doneOn(today), checks = checksOn(today);
+  const actual = doneOn(today) + (prCounts()?.mergedToday ?? 0), checks = checksOn(today);
   const ratio = (t.dailyItems + t.dailyChecks) > 0 ? (actual + checks) / (t.dailyItems + t.dailyChecks) : null;
   const trend = Array.from({ length: 7 }, (_, k) => {
     const d = ilDay(Date.now() - (6 - k) * 86400e3);

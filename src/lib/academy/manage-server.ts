@@ -41,8 +41,8 @@ type Db = ReturnType<typeof createServerClient>;
 
 // ── GET: who left, who is waiting, who could be added ───────────────────────
 
-const PEOPLE_COLS = 'id, name, avatar_url, role, extra_roles, status, approved, approved_at, is_academy, onboarding_status, academy_coach_id, academy_joined_on, garmin_auth, strava_auth, created_at, groups!group_id(name)';
-const PEOPLE_COLS_MIN = 'id, name, role, status, approved, is_academy, onboarding_status, academy_coach_id, academy_joined_on, garmin_auth, strava_auth, created_at';
+const PEOPLE_COLS = 'id, name, avatar_url, role, extra_roles, status, approved, approved_at, is_academy, onboarding_status, academy_coach_id, academy_joined_on, garmin_auth:has_garmin, strava_auth:has_strava, created_at, groups!group_id(name)';
+const PEOPLE_COLS_MIN = 'id, name, role, status, approved, is_academy, onboarding_status, academy_coach_id, academy_joined_on, garmin_auth:has_garmin, strava_auth:has_strava, created_at';
 
 async function readPeopleRows(supabase: Db): Promise<any[]> {
   const full = await supabase.from('athletes').select(PEOPLE_COLS).eq('coach_id', COACH_ID);

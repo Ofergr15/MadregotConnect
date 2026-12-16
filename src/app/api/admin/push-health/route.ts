@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
+import { fetchAllRows } from '@/lib/supabase/paginate';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { hasRole } from '@/lib/auth/roles';
 import { groupByPush, readDeliveries, shownRate, silentPeople, stateOf, tally, SELF_KIND, type DeliveryRow } from '@/lib/push-deliveries';
@@ -20,10 +21,11 @@ export async function GET(request: Request) {
   const nid = new URL(request.url).searchParams.get('nid');
 
   if (nid) {
-    const { data, error } = await db.from('push_deliveries')
-      .select('id, nid, athlete_id, subscription_id, kind, title, sent_at, accepted, error, shown_at').eq('nid', nid);
-    if (error) return NextResponse.json({ ready: false });
-    const rows = (data || []) as DeliveryRow[];
+    // Paged: a push to the whole club is a row per device.
+    const rows = await fetchAllRows<DeliveryRow>((from, to) => db.from('push_deliveries')
+      .select('id, nid, athlete_id, subscription_id, kind, title, sent_at, accepted, error, shown_at').eq('nid', nid)
+      .order('id').range(from, to)).catch(() => null);
+    if (!rows) return NextResponse.json({ ready: false });
     const ids = [...new Set(rows.map((r) => r.athlete_id).filter(Boolean))] as string[];
     const subIds = [...new Set(rows.map((r) => r.subscription_id).filter(Boolean))] as string[];
     const [who, subs] = await Promise.all([

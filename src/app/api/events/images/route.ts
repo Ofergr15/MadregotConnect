@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import sharp from 'sharp';
 import { createServerClient } from '@/lib/supabase/server';
+import { IMMUTABLE_CACHE_SECONDS } from '@/lib/images/variants';
 import { requireStaff } from '@/lib/auth/self-or-staff';
 
 export const dynamic = 'force-dynamic';
@@ -39,7 +40,7 @@ export async function POST(request: Request) {
 
     const supabase = createServerClient();
     const path = `${slot}/${crypto.randomUUID()}.webp`;
-    const { error } = await supabase.storage.from('event-images').upload(path, out, { contentType: 'image/webp', upsert: false });
+    const { error } = await supabase.storage.from('event-images').upload(path, out, { contentType: 'image/webp', upsert: false, cacheControl: IMMUTABLE_CACHE_SECONDS });
     if (error) {
       // The storage error names buckets, policies and paths: logged here, never sent.
       console.error('Event image upload: storage rejected the upload:', error.message);

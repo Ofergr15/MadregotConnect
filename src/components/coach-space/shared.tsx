@@ -17,6 +17,7 @@ import { Sheet } from '@/components/ui';
 import { RunnerCard } from './RunnerCard';
 import { CoachSpaceSwitchRow } from './CoachSpaceSwitchRow';
 import { usableAvatarUrl } from '@/lib/avatar-url';
+import { SizedImg } from '@/components/SizedImg';
 
 export const B = ({ children }: { children: React.ReactNode }) => <bdi dir="ltr">{children}</bdi>;
 
@@ -58,8 +59,7 @@ export function Avatar({ person, size = 40 }: { person: { name: string; avatarUr
     >
       {initials(person.name)}
       {usableAvatarUrl(person.avatarUrl) && (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={usableAvatarUrl(person.avatarUrl) ?? undefined} alt="" onError={(e) => e.currentTarget.remove()} className="absolute inset-0 h-full w-full object-cover" />
+        <SizedImg src={usableAvatarUrl(person.avatarUrl)!} px={size} alt="" onError={(e) => e.currentTarget.remove()} className="absolute inset-0 h-full w-full object-cover" />
       )}
     </span>
   );

@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import { apiHeaders } from '@/lib/api';
 import { NumberRuns } from '@/components/trainee/ui';
+import { SizedImg } from '@/components/SizedImg';
 import type { WeekStory as Story } from '@/lib/week-story/server';
 import { fmtDuration, fmtPace, highlightOf, qualityVerdict, weekLabel } from '@/lib/week-story/model';
 import { EXPORT_H, EXPORT_W, captureCard, captureSlide, shareImages } from '@/components/birthday/capture';
@@ -268,8 +269,7 @@ export function WeekStory({ story, onClose, editable = false, own = true }: { st
           {moved !== 0 && P('pack', 'moved', <span className="wk-pill rise d1">{moved > 0 ? '▲' : '▼'} <bdi>{Math.abs(moved)}</bdi> {Math.abs(moved) === 1 ? 'מקום' : 'מקומות'} משבוע שעבר</span>)}
           {P('pack', 'table', <div className="wk-rank rise d2">{p.top.map((r) => (
             <div key={`${r.name}-${r.km}`} className={r.me ? 'rk me' : 'rk'}>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              {r.avatarUrl ? <img className="av" src={r.avatarUrl} alt="" /> : <i className="av" />}
+              {r.avatarUrl ? <SizedImg className="av" src={r.avatarUrl} px={48} alt="" /> : <i className="av" />}
               {r.name}<span className="km"><bdi>{km1(r.km)}</bdi></span>
             </div>
           ))}</div>)}
