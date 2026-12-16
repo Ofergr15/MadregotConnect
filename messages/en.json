@@ -1503,6 +1503,18 @@
     "sectionGroup_progress": "Progress",
     "sectionGroup_manage": "Management",
     "openWeek": "The whole week",
+    "offerTimes": {
+      "timeLabel": "What time",
+      "otherTime": "Another time",
+      "daysLabel": "Which days · up to {max}",
+      "weekday0": "S",
+      "weekday1": "M",
+      "weekday2": "T",
+      "weekday3": "W",
+      "weekday4": "T",
+      "weekday5": "F",
+      "weekday6": "S"
+    },
     "askOtherTime": {
       "title": "Request another time",
       "intro": "Your coach will see the request and suggest new times. You can also send it without writing anything.",
@@ -7908,5 +7920,56 @@
     "pendingExplain": "They will approve it, then it joins the chart and updates your threshold pace. Until then nothing in your plan changes.",
     "yourImprovement": "Your improvement",
     "whatIsTest": "A threshold test is an all-out 30-minute run. The distance you cover sets the threshold pace your workouts are written from, and after two tests an improvement chart appears here."
+  },
+  "inviteToTestSheet": {
+    "titleReOffer": "Offer new times",
+    "titleNew": "Invite to a test",
+    "reOfferIntro": "The times offered didn't work.",
+    "testKindLabel": "Which test",
+    "pickDayHint": "Pick at least one day.",
+    "sending": "Sending…",
+    "sendReOffer": "Send new times",
+    "sendNew": "Send invitation"
+  },
+  "feedbackCard": {
+    "heading": "Your feedback",
+    "headingFrom": "Your feedback from {name}",
+    "empty": "Your mentor hasn't written about this workout yet.",
+    "whatHappened": "What happened in the workout",
+    "feel": "How it felt",
+    "onReps": "On specific reps",
+    "whatNext": "What's next",
+    "today": "Today",
+    "yesterday": "Yesterday"
+  },
+  "roleSwitcher": {
+    "switchedTo": "Switched to the {view} view",
+    "myView": "My view",
+    "chipAria": "View: {view}. Switch view",
+    "sheetTitle": "Which view do you want to switch to?",
+    "sheetHint": "You can switch back any time from the label at the top of the screen"
+  },
+  "draftsWaiting": {
+    "title": "Waiting for your approval · {count}",
+    "published": "✓ Published · {name} was notified",
+    "rejected": "Not published · notification sent",
+    "failed": "Didn't work. You can try again.",
+    "publish": "Publish",
+    "notNow": "Not now"
+  },
+  "updateMenu": {
+    "title": "The update",
+    "edit": "Edit",
+    "editHint": "No repeat notification",
+    "unpin": "Unpin",
+    "pin": "Pin",
+    "unpinHint": "Leaves the feed after a day",
+    "pinHint": "Always in the feed and at the top of the stream",
+    "unbreaking": "Remove breaking",
+    "breaking": "Mark as breaking",
+    "unbreakingHint": "A sent notification stays",
+    "breakingHint": "No notification",
+    "copyLink": "Copy link",
+    "delete": "Delete"
   }
 }

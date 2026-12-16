@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
+import { fetchAllRows } from '@/lib/supabase/paginate';
 import { requireContentLevel } from '@/lib/access/require-content';
 import { israelToday } from '@/lib/utils';
 import { israelDayOf } from '@/lib/content/hub';
@@ -29,12 +30,14 @@ export async function GET(request: Request) {
     // People, not rows: a survey with more than one answer has a row per answer (160).
     const voters = new Map<string, Set<string>>();
     if (ids.length) {
-      const [{ data: resp }, { data: notes }, { data: feed }] = await Promise.all([
-        db.from('survey_responses').select('survey_id, option_index, athlete_id').in('survey_id', ids),
+      const [resp, { data: notes }, { data: feed }] = await Promise.all([
+        // Paged: 20 surveys times the whole club passes the 1000-row cap, and the votes past it vanished.
+        fetchAllRows<{ survey_id: string; option_index: number; athlete_id: string }>((from, to) => db.from('survey_responses')
+          .select('survey_id, option_index, athlete_id').in('survey_id', ids).order('id').range(from, to)).catch(() => []),
         db.from('scheduled_notifications').select('survey_id, sent_count').in('survey_id', ids),
         db.from('feed_items').select('id, payload').eq('type', 'announcement').is('deleted_at', null).in('payload->>surveyId', ids),
       ]);
-      for (const r of (resp || []) as Array<{ survey_id: string; option_index: number; athlete_id: string }>) {
+      for (const r of resp) {
         const list = votes.get(r.survey_id) ?? []; list.push(r.option_index); votes.set(r.survey_id, list);
         const who = voters.get(r.survey_id) ?? new Set<string>(); who.add(r.athlete_id); voters.set(r.survey_id, who);
       }

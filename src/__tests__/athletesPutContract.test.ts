@@ -6,7 +6,7 @@ import { createMemoryDb } from './helpers/memory-db';
 import { COACH_ID } from '@/lib/constants';
 
 const db = createMemoryDb({
-  schema: { athletes: ['id', 'coach_id', 'group_id', 'status', 'is_academy', 'pending_group_id', 'pending_group_from', 'name'] },
+  schema: { athletes: ['id', 'coach_id', 'group_id', 'status', 'is_academy', 'pending_group_id', 'pending_group_from', 'name', 'email', 'approved', 'created_at', 'garmin_auth', 'strava_auth', 'invite_token'] },
 });
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
 
@@ -77,6 +77,16 @@ describe('PUT /api/athletes contract', () => {
     expect(r.status).toBe(200);
     expect(r.body.athlete).toMatchObject({ id: 'other', group_id: 'g3', is_academy: true });
     expect(effects).toEqual({ afterPackMove: 1, notifyPackScheduled: 0, applyAcademyMembership: 1, syncClubFollows: 1 });
+  });
+  it('never answers with the credentials or the invite token, to staff or to the member', async () => {
+    Object.assign(row('me'), { garmin_auth: 'SECRET-G', strava_auth: 'SECRET-S', invite_token: 'SECRET-T' });
+    for (const who of [as('coach', true), as('me', false)]) {
+      session = who;
+      const r = await put({ id: 'me', groupId: 'g2' });
+      expect(r.status).toBe(200);
+      expect(Object.keys(r.body.athlete).sort()).toEqual(['approved', 'coach_id', 'created_at', 'email', 'group_id', 'id', 'is_academy', 'name', 'status']);
+      expect(JSON.stringify(r.body)).not.toContain('SECRET');
+    }
   });
   it('same group again: 200 but no pack-move effect', async () => {
     session = as('coach', true);

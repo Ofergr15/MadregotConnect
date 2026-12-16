@@ -1503,6 +1503,18 @@
     "sectionGroup_progress": "התקדמות",
     "sectionGroup_manage": "ניהול",
     "openWeek": "השבוע המלא",
+    "offerTimes": {
+      "timeLabel": "באיזו שעה",
+      "otherTime": "שעה אחרת",
+      "daysLabel": "באילו ימים · עד {max}",
+      "weekday0": "א",
+      "weekday1": "ב",
+      "weekday2": "ג",
+      "weekday3": "ד",
+      "weekday4": "ה",
+      "weekday5": "ו",
+      "weekday6": "ש"
+    },
     "askOtherTime": {
       "title": "בקשת זמן אחר",
       "intro": "המאמן יראה את הבקשה ויציע זמנים חדשים. אפשר לשלוח גם בלי לכתוב כלום.",
@@ -7908,5 +7920,56 @@
     "pendingExplain": "הוא יאשר אותו ואז הוא ייכנס לגרף ויעדכן את קצב הסף שלך. עד אז שום דבר בתוכנית לא משתנה.",
     "yourImprovement": "השיפור שלך",
     "whatIsTest": "טסט סף הוא ריצה של 30 דקות בכל הכוח. המרחק שעברת קובע את קצב הסף שלפיו נכתבים האימונים שלך, ואחרי שני טסטים יופיע כאן גרף שיפור."
+  },
+  "inviteToTestSheet": {
+    "titleReOffer": "הצעת זמנים חדשים",
+    "titleNew": "הזמנה לטסט",
+    "reOfferIntro": "הזמנים שהוצעו לא התאימו.",
+    "testKindLabel": "איזה טסט",
+    "pickDayHint": "יש לבחור יום אחד לפחות.",
+    "sending": "שולח…",
+    "sendReOffer": "שליחת זמנים חדשים",
+    "sendNew": "שליחת הזמנה"
+  },
+  "feedbackCard": {
+    "heading": "המשוב שלך",
+    "headingFrom": "המשוב שלך מ{name}",
+    "empty": "המלווה עוד לא כתב על האימון הזה.",
+    "whatHappened": "מה קרה באימון",
+    "feel": "תחושה",
+    "onReps": "על חזרות מסוימות",
+    "whatNext": "מה ממשיכים מכאן",
+    "today": "היום",
+    "yesterday": "אתמול"
+  },
+  "roleSwitcher": {
+    "switchedTo": "עברת לתצוגת {view}",
+    "myView": "התצוגה שלי",
+    "chipAria": "תצוגה: {view}. החלפת תצוגה",
+    "sheetTitle": "לאיזו תצוגה לעבור?",
+    "sheetHint": "אפשר לחזור בכל רגע מהתווית שבראש המסך"
+  },
+  "draftsWaiting": {
+    "title": "מחכה לאישורך · {count}",
+    "published": "✓ פורסם · נשלחה התראה ל{name}",
+    "rejected": "לא פורסם · נשלחה התראה",
+    "failed": "לא הצליח. אפשר לנסות שוב.",
+    "publish": "לפרסם",
+    "notNow": "לא עכשיו"
+  },
+  "updateMenu": {
+    "title": "העדכון",
+    "edit": "עריכה",
+    "editHint": "בלי התראה חוזרת",
+    "unpin": "לבטל נעיצה",
+    "pin": "לנעוץ",
+    "unpinHint": "ייעלם מהפיד אחרי יום",
+    "pinHint": "תמיד בפיד ולמעלה בזרם",
+    "unbreaking": "להסיר ממבזק",
+    "breaking": "לסמן כמבזק",
+    "unbreakingHint": "התראה שנשלחה נשארת",
+    "breakingHint": "בלי התראה",
+    "copyLink": "העתקת קישור",
+    "delete": "מחיקה"
   }
 }

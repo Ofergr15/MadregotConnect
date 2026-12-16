@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { MoreHorizontal, Plus } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { SizedImg } from '@/components/SizedImg';
 import { FeedAvatar } from '@/components/FeedAvatar';
 import { FeedBodyText } from '@/components/FeedBodyText';
 import { REACTIONS } from '@/lib/club-updates/model';
@@ -44,8 +45,7 @@ export function UpdatePost({ update, canEdit, onReact, onMenu, highlight, fresh 
         {u.editedAt && <span className="ms-1 text-[11px] text-ink-400">· {t('edited')}</span>}
       </p>
       {u.imageUrl && (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={u.imageUrl} alt="" loading="lazy" className="mt-2 max-h-[320px] w-full rounded-[14px] object-cover" />
+        <SizedImg src={u.imageUrl} px={390} alt="" loading="lazy" className="mt-2 max-h-[320px] w-full rounded-[14px] object-cover" />
       )}
       <div className="relative mt-2.5 flex flex-wrap gap-2">
         {u.reactions.map((r) => (

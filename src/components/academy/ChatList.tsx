@@ -8,6 +8,7 @@ import { chatCounts, chatPreview, chatSections, chatTimeLabel, hasThread, type C
 import { seatInitials } from '@/lib/academy/seat-style';
 import { personMatches } from '@/lib/search/match';
 import { usableAvatarUrl } from '@/lib/avatar-url';
+import { SizedImg } from '@/components/SizedImg';
 
 // ── The academy chat, Messenger-shaped (mockup academy-chat/chat.html, Ofer 10-20) ──
 //
@@ -32,8 +33,7 @@ const colorOf = (id: string) => {
 
 export function ChatAvatar({ row, size = 54 }: { row: Pick<ChatRow, 'athleteId' | 'name' | 'avatarUrl'>; size?: number }) {
   return usableAvatarUrl(row.avatarUrl) ? (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img src={usableAvatarUrl(row.avatarUrl) ?? undefined} alt="" width={size} height={size} className="shrink-0 rounded-full object-cover" style={{ width: size, height: size }} />
+    <SizedImg src={usableAvatarUrl(row.avatarUrl)!} px={size} alt="" width={size} height={size} className="shrink-0 rounded-full object-cover" style={{ width: size, height: size }} />
   ) : (
     <span className="grid shrink-0 place-items-center rounded-full font-extrabold text-white"
       style={{ width: size, height: size, background: colorOf(row.athleteId), fontSize: size * 0.36 }}>
