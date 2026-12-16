@@ -264,9 +264,8 @@ export const KIND_CATEGORY: Record<string, Category> = {
   academy_trainee_removed: 'coach',
   academy_coach_role_removed: 'coach',
   pack_moved: 'coach',
-  // Plans: `plan_changed` also reaches the editing staff under `management`; the runner's is the common one.
+  // Plans: `plan_changed` stays unmapped on purpose (staff also get it under `management`).
   plan_published: 'program',
-  plan_changed: 'program',
   program_week_missing: 'program',
   watch_sync: 'workouts',
   core_welcome: 'achievements',

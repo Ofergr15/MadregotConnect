@@ -36,7 +36,6 @@ export const KIND_PREVIEW_HE: Record<string, KindPreview> = {
   plan_pushed: { title: 'האימונים בשעון', body: 'השבוע נשלח לשעון שלך' },
   plan_ready: { title: 'התוכנית לשבוע עלתה', body: 'לראות את האימונים' },
   plan_published: { title: 'התוכנית לשבוע עלתה', body: 'לראות את האימונים' },
-  plan_changed: { title: 'התוכנית עודכנה', body: 'יום שלישי השתנה' },
   program_week_missing: { title: 'אין עדיין תוכנית לשבוע הבא', body: 'המאמן עובד עליה' },
   day_session: { title: 'אימון חדש מיוסי', body: 'שבת · 07:00 · 16 ק"מ' },
   day_session_late: { title: 'המאמן מאחר', body: 'מתחילים ב-07:15' },
