@@ -7,7 +7,7 @@ import { sendNotification } from '@/lib/notifications/send';
 import { unifiedSendersOn } from '@/lib/notifications/unified-flag';
 import type { NotificationLocale } from '@/lib/notifications/locale';
 import { QUIET_DEFERRED_KIND } from '@/lib/notifications/quiet-hours';
-import { deferredStillEligible } from '@/lib/notifications/quiet-deferred';
+import { deferredCategory, deferredStillEligible } from '@/lib/notifications/quiet-deferred';
 import { pickBilingual } from '@/lib/notifications/copy';
 import { publishAnnouncement } from '@/lib/feed/announce';
 import { ACADEMY_REMINDER_KINDS } from '@/lib/academy/testReminders';
@@ -95,14 +95,16 @@ async function run(request: Request) {
           continue;
         }
         const one = n.audience_id ? await subscriptionsForAthletes([n.audience_id]) : [];
+        // A pain alert stays management; a held plan / training reminder keeps its own category (SC-2).
+        const category = deferredCategory(n);
         // The one sender exempt from quiet hours: it IS the delivery the window held back.
         const { sent } = unified
           ? await sendNotification(QUIET_DEFERRED_KIND, { devices: one }, {
-            push: () => ({ title: n.title_he, body: n.body_he, url: n.url ?? undefined, category: 'management', kind: 'quiet_deferred' }),
+            push: () => ({ title: n.title_he, body: n.body_he, url: n.url ?? undefined, category, kind: 'quiet_deferred' }),
             transport: 'single',
             quietHours: 'exempt',
           })
-          : await legacyPush.detailed(one, { title: n.title_he, body: n.body_he, url: n.url ?? undefined, category: 'management', kind: 'quiet_deferred', deferred: true });
+          : await legacyPush.detailed(one, { title: n.title_he, body: n.body_he, url: n.url ?? undefined, category, kind: 'quiet_deferred', deferred: true });
         await supabase.from('scheduled_notifications').update({ sent_count: sent }).eq('id', n.id);
         results.push({ id: n.id, sent });
         continue;

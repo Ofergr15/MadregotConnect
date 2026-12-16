@@ -43,7 +43,8 @@ describe('wiring', () => {
   const read = (p: string) => readFileSync(join(__dirname, '..', p), 'utf8');
   it('the deferral writes the source kind and the runner', () => {
     const s = read('lib/push.ts');
-    expect(s).toMatch(/created_by: `\$\{DEFERRED_SOURCE_PREFIX\}\$\{payload\.kind \?\? ''\}`/);
+    expect(s).toMatch(/created_by: `\$\{DEFERRED_SOURCE_PREFIX\}\$\{quietKind \?\? ''\}`/);
+    expect(s).toMatch(/const quietKind = payload\.kind \?\? payload\.quietKind;/);
     expect(s).toMatch(/actor_athlete_id: payload\.actorAthleteId \?\? null/);
     expect(s).toMatch(/actorAthleteId: opts\.actorAthleteId \?\? null/);
   });
