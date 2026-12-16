@@ -5,8 +5,8 @@ import { useTranslations } from 'next-intl';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { Bars, Card, Empty, Icons, ItemRow, PATRICK_THEME, Pill, Ring, Trend, type Item, type Labels, type TrendPoint } from '@/components/patrick/Cards';
 import type { Bar } from '@/lib/patrick/layout';
-import { LiveBoard, TeamBoard, Dot, type OwnerQuestion, type TileKey, type Today as TodayCounts } from '@/components/patrick/Board';
-import { ago, buildBoard, ilDay, type BoardItem, type Stage } from '@/lib/patrick/board';
+import { AgentToday, LiveBoard, TeamFloor, Dot, type OwnerQuestion, type TileKey, type Today as TodayCounts } from '@/components/patrick/Board';
+import { ago, buildBoard, ilDay, type BoardAgent, type BoardItem, type Stage } from '@/lib/patrick/board';
 import { PATRICK_APP_KEY, PATRICK_RETURN_KEY, isStandalone } from '@/lib/patrick/return';
 
 // Patrick — the owner's console (Q-055). Admin-only (enforced server-side by every
@@ -15,7 +15,7 @@ import { PATRICK_APP_KEY, PATRICK_RETURN_KEY, isStandalone } from '@/lib/patrick
 
 type Today = { itemsTarget?: number; itemsActual?: number; checksTarget?: number; checksActual?: number; status?: string };
 type QueueSnap = { layout?: unknown; progress?: { lanes?: Bar[]; milestones?: Bar[]; trend?: TrendPoint[]; today?: Today }; updated?: string; doneToday?: number; doneWithoutEvidence?: string[]; now?: Item[]; next?: Item[]; waiting?: Item[]; all?: Item[]; owner_questions?: OwnerQuestion[]; today?: TodayCounts };
-type Agent = { agent: string; role?: string | null; state?: string; what?: string; last?: string | null; ts?: string | null; stale?: boolean; action?: string | null };
+type Agent = BoardAgent;
 type Report = { name: string; text: string };
 type Snap<T> = { ts: string; payload: T } | null;
 type State = { queue: Snap<QueueSnap>; team: Snap<Agent[]>; report: Snap<Report[]> };
@@ -346,7 +346,8 @@ export default function PatrickPage() {
         {tab === 'team' && (
           <>
             <h1 className="mb-1 text-[28px] font-bold">{t('team')}</h1>
-            {team.length ? <TeamBoard team={team} onAgent={setAgentOpen} /> : <Card><Empty text={t('emptyTeam')} /></Card>}
+            <p className="mb-4 text-[13px]" style={muted}>{state?.team?.ts ? t('floorUpdated', { ago: (() => { const x = ago(state.team.ts, clock); return x ? t(`ago_${x.unit}`, { n: x.n }) : ''; })() }) : ''}</p>
+            {team.length ? <TeamFloor team={team} now={clock} onAgent={setAgentOpen} /> : <Card><Empty text={t('emptyTeam')} /></Card>}
           </>
         )}
 
@@ -410,6 +411,8 @@ export default function PatrickPage() {
             {agentOpen.stale || agentOpen.state === 'failed' ? (
               <p className="mb-2 text-[15px]"><span style={muted}>{t('nextStep')} </span>{agentOpen.action || t('nextStepDefault')}</p>
             ) : null}
+            <div className="mb-2 mt-4 text-[13px] font-semibold" style={muted}>{t('floorToday')}</div>
+            <div className="mb-4"><AgentToday a={agentOpen} /></div>
             {agentOpen.ts ? <div className="mb-5 text-[12px]" style={muted}>{t('lastRun', { when: new Date(agentOpen.ts).toLocaleString('he-IL', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' }) })}</div> : null}
             <button onClick={() => setAgentOpen(null)} className="min-h-12 w-full rounded-2xl border" style={{ borderColor: 'var(--p-border)' }}>{t('close')}</button>
           </div>

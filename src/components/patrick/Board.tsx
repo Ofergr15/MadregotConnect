@@ -2,7 +2,7 @@
 
 import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
-import { STAGES, agentStatus, decisionKind, holderOf, type Board, type BoardAgent, type BoardItem, type Stage } from '@/lib/patrick/board';
+import { FLOORS, STAGES, agentStatus, causeOf, floorOf, nextRunText, type Floor, decisionKind, holderOf, type Board, type BoardAgent, type BoardItem, type Stage } from '@/lib/patrick/board';
 
 // The live ops board on Patrick's home: only the critical questions that need Ofer
 // (one-tap answers), six self-explaining 'today' numbers, team failures with what happens next, and the delivery pipeline with
@@ -192,33 +192,142 @@ export function LiveBoard({ board, team, questions, today, onItem, onAgent, onSt
   );
 }
 
-export function TeamBoard({ team, onAgent }: { team: BoardAgent[]; onAgent: (a: BoardAgent) => void }) {
+// The team floor: one clock (`now`), every count equal to the list under it.
+const hm = (iso?: string | null) => (iso ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Jerusalem' }) : '');
+const mins = (iso: string | null | undefined, now: number) => (iso ? Math.max(0, Math.round((now - Date.parse(iso)) / 60e3)) : null);
+
+function Chevron() {
+  return <span aria-hidden className="shrink-0 text-[18px] leading-none" style={muted}>‹</span>;
+}
+
+function Lane({ title, count, children }: { title: string; count: number; children: ReactNode }) {
+  return (
+    <section className="mb-5">
+      <h2 className="mb-2 flex items-baseline gap-2 text-[13px] font-semibold" style={muted}>{title}<span className="tabular-nums">{count}</span></h2>
+      {children}
+    </section>
+  );
+}
+
+export function TeamFloor({ team, now, onAgent }: { team: BoardAgent[]; now: number; onAgent: (a: BoardAgent) => void }) {
   const t = useTranslations('patrick');
-  const groups = (['failed', 'working', 'waiting', 'off'] as const).map((g) => ({ g, xs: team.filter((a) => agentStatus(a) === g) })).filter((x) => x.xs.length);
-  const color = { failed: 'var(--p-red)', working: 'var(--p-green)', waiting: 'var(--p-muted)', off: 'var(--p-border)' } as const;
+  const lanes = Object.fromEntries(FLOORS.map((f) => [f, team.filter((a) => floorOf(a) === f)])) as Record<Floor, BoardAgent[]>;
+  // A job that was cut off but already has its next run is retrying (amber), not broken (red).
+  const retrying = (a: BoardAgent) => causeOf(a) === 'cut_off' && !!nextRunText(a, now);
+  const broken = lanes.problem.filter((a) => !retrying(a)).length;
+  const tape = [
+    { k: 'live', n: lanes.live.length, color: 'var(--p-green)' },
+    { k: 'problem', n: lanes.problem.length, color: broken ? 'var(--p-red)' : 'var(--p-amber)' },
+    { k: 'scheduled', n: lanes.scheduled.length, color: 'var(--p-text)' },
+  ] as const;
+  const timing = (a: BoardAgent) => {
+    const m = mins(a.since || a.ts, now);
+    if (m == null) return '';
+    const dur = m < 1 ? t('floorJustNow') : m < 90 ? t('floorDurMin', { n: m }) : t('floorDurHour', { h: Math.floor(m / 60), m: m % 60 });
+    return t('floorSince', { when: hm(a.since || a.ts), dur });
+  };
+
   return (
     <>
-      <p className="mb-4 text-[15px]" style={muted}>
-        {t('teamSummary', { working: team.filter((a) => agentStatus(a) === 'working').length, failed: team.filter((a) => agentStatus(a) === 'failed').length, waiting: team.filter((a) => agentStatus(a) === 'waiting').length })}
-      </p>
-      {groups.map(({ g, xs }) => (
-        <Section key={g} title={t(`group_${g}`, { count: xs.length })} sub={g === 'failed' ? t('nextStepDefault') : t(`groupHint_${g}`)} tone={g === 'failed' ? 'bad' : undefined}>
-          {xs.map((a) => (
-            <Row key={a.agent} onClick={() => onAgent(a)}>
-              <span className="flex items-center gap-2">
-                <Dot color={color[g]} />
-                <b className="text-[15px] font-semibold">{a.agent}</b>
-                {a.role ? <span className="truncate text-[12px]" style={muted}>{a.role}</span> : null}
-              </span>
-              <span className="mt-1 block text-[14px] leading-snug" style={g === 'failed' ? undefined : muted}>{(g === 'failed' ? a.last : null) || a.what}</span>
-              {g === 'failed' && a.action ? <span className="mt-1 block text-[13px]" style={muted}>{t('nextStep')} <span style={{ color: 'var(--p-text)' }}>{a.action}</span></span> : null}
-              {a.ts ? <span className="mt-1 block text-[12px]" style={muted}>{g === 'failed' ? t('stuckSince', { when: dayTime(a.ts) }) : t('lastRun', { when: dayTime(a.ts) })}</span> : null}
-            </Row>
-          ))}
-        </Section>
-      ))}
+      <div className="mb-5 grid grid-cols-3 gap-2">
+        {tape.map((x) => (
+          <div key={x.k} className="rounded-2xl border px-3 py-2.5" style={{ background: 'var(--p-surface)', borderColor: 'var(--p-border)' }}>
+            <b className="block text-[24px] leading-none tabular-nums" style={{ color: x.n ? x.color : 'var(--p-muted)' }}>{x.n}</b>
+            <span className="mt-1 block text-[12px] leading-tight" style={muted}>{t(`floorTape_${x.k}`)}</span>
+          </div>
+        ))}
+      </div>
+
+      <Lane title={t('floor_live')} count={lanes.live.length}>
+        {lanes.live.length ? lanes.live.map((a) => (
+          <button key={a.agent} type="button" onClick={() => onAgent(a)}
+            className="mb-2 block w-full rounded-2xl border p-3.5 text-start active:opacity-60"
+            style={{ background: 'var(--p-surface)', borderColor: 'color-mix(in srgb, var(--p-green) 40%, var(--p-border))' }}>
+            <span className="flex items-center gap-2">
+              <Dot color="var(--p-green)" pulse />
+              <b className="min-w-0 flex-1 truncate text-[16px] font-semibold">{a.agent}</b>
+              {a.role ? <span className="shrink-0 text-[12px]" style={muted}>{a.role}</span> : null}
+              <Chevron />
+            </span>
+            <span className="mt-2.5 block rounded-xl px-3 py-2.5" style={{ background: 'var(--p-surface2)' }}>
+              {a.item ? <span className="block text-[12px] tabular-nums" style={muted}>{a.item.id}</span> : null}
+              <span dir="auto" className="block text-[15px] leading-snug">{a.item?.title || a.last || a.what}</span>
+            </span>
+            <span className="mt-2 flex items-center justify-between gap-2 text-[12px]" style={muted}>
+              <span style={{ color: 'var(--p-accent)' }}>{a.item?.stage && t.has(`stage_${a.item.stage}`) ? t(`stage_${a.item.stage}`) : t('agentState_running')}</span>
+              <span className="tabular-nums">{timing(a)}</span>
+            </span>
+          </button>
+        )) : <p className="text-[14px]" style={muted}>{t('floorNoneLive')}</p>}
+      </Lane>
+
+      {lanes.problem.length ? (
+        <Lane title={t('floor_problem')} count={lanes.problem.length}>
+          {lanes.problem.map((a) => {
+            const amber = retrying(a);
+            const c = amber ? 'var(--p-amber)' : 'var(--p-red)';
+            return (
+              <button key={a.agent} type="button" onClick={() => onAgent(a)}
+                className="mb-2 block w-full rounded-2xl border p-3.5 text-start active:opacity-60"
+                style={{ background: 'var(--p-surface)', borderColor: `color-mix(in srgb, ${c} 45%, var(--p-border))` }}>
+                <span className="flex items-center gap-2">
+                  <Dot color={c} />
+                  <b className="min-w-0 flex-1 truncate text-[16px] font-semibold">{a.agent}</b>
+                  {a.ts ? <span className="shrink-0 text-[12px] tabular-nums" style={muted}>{amber ? t('since', { when: hm(a.ts) }) : t('stuckSince', { when: hm(a.ts) })}</span> : null}
+                  <Chevron />
+                </span>
+                <span className="mt-1.5 block text-[15px] leading-snug">{t(`cause_${causeOf(a)}`)}</span>
+                {a.last ? <span dir="auto" className="mt-1 block text-[13px] leading-snug" style={muted}>{a.last}</span> : null}
+                <span className="mt-2 block text-[13px]" style={muted}>{t('floorFix')} <span style={{ color: 'var(--p-text)' }}>{a.action || t('nextStepDefault')}</span></span>
+              </button>
+            );
+          })}
+        </Lane>
+      ) : null}
+
+      {(['scheduled', 'ready', 'notset'] as const).map((f) => lanes[f].length ? (
+        <Lane key={f} title={t(`floor_${f}`)} count={lanes[f].length}>
+          <div className="rounded-2xl border px-3.5" style={{ background: 'var(--p-surface)', borderColor: 'var(--p-border)' }}>
+            {lanes[f].map((a) => {
+              const next = f === 'scheduled' ? nextRunText(a, now) : null;
+              return (
+                <button key={a.agent} type="button" onClick={() => onAgent(a)}
+                  className="flex min-h-[52px] w-full items-center gap-3 border-t py-2.5 text-start first:border-t-0 active:opacity-60" style={{ borderColor: 'var(--p-border)' }}>
+                  <Dot color={f === 'scheduled' ? 'var(--p-accent)' : 'var(--p-muted)'} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[15px]" style={f === 'notset' ? muted : undefined}>{a.agent}</span>
+                    <span dir="auto" className="mt-0.5 block truncate text-[13px]" style={muted}>{(f === 'scheduled' && a.last) || a.what}</span>
+                  </span>
+                  {next ? <span className="shrink-0 text-[12px] tabular-nums" style={muted}>{t('floorNext', { when: next })}</span> : null}
+                  <Chevron />
+                </button>
+              );
+            })}
+          </div>
+        </Lane>
+      ) : null)}
     </>
   );
 }
 
-
+/** What the agent did today, from its own report rows. */
+export function AgentToday({ a }: { a: BoardAgent }) {
+  const t = useTranslations('patrick');
+  const rows = a.today ?? [];
+  if (!rows.length) return <p className="text-[14px]" style={muted}>{t('floorTodayEmpty')}</p>;
+  const tone: Record<string, string> = { failed: 'var(--p-red)', done: 'var(--p-green)', 'bug-found': 'var(--p-amber)', 'pr-opened': 'var(--p-violet)' };
+  return (
+    <ol className="relative ps-5">
+      <span aria-hidden className="absolute bottom-2 top-2 w-0.5 rounded-full" style={{ insetInlineStart: 3, background: 'var(--p-border)' }} />
+      {[...rows].reverse().map((r, k) => (
+        <li key={k} className="relative mb-3 last:mb-0">
+          <span aria-hidden className="absolute top-1.5 h-2 w-2 rounded-full" style={{ insetInlineStart: -20, background: tone[r.kind] ?? 'var(--p-accent)' }} />
+          <span className="flex gap-2 text-[12px] tabular-nums" style={muted}>
+            <span>{hm(r.ts)}</span><span>{t.has(`feedKind_${r.kind}`) ? t(`feedKind_${r.kind}`) : r.kind}</span>{r.item ? <span>{r.item}</span> : null}
+          </span>
+          {r.text ? <span dir="auto" className="block text-[15px] leading-snug">{r.text}</span> : null}
+        </li>
+      ))}
+    </ol>
+  );
+}
