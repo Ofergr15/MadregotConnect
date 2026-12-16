@@ -859,6 +859,12 @@ Pinned by `src/__tests__/youthOwnWeekY2.test.ts`.
 `youth_no_ai`) when the chat's runner is a youth or the caller is a youth — staff included — before the turn is
 claimed, Stream is read or the model is called; a failed youth read refuses too (`aiWithheld`, `lib/youth/no-ai.ts`; switch `youthGuardOn`, `lib/youth/flag-guard.ts`).
 Pinned by `src/__tests__/youthNoAiRunChat.test.ts`.
+**No youth GPS stored** (S5 14.12, a narrowing; flag `youth_no_gps_store`, club scope, **default off**): with it on, the
+Strava sync / enrich / route backfill, the Garmin sync / detail + history backfills / `activity-details` cache and the Apple
+Watch ingest leave a youth run's place and route columns (`STORED_GPS_COLUMNS`) out of the write and upload no GPX file.
+Write-time only: nothing already stored is deleted. A failed youth read stores no GPS for that write (route repair
+refills adults later). `lib/youth/no-gps-store.ts`; pinned by `src/__tests__/youthNoGpsStore.test.ts`.
+
 **No youth start point to a third party** (S5 14.12, a narrowing; flag `youth_no_weather_point`, club scope, **default off**):
 with it on, `GET /api/activities/analysis` sends no Open-Meteo request for a youth's run (no conditions card, for anyone);
 a failed youth or flag read withholds (`lib/youth/no-weather-point.ts`). Pinned by `src/__tests__/youthNoWeatherPoint.test.ts`.
