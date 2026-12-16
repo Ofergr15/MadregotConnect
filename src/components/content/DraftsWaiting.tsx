@@ -34,7 +34,7 @@ export function DraftsWaiting() {
     setBusy(d.id); setMsg(null);
     try {
       const res = await fetch('/api/admin/content/drafts', { method: 'POST', headers: await apiHeaders(true), body: JSON.stringify({ id: d.id, action }) });
-      setMsg(res.ok ? (action === 'approve' ? t('approved', { name: d.byName ?? '' }) : t('rejected')) : t('failed'));
+      setMsg(res.ok ? (action === 'approve' ? t('published', { name: d.byName ?? '' }) : t('rejected')) : t('failed'));
       await mutate();
     } finally { setBusy(null); }
   };
