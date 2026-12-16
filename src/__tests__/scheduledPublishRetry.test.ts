@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const pushed: string[] = [];
 vi.mock('@/lib/garmin/push-week', () => ({ pushWeekToAthlete: vi.fn(async (o: any) => { pushed.push(o.athlete.id); return { status: 'success' }; }) }));
 vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: vi.fn(async () => ({ paceAlerts: false })) }));
-vi.mock('@/lib/push', () => ({ notifyAthlete: vi.fn(async () => ({})) }));
+vi.mock('@/lib/push', () => { const notifyAthlete = vi.fn(async () => ({})); return { notifyAthlete, notifyAthletes: async (l: any[]) => Promise.allSettled(l.map((o) => (notifyAthlete as any)(o))) }; });
 vi.mock('@/lib/notifications/routing', () => ({ recipientsForKind: vi.fn(async () => null) }));
 vi.mock('@/lib/plans/cache', () => ({ revalidateWeeklyPlans: vi.fn() }));
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: vi.fn() }));
