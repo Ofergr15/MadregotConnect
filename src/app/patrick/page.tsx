@@ -3,10 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
+import { TeamFlow } from '@/components/patrick/TeamFlow';
 import { Bars, Card, Empty, Icons, ItemRow, PATRICK_THEME, Pill, Ring, Trend, type Item, type Labels, type TrendPoint } from '@/components/patrick/Cards';
 import type { Bar } from '@/lib/patrick/layout';
-import { LiveBoard, TeamBoard, Dot, type OwnerQuestion, type TileKey, type Today as TodayCounts } from '@/components/patrick/Board';
-import { ago, buildBoard, ilDay, type BoardItem, type Stage } from '@/lib/patrick/board';
+import { AgentToday, LiveBoard, Dot, type OwnerQuestion, type TileKey, type Today as TodayCounts } from '@/components/patrick/Board';
+import { ago, buildBoard, ilDay, type BoardAgent, type BoardItem, type Stage } from '@/lib/patrick/board';
 import { PATRICK_APP_KEY, PATRICK_RETURN_KEY, isStandalone } from '@/lib/patrick/return';
 
 // Patrick — the owner's console (Q-055). Admin-only (enforced server-side by every
@@ -15,7 +16,7 @@ import { PATRICK_APP_KEY, PATRICK_RETURN_KEY, isStandalone } from '@/lib/patrick
 
 type Today = { itemsTarget?: number; itemsActual?: number; checksTarget?: number; checksActual?: number; status?: string };
 type QueueSnap = { layout?: unknown; progress?: { lanes?: Bar[]; milestones?: Bar[]; trend?: TrendPoint[]; today?: Today }; updated?: string; doneToday?: number; doneWithoutEvidence?: string[]; now?: Item[]; next?: Item[]; waiting?: Item[]; all?: Item[]; owner_questions?: OwnerQuestion[]; today?: TodayCounts };
-type Agent = { agent: string; role?: string | null; state?: string; what?: string; last?: string | null; ts?: string | null; stale?: boolean; action?: string | null };
+type Agent = BoardAgent;
 type Report = { name: string; text: string };
 type Snap<T> = { ts: string; payload: T } | null;
 type State = { queue: Snap<QueueSnap>; team: Snap<Agent[]>; report: Snap<Report[]> };
@@ -345,8 +346,9 @@ export default function PatrickPage() {
 
         {tab === 'team' && (
           <>
-            <h1 className="mb-1 text-[28px] font-bold">{t('team')}</h1>
-            {team.length ? <TeamBoard team={team} onAgent={setAgentOpen} /> : <Card><Empty text={t('emptyTeam')} /></Card>}
+            <h1 className="mb-1 text-[28px] font-bold">{t('flowTitle')}</h1>
+            <p className="mb-4 text-[15px] leading-snug" style={muted}>{t('flowSub')}</p>
+            <TeamFlow team={team} onAgent={setAgentOpen} />
           </>
         )}
 
@@ -402,14 +404,24 @@ export default function PatrickPage() {
             style={{ background: 'var(--p-surface)', borderColor: 'var(--p-border)' }}>
             <div className="mx-auto mb-4 h-1 w-10 rounded-full" style={{ background: 'var(--p-border)' }} />
             <div className="mb-1 flex flex-wrap gap-2">{agentOpen.role ? <Pill>{agentOpen.role}</Pill> : null}
-              <Pill tone={agentOpen.stale ? 'bad' : 'ok'}>{agentOpen.state === 'failed' ? t('agentState_failed') : agentOpen.stale ? t('stale') : t.has(`agentState_${agentOpen.state}`) ? t(`agentState_${agentOpen.state}`) : agentOpen.state}</Pill></div>
+              {agentOpen.state ? <Pill tone={agentOpen.stale ? 'bad' : 'ok'}>{agentOpen.state === 'failed' ? t('agentState_failed') : agentOpen.stale ? t('stale') : t.has(`agentState_${agentOpen.state}`) ? t(`agentState_${agentOpen.state}`) : agentOpen.state}</Pill> : null}</div>
             <h2 className="mb-3 mt-2 text-[20px] font-bold">{agentOpen.agent}</h2>
             {agentOpen.what ? <p className="mb-4 text-[15px] leading-relaxed" style={muted}>{agentOpen.what}</p> : null}
+            {agentOpen.item ? (
+              <div className="mb-4 rounded-2xl p-3" style={{ background: 'var(--p-surface2)' }}>
+                <div className="text-[13px]" style={muted}>{t('flowNow')}</div>
+                <div className="text-[12px] tabular-nums" style={muted}>{agentOpen.item.id}</div>
+                <div dir="auto" className="text-[16px] leading-snug">{agentOpen.item.title}</div>
+                {agentOpen.since ? <div className="mt-1 text-[12px]" style={muted}>{t('since', { when: new Date(agentOpen.since).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Jerusalem' }) })}</div> : null}
+              </div>
+            ) : null}
             <div className="mb-1 text-[13px]" style={muted}>{t('lastDid')}</div>
             <p className="mb-2 whitespace-pre-wrap text-[16px] leading-relaxed">{agentOpen.last || t('lastUnknown')}</p>
             {agentOpen.stale || agentOpen.state === 'failed' ? (
               <p className="mb-2 text-[15px]"><span style={muted}>{t('nextStep')} </span>{agentOpen.action || t('nextStepDefault')}</p>
             ) : null}
+            <div className="mb-2 mt-4 text-[13px] font-semibold" style={muted}>{t('floorToday')}</div>
+            <div className="mb-4"><AgentToday a={agentOpen} /></div>
             {agentOpen.ts ? <div className="mb-5 text-[12px]" style={muted}>{t('lastRun', { when: new Date(agentOpen.ts).toLocaleString('he-IL', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' }) })}</div> : null}
             <button onClick={() => setAgentOpen(null)} className="min-h-12 w-full rounded-2xl border" style={{ borderColor: 'var(--p-border)' }}>{t('close')}</button>
           </div>

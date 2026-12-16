@@ -192,33 +192,26 @@ export function LiveBoard({ board, team, questions, today, onItem, onAgent, onSt
   );
 }
 
-export function TeamBoard({ team, onAgent }: { team: BoardAgent[]; onAgent: (a: BoardAgent) => void }) {
+// Clock times in Israel, 24 h.
+const hm = (iso?: string | null) => (iso ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Jerusalem' }) : '');
+/** What the agent did today, from its own report rows. */
+export function AgentToday({ a }: { a: BoardAgent }) {
   const t = useTranslations('patrick');
-  const groups = (['failed', 'working', 'waiting', 'off'] as const).map((g) => ({ g, xs: team.filter((a) => agentStatus(a) === g) })).filter((x) => x.xs.length);
-  const color = { failed: 'var(--p-red)', working: 'var(--p-green)', waiting: 'var(--p-muted)', off: 'var(--p-border)' } as const;
+  const rows = a.today ?? [];
+  if (!rows.length) return <p className="text-[14px]" style={muted}>{t('floorTodayEmpty')}</p>;
+  const tone: Record<string, string> = { failed: 'var(--p-red)', done: 'var(--p-green)', 'bug-found': 'var(--p-amber)', 'pr-opened': 'var(--p-violet)' };
   return (
-    <>
-      <p className="mb-4 text-[15px]" style={muted}>
-        {t('teamSummary', { working: team.filter((a) => agentStatus(a) === 'working').length, failed: team.filter((a) => agentStatus(a) === 'failed').length, waiting: team.filter((a) => agentStatus(a) === 'waiting').length })}
-      </p>
-      {groups.map(({ g, xs }) => (
-        <Section key={g} title={t(`group_${g}`, { count: xs.length })} sub={g === 'failed' ? t('nextStepDefault') : t(`groupHint_${g}`)} tone={g === 'failed' ? 'bad' : undefined}>
-          {xs.map((a) => (
-            <Row key={a.agent} onClick={() => onAgent(a)}>
-              <span className="flex items-center gap-2">
-                <Dot color={color[g]} />
-                <b className="text-[15px] font-semibold">{a.agent}</b>
-                {a.role ? <span className="truncate text-[12px]" style={muted}>{a.role}</span> : null}
-              </span>
-              <span className="mt-1 block text-[14px] leading-snug" style={g === 'failed' ? undefined : muted}>{(g === 'failed' ? a.last : null) || a.what}</span>
-              {g === 'failed' && a.action ? <span className="mt-1 block text-[13px]" style={muted}>{t('nextStep')} <span style={{ color: 'var(--p-text)' }}>{a.action}</span></span> : null}
-              {a.ts ? <span className="mt-1 block text-[12px]" style={muted}>{g === 'failed' ? t('stuckSince', { when: dayTime(a.ts) }) : t('lastRun', { when: dayTime(a.ts) })}</span> : null}
-            </Row>
-          ))}
-        </Section>
+    <ol className="relative ps-5">
+      <span aria-hidden className="absolute bottom-2 top-2 w-0.5 rounded-full" style={{ insetInlineStart: 3, background: 'var(--p-border)' }} />
+      {[...rows].reverse().map((r, k) => (
+        <li key={k} className="relative mb-3 last:mb-0">
+          <span aria-hidden className="absolute top-1.5 h-2 w-2 rounded-full" style={{ insetInlineStart: -20, background: tone[r.kind] ?? 'var(--p-accent)' }} />
+          <span className="flex gap-2 text-[12px] tabular-nums" style={muted}>
+            <span>{hm(r.ts)}</span><span>{t.has(`feedKind_${r.kind}`) ? t(`feedKind_${r.kind}`) : r.kind}</span>{r.item ? <span>{r.item}</span> : null}
+          </span>
+          {r.text ? <span dir="auto" className="block text-[15px] leading-snug">{r.text}</span> : null}
+        </li>
       ))}
-    </>
+    </ol>
   );
 }
-
-
