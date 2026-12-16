@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { useTranslations } from 'next-intl';
 import { shortDay } from '@/lib/content/hub';
 import { Empty, Group, PlusButton, SectionHead, TypePage } from '@/components/content/hub-ui';
 import { useLive } from '@/components/content/use-hub';
@@ -13,6 +14,7 @@ import { useLive } from '@/components/content/use-hub';
 // ═════════════════════════════════════════════════════════════════════════════
 
 export default function ContentCirclePage() {
+  const t = useTranslations('contentCircle');
   const { data: live } = useLive();
   const today = live?.today ?? '';
   const club = (live?.items ?? []).filter((r) => r.source === 'club');
@@ -31,11 +33,11 @@ export default function ContentCirclePage() {
   );
   const range = (r: (typeof club)[number]) => (r.day === r.until ? shortDay(r.day) : `${shortDay(r.day)}–${shortDay(r.until)}`);
   return (
-    <TypePage type="circle" action={<PlusButton label="לעיגול" href="/dashboard/content/publish?type=message&place=circle" />}>
-      <SectionHead>באוויר</SectionHead>
-      <Group>{!live ? <Empty>טוען…</Empty> : now.length === 0 ? <Empty>כרגע אין הודעה בעיגול. ״＋ לעיגול״ למעלה.</Empty> : now.map((r) => row(r, `עד ${r.until === today ? 'היום' : shortDay(r.until)}`))}</Group>
-      {next.length > 0 && (<><SectionHead>מתוזמן</SectionHead><Group>{next.map((r) => row(r, range(r)))}</Group></>)}
-      {past.length > 0 && (<><SectionHead gray>היה בעיגול</SectionHead><Group>{past.slice(0, 8).map((r) => row(r, range(r)))}</Group></>)}
+    <TypePage type="circle" action={<PlusButton label={t('add')} href="/dashboard/content/publish?type=message&place=circle" />}>
+      <SectionHead>{t('live')}</SectionHead>
+      <Group>{!live ? <Empty>{t('loading')}</Empty> : now.length === 0 ? <Empty>{t('none')}</Empty> : now.map((r) => row(r, t('until', { date: r.until === today ? t('today') : shortDay(r.until) })))}</Group>
+      {next.length > 0 && (<><SectionHead>{t('scheduled')}</SectionHead><Group>{next.map((r) => row(r, range(r)))}</Group></>)}
+      {past.length > 0 && (<><SectionHead gray>{t('past')}</SectionHead><Group>{past.slice(0, 8).map((r) => row(r, range(r)))}</Group></>)}
     </TypePage>
   );
 }

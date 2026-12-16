@@ -55,6 +55,75 @@ function evidence() {
   });
 }
 
+// ── Agent reports (scripts/patrick-report.mjs → design/patrick/reports.jsonl) ──
+function feed(max = 2000) {
+  try {
+    return fs.readFileSync(path.join(ROOT, 'patrick/reports.jsonl'), 'utf8').trim().split('\n').slice(-max)
+      .map((l) => { try { return JSON.parse(l); } catch { return null; } })
+      .filter((r) => r && r.agent && r.kind && r.ts);
+  } catch { return []; }
+}
+
+// Open PRs and PRs merged today, from GitHub itself. Cached 5 min: the heartbeat is every 45 s.
+let prCache = { at: 0, v: null };
+function prCounts() {
+  if (Date.now() - prCache.at < 5 * 60e3) return prCache.v;
+  const gh = (args) => {
+    const r = spawnSync('gh', ['pr', 'list', ...args, '--json', 'number', '--limit', '200'], { cwd: path.resolve(ROOT, '..'), encoding: 'utf8', timeout: 20e3 });
+    if (r.status !== 0) return null;
+    try { return JSON.parse(r.stdout).length; } catch { return null; }
+  };
+  const open = gh(['--state', 'open']);
+  const merged = gh(['--state', 'merged', '--search', `merged:>=${ilDay()}`]);
+  prCache = { at: Date.now(), v: open == null && merged == null ? null : { open, mergedToday: merged } };
+  return prCache.v;
+}
+
+// ── "צריך אותך": only the agreed critical kinds ever reach Ofer ──────────────
+// prod deploy go · Apple click · exposure/privacy · billing · passwords/codes · owner-only decisions.
+const CRITICAL = [
+  ['deploy', /deploy|prod\b|production|להעלות לאתר/i],
+  ['apple', /apple|אפל|app store|testflight|upload|העלאה לאפל|submit/i],
+  ['exposure', /exposure|חשיפ|privacy|פרטיות/i],
+  ['billing', /billing|חיוב|תשלום|מנוי|price|מחיר/i],
+  ['secret', /password|סיסמ|קוד אימות|2fa|one-time code|token/i],
+  ['owner', /owner[- ]only|רק שלך|רק לך|ההחלטה שלך/i],
+];
+export const criticalKind = (text) => (CRITICAL.find(([, re]) => re.test(String(text || ''))) || [null])[0];
+
+const plain = (t) => String(t || '').replace(/\*\*|`/g, '').replace(/\s+/g, ' ').trim();
+function morningQuestions() {
+  let files = []; try { files = fs.readdirSync(ROOT).filter((f) => /^morning-\d{2}-\d{2}\.md$/.test(f)); } catch {}
+  // morning-dd-mm.md → newest by (month, day)
+  const key = (f) => { const [, d, m] = f.match(/(\d{2})-(\d{2})/); return `${m}${d}`; };
+  const f = files.sort((a, b) => key(b).localeCompare(key(a)))[0];
+  if (!f) return [];
+  const txt = fs.readFileSync(path.join(ROOT, f), 'utf8');
+  const out = [];
+  for (const m of txt.matchAll(/^(\d+)\.\s+(.+)$/gm)) {
+    const line = plain(m[2]);
+    const kind = criticalKind(line);
+    if (!kind) continue;
+    const def = (line.match(/ברירת מחדל:\s*([^.]+)/) || [])[1]?.trim() || null;
+    const question = line.replace(/ברירת מחדל:[^.]*\.?/, '').replace(/אין ברירת מחדל[^.]*\.?/, '').trim();
+    out.push({ id: `${f.replace('.md', '')}#${m[1]}`, kind, question: question.slice(0, 300), recommended: def, items: [...new Set(line.match(/Q-\d+/g) || [])] });
+  }
+  return out;
+}
+function ownerQuestions(items) {
+  const qs = morningQuestions();
+  const covered = new Set(qs.flatMap((q) => q.items));
+  for (const i of items) {
+    if (i.stage === 'done' || covered.has(i.id)) continue;
+    const ask = [i.needs_owner, i.waiting_on].filter((x) => x && x !== 'none').join(' ');
+    const ofer = /ofer|עופר|owner/i.test(String(i.waiting_on || ''));
+    const kind = ask && criticalKind(`${ask} ${i.title || ''}`);
+    if (!kind || !(ofer || (i.needs_owner && i.needs_owner !== 'none'))) continue;
+    qs.push({ id: i.id, kind, question: plain(i.title).slice(0, 300), recommended: null, items: [i.id] });
+  }
+  return qs.map((q) => ({ ...q, options: ['כן', 'לא', 'אחר כך'] })).slice(0, 12);
+}
+
 function queue() {
   const q = readJson(path.join(ROOT, 'queue.json'), { items: [] });
   const items = q.items || [];
@@ -66,17 +135,19 @@ function queue() {
   const cfg0 = layoutConfig();
   const ms0 = [...cfg0.milestones].sort((a, b) => String(a.date).localeCompare(String(b.date)));
   const msKey = (i) => ((i.milestone && ms0.find((m) => m.key === i.milestone)) || (i.eta && ms0.find((m) => dayOf(i.eta) <= m.date)) || null)?.key || null;
-  const slim = (i) => ({ milestone: msKey(i), done: i.stage === 'done', id: i.id, title: String(i.title || '').slice(0, 200), priority: i.priority, stage: i.stage, needs_owner: i.needs_owner, note: String(i.note || '').slice(0, 600), lane: i.lane || null, eta: i.eta || null, created: i.created || null, link: i.link || i.pr || null, evidence: ev(i.id) && { green: ev(i.id).green } });
+  const slim = (i) => ({ milestone: msKey(i), done: i.stage === 'done', id: i.id, title: String(i.title || '').slice(0, 200), priority: i.priority, stage: i.stage, needs_owner: i.needs_owner, note: String(i.note || '').slice(0, 600), lane: i.lane || null, eta: i.eta || null, created: i.created || null, link: i.link || i.pr || null, owner_session: i.owner_session ? String(i.owner_session).slice(0, 60) : null, started: i.started || null, done_at: i.done_at || null, evidence: ev(i.id) && { green: ev(i.id).green } });
   const today = ilDay();
   const cfg = layoutConfig();
   const now = sorted.filter((i) => IN_PROGRESS.has(i.stage)).map(slim);
   const waiting = sorted.filter((i) => i.needs_owner && i.needs_owner !== 'none' && i.stage !== 'done').map(slim);
   const doneToday = items.filter((i) => i.stage === 'done' && dayOf(i.done_at) === today).length;
+  // The headline counts all finished work: queue items closed today + PRs merged today.
+  const doneAll = doneToday + (prCounts()?.mergedToday ?? 0);
   return {
     layout: cfg.layout,
     texts: cfg.texts,
     progress: progress(items, runs, cfg),
-    stats: [{ label: 'בעבודה', value: now.length }, { label: 'נגמרו היום', value: doneToday }, { label: 'מחכים לך', value: waiting.length }],
+    stats: [{ label: 'בעבודה', value: now.length }, { label: 'נגמרו היום', value: doneAll }, { label: 'מחכים לך', value: waiting.length }],
     updated: q.updated,
     doneToday,
     doneWithoutEvidence: items.filter((i) => i.stage === 'done' && !ev(i.id)?.green).map((i) => i.id),
@@ -84,6 +155,8 @@ function queue() {
     next: sorted.filter((i) => i.stage === 'ready').slice(0, 10).map(slim),
     waiting,
     all: sorted.slice(0, 400).map(slim),
+    owner_questions: ownerQuestions(items),
+    today: todayCounts(items, now.length, doneToday),
   };
 }
 
@@ -147,7 +220,7 @@ function progress(items, runs, cfg) {
   const doneOn = (d) => items.filter((i) => i.stage === 'done' && dayOf(i.done_at) === d).length;
   const checksOn = (d) => runs.filter((r) => runDay(r) === d && r.green).length;
   const t = cfg.targets;
-  const actual = doneOn(today), checks = checksOn(today);
+  const actual = doneOn(today) + (prCounts()?.mergedToday ?? 0), checks = checksOn(today);
   const ratio = (t.dailyItems + t.dailyChecks) > 0 ? (actual + checks) / (t.dailyItems + t.dailyChecks) : null;
   const trend = Array.from({ length: 7 }, (_, k) => {
     const d = ilDay(Date.now() - (6 - k) * 86400e3);
@@ -168,6 +241,59 @@ function lastFile(dir, ext = '.md') {
   } catch { return null; }
 }
 // The roster is real: Patrick himself, the retro pair, and every reviewer agent defined in .claude/agents.
+// Every number here comes from queue.json, the agents' report feed and GitHub — never typed in.
+function todayCounts(items, working, doneToday) {
+  const today = ilDay();
+  const rows = feed().filter((r) => dayOf(r.ts) === today);
+  const bugIds = new Set(items.filter((i) => i.type === 'bug' && dayOf(i.created) === today).map((i) => i.id));
+  let bugsNoId = 0;
+  for (const r of rows) if (r.kind === 'bug-found') { if (r.item) bugIds.add(r.item); else bugsNoId++; }
+  const pr = prCounts();
+  const latest = latestByAgent(feed());
+  const fresh = (r) => Date.now() - Date.parse(r.ts) < 2 * 3600e3;
+  // "Done today" = queue items closed today + PRs merged today. Merged PRs are finished work even
+  // when no queue item tracks them (auto-fixes, peer sessions); counting only gated queue items
+  // showed "1" on a day with 10+ merges and three deploys.
+  const done = doneToday + (pr?.mergedToday ?? 0);
+  return {
+    tasks: working + done,
+    done,
+    working,
+    bugs: bugIds.size + bugsNoId,
+    bugIds: [...bugIds].slice(0, 50),
+    prsOpen: pr?.open ?? null,
+    prsMergedToday: pr?.mergedToday ?? null,
+    prsOpenedToday: rows.filter((r) => r.kind === 'pr-opened').length,
+    agentsRunning: [...latest.values()].filter((r) => (r.kind === 'started' || r.kind === 'progress') && fresh(r)).length,
+  };
+}
+function latestByAgent(rows) {
+  const m = new Map();
+  for (const r of rows) m.set(r.agent, r); // rows are in time order; the last one wins
+  return m;
+}
+const FEED_STATE = { started: 'running', progress: 'running', done: 'ok', failed: 'failed', 'bug-found': 'ok', 'pr-opened': 'ok' };
+
+// What Patrick already does about a known stuck job, said once, in plain Hebrew.
+const KNOWN_FIX = {
+  'רענון התור בלוח': 'שומר הסוכנים מרענן את הלוח במקומה כל 30 דקות. ממך לא צריך כלום.',
+  'ניקוי דיסק': 'מנסה שוב בריצה הבאה. אם גם היא תיעצר, פטריק יכתוב לך בצ׳אט.',
+};
+// ~/.patrick/disk-cleanup.json, written by the cleanup job itself, is fresher than the watchdog's guess.
+function diskCleanup(roster) {
+  const j = readJson(path.join(process.env.PATRICK_HOME || path.join(os.homedir(), '.patrick'), 'disk-cleanup.json'), null);
+  if (!j) return;
+  const r = roster.find((x) => x.agent === 'ניקוי דיסק');
+  if (!r) return;
+  const ts = j.finishedAt || j.ts || j.lastRun || j.startedAt || null;
+  if (r.ts && ts && Date.parse(ts) < Date.parse(r.ts)) return;
+  const ok = j.ok ?? j.status === 'ok';
+  const freed = j.freedGB ?? j.freed_gb;
+  Object.assign(r, ok
+    ? { state: 'ok', stale: false, last: `הריצה הסתיימה${freed != null ? `, פונו ${freed} GB` : ''}${j.next ? `; הבאה ב-${j.next}` : ''}`, ts }
+    : { state: 'failed', stale: true, last: String(j.error || j.reason || 'הריצה נעצרה לפני הסוף'), ts });
+}
+
 function team() {
   const now = new Date().toISOString();
   const retro = lastFile(path.join(ROOT, 'patrick/retro'));
@@ -200,8 +326,34 @@ function team() {
   let live = [];
   try { live = fs.readFileSync(path.join(ROOT, 'patrick/agents.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch {}
   for (const l of live) { const r = roster.find((x) => x.agent === l.agent); if (r) Object.assign(r, l); else roster.push(l); }
+  // The report feed is the agents' own word, newer than anything above: it sets their status.
+  for (const f of latestByAgent(feed()).values()) {
+    const row = { state: FEED_STATE[f.kind] || 'ok', last: f.text || null, ts: f.ts, ...(f.kind === 'failed' ? { stale: true } : {}) };
+    // A run that said "started" over 2 h ago and never "done" is reported as stuck, not working.
+    if (row.state === 'running' && Date.now() - Date.parse(f.ts) > 2 * 3600e3) Object.assign(row, { state: 'failed', stale: true, last: f.text || 'התחיל ולא דיווח שסיים' });
+    const r = roster.find((x) => x.agent === f.agent);
+    if (r) { if (!r.ts || Date.parse(f.ts) >= Date.parse(r.ts)) Object.assign(r, row, { stale: !!row.stale }); }
+    else roster.push({ agent: f.agent, role: 'מדווח', what: '', rank: 2, ...row });
+  }
+  diskCleanup(roster);
+  // The team floor: what each agent did today, the item it is on, and since when.
+  const rows = feed();
+  const today = ilDay();
+  const items = readJson(path.join(ROOT, 'queue.json'), { items: [] }).items || [];
+  const byId = new Map(items.map((i) => [i.id, i]));
+  for (const a of roster) {
+    const mine = rows.filter((r) => r.agent === a.agent);
+    a.today = mine.filter((r) => dayOf(r.ts) === today).slice(-12).map((r) => ({ ts: r.ts, kind: r.kind, item: r.item || null, text: r.text ? String(r.text).slice(0, 240) : null }));
+    const run = mine.slice().reverse().find((r) => r.kind === 'started');
+    if (a.state === 'running' && run) a.since = run.ts;
+    const itemId = [...mine].reverse().find((r) => r.item)?.item;
+    const held = itemId ? byId.get(itemId) : items.find((i) => i.owner_session && String(i.owner_session).includes(a.agent) && !['done', 'dropped'].includes(i.stage));
+    if (held && a.state === 'running') a.item = { id: held.id, title: held.title || null, stage: held.stage || null };
+    if ((a.state === 'failed' || a.stale) && !a.action) a.action = KNOWN_FIX[a.agent] || null;
+  }
   roster.sort((x, y) => (y.stale ? 1 : 0) - (x.stale ? 1 : 0) || (x.rank ?? 0) - (y.rank ?? 0));
-  return roster.map((a) => ({ agent: a.agent, role: a.role || null, state: a.state, what: String(a.what || '').slice(0, 200), last: a.last ? String(a.last).slice(0, 400) : null, ts: a.ts || null, stale: !!a.stale }));
+  return roster.map((a) => ({ agent: a.agent, role: a.role || null, state: a.state, what: String(a.what || '').slice(0, 200), last: a.last ? String(a.last).slice(0, 400) : null, ts: a.ts || null, stale: !!a.stale, action: a.action ? String(a.action).slice(0, 200) : null,
+    item: a.item || null, since: a.since || null, today: a.today || [] }));
 }
 
 function reports() {
@@ -246,8 +398,27 @@ function runAsync(cmd, args, { cwd, timeout }) {
 // Heartbeat: snapshots only, each independent, so one failed post can't skip the others.
 async function beat() {
   for (const [kind, f] of [['queue', queue], ['team', team], ['report', reports]]) {
-    try { await api('/api/patrick/worker/snapshot', { kind, payload: f() }); }
-    catch (e) { console.error(new Date().toISOString(), 'beat', kind, String(e.message || e)); }
+    try {
+      const payload = f();
+      await api('/api/patrick/worker/snapshot', { kind, payload });
+      if (kind === 'queue') await askNewCritical(payload.owner_questions || []);
+    } catch (e) { console.error(new Date().toISOString(), 'beat', kind, String(e.message || e)); }
+  }
+}
+
+// A new critical question becomes a chat question once (the server pushes Ofer a fixed text).
+const ASKED_FILE = path.join(process.env.PATRICK_HOME || path.join(os.homedir(), '.patrick'), 'asked-critical.json');
+async function askNewCritical(qs) {
+  const asked = new Set(readJson(ASKED_FILE, []));
+  for (const q of qs) {
+    if (asked.has(q.id)) continue;
+    const body = q.recommended ? `${q.question}\nההמלצה של פטריק: ${q.recommended}` : q.question;
+    // The highlighted default is Patrick's recommendation when it is one of the buttons, else "later" — never a silent yes.
+    const def = q.recommended && q.options.includes(q.recommended) ? q.recommended : 'אחר כך';
+    await api('/api/patrick/worker/say', { kind: 'question', body: `[${q.id}] ${body}`.slice(0, 3900), options: q.options, def });
+    asked.add(q.id);
+    fs.mkdirSync(path.dirname(ASKED_FILE), { recursive: true });
+    fs.writeFileSync(ASKED_FILE, JSON.stringify([...asked].slice(-500)));
   }
 }
 
@@ -261,6 +432,7 @@ async function once() {
   const { messages } = await api('/api/patrick/worker/claim', {});
   if (!messages.length) return;
   answering = true;
+  // Async, so the heartbeat keeps posting while Claude thinks (a blocking run turned the app red).
   (async () => {
     for (const m of messages) {
       try { await answerOne(m); }
@@ -287,7 +459,6 @@ async function answerOne(m) {
     String(m.body),
   ].join('\n');
   // argv, not a shell: the text is never interpreted.
-  // Async, so the heartbeat keeps posting while Claude thinks (a blocking run turned the app red).
   const r = await runAsync('claude', ['-p', prompt, '--allowedTools', 'Read', 'Grep', 'Glob', '--permission-mode', 'dontAsk'], { cwd: ROOT, timeout: 5 * 60e3 });
   const text = (r.stdout || '').replace(/\*\*/g, '').trim();
   const body = r.status === 0 && text ? text.slice(0, 3900) : 'לא הצלחתי לענות עכשיו. רשמתי את ההודעה ופטריק יחזור אליך.';

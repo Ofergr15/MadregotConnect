@@ -7,6 +7,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { User, LogOut, X, Bug, Bell, Eye, Search as SearchIcon } from 'lucide-react';
 import { cn, memberPackName, resolveGroup } from '@/lib/utils';
+import { SizedImg } from '@/components/SizedImg';
 import { apiHeaders, useApi } from '@/lib/api';
 import { visibleUnread, readCleared, type HistoryItem } from '@/lib/notifications/history';
 import { getSupabase } from '@/lib/supabase/client';
@@ -523,8 +524,7 @@ export function Header() {
                               className="flex items-start gap-2 px-1 py-2 rounded-lg hover:bg-page/40 transition-colors"
                             >
                               {n.actorAvatarUrl ? (
-                                // eslint-disable-next-line @next/next/no-img-element
-                                <img src={n.actorAvatarUrl} alt="" className="mt-0.5 w-6 h-6 rounded-full object-cover shrink-0" />
+                                <SizedImg src={n.actorAvatarUrl} px={24} alt="" className="mt-0.5 w-6 h-6 rounded-full object-cover shrink-0" />
                               ) : isNew(n.id) && <span className="mt-1.5 w-1.5 h-1.5 rounded-full bg-brand-600 shrink-0" />}
                               <span className={`flex-1 min-w-0 ${isNew(n.id) || n.actorAvatarUrl ? '' : 'ps-3.5'}`}>
                                 <span className={`block text-xs truncate ${isNew(n.id) ? 'font-bold text-ink-700' : 'font-semibold text-ink-700'}`} dir="auto">

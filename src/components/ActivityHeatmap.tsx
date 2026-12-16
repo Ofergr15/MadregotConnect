@@ -2,11 +2,11 @@
 
 import { useEffect, useMemo, useRef } from 'react';
 import { CalendarDays } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { useApi } from '@/lib/api';
 
 interface HeatmapDay { date: string; km: number }
 
-const HE_MONTHS_SHORT = ['ינו', 'פבר', 'מרץ', 'אפר', 'מאי', 'יונ', 'יול', 'אוג', 'ספט', 'אוק', 'נוב', 'דצמ'];
 // Bucket 0 is a day that HAPPENED with no run in it, so it has to be visible —
 // `bg-card/60` over this card (`bg-card/80` over page, i.e. #F9F9F9) composites
 // to #FDFDFD, which is 1.03:1 against its own surface. A whole year of rest days
@@ -33,6 +33,7 @@ export function ActivityHeatmap({ athleteId }: { athleteId: string }) {
   const { data } = useApi<{ days: HeatmapDay[] }>(
     athleteId ? `/api/athletes/heatmap?athleteId=${encodeURIComponent(athleteId)}` : null,
   );
+  const t = useTranslations('activityHeatmap');
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const { weeks, totalKm, activeDays } = useMemo(() => {
@@ -63,7 +64,7 @@ export function ActivityHeatmap({ athleteId }: { athleteId: string }) {
         const isFuture = cur > today;
         const km = isFuture ? null : kmByDay.get(iso) || 0;
         const month = cur.getMonth();
-        const monthLabel = !isFuture && i === 0 && month !== lastMonth ? HE_MONTHS_SHORT[month] : null;
+        const monthLabel = !isFuture && i === 0 && month !== lastMonth ? t(`m${month}`) : null;
         if (monthLabel) lastMonth = month;
         col.push({ iso, km, bucket: km == null ? -1 : bucket(km), monthLabel });
         cur.setDate(cur.getDate() + 1);
@@ -79,7 +80,7 @@ export function ActivityHeatmap({ athleteId }: { athleteId: string }) {
     }
 
     return { weeks: cols, totalKm: Math.round(totalKm), activeDays };
-  }, [data]);
+  }, [data, t]);
 
   useEffect(() => {
     if (scrollRef.current) scrollRef.current.scrollLeft = scrollRef.current.scrollWidth;
@@ -92,9 +93,9 @@ export function ActivityHeatmap({ athleteId }: { athleteId: string }) {
       <div className="flex items-center justify-between mb-4" dir="rtl">
         <div className="flex items-center gap-2">
           <CalendarDays className="h-4 w-4 text-brand-600" />
-          <h2 className="text-sm font-semibold text-ink-700 uppercase tracking-wider">פעילות בשנה האחרונה</h2>
+          <h2 className="text-sm font-semibold text-ink-700 uppercase tracking-wider">{t('title')}</h2>
         </div>
-        <span className="text-xs text-ink-400">{totalKm} ק״מ · {activeDays} ימי פעילות</span>
+        <span className="text-xs text-ink-400">{t('summary', { km: totalKm, days: activeDays })}</span>
       </div>
 
       <div ref={scrollRef} className="overflow-x-auto pb-1" dir="ltr">
@@ -113,7 +114,7 @@ export function ActivityHeatmap({ athleteId }: { athleteId: string }) {
                   <div
                     key={j}
                     className={`w-[11px] h-[11px] rounded-[3px] ${day.bucket === -1 ? 'bg-transparent' : CELL_COLORS[day.bucket]}`}
-                    title={day.km != null ? `${day.iso}: ${day.km} ק״מ` : undefined}
+                    title={day.km != null ? t('dayTitle', { date: day.iso, km: day.km }) : undefined}
                   />
                 ))}
               </div>
@@ -123,11 +124,11 @@ export function ActivityHeatmap({ athleteId }: { athleteId: string }) {
       </div>
 
       <div className="flex items-center justify-end gap-1.5 mt-3" dir="rtl">
-        <span className="text-2xs text-ink-400">מעט</span>
+        <span className="text-2xs text-ink-400">{t('less')}</span>
         {CELL_COLORS.map((c, i) => (
           <span key={i} className={`w-[10px] h-[10px] rounded-[2px] ${c}`} />
         ))}
-        <span className="text-2xs text-ink-400">הרבה</span>
+        <span className="text-2xs text-ink-400">{t('more')}</span>
       </div>
     </div>
   );

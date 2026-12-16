@@ -1,3 +1,4 @@
+import { omitStoredGps, youthGpsStoreWithheld } from '@/lib/youth/no-gps-store';
 import type { createServerClient } from '@/lib/supabase/server';
 import { GarminClient } from './client';
 import { mapActivityDetail } from './activity-detail';
@@ -172,6 +173,8 @@ async function backfillAthlete(
   options: HistoryBackfillOptions,
 ): Promise<AthleteHistoryResult> {
   const maxPages = Math.min(Math.max(options.maxPages ?? 3, 1), 20);
+  // S5 (flag `youth_no_gps_store`, off): no point or place stored for a U21 youth's run.
+  const noGps = await youthGpsStoreWithheld(supabase as never, athlete.id);
   const fromPage = Math.max(options.fromPage ?? 1, 1);
   const base: AthleteHistoryResult = {
     athleteId: athlete.id,
@@ -255,7 +258,8 @@ async function backfillAthlete(
       // Detail is `null`: no per-activity Garmin call. The mapper falls back to
       // the list row for every scalar, and `gps_points`/`has_polyline` are then
       // dropped so `PATCH ?mode=route` still sees this row as one needing a map.
-      const { gps_points: _gps, has_polyline: _poly, ...scalars } = mapActivityDetail(null, a);
+      const { gps_points: _gps, has_polyline: _poly, ...mapped } = mapActivityDetail(null, a);
+      const scalars = noGps ? omitStoredGps(mapped as Record<string, unknown>) : mapped;
       rows.push({
         athlete_id: athlete.id,
         garmin_activity_id: a.activityId,

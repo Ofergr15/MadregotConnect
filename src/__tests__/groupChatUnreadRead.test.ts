@@ -3,6 +3,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { unreadByGroup } from '@/lib/group-chat/logic';
 
 const resolveVerifiedCaller = vi.fn();
+// Stub db has no group_chat_mutes; a clean "nobody left" (a FAILED read now denies — Q-097).
+vi.mock('@/lib/group-chat/mutes', async (o) => ({ ...(await o<object>()), chatExclusions: async () => ({ muted: new Set(), left: new Set(), readFailed: false }) }));
 vi.mock('@/lib/auth/self-or-staff', async (o) => ({ ...(await o<object>()), resolveVerifiedCaller: (r: Request) => resolveVerifiedCaller(r) }));
 const queryChannels = vi.fn();
 const markRead = vi.fn(async () => ({}));

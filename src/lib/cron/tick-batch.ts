@@ -1,0 +1,82 @@
+import type { createServerClient } from '@/lib/supabase/server';
+import { fetchAllRows } from '@/lib/supabase/paginate';
+
+/**
+ * The cron tick's batched reads (Q-048). The tick used to ask the database one question per
+ * event / push / athlete inside its loops; each of these asks once for the whole list.
+ *
+ * A read that fails answers "nothing found" for its ids, never a throw: that is what the
+ * per-row reads did (`count || 0`, `data || []`), and a tick must not die over one of them.
+ */
+
+type Db = ReturnType<typeof createServerClient>;
+
+/** Ids per `IN (…)`: the list travels in the URL, so it can't grow without bound. */
+export const IN_CHUNK = 100;
+
+const LEDGER_PREFIX = '#ledger:';
+
+/** Every row whose key is in `values`: de-duplicated, chunked, and paged past the 1000-row cap. */
+export async function readIn<T>(
+  label: string,
+  values: string[],
+  page: (chunk: string[], from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>,
+): Promise<T[]> {
+  const unique = [...new Set(values)];
+  const chunks: string[][] = [];
+  for (let i = 0; i < unique.length; i += IN_CHUNK) chunks.push(unique.slice(i, i + IN_CHUNK));
+  const rows = await Promise.all(chunks.map(async (chunk) => {
+    try {
+      return await fetchAllRows<T>((from, to) => page(chunk, from, to));
+    } catch (err) {
+      console.warn(`[cron/tick] batched read failed: ${label}`, (err as { message?: string } | null)?.message ?? err);
+      return [];
+    }
+  }));
+  return rows.flat();
+}
+
+/**
+ * Which of these ledger tags already fired (`scheduled_notifications.url = '#ledger:<tag>'`).
+ * `kind` is the ledger's own: the tick's stages share 'training_before' (and count only
+ * `status = 'sent'`, as `already` does); the setup snapshot keeps its own kind.
+ */
+export async function firedTags(
+  db: Db,
+  tags: string[],
+  kind: 'training_before' | 'setup_snapshot' = 'training_before',
+): Promise<Set<string>> {
+  const rows = await readIn<{ url: string }>(`ledger ${kind}`, tags.map((t) => LEDGER_PREFIX + t), (chunk, from, to) => {
+    let q = db.from('scheduled_notifications').select('url').eq('kind', kind).in('url', chunk);
+    if (kind === 'training_before') q = q.eq('status', 'sent');
+    return q.order('id').range(from, to);
+  });
+  return new Set(rows.map((r) => r.url.slice(LEDGER_PREFIX.length)));
+}
+
+/** event id → the athletes registered or waitlisted for it. An event with none is absent. */
+export async function registeredByEvent(db: Db, eventIds: string[]): Promise<Map<string, string[]>> {
+  const rows = await readIn<{ event_id: string; athlete_id: string }>('event registrations', eventIds, (chunk, from, to) => db
+    .from('event_registrations')
+    .select('event_id, athlete_id')
+    .in('event_id', chunk)
+    .in('status', ['registered', 'waitlisted'])
+    .order('id').range(from, to));
+  const out = new Map<string, string[]>();
+  for (const r of rows) {
+    const list = out.get(r.event_id);
+    if (list) list.push(r.athlete_id);
+    else out.set(r.event_id, [r.athlete_id]);
+  }
+  return out;
+}
+
+/** The athletes among `athleteIds` with at least one web-push subscription. */
+export async function athletesWithPush(db: Db, athleteIds: string[]): Promise<Set<string>> {
+  const rows = await readIn<{ athlete_id: string }>('push subscriptions', athleteIds, (chunk, from, to) => db
+    .from('push_subscriptions')
+    .select('athlete_id')
+    .in('athlete_id', chunk)
+    .order('id').range(from, to));
+  return new Set(rows.map((r) => r.athlete_id));
+}

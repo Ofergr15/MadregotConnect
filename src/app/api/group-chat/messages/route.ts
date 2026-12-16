@@ -1,3 +1,4 @@
+import { chatAccess, denialBody } from '@/lib/group-chat/access';
 import { NextResponse, after } from 'next/server';
 import { z } from 'zod';
 import { parseJsonBody } from '@/lib/api/parse-body';
@@ -5,11 +6,10 @@ import { createServerClient } from '@/lib/supabase/server';
 import { guardChatChange } from '@/lib/group-chat/change-guard';
 import { resolveVerifiedCaller, type VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { getStreamServerClient, CHANNEL_TYPE } from '@/lib/stream/server';
-import { ensureGroupChannel, groupChannelId, groupChatMembers } from '@/lib/group-chat/server';
-import { chatExclusions } from '@/lib/group-chat/mutes';
+import { ensureGroupChannel, groupChannelId } from '@/lib/group-chat/server';
 import { pushGroupChatMessage } from '@/lib/group-chat/push-server';
 import {
-  cleanClientId, cleanText, mayDelete, mayEdit, mayEnter,
+  cleanClientId, cleanText, mayDelete, mayEdit,
 } from '@/lib/group-chat/logic';
 import { internalErrorBody } from '@/lib/api-error';
 
@@ -34,15 +34,11 @@ const ChatBody = z.looseObject({
 async function gate(caller: VerifiedCaller, groupId: string) {
   if (!groupId) return { error: NextResponse.json({ error: 'groupId required', code: 'bad_request' }, { status: 400 }) };
   const db = createServerClient();
-  const roster = await groupChatMembers(db, groupId);
-  if (!roster) return { error: NextResponse.json({ error: 'not found', code: 'not_found' }, { status: 404 }) };
-  if (!mayEnter(caller, roster.ids)) return { error: NextResponse.json({ error: 'forbidden', code: 'forbidden' }, { status: 403 }) };
-  // Task 220: who left the chat is out of the room (and never re-added to Stream below);
-  // who muted it stays in, but is skipped by the push. One read of group_chat_mutes; fails open.
-  const { muted, left } = await chatExclusions(db, groupId, roster.ids);
-  if (caller.athleteId && left.has(caller.athleteId)) {
-    return { error: NextResponse.json({ error: 'left this chat', left: true, code: 'forbidden' }, { status: 403 }) };
-  }
+  // Q-097: the same gate every chat route uses — roster, closed-world scope, left, and a failed
+  // settings read denies (fail closed).
+  const access = await chatAccess(db, caller, groupId);
+  if (access.denied) return { error: NextResponse.json(denialBody(access.denied), { status: access.denied.status }) };
+  const { roster, left, muted } = access;
   const members = roster.ids.filter((id) => !left.has(id));
   return { db, roster: { ...roster, ids: members }, members, muted };
 }

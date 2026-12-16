@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { AlertTriangle, ChevronDown, MailX } from 'lucide-react';
 import { useApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
@@ -40,6 +41,7 @@ interface Failure {
 }
 
 export default function EmailHealthBanner() {
+  const t = useTranslations('emailHealthBanner');
   const [open, setOpen] = useState(false);
   const { data } = useApi<{ health?: Health; logged?: boolean; failed?: number; recent?: Failure[] }>(
     '/api/admin/email-health',
@@ -70,16 +72,16 @@ export default function EmailHealthBanner() {
           <Icon className={cn('h-4 w-4 shrink-0 mt-0.5', blocked ? 'text-accent-red' : 'text-ink-500')} />
           <div className="min-w-0 flex-1">
             <p className={cn('text-13 font-bold leading-snug', blocked ? 'text-accent-red-ink' : 'text-ink-900')}>
-              {blocked ? health.title : `${failed} מיילים לא הגיעו ליעד`}
+              {blocked ? health.title : t('failedTitle', { count: failed })}
             </p>
             <p className="mt-1 text-2xs text-ink-500 leading-relaxed">
-              {blocked ? health.detail : 'האישורים עצמם עברו — המיילים נדחו או חזרו. אפשר לשלוח את הקישורים ידנית מהטאב "אושרו".'}
+              {blocked ? health.detail : t('failedDetail')}
             </p>
             {/* The fix, verbatim and copyable. A banner that says "misconfigured"
                 without saying what to set is a banner that gets ignored. */}
             {blocked && health.fix && (
               <p className="mt-2 text-2xs font-semibold text-ink-900 leading-relaxed">
-                <span className="text-ink-500">התיקון: </span>
+                <span className="text-ink-500">{t('fixLabel')} </span>
                 <span dir="ltr" className="select-all">{health.fix}</span>
               </p>
             )}
@@ -91,7 +93,7 @@ export default function EmailHealthBanner() {
             onClick={() => setOpen(v => !v)}
             className="mt-2.5 flex items-center gap-1 text-2xs font-semibold text-ink-500 min-h-[32px]"
           >
-            {open ? 'סגירה' : `פירוט (${failures.length})`}
+            {open ? t('close') : t('details', { count: failures.length })}
             <ChevronDown className={cn('h-3 w-3 transition-transform', open && 'rotate-180')} />
           </button>
         )}
@@ -101,8 +103,7 @@ export default function EmailHealthBanner() {
         <div className="border-t border-ink-300/30 bg-card/60">
           {data?.logged === false && (
             <p className="px-3.5 py-2.5 text-2xs text-ink-500 leading-relaxed">
-              אין היסטוריה — צריך להריץ את <code dir="ltr">supabase/migrations/096_email_log.sql</code> ב-Supabase SQL editor.
-              עד אז לא נשמר תיעוד של שליחות.
+              {t.rich('noHistory', { code: (chunks) => <code dir="ltr">{chunks}</code> })}
             </p>
           )}
           {failures.map(f => (

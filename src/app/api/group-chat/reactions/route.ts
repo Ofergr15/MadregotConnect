@@ -1,11 +1,11 @@
+import { chatAccess, denialBody } from '@/lib/group-chat/access';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { parseJsonBody } from '@/lib/api/parse-body';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller, type VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { getStreamServerClient, CHANNEL_TYPE } from '@/lib/stream/server';
-import { groupChannelId, groupChatMembers } from '@/lib/group-chat/server';
-import { mayEnter } from '@/lib/group-chat/logic';
+import { groupChannelId } from '@/lib/group-chat/server';
 import { isReactionType, type ReactionType } from '@/lib/group-chat/reactions';
 import { internalErrorBody } from '@/lib/api-error';
 import { isFeatureEnabled } from '@/lib/features/server';
@@ -40,9 +40,9 @@ async function gate(caller: VerifiedCaller, groupId: string, messageId: string, 
   if (!groupId || !messageId) return { error: NextResponse.json({ error: 'groupId and messageId required', code: 'bad_request' }, { status: 400 }) };
   if (!isReactionType(type)) return { error: NextResponse.json({ error: 'unknown reaction', code: 'unknown_reaction' }, { status: 400 }) };
   const db = createServerClient();
-  const roster = await groupChatMembers(db, groupId);
-  if (!roster) return { error: NextResponse.json({ error: 'not found', code: 'not_found' }, { status: 404 }) };
-  if (!mayEnter(caller, roster.ids)) return { error: NextResponse.json({ error: 'forbidden', code: 'forbidden' }, { status: 403 }) };
+  // Q-097: roster, closed-world scope and left, failing closed — same gate as every chat read.
+  const access = await chatAccess(db, caller, groupId);
+  if (access.denied) return { error: NextResponse.json(denialBody(access.denied), { status: access.denied.status }) };
   const stream = getStreamServerClient();
   let message: { cid?: string; type?: string; deleted_at?: unknown } | null = null;
   try {

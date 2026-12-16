@@ -13,7 +13,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID, isStaffRole } from '@/lib/constants';
 import { streamUnreadForAthlete, streamUnreadForAthletes } from './stream/unread';
 import { kudosScope, rsvpScope, signActionToken } from '@/lib/auth/action-token';
-import { CLUB_ACCOUNT_ROLE, isKindMuted, isLedgerRow, isPushCategoryMuted, readSavedTeammateRuns, TEAMMATE_RUNS_CATEGORY, type PushCategory } from '@/lib/notifications/prefs';
+import { CLUB_ACCOUNT_ROLE, isKindMuted, isLedgerRow, isPushCategoryMuted, readTeammateRuns, TEAMMATE_RUNS_CATEGORY, type PushCategory } from '@/lib/notifications/prefs';
 import {
   DEFAULT_NOTIFICATION_LOCALE,
   localeFromPrefs,
@@ -954,18 +954,19 @@ export function isFreshEnoughToAnnounce(
 }
 
 /**
- * Drops followers whose saved `teammateRuns` is `picked` without this runner. Fails open (all
+ * Drops followers whose effective `teammateRuns` is `picked` without this runner — including every
+ * member who never chose, since that is the default (prefs.ts readTeammateRuns). Fails open (all
  * followers) on a read error, like filterByCategory — a missed preference must not silence the club.
  */
 export async function followersWhoPickedOrAll(
   supabase: ReturnType<typeof createServerClient>, followerIds: string[], runnerId: string,
 ): Promise<string[]> {
   try {
-    const { data, error } = await supabase.from('athletes').select('id, notification_prefs').in('id', followerIds);
+    const { data, error } = await supabase.from('athletes').select('id, role, notification_prefs').in('id', followerIds);
     if (error || !data) return followerIds;
     const drop = new Set(
-      (data as Array<{ id: string; notification_prefs: unknown }>)
-        .filter((r) => { const t = readSavedTeammateRuns(r.notification_prefs); return t?.scope === 'picked' && !t.picked.includes(runnerId); })
+      (data as Array<{ id: string; role?: string | null; notification_prefs: unknown }>)
+        .filter((r) => { const t = readTeammateRuns(r.notification_prefs, isStaffRole(r.role), r.role); return t.scope === 'picked' && !t.picked.includes(runnerId); })
         .map((r) => r.id),
     );
     return followerIds.filter((id) => !drop.has(id));
@@ -1050,9 +1051,10 @@ export async function notifyTeammatesOfActivity(activity: {
     .eq('followee_id', activity.athleteId);
   const allFollowerIds = (followerLinks || []).map((f: { follower_id: string }) => f.follower_id);
   if (allFollowerIds.length === 0) return 0;
-  // Runs of runners I picked (prefs.ts teammateRunAllowed): a follower who chose "only the runners I
-  // picked" and didn't pick this one gets neither the push nor the history row. `off` and the
-  // inherited `teammates` mute are left to the category filter below, as before (row kept, no buzz).
+  // Runs of runners I picked (prefs.ts readTeammateRuns): a follower on "only the runners I picked" —
+  // chosen, or the default for a member who never chose — who didn't pick this one gets neither the
+  // push nor the history row. `off` and the inherited `teammates` mute are left to the category filter
+  // below, as before (row kept, no buzz).
   // U21 youth (migration 414, F4): a youth's run reaches only staff followers, and an adult's reaches no youth.
   const followerIds = await sameWorldRecipients(supabase, activity.athleteId, await followersWhoPickedOrAll(supabase, allFollowerIds, activity.athleteId));
   if (followerIds.length === 0) return 0;
@@ -1223,6 +1225,11 @@ export async function persistNotifications(
  */
 interface NotifyAthleteBase {
   athleteId: string;
+  /**
+   * The recipient's language when the caller already has it (notifyAthletes reads a whole
+   * fan-out's languages in one query). Omitted: notifyAthlete reads it itself, one query.
+   */
+  locale?: NotificationLocale;
   /** Free-text category for this row's `kind` column, e.g. 'like' | 'comment' | 'badge' | 'follow' | 'feedback_reply'. */
   kind: string;
   /** Who did this to the recipient — null for system-generated (e.g. a badge award). */
@@ -1261,6 +1268,35 @@ export interface NotifyResult {
   delivered: number | null;
 }
 
+/** How many notifyAthlete calls one fan-out runs at once (same cap as feed/notify.ts). */
+export const NOTIFY_FANOUT_CONCURRENCY = 10;
+
+/**
+ * notifyAthlete for many recipients: their languages in ONE query (instead of one read per
+ * recipient that `copy` otherwise costs), then at most NOTIFY_FANOUT_CONCURRENCY sends in flight at a
+ * time (a pool). Settled, in input order, so one failed send never stops the rest.
+ * Q-083 gate finding (16.12): plan publish, plan_ready, podium and academy moments fanned
+ * out one locale read per member with no concurrency cap.
+ */
+export async function notifyAthletes(list: NotifyAthleteOptions[]): Promise<PromiseSettledResult<NotifyResult>[]> {
+  const need = [...new Set(list.filter((o) => o.copy && !o.locale).map((o) => o.athleteId))];
+  const locales = need.length ? await localesForAthletes(need) : new Map<string, NotificationLocale>();
+  const withLocale = list.map((o) => (o.copy && !o.locale
+    ? { ...o, locale: locales.get(o.athleteId) ?? DEFAULT_NOTIFICATION_LOCALE } : o));
+  // A sliding pool, not waves of 10: one slow phone holds only its own slot.
+  const out: PromiseSettledResult<NotifyResult>[] = new Array(withLocale.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < withLocale.length) {
+      const i = next++;
+      try { out[i] = { status: 'fulfilled', value: await notifyAthlete(withLocale[i]) }; }
+      catch (reason) { out[i] = { status: 'rejected', reason }; }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(NOTIFY_FANOUT_CONCURRENCY, withLocale.length) }, worker));
+  return out;
+}
+
 export async function notifyAthlete(opts: NotifyAthleteOptions): Promise<NotifyResult> {
   // A QA test account (migration 201) acting on someone else notifies nobody: no push,
   // no inbox row. What it does to itself, and anything with no actor, is untouched.
@@ -1269,7 +1305,7 @@ export async function notifyAthlete(opts: NotifyAthleteOptions): Promise<NotifyR
   // The recipient's language, resolved once and used for both the push and the
   // history row — they must agree, or opening the app would undo the setting.
   const { title, body } = opts.copy
-    ? opts.copy(await notificationLocaleFor(opts.athleteId))
+    ? opts.copy(opts.locale ?? await notificationLocaleFor(opts.athleteId))
     : { title: opts.title, body: opts.body };
 
   // Send BEFORE persisting: computeUnreadCounts (inside sendPushToSubscriptions)

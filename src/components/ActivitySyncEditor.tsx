@@ -8,6 +8,7 @@ import {
   Flame, Heart, Gauge, Zap, Share2, Pencil, Tag as TagIcon,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { SizedImg } from '@/components/SizedImg';
 import {
   fetchFeedItemByActivity, updateFeedItem, uploadMedia,
   type FeedHiddenField,
@@ -464,9 +465,9 @@ export function ActivitySyncEditor({
                       media.length === 3 && i === 0 && 'col-span-2',
                     )}
                   >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
+                    <SizedImg
                       src={m.url}
+                      px={media.length === 1 ? 390 : 200}
                       alt=""
                       className="w-full object-cover"
                       style={{

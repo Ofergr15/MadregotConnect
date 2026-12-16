@@ -7,6 +7,7 @@ import {
   findDuplicate, mergeContext, rateLimit, type RecentReport,
 } from '@/lib/feedback/submit-guard';
 import { createServerClient } from '@/lib/supabase/server';
+import { selectKnownColumns } from '@/lib/supabase/schema-drift';
 import { requireStaff, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { notifyAthlete } from '@/lib/push';
 import { problemReportCopy } from '@/lib/notifications/copy';
@@ -17,6 +18,10 @@ import { notifyReportResolved } from '@/lib/feedback-notify';
 import { internalErrorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
+
+// Every column the staff list ships: the whole table except `image_url`, a base64 screenshot.
+// Most of them came in hand-applied migrations, so the read retries on `*` when one is missing.
+const STAFF_LIST_COLUMNS = 'id, athlete_id, athlete_name, athlete_email, group_name, message, category, status, priority, admin_notes, sort_order, created_at, context, resolved_at, fixed_in_version, fix_branch, fix_commit, triaged_by, triaged_at, triage_note, duplicate_of, verified_at, archived_at, source, detector, evidence, affected_count, signal_strength, first_seen_version, finding_key, ticket_no';
 
 // App feedback ("ביקורת"): athletes file it from /dashboard/review, staff
 // triage it from the admin settings page. Submitting is self-only, reading and
@@ -268,21 +273,31 @@ export async function GET(request: Request) {
       return NextResponse.json({ image_url: data?.image_url ?? null });
     }
 
-    const { data, error } = await supabase
+    const { data, error } = await selectKnownColumns((cols) => supabase
       .from('feedback')
-      .select('*')
+      .select(cols)
       .order('created_at', { ascending: false })
-      .limit(100);
+      .limit(100), STAFF_LIST_COLUMNS);
 
     if (error) throw error;
+    const rows = (data || []) as unknown as Array<{ id: string; image_url?: string | null } & Record<string, unknown>>;
+
+    // Which of them carry a screenshot, as ids: reading the column itself would pull every
+    // base64 image out of the database only to turn it into a boolean. (`neq ''` drops NULL too.)
+    const { data: pictured, error: picturedError } = rows.length
+      ? await supabase.from('feedback').select('id').in('id', rows.map((r) => r.id)).neq('image_url', '')
+      : { data: [], error: null };
+    if (picturedError) throw picturedError;
+    const withImage = new Set((pictured || []).map((r) => r.id as string));
     // The screenshots do not travel with the list. They are stored as base64 in
     // the row, and measured on the real table they were 366 KB of a 370 KB
     // response — 98% — with one report alone at 284 KB. The list renders no
     // images at all; only the detail sheet does, one report at a time. So the
     // list says whether there is one and the sheet fetches it via `?image=`.
-    const feedback = (data || []).map(({ image_url, ...row }) => ({
+    // (`image_url` is only on the row at all when the `*` fallback answered.)
+    const feedback = rows.map(({ image_url: _image, ...row }) => ({
       ...row,
-      has_image: !!image_url,
+      has_image: withImage.has(row.id as string),
     }));
     return NextResponse.json({ feedback });
   } catch (error: any) {

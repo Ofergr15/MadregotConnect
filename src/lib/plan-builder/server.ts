@@ -6,7 +6,7 @@ import { normalizeParsedWorkouts, normalizeWorkoutParts } from '@/lib/plans/norm
 import { revalidateWeeklyPlans } from '@/lib/plans/cache';
 import { pushWeekToAthlete } from '@/lib/garmin/push-week';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
-import { notifyAthlete } from '@/lib/push';
+import { notifyAthlete, notifyAthletes, type NotifyAthleteOptions } from '@/lib/push';
 import { recipientsForKind } from '@/lib/notifications/routing';
 import { planChangedStaffCopy, planParsedCopy, planPublishedCopy, planReadyCopy } from '@/lib/notifications/catalog';
 import { COACH_ID } from '@/lib/constants';
@@ -213,7 +213,7 @@ export async function copyLastWeek(db: Db, week: string, by: string, who: Who = 
 
 /** Who a publish reaches: the sentence above the publish button. Counts only — never the credential. */
 export async function audience(db: Db, who: Who = null) {
-  let q = db.from('athletes').select('garmin_auth, is_academy');
+  let q = db.from('athletes').select('garmin_auth:has_garmin, is_academy');
   q = who ? q.eq('id', who) : q.eq('status', 'active');
   const { data } = await q;
   const rows = (data as any[]) || [];
@@ -333,14 +333,14 @@ export async function publishVersion(db: Db, v: VersionRow, opts: PublishOpts, b
     // The coach's message and the change list are sent as written (changeMessage is Hebrew,
     // docs/notifications-copy.md); only the default line and the titles follow the reader.
     const own = opts.message || (changes ? changeMessage(changes) : null);
-    await Promise.allSettled(targets.map((a) => notifyAthlete({
+    await notifyAthletes(targets.map((a): NotifyAthleteOptions => ({
       athleteId: a.id, kind: changes ? 'plan_changed' : 'plan_published', category: 'program', url: '/today',
       copy: (locale) => planPublishedCopy(locale, { changed: !!changes, body: own }),
     })));
     // The staff copy is about the club's week; a trainee's own week is their coach's business.
     if (changes && !who) {
       const staff = (await recipientsForKind('plan_changed', db)) ?? [];
-      await Promise.allSettled(staff.filter((id) => id !== by).map((id) => notifyAthlete({
+      await notifyAthletes(staff.filter((id) => id !== by).map((id): NotifyAthleteOptions => ({
         athleteId: id, kind: 'plan_changed', category: 'management', url: '/coach/plan', copy: (locale) => planChangedStaffCopy(locale, { body: own }),
       })));
     }
@@ -578,7 +578,7 @@ export async function notifyPlanReady(db: Db, week: string, ids: string[]) {
   const { data, error } = await db.from('athletes').select('id, notification_prefs').in('id', ids);
   if (error) return 0;
   const want = (data || []).filter((a: { notification_prefs: Record<string, unknown> | null }) => a.notification_prefs?.plan_ready === true);
-  await Promise.allSettled(want.map((a: { id: string }) => notifyAthlete({
+  await notifyAthletes(want.map((a: { id: string }): NotifyAthleteOptions => ({
     athleteId: a.id, kind: 'plan_ready', category: 'plan_ready', url: '/today',
     copy: (locale) => planReadyCopy(locale, { week }),
   })));

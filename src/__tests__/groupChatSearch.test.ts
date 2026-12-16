@@ -3,6 +3,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { cleanCursor, cleanQuery, pageSize, toHits } from '@/lib/group-chat/search';
 
 const resolveVerifiedCaller = vi.fn();
+// These stub dbs have no group_chat_mutes; answer the settings read as a clean "nobody left"
+// (a FAILED read now denies — Q-097 fail closed — which groupChatAccessFailClosed.test.ts covers).
+vi.mock('@/lib/group-chat/mutes', async (o) => ({ ...(await o<object>()), chatExclusions: async () => ({ muted: new Set(), left: new Set(), readFailed: false }) }));
 vi.mock('@/lib/auth/self-or-staff', async (o) => ({ ...(await o<object>()), resolveVerifiedCaller: (r: Request) => resolveVerifiedCaller(r) }));
 const search = vi.fn();
 vi.mock('@/lib/stream/server', () => ({ CHANNEL_TYPE: 'messaging', getStreamServerClient: () => ({ search: (...a: unknown[]) => search(...a) }) }));

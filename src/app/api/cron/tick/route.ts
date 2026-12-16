@@ -51,7 +51,8 @@ import { dispatchDueTestReminders } from '@/lib/academy/testReminders-server';
 import { dispatchMorningReminders } from '@/lib/academy/morning-reminder-server';
 import { dispatchScheduledMoments } from '@/lib/academy/week-moments-server';
 import { afterPackMove } from '@/lib/groups/pack-move';
-import { syncClubFollows } from '@/lib/follows/club-sync';
+import { activeClubIds, syncClubFollows } from '@/lib/follows/club-sync';
+import { athletesWithPush, firedTags, registeredByEvent } from '@/lib/cron/tick-batch';
 import { qualityPush, qualityPushReady } from '@/lib/quality-session/server';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { clubWeek } from '@/lib/week-story/server';
@@ -158,6 +159,7 @@ async function run(request: Request) {
       .select('id, group_id, pending_group_id, pending_group_from')
       .not('pending_group_id', 'is', null)
       .lte('pending_group_from', today);
+    let clubIds: string[] | null = null; // the roster, read once for every move
     for (const a of due || []) {
       const { error } = await supabase
         .from('athletes')
@@ -176,7 +178,10 @@ async function run(request: Request) {
           by: 'self',
         });
       } catch { /* best-effort */ }
-      try { await syncClubFollows(supabase, a.id); } catch { /* best-effort */ }
+      try {
+        clubIds ??= await activeClubIds(supabase);
+        await syncClubFollows(supabase, a.id, clubIds);
+      } catch { /* best-effort */ }
     }
   } catch { /* never fail the tick over it */ }
 
@@ -476,20 +481,19 @@ async function run(request: Request) {
       .eq('date', tomorrowDate);
 
     const hiddenTomorrow = await hiddenEventIds(supabase, now);
-    for (const ev of (upcomingEvents || []) as any[]) {
-      if (hiddenTomorrow.has(ev.id)) continue;
-      const tag = `eventReminder:${ev.id}:${tomorrowDate}`;
-      if (await already(tag)) continue;
+    const tagOf = (ev: { id: string }) => `eventReminder:${ev.id}:${tomorrowDate}`;
+    const visible = ((upcomingEvents || []) as any[]).filter((ev) => !hiddenTomorrow.has(ev.id));
+    const done = await firedTags(supabase, visible.map(tagOf));
+    const pending = visible.filter((ev) => !done.has(tagOf(ev)));
+    const registered = await registeredByEvent(supabase, pending.map((ev) => ev.id));
+    // Everyone's devices in one read; each event then takes its own runners' out of it.
+    const devices = await subscriptionsForAthletes([...new Set([...registered.values()].flat())]);
+    for (const ev of pending) {
+      const tag = tagOf(ev);
+      const athleteIds = new Set(registered.get(ev.id) ?? []);
+      if (athleteIds.size === 0) { await markFired(tag, 0); continue; }
 
-      const { data: regs } = await supabase
-        .from('event_registrations')
-        .select('athlete_id')
-        .eq('event_id', ev.id)
-        .in('status', ['registered', 'waitlisted']);
-      const athleteIds = (regs || []).map((r: { athlete_id: string }) => r.athlete_id);
-      if (athleteIds.length === 0) { await markFired(tag, 0); continue; }
-
-      const subs = await subscriptionsForAthletes(athleteIds);
+      const subs = devices.filter((s) => athleteIds.has(s.athlete_id));
       const timeLabel = ev.start_time ? ` בשעה ${String(ev.start_time).slice(0, 5)}` : '';
       const push = (locale: NotificationLocale) => ({
         ...eventTomorrowCopy(locale, { name: ev.name, timeLabel, location: ev.location }),
@@ -521,22 +525,22 @@ async function run(request: Request) {
       .eq('registration_deadline', tomorrowDate);
 
     const hiddenClosing = await hiddenEventIds(supabase, now);
-    for (const ev of (closingEvents || []) as any[]) {
-      if (hiddenClosing.has(ev.id)) continue;
-      const tag = `regDeadline:${ev.id}:${tomorrowDate}`;
-      if (await already(tag)) continue;
+    const tagOf = (ev: { id: string }) => `regDeadline:${ev.id}:${tomorrowDate}`;
+    const visible = ((closingEvents || []) as any[]).filter((ev) => !hiddenClosing.has(ev.id));
+    const done = await firedTags(supabase, visible.map(tagOf));
+    const pending = visible.filter((ev) => !done.has(tagOf(ev)));
+    const registered = await registeredByEvent(supabase, pending.map((ev) => ev.id));
+    const allIds = pending.length ? await allAthleteIds() : [];
+    const audiences = pending.map((ev) => {
+      const registeredIds = new Set(registered.get(ev.id) ?? []);
+      return { ev, notRegisteredIds: new Set(allIds.filter((id) => !registeredIds.has(id))) };
+    });
+    const devices = await subscriptionsForAthletes(allIds.filter((id) => audiences.some((a) => a.notRegisteredIds.has(id))));
+    for (const { ev, notRegisteredIds } of audiences) {
+      const tag = tagOf(ev);
+      if (notRegisteredIds.size === 0) { await markFired(tag, 0); continue; }
 
-      const { data: regs } = await supabase
-        .from('event_registrations')
-        .select('athlete_id')
-        .eq('event_id', ev.id)
-        .in('status', ['registered', 'waitlisted']);
-      const registeredIds = new Set((regs || []).map((r: { athlete_id: string }) => r.athlete_id));
-      const allIds = await allAthleteIds();
-      const notRegisteredIds = allIds.filter((id) => !registeredIds.has(id));
-      if (notRegisteredIds.length === 0) { await markFired(tag, 0); continue; }
-
-      const subs = await subscriptionsForAthletes(notRegisteredIds);
+      const subs = devices.filter((s) => notRegisteredIds.has(s.athlete_id));
       const push = (locale: NotificationLocale) => ({
         ...eventClosingCopy(locale, { name: ev.name }),
         url: `/dashboard/calendar/${ev.id}`,
@@ -777,6 +781,15 @@ async function run(request: Request) {
   const setupSnapshot = await runSetupSnapshots(supabase, now);
   if (setupSnapshot.sent) fired.push(`setupSnapshot → ${setupSnapshot.sent}`);
 
+  // ── Patrick worker watchdog: one push to the owner per outage, one on recovery ──
+  try {
+    const { runPatrickWatchdog } = await import('@/lib/patrick/watchdog');
+    const w = await runPatrickWatchdog(supabase, now);
+    if (w) fired.push(`patrickWorker → ${w}`);
+  } catch (err) {
+    cron.fail('patrick watchdog', err);
+  }
+
   // ── Plan builder: scheduled publishes + Garmin backoff retries (lib/plan-builder) ──
   try {
     const { runScheduledPlanPublishes } = await import('@/lib/plan-builder/server');
@@ -941,12 +954,15 @@ async function run(request: Request) {
       // 1 — important pushes, 10 to 60 minutes old, with someone who did not see them.
       const nowMs = now.getTime();
       const fresh = judged.filter((r) => IMPORTANT_KINDS.includes(r.kind ?? '') && nowMs - Date.parse(r.sent_at) >= CONFIRM_MS && nowMs - Date.parse(r.sent_at) < 60 * 60_000);
-      for (const g of groupByPush(fresh)) {
-        if (!g.tally.notShown) continue;
+      const unseen = groupByPush(fresh).filter((g) => g.tally.notShown);
+      const told = await firedTags(supabase, unseen.map((g) => `pushHealth:${g.nid}`));
+      const toTell = unseen.filter((g) => !told.has(`pushHealth:${g.nid}`)).map((g) => ({
+        g,
+        missed: [...new Set(fresh.filter((r) => r.nid === g.nid && stateOf(r, nowMs) === 'not_shown').map((r) => r.athlete_id).filter(Boolean))] as string[],
+      }));
+      const names = await nameOf([...new Set(toTell.flatMap((t) => t.missed))]);
+      for (const { g, missed } of toTell) {
         const tag = `pushHealth:${g.nid}`;
-        if (await already(tag)) continue;
-        const missed = [...new Set(fresh.filter((r) => r.nid === g.nid && stateOf(r, nowMs) === 'not_shown').map((r) => r.athlete_id).filter(Boolean))] as string[];
-        const names = await nameOf(missed);
         await notifyAthlete({ athleteId: owner, kind: SELF_KIND, url: `/dashboard/push-health?nid=${g.nid}`, tag,
           title: '⚠️ התראה לא הוצגה',
           body: `"${g.title}" הוצגה אצל ${g.tally.shown} מתוך ${g.tally.shown + g.tally.notShown}. לא אישרו: ${missed.map((id) => names.get(id)).join(', ')}.` });
@@ -1256,20 +1272,21 @@ async function runSetupSnapshots(
     approved?: boolean | null;
     first_seen_at?: string | null;
   };
-  const candidates = ((rows || []) as unknown as AthleteRow[]).filter((r) => r.approved !== false);
+  const candidates = ((rows || []) as unknown as AthleteRow[]).filter((r) => r.approved !== false
+    && snapshotDue({ firstSeenAt: r.first_seen_at ?? null }, now.getTime()));
+  // Who has push and who was already told: one read each for everybody in the window.
+  const ids = candidates.map((c) => c.id);
+  const [withPush, alreadyTold] = await Promise.all([
+    athletesWithPush(supabase, ids),
+    firedTags(supabase, ids.map(snapshotLedgerTag), 'setup_snapshot'),
+  ]);
   const outcomes: SnapshotOutcome[] = [];
   let sent = 0;
 
   for (const athlete of candidates) {
     const athleteId = athlete.id as string;
     try {
-      if (!snapshotDue({ firstSeenAt: athlete.first_seen_at as string | null }, now.getTime())) continue;
-
-      const { count } = await supabase
-        .from('push_subscriptions')
-        .select('id', { count: 'exact', head: true })
-        .eq('athlete_id', athleteId);
-      const hasPush = (count ?? 0) > 0;
+      const hasPush = withPush.has(athleteId);
 
       const setup = computeSetupState({
         hasGarminAuth: !!athlete.garmin_auth,
@@ -1307,12 +1324,7 @@ async function runSetupSnapshots(
       if (channel === 'none') { record('unreachable'); continue; }
 
       const tag = snapshotLedgerTag(athleteId);
-      const { count: already } = await supabase
-        .from('scheduled_notifications')
-        .select('id', { count: 'exact', head: true })
-        .eq('kind', 'setup_snapshot')
-        .eq('url', `#ledger:${tag}`);
-      if ((already || 0) > 0) { record('already'); continue; }
+      if (alreadyTold.has(tag)) { record('already'); continue; }
 
       if (!live) { record('dry'); continue; }
 

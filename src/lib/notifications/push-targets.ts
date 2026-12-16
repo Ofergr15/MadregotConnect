@@ -62,7 +62,7 @@ export const PUSH_TARGETS: readonly PushTarget[] = [
   { pattern: '/dashboard/review', kind: 'review', screen: 'Staff: review' },
   { pattern: '/dashboard/content', kind: 'content', screen: 'Staff: content' },
   { pattern: '/chat/:id', kind: 'groupChat', screen: 'Group chat (groupChatUrl — no web page yet)', nativeOnly: true },
-  { pattern: '/coach/pain/:id', kind: 'coachPain', screen: 'Staff: one pain report', nativeOnly: true },
+  { pattern: '/coach/pain/:id', kind: 'coachPain', screen: 'Staff: one pain report (web: redirects to the runner profile, Q-103)' },
   { pattern: '/me/pain/:id', kind: 'painReport', screen: 'Own pain report', nativeOnly: true },
   { pattern: '/me/pain/:id/checkin', kind: 'painCheckin', screen: 'Pain report check-in', nativeOnly: true },
 ] as const;

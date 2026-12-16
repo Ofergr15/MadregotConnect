@@ -1,6 +1,7 @@
 import { createHash } from 'crypto';
 import sharp from 'sharp';
 import type { createServerClient } from '@/lib/supabase/server';
+import { IMMUTABLE_CACHE_SECONDS } from '@/lib/images/variants';
 import {
   ALBUM_HOSTS, IMAGE_HOSTS, driveFolderGridUrl, driveFolderImages, googlePhotosImages,
   isAllowedHost, parseAlbumLink,
@@ -90,7 +91,7 @@ export async function pullAlbumPhotos(
       const { data, info } = await sharp(buf).rotate().resize(1600, 1600, { fit: 'inside', withoutEnlargement: true })
         .jpeg({ quality: 82 }).toBuffer({ resolveWithObject: true });
       const path = mediaPath(opts.prefix, opts.stableKeys ? `album:${src}` : null);
-      const { error } = await supabase.storage.from('feed-media').upload(path, data, { contentType: 'image/jpeg', upsert: false });
+      const { error } = await supabase.storage.from('feed-media').upload(path, data, { contentType: 'image/jpeg', upsert: false, cacheControl: IMMUTABLE_CACHE_SECONDS });
       // photos_drive_v2 (#101): the same file imported again lands on the same path — reuse it, store nothing.
       if (error && !(opts.stableKeys && isAlreadyThere(error))) continue;
       media.push({ path, url: supabase.storage.from('feed-media').getPublicUrl(path).data.publicUrl, w: info.width, h: info.height });
@@ -125,7 +126,7 @@ export async function pullDrivePhotos(
       const { data, info } = await sharp(buf).rotate().resize(1600, 1600, { fit: 'inside', withoutEnlargement: true })
         .jpeg({ quality: 82 }).toBuffer({ resolveWithObject: true });
       const path = mediaPath(opts.prefix, opts.stableKeys ? `drive:${id}` : null);
-      const { error } = await supabase.storage.from('feed-media').upload(path, data, { contentType: 'image/jpeg', upsert: false });
+      const { error } = await supabase.storage.from('feed-media').upload(path, data, { contentType: 'image/jpeg', upsert: false, cacheControl: IMMUTABLE_CACHE_SECONDS });
       // photos_drive_v2 (#101): the same file imported again lands on the same path — reuse it, store nothing.
       if (error && !(opts.stableKeys && isAlreadyThere(error))) continue;
       media.push({ path, url: supabase.storage.from('feed-media').getPublicUrl(path).data.publicUrl, w: info.width, h: info.height });
