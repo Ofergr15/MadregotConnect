@@ -178,12 +178,25 @@ function team() {
   for (const f of files) {
     const txt = fs.readFileSync(path.join(AGENTS_DIR, f), 'utf8');
     const desc = (txt.match(/^description:\s*(.+)$/m) || [])[1] || '';
-    roster.push({ agent: f.replace(/\.md$/, ''), role: 'בודק', state: 'on-demand', what: desc.replace(/^["']|["']$/g, '').slice(0, 200), ts: null });
+    const id = f.replace(/\.md$/, '');
+    const he = { 'ui-reviewer': ['בודק עיצוב', 'בודק מסכים מול שפת העיצוב של מדרגות'], 'ux-reviewer': ['בודק חוויה', 'עובר על תהליך כמו חבר, מאמן או מנהל ומדווח על חיכוכים'], 'security-reviewer': ['בודק אבטחה', 'בודק הרשאות, פרטיות וסודות בשרת ובאפליקציה'], 'pwa-gap-hunter': ['צייד פערים', 'משווה את האפליקציה לאתר, מסך אחר מסך'], 'product-reviewer': ['בודק מוצר', 'בודק שההיקף תואם ללוח ולתוכנית'], 'efficiency-reviewer': ['בודק מהירות', 'בודק זמן פתיחה, רשת וביצועים'] }[id];
+    roster.push({ agent: he ? he[0] : id, role: 'בודק לפי צורך', state: 'on-demand', what: he ? he[1] : desc.slice(0, 200), ts: null, rank: 3 });
   }
+  // Live agents, written every 30 min by the agents-watchdog task. A file older than an hour means the watchdog itself stopped.
+  const lv = readJson(path.join(ROOT, 'patrick/agents-live.json'), null);
+  if (lv?.agents) {
+    const old = Date.now() - Date.parse(lv.updated || 0) > 60 * 60e3;
+    for (const a of lv.agents) roster.push({ ...a, rank: 1, stale: old || a.state === 'failed' || a.state === 'stale' });
+    if (old) roster.unshift({ agent: 'שומר סוכנים', role: 'מתוזמן', state: 'failed', what: 'רשימת הסוכנים לא עודכנה יותר משעה', ts: lv.updated, stale: true });
+  }
+  const lock = spawnSync('bash', [path.join(ROOT, 'qa-gate/buildlock.sh'), 'status'], { encoding: 'utf8', timeout: 20e3 });
+  const ls = (lock.stdout || '').trim();
+  roster.push({ agent: 'משבצת Xcode', role: 'מנעול בנייה', state: ls === 'free' ? 'ok' : 'running', what: ls === 'free' ? 'פנויה' : `תפוסה: ${ls.slice(0, 120)}`, ts: now });
   let live = [];
   try { live = fs.readFileSync(path.join(ROOT, 'patrick/agents.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch {}
   for (const l of live) { const r = roster.find((x) => x.agent === l.agent); if (r) Object.assign(r, l); else roster.push(l); }
-  return roster.map((a) => ({ agent: a.agent, role: a.role || null, state: a.state, what: String(a.what || '').slice(0, 200), ts: a.ts || null, stale: false }));
+  roster.sort((x, y) => (y.stale ? 1 : 0) - (x.stale ? 1 : 0) || (x.rank ?? 0) - (y.rank ?? 0));
+  return roster.map((a) => ({ agent: a.agent, role: a.role || null, state: a.state, what: String(a.what || '').slice(0, 200), last: a.last ? String(a.last).slice(0, 400) : null, ts: a.ts || null, stale: !!a.stale }));
 }
 
 function reports() {
