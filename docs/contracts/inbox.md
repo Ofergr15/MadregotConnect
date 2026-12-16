@@ -14,6 +14,9 @@ Tests: `inboxContract.test.ts`. All three routes need `Authorization: Bearer <su
 - Folding: consecutive `like`/`follow` rows on the same `url` merge into one row (first row's id,
   title rewritten to "X and N others…" in the athlete's notification language). `unread` counts
   **rows after folding**.
+- `coach_message` rows open the recipient's academy thread (`/dashboard/academy?thread=mine`) for an
+  academy trainee, else the sending coach's runner screen (`/dashboard/teammate/<coachId>`). Rows stored
+  with the old `/dashboard/notifications` are rewritten on read (Q-011, `lib/notifications/coach-message-link.ts`).
 - Club posts: feed announcements from the last 7 days are merged in by time as
   `kind: "club_post"`, `id: "post:<feedItemId>"`, `url: "/feed?item=<feedItemId>"`, `toAll: true`.
   Ids are therefore not all UUIDs.
