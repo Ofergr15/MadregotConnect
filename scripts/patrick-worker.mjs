@@ -192,7 +192,30 @@ function reports() {
   return f.slice(0, 10).map((name) => ({ name, text: fs.readFileSync(path.join(dir, name), 'utf8').slice(0, 20000) }));
 }
 
+// Tells Ofer in the app before Claude's sign-in on this Mac runs out (answers stop after it).
+const AUTH_MARK = path.join(process.env.PATRICK_HOME || path.join(os.homedir(), '.patrick'), 'auth-notified');
+let authCheckedAt = 0;
+async function checkAuth(force = false) {
+  if (!force && Date.now() - authCheckedAt < 3 * 3600e3) return;
+  authCheckedAt = Date.now();
+  const r = spawnSync('claude', ['auth', 'status'], { encoding: 'utf8', timeout: 60e3 });
+  let st = {}; try { st = JSON.parse(r.stdout || '{}'); } catch {}
+  const exp = st.loginExpiresAt ? Date.parse(st.loginExpiresAt) : NaN;
+  const hoursLeft = Number.isFinite(exp) ? (exp - Date.now()) / 3600e3 : NaN;
+  const bad = st.loggedIn === false || (Number.isFinite(hoursLeft) && hoursLeft < 48);
+  if (!bad) return;
+  let last = 0; try { last = Number(fs.readFileSync(AUTH_MARK, 'utf8')) || 0; } catch {}
+  if (Date.now() - last < 12 * 3600e3) return;
+  const when = Number.isFinite(exp) ? new Date(exp).toLocaleString('he-IL', { timeZone: 'Asia/Jerusalem', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+  const body = st.loggedIn === false
+    ? 'החיבור של Claude במק נגמר, ולכן אני לא יכול לענות כאן. צריך להתחבר מחדש: בטרמינל במק להריץ claude setup-token (או claude auth login).'
+    : `החיבור של Claude במק נגמר ב-${when}. אחרי זה לא אוכל לענות כאן. כדאי להתחבר מחדש לפני כן: בטרמינל במק להריץ claude setup-token.`;
+  await api('/api/patrick/worker/say', { kind: 'text', body });
+  fs.writeFileSync(AUTH_MARK, String(Date.now()));
+}
+
 async function once() {
+  await checkAuth().catch((e) => console.error('auth check', e.message));
   await api('/api/patrick/worker/snapshot', { kind: 'queue', payload: queue() });
   await api('/api/patrick/worker/snapshot', { kind: 'team', payload: team() });
   await api('/api/patrick/worker/snapshot', { kind: 'report', payload: reports() });
@@ -222,7 +245,7 @@ async function answerOne(m) {
   const r = spawnSync('claude', ['-p', prompt, '--allowedTools', 'Read', 'Grep', 'Glob', '--permission-mode', 'dontAsk'], { cwd: ROOT, encoding: 'utf8', timeout: 5 * 60e3, maxBuffer: 8e6 });
   const text = (r.stdout || '').replace(/\*\*/g, '').trim();
   const body = r.status === 0 && text ? text.slice(0, 3900) : 'לא הצלחתי לענות עכשיו. רשמתי את ההודעה ופטריק יחזור אליך.';
-  if (r.status !== 0) console.error('answer exited', r.status, (r.stderr || '').slice(0, 300));
+  if (r.status !== 0) { console.error('answer exited', r.status, (r.stderr || '').slice(0, 300)); if (/auth|log ?in|token|401/i.test(r.stderr || '')) await checkAuth(true).catch(() => {}); }
   await api('/api/patrick/worker/say', { kind: 'text', body });
 }
 
