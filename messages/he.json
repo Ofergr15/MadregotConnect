@@ -7932,6 +7932,14 @@
     "details": "פירוט ({count})",
     "noHistory": "אין היסטוריה — צריך להריץ את <code>supabase/migrations/096_email_log.sql</code> ב-Supabase SQL editor. עד אז לא נשמר תיעוד של שליחות."
   },
+  "myTestCard": {
+    "sentToCoach": "הטסט שלך נשלח למאמן.",
+    "metresUnit": "מ׳",
+    "perKm": "לק״מ",
+    "pendingExplain": "הוא יאשר אותו ואז הוא ייכנס לגרף ויעדכן את קצב הסף שלך. עד אז שום דבר בתוכנית לא משתנה.",
+    "yourImprovement": "השיפור שלך",
+    "whatIsTest": "טסט סף הוא ריצה של 30 דקות בכל הכוח. המרחק שעברת קובע את קצב הסף שלפיו נכתבים האימונים שלך, ואחרי שני טסטים יופיע כאן גרף שיפור."
+  },
   "inviteToTestSheet": {
     "titleReOffer": "הצעת זמנים חדשים",
     "titleNew": "הזמנה לטסט",
