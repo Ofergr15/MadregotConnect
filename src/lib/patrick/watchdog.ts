@@ -48,21 +48,34 @@ export async function runPatrickWatchdog(db: Db, now: Date): Promise<'down' | 'u
 
 /** Owner only (the super-user athlete's own devices). Fixed text, no queue content. Never throws. */
 async function pushOwnerText(db: Db, send: 'down' | 'up', since: string) {
+  await pushToOwner(db, 'patrick.watchdog', (locale: string) => ({
+    kind: 'patrick', title: locale === 'en' ? 'Patrick' : 'פטריק', body: alertText(send, since, locale),
+    url: '/patrick', tag: `patrick-worker-${send}`,
+  }));
+}
+
+/**
+ * The one way the server pushes to the OWNER alone (the super-user athlete's own devices) —
+ * the Patrick watchdog and the Sentry alert hook (Q-108). Nobody else can be targeted through
+ * it: the recipient is resolved here from SUPER_USER_EMAIL, never passed in. Never throws.
+ */
+export async function pushToOwner(
+  db: Db,
+  where: string,
+  push: (locale: string) => { kind: string; title: string; body: string; url: string; tag: string },
+  quietHours: 'respect' | 'exempt' = 'respect',
+): Promise<boolean> {
   try {
     const { data } = await db.from('athletes').select('id').eq('email', SUPER_USER_EMAIL).maybeSingle();
     const ownerId = (data as { id?: string } | null)?.id;
-    if (!ownerId) return;
+    if (!ownerId) return false;
     const { subscriptionsForAthletes } = await import('@/lib/push');
     const { sendNotification } = await import('@/lib/notifications/send');
     const devices = await subscriptionsForAthletes([ownerId]);
-    await sendNotification('patrick', { devices }, {
-      push: (locale: string) => ({
-        kind: 'patrick', title: locale === 'en' ? 'Patrick' : 'פטריק', body: alertText(send, since, locale),
-        url: '/patrick', tag: `patrick-worker-${send}`,
-      }),
-      skipEmptyPush: true, quietHours: 'respect',
-    });
+    await sendNotification('patrick', { devices }, { push, skipEmptyPush: true, quietHours });
+    return true;
   } catch (err) {
-    noteSwallowed('patrick.watchdog', err);
+    noteSwallowed(where, err);
+    return false;
   }
 }
