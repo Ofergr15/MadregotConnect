@@ -8002,5 +8002,15 @@
     "birthday_feed_postSub": "Everyone will see it's your birthday today (no age, no stats)",
     "annual": "Year in review",
     "annualSub": "31.12 in the evening, your year of running"
+  },
+  "contentCircle": {
+    "add": "To the circle",
+    "live": "Live",
+    "loading": "Loading…",
+    "none": "No message in the circle right now. Use “＋ To the circle” above.",
+    "until": "Until {date}",
+    "today": "today",
+    "scheduled": "Scheduled",
+    "past": "Was in the circle"
   }
 }
