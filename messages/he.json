@@ -7714,5 +7714,9 @@
     "runners": "רצים",
     "records": "שיאים",
     "marathons": "ריצות באורך מרתון 🏁"
+  },
+  "hotspot": {
+    "newBadge": "חדש: {title}",
+    "gotIt": "הבנתי"
   }
 }

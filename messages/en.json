@@ -7714,5 +7714,9 @@
     "runners": "runners",
     "records": "records",
     "marathons": "marathon-length runs 🏁"
+  },
+  "hotspot": {
+    "newBadge": "New: {title}",
+    "gotIt": "Got it"
   }
 }

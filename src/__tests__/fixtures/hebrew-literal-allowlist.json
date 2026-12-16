@@ -271,7 +271,6 @@
   "components/stories/StoryPerson.tsx",
   "components/stories/StoryPrefsSection.tsx",
   "components/stories/StoryTesterBar.tsx",
-  "components/tour/Hotspot.tsx",
   "components/tour/TourOverlay.tsx",
   "components/trainee/KmCard.tsx",
   "components/trainee/WeekRows.tsx",
