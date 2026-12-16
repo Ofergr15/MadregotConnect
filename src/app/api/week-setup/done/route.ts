@@ -4,6 +4,7 @@ import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { isCalendarDate } from '@/lib/academy/test-input';
 import { logWeek, tellWeekAdmins } from '@/lib/week-setup/server';
 import { SECTIONS, type Section } from '@/lib/week-setup/model';
+import { weekSectionsDoneCopy } from '@/lib/notifications/catalog';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,6 +24,6 @@ export async function POST(request: Request) {
   const what = sections.map((s: Section) => LABEL[s]).join(' ו');
   // Kept in the week's log, so the screen shows it after a reload too (it used to be the tap's own state).
   await logWeek(supabase, week, { athleteId: caller.athleteId, name: me?.name || 'המאמן' }, sections[0] as Section, 'done', what);
-  const sent = await tellWeekAdmins(supabase, week, caller.athleteId, { title: `${me?.name || 'המאמן'}: ${what} לשבוע מוכנים ✅`, body: 'פותחים את "סידור השבוע" וממשיכים: התראות, סקרים וההודעה' });
+  const sent = await tellWeekAdmins(supabase, week, caller.athleteId, (locale) => weekSectionsDoneCopy(locale, { name: me?.name, sections }));
   return NextResponse.json({ ok: true, sent });
 }

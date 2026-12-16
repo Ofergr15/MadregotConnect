@@ -34,6 +34,7 @@ import { FEATURES } from '@/lib/features/flags';
  * 13.12 (owner F3): + notif_read_sync (mark all read synced across devices, docs/native-contracts/notifications-read-sync.md).
  * 15.12: + the 9 native r-chat-standard keys (native_chat_live / _unread_divider / _history / _reactions / _links /
  *        _photos_v2 / _app_badge, native_run_chat_scroll, native_chat_converge).
+ * 15.12: + native_inbox_app_badge (IC-1 r-ic1-badge), native_offline_launch (IC-4 r-ic4-offline-launch).
  * 11.12 (T94b): + native_week_summary (weekly summary card, editor, share, club default, per-range push).
  */
 const NATIVE_KEYS = [
@@ -116,6 +117,7 @@ const NATIVE_KEYS = [
   "native_feed_scope",
   "native_flag_catalog",
   "native_foreground_refresh",
+  "native_inbox_app_badge",
   "native_inbox_fold_likes",
   "native_inbox_fold_runs",
   "native_inbox_kudos",
@@ -176,6 +178,7 @@ const NATIVE_KEYS = [
   "native_official_results",
   "native_notif_categories_v2",
   "native_official_results",
+  "native_offline_launch",
   "native_onboarding_setup",
   "native_pack_chat",
   "native_pack_runs",

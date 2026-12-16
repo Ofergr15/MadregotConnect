@@ -164,7 +164,7 @@ describe('push respects the mute', () => {
     seed('none');
     await messages.POST(json('/api/group-chat/messages', 'POST', { groupId: GROUP, text: 'שלום' }));
     expect(notifyAthlete).toHaveBeenCalledTimes(2);
-    expect(await chatExclusions(db.client as never, GROUP, [ME])).toEqual({ muted: new Set(), left: new Set() });
+    expect(await chatExclusions(db.client as never, GROUP, [ME])).toEqual({ muted: new Set(), left: new Set(), readFailed: false });
   });
 });
 

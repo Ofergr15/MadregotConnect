@@ -1,3 +1,5 @@
+import { academyReadNudgeCopy } from '@/lib/notifications/catalog';
+import type { NotificationLocale } from '@/lib/notifications/locale';
 /**
  * b24 UNR — pure rules for the "hasn't read" nudge. The route does the reads; this decides who may be nudged.
  *
@@ -43,9 +45,6 @@ export function eligibleFromPack(
 }
 
 /** The push copy. First name of the sender only, like the moment push itself. */
-export function nudgeCopy(senderName: string | null | undefined, ctx: NudgeContext['type']): { title: string; body: string } {
-  const first = String(senderName || '').trim().split(/\s+/)[0] || 'המאמן';
-  return ctx === 'moment'
-    ? { title: `${first}: עוד לא קראת`, body: 'יש הודעה מהמאמן לשבוע הזה. לוקח דקה.' }
-    : { title: `${first}: התוכנית לשבוע כבר כאן`, body: 'כדאי להציץ לפני האימון הבא.' };
+export function nudgeCopy(senderName: string | null | undefined, ctx: NudgeContext['type'], locale: NotificationLocale = 'he'): { title: string; body: string } {
+  return academyReadNudgeCopy(locale, { coachName: senderName, context: ctx });
 }
