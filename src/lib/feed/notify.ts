@@ -1,11 +1,13 @@
 import { createServerClient } from '@/lib/supabase/server';
 import { audienceGroupOf } from './audience';
 import { notifyAthlete } from '@/lib/push';
-import { feedInteractionCopy, kudosCopy, mentionCopy } from '@/lib/notifications/copy';
+import { feedInteractionCopy, kudosCopy, mentionCopy, threadReplyCopy } from '@/lib/notifications/copy';
 import { uniqueMentionedAthleteIds, mentionPreview } from '@/lib/feed/mentions';
 import { recipientsWhoBlocked } from '@/lib/moderation/blocks';
 import { isTestAccount } from '@/lib/athletes/test-accounts';
 import { sameWorldRecipients } from '@/lib/youth/world';
+import { isFeatureEnabled } from '@/lib/features/server';
+import { isStaffRole } from '@/lib/constants';
 
 export interface FeedInteractionInput {
   authorAthleteId: string | null;
@@ -192,6 +194,95 @@ export async function notifyMentions(opts: {
       }),
     ),
   );
+}
+
+/** SC-1: the flag (club rollout, resolved for the commenter) that turns on thread-reply notifications. */
+export const THREAD_REPLIES_FEATURE = 'notif_thread_replies' as const;
+
+/**
+ * SC-1, pure: who else hears about a new comment — everyone who commented on the item before, once each.
+ * Never the commenter, never the item's author (notifyFeedInteraction tells them, or the mention does), and never
+ * someone this comment tags (the mention push says more — one push per person per comment).
+ */
+export function threadReplyRecipients(input: {
+  commenterIds: ReadonlyArray<string | null | undefined>;
+  actorAthleteId: string;
+  authorAthleteId: string | null;
+  mentionedIds: readonly string[];
+}): string[] {
+  const skip = new Set<string>([input.actorAthleteId, ...input.mentionedIds]);
+  if (input.authorAthleteId) skip.add(input.authorAthleteId);
+  const out: string[] = [];
+  for (const id of input.commenterIds) {
+    if (typeof id !== 'string' || !id || skip.has(id)) continue;
+    skip.add(id);
+    out.push(id);
+  }
+  return out;
+}
+
+/**
+ * SC-1: a new comment notifies the thread's earlier participants (flag notif_thread_replies, off = nothing here).
+ * The same gates as a comment push to the author — a test-account actor reaches nobody; notifyAthlete applies the
+ * youth world, pending actors, the `teammates` category switch and quiet hours — plus: someone who blocked the
+ * commenter is not told, and on a pack-only post only people who may still see it (the pack, staff) are.
+ * Best-effort; never throws.
+ */
+export async function notifyThreadParticipants(opts: {
+  feedItemId: string;
+  authorAthleteId: string | null;
+  audienceGroupId?: string | null;
+  actorAthleteId: string;
+  actorName: string;
+  commentBody: string;
+}): Promise<number> {
+  const { feedItemId, authorAthleteId, actorAthleteId, actorName, commentBody } = opts;
+  try {
+    const db = createServerClient();
+    if (!(await isFeatureEnabled(THREAD_REPLIES_FEATURE, actorAthleteId, db).catch(() => false))) return 0;
+    if (await isTestAccount(db, actorAthleteId)) return 0;
+    const { data, error } = await db
+      .from('feed_comments')
+      .select('athlete_id')
+      .eq('feed_item_id', feedItemId)
+      .is('deleted_at', null)
+      .order('created_at', { ascending: true })
+      .limit(500);
+    if (error) return 0;
+    let ids = threadReplyRecipients({
+      commenterIds: ((data || []) as Array<{ athlete_id: string | null }>).map((r) => r.athlete_id),
+      actorAthleteId,
+      authorAthleteId,
+      mentionedIds: uniqueMentionedAthleteIds(commentBody, actorAthleteId),
+    });
+    if (ids.length === 0) return 0;
+    if (opts.audienceGroupId) {
+      // A pack-only post: fail closed — only the pack and staff, as they read it now.
+      const { data: rows, error: e2 } = await db.from('athletes').select('id, group_id, role').in('id', ids);
+      if (e2) return 0;
+      const ok = new Set(((rows || []) as Array<{ id: string; group_id: string | null; role: string | null }>)
+        .filter((a) => isStaffRole(a.role) || a.group_id === opts.audienceGroupId)
+        .map((a) => a.id));
+      ids = ids.filter((id) => ok.has(id));
+    }
+    const blockers = await recipientsWhoBlocked(db, actorAthleteId, ids);
+    ids = ids.filter((id) => !blockers.has(id));
+    for (let i = 0; i < ids.length; i += 10) {
+      await Promise.all(ids.slice(i, i + 10).map((athleteId) => notifyAthlete({
+        athleteId,
+        kind: 'comment',
+        actorAthleteId,
+        copy: (locale) => threadReplyCopy(locale, { name: actorName, commentBody }),
+        url: `/feed?item=${feedItemId}`,
+        tag: `feed-comment-${feedItemId}`,
+        category: 'teammates',
+      })));
+    }
+    return ids.length;
+  } catch (err) {
+    console.error('Feed thread-reply notify error:', err);
+    return 0;
+  }
 }
 
 export async function loadFeedItemMeta(
