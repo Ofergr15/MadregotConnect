@@ -221,7 +221,10 @@ async function once() {
   await api('/api/patrick/worker/snapshot', { kind: 'report', payload: reports() });
   const { messages } = await api('/api/patrick/worker/claim', {});
   if (!messages.length) return;
-  for (const m of messages) await answerOne(m);
+  for (const m of messages) {
+    try { await answerOne(m); }
+    catch (e) { console.error('answer failed', m.id, e.message); await api('/api/patrick/worker/say', { kind: 'text', body: 'ההודעה שלך התקבלה אבל לא הצלחתי לענות. רשמתי אותה ופטריק יחזור אליך.' }).catch(() => {}); }
+  }
 }
 
 // Answers in the app itself: a read-only Claude run over the design folder (queue, decisions,
