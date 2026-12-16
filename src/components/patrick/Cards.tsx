@@ -83,8 +83,8 @@ export function ItemRow({ i, l, onOpen }: { i: Item; l: Labels; onOpen?: (i: Ite
   return (
     <button type="button" onClick={() => onOpen?.(i)}
       className="flex min-h-[48px] w-full items-start gap-3 border-t py-2.5 text-start first:border-t-0 active:opacity-60" style={{ borderColor: 'var(--p-border)' }}>
-      <span className="mt-0.5 min-w-[50px] font-mono text-[12px]" style={{ color: 'var(--p-muted)' }}>{i.id}</span>
-      <span className="flex-1 text-[15px] leading-snug" style={{ color: 'var(--p-text)' }}>
+      <span className="mt-0.5 min-w-[50px] shrink-0 font-mono text-[12px]" style={{ color: 'var(--p-muted)' }}>{i.id}</span>
+      <span className="min-w-0 flex-1 text-[15px] leading-snug" style={{ color: 'var(--p-text)' }}>
         <span dir="auto" className="block text-right">{i.title}</span>
         {i.note ? <div dir="auto" className="mt-0.5 text-right text-[13px]" style={{ color: 'var(--p-muted)' }}>{String(i.note).slice(0, 140)}</div> : null}
       </span>
@@ -92,7 +92,7 @@ export function ItemRow({ i, l, onOpen }: { i: Item; l: Labels; onOpen?: (i: Ite
         {i.priority ? <Pill tone={i.priority === 'P0' ? 'bad' : i.priority === 'P1' ? 'warn' : undefined}>{i.priority}</Pill> : null}
         {i.evidence ? <Pill tone={i.evidence.green ? 'ok' : 'bad'}>{i.evidence.green ? l.evidenceOk : l.evidenceBad}</Pill> : null}
       </span>
-      {onOpen ? <span aria-hidden className="mt-0.5 text-[18px] leading-none" style={{ color: 'var(--p-muted)' }}>‹</span> : null}
+      {onOpen ? <span aria-hidden className="mt-0.5 shrink-0 text-[18px] leading-none" style={{ color: 'var(--p-muted)' }}>‹</span> : null}
     </button>
   );
 }

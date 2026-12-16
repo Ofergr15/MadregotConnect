@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
-import { TeamFlow } from '@/components/patrick/TeamFlow';
+import { RunningNow, TeamFlow } from '@/components/patrick/TeamFlow';
 import { Bars, Card, Empty, Icons, ItemRow, PATRICK_THEME, Pill, Ring, Trend, type Item, type Labels, type TrendPoint } from '@/components/patrick/Cards';
 import type { Bar } from '@/lib/patrick/layout';
 import { AgentToday, LiveBoard, Dot, type OwnerQuestion, type TileKey, type Today as TodayCounts } from '@/components/patrick/Board';
@@ -352,6 +352,7 @@ export default function PatrickPage() {
           <>
             <h1 className="mb-1 text-[28px] font-bold">{t('flowTitle')}</h1>
             <p className="mb-4 text-[15px] leading-snug" style={muted}>{t('flowSub')}</p>
+            <RunningNow team={team} next={q.next?.[0] ?? null} clock={clock} onAgent={setAgentOpen} />
             <TeamFlow team={team} onAgent={setAgentOpen} />
           </>
         )}
@@ -373,7 +374,7 @@ export default function PatrickPage() {
 
       {tab === 'chat' && (
         <form onSubmit={(e) => { e.preventDefault(); send(); }}
-          className="relative flex shrink-0 items-end gap-2 border-t px-3 py-2" onBlur={() => window.scrollTo(0, 0)}
+          className="relative flex shrink-0 items-end gap-2 border-t px-3 py-2" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) window.scrollTo(0, 0); }}
           style={{ background: 'var(--p-bg)', borderColor: 'var(--p-border)' }}>
           {sendErr ? <div role="alert" className="absolute -top-6 start-4 text-[13px]" style={{ color: 'var(--p-red)' }}>{t('sendFailed')}</div> : null}
           <textarea value={text} onChange={(e) => setText(e.target.value)} rows={1} maxLength={4000} placeholder={t('placeholder')}

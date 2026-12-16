@@ -2,7 +2,8 @@
 
 import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
-import { FLOW_MATCH, floorOf, type BoardAgent, type Floor } from '@/lib/patrick/board';
+import { FLOW_MATCH, ago, floorOf, type BoardAgent, type Floor } from '@/lib/patrick/board';
+import { Dot } from '@/components/patrick/Board';
 
 // The brain and team: how Patrick works, as one vertical flow — where tasks come from (sources),
 // who leads (Patrick), who works on them (the agents, tagged by the computer they run on),
@@ -182,6 +183,7 @@ export function TeamFlow({ team, onAgent }: { team: BoardAgent[]; onAgent: (a: B
           <span className="text-[10px] leading-none" style={{ color: x.f === 'live' ? 'var(--p-green)' : x.f === 'problem' ? 'var(--p-red)' : 'var(--p-muted)' }}>
             {t(`flowMachine_${x.s.machine}`)}{x.f === 'live' || x.f === 'problem' ? ` · ${t(`flowState_${x.f}`)}` : ''}
           </span>
+          {x.f === 'live' && x.a?.item?.id ? <span className="font-mono text-[10px] leading-none" style={{ color: 'var(--p-green)' }}>{x.a.item.id}</span> : null}
         </Tile>
       ))}
       <div className="absolute inset-x-0 flex justify-center" style={{ top: `${((AGENT_BOX.y + AGENT_BOX.h - 9) / H) * 100}%` }}>
@@ -206,5 +208,51 @@ export function TeamFlow({ team, onAgent }: { team: BoardAgent[]; onAgent: (a: B
         </Tile>
       ))}
     </div>
+  );
+}
+
+/** The computer a team row runs on: the station it matches, else the row's own role. */
+function machineOf(a: BoardAgent): 'mac' | 'mc2' | null {
+  const st = AGENT_KEYS.find((k) => k.match?.test(a.agent));
+  if (st?.machine) return st.machine;
+  return FLOW_MATCH.coder.test(a.agent) || /second computer|mc2/i.test(a.role ?? '') ? 'mc2' : null;
+}
+
+/** "רץ עכשיו": one row per team row that is live this minute (the worker's snapshot of
+ *  sessions, scheduled tasks and the mc2 heartbeat, with item/since from reports.jsonl). */
+export function RunningNow({ team, next, clock, onAgent }: { team: BoardAgent[]; next?: { id: string; title?: string | null } | null; clock: number; onAgent: (a: BoardAgent) => void }) {
+  const t = useTranslations('patrick');
+  const rows = team.filter((a) => floorOf(a) === 'live');
+  return (
+    <section aria-labelledby="running-now" className="mb-4 rounded-3xl border p-4" style={{ background: 'var(--p-surface)', borderColor: 'var(--p-border)' }}>
+      <h2 id="running-now" className="mb-1 flex items-center gap-2 text-[17px] font-semibold">
+        <Dot color={rows.length ? 'var(--p-green)' : 'var(--p-muted)'} pulse={rows.length > 0} />{t('runningNow')}
+      </h2>
+      {rows.length ? rows.map((a, k) => {
+        const m = machineOf(a);
+        const since = ago(a.since ?? a.ts, clock);
+        const stage = a.item?.stage;
+        return (
+          <button key={`${a.agent}-${k}`} type="button" onClick={() => onAgent(a)}
+            className="flex min-h-11 w-full items-start gap-3 border-t py-2.5 text-start first-of-type:border-t-0 active:opacity-60" style={{ borderColor: 'var(--p-border)' }}>
+            <span className="mt-1.5"><Dot color="var(--p-green)" pulse /></span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[15px] font-semibold">{a.agent}{m && !a.agent.includes(t(`flowMachine_${m}`)) ? <span className="font-normal" style={muted}> · {t(`flowMachine_${m}`)}</span> : null}</span>
+              <span dir="auto" className="block text-right text-[14px] leading-snug">
+                {a.item?.id ? <><span className="font-mono text-[12px]" style={muted}>{a.item.id} </span>{a.item.title ?? ''}</> : (a.what || a.last || t('runningNoItem'))}
+              </span>
+              <span className="mt-0.5 block text-[12px]" style={muted}>
+                {stage ? `${t.has(`stage_${stage}`) ? t(`stage_${stage}`) : stage} · ` : ''}{since ? t(`ago_${since.unit}`, { n: since.n }) : ''}
+              </span>
+            </span>
+            <span aria-hidden className="mt-0.5 shrink-0 text-[18px] leading-none" style={muted}>‹</span>
+          </button>
+        );
+      }) : (
+        <p className="text-[14px] leading-snug" style={muted}>
+          {t('runningNone')}{next ? ` · ${t('runningNext', { id: next.id, title: String(next.title ?? '').slice(0, 60) })}` : ''}
+        </p>
+      )}
+    </section>
   );
 }
