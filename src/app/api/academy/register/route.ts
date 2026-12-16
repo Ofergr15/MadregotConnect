@@ -16,6 +16,7 @@ import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { isImportedIntake, mergeIntake } from '@/lib/academy/sheet-import';
 import { acceptImported } from '@/lib/academy/sheet-import-server';
 import { importProfileColumns } from '@/lib/academy/import-form';
+import { applyQuestionnaireTrack } from '@/lib/academy/online-server';
 
 export const dynamic = 'force-dynamic';
 
@@ -245,6 +246,8 @@ export async function POST(request: Request) {
       if (imported) Object.assign(details, importProfileColumns(intakeObj));
       const { error: detailsError } = await supabase.from('athletes').update(details).eq('id', existing.id);
       if (detailsError) console.error('Academy register: details refresh failed:', detailsError.message);
+      // Item 14 (flag academy_online_track): the form's `focus` answer sets the track unless staff chose one.
+      else await applyQuestionnaireTrack(supabase, existing.id, intakeObj);
       return NextResponse.json({ success: true, ...(imported ? { letIn } : {}) });
     }
 
@@ -287,6 +290,7 @@ export async function POST(request: Request) {
       if (error) throw error;
     }
 
+    await applyQuestionnaireTrack(supabase, athleteId, intakeObj);
     await afterSave(athleteId, false, await likelyClubMember(supabase as unknown as SupabaseClient, { name: fullName, email: normEmail, phone: phoneValue, athleteId }));
 
     return NextResponse.json({ success: true, ...(imported ? { letIn } : {}), ...(alreadyIn ? { alreadyIn } : {}) });

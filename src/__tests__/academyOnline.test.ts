@@ -74,7 +74,8 @@ vi.mock('@/lib/auth/self-or-staff', () => ({
 let db: ReturnType<typeof createMemoryDb>;
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
 const flagOn = { current: true };
-vi.mock('@/lib/features/server', () => ({ isFeatureEnabled: async () => flagOn.current }));
+// academy_online_track (item 14) stays off here: this file pins the 411 behaviour; academyOnlineTrack.test.ts has the layer.
+vi.mock('@/lib/features/server', () => ({ isFeatureEnabled: async (key: string) => (key === 'academy_online_track' ? false : flagOn.current) }));
 vi.mock('@/lib/utils', async (orig) => ({ ...(await orig<typeof import('@/lib/utils')>()), israelToday: () => '2026-12-13' }));
 
 const { GET: ME } = await import('@/app/api/academy/online/me/route');

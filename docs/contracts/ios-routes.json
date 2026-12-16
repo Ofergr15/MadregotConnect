@@ -6982,7 +6982,7 @@
     "academy-online.me": {
       "method": "GET",
       "path": "/api/academy/online/me",
-      "note": "13.12 r-academy-online (AcademyOnlineModel.swift AOParse.home). The caller's own online academy: track online|frontal (null column = frontal), the first academy coach, the season's one Zoom link (app_settings academy_online_season; zoomNextDate every zoomEveryDays from zoomFirstDate), academy+club content_items (content newest first; event/zoom from today, soonest first), own goals oldest first. 404 while native_academy_online is off; 403 not_academy outside the academy. docs/native-contracts/academy-online.md.",
+      "note": "13.12 r-academy-online (AcademyOnlineModel.swift AOParse.home). The caller's own online academy: track online|frontal (null column = frontal), the first academy coach, the season's one Zoom link (app_settings academy_online_season; zoomNextDate every zoomEveryDays from zoomFirstDate), academy+club content_items (content newest first; event/zoom from today, soonest first), own goals oldest first. 404 while native_academy_online is off; 403 not_academy outside the academy. docs/native-contracts/academy-online.md. With academy_online_track on (item 14, migration 420): + trackSource and zoom {source cohort|season, cohort, zoomLink, time, everyDays, timezone Asia/Jerusalem, meetings[{date,time,startsAt}]} for an online-track trainee; a frontal trainee gets zoom null and season.zoomLink null. docs/native-contracts/academy-online-track.md.",
       "response": {
         "type": "object",
         "required": [
@@ -7143,6 +7143,102 @@
             "type": "array",
             "items": {
               "$ref": "#/$defs/AcademyOnlineGoal"
+            }
+          },
+          "trackSource": {
+            "type": "string",
+            "enum": [
+              "questionnaire",
+              "staff",
+              "default"
+            ]
+          },
+          "zoom": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "source",
+              "cohort",
+              "zoomLink",
+              "time",
+              "everyDays",
+              "timezone",
+              "meetings"
+            ],
+            "properties": {
+              "source": {
+                "type": "string",
+                "enum": [
+                  "cohort",
+                  "season"
+                ]
+              },
+              "cohort": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "required": [
+                  "id",
+                  "name"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                }
+              },
+              "zoomLink": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "time": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "everyDays": {
+                "type": "number"
+              },
+              "timezone": {
+                "type": "string"
+              },
+              "meetings": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "date",
+                    "time",
+                    "startsAt"
+                  ],
+                  "properties": {
+                    "date": {
+                      "type": "string"
+                    },
+                    "time": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "startsAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                }
+              }
             }
           }
         }
