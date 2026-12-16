@@ -7998,7 +7998,7 @@
     "tile_tasks": "Tasks today",
     "tileHint_tasks": "In work, in check and shipped",
     "tile_done": "Done today",
-    "tileHint_done": "Shipped, with evidence",
+    "tileHint_done": "closed items + merged PRs",
     "tile_bugs": "Bugs found",
     "tileHint_bugs": "Today, from the queue and agents",
     "tile_prs": "Open PRs",
