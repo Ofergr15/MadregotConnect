@@ -7706,6 +7706,7 @@
     "agentState_failed": "Failed",
     "agentState_ok": "OK",
     "lastDid": "Last did",
-    "lastUnknown": "No report yet"
+    "lastUnknown": "No report yet",
+    "readAll": "Read in full"
   }
 }

@@ -7706,6 +7706,7 @@
     "agentState_failed": "נכשל",
     "agentState_ok": "תקין",
     "lastDid": "מה עשה לאחרונה",
-    "lastUnknown": "אין עדיין דיווח"
+    "lastUnknown": "אין עדיין דיווח",
+    "readAll": "לקריאה המלאה"
   }
 }

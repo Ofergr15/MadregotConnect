@@ -62,7 +62,10 @@ function queue() {
   const runs = evidence();
   const ev = (id) => runs.filter((r) => r.id === id).sort((a, b) => b.file.localeCompare(a.file))[0] || null;
   // Only ids, titles and delivery fields — no member data leaves the Mac.
-  const slim = (i) => ({ id: i.id, title: String(i.title || '').slice(0, 200), priority: i.priority, stage: i.stage, needs_owner: i.needs_owner, note: String(i.note || '').slice(0, 600), lane: i.lane || null, eta: i.eta || null, created: i.created || null, link: i.link || i.pr || null, evidence: ev(i.id) && { green: ev(i.id).green } });
+  const cfg0 = layoutConfig();
+  const ms0 = [...cfg0.milestones].sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  const msKey = (i) => ((i.milestone && ms0.find((m) => m.key === i.milestone)) || (i.eta && ms0.find((m) => dayOf(i.eta) <= m.date)) || null)?.key || null;
+  const slim = (i) => ({ milestone: msKey(i), done: i.stage === 'done', id: i.id, title: String(i.title || '').slice(0, 200), priority: i.priority, stage: i.stage, needs_owner: i.needs_owner, note: String(i.note || '').slice(0, 600), lane: i.lane || null, eta: i.eta || null, created: i.created || null, link: i.link || i.pr || null, evidence: ev(i.id) && { green: ev(i.id).green } });
   const today = ilDay();
   const cfg = layoutConfig();
   const now = sorted.filter((i) => IN_PROGRESS.has(i.stage)).map(slim);
@@ -79,7 +82,7 @@ function queue() {
     now,
     next: sorted.filter((i) => i.stage === 'ready').slice(0, 10).map(slim),
     waiting,
-    all: sorted.slice(0, 300).map(slim),
+    all: sorted.slice(0, 400).map(slim),
   };
 }
 
