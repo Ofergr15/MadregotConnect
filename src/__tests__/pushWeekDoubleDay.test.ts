@@ -105,6 +105,25 @@ describe('a day with two workouts', () => {
       expect(readFileSync(f, 'utf8')).toMatch(/cleanDayOnce: true,/);
     }
   });
+
+  // The academy senders and the plan builder were left on the owner-only switch, so a
+  // trainee's two-a-day sent by any other coach still lost its morning run.
+  it('is on for the academy senders and the plan builder too', async () => {
+    const { readFileSync } = await import('fs');
+    const senders = [
+      'src/app/api/academy/day-plan/route.ts',
+      'src/app/api/academy/pace-update/route.ts',
+      'src/app/api/academy/copy-week/route.ts',
+      'src/app/api/academy/dispatch/resend/route.ts',
+      'src/app/api/academy/missed-week/route.ts',
+      'src/lib/plan-builder/server.ts',
+    ];
+    for (const f of senders) {
+      const src = readFileSync(f, 'utf8');
+      expect(src, f).toMatch(/cleanDayOnce: true/);
+      expect(src, f).not.toMatch(/cleanDayOnce: caller\.isSuperUser/);
+    }
+  });
 });
 
 // A custom week moves a session after the club week already went out: the club week

@@ -89,7 +89,7 @@ export async function POST(request: Request) {
       weekStartDate: weekStart,
       planId: plan.id,
       paceTarget,
-      cleanDayOnce: caller.isSuperUser,
+      cleanDayOnce: true,
     });
 
     if (result.status === 'failed') {

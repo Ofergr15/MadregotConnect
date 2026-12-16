@@ -93,7 +93,7 @@ export async function POST(request: Request) {
     if (!stored) return notStored(action);
 
     const resolved = await reresolveFuturePlans(supabase, {
-      athleteId, fromWeek, thresholdSec: basis.thresholdSec, target, today, cleanDayOnce: caller.isSuperUser,
+      athleteId, fromWeek, thresholdSec: basis.thresholdSec, target, today, cleanDayOnce: true,
     });
     // The trainee hears about it (launch BL8), not just a `plan_pushed` for the weeks re-sent.
     await notifyPaceUpdate({ athleteId, actorId: caller.athleteId, faster: lead ? lead.direction === 'faster' : null });
