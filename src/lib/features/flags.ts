@@ -71,6 +71,9 @@ export const FEATURES = {
   academy_register: { label: 'הרשמה לאקדמיה מהאפליקציה', defaultEnabled: false },
   /** U21 personal coach: the entry on the registration screen + POST /api/u21/register (club scope, signed-out readable). */
   u21_entry: { label: 'הרשמה ל-U21 (מאמן אישי)', defaultEnabled: false },
+  /** S5 14.12: a U21 youth's run start point is never sent to Open-Meteo (GET /api/activities/analysis: no conditions card
+   *  for a youth's run). Club scope; a failed flag read counts as on (lib/youth/flag-guard.ts). */
+  youth_no_weather_point: { label: 'נוער: בלי שליחת נקודת ההתחלה לשירות מזג האוויר', defaultEnabled: false },
   /** 13.12 (native C11, r-u21-app): a caller whose role is `u21` gets the youth shell (Features/Youth) instead of the
    *  member shell. Server reader (C10): the youth ↔ staff thread, GET/POST /api/youth/messages
    *  (docs/native-contracts/youth-messages.md), club scope, fails closed; off → 404 `feature_off`. The youth closed
@@ -218,6 +221,10 @@ export const FEATURES = {
   native_mgmt_pack_stories: { label: 'סטוריז דבוקה (אפליקציה)', defaultEnabled: false },
   /** b24 U21A: native הרשמות U21 (read-only GET /api/u21/registrations, super user or admin). Held: off until enabled. */
   native_mgmt_u21_admin: { label: 'הרשמות U21 (אפליקציה)', defaultEnabled: false },
+  /** S5 14.12: the Strava / Garmin / Apple syncs store no GPS for a U21 youth's run (start/end point, place, trace,
+   *  polyline flag, GPX file) — left out of the write, nothing already stored is deleted (lib/youth/no-gps-store.ts).
+   *  Club scope; a failed flag read counts as on. */
+  youth_no_gps_store: { label: 'נוער: הסנכרון לא שומר מיקום ומסלול', defaultEnabled: false },
   /** b24 REH: native חזרה לפני שחרור (super user only; reads GET /api/whats-new, writes nothing). */
   native_mgmt_release_rehearsal: { label: 'חזרה לפני שחרור (אפליקציה)', defaultEnabled: false },
   native_review: { label: 'סקירה (אפליקציה, מתאמן)', defaultEnabled: false },
@@ -746,6 +753,14 @@ export const FEATURES = {
    *  day). Approvers / super user only; per caller; off = 404 on both, and /dashboard/onboarding-funnel as before.
    *  lib/onboarding/in-progress.ts, docs/native-contracts/joiners-in-progress.md. */
   joiners_in_progress: { label: 'מצטרפים: רשימת "בדרך" ותזכורת לכל מי שנספר למעלה', defaultEnabled: false },
+  /** SC-3 (15.12 gaps): a club / group / academy broadcast through lib/notifications/send.ts (cheer, club story, perk,
+   *  photos import) also writes one inbox row per member its push was addressed to, same kind (so the same category)
+   *  as the push. Who receives it does not change. Club scope; off = push-only, as before. */
+  notif_broadcast_inbox: { label: 'התראות: הודעות מועדון נשמרות גם בתיבת ההתראות', defaultEnabled: false },
+  /** SC-2 (15.12 gaps): quiet hours HOLD a member's own plan_ready and training_before pushes until their window ends
+   *  (the pain-report mechanism: a `quiet_deferred` row, re-sent by cron/notifications under the push's own category)
+   *  instead of dropping them. The inbox row is written at send time as before. Club scope; off = dropped, as before. */
+  notif_quiet_hold: { label: 'שעות שקט: תוכנית ותזכורת אימון נשלחות בסוף החלון במקום להיעלם', defaultEnabled: false },
   /** SC-1 (15.12 gaps): a new comment also notifies everyone who commented on that post before (not only its author) —
    *  once each, never the commenter, not someone this comment tags (they get the mention), not someone who blocked the
    *  commenter, not someone who can no longer see a pack post. Kind `comment`, category `teammates` (mute + quiet

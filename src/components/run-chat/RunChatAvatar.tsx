@@ -5,6 +5,7 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { cn } from '@/lib/utils';
 import { AI_USER_ID } from '@/lib/stream/constants';
 import { usableAvatarUrl } from '@/lib/avatar-url';
+import { sizedImageUrl } from '@/lib/images/variants';
 
 function initialsOf(name: string): string {
   const words = (name || '').trim().split(/\s+/).filter(Boolean);
@@ -60,7 +61,7 @@ export function RunChatAvatar({
       <Avatar className="run-chat-avatar__face">
         {usableAvatarUrl(imageUrl) && (
           <AvatarImage
-            src={usableAvatarUrl(imageUrl) ?? undefined}
+            src={sizedImageUrl(usableAvatarUrl(imageUrl), 48) ?? undefined}
             alt=""
             referrerPolicy="no-referrer"
             className="run-chat-avatar__img str-chat__avatar-image"

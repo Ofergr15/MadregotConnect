@@ -14,6 +14,7 @@ import { withServerTiming } from '@/lib/perf/server-timing';
  */
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
+import { youthWeatherPointWithheld } from '@/lib/youth/no-weather-point';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { hiddenFromCaller } from '@/lib/athletes/test-accounts';
 import { readHiddenStats, type MaskedStat } from '@/lib/activities/hidden-stats';
@@ -123,7 +124,10 @@ async function handleGET(request: Request) {
     }
     // Only after the visibility checks: it sends the run's start point to a third party,
     // which a run hidden from this caller must not cause. Overlaps everything below.
-    const condRead = row.start_lat && row.start_lng ? weather(row.start_lat, row.start_lng, String(row.start_time)) : Promise.resolve(null);
+    // S5 (flag `youth_no_weather_point`, club scope, default off): a U21 youth's start point is never sent to
+    // Open-Meteo — no conditions card for a youth's run, for anyone. Fails closed on a failed youth / flag read.
+    const noWeatherPoint = await youthWeatherPointWithheld(supabase, row.athlete_id);
+    const condRead = !noWeatherPoint && row.start_lat && row.start_lng ? weather(row.start_lat, row.start_lng, String(row.start_time)) : Promise.resolve(null);
     const hidePace = hidden.has('pace');
     const hrOk = selfOrStaff || mayViewHrTrace({ isSelfOrStaff: false, runnerAllows: runnerAllows === true, hiddenOnThisRun: hidden.has('heart_rate') });
     const key = paceGroupKeyFor(((groups.data || []) as Array<{ id: string; pace_profile: { marathonGoal?: number | null } | null }>)

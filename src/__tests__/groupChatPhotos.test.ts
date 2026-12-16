@@ -9,6 +9,9 @@ import {
 import { renderChatPhoto } from '@/lib/group-chat/photos-server';
 
 const resolveVerifiedCaller = vi.fn();
+// These stub dbs have no group_chat_mutes; answer the settings read as a clean "nobody left"
+// (a FAILED read now denies — Q-097 fail closed — which groupChatAccessFailClosed.test.ts covers).
+vi.mock('@/lib/group-chat/mutes', async (o) => ({ ...(await o<object>()), chatExclusions: async () => ({ muted: new Set(), left: new Set(), readFailed: false }) }));
 vi.mock('@/lib/auth/self-or-staff', async (o) => ({ ...(await o<object>()), resolveVerifiedCaller: (r: Request) => resolveVerifiedCaller(r) }));
 
 const sendMessage = vi.fn();

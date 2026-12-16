@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireCallerForAthlete } from '@/lib/auth/self-or-staff';
-import { AVATAR_VARIANT_SIZES, withVariantMarker } from '@/lib/images/variants';
+import { AVATAR_VARIANT_SIZES, IMMUTABLE_CACHE_SECONDS, withVariantMarker } from '@/lib/images/variants';
 import { storeVariants } from '@/lib/images/variants-server';
 
 export const dynamic = 'force-dynamic';
@@ -35,12 +35,13 @@ export async function POST(request: Request) {
     const supabase = createServerClient();
     const ext = (file.name.split('.').pop() || 'jpg').toLowerCase();
     const buffer = Buffer.from(await file.arrayBuffer());
-    // Stable path per athlete (upsert) so re-uploads overwrite; cache-bust via ?v=.
+    // Stable path per athlete (upsert) so re-uploads overwrite; cache-bust via ?v=,
+    // which is also what makes the year-long cache safe: a new photo is a new URL.
     const path = `${athleteId}.${ext}`;
 
     const { error: uploadError } = await supabase.storage
       .from('avatars')
-      .upload(path, buffer, { contentType: file.type, upsert: true });
+      .upload(path, buffer, { contentType: file.type, upsert: true, cacheControl: IMMUTABLE_CACHE_SECONDS });
     if (uploadError) {
       // The storage error names buckets, policies and paths: logged here, never sent.
       console.error('Avatar upload: storage rejected the upload:', uploadError.message);

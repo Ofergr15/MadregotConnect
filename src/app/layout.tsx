@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import { preload } from 'react-dom';
 import { Inter, Heebo } from 'next/font/google';
 import { SerwistProvider } from '@serwist/turbopack/react';
+import ServiceWorkerRegister from '@/components/ServiceWorkerRegister';
 import { NextIntlClientProvider } from 'next-intl';
 import { getLocale, getMessages } from 'next-intl/server';
 import { Providers } from './providers';
@@ -114,7 +115,10 @@ export default async function RootLayout({
         <SerwistProvider
           swUrl="/serwist/sw.js"
           disable={process.env.NODE_ENV === 'development'}
+          // Registered by <ServiceWorkerRegister /> with the rejection caught (Sentry MADREGOT-WEB-9).
+          register={false}
         >
+          {process.env.NODE_ENV !== 'development' && <ServiceWorkerRegister />}
           <NextIntlClientProvider locale={locale} messages={messages} key={locale}>
             <Providers>{children}</Providers>
             {/* Inside the intl provider: the mandatory update sheet and its splash
@@ -123,13 +127,14 @@ export default async function RootLayout({
             {/* So does the view-as chooser's person tab. Fixed-position, so being
                 inside the provider changes nothing about how it overlays the gate. */}
             <ImpersonationBar />
+            {/* Inside the provider too: its slow-load notice has words. */}
+            <ClientEventReporter />
           </NextIntlClientProvider>
         </SerwistProvider>
         {process.env.NODE_ENV === 'development' && <DevServiceWorkerCleanup />}
         <AppSplash />
         <MaintenanceGate />
         <DevIdentitySwitcher />
-        <ClientEventReporter />
         <SpeedInsights />
       </body>
     </html>

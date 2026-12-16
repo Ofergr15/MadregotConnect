@@ -263,7 +263,7 @@ export function PersonalInfo({ athleteId, focusField }: { athleteId: string; foc
         />
         <InsetRow
           label={t('height')}
-          value={height ? `${height} ס״מ` : notSet}
+          value={height ? `${height} ${t('unitCm')}` : notSet}
           valueMuted={!height}
           valueSuccess={!!height}
           onClick={() => setEditField('height')}
@@ -271,7 +271,7 @@ export function PersonalInfo({ athleteId, focusField }: { athleteId: string; foc
         />
         <InsetRow
           label={t('weight')}
-          value={weight ? `${weight} ק״ג` : notSet}
+          value={weight ? `${weight} ${t('unitKg')}` : notSet}
           valueMuted={!weight}
           valueSuccess={!!weight}
           onClick={() => setEditField('weight')}
@@ -411,7 +411,7 @@ export function PersonalInfo({ athleteId, focusField }: { athleteId: string; foc
               dir="ltr"
               className="w-full px-3 py-2.5 rounded-xl bg-page/50 border border-page/50 text-[16px] text-ink-700 placeholder-ink-400 text-end focus:outline-none focus:border-brand-600/50"
             />
-            <span className="shrink-0 text-sm font-bold text-ink-400">{field === 'height' ? 'ס״מ' : 'ק״ג'}</span>
+            <span className="shrink-0 text-sm font-bold text-ink-400">{field === 'height' ? t('unitCm') : t('unitKg')}</span>
           </div>
           <Button className="w-full" disabled={saving} onClick={() => { persist(snapshot({})); setEditField(null); }}>
             {t('saveChanges')}

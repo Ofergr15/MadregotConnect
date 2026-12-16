@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { Check } from 'lucide-react';
 import { useApi, apiHeaders } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { SizedImg } from '@/components/SizedImg';
 import type { DispatchReport } from '@/lib/academy/dispatch';
 import {
   buildPlanWeekStatus,
@@ -188,8 +189,7 @@ function NeedRow({
     <div className="flex min-h-[56px] items-center gap-2.5 px-3 py-1.5">
       <span className="relative shrink-0">
         {member?.avatarUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={member.avatarUrl} alt="" className="h-9 w-9 rounded-full object-cover" />
+          <SizedImg src={member.avatarUrl} px={36} alt="" className="h-9 w-9 rounded-full object-cover" />
         ) : (
           <span className="grid h-9 w-9 place-items-center rounded-full bg-brand-600/15 text-xs font-extrabold text-brand-600">
             {initialsOf(row.name)}

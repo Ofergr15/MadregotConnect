@@ -21,5 +21,5 @@ describe('a11y: RTL uses logical alignment, not physical', () => {
 });
 
 describe('a11y: decorative map avatar is hidden from screen readers', () => {
-  it('MeetupsMap host image has alt=""', () => expect(read('run-together/MeetupsMap.tsx')).toContain('<img src="${esc(m.host.avatarUrl)}" alt=""'));
+  it('MeetupsMap host image has alt=""', () => expect(read('run-together/MeetupsMap.tsx')).toMatch(/<img src="\$\{esc\([^"]*m\.host\.avatarUrl\)\}" alt=""/));
 });

@@ -14,6 +14,7 @@ import { PhotoLightbox } from '@/components/PhotoLightbox';
 import { HeroChip, ProfileHero } from '@/components/profile/ProfileHero';
 import { MyWeekCard } from '@/components/profile/MyWeekCard';
 import { profilePackChip } from '@/lib/utils';
+import { SizedImg } from '@/components/SizedImg';
 import { announceReadOnly, useViewAsReadOnly } from '@/lib/view-as-person';
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -110,8 +111,7 @@ export function ProfileOverview({
                         aria-label={avatarUrl ? t('viewPhoto') : t('changePhoto')}
                       >
                         {avatarUrl ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img src={avatarUrl} alt={athleteName} className="h-full w-full object-cover" referrerPolicy="no-referrer" />
+                          <SizedImg src={avatarUrl} px={120} alt={athleteName} className="h-full w-full object-cover" referrerPolicy="no-referrer" />
                         ) : (
                           <span className="flex h-full w-full items-center justify-center bg-gradient-to-br from-brand-600 to-primary-500 text-2xl font-extrabold text-white">{initials}</span>
                         )}
