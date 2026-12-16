@@ -493,7 +493,7 @@ Who may call each route, and why the public ones are safe, is in `docs/route-aut
 | `/api/feed/items/[id]` | GET,PATCH |  | dyn | GET /api/feed/items/[id]?by=activity Fetch a single feed item. |
 | `/api/feed/like` | POST |  | dyn | POST /api/feed/like { itemId, liked?: boolean } |
 | `/api/feed/likes` | GET |  | dyn | GET /api/feed/likes?itemId=… — everyone who liked an item, newest first. |
-| `/api/feed/media` | POST |  | dyn | What the client is told when the upload fails; the cause stays in the server log. |
+| `/api/feed/media` | POST |  | dyn | Flag youth_photos (club scope, default off). |
 | `/api/feed/my-week` | GET | resolveVerifiedCaller | dyn | GET /api/feed/my-week — T124 (Roi 12.12 item 5), "השבוע שלי" at the top of the feed. |
 | `/api/feed/pinned` | GET |  | dyn | GET /api/feed/pinned -> { items: Array<FeedItem & { pinnedUntil }> } The club's posts pinned to the top ("נעוץ בראש הפיד", mockup publish… |
 | `/api/feed/posts` | DELETE,POST |  | dyn | POST /api/feed/posts { body?, media?: [{ path, url, w, h }] } |

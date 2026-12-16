@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server';
 import sharp from 'sharp';
 import { createServerClient } from '@/lib/supabase/server';
-import { isYouthCaller } from '@/lib/youth/world';
+import { isYouthCaller, youthAthleteIds } from '@/lib/youth/world';
+import { enablementRows } from '@/lib/features/server';
+import { resolveClubScope } from '@/lib/features/flags';
 import { requireAthlete, authError } from '@/lib/auth-session';
 import { MAX_MEDIA_BYTES, isAllowedMediaType, extensionForMimeType } from '@/lib/feed/media';
 import { internalErrorBody } from '@/lib/api-error';
@@ -9,6 +11,16 @@ import { PHOTO_VARIANT_SIZES, withVariantMarker } from '@/lib/images/variants';
 import { storeVariants } from '@/lib/images/variants-server';
 
 export const dynamic = 'force-dynamic';
+
+/** Flag `youth_photos` (club scope, default off). A read that cannot answer counts as off (no youth photo). */
+async function youthPhotosOn(db: ReturnType<typeof createServerClient>): Promise<boolean> {
+  try {
+    const rows = await enablementRows('youth_photos', db as never);
+    return rows ? resolveClubScope('youth_photos', rows) : false;
+  } catch {
+    return false;
+  }
+}
 
 /** What the client is told when the upload fails; the cause stays in the server log. */
 const UPLOAD_FAILED = 'Upload failed, please try again';
@@ -50,7 +62,14 @@ export async function POST(request: Request) {
     // EXIF/XMP, GPS included; `rotate()` bakes the orientation in first) — the client's resize is not
     // trusted for a minor. A file sharp cannot read (e.g. HEIC) is refused rather than stored with its
     // metadata. Fails closed: a failed youth read strips too.
-    if (await isYouthCaller(supabase, auth.user)) {
+    const youth = await youthAthleteIds(supabase);
+    // S5 (flag `youth_photos`, club scope, default OFF): photos in the youth world are a switch of their own. Off → a
+    // known youth's upload is refused before anything is stored. A failed youth read does not refuse (adults keep
+    // uploading); it still strips below, as Y3.
+    if (!auth.user.isStaff && auth.user.athleteId && youth.ids.has(auth.user.athleteId) && !(await youthPhotosOn(supabase))) {
+      return NextResponse.json({ error: 'Photos are not available yet', code: 'youth_photos_off' }, { status: 403 });
+    }
+    if (await isYouthCaller(supabase, auth.user, youth)) {
       try {
         buffer = await sharp(buffer).rotate().jpeg({ quality: 85 }).toBuffer();
         ext = 'jpg';

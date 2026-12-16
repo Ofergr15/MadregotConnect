@@ -859,6 +859,11 @@ Pinned by `src/__tests__/youthOwnWeekY2.test.ts`.
 `youth_no_ai`) when the chat's runner is a youth or the caller is a youth — staff included — before the turn is
 claimed, Stream is read or the model is called; a failed youth read refuses too (`aiWithheld`, `lib/youth/no-ai.ts`; switch `youthGuardOn`, `lib/youth/flag-guard.ts`).
 Pinned by `src/__tests__/youthNoAiRunChat.test.ts`.
+**Youth photos are a switch** (S5 14.12, a narrowing; flag `youth_photos`, club scope, **default off**): off → a known youth's
+`POST /api/feed/media` is 403 `youth_photos_off` and nothing is stored (a failed youth read does not refuse; it strips, as Y3);
+on → Y3. `native_mgmt_youth_queue` (default off) is the app's entry key for the youth queue; the queue routes still ride
+`youth_u21`. Pinned by `src/__tests__/youthMediaY3.test.ts`.
+
 **No youth start point to a third party** (S5 14.12, a narrowing; flag `youth_no_weather_point`, club scope, **default off**):
 with it on, `GET /api/activities/analysis` sends no Open-Meteo request for a youth's run (no conditions card, for anyone);
 a failed youth or flag read withholds (`lib/youth/no-weather-point.ts`). Pinned by `src/__tests__/youthNoWeatherPoint.test.ts`.
