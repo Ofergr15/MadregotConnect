@@ -20,7 +20,6 @@
   "app/(app)/dashboard/day-session/page.tsx",
   "app/(app)/dashboard/entry-queue/page.tsx",
   "app/(app)/dashboard/manage/[group]/page.tsx",
-  "app/(app)/dashboard/manage/store/page.tsx",
   "app/(app)/dashboard/notifications/approve/page.tsx",
   "app/(app)/dashboard/pack-stories/page.tsx",
   "app/(app)/dashboard/people/page.tsx",
