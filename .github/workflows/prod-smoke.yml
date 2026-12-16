@@ -7,9 +7,17 @@
 # Without the account secrets only the anonymous checks run.
 name: Prod smoke
 
+#
+# Hourly prod synthetic (qa-gate §6.1.6 / Q-006, agents-find-bugs-first): the same checks on a
+# schedule, against whatever is live. On the schedule a missing smoke account FAILS the run
+# (SMOKE_REQUIRE_ACCOUNT=1), and every run uploads prod-synthetic.json (check names + verdicts,
+# no values) — the qa-gate reads the latest scheduled run with
+#   gh run list -R Ofergr15/MadregotConnect --workflow prod-smoke.yml --event schedule
 on:
   workflow_call:      # from daily-release.yml, only after it moved production
   workflow_dispatch:
+  schedule:
+    - cron: '17 * * * *'   # hourly, off the top of the hour
 
 permissions:
   contents: read
@@ -26,6 +34,9 @@ jobs:
         with:
           node-version: 22
       - name: Wait for the production deploy of the released commit
+        # Not on the hourly run: it checks what is live, and prod is not always deployed
+        # from the `production` branch (CLI deploys on the owner's go).
+        if: ${{ github.event_name != 'schedule' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -42,6 +53,7 @@ jobs:
           done
           echo "No finished production deploy after 10 min — smoke runs against whatever is live."
       - name: Native routes exist in prod + shipped version is live
+        if: ${{ github.event_name != 'schedule' }}
         # Unauthenticated, read-only: GET / empty-body POST / OPTIONS (scripts/smoke-prod-routes.mjs).
         # A 404 or 405 on any route the native app calls fails the release (QA 2026-11-28, Q28-1).
         run: |
@@ -57,7 +69,17 @@ jobs:
           SMOKE_EMAIL: ${{ secrets.SMOKE_EMAIL }}
           SMOKE_PASSWORD: ${{ secrets.SMOKE_PASSWORD }}
           SMOKE_TRAINEE_ID: ${{ secrets.SMOKE_TRAINEE_ID }}
+          SMOKE_REQUIRE_ACCOUNT: ${{ github.event_name == 'schedule' && '1' || '' }}
+          SMOKE_RESULT_PATH: ${{ runner.temp }}/prod-synthetic.json
         run: |
           # Public logs: never echo the trainee id, even by accident.
           [ -n "$SMOKE_TRAINEE_ID" ] && echo "::add-mask::$SMOKE_TRAINEE_ID"
           node scripts/smoke-prod.mjs
+      - name: Record the result for the qa-gate
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: prod-synthetic
+          path: ${{ runner.temp }}/prod-synthetic.json
+          if-no-files-found: warn
+          retention-days: 14
