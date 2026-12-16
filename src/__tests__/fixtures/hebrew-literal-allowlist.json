@@ -107,7 +107,6 @@
   "components/AcademyPlanComposer.tsx",
   "components/AcademyRegistrations.tsx",
   "components/AcademyResults.tsx",
-  "components/AcademySettings.tsx",
   "components/ActivityFeed.tsx",
   "components/AttendanceRSVP.tsx",
   "components/BottomTabBar.tsx",
