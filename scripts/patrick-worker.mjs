@@ -21,6 +21,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
+import * as bus from './patrick-bus.mjs';
 const ilDay = (ms = Date.now()) => new Date(ms).toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' });
 const dayOf = (v) => (v ? ilDay(Date.parse(v)) : '');
 
@@ -295,6 +296,7 @@ function team() {
   const lock = spawnSync('bash', [path.join(ROOT, 'qa-gate/buildlock.sh'), 'status'], { encoding: 'utf8', timeout: 20e3 });
   const ls = (lock.stdout || '').trim();
   roster.push({ agent: 'משבצת Xcode', role: 'מנעול בנייה', state: ls === 'free' ? 'ok' : 'running', what: ls === 'free' ? 'פנויה' : `תפוסה: ${ls.slice(0, 120)}`, ts: now });
+  roster.push(bus.teamRow()); // the second computer, from its heartbeat issue in the private repo
   let live = [];
   try { live = fs.readFileSync(path.join(ROOT, 'patrick/agents.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch {}
   for (const l of live) { const r = roster.find((x) => x.agent === l.agent); if (r) Object.assign(r, l); else roster.push(l); }
@@ -380,6 +382,8 @@ async function askNewCritical(qs) {
 let answering = false;
 async function once() {
   await checkAuth().catch((e) => console.error('auth check', e.message));
+  try { for (const r of bus.collect({ root: ROOT })) console.log('mc2 collected', r.issue, r.ok ? 'done' : 'failed', r.branch, r.sha || ''); }
+  catch (e) { console.error('mc2 collect', e.message); }
   await beat();
   if (answering) return;
   const { messages } = await api('/api/patrick/worker/claim', {});

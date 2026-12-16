@@ -7782,5 +7782,11 @@
     "tileHint_prsNone": "No GitHub connection",
     "tile_agents": "Agents working",
     "tileHint_agents": "{failed} failing"
+  },
+  "clubWeekStats": {
+    "km": "km",
+    "runners": "runners",
+    "records": "records",
+    "marathons": "marathon-length runs 🏁"
   }
 }

@@ -19,7 +19,6 @@
   "app/(app)/dashboard/data-check/page.tsx",
   "app/(app)/dashboard/day-session/page.tsx",
   "app/(app)/dashboard/entry-queue/page.tsx",
-  "app/(app)/dashboard/feedback/page.tsx",
   "app/(app)/dashboard/manage/[group]/page.tsx",
   "app/(app)/dashboard/manage/store/page.tsx",
   "app/(app)/dashboard/notifications/approve/page.tsx",
@@ -278,7 +277,6 @@
   "components/trainee/WeekRows.tsx",
   "components/ui/index.tsx",
   "components/week-setup/parts.tsx",
-  "components/week-story/ClubWeekStats.tsx",
   "components/week-story/WeekStory.tsx",
   "components/whats-new/WhatsNewArt.tsx"
 ]

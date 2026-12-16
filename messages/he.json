@@ -7782,5 +7782,11 @@
     "tileHint_prsNone": "אין חיבור ל-GitHub",
     "tile_agents": "סוכנים עובדים",
     "tileHint_agents": "{failed} בתקלה"
+  },
+  "clubWeekStats": {
+    "km": "ק״מ",
+    "runners": "רצים",
+    "records": "שיאים",
+    "marathons": "ריצות באורך מרתון 🏁"
   }
 }
