@@ -47,7 +47,11 @@
     ],
     "viewProfile": "צפייה בפרופיל",
     "viewProfileOf": "צפייה בפרופיל של {name}",
-    "confirmContinue": "כן, להמשיך"
+    "confirmContinue": "כן, להמשיך",
+    "slowNoticeTitle": "משהו לוקח יותר מהרגיל",
+    "slowNoticeBody": "המסך עדיין נטען. אפשר לחכות עוד רגע או לנסות שוב.",
+    "slowNoticeAgain": "לנסות שוב",
+    "slowNoticeReported": "✓ דיווחנו על זה אוטומטית למנהל האפליקציה"
   },
   "staffHub": {
     "back": "כלי צוות",

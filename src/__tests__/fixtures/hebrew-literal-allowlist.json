@@ -119,7 +119,6 @@
   "components/ActivityHeatmap.tsx",
   "components/AttendanceRSVP.tsx",
   "components/BottomTabBar.tsx",
-  "components/ClientEventReporter.tsx",
   "components/CoachPulse.tsx",
   "components/CoreAddConfirm.tsx",
   "components/CoreRunnersManager.tsx",
