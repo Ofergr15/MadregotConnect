@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { AlertTriangle, Check, Plus, X } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { formatPace } from '@/components/activity/format';
 import { parseTime, formatTime } from '@/lib/academy/benchmark';
 import { apiHeaders } from '@/lib/api';
@@ -46,11 +47,17 @@ import { typeClock } from '@/lib/time-entry';
 // `selfSubmit` only changes the WORDS. A trainee is not recording a test, they are sending
 // one, and a button that says "רישום" promises something the route will not do.
 
+/** `label` is a key under `academy.recordTest`. */
 const PROTOCOLS: { id: string; label: string }[] = [
-  { id: '30min', label: '30 דקות' },
-  { id: '2000m', label: '2000 מ׳' },
-  { id: '5000m', label: '5000 מ׳' },
+  { id: '30min', label: 'protocol30min' },
+  { id: '2000m', label: 'protocol2000m' },
+  { id: '5000m', label: 'protocol5000m' },
 ];
+
+/** `<num>` in the messages: a number kept left to right inside the Hebrew line. */
+const num = (c: React.ReactNode) => <bdi dir="ltr">{c}</bdi>;
+/** `<who>` in the messages: a name isolated in its own direction. */
+const who = (c: React.ReactNode) => <bdi dir="auto">{c}</bdi>;
 
 export interface RecordTestCandidate {
   athleteId: string;
@@ -69,6 +76,7 @@ export function RecordTest({
   /** The athlete is sending their own test for approval, not recording it. Wording only. */
   selfSubmit?: boolean;
 }) {
+  const t = useTranslations('academy.recordTest');
   const [open, setOpen] = useState(false);
   const [picked, setPicked] = useState('');
   const [protocol, setProtocol] = useState(initialProtocol);
@@ -150,7 +158,7 @@ export function RecordTest({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(data?.error ? String(data.error) : 'לא הצלחנו לשמור את הטסט');
+        setError(data?.error ? String(data.error) : t('saveFailed'));
         return;
       }
       // Named in the confirmation. A coach entering six tests in a row needs to know WHICH
@@ -161,7 +169,7 @@ export function RecordTest({
       setOpen(false);
       onSaved();
     } catch {
-      setError('לא הצלחנו לשמור את הטסט');
+      setError(t('saveFailed'));
     } finally {
       setSaving(false);
     }
@@ -180,9 +188,7 @@ export function RecordTest({
         {savedName && (
           <p className="flex items-center gap-1.5 rounded-card bg-card px-3.5 py-2.5 text-xs text-accent-900">
             <Check className="h-3.5 w-3.5 shrink-0" />
-            {savedPending
-              ? <>הטסט של <bdi dir="auto">{savedName}</bdi> נשלח לאישור המאמן.</>
-              : <>הטסט של <bdi dir="auto">{savedName}</bdi> נשמר.</>}
+            {t.rich(savedPending ? 'savedPending' : 'saved', { name: savedName, who })}
           </p>
         )}
         <button
@@ -191,7 +197,7 @@ export function RecordTest({
           className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-card bg-card text-sm font-bold text-brand-700"
         >
           <Plus className="h-4 w-4" />
-          {selfSubmit ? 'שליחת טסט למאמן' : 'רישום טסט'}
+          {selfSubmit ? t('sendToCoach') : t('record')}
         </button>
       </div>
     );
@@ -200,18 +206,18 @@ export function RecordTest({
   return (
     <div className="rounded-card bg-card p-3.5 space-y-3" dir="rtl">
       <div className="flex items-center justify-between">
-        <h3 className="text-sm font-bold text-ink-900">{selfSubmit ? 'שליחת טסט' : 'רישום טסט'}</h3>
+        <h3 className="text-sm font-bold text-ink-900">{selfSubmit ? t('sendTest') : t('record')}</h3>
         <button
           type="button"
           onClick={() => { setOpen(false); reset(); }}
-          aria-label="ביטול"
+          aria-label={t('cancel')}
           className="flex h-11 w-11 items-center justify-center text-ink-400"
         >
           <X className="h-4 w-4" />
         </button>
       </div>
 
-      <Field label="מתאמן">
+      <Field label={t('trainee')}>
         {only ? (
           // Plain text, NOT a grey field. Every real input on this form wears `bg-page`, so
           // the first version of this put the name in a box identical to the metres field —
@@ -226,7 +232,7 @@ export function RecordTest({
             onChange={e => setPicked(e.target.value)}
             className={SELECT}
           >
-            <option value="">בחירת מתאמן…</option>
+            <option value="">{t('chooseTrainee')}</option>
             {athletes.map(a => (
               <option key={a.athleteId} value={a.athleteId}>{a.name}</option>
             ))}
@@ -234,7 +240,7 @@ export function RecordTest({
         )}
       </Field>
 
-      <Field label="סוג הטסט">
+      <Field label={t('protocol')}>
         <div className="flex gap-1.5">
           {PROTOCOLS.map(p => (
             <button
@@ -246,15 +252,15 @@ export function RecordTest({
                 protocol === p.id ? 'bg-brand-600 text-white' : 'bg-page text-ink-500',
               )}
             >
-              {p.label}
+              {t(p.label)}
             </button>
           ))}
         </div>
       </Field>
 
-      <Field label="תאריך">
+      <Field label={t('date')}>
         <input type="date" value={date} max={israelToday()} onChange={e => setDate(e.target.value)} className={INPUT} />
-        {future && <Note tone="warn">התאריך בעתיד — הטסט עוד לא נערך.</Note>}
+        {future && <Note tone="warn">{t('futureDate')}</Note>}
       </Field>
 
       {/* The fixed half, stated. Not a pre-filled input: a value you can edit by accident
@@ -262,9 +268,9 @@ export function RecordTest({
       {shape?.fixed === 'duration' ? (
         <>
           <p className="text-[11px] text-ink-400">
-            משך הטסט קבוע: <bdi dir="ltr">{formatTime(shape.value)}</bdi>. מודדים את המרחק.
+            {t.rich('fixedDuration', { time: formatTime(shape.value), num })}
           </p>
-          <Field label="מרחק (מטרים)">
+          <Field label={t('distance')}>
             <input
               type="text" inputMode="decimal" value={distanceText}
               onChange={e => setDistanceText(e.target.value)}
@@ -275,9 +281,9 @@ export function RecordTest({
       ) : shape?.fixed === 'distance' ? (
         <>
           <p className="text-[11px] text-ink-400">
-            המרחק קבוע: <bdi dir="ltr">{shape.value}</bdi> מ׳. מודדים את הזמן.
+            {t.rich('fixedDistance', { metres: shape.value, num })}
           </p>
-          <Field label="זמן (דקות:שניות)">
+          <Field label={t('time')}>
             <input
               type="text" inputMode="numeric" value={durationText}
               onChange={e => setDurationText(typeClock(e.target.value))}
@@ -288,11 +294,11 @@ export function RecordTest({
       ) : (
         // An unlisted protocol has no fixed half, so both are the measurement.
         <>
-          <Field label="זמן (דקות:שניות)">
+          <Field label={t('time')}>
             <input type="text" inputMode="numeric" value={durationText}
               onChange={e => setDurationText(typeClock(e.target.value))} placeholder="30:00" className={INPUT} />
           </Field>
-          <Field label="מרחק (מטרים)">
+          <Field label={t('distance')}>
             <input type="text" inputMode="decimal" value={distanceText}
               onChange={e => setDistanceText(e.target.value)} placeholder="6420" className={INPUT} />
           </Field>
@@ -303,7 +309,7 @@ export function RecordTest({
           under the field knows instantly whether he typed what he meant. */}
       <div className="rounded-card bg-page px-3 py-2.5">
         <div className="flex items-baseline justify-between gap-2">
-          <span className="text-[11px] text-ink-500">קצב סף מחושב</span>
+          <span className="text-[11px] text-ink-500">{t('thresholdPace')}</span>
           {/* Toned when it is not a pace a human runs. Without this the screen's most
               prominent number looked equally confident either way: `6.42` in the metres
               field renders as "4672:54", which is nonsense — and nonsense in the same bold
@@ -313,18 +319,17 @@ export function RecordTest({
             implausible ? 'text-band-3-ink' : 'text-ink-900',
           )}>
             {paceSec === null ? <span className="text-sm font-normal text-ink-400">—</span>
-              : <><bdi dir="ltr">{formatPace(paceSec)}</bdi> <span className="text-[11px] font-semibold">לק״מ</span></>}
+              : <><bdi dir="ltr">{formatPace(paceSec)}</bdi> <span className="text-[11px] font-semibold">{t('perKm')}</span></>}
           </span>
         </div>
         {implausible && (
           <Note tone="warn">
-            הקצב הזה לא נראה סביר. כדאי לבדוק את היחידות — מרחק במטרים ולא בק״מ, זמן בדקות:שניות.
-            אפשר לשמור בכל זאת.
+            {t('implausible')}
           </Note>
         )}
       </div>
 
-      <Field label="דופק ממוצע (לא חובה)">
+      <Field label={t('avgHr')}>
         <input
           type="text" inputMode="numeric" value={hrText}
           onChange={e => setHrText(e.target.value)}
@@ -332,7 +337,7 @@ export function RecordTest({
           // at the same 16px, directly under a date field showing a real date — and this is
           // the one optional field on the form, so a placeholder mistaken for a value is
           // silently lost data rather than a blocked save.
-          placeholder="למשל 168" className={INPUT}
+          placeholder={t('avgHrPlaceholder')} className={INPUT}
         />
         {/* Said here, once, where the number is entered: this is not threshold HR, and the
             difference is a few beats that would end up in every HR-written workout. */}
@@ -340,14 +345,14 @@ export function RecordTest({
             the form carrying a distinction worth a few beats in every HR-written workout —
             a note nobody can read is the same as not writing it. */}
         <p className="mt-1 text-[11px] leading-relaxed text-ink-400">
-          הממוצע של כל הטסט. זה לא דופק סף — דופק סף הוא הממוצע של 20 הדקות האחרונות, וגבוה מזה.
+          {t('avgHrHint')}
         </p>
       </Field>
 
-      <Field label="הערות (לא חובה)">
-        <input aria-label="מסלול, תנאים, מה שכדאי לזכור"
+      <Field label={t('notes')}>
+        <input aria-label={t('notesPlaceholder')}
           type="text" value={notes} onChange={e => setNotes(e.target.value)}
-          placeholder="מסלול, תנאים, מה שכדאי לזכור" className={INPUT}
+          placeholder={t('notesPlaceholder')} className={INPUT}
         />
       </Field>
 
@@ -362,7 +367,7 @@ export function RecordTest({
           complete && !saving ? 'bg-brand-600 text-white' : 'bg-page text-ink-400',
         )}
       >
-        {saving ? (selfSubmit ? 'שולח…' : 'שומר…') : (selfSubmit ? 'שליחה לאישור' : 'שמירה')}
+        {saving ? (selfSubmit ? t('sending') : t('saving')) : (selfSubmit ? t('sendForApproval') : t('save'))}
       </button>
     </div>
   );
