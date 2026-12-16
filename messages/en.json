@@ -1,4 +1,23 @@
 {
+  "activityHeatmap": {
+    "title": "Activity in the last year",
+    "summary": "{km} km · {days} active days",
+    "dayTitle": "{date}: {km} km",
+    "less": "Less",
+    "more": "More",
+    "m0": "Jan",
+    "m1": "Feb",
+    "m2": "Mar",
+    "m3": "Apr",
+    "m4": "May",
+    "m5": "Jun",
+    "m6": "Jul",
+    "m7": "Aug",
+    "m8": "Sep",
+    "m9": "Oct",
+    "m10": "Nov",
+    "m11": "Dec"
+  },
   "common": {
     "showPassword": "Show password",
     "hidePassword": "Hide password",
