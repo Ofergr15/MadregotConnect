@@ -1,4 +1,12 @@
 {
+  "draftsWaiting": {
+    "title": "Waiting for your approval · {count}",
+    "approved": "✓ Published · {name} was notified",
+    "rejected": "Not published · they were notified",
+    "failed": "That didn't work. Try again.",
+    "publish": "Publish",
+    "notNow": "Not now"
+  },
   "common": {
     "showPassword": "Show password",
     "hidePassword": "Hide password",

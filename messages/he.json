@@ -1,4 +1,12 @@
 {
+  "draftsWaiting": {
+    "title": "מחכה לאישורך · {count}",
+    "approved": "✓ פורסם · נשלחה התראה ל{name}",
+    "rejected": "לא פורסם · נשלחה התראה",
+    "failed": "לא הצליח. אפשר לנסות שוב.",
+    "publish": "לפרסם",
+    "notNow": "לא עכשיו"
+  },
   "common": {
     "showPassword": "הצגת הסיסמה",
     "hidePassword": "הסתרת הסיסמה",
