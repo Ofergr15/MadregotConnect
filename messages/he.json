@@ -1,4 +1,22 @@
 {
+  "academyTrendChart": {
+    "tabTrainees": "מתאמנים",
+    "titleTrainees": "מתאמנים בכל שבוע",
+    "tabCompletion": "ביצוע",
+    "titleCompletion": "ביצוע התוכנית",
+    "tabKm": "ק״מ",
+    "titleKm": "ק״מ בשבוע",
+    "traineesCount": "{count} מתאמנים",
+    "joinedCount": "{count} חדשים",
+    "kmCount": "{km} ק״מ",
+    "runsCount": "{count} ריצות",
+    "notPlanned": "לא תוכנן",
+    "ofPlan": "{percent}% מהתוכנית",
+    "legendExisting": "היו כבר",
+    "legendJoined": "הצטרפו באותו שבוע",
+    "loadFailed": "לא הצלחתי לטעון את הגרף",
+    "noPlannedWeeks": "עוד אין שבועות עם תוכנית"
+  },
   "activityHeatmap": {
     "title": "פעילות בשנה האחרונה",
     "summary": "{km} ק״מ · {days} ימי פעילות",
@@ -71,6 +89,16 @@
     "slowNoticeBody": "המסך עדיין נטען. אפשר לחכות עוד רגע או לנסות שוב.",
     "slowNoticeAgain": "לנסות שוב",
     "slowNoticeReported": "✓ דיווחנו על זה אוטומטית למנהל האפליקציה"
+  },
+  "contentCircle": {
+    "add": "לעיגול",
+    "live": "באוויר",
+    "loading": "טוען…",
+    "none": "כרגע אין הודעה בעיגול. ״＋ לעיגול״ למעלה.",
+    "until": "עד {date}",
+    "today": "היום",
+    "scheduled": "מתוזמן",
+    "past": "היה בעיגול"
   },
   "staffHub": {
     "back": "כלי צוות",
@@ -823,6 +851,15 @@
     "statusSuccess": "נשלח",
     "statusFailed": "נכשל",
     "ranOnWatchOn": "בוצע מהשעון {date}"
+  },
+  "surveyResultsPage": {
+    "notFound": "לא מצאתי את הסקר.",
+    "loading": "טוען…",
+    "reminderSent": "התזכורת יצאה ל-{count}",
+    "closed": "הסקר נסגר",
+    "failed": "לא הצלחתי. נסו שוב.",
+    "copied": "השמות הועתקו",
+    "copyFailed": "לא הצלחתי להעתיק"
   },
   "workoutEditor": {
     "stepWarmup": "חימום",
@@ -3319,6 +3356,8 @@
     "tagAiCoach": "תייג @aicoach לשאול את ה-AI",
     "typing": "מקליד…",
     "sendMessage": "כתיבת הודעה",
+    "composerPlaceholder": "כתיבת הודעה",
+    "composerLabel": "הודעה",
     "coachChat": "צ'אט עם מאמן",
     "stravaExecution": "ביצוע בסטרבה",
     "run": "ריצה",
@@ -7961,6 +8000,15 @@
     "today": "היום",
     "yesterday": "אתמול"
   },
+  "statisticsScreen": {
+    "totalKm": "ק״מ סה״כ",
+    "totalHours": "שעות ריצה",
+    "totalRuns": "ריצות",
+    "consistency": "עקביות",
+    "currentStreak": "רצף נוכחי (שבועות)",
+    "longestStreak": "הרצף הארוך ביותר",
+    "activeWeeks": "שבועות פעילים (שנה אחרונה)"
+  },
   "roleSwitcher": {
     "switchedTo": "עברת לתצוגת {view}",
     "myView": "התצוגה שלי",
@@ -8003,22 +8051,12 @@
     "annual": "הסיכום השנתי",
     "annualSub": "ב־31.12 בערב, השנה שלך בריצה"
   },
-  "academyTrendChart": {
-    "tabTrainees": "מתאמנים",
-    "titleTrainees": "מתאמנים בכל שבוע",
-    "tabCompletion": "ביצוע",
-    "titleCompletion": "ביצוע התוכנית",
-    "tabKm": "ק״מ",
-    "titleKm": "ק״מ בשבוע",
-    "traineesCount": "{count} מתאמנים",
-    "joinedCount": "{count} חדשים",
-    "kmCount": "{km} ק״מ",
-    "runsCount": "{count} ריצות",
-    "notPlanned": "לא תוכנן",
-    "ofPlan": "{percent}% מהתוכנית",
-    "legendExisting": "היו כבר",
-    "legendJoined": "הצטרפו באותו שבוע",
-    "loadFailed": "לא הצלחתי לטעון את הגרף",
-    "noPlannedWeeks": "עוד אין שבועות עם תוכנית"
+  "contentMessages": {
+    "add": "הודעה",
+    "scheduled": "מתוזמן",
+    "goesOut": "יוצאת {when}",
+    "published": "פורסם · התוצאות של כל אחת",
+    "loading": "טוען…",
+    "none": "עוד לא פורסמה הודעה."
   }
 }

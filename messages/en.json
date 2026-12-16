@@ -1,4 +1,22 @@
 {
+  "academyTrendChart": {
+    "tabTrainees": "Trainees",
+    "titleTrainees": "Trainees each week",
+    "tabCompletion": "Completion",
+    "titleCompletion": "Plan completion",
+    "tabKm": "Km",
+    "titleKm": "Km per week",
+    "traineesCount": "{count} trainees",
+    "joinedCount": "{count} new",
+    "kmCount": "{km} km",
+    "runsCount": "{count} runs",
+    "notPlanned": "Not planned",
+    "ofPlan": "{percent}% of the plan",
+    "legendExisting": "Already here",
+    "legendJoined": "Joined that week",
+    "loadFailed": "Couldn't load the chart",
+    "noPlannedWeeks": "No weeks with a plan yet"
+  },
   "activityHeatmap": {
     "title": "Activity in the last year",
     "summary": "{km} km · {days} active days",
@@ -71,6 +89,16 @@
     "slowNoticeBody": "The screen is still loading. You can wait a moment or try again.",
     "slowNoticeAgain": "Try again",
     "slowNoticeReported": "✓ We reported this automatically to the app admin"
+  },
+  "contentCircle": {
+    "add": "To the circle",
+    "live": "Live",
+    "loading": "Loading…",
+    "none": "No message in the circle right now. Use “＋ To the circle” above.",
+    "until": "Until {date}",
+    "today": "today",
+    "scheduled": "Scheduled",
+    "past": "Was in the circle"
   },
   "staffHub": {
     "back": "Staff tools",
@@ -823,6 +851,15 @@
     "statusSuccess": "Sent",
     "statusFailed": "Failed",
     "ranOnWatchOn": "Ran on watch {date}"
+  },
+  "surveyResultsPage": {
+    "notFound": "Couldn't find this poll.",
+    "loading": "Loading…",
+    "reminderSent": "Reminder sent to {count}",
+    "closed": "Poll closed",
+    "failed": "That didn't work. Try again.",
+    "copied": "Names copied",
+    "copyFailed": "Couldn't copy"
   },
   "workoutEditor": {
     "stepWarmup": "Warmup",
@@ -3319,6 +3356,8 @@
     "tagAiCoach": "Tag @aicoach to ask the AI",
     "typing": "typing…",
     "sendMessage": "Send a message",
+    "composerPlaceholder": "Write a message",
+    "composerLabel": "Message",
     "coachChat": "Coach chat",
     "stravaExecution": "Strava execution",
     "run": "Run",
@@ -7961,6 +8000,15 @@
     "today": "Today",
     "yesterday": "Yesterday"
   },
+  "statisticsScreen": {
+    "totalKm": "Total km",
+    "totalHours": "Running hours",
+    "totalRuns": "Runs",
+    "consistency": "Consistency",
+    "currentStreak": "Current streak (weeks)",
+    "longestStreak": "Longest streak",
+    "activeWeeks": "Active weeks (last year)"
+  },
   "roleSwitcher": {
     "switchedTo": "Switched to the {view} view",
     "myView": "My view",
@@ -8003,22 +8051,12 @@
     "annual": "Year in review",
     "annualSub": "31.12 in the evening, your year of running"
   },
-  "academyTrendChart": {
-    "tabTrainees": "Trainees",
-    "titleTrainees": "Trainees each week",
-    "tabCompletion": "Completion",
-    "titleCompletion": "Plan completion",
-    "tabKm": "Km",
-    "titleKm": "Km per week",
-    "traineesCount": "{count} trainees",
-    "joinedCount": "{count} new",
-    "kmCount": "{km} km",
-    "runsCount": "{count} runs",
-    "notPlanned": "Not planned",
-    "ofPlan": "{percent}% of the plan",
-    "legendExisting": "Already here",
-    "legendJoined": "Joined that week",
-    "loadFailed": "Couldn't load the chart",
-    "noPlannedWeeks": "No weeks with a plan yet"
+  "contentMessages": {
+    "add": "Message",
+    "scheduled": "Scheduled",
+    "goesOut": "Goes out {when}",
+    "published": "Published · how each one did",
+    "loading": "Loading…",
+    "none": "No message published yet."
   }
 }
