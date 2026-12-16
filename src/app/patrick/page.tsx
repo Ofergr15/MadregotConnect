@@ -25,9 +25,15 @@ const LIVE_MS = 3 * 60_000; // the Mac worker posts every 60 s
 const STALE_MS = 20 * 60_000;
 
 async function call<T>(url: string, init?: RequestInit): Promise<{ status: number; data: T | null }> {
-  const headers = await bearerHeaders(true);
-  const r = await fetch(url, { ...init, headers, cache: 'no-store' });
-  return { status: r.status, data: r.ok ? ((await r.json()) as T) : null };
+  // A dropped connection (backgrounded PWA, flaky network) is status 0, never a throw:
+  // the next poll retries, and nothing reaches Sentry or the screen.
+  try {
+    const headers = await bearerHeaders(true);
+    const r = await fetch(url, { ...init, headers, cache: 'no-store' });
+    return { status: r.status, data: r.ok ? ((await r.json().catch(() => null)) as T | null) : null };
+  } catch {
+    return { status: 0, data: null };
+  }
 }
 
 export default function PatrickPage() {
@@ -53,8 +59,9 @@ export default function PatrickPage() {
   }, []);
   const loadMsgs = useCallback(async () => {
     const r = await call<{ messages: Msg[] }>('/api/patrick/messages?since=0');
-    if (r.status === 401 || r.status === 403) return setDenied(r.status);
+    if (r.status === 401 || r.status === 403) { setDenied(r.status); return true; }
     if (r.data) setMsgs(r.data.messages);
+    return r.status !== 0;
   }, []);
 
   // Opened from the Patrick icon: mark this home-screen container as Patrick's.
@@ -72,9 +79,21 @@ export default function PatrickPage() {
   useEffect(() => {
     loadState();
     loadMsgs();
-    const a = setInterval(loadState, 30_000);
-    const b = setInterval(loadMsgs, 5_000);
-    return () => { clearInterval(a); clearInterval(b); };
+    // Poll only while visible; back off after failures (5 s → 60 s), catch up on return.
+    let fails = 0, stop = false, timer: ReturnType<typeof setTimeout> | undefined, n = 0;
+    const tick = async () => {
+      if (stop) return;
+      if (document.visibilityState === 'visible') {
+        const ok = await loadMsgs();
+        if (++n % 6 === 0) await loadState();
+        fails = ok ? 0 : Math.min(fails + 1, 4);
+      }
+      if (!stop) timer = setTimeout(tick, 5_000 * 2 ** fails > 60_000 ? 60_000 : 5_000 * 2 ** fails);
+    };
+    timer = setTimeout(tick, 5_000);
+    const onVis = () => { if (document.visibilityState === 'visible') { fails = 0; clearTimeout(timer); tick(); } };
+    document.addEventListener('visibilitychange', onVis);
+    return () => { stop = true; clearTimeout(timer); document.removeEventListener('visibilitychange', onVis); };
   }, [loadState, loadMsgs]);
 
   useEffect(() => { if (tab === 'chat') bottom.current?.scrollIntoView(); }, [tab, msgs.length]);
