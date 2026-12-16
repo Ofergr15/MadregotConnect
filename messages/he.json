@@ -118,6 +118,38 @@
     "pickedWeek": "שבוע <m>{day}</m> · {count, plural, one {<m>{count}</m> מתאמנים} other {<m>{count}</m> מתאמנים}}",
     "pickedLeft": "<m>{count}</m> עזב"
   },
+  "academyIntake": {
+    "title": "בתהליך האקדמיה ({count})",
+    "intro": "לא מחכים לאישור שלך, אלא לשלב הבא. הגישה לאפליקציה נפתחת מתוך האקדמיה, אחרי השיחות.",
+    "filledToday": "מילא טופס היום",
+    "filledYesterday": "מילא טופס אתמול",
+    "filledDaysAgo": "מילא טופס לפני {days} ימים",
+    "signedUpVia": "נרשם דרך: {door}",
+    "doorForm": "טופס האקדמיה",
+    "doorInvite": "טופס האקדמיה · הזמנה אישית",
+    "doorInstagram": "טופס האקדמיה · מאינסטגרם",
+    "doorLink": "טופס האקדמיה · קישור לטופס",
+    "toAcademy": "לאקדמיה",
+    "inProcess": "בתהליך האקדמיה",
+    "stuckDays": "תקוע {days} ימים",
+    "owner": "אחראי: {owner}",
+    "owners": {
+      "manager": "מנהל",
+      "coach": "מאמן",
+      "trainee": "המתאמן"
+    },
+    "waiting": {
+      "form": "ממתין לטופס הרשמה",
+      "intro_call": "ממתין לשיחת היכרות",
+      "characterization": "ממתין לשיחת אפיון",
+      "signup": "ממתין להרשמה לפלטפורמה",
+      "test": "ממתין לטסט 30 דקות",
+      "analysis": "ממתין לניתוח הטסט",
+      "first_plan": "ממתין לתוכנית ראשונה",
+      "whatsapp": "ממתין לצירוף לקבוצות",
+      "standing_order": "ממתין להוראת קבע"
+    }
+  },
   "academyTrendChart": {
     "tabTrainees": "מתאמנים",
     "titleTrainees": "מתאמנים בכל שבוע",

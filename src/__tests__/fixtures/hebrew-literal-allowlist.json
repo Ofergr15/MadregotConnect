@@ -179,7 +179,6 @@
   "components/access/RoleTabs.tsx",
   "components/activity/MetricCards.tsx",
   "components/activity/RunAnalysis.tsx",
-  "components/admin/AcademyIntakeList.tsx",
   "components/admin/AdminManage.tsx",
   "components/admin/NotificationRouting.tsx",
   "components/auth/EmailCodeSheet.tsx",

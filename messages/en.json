@@ -118,6 +118,38 @@
     "pickedWeek": "Week of <m>{day}</m> · {count, plural, one {<m>{count}</m> trainee} other {<m>{count}</m> trainees}}",
     "pickedLeft": "<m>{count}</m> left"
   },
+  "academyIntake": {
+    "title": "In the academy process ({count})",
+    "intro": "They aren't waiting for your approval, but for the next step. App access opens from the academy, after the calls.",
+    "filledToday": "Filled in the form today",
+    "filledYesterday": "Filled in the form yesterday",
+    "filledDaysAgo": "Filled in the form {days} days ago",
+    "signedUpVia": "Signed up via: {door}",
+    "doorForm": "Academy form",
+    "doorInvite": "Academy form · Personal invite",
+    "doorInstagram": "Academy form · From Instagram",
+    "doorLink": "Academy form · Form link",
+    "toAcademy": "To the academy",
+    "inProcess": "In the academy process",
+    "stuckDays": "Stuck for {days} days",
+    "owner": "Owner: {owner}",
+    "owners": {
+      "manager": "Manager",
+      "coach": "Coach",
+      "trainee": "The trainee"
+    },
+    "waiting": {
+      "form": "Waiting for registration form",
+      "intro_call": "Waiting for intro call",
+      "characterization": "Waiting for characterization call",
+      "signup": "Waiting for platform sign-up",
+      "test": "Waiting for 30-minute test",
+      "analysis": "Waiting for test analysis",
+      "first_plan": "Waiting for first plan",
+      "whatsapp": "Waiting to be added to groups",
+      "standing_order": "Waiting for standing order"
+    }
+  },
   "academyTrendChart": {
     "tabTrainees": "Trainees",
     "titleTrainees": "Trainees each week",
