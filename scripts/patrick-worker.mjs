@@ -249,9 +249,13 @@ function todayCounts(items, working, doneToday) {
   const pr = prCounts();
   const latest = latestByAgent(feed());
   const fresh = (r) => Date.now() - Date.parse(r.ts) < 2 * 3600e3;
+  // "Done today" = queue items closed today + PRs merged today. Merged PRs are finished work even
+  // when no queue item tracks them (auto-fixes, peer sessions); counting only gated queue items
+  // showed "1" on a day with 10+ merges and three deploys.
+  const done = doneToday + (pr?.mergedToday ?? 0);
   return {
-    tasks: working + doneToday,
-    done: doneToday,
+    tasks: working + done,
+    done,
     working,
     bugs: bugIds.size + bugsNoId,
     bugIds: [...bugIds].slice(0, 50),
