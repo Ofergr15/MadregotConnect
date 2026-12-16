@@ -291,6 +291,7 @@ async function run(request: Request) {
         const push = (locale: NotificationLocale) => ({
           ...build(locale), url, tag,
           category: 'workouts' as const,
+          quietKind: 'training_before',
           actions: [
             { action: 'rsvp_yes', title: RSVP_ACTION_LABELS[locale].yes },
             { action: 'rsvp_no', title: RSVP_ACTION_LABELS[locale].no },
@@ -362,6 +363,7 @@ async function run(request: Request) {
         const push = (locale: NotificationLocale) => ({
           ...build(locale), url, tag,
           category: 'workouts' as const,
+          quietKind: 'training_before',
           actions: [
             { action: 'rsvp_yes', title: RSVP_ACTION_LABELS[locale].yes },
             { action: 'rsvp_no', title: RSVP_ACTION_LABELS[locale].no },
@@ -774,6 +776,15 @@ async function run(request: Request) {
   // somebody turns it on — see runSetupSnapshots.
   const setupSnapshot = await runSetupSnapshots(supabase, now);
   if (setupSnapshot.sent) fired.push(`setupSnapshot → ${setupSnapshot.sent}`);
+
+  // ── Patrick worker watchdog: one push to the owner per outage, one on recovery ──
+  try {
+    const { runPatrickWatchdog } = await import('@/lib/patrick/watchdog');
+    const w = await runPatrickWatchdog(supabase, now);
+    if (w) fired.push(`patrickWorker → ${w}`);
+  } catch (err) {
+    cron.fail('patrick watchdog', err);
+  }
 
   // ── Plan builder: scheduled publishes + Garmin backoff retries (lib/plan-builder) ──
   try {

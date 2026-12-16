@@ -229,6 +229,33 @@ export const KIND_CATEGORY: Record<string, Category> = {
   // d0112 workout sharing (lib/workout-shares, flag notif_workout_share): a share to you, and the answer to yours.
   workout_share: 'sharing',
   workout_share_response: 'sharing',
+  // Q-010 (gaps-notifications #2): kinds whose send site already passes a category but had no row
+  // here, so muting stopped the push while the badge and inbox kept counting it. Each row is the
+  // category its send site passes; notificationKindContract.test.ts keeps the two in step.
+  // Run together (lib/runs, app/api/runs/meetups): every meetup push goes out under `teammates`.
+  meetup_posted: 'teammates',
+  meetup_accepted: 'teammates',
+  meetup_promoted: 'teammates',
+  meetup_message: 'teammates',
+  meetup_time_changed: 'teammates',
+  meetup_cancelled: 'teammates',
+  meetup_reminder: 'teammates',
+  meetup_soon: 'teammates',
+  // A coach's feedback on a trainee's run (app/api/academy/feedback).
+  academy_feedback: 'coach',
+  // Joining the core team (app/api/admin/core-runners).
+  core_welcome: 'achievements',
+  // The one-day session's watch sync result, to the runner (lib/day-session/watch.ts).
+  watch_sync: 'workouts',
+  // Staff-only: champions waiting for approval (cron/tick), the plan builder's lock request and
+  // parse result (lib/plan-builder/server.ts), and the week set-up being done (lib/week-setup).
+  champions_pending: 'management',
+  plan_lock_release: 'management',
+  plan_parse_done: 'management',
+  week_setup_done: 'management',
+  // A first publish to the members (plan-builder publishVersion; a change is `plan_changed`, which
+  // staff also get under `management`, so that one stays unmapped).
+  plan_published: 'program',
 };
 
 /**
