@@ -202,7 +202,7 @@ export async function runSyncRequest(request: Request) {
     }
 
     let totalSynced = 0;
-    const results: Array<{ athleteId: string; name: string; synced: number; strength?: { inserted: number; upgraded: number; setsFetched: number }; upgradedFromStrava?: number; sameDeviceDupes?: number; profileFilled?: string[]; error?: string }> = [];
+    const results: Array<{ athleteId: string; name: string; synced: number; strength?: { inserted: number; upgraded: number; setsFetched: number }; upgradedFromStrava?: number; sameDeviceDupes?: number; profileFilled?: string[]; authFailed?: boolean; error?: string }> = [];
     const skipped: string[] = [];
     const backedOff: string[] = [];
     const startedAt = Date.now();
@@ -237,8 +237,11 @@ export async function runSyncRequest(request: Request) {
           // A rejected credential is the one failure the athlete has to act on, and
           // until now it was indistinguishable from a Garmin blip: both landed in
           // `results` and the profile screen went on saying "Connected" either way.
-          if (looksLikeAuthFailure(fetchErr)) await markFailed(athlete);
-          results.push({ athleteId: athlete.id, name: athlete.name, synced: 0, error: `Fetch failed: ${fetchErr.message}` });
+          // `authFailed` is the field a member's own sync reads to say "reconnect" instead
+          // of "up to date" — `error` is free text and also carries non-failures.
+          const authFailed = looksLikeAuthFailure(fetchErr);
+          if (authFailed) await markFailed(athlete);
+          results.push({ athleteId: athlete.id, name: athlete.name, synced: 0, ...(authFailed ? { authFailed: true } : {}), error: `Fetch failed: ${fetchErr.message}` });
           continue;
         }
 
