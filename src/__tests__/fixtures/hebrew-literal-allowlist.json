@@ -133,7 +133,6 @@
   "components/VolumeHistory.tsx",
   "components/WorkoutDetailModal.tsx",
   "components/academy/AcademyAdmin.tsx",
-  "components/academy/AcademyHome.tsx",
   "components/academy/AcademyImportFlow.tsx",
   "components/academy/AcademyMembers.tsx",
   "components/academy/AcademyMyView.tsx",
