@@ -7877,7 +7877,11 @@
     "flowWhat_vercel": "האתר החי (Vercel). עולה רק אחרי האישור שלך.",
     "flowWhat_testflight": "גרסת בדיקה של האפליקציה לאייפון.",
     "flowWhat_apple": "הגשה לחנות של אפל.",
-    "flowBrainSub": "תור, יומן והחלטות"
+    "flowBrainSub": "תור, יומן והחלטות",
+    "runningNow": "רץ עכשיו",
+    "runningNone": "אף אחד לא רץ עכשיו",
+    "runningNext": "הבא בתור: {id} {title}",
+    "runningNoItem": "ריצה מתוזמנת"
   },
   "clubWeekStats": {
     "km": "ק״מ",

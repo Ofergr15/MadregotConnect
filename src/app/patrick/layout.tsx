@@ -16,8 +16,13 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-export const viewport: Viewport = { themeColor: '#0b0d12' };
+// viewport-fit=cover makes env(safe-area-inset-*) real in the standalone app; resizes-content
+// keeps the composer above the keyboard on browsers that honour it.
+export const viewport: Viewport = { themeColor: '#0b0d12', width: 'device-width', initialScale: 1, viewportFit: 'cover', interactiveWidget: 'resizes-content' };
 
 export default function PatrickLayout({ children }: { children: React.ReactNode }) {
-  return <div className="min-h-dvh bg-[#0b0d12] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">{children}</div>;
+  // The shell is pinned to the screen and never scrolls itself; only <main> scrolls. When the
+  // document scrolled, iOS standalone left it offset after the keyboard or a rubber-band and
+  // the fixed tab bar floated up from the bottom (Ofer, 16.12).
+  return <div className="fixed inset-0 overflow-hidden overscroll-none bg-[#0b0d12] pt-[env(safe-area-inset-top)]">{children}</div>;
 }

@@ -7877,7 +7877,11 @@
     "flowWhat_vercel": "The live site (Vercel). Goes up only after your OK.",
     "flowWhat_testflight": "A test build of the iPhone app.",
     "flowWhat_apple": "Submission to Apple's App Store.",
-    "flowBrainSub": "Queue, log, decisions"
+    "flowBrainSub": "Queue, log, decisions",
+    "runningNow": "Running now",
+    "runningNone": "Nobody is running right now",
+    "runningNext": "Next up: {id} {title}",
+    "runningNoItem": "Scheduled run"
   },
   "clubWeekStats": {
     "km": "km",

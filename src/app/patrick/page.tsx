@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
-import { TeamFlow } from '@/components/patrick/TeamFlow';
+import { RunningNow, TeamFlow } from '@/components/patrick/TeamFlow';
 import { Bars, Card, Empty, Icons, ItemRow, PATRICK_THEME, Pill, Ring, Trend, type Item, type Labels, type TrendPoint } from '@/components/patrick/Cards';
 import type { Bar } from '@/lib/patrick/layout';
 import { AgentToday, LiveBoard, Dot, type OwnerQuestion, type TileKey, type Today as TodayCounts } from '@/components/patrick/Board';
@@ -54,6 +54,7 @@ export default function PatrickPage() {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const bottom = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLElement>(null);
   const [clock, setClock] = useState(() => Date.now());
   useEffect(() => { const id = setInterval(() => setClock(Date.now()), 5_000); return () => clearInterval(id); }, []);
 
@@ -146,7 +147,7 @@ export default function PatrickPage() {
 
   if (denied) {
     return (
-      <div dir="rtl" style={theme} className="flex min-h-dvh flex-col items-center justify-center gap-6 p-8 text-center">
+      <div dir="rtl" style={theme} className="flex h-full flex-col items-center justify-center gap-6 overflow-y-auto p-8 text-center">
         <img src="/patrick/icon-192.png" alt="" width={88} height={88} className="rounded-[22px]" />
         <div className="text-[28px] font-bold">{t('title')}</div>
         <div className="max-w-xs text-[15px]" style={{ color: 'var(--p-muted)' }}>{denied === 401 ? t('signInHint') : t('adminOnly')}</div>
@@ -209,14 +210,17 @@ export default function PatrickPage() {
   const chatMsgs = msgs.filter((m) => m.kind !== 'answer');
   const suggestions = [t('suggest1'), t('suggest2'), t('suggest3')];
 
+  // overflow-wrap:anywhere is inherited by every row: one unbreakable token (a path, a
+  // commit id, an English word in a Hebrew title) used to make the page wider than the
+  // phone, iOS zoomed the layout out, and the tab bar slid off the bottom.
   return (
-    <div dir="rtl" style={theme} className="mx-auto min-h-dvh max-w-xl pb-[calc(96px+env(safe-area-inset-bottom))]">
-      <main className="px-4 pt-5">
+    <div dir="rtl" style={{ ...theme, overflowWrap: 'anywhere' }} className="mx-auto flex h-full max-w-xl flex-col overflow-x-clip">
+      <main ref={scroller} className="min-h-0 w-full flex-1 overflow-y-auto overflow-x-clip overscroll-contain px-4 pb-6 pt-5">
         {tab === 'home' && (
           <>
             <div className="flex min-h-11 items-center justify-between gap-3">
               <span className="truncate text-[14px]" style={muted}>{dateLine}</span>
-              <button type="button" onClick={() => setTab('team')} className="flex min-h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-full border px-3 text-[13px] active:opacity-60" style={{ borderColor: 'var(--p-border)', background: 'var(--p-surface)' }}>
+              <button type="button" onClick={() => setTab('team')} className="flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-full border px-3 text-[13px] active:opacity-60" style={{ borderColor: 'var(--p-border)', background: 'var(--p-surface)' }}>
                 <Dot pulse={live && !loading && !netFail} color={loading || !hasQueue || netFail ? 'var(--p-muted)' : live ? 'var(--p-green)' : 'var(--p-red)'} />
                 {loading ? (netFail ? t('noNetTitle') : t('connecting')) : !hasQueue ? t('noSnapshotChip') : netFail ? t('noNetChip', { ago: agoText }) : live ? t('liveAgo', { ago: agoText }) : t('offAgo', { ago: agoText })}
               </button>
@@ -333,7 +337,7 @@ export default function PatrickPage() {
               {qfLabel && qf.includes(':') ? <div className="mb-3 text-[14px]" style={muted}>{qfLabel}</div> : <div className="mb-2" />}
               <div className="mb-3 flex gap-2 overflow-x-auto">
                 {(['all', 'waiting', 'now', 'next'] as const).map((f) => (
-                  <button key={f} onClick={() => { setQf(f); setQfLabel(''); }} className="min-h-10 shrink-0 rounded-full border px-4 text-[14px]"
+                  <button key={f} onClick={() => { setQf(f); setQfLabel(''); }} className="min-h-11 shrink-0 rounded-full border px-4 text-[14px]"
                     style={qf === f ? { background: 'var(--p-accent)', color: '#0b0d12', borderColor: 'var(--p-accent)' } : { borderColor: 'var(--p-border)', background: 'var(--p-surface)', color: 'var(--p-text)' }}>
                     {t(`filter_${f}`)}
                   </button>
@@ -348,6 +352,7 @@ export default function PatrickPage() {
           <>
             <h1 className="mb-1 text-[28px] font-bold">{t('flowTitle')}</h1>
             <p className="mb-4 text-[15px] leading-snug" style={muted}>{t('flowSub')}</p>
+            <RunningNow team={team} next={q.next?.[0] ?? null} clock={clock} onAgent={setAgentOpen} />
             <TeamFlow team={team} onAgent={setAgentOpen} />
           </>
         )}
@@ -369,8 +374,8 @@ export default function PatrickPage() {
 
       {tab === 'chat' && (
         <form onSubmit={(e) => { e.preventDefault(); send(); }}
-          className="fixed inset-x-0 bottom-[calc(64px+env(safe-area-inset-bottom))] mx-auto flex max-w-xl items-end gap-2 px-3 py-2"
-          style={{ background: 'var(--p-bg)' }}>
+          className="relative flex shrink-0 items-end gap-2 border-t px-3 py-2" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) window.scrollTo(0, 0); }}
+          style={{ background: 'var(--p-bg)', borderColor: 'var(--p-border)' }}>
           {sendErr ? <div role="alert" className="absolute -top-6 start-4 text-[13px]" style={{ color: 'var(--p-red)' }}>{t('sendFailed')}</div> : null}
           <textarea value={text} onChange={(e) => setText(e.target.value)} rows={1} maxLength={4000} placeholder={t('placeholder')}
             className="min-h-12 flex-1 resize-none rounded-2xl border px-4 py-3 text-base outline-none"
@@ -456,10 +461,10 @@ export default function PatrickPage() {
         </div>
       )}
 
-      <nav className="fixed inset-x-0 bottom-0 mx-auto flex max-w-xl border-t pb-[env(safe-area-inset-bottom)] backdrop-blur"
-        style={{ borderColor: 'var(--p-border)', background: 'color-mix(in srgb, var(--p-surface) 88%, transparent)' }}>
+      <nav className="flex w-full shrink-0 border-t pb-[env(safe-area-inset-bottom)]"
+        style={{ borderColor: 'var(--p-border)', background: 'var(--p-surface)' }}>
         {TABS.map((k) => (
-          <button key={k} onClick={() => setTab(k)} aria-current={tab === k ? 'page' : undefined}
+          <button key={k} onClick={() => { setTab(k); scroller.current?.scrollTo(0, 0); }} aria-current={tab === k ? 'page' : undefined}
             className="flex min-h-[60px] flex-1 flex-col items-center justify-center gap-1 text-[11px]"
             style={{ color: tab === k ? 'var(--p-accent)' : 'var(--p-muted)' }}>
             {Icons[k]}
