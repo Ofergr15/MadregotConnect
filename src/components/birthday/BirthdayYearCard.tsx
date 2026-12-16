@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
+import { useTranslations } from 'next-intl';
 import { ChevronLeft } from 'lucide-react';
 import { useApi } from '@/lib/api';
 import type { BirthdayStory } from '@/lib/birthday-year/server';
@@ -25,6 +26,7 @@ export function BirthdayYearCard() {
   const params = useSearchParams();
   const [open, setOpen] = useState(false);
   const story = data?.story ?? null;
+  const t = useTranslations('birthdayYearCard');
   useEffect(() => { if (story && params.get('birthdayYear') === '1') setOpen(true); }, [story, params]);
   useEffect(() => { if (open && story) void markViewed('birthday', story.birthday); }, [open, story]);
   if (!story) return null;
@@ -34,8 +36,8 @@ export function BirthdayYearCard() {
         className="flex w-full min-h-[64px] items-center gap-3 rounded-[22px] bg-gradient-to-l from-brand to-[#0a1080] px-4 py-3 text-start text-white shadow-[0_10px_24px_-14px_rgba(21,37,255,.7)]">
         <span className="text-[28px]" aria-hidden>🎂</span>
         <span className="min-w-0 flex-1">
-          <b className="block text-[16px] font-extrabold">מזל טוב, {story.name}!</b>
-          <small className="block text-[13px] text-white/80">הכנו לך את השנה שלך בריצה · <bdi>{story.stats.km.toLocaleString('en-US')}</bdi> ק״מ</small>
+          <b className="block text-[16px] font-extrabold">{t('congrats', { name: story.name })}</b>
+          <small className="block text-[13px] text-white/80">{t('preparedLead')} · <bdi>{story.stats.km.toLocaleString('en-US')}</bdi> {t('km')}</small>
         </span>
         <ChevronLeft className="h-5 w-5 shrink-0 text-white/70" />
       </button>
@@ -53,6 +55,7 @@ export function BirthdayYearCard() {
 export function AnnualStoryCard() {
   const params = useSearchParams();
   const [story, setStory] = useState<BirthdayStory | null>(null);
+  const t = useTranslations('birthdayYearCard');
   const [open, setOpen] = useState(false);
   useEffect(() => {
     let live = true;
@@ -75,8 +78,8 @@ export function AnnualStoryCard() {
         className="flex w-full min-h-[64px] items-center gap-3 rounded-[22px] bg-gradient-to-l from-[#6D28D9] to-[#2E1065] px-4 py-3 text-start text-white">
         <span className="text-[28px]" aria-hidden>🏁</span>
         <span className="min-w-0 flex-1">
-          <b className="block text-[16px] font-extrabold">{story.name}, השנה שלך בריצה</b>
-          <small className="block text-[13px] text-white/80"><bdi>{story.stats.km.toLocaleString('en-US')}</bdi> ק״מ · <bdi>{story.stats.runs}</bdi> ריצות</small>
+          <b className="block text-[16px] font-extrabold">{t('annualTitle', { name: story.name })}</b>
+          <small className="block text-[13px] text-white/80"><bdi>{story.stats.km.toLocaleString('en-US')}</bdi> {t('km')} · <bdi>{story.stats.runs}</bdi> {t('runs')}</small>
         </span>
         <ChevronLeft className="h-5 w-5 shrink-0 text-white/70" />
       </button>
