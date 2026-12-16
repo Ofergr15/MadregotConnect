@@ -18,6 +18,7 @@ behind a default-off flag; a 404 with `code: "feature_off"` / `"not_found"` mean
 | questionnaire assignment (13) | #536 | `signup-assignment.md` | `signup_assignment` |
 | pack page — Sub 3 (17) | this PR | `pack-page.md` | `native_pack_page` |
 | pro tab: focus / strength / nutrition (4) | this PR | `pro-week.md` | `native_pro_tab` |
+| pro tab: white papers — summaries + posters (item 21) | this PR | `pro-white-papers.md` | `pro_white_papers` |
 | sponsors (18) | #550 | `sponsors.md` | `native_sponsors` |
 | sponsors staff add / edit / remove (13.12 B6) | this PR | `sponsors.md` | `native_sponsors` |
 | club board day bars `groupDayKm` + `lastWeek` (13.12) | #562 + this PR | `club-board-days.md` | `native_club_day_bars` (native-only; fields always sent) |

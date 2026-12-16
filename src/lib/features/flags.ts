@@ -781,6 +781,15 @@ export const FEATURES = {
   /** Native: how many hours until an ask-coach message counts as "לא טופל" on the app's staff screens (native).
    *  Client-only switch: the server never reads it; off = the app keeps its built-in threshold, as before. */
   native_unhandled_hours: { label: 'שעות עד "לא טופל" (אפליקציה)', defaultEnabled: false },
+  /** Owner item 21 (14.12): "White paper" in the "מקצועי" tab — summaries (PDF) and posters (image) people read.
+   *  GET /api/pro/white-papers (members: club items, + academy items for academy members and staff; private files,
+   *  10-minute signed links) + POST / DELETE (staff, or the academy manager for academy items). content_items
+   *  category 'white_paper' (migration 421). Per caller; off = 404 on all three. lib/pro/white-papers.ts,
+   *  docs/native-contracts/pro-white-papers.md. */
+  pro_white_papers: { label: 'מקצועי: White paper — סיכומים ופוסטרים לקריאה', defaultEnabled: false },
+  /** With pro_white_papers: summaries as PDF files too. Off = posters (images) only — a PDF upload is 400 `pdf_off`
+   *  and PDF items are left out of GET /api/pro/white-papers. Per caller. */
+  pro_white_papers_pdf: { label: 'מקצועי: White paper — גם קובצי PDF', defaultEnabled: false },
   /** T94b: the weekly summary card on השבוע, its editor + share image, the staff club default, and the
    *  per-runner push on the runner's own week range (GET /api/week-summary, /api/week-summary/settings,
    *  /api/admin/week-summary-default, cron/tick). Off = 404 on those routes and no push. */
