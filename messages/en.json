@@ -8031,5 +8031,15 @@
     "published": "Published · how each one did",
     "loading": "Loading…",
     "none": "No message published yet."
+  },
+  "maintenanceToggle": {
+    "label": "Maintenance mode",
+    "subOn": "Only allowed users can see the app",
+    "subOff": "The app is open to everyone",
+    "allowlistTitle": "Allowed during maintenance",
+    "emptyWarning": "⚠️ Nobody is allowed — turning maintenance on will lock everyone out. Add users below.",
+    "add": "Add",
+    "pickUser": "Choose a user",
+    "noMoreUsers": "No more users"
   }
 }
