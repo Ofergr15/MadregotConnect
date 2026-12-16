@@ -208,7 +208,6 @@
   "components/coach-space/Today.tsx",
   "components/coach-space/Week.tsx",
   "components/coach-space/shared.tsx",
-  "components/content/DraftsWaiting.tsx",
   "components/content/PhotoFolders.tsx",
   "components/content/StoriesHome.tsx",
   "components/content/SurveyResults.tsx",
