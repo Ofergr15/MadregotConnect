@@ -1,5 +1,6 @@
 import { after, NextRequest, NextResponse } from 'next/server';
 import { logWeek, tellWeekAdmins } from '@/lib/week-setup/server';
+import { weekPlanUploadedCopy } from '@/lib/notifications/catalog';
 import { createServerClient } from '@/lib/supabase/server';
 import { revalidateWeeklyPlans } from '@/lib/plans/cache';
 import { requireSession, authError } from '@/lib/auth-session';
@@ -78,10 +79,8 @@ export async function POST(req: NextRequest) {
       const isAdmin = auth.user.isSuperUser || auth.user.role === 'admin' || !!auth.user.roles?.includes('admin');
       after(async () => {
         await logWeek(supabase, String(week_start_date), who, 'workouts', 'plan_uploaded', existed ? 'עודכנה' : undefined);
-        if (!isAdmin) await tellWeekAdmins(supabase, String(week_start_date), who.athleteId, {
-          title: `📋 התכנית לשבוע ${Number(String(week_start_date).slice(8, 10))}.${Number(String(week_start_date).slice(5, 7))} עלתה`,
-          body: `העלה: ${who.name} · אפשר להמשיך בסידור השבוע — תזונה, ימי איכות, התראות וסקרים`,
-        });
+        if (!isAdmin) await tellWeekAdmins(supabase, String(week_start_date), who.athleteId,
+          (locale) => weekPlanUploadedCopy(locale, { week: String(week_start_date), name: who.name }));
       });
     }
     return NextResponse.json({ plan: data }, { status: 201 });
