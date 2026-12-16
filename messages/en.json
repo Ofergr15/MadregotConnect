@@ -7933,5 +7933,12 @@
     "whatNext": "What's next",
     "today": "Today",
     "yesterday": "Yesterday"
+  },
+  "roleSwitcher": {
+    "switchedTo": "Switched to the {view} view",
+    "myView": "My view",
+    "chipAria": "View: {view}. Switch view",
+    "sheetTitle": "Which view do you want to switch to?",
+    "sheetHint": "You can switch back any time from the label at the top of the screen"
   }
 }

@@ -129,7 +129,6 @@
   "components/NotificationPrefs.tsx",
   "components/PersonalRecords.tsx",
   "components/RegistrationsQueue.tsx",
-  "components/RoleSwitcher.tsx",
   "components/RoleWelcome.tsx",
   "components/ShareSheet.tsx",
   "components/ShoeManager.tsx",
