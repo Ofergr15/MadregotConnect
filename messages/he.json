@@ -72,6 +72,16 @@
     "slowNoticeAgain": "לנסות שוב",
     "slowNoticeReported": "✓ דיווחנו על זה אוטומטית למנהל האפליקציה"
   },
+  "contentCircle": {
+    "add": "לעיגול",
+    "live": "באוויר",
+    "loading": "טוען…",
+    "none": "כרגע אין הודעה בעיגול. ״＋ לעיגול״ למעלה.",
+    "until": "עד {date}",
+    "today": "היום",
+    "scheduled": "מתוזמן",
+    "past": "היה בעיגול"
+  },
   "staffHub": {
     "back": "כלי צוות",
     "rowLabel": "כלי צוות",

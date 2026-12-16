@@ -6,7 +6,6 @@
   "app/(app)/dashboard/club-updates/page.tsx",
   "app/(app)/dashboard/content/celebrations/page.tsx",
   "app/(app)/dashboard/content/cheers/page.tsx",
-  "app/(app)/dashboard/content/circle/page.tsx",
   "app/(app)/dashboard/content/page.tsx",
   "app/(app)/dashboard/content/photos/page.tsx",
   "app/(app)/dashboard/content/post/[id]/page.tsx",

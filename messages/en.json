@@ -72,6 +72,16 @@
     "slowNoticeAgain": "Try again",
     "slowNoticeReported": "✓ We reported this automatically to the app admin"
   },
+  "contentCircle": {
+    "add": "To the circle",
+    "live": "Live",
+    "loading": "Loading…",
+    "none": "No message in the circle right now. Use “＋ To the circle” above.",
+    "until": "Until {date}",
+    "today": "today",
+    "scheduled": "Scheduled",
+    "past": "Was in the circle"
+  },
   "staffHub": {
     "back": "Staff tools",
     "rowLabel": "Staff tools",
