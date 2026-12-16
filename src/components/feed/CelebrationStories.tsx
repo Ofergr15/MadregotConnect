@@ -140,7 +140,7 @@ function Slide({ entry, active, onComment, myId, onYear }: {
   const [pop, setPop] = useState(0);
   const like = async () => {
     setLiked(v => !v); setLikes(n => n + (liked ? -1 : 1)); setPop(p => p + 1);
-    try { const r = await toggleLike(entry.item.id); setLiked(r.liked); setLikes(r.likeCount); if (r.likePreview) setLikers(r.likePreview); }
+    try { const r = await toggleLike(entry.item.id, !liked); setLiked(r.liked); setLikes(r.likeCount); if (r.likePreview) setLikers(r.likePreview); }
     catch { setLiked(entry.item.likedByMe); setLikes(entry.item.likeCount); }
   };
   const people = entry.honorees;

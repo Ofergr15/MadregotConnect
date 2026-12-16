@@ -49,9 +49,15 @@ export async function backfillAthlete(
     source: 'auto',
   }));
 
-  await supabase
+  const { error: upsertError } = await supabase
     .from('detected_faces')
     .upsert(updates, { onConflict: 'id' });
+
+  // A failed write tagged nothing — don't report photos as found when none were saved.
+  if (upsertError) {
+    console.error('backfillAthlete: upsert failed', upsertError.message);
+    return 0;
+  }
 
   return faces.length;
 }

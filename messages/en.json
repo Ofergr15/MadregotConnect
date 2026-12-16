@@ -2524,6 +2524,7 @@
     "syncUpToDate": "Up to date · {time}",
     "syncFailed": "Sync didn't go through. Try again",
     "syncTimedOut": "Sync is taking too long. Try again",
+    "syncReconnect": "{provider, select, strava {Strava is disconnected} other {Garmin is disconnected}}. You can reconnect it in your profile",
     "sync": "Sync",
     "km": "km",
     "runs": "runs",
@@ -3228,6 +3229,7 @@
     "composerPlaceholder": "What's new?",
     "pinnedUp": "Pinned to top",
     "loadError": "Failed to load the feed",
+    "loadMoreError": "Couldn't load more posts",
     "deleteError": "Failed to delete",
     "retry": "Try again",
     "sessionExpiredTitle": "Your session expired",
@@ -3266,6 +3268,7 @@
     "addComment": "Add a comment...",
     "commentError": "Failed to post comment",
     "commentDeleteError": "Failed to delete comment",
+    "commentsLoadError": "Couldn't load the comments",
     "viewAllComments": "View all {count} comments",
     "dayToday": "Today",
     "dayYesterday": "Yesterday",
@@ -8207,6 +8210,16 @@
     "agoHours": "{n} hours ago",
     "agoYesterday": "Yesterday",
     "agoDays": "{n} days ago"
+  },
+  "maintenanceToggle": {
+    "label": "Maintenance mode",
+    "subOn": "Only allowed users can see the app",
+    "subOff": "The app is open to everyone",
+    "allowlistTitle": "Allowed during maintenance",
+    "emptyWarning": "⚠️ Nobody is allowed — turning maintenance on will lock everyone out. Add users below.",
+    "add": "Add",
+    "pickUser": "Choose a user",
+    "noMoreUsers": "No more users"
   },
   "academyAdmin": {
     "title": "Academy management",

@@ -133,6 +133,18 @@ describe('GET /api/plans/week?weekStart=YYYY-MM-DD', () => {
     expect(body.dailyDistances[2]).toMatchObject({ dayOfWeek: 2, max: 12 });
     expect(Object.keys(body).sort()).toEqual(['dailyDistances', 'hasClubPlan', 'hasPlan', 'lane', 'ownPlan', 'publishedAt', 'sessions', 'trainingDays', 'typeDistribution', 'weekRequiredMax', 'weekRequiredMin', 'weekStart', 'weekTotalMax', 'weekTotalMin']);
   });
+  it('a week with only a one-day session still names my lane, so home shows my pack\'s pace', async () => {
+    tables.day_sessions = [{
+      id: 'd1', session_date: '2026-11-17', published_at: '2026-11-10T10:00:00Z', title: 'אימון מיוחד',
+      steps: [{ type: 'interval', durationType: 'distance', durationValue: 5000, targetType: 'pace', targetPaceMinPerKm: 4.5, targetPaceMaxPerKm: 4.5, group2Pace: { min: 5, max: 5 }, group3Pace: { min: 5.5, max: 5.5 } }],
+    }];
+    const mine = await (await getWeek(`weekStart=${WEEK}&lane=mine`)).json();
+    expect(mine).toMatchObject({ hasPlan: true, hasClubPlan: false, lane: 2 });
+    const { packPaces } = await import('@/lib/home/today');
+    expect(packPaces(mine.sessions[0].steps, mine.lane)[mine.lane - 1]).toEqual({ min: 5, max: 5 });
+    // Without a lane asked for, nothing to name.
+    expect((await (await getWeek()).json()).lane).toBeNull();
+  });
   it('pushed beats draft for the same week, whichever order the rows come back in', async () => {
     tables.weekly_plans = [plan({ status: 'draft', km: 99 }), plan({ km: 10 })];
     expect(km(await (await getWeek()).json())).toBe(10);
