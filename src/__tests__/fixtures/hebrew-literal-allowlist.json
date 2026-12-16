@@ -131,7 +131,6 @@
   "components/academy/AcademyMembers.tsx",
   "components/academy/AcademyMyView.tsx",
   "components/academy/AcademyOverview.tsx",
-  "components/academy/AcademyPayments.tsx",
   "components/academy/AcademyQuickSheets.tsx",
   "components/academy/AcademyShell.tsx",
   "components/academy/AcademyThreadPanel.tsx",
