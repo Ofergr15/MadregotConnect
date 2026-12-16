@@ -8002,5 +8002,13 @@
     "birthday_feed_postSub": "Everyone will see it's your birthday today (no age, no stats)",
     "annual": "Year in review",
     "annualSub": "31.12 in the evening, your year of running"
+  },
+  "contentMessages": {
+    "add": "Message",
+    "scheduled": "Scheduled",
+    "goesOut": "Goes out {when}",
+    "published": "Published · how each one did",
+    "loading": "Loading…",
+    "none": "No message published yet."
   }
 }
