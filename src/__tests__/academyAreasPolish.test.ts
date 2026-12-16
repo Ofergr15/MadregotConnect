@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'fs';
 import { join } from 'path';
+import he from '../../messages/he.json';
 
 /**
  * The academy areas' audit fixes: nothing a manager or trainee reads is developer text or
@@ -14,8 +15,9 @@ describe('TestRegistry', () => {
   const src = read('components/academy/TestRegistry.tsx');
 
   it('never tells the manager to run a migration', () => {
-    expect(src).not.toMatch(/מיגרציה/);
-    expect(src).toContain('הטסטים עוד לא מוגדרים');
+    expect(JSON.stringify(he.academy.testRegistry)).not.toMatch(/מיגרציה/);
+    expect(src).toContain("t('notSetUp')");
+    expect(he.academy.testRegistry.notSetUp).toBe('הטסטים עוד לא מוגדרים');
   });
 
   it('keeps the per-trainee rows behind the summary', () => {
