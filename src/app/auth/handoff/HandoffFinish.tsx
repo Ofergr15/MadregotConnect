@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { handoffContext, readPendingVerifier, type HandoffContext } from '@/lib/auth/login-handoff';
 
 /**
@@ -29,6 +30,7 @@ import { handoffContext, readPendingVerifier, type HandoffContext } from '@/lib/
  */
 export function HandoffFinish() {
   const [ctx, setCtx] = useState<HandoffContext>('sheet');
+  const t = useTranslations('handoffFinish');
 
   useEffect(() => {
     const next = handoffContext(!!readPendingVerifier(), navigator.userAgent, navigator.maxTouchPoints ?? 0);
@@ -49,7 +51,7 @@ export function HandoffFinish() {
     return (
       <div className="fixed inset-0 z-10 flex flex-col items-center justify-center gap-4 bg-page px-6" dir="rtl">
         <div className="h-8 w-8 animate-spin rounded-full border-2 border-brand-600 border-t-transparent" />
-        <p className="text-sm font-medium text-ink-700">מסיימים את ההתחברות…</p>
+        <p className="text-sm font-medium text-ink-700">{t('finishing')}</p>
       </div>
     );
   }
@@ -61,15 +63,15 @@ export function HandoffFinish() {
   return (
     <div className="fixed inset-0 z-10 flex flex-col items-center justify-center bg-page px-6" dir="rtl" data-testid="handoff-browser">
       <div className="w-full max-w-sm rounded-3xl bg-white p-8 text-center shadow-sm">
-        <h1 className="text-xl font-bold text-ink-900">ההתחברות אושרה</h1>
+        <h1 className="text-xl font-bold text-ink-900">{t('approved')}</h1>
         <p className="mt-3 text-sm leading-relaxed text-ink-700">
-          אם התחלתם את ההתחברות בחלון או בלשונית אחרת, חזרו אליה — היא תמשיך מעצמה.
+          {t('otherTab')}
         </p>
         <Link
           href="/"
           className="mt-6 inline-flex min-h-[44px] w-full items-center justify-center rounded-full bg-brand-600 px-6 text-sm font-bold text-white"
         >
-          המשיכו בלשונית הזו
+          {t('continueHere')}
         </Link>
       </div>
     </div>

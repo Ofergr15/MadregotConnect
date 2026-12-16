@@ -6,7 +6,16 @@ export type BoardItem = {
   id: string; title?: string; priority?: string; stage?: string; needs_owner?: string;
   owner_session?: string | null; started?: string | null; done?: boolean; done_at?: string | null;
 };
-export type BoardAgent = { agent: string; role?: string | null; state?: string; what?: string; last?: string | null; ts?: string | null; stale?: boolean; action?: string | null };
+export type AgentDay = { ts: string; kind: string; item?: string | null; text?: string | null };
+export type BoardAgent = {
+  agent: string; role?: string | null; state?: string; what?: string; last?: string | null; ts?: string | null; stale?: boolean; action?: string | null;
+  /** The queue item the agent is on right now, when it named one. */
+  item?: { id: string; title?: string | null; stage?: string | null } | null;
+  /** When the current run started (its 'started' row). */
+  since?: string | null;
+  /** Today's rows from the agents' report feed, newest last. */
+  today?: AgentDay[];
+};
 
 export const STAGES = ['request', 'queued', 'working', 'qa', 'owner', 'live'] as const;
 export type Stage = (typeof STAGES)[number];
@@ -89,3 +98,71 @@ export function ago(fromIso: string | null | undefined, nowMs: number): { unit: 
   if (d < 86400) return { unit: 'h', n: Math.floor(d / 3600) };
   return { unit: 'd', n: Math.floor(d / 86400) };
 }
+
+// ── The team floor ─────────────────────────────────────────────────────────────
+// Five lanes, in the order the owner reads them: who is working right now, what broke,
+// who waits for their next scheduled run, who is called on demand, and who was never
+// switched on. "Never switched on" is grey, never red: it is not a failure.
+export type Floor = 'live' | 'problem' | 'scheduled' | 'ready' | 'notset';
+export const FLOORS: Floor[] = ['live', 'problem', 'scheduled', 'ready', 'notset'];
+
+export function floorOf(a: BoardAgent): Floor {
+  if (a.state === 'stopped') return 'notset';
+  if (a.state === 'failed' || a.stale) return 'problem';
+  if (a.state === 'running') return 'live';
+  if (a.state === 'scheduled' || nextRunText(a)) return 'scheduled';
+  return 'ready';
+}
+
+/** Why a problem row is a problem, so it can be said in plain words. */
+export type Cause = 'needs_input' | 'cut_off' | 'silent' | 'failed';
+export function causeOf(a: BoardAgent): Cause {
+  const txt = `${a.last ?? ''} ${a.what ?? ''}`;
+  if (/אישור|הרשא|permission|needs[_ ]input/i.test(txt)) return 'needs_input';
+  if (/נעצר|נקטע|לפני הסוף|cut off|killed/i.test(txt)) return 'cut_off';
+  if (a.stale && a.state !== 'failed') return 'silent';
+  return 'failed';
+}
+
+/** "HH:MM" of the next run, when the agent says it ("הבאה ב-12:08") or its role gives a cadence. */
+export function nextRunText(a: BoardAgent, nowMs: number = Date.now()): string | null {
+  const said = /הבא(?:ה)?\s*ב-?\s*(\d{1,2}:\d{2})/.exec(a.last ?? '');
+  if (said) return said[1];
+  const role = a.role ?? '';
+  if (/כבוי/.test(role)) return null;
+  const hhmm = (ms: number) => new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Jerusalem' });
+  const every = /כל\s*(\d+)\s*דק/.exec(role);
+  if (every && a.ts) {
+    const step = Number(every[1]) * 60e3;
+    let t = Date.parse(a.ts) + step;
+    while (t < nowMs) t += step;
+    return hhmm(t);
+  }
+  const hourly = /כל שעה\s*ב-?:(\d{2})/.exec(role);
+  if (hourly) {
+    const d = new Date(nowMs);
+    const min = Number(hourly[1]);
+    const cur = Number(d.toLocaleString('en-GB', { minute: '2-digit', timeZone: 'Asia/Jerusalem' }));
+    return hhmm(nowMs + ((min - cur + 60) % 60 || 60) * 60e3 - d.getSeconds() * 1e3);
+  }
+  const times = role.match(/\b\d{1,2}:\d{2}\b/g);
+  if (times?.length) {
+    const now = hhmm(nowMs);
+    const pad = (x: string) => x.padStart(5, '0');
+    return [...times].map(pad).sort().find((x) => x > now) ?? pad(times.map(pad).sort()[0]);
+  }
+  return null;
+}
+
+/** Which team-snapshot rows feed each station of the "brain and team" flow. */
+export const FLOW_MATCH = {
+  patrick: /^פטריק$/,
+  polish: /משפר iOS|ליטוש|ios polish/i,
+  qaGate: /^qa-gate$|בודק איכות/i,
+  coder: /^מחשב (2|שני)$/,
+  watchdog: /שומר סוכנים/,
+  bugHunter: /צייד באגים/,
+  dailyQaAgent: /^QA יומי/,
+  disk: /ניקוי דיסק/,
+  boardRefresh: /רענון (התור|לוח)/,
+} as const;

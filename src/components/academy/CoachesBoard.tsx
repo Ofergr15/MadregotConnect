@@ -5,6 +5,7 @@ import { useSWRConfig } from 'swr';
 import { ChevronLeft, Plus, UserPlus } from 'lucide-react';
 import { useApi, apiHeaders } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { SizedImg } from '@/components/SizedImg';
 import type { AcademyCoachesResponse } from '@/app/api/academy/coaches/route';
 import {
   buildCoachCards,
@@ -43,8 +44,7 @@ const FACES = 6;
 
 function Face({ name, url, ring = 'ring-card', size = 26 }: { name: string; url?: string | null; ring?: string; size?: number }) {
   if (url) {
-    // eslint-disable-next-line @next/next/no-img-element
-    return <img src={url} alt="" style={{ width: size, height: size }} className={cn('shrink-0 rounded-full object-cover ring-2', ring)} />;
+    return <SizedImg src={url} px={size} alt="" style={{ width: size, height: size }} className={cn('shrink-0 rounded-full object-cover ring-2', ring)} />;
   }
   return (
     <span
@@ -189,8 +189,7 @@ export function CoachesBoard({
               aria-label={`${card.name}, ${taken} מתאמנים`}
             >
               {card.avatarUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={card.avatarUrl} alt="" className="h-9 w-9 shrink-0 rounded-full object-cover" />
+                <SizedImg src={card.avatarUrl} px={36} alt="" className="h-9 w-9 shrink-0 rounded-full object-cover" />
               ) : (
                 <span className={cn('grid h-9 w-9 shrink-0 place-items-center rounded-full text-xs font-extrabold text-white', COACH_TINTS[i % COACH_TINTS.length])}>
                   {initialsOf(card.name)}
