@@ -1,4 +1,22 @@
 {
+  "academyTrendChart": {
+    "tabTrainees": "Trainees",
+    "titleTrainees": "Trainees each week",
+    "tabCompletion": "Completion",
+    "titleCompletion": "Plan completion",
+    "tabKm": "Km",
+    "titleKm": "Km per week",
+    "traineesCount": "{count} trainees",
+    "joinedCount": "{count} new",
+    "kmCount": "{km} km",
+    "runsCount": "{count} runs",
+    "notPlanned": "Not planned",
+    "ofPlan": "{percent}% of the plan",
+    "legendExisting": "Already here",
+    "legendJoined": "Joined that week",
+    "loadFailed": "Couldn't load the chart",
+    "noPlannedWeeks": "No weeks with a plan yet"
+  },
   "activityHeatmap": {
     "title": "Activity in the last year",
     "summary": "{km} km · {days} active days",
