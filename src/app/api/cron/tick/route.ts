@@ -33,6 +33,7 @@ import { recipientsForKind } from '@/lib/notifications/routing';
 import { CLUB_ACCOUNT_ROLE } from '@/lib/notifications/prefs';
 import { DEFAULT_NOTIFICATION_LOCALE, type NotificationLocale } from '@/lib/notifications/locale';
 import type { PushCopy } from '@/lib/notifications/copy';
+import { championsPendingCopy } from '@/lib/notifications/catalog';
 import { claimJoinedPolls } from '@/lib/surveys';
 import { runPainFollowups } from '@/lib/feedback/followups-server';
 import { israelNow, israelToday, getPlanWeekStart, addDaysToDateStr, shiftWeekStart } from '@/lib/utils';
@@ -66,6 +67,7 @@ import { overrideFor, withOverrideCopy, type OverrideStore } from '@/lib/week-se
 import { loadOverrides } from '@/lib/week-setup/server';
 import { sendDuePolls } from '@/lib/week-setup/planned-polls-server';
 import { isSummaryTick, writePackWeekSummaries } from '@/lib/packs/week-summary-server';
+import { isSendDay as isWeekSummarySendDay, runWeekSummaryPushes, type WeekSummaryRun } from '@/lib/week-summary/sender';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -289,6 +291,7 @@ async function run(request: Request) {
         const push = (locale: NotificationLocale) => ({
           ...build(locale), url, tag,
           category: 'workouts' as const,
+          quietKind: 'training_before',
           actions: [
             { action: 'rsvp_yes', title: RSVP_ACTION_LABELS[locale].yes },
             { action: 'rsvp_no', title: RSVP_ACTION_LABELS[locale].no },
@@ -360,6 +363,7 @@ async function run(request: Request) {
         const push = (locale: NotificationLocale) => ({
           ...build(locale), url, tag,
           category: 'workouts' as const,
+          quietKind: 'training_before',
           actions: [
             { action: 'rsvp_yes', title: RSVP_ACTION_LABELS[locale].yes },
             { action: 'rsvp_no', title: RSVP_ACTION_LABELS[locale].no },
@@ -773,6 +777,15 @@ async function run(request: Request) {
   const setupSnapshot = await runSetupSnapshots(supabase, now);
   if (setupSnapshot.sent) fired.push(`setupSnapshot → ${setupSnapshot.sent}`);
 
+  // ── Patrick worker watchdog: one push to the owner per outage, one on recovery ──
+  try {
+    const { runPatrickWatchdog } = await import('@/lib/patrick/watchdog');
+    const w = await runPatrickWatchdog(supabase, now);
+    if (w) fired.push(`patrickWorker → ${w}`);
+  } catch (err) {
+    cron.fail('patrick watchdog', err);
+  }
+
   // ── Plan builder: scheduled publishes + Garmin backoff retries (lib/plan-builder) ──
   try {
     const { runScheduledPlanPublishes } = await import('@/lib/plan-builder/server');
@@ -996,7 +1009,7 @@ async function run(request: Request) {
           if (fresh.length) {
             ({ sent } = await notifyStaff({
               kind: 'champions_pending', url: '/dashboard/records', tag: 'champions-pending', category: 'management',
-              copy: () => ({ title: '🏆 אלופי המדרגות', body: `${waiting.length === 1 ? 'תוצאה אחת מחכה' : `${waiting.length} תוצאות מחכות`} לאישור שלך` }),
+              copy: (locale) => championsPendingCopy(locale, { count: waiting.length }),
             }));
           }
         }
@@ -1111,6 +1124,19 @@ async function run(request: Request) {
     if (packSummaries.written) fired.push(`packWeekSummaries → ${packSummaries.written}`);
   }
 
+  // T94b: the weekly summary push, per runner on THEIR range's last day at THEIR time
+  // (lib/week-summary/sender.ts). Behind native_week_summary per runner, and a DRY RUN until
+  // app_settings week_summary_push = 'on' — the outcomes ride in the response either way.
+  let weekSummary: WeekSummaryRun | null = null;
+  if (isWeekSummarySendDay(weekday)) {
+    try {
+      weekSummary = await runWeekSummaryPushes(supabase, now);
+      if (weekSummary.sent) fired.push(`weekSummary → ${weekSummary.sent}`);
+    } catch (err) {
+      cron.fail('week summary', err);
+    }
+  }
+
   // Admin scheduled/recurring notifications are NOT sent from here any more: their own
   // cron (/api/cron/notifications) runs every minute, and the two used to collide.
 
@@ -1153,7 +1179,7 @@ async function run(request: Request) {
   if (timingError) console.warn('[cron/tick] could not record timing:', timingError.message);
 
   const errors = cron.finish({ fired: fired.length });
-  return NextResponse.json({ ok: true, israel: { weekday, hour }, fired, resolvedReports, setupSnapshot, testReminders, morningReminders, durationMs, errors });
+  return NextResponse.json({ ok: true, israel: { weekday, hour }, fired, resolvedReports, setupSnapshot, testReminders, morningReminders, weekSummary, durationMs, errors });
 }
 
 // ═════════════════════════════════════════════════════════════════════════════

@@ -1,6 +1,7 @@
 # API route auth inventory
 
 Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-14 (581 routes). Pinned by
+Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-15 (618 routes). Pinned by
 `src/__tests__/routeAuthInventory.test.ts`: a new route must either gate on a verified
 session (or CRON_SECRET / a device token / a signed URL) or be added to the public allowlist
 there with a reason — so this file and the code cannot silently drift apart. The test reads the
@@ -143,6 +144,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/academy/register` | GET,POST | acceptImported, notifyStaff | allowlisted |
 | `/api/academy/registration` | GET,PUT | requireAcademyManager | verified |
 | `/api/academy/registrations` | GET | requireAcademyManager | verified |
+| `/api/academy/report-preview` | GET | requireAcademyManager | verified |
 | `/api/academy/segments` | GET | resolveVerifiedCaller | verified |
 | `/api/academy/self-report` | POST | resolveVerifiedCaller | verified |
 | `/api/academy/settings` | GET,PUT | requireAcademyManager, requireStaffCaller | verified |
@@ -223,6 +225,8 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/admin/entry-queue/nudge` | POST | nudgeOne, requireStaffCaller | verified |
 | `/api/admin/entry-queue/remove` | POST | requireStaffCaller | verified |
 | `/api/admin/entry-queue` | GET | requireStaffCaller | verified |
+| `/api/admin/errors` | GET | resolveVerifiedCaller | verified |
+| `/api/admin/finance` | GET | resolveVerifiedCaller | verified |
 | `/api/admin/finance/remind` | POST | notifyAthlete, resolveVerifiedCaller | verified |
 | `/api/admin/finance/unpaid` | GET | resolveVerifiedCaller | verified |
 | `/api/admin/finance` | GET | resolveVerifiedCaller | verified |
@@ -241,10 +245,14 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/admin/move` | GET,POST | gate, requireSession, sendPushDetailed | verified |
 | `/api/admin/native-min-version` | GET,PUT | resolveVerifiedCaller | verified |
 | `/api/admin/needs-you` | GET | requireStaffCaller | verified |
+| `/api/admin/not-run/message` | POST | requireStaffCaller | verified |
+| `/api/admin/not-run` | GET | requireStaffCaller | verified |
+| `/api/admin/notifications` | GET,PUT | resolveVerifiedCaller | verified |
 | `/api/admin/notifications/image` | POST | requireApprover | verified |
 | `/api/admin/notifications` | GET,PUT | resolveVerifiedCaller | verified |
 | `/api/admin/onboarding-funnel` | GET | requireSession | verified |
 | `/api/admin/overview` | GET | requireStaff | verified |
+| `/api/admin/pack-move` | POST | requireStaffCaller | verified |
 | `/api/admin/partner-orders` | GET | resolveVerifiedCaller | verified |
 | `/api/admin/people/delete` | POST | requireStaffCaller | verified |
 | `/api/admin/people` | GET | requireStaff | verified |
@@ -259,17 +267,26 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/admin/podium` | GET,POST | requireStaffCaller, sendOpenPush | verified |
 | `/api/admin/pro/week` | PUT | requireStaffCaller | verified |
 | `/api/admin/publish/message` | POST | publishGate, sendPushLocalized | verified |
+| `/api/admin/race-live/pull` | POST | requireStaffCaller | verified |
 | `/api/admin/push-health` | GET | resolveVerifiedCaller | verified |
 | `/api/admin/registrations/approve` | POST | notifyAthlete, requireSession | verified |
 | `/api/admin/registrations/link` | POST | notifyAthlete, requireSession | verified |
 | `/api/admin/registrations/resend` | POST | requireSession | verified |
 | `/api/admin/registrations` | GET | requireSession | verified |
 | `/api/admin/roles` | GET,POST,PUT | notifyAthlete, resolveVerifiedCaller | verified |
+| `/api/admin/scheduled-composer/[id]` | DELETE,PATCH | composerGate | verified |
+| `/api/admin/scheduled-composer/preview` | POST | composerGate | verified |
+| `/api/admin/scheduled-composer` | GET,POST | composerGate | verified |
 | `/api/admin/season/next/open` | POST | requireStaffCaller | verified |
 | `/api/admin/season/next` | GET,PUT | requireStaffCaller | verified |
+| `/api/admin/signup-queue` | GET,POST | gate, requireSession | verified |
 | `/api/admin/status` | GET | requireStaff | verified |
-| `/api/admin/store/orders/[id]` | PATCH | requireSession | verified |
-| `/api/admin/store/orders` | GET | requireSession | verified |
+| `/api/admin/store/orders` | GET | resolveVerifiedCaller | verified |
+| `/api/admin/store/orders/[id]` | PATCH | resolveVerifiedCaller | verified |
+| `/api/admin/store/orders/[id]/email-preview` | GET | resolveVerifiedCaller | verified |
+| `/api/admin/store/orders` | GET | resolveVerifiedCaller | verified |
+| `/api/admin/store/orders/[id]/history` | GET | resolveVerifiedCaller | verified |
+| `/api/admin/store/products` | GET,POST | requireSession | verified |
 | `/api/admin/store/products/[id]` | PATCH | requireSession | verified |
 | `/api/admin/store/products/image` | POST | requireSession | verified |
 | `/api/admin/store/products` | GET,POST | requireSession | verified |
@@ -284,6 +301,8 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/admin/trainee-data-coverage` | GET | resolveVerifiedCaller | verified |
 | `/api/admin/users` | DELETE,GET,PUT | requireStaff, resolveVerifiedCaller | verified |
 | `/api/admin/view-as` | GET | requireSession | verified |
+| `/api/admin/week-summary-default` | GET,PUT | requireStaffCaller | verified |
+| `/api/athletes` | DELETE,GET,POST,PUT | afterPackMove, notifyPackScheduled, requireSession, requireStaff | verified |
 | `/api/athletes/[id]/availability` | PUT | notifyStaff, resolveVerifiedCaller, staff | verified |
 | `/api/athletes/[id]/connections` | GET | resolveVerifiedCaller | verified |
 | `/api/athletes/[id]/pace-at-hr` | GET | requireCallerForAthlete, staff | verified |
@@ -309,6 +328,8 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/athletes/update-group` | POST | resolveVerifiedCaller | verified |
 | `/api/athletes/volume-history` | GET | resolveVerifiedCaller | verified |
 | `/api/athletes` | DELETE,GET,POST,PUT | afterPackMove, notifyPackScheduled, requireSession, requireStaff | verified |
+| `/api/athletes/[id]/headline` | GET | resolveVerifiedCaller | verified |
+| `/api/attendance` | GET,POST | resolveVerifiedCaller | verified |
 | `/api/attendance/checkin` | DELETE,GET,POST | resolveVerifiedCaller | verified |
 | `/api/attendance/checkins` | GET | requireStaffCaller | verified |
 | `/api/attendance/lineup` | GET | resolveVerifiedCaller | verified |
@@ -348,6 +369,9 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/coach/athlete/[id]/notes/[noteId]` | DELETE,PATCH | requireStaffCaller | verified |
 | `/api/coach/athlete/[id]/notes` | GET,POST | requireStaffCaller | verified |
 | `/api/coach/athlete/[id]` | GET | requireStaffCaller | verified |
+| `/api/coach/athlete/[id]/notes/[noteId]` | DELETE,PATCH | requireStaffCaller | verified |
+| `/api/coach/athlete/[id]/notes` | GET,POST | requireStaffCaller | verified |
+| `/api/coach/lists` | GET,POST | requireStaff, requireStaffCaller | verified |
 | `/api/coach/lists/[id]` | DELETE,PUT | requireStaffCaller | verified |
 | `/api/coach/lists` | GET,POST | requireStaff, requireStaffCaller | verified |
 | `/api/coach/message` | POST | notifyAthlete, requireStaffCaller | verified |
@@ -368,10 +392,14 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/cron/partner-orders` | GET,POST | - | cron |
 | `/api/cron/photos-mirror` | GET | sendConfirmedAlert | cron |
 | `/api/cron/race-live` | GET,POST | - | cron |
+| `/api/cron/retention` | GET,POST | - | cron |
+| `/api/cron/scheduled-composer` | GET,POST | - | cron |
 | `/api/cron/sync` | GET,POST | runScheduledHistoryBackfill | cron |
 | `/api/cron/tick` | GET,POST | afterPackMove, dispatchDueTestReminders, dispatchMorningReminders, dispatchScheduledMoments, gateState, notifyAthlete, notifyStaff, reconcileResolvedReports, runPainFollowups, runPendingReminders, runPodiumPushes, runScheduledPlanPublishes, runSessionPhotoFolders, sendDuePolls, sendEveningWatchReminders, sendMeetupReminders, sendPushLocalized, sendSoonReminders | cron |
 | `/api/cron/wellness` | GET,POST | - | cron |
+| `/api/cron/week-summary-push` | GET | - | cron (fails closed without CRON_SECRET; dry run, sends nothing) |
 | `/api/cron/workout-watch` | GET,POST | sendPushLocalized | cron |
+| `/api/cron/your-week` | GET | - | cron |
 | `/api/dashboard/stats` | GET | requireStaff | verified |
 | `/api/dashboard/weekly` | GET | resolveVerifiedCaller | verified |
 | `/api/day-session/late` | DELETE,POST | requireStaffCaller, sendLatePush | verified |
@@ -398,6 +426,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/events/images` | POST | requireStaff | verified |
 | `/api/events/resolve-map-link` | POST | requireSession | verified |
 | `/api/events` | GET,POST | optionalCaller, requireSession, sendPushLocalized | verified |
+| `/api/events/[id]/rsvp-reminder` | GET | requireStaffCaller | verified |
 | `/api/features/[feature]/athletes/[id]` | GET | requireStaffCaller | verified |
 | `/api/features/[feature]/enablements` | GET,PUT | requireStaffCaller | verified |
 | `/api/features/me` | GET | resolveVerifiedCaller | verified |
@@ -415,7 +444,10 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/feed/pinned` | GET | requireSession | verified |
 | `/api/feed/posts` | DELETE,POST | notifyMentions, requireAthlete, requireSession, sendPushLocalized | verified |
 | `/api/feed/session-photos` | GET | requireSession | verified |
+| `/api/feed/top` | GET | requireSession (+ each composed route's own gate, run in-process with the caller's headers) | verified |
 | `/api/feed` | GET | requireSession | verified |
+| `/api/feedback-prompts` | GET | resolveVerifiedCaller | verified |
+| `/api/feedback` | DELETE,GET,PATCH,POST,PUT | notifyReportResolved, notifyStaff, requireStaff, resolveVerifiedCaller | verified |
 | `/api/feedback-prompts/[activityId]/dismiss` | POST | resolveVerifiedCaller | verified |
 | `/api/feedback-prompts` | GET | resolveVerifiedCaller | verified |
 | `/api/feedback` | DELETE,GET,PATCH,POST,PUT | notifyReportResolved, notifyStaff, requireStaff, resolveVerifiedCaller | verified |
@@ -432,7 +464,11 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/group-chat/mute` | PUT | resolveVerifiedCaller | verified |
 | `/api/group-chat/photos` | GET,POST | resolveVerifiedCaller | verified |
 | `/api/group-chat/push-preview` | POST | requireStaffCaller | verified |
+| `/api/group-chat/reactions` | DELETE,POST | gate, resolveVerifiedCaller | verified |
 | `/api/group-chat` | GET,POST | resolveVerifiedCaller | verified |
+| `/api/group-chat/read` | POST | resolveVerifiedCaller | verified |
+| `/api/group-chat/search` | GET | resolveVerifiedCaller | verified |
+| `/api/group-chat/unread` | GET | resolveVerifiedCaller | verified |
 | `/api/groups` | DELETE,GET,POST,PUT | requireSession, requireStaff | verified |
 | `/api/groups/leaderboard` | GET | requireMember | verified |
 | `/api/groups/standings` | GET | requireMember | verified |
@@ -455,6 +491,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/me/progress-summary` | GET | resolveVerifiedCaller | verified |
 | `/api/me/story-prefs` | GET,PUT | resolveVerifiedCaller | verified |
 | `/api/me/watch/resend` | POST | requireAthlete, resendOwnDay | verified |
+| `/api/members/search` | GET | resolveVerifiedCaller (+ approved member, 30/min) | verified |
 | `/api/moderation/actions` | GET | requireStaffCaller | verified |
 | `/api/moderation/block` | DELETE,GET,POST | resolveVerifiedCaller | verified |
 | `/api/moderation/report` | GET,PATCH,POST | notifyStaff, requireStaffCaller, resolveVerifiedCaller | verified |
@@ -501,10 +538,20 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/pain-reports/recipients` | GET | resolveVerifiedCaller | verified |
 | `/api/pain-reports` | GET,POST | notifyStaff, resolveVerifiedCaller, sendPainAlert | verified |
 | `/api/parse-workout` | POST | requireSession | verified |
+| `/api/patrick/answer` | POST | requirePatrickOwner (resolveVerifiedCaller, super user only) | verified |
+| `/api/patrick/inbox` | POST | requirePatrickOwner (resolveVerifiedCaller, super user only) | verified |
+| `/api/patrick/messages` | GET | requirePatrickOwner (resolveVerifiedCaller, super user only) | verified |
+| `/api/patrick/state` | GET | requirePatrickOwner (resolveVerifiedCaller, super user only) | verified |
+| `/api/patrick/worker/claim` | GET,POST | patrickWorkerGate (patrick_worker_keys SHA-256) | worker-key |
+| `/api/patrick/worker/say` | POST | patrickWorkerGate (patrick_worker_keys SHA-256) | worker-key |
+| `/api/patrick/worker/snapshot` | POST | patrickWorkerGate (patrick_worker_keys SHA-256) | worker-key |
 | `/api/perks/core` | GET | resolveVerifiedCaller | verified |
 | `/api/perks` | GET | resolveVerifiedCaller | verified |
 | `/api/photos/albums/photos` | GET | requireMember | verified |
 | `/api/photos/albums` | GET | requireMember | verified |
+| `/api/photos` | GET | verifyRequest | verified |
+| `/api/photos/browse` | GET | resolveVerifiedCaller | verified |
+| `/api/photos` | GET | verifyRequest | verified |
 | `/api/photos/browse/folder` | GET | requireMember | verified |
 | `/api/photos/browse/img` | GET | - | allowlisted |
 | `/api/photos/browse/video` | GET | - | allowlisted |
@@ -524,6 +571,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/photos/tags/approve` | POST | tagsGate | verified |
 | `/api/photos/tags/mine` | GET | tagsGate | verified |
 | `/api/photos/tags` | DELETE,GET,POST | tagsGate | verified |
+| `/api/photos/uploads` | DELETE,GET,PATCH,POST | requireMember, requireStaffCaller | verified |
 | `/api/photos/video-timing` | POST | requireMember | verified |
 | `/api/photos` | GET | verifyRequest | verified |
 | `/api/ping` | GET | - | allowlisted |
@@ -584,11 +632,13 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/race-live/[eventId]/manual` | POST | requireStaffCaller | verified |
 | `/api/race-live/[eventId]/map` | PUT | resolveVerifiedCaller | verified |
 | `/api/race-live/[eventId]/official-backfill` | POST | resolveVerifiedCaller | verified |
+| `/api/race-live/[eventId]/official-results` | POST | requireStaffCaller | verified |
 | `/api/race-live/[eventId]/position` | DELETE,POST | resolveVerifiedCaller | verified |
 | `/api/race-live/[eventId]/preflight` | GET | resolveVerifiedCaller | verified |
 | `/api/race-live/[eventId]/results-v2` | GET | resolveVerifiedCaller | verified |
 | `/api/race-live/[eventId]/results` | GET | resolveVerifiedCaller | verified |
 | `/api/race-live/[eventId]/settings` | GET,PUT | resolveVerifiedCaller | verified |
+| `/api/race-live/[eventId]/start` | GET,PUT | requireStaffCaller | verified |
 | `/api/race-live/[eventId]/status` | GET | resolveVerifiedCaller | verified |
 | `/api/race-live/[eventId]/watch-link` | PUT | resolveVerifiedCaller | verified |
 | `/api/race-live/[eventId]` | GET | resolveVerifiedCaller | verified |
@@ -620,6 +670,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/sponsors/manage` | GET,POST | sponsorStaffGate, requireStaffCaller | verified |
 | `/api/sponsors` | GET | resolveVerifiedCaller | verified |
 | `/api/staff/attention` | GET | resolveVerifiedCaller | verified |
+| `/api/staff/personal-workout` | POST | requireSession | verified |
 | `/api/store/orders` | GET,POST | notifyStaff, requireCallerForAthlete | verified |
 | `/api/store/products` | GET | - | allowlisted |
 | `/api/stories/annual` | GET | resolveVerifiedCaller, storyAccess | verified |
@@ -650,6 +701,9 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/week-setup/skip` | POST | requireStaffCaller | verified |
 | `/api/week-setup/watches` | GET | requireStaffCaller | verified |
 | `/api/week-setup` | GET | loadWeek, requireStaffCaller | verified |
+| `/api/week-story` | GET,PATCH | resolveVerifiedCaller | verified |
+| `/api/week-summary/settings` | DELETE,GET,PUT | resolveVerifiedCaller | verified |
+| `/api/week-summary` | GET | resolveVerifiedCaller | verified |
 | `/api/week-story/card` | GET | resolveVerifiedCaller | verified |
 | `/api/week-story/compare` | GET | resolveVerifiedCaller | verified |
 | `/api/week-story` | GET,PATCH | resolveVerifiedCaller | verified |

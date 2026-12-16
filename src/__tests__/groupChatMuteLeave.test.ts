@@ -36,7 +36,7 @@ vi.mock('@/lib/group-chat/server', () => ({
 vi.mock('@/lib/stream/server', () => ({
   CHANNEL_TYPE: 'messaging',
   getStreamServerClient: () => ({
-    channel: () => ({ removeMembers, addMembers }),
+    channel: () => ({ removeMembers, addMembers, sendMessage }),
     queryChannels: async () => [],
   }),
 }));
@@ -164,7 +164,7 @@ describe('push respects the mute', () => {
     seed('none');
     await messages.POST(json('/api/group-chat/messages', 'POST', { groupId: GROUP, text: 'שלום' }));
     expect(notifyAthlete).toHaveBeenCalledTimes(2);
-    expect(await chatExclusions(db.client as never, GROUP, [ME])).toEqual({ muted: new Set(), left: new Set() });
+    expect(await chatExclusions(db.client as never, GROUP, [ME])).toEqual({ muted: new Set(), left: new Set(), readFailed: false });
   });
 });
 
@@ -185,8 +185,9 @@ describe('POST/DELETE /api/group-chat/leave', () => {
     as(ME);
     await messages.POST(json('/api/group-chat/messages', 'POST', { groupId: GROUP, text: 'שלום' }));
     expect(notifyAthlete.mock.calls.map(([o]) => o.athleteId)).toEqual([THIRD]);
-    // ...and the send does not put them back into the Stream channel.
-    expect(ensureGroupChannel).toHaveBeenLastCalledWith(GROUP, [ME, THIRD]);
+    // ...and the send does not put them back into the Stream channel (a send runs no membership sync at all).
+    expect(ensureGroupChannel).not.toHaveBeenCalled();
+    expect(addMembers).not.toHaveBeenCalled();
   });
 
   it('rejoining puts them back: list, Stream, push', async () => {

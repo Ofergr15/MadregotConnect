@@ -855,6 +855,10 @@ like an academy-only trainee — their own `weekly_plans` rows (academy or not) 
 day sessions — on the home (`/api/dashboard/weekly`), `/api/me/plan-history`, `/api/plans/week`, the feed week
 target and the watch (`loadOwnWeek`, `resendOwnDay`). A failed youth read keeps the club week (not youth data).
 Pinned by `src/__tests__/youthOwnWeekY2.test.ts`.
+**No AI for youth** (owner rule 14.12, a narrowing; flag `youth_no_ai`, club scope, **default off**; a failed flag read counts as on): `POST /api/run-chat/[chatId]/ai` refuses a model turn (403
+`youth_no_ai`) when the chat's runner is a youth or the caller is a youth — staff included — before the turn is
+claimed, Stream is read or the model is called; a failed youth read refuses too (`aiWithheld`, `lib/youth/no-ai.ts`; switch `youthGuardOn`, `lib/youth/flag-guard.ts`).
+Pinned by `src/__tests__/youthNoAiRunChat.test.ts`.
 
 Recorded exposure change, **2026-12-13** (set 13.12 C10, a new read + write for minors; migration 415 unapplied;
 flag `youth_u21` stays **off**, club scope): **the U21 youth ↔ staff thread**, GET/POST `/api/youth/messages`
@@ -896,6 +900,33 @@ registrant (same email), active, not staff, with no extra roles (409 each, nothi
 (red flags + clearance time), `youth_guardian_consent` under 18 (placeholder wording version), then the athlete row.
 Marking moves the athlete into the closed world at once (the 60 s youth cache is cleared on this instance). No un-mark
 route. Contract `docs/native-contracts/youth-mark.md`; pinned by `src/__tests__/youthAdminMark.test.ts`.
+Recorded change, **2026-12-11** (T94b, draft — `native_week_summary`, default off): the native
+weekly summary. `GET /api/week-summary` returns the CALLER's own runs, km, run time, Garmin run
+calories, average sleep and resting HR for one week of their chosen range — self only, no
+athleteId parameter even for staff, `Cache-Control: private, no-store` (sleep/HR are health
+data). The range (Sun–Sat or Mon–Sun) is the feature's own and lives only in
+`lib/week-summary`; it does **not** move the activity-week rule above. Settings: the runner's in
+`notification_prefs.weekSummary`, the club default in `app_settings.week_summary_default`
+(staff, `/api/admin/week-summary-default`); the runner wins field by field. The push
+(`cron/tick` → `lib/week-summary/sender.ts`) goes on the range's last day at the runner's time
+and is a dry run until `app_settings.week_summary_push = 'on'`. No migration.
+
+Recorded exposure change, **2026-12-16** (Patrick console, migration 450): `/api/patrick/*`
+is the **first route whose input reaches an agent session that can execute on a dev
+machine** — the owner's chat to the Patrick agent, which a worker on the owner's Mac hands
+to `claude -p --resume`. So the four owner routes (`state`, `messages`, `inbox`, `answer`)
+are **owner-only**: `caller.isSuperUser` from the verified JWT (`requirePatrickOwner` in
+`src/lib/patrick/core.ts`) — not the `admin` role, not staff. The three
+`/api/patrick/worker/*` routes are a **new public bearer surface**: no session, a bearer
+whose SHA-256 must match a non-revoked row in `patrick_worker_keys` (hashed, revocable via
+`revoked_at`; the raw secret lives only in `~/.patrick/worker-secret` on the Mac, never in
+an env var). `worker/say` is capped at 10 rows/minute (429) and snapshots are pruned to 50
+per kind. Everything stored is **data**: nothing on the server executes, and the worker's
+standing rule is that upload / deploy / git push / exposure changes need a **second
+confirmation outside the app** — a chat line is never enough. Push bodies are **fixed
+text** ("פטריק שואל — פתח את הקונסולה"), never message content. Snapshots carry queue
+ids/titles, agent heartbeats and reports — no member PII. Pinned by
+`src/__tests__/patrickConsole.test.ts`.
 
 ## The AI parser — the accuracy-critical path
 

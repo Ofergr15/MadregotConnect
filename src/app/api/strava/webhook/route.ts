@@ -2,6 +2,10 @@ import { after, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { runStravaSyncRequest } from '../sync-activities/route';
 import { createSeenSet, eventKey, fromOurSubscription, webhookDecision, type StravaEvent } from '@/lib/strava/webhook-dedupe';
+import {
+  claimStravaEvent, cooldownKey, createCooldown, purgeOldStravaEvents, subscriptionMissingInProduction,
+  syncCooldownMs, verifyStravaEvent, verifyTokenMatches, type EventStore,
+} from '@/lib/strava/webhook-verify';
 
 // Task 95: idempotency keyed by the Strava activity id (lib/strava/webhook-dedupe.ts).
 const seenEvents = createSeenSet();
@@ -11,6 +15,11 @@ const seenEvents = createSeenSet();
 const inflightOwners = new Set<string>();
 const rerunOwners = new Set<string>();
 const MAX_RERUNS = 3;
+// Round 12 (#338): at most one webhook-triggered sync per owner per STRAVA_WEBHOOK_SYNC_COOLDOWN_SEC
+// (default 60 s) — per instance here, across instances via a claim row in strava_webhook_events.
+const cooldown = createCooldown();
+/** For tests. */
+export function resetWebhookCooldown(): void { cooldown.reset(); }
 
 export const dynamic = 'force-dynamic';
 // The ack is instant; the after() sync behind it is a whole athlete's Strava sync and
@@ -31,7 +40,8 @@ export async function GET(request: Request) {
   const token = searchParams.get('hub.verify_token');
   const challenge = searchParams.get('hub.challenge');
 
-  if (mode === 'subscribe' && token && token === process.env.STRAVA_WEBHOOK_VERIFY_TOKEN) {
+  // Constant-time compare; an empty or missing token never matches (round 12, from #284).
+  if (mode === 'subscribe' && verifyTokenMatches(token, process.env.STRAVA_WEBHOOK_VERIFY_TOKEN)) {
     return NextResponse.json({ 'hub.challenge': challenge });
   }
   return NextResponse.json({ error: 'Verification failed' }, { status: 403 });
@@ -57,11 +67,22 @@ const ack = () => NextResponse.json({}, { status: 200 });
 export async function POST(request: Request) {
   const payload = await request.json().catch(() => null);
   if (!payload || typeof payload !== 'object') return ack();
+  // Production without a configured subscription id: refuse everything (still the same 200 {}).
+  if (subscriptionMissingInProduction()) {
+    console.warn('strava webhook: STRAVA_WEBHOOK_SUBSCRIPTION_ID unset in production, event refused');
+    return ack();
+  }
   if (!fromOurSubscription(payload)) {
     console.warn('strava webhook: foreign subscription_id, ignored');
     return ack();
   }
-  const event = payload as StravaEvent;
+  // Strict shape (Strava's exact fields and types) + replay window; no DB read.
+  const verified = verifyStravaEvent(payload);
+  if (!verified.ok) {
+    console.warn('strava webhook: refused,', verified.reason);
+    return ack();
+  }
+  const event: StravaEvent = verified.event;
   if (webhookDecision(event, { firstTime: true, alreadyStored: false, inflight: false }) === 'ignore') return ack();
 
   const owner = String(event.owner_id);
@@ -73,12 +94,23 @@ export async function POST(request: Request) {
     console.info('strava webhook:', decision);
     return ack();
   }
+  const coolMs = syncCooldownMs();
+  if (!cooldown.take(owner, coolMs)) {
+    console.info('strava webhook: skip_cooldown');
+    return ack();
+  }
 
   inflightOwners.add(owner);
   // After the ack, not before it: Strava wants the 200 within 2 s, and nothing about the answer
   // may depend on who the owner is. after() keeps the work alive within maxDuration.
   after(async () => {
     try {
+      // Cross-instance: another instance (or a cold-started retry) may already have taken this
+      // event, or this owner's cooldown slot. 'unknown' (table missing / insert failed) = go on.
+      const store = createServerClient() as unknown as EventStore;
+      if (key && (await claimStravaEvent(store, `event:${key}`)) === 'duplicate') { console.info('strava webhook: skip_retry (claimed)'); return; }
+      if (coolMs > 0 && (await claimStravaEvent(store, cooldownKey(owner, coolMs))) === 'duplicate') { console.info('strava webhook: skip_cooldown (claimed)'); return; }
+      void purgeOldStravaEvents(store);
       await processEvent(event);
       // A create that arrived while that pass ran: one more pass (bounded).
       for (let pass = 0; pass < MAX_RERUNS && rerunOwners.delete(owner); pass++) {

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 const sent: any[] = [];
-vi.mock('@/lib/push', () => ({ notifyAthlete: vi.fn(async (o: any) => { sent.push(o); return {}; }) }));
+vi.mock('@/lib/push', () => { const notifyAthlete = vi.fn(async (o: any) => { sent.push(o); return {}; }); return { notifyAthlete, notifyAthletes: async (l: any[]) => Promise.allSettled(l.map((o) => (notifyAthlete as any)(o))) }; });
 import { notifyPlanReady } from '@/lib/plan-builder/server';
 
 function db(rows: any[]) {

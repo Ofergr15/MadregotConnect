@@ -36,7 +36,7 @@ function seed() {
       race_splits: ['event_id', 'athlete_id', 'point', 'elapsed_sec', 'source', 'recorded_at'],
       race_positions: ['event_id', 'athlete_id', 'lat', 'lon', 'distance_m', 'elapsed_sec', 'at'],
       race_map_viewers: ['event_id', 'athlete_id'],
-      athletes: ['id', 'name', 'avatar_url'],
+      athletes: ['id', 'name', 'avatar_url', 'group_id'],
       event_group_assignments: ['event_id', 'athlete_id', 'group_id'],
     },
     unique: { race_positions: [['event_id', 'athlete_id']] },

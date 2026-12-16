@@ -32,6 +32,10 @@ import { FEATURES } from '@/lib/features/flags';
  * 13.12: + youth_u21 (native C11 r-u21-app, the youth shell for a u21 caller; owner: stays off).
  * 13.12 (owner F2): + joiners_in_progress (the joiners screen's in-progress list + remind, docs/native-contracts/joiners-in-progress.md).
  * 13.12 (owner F3): + notif_read_sync (mark all read synced across devices, docs/native-contracts/notifications-read-sync.md).
+ * 15.12: + the 9 native r-chat-standard keys (native_chat_live / _unread_divider / _history / _reactions / _links /
+ *        _photos_v2 / _app_badge, native_run_chat_scroll, native_chat_converge).
+ * 15.12: + native_inbox_app_badge (IC-1 r-ic1-badge), native_offline_launch (IC-4 r-ic4-offline-launch).
+ * 11.12 (T94b): + native_week_summary (weekly summary card, editor, share, club default, per-range push).
  */
 const NATIVE_KEYS = [
   "academy_chat_send",
@@ -78,9 +82,17 @@ const NATIVE_KEYS = [
   "native_bug_report",
   "native_celebrations",
   "native_challenges_hub",
+  "native_chat_app_badge",
+  "native_chat_converge",
   "native_chat_group_edit",
+  "native_chat_history",
+  "native_chat_links",
+  "native_chat_live",
   "native_chat_mute",
   "native_chat_photos",
+  "native_chat_photos_v2",
+  "native_chat_reactions",
+  "native_chat_unread_divider",
   "native_club_leaderboards",
   "native_club_podium",
   "native_club_stories",
@@ -105,6 +117,7 @@ const NATIVE_KEYS = [
   "native_feed_scope",
   "native_flag_catalog",
   "native_foreground_refresh",
+  "native_inbox_app_badge",
   "native_inbox_fold_likes",
   "native_inbox_fold_runs",
   "native_inbox_kudos",
@@ -162,8 +175,10 @@ const NATIVE_KEYS = [
   "native_mgmt_u21_admin",
   "native_mgmt_users",
   "native_mgmt_waiting",
+  "native_official_results",
   "native_notif_categories_v2",
   "native_official_results",
+  "native_offline_launch",
   "native_onboarding_setup",
   "native_pack_chat",
   "native_pack_runs",
@@ -193,6 +208,7 @@ const NATIVE_KEYS = [
   "native_rsvp_ink",
   "native_run_best_km",
   "native_run_chat_polish",
+  "native_run_chat_scroll",
   "native_run_intervals",
   "native_run_linked",
   "native_run_plan_match",
@@ -235,6 +251,7 @@ const NATIVE_KEYS = [
   "native_week_session_headline",
   "native_week_setup_progress",
   "native_week_share",
+  "native_week_summary",
   "native_week_swipe",
   "native_week_ten",
   "native_week_tomorrow_rsvp",
@@ -265,6 +282,8 @@ const NATIVE_KEYS = [
   "teammate_full",
   "u21_entry",
   "valencia_v3",
+  "valencia_v4",
+  "valencia_v4_extras",
   "week_summary",
   "wellness_strip",
   "youth_u21",

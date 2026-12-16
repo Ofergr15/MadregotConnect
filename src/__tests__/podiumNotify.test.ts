@@ -2,10 +2,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { podiumDb } from './helpers/podiumDb';
 
 /** lib/podium/notify.ts: the round's three cron pushes and the per-runner messages (round 6, task 169). */
-type Push = { athleteId?: string; kind: string; tag: string; title?: string; body?: string; copy?: () => { title: string; body: string } };
+type Push = { athleteId?: string; kind: string; tag: string; title?: string; body?: string; copy?: (locale?: 'he' | 'en') => { title: string; body: string } };
+/** The words a runner reading `locale` gets — every podium push now builds them per recipient. */
+const words = (p: Push, locale: 'he' | 'en' = 'he') => p.copy!(locale);
 const pushes: Push[] = [];
 const staff: Push[] = [];
-vi.mock('@/lib/push', () => ({ notifyAthlete: async (p: Push) => { pushes.push(p); } }));
+vi.mock('@/lib/push', () => { const notifyAthlete = async (p: Push) => { pushes.push(p); }; return { notifyAthlete, notifyAthletes: async (l: any[]) => Promise.allSettled(l.map((o) => (notifyAthlete as any)(o))) }; });
 vi.mock('@/lib/notifications/staff', () => ({ notifyStaff: async (p: Push) => { staff.push(p); } }));
 vi.mock('@/lib/podium/site', () => ({ readItem: async () => null, findByBarcode: async () => null }));
 const N = await import('@/lib/podium/notify');
@@ -54,8 +56,9 @@ describe('runPodiumPushes', () => {
     expect(await N.runPodiumPushes(db.client, now)).toEqual(['podiumRemind → 2']);
     const byId = Object.fromEntries(pushes.map((p) => [p.athleteId, p]));
     expect(Object.keys(byId).sort()).toEqual(['a2', 'a3']);
-    expect(byId.a2.title).toContain('עוד לא נשלחה');
-    expect(byId.a3.title).toContain('נסגרת מחר');
+    expect(words(byId.a2).title).toContain('עוד לא נשלחה');
+    expect(words(byId.a3).title).toContain('נסגרת מחר');
+    expect(words(byId.a3, 'en').title).toContain('closes tomorrow');
     pushes.length = 0;
     expect(await N.runPodiumPushes(db.client, now)).toEqual([]);
   });
@@ -67,7 +70,7 @@ describe('runPodiumPushes', () => {
     order('a3', false, { p1: 1 }); // a draft: not counted
     const now = new Date('2026-11-10T02:00:00Z');
     expect(await N.runPodiumPushes(db.client, now)).toEqual(['podiumLocked → 2']);
-    const copy = staff[0].copy!();
+    const copy = words(staff[0]);
     expect(copy.body).toContain('2 הזמנות · 9 פריטים · ≈₪210.');
     expect(copy.body).toContain('1 מעל התקציב');
     expect(await N.runPodiumPushes(db.client, now)).toEqual([]);
@@ -108,7 +111,7 @@ describe('messages to one runner', () => {
   const round = () => toRound(db.round({ budgets: {} }));
   it('askApproval names the overage', async () => {
     await N.askApproval({ round: round(), athleteId: 'a1', name: 'One', total: 180, orderId: 'o1' });
-    expect(staff[0].copy!().body).toContain('ההפרש ₪30');
+    expect(words(staff[0]).body).toContain('ההפרש ₪30');
   });
   it.each([
     ['approved', 180, 'נשאר להעביר את ההפרש: ₪30'],
@@ -118,13 +121,14 @@ describe('messages to one runner', () => {
     ['orderedFor', 90, '₪90 מתוך ₪150'],
   ] as const)('tellRunner %s', async (kind, total, text) => {
     await N.tellRunner({ athleteId: 'a1', kind, round: round(), total, actorId: null });
-    expect(pushes[0].body).toContain(text);
+    expect(words(pushes[0]).body).toContain(text);
     expect(pushes[0].tag).toBe(`podium-${kind}-r1`);
   });
   it('tellDelivered: all arrived vs some missing, and what is owed', async () => {
     await N.tellDelivered({ athleteId: 'a1', round: round(), actorId: null, share: { got: { p1: 2 }, missing: {}, missingValue: 0, owes: 0 } as never });
-    expect(pushes[0].body).toBe('קיבלת את כל 2 הפריטים.');
+    expect(words(pushes[0]).body).toBe('קיבלת את כל 2 הפריטים.');
     await N.tellDelivered({ athleteId: 'a1', round: round(), actorId: null, share: { got: { p1: 2 }, missing: { p2: 1 }, missingValue: 30, owes: 12 } as never });
-    expect(pushes[1].body).toBe('קיבלת 2 מתוך 3 פריטים. 1 לא הגיעו מהחנות (₪30). להעביר למועדון: ₪12.');
+    expect(words(pushes[1]).body).toBe('קיבלת 2 מתוך 3 פריטים. 1 לא הגיעו מהחנות (₪30). להעביר למועדון: ₪12.');
+    expect(words(pushes[1], 'en').body).toBe("You got 2 of 3 items. 1 didn't arrive from the store (₪30). To transfer to the club: ₪12.");
   });
 });
