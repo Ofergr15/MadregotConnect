@@ -8,6 +8,7 @@ import { isTestAccount } from '@/lib/athletes/test-accounts';
 import { sameWorldRecipients } from '@/lib/youth/world';
 import { isFeatureEnabled } from '@/lib/features/server';
 import { isStaffRole } from '@/lib/constants';
+import { KIND_CATEGORY } from '@/lib/notifications/prefs';
 
 export interface FeedInteractionInput {
   authorAthleteId: string | null;
@@ -53,8 +54,27 @@ export function shouldNotifyFeedInteraction(input: FeedInteractionInput): boolea
   return !!authorAthleteId && authorAthleteId !== actorAthleteId;
 }
 
-/** The history kinds a like is stored under (likeAnnouncement): a run's ❤️ is a kudos. */
-const LIKE_KINDS = ['like', 'kudos'];
+/** The history kinds a like is stored under (likeAnnouncement): a run's ❤️ is a kudos, a coach's is its own (Q-012). */
+const LIKE_KINDS = ['like', 'kudos', 'coach_kudos'];
+
+/**
+ * Q-012: is this a coach reacting to a runner's own run? Then it goes out as `coach_kudos` / `coach_comment`,
+ * which the runner's `coach` switch governs, instead of the social kinds under `teammates`.
+ *
+ * Runs only (a like on a post or a birthday is social whoever gave it), and only to a runner: between two staff
+ * members it stays social, or every colleague's like would get past the staff-quiet `teammates` default
+ * (prefs.ts STAFF_QUIET_CATEGORIES). A failed read answers false: the notice still goes out, as it always did.
+ */
+async function isCoachOnRunnersRun(itemType: string | null | undefined, actorId: string, runnerId: string | null | undefined): Promise<boolean> {
+  if (itemType !== 'activity' || !runnerId || runnerId === actorId) return false;
+  try {
+    const { data } = await createServerClient().from('athletes').select('id, role').in('id', [actorId, runnerId]);
+    const roles = new Map(((data || []) as Array<{ id: string; role: string | null }>).map((a) => [a.id, a.role]));
+    return roles.has(runnerId) && isStaffRole(roles.get(actorId)) && !isStaffRole(roles.get(runnerId));
+  } catch {
+    return false;
+  }
+}
 
 /** Has `author` already been notified that `actor` liked this item? Errors count as "no". */
 async function alreadyToldOfLike(author: string, actor: string, feedItemId: string): Promise<boolean> {
@@ -83,7 +103,7 @@ export async function notifyFeedInteraction(opts: {
   kind: 'like' | 'comment';
   /** Comment text, used to preview the comment in the notification body. */
   commentBody?: string;
-  /** `feed_items.type`, so a like on a run is announced as a kudos. */
+  /** `feed_items.type`: a like on a run is announced as a kudos, and a coach's reaction to one is the coach's (Q-012). */
   itemType?: string | null;
 }): Promise<void> {
   const { feedItemId, authorAthleteId, actorAthleteId, actorName, kind, commentBody, itemType } = opts;
@@ -103,9 +123,12 @@ export async function notifyFeedInteraction(opts: {
   // for the same teammate on the same run. Comments are each new, so only likes.
   if (kind === 'like' && await alreadyToldOfLike(authorAthleteId as string, actorAthleteId, feedItemId)) return;
 
+  const fromCoach = await isCoachOnRunnersRun(itemType, actorAthleteId, authorAthleteId);
+  const sentKind = kind === 'like' ? (fromCoach ? 'coach_kudos' : historyKind) : (fromCoach ? 'coach_comment' : kind);
+
   await notifyAthlete({
     athleteId: authorAthleteId as string,
-    kind: kind === 'like' ? historyKind : kind,
+    kind: sentKind,
     actorAthleteId,
     copy: (locale) => (asKudos
       ? kudosCopy(locale, { name: actorName })
@@ -118,8 +141,10 @@ export async function notifyFeedInteraction(opts: {
     tag: `feed-${kind}-${feedItemId}`,
     // Same "what my teammates are up to" bucket as notifyTeammatesOfActivity
     // — a like/comment is exactly this kind of low-stakes social ping, and
-    // it shouldn't be forced-on when nothing else here is.
-    category: 'teammates',
+    // it shouldn't be forced-on when nothing else here is. A coach's, on the
+    // runner's own run, is `coach` (Q-012). Read off the kind, so the push and
+    // the badge can't disagree about which switch governs it.
+    category: KIND_CATEGORY[sentKind],
   });
 }
 
@@ -170,8 +195,11 @@ export async function notifyMentions(opts: {
   actorAthleteId: string;
   actorName: string;
   kind: 'post' | 'comment';
+  /** The commented item's author and `feed_items.type` (Q-012, see below). Omitted for a new post. */
+  itemAuthorId?: string | null;
+  itemType?: string | null;
 }): Promise<void> {
-  const { feedItemId, actorAthleteId, actorName, kind } = opts;
+  const { feedItemId, actorAthleteId, actorName, kind, itemAuthorId, itemType } = opts;
   const notification = buildMentionNotification(opts);
   if (!notification) return;
   const { body: preview } = notification;
@@ -179,20 +207,26 @@ export async function notifyMentions(opts: {
   const blockers = await recipientsWhoBlocked(createServerClient(), actorAthleteId, notification.mentionedIds);
   const mentionedIds = notification.mentionedIds.filter((id) => !blockers.has(id));
 
+  // A coach tagging the runner in a comment on that runner's own run: the mention replaces the comment push
+  // (authorAlsoTagged), so for the runner it has to be the coach's comment too. Anyone else tagged: a mention.
+  const coachCommentTo = itemAuthorId && mentionedIds.includes(itemAuthorId)
+    && await isCoachOnRunnersRun(itemType, actorAthleteId, itemAuthorId) ? itemAuthorId : null;
+
   await Promise.all(
-    mentionedIds.map((athleteId) =>
-      notifyAthlete({
+    mentionedIds.map((athleteId) => {
+      const sentKind = athleteId === coachCommentTo ? 'coach_comment' : 'mention';
+      return notifyAthlete({
         athleteId,
-        kind: 'mention',
+        kind: sentKind,
         actorAthleteId,
         // One preview shared by everyone tagged; only the title follows each
         // recipient's own language.
         copy: (locale) => ({ ...mentionCopy(locale, { name: actorName, kind }), body: preview }),
         url: `/feed?item=${feedItemId}`,
         tag: `feed-mention-${feedItemId}-${athleteId}`,
-        category: 'teammates',
-      }),
-    ),
+        category: KIND_CATEGORY[sentKind],
+      });
+    }),
   );
 }
 

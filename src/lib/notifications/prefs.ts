@@ -122,6 +122,10 @@ export const KIND_CATEGORY: Record<string, Category> = {
   comment: 'teammates',
   mention: 'teammates',
   follow: 'teammates',
+  // Q-012: the same ❤️ / comment on a runner's own run, when a coach did it (lib/feed/notify.ts). The coach
+  // talking to you, so the `coach` switch governs it, not "other people's activity".
+  coach_kudos: 'coach',
+  coach_comment: 'coach',
   // Your own training.
   training_before: 'workouts',
   activity_sync_editor: 'workouts',
