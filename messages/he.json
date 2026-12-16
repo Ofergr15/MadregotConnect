@@ -1,4 +1,44 @@
 {
+  "academyTrendChart": {
+    "tabTrainees": "מתאמנים",
+    "titleTrainees": "מתאמנים בכל שבוע",
+    "tabCompletion": "ביצוע",
+    "titleCompletion": "ביצוע התוכנית",
+    "tabKm": "ק״מ",
+    "titleKm": "ק״מ בשבוע",
+    "traineesCount": "{count} מתאמנים",
+    "joinedCount": "{count} חדשים",
+    "kmCount": "{km} ק״מ",
+    "runsCount": "{count} ריצות",
+    "notPlanned": "לא תוכנן",
+    "ofPlan": "{percent}% מהתוכנית",
+    "legendExisting": "היו כבר",
+    "legendJoined": "הצטרפו באותו שבוע",
+    "loadFailed": "לא הצלחתי לטעון את הגרף",
+    "noPlannedWeeks": "עוד אין שבועות עם תוכנית"
+  },
+  "activityHeatmap": {
+    "title": "פעילות בשנה האחרונה",
+    "summary": "{km} ק״מ · {days} ימי פעילות",
+    "dayTitle": "{date}: {km} ק״מ",
+    "less": "מעט",
+    "more": "הרבה",
+    "m0": "ינו",
+    "m1": "פבר",
+    "m2": "מרץ",
+    "m3": "אפר",
+    "m4": "מאי",
+    "m5": "יונ",
+    "m6": "יול",
+    "m7": "אוג",
+    "m8": "ספט",
+    "m9": "אוק",
+    "m10": "נוב",
+    "m11": "דצמ"
+  },
+  "coachPainRedirect": {
+    "opening": "פותח את דיווח הכאב…"
+  },
   "common": {
     "showPassword": "הצגת הסיסמה",
     "hidePassword": "הסתרת הסיסמה",
@@ -52,6 +92,16 @@
     "slowNoticeBody": "המסך עדיין נטען. אפשר לחכות עוד רגע או לנסות שוב.",
     "slowNoticeAgain": "לנסות שוב",
     "slowNoticeReported": "✓ דיווחנו על זה אוטומטית למנהל האפליקציה"
+  },
+  "contentCircle": {
+    "add": "לעיגול",
+    "live": "באוויר",
+    "loading": "טוען…",
+    "none": "כרגע אין הודעה בעיגול. ״＋ לעיגול״ למעלה.",
+    "until": "עד {date}",
+    "today": "היום",
+    "scheduled": "מתוזמן",
+    "past": "היה בעיגול"
   },
   "staffHub": {
     "back": "כלי צוות",
@@ -805,6 +855,15 @@
     "statusFailed": "נכשל",
     "ranOnWatchOn": "בוצע מהשעון {date}"
   },
+  "surveyResultsPage": {
+    "notFound": "לא מצאתי את הסקר.",
+    "loading": "טוען…",
+    "reminderSent": "התזכורת יצאה ל-{count}",
+    "closed": "הסקר נסגר",
+    "failed": "לא הצלחתי. נסו שוב.",
+    "copied": "השמות הועתקו",
+    "copyFailed": "לא הצלחתי להעתיק"
+  },
   "workoutEditor": {
     "stepWarmup": "חימום",
     "stepInterval": "אינטרוול",
@@ -1502,7 +1561,27 @@
     "sectionGroup_training": "אימונים",
     "sectionGroup_progress": "התקדמות",
     "sectionGroup_manage": "ניהול",
-    "openWeek": "השבוע המלא"
+    "openWeek": "השבוע המלא",
+    "offerTimes": {
+      "timeLabel": "באיזו שעה",
+      "otherTime": "שעה אחרת",
+      "daysLabel": "באילו ימים · עד {max}",
+      "weekday0": "א",
+      "weekday1": "ב",
+      "weekday2": "ג",
+      "weekday3": "ד",
+      "weekday4": "ה",
+      "weekday5": "ו",
+      "weekday6": "ש"
+    },
+    "askOtherTime": {
+      "title": "בקשת זמן אחר",
+      "intro": "המאמן יראה את הבקשה ויציע זמנים חדשים. אפשר לשלוח גם בלי לכתוב כלום.",
+      "label": "מתי כן מסתדר לך?",
+      "placeholder": "למשל: עובד במשמרות עד ה-20, אפשר רק בבוקר",
+      "sending": "שולח…",
+      "send": "שליחת בקשה"
+    }
   },
   "records": {
     "title": "שיאי המועדון",
@@ -3280,6 +3359,8 @@
     "tagAiCoach": "תייג @aicoach לשאול את ה-AI",
     "typing": "מקליד…",
     "sendMessage": "כתיבת הודעה",
+    "composerPlaceholder": "כתיבת הודעה",
+    "composerLabel": "הודעה",
     "coachChat": "צ'אט עם מאמן",
     "stravaExecution": "ביצוע בסטרבה",
     "run": "ריצה",
@@ -7879,7 +7960,11 @@
     "flowWhat_vercel": "האתר החי (Vercel). עולה רק אחרי האישור שלך.",
     "flowWhat_testflight": "גרסת בדיקה של האפליקציה לאייפון.",
     "flowWhat_apple": "הגשה לחנות של אפל.",
-    "flowBrainSub": "תור, יומן והחלטות"
+    "flowBrainSub": "תור, יומן והחלטות",
+    "runningNow": "רץ עכשיו",
+    "runningNone": "אף אחד לא רץ עכשיו",
+    "runningNext": "הבא בתור: {id} {title}",
+    "runningNoItem": "ריצה מתוזמנת"
   },
   "clubWeekStats": {
     "km": "ק״מ",
@@ -7890,5 +7975,101 @@
   "hotspot": {
     "newBadge": "חדש: {title}",
     "gotIt": "הבנתי"
+  },
+  "emailHealthBanner": {
+    "failedTitle": "{count} מיילים לא הגיעו ליעד",
+    "failedDetail": "האישורים עצמם עברו — המיילים נדחו או חזרו. אפשר לשלוח את הקישורים ידנית מהטאב \"אושרו\".",
+    "fixLabel": "התיקון:",
+    "close": "סגירה",
+    "details": "פירוט ({count})",
+    "noHistory": "אין היסטוריה — צריך להריץ את <code>supabase/migrations/096_email_log.sql</code> ב-Supabase SQL editor. עד אז לא נשמר תיעוד של שליחות."
+  },
+  "myTestCard": {
+    "sentToCoach": "הטסט שלך נשלח למאמן.",
+    "metresUnit": "מ׳",
+    "perKm": "לק״מ",
+    "pendingExplain": "הוא יאשר אותו ואז הוא ייכנס לגרף ויעדכן את קצב הסף שלך. עד אז שום דבר בתוכנית לא משתנה.",
+    "yourImprovement": "השיפור שלך",
+    "whatIsTest": "טסט סף הוא ריצה של 30 דקות בכל הכוח. המרחק שעברת קובע את קצב הסף שלפיו נכתבים האימונים שלך, ואחרי שני טסטים יופיע כאן גרף שיפור."
+  },
+  "inviteToTestSheet": {
+    "titleReOffer": "הצעת זמנים חדשים",
+    "titleNew": "הזמנה לטסט",
+    "reOfferIntro": "הזמנים שהוצעו לא התאימו.",
+    "testKindLabel": "איזה טסט",
+    "pickDayHint": "יש לבחור יום אחד לפחות.",
+    "sending": "שולח…",
+    "sendReOffer": "שליחת זמנים חדשים",
+    "sendNew": "שליחת הזמנה"
+  },
+  "feedbackCard": {
+    "heading": "המשוב שלך",
+    "headingFrom": "המשוב שלך מ{name}",
+    "empty": "המלווה עוד לא כתב על האימון הזה.",
+    "whatHappened": "מה קרה באימון",
+    "feel": "תחושה",
+    "onReps": "על חזרות מסוימות",
+    "whatNext": "מה ממשיכים מכאן",
+    "today": "היום",
+    "yesterday": "אתמול"
+  },
+  "statisticsScreen": {
+    "totalKm": "ק״מ סה״כ",
+    "totalHours": "שעות ריצה",
+    "totalRuns": "ריצות",
+    "consistency": "עקביות",
+    "currentStreak": "רצף נוכחי (שבועות)",
+    "longestStreak": "הרצף הארוך ביותר",
+    "activeWeeks": "שבועות פעילים (שנה אחרונה)"
+  },
+  "roleSwitcher": {
+    "switchedTo": "עברת לתצוגת {view}",
+    "myView": "התצוגה שלי",
+    "chipAria": "תצוגה: {view}. החלפת תצוגה",
+    "sheetTitle": "לאיזו תצוגה לעבור?",
+    "sheetHint": "אפשר לחזור בכל רגע מהתווית שבראש המסך"
+  },
+  "draftsWaiting": {
+    "title": "מחכה לאישורך · {count}",
+    "published": "✓ פורסם · נשלחה התראה ל{name}",
+    "rejected": "לא פורסם · נשלחה התראה",
+    "failed": "לא הצליח. אפשר לנסות שוב.",
+    "publish": "לפרסם",
+    "notNow": "לא עכשיו"
+  },
+  "updateMenu": {
+    "title": "העדכון",
+    "edit": "עריכה",
+    "editHint": "בלי התראה חוזרת",
+    "unpin": "לבטל נעיצה",
+    "pin": "לנעוץ",
+    "unpinHint": "ייעלם מהפיד אחרי יום",
+    "pinHint": "תמיד בפיד ולמעלה בזרם",
+    "unbreaking": "להסיר ממבזק",
+    "breaking": "לסמן כמבזק",
+    "unbreakingHint": "התראה שנשלחה נשארת",
+    "breakingHint": "בלי התראה",
+    "copyLink": "העתקת קישור",
+    "delete": "מחיקה"
+  },
+  "storyPrefs": {
+    "header": "סיפורים",
+    "saveFailed": "השמירה נכשלה, נסו שוב",
+    "weekly": "הסיכום השבועי",
+    "weeklySub": "בשבת בערב, השבוע שלך בריצה",
+    "birthday": "סיפור יום ההולדת",
+    "birthdaySub": "השנה שלך בריצה, ביום ההולדת",
+    "birthday_feed_post": "פוסט יום הולדת בפיד המועדון",
+    "birthday_feed_postSub": "כולם יראו שהיום יום ההולדת שלך (בלי גיל ובלי נתונים)",
+    "annual": "הסיכום השנתי",
+    "annualSub": "ב־31.12 בערב, השנה שלך בריצה"
+  },
+  "contentMessages": {
+    "add": "הודעה",
+    "scheduled": "מתוזמן",
+    "goesOut": "יוצאת {when}",
+    "published": "פורסם · התוצאות של כל אחת",
+    "loading": "טוען…",
+    "none": "עוד לא פורסמה הודעה."
   }
 }

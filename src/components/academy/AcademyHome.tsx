@@ -11,6 +11,7 @@ import { COMPLIANCE_HEX } from '@/lib/academy/compliance';
 import type { TraineeStrip } from '@/lib/academy/coach-tools-payload';
 import type { ReadinessAlert } from '@/lib/academy/readiness-board';
 import { cn } from '@/lib/utils';
+import { SizedImg } from '@/components/SizedImg';
 import { EmptyState, SkeletonList } from '@/components/ui';
 import {
   ageLabel, initialsLine, weekSquares,
@@ -311,8 +312,7 @@ function TraineeRows({ members, showCoach, onOpen }: {
               className="flex min-h-[58px] w-full items-center gap-3 border-b border-page px-3 py-2 text-start last:border-b-0 active:bg-page/60">
               <span className="grid h-9 w-9 shrink-0 place-items-center overflow-hidden rounded-full bg-[#F1EAFE] text-[11px] font-black text-[#7C3AED]">
                 {m.avatarUrl
-                  // eslint-disable-next-line @next/next/no-img-element
-                  ? <img src={m.avatarUrl} alt="" className="h-full w-full object-cover" referrerPolicy="no-referrer" />
+                  ? <SizedImg src={m.avatarUrl} px={48} alt="" className="h-full w-full object-cover" referrerPolicy="no-referrer" />
                   : m.name.split(/\s+/).slice(0, 2).map((w) => w[0]).join('')}
               </span>
               <span className="min-w-0 flex-1">

@@ -17,6 +17,7 @@ export const KIND_PREVIEW_HE: Record<string, KindPreview> = {
   like: { title: 'דנה כהן אהבה את הפוסט שלך', body: '' },
   comment: { title: 'דנה כהן הגיבה', body: 'איזה קצב! כל הכבוד' },
   coach_comment: { title: 'יוסי (מאמן) הגיב על הריצה שלך', body: 'יפה מאוד, תשמור על זה ביום חמישי' },
+  coach_kudos: { title: 'יוסי (מאמן) אהב את הריצה שלך', body: '' },
   mention: { title: 'תיוג בתגובה מ־דנה כהן 🏷️', body: '@אבי נרוץ יחד מחר?' },
   follow: { title: 'דנה כהן עוקבת אחריך', body: '' },
   training_before: { title: 'האימון של מחר', body: '10 ק"מ קל · 5:30 בפארק' },

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { callerVisibility } from '@/lib/athletes/test-caller-scope';
-import { chatExclusions, isMutedAt, settingsForMember } from '@/lib/group-chat/mutes';
+import { isMutedAt, settingsForMember } from '@/lib/group-chat/mutes';
+import { chatAccess, denialBody } from '@/lib/group-chat/access';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { getStreamServerClient, CHANNEL_TYPE } from '@/lib/stream/server';
@@ -124,14 +125,12 @@ export async function POST(request: Request) {
     const groupId = String(body?.groupId || '').trim();
     if (!groupId) return NextResponse.json({ error: 'groupId required', code: 'bad_request' }, { status: 400 });
     const db = createServerClient();
-    const roster = await groupChatMembers(db, groupId);
-    if (!roster) return NextResponse.json({ error: 'not found', code: 'not_found' }, { status: 404 });
+    // Roster, closed-world scope (test/youth — the list already hid out-of-scope groups; opening one
+    // by id is now refused too) and "left this chat" (Q-097).
+    const access = await chatAccess(db, caller, groupId);
+    if (access.denied) return NextResponse.json(denialBody(access.denied), { status: access.denied.status });
+    const { roster, left } = access;
     const members = roster.ids;
-    if (!mayEnter(caller, members)) return NextResponse.json({ error: 'forbidden', code: 'forbidden' }, { status: 403 });
-    const { left } = await chatExclusions(db, groupId, members);
-    if (caller.athleteId && left.has(caller.athleteId)) {
-      return NextResponse.json({ error: 'left this chat', left: true, code: 'forbidden' }, { status: 403 });
-    }
     const room = members.filter((id) => !left.has(id));
     const stream = getStreamServerClient();
     const [{ data: g }] = await Promise.all([

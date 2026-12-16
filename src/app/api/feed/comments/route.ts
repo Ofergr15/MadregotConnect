@@ -106,11 +106,12 @@ export async function POST(request: Request) {
             ...actor,
             kind: 'comment',
             commentBody: body,
+            itemType: meta.type,
           });
         }
       } catch (err) { console.error('Feed comment notify error:', err); }
       try {
-        await notifyMentions({ feedItemId: itemId, body, ...actor, kind: 'comment' });
+        await notifyMentions({ feedItemId: itemId, body, ...actor, kind: 'comment', itemAuthorId: meta.authorAthleteId, itemType: meta.type });
       } catch (err) { console.error('Feed comment mention error:', err); }
       // SC-1: the thread's earlier commenters (flag notif_thread_replies).
       try {

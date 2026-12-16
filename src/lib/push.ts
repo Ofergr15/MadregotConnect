@@ -13,7 +13,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID, isStaffRole } from '@/lib/constants';
 import { streamUnreadForAthlete, streamUnreadForAthletes } from './stream/unread';
 import { kudosScope, rsvpScope, signActionToken } from '@/lib/auth/action-token';
-import { CLUB_ACCOUNT_ROLE, DEFAULT_TEAMMATE_RUNS, isKindMuted, KIND_CATEGORY, isLedgerRow, isPushCategoryMuted, readSavedTeammateRuns, TEAMMATE_RUNS_CATEGORY, type PushCategory } from '@/lib/notifications/prefs';
+import { CLUB_ACCOUNT_ROLE, isKindMuted, isLedgerRow, KIND_CATEGORY, isPushCategoryMuted, readTeammateRuns, TEAMMATE_RUNS_CATEGORY, type PushCategory } from '@/lib/notifications/prefs';
 import {
   DEFAULT_NOTIFICATION_LOCALE,
   localeFromPrefs,
@@ -954,18 +954,19 @@ export function isFreshEnoughToAnnounce(
 }
 
 /**
- * Drops followers whose saved `teammateRuns` is `picked` without this runner. Fails open (all
+ * Drops followers whose effective `teammateRuns` is `picked` without this runner — including every
+ * member who never chose, since that is the default (prefs.ts readTeammateRuns). Fails open (all
  * followers) on a read error, like filterByCategory — a missed preference must not silence the club.
  */
 export async function followersWhoPickedOrAll(
   supabase: ReturnType<typeof createServerClient>, followerIds: string[], runnerId: string,
 ): Promise<string[]> {
   try {
-    const { data, error } = await supabase.from('athletes').select('id, notification_prefs').in('id', followerIds);
+    const { data, error } = await supabase.from('athletes').select('id, role, notification_prefs').in('id', followerIds);
     if (error || !data) return followerIds;
     const drop = new Set(
-      (data as Array<{ id: string; notification_prefs: unknown }>)
-        .filter((r) => { const t = readSavedTeammateRuns(r.notification_prefs) ?? DEFAULT_TEAMMATE_RUNS; return t.scope === 'picked' && !t.picked.includes(runnerId); })
+      (data as Array<{ id: string; role?: string | null; notification_prefs: unknown }>)
+        .filter((r) => { const t = readTeammateRuns(r.notification_prefs, isStaffRole(r.role), r.role); return t.scope === 'picked' && !t.picked.includes(runnerId); })
         .map((r) => r.id),
     );
     return followerIds.filter((id) => !drop.has(id));
@@ -1050,9 +1051,10 @@ export async function notifyTeammatesOfActivity(activity: {
     .eq('followee_id', activity.athleteId);
   const allFollowerIds = (followerLinks || []).map((f: { follower_id: string }) => f.follower_id);
   if (allFollowerIds.length === 0) return 0;
-  // Runs of runners I picked (prefs.ts teammateRunAllowed): a follower who chose "only the runners I
-  // picked" and didn't pick this one gets neither the push nor the history row. `off` and the
-  // inherited `teammates` mute are left to the category filter below, as before (row kept, no buzz).
+  // Runs of runners I picked (prefs.ts readTeammateRuns): a follower on "only the runners I picked" —
+  // chosen, or the default for a member who never chose — who didn't pick this one gets neither the
+  // push nor the history row. `off` and the inherited `teammates` mute are left to the category filter
+  // below, as before (row kept, no buzz).
   // U21 youth (migration 414, F4): a youth's run reaches only staff followers, and an adult's reaches no youth.
   const followerIds = await sameWorldRecipients(supabase, activity.athleteId, await followersWhoPickedOrAll(supabase, allFollowerIds, activity.athleteId));
   if (followerIds.length === 0) return 0;

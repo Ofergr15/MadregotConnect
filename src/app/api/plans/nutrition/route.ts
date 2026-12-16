@@ -6,6 +6,10 @@ import { requireMember } from '@/lib/auth/self-or-staff';
 
 export const dynamic = 'force-dynamic';
 
+const PLAN_COLUMNS = 'id, coach_id, type, week_label, content, created_at';
+// Newest first; one a week, so about four years of them.
+const LIST_LIMIT = 200;
+
 /** Staff-only: this is coach-authored content for the whole club. */
 async function requireStaff(request: Request) {
   const auth = await requireSession(request);
@@ -27,10 +31,11 @@ export async function GET(request: Request) {
 
     const { data: plans, error } = await supabase
       .from('plans')
-      .select('*')
+      .select(PLAN_COLUMNS)
       .eq('coach_id', COACH_ID)
       .eq('type', 'nutrition')
-      .order('created_at', { ascending: false });
+      .order('created_at', { ascending: false })
+      .limit(LIST_LIMIT);
 
     if (error) throw error;
 
@@ -69,7 +74,7 @@ export async function POST(request: Request) {
         week_label,
         content,
       })
-      .select()
+      .select(PLAN_COLUMNS)
       .single();
 
     if (error) throw error;
@@ -112,7 +117,7 @@ export async function PUT(request: Request) {
       .eq('id', id)
       .eq('coach_id', COACH_ID)
       .eq('type', 'nutrition')
-      .select()
+      .select(PLAN_COLUMNS)
       .maybeSingle();
 
     if (error) throw error;

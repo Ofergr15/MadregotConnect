@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
+import { fetchAllRows } from '@/lib/supabase/paginate';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isStaffRole } from '@/lib/constants';
 import { CATEGORIES, mergeWithDefaults, isKindMuted, type SavedPrefs } from '@/lib/notifications/prefs';
@@ -67,17 +68,20 @@ export async function GET(request: Request) {
     if (denied) return denied;
 
     const supabase = createServerClient();
-    const [matrix, athletesResult, subsResult] = await Promise.all([
+    const [matrix, athletesResult, subs] = await Promise.all([
       routingMatrix(),
       supabase.from('athletes').select('id, name, email, role, notification_prefs').order('name'),
       // One row per registered device. Counted rather than listed: the endpoint
       // itself is a credential and must never leave the server.
-      supabase.from('push_subscriptions').select('athlete_id'),
+      // Paged: past 1000 devices the cut ones would read as "0 מכשירים" for real people.
+      fetchAllRows<{ athlete_id: string }>((from, to) => supabase
+        .from('push_subscriptions').select('athlete_id').order('id').range(from, to))
+        .catch((err: unknown) => { console.error('[admin/notifications] devices read failed:', err); return []; }),
     ]);
     if (athletesResult.error) throw athletesResult.error;
 
     const devices = new Map<string, number>();
-    for (const s of (subsResult.data || []) as Array<{ athlete_id: string }>) {
+    for (const s of subs) {
       devices.set(s.athlete_id, (devices.get(s.athlete_id) ?? 0) + 1);
     }
 

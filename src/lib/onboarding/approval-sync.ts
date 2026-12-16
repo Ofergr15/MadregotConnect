@@ -43,12 +43,12 @@ export async function syncApprovedJoiner(input: {
   try {
     const db = createServerClient();
     const { data: a } = await db.from('athletes')
-      .select('id, email, name, status, approved, approved_at, approved_by, invite_token, group_id, first_seen_at, strava_auth')
+      .select('id, email, name, status, approved, approved_at, approved_by, invite_token, group_id, first_seen_at, strava_auth:has_strava')
       .eq('id', input.athleteId).maybeSingle();
     const athlete = a as {
       id: string; email: string | null; name: string | null; status: string | null; approved: boolean | null;
       approved_at: string | null; approved_by: string | null; invite_token: string | null; group_id: string | null;
-      first_seen_at: string | null; strava_auth: string | null;
+      first_seen_at: string | null; strava_auth: boolean | null;
     } | null;
     if (!athlete || athlete.approved === false) return out;
     const nowIso = new Date().toISOString();
