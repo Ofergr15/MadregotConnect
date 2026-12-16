@@ -7940,5 +7940,20 @@
     "chipAria": "View: {view}. Switch view",
     "sheetTitle": "Which view do you want to switch to?",
     "sheetHint": "You can switch back any time from the label at the top of the screen"
+  },
+  "updateMenu": {
+    "title": "The update",
+    "edit": "Edit",
+    "editHint": "No repeat notification",
+    "unpin": "Unpin",
+    "pin": "Pin",
+    "unpinHint": "Leaves the feed after a day",
+    "pinHint": "Always in the feed and at the top of the stream",
+    "unbreaking": "Remove breaking",
+    "breaking": "Mark as breaking",
+    "unbreakingHint": "A sent notification stays",
+    "breakingHint": "No notification",
+    "copyLink": "Copy link",
+    "delete": "Delete"
   }
 }
