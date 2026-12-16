@@ -46,7 +46,6 @@
   "app/academy-register/layout.tsx",
   "app/academy-register/page.tsx",
   "app/academy/page.tsx",
-  "app/auth/handoff/HandoffFinish.tsx",
   "app/auth/handoff/page.tsx",
   "app/open/page.tsx",
   "app/page.tsx",

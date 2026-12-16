@@ -222,6 +222,12 @@
     "scheduled": "Scheduled",
     "past": "Was in the circle"
   },
+  "handoffFinish": {
+    "finishing": "Finishing sign-in…",
+    "approved": "Sign-in approved",
+    "otherTab": "If you started signing in in another window or tab, go back to it — it will continue on its own.",
+    "continueHere": "Continue in this tab"
+  },
   "staffHub": {
     "back": "Staff tools",
     "rowLabel": "Staff tools",
