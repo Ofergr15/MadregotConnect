@@ -13,7 +13,7 @@ import { TraineeHeader } from '@/components/academy/TraineeHeader';
 function Week() {
   const params = useSearchParams();
   const router = useRouter();
-  const t = useTranslations('common');
+  const tc = useTranslations('common');
   const own = useAthleteId();
   const athleteId = params.get('athleteId') || own;
   if (!athleteId) return null;
@@ -22,7 +22,7 @@ function Week() {
       {/* Back to where the coach came from — the academy restores that screen from history
           (coach-area audit 10-21, #2); a link opened cold goes to the academy itself. */}
       <button type="button" onClick={() => (window.history.length > 1 ? router.back() : router.push('/dashboard/academy'))}
-        className="inline-flex min-h-[44px] items-center text-[17px] text-[#007aff]" dir="rtl">‹ {t('back')}</button>
+        className="inline-flex min-h-[44px] items-center text-[17px] text-[#007aff]" >‹ {tc('back')}</button>
       {/* A coach looking at a trainee: who they are, their goal and their volume first. */}
       {params.get('athleteId') && params.get('athleteId') !== own && <TraineeHeader athleteId={athleteId} />}
       <WeekBoard athleteId={athleteId} initialWeek={params.get('weekStart')} />

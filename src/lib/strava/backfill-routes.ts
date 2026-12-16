@@ -25,6 +25,7 @@
  * returns before any client is constructed. So this fixes the gap and then goes
  * quiet, rather than becoming a standing per-tick cost.
  */
+import { youthGpsStoreGuard } from '@/lib/youth/no-gps-store';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { decrypt } from '@/lib/encryption';
 import { StravaClient, type StravaTokens } from './client';
@@ -75,6 +76,8 @@ export async function backfillStravaRoutes(
   options?: { athleteId?: string | null; maxPages?: number; includeCleared?: boolean },
 ): Promise<RouteBackfillResult> {
   const maxPages = Math.min(Math.max(options?.maxPages || DEFAULT_MAX_PAGES, 1), 20);
+  // S5 (flag `youth_no_gps_store`, off): a U21 youth's run is never given a route here.
+  const noYouthGps = await youthGpsStoreGuard(supabase);
   const empty: RouteBackfillResult = {
     targets: 0,
     repaired: 0,
@@ -193,6 +196,7 @@ export async function backfillStravaRoutes(
       const tally = { repaired: 0, cleared: 0, unreachable: 0 };
 
       for (const row of rows) {
+        if (noYouthGps(row.athlete_id)) continue;
         if (!polylineById.has(row.strava_activity_id)) {
           tally.unreachable++;
           continue;

@@ -6,6 +6,10 @@ import { requireMember } from '@/lib/auth/self-or-staff';
 
 export const dynamic = 'force-dynamic';
 
+const PLAN_COLUMNS = 'id, coach_id, type, week_label, content, created_at';
+// Newest first; one a week, so about four years of them.
+const LIST_LIMIT = 200;
+
 /** Staff-only: this is coach-authored content for the whole club. */
 async function requireStaff(request: Request) {
   const auth = await requireSession(request);
@@ -27,10 +31,11 @@ export async function GET(request: Request) {
 
     const { data: plans, error } = await supabase
       .from('plans')
-      .select('*')
+      .select(PLAN_COLUMNS)
       .eq('coach_id', COACH_ID)
       .eq('type', 'nutrition')
-      .order('created_at', { ascending: false });
+      .order('created_at', { ascending: false })
+      .limit(LIST_LIMIT);
 
     if (error) throw error;
 
@@ -69,7 +74,7 @@ export async function POST(request: Request) {
         week_label,
         content,
       })
-      .select()
+      .select(PLAN_COLUMNS)
       .single();
 
     if (error) throw error;
@@ -79,6 +84,52 @@ export async function POST(request: Request) {
     console.error('Failed to create nutrition plan:', error);
     return NextResponse.json(
       { error: 'Failed to create nutrition plan' },
+      { status: 500 }
+    );
+  }
+}
+
+// PUT - Edit a nutrition plan in place { id, week_label, content } -> { plan }
+// The native staff editor's save (NutritionPlans.swift). Before this handler it got 405 and fell back
+// to create-then-delete. Same staff gate as POST/DELETE; only the coach's nutrition rows can change.
+export async function PUT(request: Request) {
+  try {
+    const denied = await requireStaff(request);
+    if (denied) return denied;
+
+    const body = await request.json().catch(() => null);
+    const id = typeof body?.id === 'string' ? body.id : '';
+    const { week_label, content } = body ?? {};
+    if (!id) {
+      return NextResponse.json({ error: 'Plan ID is required' }, { status: 400 });
+    }
+    if (!week_label || !content) {
+      return NextResponse.json(
+        { error: 'Week label and content are required' },
+        { status: 400 }
+      );
+    }
+
+    const supabase = createServerClient();
+    const { data: plan, error } = await supabase
+      .from('plans')
+      .update({ week_label, content })
+      .eq('id', id)
+      .eq('coach_id', COACH_ID)
+      .eq('type', 'nutrition')
+      .select(PLAN_COLUMNS)
+      .maybeSingle();
+
+    if (error) throw error;
+    if (!plan) {
+      return NextResponse.json({ error: 'Plan not found' }, { status: 404 });
+    }
+
+    return NextResponse.json({ plan });
+  } catch (error) {
+    console.error('Failed to update nutrition plan:', error);
+    return NextResponse.json(
+      { error: 'Failed to update nutrition plan' },
       { status: 500 }
     );
   }

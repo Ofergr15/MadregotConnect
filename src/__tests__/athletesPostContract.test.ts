@@ -6,7 +6,7 @@ import { createMemoryDb } from './helpers/memory-db';
 
 const db = createMemoryDb({
   schema: {
-    athletes: ['id', 'coach_id', 'name', 'email', 'status', 'approved', 'invite_token', 'group_id'],
+    athletes: ['id', 'coach_id', 'name', 'email', 'status', 'approved', 'invite_token', 'group_id', 'is_academy', 'created_at'],
     signup_requests: ['id', 'status', 'athlete_id', 'email'],
   },
   unique: { athletes: [['email']] },
@@ -43,6 +43,8 @@ describe('POST /api/athletes contract', () => {
     expect(r.status).toBe(200);
     expect(r.body.athlete).toMatchObject({ name: 'New', email: 'new@example.test', status: 'invited', approved: true, group_id: 'g2' });
     expect(r.body.inviteLink).toMatch(/\/join\/[0-9a-f]{32}$/);
+    // The token travels in the link only, not as a column of the row.
+    expect(r.body.athlete).not.toHaveProperty('invite_token');
     expect(r.body).not.toHaveProperty('emailed');
     expect(mails).toHaveLength(0);
   });

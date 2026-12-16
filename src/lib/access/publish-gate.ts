@@ -4,6 +4,7 @@ import { authError, requireSession, type SessionUser } from '@/lib/auth-session'
 import { levelsFor, readGrants, type ContentKind } from '@/lib/access/grants';
 import { addDraft, type DraftPath } from '@/lib/access/drafts';
 import { notifyAthlete } from '@/lib/push';
+import { draftRequestCopy } from '@/lib/notifications/catalog';
 import { SUPER_USER_EMAIL } from '@/lib/constants';
 import { noteSwallowed } from '@/lib/errors/swallowed';
 
@@ -35,7 +36,7 @@ export async function publishGate(request: Request, kind: ContentKind, path: Dra
     const ownerId = (owner as { id?: string } | null)?.id;
     if (ownerId) {
       await notifyAthlete({ athleteId: ownerId, kind: 'content_draft', url: '/dashboard/content', tag: `draft:${draft.id}`,
-        title: `📝 ${byName ?? 'מישהו'} מבקש לפרסם`, body: draft.title || 'בתוכן — מחכה לאישורך' });
+        copy: (locale) => draftRequestCopy(locale, { name: byName, title: draft.title }) });
     }
   } catch (err) { noteSwallowed('access.publish-gate', err); /* the draft is kept either way */ }
   return { denied: NextResponse.json({ ok: true, draft: true, id: draft.id }, { status: 202 }) };

@@ -1,6 +1,6 @@
 # API route auth inventory
 
-Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-14 (611 routes). Pinned by
+Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-15 (618 routes). Pinned by
 `src/__tests__/routeAuthInventory.test.ts`: a new route must either gate on a verified
 session (or CRON_SECRET / a device token / a signed URL) or be added to the public allowlist
 there with a reason — so this file and the code cannot silently drift apart. The test reads the
@@ -280,11 +280,11 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/admin/season/next` | GET,PUT | requireStaffCaller | verified |
 | `/api/admin/signup-queue` | GET,POST | gate, requireSession | verified |
 | `/api/admin/status` | GET | requireStaff | verified |
-| `/api/admin/store/orders` | GET | requireSession | verified |
-| `/api/admin/store/orders/[id]` | PATCH | requireSession | verified |
-| `/api/admin/store/orders/[id]/email-preview` | GET | requireSession | verified |
-| `/api/admin/store/orders` | GET | requireSession | verified |
-| `/api/admin/store/orders/[id]/history` | GET | requireSession | verified |
+| `/api/admin/store/orders` | GET | resolveVerifiedCaller | verified |
+| `/api/admin/store/orders/[id]` | PATCH | resolveVerifiedCaller | verified |
+| `/api/admin/store/orders/[id]/email-preview` | GET | resolveVerifiedCaller | verified |
+| `/api/admin/store/orders` | GET | resolveVerifiedCaller | verified |
+| `/api/admin/store/orders/[id]/history` | GET | resolveVerifiedCaller | verified |
 | `/api/admin/store/products` | GET,POST | requireSession | verified |
 | `/api/admin/store/products/[id]` | PATCH | requireSession | verified |
 | `/api/admin/store/products/image` | POST | requireSession | verified |
@@ -537,6 +537,13 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/pain-reports/recipients` | GET | resolveVerifiedCaller | verified |
 | `/api/pain-reports` | GET,POST | notifyStaff, resolveVerifiedCaller, sendPainAlert | verified |
 | `/api/parse-workout` | POST | requireSession | verified |
+| `/api/patrick/answer` | POST | requirePatrickOwner (resolveVerifiedCaller, super user only) | verified |
+| `/api/patrick/inbox` | POST | requirePatrickOwner (resolveVerifiedCaller, super user only) | verified |
+| `/api/patrick/messages` | GET | requirePatrickOwner (resolveVerifiedCaller, super user only) | verified |
+| `/api/patrick/state` | GET | requirePatrickOwner (resolveVerifiedCaller, super user only) | verified |
+| `/api/patrick/worker/claim` | GET,POST | patrickWorkerGate (patrick_worker_keys SHA-256) | worker-key |
+| `/api/patrick/worker/say` | POST | patrickWorkerGate (patrick_worker_keys SHA-256) | worker-key |
+| `/api/patrick/worker/snapshot` | POST | patrickWorkerGate (patrick_worker_keys SHA-256) | worker-key |
 | `/api/perks/core` | GET | resolveVerifiedCaller | verified |
 | `/api/perks` | GET | resolveVerifiedCaller | verified |
 | `/api/photos/albums/photos` | GET | requireMember | verified |

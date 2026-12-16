@@ -67,7 +67,7 @@ vi.mock('@/lib/group-chat/server', () => ({
   groupChatMembers: async (_db: unknown, g: string) => (g === GROUP ? { ids: [AUTHOR, A, B, C], complete: true } : null),
   ensureGroupChannel: async () => ({ channel: { sendMessage }, id: `pack-${GROUP}`, cid: 'x' }),
 }));
-vi.mock('@/lib/stream/server', () => ({ CHANNEL_TYPE: 'messaging', getStreamServerClient: () => ({}) }));
+vi.mock('@/lib/stream/server', () => ({ CHANNEL_TYPE: 'messaging', getStreamServerClient: () => ({ channel: () => ({ sendMessage }) }) }));
 type Notify = { athleteId: string; kind: string; tag: string; copy: (l: 'he' | 'en') => { title: string; body: string } };
 const notifyAthlete = vi.fn(async (_o: Notify) => ({ subscriptions: 1, delivered: 1 }));
 vi.mock('@/lib/push', () => ({
@@ -86,6 +86,7 @@ function seed() {
       athlete_blocks: ['blocker_athlete_id', 'blocked_athlete_id', 'created_at'],
       athletes: ['id', 'name', 'role', 'notification_prefs'],
       groups: ['id', 'name'],
+      feature_enablements: ['feature', 'scope_type', 'scope_id', 'enabled', 'set_by', 'set_at'],
     },
   });
   db.tables.groups.push({ id: GROUP, name: 'קבוצה 1' });
@@ -154,6 +155,25 @@ describe('POST /api/group-chat/push-preview (staff dry run)', () => {
     expect(out.payloads[1].he.body).toBe('@Bea שלום');
     const s = JSON.stringify(out);
     for (const id of [A, B, C]) expect(s).not.toContain(id);
+  });
+
+  it('Q-021: answers with the switch a real send uses — teammates off, group_chat with the flag on', async () => {
+    as(AUTHOR, true);
+    const prefsOf = (id: string) => db.tables.athletes.find((r) => r.id === id)!;
+    // A muted teammates but asked for the chat; B and C muted only the chat.
+    prefsOf(A).notification_prefs = { teammates: false, group_chat: true };
+    prefsOf(B).notification_prefs = { group_chat: false };
+    prefsOf(C).notification_prefs = { group_chat: false };
+    const dry = async () => (await preview.POST(post('/api/group-chat/push-preview', { groupId: GROUP, text: 'x' }))).json();
+
+    const off = await dry();
+    expect(off).toMatchObject({ recipients: 3, prefsMuted: 1 });
+    expect(off.payloads.map((p: { category: string }) => p.category)).toEqual(['teammates']);
+
+    db.tables.feature_enablements.push({ feature: 'group_chat_notif_kind', scope_type: 'club', scope_id: '*', enabled: true });
+    const on = await dry();
+    expect(on).toMatchObject({ recipients: 3, prefsMuted: 2 });
+    expect(on.payloads.map((p: { category: string }) => p.category)).toEqual(['group_chat']);
   });
 
   it('an expired timed mute pushes again', async () => {

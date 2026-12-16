@@ -523,8 +523,5 @@ export function authErrorCode(result: { status: number; error: string }): ErrorC
 }
 
 export function authError(result: { status: number; error: string }): Response {
-  return new Response(JSON.stringify({ error: result.error, code: authErrorCode(result) }), {
-    status: result.status,
-    headers: { 'Content-Type': 'application/json' },
-  });
+  return Response.json({ error: result.error, code: authErrorCode(result) }, { status: result.status });
 }

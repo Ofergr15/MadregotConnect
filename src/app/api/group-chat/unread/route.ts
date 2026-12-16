@@ -5,6 +5,8 @@ import { getStreamServerClient, CHANNEL_TYPE } from '@/lib/stream/server';
 import { groupChannelId, visibleChatGroups } from '@/lib/group-chat/server';
 import { unreadByGroup, type UnreadChannel } from '@/lib/group-chat/logic';
 import { internalErrorBody } from '@/lib/api-error';
+import { settingsForMember } from '@/lib/group-chat/mutes';
+import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,8 +22,16 @@ export async function GET(request: Request) {
   try {
     const { denied, caller } = await resolveVerifiedCaller(request);
     if (denied) return denied;
-    const { error, groups } = await visibleChatGroups(createServerClient(), caller);
+    const db = createServerClient();
+    const [{ error, groups: listed }, settings, vis] = await Promise.all([
+      visibleChatGroups(db, caller),
+      settingsForMember(db, caller.athleteId ?? null),
+      callerVisibility(db, caller),
+    ]);
     if (error) return NextResponse.json(internalErrorBody(), { status: 500 });
+    // Q-097: the same groups the chat list shows — not a chat the caller left, not one outside a
+    // test/youth caller's closed world. Their unread counts are no longer reported.
+    const groups = listed.filter((g) => !settings.get(g.id)?.leftAt && (!vis.scope || vis.scope.groupIds.has(g.id)));
     const byChannel = new Map(groups.map((g) => [groupChannelId(g.id), g.id]));
     if (!groups.length || !caller.athleteId) {
       return NextResponse.json(unreadByGroup([], byChannel, caller.athleteId ?? ''), { headers: NO_STORE });

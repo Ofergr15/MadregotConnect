@@ -325,6 +325,20 @@ export function feedInteractionCopy(
   };
 }
 
+/**
+ * SC-1: a new comment on a thread the recipient already commented on (not their own post — the author gets
+ * feedInteractionCopy). Gender-neutral Hebrew; the body previews the new comment like a comment push does.
+ */
+export function threadReplyCopy(
+  locale: NotificationLocale,
+  p: { name: string | null | undefined; commentBody?: string },
+): PushCopy {
+  const who = (p.name || '').trim() || SOMEONE[locale];
+  const clipped = mentionPreview(p.commentBody || '', 80);
+  if (locale === 'he') return { title: `תגובה חדשה מ־${who} בשרשור 💬`, body: clipped || 'היכנסו לפיד כדי לראות' };
+  return { title: `${who} also commented on a post you commented on 💬`, body: clipped || 'Open the feed to take a look' };
+}
+
 export function mentionCopy(
   locale: NotificationLocale,
   p: { name: string | null | undefined; kind: 'post' | 'comment' | 'chat'; group?: string },
@@ -1369,8 +1383,19 @@ export function videoBudgetCopy(
 /** Q27-1: Drive keeps refusing the quality session's photo folder. Staff only, once a day. */
 export function sessionFolderFailedCopy(
   locale: NotificationLocale,
-  p: { day: string; failures: number; permission: boolean },
+  p: { day: string; failures: number; permission: boolean; missing?: boolean },
 ): PushCopy {
+  if (p.missing) {
+    return locale === 'he'
+      ? {
+          title: '📁 תיקיית התמונות לא נוצרה',
+          body: `התיקייה של ${p.day} לא נוצרה (${p.failures} ניסיונות): תיקיית האב לא נמצאה ב-Drive. היא נמחקה, או שלא שותפה עם חשבון השירות של Google בהרשאת עורך (Editor). המערכת ממשיכה לנסות כל 5 דקות.`,
+        }
+      : {
+          title: '📁 Photo folder not created',
+          body: `${p.day}'s folder failed ${p.failures} times: the parent Drive folder was not found. It was deleted, or is not shared with the Google service account as Editor. Retrying every 5 minutes.`,
+        };
+  }
   return locale === 'he'
     ? {
         title: '📁 תיקיית התמונות לא נוצרה',

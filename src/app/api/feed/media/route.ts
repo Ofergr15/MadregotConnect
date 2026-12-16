@@ -5,7 +5,7 @@ import { isYouthCaller } from '@/lib/youth/world';
 import { requireAthlete, authError } from '@/lib/auth-session';
 import { MAX_MEDIA_BYTES, isAllowedMediaType, extensionForMimeType } from '@/lib/feed/media';
 import { internalErrorBody } from '@/lib/api-error';
-import { PHOTO_VARIANT_SIZES, withVariantMarker } from '@/lib/images/variants';
+import { IMMUTABLE_CACHE_SECONDS, PHOTO_VARIANT_SIZES, withVariantMarker } from '@/lib/images/variants';
 import { storeVariants } from '@/lib/images/variants-server';
 
 export const dynamic = 'force-dynamic';
@@ -65,7 +65,7 @@ export async function POST(request: Request) {
 
     const { error: uploadError } = await supabase.storage
       .from('feed-media')
-      .upload(path, buffer, { contentType, upsert: false });
+      .upload(path, buffer, { contentType, upsert: false, cacheControl: IMMUTABLE_CACHE_SECONDS });
     if (uploadError) {
       // The storage error names buckets, policies and paths: logged here, never sent.
       console.error('Feed media upload: storage rejected the upload:', uploadError.message);

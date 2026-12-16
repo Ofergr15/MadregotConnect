@@ -3,6 +3,8 @@ import { logWeek } from '@/lib/week-setup/server';
 import { israelToday } from '@/lib/utils';
 import { weekOfAction } from '@/lib/week-setup/log';
 import { createServerClient } from '@/lib/supabase/server';
+import { fetchAllRows } from '@/lib/supabase/paginate';
+import { selectKnownColumns } from '@/lib/supabase/schema-drift';
 import { requireApprover } from '@/lib/auth/require-approver';
 import { publishGate } from '@/lib/access/publish-gate';
 import { cancelSurveyReminders, createAndSendSurvey, dayBeforePushSoon, hasMigration164, MIGRATION_164, scheduleSurveyReminders } from '@/lib/surveys';
@@ -13,6 +15,9 @@ import { hasMigration161, pinPost, publishClubPost } from '@/lib/publish/server'
 
 export const dynamic = 'force-dynamic';
 
+// multi_answer is migration 161, anonymous 164: a database without them retries on `*`.
+const SURVEY_COLUMNS = 'id, question_he, question_en, options_he, options_en, audience_type, audience_id, created_by, created_at, closes_at, multi_answer, anonymous';
+
 // GET /api/admin/surveys — staff-only. Lists surveys newest-first with
 // per-option response counts, for the Notification Center's results view.
 // It lists who answered what, so it is the approvers' too (it had no gate at all).
@@ -21,29 +26,34 @@ export async function GET(request: Request) {
     const { denied } = await requireApprover(request);
     if (denied) return denied;
     const supabase = createServerClient();
-    const { data: surveys, error } = await supabase
+    const { data, error } = await selectKnownColumns((cols) => supabase
       .from('surveys')
-      .select('*')
+      .select(cols)
       .order('created_at', { ascending: false })
-      .limit(50);
+      .limit(50), SURVEY_COLUMNS);
     if (error) throw error;
+    const surveys = (data || []) as unknown as Array<{ id: string; options_he: string[] } & Record<string, unknown>>;
 
-    const surveyIds = (surveys || []).map((s) => s.id);
-    const { data: responses } = surveyIds.length
-      ? await supabase.from('survey_responses').select('survey_id, option_index, athlete_id').in('survey_id', surveyIds)
-      : { data: [] };
+    const surveyIds = surveys.map((s) => s.id);
+    // Paged: 50 surveys times the whole club is far past the 1000-row cap, which cut the
+    // counts of whichever surveys fell outside it and reported them as real.
+    const responses = surveyIds.length
+      ? await fetchAllRows<{ survey_id: string; option_index: number; athlete_id: string }>((from, to) => supabase
+        .from('survey_responses').select('survey_id, option_index, athlete_id').in('survey_id', surveyIds).order('id').range(from, to))
+        .catch((err: unknown) => { console.error('[api/admin/surveys] responses read failed:', err); return []; })
+      : [];
 
     const countsBySurvey = new Map<string, number[]>();
     // People, not rows: a survey with more than one answer has a row per answer (161).
     const people = new Map<string, Set<string>>();
-    for (const r of responses || []) {
+    for (const r of responses) {
       const who = people.get(r.survey_id) ?? new Set<string>(); who.add(r.athlete_id); people.set(r.survey_id, who);
       const arr = countsBySurvey.get(r.survey_id) || [];
       arr[r.option_index] = (arr[r.option_index] || 0) + 1;
       countsBySurvey.set(r.survey_id, arr);
     }
 
-    const withCounts = (surveys || []).map((s) => ({
+    const withCounts = surveys.map((s) => ({
       ...s,
       counts: s.options_he.map((_: string, i: number) => countsBySurvey.get(s.id)?.[i] || 0),
       totalResponses: people.get(s.id)?.size ?? 0,

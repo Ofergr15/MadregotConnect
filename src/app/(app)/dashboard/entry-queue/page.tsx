@@ -117,7 +117,7 @@ const STEP_ICON: Record<FlowStep, React.ComponentType<{ className?: string }>> =
 
 export default function EntryQueuePage() {
   const t = useTranslations('entryQueue');
-  const { data, error: loadError, isLoading, mutate } = useApi<QueueResponse>('/api/admin/entry-queue');
+  const { data, error: loadError, isLoading, mutate } = useApi<QueueResponse>('/api/admin/entry-queue', undefined, { patientFirstLoad: true });
   // The allowlist comes back only to an approver, and it is what "shut them back
   // out" needs to write. Its absence — not `maintenance` — is what hides that
   // action, exactly as on the roster.

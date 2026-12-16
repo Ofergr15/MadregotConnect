@@ -4,6 +4,7 @@ import Link from 'next/link';
 import type { CSSProperties, ReactNode } from 'react';
 import { BarChart3, Bell, Camera, Check, ChevronLeft, CircleDot, Flag, Heart, Image as ImageIcon, Megaphone, MessageCircle, Share2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { SizedImg } from '@/components/SizedImg';
 import { useContentLevels } from '@/components/content/use-hub';
 import { CONTENT_TYPES, resultChips, type ContentType, type PublishedPost, type ResultChip } from '@/lib/content/hub';
 
@@ -54,8 +55,7 @@ export function WaitRow({ kicker, title, thumb, action, href, onAction, busy }: 
   const btn = 'min-h-[36px] shrink-0 rounded-full px-[13px] text-[13px] font-bold text-white disabled:opacity-50';
   return (
     <div className="mx-2.5 mb-2.5 flex items-center gap-2.5 rounded-[13px] py-[9px] pe-[9px] ps-2.5" style={{ background: 'var(--c2)' }}>
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      {thumb && <img src={thumb} alt="" referrerPolicy="no-referrer" className="h-[34px] w-[34px] shrink-0 rounded-[8px] object-cover" />}
+      {thumb && <SizedImg src={thumb} px={34} alt="" referrerPolicy="no-referrer" className="h-[34px] w-[34px] shrink-0 rounded-[8px] object-cover" />}
       <span className="min-w-0 flex-1">
         <span className="block text-[11px] font-extrabold tracking-[0.2px]" style={{ color: 'var(--ci)' }}>{kicker}</span>
         <span dir="auto" className="mt-px block truncate text-[14px] font-semibold text-ink-900">{title}</span>
@@ -168,8 +168,7 @@ export function PublishedRow({ post, members }: { post: PublishedPost; members: 
   return (
     <Link href={`/dashboard/content/post/${post.id}`} className="flex min-h-[64px] items-center gap-3 px-3.5 py-2.5 active:bg-page">
       {post.thumb
-        // eslint-disable-next-line @next/next/no-img-element
-        ? <img src={post.thumb} alt="" referrerPolicy="no-referrer" className="h-[52px] w-[52px] shrink-0 rounded-[11px] object-cover" />
+        ? <SizedImg src={post.thumb} px={52} alt="" referrerPolicy="no-referrer" className="h-[52px] w-[52px] shrink-0 rounded-[11px] object-cover" />
         : <span aria-hidden className="grid h-10 w-10 shrink-0 place-items-center rounded-[11px] bg-page text-lg">{post.emoji}</span>}
       <span className="min-w-0 flex-1">
         <span dir="auto" className="block truncate text-[15px] font-semibold tracking-[-0.1px] text-ink-900">{post.text || '—'}</span>

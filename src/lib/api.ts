@@ -1,11 +1,13 @@
 'use client';
 
 import { recordScreenKey } from '@/lib/screen-keys';
+import { useEffect, useState } from 'react';
 import useSWR, { SWRConfiguration } from 'swr';
 import { bearerHeaders, invalidateBearerToken } from '@/lib/auth/bearer-headers';
 import { trySilentReauth } from '@/lib/auth/silent-reauth';
 import { getSupabase } from '@/lib/supabase/client';
 import { withTimeout } from '@/lib/with-timeout';
+import { reportClientFetchError } from '@/lib/sentry/report-client-fetch';
 
 // The app's OLD auth convention was an `x-user-email` header, read from the
 // coach/athlete email in localStorage. It was forgeable — just a string the
@@ -91,19 +93,79 @@ export function prefetchApi<T = unknown>(url: string): Promise<T> {
 export const AUTH_TIMEOUT_MS = 10_000;
 export const REQUEST_TIMEOUT_MS = 20_000;
 
-async function fetchJson<T>(url: string): Promise<T> {
-  const headers = await withTimeout(bearerHeaders(false), AUTH_TIMEOUT_MS, 'auth');
-  let res = await fetch(url, { headers, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+// A screen opened from a push (2026-12-15, the entry queue) can send its first
+// GET before auth-js has restored the session from storage: no token, a 401, and
+// a failure card that heals itself a few seconds later. So the first request that
+// finds no token waits — once per page load, bounded — for the session to settle.
+export const SESSION_RESTORE_WAIT_MS = 3_000;
+let sessionWait: Promise<void> | null = null;
 
-  // Only when we actually sent a credential. A 401 with no Authorization header
-  // is just an unauthenticated caller, and bearerHeaders has already tried to
-  // fix that; retrying would only repeat its work.
-  if (res.status === 401 && headers.Authorization) {
-    const fresh = await withTimeout(recoverFrom401(), AUTH_TIMEOUT_MS, 'reauth');
-    // Exactly one retry. The recovery either produced a live token or cleared the
-    // dead one, and neither outcome gets better by going round again.
-    if (fresh) res = await fetch(url, { headers: { ...headers, Authorization: `Bearer ${fresh}` }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+/** Resolves when auth-js reports a session (or says there is none), or after `ms`. */
+export function waitForSessionRestore(ms = SESSION_RESTORE_WAIT_MS): Promise<void> {
+  if (sessionWait) return sessionWait;
+  sessionWait = new Promise<void>((resolve) => {
+    let unsubscribe: (() => void) | undefined;
+    const done = () => {
+      clearTimeout(timer);
+      try { unsubscribe?.(); } catch { /* nothing to undo */ }
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    try {
+      const { data } = getSupabase().auth.onAuthStateChange((event, session) => {
+        if (session?.access_token || event === 'INITIAL_SESSION' || event === 'SIGNED_OUT') done();
+      });
+      unsubscribe = () => data.subscription.unsubscribe();
+    } catch {
+      done();
+    }
+  });
+  return sessionWait;
+}
+
+/** Tests only. */
+export function resetSessionRestoreWait(): void {
+  sessionWait = null;
+}
+
+async function fetchJson<T>(url: string): Promise<T> {
+  let res: Response;
+  let headers: Record<string, string>;
+  let waited = false;
+  try {
+    headers = await withTimeout(bearerHeaders(false), AUTH_TIMEOUT_MS, 'auth');
+    if (!headers.Authorization) {
+      await waitForSessionRestore();
+      waited = true;
+      headers = await withTimeout(bearerHeaders(false), AUTH_TIMEOUT_MS, 'auth');
+    }
+    res = await fetch(url, { headers, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+
+    if (res.status === 401 && headers.Authorization) {
+      const fresh = await withTimeout(recoverFrom401(), AUTH_TIMEOUT_MS, 'reauth');
+      // Exactly one retry. The recovery either produced a live token or cleared the
+      // dead one, and neither outcome gets better by going round again.
+      if (fresh) res = await fetch(url, { headers: { ...headers, Authorization: `Bearer ${fresh}` }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+    } else if (res.status === 401) {
+      // Sent with no credential: the session may simply not have been restored yet.
+      // Wait for it (if this request hasn't already) and try once more with
+      // whatever it produced — only if that is now a token.
+      if (!waited) await waitForSessionRestore();
+      const retry = await withTimeout(bearerHeaders(false), AUTH_TIMEOUT_MS, 'auth');
+      if (retry.Authorization) {
+        headers = retry;
+        res = await fetch(url, { headers, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+      }
+    }
+  } catch (err) {
+    const name = (err as { name?: string })?.name;
+    if (name === 'TimeoutError' || name === 'AbortError') reportClientFetchError(url, 'timeout');
+    throw err;
   }
+
+  // Every non-2xx is reported, except a 401 that never carried a credential —
+  // that is a signed-out caller, not a fault.
+  if (!res.ok && !(res.status === 401 && !headers.Authorization)) reportClientFetchError(url, res.status);
 
   if (!res.ok) {
     const err = new Error(`Request failed: ${res.status}`) as Error & { status?: number };
@@ -137,12 +199,61 @@ export const SWR_DEFAULTS: SWRConfiguration = {
 // with one line. `key` null → skip (e.g. before athleteId is known). Returns the
 // familiar { data, error, isLoading, mutate }, plus `isStale` (showing cached
 // data while a refresh is in flight) for skeleton/opacity decisions in Phase 2.
-export function useApi<T = unknown>(key: string | null, config?: SWRConfiguration) {
-  const swr = useSWR<T>(key, apiFetcher, config);
+/** How long a patient screen shows its skeleton before a failure may replace it. */
+export const FIRST_LOAD_GRACE_MS = 6_000;
+
+export interface UseApiOptions {
+  /**
+   * Opt-in (2026-12-15, the entry queue opened from a push): don't show a first-load
+   * failure while SWR is still retrying, nor inside the first `FIRST_LOAD_GRACE_MS`
+   * (or the number given). A cold route or a session still restoring fails once and
+   * then answers; the coach should see the skeleton, not "we couldn't load". Retries
+   * use a short 1 s / 2 s backoff instead of SWR's ~5 s one.
+   */
+  patientFirstLoad?: boolean | number;
+}
+
+/** Pure: should a first-load error still be hidden behind the skeleton? */
+export function holdFirstLoadError(s: { hasData: boolean; hasError: boolean; retriesExhausted: boolean; graceOver: boolean }): boolean {
+  return s.hasError && !s.hasData && !(s.retriesExhausted && s.graceOver);
+}
+
+export function useApi<T = unknown>(key: string | null, config?: SWRConfiguration, options?: UseApiOptions) {
+  const graceMs = options?.patientFirstLoad
+    ? (typeof options.patientFirstLoad === 'number' ? options.patientFirstLoad : FIRST_LOAD_GRACE_MS)
+    : 0;
+  const [exhausted, setExhausted] = useState(false);
+  const [graceOver, setGraceOver] = useState(graceMs === 0);
+  useEffect(() => {
+    if (!graceMs) return;
+    setGraceOver(false);
+    setExhausted(false);
+    const t = setTimeout(() => setGraceOver(true), graceMs);
+    return () => clearTimeout(t);
+  }, [key, graceMs]);
+
+  const maxRetries = config?.errorRetryCount ?? SWR_DEFAULTS.errorRetryCount ?? 2;
+  const swrConfig: SWRConfiguration | undefined = graceMs
+    ? {
+        ...config,
+        onSuccess: (...args) => { setExhausted(false); config?.onSuccess?.(...args); },
+        onErrorRetry: (_err, _key, _cfg, revalidate, { retryCount }) => {
+          if (retryCount > maxRetries) { setExhausted(true); return; }
+          setTimeout(() => void revalidate({ retryCount }), Math.min(1000 * 2 ** (retryCount - 1), 4000));
+        },
+      }
+    : config;
+  const swr = useSWR<T>(key, apiFetcher, swrConfig);
+  const hold = graceMs > 0 && holdFirstLoadError({
+    hasData: swr.data !== undefined,
+    hasError: !!swr.error,
+    retriesExhausted: exhausted,
+    graceOver,
+  });
   return {
     data: swr.data,
-    error: swr.error,
-    isLoading: swr.isLoading,
+    error: hold ? undefined : swr.error,
+    isLoading: swr.isLoading || hold,
     isStale: swr.isValidating && swr.data !== undefined,
     mutate: swr.mutate,
   };

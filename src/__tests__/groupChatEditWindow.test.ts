@@ -5,6 +5,9 @@ import { readFileSync } from 'fs';
 import { CHAT_CHANGE_WINDOW_MS, changeRight, withinChangeWindow } from '@/lib/group-chat/change-guard';
 
 const resolveVerifiedCaller = vi.fn();
+// These stub dbs have no group_chat_mutes; answer the settings read as a clean "nobody left"
+// (a FAILED read now denies — Q-097 fail closed — which groupChatAccessFailClosed.test.ts covers).
+vi.mock('@/lib/group-chat/mutes', async (o) => ({ ...(await o<object>()), chatExclusions: async () => ({ muted: new Set(), left: new Set(), readFailed: false }) }));
 vi.mock('@/lib/auth/self-or-staff', async (o) => ({ ...(await o<object>()), resolveVerifiedCaller: (r: Request) => resolveVerifiedCaller(r) }));
 
 const getMessage = vi.fn();

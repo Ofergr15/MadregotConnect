@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { Search, Smartphone, Watch, Footprints, Bell, CheckCircle2, CalendarDays, UserRound, Plus, Route, Layers, Wrench, PauseCircle, UserMinus, ChevronLeft } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { SizedImg } from '@/components/SizedImg';
 import { useApi } from '@/lib/api';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { EmptyState, Sheet, Skeleton } from '@/components/ui';
@@ -175,8 +176,7 @@ function PeopleWall() {
                     <span className={cn('relative grid aspect-square place-items-center overflow-hidden rounded-[22px] text-[22px] font-extrabold text-white', i >= 0 ? PACK_BG[i % PACK_BG.length] : 'bg-ink-300', s.faded && !p.avatarUrl && 'opacity-55')}>
                       {initials(p.name)}
                       {p.avatarUrl && (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img src={p.avatarUrl} alt="" loading="lazy" onError={(e) => e.currentTarget.remove()}
+                        <SizedImg src={p.avatarUrl} px={120} alt="" loading="lazy" onError={(e) => e.currentTarget.remove()}
                           className={cn('absolute inset-0 h-full w-full object-cover', s.faded && 'opacity-55 grayscale')} />
                       )}
                       <SignalBar s={s} />
@@ -272,8 +272,7 @@ function FaceCard({ person: p, today, packLabel, onPack, onDone }: {
         <span className="relative mx-auto grid h-[92px] w-[92px] place-items-center overflow-hidden rounded-full bg-ink-300 text-[28px] font-extrabold text-white">
           {initials(p.name)}
           {p.avatarUrl && (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={p.avatarUrl} alt="" onError={(e) => e.currentTarget.remove()} className="absolute inset-0 h-full w-full object-cover" />
+            <SizedImg src={p.avatarUrl} px={92} alt="" onError={(e) => e.currentTarget.remove()} className="absolute inset-0 h-full w-full object-cover" />
           )}
         </span>
         <p className="mt-2.5 text-[24px] font-black text-ink-700" dir="auto">{p.name}</p>
