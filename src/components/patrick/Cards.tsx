@@ -24,8 +24,8 @@ export type Tone = 'ok' | 'bad' | 'warn' | 'accent' | 'violet';
 const toneVar = (t?: Tone) =>
   t === 'ok' ? 'var(--p-green)' : t === 'bad' ? 'var(--p-red)' : t === 'warn' ? 'var(--p-amber)' : t === 'violet' ? 'var(--p-violet)' : t === 'accent' ? 'var(--p-accent)' : 'var(--p-text)';
 
-export type Item = { id: string; title?: string; priority?: string; stage?: string; needs_owner?: string; note?: string; evidence?: { green?: boolean } | null };
-export type Labels = { evidenceOk: string; evidenceBad: string; empty: string; done: string; inProgress: string; left: string };
+export type Item = { id: string; title?: string; priority?: string; stage?: string; needs_owner?: string; note?: string; milestone?: string | null; done?: boolean; lane?: string | null; eta?: string | null; created?: string | null; link?: string | null; owner_session?: string | null; started?: string | null; done_at?: string | null; evidence?: { green?: boolean } | null };
+export type Labels = { evidenceOk: string; evidenceBad: string; empty: string; done: string; inProgress: string; left: string; trendUnit?: string };
 
 export function Pill({ children, tone }: { children: ReactNode; tone?: Tone }) {
   return (
@@ -53,12 +53,12 @@ export function Card({ title, icon, action, children, glow }: { title?: string; 
   );
 }
 
-export function StatTile({ value, label, tone }: { value: ReactNode; label: string; tone?: Tone }) {
+export function StatTile({ value, label, tone, onClick }: { value: ReactNode; label: string; tone?: Tone; onClick?: () => void }) {
   return (
-    <div className="rounded-2xl border px-2 py-3.5 text-center" style={{ borderColor: 'var(--p-border)', background: 'var(--p-surface)' }}>
+    <button type="button" onClick={onClick} className="rounded-2xl border px-2 py-3.5 text-center active:opacity-60" style={{ borderColor: 'var(--p-border)', background: 'var(--p-surface)' }}>
       <div className="text-[30px] font-bold leading-none tabular-nums" style={{ color: toneVar(tone) }}>{value}</div>
       <div className="mt-2 text-[13px]" style={{ color: 'var(--p-muted)' }}>{label}</div>
-    </div>
+    </button>
   );
 }
 
@@ -79,19 +79,21 @@ export function Ring({ value, target, size = 96, tone = 'accent' }: { value: num
   );
 }
 
-export function ItemRow({ i, l }: { i: Item; l: Labels }) {
+export function ItemRow({ i, l, onOpen }: { i: Item; l: Labels; onOpen?: (i: Item) => void }) {
   return (
-    <div className="flex min-h-[48px] items-start gap-3 border-t py-2.5 first:border-t-0" style={{ borderColor: 'var(--p-border)' }}>
+    <button type="button" onClick={() => onOpen?.(i)}
+      className="flex min-h-[48px] w-full items-start gap-3 border-t py-2.5 text-start first:border-t-0 active:opacity-60" style={{ borderColor: 'var(--p-border)' }}>
       <span className="mt-0.5 min-w-[50px] font-mono text-[12px]" style={{ color: 'var(--p-muted)' }}>{i.id}</span>
       <span className="flex-1 text-[15px] leading-snug" style={{ color: 'var(--p-text)' }}>
-        {i.title}
-        {i.note ? <div className="mt-0.5 text-[13px]" style={{ color: 'var(--p-muted)' }}>{String(i.note).slice(0, 140)}</div> : null}
+        <span dir="auto" className="block text-right">{i.title}</span>
+        {i.note ? <div dir="auto" className="mt-0.5 text-right text-[13px]" style={{ color: 'var(--p-muted)' }}>{String(i.note).slice(0, 140)}</div> : null}
       </span>
       <span className="flex shrink-0 flex-col items-end gap-1">
         {i.priority ? <Pill tone={i.priority === 'P0' ? 'bad' : i.priority === 'P1' ? 'warn' : undefined}>{i.priority}</Pill> : null}
         {i.evidence ? <Pill tone={i.evidence.green ? 'ok' : 'bad'}>{i.evidence.green ? l.evidenceOk : l.evidenceBad}</Pill> : null}
       </span>
-    </div>
+      {onOpen ? <span aria-hidden className="mt-0.5 text-[18px] leading-none" style={{ color: 'var(--p-muted)' }}>‹</span> : null}
+    </button>
   );
 }
 
@@ -99,7 +101,7 @@ export function Empty({ text }: { text: string }) {
   return <div className="py-1 text-[14px]" style={{ color: 'var(--p-muted)' }}>{text}</div>;
 }
 
-export function Bars({ bars, l }: { bars: Bar[]; l: Labels }) {
+export function Bars({ bars, l, onPick }: { bars: Bar[]; l: Labels; onPick?: (b: Bar) => void }) {
   if (!bars.length) return <Empty text={l.empty} />;
   return (
     <div className="flex flex-col gap-3.5">
@@ -107,17 +109,17 @@ export function Bars({ bars, l }: { bars: Bar[]; l: Labels }) {
         const total = barTotal(b) || 1;
         const pct = (n = 0) => `${(n / total) * 100}%`;
         return (
-          <div key={b.key ?? k}>
+          <button type="button" key={b.key ?? k} onClick={() => onPick?.(b)} disabled={!onPick} className="block w-full text-start active:opacity-60">
             <div className="mb-1.5 flex justify-between text-[14px]">
               <span style={{ color: 'var(--p-text)' }}>{b.title ?? b.key}</span>
-              <span className="tabular-nums" style={{ color: 'var(--p-muted)' }}>{b.done ?? 0}/{barTotal(b)}</span>
+              <span className="tabular-nums" style={{ color: 'var(--p-muted)' }}>{b.done ?? 0}/{barTotal(b)}{b.inProgress ? ` · ${b.inProgress} ${l.inProgress}` : ''}</span>
             </div>
             <div className="flex h-2 gap-0.5 overflow-hidden rounded-full" style={{ background: 'var(--p-surface2)' }} role="img"
               aria-label={`${l.done} ${b.done ?? 0}, ${l.inProgress} ${b.inProgress ?? 0}, ${l.left} ${b.left ?? 0}`}>
               <div className="rounded-full" style={{ width: pct(b.done), background: 'var(--p-green)' }} />
               <div className="rounded-full" style={{ width: pct(b.inProgress), background: 'var(--p-accent)' }} />
             </div>
-          </div>
+          </button>
         );
       })}
       <div className="flex gap-4 text-[12px]" style={{ color: 'var(--p-muted)' }}>
@@ -134,7 +136,8 @@ export function Trend({ points, l }: { points: TrendPoint[]; l: Labels }) {
   if (!points.length) return <Empty text={l.empty} />;
   const max = Math.max(1, ...points.map((p) => (p.done ?? 0) + (p.checks ?? 0)));
   return (
-    <div className="flex h-28 items-end gap-2" dir="ltr">
+    <>
+    <div className="flex h-28 items-end gap-2">
       {points.map((p, k) => {
         const v = (p.done ?? 0) + (p.checks ?? 0);
         const last = k === points.length - 1;
@@ -142,11 +145,13 @@ export function Trend({ points, l }: { points: TrendPoint[]; l: Labels }) {
           <div key={p.date} className="flex flex-1 flex-col items-center gap-1">
             <span className="text-[11px] tabular-nums" style={{ color: 'var(--p-muted)' }}>{v}</span>
             <div className="w-full rounded-md" style={{ height: `${(v / max) * 70}px`, minHeight: 3, background: last ? 'var(--p-accent)' : 'var(--p-surface2)' }} />
-            <span className="text-[10px]" style={{ color: 'var(--p-muted)' }}>{p.date.slice(8, 10)}.{p.date.slice(5, 7)}</span>
+            <span className="text-[11px]" style={{ color: 'var(--p-muted)' }}>{p.date.slice(8, 10)}.{p.date.slice(5, 7)}</span>
           </div>
         );
       })}
     </div>
+    {l.trendUnit ? <div className="mt-2 text-[12px]" style={{ color: 'var(--p-muted)' }}>{l.trendUnit}</div> : null}
+    </>
   );
 }
 

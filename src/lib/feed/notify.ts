@@ -101,6 +101,8 @@ export async function notifyFeedInteraction(opts: {
   if (await isTestAccount(createServerClient(), actorAthleteId)) return;
   // U21 youth closed world (migration 414): no like/comment notice across worlds (staff excepted).
   if (authorAthleteId && (await sameWorldRecipients(createServerClient(), actorAthleteId, [authorAthleteId])).length === 0) return;
+  // An author who blocked the actor isn't told of their like/kudos/comment (same check as mentions; fails open).
+  if ((await recipientsWhoBlocked(createServerClient(), actorAthleteId, [authorAthleteId as string])).size > 0) return;
 
   const { isKudos, historyKind } = likeAnnouncement(itemType);
   const asKudos = kind === 'like' && isKudos;

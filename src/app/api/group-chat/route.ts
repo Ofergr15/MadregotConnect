@@ -15,6 +15,9 @@ export const dynamic = 'force-dynamic';
 /** Repeat opens within ~5 min skip the full membership sync (per instance, best-effort). */
 const recentlySynced = createSyncMemo();
 /** Test hook. */
+export function syncKey(groupId: string, room: string[]): string {
+  return `${groupId}|${[...room].sort().join(',')}`;
+}
 export function __resetGroupChatSyncMemo() { recentlySynced.clear(); }
 
 /**
@@ -134,9 +137,13 @@ export async function POST(request: Request) {
     const [{ data: g }] = await Promise.all([
       db.from('groups').select('name').eq('id', groupId).maybeSingle(),
       (async () => {
-        if (!recentlySynced.fresh(groupId)) {
+        // Keyed on the roster itself, not the group: a member added or removed inside the
+        // memo window changes the key and forces a resync (#632: a late joiner saw "failed",
+        // a removed member stayed in the channel). Marked only after the sync succeeded.
+        const key = syncKey(groupId, room);
+        if (!recentlySynced.fresh(key)) {
           await ensureGroupChannel(stream, db, groupId, { ...roster, ids: room }, caller.athleteId);
-          recentlySynced.mark(groupId);
+          recentlySynced.mark(key);
         }
       })(),
     ]);
