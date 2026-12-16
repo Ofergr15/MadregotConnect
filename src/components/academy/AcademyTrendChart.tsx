@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { useApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import type { TrendWeek } from '@/lib/academy/trends';
@@ -17,11 +18,12 @@ import type { TrendWeek } from '@/lib/academy/trends';
  */
 
 type Metric = 'trainees' | 'completion' | 'km';
-const TABS: Array<{ key: Metric; label: string; title: string }> = [
-  { key: 'trainees', label: 'מתאמנים', title: 'מתאמנים בכל שבוע' },
-  { key: 'completion', label: 'ביצוע', title: 'ביצוע התוכנית' },
-  { key: 'km', label: 'ק״מ', title: 'ק״מ בשבוע' },
-];
+/** `label` / `title` are keys under `academyTrendChart` in messages/. */
+const TABS = [
+  { key: 'trainees', label: 'traineesTab', title: 'traineesTitle' },
+  { key: 'completion', label: 'completionTab', title: 'completionTitle' },
+  { key: 'km', label: 'kmTab', title: 'kmTitle' },
+] as const satisfies ReadonlyArray<{ key: Metric; label: string; title: string }>;
 
 const W = 334;
 const H = 84;
@@ -33,6 +35,7 @@ const BRAND_LIGHT = '#9FA8FF';
 const dayMonth = (d: string) => `${Number(d.slice(8, 10))}.${Number(d.slice(5, 7))}`;
 
 export function AcademyTrendChart({ coachScope }: { coachScope: boolean }) {
+  const t = useTranslations('academyTrendChart');
   const [metric, setMetric] = useState<Metric>('trainees');
   const [hover, setHover] = useState<number | null>(null);
   const { data, error } = useApi<{ weeks: TrendWeek[] }>(`/api/academy/trends?weeks=12${coachScope ? '&scope=coach' : ''}`);
@@ -43,16 +46,16 @@ export function AcademyTrendChart({ coachScope }: { coachScope: boolean }) {
 
   const value = (w: TrendWeek) => (metric === 'trainees' ? w.trainees : metric === 'km' ? w.km : w.completionRate);
   const fmt = (w: TrendWeek) => {
-    if (metric === 'trainees') return `${w.trainees} מתאמנים${w.joined ? ` · ${w.joined} חדשים` : ''}`;
-    if (metric === 'km') return `${w.km} ק״מ · ${w.runs} ריצות`;
-    return w.completionRate === null ? 'לא תוכנן' : `${Math.round(w.completionRate * 100)}% מהתוכנית`;
+    if (metric === 'trainees') return `${t('traineesValue', { count: w.trainees })}${w.joined ? ` · ${t('joinedValue', { count: w.joined })}` : ''}`;
+    if (metric === 'km') return t('kmValue', { km: w.km, runs: w.runs });
+    return w.completionRate === null ? t('notPlanned') : t('completionValue', { percent: Math.round(w.completionRate * 100) });
   };
   const shown = hover !== null ? weeks[hover] : weeks[n - 1];
 
   return (
     <div className="rounded-card bg-card px-3 pb-1.5 pt-2.5">
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-sm font-bold text-ink-700">{tab.title}</h2>
+        <h2 className="text-sm font-bold text-ink-700">{t(tab.title)}</h2>
         <div role="tablist" className="flex rounded-lg bg-page p-0.5">
           {TABS.map((x) => (
             <button
@@ -65,7 +68,7 @@ export function AcademyTrendChart({ coachScope }: { coachScope: boolean }) {
                 metric === x.key ? 'bg-card text-ink-700 shadow-sm' : 'text-ink-400',
               )}
             >
-              {x.label}
+              {t(x.label)}
             </button>
           ))}
         </div>
@@ -73,8 +76,8 @@ export function AcademyTrendChart({ coachScope }: { coachScope: boolean }) {
       <div className="mt-0.5 flex min-h-[16px] items-center justify-between gap-2 text-3xs text-ink-400">
         {metric === 'trainees' ? (
           <span className="flex gap-3">
-            <span><i className="me-1 inline-block h-2 w-2 rounded-sm align-[-1px]" style={{ background: BRAND }} />היו כבר</span>
-            <span><i className="me-1 inline-block h-2 w-2 rounded-sm align-[-1px]" style={{ background: BRAND_LIGHT }} />הצטרפו באותו שבוע</span>
+            <span><i className="me-1 inline-block h-2 w-2 rounded-sm align-[-1px]" style={{ background: BRAND }} />{t('legendExisting')}</span>
+            <span><i className="me-1 inline-block h-2 w-2 rounded-sm align-[-1px]" style={{ background: BRAND_LIGHT }} />{t('legendJoined')}</span>
           </span>
         ) : <span />}
         {shown && (
@@ -85,7 +88,7 @@ export function AcademyTrendChart({ coachScope }: { coachScope: boolean }) {
       </div>
 
       {error ? (
-        <p className="py-8 text-center text-xs text-ink-400">לא הצלחתי לטעון את הגרף</p>
+        <p className="py-8 text-center text-xs text-ink-400">{t('loadError')}</p>
       ) : !data ? (
         <div className="my-1 h-[84px] animate-pulse rounded-lg bg-page/70" />
       ) : (
@@ -93,7 +96,7 @@ export function AcademyTrendChart({ coachScope }: { coachScope: boolean }) {
           viewBox={`0 0 ${W} ${H}`}
           className="block w-full overflow-visible"
           role="img"
-          aria-label={`${tab.title}: ${weeks.map((w) => `${dayMonth(w.weekStart)} ${fmt(w)}`).join(', ')}`}
+          aria-label={`${t(tab.title)}: ${weeks.map((w) => `${dayMonth(w.weekStart)} ${fmt(w)}`).join(', ')}`}
           onMouseLeave={() => setHover(null)}
         >
           {[0, 0.5, 1].map((g) => (
@@ -166,8 +169,9 @@ function Bars({ weeks, slot, metric, hover, value }: {
 }
 
 function Line({ weeks, slot, hover }: { weeks: TrendWeek[]; slot: number; hover: number | null }) {
+  const t = useTranslations('academyTrendChart');
   const pts = weeks.map((w, i) => ({ i, v: w.completionRate })).filter((p): p is { i: number; v: number } => p.v !== null);
-  if (!pts.length) return <text x={W / 2} y={H / 2} textAnchor="middle" fontSize={11} className="fill-ink-400">עוד אין שבועות עם תוכנית</text>;
+  if (!pts.length) return <text x={W / 2} y={H / 2} textAnchor="middle" fontSize={11} className="fill-ink-400">{t('noPlannedWeeks')}</text>;
   const lo = Math.min(0.5, ...pts.map((p) => p.v));
   const X = (i: number) => i * slot + slot / 2;
   const Y = (v: number) => BASE - ((BASE - TOP) * (v - lo)) / (1 - lo || 1);

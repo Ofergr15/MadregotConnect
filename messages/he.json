@@ -7940,6 +7940,23 @@
     "yourImprovement": "השיפור שלך",
     "whatIsTest": "טסט סף הוא ריצה של 30 דקות בכל הכוח. המרחק שעברת קובע את קצב הסף שלפיו נכתבים האימונים שלך, ואחרי שני טסטים יופיע כאן גרף שיפור."
   },
+  "academyTrendChart": {
+    "traineesTab": "מתאמנים",
+    "traineesTitle": "מתאמנים בכל שבוע",
+    "completionTab": "ביצוע",
+    "completionTitle": "ביצוע התוכנית",
+    "kmTab": "ק״מ",
+    "kmTitle": "ק״מ בשבוע",
+    "traineesValue": "{count} מתאמנים",
+    "joinedValue": "{count} חדשים",
+    "kmValue": "{km} ק״מ · {runs} ריצות",
+    "completionValue": "{percent}% מהתוכנית",
+    "notPlanned": "לא תוכנן",
+    "legendExisting": "היו כבר",
+    "legendJoined": "הצטרפו באותו שבוע",
+    "loadError": "לא הצלחתי לטעון את הגרף",
+    "noPlannedWeeks": "עוד אין שבועות עם תוכנית"
+  },
   "inviteToTestSheet": {
     "titleReOffer": "הצעת זמנים חדשים",
     "titleNew": "הזמנה לטסט",

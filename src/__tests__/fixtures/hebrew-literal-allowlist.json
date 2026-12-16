@@ -144,7 +144,6 @@
   "components/academy/AcademyQuickSheets.tsx",
   "components/academy/AcademyShell.tsx",
   "components/academy/AcademyThreadPanel.tsx",
-  "components/academy/AcademyTrendChart.tsx",
   "components/academy/AdmitSheets.tsx",
   "components/academy/BandPaces.tsx",
   "components/academy/CandidateFunnel.tsx",

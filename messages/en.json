@@ -7940,6 +7940,23 @@
     "yourImprovement": "Your improvement",
     "whatIsTest": "A threshold test is an all-out 30-minute run. The distance you cover sets the threshold pace your workouts are written from, and after two tests an improvement chart appears here."
   },
+  "academyTrendChart": {
+    "traineesTab": "Trainees",
+    "traineesTitle": "Trainees each week",
+    "completionTab": "Completion",
+    "completionTitle": "Plan completion",
+    "kmTab": "km",
+    "kmTitle": "km per week",
+    "traineesValue": "{count, plural, one {# trainee} other {# trainees}}",
+    "joinedValue": "{count} new",
+    "kmValue": "{km} km · {runs, plural, one {# run} other {# runs}}",
+    "completionValue": "{percent}% of the plan",
+    "notPlanned": "Not planned",
+    "legendExisting": "Already here",
+    "legendJoined": "Joined that week",
+    "loadError": "Couldn't load the chart",
+    "noPlannedWeeks": "No weeks with a plan yet"
+  },
   "inviteToTestSheet": {
     "titleReOffer": "Offer new times",
     "titleNew": "Invite to a test",
