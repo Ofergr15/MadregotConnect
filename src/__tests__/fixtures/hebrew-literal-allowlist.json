@@ -278,7 +278,6 @@
   "components/trainee/WeekRows.tsx",
   "components/ui/index.tsx",
   "components/week-setup/parts.tsx",
-  "components/week-story/ClubWeekStats.tsx",
   "components/week-story/WeekStory.tsx",
   "components/whats-new/WhatsNewArt.tsx"
 ]

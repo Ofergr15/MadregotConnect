@@ -7676,5 +7676,11 @@
     "suggest3": "What improved in the last retro?",
     "mapTitle": "Progress map",
     "teamIntro": "The agents working behind Patrick."
+  },
+  "clubWeekStats": {
+    "km": "km",
+    "runners": "runners",
+    "records": "records",
+    "marathons": "marathon-length runs 🏁"
   }
 }
