@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireStaffCaller, type VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { enablementRows, isFeatureEnabled } from '@/lib/features/server';
-import { resolveClubScope } from '@/lib/features/flags';
+import { resolveClubScope, type FeatureKey } from '@/lib/features/flags';
 import { COACH_ID } from '@/lib/constants';
 import { planWeekStartOf, resolveGroup, shiftWeekStart } from '@/lib/utils';
 import { PLAN_STATUSES } from '@/lib/plans/plan-status';
@@ -34,14 +34,18 @@ const unavailable = () => err(503, 'unavailable', 'Week suggestions are not avai
 
 export type SuggestGate = { denied: Response } | { denied: null; caller: VerifiedCaller; db: Db };
 
-/** Staff (coach / admin / academy coach / super user) + flag `ai_week_suggest`. Runners → 403, off → 404. */
-export async function suggestGate(request: Request, opts: { write?: boolean } = {}): Promise<SuggestGate> {
+/**
+ * Staff (coach / admin / academy coach / super user) + flag `ai_week_suggest` (or, for the AI drafts,
+ * `ai_week_suggest_llm` — lib/coach/ai-week-suggestion-server.ts). Runners → 403, off → 404.
+ */
+export async function suggestGate(request: Request, opts: { write?: boolean; feature?: FeatureKey } = {}): Promise<SuggestGate> {
   const { denied, caller } = await requireStaffCaller(request);
   if (denied) return { denied };
   const db = createServerClient();
+  const feature = opts.feature ?? WEEK_SUGGEST_FEATURE;
   const on = caller.athleteId
-    ? await isFeatureEnabled(WEEK_SUGGEST_FEATURE, caller.athleteId, db)
-    : resolveClubScope(WEEK_SUGGEST_FEATURE, (await enablementRows(WEEK_SUGGEST_FEATURE, db)) ?? []);
+    ? await isFeatureEnabled(feature, caller.athleteId, db)
+    : resolveClubScope(feature, (await enablementRows(feature, db)) ?? []);
   if (!on) return { denied: err(404, 'feature_off', 'not found') };
   if (opts.write && caller.viewingAsBy) return { denied: err(403, 'view_as', 'Read-only while viewing as someone else') };
   return { denied: null, caller, db };
