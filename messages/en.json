@@ -834,6 +834,15 @@
     "statusFailed": "Failed",
     "ranOnWatchOn": "Ran on watch {date}"
   },
+  "surveyResultsPage": {
+    "notFound": "Couldn't find this poll.",
+    "loading": "Loading…",
+    "reminderSent": "Reminder sent to {count}",
+    "closed": "Poll closed",
+    "failed": "That didn't work. Try again.",
+    "copied": "Names copied",
+    "copyFailed": "Couldn't copy"
+  },
   "workoutEditor": {
     "stepWarmup": "Warmup",
     "stepInterval": "Interval",
