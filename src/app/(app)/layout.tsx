@@ -28,7 +28,7 @@ import { BLOCKED_MEMBERSHIPS } from '@/lib/auth/membership';
 import { JOIN_TOKEN_KEY, isUnauthorizedError, sessionlessSignInPath } from '@/lib/auth/sessionless';
 import { shouldSyncOnOpen, stravaOpenSyncKey } from '@/lib/providers/open-sync';
 import { getSupabase } from '@/lib/supabase/client';
-import { takePatrickReturn } from '@/lib/patrick/return';
+import { isStandalone, shouldReturnToPatrick } from '@/lib/patrick/return';
 import { primeFeedFirstPage } from '@/lib/feed-client';
 import { markAppReady, onAppReady } from '@/lib/app-ready';
 import { PhoneAppStrip, PhoneOpenBeacon } from '@/components/onboarding/PhoneAppStrip';
@@ -55,7 +55,7 @@ export default function AppLayout({
 }) {
   const router = useRouter();
   // Back to Patrick after a sign-in that started there (see lib/patrick/return.ts).
-  useEffect(() => { if (takePatrickReturn()) router.replace('/patrick'); }, [router]);
+  useEffect(() => { if (shouldReturnToPatrick({ standalone: isStandalone() })) router.replace('/patrick'); }, [router]);
   const pathname = usePathname();
   const isRunChat = pathname.startsWith('/dashboard/run-chat/');
   const [authorized, setAuthorized] = useState(false);

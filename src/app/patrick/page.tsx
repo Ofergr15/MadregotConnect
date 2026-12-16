@@ -3,10 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
-import { readLayout } from '@/lib/patrick/layout';
-import { Bars, Card, Empty, ItemRow, LayoutCardView, Pill, Trend, type Item, type Labels, type TrendPoint } from '@/components/patrick/Cards';
+import { Bars, Card, Empty, Icons, ItemRow, PATRICK_THEME, Pill, Ring, StatTile, Trend, type Item, type Labels, type TrendPoint } from '@/components/patrick/Cards';
 import type { Bar } from '@/lib/patrick/layout';
-import { PATRICK_RETURN_KEY } from '@/lib/patrick/return';
+import { PATRICK_APP_KEY, PATRICK_RETURN_KEY, isStandalone } from '@/lib/patrick/return';
 
 // Patrick — the owner's console (Q-055). Admin-only (enforced server-side by every
 // /api/patrick route); direct URL, not in the nav. Plain fetch, not useApi: this
@@ -21,7 +20,8 @@ type State = { queue: Snap<QueueSnap>; team: Snap<Agent[]>; report: Snap<Report[
 type Msg = { id: number; ts: string; dir: 'in' | 'out'; kind: string; body: string; options: string[] | null; def: string | null; deadline: string | null; answer: string | null };
 type Tab = 'home' | 'map' | 'chat' | 'queue' | 'team' | 'reports';
 
-const TABS: Tab[] = ['home', 'map', 'chat', 'queue', 'team', 'reports'];
+const TABS: Tab[] = ['home', 'chat', 'map', 'queue', 'team', 'reports'];
+const LIVE_MS = 3 * 60_000; // the Mac worker posts every 60 s
 const STALE_MS = 20 * 60_000;
 
 async function call<T>(url: string, init?: RequestInit): Promise<{ status: number; data: T | null }> {
@@ -51,6 +51,18 @@ export default function PatrickPage() {
     if (r.data) setMsgs(r.data.messages);
   }, []);
 
+  // Opened from the Patrick icon: mark this home-screen container as Patrick's.
+  useEffect(() => {
+    try {
+      // ?app=patrick comes from the manifest's start_url; a standalone window whose very
+      // first page is /patrick was also launched from the Patrick icon (iOS may launch the
+      // saved URL instead of start_url). The club app never opens /patrick as its first page.
+      const fromIcon = new URLSearchParams(window.location.search).get('app') === 'patrick'
+        || (isStandalone() && window.history.length <= 1);
+      if (fromIcon) localStorage.setItem(PATRICK_APP_KEY, '1');
+    } catch {}
+  }, []);
+
   useEffect(() => {
     loadState();
     loadMsgs();
@@ -61,8 +73,8 @@ export default function PatrickPage() {
 
   useEffect(() => { if (tab === 'chat') bottom.current?.scrollIntoView(); }, [tab, msgs.length]);
 
-  async function send() {
-    const v = text.trim();
+  async function send(preset?: string) {
+    const v = (preset ?? text).trim();
     if (!v || busy) return;
     setBusy(true);
     const r = await call('/api/patrick/inbox', { method: 'POST', body: JSON.stringify({ text: v.slice(0, 4000) }) });
@@ -74,19 +86,19 @@ export default function PatrickPage() {
     loadMsgs();
   }
 
+  const theme = { ...PATRICK_THEME, background: 'var(--p-bg)', color: 'var(--p-text)' } as React.CSSProperties;
+
   if (denied) {
     return (
-      <div dir="rtl" className="flex min-h-dvh flex-col items-center justify-center gap-6 p-8 text-center">
-        <img src="/patrick/icon-192.png" alt="" width={96} height={96} className="rounded-[22px] shadow-sm" />
-        <div className="text-2xl font-bold text-[#0B0D1A]">{t('title')}</div>
-        <div className="text-gray-600">{denied === 401 ? t('signInHint') : t('adminOnly')}</div>
+      <div dir="rtl" style={theme} className="flex min-h-dvh flex-col items-center justify-center gap-6 p-8 text-center">
+        <img src="/patrick/icon-192.png" alt="" width={88} height={88} className="rounded-[22px]" />
+        <div className="text-[28px] font-bold">{t('title')}</div>
+        <div className="max-w-xs text-[15px]" style={{ color: 'var(--p-muted)' }}>{denied === 401 ? t('signInHint') : t('adminOnly')}</div>
         {denied === 401 && (
-          <a
-            href="/welcome"
+          <a href="/welcome"
             onClick={() => { try { localStorage.setItem(PATRICK_RETURN_KEY, String(Date.now())); } catch {} }}
-            className="min-h-11 rounded-full bg-[#0B0D1A] px-8 py-3 font-semibold text-white"
-          >
-            {t('signIn')}
+            className="min-h-12 rounded-2xl px-10 py-3.5 text-[16px] font-semibold" style={{ background: 'var(--p-accent)', color: '#0b0d12' }}>
+            {t('signInButton')}
           </a>
         )}
       </div>
@@ -97,117 +109,182 @@ export default function PatrickPage() {
   const team = (state?.team?.payload ?? []).map((a) => ({ ...a, stale: a.stale ?? (a.state !== 'stopped' && !!a.ts && Date.now() - Date.parse(a.ts) > STALE_MS) }));
   const reports = state?.report?.payload ?? [];
   const l: Labels = { evidenceOk: t('evidenceOk'), evidenceBad: t('evidenceBad'), empty: t('emptyCard'), done: t('done'), inProgress: t('inProgress'), left: t('left') };
-  const list = (xs: Item[] | undefined, empty: string) =>
-    xs && xs.length ? xs.map((i) => <ItemRow key={i.id} i={i} l={l} />) : <Empty text={empty} />;
-  const layout = readLayout(q.layout);
+  const list = (xs: Item[] | undefined, empty: string, max = 99) =>
+    xs && xs.length ? xs.slice(0, max).map((i) => <ItemRow key={i.id} i={i} l={l} />) : <Empty text={empty} />;
   const pr = q.progress ?? {};
   const today = pr.today ?? {};
   const tone = today.status === 'green' ? 'ok' : today.status === 'amber' ? 'warn' : today.status === 'red' ? 'bad' : undefined;
+  const live = !!state?.queue?.ts && Date.now() - Date.parse(state.queue.ts) < LIVE_MS;
+  const loading = !state;
+  const now = new Date();
+  const hour = Number(now.toLocaleString('en-GB', { hour: '2-digit', hour12: false, timeZone: 'Asia/Jerusalem' }));
+  const greet = hour < 5 ? 'greetNight' : hour < 12 ? 'greetMorning' : hour < 17 ? 'greetNoon' : hour < 21 ? 'greetEvening' : 'greetNight';
+  const dateLine = now.toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Asia/Jerusalem' });
+  const muted = { color: 'var(--p-muted)' };
+  const chatMsgs = msgs.filter((m) => m.kind !== 'answer');
+  const suggestions = [t('suggest1'), t('suggest2'), t('suggest3')];
 
   return (
-    <div dir="rtl" className="mx-auto min-h-screen max-w-xl bg-[#fafaf8] pb-40">
-      <header className="sticky top-0 z-10 border-b border-gray-200 bg-[#fafaf8] px-4 pb-2 pt-3">
-        <h1 className="text-[22px] font-bold">{t('title')}</h1>
-        <div className="text-xs text-gray-500">
-          {q.updated ? t('updated', { when: String(q.updated).replace('T', ' ').slice(0, 16) }) : t('subtitle')}
-          {q.doneWithoutEvidence?.length ? ` · ${t('doneNoEvidence', { count: q.doneWithoutEvidence.length })}` : ''}
-        </div>
-      </header>
-
-      <main className="px-4 pt-3">
-        {tab === 'home' && layout && layout.map((c, k) => <LayoutCardView key={`${c.key}-${k}`} card={c} data={q} l={l} />)}
-
-        {tab === 'home' && !layout && (
+    <div dir="rtl" style={theme} className="mx-auto min-h-dvh max-w-xl pb-[calc(96px+env(safe-area-inset-bottom))]">
+      <main className="px-4 pt-5">
+        {tab === 'home' && (
           <>
-            <div className="mb-2.5 grid grid-cols-3 gap-2">
-              {[[q.now?.length, t('statNow')], [q.doneToday, t('statDone')], [q.waiting?.length, t('statWaiting')]].map(([n, l]) => (
-                <div key={String(l)} className="rounded-2xl border border-gray-200 bg-white p-2.5 text-center">
-                  <b className="block text-[22px]">{n ?? '–'}</b><span className="text-xs text-gray-500">{l}</span>
-                </div>
-              ))}
+            <div className="text-[14px]" style={muted}>{dateLine}</div>
+            <div className="mb-5 mt-1 flex items-center justify-between gap-3">
+              <h1 className="text-[30px] font-bold leading-tight">{t(greet)}</h1>
+              <span className="flex items-center gap-2 rounded-full border px-3 py-1.5 text-[13px]" style={{ borderColor: 'var(--p-border)', background: 'var(--p-surface)' }}>
+                <i className="inline-block h-2 w-2 rounded-full" style={{ background: loading ? 'var(--p-muted)' : live ? 'var(--p-green)' : 'var(--p-red)' }} />
+                {loading ? t('connecting') : live ? t('teamLive') : t('teamOff')}
+              </span>
             </div>
-            <Card title={t('waiting')}>{list(q.waiting?.map((i) => ({ ...i, note: i.needs_owner })), t('emptyWaiting'))}</Card>
-            <Card title={t('now')}>{list(q.now, t('emptyNow'))}</Card>
-            <Card title={t('next')}>{list(q.next, t('emptyNext'))}</Card>
+
+            <div className="mb-3 grid grid-cols-3 gap-2.5">
+              <StatTile value={q.waiting?.length ?? '–'} label={t('statWaiting')} tone="warn" />
+              <StatTile value={q.now?.length ?? '–'} label={t('statNow')} tone="accent" />
+              <StatTile value={q.doneToday ?? '–'} label={t('statDone')} tone="ok" />
+            </div>
+
+            <Card title={t('todayVsTarget')} icon={Icons.clock} glow
+              action={<button onClick={() => setTab('map')} className="text-[13px]" style={muted}>{t('toMap')} ‹</button>}>
+              <div className="flex items-center gap-4">
+                <Ring value={today.itemsActual ?? 0} target={today.itemsTarget ?? 0} tone={tone ?? 'accent'} />
+                <div className="flex-1">
+                  <div className="mb-2"><Pill tone={tone}>{t(`status_${tone ? today.status : 'none'}`)}</Pill></div>
+                  <div className="text-[15px]">{t('todayItems', { actual: today.itemsActual ?? 0, target: today.itemsTarget ?? 0 })}</div>
+                  <div className="text-[15px]" style={muted}>{t('todayChecks', { actual: today.checksActual ?? 0, target: today.checksTarget ?? 0 })}</div>
+                </div>
+              </div>
+            </Card>
+
+            <Card title={t('waiting')} icon={Icons.flag}
+              action={q.waiting?.length ? <button onClick={() => setTab('queue')} className="text-[13px]" style={muted}>{t('all')} ‹</button> : undefined}>
+              {list(q.waiting?.map((i) => ({ ...i, note: i.needs_owner })), t('emptyWaiting'), 4)}
+            </Card>
+            <Card title={t('now')} icon={Icons.pulse}>{list(q.now, t('emptyNow'), 5)}</Card>
+            {q.doneWithoutEvidence?.length ? (
+              <div className="mb-3 rounded-2xl border-s-4 px-4 py-3 text-[14px]" style={{ borderColor: 'var(--p-red)', background: 'var(--p-surface)' }}>
+                {t('doneNoEvidence', { count: q.doneWithoutEvidence.length })}
+              </div>
+            ) : null}
+            <div className="mt-1 text-center text-[12px]" style={muted}>
+              {q.updated ? t('updated', { when: String(q.updated).replace('T', ' ').slice(0, 16) }) : t('subtitle')}
+            </div>
           </>
         )}
 
         {tab === 'chat' && (
-          <div className="flex flex-col gap-2">
-            {msgs.filter((m) => m.kind !== 'answer').length === 0 && <div className="text-sm text-gray-500">{t('emptyChat')}</div>}
-            {msgs.filter((m) => m.kind !== 'answer').map((m) => (
-              <div key={m.id} className={`max-w-[85%] whitespace-pre-wrap break-words rounded-2xl px-3 py-2 ${m.dir === 'in' ? 'self-start bg-gray-900 text-white' : 'self-end border border-gray-200 bg-white'}`}>
-                {m.kind === 'report' ? `${t('reportPrefix')} ${m.body}` : m.body}
-                {m.kind === 'question' && m.options ? (
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {m.options.map((o) => {
-                      const on = m.answer ? o === m.answer : o === m.def;
-                      return (
-                        <button key={o} disabled={!!m.answer} onClick={() => answer(m.id, o)}
-                          className={`min-h-[44px] rounded-full border border-[#1525FF] px-3.5 text-sm disabled:opacity-50 ${on ? 'bg-[#1525FF] text-white' : 'bg-white text-[#1525FF]'}`}>
-                          {o}{m.answer === o ? ' ✓' : ''}
-                        </button>
-                      );
-                    })}
+          <>
+            <h1 className="mb-1 text-[28px] font-bold">{t('chatTitle')}</h1>
+            <p className="mb-4 text-[15px] leading-relaxed" style={muted}>{t('chatIntro')}</p>
+            <div className="flex flex-col gap-2.5">
+              {chatMsgs.length === 0 && (
+                <Card>
+                  <div className="mb-3 text-[14px]" style={muted}>{t('trySaying')}</div>
+                  <div className="flex flex-wrap gap-2">
+                    {suggestions.map((s) => (
+                      <button key={s} onClick={() => send(s)} disabled={busy}
+                        className="min-h-11 rounded-2xl border px-4 text-[14px]" style={{ borderColor: 'var(--p-border)', background: 'var(--p-surface2)' }}>{s}</button>
+                    ))}
                   </div>
-                ) : null}
-                {m.kind === 'question' && m.deadline && !m.answer ? (
-                  <div className="mt-1 text-[11px] text-gray-500">{t('defaultAt', { def: m.def ?? '', when: m.deadline.replace('T', ' ').slice(0, 16) })}</div>
-                ) : null}
-                <div className={`mt-1 text-[11px] ${m.dir === 'in' ? 'text-gray-300' : 'text-gray-500'}`}>
-                  {new Date(m.ts).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })}
+                </Card>
+              )}
+              {chatMsgs.map((m) => (
+                <div key={m.id}
+                  className={`max-w-[85%] whitespace-pre-wrap break-words rounded-2xl px-4 py-2.5 text-[15px] leading-relaxed ${m.dir === 'in' ? 'self-start' : 'self-end border'}`}
+                  style={m.dir === 'in' ? { background: 'var(--p-accent)', color: '#0b0d12' } : { background: 'var(--p-surface)', borderColor: 'var(--p-border)' }}>
+                  {m.kind === 'report' ? `${t('reportPrefix')} ${m.body}` : m.body}
+                  {m.kind === 'question' && m.options ? (
+                    <div className="mt-2.5 flex flex-wrap gap-2">
+                      {m.options.map((o) => {
+                        const on = m.answer ? o === m.answer : o === m.def;
+                        return (
+                          <button key={o} disabled={!!m.answer} onClick={() => answer(m.id, o)}
+                            className="min-h-11 rounded-2xl border px-4 text-[14px] disabled:opacity-60"
+                            style={on ? { background: 'var(--p-accent)', color: '#0b0d12', borderColor: 'var(--p-accent)' } : { borderColor: 'var(--p-border)', background: 'var(--p-surface2)' }}>
+                            {o}{m.answer === o ? ' ✓' : ''}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : null}
+                  {m.kind === 'question' && m.deadline && !m.answer ? (
+                    <div className="mt-1.5 text-[12px]" style={muted}>{t('defaultAt', { def: m.def ?? '', when: m.deadline.replace('T', ' ').slice(0, 16) })}</div>
+                  ) : null}
+                  <div className="mt-1 text-[11px] opacity-70">
+                    {new Date(m.ts).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })}
+                  </div>
                 </div>
-              </div>
-            ))}
-            <div ref={bottom} />
-          </div>
+              ))}
+              <div ref={bottom} />
+            </div>
+          </>
         )}
 
         {tab === 'map' && (
           <>
-            <Card title={t('todayVsTarget')}>
-              <div className="mb-2 flex items-center justify-between">
-                <span className="text-sm">{t('todayItems', { actual: today.itemsActual ?? 0, target: today.itemsTarget ?? 0 })}</span>
-                <Pill tone={tone}>{t(`status_${tone ? today.status : 'none'}`)}</Pill>
-              </div>
-              <div className="text-sm">{t('todayChecks', { actual: today.checksActual ?? 0, target: today.checksTarget ?? 0 })}</div>
-            </Card>
-            <Card title={t('trend7')}><Trend points={pr.trend ?? []} l={l} /></Card>
-            <Card title={t('byMilestone')}><Bars bars={pr.milestones ?? []} l={l} /></Card>
-            <Card title={t('byLane')}><Bars bars={pr.lanes ?? []} l={l} /></Card>
+            <h1 className="mb-4 text-[28px] font-bold">{t('mapTitle')}</h1>
+            <Card title={t('byMilestone')} icon={Icons.flag}><Bars bars={pr.milestones ?? []} l={l} /></Card>
+            <Card title={t('trend7')} icon={Icons.pulse}><Trend points={pr.trend ?? []} l={l} /></Card>
+            <Card title={t('byLane')} icon={Icons.map}><Bars bars={pr.lanes ?? []} l={l} /></Card>
           </>
         )}
 
-        {tab === 'queue' && <Card title={t('queueTitle', { count: q.all?.length ?? 0 })}>{list(q.all, t('emptyQueue'))}</Card>}
-
-        {tab === 'team' && (
-          <Card title={t('team')}>
-            {team.length ? team.map((a) => (
-              <div key={a.agent} className="flex items-baseline gap-2 border-t border-gray-100 py-2 first:border-t-0">
-                <span className="flex-1 text-sm"><b>{a.agent}</b><div className="text-xs text-gray-500">{a.what}</div></span>
-                <Pill tone={a.stale ? 'bad' : a.state === 'stopped' ? undefined : 'ok'}>{a.stale ? t('stale') : a.state}</Pill>
-              </div>
-            )) : <div className="text-sm text-gray-500">{t('emptyTeam')}</div>}
-          </Card>
+        {tab === 'queue' && (
+          <>
+            <h1 className="mb-4 text-[28px] font-bold">{t('queueTitle', { count: q.all?.length ?? 0 })}</h1>
+            <Card>{list(q.all, t('emptyQueue'))}</Card>
+          </>
         )}
 
-        {tab === 'reports' && (reports.length ? reports.map((r) => (
-          <Card key={r.name} title={r.name}><pre className="whitespace-pre-wrap font-mono text-[13px]">{r.text}</pre></Card>
-        )) : <Card><div className="text-sm text-gray-500">{t('emptyReports')}</div></Card>)}
+        {tab === 'team' && (
+          <>
+            <h1 className="mb-1 text-[28px] font-bold">{t('team')}</h1>
+            <p className="mb-4 text-[15px]" style={muted}>{t('teamIntro')}</p>
+            {team.length ? team.map((a) => (
+              <Card key={a.agent}>
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <div className="text-[16px] font-semibold">{a.agent}</div>
+                    {a.what ? <div className="mt-1 text-[14px] leading-relaxed" style={muted}>{a.what}</div> : null}
+                  </div>
+                  <Pill tone={a.stale ? 'bad' : a.state === 'stopped' ? undefined : 'ok'}>{a.stale ? t('stale') : a.state}</Pill>
+                </div>
+              </Card>
+            )) : <Card><Empty text={t('emptyTeam')} /></Card>}
+          </>
+        )}
+
+        {tab === 'reports' && (
+          <>
+            <h1 className="mb-4 text-[28px] font-bold">{t('tab_reports')}</h1>
+            {reports.length ? reports.map((r) => (
+              <Card key={r.name} title={r.name} icon={Icons.reports}>
+                <pre className="max-h-[50vh] overflow-auto whitespace-pre-wrap font-sans text-[14px] leading-relaxed" style={muted}>{r.text}</pre>
+              </Card>
+            )) : <Card><Empty text={t('emptyReports')} /></Card>}
+          </>
+        )}
       </main>
 
       {tab === 'chat' && (
         <form onSubmit={(e) => { e.preventDefault(); send(); }}
-          className="fixed inset-x-0 bottom-[calc(58px+env(safe-area-inset-bottom))] mx-auto flex max-w-xl gap-2 border-t border-gray-200 bg-[#fafaf8] px-3 py-2">
+          className="fixed inset-x-0 bottom-[calc(64px+env(safe-area-inset-bottom))] mx-auto flex max-w-xl items-end gap-2 px-3 py-2"
+          style={{ background: 'var(--p-bg)' }}>
           <textarea value={text} onChange={(e) => setText(e.target.value)} rows={1} maxLength={4000} placeholder={t('placeholder')}
-            className="min-h-[44px] flex-1 resize-none rounded-2xl border border-gray-200 px-3.5 py-2 text-base" />
-          <button disabled={busy || !text.trim()} className="min-h-[44px] rounded-full bg-gray-900 px-4 text-white disabled:opacity-50">{t('send')}</button>
+            className="min-h-12 flex-1 resize-none rounded-2xl border px-4 py-3 text-base outline-none"
+            style={{ background: 'var(--p-surface)', borderColor: 'var(--p-border)', color: 'var(--p-text)' }} />
+          <button disabled={busy || !text.trim()} className="min-h-12 rounded-2xl px-5 font-semibold disabled:opacity-40"
+            style={{ background: 'var(--p-accent)', color: '#0b0d12' }}>{t('send')}</button>
         </form>
       )}
 
-      <nav className="fixed inset-x-0 bottom-0 mx-auto flex max-w-xl border-t border-gray-200 bg-white pb-[env(safe-area-inset-bottom)]">
+      <nav className="fixed inset-x-0 bottom-0 mx-auto flex max-w-xl border-t pb-[env(safe-area-inset-bottom)] backdrop-blur"
+        style={{ borderColor: 'var(--p-border)', background: 'color-mix(in srgb, var(--p-surface) 88%, transparent)' }}>
         {TABS.map((k) => (
-          <button key={k} onClick={() => setTab(k)} className={`min-h-[44px] flex-1 py-2.5 text-xs ${tab === k ? 'font-semibold text-gray-900' : 'text-gray-500'}`}>
+          <button key={k} onClick={() => setTab(k)} aria-current={tab === k ? 'page' : undefined}
+            className="flex min-h-[60px] flex-1 flex-col items-center justify-center gap-1 text-[11px]"
+            style={{ color: tab === k ? 'var(--p-accent)' : 'var(--p-muted)' }}>
+            {Icons[k]}
             {t(`tab_${k}`)}
           </button>
         ))}

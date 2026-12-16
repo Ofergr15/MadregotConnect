@@ -10,14 +10,14 @@ export async function generateMetadata(): Promise<Metadata> {
   return {
     title: t('title'),
     manifest: '/patrick/manifest.webmanifest',
-    appleWebApp: { capable: true, title: t('title'), statusBarStyle: 'default' },
+    appleWebApp: { capable: true, title: t('title'), statusBarStyle: 'black-translucent' },
     icons: { icon: '/patrick/icon-192.png', apple: '/patrick/icon-180.png' },
     robots: { index: false, follow: false },
   };
 }
 
-export const viewport: Viewport = { themeColor: '#F4F3EF' };
+export const viewport: Viewport = { themeColor: '#0b0d12' };
 
 export default function PatrickLayout({ children }: { children: React.ReactNode }) {
-  return <div className="min-h-dvh bg-[#F4F3EF] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">{children}</div>;
+  return <div className="min-h-dvh bg-[#0b0d12] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">{children}</div>;
 }
