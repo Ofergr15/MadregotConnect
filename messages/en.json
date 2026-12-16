@@ -7941,6 +7941,14 @@
     "sheetTitle": "Which view do you want to switch to?",
     "sheetHint": "You can switch back any time from the label at the top of the screen"
   },
+  "draftsWaiting": {
+    "title": "Waiting for your approval · {count}",
+    "published": "✓ Published · {name} was notified",
+    "rejected": "Not published · notification sent",
+    "failed": "Didn't work. You can try again.",
+    "publish": "Publish",
+    "notNow": "Not now"
+  },
   "updateMenu": {
     "title": "The update",
     "edit": "Edit",
