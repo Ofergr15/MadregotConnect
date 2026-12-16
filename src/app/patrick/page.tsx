@@ -13,7 +13,7 @@ import { PATRICK_APP_KEY, PATRICK_RETURN_KEY, isStandalone } from '@/lib/patrick
 
 type Today = { itemsTarget?: number; itemsActual?: number; checksTarget?: number; checksActual?: number; status?: string };
 type QueueSnap = { layout?: unknown; progress?: { lanes?: Bar[]; milestones?: Bar[]; trend?: TrendPoint[]; today?: Today }; updated?: string; doneToday?: number; doneWithoutEvidence?: string[]; now?: Item[]; next?: Item[]; waiting?: Item[]; all?: Item[] };
-type Agent = { agent: string; state?: string; what?: string; ts?: string; stale?: boolean };
+type Agent = { agent: string; role?: string | null; state?: string; what?: string; last?: string | null; ts?: string | null; stale?: boolean };
 type Report = { name: string; text: string };
 type Snap<T> = { ts: string; payload: T } | null;
 type State = { queue: Snap<QueueSnap>; team: Snap<Agent[]>; report: Snap<Report[]> };
@@ -25,14 +25,26 @@ const LIVE_MS = 3 * 60_000; // the Mac worker posts every 60 s
 const STALE_MS = 20 * 60_000;
 
 async function call<T>(url: string, init?: RequestInit): Promise<{ status: number; data: T | null }> {
-  const headers = await bearerHeaders(true);
-  const r = await fetch(url, { ...init, headers, cache: 'no-store' });
-  return { status: r.status, data: r.ok ? ((await r.json()) as T) : null };
+  // A dropped connection (backgrounded PWA, flaky network) is status 0, never a throw:
+  // the next poll retries, and nothing reaches Sentry or the screen.
+  try {
+    const headers = await bearerHeaders(true);
+    const r = await fetch(url, { ...init, headers, cache: 'no-store' });
+    return { status: r.status, data: r.ok ? ((await r.json().catch(() => null)) as T | null) : null };
+  } catch {
+    return { status: 0, data: null };
+  }
 }
 
 export default function PatrickPage() {
   const t = useTranslations('patrick');
   const [tab, setTab] = useState<Tab>('home');
+  const [open, setOpen] = useState<Item | null>(null);
+  const [agentOpen, setAgentOpen] = useState<Agent | null>(null);
+  const [qf, setQf] = useState<string>('all');
+  const [qfLabel, setQfLabel] = useState<string>('');
+  const [report, setReport] = useState<{ name: string; text: string } | null>(null);
+  const pick = (f: string, label = '') => { setQf(f); setQfLabel(label); setTab('queue'); };
   const [denied, setDenied] = useState<number | null>(null);
   const [state, setState] = useState<State | null>(null);
   const [msgs, setMsgs] = useState<Msg[]>([]);
@@ -47,8 +59,9 @@ export default function PatrickPage() {
   }, []);
   const loadMsgs = useCallback(async () => {
     const r = await call<{ messages: Msg[] }>('/api/patrick/messages?since=0');
-    if (r.status === 401 || r.status === 403) return setDenied(r.status);
+    if (r.status === 401 || r.status === 403) { setDenied(r.status); return true; }
     if (r.data) setMsgs(r.data.messages);
+    return r.status !== 0;
   }, []);
 
   // Opened from the Patrick icon: mark this home-screen container as Patrick's.
@@ -66,9 +79,21 @@ export default function PatrickPage() {
   useEffect(() => {
     loadState();
     loadMsgs();
-    const a = setInterval(loadState, 30_000);
-    const b = setInterval(loadMsgs, 5_000);
-    return () => { clearInterval(a); clearInterval(b); };
+    // Poll only while visible; back off after failures (5 s → 60 s), catch up on return.
+    let fails = 0, stop = false, timer: ReturnType<typeof setTimeout> | undefined, n = 0;
+    const tick = async () => {
+      if (stop) return;
+      if (document.visibilityState === 'visible') {
+        const ok = await loadMsgs();
+        if (++n % 6 === 0) await loadState();
+        fails = ok ? 0 : Math.min(fails + 1, 4);
+      }
+      if (!stop) timer = setTimeout(tick, 5_000 * 2 ** fails > 60_000 ? 60_000 : 5_000 * 2 ** fails);
+    };
+    timer = setTimeout(tick, 5_000);
+    const onVis = () => { if (document.visibilityState === 'visible') { fails = 0; clearTimeout(timer); tick(); } };
+    document.addEventListener('visibilitychange', onVis);
+    return () => { stop = true; clearTimeout(timer); document.removeEventListener('visibilitychange', onVis); };
   }, [loadState, loadMsgs]);
 
   useEffect(() => { if (tab === 'chat') bottom.current?.scrollIntoView(); }, [tab, msgs.length]);
@@ -110,7 +135,7 @@ export default function PatrickPage() {
   const reports = state?.report?.payload ?? [];
   const l: Labels = { evidenceOk: t('evidenceOk'), evidenceBad: t('evidenceBad'), empty: t('emptyCard'), done: t('done'), inProgress: t('inProgress'), left: t('left') };
   const list = (xs: Item[] | undefined, empty: string, max = 99) =>
-    xs && xs.length ? xs.slice(0, max).map((i) => <ItemRow key={i.id} i={i} l={l} />) : <Empty text={empty} />;
+    xs && xs.length ? xs.slice(0, max).map((i) => <ItemRow key={i.id} i={i} l={l} onOpen={setOpen} />) : <Empty text={empty} />;
   const pr = q.progress ?? {};
   const today = pr.today ?? {};
   const tone = today.status === 'green' ? 'ok' : today.status === 'amber' ? 'warn' : today.status === 'red' ? 'bad' : undefined;
@@ -132,39 +157,39 @@ export default function PatrickPage() {
             <div className="text-[14px]" style={muted}>{dateLine}</div>
             <div className="mb-5 mt-1 flex items-center justify-between gap-3">
               <h1 className="text-[30px] font-bold leading-tight">{t(greet)}</h1>
-              <span className="flex items-center gap-2 rounded-full border px-3 py-1.5 text-[13px]" style={{ borderColor: 'var(--p-border)', background: 'var(--p-surface)' }}>
+              <button type="button" onClick={() => setTab('team')} className="flex items-center gap-2 rounded-full border px-3 py-1.5 text-[13px] active:opacity-60" style={{ borderColor: 'var(--p-border)', background: 'var(--p-surface)' }}>
                 <i className="inline-block h-2 w-2 rounded-full" style={{ background: loading ? 'var(--p-muted)' : live ? 'var(--p-green)' : 'var(--p-red)' }} />
                 {loading ? t('connecting') : live ? t('teamLive') : t('teamOff')}
-              </span>
+              </button>
             </div>
 
             <div className="mb-3 grid grid-cols-3 gap-2.5">
-              <StatTile value={q.waiting?.length ?? '–'} label={t('statWaiting')} tone="warn" />
-              <StatTile value={q.now?.length ?? '–'} label={t('statNow')} tone="accent" />
-              <StatTile value={q.doneToday ?? '–'} label={t('statDone')} tone="ok" />
+              <StatTile value={q.waiting?.length ?? '–'} label={t('statWaiting')} tone="warn" onClick={() => pick('waiting')} />
+              <StatTile value={q.now?.length ?? '–'} label={t('statNow')} tone="accent" onClick={() => pick('now')} />
+              <StatTile value={q.doneToday ?? '–'} label={t('statDone')} tone="ok" onClick={() => setTab('map')} />
             </div>
 
             <Card title={t('todayVsTarget')} icon={Icons.clock} glow
               action={<button onClick={() => setTab('map')} className="text-[13px]" style={muted}>{t('toMap')} ‹</button>}>
-              <div className="flex items-center gap-4">
+              <button type="button" onClick={() => setTab('map')} className="flex w-full items-center gap-4 text-start active:opacity-60">
                 <Ring value={today.itemsActual ?? 0} target={today.itemsTarget ?? 0} tone={tone ?? 'accent'} />
                 <div className="flex-1">
                   <div className="mb-2"><Pill tone={tone}>{t(`status_${tone ? today.status : 'none'}`)}</Pill></div>
                   <div className="text-[15px]">{t('todayItems', { actual: today.itemsActual ?? 0, target: today.itemsTarget ?? 0 })}</div>
                   <div className="text-[15px]" style={muted}>{t('todayChecks', { actual: today.checksActual ?? 0, target: today.checksTarget ?? 0 })}</div>
                 </div>
-              </div>
+              </button>
             </Card>
 
             <Card title={t('waiting')} icon={Icons.flag}
-              action={q.waiting?.length ? <button onClick={() => setTab('queue')} className="text-[13px]" style={muted}>{t('all')} ‹</button> : undefined}>
+              action={q.waiting?.length ? <button onClick={() => pick('waiting')} className="text-[13px]" style={muted}>{t('all')} ‹</button> : undefined}>
               {list(q.waiting?.map((i) => ({ ...i, note: i.needs_owner })), t('emptyWaiting'), 4)}
             </Card>
             <Card title={t('now')} icon={Icons.pulse}>{list(q.now, t('emptyNow'), 5)}</Card>
             {q.doneWithoutEvidence?.length ? (
-              <div className="mb-3 rounded-2xl border-s-4 px-4 py-3 text-[14px]" style={{ borderColor: 'var(--p-red)', background: 'var(--p-surface)' }}>
+              <button type="button" onClick={() => pick('noev', t('doneNoEvidence', { count: q.doneWithoutEvidence?.length ?? 0 }))} className="mb-3 block w-full rounded-2xl border-s-4 px-4 py-3 text-start text-[14px] active:opacity-60" style={{ borderColor: 'var(--p-red)', background: 'var(--p-surface)' }}>
                 {t('doneNoEvidence', { count: q.doneWithoutEvidence.length })}
-              </div>
+              </button>
             ) : null}
             <div className="mt-1 text-center text-[12px]" style={muted}>
               {q.updated ? t('updated', { when: String(q.updated).replace('T', ' ').slice(0, 16) }) : t('subtitle')}
@@ -223,33 +248,51 @@ export default function PatrickPage() {
         {tab === 'map' && (
           <>
             <h1 className="mb-4 text-[28px] font-bold">{t('mapTitle')}</h1>
-            <Card title={t('byMilestone')} icon={Icons.flag}><Bars bars={pr.milestones ?? []} l={l} /></Card>
+            <Card title={t('byMilestone')} icon={Icons.flag}><Bars bars={pr.milestones ?? []} l={l} onPick={(b) => pick(`ms:${b.key}`, String(b.title ?? b.key))} /></Card>
             <Card title={t('trend7')} icon={Icons.pulse}><Trend points={pr.trend ?? []} l={l} /></Card>
-            <Card title={t('byLane')} icon={Icons.map}><Bars bars={pr.lanes ?? []} l={l} /></Card>
+            <Card title={t('byLane')} icon={Icons.map}><Bars bars={pr.lanes ?? []} l={l} onPick={(b) => pick(`lane:${b.key}`, String(b.title ?? b.key))} /></Card>
           </>
         )}
 
-        {tab === 'queue' && (
-          <>
-            <h1 className="mb-4 text-[28px] font-bold">{t('queueTitle', { count: q.all?.length ?? 0 })}</h1>
-            <Card>{list(q.all, t('emptyQueue'))}</Card>
-          </>
-        )}
+        {tab === 'queue' && (() => {
+          const open_ = (q.all ?? []).filter((i) => !i.done);
+          const src = qf === 'waiting' ? q.waiting?.map((i) => ({ ...i, note: i.needs_owner })) : qf === 'now' ? q.now : qf === 'next' ? q.next
+            : qf.startsWith('lane:') ? (q.all ?? []).filter((i) => String(i.lane || '').toLowerCase() === qf.slice(5))
+            : qf.startsWith('ms:') ? (q.all ?? []).filter((i) => i.milestone === qf.slice(3))
+            : qf === 'noev' ? (q.all ?? []).filter((i) => q.doneWithoutEvidence?.includes(i.id)) : open_;
+          return (
+            <>
+              <h1 className="mb-1 text-[28px] font-bold">{t('queueTitle', { count: src?.length ?? 0 })}</h1>
+              {qfLabel && qf.includes(':') ? <div className="mb-3 text-[14px]" style={muted}>{qfLabel}</div> : <div className="mb-2" />}
+              <div className="mb-3 flex gap-2 overflow-x-auto">
+                {(['all', 'waiting', 'now', 'next'] as const).map((f) => (
+                  <button key={f} onClick={() => { setQf(f); setQfLabel(''); }} className="min-h-10 shrink-0 rounded-full border px-4 text-[14px]"
+                    style={qf === f ? { background: 'var(--p-accent)', color: '#0b0d12', borderColor: 'var(--p-accent)' } : { borderColor: 'var(--p-border)', background: 'var(--p-surface)', color: 'var(--p-text)' }}>
+                    {t(`filter_${f}`)}
+                  </button>
+                ))}
+              </div>
+              <Card>{list(src, t('emptyQueue'))}</Card>
+            </>
+          );
+        })()}
 
         {tab === 'team' && (
           <>
             <h1 className="mb-1 text-[28px] font-bold">{t('team')}</h1>
             <p className="mb-4 text-[15px]" style={muted}>{t('teamIntro')}</p>
             {team.length ? team.map((a) => (
-              <Card key={a.agent}>
+              <button key={a.agent} type="button" onClick={() => setAgentOpen(a)} className="block w-full text-start active:opacity-60">
+              <Card>
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <div className="text-[16px] font-semibold">{a.agent}</div>
                     {a.what ? <div className="mt-1 text-[14px] leading-relaxed" style={muted}>{a.what}</div> : null}
+                    {a.ts ? <div className="mt-1 text-[12px]" style={muted}>{t('lastRun', { when: new Date(a.ts).toLocaleString('he-IL', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' }) })}</div> : null}
                   </div>
-                  <Pill tone={a.stale ? 'bad' : a.state === 'stopped' ? undefined : 'ok'}>{a.stale ? t('stale') : a.state}</Pill>
+                  <span className="flex shrink-0 flex-col items-end gap-1">{a.role ? <Pill>{a.role}</Pill> : null}<Pill tone={a.stale ? 'bad' : a.state === 'running' || a.state === 'ok' ? 'ok' : undefined}>{a.state === 'failed' ? t('agentState_failed') : a.stale ? t('stale') : t.has(`agentState_${a.state}`) ? t(`agentState_${a.state}`) : a.state}</Pill></span>
                 </div>
-              </Card>
+              </Card></button>
             )) : <Card><Empty text={t('emptyTeam')} /></Card>}
           </>
         )}
@@ -259,7 +302,10 @@ export default function PatrickPage() {
             <h1 className="mb-4 text-[28px] font-bold">{t('tab_reports')}</h1>
             {reports.length ? reports.map((r) => (
               <Card key={r.name} title={r.name} icon={Icons.reports}>
-                <pre className="max-h-[50vh] overflow-auto whitespace-pre-wrap font-sans text-[14px] leading-relaxed" style={muted}>{r.text}</pre>
+                <button type="button" onClick={() => setReport(r)} className="block w-full text-start active:opacity-60">
+                  <pre className="line-clamp-6 whitespace-pre-wrap font-sans text-[14px] leading-relaxed" style={muted}>{r.text}</pre>
+                  <div className="mt-2 text-[13px]" style={{ color: 'var(--p-accent)' }}>{t('readAll')} ‹</div>
+                </button>
               </Card>
             )) : <Card><Empty text={t('emptyReports')} /></Card>}
           </>
@@ -276,6 +322,62 @@ export default function PatrickPage() {
           <button disabled={busy || !text.trim()} className="min-h-12 rounded-2xl px-5 font-semibold disabled:opacity-40"
             style={{ background: 'var(--p-accent)', color: '#0b0d12' }}>{t('send')}</button>
         </form>
+      )}
+
+      {report && (
+        <div className="fixed inset-0 z-50 flex flex-col" style={{ background: 'var(--p-bg)' }}>
+          <div className="flex items-center justify-between border-b px-4 py-3" style={{ borderColor: 'var(--p-border)' }}>
+            <div className="truncate text-[16px] font-semibold">{report.name}</div>
+            <button onClick={() => setReport(null)} className="min-h-11 rounded-xl px-4 text-[15px]" style={{ color: 'var(--p-accent)' }}>{t('close')}</button>
+          </div>
+          <pre className="flex-1 overflow-auto whitespace-pre-wrap p-4 pb-[calc(24px+env(safe-area-inset-bottom))] font-sans text-[15px] leading-relaxed">{report.text}</pre>
+        </div>
+      )}
+
+      {agentOpen && (
+        <div className="fixed inset-0 z-50 flex items-end bg-black/60" onClick={() => setAgentOpen(null)}>
+          <div role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}
+            className="mx-auto max-h-[80dvh] w-full max-w-xl overflow-auto rounded-t-3xl border-t p-5 pb-[calc(20px+env(safe-area-inset-bottom))]"
+            style={{ background: 'var(--p-surface)', borderColor: 'var(--p-border)' }}>
+            <div className="mx-auto mb-4 h-1 w-10 rounded-full" style={{ background: 'var(--p-border)' }} />
+            <div className="mb-1 flex flex-wrap gap-2">{agentOpen.role ? <Pill>{agentOpen.role}</Pill> : null}
+              <Pill tone={agentOpen.stale ? 'bad' : 'ok'}>{agentOpen.state === 'failed' ? t('agentState_failed') : agentOpen.stale ? t('stale') : t.has(`agentState_${agentOpen.state}`) ? t(`agentState_${agentOpen.state}`) : agentOpen.state}</Pill></div>
+            <h2 className="mb-3 mt-2 text-[20px] font-bold">{agentOpen.agent}</h2>
+            {agentOpen.what ? <p className="mb-4 text-[15px] leading-relaxed" style={muted}>{agentOpen.what}</p> : null}
+            <div className="mb-1 text-[13px]" style={muted}>{t('lastDid')}</div>
+            <p className="mb-2 whitespace-pre-wrap text-[16px] leading-relaxed">{agentOpen.last || t('lastUnknown')}</p>
+            {agentOpen.ts ? <div className="mb-5 text-[12px]" style={muted}>{t('lastRun', { when: new Date(agentOpen.ts).toLocaleString('he-IL', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' }) })}</div> : null}
+            <button onClick={() => setAgentOpen(null)} className="min-h-12 w-full rounded-2xl border" style={{ borderColor: 'var(--p-border)' }}>{t('close')}</button>
+          </div>
+        </div>
+      )}
+
+      {open && (
+        <div className="fixed inset-0 z-50 flex items-end bg-black/60" onClick={() => setOpen(null)}>
+          <div role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}
+            className="mx-auto max-h-[80dvh] w-full max-w-xl overflow-auto rounded-t-3xl border-t p-5 pb-[calc(20px+env(safe-area-inset-bottom))]"
+            style={{ background: 'var(--p-surface)', borderColor: 'var(--p-border)' }}>
+            <div className="mx-auto mb-4 h-1 w-10 rounded-full" style={{ background: 'var(--p-border)' }} />
+            <div className="mb-1 flex items-center gap-2 font-mono text-[13px]" style={muted}>
+              {open.id}{open.priority ? <Pill tone={open.priority === 'P0' ? 'bad' : open.priority === 'P1' ? 'warn' : undefined}>{open.priority}</Pill> : null}
+            </div>
+            <h2 className="mb-4 text-[20px] font-bold leading-snug">{open.title}</h2>
+            <dl className="mb-5 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2.5 text-[15px]">
+              {([['detailStage', open.stage ? (t.has(`stage_${open.stage}`) ? t(`stage_${open.stage}`) : open.stage) : null],
+                ['detailOwner', open.needs_owner && open.needs_owner !== 'none' ? open.needs_owner : null],
+                ['detailLane', open.lane], ['detailEta', open.eta], ['detailCreated', open.created ? String(open.created).slice(0, 10) : null],
+                ['detailEvidence', open.evidence ? (open.evidence.green ? t('evidenceOk') : t('evidenceBad')) : t('detailNoEvidence')],
+                ['detailNote', open.note]] as const).filter(([, v]) => v).map(([k, v]) => (
+                <div key={k} className="contents"><dt style={muted}>{t(k)}</dt><dd className="whitespace-pre-wrap break-words">{v}</dd></div>
+              ))}
+            </dl>
+            <div className="flex gap-2">
+              <button onClick={() => { setText(t('askAbout', { id: open.id })); setOpen(null); setTab('chat'); }}
+                className="min-h-12 flex-1 rounded-2xl font-semibold" style={{ background: 'var(--p-accent)', color: '#0b0d12' }}>{t('askPatrick')}</button>
+              <button onClick={() => setOpen(null)} className="min-h-12 rounded-2xl border px-5" style={{ borderColor: 'var(--p-border)' }}>{t('close')}</button>
+            </div>
+          </div>
+        </div>
       )}
 
       <nav className="fixed inset-x-0 bottom-0 mx-auto flex max-w-xl border-t pb-[env(safe-area-inset-bottom)] backdrop-blur"

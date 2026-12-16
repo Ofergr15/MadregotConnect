@@ -751,6 +751,10 @@ export const FEATURES = {
    *  lib/race-live/official-results-server.ts recordOfficialResult). Only that runner; the staff push is unchanged.
    *  Club scope; off = only the staff are notified, as before. */
   notif_official_result_self: { label: 'מרוץ: הרץ מקבל התראה על התוצאה הרשמית שלו', defaultEnabled: false },
+  /** SC-2 (15.12 gaps): quiet hours HOLD a member's own plan_ready and training_before pushes until their window ends
+   *  (the pain-report mechanism: a `quiet_deferred` row, re-sent by cron/notifications under the push's own category)
+   *  instead of dropping them. The inbox row is written at send time as before. Club scope; off = dropped, as before. */
+  notif_quiet_hold: { label: 'שעות שקט: תוכנית ותזכורת אימון נשלחות בסוף החלון במקום להיעלם', defaultEnabled: false },
   /** SC-1 (15.12 gaps): a new comment also notifies everyone who commented on that post before (not only its author) —
    *  once each, never the commenter, not someone this comment tags (they get the mention), not someone who blocked the
    *  commenter, not someone who can no longer see a pack post. Kind `comment`, category `teammates` (mute + quiet
