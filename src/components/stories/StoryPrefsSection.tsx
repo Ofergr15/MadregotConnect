@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { CalendarDays, Cake, Flag, Megaphone } from 'lucide-react';
 import { apiHeaders, useApi } from '@/lib/api';
 import { InsetSection, InsetRow } from '@/components/ui/InsetList';
@@ -12,14 +13,15 @@ import type { StoryPrefKey, StoryPrefs } from '@/lib/stories/prefs';
  * story, no push and no public birthday post for them, whatever the admin turns on.
  * Hidden until 157 is pasted (the API answers ready:false).
  */
-const ROWS: Array<{ key: StoryPrefKey; label: string; sub: string; icon: typeof Cake; bg: string }> = [
-  { key: 'weekly', label: 'הסיכום השבועי', sub: 'בשבת בערב, השבוע שלך בריצה', icon: CalendarDays, bg: 'bg-brand-600' },
-  { key: 'birthday', label: 'סיפור יום ההולדת', sub: 'השנה שלך בריצה, ביום ההולדת', icon: Cake, bg: 'bg-accent-600' },
-  { key: 'birthday_feed_post', label: 'פוסט יום הולדת בפיד המועדון', sub: 'כולם יראו שהיום יום ההולדת שלך (בלי גיל ובלי נתונים)', icon: Megaphone, bg: 'bg-accent-600' },
-  { key: 'annual', label: 'הסיכום השנתי', sub: 'ב־31.12 בערב, השנה שלך בריצה', icon: Flag, bg: 'bg-brand-600' },
+const ROWS: Array<{ key: StoryPrefKey; icon: typeof Cake; bg: string }> = [
+  { key: 'weekly', icon: CalendarDays, bg: 'bg-brand-600' },
+  { key: 'birthday', icon: Cake, bg: 'bg-accent-600' },
+  { key: 'birthday_feed_post', icon: Megaphone, bg: 'bg-accent-600' },
+  { key: 'annual', icon: Flag, bg: 'bg-brand-600' },
 ];
 
 export function StoryPrefsSection() {
+  const t = useTranslations('storyPrefs');
   const { data, mutate } = useApi<{ ready: boolean; prefs: StoryPrefs }>('/api/me/story-prefs');
   const [saving, setSaving] = useState<StoryPrefKey | null>(null);
   const [err, setErr] = useState(false);
@@ -37,15 +39,16 @@ export function StoryPrefsSection() {
     }
   };
   return (
-    <InsetSection header="סיפורים">
-      {ROWS.map(({ key, label, sub, icon, bg }) => {
+    <InsetSection header={t('header')}>
+      {ROWS.map(({ key, icon, bg }) => {
+        const label = t(key), sub = t(`${key}Sub`);
         const on = data.prefs[key] !== false;
         return (
           <InsetRow key={key} icon={icon} iconBg={bg} label={label} sublabel={sub} sublabelClamp
             trailing={<Switch checked={on} onChange={(v) => void toggle(key, v)} disabled={saving === key} activeColor="bg-accent-600" ariaLabel={label} />} />
         );
       })}
-      {err && <p className="px-4 pb-2 text-xs text-accent-red">השמירה נכשלה, נסו שוב</p>}
+      {err && <p className="px-4 pb-2 text-xs text-accent-red">{t('saveFailed')}</p>}
     </InsetSection>
   );
 }

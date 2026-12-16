@@ -256,7 +256,6 @@
   "components/share/WorkoutShareEditor.tsx",
   "components/stories/StoryAdmin.tsx",
   "components/stories/StoryPerson.tsx",
-  "components/stories/StoryPrefsSection.tsx",
   "components/stories/StoryTesterBar.tsx",
   "components/tour/TourOverlay.tsx",
   "components/trainee/KmCard.tsx",
