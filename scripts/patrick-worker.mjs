@@ -20,7 +20,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 const ilDay = (ms = Date.now()) => new Date(ms).toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' });
 const dayOf = (v) => (v ? ilDay(Date.parse(v)) : '');
 
@@ -54,6 +54,75 @@ function evidence() {
   });
 }
 
+// ── Agent reports (scripts/patrick-report.mjs → design/patrick/reports.jsonl) ──
+function feed(max = 2000) {
+  try {
+    return fs.readFileSync(path.join(ROOT, 'patrick/reports.jsonl'), 'utf8').trim().split('\n').slice(-max)
+      .map((l) => { try { return JSON.parse(l); } catch { return null; } })
+      .filter((r) => r && r.agent && r.kind && r.ts);
+  } catch { return []; }
+}
+
+// Open PRs and PRs merged today, from GitHub itself. Cached 5 min: the heartbeat is every 45 s.
+let prCache = { at: 0, v: null };
+function prCounts() {
+  if (Date.now() - prCache.at < 5 * 60e3) return prCache.v;
+  const gh = (args) => {
+    const r = spawnSync('gh', ['pr', 'list', ...args, '--json', 'number', '--limit', '200'], { cwd: path.resolve(ROOT, '..'), encoding: 'utf8', timeout: 20e3 });
+    if (r.status !== 0) return null;
+    try { return JSON.parse(r.stdout).length; } catch { return null; }
+  };
+  const open = gh(['--state', 'open']);
+  const merged = gh(['--state', 'merged', '--search', `merged:>=${ilDay()}`]);
+  prCache = { at: Date.now(), v: open == null && merged == null ? null : { open, mergedToday: merged } };
+  return prCache.v;
+}
+
+// ── "צריך אותך": only the agreed critical kinds ever reach Ofer ──────────────
+// prod deploy go · Apple click · exposure/privacy · billing · passwords/codes · owner-only decisions.
+const CRITICAL = [
+  ['deploy', /deploy|prod\b|production|להעלות לאתר/i],
+  ['apple', /apple|אפל|app store|testflight|upload|העלאה לאפל|submit/i],
+  ['exposure', /exposure|חשיפ|privacy|פרטיות/i],
+  ['billing', /billing|חיוב|תשלום|מנוי|price|מחיר/i],
+  ['secret', /password|סיסמ|קוד אימות|2fa|one-time code|token/i],
+  ['owner', /owner[- ]only|רק שלך|רק לך|ההחלטה שלך/i],
+];
+export const criticalKind = (text) => (CRITICAL.find(([, re]) => re.test(String(text || ''))) || [null])[0];
+
+const plain = (t) => String(t || '').replace(/\*\*|`/g, '').replace(/\s+/g, ' ').trim();
+function morningQuestions() {
+  let files = []; try { files = fs.readdirSync(ROOT).filter((f) => /^morning-\d{2}-\d{2}\.md$/.test(f)); } catch {}
+  // morning-dd-mm.md → newest by (month, day)
+  const key = (f) => { const [, d, m] = f.match(/(\d{2})-(\d{2})/); return `${m}${d}`; };
+  const f = files.sort((a, b) => key(b).localeCompare(key(a)))[0];
+  if (!f) return [];
+  const txt = fs.readFileSync(path.join(ROOT, f), 'utf8');
+  const out = [];
+  for (const m of txt.matchAll(/^(\d+)\.\s+(.+)$/gm)) {
+    const line = plain(m[2]);
+    const kind = criticalKind(line);
+    if (!kind) continue;
+    const def = (line.match(/ברירת מחדל:\s*([^.]+)/) || [])[1]?.trim() || null;
+    const question = line.replace(/ברירת מחדל:[^.]*\.?/, '').replace(/\*\*?אין ברירת מחדל\*\*?[^.]*\.?/, '').trim();
+    out.push({ id: `${f.replace('.md', '')}#${m[1]}`, kind, question: question.slice(0, 300), recommended: def, items: [...new Set(line.match(/Q-\d+/g) || [])] });
+  }
+  return out;
+}
+function ownerQuestions(items) {
+  const qs = morningQuestions();
+  const covered = new Set(qs.flatMap((q) => q.items));
+  for (const i of items) {
+    if (i.stage === 'done' || covered.has(i.id)) continue;
+    const ask = [i.needs_owner, i.waiting_on].filter((x) => x && x !== 'none').join(' ');
+    const ofer = /ofer|עופר|owner/i.test(String(i.waiting_on || ''));
+    const kind = ask && criticalKind(`${ask} ${i.title || ''}`);
+    if (!kind || !(ofer || (i.needs_owner && i.needs_owner !== 'none'))) continue;
+    qs.push({ id: i.id, kind, question: plain(i.title).slice(0, 300), recommended: null, items: [i.id] });
+  }
+  return qs.map((q) => ({ ...q, options: ['כן', 'לא', 'אחר כך'] })).slice(0, 12);
+}
+
 function queue() {
   const q = readJson(path.join(ROOT, 'queue.json'), { items: [] });
   const items = q.items || [];
@@ -83,6 +152,8 @@ function queue() {
     next: sorted.filter((i) => i.stage === 'ready').slice(0, 10).map(slim),
     waiting,
     all: sorted.slice(0, 400).map(slim),
+    owner_questions: ownerQuestions(items),
+    today: todayCounts(items, now.length, doneToday),
   };
 }
 
@@ -167,6 +238,35 @@ function lastFile(dir, ext = '.md') {
   } catch { return null; }
 }
 // The roster is real: Patrick himself, the retro pair, and every reviewer agent defined in .claude/agents.
+// Every number here comes from queue.json, the agents' report feed and GitHub — never typed in.
+function todayCounts(items, working, doneToday) {
+  const today = ilDay();
+  const rows = feed().filter((r) => dayOf(r.ts) === today);
+  const bugIds = new Set(items.filter((i) => i.type === 'bug' && dayOf(i.created) === today).map((i) => i.id));
+  let bugsNoId = 0;
+  for (const r of rows) if (r.kind === 'bug-found') { if (r.item) bugIds.add(r.item); else bugsNoId++; }
+  const pr = prCounts();
+  const latest = latestByAgent(feed());
+  const fresh = (r) => Date.now() - Date.parse(r.ts) < 2 * 3600e3;
+  return {
+    tasks: working + doneToday,
+    done: doneToday,
+    working,
+    bugs: bugIds.size + bugsNoId,
+    bugIds: [...bugIds].slice(0, 50),
+    prsOpen: pr?.open ?? null,
+    prsMergedToday: pr?.mergedToday ?? null,
+    prsOpenedToday: rows.filter((r) => r.kind === 'pr-opened').length,
+    agentsRunning: [...latest.values()].filter((r) => (r.kind === 'started' || r.kind === 'progress') && fresh(r)).length,
+  };
+}
+function latestByAgent(rows) {
+  const m = new Map();
+  for (const r of rows) m.set(r.agent, r); // rows are in time order; the last one wins
+  return m;
+}
+const FEED_STATE = { started: 'running', progress: 'running', done: 'ok', failed: 'failed', 'bug-found': 'ok', 'pr-opened': 'ok' };
+
 function team() {
   const now = new Date().toISOString();
   const retro = lastFile(path.join(ROOT, 'patrick/retro'));
@@ -198,6 +298,15 @@ function team() {
   let live = [];
   try { live = fs.readFileSync(path.join(ROOT, 'patrick/agents.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch {}
   for (const l of live) { const r = roster.find((x) => x.agent === l.agent); if (r) Object.assign(r, l); else roster.push(l); }
+  // The report feed is the agents' own word, newer than anything above: it sets their status.
+  for (const f of latestByAgent(feed()).values()) {
+    const row = { state: FEED_STATE[f.kind] || 'ok', last: f.text || null, ts: f.ts, ...(f.kind === 'failed' ? { stale: true } : {}) };
+    // A run that said "started" over 2 h ago and never "done" is reported as stuck, not working.
+    if (row.state === 'running' && Date.now() - Date.parse(f.ts) > 2 * 3600e3) Object.assign(row, { state: 'failed', stale: true, last: f.text || 'התחיל ולא דיווח שסיים' });
+    const r = roster.find((x) => x.agent === f.agent);
+    if (r) { if (!r.ts || Date.parse(f.ts) >= Date.parse(r.ts)) Object.assign(r, row, { stale: !!row.stale }); }
+    else roster.push({ agent: f.agent, role: 'מדווח', what: '', rank: 2, ...row });
+  }
   roster.sort((x, y) => (y.stale ? 1 : 0) - (x.stale ? 1 : 0) || (x.rank ?? 0) - (y.rank ?? 0));
   return roster.map((a) => ({ agent: a.agent, role: a.role || null, state: a.state, what: String(a.what || '').slice(0, 200), last: a.last ? String(a.last).slice(0, 400) : null, ts: a.ts || null, stale: !!a.stale, action: a.action ? String(a.action).slice(0, 200) : null }));
 }
@@ -230,17 +339,59 @@ async function checkAuth(force = false) {
   fs.writeFileSync(AUTH_MARK, String(Date.now()));
 }
 
+function runAsync(cmd, args, { cwd, timeout }) {
+  return new Promise((resolve) => {
+    const c = spawn(cmd, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '', stderr = '';
+    c.stdout.on('data', (d) => { stdout += d; }); c.stderr.on('data', (d) => { stderr += d; });
+    const k = setTimeout(() => c.kill('SIGTERM'), timeout);
+    c.on('close', (status) => { clearTimeout(k); resolve({ status, stdout, stderr }); });
+    c.on('error', (e) => { clearTimeout(k); resolve({ status: -1, stdout, stderr: String(e) }); });
+  });
+}
+
+// Heartbeat: snapshots only, each independent, so one failed post can't skip the others.
+async function beat() {
+  for (const [kind, f] of [['queue', queue], ['team', team], ['report', reports]]) {
+    try {
+      const payload = f();
+      await api('/api/patrick/worker/snapshot', { kind, payload });
+      if (kind === 'queue') await askNewCritical(payload.owner_questions || []);
+    } catch (e) { console.error(new Date().toISOString(), 'beat', kind, String(e.message || e)); }
+  }
+}
+
+// A new critical question becomes a chat question once (the server pushes Ofer a fixed text).
+const ASKED_FILE = path.join(process.env.PATRICK_HOME || path.join(os.homedir(), '.patrick'), 'asked-critical.json');
+async function askNewCritical(qs) {
+  const asked = new Set(readJson(ASKED_FILE, []));
+  for (const q of qs) {
+    if (asked.has(q.id)) continue;
+    const body = q.recommended ? `${q.question}\nההמלצה של פטריק: ${q.recommended}` : q.question;
+    // The highlighted default is Patrick's recommendation when it is one of the buttons, else "later" — never a silent yes.
+    const def = q.recommended && q.options.includes(q.recommended) ? q.recommended : 'אחר כך';
+    await api('/api/patrick/worker/say', { kind: 'question', body: `[${q.id}] ${body}`.slice(0, 3900), options: q.options, def });
+    asked.add(q.id);
+    fs.mkdirSync(path.dirname(ASKED_FILE), { recursive: true });
+    fs.writeFileSync(ASKED_FILE, JSON.stringify([...asked].slice(-500)));
+  }
+}
+
+let answering = false;
 async function once() {
   await checkAuth().catch((e) => console.error('auth check', e.message));
-  await api('/api/patrick/worker/snapshot', { kind: 'queue', payload: queue() });
-  await api('/api/patrick/worker/snapshot', { kind: 'team', payload: team() });
-  await api('/api/patrick/worker/snapshot', { kind: 'report', payload: reports() });
+  await beat();
+  if (answering) return;
   const { messages } = await api('/api/patrick/worker/claim', {});
   if (!messages.length) return;
-  for (const m of messages) {
-    try { await answerOne(m); }
-    catch (e) { console.error('answer failed', m.id, e.message); await api('/api/patrick/worker/say', { kind: 'text', body: 'ההודעה שלך התקבלה אבל לא הצלחתי לענות. רשמתי אותה ופטריק יחזור אליך.' }).catch(() => {}); }
-  }
+  answering = true;
+  // Async, so the heartbeat keeps posting while Claude thinks (a blocking run turned the app red).
+  (async () => {
+    for (const m of messages) {
+      try { await answerOne(m); }
+      catch (e) { console.error('answer failed', m.id, e.message); await api('/api/patrick/worker/say', { kind: 'text', body: 'ההודעה שלך התקבלה אבל לא הצלחתי לענות. רשמתי אותה ופטריק יחזור אליך.' }).catch(() => {}); }
+    }
+  })().finally(() => { answering = false; });
 }
 
 // Answers in the app itself: a read-only Claude run over the design folder (queue, decisions,
@@ -261,7 +412,7 @@ async function answerOne(m) {
     String(m.body),
   ].join('\n');
   // argv, not a shell: the text is never interpreted.
-  const r = spawnSync('claude', ['-p', prompt, '--allowedTools', 'Read', 'Grep', 'Glob', '--permission-mode', 'dontAsk'], { cwd: ROOT, encoding: 'utf8', timeout: 5 * 60e3, maxBuffer: 8e6 });
+  const r = await runAsync('claude', ['-p', prompt, '--allowedTools', 'Read', 'Grep', 'Glob', '--permission-mode', 'dontAsk'], { cwd: ROOT, timeout: 5 * 60e3 });
   const text = (r.stdout || '').replace(/\*\*/g, '').trim();
   const body = r.status === 0 && text ? text.slice(0, 3900) : 'לא הצלחתי לענות עכשיו. רשמתי את ההודעה ופטריק יחזור אליך.';
   if (r.status !== 0) { console.error('answer exited', r.status, (r.stderr || '').slice(0, 300)); if (/auth|log ?in|token|401/i.test(r.stderr || '')) await checkAuth(true).catch(() => {}); }
@@ -288,6 +439,6 @@ else if (cmd === 'once') await once();
 else if (cmd === 'run') {
   for (;;) {
     try { await once(); } catch (e) { console.error(new Date().toISOString(), String(e.message || e)); }
-    await new Promise((r) => setTimeout(r, 60_000));
+    await new Promise((r) => setTimeout(r, 45_000));
   }
 } else { console.error('usage: run|once|print|say|ask|report'); process.exit(2); }

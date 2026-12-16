@@ -777,6 +777,15 @@ async function run(request: Request) {
   const setupSnapshot = await runSetupSnapshots(supabase, now);
   if (setupSnapshot.sent) fired.push(`setupSnapshot → ${setupSnapshot.sent}`);
 
+  // ── Patrick worker watchdog: one push to the owner per outage, one on recovery ──
+  try {
+    const { runPatrickWatchdog } = await import('@/lib/patrick/watchdog');
+    const w = await runPatrickWatchdog(supabase, now);
+    if (w) fired.push(`patrickWorker → ${w}`);
+  } catch (err) {
+    cron.fail('patrick watchdog', err);
+  }
+
   // ── Plan builder: scheduled publishes + Garmin backoff retries (lib/plan-builder) ──
   try {
     const { runScheduledPlanPublishes } = await import('@/lib/plan-builder/server');

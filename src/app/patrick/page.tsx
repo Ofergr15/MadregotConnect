@@ -5,7 +5,7 @@ import { useTranslations } from 'next-intl';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { Bars, Card, Empty, Icons, ItemRow, PATRICK_THEME, Pill, Ring, Trend, type Item, type Labels, type TrendPoint } from '@/components/patrick/Cards';
 import type { Bar } from '@/lib/patrick/layout';
-import { LiveBoard, TeamBoard, Dot } from '@/components/patrick/Board';
+import { LiveBoard, TeamBoard, Dot, type OwnerQuestion, type TileKey, type Today as TodayCounts } from '@/components/patrick/Board';
 import { ago, buildBoard, ilDay, type BoardItem, type Stage } from '@/lib/patrick/board';
 import { PATRICK_APP_KEY, PATRICK_RETURN_KEY, isStandalone } from '@/lib/patrick/return';
 
@@ -14,7 +14,7 @@ import { PATRICK_APP_KEY, PATRICK_RETURN_KEY, isStandalone } from '@/lib/patrick
 // data should not be persisted to the SWR localStorage cache.
 
 type Today = { itemsTarget?: number; itemsActual?: number; checksTarget?: number; checksActual?: number; status?: string };
-type QueueSnap = { layout?: unknown; progress?: { lanes?: Bar[]; milestones?: Bar[]; trend?: TrendPoint[]; today?: Today }; updated?: string; doneToday?: number; doneWithoutEvidence?: string[]; now?: Item[]; next?: Item[]; waiting?: Item[]; all?: Item[] };
+type QueueSnap = { layout?: unknown; progress?: { lanes?: Bar[]; milestones?: Bar[]; trend?: TrendPoint[]; today?: Today }; updated?: string; doneToday?: number; doneWithoutEvidence?: string[]; now?: Item[]; next?: Item[]; waiting?: Item[]; all?: Item[]; owner_questions?: OwnerQuestion[]; today?: TodayCounts };
 type Agent = { agent: string; role?: string | null; state?: string; what?: string; last?: string | null; ts?: string | null; stale?: boolean; action?: string | null };
 type Report = { name: string; text: string };
 type Snap<T> = { ts: string; payload: T } | null;
@@ -56,10 +56,14 @@ export default function PatrickPage() {
   const [clock, setClock] = useState(() => Date.now());
   useEffect(() => { const id = setInterval(() => setClock(Date.now()), 5_000); return () => clearInterval(id); }, []);
 
+  // 'connecting' until a fresh server answer arrives (first load, and every return to the app):
+  // the chip is red only when the SERVER's newest snapshot is old, never from a stale copy in memory.
+  const [conn, setConn] = useState<'connecting' | 'ok'>('connecting');
+  const [answered, setAnswered] = useState<Set<string>>(() => new Set());
   const loadState = useCallback(async () => {
     const r = await call<State>('/api/patrick/state');
     if (r.status === 401 || r.status === 403) return setDenied(r.status);
-    if (r.data) setState(r.data);
+    if (r.data) { setState(r.data); setConn('ok'); }
   }, []);
   const loadMsgs = useCallback(async () => {
     const r = await call<{ messages: Msg[] }>('/api/patrick/messages?since=0');
@@ -77,6 +81,8 @@ export default function PatrickPage() {
       const fromIcon = new URLSearchParams(window.location.search).get('app') === 'patrick'
         || (isStandalone() && window.history.length <= 1);
       if (fromIcon) localStorage.setItem(PATRICK_APP_KEY, '1');
+      // A push for one question deep-links here as ?m=<message id>: open the chat on it.
+      if (new URLSearchParams(window.location.search).get('m')) setTab('chat');
     } catch {}
   }, []);
 
@@ -95,7 +101,7 @@ export default function PatrickPage() {
       if (!stop) timer = setTimeout(tick, 5_000 * 2 ** fails > 60_000 ? 60_000 : 5_000 * 2 ** fails);
     };
     timer = setTimeout(tick, 5_000);
-    const onVis = () => { if (document.visibilityState === 'visible') { fails = 0; clearTimeout(timer); tick(); } };
+    const onVis = () => { if (document.visibilityState === 'visible') { fails = 0; clearTimeout(timer); setConn('connecting'); setClock(Date.now()); loadState(); tick(); } };
     document.addEventListener('visibilitychange', onVis);
     return () => { stop = true; clearTimeout(timer); document.removeEventListener('visibilitychange', onVis); };
   }, [loadState, loadMsgs]);
@@ -143,12 +149,30 @@ export default function PatrickPage() {
   const pr = q.progress ?? {};
   const today = pr.today ?? {};
   const tone = today.status === 'green' ? 'ok' : today.status === 'amber' ? 'warn' : today.status === 'red' ? 'bad' : undefined;
-  const live = !!state?.queue?.ts && Date.now() - Date.parse(state.queue.ts) < LIVE_MS;
-  const loading = !state;
+  const live = !!state?.queue?.ts && clock - Date.parse(state.queue.ts) < LIVE_MS;
+  const loading = !state || conn === 'connecting';
   const board = buildBoard((q.all ?? []) as BoardItem[], ilDay(clock), (iso) => ilDay(Date.parse(iso)));
   const a_ = ago(state?.queue?.ts, clock);
   const agoText = a_ ? t(`ago_${a_.unit}`, { n: a_.n }) : '';
-  const decide = (i: BoardItem) => { setText(t('answerAbout', { id: i.id })); setTab('chat'); };
+  // A critical question is answered on its chat question row when the worker has posted one,
+  // otherwise as a chat line Patrick reads ("[id] option").
+  const questionRow = (q: OwnerQuestion) => msgs.find((m) => m.kind === 'question' && m.body.startsWith(`[${q.id}]`));
+  const questions = (q.owner_questions ?? []).filter((x) => !answered.has(x.id) && !questionRow(x)?.answer);
+  async function answerCritical(x: OwnerQuestion, option: string) {
+    setAnswered((s) => new Set(s).add(x.id));
+    const row = questionRow(x);
+    if (row && row.options?.includes(option)) await answer(row.id, option);
+    else await call('/api/patrick/inbox', { method: 'POST', body: JSON.stringify({ text: `[${x.id}] ${option}` }) });
+    loadMsgs();
+  }
+  const onTile = (k: TileKey) => {
+    if (k === 'agents') return setTab('team');
+    if (k === 'prs') { window.open('https://github.com/Ofergr15/MadregotConnect/pulls', '_blank', 'noopener'); return; }
+    if (k === 'done') return pick('stage:live', t('tile_done'));
+    if (k === 'working') return pick('stage:working', t('tile_working'));
+    if (k === 'bugs') return pick('bugs', t('tile_bugs'));
+    pick('today', t('tile_tasks'));
+  };
   const now = new Date();
   const hour = Number(now.toLocaleString('en-GB', { hour: '2-digit', hour12: false, timeZone: 'Asia/Jerusalem' }));
   const greet = hour < 5 ? 'greetNight' : hour < 12 ? 'greetMorning' : hour < 17 ? 'greetNoon' : hour < 21 ? 'greetEvening' : 'greetNight';
@@ -171,8 +195,8 @@ export default function PatrickPage() {
               </button>
             </div>
 
-            <LiveBoard board={board} team={team}
-              onItem={setOpen} onAgent={setAgentOpen} onDecision={decide}
+            <LiveBoard board={board} team={team} questions={questions} today={q.today ?? {}}
+              onItem={setOpen} onAgent={setAgentOpen} onAnswer={answerCritical} onTile={onTile} onMoreQuestions={() => setTab('chat')}
               onStage={(s: Stage) => pick(`stage:${s}`, t(`stage2_${s}`))} />
             <div className="mt-1 text-center text-[12px]" style={muted}>
               {q.updated ? t('updated', { when: new Date(q.updated).toLocaleString('he-IL', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' }) }) : t('subtitle')}
@@ -253,6 +277,8 @@ export default function PatrickPage() {
             : qf.startsWith('lane:') ? (q.all ?? []).filter((i) => String(i.lane || '').toLowerCase() === qf.slice(5))
             : qf.startsWith('ms:') ? (q.all ?? []).filter((i) => i.milestone === qf.slice(3))
             : qf.startsWith('stage:') ? board.columns[qf.slice(6) as Stage] as Item[]
+            : qf === 'today' ? [...board.columns.working, ...board.columns.qa, ...board.columns.live.filter((i) => i.done_at && ilDay(Date.parse(i.done_at)) === ilDay(clock))] as Item[]
+            : qf === 'bugs' ? (q.all ?? []).filter((i) => q.today?.bugIds?.includes(i.id))
             : qf === 'noev' ? (q.all ?? []).filter((i) => q.doneWithoutEvidence?.includes(i.id)) : open_;
           return (
             <>

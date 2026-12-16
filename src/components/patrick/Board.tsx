@@ -4,8 +4,8 @@ import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
 import { STAGES, agentStatus, decisionKind, holderOf, type Board, type BoardAgent, type BoardItem, type Stage } from '@/lib/patrick/board';
 
-// The live ops board on Patrick's home: Ofer's decisions, three self-explaining
-// numbers, team failures with what happens next, and the delivery pipeline with
+// The live ops board on Patrick's home: only the critical questions that need Ofer
+// (one-tap answers), six self-explaining 'today' numbers, team failures with what happens next, and the delivery pipeline with
 // whoever is holding each item. Every count matches the list under it.
 
 const STAGE_COLOR: Record<Stage, string> = {
@@ -49,43 +49,71 @@ function Row({ onClick, children }: { onClick?: () => void; children: ReactNode 
   );
 }
 
-export function LiveBoard({ board, team, onItem, onAgent, onStage, onDecision }: {
-  board: Board; team: BoardAgent[];
-  onItem: (i: BoardItem) => void; onAgent: (a: BoardAgent) => void; onStage: (s: Stage) => void; onDecision: (i: BoardItem) => void;
+export type OwnerQuestion = { id: string; kind: string; question: string; recommended: string | null; options: string[]; items?: string[] };
+export type Today = { bugs?: number; bugIds?: string[]; prsOpen?: number | null; prsMergedToday?: number | null; prsOpenedToday?: number };
+export type TileKey = 'tasks' | 'done' | 'working' | 'bugs' | 'prs' | 'agents';
+
+export function LiveBoard({ board, team, questions, today, onItem, onAgent, onStage, onAnswer, onTile, onMoreQuestions }: {
+  board: Board; team: BoardAgent[]; questions: OwnerQuestion[]; today: Today;
+  onItem: (i: BoardItem) => void; onAgent: (a: BoardAgent) => void; onStage: (s: Stage) => void;
+  onAnswer: (q: OwnerQuestion, option: string) => void; onTile: (k: TileKey) => void; onMoreQuestions: () => void;
 }) {
   const t = useTranslations('patrick');
-  const decisions = board.columns.owner;
   const failed = team.filter((a) => agentStatus(a) === 'failed');
-  const tiles: { n: number; k: string; color: string; stage: Stage }[] = [
-    { n: board.counts.working, k: 'working', color: 'var(--p-accent)', stage: 'working' },
-    { n: board.counts.qa, k: 'qa', color: 'var(--p-violet)', stage: 'qa' },
-    { n: board.liveToday, k: 'live', color: 'var(--p-green)', stage: 'live' },
+  const working = team.filter((a) => agentStatus(a) === 'working').length;
+  const prs = today.prsOpen == null && today.prsMergedToday == null ? null : today;
+  const tiles: { k: TileKey; n: number | string; color: string; hint: string }[] = [
+    { k: 'tasks', n: board.counts.working + board.counts.qa + board.liveToday, color: 'var(--p-text)', hint: t('tileHint_tasks') },
+    { k: 'done', n: board.liveToday, color: 'var(--p-green)', hint: t('tileHint_done') },
+    { k: 'working', n: board.counts.working, color: 'var(--p-accent)', hint: t('tileHint_working') },
+    { k: 'bugs', n: today.bugs ?? 0, color: 'var(--p-red)', hint: t('tileHint_bugs') },
+    { k: 'prs', n: prs ? prs.prsOpen ?? '–' : '–', color: 'var(--p-violet)', hint: prs ? t('tileHint_prs', { merged: prs.prsMergedToday ?? 0 }) : t('tileHint_prsNone') },
+    { k: 'agents', n: working, color: 'var(--p-green)', hint: t('tileHint_agents', { failed: failed.length }) },
   ];
 
   return (
     <>
-      <Section title={decisions.length ? t('decisionsTitle', { count: decisions.length }) : t('decisionsNone')}
-        sub={decisions.length ? t('decisionsSub') : undefined}>
-        {decisions.slice(0, 4).map((i) => (
-          <Row key={i.id} onClick={() => onDecision(i)}>
-            <span className="block text-[12px]" style={{ color: 'var(--p-amber)' }}>{t(`kind_${decisionKind(i.needs_owner)}`)}</span>
-            <span className="block text-[15px] leading-snug">{i.title}</span>
-          </Row>
-        ))}
-        {decisions.length > 4 ? (
-          <button type="button" onClick={() => onStage('owner')} className="min-h-11 text-[14px]" style={{ color: 'var(--p-accent)' }}>
-            {t('moreN', { count: decisions.length - 4 })} ‹
-          </button>
-        ) : null}
-      </Section>
+      {questions.length ? (
+        <Section title={t('needYouTitle', { count: questions.length })} sub={t('needYouSub')}>
+          {questions.slice(0, 3).map((q) => (
+            <div key={q.id} className="border-t py-3 first:border-t-0 first:pt-1" style={{ borderColor: 'var(--p-border)' }}>
+              <div className="text-[12px]" style={{ color: 'var(--p-amber)' }}>{t.has(`critical_${q.kind}`) ? t(`critical_${q.kind}`) : t('critical_owner')}</div>
+              <p className="mt-0.5 text-[15px] leading-snug">{q.question}</p>
+              <p className="mt-1 text-[13px]" style={muted}>
+                {q.recommended ? <>{t('recommended')} <span style={{ color: 'var(--p-text)' }}>{q.recommended}</span></> : t('noRecommendation')}
+              </p>
+              <div className="mt-2.5 flex gap-2">
+                {q.options.map((o) => {
+                  const rec = o === q.recommended;
+                  return (
+                    <button key={o} type="button" onClick={() => onAnswer(q, o)}
+                      className="min-h-11 flex-1 rounded-xl border px-3 text-[15px] font-semibold active:opacity-60"
+                      style={rec ? { background: 'var(--p-accent)', borderColor: 'var(--p-accent)', color: '#0b0d12' } : { background: 'var(--p-surface2)', borderColor: 'var(--p-border)' }}>
+                      {o}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+          {questions.length > 3 ? (
+            <button type="button" onClick={onMoreQuestions} className="min-h-11 text-[14px]" style={{ color: 'var(--p-accent)' }}>
+              {t('moreN', { count: questions.length - 3 })} ‹
+            </button>
+          ) : null}
+        </Section>
+      ) : (
+        <Section title={t('needYouNone')} sub={t('needYouNoneSub')}><span /></Section>
+      )}
 
+      <h2 className="mb-2 mt-4 text-[13px] font-semibold" style={muted}>{t('todayTitle')}</h2>
       <div className="mb-3 grid grid-cols-3 gap-2">
         {tiles.map((x) => (
-          <button key={x.k} type="button" onClick={() => onStage(x.stage)}
-            className="rounded-2xl border px-2.5 py-3 text-start active:opacity-60" style={{ borderColor: 'var(--p-border)', background: 'var(--p-surface)' }}>
-            <b className="block text-[28px] leading-none tabular-nums" style={{ color: x.n ? x.color : 'var(--p-muted)' }}>{x.n}</b>
+          <button key={x.k} type="button" onClick={() => onTile(x.k)}
+            className="min-h-[88px] rounded-2xl border px-2.5 py-3 text-start active:opacity-60" style={{ borderColor: 'var(--p-border)', background: 'var(--p-surface)' }}>
+            <b className="block text-[26px] leading-none tabular-nums" style={{ color: x.n ? x.color : 'var(--p-muted)' }}>{x.n}</b>
             <span className="mt-1.5 block text-[13px] leading-tight">{t(`tile_${x.k}`)}</span>
-            <span className="mt-1 block text-[11px] leading-tight" style={muted}>{t(`tileHint_${x.k}`)}</span>
+            <span className="mt-1 block text-[11px] leading-tight" style={muted}>{x.hint}</span>
           </button>
         ))}
       </div>
@@ -125,7 +153,7 @@ export function LiveBoard({ board, team, onItem, onAgent, onStage, onDecision }:
                   const who = holderOf(i);
                   const blocked = i.stage === 'blocked';
                   return (
-                    <button key={i.id} type="button" onClick={() => (s === 'owner' ? onDecision(i) : onItem(i))}
+                    <button key={i.id} type="button" onClick={() => onItem(i)}
                       className="mb-2 block min-h-[48px] w-full rounded-xl border p-3 text-start transition-colors active:opacity-60"
                       style={{ borderColor: 'var(--p-border)', background: 'var(--p-surface2)' }}>
                       <span className="flex items-center justify-between gap-2 text-[12px]" style={muted}>
