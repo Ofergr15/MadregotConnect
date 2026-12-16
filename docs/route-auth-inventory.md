@@ -1,6 +1,6 @@
 # API route auth inventory
 
-Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-15 (618 routes). Pinned by
+Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-16 (625 routes). Pinned by
 `src/__tests__/routeAuthInventory.test.ts`: a new route must either gate on a verified
 session (or CRON_SECRET / a device token / a signed URL) or be added to the public allowlist
 there with a reason — so this file and the code cannot silently drift apart. The test reads the
@@ -194,6 +194,10 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/activities/strength` | GET | resolveVerifiedCaller | verified |
 | `/api/activities` | GET | requireCallerForAthlete | verified |
 | `/api/admin/access` | GET,PUT | gate, resolveVerifiedCaller | verified |
+| `/api/admin/ai-summaries` | GET | summariesGate | verified |
+| `/api/admin/ai-summaries/[id]` | PUT | summariesGate | verified |
+| `/api/admin/ai-summaries/[id]/publish` | POST | summariesGate | verified |
+| `/api/admin/ai-summaries/generate` | POST | summariesGate | verified |
 | `/api/admin/approve` | POST | notifyAthlete, requireSession | verified |
 | `/api/admin/athlete-source` | GET,PATCH | requireSession, requireStaffCaller | verified |
 | `/api/admin/badges/[id]` | DELETE,PATCH | requireSession | verified |
@@ -301,6 +305,8 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/admin/users` | DELETE,GET,PUT | requireStaff, resolveVerifiedCaller | verified |
 | `/api/admin/view-as` | GET | requireSession | verified |
 | `/api/admin/week-summary-default` | GET,PUT | requireStaffCaller | verified |
+| `/api/ai-summaries/[id]` | GET | summariesGate | verified |
+| `/api/ai-summaries/latest` | GET | summariesGate | verified |
 | `/api/athletes` | DELETE,GET,POST,PUT | afterPackMove, notifyPackScheduled, requireSession, requireStaff | verified |
 | `/api/athletes/[id]/availability` | PUT | notifyStaff, resolveVerifiedCaller, staff | verified |
 | `/api/athletes/[id]/connections` | GET | resolveVerifiedCaller | verified |
@@ -385,6 +391,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/config` | GET | - | allowlisted |
 | `/api/content/items` | GET,POST | resolveVerifiedCaller | verified |
 | `/api/cron/academy-report` | GET,POST | - | cron |
+| `/api/cron/ai-summaries` | GET | - | cron |
 | `/api/cron/badges` | GET,POST | checkAndAwardBadges | cron |
 | `/api/cron/detect` | GET,POST | - | cron |
 | `/api/cron/notifications` | GET,POST | notifySurveyNonResponders, sendPushDetailed, sendPushLocalized | cron |

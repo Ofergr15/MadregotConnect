@@ -682,6 +682,14 @@ export const FEATURES = {
   native_inbox_runs_today: { label: 'תיבה: ריצות החברים היום בשורה אחת (אפליקציה)', defaultEnabled: false },
   /** T79: a run done on another day matches the workout of its TYPE (client side, no new request). */
   native_week_type_match: { label: 'השבוע: התאמת ריצה לאימון לפי סוג (אפליקציה)', defaultEnabled: false },
+  /** Item 20 (Roi 14.12): AI summaries — personal + pack, weekly + monthly. claude-haiku-4-5 writes the words, the server
+   *  the numbers; generate → staff draft → coach edit → publish (migration 418, lib/ai-summaries). Members read only
+   *  published ones: GET /api/ai-summaries/latest + /:id; staff /api/admin/ai-summaries*. Per caller; off = 404. */
+  ai_week_summaries: { label: 'סיכומי AI: שבועי וחודשי, אישי ולדבוקה (טיוטה, עריכה ופרסום)', defaultEnabled: false },
+  /** Item 20 setting: the STORY format (slides) of an AI summary. Off = responses carry `story: null`, only the regular view. */
+  ai_summaries_story: { label: 'סיכומי AI: תצוגת סטורי', defaultEnabled: false },
+  /** Item 20 setting: the MONTHLY summaries (personal_month / pack_month). Off = those kinds answer 404 feature_off. */
+  ai_summaries_monthly: { label: 'סיכומי AI: סיכום חודשי', defaultEnabled: false },
   /** T93/T108: the native staged-rollout screen that lists every flag from the GET /api/features/me catalog. */
   native_flag_catalog: { label: 'ניהול: קטלוג הדגלים להפעלה מדורגת (אפליקציה)', defaultEnabled: false },
   /** T122: every workout saved into weekly_plans is kept in `workout_library` (migration 406), and the staff read it
