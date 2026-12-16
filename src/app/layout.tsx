@@ -123,13 +123,14 @@ export default async function RootLayout({
             {/* So does the view-as chooser's person tab. Fixed-position, so being
                 inside the provider changes nothing about how it overlays the gate. */}
             <ImpersonationBar />
+            {/* Inside the provider too: its slow-load notice has words. */}
+            <ClientEventReporter />
           </NextIntlClientProvider>
         </SerwistProvider>
         {process.env.NODE_ENV === 'development' && <DevServiceWorkerCleanup />}
         <AppSplash />
         <MaintenanceGate />
         <DevIdentitySwitcher />
-        <ClientEventReporter />
         <SpeedInsights />
       </body>
     </html>

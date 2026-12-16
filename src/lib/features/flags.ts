@@ -746,6 +746,10 @@ export const FEATURES = {
    *  day). Approvers / super user only; per caller; off = 404 on both, and /dashboard/onboarding-funnel as before.
    *  lib/onboarding/in-progress.ts, docs/native-contracts/joiners-in-progress.md. */
   joiners_in_progress: { label: 'מצטרפים: רשימת "בדרך" ותזכורת לכל מי שנספר למעלה', defaultEnabled: false },
+  /** SC-3 (15.12 gaps): a club / group / academy broadcast through lib/notifications/send.ts (cheer, club story, perk,
+   *  photos import) also writes one inbox row per member its push was addressed to, same kind (so the same category)
+   *  as the push. Who receives it does not change. Club scope; off = push-only, as before. */
+  notif_broadcast_inbox: { label: 'התראות: הודעות מועדון נשמרות גם בתיבת ההתראות', defaultEnabled: false },
   /** SC-2 (15.12 gaps): quiet hours HOLD a member's own plan_ready and training_before pushes until their window ends
    *  (the pain-report mechanism: a `quiet_deferred` row, re-sent by cron/notifications under the push's own category)
    *  instead of dropping them. The inbox row is written at send time as before. Club scope; off = dropped, as before. */

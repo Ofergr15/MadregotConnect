@@ -2,8 +2,8 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { getStreamServerClient, CHANNEL_TYPE } from '@/lib/stream/server';
-import { groupChannelId, groupChatMembers } from '@/lib/group-chat/server';
-import { mayEnter } from '@/lib/group-chat/logic';
+import { groupChannelId } from '@/lib/group-chat/server';
+import { chatAccess, denialBody } from '@/lib/group-chat/access';
 import { internalErrorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
@@ -25,9 +25,8 @@ export async function POST(request: Request) {
     const body = await request.json().catch(() => ({}));
     const groupId = typeof body?.groupId === 'string' ? body.groupId.trim() : '';
     if (!groupId) return NextResponse.json({ error: 'groupId required', code: 'bad_request' }, { status: 400, headers: NO_STORE });
-    const roster = await groupChatMembers(createServerClient(), groupId);
-    if (!roster) return NextResponse.json({ error: 'not found', code: 'not_found' }, { status: 404, headers: NO_STORE });
-    if (!mayEnter(caller, roster.ids)) return NextResponse.json({ error: 'forbidden', code: 'forbidden' }, { status: 403, headers: NO_STORE });
+    const access = await chatAccess(createServerClient(), caller, groupId);
+    if (access.denied) return NextResponse.json(denialBody(access.denied), { status: access.denied.status, headers: NO_STORE });
 
     if (!caller.viewingAsBy) {
       try {
