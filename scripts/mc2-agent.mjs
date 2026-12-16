@@ -130,9 +130,19 @@ async function doTask(task) {
     if (kind === 'origin' && changed.some((f) => f.startsWith('ios/'))) throw new Error('the change touches ios/ but was meant for the public origin — not pushed');
 
     const checks = Array.isArray(meta.checks) ? meta.checks : ['typecheck', 'test', 'lint'];
-    if (checks.length && !fs.existsSync(path.join(DIR, 'node_modules'))) {
-      const ci = await run('npm', ['ci', '--no-audit', '--no-fund'], { timeout: 20 * 60e3 });
-      if (ci.code !== 0) res.checks.install = 'fail';
+    // Reinstall whenever package-lock.json differs from the one node_modules was built from:
+    // a checkout that only installs when node_modules is missing runs every later branch on
+    // stale packages, which failed 10 of 10 mc2 runs with ERR_MODULE_NOT_FOUND (16.12).
+    if (checks.length) {
+      const lock = path.join(DIR, 'package-lock.json');
+      const stamp = path.join(DIR, 'node_modules', '.mc2-lock-sha');
+      const want = fs.existsSync(lock) ? crypto.createHash('sha256').update(fs.readFileSync(lock)).digest('hex') : '';
+      const have = fs.existsSync(stamp) ? fs.readFileSync(stamp, 'utf8').trim() : '';
+      if (!fs.existsSync(path.join(DIR, 'node_modules')) || want !== have) {
+        const ci = await run('npm', ['ci', '--no-audit', '--no-fund'], { timeout: 20 * 60e3 });
+        if (ci.code !== 0) res.checks.install = 'fail';
+        else fs.writeFileSync(stamp, want);
+      }
     }
     for (const k of checks) {
       if (!['typecheck', 'test', 'lint'].includes(k)) { res.checks[k] = 'skipped'; continue; }
