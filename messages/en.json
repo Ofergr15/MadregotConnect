@@ -7900,5 +7900,13 @@
     "close": "Close",
     "details": "Details ({count})",
     "noHistory": "No history — run <code>supabase/migrations/096_email_log.sql</code> in the Supabase SQL editor. Until then sends are not logged."
+  },
+  "myTestCard": {
+    "sentToCoach": "Your test was sent to the coach.",
+    "metresUnit": "m",
+    "perKm": "/km",
+    "pendingExplain": "They will approve it, then it joins the chart and updates your threshold pace. Until then nothing in your plan changes.",
+    "yourImprovement": "Your improvement",
+    "whatIsTest": "A threshold test is an all-out 30-minute run. The distance you cover sets the threshold pace your workouts are written from, and after two tests an improvement chart appears here."
   }
 }
