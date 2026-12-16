@@ -43,7 +43,7 @@ export function TomorrowCard({ date, weekStart, dayOfWeek, sessions, lane, packI
   dayOfWeek: number;
   /** Tomorrow's sessions in the runner's lane; empty when the coach hasn't posted it. */
   sessions: WeekSession[];
-  /** The lane the week was read in (its paces are that pack's), null for one-day sessions. */
+  /** The runner's lane (a plan week's paces are that pack's; a one-day session carries all three). */
   lane: number | null;
   packIndex: number;
   /** The session's time, "18:00", when known. */
