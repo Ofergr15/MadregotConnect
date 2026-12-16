@@ -3,9 +3,10 @@ import { COACH_ID } from '@/lib/constants';
 import { israelToday, planWeekStartOf } from '@/lib/utils';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { classifyWorkout, type WorkoutType } from '@/lib/plans/session-summary';
-import { trainingDayBeforeCopy, trainingEveningBeforeCopy } from '@/lib/notifications/copy';
+import { trainingDayBeforeCopy, trainingEveningBeforeCopy, type PushCopy } from '@/lib/notifications/copy';
 import { loadApprovals, qualityOf } from '@/lib/notifications/approval-server';
 import { gateState } from '@/lib/notifications/approval';
+import type { NotificationLocale } from '@/lib/notifications/locale';
 import { PLAN_DAYS_KEY, parsePlanDays } from '@/lib/quality-session/plan-days';
 import { folderName, readFolderLedger, type FolderEntry } from '@/lib/quality-session/photos-server';
 import {
@@ -242,14 +243,15 @@ export const loadWeekLog = async (supabase: Db, weekStart: string): Promise<LogE
  * (Ofer, 10-24: "then I know I can go on to the polls"). The Saturday screen's handoffs:
  * the coach's plan uploaded, a part marked done.
  */
-export async function tellWeekAdmins(supabase: Db, weekStart: string, actorId: string | null, copy: { title: string; body: string }): Promise<number> {
+/** `copy` is fixed text, or a builder that gets each admin's own notification language. */
+export async function tellWeekAdmins(supabase: Db, weekStart: string, actorId: string | null, copy: PushCopy | ((locale: NotificationLocale) => PushCopy)): Promise<number> {
   const { notifyAthlete } = await import('@/lib/push');
   const { data: admins } = await supabase.from('athletes').select('id').or('role.eq.admin,is_super_user.eq.true');
   let sent = 0;
   for (const a of (admins ?? []).filter((x: { id: string }) => x.id !== actorId)) {
     const r = await notifyAthlete({
       athleteId: a.id, kind: 'week_setup_done', actorAthleteId: actorId, url: `/dashboard/week?week=${weekStart}`, category: 'management',
-      title: copy.title, body: copy.body,
+      copy: typeof copy === 'function' ? copy : () => copy,
     }).catch(swallowAs('week-setup', null));
     sent += r?.delivered ?? 0;
   }

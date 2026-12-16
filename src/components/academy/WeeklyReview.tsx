@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { ListOrdered, Users } from 'lucide-react';
 import { SegmentedControl } from '@/components/ui';
 import { AcademyCompliance } from '@/components/AcademyCompliance';
@@ -19,6 +20,7 @@ import { WeeklyQueue } from '@/components/academy/WeeklyQueue';
 type View = 'queue' | 'roster';
 
 export function WeeklyReview() {
+  const t = useTranslations('academyTools');
   const [view, setView] = useState<View>('queue');
   return (
     <div dir="rtl">
@@ -26,8 +28,8 @@ export function WeeklyReview() {
         value={view}
         onChange={setView}
         options={[
-          { value: 'queue', label: 'תור המשוב', icon: ListOrdered },
-          { value: 'roster', label: 'לפי רוסטר', icon: Users },
+          { value: 'queue', label: t('weeklyReviewQueue'), icon: ListOrdered },
+          { value: 'roster', label: t('weeklyReviewRoster'), icon: Users },
         ]}
         className="mb-5"
       />

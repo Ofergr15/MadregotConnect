@@ -47,7 +47,10 @@ function FeedbackForm() {
 
   const [athleteId, setAthleteId] = useState('');
   const [loading, setLoading] = useState(true);
-  const [activityName, setActivityName] = useState('');
+  const tCommon = useTranslations('common');
+  // Name and distance are kept apart so the unit is translated at render time, not baked into state.
+  const [activityTitle, setActivityTitle] = useState<{ name: string; km: string }>({ name: '', km: '' });
+  const activityName = [activityTitle.name, activityTitle.km && `${activityTitle.km} ${tCommon('km')}`].filter(Boolean).join(' · ');
   // The URL carries the GARMIN id (that's what the push was built with); the
   // grade is keyed by the internal uuid, which the GET below returns.
   const [activityUuid, setActivityUuid] = useState('');
@@ -78,7 +81,7 @@ function FeedbackForm() {
         if (!data) return;
         if (data.activity) {
           const km = data.activity.distance ? (data.activity.distance / 1000).toFixed(1) : '';
-          setActivityName([data.activity.activity_name, km && `${km} ק"מ`].filter(Boolean).join(' · '));
+          setActivityTitle({ name: data.activity.activity_name || '', km });
           setActivityUuid(data.activity.id || '');
         }
         setWatchRpe(data.watchRpe);

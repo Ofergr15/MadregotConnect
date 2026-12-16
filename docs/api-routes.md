@@ -74,7 +74,7 @@ Who may call each route, and why the public ones are safe, is in `docs/route-aut
 | `/api/academy/registrations` | GET | requireAcademyManager | dyn | GET /api/academy/registrations — academy applicants and their full intake. |
 | `/api/academy/report-preview` | GET | requireAcademyManager | dyn | GET /api/academy/report-preview?weekStart=YYYY-MM-DD — the academy weekly report as the cron would build it, for academy staff (task 306). |
 | `/api/academy/segments` | GET | mayActFor, resolveVerifiedCaller | dyn | The athlete_activities columns this route selects (executed_workout only on the first try). |
-| `/api/academy/self-report` | POST | resolveVerifiedCaller | dyn | POST /api/academy/self-report — the trainee's RPE / effort / pain for one workout. |
+| `/api/academy/self-report` | GET,POST | resolveVerifiedCaller | dyn | GET /api/academy/self-report?from=YYYY-MM-DD&to=YYYY-MM-DD → { reports: SelfReport[] } The native trainee home's prefill (b22 academy-pac… |
 | `/api/academy/settings` | GET,PUT | requireAcademyManager, requireStaffCaller | dyn | GET /api/academy/settings → the coach's academy settings (defaults if unset). |
 | `/api/academy/stats` | GET | requireStaffCaller | dyn | GET /api/academy/stats Per-academy-athlete + team totals of REAL completed activity: workouts (runs), km, and time — both this (Sunday-ba… |
 | `/api/academy/summary` | GET | requireAcademyManager | dyn | Trainees nobody is responsible for. |
@@ -222,10 +222,10 @@ Who may call each route, and why the public ones are safe, is in `docs/route-aut
 | `/api/admin/season/next` | GET,PUT | requireStaffCaller | dyn | Every active member with a pack, their pack's name and their answer (null = not answered). |
 | `/api/admin/signup-queue` | GET,POST |  | dyn cached | /api/admin/signup-queue — the approval queue with reasons and an undo window. |
 | `/api/admin/status` | GET | requireStaff | dyn | GET /api/admin/status — staff-only status page data (task 165): last sync per provider, cron runs, error counts and queue depth. |
-| `/api/admin/store/orders/[id]/email-preview` | GET |  | dyn | GET /api/admin/store/orders/:id/email-preview?status=paid — staff only (the same gate as PATCH on the order). |
-| `/api/admin/store/orders/[id]/history` | GET |  | dyn |  |
-| `/api/admin/store/orders/[id]` | PATCH |  | dyn |  |
-| `/api/admin/store/orders` | GET |  | dyn |  |
+| `/api/admin/store/orders/[id]/email-preview` | GET | resolveVerifiedCaller | dyn | GET /api/admin/store/orders/:id/email-preview?status=paid — admin + super user only (the same gate as PATCH on the order). |
+| `/api/admin/store/orders/[id]/history` | GET | resolveVerifiedCaller | dyn |  |
+| `/api/admin/store/orders/[id]` | PATCH | resolveVerifiedCaller | dyn |  |
+| `/api/admin/store/orders` | GET | resolveVerifiedCaller | dyn |  |
 | `/api/admin/store/products/[id]` | PATCH |  | dyn |  |
 | `/api/admin/store/products/image` | POST |  | dyn |  |
 | `/api/admin/store/products` | GET,POST |  | dyn |  |
@@ -431,7 +431,7 @@ Who may call each route, and why the public ones are safe, is in `docs/route-aut
 
 | route | methods | gate | flags | purpose |
 |---|---|---|---|---|
-| `/api/day-session/late` | DELETE,POST | requireStaff, requireStaffCaller | dyn | b23 "coach is late" on a day session (migration 213). |
+| `/api/day-session/late` | DELETE,GET,POST | requireStaff, requireStaffCaller | dyn | b23 "coach is late" on a day session (migration 213). |
 | `/api/day-session/remove` | GET,POST |  | dyn 60s |  |
 | `/api/day-session` | DELETE,GET,PUT |  | dyn |  |
 | `/api/day-session/watch` | GET,POST |  | dyn 300s |  |
@@ -537,7 +537,7 @@ Who may call each route, and why the public ones are safe, is in `docs/route-aut
 | `/api/group-chat/push-preview` | POST | requireStaffCaller | dyn | POST /api/group-chat/push-preview {groupId, text} — staff dry run of a group chat message's pushes (task 219). |
 | `/api/group-chat/reactions` | DELETE,POST | resolveVerifiedCaller | dyn | /api/group-chat/reactions — a member reacts to a message in their group's chat (task 304). |
 | `/api/group-chat/read` | POST | resolveVerifiedCaller | dyn | POST /api/group-chat/read { groupId } → { ok, groupId, unread: 0 } — mark the caller's read point at the newest message (task 87). |
-| `/api/group-chat` | GET,POST | resolveVerifiedCaller | dyn | GET /api/group-chat — the caller's chat list: one row per group chat they sit in, with the last message, its time and the caller's own un… |
+| `/api/group-chat` | GET,POST | resolveVerifiedCaller | dyn | Repeat opens within ~5 min skip the full membership sync (per instance, best-effort). |
 | `/api/group-chat/search` | GET | resolveVerifiedCaller | dyn | GET /api/group-chat/search?groupId=&q=&limit=&next= → { hits, next } — full-text search inside ONE group's chat (task 88). |
 | `/api/group-chat/unread` | GET | resolveVerifiedCaller | dyn | GET /api/group-chat/unread → { byGroup: { [groupId]: n }, total, streamError } — the caller's unread count in every group chat they sit i… |
 
@@ -766,7 +766,7 @@ Who may call each route, and why the public ones are safe, is in `docs/route-aut
 | `/api/plans/[planId]/sent-days` | GET |  | dyn | GET → per date of this plan: when it was last confirmed on Garmin, and for how many athletes. |
 | `/api/plans/history` | GET | requireStaff | dyn | Plan ids per .in() read, to keep the request URL short. |
 | `/api/plans/import-program` | POST |  |  |  |
-| `/api/plans/nutrition` | DELETE,GET,POST | requireMember, requireStaff | dyn | Staff-only: this is coach-authored content for the whole club. |
+| `/api/plans/nutrition` | DELETE,GET,POST,PUT | requireMember, requireStaff | dyn | Staff-only: this is coach-authored content for the whole club. |
 | `/api/plans/reimport` | POST |  |  |  |
 | `/api/plans` | DELETE,GET,POST,PUT |  | dyn | POST /api/plans - Create a new weekly plan Body: { coach_id, week_start_date, original_input, parsed_workouts, status, athlete_id? |
 | `/api/plans/story` | GET | resolveVerifiedCaller | dyn | GET /api/plans/story?weekStart=YYYY-MM-DD&key=<workoutKey>&type=&km=&day= The story text with all three packs' paces, from the club's pla… |

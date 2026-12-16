@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
+import { useTranslations } from 'next-intl';
 import { APP_VERSION } from '@/lib/version';
 import { isStandalone } from '@/lib/pwa';
 import { MAX_BATCH, type ClientEventKind } from '@/lib/bugs/client-events';
@@ -111,6 +112,7 @@ export function firstFrame(r: unknown): string {
 }
 
 export function ClientEventReporter() {
+  const t = useTranslations('common');
   const pathname = usePathname();
   // A ref rather than state throughout: nothing here may cause a render, and a
   // reporter that re-renders the app it is watching is measuring itself.
@@ -362,10 +364,10 @@ export function ClientEventReporter() {
   if (!slow) return null;
   return (
     <div dir="rtl" role="alert" data-slow-notice className="fixed inset-x-3 bottom-[calc(84px+env(safe-area-inset-bottom))] z-[60] mx-auto max-w-md rounded-[18px] bg-white px-4 py-3.5 shadow-[0_12px_30px_-12px_rgba(0,0,0,0.4)]">
-      <b className="block text-[15px] text-ink-900">משהו לוקח יותר מהרגיל</b>
-      <p className="mt-0.5 text-[13px] leading-snug text-[#5F5F6B]">המסך עדיין נטען. אפשר לחכות עוד רגע או לנסות שוב.</p>
-      <button type="button" onClick={() => window.location.reload()} className="mt-2.5 flex min-h-[44px] w-full items-center justify-center rounded-[13px] bg-brand text-[15px] font-extrabold text-white">לנסות שוב</button>
-      <p className="mt-2 text-[12px] font-bold text-[#12A150]">✓ דיווחנו על זה אוטומטית למנהל האפליקציה</p>
+      <b className="block text-[15px] text-ink-900">{t('slowNoticeTitle')}</b>
+      <p className="mt-0.5 text-[13px] leading-snug text-[#5F5F6B]">{t('slowNoticeBody')}</p>
+      <button type="button" onClick={() => window.location.reload()} className="mt-2.5 flex min-h-[44px] w-full items-center justify-center rounded-[13px] bg-brand text-[15px] font-extrabold text-white">{t('slowNoticeAgain')}</button>
+      <p className="mt-2 text-[12px] font-bold text-[#12A150]">{t('slowNoticeReported')}</p>
     </div>
   );
 }

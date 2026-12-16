@@ -48,13 +48,16 @@ export function useApprovalContact(): [ApprovalContact | null | 'error', (c: App
 
 interface PublicGroup { id: string; name: string; index?: number; marathonGoal?: string }
 
-function groupNameHe(g: PublicGroup): string {
+type Translate = (key: string, values?: Record<string, string | number>) => string;
+
+function groupName(g: PublicGroup, t: Translate): string {
   const i = typeof g.index === 'number' ? g.index : resolveGroup(g.name).index;
-  return i >= 0 ? `קבוצה ${i + 1}` : g.name;
+  return i >= 0 ? t('groupN', { n: i + 1 }) : g.name;
 }
-function goalHe(goal?: string): string {
+function goalLabel(goal: string | undefined, t: Translate): string {
   const g = (goal || '').trim();
-  return g ? `יעד מרתון ${g.replace(/^sub\s*/i, 'תת ')}` : '';
+  if (!g) return '';
+  return /^sub\s*/i.test(g) ? t('goalSub', { time: g.replace(/^sub\s*/i, '') }) : t('goal', { goal: g });
 }
 
 /** The step itself: a whole screen. `editing` = fixing an address already left. */
@@ -137,7 +140,7 @@ export function ApprovalEmailStep({ name, initialEmail, editing = false, onSaved
               {t('groupLegend')} <span className="font-normal">{t('optional')}</span>
             </p>
             <div className="flex flex-col gap-2">
-              {[...groups.map((g) => ({ id: g.id, title: groupNameHe(g), sub: goalHe(g.marathonGoal) })), { id: '', title: t('groupUnsure'), sub: t('groupUnsureSub') }].map((o) => {
+              {[...groups.map((g) => ({ id: g.id, title: groupName(g, t), sub: goalLabel(g.marathonGoal, t) })), { id: '', title: t('groupUnsure'), sub: t('groupUnsureSub') }].map((o) => {
                 const selected = groupId === o.id;
                 return (
                   <label

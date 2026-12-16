@@ -6,7 +6,7 @@ import { MAILED_STATUSES, isOrderStatus, orderRef, orderStatusEmail } from '@/li
 // Task 307: store order status mails as DRY-RUN previews only. Built, shown to staff, never sent.
 
 const h = vi.hoisted(() => ({
-  auth: { ok: true, user: { isStaff: true } } as Record<string, unknown>,
+  auth: { denied: null, caller: { athleteId: 'm1', role: 'admin', isSuperUser: false, isStaff: true } } as Record<string, unknown>,
   order: { id: '1a2b3c4d-0000-0000-0000-000000000000', athlete_id: 'ath', status: 'paid', total: 240 } as Record<string, unknown> | null,
   athlete: { name: 'דנה כהן', email: 'dana@example.com' } as Record<string, unknown> | null,
   items: [{ product_name_he: 'חולצת מועדון', size: 'M', color: 'כחול', quantity: 2, unit_price: 120 }],
@@ -14,10 +14,7 @@ const h = vi.hoisted(() => ({
   send: vi.fn(),
 }));
 
-vi.mock('@/lib/auth-session', () => ({
-  requireSession: async () => h.auth,
-  authError: () => new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401 }),
-}));
+vi.mock('@/lib/auth/self-or-staff', () => ({ resolveVerifiedCaller: async () => h.auth }));
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({
     from: (table: string) => {
@@ -37,7 +34,7 @@ import { GET } from '@/app/api/admin/store/orders/[id]/email-preview/route';
 const get = (q = '') => GET(new Request(`http://x/api/admin/store/orders/o/email-preview${q}`), { params: Promise.resolve({ id: 'o' }) });
 
 beforeEach(() => {
-  h.auth = { ok: true, user: { isStaff: true } };
+  h.auth = { denied: null, caller: { athleteId: 'm1', role: 'admin', isSuperUser: false, isStaff: true } };
   h.order = { id: '1a2b3c4d-0000-0000-0000-000000000000', athlete_id: 'ath', status: 'paid', total: 240 };
   h.athlete = { name: 'דנה כהן', email: 'dana@example.com' };
   h.writes = [];
@@ -69,10 +66,12 @@ describe('GET /api/admin/store/orders/:id/email-preview', () => {
     h.order = null;
     expect((await get()).status).toBe(404);
   });
-  it('staff only', async () => {
-    h.auth = { ok: true, user: { isStaff: false } };
+  it('admin + super user only: a coach gets 403, no session 401', async () => {
+    h.auth = { denied: null, caller: { athleteId: 'c1', role: 'coach', isSuperUser: false, isStaff: true } };
     expect((await get()).status).toBe(403);
-    h.auth = { ok: false };
+    h.auth = { denied: null, caller: { athleteId: 's1', role: 'runner', isSuperUser: true, isStaff: false } };
+    expect((await get()).status).toBe(200);
+    h.auth = { denied: new Response(null, { status: 401 }), caller: {} };
     expect((await get()).status).toBe(401);
   });
   it('no mailbox: missing or synthetic Strava address', async () => {

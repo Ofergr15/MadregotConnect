@@ -15,8 +15,12 @@ export const dynamic = 'force-dynamic';
 //   { identityToken, nonce }                    -> { ok, session, athleteId, … }  same body as the email code
 //                                                  403 { error: 'not-linked' }    no member for this Apple ID
 //                                                  403 { error: 'account-closed' } removed / disconnected member
-//   { action: 'link', identityToken, nonce }    -> { ok: true }   Bearer required: ties the Apple ID to the
-//                                                  caller's own row (the only way in for a Hide-My-Email account)
+//   { action: 'link', identityToken, nonce }    -> { ok: true, linked: true }   Bearer required: ties the Apple ID
+//                                                  to the caller's own row (the only way in for a Hide-My-Email account).
+//                                                  Same Apple ID again → 200 (idempotent).
+//                                                  409 { error: 'already-linked-self' } caller's row has a DIFFERENT Apple ID
+//                                                  409 { error: 'apple-taken' }         this Apple ID is on another account
+//                                                  Neither 409 names the other account or echoes a sub / Apple email.
 //
 // The token is verified against Apple's keys (lib/auth/apple-identity: RS256, iss, aud = APPLE_BUNDLE_ID,
 // exp, nonce = sha256(raw nonce)). Any verification failure answers the same 401 'invalid-token'.

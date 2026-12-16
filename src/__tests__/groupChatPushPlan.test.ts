@@ -67,7 +67,7 @@ vi.mock('@/lib/group-chat/server', () => ({
   groupChatMembers: async (_db: unknown, g: string) => (g === GROUP ? { ids: [AUTHOR, A, B, C], complete: true } : null),
   ensureGroupChannel: async () => ({ channel: { sendMessage }, id: `pack-${GROUP}`, cid: 'x' }),
 }));
-vi.mock('@/lib/stream/server', () => ({ CHANNEL_TYPE: 'messaging', getStreamServerClient: () => ({}) }));
+vi.mock('@/lib/stream/server', () => ({ CHANNEL_TYPE: 'messaging', getStreamServerClient: () => ({ channel: () => ({ sendMessage }) }) }));
 type Notify = { athleteId: string; kind: string; tag: string; copy: (l: 'he' | 'en') => { title: string; body: string } };
 const notifyAthlete = vi.fn(async (_o: Notify) => ({ subscriptions: 1, delivered: 1 }));
 vi.mock('@/lib/push', () => ({

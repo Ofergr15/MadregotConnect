@@ -88,7 +88,7 @@ export default function ClubRecordsPage() {
       <SegmentedControl
         value={view}
         onChange={(v) => setView(v as 'champions' | 'records')}
-        options={[{ value: 'champions', label: t('tabChampions') }, { value: 'records', label: t('tabRecords') }]}
+        options={[{ value: 'champions', label: t('viewChampions') }, { value: 'records', label: t('viewRecords') }]}
         className="mb-4"
       />
 
