@@ -6,8 +6,8 @@ import { isTestAccount } from '@/lib/athletes/test-accounts';
 import { sameWorldRecipients } from '@/lib/youth/world';
 import { isPendingActor } from '@/lib/auth/pending-athletes';
 import * as webpush from 'web-push';   // 4.x is ESM with named exports only (no default)
-import { msUntilQuietEnds, quietDecision, readQuietHours, QUIET_DEFERRED_KIND } from '@/lib/notifications/quiet-hours';
-import { DEFERRED_SOURCE_PREFIX } from '@/lib/notifications/quiet-deferred';
+import { msUntilQuietEnds, quietDecision, readQuietHours, HELD_KINDS, QUIET_DEFERRED_KIND } from '@/lib/notifications/quiet-hours';
+import { DEFERRED_SOURCE_PREFIX, quietHoldOn } from '@/lib/notifications/quiet-deferred';
 export { QUIET_DEFERRED_KIND };
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID, isStaffRole } from '@/lib/constants';
@@ -128,6 +128,9 @@ export interface PushPayload {
   kind?: string;
   /** Set by the quiet-hours re-send so it isn't deferred a second time. */
   deferred?: boolean;
+  /** SC-2: the kind quiet hours judge when `kind` is unset (a push whose APNs kind must stay its category, e.g. the
+   *  training_before reminders) — never sent to APNs; `kind` wins when both are set. */
+  quietKind?: string;
   /** Who the push is about (a pain alert's runner). Kept on a quiet-hours deferral so the
    *  re-send can re-check eligibility (lib/notifications/quiet-deferred.ts). */
   actorAthleteId?: string | null;
@@ -609,9 +612,13 @@ export async function sendPushDetailed(
       const { data: qrows } = await supabase.from('athletes').select('id, notification_prefs').in('id', ids);
       const now = Date.now();
       const quietDrop = new Set<string>();
+      const quietKind = payload.kind ?? payload.quietKind;
+      // SC-2: a member's own plan / training reminder is held, not dropped, while the club flag is on (one read).
+      let hold: boolean | null = quietKind && HELD_KINDS.includes(quietKind) ? null : false;
       for (const r of (qrows || []) as Array<{ id: string; notification_prefs: unknown }>) {
         const q = readQuietHours(r.notification_prefs);
-        const d = quietDecision(payload.kind, q, now);
+        if (hold === null && quietDecision(quietKind, q, now) !== 'send') hold = await quietHoldOn(supabase);
+        const d = quietDecision(payload.kind ?? payload.quietKind, q, now, { hold: hold === true });
         if (d === 'send') continue;
         quietDrop.add(r.id);
         if (d === 'defer') {
@@ -620,7 +627,7 @@ export async function sendPushDetailed(
             // The source context, so delivery re-checks eligibility instead of trusting a
             // stale copy (2026-11-22): the original kind (in created_by — no migration) and
             // the runner it is about.
-            created_by: `${DEFERRED_SOURCE_PREFIX}${payload.kind ?? ''}`,
+            created_by: `${DEFERRED_SOURCE_PREFIX}${quietKind ?? ''}`,
             actor_athlete_id: payload.actorAthleteId ?? null,
             title_he: payload.title, body_he: payload.body,
             url: payload.url ?? null,
@@ -1216,6 +1223,11 @@ export async function persistNotifications(
  */
 interface NotifyAthleteBase {
   athleteId: string;
+  /**
+   * The recipient's language when the caller already has it (notifyAthletes reads a whole
+   * fan-out's languages in one query). Omitted: notifyAthlete reads it itself, one query.
+   */
+  locale?: NotificationLocale;
   /** Free-text category for this row's `kind` column, e.g. 'like' | 'comment' | 'badge' | 'follow' | 'feedback_reply'. */
   kind: string;
   /** Who did this to the recipient — null for system-generated (e.g. a badge award). */
@@ -1254,6 +1266,35 @@ export interface NotifyResult {
   delivered: number | null;
 }
 
+/** How many notifyAthlete calls one fan-out runs at once (same cap as feed/notify.ts). */
+export const NOTIFY_FANOUT_CONCURRENCY = 10;
+
+/**
+ * notifyAthlete for many recipients: their languages in ONE query (instead of one read per
+ * recipient that `copy` otherwise costs), then at most NOTIFY_FANOUT_CONCURRENCY sends in flight at a
+ * time (a pool). Settled, in input order, so one failed send never stops the rest.
+ * Q-083 gate finding (16.12): plan publish, plan_ready, podium and academy moments fanned
+ * out one locale read per member with no concurrency cap.
+ */
+export async function notifyAthletes(list: NotifyAthleteOptions[]): Promise<PromiseSettledResult<NotifyResult>[]> {
+  const need = [...new Set(list.filter((o) => o.copy && !o.locale).map((o) => o.athleteId))];
+  const locales = need.length ? await localesForAthletes(need) : new Map<string, NotificationLocale>();
+  const withLocale = list.map((o) => (o.copy && !o.locale
+    ? { ...o, locale: locales.get(o.athleteId) ?? DEFAULT_NOTIFICATION_LOCALE } : o));
+  // A sliding pool, not waves of 10: one slow phone holds only its own slot.
+  const out: PromiseSettledResult<NotifyResult>[] = new Array(withLocale.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < withLocale.length) {
+      const i = next++;
+      try { out[i] = { status: 'fulfilled', value: await notifyAthlete(withLocale[i]) }; }
+      catch (reason) { out[i] = { status: 'rejected', reason }; }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(NOTIFY_FANOUT_CONCURRENCY, withLocale.length) }, worker));
+  return out;
+}
+
 export async function notifyAthlete(opts: NotifyAthleteOptions): Promise<NotifyResult> {
   // A QA test account (migration 201) acting on someone else notifies nobody: no push,
   // no inbox row. What it does to itself, and anything with no actor, is untouched.
@@ -1262,7 +1303,7 @@ export async function notifyAthlete(opts: NotifyAthleteOptions): Promise<NotifyR
   // The recipient's language, resolved once and used for both the push and the
   // history row — they must agree, or opening the app would undo the setting.
   const { title, body } = opts.copy
-    ? opts.copy(await notificationLocaleFor(opts.athleteId))
+    ? opts.copy(opts.locale ?? await notificationLocaleFor(opts.athleteId))
     : { title: opts.title, body: opts.body };
 
   // Send BEFORE persisting: computeUnreadCounts (inside sendPushToSubscriptions)

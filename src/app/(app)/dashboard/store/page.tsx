@@ -47,13 +47,14 @@ export default function StorePage() {
 
 /** While the club's own products are hidden (STORE_OPEN), the store is the Podium order alone (Ofer 10-26). */
 function PodiumOnlyStore() {
+  const t = useTranslations('store');
   const { data, isLoading } = useApi<{ round: unknown }>('/api/podium');
   return (
     <div className="space-y-4">
-      <h1 className="text-2xl font-extrabold tracking-tight text-ink-700" dir="rtl">חנות</h1>
+      <h1 className="text-2xl font-extrabold tracking-tight text-ink-700" dir="rtl">{t('title')}</h1>
       <PodiumCard where="store" />
       {!isLoading && !data?.round && (
-        <EmptyState icon={ShoppingBag} title="אין כרגע הזמנה פתוחה" description="כשתיפתח הזמנה, היא תופיע כאן ותגיע התראה." className="py-12" />
+        <EmptyState icon={ShoppingBag} title={t('podiumEmptyTitle')} description={t('podiumEmptyDescription')} className="py-12" />
       )}
     </div>
   );
