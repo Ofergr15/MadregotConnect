@@ -7900,5 +7900,15 @@
     "close": "סגירה",
     "details": "פירוט ({count})",
     "noHistory": "אין היסטוריה — צריך להריץ את <code>supabase/migrations/096_email_log.sql</code> ב-Supabase SQL editor. עד אז לא נשמר תיעוד של שליחות."
+  },
+  "inviteToTestSheet": {
+    "titleReOffer": "הצעת זמנים חדשים",
+    "titleNew": "הזמנה לטסט",
+    "reOfferIntro": "הזמנים שהוצעו לא התאימו.",
+    "testKindLabel": "איזה טסט",
+    "pickDayHint": "יש לבחור יום אחד לפחות.",
+    "sending": "שולח…",
+    "sendReOffer": "שליחת זמנים חדשים",
+    "sendNew": "שליחת הזמנה"
   }
 }
