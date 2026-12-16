@@ -1713,6 +1713,21 @@
       "placeholder": "For example: I work shifts until the 20th, mornings only",
       "sending": "Sending…",
       "send": "Send request"
+    },
+    "plansWeekStatus": {
+      "allDelivered": "Everyone has a plan, and it reached their watch.",
+      "build": "Build",
+      "loadError": "We couldn't load this week's status",
+      "reconnect": "Garmin is still not connected",
+      "resend": "Send again",
+      "retry": "{error} · Retry",
+      "sending": "Sending…",
+      "sent": "Sent",
+      "tileDelivered": "Plan sent and on the watch",
+      "tileNoPlan": "No plan yet",
+      "tileUndelivered": "Sent, not on the watch",
+      "title": "The academy's week",
+      "trainees": "{count, plural, =1 {1 trainee} other {<n>{count}</n> trainees}}"
     }
   },
   "records": {

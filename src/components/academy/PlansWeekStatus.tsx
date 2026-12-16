@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { Check } from 'lucide-react';
 import { useApi, apiHeaders } from '@/lib/api';
 import { cn } from '@/lib/utils';
@@ -42,6 +43,7 @@ export function ResendButton({
   onSent?: () => void;
   className?: string;
 }) {
+  const t = useTranslations('academy.plansWeekStatus');
   const [state, setState] = useState<'idle' | 'busy' | 'sent' | { error: string }>('idle');
   const send = async () => {
     setState('busy');
@@ -53,7 +55,7 @@ export function ResendButton({
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setState({ error: body?.blame === 'reconnect' ? 'Garmin עדיין לא מחובר' : resendErrorText(body?.error) });
+        setState({ error: body?.blame === 'reconnect' ? t('reconnect') : resendErrorText(body?.error) });
         return;
       }
       setState('sent');
@@ -66,7 +68,7 @@ export function ResendButton({
   if (state === 'sent') {
     return (
       <span className={cn('inline-flex min-h-[44px] shrink-0 items-center gap-1 px-2 text-xs font-extrabold text-accent-900', className)}>
-        <Check className="h-4 w-4" />נשלח
+        <Check className="h-4 w-4" />{t('sent')}
       </span>
     );
   }
@@ -82,27 +84,28 @@ export function ResendButton({
         className,
       )}
     >
-      {state === 'busy' ? 'שולח…' : error ? <>{error} · שוב</> : 'לשלוח שוב'}
+      {state === 'busy' ? t('sending') : error ? t('retry', { error }) : t('resend')}
     </button>
   );
 }
 
 export function BuildButton({ onClick, className }: { onClick: () => void; className?: string }) {
+  const t = useTranslations('academy.plansWeekStatus');
   return (
     <button
       type="button"
       onClick={onClick}
       className={cn('min-h-[44px] shrink-0 rounded-xl bg-brand-600 px-3.5 text-xs font-extrabold text-white', className)}
     >
-      לבנות
+      {t('build')}
     </button>
   );
 }
 
 const TILES = [
-  { key: 'delivered', label: 'תוכנית נשלחה והגיעה לשעון', tone: 'bg-accent-600/10 text-accent-900' },
-  { key: 'undelivered', label: 'נשלחה, לא הגיעה לשעון', tone: 'bg-accent-red/10 text-accent-red-ink' },
-  { key: 'noPlan', label: 'עוד אין תוכנית', tone: 'bg-page text-ink-500' },
+  { key: 'delivered', label: 'tileDelivered', tone: 'bg-accent-600/10 text-accent-900' },
+  { key: 'undelivered', label: 'tileUndelivered', tone: 'bg-accent-red/10 text-accent-red-ink' },
+  { key: 'noPlan', label: 'tileNoPlan', tone: 'bg-page text-ink-500' },
 ] as const;
 
 /** The pure view, for the preview and for any caller that already holds the data. */
@@ -121,6 +124,7 @@ export function PlansWeekStatusView({
   onBuild: (athleteId: string) => void;
   onChanged?: () => void;
 }) {
+  const t = useTranslations('academy.plansWeekStatus');
   const byId = useMemo(() => new Map((members ?? []).map((m) => [m.athleteId, m])), [members]);
   const status = useMemo(() => {
     const extras = new Map<string, WeekStatusExtras>();
@@ -134,16 +138,16 @@ export function PlansWeekStatusView({
     <div className="space-y-2.5" dir="rtl">
       <div className="rounded-card bg-card px-3.5 py-3">
         <div className="flex items-baseline justify-between">
-          <h3 className="text-[15px] font-extrabold text-ink-900">השבוע של האקדמיה</h3>
+          <h3 className="text-[15px] font-extrabold text-ink-900">{t('title')}</h3>
           <span className="text-xs font-bold text-ink-400">
-            {status.total === 1 ? 'מתאמן אחד' : <><bdi dir="ltr">{status.total}</bdi> מתאמנים</>}
+            {t.rich('trainees', { count: status.total, n: (chunks) => <bdi dir="ltr">{chunks}</bdi> })}
           </span>
         </div>
         <div className="mt-2.5 grid grid-cols-3 gap-1.5">
-          {TILES.map((t) => (
-            <div key={t.key} className={cn('rounded-2xl px-1.5 py-2.5 text-center', t.tone)}>
-              <b className="block text-[22px] font-black leading-none tabular-nums"><bdi dir="ltr">{values[t.key]}</bdi></b>
-              <span className="mt-1 block text-2xs font-bold leading-tight">{t.label}</span>
+          {TILES.map((tile) => (
+            <div key={tile.key} className={cn('rounded-2xl px-1.5 py-2.5 text-center', tile.tone)}>
+              <b className="block text-[22px] font-black leading-none tabular-nums"><bdi dir="ltr">{values[tile.key]}</bdi></b>
+              <span className="mt-1 block text-2xs font-bold leading-tight">{t(tile.label)}</span>
             </div>
           ))}
         </div>
@@ -164,7 +168,7 @@ export function PlansWeekStatusView({
         </div>
       ) : status.total > 0 ? (
         <div className="rounded-card bg-card px-3.5 py-3">
-          <p className="text-sm font-semibold text-accent-900">לכולם יש תוכנית, והיא הגיעה לשעון.</p>
+          <p className="text-sm font-semibold text-accent-900">{t('allDelivered')}</p>
         </div>
       ) : null}
     </div>
@@ -221,13 +225,14 @@ export function PlansWeekStatus({
   /** The shell's members payload, when it already holds it; fetched otherwise. */
   members?: AcademyMember[];
 }) {
+  const t = useTranslations('academy.plansWeekStatus');
   const { data, error, mutate } = useApi<DispatchResponse>(scoped(`/api/academy/dispatch?weekStart=${encodeURIComponent(weekStart)}`));
   const { data: membersData } = useApi<AcademyMembersResponse>(
     membersProp ? null : scoped(`/api/academy/members?weekStart=${encodeURIComponent(weekStart)}`),
   );
   const members = membersProp ?? membersData?.members;
 
-  if (error) return <p className="py-6 text-center text-xs text-accent-red-ink">לא הצלחנו לטעון את מצב השבוע</p>;
+  if (error) return <p className="py-6 text-center text-xs text-accent-red-ink">{t('loadError')}</p>;
   if (!data) return <div className="h-[132px] animate-pulse rounded-card bg-card/60" aria-busy />;
   return (
     <PlansWeekStatusView

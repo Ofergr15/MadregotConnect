@@ -1713,6 +1713,21 @@
       "placeholder": "למשל: עובד במשמרות עד ה-20, אפשר רק בבוקר",
       "sending": "שולח…",
       "send": "שליחת בקשה"
+    },
+    "plansWeekStatus": {
+      "allDelivered": "לכולם יש תוכנית, והיא הגיעה לשעון.",
+      "build": "לבנות",
+      "loadError": "לא הצלחנו לטעון את מצב השבוע",
+      "reconnect": "Garmin עדיין לא מחובר",
+      "resend": "לשלוח שוב",
+      "retry": "{error} · שוב",
+      "sending": "שולח…",
+      "sent": "נשלח",
+      "tileDelivered": "תוכנית נשלחה והגיעה לשעון",
+      "tileNoPlan": "עוד אין תוכנית",
+      "tileUndelivered": "נשלחה, לא הגיעה לשעון",
+      "title": "השבוע של האקדמיה",
+      "trainees": "{count, plural, =1 {מתאמן אחד} other {<n>{count}</n> מתאמנים}}"
     }
   },
   "records": {
