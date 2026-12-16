@@ -132,7 +132,6 @@
   "components/MaintenanceToggle.tsx",
   "components/NotificationCenter.tsx",
   "components/NotificationPrefs.tsx",
-  "components/PersonalInfo.tsx",
   "components/PersonalRecords.tsx",
   "components/RegistrationsQueue.tsx",
   "components/RoleSwitcher.tsx",

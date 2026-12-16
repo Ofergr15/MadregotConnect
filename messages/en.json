@@ -979,6 +979,8 @@
     "phone": "Phone",
     "phonePlaceholder": "050-0000000",
     "notSet": "Not set",
+    "unitCm": "cm",
+    "unitKg": "kg",
     "privacy": "Privacy",
     "discoverable": "Show me in Member Discovery",
     "discoverableHint": "Only controls the discovery/search list — teammates who already know you from the feed or leaderboards can still see you",
