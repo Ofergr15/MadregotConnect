@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 import { Check } from 'lucide-react';
 import { useApi, apiHeaders } from '@/lib/api';
 import { cn, GROUP_HEX } from '@/lib/utils';
+import { SizedImg } from '@/components/SizedImg';
 import { packLabel, type Lineup, type LineupFace } from '@/lib/attendance/lineup';
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -27,8 +28,7 @@ function Faces({ faces, extra, ring }: { faces: LineupFace[]; extra: number; rin
     <span className="flex items-center">
       {faces.slice(0, 3).map((f, i) => (
         f.avatarUrl
-          // eslint-disable-next-line @next/next/no-img-element
-          ? <img key={f.id} src={f.avatarUrl} alt="" className={cn('h-6 w-6 rounded-full object-cover border-2 border-card', i && '-ms-2')} style={ring && i === 0 ? { boxShadow: `0 0 0 2px ${ring}` } : undefined} />
+          ? <SizedImg key={f.id} src={f.avatarUrl} px={24} alt="" className={cn('h-6 w-6 rounded-full object-cover border-2 border-card', i && '-ms-2')} style={ring && i === 0 ? { boxShadow: `0 0 0 2px ${ring}` } : undefined} />
           : <span key={f.id} className={cn('flex h-6 w-6 items-center justify-center rounded-full border-2 border-card bg-page text-4xs font-bold text-ink-500', i && '-ms-2')}>{f.name.slice(0, 1)}</span>
       ))}
       {extra > 0 && <span className="-ms-2 flex h-6 min-w-6 items-center justify-center rounded-full border-2 border-card bg-page px-1 text-4xs font-bold text-ink-500"><bdi dir="ltr">+{extra}</bdi></span>}

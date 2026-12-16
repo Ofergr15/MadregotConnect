@@ -6,6 +6,7 @@ import { TrendingUp, TrendingDown, Minus, BarChart3 } from 'lucide-react';
 import { useApi } from '@/lib/api';
 import { SkeletonList, SegmentedControl, EmptyState } from '@/components/ui';
 import { AthleteLink } from '@/components/AthleteLink';
+import { SizedImg } from '@/components/SizedImg';
 
 interface Row {
   athleteId: string;
@@ -98,7 +99,7 @@ function VolumeRow({ r, globalMax }: { r: Row; globalMax: number }) {
         className="flex items-center gap-2.5 w-[42%] min-w-0"
       >
         {r.avatarUrl
-          ? <img src={r.avatarUrl} alt="" className="w-9 h-9 rounded-full object-cover shrink-0" referrerPolicy="no-referrer" />
+          ? <SizedImg src={r.avatarUrl} px={36} alt="" className="w-9 h-9 rounded-full object-cover shrink-0" referrerPolicy="no-referrer" />
           : <span className="w-9 h-9 rounded-full bg-page flex items-center justify-center text-2xs font-bold text-ink-700 shrink-0">{initials}</span>}
         <span className="min-w-0">
           <span className="flex items-center gap-1.5">

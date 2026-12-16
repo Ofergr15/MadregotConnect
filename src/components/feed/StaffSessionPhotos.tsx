@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useApi } from '@/lib/api';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { cn } from '@/lib/utils';
+import { SizedImg } from '@/components/SizedImg';
 import { Switch } from '@/components/ui';
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -104,8 +105,7 @@ export function StaffSessionPhotos({ enabled }: { enabled: boolean }) {
           {s.previews.length > 0 && (
             <div className="mt-3 grid h-[150px] grid-cols-[2fr_1fr] grid-rows-2 gap-1 overflow-hidden rounded-2xl">
               {s.previews.slice(0, 3).map((u, i) => (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img key={u} src={u} alt="" referrerPolicy="no-referrer" className={cn('h-full w-full object-cover', i === 0 && 'row-span-2')} />
+                <SizedImg key={u} src={u} px={240} alt="" referrerPolicy="no-referrer" className={cn('h-full w-full object-cover', i === 0 && 'row-span-2')} />
               ))}
             </div>
           )}

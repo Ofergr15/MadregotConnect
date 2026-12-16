@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { Gauge, MapPin } from 'lucide-react';
 import { GROUP_HEX, cn } from '@/lib/utils';
+import { SizedImg } from '@/components/SizedImg';
 import { BASEMAP_URL_TEMPLATE, fillTileTemplate } from '@/lib/basemap';
 import { toMercator, TILE_SIZE } from '@/lib/activity/tiles';
 import { KIND_LABEL, paceMatch, type MeetupPerson, type RunMeetup } from '@/lib/runs/meetups';
@@ -50,8 +51,7 @@ export function MatchChip({ m, myPace }: { m: Pick<RunMeetup, 'plannedPace'>; my
 export function Face({ p, size = 28, ring }: { p: MeetupPerson; size?: number; ring?: boolean }) {
   const style = { width: size, height: size, boxShadow: ring ? `0 0 0 2.5px ${packHex(p.pack)}` : undefined };
   return p.avatarUrl
-    // eslint-disable-next-line @next/next/no-img-element
-    ? <img src={p.avatarUrl} alt="" style={style} className="shrink-0 rounded-full bg-page object-cover" referrerPolicy="no-referrer" />
+    ? <SizedImg src={p.avatarUrl} px={size} alt="" style={style} className="shrink-0 rounded-full bg-page object-cover" referrerPolicy="no-referrer" />
     : <span style={style} className="flex shrink-0 items-center justify-center rounded-full bg-brand-600/15 text-[12px] font-black text-brand-600">{(p.name[0] || '?').toUpperCase()}</span>;
 }
 
