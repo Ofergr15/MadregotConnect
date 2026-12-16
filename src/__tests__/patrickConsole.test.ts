@@ -233,3 +233,23 @@ describe('worker snapshot prune', () => {
     expect(del.calls).toEqual(expect.arrayContaining([['eq', ['kind', 'team']], ['lt', ['id', 900]]]));
   });
 });
+
+import { takePatrickReturn, PATRICK_RETURN_KEY } from '@/lib/patrick/return';
+describe('patrick return-after-sign-in', () => {
+  const mk = (v: string | null) => { const m = new Map<string, string>(); if (v !== null) m.set(PATRICK_RETURN_KEY, v); return { m, s: { getItem: (k: string) => m.get(k) ?? null, removeItem: (k: string) => { m.delete(k); } } }; };
+  it('fresh key returns once and is consumed', () => { const { m, s } = mk('1000'); expect(takePatrickReturn(1000 + 60_000, s)).toBe(true); expect(m.size).toBe(0); expect(takePatrickReturn(1000 + 60_000, s)).toBe(false); });
+  it('stale key is consumed but does not redirect', () => { const { m, s } = mk('1000'); expect(takePatrickReturn(1000 + 11 * 60_000, s)).toBe(false); expect(m.size).toBe(0); });
+  it('no key / garbage / no storage', () => { expect(takePatrickReturn(5, mk(null).s)).toBe(false); expect(takePatrickReturn(5, mk('x').s)).toBe(false); expect(takePatrickReturn(5, null)).toBe(false); });
+});
+
+import { shouldReturnToPatrick, PATRICK_APP_KEY } from '@/lib/patrick/return';
+describe('patrick home-screen container', () => {
+  const st = (kv: Record<string, string>) => ({ getItem: (k: string) => kv[k] ?? null, removeItem: (k: string) => { delete kv[k]; } });
+  it('standalone + sticky mark → always back to patrick, mark kept', () => {
+    const kv = { [PATRICK_APP_KEY]: '1' }; const s = st(kv);
+    expect(shouldReturnToPatrick({ standalone: true }, s)).toBe(true);
+    expect(shouldReturnToPatrick({ standalone: true }, s)).toBe(true);
+  });
+  it('sticky mark in a browser tab does not hijack', () => { expect(shouldReturnToPatrick({ standalone: false, now: 5 }, st({ [PATRICK_APP_KEY]: '1' }))).toBe(false); });
+  it('club app container (no mark) stays', () => { expect(shouldReturnToPatrick({ standalone: true, now: 5 }, st({}))).toBe(false); });
+});
