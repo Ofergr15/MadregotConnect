@@ -1557,6 +1557,18 @@
     "statPlannedSessions": "Planned sessions",
     "pendingRegistrations": "Registrations awaiting review",
     "pendingResults": "Results awaiting approval",
+    "pendingTests": {
+      "approve": "Approve",
+      "distance": "<num>{value}</num> m",
+      "explain": "The trainee entered this number themselves. Until you approve it, the test stays off the chart, doesn't update their threshold pace and doesn't clear the overdue test alert.",
+      "heartRate": "HR <num>{value}</num>",
+      "implausible": "This pace doesn't look plausible — the distance was probably entered in km instead of metres. Worth asking before you approve.",
+      "perKm": "/km",
+      "reject": "Reject",
+      "title": "{count, plural, one {One test awaiting approval} other {<num>{count}</num> tests awaiting approval}}",
+      "updateFailed": "We couldn't update the test",
+      "updating": "Updating…"
+    },
     "needsAttention": "Needs attention",
     "seeAll": "See all",
     "allGood": "All good",
