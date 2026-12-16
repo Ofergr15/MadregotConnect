@@ -3319,6 +3319,8 @@
     "tagAiCoach": "תייג @aicoach לשאול את ה-AI",
     "typing": "מקליד…",
     "sendMessage": "כתיבת הודעה",
+    "composerPlaceholder": "כתיבת הודעה",
+    "composerLabel": "הודעה",
     "coachChat": "צ'אט עם מאמן",
     "stravaExecution": "ביצוע בסטרבה",
     "run": "ריצה",
