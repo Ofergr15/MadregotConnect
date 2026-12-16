@@ -299,7 +299,7 @@ export async function POST(request: Request) {
         // Priced from the trainee's own test, so a pace alert is set to a number that is
         // theirs — the one case the planner's veto exists for does not arise here.
         paceTarget: !!athlete.is_academy && settings.paceAlerts,
-        cleanDayOnce: caller.isSuperUser,
+        cleanDayOnce: true,
       });
       if (push.status === 'success') {
         await setIndividualPlanStatus(supabase, planId, others ? 'partial' : 'pushed');
