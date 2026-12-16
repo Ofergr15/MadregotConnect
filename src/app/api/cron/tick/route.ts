@@ -291,6 +291,7 @@ async function run(request: Request) {
         const push = (locale: NotificationLocale) => ({
           ...build(locale), url, tag,
           category: 'workouts' as const,
+          quietKind: 'training_before',
           actions: [
             { action: 'rsvp_yes', title: RSVP_ACTION_LABELS[locale].yes },
             { action: 'rsvp_no', title: RSVP_ACTION_LABELS[locale].no },
@@ -362,6 +363,7 @@ async function run(request: Request) {
         const push = (locale: NotificationLocale) => ({
           ...build(locale), url, tag,
           category: 'workouts' as const,
+          quietKind: 'training_before',
           actions: [
             { action: 'rsvp_yes', title: RSVP_ACTION_LABELS[locale].yes },
             { action: 'rsvp_no', title: RSVP_ACTION_LABELS[locale].no },
