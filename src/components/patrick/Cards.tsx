@@ -109,7 +109,7 @@ export function Bars({ bars, l, onPick }: { bars: Bar[]; l: Labels; onPick?: (b:
         const total = barTotal(b) || 1;
         const pct = (n = 0) => `${(n / total) * 100}%`;
         return (
-          <button type="button" key={b.key ?? k} onClick={() => onPick?.(b)} disabled={!onPick} className="block w-full text-start active:opacity-60">
+          <button type="button" key={b.key ?? k} onClick={() => onPick?.(b)} disabled={!onPick} className="block min-h-11 w-full text-start active:opacity-60">
             <div className="mb-1.5 flex justify-between text-[14px]">
               <span style={{ color: 'var(--p-text)' }}>{b.title ?? b.key}</span>
               <span className="tabular-nums" style={{ color: 'var(--p-muted)' }}>{b.done ?? 0}/{barTotal(b)}{b.inProgress ? ` · ${b.inProgress} ${l.inProgress}` : ''}</span>
