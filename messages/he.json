@@ -7910,5 +7910,16 @@
     "sending": "שולח…",
     "sendReOffer": "שליחת זמנים חדשים",
     "sendNew": "שליחת הזמנה"
+  },
+  "feedbackCard": {
+    "heading": "המשוב שלך",
+    "headingFrom": "המשוב שלך מ{name}",
+    "empty": "המלווה עוד לא כתב על האימון הזה.",
+    "whatHappened": "מה קרה באימון",
+    "feel": "תחושה",
+    "onReps": "על חזרות מסוימות",
+    "whatNext": "מה ממשיכים מכאן",
+    "today": "היום",
+    "yesterday": "אתמול"
   }
 }
