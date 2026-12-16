@@ -213,7 +213,7 @@ export async function copyLastWeek(db: Db, week: string, by: string, who: Who = 
 
 /** Who a publish reaches: the sentence above the publish button. Counts only — never the credential. */
 export async function audience(db: Db, who: Who = null) {
-  let q = db.from('athletes').select('garmin_auth, is_academy');
+  let q = db.from('athletes').select('garmin_auth:has_garmin, is_academy');
   q = who ? q.eq('id', who) : q.eq('status', 'active');
   const { data } = await q;
   const rows = (data as any[]) || [];

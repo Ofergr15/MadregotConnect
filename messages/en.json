@@ -1,4 +1,23 @@
 {
+  "activityHeatmap": {
+    "title": "Activity in the last year",
+    "summary": "{km} km · {days} active days",
+    "dayTitle": "{date}: {km} km",
+    "less": "Less",
+    "more": "More",
+    "m0": "Jan",
+    "m1": "Feb",
+    "m2": "Mar",
+    "m3": "Apr",
+    "m4": "May",
+    "m5": "Jun",
+    "m6": "Jul",
+    "m7": "Aug",
+    "m8": "Sep",
+    "m9": "Oct",
+    "m10": "Nov",
+    "m11": "Dec"
+  },
   "common": {
     "showPassword": "Show password",
     "hidePassword": "Hide password",
@@ -7913,6 +7932,14 @@
     "details": "Details ({count})",
     "noHistory": "No history — run <code>supabase/migrations/096_email_log.sql</code> in the Supabase SQL editor. Until then sends are not logged."
   },
+  "myTestCard": {
+    "sentToCoach": "Your test was sent to the coach.",
+    "metresUnit": "m",
+    "perKm": "/km",
+    "pendingExplain": "They will approve it, then it joins the chart and updates your threshold pace. Until then nothing in your plan changes.",
+    "yourImprovement": "Your improvement",
+    "whatIsTest": "A threshold test is an all-out 30-minute run. The distance you cover sets the threshold pace your workouts are written from, and after two tests an improvement chart appears here."
+  },
   "inviteToTestSheet": {
     "titleReOffer": "Offer new times",
     "titleNew": "Invite to a test",
@@ -7942,5 +7969,55 @@
     "currentStreak": "Current streak (weeks)",
     "longestStreak": "Longest streak",
     "activeWeeks": "Active weeks (last year)"
+  },
+  "roleSwitcher": {
+    "switchedTo": "Switched to the {view} view",
+    "myView": "My view",
+    "chipAria": "View: {view}. Switch view",
+    "sheetTitle": "Which view do you want to switch to?",
+    "sheetHint": "You can switch back any time from the label at the top of the screen"
+  },
+  "draftsWaiting": {
+    "title": "Waiting for your approval · {count}",
+    "published": "✓ Published · {name} was notified",
+    "rejected": "Not published · notification sent",
+    "failed": "Didn't work. You can try again.",
+    "publish": "Publish",
+    "notNow": "Not now"
+  },
+  "updateMenu": {
+    "title": "The update",
+    "edit": "Edit",
+    "editHint": "No repeat notification",
+    "unpin": "Unpin",
+    "pin": "Pin",
+    "unpinHint": "Leaves the feed after a day",
+    "pinHint": "Always in the feed and at the top of the stream",
+    "unbreaking": "Remove breaking",
+    "breaking": "Mark as breaking",
+    "unbreakingHint": "A sent notification stays",
+    "breakingHint": "No notification",
+    "copyLink": "Copy link",
+    "delete": "Delete"
+  },
+  "storyPrefs": {
+    "header": "Stories",
+    "saveFailed": "Couldn't save, try again",
+    "weekly": "Weekly summary",
+    "weeklySub": "Saturday evening, your week of running",
+    "birthday": "Birthday story",
+    "birthdaySub": "Your year of running, on your birthday",
+    "birthday_feed_post": "Birthday post in the club feed",
+    "birthday_feed_postSub": "Everyone will see it's your birthday today (no age, no stats)",
+    "annual": "Year in review",
+    "annualSub": "31.12 in the evening, your year of running"
+  },
+  "contentMessages": {
+    "add": "Message",
+    "scheduled": "Scheduled",
+    "goesOut": "Goes out {when}",
+    "published": "Published · how each one did",
+    "loading": "Loading…",
+    "none": "No message published yet."
   }
 }

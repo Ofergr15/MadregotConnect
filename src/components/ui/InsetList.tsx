@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { ChevronLeft } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { SizedImg } from '@/components/SizedImg';
 
 // iOS Settings-style inset-grouped list (Phase 6 / panel 18). A rounded grouped
 // section with hairline dividers, colored glyph tiles, optional chevron/value/
@@ -79,8 +80,7 @@ export function InsetRow({ id, icon: Icon, iconBg = 'bg-brand-600', avatarUrl, l
   const inner = (
     <div className="flex items-center gap-3 px-4 py-3 min-h-[52px]">
       {avatarUrl ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={avatarUrl} alt="" className="shrink-0 w-7 h-7 rounded-full object-cover" />
+        <SizedImg src={avatarUrl} px={28} alt="" className="shrink-0 w-7 h-7 rounded-full object-cover" />
       ) : Icon && (
         <span className={cn('shrink-0 w-7 h-7 rounded-md flex items-center justify-center', iconBg)}>
           <Icon className="h-4 w-4 text-white" />

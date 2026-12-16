@@ -28,6 +28,9 @@ import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
 import { internalErrorBody } from '@/lib/api-error';
 export const dynamic = 'force-dynamic';
 
+// Everything `toApi` below reads, and nothing else. All of it is migration 103's own table.
+const FEEDBACK_COLUMNS = 'id, athlete_id, workout_date, activity_id, author_id, execution, effort, action, lap_comments, note, rendered, metric, sent_at';
+
 /**
  * The mentor's weekly feedback on one workout.
  *
@@ -58,7 +61,7 @@ export async function GET(request: Request) {
     const supabase = createServerClient();
     let q = supabase
       .from('academy_workout_feedback')
-      .select('*')
+      .select(FEEDBACK_COLUMNS)
       .eq('athlete_id', athleteId)
       .order('workout_date', { ascending: false });
     if (date) q = q.eq('workout_date', date);
@@ -208,7 +211,7 @@ export async function POST(request: Request) {
     const { data, error } = await supabase
       .from('academy_workout_feedback')
       .upsert(row, { onConflict: 'athlete_id,workout_date,activity_id' })
-      .select('*')
+      .select(FEEDBACK_COLUMNS)
       .maybeSingle();
 
     if (error) {

@@ -989,6 +989,12 @@ Session Replay off; `sendDefaultPii: false`. Every `/api/cron/*` route is wrappe
 A new cron route should be wrapped too. Source maps upload in the build only when
 `SENTRY_AUTH_TOKEN` is set (Vercel Preview + Production).
 
+Every API 5xx reaches Sentry tagged `route` + `status` (Q-052). `src/lib/sentry/capture-5xx.ts`,
+installed in `src/instrumentation.ts`, hooks `Response.json` (so `NextResponse.json` too) and
+attaches the last error that request passed to `console.error`; keep logging the error in the
+catch, or the event has no stack. 501/503 go as `warning`. A 5xx built with `new Response(...)`
+is invisible to it: call `reportRouteError`. `sentryCapture5xx.test.ts` fails otherwise.
+
 ## Scheduled work
 
 | Job | Trigger | Notes |

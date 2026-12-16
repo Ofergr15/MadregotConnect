@@ -82,8 +82,8 @@ export async function GET(request: Request) {
         REQ,
       ]),
       selectFirst(db, 'athletes', [
-        'id, name, email, phone, approved, last_seen_at, garmin_auth, strava_auth',
-        'id, name, email, phone, garmin_auth, strava_auth',
+        'id, name, email, phone, approved, last_seen_at, garmin_auth:has_garmin, strava_auth:has_strava',
+        'id, name, email, phone, garmin_auth:has_garmin, strava_auth:has_strava',
       ]),
       selectFirst(db, 'push_subscriptions', ['athlete_id']),
       selectFirst(db, 'academy_candidates', [

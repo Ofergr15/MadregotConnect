@@ -223,6 +223,15 @@ export function isDrivePermissionError(err: unknown): boolean {
   return e?.code === 403 || e?.status === 403 || /insufficient permissions|permission/i.test(msg);
 }
 
+/**
+ * Drive's answer when the parent folder isn't there for us: deleted, a wrong id, or not shared
+ * with the service account (Drive says "File not found", not "forbidden", for all three).
+ */
+export function isDriveMissingError(err: unknown): boolean {
+  const e = err as { code?: number | string; status?: number; message?: string } | null;
+  return Number(e?.code) === 404 || e?.status === 404 || /file not found/i.test(String(e?.message ?? err ?? ''));
+}
+
 export async function editorIds(supabase: Db): Promise<string[]> {
   return qualitySessionRecipientIds(supabase, SUPER_USER_EMAIL);
 }
@@ -275,20 +284,26 @@ export async function runSessionPhotoFolders(supabase: Db, now = new Date()): Pr
       // included after midnight; and after a few in a row the staff hear it, once a day.
       const failures = (ahead?.failures ?? 0) + 1;
       const permission = isDrivePermissionError(err);
-      console.error(`[session-folders] ${date}: folder not made (attempt ${failures})`, err);
+      const missing = isDriveMissingError(err);
+      const alert = failures >= FOLDER_FAIL_ALERT_AFTER && ahead?.alertedOn !== today;
+      // A parent folder that is missing or not shared is a setup state a person has to fix,
+      // and this retries every five minutes: say it on the first try and with each staff
+      // alert, as a warning (the count is in the ledger). Anything else is a real error.
+      if (!permission && !missing) console.error(`[session-folders] ${date}: folder not made (attempt ${failures})`, err);
+      else if (failures === 1 || alert) console.warn(`[session-folders] ${date}: parent folder ${missing ? 'missing' : 'not writable'} (attempt ${failures})`);
       const failed: FolderEntry = {
         ...(ahead ?? { folderId: '', link: '' }),
         folderId: '', link: ahead?.link ?? '',
         failures, failedAt: now.toISOString(),
         lastError: String((err as { message?: string })?.message ?? err).slice(0, 300),
       };
-      if (failures >= FOLDER_FAIL_ALERT_AFTER && failed.alertedOn !== today) {
+      if (alert) {
         await notifyStaff({
           kind: 'session_folder_failed',
           url: '/dashboard/social',
           tag: `session-folder-failed-${date}`,
           category: 'management',
-          copy: (locale) => sessionFolderFailedCopy(locale, { day: sessionDayLabel(date), failures, permission }),
+          copy: (locale) => sessionFolderFailedCopy(locale, { day: sessionDayLabel(date), failures, permission, missing }),
         });
         failed.alertedOn = today;
         fired.push(`sessionFolderFailedAlert:${date}`);

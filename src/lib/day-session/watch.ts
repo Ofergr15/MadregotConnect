@@ -305,7 +305,7 @@ export async function watchStatus(date: string): Promise<WatchStatusAnswer> {
   const db = createServerClient();
   const rows = await readRows(db, date);
   const runners = statusOf(rows);
-  const { data: members } = await db.from('athletes').select('id, name, garmin_auth, group_id').eq('coach_id', COACH_ID).eq('status', 'active');
+  const { data: members } = await db.from('athletes').select('id, name, garmin_auth:has_garmin, group_id').eq('coach_id', COACH_ID).eq('status', 'active');
   const all = (members || []) as Athlete[];
   const appleIds = await appleCandidates(db, all as never);
   const { packKey } = await club(db);

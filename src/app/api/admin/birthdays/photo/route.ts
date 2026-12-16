@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
+import { IMMUTABLE_CACHE_SECONDS } from '@/lib/images/variants';
 import { requireBirthdayAdmin } from '@/lib/birthday-year/access';
 import { readStorySettings } from '@/lib/stories/gate';
 
@@ -24,7 +25,7 @@ export async function POST(request: Request) {
     const ext = file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg';
     const path = `birthday/${crypto.randomUUID()}.${ext}`;
     const { error } = await supabase.storage.from('feed-media')
-      .upload(path, Buffer.from(await file.arrayBuffer()), { contentType: file.type, upsert: false });
+      .upload(path, Buffer.from(await file.arrayBuffer()), { contentType: file.type, upsert: false, cacheControl: IMMUTABLE_CACHE_SECONDS });
     if (error) { console.error('[api/admin/birthdays/photo]', error); return NextResponse.json({ error: 'Upload failed' }, { status: 500 }); }
     const { data } = supabase.storage.from('feed-media').getPublicUrl(path);
     return NextResponse.json({ url: data.publicUrl });
