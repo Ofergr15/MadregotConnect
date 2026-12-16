@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
+import { fetchAllRows } from '@/lib/supabase/paginate';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { COACH_ID } from '@/lib/constants';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
@@ -137,12 +138,16 @@ export async function GET(request: Request) {
     // graceful-degradation rule as everywhere else: without it nothing can be
     // `ran_from_it`, which is a weaker screen and not a broken one.
     const DELIVERY = 'athlete_id, workout_date, status, error_message, garmin_workout_id, created_at';
-    const week = (columns: string) => supabase
+    // Paged: every re-send is another row, and a delivery past the cap reads as "never sent".
+    const week = (columns: string) => fetchAllRows<unknown>((from, to) => supabase
       .from('workout_deliveries')
       .select(columns)
       .in('athlete_id', ids)
       .gte('workout_date', weekStart)
-      .lte('workout_date', end);
+      .lte('workout_date', end)
+      .order('id')
+      .range(from, to))
+      .then((data) => ({ data, error: null as unknown }), (error: unknown) => ({ data: null, error }));
 
     let deliveryRows: unknown[] | null = null;
     const confirmed = await week(`${DELIVERY}, device_confirmed_at`);

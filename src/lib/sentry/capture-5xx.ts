@@ -1,0 +1,138 @@
+import * as Sentry from '@sentry/nextjs';
+import { workAsyncStorage } from 'next/dist/server/app-render/work-async-storage.external';
+import { fromConsoleArgs, messageTemplate } from '@/lib/observability/error-groups';
+import { errorFields, isNetworkError } from '@/lib/observability/log';
+import { ROUTE_REPORT_HOOK, routeTag, type RouteReportHook } from './report-route-error';
+
+/**
+ * Every API 5xx reaches Sentry (Q-052). `onRequestError` sees only what was thrown OUT
+ * of a handler, and nearly every route catches its own error and answers 500 itself.
+ *
+ * Installed once at server start (src/instrumentation.ts) instead of wrapped around ~490
+ * route files, so a new route is covered without remembering anything:
+ *  - `Response.json` (which `NextResponse.json` calls) reports any status >= 500;
+ *  - `console.error` remembers the last error logged in THIS request, so the event carries
+ *    the real error and its stack: a catch block logs it, then answers a fixed message.
+ *
+ * Not seen here: a 5xx built with `new Response(...)`. A route doing that calls
+ * reportRouteError itself; `sentryCapture5xx.test.ts` fails when one doesn't.
+ *
+ * No body, header or query leaves. The response's `error`/`details` text is templated
+ * (ids, emails, numbers and Hebrew stripped), and an error is rebuilt from its name,
+ * message and stack, never sent with its `config` (an axios error carries the password).
+ */
+
+interface RequestState {
+  /** Last error logged in this request and not reported yet. */
+  pending?: { error: Error; synthetic: boolean };
+  /** Raw error an explicit reportRouteError already sent. */
+  sent?: unknown;
+  reported: boolean;
+}
+
+const states = new WeakMap<object, RequestState>();
+
+function currentState(): { route: string; state: RequestState } | null {
+  const store = workAsyncStorage.getStore();
+  if (!store) return null;
+  let state = states.get(store);
+  if (!state) states.set(store, (state = { reported: false }));
+  return { route: routeTag(store.route), state };
+}
+
+/** The error as it may leave: name, scrubbed message, stack (none for a network error). */
+function safeError(args: unknown[]): RequestState['pending'] {
+  const raw = args.find((a): a is Error => a instanceof Error);
+  if (raw) {
+    const { errorName, message } = errorFields(raw);
+    const error = new Error(message);
+    error.name = errorName;
+    const network = isNetworkError(raw);
+    error.stack = network ? undefined : raw.stack;
+    return { error, synthetic: network || !raw.stack };
+  }
+  const line = fromConsoleArgs(args);
+  if (!line) return undefined;
+  const error = new Error(messageTemplate([line.source, line.message].filter(Boolean).join(': ')));
+  error.name = line.errorName;
+  return { error, synthetic: true };
+}
+
+function noteLogged(args: unknown[]): void {
+  const current = currentState();
+  if (!current || (current.state.sent !== undefined && args.includes(current.state.sent))) return;
+  current.state.pending = safeError(args) ?? current.state.pending;
+}
+
+const text = (v: unknown): string | undefined => (typeof v === 'string' && v ? messageTemplate(v) : undefined);
+
+function report(status: number, body: unknown): void {
+  const current = currentState();
+  const state = current?.state;
+  // Already reported, and nothing new was logged since: the same failure, answered.
+  if (state?.reported && !state.pending) return;
+
+  const route = current?.route ?? 'unknown';
+  const answer = (body && typeof body === 'object' ? body : {}) as { error?: unknown; details?: unknown };
+  const pending = state?.pending;
+  const said = text(answer.error);
+  const error = pending?.error ?? new Error(`${status} from ${route}${said ? `: ${said}` : ''}`);
+  if (state) {
+    state.pending = undefined;
+    state.reported = true;
+  }
+
+  Sentry.captureException(error, {
+    tags: { route, status: String(status) },
+    // 501/503 are mostly deliberate ("not configured", "migration not applied").
+    level: status === 501 || status === 503 ? 'warning' : 'error',
+    // An error we built has no stack of its own to group by.
+    ...(!pending || pending.synthetic ? { fingerprint: ['api-5xx', route, String(status), messageTemplate(error.message)] } : {}),
+    extra: { responseError: said, responseDetails: text(answer.details) },
+  });
+  keepAliveUntilSent();
+}
+
+/** Vercel freezes the function once it has answered; hold it until the event is out. */
+function keepAliveUntilSent(): void {
+  const holder = globalThis as unknown as Record<symbol, { get?: () => { waitUntil?: (p: Promise<unknown>) => void } | undefined } | undefined>;
+  const waitUntil = holder[Symbol.for('@vercel/request-context')]?.get?.()?.waitUntil;
+  if (waitUntil) waitUntil(Promise.resolve(Sentry.flush(2000)).catch(() => {}));
+}
+
+/** Install once per process. Returns the undo, for tests. */
+export function installCapture5xx(): () => void {
+  const holder = globalThis as { [ROUTE_REPORT_HOOK]?: RouteReportHook };
+  if (holder[ROUTE_REPORT_HOOK]) return () => {};
+
+  const originalJson = Response.json;
+  const originalError = console.error;
+
+  const json: typeof Response.json = (body, init) => {
+    const res = originalJson.call(Response, body, init);
+    if (res.status >= 500) {
+      try { report(res.status, body); } catch { /* never the reason a route fails */ }
+    }
+    return res;
+  };
+  const error: typeof console.error = (...args) => {
+    originalError.apply(console, args);
+    try { noteLogged(args); } catch { /* never break logging */ }
+  };
+  Response.json = json;
+  console.error = error;
+  // Route bundles hold their own copy of report-route-error.ts, so it reaches us through globalThis.
+  holder[ROUTE_REPORT_HOOK] = {
+    reported: (err) => {
+      const state = currentState()?.state;
+      if (state) Object.assign(state, { pending: undefined, sent: err, reported: true });
+      keepAliveUntilSent();
+    },
+  };
+
+  return () => {
+    if (Response.json === json) Response.json = originalJson;
+    if (console.error === error) console.error = originalError;
+    delete holder[ROUTE_REPORT_HOOK];
+  };
+}

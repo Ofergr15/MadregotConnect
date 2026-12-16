@@ -183,12 +183,11 @@ export async function POST(request: Request) {
     const readAthlete = async (column: 'id' | 'email', value: string) => {
       const { data } = await supabase
         .from('athletes')
-        // strava_auth is read for PRESENCE only. It is an OAuth credential and must
-        // not leave this route — see the response at the bottom.
-        .select('id, name, strava_auth')
+        // PRESENCE only (has_strava, migration 165): the OAuth credential is never read.
+        .select('id, name, strava_auth:has_strava')
         .eq(column, value)
         .maybeSingle();
-      return (data || null) as { id: string; name: string | null; strava_auth: string | null } | null;
+      return (data || null) as { id: string; name: string | null; strava_auth: boolean | null } | null;
     };
 
     let existing = reqRow.athlete_id ? await readAthlete('id', reqRow.athlete_id) : null;

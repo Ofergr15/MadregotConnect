@@ -6,6 +6,7 @@ import { useApi } from '@/lib/api';
 import { postType, type PostResults, type PublishedPost } from '@/lib/content/hub';
 import { Empty, Group, SectionHead, typeVars } from '@/components/content/hub-ui';
 import { cn } from '@/lib/utils';
+import { SizedImg } from '@/components/SizedImg';
 
 // ═════════════════════════════════════════════════════════════════════════════
 // One post's results (mockup content-v4, 3) — this post only, never a total:
@@ -46,8 +47,7 @@ export default function PostResultsPage({ params }: { params: Promise<{ id: stri
 
       {post.image ? (
         <div className="relative h-[200px] overflow-hidden rounded-[18px] bg-page">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={post.image} alt="" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
+          <SizedImg src={post.image} px={390} alt="" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
           <div className="absolute inset-0 bg-gradient-to-b from-transparent from-45% to-black/60" />
           <div className="absolute inset-x-3.5 bottom-3 text-white">
             <b dir="auto" className="block text-[19px]">{post.text}</b>

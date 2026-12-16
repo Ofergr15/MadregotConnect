@@ -242,7 +242,7 @@ export function broadcastCopyIds(items: HistoryItem[]): Set<string> {
   return new Set(items.filter((it) => !it.toAll && it.kind === 'custom' && broadcast.has(it.title.trim())).map((it) => it.id));
 }
 
-const LIKE_KINDS = new Set(['like', 'kudos']);
+const LIKE_KINDS = new Set(['like', 'kudos', 'coach_kudos']);
 
 /**
  * foldRuns, and then: likes on my posts and runs become one row, my handled reports one

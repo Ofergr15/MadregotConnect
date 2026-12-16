@@ -7,6 +7,7 @@ import {
   UserMinus, Watch, XCircle, CalendarDays,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { SizedImg } from '@/components/SizedImg';
 import { formatPace } from '@/lib/garmin/pace';
 import { apiHeaders } from '@/lib/api';
 import { Sheet, InsetSection, InsetRow, ConfirmSheet, Spinner } from '@/components/ui';
@@ -167,8 +168,7 @@ export function MemberSheet({
               conversation about a trainee starts from. */}
           <div className="flex items-center gap-3 pb-4">
             {member.avatarUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={member.avatarUrl} alt="" className="w-12 h-12 rounded-full object-cover shrink-0" />
+              <SizedImg src={member.avatarUrl} px={48} alt="" className="w-12 h-12 rounded-full object-cover shrink-0" />
             ) : (
               <div className="w-12 h-12 rounded-full bg-brand-600/15 flex items-center justify-center text-[15px] font-extrabold text-brand-600 shrink-0">
                 {initialsOf(member.name)}

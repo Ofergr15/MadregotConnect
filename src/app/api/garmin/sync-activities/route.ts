@@ -1,3 +1,4 @@
+import { omitStoredGps, youthGpsStoreGuard } from '@/lib/youth/no-gps-store';
 import { workoutTitleOf } from '@/lib/run-analysis/workout';
 import { isGarminStrength } from '@/lib/activities/kinds';
 import { syncGarminStrength } from '@/lib/activities/strength-sync';
@@ -154,6 +155,8 @@ export async function runSyncRequest(request: Request) {
     // poll) passes what it can spare; never more than this pass's own budget.
     const budget = typeof budgetMs === 'number' && budgetMs > 0 ? Math.min(budgetMs, BROADCAST_BUDGET_MS) : BROADCAST_BUDGET_MS;
     const supabase = createServerClient();
+    // S5 (flag `youth_no_gps_store`, off): no GPS stored for a U21 youth's run (lib/youth/no-gps-store.ts).
+    const noYouthGps = await youthGpsStoreGuard(supabase);
 
     // .returns<SyncAthleteRow[]>() — cols is a runtime string (not a literal), so Supabase
     // can't infer a field-shaped row type from it; that would otherwise fall
@@ -475,6 +478,7 @@ export async function runSyncRequest(request: Request) {
               .upsert(payload, { onConflict: 'athlete_id,garmin_activity_id', ignoreDuplicates: true })
               .select('id, garmin_activity_id');
 
+          if (noYouthGps(athlete.id)) for (let i = 0; i < rows.length; i++) rows[i] = omitStoredGps(rows[i]);
           const upgradeRows = rows.slice(newActivities.length);
           let payload: Record<string, unknown>[] = rows.slice(0, newActivities.length);
           // An empty upsert is a wasted round trip at best, so a batch of nothing
@@ -781,6 +785,7 @@ export async function PATCH(request: Request) {
     }
 
     const supabase = createServerClient();
+    const noYouthGps = await youthGpsStoreGuard(supabase);
     const { searchParams } = new URL(request.url);
     const requestedMode = searchParams.get('mode');
     const mode = requestedMode === 'missing' || requestedMode === 'workout'
@@ -922,14 +927,16 @@ export async function PATCH(request: Request) {
         // route came back — writing [] would clobber an existing polyline and
         // re-fire migration 047's trigger to null out route_preview.
         const { gps_points, has_polyline, ...scalars } = mapped;
+        // S5 (flag `youth_no_gps_store`, off): a U21 youth's run gets no place, point or trace here.
+        const noGpsHere = noYouthGps(act.athlete_id);
         const update: Record<string, unknown> = Object.fromEntries(
-          Object.entries(scalars).filter(([, v]) => v != null),
+          Object.entries(noGpsHere ? omitStoredGps(scalars as Record<string, unknown>) : scalars).filter(([, v]) => v != null),
         );
-        if (has_polyline) {
+        if (!noGpsHere && has_polyline) {
           update.gps_points = gps_points;
           update.has_polyline = true;
           routesAdded++;
-        } else if (act.has_polyline) {
+        } else if (!noGpsHere && act.has_polyline) {
           // Garmin has no polyline for this run, yet the flag claims one. Clear
           // it so `hasRoute` in lib/feed/project.ts stops promising a map that
           // can never be drawn. gps_points stays NULL rather than [] — "not

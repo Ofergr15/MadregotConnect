@@ -43,26 +43,26 @@ export async function GET(request: Request) {
       // Get athlete count (active athletes only)
       supabase
         .from('athletes')
-        .select('*', { count: 'exact', head: true })
+        .select('id', { count: 'exact', head: true })
         .eq('coach_id', DEMO_COACH_ID)
         .eq('status', 'active'),
 
       // Get total athlete count including invited
       supabase
         .from('athletes')
-        .select('*', { count: 'exact', head: true })
+        .select('id', { count: 'exact', head: true })
         .eq('coach_id', DEMO_COACH_ID),
 
       // Get group count
       supabase
         .from('groups')
-        .select('*', { count: 'exact', head: true })
+        .select('id', { count: 'exact', head: true })
         .eq('coach_id', DEMO_COACH_ID),
 
       // Get plan count (this month)
       supabase
         .from('weekly_plans')
-        .select('*', { count: 'exact', head: true })
+        .select('id', { count: 'exact', head: true })
         .eq('coach_id', DEMO_COACH_ID)
         .gte('created_at', startOfMonth.toISOString()),
 

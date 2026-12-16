@@ -1,6 +1,7 @@
 'use client';
 
 import { Clock } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { cn } from '@/lib/utils';
 import { MAX_OFFERED_SLOTS, COMMON_HOURS, type DayOption } from '@/lib/academy/offerSlots';
 
@@ -29,7 +30,7 @@ import { MAX_OFFERED_SLOTS, COMMON_HOURS, type DayOption } from '@/lib/academy/o
  * does (`sundayOf`). `ש` for Saturday rather than the letter-pair `שב`: one character per column
  * is what keeps seven columns fitting at 375px.
  */
-const WEEKDAY_INITIALS = ['א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ש'];
+const WEEKDAY_INITIALS = ['weekday0', 'weekday1', 'weekday2', 'weekday3', 'weekday4', 'weekday5', 'weekday6'] as const;
 
 export function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -79,9 +80,10 @@ export function OfferTimesPicker({
   options: readonly DayOption[];
   maxDays?: number;
 }) {
+  const t = useTranslations('academy.offerTimes');
   return (
     <>
-      <Field label="באיזו שעה">
+      <Field label={t('timeLabel')}>
         <div className="flex flex-wrap items-center gap-1.5">
           {COMMON_HOURS.map(h => (
             <Chip key={h} selected={time === h} onClick={() => onTimeChange(h)}>
@@ -104,7 +106,7 @@ export function OfferTimesPicker({
               dir="ltr"
               value={time}
               onChange={e => onTimeChange(e.target.value)}
-              aria-label="שעה אחרת"
+              aria-label={t('otherTime')}
               // Full height of its own pill: the tap area is the INPUT, not the border around it,
               // and a 26px line of text inside a 44px box is a 26px target.
               className="min-h-[44px] bg-transparent text-base tabular-nums text-ink-900"
@@ -118,15 +120,15 @@ export function OfferTimesPicker({
           fortnight — and at chip size that date came out at 10px, the design's density floor,
           fourteen times over. A grid puts the weekday in a header that is written ONCE, which
           leaves the cell holding nothing but the number, at a readable size and 48px square. */}
-      <Field label={`באילו ימים · עד ${maxDays}`}>
+      <Field label={t('daysLabel', { max: maxDays })}>
         {/* `gap-0.5` and a negative margin, both measured rather than chosen: seven columns inside
             the sheet's own padding came out 42px wide, and the audit probes tap targets rather
             than reading the box, so 42 is 42. A 2px gap and 4px clawed back from the padding is
             what puts every cell over Apple's 44px floor at 375px. */}
         <div className="-mx-1 grid grid-cols-7 gap-0.5" role="group">
-          {WEEKDAY_INITIALS.map((letter, i) => (
+          {WEEKDAY_INITIALS.map((key, i) => (
             <div key={i} className="pb-0.5 text-center text-[11px] font-semibold text-ink-400">
-              {letter}
+              {t(key)}
             </div>
           ))}
           {/* Empty cells before the first offerable day, so every column really is one weekday

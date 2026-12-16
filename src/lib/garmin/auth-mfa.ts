@@ -21,14 +21,18 @@ interface MfaSession {
   signinParams: string;
 }
 
+export const MFA_SESSION_TTL_MS = 15 * 60 * 1000;
+
 // Encrypt/decrypt MFA session data so it can be sent to client and back
 const MFA_SECRET = process.env.ENCRYPTION_KEY || 'default-mfa-key-change-me-32ch';
 
-function encryptSession(session: MfaSession): string {
+export function encryptSession(session: MfaSession): string {
   const iv = crypto.randomBytes(12);
   const key = crypto.scryptSync(MFA_SECRET, 'salt', 32);
   const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
-  const data = JSON.stringify({ ...session, exp: Date.now() + 5 * 60 * 1000 });
+  // 15 min, not 5: the code arrives by email and Garmin keeps it valid longer than the old window,
+  // so a slow inbox read as "expired" before the member could type it (Q-099).
+  const data = JSON.stringify({ ...session, exp: Date.now() + MFA_SESSION_TTL_MS });
   const encrypted = Buffer.concat([cipher.update(data, 'utf8'), cipher.final()]);
   const tag = cipher.getAuthTag();
   return Buffer.concat([iv, tag, encrypted]).toString('base64');
@@ -57,10 +61,33 @@ function extractCookies(response: any): string[] {
   return Array.isArray(setCookies) ? setCookies : [setCookies];
 }
 
-function cookieHeader(allCookies: string[]): string {
-  return allCookies
-    .map(c => c.split(';')[0])
-    .join('; ');
+/**
+ * One Cookie header from every Set-Cookie seen so far, LAST value per name wins — what a browser
+ * (and garth's requests.Session) sends. Q-099: this used to send every value ever set, so a cookie
+ * Garmin renewed mid-login (its SSO session) went out twice with the stale value first, and the
+ * MFA verify ran against a session Garmin no longer recognised — "no ticket", "אימות … נכשל".
+ */
+export function cookieHeader(allCookies: string[]): string {
+  const byName = new Map<string, string>();
+  for (const c of allCookies) {
+    const pair = (c || '').split(';')[0].trim();
+    const eq = pair.indexOf('=');
+    if (eq <= 0) continue;
+    const name = pair.slice(0, eq);
+    byName.delete(name); // keep insertion order = order of the latest value
+    byName.set(name, pair);
+  }
+  return [...byName.values()].join('; ');
+}
+
+/** Garmin's emailed code is 6 digits; a paste brings spaces, dashes or a newline with it. */
+export function normalizeMfaCode(code: unknown): string {
+  return String(code ?? '').replace(/[^0-9]/g, '');
+}
+
+/** A redirect Location may be relative to the SSO host. */
+export function ssoUrl(location: string): string {
+  return location.startsWith('http') ? location : `${SSO_ORIGIN}${location.startsWith('/') ? '' : '/'}${location}`;
 }
 
 export async function garminLogin(email: string, password: string): Promise<
@@ -136,8 +163,8 @@ export async function garminLogin(email: string, password: string): Promise<
 
     if (hasMfaRedirect) {
       // Follow the redirect to get MFA page with CSRF
-      const step3Cookies = [...allCookies, ...extractCookies(step3)];
-      const mfaPageRes = await client.get(location, {
+      const step3Cookies = allCookies; // step 3's cookies are already in (pushed above)
+      const mfaPageRes = await client.get(ssoUrl(location), {
         headers: { Cookie: cookieHeader(step3Cookies), 'User-Agent': USER_AGENT },
       });
       const mfaHtml = mfaPageRes.data || '';
@@ -219,6 +246,8 @@ export async function garminVerifyMfa(sessionId: string, code: string): Promise<
     }
 
     const { cookies, csrf, signinParams } = session;
+    const digits = normalizeMfaCode(code);
+    if (digits.length < 4) return { error: 'קוד אימות שגוי. נסו שוב.' };
 
     const client = axios.create({
       timeout: OUTBOUND_TIMEOUT_MS.garmin,
@@ -229,7 +258,7 @@ export async function garminVerifyMfa(sessionId: string, code: string): Promise<
     // Submit MFA verification code
     const verifyUrl = `${SSO_ORIGIN}/sso/verifyMFA/loginEnterMfaCode?${signinParams}`;
     const formData = qs.stringify({
-      'mfa-code': code,
+      'mfa-code': digits,
       _csrf: csrf,
       embed: 'true',
       fromPage: 'setupEnterMfaCode',
@@ -260,7 +289,7 @@ export async function garminVerifyMfa(sessionId: string, code: string): Promise<
         return { success: true, tokens };
       }
 
-      const fullUrl = location.startsWith('http') ? location : `${SSO_ORIGIN}${location}`;
+      const fullUrl = ssoUrl(location);
       res = await client.get(fullUrl, {
         headers: { Cookie: cookieHeader(allCookies), 'User-Agent': USER_AGENT },
       }) as any;

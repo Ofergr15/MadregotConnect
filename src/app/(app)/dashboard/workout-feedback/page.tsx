@@ -13,6 +13,7 @@ import { SkeletonList, SegmentedControl, Card, EmptyState } from '@/components/u
 import { FeedbackThread, type ThreadMessage } from '@/components/FeedbackThread';
 import { AthleteLink } from '@/components/AthleteLink';
 import { usableAvatarUrl } from '@/lib/avatar-url';
+import { SizedImg } from '@/components/SizedImg';
 
 interface FeedbackItem {
   id: string;
@@ -135,8 +136,7 @@ const count = (n: number, one: string, many: string) => (n === 1 ? one : `${n} $
 
 function Avatar({ person, size = 44 }: { person: FeedbackItem; size?: number }) {
   return usableAvatarUrl(person.avatarUrl)
-    // eslint-disable-next-line @next/next/no-img-element
-    ? <img src={usableAvatarUrl(person.avatarUrl) ?? undefined} alt="" style={{ width: size, height: size }} className="rounded-full object-cover shrink-0" referrerPolicy="no-referrer" />
+    ? <SizedImg src={usableAvatarUrl(person.avatarUrl)!} px={size} alt="" style={{ width: size, height: size }} className="rounded-full object-cover shrink-0" referrerPolicy="no-referrer" />
     : <span style={{ width: size, height: size }} className="rounded-full bg-brand-600/15 flex items-center justify-center text-sm font-bold text-brand-600 shrink-0">{(person.name[0] || '?').toUpperCase()}</span>;
 }
 
@@ -409,7 +409,7 @@ function MissingCard({ m }: { m: MissingEntry }) {
           className="flex min-w-0 flex-1 items-center gap-3 min-h-[44px] -my-1"
         >
           {m.avatarUrl
-            ? <img src={m.avatarUrl} alt="" className="w-9 h-9 rounded-full object-cover shrink-0" referrerPolicy="no-referrer" />
+            ? <SizedImg src={m.avatarUrl} px={36} alt="" className="w-9 h-9 rounded-full object-cover shrink-0" referrerPolicy="no-referrer" />
             : <span className="w-9 h-9 rounded-full bg-brand-600/25 flex items-center justify-center text-xs font-bold text-brand-600 shrink-0">{(m.name[0] || '?').toUpperCase()}</span>}
           <span className="flex-1 min-w-0">
             <span className="flex items-center gap-2">
@@ -463,7 +463,7 @@ function FeedbackCard({ it }: { it: FeedbackItem }) {
           className="flex min-w-0 flex-1 items-center gap-3 min-h-[44px] -my-1"
         >
           {it.avatarUrl
-            ? <img src={it.avatarUrl} alt="" className="w-9 h-9 rounded-full object-cover shrink-0" referrerPolicy="no-referrer" />
+            ? <SizedImg src={it.avatarUrl} px={36} alt="" className="w-9 h-9 rounded-full object-cover shrink-0" referrerPolicy="no-referrer" />
             : <span className="w-9 h-9 rounded-full bg-brand-600/25 flex items-center justify-center text-xs font-bold text-brand-600 shrink-0">{(it.name[0] || '?').toUpperCase()}</span>}
           <span className="flex-1 min-w-0">
             <span className="flex items-center gap-2">
