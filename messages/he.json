@@ -1502,7 +1502,19 @@
     "sectionGroup_training": "אימונים",
     "sectionGroup_progress": "התקדמות",
     "sectionGroup_manage": "ניהול",
-    "openWeek": "השבוע המלא"
+    "openWeek": "השבוע המלא",
+    "offerTimes": {
+      "timeLabel": "באיזו שעה",
+      "otherTime": "שעה אחרת",
+      "daysLabel": "באילו ימים · עד {max}",
+      "weekday0": "א",
+      "weekday1": "ב",
+      "weekday2": "ג",
+      "weekday3": "ד",
+      "weekday4": "ה",
+      "weekday5": "ו",
+      "weekday6": "ש"
+    }
   },
   "records": {
     "title": "שיאי המועדון",

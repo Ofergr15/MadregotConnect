@@ -167,7 +167,6 @@
   "components/academy/MoveInPanel.tsx",
   "components/academy/MyTest.tsx",
   "components/academy/MyTestsCard.tsx",
-  "components/academy/OfferTimesPicker.tsx",
   "components/academy/PendingTests.tsx",
   "components/academy/PlansWeekStatus.tsx",
   "components/academy/QuickQuestionsCard.tsx",

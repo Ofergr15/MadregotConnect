@@ -1502,7 +1502,19 @@
     "sectionGroup_training": "Training",
     "sectionGroup_progress": "Progress",
     "sectionGroup_manage": "Management",
-    "openWeek": "The whole week"
+    "openWeek": "The whole week",
+    "offerTimes": {
+      "timeLabel": "What time",
+      "otherTime": "Another time",
+      "daysLabel": "Which days · up to {max}",
+      "weekday0": "S",
+      "weekday1": "M",
+      "weekday2": "T",
+      "weekday3": "W",
+      "weekday4": "T",
+      "weekday5": "F",
+      "weekday6": "S"
+    }
   },
   "records": {
     "title": "Club Records",
