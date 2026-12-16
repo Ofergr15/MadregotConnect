@@ -3,8 +3,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
-import { Bars, Card, Empty, Icons, ItemRow, PATRICK_THEME, Pill, Ring, StatTile, Trend, type Item, type Labels, type TrendPoint } from '@/components/patrick/Cards';
+import { Bars, Card, Empty, Icons, ItemRow, PATRICK_THEME, Pill, Ring, Trend, type Item, type Labels, type TrendPoint } from '@/components/patrick/Cards';
 import type { Bar } from '@/lib/patrick/layout';
+import { LiveBoard, TeamBoard, Dot } from '@/components/patrick/Board';
+import { ago, buildBoard, ilDay, type BoardItem, type Stage } from '@/lib/patrick/board';
 import { PATRICK_APP_KEY, PATRICK_RETURN_KEY, isStandalone } from '@/lib/patrick/return';
 
 // Patrick — the owner's console (Q-055). Admin-only (enforced server-side by every
@@ -13,7 +15,7 @@ import { PATRICK_APP_KEY, PATRICK_RETURN_KEY, isStandalone } from '@/lib/patrick
 
 type Today = { itemsTarget?: number; itemsActual?: number; checksTarget?: number; checksActual?: number; status?: string };
 type QueueSnap = { layout?: unknown; progress?: { lanes?: Bar[]; milestones?: Bar[]; trend?: TrendPoint[]; today?: Today }; updated?: string; doneToday?: number; doneWithoutEvidence?: string[]; now?: Item[]; next?: Item[]; waiting?: Item[]; all?: Item[] };
-type Agent = { agent: string; role?: string | null; state?: string; what?: string; last?: string | null; ts?: string | null; stale?: boolean };
+type Agent = { agent: string; role?: string | null; state?: string; what?: string; last?: string | null; ts?: string | null; stale?: boolean; action?: string | null };
 type Report = { name: string; text: string };
 type Snap<T> = { ts: string; payload: T } | null;
 type State = { queue: Snap<QueueSnap>; team: Snap<Agent[]>; report: Snap<Report[]> };
@@ -51,6 +53,8 @@ export default function PatrickPage() {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const bottom = useRef<HTMLDivElement>(null);
+  const [clock, setClock] = useState(() => Date.now());
+  useEffect(() => { const id = setInterval(() => setClock(Date.now()), 5_000); return () => clearInterval(id); }, []);
 
   const loadState = useCallback(async () => {
     const r = await call<State>('/api/patrick/state');
@@ -85,7 +89,7 @@ export default function PatrickPage() {
       if (stop) return;
       if (document.visibilityState === 'visible') {
         const ok = await loadMsgs();
-        if (++n % 6 === 0) await loadState();
+        if (++n % 2 === 0) await loadState();
         fails = ok ? 0 : Math.min(fails + 1, 4);
       }
       if (!stop) timer = setTimeout(tick, 5_000 * 2 ** fails > 60_000 ? 60_000 : 5_000 * 2 ** fails);
@@ -141,6 +145,10 @@ export default function PatrickPage() {
   const tone = today.status === 'green' ? 'ok' : today.status === 'amber' ? 'warn' : today.status === 'red' ? 'bad' : undefined;
   const live = !!state?.queue?.ts && Date.now() - Date.parse(state.queue.ts) < LIVE_MS;
   const loading = !state;
+  const board = buildBoard((q.all ?? []) as BoardItem[], ilDay(clock), (iso) => ilDay(Date.parse(iso)));
+  const a_ = ago(state?.queue?.ts, clock);
+  const agoText = a_ ? t(`ago_${a_.unit}`, { n: a_.n }) : '';
+  const decide = (i: BoardItem) => { setText(t('answerAbout', { id: i.id })); setTab('chat'); };
   const now = new Date();
   const hour = Number(now.toLocaleString('en-GB', { hour: '2-digit', hour12: false, timeZone: 'Asia/Jerusalem' }));
   const greet = hour < 5 ? 'greetNight' : hour < 12 ? 'greetMorning' : hour < 17 ? 'greetNoon' : hour < 21 ? 'greetEvening' : 'greetNight';
@@ -158,41 +166,16 @@ export default function PatrickPage() {
             <div className="mb-5 mt-1 flex items-center justify-between gap-3">
               <h1 className="text-[30px] font-bold leading-tight">{t(greet)}</h1>
               <button type="button" onClick={() => setTab('team')} className="flex items-center gap-2 rounded-full border px-3 py-1.5 text-[13px] active:opacity-60" style={{ borderColor: 'var(--p-border)', background: 'var(--p-surface)' }}>
-                <i className="inline-block h-2 w-2 rounded-full" style={{ background: loading ? 'var(--p-muted)' : live ? 'var(--p-green)' : 'var(--p-red)' }} />
-                {loading ? t('connecting') : live ? t('teamLive') : t('teamOff')}
+                <Dot pulse={live} color={loading ? 'var(--p-muted)' : live ? 'var(--p-green)' : 'var(--p-red)'} />
+                {loading ? t('connecting') : live ? t('liveAgo', { ago: agoText }) : t('offAgo', { ago: agoText })}
               </button>
             </div>
 
-            <div className="mb-3 grid grid-cols-3 gap-2.5">
-              <StatTile value={q.waiting?.length ?? '–'} label={t('statWaiting')} tone="warn" onClick={() => pick('waiting')} />
-              <StatTile value={q.now?.length ?? '–'} label={t('statNow')} tone="accent" onClick={() => pick('now')} />
-              <StatTile value={q.doneToday ?? '–'} label={t('statDone')} tone="ok" onClick={() => setTab('map')} />
-            </div>
-
-            <Card title={t('todayVsTarget')} icon={Icons.clock} glow
-              action={<button onClick={() => setTab('map')} className="text-[13px]" style={muted}>{t('toMap')} ‹</button>}>
-              <button type="button" onClick={() => setTab('map')} className="flex w-full items-center gap-4 text-start active:opacity-60">
-                <Ring value={today.itemsActual ?? 0} target={today.itemsTarget ?? 0} tone={tone ?? 'accent'} />
-                <div className="flex-1">
-                  <div className="mb-2"><Pill tone={tone}>{t(`status_${tone ? today.status : 'none'}`)}</Pill></div>
-                  <div className="text-[15px]">{t('todayItems', { actual: today.itemsActual ?? 0, target: today.itemsTarget ?? 0 })}</div>
-                  <div className="text-[15px]" style={muted}>{t('todayChecks', { actual: today.checksActual ?? 0, target: today.checksTarget ?? 0 })}</div>
-                </div>
-              </button>
-            </Card>
-
-            <Card title={t('waiting')} icon={Icons.flag}
-              action={q.waiting?.length ? <button onClick={() => pick('waiting')} className="text-[13px]" style={muted}>{t('all')} ‹</button> : undefined}>
-              {list(q.waiting?.map((i) => ({ ...i, note: i.needs_owner })), t('emptyWaiting'), 4)}
-            </Card>
-            <Card title={t('now')} icon={Icons.pulse}>{list(q.now, t('emptyNow'), 5)}</Card>
-            {q.doneWithoutEvidence?.length ? (
-              <button type="button" onClick={() => pick('noev', t('doneNoEvidence', { count: q.doneWithoutEvidence?.length ?? 0 }))} className="mb-3 block w-full rounded-2xl border-s-4 px-4 py-3 text-start text-[14px] active:opacity-60" style={{ borderColor: 'var(--p-red)', background: 'var(--p-surface)' }}>
-                {t('doneNoEvidence', { count: q.doneWithoutEvidence.length })}
-              </button>
-            ) : null}
+            <LiveBoard board={board} team={team}
+              onItem={setOpen} onAgent={setAgentOpen} onDecision={decide}
+              onStage={(s: Stage) => pick(`stage:${s}`, t(`stage2_${s}`))} />
             <div className="mt-1 text-center text-[12px]" style={muted}>
-              {q.updated ? t('updated', { when: String(q.updated).replace('T', ' ').slice(0, 16) }) : t('subtitle')}
+              {q.updated ? t('updated', { when: new Date(q.updated).toLocaleString('he-IL', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' }) }) : t('subtitle')}
             </div>
           </>
         )}
@@ -248,6 +231,16 @@ export default function PatrickPage() {
         {tab === 'map' && (
           <>
             <h1 className="mb-4 text-[28px] font-bold">{t('mapTitle')}</h1>
+            <Card title={t('todayVsTarget')} icon={Icons.clock} glow>
+              <div className="flex items-center gap-4">
+                <Ring value={today.itemsActual ?? 0} target={today.itemsTarget ?? 0} tone={tone ?? 'accent'} />
+                <div className="flex-1">
+                  <div className="mb-2"><Pill tone={tone}>{t(`status_${tone ? today.status : 'none'}`)}</Pill></div>
+                  <div className="text-[15px]">{t('todayItems', { actual: today.itemsActual ?? 0, target: today.itemsTarget ?? 0 })}</div>
+                  <div className="text-[15px]" style={muted}>{t('todayChecks', { actual: today.checksActual ?? 0, target: today.checksTarget ?? 0 })}</div>
+                </div>
+              </div>
+            </Card>
             <Card title={t('byMilestone')} icon={Icons.flag}><Bars bars={pr.milestones ?? []} l={l} onPick={(b) => pick(`ms:${b.key}`, String(b.title ?? b.key))} /></Card>
             <Card title={t('trend7')} icon={Icons.pulse}><Trend points={pr.trend ?? []} l={l} /></Card>
             <Card title={t('byLane')} icon={Icons.map}><Bars bars={pr.lanes ?? []} l={l} onPick={(b) => pick(`lane:${b.key}`, String(b.title ?? b.key))} /></Card>
@@ -259,6 +252,7 @@ export default function PatrickPage() {
           const src = qf === 'waiting' ? q.waiting?.map((i) => ({ ...i, note: i.needs_owner })) : qf === 'now' ? q.now : qf === 'next' ? q.next
             : qf.startsWith('lane:') ? (q.all ?? []).filter((i) => String(i.lane || '').toLowerCase() === qf.slice(5))
             : qf.startsWith('ms:') ? (q.all ?? []).filter((i) => i.milestone === qf.slice(3))
+            : qf.startsWith('stage:') ? board.columns[qf.slice(6) as Stage] as Item[]
             : qf === 'noev' ? (q.all ?? []).filter((i) => q.doneWithoutEvidence?.includes(i.id)) : open_;
           return (
             <>
@@ -280,20 +274,7 @@ export default function PatrickPage() {
         {tab === 'team' && (
           <>
             <h1 className="mb-1 text-[28px] font-bold">{t('team')}</h1>
-            <p className="mb-4 text-[15px]" style={muted}>{t('teamIntro')}</p>
-            {team.length ? team.map((a) => (
-              <button key={a.agent} type="button" onClick={() => setAgentOpen(a)} className="block w-full text-start active:opacity-60">
-              <Card>
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <div className="text-[16px] font-semibold">{a.agent}</div>
-                    {a.what ? <div className="mt-1 text-[14px] leading-relaxed" style={muted}>{a.what}</div> : null}
-                    {a.ts ? <div className="mt-1 text-[12px]" style={muted}>{t('lastRun', { when: new Date(a.ts).toLocaleString('he-IL', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' }) })}</div> : null}
-                  </div>
-                  <span className="flex shrink-0 flex-col items-end gap-1">{a.role ? <Pill>{a.role}</Pill> : null}<Pill tone={a.stale ? 'bad' : a.state === 'running' || a.state === 'ok' ? 'ok' : undefined}>{a.state === 'failed' ? t('agentState_failed') : a.stale ? t('stale') : t.has(`agentState_${a.state}`) ? t(`agentState_${a.state}`) : a.state}</Pill></span>
-                </div>
-              </Card></button>
-            )) : <Card><Empty text={t('emptyTeam')} /></Card>}
+            {team.length ? <TeamBoard team={team} onAgent={setAgentOpen} /> : <Card><Empty text={t('emptyTeam')} /></Card>}
           </>
         )}
 
@@ -346,6 +327,9 @@ export default function PatrickPage() {
             {agentOpen.what ? <p className="mb-4 text-[15px] leading-relaxed" style={muted}>{agentOpen.what}</p> : null}
             <div className="mb-1 text-[13px]" style={muted}>{t('lastDid')}</div>
             <p className="mb-2 whitespace-pre-wrap text-[16px] leading-relaxed">{agentOpen.last || t('lastUnknown')}</p>
+            {agentOpen.stale || agentOpen.state === 'failed' ? (
+              <p className="mb-2 text-[15px]"><span style={muted}>{t('nextStep')} </span>{agentOpen.action || t('nextStepDefault')}</p>
+            ) : null}
             {agentOpen.ts ? <div className="mb-5 text-[12px]" style={muted}>{t('lastRun', { when: new Date(agentOpen.ts).toLocaleString('he-IL', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' }) })}</div> : null}
             <button onClick={() => setAgentOpen(null)} className="min-h-12 w-full rounded-2xl border" style={{ borderColor: 'var(--p-border)' }}>{t('close')}</button>
           </div>

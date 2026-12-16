@@ -24,7 +24,7 @@ export type Tone = 'ok' | 'bad' | 'warn' | 'accent' | 'violet';
 const toneVar = (t?: Tone) =>
   t === 'ok' ? 'var(--p-green)' : t === 'bad' ? 'var(--p-red)' : t === 'warn' ? 'var(--p-amber)' : t === 'violet' ? 'var(--p-violet)' : t === 'accent' ? 'var(--p-accent)' : 'var(--p-text)';
 
-export type Item = { id: string; title?: string; priority?: string; stage?: string; needs_owner?: string; note?: string; milestone?: string | null; done?: boolean; lane?: string | null; eta?: string | null; created?: string | null; link?: string | null; evidence?: { green?: boolean } | null };
+export type Item = { id: string; title?: string; priority?: string; stage?: string; needs_owner?: string; note?: string; milestone?: string | null; done?: boolean; lane?: string | null; eta?: string | null; created?: string | null; link?: string | null; owner_session?: string | null; started?: string | null; done_at?: string | null; evidence?: { green?: boolean } | null };
 export type Labels = { evidenceOk: string; evidenceBad: string; empty: string; done: string; inProgress: string; left: string };
 
 export function Pill({ children, tone }: { children: ReactNode; tone?: Tone }) {

@@ -1,0 +1,190 @@
+'use client';
+
+import { useTranslations } from 'next-intl';
+import type { ReactNode } from 'react';
+import { STAGES, agentStatus, decisionKind, holderOf, type Board, type BoardAgent, type BoardItem, type Stage } from '@/lib/patrick/board';
+
+// The live ops board on Patrick's home: Ofer's decisions, three self-explaining
+// numbers, team failures with what happens next, and the delivery pipeline with
+// whoever is holding each item. Every count matches the list under it.
+
+const STAGE_COLOR: Record<Stage, string> = {
+  request: 'var(--p-muted)', queued: 'var(--p-muted)', working: 'var(--p-accent)',
+  qa: 'var(--p-violet)', owner: 'var(--p-amber)', live: 'var(--p-green)',
+};
+const PER_STAGE = 3;
+const muted = { color: 'var(--p-muted)' };
+
+const dayTime = (iso?: string | null) => (iso ? new Date(iso).toLocaleString('he-IL', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' }) : '');
+
+export function Dot({ color, pulse }: { color: string; pulse?: boolean }) {
+  return (
+    <span aria-hidden className="relative inline-flex h-2 w-2 shrink-0">
+      {pulse ? <span className="absolute inline-flex h-full w-full rounded-full opacity-60 motion-safe:animate-ping" style={{ background: color }} /> : null}
+      <span className="relative inline-flex h-2 w-2 rounded-full" style={{ background: color }} />
+    </span>
+  );
+}
+
+function Section({ title, sub, tone, children }: { title: string; sub?: string; tone?: 'bad'; children: ReactNode }) {
+  return (
+    <section className="mb-3 rounded-2xl border p-4"
+      style={{ background: 'var(--p-surface)', borderColor: tone === 'bad' ? 'color-mix(in srgb, var(--p-red) 45%, var(--p-border))' : 'var(--p-border)' }}>
+      <header className="mb-2 flex flex-wrap items-baseline gap-x-2">
+        <h2 className="text-[17px] font-semibold" style={tone === 'bad' ? { color: 'var(--p-red)' } : undefined}>{title}</h2>
+        {sub ? <span className="text-[13px]" style={muted}>{sub}</span> : null}
+      </header>
+      {children}
+    </section>
+  );
+}
+
+function Row({ onClick, children }: { onClick?: () => void; children: ReactNode }) {
+  return (
+    <button type="button" onClick={onClick}
+      className="flex min-h-[48px] w-full items-center gap-3 border-t py-2.5 text-start first:border-t-0 active:opacity-60" style={{ borderColor: 'var(--p-border)' }}>
+      <span className="min-w-0 flex-1">{children}</span>
+      <span aria-hidden className="text-[18px] leading-none" style={muted}>‹</span>
+    </button>
+  );
+}
+
+export function LiveBoard({ board, team, onItem, onAgent, onStage, onDecision }: {
+  board: Board; team: BoardAgent[];
+  onItem: (i: BoardItem) => void; onAgent: (a: BoardAgent) => void; onStage: (s: Stage) => void; onDecision: (i: BoardItem) => void;
+}) {
+  const t = useTranslations('patrick');
+  const decisions = board.columns.owner;
+  const failed = team.filter((a) => agentStatus(a) === 'failed');
+  const tiles: { n: number; k: string; color: string; stage: Stage }[] = [
+    { n: board.counts.working, k: 'working', color: 'var(--p-accent)', stage: 'working' },
+    { n: board.counts.qa, k: 'qa', color: 'var(--p-violet)', stage: 'qa' },
+    { n: board.liveToday, k: 'live', color: 'var(--p-green)', stage: 'live' },
+  ];
+
+  return (
+    <>
+      <Section title={decisions.length ? t('decisionsTitle', { count: decisions.length }) : t('decisionsNone')}
+        sub={decisions.length ? t('decisionsSub') : undefined}>
+        {decisions.slice(0, 4).map((i) => (
+          <Row key={i.id} onClick={() => onDecision(i)}>
+            <span className="block text-[12px]" style={{ color: 'var(--p-amber)' }}>{t(`kind_${decisionKind(i.needs_owner)}`)}</span>
+            <span className="block text-[15px] leading-snug">{i.title}</span>
+          </Row>
+        ))}
+        {decisions.length > 4 ? (
+          <button type="button" onClick={() => onStage('owner')} className="min-h-11 text-[14px]" style={{ color: 'var(--p-accent)' }}>
+            {t('moreN', { count: decisions.length - 4 })} ‹
+          </button>
+        ) : null}
+      </Section>
+
+      <div className="mb-3 grid grid-cols-3 gap-2">
+        {tiles.map((x) => (
+          <button key={x.k} type="button" onClick={() => onStage(x.stage)}
+            className="rounded-2xl border px-2.5 py-3 text-start active:opacity-60" style={{ borderColor: 'var(--p-border)', background: 'var(--p-surface)' }}>
+            <b className="block text-[28px] leading-none tabular-nums" style={{ color: x.n ? x.color : 'var(--p-muted)' }}>{x.n}</b>
+            <span className="mt-1.5 block text-[13px] leading-tight">{t(`tile_${x.k}`)}</span>
+            <span className="mt-1 block text-[11px] leading-tight" style={muted}>{t(`tileHint_${x.k}`)}</span>
+          </button>
+        ))}
+      </div>
+
+      {failed.length ? (
+        <Section title={t('failuresTitle', { count: failed.length })} tone="bad">
+          {failed.map((a) => (
+            <Row key={a.agent} onClick={() => onAgent(a)}>
+              <span className="flex items-baseline justify-between gap-2">
+                <b className="text-[15px] font-semibold">{a.agent}</b>
+                {a.ts ? <span className="shrink-0 text-[12px]" style={muted}>{t('stuckSince', { when: dayTime(a.ts) })}</span> : null}
+              </span>
+              <span className="mt-1 block text-[14px] leading-snug">{a.last || (a.stale ? t('noReport') : a.what)}</span>
+              <span className="mt-1 block text-[13px]" style={muted}>{t('nextStep')} <span style={{ color: 'var(--p-text)' }}>{a.action || t('nextStepDefault')}</span></span>
+            </Row>
+          ))}
+        </Section>
+      ) : null}
+
+      <Section title={t('pipeTitle')} sub={t('pipeSub')}>
+        <ol className="relative mt-2 ps-6">
+          <span aria-hidden className="absolute bottom-3 top-3 w-0.5 rounded-full" style={{ insetInlineStart: 7, background: 'var(--p-border)' }} />
+          {STAGES.map((s) => {
+            const xs = board.columns[s];
+            const shown = s === 'live' ? xs.slice(0, 1) : xs.slice(0, s === 'working' ? 99 : s === 'request' || s === 'queued' ? 2 : PER_STAGE);
+            const rest = xs.length - shown.length;
+            return (
+              <li key={s} className="relative mb-4 last:mb-0">
+                <span aria-hidden className="absolute top-1 h-3 w-3 rounded-full border-2" style={{ insetInlineStart: -22, borderColor: STAGE_COLOR[s], background: 'var(--p-bg)' }} />
+                <h3 className="flex items-baseline gap-2 text-[15px] font-semibold">
+                  {t(`stage2_${s}`)}
+                  <span className="text-[13px] font-normal tabular-nums" style={muted}>{s === 'live' ? t('liveCount', { today: board.liveToday }) : xs.length}</span>
+                </h3>
+                <div className="mb-2 text-[12px]" style={muted}>{t(`stageHint_${s}`)}</div>
+                {s === 'live' && shown.length ? <div className="mb-1 text-[12px]" style={muted}>{t('lastShipped')}</div> : null}
+                {shown.map((i) => {
+                  const who = holderOf(i);
+                  const blocked = i.stage === 'blocked';
+                  return (
+                    <button key={i.id} type="button" onClick={() => (s === 'owner' ? onDecision(i) : onItem(i))}
+                      className="mb-2 block min-h-[48px] w-full rounded-xl border p-3 text-start transition-colors active:opacity-60"
+                      style={{ borderColor: 'var(--p-border)', background: 'var(--p-surface2)' }}>
+                      <span className="flex items-center justify-between gap-2 text-[12px]" style={muted}>
+                        <span className="font-mono">{i.id}</span>
+                        {blocked ? <span style={{ color: 'var(--p-red)' }}>{t('blocked')}</span> : s === 'owner' ? <span style={{ color: 'var(--p-amber)' }}>{t(`kind_${decisionKind(i.needs_owner)}`)}</span> : null}
+                      </span>
+                      <span className="mt-0.5 block text-[15px] leading-snug">{i.title}</span>
+                      {who && (s === 'working' || s === 'qa') ? (
+                        <span className="mt-2 flex items-center gap-2 text-[13px]">
+                          <Dot color={STAGE_COLOR[s]} />
+                          <b className="font-semibold">{who}</b>
+                          <span style={muted}>{s === 'qa' ? t('whoChecks') : t('whoWorks')}{i.started ? ` · ${t('since', { when: dayTime(i.started) })}` : ''}</span>
+                        </span>
+                      ) : null}
+                    </button>
+                  );
+                })}
+                {rest > 0 ? (
+                  <button type="button" onClick={() => onStage(s)} className="min-h-11 text-[14px]" style={{ color: 'var(--p-accent)' }}>
+                    {t('moreN', { count: rest })} ‹
+                  </button>
+                ) : null}
+                {!xs.length ? <div className="text-[13px]" style={muted}>{t('stageEmpty')}</div> : null}
+              </li>
+            );
+          })}
+        </ol>
+      </Section>
+    </>
+  );
+}
+
+export function TeamBoard({ team, onAgent }: { team: BoardAgent[]; onAgent: (a: BoardAgent) => void }) {
+  const t = useTranslations('patrick');
+  const groups = (['failed', 'working', 'waiting', 'off'] as const).map((g) => ({ g, xs: team.filter((a) => agentStatus(a) === g) })).filter((x) => x.xs.length);
+  const color = { failed: 'var(--p-red)', working: 'var(--p-green)', waiting: 'var(--p-muted)', off: 'var(--p-border)' } as const;
+  return (
+    <>
+      <p className="mb-4 text-[15px]" style={muted}>
+        {t('teamSummary', { working: team.filter((a) => agentStatus(a) === 'working').length, failed: team.filter((a) => agentStatus(a) === 'failed').length, waiting: team.filter((a) => agentStatus(a) === 'waiting').length })}
+      </p>
+      {groups.map(({ g, xs }) => (
+        <Section key={g} title={t(`group_${g}`, { count: xs.length })} sub={t(`groupHint_${g}`)} tone={g === 'failed' ? 'bad' : undefined}>
+          {xs.map((a) => (
+            <Row key={a.agent} onClick={() => onAgent(a)}>
+              <span className="flex items-center gap-2">
+                <Dot color={color[g]} />
+                <b className="text-[15px] font-semibold">{a.agent}</b>
+                {a.role ? <span className="truncate text-[12px]" style={muted}>{a.role}</span> : null}
+              </span>
+              <span className="mt-1 block text-[14px] leading-snug" style={g === 'failed' ? undefined : muted}>{(g === 'failed' ? a.last : null) || a.what}</span>
+              {g === 'failed' ? <span className="mt-1 block text-[13px]" style={muted}>{t('nextStep')} <span style={{ color: 'var(--p-text)' }}>{a.action || t('nextStepDefault')}</span></span> : null}
+              {a.ts ? <span className="mt-1 block text-[12px]" style={muted}>{g === 'failed' ? t('stuckSince', { when: dayTime(a.ts) }) : t('lastRun', { when: dayTime(a.ts) })}</span> : null}
+            </Row>
+          ))}
+        </Section>
+      ))}
+    </>
+  );
+}
+
+

@@ -65,7 +65,7 @@ function queue() {
   const cfg0 = layoutConfig();
   const ms0 = [...cfg0.milestones].sort((a, b) => String(a.date).localeCompare(String(b.date)));
   const msKey = (i) => ((i.milestone && ms0.find((m) => m.key === i.milestone)) || (i.eta && ms0.find((m) => dayOf(i.eta) <= m.date)) || null)?.key || null;
-  const slim = (i) => ({ milestone: msKey(i), done: i.stage === 'done', id: i.id, title: String(i.title || '').slice(0, 200), priority: i.priority, stage: i.stage, needs_owner: i.needs_owner, note: String(i.note || '').slice(0, 600), lane: i.lane || null, eta: i.eta || null, created: i.created || null, link: i.link || i.pr || null, evidence: ev(i.id) && { green: ev(i.id).green } });
+  const slim = (i) => ({ milestone: msKey(i), done: i.stage === 'done', id: i.id, title: String(i.title || '').slice(0, 200), priority: i.priority, stage: i.stage, needs_owner: i.needs_owner, note: String(i.note || '').slice(0, 600), lane: i.lane || null, eta: i.eta || null, created: i.created || null, link: i.link || i.pr || null, owner_session: i.owner_session ? String(i.owner_session).slice(0, 60) : null, started: i.started || null, done_at: i.done_at || null, evidence: ev(i.id) && { green: ev(i.id).green } });
   const today = ilDay();
   const cfg = layoutConfig();
   const now = sorted.filter((i) => IN_PROGRESS.has(i.stage)).map(slim);
@@ -199,7 +199,7 @@ function team() {
   try { live = fs.readFileSync(path.join(ROOT, 'patrick/agents.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch {}
   for (const l of live) { const r = roster.find((x) => x.agent === l.agent); if (r) Object.assign(r, l); else roster.push(l); }
   roster.sort((x, y) => (y.stale ? 1 : 0) - (x.stale ? 1 : 0) || (x.rank ?? 0) - (y.rank ?? 0));
-  return roster.map((a) => ({ agent: a.agent, role: a.role || null, state: a.state, what: String(a.what || '').slice(0, 200), last: a.last ? String(a.last).slice(0, 400) : null, ts: a.ts || null, stale: !!a.stale }));
+  return roster.map((a) => ({ agent: a.agent, role: a.role || null, state: a.state, what: String(a.what || '').slice(0, 200), last: a.last ? String(a.last).slice(0, 400) : null, ts: a.ts || null, stale: !!a.stale, action: a.action ? String(a.action).slice(0, 200) : null }));
 }
 
 function reports() {
