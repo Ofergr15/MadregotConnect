@@ -834,6 +834,15 @@
     "statusFailed": "נכשל",
     "ranOnWatchOn": "בוצע מהשעון {date}"
   },
+  "surveyResultsPage": {
+    "notFound": "לא מצאתי את הסקר.",
+    "loading": "טוען…",
+    "reminderSent": "התזכורת יצאה ל-{count}",
+    "closed": "הסקר נסגר",
+    "failed": "לא הצלחתי. נסו שוב.",
+    "copied": "השמות הועתקו",
+    "copyFailed": "לא הצלחתי להעתיק"
+  },
   "workoutEditor": {
     "stepWarmup": "חימום",
     "stepInterval": "אינטרוול",

@@ -1,6 +1,7 @@
 'use client';
 
 import { use, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { useApi } from '@/lib/api';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { SurveyResultsView, type SurveyResultsData } from '@/components/content/SurveyResults';
@@ -10,14 +11,15 @@ import { useContentLevels } from '@/components/content/use-hub';
 // /preview/polls for screenshots); this page reads it and does the two actions.
 export default function SurveyResultsPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
+  const t = useTranslations('surveyResultsPage');
   const { levels } = useContentLevels();
   const { data, error, mutate } = useApi<SurveyResultsData>(`/api/admin/content/surveys/${encodeURIComponent(id)}`, { refreshInterval: 30_000 });
   const [busy, setBusy] = useState<'remind' | 'close' | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [confirmClose, setConfirmClose] = useState(false);
 
-  if (error) return <p className="py-10 text-center text-sm text-ink-400">לא מצאתי את הסקר.</p>;
-  if (!data) return <p role="status" className="py-10 text-center text-sm text-ink-400">טוען…</p>;
+  if (error) return <p className="py-10 text-center text-sm text-ink-400">{t('notFound')}</p>;
+  if (!data) return <p role="status" className="py-10 text-center text-sm text-ink-400">{t('loading')}</p>;
 
   const act = async (action: 'remind' | 'close') => {
     setBusy(action); setNote(null);
@@ -25,12 +27,12 @@ export default function SurveyResultsPage({ params }: { params: Promise<{ id: st
       const res = await fetch(`/api/admin/content/surveys/${encodeURIComponent(id)}`, { method: 'POST', headers: await bearerHeaders(), body: JSON.stringify({ action }) });
       const out = (await res.json().catch(() => ({}))) as { sent?: number };
       if (!res.ok) throw new Error();
-      setNote(action === 'remind' ? `התזכורת יצאה ל-${out.sent ?? 0}` : 'הסקר נסגר');
+      setNote(action === 'remind' ? t('reminderSent', { count: out.sent ?? 0 }) : t('closed'));
       await mutate();
-    } catch { setNote('לא הצלחתי. נסו שוב.'); } finally { setBusy(null); setConfirmClose(false); }
+    } catch { setNote(t('failed')); } finally { setBusy(null); setConfirmClose(false); }
   };
   const copy = async (names: string[]) => {
-    try { await navigator.clipboard.writeText(names.join('\n')); setNote('השמות הועתקו'); } catch { setNote('לא הצלחתי להעתיק'); }
+    try { await navigator.clipboard.writeText(names.join('\n')); setNote(t('copied')); } catch { setNote(t('copyFailed')); }
   };
 
   return <SurveyResultsView data={data} busy={busy} note={note} confirmClose={confirmClose}
