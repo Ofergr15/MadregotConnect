@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { NextIntlClientProvider } from 'next-intl';
+import he from '../../messages/he.json';
 import { GROUP_DISPLAY, GROUP_TINT, groupTag } from '@/lib/academy/intake-display';
 import { IntakeAnswers, IntakeTags } from '@/components/AcademyRegistrations';
 import { StageLine } from '@/components/academy/CandidateFunnel';
@@ -100,11 +103,13 @@ describe('the nine dots', () => {
   const card = { id: 'c', name: 'נועה לוי', createdAt: '2026-10-10T08:00:00Z' };
   const at = (stage: string) => ({ candidateId: 'c', stage, occurredAt: '2026-10-11T08:00:00Z' });
 
+  const inHebrew = (ui: ReactNode) => renderToStaticMarkup(<NextIntlClientProvider locale="he" messages={he}>{ui}</NextIntlClientProvider>);
+
   it('marks the current step and keeps the standing order grey even when it is next', () => {
-    const html = renderToStaticMarkup(<StageLine steps={candidateTimeline(card, [at('form')])} />);
+    const html = inHebrew(<StageLine steps={candidateTimeline(card, [at('form')])} />);
     expect(html).toContain('aria-label="שיחת היכרות: השלב הנוכחי"');
     const all = ['form', 'intro_call', 'characterization', 'signup', 'test', 'analysis', 'first_plan', 'whatsapp'].map(at);
-    const end = renderToStaticMarkup(<StageLine steps={candidateTimeline(card, all)} />);
+    const end = inHebrew(<StageLine steps={candidateTimeline(card, all)} />);
     expect(end).toContain('aria-label="הוראת קבע: עוד לא"');
     expect(end).not.toContain('aria-current');
   });

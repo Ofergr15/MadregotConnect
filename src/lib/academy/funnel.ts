@@ -100,6 +100,14 @@ export const STAGES: readonly StageSpec[] = [
   { key: 'standing_order', waiting: 'ממתין להוראת קבע', done: 'הוראת קבע', owner: 'trainee', stuckAfterDays: 5 },
 ] as const;
 
+/**
+ * A stage's `waiting` label without the "ממתין ל" every one opens with, for the board's line
+ * of empty stages: that line's own heading already says it.
+ */
+export function emptyStageLabel(waiting: string): string {
+  return waiting.replace(/^ממתין\s+ל/, '');
+}
+
 const SPEC = new Map<string, StageSpec>(STAGES.map(s => [s.key, s]));
 
 /** A row of `academy_candidates`, as far as this cares. */

@@ -52,7 +52,7 @@ describe('CandidateFunnel', () => {
   it('folds empty stages into one line instead of a section each', async () => {
     expect(src).not.toContain(">אין אף אחד<");
     expect(src).toContain('column.candidates.length > 0');
-    const { emptyStageLabel } = await import('@/components/academy/CandidateFunnel');
+    const { emptyStageLabel } = await import('@/lib/academy/funnel');
     expect(emptyStageLabel('ממתין לשיחת היכרות')).toBe('שיחת היכרות');
     expect(emptyStageLabel('ממתין לטסט 30 דקות')).toBe('טסט 30 דקות');
   });
