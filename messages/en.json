@@ -7910,5 +7910,16 @@
     "sending": "Sending…",
     "sendReOffer": "Send new times",
     "sendNew": "Send invitation"
+  },
+  "feedbackCard": {
+    "heading": "Your feedback",
+    "headingFrom": "Your feedback from {name}",
+    "empty": "Your mentor hasn't written about this workout yet.",
+    "whatHappened": "What happened in the workout",
+    "feel": "How it felt",
+    "onReps": "On specific reps",
+    "whatNext": "What's next",
+    "today": "Today",
+    "yesterday": "Yesterday"
   }
 }
