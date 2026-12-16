@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
+import { fetchAllRows } from '@/lib/supabase/paginate';
 import { requireStaff } from '@/lib/auth/self-or-staff';
 import { COACH_ID } from '@/lib/constants';
 import { getPlanWeekStart, israelDateAnchor, israelToday, toISODate, weekStartOn } from '@/lib/utils';
@@ -141,12 +142,16 @@ export async function GET(request: Request) {
         .select('id', { count: 'exact', head: true })
         .gte('created_at', dayAgo),
 
-      supabase
+      // Paged: `.limit(5000)` was still cut at PostgREST's 1000 rows without a word. A
+      // failed read leaves the week tiles at zero, as before, rather than failing the screen.
+      fetchAllRows<{ athlete_id: string; start_time: string; distance: number | null }>((from, to) => supabase
         .from('athlete_activities')
         .select('athlete_id, start_time, distance')
         .in('activity_type', REPORT_RUN_TYPES)
         .gte('start_time', fifteenDaysAgo)
-        .limit(5000),
+        .order('id')
+        .range(from, to))
+        .catch((err: unknown) => { console.error('[admin/overview] runs read failed:', err); return []; }),
 
       fetchAppOpens(15),
     ]);
@@ -159,7 +164,7 @@ export async function GET(request: Request) {
       weekStart: clubWeekStart,
       today,
       memberIds,
-      runs: ((recentRuns.data || []) as { athlete_id: string; start_time: string; distance: number | null }[])
+      runs: recentRuns
         .filter(r => (r.distance ?? 0) > 0)
         .map(r => ({ athleteId: r.athlete_id, day: runDateOf(r.start_time), km: (r.distance ?? 0) / 1000 })),
       opens: appOpens,

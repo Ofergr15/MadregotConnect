@@ -23,6 +23,7 @@ class Query implements PromiseLike<{ data: unknown; error: unknown }> {
   lte(c: string, v: string) { this.filters.push(r => String(r[c]) <= v); return this; }
   lt(c: string, v: string) { this.filters.push(r => String(r[c]) < v); return this; }
   order(c: string, o?: { ascending?: boolean }) { if (o?.ascending === false) this.desc = c; return this; }
+  range() { return this; }   // a page: every fixture fits in the first one
   then<R1 = { data: unknown; error: unknown }, R2 = never>(
     ok?: ((v: { data: unknown; error: unknown }) => R1 | PromiseLike<R1>) | null,
     bad?: ((e: unknown) => R2 | PromiseLike<R2>) | null,

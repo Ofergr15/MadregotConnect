@@ -6,6 +6,7 @@ import { uploadMedia, type FeedMedia } from '@/lib/feed-client';
 import { MAX_SESSION_PHOTOS, cleanPhotosLink } from '@/lib/quality-session/photos';
 import { parseAlbumLink } from '@/lib/quality-session/album-import';
 import { cn } from '@/lib/utils';
+import { SizedImg } from '@/components/SizedImg';
 
 // "📸 תמונות מהאימון" at the bottom of the quality-session screen (#106, mockup
 // ~/.cache/madregot/feed-photos-106/mockup-v2.html): paste the link to the
@@ -164,8 +165,7 @@ export function SessionPhotos({ date }: { date: string }) {
       <div className="mt-1.5 grid grid-cols-4 gap-1.5">
         {media.map((m) => (
           <div key={m.path} className="relative aspect-square overflow-hidden rounded-lg bg-page">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={m.url} alt="" className="h-full w-full object-cover" />
+            <SizedImg src={m.url} px={200} alt="" className="h-full w-full object-cover" />
             <button
               type="button"
               aria-label="להסיר תמונה"

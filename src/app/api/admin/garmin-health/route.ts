@@ -16,8 +16,8 @@ export const dynamic = 'force-dynamic';
  *   { ready, counts: {ok, stale, failed, unknown}, failed: [...], stale: [...] }
  *
  * Each `failed` entry carries `prompt`, the reconnect push/in-app payload in the
- * member's language — built, never sent. `garmin_auth` is read only as "is it
- * set?" and reduced to a boolean before anything else sees the row.
+ * member's language — built, never sent. `garmin_auth` is only "is it set?"
+ * (`has_garmin`, migration 165); the credential itself is never read.
  * `ready: false` until migration 101's stamps exist.
  */
 type Row = { id: string; name: string | null; garmin_auth: unknown; garmin_last_sync_at: string | null; garmin_auth_failed_at: string | null };
@@ -31,7 +31,7 @@ export async function GET(request: Request) {
   try {
     rows = await fetchAllRows<Row>((from, to) =>
       db.from('athletes')
-        .select('id, name, garmin_auth, garmin_last_sync_at, garmin_auth_failed_at')
+        .select('id, name, garmin_auth:has_garmin, garmin_last_sync_at, garmin_auth_failed_at')
         .eq('status', 'active')
         .not('garmin_auth', 'is', null)
         .order('id')
@@ -45,7 +45,7 @@ export async function GET(request: Request) {
   const input: GarminHealthRow[] = rows.map((r) => ({
     id: r.id,
     name: r.name,
-    hasAuth: r.garmin_auth != null && r.garmin_auth !== '',
+    hasAuth: !!r.garmin_auth,
     garmin_last_sync_at: r.garmin_last_sync_at,
     garmin_auth_failed_at: r.garmin_auth_failed_at,
   }));

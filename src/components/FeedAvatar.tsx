@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { cn } from '@/lib/utils';
 import { PhotoLightbox } from '@/components/PhotoLightbox';
 import { usableAvatarUrl } from '@/lib/avatar-url';
-import { sizedImageUrl } from '@/lib/images/variants';
+import { SizedImg } from '@/components/SizedImg';
 
 /** "Tal Borenstein" -> "TA". Used whenever there's no usable photo. */
 export function initialsOf(name: string, maxChars = 2): string {
@@ -54,7 +54,6 @@ export function FeedAvatar({
   px = 48,
 }: Props) {
   const url = usableAvatarUrl(rawUrl);
-  const drawUrl = url ? sizedImageUrl(url, px) ?? url : null;
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const [enlarged, setEnlarged] = useState(false);
   const showImage = !!url && failedUrl !== url;
@@ -92,9 +91,9 @@ export function FeedAvatar({
           : {})}
       >
         {showImage ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={drawUrl ?? url}
+          <SizedImg
+            src={url}
+            px={px}
             alt={name}
             referrerPolicy="no-referrer"
             onError={() => setFailedUrl(url)}

@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type ComponentType } from 'react';
 import { Check, ChevronDown, ClipboardList, Footprints, GraduationCap, Shield } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { cn } from '@/lib/utils';
 import { Sheet } from '@/components/ui';
 import {
@@ -83,6 +84,7 @@ export function useRoleViews(roles: string[] | undefined, role: string | null, i
 
 /** "עברת לתצוגת…", once, on the screen a switch landed on. Mount it once per page. */
 export function ViewSwitchToast() {
+  const tr = useTranslations('roleSwitcher');
   const [toast, setToast] = useState<RoleView | null>(null);
   useEffect(() => {
     // Set by switchView just before the navigation.
@@ -102,7 +104,7 @@ export function ViewSwitchToast() {
     >
       <span className="flex items-center gap-2 rounded-pill bg-ink-900 px-4 py-2.5 text-sm font-semibold text-white shadow-lg">
         <Check className="h-4 w-4" />
-        עברת לתצוגת {ROLE_VIEW_SPECS[toast].label}
+        {tr('switchedTo', { view: ROLE_VIEW_SPECS[toast].label })}
       </span>
     </div>
   );
@@ -145,13 +147,14 @@ export function ViewMenuRow({
   role: string | null;
   onPicked?: () => void;
 }) {
+  const t = useTranslations('roleSwitcher');
   if (views.length < 2) return null;
   return (
     <div className="mb-4">
-      <div className="mb-2 px-1 text-2xs font-bold uppercase tracking-wider text-ink-400">התצוגה שלי</div>
+      <div className="mb-2 px-1 text-2xs font-bold uppercase tracking-wider text-ink-400">{t('myView')}</div>
       <div
         role="radiogroup"
-        aria-label="התצוגה שלי"
+        aria-label={t('myView')}
         className="grid gap-1.5 rounded-2xl bg-card p-1"
         style={{ gridTemplateColumns: `repeat(${views.length}, minmax(0, 1fr))` }}
       >
@@ -198,6 +201,7 @@ export function RoleSwitcher({
   /** On the chip's button only — the sheet is not inside it. */
   className?: string;
 }) {
+  const t = useTranslations('roleSwitcher');
   const [open, setOpen] = useState(false);
   const { views, current } = useRoleViews(roles, role, isSuper);
 
@@ -208,13 +212,13 @@ export function RoleSwitcher({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        aria-label={`תצוגה: ${ROLE_VIEW_SPECS[current].label}. החלפת תצוגה`}
+        aria-label={t('chipAria', { view: ROLE_VIEW_SPECS[current].label })}
         className={cn('active:scale-95 transition-transform', className)}
       >
         <ViewChipFace view={current} />
       </button>
-      <Sheet open={open} onOpenChange={setOpen} title="לאיזו תצוגה לעבור?">
-        <p className="-mt-1 pb-3 text-center text-xs text-ink-400">אפשר לחזור בכל רגע מהתווית שבראש המסך</p>
+      <Sheet open={open} onOpenChange={setOpen} title={t('sheetTitle')}>
+        <p className="-mt-1 pb-3 text-center text-xs text-ink-400">{t('sheetHint')}</p>
         <div className="space-y-2 pb-2" dir="rtl">
           {views.map(v => {
             const Icon = VIEW_ICON[v];

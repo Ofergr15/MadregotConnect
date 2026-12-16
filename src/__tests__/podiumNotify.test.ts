@@ -7,7 +7,7 @@ type Push = { athleteId?: string; kind: string; tag: string; title?: string; bod
 const words = (p: Push, locale: 'he' | 'en' = 'he') => p.copy!(locale);
 const pushes: Push[] = [];
 const staff: Push[] = [];
-vi.mock('@/lib/push', () => ({ notifyAthlete: async (p: Push) => { pushes.push(p); } }));
+vi.mock('@/lib/push', () => { const notifyAthlete = async (p: Push) => { pushes.push(p); }; return { notifyAthlete, notifyAthletes: async (l: any[]) => Promise.allSettled(l.map((o) => (notifyAthlete as any)(o))) }; });
 vi.mock('@/lib/notifications/staff', () => ({ notifyStaff: async (p: Push) => { staff.push(p); } }));
 vi.mock('@/lib/podium/site', () => ({ readItem: async () => null, findByBarcode: async () => null }));
 const N = await import('@/lib/podium/notify');

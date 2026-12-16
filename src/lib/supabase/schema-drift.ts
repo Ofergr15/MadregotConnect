@@ -57,6 +57,21 @@ export function isSchemaMissing(error: unknown): boolean {
   return isMissingTable(error) || isMissingColumn(error);
 }
 
+/**
+ * Read `columns`, and only if the database says one of them isn't there, read `*`.
+ *
+ * For a table that grew by hand-applied migrations: naming the columns keeps the heavy or
+ * unused ones out of the response, and the retry keeps a database behind on ONE migration
+ * answering with every column it does have, exactly as a plain `select('*')` did.
+ */
+export async function selectKnownColumns<R extends { error: unknown }>(
+  read: (columns: string) => PromiseLike<R>,
+  columns: string,
+): Promise<R> {
+  const named = await read(columns);
+  return isMissingColumn(named.error) ? read('*') : named;
+}
+
 /** Drop keys from every row of an insert payload, for the retry after the above. */
 export function withoutColumns<T extends Record<string, unknown>>(
   rows: T[],

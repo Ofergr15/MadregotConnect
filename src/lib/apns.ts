@@ -101,7 +101,8 @@ export function buildApnsPayload(
     ...(p.url ? { url: p.url } : {}),
     nid: extra.nid,
     athleteId: extra.athleteId,
-    ...(p.kind ?? p.category ? { kind: p.kind ?? p.category } : {}),
+    // Always present (Q-108): the app tags Sentry with nid + kind on every push.
+    kind: p.kind ?? p.category ?? 'general',
   };
 }
 

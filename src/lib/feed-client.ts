@@ -91,11 +91,17 @@ export function takePrimedFeedPage(): ReturnType<typeof fetchFeed> | null {
   return p && Date.now() - p.at < PRIME_TTL_MS ? p.page : null;
 }
 
-export async function toggleLike(itemId: string) {
+/**
+ * Sets the caller's like on an item. Pass `liked`, the state the member just
+ * tapped to: a bare toggle flips whatever the server has, so a card painted
+ * from a stale page (hollow heart over a like already stored) turned the
+ * member's "like" into an unlike.
+ */
+export async function toggleLike(itemId: string, liked?: boolean) {
   const res = await fetch('/api/feed/like', {
     method: 'POST',
     headers: await authHeaders({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify({ itemId }),
+    body: JSON.stringify(liked === undefined ? { itemId } : { itemId, liked }),
   });
   return parse<{ liked: boolean; likeCount: number; likePreview: FeedLiker[] }>(res);
 }
