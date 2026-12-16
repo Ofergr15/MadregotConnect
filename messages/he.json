@@ -8002,5 +8002,23 @@
     "birthday_feed_postSub": "כולם יראו שהיום יום ההולדת שלך (בלי גיל ובלי נתונים)",
     "annual": "הסיכום השנתי",
     "annualSub": "ב־31.12 בערב, השנה שלך בריצה"
+  },
+  "academyTrendChart": {
+    "tabTrainees": "מתאמנים",
+    "titleTrainees": "מתאמנים בכל שבוע",
+    "tabCompletion": "ביצוע",
+    "titleCompletion": "ביצוע התוכנית",
+    "tabKm": "ק״מ",
+    "titleKm": "ק״מ בשבוע",
+    "traineesCount": "{count} מתאמנים",
+    "joinedCount": "{count} חדשים",
+    "kmCount": "{km} ק״מ",
+    "runsCount": "{count} ריצות",
+    "notPlanned": "לא תוכנן",
+    "ofPlan": "{percent}% מהתוכנית",
+    "legendExisting": "היו כבר",
+    "legendJoined": "הצטרפו באותו שבוע",
+    "loadFailed": "לא הצלחתי לטעון את הגרף",
+    "noPlannedWeeks": "עוד אין שבועות עם תוכנית"
   }
 }
