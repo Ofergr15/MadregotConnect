@@ -18,7 +18,9 @@ export async function readJson<T = Record<string, unknown>>(request: Request, ma
   } catch {
     return null;
   }
-  if (!text || text.length > maxBytes) return null;
+  // Bytes, not UTF-16 units: Hebrew text is 2 bytes a character, so a length check lets a body
+  // of up to twice the cap through (content-length is absent on chunked uploads).
+  if (!text || new TextEncoder().encode(text).length > maxBytes) return null;
   try {
     const value = JSON.parse(text);
     return value && typeof value === 'object' && !Array.isArray(value) ? (value as T) : null;

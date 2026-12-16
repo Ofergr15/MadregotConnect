@@ -913,6 +913,23 @@ data). The range (Sun–Sat or Mon–Sun) is the feature's own and lives only in
 (`cron/tick` → `lib/week-summary/sender.ts`) goes on the range's last day at the runner's time
 and is a dry run until `app_settings.week_summary_push = 'on'`. No migration.
 
+Recorded exposure change, **2026-12-16** (Patrick console, migration 450): `/api/patrick/*`
+is the **first route whose input reaches an agent session that can execute on a dev
+machine** — the owner's chat to the Patrick agent, which a worker on the owner's Mac hands
+to `claude -p --resume`. So the four owner routes (`state`, `messages`, `inbox`, `answer`)
+are **owner-only**: `caller.isSuperUser` from the verified JWT (`requirePatrickOwner` in
+`src/lib/patrick/core.ts`) — not the `admin` role, not staff. The three
+`/api/patrick/worker/*` routes are a **new public bearer surface**: no session, a bearer
+whose SHA-256 must match a non-revoked row in `patrick_worker_keys` (hashed, revocable via
+`revoked_at`; the raw secret lives only in `~/.patrick/worker-secret` on the Mac, never in
+an env var). `worker/say` is capped at 10 rows/minute (429) and snapshots are pruned to 50
+per kind. Everything stored is **data**: nothing on the server executes, and the worker's
+standing rule is that upload / deploy / git push / exposure changes need a **second
+confirmation outside the app** — a chat line is never enough. Push bodies are **fixed
+text** ("פטריק שואל — פתח את הקונסולה"), never message content. Snapshots carry queue
+ids/titles, agent heartbeats and reports — no member PII. Pinned by
+`src/__tests__/patrickConsole.test.ts`.
+
 ## The AI parser — the accuracy-critical path
 
 `src/lib/ai/parser.ts` + `prompt.ts`. Two tiers:
