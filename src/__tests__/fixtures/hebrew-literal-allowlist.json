@@ -167,7 +167,6 @@
   "components/academy/WorkoutBook.tsx",
   "components/academy/WorkoutEditor.tsx",
   "components/academy/WorkoutFeedback.tsx",
-  "components/academy/WorkoutPlanSheet.tsx",
   "components/academy/ZoneRows.tsx",
   "components/academy/book/AdjustScreen.tsx",
   "components/academy/book/BookFill.tsx",
