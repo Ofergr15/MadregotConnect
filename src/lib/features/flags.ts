@@ -79,6 +79,10 @@ export const FEATURES = {
    *  (docs/native-contracts/youth-messages.md), club scope, fails closed; off → 404 `feature_off`. The youth closed
    *  world (lib/youth/world.ts, migration 414) is data-based and holds with this off. Owner 13.12: stays OFF. */
   youth_u21: { label: 'U21: אפליקציית הנוער (מעטפת נוער)', defaultEnabled: false },
+  /** S5 14.12: an ADMIN marks a registrant's athlete row as a U21 youth (POST /api/youth/registrations/[id]/mark): only from
+   *  a coach-approved registration, parent sign-off + age re-checked, same email, not staff. Writes youth_health,
+   *  youth_guardian_consent (under 18), then athletes.is_youth + role u21. Club scope; a failed flag read counts as off. */
+  youth_admin_mark: { label: 'נוער: אדמין מסמן חשבון כנוער מתוך הרשמה מאושרת', defaultEnabled: false },
   /** S5 14.12 (owner rule "no AI for youth"): POST /api/run-chat/[chatId]/ai refuses a model turn (403 `youth_no_ai`) on a
    *  youth's run chat or for a youth caller, staff included. Club scope; a failed flag read counts as on (fails closed). */
   youth_no_ai: { label: 'נוער: בלי מאמן AI בצ׳אט הריצה', defaultEnabled: false },
