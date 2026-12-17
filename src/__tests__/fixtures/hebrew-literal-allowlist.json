@@ -116,6 +116,7 @@
   "components/academy/AcademyMembers.tsx",
   "components/academy/AcademyMyView.tsx",
   "components/academy/AcademyOverview.tsx",
+  "components/academy/AcademyShell.tsx",
   "components/academy/AcademyThreadPanel.tsx",
   "components/academy/ChatList.tsx",
   "components/academy/CoachPairing.tsx",

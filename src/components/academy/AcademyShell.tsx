@@ -55,7 +55,7 @@ import type { ReadinessListResponse } from '@/lib/academy/readiness-board';
 import type { Progression } from '@/lib/academy/coach-tools';
 import { iso } from './tools/shared';
 import { WEEKDAY_KEYS } from './book/WeekBoard';
-import { snoozeUntil, TEMPO_SQUARE_LABEL } from '@/lib/academy/coach-tools';
+import { snoozeUntil } from '@/lib/academy/coach-tools';
 import type { CoachToolsResponse, MissedPayload, PaceSuggestionPayload } from '@/lib/academy/coach-tools-payload';
 import { PlansWeekStatus } from './PlansWeekStatus';
 import { CompletionScreen, useCompletion } from './completion/CompletionScreen';
@@ -160,7 +160,6 @@ export function AcademyShell({
   const tt = useTranslations('academyTools');
   const tr = useTranslations('readiness');
   const tm = useTranslations('manageMembersSheets');
-  const t = useTranslations('academyShell');
   const reasonsText = useReasonsText();
   const router = useRouter();
 
@@ -223,8 +222,8 @@ export function AcademyShell({
   const navFirst = useRef(true);
   /** How many academy screens deep this visit is — "back" inside the academy uses history while > 0. */
   const navDepth = useRef(0);
-  /** Where a screen was opened from, for its "‹ חזרה ל…" chip (audit #4, #5, #9): a trainee's first name, or null for home. */
-  const [cameFrom, setCameFrom] = useState<{ name: string | null } | null>(null);
+  /** Where a screen was opened from, for its "‹ חזרה ל…" chip (audit #4, #5, #9). */
+  const [cameFrom, setCameFrom] = useState<{ label: string } | null>(null);
   /** The trainee sheet was opened from the migration board: closing it goes back there (#6). */
   const reopenMigration = useRef(false);
   const navExpected = useRef<NavState | null>(null);
@@ -333,7 +332,7 @@ export function AcademyShell({
     for (const m of tools.missed) {
       if (isHidden(store, m.key, nowMs)) continue;
       const what = (s: MissedPayload['sessions'][number]) =>
-        s.isLong ? 'long' : s.label === TEMPO_SQUARE_LABEL ? 'tempo' : /×/.test(s.label) ? 'reps' : 'run';
+        s.isLong ? 'long' : s.label === 'טמפו' ? 'tempo' : /×/.test(s.label) ? 'reps' : 'run';
       const list = m.sessions.filter((s) => s.color === 'red')
         .map((s) => tt('waiting.missedOf', { what: tt(`what.${what(s)}`), day: tt(`dayOn.${WEEKDAY_KEYS[s.dayOfWeek]}`) }))
         .join(tt('waiting.and'));
@@ -488,17 +487,17 @@ export function AcademyShell({
   const coachCount = coaches.filter((c) => c.coachId).length;
   const approvedCount = roster.filter((m) => m.approved).length;
   const today = todayLine(home?.today);
-  const week = t.rich('week', { range: shortWeek(section === 'dispatch' ? dispatchWeek : thisWeek), bdi });
+  const week = <>השבוע <bdi dir="ltr">{shortWeek(section === 'dispatch' ? dispatchWeek : thisWeek)}</bdi></>;
   const subtitle: React.ReactNode =
     area === 'home' ? <>{week}{today && <> · <span className="font-extrabold text-[#5B21D6]">{today}</span></>}</>
     : area === 'people' ? (manager
-      ? t.rich('peopleManager', { trainees: approvedCount, candidates: funnelLive, coaches: coachCount, bdi })
-      : t.rich('peopleCoach', { trainees: approvedCount, bdi }))
-    : area === 'threads' ? t.rich('threadsWaiting', { n: awaiting.length, bdi })
+      ? <><bdi dir="ltr">{approvedCount}</bdi> מתאמנים · <bdi dir="ltr">{funnelLive}</bdi> מועמדים · <bdi dir="ltr">{coachCount}</bdi> מאמנים</>
+      : <><bdi dir="ltr">{approvedCount}</bdi> מתאמנים</>)
+    : area === 'threads' ? (awaiting.length === 1 ? 'שיחה אחת מחכה לתשובה' : awaiting.length ? <><bdi dir="ltr">{awaiting.length}</bdi> מחכות לתשובה</> : 'כל השיחות')
     : area ? week
-    : t('manage');
-  const title = area ? AREA_TITLE[area] : section === 'payments' ? t('payments') : t('settings');
-  const searchHint = area === 'threads' ? t('searchHintThreads') : area === 'plans' ? t('searchHintPlans') : undefined;
+    : 'ניהול האקדמיה';
+  const title = area ? AREA_TITLE[area] : section === 'payments' ? 'תשלומים' : 'הגדרות';
+  const searchHint = area === 'threads' ? 'מתאמן נפתח בשיחה שלו' : area === 'plans' ? 'מתאמן נפתח בתוכנית שלו' : undefined;
 
   const subTabs = area ? subTabsOf(area, manager) : [];
   const subCount: Partial<Record<AcademySection, number>> = { members: approvedCount, funnel: funnelLive, coaches: coachCount };
@@ -508,14 +507,14 @@ export function AcademyShell({
   // own "המתאמנים שלי · N" row is the top bar, with the way back home and the search. On a
   // wider screen the tabs stay and the search moves to the end of the tab row.
   const compact = section === 'readiness';
-  const searchButton = <RoundButton label={t('search')} onClick={() => setSearchOpen(true)}><Search className="h-5 w-5" /></RoundButton>;
+  const searchButton = <RoundButton label="חיפוש" onClick={() => setSearchOpen(true)}><Search className="h-5 w-5" /></RoundButton>;
 
   return (
     <div dir="rtl">
       <CoachTourOffer enabled={section === 'overview' && !manager && !viewingAs} />
       <div className={cn('mb-2.5 flex items-center gap-2', compact && 'hidden')}>
         {!area && (
-          <button type="button" onClick={() => go('overview')} aria-label={t('backHome')}
+          <button type="button" onClick={() => go('overview')} aria-label="חזרה לבית"
             className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-card text-ink-500"><ChevronRight className="h-5 w-5" /></button>
         )}
         <div className="min-w-0 flex-1">
@@ -524,13 +523,13 @@ export function AcademyShell({
         </div>
         {section === 'dispatch' && (
           <span className="flex shrink-0 items-center gap-1">
-            <RoundButton label={t('prevWeek')} onClick={() => setDispatchWeek(shiftWeek(dispatchWeek, -1))}><ChevronRight className="h-5 w-5" /></RoundButton>
-            <RoundButton label={t('nextWeek')} onClick={() => setDispatchWeek(shiftWeek(dispatchWeek, 1))} disabled={dispatchWeek >= thisWeek}><ChevronLeft className="h-5 w-5" /></RoundButton>
+            <RoundButton label="השבוע הקודם" onClick={() => setDispatchWeek(shiftWeek(dispatchWeek, -1))}><ChevronRight className="h-5 w-5" /></RoundButton>
+            <RoundButton label="השבוע הבא" onClick={() => setDispatchWeek(shiftWeek(dispatchWeek, 1))} disabled={dispatchWeek >= thisWeek}><ChevronLeft className="h-5 w-5" /></RoundButton>
           </span>
         )}
         {searchButton}
         {area === 'people' && manager && (
-          <RoundButton label={t('quickAction')} onClick={() => setQuick('menu')} primary><Plus className="h-5 w-5" /></RoundButton>
+          <RoundButton label="פעולה מהירה" onClick={() => setQuick('menu')} primary><Plus className="h-5 w-5" /></RoundButton>
         )}
         {area === 'home' && manager && (
           <AcademyAdminButton
@@ -539,7 +538,7 @@ export function AcademyShell({
             onOpenPayments={() => go('payments')}
             canEditRoles={canEditRoles}
             members={roster}
-            onGoTab={(tab) => go(tab)}
+            onGoTab={(t) => go(t)}
           />
         )}
       </div>
@@ -551,13 +550,13 @@ export function AcademyShell({
       {subTabs.length > 1 && (
         <div className={cn('mt-2.5 flex items-center gap-2', compact && 'hidden md:flex')}>
           <div className="flex flex-1 rounded-[13px] bg-ink-300/30 p-[3px]" role="tablist">
-            {subTabs.map((tab) => {
-              const on = tab.section === section;
-              const n = subCount[tab.section];
+            {subTabs.map((t) => {
+              const on = t.section === section;
+              const n = subCount[t.section];
               return (
-                <button key={tab.section} type="button" role="tab" aria-selected={on} onClick={() => go(tab.section)}
+                <button key={t.section} type="button" role="tab" aria-selected={on} onClick={() => go(t.section)}
                   className={cn('min-h-[44px] flex-1 rounded-[10px] text-[13px] font-extrabold', on ? 'bg-card text-ink-700 shadow-sm' : 'text-ink-400')}>
-                  {tab.label}{n !== undefined && <em className="ms-1 not-italic opacity-55 tabular-nums">{n}</em>}
+                  {t.label}{n !== undefined && <em className="ms-1 not-italic opacity-55 tabular-nums">{n}</em>}
                 </button>
               );
             })}
@@ -570,7 +569,7 @@ export function AcademyShell({
         {/* Opened from a trainee or from Home: one tap back there (coach-area audit #4, #5, #9). */}
         {cameFrom && section !== 'overview' && (
           <button type="button" onClick={back} className="mb-2 inline-flex min-h-[40px] items-center gap-1 rounded-full bg-card px-3.5 text-[14px] font-bold text-[#007aff] shadow-[0_1px_2px_rgba(0,0,0,0.06)]">
-            {cameFrom.name === null ? t('backHomeChip') : t('backTo', { name: cameFrom.name })}
+            ‹ חזרה {cameFrom.label === 'לבית' ? 'לבית' : `ל־${cameFrom.label}`}
           </button>
         )}
         {/* The roster is what every area draws from; without it the home rendered an
@@ -589,7 +588,7 @@ export function AcademyShell({
             suggestionBusy={assigning}
             capacity={capacity}
             isManager={manager}
-            onSquare={(k) => { setTraineeFilter(k); setCameFrom({ name: null }); setSection('members'); }}
+            onSquare={(k) => { setTraineeFilter(k); setCameFrom({ label: 'לבית' }); setSection('members'); }}
             onSuggestion={(s) => void runSuggestion(s)}
             onSuggestionMore={setMore}
             onQuick={onQuick}
@@ -617,7 +616,7 @@ export function AcademyShell({
             // "לבנות שבוע קל": this week copied to next, light, for that trainee alone.
             onLightWeek={(id) => setCopyOpen({ athleteId: id, weekStart: thisWeek, only: [id], mode: 'light' })}
             onWrite={openThread}
-            topBar={{ onBack: back, search: searchButton, backLabel: t('back') }}
+            topBar={{ onBack: back, search: searchButton, backLabel: 'חזרה' }}
           />
         ) : section === 'members' ? (
           traineeFilter ? (
@@ -653,7 +652,7 @@ export function AcademyShell({
                 className="mb-2.5 flex min-h-[52px] w-full items-center gap-3 rounded-card bg-card px-3.5 text-start">
                 <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-accent-600/15 text-accent-900"><UserPlus className="h-[18px] w-[18px]" /></span>
                 <span className="min-w-0 flex-1 text-sm font-bold text-ink-700">
-                  {t.rich('registrations', { n: members.pending.registrations, bdi })}
+                  {members.pending.registrations === 1 ? 'טופס הצטרפות חדש למועדון' : <><bdi dir="ltr">{members.pending.registrations}</bdi> טפסי הצטרפות חדשים למועדון</>}
                 </span>
                 <ChevronLeft className="h-4 w-4 shrink-0 text-ink-300" />
               </button>
@@ -819,7 +818,7 @@ export function AcademyShell({
             onSelectMember={(m) => setSelectedId(m.athleteId)}
             focusCoach={focusCoach}
           />
-          <Sheet open={registrationsOpen} onOpenChange={setRegistrationsOpen} title={t('registrationsTitle')}>
+          <Sheet open={registrationsOpen} onOpenChange={setRegistrationsOpen} title="טפסי הצטרפות למועדון">
             <AcademyRegistrations />
           </Sheet>
           <ChangeCoachSheet
@@ -870,8 +869,8 @@ export function AcademyShell({
         onChanged={reload}
         onChangeCoach={manager ? (m) => { setSelectedId(null); setTimeout(() => setCoachMove(m), SHEET_HANDOFF_MS); } : undefined}
         onOpenThread={openThread}
-        onOpenPlan={(id) => { setCameFrom({ name: (selected?.name || '').split(/\s+/)[0] || t('traineeFallback') }); openPlan(id); }}
-        onOpenTests={() => { const name = (selected?.name || '').split(/\s+/)[0] || t('traineeFallback'); setSelectedId(null); go('tests'); setCameFrom({ name }); }}
+        onOpenPlan={(id) => { setCameFrom({ label: (selected?.name || '').split(/\s+/)[0] || 'מתאמן' }); openPlan(id); }}
+        onOpenTests={() => { const label = (selected?.name || '').split(/\s+/)[0] || 'מתאמן'; setSelectedId(null); go('tests'); setCameFrom({ label }); }}
         onWriteWorkout={(id) => router.push(`/dashboard/academy/week?athleteId=${encodeURIComponent(id)}`)}
         canViewAs={canViewAs}
       />
@@ -886,9 +885,8 @@ export function AreasBar({ value, badges, onChange }: {
   badges: Partial<Record<AcademyArea, number>>;
   onChange: (a: AcademyArea) => void;
 }) {
-  const t = useTranslations('academyShell');
   return (
-    <nav className="grid grid-cols-5 gap-0.5 rounded-[18px] bg-card p-1" aria-label={t('areasAria')}>
+    <nav className="grid grid-cols-5 gap-0.5 rounded-[18px] bg-card p-1" aria-label="אזורי האקדמיה">
       {AREAS.map(({ key, label }) => {
         const Icon = AREA_ICON[key];
         const on = value === key;
@@ -896,7 +894,7 @@ export function AreasBar({ value, badges, onChange }: {
         return (
           <button key={key} type="button" onClick={() => { if (!on) { try { navigator.vibrate?.(6); } catch { /* no-op */ } onChange(key); } }}
             aria-current={on ? 'page' : undefined}
-            aria-label={n ? t('areaWaitingAria', { label, n }) : label}
+            aria-label={n ? `${label}, ${n} מחכים` : label}
             className={cn('relative flex min-h-[50px] flex-col items-center justify-center gap-0.5 rounded-[14px] text-[11px] font-extrabold',
               on ? 'bg-brand-600 text-white shadow-[0_4px_12px_rgba(21,37,255,.28)]' : 'text-ink-400')}>
             {n > 0 && (
@@ -926,21 +924,20 @@ function RoundButton({ label, onClick, children, primary, disabled }: {
 
 // ── People → trainees, filtered from a home square ──────────────────────────
 
-const bdi = (chunks: React.ReactNode) => <bdi dir="ltr">{chunks}</bdi>;
+const FILTER_LABEL: Record<SquareKey, string> = { onPlan: 'בתוכנית', behind: 'מאחור', notRun: 'לא רצו' };
 
 function FilteredTrainees({ members, filter, onClear, onSelect }: {
   members: AcademyMember[]; filter: SquareKey; onClear: () => void; onSelect: (m: AcademyMember) => void;
 }) {
-  const t = useTranslations('academyShell');
   const list = weekSquares(members)[filter];
   return (
     <div className="space-y-2.5">
       <div className="flex items-center gap-2">
-        <span className="text-sm font-bold text-ink-500">{t('thisWeekColon')}</span>
+        <span className="text-sm font-bold text-ink-500">השבוע:</span>
         <button type="button" onClick={onClear} className="flex min-h-[36px] items-center gap-1.5 rounded-pill bg-ink-700 px-3 text-xs font-bold text-white">
-          {t(`filter_${filter}`)} <bdi dir="ltr">{list.length}</bdi> <X className="h-3.5 w-3.5" />
+          {FILTER_LABEL[filter]} <bdi dir="ltr">{list.length}</bdi> <X className="h-3.5 w-3.5" />
         </button>
-        <button type="button" onClick={onClear} className="ms-auto min-h-[44px] px-1 text-xs font-bold text-brand-600">{t('allTrainees')}</button>
+        <button type="button" onClick={onClear} className="ms-auto min-h-[44px] px-1 text-xs font-bold text-brand-600">כל המתאמנים</button>
       </div>
       <div className="overflow-hidden rounded-card bg-card">
         {list.map((m) => (
@@ -951,15 +948,15 @@ function FilteredTrainees({ members, filter, onClear, onSelect }: {
               <span className="block truncate text-[14.5px] font-extrabold text-ink-700" dir="auto">{m.name}</span>
               <span className="block truncate text-2xs text-ink-400">
                 {m.weekRuns === 0
-                  ? (m.daysSinceActivity !== null ? t('notRunDays', { n: m.daysSinceActivity }) : t('notRunWeek'))
-                  : m.plannedCount > 0 ? t.rich('doneOfPlanned', { done: m.completedCount, planned: m.plannedCount, bdi }) : t('runsThisWeek', { n: m.weekRuns })}
+                  ? (m.daysSinceActivity !== null ? `לא רץ ${m.daysSinceActivity} ימים` : 'לא רץ השבוע')
+                  : m.plannedCount > 0 ? <><bdi dir="ltr">{m.completedCount}/{m.plannedCount}</bdi> השבוע</> : `${m.weekRuns} ריצות השבוע`}
                 {memberCoachNames(m).filter(Boolean).length ? ` · ${memberCoachNames(m).filter(Boolean).map((n) => n.split(' ')[0]).join(', ')}` : ''}
               </span>
             </span>
             <ChevronLeft className="h-4 w-4 shrink-0 text-ink-300" />
           </button>
         ))}
-        {list.length === 0 && <p className="px-4 py-5 text-sm text-ink-400">{t('noneHere')}</p>}
+        {list.length === 0 && <p className="px-4 py-5 text-sm text-ink-400">אין אף אחד כאן השבוע</p>}
       </div>
     </div>
   );

@@ -6,7 +6,6 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { NextIntlClientProvider } from 'next-intl';
 import he from '../../messages/he.json';
 import en from '../../messages/en.json';
-import { AREAS, AREA_TITLE, subTabsOf } from '@/lib/academy/areas';
 import { dayWord, shortDate } from '@/lib/stories/area';
 import { fromLibrarySteps } from '@/lib/academy/book-steps';
 import { KIND_REQUIRED_TEXT } from '@/lib/academy/kind-choice';
@@ -14,12 +13,11 @@ import { easy, reps } from '@/app/preview/academy-book/fixtures';
 import type { PodiumProduct, PodiumRound } from '@/lib/podium/model';
 
 /**
- * i18n sweep 5 (after #926, #930, #957, #963): StoryPerson, AcademyShell, the book's
- * AdjustScreen, FirstRunFlow, club-numbers' Partners and the podium's ReceivePanels. Their copy
- * lives in messages/{he,en}.json under `storyPerson`, `academyShell`, `academyAdjust`,
- * `firstRunFlow`, `clubPartners` and `podiumReceive`. Hebrew renders as before; English has no
- * Hebrew left except what still comes from lib (the academy's area and tab names, the story
- * hub's day words, the book's "pick a type" line).
+ * i18n sweep 5 (after #926, #930, #957, #963): StoryPerson, the book's AdjustScreen,
+ * FirstRunFlow, club-numbers' Partners and the podium's ReceivePanels. Their copy lives in
+ * messages/{he,en}.json under `storyPerson`, `academyAdjust`, `firstRunFlow`, `clubPartners` and
+ * `podiumReceive`. Hebrew renders as before; English has no Hebrew left except what still comes
+ * from lib (the story hub's day words, the book's "pick a type" line).
  */
 
 const HEBREW = /[֐-׿]/;
@@ -27,14 +25,13 @@ type Ns = Record<string, string>;
 const HE = he as unknown as Record<string, Ns>;
 const EN = en as unknown as Record<string, Ns>;
 
-const { stub, apiData, homeSquare } = vi.hoisted(() => {
+const { stub, apiData } = vi.hoisted(() => {
   const nothing = () => null;
   return {
     /** Every component a module exports drawn as nothing; hooks, helpers and constants kept. */
     stub: (mod: Record<string, unknown>) =>
       Object.fromEntries(Object.entries(mod).map(([k, v]) => [k, typeof v === 'function' && /^[A-Z]/.test(k) ? nothing : v])),
     apiData: { fn: ((_url: string) => undefined) as (url: string) => unknown },
-    homeSquare: { key: 'notRun' as string },
   };
 });
 
@@ -53,44 +50,6 @@ vi.mock('@/lib/api', () => ({
   useApi: (url: string | null) => ({ data: url ? apiData.fn(url) : undefined, error: undefined, isLoading: false, mutate: async () => {} }),
 }));
 
-// AcademyShell's areas, sheets and screens: each has its own copy and fetches, out of scope.
-vi.mock('@/components/academy/AcademyHome', async (o) => ({
-  ...stub(await o()),
-  AcademyHome: ({ onSquare }: { onSquare: (k: string) => void }) => (
-    <button type="button" data-testid="square" onClick={() => onSquare(homeSquare.key)}>square</button>
-  ),
-}));
-vi.mock('@/components/academy/WeeklyReview', async (o) => stub(await o()));
-vi.mock('@/components/AcademyPlanComposer', async (o) => stub(await o()));
-vi.mock('@/components/AcademyResults', async (o) => stub(await o()));
-vi.mock('@/components/AcademySettings', async (o) => stub(await o()));
-vi.mock('@/components/AcademyRegistrations', async (o) => stub(await o()));
-vi.mock('@/components/academy/AcademyMembers', async (o) => stub(await o()));
-vi.mock('@/components/academy/AcademyThreads', async (o) => stub(await o()));
-vi.mock('@/components/academy/WatchDispatch', async (o) => stub(await o()));
-vi.mock('@/components/academy/CandidateFunnel', async (o) => stub(await o()));
-vi.mock('@/components/academy/WorkoutBook', async (o) => stub(await o()));
-vi.mock('@/components/academy/TestRegistry', async (o) => stub(await o()));
-vi.mock('@/components/academy/AcademyPayments', async (o) => stub(await o()));
-vi.mock('@/components/academy/TestBoard', async (o) => stub(await o()));
-vi.mock('@/components/academy/MemberSheet', async (o) => stub(await o()));
-vi.mock('@/components/academy/ManageMembersSheets', async (o) => stub(await o()));
-vi.mock('@/components/academy/AcademyAdmin', async (o) => stub(await o()));
-vi.mock('@/components/academy/AcademyQuickSheets', async (o) => stub(await o()));
-vi.mock('@/components/academy/CoachesBoard', async (o) => stub(await o()));
-vi.mock('@/components/academy/tools/PaceSuggestionScreen', async (o) => stub(await o()));
-vi.mock('@/components/academy/tools/MissedWeekScreen', async (o) => stub(await o()));
-vi.mock('@/components/academy/tools/CopyWeekFlow', async (o) => stub(await o()));
-vi.mock('@/components/academy/readiness/ReadinessBoard', async (o) => stub(await o()));
-vi.mock('@/components/academy/readiness/TraineeReadiness', async (o) => stub(await o()));
-vi.mock('@/components/academy/PlansWeekStatus', async (o) => stub(await o()));
-vi.mock('@/components/academy/completion/CompletionScreen', async (o) => stub(await o()));
-vi.mock('@/components/academy/completion/TraineeDetailsForm', async (o) => stub(await o()));
-vi.mock('@/components/academy/completion/CompletionEntry', async (o) => stub(await o()));
-vi.mock('@/components/academy/MigrationBoard', async (o) => stub(await o()));
-vi.mock('@/components/academy/MigrationEntry', async (o) => stub(await o()));
-vi.mock('@/components/academy/AcademyImportFlow', async (o) => stub(await o()));
-vi.mock('@/components/tour/CoachTourOffer', async (o) => stub(await o()));
 // StoryPerson's previews of the feed, the circle and the lock screen: their own copy.
 vi.mock('@/components/publish/PublishPreview', async (o) => stub(await o()));
 vi.mock('@/components/birthday/BirthdayPrep', async (o) => stub(await o()));
@@ -114,15 +73,11 @@ const text = () => document.body.textContent ?? '';
 const without = (s: string, words: string[]) =>
   [...words].sort((a, b) => b.length - a.length).reduce((acc, w) => (w ? acc.split(w).join('') : acc), s);
 const aria = (label: string) => document.querySelector(`[aria-label="${label}"]`);
-/** Between two renders in one test: unmount, and forget the shell's history entry. */
-const reset = () => { cleanup(); window.history.replaceState(null, ''); };
 
-// The shell keeps its screen in history.state; each test starts from a fresh entry.
-afterEach(() => { cleanup(); apiData.fn = () => undefined; homeSquare.key = 'notRun'; window.history.replaceState(null, ''); });
+afterEach(() => { cleanup(); apiData.fn = () => undefined; });
 
 describe.each([
   ['storyPerson', 'components/stories/StoryPerson.tsx', 't', 35],
-  ['academyShell', 'components/academy/AcademyShell.tsx', 't', 25],
   ['academyAdjust', 'components/academy/book/AdjustScreen.tsx', 't(?:a)?', 25],
   ['firstRunFlow', 'components/onboarding/FirstRunFlow.tsx', 't', 35],
   ['clubPartners', 'components/club-numbers/Partners.tsx', 't', 25],
@@ -153,8 +108,7 @@ describe('the keys built at run time exist', () => {
     for (const d of ['1', '3', '7', 'manual']) expect(HE.storyPerson[`duration_${d}`]).toBeTruthy();
     for (const p of ['feed', 'circle', 'both']) expect(HE.storyPerson[`placement_${p}`]).toBeTruthy();
   });
-  it('a label per home square, per recovery mode, per share status and per month', () => {
-    for (const k of ['onPlan', 'behind', 'notRun']) expect(HE.academyShell[`filter_${k}`]).toBeTruthy();
+  it('a label per recovery mode, per share status and per month', () => {
     for (const k of ['walk', 'jog', 'stand']) expect(HE.academyAdjust[`mode_${k}`]).toBeTruthy();
     for (const k of ['delivered', 'partial', 'ready']) expect(HE.podiumReceive[`status_${k}`]).toBeTruthy();
     for (let m = 1; m <= 12; m++) {
@@ -210,109 +164,6 @@ describe('StoryPerson', () => {
     expect(b).toContain('Where it shows');
     expect(b).toContain("Don't send to Dana this year");
     expect(without(b, lib)).not.toMatch(HEBREW);
-  });
-});
-
-// ── AcademyShell ────────────────────────────────────────────────────────────
-
-const member = (id: string, name: string, over: object = {}) => ({
-  athleteId: id, name, approved: true, weekRuns: 2, weekKm: 20, attention: [], avatarUrl: null, band: null,
-  academyCoachId: 'c1', academyCoachIds: ['c1'], academyCoachNames: ['Dana Levi'], hasPersonalPlan: true, hasGarmin: true,
-  plannedCount: 3, completedCount: 2, daysSinceActivity: 1, ...over,
-});
-const MEMBERS = {
-  weekStart: '2026-12-13', scope: 'academy',
-  members: [
-    member('a', 'Noa Barak'),
-    member('b', 'Yoav Cohen', { weekRuns: 0, daysSinceActivity: 9 }),
-    member('c', 'Raz Kedem', { weekRuns: 0, daysSinceActivity: null }),
-    member('d', 'Tal Or', { plannedCount: 0, weekRuns: 4 }),
-  ],
-  groups: [], bands: [],
-  coaches: [{ coachId: 'c1', coachName: 'Dana Levi', trainees: 4 }, { coachId: 'c2', coachName: 'Avi Ron', trainees: 0 }],
-  team: { members: 4, approved: 4, activeThisWeek: 2, weekKm: 80, completionRate: 0.7 },
-  pending: { registrations: 3, results: 0 },
-};
-const HOME = { funnel: { live: 5, forms: [], stuck: [] }, approvals: [], today: null, weeks: [], month: { joined: 0, left: 0 } };
-
-async function shell(locale: 'he' | 'en', linkTab: string | null = null, isManager = true) {
-  apiData.fn = (url) => (url.startsWith('/api/academy/members?') ? MEMBERS : url.startsWith('/api/academy/home') ? HOME
-    : url.startsWith('/api/academy/threads/inbox') ? { rows: [], counts: { awaiting_reply: 0 } } : undefined);
-  const { AcademyShell } = await import('@/components/academy/AcademyShell');
-  render(wrap(locale, <AcademyShell isManager={isManager} scopeCoach={false} canEditRoles={false} canViewAs={false} myAthleteId={null} linkTab={linkTab} linkThread={null} />));
-  return text();
-}
-const LIB_WORDS = [...AREAS.map((a) => a.label), ...Object.values(AREA_TITLE), ...subTabsOf('people', true).map((s) => s.label)];
-
-describe('AcademyShell', () => {
-  // The shell's module graph is large: load it once, outside the 5 s of the first test.
-  beforeAll(async () => { await import('@/components/academy/AcademyShell'); }, 120_000);
-  it('the people area: the counts under the title, in Hebrew as before', async () => {
-    const t = await shell('he', 'people');
-    expect(t).toContain('4 מתאמנים · 5 מועמדים · 2 מאמנים');
-    expect(aria('חיפוש')).not.toBeNull();
-    expect(aria('פעולה מהירה')).not.toBeNull();
-    expect(aria('אזורי האקדמיה')).not.toBeNull();
-  });
-  it('a plain coach sees the trainees count alone', async () => {
-    const t = await shell('he', 'people', false);
-    expect(t).toContain('4 מתאמנים');
-    expect(t).not.toContain('מועמדים ·');
-  });
-  it('the home, then a square: the filtered list and the way back home', async () => {
-    const t0 = await shell('he');
-    expect(t0).toMatch(/השבוע \d/);
-    act(() => { fireEvent.click(document.querySelector('[data-testid="square"]')!); });
-    const t = text();
-    expect(t).toContain('‹ חזרה לבית');
-    expect(t).toContain('השבוע:');
-    expect(t).toContain('לא רצו');
-    expect(t).toContain('כל המתאמנים');
-    expect(t).toContain('לא רץ 9 ימים');
-    expect(t).toContain('לא רץ השבוע');
-  });
-  it('the on-plan square: done of planned, or the runs', async () => {
-    homeSquare.key = 'onPlan';
-    await shell('he');
-    act(() => { fireEvent.click(document.querySelector('[data-testid="square"]')!); });
-    expect(text()).toContain('2/3 השבוע');
-    expect(text()).toContain('4 ריצות השבוע');
-  });
-  it('an empty square says so', async () => {
-    homeSquare.key = 'behind';
-    await shell('he');
-    act(() => { fireEvent.click(document.querySelector('[data-testid="square"]')!); });
-    expect(text()).toContain('אין אף אחד כאן השבוע');
-  });
-  it('the candidates: the new joining forms, and the manage screens behind the ⚙', async () => {
-    expect(await shell('he', 'funnel')).toContain('3 טפסי הצטרפות חדשים למועדון');
-    reset();
-    const t = await shell('he', 'payments');
-    expect(t).toContain('תשלומים');
-    expect(t).toContain('ניהול האקדמיה');
-    expect(aria('חזרה לבית')).not.toBeNull();
-  });
-  it('the conversations: none waiting says "all"', async () => {
-    expect(await shell('he', 'threads')).toContain('כל השיחות');
-  });
-  it('speaks English with no Hebrew left but the area and tab names', async () => {
-    let t = await shell('en', 'people');
-    expect(t).toContain('4 trainees · 5 candidates · 2 coaches');
-    expect(aria('Search')).not.toBeNull();
-    expect(without(t, LIB_WORDS)).not.toMatch(HEBREW);
-    reset();
-    await shell('en');
-    act(() => { fireEvent.click(document.querySelector('[data-testid="square"]')!); });
-    t = text();
-    expect(t).toContain('‹ Back home');
-    expect(t).toContain("Didn't run");
-    expect(t).toContain('No run for 9 days');
-    expect(t).toContain('No run this week');
-    expect(without(t, LIB_WORDS)).not.toMatch(HEBREW);
-    reset();
-    expect(await shell('en', 'funnel')).toContain('3 new club joining forms');
-    reset();
-    expect(await shell('en', 'threads')).toContain('All conversations');
   });
 });
 

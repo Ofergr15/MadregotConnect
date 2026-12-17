@@ -829,9 +829,6 @@ const kmShort = (m: number) => {
   return `${Number.isInteger(km) ? km : km.toFixed(1)}K`;
 };
 
-/** The one word a square's label can be (a tempo main set); AcademyShell reads it back. */
-export const TEMPO_SQUARE_LABEL = 'טמפו';
-
 /**
  * The square's label: `6×800`, `5×1K`, `טמפו`, `16K`. Digits and Latin only except the one
  * word, so it renders inside an LTR isolate.
@@ -843,13 +840,13 @@ export function squareLabel(workout: Pick<ParsedWorkout, 'steps' | 'name'>, refe
   const i = mainStepIndex(model);
   const main = i >= 0 ? model[i] : null;
   if (main?.kind === 'reps') {
-    if (toneOf(main.effort) === 't') return TEMPO_SQUARE_LABEL;
+    if (toneOf(main.effort) === 't') return 'טמפו';
     const len = main.work.measure === 'time'
       ? `${Math.round(main.work.value / 60)}′`
       : main.work.value >= 1000 ? kmShort(main.work.value) : String(main.work.value);
     return `${main.count}×${len}`;
   }
-  if (main?.kind === 'run' && main.effort && toneOf(main.effort) === 't') return TEMPO_SQUARE_LABEL;
+  if (main?.kind === 'run' && main.effort && toneOf(main.effort) === 't') return 'טמפו';
   const total = bookTotals(model, referenceSec).distanceM;
   return total > 0 ? kmShort(total) : workout.name;
 }
