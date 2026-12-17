@@ -2,6 +2,7 @@
 
 import { AlertTriangle, PartyPopper, Bell, Activity } from 'lucide-react';
 import Link from 'next/link';
+import { useTranslations } from 'next-intl';
 import { formatTime } from '@/lib/academy/benchmark';
 import { useApi } from '@/lib/api';
 import { Card, SkeletonCard } from '@/components/ui';
@@ -34,6 +35,7 @@ function Avatar({ url, name }: { url: string | null; name: string }) {
 }
 
 export function CoachPulse() {
+  const t = useTranslations('coachPulse');
   const { data } = useApi<PulseData>('/api/coach/pulse?days=14');
 
   if (!data) return <SkeletonCard className="mb-4" />; // true first load → shaped skeleton
@@ -45,23 +47,24 @@ export function CoachPulse() {
 
 
   const reasonLabel = (a: Attn) => {
-    if (a.painTimes >= 2) return `כאב ×${a.painTimes}${a.painDetail ? ` · ${a.painDetail}` : ''}`;
-    if (a.reasons.includes('pain')) return `כאב${a.painDetail ? ` · ${a.painDetail}` : ''}`;
-    if (a.reasons.includes('wants')) return 'בקשת משוב';
-    return 'אימון קשה מאוד';
+    const detail = a.painDetail ? ` · ${a.painDetail}` : '';
+    if (a.painTimes >= 2) return `${t('painTimes', { count: a.painTimes })}${detail}`;
+    if (a.reasons.includes('pain')) return `${t('pain')}${detail}`;
+    if (a.reasons.includes('wants')) return t('wantsFeedback');
+    return t('veryHard');
   };
 
   return (
     <Card variant="solid" className="mb-4" dir="rtl">
       <div className="flex items-center gap-2 mb-4">
         <Activity className="h-4 w-4 text-brand-600" />
-        <h2 className="text-sm font-semibold text-ink-700 uppercase tracking-wider">דופק המאמן</h2>
-        <span className="ms-auto text-2xs text-ink-400">14 ימים</span>
+        <h2 className="text-sm font-semibold text-ink-700 uppercase tracking-wider">{t('title')}</h2>
+        <span className="ms-auto text-2xs text-ink-400">{t('days', { count: 14 })}</span>
       </div>
 
       {attention.length > 0 && (
         <div className="mb-4">
-          <div className="flex items-center gap-1.5 mb-2"><AlertTriangle className="h-3.5 w-3.5 text-band-3" /><span className="text-xs font-bold text-band-3-ink">דורש תשומת לב</span></div>
+          <div className="flex items-center gap-1.5 mb-2"><AlertTriangle className="h-3.5 w-3.5 text-band-3" /><span className="text-xs font-bold text-band-3-ink">{t('needsAttention')}</span></div>
           <div className="space-y-1.5">
             {/* Two links per row, side by side, where there used to be one around
                 the whole thing. The row already went somewhere — the workout-feedback
@@ -114,7 +117,7 @@ export function CoachPulse() {
 
       {celebrate.length > 0 && (
         <div>
-          <div className="flex items-center gap-1.5 mb-2"><PartyPopper className="h-3.5 w-3.5 text-accent-600" /><span className="text-xs font-bold text-accent-900">לחגוג 🎉</span></div>
+          <div className="flex items-center gap-1.5 mb-2"><PartyPopper className="h-3.5 w-3.5 text-accent-600" /><span className="text-xs font-bold text-accent-900">{t('celebrate')}</span></div>
           <div className="space-y-1.5">
             {celebrate.slice(0, 5).map((c, i) => (
               <div key={`${c.athleteId}-${c.label}-${i}`} className="flex items-center gap-3 bg-page/50 rounded-2xl p-2.5">
@@ -131,7 +134,7 @@ export function CoachPulse() {
                   <Avatar url={c.avatarUrl} name={c.name} />
                   <span className="min-w-0 flex-1">
                     <span className="block text-sm font-semibold text-ink-700 truncate" dir="auto">{c.name}</span>
-                    <span className="block text-xs text-accent-900">שיא חדש · {c.label}</span>
+                    <span className="block text-xs text-accent-900">{t('newRecord')} · {c.label}</span>
                   </span>
                 </AthleteLink>
                 <span className="text-sm font-black text-ink-700 tabular-nums shrink-0">{formatTime(c.seconds)}</span>

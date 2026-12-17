@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import he from '../../messages/he.json';
+import en from '../../messages/en.json';
 
 /**
  * How the composer uses the characterization answers, asserted by reading the source.
@@ -11,6 +13,7 @@ import { join } from 'node:path';
  */
 
 const composer = readFileSync(join(process.cwd(), 'src/components/AcademyPlanComposer.tsx'), 'utf8');
+const copy = he.academyPlanComposer;
 
 describe('advisory, never blocking', () => {
   it('never disables a day or the push because of what the call said', () => {
@@ -24,7 +27,8 @@ describe('advisory, never blocking', () => {
 
   it('keeps the clash on the day it is about rather than in a list at the bottom', () => {
     expect(composer).toContain('clashByDay.get(day)');
-    expect(composer).toContain(': אין אימון ביום זה');
+    expect(composer).toContain("t('clashOne', { name: clash[0] })");
+    expect(copy.clashOne).toBe('{name}: אין אימון ביום זה');
   });
 });
 
@@ -49,17 +53,25 @@ describe('an absent answer stays absent', () => {
 describe('what the strip says', () => {
   it('shows the limitation verbatim and nothing derived from it', () => {
     expect(composer).toContain('{primaryInputs.limitation}');
-    expect(composer).toContain('מגבלה: ');
+    expect(composer).toContain("{t('limitation')} </span>{primaryInputs.limitation}");
+    expect(copy.limitation).toBe('מגבלה:');
   });
 
   it('wraps every number in a bidi isolate, like the rest of the RTL screens', () => {
-    const strip = composer.slice(composer.indexOf('משיחת האפיון של'), composer.indexOf('{/* Day slots */}'));
-    expect(strip).toContain('<bdi dir="ltr">{primaryInputs.weeklyKm}</bdi>');
-    expect(strip).toContain('<bdi dir="ltr">{countdown.weeks}</bdi>');
+    // The isolate is the `<num>` tag in the message; `num` is what renders it.
+    expect(composer).toContain('const num = (chunks: ReactNode) => <bdi dir="ltr">{chunks}</bdi>;');
+    const strip = composer.slice(composer.indexOf("t('fromCall'"), composer.indexOf('{/* Day slots */}'));
+    expect(strip).toContain("t.rich('currentVolume', { km: primaryInputs.weeklyKm, num })");
+    expect(strip).toContain("t.rich('raceWeeks', { weeks: countdown.weeks, num })");
+    for (const c of [copy, en.academyPlanComposer]) {
+      expect(c.currentVolume).toContain('<num>{km}</num>');
+      expect(c.raceWeeks).toContain('<num>{weeks}</num>');
+    }
   });
 
   it('says "at least" when the week\'s total is only a floor', () => {
-    expect(composer).toContain('j.partial ? `לפחות ${j.plannedKm}`');
+    expect(composer).toContain("j.partial ? t('atLeast', { km: j.plannedKm }) : j.plannedKm");
+    expect(copy.atLeast).toBe('לפחות {km}');
   });
 });
 
