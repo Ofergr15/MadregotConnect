@@ -366,6 +366,33 @@
     "scheduled": "Scheduled",
     "past": "Was in the circle"
   },
+  "coreAddConfirm": {
+    "cancel": "Cancel",
+    "confirmAddSend": "✓ Add to the core and send {count, plural, =1 {a notification} other {# notifications}}",
+    "confirmAddSilent": "✓ Add to the core, no notification",
+    "confirmRemove": "✓ Remove from the core",
+    "doneAdded": "✓ {name} is in the core",
+    "doneSent": " · sent {count, plural, =1 {a notification} other {# notifications}}: {list}",
+    "editText": "✏️ Edit the text",
+    "memberSince": "In the club since {date}",
+    "noPodiumBody": "No store order is open right now — when one opens, it will reach this person too, along with everyone.",
+    "noPodiumTitle": "Store order",
+    "now": "now",
+    "podiumLabel": "{title} is open",
+    "podiumSub": "Closes {when} · only to this person",
+    "pushOff": "Off — no notification will be sent",
+    "sentPodium": "the store order",
+    "sentWelcome": "welcome",
+    "statKm": "km",
+    "statQuality": "quality sessions",
+    "statRuns8": "runs in 8 wks",
+    "subtitleAdd": "All core runner benefits and store orders open up.",
+    "subtitleRemove": "Core benefits and orders close. No notification.",
+    "titleAdd": "Add {name} to the core?",
+    "titleRemove": "Remove {name} from the core?",
+    "welcomeLabel": "Welcome notification",
+    "welcomeSub": "Sent now, only to this person"
+  },
   "coreRunnersManager": {
     "actionFailed": "That didn't work",
     "additiveRule": "Screens ticked for <ltr>core_runner</ltr> in Tab Manager are added to what the athlete's role already allows — they don't replace it. So a coach who is a core runner gets both.",
@@ -404,6 +431,31 @@
     "approved": "Sign-in approved",
     "otherTab": "If you started signing in in another window or tab, go back to it — it will continue on its own.",
     "continueHere": "Continue in this tab"
+  },
+  "personalRecords": {
+    "badgeVolume": "VOL",
+    "bestMonth": "Biggest month",
+    "bestMonthDate": "{month} {year}",
+    "footnote": "Calculated automatically from your runs (Garmin / Strava). Times for an exact distance follow the watch's measurement, so they may differ slightly from an official race time.",
+    "fromSegment": "Fastest stretch within a longer run",
+    "km": "{km} km",
+    "longestRun": "Longest run",
+    "months": {
+      "apr": "April",
+      "aug": "August",
+      "dec": "December",
+      "feb": "February",
+      "jan": "January",
+      "jul": "July",
+      "jun": "June",
+      "mar": "March",
+      "may": "May",
+      "nov": "November",
+      "oct": "October",
+      "sep": "September"
+    },
+    "title": "Personal records",
+    "watchMeasured": "As measured by the watch: <n>{km}</n> km in <n>{time}</n>"
   },
   "staffHub": {
     "back": "Staff tools",
@@ -8797,5 +8849,26 @@
     "nobody": "Nobody has finished yet",
     "shareAll": "Share all packs",
     "hint": "Pick a look once for pack 1 — packs 2 and 3 get the same"
+  },
+  "weekWatchCard": {
+    "afterConnect": "Once connected, they'll reach your watch on their own",
+    "allSentSub": "<num>{n}</num> workouts · sync your watch so they show up on it",
+    "allSentTitle": "All of this week's workouts were sent to Garmin",
+    "coachSees": "Your coach can see this and can send them again.",
+    "connect": "Connect Garmin",
+    "dayJoiner": ", ",
+    "day_0": "Sun",
+    "day_1": "Mon",
+    "day_2": "Tue",
+    "day_3": "Wed",
+    "day_4": "Thu",
+    "day_5": "Fri",
+    "day_6": "Sat",
+    "fixable": "The Garmin connection expired. Reconnect in your profile and the workouts will arrive on their own.",
+    "hide": "Hide",
+    "missingMany": "<num>{n}</num> workouts this week are not on your watch",
+    "missingOne": "One workout this week is not on your watch",
+    "reasonDisconnected": "Garmin is not connected",
+    "reasonFailed": "Garmin did not receive them"
   }
 }

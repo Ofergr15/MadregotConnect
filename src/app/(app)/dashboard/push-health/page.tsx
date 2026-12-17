@@ -16,7 +16,7 @@ import type { DeliveryState, PushGroup, Tally } from '@/lib/push-deliveries';
 // ═════════════════════════════════════════════════════════════════════════════
 
 interface Summary {
-  ready: boolean; tally?: Tally; rate?: number | null;
+  ready: boolean; iosDevices?: number | null; tally?: Tally; rate?: number | null;
   byKind?: Array<{ kind: string; title: string | null; tally: Tally; rate: number | null }>;
   recent?: PushGroup[]; silent?: Array<{ athleteId: string; name: string; unshown: number }>;
 }
@@ -85,6 +85,7 @@ function Overview({ onOpen }: { onOpen: (nid: string) => void }) {
                 </div>
               ))}
             </div>
+            {data.iosDevices != null && <p className="mt-2 text-[12px] text-ink-500">אייפונים רשומים באפליקציה: <b className="tabular-nums text-ink-900">{data.iosDevices}</b></p>}
             {t.waiting > 0 && <p className="mt-2 text-[12px] text-ink-400">{t.waiting} עוד בחלון של 10 הדקות · {t.noDevice} בלי מכשיר · {t.muted} כיבו את הסוג</p>}
             {(data.silent?.length ?? 0) > 0 && (
               <div className="mt-2.5 rounded-[14px] border-[1.5px] border-[#FCA5A5] bg-[#FEF2F2] px-3 py-2.5 text-[13px] leading-snug text-ink-700">
