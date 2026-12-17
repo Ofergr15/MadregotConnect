@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'fs';
 import path from 'path';
+import { createTranslator } from 'next-intl';
 import he from '../../messages/he.json';
 import en from '../../messages/en.json';
 import { GUIDE_V1, GUIDE_V2, type GuideLabel } from '@/lib/academy/guide';
@@ -29,6 +30,24 @@ describe('academy guide labels', () => {
       if ('msg' in l) continue;
       expect(readFileSync(path.join(ROOT, l.file), 'utf8'), `${l.file}: ${l.check}`).toContain(l.check);
     }
+  });
+
+  it('the workout-sheet buttons it names are on the sheet', () => {
+    const sheet = readFileSync(path.join(ROOT, 'src/components/academy/WorkoutPlanSheet.tsx'), 'utf8');
+    const prefix = 'academy.workoutPlanSheet.';
+    const keys = labels.flatMap((l) => ('msg' in l && l.msg.startsWith(prefix) ? [l.msg.slice(prefix.length)] : []));
+    expect(keys).toEqual(['writeToCoach', 'replyToCoach']);
+    for (const k of keys) expect(sheet, k).toContain(`t('${k}', coach)`);
+  });
+
+  it('the write button reads right for the guide, a Hebrew name and a Latin one', () => {
+    const tHe = createTranslator({ locale: 'he', messages: he, namespace: 'academy.workoutPlanSheet' });
+    const tEn = createTranslator({ locale: 'en', messages: en, namespace: 'academy.workoutPlanSheet' });
+    const guide = labels.flatMap((l) => ('msg' in l && l.msg.endsWith('.writeToCoach') && l.values ? [l.values] : []));
+    expect(guide.map(({ coach, script }) => tHe('writeToCoach', { coach, script }))).toEqual(['לכתוב למאמן']);
+    expect(tHe('writeToCoach', { coach: 'דנה', script: 'hebrew' })).toBe('לכתוב לדנה');
+    expect(tHe('writeToCoach', { coach: 'Dana', script: 'other' })).toBe('לכתוב ל־Dana');
+    expect(tEn('writeToCoach', { coach: 'Dana', script: 'other' })).toBe('Write to Dana');
   });
 
   it('the tabs it names are the tabs a trainee gets', () => {
