@@ -1,13 +1,15 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { useLocale, useTranslations } from 'next-intl';
 import { Check, Copy, Send } from 'lucide-react';
 import { apiHeaders } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { LoadingBlock, Sheet } from '@/components/ui';
 import { joinHebrewList } from '@/lib/academy/members';
-import { ASSIGN_COACHES_LABEL, ONE_COACH_UNTIL_UPDATE } from '@/lib/academy/coach-picker';
 import { CoachesPicker } from './CoachesPicker';
+
+type T = ReturnType<typeof useTranslations<'admitSheets'>>;
 
 // ── Sending the form, and letting somebody in ────────────────────────────────
 //
@@ -27,24 +29,28 @@ export interface CandidateEmail {
 /** An academy coach the accept can pair with; `trainees` when the caller knows the load. */
 export interface FunnelCoach { id: string; name: string; trainees?: number }
 
-const TEMPLATE_LABEL: Record<string, string> = {
-  academy_invite: 'הזמנה לטופס',
-  academy_form_received: 'אישור טופס',
-  academy_accepted: 'התקבלת',
-  academy_approved: 'התקבלת',
+const TEMPLATE_LABEL: Record<string, 'templateInvite' | 'templateFormReceived' | 'templateAccepted'> = {
+  academy_invite: 'templateInvite',
+  academy_form_received: 'templateFormReceived',
+  academy_accepted: 'templateAccepted',
+  academy_approved: 'templateAccepted',
 };
+
+type StatusKey =
+  | 'statusDelivered' | 'statusSent' | 'statusDelayed' | 'statusBounced'
+  | 'statusComplained' | 'statusRefused' | 'statusFailed' | 'statusSkipped';
 
 /** What happened to it, as far as anyone knows. `sent` is only "Resend took it";
  *  the webhook is what promotes it to delivered or bounced. */
-const STATUS: Record<string, { label: string; tone: 'ok' | 'bad' | 'wait' }> = {
-  delivered: { label: 'נמסר', tone: 'ok' },
-  sent: { label: 'נשלח', tone: 'wait' },
-  delayed: { label: 'מתעכב', tone: 'wait' },
-  bounced: { label: 'חזר', tone: 'bad' },
-  complained: { label: 'סומן כספאם', tone: 'bad' },
-  refused: { label: 'נדחה', tone: 'bad' },
-  failed: { label: 'נכשל', tone: 'bad' },
-  skipped: { label: 'לא נשלח', tone: 'bad' },
+const STATUS: Record<string, { label: StatusKey; tone: 'ok' | 'bad' | 'wait' }> = {
+  delivered: { label: 'statusDelivered', tone: 'ok' },
+  sent: { label: 'statusSent', tone: 'wait' },
+  delayed: { label: 'statusDelayed', tone: 'wait' },
+  bounced: { label: 'statusBounced', tone: 'bad' },
+  complained: { label: 'statusComplained', tone: 'bad' },
+  refused: { label: 'statusRefused', tone: 'bad' },
+  failed: { label: 'statusFailed', tone: 'bad' },
+  skipped: { label: 'statusSkipped', tone: 'bad' },
 };
 
 function when(iso: string): string {
@@ -54,17 +60,20 @@ function when(iso: string): string {
 }
 
 export function EmailHistory({ emails }: { emails: CandidateEmail[] }) {
+  const t = useTranslations('admitSheets');
   if (!emails.length) return null;
   return (
     <div className="mt-5">
-      <h3 className="mb-1.5 text-xs font-bold text-ink-500">מיילים</h3>
+      <h3 className="mb-1.5 text-xs font-bold text-ink-500">{t('emailsTitle')}</h3>
       <ul className="divide-y divide-page rounded-card bg-page">
         {emails.map(e => {
-          const s = STATUS[e.status] ?? { label: e.status, tone: 'wait' as const };
+          const known = STATUS[e.status];
+          const s = known ? { label: t(known.label), tone: known.tone } : { label: e.status, tone: 'wait' as const };
+          const template = TEMPLATE_LABEL[e.template];
           return (
             <li key={e.id} className="flex min-h-[44px] items-center justify-between gap-2 px-3.5 py-2 text-sm">
               <span className="min-w-0 truncate text-ink-700" dir="auto">
-                {TEMPLATE_LABEL[e.template] ?? e.template}
+                {template ? t(template) : e.template}
                 <span className="text-xs text-ink-400"> · <bdi dir="ltr">{when(e.createdAt)}</bdi></span>
               </span>
               <span
@@ -97,22 +106,23 @@ async function patchCandidate(body: Record<string, unknown>) {
 /** The mail, rendered. Sandboxed with no permissions: it is our own html, but
  *  nothing in a preview should be able to run or navigate. */
 function MailPreview({ html, to }: { html: string | null; to: string | null }) {
+  const t = useTranslations('admitSheets');
   return (
     <div className="mt-3 overflow-hidden rounded-card border border-page bg-page">
       <div className="px-3 py-2 text-xs text-ink-500" dir="auto">
-        אל: {to ? <bdi dir="ltr">{to}</bdi> : <span className="text-accent-red-ink">אין מייל בכרטיס</span>}
+        {t('mailTo')} {to ? <bdi dir="ltr">{to}</bdi> : <span className="text-accent-red-ink">{t('noEmailOnCard')}</span>}
       </div>
       {html
-        ? <iframe title="תצוגה מקדימה של המייל" sandbox="" srcDoc={html} className="block h-[380px] w-full bg-white" />
+        ? <iframe title={t('previewTitle')} sandbox="" srcDoc={html} className="block h-[380px] w-full bg-white" />
         : <LoadingBlock />}
     </div>
   );
 }
 
-function sendError(json: any, fallback: string): string {
-  if (json?.code === 'needs-126') return 'צריך קודם להריץ את מיגרציה 126.';
-  if (json?.code === 'no_schema') return ONE_COACH_UNTIL_UPDATE;
-  if (json?.email && json.email.ok === false) return `המייל לא יצא: ${json.email.reason}`;
+function sendError(t: T, json: any, fallback: string): string {
+  if (json?.code === 'needs-126') return t('needsMigration126');
+  if (json?.code === 'no_schema') return t('oneCoachUntilUpdate');
+  if (json?.email && json.email.ok === false) return t('emailNotSent', { reason: json.email.reason });
   return json?.error || fallback;
 }
 
@@ -125,6 +135,7 @@ export function InviteSheet({
   candidateName: string;
   onDone: () => void;
 }) {
+  const t = useTranslations('admitSheets');
   const [note, setNote] = useState('');
   const [previewNote, setPreviewNote] = useState('');
   const [preview, setPreview] = useState<{ html: string; to: string | null } | null>(null);
@@ -150,7 +161,7 @@ export function InviteSheet({
     try {
       const { ok, json } = await patchCandidate({ id: candidateId, action: 'invite', send, note });
       if (!ok || (send && json.email?.ok === false)) {
-        setMessage({ ok: false, text: sendError(json, 'לא הצלחנו לשלוח') });
+        setMessage({ ok: false, text: sendError(t, json, t('sendFailed')) });
         if (ok) onDone();
         return;
       }
@@ -158,12 +169,12 @@ export function InviteSheet({
         setLink(json.url);
         try {
           await navigator.clipboard.writeText(json.url);
-          setMessage({ ok: true, text: 'הקישור הועתק — אפשר להדביק בוואטסאפ' });
+          setMessage({ ok: true, text: t('linkCopied') });
         } catch {
-          setMessage({ ok: true, text: 'העתיקו את הקישור מכאן:' });
+          setMessage({ ok: true, text: t('copyLinkFromHere') });
         }
       } else {
-        setMessage({ ok: true, text: 'ההזמנה נשלחה' });
+        setMessage({ ok: true, text: t('inviteSent') });
       }
       onDone();
     } finally {
@@ -172,20 +183,20 @@ export function InviteSheet({
   }
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange} title={`הזמנה לטופס · ${candidateName}`}>
+    <Sheet open={open} onOpenChange={onOpenChange} title={t('inviteTitle', { name: candidateName })}>
       <div className="px-4 pb-6">
         <p className="text-xs text-ink-500" dir="auto">
-          קישור אישי לטופס, עם השם, המייל והטלפון כבר ממולאים. השליחה מסמנת את הכרטיס, והטופס כשימולא יסמן ״טופס ✓״ לבד.
+          {t('inviteHint')}
         </p>
         <label className="mt-3 block">
-          <span className="mb-1 block text-[11px] font-semibold text-ink-500">מילה אישית (לא חובה)</span>
+          <span className="mb-1 block text-[11px] font-semibold text-ink-500">{t('personalNote')}</span>
           <textarea
             value={note}
             onChange={e => setNote(e.target.value)}
             onBlur={() => setPreviewNote(note)}
             rows={2}
             maxLength={500}
-            placeholder="היי, היה כיף לדבר…"
+            placeholder={t('notePlaceholder')}
             className="w-full rounded-card bg-page px-3 py-2.5 text-[16px] text-ink-900 placeholder:text-ink-400"
             dir="auto"
           />
@@ -212,7 +223,7 @@ export function InviteSheet({
             className="flex flex-[2] min-h-[48px] items-center justify-center gap-1.5 rounded-card bg-brand-600 text-sm font-bold text-white disabled:opacity-50"
           >
             <Send className="h-4 w-4" />
-            {busy === 'send' ? 'שולח…' : 'שליחה במייל'}
+            {busy === 'send' ? t('sending') : t('sendByEmail')}
           </button>
           <button
             type="button"
@@ -221,7 +232,7 @@ export function InviteSheet({
             className="flex flex-1 min-h-[48px] items-center justify-center gap-1.5 rounded-card bg-page text-sm font-bold text-ink-700 disabled:opacity-50"
           >
             <Copy className="h-4 w-4" />
-            {busy === 'copy' ? '…' : 'העתקת קישור'}
+            {busy === 'copy' ? '…' : t('copyLink')}
           </button>
         </div>
       </div>
@@ -247,6 +258,8 @@ export function AcceptSheet({
   presetCoachIds?: string[];
   onDone: () => void;
 }) {
+  const t = useTranslations('admitSheets');
+  const locale = useLocale();
   // "שיבוץ מאמנים" at the door: one coach or several, all equal (migration 135).
   const [coachIds, setCoachIds] = useState<string[]>(myId ? [myId] : []);
   const [preview, setPreview] = useState<{ html: string; to: string | null } | null>(null);
@@ -275,7 +288,7 @@ export function AcceptSheet({
     void patchCandidate({ id: candidateId, action: 'accept', preview: true, coachIds: previewKey.split(',') }).then(({ ok, json }) => {
       if (!live) return;
       if (ok) setPreview({ html: json.html, to: json.to ?? null });
-      else setMessage({ ok: false, text: json?.error || 'לא הצלחנו להכין את המייל' });
+      else setMessage({ ok: false, text: json?.error || t('prepareMailFailed') });
     });
     return () => { live = false; };
   }, [open, candidateId, previewKey, linked]);
@@ -285,31 +298,32 @@ export function AcceptSheet({
     setMessage(null);
     try {
       const { ok, json } = await patchCandidate({ id: candidateId, action: 'accept', coachIds });
-      if (!ok) { setMessage({ ok: false, text: sendError(json, 'הקבלה נכשלה') }); return; }
+      if (!ok) { setMessage({ ok: false, text: sendError(t, json, t('acceptFailed')) }); return; }
       onDone();
       if (json.email && json.email.ok === false) {
-        setMessage({ ok: false, text: `הקבלה נרשמה, אבל המייל לא יצא: ${json.email.reason}` });
+        setMessage({ ok: false, text: t('acceptedEmailFailed', { reason: json.email.reason }) });
         return;
       }
-      setMessage({ ok: true, text: `הקבלה לאקדמיה נרשמה · בליווי ${json.coachName}` });
+      setMessage({ ok: true, text: t('acceptedWith', { coach: json.coachName }) });
     } finally {
       setBusy(false);
     }
   }
 
-  const pickerCoaches = coaches.map(c => ({ coachId: c.id, coachName: c.id === myId ? `${c.name} (אני)` : c.name, trainees: c.trainees }));
-  const names = joinHebrewList(coachIds.map(id => coaches.find(c => c.id === id)?.name || '').filter(Boolean));
+  const pickerCoaches = coaches.map(c => ({ coachId: c.id, coachName: c.id === myId ? t('coachMe', { name: c.name }) : c.name, trainees: c.trainees }));
+  const chosen = coachIds.map(id => coaches.find(c => c.id === id)?.name || '').filter(Boolean);
+  const names = locale === 'he' ? joinHebrewList(chosen) : new Intl.ListFormat(locale, { type: 'conjunction' }).format(chosen);
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange} title={`קבלה לאקדמיה · ${candidateName}`}>
+    <Sheet open={open} onOpenChange={onOpenChange} title={t('acceptTitle', { name: candidateName })}>
       <div className="px-4 pb-6">
         {!linked ? (
           <p className="rounded-card bg-page px-3 py-3 text-sm text-ink-700" dir="auto">
-            לכרטיס עוד אין חשבון באפליקציה. מי שממלא את הטופס מקבל חשבון לבד; אחרת — חברו אותו בשורה ״חשבון באפליקציה״ בכרטיס.
+            {t('notLinked')}
           </p>
         ) : (
           <>
-            <p className="mb-1.5 px-1 text-[11px] font-semibold text-ink-500">{ASSIGN_COACHES_LABEL}</p>
+            <p className="mb-1.5 px-1 text-[11px] font-semibold text-ink-500">{t('assignCoaches')}</p>
             {isManager ? (
               <CoachesPicker
                 coaches={pickerCoaches}
@@ -320,10 +334,10 @@ export function AcceptSheet({
                 showLoad={coaches.some(c => typeof c.trainees === 'number')}
               />
             ) : (
-              <p className="rounded-card bg-page px-3 py-3 text-sm text-ink-700" dir="auto">{names || 'אין מאמן'}</p>
+              <p className="rounded-card bg-page px-3 py-3 text-sm text-ink-700" dir="auto">{names || t('noCoach')}</p>
             )}
             <p className="mt-2 text-xs text-ink-500" dir="auto">
-              הקבלה מאשרת את החשבון, משייכת למאמנים שסימנתם, ושולחת מייל ״התקבלת״ עם קישור כניסה — עם Strava או עם קוד במייל. Garmin — אחר כך, לא חובה.
+              {t('acceptHint')}
             </p>
             <MailPreview html={preview?.html ?? null} to={preview?.to ?? null} />
           </>
@@ -343,7 +357,7 @@ export function AcceptSheet({
             disabled={busy || !coachIds.length || message?.ok === true}
             className="mt-4 flex w-full min-h-[48px] items-center justify-center gap-1.5 rounded-card bg-brand-600 text-sm font-bold text-white disabled:opacity-50"
           >
-            {busy ? 'שולח…' : coachIds.length > 1 ? `קבלה ושליחה · ${coachIds.length} מאמנים` : 'קבלה ושליחה'}
+            {busy ? t('sending') : coachIds.length > 1 ? t('acceptAndSendMany', { count: coachIds.length }) : t('acceptAndSend')}
           </button>
         )}
       </div>
