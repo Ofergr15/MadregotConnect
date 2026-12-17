@@ -11054,5 +11054,30 @@
     "stopsNote": "עצירות: <n>{time}</n>",
     "strideTitle": "אורך צעד",
     "vo2Sub": "מגרמין, מהריצות האחרונות"
+  },
+  "zoneRows": {
+    "basis_band": "מוצע לפי הדבוקה",
+    "basis_coach": "מוצע לפי בסיס הקצב",
+    "basis_test": "מוצע לפי הטסט",
+    "edit": "עריכת {zone}",
+    "editedCount": "{n, plural, one {אזור אחד נקבע ביד} other {# אזורים נקבעו ביד}}",
+    "faster5": "מהיר ב־5 שניות",
+    "lapsed": "הטסט החדש החליף את הקצבים שקבעת ביד — אלה הקצבים המוצעים לפיו.",
+    "pacePerKm": "קצב לק״מ",
+    "previewHint": "✎ אחרי שמירת הבסיס — לכל מי שרוצה לשנות אזור.",
+    "resetToSuggested": "↺ חזרה למוצע",
+    "save": "שמירה",
+    "saveFailed": "לא נשמר — נסו שוב",
+    "setByCoach": "נקבע ע״י המאמן (מוצע <pace></pace>)",
+    "slower5": "איטי ב־5 שניות",
+    "suggestedPace": "קצב מוצע",
+    "title": "קצבים",
+    "typeOrStep": "אפשר להקליד, או ± 5 שניות · מוצע <pace></pace>",
+    "zone_easy": "קל",
+    "zone_interval": "אינטרוולים",
+    "zone_marathon_pace": "קצב מרתון",
+    "zone_sprint": "ספרינט",
+    "zone_tempo": "טמפו",
+    "zone_threshold": "סף"
   }
 }
