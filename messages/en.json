@@ -8139,13 +8139,13 @@
     "yesterday": "Yesterday"
   },
   "statisticsScreen": {
-    "totalKm": "Total km",
-    "totalHours": "Running hours",
-    "totalRuns": "Runs",
+    "activeWeeks": "Active weeks (last year)",
     "consistency": "Consistency",
     "currentStreak": "Current streak (weeks)",
     "longestStreak": "Longest streak",
-    "activeWeeks": "Active weeks (last year)"
+    "totalHours": "Running hours",
+    "totalKm": "Total km",
+    "totalRuns": "Runs"
   },
   "roleSwitcher": {
     "switchedTo": "Switched to the {view} view",
