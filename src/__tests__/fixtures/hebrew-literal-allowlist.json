@@ -133,7 +133,6 @@
   "components/academy/WatchDispatch.tsx",
   "components/academy/WeeklyQueue.tsx",
   "components/academy/WorkoutBook.tsx",
-  "components/academy/WorkoutFeedback.tsx",
   "components/academy/ZoneRows.tsx",
   "components/academy/book/AdjustScreen.tsx",
   "components/academy/book/BookFill.tsx",
