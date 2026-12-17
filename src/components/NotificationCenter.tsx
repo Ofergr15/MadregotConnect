@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { useTranslations } from 'next-intl';
 import { EVENING_OPEN, TOUR_PARAM, TOUR_VALUE } from '@/lib/whats-new/evening';
 import { Bell, Send, Trash2, Loader2, Clock, Repeat, CheckCircle, CheckCircle2, Users, Megaphone, Trophy, CalendarDays, GraduationCap, Activity, Plus, HelpCircle, X, BarChart3, Gift, Camera, ImagePlus } from 'lucide-react';
 import { cn, getPlanWeekStart, israelToday } from '@/lib/utils';
@@ -10,21 +11,23 @@ import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { Sheet, Button, ConfirmSheet, SegmentedControl, SkeletonList, EmptyState } from '@/components/ui';
 import { InsetRow, InsetSection } from '@/components/ui/InsetList';
 import { dateOffsetStr, minutesToHHMM, roundToStep, describeNotificationRow, isPastSchedule, SCHEDULE_STEP_MIN, type StatusIconKind } from '@/lib/notifications/scheduling';
+import { BROADCAST_TEMPLATES, SURVEY_PREVIEW_BODY_HE, workoutReminder, type BroadcastTemplateKey } from '@/lib/notifications/broadcast-templates';
 import { personMatches } from '@/lib/search/match';
 
 interface Group { id: string; name: string; }
 interface Athlete { id: string; name: string; email: string; isAcademy?: boolean; }
 
 // Preset categories that pre-fill the compose form so the admin doesn't type
-// everything each time. he+en so each athlete gets their language.
-const TEMPLATES = [
-  { key: 'workout', icon: Activity, label: 'אימון', titleHe: 'תזכורת אימון 🏃', bodyHe: 'אימון היום — נתראה!', titleEn: 'Workout reminder 🏃', bodyEn: "Today's workout — see you there!" },
-  { key: 'race', icon: Trophy, label: 'מרוץ', titleHe: 'מרוץ מתקרב 🏆', bodyHe: 'ההרשמה למרוץ הקרוב נפתחה — היכנסו לפרטים', titleEn: 'Upcoming race 🏆', bodyEn: 'Registration for the upcoming race is open — check the details' },
-  { key: 'event', icon: CalendarDays, label: 'אירוע', titleHe: 'אירוע חדש 📅', bodyHe: 'אירוע חדש נוסף ליומן המדרגות — היכנסו לפרטים', titleEn: 'New event 📅', bodyEn: 'A new event was added to the Madregot calendar — check it out' },
-  { key: 'announce', icon: Megaphone, label: 'הודעה', titleHe: 'הודעה מהצוות 📣', bodyHe: 'יש לנו הודעה חשובה לכל חברי המדרגות', titleEn: 'Team announcement 📣', bodyEn: 'An important announcement for all Madregot members' },
-  { key: 'academy', icon: GraduationCap, label: 'אקדמיה', titleHe: 'אקדמיה 🎓', bodyHe: 'עדכון חדש באקדמיית המדרגות — היכנסו לצפייה', titleEn: 'Academy 🎓', bodyEn: 'A new update in the Madregot Academy — check it out' },
-  { key: 'perk', icon: Gift, label: 'שותפות', titleHe: 'שותפות חדשה! 🎁', bodyHe: 'שותפות חדשה עם ספונסר של המדרגות נוספה — היכנסו לצפייה', titleEn: 'New partnership! 🎁', bodyEn: 'A new sponsor partnership was added — check it out' },
-  { key: 'photos', icon: Camera, label: 'תמונות', titleHe: 'תמונות חדשות עלו! 📸', bodyHe: 'תמונות מהריצה האחרונה זמינות לצפייה', titleEn: 'New photos! 📸', bodyEn: 'Photos from the last run are available to view' },
+// everything each time. The he+en text they fill in is BROADCAST_TEMPLATES, so
+// each athlete gets their language.
+const TEMPLATES: { key: BroadcastTemplateKey; icon: typeof Activity }[] = [
+  { key: 'workout', icon: Activity },
+  { key: 'race', icon: Trophy },
+  { key: 'event', icon: CalendarDays },
+  { key: 'announce', icon: Megaphone },
+  { key: 'academy', icon: GraduationCap },
+  { key: 'perk', icon: Gift },
+  { key: 'photos', icon: Camera },
 ];
 
 function nowTimeStr(): string {
@@ -32,16 +35,12 @@ function nowTimeStr(): string {
   // Round UP, not to nearest — a default has to still be in the future.
   return minutesToHHMM(Math.ceil((d.getHours() * 60 + d.getMinutes() + 1) / SCHEDULE_STEP_MIN) * SCHEDULE_STEP_MIN);
 }
-const QUICK_SCHEDULE_DAYS = [
-  { days: 0, label: 'היום' },
-  { days: 1, label: 'מחר' },
-  { days: 2, label: 'מחרתיים' },
-  { days: 3, label: 'בעוד 3 ימים' },
-  { days: 4, label: 'בעוד 4 ימים' },
-  { days: 7, label: 'בעוד שבוע' },
-];
+// Days from today; each one's label is notificationCenter.quickDays.d{days}.
+const QUICK_SCHEDULE_DAYS = [0, 1, 2, 3, 4, 7];
 
-interface UpcomingWorkout { dayOfWeek: number; dayName: string; name: string; type: string; }
+// `name` is '' when the plan gives the day none — the fallback word is picked
+// where it is shown (UI language) or sent (workoutReminder).
+interface UpcomingWorkout { dayOfWeek: number; name: string; type: string; }
 interface SurveyRow {
   id: string;
   question_he: string;
@@ -71,6 +70,7 @@ function NotificationRowView({ n, onCancel, onRemove }: {
   onCancel: (id: string) => void;
   onRemove: (id: string) => void;
 }) {
+  const t = useTranslations('notificationCenter');
   const [actionsOpen, setActionsOpen] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
 
@@ -99,14 +99,14 @@ function NotificationRowView({ n, onCancel, onRemove }: {
             <InsetRow
               icon={Clock}
               iconBg="bg-band-3"
-              label="ביטול תזמון"
+              label={t('cancelSchedule')}
               onClick={() => { setActionsOpen(false); onCancel(n.id); }}
             />
           )}
           <InsetRow
             icon={Trash2}
             iconBg="bg-accent-red"
-            label="מחיקה"
+            label={t('delete')}
             danger
             onClick={() => { setActionsOpen(false); setConfirmDeleteOpen(true); }}
           />
@@ -116,10 +116,10 @@ function NotificationRowView({ n, onCancel, onRemove }: {
       <ConfirmSheet
         open={confirmDeleteOpen}
         onOpenChange={setConfirmDeleteOpen}
-        title="למחוק את ההתראה?"
+        title={t('deleteTitle')}
         description={n.title_he}
-        confirmLabel="מחיקה"
-        cancelLabel="ביטול"
+        confirmLabel={t('delete')}
+        cancelLabel={t('cancel')}
         onConfirm={() => onRemove(n.id)}
       />
     </>
@@ -127,6 +127,8 @@ function NotificationRowView({ n, onCancel, onRemove }: {
 }
 
 export function NotificationCenter() {
+  const t = useTranslations('notificationCenter');
+  const tCommon = useTranslations('common');
   // Group list for the "send to group" picker. Same SWR key the Header uses on
   // every screen, so opening this panel doesn't re-run the groups+athletes join.
   const { data: groupsData } = useApi<{ groups?: Group[] }>('/api/groups');
@@ -173,7 +175,8 @@ export function NotificationCenter() {
   const [recurUnit, setRecurUnit] = useState<'day' | 'week'>('week');
   const [upcoming, setUpcoming] = useState<UpcomingWorkout[]>([]);
 
-  const applyTemplate = (tpl: typeof TEMPLATES[number]) => {
+  const applyTemplate = (key: BroadcastTemplateKey) => {
+    const tpl = BROADCAST_TEMPLATES[key];
     setTitleHe(tpl.titleHe); setBodyHe(tpl.bodyHe);
     setTitleEn(tpl.titleEn); setBodyEn(tpl.bodyEn);
     setMsg(null);
@@ -181,10 +184,11 @@ export function NotificationCenter() {
 
   // Pre-fill a reminder for a specific upcoming workout, scheduled to that day.
   const remindWorkout = (w: UpcomingWorkout) => {
-    setTitleHe('תזכורת אימון 🏃');
-    setBodyHe(`${w.dayName}: ${w.name}`);
-    setTitleEn('Workout reminder 🏃');
-    setBodyEn(w.name);
+    const tpl = workoutReminder(w.dayOfWeek, w.name);
+    setTitleHe(tpl.titleHe);
+    setBodyHe(tpl.bodyHe);
+    setTitleEn(tpl.titleEn);
+    setBodyEn(tpl.bodyEn);
     setAudienceType('all');
     setAudienceId('');
     // Auto-target that weekday: compute its date within the current plan week.
@@ -199,7 +203,7 @@ export function NotificationCenter() {
     } else {
       setScheduleType('now');
     }
-    setMsg('מוכן לשליחה — בדקו ושלחו ↓');
+    setMsg(t('readyToSend'));
   };
 
   const loadList = useCallback(async () => {
@@ -227,7 +231,6 @@ export function NotificationCenter() {
       if (d?.users) setAthletes(d.users.map((u: any) => ({ id: u.id, name: u.name, email: u.email, isAcademy: u.isAcademy === true })));
     }).catch(() => {});
     // This week's upcoming workouts (from the plan) for one-tap reminders.
-    const DN = ['ראשון','שני','שלישי','רביעי','חמישי','שישי','שבת'];
     // Session-gated now (requireMember), so this needs the bearer header — the
     // same treatment /api/admin/users gets above.
     apiHeaders().then(h => fetch('/api/dashboard/weekly', { headers: h })).then(r => r.ok ? r.json() : null).then(d => {
@@ -245,8 +248,7 @@ export function NotificationCenter() {
       );
       setUpcoming(days.map((x: any) => ({
         dayOfWeek: x.dayOfWeek,
-        dayName: `יום ${DN[x.dayOfWeek]}`,
-        name: x.sessions?.[0]?.name || x.type || 'אימון',
+        name: x.sessions?.[0]?.name || x.type || '',
         type: x.type || '',
       })));
     }).catch(() => {});
@@ -278,10 +280,10 @@ export function NotificationCenter() {
         body: form,
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.message || data.error || 'העלאה נכשלה');
+      if (!res.ok) throw new Error(data.message || data.error || t('errUpload'));
       setImageUrl(data.url);
     } catch (err: any) {
-      setImageError(err.message || 'העלאה נכשלה');
+      setImageError(err.message || t('errUpload'));
     } finally {
       setUploadingImage(false);
     }
@@ -289,9 +291,9 @@ export function NotificationCenter() {
 
   const submitSurvey = async () => {
     const cleanOptionsHe = surveyOptionsHe.map((o) => o.trim()).filter(Boolean);
-    if (!surveyQuestionHe.trim()) { setMsg('שאלה בעברית נדרשת'); return; }
-    if (cleanOptionsHe.length < 2) { setMsg('נדרשות לפחות 2 תשובות אפשריות'); return; }
-    if ((audienceType === 'group' || audienceType === 'athlete') && !audienceId) { setMsg('בחרו קהל יעד'); return; }
+    if (!surveyQuestionHe.trim()) { setMsg(t('errSurveyQuestion')); return; }
+    if (cleanOptionsHe.length < 2) { setMsg(t('errSurveyOptions')); return; }
+    if ((audienceType === 'group' || audienceType === 'athlete') && !audienceId) { setMsg(t('errAudience')); return; }
 
     setSending(true); setMsg(null);
     try {
@@ -321,13 +323,13 @@ export function NotificationCenter() {
 
   const submit = async () => {
     if (composeMode === 'survey') { await submitSurvey(); return; }
-    if (!titleHe.trim() || !bodyHe.trim()) { setMsg('כותרת ותוכן בעברית נדרשים'); return; }
-    if ((audienceType === 'group' || audienceType === 'athlete') && !audienceId) { setMsg('בחרו קהל יעד'); return; }
+    if (!titleHe.trim() || !bodyHe.trim()) { setMsg(t('errTitleBody')); return; }
+    if ((audienceType === 'group' || audienceType === 'athlete') && !audienceId) { setMsg(t('errAudience')); return; }
     if ((scheduleType === 'once_at' || scheduleType === 'recurring') && !scheduledAt) {
-      setMsg('בחרו תאריך ושעה'); return;
+      setMsg(t('errDateTime')); return;
     }
     if ((scheduleType === 'once_at' || scheduleType === 'recurring') && isPastSchedule(new Date(scheduledAt).toISOString(), Date.now())) {
-      setMsg('השעה שבחרת כבר עברה — בחרו שעה מאוחרת יותר'); return;
+      setMsg(t('errPastTime')); return;
     }
     setSending(true); setMsg(null);
     try {
@@ -384,14 +386,16 @@ export function NotificationCenter() {
   const scheduledList = list.filter(n => n.status === 'scheduled');
   const pastList = list.filter(n => n.status !== 'scheduled');
 
+  const selectedGroupName = groups.find(g => g.id === audienceId)?.name;
   const audienceSummary =
-    audienceType === 'all' ? 'כל הרצים'
-    : audienceType === 'academy' ? 'רצי האקדמיה'
-    : audienceType === 'group' ? (groups.find(g => g.id === audienceId)?.name ? `דבוקת "${groups.find(g => g.id === audienceId)?.name}"` : 'הדבוקה שנבחרה')
-    : (selectedAthleteName || 'הנמען שנבחר');
+    audienceType === 'all' ? t('summaryAll')
+    : audienceType === 'academy' ? t('summaryAcademy')
+    : audienceType === 'group' ? (selectedGroupName ? t('summaryGroup', { name: selectedGroupName }) : t('summaryGroupUnknown'))
+    : (selectedAthleteName || t('summaryAthleteUnknown'));
   const confirmDescription = composeMode === 'survey'
-    ? `הסקר יישלח ל${audienceSummary}`
-    : `ההתראה תישלח ל${audienceSummary}${scheduleType === 'now' ? ' עכשיו' : ' — מתוזמן'}`;
+    ? t('confirmSurvey', { audience: audienceSummary })
+    : t(scheduleType === 'now' ? 'confirmMessageNow' : 'confirmMessageScheduled', { audience: audienceSummary });
+  const dayNames = tCommon.raw('dayNames') as string[];
 
   // scheduledAt stays one 'YYYY-MM-DDTHH:mm' string (what the API + remindWorkout
   // already expect) — day and hour are just two views onto it, so quick-pick
@@ -402,15 +406,15 @@ export function NotificationCenter() {
   // be in the future regardless, so a plain morning default is fine there.
   const setSchedDate = (d: string) =>
     setScheduledAt(`${d}T${schedTime || (d === dateOffsetStr(0) ? nowTimeStr() : '07:00')}`);
-  const setSchedTime = (t: string) => setScheduledAt(`${schedDate || dateOffsetStr(0)}T${roundToStep(t)}`);
+  const setSchedTime = (time: string) => setScheduledAt(`${schedDate || dateOffsetStr(0)}T${roundToStep(time)}`);
 
   // Mirrors exactly what the service worker renders (src/app/sw.ts): app icon
   // fallback unless an image was attached (then icon+image both use it,
   // matching sw.ts's push handler), title/body verbatim. Surveys always push
   // the fixed "tap to answer" body — the question text itself only becomes
   // the title (see /api/admin/surveys route).
-  const previewTitle = (composeMode === 'survey' ? surveyQuestionHe : titleHe).trim() || 'כותרת ההתראה';
-  const previewBody = composeMode === 'survey' ? 'לחצו לענות על הסקר' : (bodyHe.trim() || 'תוכן ההתראה');
+  const previewTitle = (composeMode === 'survey' ? surveyQuestionHe : titleHe).trim() || t('previewTitle');
+  const previewBody = composeMode === 'survey' ? SURVEY_PREVIEW_BODY_HE : (bodyHe.trim() || t('previewBody'));
   // Surveys go out through /api/admin/surveys, which has no image_url field at
   // all — an image attached while composing a plain message (then switching
   // to survey mode without clearing it) can never actually be delivered, so
@@ -419,14 +423,14 @@ export function NotificationCenter() {
   const previewImageUrl = composeMode === 'survey' ? '' : imageUrl;
   const notifPreview = (
     <div>
-      <label className="text-xs font-semibold text-ink-400 mb-1.5 block">תצוגה מקדימה — כך זה יופיע במכשיר</label>
+      <label className="text-xs font-semibold text-ink-400 mb-1.5 block">{t('preview')}</label>
       <div className="rounded-2xl bg-white shadow-lg border border-black/5 overflow-hidden" dir="rtl">
         <div className="p-3 flex items-start gap-2.5">
           <img src={previewImageUrl || '/images/icon-192.png'} alt="" className="w-9 h-9 rounded-[10px] shrink-0 object-cover" />
           <div className="flex-1 min-w-0">
             <div className="flex items-center justify-between gap-2 mb-0.5">
               <span className="text-3xs font-bold text-ink-400 uppercase tracking-wide">Madregot</span>
-              <span className="text-3xs text-ink-400">עכשיו</span>
+              <span className="text-3xs text-ink-400">{t('previewNow')}</span>
             </div>
             <p className="text-[13px] font-bold text-ink-900 truncate" dir="auto">{previewTitle}</p>
             <p className="text-[13px] text-ink-900 line-clamp-2" dir="auto">{previewBody}</p>
@@ -451,17 +455,17 @@ export function NotificationCenter() {
           on mobile that collapsed into one giant stacked form with no
           navigation hierarchy or title bar. */}
       <div className="flex items-center justify-between mb-4">
-        <h3 className="font-bold text-ink-700">התראות</h3>
+        <h3 className="font-bold text-ink-700">{t('title')}</h3>
         <Button onClick={() => { reset(); setComposeOpen(true); }}>
           <Plus className="w-4 h-4" />
-          שליחת התראה
+          {t('sendNotification')}
         </Button>
       </div>
 
       {loading ? (
         <SkeletonList count={4} />
       ) : list.length === 0 ? (
-        <EmptyState icon={Bell} title="אין התראות עדיין" />
+        <EmptyState icon={Bell} title={t('empty')} />
       ) : (
         <div className="space-y-5">
           {/* Grouped by status, not by who it's going to — "all"/group/one
@@ -469,14 +473,14 @@ export function NotificationCenter() {
               already treats them, just no longer jumbled together in one
               flat list regardless of whether they've fired yet. */}
           {scheduledList.length > 0 && (
-            <InsetSection header="מתוזמן">
+            <InsetSection header={t('scheduled')}>
               {scheduledList.map(n => (
                 <NotificationRowView key={n.id} n={n} onCancel={cancel} onRemove={remove} />
               ))}
             </InsetSection>
           )}
           {pastList.length > 0 && (
-            <InsetSection header="היסטוריה">
+            <InsetSection header={t('history')}>
               {pastList.map(n => (
                 <NotificationRowView key={n.id} n={n} onCancel={cancel} onRemove={remove} />
               ))}
@@ -491,7 +495,7 @@ export function NotificationCenter() {
       {surveys.length > 0 && (
         <div className="mt-6">
           <h3 className="font-bold text-ink-700 mb-3 flex items-center gap-2">
-            <BarChart3 className="w-4 h-4 text-brand-600" /> סקרים
+            <BarChart3 className="w-4 h-4 text-brand-600" /> {t('surveys')}
           </h3>
           <div className="space-y-2">
             {surveys.map((s) => {
@@ -513,7 +517,7 @@ export function NotificationCenter() {
                       </div>
                     ))}
                   </div>
-                  <p className="text-2xs text-ink-400 mt-2">{s.totalResponses} תשובות</p>
+                  <p className="text-2xs text-ink-400 mt-2">{t('surveyResponses', { count: s.totalResponses })}</p>
                 </div>
               );
             })}
@@ -522,14 +526,14 @@ export function NotificationCenter() {
       )}
 
       {/* Compose — a bottom sheet instead of a permanently-rendered pane. */}
-      <Sheet open={composeOpen} onOpenChange={setComposeOpen} title="שליחת התראה">
+      <Sheet open={composeOpen} onOpenChange={setComposeOpen} title={t('sendNotification')}>
         <SegmentedControl
           className="mb-3"
           value={composeMode}
           onChange={(v) => { setComposeMode(v); setMsg(null); }}
           options={[
-            { value: 'message', icon: Megaphone, label: 'הודעה' },
-            { value: 'survey', icon: HelpCircle, label: 'סקר' },
+            { value: 'message', icon: Megaphone, label: t('modeMessage') },
+            { value: 'survey', icon: HelpCircle, label: t('modeSurvey') },
           ]}
         />
 
@@ -540,9 +544,9 @@ export function NotificationCenter() {
               {TEMPLATES.map(tpl => {
                 const Icon = tpl.icon;
                 return (
-                  <button key={tpl.key} onClick={() => applyTemplate(tpl)}
+                  <button key={tpl.key} onClick={() => applyTemplate(tpl.key)}
                     className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-page/40 hover:bg-ink-300/40 text-ink-700 text-xs font-semibold transition" dir="rtl">
-                    <Icon className="w-3.5 h-3.5 text-brand-600" /> {tpl.label}
+                    <Icon className="w-3.5 h-3.5 text-brand-600" /> {t(`templates.${tpl.key}`)}
                   </button>
                 );
               })}
@@ -550,21 +554,21 @@ export function NotificationCenter() {
 
             {/* Future workouts — one-tap reminder, auto-dated */}
             <div className="mb-3 rounded-xl bg-page/40 border border-page/40 p-2.5">
-              <p className="text-2xs font-bold text-ink-400 mb-1.5" dir="rtl">אימונים קרובים · תזכורת בלחיצה</p>
+              <p className="text-2xs font-bold text-ink-400 mb-1.5" dir="rtl">{t('upcomingWorkouts')}</p>
               {upcoming.length > 0 ? (
                 <div className="space-y-1">
                   {upcoming.map(w => (
                     <button key={w.dayOfWeek} onClick={() => remindWorkout(w)}
                       className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-card/60 hover:bg-page transition text-start" dir="rtl">
-                      <span className="text-xs text-ink-700 truncate">{w.dayName} · {w.name}</span>
-                      <span className="text-3xs font-bold text-brand-600 shrink-0">שלח תזכורת ←</span>
+                      <span className="text-xs text-ink-700 truncate">{t('dayName', { day: dayNames[w.dayOfWeek] })} · {w.name || t('workoutFallback')}</span>
+                      <span className="text-3xs font-bold text-brand-600 shrink-0">{t('sendReminder')}</span>
                     </button>
                   ))}
                 </div>
               ) : (
                 <div className="flex items-center justify-between gap-2 px-1 py-1.5" dir="rtl">
-                  <span className="text-xs text-ink-400">אין תוכנית לשבוע הזה עדיין</span>
-                  <a href="/dashboard/program" className="text-3xs font-bold text-brand-600 shrink-0">הוספת תוכנית ←</a>
+                  <span className="text-xs text-ink-400">{t('noPlan')}</span>
+                  <a href="/dashboard/program" className="text-3xs font-bold text-brand-600 shrink-0">{t('addPlan')}</a>
                 </div>
               )}
             </div>
@@ -574,19 +578,19 @@ export function NotificationCenter() {
         {/* תוכן — one visually distinct card per mode, instead of a
             continuous scroll of bare labeled inputs. */}
         <div className="rounded-2xl bg-page/40 border border-page/40 p-3 space-y-3 mb-3">
-          <p className="text-2xs font-bold text-ink-400 uppercase tracking-wide" dir="rtl">תוכן</p>
+          <p className="text-2xs font-bold text-ink-400 uppercase tracking-wide" dir="rtl">{t('content')}</p>
           {composeMode === 'message' ? (
             <>
               <div>
-                <label className="text-xs font-semibold text-ink-400">כותרת (עברית)</label>
-                <input dir="rtl" value={titleHe} onChange={e => setTitleHe(e.target.value)} className={inputCls} placeholder="לדוגמה: אימון היום ב-18:00" />
+                <label className="text-xs font-semibold text-ink-400">{t('titleHe')}</label>
+                <input dir="rtl" value={titleHe} onChange={e => setTitleHe(e.target.value)} className={inputCls} placeholder={t('titleHePlaceholder')} />
               </div>
               <div>
-                <label className="text-xs font-semibold text-ink-400">תוכן (עברית)</label>
-                <textarea aria-label="פרטי ההתראה" dir="rtl" value={bodyHe} onChange={e => setBodyHe(e.target.value)} rows={2} className={inputCls} placeholder="פרטי ההתראה" />
+                <label className="text-xs font-semibold text-ink-400">{t('bodyHe')}</label>
+                <textarea aria-label={t('bodyHePlaceholder')} dir="rtl" value={bodyHe} onChange={e => setBodyHe(e.target.value)} rows={2} className={inputCls} placeholder={t('bodyHePlaceholder')} />
               </div>
               <div>
-                <label className="text-xs font-semibold text-ink-400 mb-1.5 block" dir="rtl">תמונה (אופציונלי)</label>
+                <label className="text-xs font-semibold text-ink-400 mb-1.5 block" dir="rtl">{t('image')}</label>
                 <input
                   ref={imageFileRef}
                   type="file"
@@ -602,7 +606,7 @@ export function NotificationCenter() {
                       onClick={() => setImageUrl('')}
                       className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-accent-red hover:text-accent-red active:text-accent-red bg-card/60 hover:bg-page transition"
                     >
-                      <X className="w-3.5 h-3.5" /> הסרת תמונה
+                      <X className="w-3.5 h-3.5" /> {t('removeImage')}
                     </button>
                   </div>
                 ) : (
@@ -612,7 +616,7 @@ export function NotificationCenter() {
                     className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-sm font-medium text-brand-600 bg-brand-600/10 hover:bg-brand-600/20 transition disabled:opacity-50"
                   >
                     {uploadingImage ? <Loader2 className="w-4 h-4 animate-spin" /> : <ImagePlus className="w-4 h-4" />}
-                    {uploadingImage ? 'מעלה...' : 'הוספת תמונה'}
+                    {uploadingImage ? t('uploading') : t('addImage')}
                   </button>
                 )}
                 {imageError && <p className="text-xs text-accent-red mt-1.5" dir="rtl">{imageError}</p>}
@@ -632,11 +636,11 @@ export function NotificationCenter() {
           ) : (
             <>
               <div>
-                <label className="text-xs font-semibold text-ink-400">שאלה (עברית)</label>
-                <input dir="rtl" value={surveyQuestionHe} onChange={e => setSurveyQuestionHe(e.target.value)} className={inputCls} placeholder="לדוגמה: איזה יום מתאים לאימון נוסף?" />
+                <label className="text-xs font-semibold text-ink-400">{t('surveyQuestionHe')}</label>
+                <input dir="rtl" value={surveyQuestionHe} onChange={e => setSurveyQuestionHe(e.target.value)} className={inputCls} placeholder={t('surveyQuestionHePlaceholder')} />
               </div>
               <div>
-                <label className="text-xs font-semibold text-ink-400">תשובות אפשריות (עברית)</label>
+                <label className="text-xs font-semibold text-ink-400">{t('surveyOptionsHe')}</label>
                 <div className="space-y-2 mt-1">
                   {surveyOptionsHe.map((opt, i) => (
                     <div key={i} className="flex items-center gap-2">
@@ -645,7 +649,7 @@ export function NotificationCenter() {
                         value={opt}
                         onChange={e => setSurveyOptionsHe(surveyOptionsHe.map((o, j) => j === i ? e.target.value : o))}
                         className={inputCls}
-                        placeholder={`אפשרות ${i + 1}`}
+                        placeholder={t('surveyOption', { n: i + 1 })}
                       />
                       {surveyOptionsHe.length > 2 && (
                         <button
@@ -663,7 +667,7 @@ export function NotificationCenter() {
                     onClick={() => setSurveyOptionsHe([...surveyOptionsHe, ''])}
                     className="flex items-center gap-1.5 text-xs font-semibold text-brand-600 hover:text-brand-700"
                   >
-                    <Plus className="w-3.5 h-3.5" /> הוספת אפשרות
+                    <Plus className="w-3.5 h-3.5" /> {t('addOption')}
                   </button>
                 </div>
               </div>
@@ -696,22 +700,22 @@ export function NotificationCenter() {
         <div className="space-y-3">
           {/* קהל יעד — segmented control + contextual picker */}
           <div className="rounded-2xl bg-page/40 border border-page/40 p-3">
-            <label className="text-xs font-semibold text-ink-400">קהל יעד</label>
+            <label className="text-xs font-semibold text-ink-400">{t('audience')}</label>
             <SegmentedControl
               className="mt-1.5"
               value={audienceType}
               onChange={(v) => { setAudienceType(v); setAudienceId(''); }}
               options={[
                 // Four segments on a phone: words only, the icons pushed "כל הרצים" out.
-                { value: 'all', label: 'כל הרצים' },
-                { value: 'academy', label: 'אקדמיה' },
-                { value: 'group', label: 'דבוקה' },
-                { value: 'athlete', label: 'אדם' },
+                { value: 'all', label: t('audienceAll') },
+                { value: 'academy', label: t('audienceAcademy') },
+                { value: 'group', label: t('audienceGroup') },
+                { value: 'athlete', label: t('audienceAthlete') },
               ]}
             />
             {audienceType === 'academy' && (
               <span className="text-xs font-semibold text-[#0B6B35] mt-2 block" dir="rtl">
-                {academyCount > 0 ? `👥 ${academyCount} רצי אקדמיה יקבלו את זה` : 'אין עדיין רצי אקדמיה'}
+                {academyCount > 0 ? t('academyCount', { count: academyCount }) : t('academyEmpty')}
               </span>
             )}
             {audienceType === 'group' && (
@@ -723,7 +727,7 @@ export function NotificationCenter() {
                   options={groups.map(g => ({ value: g.id, label: g.name }))}
                 />
               ) : (
-                <span className="text-xs text-ink-400 mt-2 block" dir="rtl">אין דבוקות</span>
+                <span className="text-xs text-ink-400 mt-2 block" dir="rtl">{t('noGroups')}</span>
               )
             )}
             {audienceType === 'athlete' && (
@@ -739,7 +743,7 @@ export function NotificationCenter() {
                     <span className="text-2xs text-ink-400" dir="ltr">{selectedAthlete.email}</span>
                   </span>
                 ) : (
-                  <span className="text-ink-400">בחרו רץ…</span>
+                  <span className="text-ink-400">{t('pickAthletePlaceholder')}</span>
                 )}
               </button>
             )}
@@ -747,19 +751,19 @@ export function NotificationCenter() {
 
           {composeMode === 'message' && EVENING_OPEN && (
             <div className="rounded-2xl bg-page/40 border border-page/40 p-3">
-              <label className="text-xs font-semibold text-ink-400">לחיצה על ההתראה פותחת</label>
+              <label className="text-xs font-semibold text-ink-400">{t('opens')}</label>
               <SegmentedControl
                 className="mt-1.5"
                 value={opens}
                 onChange={setOpens}
                 options={[
-                  { value: 'app', label: 'את האפליקציה' },
-                  { value: 'tour', label: 'את ״מה חדש״' },
+                  { value: 'app', label: t('opensApp') },
+                  { value: 'tour', label: t('opensTour') },
                 ]}
               />
               {opens === 'tour' && (
                 <span className="text-xs text-ink-400 mt-2 block" dir="rtl">
-                  הסיור של הגרסה נפתח בכל מכשיר, גם במי שכבר ראה אותו או שהמכשיר חדש.
+                  {t('opensTourHint')}
                 </span>
               )}
             </div>
@@ -771,27 +775,27 @@ export function NotificationCenter() {
           {composeMode === 'message' && (
             <div className="rounded-2xl bg-page/40 border border-page/40 p-3 space-y-2">
               <div>
-                <label className="text-xs font-semibold text-ink-400">תזמון</label>
+                <label className="text-xs font-semibold text-ink-400">{t('schedule')}</label>
                 <SegmentedControl
                   className="mt-1"
                   value={scheduleType}
                   onChange={setScheduleType}
                   options={[
-                    { value: 'now', label: 'עכשיו' },
-                    { value: 'once_at', label: 'בזמן מסוים' },
-                    { value: 'recurring', label: 'חוזר' },
+                    { value: 'now', label: t('scheduleNow') },
+                    { value: 'once_at', label: t('scheduleOnce') },
+                    { value: 'recurring', label: t('scheduleRecurring') },
                   ]}
                 />
               </div>
               {(scheduleType === 'once_at' || scheduleType === 'recurring') && (
                 <div className="space-y-2">
                   <div className="flex flex-wrap gap-1.5">
-                    {QUICK_SCHEDULE_DAYS.map(q => {
-                      const targetDate = dateOffsetStr(q.days);
+                    {QUICK_SCHEDULE_DAYS.map(days => {
+                      const targetDate = dateOffsetStr(days);
                       const active = schedDate === targetDate;
                       return (
                         <button
-                          key={q.days}
+                          key={days}
                           type="button"
                           onClick={() => setSchedDate(targetDate)}
                           className={cn(
@@ -799,7 +803,7 @@ export function NotificationCenter() {
                             active ? 'bg-brand-600 text-white' : 'bg-page/40 text-ink-500 hover:bg-ink-300/40'
                           )}
                         >
-                          {q.label}
+                          {t(`quickDays.d${days}`)}
                         </button>
                       );
                     })}
@@ -812,7 +816,7 @@ export function NotificationCenter() {
               )}
               {scheduleType === 'recurring' && (
                 <div className="flex items-center gap-2">
-                  <span className="text-xs text-ink-400 shrink-0">כל</span>
+                  <span className="text-xs text-ink-400 shrink-0">{t('every')}</span>
                   <input
                     type="number"
                     min={1}
@@ -832,8 +836,8 @@ export function NotificationCenter() {
                     value={recurUnit}
                     onChange={setRecurUnit}
                     options={[
-                      { value: 'day', label: 'ימים' },
-                      { value: 'week', label: 'שבועות' },
+                      { value: 'day', label: t('unitDays') },
+                      { value: 'week', label: t('unitWeeks') },
                     ]}
                   />
                 </div>
@@ -846,7 +850,7 @@ export function NotificationCenter() {
           <button onClick={() => setConfirmSendOpen(true)} disabled={sending}
             className="w-full inline-flex items-center justify-center gap-2 min-h-[48px] bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-white font-bold rounded-lg transition">
             {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-            {composeMode === 'survey' ? 'שליחת סקר' : scheduleType === 'now' ? 'שליחה עכשיו' : 'תזמון'}
+            {composeMode === 'survey' ? t('sendSurvey') : scheduleType === 'now' ? t('sendNow') : t('schedule')}
           </button>
         </div>
       </Sheet>
@@ -857,21 +861,21 @@ export function NotificationCenter() {
       <ConfirmSheet
         open={confirmSendOpen}
         onOpenChange={setConfirmSendOpen}
-        title={composeMode === 'survey' ? 'לשלוח את הסקר?' : 'לשלוח את ההתראה?'}
+        title={composeMode === 'survey' ? t('confirmSurveyTitle') : t('confirmMessageTitle')}
         description={confirmDescription}
-        confirmLabel={composeMode === 'survey' ? 'שליחת הסקר' : scheduleType === 'now' ? 'שליחה עכשיו' : 'תזמון'}
-        cancelLabel="ביטול"
+        confirmLabel={composeMode === 'survey' ? t('confirmSurveySend') : scheduleType === 'now' ? t('sendNow') : t('schedule')}
+        cancelLabel={t('cancel')}
         danger={false}
         onConfirm={submit}
       />
 
       {/* Athlete picker — a searchable bottom sheet, replacing the raw
           native <select> dropdown. */}
-      <Sheet open={athletePickerOpen} onOpenChange={(o) => { setAthletePickerOpen(o); if (!o) setAthleteSearch(''); }} title="בחרו רץ">
-        <input aria-label="חיפוש…"
+      <Sheet open={athletePickerOpen} onOpenChange={(o) => { setAthletePickerOpen(o); if (!o) setAthleteSearch(''); }} title={t('pickAthlete')}>
+        <input aria-label={t('search')}
           value={athleteSearch}
           onChange={e => setAthleteSearch(e.target.value)}
-          placeholder="חיפוש…"
+          placeholder={t('search')}
           dir="rtl"
           className={cn(inputCls, 'mb-3')}
         />
@@ -886,7 +890,7 @@ export function NotificationCenter() {
             />
           ))}
           {filteredAthletes.length === 0 && (
-            <p className="px-4 py-6 text-center text-sm text-ink-400" dir="rtl">אין תוצאות</p>
+            <p className="px-4 py-6 text-center text-sm text-ink-400" dir="rtl">{t('noResults')}</p>
           )}
         </div>
       </Sheet>
