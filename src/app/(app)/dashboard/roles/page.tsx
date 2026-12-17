@@ -34,12 +34,16 @@ const ROLE_LABEL: Record<GrantableRole, string> = {
   academy_coach: 'מאמן אקדמיה',
   academy_manager: 'מנהל אקדמיה',
   admin: 'אדמין',
+  club_manager: 'מנהל מדרגות',
+  u21_coach: 'מאמן U21',
 };
 
 const ROLE_ROWS: Array<{ role: GrantableRole; title: string; description: string }> = [
   { role: 'coach', title: 'מאמן מועדון', description: 'נוכחות, קבוצות ועמוד הניהול' },
   { role: 'academy_coach', title: 'מאמן אקדמיה', description: 'רק המתאמנים שמשויכים אליו' },
   { role: 'academy_manager', title: 'מנהל אקדמיה', description: 'כל האקדמיה, מצטרפים ומאמנים' },
+  { role: 'club_manager', title: 'מנהל מדרגות', description: 'עמודי הצוות, בלי דיווחי כאב ובלי קביעת תפקידים' },
+  { role: 'u21_coach', title: 'מאמן U21', description: 'רק רצי U21 (נפתח עם הפעלת U21)' },
   { role: 'admin', title: 'אדמין', description: 'הכול, כולל קביעת תפקידים' },
 ];
 
@@ -48,6 +52,8 @@ const BADGE_TONE: Record<GrantableRole, string> = {
   academy_coach: 'bg-[#FDEBF3] text-[#A3175A]',
   academy_manager: 'bg-[#DDE1FF] text-brand-600',
   admin: 'bg-ink-700 text-white',
+  club_manager: 'bg-[#EDE4FF] text-[#5B2DB8]',
+  u21_coach: 'bg-[#E0F4EA] text-[#0B6B35]',
 };
 
 type Filter = 'any' | 'academyRunners' | 'core' | 'managers' | 'storyEditors' | 'coaches' | 'academy' | 'admin';

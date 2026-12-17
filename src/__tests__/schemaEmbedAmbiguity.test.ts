@@ -237,6 +237,31 @@ describe('schema: tables joined by more than one foreign key', () => {
     expect(ambiguousJunctions([{ sql: base, file: 'a' }, { sql: kudos, file: 'c' }])).toEqual([]);
   });
 
+  it('hints every embed of athletes FROM groups, since 451 added groups.leader_athlete_id', () => {
+    // 451: groups.leader_athlete_id → athletes is the reverse direction of athletes.group_id,
+    // so a `groups` select embedding a bare `athletes(` has two paths (PGRST201). It must say
+    // `athletes!group_id(…)` (members) or `athletes!leader_athlete_id(…)` (the leader).
+    const reverse = ambiguousPairs();
+    expect(reverse.has('groups->athletes')).toBe(false); // one key that way; the pair is the two directions
+    const offenders: string[] = [];
+    for (const file of sourceFiles(join(ROOT, 'src'))) {
+      const src = readFileSync(file, 'utf8');
+      for (const m of src.matchAll(/from\(\s*['"]groups['"]\s*\)[\s\S]{0,400}?\.select\(\s*[`'"]([\s\S]*?)[`'"]\s*[,)]/g)) {
+        if (/(^|[\s,:])athletes\s*\(/.test(m[1])) offenders.push(`${file.slice(ROOT.length + 1)}: ${m[1].trim().slice(0, 80)}`);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it('catches a bare athletes( embed in a groups select', () => {
+    const bad = "db.from('groups').select('id, athletes(id, name)')";
+    const good = "db.from('groups').select(`id, athletes:athletes!group_id(id, name)`)";
+    const re = /from\(\s*['"]groups['"]\s*\)[\s\S]{0,400}?\.select\(\s*[`'"]([\s\S]*?)[`'"]\s*[,)]/;
+    const hit = (s: string) => /(^|[\s,:])athletes\s*\(/.test(re.exec(s)![1]);
+    expect(hit(bad)).toBe(true);
+    expect(hit(good)).toBe(false);
+  });
+
   it('hints every embed of groups, since athletes has two keys to it', () => {
     const offenders: string[] = [];
     for (const file of sourceFiles(join(ROOT, 'src'))) {

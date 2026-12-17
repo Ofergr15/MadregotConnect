@@ -23,11 +23,12 @@ export type Lvl = 0 | 1 | 2 | 3;
 export type G = Grants & { __supers?: string[] };
 export const DRAFTABLE: ContentType[] = ['messages', 'surveys', 'cheers', 'circle'];
 export const LEVEL_TEXT: Record<Lvl, string> = { 0: 'לא', 1: 'רואה', 2: 'באישור', 3: 'מפרסם' };
-const ROLE_ORDER: GrantableRole[] = ['coach', 'academy_coach', 'academy_manager', 'admin'];
-const ROLE_HE: Record<string, string> = { admin: 'מנהל', coach: 'מאמן', academy_coach: 'מאמן אקדמיה', academy_manager: 'מנהל אקדמיה' };
+const ROLE_ORDER: GrantableRole[] = ['coach', 'academy_coach', 'academy_manager', 'u21_coach', 'club_manager', 'admin'];
+const ROLE_HE: Record<string, string> = { admin: 'מנהל', coach: 'מאמן', academy_coach: 'מאמן אקדמיה', academy_manager: 'מנהל אקדמיה', club_manager: 'מנהל מדרגות', u21_coach: 'מאמן U21' };
 
 export const isSuper = (p: RolePerson, g?: G) => !!g?.__supers?.includes(p.id);
-export const isStaff = (p: RolePerson, g?: G) => p.roles.length > 0 || isSuper(p, g);
+// u21_coach opens no staff gate (lib/auth/role-scope.ts), so it does not make a person staff here either.
+export const isStaff = (p: RolePerson, g?: G) => p.roles.some((r) => r !== 'u21_coach') || isSuper(p, g);
 
 export function levelOf(p: RolePerson, grants: G, k: ContentType): { level: Lvl; from: 'role' | 'switch' | 'grant' | null } {
   if (isStaff(p, grants)) return { level: 3, from: 'role' };
@@ -42,9 +43,11 @@ const list = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1
 export function roleLine(p: RolePerson, g: G): string {
   if (isSuper(p, g) && !p.roles.includes('admin')) return 'מנהל-על';
   if (p.roles.includes('admin')) return 'מנהל';
+  if (p.roles.includes('club_manager')) return 'מנהל מדרגות';
   if (p.roles.includes('academy_manager')) return 'מנהל אקדמיה';
   if (p.roles.includes('coach')) return 'מאמן';
   if (p.roles.includes('academy_coach')) return 'מאמן אקדמיה';
+  if (p.roles.includes('u21_coach')) return 'מאמן U21';
   return 'רץ';
 }
 export function sentence(p: RolePerson, g: G): string {
@@ -85,12 +88,14 @@ export async function savePodiumForOthers(athleteId: string, on: boolean): Promi
   return res.ok ? null : 'לא נשמר. נסו שוב.';
 }
 
-type GroupKey = 'admin' | 'coach' | 'academy_manager' | 'academy_coach' | 'share' | 'podium' | 'content' | 'numbers' | 'core' | 'trainee';
+type GroupKey = 'admin' | 'club_manager' | 'u21_coach' | 'coach' | 'academy_manager' | 'academy_coach' | 'share' | 'podium' | 'content' | 'numbers' | 'core' | 'trainee';
 const GROUPS: Array<{ key: GroupKey; title: string; sub: string; color: string; has: (p: RolePerson, g: G) => boolean; add?: (f: Flags) => Flags; addGrant?: (p: RolePerson) => Promise<string | null> }> = [
   { key: 'admin', title: 'מנהלים', sub: 'רואים ועושים הכל, כולל ההרשאות', color: '#5B2DB8', has: (p, g) => p.roles.includes('admin') || isSuper(p, g), add: (f) => ({ ...f, roles: [...f.roles, 'admin'] }) },
+  { key: 'club_manager', title: 'מנהלי מדרגות', sub: 'עמודי הצוות, בלי דיווחי כאב ובלי קביעת תפקידים', color: '#5B2DB8', has: (p) => p.roles.includes('club_manager'), add: (f) => ({ ...f, roles: [...f.roles, 'club_manager'] }) },
   { key: 'coach', title: 'מאמנים', sub: 'עמודי המאמנים, משוב ונוכחות, מפרסמים בתוכן', color: '#174EA6', has: (p) => p.roles.includes('coach'), add: (f) => ({ ...f, roles: [...f.roles, 'coach'] }) },
   { key: 'academy_manager', title: 'מנהלי אקדמיה', sub: 'כל האקדמיה: כל המתאמנים, המועמדים, השיבוץ והלוח', color: '#0B6B35', has: (p) => p.roles.includes('academy_manager'), add: (f) => ({ ...f, roles: [...f.roles, 'academy_manager'] }) },
   { key: 'academy_coach', title: 'מאמני אקדמיה', sub: 'רק המתאמנים שלהם: התוכנית, המשוב, הטסטים', color: '#34a853', has: (p) => p.roles.includes('academy_coach'), add: (f) => ({ ...f, roles: [...f.roles, 'academy_coach'] }) },
+  { key: 'u21_coach', title: 'מאמני U21', sub: 'רק רצי U21 — נפתח עם הפעלת U21', color: '#0B6B35', has: (p) => p.roles.includes('u21_coach'), add: (f) => ({ ...f, roles: [...f.roles, 'u21_coach'] }) },
   { key: 'share', title: 'משתפי האימון', sub: 'בוחרים רץ מכל דבוקה ומשתפים, מקבלים את ההתראה של הבוקר', color: '#B0186F', has: (p) => !!p.storyEditor, add: (f) => ({ ...f, storyEditor: true }) },
   { key: 'podium', title: 'מזמינים בפודיום עבור אחרים', sub: 'ממלאים ושולחים הזמנת פודיום בשם חבר, כשהסבב פתוח. מנהלים — תמיד', color: '#FF5A1F', has: (p, g) => !!(g as Grants)[p.id]?.podium?.forOthers, addGrant: (p) => savePodiumForOthers(p.id, true) },
   { key: 'content', title: 'מפרסמים בתוכן', sub: 'מי שאינו בצוות ויש לו חלק בתוכן — בדף של כל אחד', color: '#6d3fd6', has: (p, g) => !isStaff(p, g) && !!(g as Grants)[p.id]?.content },

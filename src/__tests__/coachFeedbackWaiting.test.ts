@@ -23,7 +23,7 @@ function from(table: string) {
 }
 
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({ from }) }));
-vi.mock('@/lib/auth/self-or-staff', () => ({ resolveVerifiedCaller: async () => ({ denied: null, caller: { athleteId: 'coach', email: 'c@x.com', isStaff: staff, isSuperUser: false } }) }));
+vi.mock('@/lib/auth/self-or-staff', () => ({ resolveVerifiedCaller: async () => ({ denied: null, caller: { athleteId: 'coach', email: 'c@x.com', isStaff: staff, isSuperUser: false, role: 'coach', roles: ['coach'] } }) }));
 // An academy coach: only their own trainee "mine".
 vi.mock('@/lib/academy/staff-scope', () => ({
   staffAthleteScope: async () => new Set(['mine']),

@@ -325,7 +325,7 @@ export async function PUT(request: Request) {
     const roles = grantedRoles(next.role, next.extra_roles);
     // Into הרשאות' log (lib/access/grants), in words: what changed, by whom.
     try {
-      const ROLE_HE: Record<string, string> = { admin: 'מנהל', coach: 'מאמן', academy_coach: 'מאמן אקדמיה', academy_manager: 'מנהל אקדמיה' };
+      const ROLE_HE: Record<string, string> = { admin: 'מנהל', coach: 'מאמן', academy_coach: 'מאמן אקדמיה', academy_manager: 'מנהל אקדמיה', club_manager: 'מנהל מדרגות', u21_coach: 'מאמן U21' };
       const changes: string[] = [];
       for (const r of roles) if (!before.includes(r)) changes.push(`+ ${ROLE_HE[r] ?? r}`);
       for (const r of before) if (!roles.includes(r)) changes.push(`− ${ROLE_HE[r] ?? r}`);
