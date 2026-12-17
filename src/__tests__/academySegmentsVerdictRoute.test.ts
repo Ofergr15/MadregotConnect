@@ -226,7 +226,8 @@ describe('GET /api/academy/segments?verdict=1', () => {
     expect(plans.length).toBeGreaterThan(0);
     for (const op of plans) {
       const statuses = op.calls.find(([m, a]) => m === 'in' && a[0] === 'status')?.[1][1];
-      expect(statuses).toEqual(['pushed', 'partial']);
+      expect(statuses).toEqual(['pushed', 'partial', 'published']);
+      expect(statuses).not.toContain('draft');
     }
   });
 
