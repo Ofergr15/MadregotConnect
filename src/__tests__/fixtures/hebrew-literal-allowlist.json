@@ -225,7 +225,6 @@
   "components/publish/PublishPreview.tsx",
   "components/publish/SurveySettings.tsx",
   "components/quality-session/SessionPhotos.tsx",
-  "components/records/Champions.tsx",
   "components/run-chat/AiMentionButton.tsx",
   "components/run-chat/PlanEditPrompt.tsx",
   "components/run-chat/RunChatAvatar.tsx",
