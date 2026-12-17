@@ -184,7 +184,6 @@
   "components/feed/NextSessionCard.tsx",
   "components/feed/StaffSessionPhotos.tsx",
   "components/home/NewsHome.tsx",
-  "components/install/ContinueOnPhone.tsx",
   "components/install/InstallGuide.tsx",
   "components/install/InstallScene.tsx",
   "components/install/IosPermissionPreview.tsx",

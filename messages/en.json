@@ -3357,7 +3357,28 @@
     "inappIosStep3": "From there you can add Madregot to your home screen",
     "inappAndroidStep2": "Choose \"Open in Chrome\"",
     "inappCopy": "Copy the link",
-    "inappCopied": "Link copied"
+    "inappCopied": "Link copied",
+    "continueOnPhone": {
+      "whyNotifTitle": "Notifications from the coach",
+      "whyNotifSub": "Replies to feedback, messages and likes from the group",
+      "whyReminderTitle": "A reminder the day before a workout",
+      "whyReminderSub": "And one-tap attendance confirmation",
+      "whyWatchTitle": "Watch sync",
+      "whyWatchSub": "Garmin and Strava — your run shows up without doing anything",
+      "eyebrowSaved": "✓ {name}Details saved",
+      "eyebrowClub": "Madregot running club",
+      "title": "Continue on your phone",
+      "subtitle": "Madregot is built for the phone. The coach can write to you, and your runs come in on their own.",
+      "sending": "Sending…",
+      "sent": "✓ Sent to your email",
+      "sendLink": "✉️ Email me the link",
+      "continueHere": "I'll stay on the computer for now",
+      "sentTo": "We sent it to <bdi>{to}</bdi>. Open the email on your phone and tap the link.",
+      "sentPlain": "We sent it. Open the email on your phone and tap the link.",
+      "error": "We couldn't send it right now. You can scan the code, or try again.",
+      "scan": "Scan with your phone camera",
+      "scanSub": "and your phone will guide you through the install, step by step"
+    }
   },
   "push": {
     "title": "Get notified when your coach replies",
