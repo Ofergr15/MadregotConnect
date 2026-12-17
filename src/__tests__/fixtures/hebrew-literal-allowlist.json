@@ -243,7 +243,6 @@
   "components/stories/StoryPerson.tsx",
   "components/stories/StoryTesterBar.tsx",
   "components/tour/TourOverlay.tsx",
-  "components/trainee/KmCard.tsx",
   "components/trainee/WeekRows.tsx",
   "components/ui/index.tsx",
   "components/week-setup/parts.tsx",
