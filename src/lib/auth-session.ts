@@ -515,6 +515,8 @@ const AUTH_ERROR_CODES: Record<string, ErrorCode> = {
   pending: 'pending',
   pending_approval: 'pending',
   inactive: 'inactive',
+  // What blockedFromApp actually answers for a revoked account.
+  'account-inactive': 'inactive',
   'Staff access required': 'staff_required',
 };
 
@@ -523,8 +525,5 @@ export function authErrorCode(result: { status: number; error: string }): ErrorC
 }
 
 export function authError(result: { status: number; error: string }): Response {
-  return new Response(JSON.stringify({ error: result.error, code: authErrorCode(result) }), {
-    status: result.status,
-    headers: { 'Content-Type': 'application/json' },
-  });
+  return Response.json({ error: result.error, code: authErrorCode(result) }, { status: result.status });
 }

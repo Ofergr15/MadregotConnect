@@ -254,7 +254,7 @@ export async function GET(request: Request) {
       (data || [])
         // Drop internal idempotency-ledger rows (not real member messages).
         .filter((r: any) => !String(r.url || '').startsWith('#ledger:') && !isPlaceholderRow(r))
-        .map((r: any) => shapeInboxItem(r, since, { isStaff: isStaffRole(a.role) })),
+        .map((r: any) => shapeInboxItem(r, since, { isStaff: isStaffRole(a.role), isAcademy: !!a.is_academy })),
       a.notification_prefs as Record<string, boolean> | null,
       isStaffRole(a.role),
       a.role,

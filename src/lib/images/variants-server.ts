@@ -1,5 +1,5 @@
 import sharp from 'sharp';
-import { variantPath } from '@/lib/images/variants';
+import { IMMUTABLE_CACHE_SECONDS, variantPath } from '@/lib/images/variants';
 
 // The sharp half of lib/images/variants.ts: render the WebP copies and upload them.
 
@@ -63,7 +63,7 @@ export async function storeVariants(
   }
   const done: number[] = [];
   for (const v of rendered) {
-    const { error } = await bucket.upload(v.path, v.body, { contentType: 'image/webp', upsert: true, cacheControl: '31536000' });
+    const { error } = await bucket.upload(v.path, v.body, { contentType: 'image/webp', upsert: true, cacheControl: IMMUTABLE_CACHE_SECONDS });
     if (error) console.warn('[images] variant upload failed:', v.path, error.message);
     else done.push(v.size);
   }

@@ -2,6 +2,7 @@ import type { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import type { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 import { normalizeWorkoutParts } from '@/lib/plans/normalize-plan';
+import { PLAN_STATUSES } from '@/lib/plans/plan-status';
 import { paceGroupKeyFor, type PaceGroupKey } from '@/lib/plans/pace-group';
 import { withGroupPaces } from '@/lib/plans/watch-paces';
 import { addDaysToDateStr, planWeekStartOf } from '@/lib/utils';
@@ -90,7 +91,7 @@ async function loadWatchEffect(
   const [{ data: plan }, { data: groups }, { data: athlete }, { data: delivered }] = await Promise.all([
     supabase.from('weekly_plans').select('id, parsed_workouts')
       .eq('coach_id', COACH_ID).eq('week_start_date', weekStart).is('athlete_id', null)
-      .in('status', ['pushed', 'partial']).order('status', { ascending: false }).limit(1).maybeSingle(),
+      .in('status', [...PLAN_STATUSES]).order('status', { ascending: false }).limit(1).maybeSingle(),
     supabase.from('groups').select('id, pace_profile').eq('coach_id', COACH_ID),
     supabase.from('athletes').select('id, name, email, garmin_auth').eq('id', p.athleteId).maybeSingle(),
     supabase.from('workout_deliveries').select('workout_date')

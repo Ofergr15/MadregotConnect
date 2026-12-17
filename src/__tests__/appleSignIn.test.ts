@@ -261,6 +261,39 @@ describe('POST /api/auth/apple', () => {
     expect(athletes.map((a) => a.apple_sub)).toEqual(['apple-sub-1', 'taken-sub']);
   });
 
+  it('link 409: this Apple ID on another account → apple-taken; no sub, email or account id in the body', async () => {
+    athletes = [member({ id: 'me', email: 'me@x.com' }), member({ id: 'other', email: 'o@x.com', apple_sub: 'taken-sub' })];
+    caller = { athleteId: 'me' };
+    const res = await POST(req({ action: 'link', identityToken: token({ sub: 'taken-sub', email: 'leak@icloud.com' }), nonce: RAW_NONCE }));
+    expect(res.status).toBe(409);
+    const text = await res.text();
+    expect(JSON.parse(text)).toEqual({ error: 'apple-taken' });
+    for (const secret of ['taken-sub', 'leak@icloud.com', 'o@x.com', 'other']) expect(text).not.toContain(secret);
+    expect(athletes.map((a) => a.apple_sub)).toEqual([null, 'taken-sub']);
+  });
+
+  it('link 409: the caller already holds a DIFFERENT Apple ID → already-linked-self, never re-pointed, nothing leaked', async () => {
+    athletes = [member({ id: 'me', email: 'me@x.com', apple_sub: 'my-old-sub' })];
+    caller = { athleteId: 'me' };
+    const res = await POST(req({ action: 'link', identityToken: token({ sub: 'new-sub', email: 'new@icloud.com' }), nonce: RAW_NONCE }));
+    expect(res.status).toBe(409);
+    const text = await res.text();
+    expect(JSON.parse(text)).toEqual({ error: 'already-linked-self' });
+    for (const secret of ['my-old-sub', 'new-sub', 'new@icloud.com']) expect(text).not.toContain(secret);
+    expect(athletes[0].apple_sub).toBe('my-old-sub');
+  });
+
+  it('link: the same Apple ID again is 200 (idempotent), no write, no sub in the body', async () => {
+    athletes = [member({ id: 'me', email: 'me@x.com', apple_sub: 'same-sub' })];
+    caller = { athleteId: 'me' };
+    const res = await POST(req({ action: 'link', identityToken: token({ sub: 'same-sub' }), nonce: RAW_NONCE }));
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(JSON.parse(text)).toEqual({ ok: true, linked: true });
+    expect(text).not.toContain('same-sub');
+    expect(athletes[0].apple_sub).toBe('same-sub');
+  });
+
   it('the JWKS comes from Apple, cached across requests', () => {
     expect(jwksFetch.mock.calls.length).toBeGreaterThanOrEqual(1);
     expect(jwksFetch.mock.calls.every((c) => String((c as unknown[])[0]) === 'https://appleid.apple.com/auth/keys')).toBe(true);

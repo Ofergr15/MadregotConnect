@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useTranslations } from 'next-intl';
 import type { ImageProps } from 'stream-chat-react';
 
 /**
@@ -10,10 +11,11 @@ import type { ImageProps } from 'stream-chat-react';
  * cannot crop the focused image.
  */
 export function RunChatImage(item: ImageProps & { layout?: 'thumbnail' | 'full' }) {
+  const t = useTranslations('runChat');
   const [open, setOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
   const src = item.imageUrl;
-  const alt = item.alt || item.title || 'תוכנית אימון';
+  const alt = item.alt || item.title || t('imageAlt');
 
   useEffect(() => {
     setMounted(true);
@@ -56,7 +58,7 @@ export function RunChatImage(item: ImageProps & { layout?: 'thumbnail' | 'full' 
               type="button"
               className="run-chat-lightbox__close"
               onClick={() => setOpen(false)}
-              aria-label="סגור"
+              aria-label={t('imageClose')}
             >
               ×
             </button>
@@ -73,7 +75,7 @@ export function RunChatImage(item: ImageProps & { layout?: 'thumbnail' | 'full' 
           item.layout === 'full' ? 'run-chat-laps-panel' : ''
         }`}
         onClick={() => setOpen(true)}
-        aria-label="הגדל תמונה"
+        aria-label={t('imageEnlarge')}
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={src} alt={alt} />

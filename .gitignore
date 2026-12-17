@@ -54,3 +54,4 @@ heb.traineddata
 
 # eslint --cache (CI, task 228)
 .eslintcache
+.env*

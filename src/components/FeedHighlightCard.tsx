@@ -365,6 +365,7 @@ export function FeedHighlightCard() {
  * until the story is seen (the circles' seen list), then sits still until the window closes.
  */
 function WeekRecapPill() {
+  const t = useTranslations('feedHighlight');
   const { data } = useApi<{ story: WeekStoryData | null }>('/api/week-story');
   const story = data?.story ?? null;
   const [seen, setSeen] = useState(false);
@@ -387,10 +388,10 @@ function WeekRecapPill() {
       className={`wk-recap absolute top-3 left-3 z-[1] flex flex-col items-start rounded-2xl px-3 py-1.5 text-start text-white ${seen ? '' : 'live'}`}
     >
       <span className="flex items-center gap-1 text-[13px] font-extrabold leading-[1.2]">
-        <span className="wk-recap-sp leading-none" aria-hidden>✨</span>הסיכום
+        <span className="wk-recap-sp leading-none" aria-hidden>✨</span>{t('recapPillTop')}
       </span>
       <span className="flex items-center gap-0.5 text-[13px] font-extrabold leading-[1.2]">
-        השבועי שלך<ChevronRight className="h-3.5 w-3.5 rtl:rotate-180" strokeWidth={3} aria-hidden />
+        {t('recapPillBottom')}<ChevronRight className="h-3.5 w-3.5 rtl:rotate-180" strokeWidth={3} aria-hidden />
       </span>
     </button>
   );

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireCallerForAthlete } from '@/lib/auth/self-or-staff';
-import { AVATAR_VARIANT_SIZES, withVariantMarker } from '@/lib/images/variants';
+import { AVATAR_VARIANT_SIZES, IMMUTABLE_CACHE_SECONDS, withVariantMarker } from '@/lib/images/variants';
 import { storeVariants } from '@/lib/images/variants-server';
 
 export const dynamic = 'force-dynamic';
@@ -17,8 +17,18 @@ const UPLOAD_FAILED = 'Upload failed, please try again';
 // club member's profile photo with any image — visible to the whole club in the
 // feed, leaderboards and member list, with nothing to show who did it.
 export async function POST(request: Request) {
+  // Q-163: a body that isn't multipart is the caller's mistake, not a server failure.
+  const contentType = request.headers.get('content-type') ?? '';
+  if (!/^multipart\/form-data/i.test(contentType)) {
+    return NextResponse.json({ error: 'Content-Type must be multipart/form-data' }, { status: 400 });
+  }
   try {
-    const form = await request.formData();
+    let form: FormData;
+    try {
+      form = await request.formData();
+    } catch {
+      return NextResponse.json({ error: 'Malformed multipart/form-data body' }, { status: 400 });
+    }
     const file = form.get('file') as File | null;
     const athleteId = form.get('athleteId') as string | null;
 
@@ -35,12 +45,13 @@ export async function POST(request: Request) {
     const supabase = createServerClient();
     const ext = (file.name.split('.').pop() || 'jpg').toLowerCase();
     const buffer = Buffer.from(await file.arrayBuffer());
-    // Stable path per athlete (upsert) so re-uploads overwrite; cache-bust via ?v=.
+    // Stable path per athlete (upsert) so re-uploads overwrite; cache-bust via ?v=,
+    // which is also what makes the year-long cache safe: a new photo is a new URL.
     const path = `${athleteId}.${ext}`;
 
     const { error: uploadError } = await supabase.storage
       .from('avatars')
-      .upload(path, buffer, { contentType: file.type, upsert: true });
+      .upload(path, buffer, { contentType: file.type, upsert: true, cacheControl: IMMUTABLE_CACHE_SECONDS });
     if (uploadError) {
       // The storage error names buckets, policies and paths: logged here, never sent.
       console.error('Avatar upload: storage rejected the upload:', uploadError.message);

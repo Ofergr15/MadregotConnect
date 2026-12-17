@@ -4,6 +4,7 @@ import { resolveVerifiedCaller, type VerifiedCaller } from '@/lib/auth/self-or-s
 import { enablementRows } from '@/lib/features/server';
 import { resolveClubScope } from '@/lib/features/flags';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
+import { fetchAllRows } from '@/lib/supabase/paginate';
 import { notifyAthlete } from '@/lib/push';
 import { youthMessageCopy } from '@/lib/notifications/copy';
 import { isStaffRow, sameWorldRecipients, youthAthleteIds } from './world';
@@ -133,11 +134,11 @@ export async function listThreads(db: Db): Promise<YouthThreadSummary[]> {
   const youth = await youthAthleteIds(db);
   if (youth.failed) throw new Error('youth read failed');
   if (youth.ids.size === 0) return [];
-  const { data, error } = await db.from(YOUTH_MESSAGES_TABLE).select(YOUTH_MESSAGE_COLS)
-    .in('athlete_id', [...youth.ids]).order('created_at', { ascending: false }).limit(2000);
-  if (error) throw error;
+  // Paged: `.limit(2000)` was cut at 1000, and a thread quiet for longer than that disappeared.
+  const rows = await fetchAllRows<YouthMessageRow>((from, to) => db.from(YOUTH_MESSAGES_TABLE).select(YOUTH_MESSAGE_COLS)
+    .in('athlete_id', [...youth.ids]).order('created_at', { ascending: false }).order('id').range(from, to));
   const latest = new Map<string, YouthMessageRow>();
-  for (const r of (data || []) as YouthMessageRow[]) if (!latest.has(r.athlete_id)) latest.set(r.athlete_id, r);
+  for (const r of rows) if (!latest.has(r.athlete_id)) latest.set(r.athlete_id, r);
   const names = await namesOf(db, [...latest.keys(), ...[...latest.values()].map((r) => r.sender_id)]);
   return [...latest.values()].map((r) => ({
     athleteId: r.athlete_id,

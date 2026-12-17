@@ -1,17 +1,21 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
-import { requireSession, authError } from '@/lib/auth-session';
+import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isMissingTable } from '@/lib/supabase/schema-drift';
 import { toHistory } from '@/lib/store/order-history';
 
 export const dynamic = 'force-dynamic';
 
 // GET /api/admin/store/orders/[id]/history → { history: [{ from, to, by: { id, name }, at }] }, newest first.
-// Staff only. 503 until migration 231 is applied.
+// Admin + super user only, like the order itself. 503 until migration 231 is applied.
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const auth = await requireSession(request);
-  if (!auth.ok) return authError(auth);
-  if (!auth.user.isStaff) return NextResponse.json({ error: 'Staff access required' }, { status: 403 });
+  const { denied, caller } = await resolveVerifiedCaller(request);
+  if (denied) return denied;
+  // MANAGER ONLY (owner 15.12), the same gate as /api/admin/finance and /api/academy/payments:
+  // who ordered what and for how much is payment data, so a coach — staff — gets 403 here.
+  if (!(caller.isSuperUser || caller.role === 'admin')) {
+    return NextResponse.json({ error: 'Manager access required', code: 'forbidden' }, { status: 403 });
+  }
   try {
     const { id } = await params;
     const { data, error } = await createServerClient()

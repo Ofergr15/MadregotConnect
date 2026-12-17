@@ -1,3 +1,4 @@
+import { omitStoredGps, youthGpsStoreGuard } from '@/lib/youth/no-gps-store';
 import { workoutTitleOf } from '@/lib/run-analysis/workout';
 import { isGarminStrength } from '@/lib/activities/kinds';
 import { syncGarminStrength } from '@/lib/activities/strength-sync';
@@ -5,6 +6,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { GarminClient } from '@/lib/garmin/client';
 import { COACH_ID } from '@/lib/constants';
+import { activityLocalDateStr } from '@/lib/utils';
 import { notifyAthlete, notifyTeammatesOfActivity } from '@/lib/push';
 import { activitySyncedCopy } from '@/lib/notifications/copy';
 import { checkAndAwardBadges } from '@/lib/badges/award-engine';
@@ -154,6 +156,8 @@ export async function runSyncRequest(request: Request) {
     // poll) passes what it can spare; never more than this pass's own budget.
     const budget = typeof budgetMs === 'number' && budgetMs > 0 ? Math.min(budgetMs, BROADCAST_BUDGET_MS) : BROADCAST_BUDGET_MS;
     const supabase = createServerClient();
+    // S5 (flag `youth_no_gps_store`, off): no GPS stored for a U21 youth's run (lib/youth/no-gps-store.ts).
+    const noYouthGps = await youthGpsStoreGuard(supabase);
 
     // .returns<SyncAthleteRow[]>() — cols is a runtime string (not a literal), so Supabase
     // can't infer a field-shaped row type from it; that would otherwise fall
@@ -199,7 +203,7 @@ export async function runSyncRequest(request: Request) {
     }
 
     let totalSynced = 0;
-    const results: Array<{ athleteId: string; name: string; synced: number; strength?: { inserted: number; upgraded: number; setsFetched: number }; upgradedFromStrava?: number; sameDeviceDupes?: number; profileFilled?: string[]; error?: string }> = [];
+    const results: Array<{ athleteId: string; name: string; synced: number; strength?: { inserted: number; upgraded: number; setsFetched: number }; upgradedFromStrava?: number; sameDeviceDupes?: number; profileFilled?: string[]; authFailed?: boolean; error?: string }> = [];
     const skipped: string[] = [];
     const backedOff: string[] = [];
     const startedAt = Date.now();
@@ -234,8 +238,11 @@ export async function runSyncRequest(request: Request) {
           // A rejected credential is the one failure the athlete has to act on, and
           // until now it was indistinguishable from a Garmin blip: both landed in
           // `results` and the profile screen went on saying "Connected" either way.
-          if (looksLikeAuthFailure(fetchErr)) await markFailed(athlete);
-          results.push({ athleteId: athlete.id, name: athlete.name, synced: 0, error: `Fetch failed: ${fetchErr.message}` });
+          // `authFailed` is the field a member's own sync reads to say "reconnect" instead
+          // of "up to date" — `error` is free text and also carries non-failures.
+          const authFailed = looksLikeAuthFailure(fetchErr);
+          if (authFailed) await markFailed(athlete);
+          results.push({ athleteId: athlete.id, name: athlete.name, synced: 0, ...(authFailed ? { authFailed: true } : {}), error: `Fetch failed: ${fetchErr.message}` });
           continue;
         }
 
@@ -475,6 +482,7 @@ export async function runSyncRequest(request: Request) {
               .upsert(payload, { onConflict: 'athlete_id,garmin_activity_id', ignoreDuplicates: true })
               .select('id, garmin_activity_id');
 
+          if (noYouthGps(athlete.id)) for (let i = 0; i < rows.length; i++) rows[i] = omitStoredGps(rows[i]);
           const upgradeRows = rows.slice(newActivities.length);
           let payload: Record<string, unknown>[] = rows.slice(0, newActivities.length);
           // An empty upsert is a wasted round trip at best, so a batch of nothing
@@ -622,7 +630,10 @@ export async function runSyncRequest(request: Request) {
           // a reason to ask anyone how their session went.
           if (!suppressPush && newActivities.length > 0) {
             const newest = newActivities.reduce((a, b) => (new Date(a.startTimeLocal) > new Date(b.startTimeLocal) ? a : b));
-            await notifyMainWorkoutFeedback({ athleteId: athlete.id, dateStr: newest.startTimeLocal.split('T')[0] });
+            // Garmin's startTimeLocal is "2026-07-12 06:01:40" (a space, no T), so
+            // split('T') returned the whole string and the prompt's day query never
+            // matched: no Garmin member got "how was your workout?".
+            await notifyMainWorkoutFeedback({ athleteId: athlete.id, dateStr: activityLocalDateStr(newest.startTimeLocal) });
           }
 
           // "Customize your post" nudge — same sheet the Strava client-side
@@ -781,6 +792,7 @@ export async function PATCH(request: Request) {
     }
 
     const supabase = createServerClient();
+    const noYouthGps = await youthGpsStoreGuard(supabase);
     const { searchParams } = new URL(request.url);
     const requestedMode = searchParams.get('mode');
     const mode = requestedMode === 'missing' || requestedMode === 'workout'
@@ -922,14 +934,16 @@ export async function PATCH(request: Request) {
         // route came back — writing [] would clobber an existing polyline and
         // re-fire migration 047's trigger to null out route_preview.
         const { gps_points, has_polyline, ...scalars } = mapped;
+        // S5 (flag `youth_no_gps_store`, off): a U21 youth's run gets no place, point or trace here.
+        const noGpsHere = noYouthGps(act.athlete_id);
         const update: Record<string, unknown> = Object.fromEntries(
-          Object.entries(scalars).filter(([, v]) => v != null),
+          Object.entries(noGpsHere ? omitStoredGps(scalars as Record<string, unknown>) : scalars).filter(([, v]) => v != null),
         );
-        if (has_polyline) {
+        if (!noGpsHere && has_polyline) {
           update.gps_points = gps_points;
           update.has_polyline = true;
           routesAdded++;
-        } else if (act.has_polyline) {
+        } else if (!noGpsHere && act.has_polyline) {
           // Garmin has no polyline for this run, yet the flag claims one. Clear
           // it so `hasRoute` in lib/feed/project.ts stops promising a map that
           // can never be drawn. gps_points stays NULL rather than [] — "not

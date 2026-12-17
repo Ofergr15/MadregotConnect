@@ -6,8 +6,9 @@ import { normalizeParsedWorkouts, normalizeWorkoutParts } from '@/lib/plans/norm
 import { revalidateWeeklyPlans } from '@/lib/plans/cache';
 import { pushWeekToAthlete } from '@/lib/garmin/push-week';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
-import { notifyAthlete } from '@/lib/push';
+import { notifyAthlete, notifyAthletes, type NotifyAthleteOptions } from '@/lib/push';
 import { recipientsForKind } from '@/lib/notifications/routing';
+import { planChangedStaffCopy, planParsedCopy, planPublishedCopy, planReadyCopy } from '@/lib/notifications/catalog';
 import { COACH_ID } from '@/lib/constants';
 import { resolveGroup, addDaysToDateStr } from '@/lib/utils';
 import { annotatePlan, stripAnnotations } from './provenance';
@@ -17,6 +18,14 @@ import { classifyPushError, nextRetryAt } from './push-status';
 import { CHANGE_NOTICE_SCOPE, COPY_LAST_WEEK_PACE_SHIFT_SEC, DEFAULT_OVERWRITE_WATCH } from './constants';
 import { shiftPaces } from './schedule';
 import { noteSwallowed, swallow } from '@/lib/errors/swallowed';
+
+/**
+ * Where a plan push opens. Both must be push targets (lib/notifications/push-targets.ts):
+ * the old `/today` and `/coach/plan` were known to neither client, so a tap 404'd on
+ * the web and fell to the home screen in the app.
+ */
+export const PLAN_RUNNER_URL = '/dashboard';
+export const PLAN_STAFF_URL = '/dashboard/week';
 
 type Db = ReturnType<typeof createServerClient>;
 
@@ -61,8 +70,8 @@ export async function runParseJob(db: Db, id: string, input: ParseInput, notifyI
     await db.from('plan_parse_jobs').update({ status: 'done', stage: 'done', result, finished_at: new Date().toISOString() }).eq('id', id);
     if (notifyId) {
       await notifyAthlete({
-        athleteId: notifyId, kind: 'plan_parse_done', category: 'management', url: `/coach/plan?job=${id}`,
-        title: 'התוכנית נקראה', body: result.flagCount ? `${result.flagCount} פריטים לבדיקה` : 'מוכנה לבדיקה',
+        athleteId: notifyId, kind: 'plan_parse_done', category: 'management', url: `${PLAN_STAFF_URL}?job=${id}`,
+        copy: (locale) => planParsedCopy(locale, { flagCount: result.flagCount }),
       }).catch(swallow('plan-builder.parseDoneNotify'));
     }
   } catch (err: any) {
@@ -212,7 +221,7 @@ export async function copyLastWeek(db: Db, week: string, by: string, who: Who = 
 
 /** Who a publish reaches: the sentence above the publish button. Counts only — never the credential. */
 export async function audience(db: Db, who: Who = null) {
-  let q = db.from('athletes').select('garmin_auth, is_academy');
+  let q = db.from('athletes').select('garmin_auth:has_garmin, is_academy');
   q = who ? q.eq('id', who) : q.eq('status', 'active');
   const { data } = await q;
   const rows = (data as any[]) || [];
@@ -270,7 +279,7 @@ export async function requestRelease(db: Db, week: string, me: string, myName: s
     const q = db.from('plan_edit_locks').update({ release_requested_by: myName, release_requested_at: new Date().toISOString() }).eq('week_start', week);
     return sc ? scopeTo(q as any, who) : q;
   });
-  await notifyAthlete({ athleteId: row.editor_id, kind: 'plan_lock_release', category: 'management', url: '/coach/plan', title: 'בקשה לסיים עריכה', body: `בקשה מ־${myName} לערוך את תוכנית השבוע` }).catch(() => {});
+  await notifyAthlete({ athleteId: row.editor_id, kind: 'plan_lock_release', category: 'management', url: PLAN_STAFF_URL, title: 'בקשה לסיים עריכה', body: `בקשה מ־${myName} לערוך את תוכנית השבוע` }).catch(() => {});
   return true;
 }
 
@@ -329,16 +338,18 @@ export async function publishVersion(db: Db, v: VersionRow, opts: PublishOpts, b
 
   const targets = await athletesForPush(db, scope, who);
   if (opts.notify) {
-    const body = (opts.message || (changes ? changeMessage(changes) : 'התוכנית לשבוע הבא עלתה')).slice(0, 400);
-    await Promise.allSettled(targets.map((a) => notifyAthlete({
-      athleteId: a.id, kind: changes ? 'plan_changed' : 'plan_published', category: 'program', url: '/today',
-      title: changes ? 'עדכון בתוכנית' : 'תוכנית חדשה', body,
+    // The coach's message and the change list are sent as written (changeMessage is Hebrew,
+    // docs/notifications-copy.md); only the default line and the titles follow the reader.
+    const own = opts.message || (changes ? changeMessage(changes) : null);
+    await notifyAthletes(targets.map((a): NotifyAthleteOptions => ({
+      athleteId: a.id, kind: changes ? 'plan_changed' : 'plan_published', category: 'program', url: PLAN_RUNNER_URL,
+      copy: (locale) => planPublishedCopy(locale, { changed: !!changes, body: own }),
     })));
     // The staff copy is about the club's week; a trainee's own week is their coach's business.
     if (changes && !who) {
       const staff = (await recipientsForKind('plan_changed', db)) ?? [];
-      await Promise.allSettled(staff.filter((id) => id !== by).map((id) => notifyAthlete({
-        athleteId: id, kind: 'plan_changed', category: 'management', url: '/coach/plan', title: 'התוכנית עודכנה', body,
+      await notifyAthletes(staff.filter((id) => id !== by).map((id): NotifyAthleteOptions => ({
+        athleteId: id, kind: 'plan_changed', category: 'management', url: PLAN_STAFF_URL, copy: (locale) => planChangedStaffCopy(locale, { body: own }),
       })));
     }
   }
@@ -366,7 +377,7 @@ export async function pushToAthletes(db: Db, v: VersionRow, athletes: any[]) {
       let state = 'sent', code: string | null = null, error: string | null = null, retry: string | null = null;
       try {
         // paceTarget stays driven by is_academy (CLAUDE.md "Garmin integration").
-        const r = await pushWeekToAthlete({ supabase: db, athlete: a, plannedWorkouts: workouts, weekStartDate: v.week_start, planId: v.plan_id, paceTarget: !!a.is_academy && paceAlerts });
+        const r = await pushWeekToAthlete({ supabase: db, athlete: a, plannedWorkouts: workouts, weekStartDate: v.week_start, planId: v.plan_id, paceTarget: !!a.is_academy && paceAlerts, cleanDayOnce: true });
         if (r.status !== 'success') ({ state, code } = classifyPushError(r.error)), (error = r.error ?? null);
       } catch (e: any) { ({ state, code } = classifyPushError(e?.message)); error = String(e?.message || e); }
       if (state === 'backoff') retry = nextRetryAt(attempts);
@@ -575,9 +586,9 @@ export async function notifyPlanReady(db: Db, week: string, ids: string[]) {
   const { data, error } = await db.from('athletes').select('id, notification_prefs').in('id', ids);
   if (error) return 0;
   const want = (data || []).filter((a: { notification_prefs: Record<string, unknown> | null }) => a.notification_prefs?.plan_ready === true);
-  await Promise.allSettled(want.map((a: { id: string }) => notifyAthlete({
-    athleteId: a.id, kind: 'plan_ready', category: 'plan_ready', url: '/today',
-    title: 'התוכנית לשבוע עלתה', body: `התוכנית לשבוע של ${week.split('-').reverse().slice(0, 2).join('.')} מחכה לך`,
+  await notifyAthletes(want.map((a: { id: string }): NotifyAthleteOptions => ({
+    athleteId: a.id, kind: 'plan_ready', category: 'plan_ready', url: PLAN_RUNNER_URL,
+    copy: (locale) => planReadyCopy(locale, { week }),
   })));
   return want.length;
 }
