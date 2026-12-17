@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useTranslations } from 'next-intl';
 import { AlertTriangle, Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, FileText, GraduationCap, Link2, Mail, MessageCircle, Phone, Plus, RotateCcw, Undo2, UserPlus } from 'lucide-react';
 import { apiHeaders, useApi } from '@/lib/api';
 import { AcademyRegistrations, IntakeAnswers, IntakeTags } from '@/components/AcademyRegistrations';
@@ -108,12 +109,15 @@ const RESTORE = '__restore';
 /** Linking and unlinking share a key: they are the same control, in its two directions. */
 const LINK = '__link';
 
+type T = ReturnType<typeof useTranslations<'candidateFunnel'>>;
+
 /** Who to chase. A role, because staffing changes without the funnel changing. */
-const OWNER_LABEL: Record<StageOwner, string> = {
-  manager: 'יוסי',
-  coach: 'אופר',
-  trainee: 'אצל המתאמן',
-};
+function ownerLabel(t: T, owner: StageOwner): string {
+  return t(`owner.${owner}`);
+}
+
+/** A bare number or date inside a sentence: isolated LTR so it never swaps places in RTL. */
+const num = (c: ReactNode) => <bdi dir="ltr">{c}</bdi>;
 
 /** `2026-09-14` / ISO → `14.09`. */
 function shortDate(iso: string): string {
@@ -131,10 +135,10 @@ function shortDate(iso: string): string {
  * the one row on the board that needs no action, and a zero next to a unit reads
  * as a measurement that failed.
  */
-function waitLabel(days: number): string {
-  if (days <= 0) return 'היום';
-  if (days === 1) return 'אתמול';
-  return `${days} ימים בשלב`;
+function waitLabel(t: T, days: number): string {
+  if (days <= 0) return t('today');
+  if (days === 1) return t('yesterday');
+  return t('waitDays', { days });
 }
 
 // ── One card ─────────────────────────────────────────────────────────────────
@@ -149,10 +153,11 @@ function CandidateCard({
   /** Probably somebody already in the club: the card has a match waiting to be confirmed. */
   likelyMember?: boolean;
 }) {
+  const t = useTranslations('candidateFunnel');
   // Source and goal are half of what tells the coach who this person is, and the
   // wait is the other half. All three on one line, because the card's whole job
   // is to be skimmed.
-  const facts = [sourceLabel(candidate.source, true), candidate.goal].filter(Boolean);
+  const facts = [sourceLabel(t, candidate.source, true), candidate.goal].filter(Boolean);
 
   return (
     <button
@@ -175,18 +180,18 @@ function CandidateCard({
               as `ימים בשלב 6` — forcing LTR on a phrase that BEGINS with a number
               lays the number out at the left end, which in an RTL line is last.
               A bdi belongs around a bare number or a date, never around Hebrew. */}
-          {waitLabel(candidate.daysWaiting)}
+          {waitLabel(t, candidate.daysWaiting)}
         </span>
       </span>
       {likelyMember && (
         <span className="shrink-0 rounded-full bg-[#FFF4E5] px-2 py-0.5 text-2xs font-bold text-[#8A4B00]">
-          👤 במועדון?
+          {t('inClub')}
         </span>
       )}
       {candidate.stuck && (
         <span className="shrink-0 inline-flex items-center gap-1 rounded-full bg-accent-red/10 px-2 py-0.5 text-2xs font-bold text-accent-red">
           <AlertTriangle className="h-3 w-3" />
-          תקוע
+          {t('stuck')}
         </span>
       )}
       <ChevronLeft className="shrink-0 h-4 w-4 text-ink-400" />
@@ -224,6 +229,7 @@ export function FunnelBoardView({
   // dead end: somebody who said no in March and came back in September would have to be typed
   // in again, losing the four steps they already did.
   const [showArchived, setShowArchived] = useState(false);
+  const t = useTranslations('candidateFunnel');
 
   return (
     <div>
@@ -236,9 +242,7 @@ export function FunnelBoardView({
               two up the digit is what somebody is actually reading off the board. Same
               judgement as `waitLabel`, where 0 and 1 are words rather than numbers. */}
           <span className="text-[15px] font-bold text-ink-900">
-            {board.live === 1
-              ? 'מועמד אחד'
-              : <><bdi dir="ltr">{board.live}</bdi> מועמדים</>}
+            {t.rich('liveCount', { n: board.live, num })}
           </span>
           {/* The second number is the whole point of the screen, so it is the
               only coloured thing in the header — and it disappears entirely when
@@ -246,9 +250,7 @@ export function FunnelBoardView({
               a broken counter on the one day the board is clean. */}
           {board.stuck > 0 && (
             <span className="text-[15px] font-bold text-accent-red">
-              {board.stuck === 1
-                ? 'אחד תקוע'
-                : <><bdi dir="ltr">{board.stuck}</bdi> תקועים</>}
+              {t.rich('stuckCount', { n: board.stuck, num })}
             </span>
           )}
         </div>
@@ -259,7 +261,7 @@ export function FunnelBoardView({
             className="inline-flex items-center gap-1 min-h-[44px] px-2 text-xs font-medium text-brand-600"
           >
             <Plus className="h-4 w-4" />
-            מועמד חדש
+            {t('newCandidate')}
           </button>
         )}
       </div>
@@ -272,8 +274,8 @@ export function FunnelBoardView({
         >
           <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-brand-600 text-white"><FileText className="h-4 w-4" /></span>
           <span className="min-w-0 flex-1">
-            <span className="block text-sm font-bold text-ink-900">טפסי הרשמה</span>
-            <span className="block text-xs text-ink-400">מי שמילא את הטופס, לאישור</span>
+            <span className="block text-sm font-bold text-ink-900">{t('registrations')}</span>
+            <span className="block text-xs text-ink-400">{t('registrationsHint')}</span>
           </span>
           {!!registrationsPending && (
             <span className="shrink-0 rounded-pill bg-accent-red px-2 py-0.5 text-2xs font-bold text-white"><bdi dir="ltr">{registrationsPending}</bdi></span>
@@ -285,8 +287,8 @@ export function FunnelBoardView({
       {board.live === 0 ? (
         <EmptyState
           icon={UserPlus}
-          title="אין מועמדים בתהליך"
-          description="כל מי שפונה מאינסטגרם או ממלא טופס הרשמה יופיע כאן עד שהוא מתחיל להתאמן."
+          title={t('empty.title')}
+          description={t('empty.description')}
         />
       ) : null}
 
@@ -296,7 +298,7 @@ export function FunnelBoardView({
             <div key={column.spec.key}>
               <p className="px-4 mb-1.5 text-2xs font-bold uppercase tracking-wider text-ink-400">
                 {column.spec.waiting}
-                <span className="font-normal normal-case"> · {OWNER_LABEL[column.spec.owner]}</span>
+                <span className="font-normal normal-case"> · {ownerLabel(t, column.spec.owner)}</span>
               </p>
               <div className="overflow-hidden rounded-card bg-card divide-y divide-page">
                 {column.candidates.map(candidate => (
@@ -322,9 +324,7 @@ export function FunnelBoardView({
             className="flex w-full items-center gap-1.5 min-h-[48px] px-4 text-2xs font-bold uppercase tracking-wider text-ink-400"
           >
             <ChevronDown className={cn('h-3.5 w-3.5 transition-transform', !showArchived && 'ltr:-rotate-90 rtl:rotate-90')} />
-            {board.archived === 1
-              ? 'אחד יצא מהתהליך'
-              : <><bdi dir="ltr">{board.archived}</bdi> יצאו מהתהליך</>}
+            {t.rich('archivedCount', { n: board.archived, num })}
           </button>
           {showArchived && (
             <div className="overflow-hidden rounded-card bg-card divide-y divide-page">
@@ -360,14 +360,16 @@ export function FunnelBoardView({
  * The "ממתין ל" every label opens with is dropped — the line's own heading says it.
  */
 export function emptyStageLabel(waiting: string): string {
-  return waiting.replace(/^ממתין\s+ל/, '');
+  // `ממתין ל`, escaped: the stage labels come from lib/academy/funnel.ts, and this only trims them.
+  return waiting.replace(/^\u05DE\u05DE\u05EA\u05D9\u05DF\s+\u05DC/, '');
 }
 
 function EmptyStagesLine({ names }: { names: string[] }) {
+  const t = useTranslations('candidateFunnel');
   if (!names.length) return null;
   return (
     <p className="px-4 text-2xs leading-relaxed text-ink-400">
-      <span className="font-bold">ריקים: </span>
+      <span className="font-bold">{t('emptyStages')} </span>
       {names.map(emptyStageLabel).join(' · ')}
     </p>
   );
@@ -405,6 +407,7 @@ export function CandidateTimelineView({
   // sit above the gap. Fixing a genuinely wrong middle step means un-ticking down
   // to it, which is slower on purpose.
   const lastDone = steps.reduce((found, step, index) => (step.at ? index : found), -1);
+  const t = useTranslations('candidateFunnel');
 
   return (
     <ol className="space-y-0">
@@ -445,7 +448,9 @@ export function CandidateTimelineView({
                     </p>
                   ) : step.current ? (
                     <p className="text-xs text-brand-600">
-                      מחכה ל{OWNER_LABEL[step.spec.owner] === 'אצל המתאמן' ? 'מתאמן' : OWNER_LABEL[step.spec.owner]}
+                      {step.spec.owner === 'trainee'
+                        ? t('waitingForTrainee')
+                        : t('waitingFor', { owner: ownerLabel(t, step.spec.owner) })}
                     </p>
                   ) : null}
                   {/* The one free-text field in the funnel: the sentence a human
@@ -462,7 +467,7 @@ export function CandidateTimelineView({
                   ? onUnstep && index === lastDone && (
                       <button
                         type="button"
-                        aria-label={`בטל את ${step.spec.done}`}
+                        aria-label={t('undoStep', { step: step.spec.done })}
                         onClick={() => onUnstep(step.spec.key)}
                         disabled={busy === step.spec.key}
                         className="shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center text-ink-400 disabled:opacity-40"
@@ -484,7 +489,7 @@ export function CandidateTimelineView({
                         // whole row's height and rendered as a 90 px green circle.
                         className="shrink-0 self-start h-11 rounded-full bg-accent-700 px-4 text-xs font-bold text-white disabled:opacity-50"
                       >
-                        בוצע
+                        {t('done')}
                       </button>
                     )}
               </div>
@@ -503,18 +508,10 @@ export function CandidateTimelineView({
 // and under it the one thing that is waiting, whose it is and since when, with the
 // button that records it. Then the answers, sorted by what the reader is deciding.
 
-/** The word under each dot. Nine of them share 358px, so one short word each. */
-const STAGE_SHORT: Record<string, string> = {
-  form: 'טופס',
-  intro_call: 'היכרות',
-  characterization: 'אפיון',
-  signup: 'הרשמה',
-  test: 'טסט',
-  analysis: 'ניתוח',
-  first_plan: 'תוכנית',
-  whatsapp: 'וואטסאפ',
-  standing_order: 'הו״ק',
-};
+/** The stages that have a word under their dot (`candidateFunnel.stageShort.*`). Nine of them share 358px, so one short word each. */
+const STAGE_SHORT = new Set([
+  'form', 'intro_call', 'characterization', 'signup', 'test', 'analysis', 'first_plan', 'whatsapp', 'standing_order',
+]);
 
 /**
  * Parked stages (lib/academy/funnel.ts PARKED_STAGES: WhatsApp groups and the standing
@@ -523,12 +520,14 @@ const STAGE_SHORT: Record<string, string> = {
  */
 const PARKED = PARKED_STAGES;
 
+/** `form` / `club` / `manager`, and everything else is Instagram. */
+function sourceKey(source: string | null | undefined): 'form' | 'club' | 'manager' | 'instagram' {
+  return source === 'form' || source === 'club' || source === 'manager' ? source : 'instagram';
+}
+
 /** Where the card came from, as the end of "התקבל היום · …". */
-function sourcePhrase(source: string | null | undefined): string {
-  if (source === 'form') return 'מהטופס';
-  if (source === 'club') return 'חבר מועדון';
-  if (source === 'manager') return 'בהזמנה';
-  return 'מאינסטגרם';
+function sourcePhrase(t: T, source: string | null | undefined): string {
+  return t(`sourcePhrase.${sourceKey(source)}`);
 }
 
 /** Whole local days from `iso` to `now`: 0 today, 1 yesterday. */
@@ -541,17 +540,18 @@ function daysAgo(iso: string, now: string): number {
 }
 
 /** "היום", "אתמול", or "ב־14.10". */
-function whenLabel(iso: string, now: string) {
+function whenLabel(t: T, iso: string, now: string): ReactNode {
   const d = daysAgo(iso, now);
-  if (d === 0) return <>היום</>;
-  if (d === 1) return <>אתמול</>;
-  return <>ב־<bdi dir="ltr">{shortDate(iso)}</bdi></>;
+  if (d === 0) return t('today');
+  if (d === 1) return t('yesterday');
+  return t.rich('whenOn', { date: shortDate(iso), num });
 }
 
 /** The nine dots. RTL, so the first step is on the right and the line fills leftwards. */
 export function StageLine({ steps }: { steps: TimelineStep[] }) {
+  const t = useTranslations('candidateFunnel');
   return (
-    <ol className="mt-3.5 grid grid-cols-9" aria-label="שלבי הקבלה">
+    <ol className="mt-3.5 grid grid-cols-9" aria-label={t('stages')}>
       {steps.map((step, i) => {
         const parked = PARKED.has(step.spec.key);
         const state = parked ? 'todo' : step.at ? 'done' : step.current ? 'now' : 'todo';
@@ -560,7 +560,7 @@ export function StageLine({ steps }: { steps: TimelineStep[] }) {
         const nextReached = i < steps.length - 1 && !PARKED.has(steps[i + 1].spec.key) && step.at && (steps[i + 1].at || steps[i + 1].current);
         return (
           <li key={step.spec.key} className="flex min-w-0 flex-col items-center"
-            aria-label={`${step.spec.done}: ${state === 'done' ? 'בוצע' : state === 'now' ? 'השלב הנוכחי' : 'עוד לא'}`}
+            aria-label={t(state === 'done' ? 'stepDone' : state === 'now' ? 'stepNow' : 'stepTodo', { step: step.spec.done })}
             aria-current={state === 'now' ? 'step' : undefined}>
             <div className="relative flex h-6 w-full items-center justify-center">
               {i > 0 && <span aria-hidden="true" className={cn('absolute right-0 top-1/2 h-0.5 w-1/2 -translate-y-1/2', reached ? 'bg-brand-600' : 'bg-[#E6E6EC]')} />}
@@ -573,7 +573,7 @@ export function StageLine({ steps }: { steps: TimelineStep[] }) {
               )} />
             </div>
             <span aria-hidden="true" className={cn('mt-1 whitespace-nowrap text-[10px] font-bold', state === 'now' ? 'text-brand-600' : 'text-ink-400')}>
-              {STAGE_SHORT[step.spec.key] ?? step.spec.done}
+              {STAGE_SHORT.has(step.spec.key) ? t(`stageShort.${step.spec.key}`) : step.spec.done}
             </span>
           </li>
         );
@@ -599,6 +599,7 @@ export function NowCard({
   onStep?: (stage: string) => void;
   busy?: string | null;
 }) {
+  const t = useTranslations('candidateFunnel');
   const stage = placed.waitingFor;
   const spec = STAGES.find(s => s.key === stage);
   if (!spec) return null;
@@ -607,7 +608,7 @@ export function NowCard({
     return (
       <div className="mt-3 rounded-[13px] bg-[#F6F6F9] px-3 py-2.5">
         <b className="block text-[14.5px] font-black text-ink-500">{spec.waiting}</b>
-        <span className="block text-[12.5px] text-ink-400">התשלומים עוד לא פעילים באפליקציה</span>
+        <span className="block text-[12.5px] text-ink-400">{t('paymentsInactive')}</span>
       </div>
     );
   }
@@ -615,18 +616,19 @@ export function NowCard({
   const stuck = placed.stuck;
   // An existing trainee on the way in (no calls): the form, then the manager's approval.
   const existing = placed.source === 'existing';
-  const label = existing && spec.key === 'signup' ? 'מתאמן קיים — ממתין לאישור'
-    : existing && spec.key === 'form' ? 'מתאמן קיים — ממתין לטופס הפרטים'
+  const label = existing && spec.key === 'signup' ? t('existingWaitingApproval')
+    : existing && spec.key === 'form' ? t('existingWaitingForm')
     : spec.waiting;
-  const since = placed.daysWaiting <= 0 ? 'מהיום'
-    : placed.daysWaiting === 1 ? 'מאתמול'
-    : <><bdi dir="ltr">{placed.daysWaiting}</bdi> ימים</>;
+  const since = placed.daysWaiting <= 0 ? t('sinceToday')
+    : placed.daysWaiting === 1 ? t('sinceYesterday')
+    : t.rich('sinceDays', { n: placed.daysWaiting, num });
   return (
     <div className={cn('mt-3 flex items-center gap-2.5 rounded-[13px] px-3 py-2', stuck ? 'bg-[#FBF3E2]' : 'bg-[#EEF0FF]')}>
       <div className="min-w-0 flex-1">
         <b className={cn('block text-[14.5px] font-black', stuck ? 'text-[#8A5A00]' : 'text-brand-600')} dir="auto">{label}</b>
         <span className="block text-[12.5px] text-[#4A4B57]" dir="auto">
-          של <bdi>{ownerName}</bdi> · ממתין {since}{stuck && ' (מעל הרגיל)'}
+          {t.rich('nowLine', { name: ownerName, owner: c => <bdi>{c}</bdi>, since: () => since })}
+          {stuck && ` ${t('overNormal')}`}
         </span>
       </div>
       {onStep && (
@@ -636,7 +638,7 @@ export function NowCard({
           disabled={busy === spec.key}
           className={cn('h-11 shrink-0 whitespace-nowrap rounded-[10px] px-3 text-[13px] font-extrabold text-white disabled:opacity-50', stuck ? 'bg-[#8A5A00]' : 'bg-brand-600')}
         >
-          {busy === spec.key ? 'שומר…' : 'סימנתי שבוצע'}
+          {busy === spec.key ? t('saving') : t('markDone')}
         </button>
       )}
     </div>
@@ -645,19 +647,20 @@ export function NowCard({
 
 /** WhatsApp, call, mail: three buttons, each greyed when the card has no such detail. */
 function ContactButtons({ phone, email }: { phone?: string | null; email?: string | null }) {
+  const t = useTranslations('candidateFunnel');
   const wa = whatsappNumber(phone);
   const cls = 'flex h-11 items-center justify-center gap-1.5 rounded-xl border border-[#E6E6EC] bg-white text-[14px] font-bold text-[#33343F]';
   const off = 'pointer-events-none opacity-40';
   return (
     <div className="grid grid-cols-3 gap-2">
       <a href={wa ? `https://wa.me/${wa}` : undefined} target="_blank" rel="noopener noreferrer" aria-disabled={!wa} className={cn(cls, !wa && off)}>
-        <MessageCircle className="h-4 w-4 text-[#12753A]" aria-hidden="true" />וואטסאפ
+        <MessageCircle className="h-4 w-4 text-[#12753A]" aria-hidden="true" />{t('whatsapp')}
       </a>
       <a href={phone ? `tel:${String(phone).replace(/[^\d+]/g, '')}` : undefined} aria-disabled={!phone} className={cn(cls, !phone && off)}>
-        <Phone className="h-4 w-4 text-ink-500" aria-hidden="true" />להתקשר
+        <Phone className="h-4 w-4 text-ink-500" aria-hidden="true" />{t('call')}
       </a>
       <a href={email ? `mailto:${email}` : undefined} aria-disabled={!email} className={cn(cls, !email && off)}>
-        <Mail className="h-4 w-4 text-ink-500" aria-hidden="true" />מייל
+        <Mail className="h-4 w-4 text-ink-500" aria-hidden="true" />{t('emailButton')}
       </a>
     </div>
   );
@@ -749,6 +752,7 @@ export function CandidateSheet({
   // card should start closed — `candidate.id` covers both, since the sheet stays mounted.
   const candidateId = candidate?.id ?? null;
   useEffect(() => { setLeaving(false); setReason(''); setHistoryOpen(false); }, [candidateId]);
+  const t = useTranslations('candidateFunnel');
 
   if (!candidate || !placed) return null;
 
@@ -756,14 +760,14 @@ export function CandidateSheet({
   const age = ageFrom(intake?.birthDate, new Date(nowISO));
   const city = typeof intake?.city === 'string' ? intake.city.trim() : '';
   const who = [
-    age ? <>גיל <bdi dir="ltr">{age}</bdi></> : null,
+    age ? t.rich('age', { age, num }) : null,
     city || null,
     // A roster name is Latin by rule, so it is isolated or its words swap in an RTL line.
-    candidate.coachName ? <>ליווי: <bdi dir="ltr">{candidate.coachName}</bdi></> : null,
+    candidate.coachName ? t.rich('whoCoach', { name: candidate.coachName, num }) : null,
   ].filter(Boolean);
   const firstName = candidate.name.trim().split(/\s+/)[0] || candidate.name;
-  const ownerName = placed.owner === 'manager' ? 'מנהל האקדמיה'
-    : placed.owner === 'coach' ? (candidate.coachName || OWNER_LABEL.coach)
+  const ownerName = placed.owner === 'manager' ? t('managerFull')
+    : placed.owner === 'coach' ? (candidate.coachName || ownerLabel(t, 'coach'))
     : firstName;
   const archived = !!candidate.archivedAt;
 
@@ -773,17 +777,17 @@ export function CandidateSheet({
         <button type="button" onClick={onRestore} disabled={busy === RESTORE}
           className={cn(FOOT_BTN, 'flex-1 border border-[#E6E6EC] bg-white text-ink-700')}>
           <RotateCcw className="h-4 w-4" />
-          החזרה לתהליך
+          {t('restore')}
         </button>
       )
     : leaving && onArchive ? (
         <div className="w-full">
           <label className="block">
-            <span className="mb-1 block text-[11px] font-semibold text-ink-500">למה יצא?</span>
+            <span className="mb-1 block text-[11px] font-semibold text-ink-500">{t('leaveReason')}</span>
             <input
               value={reason}
               onChange={e => setReason(e.target.value)}
-              placeholder="לא חייב — אבל בעוד חצי שנה זו התשובה"
+              placeholder={t('leavePlaceholder')}
               className="w-full min-h-[44px] rounded-[14px] border border-[#E6E6EC] bg-white px-3 text-[16px] text-ink-900 placeholder:text-ink-400 focus:border-brand-600 focus:outline-none"
               dir="auto"
               autoFocus
@@ -792,11 +796,11 @@ export function CandidateSheet({
           <div className="mt-2 flex gap-2">
             <button type="button" onClick={() => onArchive(reason.trim())} disabled={busy === ARCHIVE}
               className="flex-1 min-h-[48px] rounded-[14px] bg-accent-red text-sm font-bold text-white disabled:opacity-50">
-              {busy === ARCHIVE ? 'שומר…' : 'הוצאה מהתהליך'}
+              {busy === ARCHIVE ? t('saving') : t('archiveConfirm')}
             </button>
             <button type="button" onClick={() => { setLeaving(false); setReason(''); }}
               className="min-h-[48px] rounded-[14px] border border-[#E6E6EC] bg-white px-4 text-sm font-medium text-ink-500">
-              ביטול
+              {t('cancel')}
             </button>
           </div>
         </div>
@@ -805,7 +809,7 @@ export function CandidateSheet({
       ? onOpenTrainee && candidate.athleteId && (
           <button type="button" onClick={() => onOpenTrainee(candidate.athleteId!)}
             className={cn(FOOT_BTN, 'flex-1 border border-[#E6E6EC] bg-white text-[#4A4B57]')}>
-            לפתוח את כרטיס המתאמן
+            {t('openTrainee')}
           </button>
         )
       : (onArchive || onAccept) && (
@@ -814,13 +818,13 @@ export function CandidateSheet({
               // Same door as before ("יצא מהתהליך"): it asks why, then takes them off the board.
               <button type="button" onClick={() => setLeaving(true)}
                 className={cn(FOOT_BTN, onAccept ? 'w-24 shrink-0' : 'flex-1', 'border border-[#E6E6EC] bg-white text-[#B42318]')}>
-                דחייה
+                {t('reject')}
               </button>
             )}
             {onAccept && (
               <button type="button" onClick={onAccept} className={cn(FOOT_BTN, 'flex-1 bg-brand-600 text-white')}>
                 <GraduationCap className="h-4 w-4" />
-                לקבל לאקדמיה
+                {t('acceptToAcademy')}
               </button>
             )}
           </>
@@ -842,12 +846,15 @@ export function CandidateSheet({
         <div className="flex items-center justify-between gap-2">
           <button type="button" onClick={() => onOpenChange(false)}
             className="-ms-1 flex min-h-[44px] items-center gap-0.5 px-1 text-[15px] font-semibold text-brand-600">
-            <ChevronRight className="h-4 w-4" aria-hidden="true" />מועמדים
+            <ChevronRight className="h-4 w-4" aria-hidden="true" />{t('back')}
           </button>
           <span className="min-w-0 truncate text-[13px] text-ink-400">
             {candidate.acceptedAt
-              ? <>באקדמיה מ־<bdi dir="ltr">{shortDate(candidate.acceptedAt)}</bdi></>
-              : <>התקבל {whenLabel(candidate.createdAt, nowISO)} · {sourcePhrase(candidate.source)}</>}
+              ? t.rich('inAcademySince', { date: shortDate(candidate.acceptedAt), num })
+              : t.rich('received', {
+                  when: () => whenLabel(t, candidate.createdAt, nowISO),
+                  source: sourcePhrase(t, candidate.source),
+                })}
           </span>
         </div>
         <div className="mt-2 flex items-center gap-3">
@@ -868,7 +875,7 @@ export function CandidateSheet({
           // Archived is not deleted, and the reason is the answer to "why is he not on the
           // board" — so it takes the now-card's place.
           <div className="mt-3 rounded-[13px] bg-[#F6F6F9] px-3 py-2.5 text-[13px] text-ink-700" dir="auto">
-            יצא מהתהליך <bdi dir="ltr">{shortDate(candidate.archivedAt!)}</bdi>
+            {t.rich('archivedOn', { date: shortDate(candidate.archivedAt!), num })}
             {candidate.archivedReason && ` · ${candidate.archivedReason}`}
           </div>
         ) : (
@@ -882,7 +889,7 @@ export function CandidateSheet({
             The name is the confirm; "מישהו אחר…" is the search over the whole roster. */}
         {candidate.clubMatch && !archived && onLink && (
           <div className="rounded-[14px] bg-[#FFF4E5] px-3 py-2.5">
-            <p className="text-[13.5px] font-bold text-[#8A4B00]" dir="auto">👤 נראה שהוא כבר במועדון</p>
+            <p className="text-[13.5px] font-bold text-[#8A4B00]" dir="auto">{t('clubMatchTitle')}</p>
             <div className="mt-2 flex items-center gap-2.5 rounded-card bg-card px-2.5 py-2">
               <span className="shrink-0 w-9 h-9 rounded-full bg-[#FC4C02] text-white text-2xs font-bold flex items-center justify-center">
                 {initialsOf(candidate.clubMatch.name)}
@@ -890,14 +897,14 @@ export function CandidateSheet({
               <span className="min-w-0 flex-1">
                 <bdi dir="ltr" className="block truncate text-sm font-bold text-ink-900">{candidate.clubMatch.name}</bdi>
                 <span className="block truncate text-xs text-ink-500" dir="auto">
-                  {[candidate.clubMatch.hasStrava ? 'נרשם עם סטרבה' : '', candidate.clubMatch.text].filter(Boolean).join(' · ')}
+                  {[candidate.clubMatch.hasStrava ? t('strava') : '', candidate.clubMatch.text].filter(Boolean).join(' · ')}
                 </span>
               </span>
               <span className={cn(
                 'shrink-0 rounded-pill px-2 py-0.5 text-[11px] font-bold text-white',
                 candidate.clubMatch.confidence === 'exact' ? 'bg-accent-700' : 'bg-brand-600',
               )}>
-                {candidate.clubMatch.confidence === 'exact' ? 'התאמה' : 'כנראה'}
+                {candidate.clubMatch.confidence === 'exact' ? t('matchExact') : t('matchLikely')}
               </span>
             </div>
             <div className="mt-2 flex gap-2">
@@ -907,14 +914,14 @@ export function CandidateSheet({
                 disabled={!onConfirmMatch || busy === LINK}
                 className="flex-1 min-h-[44px] rounded-card bg-brand-600 text-sm font-bold text-white disabled:opacity-50"
               >
-                {busy === LINK ? 'מחבר…' : 'זה הוא, להתאים'}
+                {busy === LINK ? t('linking') : t('confirmMatch')}
               </button>
               <button
                 type="button"
                 onClick={onLink}
                 className="flex-1 min-h-[44px] rounded-card bg-card text-sm font-bold text-ink-500"
               >
-                מישהו אחר…
+                {t('otherPerson')}
               </button>
             </div>
           </div>
@@ -924,7 +931,7 @@ export function CandidateSheet({
         <ContactButtons phone={candidate.phone} email={candidate.email} />
         {!intake && (
           <p className="rounded-[14px] border border-dashed border-[#E6E6EC] bg-white px-3.5 py-3 text-[13.5px] text-ink-400">
-            הטופס עוד לא מולא, אז אין כאן תשובות.
+            {t('formNotFilled')}
           </p>
         )}
         <IntakeAnswers intake={intake} phone={candidate.phone} email={candidate.email} cityInHeader={!!city} />
@@ -934,7 +941,7 @@ export function CandidateSheet({
         <div className="overflow-hidden rounded-2xl border border-[#E6E6EC] bg-white">
           <button type="button" onClick={() => setHistoryOpen(o => !o)} aria-expanded={historyOpen}
             className="flex min-h-[48px] w-full items-center justify-between px-3.5 text-sm font-bold text-ink-900">
-            כל השלבים
+            {t('allSteps')}
             <ChevronDown className={cn('h-4 w-4 text-ink-400 transition-transform', historyOpen && 'rotate-180')} />
           </button>
           {historyOpen && (
@@ -961,7 +968,7 @@ export function CandidateSheet({
           >
             <span className="flex items-center gap-2" dir="auto">
               <ClipboardList className="h-4 w-4 text-ink-500" />
-              טופס אפיון
+              {t('characterization')}
             </span>
             <span
               className={cn(
@@ -970,9 +977,7 @@ export function CandidateSheet({
               )}
               dir="auto"
             >
-              {characterizationState === 'loading' ? 'טוען…'
-                : characterizationState === 'error' ? 'לא נטען'
-                : characterizationState === 'filled' ? 'מולא' : 'ריק'}
+              {t(`charState.${characterizationState}`)}
             </span>
           </button>
         )}
@@ -984,16 +989,16 @@ export function CandidateSheet({
           <button type="button" onClick={onLink} className={ROW}>
             <span className="flex items-center gap-2" dir="auto">
               <Link2 className="h-4 w-4 text-ink-500" />
-              חשבון באפליקציה
+              {t('appAccount')}
             </span>
             <span className="min-w-0 truncate text-xs font-medium text-ink-400" dir="auto">
               {candidate.linkedFromForm
-                ? 'חשבון חדש מהטופס'
+                ? t('newAccountFromForm')
                 : linkedAthleteName
                 // LTR, because a roster name is Latin by rule (`lib/names/latin.ts`) and a
                 // Latin name in an RTL run puts its last word first.
                 ? <bdi dir="ltr">{linkedAthleteName}</bdi>
-                : 'לא מחובר'}
+                : t('notLinked')}
             </span>
           </button>
         )}
@@ -1004,10 +1009,10 @@ export function CandidateSheet({
           <button type="button" onClick={onInvite} className={ROW}>
             <span className="flex items-center gap-2" dir="auto">
               <Mail className="h-4 w-4 text-ink-500" />
-              הזמנה לטופס
+              {t('invite')}
             </span>
             <span className="text-xs font-medium text-ink-400" dir="auto">
-              {candidate.invitedAt ? <>נשלחה <bdi dir="ltr">{shortDate(candidate.invitedAt)}</bdi></> : 'לא נשלחה'}
+              {candidate.invitedAt ? t.rich('invitedOn', { date: shortDate(candidate.invitedAt), num }) : t('notInvited')}
             </span>
           </button>
         )}
@@ -1017,10 +1022,10 @@ export function CandidateSheet({
           <button type="button" onClick={onAccept} className={ROW}>
             <span className="flex items-center gap-2" dir="auto">
               <GraduationCap className="h-4 w-4 text-ink-500" />
-              קבלה לאקדמיה
+              {t('acceptRow')}
             </span>
             <span className="text-xs font-medium text-ink-400" dir="auto">
-              קבלה: <bdi dir="ltr">{shortDate(candidate.acceptedAt)}</bdi>
+              {t.rich('accepted', { date: shortDate(candidate.acceptedAt), num })}
             </span>
           </button>
         )}
@@ -1059,6 +1064,7 @@ export function AddCandidateSheet({
   const [email, setEmail] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const t = useTranslations('candidateFunnel');
 
   async function save() {
     const trimmed = name.trim();
@@ -1079,7 +1085,7 @@ export function AddCandidateSheet({
     });
     setSaving(false);
     if (!ok) {
-      setError('לא הצלחנו לשמור את המועמד');
+      setError(t('addError'));
       return;
     }
     setName(''); setGoal(''); setPhone(''); setEmail(''); setSource('instagram');
@@ -1087,43 +1093,41 @@ export function AddCandidateSheet({
   }
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange} title="מועמד חדש">
+    <Sheet open={open} onOpenChange={onOpenChange} title={t('newCandidate')}>
       <div className="space-y-3 px-4 pb-6">
         <label className="block">
-          <span className="mb-1 block text-[11px] font-semibold text-ink-500">שם</span>
+          <span className="mb-1 block text-[11px] font-semibold text-ink-500">{t('name')}</span>
           <input
             value={name}
             onChange={e => setName(e.target.value)}
-            placeholder="גם שם מאינסטגרם מספיק"
+            placeholder={t('namePlaceholder')}
             className={ADD_INPUT}
             dir="auto"
           />
         </label>
 
         <div>
-          <span className="mb-1 block text-[11px] font-semibold text-ink-500">מאיפה הגיע</span>
+          <span className="mb-1 block text-[11px] font-semibold text-ink-500">{t('sourceField')}</span>
           <SegmentedControl
             value={source}
             onChange={setSource}
             options={[
-              { value: 'instagram', label: 'אינסטגרם' },
-              { value: 'form', label: 'טופס הרשמה' },
+              { value: 'instagram', label: t('sourceLong.instagram') },
+              { value: 'form', label: t('sourceLong.form') },
             ]}
             className="bg-page"
           />
           <p className="mt-1.5 text-[11px] leading-relaxed text-ink-400">
-            {source === 'form'
-              ? 'הטופס נרשם כשלב שבוצע, והוא יופיע כממתין לשיחת היכרות.'
-              : 'יופיע כממתין לטופס הרשמה — השלב הראשון בתהליך.'}
+            {source === 'form' ? t('addFormHint') : t('addInstagramHint')}
           </p>
         </div>
 
         <label className="block">
-          <span className="mb-1 block text-[11px] font-semibold text-ink-500">מטרה</span>
+          <span className="mb-1 block text-[11px] font-semibold text-ink-500">{t('goal')}</span>
           <input
             value={goal}
             onChange={e => setGoal(e.target.value)}
-            placeholder="חצי מרתון, 10 ק״מ…"
+            placeholder={t('goalPlaceholder')}
             className={ADD_INPUT}
             dir="auto"
           />
@@ -1131,7 +1135,7 @@ export function AddCandidateSheet({
 
         <div className="grid grid-cols-2 gap-2">
           <label className="block">
-            <span className="mb-1 block text-[11px] font-semibold text-ink-500">טלפון</span>
+            <span className="mb-1 block text-[11px] font-semibold text-ink-500">{t('phone')}</span>
             <input
               value={phone}
               onChange={e => setPhone(e.target.value)}
@@ -1142,7 +1146,7 @@ export function AddCandidateSheet({
             />
           </label>
           <label className="block">
-            <span className="mb-1 block text-[11px] font-semibold text-ink-500">אימייל</span>
+            <span className="mb-1 block text-[11px] font-semibold text-ink-500">{t('email')}</span>
             <input
               value={email}
               onChange={e => setEmail(e.target.value)}
@@ -1171,7 +1175,7 @@ export function AddCandidateSheet({
             name.trim() && !saving ? 'bg-brand-600 text-white' : 'bg-page text-ink-400',
           )}
         >
-          {saving ? 'שומר…' : 'הוספה'}
+          {saving ? t('saving') : t('add')}
         </button>
       </div>
     </Sheet>
@@ -1197,7 +1201,7 @@ export function CandidateFunnel({
   const { data: regData } = useApi<{ registrations?: unknown[] }>(showRegistrations ? '/api/academy/registrations' : null);
   const [data, setData] = useState<FunnelResponse | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   /** The open card's id as of now, for async save handlers (a closure holds the old one). */
   const openIdNow = useRef(openId);
@@ -1219,6 +1223,7 @@ export function CandidateFunnel({
   const [rosterFailed, setRosterFailed] = useState(false);
   const [inviting, setInviting] = useState(false);
   const [accepting, setAccepting] = useState(false);
+  const t = useTranslations('candidateFunnel');
 
   // The reader's own today, read once per load rather than per render: a `now`
   // that changes on every render would make every memo below a lie, and nobody
@@ -1229,13 +1234,13 @@ export function CandidateFunnel({
     try {
       const res = await fetch('/api/academy/candidates', { headers: await apiHeaders() });
       if (!res.ok) {
-        setError('לא הצלחנו לטעון את המועמדים');
+        setError(true);
         return;
       }
       setData(await res.json());
-      setError(null);
+      setError(false);
     } catch {
-      setError('לא הצלחנו לטעון את המועמדים');
+      setError(true);
     } finally {
       setLoading(false);
     }
@@ -1387,14 +1392,14 @@ export function CandidateFunnel({
     return (
       <EmptyState
         icon={UserPlus}
-        title="לוח המועמדים לא הופעל"
-        description="הטבלאות של המשפך עוד לא נוצרו במסד הנתונים."
+        title={t('tableMissing.title')}
+        description={t('tableMissing.description')}
       />
     );
   }
 
   if (error || !board) {
-    return <EmptyState icon={AlertTriangle} title="שגיאה" description={error || 'לא הצלחנו לטעון את המועמדים'} />;
+    return <EmptyState icon={AlertTriangle} title={t('errorTitle')} description={t('loadError')} />;
   }
 
   return (
@@ -1408,7 +1413,7 @@ export function CandidateFunnel({
         registrationsPending={regData?.registrations?.length ?? 0}
       />
       {showRegistrations && (
-        <Sheet open={registrationsOpen} onOpenChange={setRegistrationsOpen} title="טפסי הרשמה">
+        <Sheet open={registrationsOpen} onOpenChange={setRegistrationsOpen} title={t('registrations')}>
           {registrationsOpen && <AcademyRegistrations />}
         </Sheet>
       )}
@@ -1527,9 +1532,6 @@ export function CandidateFunnel({
 }
 
 /** Where a card came from. 'club' and 'manager' are the members tab's two doors. */
-function sourceLabel(source: string | null | undefined, short = false): string {
-  if (source === 'form') return short ? 'טופס' : 'טופס הרשמה';
-  if (source === 'club') return 'חבר מועדון';
-  if (source === 'manager') return short ? 'הזמנה' : 'הזמנה מהמנהל';
-  return 'אינסטגרם';
+function sourceLabel(t: T, source: string | null | undefined, short = false): string {
+  return t(`${short ? 'sourceShort' : 'sourceLong'}.${sourceKey(source)}`);
 }
