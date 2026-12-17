@@ -105,7 +105,6 @@
   "app/u21/page.tsx",
   "app/welcome/page.tsx",
   "components/AcademyPlanComposer.tsx",
-  "components/AcademySettings.tsx",
   "components/ActivityFeed.tsx",
   "components/AttendanceRSVP.tsx",
   "components/BottomTabBar.tsx",
