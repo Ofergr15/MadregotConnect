@@ -9136,5 +9136,25 @@
     "uploadTitle": "Import from file",
     "waitingAccount": "Has an account waiting · {why}",
     "withResults": "<num>{n}</num> have results from \"Metrics and paces\" — they'll wait for the coach in the pace base."
+  },
+  "coachesPicker": {
+    "addAsCoach": "Add as coach",
+    "addCoachFailed": "Couldn't add the coach",
+    "addFromClub": "+ Another coach from the club",
+    "cancel": "Cancel",
+    "coachesLabel": "Coaches",
+    "currentCoach": "Current coach",
+    "empty": "No coaches in the academy yet. Add one below.",
+    "free": " · Free",
+    "full": " · Full",
+    "loadOf": "<num>{load}</num> of <num>{capacity}</num>",
+    "loading": "Loading…",
+    "noCoach": "No coach",
+    "noCoachHint": "Will appear under \"No coach\"",
+    "noMatches": "No match found",
+    "oneCoachHint": "The academy has one coach. To pick several, add a coach:",
+    "oneCoachUntilUpdate": "For now each trainee can have one coach. Several coaches per trainee will be possible after a database update.",
+    "recommended": "Free · Recommended",
+    "searchMember": "Search club members"
   }
 }
