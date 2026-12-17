@@ -10431,5 +10431,20 @@
     "monShort_8": "אוג׳",
     "monShort_9": "ספט׳",
     "thisWeek": "השבוע"
+  },
+  "threadTranscript": {
+    "emptyThread": "עוד לא נכתב כאן כלום. אפשר לפתוח.",
+    "messageAria": "הודעה חדשה",
+    "messagePlaceholder": "הודעה",
+    "olderMessages": "הודעות קודמות",
+    "read": "נקרא",
+    "seat_coach": "מאמן",
+    "seat_manager": "מנהל",
+    "seat_trainee": "מתאמן",
+    "send": "שלח",
+    "sent": "נשלח",
+    "today": "היום",
+    "weeklyFeedback": "המשוב השבועי",
+    "yesterday": "אתמול"
   }
 }
