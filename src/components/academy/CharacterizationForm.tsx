@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { cn } from '@/lib/utils';
 import { Sheet } from '@/components/ui';
 import { formatTime, parseTime } from '@/lib/academy/benchmark';
@@ -60,11 +61,11 @@ const INPUT = 'w-full min-h-[44px] rounded-card bg-page px-3 text-[16px] text-in
 const LABEL = 'mb-1.5 block text-[11px] font-semibold text-ink-500';
 
 /** The distances somebody quotes a personal best at, in metres. */
-const PR_DISTANCES: readonly { value: number; label: string }[] = [
-  { value: 5000, label: '5 ק״מ' },
-  { value: 10000, label: '10 ק״מ' },
-  { value: 21097, label: 'חצי מרתון' },
-  { value: 42195, label: 'מרתון' },
+const PR_DISTANCES = [
+  { value: 5000, key: 'pr5k' },
+  { value: 10000, key: 'pr10k' },
+  { value: 21097, key: 'prHalf' },
+  { value: 42195, key: 'prMarathon' },
 ] as const;
 
 function Section({ label, children, issue }: { label: string; children: React.ReactNode; issue?: CharacterizationIssue }) {
@@ -110,6 +111,7 @@ export function CharacterizationForm({
    */
   today?: string;
 }) {
+  const t = useTranslations('characterizationForm');
   const [form, setForm] = useState<Characterization>(value ?? emptyCharacterization(candidateId));
   // The PR time is held as the coach's own typing (`48:30`) and parsed on the way out. Holding
   // only the parsed seconds would rewrite the field under the cursor: `4` becomes `0:04`.
@@ -201,7 +203,7 @@ export function CharacterizationForm({
 
   return (
     <div className="px-4 pb-6">
-      <Section label="מה הוא רוצה" issue={issueFor('goalType')}>
+      <Section label={t('goalLabel')} issue={issueFor('goalType')}>
         <div className="flex flex-wrap gap-2">
           {GOAL_TYPES.map(g => (
             <button
@@ -221,17 +223,17 @@ export function CharacterizationForm({
 
       <div className="mt-4 flex gap-2">
         <label className="flex-1 min-w-0">
-          <span className={LABEL} dir="auto">תחרות מטרה</span>
+          <span className={LABEL} dir="auto">{t('raceLabel')}</span>
           <input
             value={form.targetRace ?? ''}
             onChange={e => change({ targetRace: e.target.value || null })}
-            placeholder="טבריה"
+            placeholder={t('racePlaceholder')}
             className={INPUT}
             dir="auto"
           />
         </label>
         <label className="w-[9.5rem] shrink-0">
-          <span className={LABEL} dir="auto">תאריך</span>
+          <span className={LABEL} dir="auto">{t('dateLabel')}</span>
           {/* A native date input, so the value is always a real `YYYY-MM-DD` — the DATE column
               takes nothing else, and a typed `10.01.27` is both ambiguous and a 500. */}
           <input
@@ -252,7 +254,7 @@ export function CharacterizationForm({
 
       <div className="mt-4 flex gap-2">
         <label className="flex-1 min-w-0">
-          <span className={LABEL} dir="auto">נפח נוכחי · ק״מ בשבוע</span>
+          <span className={LABEL} dir="auto">{t('weeklyKmLabel')}</span>
           <input
             type="number"
             inputMode="numeric"
@@ -264,7 +266,7 @@ export function CharacterizationForm({
           />
         </label>
         <label className="flex-1 min-w-0">
-          <span className={LABEL} dir="auto">שנות ריצה</span>
+          <span className={LABEL} dir="auto">{t('yearsLabel')}</span>
           <input
             type="number"
             inputMode="numeric"
@@ -283,7 +285,7 @@ export function CharacterizationForm({
         </p>
       )}
 
-      <Section label="ימים זמינים לאימון" issue={issueFor('availableDays')}>
+      <Section label={t('daysLabel')} issue={issueFor('availableDays')}>
         {/* Four and three, in a fixed grid rather than a wrapping row.
             Seven across does not fit: inside the drawer's own padding the form has 304px on
             the 375 phone, and the audit measured each of the seven day chips at 40px wide —
@@ -299,7 +301,7 @@ export function CharacterizationForm({
                 key={day}
                 type="button"
                 aria-pressed={on}
-                aria-label={`יום ${label}`}
+                aria-label={t('dayAria', { day: label })}
                 onClick={() => toggleDay(day)}
                 className={cn('h-12 rounded-card text-sm font-bold transition-colors', on ? CHIP_ON : CHIP_OFF)}
               >
@@ -310,7 +312,7 @@ export function CharacterizationForm({
         </div>
       </Section>
 
-      <Section label="פציעות / מגבלות">
+      <Section label={t('limitationsLabel')}>
         {/* The one free-text field in the form, and the most load-bearing answer in it: it is
             what keeps somebody off intervals for a month, and it travels verbatim into the
             plan composer. A textarea and not an input — the useful answers are sentences. */}
@@ -321,9 +323,9 @@ export function CharacterizationForm({
           // is shared with the chip groups, where wrapping buttons in a label is wrong — so it
           // carries its own name. Without one a screen reader announces the placeholder, and a
           // placeholder disappears the moment anybody types.
-          aria-label="פציעות או מגבלות"
+          aria-label={t('limitationsAria')}
           rows={2}
-          placeholder="דלקת בגיד אכילס לפני חצי שנה"
+          placeholder={t('limitationsPlaceholder')}
           className={cn(INPUT, 'py-2.5 leading-relaxed resize-none')}
           dir="auto"
         />
@@ -331,7 +333,7 @@ export function CharacterizationForm({
 
       <div className="mt-4 flex gap-2">
         <label className="flex-1 min-w-0">
-          <span className={LABEL} dir="auto">שעון</span>
+          <span className={LABEL} dir="auto">{t('watchLabel')}</span>
           <input
             value={form.watch ?? ''}
             onChange={e => change({ watch: e.target.value || null })}
@@ -341,7 +343,7 @@ export function CharacterizationForm({
           />
         </label>
         <label className="w-[6.5rem] shrink-0">
-          <span className={LABEL} dir="auto">שיא · מרחק</span>
+          <span className={LABEL} dir="auto">{t('prDistanceLabel')}</span>
           {/* A native select needs an explicit height; without one it renders shorter than
               every input beside it and under the tap floor. */}
           <select
@@ -351,11 +353,11 @@ export function CharacterizationForm({
             dir="auto"
           >
             <option value="">—</option>
-            {PR_DISTANCES.map(d => <option key={d.value} value={d.value}>{d.label}</option>)}
+            {PR_DISTANCES.map(d => <option key={d.value} value={d.value}>{t(d.key)}</option>)}
           </select>
         </label>
         <label className="w-[5.5rem] shrink-0">
-          <span className={LABEL} dir="auto">זמן</span>
+          <span className={LABEL} dir="auto">{t('prTimeLabel')}</span>
           <input
             value={prTime}
             onChange={e => {
@@ -377,7 +379,7 @@ export function CharacterizationForm({
         </p>
       )}
 
-      <Section label="התאמה — ההתרשמות שלך" issue={issueFor('fit')}>
+      <Section label={t('fitLabel')} issue={issueFor('fit')}>
         <div className="flex gap-2">
           {FIT_OPTIONS.map(f => (
             <button
@@ -397,15 +399,15 @@ export function CharacterizationForm({
           way: these answers are not a record of a conversation, they are the input to the
           first week of training. */}
       <p className="mt-5 rounded-card bg-page px-3 py-2.5 text-xs leading-relaxed text-ink-500" dir="auto">
-        הטופס הזה הוא גם הקלט לתוכנית הראשונה: הימים הזמינים, המגבלה הפיזית ותאריך התחרות זורמים ישר למחבר התוכניות.
+        {t('planInputNote')}
       </p>
 
       <div className="mt-4 flex items-center justify-between gap-3">
         <span className="text-xs text-ink-400" dir="auto">
-          {status === 'saving' ? 'שומר…' : status === 'failed' ? 'השמירה נכשלה — נסו שוב' : 'נשמר אוטומטית'}
+          {status === 'saving' ? t('saving') : status === 'failed' ? t('saveFailed') : t('saved')}
         </span>
         {completed ? (
-          <span className="text-xs font-bold text-accent-700" dir="auto">שיחת האפיון נרשמה</span>
+          <span className="text-xs font-bold text-accent-700" dir="auto">{t('completed')}</span>
         ) : onComplete && (
           <button
             type="button"
@@ -417,14 +419,14 @@ export function CharacterizationForm({
             // funnel column disagreed with reality while every field stayed empty.
             className="h-12 shrink-0 rounded-pill bg-accent-700 px-5 text-sm font-bold text-white disabled:opacity-50"
           >
-            סיום שיחת אפיון
+            {t('complete')}
           </button>
         )}
       </div>
       {!completed && missing.length > 0 && (
         // What is still blank, said once and plainly — not as an error, and not as a blocker.
         <p className="mt-2 text-xs text-ink-400" dir="auto">
-          חסר: {missing.map(i => FIELD_LABELS[i.field] ?? i.text).join(' · ')}
+          {t('missing', { fields: missing.map(i => FIELD_LABELS[i.field] ?? i.text).join(' · ') })}
         </p>
       )}
     </div>
@@ -442,8 +444,9 @@ export function CharacterizationSheet({
   onOpenChange: (open: boolean) => void;
   candidateName: string;
 } & React.ComponentProps<typeof CharacterizationForm>) {
+  const t = useTranslations('characterizationForm');
   return (
-    <Sheet open={open} onOpenChange={onOpenChange} title={`אפיון · ${candidateName}`}>
+    <Sheet open={open} onOpenChange={onOpenChange} title={t('sheetTitle', { name: candidateName })}>
       <CharacterizationForm {...rest} />
     </Sheet>
   );
