@@ -291,7 +291,7 @@ export function AcceptSheet({
       else setMessage({ ok: false, text: json?.error || t('prepareMailFailed') });
     });
     return () => { live = false; };
-  }, [open, candidateId, previewKey, linked]);
+  }, [open, candidateId, previewKey, linked, t]);
 
   async function accept() {
     setBusy(true);
