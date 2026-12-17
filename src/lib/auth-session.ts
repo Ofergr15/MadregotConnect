@@ -515,6 +515,8 @@ const AUTH_ERROR_CODES: Record<string, ErrorCode> = {
   pending: 'pending',
   pending_approval: 'pending',
   inactive: 'inactive',
+  // What blockedFromApp actually answers for a revoked account.
+  'account-inactive': 'inactive',
   'Staff access required': 'staff_required',
 };
 
