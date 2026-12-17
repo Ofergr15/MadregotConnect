@@ -90,6 +90,30 @@ export function ssoUrl(location: string): string {
   return location.startsWith('http') ? location : `${SSO_ORIGIN}${location.startsWith('/') ? '' : '/'}${location}`;
 }
 
+/**
+ * Garmin rate-limits the OAuth ticket exchange (connectapi `preauthorized` / `exchange`) with a
+ * 429. On the MFA path that lands AFTER the code was accepted, so the member was told the code
+ * failed ("אימות הזיהוי הדו-שלבי נכשל. נסו שוב.") and retried with a ticket that was already spent.
+ * Say what actually happened instead, and tell them to wait and start over.
+ */
+export const GARMIN_RATE_LIMITED_ERROR = 'Garmin מגבילה כרגע התחברויות. חכו כמה דקות והתחילו את ההתחברות מחדש.';
+const RATE_LIMIT_RETRY_MS = 2000;
+
+export function isRateLimited(err: unknown): boolean {
+  return (err as { response?: { status?: number } } | null)?.response?.status === 429;
+}
+
+/** One retry after a short pause on a 429 — a burst limit often clears within seconds. */
+async function retryOn429<T>(fn: () => Promise<T>, waitMs = RATE_LIMIT_RETRY_MS): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    if (!isRateLimited(err)) throw err;
+    await new Promise(r => setTimeout(r, waitMs));
+    return fn();
+  }
+}
+
 export async function garminLogin(email: string, password: string): Promise<
   | { success: true; tokens: { oauth1: any; oauth2: any } }
   | { mfaRequired: true; sessionId: string }
@@ -231,6 +255,7 @@ export async function garminLogin(email: string, password: string): Promise<
     // Hebrew-speaking athlete needs to see — log it, show a safe fallback.
     // Name + status only: a library error can carry the request (password, ticket).
     console.error('Garmin login error:', err?.name, err?.response?.status);
+    if (isRateLimited(err)) return { error: GARMIN_RATE_LIMITED_ERROR };
     return { error: 'ההתחברות נכשלה. נסו שוב.' };
   }
 }
@@ -312,7 +337,8 @@ export async function garminVerifyMfa(sessionId: string, code: string): Promise<
     const tokens = await exchangeTicketForTokens(ticket);
     return { success: true, tokens };
   } catch (err: any) {
-    console.error('Garmin MFA verify error:', err?.name, err?.response?.status);
+    console.error('Garmin MFA verify error:', err?.name, err?.response?.status, err?.config?.url ? new URL(err.config.url).pathname : '');
+    if (isRateLimited(err)) return { error: GARMIN_RATE_LIMITED_ERROR };
     return { error: 'אימות הזיהוי הדו-שלבי נכשל. נסו שוב.' };
   }
 }
@@ -349,10 +375,10 @@ export async function exchangeTicketForTokens(
   const requestData = { url: preAuthUrl, method: 'GET' };
   const oauthHeaders = oauth.toHeader(oauth.authorize(requestData));
 
-  const oauth1Res = await axios.get(preAuthUrl, {
+  const oauth1Res = await retryOn429(() => axios.get(preAuthUrl, {
     timeout: OUTBOUND_TIMEOUT_MS.garmin,
     headers: { ...oauthHeaders, 'User-Agent': 'com.garmin.android.apps.connectmobile' },
-  });
+  }));
   const oauth1 = qs.parse(oauth1Res.data);
 
   // Exchange for OAuth2
@@ -367,12 +393,15 @@ export async function exchangeTicketForTokens(
 
   const exchangeRequestData = { url: exchangeUrl, method: 'POST' };
   const token = { key: oauth1.oauth_token as string, secret: oauth1.oauth_token_secret as string };
-  const exchangeHeaders = exchangeOauth.toHeader(exchangeOauth.authorize(exchangeRequestData, token));
-
-  const oauth2Res = await axios.post(exchangeUrl, null, {
+  const oauth2Res = await retryOn429(() => axios.post(exchangeUrl, null, {
     timeout: OUTBOUND_TIMEOUT_MS.garmin,
-    headers: { ...exchangeHeaders, 'User-Agent': 'com.garmin.android.apps.connectmobile', 'Content-Type': 'application/x-www-form-urlencoded' },
-  });
+    // Fresh nonce/timestamp per attempt: a replayed OAuth1 signature is refused.
+    headers: {
+      ...exchangeOauth.toHeader(exchangeOauth.authorize(exchangeRequestData, token)),
+      'User-Agent': 'com.garmin.android.apps.connectmobile',
+      'Content-Type': 'application/x-www-form-urlencoded',
+    },
+  }));
 
   return { oauth1, oauth2: oauth2Res.data };
 }
