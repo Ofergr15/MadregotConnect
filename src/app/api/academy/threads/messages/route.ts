@@ -13,6 +13,7 @@ import { coachIdsOf } from '@/lib/academy/trainee-coaches';
 import { academyManagerAthleteIds } from '@/lib/academy/thread-server';
 import { internalErrorBody } from '@/lib/api-error';
 import { isCalendarDate } from '@/lib/calendar-date';
+import { parseThreadPage, threadPageOf } from '@/lib/academy/paging';
 
 export const dynamic = 'force-dynamic';
 
@@ -36,6 +37,11 @@ const HISTORY_LIMIT = 100;
  * `?workoutDate=YYYY-MM-DD` narrows it to the conversation about one workout (screen 6 of
  * trainee-experience-v2): the coach's review of that day, then the last two messages
  * tagged with it (`messagesForWorkout`).
+ *
+ * Paging (Q-167, native hub): `?limit=` (1–100) takes the newest `limit` messages, and
+ * `?before=<message id>` the ones older than that message (50 unless `limit` says). The
+ * answer then carries `page: { limit, hasMore, nextBefore }`. With neither param it is the
+ * newest HISTORY_LIMIT, exactly as before. Same gate either way.
  */
 export async function GET(request: Request) {
   try {
@@ -46,6 +52,9 @@ export async function GET(request: Request) {
     const workoutDate = params.get('workoutDate')?.trim() || null;
     if (workoutDate && !isCalendarDate(workoutDate)) return NextResponse.json({ error: 'workoutDate must be YYYY-MM-DD' }, { status: 400 });
     if (!athleteId) return NextResponse.json({ error: 'athleteId required' }, { status: 400 });
+    const paging = parseThreadPage(params, HISTORY_LIMIT);
+    if (!paging.ok) return NextResponse.json({ error: paging.error }, { status: 400 });
+    const page = paging.page;
 
     const supabase = createServerClient();
     const { data: trainee, error } = await supabase
@@ -67,12 +76,22 @@ export async function GET(request: Request) {
     let degraded = false;
     try {
       const stream = getStreamServerClient();
-      const [channel] = await stream.queryChannels(
-        { type: CHANNEL_TYPE, id: academyChannelId(trainee.id) },
-        [{ last_message_at: -1 }],
-        { limit: 1, message_limit: HISTORY_LIMIT, state: true, watch: false, presence: false },
-      );
-      raw = (channel?.state.messages ?? []) as unknown as StreamMessageLike[];
+      if (page?.before) {
+        // Older than a message: only a channel's own query pages by id. `before` names a
+        // message in this trainee's channel, so the channel exists and nothing is created;
+        // no `user_id`, no watch, so nobody's read state moves.
+        const res = await stream.channel(CHANNEL_TYPE, academyChannelId(trainee.id)).query({
+          messages: { limit: page.limit, id_lt: page.before }, state: true, watch: false, presence: false,
+        });
+        raw = (res?.messages ?? []) as unknown as StreamMessageLike[];
+      } else {
+        const [channel] = await stream.queryChannels(
+          { type: CHANNEL_TYPE, id: academyChannelId(trainee.id) },
+          [{ last_message_at: -1 }],
+          { limit: 1, message_limit: page?.limit ?? HISTORY_LIMIT, state: true, watch: false, presence: false },
+        );
+        raw = (channel?.state.messages ?? []) as unknown as StreamMessageLike[];
+      }
     } catch (err: unknown) {
       // A Stream outage must not blank the screen; same as the inbox, say so.
       console.error('GET /api/academy/threads/messages — Stream unavailable:', err);
@@ -87,6 +106,7 @@ export async function GET(request: Request) {
       viewerId: caller.athleteId ?? null,
       seat: seatFor(caller.athleteId, trainee.id, coachIds),
       messages: workoutDate ? messagesForWorkout(messages, workoutDate) : messages,
+      ...(page ? { page: degraded ? { limit: page.limit, hasMore: false, nextBefore: null } : threadPageOf(raw, page.limit) } : {}),
       ...(degraded ? { degraded: true } : {}),
     });
   } catch (err: unknown) {
