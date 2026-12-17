@@ -11054,5 +11054,25 @@
     "stopsNote": "עצירות: <n>{time}</n>",
     "strideTitle": "אורך צעד",
     "vo2Sub": "מגרמין, מהריצות האחרונות"
+  },
+  "testRoundSheet": {
+    "broke": "{count, plural, one {הזמנה אחת נכשלה} other {<b>#</b> הזמנות נכשלו}} — אפשר לשבץ סבב שוב, ומי שכבר קיבל הזמנה לא יקבל שנייה.",
+    "clashed": "{count, plural, one {למתאמן אחד} other {ל<b>#</b> מתאמנים}} כבר הייתה הזמנה פתוחה, והיא נשארה כפי שהיא:",
+    "close": "סגור",
+    "invitesSent": "{count, plural, one {נשלחה הזמנה אחת.} other {נשלחו <b>#</b> הזמנות.}}",
+    "monthsAgo": "לפני <b>{n}</b> חודשים",
+    "neverTested": "אין טסט",
+    "notInRound": "לא בסבב: {parts}.",
+    "pickADay": "יש לבחור יום אחד לפחות.",
+    "sendFailed": "שליחת הסבב נכשלה. אפשר לנסות שוב — מי שכבר קיבל הזמנה לא יקבל שנייה.",
+    "sendInvites": "{count, plural, one {שליחת הזמנה אחת} other {שליחת <b>#</b> הזמנות}}",
+    "sending": "שולח…",
+    "skippedCurrent": "{count, plural, one {מתאמן אחד עם טסט עדכני} other {# עם טסט עדכני}}",
+    "skippedInvited": "{count, plural, one {אחד עם הזמנה פתוחה} other {# עם הזמנה פתוחה}}",
+    "tableMissing": "טבלת ההזמנות עוד לא הוקמה במסד הנתונים.",
+    "title": "שיבוץ סבב טסטים",
+    "uncheckedInvitations": "לא הצלחנו לבדוק מי כבר קיבל הזמנה. מי שיש לו הזמנה פתוחה יישאר איתה — היא לא תידרס.",
+    "whichTest": "איזה טסט",
+    "who": "מי בסבב · {n}"
   }
 }
