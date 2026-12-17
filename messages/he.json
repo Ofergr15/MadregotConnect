@@ -9823,6 +9823,22 @@
     "updating": "עדכון מערכת בתהליך",
     "viewAs": "תצוגה כמשתמש אחר"
   },
+  "myTestsCard": {
+    "inDays": "בעוד {days} ימים",
+    "latest": "האחרון",
+    "next": "הבא",
+    "nextUnscheduled": "בתיאום",
+    "nextWithCoach": "עם המאמן",
+    "perKm": "לק״מ",
+    "previous": "הקודם",
+    "slotConfirmed": "מאושר",
+    "slotProposed": "מוצע",
+    "testKind": "טסט סף",
+    "title": "הטסטים שלי",
+    "today": "היום",
+    "tomorrow": "מחר",
+    "whatIsTest": "טסט סף הוא ריצה של 30 דקות בכל הכוח. המרחק שעברת קובע את הקצבים שלפיהם נכתבים האימונים שלך."
+  },
   "plansWeekStatus": {
     "allDelivered": "לכולם יש תוכנית, והיא הגיעה לשעון.",
     "build": "לבנות",
