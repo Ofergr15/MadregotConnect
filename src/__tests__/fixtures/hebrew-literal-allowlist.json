@@ -124,7 +124,6 @@
   "components/RegistrationsQueue.tsx",
   "components/RoleWelcome.tsx",
   "components/ShareSheet.tsx",
-  "components/ShoeManager.tsx",
   "components/VolumeHistory.tsx",
   "components/WorkoutDetailModal.tsx",
   "components/academy/AcademyImportFlow.tsx",
