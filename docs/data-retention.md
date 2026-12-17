@@ -14,6 +14,7 @@ the counts in the logs (or call the route with the cron bearer), then switch it 
 | `scheduled_notifications` | `updated_at` | 400 days | status `sent` or `cancelled`, not `recurring` | idempotency ledger rows (`url` like `#ledger:%`), drafts, scheduled, recurring |
 | `push_deliveries` | `sent_at` | 90 days | — | — |
 | `client_events` | `created_at` | 90 days | — | — |
+| `ai_coach_messages` | `created_at` | 90 days | — | owner decision 17.12 (may hold health details) |
 | `email_log` | `created_at` | 365 days | status not `bounced` / `complained` | bounces and complaints |
 | `race_positions` | `at` | 2 days | — | — |
 | `login_codes` | `expires_at` | 7 days | — | — |

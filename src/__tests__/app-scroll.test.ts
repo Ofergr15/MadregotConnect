@@ -269,3 +269,59 @@ describe('exact boundaries of the pure half', () => {
     expect(nextRestoreStep(1200, { ...box, at: 105 }, 16, 1500, 100)).toEqual({ set: 105, retry: false });
   });
 });
+
+describe('edges neither file pinned yet', () => {
+  // Re-remembering a known screen is a renewal, not a 25th screen.
+  it('renewing a screen at the cap evicts nobody, and moves it to the back', () => {
+    for (let i = 1; i <= 24; i++) rememberAppScroll(`/s-${i}`, i);
+    rememberAppScroll('/s-1', 100);
+    expect(recallAppScroll('/s-1')).toBe(100);
+    expect(recallAppScroll('/s-2')).toBe(2);
+    rememberAppScroll('/s-25', 25);
+    expect(recallAppScroll('/s-2')).toBe(0);
+    expect(recallAppScroll('/s-1')).toBe(100);
+  });
+
+  it('forgetting a screen it never saw is harmless', () => {
+    rememberAppScroll('/feed', 10);
+    expect(() => forgetAppScroll('/never')).not.toThrow();
+    expect(recallAppScroll('/feed')).toBe(10);
+  });
+
+  it('a second back intent re-arms the window from its own time', () => {
+    noteBackNavigation(1_000);
+    noteBackNavigation(1_800);
+    expect(consumeBackNavigation(2_500)).toBe(true);
+  });
+
+  it('a back intent stamped at time 0 reads as never declared', () => {
+    noteBackNavigation(0);
+    expect(consumeBackNavigation(10)).toBe(false);
+  });
+
+  it('stops retrying exactly at the deadline, not one frame after', () => {
+    const short = { at: 100, scrollHeight: 900, clientHeight: 800 };
+    expect(nextRestoreStep(1200, short, 1499, 1500, 100).retry).toBe(true);
+    expect(nextRestoreStep(1200, short, 1500, 1500, 100).retry).toBe(false);
+  });
+
+  it('a takeover ends the retry even while the content is still short', () => {
+    const short = { at: 40, scrollHeight: 900, clientHeight: 800 };
+    expect(nextRestoreStep(1200, short, 16, 1500, 100)).toEqual({ set: 40, retry: false });
+  });
+
+  it('holds an unreachable target at the end of the content until the deadline', () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: 2_000_000 });
+    const frames: Array<() => void> = [];
+    vi.stubGlobal('requestAnimationFrame', (run: () => void) => frames.push(run));
+    vi.stubGlobal('cancelAnimationFrame', () => {});
+    const { el } = mountScroller(1000);
+    restoreAppScroll(Number.MAX_SAFE_INTEGER, 100);
+    expect(el.scrollTop).toBe(200);
+    expect(frames).toHaveLength(1);
+    vi.setSystemTime(Date.now() + 100);
+    frames.shift()!();
+    expect(el.scrollTop).toBe(200);
+    expect(frames).toHaveLength(0);
+  });
+});
