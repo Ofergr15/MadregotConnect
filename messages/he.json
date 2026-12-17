@@ -165,6 +165,17 @@
   "coachPainRedirect": {
     "opening": "פותח את דיווח הכאב…"
   },
+  "coachPulse": {
+    "celebrate": "לחגוג 🎉",
+    "needsAttention": "דורש תשומת לב",
+    "newRecord": "שיא חדש · {label}",
+    "pain": "כאב",
+    "painTimes": "כאב ×{n}",
+    "title": "דופק המאמן",
+    "veryHard": "אימון קשה מאוד",
+    "wantsFeedback": "בקשת משוב",
+    "window": "14 ימים"
+  },
   "common": {
     "showPassword": "הצגת הסיסמה",
     "hidePassword": "הסתרת הסיסמה",

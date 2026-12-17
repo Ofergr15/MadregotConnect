@@ -165,6 +165,17 @@
   "coachPainRedirect": {
     "opening": "Opening the pain report…"
   },
+  "coachPulse": {
+    "celebrate": "Celebrate 🎉",
+    "needsAttention": "Needs attention",
+    "newRecord": "New record · {label}",
+    "pain": "Pain",
+    "painTimes": "Pain ×{n}",
+    "title": "Coach pulse",
+    "veryHard": "Very hard workout",
+    "wantsFeedback": "Feedback request",
+    "window": "14 days"
+  },
   "common": {
     "showPassword": "Show password",
     "hidePassword": "Hide password",
