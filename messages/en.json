@@ -11093,5 +11093,27 @@
     "uncheckedInvitations": "We couldn't check who has already been invited. Anyone with an open invitation keeps it — it won't be overwritten.",
     "whichTest": "Which test",
     "who": "In the round · {n}"
+  },
+  "updateComposer": {
+    "breaking": "Breaking",
+    "breakingEditNoPush": "Orange in the stream · editing sends no alert",
+    "breakingNew": "Orange in the stream, and an alert to the whole club",
+    "breakingSavedNoRepush": "Saving doesn't send the alert again",
+    "editTitle": "Edit update",
+    "image": "Image",
+    "newTitle": "New update",
+    "pin": "Pin",
+    "pinned": "Pinned · always in the feed",
+    "placeholder": "What's happening now? @ to tag a runner",
+    "publish": "Publish",
+    "publishBreaking": "Publish as breaking",
+    "publishFailed": "We couldn't publish",
+    "publishNote": "Publishes right away. You can undo it in the first 6 seconds.",
+    "removeImage": "Remove the image",
+    "replaceImage": "Replace image",
+    "save": "Save",
+    "uploadFailed": "Upload failed",
+    "uploading": "Uploading…",
+    "wait": "One moment…"
   }
 }

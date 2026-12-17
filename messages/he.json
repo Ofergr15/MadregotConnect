@@ -11093,5 +11093,27 @@
     "uncheckedInvitations": "לא הצלחנו לבדוק מי כבר קיבל הזמנה. מי שיש לו הזמנה פתוחה יישאר איתה — היא לא תידרס.",
     "whichTest": "איזה טסט",
     "who": "מי בסבב · {n}"
+  },
+  "updateComposer": {
+    "breaking": "מבזק",
+    "breakingEditNoPush": "כתום בזרם · לא נשלחת התראה בעריכה",
+    "breakingNew": "כתום בזרם, והתראה לכל המועדון",
+    "breakingSavedNoRepush": "שמירה לא שולחת התראה שוב",
+    "editTitle": "עריכת עדכון",
+    "image": "תמונה",
+    "newTitle": "עדכון חדש",
+    "pin": "לנעוץ",
+    "pinned": "נעוץ · תמיד בפיד",
+    "placeholder": "מה קורה עכשיו? @ לתייג רץ",
+    "publish": "לפרסם",
+    "publishBreaking": "לפרסם כמבזק",
+    "publishFailed": "לא הצלחנו לפרסם",
+    "publishNote": "מתפרסם מיד. אפשר לבטל ב־6 השניות הראשונות.",
+    "removeImage": "להסיר את התמונה",
+    "replaceImage": "להחליף תמונה",
+    "save": "לשמור",
+    "uploadFailed": "ההעלאה נכשלה",
+    "uploading": "מעלה…",
+    "wait": "רגע…"
   }
 }
