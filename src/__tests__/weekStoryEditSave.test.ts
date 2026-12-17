@@ -48,10 +48,13 @@ describe('saving the story layout', () => {
   });
   it('the failure says why', async () => {
     const { saveError } = await import('@/components/week-story/WeekStory');
-    expect(saveError('401')).toMatch(/החיבור פג/);
-    expect(saveError('403')).toMatch(/הרשאה|הרשאת/);
-    expect(saveError('no_layout_column')).toMatch(/170/);
-    expect(saveError('500')).toMatch(/שרת/);
+    // The copy lives in messages/he.json under `weekStory` (saveErr*).
+    const { default: he } = await import('../../messages/he.json');
+    const t = (k: string) => (he.weekStory as Record<string, string>)[k];
+    expect(saveError('401', t)).toMatch(/החיבור פג/);
+    expect(saveError('403', t)).toMatch(/הרשאה|הרשאת/);
+    expect(saveError('no_layout_column', t)).toMatch(/170/);
+    expect(saveError('500', t)).toMatch(/שרת/);
   });
 });
 
