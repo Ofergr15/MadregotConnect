@@ -226,6 +226,9 @@ export function quickAction(action: 'plus_day' | 'postpone' | 'skip_year' | 'uns
   return { publish_at: (next > now ? next : floor).toISOString() };
 }
 
+/** The chip for a row with no override — the admin screen shows "as everyone" instead. */
+export const DEFAULT_SUMMARY = 'ברירת מחדל';
+
 /** The chip under an upcoming row: "מותאם: 07:30 · 14 ימים · כותרת אישית", or "ברירת מחדל". */
 export function overrideSummary(e: Effective): string {
   if (e.reason === 'skipped') return 'דילוג השנה';
@@ -240,7 +243,7 @@ export function overrideSummary(e: Effective): string {
   if (e.overridden.includes('placement')) parts.push(e.placement === 'circle' ? 'רק עיגול' : e.placement === 'feed' ? 'רק פוסט' : 'עיגול ופוסט');
   if (e.overridden.includes('send_push') && !e.sendPush) parts.push('בלי התראה');
   if (e.overridden.includes('until_at')) parts.push('זמן ידני');
-  return parts.length ? `מותאם: ${parts.join(' · ')}` : 'ברירת מחדל';
+  return parts.length ? `מותאם: ${parts.join(' · ')}` : DEFAULT_SUMMARY;
 }
 
 type Db = SupabaseClient;

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { authError, requireAthlete } from '@/lib/auth-session';
-import { garminLogin, garminVerifyMfa } from '@/lib/garmin/auth-mfa';
+import { garminLogin, garminVerifyMfa, GARMIN_RATE_LIMITED_ERROR } from '@/lib/garmin/auth-mfa';
 import { loadDataSourcesStatus, storeGarminTokens } from '@/lib/data-sources/server';
 import { afterGarminConnect } from '@/lib/data-sources/after-connect';
 
@@ -31,13 +31,18 @@ export async function POST(request: Request) {
     let tokens: unknown;
     if (sessionId && mfaCode) {
       const r = await garminVerifyMfa(sessionId, mfaCode);
-      if ('error' in r) return NextResponse.json({ error: r.error }, { status: 401 });
+      if ('error' in r) {
+        return NextResponse.json(
+          { error: r.error, ...(r.resumeSessionId ? { resumeSessionId: r.resumeSessionId } : {}) },
+          { status: r.error === GARMIN_RATE_LIMITED_ERROR ? 429 : 401 },
+        );
+      }
       tokens = r.tokens;
     } else {
       if (!email || !password) return NextResponse.json({ error: 'יש להזין אימייל וסיסמה' }, { status: 400 });
       const r = await garminLogin(email, password);
       if ('error' in r) {
-        return NextResponse.json({ error: r.error }, { status: r.error.includes('locked') ? 429 : 401 });
+        return NextResponse.json({ error: r.error }, { status: r.error.includes('locked') || r.error === GARMIN_RATE_LIMITED_ERROR ? 429 : 401 });
       }
       if ('mfaRequired' in r) return NextResponse.json({ mfaRequired: true, sessionId: r.sessionId });
       tokens = r.tokens;

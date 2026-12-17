@@ -159,6 +159,7 @@ export function AcademyShell({
   const [correctFor, setCorrectFor] = useState<string | null>(null);
   const tt = useTranslations('academyTools');
   const tr = useTranslations('readiness');
+  const tm = useTranslations('manageMembersSheets');
   const reasonsText = useReasonsText();
   const router = useRouter();
 
@@ -299,7 +300,7 @@ export function AcademyShell({
   const removeFromAcademy = async (athleteId: string) => {
     setSaving(athleteId);
     try {
-      await postBulk({ athleteIds: [athleteId], action: 'remove' });
+      await postBulk(tm, { athleteIds: [athleteId], action: 'remove' });
       await reload();
     } finally { setSaving(null); }
   };
@@ -407,7 +408,7 @@ export function AcademyShell({
     if (s.kind === 'pair' && s.coachId) {
       setAssigning(true);
       // 'addCoach', not 'coach': if somebody got a coach meanwhile, they keep them.
-      const r = await postBulk({ athleteIds: s.people.map((p) => p.id), action: 'addCoach', coachIds: [s.coachId], notify: true });
+      const r = await postBulk(tm, { athleteIds: s.people.map((p) => p.id), action: 'addCoach', coachIds: [s.coachId], notify: true });
       setAssigning(false);
       if (r.ok) await reload();
       return;

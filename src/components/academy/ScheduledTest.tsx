@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { AlertTriangle, BellRing, Check, CheckCircle2, Timer } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { cn } from '@/lib/utils';
 import {
   futureSlots,
@@ -87,6 +88,7 @@ export function ScheduledTest({
   onAskOther: () => void;
   busy?: boolean;
 }) {
+  const t = useTranslations('scheduledTest');
   const state = inviteState(invitation, now);
   const open = useMemo(() => futureSlots(invitation.proposedSlots, now), [invitation.proposedSlots, now]);
   // The slot the coach is actually asking for is the first that has not gone by — not
@@ -110,15 +112,15 @@ export function ScheduledTest({
         <div className="flex items-center gap-2.5">
           <span className="flex shrink-0 items-center gap-1 rounded-pill bg-brand-600 px-2 py-0.5 text-[11px] font-bold text-white">
             <Timer className="h-3 w-3" />
-            טסט
+            {t('badge')}
           </span>
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-bold text-ink-900" dir="auto">{protocolLabel(invitation.protocol)}</p>
-            <p className="truncate text-xs text-ink-500" dir="auto">נקודת הפתיחה שלך באקדמיה</p>
+            <p className="truncate text-xs text-ink-500" dir="auto">{t('subtitle')}</p>
           </div>
         </div>
         <p className="mt-2.5 text-xs leading-relaxed text-ink-700" dir="auto">
-          <span className="font-bold">איך מבצעים: </span>
+          <span className="font-bold">{t('howTo')}{' '}</span>
           {protocolInstructions(invitation.protocol)}
         </p>
       </div>
@@ -139,12 +141,12 @@ export function ScheduledTest({
       {state !== 'other_requested' && state !== 'expired' && (watchConnected ? (
         <p className="flex items-start gap-2 rounded-card bg-accent-600/15 px-3.5 py-2.5 text-xs leading-relaxed text-accent-900" dir="auto">
           <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          <span>השעון שלך מחובר — האימון ייכנס לבד ואין מה למלא ידנית.</span>
+          <span>{t('watchConnected')}</span>
         </p>
       ) : (
         <p className="flex items-start gap-2 rounded-card bg-card px-3.5 py-2.5 text-xs leading-relaxed text-ink-500" dir="auto">
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          <span>אין שעון מחובר, אז אחרי הטסט תצטרך להזין את המרחק והזמן כאן בעצמך.</span>
+          <span>{t('noWatch')}</span>
         </p>
       ))}
 
@@ -159,7 +161,7 @@ export function ScheduledTest({
               so it either names `chosen` — rewriting itself under the trainee as they try the
               alternatives — or names the coach's ask while sitting above a row where that day is
               the highlighted chip. `בקש זמן אחר` already carries "none of these work". */}
-          <Label>הזמנים שהוצעו</Label>
+          <Label>{t('offeredSlots')}</Label>
           <div className="flex flex-wrap gap-1.5">
             {/* EVERY offered slot, including the one already shown above — not `slice(1)`. With
                 the first one left out of the row there is no way back to it after tapping an
@@ -185,7 +187,7 @@ export function ScheduledTest({
 
           <div className="pt-1.5">
             <button type="button" onClick={() => onConfirm(chosen)} disabled={busy} className={PRIMARY}>
-              {busy ? 'שומר…' : `אישרתי — ${slotDayLabel(chosen)}`}
+              {busy ? t('saving') : t('confirm', { day: String(slotDayLabel(chosen)) })}
             </button>
           </div>
 
@@ -201,14 +203,14 @@ export function ScheduledTest({
             disabled={busy}
             className="mt-1 min-h-[44px] w-full text-xs font-medium text-ink-500 underline decoration-ink-300 underline-offset-4 disabled:opacity-50"
           >
-            אף אחד מהזמנים לא מסתדר?
+            {t('noneWork')}
           </button>
         </>
       )}
 
       {(state === 'confirmed' || state === 'today') && confirmedLabel && (
         <>
-          <Label>{state === 'today' ? 'הטסט שלך היום' : 'מאושר'}</Label>
+          <Label>{state === 'today' ? t('todayLabel') : t('confirmedLabel')}</Label>
           <p className="flex items-center gap-2 rounded-card bg-accent-600/15 px-3.5 py-3 text-sm font-bold text-accent-900" dir="auto">
             <Check className="h-4 w-4 shrink-0" />
             <bdi dir="ltr">{confirmedLabel}</bdi>
@@ -217,8 +219,7 @@ export function ScheduledTest({
             <Note>
               {/* No countdown and no "good luck". The useful thing to say on the morning is the
                   one instruction that decides whether the test is worth anything. */}
-              זכור: הקצב שאתה פותח בו קובע אם הטסט שווה משהו. אם תפתח מהר מדי תצטרך להאט, והמספר
-              שיצא יהיה נמוך מהיכולת האמיתית שלך.
+              {t('todayNote')}
             </Note>
           ) : (
             <p className="flex items-start gap-2 rounded-card bg-card px-3.5 py-2.5 text-xs leading-relaxed text-ink-500" dir="auto">
@@ -245,7 +246,7 @@ export function ScheduledTest({
               disabled={busy}
               className="mt-1 min-h-[44px] w-full text-xs font-medium text-ink-500 underline decoration-ink-300 underline-offset-4 disabled:opacity-50"
             >
-              צריך לשנות את הזמן?
+              {t('changeTime')}
             </button>
           )}
         </>
@@ -253,7 +254,7 @@ export function ScheduledTest({
 
       {state === 'overdue' && (
         <>
-          <Label>הזמן שנקבע עבר</Label>
+          <Label>{t('overdueLabel')}</Label>
           {/* Deliberately not red, with no day count and no word for "late". The person reading
               this already knows they did not run it. Two ways forward and no blame — see the
               header: an embarrassed trainee stops opening the app, which is the failure the
@@ -263,14 +264,14 @@ export function ScheduledTest({
                 conjunction with nothing before it: broken Hebrew, and invisible to every check
                 in the gate. */}
             {confirmedLabel
-              ? <>הטסט נקבע ל<bdi dir="ltr">{confirmedLabel}</bdi> ולא נרשם. </>
-              : <>הטסט לא נרשם. </>}
-            אם ביצעת אותו, אפשר להזין את המרחק והזמן למטה. אם לא יצא, בקש זמן חדש ונקבע מחדש —
-            אין בעיה.
+              ? t.rich('overdueScheduled', { slot: confirmedLabel, bdi: (chunks) => <bdi dir="ltr">{chunks}</bdi> })
+              : t('overdueUnscheduled')}
+            {' '}
+            {t('overdueBody')}
           </Note>
           <div className="pt-1.5">
             <button type="button" onClick={onAskOther} disabled={busy} className={PRIMARY}>
-              {busy ? 'שולח…' : 'בקש זמן חדש'}
+              {busy ? t('sending') : t('askNewTime')}
             </button>
           </div>
         </>
@@ -278,14 +279,13 @@ export function ScheduledTest({
 
       {state === 'other_requested' && (
         <>
-          <Label>ביקשת זמן אחר</Label>
+          <Label>{t('otherRequestedLabel')}</Label>
           <Note>
-            הבקשה שלך נשלחה למאמן והוא יציע זמנים חדשים. עד אז אין מה לעשות — הטסט לא נחשב
-            כמשהו שפספסת.
+            {t('otherRequestedBody')}
             {invitation.requestedNote && (
               <>
                 {' '}
-                <span className="text-ink-500">מה שכתבת: “{invitation.requestedNote}”</span>
+                <span className="text-ink-500">{t('yourNote', { note: invitation.requestedNote })}</span>
               </>
             )}
           </Note>
@@ -294,21 +294,20 @@ export function ScheduledTest({
 
       {state === 'expired' && (
         <>
-          <Label>הזמנים שהוצעו עברו</Label>
+          <Label>{t('expiredLabel')}</Label>
           {/* Nobody refused anything. Saying so is what keeps the next tap possible. */}
-          <Note>הזמנים שהוצעו לך כבר עברו. בקש זמנים חדשים ונקבע את הטסט מחדש.</Note>
+          <Note>{t('expiredBody')}</Note>
           <div className="pt-1.5">
             <button type="button" onClick={onAskOther} disabled={busy} className={PRIMARY}>
-              {busy ? 'שולח…' : 'בקש זמנים חדשים'}
+              {busy ? t('sending') : t('askNewTimes')}
             </button>
           </div>
         </>
       )}
 
-      <Label>מה קורה אחרי</Label>
+      <Label>{t('afterLabel')}</Label>
       <Note>
-        {(coachName || '').trim().split(/\s+/)[0] || 'המאמן שלך'} מנתח את הטסט, קובע לך ספים וקצבים, משבץ אותך לדבוקה וכותב את התוכנית הראשונה.
-        תקבל סיכום כתוב.
+        {t('afterBody', { coach: (coachName || '').trim().split(/\s+/)[0] || t('yourCoach') })}
       </Note>
     </div>
   );
