@@ -37,13 +37,14 @@ const log = (...x) => console.log(new Date().toISOString(), ...x);
 // ── process helpers (async, so the heartbeat keeps beating during a long run) ──
 function run(cmd, args, { timeout = 20 * 60e3, input } = {}) {
   return new Promise((resolve) => {
-    const p = spawn(cmd, args, { cwd: DIR, env: process.env });
+    const p = spawn(cmd, args, { cwd: DIR, env: process.env, detached: true });
+    const killTree = (sig) => { try { process.kill(-p.pid, sig); } catch {} };
     let out = '', err = '';
     p.stdout.on('data', (d) => { out += d; if (out.length > 4e6) out = out.slice(-2e6); });
     p.stderr.on('data', (d) => { err += d; if (err.length > 4e6) err = err.slice(-2e6); });
-    const t = setTimeout(() => p.kill('SIGTERM'), timeout);
+    const t = setTimeout(() => { killTree('SIGTERM'); setTimeout(() => killTree('SIGKILL'), 10e3); }, timeout);
     p.on('error', (e) => { clearTimeout(t); resolve({ code: -1, out, err: err + e.message }); });
-    p.on('close', (code, sig) => { clearTimeout(t); resolve({ code: sig ? -1 : code, out, err: sig ? err + `\nkilled by ${sig} (timeout?)` : err }); });
+    p.on('close', (code, sig) => { clearTimeout(t); killTree('SIGKILL'); /* reap vitest/next/tsc children left behind */ resolve({ code: sig ? -1 : code, out, err: sig ? err + `\nkilled by ${sig} (timeout?)` : err }); });
     if (input) p.stdin.end(input); else p.stdin.end();
   });
 }
@@ -162,7 +163,20 @@ async function doTask(task) {
   }
   // Leave the checkout clean for the next task without touching the pushed branch.
   if (git('status', '--porcelain').stdout.trim()) { git('reset', '--quiet', '--hard'); git('clean', '-fdq'); }
+  cleanupAfterTask(meta.branch);
   return res;
+}
+
+// Memory/disk hygiene after every task (Ofer 17.12: computer 2 was slowing down).
+// The local branch is already pushed, so dropping it loses nothing; build caches regenerate on demand.
+function cleanupAfterTask(branch) {
+  try {
+    git('switch', '--quiet', '--detach');
+    if (branch && !PROTECTED.has(branch)) git('branch', '-D', branch);
+    for (const d of ['.next', 'node_modules/.cache', 'node_modules/.vite', 'coverage', '.turbo']) fs.rmSync(path.join(DIR, d), { recursive: true, force: true });
+    git('gc', '--auto', '--quiet');
+    log('cleanup: done', branch || '');
+  } catch (e) { log('cleanup: skipped', String(e.message || e).slice(0, 200)); }
 }
 
 function report(task, res) {
