@@ -10431,5 +10431,20 @@
     "monShort_8": "Aug",
     "monShort_9": "Sep",
     "thisWeek": "This week"
+  },
+  "threadTranscript": {
+    "emptyThread": "Nothing written here yet. You can start.",
+    "messageAria": "New message",
+    "messagePlaceholder": "Message",
+    "olderMessages": "Earlier messages",
+    "read": "Read",
+    "seat_coach": "Coach",
+    "seat_manager": "Manager",
+    "seat_trainee": "Trainee",
+    "send": "Send",
+    "sent": "Sent",
+    "today": "Today",
+    "weeklyFeedback": "Weekly feedback",
+    "yesterday": "Yesterday"
   }
 }
