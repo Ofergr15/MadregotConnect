@@ -8697,7 +8697,9 @@
     "staffBody": "{name} · {time} · זמן שבב רשמי",
     "someone": "מהמועדון",
     "blockedTitle": "אין גישה לתוצאות הרשמיות",
-    "blockedBody": "אתר התוצאות סירב לבקשה ({reason}). להזין את זמני השבב ידנית."
+    "blockedBody": "אתר התוצאות סירב לבקשה ({reason}). להזין את זמני השבב ידנית.",
+    "selfTitle": "התוצאה הרשמית שלך · מרתון ולנסיה",
+    "selfBody": "{time} · זמן שבב רשמי 🏅"
   },
   "raceResults": {
     "unofficialTag": "לא רשמי · לפי השעון"
