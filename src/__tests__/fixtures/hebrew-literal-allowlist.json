@@ -119,7 +119,6 @@
   "components/academy/AcademyMyView.tsx",
   "components/academy/AcademyOverview.tsx",
   "components/academy/AcademyPayments.tsx",
-  "components/academy/AcademyQuickSheets.tsx",
   "components/academy/AcademyShell.tsx",
   "components/academy/AcademyThreadPanel.tsx",
   "components/academy/CandidateFunnel.tsx",

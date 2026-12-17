@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { ArrowLeftRight, Check, ChevronLeft, MessageSquare, Plus, Search, Send, UserPlus, Users, Watch } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useApi } from '@/lib/api';
@@ -8,7 +9,7 @@ import { Sheet, Spinner } from '@/components/ui';
 import { freeSeats, recommendCoach, type Suggestion } from '@/lib/academy/suggestions';
 import type { CandidateRow } from '@/lib/academy/funnel';
 import { CoachAssignPanel } from './ManageMembersSheets';
-import { ASSIGN_COACHES_LABEL, bidiNames } from '@/lib/academy/coach-picker';
+import { bidiNames } from '@/lib/academy/coach-picker';
 import { initialsOf, type AcademyCoachSummary, type AcademyMember } from './types';
 import { joinHebrewList, memberCoachIds, memberCoachNames } from '@/lib/academy/members';
 import { personMatches } from '@/lib/search/match';
@@ -34,7 +35,8 @@ export const SHEET_HANDOFF_MS = 350;
 const first = (name: string | null | undefined) => (name || '').trim().split(/\s+/)[0] || '';
 /** "Dana ו־Guy" — every coach of the trainee, first names (a shared trainee has several). */
 const coachFirstNames = (m: AcademyMember) => bidiNames(memberCoachNames(m).filter(Boolean).map((n) => first(n)));
-const coachLine = (m: AcademyMember) => (coachFirstNames(m) ? `אצל ${coachFirstNames(m)}` : 'בלי מאמן');
+type T = ReturnType<typeof useTranslations<'academyQuickSheets'>>;
+const coachLine = (m: AcademyMember, t: T) => (coachFirstNames(m) ? t('atCoach', { names: coachFirstNames(m) }) : t('noCoach'));
 
 function Radio({ on }: { on: boolean }) {
   return <span aria-hidden className={cn('h-[22px] w-[22px] shrink-0 rounded-full border-2 transition-all', on ? 'border-[7px] border-brand-600' : 'border-ink-300')} />;
@@ -97,6 +99,7 @@ export function QuickActionSheet({
   onNewCoach: () => void;
   onInvite: () => void;
 }) {
+  const t = useTranslations('academyQuickSheets');
   const [flow, setFlow] = useState<QuickFlow>('menu');
   const [step, setStep] = useState<'pick' | 'coach'>('pick');
   const [query, setQuery] = useState('');
@@ -130,12 +133,12 @@ export function QuickActionSheet({
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange} className="bg-page" titleClassName="text-start"
-      title={flow === 'menu' ? 'מה לעשות?' : ASSIGN_COACHES_LABEL}>
+      title={flow === 'menu' ? t('menuTitle') : t('assignCoaches')}>
       <div className="pb-2" dir="rtl">
         {flow === 'menu' ? (
           <>
-            <p className="-mt-1 mb-2.5 text-[12.5px] text-ink-400">אפשר גם לחפש שם ולבחור פעולה</p>
-            <SearchField value={query} onChange={setQuery} placeholder="חיפוש אדם…" />
+            <p className="-mt-1 mb-2.5 text-[12.5px] text-ink-400">{t('menuHint')}</p>
+            <SearchField value={query} onChange={setQuery} placeholder={t('searchPerson')} />
             {q ? (
               <div className="mt-2.5 max-h-[40vh] overflow-y-auto rounded-2xl bg-card">
                 {matches.slice(0, 8).map((m) => (
@@ -144,26 +147,26 @@ export function QuickActionSheet({
                     <Face name={m.name} />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-extrabold text-ink-700" dir="auto">{m.name}</span>
-                      <span className="block text-2xs text-ink-400">{coachLine(m)}</span>
+                      <span className="block text-2xs text-ink-400">{coachLine(m, t)}</span>
                     </span>
-                    <span className="shrink-0 text-xs font-extrabold text-brand-600">{ASSIGN_COACHES_LABEL}</span>
+                    <span className="shrink-0 text-xs font-extrabold text-brand-600">{t('assignCoaches')}</span>
                   </button>
                 ))}
-                {matches.length === 0 && <p className="px-4 py-4 text-sm text-ink-400">לא נמצא מתאמן בשם הזה</p>}
+                {matches.length === 0 && <p className="px-4 py-4 text-sm text-ink-400">{t('noMatchTrainee')}</p>}
               </div>
             ) : (
               <div className="mt-2.5 grid grid-cols-2 gap-2">
-                <MenuTile icon={Plus} bg="bg-brand-600" title="להוסיף מתאמן" sub="מהמועדון או חדש" onClick={() => handOff(onAddTrainee)} />
-                <MenuTile icon={ArrowLeftRight} bg="bg-accent-700" title={ASSIGN_COACHES_LABEL} sub="מאמן אחד או כמה, לאחד או לכמה" onClick={() => startMove()} />
-                <MenuTile icon={UserPlus} bgStyle={VIOLET} title="מאמן חדש" sub="חבר מועדון כמאמן" onClick={() => handOff(onNewCoach)} />
-                <MenuTile icon={Send} bgStyle="#E57A1F" title="להזמין לטופס" sub="קישור בוואטסאפ" onClick={() => handOff(onInvite)} />
+                <MenuTile icon={Plus} bg="bg-brand-600" title={t('menuAddTrainee')} sub={t('menuAddTraineeSub')} onClick={() => handOff(onAddTrainee)} />
+                <MenuTile icon={ArrowLeftRight} bg="bg-accent-700" title={t('assignCoaches')} sub={t('menuAssignSub')} onClick={() => startMove()} />
+                <MenuTile icon={UserPlus} bgStyle={VIOLET} title={t('menuNewCoach')} sub={t('menuNewCoachSub')} onClick={() => handOff(onNewCoach)} />
+                <MenuTile icon={Send} bgStyle="#E57A1F" title={t('menuInvite')} sub={t('menuInviteSub')} onClick={() => handOff(onInvite)} />
               </div>
             )}
           </>
         ) : step === 'pick' ? (
           <>
-            <Crumbs items={[{ label: 'מתאמנים', state: 'on' }, { label: 'מאמנים', state: 'todo' }]} />
-            <div className="mt-2"><SearchField value={query} onChange={setQuery} placeholder="חיפוש מתאמן…" /></div>
+            <Crumbs items={[{ label: t('trainees'), state: 'on' }, { label: t('coaches'), state: 'todo' }]} />
+            <div className="mt-2"><SearchField value={query} onChange={setQuery} placeholder={t('searchTrainee')} /></div>
             <div className="mt-2.5 max-h-[42vh] overflow-y-auto rounded-2xl bg-card">
               {matches.map((m) => {
                 const on = picked.includes(m.athleteId);
@@ -176,21 +179,21 @@ export function QuickActionSheet({
                     <Face name={m.name} />
                     <span className="min-w-0 flex-1 truncate text-sm font-extrabold text-ink-700" dir="auto">{m.name}</span>
                     <span className={cn('shrink-0 text-2xs', memberCoachIds(m).length ? 'text-ink-400' : 'font-bold text-band-3-ink')}>
-                      {coachFirstNames(m) || 'בלי מאמן'}
+                      {coachFirstNames(m) || t('noCoach')}
                     </span>
                   </button>
                 );
               })}
             </div>
             <Cta onClick={toCoaches} disabled={!picked.length}>
-              {picked.length ? `הבא · מאמנים ל־${picked.length === 1 ? first(pickedMembers[0]?.name) : `${picked.length} מתאמנים`}` : 'בוחרים מתאמן אחד או יותר'}
+              {picked.length ? t('next', { who: picked.length === 1 ? first(pickedMembers[0]?.name) : t('traineeCount', { n: picked.length }) }) : t('pickHint')}
             </Cta>
           </>
         ) : (
           <>
             <Crumbs items={[
-              { label: single ? single.name : `${picked.length} מתאמנים`, state: 'done' },
-              { label: 'מאמנים', state: 'on' },
+              { label: single ? single.name : t('traineeCount', { n: picked.length }), state: 'done' },
+              { label: t('coaches'), state: 'on' },
             ]} />
             <div className="mt-2.5">
               <CoachAssignPanel
@@ -204,7 +207,7 @@ export function QuickActionSheet({
                 onSaved={() => onOpenChange(false)}
               />
             </div>
-            <button type="button" onClick={() => setStep('pick')} className="mt-1 min-h-[44px] w-full text-sm font-bold text-brand-600">חזרה לבחירת מתאמנים</button>
+            <button type="button" onClick={() => setStep('pick')} className="mt-1 min-h-[44px] w-full text-sm font-bold text-brand-600">{t('backToTrainees')}</button>
           </>
         )}
       </div>
@@ -256,6 +259,7 @@ export function SuggestionSheet({
   onSnooze: (key: string) => void;
   onDismiss: (key: string) => void;
 }) {
+  const t = useTranslations('academyQuickSheets');
   const open = !!suggestion;
   // Kept while the sheet slides away, so its content doesn't blank mid-close.
   const [shown, setShown] = useState<Suggestion | null>(suggestion);
@@ -279,10 +283,15 @@ export function SuggestionSheet({
   const nameOfCoach = (id: string) => coaches.find((c) => c.coachId === id)?.coachName || '';
 
   const title = s.kind === 'pair'
-    ? `שיבוץ ל־${s.people.map((p) => first(p.name)).join(' ול־')}`
-    : s.kind === 'write' ? `שיחה עם ${first(s.people[0]?.name)}` : 'אימונים שלא הגיעו לשעון';
+    ? t('titlePair', { names: s.people.map((p) => first(p.name)).join(t('pairJoin')) })
+    : s.kind === 'write' ? t('titleWrite', { name: first(s.people[0]?.name) }) : t('titleResend');
   const sub = s.kind === 'pair' && suggested
-    ? <>ההצעה: {suggested.coachName}, הפנוי ביותר (<bdi dir="ltr">{suggested.trainees}</bdi> מתוך <bdi dir="ltr">{capacity}</bdi>)</>
+    ? <>{t.rich('suggestedSub', {
+        coach: suggested.coachName ?? '',
+        trainees: String(suggested.trainees),
+        capacity: String(capacity),
+        num: (chunks) => <bdi dir="ltr">{chunks}</bdi>,
+      })}</>
     : s.sub;
 
   return (
@@ -294,30 +303,30 @@ export function SuggestionSheet({
             <div className="mt-2.5 overflow-hidden rounded-2xl bg-card">
               {s.kind === 'pair' && (
                 <>
-                  <MenuRow icon={ArrowLeftRight} bg="bg-accent-700" title="לבחור מאמן אחר" sub="אחד או כמה, עם המקומות הפנויים" onClick={() => setMode('other')} />
+                  <MenuRow icon={ArrowLeftRight} bg="bg-accent-700" title={t('chooseOtherCoach')} sub={t('chooseOtherCoachSub')} onClick={() => setMode('other')} />
                   {s.people.length > 1 && (
-                    <MenuRow icon={Users} bg="bg-brand-600" title="לשבץ כל אחד בנפרד" sub="מאמנים אחרים לכל מתאמן" onClick={() => setMode('each')} />
+                    <MenuRow icon={Users} bg="bg-brand-600" title={t('eachSeparately')} sub={t('eachSeparatelySub')} onClick={() => setMode('each')} />
                   )}
                 </>
               )}
               {s.kind === 'write' && (
-                <MenuRow icon={MessageSquare} bg="bg-brand-600" title="לפתוח את השיחה" sub="לכתוב לו עכשיו" onClick={() => handOff(() => onOpenThread(s.people[0].id))} />
+                <MenuRow icon={MessageSquare} bg="bg-brand-600" title={t('openThread')} sub={t('openThreadSub')} onClick={() => handOff(() => onOpenThread(s.people[0].id))} />
               )}
               {s.kind === 'resend' && (
-                <MenuRow icon={Watch} bg="bg-accent-red" title="לשעונים" sub="מי לא קיבל, ולמה" onClick={() => handOff(onOpenDispatch)} />
+                <MenuRow icon={Watch} bg="bg-accent-red" title={t('toWatches')} sub={t('toWatchesSub')} onClick={() => handOff(onOpenDispatch)} />
               )}
               {s.people.map((p) => {
                 const m = byId.get(p.id);
                 return (
-                  <MenuRow key={p.id} face={p.name} title={`לפתוח את ${p.name}`}
-                    sub={m ? [coachFirstNames(m) ? `אצל ${coachFirstNames(m)}` : null, m.band ? m.band.name : 'דבוקה עוד לא נקבעה'].filter(Boolean).join(' · ') : ''}
+                  <MenuRow key={p.id} face={p.name} title={t('openPerson', { name: p.name })}
+                    sub={m ? [coachFirstNames(m) ? t('atCoach', { names: coachFirstNames(m) }) : null, m.band ? m.band.name : t('bandNotSet')].filter(Boolean).join(' · ') : ''}
                     onClick={() => handOff(() => onOpenMember(p.id))} />
                 );
               })}
             </div>
             <div className="mt-2.5 overflow-hidden rounded-2xl bg-card">
-              <button type="button" onClick={() => { onSnooze(s.key); close(); }} className="flex min-h-[56px] w-full items-center border-b border-page/70 px-3.5 text-start text-[14.5px] font-bold text-ink-700">להזכיר לי מחר</button>
-              <button type="button" onClick={() => { onDismiss(s.key); close(); }} className="flex min-h-[56px] w-full items-center px-3.5 text-start text-[14.5px] font-bold text-accent-red-ink">לא להציע את זה שוב</button>
+              <button type="button" onClick={() => { onSnooze(s.key); close(); }} className="flex min-h-[56px] w-full items-center border-b border-page/70 px-3.5 text-start text-[14.5px] font-bold text-ink-700">{t('remindTomorrow')}</button>
+              <button type="button" onClick={() => { onDismiss(s.key); close(); }} className="flex min-h-[56px] w-full items-center px-3.5 text-start text-[14.5px] font-bold text-accent-red-ink">{t('dismiss')}</button>
             </div>
           </>
         )}
@@ -334,14 +343,14 @@ export function SuggestionSheet({
                 onSaved={close}
               />
             </div>
-            <button type="button" onClick={() => setMode('menu')} className="mt-1 min-h-[44px] w-full text-sm font-bold text-brand-600">חזרה</button>
+            <button type="button" onClick={() => setMode('menu')} className="mt-1 min-h-[44px] w-full text-sm font-bold text-brand-600">{t('back')}</button>
           </>
         )}
 
         {mode === 'each' && (
           eachFor ? (
             <>
-              <Crumbs items={[{ label: s.people.find((p) => p.id === eachFor)?.name || '', state: 'done' }, { label: 'מאמנים', state: 'on' }]} />
+              <Crumbs items={[{ label: s.people.find((p) => p.id === eachFor)?.name || '', state: 'done' }, { label: t('coaches'), state: 'on' }]} />
               <div className="mt-2.5">
                 <CoachAssignPanel
                   key={`each:${eachFor}`}
@@ -356,7 +365,7 @@ export function SuggestionSheet({
                   }}
                 />
               </div>
-              <button type="button" onClick={() => setEachFor(null)} className="mt-1 min-h-[44px] w-full text-sm font-bold text-brand-600">חזרה</button>
+              <button type="button" onClick={() => setEachFor(null)} className="mt-1 min-h-[44px] w-full text-sm font-bold text-brand-600">{t('back')}</button>
             </>
           ) : (
             <>
@@ -365,12 +374,12 @@ export function SuggestionSheet({
                   const to = placed[p.id];
                   return (
                     <MenuRow key={p.id} face={p.name} title={p.name}
-                      sub={to ? (to.length ? `✓ אצל ${bidiNames(to.map(nameOfCoach).filter(Boolean).map(first))}` : '✓ בלי מאמן') : ASSIGN_COACHES_LABEL}
+                      sub={to ? `✓ ${to.length ? t('atCoach', { names: bidiNames(to.map(nameOfCoach).filter(Boolean).map(first)) }) : t('noCoach')}` : t('assignCoaches')}
                       onClick={() => setEachFor(p.id)} />
                   );
                 })}
               </div>
-              <button type="button" onClick={() => setMode('menu')} className="mt-1 min-h-[44px] w-full text-sm font-bold text-brand-600">חזרה</button>
+              <button type="button" onClick={() => setMode('menu')} className="mt-1 min-h-[44px] w-full text-sm font-bold text-brand-600">{t('back')}</button>
             </>
           )
         )}
@@ -422,6 +431,7 @@ export function PeopleSearchSheet({ open, onOpenChange, members, coaches, isMana
   /** What a tap on a trainee does here, e.g. "פותח את השיחה". */
   hint?: string;
 }) {
+  const t = useTranslations('academyQuickSheets');
   const [query, setQuery] = useState('');
   useEffect(() => { if (open) setQuery(''); }, [open]);
   const { data: funnel } = useApi<{ candidates: CandidateRow[] }>(open && isManager ? '/api/academy/candidates' : null);
@@ -437,31 +447,31 @@ export function PeopleSearchSheet({ open, onOpenChange, members, coaches, isMana
   const none = !trainees.length && !candidates.length && !coachHits.length;
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange} className="bg-page" titleClassName="text-start" title="חיפוש">
+    <Sheet open={open} onOpenChange={onOpenChange} className="bg-page" titleClassName="text-start" title={t('searchTitle')}>
       <div className="pb-2" dir="rtl">
-        <SearchField value={query} onChange={setQuery} placeholder={isManager ? 'מתאמן, מועמד או מאמן' : 'חיפוש מתאמן'} autoFocus />
+        <SearchField value={query} onChange={setQuery} placeholder={isManager ? t('searchManagerPlaceholder') : t('searchTraineePlaceholder')} autoFocus />
         {hint && <p className="mt-1.5 px-1 text-2xs text-ink-400">{hint}</p>}
         <div className="mt-2 max-h-[55vh] space-y-2.5 overflow-y-auto">
           {trainees.length > 0 && (
-            <HitGroup title="מתאמנים">
+            <HitGroup title={t('trainees')}>
               {trainees.map((m) => (
-                <HitRow key={m.athleteId} name={m.name} sub={coachLine(m)} onClick={() => pick({ kind: 'trainee', id: m.athleteId })} />
+                <HitRow key={m.athleteId} name={m.name} sub={coachLine(m, t)} onClick={() => pick({ kind: 'trainee', id: m.athleteId })} />
               ))}
             </HitGroup>
           )}
           {candidates.length > 0 && (
-            <HitGroup title="מועמדים">
-              {candidates.map((c) => <HitRow key={c.id} name={c.name} sub="בדרך פנימה" onClick={() => pick({ kind: 'candidate', id: c.id })} violet />)}
+            <HitGroup title={t('candidates')}>
+              {candidates.map((c) => <HitRow key={c.id} name={c.name} sub={t('candidateSub')} onClick={() => pick({ kind: 'candidate', id: c.id })} violet />)}
             </HitGroup>
           )}
           {coachHits.length > 0 && (
-            <HitGroup title="מאמנים">
+            <HitGroup title={t('coaches')}>
               {coachHits.map((c) => (
-                <HitRow key={c.coachId} name={c.coachName || ''} coach sub={c.trainees === 0 ? 'אין מתאמנים' : `${c.trainees} מתאמנים`} onClick={() => pick({ kind: 'coach', id: c.coachId! })} />
+                <HitRow key={c.coachId} name={c.coachName || ''} coach sub={t('coachTrainees', { n: c.trainees })} onClick={() => pick({ kind: 'coach', id: c.coachId! })} />
               ))}
             </HitGroup>
           )}
-          {none && <p className="py-6 text-center text-sm text-ink-400">לא נמצא</p>}
+          {none && <p className="py-6 text-center text-sm text-ink-400">{t('notFound')}</p>}
         </div>
       </div>
     </Sheet>
