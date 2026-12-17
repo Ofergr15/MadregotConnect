@@ -164,7 +164,25 @@ export async function POST(request: Request) {
       if (!claimed || claimed.length === 0) {
         return NextResponse.json({ error: 'too-many' }, { status: 429 });
       }
-      if (!codeMatches(email, code, row.code_hash)) {
+      // A resend does not void the earlier mail. Members tap "send" again while the first
+      // mail is still on its way (or the PWA and the app each send one), then type the
+      // code from the mail that arrived first — which is not always the newest row. Only
+      // checking the newest told them a code we had just mailed was wrong. Every live
+      // code for the address counts; the attempt slot claimed above (on the newest row)
+      // still bounds the guesses, and the send window caps live codes at MAX_SENDS.
+      let matched = codeMatches(email, code, row.code_hash);
+      if (!matched) {
+        const { data: siblings } = await supabase
+          .from('login_codes')
+          .select('id, code_hash, expires_at, attempts')
+          .eq('email', email)
+          .gt('expires_at', new Date().toISOString())
+          .lt('attempts', MAX_ATTEMPTS)
+          .order('created_at', { ascending: false })
+          .limit(MAX_SENDS + 1);
+        matched = (siblings ?? []).some((s: { id: string; code_hash: string }) => s.id !== row.id && codeMatches(email, code, s.code_hash));
+      }
+      if (!matched) {
         return NextResponse.json({ error: 'wrong-code', left: Math.max(0, MAX_ATTEMPTS - row.attempts - 1) }, { status: 401 });
       }
       const member = await memberFor(supabase, email);

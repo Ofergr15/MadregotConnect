@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import he from '../../messages/he.json';
 
 /**
  * The payments screen's wiring, asserted by reading the source.
@@ -12,6 +13,8 @@ import { join } from 'node:path';
 
 const read = (file: string) => readFileSync(join(process.cwd(), 'src', file), 'utf8');
 const screen = read('components/academy/AcademyPayments.tsx');
+/** The screen's copy lives in messages/he.json under `academyPayments`. */
+const copy = (he as unknown as { academyPayments: Record<string, string> }).academyPayments;
 const shell = read('components/academy/AcademyShell.tsx');
 const admin = read('components/academy/AcademyAdmin.tsx');
 const areas = read('lib/academy/areas.ts');
@@ -24,7 +27,8 @@ describe('the screen sends nothing', () => {
     // pill opens the text and the clipboard is the only outward thing that happens.
     expect(screen).toContain('paymentReminderText');
     expect(screen).toContain('navigator.clipboard');
-    expect(screen).toContain('האפליקציה לא שולחת הודעות על כספים');
+    expect(screen).toContain("t('reminderNoSend')");
+    expect(copy.reminderNoSend).toContain('האפליקציה לא שולחת הודעות על כספים');
   });
 
   it('has no send route and no notification behind it', () => {
@@ -39,8 +43,9 @@ describe('what the screen refuses to claim', () => {
   it('says the money stays in GO, on the screen and not only in a migration comment', () => {
     // The single most likely way this feature does damage is somebody treating a marked month as
     // proof of payment.
-    expect(screen).toContain('הכסף עצמו נשאר ב-GO');
-    expect(screen).toContain('זו לא הנהלת חשבונות ולא אישור תשלום');
+    expect(screen).toContain("t.rich('moneyStaysInGo'");
+    expect(copy.moneyStaysInGo).toContain('הכסף עצמו נשאר ב-GO');
+    expect(copy.moneyStaysInGo).toContain('זו לא הנהלת חשבונות ולא אישור תשלום');
   });
 
   it('names the migration when the tables are not there', () => {
@@ -50,7 +55,8 @@ describe('what the screen refuses to claim', () => {
 
   it('shows a gap instead of a zero for a mentor with no recorded rate', () => {
     expect(screen).toContain('p.rateMissing ?');
-    expect(screen).toContain('לא הוגדר');
+    expect(screen).toContain("p.rateMissing ? t('rateMissing')");
+    expect(copy.rateMissing).toBe('לא הוגדר');
   });
 
   it('labels the per-trainee breakdown as an average over the fees it actually has', () => {
@@ -79,15 +85,18 @@ describe('counts and lists come from one place', () => {
 describe('one tap per state', () => {
   it('offers a paid month an undo, not a second marking', () => {
     expect(screen).toContain("row.state === 'paid' ?");
-    expect(screen).toContain('ביטול סימון');
+    expect(screen).toContain("t('unmarkPaid')");
+    expect(copy.unmarkPaid).toBe('ביטול סימון');
   });
 
   it('offers a link to somebody who has never had one, and a reminder to somebody who has', () => {
     // A failed standing order needs a phone call and not another link; somebody with no link yet
     // needs a link and not a reminder about one nobody sent.
     expect(screen).toContain("row.state === 'awaiting_link' ?");
-    expect(screen).toContain('סימון: נשלח קישור');
-    expect(screen).toContain('נוסח תזכורת');
+    expect(screen).toContain("t('markLinkSent')");
+    expect(screen).toContain("t('reminderDraft')");
+    expect(copy.markLinkSent).toBe('סימון: נשלח קישור');
+    expect(copy.reminderDraft).toBe('נוסח תזכורת');
   });
 });
 

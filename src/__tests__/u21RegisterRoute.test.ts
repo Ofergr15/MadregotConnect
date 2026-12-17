@@ -51,6 +51,18 @@ describe('POST /api/u21/register', () => {
     expect(inserted[0].email).toBe('a@example.com');
   });
 
+  it('phone is optional (App Review 5.1.1(v)): missing or empty stores null; a bad one is still a 400', async () => {
+    const { phone: _drop, ...noPhone } = base;
+    const a = await POST(req({ track: 'basic', answers: noPhone }, '2.2.2.11'));
+    const b = await POST(req({ track: 'advanced', answers: { ...base, email: 'b@example.com', phone: '' } }, '2.2.2.12'));
+    expect([a.status, b.status]).toEqual([200, 200]);
+    expect(inserted.map(r => r.phone)).toEqual([null, null]);
+    const c = await POST(req({ track: 'pro', answers: { ...base, email: 'c@example.com', phone: '123' } }, '2.2.2.13'));
+    expect(c.status).toBe(400);
+    expect((await c.json()).errors.phone).toBeDefined();
+    expect(inserted).toHaveLength(2);
+  });
+
   it('400s an invalid intake and stores nothing', async () => {
     const res = await POST(req({ track: 'basic', answers: { ...base, birthDate: '2009-01-01' } }, '2.2.2.3'));
     expect(res.status).toBe(400);

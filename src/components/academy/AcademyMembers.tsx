@@ -81,6 +81,7 @@ export function AcademyMembers({
   embedded?: boolean;
 }) {
   const t = useTranslations('academyMembers');
+  const tm = useTranslations('manageMembersSheets');
   const locale = useLocale();
   const manager = isManager && data?.scope === 'academy';
   const { data: people, mutate: refreshPeople } = useApi<AcademyPeopleResponse>(manager ? '/api/academy/members/people' : null);
@@ -350,7 +351,7 @@ export function AcademyMembers({
             cancelLabel={t('cancel')}
             onConfirm={async () => {
               const ids = removeIds ?? [];
-              const r = await postBulk({ athleteIds: ids, action: 'remove' });
+              const r = await postBulk(tm, { athleteIds: ids, action: 'remove' });
               flash(r.ok, r.ok ? (ids.length === 1 ? t('removedOne') : t('removedMany', { n: ids.length })) : r.error || t('failed'));
               await refreshAll();
               exitSelect();
@@ -594,13 +595,14 @@ function LeftList({
   flash: (ok: boolean, text: string) => void;
 }) {
   const t = useTranslations('academyMembers');
+  const tm = useTranslations('manageMembersSheets');
   const [busy, setBusy] = useState<string | null>(null);
   if (loading) return <div className="flex justify-center py-8"><Spinner size={20} /></div>;
   if (!items.length) return <p className="rounded-card bg-card px-4 py-6 text-center text-sm text-ink-400">{t('leftEmpty')}</p>;
 
   const restore = async (p: LeftMember) => {
     setBusy(p.athleteId);
-    const r = await postBulk({ athleteIds: [p.athleteId], action: 'restore', notify: true });
+    const r = await postBulk(tm, { athleteIds: [p.athleteId], action: 'restore', notify: true });
     setBusy(null);
     flash(r.ok, r.ok
       ? (p.previousCoachName ? t('restoredWithCoach', { name: p.name, coach: p.previousCoachName }) : t('restored', { name: p.name }))

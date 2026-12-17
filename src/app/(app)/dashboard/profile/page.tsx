@@ -1184,6 +1184,8 @@ function ProfileContent() {
                           });
                         }
                         const authData = await authRes.json();
+                        // Rate-limited after the code was accepted: keep the session so the next tap resumes.
+                        if (authData.resumeSessionId) setMfaSessionId(authData.resumeSessionId);
                         if (authData.mfaRequired) {
                           setMfaRequired(true);
                           setMfaSessionId(authData.sessionId);

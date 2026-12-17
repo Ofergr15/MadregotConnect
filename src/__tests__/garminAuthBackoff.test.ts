@@ -148,3 +148,25 @@ describe('garmin sync-activities with the backoff', () => {
     expect(r.listCalls).toEqual(['ok']);
   });
 });
+
+describe('garmin sync-activities with the server-wide 429 brake (PR #933)', () => {
+  beforeEach(async () => {
+    r.listCalls = []; r.marked = []; r.selects = []; r.missingHealthCols = false;
+    (await import('@/lib/garmin/auth-guard')).resetGarminBrake();
+  });
+
+  it('while braked, the broadcast pass calls Garmin for nobody and says so', async () => {
+    (await import('@/lib/garmin/auth-guard')).tripGarminBrake();
+    r.athletes = [athleteRow('a', null), athleteRow('b', null)];
+    const body = await runSync({});
+    expect(r.listCalls).toEqual([]);
+    expect(body.rateBraked).toBe(2);
+  });
+
+  it("a member's own sync still tries while braked", async () => {
+    (await import('@/lib/garmin/auth-guard')).tripGarminBrake();
+    r.athletes = [athleteRow('me', null)];
+    await runSync({ athleteId: 'me' });
+    expect(r.listCalls).toEqual(['me']);
+  });
+});
