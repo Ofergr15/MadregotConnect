@@ -2524,6 +2524,7 @@
     "syncUpToDate": "הכול מעודכן · {time}",
     "syncFailed": "הסנכרון לא הצליח. נסו שוב",
     "syncTimedOut": "הסנכרון לוקח יותר מדי זמן. נסו שוב",
+    "syncReconnect": "{provider, select, strava {החיבור לסטרבה נותק} other {החיבור לגרמין נותק}}. אפשר לחבר מחדש בפרופיל",
     "sync": "סנכרון",
     "km": "ק״מ",
     "runs": "ריצות",
@@ -8195,6 +8196,20 @@
     "published": "פורסם · התוצאות של כל אחת",
     "loading": "טוען…",
     "none": "עוד לא פורסמה הודעה."
+  },
+  "clubUpdatesCard": {
+    "title": "עדכונים מהמועדון",
+    "live": "חי",
+    "flash": "מבזק",
+    "updaters": "מעדכנים:",
+    "all": "לכל העדכונים ›",
+    "agoNow": "עכשיו",
+    "agoMin": "לפני {n} דק׳",
+    "agoHour1": "לפני שעה",
+    "agoHour2": "לפני שעתיים",
+    "agoHours": "לפני {n} שעות",
+    "agoYesterday": "אתמול",
+    "agoDays": "לפני {n} ימים"
   },
   "maintenanceToggle": {
     "label": "מצב תחזוקה",
