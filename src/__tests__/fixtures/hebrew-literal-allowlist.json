@@ -116,7 +116,6 @@
   "components/LocaleSwitcher.tsx",
   "components/MaintenanceGate.tsx",
   "components/NotificationPrefs.tsx",
-  "components/PersonalRecords.tsx",
   "components/RoleWelcome.tsx",
   "components/ShareSheet.tsx",
   "components/VolumeHistory.tsx",

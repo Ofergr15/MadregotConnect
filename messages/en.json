@@ -405,6 +405,31 @@
     "otherTab": "If you started signing in in another window or tab, go back to it — it will continue on its own.",
     "continueHere": "Continue in this tab"
   },
+  "personalRecords": {
+    "badgeVolume": "VOL",
+    "bestMonth": "Biggest month",
+    "bestMonthDate": "{month} {year}",
+    "footnote": "Calculated automatically from your runs (Garmin / Strava). Times for an exact distance follow the watch's measurement, so they may differ slightly from an official race time.",
+    "fromSegment": "Fastest stretch within a longer run",
+    "km": "{km} km",
+    "longestRun": "Longest run",
+    "months": {
+      "apr": "April",
+      "aug": "August",
+      "dec": "December",
+      "feb": "February",
+      "jan": "January",
+      "jul": "July",
+      "jun": "June",
+      "mar": "March",
+      "may": "May",
+      "nov": "November",
+      "oct": "October",
+      "sep": "September"
+    },
+    "title": "Personal records",
+    "watchMeasured": "As measured by the watch: <n>{km}</n> km in <n>{time}</n>"
+  },
   "staffHub": {
     "back": "Staff tools",
     "rowLabel": "Staff tools",
