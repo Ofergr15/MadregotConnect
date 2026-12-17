@@ -66,9 +66,29 @@ function noteLogged(args: unknown[]): void {
 
 const text = (v: unknown): string | undefined => (typeof v === 'string' && v ? messageTemplate(v) : undefined);
 
+/** Text a deliberate 501/503 carries: an unapplied migration or a feature not set up. */
+const DELIBERATE_TEXT = /migrat|not applied|not set ?up|not configured|not enabled|table missing|column.{0,20}missing|unavailable/i;
+const DELIBERATE_CODES = new Set(['not-migrated', 'migration-pending', 'migration_pending', 'unavailable', 'NOT_SET_UP', 'not-set-up', 'not_configured']);
+
+/**
+ * Q-164: ~136 sites answer 501/503 on purpose when a table/column is missing or a
+ * feature isn't set up (tableMissing, columnsMissing, NOT_SET_UP). They are states,
+ * not failures: no event and no flush(2000) holding the function open. A 501/503
+ * with none of those markers, or one where a real error was logged, still reports.
+ */
+export function isDeliberateUnavailable(status: number, body: unknown, errorLogged = false): boolean {
+  if (status !== 501 && status !== 503) return false;
+  if (errorLogged) return false;
+  const b = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
+  if (b.tableMissing === true || b.columnsMissing === true || b.notSetUp === true || b.NOT_SET_UP === true) return true;
+  if (typeof b.code === 'string' && DELIBERATE_CODES.has(b.code)) return true;
+  return [b.error, b.details, b.reason].some((v) => typeof v === 'string' && DELIBERATE_TEXT.test(v));
+}
+
 function report(status: number, body: unknown): void {
   const current = currentState();
   const state = current?.state;
+  if (isDeliberateUnavailable(status, body, !!state?.pending)) return;
   // Already reported, and nothing new was logged since: the same failure, answered.
   if (state?.reported && !state.pending) return;
 

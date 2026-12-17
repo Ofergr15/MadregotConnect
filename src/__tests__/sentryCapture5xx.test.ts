@@ -196,3 +196,29 @@ describe('ratchet: a 5xx the hook cannot see', () => {
     expect(missed).toEqual([]);
   });
 });
+
+describe('Q-164: deliberate 501/503 stay out of Sentry', () => {
+  it('skips tableMissing / NOT_SET_UP / migration answers', () => {
+    inRoute('/api/academy/library', () => {
+      NextResponse.json({ entries: [], tableMissing: true }, { status: 503 });
+      NextResponse.json({ error: 'notification_prefs not migrated (run migration 038)' }, { status: 501 });
+      NextResponse.json({ error: 'x', code: 'migration-pending' }, { status: 503 });
+      NextResponse.json({ columnsMissing: true }, { status: 503 });
+    });
+    expect(captureException).not.toHaveBeenCalled();
+  });
+
+  it('still reports a 503 with no deliberate marker, and a 500', () => {
+    inRoute('/api/x', () => { NextResponse.json({ error: 'upstream down' }, { status: 503 }); });
+    inRoute('/api/y', () => { NextResponse.json({ error: 'boom' }, { status: 500 }); });
+    expect(captureException).toHaveBeenCalledTimes(2);
+  });
+
+  it('still reports a marked 503 when the request logged a real error', () => {
+    inRoute('/api/z', () => {
+      console.error('failed', new Error('db down'));
+      NextResponse.json({ tableMissing: true }, { status: 503 });
+    });
+    expect(captureException).toHaveBeenCalledTimes(1);
+  });
+});
