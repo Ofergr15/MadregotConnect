@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { reportRouteError } from '@/lib/sentry/report-route-error';
 import { createServerClient } from '@/lib/supabase/server';
 import { authError, requireSession } from '@/lib/auth-session';
 import { groupDisplayName } from '@/lib/utils';
@@ -270,6 +271,7 @@ export async function GET(request: Request) {
     });
   } catch (err) {
     console.error('Failed to load signup requests:', err);
+    reportRouteError('admin/registrations', err);
     return NextResponse.json({ error: 'Failed to load registrations' }, { status: 500 });
   }
 }

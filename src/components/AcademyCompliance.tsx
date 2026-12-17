@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { ChartColumn, ChevronLeft, ChevronRight, CheckCircle2, XCircle, Minus, ListChecks, ClipboardCheck, Info } from 'lucide-react';
 import { cn, planWeekStartOf, shiftWeekStart } from '@/lib/utils';
 import { formatPace } from '@/lib/garmin/pace';
@@ -71,26 +71,25 @@ interface AthleteAdherence {
   week: WeekAdherence;
 }
 
-const DAY_LABELS = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'];
+type ExecutionTranslator = ReturnType<typeof useTranslations<'execution'>>;
+type ComplianceTranslator = ReturnType<typeof useTranslations<'academyCompliance'>>;
 
-
-function fmtWeekLabel(weekStart: string): string {
+function fmtWeekLabel(weekStart: string, locale: string): string {
   const start = new Date(`${weekStart}T12:00:00Z`);
   const end = new Date(start);
   end.setUTCDate(end.getUTCDate() + 6);
   const opts: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short', timeZone: 'UTC' };
-  return `${start.toLocaleDateString('he-IL', opts)} – ${end.toLocaleDateString('he-IL', opts)}`;
+  return `${start.toLocaleDateString(locale, opts)} – ${end.toLocaleDateString(locale, opts)}`;
 }
 
-function km(meters: number | null): string {
+function km(meters: number | null, t: ComplianceTranslator): string {
   if (meters == null) return '—';
-  return `${(meters / 1000).toFixed(1)} ק"מ`;
+  return t('km', { value: (meters / 1000).toFixed(1) });
 }
 
-function mins(sec: number | null): string {
+function mins(sec: number | null, t: ComplianceTranslator): string {
   if (sec == null) return '—';
-  const m = Math.round(sec / 60);
-  return `${m} דק'`;
+  return t('minutes', { value: String(Math.round(sec / 60)) });
 }
 
 function initialsOf(name: string) {
@@ -112,19 +111,12 @@ const metricStyle: Record<MetricStatus | PaceStatus, string> = {
   unknown: 'text-ink-400',
 };
 
-const metricLabel: Record<MetricStatus | PaceStatus, string> = {
-  on_target: 'בטווח',
-  under: 'מתחת',
-  over: 'מעל',
-  slower: 'לאט יותר',
-  faster: 'מהיר יותר',
-  unknown: '—',
-};
+function metricLabel(status: MetricStatus | PaceStatus, t: ComplianceTranslator): string {
+  return status === 'unknown' ? '—' : t(`status_${status}`);
+}
 
 /** Below this the coach should be looking at the athlete, not the average. */
 const BELOW_BAR = 0.6;
-
-type ExecutionTranslator = ReturnType<typeof useTranslations<'execution'>>;
 
 /**
  * What the badges mean — the coach's key to this table.
@@ -137,27 +129,25 @@ type ExecutionTranslator = ReturnType<typeof useTranslations<'execution'>>;
  */
 function ComplianceLegend({ tolerances }: { tolerances: AdherenceTolerances }) {
   const [open, setOpen] = useState(false);
+  const t = useTranslations('academyCompliance');
   const pct = (fraction: number) => `${Math.round(fraction * 100)}%`;
+  const paceSec = String(tolerances.paceSec);
 
-  const rows: Array<{ status: MetricStatus | PaceStatus; label?: string; text: string }> = [
+  const b = (chunks: React.ReactNode) => <span className="font-semibold">{chunks}</span>;
+  const grey = (chunks: React.ReactNode) => <span className="text-ink-400 font-semibold">{chunks}</span>;
+  const warn = (chunks: React.ReactNode) => <span className="text-band-3-ink font-semibold">{chunks}</span>;
+  const good = (chunks: React.ReactNode) => <span className="text-accent-900 font-semibold">{chunks}</span>;
+
+  const rows: Array<{ status: MetricStatus | PaceStatus; text: string }> = [
     {
       status: 'on_target',
-      text: `הביצוע בתוך הסטייה המותרת: ±${pct(tolerances.distance)} במרחק, ±${pct(tolerances.duration)} בזמן, ±${tolerances.paceSec} שנ׳/ק״מ בקצב.`,
+      text: t('legendOnTarget', { distance: pct(tolerances.distance), duration: pct(tolerances.duration), paceSec }),
     },
-    {
-      status: 'faster',
-      text: `הקצב הממוצע היה מהיר מהיעד ביותר מ-${tolerances.paceSec} שנ׳/ק״מ. לא בהכרח טוב — באימון קל זה אומר שהוא לא היה קל.`,
-    },
-    {
-      status: 'slower',
-      text: `הקצב הממוצע היה איטי מהיעד ביותר מ-${tolerances.paceSec} שנ׳/ק״מ.`,
-    },
-    { status: 'under', text: 'פחות מהמתוכנן — מרחק או זמן מתחת לטווח.' },
-    { status: 'over', text: 'יותר מהמתוכנן — מרחק או זמן מעל הטווח.' },
-    {
-      status: 'unknown',
-      text: 'לא נמדד: או שהתוכנית לא קבעה זמן, או שזה אימון מובנה שממוצע כל הריצה לא יכול לשפוט — שם הקצב נמדד ב״פירוט לפי מקטע״.',
-    },
+    { status: 'faster', text: t('legendFaster', { paceSec }) },
+    { status: 'slower', text: t('legendSlower', { paceSec }) },
+    { status: 'under', text: t('legendUnder') },
+    { status: 'over', text: t('legendOver') },
+    { status: 'unknown', text: t('legendUnknown') },
   ];
 
   return (
@@ -167,7 +157,7 @@ function ComplianceLegend({ tolerances }: { tolerances: AdherenceTolerances }) {
         aria-expanded={open}
         className="flex items-center gap-1.5 mx-auto text-xs font-semibold text-ink-400 hover:text-ink-900 min-h-[44px] transition-colors"
       >
-        <Info className="h-3.5 w-3.5" /> {open ? 'הסתרת המקרא' : 'מקרא — מה המדדים אומרים'}
+        <Info className="h-3.5 w-3.5" /> {open ? t('legendHide') : t('legendShow')}
       </button>
       {open && (
         <div className="mt-1 bg-card/50 border border-page/50 rounded-card p-4 space-y-3 text-xs">
@@ -175,7 +165,7 @@ function ComplianceLegend({ tolerances }: { tolerances: AdherenceTolerances }) {
             {rows.map(row => (
               <div key={row.status + row.text} className="flex gap-2">
                 <span className={cn('font-semibold shrink-0 w-20', metricStyle[row.status])}>
-                  {metricLabel[row.status]}
+                  {metricLabel(row.status, t)}
                 </span>
                 <span className="text-ink-500 flex-1">{row.text}</span>
               </div>
@@ -183,61 +173,25 @@ function ComplianceLegend({ tolerances }: { tolerances: AdherenceTolerances }) {
           </div>
 
           <div className="border-t border-page/50 pt-3 space-y-1.5">
-            <div className="font-semibold text-ink-700">שילובים שכדאי להכיר</div>
-            <div className="text-ink-500">
-              <span className="text-band-3-ink font-semibold">מרחק מתחת</span> +{' '}
-              <span className="text-accent-900 font-semibold">קצב בטווח</span> — בוצע רק חלק
-              מהאימון, אבל מה שבוצע היה בקצב שנקבע.
-            </div>
-            <div className="text-ink-500">
-              <span className="text-band-3-ink font-semibold">מרחק מתחת</span> +{' '}
-              <span className="text-band-3-ink font-semibold">קצב לא בטווח</span> — בוצע רק חלק
-              מהאימון, וגם לא בקצב שנקבע.
-            </div>
+            <div className="font-semibold text-ink-700">{t('combosTitle')}</div>
+            <div className="text-ink-500">{t.rich('comboPartOnPace', { warn, good })}</div>
+            <div className="text-ink-500">{t.rich('comboPartOffPace', { warn })}</div>
           </div>
 
           <div className="border-t border-page/50 pt-3 space-y-1.5 text-ink-500">
-            <div className="font-semibold text-ink-700">פירוט לפי מקטע</div>
-            <div>
-              אם האימון בוצע כאימון מובנה מהשעון — כל מקטע מדורג בנפרד מול היעד שלו.
-            </div>
-            <div>
-              אם לא — הבדיקה מחפשת את החזרות המתוכננות בין המקטעים שהשעון רשם, בלי תלות בסדר
-              (למשל: האם יש 6 מקטעים של 400 מ׳ בתוך טווח הקצב), ומציגה{' '}
-              <span className="font-semibold">כמה מתוך כמה</span> נמצאו.
-            </div>
-            <div>
-              חזרה שרוצה מהר מהיעד או קצת לאט ממנו נחשבת <span className="font-semibold">בוצעה</span>,
-              אבל לא נספרת כ״בקצב היעד״ — לכן יופיעו שני מספרים: כמה חזרות בוצעו וכמה מהן בקצב.
-            </div>
-            <div>
-              כשאורך המקטעים לא מתאים לחזרות — למשל ק״מ שלמים מול חזרות של 400 מ׳ — מסומן שאי
-              אפשר לבדוק, ולא שהאימון לא בוצע.
-            </div>
+            <div className="font-semibold text-ink-700">{t('segmentsTitle')}</div>
+            <div>{t('segmentsStructured')}</div>
+            <div>{t.rich('segmentsSearch', { b })}</div>
+            <div>{t.rich('segmentsDone', { b })}</div>
+            <div>{t('segmentsMismatch')}</div>
           </div>
 
           <div className="border-t border-page/50 pt-3 space-y-1.5 text-ink-500">
-            <div className="font-semibold text-ink-700">האחוז והנקודות</div>
-            <div>
-              האחוז הגדול ליד השם הוא <span className="font-semibold">דיוק</span>, לא נוכחות:
-              עד כמה מה שבוצע תאם למה שנקבע. הנוכחות כתובה במילים בשורה שמעליו.
-            </div>
-            <div>
-              הוא ממוצע על האימונים <span className="font-semibold">שאפשר היה לדרג</span> בלבד,
-              ולכן כתוב לידו על כמה מתוך כמה הוא נמדד. שבוע עם אימון אחד מדורג מתוך חמישה הוא לא
-              פסק דין על השבוע.
-            </div>
-            <div>
-              נקודה לכל אימון מתוכנן, בשלושה מצבים:{' '}
-              <span className="font-semibold">חלולה</span> = האימון לא בוצע,{' '}
-              <span className="text-ink-400 font-semibold">אפורה מלאה</span> = בוצע אבל אין לו עדיין
-              ציון דיוק, <span className="font-semibold">צבועה</span> = דורג, באותם צבעי כיוון של
-              הגלגל שהמתאמן רואה על הריצה שלו.
-            </div>
-            <div>
-              ״בוצע בלי ציון״ ו״לא בוצע״ הן עובדות הפוכות לגבי מתאמן, ולכן הן לא נראות אותו דבר.
-              אימון מובנה מקבל ציון רק כשהחזרות שלו נקראו מהשעון — הלוח לא גוזר אחוז מהמרחק לבד.
-            </div>
+            <div className="font-semibold text-ink-700">{t('scoreTitle')}</div>
+            <div>{t.rich('scoreAccuracy', { b })}</div>
+            <div>{t.rich('scoreGradedOnly', { b })}</div>
+            <div>{t.rich('scoreDots', { b, grey })}</div>
+            <div>{t('scoreNoScore')}</div>
           </div>
         </div>
       )}
@@ -246,11 +200,14 @@ function ComplianceLegend({ tolerances }: { tolerances: AdherenceTolerances }) {
 }
 
 export function AcademyCompliance() {
-  // Only the accuracy vocabulary comes from the message catalogue — the rest of
-  // this coach-only screen is hardcoded Hebrew. Deliberate: "דיוק" and the
-  // direction words must be the SAME words the athlete reads on their own run, or
-  // the coach and the athlete end up describing one workout two ways.
+  // Two namespaces, deliberately: "דיוק" and the direction words come from
+  // `execution` because they must be the SAME words the athlete reads on their own
+  // run, or the coach and the athlete end up describing one workout two ways. The
+  // rest of this coach-only screen is `academyCompliance`.
   const t = useTranslations('execution');
+  const tc = useTranslations('academyCompliance');
+  const locale = useLocale();
+  const num = (chunks: React.ReactNode) => <Num>{chunks}</Num>;
   const [weekStart, setWeekStart] = useState(() => planWeekStartOf());
   const [expanded, setExpanded] = useState<string | null>(null);
   const { data: adherence, isLoading } = useApi<{
@@ -285,19 +242,19 @@ export function AcademyCompliance() {
         <button
           onClick={() => setWeekStart(w => shiftWeekStart(w, -1))}
           className="p-2.5 min-h-[44px] min-w-[44px] rounded-lg text-ink-400 hover:text-ink-900 hover:bg-page transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-2 focus-visible:ring-offset-transparent"
-          aria-label="השבוע הקודם"
+          aria-label={tc('prevWeek')}
         >
           <ChevronLeft className="h-5 w-5 rtl:rotate-180" />
         </button>
         <div className="text-center min-w-[180px]">
-          <div className="text-sm font-semibold text-ink-700">{fmtWeekLabel(weekStart)}</div>
-          <div className="text-xs text-ink-400">{isCurrentWeek ? 'השבוע' : ''}</div>
+          <div className="text-sm font-semibold text-ink-700">{fmtWeekLabel(weekStart, locale)}</div>
+          <div className="text-xs text-ink-400">{isCurrentWeek ? tc('thisWeek') : ''}</div>
         </div>
         <button
           onClick={() => setWeekStart(w => shiftWeekStart(w, 1))}
           disabled={isCurrentWeek}
           className="p-2.5 min-h-[44px] min-w-[44px] rounded-lg text-ink-400 hover:text-ink-900 hover:bg-page transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-2 focus-visible:ring-offset-transparent disabled:opacity-30 disabled:cursor-not-allowed"
-          aria-label="השבוע הבא"
+          aria-label={tc('nextWeek')}
         >
           <ChevronRight className="h-5 w-5 rtl:rotate-180" />
         </button>
@@ -313,8 +270,8 @@ export function AcademyCompliance() {
       ) : data.length === 0 ? (
         <EmptyState
           icon={ClipboardCheck}
-          title="אין ספורטאי אקדמיה לדווח עליהם"
-          description="הוסיפו ספורטאים בטאב הרוסטר קודם."
+          title={tc('emptyTitle')}
+          description={tc('emptyBody')}
         />
       ) : (
         <div className="space-y-3">
@@ -333,7 +290,7 @@ export function AcademyCompliance() {
                   <div className="flex-1 min-w-0">
                     <div className="font-semibold text-ink-700 truncate" dir="auto">{a.name}</div>
                     <div className="text-xs text-ink-400">
-                      {w.completedCount}/{w.plannedCount} אימונים בוצעו
+                      {tc('workoutsDone', { done: String(w.completedCount), planned: String(w.plannedCount) })}
                     </div>
                   </div>
                   {/* One dot per planned workout — the week at a glance, and shown
@@ -349,7 +306,7 @@ export function AcademyCompliance() {
                       return (
                         <span
                           key={i}
-                          title={`${wk.name} — ${dotTitle(wk, t)}`}
+                          title={`${wk.name} — ${dotTitle(wk, t, tc)}`}
                           className={cn(
                             'w-2.5 h-2.5 rounded-full',
                             !wk.completed && 'border-[1.5px] border-ink-300',
@@ -375,7 +332,7 @@ export function AcademyCompliance() {
                     ) : (
                       <div
                         className="text-lg font-bold text-ink-400"
-                        title="אין עוד ציון דיוק לשבוע הזה — נמדד מהחזרות, ואלה נקראות כשנפתח אימון."
+                        title={tc('noAccuracyYet')}
                       >
                         —
                       </div>
@@ -386,7 +343,7 @@ export function AcademyCompliance() {
                     <div
                       className="text-2xs text-ink-400 -mt-0.5"
                       title={w.gradedCount != null && w.gradedCount < w.completedCount
-                        ? `נמדד על ${w.gradedCount} מתוך ${w.completedCount} האימונים שבוצעו`
+                        ? tc('measuredOnDone', { graded: String(w.gradedCount), completed: String(w.completedCount) })
                         : undefined}
                     >
                       {t('accuracyShort')}
@@ -400,14 +357,14 @@ export function AcademyCompliance() {
                 {open && (
                   <div className="border-t border-page/50 divide-y divide-page/30">
                     {w.workouts.length === 0 ? (
-                      <div className="p-4 text-sm text-ink-400 text-center">אין אימונים מתוכננים השבוע.</div>
+                      <div className="p-4 text-sm text-ink-400 text-center">{tc('noWorkouts')}</div>
                     ) : (
                       w.workouts.map((wk, i) => {
                         const dayIdx = new Date(`${wk.date}T12:00:00Z`).getUTCDay();
                         return (
                           <div key={i} className="p-4 flex items-start gap-3">
                             <div className="shrink-0 w-10 text-center">
-                              <div className="text-3xs text-ink-400 font-medium">{DAY_LABELS[dayIdx]}</div>
+                              <div className="text-3xs text-ink-400 font-medium">{tc(`day${dayIdx}` as 'day0')}</div>
                               {wk.completed
                                 ? <CheckCircle2 className="h-5 w-5 text-accent-600 mx-auto mt-1" />
                                 : <XCircle className="h-5 w-5 text-ink-400 mx-auto mt-1" />}
@@ -462,7 +419,7 @@ export function AcademyCompliance() {
                                       className="text-3xs text-ink-400 leading-tight truncate"
                                       title={t('ungradedBody')}
                                     >
-                                      אין ציון {t('accuracyShort')}
+                                      {tc('noScore', { accuracy: t('accuracyShort') })}
                                     </div>
                                   )}
                                 </div>
@@ -471,18 +428,18 @@ export function AcademyCompliance() {
                                 <>
                                   <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs">
                                     <Metric
-                                      label="מרחק"
-                                      plan={`${km(wk.distance.plannedMin)}${wk.distance.plannedMax !== wk.distance.plannedMin ? `–${km(wk.distance.plannedMax)}` : ''}`}
-                                      actual={km(wk.distance.actual)}
+                                      label={tc('distance')}
+                                      plan={`${km(wk.distance.plannedMin, tc)}${wk.distance.plannedMax !== wk.distance.plannedMin ? `–${km(wk.distance.plannedMax, tc)}` : ''}`}
+                                      actual={km(wk.distance.actual, tc)}
                                       status={wk.distance.status}
                                     />
                                     {/* An estimated planned time isn't graded (see
                                         adherence.ts durationEstimated), so don't
                                         present the estimate as a target. */}
                                     <Metric
-                                      label="זמן"
-                                      plan={wk.duration.estimated ? 'לא נקבע' : mins(wk.duration.planned)}
-                                      actual={mins(wk.duration.actual)}
+                                      label={tc('time')}
+                                      plan={wk.duration.estimated ? tc('timeNotSet') : mins(wk.duration.planned, tc)}
+                                      actual={mins(wk.duration.actual, tc)}
                                       status={wk.duration.status}
                                     />
                                     {/* Show the prescribed work band, but say so
@@ -490,13 +447,13 @@ export function AcademyCompliance() {
                                         it — a structured session is graded in the
                                         per-segment panel below, not here. */}
                                     <Metric
-                                      label="קצב"
-                                      plan={paceBandLabel(wk.pace.plannedMin, wk.pace.plannedMax)}
-                                      actual={wk.pace.actual != null ? `${formatPace(wk.pace.actual)}/ק"מ` : '—'}
+                                      label={tc('pace')}
+                                      plan={paceBandLabel(wk.pace.plannedMin, wk.pace.plannedMax, tc)}
+                                      actual={wk.pace.actual != null ? tc('perKm', { pace: formatPace(wk.pace.actual) }) : '—'}
                                       status={wk.pace.status}
                                       hint={
                                         wk.pace.comparedMin == null && wk.pace.plannedMin != null
-                                          ? 'אימון מובנה — ממוצע הקצב של כל הריצה לא מודד את קצב העבודה. הפירוט לפי מקטע למטה.'
+                                          ? tc('structuredPaceHint')
                                           : undefined
                                       }
                                     />
@@ -509,7 +466,7 @@ export function AcademyCompliance() {
                                 </>
                               ) : (
                                 <div className="mt-1 text-xs text-ink-400 flex items-center gap-1">
-                                  <Minus className="h-3 w-3" /> לא בוצע
+                                  <Minus className="h-3 w-3" /> {tc('notDone')}
                                 </div>
                               )}
                             </div>
@@ -530,7 +487,7 @@ export function AcademyCompliance() {
           <div className="bg-card/50 border border-page/50 rounded-card p-4 mt-1">
             <div className="flex items-center gap-2 mb-3">
               <ChartColumn className="h-4 w-4 text-brand-600" />
-              <span className="text-sm font-semibold text-ink-700">ממוצע האקדמיה השבוע</span>
+              <span className="text-sm font-semibold text-ink-700">{tc('academyAverage')}</span>
             </div>
             {/* Label above the number, and a divider between: the two figures are
                 often within a few points of each other and both land in the same
@@ -543,20 +500,19 @@ export function AcademyCompliance() {
                 color={clubAccuracy != null ? scoreColor(clubAccuracy) : 'text-ink-400'}
                 // Measured-out-of, always. An average over 8 of 12 sessions is not
                 // the academy's accuracy, and the number alone can't say so.
-                note={<>נמדד על <Num>{gradedWorkouts}</Num> מתוך <Num>{completedWorkouts}</Num> אימונים</>}
+                note={tc.rich('measuredOn', { num, graded: String(gradedWorkouts), completed: String(completedWorkouts) })}
               />
               <div className="w-px bg-page/70 mx-4" />
               <Stat
-                label="בוצע"
+                label={tc('done')}
                 value={`${Math.round(clubCompletion * 100)}%`}
                 color={scoreColor(clubCompletion)}
-                note={<><Num>{completedWorkouts}</Num> מתוך <Num>{plannedWorkouts}</Num> אימונים</>}
+                note={tc.rich('doneOf', { num, completed: String(completedWorkouts), planned: String(plannedWorkouts) })}
               />
             </div>
             {belowBar > 0 && (
               <p className="mt-3 pt-3 border-t border-page/50 text-xs text-accent-red font-medium">
-                {belowBar === 1 ? 'מתאמן אחד מתחת' : <>{<Num>{belowBar}</Num>} מתאמנים מתחת</>}
-                {' '}ל־<Num>{Math.round(BELOW_BAR * 100)}%</Num> דיוק&#x200F;.
+                {tc.rich('belowBar', { num, count: belowBar, bar: String(Math.round(BELOW_BAR * 100)) })}
               </p>
             )}
           </div>
@@ -600,26 +556,27 @@ function Stat({ label, value, color, note }: {
  * its title are the same fact, and a colour that says "graded" over a title that
  * says "done" is how a coach ends up trusting the wrong one.
  */
-function dotTitle(wk: WorkoutAdherence, t: ExecutionTranslator): string {
-  if (!wk.completed) return 'לא בוצע';
+function dotTitle(wk: WorkoutAdherence, t: ExecutionTranslator, tc: ComplianceTranslator): string {
+  if (!wk.completed) return tc('notDone');
   const score = wk.execution?.score;
-  if (score == null || !wk.execution) return 'בוצע · אין ציון דיוק';
+  if (score == null || !wk.execution) return tc('dotNoScore');
   return `${score}% ${t('accuracyShort')} · ${t(directionKey(wk.execution) as 'dir_unknown')}`;
 }
 
-function paceBandLabel(min: number | null, max: number | null): string {
+function paceBandLabel(min: number | null, max: number | null, t: ComplianceTranslator): string {
   if (min == null) return '—';
   const suffix = max != null && max !== min ? `–${formatPace(max)}` : '';
-  return `${formatPace(min)}${suffix}/ק"מ`;
+  return t('perKm', { pace: `${formatPace(min)}${suffix}` });
 }
 
 function Metric({ label, plan, actual, status, hint }: { label: string; plan: string; actual: string; status: MetricStatus | PaceStatus; hint?: string }) {
+  const t = useTranslations('academyCompliance');
   return (
     <div className="flex items-center gap-1.5" title={hint}>
       <span className="text-ink-400">{label}:</span>
       <span className="text-ink-500">{actual}</span>
       <span className="text-ink-400">/ {plan}</span>
-      <span className={cn('font-medium', metricStyle[status])}>{metricLabel[status]}</span>
+      <span className={cn('font-medium', metricStyle[status])}>{metricLabel(status, t)}</span>
     </div>
   );
 }
@@ -637,27 +594,31 @@ function Metric({ label, plan, actual, status, hint }: { label: string; plan: st
 
 // The headline. `partial` is built from the numbers instead — it's the case that
 // needs both of them, and the split between them is the whole point.
-const effortHeadline: Record<'confirmed' | 'missed', { text: string; style: string }> = {
-  confirmed: { text: 'העבודה בוצעה — כל החזרות בקצב היעד', style: 'text-accent-900' },
-  missed: { text: 'לא נמצאה אף חזרה מהמתוכננות', style: 'text-accent-red' },
+const effortHeadline: Record<'confirmed' | 'missed', { key: 'effortsConfirmed' | 'effortsMissed'; style: string }> = {
+  confirmed: { key: 'effortsConfirmed', style: 'text-accent-900' },
+  missed: { key: 'effortsMissed', style: 'text-accent-red' },
 };
 
 // Why the laps can't answer. Kept apart from "didn't do it" on purpose: an athlete
 // who never presses the lap button gets automatic 1 km laps, and no 400 m rep is
 // visible in those at any pace.
-function effortReasonText(report: EffortReport): string {
+function effortReasonText(report: EffortReport, t: ComplianceTranslator): string {
   switch (report.reason) {
     case 'no_paced_plan':
-      return 'לאימון הזה אין יעד קצב שאפשר לבדוק מול המקטעים.';
+      return t('reasonNoPacedPlan');
     case 'no_laps':
-      return 'השעון רשם את הריצה כמקטע אחד, אין מה להשוות.';
+      return t('reasonNoLaps');
     // Deliberately not "longer than" or "shorter than": both happen. A run with no
     // lap presses gets 1 km auto-laps against 400 m reps; a run lapped every 80 m
     // has nothing that looks like the 2 km block. Either way the laps can't answer.
     case 'laps_too_coarse':
-      return `אורך המקטעים שהשעון רשם (${report.medianLapM != null ? `כ-${Math.round(report.medianLapM)} מ׳` : 'לא ידוע'}) לא מתאים לחזרות המתוכננות, ולכן אי אפשר לזהות אותן — זה לא אומר שהאימון לא בוצע.`;
+      return t('reasonLapsTooCoarse', {
+        length: report.medianLapM != null
+          ? t('lapLengthApprox', { meters: String(Math.round(report.medianLapM)) })
+          : t('lapLengthUnknown'),
+      });
     default:
-      return 'אין נתוני מקטעים לריצה הזו.';
+      return t('reasonNoData');
   }
 }
 
@@ -665,6 +626,7 @@ function effortReasonText(report: EffortReport): string {
 // positional grading needs per-step laps, i.e. the pushed structured workout run
 // on-watch; for every other run the effort report below is the answer.
 function SegmentsPanel({ athleteId, date, workoutName }: { athleteId: string; date: string; workoutName: string }) {
+  const t = useTranslations('academyCompliance');
   const [open, setOpen] = useState(false);
   // The fetch and the flat-body→SegmentReport shaping live in `useSegmentReport`,
   // shared with the weekly queue. They were duplicated here, and the copy that
@@ -688,12 +650,12 @@ function SegmentsPanel({ athleteId, date, workoutName }: { athleteId: string; da
   return (
     <div className="mt-2">
       <button onClick={toggle} className="flex items-center gap-1.5 text-[11px] font-semibold text-ink-400 hover:text-ink-900 min-h-[44px]">
-        <ListChecks className="h-3.5 w-3.5" /> {open ? 'הסתרת מקטעים' : 'פירוט לפי מקטע'}
+        <ListChecks className="h-3.5 w-3.5" /> {open ? t('segmentsHide') : t('segmentsTitle')}
       </button>
       {open && (
         <div className="mt-2">
           {loading ? (
-            <div className="flex items-center gap-2 text-xs text-ink-400 py-2"><Spinner size={14} /> טוען מקטעים…</div>
+            <div className="flex items-center gap-2 text-xs text-ink-400 py-2"><Spinner size={14} /> {t('loadingSegments')}</div>
           ) : graded.length === 0 && efforts && efforts.verdict !== 'unverifiable' ? (
             /* The run wasn't the structured workout, so grade it as a set of
                efforts instead of step by step. */
@@ -701,20 +663,27 @@ function SegmentsPanel({ athleteId, date, workoutName }: { athleteId: string; da
               <div className={cn('font-semibold',
                 efforts.verdict === 'partial' ? 'text-band-3-ink' : effortHeadline[efforts.verdict].style)}>
                 {efforts.verdict === 'partial'
-                  ? `בוצע חלקית — ${efforts.foundTotal} מתוך ${efforts.neededTotal} חזרות בקצב היעד`
-                  : effortHeadline[efforts.verdict].text}
+                  ? t('effortsPartial', { found: String(efforts.foundTotal), needed: String(efforts.neededTotal) })
+                  : t(effortHeadline[efforts.verdict].key)}
               </div>
               {/* The distinction the coach actually needs: did the session, off pace. */}
               {efforts.attemptedTotal > efforts.foundTotal && (
                 <div className="text-ink-500">
-                  {efforts.attemptedTotal} מתוך {efforts.neededTotal} החזרות בוצעו,{' '}
-                  {efforts.foundTotal} מהן בקצב שנקבע.
+                  {t('effortsAttempted', {
+                    attempted: String(efforts.attemptedTotal),
+                    needed: String(efforts.neededTotal),
+                    found: String(efforts.foundTotal),
+                  })}
                 </div>
               )}
               {effortRows.map((r, i) => (
                 <div key={i} className="flex items-center gap-2 rounded-lg bg-page/50 px-2.5 py-1.5">
                   <span className="text-ink-400 flex-1 min-w-0 truncate" dir="auto">
-                    {r.needed}×{Math.round(r.distanceM)} מ׳ ב-{paceBandLabel(r.paceMin, r.paceMax)}
+                    {t('repSpec', {
+                      count: String(r.needed),
+                      meters: String(Math.round(r.distanceM)),
+                      pace: paceBandLabel(r.paceMin, r.paceMax, t),
+                    })}
                   </span>
                   <span className="text-ink-500 tabular-nums" dir="ltr">
                     {r.paces.map(p => formatPace(p)).join(' · ') || '—'}
@@ -727,16 +696,16 @@ function SegmentsPanel({ athleteId, date, workoutName }: { athleteId: string; da
               ))}
               {efforts.requirements.some(r => !r.verifiable) && (
                 <p className="text-[11px] text-ink-400">
-                  חלק מהחזרות לא נראות במקטעים שנרשמו ולכן לא נבדקו.
+                  {t('effortsSomeHidden')}
                 </p>
               )}
               <p className="text-[11px] text-ink-400">
-                הריצה לא בוצעה כאימון מובנה מהשעון — הבדיקה מחפשת את החזרות בין המקטעים שנרשמו, בלי תלות בסדר.
+                {t('effortsNote')}
               </p>
             </div>
           ) : graded.length === 0 ? (
             <p className="text-[11px] text-ink-400 py-1">
-              {efforts ? effortReasonText(efforts) : reason || 'אין מקטעים מדורגים.'}
+              {efforts ? effortReasonText(efforts, t) : reason || t('noGradedSegments')}
             </p>
           ) : (
             /* One table, not two: the per-segment breakdown the mentor came here to

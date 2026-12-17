@@ -2,10 +2,10 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller, type VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { getStreamServerClient, CHANNEL_TYPE } from '@/lib/stream/server';
-import { notifyAthlete } from '@/lib/push';
-import { groupChatMessageCopy } from '@/lib/notifications/copy';
-import { ensureGroupChannel, groupChannelId, groupChatMembers } from '@/lib/group-chat/server';
-import { cleanClientId, groupChatTag, groupChatUrl, mayEnter, pushRecipients, GROUP_CHAT_TEXT_MAX } from '@/lib/group-chat/logic';
+import { ensureGroupChannel, groupChannelId } from '@/lib/group-chat/server';
+import { chatAccess, denialBody } from '@/lib/group-chat/access';
+import { pushGroupChatMessage } from '@/lib/group-chat/push-server';
+import { cleanClientId, GROUP_CHAT_TEXT_MAX } from '@/lib/group-chat/logic';
 import {
   CHAT_PHOTO_BUCKET, CHAT_PHOTO_MAX_BYTES, PHOTO_SIGN_TTL_S, isAllowedChatPhotoType, parseMessageIds, photosOf,
 } from '@/lib/group-chat/photos';
@@ -23,7 +23,9 @@ const NO_STORE = { 'Cache-Control': 'private, no-store' };
  * POST multipart {groupId, file, text?, id?} → {ok, id, photo}
  *   Re-encodes the photo at three sizes (no camera original, no EXIF), stores it in the private
  *   `group-chat-media` bucket under the group's folder, and posts a message whose attachment
- *   carries only storage paths. The room is pushed like any message (author excluded).
+ *   carries only storage paths. The room is pushed exactly like a text message (one fan-out,
+ *   lib/group-chat/push-server pushGroupChatMessage): mutes, blocks, @mentions in the caption and
+ *   the S2 category all apply; only the body differs (📷 when there is no caption).
  *
  * GET ?groupId=&messageIds=a,b,c → {photos: {[messageId]: SignedChatPhoto[]}, expiresAt}
  *   Member-gated signed URLs, PHOTO_SIGN_TTL_S long, for messages of THIS group only.
@@ -32,10 +34,11 @@ const NO_STORE = { 'Cache-Control': 'private, no-store' };
 async function gate(caller: VerifiedCaller, groupId: string) {
   if (!groupId) return { error: NextResponse.json({ error: 'groupId required', code: 'bad_request' }, { status: 400, headers: NO_STORE }) };
   const db = createServerClient();
-  const roster = await groupChatMembers(db, groupId);
-  if (!roster) return { error: NextResponse.json({ error: 'not found', code: 'not_found' }, { status: 404, headers: NO_STORE }) };
-  if (!mayEnter(caller, roster.ids)) return { error: NextResponse.json({ error: 'forbidden', code: 'forbidden' }, { status: 403, headers: NO_STORE }) };
-  return { db, roster, members: roster.ids };
+  // Roster, closed-world scope (test/youth) and "left this chat", for the upload AND the signed
+  // URLs — a member who left no longer reads the room's photos (Q-097).
+  const access = await chatAccess(db, caller, groupId);
+  if (access.denied) return { error: NextResponse.json(denialBody(access.denied), { status: access.denied.status, headers: NO_STORE }) };
+  return { db, roster: access.roster, members: access.roster.ids, left: access.left, muted: access.muted };
 }
 
 export async function POST(request: Request) {
@@ -49,7 +52,12 @@ export async function POST(request: Request) {
     const groupId = String(form.get('groupId') || '').trim();
     const g = await gate(caller, groupId);
     if (g.error) return g.error;
-    const { db, roster, members } = g;
+    const { db } = g;
+    // As the text send (task 220): who left the chat is out of the room — not re-added to Stream,
+    // not pushed — and may not post; who muted it stays in but is skipped by the push. Fails open.
+    const { muted, left } = g;
+    const members = g.roster.ids.filter((m) => !left.has(m));
+    const roster = { ...g.roster, ids: members };
 
     const file = form.get('file');
     if (!(file instanceof Blob)) return NextResponse.json({ error: 'file required', code: 'bad_request' }, { status: 400 });
@@ -84,25 +92,7 @@ export async function POST(request: Request) {
       throw err;
     }
 
-    const [{ data: author }, { data: group }] = await Promise.all([
-      db.from('athletes').select('name').eq('id', caller.athleteId).maybeSingle(),
-      db.from('groups').select('name').eq('id', groupId).maybeSingle(),
-    ]);
-    await Promise.all(pushRecipients(members, caller.athleteId).map(async (rid) => {
-      try {
-        await notifyAthlete({
-          athleteId: rid,
-          kind: 'group_chat_message',
-          actorAthleteId: caller.athleteId,
-          copy: (locale) => groupChatMessageCopy(locale, { name: author?.name ?? null, group: group?.name || '', text: text || '📷' }),
-          url: groupChatUrl(groupId),
-          tag: groupChatTag(groupId),
-          category: 'teammates',
-        });
-      } catch (e) {
-        console.error('group chat photo notification failed:', e);
-      }
-    }));
+    await pushGroupChatMessage(db, { groupId, authorId: caller.athleteId, members, text, muted, emptyPreview: '📷' });
     return NextResponse.json({ ok: true, id: sentId, photo: { photoId, width: photo.width, height: photo.height } });
   } catch (err: unknown) {
     console.error('POST /api/group-chat/photos error:', err);

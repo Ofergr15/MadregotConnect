@@ -7,6 +7,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { decrypt, encrypt } from '@/lib/encryption';
 import { ensureGpxBucket, GPX_BUCKET, gpxRef } from './gpx-store';
+import { youthGpsStoreWithheld } from '@/lib/youth/no-gps-store';
 import {
   StravaClient,
   hasUsefulLaps,
@@ -141,11 +142,13 @@ export async function enrichStravaActivity(
       if (stravaErrorStatus(streamErr) === 404) return {} as StravaStreams;
       throw streamErr;
     });
-    const gps_points = streamsToGpsPoints(streams);
+    // S5 (flag `youth_no_gps_store`, off): a U21 youth's run gets no trace and no GPX file (lib/youth/no-gps-store.ts).
+    const noGps = await youthGpsStoreWithheld(supabase, athleteId);
+    const gps_points = noGps ? [] : streamsToGpsPoints(streams);
 
     // The GPX file only when there is a track to put in it.
     let strava_gpx_url: string | null = null;
-    if (streams.latlng?.data?.length) {
+    if (!noGps && streams.latlng?.data?.length) {
       const gpx = streamsToGpx(streams, {
         name: activityName,
         startTimeIso: new Date(startTimeLocal).toISOString(),

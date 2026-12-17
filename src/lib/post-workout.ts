@@ -157,7 +157,10 @@ async function gradeForPush(
 export async function notifyMainWorkoutFeedback(opts: { athleteId: string; dateStr: string }): Promise<void> {
   try {
     const supabase = createServerClient();
-    const tag = `postWorkoutPrompt:${opts.athleteId}:${opts.dateStr}`;
+    // A caller may hand over a whole timestamp ("2026-07-12 06:01:40" or with a T);
+    // the ledger and the day query both need the bare day.
+    const dateStr = opts.dateStr.slice(0, 10);
+    const tag = `postWorkoutPrompt:${opts.athleteId}:${dateStr}`;
 
     const { count } = await supabase
       .from('scheduled_notifications')
@@ -170,11 +173,11 @@ export async function notifyMainWorkoutFeedback(opts: { athleteId: string; dateS
       .from('athlete_activities')
       .select('id, garmin_activity_id, distance, activity_type, start_time, duration')
       .eq('athlete_id', opts.athleteId)
-      .gte('start_time', `${opts.dateStr}T00:00:00`)
-      .lt('start_time', `${opts.dateStr}T23:59:59.999`);
+      .gte('start_time', `${dateStr}T00:00:00`)
+      .lt('start_time', `${dateStr}T23:59:59.999`);
     if (!acts || acts.length === 0) return;
 
-    const main = await pickMainActivity(acts as Act[], opts.dateStr, opts.athleteId);
+    const main = await pickMainActivity(acts as Act[], dateStr, opts.athleteId);
     const km = main.distance > 0 ? Math.round((main.distance / 1000) * 10) / 10 : null;
 
     // Gated rollout (feature_enablements, migration 191): for an athlete with
@@ -184,7 +187,7 @@ export async function notifyMainWorkoutFeedback(opts: { athleteId: string; dateS
     // Everyone else keeps the existing one-push-per-day behaviour, unchanged.
     if (await isFeatureEnabled('feedback_pain', opts.athleteId, supabase)) {
       const decision = await evaluateFeedbackPrompt(supabase, {
-        athleteId: opts.athleteId, activityId: String(main.garmin_activity_id), dateStr: opts.dateStr, distanceKm: km ?? 0,
+        athleteId: opts.athleteId, activityId: String(main.garmin_activity_id), dateStr: dateStr, distanceKm: km ?? 0,
       });
       if (!decision?.push) return;
     }
@@ -198,7 +201,9 @@ export async function notifyMainWorkoutFeedback(opts: { athleteId: string; dateS
         km,
         execution,
       }),
-      url: `/dashboard/feedback?activity=${main.garmin_activity_id}`,
+      // `activity` stays the Garmin id (the PWA form and workout_feedback key on it);
+      // `run` is the athlete_activities uuid the app opens the run by (Q-108).
+      url: postWorkoutPromptUrl(main.garmin_activity_id, main.id),
       tag: `post-workout-${main.garmin_activity_id}`,
       category: 'workouts',
     });
@@ -212,4 +217,15 @@ export async function notifyMainWorkoutFeedback(opts: { athleteId: string; dateS
       url: `#ledger:${tag}`,
     });
   } catch (err) { noteSwallowed('post-workout', err); /* best-effort — never break the sync call that triggered this */ }
+}
+
+/**
+ * The post-workout push url. `activity` = the Garmin id (what /dashboard/feedback and
+ * workout_feedback key on — unchanged); `run` = the athlete_activities uuid, which the native
+ * app opens the run by. The Garmin id alone was useless to the app, and for some rows negative.
+ */
+export function postWorkoutPromptUrl(garminActivityId: unknown, activityUuid: unknown): string {
+  const g = encodeURIComponent(String(garminActivityId ?? ''));
+  const u = typeof activityUuid === 'string' && activityUuid ? `&run=${encodeURIComponent(activityUuid)}` : '';
+  return `/dashboard/feedback?activity=${g}${u}`;
 }

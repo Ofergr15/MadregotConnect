@@ -7,6 +7,7 @@ import { FolderLinks } from '@/components/content/FolderLinks';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { Sheet } from '@/components/ui';
 import { cn, israelToday, planWeekStartOf } from '@/lib/utils';
+import { SizedImg } from '@/components/SizedImg';
 import { tagColor } from '@/lib/photos/folder-kind';
 import { photosWaiting, postsOf, weekFolders, type FolderProposal, type MadeFolder, type WeekFolder } from '@/lib/content/hub';
 import { useContentLevels } from '@/components/content/use-hub';
@@ -162,8 +163,7 @@ function Strip({ previews, more }: { previews: string[]; more: number }) {
     <div className="mt-2.5 grid gap-1" style={{ gridTemplateColumns: `repeat(${shown.length}, minmax(0, 1fr))` }}>
       {shown.map((u, i) => (
         <span key={u} className="relative aspect-square overflow-hidden rounded-[9px] bg-page">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={u} alt="" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
+          <SizedImg src={u} px={200} alt="" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
           {i === shown.length - 1 && more > 0 && (
             <span className="absolute inset-0 grid place-items-center bg-black/45 text-[15px] font-extrabold text-white"><bdi dir="ltr">+{more}</bdi></span>
           )}

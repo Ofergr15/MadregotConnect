@@ -12,7 +12,7 @@ export type RosterRow = LinkableAthlete & { approved: boolean; status: string | 
 export async function readRosterForMatching(supabase: SupabaseClient): Promise<RosterRow[]> {
   let { data, error }: { data: any[] | null; error: any } = await supabase
     .from('athletes')
-    .select('id, name, email, phone, approved, status, onboarding_status, is_academy, created_at, strava_auth')
+    .select('id, name, email, phone, approved, status, onboarding_status, is_academy, created_at, strava_auth:has_strava')
     .eq('coach_id', COACH_ID);
   if (error) {
     // A column this database does not have yet: the matcher works on less.

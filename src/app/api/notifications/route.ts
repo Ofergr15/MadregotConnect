@@ -1,6 +1,7 @@
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
+import { selectKnownColumns } from '@/lib/supabase/schema-drift';
 import { resolveAudience } from '@/lib/push';
 import { legacyPush } from '@/lib/notifications/legacy-transport';
 import { sendNotification } from '@/lib/notifications/send';
@@ -12,6 +13,9 @@ import { requireApprover } from '@/lib/auth/require-approver';
 import { isPastSchedule } from '@/lib/notifications/scheduling';
 
 export const dynamic = 'force-dynamic';
+
+// The list's own columns; a database missing a later one (image_url, actor_athlete_id) retries on `*`.
+const LIST_COLUMNS = 'id, kind, title_he, body_he, title_en, body_en, url, image_url, audience_type, audience_id, schedule_type, scheduled_at, recur_interval, recur_unit, next_run_at, status, last_sent_at, sent_count, created_by, created_at, updated_at, actor_athlete_id';
 
 // A schedule that needs a time and was handed one that is not a time ("tomorrow", "") —
 // `new Date(x).toISOString()` throws on it, so it used to come back as a 500.
@@ -38,12 +42,12 @@ export async function GET(request: Request) {
     if (denied) return denied;
 
     const supabase = createServerClient();
-    const { data, error } = await supabase
+    const { data, error } = await selectKnownColumns((cols) => supabase
       .from('scheduled_notifications')
-      .select('*')
+      .select(cols)
       .eq('kind', 'custom')
       .order('created_at', { ascending: false })
-      .limit(100);
+      .limit(100), LIST_COLUMNS);
     if (error) throw error;
     return NextResponse.json({ notifications: data || [] });
   } catch (err: unknown) {

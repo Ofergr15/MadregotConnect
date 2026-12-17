@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { Banknote, ChevronLeft, Eye, KeyRound, Link2, ListChecks, Search, Settings2, UsersRound } from 'lucide-react';
 import { openViewAsChooser } from '@/lib/view-as-person';
 import { useIsSuperUser } from '@/lib/impersonation';
@@ -44,6 +45,7 @@ export function AcademyAdminButton({
   /** The test script's buttons open these tabs. */
   onGoTab?: (tab: 'funnel' | 'plans' | 'members') => void;
 }) {
+  const t = useTranslations('academyAdmin');
   const [open, setOpen] = useState(false);
   const [testOpen, setTestOpen] = useState(false);
   const isSuper = useIsSuperUser();
@@ -63,7 +65,7 @@ export function AcademyAdminButton({
     <>
       <button
         onClick={() => setOpen(true)}
-        aria-label="ניהול האקדמיה"
+        aria-label={t('title')}
         className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-card text-ink-700 active:bg-page"
       >
         <Settings2 className="h-5 w-5" />
@@ -75,41 +77,41 @@ export function AcademyAdminButton({
         )}
       </button>
 
-      <Sheet open={open} onOpenChange={setOpen} title="ניהול האקדמיה">
+      <Sheet open={open} onOpenChange={setOpen} title={t('title')}>
         <div className="space-y-4">
           <RegistrationSwitch />
           <InsetSection className="mb-0">
             <InsetRow
               icon={UsersRound}
               iconBg="bg-brand-600"
-              label="מאמני האקדמיה"
-              sublabel="להוסיף, להסיר, לראות מתאמנים"
+              label={t('coaches')}
+              sublabel={t('coachesSub')}
               onClick={() => handOff(onOpenCoaches)}
             />
             <InsetRow
               icon={Settings2}
               iconBg="bg-ink-500"
-              label="הגדרות האקדמיה"
+              label={t('settings')}
               onClick={() => { setOpen(false); onOpenSettings(); }}
             />
             {onOpenPayments && (
               <InsetRow
                 icon={Banknote}
                 iconBg="bg-accent-700"
-                label="תשלומים"
-                sublabel="הוראות קבע ושכר מאמנים · רק אתה"
+                label={t('payments')}
+                sublabel={t('paymentsSub')}
                 onClick={() => { setOpen(false); onOpenPayments(); }}
               />
             )}
             {canEditRoles && (
-              <InsetRow icon={KeyRound} iconBg="bg-ink-700" label="תפקידים" sublabel="מנהלי אקדמיה · לאדמין בלבד" href="/dashboard/roles" />
+              <InsetRow icon={KeyRound} iconBg="bg-ink-700" label={t('roles')} sublabel={t('rolesSub')} href="/dashboard/roles" />
             )}
           </InsetSection>
           <InsetSection className="mb-0">
-            <InsetRow icon={ListChecks} iconBg="bg-accent-600" label="בדיקת האקדמיה" sublabel="שלב אחרי שלב, עם מתאמנים אמיתיים"
+            <InsetRow icon={ListChecks} iconBg="bg-accent-600" label={t('test')} sublabel={t('testSub')}
               onClick={() => handOff(() => setTestOpen(true))} />
             {canViewAs && (
-              <InsetRow icon={Eye} iconBg="bg-[#B45309]" label="להתחבר בתור מאמן או מתאמן" sublabel="כל האפליקציה, בדיוק מה שהם רואים"
+              <InsetRow icon={Eye} iconBg="bg-[#B45309]" label={t('viewAs')} sublabel={t('viewAsSub')}
                 onClick={() => handOff(() => openViewAsChooser('person'))} />
             )}
           </InsetSection>
@@ -146,6 +148,7 @@ export function CoachesSheet({
   /** Open straight on this coach's caseload (a tap on the home's coaches row). */
   focusCoach?: string | null;
 }) {
+  const t = useTranslations('academyAdmin');
   const { data, mutate } = useApi<AcademyCoachesResponse>(open ? '/api/academy/coaches' : null);
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
@@ -187,14 +190,14 @@ export function CoachesSheet({
 
   return (
     <>
-      <Sheet open={open && !caseloadOf} onOpenChange={(o) => { if (!o) { onOpenChange(false); setQuery(''); } }} title="מאמני האקדמיה">
-        <p className="-mt-1 mb-3 text-center text-xs text-ink-400">מי שמופיע כאן יכול לקבל מתאמנים</p>
+      <Sheet open={open && !caseloadOf} onOpenChange={(o) => { if (!o) { onOpenChange(false); setQuery(''); } }} title={t('coaches')}>
+        <p className="-mt-1 mb-3 text-center text-xs text-ink-400">{t('coachesIntro')}</p>
         {!data ? (
           <div className="h-32 animate-pulse rounded-card bg-card/60" />
         ) : (
           <>
             {data.coaches.length === 0 ? (
-              <Card className="p-4 text-center text-sm text-ink-500">עוד אין מאמני אקדמיה. מוסיפים מהחיפוש למטה.</Card>
+              <Card className="p-4 text-center text-sm text-ink-500">{t('noCoaches')}</Card>
             ) : (
               <Card className="divide-y divide-page py-1">
                 {data.coaches.map((c) => (
@@ -204,19 +207,19 @@ export function CoachesSheet({
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm font-semibold text-ink-700" dir="auto">{c.name}</span>
                         <span className="block text-xs text-ink-400">
-                          {c.trainees === 0 ? 'אין מתאמנים' : c.trainees === 1 ? 'מתאמן אחד ›' : `${c.trainees} מתאמנים ›`}
+                          {t('traineeCount', { count: c.trainees })}
                         </span>
                       </span>
                     </button>
                     {c.trainees > 0 ? (
-                      <span className="max-w-[96px] shrink-0 text-end text-3xs leading-tight text-ink-400">להסרה צריך להעביר קודם את המתאמנים</span>
+                      <span className="max-w-[96px] shrink-0 text-end text-3xs leading-tight text-ink-400">{t('moveFirst')}</span>
                     ) : (
                       <button
                         onClick={() => setCoach(c.id, false)}
                         disabled={busy === c.id}
                         className="min-h-[44px] shrink-0 px-2 text-xs font-bold text-accent-red disabled:opacity-40"
                       >
-                        {failed === c.id ? 'נכשל, שוב' : busy === c.id ? '…' : 'הסרה'}
+                        {failed === c.id ? t('failedRetry') : busy === c.id ? '…' : t('remove')}
                       </button>
                     )}
                   </div>
@@ -224,13 +227,13 @@ export function CoachesSheet({
               </Card>
             )}
 
-            <p className="mb-1.5 mt-4 px-1 text-2xs font-bold uppercase tracking-wider text-ink-400">להוסיף מאמן</p>
+            <p className="mb-1.5 mt-4 px-1 text-2xs font-bold uppercase tracking-wider text-ink-400">{t('addCoach')}</p>
             <label className="flex min-h-[44px] items-center gap-2 rounded-xl bg-card px-3">
               <Search className="h-4 w-4 shrink-0 text-ink-400" />
               <input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="חיפוש חבר מועדון"
+                placeholder={t('searchMember')}
                 className="min-w-0 flex-1 bg-transparent text-base text-ink-700 outline-none placeholder:text-ink-400"
                 dir="auto"
               />
@@ -246,16 +249,16 @@ export function CoachesSheet({
                       disabled={busy === c.id}
                       className="min-h-[44px] shrink-0 px-2 text-xs font-bold text-brand-600 disabled:opacity-40"
                     >
-                      {failed === c.id ? 'נכשל, שוב' : busy === c.id ? '…' : '+ להוסיף'}
+                      {failed === c.id ? t('failedRetry') : busy === c.id ? '…' : t('add')}
                     </button>
                   </div>
                 ))}
               </Card>
             )}
             {query.trim() && data && matches.length === 0 && (
-              <p className="mt-2 px-1 text-xs text-ink-400">לא נמצא חבר מועדון בשם הזה</p>
+              <p className="mt-2 px-1 text-xs text-ink-400">{t('noMatch')}</p>
             )}
-            <p className="mt-3 px-1 text-xs text-ink-400">מנהלי אקדמיה ממנה רק אדמין, במסך התפקידים.</p>
+            <p className="mt-3 px-1 text-xs text-ink-400">{t('managersNote')}</p>
           </>
         )}
       </Sheet>
@@ -271,17 +274,17 @@ export function CoachesSheet({
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-600/20 text-xs font-bold text-brand-600">{initialsOf(m.name)}</span>
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-semibold text-ink-700" dir="auto">{m.name}</span>
-                <span className="block text-xs text-ink-400">{m.band?.name ?? 'בלי דבוקה'} · {m.weekRuns} ריצות השבוע</span>
+                <span className="block text-xs text-ink-400">{m.band?.name ?? t('noPack')} · {t('runsThisWeek', { count: m.weekRuns })}</span>
               </span>
               <span className="shrink-0 text-end">
                 <span className={cn('block text-sm font-bold tabular-nums', m.completionRate === null ? 'text-ink-400' : 'text-ink-700')}>{fmtRate(m.completionRate)}</span>
-                <span className="block text-3xs text-ink-400">בתוכנית</span>
+                <span className="block text-3xs text-ink-400">{t('onPlan')}</span>
               </span>
               <ChevronLeft className="h-4 w-4 shrink-0 text-ink-300" />
             </button>
           ))}
         </Card>
-        <p className="mt-3 px-1 text-xs text-ink-400">להעביר מתאמן למאמן אחר: פותחים את הכרטיס שלו ובוחרים מאמן.</p>
+        <p className="mt-3 px-1 text-xs text-ink-400">{t('moveHint')}</p>
       </Sheet>
     </>
   );
@@ -289,6 +292,7 @@ export function CoachesSheet({
 
 /** The open/closed switch for the academy's public doors, with the link to share. */
 function RegistrationSwitch() {
+  const t = useTranslations('academyAdmin');
   const { data, mutate } = useApi<{ open: boolean }>('/api/academy/registration');
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -324,18 +328,18 @@ function RegistrationSwitch() {
   return (
     <InsetSection className="mb-0">
       <InsetRow
-        label={open ? 'ההרשמה לאקדמיה פתוחה' : 'ההרשמה לאקדמיה סגורה'}
-        sublabel={failed ? 'לא נשמר, נסו שוב' : open ? 'הדף מאינסטגרם והטופס מקבלים פניות' : 'הדף מאינסטגרם אומר שההרשמה סגורה. מי שקיבל קישור אישי עדיין יכול להירשם'}
+        label={open ? t('regOpen') : t('regClosed')}
+        sublabel={failed ? t('regSaveFailed') : open ? t('regOpenSub') : t('regClosedSub')}
         sublabelClamp
-        trailing={<Switch checked={open} onChange={flip} loading={saving} disabled={!data || saving} ariaLabel="ההרשמה לאקדמיה" activeColor="bg-accent-600" />}
+        trailing={<Switch checked={open} onChange={flip} loading={saving} disabled={!data || saving} ariaLabel={t('regSwitch')} activeColor="bg-accent-600" />}
       />
       <InsetRow
         icon={Link2}
         iconBg="bg-brand-600"
-        label="הקישור לאינסטגרם"
+        label={t('instagramLink')}
         sublabel="madregot.app/academy"
         onClick={copy}
-        trailing={<span className="shrink-0 text-xs font-bold text-brand-600">{copied ? 'הועתק' : 'העתקה'}</span>}
+        trailing={<span className="shrink-0 text-xs font-bold text-brand-600">{copied ? t('copied') : t('copy')}</span>}
       />
     </InsetSection>
   );
@@ -358,6 +362,7 @@ export function AcademyTestScript({ open, onOpenChange, members, onGoTab, onView
   /** "View as" is the super user's; without it the two looking steps have no button. */
   onViewAs?: () => void;
 }) {
+  const t = useTranslations('academyAdmin');
   const { data: coaches } = useApi<AcademyCoachesResponse>(open ? '/api/academy/coaches' : null);
   const { data: reg } = useApi<{ open: boolean }>(open ? '/api/academy/registration' : null);
   const { data: summary } = useApi<{ inFunnel: number }>(open ? '/api/academy/summary' : null);
@@ -385,19 +390,19 @@ export function AcademyTestScript({ open, onOpenChange, members, onGoTab, onView
   const go = (fn: () => void) => { onOpenChange(false); setTimeout(fn, SHEET_HANDOFF_MS); };
 
   const groups: Array<{ title: string; steps: Array<{ key: StepKey; title: string; how: string; action?: { label: string; run: () => void }; manual?: boolean }> }> = [
-    { title: 'הכנה', steps: [
-      { key: 'coach', title: 'יש מאמן אקדמיה', how: 'בניהול: מאמני האקדמיה ← להוסיף מאמן.' },
-      { key: 'open', title: 'ההרשמה פתוחה', how: 'בניהול: מתג ההרשמה.' },
+    { title: t('steps.groupSetup'), steps: [
+      { key: 'coach', title: t('steps.coachTitle'), how: t('steps.coachHow') },
+      { key: 'open', title: t('steps.openTitle'), how: t('steps.openHow') },
     ] },
-    { title: 'הצטרפות של מתאמן', steps: [
-      { key: 'signup', title: 'נרשם בטופס', how: 'שולחים לו את הקישור לאינסטגרם, או מוסיפים חבר מועדון מרשימת החברים.', action: { label: 'לחברים', run: () => go(() => onGoTab('members')) } },
-      { key: 'paired', title: 'לקבל אותו ולשבץ מאמן', how: 'במשפך: שיחה ראשונה, שיחה שנייה, "לקבל", ובוחרים מאמן.', action: { label: 'למשפך', run: () => go(() => onGoTab('funnel')) } },
-      { key: 'watch', title: 'הוא מחבר שעון', how: 'הוא פותח את הקישור מהמייל ומחבר Garmin או Strava.', action: { label: 'למשפך', run: () => go(() => onGoTab('funnel')) } },
+    { title: t('steps.groupJoin'), steps: [
+      { key: 'signup', title: t('steps.signupTitle'), how: t('steps.signupHow'), action: { label: t('steps.toMembers'), run: () => go(() => onGoTab('members')) } },
+      { key: 'paired', title: t('steps.pairedTitle'), how: t('steps.pairedHow'), action: { label: t('steps.toFunnel'), run: () => go(() => onGoTab('funnel')) } },
+      { key: 'watch', title: t('steps.watchTitle'), how: t('steps.watchHow'), action: { label: t('steps.toFunnel'), run: () => go(() => onGoTab('funnel')) } },
     ] },
-    { title: 'אימון', steps: [
-      { key: 'plan', title: 'שבוע ראשון נשלח', how: 'בתוכניות: בונים שבוע ושולחים לו.', action: { label: 'לתוכניות', run: () => go(() => onGoTab('plans')) } },
-      { key: 'coachSees', title: 'המאמן רואה רק אותו', how: 'צופים כמאמן ובודקים שרק המתאמנים שלו מופיעים.', action: onViewAs ? { label: 'לצפות', run: () => go(onViewAs) } : undefined, manual: true },
-      { key: 'traineeSees', title: 'המתאמן רואה את השבוע', how: 'צופים כמתאמן ובודקים את השבוע, השיחה והמבחן.', action: onViewAs ? { label: 'לצפות', run: () => go(onViewAs) } : undefined, manual: true },
+    { title: t('steps.groupTraining'), steps: [
+      { key: 'plan', title: t('steps.planTitle'), how: t('steps.planHow'), action: { label: t('steps.toPlans'), run: () => go(() => onGoTab('plans')) } },
+      { key: 'coachSees', title: t('steps.coachSeesTitle'), how: t('steps.coachSeesHow'), action: onViewAs ? { label: t('steps.look'), run: () => go(onViewAs) } : undefined, manual: true },
+      { key: 'traineeSees', title: t('steps.traineeSeesTitle'), how: t('steps.traineeSeesHow'), action: onViewAs ? { label: t('steps.look'), run: () => go(onViewAs) } : undefined, manual: true },
     ] },
   ];
   const all = groups.flatMap((g) => g.steps);
@@ -406,12 +411,12 @@ export function AcademyTestScript({ open, onOpenChange, members, onGoTab, onView
   const loading = !coaches || !reg || !summary;
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange} title="בדיקת האקדמיה">
+    <Sheet open={open} onOpenChange={onOpenChange} title={t('test')}>
       <div className="mb-4 flex items-center gap-3 px-1">
         <div className="h-2 flex-1 overflow-hidden rounded-full bg-page">
           <div className="h-full rounded-full bg-accent-600 transition-[width]" style={{ width: `${(100 * count) / all.length}%` }} />
         </div>
-        <span className="shrink-0 text-xs font-bold tabular-nums text-ink-500"><bdi dir="ltr">{count}</bdi> מתוך <bdi dir="ltr">{all.length}</bdi></span>
+        <span className="shrink-0 text-xs font-bold tabular-nums text-ink-500">{t.rich('steps.progress', { done: count, total: all.length, n: (chunks) => <bdi dir="ltr">{chunks}</bdi> })}</span>
       </div>
       {loading ? (
         <div className="h-64 animate-pulse rounded-card bg-card/60" />
@@ -428,7 +433,7 @@ export function AcademyTestScript({ open, onOpenChange, members, onGoTab, onView
                     <button
                       onClick={st.manual ? () => tick(st.key) : undefined}
                       disabled={!st.manual}
-                      aria-label={st.manual ? (isDone ? 'לבטל סימון' : 'לסמן שבוצע') : undefined}
+                      aria-label={st.manual ? (isDone ? t('steps.untick') : t('steps.tick')) : undefined}
                       className={cn('flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 text-sm font-black text-white',
                         isDone ? 'border-accent-600 bg-accent-600' : isNow ? 'border-brand-600' : 'border-ink-300')}
                     >
@@ -445,7 +450,7 @@ export function AcademyTestScript({ open, onOpenChange, members, onGoTab, onView
                       {st.action && (
                         <button onClick={st.action.run} className="mt-2 min-h-[40px] rounded-xl bg-brand-600 px-4 text-sm font-bold text-white">{st.action.label}</button>
                       )}
-                      {st.manual && <p className="mt-2 text-xs text-ink-400">אחרי שבדקת, לוחצים על העיגול לסמן.</p>}
+                      {st.manual && <p className="mt-2 text-xs text-ink-400">{t('steps.manualHint')}</p>}
                     </div>
                   )}
                 </div>
@@ -454,7 +459,7 @@ export function AcademyTestScript({ open, onOpenChange, members, onGoTab, onView
           </Card>
         </div>
       ))}
-      <p className="px-1 text-xs text-ink-400">הסימונים מתעדכנים לבד לפי מה שקרה באקדמיה. שני האחרונים מסמנים ביד.</p>
+      <p className="px-1 text-xs text-ink-400">{t('steps.footer')}</p>
     </Sheet>
   );
 }

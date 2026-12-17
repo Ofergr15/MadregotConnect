@@ -1,8 +1,10 @@
 'use client';
 
 import { useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { MoreHorizontal, Plus } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { SizedImg } from '@/components/SizedImg';
 import { FeedAvatar } from '@/components/FeedAvatar';
 import { FeedBodyText } from '@/components/FeedBodyText';
 import { REACTIONS } from '@/lib/club-updates/model';
@@ -18,6 +20,7 @@ export function UpdatePost({ update, canEdit, onReact, onMenu, highlight, fresh 
   highlight?: boolean;
   fresh?: boolean;
 }) {
+  const t = useTranslations('clubUpdatePost');
   const [picking, setPicking] = useState(false);
   const u = update;
   return (
@@ -30,20 +33,19 @@ export function UpdatePost({ update, canEdit, onReact, onMenu, highlight, fresh 
         </div>
         <time className="ms-auto text-[11.5px] font-extrabold text-ink-400" dir="ltr">{clock(u.createdAt)}</time>
         {canEdit && (
-          <button type="button" onClick={onMenu} aria-label="פעולות על העדכון"
+          <button type="button" onClick={onMenu} aria-label={t('menuLabel')}
             className="-me-2 flex h-11 w-11 items-center justify-center rounded-full text-ink-400 active:bg-page">
             <MoreHorizontal className="h-5 w-5" />
           </button>
         )}
       </header>
       <p className="whitespace-pre-line break-words text-[14.5px] leading-[1.5] text-ink-700" dir="auto">
-        {u.breaking && <span className="cu-flash">מבזק</span>}
+        {u.breaking && <span className="cu-flash">{t('breaking')}</span>}
         <FeedBodyText body={u.body} />
-        {u.editedAt && <span className="ms-1 text-[11px] text-ink-400">· נערך</span>}
+        {u.editedAt && <span className="ms-1 text-[11px] text-ink-400">· {t('edited')}</span>}
       </p>
       {u.imageUrl && (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={u.imageUrl} alt="" loading="lazy" className="mt-2 max-h-[320px] w-full rounded-[14px] object-cover" />
+        <SizedImg src={u.imageUrl} px={390} alt="" loading="lazy" className="mt-2 max-h-[320px] w-full rounded-[14px] object-cover" />
       )}
       <div className="relative mt-2.5 flex flex-wrap gap-2">
         {u.reactions.map((r) => (
@@ -52,7 +54,7 @@ export function UpdatePost({ update, canEdit, onReact, onMenu, highlight, fresh 
             <span>{r.emoji}</span><span className="tabular-nums">{r.count}</span>
           </button>
         ))}
-        <button type="button" onClick={() => setPicking((v) => !v)} aria-label="להגיב" aria-expanded={picking}
+        <button type="button" onClick={() => setPicking((v) => !v)} aria-label={t('react')} aria-expanded={picking}
           className={cn('cu-hit flex min-h-[32px] min-w-[44px] items-center justify-center rounded-pill px-2.5', picking ? 'bg-[#E6E8FF] text-brand-600' : 'bg-page text-ink-400')}>
           <Plus className="h-4 w-4" />
         </button>

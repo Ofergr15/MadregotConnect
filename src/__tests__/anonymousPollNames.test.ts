@@ -54,7 +54,7 @@ vi.mock('@/lib/supabase/server', () => ({
         return { data: [] };
       };
       const q: any = {
-        select: () => q, eq: () => q, is: () => q, limit: () => q, order: () => q,
+        select: () => q, eq: () => q, is: () => q, limit: () => q, order: () => q, range: () => q,
         in: (_k: string, v: string[]) => { ids = v; return q; },
         // The member route reads the viewer's own row for the audience check (task 175).
         maybeSingle: async () => ({

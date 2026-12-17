@@ -859,6 +859,15 @@ Pinned by `src/__tests__/youthOwnWeekY2.test.ts`.
 `youth_no_ai`) when the chat's runner is a youth or the caller is a youth — staff included — before the turn is
 claimed, Stream is read or the model is called; a failed youth read refuses too (`aiWithheld`, `lib/youth/no-ai.ts`; switch `youthGuardOn`, `lib/youth/flag-guard.ts`).
 Pinned by `src/__tests__/youthNoAiRunChat.test.ts`.
+**No youth GPS stored** (S5 14.12, a narrowing; flag `youth_no_gps_store`, club scope, **default off**): with it on, the
+Strava sync / enrich / route backfill, the Garmin sync / detail + history backfills / `activity-details` cache and the Apple
+Watch ingest leave a youth run's place and route columns (`STORED_GPS_COLUMNS`) out of the write and upload no GPX file.
+Write-time only: nothing already stored is deleted. A failed youth read stores no GPS for that write (route repair
+refills adults later). `lib/youth/no-gps-store.ts`; pinned by `src/__tests__/youthNoGpsStore.test.ts`.
+
+**No youth start point to a third party** (S5 14.12, a narrowing; flag `youth_no_weather_point`, club scope, **default off**):
+with it on, `GET /api/activities/analysis` sends no Open-Meteo request for a youth's run (no conditions card, for anyone);
+a failed youth or flag read withholds (`lib/youth/no-weather-point.ts`). Pinned by `src/__tests__/youthNoWeatherPoint.test.ts`.
 
 Recorded exposure change, **2026-12-13** (set 13.12 C10, a new read + write for minors; migration 415 unapplied;
 flag `youth_u21` stays **off**, club scope): **the U21 youth ↔ staff thread**, GET/POST `/api/youth/messages`
@@ -901,6 +910,23 @@ data). The range (Sun–Sat or Mon–Sun) is the feature's own and lives only in
 (staff, `/api/admin/week-summary-default`); the runner wins field by field. The push
 (`cron/tick` → `lib/week-summary/sender.ts`) goes on the range's last day at the runner's time
 and is a dry run until `app_settings.week_summary_push = 'on'`. No migration.
+
+Recorded exposure change, **2026-12-16** (Patrick console, migration 450): `/api/patrick/*`
+is the **first route whose input reaches an agent session that can execute on a dev
+machine** — the owner's chat to the Patrick agent, which a worker on the owner's Mac hands
+to `claude -p --resume`. So the four owner routes (`state`, `messages`, `inbox`, `answer`)
+are **owner-only**: `caller.isSuperUser` from the verified JWT (`requirePatrickOwner` in
+`src/lib/patrick/core.ts`) — not the `admin` role, not staff. The three
+`/api/patrick/worker/*` routes are a **new public bearer surface**: no session, a bearer
+whose SHA-256 must match a non-revoked row in `patrick_worker_keys` (hashed, revocable via
+`revoked_at`; the raw secret lives only in `~/.patrick/worker-secret` on the Mac, never in
+an env var). `worker/say` is capped at 10 rows/minute (429) and snapshots are pruned to 50
+per kind. Everything stored is **data**: nothing on the server executes, and the worker's
+standing rule is that upload / deploy / git push / exposure changes need a **second
+confirmation outside the app** — a chat line is never enough. Push bodies are **fixed
+text** ("פטריק שואל — פתח את הקונסולה"), never message content. Snapshots carry queue
+ids/titles, agent heartbeats and reports — no member PII. Pinned by
+`src/__tests__/patrickConsole.test.ts`.
 
 ## The AI parser — the accuracy-critical path
 
@@ -962,6 +988,12 @@ Session Replay off; `sendDefaultPii: false`. Every `/api/cron/*` route is wrappe
 `monitorCron()` (`src/lib/sentry/cron.ts`), whose schedule comes from `vercel.json`.
 A new cron route should be wrapped too. Source maps upload in the build only when
 `SENTRY_AUTH_TOKEN` is set (Vercel Preview + Production).
+
+Every API 5xx reaches Sentry tagged `route` + `status` (Q-052). `src/lib/sentry/capture-5xx.ts`,
+installed in `src/instrumentation.ts`, hooks `Response.json` (so `NextResponse.json` too) and
+attaches the last error that request passed to `console.error`; keep logging the error in the
+catch, or the event has no stack. 501/503 go as `warning`. A 5xx built with `new Response(...)`
+is invisible to it: call `reportRouteError`. `sentryCapture5xx.test.ts` fails otherwise.
 
 ## Scheduled work
 

@@ -8,6 +8,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { ChevronLeft, ChevronRight, GraduationCap } from 'lucide-react';
 import { cn, israelToday } from '@/lib/utils';
+import { SizedImg } from '@/components/SizedImg';
 import { useApi } from '@/lib/api';
 import { EmptyState, Sheet, SkeletonList } from '@/components/ui';
 import { DAY_LABELS } from '@/lib/academy/characterization';
@@ -198,8 +199,7 @@ export function AcademyMyView({ athleteId, openThread = false, raiseTest = false
           {multi
             ? <CoachAvatarStack coaches={coachList} size={36} />
             : coach?.avatarUrl
-            // eslint-disable-next-line @next/next/no-img-element
-            ? <img src={coach.avatarUrl} alt="" className="h-full w-full rounded-full object-cover" />
+            ? <SizedImg src={coach.avatarUrl} px={48} alt="" className="h-full w-full rounded-full object-cover" />
             : coach ? initialsOf(coach.name) : <GraduationCap className="h-5 w-5" />}
           {unread && <i className="absolute -top-px start-[-1px] h-3 w-3 rounded-full border-2 border-page bg-accent-red" aria-hidden />}
         </button>
