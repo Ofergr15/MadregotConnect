@@ -135,7 +135,6 @@
   "components/academy/ThreadInbox.tsx",
   "components/academy/ThreadTranscript.tsx",
   "components/academy/TraineeSetup.tsx",
-  "components/academy/WatchDispatch.tsx",
   "components/academy/WeeklyQueue.tsx",
   "components/academy/WorkoutBook.tsx",
   "components/academy/WorkoutFeedback.tsx",
