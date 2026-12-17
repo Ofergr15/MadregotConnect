@@ -132,7 +132,6 @@
   "components/academy/QuickQuestionsCard.tsx",
   "components/academy/ScheduledTest.tsx",
   "components/academy/TestAnalysisSheet.tsx",
-  "components/academy/TestBoard.tsx",
   "components/academy/TestRegistry.tsx",
   "components/academy/TestRoundSheet.tsx",
   "components/academy/ThreadInbox.tsx",
