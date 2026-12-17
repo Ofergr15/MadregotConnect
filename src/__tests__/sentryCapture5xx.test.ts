@@ -201,17 +201,18 @@ describe('Q-164: deliberate 501/503 stay out of Sentry', () => {
   it('skips tableMissing / NOT_SET_UP / migration answers', () => {
     inRoute('/api/academy/library', () => {
       NextResponse.json({ entries: [], tableMissing: true }, { status: 503 });
-      NextResponse.json({ error: 'notification_prefs not migrated (run migration 038)' }, { status: 501 });
       NextResponse.json({ error: 'x', code: 'migration-pending' }, { status: 503 });
       NextResponse.json({ columnsMissing: true }, { status: 503 });
     });
     expect(captureException).not.toHaveBeenCalled();
   });
 
-  it('still reports a 503 with no deliberate marker, and a 500', () => {
-    inRoute('/api/x', () => { NextResponse.json({ error: 'upstream down' }, { status: 503 }); });
+  it('still reports prose-only 501/503 (no free-text matching), and a 500', () => {
+    inRoute('/api/x', () => { NextResponse.json({ error: 'upstream unavailable, not configured' }, { status: 503 }); });
+    inRoute('/api/w', () => { NextResponse.json({ error: 'notification_prefs not migrated (run migration 038)' }, { status: 501 }); });
     inRoute('/api/y', () => { NextResponse.json({ error: 'boom' }, { status: 500 }); });
-    expect(captureException).toHaveBeenCalledTimes(2);
+    expect(captureException).toHaveBeenCalledTimes(3);
+    expect(captureException.mock.calls[1][1].level).toBe('warning');
   });
 
   it('still reports a marked 503 when the request logged a real error', () => {
