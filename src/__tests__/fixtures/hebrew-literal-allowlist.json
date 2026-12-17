@@ -114,7 +114,6 @@
   "components/NotificationPrefs.tsx",
   "components/RoleWelcome.tsx",
   "components/ShareSheet.tsx",
-  "components/VolumeHistory.tsx",
   "components/WorkoutDetailModal.tsx",
   "components/academy/AcademyMembers.tsx",
   "components/academy/AcademyMyView.tsx",
