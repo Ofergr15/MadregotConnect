@@ -8102,11 +8102,11 @@
     "gotIt": "הבנתי"
   },
   "emailHealthBanner": {
-    "failedTitle": "{count} מיילים לא הגיעו ליעד",
-    "failedDetail": "האישורים עצמם עברו — המיילים נדחו או חזרו. אפשר לשלוח את הקישורים ידנית מהטאב \"אושרו\".",
-    "fixLabel": "התיקון:",
     "close": "סגירה",
     "details": "פירוט ({count})",
+    "failedDetail": "האישורים עצמם עברו — המיילים נדחו או חזרו. אפשר לשלוח את הקישורים ידנית מהטאב \"אושרו\".",
+    "failedTitle": "{count} מיילים לא הגיעו ליעד",
+    "fixLabel": "התיקון:",
     "noHistory": "אין היסטוריה — צריך להריץ את <code>supabase/migrations/096_email_log.sql</code> ב-Supabase SQL editor. עד אז לא נשמר תיעוד של שליחות."
   },
   "myTestCard": {
