@@ -113,7 +113,6 @@
   "components/CrashScreen.tsx",
   "components/FeedCard.tsx",
   "components/LocaleSwitcher.tsx",
-  "components/MaintenanceGate.tsx",
   "components/NotificationPrefs.tsx",
   "components/RoleWelcome.tsx",
   "components/ShareSheet.tsx",

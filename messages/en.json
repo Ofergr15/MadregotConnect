@@ -8860,5 +8860,16 @@
     "missingOne": "One workout this week is not on your watch",
     "reasonDisconnected": "Garmin is not connected",
     "reasonFailed": "Garmin did not receive them"
+  },
+  "maintenanceGate": {
+    "asafMessage": "You need to pass less gas to see the app's new look - please update if possible 💨",
+    "asafTitle": "Hold on, Asaf 💨",
+    "body": "Our team is working on an upgrade. We'll be back soon!",
+    "signInAgain": "Sign in again",
+    "title": "Rebuilding the stairs 🚧",
+    "turnOff": "Turn off maintenance mode",
+    "turningOff": "Turning off…",
+    "updating": "System update in progress",
+    "viewAs": "View as another user"
   }
 }
