@@ -1,6 +1,7 @@
 'use client';
 
 import { useLayoutEffect, useRef, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { chipFades } from '@/lib/academy/chip-row';
 import { MessageCircle, Send, ShieldCheck } from 'lucide-react';
 import { cn, israelToday } from '@/lib/utils';
@@ -117,6 +118,7 @@ export function ThreadTranscript({
    */
   readOnly?: { label: string; onTap: () => void };
 }) {
+  const t = useTranslations('threadTranscript');
   const [draft, setDraft] = useState('');
   const [shown, setShown] = useState(THREAD_PAGE);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -174,7 +176,7 @@ export function ThreadTranscript({
           onClick={showOlder}
           className="mx-auto my-1 flex min-h-[36px] items-center rounded-full bg-white px-4 text-xs font-bold text-brand-600 shadow-[0_1px_1px_rgba(0,0,0,0.08)]"
         >
-          הודעות קודמות
+          {t('olderMessages')}
         </button>
       )}
       {messages.length === 0 ? (
@@ -183,7 +185,7 @@ export function ThreadTranscript({
           {/* Named for what it is, not "no messages": an empty thread with a coach and
               a manager in it is a thread waiting for somebody to start, and saying so
               is the nudge. */}
-          עוד לא נכתב כאן כלום. אפשר לפתוח.
+          {t('emptyThread')}
         </div>
       ) : (
         <div className="space-y-1 py-1">
@@ -238,8 +240,8 @@ export function ThreadTranscript({
               if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(); }
             }}
             rows={1}
-            placeholder="הודעה"
-            aria-label="הודעה חדשה"
+            placeholder={t('messagePlaceholder')}
+            aria-label={t('messageAria')}
             dir="auto"
             /* 16px, not the 14px the older FeedbackThread composer uses: iOS Safari
                zooms the whole page when a field under 16px takes focus, and a chat
@@ -249,7 +251,7 @@ export function ThreadTranscript({
           <button
             onClick={() => void send()}
             disabled={!draft.trim() || sending}
-            aria-label="שלח"
+            aria-label={t('send')}
             className={cn(
               'flex h-[46px] w-[46px] shrink-0 items-center justify-center rounded-full text-white shadow-[0_1px_2px_rgba(0,0,0,0.2)] transition-all',
               draft.trim() && !sending ? 'bg-brand-600 active:scale-90' : 'bg-brand-600/45',
@@ -279,7 +281,11 @@ function Bubble({
   /** Spell it out ("נקרא") on the newest one, so the marks need no legend. */
   label?: boolean;
 }) {
+  const t = useTranslations('threadTranscript');
   const { seat, authorName, text, at, feedback } = message;
+  // The seat's role word, from messages rather than SEAT_STYLE[seat].word (same Hebrew).
+  const seatWord = t(`seat_${seat}`);
+  const tickWord = ticks === 'read' ? t('read') : t('sent');
 
   // The weekly review is NOT squeezed into a bubble. It is the one message that is a
   // document rather than a remark, and the identical card renders under the run
@@ -290,7 +296,7 @@ function Bubble({
         <div className="flex items-center gap-1.5 px-1 text-[12px] font-extrabold" style={{ color: SEAT_STYLE[seat].ink }}>
           <SeatAvatar seat={seat} name={authorName} size={24} />
           {seat === 'manager' && <ShieldCheck className="h-3 w-3" />}
-          <span dir="auto">{authorName}</span> · {SEAT_STYLE[seat].word}
+          <span dir="auto">{authorName}</span> · {seatWord}
           <span className="font-normal text-ink-400">· {fmtTime(at)}</span>
         </div>
         <FeedbackCard
@@ -299,7 +305,7 @@ function Bubble({
           segments={segments}
           // Not "המשוב שלך מיוסי": three seats read this thread, the author is already
           // named on the line above, and the day separator already dated it.
-          heading="המשוב השבועי"
+          heading={t('weeklyFeedback')}
           showSentAt={false}
         />
       </div>
@@ -322,7 +328,7 @@ function Bubble({
           <div className="mb-0.5 flex items-center gap-1 text-[12px] font-extrabold" style={{ color: style.ink }}>
             {seat === 'manager' && <ShieldCheck className="h-3 w-3" />}
             <span dir="auto">{authorName}</span>
-            <span>· {style.word}</span>
+            <span>· {seatWord}</span>
           </div>
         )}
         <p className="whitespace-pre-wrap break-words text-[15px] leading-snug" dir="auto">
@@ -332,9 +338,9 @@ function Bubble({
         </p>
         {/* 11px, not 10: the audit's floor. */}
         <div className="mt-0.5 flex items-center justify-end gap-1 text-[11px] text-[#667781]">
-          {label && ticks && <span>{ticks === 'read' ? 'נקרא' : 'נשלח'}</span>}
+          {label && ticks && <span>{tickWord}</span>}
           <bdi dir="ltr">{fmtTime(at)}</bdi>
-          {ticks && <b className={ticks === 'read' ? 'text-[#2f8fdb]' : undefined} aria-label={ticks === 'read' ? 'נקרא' : 'נשלח'}>{ticks === 'read' ? '✓✓' : '✓'}</b>}
+          {ticks && <b className={ticks === 'read' ? 'text-[#2f8fdb]' : undefined} aria-label={tickWord}>{ticks === 'read' ? '✓✓' : '✓'}</b>}
         </div>
       </div>
     </div>
@@ -342,9 +348,10 @@ function Bubble({
 }
 
 function DaySeparator({ at }: { at: string }) {
+  const t = useTranslations('threadTranscript');
   return (
     <div className="flex justify-center py-2">
-      <span className="rounded-[8px] bg-white px-2.5 py-1 text-[12px] font-semibold text-ink-500 shadow-[0_1px_1px_rgba(0,0,0,0.08)]">{fmtDay(at)}</span>
+      <span className="rounded-[8px] bg-white px-2.5 py-1 text-[12px] font-semibold text-ink-500 shadow-[0_1px_1px_rgba(0,0,0,0.08)]">{fmtDay(at, t('today'), t('yesterday'))}</span>
     </div>
   );
 }
@@ -375,13 +382,13 @@ function dayKey(iso: string): string {
   return Number.isNaN(d.getTime()) ? iso : israelToday(d);
 }
 
-function fmtDay(iso: string): string {
+function fmtDay(iso: string, todayLabel: string, yesterdayLabel: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
   const key = israelToday(d);
   const today = israelToday();
-  if (key === today) return 'היום';
-  if (key === israelToday(new Date(Date.now() - 86400000))) return 'אתמול';
+  if (key === today) return todayLabel;
+  if (key === israelToday(new Date(Date.now() - 86400000))) return yesterdayLabel;
   const days = Math.round((Date.parse(today) - Date.parse(key)) / 86400000);
   // Past a week the weekday stops being a landmark and the date starts being one.
   if (days > 0 && days < 7) return d.toLocaleDateString('he-IL', { weekday: 'long', timeZone: TZ });
