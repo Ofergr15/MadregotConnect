@@ -229,6 +229,9 @@
     "scheduled": "Scheduled",
     "past": "Was in the circle"
   },
+  "coreRunnerBadge": {
+    "label": "Core Runner"
+  },
   "handoffFinish": {
     "finishing": "Finishing sign-in…",
     "approved": "Sign-in approved",

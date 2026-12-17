@@ -229,6 +229,9 @@
     "scheduled": "מתוזמן",
     "past": "היה בעיגול"
   },
+  "coreRunnerBadge": {
+    "label": "רץ גרעין"
+  },
   "handoffFinish": {
     "finishing": "מסיימים את ההתחברות…",
     "approved": "ההתחברות אושרה",
