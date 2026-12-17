@@ -1,5 +1,6 @@
 'use client';
 
+import { useTranslations } from 'next-intl';
 import { cn } from '@/lib/utils';
 import { formatDuration, formatPace } from './format';
 import type { RepTarget } from '@/lib/activities/rep-target';
@@ -62,18 +63,21 @@ export interface MetricValues {
   distanceKm: number;
 }
 
+const ltr = (chunks: React.ReactNode) => <bdi dir="ltr">{chunks}</bdi>;
+
 export function MetricCards({ m }: { m: MetricValues }) {
+  const t = useTranslations('metricCards');
   const rpe = m.rpe != null ? Math.round(m.rpe) : null;
   return (
     <div className="grid grid-cols-2 gap-2">
       {m.vo2 != null && (
-        <Card wide icon="🫁" tint="#EEF0FF" title="VO₂max" sub="מגרמין, מהריצות האחרונות" value={String(m.vo2)}>
+        <Card wide icon="🫁" tint="#EEF0FF" title="VO₂max" sub={t('vo2Sub')} value={String(m.vo2)}>
           <Scale value={m.vo2} lo={35} hi={70} marks={[40, 50, 60, 70]} color="#1525FF" />
         </Card>
       )}
       {rpe != null && (
-        <Card icon="😌" tint="#E3F6EA" title="מאמץ" sub="כמו שדירגת" value={`${rpe}`} unit="/10"
-          note={rpe <= 3 ? 'קל' : rpe <= 6 ? 'בינוני' : 'קשה'}>
+        <Card icon="😌" tint="#E3F6EA" title={t('effortTitle')} sub={t('effortSub')} value={`${rpe}`} unit="/10"
+          note={rpe <= 3 ? t('effortEasy') : rpe <= 6 ? t('effortModerate') : t('effortHard')}>
           <div className="mt-2 flex gap-[3px]" dir="ltr">
             {Array.from({ length: 10 }, (_, k) => (
               <i key={k} className="h-2 flex-1 rounded-sm" style={{ background: k < rpe ? (k < 4 ? '#4CC67A' : k < 7 ? '#F5B83D' : '#E5383B') : '#E3E3EA' }} />
@@ -82,8 +86,8 @@ export function MetricCards({ m }: { m: MetricValues }) {
         </Card>
       )}
       {m.avgHr != null && (
-        <Card icon="❤️" tint="#FDEBEB" title="דופק" sub="ממוצע" value={String(Math.round(m.avgHr))}
-          note={<>מקס׳ <bdi dir="ltr">{m.maxHr ?? '—'}</bdi> · <bdi dir="ltr">{Math.round((m.avgHr / m.hrCeiling) * 100)}%</bdi> מהמקסימלי</>}>
+        <Card icon="❤️" tint="#FDEBEB" title={t('hrTitle')} sub={t('avgSub')} value={String(Math.round(m.avgHr))}
+          note={t.rich('hrNote', { n: ltr, max: String(m.maxHr ?? '—'), pct: String(Math.round((m.avgHr / m.hrCeiling) * 100)) })}>
           <div className="relative mt-2.5 h-2 rounded-full bg-[#E3E3EA]" dir="ltr">
             <i className="block h-full rounded-full bg-[#E5383B]" style={{ width: `${(m.avgHr / m.hrCeiling) * 100}%` }} />
             {m.maxHr != null && <em className="absolute -top-[3px] h-3.5 w-[3px] rounded-sm bg-ink-900" style={{ left: `${(m.maxHr / m.hrCeiling) * 100}%` }} />}
@@ -91,28 +95,28 @@ export function MetricCards({ m }: { m: MetricValues }) {
         </Card>
       )}
       {m.cadence != null && (
-        <Card icon="👣" tint="#F3EEFF" title="קדנס" sub="צעדים לדקה" value={String(Math.round(m.cadence))}>
+        <Card icon="👣" tint="#F3EEFF" title={t('cadenceTitle')} sub={t('cadenceSub')} value={String(Math.round(m.cadence))}>
           <Scale value={m.cadence} lo={150} hi={195} marks={[160, 170, 180]} color="#7C3AED" />
         </Card>
       )}
       {m.stride != null && (
-        <Card icon="📏" tint="#FFF4DB" title="אורך צעד" sub="ממוצע" value={m.stride.toFixed(2)} unit="מ׳">
+        <Card icon="📏" tint="#FFF4DB" title={t('strideTitle')} sub={t('avgSub')} value={m.stride.toFixed(2)} unit={t('metersUnit')}>
           <Scale value={m.stride} lo={0.8} hi={1.6} marks={[1.0, 1.2, 1.4]} color="#C27803" />
         </Card>
       )}
       {m.moving != null && (
-        <Card icon="⏱" tint="#EEF6FF" title="זמן בתנועה" sub="מתוך הכל" value={formatDuration(m.moving)}
-          note={m.total > m.moving ? <>עצירות: <bdi dir="ltr">{formatDuration(m.total - m.moving)}</bdi></> : 'בלי עצירות'}>
+        <Card icon="⏱" tint="#EEF6FF" title={t('movingTitle')} sub={t('movingSub')} value={formatDuration(m.moving)}
+          note={m.total > m.moving ? t.rich('stopsNote', { n: ltr, time: formatDuration(m.total - m.moving) }) : t('noStops')}>
           <div className="mt-2.5 h-2 rounded-full bg-[#E3E3EA]" dir="ltr"><i className="block h-full rounded-full bg-[#1580F0]" style={{ width: `${(m.moving / (m.total || m.moving)) * 100}%` }} /></div>
         </Card>
       )}
       {m.elevation != null && (
-        <Card icon="⛰️" tint="#F2F2F7" title="טיפוס" sub="כל העליות" value={String(Math.round(m.elevation))} unit="מ׳"
-          note={m.elevation / Math.max(m.distanceKm, 1) < 8 ? 'מסלול כמעט שטוח' : 'מסלול עם עליות'} />
+        <Card icon="⛰️" tint="#F2F2F7" title={t('climbTitle')} sub={t('climbSub')} value={String(Math.round(m.elevation))} unit={t('metersUnit')}
+          note={m.elevation / Math.max(m.distanceKm, 1) < 8 ? t('routeFlat') : t('routeHilly')} />
       )}
       {m.calories != null && (
-        <Card wide icon="🔥" tint="#FFEDE3" title="קלוריות" sub="הערכה של גרמין" value={Number(m.calories).toLocaleString('en')}
-          note={<>כ־<bdi dir="ltr">{Math.round(m.calories / Math.max(m.distanceKm, 0.1))}</bdi> קלוריות לכל ק״מ</>} />
+        <Card wide icon="🔥" tint="#FFEDE3" title={t('caloriesTitle')} sub={t('caloriesSub')} value={Number(m.calories).toLocaleString('en')}
+          note={t.rich('caloriesPerKm', { n: ltr, kcal: String(Math.round(m.calories / Math.max(m.distanceKm, 0.1))) })} />
       )}
     </div>
   );
@@ -122,6 +126,7 @@ const W = 340, PADL = 34, PADR = 6;
 
 /** The reps (laps of `target.meters`) against the runner's target pace, faster = taller. */
 export function RepsVsTarget({ laps, target }: { laps: Array<{ distance: number; duration: number }>; target: RepTarget }) {
+  const t = useTranslations('metricCards');
   const reps = laps.filter((l) => Math.abs(l.distance - target.meters) <= Math.max(15, target.meters * 0.08) && l.duration > 0);
   if (reps.length < 2) return null;
   const paces = reps.map((l) => l.duration / (l.distance / 1000));
@@ -136,9 +141,9 @@ export function RepsVsTarget({ laps, target }: { laps: Array<{ distance: number;
   return (
     <div>
       <p className="text-xs font-bold text-ink-400">
-        ממוצע <bdi dir="ltr">{formatPace(avg)}</bdi> · <bdi dir="ltr">{onTarget}/{reps.length}</bdi> ביעד
+        {t.rich('repsSummary', { n: ltr, avg: formatPace(avg), on: String(onTarget), total: String(reps.length) })}
       </p>
-      <svg viewBox={`0 0 ${W} ${H}`} width="100%" height={H} className="mt-2 block" style={{ direction: 'ltr' }} aria-label="החזרות מול היעד">
+      <svg viewBox={`0 0 ${W} ${H}`} width="100%" height={H} className="mt-2 block" style={{ direction: 'ltr' }} aria-label={t('repsAria')}>
         {ticks.map((tv) => (
           <g key={tv}>
             <line x1={PADL} x2={W - PADR} y1={y(tv)} y2={y(tv)} stroke="#EEEEF3" />
@@ -163,9 +168,9 @@ export function RepsVsTarget({ laps, target }: { laps: Array<{ distance: number;
         })}
       </svg>
       <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-[11.5px] font-bold text-ink-500">
-        <span><i className="me-1 inline-block h-2.5 w-2.5 rounded-sm bg-[#12A150] align-[-1px]" />ביעד או מהר</span>
-        <span><i className="me-1 inline-block h-2.5 w-2.5 rounded-sm bg-[#F5B83D] align-[-1px]" />איטי מהיעד</span>
-        <span><i className="me-1 inline-block h-2.5 w-2.5 rounded-sm bg-brand/15 align-[-1px]" />טווח הדבוקות <bdi dir="ltr">{formatPace(target.min)}–{formatPace(target.max)}</bdi></span>
+        <span><i className="me-1 inline-block h-2.5 w-2.5 rounded-sm bg-[#12A150] align-[-1px]" />{t('legendOnTarget')}</span>
+        <span><i className="me-1 inline-block h-2.5 w-2.5 rounded-sm bg-[#F5B83D] align-[-1px]" />{t('legendSlow')}</span>
+        <span><i className="me-1 inline-block h-2.5 w-2.5 rounded-sm bg-brand/15 align-[-1px]" />{t.rich('legendBand', { n: ltr, min: formatPace(target.min), max: formatPace(target.max) })}</span>
       </div>
     </div>
   );

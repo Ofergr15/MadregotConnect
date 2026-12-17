@@ -1,6 +1,7 @@
 'use client';
 
 import { forwardRef, useCallback, useEffect, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { apiHeaders } from '@/lib/api';
 import { fmtPace } from '@/lib/academy/pace-verdict';
 import type { TrendSeries } from '@/lib/academy/tests';
@@ -33,15 +34,17 @@ function dm(date: string): string {
   return `${Number(d)}.${Number(m)}`;
 }
 
-/** When the next test is, from the invitation: "בעוד 5 ימים" / "היום" / its date. */
-function nextLabel(invitation: TestInvitation, now: Date): { big: string; small: string } {
+type MyTestsT = (key: string, values?: Record<string, string | number>) => string;
+
+/** When the next test is, from the invitation: "in 5 days" / "today" / its date. */
+export function nextLabel(invitation: TestInvitation, now: Date, t: MyTestsT): { big: string; small: string } {
   const slot = invitation.confirmedSlot || invitation.proposedSlots[0] || null;
-  if (!slot) return { big: 'בתיאום', small: 'עם המאמן' };
+  if (!slot) return { big: t('nextUnscheduled'), small: t('nextWithCoach') };
   const days = Math.round((Date.parse(slot.slice(0, 10)) - Date.parse(now.toISOString().slice(0, 10))) / 86_400_000);
-  const small = invitation.confirmedSlot ? 'מאושר' : 'מוצע';
-  if (days <= 0) return { big: 'היום', small };
-  if (days === 1) return { big: 'מחר', small };
-  if (days < 14) return { big: `בעוד ${days} ימים`, small };
+  const small = invitation.confirmedSlot ? t('slotConfirmed') : t('slotProposed');
+  if (days <= 0) return { big: t('today'), small };
+  if (days === 1) return { big: t('tomorrow'), small };
+  if (days < 14) return { big: t('inDays', { days }), small };
   return { big: dm(slot.slice(0, 10)), small };
 }
 
@@ -53,6 +56,7 @@ export const MyTestsCard = forwardRef<HTMLDivElement, {
   /** A result was just sent from here — the invitation above stands down. */
   onRecorded?: () => void;
 }>(function MyTestsCard({ athleteId, name, invitation, protocol = '30min', onRecorded }, ref) {
+  const t = useTranslations('myTestsCard');
   const [data, setData] = useState<TestsResponse | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
 
@@ -80,40 +84,40 @@ export const MyTestsCard = forwardRef<HTMLDivElement, {
   const latest = points[points.length - 1] ?? null;
   const previous = points.length > 1 ? points[points.length - 2] : null;
   const waiting = (data.pending ?? []).filter((p) => p.athleteId === athleteId);
-  const next = invitation ? nextLabel(invitation, new Date()) : null;
+  const next = invitation ? nextLabel(invitation, new Date(), t) : null;
   const tiles = [latest, previous, next].filter(Boolean).length;
 
   return (
     <div ref={ref} className="rounded-2xl bg-card px-3 py-2.5 scroll-mt-4" dir="rtl">
       <div className="flex items-baseline justify-between">
-        <b className="text-[13.5px] font-black text-ink-700">הטסטים שלי</b>
-        <span className="text-xs font-bold text-ink-400">טסט סף</span>
+        <b className="text-[13.5px] font-black text-ink-700">{t('title')}</b>
+        <span className="text-xs font-bold text-ink-400">{t('testKind')}</span>
       </div>
 
       {tiles === 0 ? (
         <p className="mt-1.5 text-xs leading-relaxed text-ink-400">
-          טסט סף הוא ריצה של 30 דקות בכל הכוח. המרחק שעברת קובע את הקצבים שלפיהם נכתבים האימונים שלך.
+          {t('whatIsTest')}
         </p>
       ) : (
         <div className="mt-2 grid gap-1.5" style={{ gridTemplateColumns: `repeat(${Math.max(tiles, 2)}, 1fr)` }}>
           {latest && (
             <div className="rounded-xl bg-page/40 p-2 text-center">
-              <span className="block text-3xs text-ink-400">האחרון · <bdi dir="ltr">{dm(latest.date)}</bdi></span>
+              <span className="block text-3xs text-ink-400">{t('latest')} · <bdi dir="ltr">{dm(latest.date)}</bdi></span>
               <b className="mt-0.5 block text-lg font-black text-ink-700"><bdi dir="ltr">{fmtPace(latest.paceSec)}</bdi></b>
-              <small className="text-3xs text-ink-400">לק״מ</small>
+              <small className="text-3xs text-ink-400">{t('perKm')}</small>
             </div>
           )}
           {previous && (
             <div className="rounded-xl bg-page/40 p-2 text-center">
-              <span className="block text-3xs text-ink-400">הקודם · <bdi dir="ltr">{dm(previous.date)}</bdi></span>
+              <span className="block text-3xs text-ink-400">{t('previous')} · <bdi dir="ltr">{dm(previous.date)}</bdi></span>
               {/* Muted, not coloured: the previous figure is context, not a verdict. */}
               <b className="mt-0.5 block text-lg font-black text-ink-500"><bdi dir="ltr">{fmtPace(previous.paceSec)}</bdi></b>
-              <small className="text-3xs text-ink-400">לק״מ</small>
+              <small className="text-3xs text-ink-400">{t('perKm')}</small>
             </div>
           )}
           {next && (
             <div className="rounded-xl bg-page/40 p-2 text-center">
-              <span className="block text-3xs text-ink-400">הבא</span>
+              <span className="block text-3xs text-ink-400">{t('next')}</span>
               <b className="mt-1 block text-13 font-black text-ink-700">{next.big}</b>
               <small className="text-3xs text-ink-400">{next.small}</small>
             </div>

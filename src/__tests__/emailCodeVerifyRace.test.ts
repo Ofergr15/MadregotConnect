@@ -40,6 +40,7 @@ vi.mock('@/lib/supabase/server', () => ({
         delete: () => { patch = null; return chain; },
         eq: (c: string, v: unknown) => { filters.push(['eq', c, v]); return chain; },
         lt: (c: string, v: unknown) => { filters.push(['lt', c, v]); return chain; },
+        gt: () => chain, // the live-siblings read after a mismatch (resolves to no rows here)
         order: () => chain,
         limit: () => chain,
         maybeSingle: async () => {

@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { ArrowRight, Loader2 } from 'lucide-react';
 import {
   Chat,
@@ -103,6 +104,7 @@ function ChatPanel({
   enableAiTrigger = true,
   canEditPlan = false,
 }: ChatPanelProps) {
+  const t = useTranslations('runChat');
   const [aiLoading, setAiLoading] = useState(false);
   const matchedWorkout = (chat.planned_workout as {
     structured?: { name?: string; partIndex?: number; partCount?: number };
@@ -154,7 +156,7 @@ function ChatPanel({
           <button
             onClick={onBack}
             className="rounded-lg p-1.5 text-ink-400 transition-colors hover:bg-page hover:text-ink-900"
-            aria-label="חזור"
+            aria-label={t('back')}
           >
             <ArrowRight className="h-5 w-5" />
           </button>
@@ -162,7 +164,7 @@ function ChatPanel({
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <p className="truncate text-sm font-semibold text-ink-700">
-              {activity.activity_name || 'ריצה'}
+              {activity.activity_name || t('run')}
             </p>
             <span className="inline-flex shrink-0 items-center rounded-full border border-violet-400/30 bg-violet-400/10 px-1.5 py-0.5 text-3xs font-bold uppercase tracking-wider text-violet-300">
               Beta
@@ -179,9 +181,9 @@ function ChatPanel({
           </div>
           <p className="text-[11px] text-ink-400">
             {formatActivityDateWith(activity.start_time, 'he-IL', { weekday: 'short', day: 'numeric', month: 'short' })}
-            {activity.distance ? ` · ${(activity.distance / 1000).toFixed(1)}ק"מ` : ''}
+            {activity.distance ? ` · ${t('distanceKmShort', { km: (activity.distance / 1000).toFixed(1) })}` : ''}
             {matchedWorkout?.name
-              ? ` · תוכנית: ${matchedWorkout.name}${
+              ? ` · ${t('planLabel', { name: matchedWorkout.name })}${
                   matchedWorkout.partCount && matchedWorkout.partCount > 1
                     ? ` (${matchedWorkout.partIndex}/${matchedWorkout.partCount})`
                     : ''
@@ -263,6 +265,7 @@ export function ConnectedRunChat({
   viewerLabel,
   enableAiTrigger,
 }: ConnectedRunChatProps) {
+  const t = useTranslations('runChat');
   const client = useConnectedStreamClient(tokenData);
   const [channel, setChannel] = useState<StreamChannel | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -294,7 +297,7 @@ export function ConnectedRunChat({
         <p className="text-sm text-accent-red">{error}</p>
         {onBack && (
           <button onClick={onBack} className="text-sm text-brand-600 underline">
-            חזרה
+            {t('back')}
           </button>
         )}
       </div>
