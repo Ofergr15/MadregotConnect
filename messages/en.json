@@ -7869,10 +7869,10 @@
     "slow": "slower than plan"
   },
   "raceHistory": {
-    "title": "Races",
     "fallbackName": "Race",
+    "footnote": "Calculated automatically from your runs that match a race day on the calendar",
     "km": "{km} km",
-    "footnote": "Calculated automatically from your runs that match a race day on the calendar"
+    "title": "Races"
   },
   "coachSpaceSwitch": {
     "label": "Coach space (Today · Week · Runners · Insights)",
