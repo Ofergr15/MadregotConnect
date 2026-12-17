@@ -377,7 +377,7 @@ export async function pushToAthletes(db: Db, v: VersionRow, athletes: any[]) {
       let state = 'sent', code: string | null = null, error: string | null = null, retry: string | null = null;
       try {
         // paceTarget stays driven by is_academy (CLAUDE.md "Garmin integration").
-        const r = await pushWeekToAthlete({ supabase: db, athlete: a, plannedWorkouts: workouts, weekStartDate: v.week_start, planId: v.plan_id, paceTarget: !!a.is_academy && paceAlerts });
+        const r = await pushWeekToAthlete({ supabase: db, athlete: a, plannedWorkouts: workouts, weekStartDate: v.week_start, planId: v.plan_id, paceTarget: !!a.is_academy && paceAlerts, cleanDayOnce: true });
         if (r.status !== 'success') ({ state, code } = classifyPushError(r.error)), (error = r.error ?? null);
       } catch (e: any) { ({ state, code } = classifyPushError(e?.message)); error = String(e?.message || e); }
       if (state === 'backoff') retry = nextRetryAt(attempts);

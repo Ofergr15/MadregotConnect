@@ -8207,6 +8207,20 @@
     "loading": "טוען…",
     "none": "עוד לא פורסמה הודעה."
   },
+  "clubUpdatesCard": {
+    "title": "עדכונים מהמועדון",
+    "live": "חי",
+    "flash": "מבזק",
+    "updaters": "מעדכנים:",
+    "all": "לכל העדכונים ›",
+    "agoNow": "עכשיו",
+    "agoMin": "לפני {n} דק׳",
+    "agoHour1": "לפני שעה",
+    "agoHour2": "לפני שעתיים",
+    "agoHours": "לפני {n} שעות",
+    "agoYesterday": "אתמול",
+    "agoDays": "לפני {n} ימים"
+  },
   "maintenanceToggle": {
     "label": "מצב תחזוקה",
     "subOn": "רק מורשים רואים את האפליקציה",
