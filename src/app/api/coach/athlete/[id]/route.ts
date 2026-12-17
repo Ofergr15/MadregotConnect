@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
+import { seesPain } from '@/lib/auth/role-scope';
 import { PAIN_SELECT, callerMaySeePain, shapePain, type PainRow } from '@/lib/feedback/pain-server';
 import { featureResolution } from '@/lib/features/server';
 import { mayToggle } from '@/lib/features/flags';
@@ -81,7 +82,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       mayToggle: !!toggleFacts && mayToggle(toggleCaller(caller), { scopeType: 'athlete', scopeId: id, athlete: toggleFacts }),
     };
 
-    const fb = (fbRes.error ? [] : fbRes.data || []) as any[];
+    // Q-107a: a club manager is staff but never sees pain — strip it before anything derives from it.
+    const painOk = seesPain(caller);
+    const fb = ((fbRes.error ? [] : fbRes.data || []) as any[]).map((f) => (painOk ? f : { ...f, pain: false, pain_detail: null }));
     const latest = fb[0] ?? null;
     const pains = fb.filter((f) => f.pain);
     const buckets = volume.byAthlete.get(id) || [];

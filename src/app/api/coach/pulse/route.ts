@@ -3,7 +3,8 @@ import { unstable_cache } from 'next/cache';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { resolveGroup } from '@/lib/utils';
-import { requireStaff } from '@/lib/auth/self-or-staff';
+import { requireStaffCaller } from '@/lib/auth/self-or-staff';
+import { seesPain } from '@/lib/auth/role-scope';
 import { fetchAllRows, fetchAllRowsParallel } from '@/lib/supabase/paginate';
 import { internalErrorBody } from '@/lib/api-error';
 
@@ -160,6 +161,23 @@ async function computePulse(days: number) {
   };
 }
 
+type Pulse = Awaited<ReturnType<typeof computePulse>>;
+/**
+ * The pulse for a staff caller who never sees pain (the club manager, Q-107a): the cached
+ * answer is club-wide and computed once for everyone, so pain comes off it here — the flag,
+ * the count, the detail and the priority it set. A runner flagged only for pain drops out.
+ */
+function withoutPain(p: Pulse): Pulse {
+  const attention = p.attention
+    .map((a) => {
+      const reasons = a.reasons.filter((r) => r !== 'pain');
+      return { ...a, reasons, painTimes: 0, painDetail: null, priority: reasons.includes('wants') ? 2 : 1 };
+    })
+    .filter((a) => a.reasons.length > 0)
+    .sort((x, y) => y.priority - x.priority || (y.when || '').localeCompare(x.when || ''));
+  return { ...p, attention, counts: { ...p.counts, attention: attention.length, pain: 0 } };
+}
+
 const cachedCompute = unstable_cache(computePulse, ['coach-pulse-v1'], { revalidate: 120 });
 /** The cached answer; computed directly where there is no Next cache (tests, scripts). */
 async function cachedPulse(days: number) {
@@ -178,10 +196,11 @@ export async function GET(request: Request) {
     // Staff auth, from the verified session. Resolving staff from `x-user-email`
     // meant one forged header returned the whole club's pain flags, difficulty
     // scores and PRs — verified against production.
-    const denied = await requireStaff(request);
+    const { denied, caller } = await requireStaffCaller(request);
     if (denied) return denied;
 
-    return NextResponse.json(await cachedPulse(days));
+    const pulse = await cachedPulse(days);
+    return NextResponse.json(seesPain(caller) ? pulse : withoutPain(pulse));
   } catch (err: any) {
     console.error('pulse error:', err);
     return NextResponse.json(internalErrorBody('Failed'), { status: 500 });

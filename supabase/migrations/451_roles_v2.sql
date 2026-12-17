@@ -16,7 +16,8 @@
 -- athletes.role is free text; extra_roles has a CHECK (127) that must learn the new values.
 ALTER TABLE athletes DROP CONSTRAINT IF EXISTS athletes_extra_roles_valid;
 ALTER TABLE athletes ADD CONSTRAINT athletes_extra_roles_valid
-  CHECK (extra_roles <@ ARRAY['coach','academy_coach','academy_manager','admin','club_manager','u21_coach']::text[]);
+  CHECK (extra_roles <@ ARRAY['coach','academy_coach','academy_manager','admin','club_manager','u21_coach']::text[]) NOT VALID;
+ALTER TABLE athletes VALIDATE CONSTRAINT athletes_extra_roles_valid;
 
 -- A SECOND link between groups and athletes (athletes.group_id / pending_group_id go the
 -- other way). Every groups↔athletes embed in src is hinted (`groups!group_id`,
@@ -24,7 +25,8 @@ ALTER TABLE athletes ADD CONSTRAINT athletes_extra_roles_valid
 ALTER TABLE groups ADD COLUMN IF NOT EXISTS leader_athlete_id UUID REFERENCES athletes(id) ON DELETE SET NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS groups_leader_athlete_id_key ON groups (leader_athlete_id) WHERE leader_athlete_id IS NOT NULL;
 
--- Nav only (the server gate is the boundary). Manager: like admin. U21 coach: like academy coach.
+-- Nav only (the server gate is the boundary). Manager: like admin. U21 coach: like a runner
+-- (it opens no staff gate, so it gets no staff tabs either).
 INSERT INTO role_tab_permissions (role, tab, enabled)
   SELECT 'club_manager', tab, enabled FROM role_tab_permissions WHERE role = 'admin'
 ON CONFLICT (role, tab) DO NOTHING;
@@ -32,10 +34,10 @@ INSERT INTO role_mobile_tab_permissions (role, tab, enabled)
   SELECT 'club_manager', tab, enabled FROM role_mobile_tab_permissions WHERE role = 'admin'
 ON CONFLICT (role, tab) DO NOTHING;
 INSERT INTO role_tab_permissions (role, tab, enabled)
-  SELECT 'u21_coach', tab, enabled FROM role_tab_permissions WHERE role = 'academy_coach'
+  SELECT 'u21_coach', tab, enabled FROM role_tab_permissions WHERE role = 'runner'
 ON CONFLICT (role, tab) DO NOTHING;
 INSERT INTO role_mobile_tab_permissions (role, tab, enabled)
-  SELECT 'u21_coach', tab, enabled FROM role_mobile_tab_permissions WHERE role = 'academy_coach'
+  SELECT 'u21_coach', tab, enabled FROM role_mobile_tab_permissions WHERE role = 'runner'
 ON CONFLICT (role, tab) DO NOTHING;
 
 -- Check:

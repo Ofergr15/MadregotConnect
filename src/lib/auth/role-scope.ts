@@ -47,3 +47,13 @@ export function mayAssignPaceLeader(c: ScopeCaller): boolean {
   if (c.isSuperUser) return true;
   return rolesOf(c).some((r) => ['admin', 'coach', 'club_manager'].includes(r));
 }
+
+/**
+ * Does this staff caller see pain at all (workout_feedback.pain / pain_detail and anything
+ * derived from it)? Every staff role that saw it before Q-107a still does; the club manager
+ * never does (owner decision 16.12) — so a route that shows pain to "staff" asks this first.
+ */
+export function seesPain(c: ScopeCaller): boolean {
+  if (c.isSuperUser) return true;
+  return rolesOf(c).some((r) => ['admin', 'coach', 'academy_coach', 'academy_manager'].includes(r));
+}

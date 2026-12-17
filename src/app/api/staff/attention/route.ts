@@ -21,6 +21,7 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { seesPain } from '@/lib/auth/role-scope';
 import { inScope, staffAthleteScope } from '@/lib/academy/staff-scope';
 import { addDaysToDateStr, israelToday } from '@/lib/utils';
 import { WAITING_DAYS, isWaiting } from '@/lib/feedback/waiting';
@@ -69,7 +70,10 @@ export async function GET(request: Request) {
     } catch {
       return NextResponse.json({ pain: 0, wantsReply: 0, people: 0, total: 0 });
     }
-    const rows = inScope(data, scope, (r) => r.athlete_id);
+    // Q-107a: a club manager never sees pain — not even as a count, nor a pain-only row
+    // counted as "wants a reply".
+    const painOk = seesPain(caller);
+    const rows = inScope(data, scope, (r) => r.athlete_id).map((r) => (painOk ? r : { ...r, pain: false }));
     const owner = new Map(rows.map((r) => [r.id, r.athlete_id]));
     const thread = new Map<string, Array<{ createdAt: string; fromStaff: boolean }>>();
     for (const m of msgs) {
