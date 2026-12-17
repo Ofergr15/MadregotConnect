@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useRef, useState } from 'react';
+import { useLocale, useTranslations } from 'next-intl';
 import { apiHeaders, useApi } from '@/lib/api';
 import { Sheet } from '@/components/ui/Sheet';
 import { cn } from '@/lib/utils';
@@ -18,8 +19,9 @@ interface Preview {
 interface Ask { id: string; name: string; adding: boolean; resolve: (r: Response | null) => void }
 
 const first = (n: string) => n.trim().split(/\s+/)[0] || n;
-const dm = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('he-IL', { day: '2-digit', month: '2-digit', year: '2-digit', timeZone: 'Asia/Jerusalem' }) : '');
-const when = (iso: string) => new Date(iso).toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'numeric', timeZone: 'Asia/Jerusalem' });
+const dateLocale = (locale: string) => (locale === 'he' ? 'he-IL' : 'en-GB');
+const dm = (iso: string | null, locale: string) => (iso ? new Date(iso).toLocaleDateString(dateLocale(locale), { day: '2-digit', month: '2-digit', year: '2-digit', timeZone: 'Asia/Jerusalem' }) : '');
+const when = (iso: string, locale: string) => new Date(iso).toLocaleDateString(dateLocale(locale), { weekday: 'long', day: 'numeric', month: 'numeric', timeZone: 'Asia/Jerusalem' });
 
 /** `ask(person, adding)` opens the sheet; resolves with the PUT's response, or null when cancelled. */
 export function useCoreConfirm() {
@@ -42,11 +44,12 @@ function PushCard({ icon, label, sub, on, setOn, title, body, setTitle, setBody 
   icon: string; label: string; sub: string; on: boolean; setOn: (v: boolean) => void;
   title: string; body: string; setTitle: (v: string) => void; setBody: (v: string) => void;
 }) {
+  const t = useTranslations('coreAddConfirm');
   const [edit, setEdit] = useState(false);
   return (
     <section className={cn('rounded-[18px] bg-card px-3.5 py-3', !on && 'opacity-60')}>
       <div className="flex items-center gap-2.5">
-        <span className="min-w-0 flex-1"><b className="block text-[15px] text-ink-900">{icon} {label}</b><small className="text-12 text-ink-400">{on ? sub : 'כבוי — לא תישלח התראה'}</small></span>
+        <span className="min-w-0 flex-1"><b className="block text-[15px] text-ink-900">{icon} {label}</b><small className="text-12 text-ink-400">{on ? sub : t('pushOff')}</small></span>
         <Switch on={on} onChange={setOn} />
       </div>
       {on && (
@@ -54,7 +57,7 @@ function PushCard({ icon, label, sub, on, setOn, title, body, setTitle, setBody 
           <div className="mt-2.5 flex gap-2.5 rounded-[14px] bg-page px-3 py-2.5">
             <span className="grid h-[34px] w-[34px] shrink-0 place-items-center rounded-[9px] bg-brand-600 text-[11px] font-black text-white">MC</span>
             <span className="min-w-0 flex-1"><b dir="auto" className="block text-[13.5px] text-ink-900">{title}</b><span dir="auto" className="text-[12.5px] text-ink-700">{body}</span></span>
-            <em className="shrink-0 text-[11px] not-italic text-ink-400">עכשיו</em>
+            <em className="shrink-0 text-[11px] not-italic text-ink-400">{t('now')}</em>
           </div>
           {edit ? (
             <div className="mt-2 space-y-1.5">
@@ -62,7 +65,7 @@ function PushCard({ icon, label, sub, on, setOn, title, body, setTitle, setBody 
               <textarea value={body} onChange={(e) => setBody(e.target.value)} dir="auto" rows={2} className="w-full rounded-lg border border-black/10 bg-white px-2.5 py-2 text-sm" />
             </div>
           ) : (
-            <button type="button" onClick={() => setEdit(true)} className="mt-1.5 min-h-[32px] text-[13px] font-bold text-[#007aff]">✏️ לשנות את הטקסט</button>
+            <button type="button" onClick={() => setEdit(true)} className="mt-1.5 min-h-[32px] text-[13px] font-bold text-[#007aff]">{t('editText')}</button>
           )}
         </>
       )}
@@ -71,6 +74,8 @@ function PushCard({ icon, label, sub, on, setOn, title, body, setTitle, setBody 
 }
 
 function CoreAddSheet({ ask, onClose }: { ask: Ask | null; onClose: () => void }) {
+  const t = useTranslations('coreAddConfirm');
+  const locale = useLocale();
   const { data } = useApi<Preview>(ask?.adding ? `/api/admin/core-runners/preview?athleteId=${ask.id}` : null);
   const [welcomeOn, setWelcomeOn] = useState(true);
   const [podiumOn, setPodiumOn] = useState(true);
@@ -102,8 +107,8 @@ function CoreAddSheet({ ask, onClose }: { ask: Ask | null; onClose: () => void }
     setBusy(false);
     if (res?.ok && ask.adding) {
       const out = await res.clone().json().catch(() => ({}));
-      const sent = [welcomeOn ? 'ברוך הבא' : null, out.podiumSent ? 'ההזמנה מהחנות' : null].filter(Boolean);
-      setDone(`✓ ${name} בגרעין${sent.length && pushes ? ` · נשלחו ${sent.length === 1 ? 'התראה' : `${sent.length} התראות`}: ${sent.join(' · ')}` : ''}`);
+      const sent = [welcomeOn ? t('sentWelcome') : null, out.podiumSent ? t('sentPodium') : null].filter(Boolean);
+      setDone(`${t('doneAdded', { name })}${sent.length && pushes ? t('doneSent', { count: sent.length, list: sent.join(' · ') }) : ''}`);
       setTimeout(() => setDone(null), 4000);
     }
     close(res);
@@ -115,38 +120,38 @@ function CoreAddSheet({ ask, onClose }: { ask: Ask | null; onClose: () => void }
         {ask && (
           <div className="space-y-2.5 px-3.5 pb-6" dir="rtl">
             <div className="px-0.5">
-              <h2 className="text-[20px] font-black text-ink-900">{ask.adding ? `להוסיף את ${name} לגרעין?` : `להסיר את ${name} מהגרעין?`}</h2>
-              <p className="text-[13.5px] text-ink-500">{ask.adding ? 'כל ההטבות של רצי הגרעין וההזמנות של החנות נפתחות.' : 'ההטבות וההזמנות של הגרעין נסגרות. בלי התראה.'}</p>
+              <h2 className="text-[20px] font-black text-ink-900">{ask.adding ? t('titleAdd', { name }) : t('titleRemove', { name })}</h2>
+              <p className="text-[13.5px] text-ink-500">{ask.adding ? t('subtitleAdd') : t('subtitleRemove')}</p>
             </div>
             {ask.adding && (
               <section className="rounded-[18px] bg-card px-3.5 py-3">
                 <div className="flex items-center gap-3">
                   <span className="grid h-[54px] w-[54px] place-items-center rounded-full bg-[#c7d2fe] text-[20px] font-black text-[#3730a3]">{name.slice(0, 1)}</span>
                   <span className="min-w-0"><b dir="auto" className="block text-[17px] text-ink-900">{p?.name ?? ask.name}</b>
-                    <small className="text-12 leading-relaxed text-ink-500">{[p?.group, p?.since ? `במועדון מ־${dm(p.since)}` : null].filter(Boolean).join(' · ')}</small></span>
+                    <small className="text-12 leading-relaxed text-ink-500">{[p?.group, p?.since ? t('memberSince', { date: dm(p.since, locale) }) : null].filter(Boolean).join(' · ')}</small></span>
                 </div>
                 <div className="mt-2.5 flex gap-1.5 text-center">
-                  {[[p?.runs8, 'ריצות ב־8 שב׳'], [p?.km8, 'ק״מ'], [p?.quality8, 'אימוני איכות']].map(([v, l]) => (
+                  {[[p?.runs8, t('statRuns8')], [p?.km8, t('statKm')], [p?.quality8, t('statQuality')]].map(([v, l]) => (
                     <div key={String(l)} className="flex-1 rounded-xl bg-page px-1 py-2"><b className="block text-[16px] text-ink-900">{v ?? '…'}</b><span className="text-[11px] text-ink-400">{l}</span></div>
                   ))}
                 </div>
               </section>
             )}
             {ask.adding && data && (
-              <PushCard icon="🌟" label="התראת ברוך הבא" sub="נשלחת עכשיו, רק לאדם הזה" on={welcomeOn} setOn={setWelcomeOn}
+              <PushCard icon="🌟" label={t('welcomeLabel')} sub={t('welcomeSub')} on={welcomeOn} setOn={setWelcomeOn}
                 title={wt ?? data.welcome.title} body={wb ?? data.welcome.body} setTitle={setWt} setBody={setWb} />
             )}
             {ask.adding && data && (podium ? (
-              <PushCard icon="🛍️" label={`${podium.title} פתוחה`} sub={`נסגרת ${when(podium.locksAt)} · רק לאדם הזה`} on={podiumOn} setOn={setPodiumOn}
+              <PushCard icon="🛍️" label={t('podiumLabel', { title: podium.title })} sub={t('podiumSub', { when: when(podium.locksAt, locale) })} on={podiumOn} setOn={setPodiumOn}
                 title={pt ?? podium.copy.title} body={pb ?? podium.copy.body} setTitle={setPt} setBody={setPb} />
             ) : (
-              <section className="rounded-[18px] bg-card px-3.5 py-3"><b className="block text-[15px] text-ink-900">🛍️ הזמנה מהחנות</b><small className="text-12 text-ink-400">אין כרגע הזמנה פתוחה — כשתיפתח, יקבל/תקבל אותה עם כולם.</small></section>
+              <section className="rounded-[18px] bg-card px-3.5 py-3"><b className="block text-[15px] text-ink-900">🛍️ {t('noPodiumTitle')}</b><small className="text-12 text-ink-400">{t('noPodiumBody')}</small></section>
             ))}
             <button type="button" disabled={busy || (ask.adding && !data)} onClick={() => void confirm()}
               className="min-h-[54px] w-full rounded-[16px] bg-ink-900 text-[16px] font-black text-white disabled:opacity-50">
-              {busy ? '…' : !ask.adding ? `✓ להסיר מהגרעין` : pushes ? `✓ להוסיף לגרעין ולשלוח ${pushes === 1 ? 'התראה' : `${pushes} התראות`}` : '✓ להוסיף לגרעין, בלי התראה'}
+              {busy ? '…' : !ask.adding ? t('confirmRemove') : pushes ? t('confirmAddSend', { count: pushes }) : t('confirmAddSilent')}
             </button>
-            <button type="button" disabled={busy} onClick={() => close(null)} className="min-h-[44px] w-full text-[15px] font-bold text-[#007aff]">ביטול</button>
+            <button type="button" disabled={busy} onClick={() => close(null)} className="min-h-[44px] w-full text-[15px] font-bold text-[#007aff]">{t('cancel')}</button>
           </div>
         )}
       </Sheet>
