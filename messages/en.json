@@ -462,6 +462,16 @@
     "numbersHome": "What's new?",
     "training": "Training"
   },
+  "crashScreen": {
+    "body": "This is a problem on our side, not something you did. You can try again, and if it keeps happening, reloading almost always fixes it.",
+    "home": "Back to home",
+    "reload": "Reload",
+    "reloading": "Loading…",
+    "retry": "Try again",
+    "staleBody": "A new version of the app is out. We're loading it now — this will take a moment.",
+    "staleTitle": "Updating to the new version",
+    "title": "Something got stuck"
+  },
   "coachTools": {
     "coachAreaLabel": "Coach area",
     "coachAreaOn": "On for coaches",
