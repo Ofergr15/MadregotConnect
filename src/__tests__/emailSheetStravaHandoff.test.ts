@@ -25,7 +25,7 @@ describe('email sheet Strava fallback', () => {
 
   it('the orange button uses ink-900 text (4.87:1), not white (3.40:1)', () => {
     const sheet = read('components/auth/EmailCodeSheet.tsx');
-    const btn = sheet.slice(sheet.indexOf('onClick={strava.signIn}'), sheet.indexOf('כניסה עם Strava'));
+    const btn = sheet.slice(sheet.indexOf('onClick={strava.signIn}'), sheet.indexOf("{t('strava')}"));
     expect(btn).toMatch(/bg-\[#FC4C02\][^"]*text-ink-900/);
     expect(btn).not.toMatch(/text-white/);
   });

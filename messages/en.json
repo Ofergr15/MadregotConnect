@@ -11054,5 +11054,31 @@
     "stopsNote": "Stops: <n>{time}</n>",
     "strideTitle": "Stride length",
     "vo2Sub": "From Garmin, over your recent runs"
+  },
+  "emailCodeSheet": {
+    "close": "Close",
+    "codeSent": "If <addr>{email}</addr> is registered with us, a code is on its way. Check your spam folder too.",
+    "emailIntro": "Enter the email you registered with Madregot and we'll send it a 6-digit code.",
+    "errBadEmail": "That address doesn't look valid",
+    "errExpired": "The code has expired. Request a new one.",
+    "errGeneric": "Something went wrong, please try again",
+    "errNotActive": "Code sign-in isn't active yet. In the meantime, write to us and we'll let you in.",
+    "errSendFailed": "We couldn't send the code. Try again in a minute.",
+    "errTooMany": "Several codes have already been sent. Try again in 15 minutes.",
+    "errWrongCode": "Wrong code. Request a new one.",
+    "errWrongCodeLeft": "Wrong code. {left} attempts left.",
+    "helpMessage": "Hi, I tried to sign in to the Madregot app with an email code and it isn't arriving",
+    "noCode": "Not there within a minute? Maybe you registered with a different address — you can try that one.",
+    "or": "or",
+    "otherEmail": "← Different email",
+    "resend": "Send a new code",
+    "send": "Send code",
+    "sending": "Sending…",
+    "strava": "Sign in with Strava",
+    "stravaHint": "Signed up through Strava and don't remember your email? Use the orange button.",
+    "submit": "Sign in",
+    "title": "Sign in with email",
+    "verifying": "Checking…",
+    "whatsapp": "Write to us on WhatsApp"
   }
 }
