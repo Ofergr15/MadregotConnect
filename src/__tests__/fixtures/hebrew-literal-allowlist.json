@@ -128,7 +128,6 @@
   "components/academy/TestRegistry.tsx",
   "components/academy/TestRoundSheet.tsx",
   "components/academy/ThreadInbox.tsx",
-  "components/academy/TraineeSetup.tsx",
   "components/academy/WatchDispatch.tsx",
   "components/academy/WorkoutBook.tsx",
   "components/academy/WorkoutFeedback.tsx",
