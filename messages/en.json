@@ -9348,5 +9348,21 @@
     "turningOff": "Turning off…",
     "updating": "System update in progress",
     "viewAs": "View as another user"
+  },
+  "plansWeekStatus": {
+    "allDelivered": "Everyone has a plan, and it reached their watch.",
+    "build": "Build",
+    "garminNotConnected": "Garmin isn't connected yet",
+    "loadError": "We couldn't load this week's status",
+    "oneTrainee": "One trainee",
+    "resend": "Send again",
+    "resendRetry": "{error} · retry",
+    "sending": "Sending…",
+    "sent": "Sent",
+    "tileDelivered": "Plan sent and reached the watch",
+    "tileNoPlan": "No plan yet",
+    "tileUndelivered": "Sent, didn't reach the watch",
+    "title": "The academy's week",
+    "trainees": "<n>{count}</n> trainees"
   }
 }
