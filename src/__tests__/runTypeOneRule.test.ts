@@ -47,6 +47,10 @@ describe('the rule', () => {
     expect(isRunType(null)).toBe(true);
     expect(isRunType(undefined)).toBe(true);
     expect(isRunType('some_new_running')).toBe(true);
+    // Some sources send the type upper-case (VIRTUAL_RUN); the rule ignores case.
+    expect(isRunType('VIRTUAL_RUN')).toBe(true);
+    expect(isRunType('Trail_Running')).toBe(true);
+    expect(isRunType('CYCLING')).toBe(false);
   });
 
   it('a ride, a swim, strength, a walk are not', () => {

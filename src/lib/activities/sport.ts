@@ -37,7 +37,8 @@ const RUN_SET = new Set(RUN_TYPES);
 
 export function isRunType(type: string | null | undefined): boolean {
   if (!type) return true;
-  return RUN_SET.has(type) || /_running$/.test(type);
+  const t = type.toLowerCase();
+  return RUN_SET.has(t) || /_running$/.test(t);
 }
 
 /** Row form, for `.filter(isRunRow)`. */
