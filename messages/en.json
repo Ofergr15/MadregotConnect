@@ -6049,6 +6049,33 @@
         "saveError": "Not saved. Please try again.",
         "noPush": "Notifications are off on this device, so the reminder won't reach it. Turn them on above."
       }
+    },
+    "km": {
+      "months": {
+        "0": "Jan",
+        "1": "Feb",
+        "2": "Mar",
+        "3": "Apr",
+        "4": "May",
+        "5": "Jun",
+        "6": "Jul",
+        "7": "Aug",
+        "8": "Sep",
+        "9": "Oct",
+        "10": "Nov",
+        "11": "Dec"
+      },
+      "tickThisWeek": "This week",
+      "tickOtherWeek": "This week",
+      "headThis": "This week",
+      "headOther": "That week",
+      "ofKm": "of <m>{km}</m> km",
+      "ofWorkouts": "<d>{done}</d> of <m>{planned}</m> workouts",
+      "aria": "Km over the last {n} weeks",
+      "legendDone": "Run",
+      "legendPlanned": "Planned",
+      "legendPlannedThis": "Planned this week",
+      "avg": "{n}-week average: <m>{km}</m>"
     }
   },
   "readiness": {
