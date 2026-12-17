@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import { useTranslations } from 'next-intl';
 import { Plus, Trophy, Pencil, Trash2, X, Medal, Check, Clock } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { parseTime, formatTime } from '@/lib/academy/benchmark';
@@ -24,6 +25,7 @@ const medalColor = (rank: number) =>
   rank === 1 ? 'text-band-3-ink' : rank === 2 ? 'text-ink-500' : rank === 3 ? 'text-band-3-ink' : 'text-ink-400';
 
 export function AcademyResults() {
+  const t = useTranslations('academyResults');
   const [results, setResults] = useState<Result[]>([]);
   const [pending, setPending] = useState<Result[]>([]);
   const [tests, setTests] = useState<string[]>([]);
@@ -74,9 +76,9 @@ export function AcademyResults() {
   const openEdit = (r: Result) => { setEditing(r); setTimeText(formatTime(r.time_seconds)); setError(null); };
 
   const save = async () => {
-    if (!editing?.athlete_name?.trim()) { setError('צריך למלא שם'); return; }
+    if (!editing?.athlete_name?.trim()) { setError(t('nameRequired')); return; }
     const secs = parseTime(timeText);
-    if (secs == null) { setError('הזמן צריך להיראות כמו 5:46.96 או 6:03'); return; }
+    if (secs == null) { setError(t('timeFormat')); return; }
     setSaving(true);
     setError(null);
     try {
@@ -92,11 +94,11 @@ export function AcademyResults() {
           recordedOn: editing.recorded_on || null,
         }),
       });
-      if (!res.ok) { const d = await res.json(); throw new Error(d.error || 'השמירה נכשלה'); }
+      if (!res.ok) { const d = await res.json(); throw new Error(d.error || t('saveFailed')); }
       setEditing(null);
       fetchResults();
     } catch (err: any) {
-      setError(err.message || 'השמירה נכשלה');
+      setError(err.message || t('saveFailed'));
     } finally {
       setSaving(false);
     }
@@ -119,7 +121,7 @@ export function AcademyResults() {
         <div className="bg-band-3/10 border border-band-3/30 rounded-2xl p-4">
           <div className="flex items-center gap-2 mb-3">
             <Clock className="h-4 w-4 text-band-3" />
-            <h3 className="text-sm font-bold text-band-3-ink">מחכים לאישור ({pending.length})</h3>
+            <h3 className="text-sm font-bold text-band-3-ink">{t('pendingTitle', { count: pending.length })}</h3>
           </div>
           <div className="space-y-1.5">
             {pending.map(p => (
@@ -134,8 +136,8 @@ export function AcademyResults() {
                   {p.notes && <div className="text-xs text-ink-400 truncate" dir="auto">{p.notes}</div>}
                 </div>
                 <span className="text-sm font-bold text-ink-700 tabular-nums">{formatTime(p.time_seconds)}</span>
-                <button onClick={() => moderate(p.id, 'approve')} className="p-2.5 rounded-lg text-accent-900 hover:bg-accent-600/15 min-h-[44px] min-w-[44px]" title="אישור"><Check className="h-4 w-4" /></button>
-                <button onClick={() => moderate(p.id, 'reject')} className="p-2.5 rounded-lg text-accent-red hover:bg-accent-red/15 min-h-[44px] min-w-[44px]" title="דחייה"><X className="h-4 w-4" /></button>
+                <button onClick={() => moderate(p.id, 'approve')} className="p-2.5 rounded-lg text-accent-900 hover:bg-accent-600/15 min-h-[44px] min-w-[44px]" title={t('approve')}><Check className="h-4 w-4" /></button>
+                <button onClick={() => moderate(p.id, 'reject')} className="p-2.5 rounded-lg text-accent-red hover:bg-accent-red/15 min-h-[44px] min-w-[44px]" title={t('reject')}><X className="h-4 w-4" /></button>
               </div>
             ))}
           </div>
@@ -157,18 +159,18 @@ export function AcademyResults() {
               <Trophy className="h-4 w-4 text-band-3" /> {test}
             </span>
           )}
-          <span className="text-xs text-ink-400">{shown.length} תוצאות</span>
+          <span className="text-xs text-ink-400">{t('count', { count: shown.length })}</span>
         </div>
         <Button onClick={openNew} size="sm">
-          <Plus className="h-4 w-4" /> הוספת תוצאה
+          <Plus className="h-4 w-4" /> {t('addResult')}
         </Button>
       </div>
 
       {shown.length === 0 ? (
         <EmptyState
           icon={Trophy}
-          title="עדיין אין תוצאות"
-          description="הוספת תוצאת מבחן תבנה את לוח המקומות."
+          title={t('emptyTitle')}
+          description={t('emptyDescription')}
         />
       ) : (
         <div className="space-y-1.5">
@@ -181,12 +183,12 @@ export function AcademyResults() {
               </div>
               <div className="flex-1 min-w-0">
                 {/* `athlete_id` is null for a trainee the coach logged a time for who
-                    has no app account yet — the "מקושר" chip beside the name is
+                    has no app account yet — the "linked" chip beside the name is
                     literally the presence of that id. AthleteLink renders those as
                     plain text, so the chip and the tappability agree. */}
                 <div className="font-medium text-ink-700 text-sm truncate flex items-center gap-2" dir="auto">
                   <AthleteLink athleteId={r.athlete_id} name={r.athlete_name} className="truncate">{r.athlete_name}</AthleteLink>
-                  {r.athlete_id && <span className="text-3xs px-1.5 py-0.5 rounded bg-accent-600/15 text-accent-900">מקושר</span>}
+                  {r.athlete_id && <span className="text-3xs px-1.5 py-0.5 rounded bg-accent-600/15 text-accent-900">{t('linked')}</span>}
                 </div>
                 {r.notes && <div className="text-xs text-ink-400 truncate" dir="auto">{r.notes}</div>}
               </div>
@@ -199,27 +201,27 @@ export function AcademyResults() {
       )}
 
       {/* Add/edit sheet */}
-      <Sheet open={!!editing} onOpenChange={(o) => !o && setEditing(null)} title={editing?.id ? 'עריכת תוצאה' : 'הוספת תוצאה'}>
+      <Sheet open={!!editing} onOpenChange={(o) => !o && setEditing(null)} title={editing?.id ? t('editResult') : t('addResult')}>
         <div className="space-y-3">
-          <Field label="מבחן">
+          <Field label={t('test')}>
             <input value={editing?.test_name || test} onChange={e => setEditing(prev => ({ ...prev, test_name: e.target.value }))}
               className="w-full bg-page border border-page rounded-lg px-3 h-11 text-sm text-ink-700" placeholder="2000m" />
           </Field>
-          <Field label="שם מלא">
-            <input aria-label="שם מלא" value={editing?.athlete_name || ''} onChange={e => setEditing(prev => ({ ...prev, athlete_name: e.target.value }))}
-              dir="auto" className="w-full bg-page border border-page rounded-lg px-3 h-11 text-sm text-ink-700" placeholder="שם מלא" />
+          <Field label={t('fullName')}>
+            <input aria-label={t('fullName')} value={editing?.athlete_name || ''} onChange={e => setEditing(prev => ({ ...prev, athlete_name: e.target.value }))}
+              dir="auto" className="w-full bg-page border border-page rounded-lg px-3 h-11 text-sm text-ink-700" placeholder={t('fullName')} />
           </Field>
-          <Field label="זמן (m:ss.ss)">
+          <Field label={t('timeLabel')}>
             <input value={timeText} onChange={e => setTimeText(e.target.value)} dir="ltr"
               className="w-full bg-page border border-page rounded-lg px-3 h-11 text-sm text-ink-700 tabular-nums" placeholder="5:46.96" />
           </Field>
-          <Field label="הערות (לא חובה)">
+          <Field label={t('notesOptional')}>
             <input value={editing?.notes || ''} onChange={e => setEditing(prev => ({ ...prev, notes: e.target.value }))}
               dir="auto" className="w-full bg-page border border-page rounded-lg px-3 h-11 text-sm text-ink-700" placeholder="" />
           </Field>
           {error && <p className="text-xs text-accent-red">{error}</p>}
           <Button className="w-full" disabled={saving} onClick={save}>
-            {saving && <Spinner size={16} />} שמירה
+            {saving && <Spinner size={16} />} {t('save')}
           </Button>
         </div>
       </Sheet>
@@ -227,10 +229,10 @@ export function AcademyResults() {
       <ConfirmSheet
         open={!!deleteTarget}
         onOpenChange={(o) => !o && setDeleteTarget(null)}
-        title="מחיקת תוצאה"
-        description="לא ניתן לשחזר את התוצאה לאחר המחיקה."
-        confirmLabel="מחיקה"
-        cancelLabel="ביטול"
+        title={t('deleteTitle')}
+        description={t('deleteDescription')}
+        confirmLabel={t('delete')}
+        cancelLabel={t('cancel')}
         onConfirm={() => { if (deleteTarget) remove(deleteTarget); }}
       />
     </div>

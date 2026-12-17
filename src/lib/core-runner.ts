@@ -26,9 +26,8 @@
  *  appears next to names all over the app and has to be changeable in one edit. */
 export const CORE_RUNNER_MARK = '🌰';
 
-/** Hebrew label, singular and plural. The app's UI language is Hebrew. */
+/** Hebrew label, singular. The app's UI language is Hebrew. */
 export const CORE_RUNNER_LABEL = 'רץ גרעין';
-export const CORE_RUNNER_LABEL_PLURAL = 'רצי הגרעין';
 
 /** The legacy role value that used to be the only way to say this. */
 export const CORE_RUNNER_ROLE = 'core_runner';

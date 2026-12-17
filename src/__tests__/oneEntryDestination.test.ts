@@ -87,6 +87,7 @@ describe('one destination for "who is waiting to get in"', () => {
     }
     // The screen's own title, which used to be "בקשות הרשמה" — the same words the
     // entry queue's job is described in.
-    expect(read('components/RegistrationsQueue.tsx')).toMatch(/יומן ההרשמות/);
+    expect(JSON.parse(read('../messages/he.json')).registrationsQueue.title).toBe('יומן ההרשמות');
+    expect(read('components/RegistrationsQueue.tsx')).toMatch(/<h1[^>]*>\{t\('title'\)\}<\/h1>/);
   });
 });

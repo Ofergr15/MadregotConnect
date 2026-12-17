@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
+import { useTranslations } from 'next-intl';
 import { Check, ChevronLeft, Copy, DoorOpen, MessageCircle, RefreshCw, Search, Send, ShieldAlert, X } from 'lucide-react';
 import { Card, ConfirmSheet, EmptyState, LoadingBlock, Sheet, Skeleton } from '@/components/ui';
 import EmailHealthBanner from '@/components/EmailHealthBanner';
@@ -109,27 +110,18 @@ interface Registration {
 
 type MatchCandidate = Registration['matchCandidates'][number];
 
-/**
- * How sure the server is, as a word rather than a score. An approver cannot act on
- * "0.82"; they can act on the difference between "probably him" and "the surname
- * matches, go and look".
- */
-const CONFIDENCE_LABEL: Record<MatchCandidate['confidence'], string> = {
-  exact: 'כנראה',
-  near: 'אולי',
-  weak: 'שם דומה',
-};
+type Translator = ReturnType<typeof useTranslations<'registrationsQueue'>>;
 
 /**
- * The sentence added to the confirm sheet, because the merge is one press and is
- * not undoable from any screen. A weak match gets the strongest warning: it is a
- * lead the queue produced so that nobody is shown a blank, NOT a finding.
+ * The merge confirm sheet's text. The match's confidence adds a sentence, because
+ * the merge is one press and is not undoable from any screen. A weak match gets the
+ * strongest warning: it is a lead the queue produced so that nobody is shown a
+ * blank, NOT a finding.
  */
-const CONFIDENCE_WARNING: Record<MatchCandidate['confidence'], string> = {
-  exact: '',
-  near: ' השם דומה אבל לא זהה — כדאי לוודא שזה אותו אדם.',
-  weak: ' רק חלק מהשם דומה — חובה לוודא שזה אותו אדם לפני החיבור.',
-};
+function linkDescription(t: Translator, request: Registration, candidate: MatchCandidate): string {
+  const body = t('linkBody', { who: request.athleteName || t('linkUnnamed'), member: candidate.name ?? '' });
+  return candidate.confidence === 'exact' ? body : `${body} ${t(`linkWarning_${candidate.confidence}`)}`;
+}
 
 /** The three states an approved person passes through. */
 type Stage = RegistrationStage;
@@ -162,22 +154,21 @@ export function usePendingRegistrationsCount(enabled: boolean): number | null {
 
 /** "לפני 3 שעות" — how long someone has been waiting is the actionable part, and
  *  at this row height it is the only timestamp there is room for. */
-function waitingFor(iso: string): string {
+function waitingFor(t: Translator, iso: string): string {
   const mins = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
-  if (mins < 60) return `לפני ${mins} דק׳`;
+  if (mins < 60) return t('waitedMinutes', { count: mins });
   const hours = Math.round(mins / 60);
-  if (hours < 24) return `לפני ${hours} שע׳`;
-  const days = Math.round(hours / 24);
-  return days === 1 ? 'לפני יום' : `לפני ${days} ימים`;
+  if (hours < 24) return t('waitedHours', { count: hours });
+  return t('waitedDays', { count: Math.round(hours / 24) });
 }
 
 /** The approve route's failure codes, in the language of this screen. Anything
  *  else is passed through — a message we didn't anticipate beats a generic one. */
-function errorText(code: string): string {
-  if (code === 'group-required') return 'צריך לשייך דבוקה לפני אישור.';
-  if (code === 'group-invalid') return 'הדבוקה שנבחרה לא נמצאה. שווה לרענן ולנסות שוב.';
-  if (code === 'not-approved') return 'אפשר לשלוח קישור מחדש רק למי שאושר.';
-  return code || 'הפעולה נכשלה';
+function errorText(t: Translator, code: string): string {
+  if (code === 'group-required') return t('errorGroupRequired');
+  if (code === 'group-invalid') return t('errorGroupInvalid');
+  if (code === 'not-approved') return t('errorNotApproved');
+  return code || t('errorFailed');
 }
 
 /**
@@ -190,31 +181,23 @@ function errorText(code: string): string {
  * so on the day the club signs up, nobody gets a link — and that is a config fix,
  * not something to retry.
  */
-function mailFailureText(reason?: string | null): string {
-  if (reason === 'email-not-configured') return 'שליחת מיילים לא מוגדרת בסביבה הזו (חסר RESEND_API_KEY).';
+function mailFailureText(t: Translator, reason?: string | null): string {
+  if (reason === 'email-not-configured') return t('mailNotConfigured');
   const r = (reason || '').toLowerCase();
-  if (r.includes('testing emails') || r.includes('own email address') || r.includes('domain')) {
-    return 'Resend מסרב לשלוח לכתובת הזו: כתובת השולח היא onboarding@resend.dev, שמותרת רק לכתובת של בעל החשבון ב-Resend. צריך דומיין מאומת ו-RESEND_FROM_EMAIL.';
-  }
-  return `שליחת המייל נכשלה${reason ? ` (${reason})` : ''}.`;
+  if (r.includes('testing emails') || r.includes('own email address') || r.includes('domain')) return t('mailSandbox');
+  return reason ? t('mailFailedReason', { reason }) : t('mailFailed');
 }
 
 /** The pill on a row and on the card, in the People screen's colours: red is
- *  "you have to act", amber "stuck on the way in", green "in", grey "a record". */
-const PILL: Record<LogState, { label: string; cls: string }> = {
-  pending: { label: 'ממתין לאישור', cls: 'bg-accent-red/20 text-accent-red-ink' },
-  emailed: { label: 'מייל נשלח', cls: 'bg-band-3/15 text-band-3-ink' },
-  connected: { label: 'התחיל', cls: 'bg-band-3/15 text-band-3-ink' },
-  done: { label: 'בפנים', cls: 'bg-accent-600/15 text-accent-900' },
-  rejected: { label: 'נדחה', cls: 'bg-page text-ink-500' },
-  member: { label: 'כבר חבר', cls: 'bg-page text-ink-500' },
-};
-
-const FILTER_LABEL: Record<LogFilter, string> = {
-  pending: 'ממתינים',
-  stuck: 'אושרו ולא נכנסו',
-  in: 'בפנים',
-  all: 'הכל',
+ *  "you have to act", amber "stuck on the way in", green "in", grey "a record".
+ *  Its words are `state_*` in the messages. */
+const PILL_CLS: Record<LogState, string> = {
+  pending: 'bg-accent-red/20 text-accent-red-ink',
+  emailed: 'bg-band-3/15 text-band-3-ink',
+  connected: 'bg-band-3/15 text-band-3-ink',
+  done: 'bg-accent-600/15 text-accent-900',
+  rejected: 'bg-page text-ink-500',
+  member: 'bg-page text-ink-500',
 };
 
 /**
@@ -223,8 +206,8 @@ const FILTER_LABEL: Record<LogFilter, string> = {
  * address until they have typed a name at /join — before that the athlete row
  * carries a placeholder derived from the address, which would be it twice.
  */
-function identity(r: Registration): { text: string; isName: boolean } {
-  if (isSyntheticAuthEmail(r.email)) return { text: r.athleteName || 'התחברות דרך Strava', isName: true };
+function identity(t: Translator, r: Registration): { text: string; isName: boolean } {
+  if (isSyntheticAuthEmail(r.email)) return { text: r.athleteName || t('stravaSignIn'), isName: true };
   if ((r.stage === 'connected' || r.stage === 'done') && r.athleteName) return { text: r.athleteName, isName: true };
   // The form's own name, with the address still under it: an address alone often
   // does not say who the person is.
@@ -232,8 +215,8 @@ function identity(r: Registration): { text: string; isName: boolean } {
   return { text: r.email, isName: false };
 }
 
-function initials(r: Registration): string {
-  const id = identity(r);
+function initials(t: Translator, r: Registration): string {
+  const id = identity(t, r);
   if (!id.isName) return (r.email[0] ?? '?').toUpperCase();
   return id.text.trim().split(/\s+/).slice(0, 2).map(w => w[0] ?? '').join('').toUpperCase() || '?';
 }
@@ -245,6 +228,7 @@ function shortDate(iso: string): string {
 }
 
 export default function RegistrationsQueue() {
+  const t = useTranslations('registrationsQueue');
   /** null until the reader picks one: the log opens on the first filter with anybody
    *  in it (initialLogFilter), which is only knowable once the list has loaded. */
   const [filter, setFilter] = useState<LogFilter | null>(null);
@@ -328,7 +312,7 @@ export default function RegistrationsQueue() {
       body: JSON.stringify(body),
     });
     const out = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(errorText(out.error));
+    if (!res.ok) throw new Error(errorText(t, out.error));
     return { emailed: out.emailed !== false, emailReason: out.emailReason ?? null, activated: out.activated === true };
   };
 
@@ -336,7 +320,7 @@ export default function RegistrationsQueue() {
     // Never fire an approve for a row with no group: the route would 400 and the
     // reader would get an error for something the screen already knew.
     if (action === 'approve' && !effectiveGroup(r)) {
-      setError(errorText('group-required'));
+      setError(errorText(t, 'group-required'));
       return;
     }
     setBusyId(r.id);
@@ -348,16 +332,16 @@ export default function RegistrationsQueue() {
       // screen, so this approval put them straight in and pushed them a notification.
       // There is no link to chase and nothing failed.
       if (action === 'approve' && activated) {
-        setNote(`${r.athleteName || r.email} בפנים — נשלחה התראה לאפליקציה. אין צורך בקישור.`);
+        setNote(t('approvedIn', { who: r.athleteName || r.email }));
       } else if (action === 'approve' && !emailed) {
         // The approval went through but Resend didn't — the person is approved and
         // does NOT know it. Said out loud with the reason, because the fix is a
         // human one: their card now carries the link to copy and send.
-        setNote(`אושר — אבל המייל לא נשלח. ${mailFailureText(emailReason)} הקישור שלהם בכרטיס — אפשר להעתיק ולשלוח בוואטסאפ.`);
+        setNote(t('approvedMailFailed', { failure: mailFailureText(t, emailReason) }));
       }
       await mutate();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'הפעולה נכשלה');
+      setError(err instanceof Error ? err.message : t('errorFailed'));
     } finally {
       setBusyId(null);
     }
@@ -389,7 +373,7 @@ export default function RegistrationsQueue() {
   const shareWhatsApp = (r: Registration) => {
     const url = joinUrl(r);
     if (!url) return;
-    const text = `היי! אושרת למדרגות 🏃 נשאר רק להשלים את ההרשמה ולהתחבר עם Strava:\n${url}\nהקישור אישי — לא להעביר.`;
+    const text = t('shareText', { url });
     window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
   };
 
@@ -410,11 +394,11 @@ export default function RegistrationsQueue() {
         body: JSON.stringify({ id: r.id, athleteId: candidate.id }),
       });
       const out = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(errorText(out.error));
-      setNote(`חובר ל-${out.athleteName || candidate.name} — ההיסטוריה, הדבוקה והתפקיד שלו חזרו אליו.`);
+      if (!res.ok) throw new Error(errorText(t, out.error));
+      setNote(t('linked', { name: out.athleteName || candidate.name || '' }));
       await mutate();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'החיבור נכשל');
+      setError(err instanceof Error ? err.message : t('errorLinkFailed'));
     } finally {
       setBusyId(null);
     }
@@ -432,12 +416,12 @@ export default function RegistrationsQueue() {
         body: JSON.stringify({ id: r.id }),
       });
       const out = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(errorText(out.error));
-      if (out.emailed) setNote(`המייל נשלח מחדש ל-${r.email}.`);
-      else setNote(`${mailFailureText(out.emailReason)} הקישור עצמו תקין — אפשר להעתיק אותו ולשלוח בוואטסאפ.`);
+      if (!res.ok) throw new Error(errorText(t, out.error));
+      if (out.emailed) setNote(t('resent', { email: r.email }));
+      else setNote(t('resendMailFailed', { failure: mailFailureText(t, out.emailReason) }));
       await mutate();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'שליחה מחדש נכשלה');
+      setError(err instanceof Error ? err.message : t('errorResendFailed'));
     } finally {
       setBusyId(null);
     }
@@ -449,8 +433,8 @@ export default function RegistrationsQueue() {
     return (
       <Card className="p-6 text-center max-w-md mx-auto">
         <ShieldAlert className="h-10 w-10 text-ink-400 mx-auto mb-3" />
-        <h2 className="text-base font-bold text-ink-700">האזור הזה לא זמין לך</h2>
-        <p className="text-ink-400 text-sm mt-2">אישור הרשמות מוגבל לחשבונות המאמן והמנהל.</p>
+        <h2 className="text-base font-bold text-ink-700">{t('notAllowedTitle')}</h2>
+        <p className="text-ink-400 text-sm mt-2">{t('notAllowedBody')}</p>
       </Card>
     );
   }
@@ -476,14 +460,10 @@ export default function RegistrationsQueue() {
       <ConfirmSheet
         open={!!confirmReject}
         onOpenChange={(o) => { if (!o) setConfirmReject(null); }}
-        title="לדחות את ההרשמה?"
-        description={
-          confirmReject
-            ? `${confirmReject.email} לא יקבל שום מייל, ולא ייווצר לו חשבון. אפשר להירשם מחדש.`
-            : undefined
-        }
-        confirmLabel="דחייה"
-        cancelLabel="ביטול"
+        title={t('rejectTitle')}
+        description={confirmReject ? t('rejectBody', { email: confirmReject.email }) : undefined}
+        confirmLabel={t('rejectConfirm')}
+        cancelLabel={t('cancel')}
         onConfirm={() => {
           const target = confirmReject;
           setConfirmReject(null);
@@ -498,14 +478,10 @@ export default function RegistrationsQueue() {
       <ConfirmSheet
         open={!!confirmLink}
         onOpenChange={(o) => { if (!o) setConfirmLink(null); }}
-        title="זה חבר שכבר יש לנו?"
-        description={
-          confirmLink
-            ? `${confirmLink.request.athleteName || 'ההתחברות הזאת'} יחובר לחשבון של ${confirmLink.candidate.name} — האימונים, הדבוקה והתפקיד שלו יחזרו אליו, והרשומה הכפולה תימחק.${CONFIDENCE_WARNING[confirmLink.candidate.confidence]}`
-            : undefined
-        }
-        confirmLabel="חיבור"
-        cancelLabel="ביטול"
+        title={t('linkTitle')}
+        description={confirmLink ? linkDescription(t, confirmLink.request, confirmLink.candidate) : undefined}
+        confirmLabel={t('linkConfirm')}
+        cancelLabel={t('cancel')}
         onConfirm={() => {
           const target = confirmLink;
           setConfirmLink(null);
@@ -516,11 +492,11 @@ export default function RegistrationsQueue() {
       <div className="flex items-center justify-between gap-3">
         {/* "יומן ההרשמות", not "בקשות הרשמה": this is the log, and the queue of
             people waiting is the entry queue, linked right below. */}
-        <h1 className="text-[28px] font-black text-ink-700">יומן ההרשמות</h1>
+        <h1 className="text-[28px] font-black text-ink-700">{t('title')}</h1>
         <button
           onClick={() => mutate()}
           className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full text-ink-400 active:bg-page/60"
-          aria-label="רענון"
+          aria-label={t('refresh')}
         >
           <RefreshCw className={cn('h-4 w-4', isLoading && 'animate-spin')} />
         </button>
@@ -533,7 +509,7 @@ export default function RegistrationsQueue() {
         className="flex min-h-[44px] items-center gap-1.5 text-xs font-semibold text-brand-600"
       >
         <DoorOpen className="h-3.5 w-3.5 shrink-0" />
-        <span>לאישור ולמעקב — מחכים להיכנס</span>
+        <span>{t('openEntryQueue')}</span>
       </Link>
 
       {/* Whether mail works at all decides what approving even means here, and it
@@ -553,7 +529,7 @@ export default function RegistrationsQueue() {
             onClick={() => mutate()}
             className="mt-3 w-full min-h-[44px] rounded-full bg-page text-sm font-semibold text-ink-700 active:bg-ink-300/40"
           >
-            נסו שוב
+            {t('retry')}
           </button>
         </div>
       ) : (
@@ -563,15 +539,15 @@ export default function RegistrationsQueue() {
             <input
               value={query}
               onChange={e => setQuery(e.target.value)}
-              placeholder="חיפוש לפי שם או אימייל"
-              aria-label="חיפוש לפי שם או אימייל"
+              placeholder={t('search')}
+              aria-label={t('search')}
               className="w-full bg-card border border-page rounded-full ps-9 pe-10 py-2.5 min-h-[44px] text-[15px] focus:outline-none focus:ring-2 focus:ring-brand-600"
             />
             {query && (
               <button
                 onClick={() => setQuery('')}
                 className="absolute top-1/2 -translate-y-1/2 end-1 grid h-10 w-10 place-items-center text-ink-400"
-                aria-label="ניקוי החיפוש"
+                aria-label={t('clearSearch')}
               >
                 <X className="h-4 w-4" />
               </button>
@@ -592,7 +568,7 @@ export default function RegistrationsQueue() {
                     on ? 'bg-ink-700 border-ink-700 text-white' : 'bg-card border-page text-ink-500',
                   )}
                 >
-                  {FILTER_LABEL[f]}
+                  {t(`filter_${f}`)}
                   {data && <span className={cn('tabular-nums', on ? 'text-white/70' : 'text-ink-400')}>{counts[f]}</span>}
                 </button>
               );
@@ -603,9 +579,9 @@ export default function RegistrationsQueue() {
               a real state, and not one to decode from an empty list. */}
           {data?.migrated === false && (
             <Card className="p-4">
-              <p className="text-sm text-ink-900 font-semibold">הטבלה עוד לא נוצרה</p>
+              <p className="text-sm text-ink-900 font-semibold">{t('tableMissingTitle')}</p>
               <p className="text-ink-400 text-xs mt-1 leading-relaxed">
-                צריך להריץ את <code dir="ltr">supabase/migrations/083_signup_requests.sql</code> ב-Supabase SQL editor.
+                {t.rich('tableMissingHint', { code: (chunks) => <code dir="ltr">{chunks}</code> })}
               </p>
             </Card>
           )}
@@ -616,13 +592,13 @@ export default function RegistrationsQueue() {
             <div className="space-y-2">{Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-16 rounded-card" />)}</div>
           ) : shown.length === 0 ? (
             <EmptyState
-              title={query ? 'אין תוצאות לחיפוש' : active === 'pending' ? 'אין הרשמות שממתינות' : active === 'stuck' ? 'כל מי שאושר כבר בפנים' : 'אין כאן כלום כרגע'}
+              title={query ? t('emptySearch') : active === 'pending' ? t('emptyPending') : active === 'stuck' ? t('emptyStuck') : t('emptyOther')}
             />
           ) : (
             <ul className="overflow-hidden rounded-card bg-card divide-y divide-page">
               {shown.map(r => {
                 const state = logState(r);
-                const id = identity(r);
+                const id = identity(t, r);
                 return (
                   <li key={r.id}>
                     <button
@@ -631,7 +607,7 @@ export default function RegistrationsQueue() {
                       className="flex w-full items-center gap-3 px-4 py-3 min-h-[60px] text-start active:bg-page/60"
                     >
                       <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-brand-600 text-xs font-extrabold text-white">
-                        {initials(r)}
+                        {initials(t, r)}
                       </span>
                       <span className="min-w-0 flex-1">
                         {/* An address is LTR and a Strava name is usually Hebrew, so
@@ -644,13 +620,13 @@ export default function RegistrationsQueue() {
                         )}
                         <span className="block truncate text-xs text-ink-400">
                           {[
-                            r.status === 'member' ? 'יש לו כבר חשבון' : r.groupName ? groupDisplayName(r.groupName) : 'ללא דבוקה',
-                            waitingFor(r.createdAt),
+                            r.status === 'member' ? t('hasAccount') : r.groupName ? groupDisplayName(r.groupName) : t('noGroup'),
+                            waitingFor(t, r.createdAt),
                           ].join(' · ')}
                         </span>
                       </span>
-                      <span className={cn('shrink-0 rounded-full px-2 py-0.5 text-2xs font-bold', PILL[state].cls)}>
-                        {PILL[state].label}
+                      <span className={cn('shrink-0 rounded-full px-2 py-0.5 text-2xs font-bold', PILL_CLS[state])}>
+                        {t(`state_${state}`)}
                       </span>
                     </button>
                   </li>
@@ -746,8 +722,9 @@ function RegistrationCard({
   onShare: () => void;
   onResend: () => void;
 }) {
+  const t = useTranslations('registrationsQueue');
   const state = logState(r);
-  const id = identity(r);
+  const id = identity(t, r);
   const isPending = state === 'pending';
   const needsGroup = isPending && !groupId;
   const showLinkActions = (state === 'emailed' || state === 'connected') && !!r.inviteToken;
@@ -756,27 +733,25 @@ function RegistrationCard({
   const alert: { title: string; hint: string; tone: 'red' | 'amber' } | null =
     isPending && r.unplaced ? {
       title: r.matchCandidates.length > 0
-        ? (r.matchCandidates.length > 1 ? 'אחד מאלה כבר בקבוצה?' : 'זה מישהו שכבר בקבוצה?')
-        : 'התחברות דרך Strava בלי שם דומה בקבוצה',
-      hint: r.matchCandidates.length > 0
-        ? 'אישור ייצור חבר חדש וכפול. אם זה אותו אדם, חברו אותו לחשבון הקיים.'
-        : 'אישור ייצור חבר חדש.',
+        ? t('alertMatchTitle', { count: r.matchCandidates.length })
+        : t('alertNoMatchTitle'),
+      hint: r.matchCandidates.length > 0 ? t('alertMatchHint') : t('alertNoMatchHint'),
       tone: 'red',
     }
-    : isPending ? { title: 'ממתין לאישור', hint: 'אישור שולח מייל עם קישור להשלמת ההרשמה.', tone: 'red' }
-    : state === 'emailed' ? { title: 'אושר ועוד לא נגע בקישור', hint: 'אם המייל לא הגיע, העתיקו את הקישור ושלחו בוואטסאפ.', tone: 'amber' }
-    : state === 'connected' ? { title: 'התחיל ולא סיים', hint: 'חסר לו Strava, ובלעדיו אין כניסה לאפליקציה.', tone: 'amber' }
+    : isPending ? { title: t('state_pending'), hint: t('alertPendingHint'), tone: 'red' }
+    : state === 'emailed' ? { title: t('alertEmailedTitle'), hint: t('alertEmailedHint'), tone: 'amber' }
+    : state === 'connected' ? { title: t('alertConnectedTitle'), hint: t('alertConnectedHint'), tone: 'amber' }
     : null;
 
   return (
     <div dir="rtl" className="space-y-4 pb-4">
       <div className="flex items-center gap-3">
         <span className="grid h-14 w-14 shrink-0 place-items-center rounded-full bg-brand-600 text-lg font-extrabold text-white">
-          {initials(r)}
+          {initials(t, r)}
         </span>
         <div className="min-w-0">
           <p dir={id.isName ? 'auto' : 'ltr'} className="truncate text-xl font-black text-ink-700 text-start">{id.text}</p>
-          <p className="text-xs text-ink-400">נרשם {shortDate(r.createdAt)} · {waitingFor(r.createdAt)}</p>
+          <p className="text-xs text-ink-400">{t('registeredOn', { date: shortDate(r.createdAt) })} · {waitingFor(t, r.createdAt)}</p>
         </div>
       </div>
 
@@ -798,7 +773,8 @@ function RegistrationCard({
                     c.confidence === 'weak' ? 'bg-card text-ink-500 border-page' : 'bg-card text-ink-900 border-ink-900/25',
                   )}
                 >
-                  <span className="text-ink-400 shrink-0">{CONFIDENCE_LABEL[c.confidence]}</span>
+                  {/* How sure the server is, as a word rather than a score: nobody can act on "0.82". */}
+                  <span className="text-ink-400 shrink-0">{t(`confidence_${c.confidence}`)}</span>
                   <b className="font-bold truncate">{c.name}</b>
                 </button>
               ))}
@@ -810,16 +786,16 @@ function RegistrationCard({
       {messages}
 
       <section>
-        <SectionTitle>פרטים</SectionTitle>
+        <SectionTitle>{t('details')}</SectionTitle>
         <div className="rounded-card bg-card px-4 divide-y divide-page">
-          <KV label="מצב" value={PILL[state].label} />
-          {r.fullName && <KV label="שם בטופס" value={r.fullName} />}
-          {!isSyntheticAuthEmail(r.email) && <KV label="אימייל" value={r.email} ltr />}
-          {r.status !== 'member' && <KV label="דבוקה" value={r.groupName ? groupDisplayName(r.groupName) : 'ללא דבוקה'} />}
-          {r.approvedAt && <KV label="אושר" value={`${shortDate(r.approvedAt)}${r.approvedBy ? ` · ${r.approvedBy}` : ''}`} />}
-          {r.rejectedAt && <KV label="נדחה" value={`${shortDate(r.rejectedAt)}${r.rejectedBy ? ` · ${r.rejectedBy}` : ''}`} />}
+          <KV label={t('fieldState')} value={t(`state_${state}`)} />
+          {r.fullName && <KV label={t('fieldFormName')} value={r.fullName} />}
+          {!isSyntheticAuthEmail(r.email) && <KV label={t('fieldEmail')} value={r.email} ltr />}
+          {r.status !== 'member' && <KV label={t('fieldGroup')} value={r.groupName ? groupDisplayName(r.groupName) : t('noGroup')} />}
+          {r.approvedAt && <KV label={t('fieldApproved')} value={`${shortDate(r.approvedAt)}${r.approvedBy ? ` · ${r.approvedBy}` : ''}`} />}
+          {r.rejectedAt && <KV label={t('fieldRejected')} value={`${shortDate(r.rejectedAt)}${r.rejectedBy ? ` · ${r.rejectedBy}` : ''}`} />}
           {r.status === 'approved' && (
-            <KV label="חיבורים" value={[r.hasStrava && 'Strava', r.hasGarmin && 'Garmin'].filter(Boolean).join(' · ') || 'אין עדיין'} />
+            <KV label={t('fieldConnections')} value={[r.hasStrava && 'Strava', r.hasGarmin && 'Garmin'].filter(Boolean).join(' · ') || t('noConnections')} />
           )}
         </div>
       </section>
@@ -829,7 +805,7 @@ function RegistrationCard({
           090), so the chip that is on is the one that will be written. */}
       {isPending && (
         <section>
-          <SectionTitle>{needsGroup ? 'צריך לבחור דבוקה לפני אישור' : 'דבוקה'}</SectionTitle>
+          <SectionTitle>{needsGroup ? t('pickGroupFirst') : t('fieldGroup')}</SectionTitle>
           <div className="flex gap-2">
             {groups.map(g => {
               const on = g.id === groupId;
@@ -845,7 +821,7 @@ function RegistrationCard({
                     on ? [chip.bg, chip.text, 'border-current'] : 'bg-card text-ink-500 border-page active:bg-page',
                   )}
                 >
-                  דבוקה {g.band}
+                  {t('groupNumber', { band: g.band })}
                 </button>
               );
             })}
@@ -858,32 +834,32 @@ function RegistrationCard({
               busy || needsGroup ? 'bg-page text-ink-400' : 'bg-ink-700 text-white active:bg-ink-900',
             )}
           >
-            {busy ? 'מאשר…' : 'אישור ושליחת קישור במייל'}
+            {busy ? t('approving') : t('approve')}
           </button>
         </section>
       )}
 
       {(isPending || showLinkActions || profile) && (
         <section>
-          <SectionTitle>פעולות</SectionTitle>
+          <SectionTitle>{t('actions')}</SectionTitle>
           <div className="rounded-card bg-card px-4 divide-y divide-page">
             {/* Copy first, because it is the one that always works; WhatsApp second,
                 because that is where the club talks; re-send last, since it can fail
                 again for the same reason. */}
             {showLinkActions && (
               <>
-                <ActionButton icon={copied ? Check : Copy} label={copied ? 'הועתק' : 'העתקת הקישור האישי'} onClick={onCopy} disabled={busy} />
-                <ActionButton icon={MessageCircle} label="שליחת הקישור בוואטסאפ" onClick={onShare} disabled={busy} />
-                <ActionButton icon={Send} label="שליחת המייל מחדש" onClick={onResend} disabled={busy} />
+                <ActionButton icon={copied ? Check : Copy} label={copied ? t('copied') : t('copyLink')} onClick={onCopy} disabled={busy} />
+                <ActionButton icon={MessageCircle} label={t('shareWhatsApp')} onClick={onShare} disabled={busy} />
+                <ActionButton icon={Send} label={t('resend')} onClick={onResend} disabled={busy} />
               </>
             )}
             {profile && (
               <Link href={profile} className="flex min-h-[48px] items-center justify-between py-2 text-[15px] font-semibold text-ink-700">
-                פרופיל
+                {t('profile')}
                 <ChevronLeft className="h-4 w-4 text-ink-400" />
               </Link>
             )}
-            {isPending && <ActionButton icon={X} label="דחיית ההרשמה" onClick={onReject} disabled={busy} tone="red" />}
+            {isPending && <ActionButton icon={X} label={t('reject')} onClick={onReject} disabled={busy} tone="red" />}
           </div>
         </section>
       )}
