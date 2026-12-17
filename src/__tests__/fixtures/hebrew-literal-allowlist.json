@@ -129,7 +129,6 @@
   "components/academy/CoachesBoard.tsx",
   "components/academy/CoachesPicker.tsx",
   "components/academy/ImprovementChart.tsx",
-  "components/academy/LinkAthleteSheet.tsx",
   "components/academy/ManageMembersSheets.tsx",
   "components/academy/MemberSheet.tsx",
   "components/academy/MigrationBoard.tsx",
