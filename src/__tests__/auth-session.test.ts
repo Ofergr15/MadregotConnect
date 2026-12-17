@@ -14,6 +14,11 @@ let coachRows: Row[];
 let missingColumns: string[];
 let verifiedEmail: string | null;
 let getUserCalls: number;
+/** What getUser answers instead of the verified address: an upstream error, or a throw. */
+let getUserError: { status?: number; message: string } | null;
+let getUserThrows: boolean;
+/** A non-42703 failure on every athletes read (e.g. a timeout). */
+let athletesFailure: { code: string; message: string } | null;
 let reads: Array<{ table: string; columns: string; filters: Record<string, unknown> }>;
 
 vi.mock('@supabase/supabase-js', () => ({
@@ -21,6 +26,8 @@ vi.mock('@supabase/supabase-js', () => ({
     auth: {
       getUser: async () => {
         getUserCalls += 1;
+        if (getUserThrows) throw new Error('network down');
+        if (getUserError) return { data: { user: null }, error: getUserError };
         return { data: { user: { email: verifiedEmail } }, error: null };
       },
     },
@@ -34,6 +41,7 @@ vi.mock('@/lib/supabase/server', () => ({
       reads.push(read);
       const answer = () => {
         if (table === 'coaches') return { data: coachRows, error: null };
+        if (athletesFailure) return { data: null, error: athletesFailure };
         if (missingColumns.some((c) => read.columns.includes(c))) {
           return { data: null, error: { code: '42703', message: 'column does not exist' } };
         }
@@ -90,6 +98,9 @@ beforeEach(() => {
   missingColumns = [];
   verifiedEmail = EMAIL;
   getUserCalls = 0;
+  getUserError = null;
+  getUserThrows = false;
+  athletesFailure = null;
   reads = [];
   vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://project.example.com');
   vi.stubEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY', 'anon');
@@ -137,7 +148,73 @@ describe('requireSession — who the token belongs to', () => {
   });
 });
 
+describe('requireSession — failures before any row is read', () => {
+  it('500s when Supabase is not configured, without asking anybody', async () => {
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', '');
+    expect(await requireSession(request())).toEqual({ ok: false, status: 500, error: 'Supabase not configured' });
+    expect(getUserCalls).toBe(0);
+  });
+
+  it('401s a token whose own exp has passed, without a verification round trip', async () => {
+    const expired = `Bearer ${token({ exp: Math.floor(Date.now() / 1000) - 60 })}`;
+    expect(await requireSession(request(expired))).toEqual({ ok: false, status: 401, error: 'Invalid or expired session' });
+    expect(getUserCalls).toBe(0);
+  });
+
+  it('an upstream 4xx is about the token: 401', async () => {
+    getUserError = { status: 403, message: 'bad jwt' };
+    expect(await requireSession(request())).toEqual({ ok: false, status: 401, error: 'Invalid or expired session' });
+  });
+
+  it.each([429, 500, 503])('an upstream %i is about the auth service: 503, not 401', async (status) => {
+    getUserError = { status, message: 'upstream' };
+    expect(await requireSession(request())).toEqual({ ok: false, status: 503, error: 'Could not verify session, try again' });
+  });
+
+  it("an upstream error with no status is treated as the token's fault", async () => {
+    getUserError = { message: 'no status' };
+    expect(await requireSession(request())).toMatchObject({ ok: false, status: 401 });
+  });
+
+  it('a network throw from the auth service is 503', async () => {
+    getUserThrows = true;
+    expect(await requireSession(request())).toEqual({ ok: false, status: 503, error: 'Could not verify session, try again' });
+  });
+
+  it('a 503 is not cached: the next request verifies again and gets in', async () => {
+    const t = token();
+    getUserError = { status: 503, message: 'down' };
+    expect((await requireSession(request(`Bearer ${t}`))).ok).toBe(false);
+    getUserError = null;
+    expect((await userOf(request(`Bearer ${t}`))).athleteId).toBe('a1');
+    expect(getUserCalls).toBe(2);
+  });
+});
+
 describe('requireSession — what the row grants', () => {
+  it('403s a verified address with neither an athlete nor a coach row', async () => {
+    athletesByEmail = {};
+    expect(await requireSession(request())).toEqual({ ok: false, status: 403, error: 'No membership found for this account' });
+  });
+
+  it('a non-missing-column failure is not retried with fewer columns', async () => {
+    athletesFailure = { code: '57014', message: 'statement timeout' };
+    expect((await requireSession(request())).ok).toBe(false);
+    expect(reads.filter((r) => r.table === 'athletes')).toHaveLength(1);
+  });
+
+  it("athleteEmail is the row's address only when it differs from the session's", async () => {
+    expect((await userOf()).athleteEmail).toBeNull();
+    clearSessionCache();
+    athletesByEmail[EMAIL] = [athlete({ email: 'real@example.com' })];
+    expect((await userOf()).athleteEmail).toBe('real@example.com');
+  });
+
+  it('prefers an active row over a newer inactive duplicate', async () => {
+    athletesByEmail[EMAIL] = [athlete({ id: 'newer', status: 'inactive' }), athlete({ id: 'older' })];
+    expect((await userOf()).athleteId).toBe('older');
+  });
+
   it('fills blanks with safe defaults', async () => {
     athletesByEmail[EMAIL] = [athlete({ name: null, role: null, group_id: null })];
     expect(await userOf()).toMatchObject({
