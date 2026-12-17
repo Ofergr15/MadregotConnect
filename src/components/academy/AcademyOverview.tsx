@@ -10,11 +10,11 @@ import { useApi } from '@/lib/api';
 import { Card, EmptyState, SkeletonList } from '@/components/ui';
 import { buildFunnel, type CandidateEvent, type CandidateRow } from '@/lib/academy/funnel';
 import {
-  agoLabel, israelDay, STAGE_SHORT, joinedInMonth, memberTrend, newJoiners, stageBars,
+  agoLabel, israelDay, STAGE_SHORT, joinedInMonth, stageBars,
 } from '@/lib/academy/overview';
 import { BandPaces } from './BandPaces';
 import { AcademyTrendChart } from './AcademyTrendChart';
-import { joinHebrewList, memberCoachIds, memberCoachNames } from '@/lib/academy/members';
+import { memberCoachIds, memberCoachNames } from '@/lib/academy/members';
 import {
   ATTENTION_ORDER, ATTENTION_STYLE, fmtRate, fmtWeekRange, initialsOf,
   shiftWeek, sundayOf,
@@ -32,6 +32,11 @@ import { SizedImg } from '@/components/SizedImg';
 // after a visit to three tabs. Everything is still derived from payloads the tabs
 // themselves use — the members directory (this week and last) and the joining
 // board — so a number here always matches the tab it opens.
+//
+// Copy: the shared `academy` namespace (`t`) and this screen's own `academyOverview` (`to`),
+// i18n sweep 4.
+
+const bdi = (chunks: React.ReactNode) => <bdi dir="ltr">{chunks}</bdi>;
 
 const ATTENTION_PREVIEW = 6;
 const JOINERS_PREVIEW = 8;
@@ -63,7 +68,7 @@ export function AcademyOverview({
   onOpenCoach?: (coachId: string) => void;
 }) {
   const t = useTranslations('academy');
-  const locale = useLocale();
+  const to = useTranslations('academyOverview');
   const [now] = useState(() => new Date());
   const [chip, setChip] = useState<Chip | null>(null);
   const today = israelDay(now);
@@ -90,10 +95,8 @@ export function AcademyOverview({
     [funnelRows, now],
   );
 
-  const trend = useMemo(() => memberTrend(members, weekStart), [members, weekStart]);
   const joinedThisMonth = joinedInMonth(members, today);
   const joinedLastMonth = joinedInMonth(members, today, -1);
-  const joiners = useMemo(() => newJoiners(members, today), [members, today]);
   const coachCount = (data?.coaches ?? []).filter(c => c.coachId && c.trainees > 0).length;
 
   const atRisk = members
@@ -139,19 +142,19 @@ export function AcademyOverview({
           <div className="grid grid-cols-[1.2fr_1fr_1fr_1fr] overflow-hidden rounded-card bg-card">
             <div className="bg-brand-600 px-1.5 py-2.5 text-center text-white">
               <span className="block text-[22px] font-black leading-tight tabular-nums">{team.approved}</span>
-              <span className="block text-3xs opacity-85">{isAcademyScope ? 'מתאמנים' : 'המתאמנים שלי'}</span>
-              {joinedThisMonth > 0 && <span className="block text-3xs font-bold opacity-90"><bdi dir="ltr">+{joinedThisMonth}</bdi> החודש</span>}
+              <span className="block text-3xs opacity-85">{isAcademyScope ? to('trainees') : to('myTrainees')}</span>
+              {joinedThisMonth > 0 && <span className="block text-3xs font-bold opacity-90">{to.rich('joinedThisMonth', { n: joinedThisMonth, bdi })}</span>}
             </div>
-            <Stat label="רצו השבוע" value={<bdi dir="ltr">{team.activeThisWeek}<span className="text-xs font-bold text-ink-400">/{team.approved}</span></bdi>}
+            <Stat label={to('ranThisWeek')} value={<bdi dir="ltr">{team.activeThisWeek}<span className="text-xs font-bold text-ink-400">/{team.approved}</span></bdi>}
               delta={prev ? diffLabel(team.activeThisWeek - prev.team.activeThisWeek, '') : null} />
-            <Stat label="בתוכנית" value={fmtRate(team.completionRate)} onClick={() => onGoTab('compliance')}
+            <Stat label={to('onPlan')} value={fmtRate(team.completionRate)} onClick={() => onGoTab('compliance')}
               delta={prev && team.completionRate !== null && prev.team.completionRate !== null
                 ? diffLabel(Math.round((team.completionRate - prev.team.completionRate) * 100), '', '%') : null} />
             {isAcademyScope && board ? (
-              <Stat label="במשפך" value={String(board.live)} onClick={() => onGoTab('funnel')}
-                note={stuck.length ? `${stuck.length} תקועים` : undefined} />
+              <Stat label={to('inFunnel')} value={String(board.live)} onClick={() => onGoTab('funnel')}
+                note={stuck.length ? to('stuckCount', { n: stuck.length }) : undefined} />
             ) : (
-              <Stat label="ק״מ השבוע" value={team.weekKm.toFixed(0)}
+              <Stat label={to('kmThisWeek')} value={team.weekKm.toFixed(0)}
                 delta={prev ? diffLabel(Math.round(team.weekKm - prev.team.weekKm), '') : null} />
             )}
           </div>
@@ -172,11 +175,11 @@ export function AcademyOverview({
                   shownChip === c.key ? 'bg-ink-700 text-white' : 'bg-card text-ink-500',
                 )}
               >
-                {c.label}<span className="ms-1 opacity-60 tabular-nums">{chipCounts[c.key]}</span>
+                {to(`chip_${c.key}`)}<span className="ms-1 opacity-60 tabular-nums">{chipCounts[c.key]}</span>
               </button>
             ))}
             <button onClick={() => onGoTab('members')} className="min-h-[34px] shrink-0 px-2 text-xs font-semibold text-brand-600">
-              כל ה־{members.length} ›
+              {to('allN', { n: members.length })}
             </button>
           </div>
           {listed.length === 0 ? (
@@ -189,14 +192,14 @@ export function AcademyOverview({
             </Card>
           ) : (
             <Card className="divide-y divide-page py-0.5">
-              {listed.map((m) => <TraineeRow key={m.athleteId} m={m} showCoach={isAcademyScope} onClick={() => onSelectMember(m)} reason={(r) => t(`reason_${r}`)} />)}
+              {listed.map((m) => <TraineeRow key={m.athleteId} m={m} showCoach={isAcademyScope} onClick={() => onSelectMember(m)} reason={(r) => t(`reason_${r}`)} noCoach={to('noCoach')} noBand={to('noBand')} kmUnit={to('kmUnit')} />)}
             </Card>
           )}
 
           {/* 4 · The coaches, one row. Each opens their caseload. */}
           {isAcademyScope && coachRow.length > 0 && (
             <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-              <span className="shrink-0 text-xs font-bold text-ink-400">מאמנים</span>
+              <span className="shrink-0 text-xs font-bold text-ink-400">{to('coaches')}</span>
               {coachRow.map((c) => (
                 <button key={c.coachId} onClick={() => onOpenCoach?.(c.coachId!)}
                   className="min-h-[34px] shrink-0 rounded-pill bg-card px-3 text-xs font-semibold text-ink-700" dir="auto">
@@ -206,7 +209,7 @@ export function AcademyOverview({
               {unpaired.length > 0 && (
                 <button onClick={() => setChip('unpaired')}
                   className="min-h-[34px] shrink-0 rounded-pill bg-band-3/15 px-3 text-xs font-semibold text-band-3-ink">
-                  בלי מאמן<span className="ms-1 tabular-nums">{unpaired.length}</span>
+                  {to('noCoach')}<span className="ms-1 tabular-nums">{unpaired.length}</span>
                 </button>
               )}
             </div>
@@ -215,20 +218,20 @@ export function AcademyOverview({
           {/* Below the fold: the manager's own work. */}
           {waitingCount > 0 && (
             <div className="pt-3">
-              <SectionHeader title="מחכה לך" count={waitingCount} />
+              <SectionHeader title={to('waitingOnYou')} count={waitingCount} />
               <div className="space-y-2">
                 {!!pending?.registrations && isAcademyScope && (
-                  <StoryCard icon={ClipboardList} tone="amber" chip="לטיפול" onClick={() => onGoTab('registrations')}
-                    title={pending.registrations === 1 ? 'טופס הצטרפות חדש' : `${pending.registrations} טפסי הצטרפות חדשים`}
-                    body="השלב הבא: שיחת היכרות" />
+                  <StoryCard icon={ClipboardList} tone="amber" chip={to('chipToHandle')} onClick={() => onGoTab('registrations')}
+                    title={to('newForms', { n: pending.registrations })}
+                    body={to('nextStepIntro')} />
                 )}
                 {!!pending?.results && (
-                  <StoryCard icon={Trophy} tone="amber" chip="לאישור" onClick={() => onGoTab('results')}
-                    title={t('pendingResults')} body={`${pending.results} ממתינות`} />
+                  <StoryCard icon={Trophy} tone="amber" chip={to('chipToApprove')} onClick={() => onGoTab('results')}
+                    title={t('pendingResults')} body={to('pendingCount', { n: pending.results })} />
                 )}
                 {stuck.slice(0, STUCK_PREVIEW).map(({ c, spec }) => (
-                  <StoryCard key={c.id} icon={Timer} tone="red" chip="תקוע" onClick={() => onGoTab('funnel')}
-                    title={c.name} body={`${spec.waiting} · ${c.daysWaiting} ימים`} />
+                  <StoryCard key={c.id} icon={Timer} tone="red" chip={to('chipStuck')} onClick={() => onGoTab('funnel')}
+                    title={c.name} body={to('stuckBody', { waiting: spec.waiting, n: c.daysWaiting })} />
                 ))}
               </div>
             </div>
@@ -245,11 +248,12 @@ export function AcademyOverview({
 }
 
 type Chip = 'attention' | 'unpaired' | 'recent' | 'all';
-const CHIPS: Array<{ key: Chip; label: string }> = [
-  { key: 'attention', label: 'תשומת לב' },
-  { key: 'unpaired', label: 'בלי מאמן' },
-  { key: 'recent', label: 'חדשים' },
-  { key: 'all', label: 'הכל' },
+/** In this order; each one's name is `academyOverview.chip_<key>`. */
+const CHIPS: Array<{ key: Chip }> = [
+  { key: 'attention' },
+  { key: 'unpaired' },
+  { key: 'recent' },
+  { key: 'all' },
 ];
 const LIST_PREVIEW = 5;
 const NEW_DAYS = 30;
@@ -277,13 +281,14 @@ function Stat({ label, value, delta, note, onClick }: {
     : <div className={cls}>{inner}</div>;
 }
 
-function TraineeRow({ m, showCoach, onClick, reason }: {
+function TraineeRow({ m, showCoach, onClick, reason, noCoach, noBand, kmUnit }: {
   m: AcademyMember; showCoach: boolean; onClick: () => void; reason: (r: string) => string;
+  noCoach: string; noBand: string; kmUnit: string;
 }) {
   const worst = ATTENTION_ORDER.find((x) => m.attention.includes(x));
   const sub = showCoach
-    ? (memberCoachNames(m).filter(Boolean).length ? memberCoachNames(m).filter(Boolean).map((n) => n.split(' ')[0]).join(' · ') : 'בלי מאמן')
-    : (m.band?.name ?? 'בלי דבוקה');
+    ? (memberCoachNames(m).filter(Boolean).length ? memberCoachNames(m).filter(Boolean).map((n) => n.split(' ')[0]).join(' · ') : noCoach)
+    : (m.band?.name ?? noBand);
   return (
     <button onClick={onClick} className="flex h-[54px] w-full items-center gap-2.5 text-start active:bg-page/60">
       <Avatar member={m} />
@@ -305,24 +310,20 @@ function TraineeRow({ m, showCoach, onClick, reason }: {
       {worst ? (
         <span className={cn('shrink-0 rounded border px-1.5 py-0.5 text-3xs font-semibold', ATTENTION_STYLE[worst])}>{reason(worst)}</span>
       ) : (
-        <span className="shrink-0 text-sm font-bold tabular-nums text-ink-700">{m.weekKm.toFixed(1)} <span className="text-3xs font-normal text-ink-400">ק״מ</span></span>
+        <span className="shrink-0 text-sm font-bold tabular-nums text-ink-700">{m.weekKm.toFixed(1)} <span className="text-3xs font-normal text-ink-400">{kmUnit}</span></span>
       )}
     </button>
   );
 }
 
-/** "▲ 2 משבוע שעבר", "▼ 38", or "ללא שינוי". */
+/**
+ * "▲ 2 משבוע שעבר", "▼ 38", or no change. No change carries no text: `Stat` draws nothing for
+ * a flat delta (it used to say "ללא שינוי", which no screen showed).
+ */
 export function diffLabel(diff: number, suffix: string, unit = ''): { text: string; tone: 'up' | 'down' | 'flat' } {
-  if (diff === 0) return { text: 'ללא שינוי', tone: 'flat' };
+  if (diff === 0) return { text: '', tone: 'flat' };
   const arrow = diff > 0 ? '▲' : '▼';
   return { text: `${arrow} ${Math.abs(diff)}${unit}${suffix ? ` ${suffix}` : ''}`, tone: diff > 0 ? 'up' : 'down' };
-}
-
-function attentionLine(m: AcademyMember): string {
-  if (m.daysSinceActivity !== null && m.daysSinceActivity >= 7) return `בלי ריצה ${m.daysSinceActivity} ימים`;
-  if (m.plannedCount > 0) return `${m.completedCount} מתוך ${m.plannedCount} אימונים`;
-  const names = memberCoachNames(m).filter(Boolean);
-  return names.length ? `אצל ${joinHebrewList(names)}` : 'בלי מאמן';
 }
 
 function Sparkline({ values }: { values: number[] }) {
@@ -343,32 +344,6 @@ function Sparkline({ values }: { values: number[] }) {
         points={pts.map(p => p.join(',')).join(' ')} vectorEffect="non-scaling-stroke" />
       <circle cx={lx} cy={ly} r={4} fill="currentColor" />
     </svg>
-  );
-}
-
-function StageChart({ bars, active, onClick }: {
-  bars: { key: string; label: string; count: number; stuck: boolean }[];
-  active: number;
-  onClick: () => void;
-}) {
-  const max = Math.max(active, ...bars.map(b => b.count), 1);
-  const H = 64;
-  const col = (key: string, label: string, count: number, cls: string) => (
-    <div key={key} className="flex min-w-0 flex-1 flex-col items-center gap-1">
-      <b className="text-xs tabular-nums text-ink-700">{count}</b>
-      <i className={cn('block w-full rounded-t-md rounded-b-sm', count === 0 ? 'bg-page' : cls)}
-        style={{ height: Math.max(3, Math.round((count / max) * H)) }} />
-      <span className="w-full truncate text-center text-[9px] text-ink-400">{label}</span>
-    </div>
-  );
-  return (
-    <button onClick={onClick} className="block w-full text-start" aria-label="פתיחת לוח המצטרפים">
-      <div className="mb-2 text-sm font-bold text-ink-700">באיזה שלב כל אחד</div>
-      <div className="flex items-end gap-1">
-        {bars.map(b => col(b.key, b.label, b.count, b.stuck ? 'bg-accent-red' : 'bg-brand-600'))}
-        {col('active', 'פעילים', active, 'bg-accent-700')}
-      </div>
-    </button>
   );
 }
 
@@ -393,12 +368,13 @@ function MiniStages({ bars }: { bars: { key: string; count: number; stuck: boole
  */
 export function AcademyWeekLabel({ weekStart }: { weekStart: string }) {
   const t = useTranslations('academy');
+  const to = useTranslations('academyOverview');
   const locale = useLocale();
   const [now] = useState(() => new Date());
   const current = weekStart === sundayOf(now);
   return (
     <span className="block truncate text-xs font-semibold text-ink-400">
-      {current ? t('thisWeek') : 'שבוע'} · <bdi dir="ltr">{fmtWeekRange(weekStart, locale)}</bdi>
+      {current ? t('thisWeek') : to('week')} · <bdi dir="ltr">{fmtWeekRange(weekStart, locale)}</bdi>
     </span>
   );
 }
