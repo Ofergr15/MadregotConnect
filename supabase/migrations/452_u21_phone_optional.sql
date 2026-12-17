@@ -1,4 +1,4 @@
--- 451: App Review 5.1.1(v) — a phone number must not be required to sign up.
+-- 452: App Review 5.1.1(v) — a phone number must not be required to sign up.
 -- u21_registrations.phone was NOT NULL (migration 199). The form and POST /api/u21/register
 -- now accept a missing phone and store NULL. Safe to re-run: DROP NOT NULL on a nullable
 -- column is a no-op, and the DO block skips when the table does not exist.
