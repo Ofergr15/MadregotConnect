@@ -106,7 +106,6 @@
   "app/welcome/page.tsx",
   "components/AcademyPlanComposer.tsx",
   "components/AcademyResults.tsx",
-  "components/AcademySettings.tsx",
   "components/ActivityFeed.tsx",
   "components/AttendanceRSVP.tsx",
   "components/BottomTabBar.tsx",
