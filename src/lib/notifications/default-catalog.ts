@@ -34,6 +34,7 @@ export const KIND_PREVIEW_HE: Record<string, KindPreview> = {
   badge: { title: 'תג חדש 🏅', body: '100 ק"מ בחודש' },
   race_live: { title: 'דנה כהן סיימה! 🏁', body: 'מרתון תל אביב · 3:12:40' },
   race_official_result: { title: 'תוצאה רשמית', body: 'דנה כהן · מרתון תל אביב · 3:12:40' },
+  race_official_result_self: { title: 'התוצאה הרשמית שלך', body: 'מרתון תל אביב · 3:12:40' },
   plan_pushed: { title: 'האימונים בשעון', body: 'השבוע נשלח לשעון שלך' },
   plan_ready: { title: 'התוכנית לשבוע עלתה', body: 'לראות את האימונים' },
   plan_published: { title: 'התוכנית לשבוע עלתה', body: 'לראות את האימונים' },
