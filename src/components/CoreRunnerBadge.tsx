@@ -1,5 +1,6 @@
+import { useTranslations } from 'next-intl';
 import { cn } from '@/lib/utils';
-import { CORE_RUNNER_LABEL, CORE_RUNNER_MARK } from '@/lib/core-runner';
+import { CORE_RUNNER_MARK } from '@/lib/core-runner';
 
 /**
  * The 🌰 mark for a member of the גרעין. Ofer picked the emoji himself — it is
@@ -25,12 +26,14 @@ export default function CoreRunnerBadge({
   variant?: 'mark' | 'chip';
   className?: string;
 }) {
+  const label = useTranslations('coreRunnerBadge')('label');
+
   if (variant === 'mark') {
     return (
       <span
         role="img"
-        aria-label={CORE_RUNNER_LABEL}
-        title={CORE_RUNNER_LABEL}
+        aria-label={label}
+        title={label}
         // leading-none: the emoji's own line box is taller than the Latin/Hebrew
         // text it sits beside, and without this it pushes the whole row down.
         className={cn('shrink-0 leading-none select-none', className)}
@@ -52,7 +55,7 @@ export default function CoreRunnerBadge({
       )}
     >
       <span role="img" aria-hidden="true" className="leading-none">{CORE_RUNNER_MARK}</span>
-      {CORE_RUNNER_LABEL}
+      {label}
     </span>
   );
 }

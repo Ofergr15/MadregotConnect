@@ -229,6 +229,9 @@
     "scheduled": "Scheduled",
     "past": "Was in the circle"
   },
+  "coreRunnerBadge": {
+    "label": "Core runner"
+  },
   "handoffFinish": {
     "finishing": "Finishing sign-in…",
     "approved": "Sign-in approved",
@@ -7742,6 +7745,16 @@
       "Friday",
       "Saturday"
     ]
+  },
+  "personalRecords": {
+    "biggestMonth": "Highest-volume month",
+    "footnote": "Calculated automatically from your runs (Garmin / Strava). The time for an exact distance is based on what the watch measured, so it may differ slightly from an official race time.",
+    "fromSegment": "The fastest stretch inside a longer run",
+    "km": "{km} km",
+    "longestRun": "Longest run",
+    "title": "Personal records",
+    "volumeTag": "Vol",
+    "watchMeasured": "As measured by the watch: <num>{km}</num> km in <num>{time}</num>"
   },
   "personalWorkout": {
     "closed": "This screen isn't open yet.",
