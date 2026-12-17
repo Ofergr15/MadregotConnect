@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { Qr } from '@/components/install/InstallGuide';
 import { joinLinkV2 } from '@/lib/install/flag';
 import { JOURNEY, JourneyHero, JourneyRow, JourneyTracker, PrimaryButton, SecondaryButton } from '@/components/onboarding/journey-ui';
@@ -22,9 +23,9 @@ import { JOURNEY, JourneyHero, JourneyRow, JourneyTracker, PrimaryButton, Second
 // ═════════════════════════════════════════════════════════════════════════════
 
 const WHY: Array<[string, string, string]> = [
-  ['🔔', 'התראות מהמאמן', 'תגובה למשוב, הודעות ולייקים מהקבוצה'],
-  ['⏰', 'תזכורת יום לפני אימון', 'ואישור הגעה בלחיצה אחת'],
-  ['⌚', 'סנכרון מהשעון', 'Garmin ו-Strava, הריצה מופיעה בלי לעשות כלום'],
+  ['🔔', 'whyNotifTitle', 'whyNotifSub'],
+  ['⏰', 'whyReminderTitle', 'whyReminderSub'],
+  ['⌚', 'whyWatchTitle', 'whyWatchSub'],
 ];
 
 /**
@@ -37,6 +38,7 @@ const WHY: Array<[string, string, string]> = [
 export function ContinueOnPhone({ token, firstName, onContinueHere, journey = firstName !== undefined }: {
   token: string; firstName?: string | null; onContinueHere: () => void; journey?: boolean;
 }) {
+  const t = useTranslations('install.continueOnPhone');
   const [mail, setMail] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
   const [to, setTo] = useState('');
   const link = typeof window === 'undefined' ? '' : joinLinkV2(window.location.origin, token, true);
@@ -60,9 +62,9 @@ export function ContinueOnPhone({ token, firstName, onContinueHere, journey = fi
         <div className="w-full max-w-[880px] overflow-hidden rounded-[28px] bg-white shadow-[0_18px_50px_rgba(0,0,0,0.08)]">
           <div className="[&>header]:rounded-none">
             <JourneyHero
-              eyebrow={journey ? `✓ ${firstName ? `${firstName}, ` : ''}הפרטים נשמרו` : 'מועדון הריצה של מדרגות'}
-              title={<span id="cop-title">ממשיכים בטלפון</span>}
-              subtitle="מדרגות בנויה לטלפון. שם המאמן יכול לכתוב לכם, והריצות נכנסות לבד."
+              eyebrow={journey ? t('eyebrowSaved', { name: firstName ? `${firstName}, ` : '' }) : t('eyebrowClub')}
+              title={<span id="cop-title">{t('title')}</span>}
+              subtitle={t('subtitle')}
             />
           </div>
           {journey && <div className="mx-auto max-w-[520px] px-6 pt-6"><JourneyTracker done={2} computer /></div>}
@@ -71,23 +73,23 @@ export function ContinueOnPhone({ token, firstName, onContinueHere, journey = fi
               <ul>
                 {WHY.map(([icon, title, sub], i) => (
                   <li key={title} className={i ? 'border-t' : ''} style={{ borderColor: JOURNEY.line }}>
-                    <JourneyRow icon={icon} title={title} sub={sub} />
+                    <JourneyRow icon={icon} title={t(title)} sub={t(sub)} />
                   </li>
                 ))}
               </ul>
               <div className="mt-5 flex flex-col gap-1">
                 <PrimaryButton onClick={sendLink} disabled={mail === 'sending' || mail === 'sent'}>
-                  {mail === 'sending' ? 'שולחים…' : mail === 'sent' ? '✓ נשלח למייל' : '✉️ שלחו לי את הקישור למייל'}
+                  {mail === 'sending' ? t('sending') : mail === 'sent' ? t('sent') : t('sendLink')}
                 </PrimaryButton>
-                <SecondaryButton onClick={onContinueHere}>אמשיך במחשב בינתיים</SecondaryButton>
+                <SecondaryButton onClick={onContinueHere}>{t('continueHere')}</SecondaryButton>
               </div>
-              {mail === 'sent' && <p className="mt-2 text-[13px]" style={{ color: JOURNEY.soft }}>שלחנו{to ? <> אל <bdi dir="ltr">{to}</bdi></> : ''}. פותחים את המייל בטלפון ולוחצים על הקישור.</p>}
-              {mail === 'error' && <p className="mt-2 text-[13px] font-bold" style={{ color: JOURNEY.red }}>לא הצלחנו לשלוח עכשיו. אפשר לסרוק את הקוד, או לנסות שוב.</p>}
+              {mail === 'sent' && <p className="mt-2 text-[13px]" style={{ color: JOURNEY.soft }}>{to ? t.rich('sentTo', { to, bdi: (c) => <bdi dir="ltr">{c}</bdi> }) : t('sentPlain')}</p>}
+              {mail === 'error' && <p className="mt-2 text-[13px] font-bold" style={{ color: JOURNEY.red }}>{t('error')}</p>}
             </div>
             <div className="flex w-full shrink-0 flex-col items-center rounded-[22px] p-6 text-center md:w-[260px]" style={{ background: JOURNEY.well }}>
               {link && <Qr url={link} />}
-              <b className="mt-3 text-[15px]" style={{ color: JOURNEY.ink }}>סורקים עם מצלמת הטלפון</b>
-              <span className="mt-0.5 text-[13px]" style={{ color: JOURNEY.soft }}>והטלפון ידריך בהתקנה, צעד אחר צעד</span>
+              <b className="mt-3 text-[15px]" style={{ color: JOURNEY.ink }}>{t('scan')}</b>
+              <span className="mt-0.5 text-[13px]" style={{ color: JOURNEY.soft }}>{t('scanSub')}</span>
             </div>
           </div>
         </div>

@@ -56,6 +56,14 @@ export const RETENTION_RULES: readonly RetentionRule[] = [
     why: 'Push health drills into one notification’s deliveries (by nid); after 90 days that detail is no longer actionable.',
   },
   {
+    id: 'ai_coach_messages',
+    table: 'ai_coach_messages',
+    column: 'created_at',
+    days: 90,
+    extra: [],
+    why: 'Personal AI coach questions can carry pain/health details. Owner decision 17.12: keep at most 90 days. Caps are per day, so 90 days never touches today\'s usage rows.',
+  },
+  {
     id: 'client_events',
     table: 'client_events',
     column: 'created_at',

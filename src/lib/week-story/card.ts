@@ -189,11 +189,14 @@ export function chipText(k: ChipKey, f: StoryFacts): string | null {
 }
 
 /** "השבוע של {שם}" → the parts around the name, so the name keeps its own (bold) line. */
+/** Where the runner's name goes in the summary heading — typed by the admin as is. */
+export const NAME_TOKEN = '{שם}';
+
 export function fillHeading(template: string, name: string): { pre: string; name: string; post: string } {
   const t = template || DEFAULT_SUMMARY.heading;
-  const at = t.indexOf('{שם}');
+  const at = t.indexOf(NAME_TOKEN);
   if (at < 0) return { pre: t, name: '', post: '' };
-  return { pre: t.slice(0, at).trim(), name, post: t.slice(at + 4).trim() };
+  return { pre: t.slice(0, at).trim(), name, post: t.slice(at + NAME_TOKEN.length).trim() };
 }
 
 /** Weeks in a row (this one included) over this week's round-ten floor — "4 שבועות ברצף מעל 100". */
