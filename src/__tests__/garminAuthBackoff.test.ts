@@ -128,6 +128,12 @@ describe('garmin sync-activities with the backoff', () => {
     expect(r.marked).toEqual([]);
   });
 
+  it("a refused credential is reported as authFailed, so the member's sync can say reconnect", async () => {
+    r.athletes = [athleteRow('me', 48 * H)];
+    const body = await runSync({ athleteId: 'me' });
+    expect(body.results).toEqual([expect.objectContaining({ athleteId: 'me', authFailed: true })]);
+  });
+
   it('a first refusal is marked', async () => {
     r.athletes = [athleteRow('new', null)];
     await runSync({ athleteId: 'new' });
