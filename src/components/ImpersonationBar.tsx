@@ -18,7 +18,7 @@ import { getViewedPerson, stopViewingAs, clearViewedPerson } from '@/lib/view-as
 import { ViewAsPersonPicker } from '@/components/ViewAsPersonPicker';
 
 // Super-user "view as" control. Always mounted in the root layout (a sibling of
-// MaintenanceGate, outside the intl provider) so it can overlay the maintenance
+// MaintenanceGate, inside the intl provider) so it can overlay the maintenance
 // screen and stay reachable everywhere. Renders only a scenario chooser (roles +
 // maintenance screen), opened from the Header eye button / "צפייה כמשתמש" row
 // ('open-view-as' event), MaintenanceGate's own button when the gate is up, or a
