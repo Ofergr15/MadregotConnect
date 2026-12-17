@@ -9,7 +9,7 @@
 // Pure: imported by the session resolver, the API routes and the browser alike.
 
 /** Roles the admin screen can switch on. `runner` is not here: every account is one. */
-export const GRANTABLE_ROLES = ['coach', 'academy_coach', 'academy_manager', 'admin'] as const;
+export const GRANTABLE_ROLES = ['coach', 'academy_coach', 'academy_manager', 'admin', 'club_manager', 'u21_coach'] as const;
 export type GrantableRole = (typeof GRANTABLE_ROLES)[number];
 
 /** One row of the admin "תפקידים" screen (GET /api/admin/roles). */
@@ -31,8 +31,12 @@ export interface RolePerson {
   lastNotifiedAt?: string | null;
 }
 
-/** Every role that makes an account staff — the three single-role ones plus the manager. */
-export const STAFF_HOLDING_ROLES = ['admin', 'coach', 'academy_coach', 'academy_manager'];
+/**
+ * Every role that makes an account staff — the three single-role ones plus the academy
+ * manager and the club manager (מנהל מדרגות, Q-107a, migration 451). `u21_coach` is
+ * deliberately NOT here: it opens no staff gate (see lib/auth/role-scope.ts).
+ */
+export const STAFF_HOLDING_ROLES = ['admin', 'coach', 'academy_coach', 'academy_manager', 'club_manager'];
 
 /** Non-staff primary roles, kept as they are when the admin screen saves. */
 const MEMBER_ROLES = ['runner', 'core_runner', 'academy_user', 'viewer'];

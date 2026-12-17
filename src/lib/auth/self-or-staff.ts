@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { authError, requireSession } from '@/lib/auth-session';
 import { maintenanceBlocks, readMaintenance } from '@/lib/maintenance';
 import { createServerClient } from '@/lib/supabase/server';
+import { scopeCoversRunner, staffScope } from '@/lib/auth/role-scope';
 
 // Coach/admin-flavoured roles that may act on behalf of any athlete. Kept as
 // the single source of truth — several routes each hand-rolled their own
@@ -228,6 +229,13 @@ export async function requireCallerForAthlete(
 
   if (!mayActFor(caller, targetAthleteId)) {
     return { denied: NextResponse.json({ error: 'forbidden', code: 'forbidden' }, { status: 403 }), caller };
+  }
+  // Q-107a: an academy coach with no wider role acts on academy runners only (a narrowing).
+  if (caller.athleteId !== targetAthleteId && staffScope(caller) === 'academy') {
+    const { data } = await createServerClient().from('athletes').select('is_academy').eq('id', targetAthleteId).maybeSingle();
+    if (!scopeCoversRunner('academy', { isAcademy: !!(data as { is_academy?: boolean } | null)?.is_academy, isYouth: false })) {
+      return { denied: NextResponse.json({ error: 'forbidden', code: 'out_of_scope' }, { status: 403 }), caller };
+    }
   }
   return { denied: null, caller };
 }

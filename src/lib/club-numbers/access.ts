@@ -29,6 +29,8 @@ export async function setClubManagers(supabase: Db, ids: string[]): Promise<void
 }
 export async function mayViewNumbers(supabase: Db, c: { isSuperUser: boolean; role?: string | null; roles?: string[]; athleteId: string | null }): Promise<boolean> {
   if (isClubAdmin(c)) return true;
+  // The club_manager role (Q-107a) is the role form of this same list.
+  if ((c.roles ?? [c.role]).includes('club_manager')) return true;
   return !!c.athleteId && (await clubManagers(supabase)).includes(c.athleteId);
 }
 
