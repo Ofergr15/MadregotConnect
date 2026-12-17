@@ -9136,5 +9136,17 @@
     "uploadTitle": "ייבוא מהקובץ",
     "waitingAccount": "יש לו חשבון שמחכה · {why}",
     "withResults": "ל־<num>{n}</num> יש תוצאות מ״מדדים וקצבים״ — הן יחכו למאמן בבסיס הקצב."
+  },
+  "coachesBoard": {
+    "addTrainee": "להוסיף מתאמן",
+    "assign": "לשבץ אליו",
+    "assignAria": "{count, plural, =1 {לשבץ מתאמן אחד אל {name}} other {לשבץ # מתאמנים אל {name}}}",
+    "assignFailed": "נכשל, שוב",
+    "coachAria": "{name}, {count} מתאמנים",
+    "emptyManager": "עוד אין מאמני אקדמיה.",
+    "emptyViewer": "אין מאמנים להציג.",
+    "freeFor": "פנוי לקבל <n>{capacity}</n>",
+    "newCoach": "מאמן חדש",
+    "placesTaken": "<n>{taken}</n> מתוך <n>{capacity}</n> מקומות"
   }
 }
