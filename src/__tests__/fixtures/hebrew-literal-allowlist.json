@@ -192,7 +192,6 @@
   "components/feed/CelebrationStories.tsx",
   "components/feed/NextSessionCard.tsx",
   "components/feed/StaffSessionPhotos.tsx",
-  "components/feed/WeekWatchCard.tsx",
   "components/home/NewsHome.tsx",
   "components/install/ContinueOnPhone.tsx",
   "components/install/InstallGuide.tsx",
