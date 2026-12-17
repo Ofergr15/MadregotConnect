@@ -186,7 +186,6 @@
   "components/run-chat/AiMentionButton.tsx",
   "components/run-chat/PlanEditPrompt.tsx",
   "components/run-chat/RunChatAvatar.tsx",
-  "components/run-chat/RunChatPanel.tsx",
   "components/run-chat/WorkoutCard.tsx",
   "components/run-together/FeedStrip.tsx",
   "components/run-together/NewRunSheet.tsx",

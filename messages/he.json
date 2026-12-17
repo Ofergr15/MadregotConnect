@@ -4578,6 +4578,8 @@
     "coachChat": "צ'אט עם מאמן",
     "stravaExecution": "ביצוע בסטרבה",
     "run": "ריצה",
+    "planLabel": "תוכנית: {name}",
+    "distanceKmShort": "{km}ק\"מ",
     "distance": "מרחק",
     "pace": "קצב",
     "time": "זמן",
