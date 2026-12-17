@@ -132,7 +132,6 @@
   "components/academy/MyTestsCard.tsx",
   "components/academy/QuickQuestionsCard.tsx",
   "components/academy/RecordTest.tsx",
-  "components/academy/ScheduledTest.tsx",
   "components/academy/TestAnalysisSheet.tsx",
   "components/academy/TestBoard.tsx",
   "components/academy/TestRegistry.tsx",
