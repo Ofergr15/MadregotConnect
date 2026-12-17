@@ -6040,6 +6040,26 @@
     "goal": "יעד מרתון {goal}",
     "goalSub": "יעד מרתון תת {time}"
   },
+  "threadInbox": {
+    "askedNow": "שאל עכשיו",
+    "countsBreakdown": "<n>{awaiting}</n> לתשובה · <n>{silent}</n> עוד בלי הודעה",
+    "empty": "אין מתאמנים באקדמיה.",
+    "loadError": "לא הצלחנו לטעון את השיחות",
+    "loading": "טוען…",
+    "needsAttention": "{count, plural, =1 {שיחה מחכה לך} other {שיחות מחכות לך}}",
+    "neverWritten": "אף אחד עוד לא כתב בשיחה הזאת",
+    "nobodyWaiting": "אף אחד לא מחכה לתשובה.",
+    "quietDays": "<n>{days}</n> ימים בלי מילה משני הצדדים",
+    "reason": {
+      "awaiting_reply": "ממתין לתשובה",
+      "quiet": "מעודכן",
+      "silent": "שקט",
+      "unread": "לא נקרא"
+    },
+    "waitingDays": "מחכה <n>{days}</n> ימים",
+    "waitingHours": "מחכה <n>{hours}</n> שעות",
+    "waitingOneDay": "מחכה יום"
+  },
   "trainee": {
     "bands": {
       "veryTired": {
