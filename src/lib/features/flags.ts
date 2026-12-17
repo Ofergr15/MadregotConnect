@@ -711,6 +711,8 @@ export const FEATURES = {
    *  track, coach, season Zoom, academy content/events, goals) and /api/academy/online/goals (coaches set, the
    *  member ticks). Per caller; off = 404 on every online route. Migration 411. lib/academy/online.ts. */
   native_academy_online: { label: 'האקדמיה אונליין: תוכן, זום ויעדים אישיים (אפליקציה)', defaultEnabled: false },
+  /** Native academy hub screen. */
+  native_academy_hub: { label: 'מרכז האקדמיה (אפליקציה)', defaultEnabled: false },
   /** Roi 12.12 item 12 (option a, native r-ai-suggest): "הצעה לשבוע הבא" — GET/PUT /api/coach/week-suggestion and
    *  POST …/:id/approve. Staff only; a deterministic draft (no LLM) in its own table (migration 409) that runners
    *  never read; approve copies it into weekly_plans as a draft week. Off = 404. lib/coach/week-suggestion.ts. */
@@ -801,6 +803,11 @@ export const FEATURES = {
    *  הודעות מתוזמנות (message + poll) — drawn with the feed's own card. Web only, client-only switch: the server never
    *  reads it. Off = the editors exactly as before (the publish page keeps its "איך זה ייראה" strip). */
   editor_phone_preview: { label: 'עורכי הודעות: תצוגת טלפון חיה (צוות, אתר)', defaultEnabled: false },
+  /** Personal AI coach chat (/dashboard/coach-chat, GET/POST/DELETE /api/ai-coach, migration 423): a member asks an AI
+   *  coach about their OWN runs only. The owner and AI_COACH_TESTER_IDS always have it, AI_COACH_FOR_EVERYONE=true opens
+   *  it to all; this flag adds people on top, per caller (athlete > squad > … > club). Nobody else → 404. Never for youth
+   *  (403 `youth_no_ai` whatever this says), never in view-as. Guardrails: lib/ai-coach (docs/ai-coach-chat.md). */
+  ai_personal_chat: { label: 'מאמן AI אישי (צ׳אט פרטי על האימונים שלי)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { AlertTriangle, Search, UserCheck, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Sheet } from '@/components/ui';
@@ -87,6 +88,7 @@ export function LinkAthleteSheet({
   /** The roster could not be read. A search box over nothing is worse than saying so. */
   loadFailed?: boolean;
 }) {
+  const t = useTranslations('linkAthleteSheet');
   const [query, setQuery] = useState('');
   const [chosen, setChosen] = useState<LinkableAthlete | null>(null);
 
@@ -115,7 +117,7 @@ export function LinkAthleteSheet({
   }, [athletes, query, suggestions, candidate.athleteId]);
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange} title={`חיבור לחשבון · ${candidate.name}`}>
+    <Sheet open={open} onOpenChange={onOpenChange} title={t('title', { name: candidate.name })}>
       <div className="px-4 pb-6">
         {pinned ? (
           <>
@@ -129,7 +131,7 @@ export function LinkAthleteSheet({
               </div>
             </div>
             <p className="mt-2.5 text-xs leading-relaxed text-ink-500" dir="auto">
-              מכאן הטסט, הדבוקה והתוכנית נקראים מהחשבון הזה. כל השלבים שכבר בוצעו נשארים על הכרטיס.
+              {t('pinnedHint')}
             </p>
             {onUnlink && (
               <button
@@ -141,25 +143,25 @@ export function LinkAthleteSheet({
                 // accident, so it is small, low and alone.
                 className="mt-5 min-h-[44px] w-full text-xs font-medium text-ink-500 disabled:opacity-50"
               >
-                {busy ? 'מבטל…' : 'ביטול החיבור'}
+                {busy ? t('unlinking') : t('unlink')}
               </button>
             )}
           </>
         ) : loadFailed ? (
           <p className="flex items-center gap-1.5 rounded-card bg-page px-3.5 py-3 text-xs text-accent-red-ink" dir="auto">
             <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-            רשימת הספורטאים לא נטענה. נסו לסגור ולפתוח שוב.
+            {t('loadFailed')}
           </p>
         ) : (
           <>
             {fromForm ? (
               <div className="rounded-card bg-page px-3.5 py-3 text-xs leading-relaxed text-ink-500" dir="auto">
-                <p className="text-sm font-bold text-ink-900">כרגע: חשבון חדש שנפתח מהטופס</p>
-                אם הוא כבר רץ אצלנו, בחר את החשבון שלו. הטופס, השלבים וההערות יעברו אליו.
+                <p className="text-sm font-bold text-ink-900">{t('formAccountTitle')}</p>
+                {t('formAccountHint')}
               </div>
             ) : (
               <p className="text-xs leading-relaxed text-ink-500" dir="auto">
-                ההצעות למטה לפי אימייל, טלפון, שם (גם בין עברית לאנגלית) ותאריך הרשמה. תמיד רק הצעה.
+                {t('suggestionsHint')}
               </p>
             )}
 
@@ -202,7 +204,7 @@ export function LinkAthleteSheet({
                           // useful half: one email across two candidate rows means there are two
                           // rows for one person, which is a thing to go and fix.
                           <span className="block truncate text-xs text-accent-red-ink" dir="auto">
-                            מחובר למועמד אחר
+                            {t('takenByOther')}
                           </span>
                         ) : reason !== 'email' && contactLine(athlete) && (
                           <span className="block truncate text-xs text-ink-400">
@@ -211,7 +213,7 @@ export function LinkAthleteSheet({
                         )}
                       </span>
                       <span className={cn('shrink-0 rounded-pill px-2 py-0.5 text-[11px] font-bold', BADGE[confidence])} dir="auto">
-                        {confidence === 'exact' ? 'התאמה' : confidence === 'likely' ? 'כנראה' : 'אפשרי'}
+                        {confidence === 'exact' ? t('confidenceExact') : confidence === 'likely' ? t('confidenceLikely') : t('confidenceWeak')}
                       </span>
                     </button>
                   </li>
@@ -221,7 +223,7 @@ export function LinkAthleteSheet({
 
             <label className="mt-4 block">
               <span className="mb-1.5 block text-[11px] font-semibold text-ink-500" dir="auto">
-                {suggestions.length > 0 ? 'או חיפוש בשם או באימייל' : 'חיפוש בשם או באימייל'}
+                {suggestions.length > 0 ? t('searchLabelOr') : t('searchLabel')}
               </span>
               <span className="relative block">
                 <Search className="pointer-events-none absolute end-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
@@ -256,9 +258,9 @@ export function LinkAthleteSheet({
                           <span className="min-w-0 flex-1">
                             <span className="block truncate text-sm font-bold text-ink-900" dir="auto">{athlete.name}</span>
                             <span className="block truncate text-xs text-ink-500" dir="auto">
-                              {taken ? 'מחובר למועמד אחר' : contactLine(athlete)
+                              {taken ? t('takenByOther') : contactLine(athlete)
                                 ? <bdi dir="ltr">{contactLine(athlete)}</bdi>
-                                : 'אין אימייל'}
+                                : t('noEmail')}
                             </span>
                           </span>
                         </button>
@@ -267,7 +269,7 @@ export function LinkAthleteSheet({
                   })}
                 </ul>
               ) : (
-                <p className="mt-2 px-1 text-xs text-ink-400" dir="auto">אין ספורטאי בשם הזה</p>
+                <p className="mt-2 px-1 text-xs text-ink-400" dir="auto">{t('noResults')}</p>
               )
             )}
 
@@ -275,7 +277,7 @@ export function LinkAthleteSheet({
               // Not an error. On day one there is no athlete row yet, because the person has
               // not registered — and the sheet has to say which of the two it is.
               <p className="mt-3 px-1 text-xs leading-relaxed text-ink-400" dir="auto">
-                אין הצעה אוטומטית. אם הוא עוד לא נרשם לאפליקציה — אין למה לחבר, וזה שלב 4 במשפך.
+                {t('noSuggestion')}
               </p>
             )}
           </>
@@ -291,14 +293,18 @@ export function LinkAthleteSheet({
         // body is the scroll container, so this sticks to the bottom of what is visible.
         <div className="sticky bottom-0 border-t border-page bg-card py-3">
           <p className="text-xs text-ink-700" dir="auto">
-            לחבר את <span className="font-bold">{candidate.name}</span> לחשבון{' '}
-            <bdi dir="ltr" className="font-bold">{chosen.name}</bdi>?
+            {t.rich('confirmQuestion', {
+              candidate: candidate.name,
+              account: chosen.name,
+              name: chunks => <span className="font-bold">{chunks}</span>,
+              acct: chunks => <bdi dir="ltr" className="font-bold">{chunks}</bdi>,
+            })}
           </p>
           {/* What the link does, said before it happens: two of the three are writes. */}
           <ul className="mt-1 list-disc ps-4 text-[11px] leading-relaxed text-ink-500" dir="auto">
-            <li>התשובות מהטופס עוברות לחשבון שלו</li>
-            {fromForm && <li>החשבון החדש שנפתח מהטופס יימחק</li>}
-            <li>האפליקציה שלו לא משתנה: לשונית האקדמיה נפתחת לו רק ב&quot;קבלה&quot;</li>
+            <li>{t('effectAnswersMove')}</li>
+            {fromForm && <li>{t('effectFormAccountDeleted')}</li>}
+            <li>{t('effectAppUnchanged')}</li>
           </ul>
           <div className="mt-2.5 flex gap-2">
             <button
@@ -307,7 +313,7 @@ export function LinkAthleteSheet({
               disabled={busy}
               className="flex-1 min-h-[48px] rounded-card bg-accent-700 text-sm font-bold text-white disabled:opacity-50"
             >
-              {busy ? 'מחבר…' : 'חיבור'}
+              {busy ? t('linking') : t('link')}
             </button>
             <button
               type="button"
@@ -315,7 +321,7 @@ export function LinkAthleteSheet({
               className="flex items-center gap-1 min-h-[48px] rounded-card bg-page px-4 text-sm font-medium text-ink-500"
             >
               <X className="h-4 w-4" />
-              ביטול
+              {t('cancel')}
             </button>
           </div>
         </div>

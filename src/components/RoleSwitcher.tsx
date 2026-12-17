@@ -10,8 +10,6 @@ import {
   defaultViewFor,
   getStoredView,
   resolveView,
-  ROLE_VIEW_CHIP,
-  ROLE_VIEW_SPECS,
   switchView,
   rememberView,
   viewsFor,
@@ -37,6 +35,7 @@ export const VIEW_ICON: Record<RoleView, ComponentType<{ className?: string }>> 
 
 /** The chip's look per view — the mockup's three states; admin shares the manager's solid blue. */
 export function ViewChipFace({ view, small = false }: { view: RoleView; small?: boolean }) {
+  const t = useTranslations('roleSwitcher');
   const Icon = VIEW_ICON[view];
   const solid = view === 'manager' || view === 'admin';
   return (
@@ -60,7 +59,7 @@ export function ViewChipFace({ view, small = false }: { view: RoleView; small?: 
       >
         <Icon className={small ? 'h-3.5 w-3.5' : 'h-4 w-4'} />
       </span>
-      {ROLE_VIEW_CHIP[view]}
+      {t(`chip_${view}`)}
       <ChevronDown className={cn(small ? 'h-3 w-3' : 'h-3.5 w-3.5', view === 'runner' ? 'text-ink-300' : solid ? 'text-white/75' : 'text-[#A34A00]')} />
     </span>
   );
@@ -104,7 +103,7 @@ export function ViewSwitchToast() {
     >
       <span className="flex items-center gap-2 rounded-pill bg-ink-900 px-4 py-2.5 text-sm font-semibold text-white shadow-lg">
         <Check className="h-4 w-4" />
-        {tr('switchedTo', { view: ROLE_VIEW_SPECS[toast].label })}
+        {tr('switchedTo', { view: tr(`label_${toast}`) })}
       </span>
     </div>
   );
@@ -167,7 +166,7 @@ export function ViewMenuRow({
               type="button"
               role="radio"
               aria-checked={on}
-              aria-label={ROLE_VIEW_SPECS[v].label}
+              aria-label={t(`label_${v}`)}
               onClick={() => {
                 onPicked?.();
                 if (!on) switchView(v, roles || [], role); else rememberView(v, roles || [], role);
@@ -178,7 +177,7 @@ export function ViewMenuRow({
               )}
             >
               <Icon className="h-4 w-4 shrink-0" />
-              <span className="truncate">{ROLE_VIEW_CHIP[v]}</span>
+              <span className="truncate">{t(`chip_${v}`)}</span>
             </button>
           );
         })}
@@ -212,7 +211,7 @@ export function RoleSwitcher({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        aria-label={t('chipAria', { view: ROLE_VIEW_SPECS[current].label })}
+        aria-label={t('chipAria', { view: t(`label_${current}`) })}
         className={cn('active:scale-95 transition-transform', className)}
       >
         <ViewChipFace view={current} />
@@ -247,8 +246,8 @@ export function RoleSwitcher({
                   <Icon className="h-5 w-5" />
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block text-base font-bold text-ink-700">{ROLE_VIEW_SPECS[v].label}</span>
-                  <span className="block text-xs text-ink-400">{ROLE_VIEW_SPECS[v].description}</span>
+                  <span className="block text-base font-bold text-ink-700">{t(`label_${v}`)}</span>
+                  <span className="block text-xs text-ink-400">{t(`description_${v}`)}</span>
                 </span>
                 {on && (
                   <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-600 text-white">

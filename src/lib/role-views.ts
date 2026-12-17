@@ -22,25 +22,14 @@ const KEY = 'active_view';
  */
 const ROLE_KEY = 'active_view_role';
 
-export interface RoleViewSpec {
-  view: RoleView;
-  label: string;
-  /** What this view shows, one line — the sheet row's subtitle. */
-  description: string;
-}
-
-export const ROLE_VIEW_SPECS: Record<RoleView, RoleViewSpec> = {
-  runner: { view: 'runner', label: 'רץ', description: 'האימונים, הפיד והתוכנית שלי' },
-  coach: { view: 'coach', label: 'מאמן', description: 'המתאמנים שלי' },
-  manager: { view: 'manager', label: 'מנהל אקדמיה', description: 'כל האקדמיה, מצטרפים ומאמנים' },
-  admin: { view: 'admin', label: 'אדמין', description: 'הכול, כולל ניהול המועדון' },
-};
-
-/** Short chip text — "מנהל אקדמיה" does not fit the centre of a 390px bar. */
-export const ROLE_VIEW_CHIP: Record<RoleView, string> = {
+/**
+ * Hebrew names for rolePreview's line on the admin roles screen, which is not
+ * translated yet. The switcher's own copy is `roleSwitcher.*` in messages/.
+ */
+const ROLE_VIEW_LABEL: Record<RoleView, string> = {
   runner: 'רץ',
   coach: 'מאמן',
-  manager: 'מנהל',
+  manager: 'מנהל אקדמיה',
   admin: 'אדמין',
 };
 
@@ -64,7 +53,7 @@ export function viewsFor(roles: readonly string[], isSuper = false): RoleView[] 
 export function rolePreview(roles: readonly string[], shown: RoleView): { chip: boolean; text: string } {
   const views = viewsFor(roles);
   if (views.length < 2) return { chip: false, text: 'בלי תווית, כמו כל רץ' };
-  const others = views.filter(v => v !== shown).map(v => ROLE_VIEW_SPECS[v].label);
+  const others = views.filter(v => v !== shown).map(v => ROLE_VIEW_LABEL[v]);
   return { chip: true, text: `ויוכל לעבור לתצוגת ${others.join(' / ')}` };
 }
 
