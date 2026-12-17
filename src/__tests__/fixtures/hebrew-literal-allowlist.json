@@ -113,7 +113,6 @@
   "components/BottomTabBar.tsx",
   "components/CoachPulse.tsx",
   "components/CoreAddConfirm.tsx",
-  "components/CoreRunnersManager.tsx",
   "components/CrashScreen.tsx",
   "components/FeedCard.tsx",
   "components/LocaleSwitcher.tsx",
