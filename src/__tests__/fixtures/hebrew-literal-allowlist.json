@@ -104,7 +104,6 @@
   "app/u21/layout.tsx",
   "app/u21/page.tsx",
   "app/welcome/page.tsx",
-  "components/AcademyPlanComposer.tsx",
   "components/AcademyResults.tsx",
   "components/AcademySettings.tsx",
   "components/ActivityFeed.tsx",

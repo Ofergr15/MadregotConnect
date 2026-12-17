@@ -24,7 +24,6 @@
     "src/app/api/workout-feedback/route.ts": 3,
     "src/app/register/page.tsx": 2,
     "src/app/u21/page.tsx": 3,
-    "src/components/AcademyPlanComposer.tsx": 7,
     "src/components/AcademyResults.tsx": 2,
     "src/components/CoreAddConfirm.tsx": 3,
     "src/components/CrashScreen.tsx": 1,
