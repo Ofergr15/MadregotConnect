@@ -266,7 +266,7 @@ export function WorkoutEditor({
               ? <>{t.rich('previewMinutes', { n: Math.round(volume.durationSec / 60), bdi })} · </>
               : volume.distanceM > 0 ? <>{t.rich('previewKm', { km: (volume.distanceM / 1000).toFixed(1), bdi })} · </> : null}
             {headline?.kind === 'effort' && headline.zone && ZONE_LABEL[headline.zone]}
-            {headline?.kind === 'hr' && <>{t.rich('previewHrBand', { min: headline.minPct, max: headline.maxPct, bdi })}</>}
+            {headline?.kind === 'hr' && <>{t.rich('previewHrBand', { min: headline.minPct ?? '', max: headline.maxPct ?? '', bdi })}</>}
           </p>
         </div>
       )}
