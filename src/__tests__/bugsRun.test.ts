@@ -118,7 +118,7 @@ function tables(over: Partial<Record<string, (q: Q) => Res>> = {}) {
 }
 
 const finding = (detector: DetectorKey, key: string, affected = 1, strength: Finding['strength'] = 'finding'): Finding =>
-  ({ detector, key, title: `${detector} ${key}`, affected, strength, evidence: { n: affected } } as Finding);
+  ({ detector, key, title: `${detector} ${key}`, affected, strength, evidence: { n: affected } } as unknown as Finding);
 
 beforeEach(() => {
   for (const k of Object.keys(produced)) delete produced[k as DetectorKey];
