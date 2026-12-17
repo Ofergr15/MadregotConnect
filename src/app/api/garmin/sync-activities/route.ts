@@ -6,6 +6,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { GarminClient } from '@/lib/garmin/client';
 import { COACH_ID } from '@/lib/constants';
+import { activityLocalDateStr } from '@/lib/utils';
 import { notifyAthlete, notifyTeammatesOfActivity } from '@/lib/push';
 import { activitySyncedCopy } from '@/lib/notifications/copy';
 import { checkAndAwardBadges } from '@/lib/badges/award-engine';
@@ -629,7 +630,10 @@ export async function runSyncRequest(request: Request) {
           // a reason to ask anyone how their session went.
           if (!suppressPush && newActivities.length > 0) {
             const newest = newActivities.reduce((a, b) => (new Date(a.startTimeLocal) > new Date(b.startTimeLocal) ? a : b));
-            await notifyMainWorkoutFeedback({ athleteId: athlete.id, dateStr: newest.startTimeLocal.split('T')[0] });
+            // Garmin's startTimeLocal is "2026-07-12 06:01:40" (a space, no T), so
+            // split('T') returned the whole string and the prompt's day query never
+            // matched: no Garmin member got "how was your workout?".
+            await notifyMainWorkoutFeedback({ athleteId: athlete.id, dateStr: activityLocalDateStr(newest.startTimeLocal) });
           }
 
           // "Customize your post" nudge — same sheet the Strava client-side
