@@ -44,16 +44,24 @@ const all = Array.from({ length: 120 }, (_, i) => ({
   id: `m${String(i).padStart(3, '0')}`, text: `hi ${i}`, user: { id: i % 2 ? 'c1' : 't1', name: 'x' },
   created_at: new Date(Date.UTC(2026, 11, 1, 8, i)).toISOString(),
 }));
-const queryChannels = vi.fn(async (_f: any, _s: any, o: any) => [{ state: { messages: all.slice(-o.message_limit) } }]);
+// `exists` false = a thread nobody has opened: queryChannels finds nothing.
+let exists = true;
+let msgs = all;
 const channelQuery = vi.fn(async (o: any) => {
-  const end = all.findIndex((m) => m.id === o.messages.id_lt);
-  const older = end < 0 ? [] : all.slice(0, end);
+  const end = msgs.findIndex((m) => m.id === o.messages.id_lt);
+  const older = end < 0 ? [] : msgs.slice(0, end);
   return { messages: older.slice(-o.messages.limit) };
 });
+const queryChannels = vi.fn(async (_f: any, _s: any, o: any) =>
+  (exists ? [{ state: { messages: o.message_limit ? msgs.slice(-o.message_limit) : [] }, query: channelQuery }] : []));
+// `client.channel(...)` would be get-or-create on query: the reader must never reach for it.
+const clientChannel = vi.fn(() => ({ query: channelQuery, create: vi.fn(), watch: vi.fn() }));
 vi.mock('@/lib/stream/server', () => ({
   CHANNEL_TYPE: 'messaging',
-  getStreamServerClient: () => ({ queryChannels, channel: () => ({ query: channelQuery }) }),
+  getStreamServerClient: () => ({ queryChannels, channel: clientChannel }),
 }));
+/** Every request this test's fake Stream saw. */
+const streamCalls = () => queryChannels.mock.calls.length + channelQuery.mock.calls.length;
 
 const trainee = { email: 't@x', isSuperUser: false, canApprove: false, isStaff: false, athleteId: 't1', role: 'runner', isCoreRunner: false };
 const other = { ...trainee, athleteId: 't2' };
@@ -65,7 +73,10 @@ const req = (url: string) => new Request(`http://x${url}`, { headers: { authoriz
 const hub = await import('@/app/api/academy/hub/route');
 const thread = await import('@/app/api/academy/threads/messages/route');
 
-beforeEach(() => { user = null; readHub.mockClear(); queryChannels.mockClear(); channelQuery.mockClear(); });
+beforeEach(() => {
+  user = null; exists = true; msgs = all;
+  readHub.mockClear(); queryChannels.mockClear(); channelQuery.mockClear(); clientChannel.mockClear();
+});
 
 describe('GET /api/academy/hub paging', () => {
   it('unauthenticated is refused, paging or not', async () => {
@@ -96,6 +107,19 @@ describe('GET /api/academy/hub paging', () => {
     const body = await (await hub.GET(req('/api/academy/hub?view=manager&limit=1'))).json();
     expect(body.view).toBe('coach');
     expect([...readHub.mock.calls[0][0].scope]).toEqual(['t1']);
+  });
+  it('nextCursor from the one read: exactly limit left is the end, limit+1 is not', async () => {
+    user = manager;
+    const all5 = await (await hub.GET(req('/api/academy/hub?limit=5'))).json();
+    expect(all5.trainees).toHaveLength(5);
+    expect(all5.page.nextCursor).toBeNull();
+    const four = await (await hub.GET(req('/api/academy/hub?limit=4'))).json();
+    expect(four.trainees).toHaveLength(4);
+    expect(four.page.nextCursor).toEqual(expect.any(String));
+    const last = await (await hub.GET(req(`/api/academy/hub?limit=4&cursor=${four.page.nextCursor}`))).json();
+    expect(last.trainees.map((t: any) => t.athleteId)).toEqual(['a5']);
+    expect(last.page.nextCursor).toBeNull();
+    expect(readHub).toHaveBeenCalledTimes(3);
   });
   it('bad limit or cursor is a 400', async () => {
     user = manager;
@@ -130,7 +154,7 @@ describe('GET /api/academy/threads/messages paging', () => {
     expect(p1.messages.map((m: any) => m.id)[0]).toBe('m070');
     expect(p1.page).toEqual({ limit: 50, hasMore: true, nextBefore: 'm070' });
     const p2 = await (await thread.GET(req(`/api/academy/threads/messages?athleteId=t1&limit=50&before=${p1.page.nextBefore}`))).json();
-    expect(channelQuery.mock.calls[0][0]).toMatchObject({ messages: { limit: 50, id_lt: 'm070' }, watch: false, presence: false });
+    expect(channelQuery.mock.calls[0][0]).toMatchObject({ messages: { limit: 51, id_lt: 'm070' }, watch: false, presence: false });
     expect(p2.messages.map((m: any) => m.id)[0]).toBe('m020');
     expect(p2.page).toEqual({ limit: 50, hasMore: true, nextBefore: 'm020' });
     const p3 = await (await thread.GET(req(`/api/academy/threads/messages?athleteId=t1&before=${p2.page.nextBefore}`))).json();
@@ -139,9 +163,69 @@ describe('GET /api/academy/threads/messages paging', () => {
   });
   it('limit is capped at 100; a malformed before is a 400', async () => {
     user = trainee;
-    await thread.GET(req('/api/academy/threads/messages?athleteId=t1&limit=500'));
-    expect(queryChannels.mock.calls[0][2].message_limit).toBe(100);
+    const capped = await (await thread.GET(req('/api/academy/threads/messages?athleteId=t1&limit=500'))).json();
+    expect(queryChannels.mock.calls[0][2].message_limit).toBe(101);
+    expect(capped.messages).toHaveLength(100);
+    expect(capped.page).toEqual({ limit: 100, hasMore: true, nextBefore: 'm020' });
     expect((await thread.GET(req('/api/academy/threads/messages?athleteId=t1&before=a%20b'))).status).toBe(400);
     expect((await thread.GET(req('/api/academy/threads/messages?athleteId=t1&limit=-1'))).status).toBe(400);
+  });
+  it('a thread that does not exist: empty page, nothing created, client.channel never used', async () => {
+    user = trainee; exists = false;
+    const before = await (await thread.GET(req('/api/academy/threads/messages?athleteId=t1&before=m050'))).json();
+    expect(before.messages).toEqual([]);
+    expect(before.page).toEqual({ limit: 50, hasMore: false, nextBefore: null });
+    expect(before.degraded).toBeUndefined();
+    const first = await (await thread.GET(req('/api/academy/threads/messages?athleteId=t1&limit=10'))).json();
+    expect(first.messages).toEqual([]);
+    expect(first.page).toEqual({ limit: 10, hasMore: false, nextBefore: null });
+    const bare = await (await thread.GET(req('/api/academy/threads/messages?athleteId=t1'))).json();
+    expect(bare.messages).toEqual([]);
+    expect(bare.page).toBeUndefined();
+    expect(clientChannel).not.toHaveBeenCalled();
+    expect(channelQuery).not.toHaveBeenCalled();
+    expect(queryChannels).toHaveBeenCalledTimes(3);
+    for (const c of queryChannels.mock.calls) {
+      expect(c[0]).toEqual({ type: 'messaging', id: expect.any(String) });
+      expect(c[2]).toMatchObject({ watch: false, state: true });
+    }
+  });
+  it('the before path pages the channel queryChannels found, never client.channel', async () => {
+    user = trainee;
+    await thread.GET(req('/api/academy/threads/messages?athleteId=t1&limit=5&before=m050'));
+    expect(clientChannel).not.toHaveBeenCalled();
+    expect(queryChannels.mock.calls[0][2].message_limit).toBe(0);
+    expect(channelQuery).toHaveBeenCalledTimes(1);
+  });
+  describe('hasMore at the exact boundary, one message read per page', () => {
+    const only = (n: number) => all.slice(0, n);
+    it('first page: exactly limit messages is the whole thread', async () => {
+      user = trainee; msgs = only(10);
+      const b = await (await thread.GET(req('/api/academy/threads/messages?athleteId=t1&limit=10'))).json();
+      expect(b.messages).toHaveLength(10);
+      expect(b.page).toEqual({ limit: 10, hasMore: false, nextBefore: null });
+      expect(streamCalls()).toBe(1);
+    });
+    it('first page: limit + 1 messages has more, the oldest one dropped', async () => {
+      user = trainee; msgs = only(11);
+      const b = await (await thread.GET(req('/api/academy/threads/messages?athleteId=t1&limit=10'))).json();
+      expect(b.messages.map((m: any) => m.id)).toEqual(only(11).slice(1).map((m) => m.id));
+      expect(b.page).toEqual({ limit: 10, hasMore: true, nextBefore: 'm001' });
+      expect(streamCalls()).toBe(1);
+    });
+    it('older page: exactly limit older than `before` is the end', async () => {
+      user = trainee; msgs = only(20);
+      const b = await (await thread.GET(req('/api/academy/threads/messages?athleteId=t1&limit=10&before=m010'))).json();
+      expect(b.messages.map((m: any) => m.id)).toEqual(only(10).map((m) => m.id));
+      expect(b.page).toEqual({ limit: 10, hasMore: false, nextBefore: null });
+      expect(channelQuery).toHaveBeenCalledTimes(1);
+    });
+    it('older page: limit + 1 older than `before` has more', async () => {
+      user = trainee; msgs = only(20);
+      const b = await (await thread.GET(req('/api/academy/threads/messages?athleteId=t1&limit=10&before=m011'))).json();
+      expect(b.messages.map((m: any) => m.id)).toEqual(only(11).slice(1).map((m) => m.id));
+      expect(b.page).toEqual({ limit: 10, hasMore: true, nextBefore: 'm001' });
+      expect(channelQuery).toHaveBeenCalledTimes(1);
+    });
   });
 });

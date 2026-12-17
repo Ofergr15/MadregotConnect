@@ -91,13 +91,14 @@ export function parseThreadPage(params: URLSearchParams, max: number): PageParam
 }
 
 /**
- * The page marker for a slice Stream returned (oldest first). A full page may have
- * more behind it; a short one is the start of the thread.
+ * One thread page from what Stream returned for `limit + 1` (oldest first, which is how
+ * Stream orders a channel's messages). Asking for one extra is how `hasMore` is known
+ * without a second, empty request (T-24): more than `limit` came back, so there is more
+ * behind it. The extra is the OLDEST and is dropped, so `messages` is the newest `limit`
+ * and `nextBefore` its oldest; a short answer is the start of the thread.
  */
-export function threadPageOf(raw: Array<{ id?: string | null; created_at?: string | Date | null }>, limit: number): { limit: number; hasMore: boolean; nextBefore: string | null } {
-  const hasMore = raw.length >= limit;
-  const oldest = [...raw]
-    .filter((m) => m.id && m.created_at)
-    .sort((a, b) => new Date(a.created_at!).getTime() - new Date(b.created_at!).getTime())[0];
-  return { limit, hasMore, nextBefore: hasMore && oldest?.id ? oldest.id : null };
+export function threadPageOf<T extends { id?: string | null }>(raw: T[], limit: number): { messages: T[]; page: { limit: number; hasMore: boolean; nextBefore: string | null } } {
+  const hasMore = raw.length > limit;
+  const messages = hasMore ? raw.slice(raw.length - limit) : raw;
+  return { messages, page: { limit, hasMore, nextBefore: hasMore ? messages[0]?.id ?? null : null } };
 }

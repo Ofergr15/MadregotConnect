@@ -41,7 +41,8 @@ const HISTORY_LIMIT = 100;
  * Paging (Q-167, native hub): `?limit=` (1–100) takes the newest `limit` messages, and
  * `?before=<message id>` the ones older than that message (50 unless `limit` says). The
  * answer then carries `page: { limit, hasMore, nextBefore }`. With neither param it is the
- * newest HISTORY_LIMIT, exactly as before. Same gate either way.
+ * newest HISTORY_LIMIT, exactly as before. Same gate either way. No path creates a
+ * channel: a missing thread is an empty page with `hasMore: false` (T-24).
  */
 export async function GET(request: Request) {
   try {
@@ -76,21 +77,25 @@ export async function GET(request: Request) {
     let degraded = false;
     try {
       const stream = getStreamServerClient();
-      if (page?.before) {
-        // Older than a message: only a channel's own query pages by id. `before` names a
-        // message in this trainee's channel, so the channel exists and nothing is created;
-        // no `user_id`, no watch, so nobody's read state moves.
-        const res = await stream.channel(CHANNEL_TYPE, academyChannelId(trainee.id)).query({
-          messages: { limit: page.limit, id_lt: page.before }, state: true, watch: false, presence: false,
+      // Every read starts with `queryChannels`, which only finds: a thread nobody has
+      // opened yet is simply not there and reads as empty, nothing is created (T-24). A
+      // page asks for one message more than it returns, so `hasMore` needs no second call.
+      const want = page ? page.limit + 1 : HISTORY_LIMIT;
+      const [channel] = await stream.queryChannels(
+        { type: CHANNEL_TYPE, id: academyChannelId(trainee.id) },
+        [{ last_message_at: -1 }],
+        { limit: 1, message_limit: page?.before ? 0 : want, state: true, watch: false, presence: false },
+      );
+      if (channel && page?.before) {
+        // Older than a message: only a channel's own query pages by id, and it is asked
+        // of the channel `queryChannels` just found (never `client.channel(...)`, whose
+        // query is get-or-create). No `user_id`, no watch, so nobody's read state moves.
+        const res = await channel.query({
+          messages: { limit: want, id_lt: page.before }, state: true, watch: false, presence: false,
         });
         raw = (res?.messages ?? []) as unknown as StreamMessageLike[];
-      } else {
-        const [channel] = await stream.queryChannels(
-          { type: CHANNEL_TYPE, id: academyChannelId(trainee.id) },
-          [{ last_message_at: -1 }],
-          { limit: 1, message_limit: page?.limit ?? HISTORY_LIMIT, state: true, watch: false, presence: false },
-        );
-        raw = (channel?.state.messages ?? []) as unknown as StreamMessageLike[];
+      } else if (channel) {
+        raw = (channel.state?.messages ?? []) as unknown as StreamMessageLike[];
       }
     } catch (err: unknown) {
       // A Stream outage must not blank the screen; same as the inbox, say so.
@@ -98,6 +103,12 @@ export async function GET(request: Request) {
       degraded = true;
     }
 
+    let pageOut: { limit: number; hasMore: boolean; nextBefore: string | null } | null = null;
+    if (page) {
+      const sliced = threadPageOf(degraded ? [] : raw, page.limit);
+      raw = sliced.messages;
+      pageOut = sliced.page;
+    }
     const messages = toThreadMessages(raw, { athleteId: trainee.id, mentorId: coachIds });
     return NextResponse.json({
       athleteId: trainee.id,
@@ -106,7 +117,7 @@ export async function GET(request: Request) {
       viewerId: caller.athleteId ?? null,
       seat: seatFor(caller.athleteId, trainee.id, coachIds),
       messages: workoutDate ? messagesForWorkout(messages, workoutDate) : messages,
-      ...(page ? { page: degraded ? { limit: page.limit, hasMore: false, nextBefore: null } : threadPageOf(raw, page.limit) } : {}),
+      ...(pageOut ? { page: pageOut } : {}),
       ...(degraded ? { degraded: true } : {}),
     });
   } catch (err: unknown) {
