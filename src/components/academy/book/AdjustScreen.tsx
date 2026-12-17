@@ -248,16 +248,19 @@ const clockText = (sec: number) => {
   return x ? `${m}:${String(x).padStart(2, '0')}` : `${m}`;
 };
 const paceText = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, '0')}`;
+type AdjustT = ReturnType<typeof useTranslations<'academyAdjust'>>;
 /** A length as the coach says it, numbers isolated LTR and the unit in the line's own order. */
 function LengthWords({ l }: { l: { measure: 'distance' | 'time'; value: number } | null }) {
+  const t = useTranslations('academyAdjust');
   if (!l) return null;
   if (l.measure === 'distance') {
-    return l.value >= 1000 ? <><N>{Math.round(l.value / 100) / 10}</N> ק״מ</> : <><N>{Math.round(l.value)}</N> מ׳</>;
+    return l.value >= 1000 ? t.rich('lenKm', { ...RICH, v: Math.round(l.value / 100) / 10 }) : t.rich('lenM', { ...RICH, v: Math.round(l.value) });
   }
-  return l.value >= 60 ? <><N>{clockText(l.value)}</N> דק׳</> : <><N>{Math.round(l.value)}</N> שנ׳</>;
+  return l.value >= 60 ? t.rich('lenMin', { ...RICH, v: clockText(l.value) }) : t.rich('lenSec', { ...RICH, v: Math.round(l.value) });
 }
 function PartWords({ p }: { p: { distanceM: number; durationSec: number } }) {
-  return <><N>{Math.round(p.distanceM / 100) / 10}</N> ק״מ · <N>{Math.round(p.durationSec / 60)}</N> דק׳</>;
+  const t = useTranslations('academyAdjust');
+  return t.rich('part', { ...RICH, km: Math.round(p.distanceM / 100) / 10, min: Math.round(p.durationSec / 60) });
 }
 
 /**
@@ -265,26 +268,27 @@ function PartWords({ p }: { p: { distanceM: number; durationSec: number } }) {
  * the main set, recoveries, cool-down. The same sizing and pricing the send uses.
  */
 function Glance({ steps, thresholdSec, paceAdjust }: { steps: BookStep[]; thresholdSec: number | null; paceAdjust: PaceAdjust | null }) {
+  const t = useTranslations('academyAdjust');
   const g = useMemo(() => sessionGlance(steps, thresholdSec, paceAdjust), [steps, thresholdSec, paceAdjust]);
   const rows: Array<[string, React.ReactNode]> = [];
   // A "warm-up" this long is the easy run the set sits on (50 דק׳ before 15 × 200 מ׳).
-  if (g.warmup) rows.push([g.warmup.durationSec > EASY_WARMUP_SEC ? 'קל' : 'חימום', <PartWords key="w" p={g.warmup} />]);
+  if (g.warmup) rows.push([g.warmup.durationSec > EASY_WARMUP_SEC ? t('row_easy') : t('row_warmup'), <PartWords key="w" p={g.warmup} />]);
   if (g.main) {
     const main = g.main;
-    rows.push(['עיקר', (
+    rows.push([t('row_main'), (
       <span key="m">
         {main.count ? <><N>{main.count}</N> × <LengthWords l={main.work} /></> : main.work ? <LengthWords l={main.work} /> : <PartWords p={main.size} />}
-        {main.paceSec ? <> ב־<N>{paceText(main.paceSec)}</N></> : null}
+        {main.paceSec ? <> {t.rich('atPace', { ...RICH, pace: paceText(main.paceSec) })}</> : null}
       </span>
     )]);
   }
-  if (g.recovery) rows.push(['התאוששות', <span key="r"><LengthWords l={g.recovery.length} />{g.recovery.mode === 'walk' ? ' הליכה' : g.recovery.mode === 'jog' ? ' ריצה קלה' : g.recovery.mode === 'stand' ? ' עמידה' : ''}</span>]);
-  if (g.cooldown) rows.push(['שחרור', <PartWords key="c" p={g.cooldown} />]);
+  if (g.recovery) rows.push([t('row_recovery'), <span key="r"><LengthWords l={g.recovery.length} />{g.recovery.mode === 'walk' || g.recovery.mode === 'jog' || g.recovery.mode === 'stand' ? ` ${t(`mode_${g.recovery.mode}`)}` : ''}</span>]);
+  if (g.cooldown) rows.push([t('row_cooldown'), <PartWords key="c" p={g.cooldown} />]);
   return (
     <div className={cn(CARD, 'rounded-[18px] px-4 py-3')}>
       <div className="flex items-baseline gap-3">
-        <b className="text-[22px] font-black text-ink-900"><N>{g.total.estimated ? 'כ־' : ''}{Math.round(g.total.distanceM / 100) / 10}</N> <small className="text-[13px] font-bold text-ink-400">ק״מ</small></b>
-        <b className="text-[22px] font-black text-ink-900"><N>{Math.round(g.total.durationSec / 60)}</N> <small className="text-[13px] font-bold text-ink-400">דק׳</small></b>
+        <b className="text-[22px] font-black text-ink-900"><N>{g.total.estimated ? t('approx') : ''}{Math.round(g.total.distanceM / 100) / 10}</N> <small className="text-[13px] font-bold text-ink-400">{t('unitKm')}</small></b>
+        <b className="text-[22px] font-black text-ink-900"><N>{Math.round(g.total.durationSec / 60)}</N> <small className="text-[13px] font-bold text-ink-400">{t('unitMin')}</small></b>
       </div>
       <div className="mt-1.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[14px]">
         {rows.map(([k, v]) => (
@@ -296,13 +300,13 @@ function Glance({ steps, thresholdSec, paceAdjust }: { steps: BookStep[]; thresh
 }
 
 /** "16 × 200 מ׳ ב־3:29": the glance's main set as words — the name a saved version is offered. */
-function suggestedName(g: ReturnType<typeof sessionGlance>, fallback: string): string {
+function suggestedName(g: ReturnType<typeof sessionGlance>, fallback: string, t: AdjustT): string {
   const len = (l: { measure: 'distance' | 'time'; value: number } | null) => !l ? ''
-    : l.measure === 'distance' ? (l.value >= 1000 ? `${Math.round(l.value / 100) / 10} ק״מ` : `${Math.round(l.value)} מ׳`)
-      : (l.value >= 60 ? `${clockText(l.value)} דק׳` : `${Math.round(l.value)} שנ׳`);
+    : l.measure === 'distance' ? (l.value >= 1000 ? t('nameKm', { v: Math.round(l.value / 100) / 10 }) : t('nameM', { v: Math.round(l.value) }))
+      : (l.value >= 60 ? t('nameMin', { v: clockText(l.value) }) : t('nameSec', { v: Math.round(l.value) }));
   if (!g.main) return fallback;
   const set = g.main.count ? `${g.main.count} × ${len(g.main.work)}` : len(g.main.work);
-  return set ? `${set}${g.main.paceSec ? ` ב־${paceText(g.main.paceSec)}` : ''}` : fallback;
+  return set ? (g.main.paceSec ? t('nameAtPace', { set, pace: paceText(g.main.paceSec) }) : set) : fallback;
 }
 
 const KINDS: LibraryKind[] = ['intervals', 'tempo', 'long', 'easy', 'hills', 'test'];
@@ -314,6 +318,7 @@ const KINDS: LibraryKind[] = ['intervals', 'tempo', 'long', 'easy', 'hills', 'te
  */
 function SaveAsNew({ draft, model, thresholdSec, paceAdjust }: { draft: Draft; model: BookStep[]; thresholdSec: number | null; paceAdjust: PaceAdjust | null }) {
   const t = useTranslations('workoutBook');
+  const ta = useTranslations('academyAdjust');
   const { data } = useFavourites();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState('');
@@ -325,7 +330,7 @@ function SaveAsNew({ draft, model, thresholdSec, paceAdjust }: { draft: Draft; m
   const trimmed = name.trim();
   const taken = !!trimmed && (data?.entries ?? []).some(e => e.name.trim() === trimmed);
   const start = () => {
-    setName(suggestedName(sessionGlance(model, thresholdSec, paceAdjust), draft.name));
+    setName(suggestedName(sessionGlance(model, thresholdSec, paceAdjust), draft.name, ta));
     setKind(null); setState('idle'); setOpen(true);
   };
   const hint = kindHint(draft.kind, kind);
@@ -346,22 +351,22 @@ function SaveAsNew({ draft, model, thresholdSec, paceAdjust }: { draft: Draft; m
     <>
       <button type="button" onClick={start} disabled={state === 'done'}
         className="min-h-[44px] px-1 text-start text-[14.5px] font-bold text-brand-600 disabled:text-ink-400">
-        {state === 'done' ? `✓ נשמר בספר: ${trimmed}` : '＋ לשמור כגרסה חדשה בספר'}
+        {state === 'done' ? ta('savedAs', { name: trimmed }) : ta('saveAsNew')}
       </button>
-      <Sheet open={open} onOpenChange={setOpen} title="גרסה חדשה בספר">
+      <Sheet open={open} onOpenChange={setOpen} title={ta('sheetTitle')}>
         <div className="space-y-3 px-4 pb-6" dir="rtl">
           <label className="block">
-            <span className="mb-1.5 block px-1 text-13 font-bold text-ink-400">שם האימון</span>
-            <input value={name} onChange={e => setName(e.target.value)} dir="auto" aria-label="שם האימון" maxLength={60}
+            <span className="mb-1.5 block px-1 text-13 font-bold text-ink-400">{ta('nameLabel')}</span>
+            <input value={name} onChange={e => setName(e.target.value)} dir="auto" aria-label={ta('nameLabel')} maxLength={60}
               className={cn(CARD, 'block min-h-[52px] w-full px-4 text-[17px] font-bold text-ink-900 outline-none')} />
           </label>
-          {!trimmed && <p className="px-1 text-[13px] font-bold text-accent-red-ink">צריך שם</p>}
-          {taken && <p className="px-1 text-[13px] font-bold text-[#8A4308]">כבר יש בספר אימון בשם הזה — כדאי שם אחר</p>}
+          {!trimmed && <p className="px-1 text-[13px] font-bold text-accent-red-ink">{ta('nameRequired')}</p>}
+          {taken && <p className="px-1 text-[13px] font-bold text-[#8A4308]">{ta('nameTaken')}</p>}
           <div>
-            <span className="mb-1.5 block px-1 text-13 font-bold text-ink-400">סוג</span>
+            <span className="mb-1.5 block px-1 text-13 font-bold text-ink-400">{ta('kindLabel')}</span>
             {hint && (
               <button type="button" onClick={() => setKind(hint)} className="mb-1.5 min-h-[36px] px-1 text-[13px] font-bold text-brand-600">
-                נראה כמו: {t(`chip.${hint}`)} — לבחור
+                {ta('looksLike', { kind: t(`chip.${hint}`) })}
               </button>
             )}
             <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
@@ -374,8 +379,8 @@ function SaveAsNew({ draft, model, thresholdSec, paceAdjust }: { draft: Draft; m
             </div>
           </div>
           {!kindChosen(kind) && <p className="px-1 text-[13px] font-bold text-[#8A4308]">{KIND_REQUIRED_TEXT}</p>}
-          {state === 'error' && <p className="px-1 text-[13px] font-bold text-accent-red-ink">לא נשמר — נסו שוב</p>}
-          <PrimaryButton onClick={() => void save()} disabled={!trimmed || !kindChosen(kind) || state === 'busy'} busy={state === 'busy'} className="w-full">שמירה בספר</PrimaryButton>
+          {state === 'error' && <p className="px-1 text-[13px] font-bold text-accent-red-ink">{ta('saveFailed')}</p>}
+          <PrimaryButton onClick={() => void save()} disabled={!trimmed || !kindChosen(kind) || state === 'busy'} busy={state === 'busy'} className="w-full">{ta('saveToBook')}</PrimaryButton>
         </div>
       </Sheet>
     </>
