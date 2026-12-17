@@ -13,6 +13,20 @@
 
 export const PUSH_DEAD_DAYS = 7;
 
+// ── Registered iOS devices (Q-141) ──────────────────────────────────────────────
+// The push-health screen shows HOW MANY native iPhones are registered, never which:
+// a head-only count, so no token, endpoint or row ever leaves the database. A revoked
+// row is a signed-out install and doesn't count. null = couldn't read (pre-138 / error).
+type CountQuery = { eq(c: string, v: string): CountQuery; is(c: string, v: null): PromiseLike<{ count: number | null; error: unknown }> };
+type CountDb = { from(t: string): { select(cols: string, o: { count: 'exact'; head: true }): CountQuery } };
+export async function countIosDevices(db: CountDb): Promise<number | null> {
+  try {
+    const { count, error } = await db.from('athlete_devices').select('id', { count: 'exact', head: true })
+      .eq('platform', 'ios').is('revoked_at', null);
+    return error ? null : (count ?? 0);
+  } catch { return null; }
+}
+
 export interface DeviceReceipt {
   created_at: string;
   last_success_at: string | null;

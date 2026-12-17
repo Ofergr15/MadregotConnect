@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { ChevronLeft, ChevronRight, MessageCircle } from 'lucide-react';
 import { useApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
@@ -18,17 +19,19 @@ import { Avatar, sendJson } from './completion/shared';
 
 interface Board { rows: MigrationBoardRow[]; summary: { done: number; onTheWay: number; stuck: number } }
 
-const STEP_LABEL: Record<MigrationStep, string> = {
-  moved: 'הועבר', joined: 'נכנס', watch: 'שעון', test: 'טסט', questions: '4 שאלות', firstWeek: 'שבוע ראשון',
-};
+type T = ReturnType<typeof useTranslations<'academyMigrationBoard'>>;
 
-function where(r: MigrationBoardRow): { text: string; tone: 'ok' | 'info' | 'warn' | 'mute' } {
-  if (r.step === 'done') return { text: 'עם שבוע ראשון ✓', tone: 'ok' };
-  if (r.step === 'joined') return { text: 'הוזמן · עוד לא נכנס', tone: r.stuck ? 'warn' : 'mute' };
-  if (r.step === 'watch') return { text: 'לא חיבר שעון', tone: r.stuck ? 'warn' : 'mute' };
-  if (r.step === 'test') return r.owner === 'coach' ? { text: 'טסט מחכה לאישור המאמן', tone: 'info' } : { text: 'אין עדיין טסט', tone: r.stuck ? 'warn' : 'mute' };
-  if (r.step === 'questions') return { text: 'לא ענה על 4 השאלות', tone: r.stuck ? 'warn' : 'mute' };
-  return { text: 'מוכן · המאמן בונה שבוע ראשון', tone: 'info' };
+const STEP_KEY = {
+  moved: 'stepMoved', joined: 'stepJoined', watch: 'stepWatch', test: 'stepTest', questions: 'stepQuestions', firstWeek: 'stepFirstWeek',
+} as const satisfies Record<MigrationStep, string>;
+
+function where(r: MigrationBoardRow, t: T): { text: string; tone: 'ok' | 'info' | 'warn' | 'mute' } {
+  if (r.step === 'done') return { text: t('whereDone'), tone: 'ok' };
+  if (r.step === 'joined') return { text: t('whereJoined'), tone: r.stuck ? 'warn' : 'mute' };
+  if (r.step === 'watch') return { text: t('whereWatch'), tone: r.stuck ? 'warn' : 'mute' };
+  if (r.step === 'test') return r.owner === 'coach' ? { text: t('whereTestPending'), tone: 'info' } : { text: t('whereNoTest'), tone: r.stuck ? 'warn' : 'mute' };
+  if (r.step === 'questions') return { text: t('whereQuestions'), tone: r.stuck ? 'warn' : 'mute' };
+  return { text: t('whereCoachBuilding'), tone: 'info' };
 }
 
 function Track({ at }: { at: number }) {
@@ -42,6 +45,7 @@ function Track({ at }: { at: number }) {
 }
 
 export function MigrationBoard({ onClose, onSelect }: { onClose: () => void; onSelect: (athleteId: string) => void }) {
+  const t = useTranslations('academyMigrationBoard');
   const { data, error, mutate } = useApi<Board>('/api/academy/migration');
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState<number | null>(null);
@@ -60,15 +64,15 @@ export function MigrationBoard({ onClose, onSelect }: { onClose: () => void; onS
   };
 
   return (
-    <FlowOverlay label="מעבר האקדמיה">
-      <FlowScreen title="מעבר האקדמיה" leading={<BarButton onClick={onClose}><ChevronRight className="h-5 w-5" />חזרה</BarButton>}>
-        <p className="px-1 text-[13px] leading-relaxed text-ink-400">מי שהתאמן אצלנו לפני האפליקציה, ואיפה כל אחד עומד. המעבר נגמר כשלכולם יש שבוע ראשון.</p>
+    <FlowOverlay label={t('title')}>
+      <FlowScreen title={t('title')} leading={<BarButton onClick={onClose}><ChevronRight className="h-5 w-5" />{t('back')}</BarButton>}>
+        <p className="px-1 text-[13px] leading-relaxed text-ink-400">{t('intro')}</p>
         {!data && !error && <div className="h-[120px] animate-pulse rounded-[22px] bg-white/70" aria-busy="true" />}
-        {error && <p className="px-1 text-[14px] font-bold text-accent-red-ink" role="alert">לא הצלחנו לטעון</p>}
+        {error && <p className="px-1 text-[14px] font-bold text-accent-red-ink" role="alert">{t('loadError')}</p>}
 
         {s && (
           <div className="grid grid-cols-3 gap-2">
-            {[['עם שבוע ראשון', s.done, false], ['בדרך', s.onTheWay, false], ['תקועים', s.stuck, true]].map(([label, n, warn]) => (
+            {[[t('summaryDone'), s.done, false], [t('summaryOnTheWay'), s.onTheWay, false], [t('summaryStuck'), s.stuck, true]].map(([label, n, warn]) => (
               <div key={label as string} className={cn('rounded-[18px] p-3 text-center', warn && (n as number) > 0 ? 'bg-band-3/10' : CARD)}>
                 <p className={cn('text-[24px] font-black tabular-nums', warn && (n as number) > 0 ? 'text-band-3-ink' : 'text-ink-900')}>{n as number}</p>
                 <p className={cn('text-[11px] font-bold', warn && (n as number) > 0 ? 'text-band-3-ink' : 'text-ink-400')}>{label as string}</p>
@@ -78,17 +82,17 @@ export function MigrationBoard({ onClose, onSelect }: { onClose: () => void; onS
         )}
 
         {data && data.rows.length === 0 && (
-          <p className={cn(CARD, 'px-4 py-5 text-center text-sm text-ink-400')}>עוד אף אחד לא הועבר. מעבירים מ״הוספה לאקדמיה ← כבר מתאמנים״.</p>
+          <p className={cn(CARD, 'px-4 py-5 text-center text-sm text-ink-400')}>{t('empty')}</p>
         )}
 
         {data && data.rows.length > 0 && (
           <>
             <div className="flex justify-between px-1 text-[10.5px] font-bold text-ink-400">
-              {MIGRATION_STEPS.map((st) => <span key={st}>{STEP_LABEL[st]}</span>)}
+              {MIGRATION_STEPS.map((st) => <span key={st}>{t(STEP_KEY[st])}</span>)}
             </div>
             <div className={cn(CARD, 'overflow-hidden divide-y divide-[#EFEFF4]')}>
               {data.rows.map((r) => {
-                const w = where(r);
+                const w = where(r, t);
                 const firstName = (r.name || '').trim().split(/\s+/)[0];
                 return (
                   <div key={r.athleteId} className="px-4 py-3">
@@ -98,7 +102,7 @@ export function MigrationBoard({ onClose, onSelect }: { onClose: () => void; onS
                         <span className="flex items-baseline justify-between gap-2">
                           <span className="truncate text-[15px] font-semibold text-ink-900" dir="auto">{r.name}</span>
                           {r.step !== 'done' && r.daysSinceMove != null && r.owner === 'trainee' && (
-                            <span className={cn('shrink-0 text-[11px] font-bold', r.stuck ? 'text-band-3-ink' : 'text-ink-400')}>{r.daysSinceMove} ימים</span>
+                            <span className={cn('shrink-0 text-[11px] font-bold', r.stuck ? 'text-band-3-ink' : 'text-ink-400')}>{t('days', { n: r.daysSinceMove })}</span>
                           )}
                         </span>
                         <span className={cn('mt-1 inline-block rounded-md px-1.5 py-0.5 text-[11px] font-bold',
@@ -110,10 +114,10 @@ export function MigrationBoard({ onClose, onSelect }: { onClose: () => void; onS
                     </button>
                     <Track at={r.at} />
                     {r.inviteUrl && (
-                      <a href={waShareUrl(r.phone, `היי ${firstName} 👋 תזכורת קטנה: האקדמיה של מדרגות עוברת לאפליקציה. כניסה בלחיצה, בלי טופס: ${r.inviteUrl}${r.email ? `\n(ההתחברות עם ${r.email})` : ''}`)}
+                      <a href={waShareUrl(r.phone, t('waInvite', { name: firstName, url: r.inviteUrl }) + (r.email ? t('waEmail', { email: r.email }) : ''))}
                         target="_blank" rel="noopener noreferrer"
                         className="mt-2 inline-flex min-h-[36px] items-center gap-1.5 rounded-pill bg-[#1FA55B]/10 px-3 text-[12.5px] font-extrabold text-[#137A41]">
-                        <MessageCircle className="h-4 w-4" />לשלוח שוב את הקישור
+                        <MessageCircle className="h-4 w-4" />{t('resendLink')}
                       </a>
                     )}
                   </div>
@@ -122,9 +126,9 @@ export function MigrationBoard({ onClose, onSelect }: { onClose: () => void; onS
             </div>
             <button type="button" onClick={() => void remind()} disabled={busy || stuckInApp.length === 0}
               className="flex w-full min-h-[50px] items-center justify-center rounded-2xl bg-brand-600 text-[15px] font-extrabold text-white disabled:opacity-50">
-              {sent != null ? `נשלחה תזכורת ל־${sent}` : stuckInApp.length === 1 ? `להזכיר ל${(stuckInApp[0].name || '').trim().split(/\s+/)[0]}` : stuckInApp.length ? `להזכיר ל־${stuckInApp.length} התקועים` : 'אין תקועים באפליקציה'}
+              {sent != null ? t('reminded', { n: sent }) : stuckInApp.length === 1 ? t('remindOne', { name: (stuckInApp[0].name || '').trim().split(/\s+/)[0] }) : stuckInApp.length ? t('remindMany', { n: stuckInApp.length }) : t('noStuck')}
             </button>
-            <p className="px-1 text-[12px] leading-relaxed text-ink-400">התזכורת לכל אחד היא על הצעד שלו: לחבר שעון, הטסט, או 4 השאלות. מי שעוד לא נכנס — בוואטסאפ, מהשורה שלו.</p>
+            <p className="px-1 text-[12px] leading-relaxed text-ink-400">{t('remindHint')}</p>
           </>
         )}
       </FlowScreen>
