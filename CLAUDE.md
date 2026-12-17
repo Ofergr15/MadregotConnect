@@ -508,6 +508,24 @@ pain report out to the whole club, so the screen won't offer it and the module w
 resolve it. Routing is the club's decision; the recipient's own `management` category
 preference still applies on top.
 
+Recorded exposure change, **2026-12-17** (personal AI coach chat, migration 423, owner
+approved 17.12): `/api/ai-coach` is the first route that sends a member's **own** run numbers
+(date, distance, duration, pace, avg/max HR, elevation, cadence, RPE, per-lap pace and HR) and
+their free-text questions to a third-party model provider: OpenAI when `OPENAI_API_KEY` is set,
+Claude as the fallback (`defaultCoachModel`). Load-bearing rules:
+- **Consent first:** no model call before a stored, versioned consent row (409 otherwise).
+- **Tools are bound to the caller:** the athlete id lives in a closure, every query is
+  `.eq('athlete_id', …)`, the schemas are `.strict()`, and **no tool may ever take an athlete id**.
+- **`RUN_COLUMNS` carries no GPS/route and no free text** (run and lap names are dropped). Keep it that way.
+- **Private to the member:** no staff reader and no view-as. The thread is never put in the SWR disk cache.
+- **Retention:** `ai_coach_messages` is purged after 90 days (`retention/policy.ts`, owner
+  decision); the member can clear it sooner.
+- **Rollout is server env only:** `AI_COACH_TESTER_IDS`; `AI_COACH_FOR_EVERYONE=true` opens it to
+  the whole club. It is also per-athlete/squad via the `ai_personal_chat` flag (default off).
+  Youth are always refused.
+Open item: the consent text says "an outside AI provider" without naming it. The owner left that to
+Ori, and App Store 5.1.2(i) may require naming the provider before this goes beyond testers.
+
 Recorded exposure change, **2026-11-21** — a narrowing: the Garmin credential no
 longer reaches the browser. `/api/garmin/authenticate` and `/api/garmin/ticket-auth`
 used to return the encrypted `athletes.garmin_auth` blob (OAuth tokens for the
@@ -1028,6 +1046,9 @@ ship in parallel; bumping from your own branch's base made numbers run backwards
 repeat (2.41.232–2.41.239 shipped twice, 2026-10-18/19), which breaks What's New, the
 releases table and the "stuck on an old version" detector. Run it last, right before
 the release commit, after rebasing on origin/main.
+`npm run version:bump -- --if-live` bumps only when main's version is already live on
+`production` (prints `skip: …` otherwise) — the mode for automation, since the release
+train ships the approved SHA verbatim and never bumps by itself (Q-166).
 
 **Adding a dashboard tab:** nav item in `src/components/Header.tsx` → `allTabs` in
 `src/app/dashboard/settings/page.tsx` → `nav.*` key in both message files → seed

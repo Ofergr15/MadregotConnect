@@ -15,6 +15,8 @@
 import { cleanup, fireEvent, render, act } from '@testing-library/react';
 import { useRef, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { NextIntlClientProvider } from 'next-intl';
+import he from '../../messages/he.json';
 import { CharacterizationForm } from '@/components/academy/CharacterizationForm';
 import { type Characterization } from '@/lib/academy/characterization';
 import { latestEcho } from '@/lib/academy/latest-echo';
@@ -26,6 +28,7 @@ function Harness({ candidateId }: { candidateId: string }) {
   const [value, setValue] = useState<Characterization | null>(null);
   const echoes = useRef(latestEcho());
   return (
+    <NextIntlClientProvider locale="he" messages={he} timeZone="Asia/Jerusalem">
     <CharacterizationForm
       candidateId={candidateId}
       value={value}
@@ -39,6 +42,7 @@ function Harness({ candidateId }: { candidateId: string }) {
         return true;
       }}
     />
+    </NextIntlClientProvider>
   );
 }
 

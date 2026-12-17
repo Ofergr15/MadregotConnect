@@ -106,10 +106,13 @@ describe('the nine dots', () => {
   const at = (stage: string) => ({ candidateId: 'c', stage, occurredAt: '2026-10-11T08:00:00Z' });
 
   it('marks the current step and keeps the standing order grey even when it is next', () => {
-    const html = renderToStaticMarkup(<StageLine steps={candidateTimeline(card, [at('form')])} />);
+    const show = (node: React.ReactNode) => renderToStaticMarkup(
+      <NextIntlClientProvider locale="he" messages={he} timeZone="Asia/Jerusalem">{node}</NextIntlClientProvider>,
+    );
+    const html = show(<StageLine steps={candidateTimeline(card, [at('form')])} />);
     expect(html).toContain('aria-label="שיחת היכרות: השלב הנוכחי"');
     const all = ['form', 'intro_call', 'characterization', 'signup', 'test', 'analysis', 'first_plan', 'whatsapp'].map(at);
-    const end = renderToStaticMarkup(<StageLine steps={candidateTimeline(card, all)} />);
+    const end = show(<StageLine steps={candidateTimeline(card, all)} />);
     expect(end).toContain('aria-label="הוראת קבע: עוד לא"');
     expect(end).not.toContain('aria-current');
   });

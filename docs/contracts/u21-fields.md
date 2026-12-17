@@ -7,7 +7,7 @@ These go inside `answers` of `POST /api/u21/register` (see `u21-register.md`).
 |---|---|---|---|
 | firstName, lastName | string | yes | |
 | email | string | yes | valid email |
-| phone | string | yes | `0` + 8–9 digits; spaces/dashes ignored |
+| phone | string | no (optional — App Review 5.1.1(v)) | when sent non-empty: `0` + 8–9 digits; spaces/dashes ignored; missing or empty is stored as null |
 | birthDate | string `YYYY-MM-DD` | yes | age 16–21 |
 | guardianName | string | **only if age < 18** | the parent's typed full name, **2–80 characters** after the trim; dropped for adults |
 | guardianPhone | string | **only if age < 18** | same rule as `phone` (`0` + 8–9 digits; spaces/dashes ignored); dropped for adults |

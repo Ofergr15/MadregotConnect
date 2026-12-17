@@ -95,7 +95,7 @@ export function JoinFlow({ initialPath }: { initialPath?: 'club' | 'academy' | n
     if (path === 'club' && nameProblem(`${first} ${last}`) === 'not-latin') return setError('השם באנגלית, כמו ב-Strava — למשל Dana Levi');
     if (!/^\S+@\S+\.\S+$/.test(email.trim())) return setError('האימייל לא נראה תקין');
     if (suggestEmail(email) && typoOk !== email.trim()) return setError('typo');
-    if (phone.replace(/\D/g, '').length < 9) return setError('מספר נייד');
+    if (phone.trim() && phone.replace(/\D/g, '').length < 9) return setError('מספר נייד');
     if (path === 'academy') return toAcademy();
     go('marathon');
   };
@@ -165,7 +165,7 @@ export function JoinFlow({ initialPath }: { initialPath?: 'club' | 'academy' | n
       <div className="grid grid-cols-2 gap-2"><Field label={path === 'club' ? 'שם פרטי (באנגלית)' : 'שם פרטי'} value={first} onChange={setFirst} dir={path === 'club' ? 'ltr' : undefined} placeholder={path === 'club' ? 'Dana' : undefined} required /><Field label={path === 'club' ? 'שם משפחה (באנגלית)' : 'שם משפחה'} value={last} onChange={setLast} dir={path === 'club' ? 'ltr' : undefined} placeholder={path === 'club' ? 'Levi' : undefined} required /></div>
       {path === 'club' && <p className="-mt-1 px-1 text-[13px]" style={{ color: JOURNEY.soft }}>באנגלית, כדי שנזהה אותך ב־<bdi dir="ltr">Strava</bdi> וב־<bdi dir="ltr">Garmin</bdi></p>}
       <Field label="אימייל" value={email} onChange={setEmail} type="email" dir="ltr" required />
-      <Field label="נייד" value={phone} onChange={setPhone} type="tel" dir="ltr" placeholder="050-0000000" required />
+      <Field label="נייד" value={phone} onChange={setPhone} type="tel" dir="ltr" placeholder="050-0000000" />
       <p className="mt-1 px-1 text-[13px] font-extrabold" style={{ color: JOURNEY.soft }}>איך הגעת אלינו?</p>
       <div className="flex flex-wrap gap-2">{HEARD_FROM.map((h) => <Chip key={h} on={heard === h} onClick={() => setHeard(h)}>{HEARD_LABEL[h]}</Chip>)}</div>
       {(heard === 'club-member' || heard === 'other' || heard === 'race') && (

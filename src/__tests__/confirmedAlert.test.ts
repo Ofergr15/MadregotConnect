@@ -10,7 +10,32 @@ const state = {
   subs: [] as Row[],
   athletes: [] as Row[],
   written: [] as string[],
+  /** Every push_subscriptions / athletes query, with its IN list. */
+  queries: [] as Array<{ table: string; ids: string[] }>,
+  /** Make the Nth (0-based) query on a table answer with an error. */
+  failOn: {} as Record<string, number[]>,
 };
+
+/** A thenable PostgREST-ish builder over `rows`: in / gte / order / range, awaited at any point. */
+function query(table: string, rows: Row[]) {
+  const n = state.queries.filter((q) => q.table === table).length;
+  const entry = { table, ids: [] as string[] };
+  state.queries.push(entry);
+  let out = rows;
+  let range: [number, number] | null = null;
+  const b = {
+    in: (c: string, ids: string[]) => { entry.ids = ids; out = out.filter((r) => ids.includes(r[c] as string)); return b; },
+    gte: (c: string, v: string) => { out = out.filter((r) => r[c] != null && String(r[c]) >= v); return b; },
+    order: () => b,
+    range: (from: number, to: number) => { range = [from, to]; return b; },
+    then: (res: (v: { data: Row[] | null; error: unknown }) => unknown) => {
+      if ((state.failOn[table] || []).includes(n)) return Promise.resolve({ data: null, error: { message: 'boom' } }).then(res);
+      const data = range ? out.slice(range[0], range[1] + 1) : out.slice(0, 1000);
+      return Promise.resolve({ data, error: null }).then(res);
+    },
+  };
+  return b;
+}
 
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({
@@ -21,12 +46,7 @@ vi.mock('@/lib/supabase/server', () => ({
           upsert: async (row: { value: string }) => { state.written.push(row.value); state.settings = row.value; return { error: null }; },
         };
       }
-      if (table === 'push_subscriptions') {
-        return { select: () => ({ in: (_c: string, ids: string[]) => ({ gte: async (_k: string, since: string) => ({
-          data: state.subs.filter((s) => ids.includes(s.athlete_id as string) && String(s.last_success_at) >= since),
-        }) }) }) };
-      }
-      return { select: () => ({ in: async (_c: string, ids: string[]) => ({ data: state.athletes.filter((a) => ids.includes(a.id as string)) }) }) };
+      return { select: () => query(table, table === 'push_subscriptions' ? state.subs : state.athletes) };
     },
   }),
 }));
@@ -41,7 +61,7 @@ const T0 = Date.parse('2026-12-01T10:00:00Z');
 const pending = (over: Row = {}) => ({ tag: 'alert-a', title: 'Alert <b>', sentAt: new Date(T0).toISOString(), ids: ['a1', 'a2'], ...over });
 
 beforeEach(() => {
-  state.settings = null; state.subs = []; state.written = [];
+  state.settings = null; state.subs = []; state.written = []; state.queries = []; state.failOn = {};
   state.athletes = [{ id: 'a1', email: 'one@example.test' }, { id: 'a2', email: 'two@example.test' }];
   sendEmail.mockClear();
 });
@@ -85,6 +105,90 @@ describe('verifyPendingAlerts', () => {
   it('treats corrupt stored JSON as nothing pending', async () => {
     state.settings = '{not json';
     expect(await verifyPendingAlerts(T0 + CHECK_AFTER_MS)).toEqual([]);
+  });
+});
+
+describe('verifyPendingAlerts batching', () => {
+  const at = (ms: number) => new Date(T0 + ms).toISOString();
+  const count = (table: string) => state.queries.filter((q) => q.table === table).length;
+  const mixed = () => {
+    state.athletes = [
+      { id: 'a1', email: 'one@example.test' }, { id: 'a2', email: 'two@example.test' },
+      { id: 'b1', email: 'shared@example.test' }, { id: 'b2', email: 'shared@example.test' }, { id: 'b3', email: null },
+      { id: 'c1', email: 'c@example.test' },
+    ];
+    state.settings = JSON.stringify([
+      pending({ tag: 'confirmed', ids: ['a1', 'a2'] }),
+      pending({ tag: 'stale-report', sentAt: at(60_000), ids: ['a1', 'b1'] }), // a1 reported at +30s: before this send
+      pending({ tag: 'dupe-emails', ids: ['b1', 'b2', 'b3'] }),
+      pending({ tag: 'empty', ids: [] }),
+      pending({ tag: 'later', sentAt: at(10 * 60_000), ids: ['c1'] }), // not due
+    ]);
+    state.subs = [
+      { id: 's1', athlete_id: 'a1', last_success_at: at(30_000) },
+      { id: 's2', athlete_id: 'a1', last_success_at: at(20_000) },
+      { id: 's3', athlete_id: 'b1', last_success_at: at(-5_000) },
+      { id: 's4', athlete_id: 'c1', last_success_at: at(11 * 60_000) },
+    ];
+  };
+  const expected = [
+    { tag: 'confirmed', confirmed: 1, of: 2 },
+    { tag: 'stale-report', confirmed: 0, of: 2 },
+    { tag: 'dupe-emails', confirmed: 0, of: 3 },
+    { tag: 'empty', confirmed: 0, of: 0 },
+  ];
+  const emailsByTitle = () => sendEmail.mock.calls.map((c) => [...c[0].to].sort());
+
+  it('N due alerts → one push_subscriptions query and one athletes query, same per-alert outcomes', async () => {
+    mixed();
+    expect(await verifyPendingAlerts(T0 + 2 * CHECK_AFTER_MS)).toEqual(expected);
+    expect(count('push_subscriptions')).toBe(1);
+    expect(count('athletes')).toBe(1);
+    expect(state.queries.find((q) => q.table === 'push_subscriptions')!.ids.sort()).toEqual(['a1', 'a2', 'b1', 'b2', 'b3']);
+    expect(state.queries.find((q) => q.table === 'athletes')!.ids.sort()).toEqual(['a1', 'b1', 'b2', 'b3']);
+    expect(emailsByTitle()).toEqual([['one@example.test', 'shared@example.test'], ['shared@example.test']]);
+    expect(JSON.parse(state.written[0]).map((p: { tag: string }) => p.tag)).toEqual(['later']);
+  });
+
+  it('skips the athletes query entirely when every due alert was confirmed', async () => {
+    state.settings = JSON.stringify([pending({ tag: 'x' }), pending({ tag: 'y', ids: ['a2'] })]);
+    state.subs = [{ id: 's1', athlete_id: 'a2', last_success_at: at(1000) }];
+    expect(await verifyPendingAlerts(T0 + CHECK_AFTER_MS)).toEqual([{ tag: 'x', confirmed: 1, of: 2 }, { tag: 'y', confirmed: 1, of: 1 }]);
+    expect(count('push_subscriptions')).toBe(1);
+    expect(count('athletes')).toBe(0);
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
+
+  it('makes no lookups at all when every due alert has no recipients', async () => {
+    state.settings = JSON.stringify([pending({ ids: [] })]);
+    expect(await verifyPendingAlerts(T0 + CHECK_AFTER_MS)).toEqual([{ tag: 'alert-a', confirmed: 0, of: 0 }]);
+    expect(state.queries).toEqual([]);
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
+
+  it('pages past the 1000-row cap so a confirming device on page 2 still counts', async () => {
+    // 1000 of a1's devices fill page 1; a2's only report sits on page 2.
+    state.settings = JSON.stringify([pending({ ids: ['a1', 'a2'] })]);
+    state.subs = Array.from({ length: 1000 }, (_, i): Row => ({ id: `s${String(i).padStart(4, '0')}`, athlete_id: 'a1', last_success_at: at(1000) }))
+      .concat([{ id: 'z', athlete_id: 'a2', last_success_at: at(1000) }]);
+    expect(await verifyPendingAlerts(T0 + CHECK_AFTER_MS)).toEqual([{ tag: 'alert-a', confirmed: 2, of: 2 }]);
+    expect(count('push_subscriptions')).toBeGreaterThan(1);
+  });
+
+  it('a failed batched read falls back to the per-alert reads, with today\'s outcomes', async () => {
+    mixed();
+    state.failOn = { push_subscriptions: [0], athletes: [0] };
+    expect(await verifyPendingAlerts(T0 + 2 * CHECK_AFTER_MS)).toEqual(expected);
+    expect(emailsByTitle()).toEqual([['one@example.test', 'shared@example.test'], ['shared@example.test']]);
+  });
+
+  it('a per-alert fallback read that also fails only affects its own alert (unconfirmed → email)', async () => {
+    mixed();
+    // batched read fails, then the fallback read for the 1st alert ('confirmed') fails too.
+    state.failOn = { push_subscriptions: [0, 1] };
+    const res = await verifyPendingAlerts(T0 + 2 * CHECK_AFTER_MS);
+    expect(res).toEqual([{ tag: 'confirmed', confirmed: 0, of: 2 }, ...expected.slice(1)]);
+    expect(sendEmail).toHaveBeenCalledTimes(3);
   });
 });
 
