@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useLocale, useTranslations } from 'next-intl';
 import { ChevronLeft, ChevronRight, ClipboardCheck, Check, CalendarX, TrendingUp, MessageSquare } from 'lucide-react';
 import { cn, planWeekStartOf, shiftWeekStart } from '@/lib/utils';
 import { useApi } from '@/lib/api';
@@ -23,28 +24,31 @@ import { scoped } from '@/lib/academy/client-scope';
 // re-sorts: if a row looks wrong the rule is wrong, and it should be fixed where
 // it is written down and pinned, not patched in a component.
 
-const REASON: Record<QueueReason, { label: string; icon: React.ComponentType<{ className?: string }>; chip: string }> = {
+// The chip's words live in messages under `weeklyQueue.reason_<reason>`.
+const REASON: Record<QueueReason, { icon: React.ComponentType<{ className?: string }>; chip: string }> = {
   // Red for the absence, and it is the only red on the screen: a missed session is
   // the one row a person has to pick up, because the data cannot explain it.
-  missed: { label: 'החמצה', icon: CalendarX, chip: 'bg-accent-red/10 text-accent-red-ink' },
-  off_target: { label: 'מחוץ ליעד', icon: TrendingUp, chip: 'bg-band-3/10 text-band-3-ink' },
-  unreviewed: { label: 'ממתין למשוב', icon: MessageSquare, chip: 'bg-brand-600/10 text-brand-600' },
-  reviewed: { label: 'נענה', icon: Check, chip: 'bg-accent-600/10 text-accent-900' },
+  missed: { icon: CalendarX, chip: 'bg-accent-red/10 text-accent-red-ink' },
+  off_target: { icon: TrendingUp, chip: 'bg-band-3/10 text-band-3-ink' },
+  unreviewed: { icon: MessageSquare, chip: 'bg-brand-600/10 text-brand-600' },
+  reviewed: { icon: Check, chip: 'bg-accent-600/10 text-accent-900' },
 };
 
-const DAY_LABELS = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'];
+type T = ReturnType<typeof useTranslations<'weeklyQueue'>>;
+type Day = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 
-function dayLabel(date: string): string {
-  const d = new Date(`${date}T12:00:00Z`);
-  return DAY_LABELS[d.getUTCDay()] ?? '';
+function dayLabel(t: T, date: string): string {
+  const day = new Date(`${date}T12:00:00Z`).getUTCDay();
+  return Number.isNaN(day) ? '' : t(`dayShort_${day as Day}`);
 }
 
-function fmtWeekLabel(weekStart: string): string {
+function fmtWeekLabel(weekStart: string, locale: string): string {
   const start = new Date(`${weekStart}T12:00:00Z`);
   const end = new Date(start);
   end.setUTCDate(end.getUTCDate() + 6);
   const opts: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short', timeZone: 'UTC' };
-  return `${start.toLocaleDateString('he-IL', opts)} – ${end.toLocaleDateString('he-IL', opts)}`;
+  const tag = locale === 'he' ? 'he-IL' : locale;
+  return `${start.toLocaleDateString(tag, opts)} – ${end.toLocaleDateString(tag, opts)}`;
 }
 
 /**
@@ -59,15 +63,17 @@ function fmtWeekLabel(weekStart: string): string {
  * the digits at the far END of the line — "שנ׳/ק״מ מהר מהיעד 27" — so the reader
  * meets the unit before the quantity. Only the digits need isolating.
  */
-function deviationText(sec: number | null): { value: number | null; words: string; tone: string } | null {
+function deviationText(t: T, sec: number | null): { value: number | null; words: string; tone: string } | null {
   if (sec == null) return null;
-  if (sec === 0) return { value: null, words: 'בקצב היעד', tone: 'text-accent-900' };
+  if (sec === 0) return { value: null, words: t('deviationOnTarget'), tone: 'text-accent-900' };
   return sec < 0
-    ? { value: Math.abs(sec), words: 'שנ׳/ק״מ מהר מהיעד', tone: 'text-band-2-ink' }
-    : { value: Math.abs(sec), words: 'שנ׳/ק״מ אט מהיעד', tone: 'text-band-3-ink' };
+    ? { value: Math.abs(sec), words: t('deviationFaster'), tone: 'text-band-2-ink' }
+    : { value: Math.abs(sec), words: t('deviationSlower'), tone: 'text-band-3-ink' };
 }
 
 export function WeeklyQueue() {
+  const t = useTranslations('weeklyQueue');
+  const locale = useLocale();
   const [weekStart, setWeekStart] = useState(() => planWeekStartOf());
 
   const { data, isLoading } = useApi<QueueWeek & { unmigrated?: boolean }>(
@@ -83,19 +89,19 @@ export function WeeklyQueue() {
         <button
           onClick={() => setWeekStart(w => shiftWeekStart(w, -1))}
           className="p-2.5 min-h-[44px] min-w-[44px] rounded-lg text-ink-400 hover:text-ink-900 hover:bg-page transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-2 focus-visible:ring-offset-transparent"
-          aria-label="השבוע הקודם"
+          aria-label={t('prevWeek')}
         >
           <ChevronRight className="h-5 w-5" />
         </button>
         <div className="text-center min-w-[180px]">
-          <div className="text-sm font-semibold text-ink-700">{fmtWeekLabel(weekStart)}</div>
-          <div className="text-xs text-ink-400">{isCurrentWeek ? 'השבוע' : ''}</div>
+          <div className="text-sm font-semibold text-ink-700">{fmtWeekLabel(weekStart, locale)}</div>
+          <div className="text-xs text-ink-400">{isCurrentWeek ? t('thisWeek') : ''}</div>
         </div>
         <button
           onClick={() => setWeekStart(w => shiftWeekStart(w, 1))}
           disabled={isCurrentWeek}
           className="p-2.5 min-h-[44px] min-w-[44px] rounded-lg text-ink-400 hover:text-ink-900 hover:bg-page transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-2 focus-visible:ring-offset-transparent disabled:opacity-30 disabled:cursor-not-allowed"
-          aria-label="השבוע הבא"
+          aria-label={t('nextWeek')}
         >
           <ChevronLeft className="h-5 w-5" />
         </button>
@@ -123,6 +129,7 @@ export function QueueList({ week, unmigrated }: { week: QueueWeek; unmigrated?: 
   // One row open at a time. Not an accordion for tidiness — the feedback panel
   // fetches a week of laps per session, and a screen that opens all twenty at once
   // is twenty of those requests for the nineteen the mentor is not looking at.
+  const t = useTranslations('weeklyQueue');
   const [open, setOpen] = useState<string | null>(null);
   const { rows, totals } = week;
 
@@ -133,29 +140,29 @@ export function QueueList({ week, unmigrated }: { week: QueueWeek; unmigrated?: 
           completion rate does not. */}
       <div className="flex items-center justify-center gap-2 mb-4 text-xs">
         <span className="rounded-pill bg-brand-600/10 px-2.5 py-1 font-semibold text-brand-600">
-          {totals.pending} ממתינים
+          {t('totalsPending', { count: totals.pending })}
         </span>
         {totals.missed > 0 && (
           <span className="rounded-pill bg-accent-red/10 px-2.5 py-1 font-semibold text-accent-red-ink">
-            {totals.missed} החמצות
+            {t('totalsMissed', { count: totals.missed })}
           </span>
         )}
         <span className="rounded-pill bg-accent-600/10 px-2.5 py-1 font-semibold text-accent-900">
-          {totals.reviewed} נענו
+          {t('totalsReviewed', { count: totals.reviewed })}
         </span>
       </div>
 
       {unmigrated && (
         <p className="mb-4 rounded-card bg-band-3/10 px-3 py-2 text-xs text-band-3-ink">
-          טבלת המשוב עוד לא הוקמה, ולכן כל השבוע מופיע כממתין. אפשר לעבור על האימונים, אבל שמירה של משוב תיכשל.
+          {t('unmigrated')}
         </p>
       )}
 
       {rows.length === 0 ? (
         <EmptyState
           icon={ClipboardCheck}
-          title="אין למי לכתוב השבוע"
-          description="או שאין ספורטאי אקדמיה, או שלא הוגדרה תוכנית לשבוע הזה."
+          title={t('emptyTitle')}
+          description={t('emptyDescription')}
         />
       ) : (
         <div className="space-y-2.5">
@@ -174,10 +181,11 @@ export function QueueList({ week, unmigrated }: { week: QueueWeek; unmigrated?: 
 }
 
 function QueueCard({ row, open, onToggle }: { row: QueueRow; open: boolean; onToggle: () => void }) {
+  const t = useTranslations('weeklyQueue');
   const reason = REASON[row.reason];
   const Icon = reason.icon;
   const h = row.headline;
-  const dev = h ? deviationText(h.deviationSec) : null;
+  const dev = h ? deviationText(t, h.deviationSec) : null;
   // A reviewed row is finished work kept visible so the mentor can see they are
   // done, so it recedes rather than disappears.
   const done = row.reason === 'reviewed';
@@ -196,7 +204,7 @@ function QueueCard({ row, open, onToggle }: { row: QueueRow; open: boolean; onTo
           <div className="flex items-center gap-2">
             <span className="font-semibold text-ink-900 truncate" dir="auto">{row.name}</span>
             <span className={cn('shrink-0 inline-flex items-center gap-1 rounded-pill px-2 py-0.5 text-[11px] font-semibold', reason.chip)}>
-              <Icon className="h-3 w-3" /> {reason.label}
+              <Icon className="h-3 w-3" /> {t(`reason_${row.reason}`)}
             </span>
           </div>
           {/* The headline session, i.e. the reason this row is where it is. Naming it
@@ -209,11 +217,11 @@ function QueueCard({ row, open, onToggle }: { row: QueueRow; open: boolean; onTo
                direction word is the coaching decision. */
             <>
               <div className="mt-0.5 flex items-baseline gap-1.5 text-xs text-ink-400 min-w-0">
-                <span className="shrink-0">{dayLabel(h.date)}</span>
+                <span className="shrink-0">{dayLabel(t, h.date)}</span>
                 <span className="truncate" dir="auto">{h.name}</span>
               </div>
               {!h.completed ? (
-                <div className="text-xs font-semibold text-accent-red-ink">לא בוצע</div>
+                <div className="text-xs font-semibold text-accent-red-ink">{t('notDone')}</div>
               ) : dev ? (
                 <div className={cn('text-xs font-semibold', dev.tone)}>
                   {dev.value != null && <><bdi dir="ltr">{dev.value}</bdi>{' '}</>}{dev.words}
@@ -221,20 +229,20 @@ function QueueCard({ row, open, onToggle }: { row: QueueRow; open: boolean; onTo
               ) : null}
             </>
           ) : (
-            <div className="mt-0.5 text-xs text-ink-400">לא הוגדרו אימונים לשבוע הזה</div>
+            <div className="mt-0.5 text-xs text-ink-400">{t('noWorkouts')}</div>
           )}
         </div>
         <div className="shrink-0 text-end">
           <div className="text-sm font-bold tabular-nums text-ink-700">
             <bdi dir="ltr">{row.completedCount}/{row.plannedCount}</bdi>
           </div>
-          <div className="text-[11px] text-ink-400">בוצעו</div>
+          <div className="text-[11px] text-ink-400">{t('completedLabel')}</div>
         </div>
       </button>
 
       {open && h && <QueueCardBody athleteId={row.athleteId} workout={h} />}
       {open && !h && (
-        <p className="px-3.5 pb-3.5 text-xs text-ink-400">אין אימון לפתוח.</p>
+        <p className="px-3.5 pb-3.5 text-xs text-ink-400">{t('noWorkoutToOpen')}</p>
       )}
     </div>
   );
@@ -249,13 +257,14 @@ function QueueCard({ row, open, onToggle }: { row: QueueRow; open: boolean; onTo
  * cannot review one.
  */
 function QueueCardBody({ athleteId, workout }: { athleteId: string; workout: QueueRow['workouts'][number] }) {
+  const t = useTranslations('weeklyQueue');
   const seg = useSegmentReport(athleteId, workout.date, workout.completed);
 
   if (!workout.completed) {
     return (
       <div className="px-3.5 pb-3.5 -mt-1">
         <p className="rounded-lg bg-page px-3 py-2.5 text-xs text-ink-500">
-          האימון הזה לא בוצע, ולכן אין מה לדרג. מה שנשאר הוא לשאול למה.
+          {t('missedBody')}
         </p>
       </div>
     );
