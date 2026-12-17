@@ -9348,5 +9348,21 @@
     "turningOff": "מכבה…",
     "updating": "עדכון מערכת בתהליך",
     "viewAs": "תצוגה כמשתמש אחר"
+  },
+  "plansWeekStatus": {
+    "allDelivered": "לכולם יש תוכנית, והיא הגיעה לשעון.",
+    "build": "לבנות",
+    "garminNotConnected": "Garmin עדיין לא מחובר",
+    "loadError": "לא הצלחנו לטעון את מצב השבוע",
+    "oneTrainee": "מתאמן אחד",
+    "resend": "לשלוח שוב",
+    "resendRetry": "{error} · שוב",
+    "sending": "שולח…",
+    "sent": "נשלח",
+    "tileDelivered": "תוכנית נשלחה והגיעה לשעון",
+    "tileNoPlan": "עוד אין תוכנית",
+    "tileUndelivered": "נשלחה, לא הגיעה לשעון",
+    "title": "השבוע של האקדמיה",
+    "trainees": "<n>{count}</n> מתאמנים"
   }
 }
