@@ -66,9 +66,28 @@ function noteLogged(args: unknown[]): void {
 
 const text = (v: unknown): string | undefined => (typeof v === 'string' && v ? messageTemplate(v) : undefined);
 
+/** Structured codes a deliberate 501/503 carries. Never free text: a real outage can say "unavailable". */
+const DELIBERATE_CODES = new Set(['not-migrated', 'migration-pending', 'migration_pending', 'NOT_SET_UP', 'not-set-up']);
+
+/**
+ * Q-164: ~136 sites answer 501/503 on purpose when a table/column is missing or a
+ * feature isn't set up (tableMissing, columnsMissing, NOT_SET_UP). They are states,
+ * not failures: no event and no flush(2000) holding the function open. Only structured
+ * markers count; a 501/503 with prose only, or one where a real error was logged,
+ * still reports (as a warning).
+ */
+export function isDeliberateUnavailable(status: number, body: unknown, errorLogged = false): boolean {
+  if (status !== 501 && status !== 503) return false;
+  if (errorLogged) return false;
+  const b = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
+  if (b.tableMissing === true || b.columnsMissing === true || b.notSetUp === true || b.NOT_SET_UP === true) return true;
+  return typeof b.code === 'string' && DELIBERATE_CODES.has(b.code);
+}
+
 function report(status: number, body: unknown): void {
   const current = currentState();
   const state = current?.state;
+  if (isDeliberateUnavailable(status, body, !!state?.pending)) return;
   // Already reported, and nothing new was logged since: the same failure, answered.
   if (state?.reported && !state.pending) return;
 
