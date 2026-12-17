@@ -1557,6 +1557,18 @@
     "statPlannedSessions": "אימונים בתוכנית",
     "pendingRegistrations": "רישומים ממתינים",
     "pendingResults": "תוצאות ממתינות לאישור",
+    "pendingTests": {
+      "approve": "אישור",
+      "distance": "<num>{value}</num> מ׳",
+      "explain": "המתאמן הזין את המספר בעצמו. עד שתאשר, הטסט לא נכנס לגרף, לא מעדכן את קצב הסף ולא מוריד את ההתראה על טסט לא עדכני.",
+      "heartRate": "דופק <num>{value}</num>",
+      "implausible": "הקצב הזה לא נראה סביר — כנראה מרחק בק״מ במקום במטרים. כדאי לשאול לפני אישור.",
+      "perKm": "לק״מ",
+      "reject": "דחייה",
+      "title": "{count, plural, one {טסט אחד ממתין לאישור} other {<num>{count}</num> טסטים ממתינים לאישור}}",
+      "updateFailed": "לא הצלחנו לעדכן את הטסט",
+      "updating": "מעדכן…"
+    },
     "needsAttention": "דורש תשומת לב",
     "seeAll": "הצג הכל",
     "allGood": "הכל תקין",
