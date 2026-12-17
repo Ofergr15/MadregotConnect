@@ -53,12 +53,10 @@ describe('the round sends the list it showed', () => {
 
 describe('where the round is started from', () => {
   it('hangs off the stale banner, which is the sentence it answers', () => {
-    // Up to the start of the `else` branch — `lastIndexOf`, because the comment explaining the
-    // button quotes the all-current sentence too.
-    const banner = registry.slice(
-      registry.indexOf('stale.length > 0'),
-      registry.lastIndexOf('לכולם יש טסט עדכני'),
-    );
+    // Up to the start of the `else` branch, which is the all-current sentence.
+    const end = registry.indexOf("t('allCurrent')");
+    expect(end).toBeGreaterThan(-1);
+    const banner = registry.slice(registry.indexOf('stale.length > 0'), end);
     expect(banner).toContain('onStartRound');
   });
 
