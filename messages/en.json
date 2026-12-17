@@ -8211,6 +8211,17 @@
     "agoYesterday": "Yesterday",
     "agoDays": "{n} days ago"
   },
+  "maintenanceGate": {
+    "asafMessage": "You need to pass less gas in order to see the new version of the app - please update us when possible 💨",
+    "asafTitle": "Hold on, Asaf 💨",
+    "body": "Our team is working on an upgrade. Back soon!",
+    "signInAgain": "Sign in again",
+    "title": "Rebuilding the stairs 🚧",
+    "turnOff": "Turn off maintenance mode",
+    "turningOff": "Turning off…",
+    "updating": "System update in progress",
+    "viewAs": "View as another user"
+  },
   "maintenanceToggle": {
     "label": "Maintenance mode",
     "subOn": "Only allowed users can see the app",

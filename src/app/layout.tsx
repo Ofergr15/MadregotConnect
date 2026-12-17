@@ -129,11 +129,12 @@ export default async function RootLayout({
             <ImpersonationBar />
             {/* Inside the provider too: its slow-load notice has words. */}
             <ClientEventReporter />
+            {/* And so does the gate. Fixed-position, so it still covers the whole app. */}
+            <MaintenanceGate />
           </NextIntlClientProvider>
         </SerwistProvider>
         {process.env.NODE_ENV === 'development' && <DevServiceWorkerCleanup />}
         <AppSplash />
-        <MaintenanceGate />
         <DevIdentitySwitcher />
         <SpeedInsights />
       </body>
