@@ -16,7 +16,7 @@ import { postLoginPath } from '@/lib/auth/landing';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useSWRConfig } from 'swr';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { Bell, CalendarClock, Check, ChevronLeft, MapPin, Watch } from 'lucide-react';
 import { apiHeaders, useApi } from '@/lib/api';
 import { isIosDevice, isStandalone, subscribeToPush } from '@/lib/pwa';
@@ -72,16 +72,19 @@ function StravaMark({ className }: { className?: string }) {
   );
 }
 
+// Copy lives in messages/{he,en}.json under `setupGate` (`setup` holds the shared setup
+// strings; `academyGuide` the guide link).
 function Shell({ step, title, sub, badge, children, foot }: { step: number; title: ReactNode; sub?: ReactNode; badge?: ReactNode; children?: ReactNode; foot?: ReactNode }) {
+  const ts = useTranslations('setupGate');
   return (
-    <div className="fixed inset-0 z-[70] overflow-y-auto bg-[#F2F2F7]" dir="rtl" role="dialog" aria-modal="true" aria-label="הגדרת האפליקציה" data-testid="setup-gate">
+    <div className="fixed inset-0 z-[70] overflow-y-auto bg-[#F2F2F7]" dir="rtl" role="dialog" aria-modal="true" aria-label={ts('dialogLabel')} data-testid="setup-gate">
       <div className="mx-auto flex min-h-[100dvh] max-w-[480px] flex-col px-[18px] pt-[max(14px,env(safe-area-inset-top))]" style={{ color: INK }}>
         {step > 0 && (
           <>
             <div className="mb-3.5 mt-1.5 flex gap-[5px]" aria-hidden>
               {SETUP_ORDER.map((s, i) => <i key={s} className="h-[5px] flex-1 rounded-full" style={{ background: i < step ? BLUE : '#DCDCE3' }} />)}
             </div>
-            <p className="mb-1 text-[13px] font-extrabold" style={{ color: BLUE }}>שלב {step} מתוך 4</p>
+            <p className="mb-1 text-[13px] font-extrabold" style={{ color: BLUE }}>{ts('stepOf', { step })}</p>
           </>
         )}
         {badge}
@@ -131,6 +134,7 @@ function InstallStep({ onSkip }: { onSkip: () => void }) {
   const install = useInstallStep();
   const prompt = install.offer?.kind === 'prompt' ? install.offer.prompt : null;
   const name = firstName();
+  const ts = useTranslations('setupGate');
   const [ios, setIos] = useState(true);
   const [added, setAdded] = useState(false);
   useEffect(() => setIos(isIosDevice()), []);
@@ -150,21 +154,21 @@ function InstallStep({ onSkip }: { onSkip: () => void }) {
     })().catch(() => { /* the icon opens on the ordinary sign-in */ });
   }, []);
   return (
-    <Shell step={1} title={`ברוכים הבאים${name ? `, ${name}` : ''}`}
-      sub="עוד 4 צעדים קצרים ונכנסים. מתחילים בהתקנה — הכל בסרטון."
-      badge={<span className="mb-3 inline-flex items-center gap-1.5 self-start rounded-full bg-[#E3F4EA] px-3 py-1.5 text-[13.5px] font-extrabold text-[#0E7A3C]"><Check className="h-4 w-4" strokeWidth={3} aria-hidden />הבקשה שלך אושרה</span>}
+    <Shell step={1} title={`${ts('install_title')}${name ? `, ${name}` : ''}`}
+      sub={ts('install_sub')}
+      badge={<span className="mb-3 inline-flex items-center gap-1.5 self-start rounded-full bg-[#E3F4EA] px-3 py-1.5 text-[13.5px] font-extrabold text-[#0E7A3C]"><Check className="h-4 w-4" strokeWidth={3} aria-hidden />{ts('install_approved')}</span>}
       foot={added ? (
         <div className={`${CARD} flex items-center gap-3 p-3.5`} role="status">
           {/* eslint-disable-next-line @next/next/no-img-element -- the app's own icon, as it sits on the home screen */}
           <img src="/images/icon-192.png" alt="" className="h-12 w-12 shrink-0 rounded-[12px] shadow" />
-          <p className="text-[15px] font-bold leading-snug">מעולה. עכשיו סוגרים את הדפדפן ופותחים את <b>מדרגות</b> מהמסך הבית — ושם ממשיכים.</p>
+          <p className="text-[15px] font-bold leading-snug">{ts.rich('install_addedHint', { b: (c) => <b>{c}</b> })}</p>
         </div>
       ) : (
         <>
           {prompt
-            ? <Primary onClick={() => prompt.prompt()}>התקנה</Primary>
-            : <Primary onClick={() => setAdded(true)}>הוספתי למסך הבית</Primary>}
-          <Quiet onClick={onSkip}>לא מצליחים להתקין? ממשיכים בדפדפן</Quiet>
+            ? <Primary onClick={() => prompt.prompt()}>{ts('install_button')}</Primary>
+            : <Primary onClick={() => setAdded(true)}>{ts('install_added')}</Primary>}
+          <Quiet onClick={onSkip}>{ts('install_skip')}</Quiet>
         </>
       )}>
       <div className="flex min-h-0 flex-1 justify-center">
@@ -176,7 +180,7 @@ function InstallStep({ onSkip }: { onSkip: () => void }) {
           <div className={`${CARD} flex w-full items-center gap-3.5 self-start p-4`}>
             {/* eslint-disable-next-line @next/next/no-img-element -- the app's own icon */}
             <img src="/images/icon-192.png" alt="" className="h-16 w-16 rounded-[16px] shadow-md" />
-            <div><b className="block text-[17px]">מדרגות</b><span className="text-[14px]" style={{ color: SOFT }}>התקנה בלחיצה אחת, בלי חנות אפליקציות</span></div>
+            <div><b className="block text-[17px]">{ts('appName')}</b><span className="text-[14px]" style={{ color: SOFT }}>{ts('install_desktopHint')}</span></div>
           </div>
         )}
       </div>
@@ -191,12 +195,13 @@ function InstallStep({ onSkip }: { onSkip: () => void }) {
 function WatchStep({ strava, onNoWatch, busy }: { strava: boolean; onNoWatch: () => void; busy: boolean }) {
   const router = useRouter();
   const connectGarmin = () => router.push('/dashboard/profile?connectGarmin=1');
+  const ts = useTranslations('setupGate');
   return (
-    <Shell step={2} title="מחברים את Garmin"
-      sub={strava ? 'Strava כבר מחובר מההרשמה. עכשיו Garmin — כדי שנוכל לדחוף לכם אימונים לשעון.' : 'כדי שנוכל לדחוף לכם אימונים לשעון.'}
+    <Shell step={2} title={ts('watch_title')}
+      sub={strava ? ts('watch_subStrava') : ts('watch_sub')}
       foot={<>
-        <Primary onClick={connectGarmin}>חיבור Garmin</Primary>
-        <Quiet onClick={onNoWatch} disabled={busy}>אין לי Garmin — ממשיכים</Quiet>
+        <Primary onClick={connectGarmin}>{ts('watch_connectGarmin')}</Primary>
+        <Quiet onClick={onNoWatch} disabled={busy}>{ts('watch_noGarmin')}</Quiet>
       </>}>
       {/* eslint-disable-next-line @next/next/no-img-element -- the club's own photo */}
       <img src="/images/runners-group.jpg" alt="" className="mb-3 h-[120px] w-full rounded-[22px] object-cover" style={{ objectPosition: '50% 84%' }} />
@@ -204,23 +209,23 @@ function WatchStep({ strava, onNoWatch, busy }: { strava: boolean; onNoWatch: ()
         <div className="flex min-h-[64px] items-center gap-3">
           <span className="flex-1"><span className="flex items-center gap-1.5 text-[19px] font-black tracking-[-0.3px]" style={{ color: '#FC4C02' }}><StravaMark className="h-[22px] w-[22px]" />STRAVA</span></span>
           {strava ? (
-            <span className="flex items-center gap-1 rounded-full bg-[#E3F4EA] px-2.5 py-1 text-[13px] font-extrabold text-[#0E7A3C]"><Check className="h-[15px] w-[15px]" strokeWidth={3} aria-hidden />מחובר</span>
+            <span className="flex items-center gap-1 rounded-full bg-[#E3F4EA] px-2.5 py-1 text-[13px] font-extrabold text-[#0E7A3C]"><Check className="h-[15px] w-[15px]" strokeWidth={3} aria-hidden />{ts('connected')}</span>
           ) : (
-            <button type="button" onClick={() => router.push('/dashboard/profile?tab=datasource')} className="flex min-h-[44px] items-center gap-0.5 text-[14px] font-extrabold" style={{ color: BLUE }}>חיבור<ChevronLeft className="h-4 w-4" aria-hidden /></button>
+            <button type="button" onClick={() => router.push('/dashboard/profile?tab=datasource')} className="flex min-h-[44px] items-center gap-0.5 text-[14px] font-extrabold" style={{ color: BLUE }}>{ts('connect')}<ChevronLeft className="h-4 w-4" aria-hidden /></button>
           )}
         </div>
         <button type="button" onClick={connectGarmin} className="flex min-h-[74px] w-full items-center gap-3 text-start">
           <span className="flex-1">
             {/* eslint-disable-next-line @next/next/no-img-element -- the official Garmin logo (public/images/brands) */}
             <img src="/images/brands/garmin.svg" alt="Garmin" className="h-[22px] w-auto" />
-            <span className="mt-1.5 block text-[13.5px] font-semibold" style={{ color: '#6B6C76' }}>מומלץ — כך נוכל לדחוף לכם אימונים לשעון</span>
+            <span className="mt-1.5 block text-[13.5px] font-semibold" style={{ color: '#6B6C76' }}>{ts('watch_garminHint')}</span>
           </span>
-          <span className="flex items-center gap-0.5 text-[14px] font-extrabold" style={{ color: BLUE }}>חיבור<ChevronLeft className="h-4 w-4" aria-hidden /></span>
+          <span className="flex items-center gap-0.5 text-[14px] font-extrabold" style={{ color: BLUE }}>{ts('connect')}<ChevronLeft className="h-4 w-4" aria-hidden /></span>
         </button>
       </div>
       <div className="mt-3 flex items-start gap-3 rounded-[18px] border border-[#D5DAFF] bg-[#EEF0FF] p-3.5">
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white" style={{ color: BLUE }}><Watch className="h-[18px] w-[18px]" aria-hidden /></span>
-        <p className="text-[14.5px] leading-snug" style={{ color: INK }}><b className="block text-[15.5px] font-black" style={{ color: BLUE }}>הכי שווה: שניהם מחוברים</b>Strava ו-Garmin יחד — ככה אנחנו מושכים כמה שיותר נתונים, והאימונים נשלחים לשעון.</p>
+        <p className="text-[14.5px] leading-snug" style={{ color: INK }}><b className="block text-[15.5px] font-black" style={{ color: BLUE }}>{ts('watch_bothTitle')}</b>{ts('watch_bothBody')}</p>
       </div>
     </Shell>
   );
@@ -228,19 +233,22 @@ function WatchStep({ strava, onNoWatch, busy }: { strava: boolean; onNoWatch: ()
 
 // ── 3 · notifications ───────────────────────────────────────────────────────
 function PushStep({ onEnable, busy, error }: { onEnable: () => void; busy: boolean; error: string | null }) {
+  const ts = useTranslations('setupGate');
+  // The lock screen in the reader's language (he-IL as before for Hebrew).
+  const tag = useLocale() === 'en' ? 'en-GB' : 'he-IL';
   const now = new Date();
-  const time = now.toLocaleTimeString('he-IL', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Jerusalem' });
-  const day = now.toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Asia/Jerusalem' });
+  const time = now.toLocaleTimeString(tag, { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Jerusalem' });
+  const day = now.toLocaleDateString(tag, { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Asia/Jerusalem' });
   const notes = [
-    { when: 'עכשיו', text: 'האימון בעוד 20 דק׳ · נפגשים בנקודה הקבועה' },
-    { when: 'אתמול', text: 'המאמן ענה על האימון שלך' },
+    { when: ts('push_now'), text: ts('push_note1') },
+    { when: ts('push_yesterday'), text: ts('push_note2') },
   ];
   return (
-    <Shell step={3} title="מפעילים התראות" sub="רק מה שחשוב: האימון, שינויים, ותשובה מהמאמן."
+    <Shell step={3} title={ts('push_title')} sub={ts('push_sub')}
       foot={<>
         {error && <p role="alert" className="mb-1 text-center text-[14px] font-bold text-[#AD3838]">{error}</p>}
-        <Primary onClick={onEnable} disabled={busy}><Bell className="h-[19px] w-[19px]" strokeWidth={2.4} />{busy ? 'רגע…' : 'הפעלת התראות'}</Primary>
-        <p className="py-2 text-center text-[13.5px] font-bold" style={{ color: SOFT }}>אפשר לכבות כל סוג בהגדרות</p>
+        <Primary onClick={onEnable} disabled={busy}><Bell className="h-[19px] w-[19px]" strokeWidth={2.4} />{busy ? ts('push_wait') : ts('push_enable')}</Primary>
+        <p className="py-2 text-center text-[13.5px] font-bold" style={{ color: SOFT }}>{ts('push_canMute')}</p>
       </>}>
       <div className="relative mb-4 overflow-hidden rounded-[26px] px-3 pb-3.5 pt-5 text-white">
         {/* eslint-disable-next-line @next/next/no-img-element -- the club's own photo as the lock-screen wallpaper */}
@@ -254,7 +262,7 @@ function PushStep({ onEnable, busy, error }: { onEnable: () => void; busy: boole
               {/* eslint-disable-next-line @next/next/no-img-element -- the app's own icon */}
               <img src="/images/icon-192.png" alt="" className="h-[34px] w-[34px] shrink-0 rounded-[9px]" />
               <div className="min-w-0 flex-1">
-                <b className="flex justify-between text-[13.5px]">מדרגות<em className="text-[12px] font-semibold not-italic text-[#6B6C76]">{n.when}</em></b>
+                <b className="flex justify-between text-[13.5px]">{ts('appName')}<em className="text-[12px] font-semibold not-italic text-[#6B6C76]">{n.when}</em></b>
                 <p className="mt-0.5 text-[13px] leading-snug text-[#2A2B33]">{n.text}</p>
               </div>
             </div>
@@ -262,28 +270,28 @@ function PushStep({ onEnable, busy, error }: { onEnable: () => void; busy: boole
         </div>
       </div>
       <Benefits rows={[
-        [<CalendarClock key="c" className="h-[18px] w-[18px]" />, 'תזכורת לאימון בבוקר'],
-        [<MapPin key="p" className="h-[18px] w-[18px]" />, 'שינוי שעה או מקום'],
+        [<CalendarClock key="c" className="h-[18px] w-[18px]" />, ts('push_benefitMorning')],
+        [<MapPin key="p" className="h-[18px] w-[18px]" />, ts('push_benefitChange')],
       ]} />
     </Shell>
   );
 }
 
 // ── 4 · details ─────────────────────────────────────────────────────────────
-const SIZE_LABEL: Record<SizeKey, string> = { shoeSize: 'נעליים', shirtSize: 'חולצה', pantsSize: 'מכנסיים קצרים', tightsSize: 'טייץ', socksSize: 'גרביים' };
 const HEIGHTS = Array.from({ length: 81 }, (_, i) => 140 + i);
 const WEIGHTS = Array.from({ length: 91 }, (_, i) => 40 + i);
 
-function Dot() { return <span className="h-[7px] w-[7px] shrink-0 rounded-full bg-orange" aria-label="חסר" />; }
+function Dot() { const ts = useTranslations('setupGate'); return <span className="h-[7px] w-[7px] shrink-0 rounded-full bg-orange" aria-label={ts('missing')} />; }
 
 /** A settings-style row whose value opens the phone's own picker (date wheel, list wheel). */
 function PickRow({ label, value, missing, optional, children }: { label: string; value: string | null; missing: boolean; optional?: boolean; children: ReactNode }) {
+  const ts = useTranslations('setupGate');
   return (
     <label className="relative flex min-h-[52px] items-center gap-2.5 text-[16px] font-bold">
       {missing && <Dot />}
       {label}
       <span className="ms-auto flex items-center gap-1 font-extrabold" style={{ color: value ? INK : optional ? '#6B6C76' : BLUE }}>
-        {value ? <bdi dir="ltr">{value}</bdi> : optional ? 'לא חובה' : 'בחירה'}
+        {value ? <bdi dir="ltr">{value}</bdi> : optional ? ts('optional') : ts('choose')}
         <ChevronLeft className="h-4 w-4" aria-hidden />
       </span>
       {children}
@@ -305,6 +313,7 @@ function DetailsStep({ facts, onSaved }: { facts: SetupFacts; onSaved: () => voi
   const [error, setError] = useState<string | null>(null);
   const left = (birthDate ? 0 : 1) + (height ? 0 : 1) + Object.values(sizes).filter((v) => !v).length;
   const t = useTranslations('setup');
+  const ts = useTranslations('setupGate');
   // Something came in already (the academy file, the form, the registration) and the member
   // has not said it is right yet: prefilled, they only confirm or fix (Ofer 2026-11-17).
   const known = !!facts.birthDate || !!facts.heightCm || Object.values(start).some(Boolean);
@@ -322,56 +331,56 @@ function DetailsStep({ facts, onSaved }: { facts: SetupFacts; onSaved: () => voi
       await fetch(KEY, { method: 'PATCH', headers: await apiHeaders(true), body: JSON.stringify({ detailsConfirmed: true }) }).catch(() => null);
       onSaved();
     } catch {
-      setError('השמירה לא הצליחה. נסו שוב בעוד רגע.');
+      setError(ts('saveFailed'));
     } finally { setSaving(false); }
   };
 
   const shown = birthDate ? birthDate.split('-').reverse().join('.') : null;
   const rows = [
     ask.birthDate && (
-      <PickRow key="b" label="תאריך לידה" value={shown} missing={!birthDate}>
-        <input type="date" aria-label="תאריך לידה" className={overlay} value={birthDate} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setBirthDate(e.target.value)} />
+      <PickRow key="b" label={ts('birthDate')} value={shown} missing={!birthDate}>
+        <input type="date" aria-label={ts('birthDate')} className={overlay} value={birthDate} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setBirthDate(e.target.value)} />
       </PickRow>
     ),
     ask.height && (
-      <PickRow key="h" label="גובה" value={height ? `${height} ס״מ` : null} missing={!height}>
-        <select aria-label="גובה" className={overlay} value={height} onChange={(e) => setHeight(e.target.value)}>
-          <option value="">בחירה</option>{HEIGHTS.map((h) => <option key={h} value={h}>{h} ס״מ</option>)}
+      <PickRow key="h" label={ts('height')} value={height ? ts('heightCm', { n: height }) : null} missing={!height}>
+        <select aria-label={ts('height')} className={overlay} value={height} onChange={(e) => setHeight(e.target.value)}>
+          <option value="">{ts('choose')}</option>{HEIGHTS.map((h) => <option key={h} value={h}>{ts('heightCm', { n: h })}</option>)}
         </select>
       </PickRow>
     ),
     ask.weight && (
-      <PickRow key="w" label="משקל" value={weight ? `${weight} ק״ג` : null} missing={false} optional>
-        <select aria-label="משקל" className={overlay} value={weight} onChange={(e) => setWeight(e.target.value)}>
-          <option value="">לא עכשיו</option>{WEIGHTS.map((w) => <option key={w} value={w}>{w} ק״ג</option>)}
+      <PickRow key="w" label={ts('weight')} value={weight ? ts('weightKg', { n: weight }) : null} missing={false} optional>
+        <select aria-label={ts('weight')} className={overlay} value={weight} onChange={(e) => setWeight(e.target.value)}>
+          <option value="">{ts('notNow')}</option>{WEIGHTS.map((w) => <option key={w} value={w}>{ts('weightKg', { n: w })}</option>)}
         </select>
       </PickRow>
     ),
   ].filter(Boolean);
 
   return (
-    <Shell step={4} title={left > 0 ? `עוד ${left} ${left === 1 ? 'פרט' : 'פרטים'}` : 'הכל מולא'} sub={confirming ? t('confirmPrefilled') : 'בודקים שהכל נכון. מה שמילאת בהרשמה כבר כאן — אפשר לתקן כל שורה.'}
+    <Shell step={4} title={left > 0 ? ts('details_left', { left }) : ts('details_allFilled')} sub={confirming ? t('confirmPrefilled') : ts('details_sub')}
       foot={<>
         {error && <p role="alert" className="mb-1 text-center text-[14px] font-bold text-[#AD3838]">{error}</p>}
-        <Primary onClick={save} disabled={left > 0 || saving}>{saving ? 'שומרים…' : left > 0 ? `${left === 1 ? 'נשאר 1' : `נשארו ${left}`} · שמירה` : confirming ? t('confirmAllRight') : 'שמירה'}</Primary>
+        <Primary onClick={save} disabled={left > 0 || saving}>{saving ? ts('saving') : left > 0 ? ts('details_leftSave', { left }) : confirming ? t('confirmAllRight') : ts('save')}</Primary>
       </>}>
       {rows.length > 0 && (
         <div className={`${CARD} mb-3.5 px-3.5 [&>*+*]:border-t [&>*+*]:border-[#EFEFF3]`}>{rows}</div>
       )}
       {ask.sizes.length > 0 && (
         <>
-          <p className="mb-[7px] ms-1.5 text-[13px] font-extrabold" style={{ color: '#6B6C76' }}>מידות ביגוד</p>
+          <p className="mb-[7px] ms-1.5 text-[13px] font-extrabold" style={{ color: '#6B6C76' }}>{ts('sizesTitle')}</p>
           <div className={`${CARD} mb-4 [&>*+*]:border-t [&>*+*]:border-[#EFEFF3]`}>
             {ask.sizes.map((k) => (
               <div key={k} className="px-3.5 pb-3.5 pt-3">
                 <div className="mb-2 flex items-center justify-between text-[15px] font-extrabold">
-                  {SIZE_LABEL[k]}
-                  {sizes[k] ? <Check className="h-4 w-4 text-[#0E7A3C]" strokeWidth={3} aria-label="נבחר" /> : <span className="text-[12.5px] text-[#C2410C]">חסר</span>}
+                  {ts(`size_${k}`)}
+                  {sizes[k] ? <Check className="h-4 w-4 text-[#0E7A3C]" strokeWidth={3} aria-label={ts('picked')} /> : <span className="text-[12.5px] text-[#C2410C]">{ts('missing')}</span>}
                 </div>
                 {k === 'shoeSize' ? (
                   <ShoeChips value={sizes.shoeSize} onPick={(v) => setSizes({ ...sizes, shoeSize: v })} />
                 ) : (
-                  <div className="flex rounded-[12px] bg-[#EEEEF2] p-[3px]" dir="ltr" role="radiogroup" aria-label={SIZE_LABEL[k]}>
+                  <div className="flex rounded-[12px] bg-[#EEEEF2] p-[3px]" dir="ltr" role="radiogroup" aria-label={ts(`size_${k}`)}>
                     {(k === 'socksSize' ? SOCK_SIZES : CLOTHING_SIZES).map((o) => (
                       <button key={o} type="button" role="radio" aria-checked={sizes[k] === o} onClick={() => setSizes({ ...sizes, [k]: o })}
                         className="min-h-[44px] flex-1 rounded-[9px] text-[14px] font-extrabold"
@@ -392,11 +401,12 @@ function DetailsStep({ facts, onSaved }: { facts: SetupFacts; onSaved: () => voi
 
 function ShoeChips({ value, onPick }: { value: string | null; onPick: (v: string) => void }) {
   // Opens on the common sizes (the row scrolls both ways for the rest).
+  const ts = useTranslations('setupGate');
   useEffect(() => {
     document.getElementById(`shoe-${value || '42'}`)?.scrollIntoView({ inline: 'center', block: 'nearest' });
   }, [value]);
   return (
-    <div className="-mx-3.5 flex gap-1.5 overflow-x-auto px-3.5 pb-1 [scrollbar-width:none]" dir="ltr" role="radiogroup" aria-label="מידת נעליים">
+    <div className="-mx-3.5 flex gap-1.5 overflow-x-auto px-3.5 pb-1 [scrollbar-width:none]" dir="ltr" role="radiogroup" aria-label={ts('shoeSizeLabel')}>
       {EU_SHOE_SIZES.map((o) => (
         <button key={o} id={`shoe-${o}`} type="button" role="radio" aria-checked={value === o} onClick={() => onPick(o)}
           className="h-11 min-w-[48px] shrink-0 rounded-[12px] px-2 text-[14px] font-extrabold"
@@ -412,20 +422,21 @@ function ShoeChips({ value, onPick }: { value: string | null; onPick: (v: string
 function DoneStep({ garmin, strava, installed, push, onClose, onGuide }: { garmin: boolean; strava: boolean; installed: boolean; push: boolean; onClose: () => void; onGuide?: () => void }) {
   const name = firstName();
   const tg = useTranslations('academyGuide');
+  const ts = useTranslations('setupGate');
   // Only what is true: a member who came in by email code has no Strava, and one who
   // continued in Safari has no home-screen app or notifications yet (2026-10-21).
   const watch: [string, string?] = garmin
-    ? [strava ? 'Strava ו-Garmin מחוברים' : 'Garmin מחובר', 'הריצה הבאה תיכנס לבד']
-    : [strava ? 'Strava מחובר' : 'נכנסת עם קוד במייל', 'Garmin — אפשר לחבר בפרופיל'];
+    ? [strava ? ts('done_bothConnected') : ts('done_garminConnected'), ts('done_nextRun')]
+    : [strava ? ts('done_stravaConnected') : ts('done_emailCode'), ts('done_garminLater')];
   const items: Array<[string, string?]> = [
-    installed ? ['האפליקציה במסך הבית'] : ['ממשיכים בדפדפן', 'אפשר להתקין אחר כך מהפרופיל'],
+    installed ? [ts('done_installed')] : [ts('done_browser'), ts('done_installLater')],
     watch,
-    ...(push ? [['התראות פועלות'] as [string]] : []),
-    ['הפרטים מלאים'],
+    ...(push ? [[ts('done_push')] as [string]] : []),
+    [ts('done_details')],
   ];
   return (
     <Shell step={0} title={null} foot={<>
-      <Primary onClick={onClose}>לאפליקציה</Primary>
+      <Primary onClick={onClose}>{ts('done_toApp')}</Primary>
       {/* An academy trainee: the day-one guide (lib/academy/guide.ts) — the plan, the coach, the feedback. */}
       {onGuide && (
         <button type="button" onClick={onGuide} className="flex min-h-[48px] items-center justify-center gap-0.5 text-[15.5px] font-extrabold" style={{ color: BLUE }} data-testid="setup-guide-link">
@@ -435,8 +446,8 @@ function DoneStep({ garmin, strava, installed, push, onClose, onGuide }: { garmi
     </>}>
       <div className="flex flex-1 flex-col items-center justify-center text-center">
         <span className="mb-[18px] flex h-24 w-24 items-center justify-center rounded-full bg-[#E3F4EA] text-[#0E7A3C]"><Check className="h-12 w-12" strokeWidth={3} /></span>
-        <h1 className="mb-1 text-[29px] font-black tracking-[-0.6px]">הכל מוכן{name ? `, ${name}` : ''}</h1>
-        <p className="text-[15.5px]" style={{ color: SOFT }}>נתראה באימון הבא</p>
+        <h1 className="mb-1 text-[29px] font-black tracking-[-0.6px]">{ts('done_title')}{name ? `, ${name}` : ''}</h1>
+        <p className="text-[15.5px]" style={{ color: SOFT }}>{ts('done_sub')}</p>
         <div className={`${CARD} mt-[18px] w-full px-3.5 py-1 text-start`}>
           {items.map(([t, s], i) => (
             <div key={t} className="flex items-center gap-2.5 py-3 text-[15.5px] font-extrabold" style={i ? { borderTop: `1px solid ${LINE}` } : undefined}>
@@ -458,6 +469,7 @@ export function SetupGate({ onActive }: { onActive?: (on: boolean) => void }) {
   const router = useRouter();
   const { isAcademyMember, isAcademyOnly } = useNavIdentity();
   const computer = useIsComputer();
+  const ts = useTranslations('setupGate');
   // ?setup=1 turns the super user's preview on for this tab (the server refuses anyone else).
   const [preview, setPreview] = useState(false);
   useEffect(() => {
@@ -549,8 +561,8 @@ export function SetupGate({ onActive }: { onActive?: (on: boolean) => void }) {
       setBusy(false);
       if (r.ok) await refresh();
       else setPushError(r.error === 'permission_denied'
-        ? 'ההתראות חסומות. הגדרות ← מדרגות ← התראות, מפעילים וחוזרים.'
-        : 'זה לא הצליח הפעם. נסו שוב בעוד דקה.');
+        ? ts('push_blocked')
+        : ts('push_failed'));
     }} />;
   }
   return data ? <DetailsStep facts={data} onSaved={refresh} /> : null;

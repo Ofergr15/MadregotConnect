@@ -94,6 +94,8 @@ export default function AcademyJoinPage() {
         body: JSON.stringify({ inviteToken: token, email: garminEmail, mfaCode, sessionId: mfaSessionId }),
       });
       const data = await res.json();
+      // Rate-limited after the code was accepted: keep the session so the next tap resumes.
+      if (data.resumeSessionId) setMfaSessionId(data.resumeSessionId);
       if (!res.ok) throw new Error(data.message || data.error || to('verificationFailed'));
       await saveConnection();
     } catch (err: any) {

@@ -123,7 +123,8 @@ export interface SetupOptions {
 
 export function computeSetupState(input: SetupInput, options: SetupOptions = {}): SetupState {
   const connected = hasWorkingSource(input);
-  const personalFilled = filled(input.phone, input.birthDate, input.gender);
+  // Phone is not counted (App Review 5.1.1(v)): it is optional, so it must not hold the item open.
+  const personalFilled = filled(input.birthDate, input.gender);
   // Five, not two. The club orders shirts, pants, tights and socks, and until 100
   // only the shirt was ever asked for — so this task deliberately reopens for
   // members who had already "finished" it. That reopening IS the mechanism: the
@@ -142,8 +143,8 @@ export function computeSetupState(input: SetupInput, options: SetupOptions = {})
       meta: input.dataSource ? { source: input.dataSource } : undefined,
     },
     { key: 'photo', done: !!input.avatarUrl },
-    { key: 'personalInfo', done: personalFilled === 3, meta: { filled: personalFilled, total: 3,
-      missing: missing([['birthDate', input.birthDate], ['gender', input.gender], ['phone', input.phone]]) } },
+    { key: 'personalInfo', done: personalFilled === 2, meta: { filled: personalFilled, total: 2,
+      missing: missing([['birthDate', input.birthDate], ['gender', input.gender]]) } },
     { key: 'sizes', done: sizesFilled === 5, meta: { filled: sizesFilled, total: 5,
       missing: missing([['shoeSize', input.shoeSize], ['shirtSize', input.shirtSize], ['pantsSize', input.pantsSize],
         ['tightsSize', input.tightsSize], ['socksSize', input.socksSize]]) } },
