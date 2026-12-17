@@ -9348,5 +9348,21 @@
     "turningOff": "Turning off…",
     "updating": "System update in progress",
     "viewAs": "View as another user"
+  },
+  "myTestsCard": {
+    "inDays": "In {days} days",
+    "latest": "Latest",
+    "next": "Next",
+    "nextUnscheduled": "To be arranged",
+    "nextWithCoach": "with the coach",
+    "perKm": "/km",
+    "previous": "Previous",
+    "slotConfirmed": "Confirmed",
+    "slotProposed": "Proposed",
+    "testKind": "Threshold test",
+    "title": "My tests",
+    "today": "Today",
+    "tomorrow": "Tomorrow",
+    "whatIsTest": "A threshold test is a 30-minute all-out run. The distance you cover sets the paces your workouts are written at."
   }
 }
