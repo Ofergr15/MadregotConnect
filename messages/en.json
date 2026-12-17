@@ -8148,11 +8148,23 @@
     "activeWeeks": "Active weeks (last year)"
   },
   "roleSwitcher": {
-    "switchedTo": "Switched to the {view} view",
-    "myView": "My view",
     "chipAria": "View: {view}. Switch view",
+    "chip_admin": "Admin",
+    "chip_coach": "Coach",
+    "chip_manager": "Manager",
+    "chip_runner": "Runner",
+    "description_admin": "Everything, including club management",
+    "description_coach": "My trainees",
+    "description_manager": "The whole academy, new members and coaches",
+    "description_runner": "My workouts, feed and plan",
+    "label_admin": "Admin",
+    "label_coach": "Coach",
+    "label_manager": "Academy manager",
+    "label_runner": "Runner",
+    "myView": "My view",
+    "sheetHint": "You can switch back any time from the label at the top of the screen",
     "sheetTitle": "Which view do you want to switch to?",
-    "sheetHint": "You can switch back any time from the label at the top of the screen"
+    "switchedTo": "Switched to the {view} view"
   },
   "draftsWaiting": {
     "title": "Waiting for your approval · {count}",
