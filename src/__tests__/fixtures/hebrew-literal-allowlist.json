@@ -121,7 +121,6 @@
   "components/NotificationCenter.tsx",
   "components/NotificationPrefs.tsx",
   "components/PersonalRecords.tsx",
-  "components/RegistrationsQueue.tsx",
   "components/RoleWelcome.tsx",
   "components/ShareSheet.tsx",
   "components/ShoeManager.tsx",
