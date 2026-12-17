@@ -1,4 +1,28 @@
 {
+  "academyChatList": {
+    "badgeWaiting": "Waiting",
+    "coachLine": "Coach: {names}",
+    "ctaOpen": "Open",
+    "ctaWrite": "Write",
+    "degraded": "Chat is unavailable right now — the list has no recent messages.",
+    "emptyFiltered": "No matching conversations.",
+    "emptyNone": "No trainees in the academy.",
+    "filterAll": "All",
+    "filterMine": "Mine",
+    "filterUnread": "Unread",
+    "filterWaiting": "Waiting on me",
+    "lastMessage": "Last message {time}",
+    "newChat": "New conversation",
+    "noMessageYet": "No message written yet",
+    "quietDays": "Quiet <num>{days}</num> days",
+    "search": "Search",
+    "searchPlaceholder": "Search a trainee or message",
+    "sectionAllMine": "All my trainees",
+    "sectionNoThread": "No conversation yet",
+    "sectionRecent": "Recent",
+    "sectionWaiting": "Waiting for a reply",
+    "traineeName": "Trainee name"
+  },
   "academyCompliance": {
     "day0": "Sun",
     "day1": "Mon",
