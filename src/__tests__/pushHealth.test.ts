@@ -1,5 +1,31 @@
 import { describe, expect, it } from 'vitest';
-import { pushLooksDead, lastReceipt } from '@/lib/push-health';
+import { pushLooksDead, lastReceipt, countIosDevices } from '@/lib/push-health';
+
+describe('countIosDevices (Q-141)', () => {
+  const fake = (res: { count: number | null; error: unknown }, seen: unknown[] = []) => ({
+    from: (t: string) => {
+      seen.push(['from', t]);
+      return {
+        select: (c: string, o: unknown) => {
+          seen.push(['select', c, o]);
+          const q = {
+            eq: (k: string, v: string) => { seen.push(['eq', k, v]); return q; },
+            is: (k: string, v: null) => { seen.push(['is', k, v]); return Promise.resolve(res); },
+          };
+          return q;
+        },
+      };
+    },
+  });
+  it('counts live iOS rows with a head-only select (no row data leaves the DB)', async () => {
+    const seen: unknown[] = [];
+    expect(await countIosDevices(fake({ count: 2, error: null }, seen))).toBe(2);
+    expect(seen).toEqual([['from', 'athlete_devices'], ['select', 'id', { count: 'exact', head: true }], ['eq', 'platform', 'ios'], ['is', 'revoked_at', null]]);
+  });
+  it('is null when the table cannot be read', async () => {
+    expect(await countIosDevices(fake({ count: null, error: { message: 'x' } }))).toBeNull();
+  });
+});
 
 const NOW = Date.parse('2026-10-16T12:00:00Z');
 const dev = (created: string, last: string | null) => ({ created_at: created, last_success_at: last });

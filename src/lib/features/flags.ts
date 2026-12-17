@@ -711,6 +711,8 @@ export const FEATURES = {
    *  track, coach, season Zoom, academy content/events, goals) and /api/academy/online/goals (coaches set, the
    *  member ticks). Per caller; off = 404 on every online route. Migration 411. lib/academy/online.ts. */
   native_academy_online: { label: 'האקדמיה אונליין: תוכן, זום ויעדים אישיים (אפליקציה)', defaultEnabled: false },
+  /** Native academy hub screen. */
+  native_academy_hub: { label: 'מרכז האקדמיה (אפליקציה)', defaultEnabled: false },
   /** Roi 12.12 item 12 (option a, native r-ai-suggest): "הצעה לשבוע הבא" — GET/PUT /api/coach/week-suggestion and
    *  POST …/:id/approve. Staff only; a deterministic draft (no LLM) in its own table (migration 409) that runners
    *  never read; approve copies it into weekly_plans as a draft week. Off = 404. lib/coach/week-suggestion.ts. */
