@@ -8214,13 +8214,13 @@
     "yesterday": "אתמול"
   },
   "statisticsScreen": {
-    "totalKm": "ק״מ סה״כ",
-    "totalHours": "שעות ריצה",
-    "totalRuns": "ריצות",
+    "activeWeeks": "שבועות פעילים (שנה אחרונה)",
     "consistency": "עקביות",
     "currentStreak": "רצף נוכחי (שבועות)",
     "longestStreak": "הרצף הארוך ביותר",
-    "activeWeeks": "שבועות פעילים (שנה אחרונה)"
+    "totalHours": "שעות ריצה",
+    "totalKm": "ק״מ סה״כ",
+    "totalRuns": "ריצות"
   },
   "roleSwitcher": {
     "switchedTo": "עברת לתצוגת {view}",
