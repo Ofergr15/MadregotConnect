@@ -6,22 +6,54 @@ import { hardReload, isStaleBundleError } from '@/lib/recover';
 /**
  * The screen a user sees when something in the app threw.
  *
- * ⚠️ Copy is hardcoded Hebrew, NOT next-intl. An error screen must not be able to
+ * ⚠️ This file does NOT import next-intl. An error screen must not be able to
  * throw, and reaching for a translation provider is reaching for one more thing
  * that can be the very thing that broke — the boundary above `NextIntlClientProvider`
- * would have no messages at all. Same reason there is no `Card`/`Button` import
- * here: plain elements only, so this file's dependencies cannot be the cause of
- * the crash it is reporting.
+ * (`global-error.tsx`) would have no messages at all. So the copy comes in as a
+ * plain `copy` prop: the boundaries inside the provider render
+ * `LocalizedCrashScreen`, which reads `crashScreen.*` from messages/ and passes it
+ * down; `global-error` passes nothing and gets `HE_CRASH_COPY`, the Hebrew from
+ * messages/he.json kept inline (pinned equal by crashScreenI18n.test.tsx). Same
+ * reason there is no `Card`/`Button` import here: plain elements only, so this
+ * file's dependencies cannot be the cause of the crash it is reporting.
  *
  * Two different offers, because there are two different failures:
  *  - a stale bundle after a deploy, which `retry()` can never fix (it re-imports
  *    the same dead chunk URL) and only a cache-drop-and-reload will;
  *  - anything else, where re-rendering is a real chance and worth one button.
  */
+export type CrashCopy = {
+  staleTitle: string;
+  staleBody: string;
+  title: string;
+  body: string;
+  retry: string;
+  reload: string;
+  reloading: string;
+  home: string;
+};
+
+/**
+ * messages/he.json `crashScreen.*`, inline, for the one boundary that renders with
+ * no provider above it. Must match he.json exactly — crashScreenI18n.test.tsx.
+ */
+export const HE_CRASH_COPY: CrashCopy = {
+  staleTitle: 'מעדכנים לגרסה החדשה',
+  staleBody: 'יצאה גרסה חדשה של האפליקציה. אנחנו טוענים אותה עכשיו — זה ייקח רגע.',
+  title: 'משהו נתקע',
+  body: 'זו תקלה אצלנו, לא משהו שעשית. אפשר לנסות שוב, ואם זה חוזר — טעינה מחדש כמעט תמיד פותרת.',
+  retry: 'נסו שוב',
+  reload: 'טעינה מחדש',
+  reloading: 'טוען…',
+  home: 'חזרה לדף הבית',
+};
+
 export function CrashScreen({
   error,
   retry,
   scope,
+  copy = HE_CRASH_COPY,
+  dir = 'rtl',
 }: {
   error: Error & { digest?: string };
   /**
@@ -32,6 +64,9 @@ export function CrashScreen({
   retry?: () => void;
   /** Where this boundary sits, so a report says which tree died. */
   scope: string;
+  /** Translated copy; defaults to the Hebrew, for the boundary with no provider. */
+  copy?: CrashCopy;
+  dir?: 'rtl' | 'ltr';
 }) {
   const stale = isStaleBundleError(error);
   const [working, setWorking] = useState(false);
@@ -58,7 +93,7 @@ export function CrashScreen({
 
   return (
     <div
-      dir="rtl"
+      dir={dir}
       style={{
         minHeight: '100vh',
         display: 'flex',
@@ -90,12 +125,10 @@ export function CrashScreen({
         </div>
 
         <h1 style={{ fontSize: '22px', fontWeight: 700, margin: '0 0 10px' }}>
-          {stale ? 'מעדכנים לגרסה החדשה' : 'משהו נתקע'}
+          {stale ? copy.staleTitle : copy.title}
         </h1>
         <p style={{ fontSize: '15px', lineHeight: 1.6, color: '#2D2E38', margin: '0 0 22px' }}>
-          {stale
-            ? 'יצאה גרסה חדשה של האפליקציה. אנחנו טוענים אותה עכשיו — זה ייקח רגע.'
-            : 'זו תקלה אצלנו, לא משהו שעשית. אפשר לנסות שוב, ואם זה חוזר — טעינה מחדש כמעט תמיד פותרת.'}
+          {stale ? copy.staleBody : copy.body}
         </p>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
@@ -115,7 +148,7 @@ export function CrashScreen({
                 cursor: 'pointer',
               }}
             >
-              נסו שוב
+              {copy.retry}
             </button>
           )}
           <button
@@ -138,7 +171,7 @@ export function CrashScreen({
               opacity: working ? 0.6 : 1,
             }}
           >
-            {working ? 'טוען…' : 'טעינה מחדש'}
+            {working ? copy.reloading : copy.reload}
           </button>
           {!stale && (
             // A plain <a>, not next/link, on purpose: Link routes client-side through
@@ -155,7 +188,7 @@ export function CrashScreen({
                 padding: '8px',
               }}
             >
-              חזרה לדף הבית
+              {copy.home}
             </a>
           )}
         </div>
