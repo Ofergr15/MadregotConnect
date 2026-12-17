@@ -9136,5 +9136,21 @@
     "uploadTitle": "ייבוא מהקובץ",
     "waitingAccount": "יש לו חשבון שמחכה · {why}",
     "withResults": "ל־<num>{n}</num> יש תוצאות מ״מדדים וקצבים״ — הן יחכו למאמן בבסיס הקצב."
+  },
+  "coachSpaceRunners": {
+    "title": "רצים",
+    "all": "כולם",
+    "notRun": "לא רצו",
+    "pain": "כאב",
+    "noWatch": "בלי שעון",
+    "searchPlaceholder": "חיפוש רץ…",
+    "searchLabel": "חיפוש רץ",
+    "empty": "אין רצים בסינון הזה",
+    "flagPain": "· כאב",
+    "flagNoWatch": "· בלי שעון",
+    "flagNotRan": "· לא רץ השבוע",
+    "lastWeek": "שבוע שעבר",
+    "thisWeek": "השבוע",
+    "hint": "· נגיעה ברץ פותחת את הכרטיס"
   }
 }

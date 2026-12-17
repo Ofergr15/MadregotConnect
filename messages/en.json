@@ -9136,5 +9136,21 @@
     "uploadTitle": "Import from file",
     "waitingAccount": "Has an account waiting · {why}",
     "withResults": "<num>{n}</num> have results from \"Metrics and paces\" — they'll wait for the coach in the pace base."
+  },
+  "coachSpaceRunners": {
+    "title": "Runners",
+    "all": "All",
+    "notRun": "Didn't run",
+    "pain": "Pain",
+    "noWatch": "No watch",
+    "searchPlaceholder": "Search runners…",
+    "searchLabel": "Search runners",
+    "empty": "No runners match this filter",
+    "flagPain": "· Pain",
+    "flagNoWatch": "· No watch",
+    "flagNotRan": "· Hasn't run this week",
+    "lastWeek": "Last week",
+    "thisWeek": "This week",
+    "hint": "· Tap a runner to open their card"
   }
 }
