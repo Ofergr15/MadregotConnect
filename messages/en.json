@@ -8528,14 +8528,14 @@
     "agoDays": "{n} days ago"
   },
   "maintenanceToggle": {
-    "label": "Maintenance mode",
-    "subOn": "Only allowed users can see the app",
-    "subOff": "The app is open to everyone",
+    "add": "Add",
     "allowlistTitle": "Allowed during maintenance",
     "emptyWarning": "⚠️ Nobody is allowed — turning maintenance on will lock everyone out. Add users below.",
-    "add": "Add",
+    "label": "Maintenance mode",
+    "noMoreUsers": "No more users",
     "pickUser": "Choose a user",
-    "noMoreUsers": "No more users"
+    "subOff": "The app is open to everyone",
+    "subOn": "Only allowed users can see the app"
   },
   "academyAdmin": {
     "title": "Academy management",
