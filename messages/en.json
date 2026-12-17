@@ -7743,6 +7743,30 @@
       "Saturday"
     ]
   },
+  "personalRecords": {
+    "bestMonth": "Highest-volume month",
+    "bestMonthBadge": "Vol",
+    "footnote": "Worked out automatically from your runs (Garmin / Strava). The time for an exact distance is based on what the watch measured, so it may differ slightly from an official race time.",
+    "fromSegment": "Fastest stretch within a longer run",
+    "km": "{km} km",
+    "longestRun": "Longest run",
+    "measuredByWatch": "Measured by the watch: <n>{km}</n> km in <n>{time}</n>",
+    "months": {
+      "april": "April",
+      "august": "August",
+      "december": "December",
+      "february": "February",
+      "january": "January",
+      "july": "July",
+      "june": "June",
+      "march": "March",
+      "may": "May",
+      "november": "November",
+      "october": "October",
+      "september": "September"
+    },
+    "title": "Personal records"
+  },
   "personalWorkout": {
     "closed": "This screen isn't open yet.",
     "title": "Personal workout to the watch",
