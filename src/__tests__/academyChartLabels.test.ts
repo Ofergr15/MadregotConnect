@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { labelledIndexes, monthLabel } from '@/components/academy/ImprovementChart';
+import { labelledIndexes, monthLabel, MONTH_KEYS } from '@/components/academy/ImprovementChart';
+import he from '../../messages/he.json';
+import en from '../../messages/en.json';
+
+const HE_MONTHS = MONTH_KEYS.map(k => he.improvementChart.months[k]);
+const EN_MONTHS = MONTH_KEYS.map(k => en.improvementChart.months[k]);
 
 /**
  * The improvement graph's x axis. Two defects found by reading the 375px screenshot, and
@@ -11,10 +16,15 @@ describe('monthLabel', () => {
   it('names the month, so it cannot be read as a day', () => {
     // `09.26` was the old format, on a card whose table prints the same test as `15.09.26`.
     // Two dot-separated dates in two different orders, three centimetres apart.
-    expect(monthLabel('2026-09-14')).toBe('ספט׳ 26');
-    expect(monthLabel('2026-02-18')).toBe('פבר׳ 26');
-    expect(monthLabel('2027-01-03')).toBe('ינו׳ 27');
-    expect(monthLabel('2026-12-31')).toBe('דצמ׳ 26');
+    expect(monthLabel('2026-09-14', HE_MONTHS)).toBe('ספט׳ 26');
+    expect(monthLabel('2026-02-18', HE_MONTHS)).toBe('פבר׳ 26');
+    expect(monthLabel('2027-01-03', HE_MONTHS)).toBe('ינו׳ 27');
+    expect(monthLabel('2026-12-31', HE_MONTHS)).toBe('דצמ׳ 26');
+  });
+
+  it('uses the locale month names it is given', () => {
+    expect(monthLabel('2026-09-14', EN_MONTHS)).toBe('Sep 26');
+    expect(monthLabel('2027-01-03', EN_MONTHS)).toBe('Jan 27');
   });
 });
 
