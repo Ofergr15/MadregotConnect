@@ -143,7 +143,7 @@ export const U21_FIELDS: U21Field[] = [
   { section: 'פרטים אישיים', key: 'firstName', label: 'שם פרטי', type: 'text', required: true },
   { section: 'פרטים אישיים', key: 'lastName', label: 'שם משפחה', type: 'text', required: true },
   { section: 'פרטים אישיים', key: 'email', label: 'אימייל', type: 'email', required: true },
-  { section: 'פרטים אישיים', key: 'phone', label: 'מספר נייד', type: 'tel', required: true, placeholder: '050-0000000' },
+  { section: 'פרטים אישיים', key: 'phone', label: 'מספר נייד', type: 'tel', placeholder: '050-0000000' },
   { section: 'פרטים אישיים', key: 'birthDate', label: 'תאריך לידה', type: 'date', required: true },
   { section: 'פרטים אישיים', key: 'guardianName', label: 'שם הורה / אפוטרופוס', type: 'text', required: true },
   { section: 'פרטים אישיים', key: 'guardianPhone', label: 'טלפון הורה / אפוטרופוס', type: 'tel', required: true },
@@ -243,7 +243,9 @@ export function validateU21Intake(track: unknown, answers: U21Answers, now = new
   }
   for (const k of ['phone', 'guardianPhone']) {
     const v = answers[k];
-    if (typeof v === 'string' && v && fieldVisible(k, answers, age) && !PHONE_RE.test(normPhone(v))) errors[k] = 'מספר טלפון לא תקין';
+    // `phone` is optional (App Review 5.1.1(v)): missing or empty passes; anything sent is still checked.
+    if (v !== undefined && v !== null && v !== '' && typeof v !== 'string' && fieldVisible(k, answers, age)) errors[k] = 'ערך לא תקין';
+    if (typeof v === 'string' && v.trim() && fieldVisible(k, answers, age) && !PHONE_RE.test(normPhone(v))) errors[k] = 'מספר טלפון לא תקין';
   }
   if (typeof answers.birthDate === 'string' && answers.birthDate && !errors.birthDate) {
     if (age === null) errors.birthDate = 'תאריך לא תקין';

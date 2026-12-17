@@ -1046,6 +1046,9 @@ ship in parallel; bumping from your own branch's base made numbers run backwards
 repeat (2.41.232–2.41.239 shipped twice, 2026-10-18/19), which breaks What's New, the
 releases table and the "stuck on an old version" detector. Run it last, right before
 the release commit, after rebasing on origin/main.
+`npm run version:bump -- --if-live` bumps only when main's version is already live on
+`production` (prints `skip: …` otherwise) — the mode for automation, since the release
+train ships the approved SHA verbatim and never bumps by itself (Q-166).
 
 **Adding a dashboard tab:** nav item in `src/components/Header.tsx` → `allTabs` in
 `src/app/dashboard/settings/page.tsx` → `nav.*` key in both message files → seed
