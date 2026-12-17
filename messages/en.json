@@ -11073,5 +11073,25 @@
     "stopsNote": "Stops: <n>{time}</n>",
     "strideTitle": "Stride length",
     "vo2Sub": "From Garmin, over your recent runs"
+  },
+  "testRoundSheet": {
+    "broke": "{count, plural, one {1 invitation failed} other {<b>#</b> invitations failed}} — you can schedule the round again, and anyone who already got an invitation won't get a second one.",
+    "clashed": "{count, plural, one {1 trainee} other {<b>#</b> trainees}} already had an open invitation, which was left as it is:",
+    "close": "Close",
+    "invitesSent": "{count, plural, one {1 invitation sent.} other {<b>#</b> invitations sent.}}",
+    "monthsAgo": "<b>{n}</b> months ago",
+    "neverTested": "No test",
+    "notInRound": "Not in the round: {parts}.",
+    "pickADay": "Pick at least one day.",
+    "sendFailed": "Sending the round failed. You can try again — anyone who already got an invitation won't get a second one.",
+    "sendInvites": "{count, plural, one {Send 1 invitation} other {Send <b>#</b> invitations}}",
+    "sending": "Sending…",
+    "skippedCurrent": "{count, plural, one {1 trainee with a current test} other {# with a current test}}",
+    "skippedInvited": "{count, plural, one {1 with an open invitation} other {# with an open invitation}}",
+    "tableMissing": "The invitations table hasn't been set up in the database yet.",
+    "title": "Schedule a test round",
+    "uncheckedInvitations": "We couldn't check who has already been invited. Anyone with an open invitation keeps it — it won't be overwritten.",
+    "whichTest": "Which test",
+    "who": "In the round · {n}"
   }
 }
