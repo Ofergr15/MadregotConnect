@@ -134,7 +134,6 @@
   "components/academy/TestAnalysisSheet.tsx",
   "components/academy/TestBoard.tsx",
   "components/academy/TestRegistry.tsx",
-  "components/academy/TestRoundSheet.tsx",
   "components/academy/ThreadInbox.tsx",
   "components/academy/ThreadTranscript.tsx",
   "components/academy/TraineeSetup.tsx",

@@ -9995,5 +9995,31 @@
     "monShort_8": "אוג׳",
     "monShort_9": "ספט׳",
     "thisWeek": "השבוע"
+  },
+  "testRoundSheet": {
+    "brokeMany": "<num>{count}</num> הזמנות נכשלו — אפשר לשבץ סבב שוב, ומי שכבר קיבל הזמנה לא יקבל שנייה.",
+    "brokeOne": "הזמנה אחת נכשלה — אפשר לשבץ סבב שוב, ומי שכבר קיבל הזמנה לא יקבל שנייה.",
+    "clashedMany": "ל<num>{count}</num> מתאמנים כבר הייתה הזמנה פתוחה, והיא נשארה כפי שהיא:",
+    "clashedOne": "למתאמן אחד כבר הייתה הזמנה פתוחה, והיא נשארה כפי שהיא:",
+    "close": "סגור",
+    "errorNoTable": "טבלת ההזמנות עוד לא הוקמה במסד הנתונים.",
+    "errorSend": "שליחת הסבב נכשלה. אפשר לנסות שוב — מי שכבר קיבל הזמנה לא יקבל שנייה.",
+    "monthsAgo": "לפני <num>{months}</num> חודשים",
+    "noTest": "אין טסט",
+    "pickDay": "יש לבחור יום אחד לפחות.",
+    "protocolLabel": "איזה טסט",
+    "resultSentMany": "נשלחו <num>{count}</num> הזמנות.",
+    "resultSentOne": "נשלחה הזמנה אחת.",
+    "sendMany": "שליחת <num>{count}</num> הזמנות",
+    "sendOne": "שליחת הזמנה אחת",
+    "sending": "שולח…",
+    "skippedCurrentMany": "{count} עם טסט עדכני",
+    "skippedCurrentOne": "מתאמן אחד עם טסט עדכני",
+    "skippedInvitedMany": "{count} עם הזמנה פתוחה",
+    "skippedInvitedOne": "אחד עם הזמנה פתוחה",
+    "skippedLine": "לא בסבב: {parts}.",
+    "title": "שיבוץ סבב טסטים",
+    "uncheckedInvitations": "לא הצלחנו לבדוק מי כבר קיבל הזמנה. מי שיש לו הזמנה פתוחה יישאר איתה — היא לא תידרס.",
+    "whoLabel": "מי בסבב · {count}"
   }
 }

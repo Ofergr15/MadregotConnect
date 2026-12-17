@@ -9995,5 +9995,31 @@
     "monShort_8": "Aug",
     "monShort_9": "Sep",
     "thisWeek": "This week"
+  },
+  "testRoundSheet": {
+    "brokeMany": "<num>{count}</num> invitations failed — you can schedule the round again, and nobody already invited will get a second one.",
+    "brokeOne": "One invitation failed — you can schedule the round again, and nobody already invited will get a second one.",
+    "clashedMany": "<num>{count}</num> trainees already had an open invitation, and it was left as it was:",
+    "clashedOne": "One trainee already had an open invitation, and it was left as it was:",
+    "close": "Close",
+    "errorNoTable": "The invitations table has not been set up in the database yet.",
+    "errorSend": "Sending the round failed. You can try again — nobody already invited will get a second one.",
+    "monthsAgo": "<num>{months}</num> months ago",
+    "noTest": "No test",
+    "pickDay": "Pick at least one day.",
+    "protocolLabel": "Which test",
+    "resultSentMany": "<num>{count}</num> invitations sent.",
+    "resultSentOne": "One invitation sent.",
+    "sendMany": "Send <num>{count}</num> invitations",
+    "sendOne": "Send one invitation",
+    "sending": "Sending…",
+    "skippedCurrentMany": "{count} with a current test",
+    "skippedCurrentOne": "One trainee with a current test",
+    "skippedInvitedMany": "{count} with an open invitation",
+    "skippedInvitedOne": "One with an open invitation",
+    "skippedLine": "Not in the round: {parts}.",
+    "title": "Schedule a test round",
+    "uncheckedInvitations": "We couldn't check who has already been invited. Anyone with an open invitation keeps it — it won't be overwritten.",
+    "whoLabel": "In the round · {count}"
   }
 }
