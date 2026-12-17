@@ -416,6 +416,9 @@
     "welcomeLabel": "Welcome notification",
     "welcomeSub": "Sent now, only to this person"
   },
+  "coreRunnerBadge": {
+    "label": "Core runner"
+  },
   "coreRunnersManager": {
     "actionFailed": "That didn't work",
     "additiveRule": "Screens ticked for <ltr>core_runner</ltr> in Tab Manager are added to what the athlete's role already allows — they don't replace it. So a coach who is a core runner gets both.",

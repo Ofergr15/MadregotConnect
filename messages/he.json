@@ -416,6 +416,9 @@
     "welcomeLabel": "התראת ברוך הבא",
     "welcomeSub": "נשלחת עכשיו, רק לאדם הזה"
   },
+  "coreRunnerBadge": {
+    "label": "רץ גרעין"
+  },
   "coreRunnersManager": {
     "actionFailed": "הפעולה נכשלה",
     "additiveRule": "המסכים שמסומנים ל-<ltr>core_runner</ltr> ב-Tab Manager נוספים למה שהתפקיד של האתלט כבר מרשה — הם לא מחליפים אותו. כך מאמן שנמצא בגרעין מקבל את שניהם.",
