@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { useLocale, useTranslations } from 'next-intl';
 import { Check, Copy, Mail, MessageCircle, Search } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
@@ -10,7 +11,7 @@ import { waShareUrl, type AddableMember, type BulkAction } from '@/lib/academy/m
 import { memberCoachIds, memberCoachNames, joinHebrewList } from '@/lib/academy/members';
 import { addToCoachBody, traineesToAdd } from '@/lib/academy/coach-board';
 import {
-  ASSIGN_COACHES_LABEL, assignBody, bidiNames, bulkCta, sameCoachSet, saveCoachesLabel, type AssignMode,
+  assignBody, bidiNames, sameCoachSet, saveCoachesLabel, type AssignMode,
 } from '@/lib/academy/coach-picker';
 import { initialsOf, type AcademyBand, type AcademyCoachSummary, type AcademyMember } from './types';
 import { CoachesPicker } from './CoachesPicker';
@@ -24,9 +25,10 @@ import { SizedImg } from '@/components/SizedImg';
 // write goes through POST /api/academy/members/bulk, so one trainee and twenty
 // take the same path and leave the same history.
 
-const NO_SCHEMA_TEXT = 'כמה מאמנים למתאמן יעבדו אחרי עדכון מסד הנתונים. בינתיים אפשר מאמן אחד.';
+export type ManageMembersT = ReturnType<typeof useTranslations<'manageMembersSheets'>>;
 
-export async function postBulk(body: {
+/** `t` is `useTranslations('manageMembersSheets')`: the error text is worded from it. */
+export async function postBulk(t: ManageMembersT, body: {
   athleteIds: string[];
   action: BulkAction;
   coachId?: string | null;
@@ -42,22 +44,52 @@ export async function postBulk(body: {
       body: JSON.stringify(body),
     });
     const json = await res.json().catch(() => ({}));
-    if (json?.code === 'no_schema') return { ok: false, failed: body.athleteIds.length, error: NO_SCHEMA_TEXT };
-    if (!res.ok) return { ok: false, failed: body.athleteIds.length, error: json.error || 'השמירה נכשלה' };
+    if (json?.code === 'no_schema') return { ok: false, failed: body.athleteIds.length, error: t('noSchema') };
+    if (!res.ok) return { ok: false, failed: body.athleteIds.length, error: json.error || t('saveFailed') };
     // Several coaches for one trainee need migration 135; until it is pasted the
     // server refuses a set of more than one, and says so per trainee.
     const noSchema = Array.isArray(json.results) && json.results.some((r: { error?: string }) => r?.error === 'no_schema');
-    if (noSchema) return { ok: false, failed: json.failed ?? 0, error: NO_SCHEMA_TEXT };
-    return { ok: (json.failed ?? 0) === 0, failed: json.failed ?? 0, error: json.failed ? `${json.failed} לא עודכנו` : undefined };
+    if (noSchema) return { ok: false, failed: json.failed ?? 0, error: t('noSchema') };
+    return { ok: (json.failed ?? 0) === 0, failed: json.failed ?? 0, error: json.failed ? t('notUpdated', { count: json.failed }) : undefined };
   } catch {
-    return { ok: false, failed: body.athleteIds.length, error: 'השמירה נכשלה' };
+    return { ok: false, failed: body.athleteIds.length, error: t('saveFailed') };
   }
 }
 
 const firstName = (name: string | null | undefined) => (name || '').trim().split(/\s+/)[0] || '';
 
-export function traineesLabel(n: number): string {
-  return n === 0 ? 'אין מתאמנים' : n === 1 ? 'מתאמן אחד' : `${n} מתאמנים`;
+export function traineesLabel(t: ManageMembersT, n: number): string {
+  return n === 0 ? t('traineesNone') : n === 1 ? t('traineesOne') : t('traineesMany', { count: n });
+}
+
+/** A list of names: Hebrew keeps its own join; other locales use Intl. */
+function joinNames(locale: string, names: string[]): string {
+  return locale === 'he' ? joinHebrewList(names) : new Intl.ListFormat(locale, { type: 'conjunction' }).format(names);
+}
+
+/** `bidiNames` for the locale: every name isolated; the Hebrew line keeps its RLM. */
+function bidiList(locale: string, names: string[]): string {
+  if (locale === 'he') return bidiNames(names);
+  const list = names.filter(Boolean);
+  return list.length ? joinNames(locale, list.map((n) => `\u2068${n}\u2069`)) : '';
+}
+
+/** `saveCoachesLabel` (lib/academy/coach-picker), worded from the messages. */
+function saveCoachesCta(t: ManageMembersT, n: number): string {
+  return n === 0 ? t('saveNoCoach') : n === 1 ? t('saveOneCoach') : t('saveManyCoaches', { count: n });
+}
+
+/** `bulkCta` (lib/academy/coach-picker), worded from the messages. */
+function bulkAssignCta(
+  t: ManageMembersT, locale: string, mode: AssignMode, count: number, pickedNames: string[], none: boolean, fresh = false,
+): string {
+  const who = count === 1 ? t('traineesOne') : t('traineesMany', { count });
+  const list = pickedNames.map(firstName).filter(Boolean);
+  const names = list.length ? joinNames(locale, list) : '';
+  if (mode === 'replace' && none) return t('bulkNoCoach', { who });
+  if (!names) return t('pickCoachCta');
+  if (fresh) return t('bulkFresh', { who, names });
+  return mode === 'add' ? t('bulkAdd', { who, names }) : t('bulkReplace', { who, names });
 }
 
 function Checkbox({ on }: { on: boolean }) {
@@ -147,9 +179,11 @@ export function CoachAssignPanel({
   /** The save went through; the caller closes or moves on. */
   onSaved?: (coachIds: string[]) => void;
 }) {
+  const t = useTranslations('manageMembersSheets');
+  const locale = useLocale();
   const multi = multiCoach !== false;
   const single = members.length === 1 ? members[0] : null;
-  const sets = useMemo(() => members.map((m) => memberCoachIds(m)), [members]);
+  const sets =useMemo(() => members.map((m) => memberCoachIds(m)), [members]);
   const currentIds = single ? sets[0] : [];
   const anyCoached = sets.some((s) => s.length > 0);
   const [picked, setPicked] = useState<string[]>(() => (single && currentIds.length ? currentIds : preset ?? []));
@@ -173,29 +207,29 @@ export function CoachAssignPanel({
     setError(null);
     const athleteIds = members.map((m) => m.athleteId);
     const body = assignBody(athleteIds, none ? [] : picked, single ? 'replace' : mode, notifyOn);
-    const r = await postBulk(body);
+    const r = await postBulk(t, body);
     setBusy(false);
-    if (!r.ok) { setError(r.error || 'השמירה נכשלה'); if (r.failed < members.length) await onDone(); return; }
+    if (!r.ok) { setError(r.error || t('saveFailed')); if (r.failed < members.length) await onDone(); return; }
     await onDone();
     onSaved?.(none ? [] : picked);
   };
 
   const cta = single
-    ? saveCoachesLabel(picked.length)
-    : bulkCta(mode, members.length, picked.map(nameOf), none, !anyCoached);
-  const todayNames = single ? bidiNames(memberCoachNames(single)) : '';
+    ? saveCoachesCta(t, picked.length)
+    : bulkAssignCta(t, locale, mode, members.length, picked.map(nameOf), none, !anyCoached);
+  const todayNames = single ? bidiList(locale, memberCoachNames(single)) : '';
 
   return (
     <div className="pb-2" dir="rtl">
       <p className="-mt-1 mb-3 px-1 text-xs text-ink-400" dir="auto">
         {single
-          ? `${multi ? 'אפשר לבחור אחד או יותר. כולם שווים.' : 'בוחרים מאמן.'}${todayNames ? ` היום: ${todayNames}` : ' היום: בלי מאמן'}`
-          : bidiNames(members.map((m) => firstName(m.name)).slice(0, 6)) + (members.length > 6 ? ' ועוד' : '')}
+          ? `${multi ? t('pickOneOrMore') : t('pickCoach')} ${todayNames ? t('todayCoaches', { names: todayNames }) : t('todayNoCoach')}`
+          : bidiList(locale, members.map((m) => firstName(m.name)).slice(0, 6)) + (members.length > 6 ? ` ${t('andMore')}` : '')}
       </p>
       {showModes && (
         <>
-          <div className="mb-1.5 grid grid-cols-2 gap-1 rounded-2xl bg-card p-1" role="tablist" aria-label="איך לשבץ">
-            {([['replace', 'להעביר'], ['add', 'להוסיף מאמן']] as const).map(([key, label]) => (
+          <div className="mb-1.5 grid grid-cols-2 gap-1 rounded-2xl bg-card p-1" role="tablist" aria-label={t('howToAssign')}>
+            {([['replace', t('modeReplace')], ['add', t('modeAdd')]] as const).map(([key, label]) => (
               <button
                 key={key}
                 type="button"
@@ -212,9 +246,7 @@ export function CoachAssignPanel({
             ))}
           </div>
           <p className="mb-2.5 px-1 text-xs leading-relaxed text-ink-500">
-            {mode === 'replace'
-              ? 'להעביר: המאמנים שיש להם היום יורדים, ונשארים רק אלה שמסמנים.'
-              : 'להוסיף מאמן: המאמנים שכבר יש להם נשארים, והמסומנים מצטרפים.'}
+            {mode === 'replace' ? t('modeReplaceHint') : t('modeAddHint')}
           </p>
         </>
       )}
@@ -234,9 +266,9 @@ export function CoachAssignPanel({
 
       <div className="mt-2.5 flex min-h-[56px] items-center gap-3 rounded-card bg-card px-4">
         <span className="min-w-0 flex-1">
-          <span className="block text-[15px] font-semibold text-ink-700">להודיע</span>
+          <span className="block text-[15px] font-semibold text-ink-700">{t('notify')}</span>
           <span className="block text-xs text-ink-400">
-            {single ? 'למתאמן ולמאמנים שנוספו או הוסרו' : 'לכל מתאמן, ולכל מאמן בהודעה אחת'}
+            {single ? t('notifySingle') : t('notifyMany')}
           </span>
         </span>
         <Switch
@@ -244,11 +276,11 @@ export function CoachAssignPanel({
           onChange={setNotify}
           disabled={single ? changes === 0 : none}
           activeColor="bg-accent-600"
-          ariaLabel="להודיע"
+          ariaLabel={t('notify')}
         />
       </div>
       <p className="mt-1.5 px-1 text-xs leading-relaxed text-ink-400">
-        שיחה אחת למתאמן ולכל המאמנים שלו. מאמן שנוסף רואה את כל ההיסטוריה, והדבוקה והקצב לא משתנים.
+        {t('threadHint')}
       </p>
       {error && <p className="mt-2 px-1 text-sm text-accent-red-ink" role="alert">{error}</p>}
       <PrimaryButton onClick={() => void submit()} disabled={unchanged} busy={busy}>
@@ -270,8 +302,9 @@ export function ChangeCoachSheet({
   multiCoach?: boolean;
   onDone: () => void | Promise<void>;
 }) {
+  const t = useTranslations('manageMembersSheets');
   const single = members.length === 1 ? members[0] : null;
-  const title = single ? `${ASSIGN_COACHES_LABEL} · ${single.name}` : `${ASSIGN_COACHES_LABEL} · ${members.length} מתאמנים`;
+  const title = single ? t('assignCoachesFor', { name: single.name }) : t('assignCoachesMany', { count: members.length });
   // A fresh panel per opening and per trainee set, so nothing from the last one leaks in.
   const [opening, setOpening] = useState(0);
   useEffect(() => { if (open) setOpening((n) => n + 1); }, [open]);
@@ -306,6 +339,8 @@ export function AddTraineesToCoachSheet({
   members: AcademyMember[];
   onDone: () => void | Promise<void>;
 }) {
+  const t = useTranslations('manageMembersSheets');
+  const locale = useLocale();
   const [query, setQuery] = useState('');
   const [picked, setPicked] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -322,27 +357,27 @@ export function AddTraineesToCoachSheet({
     if (!coach || !picked.length) return;
     setBusy(true);
     setError(null);
-    const r = await postBulk(addToCoachBody(coach.id, picked));
+    const r = await postBulk(t, addToCoachBody(coach.id, picked));
     setBusy(false);
-    if (!r.ok) { setError(r.error || 'השמירה נכשלה'); if (r.failed < picked.length) await onDone(); return; }
+    if (!r.ok) { setError(r.error || t('saveFailed')); if (r.failed < picked.length) await onDone(); return; }
     await onDone();
     onOpenChange(false);
   };
 
   return (
-    <Sheet open={!!coach} onOpenChange={onOpenChange} className="bg-page" title={coach ? `להוסיף מתאמנים ל־${coach.name}` : ''}>
+    <Sheet open={!!coach} onOpenChange={onOpenChange} className="bg-page" title={coach ? t('addTraineesTitle', { name: coach.name }) : ''}>
       <div className="pb-2" dir="rtl">
-        <p className="-mt-1 mb-3 px-1 text-xs text-ink-400">המאמנים שכבר יש להם נשארים. {coach ? firstName(coach.name) : ''} מצטרף אליהם.</p>
+        <p className="-mt-1 mb-3 px-1 text-xs text-ink-400">{t('addTraineesHint', { name: coach ? firstName(coach.name) : '' })}</p>
         <div className="relative mb-2">
           <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
-          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="חיפוש מתאמן" aria-label="חיפוש מתאמן"
+          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('searchTrainee')} aria-label={t('searchTrainee')}
             className="w-full min-h-[44px] rounded-xl bg-card ps-9 pe-3 text-[16px] text-ink-700 placeholder:text-ink-400 focus:outline-none" />
         </div>
         <div className="max-h-[46vh] overflow-y-auto rounded-card bg-card divide-y divide-page">
-          {list.length === 0 && <p className="px-4 py-5 text-center text-sm text-ink-400">{query ? 'אין התאמה' : 'כל המתאמנים כבר אצלו'}</p>}
+          {list.length === 0 && <p className="px-4 py-5 text-center text-sm text-ink-400">{query ? t('noMatch') : t('allTraineesWithCoach')}</p>}
           {list.map((m) => {
             const on = picked.includes(m.athleteId);
-            const names = bidiNames(memberCoachNames(m).filter(Boolean).map(firstName));
+            const names = bidiList(locale, memberCoachNames(m).filter(Boolean).map(firstName));
             return (
               <button key={m.athleteId} type="button" onClick={() => toggle(m.athleteId)} aria-pressed={on}
                 className="flex w-full min-h-[56px] items-center gap-3 px-4 text-start active:bg-page/60">
@@ -350,7 +385,7 @@ export function AddTraineesToCoachSheet({
                 <Avatar name={m.name} url={m.avatarUrl} size={32} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[15px] font-semibold text-ink-700" dir="auto">{m.name}</span>
-                  <span className={cn('block truncate text-xs', names ? 'text-ink-400' : 'font-bold text-band-3-ink')} dir="auto">{names ? `אצל ${names}` : 'בלי מאמן'}</span>
+                  <span className={cn('block truncate text-xs', names ? 'text-ink-400' : 'font-bold text-band-3-ink')} dir="auto">{names ? t('withCoaches', { names }) : t('noCoach')}</span>
                 </span>
               </button>
             );
@@ -358,7 +393,11 @@ export function AddTraineesToCoachSheet({
         </div>
         {error && <p className="mt-2 px-1 text-sm text-accent-red-ink" role="alert">{error}</p>}
         <PrimaryButton onClick={() => void submit()} disabled={!picked.length} busy={busy}>
-          {!picked.length ? 'בוחרים מתאמנים' : picked.length === 1 ? `להוסיף מתאמן אחד ל־${firstName(coach?.name)}` : `להוסיף ${picked.length} מתאמנים ל־${firstName(coach?.name)}`}
+          {!picked.length
+            ? t('pickTrainees')
+            : picked.length === 1
+              ? t('addOneTrainee', { name: firstName(coach?.name) })
+              : t('addManyTrainees', { count: picked.length, name: firstName(coach?.name) })}
         </PrimaryButton>
       </div>
     </Sheet>
@@ -376,6 +415,7 @@ export function BandSheet({
   bands: AcademyBand[];
   onDone: () => void | Promise<void>;
 }) {
+  const t = useTranslations('manageMembersSheets');
   const [pick, setPick] = useState<string | null | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -387,15 +427,16 @@ export function BandSheet({
     if (pick === undefined) return;
     setBusy(true);
     setError(null);
-    const r = await postBulk({ athleteIds: members.map((m) => m.athleteId), action: 'band', bandId: pick });
+    const r = await postBulk(t, { athleteIds: members.map((m) => m.athleteId), action: 'band', bandId: pick });
     setBusy(false);
-    if (!r.ok) { setError(r.error || 'השמירה נכשלה'); return; }
+    if (!r.ok) { setError(r.error || t('saveFailed')); return; }
     await onDone();
     onOpenChange(false);
   };
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange} className="bg-page" title={members.length === 1 ? `דבוקה ל־${members[0].name}` : `דבוקה ל־${members.length} מתאמנים`}>
+    <Sheet open={open} onOpenChange={onOpenChange} className="bg-page"
+      title={members.length === 1 ? t('bandFor', { name: members[0].name }) : t('bandForMany', { count: members.length })}>
       <div className="pb-2" dir="rtl">
         <div className="max-h-[52vh] overflow-y-auto overflow-hidden rounded-card bg-card divide-y divide-page">
           {ordered.map((b) => (
@@ -406,19 +447,19 @@ export function BandSheet({
                 <span className="block text-[15px] font-semibold text-ink-700">{b.name}</span>
                 {bandMeaning(b) && <span className="block truncate text-xs text-ink-400">{bandMeaning(b)}</span>}
               </span>
-              <span className="text-xs tabular-nums text-ink-400">{traineesLabel(b.trainees ?? 0)}</span>
+              <span className="text-xs tabular-nums text-ink-400">{traineesLabel(t, b.trainees ?? 0)}</span>
             </button>
           ))}
           <button type="button" onClick={() => setPick(null)} aria-pressed={pick === null}
             className="flex w-full min-h-[56px] items-center gap-3 px-4 text-start active:bg-page/60">
             <Radio on={pick === null} />
-            <span className="block text-[15px] font-semibold text-ink-700">בלי דבוקה</span>
+            <span className="block text-[15px] font-semibold text-ink-700">{t('noBand')}</span>
           </button>
         </div>
-        <p className="mt-1.5 px-1 text-xs text-ink-400">התאמת קצב אישית, למי שיש, נשארת כמו שהיא.</p>
+        <p className="mt-1.5 px-1 text-xs text-ink-400">{t('bandPaceHint')}</p>
         {error && <p className="mt-2 px-1 text-sm text-accent-red-ink">{error}</p>}
         <PrimaryButton onClick={() => void submit()} disabled={pick === undefined} busy={busy}>
-          {pick === null ? 'להוריד את הדבוקה' : `לשבץ ב${picked ? `־${picked.name}` : 'דבוקה'}`}
+          {pick === null ? t('removeBand') : picked ? t('placeInBand', { name: picked.name }) : t('placeInSomeBand')}
         </PrimaryButton>
       </div>
     </Sheet>
@@ -456,6 +497,8 @@ export function AddMemberSheet({
   onDone: () => void | Promise<void>;
   onOpenFunnel?: (candidateId: string) => void;
 }) {
+  const t = useTranslations('manageMembersSheets');
+  const locale = useLocale();
   const [segment, setSegment] = useState<'club' | 'new' | 'existing'>('club');
   const [query, setQuery] = useState('');
   const [chosen, setChosen] = useState<string | null>(null);
@@ -498,11 +541,16 @@ export function AddMemberSheet({
     setBusy(true);
     setMessage(null);
     if (mode === 'direct') {
-      const r = await postBulk({ athleteIds: [person.athleteId], action: 'add', coachIds, bandId, notify: true });
+      const r = await postBulk(t, { athleteIds: [person.athleteId], action: 'add', coachIds, bandId, notify: true });
       setBusy(false);
-      if (!r.ok) { setMessage({ ok: false, text: r.error || 'ההוספה נכשלה' }); return; }
+      if (!r.ok) { setMessage({ ok: false, text: r.error || t('addFailed') }); return; }
       await onDone();
-      setMessage({ ok: true, text: `${person.name} באקדמיה${coachNamesPicked.length ? `, אצל ${joinHebrewList(coachNamesPicked)}` : ''}` });
+      setMessage({
+        ok: true,
+        text: coachNamesPicked.length
+          ? t('addedWithCoaches', { name: person.name, coaches: joinNames(locale, coachNamesPicked) })
+          : t('added', { name: person.name }),
+      });
       setChosen(null);
       return;
     }
@@ -511,17 +559,17 @@ export function AddMemberSheet({
     const created = await candidates('POST', { name: person.name, source: 'club' });
     if (!created.ok || !created.json?.candidate?.id) {
       setBusy(false);
-      setMessage({ ok: false, text: created.json?.error || 'לא הצלחנו לפתוח כרטיס' });
+      setMessage({ ok: false, text: created.json?.error || t('cardFailed') });
       return;
     }
     const id = String(created.json.candidate.id);
     const linked = await candidates('PATCH', { id, action: 'link', athleteId: person.athleteId });
     setBusy(false);
     if (!linked.ok) {
-      setMessage({ ok: false, text: linked.json?.error || 'הכרטיס נפתח, אבל לא חובר לחשבון', candidateId: id });
+      setMessage({ ok: false, text: linked.json?.error || t('cardNotLinked'), candidateId: id });
       return;
     }
-    setMessage({ ok: true, text: `נפתח כרטיס במשפך ל־${person.name}`, candidateId: id });
+    setMessage({ ok: true, text: t('cardOpened', { name: person.name }), candidateId: id });
     setChosen(null);
   };
 
@@ -533,7 +581,7 @@ export function AddMemberSheet({
     const created = await candidates('POST', { name: n, phone: phone.trim(), email: email.trim(), source: 'manager' });
     if (!created.ok || !created.json?.candidate?.id) {
       setBusy(false);
-      setMessage({ ok: false, text: created.json?.error || 'לא הצלחנו לפתוח כרטיס' });
+      setMessage({ ok: false, text: created.json?.error || t('cardFailed') });
       return;
     }
     const id = String(created.json.candidate.id);
@@ -541,7 +589,7 @@ export function AddMemberSheet({
     const inv = await candidates('PATCH', { id, action: 'invite', send: false });
     setBusy(false);
     if (!inv.ok || !inv.json?.url) {
-      setMessage({ ok: false, text: inv.json?.error || 'הכרטיס נפתח, אבל הקישור לא נוצר', candidateId: id });
+      setMessage({ ok: false, text: inv.json?.error || t('linkNotCreated'), candidateId: id });
       return;
     }
     setInvite({ candidateId: id, url: String(inv.json.url), name: n, phone: phone.trim(), email: email.trim() });
@@ -561,11 +609,11 @@ export function AddMemberSheet({
   };
 
   const shareText = invite
-    ? `היי ${firstName(invite.name)}, זה הקישור האישי שלך לטופס ההצטרפות לאקדמיה של מדרגות: ${invite.url}`
+    ? t('shareText', { name: firstName(invite.name), url: invite.url })
     : '';
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange} className="bg-page" title="הוספה לאקדמיה">
+    <Sheet open={open} onOpenChange={onOpenChange} className="bg-page" title={t('addTitle')}>
       <div className="pb-2" dir="rtl">
         <div className="mb-3 flex rounded-xl bg-page p-0.5" role="tablist">
           {(['club', 'new', 'existing'] as const).map((s) => (
@@ -573,7 +621,7 @@ export function AddMemberSheet({
               onClick={() => { setSegment(s); setMessage(null); setPicker(null); }}
               className={cn('min-h-[40px] flex-1 rounded-[10px] text-[13px] font-extrabold transition-colors',
                 segment === s ? 'bg-card text-ink-700 shadow-sm' : 'text-ink-400')}>
-              {s === 'club' ? 'חבר מועדון' : s === 'new' ? 'מישהו חדש' : 'כבר מתאמנים'}
+              {s === 'club' ? t('segmentClub') : s === 'new' ? t('segmentNew') : t('segmentExisting')}
             </button>
           ))}
         </div>
@@ -584,14 +632,14 @@ export function AddMemberSheet({
           <>
             <div className="relative mb-2">
               <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
-              <input aria-label="חיפוש במועדון" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="חיפוש במועדון"
+              <input aria-label={t('searchClub')} value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('searchClub')}
                 className="w-full min-h-[44px] rounded-xl bg-card ps-9 pe-3 text-[16px] text-ink-700 placeholder:text-ink-400 focus:outline-none" />
             </div>
             <div className="max-h-[188px] overflow-y-auto rounded-card bg-card divide-y divide-page">
               {addable === undefined ? (
                 <div className="flex justify-center py-6"><Spinner size={18} /></div>
               ) : list.length === 0 ? (
-                <p className="px-4 py-5 text-center text-sm text-ink-400">{query ? 'אין התאמה במועדון' : 'כל חברי המועדון כבר באקדמיה'}</p>
+                <p className="px-4 py-5 text-center text-sm text-ink-400">{query ? t('noClubMatch') : t('allClubInAcademy')}</p>
               ) : list.map((a) => (
                 <button key={a.athleteId} type="button" onClick={() => { setChosen(a.athleteId); setMessage(null); }} aria-pressed={chosen === a.athleteId}
                   className="flex w-full min-h-[56px] items-center gap-3 px-4 text-start active:bg-page/60">
@@ -600,7 +648,7 @@ export function AddMemberSheet({
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[15px] font-semibold text-ink-700" dir="auto">{a.name}</span>
                     <span className="block truncate text-xs text-ink-400">
-                      {[yearOf(a.createdAt) && <>במועדון מאז <bdi dir="ltr">{yearOf(a.createdAt)}</bdi></>, a.groupName]
+                      {[yearOf(a.createdAt) && <>{t.rich('inClubSince', { year: yearOf(a.createdAt) ?? '', y: (chunks) => <bdi dir="ltr">{chunks}</bdi> })}</>, a.groupName]
                         .filter(Boolean)
                         .map((x, i) => <span key={i}>{i > 0 && ' · '}{x}</span>)}
                     </span>
@@ -609,10 +657,10 @@ export function AddMemberSheet({
               ))}
             </div>
 
-            <p className="mb-1.5 mt-3 px-1 text-2xs font-bold text-ink-400">איך מתחילים</p>
+            <p className="mb-1.5 mt-3 px-1 text-2xs font-bold text-ink-400">{t('howToStart')}</p>
             {picker === 'coach' ? (
               <div>
-                <p className="mb-1.5 px-1 text-xs text-ink-400">{multiCoach === false ? 'בוחרים מאמן.' : 'אפשר לבחור אחד או יותר, או אף אחד ולשבץ אחר כך.'}</p>
+                <p className="mb-1.5 px-1 text-xs text-ink-400">{multiCoach === false ? t('pickCoach') : t('pickCoachesOrNone')}</p>
                 <CoachesPicker
                   coaches={assignable}
                   value={coachIds}
@@ -624,12 +672,12 @@ export function AddMemberSheet({
                 />
                 <button type="button" onClick={() => setPicker(null)}
                   className="mt-2 flex w-full min-h-[48px] items-center justify-center rounded-2xl bg-card text-sm font-extrabold text-brand-600">
-                  {coachIds.length === 0 ? 'סיום · בלי מאמן' : coachIds.length === 1 ? 'סיום · מאמן אחד' : `סיום · ${coachIds.length} מאמנים`}
+                  {coachIds.length === 0 ? t('doneNoCoach') : coachIds.length === 1 ? t('doneOneCoach') : t('doneManyCoaches', { count: coachIds.length })}
                 </button>
               </div>
             ) : picker ? (
               <div className="max-h-[220px] overflow-y-auto rounded-card bg-card divide-y divide-page">
-                {picker === 'band' && [...sortBands(bands).map((b) => ({ id: b.id as string | null, label: b.name, sub: bandMeaning(b) || '' })), { id: null, label: 'בלי דבוקה', sub: 'לקבוע אחרי הטסט' }]
+                {picker === 'band' && [...sortBands(bands).map((b) => ({ id: b.id as string | null, label: b.name, sub: bandMeaning(b) || '' })), { id: null, label: t('noBand'), sub: t('bandAfterTest') }]
                   .map((o) => (
                     <button key={o.id ?? 'none'} type="button" onClick={() => { setBandId(o.id); setPicker(null); }}
                       className="flex w-full min-h-[52px] items-center gap-3 px-4 text-start active:bg-page/60">
@@ -638,8 +686,8 @@ export function AddMemberSheet({
                     </button>
                   ))}
                 {picker === 'mode' && ([
-                  { id: 'direct' as const, label: 'ישר כמתאמן', sub: 'נכנס לאקדמיה עכשיו, עם המאמנים והדבוקה' },
-                  { id: 'candidate' as const, label: 'כמועמד', sub: 'כרטיס במשפך: שיחה, טסט, ואז קבלה' },
+                  { id: 'direct' as const, label: t('modeDirect'), sub: t('modeDirectSub') },
+                  { id: 'candidate' as const, label: t('modeCandidate'), sub: t('modeCandidateSub') },
                 ]).map((o) => (
                   <button key={o.id} type="button" onClick={() => { setMode(o.id); setPicker(null); }}
                     className="flex w-full min-h-[52px] items-center gap-3 px-4 text-start active:bg-page/60">
@@ -652,64 +700,64 @@ export function AddMemberSheet({
               <div className="overflow-hidden rounded-card bg-card divide-y divide-page">
                 {mode === 'direct' && (
                   <>
-                    <SettingRow label="מאמנים" value={coachNamesPicked.length ? bidiNames(coachNamesPicked.map(firstName)) : 'בלי מאמן'} onChange={() => setPicker('coach')} action={ASSIGN_COACHES_LABEL} />
-                    <SettingRow label="דבוקה" value={band?.name || 'בלי דבוקה'} onChange={() => setPicker('band')} />
+                    <SettingRow label={t('coachesLabel')} value={coachNamesPicked.length ? bidiList(locale, coachNamesPicked.map(firstName)) : t('noCoach')} onChange={() => setPicker('coach')} action={t('assignCoaches')} />
+                    <SettingRow label={t('bandLabel')} value={band?.name || t('noBand')} onChange={() => setPicker('band')} />
                   </>
                 )}
-                <SettingRow label="שלב" value={mode === 'direct' ? 'ישר כמתאמן' : 'כמועמד'} onChange={() => setPicker('mode')} />
+                <SettingRow label={t('stageLabel')} value={mode === 'direct' ? t('modeDirect') : t('modeCandidate')} onChange={() => setPicker('mode')} />
               </div>
             )}
             <p className="mt-1.5 px-1 text-xs leading-relaxed text-ink-400">
-              {mode === 'direct'
-                ? '״ישר כמתאמן״ מדלג על המשפך, ושולח לו ולמאמנים הודעה. או ״כמועמד״ כדי לעבור שיחה וטסט קודם.'
-                : 'נפתח לו כרטיס במשפך, מחובר לחשבון שלו. נכנס לאקדמיה רק כשמקבלים אותו משם.'}
+              {mode === 'direct' ? t('directHint') : t('candidateHint')}
             </p>
             <AddResult message={message} onOpenFunnel={onOpenFunnel} />
             <PrimaryButton onClick={() => void addClubMember()} disabled={!person} busy={busy}>
-              {!person ? 'לבחור מהרשימה' : mode === 'direct' ? `להוסיף את ${firstName(person.name)}` : `לפתוח כרטיס ל־${firstName(person.name)}`}
+              {!person
+                ? t('pickFromList')
+                : mode === 'direct' ? t('addPerson', { name: firstName(person.name) }) : t('openCardFor', { name: firstName(person.name) })}
             </PrimaryButton>
           </>
         ) : invite ? (
           <>
             <div className="rounded-card bg-card p-4">
-              <p className="text-[15px] font-bold text-ink-700">הקישור של {firstName(invite.name)} מוכן</p>
-              <p className="mt-0.5 text-xs text-ink-400">קישור אישי לטופס, עם השם והפרטים כבר ממולאים. כשימלא, יופיע ב״ממתינים״.</p>
+              <p className="text-[15px] font-bold text-ink-700">{t('linkReady', { name: firstName(invite.name) })}</p>
+              <p className="mt-0.5 text-xs text-ink-400">{t('linkReadyHint')}</p>
               <p className="mt-2.5 select-all break-all rounded-xl bg-page px-3 py-2 text-xs text-ink-700"><bdi dir="ltr">{invite.url}</bdi></p>
             </div>
             <div className="mt-2.5 grid grid-cols-3 gap-2">
               <a href={waShareUrl(invite.phone, shareText)} target="_blank" rel="noopener noreferrer"
                 className="flex min-h-[64px] flex-col items-center justify-center gap-1 rounded-2xl bg-[#1FA55B] text-xs font-extrabold text-white">
-                <MessageCircle className="h-5 w-5" /> וואטסאפ
+                <MessageCircle className="h-5 w-5" /> {t('whatsapp')}
               </a>
               <button type="button" onClick={() => void sendMail()} disabled={!invite.email || mailState === 'sending' || mailState === 'sent'}
                 className="flex min-h-[64px] flex-col items-center justify-center gap-1 rounded-2xl bg-card text-xs font-extrabold text-ink-700 disabled:opacity-50">
                 {mailState === 'sent' ? <Check className="h-5 w-5 text-accent-600" /> : mailState === 'sending' ? <Spinner size={18} /> : <Mail className="h-5 w-5" />}
-                {mailState === 'sent' ? 'נשלח' : mailState === 'failed' ? 'לא יצא' : invite.email ? 'במייל' : 'אין מייל'}
+                {mailState === 'sent' ? t('mailSent') : mailState === 'failed' ? t('mailFailed') : invite.email ? t('byEmail') : t('noEmail')}
               </button>
               <button type="button" onClick={() => void copy()}
                 className="flex min-h-[64px] flex-col items-center justify-center gap-1 rounded-2xl bg-card text-xs font-extrabold text-ink-700">
                 {copied ? <Check className="h-5 w-5 text-accent-600" /> : <Copy className="h-5 w-5" />}
-                {copied ? 'הועתק' : 'העתקה'}
+                {copied ? t('copied') : t('copy')}
               </button>
             </div>
             {onOpenFunnel && (
               <button type="button" onClick={() => onOpenFunnel(invite.candidateId)}
-                className="mt-2.5 w-full min-h-[44px] rounded-xl text-sm font-bold text-brand-600">לכרטיס במשפך</button>
+                className="mt-2.5 w-full min-h-[44px] rounded-xl text-sm font-bold text-brand-600">{t('toFunnelCard')}</button>
             )}
           </>
         ) : (
           <>
             <div className="space-y-2">
-              <Field label="שם" value={name} onChange={setName} placeholder="שם מלא" />
-              <Field label="טלפון" value={phone} onChange={setPhone} placeholder="050-0000000" type="tel" ltr />
-              <Field label="מייל (לא חובה)" value={email} onChange={setEmail} placeholder="name@example.com" type="email" ltr />
+              <Field label={t('nameLabel')} value={name} onChange={setName} placeholder={t('namePlaceholder')} />
+              <Field label={t('phoneLabel')} value={phone} onChange={setPhone} placeholder="050-0000000" type="tel" ltr />
+              <Field label={t('emailOptional')} value={email} onChange={setEmail} placeholder="name@example.com" type="email" ltr />
             </div>
             <p className="mt-1.5 px-1 text-xs leading-relaxed text-ink-400">
-              נפתח לו כרטיס במשפך, ומקבלים קישור אישי לטופס לשלוח בוואטסאפ או במייל. כשימלא, יופיע ב״ממתינים״.
+              {t('newPersonHint')}
             </p>
             <AddResult message={message} onOpenFunnel={onOpenFunnel} />
             <PrimaryButton onClick={() => void createInvite()} disabled={!name.trim() || (!phone.trim() && !email.trim())} busy={busy}>
-              ליצור קישור לטופס
+              {t('createFormLink')}
             </PrimaryButton>
           </>
         )}
@@ -718,12 +766,13 @@ export function AddMemberSheet({
   );
 }
 
-function SettingRow({ label, value, onChange, action = 'שינוי' }: { label: string; value: string; onChange: () => void; action?: string }) {
+function SettingRow({ label, value, onChange, action }: { label: string; value: string; onChange: () => void; action?: string }) {
+  const t = useTranslations('manageMembersSheets');
   return (
     <button type="button" onClick={onChange} className="flex w-full min-h-[52px] items-center gap-3 px-4 text-start active:bg-page/60">
       <span className="flex-1 text-[15px] font-semibold text-ink-700">{label}</span>
       <span className="truncate text-sm font-bold text-ink-500" dir="auto">{value}</span>
-      <span className="shrink-0 text-[13px] font-extrabold text-brand-600">{action}</span>
+      <span className="shrink-0 text-[13px] font-extrabold text-brand-600">{action ?? t('change')}</span>
     </button>
   );
 }
@@ -742,13 +791,14 @@ function Field({ label, value, onChange, placeholder, type = 'text', ltr }: {
 }
 
 function AddResult({ message, onOpenFunnel }: { message: { ok: boolean; text: string; candidateId?: string } | null; onOpenFunnel?: (id: string) => void }) {
+  const t = useTranslations('manageMembersSheets');
   if (!message) return null;
   return (
     <div className={cn('mt-2 flex items-center gap-2 rounded-xl px-3 py-2 text-sm', message.ok ? 'bg-accent-600/10 text-accent-900' : 'bg-accent-red/10 text-accent-red-ink')}>
       {message.ok && <Check className="h-4 w-4 shrink-0" />}
       <span className="flex-1" dir="auto">{message.text}</span>
       {message.candidateId && onOpenFunnel && (
-        <button type="button" onClick={() => onOpenFunnel(message.candidateId!)} className="min-h-[36px] shrink-0 text-xs font-extrabold text-brand-600">למשפך</button>
+        <button type="button" onClick={() => onOpenFunnel(message.candidateId!)} className="min-h-[36px] shrink-0 text-xs font-extrabold text-brand-600">{t('toFunnel')}</button>
       )}
     </div>
   );
