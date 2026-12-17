@@ -1,5 +1,6 @@
 'use client';
 
+import { useTranslations } from 'next-intl';
 import { cn } from '@/lib/utils';
 
 /**
@@ -9,6 +10,8 @@ import { cn } from '@/lib/utils';
  */
 
 const fmt = (n: number) => Math.round(n).toLocaleString('en-US');
+// The axes' copy lives in messages/{he,en}.json under `clubCharts`. `monthShort` stays Hebrew
+// for Partners until that screen moves to next-intl.
 const MONTHS = ['ינו׳', 'פבר׳', 'מרץ', 'אפר׳', 'מאי', 'יוני', 'יולי', 'אוג׳', 'ספט׳', 'אוק׳', 'נוב׳', 'דצמ׳'];
 export const monthShort = (m: number) => MONTHS[(m - 1 + 12) % 12];
 export const dm = (iso: string) => `${Number(iso.slice(8, 10))}.${Number(iso.slice(5, 7))}`;
@@ -36,6 +39,7 @@ function Grid({ top, step, y, x0, x1, W }: { top: number; step: number; y: (v: n
 }
 
 function MonthAxis({ weeks, x, y0, H }: { weeks: string[]; x: (i: number) => number; y0: number; H: number }) {
+  const t = useTranslations('clubCharts');
   return (
     <>
       {weeks.map((w, i) => {
@@ -43,7 +47,7 @@ function MonthAxis({ weeks, x, y0, H }: { weeks: string[]; x: (i: number) => num
         return (
           <g key={w}>
             <line x1={x(i)} x2={x(i)} y1={y0} y2={y0 + (starts ? 7 : 3)} stroke={starts ? '#8A8C97' : '#C9CCD6'} />
-            {starts && <text x={x(i)} y={H - 6} className="fill-ink-500 text-[10px] font-bold">{monthShort(Number(w.slice(5, 7)))}</text>}
+            {starts && <text x={x(i)} y={H - 6} className="fill-ink-500 text-[10px] font-bold">{t(`monShort_${Number(w.slice(5, 7))}`)}</text>}
           </g>
         );
       })}
@@ -125,6 +129,7 @@ export function WeekColumns({ weeks, km, soFar, lastSame, projected, height = 18
  * about the part that happened.
  */
 export function CountColumns({ weeks, values, color, track, lead = 4, height = 150 }: { weeks: string[]; values: number[]; color: string; track: string; lead?: number; height?: number }) {
+  const t = useTranslations('clubCharts');
   const first = values.findIndex((v) => v > 0);
   const from = first < 0 ? Math.max(0, values.length - 8) : Math.max(0, first - lead);
   const vs = values.slice(from); const ws = weeks.slice(from);
@@ -143,7 +148,7 @@ export function CountColumns({ weeks, values, color, track, lead = 4, height = 1
             <rect x={x(k)} y={PT} width={bw} height={ih} rx={6} fill={track} />
             {v > 0 && <rect x={x(k)} y={PT + ih - h(v)} width={bw} height={h(v)} rx={6} fill={color} fillOpacity={now ? 1 : 0.82} />}
             <text x={x(k) + bw / 2} y={PT - 4} textAnchor="middle" className="text-[10.5px] font-black" fill={v > 0 ? '#8E1043' : '#C9CCD6'}>{v}</text>
-            <text x={x(k) + bw / 2} y={PT + ih + 12} textAnchor="middle" className="text-[8.5px]" fill={now ? '#8E1043' : '#8A8C97'} fontWeight={now ? 800 : 400}>{now ? 'השבוע' : dm(ws[k])}</text>
+            <text x={x(k) + bw / 2} y={PT + ih + 12} textAnchor="middle" className="text-[8.5px]" fill={now ? '#8E1043' : '#8A8C97'} fontWeight={now ? 800 : 400}>{now ? t('thisWeek') : dm(ws[k])}</text>
             {grew && <text x={x(k) + bw / 2} y={PT + ih + 25} textAnchor="middle" className="text-[9.5px] font-extrabold" fill="#15803d">+{v - vs[k - 1]}</text>}
           </g>
         );
