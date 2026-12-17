@@ -120,7 +120,6 @@
   "components/VolumeHistory.tsx",
   "components/WorkoutDetailModal.tsx",
   "components/academy/AcademyImportFlow.tsx",
-  "components/academy/AcademyMembers.tsx",
   "components/academy/AcademyMyView.tsx",
   "components/academy/AcademyOverview.tsx",
   "components/academy/AcademyPayments.tsx",
