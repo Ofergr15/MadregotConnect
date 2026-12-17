@@ -8288,5 +8288,31 @@
       "manualHint": "Once you have checked, tap the circle to tick it.",
       "footer": "The ticks update on their own from what happened in the academy. The last two are ticked by hand."
     }
+  },
+  "coreAddConfirm": {
+    "addPerks": "All core runner perks and store orders open up.",
+    "addTitle": "Add {name} to the core?",
+    "cancel": "Cancel",
+    "confirmAdd": "{count, plural, =0 {✓ Add to the core, no notification} =1 {✓ Add to the core and send a notification} other {✓ Add to the core and send # notifications}}",
+    "confirmRemove": "✓ Remove from the core",
+    "done": "✓ {name} is in the core",
+    "doneSent": "✓ {name} is in the core · {count, plural, =1 {Notification sent} other {# notifications sent}}: {list}",
+    "editText": "Edit the text",
+    "km": "km",
+    "memberSince": "In the club since {date}",
+    "now": "Now",
+    "podiumLabel": "{title} is open",
+    "podiumNone": "No order is open right now. When one opens, this person will get it along with everyone else.",
+    "podiumSub": "Closes {date} · only to this person",
+    "podiumTitle": "Store order",
+    "pushOff": "Off. No notification will be sent",
+    "qualitySessions": "Quality sessions",
+    "removePerks": "Core perks and orders close. No notification.",
+    "removeTitle": "Remove {name} from the core?",
+    "runs8": "Runs in 8 weeks",
+    "sentPodium": "store order",
+    "sentWelcome": "welcome",
+    "welcomeLabel": "Welcome notification",
+    "welcomeSub": "Sent now, only to this person"
   }
 }
