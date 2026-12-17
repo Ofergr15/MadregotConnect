@@ -126,7 +126,6 @@
   "components/academy/AcademyThreadPanel.tsx",
   "components/academy/AdmitSheets.tsx",
   "components/academy/CandidateFunnel.tsx",
-  "components/academy/CharacterizationForm.tsx",
   "components/academy/ChatList.tsx",
   "components/academy/CoachPairing.tsx",
   "components/academy/CoachesBoard.tsx",
