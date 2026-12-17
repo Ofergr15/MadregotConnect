@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { useLocale } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { Check, ChevronLeft, Search, SlidersHorizontal, UserPlus, Users, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
@@ -78,6 +78,7 @@ export function AcademyMembers({
    */
   embedded?: boolean;
 }) {
+  const tm = useTranslations('manageMembersSheets');
   const locale = useLocale();
   const manager = isManager && data?.scope === 'academy';
   const { data: people, mutate: refreshPeople } = useApi<AcademyPeopleResponse>(manager ? '/api/academy/members/people' : null);
@@ -347,7 +348,7 @@ export function AcademyMembers({
             cancelLabel="ביטול"
             onConfirm={async () => {
               const ids = removeIds ?? [];
-              const r = await postBulk({ athleteIds: ids, action: 'remove' });
+              const r = await postBulk(tm, { athleteIds: ids, action: 'remove' });
               flash(r.ok, r.ok ? (ids.length === 1 ? 'הוצא מהאקדמיה' : `${ids.length} הוצאו מהאקדמיה`) : r.error || 'לא הצלחנו');
               await refreshAll();
               exitSelect();
@@ -588,13 +589,14 @@ function LeftList({
   onChanged: () => Promise<void>;
   flash: (ok: boolean, text: string) => void;
 }) {
+  const tm = useTranslations('manageMembersSheets');
   const [busy, setBusy] = useState<string | null>(null);
   if (loading) return <div className="flex justify-center py-8"><Spinner size={20} /></div>;
   if (!items.length) return <p className="rounded-card bg-card px-4 py-6 text-center text-sm text-ink-400">אף אחד לא עזב את האקדמיה.</p>;
 
   const restore = async (p: LeftMember) => {
     setBusy(p.athleteId);
-    const r = await postBulk({ athleteIds: [p.athleteId], action: 'restore', notify: true });
+    const r = await postBulk(tm, { athleteIds: [p.athleteId], action: 'restore', notify: true });
     setBusy(null);
     flash(r.ok, r.ok ? `${p.name} חזר לאקדמיה${p.previousCoachName ? `, אצל ${p.previousCoachName}` : ''}` : r.error || 'לא הצלחנו להחזיר');
     await onChanged();

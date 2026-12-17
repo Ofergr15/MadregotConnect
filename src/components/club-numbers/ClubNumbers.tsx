@@ -3,16 +3,17 @@
 import { useCoreConfirm } from '@/components/CoreAddConfirm';
 import { personMatches } from '@/lib/search/match';
 import { useEffect, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { Eye, GraduationCap, Pencil, ShieldCheck, Users } from 'lucide-react';
 import { apiHeaders, useApi } from '@/lib/api';
 import { teammateHref } from '@/lib/athletes/profile-link';
 import { cn } from '@/lib/utils';
 import { EmptyState, SkeletonList } from '@/components/ui';
-import { CLUB_PACKS, ENTRY_STEPS, type ClubNumbers } from '@/lib/club-numbers/compute';
+import { ACADEMY_PACK, CLUB_PACKS, ENTRY_STEPS, type ClubNumbers } from '@/lib/club-numbers/compute';
 
 type Data = ClubNumbers & { access: { admin: boolean; managers: string[] } };
-import { Columns, CountColumns, Legend, Spark, WeekColumns, WeekLines, dm, monthShort } from './charts';
+import { Columns, CountColumns, Legend, Spark, WeekColumns, WeekLines, dm } from './charts';
 import { Partners } from './Partners';
 
 /**
@@ -21,24 +22,36 @@ import { Partners } from './Partners';
  * Every row leads to the screen where the thing it counts is handled.
  */
 
-const TABS = [
-  ['overview', 'סקירה'], ['academy', 'אקדמיה'], ['core', 'רצי גרעין'], ['growth', 'צמיחה'], ['packs', 'דבוקות'],
-  ['insights', 'תובנות'], ['stability', 'יציבות'], ['attention', 'תשומת לב'], ['partners', 'שותפויות'],
-] as const;
-type Tab = (typeof TABS)[number][0];
+// Copy lives in messages/{he,en}.json under `clubNumbers` (tab_<tab>, step_<step>, funnel_<stage>,
+// day_N / dayShort_N with 0 = Sunday, monShort_N with 1 = January).
+const TABS = ['overview', 'academy', 'core', 'growth', 'packs', 'insights', 'stability', 'attention', 'partners'] as const;
+type Tab = (typeof TABS)[number];
+type T = ReturnType<typeof useTranslations>;
 
 const BLUE = '#1525FF', NAVY = '#0B5285', VIO = '#6D28D9', GREY = '#9A9CA6', PINK = '#C2185B', GREEN = '#15803d';
-const PACK_COLOR: Record<string, string> = { 'דבוקה 1': BLUE, 'דבוקה 2': NAVY, 'דבוקה 3': VIO, 'בלי דבוקה': GREY, 'אקדמיה': PINK };
-const STEP_LABEL: Record<(typeof ENTRY_STEPS)[number], string> = { inApp: 'נכנס לאפליקציה', watch: 'חיבור שעון', test: 'מבחן 30 דק׳', form: 'טופס התאמה', plan: 'תוכנית ראשונה' };
-const WAITING: Record<(typeof ENTRY_STEPS)[number], string> = { inApp: 'ממתין שייכנס לאפליקציה', watch: 'ממתין לחיבור שעון', test: 'ממתין למבחן 30 דק׳', form: 'ממתין לטופס התאמה', plan: 'ממתין לתוכנית ראשונה' };
-const STEP_OWNER: Record<(typeof ENTRY_STEPS)[number], string> = { inApp: 'מתאמן', watch: 'מתאמן', test: 'מתאמן', form: 'מתאמן', plan: 'מאמן' };
-const FUNNEL_LABEL: Record<string, string> = { contact: 'פנו', form: 'מילאו טופס', intro_call: 'שיחת היכרות', characterization: 'אפיון', test: 'מבחן', first_plan: 'תוכנית ראשונה' };
-const SUN_DAYS = ['א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ש'];
+const [PACK_1, PACK_2, PACK_3, NO_PACK] = CLUB_PACKS;
+const PACK_COLOR: Record<string, string> = { [PACK_1]: BLUE, [PACK_2]: NAVY, [PACK_3]: VIO, [NO_PACK]: GREY, [ACADEMY_PACK]: PINK };
+/** Who the step waits on: the trainee, except the first plan (the coach's). */
+const STEP_OWNER: Record<(typeof ENTRY_STEPS)[number], 'ownerTrainee' | 'ownerCoach'> = { inApp: 'ownerTrainee', watch: 'ownerTrainee', test: 'ownerTrainee', form: 'ownerTrainee', plan: 'ownerCoach' };
+const FUNNEL_STAGES = ['contact', 'form', 'intro_call', 'characterization', 'test', 'first_plan'];
+const SUN_ORDER = [0, 1, 2, 3, 4, 5, 6];
 /** Day letters in the week's own order: Mon–Sun under the activity-week flag (task 81). */
-const daysOf = (d: { weekStartsOn?: string }) => (d.weekStartsOn === 'monday' ? [...SUN_DAYS.slice(1), SUN_DAYS[0]] : SUN_DAYS);
+const daysOf = (d: { weekStartsOn?: string }, t: T, kind: 'day' | 'dayShort' = 'day') =>
+  (d.weekStartsOn === 'monday' ? [...SUN_ORDER.slice(1), SUN_ORDER[0]] : SUN_ORDER).map((i) => t(`${kind}_${i}`));
+/** A pack's data key ("דבוקה 2", "בלי דבוקה", the academy) → its label in the reader's language. */
+const packLabel = (t: T, p: string) => {
+  if (p === ACADEMY_PACK) return t('academy');
+  if (p === NO_PACK) return t('noPack');
+  const m = /(\d+)$/.exec(p);
+  return m ? t('pack', { n: m[1] }) : p;
+};
+/** `monthShort` in the reader's language (1 = January). */
+const mon = (t: T, m: number) => t(`monShort_${((m - 1 + 12) % 12) + 1}`);
 
 const n = (v: number) => Math.round(v).toLocaleString('en-US');
 const B = ({ children }: { children: React.ReactNode }) => <bdi dir="ltr">{children}</bdi>;
+/** The `<num>` tag in the messages: a number isolated LTR, as `B`. */
+const num = (chunks: React.ReactNode) => <B>{chunks}</B>;
 const pct = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v)}%`;
 const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? '').join('');
 const profile = (id: string) => teammateHref(id) ?? '/dashboard/people';
@@ -94,10 +107,11 @@ const Up = ({ v }: { v: number }) => <span className={v >= 0 ? 'text-[#15803d]' 
 // ── the screen ──────────────────────────────────────────────────────────────────────
 
 export function ClubNumbers() {
+  const tn = useTranslations('clubNumbers');
   const [tab, setTab] = useState<Tab>('overview');
   useEffect(() => {
     const t = new URLSearchParams(window.location.search).get('tab');
-    if (t && TABS.some(([k]) => k === t)) setTab(t as Tab);
+    if (t && TABS.some((k) => k === t)) setTab(t as Tab);
   }, []);
   const { data, error, isLoading, mutate } = useApi<Data>('/api/admin/club-numbers');
   const go = (t: Tab) => { setTab(t); window.history.replaceState(null, '', `?tab=${t}`); window.scrollTo({ top: 0 }); };
@@ -105,20 +119,20 @@ export function ClubNumbers() {
   return (
     <div className="pb-28">
       <div className="flex items-center justify-between px-[18px] pt-2">
-        <h1 className="text-[27px] font-black tracking-tight text-ink-900">מדרגות במספרים</h1>
+        <h1 className="text-[27px] font-black tracking-tight text-ink-900">{tn('title')}</h1>
         {data?.access?.admin && (
           // Who sees this screen is set where every other access is: the roles screen.
           <Link href="/dashboard/roles?filter=managers" className="flex min-h-[36px] items-center gap-1 rounded-full bg-card px-3 text-[12.5px] font-bold text-brand-600">
-            <ShieldCheck className="h-4 w-4" />מי רואה<span className="text-ink-400"> · <B>{data.access.managers.length}</B></span>
+            <ShieldCheck className="h-4 w-4" />{tn('whoSees')}<span className="text-ink-400"> · <B>{data.access.managers.length}</B></span>
           </Link>
         )}
       </div>
       <div className="mt-2 flex gap-1.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none]">
-        {TABS.map(([k, label]) => (
-          <button key={k} type="button" onClick={() => go(k)} className={cn('min-h-[34px] flex-none rounded-full px-3 text-[12.5px] font-bold', tab === k ? 'bg-ink-900 text-white' : 'bg-card text-ink-500')}>{label}</button>
+        {TABS.map((k) => (
+          <button key={k} type="button" onClick={() => go(k)} className={cn('min-h-[34px] flex-none rounded-full px-3 text-[12.5px] font-bold', tab === k ? 'bg-ink-900 text-white' : 'bg-card text-ink-500')}>{tn(`tab_${k}`)}</button>
         ))}
       </div>
-      {error ? <EmptyState title={(error as { status?: number }).status === 403 ? 'המסך הזה למנהלי המדרגות בלבד' : 'לא הצלחנו לטעון את המספרים'} />
+      {error ? <EmptyState title={(error as { status?: number }).status === 403 ? tn('forbidden') : tn('loadFailed')} />
         : isLoading || !data ? <div className="p-4"><SkeletonList count={5} /></div>
           : (
             <>
@@ -164,71 +178,73 @@ function EntryRow({ count, title, tone, people, action, href }: { count: number;
 }
 
 function Overview({ d, go }: { d: Data; go: (t: Tab) => void }) {
+  const tn = useTranslations('clubNumbers');
+  const days = daysOf(d, tn, 'dayShort');
   const c = d.overview.club; const a = d.overview.academy;
   const fullWeeks = d.weeks.slice(0, -1);
   return (
     <>
-      <SectionHead icon={Users} title="רצי מדרגות" side="3 דבוקות" />
+      <SectionHead icon={Users} title={tn('runnersTitle')} side={tn('packsCount', { n: 3 })} />
       <div className="mx-4 flex gap-2">
-        <Kpi label="חברי מועדון" value={<B>{c.members}</B>} note={<span className="text-[#15803d]"><B>+{c.newThisMonth}</B> בחודש</span>} href="/dashboard/people" />
-        <Kpi label="רצו השבוע" value={<B>{c.ranThisWeek}</B>} note={<><B>{`${c.opened7}/${c.accountsActive}`}</B> פתחו את האפליקציה</>} />
+        <Kpi label={tn('members')} value={<B>{c.members}</B>} note={<span className="text-[#15803d]">{tn.rich('plusThisMonth', { n: c.newThisMonth, num })}</span>} href="/dashboard/people" />
+        <Kpi label={tn('ranThisWeek')} value={<B>{c.ranThisWeek}</B>} note={<>{tn.rich('openedApp', { opened: c.opened7, active: c.accountsActive, num })}</>} />
       </div>
       <Card className="mt-2.5" href="/dashboard/team-volume">
-        <CardHead title="שבוע מול שבוע" side="ק״מ · מאז ההשקה" />
-        <WeekColumns weeks={fullWeeks} km={c.weeklyKm.map((w) => w.km)} soFar={c.soFar} lastSame={c.lastSame} projected={c.projected} nowLabel="השבוע" />
-        <Legend items={[{ label: 'השבוע עד היום', color: BLUE }, { label: 'צפי לסוף השבוע', color: BLUE, dashed: true }, { label: 'שבוע שעבר באותה נקודה', color: '#16171F', line: true }]} />
-        <Tri items={[[<B key="a">{n(c.soFar)}</B>, `השבוע עד היום (${d.dayIndex > 0 ? `${daysOf(d)[0]}׳–${daysOf(d)[d.dayIndex]}׳` : `${daysOf(d)[0]}׳`})`], [<B key="b">{n(c.lastSame)}</B>, `שבוע שעבר עד ${daysOf(d)[d.dayIndex]}׳`], [c.projected != null ? <B key="c">{n(c.projected)}</B> : '—', 'צפי לסוף השבוע']]} />
+        <CardHead title={tn('weekVsWeek')} side={tn('kmSinceLaunch')} />
+        <WeekColumns weeks={fullWeeks} km={c.weeklyKm.map((w) => w.km)} soFar={c.soFar} lastSame={c.lastSame} projected={c.projected} nowLabel={tn('thisWeek')} />
+        <Legend items={[{ label: tn('weekSoFar'), color: BLUE }, { label: tn('projected'), color: BLUE, dashed: true }, { label: tn('lastWeekSamePoint'), color: '#16171F', line: true }]} />
+        <Tri items={[[<B key="a">{n(c.soFar)}</B>, tn('weekSoFarRange', { range: d.dayIndex > 0 ? `${days[0]}–${days[d.dayIndex]}` : days[0] })], [<B key="b">{n(c.lastSame)}</B>, tn('lastWeekUntil', { day: days[d.dayIndex] })], [c.projected != null ? <B key="c">{n(c.projected)}</B> : '—', tn('projected')]]} />
       </Card>
       <Card>
         <button type="button" onClick={() => go('growth')} className="block w-full text-start">
-          <CardHead title="חשבונות באפליקציה" side={<><B>{c.accounts[0]}</B> ← <B>{c.accounts.at(-1)}</B> מאז ההשקה</>} />
+          <CardHead title={tn('accountsTitle')} side={<>{tn.rich('accountsSide', { from: c.accounts[0], to: c.accounts.at(-1) ?? 0, num })}</>} />
           <WeekLines weeks={d.weeks} series={[{ label: 'accounts', color: BLUE, values: c.accounts }]} area />
         </button>
-        <Tri items={[[<B key="a">{`${c.opened7}/${c.accountsActive}`}</B>, 'פתחו השבוע'], [<B key="b">+{c.accountsNewMonth}</B>, 'בחודש האחרון'], [<B key="c">{c.invited}</B>, 'הוזמנו ולא נכנסו']]} />
+        <Tri items={[[<B key="a">{`${c.opened7}/${c.accountsActive}`}</B>, tn('openedThisWeek')], [<B key="b">+{c.accountsNewMonth}</B>, tn('lastMonth')], [<B key="c">{c.invited}</B>, tn('invitedNotIn')]]} />
       </Card>
-      <Sub>כניסה למועדון</Sub>
+      <Sub>{tn('entryTitle')}</Sub>
       <Card className="px-3.5 py-1.5">
-        <EntryRow count={c.entry.pending.length} title="ממתינים לאישור" tone="w" people={c.entry.pending} action="לאשר" href="/dashboard/entry-queue" />
-        <EntryRow count={c.entry.ready.length} title="אושרו, עוד לא נכנסו" tone="r" people={c.entry.ready} action="לשלוח שוב" href="/dashboard/registrations" />
-        <EntryRow count={c.entry.silent.length} title="נכנסו, בלי ריצה" tone="x" people={c.entry.silent} action="לבדוק" href="/dashboard/people" />
-        <EntryRow count={c.entry.active} title="פעילים" tone="ok" people={[]} href="/dashboard/people" />
+        <EntryRow count={c.entry.pending.length} title={tn('entryPending')} tone="w" people={c.entry.pending} action={tn('approve')} href="/dashboard/entry-queue" />
+        <EntryRow count={c.entry.ready.length} title={tn('entryReady')} tone="r" people={c.entry.ready} action={tn('resend')} href="/dashboard/registrations" />
+        <EntryRow count={c.entry.silent.length} title={tn('entrySilent')} tone="x" people={c.entry.silent} action={tn('check')} href="/dashboard/people" />
+        <EntryRow count={c.entry.active} title={tn('entryActive')} tone="ok" people={[]} href="/dashboard/people" />
         {c.entry.duplicates.length > 0 && (
           <Link href="/dashboard/people" className="my-1.5 block rounded-[10px] bg-[#FFF4E5] px-2.5 py-[7px] text-[11.5px] text-[#7A3E06]">
-            נרשמו פעמיים: <bdi>{c.entry.duplicates.join(', ')}</bdi> — לאחד לפני שמאשרים
+            {tn.rich('duplicates', { names: c.entry.duplicates.join(', '), bdi: (chunks) => <bdi>{chunks}</bdi> })}
           </Link>
         )}
       </Card>
 
-      <SectionHead icon={GraduationCap} title="אקדמיה" side={`${a.coaches} מאמנים · ${a.bandsTotal} דבוקות`} academy />
+      <SectionHead icon={GraduationCap} title={tn('academy')} side={tn('academySide', { coaches: a.coaches, bands: a.bandsTotal })} academy />
       <div className="mx-4 flex gap-2">
-        <Kpi label="מתאמנים" value={<B>{a.trainees}</B>} note={<span className="text-[#15803d]"><B>+{a.newThisMonth}</B> בחודש</span>} tone="pink" href="/dashboard/academy?tab=members" />
-        <Kpi label="בתהליך כניסה" value={<B>{a.entering}</B>} note={a.entering ? 'עוד לא סיימו להיכנס' : 'כולם בפנים'} tone="pinkLine" />
+        <Kpi label={tn('trainees')} value={<B>{a.trainees}</B>} note={<span className="text-[#15803d]">{tn.rich('plusThisMonth', { n: a.newThisMonth, num })}</span>} tone="pink" href="/dashboard/academy?tab=members" />
+        <Kpi label={tn('entering')} value={<B>{a.entering}</B>} note={a.entering ? tn('notDoneJoining') : tn('allIn')} tone="pinkLine" />
       </div>
-      <Sub>איפה אנחנו עומדים</Sub>
+      <Sub>{tn('whereWeStand')}</Sub>
       <Card>
-        <div className="flex items-center justify-between"><b className="text-[14.5px] font-extrabold">בתהליך כניסה</b><span className="rounded-full bg-[#FCE9F2] px-2.5 py-[3px] text-[11.5px] font-extrabold text-[#8E1043]"><B>{a.entering}</B> מתוך <B>{a.trainees}</B></span></div>
+        <div className="flex items-center justify-between"><b className="text-[14.5px] font-extrabold">{tn('entering')}</b><span className="rounded-full bg-[#FCE9F2] px-2.5 py-[3px] text-[11.5px] font-extrabold text-[#8E1043]">{tn.rich('outOf', { n: a.entering, total: a.trainees, num })}</span></div>
         {a.traineeRows.map((t) => (
           <Link key={t.id} href={`/dashboard/academy/week?athlete=${t.id}`} className="mt-2.5 block rounded-2xl bg-[#F7F7FA] px-3 py-2.5 active:opacity-80">
-            <div className="flex items-baseline gap-1.5"><b className="text-sm">{t.name}</b><span className="text-[11.5px] text-ink-400">{t.pack} · הצטרף <B>{dm(t.joined)}</B></span></div>
+            <div className="flex items-baseline gap-1.5"><b className="text-sm">{t.name}</b><span className="text-[11.5px] text-ink-400">{tn.rich('joined', { pack: packLabel(tn, t.pack), date: dm(t.joined), num })}</span></div>
             <div className="mt-2 flex gap-[5px]">
               {ENTRY_STEPS.map((s) => (
-                <i key={s} title={STEP_LABEL[s]} className={cn('grid h-[22px] flex-1 place-items-center rounded-[7px] text-xs font-black not-italic text-white',
+                <i key={s} title={tn(`step_${s}`)} className={cn('grid h-[22px] flex-1 place-items-center rounded-[7px] text-xs font-black not-italic text-white',
                   t.done[s] ? 'bg-[#15803d]' : t.next === s ? 'bg-white shadow-[inset_0_0_0_2px_#6D28D9]' : 'bg-white shadow-[inset_0_0_0_1.5px_#E1E3EA]')}>{t.done[s] ? '✓' : ''}</i>
               ))}
             </div>
             <div className="mt-[7px] flex justify-between text-[11px] text-ink-400">
-              <span className={cn('font-extrabold', t.next ? 'text-[#6D28D9]' : 'text-[#15803d]')}>{t.next ? WAITING[t.next] : 'מתאמן פעיל ✓'}</span>
-              {t.next && <span>אצל: {STEP_OWNER[t.next]} · <B>{t.waitingDays}</B> ימים</span>}
+              <span className={cn('font-extrabold', t.next ? 'text-[#6D28D9]' : 'text-[#15803d]')}>{t.next ? tn(`waiting_${t.next}`) : tn('activeTrainee')}</span>
+              {t.next && <span>{tn.rich('withOwner', { owner: tn(STEP_OWNER[t.next]), days: t.waitingDays, num })}</span>}
             </div>
           </Link>
         ))}
-        <div className="mx-3 mt-1.5 flex gap-[5px]">{ENTRY_STEPS.map((s) => <span key={s} className="flex-1 text-center text-[8.5px] leading-tight text-ink-400">{STEP_LABEL[s]}</span>)}</div>
-        {a.entering > 0 && <Insight tone="y">{a.traineeRows.filter((t) => t.next).map((t) => `${t.name} — ${WAITING[t.next!].replace('ממתין ', '')}`).join(' · ')}. הצעדים האלה אצל המתאמנים — שווה תזכורת.</Insight>}
+        <div className="mx-3 mt-1.5 flex gap-[5px]">{ENTRY_STEPS.map((s) => <span key={s} className="flex-1 text-center text-[8.5px] leading-tight text-ink-400">{tn(`step_${s}`)}</span>)}</div>
+        {a.entering > 0 && <Insight tone="y">{tn('entryInsight', { list: a.traineeRows.filter((t) => t.next).map((t) => `${t.name} — ${tn(`waitingShort_${t.next!}`)}`).join(' · ') })}</Insight>}
         <Link href="/dashboard/academy?tab=funnel" className="mt-3.5 flex items-center justify-between">
-          <b className="text-[14.5px] font-extrabold">מועמדים בדרך</b>
+          <b className="text-[14.5px] font-extrabold">{tn('candidates')}</b>
           <span className="rounded-full bg-[#FCE9F2] px-2.5 py-[3px] text-[11.5px] font-extrabold text-[#8E1043]"><B>{a.openCandidates.length}</B></span>
         </Link>
-        <p className="mt-1 text-xs text-ink-400">{a.openCandidates.length ? a.openCandidates.map((x) => x.name).join(' · ') : 'אין כרגע פניות פתוחות — מאינסטגרם או מהטופס.'}</p>
+        <p className="mt-1 text-xs text-ink-400">{a.openCandidates.length ? a.openCandidates.map((x) => x.name).join(' · ') : tn('noCandidates')}</p>
       </Card>
     </>
   );
@@ -237,13 +253,16 @@ function Overview({ d, go }: { d: Data; go: (t: Tab) => void }) {
 // ── core runners ────────────────────────────────────────────────────────────────────
 
 function LoadChip({ load }: { load: { ratio: number | null; state: string } }) {
+  const tn = useTranslations('clubNumbers');
   if (load.ratio == null) return <span className="rounded-full bg-[#F2F3F6] px-2 py-[3px] text-[11px] font-extrabold">—</span>;
   const p = Math.round((load.ratio - 1) * 100);
-  const [cls, word] = load.state === 'spike' ? ['bg-[#FDECEA] text-[#B42318]', 'קפיצה'] : load.state === 'drop' ? ['bg-[#FFF4E5] text-[#B45309]', 'ירידה'] : ['bg-[#E8F6EE] text-[#15803d]', 'עומס רגיל'];
+  const [cls, word] = load.state === 'spike' ? ['bg-[#FDECEA] text-[#B42318]', tn('loadSpike')] : load.state === 'drop' ? ['bg-[#FFF4E5] text-[#B45309]', tn('loadDrop')] : ['bg-[#E8F6EE] text-[#15803d]', tn('loadNormal')];
   return <span className={cn('flex-none rounded-full px-2 py-[3px] text-[11px] font-extrabold', cls)}>{word} · <B>{p === 0 ? '0%' : pct(p)}</B></span>;
 }
 
 function Core({ d, onSaved }: { d: Data; onSaved: () => void }) {
+  const tn = useTranslations('clubNumbers');
+  const days = daysOf(d, tn);
   const rs = d.core.runners;
   const balanced = rs.filter((r) => r.load.state === 'normal').length;
   const teamRate = rs.length ? Math.round((rs.reduce((s, r) => s + r.teamHit, 0) / rs.reduce((s, r) => s + r.teamOf, 0)) * 100) : 0;
@@ -251,32 +270,32 @@ function Core({ d, onSaved }: { d: Data; onSaved: () => void }) {
   const spikes = rs.filter((r) => r.load.state === 'spike');
   return (
     <>
-      <div className="flex items-center justify-between px-[18px] pt-3"><h2 className="text-[22px] font-black">רצי גרעין</h2>
-        {d.access?.admin && <Link href="/dashboard/roles?filter=core" className="flex min-h-[36px] items-center gap-1 text-[13px] font-bold text-brand-600"><Pencil className="h-3.5 w-3.5" />עריכה</Link>}</div>
-      <p className="mx-[18px] mt-1 text-[13.5px] leading-relaxed text-ink-500">הגרעין של המועדון — <B>{rs.length}</B> רצים, אותה רשימה שמקבלת את ההטבות. {d.core.suggested.length > 0 && <>ועוד <B>{d.core.suggested.length}</B> שמתאימים: 3+ ריצות ב-7 מתוך 8 השבועות האחרונים.</>}</p>
+      <div className="flex items-center justify-between px-[18px] pt-3"><h2 className="text-[22px] font-black">{tn('tab_core')}</h2>
+        {d.access?.admin && <Link href="/dashboard/roles?filter=core" className="flex min-h-[36px] items-center gap-1 text-[13px] font-bold text-brand-600"><Pencil className="h-3.5 w-3.5" />{tn('edit')}</Link>}</div>
+      <p className="mx-[18px] mt-1 text-[13.5px] leading-relaxed text-ink-500">{tn.rich('coreLead', { n: rs.length, num })} {d.core.suggested.length > 0 && tn.rich('coreSuggested', { n: d.core.suggested.length, num })}</p>
       <div className="mx-4 mt-3 flex gap-2">
-        <Kpi label="רצו השבוע" value={<B>{`${rs.filter((r) => r.soFar > 0).length}/${rs.length}`}</B>} />
-        <Kpi label="עומס רגיל" value={<B>{balanced}</B>} note={<>מתוך <B>{rs.length}</B></>} />
-        <Kpi label="ימי קבוצה" value={<B>{teamRate}%</B>} note="4 שבועות" />
+        <Kpi label={tn('ranThisWeek')} value={<B>{`${rs.filter((r) => r.soFar > 0).length}/${rs.length}`}</B>} />
+        <Kpi label={tn('loadNormal')} value={<B>{balanced}</B>} note={<>{tn.rich('outOfOnly', { total: rs.length, num })}</>} />
+        <Kpi label={tn('teamDays')} value={<B>{teamRate}%</B>} note={tn('fourWeeks')} />
       </div>
       <div className="mx-4 mt-2.5">
-        <Insight>{spikes.length ? `${spikes.map((r) => r.name).join(', ')} — בקפיצת עומס. שווה לבדוק.` : 'אף אחד לא בקפיצת עומס.'}{long40 ? ` ${long40} רצו ארוכה של 40+ ק״מ בשבועיים האחרונים.` : ''}</Insight>
+        <Insight>{spikes.length ? tn('spikes', { names: spikes.map((r) => r.name).join(', ') }) : tn('noSpikes')}{long40 ? ` ${tn('long40', { n: long40 })}` : ''}</Insight>
       </div>
       <Card className="mt-2.5">
-        <b className="text-sm font-extrabold">מה זה &quot;עומס&quot;?</b>
-        <p className="mb-1.5 mt-1 text-[12.5px] leading-relaxed text-ink-500">כמה הרץ רץ ב-7 הימים האחרונים, לעומת שבוע רגיל שלו — הממוצע של 4 השבועות האחרונים.</p>
-        {([['bg-[#E8F6EE] text-[#15803d]', 'עומס רגיל', 'עד 30% מעל או 20% מתחת לרגיל'], ['bg-[#FDECEA] text-[#B42318]', 'קפיצה', 'יותר מ-30% מעל הרגיל — עלייה מהירה מדי, הסיכון לפציעה עולה. שווה לדבר איתו.'], ['bg-[#FFF4E5] text-[#B45309]', 'ירידה', 'יותר מ-20% מתחת לרגיל — שבוע קל, מחלה, פציעה או חוסר מוטיבציה.']] as const).map(([cls, w, t]) => (
+        <b className="text-sm font-extrabold">{tn('whatIsLoad')}</b>
+        <p className="mb-1.5 mt-1 text-[12.5px] leading-relaxed text-ink-500">{tn('loadExplain')}</p>
+        {([['bg-[#E8F6EE] text-[#15803d]', tn('loadNormal'), tn('loadNormalExplain')], ['bg-[#FDECEA] text-[#B42318]', tn('loadSpike'), tn('loadSpikeExplain')], ['bg-[#FFF4E5] text-[#B45309]', tn('loadDrop'), tn('loadDropExplain')]] as const).map(([cls, w, t]) => (
           <div key={w} className="flex items-start gap-2 py-[5px] text-[11.5px] leading-snug text-ink-500"><span className={cn('w-[76px] flex-none rounded-full py-[3px] text-center text-[11px] font-extrabold', cls)}>{w}</span><span>{t}</span></div>
         ))}
       </Card>
-      <Sub>השבוע · א׳–ש׳ · <span className="text-[#15803d]">ירוק = רץ באימון קבוצה</span></Sub>
+      <Sub>{tn('coreWeek')} · <span className="text-[#15803d]">{tn('greenTeam')}</span></Sub>
       {rs.map((r) => (
         <Link key={r.id} href={profile(r.id)} className="mx-4 mb-2 block rounded-[20px] bg-card px-3 pb-2.5 pt-3 active:opacity-80">
-          <div className="flex items-center gap-[7px]"><b className="text-[14.5px] font-extrabold">{r.name}</b><span className="flex-1 text-[11.5px] text-ink-400">{r.academy ? 'אקדמיה' : r.pack}</span><LoadChip load={r.load} /></div>
+          <div className="flex items-center gap-[7px]"><b className="text-[14.5px] font-extrabold">{r.name}</b><span className="flex-1 text-[11.5px] text-ink-400">{r.academy ? tn('academy') : packLabel(tn, r.pack)}</span><LoadChip load={r.load} /></div>
           <div className="mt-2.5 flex gap-1">
             {r.days.map((v, i) => (
               <div key={i} className="flex flex-1 flex-col items-center gap-0.5">
-                <span className={cn('text-[9.5px] font-bold', (d.insights.teamOffsets ?? d.insights.teamDays).includes(i) ? 'text-[#15803d]' : 'text-ink-400')}>{daysOf(d)[i]}{(d.insights.teamOffsets ?? d.insights.teamDays).includes(i) ? ' · קבוצה' : ''}</span>
+                <span className={cn('text-[9.5px] font-bold', (d.insights.teamOffsets ?? d.insights.teamDays).includes(i) ? 'text-[#15803d]' : 'text-ink-400')}>{days[i]}{(d.insights.teamOffsets ?? d.insights.teamDays).includes(i) ? ` · ${tn('team')}` : ''}</span>
                 <i className={cn('grid h-6 w-full place-items-center rounded-[7px] text-[10.5px] font-extrabold not-italic text-white',
                   // A team day that was run is green, so the team sessions read at a glance.
                   v > 0 ? ((d.insights.teamOffsets ?? d.insights.teamDays).includes(i) ? 'bg-[#15803d]' : 'bg-brand-600') : i > d.dayIndex ? 'bg-[repeating-linear-gradient(45deg,#F2F3F6_0_4px,#fff_4px_8px)]' : 'bg-[#F2F3F6]',
@@ -284,12 +303,12 @@ function Core({ d, onSaved }: { d: Data; onSaved: () => void }) {
               </div>
             ))}
           </div>
-          <div className="mt-[7px] text-[11px] text-ink-500">7 ימים אחרונים: <b className="text-ink-900"><B>{r.last7}</B> ק״מ</b> · שבוע רגיל שלו: <b className="text-ink-900"><B>{r.weekly28}</B> ק״מ</b></div>
+          <div className="mt-[7px] text-[11px] text-ink-500">{tn.rich('last7', { last7: r.last7, usual: r.weekly28, num, strong: (chunks) => <b className="text-ink-900">{chunks}</b> })}</div>
           <div className="mt-2 flex items-center gap-2"><div className="h-[7px] flex-1 overflow-hidden rounded-full bg-[#ECEDF1]"><i className="block h-full rounded-full bg-brand-600" style={{ width: `${Math.min(100, r.avg4 ? (r.soFar / r.avg4) * 100 : 0)}%` }} /></div>
-            <span className="text-[11px] text-ink-500"><B>{r.soFar}</B> ק״מ מתוך <B>{Math.round(r.avg4)}</B> בשבוע רגיל</span></div>
+            <span className="text-[11px] text-ink-500">{tn.rich('soFarOfUsual', { soFar: r.soFar, usual: Math.round(r.avg4), num })}</span></div>
           <div className="mt-1.5 flex items-center gap-2.5 text-[11px] text-ink-400">
-            <span>ארוכה: <b className="text-ink-900"><B>{r.long.km}</B></b>{r.long.date && <> · <B>{dm(r.long.date)}</B></>}</span>
-            <span>ימי קבוצה: <b className="text-ink-900"><B>{`${r.teamHit}/${r.teamOf}`}</B></b></span>
+            <span>{tn('longLabel')} <b className="text-ink-900"><B>{r.long.km}</B></b>{r.long.date && <> · <B>{dm(r.long.date)}</B></>}</span>
+            <span>{tn('teamDaysLabel')} <b className="text-ink-900"><B>{`${r.teamHit}/${r.teamOf}`}</B></b></span>
             <Spark values={r.km12.slice(-8)} className="ms-auto !h-[22px] !w-[70px]" />
           </div>
         </Link>
@@ -306,6 +325,7 @@ function Core({ d, onSaved }: { d: Data; onSaved: () => void }) {
  * nothing else). The same confirm and save as the suggestions.
  */
 function AddAnyone({ d, onSaved }: { d: Data; onSaved: () => void | Promise<void> }) {
+  const tn = useTranslations('clubNumbers');
   const [q, setQ] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [added, setAdded] = useState<string[]>([]);
@@ -318,30 +338,30 @@ function AddAnyone({ d, onSaved }: { d: Data; onSaved: () => void | Promise<void
     if (!res) return;
     setBusy(id);
     if (res.ok) { setAdded((a) => [...a, id]); await onSaved(); }
-    else setErr(res.status === 403 ? 'אין הרשאה להוסיף לגרעין' : 'לא הצלחנו להוסיף. נסו שוב.');
+    else setErr(res.status === 403 ? tn('noPermission') : tn('addFailed'));
     setBusy(null);
   };
   return (
     <>
       {sheet}
-      <Sub>להוסיף מישהו אחר לגרעין</Sub>
+      <Sub>{tn('addAnyone')}</Sub>
       <div className="mx-4">
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="חיפוש לפי שם" aria-label="חיפוש רץ להוספה לגרעין"
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={tn('searchByName')} aria-label={tn('searchAria')}
           className="min-h-[44px] w-full rounded-xl bg-card px-4 text-[15px] focus:outline-none focus:ring-2 focus:ring-brand-600" />
       </div>
       {err && <p className="mx-[18px] mt-2 rounded-xl bg-red-50 px-3 py-2 text-[12.5px] font-bold text-red-700">{err}</p>}
       {q.trim() && (
         <Card className="mt-2 px-3.5 py-1.5">
-          {hits.length === 0 && <p className="py-2.5 text-[12.5px] text-ink-400">אין מישהו בשם הזה מחוץ לגרעין</p>}
+          {hits.length === 0 && <p className="py-2.5 text-[12.5px] text-ink-400">{tn('noMatch')}</p>}
           {hits.map((a) => (
             <div key={a.id} className="flex items-center gap-2.5 border-b border-[#F3F4F6] py-2.5 last:border-0">
               <Link href={profile(a.id)} className="flex min-w-0 flex-1 flex-col">
                 <b className="text-[13.5px] font-bold">{a.name}</b>
-                <span className="text-[11.5px] text-ink-400">{a.pack}</span>
+                <span className="text-[11.5px] text-ink-400">{packLabel(tn, a.pack)}</span>
               </Link>
               {added.includes(a.id)
-                ? <span className="flex-none rounded-full bg-[#15803d] px-3 py-[5px] text-[11.5px] font-extrabold text-white">✓ נוסף</span>
-                : <button type="button" disabled={!!busy} onClick={() => add(a.id, a.name)} className="min-h-[36px] flex-none rounded-full bg-[#E8F6EE] px-3 text-[11.5px] font-extrabold text-[#15803d] disabled:opacity-50">{busy === a.id ? 'מוסיף…' : 'להוסיף'}</button>}
+                ? <span className="flex-none rounded-full bg-[#15803d] px-3 py-[5px] text-[11.5px] font-extrabold text-white">{tn('added')}</span>
+                : <button type="button" disabled={!!busy} onClick={() => add(a.id, a.name)} className="min-h-[36px] flex-none rounded-full bg-[#E8F6EE] px-3 text-[11.5px] font-extrabold text-[#15803d] disabled:opacity-50">{busy === a.id ? tn('adding') : tn('add')}</button>}
             </div>
           ))}
         </Card>
@@ -351,6 +371,7 @@ function AddAnyone({ d, onSaved }: { d: Data; onSaved: () => void | Promise<void
 }
 
 function Suggested({ d, canEdit, onSaved }: { d: Data; canEdit: boolean; onSaved: () => void | Promise<void> }) {
+  const tn = useTranslations('clubNumbers');
   const [busy, setBusy] = useState<string | null>(null);
   const [added, setAdded] = useState<string[]>([]);
   const [err, setErr] = useState<string | null>(null);
@@ -362,24 +383,24 @@ function Suggested({ d, canEdit, onSaved }: { d: Data; canEdit: boolean; onSaved
     if (!res) return;
     setBusy(id);
     if (res?.ok) { setAdded((a) => [...a, id]); await onSaved(); }
-    else setErr(res?.status === 403 ? 'אין הרשאה להוסיף לגרעין' : 'לא הצלחנו להוסיף. נסו שוב.');
+    else setErr(res?.status === 403 ? tn('noPermission') : tn('addFailed'));
     setBusy(null);
   };
   return (
     <>
       {sheet}
-      <Sub>מתאימים לגרעין · עוד לא בו</Sub>
+      <Sub>{tn('suggestedTitle')}</Sub>
       {err && <p className="mx-[18px] mb-2 rounded-xl bg-red-50 px-3 py-2 text-[12.5px] font-bold text-red-700">{err}</p>}
       <Card className="px-3.5 py-1.5">
         {d.core.suggested.map((r) => (
           <div key={r.id} className="flex items-center gap-2.5 border-b border-[#F3F4F6] py-2.5 last:border-0">
             <Link href={profile(r.id)} className="flex min-w-0 flex-1 flex-col">
               <b className="text-[13.5px] font-bold">{r.name}</b>
-              <span className="text-[11.5px] text-ink-400">{r.pack} · <B>{r.runs8}</B> ריצות ב-8 שבועות · <B>{Math.round(r.avg4)}</B> ק״מ בשבוע</span>
+              <span className="text-[11.5px] text-ink-400">{tn.rich('suggestedLine', { pack: packLabel(tn, r.pack), runs: r.runs8, km: Math.round(r.avg4), num })}</span>
             </Link>
             {canEdit && (added.includes(r.id)
-              ? <span className="flex-none rounded-full bg-[#15803d] px-3 py-[5px] text-[11.5px] font-extrabold text-white">✓ נוסף</span>
-              : <button type="button" disabled={!!busy} onClick={() => add(r.id)} className="flex-none rounded-full bg-[#E8F6EE] px-3 py-[5px] text-[11.5px] font-extrabold text-[#15803d] disabled:opacity-50">{busy === r.id ? 'מוסיף…' : 'להוסיף'}</button>)}
+              ? <span className="flex-none rounded-full bg-[#15803d] px-3 py-[5px] text-[11.5px] font-extrabold text-white">{tn('added')}</span>
+              : <button type="button" disabled={!!busy} onClick={() => add(r.id)} className="flex-none rounded-full bg-[#E8F6EE] px-3 py-[5px] text-[11.5px] font-extrabold text-[#15803d] disabled:opacity-50">{busy === r.id ? tn('adding') : tn('add')}</button>)}
           </div>
         ))}
       </Card>
@@ -390,6 +411,7 @@ function Suggested({ d, canEdit, onSaved }: { d: Data; canEdit: boolean; onSaved
 // ── growth ──────────────────────────────────────────────────────────────────────────
 
 function Growth({ d }: { d: Data }) {
+  const tn = useTranslations('clubNumbers');
   const g = d.growth; const w = d.weeks; const full = w.slice(0, -1);
   const act = g.activeByWeek; const acc = g.accounts;
   const km = g.weeklyKm; const first4 = km.slice(0, 4).reduce((s, v) => s + v, 0) / 4; const last4 = km.slice(-4).reduce((s, v) => s + v, 0) / 4;
@@ -397,50 +419,50 @@ function Growth({ d }: { d: Data }) {
   const startAc = g.perRunnerAcademy.findIndex((v) => v != null);
   return (
     <>
-      <div className="px-[18px] pt-3"><h2 className="text-[22px] font-black">צמיחה</h2></div>
-      <p className="mx-[18px] mt-1 text-[13.5px] leading-relaxed text-ink-500">מאז ההשקה ב-<B>{dm(d.launchDate)}</B> — מי הצטרף, ומי באמת רץ. עוד שנה יהיה פה גם &quot;מול אשתקד&quot;.</p>
+      <div className="px-[18px] pt-3"><h2 className="text-[22px] font-black">{tn('tab_growth')}</h2></div>
+      <p className="mx-[18px] mt-1 text-[13.5px] leading-relaxed text-ink-500">{tn.rich('growthLead', { date: dm(d.launchDate), num })}</p>
       <Card className="mt-3">
-        <span className="text-[12.5px] font-extrabold text-ink-400">רצים באפליקציה</span>
-        <div className="flex flex-wrap items-baseline gap-1.5"><b className="text-[44px] font-black leading-tight tracking-tight"><B>{act.at(-1)}</B></b><span className="font-bold text-ink-500">רצו השבוע</span>
-          <em className="w-full text-[12.5px] font-bold not-italic text-[#15803d]"><B>{act[0]}</B> בהשקה · <B>{act[0] ? pct(Math.round(((act.at(-1)! / act[0]) - 1) * 100)) : ''}</B></em></div>
+        <span className="text-[12.5px] font-extrabold text-ink-400">{tn('runnersInApp')}</span>
+        <div className="flex flex-wrap items-baseline gap-1.5"><b className="text-[44px] font-black leading-tight tracking-tight"><B>{act.at(-1)}</B></b><span className="font-bold text-ink-500">{tn('ranThisWeek')}</span>
+          <em className="w-full text-[12.5px] font-bold not-italic text-[#15803d]">{tn.rich('atLaunch', { n: act[0], change: act[0] ? pct(Math.round(((act.at(-1)! / act[0]) - 1) * 100)) : '', num })}</em></div>
       </Card>
       <Card>
-        <CardHead title="חשבונות מול רצים פעילים" side="בכל שבוע" />
-        <WeekLines weeks={w} series={[{ label: 'חשבונות', color: BLUE, values: acc }, { label: 'רצו', color: GREEN, values: act }]} height={160} />
-        <Legend items={[{ label: 'חשבונות', color: BLUE }, { label: 'רצו באותו שבוע', color: GREEN }]} />
-        <Insight><B>{act.at(-1)}</B> מתוך <B>{acc.at(-1)}</B> החשבונות רצו השבוע.</Insight>
+        <CardHead title={tn('accountsVsActive')} side={tn('everyWeek')} />
+        <WeekLines weeks={w} series={[{ label: tn('accounts'), color: BLUE, values: acc }, { label: tn('ran'), color: GREEN, values: act }]} height={160} />
+        <Legend items={[{ label: tn('accounts'), color: BLUE }, { label: tn('ranThatWeek'), color: GREEN }]} />
+        <Insight>{tn.rich('accountsRan', { n: act.at(-1) ?? 0, total: acc.at(-1) ?? 0, num })}</Insight>
       </Card>
-      <Sub>ק״מ שבועי</Sub>
+      <Sub>{tn('weeklyKm')}</Sub>
       <Card href="/dashboard/team-volume">
-        <CardHead title="ק״מ בשבוע · כל המועדון" side={<><B>{n(km[0] ?? 0)}</B> ← <B>{n(km.at(-1) ?? 0)}</B></>} />
+        <CardHead title={tn('kmPerWeekClub')} side={<><B>{n(km[0] ?? 0)}</B> ← <B>{n(km.at(-1) ?? 0)}</B></>} />
         <WeekLines weeks={full} series={[{ label: 'km', color: BLUE, values: km }]} area />
-        <Tri items={[[<Up key="a" v={first4 ? Math.round((last4 / first4 - 1) * 100) : 0} />, '4 שב׳ אחרונים מול 4 הראשונים'], [<B key="b">{n(last4)}</B>, 'ממוצע שבועי עכשיו'], [<B key="c">{n(peak)}</B>, `שיא — ${dm(full[km.indexOf(peak)])}`]]} />
+        <Tri items={[[<Up key="a" v={first4 ? Math.round((last4 / first4 - 1) * 100) : 0} />, tn('last4VsFirst4')], [<B key="b">{n(last4)}</B>, tn('weeklyAvgNow')], [<B key="c">{n(peak)}</B>, tn('peakOn', { date: dm(full[km.indexOf(peak)]) })]]} />
       </Card>
-      <Sub>גודל הדבוקות</Sub>
+      <Sub>{tn('packSizes')}</Sub>
       <Card>
-        <WeekLines weeks={w} series={CLUB_PACKS.map((p) => ({ label: p, color: PACK_COLOR[p], values: g.packsByWeek[p] }))} endLabels={false} />
-        <Legend items={CLUB_PACKS.map((p) => ({ label: p, color: PACK_COLOR[p] }))} />
+        <WeekLines weeks={w} series={CLUB_PACKS.map((p) => ({ label: packLabel(tn, p), color: PACK_COLOR[p], values: g.packsByWeek[p] }))} endLabels={false} />
+        <Legend items={CLUB_PACKS.map((p) => ({ label: packLabel(tn, p), color: PACK_COLOR[p] }))} />
         {CLUB_PACKS.map((p) => {
           const s = g.packsByWeek[p];
           return (
-            <Link key={p} href={p.startsWith('דבוקה') ? `/dashboard/packs/${p.slice(-1)}` : '/dashboard/people'} className="flex items-center gap-2 border-b border-[#F5F6F8] py-2 text-[13px] last:border-0">
-              <i className="h-[9px] w-[9px] rounded-[3px]" style={{ background: PACK_COLOR[p] }} /><b className="flex-1">{p}</b>
+            <Link key={p} href={/\d$/.test(p) ? `/dashboard/packs/${p.slice(-1)}` : '/dashboard/people'} className="flex items-center gap-2 border-b border-[#F5F6F8] py-2 text-[13px] last:border-0">
+              <i className="h-[9px] w-[9px] rounded-[3px]" style={{ background: PACK_COLOR[p] }} /><b className="flex-1">{packLabel(tn, p)}</b>
               <span className="text-xs text-ink-400"><B>{s[0]}</B> ← <B>{s.at(-1)}</B></span><span className="w-11 text-end font-extrabold text-[#15803d]"><B>+{(s.at(-1) ?? 0) - (s[0] ?? 0)}</B></span>
             </Link>
           );
         })}
       </Card>
-      <Sub>אקדמיה</Sub>
+      <Sub>{tn('academy')}</Sub>
       <Card><WeekLines weeks={w} series={[{ label: 'trainees', color: PINK, values: g.traineesByWeek }]} height={110} area /></Card>
-      <Sub>ק״מ לרץ · מועדון מול אקדמיה</Sub>
+      <Sub>{tn('kmPerRunnerSub')}</Sub>
       <Card>
-        <CardHead title="ק״מ בשבוע לרץ" side="מועדון מול אקדמיה" />
+        <CardHead title={tn('kmPerRunnerTitle')} side={tn('clubVsAcademy')} />
         {startAc >= 0 ? (
           <>
-            <WeekLines weeks={full.slice(startAc)} series={[{ label: 'מועדון', color: BLUE, values: g.perRunnerClub.slice(startAc) }, { label: 'אקדמיה', color: PINK, values: g.perRunnerAcademy.slice(startAc) }]} />
-            <Legend items={[{ label: 'מועדון (רגיל)', color: BLUE }, { label: 'אקדמיה', color: PINK }]} />
+            <WeekLines weeks={full.slice(startAc)} series={[{ label: tn('club'), color: BLUE, values: g.perRunnerClub.slice(startAc) }, { label: tn('academy'), color: PINK, values: g.perRunnerAcademy.slice(startAc) }]} />
+            <Legend items={[{ label: tn('clubRegular'), color: BLUE }, { label: tn('academy'), color: PINK }]} />
           </>
-        ) : <WeekLines weeks={full} series={[{ label: 'מועדון', color: BLUE, values: g.perRunnerClub }]} />}
+        ) : <WeekLines weeks={full} series={[{ label: tn('club'), color: BLUE, values: g.perRunnerClub }]} />}
       </Card>
     </>
   );
@@ -449,14 +471,15 @@ function Growth({ d }: { d: Data }) {
 // ── packs ───────────────────────────────────────────────────────────────────────────
 
 function Packs({ d }: { d: Data }) {
-  const p = d.packs; const order = [...CLUB_PACKS, 'אקדמיה'];
+  const tn = useTranslations('clubNumbers');
+  const p = d.packs; const order = [...CLUB_PACKS, ACADEMY_PACK];
   const max = Math.max(1, ...p.months.map((m, i) => order.reduce((s, k) => s + (p.packMonthKm[k]?.[i] ?? 0), 0)));
   const totalKm = p.share.reduce((s, r) => s + r.km, 0); const totalR = p.share.reduce((s, r) => s + r.runners, 0);
   const top = [...p.share].sort((a, b) => b.km - a.km)[0];
   return (
     <>
-      <div className="px-[18px] pt-3"><h2 className="text-[22px] font-black">דבוקות</h2></div>
-      <Sub>ק״מ בחודש לפי דבוקה · השנה</Sub>
+      <div className="px-[18px] pt-3"><h2 className="text-[22px] font-black">{tn('tab_packs')}</h2></div>
+      <Sub>{tn('kmMonthByPack')}</Sub>
       <Card>
         <div className="flex h-[130px] items-end gap-1.5" dir="ltr">
           {p.months.map((m, i) => (
@@ -464,39 +487,39 @@ function Packs({ d }: { d: Data }) {
               <div className="flex w-full flex-1 flex-col justify-end gap-px">
                 {[...order].reverse().map((k) => <i key={k} className="block w-full rounded-[2px]" style={{ height: `${((p.packMonthKm[k]?.[i] ?? 0) / max) * 100}%`, background: PACK_COLOR[k] }} />)}
               </div>
-              <em className="text-[9.5px] not-italic text-ink-400">{monthShort(m)}</em>
+              <em className="text-[9.5px] not-italic text-ink-400">{mon(tn, m)}</em>
             </div>
           ))}
         </div>
-        <Legend items={order.map((k) => ({ label: k, color: PACK_COLOR[k] }))} />
+        <Legend items={order.map((k) => ({ label: packLabel(tn, k), color: PACK_COLOR[k] }))} />
       </Card>
-      <Sub>מי מושך את המועדון · 4 חודשים</Sub>
+      <Sub>{tn('whoPulls')}</Sub>
       <Card>
-        <div className="grid grid-cols-[78px_62px_1fr] pb-1 text-[10.5px] font-extrabold text-ink-400"><span /><span>רצים</span><span>ק״מ</span></div>
+        <div className="grid grid-cols-[78px_62px_1fr] pb-1 text-[10.5px] font-extrabold text-ink-400"><span /><span>{tn('runners')}</span><span>{tn('kmUnit')}</span></div>
         {p.share.map((r) => (
-          <Link key={r.pack} href={r.pack.startsWith('דבוקה') ? `/dashboard/packs/${r.pack.slice(-1)}` : '/dashboard/academy'} className="grid grid-cols-[78px_62px_1fr] items-center border-b border-[#F5F6F8] py-2 last:border-0">
-            <span className="flex items-center gap-[5px] text-xs font-bold"><i className="h-2 w-2 rounded-[3px]" style={{ background: PACK_COLOR[r.pack] }} />{r.pack}</span>
-            <span className="flex flex-col leading-tight"><b className="text-[14px] font-black text-ink-900"><B>{r.runners}</B></b><span className="text-[10.5px] text-ink-400"><B>{Math.round((r.runners / totalR) * 100)}%</B> מהרצים</span></span>
+          <Link key={r.pack} href={/\d$/.test(r.pack) ? `/dashboard/packs/${r.pack.slice(-1)}` : '/dashboard/academy'} className="grid grid-cols-[78px_62px_1fr] items-center border-b border-[#F5F6F8] py-2 last:border-0">
+            <span className="flex items-center gap-[5px] text-xs font-bold"><i className="h-2 w-2 rounded-[3px]" style={{ background: PACK_COLOR[r.pack] }} />{packLabel(tn, r.pack)}</span>
+            <span className="flex flex-col leading-tight"><b className="text-[14px] font-black text-ink-900"><B>{r.runners}</B></b><span className="text-[10.5px] text-ink-400">{tn.rich('ofRunners', { pct: Math.round((r.runners / totalR) * 100), num })}</span></span>
             <span className="flex items-center gap-2">
               <i className="block h-3 rounded" style={{ width: `${Math.max(4, (r.km / totalKm) * 100)}%`, maxWidth: '55%', background: PACK_COLOR[r.pack] }} />
-              <span className="flex flex-col leading-tight"><b className="text-[14px] font-black"><B>{n(r.km)}</B></b><span className="text-[10.5px] text-ink-400"><B>{Math.round((r.km / totalKm) * 100)}%</B> מהק״מ</span></span>
+              <span className="flex flex-col leading-tight"><b className="text-[14px] font-black"><B>{n(r.km)}</B></b><span className="text-[10.5px] text-ink-400">{tn.rich('ofKm', { pct: Math.round((r.km / totalKm) * 100), num })}</span></span>
             </span>
           </Link>
         ))}
-        <div className="grid grid-cols-[78px_62px_1fr] pt-2 text-xs font-extrabold text-ink-500"><span>סה״כ</span><span><B>{totalR}</B></span><span><B>{n(totalKm)}</B> ק״מ</span></div>
-        {top && <Insight>{top.pack} — <B>{Math.round((top.runners / totalR) * 100)}%</B> מהרצים, <B>{Math.round((top.km / totalKm) * 100)}%</B> מהק״מ.</Insight>}
+        <div className="grid grid-cols-[78px_62px_1fr] pt-2 text-xs font-extrabold text-ink-500"><span>{tn('total')}</span><span><B>{totalR}</B></span><span>{tn.rich('kmNum', { km: n(totalKm), num })}</span></div>
+        {top && <Insight>{tn.rich('topShare', { pack: packLabel(tn, top.pack), runners: Math.round((top.runners / totalR) * 100), km: Math.round((top.km / totalKm) * 100), num })}</Insight>}
       </Card>
-      <Sub>קצב חציוני בריצות 5–25 ק״מ · דקות לק״מ</Sub>
+      <Sub>{tn('medianPace')}</Sub>
       <Card>
-        <PaceChart months={p.months} series={(['דבוקה 1', 'דבוקה 2', 'דבוקה 3'] as const).map((k) => ({ label: k, color: PACK_COLOR[k], values: p.pace[k] }))} />
-        <Legend items={(['דבוקה 1', 'דבוקה 2', 'דבוקה 3'] as const).map((k) => ({ label: k, color: PACK_COLOR[k] }))} />
-        <Insight tone="y">ככל שהקו גבוה יותר — מהר יותר. הקיץ מאט בדרך כלל את כולם (חום), ומספטמבר הקצב חוזר.</Insight>
+        <PaceChart months={p.months} mon={(m) => mon(tn, m)} series={[PACK_1, PACK_2, PACK_3].map((k) => ({ label: packLabel(tn, k), color: PACK_COLOR[k], values: p.pace[k] }))} />
+        <Legend items={[PACK_1, PACK_2, PACK_3].map((k) => ({ label: packLabel(tn, k), color: PACK_COLOR[k] }))} />
+        <Insight tone="y">{tn('paceNote')}</Insight>
       </Card>
-      <Sub>חברים בכל דבוקה · מההשקה להיום</Sub>
+      <Sub>{tn('membersPerPack')}</Sub>
       <Card>
         {CLUB_PACKS.map((k) => (
           <div key={k} className="flex items-center gap-2 border-b border-[#F5F6F8] py-2 text-[13px] last:border-0">
-            <i className="h-[9px] w-[9px] rounded-[3px]" style={{ background: PACK_COLOR[k] }} /><b className="flex-1">{k}</b>
+            <i className="h-[9px] w-[9px] rounded-[3px]" style={{ background: PACK_COLOR[k] }} /><b className="flex-1">{packLabel(tn, k)}</b>
             <span className="font-extrabold"><B>{p.sizeAtLaunch[k]}</B> ← <B>{p.sizeNow[k]}</B></span>
           </div>
         ))}
@@ -505,7 +528,7 @@ function Packs({ d }: { d: Data }) {
   );
 }
 
-function PaceChart({ months, series }: { months: number[]; series: Array<{ label: string; color: string; values: Array<number | null> }> }) {
+function PaceChart({ months, mon, series }: { months: number[]; mon: (m: number) => string; series: Array<{ label: string; color: string; values: Array<number | null> }> }) {
   const W = 300, H = 130; const vals = series.flatMap((s) => s.values.filter((v): v is number => v != null));
   if (!vals.length) return null;
   const lo = Math.min(...vals) - 0.05, hi = Math.max(...vals) + 0.05;
@@ -514,7 +537,7 @@ function PaceChart({ months, series }: { months: number[]; series: Array<{ label
     <svg viewBox={`0 0 ${W} ${H}`} className="block w-full overflow-visible" style={{ height: H, direction: 'ltr' }}>
       {[lo, (lo + hi) / 2, hi].map((v) => <g key={v}><line x1={0} x2={W} y1={y(v)} y2={y(v)} stroke="#EEF0F4" /><text x={W} y={y(v) - 2} textAnchor="end" className="fill-ink-400 text-[10px]">{mmss(v)}</text></g>)}
       {series.map((s) => <polyline key={s.label} fill="none" stroke={s.color} strokeWidth={2.4} strokeLinejoin="round" points={s.values.map((v, i) => (v == null ? null : `${x(i)},${y(v)}`)).filter(Boolean).join(' ')} />)}
-      {months.map((m, i) => (i === 0 || i === months.length - 1 || i % 3 === 0) && <text key={m} x={x(i)} y={H - 4} textAnchor={i === 0 ? 'start' : i === months.length - 1 ? 'end' : 'middle'} className="fill-ink-400 text-[10px]">{monthShort(m)}</text>)}
+      {months.map((m, i) => (i === 0 || i === months.length - 1 || i % 3 === 0) && <text key={m} x={x(i)} y={H - 4} textAnchor={i === 0 ? 'start' : i === months.length - 1 ? 'end' : 'middle'} className="fill-ink-400 text-[10px]">{mon(m)}</text>)}
     </svg>
   );
 }
@@ -522,14 +545,15 @@ function PaceChart({ months, series }: { months: number[]; series: Array<{ label
 // ── academy ─────────────────────────────────────────────────────────────────────────
 
 function Academy({ d }: { d: Data }) {
+  const tn = useTranslations('clubNumbers');
   const a = d.academy; const tw = a.traineesByWeek; const ws = d.weeks;
   const maxF = Math.max(1, ...a.funnel.map((f) => f.count));
   return (
     <>
-      <div className="px-[18px] pt-3"><h2 className="text-[22px] font-black text-[#8E1043]">אקדמיה</h2></div>
+      <div className="px-[18px] pt-3"><h2 className="text-[22px] font-black text-[#8E1043]">{tn('academy')}</h2></div>
       <Card className="mt-3">
-        <span className="text-[12.5px] font-extrabold text-ink-400">מתאמנים באקדמיה</span>
-        <div className="flex flex-wrap items-baseline gap-1.5"><b className="text-[44px] font-black leading-tight"><B>{a.trainees.length}</B></b><span className="font-bold text-ink-500">מתאמנים · <B>{a.coaches}</B> מאמנים</span></div>
+        <span className="text-[12.5px] font-extrabold text-ink-400">{tn('traineesInAcademy')}</span>
+        <div className="flex flex-wrap items-baseline gap-1.5"><b className="text-[44px] font-black leading-tight"><B>{a.trainees.length}</B></b><span className="font-bold text-ink-500">{tn.rich('traineesCoaches', { coaches: a.coaches, num })}</span></div>
         <p className="text-[12.5px] text-ink-400">{a.trainees.map((t) => `${t.name} — ${dm(t.joined)}`).join(' · ')}</p>
         {/* The joins in order, and the next one still to come (mockup). */}
         <div className="mt-3.5 flex items-center">
@@ -540,28 +564,28 @@ function Academy({ d }: { d: Data }) {
             </div>
           ))}
           <div className="mx-1 mb-3.5 h-0.5 flex-1 bg-[repeating-linear-gradient(90deg,#C9CCD6_0_4px,transparent_4px_8px)]" />
-          <div className="flex flex-col items-center gap-[3px]"><i className="block h-3.5 w-3.5 rounded-full bg-[#E6E7EC]" /><span className="text-[10.5px] text-ink-400">הבא</span></div>
+          <div className="flex flex-col items-center gap-[3px]"><i className="block h-3.5 w-3.5 rounded-full bg-[#E6E7EC]" /><span className="text-[10.5px] text-ink-400">{tn('next')}</span></div>
         </div>
       </Card>
-      <Sub>מתאמנים · שבוע מול שבוע</Sub>
+      <Sub>{tn('traineesWeekVsWeek')}</Sub>
       <Card>
         <CountColumns weeks={ws} values={tw} color={PINK} track="#F7EEF3" />
-        <Tri items={[[<B key="a">{tw.at(-1)}</B>, 'השבוע'], [<B key="b">{(tw.at(-1) ?? 0) - (tw.at(-2) ?? 0)}</B>, 'מול שבוע שעבר'], [<B key="c">+{(tw.at(-1) ?? 0) - (tw.at(-5) ?? 0)}</B>, 'ב-4 שבועות']]} />
+        <Tri items={[[<B key="a">{tw.at(-1)}</B>, tn('thisWeek')], [<B key="b">{(tw.at(-1) ?? 0) - (tw.at(-2) ?? 0)}</B>, tn('vsLastWeek')], [<B key="c">+{(tw.at(-1) ?? 0) - (tw.at(-5) ?? 0)}</B>, tn('in4Weeks')]]} />
       </Card>
-      <Sub>המשפך · מאז שנפתח</Sub>
+      <Sub>{tn('funnelSub')}</Sub>
       <Card href="/dashboard/academy?tab=funnel">
         <div className="flex items-stretch gap-1.5">
           {a.funnel.map((f, i) => (
             <div key={f.stage} className="flex min-w-0 flex-1 flex-col items-center gap-1">
               <b className="text-lg font-black text-[#8E1043]"><B>{f.count}</B></b>
               <div className="flex h-[84px] w-full items-end overflow-hidden rounded-[10px] bg-[#F7EEF3]"><i className="block w-full rounded-t-[10px] bg-[#C2185B]" style={{ height: `${Math.max((f.count / maxF) * 100, 4)}%` }} /></div>
-              <span className="min-h-[24px] text-center text-[10px] font-bold leading-tight text-ink-500">{FUNNEL_LABEL[f.stage]}</span>
+              <span className="min-h-[24px] text-center text-[10px] font-bold leading-tight text-ink-500">{FUNNEL_STAGES.includes(f.stage) ? tn(`funnel_${f.stage}`) : null}</span>
               <em className="h-3 text-[9.5px] not-italic text-ink-400">{i && a.funnel[i - 1].count ? <B>{Math.round((f.count / a.funnel[i - 1].count) * 100)}%</B> : ''}</em>
             </div>
           ))}
         </div>
       </Card>
-      <Sub>דבוקות האקדמיה</Sub>
+      <Sub>{tn('academyPacks')}</Sub>
       <Card>
         <div className="flex gap-1.5">
           {a.bands.map((b) => (
@@ -570,10 +594,10 @@ function Academy({ d }: { d: Data }) {
             </div>
           ))}
         </div>
-        <p className="mt-2 text-xs text-ink-400"><B>{a.bands.filter((b) => !b.trainees).length}</B> דבוקות עוד ריקות — מקום לגדול בלי לפתוח מאמנים חדשים.</p>
+        <p className="mt-2 text-xs text-ink-400">{tn.rich('emptyBands', { n: a.bands.filter((b) => !b.trainees).length, num })}</p>
       </Card>
-      <Sub>נפח המתאמנים · ק״מ בחודש</Sub>
-      <Card><Columns values={a.monthKm} labels={d.packs.months.map(monthShort)} hi={a.monthKm.map((_, i) => i).slice(-2)} color={PINK} soft="#F3D3E2" showValues={[a.monthKm.indexOf(Math.max(...a.monthKm))]} /></Card>
+      <Sub>{tn('traineeVolume')}</Sub>
+      <Card><Columns values={a.monthKm} labels={d.packs.months.map((m) => mon(tn, m))} hi={a.monthKm.map((_, i) => i).slice(-2)} color={PINK} soft="#F3D3E2" showValues={[a.monthKm.indexOf(Math.max(...a.monthKm))]} /></Card>
     </>
   );
 }
@@ -581,6 +605,7 @@ function Academy({ d }: { d: Data }) {
 // ── insights ────────────────────────────────────────────────────────────────────────
 
 function Insights({ d }: { d: Data }) {
+  const tn = useTranslations('clubNumbers');
   const s = d.insights;
   const hv = s.hours.slice(3, 22); const peakH = s.hours.indexOf(Math.max(...s.hours));
   const morning = s.runs ? Math.round((s.hours.slice(4, 8).reduce((a, b) => a + b, 0) / s.runs) * 100) : 0;
@@ -592,30 +617,30 @@ function Insights({ d }: { d: Data }) {
   const ages = s.ages; const ab = [ages.filter((a) => a < 30).length, ages.filter((a) => a >= 30 && a < 35).length, ages.filter((a) => a >= 35 && a < 40).length, ages.filter((a) => a >= 40).length];
   return (
     <>
-      <div className="px-[18px] pt-3"><h2 className="text-[22px] font-black">תובנות</h2></div>
-      <p className="mx-[18px] mt-1 text-[13.5px] text-ink-500">מה הנתונים של השנה אומרים על המועדון — מתעדכן לבד.</p>
-      <Sub>מתי רצים</Sub>
+      <div className="px-[18px] pt-3"><h2 className="text-[22px] font-black">{tn('tab_insights')}</h2></div>
+      <p className="mx-[18px] mt-1 text-[13.5px] text-ink-500">{tn('insightsLead')}</p>
+      <Sub>{tn('whenRun')}</Sub>
       <Card>
         <Columns values={hv} labels={hv.map((_, i) => ([4, 6, 8, 12, 18, 21].includes(i + 3) ? String(i + 3) : ''))} hi={[peakH - 3]} />
-        <Insight><B>{morning}%</B> מהריצות יוצאות בין 4:00 ל-8:00. השעה העמוסה: <B>{peakH}:00</B>.</Insight>
+        <Insight>{tn.rich('morningShare', { pct: morning, hour: peakH, num })}</Insight>
       </Card>
       <Card>
-        <Columns values={s.dow} labels={SUN_DAYS} hi={s.teamDays} showValues={s.teamDays} height={96} />
-        <Insight>ימי הקבוצה עמוסים ב-<B>{pct(Math.round((team / otherAvg - 1) * 100))}</B> מיום רגיל.</Insight>
+        <Columns values={s.dow} labels={SUN_ORDER.map((i) => tn(`day_${i}`))} hi={s.teamDays} showValues={s.teamDays} height={96} />
+        <Insight>{tn.rich('teamDaysBusier', { pct: pct(Math.round((team / otherAvg - 1) * 100)), num })}</Insight>
       </Card>
-      <Sub>איך רצים</Sub>
+      <Sub>{tn('howRun')}</Sub>
       <Card>
         <Columns values={s.dist} labels={dl} hi={[bucket]} showValues={[bucket]} height={100} />
-        <Insight>הריצה הנפוצה: <B>{dl[bucket]}</B> ק״מ. <B>{n(longTotal)}</B> ריצות של 20+ ק״מ השנה — {monthShort(s.months[longPeak])} שיא עם <B>{s.longRuns[longPeak]}</B>.</Insight>
+        <Insight>{tn.rich('commonRun', { range: dl[bucket], long: n(longTotal), month: mon(tn, s.months[longPeak]), peak: s.longRuns[longPeak], num })}</Insight>
       </Card>
       <Card className="flex gap-2.5">
-        <div className="flex-1 rounded-[14px] bg-[#F4F5F8] p-2.5"><b className="block text-xl font-black"><B>{tPeak}%</B></b><span className="text-[11px] leading-snug text-ink-500">ריצות הליכון בחודש הכי חם, מול <B>{s.treadmill[0]}%</B> בינואר</span></div>
-        <div className="flex-1 rounded-[14px] bg-[#F4F5F8] p-2.5"><b className="block text-xl font-black"><B>{s.longRuns[longPeak]}</B></b><span className="text-[11px] leading-snug text-ink-500">ריצות ארוכות (20+) ב{monthShort(s.months[longPeak])} — הכי הרבה השנה</span></div>
+        <div className="flex-1 rounded-[14px] bg-[#F4F5F8] p-2.5"><b className="block text-xl font-black"><B>{tPeak}%</B></b><span className="text-[11px] leading-snug text-ink-500">{tn.rich('treadmillHot', { jan: s.treadmill[0], num })}</span></div>
+        <div className="flex-1 rounded-[14px] bg-[#F4F5F8] p-2.5"><b className="block text-xl font-black"><B>{s.longRuns[longPeak]}</B></b><span className="text-[11px] leading-snug text-ink-500">{tn('longInMonth', { month: mon(tn, s.months[longPeak]) })}</span></div>
       </Card>
-      <Sub>מי רץ</Sub>
+      <Sub>{tn('whoRuns')}</Sub>
       <Card>
         <Columns values={ab} labels={['20–29', '30–34', '35–39', '40+']} hi={[ab.indexOf(Math.max(...ab))]} showValues={[0, 1, 2, 3]} height={90} format={(v) => String(v)} />
-        {ages.length > 0 && <Insight tone="y">גיל חציוני <B>{ages[ages.length >> 1]}</B>, מ-<B>{ages[0]}</B> עד <B>{ages.at(-1)}</B>. {s.gender.female === 1 ? 'רצה אחת' : <><B>{s.gender.female}</B> רצות</>} מתוך <B>{s.gender.known}</B> — הקהל הכי פתוח לגדול.</Insight>}
+        {ages.length > 0 && <Insight tone="y">{tn.rich('ageLine', { median: ages[ages.length >> 1], min: ages[0], max: ages.at(-1) ?? 0, num })} {tn.rich('womenLine', { n: s.gender.female, known: s.gender.known, num })}</Insight>}
       </Card>
     </>
   );
@@ -624,6 +649,7 @@ function Insights({ d }: { d: Data }) {
 // ── stability ───────────────────────────────────────────────────────────────────────
 
 function Stability({ d }: { d: Data }) {
+  const tn = useTranslations('clubNumbers');
   const s = d.stability;
   const ranked = [...s.runners].sort((a, b) => b.counts12.filter((c) => c >= 3).length - a.counts12.filter((c) => c >= 3).length || b.runs8 - a.runs8);
   const row = (r: (typeof ranked)[number]) => (
@@ -636,26 +662,26 @@ function Stability({ d }: { d: Data }) {
   const steady = [...s.runners].filter((r) => r.cv != null).sort((a, b) => (a.cv ?? 9) - (b.cv ?? 9)).slice(0, 3);
   return (
     <>
-      <div className="px-[18px] pt-3"><h2 className="text-[22px] font-black">יציבות</h2></div>
+      <div className="px-[18px] pt-3"><h2 className="text-[22px] font-black">{tn('tab_stability')}</h2></div>
       <Card className="mt-3">
-        <span className="text-[12.5px] font-extrabold text-ink-400">רצו כל שבוע מאז ינואר</span>
-        <div className="flex flex-wrap items-baseline gap-1.5"><b className="text-[44px] font-black leading-tight"><B>{s.everyWeekSinceJan}</B></b><span className="font-bold text-ink-500">מתוך <B>{s.members}</B></span><em className="w-full text-[12.5px] not-italic text-ink-400"><B>{s.weeksSinceJan}</B> שבועות ברצף, בלי שבוע אחד ריק</em></div>
-        <Tri items={[[<B key="a">{s.threePlusAll8}</B>, '3+ ריצות כל שבוע, 8 שבועות'], [<B key="b">{s.runsPerWeek}</B>, 'ריצות לרץ בשבוע'], [<B key="c">{s.ran7of8}</B>, 'רצו 7–8 מתוך 8 השבועות']]} />
+        <span className="text-[12.5px] font-extrabold text-ink-400">{tn('everyWeekSinceJan')}</span>
+        <div className="flex flex-wrap items-baseline gap-1.5"><b className="text-[44px] font-black leading-tight"><B>{s.everyWeekSinceJan}</B></b><span className="font-bold text-ink-500">{tn.rich('outOfOnly', { total: s.members, num })}</span><em className="w-full text-[12.5px] not-italic text-ink-400">{tn.rich('weeksStraight', { n: s.weeksSinceJan, num })}</em></div>
+        <Tri items={[[<B key="a">{s.threePlusAll8}</B>, tn('threePlus8')], [<B key="b">{s.runsPerWeek}</B>, tn('runsPerRunner')], [<B key="c">{s.ran7of8}</B>, tn('ran7of8')]]} />
       </Card>
-      <Sub>המתמידים · 12 שבועות</Sub>
+      <Sub>{tn('consistentSub')}</Sub>
       <Card>
-        <div className="flex justify-between border-b border-[#F0F1F4] pb-1.5 text-[10.5px] font-bold text-ink-400"><span>כל משבצת — שבוע, הישן משמאל</span><span>ריצות ב-8 שב׳</span></div>
+        <div className="flex justify-between border-b border-[#F0F1F4] pb-1.5 text-[10.5px] font-bold text-ink-400"><span>{tn('gridHint')}</span><span>{tn('runsIn8')}</span></div>
         {ranked.slice(0, 6).map(row)}
-        {ranked.length > 9 && <div className="py-2 text-center text-[11.5px] text-ink-400">עוד <B>{ranked.length - 9}</B> רצים</div>}
-        {ranked.length > 6 && <><div className="pt-1 text-[10.5px] font-bold text-ink-400">פחות יציבים</div>{ranked.slice(-3).map(row)}</>}
-        <div className="mt-2 flex gap-3 text-[10.5px] text-ink-400">{([['bg-[#15803d]', '3+ ריצות'], ['bg-[#9FD9B4]', '1–2'], ['bg-[#ECEDF1]', 'לא רץ']] as const).map(([c, l]) => <span key={l} className="flex items-center gap-1"><i className={cn('block h-3 w-3 rounded', c)} />{l}</span>)}</div>
+        {ranked.length > 9 && <div className="py-2 text-center text-[11.5px] text-ink-400">{tn.rich('moreRunners', { n: ranked.length - 9, num })}</div>}
+        {ranked.length > 6 && <><div className="pt-1 text-[10.5px] font-bold text-ink-400">{tn('lessSteady')}</div>{ranked.slice(-3).map(row)}</>}
+        <div className="mt-2 flex gap-3 text-[10.5px] text-ink-400">{([['bg-[#15803d]', tn('threePlusRuns')], ['bg-[#9FD9B4]', '1–2'], ['bg-[#ECEDF1]', tn('didntRun')]] as const).map(([c, l]) => <span key={l} className="flex items-center gap-1"><i className={cn('block h-3 w-3 rounded', c)} />{l}</span>)}</div>
       </Card>
-      <Sub>הכי יציבים בנפח</Sub>
+      <Sub>{tn('steadiestVolume')}</Sub>
       <Card>
         {steady.map((r, i) => (
           <Link key={r.id} href={profile(r.id)} className="flex items-center gap-2.5 border-b border-[#F5F6F8] py-[7px] last:border-0">
             <span className="grid h-[26px] w-[26px] place-items-center rounded-full bg-[#FFF4E5] text-[13px] font-black text-[#B45309]">{i + 1}</span>
-            <span className="flex min-w-0 flex-1 flex-col"><b className="text-sm font-bold">{r.name}</b><span className="text-[11.5px] text-ink-400">{r.pack} · <B>{Math.round(r.avg12)}</B> ק״מ בשבוע, כמעט בלי תנודה</span></span>
+            <span className="flex min-w-0 flex-1 flex-col"><b className="text-sm font-bold">{r.name}</b><span className="text-[11.5px] text-ink-400">{tn.rich('steadyLine', { pack: packLabel(tn, r.pack), km: Math.round(r.avg12), num })}</span></span>
           </Link>
         ))}
       </Card>
@@ -666,40 +692,41 @@ function Stability({ d }: { d: Data }) {
 // ── attention ───────────────────────────────────────────────────────────────────────
 
 function Attention({ d }: { d: Data }) {
+  const tn = useTranslations('clubNumbers');
   const a = d.attention;
   return (
     <>
-      <div className="px-[18px] pt-3"><h2 className="text-[22px] font-black">דורש תשומת לב</h2></div>
-      <p className="mx-[18px] mt-1 text-[13.5px] leading-relaxed text-ink-500">מי שהנפח שלו ירד, מי שלא פותח את האפליקציה, ומי שעוד לא התחיל. נגיעה בשם — הפרופיל שלו.</p>
-      <Sub>ירידה בנפח · שבועיים מול 6 שבועות</Sub>
+      <div className="px-[18px] pt-3"><h2 className="text-[22px] font-black">{tn('attentionTitle')}</h2></div>
+      <p className="mx-[18px] mt-1 text-[13.5px] leading-relaxed text-ink-500">{tn('attentionLead')}</p>
+      <Sub>{tn('volumeDropSub')}</Sub>
       <Card>
         {a.dropping.length ? a.dropping.map((r) => (
           <Link key={r.id} href={profile(r.id)} className="flex items-center gap-2.5 border-b border-[#F5F6F8] py-2.5 last:border-0">
-            <span className="flex min-w-0 flex-1 flex-col"><b className="text-sm font-bold">{r.name}</b><span className="text-[11.5px] text-ink-400">{r.pack} · <B>{r.from}</B> ← <B>{r.to}</B> ק״מ בשבוע</span></span>
+            <span className="flex min-w-0 flex-1 flex-col"><b className="text-sm font-bold">{r.name}</b><span className="text-[11.5px] text-ink-400">{tn.rich('dropLine', { pack: packLabel(tn, r.pack), from: r.from, to: r.to, num })}</span></span>
             <span className="rounded-full bg-[#FDECEA] px-2.5 py-1 text-[11.5px] font-extrabold text-[#B42318]"><B>{pct(r.change ?? 0)}</B></span>
           </Link>
-        )) : <p className="py-2 text-[13px] text-ink-400">אין ירידות חדות.</p>}
+        )) : <p className="py-2 text-[13px] text-ink-400">{tn('noDrops')}</p>}
       </Card>
-      <Sub>לא פתחו את האפליקציה חודש</Sub>
+      <Sub>{tn('notOpeningSub')}</Sub>
       <Card>
         {a.notOpening.length ? a.notOpening.map((r) => (
           <Link key={r.id} href={profile(r.id)} className="flex items-center gap-2.5 border-b border-[#F5F6F8] py-2.5 last:border-0">
-            <span className="flex min-w-0 flex-1 flex-col"><b className="text-sm font-bold">{r.name}</b><span className="text-[11.5px] text-ink-400">{r.pack} · לא נכנס מאז <B>{dm(r.lastSeen)}</B></span></span>
+            <span className="flex min-w-0 flex-1 flex-col"><b className="text-sm font-bold">{r.name}</b><span className="text-[11.5px] text-ink-400">{tn.rich('notSince', { pack: packLabel(tn, r.pack), date: dm(r.lastSeen), num })}</span></span>
             <Eye className="h-4 w-4 text-[#B45309]" />
           </Link>
-        )) : <p className="py-2 text-[13px] text-ink-400">כולם נכנסו בחודש האחרון.</p>}
+        )) : <p className="py-2 text-[13px] text-ink-400">{tn('allOpened')}</p>}
       </Card>
-      <Sub>עוד לא התחילו</Sub>
+      <Sub>{tn('notStartedSub')}</Sub>
       <Card>
         {a.notStarted.map((r) => (
           <Link key={r.id} href="/dashboard/people" className="flex items-center gap-2.5 border-b border-[#F5F6F8] py-2.5 last:border-0">
-            <span className="flex-1"><b className="text-sm font-bold">{r.name}</b><span className="block text-[11.5px] text-ink-400">אף ריצה לא סונכרנה</span></span>
-            <span className="rounded-full bg-[#F2F3F6] px-2.5 py-1 text-[11.5px] font-extrabold">לחבר שעון</span>
+            <span className="flex-1"><b className="text-sm font-bold">{r.name}</b><span className="block text-[11.5px] text-ink-400">{tn('noRunSynced')}</span></span>
+            <span className="rounded-full bg-[#F2F3F6] px-2.5 py-1 text-[11.5px] font-extrabold">{tn('connectWatch')}</span>
           </Link>
         ))}
         <Link href="/dashboard/registrations" className="flex items-center gap-2.5 py-2.5">
-          <span className="flex-1"><b className="text-sm font-bold"><B>{a.invited}</B> הוזמנו</b><span className="block text-[11.5px] text-ink-400">קיבלו הזמנה ולא נכנסו</span></span>
-          <span className="rounded-full bg-[#F2F3F6] px-2.5 py-1 text-[11.5px] font-extrabold">לשלוח שוב</span>
+          <span className="flex-1"><b className="text-sm font-bold">{tn.rich('invitedCount', { n: a.invited, num })}</b><span className="block text-[11.5px] text-ink-400">{tn('invitedNotJoined')}</span></span>
+          <span className="rounded-full bg-[#F2F3F6] px-2.5 py-1 text-[11.5px] font-extrabold">{tn('resend')}</span>
         </Link>
       </Card>
     </>

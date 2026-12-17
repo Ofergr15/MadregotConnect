@@ -389,6 +389,8 @@ export default function JoinPage() {
       });
 
       const authData = await authRes.json();
+      // Rate-limited after the code was accepted: keep the session so the next tap resumes.
+      if (authData.resumeSessionId) setMfaSessionId(authData.resumeSessionId);
 
       if (!authRes.ok) {
         throw new Error(authData.message || authData.error || to('verificationFailed'));
