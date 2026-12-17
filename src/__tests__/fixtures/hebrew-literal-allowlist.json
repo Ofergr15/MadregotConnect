@@ -118,7 +118,6 @@
   "components/academy/AcademyOverview.tsx",
   "components/academy/AcademyShell.tsx",
   "components/academy/AcademyThreadPanel.tsx",
-  "components/academy/ChatList.tsx",
   "components/academy/CoachPairing.tsx",
   "components/academy/CoachesBoard.tsx",
   "components/academy/CoachesPicker.tsx",
