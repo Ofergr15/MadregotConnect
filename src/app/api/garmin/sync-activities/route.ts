@@ -4,6 +4,7 @@ import { syncGarminStrength } from '@/lib/activities/strength-sync';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { GarminClient } from '@/lib/garmin/client';
+import { garminBrakeRemaining, reportGarminAuthFailure, errorStatus } from '@/lib/garmin/auth-guard';
 import { COACH_ID } from '@/lib/constants';
 import { notifyAthlete, notifyTeammatesOfActivity } from '@/lib/push';
 import { activitySyncedCopy } from '@/lib/notifications/copy';
@@ -201,6 +202,7 @@ export async function runSyncRequest(request: Request) {
     const results: Array<{ athleteId: string; name: string; synced: number; strength?: { inserted: number; upgraded: number; setsFetched: number }; upgradedFromStrava?: number; sameDeviceDupes?: number; profileFilled?: string[]; error?: string }> = [];
     const skipped: string[] = [];
     const backedOff: string[] = [];
+    const rateBraked: string[] = [];
     const startedAt = Date.now();
     // Task 94: refuse-streak markers, so a repeat failure keeps the FIRST failure time.
     type AuthMarks = { id: string; garmin_auth_failed_at?: string | null; garmin_last_sync_at?: string | null };
@@ -223,6 +225,13 @@ export async function runSyncRequest(request: Request) {
         backedOff.push(athlete.id);
         continue;
       }
+      // Server-wide 429 brake (lib/garmin/auth-guard): Garmin limits this region's IP, and every
+      // further call — including the OAuth2 refresh garmin-connect does inside getActivities —
+      // extends the block. The broadcast pass holds; a member's own sync still tries.
+      if (!athleteId && garminBrakeRemaining() > 0) {
+        rateBraked.push(athlete.id);
+        continue;
+      }
 
       try {
         const client = new GarminClient(athlete.garmin_auth);
@@ -233,6 +242,7 @@ export async function runSyncRequest(request: Request) {
           // A rejected credential is the one failure the athlete has to act on, and
           // until now it was indistinguishable from a Garmin blip: both landed in
           // `results` and the profile screen went on saying "Connected" either way.
+          if (errorStatus(fetchErr) === 429) reportGarminAuthFailure('sync_list', 429, 'activitylist');
           if (looksLikeAuthFailure(fetchErr)) await markFailed(athlete);
           results.push({ athleteId: athlete.id, name: athlete.name, synced: 0, error: `Fetch failed: ${fetchErr.message}` });
           continue;
@@ -702,7 +712,7 @@ export async function runSyncRequest(request: Request) {
 
     // `skipped` only ever appears when the budget bit, so a non-empty value in the
     // cron log is the signal that the club has outgrown one tick.
-    return NextResponse.json({ synced: totalSynced, results, ...(skipped.length ? { skipped } : {}), ...(backedOff.length ? { backedOff: backedOff.length } : {}) });
+    return NextResponse.json({ synced: totalSynced, results, ...(skipped.length ? { skipped } : {}), ...(backedOff.length ? { backedOff: backedOff.length } : {}), ...(rateBraked.length ? { rateBraked: rateBraked.length } : {}) });
   } catch (error: any) {
     console.error('Activity sync error:', error);
     return NextResponse.json({ error: 'Sync failed' }, { status: 500 });
