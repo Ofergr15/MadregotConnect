@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { TrendingUp, TrendingDown, Minus } from 'lucide-react';
 import { useApi } from '@/lib/api';
 import { SkeletonCard, SegmentedControl } from '@/components/ui';
@@ -26,10 +27,7 @@ interface Data {
   avgKm: number;
 }
 
-const HE_MONTHS = ['ינו', 'פבר', 'מרץ', 'אפר', 'מאי', 'יונ', 'יול', 'אוג', 'ספט', 'אוק', 'נוב', 'דצמ'];
-const UNIT_LABEL: Record<Granularity, string> = { week: 'שבועי', month: 'חודשי', year: 'שנתי' };
-const PER_PERIOD_LABEL: Record<Granularity, string> = { week: 'לשבוע', month: 'לחודש', year: 'לשנה' };
-const RECENT_PERIODS_LABEL: Record<Granularity, string> = { week: 'שבועות אחרונים', month: 'חודשים אחרונים', year: 'שנים אחרונות' };
+const MONTH_KEYS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'] as const;
 
 // Training-volume history — the athlete's km over the last N periods, bucketed
 // server-side from their activities by week/month/year (NOT from
@@ -40,6 +38,7 @@ const RECENT_PERIODS_LABEL: Record<Granularity, string> = { week: 'שבועות 
 // a run, so it never shows an empty shell. Athlete-scoped via the same auth as
 // /prs and /summary.
 export function VolumeHistory({ athleteId }: { athleteId: string }) {
+  const t = useTranslations('volumeHistory');
   const [granularity, setGranularity] = useState<Granularity>('week');
   const periods = granularity === 'week' ? 12 : granularity === 'month' ? 12 : 6;
   const query = granularity === 'week'
@@ -80,7 +79,7 @@ export function VolumeHistory({ athleteId }: { athleteId: string }) {
     if (granularity === 'year') return key;
     if (granularity === 'month') {
       const [, m] = key.split('-').map(Number);
-      return HE_MONTHS[m - 1];
+      return t(`months.${MONTH_KEYS[m - 1]}`);
     }
     const d = new Date(key + 'T12:00:00Z');
     return `${d.getUTCDate()}/${d.getUTCMonth() + 1}`;
@@ -97,12 +96,12 @@ export function VolumeHistory({ athleteId }: { athleteId: string }) {
       <div className="flex items-center justify-between mb-3">
         <div className="flex items-center gap-2">
           <TrendingUp className="h-4 w-4 text-brand-600" />
-          <h2 className="text-sm font-semibold text-ink-700 uppercase tracking-wider">נפח {UNIT_LABEL[granularity]}</h2>
+          <h2 className="text-sm font-semibold text-ink-700 uppercase tracking-wider">{t(`title.${granularity}`)}</h2>
         </div>
         {series.length > 0 && (
           <span className={`inline-flex items-center gap-1 text-xs font-semibold ${trendColor}`}>
             <TrendIcon className="h-3.5 w-3.5" />
-            {delta > 0 ? '+' : ''}{delta} ק״מ
+            {t('delta', { delta: `${delta > 0 ? '+' : ''}${delta}` })}
           </span>
         )}
       </div>
@@ -111,9 +110,9 @@ export function VolumeHistory({ athleteId }: { athleteId: string }) {
         value={granularity}
         onChange={setGranularity}
         options={[
-          { value: 'week', label: 'שבועות' },
-          { value: 'month', label: 'חודשים' },
-          { value: 'year', label: 'שנים' },
+          { value: 'week', label: t('tabs.week') },
+          { value: 'month', label: t('tabs.month') },
+          { value: 'year', label: t('tabs.year') },
         ]}
         className="mb-3"
       />
@@ -121,12 +120,12 @@ export function VolumeHistory({ athleteId }: { athleteId: string }) {
       {!data ? (
         <SkeletonCard className="h-40" />
       ) : ran.length === 0 ? (
-        <p className="text-sm text-ink-400 text-center py-8">אין עדיין נתוני נפח לתקופה הזו</p>
+        <p className="text-sm text-ink-400 text-center py-8">{t('empty')}</p>
       ) : (
         <>
       <div className="flex items-baseline gap-4 mb-3">
-        <span className="text-xs text-ink-400">שיא: <b className="text-ink-700 tabular-nums">{data.peakKm}</b> ק״מ</span>
-        <span className="text-xs text-ink-400">ממוצע: <b className="text-ink-700 tabular-nums">{data.avgKm}</b> ק״מ</span>
+        <span className="text-xs text-ink-400">{t.rich('peak', { km: String(data.peakKm), b: (chunks) => <b className="text-ink-700 tabular-nums">{chunks}</b> })}</span>
+        <span className="text-xs text-ink-400">{t.rich('average', { km: String(data.avgKm), b: (chunks) => <b className="text-ink-700 tabular-nums">{chunks}</b> })}</span>
       </div>
 
       <div dir="ltr">
@@ -221,14 +220,14 @@ export function VolumeHistory({ athleteId }: { athleteId: string }) {
       </div>
 
       <p className="mt-2 text-2xs text-ink-400">
-        ק״מ {PER_PERIOD_LABEL[granularity]}{granularity === 'week' ? ' (שני–ראשון)' : ''}, {data.weeksReturned} {RECENT_PERIODS_LABEL[granularity]}
+        {t(`footer.${granularity}`, { count: String(data.weeksReturned) })}
       </p>
       {/* Only when something is actually painted green — on a stretch of weeks
           with no parsed plan the sentence would point at nothing. */}
       {hasTargets && (
         <p className="mt-1 flex items-center gap-1.5 text-2xs text-ink-400">
           <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-tile bg-accent-500/25 ring-1 ring-accent-900/25" />
-          <span>הירוק = טווח היעד של אותו שבוע, מהתכנית שפורסמה לו. שבוע בלי תכנית מפורסמת נשאר בלי יעד.</span>
+          <span>{t('targetLegend')}</span>
         </p>
       )}
         </>

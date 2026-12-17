@@ -6,16 +6,19 @@
 
 import { useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { cn } from '@/lib/utils';
 import { personMatches } from '@/lib/search/match';
 import { filterCounts, matchesFilter, packLabel, runnerRows, type RunnerFilter } from '@/lib/coach-space/model';
 import { Avatar, B, Card, Loading, ScreenHeader, painIds, useFeedback, useOpenRunner, usePeople, useVolume } from './shared';
 
-const CHIPS: Array<[RunnerFilter, string]> = [
-  ['all', 'כולם'], ['A', 'A'], ['B', 'B'], ['C', 'C'], ['notRun', 'לא רצו'], ['pain', 'כאב'], ['noWatch', 'בלי שעון'],
+// A label of null is the pack letter itself (a proper name, not translated); otherwise a key.
+const CHIPS: Array<[RunnerFilter, string | null]> = [
+  ['all', 'all'], ['A', null], ['B', null], ['C', null], ['notRun', 'notRun'], ['pain', 'pain'], ['noWatch', 'noWatch'],
 ];
 
 export function CoachRunners() {
+  const t = useTranslations('coachSpaceRunners');
   const openRunner = useOpenRunner();
   const people = usePeople();
   const volume = useVolume();
@@ -27,7 +30,7 @@ export function CoachRunners() {
     () => runnerRows(people.data?.people ?? [], volume.data?.athletes ?? [], painIds(feedback.data?.items, people.data?.today)),
     [people.data, volume.data, feedback.data],
   );
-  if (!people.data) return <><ScreenHeader title="רצים" /><Loading /></>;
+  if (!people.data) return <><ScreenHeader title={t('title')} /><Loading /></>;
 
   const counts = filterCounts(rows);
   const shown = rows.filter((r) => matchesFilter(r, filter) && (!q.trim() || personMatches(r.person.name, q)));
@@ -35,23 +38,23 @@ export function CoachRunners() {
 
   return (
     <>
-      <ScreenHeader title="רצים" />
+      <ScreenHeader title={t('title')} />
       <div className="mx-4 mb-2.5 flex min-h-[44px] items-center gap-2 rounded-[14px] bg-card px-3">
         <Search className="h-4 w-4 text-ink-400" aria-hidden />
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="חיפוש רץ…" aria-label="חיפוש רץ"
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('searchPlaceholder')} aria-label={t('searchLabel')}
           className="min-h-[44px] flex-1 bg-transparent text-[16px] text-ink-900 outline-none placeholder:text-ink-400" />
       </div>
       <div className="mb-3 flex gap-1.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none]">
         {CHIPS.map(([k, label]) => (
           <button key={k} type="button" onClick={() => setFilter(k)}
             className={cn('flex min-h-[44px] flex-none items-center gap-1 rounded-full px-3.5 text-[13px] font-bold', filter === k ? 'bg-ink-900 text-white' : 'bg-card text-ink-600')}>
-            {label}<span className={filter === k ? 'text-white/70' : 'text-ink-400'}><B>{counts[k]}</B></span>
+            {label ? t(label) : k}<span className={filter === k ? 'text-white/70' : 'text-ink-400'}><B>{counts[k]}</B></span>
           </button>
         ))}
       </div>
 
       <Card className="p-0">
-        {shown.length === 0 ? <p className="px-4 py-6 text-center text-[14px] text-ink-400">אין רצים בסינון הזה</p> : (
+        {shown.length === 0 ? <p className="px-4 py-6 text-center text-[14px] text-ink-400">{t('empty')}</p> : (
           <ul className="divide-y divide-page">
             {shown.map((r) => (
               <li key={r.person.id}>
@@ -61,9 +64,9 @@ export function CoachRunners() {
                     <b className="block truncate text-[15px] font-bold text-ink-900" dir="auto">{r.person.name}</b>
                     <span className="flex flex-wrap items-center gap-x-1.5 text-[12px] text-ink-400">
                       {packLabel(r.person.groupName) && <B>{packLabel(r.person.groupName)}</B>}
-                      {r.pain && <span className="font-bold text-accent-red">· כאב</span>}
-                      {r.noWatch && <span className="font-bold text-[#B45309]">· בלי שעון</span>}
-                      {!r.ranThisWeek && <span className="font-bold text-ink-500">· לא רץ השבוע</span>}
+                      {r.pain && <span className="font-bold text-accent-red">{t('flagPain')}</span>}
+                      {r.noWatch && <span className="font-bold text-[#B45309]">{t('flagNoWatch')}</span>}
+                      {!r.ranThisWeek && <span className="font-bold text-ink-500">{t('flagNotRan')}</span>}
                     </span>
                   </span>
                   <span className="w-[74px] shrink-0">
@@ -80,9 +83,9 @@ export function CoachRunners() {
         )}
       </Card>
       <p className="mx-5 flex items-center gap-3 text-[11.5px] text-ink-400">
-        <span className="flex items-center gap-1"><i className="block h-[4px] w-3 rounded-full bg-ink-200" />שבוע שעבר</span>
-        <span className="flex items-center gap-1"><i className="block h-[4px] w-3 rounded-full bg-brand-600" />השבוע</span>
-        <span>· נגיעה ברץ פותחת את הכרטיס</span>
+        <span className="flex items-center gap-1"><i className="block h-[4px] w-3 rounded-full bg-ink-200" />{t('lastWeek')}</span>
+        <span className="flex items-center gap-1"><i className="block h-[4px] w-3 rounded-full bg-brand-600" />{t('thisWeek')}</span>
+        <span>{t('hint')}</span>
       </p>
     </>
   );

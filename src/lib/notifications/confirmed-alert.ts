@@ -1,4 +1,6 @@
 import { createServerClient } from '@/lib/supabase/server';
+import { fetchAllRows } from '@/lib/supabase/paginate';
+import { IN_CHUNK } from '@/lib/cron/tick-batch';
 import { sendEmail } from '@/lib/email';
 import { recipientsForKind } from '@/lib/notifications/routing';
 import { notifyStaff, staffRecipientIds } from '@/lib/notifications/staff';
@@ -80,20 +82,74 @@ export async function confirmedSince(ids: string[], since: string): Promise<numb
 }
 
 /**
+ * Every row whose `col` is in `ids`, in one `IN (…)` per IN_CHUNK ids and paged past the
+ * 1000-row cap. `null` when any part of it failed, so the caller can fall back to the
+ * per-alert reads and keep their exact outcome (one alert's failure stays that alert's).
+ */
+async function readBatch<T>(
+  ids: string[],
+  page: (chunk: string[], from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>,
+): Promise<T[] | null> {
+  const unique = [...new Set(ids)];
+  if (!unique.length) return [];
+  const chunks: string[][] = [];
+  for (let i = 0; i < unique.length; i += IN_CHUNK) chunks.push(unique.slice(i, i + IN_CHUNK));
+  try {
+    const rows = await Promise.all(chunks.map((chunk) => fetchAllRows<T>((from, to) => page(chunk, from, to))));
+    return rows.flat();
+  } catch (err) {
+    console.warn('[alerts] batched read failed, falling back per alert', (err as { message?: string } | null)?.message ?? err);
+    return null;
+  }
+}
+
+/**
  * The checks that are due: confirmed → dropped; not → an email to the same people that
  * the notification system has a problem. Returns what it found, for the cron's log.
+ *
+ * One read per table for all the due checks together (it used to be two per check): the
+ * devices that reported since the earliest due send, then the addresses of the unconfirmed
+ * checks' people; each check is then decided in memory exactly as its own reads did.
  */
 export async function verifyPendingAlerts(now = Date.now()): Promise<Array<{ tag: string; confirmed: number; of: number }>> {
   const list = await readPending();
   const due = list.filter((p) => now - Date.parse(p.sentAt) >= CHECK_AFTER_MS);
   if (!due.length) return [];
+  const db = createServerClient();
+
+  // Devices: athlete_id → the latest report each device made, since the earliest due send.
+  const earliest = due.reduce((a, p) => (Date.parse(p.sentAt) < Date.parse(a) ? p.sentAt : a), due[0].sentAt);
+  const subs = await readBatch<{ athlete_id: string; last_success_at: string }>(due.flatMap((p) => p.ids), (chunk, from, to) =>
+    db.from('push_subscriptions').select('id, athlete_id, last_success_at').in('athlete_id', chunk).gte('last_success_at', earliest).order('id').range(from, to));
+  const confirmedOf = async (p: PendingCheck): Promise<number> => {
+    if (!subs) return confirmedSince(p.ids, p.sentAt);
+    const ids = new Set(p.ids);
+    const since = Date.parse(p.sentAt);
+    return new Set(subs.filter((r) => ids.has(r.athlete_id) && Date.parse(r.last_success_at) >= since).map((r) => r.athlete_id)).size;
+  };
+
   const out: Array<{ tag: string; confirmed: number; of: number }> = [];
+  const unseen: PendingCheck[] = [];
   for (const p of due) {
-    const confirmed = await confirmedSince(p.ids, p.sentAt);
+    const confirmed = await confirmedOf(p);
     out.push({ tag: p.tag, confirmed, of: p.ids.length });
-    if (confirmed > 0) continue;
+    if (confirmed === 0) unseen.push(p);
+  }
+
+  // Addresses: only for the checks no phone confirmed, as before.
+  const people = unseen.length
+    ? await readBatch<{ id: string; email: string | null }>(unseen.flatMap((p) => p.ids), (chunk, from, to) =>
+      db.from('athletes').select('id, email').in('id', chunk).order('id').range(from, to))
+    : [];
+  const emailById = new Map((people || []).map((r) => [r.id, r.email]));
+  const addressesOf = async (p: PendingCheck): Promise<string[]> => {
+    if (!people) return emailsOf(p.ids);
+    return [...new Set(p.ids.map((id) => emailById.get(id)).filter((e): e is string => !!e))];
+  };
+
+  for (const p of unseen) {
     console.error('[alerts] not seen on any phone', p.tag, p.sentAt);
-    const to = await emailsOf(p.ids);
+    const to = await addressesOf(p);
     if (to.length) {
       await sendEmail({
         template: 'push_not_seen',
