@@ -3992,7 +3992,28 @@
     "notProcessed": "Not processed",
     "openInDrive": "Open in Drive",
     "youInRunPhotoAlt": "You in a run photo",
-    "runPhotoAlt": "Run photo"
+    "runPhotoAlt": "Run photo",
+    "loading": {
+      "lines": [
+        "Fetching the photos…",
+        "Sorting by session…",
+        "Just a moment 📸"
+      ],
+      "folderLines": [
+        "Opening the folder…",
+        "Fetching the photos…",
+        "Just a moment 📸"
+      ],
+      "kickerFolder": "Folder",
+      "kickerHome": "New in photos",
+      "count": "{count} photos",
+      "fallbackTitle": "Madregot",
+      "fallbackSub": "All of the club’s photos",
+      "slowTitle": "Something is taking longer than usual",
+      "slowBody": "The photos are still on their way. You can wait a moment or try again.",
+      "retry": "Try again",
+      "reported": "✓ We reported this automatically to the app admin"
+    }
   },
   "runChat": {
     "chatWithCoach": "Chat with coach",

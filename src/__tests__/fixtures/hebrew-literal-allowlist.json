@@ -196,7 +196,6 @@
   "components/onboarding/journey-ui.tsx",
   "components/photos/FolderMenu.tsx",
   "components/photos/MediaViewer.tsx",
-  "components/photos/PhotosLoading.tsx",
   "components/podium/PodiumCard.tsx",
   "components/podium/ReceivePanels.tsx",
   "components/podium/StoreAdminSection.tsx",
