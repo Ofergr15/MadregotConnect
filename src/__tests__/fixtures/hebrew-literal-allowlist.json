@@ -110,7 +110,6 @@
   "components/ActivityFeed.tsx",
   "components/AttendanceRSVP.tsx",
   "components/BottomTabBar.tsx",
-  "components/CoreAddConfirm.tsx",
   "components/CrashScreen.tsx",
   "components/FeedCard.tsx",
   "components/LocaleSwitcher.tsx",

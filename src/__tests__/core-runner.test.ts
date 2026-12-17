@@ -17,7 +17,7 @@ describe('core-runner constants', () => {
     expect(CORE_RUNNER_ROLE).toBe('core_runner');
   });
 
-  it('exposes the mark and the Hebrew labels as non-empty strings', () => {
+  it('exposes the mark and the Hebrew label as non-empty strings', () => {
     expect(CORE_RUNNER_MARK).toBe('🌰');
     expect(CORE_RUNNER_LABEL).toBe('רץ גרעין');
   });
