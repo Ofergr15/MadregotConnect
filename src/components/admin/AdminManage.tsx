@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
+import { useTranslations } from 'next-intl';
 import { Search, GraduationCap, Bug, Sparkles, Trophy, Bell, ShieldCheck, Gauge, Image as ImageIcon, Footprints, Gift, Users, LifeBuoy } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useApi } from '@/lib/api';
@@ -22,30 +23,33 @@ import { WeekSetupGlance } from '@/components/week-setup/WeekSetupGlance';
 
 interface NeedsYou { join: number; joinOldestDays: number; reports: number }
 
-/** Every place reachable from here, for the search. Hebrew synonyms in `also`. */
-const INDEX: Array<{ label: string; href: string; also?: string }> = [
-  { label: 'אקדמיה', href: '/dashboard/academy', also: 'מתאמנים מועמדים לוח' },
-  { label: 'דיווחים', href: '/dashboard/review/all', also: 'באגים תקלות' },
-  { label: 'גרסאות', href: '/dashboard/whats-new', also: 'מה חדש שחרור אישור' },
-  { label: 'חדר בקרה', href: '/dashboard/control-room' },
-  { label: 'חנות', href: '/dashboard/manage/store', also: 'פודיום הזמנה חנות המועדון' },
-  { label: 'הזמנת פודיום', href: '/dashboard/store/podium/admin', also: 'חנות פודיום ג׳לים תזונה הזמנה קבלה חלוקה' },
-  { label: 'אזור המאמן', href: '/dashboard/coach/today', also: 'מאמן היום השבוע רצים תובנות' },
-  { label: 'בדיקות הרשמה', href: '/dashboard/tests', also: 'בדיקה טסט הרשמה זרימה' },
-  { label: 'מדרגות במספרים', href: '/dashboard/numbers', also: 'מספרים גרפים' },
-  ...MANAGE_GROUPS.flatMap((g) => g.items.map((i) => ({ label: i.label, href: i.href, also: `${g.title} ${i.also ?? ''}` }))),
-  { label: 'בניית התוכנית ופרסום', href: '/dashboard/plan/new', also: 'מתכנן תוכנית שבועית שעון גרמין' },
-  { label: 'פתיחת השבוע', href: '/dashboard/week' },
-  { label: 'אימון מחר', href: '/dashboard/day-session', also: 'וואטסאפ' },
-  { label: 'משוב אחרי אימון', href: '/dashboard/workout-feedback' },
-  { label: 'נוכחות', href: '/dashboard/practice-attendance' },
-  { label: 'נפח הקבוצה', href: '/dashboard/team-volume' },
-  { label: 'תוכניות קודמות', href: '/dashboard/history', also: 'היסטוריה' },
-  { label: 'אישור מצטרפים', href: '/dashboard/onboarding-funnel?stage=approved', also: 'הצטרפות משפך ממתינים' },
-  { label: 'דבוקות', href: '/dashboard/groups', also: 'קבוצות' },
-];
+/**
+ * Every place reachable from here, for the search. Copy lives in messages/{he,en}.json under
+ * `adminManage`: a place's name is `place_<key>`, its synonyms (when `also`) `place_<key>_also`.
+ */
+const PLACES = [
+  { key: 'academy', href: '/dashboard/academy', also: true },
+  { key: 'reports', href: '/dashboard/review/all', also: true },
+  { key: 'versions', href: '/dashboard/whats-new', also: true },
+  { key: 'controlRoom', href: '/dashboard/control-room' },
+  { key: 'store', href: '/dashboard/manage/store', also: true },
+  { key: 'podiumOrder', href: '/dashboard/store/podium/admin', also: true },
+  { key: 'coachSpace', href: '/dashboard/coach/today', also: true },
+  { key: 'signupTests', href: '/dashboard/tests', also: true },
+  { key: 'numbers', href: '/dashboard/numbers', also: true },
+  { key: 'planPublish', href: '/dashboard/plan/new', also: true },
+  { key: 'weekOpen', href: '/dashboard/week' },
+  { key: 'tomorrow', href: '/dashboard/day-session', also: true },
+  { key: 'feedback', href: '/dashboard/workout-feedback' },
+  { key: 'attendance', href: '/dashboard/practice-attendance' },
+  { key: 'teamVolume', href: '/dashboard/team-volume' },
+  { key: 'history', href: '/dashboard/history', also: true },
+  { key: 'joinApprove', href: '/dashboard/onboarding-funnel?stage=approved', also: true },
+  { key: 'groups', href: '/dashboard/groups', also: true },
+] as const;
 
 export function AdminManage() {
+  const t = useTranslations('adminManage');
   const { data: needs } = useApi<NeedsYou>('/api/admin/needs-you');
   const { data: coachSpace } = useApi<{ on: boolean }>('/api/coach-space/switch');
   const [q, setQ] = useState('');
@@ -54,17 +58,25 @@ export function AdminManage() {
     if (!s) return [];
     // This screen's own rows, then every screen and setting the shared index knows
     // (lib/search/places — the main search reads the same list); the admin opens them all.
-    const own = INDEX.filter((x) => `${x.label} ${x.also ?? ''}`.includes(s));
+    // The order the search has always listed them in: this screen's own places, the shared
+    // groups' items (lib/admin/manage-groups, still Hebrew), then the rest of this screen's.
+    const place = (p: (typeof PLACES)[number]) => ({ label: t(`place_${p.key}`), href: p.href, also: 'also' in p ? t(`place_${p.key}_also`) : undefined });
+    const index: Array<{ label: string; href: string; also?: string }> = [
+      ...PLACES.slice(0, 9).map(place),
+      ...MANAGE_GROUPS.flatMap((g) => g.items.map((i) => ({ label: i.label, href: i.href, also: `${g.title} ${i.also ?? ''}` }))),
+      ...PLACES.slice(9).map(place),
+    ];
+    const own = index.filter((x) => `${x.label} ${x.also ?? ''}`.includes(s));
     const seen = new Set(own.map((x) => x.href));
     return [...own, ...findPlaces({ isSuper: true }, s, 12).filter((p) => !seen.has(p.href))].slice(0, 10);
-  }, [q]);
+  }, [q, t]);
 
   return (
     <div className="pb-8" dir="rtl">
-      <h1 className="px-1 text-[32px] font-black tracking-tight text-ink-700">ניהול</h1>
+      <h1 className="px-1 text-[32px] font-black tracking-tight text-ink-700">{t('title')}</h1>
       <label className="relative my-3 block">
         <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="חיפוש כלי, הגדרה או רץ" aria-label="חיפוש בניהול"
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('searchPlaceholder')} aria-label={t('searchLabel')}
           className="min-h-[44px] w-full rounded-xl bg-card ps-9 pe-4 text-[15px] focus:outline-none focus:ring-2 focus:ring-brand-600" />
       </label>
 
@@ -72,7 +84,7 @@ export function AdminManage() {
         <InsetSection>
           {hits.map((h) => <InsetRow key={h.href} label={h.label} href={h.href} />)}
           {/* A name that is no tool is probably a runner. */}
-          <InsetRow icon={Users} iconBg="bg-ink-400" label={`לחפש "${q.trim()}" באנשים`} href={`/dashboard/people?q=${encodeURIComponent(q.trim())}`} />
+          <InsetRow icon={Users} iconBg="bg-ink-400" label={t('searchPeople', { q: q.trim() })} href={`/dashboard/people?q=${encodeURIComponent(q.trim())}`} />
         </InsetSection>
       ) : (
         <>
@@ -81,11 +93,11 @@ export function AdminManage() {
           <InsetSection>
             {/* The coach space (lib/coach-space): visible here so the admin can open it while it is
                 still off for the coaches — an address to type is not a place (Ofer 10-23). */}
-            <InsetRow icon={Footprints} iconBg="bg-brand-600" label="אזור המאמן" sublabel={coachSpace ? (coachSpace.on ? 'פעיל למאמנים' : 'כבוי למאמנים · תצוגה מקדימה') : 'היום · השבוע · רצים · תובנות'} href="/dashboard/coach/today" />
-            <InsetRow icon={GraduationCap} iconBg="bg-[#af52de]" label="אקדמיה" sublabel="מתאמנים, מועמדים ולוח" href="/dashboard/academy" />
-            <InsetRow icon={Bug} iconBg="bg-accent-red" label="דיווחים" sublabel={needs?.reports ? `${needs.reports} חדשים` : 'מה לא עובד לאנשים'} href="/dashboard/review/all"
+            <InsetRow icon={Footprints} iconBg="bg-brand-600" label={t('place_coachSpace')} sublabel={coachSpace ? (coachSpace.on ? t('coachSpace_on') : t('coachSpace_off')) : t('coachSpace_sub')} href="/dashboard/coach/today" />
+            <InsetRow icon={GraduationCap} iconBg="bg-[#af52de]" label={t('place_academy')} sublabel={t('academy_sub')} href="/dashboard/academy" />
+            <InsetRow icon={Bug} iconBg="bg-accent-red" label={t('place_reports')} sublabel={needs?.reports ? t('reports_new', { count: needs.reports }) : t('reports_sub')} href="/dashboard/review/all"
               trailing={needs?.reports ? <span className="rounded-full bg-[#ff9500] px-2 text-[13px] font-bold leading-[20px] text-white tabular-nums">{needs.reports}</span> : null} />
-            <InsetRow icon={Sparkles} iconBg="bg-[#ff9500]" label="גרסאות" sublabel="מה יצא, ואישור השחרור הבא" href="/dashboard/whats-new" />
+            <InsetRow icon={Sparkles} iconBg="bg-[#ff9500]" label={t('place_versions')} sublabel={t('versions_sub')} href="/dashboard/whats-new" />
           </InsetSection>
           {/* חנות: one row here; the stores and their status inside (ניהול → חנות → פודיום, Ofer 10-26). */}
           <InsetSection>
@@ -97,19 +109,19 @@ export function AdminManage() {
                 iconBg={g.key === 'staff' ? 'bg-brand-600' : g.key === 'club' ? 'bg-[#ff9500]' : g.key === 'notify' ? 'bg-accent-red' : 'bg-ink-400'}
                 label={g.title} sublabel={g.items.map((i) => i.label).join(', ')} href={`/dashboard/manage/${g.key}`} />
             ))}
-            <InsetRow icon={Gauge} iconBg="bg-ink-400" label="חדר בקרה" sublabel="התמונה המלאה של המערכת" href="/dashboard/control-room" />
-            <InsetRow icon={ShieldCheck} iconBg="bg-[#16A34A]" label="בדיקות הרשמה" sublabel="מה לעשות בכל שלב, וסטטוס חי" href="/dashboard/tests" />
+            <InsetRow icon={Gauge} iconBg="bg-ink-400" label={t('place_controlRoom')} sublabel={t('controlRoom_sub')} href="/dashboard/control-room" />
+            <InsetRow icon={ShieldCheck} iconBg="bg-[#16A34A]" label={t('place_signupTests')} sublabel={t('signupTests_sub')} href="/dashboard/tests" />
           </InsetSection>
           {/* No "עוד" in the admin's bar: the member pages the admin uses too. */}
-          <p className="px-4 pb-1.5 text-[13px] font-semibold text-ink-400">גם באפליקציה</p>
+          <p className="px-4 pb-1.5 text-[13px] font-semibold text-ink-400">{t('alsoInApp')}</p>
           <div className="grid grid-cols-3 gap-2">
             {[
-              { href: '/dashboard/photos', icon: ImageIcon, bg: 'bg-[#ff2d55]', label: 'תמונות' },
-              { href: '/dashboard/run-together', icon: Footprints, bg: 'bg-accent-900', label: 'לרוץ ביחד' },
-              { href: '/dashboard/records', icon: Trophy, bg: 'bg-[#ff9500]', label: 'שיאי המועדון' },
-              { href: '/dashboard/benefits', icon: Gift, bg: 'bg-[#af52de]', label: 'הטבות' },
-              { href: '/dashboard/search', icon: Search, bg: 'bg-ink-400', label: 'חיפוש' },
-              { href: '/dashboard/review', icon: LifeBuoy, bg: 'bg-accent-red', label: 'דיווח על תקלה' },
+              { href: '/dashboard/photos', icon: ImageIcon, bg: 'bg-[#ff2d55]', label: t('app_photos') },
+              { href: '/dashboard/run-together', icon: Footprints, bg: 'bg-accent-900', label: t('app_runTogether') },
+              { href: '/dashboard/records', icon: Trophy, bg: 'bg-[#ff9500]', label: t('app_records') },
+              { href: '/dashboard/benefits', icon: Gift, bg: 'bg-[#af52de]', label: t('app_benefits') },
+              { href: '/dashboard/search', icon: Search, bg: 'bg-ink-400', label: t('app_search') },
+              { href: '/dashboard/review', icon: LifeBuoy, bg: 'bg-accent-red', label: t('app_report') },
             ].map((a) => (
               <Link key={a.href} href={a.href} className="rounded-2xl bg-card px-1 py-3 text-center active:opacity-80">
                 <span className={cn('mx-auto grid h-10 w-10 place-items-center rounded-xl text-white', a.bg)}><a.icon className="h-5 w-5" /></span>
