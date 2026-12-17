@@ -4462,6 +4462,8 @@
     "coachChat": "Coach chat",
     "stravaExecution": "Strava execution",
     "run": "Run",
+    "planLabel": "Plan: {name}",
+    "distanceKmShort": "{km} km",
     "distance": "Distance",
     "pace": "Pace",
     "time": "Time",
