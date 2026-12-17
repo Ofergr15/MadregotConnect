@@ -119,7 +119,6 @@
   "components/PersonalRecords.tsx",
   "components/RoleWelcome.tsx",
   "components/ShareSheet.tsx",
-  "components/VolumeHistory.tsx",
   "components/WorkoutDetailModal.tsx",
   "components/academy/AcademyImportFlow.tsx",
   "components/academy/AcademyMembers.tsx",
