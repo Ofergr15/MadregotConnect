@@ -5,7 +5,6 @@
 
 export type ChampDistance = '5k' | '10k' | 'half' | 'marathon';
 export const CHAMP_DISTANCES: ChampDistance[] = ['5k', '10k', 'half', 'marathon'];
-export const DISTANCE_LABEL: Record<ChampDistance, string> = { '5k': '5 ק״מ', '10k': '10 ק״מ', half: 'חצי', marathon: 'מרתון' };
 export const DISTANCE_LONG: Record<ChampDistance, string> = { '5k': '5 ק״מ', '10k': '10 ק״מ', half: 'חצי מרתון', marathon: 'מרתון' };
 export type ChampSex = 'men' | 'women' | 'all';
 export type ChampScope = 'year' | 'all';
@@ -43,7 +42,7 @@ export function distanceOf(meters: number | null | undefined): ChampDistance | n
   return null;
 }
 
-const isWoman = (g: string | null) => /^(f|female|woman|נקבה|אישה)$/i.test((g || '').trim());
+export const isWoman = (g: string | null) => /^(f|female|woman|נקבה|אישה)$/i.test((g || '').trim());
 const isMan = (g: string | null) => /^(m|male|man|זכר|גבר)$/i.test((g || '').trim());
 
 /**

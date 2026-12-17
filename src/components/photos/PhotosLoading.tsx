@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
+import { useTranslations } from 'next-intl';
 
 // ═════════════════════════════════════════════════════════════════════════════
 // PHOTOS, LOADING (mockup loading-photos-v4, option 1; Ofer 10-19)
@@ -22,8 +23,8 @@ import { usePathname } from 'next/navigation';
 const SHOW_AFTER_MS = 500;
 const REPORT_AFTER_MS = 5000;
 const SLOW_AFTER_MS = 8000;
-const LINES = ['מביאים את התמונות…', 'מסדרים לפי אימונים…', 'עוד רגע 📸'];
-const FOLDER_LINES = ['פותחים את התיקייה…', 'מביאים את התמונות…', 'עוד רגע 📸'];
+const LINE_KEYS = ['lines.0', 'lines.1', 'lines.2'] as const;
+const FOLDER_LINE_KEYS = ['folderLines.0', 'folderLines.1', 'folderLines.2'] as const;
 
 /** Folder names this phone has seen (photos page), kept a week: names don't expire like links. */
 export const NAMES_KEY = 'mc:photos-names';
@@ -37,14 +38,15 @@ export function readFolderNames(): { latest: (KnownFolder & { id: string }) | nu
 }
 
 export function PhotosLoading({ what, folderId, onRetry }: { what: 'home' | 'folder'; folderId?: string; onRetry: () => void }) {
+  const t = useTranslations('photos.loading');
   // The caption is the session's own folder (Ofer, 10-19): on the photos home the newest
   // one, in a folder that folder. So the wait says what is coming, and it is worth it.
   const [known, setKnown] = useState<{ kicker: string; title: string; sub: string } | null>(null);
   useEffect(() => {
     const n = readFolderNames();
     const f = what === 'folder' && folderId ? n.byId[folderId] : n.latest;
-    if (f) setKnown({ kicker: what === 'folder' ? 'התיקייה' : 'חדש בתמונות', title: f.title, sub: f.count ? `${f.count} תמונות` : '' });
-  }, [what, folderId]);
+    if (f) setKnown({ kicker: t(what === 'folder' ? 'kickerFolder' : 'kickerHome'), title: f.title, sub: f.count ? t('count', { count: f.count }) : '' });
+  }, [what, folderId, t]);
   const path = usePathname();
   const [shown, setShown] = useState(false);
   const [slow, setSlow] = useState(false);
@@ -55,13 +57,13 @@ export function PhotosLoading({ what, folderId, onRetry }: { what: 'home' | 'fol
       try { window.dispatchEvent(new CustomEvent('mc:blank', { detail: `slow:${what}:5s` })); } catch { /* never break the page */ }
     }, REPORT_AFTER_MS);
     const t3 = setTimeout(() => setSlow(true), SLOW_AFTER_MS);
-    const t4 = setInterval(() => setLine((n) => (n + 1) % LINES.length), 2500);
+    const t4 = setInterval(() => setLine((n) => (n + 1) % LINE_KEYS.length), 2500);
     return () => { clearTimeout(t1); clearTimeout(t2); clearTimeout(t3); clearInterval(t4); };
   }, [what, path]);
 
   if (!shown) return null;
   return (
-    <div className="mcl-in px-3 pb-6 pt-1" dir="rtl" role="status" aria-label={LINES[0]}>
+    <div className="mcl-in px-3 pb-6 pt-1" dir="rtl" role="status" aria-label={t(LINE_KEYS[0])}>
       <div className="relative h-[300px] overflow-hidden rounded-[24px] shadow-[0_18px_34px_-18px_rgba(20,24,60,0.5)]">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/images/photos-loading.jpg" alt="" fetchPriority="high" decoding="async" className="mcl-sharpen h-full w-full object-cover" />
@@ -75,8 +77,8 @@ export function PhotosLoading({ what, folderId, onRetry }: { what: 'home' | 'fol
             </>
           ) : (
             <>
-              <b className="block text-[17px]">מדרגות</b>
-              <small className="text-[12.5px] opacity-85">כל התמונות של המועדון</small>
+              <b className="block text-[17px]">{t('fallbackTitle')}</b>
+              <small className="text-[12.5px] opacity-85">{t('fallbackSub')}</small>
             </>
           )}
         </span>
@@ -84,13 +86,13 @@ export function PhotosLoading({ what, folderId, onRetry }: { what: 'home' | 'fol
         <img src="/images/logo.png" alt="" className="absolute bottom-3 left-3 h-10 w-10 rounded-full bg-white object-contain p-0.5" />
       </div>
       <div className="mx-1 mt-3.5 h-1 overflow-hidden rounded-full bg-[#E3E3EA]"><i className="mcl-progress block h-full rounded-full bg-gradient-to-l from-[#5BC0EB] to-brand" /></div>
-      <p className="mx-1 mt-2 text-12 font-semibold text-ink-400">{(what === 'folder' ? FOLDER_LINES : LINES)[line]}</p>
+      <p className="mx-1 mt-2 text-12 font-semibold text-ink-400">{t((what === 'folder' ? FOLDER_LINE_KEYS : LINE_KEYS)[line])}</p>
       {slow && (
         <div className="mcl-in mt-4 rounded-[18px] bg-card px-4 py-3.5 shadow-[0_10px_24px_-12px_rgba(0,0,0,0.35)]">
-          <b className="block text-[15px] text-ink-900">משהו לוקח יותר מהרגיל</b>
-          <p className="mt-0.5 text-13 leading-snug text-ink-500">התמונות עדיין בדרך. אפשר לחכות עוד רגע או לנסות שוב.</p>
-          <button type="button" onClick={onRetry} className="mt-2.5 flex min-h-[44px] w-full items-center justify-center rounded-[13px] bg-brand-600 text-[15px] font-extrabold text-white">לנסות שוב</button>
-          <p className="mt-2 text-12 font-bold text-[#12A150]">✓ דיווחנו על זה אוטומטית למנהל האפליקציה</p>
+          <b className="block text-[15px] text-ink-900">{t('slowTitle')}</b>
+          <p className="mt-0.5 text-13 leading-snug text-ink-500">{t('slowBody')}</p>
+          <button type="button" onClick={onRetry} className="mt-2.5 flex min-h-[44px] w-full items-center justify-center rounded-[13px] bg-brand-600 text-[15px] font-extrabold text-white">{t('retry')}</button>
+          <p className="mt-2 text-12 font-bold text-[#12A150]">{t('reported')}</p>
         </div>
       )}
     </div>

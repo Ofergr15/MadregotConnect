@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
+import { useTranslations } from 'next-intl';
 import { AlertTriangle, ChevronLeft, Search, X } from 'lucide-react';
 import { Card, LoadingBlock } from '@/components/ui';
 import { useCoreConfirm } from '@/components/CoreAddConfirm';
@@ -9,7 +10,7 @@ import CoreRunnerBadge from '@/components/CoreRunnerBadge';
 import { AthleteLink } from '@/components/AthleteLink';
 import { apiHeaders, useApi } from '@/lib/api';
 import { cn, resolveGroup } from '@/lib/utils';
-import { CORE_RUNNER_LABEL_PLURAL, CORE_RUNNER_MARK } from '@/lib/core-runner';
+import { CORE_RUNNER_MARK } from '@/lib/core-runner';
 import { personMatches } from '@/lib/search/match';
 
 /**
@@ -49,18 +50,11 @@ interface CoreAthlete {
   isLegacy: boolean;
 }
 
-/** Hebrew role labels, matching the Role Manager's own chips. */
-const ROLE_LABEL: Record<string, string> = {
-  admin: 'מנהל',
-  coach: 'מאמן',
-  academy_coach: 'מאמן אקדמיה',
-  runner: 'רץ',
-  core_runner: 'רץ גרעין (מדור קודם)',
-  academy_user: 'אקדמיה',
-  viewer: 'צופה',
-};
+/** Inline tag for a Latin identifier inside a message, so it keeps its own direction. */
+const ltr = (chunks: React.ReactNode) => <span dir="ltr">{chunks}</span>;
 
 export default function CoreRunnersManager() {
+  const t = useTranslations('coreRunnersManager');
   const [query, setQuery] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
   const { ask: askCore, sheet: coreSheet } = useCoreConfirm();
@@ -110,13 +104,13 @@ export default function CoreRunnersManager() {
       if (!res.ok) {
         throw new Error(
           out.error === 'migration-missing'
-            ? 'צריך להריץ קודם את המיגרציה 091 ב-Supabase.'
-            : out.error || 'הפעולה נכשלה',
+            ? t('migrationMissing')
+            : out.error || t('actionFailed'),
         );
       }
     } catch (err) {
       await mutate((cur) => (cur ? { ...cur, athletes: flip(cur.athletes, !next) } : cur), { revalidate: false });
-      setError(err instanceof Error ? err.message : 'הפעולה נכשלה');
+      setError(err instanceof Error ? err.message : t('actionFailed'));
     } finally {
       setBusyId(null);
     }
@@ -129,13 +123,13 @@ export default function CoreRunnersManager() {
       {coreSheet}
       <div>
         <h2 className="text-[22px] font-extrabold text-ink-900 leading-tight">
-          {CORE_RUNNER_MARK} {CORE_RUNNER_LABEL_PLURAL}
+          {CORE_RUNNER_MARK} {t('title')}
         </h2>
         <p className="mt-0.5 text-xs">
           <span className="font-semibold text-ink-900">
-            {members.length === 0 ? 'אף אחד לא בגרעין' : `${members.length} בגרעין`}
+            {t('memberCount', { count: members.length })}
           </span>
-          <span className="text-ink-400"> · מתוך {athletes.length} חברי מועדון</span>
+          <span className="text-ink-400"> · {t('ofClub', { count: athletes.length })}</span>
         </p>
       </div>
 
@@ -144,10 +138,9 @@ export default function CoreRunnersManager() {
           readable), so this says "cannot edit" and not "broken". */}
       {data?.migrated === false && (
         <Card className="mt-3 p-4">
-          <p className="text-sm font-semibold text-ink-900">העמודה עוד לא נוצרה</p>
+          <p className="text-sm font-semibold text-ink-900">{t('columnMissingTitle')}</p>
           <p className="mt-1 text-xs leading-relaxed text-ink-400">
-            צריך להריץ את <code dir="ltr">supabase/migrations/091_athlete_core_runner_flag.sql</code> ב-Supabase SQL editor.
-            עד אז הרשימה למטה נכונה אבל לא ניתן לשנות אותה.
+            {t.rich('columnMissingBody', { code: (chunks) => <code dir="ltr">{chunks}</code> })}
           </p>
         </Card>
       )}
@@ -157,22 +150,22 @@ export default function CoreRunnersManager() {
       {/* What membership is WORTH. Two links, because neither destination is
           guessable from this screen and both are already built. */}
       <div className="mt-4">
-        <SectionCaption>מה הגרעין מקבל</SectionCaption>
+        <SectionCaption>{t('benefitsCaption')}</SectionCaption>
         <div className="overflow-hidden rounded-card bg-card shadow-[0_2px_12px_rgba(0,0,0,0.06)]">
           <Link
             href="/dashboard/settings?tab=perks"
             className="flex min-h-[52px] items-center gap-2.5 border-b border-page px-4 active:bg-page/40"
           >
-            <span className="flex-1 text-13 font-medium text-ink-900">הטבות הספונסרים</span>
-            <span className="text-3xs text-ink-400">Perks Manager · דרגה: רצי הגרעין</span>
+            <span className="flex-1 text-13 font-medium text-ink-900">{t('perksLink')}</span>
+            <span className="text-3xs text-ink-400">{t('perksHint')}</span>
             <ChevronLeft className="h-4 w-4 shrink-0 text-ink-400" />
           </Link>
           <Link
             href="/dashboard/settings?tab=tabs"
             className="flex min-h-[52px] items-center gap-2.5 px-4 active:bg-page/40"
           >
-            <span className="flex-1 text-13 font-medium text-ink-900">הרשאות ומסכים</span>
-            <span className="text-3xs text-ink-400">Tab Manager · עמודת core_runner</span>
+            <span className="flex-1 text-13 font-medium text-ink-900">{t('tabsLink')}</span>
+            <span className="text-3xs text-ink-400">{t('tabsHint')}</span>
             <ChevronLeft className="h-4 w-4 shrink-0 text-ink-400" />
           </Link>
         </div>
@@ -180,8 +173,7 @@ export default function CoreRunnersManager() {
             the non-obvious half of the design: the גרעין's tabs are added to the
             person's own role, they do not replace it. */}
         <p className="mt-1.5 px-2 text-2xs leading-relaxed text-ink-400">
-          המסכים שמסומנים ל-<span dir="ltr">core_runner</span> ב-Tab Manager נוספים למה שהתפקיד של האתלט כבר מרשה — הם לא מחליפים אותו.
-          כך מאמן שנמצא בגרעין מקבל את שניהם.
+          {t.rich('additiveRule', { ltr })}
         </p>
       </div>
 
@@ -192,21 +184,20 @@ export default function CoreRunnersManager() {
         <Card className="mt-4 p-4">
           <p className="flex items-center gap-1.5 text-sm font-semibold text-ink-900">
             <AlertTriangle className="h-4 w-4 shrink-0" />
-            {legacyCount} רשומים בשיטה הישנה
+            {t('legacyTitle', { count: legacyCount })}
           </p>
           <p className="mt-1 text-xs leading-relaxed text-ink-400">
-            אצלם הגרעין שמור בתוך התפקיד (<span dir="ltr">role = core_runner</span>), ולכן הם לא יכולים להיות במקביל מאמנים או מנהלים.
-            אפשר לשנות להם תפקיד ל&quot;רץ&quot; ב-User Manager — הסימון של הגרעין יישאר.
+            {t.rich('legacyBody', { ltr })}
           </p>
         </Card>
       )}
 
       {/* ── WHO IS IN ── */}
       <div className="mt-4">
-        <SectionCaption>בגרעין · {members.length}</SectionCaption>
+        <SectionCaption>{t('membersCaption', { count: members.length })}</SectionCaption>
         <div className="overflow-hidden rounded-card bg-card shadow-[0_2px_12px_rgba(0,0,0,0.06)]">
           {members.length === 0 ? (
-            <p className="px-4 py-5 text-center text-sm text-ink-500">אף אחד עדיין. אפשר להוסיף מהרשימה למטה.</p>
+            <p className="px-4 py-5 text-center text-sm text-ink-500">{t('membersEmpty')}</p>
           ) : (
             members.map((a, i) => (
               <AthleteRow
@@ -225,19 +216,19 @@ export default function CoreRunnersManager() {
 
       {/* ── EVERYONE ELSE ── */}
       <div className="mt-4">
-        <SectionCaption>{query ? 'תוצאות החיפוש' : 'להוספה'}</SectionCaption>
+        <SectionCaption>{query ? t('searchResults') : t('toAdd')}</SectionCaption>
         <div className="mb-2 flex h-11 items-center gap-2 rounded-2xl bg-page ps-3">
           <Search className="h-4 w-4 shrink-0 text-ink-400" />
           {/* h-full: the whole 44px pill is the field, not its 24px text line. */}
           <input
             value={query}
             onChange={e => setQuery(e.target.value)}
-            placeholder="חיפוש לפי שם או אימייל"
-            aria-label="חיפוש לפי שם או אימייל"
+            placeholder={t('searchLabel')}
+            aria-label={t('searchLabel')}
             className="h-full flex-1 border-0 bg-transparent p-0 pe-3 text-start text-sm text-ink-900 placeholder-ink-400 focus:outline-none focus:ring-0"
           />
           {query && (
-            <button onClick={() => setQuery('')} className="flex h-11 w-11 shrink-0 items-center justify-center text-ink-400" aria-label="ניקוי החיפוש">
+            <button onClick={() => setQuery('')} className="flex h-11 w-11 shrink-0 items-center justify-center text-ink-400" aria-label={t('clearSearch')}>
               <X className="h-4 w-4" />
             </button>
           )}
@@ -245,7 +236,7 @@ export default function CoreRunnersManager() {
         <div className="overflow-hidden rounded-card bg-card shadow-[0_2px_12px_rgba(0,0,0,0.06)]">
           {candidates.length === 0 ? (
             <p className="px-4 py-5 text-center text-sm text-ink-500">
-              {query ? 'אין תוצאות' : 'כל חברי המועדון בגרעין'}
+              {query ? t('noResults') : t('everyoneIn')}
             </p>
           ) : (
             candidates.map((a, i) => (
@@ -286,6 +277,7 @@ function AthleteRow({
   disabled: boolean;
   onToggle: () => void;
 }) {
+  const t = useTranslations('coreRunnersManager');
   return (
     <div className={cn('flex min-h-[64px] items-center gap-2.5 px-3.5 py-2.5', !last && 'border-b border-page')}>
       <div className="min-w-0 flex-1">
@@ -302,7 +294,7 @@ function AthleteRow({
         </span>
         <span className="mt-1 flex items-center gap-1.5">
           <span className="shrink-0 rounded border border-ink-300/50 bg-page px-1.5 py-0.5 text-3xs font-bold text-ink-700">
-            {ROLE_LABEL[a.role] || a.role}
+            {t.has(`role_${a.role}`) ? t(`role_${a.role}`) : a.role}
           </span>
           {group && (
             <span className="flex shrink-0 items-center gap-1 text-2xs text-ink-400">
@@ -326,7 +318,7 @@ function AthleteRow({
         disabled={busy || disabled}
         role="switch"
         aria-checked={a.isCoreRunner}
-        aria-label={`${a.name || a.email} — רץ גרעין`}
+        aria-label={t('toggleLabel', { name: a.name || a.email })}
         className="-me-1.5 flex h-11 w-[62px] shrink-0 items-center justify-center disabled:opacity-40"
       >
         <span
