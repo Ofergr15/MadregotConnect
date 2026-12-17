@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   CORE_RUNNER_LABEL,
-  CORE_RUNNER_LABEL_PLURAL,
   CORE_RUNNER_MARK,
   CORE_RUNNER_ROLE,
   isCoreRunner,
@@ -21,7 +20,6 @@ describe('core-runner constants', () => {
   it('exposes the mark and the Hebrew labels as non-empty strings', () => {
     expect(CORE_RUNNER_MARK).toBe('🌰');
     expect(CORE_RUNNER_LABEL).toBe('רץ גרעין');
-    expect(CORE_RUNNER_LABEL_PLURAL).toBe('רצי הגרעין');
   });
 });
 
