@@ -2524,6 +2524,7 @@
     "syncUpToDate": "Up to date · {time}",
     "syncFailed": "Sync didn't go through. Try again",
     "syncTimedOut": "Sync is taking too long. Try again",
+    "syncReconnect": "{provider, select, strava {Strava is disconnected} other {Garmin is disconnected}}. You can reconnect it in your profile",
     "sync": "Sync",
     "km": "km",
     "runs": "runs",
@@ -8197,6 +8198,20 @@
     "published": "Published · how each one did",
     "loading": "Loading…",
     "none": "No message published yet."
+  },
+  "clubUpdatesCard": {
+    "title": "Club updates",
+    "live": "Live",
+    "flash": "Breaking",
+    "updaters": "Posted by:",
+    "all": "All updates ›",
+    "agoNow": "Just now",
+    "agoMin": "{n} min ago",
+    "agoHour1": "An hour ago",
+    "agoHour2": "2 hours ago",
+    "agoHours": "{n} hours ago",
+    "agoYesterday": "Yesterday",
+    "agoDays": "{n} days ago"
   },
   "maintenanceToggle": {
     "label": "Maintenance mode",

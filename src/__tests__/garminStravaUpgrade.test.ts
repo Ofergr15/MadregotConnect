@@ -382,6 +382,16 @@ describe('garmin sync — upgrading a Strava row', () => {
     expect(notifyFeedback).toHaveBeenCalledTimes(1);
     expect(savedStreams).toHaveLength(1);
   });
+
+  it('asks "how was your workout?" for the run\'s day, in Garmin\'s own time format', async () => {
+    // Garmin's list rows carry "2026-09-08 06:00:00" (a space, no T). Splitting on
+    // 'T' handed the whole string to the prompt, whose day query then never matched.
+    listed = [listRow(555, { startTimeLocal: '2026-09-08 06:00:00' })];
+    await sync();
+
+    expect(notifyFeedback).toHaveBeenCalledTimes(1);
+    expect(notifyFeedback).toHaveBeenCalledWith({ athleteId: 'athlete-1', dateStr: '2026-09-08' });
+  });
 });
 
 describe('needsStravaEnrich', () => {
