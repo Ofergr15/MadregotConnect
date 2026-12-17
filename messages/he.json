@@ -118,6 +118,25 @@
     "pickedWeek": "שבוע <m>{day}</m> · {count, plural, one {<m>{count}</m> מתאמנים} other {<m>{count}</m> מתאמנים}}",
     "pickedLeft": "<m>{count}</m> עזב"
   },
+  "academyIntakeList": {
+    "doorForm": "טופס האקדמיה",
+    "doorInstagram": "טופס האקדמיה · מאינסטגרם",
+    "doorInvite": "טופס האקדמיה · הזמנה אישית",
+    "doorLink": "טופס האקדמיה · קישור לטופס",
+    "filledDaysAgo": "מילא טופס לפני {days} ימים",
+    "filledToday": "מילא טופס היום",
+    "filledYesterday": "מילא טופס אתמול",
+    "inProcess": "בתהליך האקדמיה",
+    "intro": "לא מחכים לאישור שלך, אלא לשלב הבא. הגישה לאפליקציה נפתחת מתוך האקדמיה, אחרי השיחות.",
+    "owner": "אחראי: {owner}",
+    "ownerCoach": "מאמן",
+    "ownerManager": "מנהל",
+    "ownerTrainee": "המתאמן",
+    "registeredVia": "נרשם דרך: {door}",
+    "stuckDays": "תקוע {days} ימים",
+    "title": "בתהליך האקדמיה ({count})",
+    "toAcademy": "לאקדמיה"
+  },
   "academyMigrationBoard": {
     "back": "חזרה",
     "days": "{n, plural, other {# ימים}}",

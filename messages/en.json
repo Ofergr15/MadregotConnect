@@ -118,6 +118,25 @@
     "pickedWeek": "Week of <m>{day}</m> · {count, plural, one {<m>{count}</m> trainee} other {<m>{count}</m> trainees}}",
     "pickedLeft": "<m>{count}</m> left"
   },
+  "academyIntakeList": {
+    "doorForm": "Academy form",
+    "doorInstagram": "Academy form · from Instagram",
+    "doorInvite": "Academy form · personal invite",
+    "doorLink": "Academy form · form link",
+    "filledDaysAgo": "Filled the form {days} days ago",
+    "filledToday": "Filled the form today",
+    "filledYesterday": "Filled the form yesterday",
+    "inProcess": "In the academy intake",
+    "intro": "They aren't waiting for your approval, only for the next step. App access opens from the academy, after the calls.",
+    "owner": "Owner: {owner}",
+    "ownerCoach": "Coach",
+    "ownerManager": "Manager",
+    "ownerTrainee": "The trainee",
+    "registeredVia": "Signed up via: {door}",
+    "stuckDays": "Stuck {days} days",
+    "title": "In the academy intake ({count})",
+    "toAcademy": "To the academy"
+  },
   "academyMigrationBoard": {
     "back": "Back",
     "days": "{n, plural, one {# day} other {# days}}",
