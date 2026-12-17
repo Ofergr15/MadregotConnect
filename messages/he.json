@@ -2445,6 +2445,8 @@
     "repushFailed": "שליחה חוזרת נכשלה: {error}"
   },
   "locale": {
+    "switchLabel": "EN",
+    "switchTitle": "Switch to English",
     "switchTo": "English"
   },
   "staffAthlete": {

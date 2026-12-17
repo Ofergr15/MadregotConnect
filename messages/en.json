@@ -2445,6 +2445,8 @@
     "repushFailed": "Failed to re-push: {error}"
   },
   "locale": {
+    "switchLabel": "עב",
+    "switchTitle": "עבור לעברית",
     "switchTo": "עברית"
   },
   "staffAthlete": {
