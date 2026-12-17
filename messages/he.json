@@ -10702,5 +10702,35 @@
     "today": "היום",
     "weeklyFeedback": "המשוב השבועי",
     "yesterday": "אתמול"
+  },
+  "zoneRows": {
+    "basis": {
+      "band": "מוצע לפי הדבוקה",
+      "coach": "מוצע לפי בסיס הקצב",
+      "test": "מוצע לפי הטסט"
+    },
+    "coachSet": "· נקבע ע״י המאמן (מוצע <pace></pace>)",
+    "editHint": "אפשר להקליד, או ± 5 שניות · מוצע <pace></pace>",
+    "editZone": "עריכת {zone}",
+    "editedMany": "{count} אזורים נקבעו ביד",
+    "editedOne": "אזור אחד נקבע ביד",
+    "faster": "מהיר ב־5 שניות",
+    "lapsed": "הטסט החדש החליף את הקצבים שקבעת ביד — אלה הקצבים המוצעים לפיו.",
+    "pacePerKm": "קצב לק״מ",
+    "previewHint": "✎ אחרי שמירת הבסיס — לכל מי שרוצה לשנות אזור.",
+    "reset": "↺ חזרה למוצע",
+    "save": "שמירה",
+    "saveFailed": "לא נשמר — נסו שוב",
+    "slower": "איטי ב־5 שניות",
+    "suggestedPrefix": "· קצב מוצע ",
+    "title": "קצבים",
+    "zone": {
+      "easy": "קל",
+      "interval": "אינטרוולים",
+      "marathon_pace": "קצב מרתון",
+      "sprint": "ספרינט",
+      "tempo": "טמפו",
+      "threshold": "סף"
+    }
   }
 }

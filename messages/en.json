@@ -10702,5 +10702,35 @@
     "today": "Today",
     "weeklyFeedback": "Weekly feedback",
     "yesterday": "Yesterday"
+  },
+  "zoneRows": {
+    "basis": {
+      "band": "Suggested from the pack",
+      "coach": "Suggested from the pace baseline",
+      "test": "Suggested from the test"
+    },
+    "coachSet": "· set by the coach (suggested <pace></pace>)",
+    "editHint": "Type a pace, or ± 5 seconds · suggested <pace></pace>",
+    "editZone": "Edit {zone}",
+    "editedMany": "{count} zones set by hand",
+    "editedOne": "One zone set by hand",
+    "faster": "5 seconds faster",
+    "lapsed": "The new test replaced the paces you set by hand — these are the paces it suggests.",
+    "pacePerKm": "Pace per km",
+    "previewHint": "✎ after the baseline is saved — for anyone who wants to change a zone.",
+    "reset": "↺ Back to suggested",
+    "save": "Save",
+    "saveFailed": "Not saved — try again",
+    "slower": "5 seconds slower",
+    "suggestedPrefix": "· suggested pace ",
+    "title": "Paces",
+    "zone": {
+      "easy": "Easy",
+      "interval": "Intervals",
+      "marathon_pace": "Marathon pace",
+      "sprint": "Sprint",
+      "tempo": "Tempo",
+      "threshold": "Threshold"
+    }
   }
 }
