@@ -8315,5 +8315,18 @@
       "manualHint": "Once you have checked, tap the circle to tick it.",
       "footer": "The ticks update on their own from what happened in the academy. The last two are ticked by hand."
     }
+  },
+  "qualitySessionRow": {
+    "title": "Pack sharing",
+    "staffOnly": "Staff only",
+    "kindLong": "The long run",
+    "kindQuality": "The quality session",
+    "heading": "{kind} this morning",
+    "finished": "<ltr>{n}</ltr> finished · updates automatically",
+    "packTitle": "Pack {p} · <ltr>{n}</ltr> finished",
+    "topLine": "{name} · <ltr>{km}</ltr> km · <ltr>{pace}</ltr>",
+    "nobody": "Nobody has finished yet",
+    "shareAll": "Share all packs",
+    "hint": "Pick a look once for pack 1 — packs 2 and 3 get the same"
   }
 }
