@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'fs';
-import { RETENTION_RULES, cutoffFor, filtersFor, DAY_MS } from '@/lib/retention/policy';
+import { RETENTION_RULES, cutoffFor, filtersFor, DAY_MS, type RetentionRule } from '@/lib/retention/policy';
 import { runRetention, retentionModeFromEnv, type RetentionDb } from '@/lib/retention/run';
 
 /** Records every builder call; answers per table. */
@@ -48,9 +48,137 @@ describe('policy', () => {
   it('email_log keeps bounces and complaints', () => {
     expect(filtersFor(rule('email_log'), NOW)).toContainEqual({ op: 'notIn', column: 'status', values: ['bounced', 'complained'] });
   });
-  it('the doc lists every rule with its window', () => {
-    const doc = readFileSync(new URL('../../docs/data-retention.md', import.meta.url), 'utf8');
-    for (const r of RETENTION_RULES) expect(doc).toMatch(new RegExp(`\\|\\s*\`${r.table}\`\\s*\\|\\s*\`${r.column}\`\\s*\\|\\s*${r.days} days`));
+});
+
+// ---------------------------------------------------------------------------
+// Doc parity (T-38). docs/data-retention.md is the human copy of RETENTION_RULES.
+// We parse the doc's rules TABLE (not a substring search) and compare both ways,
+// keyed by table name: same set of tables, same "measured on" column, same window
+// in days, and "also required to delete" is '—' exactly when the rule has no extras.
+// ---------------------------------------------------------------------------
+
+const DOC_URL = new URL('../../docs/data-retention.md', import.meta.url);
+const NONE = '—';
+
+interface DocRow { table: string; column: string; days: number | null; window: string; alsoRequired: string; line: number }
+
+/** Pipe-split one markdown table row, dropping the outer empty cells. */
+const cells = (line: string) => line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
+/** `` `foo` `` → foo; anything else is returned as-is so a bad cell shows up in the diff. */
+const unticked = (c: string) => /^`([^`]+)`$/.exec(c)?.[1] ?? c;
+
+/** Finds the table whose header starts `| table | measured on | window |` and returns its rows. */
+function parseDocTable(doc: string): DocRow[] {
+  const lines = doc.split('\n');
+  const head = lines.findIndex((l) => /^\|\s*table\s*\|\s*measured on\s*\|\s*window\s*\|/.test(l));
+  if (head < 0) throw new Error('docs/data-retention.md: rules table (header "| table | measured on | window | …") not found');
+  const header = cells(lines[head]);
+  const col = (name: string) => {
+    const i = header.indexOf(name);
+    if (i < 0) throw new Error(`docs/data-retention.md: rules table has no "${name}" column`);
+    return i;
+  };
+  const [iTable, iOn, iWin, iAlso] = [col('table'), col('measured on'), col('window'), col('also required to delete')];
+  const rows: DocRow[] = [];
+  for (let i = head + 2; i < lines.length && lines[i].trim().startsWith('|'); i++) {
+    const c = cells(lines[i]);
+    const m = /^(\d+) days?$/.exec(c[iWin] ?? '');
+    rows.push({ table: unticked(c[iTable] ?? ''), column: unticked(c[iOn] ?? ''), days: m ? Number(m[1]) : null, window: c[iWin] ?? '', alsoRequired: c[iAlso] ?? '', line: i + 1 });
+  }
+  return rows;
+}
+
+/** Every disagreement between the code rules and the doc rows, as one human-readable line each. */
+function retentionDocMismatches(rules: readonly RetentionRule[], rows: DocRow[]): string[] {
+  const out: string[] = [];
+  const byTable = new Map<string, DocRow>();
+  for (const r of rows) {
+    if (byTable.has(r.table)) out.push(`${r.table}: listed twice in the doc table (line ${r.line})`);
+    else byTable.set(r.table, r);
+    if (r.days === null) out.push(`${r.table}: doc window "${r.window}" (line ${r.line}) is not "<N> days"`);
+  }
+  const codeTables = new Set(rules.map((r) => r.table));
+  for (const rule of rules) {
+    const row = byTable.get(rule.table);
+    if (!row) { out.push(`${rule.table}: rule '${rule.id}' (${rule.days} days on ${rule.column}) is in policy.ts but missing from the doc table`); continue; }
+    if (row.column !== rule.column) out.push(`${rule.table}: measured on — doc says "${row.column}", policy.ts says "${rule.column}"`);
+    if (row.days !== null && row.days !== rule.days) out.push(`${rule.table}: window — doc says ${row.days} days, policy.ts says ${rule.days} days`);
+    const docHasExtras = row.alsoRequired !== NONE && row.alsoRequired !== '';
+    if (docHasExtras !== rule.extra.length > 0) out.push(`${rule.table}: "also required to delete" is "${row.alsoRequired}" but policy.ts has ${rule.extra.length} extra condition(s)`);
+  }
+  for (const row of rows) if (!codeTables.has(row.table)) out.push(`${row.table}: in the doc table (line ${row.line}) but no rule in policy.ts`);
+  return out;
+}
+
+/**
+ * Known doc/code disagreements, each waiting for an owner decision (retention is a privacy call,
+ * so the test must not silently pick a side). Entries are exact mismatch lines from
+ * retentionDocMismatches. Empty on 17.12: doc and code agreed. A stale entry fails the test too.
+ */
+const KNOWN_MISMATCHES: readonly string[] = [];
+
+describe('docs/data-retention.md parity with RETENTION_RULES', () => {
+  const doc = readFileSync(DOC_URL, 'utf8');
+
+  it('the doc table and policy.ts agree (tables, measured-on column, window, extras)', () => {
+    const found = retentionDocMismatches(RETENTION_RULES, parseDocTable(doc));
+    const unexpected = found.filter((m) => !KNOWN_MISMATCHES.includes(m));
+    expect(unexpected, `docs/data-retention.md and src/lib/retention/policy.ts disagree:\n  ${unexpected.join('\n  ')}\nFix one side (owner decides), or allowlist in KNOWN_MISMATCHES with a reason.`).toEqual([]);
+    const stale = KNOWN_MISMATCHES.filter((m) => !found.includes(m));
+    expect(stale, 'KNOWN_MISMATCHES entries that no longer happen: remove them').toEqual([]);
+  });
+
+  it('parses one row per rule (guards the parser itself)', () => {
+    expect(parseDocTable(doc).map((r) => r.table).sort()).toEqual(RETENTION_RULES.map((r) => r.table).sort());
+  });
+
+  describe('fails with a clear message when the two drift (mutated copies of the real doc)', () => {
+    const rowLine = (table: string) => doc.split('\n').find((l) => l.startsWith(`| \`${table}\` |`))!;
+    const diff = (d: string) => retentionDocMismatches(RETENTION_RULES, parseDocTable(d));
+
+    it('a rule missing from the doc', () => {
+      expect(diff(doc.replace(rowLine('push_deliveries') + '\n', ''))).toEqual([
+        "push_deliveries: rule 'push_deliveries' (90 days on sent_at) is in policy.ts but missing from the doc table",
+      ]);
+    });
+    it('a doc row for a rule that no longer exists', () => {
+      const extra = '| `old_table` | `created_at` | 30 days | — | — |';
+      expect(diff(doc.replace(rowLine('login_handoffs'), `${rowLine('login_handoffs')}\n${extra}`))).toEqual([
+        expect.stringMatching(/^old_table: in the doc table \(line \d+\) but no rule in policy\.ts$/),
+      ]);
+    });
+    it('a different period', () => {
+      expect(diff(doc.replace(rowLine('ai_coach_messages'), rowLine('ai_coach_messages').replace('90 days', '180 days')))).toEqual([
+        'ai_coach_messages: window — doc says 180 days, policy.ts says 90 days',
+      ]);
+    });
+    it('a period the parser cannot read', () => {
+      expect(diff(doc.replace(rowLine('email_log'), rowLine('email_log').replace('365 days', '1 year')))).toEqual([
+        expect.stringMatching(/^email_log: doc window "1 year" \(line \d+\) is not "<N> days"$/),
+      ]);
+    });
+    it('a different measured-on column', () => {
+      expect(diff(doc.replace(rowLine('race_positions'), rowLine('race_positions').replace('`at`', '`created_at`')))).toEqual([
+        'race_positions: measured on — doc says "created_at", policy.ts says "at"',
+      ]);
+    });
+    it('the doc drops the extra conditions of a rule', () => {
+      expect(diff(doc.replace(rowLine('email_log'), '| `email_log` | `created_at` | 365 days | — | — |'))).toEqual([
+        'email_log: "also required to delete" is "—" but policy.ts has 1 extra condition(s)',
+      ]);
+    });
+    it('a duplicated row', () => {
+      expect(diff(doc.replace(rowLine('login_codes'), `${rowLine('login_codes')}\n${rowLine('login_codes')}`))).toEqual([
+        expect.stringMatching(/^login_codes: listed twice in the doc table \(line \d+\)$/),
+      ]);
+    });
+    it('a policy.ts rule changed in code but not in the doc', () => {
+      const rules = RETENTION_RULES.map((r) => (r.id === 'client_events' ? { ...r, days: 30 } : r));
+      expect(retentionDocMismatches(rules, parseDocTable(doc))).toEqual(['client_events: window — doc says 90 days, policy.ts says 30 days']);
+    });
+    it('the table header is renamed', () => {
+      expect(() => parseDocTable(doc.replace('| table | measured on | window |', '| data | measured on | window |'))).toThrow(/rules table .* not found/);
+    });
   });
 });
 
