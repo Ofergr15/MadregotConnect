@@ -9,19 +9,20 @@ import { LIBRARY_KINDS } from '@/lib/academy/library';
 import { DRAFT_ZONES } from '@/lib/academy/library-draft';
 import { NAMED_ZONES } from '@/components/academy/libraryText';
 import { stepsFor } from '@/lib/install/steps';
-import { dayWord, DURATIONS, shortDate } from '@/lib/stories/area';
-import { PLACEMENTS } from '@/lib/stories/instances';
+import { DAY_LABELS } from '@/lib/academy/characterization';
+import { sundayOf } from '@/components/academy/types';
+import { israelToday } from '@/lib/utils';
 import type { Registry } from '@/lib/academy/tests';
 import { easy, entry, reps } from '@/app/preview/academy-book/fixtures';
 
 /**
  * i18n sweep 4 (after #926, #930): WorkoutBook's list, TestRegistry, AcademyOverview,
- * InstallGuide and StoryPerson, plus the book's kind and effort names (`academyBookVocab`,
+ * AcademyMyView and InstallGuide, plus the book's kind and effort names (`academyBookVocab`,
  * formerly KIND_LABEL / ZONE_LABEL in components/academy/libraryText). Their copy lives in
  * messages/{he,en}.json under `academyBookList`, `academyTestRegistry`, `academyOverview`,
- * `installGuide` and `storyPerson`. Hebrew renders as before; English has no Hebrew left except
+ * `academyMyView` and `installGuide`. Hebrew renders as before; English has no Hebrew left except
  * what still comes from lib or other components (the install steps and their pictures, the
- * stories' day words and short dates).
+ * trainee home's day letters).
  */
 
 const HEBREW = /[֐-׿]/;
@@ -40,12 +41,21 @@ vi.mock('@/lib/api', () => ({
 }));
 vi.mock('@/components/academy/AcademyTrendChart', () => ({ AcademyTrendChart: () => null }));
 vi.mock('@/components/academy/BandPaces', () => ({ BandPaces: () => null }));
-vi.mock('@/components/publish/PublishPreview', () => ({
-  PreviewStage: () => null, FeedPreview: () => null, CheerCirclePreview: () => null, LockPreview: () => null,
-  draftItem: () => ({}),
-}));
-vi.mock('@/components/birthday/BirthdayPrep', () => ({ BirthdayPrep: () => null }));
-vi.mock('@/components/stories/WatchWeekStory', () => ({ WatchWeekStory: () => null }));
+// AcademyMyView's own cards, each with its own copy and fetches: out of this screen's scope.
+const none = () => null;
+vi.mock('@/components/academy/GuideEntryCard', () => ({ GuideEntryCard: none }));
+vi.mock('@/components/academy/EmptyPlanCoach', () => ({ EmptyPlanCoach: none }));
+vi.mock('@/components/academy/AcademyThreadPanel', () => ({ AcademyThreadPanel: none }));
+vi.mock('@/components/academy/MyInvitation', () => ({ MyInvitation: none }));
+vi.mock('@/components/academy/MyTestsCard', () => ({ MyTestsCard: none }));
+vi.mock('@/components/GoalRaceBanner', () => ({ PersonalRaceBanner: none }));
+vi.mock('@/components/academy/RaceResultCard', () => ({ RaceResultCard: none }));
+vi.mock('@/components/academy/QuickQuestionsCard', () => ({ QuickQuestionsCard: none }));
+vi.mock('@/components/academy/completion/TestEntryCard', () => ({ TestEntryCard: none }));
+vi.mock('@/components/academy/WorkoutPlanSheet', () => ({ WorkoutPlanSheet: none }));
+vi.mock('@/components/academy/tools/PaceUpdateCard', () => ({ PaceUpdateCard: none }));
+vi.mock('@/components/trainee/KmCard', () => ({ KmCard: none }));
+vi.mock('@/components/trainee/JourneyTiles', () => ({ JourneyTiles: none }));
 
 const wrap = (locale: 'he' | 'en', node: React.ReactNode) => (
   <NextIntlClientProvider locale={locale} messages={locale === 'he' ? he : en} timeZone="Asia/Jerusalem">{node}</NextIntlClientProvider>
@@ -62,8 +72,8 @@ describe.each([
   ['academyBookList', 'components/academy/WorkoutBook.tsx', 'tb', 20],
   ['academyTestRegistry', 'components/academy/TestRegistry.tsx', 't', 30],
   ['academyOverview', 'components/academy/AcademyOverview.tsx', 'to', 20],
+  ['academyMyView', 'components/academy/AcademyMyView.tsx', 'tm', 20],
   ['installGuide', 'components/install/InstallGuide.tsx', 't', 25],
-  ['storyPerson', 'components/stories/StoryPerson.tsx', 't', 35],
 ])('%s copy', (ns, file, fn, min) => {
   it('keeps he and en keys in step', () => {
     expect(Object.keys(EN[ns]).sort()).toEqual(Object.keys(HE[ns]).sort());
@@ -101,11 +111,6 @@ describe('the keys built at run time exist', () => {
     const keys = [...src.matchAll(/'(device_[A-Za-z]+)'/g)].map((m) => m[1]);
     expect(new Set(keys).size).toBe(5);
     expect(keys.filter((k) => !(k in HE.installGuide))).toEqual([]);
-  });
-  it('the story screen: a title per feature, a chip per placement and per duration', () => {
-    for (const f of ['birthday', 'weekly', 'annual']) expect(HE.storyPerson[`title_${f}`]).toBeTruthy();
-    for (const p of PLACEMENTS) expect(HE.storyPerson[`placement_${p}`]).toBeTruthy();
-    for (const [d, label] of DURATIONS) expect(HE.storyPerson[`duration_${d}`]).toBe(label);
   });
 });
 
@@ -342,70 +347,73 @@ describe('InstallGuide', () => {
   });
 });
 
-// ── StoryPerson ───────────────────────────────────────────────────────────────
+// ── AcademyMyView ─────────────────────────────────────────────────────────────
 
-const TODAY = '2026-12-17';
-const person = (over: Record<string, unknown> = {}) => ({
-  name: 'Dana Levi', avatarUrl: null, state: 'all', today: TODAY, pushed: false,
-  effective: { on: true, reason: null, publishAt: '2026-12-17T04:00:00Z', until: '2026-12-20T18:00:00Z', displayDays: 3, feedPost: true, placement: 'both', sendPush: true, manualUntil: false },
-  settings: { feed_post: true, send_push: true },
-  push: { title: 'Happy birthday', body: 'x' },
-  instance: null,
+// The screen's own week and day (its week picker and `israelToday`), so the rows land on
+// this week whatever the runner's clock says.
+const weekStart = () => sundayOf(new Date());
+const dayOfWeek = (n: number) => {
+  const d = new Date(`${weekStart()}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+const workout = (n: number, over: Record<string, unknown>) => ({
+  date: dayOfWeek(n), name: `Run ${n}`, plannedM: 8000, actualM: null, plannedDurationSec: null, pace: null,
+  plannedPace: 330, hasFeedback: false, status: { kind: 'upcoming' }, ...over,
+});
+const home = (over: Record<string, unknown> = {}) => ({
+  isMember: true, weekStart: dayOfWeek(0), unread: 2,
+  athlete: { athleteId: 'a1', name: 'Dana Levi', hasWatch: true },
+  coach: { id: 'c1', name: 'Guy Cohen', avatarUrl: null },
+  goal: { title: 'Tel Aviv 10K', subtitle: null, daysLeft: 40 },
+  paces: { bandNumber: 4, easy: 360, tempo: 300, threshold: 290, interval: 270, source: 'band' },
+  week: {
+    plannedCount: 4, completedCount: 2, workouts: [
+      workout(0, { status: { kind: 'done', score: 92 }, actualM: 8000, hasFeedback: true }),
+      workout(1, { status: { kind: 'partial', pct: 60 }, actualM: 4800 }),
+      workout(2, { status: { kind: 'missed' } }),
+      workout(4, { status: { kind: 'upcoming' } }),
+    ],
+  },
   ...over,
 });
-const libDays = () => {
-  const words: string[] = [];
-  for (let i = -7; i < 14; i++) {
-    const d = new Date(`${TODAY}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + i);
-    const day = d.toISOString().slice(0, 10);
-    words.push(dayWord(day, TODAY), shortDate(day));
-  }
-  return words;
-};
 
-async function story(locale: 'he' | 'en', feature: 'birthday' | 'weekly' | 'annual', p: object = person()) {
-  apiData = (url) => (url.startsWith('/api/admin/stories/person') ? p : url === '/api/admin/birthdays' ? { rows: [] } : undefined);
-  const { StoryPerson } = await import('@/components/stories/StoryPerson');
-  render(wrap(locale, <StoryPerson feature={feature} athleteId="a1" period={TODAY} backHref="/dashboard/stories/birthday" />));
+async function myView(locale: 'he' | 'en', data: object = home()) {
+  apiData = (url) => (url.startsWith('/api/academy/me') ? data : undefined);
+  const { AcademyMyView } = await import('@/components/academy/AcademyMyView');
+  render(wrap(locale, <AcademyMyView athleteId="a1" />));
   await act(async () => {});
   return text();
 }
+const aria = (label: string) => document.querySelector(`[aria-label="${label}"]`);
 
-describe('StoryPerson', () => {
-  it('renders the birthday screen in Hebrew as before', async () => {
-    const t = await story('he', 'birthday');
-    for (const s of ['‹ יום הולדת', 'איפה זה מופיע', 'פוסט בפיד', 'עיגול מדרגות', 'שניהם', 'כמה זמן', '3 ימים', 'שבוע', 'עד תאריך…',
-      'התראה לDana', 'היום 06:00 · ״Happy birthday״', '⭕ עיגול מדרגות · היום 06:00 עד ', '📰 פוסט בפיד · ', '🔔 התראה לDana · היום 06:00',
-      'העיגול: כל המועדון · ״השנה שלך״: רק Dana', 'מה בפנים', '· לא חובה', 'נפתח כשיום הולדת דולק', 'להכין',
-      'לא לשלוח לDana השנה', 'שמירה', '🎂 לפרסם עכשיו']) {
+describe('AcademyMyView', () => {
+  it('renders the Hebrew copy as before', async () => {
+    const t = await myView('he');
+    for (const s of ['האקדמיה שלי', 'עם Guy · השבוע', 'ימים', 'דבוקה', 'קל', 'טמפו', 'סף', 'אינטרוול', 'מנוחה',
+      '8 ק״מ', '4.8 מתוך 8 ק״מ', '8 ק״מ · לא בוצע']) {
       expect(t, s).toContain(s);
     }
+    for (const a of ['הודעה חדשה מGuy · לפתיחת השיחה', 'יש משוב מהמאמן', 'דיוק 92', 'בוצע 60% מהמרחק', 'לא בוצע', 'מתוכנן']) {
+      expect(aria(a), a).not.toBeNull();
+    }
   });
-  it('the weekly screen and the switched-off one, in Hebrew', async () => {
-    const t = await story('he', 'weekly', person({ state: 'off', settings: { feed_post: false, send_push: true } }));
-    expect(t).toContain('‹ סיכום שבועי');
-    expect(t).toContain('▶ לצפות בסטורי של Dana');
-    expect(t).toContain('שבת מ־12:00 · ״Happy birthday״');
-    expect(t).toContain('הסיפור: רק Dana');
-    expect(t).toContain('לא לשלוח לDana הפעם');
-    expect(t).toContain('סיכום שבועי כבוי: נשמר, ויוצא כשמדליקים · להדליק');
-    cleanup();
-    const off = await story('he', 'annual', person({ state: 'self', settings: { feed_post: false, send_push: false }, instance: { skipped: true } }));
-    expect(off).toContain('התראות כבויות לכל המועדון');
-    expect(off).toContain('בכל זאת לשלוח');
-    expect(off).toContain('סיכום שנתי במצב ״רק אני״: נשמר, ויוצא כשמדליקים · להדליק');
+  it('today says so, with the time when it has one', async () => {
+    const n = Math.round((Date.parse(`${israelToday()}T12:00:00Z`) - Date.parse(`${weekStart()}T12:00:00Z`)) / 86_400_000);
+    const t = await myView('he', home({ week: { plannedCount: 1, completedCount: 0, workouts: [workout(n, { plannedDurationSec: 2700 })] } }));
+    expect(t).toContain('היום');
+    expect(t).toContain('8 ק״מ · כ־45 דק׳');
   });
-  it('speaks English with no Hebrew left beyond the day words from lib', async () => {
-    const t = await story('en', 'birthday');
-    expect(t).toContain('‹ Birthday');
-    expect(t).toContain('Where it shows');
-    expect(t).toContain('Notification to Dana');
-    expect(t).toContain("Don't send to Dana this year");
-    expect(without(t, libDays())).not.toMatch(HEBREW);
-    cleanup();
-    const w = await story('en', 'weekly', person({ state: 'off' }));
-    expect(w).toContain("▶ Watch Dana's story");
-    expect(w).toContain('Weekly summary is turned off: saved');
-    expect(without(w, libDays())).not.toMatch(HEBREW);
+  it('the conversation reads without a coach', async () => {
+    await myView('he', home({ coach: null, unread: 0 }));
+    expect(aria('לפתיחת השיחה')).not.toBeNull();
+  });
+  it('speaks English with no Hebrew left beyond the day letters from lib', async () => {
+    const t = await myView('en');
+    for (const s of ['My academy', 'with Guy · This week', 'Pack', 'Threshold', 'Rest', '4.8 of 8 km', '8 km · not done']) {
+      expect(t, s).toContain(s);
+    }
+    expect(aria('New message from Guy · open the conversation')).not.toBeNull();
+    expect(aria('Accuracy 92')).not.toBeNull();
+    expect(without(t, [...DAY_LABELS])).not.toMatch(HEBREW);
   });
 });
