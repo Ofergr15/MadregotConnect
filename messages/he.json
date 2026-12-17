@@ -3243,7 +3243,28 @@
     "notProcessed": "לא עובד",
     "openInDrive": "פתח ב-Drive",
     "youInRunPhotoAlt": "אתה בתמונת ריצה",
-    "runPhotoAlt": "תמונת ריצה"
+    "runPhotoAlt": "תמונת ריצה",
+    "loading": {
+      "lines": [
+        "מביאים את התמונות…",
+        "מסדרים לפי אימונים…",
+        "עוד רגע 📸"
+      ],
+      "folderLines": [
+        "פותחים את התיקייה…",
+        "מביאים את התמונות…",
+        "עוד רגע 📸"
+      ],
+      "kickerFolder": "התיקייה",
+      "kickerHome": "חדש בתמונות",
+      "count": "{count} תמונות",
+      "fallbackTitle": "מדרגות",
+      "fallbackSub": "כל התמונות של המועדון",
+      "slowTitle": "משהו לוקח יותר מהרגיל",
+      "slowBody": "התמונות עדיין בדרך. אפשר לחכות עוד רגע או לנסות שוב.",
+      "retry": "לנסות שוב",
+      "reported": "✓ דיווחנו על זה אוטומטית למנהל האפליקציה"
+    }
   },
   "runChat": {
     "chatWithCoach": "שוחח עם המאמן",
