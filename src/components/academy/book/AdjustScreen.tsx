@@ -251,16 +251,16 @@ const paceText = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.round(s
 type AdjustT = ReturnType<typeof useTranslations<'academyAdjust'>>;
 /** A length as the coach says it, numbers isolated LTR and the unit in the line's own order. */
 function LengthWords({ l }: { l: { measure: 'distance' | 'time'; value: number } | null }) {
-  const t = useTranslations('academyAdjust');
+  const ta = useTranslations('academyAdjust');
   if (!l) return null;
   if (l.measure === 'distance') {
-    return l.value >= 1000 ? t.rich('lenKm', { ...RICH, v: Math.round(l.value / 100) / 10 }) : t.rich('lenM', { ...RICH, v: Math.round(l.value) });
+    return l.value >= 1000 ? ta.rich('lenKm', { ...RICH, v: Math.round(l.value / 100) / 10 }) : ta.rich('lenM', { ...RICH, v: Math.round(l.value) });
   }
-  return l.value >= 60 ? t.rich('lenMin', { ...RICH, v: clockText(l.value) }) : t.rich('lenSec', { ...RICH, v: Math.round(l.value) });
+  return l.value >= 60 ? ta.rich('lenMin', { ...RICH, v: clockText(l.value) }) : ta.rich('lenSec', { ...RICH, v: Math.round(l.value) });
 }
 function PartWords({ p }: { p: { distanceM: number; durationSec: number } }) {
-  const t = useTranslations('academyAdjust');
-  return t.rich('part', { ...RICH, km: Math.round(p.distanceM / 100) / 10, min: Math.round(p.durationSec / 60) });
+  const ta = useTranslations('academyAdjust');
+  return ta.rich('part', { ...RICH, km: Math.round(p.distanceM / 100) / 10, min: Math.round(p.durationSec / 60) });
 }
 
 /**
@@ -268,27 +268,27 @@ function PartWords({ p }: { p: { distanceM: number; durationSec: number } }) {
  * the main set, recoveries, cool-down. The same sizing and pricing the send uses.
  */
 function Glance({ steps, thresholdSec, paceAdjust }: { steps: BookStep[]; thresholdSec: number | null; paceAdjust: PaceAdjust | null }) {
-  const t = useTranslations('academyAdjust');
+  const ta = useTranslations('academyAdjust');
   const g = useMemo(() => sessionGlance(steps, thresholdSec, paceAdjust), [steps, thresholdSec, paceAdjust]);
   const rows: Array<[string, React.ReactNode]> = [];
   // A "warm-up" this long is the easy run the set sits on (50 דק׳ before 15 × 200 מ׳).
-  if (g.warmup) rows.push([g.warmup.durationSec > EASY_WARMUP_SEC ? t('row_easy') : t('row_warmup'), <PartWords key="w" p={g.warmup} />]);
+  if (g.warmup) rows.push([g.warmup.durationSec > EASY_WARMUP_SEC ? ta('row_easy') : ta('row_warmup'), <PartWords key="w" p={g.warmup} />]);
   if (g.main) {
     const main = g.main;
-    rows.push([t('row_main'), (
+    rows.push([ta('row_main'), (
       <span key="m">
         {main.count ? <><N>{main.count}</N> × <LengthWords l={main.work} /></> : main.work ? <LengthWords l={main.work} /> : <PartWords p={main.size} />}
-        {main.paceSec ? <> {t.rich('atPace', { ...RICH, pace: paceText(main.paceSec) })}</> : null}
+        {main.paceSec ? <> {ta.rich('atPace', { ...RICH, pace: paceText(main.paceSec) })}</> : null}
       </span>
     )]);
   }
-  if (g.recovery) rows.push([t('row_recovery'), <span key="r"><LengthWords l={g.recovery.length} />{g.recovery.mode === 'walk' || g.recovery.mode === 'jog' || g.recovery.mode === 'stand' ? ` ${t(`mode_${g.recovery.mode}`)}` : ''}</span>]);
-  if (g.cooldown) rows.push([t('row_cooldown'), <PartWords key="c" p={g.cooldown} />]);
+  if (g.recovery) rows.push([ta('row_recovery'), <span key="r"><LengthWords l={g.recovery.length} />{g.recovery.mode === 'walk' || g.recovery.mode === 'jog' || g.recovery.mode === 'stand' ? ` ${ta(`mode_${g.recovery.mode}`)}` : ''}</span>]);
+  if (g.cooldown) rows.push([ta('row_cooldown'), <PartWords key="c" p={g.cooldown} />]);
   return (
     <div className={cn(CARD, 'rounded-[18px] px-4 py-3')}>
       <div className="flex items-baseline gap-3">
-        <b className="text-[22px] font-black text-ink-900"><N>{g.total.estimated ? t('approx') : ''}{Math.round(g.total.distanceM / 100) / 10}</N> <small className="text-[13px] font-bold text-ink-400">{t('unitKm')}</small></b>
-        <b className="text-[22px] font-black text-ink-900"><N>{Math.round(g.total.durationSec / 60)}</N> <small className="text-[13px] font-bold text-ink-400">{t('unitMin')}</small></b>
+        <b className="text-[22px] font-black text-ink-900"><N>{g.total.estimated ? ta('approx') : ''}{Math.round(g.total.distanceM / 100) / 10}</N> <small className="text-[13px] font-bold text-ink-400">{ta('unitKm')}</small></b>
+        <b className="text-[22px] font-black text-ink-900"><N>{Math.round(g.total.durationSec / 60)}</N> <small className="text-[13px] font-bold text-ink-400">{ta('unitMin')}</small></b>
       </div>
       <div className="mt-1.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[14px]">
         {rows.map(([k, v]) => (
@@ -300,13 +300,13 @@ function Glance({ steps, thresholdSec, paceAdjust }: { steps: BookStep[]; thresh
 }
 
 /** "16 × 200 מ׳ ב־3:29": the glance's main set as words — the name a saved version is offered. */
-function suggestedName(g: ReturnType<typeof sessionGlance>, fallback: string, t: AdjustT): string {
+function suggestedName(g: ReturnType<typeof sessionGlance>, fallback: string, ta: AdjustT): string {
   const len = (l: { measure: 'distance' | 'time'; value: number } | null) => !l ? ''
-    : l.measure === 'distance' ? (l.value >= 1000 ? t('nameKm', { v: Math.round(l.value / 100) / 10 }) : t('nameM', { v: Math.round(l.value) }))
-      : (l.value >= 60 ? t('nameMin', { v: clockText(l.value) }) : t('nameSec', { v: Math.round(l.value) }));
+    : l.measure === 'distance' ? (l.value >= 1000 ? ta('nameKm', { v: Math.round(l.value / 100) / 10 }) : ta('nameM', { v: Math.round(l.value) }))
+      : (l.value >= 60 ? ta('nameMin', { v: clockText(l.value) }) : ta('nameSec', { v: Math.round(l.value) }));
   if (!g.main) return fallback;
   const set = g.main.count ? `${g.main.count} × ${len(g.main.work)}` : len(g.main.work);
-  return set ? (g.main.paceSec ? t('nameAtPace', { set, pace: paceText(g.main.paceSec) }) : set) : fallback;
+  return set ? (g.main.paceSec ? ta('nameAtPace', { set, pace: paceText(g.main.paceSec) }) : set) : fallback;
 }
 
 const KINDS: LibraryKind[] = ['intervals', 'tempo', 'long', 'easy', 'hills', 'test'];
