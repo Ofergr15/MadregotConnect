@@ -8223,11 +8223,23 @@
     "totalRuns": "ריצות"
   },
   "roleSwitcher": {
-    "switchedTo": "עברת לתצוגת {view}",
-    "myView": "התצוגה שלי",
     "chipAria": "תצוגה: {view}. החלפת תצוגה",
+    "chip_admin": "אדמין",
+    "chip_coach": "מאמן",
+    "chip_manager": "מנהל",
+    "chip_runner": "רץ",
+    "description_admin": "הכול, כולל ניהול המועדון",
+    "description_coach": "המתאמנים שלי",
+    "description_manager": "כל האקדמיה, מצטרפים ומאמנים",
+    "description_runner": "האימונים, הפיד והתוכנית שלי",
+    "label_admin": "אדמין",
+    "label_coach": "מאמן",
+    "label_manager": "מנהל אקדמיה",
+    "label_runner": "רץ",
+    "myView": "התצוגה שלי",
+    "sheetHint": "אפשר לחזור בכל רגע מהתווית שבראש המסך",
     "sheetTitle": "לאיזו תצוגה לעבור?",
-    "sheetHint": "אפשר לחזור בכל רגע מהתווית שבראש המסך"
+    "switchedTo": "עברת לתצוגת {view}"
   },
   "draftsWaiting": {
     "title": "מחכה לאישורך · {count}",
