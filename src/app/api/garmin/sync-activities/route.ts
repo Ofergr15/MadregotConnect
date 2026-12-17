@@ -6,6 +6,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { GarminClient } from '@/lib/garmin/client';
 import { COACH_ID } from '@/lib/constants';
+import { activityLocalDateStr } from '@/lib/utils';
 import { notifyAthlete, notifyTeammatesOfActivity } from '@/lib/push';
 import { activitySyncedCopy } from '@/lib/notifications/copy';
 import { checkAndAwardBadges } from '@/lib/badges/award-engine';
@@ -202,7 +203,7 @@ export async function runSyncRequest(request: Request) {
     }
 
     let totalSynced = 0;
-    const results: Array<{ athleteId: string; name: string; synced: number; strength?: { inserted: number; upgraded: number; setsFetched: number }; upgradedFromStrava?: number; sameDeviceDupes?: number; profileFilled?: string[]; error?: string }> = [];
+    const results: Array<{ athleteId: string; name: string; synced: number; strength?: { inserted: number; upgraded: number; setsFetched: number }; upgradedFromStrava?: number; sameDeviceDupes?: number; profileFilled?: string[]; authFailed?: boolean; error?: string }> = [];
     const skipped: string[] = [];
     const backedOff: string[] = [];
     const startedAt = Date.now();
@@ -237,8 +238,11 @@ export async function runSyncRequest(request: Request) {
           // A rejected credential is the one failure the athlete has to act on, and
           // until now it was indistinguishable from a Garmin blip: both landed in
           // `results` and the profile screen went on saying "Connected" either way.
-          if (looksLikeAuthFailure(fetchErr)) await markFailed(athlete);
-          results.push({ athleteId: athlete.id, name: athlete.name, synced: 0, error: `Fetch failed: ${fetchErr.message}` });
+          // `authFailed` is the field a member's own sync reads to say "reconnect" instead
+          // of "up to date" — `error` is free text and also carries non-failures.
+          const authFailed = looksLikeAuthFailure(fetchErr);
+          if (authFailed) await markFailed(athlete);
+          results.push({ athleteId: athlete.id, name: athlete.name, synced: 0, ...(authFailed ? { authFailed: true } : {}), error: `Fetch failed: ${fetchErr.message}` });
           continue;
         }
 
@@ -626,7 +630,10 @@ export async function runSyncRequest(request: Request) {
           // a reason to ask anyone how their session went.
           if (!suppressPush && newActivities.length > 0) {
             const newest = newActivities.reduce((a, b) => (new Date(a.startTimeLocal) > new Date(b.startTimeLocal) ? a : b));
-            await notifyMainWorkoutFeedback({ athleteId: athlete.id, dateStr: newest.startTimeLocal.split('T')[0] });
+            // Garmin's startTimeLocal is "2026-07-12 06:01:40" (a space, no T), so
+            // split('T') returned the whole string and the prompt's day query never
+            // matched: no Garmin member got "how was your workout?".
+            await notifyMainWorkoutFeedback({ athleteId: athlete.id, dateStr: activityLocalDateStr(newest.startTimeLocal) });
           }
 
           // "Customize your post" nudge — same sheet the Strava client-side
