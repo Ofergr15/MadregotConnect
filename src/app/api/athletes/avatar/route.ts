@@ -17,8 +17,18 @@ const UPLOAD_FAILED = 'Upload failed, please try again';
 // club member's profile photo with any image — visible to the whole club in the
 // feed, leaderboards and member list, with nothing to show who did it.
 export async function POST(request: Request) {
+  // Q-163: a body that isn't multipart is the caller's mistake, not a server failure.
+  const contentType = request.headers.get('content-type') ?? '';
+  if (!/^multipart\/form-data/i.test(contentType)) {
+    return NextResponse.json({ error: 'Content-Type must be multipart/form-data' }, { status: 400 });
+  }
   try {
-    const form = await request.formData();
+    let form: FormData;
+    try {
+      form = await request.formData();
+    } catch {
+      return NextResponse.json({ error: 'Malformed multipart/form-data body' }, { status: 400 });
+    }
     const file = form.get('file') as File | null;
     const athleteId = form.get('athleteId') as string | null;
 
