@@ -57,7 +57,7 @@ describe('where the round is started from', () => {
     // button quotes the all-current sentence too.
     const banner = registry.slice(
       registry.indexOf('stale.length > 0'),
-      registry.lastIndexOf('לכולם יש טסט עדכני'),
+      registry.lastIndexOf("t('allCurrent')"),
     );
     expect(banner).toContain('onStartRound');
   });

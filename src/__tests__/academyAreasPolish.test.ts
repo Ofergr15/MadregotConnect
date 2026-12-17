@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'fs';
 import { join } from 'path';
+import he from '../../messages/he.json';
 
 /**
  * The academy areas' audit fixes: nothing a manager or trainee reads is developer text or
@@ -15,7 +16,9 @@ describe('TestRegistry', () => {
 
   it('never tells the manager to run a migration', () => {
     expect(src).not.toMatch(/מיגרציה/);
-    expect(src).toContain('הטסטים עוד לא מוגדרים');
+    expect(src).toContain("{t('missing')}");
+    expect(he.testRegistry.missing).toBe('הטסטים עוד לא מוגדרים');
+    expect(he.testRegistry.missing).not.toMatch(/מיגרציה/);
   });
 
   it('keeps the per-trainee rows behind the summary', () => {
