@@ -11054,5 +11054,28 @@
     "stopsNote": "Stops: <n>{time}</n>",
     "strideTitle": "Stride length",
     "vo2Sub": "From Garmin, over your recent runs"
+  },
+  "birthdayPrep": {
+    "emptyYear": "No data for this year",
+    "messageLabel": "A personal word from the club (the “Thank you” slide — no text, no slide). New line = new paragraph.",
+    "momentTimeLabel": "Official time (if different from the watch)",
+    "momentTitleLabel": "Run of the year name",
+    "momentTitlePlaceholder": "Berlin Marathon",
+    "nameLabel": "Name in the story (in Hebrew)",
+    "photosLabel": "Photos per slide · without a photo: a club photo, or a plain background",
+    "playStory": "Full story",
+    "removePhoto": "Remove the {label} photo",
+    "save": "Save content",
+    "saveFailed": "Saving failed",
+    "saved": "Saved ✓",
+    "slotClimb": "Climb",
+    "slotIntro": "Intro",
+    "slotKm": "Kilometres",
+    "slotLong": "Longest",
+    "slotMoment": "Run of the year",
+    "slotPoster": "Summary",
+    "slotStreak": "Streak",
+    "slotThanks": "Thank you",
+    "uploadFailed": "Upload failed"
   }
 }

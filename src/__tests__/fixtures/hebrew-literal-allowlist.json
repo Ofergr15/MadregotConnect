@@ -142,7 +142,6 @@
   "components/admin/AcademyIntakeList.tsx",
   "components/admin/NotificationRouting.tsx",
   "components/auth/EmailCodeSheet.tsx",
-  "components/birthday/BirthdayPrep.tsx",
   "components/club-numbers/Partners.tsx",
   "components/club-numbers/charts.tsx",
   "components/club-updates/UpdateComposer.tsx",

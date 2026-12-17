@@ -11054,5 +11054,28 @@
     "stopsNote": "עצירות: <n>{time}</n>",
     "strideTitle": "אורך צעד",
     "vo2Sub": "מגרמין, מהריצות האחרונות"
+  },
+  "birthdayPrep": {
+    "emptyYear": "אין נתונים לשנה הזו",
+    "messageLabel": "מילה אישית מהמועדון (שקף ״תודה״ — בלי טקסט אין שקף). שורה חדשה = פסקה.",
+    "momentTimeLabel": "זמן רשמי (אם שונה מהשעון)",
+    "momentTitleLabel": "שם הריצה של השנה",
+    "momentTitlePlaceholder": "מרתון ברלין",
+    "nameLabel": "השם בסטורי (בעברית)",
+    "photosLabel": "תמונות לפי שקף · בלי תמונה: תמונת מועדון, או רקע בלי תמונה",
+    "playStory": "הסטורי המלא",
+    "removePhoto": "הסרת התמונה של {label}",
+    "save": "שמירת התוכן",
+    "saveFailed": "השמירה נכשלה",
+    "saved": "נשמר ✓",
+    "slotClimb": "טיפוס",
+    "slotIntro": "פתיחה",
+    "slotKm": "קילומטרים",
+    "slotLong": "הכי ארוכה",
+    "slotMoment": "ריצת השנה",
+    "slotPoster": "הסיכום",
+    "slotStreak": "רצף",
+    "slotThanks": "תודה",
+    "uploadFailed": "ההעלאה נכשלה"
   }
 }
