@@ -157,8 +157,6 @@
   "components/admin/NotificationRouting.tsx",
   "components/auth/EmailCodeSheet.tsx",
   "components/birthday/BirthdayPrep.tsx",
-  "components/birthday/YearStory.tsx",
-  "components/club-numbers/ClubNumbers.tsx",
   "components/club-numbers/Partners.tsx",
   "components/club-numbers/charts.tsx",
   "components/club-updates/UpdateComposer.tsx",
@@ -215,6 +213,5 @@
   "components/trainee/WeekRows.tsx",
   "components/ui/index.tsx",
   "components/week-setup/parts.tsx",
-  "components/week-story/WeekStory.tsx",
   "components/whats-new/WhatsNewArt.tsx"
 ]
