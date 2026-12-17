@@ -2,6 +2,7 @@ import axios, { AxiosInstance } from 'axios';
 import { OUTBOUND_TIMEOUT_MS } from '@/lib/http/timeout';
 import qs from 'qs';
 import crypto from 'crypto';
+import { garminBrakeRemaining, reportGarminAuthFailure, errorStatus, safePath, type GarminAuthStep } from './auth-guard';
 
 const CSRF_RE = /name="_csrf"\s+value="(.+?)"/;
 const TICKET_RE = /ticket=([^"&\s]+)/;
@@ -19,6 +20,14 @@ interface MfaSession {
   cookies: string[];
   csrf: string;
   signinParams: string;
+  /**
+   * Set only on a RESUME session: Garmin accepted the code and issued this SSO ticket, but the
+   * OAuth exchange was rate-limited. Resuming retries the exchange alone — no new code. Lives
+   * only inside the AES-GCM blob, never logged.
+   */
+  ticket?: string;
+  /** Expiry carried over from the original session, so a resume never extends the window. */
+  exp?: number;
 }
 
 export const MFA_SESSION_TTL_MS = 15 * 60 * 1000;
@@ -26,13 +35,13 @@ export const MFA_SESSION_TTL_MS = 15 * 60 * 1000;
 // Encrypt/decrypt MFA session data so it can be sent to client and back
 const MFA_SECRET = process.env.ENCRYPTION_KEY || 'default-mfa-key-change-me-32ch';
 
-export function encryptSession(session: MfaSession): string {
+export function encryptSession(session: MfaSession, exp: number = Date.now() + MFA_SESSION_TTL_MS): string {
   const iv = crypto.randomBytes(12);
   const key = crypto.scryptSync(MFA_SECRET, 'salt', 32);
   const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
   // 15 min, not 5: the code arrives by email and Garmin keeps it valid longer than the old window,
   // so a slow inbox read as "expired" before the member could type it (Q-099).
-  const data = JSON.stringify({ ...session, exp: Date.now() + MFA_SESSION_TTL_MS });
+  const data = JSON.stringify({ ...session, exp });
   const encrypted = Buffer.concat([cipher.update(data, 'utf8'), cipher.final()]);
   const tag = cipher.getAuthTag();
   return Buffer.concat([iv, tag, encrypted]).toString('base64');
@@ -50,7 +59,7 @@ function decryptSession(token: string): MfaSession | null {
     const decrypted = decipher.update(encrypted) + decipher.final('utf8');
     const parsed = JSON.parse(decrypted);
     if (Date.now() > parsed.exp) return null;
-    return { cookies: parsed.cookies, csrf: parsed.csrf, signinParams: parsed.signinParams };
+    return { cookies: parsed.cookies, csrf: parsed.csrf, signinParams: parsed.signinParams, ticket: parsed.ticket, exp: parsed.exp };
   } catch {
     return null;
   }
@@ -114,17 +123,49 @@ async function retryOn429<T>(fn: () => Promise<T>, waitMs = RATE_LIMIT_RETRY_MS)
   }
 }
 
+/**
+ * The SSO client answers every status < 500 to the caller (the HTML is what's parsed), so a
+ * 4xx there never throws — the interceptor reports it, and a 5xx is reported from the throw.
+ */
+function ssoClient(step: GarminAuthStep): AxiosInstance {
+  const client = axios.create({
+    timeout: OUTBOUND_TIMEOUT_MS.garmin,
+    maxRedirects: 0,
+    validateStatus: (s) => s < 500,
+  });
+  client.interceptors?.response?.use(
+    (res) => {
+      if (res.status >= 400) reportGarminAuthFailure(step, res.status, safePath(res.config?.url));
+      return res;
+    },
+    (err) => {
+      reportGarminAuthFailure(step, errorStatus(err), safePath(err?.config?.url));
+      err.garminReported = true;
+      return Promise.reject(err);
+    },
+  );
+  return client;
+}
+
+/** Run one OAuth call; report its failure with its step, then rethrow. */
+async function oauthStep<T>(step: GarminAuthStep, url: string, fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    reportGarminAuthFailure(step, errorStatus(err), safePath(url));
+    (err as { garminReported?: boolean }).garminReported = true;
+    throw err;
+  }
+}
+
 export async function garminLogin(email: string, password: string): Promise<
   | { success: true; tokens: { oauth1: any; oauth2: any } }
   | { mfaRequired: true; sessionId: string }
   | { error: string }
 > {
+  if (garminBrakeRemaining() > 0) return { error: GARMIN_RATE_LIMITED_ERROR };
   try {
-    const client = axios.create({
-      timeout: OUTBOUND_TIMEOUT_MS.garmin,
-      maxRedirects: 0,
-      validateStatus: (s) => s < 500,
-    });
+    const client = ssoClient('login_sso');
 
     let allCookies: string[] = [];
 
@@ -255,6 +296,7 @@ export async function garminLogin(email: string, password: string): Promise<
     // Hebrew-speaking athlete needs to see — log it, show a safe fallback.
     // Name + status only: a library error can carry the request (password, ticket).
     console.error('Garmin login error:', err?.name, err?.response?.status);
+    if (!err?.garminReported) reportGarminAuthFailure('login_sso', errorStatus(err), safePath(err?.config?.url));
     if (isRateLimited(err)) return { error: GARMIN_RATE_LIMITED_ERROR };
     return { error: 'ההתחברות נכשלה. נסו שוב.' };
   }
@@ -262,23 +304,25 @@ export async function garminLogin(email: string, password: string): Promise<
 
 export async function garminVerifyMfa(sessionId: string, code: string): Promise<
   | { success: true; tokens: { oauth1: any; oauth2: any } }
-  | { error: string }
+  | { error: string; resumeSessionId?: string }
 > {
+  const session = decryptSession(sessionId);
+  if (!session) {
+    return { error: 'פג תוקף אימות הזיהוי הדו-שלבי. יש להתחיל את ההתחברות מחדש.' };
+  }
+  // Braked: don't touch Garmin, and hand the same session back so the code isn't burned.
+  if (garminBrakeRemaining() > 0) return { error: GARMIN_RATE_LIMITED_ERROR, resumeSessionId: sessionId };
+
+  // Resume: the code was already accepted; only the exchange is left.
+  if (session.ticket) return exchangeOrResume(session.ticket, session);
+
   try {
-    const session = decryptSession(sessionId);
-    if (!session) {
-      return { error: 'פג תוקף אימות הזיהוי הדו-שלבי. יש להתחיל את ההתחברות מחדש.' };
-    }
 
     const { cookies, csrf, signinParams } = session;
     const digits = normalizeMfaCode(code);
     if (digits.length < 4) return { error: 'קוד אימות שגוי. נסו שוב.' };
 
-    const client = axios.create({
-      timeout: OUTBOUND_TIMEOUT_MS.garmin,
-      maxRedirects: 0,
-      validateStatus: (s) => s < 500,
-    });
+    const client = ssoClient('mfa_verify');
 
     // Submit MFA verification code
     const verifyUrl = `${SSO_ORIGIN}/sso/verifyMFA/loginEnterMfaCode?${signinParams}`;
@@ -309,10 +353,7 @@ export async function garminVerifyMfa(sessionId: string, code: string): Promise<
 
       // Check if ticket is in the redirect URL itself
       const ticketInUrl = TICKET_RE.exec(location);
-      if (ticketInUrl) {
-        const tokens = await exchangeTicketForTokens(ticketInUrl[1]);
-        return { success: true, tokens };
-      }
+      if (ticketInUrl) return exchangeOrResume(ticketInUrl[1], session);
 
       const fullUrl = ssoUrl(location);
       res = await client.get(fullUrl, {
@@ -327,18 +368,44 @@ export async function garminVerifyMfa(sessionId: string, code: string): Promise<
     if (!ticketMatch) {
       // Status only: the page body is Garmin's SSO form (CSRF, session state).
       console.error('MFA verify - no ticket. Status:', res.status);
+      reportGarminAuthFailure('mfa_verify', res.status, 'no-ticket');
       if (html.includes('incorrect') || html.includes('Invalid') || html.includes('invalid')) {
         return { error: 'קוד אימות שגוי. נסו שוב.' };
       }
       return { error: 'אימות הזיהוי הדו-שלבי נכשל. יש להתחיל את ההתחברות מחדש.' };
     }
 
-    const ticket = ticketMatch[1];
-    const tokens = await exchangeTicketForTokens(ticket);
-    return { success: true, tokens };
+    return exchangeOrResume(ticketMatch[1], session);
   } catch (err: any) {
+    if (!err?.garminReported) reportGarminAuthFailure('mfa_verify', errorStatus(err), safePath(err?.config?.url));
     console.error('Garmin MFA verify error:', err?.name, err?.response?.status, err?.config?.url ? new URL(err.config.url).pathname : '');
     if (isRateLimited(err)) return { error: GARMIN_RATE_LIMITED_ERROR };
+    return { error: 'אימות הזיהוי הדו-שלבי נכשל. נסו שוב.' };
+  }
+}
+
+/**
+ * The ticket exchange, after Garmin accepted the code. On a persistent 429 the ticket is sealed
+ * into a resume session (same expiry as the original) so the member's next tap retries only this
+ * step. Whether Garmin still honours the ticket then is Garmin's call: a 429 at its gateway
+ * should not have consumed it, but SSO tickets are short-lived — if it's gone, the exchange
+ * answers 4xx and the member is told to start over.
+ */
+async function exchangeOrResume(
+  ticket: string,
+  session: MfaSession,
+): Promise<{ success: true; tokens: Awaited<ReturnType<typeof exchangeTicketForTokens>> } | { error: string; resumeSessionId?: string }> {
+  try {
+    const tokens = await exchangeTicketForTokens(ticket);
+    return { success: true, tokens };
+  } catch (err: unknown) {
+    const e = err as { name?: string; config?: { url?: string } } | null;
+    console.error('Garmin MFA exchange error:', e?.name, errorStatus(err), safePath(e?.config?.url));
+    if (isRateLimited(err)) {
+      const { exp, ...rest } = session;
+      return { error: GARMIN_RATE_LIMITED_ERROR, resumeSessionId: encryptSession({ ...rest, ticket }, exp) };
+    }
+    if (session.ticket) return { error: 'אימות הזיהוי הדו-שלבי נכשל. יש להתחיל את ההתחברות מחדש.' };
     return { error: 'אימות הזיהוי הדו-שלבי נכשל. נסו שוב.' };
   }
 }
@@ -353,7 +420,7 @@ export async function exchangeTicketForTokens(
   loginUrl: string = SSO_EMBED,
 ): Promise<{ oauth1: any; oauth2: any }> {
   // Fetch OAuth consumer credentials
-  const consumerRes = await axios.get(OAUTH_CONSUMER_URL, { timeout: OUTBOUND_TIMEOUT_MS.garmin });
+  const consumerRes = await oauthStep('oauth_consumer', OAUTH_CONSUMER_URL, () => axios.get(OAUTH_CONSUMER_URL, { timeout: OUTBOUND_TIMEOUT_MS.garmin }));
   const consumer = consumerRes.data;
 
   // Get OAuth1 token
@@ -373,12 +440,11 @@ export async function exchangeTicketForTokens(
   };
   const preAuthUrl = `${OAUTH_URL}/preauthorized?${qs.stringify(preAuthParams)}`;
   const requestData = { url: preAuthUrl, method: 'GET' };
-  const oauthHeaders = oauth.toHeader(oauth.authorize(requestData));
 
-  const oauth1Res = await retryOn429(() => axios.get(preAuthUrl, {
+  const oauth1Res = await oauthStep('oauth_preauthorized', preAuthUrl, () => retryOn429(() => axios.get(preAuthUrl, {
     timeout: OUTBOUND_TIMEOUT_MS.garmin,
-    headers: { ...oauthHeaders, 'User-Agent': 'com.garmin.android.apps.connectmobile' },
-  }));
+    headers: { ...oauth.toHeader(oauth.authorize(requestData)), 'User-Agent': 'com.garmin.android.apps.connectmobile' },
+  })));
   const oauth1 = qs.parse(oauth1Res.data);
 
   // Exchange for OAuth2
@@ -393,7 +459,7 @@ export async function exchangeTicketForTokens(
 
   const exchangeRequestData = { url: exchangeUrl, method: 'POST' };
   const token = { key: oauth1.oauth_token as string, secret: oauth1.oauth_token_secret as string };
-  const oauth2Res = await retryOn429(() => axios.post(exchangeUrl, null, {
+  const oauth2Res = await oauthStep('oauth_exchange', exchangeUrl, () => retryOn429(() => axios.post(exchangeUrl, null, {
     timeout: OUTBOUND_TIMEOUT_MS.garmin,
     // Fresh nonce/timestamp per attempt: a replayed OAuth1 signature is refused.
     headers: {
@@ -401,7 +467,7 @@ export async function exchangeTicketForTokens(
       'User-Agent': 'com.garmin.android.apps.connectmobile',
       'Content-Type': 'application/x-www-form-urlencoded',
     },
-  }));
+  })));
 
   return { oauth1, oauth2: oauth2Res.data };
 }
