@@ -9666,6 +9666,36 @@
     "waitingAccount": "Has an account waiting · {why}",
     "withResults": "<num>{n}</num> have results from \"Metrics and paces\" — they'll wait for the coach in the pace base."
   },
+  "improvementChart": {
+    "axisNote": "Threshold pace by {protocol} test · higher on the chart = faster",
+    "baseline": "Baseline",
+    "colChange": "Change",
+    "colDate": "Date",
+    "colDistance": "Distance (km)",
+    "colPace": "Pace",
+    "empty": "No test recorded yet. The first test is the baseline.",
+    "excludedMany": "<num>{count}</num> tests were left out of the chart",
+    "excludedOne": "One test was left out of the chart",
+    "heading": "Your improvement",
+    "months": {
+      "apr": "Apr",
+      "aug": "Aug",
+      "dec": "Dec",
+      "feb": "Feb",
+      "jan": "Jan",
+      "jul": "Jul",
+      "jun": "Jun",
+      "mar": "Mar",
+      "may": "May",
+      "nov": "Nov",
+      "oct": "Oct",
+      "sep": "Sep"
+    },
+    "protocol30min": "30-minute",
+    "secPerKm": "s/km",
+    "summaryFaster": "<num>{sec}</num> seconds per km faster over <num>{months}</num> months, from <num>{tests}</num> tests.",
+    "summarySlower": "<num>{sec}</num> seconds per km slower over <num>{months}</num> months, from <num>{tests}</num> tests."
+  },
   "candidateFunnel": {
     "acceptRow": "Academy acceptance",
     "acceptToAcademy": "Accept to the academy",

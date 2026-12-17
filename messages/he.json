@@ -9666,6 +9666,36 @@
     "waitingAccount": "יש לו חשבון שמחכה · {why}",
     "withResults": "ל־<num>{n}</num> יש תוצאות מ״מדדים וקצבים״ — הן יחכו למאמן בבסיס הקצב."
   },
+  "improvementChart": {
+    "axisNote": "קצב סף לפי טסט {protocol} · גבוה בגרף = מהיר יותר",
+    "baseline": "בסיס",
+    "colChange": "שינוי",
+    "colDate": "תאריך",
+    "colDistance": "מרחק (ק״מ)",
+    "colPace": "קצב",
+    "empty": "עוד לא נרשם טסט. הטסט הראשון הוא קו הבסיס.",
+    "excludedMany": "<num>{count}</num> טסטים לא נכנסו לגרף",
+    "excludedOne": "טסט אחד לא נכנס לגרף",
+    "heading": "השיפור שלך",
+    "months": {
+      "apr": "אפר׳",
+      "aug": "אוג׳",
+      "dec": "דצמ׳",
+      "feb": "פבר׳",
+      "jan": "ינו׳",
+      "jul": "יולי",
+      "jun": "יוני",
+      "mar": "מרץ",
+      "may": "מאי",
+      "nov": "נוב׳",
+      "oct": "אוק׳",
+      "sep": "ספט׳"
+    },
+    "protocol30min": "30 דקות",
+    "secPerKm": "שנ׳/ק״מ",
+    "summaryFaster": "<num>{sec}</num> שניות לקילומטר מהר יותר על פני <num>{months}</num> חודשים, לפי <num>{tests}</num> טסטים.",
+    "summarySlower": "<num>{sec}</num> שניות לקילומטר לאט יותר על פני <num>{months}</num> חודשים, לפי <num>{tests}</num> טסטים."
+  },
   "candidateFunnel": {
     "acceptRow": "קבלה לאקדמיה",
     "acceptToAcademy": "לקבל לאקדמיה",
