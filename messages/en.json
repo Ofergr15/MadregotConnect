@@ -8288,5 +8288,38 @@
       "manualHint": "Once you have checked, tap the circle to tick it.",
       "footer": "The ticks update on their own from what happened in the academy. The last two are ticked by hand."
     }
+  },
+  "academyResults": {
+    "addResult": "Add result",
+    "approve": "Approve",
+    "cancel": "Cancel",
+    "delete": "Delete",
+    "deleteDescription": "A deleted result can't be restored.",
+    "deleteTitle": "Delete result",
+    "editResult": "Edit result",
+    "emptyDescription": "Add a test result to build the leaderboard.",
+    "emptyTitle": "No results yet",
+    "fullName": "Full name",
+    "linked": "Linked",
+    "nameRequired": "A name is required",
+    "notesLabel": "Notes (optional)",
+    "pendingTitle": "Waiting for approval ({count})",
+    "reject": "Reject",
+    "resultCount": "Results: {count}",
+    "save": "Save",
+    "saveFailed": "Couldn't save",
+    "testLabel": "Test",
+    "timeInvalid": "The time should look like 5:46.96 or 6:03",
+    "timeLabel": "Time (m:ss.ss)"
+  },
+  "personalRecords": {
+    "bestMonth": "Highest-volume month",
+    "footnote": "Calculated automatically from your runs (Garmin / Strava). The time for an exact distance is based on the watch's measurement, so it may differ slightly from an official race time.",
+    "fromSegment": "The fastest stretch within a longer run",
+    "km": "{km} km",
+    "longestRun": "Longest run",
+    "title": "Personal records",
+    "volumeTag": "VOL",
+    "watchMeasured": "As measured by the watch: <n>{km}</n> km in <n>{time}</n>"
   }
 }
