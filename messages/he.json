@@ -8288,5 +8288,55 @@
       "manualHint": "אחרי שבדקת, לוחצים על העיגול לסמן.",
       "footer": "הסימונים מתעדכנים לבד לפי מה שקרה באקדמיה. שני האחרונים מסמנים ביד."
     }
+  },
+  "newsHome": {
+    "actions": {
+      "clubUpdate": {
+        "sub": "הודעה לכולם או לדבוקה",
+        "title": "עדכון למועדון"
+      },
+      "invite": {
+        "sub": "שם, מייל ודבוקה — והקישור יוצא",
+        "title": "הזמנת רץ"
+      },
+      "photos": {
+        "sub": "האימון האחרון וכל התיקיות",
+        "title": "תמונות מהאימון"
+      },
+      "publishWeek": {
+        "sub": "לאפליקציה ולשעונים, בלחיצה אחת",
+        "title": "פרסום השבוע"
+      },
+      "tomorrowText": {
+        "sub": "שעה, מקום ונוסח לוואטסאפ",
+        "title": "טקסט לאימון מחר"
+      }
+    },
+    "allNumbers": "לכל המספרים",
+    "byPack": "בכל דבוקה",
+    "closeMenu": "סגירה",
+    "club": "המועדון",
+    "date": "יום {day}, {date}",
+    "feedbackPain": "משוב עם כאב",
+    "feedbackReply": "משוב שמחכה לתשובה",
+    "joinOldest": "הוותיק מחכה {days} ימים",
+    "joinRequests": "בקשות הצטרפות",
+    "joinWaiting": "מחכים לאישור שלך",
+    "joinedThisMonth": "הצטרפו החודש",
+    "kmLastWeek": "ק״מ בשבוע שעבר",
+    "members": "<n>{count}</n> חברי מועדון",
+    "needsYou": "דורש אותך",
+    "newAction": "פעולה חדשה",
+    "painCount": "{count} עם כאב",
+    "projected": "צפי <n>{km}</n>",
+    "ranThisWeek": "רצו השבוע",
+    "replyCount": "{count} מבקשים תשובה",
+    "reports": "דיווחים חדשים",
+    "reportsSub": "מה לא עובד לאנשים",
+    "runnersCount": "{count} רצים",
+    "soFar": "השבוע עד עכשיו: <n>{km}</n> ק״מ",
+    "thisWeek": "השבוע",
+    "title": "מה חדש?",
+    "vsPreviousWeek": "<n>{pct}%</n> משבוע קודם"
   }
 }

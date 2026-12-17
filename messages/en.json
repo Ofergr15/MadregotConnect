@@ -8288,5 +8288,55 @@
       "manualHint": "Once you have checked, tap the circle to tick it.",
       "footer": "The ticks update on their own from what happened in the academy. The last two are ticked by hand."
     }
+  },
+  "newsHome": {
+    "actions": {
+      "clubUpdate": {
+        "sub": "A message to everyone or to one pack",
+        "title": "Club update"
+      },
+      "invite": {
+        "sub": "Name, email and pack — and the link goes out",
+        "title": "Invite a runner"
+      },
+      "photos": {
+        "sub": "The latest session and all the folders",
+        "title": "Session photos"
+      },
+      "publishWeek": {
+        "sub": "To the app and the watches, in one tap",
+        "title": "Publish the week"
+      },
+      "tomorrowText": {
+        "sub": "Time, place and wording for WhatsApp",
+        "title": "Text for tomorrow's session"
+      }
+    },
+    "allNumbers": "All the numbers",
+    "byPack": "By pack",
+    "closeMenu": "Close",
+    "club": "The club",
+    "date": "{day}, {date}",
+    "feedbackPain": "Feedback with pain",
+    "feedbackReply": "Feedback waiting for a reply",
+    "joinOldest": "The oldest has waited {days} days",
+    "joinRequests": "Join requests",
+    "joinWaiting": "Waiting for your approval",
+    "joinedThisMonth": "Joined this month",
+    "kmLastWeek": "Km last week",
+    "members": "Club members: <n>{count}</n>",
+    "needsYou": "Needs you",
+    "newAction": "New action",
+    "painCount": "{count} with pain",
+    "projected": "projected <n>{km}</n>",
+    "ranThisWeek": "Ran this week",
+    "replyCount": "{count} asking for a reply",
+    "reports": "New reports",
+    "reportsSub": "What isn't working for people",
+    "runnersCount": "Runners: {count}",
+    "soFar": "This week so far: <n>{km}</n> km",
+    "thisWeek": "This week",
+    "title": "What's new?",
+    "vsPreviousWeek": "<n>{pct}%</n> vs the week before"
   }
 }
