@@ -53,6 +53,26 @@ export class GarminClient {
   }
 
   /**
+   * For lib/garmin/persist-tokens.ts (Q-188 PR 2): the credential this client was built from,
+   * and the tokens the library holds now (null before any call loaded them). The library swaps
+   * in a new oauth2 when it refreshes an expired one, which is what the caller writes back.
+   */
+  garminTokenSnapshot(): { loaded: GarminAuth; current: { oauth1?: unknown; oauth2?: unknown } | null } {
+    let current: { oauth1?: unknown; oauth2?: unknown } | null = null;
+    try {
+      current = this.gc.exportToken() as unknown as { oauth1?: unknown; oauth2?: unknown };
+    } catch {
+      current = null;
+    }
+    return { loaded: this.auth, current };
+  }
+
+  /** After a write-back: later restoreSession() calls load the stored-and-fresh token. */
+  adoptTokens(tokens: { oauth1?: unknown; oauth2?: unknown }): void {
+    this.auth = { ...this.auth, tokens: { ...(this.auth.tokens ?? {}), ...tokens } };
+  }
+
+  /**
    * Last night's sleep and resting heart rate, for the morning of `date`
    * (YYYY-MM-DD — Garmin files a night under the day you wake up).
    *

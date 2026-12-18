@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { persistRefreshedGarminTokens } from '@/lib/garmin/persist-tokens';
 import { rotateAfter } from '@/lib/cron/budget';
 import { GarminClient } from '@/lib/garmin/client';
 import { israelToday } from '@/lib/utils';
@@ -232,6 +233,7 @@ export async function sweepWellness(
           errors += 1;
         }
       }
+      await persistRefreshedGarminTokens(supabase, athlete.id, client);
       nightErrors += errors;
       if (errors && !rows.length) failed.push(`${athlete.id}: all ${errors} night${errors === 1 ? '' : 's'} failed`);
       // A deep pass leaves its record even when Garmin failed every call: one empty row for
@@ -275,6 +277,7 @@ export async function fetchNight(
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), opts.timeoutMs ?? 3000); });
     const w = await Promise.race([client.getWellness(date), timeout]).finally(() => clearTimeout(timer));
+    if (w) await persistRefreshedGarminTokens(supabase, athleteId, client);
     if (!w) return null;
     const row = { sleep_seconds: w.sleepSeconds, resting_hr: w.restingHr };
     await upsertWellnessRows(supabase, [
