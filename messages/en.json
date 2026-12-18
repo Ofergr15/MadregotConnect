@@ -97,7 +97,9 @@
     "lapLengthUnknown": "unknown",
     "reasonNoData": "There is no segment data for this run.",
     "loadingSegments": "Loading segments…",
-    "noGradedSegments": "No graded segments."
+    "noGradedSegments": "No graded segments.",
+    "segmentsUnavailable": "Segment data is not available",
+    "segmentsLoadFailed": "Could not load the segments"
   },
   "academyHome": {
     "emptyTitle": "No trainees in the academy yet",
