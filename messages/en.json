@@ -8778,7 +8778,19 @@
     "save": "Save",
     "next": "Next photo",
     "prev": "Previous photo",
-    "openInDrive": "Open in Drive"
+    "openInDrive": "Open in Drive",
+    "videoCantPlay": "This video can't be played on this phone",
+    "download": "Download",
+    "kindVideo": "Video",
+    "kindPhoto": "Photo",
+    "counter": "{kind} <num>{n}</num> of <num>{total}</num>",
+    "soundOn": "Turn sound on",
+    "soundOff": "Mute",
+    "filterAll": "All",
+    "filterPhotos": "Photos",
+    "filterVideos": "Videos",
+    "cover": "Cover",
+    "kindN": "{kind} {n}"
   },
   "albums": {
     "title": "Albums",

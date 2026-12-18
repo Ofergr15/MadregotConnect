@@ -8778,7 +8778,19 @@
     "save": "שמירה",
     "next": "התמונה הבאה",
     "prev": "התמונה הקודמת",
-    "openInDrive": "פתיחה ב-Drive"
+    "openInDrive": "פתיחה ב-Drive",
+    "videoCantPlay": "אי אפשר לנגן את הסרטון הזה בטלפון הזה",
+    "download": "להוריד",
+    "kindVideo": "סרטון",
+    "kindPhoto": "תמונה",
+    "counter": "{kind} <num>{n}</num> מתוך <num>{total}</num>",
+    "soundOn": "להפעיל קול",
+    "soundOff": "להשתיק",
+    "filterAll": "הכל",
+    "filterPhotos": "תמונות",
+    "filterVideos": "סרטונים",
+    "cover": "שער",
+    "kindN": "{kind} {n}"
   },
   "albums": {
     "title": "אלבומים",
