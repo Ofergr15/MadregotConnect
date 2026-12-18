@@ -58,12 +58,17 @@ async function pushOwnerText(db: Db, send: 'down' | 'up', since: string) {
  * The one way the server pushes to the OWNER alone (the super-user athlete's own devices) —
  * the Patrick watchdog and the Sentry alert hook (Q-108). Nobody else can be targeted through
  * it: the recipient is resolved here from SUPER_USER_EMAIL, never passed in. Never throws.
+ *
+ * `native-first`: one phone can hold both the native app and the PWA, and each shows its own
+ * copy. Only the native devices are sent to; the web subscriptions get it when there are none,
+ * or when no native device took it (a deleted app must not silence the owner).
  */
 export async function pushToOwner(
   db: Db,
   where: string,
   push: (locale: string) => { kind: string; title: string; body: string; url: string; tag: string },
   quietHours: 'respect' | 'exempt' = 'respect',
+  platforms: 'all' | 'native-first' = 'all',
 ): Promise<boolean> {
   try {
     const { data } = await db.from('athletes').select('id').eq('email', SUPER_USER_EMAIL).maybeSingle();
@@ -72,7 +77,11 @@ export async function pushToOwner(
     const { subscriptionsForAthletes } = await import('@/lib/push');
     const { sendNotification } = await import('@/lib/notifications/send');
     const devices = await subscriptionsForAthletes([ownerId]);
-    await sendNotification('patrick', { devices }, { push, skipEmptyPush: true, quietHours });
+    const sendTo = (list: typeof devices) =>
+      sendNotification('patrick', { devices: list }, { push, skipEmptyPush: true, quietHours });
+    const native = platforms === 'native-first' ? devices.filter((d) => d.apns_token) : [];
+    if (native.length === 0) await sendTo(devices);
+    else if ((await sendTo(native)).sent === 0) await sendTo(devices.filter((d) => !d.apns_token));
     return true;
   } catch (err) {
     noteSwallowed(where, err);
