@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { dowDay, israelDayOf, shortDay, surveyDateLine, surveyWaiting, validDay } from '@/lib/content/hub';
 import { when } from '@/components/content/SurveyResults';
+import he from '../../messages/he.json';
+
+const HE_DAYS = [0, 1, 2, 3, 4, 5, 6].map((i) => he.surveyResults[`day${i}` as 'day0']);
 
 const HE = { surveyOpened: 'נפתח {date}', surveyStateOpen: 'פתוח', surveyStateClosed: 'נסגר' } as const;
 const t = (k: keyof typeof HE, v?: { date: string }) => HE[k].replace('{date}', v?.date ?? '');
@@ -37,10 +40,10 @@ describe('survey closing dates (QA 11-17 #1)', () => {
     noJunk(w!.sub);
   });
   it('SurveyResults when(): blank for missing/malformed, label for valid', () => {
-    expect(when(null)).toBe('');
-    expect(when(undefined)).toBe('');
-    expect(when('garbage')).toBe('');
-    const ok = when('2026-11-18T18:00:00Z');
+    expect(when(null, HE_DAYS)).toBe('');
+    expect(when(undefined, HE_DAYS)).toBe('');
+    expect(when('garbage', HE_DAYS)).toBe('');
+    const ok = when('2026-11-18T18:00:00Z', HE_DAYS);
     expect(ok).toBe('ד׳ 18.11 · 20:00');
   });
 });
