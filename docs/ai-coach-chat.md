@@ -30,24 +30,48 @@ All server-only (none is `NEXT_PUBLIC_`), all optional. The app builds and runs 
 
 | Variable | Meaning |
 |---|---|
-| `OPENAI_API_KEY` | existing; when set the chat uses OpenAI first |
-| `OPENAI_MODEL` | existing; default `gpt-5.6-sol` |
-| `ANTHROPIC_API_KEY` | existing; used when there is no OpenAI key (`claude-haiku-4-5-20251001`) |
+| `AI_COACH_ANTHROPIC_API_KEY` | new, recommended; the chat's own Claude key (a separate Anthropic workspace with its own spend limit) |
+| `ANTHROPIC_API_KEY` | existing; used when the chat has no key of its own (shared with plan parsing and the run chat) |
 | `AI_COACH_TESTER_IDS` | new; comma-separated `athletes.id` values who get the chat early |
 | `AI_COACH_FOR_EVERYONE` | new; `true` opens the chat to every member |
 
-With no model key the chat answers 503 `ai_unavailable` and the page says it isn't set up.
+With no Anthropic key the chat answers 503 `ai_unavailable` and the page says it isn't set up.
+
+The model is always Claude Haiku 4.5 (`claude-haiku-4-5-20251001`). The chat never uses OpenAI, even when
+`OPENAI_API_KEY` is set for the run chat, because the consent notice names Anthropic (Claude) as the provider
+(App Store 5.1.2(i)). Changing provider means changing the notice and bumping `AI_COACH_NOTICE_VERSION`.
+
+## Club switch and monthly cap
+
+`app_settings` row `ai_coach`, a JSON value, read on every question, so a change in the Supabase table editor
+takes effect at once (no redeploy):
+
+| Value | Effect |
+|---|---|
+| no row | on, with the default cap (`MONTHLY_CLUB_TOKEN_CAP`, 20,000,000 tokens ≈ $20 a month on Haiku) |
+| `{"enabled": false}` | paused for everyone: 503 `ai_paused`, nothing is sent to the model |
+| `{"monthlyTokenCap": 5000000}` | a different club-wide cap per Israel calendar month |
+| anything that isn't valid JSON | paused (a typo must never remove the cap) |
+
+The month's usage is the sum of every member's input + output tokens in `ai_coach_messages` since the 1st
+(Israel). Once it reaches the cap, questions answer 429 `club_monthly_limit` with `retryAfterSec` to the next
+month. The cap is checked before a question, so the last question of the month can go over it by one answer.
+
+This is the app's own limit. It sits on top of the provider's: the recommended setup is a separate Anthropic
+workspace for the chat, prepaid credits with auto-reload off and a monthly spend limit, with that workspace's
+key in `AI_COACH_ANTHROPIC_API_KEY`.
 
 ## API
 
 - `GET /api/ai-coach` — `{ consented, messages, questionsLeft, … }` for the caller's own thread.
 - `POST /api/ai-coach` `{ text }` — asks. The body is `text` and nothing else; identity is the session.
-- `DELETE /api/ai-coach` — clears the caller's thread. Today's rows are blanked and kept as a usage
-  record, so clearing never resets the daily limit.
+- `DELETE /api/ai-coach` — clears the caller's thread. Earlier months are deleted; this month's rows are
+  blanked and kept as a usage record, so clearing never resets the daily limit or the club's monthly count.
 - `POST /api/ai-coach/consent` — records that the member read the notice (`AI_COACH_NOTICE_VERSION`).
 
 Errors: 400 `bad_request` / `text_only` / `empty` / `too_long`, 409 `consent_required` / `busy`,
-429 `rate_limited` / `daily_limit` / `token_budget` with `retryAfterSec`, 503 `ai_unavailable`. A model
+429 `rate_limited` / `daily_limit` / `token_budget` / `club_monthly_limit` with `retryAfterSec`, 503
+`ai_unavailable` / `ai_paused`. A model
 failure answers 200 with a stored error turn and `code: 'model_error'`.
 
 ## Guardrails

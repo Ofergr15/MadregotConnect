@@ -1,13 +1,15 @@
 /**
- * Personal AI coach chat — the model calls, with token counts. Same provider rule as the run chat
- * (lib/run-chat/ai-complete.ts): OpenAI when OPENAI_API_KEY is set, otherwise Claude. Kept separate from that file
- * because the run chat returns text only, and every answer here must report its tokens and respect the caps in
- * ./limits.ts (output tokens per round, rounds per question).
+ * Personal AI coach chat — the model calls, with token counts. Claude only (owner decision 18.12): the consent notice
+ * names Anthropic (Claude) as the provider, so this chat never falls back to another one, whatever the run chat
+ * (lib/run-chat/ai-complete.ts) uses. Claude Haiku 4.5 is also the cheapest model the app already uses.
+ *
+ * Key: AI_COACH_ANTHROPIC_API_KEY when set (a separate Anthropic workspace with its own spend limit, so this chat can
+ * never empty the key the plan parser and run chat share), otherwise ANTHROPIC_API_KEY. Every answer reports its
+ * tokens and respects the caps in ./limits.ts (output tokens per round, rounds per question).
  *
  * Tests never reach a provider: service.ts takes a `CoachModel`, and the route's default is swapped for a fake.
  */
 import Anthropic from '@anthropic-ai/sdk';
-import OpenAI from 'openai';
 import { OUTBOUND_TIMEOUT_MS } from '@/lib/http/timeout';
 import { sdkMaxRetries } from '@/lib/http/retry';
 import { MAX_OUTPUT_TOKENS, MAX_TOOL_ROUNDS } from './limits';
@@ -32,11 +34,15 @@ export interface CoachModel {
 }
 
 const ANTHROPIC_MODEL = 'claude-haiku-4-5-20251001';
-const OPENAI_MODEL = process.env.OPENAI_MODEL || 'gpt-5.6-sol';
 
-function anthropicModel(): CoachModel {
+/** The chat's own key, else the shared one. Blank counts as unset. */
+export function coachApiKey(env: Record<string, string | undefined> = process.env): string | null {
+  return (env.AI_COACH_ANTHROPIC_API_KEY || '').trim() || (env.ANTHROPIC_API_KEY || '').trim() || null;
+}
+
+function anthropicModel(apiKey: string): CoachModel {
   const client = () => new Anthropic({
-    apiKey: process.env.ANTHROPIC_API_KEY,
+    apiKey,
     timeout: OUTBOUND_TIMEOUT_MS.anthropic,
     maxRetries: sdkMaxRetries('anthropic'),
   });
@@ -84,58 +90,8 @@ function anthropicModel(): CoachModel {
   };
 }
 
-function openaiModel(): CoachModel {
-  const client = () => new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
-  const noReasoning = OPENAI_MODEL.startsWith('gpt-5.') ? { reasoning_effort: 'none' as const } : {};
-  return {
-    provider: 'openai',
-    model: OPENAI_MODEL,
-    async classify(question) {
-      const res = await client().chat.completions.create({
-        model: OPENAI_MODEL, max_completion_tokens: 8, ...noReasoning,
-        messages: [{ role: 'system', content: TOPIC_SYSTEM_PROMPT }, { role: 'user', content: question }],
-      });
-      return {
-        label: (res.choices[0]?.message?.content || '').trim(),
-        usage: { input: res.usage?.prompt_tokens ?? 0, output: res.usage?.completion_tokens ?? 0 },
-      };
-    },
-    async respond({ system, messages, tools, callTool }) {
-      const api = client();
-      const usage: Usage = { input: 0, output: 0 };
-      const toolCalls: string[] = [];
-      const convo: OpenAI.Chat.ChatCompletionMessageParam[] = [{ role: 'system', content: system }, ...messages];
-      const defs: OpenAI.Chat.ChatCompletionTool[] = tools.map((t) => ({
-        type: 'function', function: { name: t.name, description: t.description, parameters: toolJsonSchema(t.schema) },
-      }));
-      for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
-        const last = round === MAX_TOOL_ROUNDS - 1;
-        const res = await api.chat.completions.create({
-          model: OPENAI_MODEL, messages: convo, max_completion_tokens: MAX_OUTPUT_TOKENS, ...noReasoning,
-          tools: defs, tool_choice: last ? ('none' as const) : ('auto' as const),
-        });
-        usage.input += res.usage?.prompt_tokens ?? 0;
-        usage.output += res.usage?.completion_tokens ?? 0;
-        const msg = res.choices[0]?.message;
-        if (!msg) return { text: '', usage, toolCalls };
-        if (!msg.tool_calls?.length) return { text: (msg.content || '').trim(), usage, toolCalls };
-        convo.push(msg);
-        for (const call of msg.tool_calls) {
-          if (call.type !== 'function') continue;
-          toolCalls.push(call.function.name);
-          let args: unknown = {};
-          try { args = JSON.parse(call.function.arguments || '{}'); } catch { args = null; }
-          convo.push({ role: 'tool', tool_call_id: call.id, content: await callTool(call.function.name, args) });
-        }
-      }
-      return { text: '', usage, toolCalls };
-    },
-  };
-}
-
-/** The production model, or null when no provider key is configured (the route answers 503). */
-export function defaultCoachModel(): CoachModel | null {
-  if (process.env.OPENAI_API_KEY) return openaiModel();
-  if (process.env.ANTHROPIC_API_KEY) return anthropicModel();
-  return null;
+/** The production model (Claude), or null when no Anthropic key is configured (the route answers 503). */
+export function defaultCoachModel(env: Record<string, string | undefined> = process.env): CoachModel | null {
+  const key = coachApiKey(env);
+  return key ? anthropicModel(key) : null;
 }
