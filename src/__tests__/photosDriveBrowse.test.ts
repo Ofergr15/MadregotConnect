@@ -292,6 +292,25 @@ describe('the bytes', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it('driveThumbnails: one metadata read for any number of sizes; a bad size reads nothing (Q-102)', async () => {
+    const fetchMock = vi.fn(async () => new Response(new Uint8Array([1]), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const m = await load();
+    const thumbs = m.driveThumbnails('PHOTO00011');
+    expect(await thumbs(8)).toBeNull();
+    expect(getCalls).toEqual([]);
+    for (const size of [480, 24, 1600]) expect(await thumbs(size)).not.toBeNull();
+    expect(getCalls).toEqual(['PHOTO00011']);
+    expect(fetchMock.mock.calls.map((c) => (c as unknown[])[0])).toEqual([
+      'https://lh3.example/PHOTO00011=s480', 'https://lh3.example/PHOTO00011=s24', 'https://lh3.example/PHOTO00011=s1600',
+    ]);
+    // A file Drive won't answer for: null at every size, still one read.
+    const missing = m.driveThumbnails('MISSING001');
+    expect(await missing(480)).toBeNull();
+    expect(await missing(24)).toBeNull();
+    expect(getCalls.filter((id) => id === 'MISSING001')).toHaveLength(1);
+  });
+
   it('a failed thumbnail fetch is null', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('no', { status: 403 })));
     const m = await load();
