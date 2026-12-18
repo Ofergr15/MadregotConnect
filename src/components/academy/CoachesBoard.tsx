@@ -1,7 +1,8 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { useSWRConfig } from 'swr';
+import { useTranslations } from 'next-intl';
 import { ChevronLeft, Plus, UserPlus } from 'lucide-react';
 import { useApi, apiHeaders } from '@/lib/api';
 import { cn } from '@/lib/utils';
@@ -82,6 +83,8 @@ export function CoachesBoard({
   onOpenCoach?: (coachId: string) => void;
   canManage: boolean;
 }) {
+  const t = useTranslations('coachesBoard');
+  const num = (chunks: ReactNode) => <bdi dir="ltr">{chunks}</bdi>;
   // The coach list is the manager's read (it also lists who could be made a coach). A
   // coach looking at this board sees only the coaches their members name.
   const { data, mutate } = useApi<AcademyCoachesResponse>(canManage ? '/api/academy/coaches' : null);
@@ -172,7 +175,7 @@ export function CoachesBoard({
     <div className="space-y-2.5" dir="rtl">
       {cards.length === 0 && (
         <div className="rounded-card bg-card px-4 py-5 text-center text-sm text-ink-500">
-          {canManage ? 'עוד אין מאמני אקדמיה.' : 'אין מאמנים להציג.'}
+          {canManage ? t('emptyManager') : t('emptyViewer')}
         </div>
       )}
 
@@ -186,7 +189,7 @@ export function CoachesBoard({
               type="button"
               onClick={() => openCoach(card)}
               className="flex min-h-[44px] w-full items-center gap-2.5 text-start"
-              aria-label={`${card.name}, ${taken} מתאמנים`}
+              aria-label={t('coachAria', { name: card.name, count: taken })}
             >
               {card.avatarUrl ? (
                 <SizedImg src={card.avatarUrl} px={36} alt="" className="h-9 w-9 shrink-0 rounded-full object-cover" />
@@ -238,7 +241,7 @@ export function CoachesBoard({
                 </div>
               ) : (
                 <span className="text-xs font-bold text-accent-900">
-                  פנוי לקבל <bdi dir="ltr">{card.capacity}</bdi>
+                  {t.rich('freeFor', { capacity: card.capacity, n: num })}
                 </span>
               )}
 
@@ -246,19 +249,19 @@ export function CoachesBoard({
                 <button
                   type="button"
                   onClick={() => void assign(card)}
-                  aria-label={toPlace === 1 ? `לשבץ מתאמן אחד אל ${card.name}` : `לשבץ ${toPlace} מתאמנים אל ${card.name}`}
+                  aria-label={t('assignAria', { count: toPlace, name: card.name })}
                   disabled={busy !== null}
                   className="min-h-[44px] shrink-0 rounded-xl bg-brand-600/10 px-3 text-xs font-extrabold text-brand-600 disabled:opacity-50"
                 >
                   {failed === card.id
-                    ? 'נכשל, שוב'
+                    ? t('assignFailed')
                     : busy === card.id
                       ? '…'
-                      : 'לשבץ אליו'}
+                      : t('assign')}
                 </button>
               ) : taken > 0 ? (
                 <span className="shrink-0 text-xs font-bold text-ink-500">
-                  <bdi dir="ltr">{taken}</bdi> מתוך <bdi dir="ltr">{card.capacity}</bdi> מקומות
+                  {t.rich('placesTaken', { taken, capacity: card.capacity, n: num })}
                 </span>
               ) : null}
             </div>
@@ -269,7 +272,7 @@ export function CoachesBoard({
                 onClick={() => setAddTo({ id: card.id, name: card.name })}
                 className="mt-2 flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl bg-page text-[13px] font-extrabold text-brand-600 active:bg-page/60"
               >
-                <Plus className="h-4 w-4" /> להוסיף מתאמן
+                <Plus className="h-4 w-4" /> {t('addTrainee')}
               </button>
             )}
           </div>
@@ -283,7 +286,7 @@ export function CoachesBoard({
           className="flex h-[58px] w-full items-center justify-center gap-2 rounded-card border-2 border-dashed border-ink-300 text-sm font-extrabold text-brand-600 active:bg-card/60"
         >
           <UserPlus className="h-5 w-5" />
-          מאמן חדש
+          {t('newCoach')}
         </button>
       )}
 

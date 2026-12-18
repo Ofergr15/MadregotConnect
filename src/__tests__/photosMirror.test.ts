@@ -24,7 +24,7 @@ vi.mock('@/lib/supabase/server', () => ({
     },
   }),
 }));
-vi.mock('@/lib/photos/drive-browse', () => ({ FULL: 1600, THUMB: 480, fetchDriveThumbnail: vi.fn(), listAllPhotoIds: vi.fn(async () => []) }));
+vi.mock('@/lib/photos/drive-browse', () => ({ FULL: 1600, THUMB: 480, driveThumbnails: vi.fn(), listAllPhotoIds: vi.fn(async () => []) }));
 
 beforeEach(() => { failSign = false; createSignedUrls.mockClear(); });
 

@@ -5,7 +5,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NextIntlClientProvider } from 'next-intl';
 import he from '../../messages/he.json';
 import en from '../../messages/en.json';
-import { KIND_LABEL, ZONE_LABEL } from '@/components/academy/libraryText';
 import { KIND_REQUIRED_TEXT } from '@/lib/academy/kind-choice';
 
 /**
@@ -13,7 +12,7 @@ import { KIND_REQUIRED_TEXT } from '@/lib/academy/kind-choice';
  * the academy's WorkoutEditor (a book entry) and SetupGate (the required setup). Their copy
  * lives in messages/{he,en}.json under `liveTour`, `academyWorkoutEditor` and `setupGate`.
  * Hebrew renders as before; English has no Hebrew left except what still comes from lib
- * (the book's kind and effort names, components/academy/libraryText).
+ * (`KIND_REQUIRED_TEXT`). The book's kind and effort names moved to `academyBookVocab` in sweep 4.
  */
 
 const HEBREW = /[֐-׿]/;
@@ -123,7 +122,7 @@ describe('LiveTour', () => {
 
 // ── WorkoutEditor (academy) ──────────────────────────────────────────────────────────
 
-const LIB_HEBREW = [...Object.values(KIND_LABEL), ...Object.values(ZONE_LABEL), KIND_REQUIRED_TEXT]
+const LIB_HEBREW = [KIND_REQUIRED_TEXT]
   .sort((a, b) => b.length - a.length);
 const withoutLib = (s: string) => LIB_HEBREW.reduce((acc, w) => acc.split(w).join(''), s);
 
@@ -160,7 +159,7 @@ describe('WorkoutEditor (academy)', () => {
     expect(document.querySelector('button[aria-label="הסרת סדרה"]')).not.toBeNull();
   });
 
-  it('speaks English with no Hebrew left beyond the book\'s kind and effort names', async () => {
+  it('speaks English with no Hebrew left beyond the kind-required line', async () => {
     const t = await buildWorkout('en');
     expect(t).toContain('New workout');
     expect(t).toContain('Workout structure');
