@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { useIsSuperUser } from '@/lib/impersonation';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { useApi } from '@/lib/api';
@@ -13,6 +14,7 @@ import { useApi } from '@/lib/api';
 export default function DataCheckPage() {
   // The route admits the super user AND admins (launch N29): the page used to be blank for
   // an admin who is not the super user.
+  const t = useTranslations('dataCheckPage');
   const superUser = useIsSuperUser();
   const { data: me } = useApi<{ role?: string; roles?: string[] }>(superUser ? null : '/api/auth/me');
   const isSuper = superUser || me?.role === 'admin' || !!me?.roles?.includes('admin');
@@ -39,10 +41,10 @@ export default function DataCheckPage() {
   if (!isSuper) return null;
   return (
     <div className="px-4 py-4">
-      <h1 className="text-xl font-black">בדיקת נתונים של המתאמנים</h1>
-      <p className="mt-1 text-sm text-ink-400">מה יש לכל מתאמן, ומה הוא יראה בכל מסך. ✓ מלא · ≈ הערכה · … לומד · ✗ חסר</p>
+      <h1 className="text-xl font-black">{t('title')}</h1>
+      <p className="mt-1 text-sm text-ink-400">{t('legend')}</p>
       {failed && <p className="mt-4 text-sm font-bold text-red-600" dir="ltr">{failed}</p>}
-      {!text && !failed && <p className="mt-4 text-sm text-ink-400">טוען… (עד חצי דקה)</p>}
+      {!text && !failed && <p className="mt-4 text-sm text-ink-400">{t('loading')}</p>}
       {text && (
         <pre dir="rtl" className="mt-4 whitespace-pre-wrap rounded-2xl bg-white p-3 text-[12.5px] leading-relaxed shadow-sm">{text}</pre>
       )}
