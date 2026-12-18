@@ -9,6 +9,7 @@ import {
 } from '@/lib/events/lifecycle';
 import { callerIsStaff, loadBlocks, optionalCaller, replaceBlocks } from '@/lib/events/server';
 import { rebalanceWaitlist } from '@/lib/events/rsvp-server';
+import { withEventRsvpLock } from '@/lib/events/rsvp-lock';
 import { withSchedule } from '@/lib/events/schedule';
 
 export const dynamic = 'force-dynamic';
@@ -159,7 +160,12 @@ export async function PATCH(
     if (!data) return NextResponse.json({ error: 'Event not found' }, { status: 404 });
     // A capacity edit frees (or removes the limit on) spots: fill them from the waitlist.
     if ('capacity' in updates) {
-      try { await rebalanceWaitlist(supabase, id, data.capacity ?? null); } catch (e) { console.error('event waitlist rebalance failed:', e); }
+      // Under the RSVP lease (lib/events/rsvp-lock), so a register racing the edit can't take
+      // a spot this rebalance is filling. Busy → skip: the next RSVP rebalances first anyway.
+      try {
+        const r = await withEventRsvpLock(supabase, id, () => rebalanceWaitlist(supabase, id, data.capacity ?? null));
+        if (!r.ok) console.warn('event waitlist rebalance skipped: RSVP lock busy', id);
+      } catch (e) { console.error('event waitlist rebalance failed:', e); }
     }
 
     return NextResponse.json({ event: data, pending: false });

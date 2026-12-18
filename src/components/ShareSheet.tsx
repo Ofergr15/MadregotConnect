@@ -16,6 +16,7 @@ import {
 } from '@/lib/feed/share-image';
 import { renderWeekShareCard, WEEK_LOGO_PLACEMENTS, type WeekLogoPlacement } from '@/lib/reports/week-share-image';
 import { SHARE_CARD_LANGS, WORKOUT_CARD_TEXT, type ShareCardLang } from '@/lib/share/card-text';
+import { LANGUAGE_ENDONYM } from '@/lib/i18n/endonyms';
 import { localizeDefaultName } from '@/lib/share/default-name';
 import {
   FRAME_TEMPLATE, SHARE_FRAMES, asWeekMetrics, asWorkoutMetrics, defaultChipKeys, defaultExtraKeys,
@@ -791,7 +792,7 @@ function ClassicShareSheet({ subject, onClose, onShared }: { subject: ShareSubje
                   cardLang === l ? 'bg-card text-ink-700 shadow-sm' : 'text-ink-400',
                 )}
               >
-                {l === 'he' ? 'עברית' : 'English'}
+                {LANGUAGE_ENDONYM[l]}
               </button>
             ))}
           </div>
