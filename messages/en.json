@@ -8249,6 +8249,12 @@
     "deniedBody": "Notifications are off in your phone's settings. Settings → Madregot → Notifications, then try here again.",
     "dismiss": "Dismiss"
   },
+  "garminReauth": {
+    "title": "Reconnect Garmin",
+    "body": "Garmin stopped accepting the connection, so your runs aren't arriving. Reconnecting takes a minute.",
+    "reconnect": "Reconnect",
+    "dismiss": "Dismiss"
+  },
   "goalRace": {
     "week": "week {week}/{total}",
     "raceDay": "Race day! 🏁",
