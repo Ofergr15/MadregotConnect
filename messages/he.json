@@ -4564,6 +4564,53 @@
     "title": "ברוך הבא לצוות",
     "titleNamed": "ברוך הבא לצוות, {name}"
   },
+  "activityFeed": {
+    "chatWithCoach": "שוחח עם המאמן",
+    "chatWithRunner": "שוחח עם הרץ",
+    "day0": "יום ראשון",
+    "day1": "יום שני",
+    "day2": "יום שלישי",
+    "day3": "יום רביעי",
+    "day4": "יום חמישי",
+    "day5": "יום שישי",
+    "day6": "שבת",
+    "openFullPage": "פתח באמצעות דף מלא",
+    "share": "שיתוף",
+    "shareToFeed": "שיתוף בפיד"
+  },
+  "bottomTabBar": {
+    "appTour": "סיור באפליקציה",
+    "awaitingReply": "{count} מחכים לתשובה",
+    "backToMyView": "חזרה לתצוגה שלי",
+    "coachTour": "סיור מאמן",
+    "coachTourOff": "סיור מאמן (כבוי לכולם)",
+    "newBadge": "חדש",
+    "viewAsHeading": "תצוגה כמשתמש",
+    "viewAsPerson": "אדם…"
+  },
+  "coachPairing": {
+    "change": "לשנות",
+    "coaches": "מאמנים",
+    "edit": "שינוי",
+    "noCoach": "בלי מאמן"
+  },
+  "tourOverlay": {
+    "loading": "רגע, המסך נטען…",
+    "next": "הבא",
+    "skip": "דילוג",
+    "tapHighlighted": "👆 לחצו על המקום המואר",
+    "typeExample": "✨ להקליד בשבילי דוגמה"
+  },
+  "weekBoard": {
+    "cancel": "ביטול",
+    "copied": "השבוע של הקבוצה נכתב ל־{name} — אפשר לערוך כל יום",
+    "failed": "לא הצליח — נסו שוב",
+    "groupWeek": "השבוע של הקבוצה",
+    "replace": "להחליף",
+    "replaceWarning": "זה מחליף את השבוע שכבר נשלח ל־{name}.",
+    "takeAndAdjust": "לקחת ולהתאים ›",
+    "wholeWeek": "⧉ שבוע שלם מהקבוצה"
+  },
   "feed": {
     "composerPlaceholder": "מה חדש אצלך?",
     "pinnedUp": "נעוץ למעלה",
