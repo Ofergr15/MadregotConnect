@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
 import { join } from 'path';
+import he from '../../messages/he.json';
 import { PUBLIC_PATHS } from '@/lib/public-paths';
 
 const read = (p: string) => readFileSync(join(__dirname, '..', p), 'utf8');
@@ -57,7 +58,8 @@ describe('on an iPhone browser the landing page is the install guide', () => {
     expect(page).toMatch(/if \(!checking && installFirst && showEmailCode && !browserEscape\) \{\s+return <InstallGuide canPrompt=\{false\} onLater=\{\(\) => \{\}\} blocking onEscape=\{\(\) => setBrowserEscape\(true\)\} \/>;/);
     const g = read('components/install/InstallGuide.tsx');
     expect(g).toMatch(/\{!blocking && <button type="button" onClick=\{onLater\}/);
-    expect(g).toMatch(/לא מצליחים להתקין\? כניסה בדפדפן/);
+    expect(g).toMatch(/onClick=\{onEscape\}[\s\S]{0,200}?\{t\('escape'\)\}/);
+    expect(he.installGuide.escape).toBe('לא מצליחים להתקין? כניסה בדפדפן');
   });
 });
 
@@ -97,6 +99,7 @@ describe('the first notifications tap on a fresh install', () => {
     expect(g).not.toMatch(/setIntro|בואו נתחיל ▶/);
     // Greeted by the journey's sunset header instead, the step count in it.
     expect(g).toMatch(/<JourneyHero compact top=\{top\}/);
-    expect(g).toMatch(/`צעד \$\{step \+ 1\} מתוך \$\{steps\.length\} · \$\{device\}`/);
+    expect(g).toMatch(/t\('stepOf', \{ step: step \+ 1, total: steps\.length, device \}\)/);
+    expect(he.installGuide.stepOf).toBe('צעד {step} מתוך {total} · {device}');
   });
 });
