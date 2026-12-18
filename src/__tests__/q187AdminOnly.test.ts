@@ -60,6 +60,27 @@ describe('Q-187 routes refuse staff who are not admins before touching the datab
     expect(res.status).toBe(403);
   });
 
+  it.each(['academy_coach', 'coach'])('DELETE /api/admin/users: %s 403', async (r) => {
+    caller = who(r);
+    const { DELETE } = await import('@/app/api/admin/users/route');
+    const res = await DELETE(new Request('http://x/api/admin/users?email=r@x.test', { method: 'DELETE' }));
+    expect(res.status).toBe(403);
+  });
+
+  it('PUT /api/admin/tab-permissions (web nav): approver coach 403', async () => {
+    caller = who('coach', { canApprove: true });
+    const { PUT } = await import('@/app/api/admin/tab-permissions/route');
+    const res = await PUT(new Request('http://x/api/admin/tab-permissions', { method: 'PUT', body: JSON.stringify({ role: 'runner', tab: 'feed', enabled: false }) }));
+    expect(res.status).toBe(403);
+  });
+
+  it('PUT /api/admin/core-runners (גרעין + legacy role): coach 403', async () => {
+    caller = who('coach');
+    const { PUT } = await import('@/app/api/admin/core-runners/route');
+    const res = await PUT(new Request('http://x/api/admin/core-runners', { method: 'PUT', body: JSON.stringify({ athleteId: 'a1', isCoreRunner: false }) }));
+    expect(res.status).toBe(403);
+  });
+
   it('a verifier refusal passes straight through', async () => {
     caller = { denied: NextResponse.json({ error: 'x' }, { status: 401 }), caller: {} };
     const { PUT } = await import('@/app/api/admin/mobile-tab-permissions/route');
