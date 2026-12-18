@@ -97,7 +97,9 @@
     "lapLengthUnknown": "לא ידוע",
     "reasonNoData": "אין נתוני מקטעים לריצה הזו.",
     "loadingSegments": "טוען מקטעים…",
-    "noGradedSegments": "אין מקטעים מדורגים."
+    "noGradedSegments": "אין מקטעים מדורגים.",
+    "segmentsUnavailable": "נתוני מקטעים לא זמינים",
+    "segmentsLoadFailed": "טעינת המקטעים נכשלה"
   },
   "academyHome": {
     "emptyTitle": "עוד אין מתאמנים באקדמיה",
