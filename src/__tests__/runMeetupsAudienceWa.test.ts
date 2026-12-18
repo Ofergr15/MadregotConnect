@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb, uid } from './helpers/memory-db';
 import { feedHiddenIds, meetupVisibleTo, meetupWaText } from '@/lib/runs/meetups';
-import { feedRuns, runsCountLabel } from '@/components/run-together/FeedStrip';
+import { feedRuns } from '@/components/run-together/FeedStrip';
+import { createTranslator } from 'next-intl';
+import heMessages from '../../messages/he.json';
 import type { RunMeetup } from '@/lib/runs/meetups';
 
 /**
@@ -103,8 +105,9 @@ describe('the feed row', () => {
     expect(feedRuns([open, hidden, mine]).map((x) => x.id)).toEqual([mine.id, open.id]);
     // My own run is never hidden, even if a flag says so.
     expect(feedRuns([m({ isHost: true, feedHidden: true })])).toHaveLength(1);
-    expect(runsCountLabel(1)).toBe('ריצה אחת השבוע');
-    expect(runsCountLabel(3)).toBe('3 ריצות השבוע');
+    const count = (n: number) => createTranslator({ locale: 'he', messages: heMessages, namespace: 'runTogether' })('feedRunsCount', { count: n });
+    expect(count(1)).toBe('ריצה אחת השבוע');
+    expect(count(3)).toBe('3 ריצות השבוע');
   });
 
   it('✕ hides the run from the feed only — the run page still opens, other prefs survive', async () => {

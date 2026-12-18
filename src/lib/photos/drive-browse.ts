@@ -291,13 +291,36 @@ export async function fetchPhotoImage(fileId: string, size: number): Promise<{ b
  * for the blurred preview). Server-side only, never reachable with a size from a URL.
  */
 export async function fetchDriveThumbnail(fileId: string, size: number): Promise<{ body: ReadableStream<Uint8Array>; type: string } | null> {
-  const drive = driveReader();
-  if (!drive || !Number.isInteger(size) || size < 16 || size > 2048 || !/^[A-Za-z0-9_-]{10,}$/.test(fileId)) return null;
-  const meta = await drive.files.get({ fileId, fields: 'thumbnailLink,mimeType', supportsAllDrives: true }).then((r) => r.data).catch(() => null);
-  // A video's thumbnail is its poster: Drive makes one for (nearly) every video.
-  if (!meta?.thumbnailLink || !(meta.mimeType?.startsWith('image/') || meta.mimeType?.startsWith('video/'))) return null;
+  return driveThumbnails(fileId)(size);
+}
+
+/**
+ * One file's renditions at any number of sizes for ONE Drive metadata read (Q-102): the
+ * copy job wants three sizes of each photo (grid, blurred preview, viewer) and used to
+ * ask Drive for the same file's thumbnail link three times. The link is read on the first
+ * valid size and reused; each size is still its own image fetch. Drive has no multi-file
+ * get, so the per-file read stays, once per file.
+ */
+export function driveThumbnails(fileId: string): (size: number) => Promise<{ body: ReadableStream<Uint8Array>; type: string } | null> {
+  let link: Promise<string | null> | null = null;
+  const readLink = async (drive: drive_v3.Drive): Promise<string | null> => {
+    const meta = await drive.files.get({ fileId, fields: 'thumbnailLink,mimeType', supportsAllDrives: true }).then((r) => r.data).catch(() => null);
+    // A video's thumbnail is its poster: Drive makes one for (nearly) every video.
+    if (!meta?.thumbnailLink || !(meta.mimeType?.startsWith('image/') || meta.mimeType?.startsWith('video/'))) return null;
+    return meta.thumbnailLink;
+  };
+  return async (size) => {
+    const drive = driveReader();
+    if (!drive || !Number.isInteger(size) || size < 16 || size > 2048 || !/^[A-Za-z0-9_-]{10,}$/.test(fileId)) return null;
+    const thumbnailLink = await (link ??= readLink(drive));
+    if (!thumbnailLink) return null;
+    return fetchThumbnailAt(thumbnailLink, size);
+  };
+}
+
+async function fetchThumbnailAt(thumbnailLink: string, size: number): Promise<{ body: ReadableStream<Uint8Array>; type: string } | null> {
   const token = (await auth!.getAccessToken()).token;
-  const url = meta.thumbnailLink.replace(/=s\d+(-[a-z]+)?$/, `=s${size}`);
+  const url = thumbnailLink.replace(/=s\d+(-[a-z]+)?$/, `=s${size}`);
   const res = await fetch(url, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
   if (!res.ok || !res.body) return null;
   // Streamed, not buffered: the phone starts receiving while Drive is still sending.
