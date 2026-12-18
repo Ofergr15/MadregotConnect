@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import he from '../../messages/he.json';
 
 // The academy chat sheet (?thread=mine) spun forever when the open failed:
 // the token-mint failure, a missing session and a failed Stream watch() all
@@ -26,7 +27,9 @@ describe('AcademyThreadPanel — a failed open is an error with a retry, not a s
   });
 
   it('offers נסו שוב', () => {
-    expect(src).toContain('נסו שוב');
+    // The copy moved to messages (i18n sweep 7): the button asks for the key.
+    expect(src).toContain("{t('retry')}");
+    expect(he.academyThreadPanel.retry).toBe('נסו שוב');
     expect(src.match(/<RetryButton onRetry=/g)?.length).toBe(2);
   });
 });

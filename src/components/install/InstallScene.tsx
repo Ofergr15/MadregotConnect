@@ -4,6 +4,7 @@
 // showing what the member will actually see, with the control to press ringed in
 // orange and a finger on it. The same drawings are the frames of the video.
 
+import { useTranslations } from 'next-intl';
 import type { InstallScene as Scene } from '@/lib/install/steps';
 import './install.css';
 
@@ -32,17 +33,21 @@ const Compass = () => (
   </svg>
 );
 
-const Page = () => (
-  <div className="ig-page">
-    {/* eslint-disable-next-line @next/next/no-img-element */}
-    <img src={ICON} alt="" />
-    <b>מדרגות</b>
-  </div>
-);
+const Page = () => {
+  const t = useTranslations('install.scene');
+  return (
+    <div className="ig-page">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={ICON} alt="" />
+      <b>{t('appName')}</b>
+    </div>
+  );
+};
 
 const Finger = ({ style }: { style: React.CSSProperties }) => <span className="ig-finger" style={style} aria-hidden>👆</span>;
 
 export function InstallScene({ scene, browser = 'Safari' }: { scene: Scene; browser?: 'Safari' | 'Chrome' }) {
+  const t = useTranslations('install.scene');
   switch (scene) {
     case 'safari-share':
       return (
@@ -71,10 +76,10 @@ export function InstallScene({ scene, browser = 'Safari' }: { scene: Scene; brow
       return (
         <div className="ig-phone" dir="rtl">
           <div className="ig-menu">
-            <div className="ig-srow ig-row-hot"><span>שיתוף</span><Share /></div>
-            <div className="ig-srow dim">הוספה לסימניות</div>
-            <div className="ig-srow dim">כרטיסייה חדשה</div>
-            <div className="ig-srow dim">חיפוש בדף</div>
+            <div className="ig-srow ig-row-hot"><span>{t('share')}</span><Share /></div>
+            <div className="ig-srow dim">{t('addBookmark')}</div>
+            <div className="ig-srow dim">{t('newTab')}</div>
+            <div className="ig-srow dim">{t('findOnPage')}</div>
           </div>
           <div className="ig-bar26" dir="ltr"><span className="ig-round">‹</span><div className="ig-url">madregot.app</div><span className="ig-round"><Dots /></span></div>
           <Finger style={{ left: '40%', top: '46%' }} />
@@ -86,12 +91,12 @@ export function InstallScene({ scene, browser = 'Safari' }: { scene: Scene; brow
           <div className="ig-sheet">
             <div className="ig-sheet-head">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={ICON} alt="" /><div><b>מדרגות</b><span>madregot.app</span></div>
+              <img src={ICON} alt="" /><div><b>{t('appName')}</b><span>madregot.app</span></div>
             </div>
-            <div className="ig-srow dim">העתקה</div>
-            <div className="ig-srow dim">הוספה לרשימת הקריאה</div>
-            <div className="ig-srow ig-row-hot"><span>הוספה למסך הבית</span><PlusSquare /></div>
-            <div className="ig-srow dim">סימון…</div>
+            <div className="ig-srow dim">{t('copy')}</div>
+            <div className="ig-srow dim">{t('addToReadingList')}</div>
+            <div className="ig-srow ig-row-hot"><span>{t('addToHome')}</span><PlusSquare /></div>
+            <div className="ig-srow dim">{t('markup')}</div>
           </div>
           <Finger style={{ left: '38%', bottom: '17%' }} />
         </div>
@@ -100,10 +105,10 @@ export function InstallScene({ scene, browser = 'Safari' }: { scene: Scene; brow
       return (
         <div className="ig-phone" dir="rtl">
           <div className="ig-add">
-            <div className="ig-add-bar"><span>ביטול</span><b>הוספה למסך הבית</b><span className="ig-btn ig-row-hot">הוספה</span></div>
+            <div className="ig-add-bar"><span>{t('cancel')}</span><b>{t('addToHome')}</b><span className="ig-btn ig-row-hot">{t('add')}</span></div>
             <div className="ig-add-card">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={ICON} alt="" /><div><b>מדרגות</b><span>madregot.app</span></div>
+              <img src={ICON} alt="" /><div><b>{t('appName')}</b><span>madregot.app</span></div>
             </div>
           </div>
           <Finger style={{ left: 8, top: 18 }} />
@@ -116,7 +121,7 @@ export function InstallScene({ scene, browser = 'Safari' }: { scene: Scene; brow
             <i /><i /><i /><i /><i /><i /><i />
             <figure>
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={ICON} alt="" /><figcaption>מדרגות</figcaption>
+              <img src={ICON} alt="" /><figcaption>{t('appName')}</figcaption>
             </figure>
           </div>
           <Finger style={{ left: '12%', top: '22%' }} />
@@ -129,9 +134,9 @@ export function InstallScene({ scene, browser = 'Safari' }: { scene: Scene; brow
             <span>✕</span><div className="ig-url">madregot.app</div><span className="ig-hot"><Dots vertical={browser === 'Chrome'} /></span>
           </div>
           <div className="ig-menu top">
-            <div className="ig-srow ig-row-hot"><span>פתיחה ב-{browser}</span><Compass /></div>
-            <div className="ig-srow dim">העתקת קישור</div>
-            <div className="ig-srow dim">שיתוף…</div>
+            <div className="ig-srow ig-row-hot"><span>{t('openIn', { browser })}</span><Compass /></div>
+            <div className="ig-srow dim">{t('copyLink')}</div>
+            <div className="ig-srow dim">{t('shareEllipsis')}</div>
           </div>
           <Page />
           <Finger style={{ left: '40%', top: '20%' }} />
@@ -141,12 +146,12 @@ export function InstallScene({ scene, browser = 'Safari' }: { scene: Scene; brow
       return (
         <div className="ig-phone" dir="rtl">
           <div className="ig-adialog">
-            <b>להתקין את האפליקציה?</b>
+            <b>{t('installPrompt')}</b>
             <div className="r">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={ICON} alt="" /><span>מדרגות<br /><small style={{ color: '#888' }}>madregot.app</small></span>
+              <img src={ICON} alt="" /><span>{t('appName')}<br /><small style={{ color: '#888' }}>madregot.app</small></span>
             </div>
-            <div className="btns"><span>ביטול</span><em>התקנה</em></div>
+            <div className="btns"><span>{t('cancel')}</span><em>{t('install')}</em></div>
           </div>
           <Finger style={{ left: '18%', top: '60%' }} />
         </div>
@@ -156,9 +161,9 @@ export function InstallScene({ scene, browser = 'Safari' }: { scene: Scene; brow
         <div className="ig-phone" dir="rtl">
           <div className="ig-chromebar" dir="ltr"><div className="ig-url">madregot.app</div><span className="ig-hot"><Dots vertical /></span></div>
           <div className="ig-menu top">
-            <div className="ig-srow dim">כרטיסייה חדשה</div>
-            <div className="ig-srow ig-row-hot"><span>התקנת אפליקציה</span><PlusSquare /></div>
-            <div className="ig-srow dim">הגדרות</div>
+            <div className="ig-srow dim">{t('newTab')}</div>
+            <div className="ig-srow ig-row-hot"><span>{t('installApp')}</span><PlusSquare /></div>
+            <div className="ig-srow dim">{t('settings')}</div>
           </div>
           <Page />
           <Finger style={{ left: '40%', top: '24%' }} />

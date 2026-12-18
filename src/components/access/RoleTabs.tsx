@@ -14,10 +14,14 @@ import { cn } from '@/lib/utils';
 // notification_routing via /api/admin/notifications) — those pages stay, off the menu.
 // ═════════════════════════════════════════════════════════════════════════════
 
-const ROLE_LABEL: Record<string, string> = {
-  admin: 'מנהלים', coach: 'מאמנים', academy_coach: 'מאמני אקדמיה', runner: 'רצים',
-  core_runner: 'רצי גרעין', academy_user: 'מתאמני אקדמיה', viewer: 'צופים',
-};
+// Copy lives in messages/{he,en}.json under `roleTabs` (i18n sweep 7): a role's name is
+// `role_<role>`; a role with no key shows its code, as before. The alert names and hints
+// come from the server.
+/** The role's name, or its code when there is no key for it. */
+function useRoleLabel(): (role: string) => string {
+  const tr = useTranslations('roleTabs');
+  return (role) => (tr.has(`role_${role}`) ? tr(`role_${role}`) : role);
+}
 const PAGE_ROLES = ['coach', 'academy_coach', 'runner', 'core_runner', 'academy_user', 'viewer'];
 const PAGES: Array<{ key: string; nav: string }> = [
   { key: 'dashboard', nav: 'dashboard' }, { key: 'program', nav: 'program' }, { key: 'activities', nav: 'activities' },
@@ -29,18 +33,21 @@ const PAGES: Array<{ key: string; nav: string }> = [
 ];
 
 function Chip({ on, locked, label, busy, onClick }: { on: boolean; locked?: boolean; label: string; busy?: boolean; onClick?: () => void }) {
+  const tr = useTranslations('roleTabs');
   return (
     <button type="button" disabled={locked || busy} onClick={onClick} aria-pressed={on}
       className={cn('inline-flex h-[28px] items-center rounded-full px-2.5 text-[12px] font-bold transition-colors disabled:cursor-default',
         on ? 'bg-[#EEF0FF] text-[#1D2A99]' : 'border-[1.5px] border-dashed border-[#d1d5db] bg-transparent text-ink-400',
         busy && 'opacity-50')}>
-      {on ? label : `+ ${label}`}{locked ? ' · תמיד' : ''}
+      {on ? label : `+ ${label}`}{locked ? ` · ${tr('always')}` : ''}
     </button>
   );
 }
 
 export function PagesTab() {
   const t = useTranslations('nav');
+  const tr = useTranslations('roleTabs');
+  const roleLabel = useRoleLabel();
   const { data, mutate } = useApi<{ permissions?: Array<{ role: string; tab: string; enabled: boolean }> }>('/api/admin/tab-permissions');
   const [busy, setBusy] = useState<string | null>(null);
   const has = (role: string, tab: string) => !!data?.permissions?.some((p) => p.role === role && p.tab === tab && p.enabled);
@@ -54,7 +61,7 @@ export function PagesTab() {
   if (!data) return <div className="h-48 animate-pulse rounded-[16px] bg-card" />;
   return (
     <>
-      <p className="mb-2.5 px-1 text-[12.5px] text-ink-500">כל עמוד — מי רואה אותו בתפריט. מנהלים רואים הכל, תמיד. לחיצה על תפקיד מוסיפה או מורידה. אדם אחד שצריך עמוד נוסף — בלשונית אנשים.</p>
+      <p className="mb-2.5 px-1 text-[12.5px] text-ink-500">{tr('pagesIntro')}</p>
       {PAGES.map((pg) => {
         const label = t.has(pg.nav as never) ? t(pg.nav as never) : pg.key;
         const on = PAGE_ROLES.filter((r) => has(r, pg.key));
@@ -62,9 +69,9 @@ export function PagesTab() {
           <section key={pg.key} className="mb-2 rounded-[16px] bg-card px-3 py-2.5">
             <b className="block text-[15px] text-ink-900">{label}</b>
             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-              <span className="w-[44px] shrink-0 text-[12px] font-extrabold text-[#15803d]">רואים</span>
-              <Chip on locked label={ROLE_LABEL.admin} />
-              {PAGE_ROLES.map((r) => <Chip key={r} on={on.includes(r)} label={ROLE_LABEL[r]} busy={busy === `${r}:${pg.key}`} onClick={() => void toggle(r, pg.key)} />)}
+              <span className="w-[44px] shrink-0 text-[12px] font-extrabold text-[#15803d]">{tr('see')}</span>
+              <Chip on locked label={roleLabel('admin')} />
+              {PAGE_ROLES.map((r) => <Chip key={r} on={on.includes(r)} label={roleLabel(r)} busy={busy === `${r}:${pg.key}`} onClick={() => void toggle(r, pg.key)} />)}
             </div>
           </section>
         );
@@ -75,6 +82,8 @@ export function PagesTab() {
 
 interface Routed { kind: string; label: string; hint: string; roles: Record<string, boolean>; recipients?: Array<{ name: string; muted: boolean }> }
 export function AlertsTab() {
+  const tr = useTranslations('roleTabs');
+  const roleLabel = useRoleLabel();
   const { data, mutate } = useApi<{ migrated: boolean; roles: Array<{ role: string; people: number }>; kinds: Routed[] }>('/api/admin/notifications');
   const [busy, setBusy] = useState<string | null>(null);
   const toggle = async (k: Routed, role: string) => {
@@ -85,23 +94,23 @@ export function AlertsTab() {
     } finally { setBusy(null); }
   };
   if (!data) return <div className="h-48 animate-pulse rounded-[16px] bg-card" />;
-  if (!data.migrated) return <p className="rounded-[16px] bg-card px-4 py-4 text-[14px] text-ink-600">ניתוב התראות הניהול מחכה למיגרציה 099.</p>;
+  if (!data.migrated) return <p className="rounded-[16px] bg-card px-4 py-4 text-[14px] text-ink-600">{tr('alertsNeedMigration')}</p>;
   const roles = data.roles.map((r) => r.role);
   return (
     <>
-      <p className="mb-2.5 px-1 text-[12.5px] text-ink-500">כל התראת ניהול — מי מקבל אותה. כל אחד עדיין יכול לכבות אצלו את ערוץ הניהול.</p>
+      <p className="mb-2.5 px-1 text-[12.5px] text-ink-500">{tr('alertsIntro')}</p>
       {data.kinds.map((k) => {
-        const names = (k.recipients ?? []).map((p) => (p.muted ? `${p.name} (כיבה)` : p.name));
+        const names = (k.recipients ?? []).map((p) => (p.muted ? tr('muted', { name: p.name }) : p.name));
         return (
           <section key={k.kind} className="mb-2 rounded-[16px] bg-card px-3 py-2.5">
             <b className="block text-[15px] text-ink-900">{k.label}</b>
             <small className="block text-[11.5px] text-ink-400">{k.hint}</small>
             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-              <span className="w-[52px] shrink-0 text-[12px] font-extrabold text-[#15803d]">מקבלים</span>
-              {roles.map((r) => <Chip key={r} on={!!k.roles[r]} label={ROLE_LABEL[r] ?? r} busy={busy === `${k.kind}:${r}`} onClick={() => void toggle(k, r)} />)}
+              <span className="w-[52px] shrink-0 text-[12px] font-extrabold text-[#15803d]">{tr('receive')}</span>
+              {roles.map((r) => <Chip key={r} on={!!k.roles[r]} label={roleLabel(r)} busy={busy === `${k.kind}:${r}`} onClick={() => void toggle(k, r)} />)}
             </div>
-            {names.length > 0 && <p className="mt-1.5 text-[11.5px] text-ink-500">בפועל: {names.join(', ')}</p>}
-            {names.length === 0 && <p className="mt-1.5 text-[11.5px] font-bold text-[#b91c1c]">אף אחד לא מקבל את זה כרגע</p>}
+            {names.length > 0 && <p className="mt-1.5 text-[11.5px] text-ink-500">{tr('inPractice', { names: names.join(', ') })}</p>}
+            {names.length === 0 && <p className="mt-1.5 text-[11.5px] font-bold text-[#b91c1c]">{tr('nobody')}</p>}
           </section>
         );
       })}

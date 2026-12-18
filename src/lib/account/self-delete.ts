@@ -3,6 +3,7 @@ import { STAFF_ROLES, type VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isProtectedEmail } from '@/lib/constants';
 import { decrypt } from '@/lib/encryption';
 import { getValidStravaToken } from '@/lib/strava/enrich';
+import { stravaOAuthFetch } from '@/lib/outbound/strava-gateway';
 import { WATCH_TABLES } from '@/lib/watch/schema';
 import { dropHistoryCursor } from '@/lib/garmin/history-schedule';
 import { deleteAuthUsersByEmail, softRemove, stravaLoginEmail } from '@/lib/admin/purge-athlete';
@@ -76,7 +77,7 @@ async function deauthorizeStrava(db: SupabaseClient, row: SelfRow): Promise<bool
   try {
     const token = await getValidStravaToken(db as never, row.id, decrypt(row.strava_auth) as never);
     if (!token) return false;
-    const res = await fetch('https://www.strava.com/oauth/deauthorize', { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
+    const res = await stravaOAuthFetch('oauth_deauthorize', 'deauthorize', { method: 'POST', headers: { Authorization: `Bearer ${token}` } }, row.id);
     return res.ok;
   } catch {
     return false;

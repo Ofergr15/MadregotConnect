@@ -1,6 +1,7 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
+import { useTranslations } from 'next-intl';
 import type { LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -103,15 +104,16 @@ export function Chips<T extends string | number>({ value, options, onChange }: {
   );
 }
 
-/** Sunday-first short day names. */
-export const DAY_SHORT: Record<'he' | 'en', string[]> = {
-  he: ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'],
-  en: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
-};
-export const DAY_LONG: Record<'he' | 'en', string[]> = {
-  he: ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'],
-  en: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],
-};
+const DAYS = [0, 1, 2, 3, 4, 5, 6] as const;
+
+/** Sunday-first day names, short (`Sun`) and long (`Sunday`), from messages under `weekSetupDays`. */
+export function useDayNames(): { short: string[]; long: string[] } {
+  const t = useTranslations('weekSetupDays');
+  return useMemo(() => ({
+    short: DAYS.map((d) => t(`short${d}`)),
+    long: DAYS.map((d) => t(`long${d}`)),
+  }), [t]);
+}
 export const dm = (iso: string) => `${Number(iso.slice(8, 10))}.${Number(iso.slice(5, 7))}`;
 export const hh = (h: number) => `${String(h).padStart(2, '0')}:00`;
 export const dowOf = (iso: string) => new Date(`${iso}T12:00:00Z`).getUTCDay();

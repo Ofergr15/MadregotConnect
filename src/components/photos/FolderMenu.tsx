@@ -1,10 +1,11 @@
 'use client';
 
 import { useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { Sheet } from '@/components/ui';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { cn } from '@/lib/utils';
-import { FOLDER_KINDS, KIND_LABEL, SUGGESTED_TAGS, type FolderKind, tagColor } from '@/lib/photos/folder-kind';
+import { FOLDER_KINDS, SUGGESTED_TAGS, type FolderKind, tagColor } from '@/lib/photos/folder-kind';
 
 // The long press on a photo folder (mockup photos-redesign, 2). For everyone: Drive, the
 // folder's link, share, download. For staff: pin, rename, its kind and tags, the cover.
@@ -17,6 +18,7 @@ export const driveLink = (id: string) => `https://drive.google.com/drive/folders
 export function FolderMenu({ folder, staff, onClose, onChanged, onDownloadAll, onPickCover }: {
   folder: MenuFolder; staff: boolean; onClose: () => void; onChanged: () => void; onDownloadAll: () => void; onPickCover: () => void;
 }) {
+  const t = useTranslations('photos.folderMenu');
   const [mode, setMode] = useState<'menu' | 'rename' | 'kind'>('menu');
   const [title, setTitle] = useState(folder.title);
   const [kind, setKind] = useState<FolderKind>(folder.kind);
@@ -31,10 +33,10 @@ export function FolderMenu({ folder, staff, onClose, onChanged, onDownloadAll, o
       const res = await fetch('/api/photos/folder-meta', { method: 'PATCH', headers: await bearerHeaders(), body: JSON.stringify({ id: folder.id, ...body }) });
       if (!res.ok) throw new Error();
       onChanged(); onClose();
-    } catch { setNote('לא הצליח. אפשר לנסות שוב.'); } finally { setBusy(false); }
+    } catch { setNote(t('failed')); } finally { setBusy(false); }
   };
   const copy = async () => {
-    try { await navigator.clipboard.writeText(driveLink(folder.id)); setNote('הקישור הועתק'); } catch { setNote(driveLink(folder.id)); }
+    try { await navigator.clipboard.writeText(driveLink(folder.id)); setNote(t('copied')); } catch { setNote(driveLink(folder.id)); }
   };
   const share = async () => {
     const data = { title: folder.title, text: `📸 ${folder.title}`, url: driveLink(folder.id) };
@@ -58,22 +60,22 @@ export function FolderMenu({ folder, staff, onClose, onChanged, onDownloadAll, o
         <div className="flex items-center gap-3 border-b border-page px-4 pb-3">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           {folder.cover ? <img src={folder.cover} alt="" className="h-12 w-12 rounded-xl object-cover" /> : <span className="h-12 w-12 rounded-xl bg-page" />}
-          <span className="min-w-0"><b className="block truncate text-[15px] text-ink-900" dir="auto">{folder.title}</b><small className="text-12 text-ink-400">{folder.count} תמונות</small></span>
+          <span className="min-w-0"><b className="block truncate text-[15px] text-ink-900" dir="auto">{folder.title}</b><small className="text-12 text-ink-400">{t('photoCount', { count: String(folder.count) })}</small></span>
         </div>
 
         {mode === 'menu' && (
           <>
-            {row({ icon: '📂', label: 'לפתוח בגוגל דרייב', onClick: () => { window.open(driveLink(folder.id), '_blank', 'noopener'); onClose(); } })}
-            {row({ icon: '🔗', label: 'להעתיק קישור לתיקייה', onClick: () => { void copy(); } })}
-            {row({ icon: '📤', label: 'לשתף', onClick: () => { void share(); } })}
-            {row({ icon: '⬇️', label: 'להוריד תמונות', onClick: () => { onDownloadAll(); onClose(); } })}
+            {row({ icon: '📂', label: t('openDrive'), onClick: () => { window.open(driveLink(folder.id), '_blank', 'noopener'); onClose(); } })}
+            {row({ icon: '🔗', label: t('copyLink'), onClick: () => { void copy(); } })}
+            {row({ icon: '📤', label: t('share'), onClick: () => { void share(); } })}
+            {row({ icon: '⬇️', label: t('download'), onClick: () => { onDownloadAll(); onClose(); } })}
             {staff && (
               <>
-                <p className="px-4 pb-1 pt-3 text-[11.5px] font-extrabold text-ink-400">למנהל</p>
-                {row({ blue: true, icon: '📌', label: folder.pinned ? 'לבטל הצמדה' : 'להצמיד למעלה', onClick: () => { void patch({ pinned: !folder.pinned }); } })}
-                {row({ blue: true, icon: '✏️', label: 'לשנות שם', onClick: () => setMode('rename') })}
-                {row({ blue: true, icon: '🏷️', label: `סוג ותגיות · ${KIND_LABEL[folder.kind]}${folder.tags.length ? ` · ${folder.tags.map((t) => `#${t}`).join(' ')}` : ''}`, onClick: () => setMode('kind') })}
-                {row({ blue: true, icon: '🖼️', label: 'לבחור תמונת שער', onClick: () => { onPickCover(); onClose(); } })}
+                <p className="px-4 pb-1 pt-3 text-[11.5px] font-extrabold text-ink-400">{t('admin')}</p>
+                {row({ blue: true, icon: '📌', label: folder.pinned ? t('unpin') : t('pin'), onClick: () => { void patch({ pinned: !folder.pinned }); } })}
+                {row({ blue: true, icon: '✏️', label: t('rename'), onClick: () => setMode('rename') })}
+                {row({ blue: true, icon: '🏷️', label: `${t('kindAndTags', { kind: t(`kind.${folder.kind}`) })}${folder.tags.length ? ` · ${folder.tags.map((tg) => `#${tg}`).join(' ')}` : ''}`, onClick: () => setMode('kind') })}
+                {row({ blue: true, icon: '🖼️', label: t('pickCover'), onClick: () => { onPickCover(); onClose(); } })}
               </>
             )}
           </>
@@ -83,9 +85,9 @@ export function FolderMenu({ folder, staff, onClose, onChanged, onDownloadAll, o
           <div className="space-y-2 px-4 pt-3">
             <input value={title} onChange={(e) => setTitle(e.target.value)} dir="auto" autoFocus
               className="min-h-[48px] w-full rounded-xl border-[1.5px] border-page bg-white px-3 text-[16px] text-ink-900" />
-            <p className="text-12 text-ink-400">רק השם באפליקציה. בדרייב השם לא משתנה.</p>
+            <p className="text-12 text-ink-400">{t('renameHint')}</p>
             <button type="button" disabled={busy || !title.trim()} onClick={() => { void patch({ title }); }}
-              className="min-h-[48px] w-full rounded-[14px] bg-brand-600 text-[15px] font-extrabold text-white disabled:opacity-40">לשמור</button>
+              className="min-h-[48px] w-full rounded-[14px] bg-brand-600 text-[15px] font-extrabold text-white disabled:opacity-40">{t('save')}</button>
           </div>
         )}
 
@@ -94,7 +96,7 @@ export function FolderMenu({ folder, staff, onClose, onChanged, onDownloadAll, o
             <div className="flex flex-wrap gap-1.5">
               {FOLDER_KINDS.map((k) => (
                 <button key={k} type="button" onClick={() => setKind(k)} aria-pressed={kind === k}
-                  className={cn('min-h-[38px] rounded-full px-3.5 text-[13.5px] font-bold', kind === k ? 'bg-ink-900 text-white' : 'bg-page text-ink-500')}>{KIND_LABEL[k]}</button>
+                  className={cn('min-h-[38px] rounded-full px-3.5 text-[13.5px] font-bold', kind === k ? 'bg-ink-900 text-white' : 'bg-page text-ink-500')}>{t(`kind.${k}`)}</button>
               ))}
             </div>
             <div className="flex flex-wrap gap-1.5">
@@ -108,13 +110,13 @@ export function FolderMenu({ folder, staff, onClose, onChanged, onDownloadAll, o
               })}
             </div>
             <div className="flex gap-1.5">
-              <input aria-label="תגית אחרת" value={newTag} onChange={(e) => setNewTag(e.target.value)} placeholder="תגית אחרת"
+              <input aria-label={t('otherTag')} value={newTag} onChange={(e) => setNewTag(e.target.value)} placeholder={t('otherTag')}
                 className="min-h-[42px] flex-1 rounded-xl border-[1.5px] border-page bg-white px-3 text-[15px] text-ink-900" />
               <button type="button" disabled={!newTag.trim()} onClick={() => { setTags((x) => [...new Set([...x, newTag.trim()])]); setNewTag(''); }}
-                className="min-h-[42px] rounded-xl bg-page px-3 text-[13px] font-bold text-brand-600 disabled:opacity-40">להוסיף</button>
+                className="min-h-[42px] rounded-xl bg-page px-3 text-[13px] font-bold text-brand-600 disabled:opacity-40">{t('addTag')}</button>
             </div>
             <button type="button" disabled={busy} onClick={() => { void patch({ kind, tags }); }}
-              className="min-h-[48px] w-full rounded-[14px] bg-brand-600 text-[15px] font-extrabold text-white disabled:opacity-40">לשמור</button>
+              className="min-h-[48px] w-full rounded-[14px] bg-brand-600 text-[15px] font-extrabold text-white disabled:opacity-40">{t('save')}</button>
           </div>
         )}
         {note && <p role="status" className="px-4 pt-2 text-center text-13 font-bold text-ink-700" dir="auto">{note}</p>}

@@ -8,6 +8,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { encrypt } from '@/lib/encryption';
 import { COACH_ID } from '@/lib/constants';
 import { resolveAppOrigin, stravaAuthEmail } from '@/lib/strava/client';
+import { stravaOAuthFetch } from '@/lib/outbound/strava-gateway';
 import { createSyntheticSession } from '@/lib/auth/synthetic-session';
 import { clearLinkReturn, consumeLinkState, readLinkReturn, reserveLinkState, verifyLinkState } from '@/lib/strava/link-state';
 import {
@@ -62,7 +63,7 @@ function adminClient() {
 async function exchangeCode(code: string): Promise<TokenPayload> {
   const clientId = process.env.STRAVA_CLIENT_ID!;
   const clientSecret = process.env.STRAVA_CLIENT_SECRET!;
-  const tokenRes = await fetch('https://www.strava.com/oauth/token', {
+  const tokenRes = await stravaOAuthFetch('oauth_exchange', 'token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({

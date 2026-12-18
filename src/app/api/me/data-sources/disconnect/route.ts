@@ -4,6 +4,7 @@ import { authError, requireAthlete } from '@/lib/auth-session';
 import { decrypt } from '@/lib/encryption';
 import { israelToday } from '@/lib/utils';
 import { getValidStravaToken } from '@/lib/strava/enrich';
+import { stravaOAuthFetch } from '@/lib/outbound/strava-gateway';
 import { disconnectPatch, type DisconnectProvider } from '@/lib/data-sources/native';
 import { disconnectCounts, loadDataSourcesStatus, readSourceRow } from '@/lib/data-sources/server';
 
@@ -44,7 +45,7 @@ export async function POST(request: Request) {
     try {
       const token = await getValidStravaToken(db as any, athleteId, decrypt(row.strava_auth) as any);
       if (token) {
-        const res = await fetch('https://www.strava.com/oauth/deauthorize', {
+        const res = await stravaOAuthFetch('oauth_deauthorize', 'deauthorize', {
           method: 'POST',
           headers: { Authorization: `Bearer ${token}` },
         });
