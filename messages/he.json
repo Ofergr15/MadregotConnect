@@ -5571,7 +5571,14 @@
     "feedRunsCount": "{count, plural, one {ריצה אחת השבוע} other {# ריצות השבוע}}",
     "feedAll": "הכל",
     "feedImGoing": "אגיע",
-    "feedHide": "להסתיר מהפיד"
+    "feedHide": "להסתיר מהפיד",
+    "packChip": "דבוקה {pack}",
+    "kind_run": "ריצה",
+    "kind_easy": "קלה",
+    "kind_long": "ארוכה",
+    "kind_quality": "איכות",
+    "kind_recovery": "שחרור",
+    "matchBadge": "בקצב שלך"
   },
   "newRunSheet": {
     "audienceClub": "כל המועדון",
