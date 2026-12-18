@@ -1,10 +1,10 @@
+import { requireAdminCaller } from '@/lib/auth/require-admin';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireStaff } from '@/lib/auth/self-or-staff';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { selectKnownColumns } from '@/lib/supabase/schema-drift';
 import { requireContentLevel } from '@/lib/access/require-content';
-import { requireApprover } from '@/lib/auth/require-approver';
 import { cancelSurveyReminders, notifySurveyNonResponders, surveyAudienceIds } from '@/lib/surveys';
 import { REMINDER_KIND } from '@/lib/survey-reminders';
 import { surveyByGroup } from '@/lib/survey-by-group';
@@ -125,8 +125,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 }
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const { denied, email } = await requireApprover(request);
+  // Q-187: acting on a club poll (close / resend) is admin-only — approvers no longer.
+  const { denied, caller } = await requireAdminCaller(request);
   if (denied) return denied;
+  const email = caller?.email ?? '';
   const { id } = await params;
   const db = createServerClient();
   try {
