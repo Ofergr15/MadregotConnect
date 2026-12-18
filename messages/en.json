@@ -12316,5 +12316,31 @@
       "core": "🌰 Core squad",
       "all": "🏃 Whole club"
     }
+  },
+  "academyQuickQuestions": {
+    "day0": "Su",
+    "day1": "Mo",
+    "day2": "Tu",
+    "day3": "We",
+    "day4": "Th",
+    "day5": "Fr",
+    "day6": "Sa",
+    "daysLabel": "Training days",
+    "daysQ": "Which days can you train?",
+    "goalChange": "Change",
+    "goalChoose": "Choose",
+    "goalHeading": "Your next goal",
+    "goalPick": "Choose a race or goal",
+    "intro": "The same things we ask in an intake call, so your coach can build a week that fits you.",
+    "kmQ": "Roughly how many km a week do you run today?",
+    "kmUnit": "km per week",
+    "limitsPlaceholder": "e.g. right knee, no downhills…",
+    "limitsQ": "Injuries or limitations?",
+    "optional": "(optional)",
+    "saveFailed": "Saving failed",
+    "send": "Send to coach",
+    "subtitle": "One minute · instead of an intake call · so your coach can build a week that fits you",
+    "title": "4 quick questions",
+    "watchHint": "From your watch: <num>{km}</num> km on average over the last 4 weeks"
   }
 }
