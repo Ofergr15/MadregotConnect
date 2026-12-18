@@ -40,6 +40,9 @@ import {
 // for every member up front would multiply the directory's payload by the number
 // of sessions in a training week to show something only one member's sheet ever
 // displays.
+//
+// Copy lives in messages/{he,en}.json under `memberSheet` (i18n sweep 7); the shared
+// academy words stay under `academy`.
 
 interface WorkoutRow {
   date: string;
@@ -96,6 +99,7 @@ export function MemberSheet({
   canViewAs?: boolean;
 }) {
   const t = useTranslations('academy');
+  const tm = useTranslations('memberSheet');
   const locale = useLocale();
   const [workouts, setWorkouts] = useState<WorkoutRow[] | null>(null);
   const [loadingWeek, setLoadingWeek] = useState(false);
@@ -177,8 +181,8 @@ export function MemberSheet({
             <div className="flex-1 min-w-0">
               <div className="text-[19px] font-black text-ink-700 truncate" dir="auto">{member.name}</div>
               <div className="text-[12.5px] text-ink-400 truncate">
-                {member.academyJoinedOn && <>באקדמיה מאז <bdi dir="ltr">{shortDate(member.academyJoinedOn)}</bdi> · </>}
-                {member.plannedCount > 0 && <><bdi dir="ltr">{member.completedCount}/{member.plannedCount}</bdi> השבוע · </>}
+                {member.academyJoinedOn && <>{tm.rich('since', { date: shortDate(member.academyJoinedOn), ltr })} · </>}
+                {member.plannedCount > 0 && <>{tm.rich('thisWeek', { done: member.completedCount, planned: member.plannedCount, ltr })} · </>}
                 <bdi dir="ltr">{member.weekKm.toFixed(1)}</bdi> {t('kmUnit')}
               </div>
               <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
@@ -206,18 +210,18 @@ export function MemberSheet({
               {onOpenThread && (
                 <button type="button" onClick={() => onOpenThread(member.athleteId)}
                   className="flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#7C3AED] px-3.5 text-sm font-extrabold text-white">
-                  <MessagesSquare className="h-4 w-4" /> שיחה
+                  <MessagesSquare className="h-4 w-4" /> {tm('chat')}
                 </button>
               )}
               {onWriteWorkout && (
                 <button type="button" onClick={() => onWriteWorkout(member.athleteId)}
                   className="flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#F1EAFE] px-3.5 text-sm font-extrabold text-[#7C3AED]">
-                  <CalendarPlus className="h-4 w-4" /> כתיבת אימון
+                  <CalendarPlus className="h-4 w-4" /> {tm('writeWorkout')}
                 </button>
               )}
               {memberCoachNames(member).filter(Boolean).length > 0 && (
                 <span className="flex min-h-[44px] items-center rounded-xl bg-card px-3 text-[13px] font-bold text-ink-500">
-                  מאמן: <span className="ms-1 font-extrabold text-[#16A34A]" dir="auto">{memberCoachNames(member).filter(Boolean).map((n) => n.split(' ')[0]).join(' · ')}</span>
+                  {tm('coachLabel')} <span className="ms-1 font-extrabold text-[#16A34A]" dir="auto">{memberCoachNames(member).filter(Boolean).map((n) => n.split(' ')[0]).join(' · ')}</span>
                 </span>
               )}
             </div>
@@ -235,15 +239,15 @@ export function MemberSheet({
               academyLane
               compact
               afterWeek={(member.hasPersonalPlan === false || member.hasTest === false) && (
-                <InsetSection header="מה צפוי">
+                <InsetSection header={tm('whatsAhead')}>
                   {member.hasPersonalPlan === false && (
-                    <InsetRow icon={CalendarPlus} iconBg="bg-[#7C3AED]" label="אין תוכנית אישית לשבוע"
-                      sublabel={member.groupId ? 'עד שתיכתב — רץ את תוכנית המועדון' : 'עד שתיכתב — עוד אין אימונים'}
+                    <InsetRow icon={CalendarPlus} iconBg="bg-[#7C3AED]" label={tm('noPlan')}
+                      sublabel={member.groupId ? tm('noPlanClub') : tm('noPlanNone')}
                       onClick={onWriteWorkout ? () => onWriteWorkout(member.athleteId) : undefined} />
                   )}
                   {member.hasTest === false && (
-                    <InsetRow icon={Timer} iconBg="bg-band-3" label="אין טסט"
-                      sublabel="טסט של 30 דק׳ ייתן קצבים אישיים"
+                    <InsetRow icon={Timer} iconBg="bg-band-3" label={tm('noTest')}
+                      sublabel={tm('noTestHint')}
                       onClick={onOpenTests ? () => onOpenTests(member.athleteId) : undefined} />
                   )}
                 </InsetSection>
@@ -281,27 +285,27 @@ export function MemberSheet({
 
           {/* Out of the sheet, straight to where the work on this trainee happens. */}
           {(onOpenThread || onOpenPlan || onOpenTests || canViewAs) && (
-            <InsetSection header="לעבור אל">
+            <InsetSection header={tm('jumpTo')}>
               {onOpenThread && (
                 <InsetRow
                   icon={MessagesSquare}
                   iconBg="bg-brand-600"
-                  label="השיחה"
+                  label={tm('thread')}
                   // One shared conversation: the trainee and every coach of theirs.
                   sublabel={threadPeople(member)}
                   onClick={() => onOpenThread(member.athleteId)}
                 />
               )}
               {onOpenPlan && (
-                <InsetRow icon={CalendarPlus} iconBg="bg-band-2" label="התוכנית של השבוע" onClick={() => onOpenPlan(member.athleteId)} />
+                <InsetRow icon={CalendarPlus} iconBg="bg-band-2" label={tm('weekPlan')} onClick={() => onOpenPlan(member.athleteId)} />
               )}
               {onOpenTests && (
                 <InsetRow
                   icon={TrendingUp}
                   iconBg="bg-accent-600"
-                  label="טסטים"
+                  label={tm('tests')}
                   sublabel={lastTest
-                    ? `אחרון: ${lastTest.paceSec ? `${formatPace(lastTest.paceSec)} · ` : ''}${shortDate(lastTest.date)}`
+                    ? tm('lastTest', { when: `${lastTest.paceSec ? `${formatPace(lastTest.paceSec)} · ` : ''}${shortDate(lastTest.date)}` })
                     : undefined}
                   onClick={() => onOpenTests(member.athleteId)}
                 />
@@ -310,7 +314,7 @@ export function MemberSheet({
                 <InsetRow
                   icon={Eye}
                   iconBg="bg-ink-500"
-                  label="לצפות כמו שהוא רואה"
+                  label={tm('viewAs')}
                   onClick={() => startViewingAs({
                     id: member.athleteId, name: member.name, tag: 'trainee',
                     email: member.email || null, groupId: member.groupId, avatarUrl: member.avatarUrl,
@@ -399,12 +403,12 @@ export function MemberSheet({
             />
           </InsetSection>
           {onRemove && (
-            <InsetSection header="יציאה">
+            <InsetSection header={tm('leave')}>
               <InsetRow
                 icon={UserMinus}
                 iconBg="bg-accent-red"
-                label={removing ? t('removing') : 'להוציא מהאקדמיה'}
-                sublabel="נשאר רץ במועדון. ההיסטוריה נשמרת, אפשר להחזיר"
+                label={removing ? t('removing') : tm('remove')}
+                sublabel={tm('removeHint')}
                 sublabelClamp
                 danger
                 onClick={removing ? undefined : () => setConfirmRemove(true)}
@@ -421,7 +425,7 @@ export function MemberSheet({
         open={confirmRemove}
         onOpenChange={setConfirmRemove}
         title={t('removeConfirmTitle', { name: member.name })}
-        description="נשאר רץ במועדון, עם כל הריצות שלו. מי אימן אותו וההיסטוריה נשמרים, ואפשר להחזיר אותו מ״עזבו״ בלחיצה." 
+        description={tm('removeConfirm')}
         confirmLabel={t('removeFromAcademy')}
         cancelLabel={t('cancel')}
         onConfirm={() => onRemove?.(member.athleteId)}
@@ -429,6 +433,9 @@ export function MemberSheet({
     </>
   );
 }
+
+/** A number kept left-to-right inside the Hebrew line (`<ltr>` in the messages). */
+const ltr = (chunks: React.ReactNode) => <bdi dir="ltr">{chunks}</bdi>;
 
 /** '12.8' — day and month, the way the club writes a date. */
 function shortDate(date: string): string {
