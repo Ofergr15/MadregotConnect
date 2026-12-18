@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
+import { useTranslations } from 'next-intl';
 import { ShieldCheck } from 'lucide-react';
 import { apiHeaders, useApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
@@ -10,7 +11,7 @@ import { CONTENT_TYPES, TYPE_ORDER, type ContentType } from '@/lib/content/hub';
 import type { RolePerson } from '@/lib/auth/roles';
 import type { Grants, LogEntry } from '@/lib/access/grants';
 import { AlertsTab, PagesTab } from '@/components/access/RoleTabs';
-import { DRAFTABLE, LEVEL_TEXT, PeopleTab, PersonPage, PickPerson, dm, isStaff, levelOf, logText, type G, type Lvl } from '@/components/access/PeopleTab';
+import { DRAFTABLE, PeopleTab, PersonPage, PickPerson, dm, isStaff, levelOf, levelText, logText, type G, type Lvl } from '@/components/access/PeopleTab';
 
 // ═════════════════════════════════════════════════════════════════════════════
 // ניהול ← הרשאות — one place for who sees and publishes what (mockups/access-hub.html,
@@ -23,6 +24,7 @@ import { DRAFTABLE, LEVEL_TEXT, PeopleTab, PersonPage, PickPerson, dm, isStaff, 
 type Tab = 'people' | 'content' | 'pages' | 'alerts' | 'log';
 
 export default function AccessPage() {
+  const tp = useTranslations('accessPeople');
   const { data: roles, mutate: reloadRoles } = useApi<{ people: RolePerson[] }>('/api/admin/roles');
   const { data: acc, mutate } = useApi<{ grants: Grants; log: LogEntry[]; supers?: string[] }>('/api/admin/access');
   const [tab, setTab] = useState<Tab>('people');
@@ -107,7 +109,7 @@ export default function AccessPage() {
           {(acc?.log ?? []).map((e, i) => (
             <button key={i} type="button" onClick={() => { const p = people.find((x) => x.id === e.athleteId); if (p) setOpen(p); }}
               className="block w-full border-t-[0.5px] border-black/[0.08] px-3.5 py-2.5 text-start first:border-t-0">
-              <b dir="auto" className="block text-[14px] text-ink-900">{e.name ?? '—'} · {logText(e)}</b>
+              <b dir="auto" className="block text-[14px] text-ink-900">{e.name ?? '—'} · {logText(e, tp)}</b>
               <small className="block text-[11.5px] text-ink-400">{e.byName ?? '—'} · {dm(e.at)}</small>
             </button>
           ))}
@@ -117,7 +119,7 @@ export default function AccessPage() {
       {adding && (
         <div className="fixed inset-0 z-[320] flex items-end bg-black/40" onClick={() => setAdding(null)} dir="rtl">
           <div className="max-h-[75vh] w-full overflow-y-auto rounded-t-[22px] bg-white px-4 pb-8 pt-3" onClick={(ev) => ev.stopPropagation()}>
-            <p className="mb-2 text-center text-[16px] font-extrabold text-ink-900">{CONTENT_TYPES[adding.kind].label} · {LEVEL_TEXT[adding.level]}</p>
+            <p className="mb-2 text-center text-[16px] font-extrabold text-ink-900">{CONTENT_TYPES[adding.kind].label} · {levelText(tp, adding.level)}</p>
             <PickPerson people={people.filter((p) => !isStaff(p, grants) && levelOf(p, grants, adding.kind).level !== adding.level)} onPick={async (p) => { await set(p.id, adding.kind, adding.level); setAdding(null); }} />
           </div>
         </div>

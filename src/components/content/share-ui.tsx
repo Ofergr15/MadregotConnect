@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { useTranslations } from 'next-intl';
 import { useApi } from '@/lib/api';
 import { FeedAvatar } from '@/components/FeedAvatar';
 import { useQualitySessionAccess } from '@/lib/quality-session/use-access';
@@ -15,14 +16,26 @@ import type { ShareDays } from '@/app/api/quality-session/days/route';
 // the existing share screen (/dashboard/quality-session).
 // ═════════════════════════════════════════════════════════════════════════════
 
-const DOW = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
-export const dowOf = (d: string) => DOW[new Date(`${d}T12:00:00Z`).getUTCDay()];
+export type ShareT = ReturnType<typeof useTranslations<'shareUi'>>;
+
+const dayIndex = (d: string) => new Date(`${d}T12:00:00Z`).getUTCDay();
+const DOW_KEYS = ['dow0', 'dow1', 'dow2', 'dow3', 'dow4', 'dow5', 'dow6'] as const;
+export const dowOf = (d: string, t: ShareT) => t(DOW_KEYS[dayIndex(d)]);
 export const dm = (d: string) => `${Number(d.slice(8, 10))}.${Number(d.slice(5, 7))}`;
-export const kindOf = (x: { long: boolean }) => (x.long ? 'ריצה ארוכה' : 'אימון איכות');
+export const kindOf = (x: { long: boolean }, t: ShareT) => (x.long ? t('kindLong') : t('kindQuality'));
+
+// The coach writes session names in Hebrew whatever the viewer's locale, so "is this
+// name just the weekday" is asked of the Hebrew weekday ("יום שלישי" and "שלישי"),
+// read from the platform's Hebrew calendar names rather than the viewer's messages.
+const HE_WEEKDAY = new Intl.DateTimeFormat('he', { weekday: 'long', timeZone: 'UTC' });
+const isWeekdayName = (n: string, d: string) => {
+  const full = HE_WEEKDAY.format(new Date(`${d}T12:00:00Z`)); // "יום שלישי"
+  return n === full || n === full.split(' ').slice(1).join(' ');
+};
 /** The session's own name, unless it is just the weekday ("שלישי") — then its kind. */
-export const titleOf = (x: { date: string; name: string; long: boolean }) => {
+export const titleOf = (x: { date: string; name: string; long: boolean }, t: ShareT) => {
   const n = (x.name || '').trim();
-  return !n || n === dowOf(x.date) || n === `יום ${dowOf(x.date)}` ? kindOf(x) : n;
+  return !n || isWeekdayName(n, x.date) ? kindOf(x, t) : n;
 };
 export const shareHref = (date: string, all = false) => `/dashboard/quality-session?date=${date}${all ? '&all=1' : ''}`;
 
@@ -47,6 +60,7 @@ export function Faces({ packs, ring = 'var(--c2)' }: { packs: NonNullable<ShareD
 
 /** The hub's block: nothing for whoever cannot open the share screen. */
 export function ShareBlock() {
+  const tr = useTranslations('shareUi');
   const { access, data } = useShareDays();
   if (!access) return null;
   const t = data?.today;
@@ -58,14 +72,14 @@ export function ShareBlock() {
           <Faces packs={t.packs} />
           <span className="min-w-0 flex-1">
             <span className="block text-[11px] font-extrabold tracking-[0.2px]" style={{ color: 'var(--ci)' }}>
-              היום · {kindOf(t)} · <bdi dir="ltr">{t.runs}</bdi> סיימו
+              {tr.rich('today', { kind: kindOf(t, tr), runs: t.runs, n: (c) => <bdi dir="ltr">{c}</bdi> })}
             </span>
-            <span className="mt-px block truncate text-[14px] font-semibold text-ink-900">רץ מכל דבוקה, מוכן</span>
+            <span className="mt-px block truncate text-[14px] font-semibold text-ink-900">{tr('ready')}</span>
           </span>
-          <Link href={shareHref(t.date, true)} className="inline-flex min-h-[36px] shrink-0 items-center rounded-full px-[13px] text-[13px] font-bold text-white" style={{ background: 'var(--c)' }}>לשתף</Link>
+          <Link href={shareHref(t.date, true)} className="inline-flex min-h-[36px] shrink-0 items-center rounded-full px-[13px] text-[13px] font-bold text-white" style={{ background: 'var(--c)' }}>{tr('share')}</Link>
         </div>
       )}
-      {last && <LastLine first={!t} label="אחרון" title={`${dowOf(last.date)} ${dm(last.date)} · ${titleOf(last)} · ${last.runs} ריצות`} href={shareHref(last.date)} />}
+      {last && <LastLine first={!t} label={tr('last')} title={tr('lastTitle', { dow: dowOf(last.date, tr), date: dm(last.date), title: titleOf(last, tr), runs: last.runs })} href={shareHref(last.date)} />}
     </TypeBlock>
   );
 }

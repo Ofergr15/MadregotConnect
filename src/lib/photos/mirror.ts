@@ -1,6 +1,6 @@
 import { revalidateTag, unstable_cache } from 'next/cache';
 import { createServerClient } from '@/lib/supabase/server';
-import { FULL, THUMB, fetchDriveThumbnail, listAllPhotoIds, listAllVideoIds } from './drive-browse';
+import { FULL, THUMB, driveThumbnails, listAllPhotoIds, listAllVideoIds } from './drive-browse';
 
 /**
  * The club's Drive photos, copied into our own storage so a member's phone never
@@ -184,8 +184,10 @@ export async function mirrorBatch(deadline: number): Promise<{ copied: number; f
   const needsFull = (id: string) => newest.has(id) && !m.files[id]?.f;
   const todo = [...ids.filter(needsGrid), ...ids.filter((id) => !needsGrid(id) && needsFull(id))];
 
-  const upload = async (id: string, size: number) => {
-    const img = await fetchDriveThumbnail(id, size);
+  // `thumbs` is one photo's renditions: Drive's metadata for it is read once, however many
+  // sizes are copied (Q-102: it was read once per size, up to three times per photo).
+  const upload = async (id: string, size: number, thumbs: ReturnType<typeof driveThumbnails>) => {
+    const img = await thumbs(size);
     if (!img) throw new Error('no image');
     const { error } = await db.storage.from(PHOTO_BUCKET).upload(pathOf(id, size), await new Response(img.body).arrayBuffer(), {
       contentType: img.type, upsert: true, cacheControl: '31536000',
@@ -194,14 +196,15 @@ export async function mirrorBatch(deadline: number): Promise<{ copied: number; f
   };
   const one = async (id: string) => {
     const e: MirrorEntry = { ...m.files[id] };
-    if (!e.t) { await upload(id, THUMB); e.t = 1; }
+    const thumbs = driveThumbnails(id);
+    if (!e.t) { await upload(id, THUMB, thumbs); e.t = 1; }
     if (!e.q) {
-      const tiny = await fetchDriveThumbnail(id, LQIP_PX);
+      const tiny = await thumbs(LQIP_PX);
       if (tiny) e.q = `data:${tiny.type};base64,${await toBase64(tiny.body)}`;
     }
     // The viewer size comes after the grid copies because `todo` lists those first; never
     // "once every photo has one", which a single photo Drive will not serve would block forever.
-    if (!e.f && newest.has(id) && e.t) { await upload(id, FULL); e.f = 1; }
+    if (!e.f && newest.has(id) && e.t) { await upload(id, FULL, thumbs); e.f = 1; }
     m.files[id] = e;
   };
 

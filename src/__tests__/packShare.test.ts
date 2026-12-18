@@ -100,8 +100,8 @@ describe('the wiring', () => {
     const flow = read('components/share/PackShareFlow.tsx');
     expect(flow).toMatch(/renderShareCard\(it, WORKOUT_CARD_TEXT\[fitted\.cardLang\], lookRenderOptions\(fitted, subject/);
     expect(flow).toMatch(/navigator\.canShare\?\.\(\{ files \}\)/);
-    expect(flow).toMatch(/אותה תמונה לכולם/);
-    expect(flow).toMatch(/תמונה לכל דבוקה/);
+    expect(flow).toMatch(/t\('photoSame'\)/);
+    expect(flow).toMatch(/t\('photoEach'\)/);
   });
   it('the feed shows two separate staff cards, both to the quality-session people', () => {
     const feed = read('app/(app)/feed/page.tsx');

@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { useTranslations } from 'next-intl';
 
 /** Fired when invitations change elsewhere on the tests screen (TestRoundSheet). */
 export const TESTS_CHANGED_EVENT = 'mc:academy-tests-changed';
@@ -107,6 +108,7 @@ export function BoardLists({
   /** How many trainees could be invited — the header button says so instead of just appearing. */
   invitable?: number;
 }) {
+  const t = useTranslations('testBoard');
   const { onCoach, onAthlete, testingThisWeek } = board;
 
   const inviteButton = onInvite && !!invitable && (
@@ -116,10 +118,10 @@ export function BoardLists({
       className="flex min-h-[48px] w-full items-center gap-2 rounded-card bg-card px-3.5 text-start"
     >
       <CalendarPlus className="h-4 w-4 shrink-0 text-brand-600" />
-      <span className="text-sm font-bold text-brand-600">הזמנה לטסט</span>
+      <span className="text-sm font-bold text-brand-600">{t('invite')}</span>
       {/* The count, because "who is even left?" is the question the button answers. */}
       <span className="text-[11px] text-ink-400">
-        <bdi dir="ltr">{invitable}</bdi> בלי הזמנה פתוחה
+        {t.rich('invitable', { count: invitable, n: chunks => <bdi dir="ltr">{chunks}</bdi> })}
       </span>
     </button>
   );
@@ -128,11 +130,8 @@ export function BoardLists({
     return (
       <div className="space-y-3" dir="rtl">
         <div className="rounded-card bg-card px-3.5 py-3">
-          <p className="text-sm font-bold text-ink-900">אין טסטים פתוחים.</p>
-          <p className="mt-1 text-xs leading-relaxed text-ink-500">
-            כל מתאמן שהוזמן לטסט יופיע כאן עד שהטסט נרשם — מי שטרם ענה, מי שביקש זמן אחר ומי שרץ
-            השבוע.
-          </p>
+          <p className="text-sm font-bold text-ink-900">{t('emptyTitle')}</p>
+          <p className="mt-1 text-xs leading-relaxed text-ink-500">{t('emptyBody')}</p>
         </div>
         {/* The empty board is exactly where the invite button matters most: nothing is open, so
             every trainee is invitable, and this is the screen a coach is on when they decide to
@@ -151,17 +150,17 @@ export function BoardLists({
         <CalendarCheck2 className="h-4 w-4 shrink-0 text-ink-400" />
         <p className="text-xs text-ink-700">
           {testingThisWeek === 0
-            ? 'אין טסט קבוע בשבוע הקרוב.'
+            ? t('testingNone')
             : testingThisWeek === 1
-              ? <>מתאמן אחד עם טסט קבוע בשבוע הקרוב.</>
-              : <><bdi dir="ltr">{testingThisWeek}</bdi> מתאמנים עם טסט קבוע בשבוע הקרוב.</>}
+              ? t('testingOne')
+              : t.rich('testingMany', { count: testingThisWeek, n: chunks => <bdi dir="ltr">{chunks}</bdi> })}
         </p>
       </div>
 
       <section>
         <SectionHeader
           icon={<Inbox className="h-3.5 w-3.5" />}
-          title="מחכים לך"
+          title={t('onCoachTitle')}
           count={onCoach.length}
         />
         {onCoach.length ? (
@@ -180,7 +179,7 @@ export function BoardLists({
           // A full sentence, in the size the rows are. See the header: an empty queue has to
           // look like a decision rather than like a screen that did not load.
           <p className="rounded-card bg-card px-3.5 py-3 text-xs leading-relaxed text-ink-700">
-            אף אחד לא מחכה לתשובה ממך. כל ההזמנות שנשלחו נענו, ואין זמנים שפגו.
+            {t('onCoachEmpty')}
           </p>
         )}
       </section>
@@ -189,7 +188,7 @@ export function BoardLists({
         <section>
           <SectionHeader
             icon={<CalendarCheck2 className="h-3.5 w-3.5" />}
-            title="אצל המתאמנים"
+            title={t('onAthleteTitle')}
             count={onAthlete.length}
           />
           <div className="space-y-1.5">
@@ -233,6 +232,7 @@ function EntryRow({
   onOffer?: (entry: BoardEntry) => void;
   needsYou?: boolean;
 }) {
+  const t = useTranslations('testBoard');
   const { row, state } = entry;
   const note = state === 'other_requested' ? row.invite.requestedNote : null;
   const chip = coachActionLabel(entry);
@@ -317,7 +317,7 @@ function EntryRow({
         onClick={() => onOffer(entry)}
         className="min-h-[48px] w-full border-t border-page px-3 text-start text-xs font-bold text-brand-600"
       >
-        הצע זמנים
+        {t('offerTimes')}
       </button>
     </div>
   );
@@ -325,6 +325,7 @@ function EntryRow({
 
 /** The fetching wrapper. Staff-only screen, so it does not guard on identity here. */
 export function TestBoard({ onSelectAthlete }: { onSelectAthlete?: (athleteId: string) => void }) {
+  const t = useTranslations('testBoard');
   const [board, setBoard] = useState<Board | null>(null);
   const [invitable, setInvitable] = useState<Invitable[]>([]);
   const [state, setState] = useState<'loading' | 'ready' | 'missing' | 'error'>('loading');
@@ -363,17 +364,17 @@ export function TestBoard({ onSelectAthlete }: { onSelectAthlete?: (athleteId: s
     void load();
   }, [load]);
 
-  if (state === 'loading') return <p className="py-6 text-center text-xs text-ink-400">טוען…</p>;
+  if (state === 'loading') return <p className="py-6 text-center text-xs text-ink-400">{t('loading')}</p>;
   if (state === 'missing') {
     return (
       <p className="py-6 text-center text-xs leading-relaxed text-ink-400" dir="rtl">
-        טבלת הזמנות הטסט עוד לא הוקמה במסד הנתונים.
-        <br />צריך להריץ את מיגרציה <bdi dir="ltr">112</bdi>.
+        {t('tableMissing')}
+        <br />{t.rich('runMigration', { migration: '112', n: chunks => <bdi dir="ltr">{chunks}</bdi> })}
       </p>
     );
   }
   if (state === 'error' || !board) {
-    return <p className="py-6 text-center text-xs text-accent-red-ink" dir="rtl">לא הצלחנו לטעון את הזמנות הטסט</p>;
+    return <p className="py-6 text-center text-xs text-accent-red-ink" dir="rtl">{t('loadError')}</p>;
   }
 
   /**
@@ -398,14 +399,14 @@ export function TestBoard({ onSelectAthlete }: { onSelectAthlete?: (athleteId: s
         // 409 is the one failure whose next move is different: an open invitation already exists,
         // so the answer is to look at it rather than to try again.
         setSendError(res.status === 409
-          ? 'למתאמן הזה כבר יש הזמנה פתוחה. רענן את הלוח כדי לראות אותה.'
-          : 'ההזמנה לא נשלחה. אפשר לנסות שוב.');
+          ? t('alreadyInvited')
+          : t('sendError'));
         return;
       }
       setTarget(null);
       await load();
     } catch {
-      setSendError('ההזמנה לא נשלחה. אפשר לנסות שוב.');
+      setSendError(t('sendError'));
     } finally {
       setSending(false);
     }
@@ -443,7 +444,7 @@ export function TestBoard({ onSelectAthlete }: { onSelectAthlete?: (athleteId: s
 
       {/* Who, then when — two sheets in sequence rather than one nested in the other, which is
           what makes the back gesture mean "pick somebody else" instead of dropping the whole flow. */}
-      <Sheet open={picking} onOpenChange={setPicking} title="למי לשלוח הזמנה">
+      <Sheet open={picking} onOpenChange={setPicking} title={t('pickTitle')}>
         <div className="px-4 pb-4" dir="rtl">
           <div className="divide-y divide-page">
             {invitable.map(person => (

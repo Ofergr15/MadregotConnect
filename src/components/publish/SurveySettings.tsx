@@ -21,22 +21,39 @@ const LABEL = 'px-1.5 text-13 font-bold text-ink-400';
 export type CloseKind = ClosePreset | 'date' | 'none';
 
 export interface SurveyTemplate { key: string; emoji: string; question: string; options: string[]; multi?: boolean }
-export const SURVEY_TEMPLATES: SurveyTemplate[] = [
-  { key: 'date', emoji: '📅', question: 'איזה ערב מתאים לכם?', options: ['', '', 'לא אוכל להגיע'], multi: true },
-  { key: 'yesno', emoji: '✅', question: '', options: ['כן', 'לא'] },
-  { key: 'race', emoji: '🏁', question: 'מי רץ במרוץ?', options: ['נרשמתי', 'עוד לא החלטתי', 'לא הפעם'] },
-  { key: 'gear', emoji: '👕', question: 'איזו מידה להזמין לך?', options: ['XS', 'S', 'M', 'L', 'XL'] },
-  { key: 'workout', emoji: '🏃', question: 'איזה אימון בא לכם?', options: ['', ''] },
-  { key: 'blank', emoji: '✏️', question: '', options: ['', ''] },
+
+/** A key under `surveyTemplates` in messages/{he,en}.json. */
+type TemplateKey = string;
+/** An option is a message key, a word kept as is (the sizes), or '' for one the staff fill in. */
+type TemplateOption = { k: TemplateKey } | string;
+interface TemplateDef { key: string; emoji: string; question: TemplateKey | null; options: TemplateOption[]; multi?: boolean }
+const TEMPLATE_DEFS: TemplateDef[] = [
+  { key: 'date', emoji: '📅', question: 'date_question', options: ['', '', { k: 'date_cantMake' }], multi: true },
+  { key: 'yesno', emoji: '✅', question: null, options: [{ k: 'yes' }, { k: 'no' }] },
+  { key: 'race', emoji: '🏁', question: 'race_question', options: [{ k: 'race_registered' }, { k: 'race_undecided' }, { k: 'race_notThisTime' }] },
+  { key: 'gear', emoji: '👕', question: 'gear_question', options: ['XS', 'S', 'M', 'L', 'XL'] },
+  { key: 'workout', emoji: '🏃', question: 'workout_question', options: ['', ''] },
+  { key: 'blank', emoji: '✏️', question: null, options: ['', ''] },
 ];
+
+/** The templates in the UI's language: picking one fills the poll's question and answers. */
+export function useSurveyTemplates(): SurveyTemplate[] {
+  const t = useTranslations('surveyTemplates');
+  return TEMPLATE_DEFS.map(({ question, options, ...rest }) => ({
+    ...rest,
+    question: question ? t(question) : '',
+    options: options.map((o) => (typeof o === 'string' ? o : t(o.k))),
+  }));
+}
 
 export function SurveyTemplates({ onPick }: { onPick: (t: SurveyTemplate) => void }) {
   const t = useTranslations('publish');
+  const templates = useSurveyTemplates();
   return (
     <>
       <p className={LABEL}>{t('templatesTitle')}</p>
       <div className="grid grid-cols-3 gap-2">
-        {SURVEY_TEMPLATES.map((tpl) => (
+        {templates.map((tpl) => (
           <button key={tpl.key} type="button" onClick={() => onPick(tpl)}
             className={cn(CARD, 'flex min-h-[52px] flex-col items-center justify-center gap-0.5 px-1 py-2 text-[12.5px] font-bold text-ink-700 active:bg-page')}>
             <span className="text-[18px] leading-none">{tpl.emoji}</span>{t(`tpl_${tpl.key}` as 'tpl_date')}
