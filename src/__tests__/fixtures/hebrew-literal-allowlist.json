@@ -116,7 +116,6 @@
   "components/content/PhotoFolders.tsx",
   "components/content/hub-ui.tsx",
   "components/feed/CelebrationStories.tsx",
-  "components/feed/NextSessionCard.tsx",
   "components/home/NewsHome.tsx",
   "components/install/IosPermissionPreview.tsx",
   "components/onboarding/FirstRunFlow.tsx",
