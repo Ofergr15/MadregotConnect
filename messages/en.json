@@ -5571,7 +5571,14 @@
     "feedRunsCount": "{count, plural, one {1 run this week} other {# runs this week}}",
     "feedAll": "All",
     "feedImGoing": "I'm in",
-    "feedHide": "Hide from the feed"
+    "feedHide": "Hide from the feed",
+    "packChip": "Pack {pack}",
+    "kind_run": "Run",
+    "kind_easy": "Easy",
+    "kind_long": "Long",
+    "kind_quality": "Quality",
+    "kind_recovery": "Recovery",
+    "matchBadge": "At your pace"
   },
   "newRunSheet": {
     "audienceClub": "The whole club",
@@ -8222,7 +8229,11 @@
     "notComingSet": "You said you're not coming · you can change it",
     "comingCollapsed": "Coming {when} · pack {n}",
     "notComingCollapsed": "Not coming {when}",
-    "collapse": "Collapse"
+    "collapse": "Collapse",
+    "doneToday": "Today · done",
+    "time": "Time",
+    "perKm": "Per km",
+    "nextWorkout": "Next workout"
   },
   "pack": {
     "notFound": "Pack not found",
@@ -8771,7 +8782,19 @@
     "save": "Save",
     "next": "Next photo",
     "prev": "Previous photo",
-    "openInDrive": "Open in Drive"
+    "openInDrive": "Open in Drive",
+    "videoCantPlay": "This video can't be played on this phone",
+    "download": "Download",
+    "kindVideo": "Video",
+    "kindPhoto": "Photo",
+    "counter": "{kind} <num>{n}</num> of <num>{total}</num>",
+    "soundOn": "Turn sound on",
+    "soundOff": "Mute",
+    "filterAll": "All",
+    "filterPhotos": "Photos",
+    "filterVideos": "Videos",
+    "cover": "Cover",
+    "kindN": "{kind} {n}"
   },
   "albums": {
     "title": "Albums",
@@ -12347,6 +12370,56 @@
     "title": "Trainee data check",
     "legend": "What each trainee has, and what they will see on every screen. ✓ full · ≈ estimate · … learning · ✗ missing",
     "loading": "Loading… (up to half a minute)"
+  },
+  "coachSpaceShell": {
+    "kicker": "Training · Coach",
+    "offTitle": "The coach space is still off",
+    "offBody": "The admin turns it on in settings",
+    "manage": "Manage",
+    "preview": "Preview — the coach space is off for everyone",
+    "runnerSheet": "Runner card"
+  },
+  "coachSpaceWeek": {
+    "title": "This week",
+    "noPlan": "No plan yet",
+    "draft": "Draft · not yet published to runners",
+    "banner": "This week · <b>{range}</b> — {status}",
+    "publish": "Publish",
+    "team": "Group session",
+    "publishedWatch": "Published · <b>{count}</b> on watch",
+    "published": "Published",
+    "notPublished": "Not published",
+    "rest": "Rest",
+    "noPlanDay": "No plan",
+    "kmByPack": "Km this week by pack",
+    "soFar": "So far",
+    "noRuns": "No runs this week yet",
+    "kmUnit": "km",
+    "runners": "<b>{count}</b> runners",
+    "quietTitle": "Haven't run this week · <b>{count}</b>",
+    "allRan": "Everyone has run this week",
+    "lastWeek": "Last week: <b>{km}</b> km",
+    "notLastWeek": "Not last week either",
+    "noWatch": "No watch",
+    "toCard": "Open card"
+  },
+  "planNamesCard": {
+    "title": "Session names",
+    "intro": "This is how each session will read to the runners — on the card, when shared and in search. Approve once and that's the name the run gets.",
+    "badgeEdited": "Edited",
+    "badgeApproved": "Approved",
+    "badgeAuto": "Automatic",
+    "was": "Was:",
+    "edit": "Edit",
+    "save": "Save",
+    "approveAll": "Approve the names",
+    "day_0": "Sun",
+    "day_1": "Mon",
+    "day_2": "Tue",
+    "day_3": "Wed",
+    "day_4": "Thu",
+    "day_5": "Fri",
+    "day_6": "Sat"
   },
   "watchDispatch": {
     "allClear": "Every workout went out. Nothing to fix.",
