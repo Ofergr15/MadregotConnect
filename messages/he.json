@@ -4631,6 +4631,7 @@
     "titleNamed": "ברוך הבא לצוות, {name}"
   },
   "activityFeed": {
+    "afternoonRun": "ריצת צהריים",
     "chatWithCoach": "שוחח עם המאמן",
     "chatWithRunner": "שוחח עם הרץ",
     "day0": "יום ראשון",
@@ -4640,9 +4641,14 @@
     "day4": "יום חמישי",
     "day5": "יום שישי",
     "day6": "שבת",
+    "eveningRun": "ריצת ערב",
+    "morningRun": "ריצת בוקר",
+    "nightRun": "ריצת לילה",
     "openFullPage": "פתח באמצעות דף מלא",
     "share": "שיתוף",
-    "shareToFeed": "שיתוף בפיד"
+    "shareToFeed": "שיתוף בפיד",
+    "unitM": "מ׳",
+    "unknownAthlete": "לא ידוע"
   },
   "bottomTabBar": {
     "appTour": "סיור באפליקציה",

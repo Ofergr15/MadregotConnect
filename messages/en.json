@@ -4631,6 +4631,7 @@
     "titleNamed": "Welcome to the team, {name}"
   },
   "activityFeed": {
+    "afternoonRun": "Afternoon Run",
     "chatWithCoach": "Chat with the coach",
     "chatWithRunner": "Chat with the runner",
     "day0": "Sunday",
@@ -4640,9 +4641,14 @@
     "day4": "Thursday",
     "day5": "Friday",
     "day6": "Saturday",
+    "eveningRun": "Evening Run",
+    "morningRun": "Morning Run",
+    "nightRun": "Night Run",
     "openFullPage": "Open as a full page",
     "share": "Share",
-    "shareToFeed": "Share to the feed"
+    "shareToFeed": "Share to the feed",
+    "unitM": "m",
+    "unknownAthlete": "Unknown"
   },
   "bottomTabBar": {
     "appTour": "App tour",
