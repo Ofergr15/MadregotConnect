@@ -131,7 +131,6 @@
   "components/onboarding/FirstRunFlow.tsx",
   "components/onboarding/journey-ui.tsx",
   "components/photos/MediaViewer.tsx",
-  "components/podium/PodiumCard.tsx",
   "components/podium/ReceivePanels.tsx",
   "components/profile/PaceAtHrCard.tsx",
   "components/profile/ProfileOverview.tsx",
