@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { useApi } from '@/lib/api';
 import { useIsSuperUser, STAFF_ROLES } from '@/lib/impersonation';
 import { cn } from '@/lib/utils';
@@ -9,29 +10,28 @@ import type { PaceAtHr, RunKind } from '@/lib/fitness/pace-at-hr';
 // "כושר · קצב באותו דופק" (#105, mockup ~/.cache/madregot/fitness-105/mockup.html):
 // for easy and progressive runs, the pace per km at each 5-bpm heart-rate band, over
 // time. Faster is UP. The owner and staff only — the route says so too.
+// Copy lives in messages/{he,en}.json under `paceAtHr` (i18n sweep 6).
 
-const PERIODS = [
-  { key: '3m', label: '3 חודשים' },
-  { key: '2m', label: 'חודשיים' },
-  { key: '1y', label: 'שנה' },
-] as const;
+const PERIODS = ['3m', '2m', '1y'] as const;
 const COLORS = ['#9AA3FF', '#1525FF', '#E5673A', '#16794A'];
-const KIND: Record<Exclude<RunKind, 'skip'>, { label: string; cls: string }> = {
-  easy: { label: 'קל', cls: 'bg-[#E6E8FF] text-brand-600' },
-  progressive: { label: 'פרוגרסיב', cls: 'bg-[#FFE4D6] text-[#A14A12]' },
-  interval: { label: 'אינטרוולים', cls: 'bg-page text-ink-400 line-through' },
+const KIND_CLS: Record<Exclude<RunKind, 'skip'>, string> = {
+  easy: 'bg-[#E6E8FF] text-brand-600',
+  progressive: 'bg-[#FFE4D6] text-[#A14A12]',
+  interval: 'bg-page text-ink-400 line-through',
 };
+const ltr = (chunks: React.ReactNode) => <bdi dir="ltr">{chunks}</bdi>;
 
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
 const dm = (iso: string) => `${Number(iso.slice(8, 10))}.${Number(iso.slice(5, 7))}`;
-const DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
-const dayName = (iso: string) => DAYS[new Date(`${iso}T12:00:00Z`).getUTCDay()];
+/** 0 = Sunday … 6 = Saturday: the `day_N` key. */
+const weekday = (iso: string) => new Date(`${iso}T12:00:00Z`).getUTCDay();
 
 export function PaceAtHrCard({ athleteId, owner }: { athleteId: string | null; owner: boolean }) {
+  const t = useTranslations('paceAtHr');
   const superUser = useIsSuperUser();
   const { data: me } = useApi<{ role?: string }>(owner ? null : '/api/auth/me');
   const allowed = owner || superUser || (!!me?.role && (STAFF_ROLES as readonly string[]).includes(me.role));
-  const [period, setPeriod] = useState<(typeof PERIODS)[number]['key']>('2m');
+  const [period, setPeriod] = useState<(typeof PERIODS)[number]>('2m');
   const { data } = useApi<PaceAtHr>(allowed && athleteId ? `/api/athletes/${athleteId}/pace-at-hr?period=${period}` : null);
   const [picked, setPicked] = useState<number[] | null>(null);
   const [allRuns, setAllRuns] = useState(false);
@@ -64,21 +64,21 @@ export function PaceAtHrCard({ athleteId, owner }: { athleteId: string | null; o
   return (
     <section className="rounded-card bg-card p-4" dir="rtl">
       <div className="flex items-baseline justify-between gap-2">
-        <h2 className="text-xl font-bold text-ink-700">כושר · קצב באותו דופק</h2>
-        <span className="shrink-0 text-2xs text-ink-400">4 שבועות לכל נקודה</span>
+        <h2 className="text-xl font-bold text-ink-700">{t('title')}</h2>
+        <span className="shrink-0 text-2xs text-ink-400">{t('perPoint')}</span>
       </div>
 
       <div className="mt-2.5 flex rounded-xl bg-page p-[3px]" role="radiogroup">
         {PERIODS.map(p => (
           <button
-            key={p.key}
+            key={p}
             type="button"
             role="radio"
-            aria-checked={period === p.key}
-            onClick={() => setPeriod(p.key)}
-            className={cn('min-h-[36px] flex-1 rounded-[10px] text-xs font-bold', period === p.key ? 'bg-card text-ink-700 shadow-sm' : 'text-ink-500')}
+            aria-checked={period === p}
+            onClick={() => setPeriod(p)}
+            className={cn('min-h-[36px] flex-1 rounded-[10px] text-xs font-bold', period === p ? 'bg-card text-ink-700 shadow-sm' : 'text-ink-500')}
           >
-            {p.label}
+            {t(`period_${p}`)}
           </button>
         ))}
       </div>
@@ -86,30 +86,30 @@ export function PaceAtHrCard({ athleteId, owner }: { athleteId: string | null; o
       {h && (
         <div className={cn('mt-2.5 rounded-2xl px-3 py-2.5', delta > 0 ? 'bg-accent-600/10' : 'bg-page')}>
           <p className={cn('text-xs', delta > 0 ? 'text-accent-900' : 'text-ink-500')}>
-            בדופק <bdi dir="ltr">{h.band}–{h.band + 5}</bdi> הקצב היום
+            {t.rich('headline', { from: String(h.band), to: String(h.band + 5), ltr })}
           </p>
           <p className={cn('text-[22px] font-black', delta > 0 ? 'text-accent-900' : 'text-ink-700')}>
-            <bdi dir="ltr">{fmt(h.to)}</bdi> לק״מ
+            {t.rich('perKm', { pace: fmt(h.to), ltr })}
             {delta !== 0 && (
               <span className="ms-1.5 text-sm font-bold">
-                ({delta > 0 ? '▲' : '▼'} <bdi dir="ltr">{Math.abs(delta)}</bdi> שנ׳ {delta > 0 ? 'מהר יותר' : 'לאט יותר'})
+                {t.rich(delta > 0 ? 'deltaUp' : 'deltaDown', { s: String(Math.abs(delta)), ltr })}
               </span>
             )}
           </p>
           <p className={cn('text-xs', delta > 0 ? 'text-accent-900' : 'text-ink-500')}>
-            לעומת <bdi dir="ltr">{fmt(h.from)}</bdi> לק״מ בתחילת התקופה — אותו דופק
+            {t.rich('versus', { pace: fmt(h.from), ltr })}
           </p>
         </div>
       )}
 
-      <svg viewBox={`0 0 330 ${H}`} style={{ direction: 'ltr' }} className="mt-2 block w-full" role="img" aria-label="קצב לפי טווח דופק">
+      <svg viewBox={`0 0 330 ${H}`} style={{ direction: 'ltr' }} className="mt-2 block w-full" role="img" aria-label={t('chartAria')}>
         {ticks.map(v => (
           <g key={v}>
             <line x1={L} x2={R} y1={y(v)} y2={y(v)} stroke="rgba(60,60,67,.1)" />
             <text x={L - 5} y={y(v) + 3} textAnchor="end" fontSize={9} fill="#7C7D87">{fmt(v)}</text>
           </g>
         ))}
-        <text x={R} y={9} textAnchor="end" fontSize={9} fill="#16794A">↑ מהר יותר</text>
+        <text x={R} y={9} textAnchor="end" fontSize={9} fill="#16794A">{t('faster')}</text>
         {series[0]?.map((p, i) => (i % Math.max(1, Math.ceil(n / 5)) === 0 || i === n - 1) && (
           <text key={p.date} x={x(i)} y={B + 16} textAnchor="middle" fontSize={9} fill="#7C7D87">{dm(p.date)}</text>
         ))}
@@ -155,22 +155,22 @@ export function PaceAtHrCard({ athleteId, owner }: { athleteId: string | null; o
       </div>
 
       <div className="mt-4 flex items-baseline justify-between">
-        <p className="text-sm font-bold text-ink-700">אילו ריצות נספרו</p>
+        <p className="text-sm font-bold text-ink-700">{t('countedTitle')}</p>
         <p className="text-2xs text-ink-400">
-          {data.runs.filter(r => r.kind !== 'interval').length} נספרו · {data.runs.filter(r => r.kind === 'interval').length} אינטרוולים בחוץ
+          {t('counted', { counted: data.runs.filter(r => r.kind !== 'interval').length, out: data.runs.filter(r => r.kind === 'interval').length })}
         </p>
       </div>
       <ul className="mt-1 divide-y divide-page">
         {runs.map(r => (
           <li key={r.id} className="flex items-center justify-between py-2 text-[13px] text-ink-700">
-            <span>{dayName(r.date)} <bdi dir="ltr">{dm(r.date)}</bdi> · <bdi dir="ltr">{r.km}</bdi> ק״מ</span>
-            {r.kind !== 'skip' && <span className={cn('rounded-md px-1.5 py-px text-2xs font-extrabold', KIND[r.kind].cls)}>{KIND[r.kind].label}</span>}
+            <span>{t.rich('run', { day: t(`day_${weekday(r.date)}`), date: dm(r.date), km: String(r.km), ltr })}</span>
+            {r.kind !== 'skip' && <span className={cn('rounded-md px-1.5 py-px text-2xs font-extrabold', KIND_CLS[r.kind])}>{t(`kind_${r.kind}`)}</span>}
           </li>
         ))}
       </ul>
       {data.runs.length > 6 && (
         <button type="button" onClick={() => setAllRuns(v => !v)} className="mt-1 min-h-[36px] w-full text-xs font-bold text-brand-600">
-          {allRuns ? 'פחות' : `כל ${data.runs.length} הריצות`}
+          {allRuns ? t('less') : t('allRuns', { n: data.runs.length })}
         </button>
       )}
     </section>
