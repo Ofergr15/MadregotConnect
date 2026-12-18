@@ -13,7 +13,6 @@
   "app/(app)/dashboard/content/share/page.tsx",
   "app/(app)/dashboard/content/surveys/page.tsx",
   "app/(app)/dashboard/core/page.tsx",
-  "app/(app)/dashboard/data-check/page.tsx",
   "app/(app)/dashboard/day-session/page.tsx",
   "app/(app)/dashboard/entry-queue/page.tsx",
   "app/(app)/dashboard/manage/[group]/page.tsx",
