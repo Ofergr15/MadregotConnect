@@ -11,8 +11,8 @@
 export const AI_COACH_FEATURE = 'ai_personal_chat' as const;
 export const AI_COACH_MESSAGES_TABLE = 'ai_coach_messages';
 export const AI_COACH_CONSENT_TABLE = 'ai_coach_consent';
-/** Bump when the consent notice text changes; an older consent then asks again. */
-export const AI_COACH_NOTICE_VERSION = 1;
+/** Bump when the consent notice text changes; an older consent then asks again. 2: names Anthropic (Claude). */
+export const AI_COACH_NOTICE_VERSION = 2;
 
 /** A question is 1..TEXT_MAX characters after cleaning. */
 export const TEXT_MAX = 500;
