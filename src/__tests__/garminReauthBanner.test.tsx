@@ -57,8 +57,8 @@ describe('GarminReauthBanner', () => {
   });
 
   it('he and en carry the same keys; the Hebrew is gender-neutral', () => {
-    const heBlock = (he as Record<string, Record<string, string>>).garminReauth;
-    const enBlock = (en as Record<string, Record<string, string>>).garminReauth;
+    const heBlock = (he as unknown as Record<string, Record<string, string>>).garminReauth;
+    const enBlock = (en as unknown as Record<string, Record<string, string>>).garminReauth;
     expect(Object.keys(heBlock).sort()).toEqual(Object.keys(enBlock).sort());
     for (const v of Object.values(heBlock)) expect(v).not.toMatch(/\/ת|\/ה\b|\/י\b/);
   });

@@ -42,6 +42,7 @@ const athletesDb = () => createMemoryDb({
   schema: {
     athletes: ['id', 'name', 'garmin_auth', 'is_academy', 'status', 'garmin_last_sync_at', 'garmin_auth_failed_at'],
     athlete_wellness: ['athlete_id', 'date', 'sleep_seconds', 'resting_hr', 'sleep_score', 'fetched_at'],
+    athlete_activities: ['id', 'athlete_id', 'garmin_activity_id', 'start_time', 'distance', 'duration'],
   },
   unique: { athlete_wellness: [['athlete_id', 'date']] },
 });
