@@ -3606,7 +3606,42 @@
     "recSeconds": "שנ׳",
     "recChartAria": "ציר הזמן של השיא ב{label}",
     "watchResent": "{count, plural, one {האימון שחיכה נשלח לשעון שלך} other {# האימונים שחיכו נשלחו לשעון שלך}}",
-    "installApp": "התקנת האפליקציה"
+    "installApp": "התקנת האפליקציה",
+    "paceAtHr": {
+      "allRuns": "כל {count} הריצות",
+      "chartAria": "קצב לפי טווח דופק",
+      "counted": "{counted} נספרו · {intervals} אינטרוולים בחוץ",
+      "countedTitle": "אילו ריצות נספרו",
+      "day": {
+        "fri": "שישי",
+        "mon": "שני",
+        "sat": "שבת",
+        "sun": "ראשון",
+        "thu": "חמישי",
+        "tue": "שלישי",
+        "wed": "רביעי"
+      },
+      "deltaFaster": "(▲ <ltr>{sec}</ltr> שנ׳ מהר יותר)",
+      "deltaSlower": "(▼ <ltr>{sec}</ltr> שנ׳ לאט יותר)",
+      "fasterUp": "↑ מהר יותר",
+      "headlineBand": "בדופק <ltr>{range}</ltr> הקצב היום",
+      "headlineFrom": "לעומת <ltr>{pace}</ltr> לק״מ בתחילת התקופה — אותו דופק",
+      "headlinePace": "<ltr>{pace}</ltr> לק״מ",
+      "kind": {
+        "easy": "קל",
+        "interval": "אינטרוולים",
+        "progressive": "פרוגרסיב"
+      },
+      "less": "פחות",
+      "perPoint": "4 שבועות לכל נקודה",
+      "period": {
+        "1y": "שנה",
+        "2m": "חודשיים",
+        "3m": "3 חודשים"
+      },
+      "runRow": "{day} <ltr>{date}</ltr> · <ltr>{km}</ltr> ק״מ",
+      "title": "כושר · קצב באותו דופק"
+    }
   },
   "profileBest": {
     "title": "השיאים שלך",

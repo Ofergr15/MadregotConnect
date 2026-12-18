@@ -3606,7 +3606,42 @@
     "recSeconds": "s",
     "recChartAria": "{label} record timeline",
     "watchResent": "{count, plural, one {The waiting session is on your watch now} other {The # waiting sessions are on your watch now}}",
-    "installApp": "Install the app"
+    "installApp": "Install the app",
+    "paceAtHr": {
+      "allRuns": "All {count} runs",
+      "chartAria": "Pace by heart-rate band",
+      "counted": "{counted} counted · {intervals} intervals left out",
+      "countedTitle": "Which runs counted",
+      "day": {
+        "fri": "Friday",
+        "mon": "Monday",
+        "sat": "Saturday",
+        "sun": "Sunday",
+        "thu": "Thursday",
+        "tue": "Tuesday",
+        "wed": "Wednesday"
+      },
+      "deltaFaster": "(▲ <ltr>{sec}</ltr> s faster)",
+      "deltaSlower": "(▼ <ltr>{sec}</ltr> s slower)",
+      "fasterUp": "↑ faster",
+      "headlineBand": "At heart rate <ltr>{range}</ltr> your pace today",
+      "headlineFrom": "vs <ltr>{pace}</ltr> /km at the start of the period — same heart rate",
+      "headlinePace": "<ltr>{pace}</ltr> /km",
+      "kind": {
+        "easy": "Easy",
+        "interval": "Intervals",
+        "progressive": "Progressive"
+      },
+      "less": "Less",
+      "perPoint": "4 weeks per point",
+      "period": {
+        "1y": "1 year",
+        "2m": "2 months",
+        "3m": "3 months"
+      },
+      "runRow": "{day} <ltr>{date}</ltr> · <ltr>{km}</ltr> km",
+      "title": "Fitness · pace at the same heart rate"
+    }
   },
   "profileBest": {
     "title": "Your Best",
