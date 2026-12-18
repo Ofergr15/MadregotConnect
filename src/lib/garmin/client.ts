@@ -10,14 +10,34 @@ import {
 } from './delivery';
 import { decrypt } from '../encryption';
 import { parseActivityStream, polylineFromDetails, type ParsedStream } from './streams';
+import { garminCall } from '@/lib/outbound/garmin-gateway';
+
+const GC_API = 'https://connectapi.garmin.com';
+
+/** The two verbs of garmin-connect's internal HttpClient this file uses; answers are untyped JSON. */
+type GarminLibHttp = {
+  get(url: string, config?: object): Promise<any>;
+  post(url: string, data?: unknown): Promise<any>;
+};
+
+/**
+ * The library's current OAuth2 token object. garmin-connect swaps it for a new object when it
+ * refreshes (its `exchange`), so identity before/after a call says whether this call also spent
+ * a refresh — the hidden extra Garmin request the gateway doc's PR 2 is about. Never read further.
+ */
+function oauth2Ref(gc: unknown): unknown {
+  return (gc as { client?: { oauth2Token?: unknown } } | null)?.client?.oauth2Token;
+}
 
 export class GarminClient {
   private gc: GarminConnect;
   private auth: GarminAuth;
   /** getWellness is called once per night in a row; loading the stored token each time re-refreshes it each time. */
   private wellnessSession = false;
+  /** Logged only as a hash by the outbound gateway: the caller's athlete id, else the login email. */
+  private accountRef: string | null;
 
-  constructor(auth: GarminAuth | string) {
+  constructor(auth: GarminAuth | string, accountRef?: string | null) {
     if (typeof auth === 'string') {
       this.auth = decrypt(auth) as GarminAuth;
     } else {
@@ -28,12 +48,28 @@ export class GarminClient {
       password: '',
     });
     setGarminTimeout(this.gc);
+    this.accountRef = accountRef ?? (this.auth.email?.includes('@') ? this.auth.email : null);
+  }
+
+  /**
+   * Every library call goes through here: one gateway line per call (lib/outbound/gateway.ts),
+   * flagged `oauth2Refreshed` when garmin-connect refreshed the token on the way.
+   */
+  /** The library's own authenticated HTTP client (not exported by garmin-connect, hence the shape). */
+  private http(): GarminLibHttp {
+    return (this.gc as unknown as { client: GarminLibHttp }).client;
+  }
+
+  private call<T>(op: string, endpoint: string, fn: () => Promise<T>): Promise<T> {
+    const before = oauth2Ref(this.gc);
+    return garminCall({ op, endpoint, account: this.accountRef, annotate: () => ({ oauth2Refreshed: before != null && oauth2Ref(this.gc) !== before }) }, fn);
   }
 
   static async authenticate(email: string, password: string): Promise<GarminAuth> {
     const gc = new GarminConnect({ username: email, password });
     setGarminTimeout(gc);
-    await gc.login();
+    // One gateway line for the library's whole SSO + OAuth login sequence.
+    await garminCall({ op: 'login', endpoint: '/sso/signin', account: email }, () => gc.login());
     const tokens = gc.exportToken();
 
     return {
@@ -41,6 +77,19 @@ export class GarminClient {
       tokens: tokens as unknown as Record<string, unknown>,
       lastAuth: new Date().toISOString(),
     };
+  }
+
+  /**
+   * SSO ticket → OAuth1 → OAuth2 with the library's own client (/api/garmin/ticket-auth). Moved
+   * here unchanged from the route so the route never touches garmin-connect: same client
+   * (username/password empty, no timeout set — as before), same two calls, same exported tokens.
+   */
+  static async exchangeTicket(ticket: string): Promise<Record<string, unknown>> {
+    const gc = new GarminConnect({ username: '', password: '' });
+    const client = (gc as unknown as { client: { getOauth1Token(t: string): Promise<unknown>; getOauth2Token(o: unknown): Promise<unknown> } }).client;
+    const oauth1 = await garminCall({ op: 'oauth_preauthorized', endpoint: `${GC_API}/oauth-service/oauth/preauthorized` }, () => client.getOauth1Token(ticket));
+    await garminCall({ op: 'oauth_exchange', endpoint: `${GC_API}/oauth-service/oauth/exchange/user/2.0` }, () => client.getOauth2Token(oauth1));
+    return gc.exportToken() as unknown as Record<string, unknown>;
   }
 
   async restoreSession(): Promise<void> {
@@ -66,7 +115,7 @@ export class GarminClient {
       this.wellnessSession = true;
     }
     // Noon UTC, so the library's local-date formatting lands on `date` in any server timezone.
-    const data = (await this.gc.getSleepData(new Date(`${date}T12:00:00Z`))) as any;
+    const data = (await this.call('wellness_sleep', `${GC_API}/sleep-service/sleep/dailySleepData`, () => this.gc.getSleepData(new Date(`${date}T12:00:00Z`)))) as any;
     const night = parseSleepPayload(data);
     if (night.sleepSeconds == null && night.restingHr == null) noteEmptyWellness(data);
     return night;
@@ -80,7 +129,7 @@ export class GarminClient {
    */
   async createWorkout(workout: GarminWorkout): Promise<string> {
     await this.restoreSession();
-    const response = await this.gc.addWorkout(workout as any);
+    const response = await this.call('workout_create', `${GC_API}/workout-service/workout`, () => this.gc.addWorkout(workout as any));
     return readCreatedWorkoutId(response);
   }
 
@@ -94,10 +143,8 @@ export class GarminClient {
       throw new Error('scheduleWorkout called without a workout id');
     }
     await this.restoreSession();
-    const response = await (this.gc as any).client.post(
-      `https://connectapi.garmin.com/workout-service/schedule/${workoutId}`,
-      { date }
-    );
+    const url = `${GC_API}/workout-service/schedule/${workoutId}`;
+    const response = await this.call('workout_schedule', url, () => this.http().post(url, { date }));
     return readScheduleConfirmation(response, date);
   }
 
@@ -115,11 +162,11 @@ export class GarminClient {
   async verifyWorkoutOnAccount(workoutId: string): Promise<void> {
     await this.restoreSession();
     try {
-      assertWorkoutOnAccount(await this.gc.getWorkoutDetail({ workoutId }), workoutId);
+      assertWorkoutOnAccount(await this.call('workout_verify', `${GC_API}/workout-service/workout/${workoutId}`, () => this.gc.getWorkoutDetail({ workoutId })), workoutId);
     } catch (first) {
       await new Promise(resolve => setTimeout(resolve, 1500));
       try {
-        assertWorkoutOnAccount(await this.gc.getWorkoutDetail({ workoutId }), workoutId);
+        assertWorkoutOnAccount(await this.call('workout_verify', `${GC_API}/workout-service/workout/${workoutId}`, () => this.gc.getWorkoutDetail({ workoutId })), workoutId);
       } catch {
         throw first;
       }
@@ -135,7 +182,7 @@ export class GarminClient {
   async workoutExists(workoutId: string): Promise<boolean> {
     await this.restoreSession();
     try {
-      const detail = await this.gc.getWorkoutDetail({ workoutId });
+      const detail = await this.call('workout_exists', `${GC_API}/workout-service/workout/${workoutId}`, () => this.gc.getWorkoutDetail({ workoutId }));
       return readGarminId((detail as { workoutId?: unknown } | null | undefined)?.workoutId) === workoutId;
     } catch (err) {
       const e = err as { response?: { status?: number }; message?: string };
@@ -153,7 +200,7 @@ export class GarminClient {
       throw new Error('deleteWorkout called without a workout id — nothing was ever created to delete');
     }
     await this.restoreSession();
-    await this.gc.deleteWorkout({ workoutId });
+    await this.call('workout_delete', `${GC_API}/workout-service/workout/${workoutId}`, () => this.gc.deleteWorkout({ workoutId }));
   }
 
   /**
@@ -167,12 +214,12 @@ export class GarminClient {
    */
   async getUserSettings(): Promise<unknown> {
     await this.restoreSession();
-    return this.gc.getUserSettings();
+    return this.call('user_settings', `${GC_API}/userprofile-service/userprofile/user-settings/`, () => this.gc.getUserSettings());
   }
 
   async getActivities(start = 0, limit = 20): Promise<GarminActivity[]> {
     await this.restoreSession();
-    const raw = await this.gc.getActivities(start, limit) as any[];
+    const raw = await this.call('activities_list', `${GC_API}/activitylist-service/activities/search/activities`, () => this.gc.getActivities(start, limit)) as any[];
     return raw.map(a => ({
       activityId: a.activityId,
       activityName: a.activityName || '',
@@ -210,7 +257,7 @@ export class GarminClient {
 
   async getActivityFull(activityId: number): Promise<any> {
     await this.restoreSession();
-    return this.gc.getActivity({ activityId });
+    return this.call('activity_full', `${GC_API}/activity-service/activity/${activityId}`, () => this.gc.getActivity({ activityId }));
   }
 
   /**
@@ -227,10 +274,8 @@ export class GarminClient {
   async getActivityDetails(activityId: number, maxChartSize = 2000): Promise<any> {
     await this.restoreSession();
     // Use the library's internal HTTP client which handles auth properly
-    return (this.gc as any).client.get(
-      `https://connectapi.garmin.com/activity-service/activity/${activityId}/details`,
-      { params: { maxChartSize, maxPolylineSize: 2000 } }
-    );
+    const url = `${GC_API}/activity-service/activity/${activityId}/details`;
+    return this.call('activity_details', url, () => this.http().get(url, { params: { maxChartSize, maxPolylineSize: 2000 } }));
   }
 
   /**
@@ -293,9 +338,8 @@ export class GarminClient {
   async getActivityWorkout(activityId: number): Promise<any[]> {
     await this.restoreSession();
     try {
-      const data = await (this.gc as any).client.get(
-        `https://connectapi.garmin.com/activity-service/activity/${activityId}/workouts`
-      );
+      const url = `${GC_API}/activity-service/activity/${activityId}/workouts`;
+      const data = await this.call('activity_workout', url, () => this.http().get(url));
       return Array.isArray(data) ? data : [];
     } catch {
       return [];
@@ -306,9 +350,8 @@ export class GarminClient {
   async getExerciseSets(activityId: number): Promise<unknown> {
     await this.restoreSession();
     try {
-      return await (this.gc as any).client.get(
-        `https://connectapi.garmin.com/activity-service/activity/${activityId}/exerciseSets`
-      );
+      const url = `${GC_API}/activity-service/activity/${activityId}/exerciseSets`;
+      return await this.call('activity_exercise_sets', url, () => this.http().get(url));
     } catch {
       return null;
     }
@@ -317,19 +360,26 @@ export class GarminClient {
   async getActivitySplits(activityId: number): Promise<any[]> {
     await this.restoreSession();
     try {
-      const data = await (this.gc as any).client.get(
-        `https://connectapi.garmin.com/activity-service/activity/${activityId}/splits`
-      );
+      const url = `${GC_API}/activity-service/activity/${activityId}/splits`;
+      const data = await this.call('activity_splits', url, () => this.http().get(url));
       return data?.lapDTOs || data?.splits || [];
     } catch {
       return [];
     }
   }
 
+  /**
+   * The admin probe in /api/garmin/sync-activities: the raw library list, untouched, so every key
+   * Garmin sends is visible. No restoreSession — exactly the call the route made before.
+   */
+  async rawActivitiesProbe(start: number, limit: number): Promise<unknown> {
+    return this.call('activities_probe', `${GC_API}/activitylist-service/activities/search/activities`, () => this.gc.getActivities(start, limit));
+  }
+
   async testConnection(): Promise<boolean> {
     try {
       await this.restoreSession();
-      await this.gc.getUserSettings();
+      await this.call('connection_test', `${GC_API}/userprofile-service/userprofile/user-settings/`, () => this.gc.getUserSettings());
       return true;
     } catch {
       return false;
