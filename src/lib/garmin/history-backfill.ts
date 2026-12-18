@@ -1,5 +1,6 @@
 import { omitStoredGps, youthGpsStoreWithheld } from '@/lib/youth/no-gps-store';
 import type { createServerClient } from '@/lib/supabase/server';
+import { persistRefreshedGarminTokens } from '@/lib/garmin/persist-tokens';
 import { GarminClient } from './client';
 import { looksLikeAuthFailure, markProviderNeedsReauth } from '@/lib/providers/health';
 import { mapActivityDetail } from './activity-detail';
@@ -242,6 +243,7 @@ async function backfillAthlete(
     try {
       activities = await client.getActivities(page * PAGE_STRIDE, LIST_PAGE);
     } catch (e) {
+      await persistRefreshedGarminTokens(supabase, athlete.id, client);
       return { ...base, imported, scanned, pagesFetched, nextPage: page, error: (e as Error).message };
     }
     pagesFetched++;
@@ -319,6 +321,7 @@ async function backfillAthlete(
         ({ data: inserted, error: insertError } = await insert(payload));
       }
       if (insertError) {
+        await persistRefreshedGarminTokens(supabase, athlete.id, client);
         return { ...base, imported, scanned, pagesFetched, nextPage: page, error: insertError.message };
       }
       imported += (inserted || []).length;
@@ -339,6 +342,7 @@ async function backfillAthlete(
     .order('start_time', { ascending: true })
     .limit(1);
 
+  await persistRefreshedGarminTokens(supabase, athlete.id, client);
   return {
     ...base,
     imported,

@@ -4,6 +4,7 @@ import { isGarminStrength } from '@/lib/activities/kinds';
 import { syncGarminStrength } from '@/lib/activities/strength-sync';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
+import { persistRefreshedGarminTokens, persistRefreshedGarminTokensForAll } from '@/lib/garmin/persist-tokens';
 import { GarminClient } from '@/lib/garmin/client';
 import { garminBrakeRemaining, reportGarminAuthFailure, errorStatus } from '@/lib/garmin/auth-guard';
 import { COACH_ID } from '@/lib/constants';
@@ -238,9 +239,12 @@ export async function runSyncRequest(request: Request) {
         continue;
       }
 
+      // Q-188 PR 2: whatever this athlete's pass spent, a refreshed token is written back (finally).
+      let usedClient: GarminClient | null = null;
       try {
         const client = new GarminClient(athlete.garmin_auth);
         let activities;
+        usedClient = client;
         try {
           activities = await withTimeout(client.getActivities(0, 100), GARMIN_CALL_TIMEOUT_MS, 'Garmin activity list');
         } catch (fetchErr: any) {
@@ -719,6 +723,8 @@ export async function runSyncRequest(request: Request) {
       } catch (e: any) {
         if (looksLikeAuthFailure(e)) await markFailed(athlete);
         results.push({ athleteId: athlete.id, name: athlete.name, synced: 0, error: 'Internal error' });
+      } finally {
+        if (usedClient) await persistRefreshedGarminTokens(supabase, athlete.id, usedClient);
       }
     }
 
@@ -982,6 +988,7 @@ export async function PATCH(request: Request) {
         errors.push(`${act.garmin_activity_id}: ${e.message}`);
       }
     }
+    await persistRefreshedGarminTokensForAll(supabase, clientMap);
 
     return NextResponse.json({
       enriched,
