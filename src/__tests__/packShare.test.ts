@@ -6,6 +6,7 @@ import { fitLook, lookFits, lookRenderOptions, loadLook, saveLook, type WorkoutL
 import { qualityWorkout } from '@/lib/quality-session/server';
 import type { FeedItem } from '@/lib/feed/project';
 import type { ParsedWorkout } from '@/lib/ai/types';
+import he from '../../messages/he.json';
 
 /**
  * One look, every pack (Ofer 2026-10-20, mockups/post-session/v2): the look picked on
@@ -100,8 +101,11 @@ describe('the wiring', () => {
     const flow = read('components/share/PackShareFlow.tsx');
     expect(flow).toMatch(/renderShareCard\(it, WORKOUT_CARD_TEXT\[fitted\.cardLang\], lookRenderOptions\(fitted, subject/);
     expect(flow).toMatch(/navigator\.canShare\?\.\(\{ files \}\)/);
-    expect(flow).toMatch(/אותה תמונה לכולם/);
-    expect(flow).toMatch(/תמונה לכל דבוקה/);
+    // The photo choice's copy is in messages (i18n sweep 6): the keys here, the words in he.json.
+    expect(flow).toContain("t('samePhoto')");
+    expect(flow).toContain("t('eachPhoto')");
+    expect(he.packShareFlow.samePhoto).toBe('אותה תמונה לכולם');
+    expect(he.packShareFlow.eachPhoto).toBe('תמונה לכל דבוקה');
   });
   it('the feed shows two separate staff cards, both to the quality-session people', () => {
     const feed = read('app/(app)/feed/page.tsx');
