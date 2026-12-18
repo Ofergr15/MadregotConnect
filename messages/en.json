@@ -357,6 +357,10 @@
     "week": "Week",
     "workoutCount": "{count, plural, =1 {one workout} other {# workouts}}"
   },
+  "academyRegister": {
+    "phoneInvalid": "That phone number doesn't look right. You can also leave it empty.",
+    "phoneOptional": "optional"
+  },
   "academyRegistrations": {
     "approvalRestricted": "Only club coaches can approve",
     "approve": "Approve",

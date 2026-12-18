@@ -357,6 +357,10 @@
     "week": "שבוע",
     "workoutCount": "{count, plural, =1 {אימון אחד} other {# אימונים}}"
   },
+  "academyRegister": {
+    "phoneInvalid": "מספר הטלפון לא תקין. אפשר גם להשאיר את השדה ריק.",
+    "phoneOptional": "לא חובה"
+  },
   "academyRegistrations": {
     "approvalRestricted": "האישור מוגבל למאמני המועדון",
     "approve": "אישור",
