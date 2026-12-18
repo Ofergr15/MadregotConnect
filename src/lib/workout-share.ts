@@ -20,23 +20,30 @@ import { formatPace } from './garmin/pace';
 
 // --- duration / distance rendering ---
 
+function formatSeconds(s: number): string {
+  if (s % 60 === 0) return `${s / 60}min`;
+  if (s < 60) return `${s}sec`;
+  // mixed min+sec, e.g. 90s -> "1min 30sec"
+  return `${Math.floor(s / 60)}min ${s % 60}sec`;
+}
+
 function formatDuration(step: WorkoutStep): string {
   if (step.durationType === 'distance' && step.durationValue) {
     const m = step.durationValue;
-    if (m >= 1000) {
-      const km = m / 1000;
-      return `${km % 1 === 0 ? km.toFixed(0) : km.toFixed(1)}km`;
-    }
+    // Two decimals, trailing zeros dropped: a 1250 m rep is not "1.3km".
+    if (m >= 1000) return `${+(m / 1000).toFixed(2)}km`;
     return `${m}m`;
   }
   if (step.durationType === 'time' && step.durationValue) {
     const s = step.durationValue;
-    if (s % 60 === 0) return `${s / 60}min`;
-    if (s < 60) return `${s}sec`;
-    // mixed min+sec, e.g. 90s -> "1min 30sec"
-    const min = Math.floor(s / 60);
-    const sec = s % 60;
-    return `${min}min ${sec}sec`;
+    const max = step.durationMaxValue;
+    // A range the coach wrote ("40-50 דק׳") keeps both ends.
+    if (max && max > s) {
+      return s % 60 === 0 && max % 60 === 0
+        ? `${s / 60}–${max / 60}min`
+        : `${formatSeconds(s)}–${formatSeconds(max)}`;
+    }
+    return formatSeconds(s);
   }
   return ''; // open / lap-button
 }
