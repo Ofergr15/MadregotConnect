@@ -12343,6 +12343,11 @@
     "title": "4 quick questions",
     "watchHint": "From your watch: <num>{km}</num> km on average over the last 4 weeks"
   },
+  "dataCheckPage": {
+    "title": "Trainee data check",
+    "legend": "What each trainee has, and what they will see on every screen. ✓ full · ≈ estimate · … learning · ✗ missing",
+    "loading": "Loading… (up to half a minute)"
+  },
   "coachSpaceRunnerCard": {
     "academy": "Academy",
     "app": "App",
