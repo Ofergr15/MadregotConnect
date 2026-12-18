@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useTranslations } from 'next-intl';
 import { parsePace } from '@/lib/pace/format';
 import { Pencil, Target } from 'lucide-react';
 import { Sheet } from '@/components/ui';
@@ -37,12 +38,17 @@ import { typeClock } from '@/lib/time-entry';
  * against, and an edit stays visible as an edit.
  */
 
-const SOURCE_LABEL: Record<MetricSource, string> = {
-  measured: 'מהשעון',
-  calculated: 'מחושב',
-  derived: 'נגזר',
-  predicted: 'תחזית',
-};
+const SOURCE_KEY = {
+  measured: 'sourceMeasured',
+  calculated: 'sourceCalculated',
+  derived: 'sourceDerived',
+  predicted: 'sourcePredicted',
+} as const satisfies Record<MetricSource, string>;
+
+type T = ReturnType<typeof useTranslations<'testAnalysisSheet'>>;
+
+/** `<v>…</v>` in a message: a number or date kept left-to-right inside the RTL sentence. */
+const ltr = (chunks: ReactNode) => <bdi dir="ltr">{chunks}</bdi>;
 
 /** `4:45` / `285` → 285. Null when it is neither. */
 function parsePaceSec(text: string): number | null {
@@ -63,11 +69,11 @@ function formatDuration(sec: number): string {
 }
 
 /** `21097` → `חצי מרתון`. The club's table is kept in these five distances. */
-function distanceLabel(metres: number): string {
-  if (metres === 21097) return 'חצי מרתון';
-  if (metres === 42195) return 'מרתון';
-  if (metres >= 1000) return `${metres / 1000} ק"מ`;
-  return `${metres} מ׳`;
+function distanceLabel(metres: number, t: T): string {
+  if (metres === 21097) return t('distanceHalfMarathon');
+  if (metres === 42195) return t('distanceMarathon');
+  if (metres >= 1000) return t('distanceKm', { km: String(metres / 1000) });
+  return t('distanceMetres', { metres: String(metres) });
 }
 
 interface AnalysisResponse {
@@ -110,6 +116,7 @@ export function TestAnalysisSheet({
   /** Called after an approval, so the screen behind can re-read the band it just changed. */
   onApproved?: () => void;
 }) {
+  const t = useTranslations('testAnalysisSheet');
   const [data, setData] = useState<AnalysisResponse | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'missing' | 'error'>('loading');
   const [bandId, setBandId] = useState<string | null>(null);
@@ -199,8 +206,8 @@ export function TestAnalysisSheet({
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(res.status === 503
-          ? 'טבלת הניתוחים עוד לא הוקמה במסד הנתונים.'
-          : 'השמירה נכשלה. אפשר לנסות שוב.');
+          ? t('tableMissing')
+          : t('saveFailed'));
         return;
       }
       // Re-read, because what the screen may now offer depends on what was just stored: sending is
@@ -212,7 +219,7 @@ export function TestAnalysisSheet({
         // so an approval whose band write failed is signed and ineffective, which is the one
         // outcome here that would be invisible otherwise.
         if (bandId && body?.bandAssigned === false) {
-          setError('הניתוח נשמר ואושר, אבל שיבוץ הדבוקה נכשל. כדאי לשבץ מהפרופיל.');
+          setError(t('bandAssignFailed'));
         }
         setDone(true);
         onApproved?.();
@@ -220,7 +227,7 @@ export function TestAnalysisSheet({
         setDone(true);
       }
     } catch {
-      setError('השמירה נכשלה. אפשר לנסות שוב.');
+      setError(t('saveFailed'));
     } finally {
       setBusy(false);
     }
@@ -246,21 +253,21 @@ export function TestAnalysisSheet({
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(body?.code === 'not_approved'
-          ? 'צריך לאשר את הניתוח לפני שליחה.'
+          ? t('sendNotApproved')
           : body?.code === 'empty_summary'
-            ? 'אין מה לשלוח — הסיכום ריק.'
-            : 'השליחה נכשלה. הניתוח שמור, והמתאמן עוד לא קיבל אותו.');
+            ? t('sendEmpty')
+            : t('sendFailed'));
         return;
       }
       // Delivered but not recorded (migration 114 is not in yet). Said plainly, because the
       // message IS in the thread and the screen will not remember that next time it opens.
       if (body?.recorded === false) {
-        setError('נשלח למתאמן, אבל השליחה לא נרשמה במסד — מיגרציה 114 עוד לא הורצה.');
+        setError(t('sentNotRecorded', { migration: '114' }));
       }
       setSent(true);
       void load();
     } catch {
-      setError('השליחה נכשלה. הניתוח שמור, והמתאמן עוד לא קיבל אותו.');
+      setError(t('sendFailed'));
     } finally {
       setBusy(false);
     }
@@ -275,17 +282,17 @@ export function TestAnalysisSheet({
   const sentIsStale = !!stored?.sentAt && String(stored?.sentSummary ?? '').trim() !== summary.trim();
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange} title="ניתוח טסט">
+    <Sheet open={open} onOpenChange={onOpenChange} title={t('title')}>
       <div className="space-y-3 px-4 pb-4" dir="rtl">
-        {state === 'loading' && <p className="py-6 text-center text-xs text-ink-400">טוען…</p>}
+        {state === 'loading' && <p className="py-6 text-center text-xs text-ink-400">{t('loading')}</p>}
         {state === 'missing' && (
           <p className="py-6 text-center text-xs leading-relaxed text-ink-400">
-            טבלת הניתוחים עוד לא הוקמה במסד הנתונים.
-            <br />צריך להריץ את מיגרציה <bdi dir="ltr">113</bdi>.
+            {t('tableMissing')}
+            <br />{t.rich('runMigration', { migration: '113', v: ltr })}
           </p>
         )}
         {state === 'error' && (
-          <p className="py-6 text-center text-xs text-accent-red-ink">לא הצלחנו לטעון את הניתוח</p>
+          <p className="py-6 text-center text-xs text-accent-red-ink">{t('loadError')}</p>
         )}
 
         {state === 'ready' && test && (
@@ -297,53 +304,51 @@ export function TestAnalysisSheet({
               </p>
               {data?.analysis?.status === 'approved' && (
                 <span className="rounded-pill bg-accent-900/10 px-2 py-0.5 text-[11px] font-semibold text-accent-900">
-                  אושר
+                  {t('approved')}
                 </span>
               )}
             </div>
 
             {/* What actually happened, before anything derived from it. */}
             <div className="grid grid-cols-3 gap-1.5">
-              <Kpi value={(test.distanceM / 1000).toFixed(2)} label='ק"מ' />
-              <Kpi value={formatPace(Math.round(test.durationSec / (test.distanceM / 1000)))} label="קצב ממוצע" tone="text-ink-900" />
-              <Kpi value={test.avgHr === null ? '—' : String(test.avgHr)} label="דופק ממוצע" tone="text-accent-red-ink" />
+              <Kpi value={(test.distanceM / 1000).toFixed(2)} label={t('kpiKm')} />
+              <Kpi value={formatPace(Math.round(test.durationSec / (test.distanceM / 1000)))} label={t('kpiAvgPace')} tone="text-ink-900" />
+              <Kpi value={test.avgHr === null ? '—' : String(test.avgHr)} label={t('kpiAvgHr')} tone="text-accent-red-ink" />
             </div>
 
             {!paces ? (
               <p className="rounded-card bg-band-2/10 px-3 py-2.5 text-xs leading-relaxed text-band-2-ink">
-                לא ניתן לנתח את הטסט הזה — חסרים בו זמן או מרחק.
+                {t('cannotAnalyse')}
               </p>
             ) : (
               <>
                 {data?.derived?.implausible && (
                   <p className="rounded-card bg-band-2/10 px-3 py-2.5 text-xs leading-relaxed text-band-2-ink">
-                    הקצב שיוצא מהטסט הזה לא נראה אפשרי. כדאי לבדוק את המרחק והזמן לפני שמאשרים —
-                    מכאן נגזרים כל הקצבים בתוכנית.
+                    {t('implausible')}
                   </p>
                 )}
                 {data?.derived?.thresholdAdjusted && (
                   <p className="px-1 text-[11px] leading-relaxed text-ink-400">
-                    הטסט הזה קצר או ארוך משמעותית מ-<bdi dir="ltr">30</bdi> דקות, ולכן הסף חושב
-                    כשווה-ערך למאמץ של <bdi dir="ltr">30</bdi> דקות. זה המספר שיהיה שונה מהמרשם.
+                    {t.rich('thresholdAdjusted', { v: ltr })}
                   </p>
                 )}
 
                 <div className="flex items-center justify-between px-1">
-                  <p className="text-[11px] font-semibold text-ink-500">ספים שנגזרו מהטסט</p>
+                  <p className="text-[11px] font-semibold text-ink-500">{t('thresholdsHeading')}</p>
                   <button
                     type="button"
                     onClick={() => setEditing(v => !v)}
                     className="flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 text-[11px] font-semibold text-brand-600"
                   >
                     <Pencil className="h-3 w-3" />
-                    {editing ? 'סיום עריכה' : 'עריכה'}
+                    {editing ? t('editDone') : t('edit')}
                   </button>
                 </div>
 
                 {editing && (
                   <div className="rounded-card bg-page px-2.5 py-2">
                     <label className="text-[11px] text-ink-500" htmlFor="threshold-edit">
-                      סף אנאירובי (קצב) — הקצבים הנגזרים יזוזו איתו
+                      {t('thresholdEditLabel')}
                     </label>
                     <input
                       id="threshold-edit"
@@ -360,16 +365,16 @@ export function TestAnalysisSheet({
                 )}
 
                 <div className="overflow-hidden rounded-card bg-card">
-                  <MetricRow label="סף אנאירובי (קצב)" value={formatPace(paces.thresholdPaceSec)}
+                  <MetricRow label={t('rowThreshold')} value={formatPace(paces.thresholdPaceSec)}
                     source={paces.isEdited ? null : 'calculated'} edited={paces.isEdited} />
-                  <MetricRow label="דופק ממוצע בטסט" value={test.avgHr === null ? '—' : String(test.avgHr)}
+                  <MetricRow label={t('rowAvgHr')} value={test.avgHr === null ? '—' : String(test.avgHr)}
                     source="measured" />
-                  <MetricRow label="קצב אירובי קל" value={formatPace(paces.easyPaceSec)} source="derived" />
-                  <MetricRow label="קצב אינטרוולים" value={formatPace(paces.intervalPaceSec)} source="derived" />
+                  <MetricRow label={t('rowEasy')} value={formatPace(paces.easyPaceSec)} source="derived" />
+                  <MetricRow label={t('rowInterval')} value={formatPace(paces.intervalPaceSec)} source="derived" />
                   {(data?.derived?.predictions ?? []).map(p => (
                     <MetricRow
                       key={p.distanceM}
-                      label={distanceLabel(p.distanceM)}
+                      label={distanceLabel(p.distanceM, t)}
                       value={formatDuration(p.sec)}
                       source="predicted"
                     />
@@ -380,8 +385,7 @@ export function TestAnalysisSheet({
                     the code: the honest figure is the average of the last twenty minutes, and
                     inventing the difference would put made-up beats into every HR workout. */}
                 <p className="px-1 text-[11px] leading-relaxed text-ink-400">
-                  הדופק כאן הוא הממוצע של כל הטסט, לא דופק סף. דופק הסף הוא הממוצע של
-                  {' '}<bdi dir="ltr">20</bdi> הדקות האחרונות, וצריך בשבילו את רצועת הדופק של הריצה.
+                  {t.rich('hrNote', { v: ltr })}
                 </p>
 
                 {/* ── THE BAND ── the decision the whole process turns on. */}
@@ -389,22 +393,20 @@ export function TestAnalysisSheet({
                   <Target className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brand-600" />
                   <span>
                     {data?.recommendation.bandNumber !== null && data?.recommendation.bandNumber !== undefined ? (
-                      <>
-                        <b>המלצת שיבוץ: דבוקה <bdi dir="ltr">{data.recommendation.bandNumber}</bdi></b>
-                        {' — '}לפי הסף שנמדד. שינית? השינוי שלך גובר, והמערכת זוכרת שזו החלטה שלך.
-                      </>
+                      t.rich('recommendation', {
+                        band: String(data.recommendation.bandNumber),
+                        b: chunks => <b>{chunks}</b>,
+                        v: ltr,
+                      })
                     ) : data?.recommendation.reason === 'no_bands' ? (
-                      <>אין דבוקות מוגדרות, אז אין מה להמליץ. צריך להגדיר אותן קודם.</>
+                      t('noBands')
                     ) : (
-                      <>
-                        <b>אין המלצה אוטומטית.</b> לאף דבוקה לא נרשם טווח קצבים, ולכן אין מול מה
-                        להשוות את הסף שנמדד. ברגע שיירשמו הקצבים של הדבוקות, ההמלצה תופיע כאן.
-                      </>
+                      t.rich('noRecommendation', { b: chunks => <b>{chunks}</b> })
                     )}
                   </span>
                 </div>
 
-                <p className="px-1 text-[11px] font-semibold text-ink-500">שיבוץ</p>
+                <p className="px-1 text-[11px] font-semibold text-ink-500">{t('assignHeading')}</p>
                 <div className="flex flex-wrap gap-1.5">
                   {(data?.bands ?? []).map(band => (
                     <button
@@ -422,7 +424,7 @@ export function TestAnalysisSheet({
                   ))}
                 </div>
 
-                <p className="px-1 text-[11px] font-semibold text-ink-500">סיכום למתאמן — טיוטה</p>
+                <p className="px-1 text-[11px] font-semibold text-ink-500">{t('summaryHeading')}</p>
                 {/* Editable, and pre-filled with the arithmetic only. The middle sentence of the
                     mockup's own draft — "good aerobic base, but you opened too fast" — is the
                     coach's read of the person, and a template that writes it produces a form
@@ -432,13 +434,13 @@ export function TestAnalysisSheet({
                   onChange={e => setSummary(e.target.value)}
                   rows={5}
                   dir="auto"
-                  aria-label="סיכום למתאמן"
+                  aria-label={t('summaryAria')}
                   className="w-full rounded-card bg-page px-2.5 py-2 text-xs leading-relaxed text-ink-900"
                 />
 
                 {error && <p className="px-1 text-[11px] text-accent-red-ink">{error}</p>}
                 {done && !error && (
-                  <p className="px-1 text-[11px] font-semibold text-accent-900">נשמר.</p>
+                  <p className="px-1 text-[11px] font-semibold text-accent-900">{t('saved')}</p>
                 )}
 
                 <div className="flex gap-2">
@@ -448,7 +450,7 @@ export function TestAnalysisSheet({
                     disabled={busy}
                     className="min-h-[48px] flex-1 rounded-card bg-page text-sm font-bold text-ink-700 disabled:opacity-50"
                   >
-                    שמירת טיוטה
+                    {t('saveDraft')}
                   </button>
                   <button
                     type="button"
@@ -456,15 +458,14 @@ export function TestAnalysisSheet({
                     disabled={busy}
                     className="min-h-[48px] flex-[2] rounded-card bg-brand-600 text-sm font-bold text-white disabled:opacity-50"
                   >
-                    {busy ? 'שומר…' : bandId ? 'אשר ושבץ' : 'אשר ללא שיבוץ'}
+                    {busy ? t('saving') : bandId ? t('approveAndAssign') : t('approveWithoutAssign')}
                   </button>
                 </div>
                 {/* What approving does, before it is tapped. It moves the trainee's band, which
                     prices every workout they will receive — and it does NOT tell the trainee
                     anything. Sending is the separate tap below. */}
                 <p className="px-1 text-[11px] leading-relaxed text-ink-400">
-                  אישור שומר את הספים ומשבץ את המתאמן לדבוקה שנבחרה. המתאמן לא מקבל כלום עד
-                  שליחה.
+                  {t('approveNote')}
                 </p>
 
                 {/* ── DELIVERY ── the only thing on this screen that leaves the building.
@@ -473,32 +474,31 @@ export function TestAnalysisSheet({
                     through eight analyses must not find out afterwards that he also sent eight
                     messages. */}
                 <div className="rounded-card bg-page px-3 py-2.5 space-y-2">
-                  <p className="text-[11px] font-semibold text-ink-500">שליחה למתאמן</p>
+                  <p className="text-[11px] font-semibold text-ink-500">{t('sendHeading')}</p>
                   {!approvedAndSaved ? (
                     <p className="text-[11px] leading-relaxed text-ink-400">
-                      אחרי אישור אפשר לשלוח מכאן את הסיכום לשרשור של המתאמן.
+                      {t('sendAfterApprove')}
                     </p>
                   ) : (
                     <>
                       {stored?.sentAt && (
                         <p className="text-[11px] leading-relaxed text-ink-500">
-                          נשלח <bdi dir="ltr">{stored.sentAt.slice(0, 10)}</bdi>
+                          {t.rich('sentOn', { date: stored.sentAt.slice(0, 10), v: ltr })}
                           {/* Sent, then edited. A timestamp alone would show "sent" above text
                               nobody has read, which is why 114 stores what actually went out. */}
-                          {sentIsStale && <> · <span className="font-semibold text-band-2-ink">למתאמן יש גרסה מוקדמת יותר</span></>}
+                          {sentIsStale && <> · <span className="font-semibold text-band-2-ink">{t('staleVersion')}</span></>}
                         </p>
                       )}
                       {summaryUnsaved && (
                         // What goes out is the STORED text, because the route reads the row. Said
                         // rather than silently sending a version the coach can see he changed.
                         <p className="text-[11px] leading-relaxed text-band-2-ink">
-                          יש שינויים שלא נשמרו. צריך לאשר שוב לפני השליחה, אחרת יישלח הנוסח השמור.
+                          {t('unsavedChanges')}
                         </p>
                       )}
                       {data?.deliveryMissing && (
                         <p className="text-[11px] leading-relaxed text-ink-400">
-                          מיגרציה <bdi dir="ltr">114</bdi> עוד לא הורצה, ולכן שליחה תתבצע אבל לא
-                          תירשם כאן.
+                          {t.rich('deliveryMissing', { migration: '114', v: ltr })}
                         </p>
                       )}
                       <button
@@ -508,12 +508,11 @@ export function TestAnalysisSheet({
                         className="min-h-[44px] w-full rounded-card bg-accent-900 text-xs font-bold text-white disabled:opacity-50"
                       >
                         {sent && !error
-                          ? 'נשלח'
-                          : stored?.sentAt ? 'שליחה חוזרת עם הנוסח המעודכן' : 'שליחה למתאמן'}
+                          ? t('sent')
+                          : stored?.sentAt ? t('resend') : t('send')}
                       </button>
                       <p className="text-[11px] leading-relaxed text-ink-400">
-                        הסיכום נשלח לשרשור האקדמיה של המתאמן — אותו שרשור שבו הוא מקבל את הפידבק
-                        השבועי. שליחה חוזרת מעדכנת את ההודעה שכבר שם ולא מוסיפה עוד אחת.
+                        {t('sendNote')}
                       </p>
                     </>
                   )}
@@ -544,12 +543,13 @@ function MetricRow({
   source: MetricSource | null;
   edited?: boolean;
 }) {
+  const t = useTranslations('testAnalysisSheet');
   return (
     <div className="flex items-center justify-between gap-2 border-b border-page px-3 py-2.5 last:border-0">
       <span className="min-w-0 flex-1 truncate text-xs text-ink-700">{label}</span>
       <span className="shrink-0 text-sm font-bold tabular-nums text-ink-900"><bdi dir="ltr">{value}</bdi></span>
       <span className="w-14 shrink-0 text-end text-[11px] text-ink-400">
-        {edited ? <span className="font-semibold text-brand-600">נערך</span> : source && SOURCE_LABEL[source]}
+        {edited ? <span className="font-semibold text-brand-600">{t('edited')}</span> : source && t(SOURCE_KEY[source])}
       </span>
     </div>
   );
