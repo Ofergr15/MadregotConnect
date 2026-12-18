@@ -12420,5 +12420,30 @@
     "day_4": "Thu",
     "day_5": "Fri",
     "day_6": "Sat"
+  },
+  "coachSpaceRunnerCard": {
+    "academy": "Academy",
+    "app": "App",
+    "appNeverOpened": "Never opened",
+    "appNotOpenedSince": "Not opened since {day}",
+    "comment": "“{comment}”",
+    "daysAgo": "{n, plural, one {# day ago} other {# days ago}}",
+    "difficulty": "Difficulty <b>{n}</b>",
+    "feedback": "Feedback",
+    "fullProfile": "Full profile",
+    "garminConnected": "Garmin connected",
+    "history": "<b>{weeks}</b> weeks back · average <b>{avg}</b> km · peak <b>{peak}</b>",
+    "lastRun": "Last run",
+    "loading": "Loading…",
+    "notConnected": "Not connected",
+    "pain": "Pain",
+    "recentFeedback": "Recent feedback",
+    "stravaConnected": "Strava connected",
+    "thisWeek": "This week",
+    "today": "Today",
+    "waiting": "<b>{n}</b> waiting for a reply",
+    "watch": "Watch",
+    "weekTotals": "<b>{km}</b> km · {runs, plural, one {<b>#</b> run} other {<b>#</b> runs}}",
+    "yesterday": "Yesterday"
   }
 }

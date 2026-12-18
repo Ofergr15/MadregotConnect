@@ -12420,5 +12420,30 @@
     "day_4": "חמישי",
     "day_5": "שישי",
     "day_6": "שבת"
+  },
+  "coachSpaceRunnerCard": {
+    "academy": "אקדמיה",
+    "app": "אפליקציה",
+    "appNeverOpened": "לא נפתחה",
+    "appNotOpenedSince": "לא נפתחה מאז {day}",
+    "comment": "״{comment}״",
+    "daysAgo": "{n, plural, other {לפני # ימים}}",
+    "difficulty": "קושי <b>{n}</b>",
+    "feedback": "משובים",
+    "fullProfile": "הפרופיל המלא",
+    "garminConnected": "Garmin מחובר",
+    "history": "<b>{weeks}</b> שבועות אחורה · ממוצע <b>{avg}</b> ק״מ · שיא <b>{peak}</b>",
+    "lastRun": "ריצה אחרונה",
+    "loading": "טוען…",
+    "notConnected": "לא מחובר",
+    "pain": "כאב",
+    "recentFeedback": "משובים אחרונים",
+    "stravaConnected": "Strava מחובר",
+    "thisWeek": "השבוע",
+    "today": "היום",
+    "waiting": "<b>{n}</b> מחכים לתשובה",
+    "watch": "שעון",
+    "weekTotals": "<b>{km}</b> ק״מ · {runs, plural, other {<b>#</b> ריצות}}",
+    "yesterday": "אתמול"
   }
 }
