@@ -1,11 +1,12 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
+import { useTranslations } from 'next-intl';
 import { Check } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { apiHeaders, useApi } from '@/lib/api';
 import { coachCapacityOf } from '@/lib/academy/coach-board';
-import { loadAfter, ONE_COACH_UNTIL_UPDATE, toggleCoach, type AssignMode } from '@/lib/academy/coach-picker';
+import { loadAfter, toggleCoach, type AssignMode } from '@/lib/academy/coach-picker';
 import { initialsOf } from './types';
 import { personMatches } from '@/lib/search/match';
 
@@ -70,6 +71,8 @@ export function CoachesPicker({
   /** Many trainees, "להעביר": the explicit "בלי מאמן" choice. */
   none?: { on: boolean; onPick: () => void };
 }) {
+  const t = useTranslations('coachesPicker');
+  const num = (chunks: ReactNode) => <bdi dir="ltr">{chunks}</bdi>;
   const { data: settingsData } = useApi<{ settings?: unknown }>('/api/academy/settings');
   const capacity = coachCapacityOf(settingsData?.settings);
 
@@ -110,7 +113,7 @@ export function CoachesPicker({
       setQuery('');
       void onCoachMade?.();
     } catch {
-      setError('לא הצלחתי להוסיף את המאמן');
+      setError(t('addCoachFailed'));
     } finally {
       setMaking(null);
     }
@@ -126,12 +129,12 @@ export function CoachesPicker({
     <div>
       {!multi && (
         <p className="mb-2 rounded-xl bg-band-3/15 px-3 py-2 text-xs font-semibold leading-relaxed text-band-3-ink" role="note">
-          {ONE_COACH_UNTIL_UPDATE}
+          {t('oneCoachUntilUpdate')}
         </p>
       )}
-      <div className="overflow-hidden rounded-card bg-card divide-y divide-page" role="group" aria-label="מאמנים">
+      <div className="overflow-hidden rounded-card bg-card divide-y divide-page" role="group" aria-label={t('coachesLabel')}>
         {list.length === 0 && (
-          <p className="px-4 py-4 text-sm text-ink-500">אין עדיין מאמנים באקדמיה. מוסיפים כאן למטה.</p>
+          <p className="px-4 py-4 text-sm text-ink-500">{t('empty')}</p>
         )}
         {list.map((c, i) => {
           const on = value.includes(c.coachId!);
@@ -150,12 +153,12 @@ export function CoachesPicker({
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[15px] font-semibold text-ink-700" dir="auto">{c.coachName}</span>
                 <span className="block text-xs text-ink-400">
-                  {load !== null && <><bdi dir="ltr">{load}</bdi> מתוך <bdi dir="ltr">{capacity}</bdi>{load === 0 ? ' · פנוי' : free === 0 ? ' · מלא' : ''}</>}
-                  {isCurrent(c.coachId!) && <>{load !== null ? ' · ' : ''}המאמן היום</>}
+                  {load !== null && <>{t.rich('loadOf', { load: String(load), capacity: String(capacity), num })}{load === 0 ? t('free') : free === 0 ? t('full') : ''}</>}
+                  {isCurrent(c.coachId!) && <>{load !== null ? ' · ' : ''}{t('currentCoach')}</>}
                 </span>
               </span>
               {c.coachId === recommendedId && !on ? (
-                <span className="shrink-0 rounded-[7px] bg-accent-600/15 px-1.5 py-0.5 text-2xs font-black text-accent-900">פנוי · מומלץ</span>
+                <span className="shrink-0 rounded-[7px] bg-accent-600/15 px-1.5 py-0.5 text-2xs font-black text-accent-900">{t('recommended')}</span>
               ) : load !== null ? (
                 <span className="h-1.5 w-16 shrink-0 overflow-hidden rounded-full bg-page" aria-hidden>
                   <i className="block h-full rounded-full bg-brand-600" style={{ width: `${Math.min(100, (load / maxLoad) * 100)}%` }} />
@@ -173,15 +176,15 @@ export function CoachesPicker({
           >
             <Checkbox on={none.on} round />
             <span className="min-w-0 flex-1">
-              <span className="block text-[15px] font-semibold text-ink-700">בלי מאמן</span>
-              <span className="block text-xs text-ink-400">יופיע ב״בלי מאמן״</span>
+              <span className="block text-[15px] font-semibold text-ink-700">{t('noCoach')}</span>
+              <span className="block text-xs text-ink-400">{t('noCoachHint')}</span>
             </span>
           </button>
         )}
       </div>
 
       {allowNewCoach && multi && list.length === 1 && !adding && (
-        <p className="mt-2 px-1 text-xs text-ink-400">יש באקדמיה מאמן אחד. כדי לבחור כמה, מוסיפים מאמן:</p>
+        <p className="mt-2 px-1 text-xs text-ink-400">{t('oneCoachHint')}</p>
       )}
       {allowNewCoach && (!adding ? (
         <button
@@ -189,7 +192,7 @@ export function CoachesPicker({
           onClick={() => setAdding(true)}
           className="mt-2 flex w-full min-h-[48px] items-center justify-center gap-2 rounded-card border-2 border-dashed border-ink-300 text-sm font-extrabold text-brand-600"
         >
-          + מאמן נוסף מהמועדון
+          {t('addFromClub')}
         </button>
       ) : (
         <div className="mt-2 rounded-card bg-card p-2">
@@ -197,14 +200,14 @@ export function CoachesPicker({
             autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="חיפוש חבר מועדון"
-            aria-label="חיפוש חבר מועדון"
+            placeholder={t('searchMember')}
+            aria-label={t('searchMember')}
             className="w-full min-h-[44px] rounded-xl bg-page px-3 text-base text-ink-700 outline-none placeholder:text-ink-400"
             dir="auto"
           />
           <div className="mt-1 divide-y divide-page">
-            {!pool && <p className="px-2 py-3 text-sm text-ink-400">טוען…</p>}
-            {pool && matches.length === 0 && <p className="px-2 py-3 text-sm text-ink-400">לא נמצא</p>}
+            {!pool && <p className="px-2 py-3 text-sm text-ink-400">{t('loading')}</p>}
+            {pool && matches.length === 0 && <p className="px-2 py-3 text-sm text-ink-400">{t('noMatches')}</p>}
             {matches.map((c) => (
               <button
                 key={c.id}
@@ -215,11 +218,11 @@ export function CoachesPicker({
               >
                 <Face name={c.name} size={28} />
                 <span className="min-w-0 flex-1 truncate text-[15px] font-semibold text-ink-700" dir="auto">{c.name}</span>
-                <span className="shrink-0 text-xs font-extrabold text-brand-600">{making === c.id ? '…' : 'להוסיף כמאמן'}</span>
+                <span className="shrink-0 text-xs font-extrabold text-brand-600">{making === c.id ? '…' : t('addAsCoach')}</span>
               </button>
             ))}
           </div>
-          <button type="button" onClick={() => { setAdding(false); setQuery(''); }} className="mt-1 min-h-[44px] w-full text-sm font-bold text-ink-500">ביטול</button>
+          <button type="button" onClick={() => { setAdding(false); setQuery(''); }} className="mt-1 min-h-[44px] w-full text-sm font-bold text-ink-500">{t('cancel')}</button>
         </div>
       ))}
       {error && <p className="mt-2 px-1 text-sm text-accent-red-ink">{error}</p>}

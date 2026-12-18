@@ -30,7 +30,7 @@ import {
   type DraftStep,
   type DraftZone,
 } from '@/lib/academy/library-draft';
-import { KIND_LABEL, ZONE_LABEL } from './libraryText';
+import { useBookVocab } from './libraryText';
 
 // ── אימון חדש ────────────────────────────────────────────────────────────────
 //
@@ -48,7 +48,8 @@ import { KIND_LABEL, ZONE_LABEL } from './libraryText';
 // believed.
 
 // Copy lives in messages/{he,en}.json under `academyWorkoutEditor` (`workoutEditor` is the
-// club's editor, components/WorkoutEditor). Kind and zone names still come from ./libraryText.
+// club's editor, components/WorkoutEditor). Kind and zone names come from ./libraryText's
+// `useBookVocab` (`academyBookVocab`).
 const HELP: Record<DraftProblem, string> = {
   'no-name': 'help_noName',
   'no-steps': 'help_noSteps',
@@ -96,6 +97,7 @@ export function WorkoutEditor({
   onCancel: () => void;
 }) {
   const t = useTranslations('academyWorkoutEditor');
+  const vocab = useBookVocab();
   const [name, setName] = useState(initial?.name ?? '');
   // A new entry starts with no type: the coach names it truthfully (kind-choice.ts). An edit keeps its own.
   // An entry the history fill wrote holds only a guessed type — that is no type either.
@@ -178,7 +180,7 @@ export function WorkoutEditor({
                 kind === value ? 'bg-brand-600 text-white' : 'bg-page text-ink-700',
               )}
             >
-              {KIND_LABEL[value]}
+              {vocab.kind(value)}
             </button>
           ))}
         </div>
@@ -265,7 +267,7 @@ export function WorkoutEditor({
             {volume.durationSec > 0
               ? <>{t.rich('previewMinutes', { n: Math.round(volume.durationSec / 60), bdi })} · </>
               : volume.distanceM > 0 ? <>{t.rich('previewKm', { km: (volume.distanceM / 1000).toFixed(1), bdi })} · </> : null}
-            {headline?.kind === 'effort' && headline.zone && ZONE_LABEL[headline.zone]}
+            {headline?.kind === 'effort' && vocab.zone(headline.zone)}
             {headline?.kind === 'hr' && <>{t.rich('previewHrBand', { min: headline.minPct ?? '', max: headline.maxPct ?? '', bdi })}</>}
           </p>
         </div>
@@ -483,6 +485,7 @@ function StepCard({
  */
 function Example({ draft }: { draft: DraftStep[] }) {
   const t = useTranslations('academyWorkoutEditor');
+  const vocab = useBookVocab();
   const rows = draft.flatMap<{ key: number; label: string; pace: string | null }>((step, index) => {
     const zone: DraftZone | null = step.kind === 'easy' ? 'easy'
       : step.kind === 'continuous' ? step.zone
@@ -494,7 +497,7 @@ function Example({ draft }: { draft: DraftStep[] }) {
         : [{ key: index, label: t('noTarget'), pace: null }];
     }
     const { min, max } = resolveIntensity(300, ZONE_INTENSITY[zone]);
-    return [{ key: index, label: ZONE_LABEL[zone] ?? zone, pace: `${mmss(min)}–${mmss(max)}` }];
+    return [{ key: index, label: vocab.zone(zone) ?? zone, pace: `${mmss(min)}–${mmss(max)}` }];
   });
 
   return (
@@ -655,6 +658,7 @@ function ZoneSel({
   value: DraftZone | null; allowNone?: boolean; onChange: (zone: DraftZone | null) => void;
 }) {
   const t = useTranslations('academyWorkoutEditor');
+  const vocab = useBookVocab();
   return (
     <label className="block">
       <span className="mb-1 block text-[11px] text-ink-500">{t('effort')}</span>
@@ -665,7 +669,7 @@ function ZoneSel({
       >
         {allowNone && <option value="">{t('noTarget')}</option>}
         {DRAFT_ZONES.map(zone => (
-          <option key={zone} value={zone}>{ZONE_LABEL[zone] ?? zone}</option>
+          <option key={zone} value={zone}>{vocab.zone(zone) ?? zone}</option>
         ))}
       </select>
     </label>

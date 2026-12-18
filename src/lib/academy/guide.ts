@@ -28,7 +28,6 @@ export interface GuideStep {
   href: string;
 }
 
-const MY_VIEW = 'src/components/academy/AcademyMyView.tsx';
 const COACH = { name: 'המאמן' };
 /** The Hebrew message adds the ל itself, so this reads "לכתוב למאמן". */
 const TO_COACH = { coach: 'מאמן', script: 'hebrew' };
@@ -45,9 +44,9 @@ export const GUIDE_V2: GuideStep[] = [
 
 /** The classic academy: a club member who also trains in the academy. */
 export const GUIDE_V1: GuideStep[] = [
-  { id: 'home', icon: 'graduation', href: '/dashboard/academy', path: [{ msg: 'nav.academy' }, { lit: 'האקדמיה שלי', check: '>האקדמיה שלי<', file: MY_VIEW }] },
+  { id: 'home', icon: 'graduation', href: '/dashboard/academy', path: [{ msg: 'nav.academy' }, { msg: 'academyMyView.title' }] },
   { id: 'week', icon: 'calendar', href: '/dashboard/academy/week', path: [{ msg: 'nav.academy' }, { msg: 'academy.openWeek' }] },
-  { id: 'coachV1', icon: 'message', href: '/dashboard/academy?thread=mine', path: [{ msg: 'nav.academy' }, { lit: 'השיחה עם המאמן', check: '`השיחה עם ${coachFirst}`', file: MY_VIEW }] },
+  { id: 'coachV1', icon: 'message', href: '/dashboard/academy?thread=mine', path: [{ msg: 'nav.academy' }, { msg: 'academyMyView.threadTitleWith', values: COACH }] },
   { id: 'feedbackV1', icon: 'feel', href: '/dashboard/academy', path: [{ msg: 'nav.academy' }, { msg: 'academy.workoutPlanSheet.writeToCoach', values: TO_COACH }, { msg: 'academy.workoutPlanSheet.replyToCoach', values: TO_COACH }] },
   { id: 'watchV1', icon: 'watch', href: '/dashboard/profile?connectGarmin=1', path: [{ msg: 'nav.profile' }, { msg: 'profile.tabSettings' }, { msg: 'profile.connections' }, { msg: 'profile.activityDataSource' }] },
   { id: 'appV1', icon: 'bell', href: '/dashboard/profile?install=1', path: [{ msg: 'nav.profile' }, { msg: 'profile.tabSettings' }, { msg: 'profile.installApp' }, { msg: 'profile.notificationPrefs' }] },

@@ -84,9 +84,9 @@ export type ResolvedNotifyResult = 'sent' | 'already' | 'no-reporter';
 /**
  * Tell one report's author it was closed, at most once ever.
  *
- * Returns what happened rather than throwing, because both callers have already
- * done the work that matters (the status is saved either way) and neither should
- * turn a push problem into a failure.
+ * Throws when the ledger can't be read or the send fails, and writes no ledger row
+ * then, so a later pass retries. Callers must catch: the status is already saved,
+ * and a push problem must not turn that into a failure.
  */
 export async function notifyReportResolved(
   supabase: ReturnType<typeof createServerClient>,
@@ -97,11 +97,14 @@ export async function notifyReportResolved(
   if (!report.athlete_id) return 'no-reporter';
 
   const tag = reviewResolvedLedgerTag(report.id);
-  const { count } = await supabase
+  const { count, error: ledgerError } = await supabase
     .from('scheduled_notifications')
     .select('id', { count: 'exact', head: true })
     .eq('kind', REVIEW_RESOLVED_KIND)
     .eq('url', `#ledger:${tag}`);
+  // "Could not read the ledger" is not "never told": sending here would repeat the
+  // push on every tick for as long as the read fails.
+  if (ledgerError) throw new Error(`review_resolved ledger read failed: ${ledgerError.message}`);
   if ((count || 0) > 0) return 'already';
 
   await notifyAthlete({
