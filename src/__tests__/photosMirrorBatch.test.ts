@@ -11,6 +11,15 @@ const metaReads: string[] = [];
 const imageFetches: Array<[string, number]> = [];
 let photoIds: string[] = [];
 let broken = new Set<string>();
+// The stand-in shards (lqip/<n>.json): how many reads/writes, and the most at once (#255).
+const shardCalls = { down: 0, up: 0, inFlight: 0, peak: 0 };
+const shardCall = async (path: string, kind: 'down' | 'up') => {
+  if (!path.startsWith('lqip/')) return;
+  shardCalls[kind]++;
+  shardCalls.inFlight++; shardCalls.peak = Math.max(shardCalls.peak, shardCalls.inFlight);
+  await new Promise((r) => setTimeout(r, 1));
+  shardCalls.inFlight--;
+};
 
 vi.mock('next/cache', () => ({ unstable_cache: (fn: unknown) => fn, revalidateTag: vi.fn() }));
 vi.mock('@/lib/supabase/server', () => ({
@@ -19,11 +28,13 @@ vi.mock('@/lib/supabase/server', () => ({
       createBucket: async () => ({ error: { message: 'already exists' } }),
       from: () => ({
         download: async (path: string) => {
+          await shardCall(path, 'down');
           const v = storage.get(path);
           return v == null ? { data: null, error: { message: 'not found' } } : { data: new Blob([v]), error: null };
         },
         upload: async (path: string, body: unknown) => {
           uploads.push(path);
+          await shardCall(path, 'up');
           if (typeof body === 'string') storage.set(path, body);
           return { data: {}, error: null };
         },
@@ -53,6 +64,7 @@ const ids = (n: number) => Array.from({ length: n }, (_, i) => `PHOTO${String(i)
 beforeEach(() => {
   storage.clear(); uploads.length = 0; metaReads.length = 0; imageFetches.length = 0;
   broken = new Set(); photoIds = [];
+  Object.assign(shardCalls, { down: 0, up: 0, inFlight: 0, peak: 0 });
 });
 
 describe('mirrorBatch', () => {
@@ -96,5 +108,31 @@ describe('mirrorBatch', () => {
     metaReads.length = 0;
     expect(await mirrorBatch(Date.now() + 60_000)).toEqual({ copied: 0, failed: 0, remaining: 0 });
     expect(metaReads).toEqual([]);
+  });
+
+  it('#255: the 64 stand-in shards are read and written 8 at a time, every one still', async () => {
+    // Enough photos for most of the 64 shards (these ids land in 46 of them).
+    photoIds = ids(600);
+    const { mirrorBatch, warmMirrorCache } = await import('@/lib/photos/mirror');
+    const first = await mirrorBatch(Date.now() + 60_000);
+    expect(first).toEqual({ copied: 600, failed: 0, remaining: 0 });
+    expect(shardCalls.up).toBeGreaterThan(64);
+    expect(shardCalls.peak).toBeLessThanOrEqual(8);
+    expect(shardCalls.peak).toBeGreaterThan(1);
+    const shardsWritten = new Set(uploads.filter((p) => p.startsWith('lqip/')));
+    expect(shardsWritten.size).toBeGreaterThan(40);
+
+    // The next run reads the whole record: one download per shard in use, as before, 8 at a time.
+    Object.assign(shardCalls, { down: 0, up: 0, inFlight: 0, peak: 0 });
+    expect(await mirrorBatch(Date.now() + 60_000)).toEqual({ copied: 0, failed: 0, remaining: 0 });
+    expect(shardCalls.down).toBe(shardsWritten.size);
+    expect(shardCalls.up).toBe(0);
+    expect(shardCalls.peak).toBeLessThanOrEqual(8);
+
+    // The warm-up: the 64 shards again (uncached in this test), 8 at a time.
+    Object.assign(shardCalls, { down: 0, up: 0, inFlight: 0, peak: 0 });
+    await warmMirrorCache([], Date.now() + 60_000);
+    expect(shardCalls.down).toBe(64);
+    expect(shardCalls.peak).toBeLessThanOrEqual(8);
   });
 });

@@ -1,6 +1,7 @@
 import { revalidateTag, unstable_cache } from 'next/cache';
 import { createServerClient } from '@/lib/supabase/server';
 import { FULL, THUMB, driveThumbnails, listAllPhotoIds, listAllVideoIds } from './drive-browse';
+import { pool } from './pool';
 
 /**
  * The club's Drive photos, copied into our own storage so a member's phone never
@@ -45,6 +46,13 @@ const pathOf = (fileId: string, size: number) => `${size === FULL ? 'f' : 't'}/$
 // The old MANIFEST is still read once, by the first copy run after this, and replaced.
 const FLAGS = 'flags.json';
 const LQIP_DIR = 'lqip';
+/**
+ * Stand-in shards read or written at once (#255, Sentry MADREGOT-WEB-A). Storage has no
+ * multi-download or multi-upload, so it stays one call per shard, but up to 64 of them used
+ * to start in the same millisecond, three times a run (the record read, its writes, the
+ * cache warm-up). Now 8 at a time, about 1 s more per pass, inside the same deadlines.
+ */
+const SHARD_PARALLEL = 8;
 interface Flags { v: 2; t: string[]; f: string[] }
 // By a hash of the id, not its first character: Drive ids nearly all start with "1".
 const shardOf = (id: string) => {
@@ -80,7 +88,7 @@ async function readManifest(): Promise<Manifest & { legacy?: boolean }> {
   for (const id of flags.t) (files[id] ||= {}).t = 1;
   for (const id of flags.f) (files[id] ||= {}).f = 1;
   const shards = [...new Set(Object.keys(files).map(shardOf))];
-  const read = await Promise.all(shards.map((p) => downloadJson<Record<string, string>>(p)));
+  const read = await pool(shards, SHARD_PARALLEL, (p) => downloadJson<Record<string, string>>(p));
   for (const shard of read) for (const [id, q] of Object.entries(shard || {})) (files[id] ||= {}).q = q;
   return { v: 1, files };
 }
@@ -96,7 +104,7 @@ async function writeManifest(m: Manifest, changed?: Iterable<string>): Promise<v
     if (!touched.has(sh) || !m.files[id].q) continue;
     (byShard.get(sh) ?? byShard.set(sh, {}).get(sh)!)[id] = m.files[id].q!;
   }
-  await Promise.all([...byShard].map(([p, v]) => uploadJson(p, v)));
+  await pool([...byShard], SHARD_PARALLEL, ([p, v]) => uploadJson(p, v));
 }
 
 /** Shared across instances; the cron writes them, a few minutes of staleness only delays a new photo. */
@@ -235,7 +243,7 @@ export async function mirrorBatch(deadline: number): Promise<{ copied: number; f
  */
 export async function warmMirrorCache(folders: string[][], deadline: number): Promise<number> {
   await cachedFlags();
-  await Promise.all(Array.from({ length: 64 }, (_, i) => cachedShard(`${LQIP_DIR}/${i}.json`)));
+  await pool(Array.from({ length: 64 }, (_, i) => `${LQIP_DIR}/${i}.json`), SHARD_PARALLEL, (p) => cachedShard(p));
   let warmed = 0;
   for (let i = 0; i < folders.length && Date.now() < deadline; i += 6) {
     await Promise.all(folders.slice(i, i + 6).map((ids) => mirroredUrls(ids).catch(() => null)));
