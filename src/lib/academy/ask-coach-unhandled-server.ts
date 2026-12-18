@@ -9,6 +9,7 @@ import { resolveClubScope } from '@/lib/features/flags';
 import { getStreamServerClient, CHANNEL_TYPE } from '@/lib/stream/server';
 import { notifyAthlete } from '@/lib/push';
 import { packLeaderIds } from '@/lib/packs/server';
+import { firedTags } from '@/lib/cron/tick-batch';
 import { askCoachUnhandledLeaderCopy } from '@/lib/notifications/copy';
 import { academyChannelId, snapshotFromMessages, type ThreadSnapshot } from './thread';
 import {
@@ -102,11 +103,15 @@ export async function runAskCoachLeaderReminders(
 ): Promise<number> {
   if (!(await unhandledEnabled(db))) return 0;
   const [{ rows }, { hours }] = await Promise.all([loadUnhandled(db, { nowMs: now.getTime() }), readReminderHours(db)]);
+  const due = rows.filter((u) => dueForLeaderReminder(u, hours) && u.groupId);
+  // A question stays due until staff answer it, so most were reminded on an earlier tick: one
+  // read for all of them, not one each every five minutes (Sentry WEB-6).
+  const fired = await firedTags(db, due.map(leaderReminderTag));
   let sent = 0;
-  for (const u of rows) {
-    if (!dueForLeaderReminder(u, hours) || !u.groupId) continue;
+  for (const u of due) {
+    if (!u.groupId) continue;
     const tag = leaderReminderTag(u);
-    if (await ledger.already(tag)) continue;
+    if (fired.has(tag) || await ledger.already(tag)) continue;
     const leaders = (await packLeaderIds(db, u.groupId)).filter((id) => id !== u.athleteId);
     let n = 0;
     for (const id of leaders) {
