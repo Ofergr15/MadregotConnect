@@ -104,7 +104,6 @@
   "components/CrashScreen.tsx",
   "components/FeedCard.tsx",
   "components/WorkoutDetailModal.tsx",
-  "components/academy/WatchDispatch.tsx",
   "components/academy/book/AdjustScreen.tsx",
   "components/academy/book/BookFill.tsx",
   "components/activity/RunAnalysis.tsx",
