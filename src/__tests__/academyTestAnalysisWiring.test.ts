@@ -14,6 +14,10 @@ import { join } from 'node:path';
 
 const read = (file: string) => readFileSync(join(process.cwd(), 'src', file), 'utf8');
 const sheet = read('components/academy/TestAnalysisSheet.tsx');
+/** The sheet's copy lives in messages/he.json under `testAnalysisSheet`. */
+const copy = (JSON.parse(readFileSync(join(process.cwd(), 'messages', 'he.json'), 'utf8')) as {
+  testAnalysisSheet: Record<string, string>;
+}).testAnalysisSheet;
 const registry = read('components/academy/TestRegistry.tsx');
 const tests = read('lib/academy/tests.ts');
 
@@ -74,14 +78,17 @@ describe('what the screen refuses to claim', () => {
   it('does not turn the average heart rate into a threshold heart rate', () => {
     // Migration 105's rule, repeated on the screen rather than only in the code: the field
     // estimate is the average of the LAST twenty minutes, and this is the average of thirty.
-    expect(sheet).toContain('לא דופק סף');
+    expect(sheet).toContain("t.rich('hrNote'");
+    expect(copy.hrNote).toContain('לא דופק סף');
     expect(sheet).not.toContain('thresholdHr');
   });
 
   it('says which kind of missing a missing band recommendation is', () => {
     // Two gaps with two different next steps. One empty state would send a coach to the wrong one.
     expect(sheet).toContain("reason === 'no_bands'");
-    expect(sheet).toContain('אין המלצה אוטומטית');
+    expect(sheet).toContain("t('noBands')");
+    expect(sheet).toContain("t.rich('noRecommendation'");
+    expect(copy.noRecommendation).toContain('אין המלצה אוטומטית');
   });
 
   it('names the migration when the table is not there', () => {
@@ -93,13 +100,15 @@ describe('what the screen refuses to claim', () => {
     // `academy_band_id` is what the plan composer reads, so an approval whose band write failed
     // is signed and ineffective — the one outcome here that would otherwise be invisible.
     expect(sheet).toContain("body?.bandAssigned === false");
-    expect(sheet).toContain('שיבוץ הדבוקה נכשל');
+    expect(sheet).toContain("setError(t('bandAssignFailed'))");
+    expect(copy.bandAssignFailed).toContain('שיבוץ הדבוקה נכשל');
   });
 
   it('does not promise the trainee was told before the coach has sent it', () => {
     // Approving is a decision about numbers and tells the trainee nothing. A footer implying it
     // went out would be a lie the coach acts on.
-    expect(sheet).toContain('המתאמן לא מקבל כלום עד');
+    expect(sheet).toContain("t('approveNote')");
+    expect(copy.approveNote).toContain('המתאמן לא מקבל כלום עד');
   });
 });
 
@@ -146,7 +155,8 @@ describe('sending it to the trainee', () => {
 
   it('tells the coach when the trainee is holding an earlier version', () => {
     expect(sheet).toContain('sentIsStale');
-    expect(sheet).toContain('למתאמן יש גרסה מוקדמת יותר');
+    expect(sheet).toContain("{sentIsStale && <> · <span className=\"font-semibold text-band-2-ink\">{t('staleVersion')}</span></>}");
+    expect(copy.staleVersion).toBe('למתאמן יש גרסה מוקדמת יותר');
   });
 
   it('refuses to put a sent analysis back into draft', () => {

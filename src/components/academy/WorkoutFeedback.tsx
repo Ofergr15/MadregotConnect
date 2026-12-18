@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { MessageSquare, MessageSquarePlus, Send, Check } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { formatPace } from '@/lib/garmin/pace';
@@ -23,13 +24,20 @@ import {
 } from '@/lib/academy/feedback';
 import type { SegmentReport, SegmentVerdict } from '@/lib/academy/segments';
 
-/** The segment engine labels in English ("Interval 800m"); this screen is Hebrew (E2E m7). */
-const STEP_HE: Record<string, string> = { Warmup: 'חימום', Cooldown: 'שחרור', Interval: 'חזרה', Run: 'ריצה', Rest: 'מנוחה', Recovery: 'התאוששות' };
-function heLabel(label: string): string {
+type T = ReturnType<typeof useTranslations<'academyWorkoutFeedback'>>;
+
+/** The segment engine labels in English ("Interval 800m"); this screen speaks the viewer's locale (E2E m7). */
+const STEP_KEY = {
+  Warmup: 'stepWarmup', Cooldown: 'stepCooldown', Interval: 'stepInterval',
+  Run: 'stepRun', Rest: 'stepRest', Recovery: 'stepRecovery',
+} as const;
+function stepLabel(label: string, t: T): string {
   return label
-    .replace(/^(Warmup|Cooldown|Interval|Run|Rest|Recovery)\b/, (w) => STEP_HE[w] ?? w)
-    .replace(/(\d+(?:\.\d+)?)km\b/g, '$1 ק״מ').replace(/(\d+)m\b/g, '$1 מ׳')
-    .replace(/(\d+)min\b/g, "$1 דק׳").replace(/(\d+)s\b/g, '$1 שנ׳');
+    .replace(/^(Warmup|Cooldown|Interval|Run|Rest|Recovery)\b/, (w) => t(STEP_KEY[w as keyof typeof STEP_KEY]))
+    .replace(/(\d+(?:\.\d+)?)km\b/g, (_, n) => t('unitKm', { n }))
+    .replace(/(\d+)m\b/g, (_, n) => t('unitM', { n }))
+    .replace(/(\d+)min\b/g, (_, n) => t('unitMin', { n }))
+    .replace(/(\d+)s\b/g, (_, n) => t('unitSec', { n }));
 }
 
 // ── The mentor's weekly review, as one screen ───────────────────────────────
@@ -59,21 +67,6 @@ const STATUS_STYLE: Record<string, string> = {
   unknown: 'text-ink-400',
 };
 
-const STATUS_LABEL: Record<string, string> = {
-  on_target: 'בטווח',
-  faster: 'מהיר יותר',
-  slower: 'לאט יותר',
-  unknown: '—',
-};
-
-/** For HR the same statuses mean effort, not clock — so they get their own words. */
-const HR_STATUS_LABEL: Record<string, string> = {
-  on_target: 'בטווח',
-  faster: 'דופק גבוה',
-  slower: 'דופק נמוך',
-  unknown: '—',
-};
-
 export interface SavedFeedback {
   id: string;
   execution: ExecutionTag[];
@@ -95,6 +88,7 @@ interface Props {
 }
 
 export function WorkoutFeedbackPanel({ athleteId, date, activityId, workoutName, report, mentorName }: Props) {
+  const t = useTranslations('academyWorkoutFeedback');
   const [fb, setFb] = useState<WorkoutFeedback>(emptyFeedback());
   const [openLap, setOpenLap] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
@@ -188,11 +182,11 @@ export function WorkoutFeedbackPanel({ athleteId, date, activityId, workoutName,
         }),
       });
       const data = await res.json();
-      if (!res.ok) { setError(data.error || 'שמירת הפידבק נכשלה'); return; }
+      if (!res.ok) { setError(data.error || t('saveFailed')); return; }
       setSaved(data.feedback);
-      setNotice(data.delivered === false ? (data.message || 'המשוב נשמר, אבל עוד לא הגיע לשיחה.') : null);
+      setNotice(data.delivered === false ? (data.message || t('savedNotDelivered')) : null);
     } catch {
-      setError('שמירת הפידבק נכשלה');
+      setError(t('saveFailed'));
     } finally {
       setSaving(false);
     }
@@ -204,10 +198,10 @@ export function WorkoutFeedbackPanel({ athleteId, date, activityId, workoutName,
       {/* ── plan vs execution, commentable in place ── */}
       <div className="space-y-1">
         <div className="flex items-center gap-1.5 px-2.5 text-3xs font-semibold text-ink-400">
-          <span className="flex-1">מקטע</span>
-          <span className="w-[68px] text-center">{metric === 'hr' ? 'דופק יעד' : 'יעד'}</span>
-          <span className="w-[42px] text-center">בפועל</span>
-          <span className="w-[46px] text-end">פער</span>
+          <span className="flex-1">{t('colSegment')}</span>
+          <span className="w-[68px] text-center">{metric === 'hr' ? t('colTargetHr') : t('colTarget')}</span>
+          <span className="w-[42px] text-center">{t('colActual')}</span>
+          <span className="w-[46px] text-end">{t('colGap')}</span>
           <span className="w-9" />
         </div>
         {rows.map(s => {
@@ -218,7 +212,7 @@ export function WorkoutFeedbackPanel({ athleteId, date, activityId, workoutName,
             <div key={s.index}>
               <div className={cn('flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs',
                 gradable ? 'bg-page/50' : 'bg-page/20')}>
-                <span className="text-ink-400 flex-1 min-w-0 truncate" dir="auto">{heLabel(s.label)}</span>
+                <span className="text-ink-400 flex-1 min-w-0 truncate" dir="auto">{stepLabel(s.label, t)}</span>
                 <span className="w-[68px] text-center text-ink-400 tabular-nums" dir="ltr">
                   {isHr ? hrBandLabel(s) : paceBandLabel(s.plannedPaceMin, s.plannedPaceMax)}
                 </span>
@@ -234,13 +228,13 @@ export function WorkoutFeedbackPanel({ athleteId, date, activityId, workoutName,
                     Each metric keeps its own natural sign: pace negative = ran faster,
                     HR positive = beat higher. */}
                 <span className={cn('w-[46px] text-end font-semibold tabular-nums', STATUS_STYLE[s.status])} dir="ltr">
-                  {gradable ? gapLabel(s) : '—'}
+                  {gradable ? gapLabel(s, t) : '—'}
                 </span>
                 {/* A comment on ONE step. The thing no tool they use today has. */}
                 <button
                   type="button"
                   onClick={() => setOpenLap(openLap === s.index ? null : s.index)}
-                  aria-label={`הערה על ${heLabel(s.label)}`}
+                  aria-label={t('lapCommentAria', { label: stepLabel(s.label, t) })}
                   // 36px box + a 4px pseudo-element halo = a 44px target, which is what iOS
                   // wants for the row's primary action. A bigger halo on a smaller box was
                   // the first attempt and it measured WORSE: the halos of adjacent rows
@@ -259,8 +253,8 @@ export function WorkoutFeedbackPanel({ athleteId, date, activityId, workoutName,
                     value={comment}
                     onChange={e => setComment(s.index, e.target.value.slice(0, LAP_COMMENT_MAX))}
                     onKeyDown={e => { if (e.key === 'Enter' || e.key === 'Escape') setOpenLap(null); }}
-                    placeholder="הערה על המקטע הזה"
-                    aria-label={`הערה על ${heLabel(s.label)}`}
+                    placeholder={t('lapCommentPlaceholder')}
+                    aria-label={t('lapCommentAria', { label: stepLabel(s.label, t) })}
                     dir="auto"
                     // 16px, not the table's 12px: Safari on iOS ZOOMS the whole page when a
                     // field under 16px takes focus, so a mentor typing a lap comment gets the
@@ -280,37 +274,37 @@ export function WorkoutFeedbackPanel({ athleteId, date, activityId, workoutName,
         })}
         {metric === 'hr' && (
           <p className="px-2.5 pt-1 text-[11px] text-ink-400">
-            האימון נכתב בדופק, ולכן הוא נמדד בדופק. הקצב מוצג לידיעה — מי שרץ קצב טוב בדופק גבוה מהיעד לא ביצע את האימון.
+            {t('hrWorkoutNote')}
           </p>
         )}
         {rows.some(s => s.hrUngradedReason === 'no_anchor') && (
           <p className="px-2.5 text-[11px] text-band-3-ink">
-            יעד הדופק כתוב באחוזים ואין דופק מקסימלי שמור למתאמן, ולכן אי אפשר לדרג אותו.
+            {t('hrNoAnchorNote')}
           </p>
         )}
       </div>
 
       {/* ── the uniform form ── */}
       {!loaded ? (
-        <div className="flex items-center gap-2 py-2 text-xs text-ink-400"><Spinner size={14} /> טוען פידבק…</div>
+        <div className="flex items-center gap-2 py-2 text-xs text-ink-400"><Spinner size={14} /> {t('loading')}</div>
       ) : (
         <div className="rounded-xl bg-page/50 p-3 space-y-3">
           <Chips
-            title="מה קרה באימון"
-            hint={suggested.length && !saved ? 'סומן לפי הנתונים — אשר או תקן' : undefined}
+            title={t('chipsExecution')}
+            hint={suggested.length && !saved ? t('chipsSuggestedHint') : undefined}
             labels={EXECUTION_LABELS}
             selected={fb.execution}
             onToggle={t => toggleExecution(t as ExecutionTag)}
             suggested={saved ? [] : suggested}
           />
           <Chips
-            title="תחושה (לפי מה שהמתאמן דיווח)"
+            title={t('chipsEffort')}
             labels={EFFORT_LABELS}
             selected={fb.effort ? [fb.effort] : []}
             onToggle={t => setFb(prev => ({ ...prev, effort: prev.effort === t ? null : (t as EffortTag) }))}
           />
           <Chips
-            title="מה ממשיכים מכאן"
+            title={t('chipsAction')}
             labels={ACTION_LABELS}
             selected={fb.action ? [fb.action] : []}
             onToggle={t => setFb(prev => ({ ...prev, action: prev.action === t ? null : (t as ActionTag) }))}
@@ -318,7 +312,7 @@ export function WorkoutFeedbackPanel({ athleteId, date, activityId, workoutName,
 
           <div>
             <div className="flex items-baseline justify-between">
-              <span className="text-[11px] font-semibold text-ink-400">הערה כללית</span>
+              <span className="text-[11px] font-semibold text-ink-400">{t('noteTitle')}</span>
               <span className="text-2xs text-ink-400 tabular-nums" dir="ltr">
                 {fb.note.length}/{NOTE_MAX}
               </span>
@@ -328,15 +322,15 @@ export function WorkoutFeedbackPanel({ athleteId, date, activityId, workoutName,
               onChange={e => setFb(prev => ({ ...prev, note: e.target.value.slice(0, NOTE_MAX) }))}
               rows={2}
               dir="auto"
-              aria-label="הערה כללית על האימון"
-              placeholder="מה שהצ׳יפים לא אומרים"
+              aria-label={t('noteAria')}
+              placeholder={t('notePlaceholder')}
               className="mt-1 w-full rounded-lg bg-white px-2.5 py-2 text-base text-ink-900 placeholder:text-ink-400"
             />
           </div>
 
           {/* What the trainee will actually read, before it is sent. */}
           <div>
-            <span className="text-[11px] font-semibold text-ink-400">מה המתאמן יקבל</span>
+            <span className="text-[11px] font-semibold text-ink-400">{t('previewTitle')}</span>
             <pre
               dir="auto"
               className="mt-1 whitespace-pre-wrap rounded-lg bg-white px-2.5 py-2 text-xs leading-relaxed text-ink-900 font-sans"
@@ -358,11 +352,11 @@ export function WorkoutFeedbackPanel({ athleteId, date, activityId, workoutName,
                   : 'bg-brand-600 text-white')}
             >
               {saving ? <Spinner size={14} /> : <Send className="h-3.5 w-3.5" />}
-              {saved ? 'עדכון הפידבק' : 'שליחת הפידבק'}
+              {saved ? t('update') : t('send')}
             </button>
             {saved?.sentAt && (
               <span className="flex items-center gap-1 text-[11px] text-accent-900">
-                <Check className="h-3.5 w-3.5" /> נשלח
+                <Check className="h-3.5 w-3.5" /> {t('sent')}
               </span>
             )}
           </div>
@@ -438,8 +432,8 @@ function hrBandLabel(s: SegmentVerdict): string {
 // Short enough to stay on ONE line in the deviation cell: the full explanation is
 // printed once under the table, so repeating "חסר דופק מקסימלי" on every row only
 // bought a two-line cell and a table that no longer scans as a column of numbers.
-function hrReasonShort(reason: 'no_anchor' | 'no_hr_data'): string {
-  return reason === 'no_anchor' ? 'ללא יעד' : 'אין דופק';
+function hrReasonShort(reason: 'no_anchor' | 'no_hr_data', t: T): string {
+  return reason === 'no_anchor' ? t('gapNoTarget') : t('gapNoHr');
 }
 
 /**
@@ -450,11 +444,11 @@ function hrReasonShort(reason: 'no_anchor' | 'no_hr_data'): string {
  * column of numbers should not have to read "0" as "fine", and an ungradeable HR step
  * prints why instead of a number.
  */
-function gapLabel(s: SegmentVerdict): string {
-  if (s.hrUngradedReason) return hrReasonShort(s.hrUngradedReason);
+function gapLabel(s: SegmentVerdict, t: T): string {
+  if (s.hrUngradedReason) return hrReasonShort(s.hrUngradedReason, t);
   const d = bandDelta(s);
   if (d == null) return '—';
-  if (d === 0) return 'בטווח';
+  if (d === 0) return t('gapOnTarget');
   return `${d > 0 ? '+' : '−'}${Math.abs(Math.round(d))}`;
 }
 
@@ -475,21 +469,23 @@ function bandDelta(s: SegmentVerdict): number | null {
 export type TraineeReportData = { feel: number | null; difficulty: number | null; pain: boolean; painDetail: string | null; comment: string | null };
 
 const FEEL_FACE = ['😣', '😕', '😐', '🙂', '😄'];
-const FEEL_WORD = ['חלש מאוד', 'חלש', 'רגיל', 'חזק', 'חזק מאוד'];
+const FEEL_KEY = ['feel0', 'feel1', 'feel2', 'feel3', 'feel4'] as const;
 
 /** "מה המתאמן דיווח": the trainee's own report on the run, for the coach (E2E S6.2 / m5). */
 export function TraineeReportBlock({ report }: { report: TraineeReportData }) {
+  const t = useTranslations('academyWorkoutFeedback');
+  const feelKey = report.feel != null ? FEEL_KEY[Math.round(report.feel)] : undefined;
   const parts = [
-    report.feel != null ? `${FEEL_FACE[Math.round(report.feel)] ?? ''} ${FEEL_WORD[Math.round(report.feel)] ?? ''}`.trim() : null,
-    report.difficulty != null ? `קושי ${report.difficulty}/10` : null,
-    report.pain ? `🩹 כאב${report.painDetail ? `: ${report.painDetail}` : ''}` : null,
+    report.feel != null ? `${FEEL_FACE[Math.round(report.feel)] ?? ''} ${feelKey ? t(feelKey) : ''}`.trim() : null,
+    report.difficulty != null ? t('reportDifficulty', { n: report.difficulty }) : null,
+    report.pain ? `🩹 ${report.painDetail ? t('reportPainDetail', { detail: report.painDetail }) : t('reportPain')}` : null,
   ].filter(Boolean);
   if (!parts.length && !report.comment) return null;
   return (
     <div className={cn('rounded-xl px-3 py-2.5 text-[13px] leading-snug', report.pain ? 'bg-accent-red/10 text-accent-red-ink' : 'bg-page text-ink-700')} dir="rtl">
-      <b className="block text-[11px] font-bold text-ink-400">מה המתאמן דיווח</b>
+      <b className="block text-[11px] font-bold text-ink-400">{t('reportTitle')}</b>
       <span>{parts.join(' · ')}</span>
-      {report.comment && <span className="mt-1 block text-ink-700" dir="auto">״{report.comment}״</span>}
+      {report.comment && <span className="mt-1 block text-ink-700" dir="auto">{t('reportComment', { comment: report.comment })}</span>}
     </div>
   );
 }

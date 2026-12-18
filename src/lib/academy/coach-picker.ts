@@ -19,8 +19,8 @@ export type AssignMode = 'replace' | 'add';
 /** The one wording every door uses. */
 export const ASSIGN_COACHES_LABEL = 'שיבוץ מאמנים';
 
-/** Shown when migration 135 is not in yet, in place of a save that would fail. */
-export const ONE_COACH_UNTIL_UPDATE = 'כרגע אפשר מאמן אחד למתאמן. כמה מאמנים למתאמן יתאפשרו אחרי עדכון מסד הנתונים.';
+/** Before migration 135, the picker shows `coachesPicker.oneCoachUntilUpdate`
+ *  (messages/*.json) in place of a save that would fail. */
 
 /** Tick or untick a coach. `multi: false` (before 135) keeps at most one. */
 export function toggleCoach(set: string[], id: string, multi: boolean): string[] {

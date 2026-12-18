@@ -52,6 +52,12 @@ import { afterOverlayClosed } from '@/lib/use-back-dismiss';
 // plan-vs-actual sheet; tapping the coach opens the conversation.
 //
 // Reads /api/academy/me, gated self-or-staff, about this one trainee only.
+//
+// Copy: the shared `academy` namespace (`t`) and this screen's own `academyMyView` (`tm`),
+// i18n sweep 4. Day names (DAY_LABELS), the coaches' "ו־" join and the steps' labels still
+// come from lib.
+
+const bdi = (chunks: React.ReactNode) => <bdi dir="ltr">{chunks}</bdi>;
 
 const RING_C = 2 * Math.PI * 15;
 
@@ -87,6 +93,7 @@ export function AcademyMyView({ athleteId, openThread = false, raiseTest = false
   openDate?: string | null;
 }) {
   const t = useTranslations('academy');
+  const tm = useTranslations('academyMyView');
   const router = useRouter();
   const [weekStart, setWeekStart] = useState(() => (openDate ? sundayOf(new Date(`${openDate}T12:00:00`)) : sundayOf(new Date())));
   const [today] = useState(() => israelToday());
@@ -190,7 +197,7 @@ export function AcademyMyView({ athleteId, openThread = false, raiseTest = false
         <button
           type="button"
           onClick={openConversation}
-          aria-label={unread ? `${coach ? `הודעה חדשה מ${coachFirst}` : 'הודעה חדשה'} · לפתיחת השיחה` : 'לפתיחת השיחה'}
+          aria-label={unread ? (coach ? tm('ariaThreadNewFrom', { coach: coachFirst ?? '' }) : tm('ariaThreadNew')) : tm('ariaThread')}
           className={cn(
             'relative grid h-11 shrink-0 place-items-center text-13 font-extrabold text-white active:scale-95 transition-transform',
             multi ? 'min-w-11' : 'w-11 rounded-full bg-brand-600',
@@ -204,12 +211,12 @@ export function AcademyMyView({ athleteId, openThread = false, raiseTest = false
           {unread && <i className="absolute -top-px start-[-1px] h-3 w-3 rounded-full border-2 border-page bg-accent-red" aria-hidden />}
         </button>
         <div className="min-w-0 flex-1">
-          <h1 className="text-[21px] font-black leading-tight text-ink-700">האקדמיה שלי</h1>
+          <h1 className="text-[21px] font-black leading-tight text-ink-700">{tm('title')}</h1>
           <p className="truncate text-xs text-ink-400">
             {/* RTL, not auto, for "Dana ו־Guy": auto would read the Latin first name and
                 lay the ו־ out left-to-right, glued to the wrong name. */}
-            {coachFirst && <>עם <span dir={multi ? 'rtl' : 'auto'}>{coachFirst}</span> · </>}
-            {isCurrentWeek ? 'השבוע' : 'שבוע'} <bdi dir="ltr">{weekRange(weekStart)}</bdi>
+            {coachFirst && <>{tm.rich('withCoach', { name: coachFirst, coach: (chunks) => <span dir={multi ? 'rtl' : 'auto'}>{chunks}</span> })} · </>}
+            {isCurrentWeek ? tm('thisWeek') : tm('week')} <bdi dir="ltr">{weekRange(weekStart)}</bdi>
           </p>
         </div>
         <div className="flex shrink-0 gap-1">
@@ -270,7 +277,7 @@ export function AcademyMyView({ athleteId, openThread = false, raiseTest = false
           {data.goal.daysLeft != null && (
             <div className="shrink-0 rounded-xl bg-white/15 px-2.5 py-1 text-center">
               <b className="block text-xl font-black leading-none tabular-nums">{data.goal.daysLeft}</b>
-              <span className="block text-3xs leading-3 opacity-85">ימים</span>
+              <span className="block text-3xs leading-3 opacity-85">{tm('days')}</span>
             </div>
           )}
         </div>
@@ -280,12 +287,12 @@ export function AcademyMyView({ athleteId, openThread = false, raiseTest = false
       {data?.paces && (
         <div className="flex gap-1.5">
           {data.paces.bandNumber != null && (
-            <PaceTile value={String(data.paces.bandNumber)} label="דבוקה" highlight />
+            <PaceTile value={String(data.paces.bandNumber)} label={tm('pace_band')} highlight />
           )}
-          <PaceTile value={fmtPace(data.paces.easy)} label="קל" />
-          <PaceTile value={fmtPace(data.paces.tempo)} label="טמפו" />
-          <PaceTile value={fmtPace(data.paces.threshold)} label="סף" />
-          <PaceTile value={fmtPace(data.paces.interval)} label="אינטרוול" />
+          <PaceTile value={fmtPace(data.paces.easy)} label={tm('pace_easy')} />
+          <PaceTile value={fmtPace(data.paces.tempo)} label={tm('pace_tempo')} />
+          <PaceTile value={fmtPace(data.paces.threshold)} label={tm('pace_threshold')} />
+          <PaceTile value={fmtPace(data.paces.interval)} label={tm('pace_interval')} />
         </div>
       )}
 
@@ -317,7 +324,7 @@ export function AcademyMyView({ athleteId, openThread = false, raiseTest = false
               return (
                 <div key={date} className="flex min-h-[26px] items-center gap-2.5 border-b border-page/60 px-3 last:border-0">
                   <span className="w-8 shrink-0 text-center text-[12.5px] font-black text-ink-300">{day}</span>
-                  <span className="text-xs text-ink-300">מנוחה</span>
+                  <span className="text-xs text-ink-300">{tm('rest')}</span>
                 </div>
               );
             }
@@ -373,7 +380,7 @@ export function AcademyMyView({ athleteId, openThread = false, raiseTest = false
             });
           }
         }}
-        title={coachFirst ? `השיחה עם ${coachFirst}` : 'השיחה שלי'}
+        title={coachFirst ? tm('threadTitleWith', { name: coachFirst }) : tm('threadTitle')}
         className="h-[88dvh]"
         bodyClassName="flex min-h-0 flex-1 flex-col overflow-hidden pb-3"
       >
@@ -431,6 +438,7 @@ function WorkoutRow({ w, day, isToday, onOpen }: {
   isToday: boolean;
   onOpen: () => void;
 }) {
+  const tm = useTranslations('academyMyView');
   const s = w.status;
   const km = (m: number | null) => fmtKm(m);
   let sub: React.ReactNode;
@@ -438,19 +446,19 @@ function WorkoutRow({ w, day, isToday, onOpen }: {
     sub = (
       <>
         {s.kind === 'partial'
-          ? <span><bdi dir="ltr">{km(w.actualM)}</bdi> מתוך <bdi dir="ltr">{km(w.plannedM)}</bdi> ק״מ</span>
-          : <span><bdi dir="ltr">{km(w.actualM)}</bdi> ק״מ</span>}
+          ? <span>{tm.rich('kmOf', { done: km(w.actualM), planned: km(w.plannedM), bdi })}</span>
+          : <span>{tm.rich('km', { km: km(w.actualM), bdi })}</span>}
         {w.pace && <> · <PaceText pace={w.pace.actual} verdict={w.pace.verdict} /></>}
       </>
     );
   } else if (s.kind === 'missed') {
-    sub = <span><bdi dir="ltr">{km(w.plannedM)}</bdi> ק״מ · לא בוצע</span>;
+    sub = <span>{tm.rich('kmMissed', { km: km(w.plannedM), bdi })}</span>;
   } else if (isToday && w.plannedDurationSec) {
-    sub = <span><bdi dir="ltr">{km(w.plannedM)}</bdi> ק״מ · כ־{Math.round(w.plannedDurationSec / 60)} דק׳</span>;
+    sub = <span>{tm.rich('kmAbout', { km: km(w.plannedM), min: Math.round(w.plannedDurationSec / 60), bdi })}</span>;
   } else {
     sub = (
       <span>
-        <bdi dir="ltr">{km(w.plannedM)}</bdi> ק״מ
+        {tm.rich('km', { km: km(w.plannedM), bdi })}
         {w.plannedPace != null && <> · <bdi dir="ltr">{fmtPace(w.plannedPace)}</bdi></>}
       </span>
     );
@@ -473,11 +481,11 @@ function WorkoutRow({ w, day, isToday, onOpen }: {
         <b className="flex items-center text-[14.5px] font-extrabold text-ink-700">
           {/* Pinned number runs: "6×800" otherwise renders as "800×6" in this RTL line. */}
           <span className="truncate"><BidiText text={w.name} /></span>
-          {isToday && <span className="ms-1.5 shrink-0 rounded-[5px] bg-brand-600 px-1.5 text-3xs font-black leading-[15px] text-white">היום</span>}
+          {isToday && <span className="ms-1.5 shrink-0 rounded-[5px] bg-brand-600 px-1.5 text-3xs font-black leading-[15px] text-white">{tm('today')}</span>}
         </b>
         <span className="mt-px flex items-center gap-1.5 text-xs text-ink-400">
           <span className="min-w-0 truncate">{sub}</span>
-          {w.hasFeedback && <span className="shrink-0 rounded-md bg-brand-600/10 px-1 text-2xs font-extrabold text-brand-600" aria-label="יש משוב מהמאמן">💬</span>}
+          {w.hasFeedback && <span className="shrink-0 rounded-md bg-brand-600/10 px-1 text-2xs font-extrabold text-brand-600" aria-label={tm('hasFeedback')}>💬</span>}
         </span>
       </span>
       <span className="w-[42px] shrink-0 text-center"><RowMark status={s} /></span>
@@ -506,19 +514,20 @@ function WorkoutRow({ w, day, isToday, onOpen }: {
 
 /** The mark at the end of a row — a ring for what was run, ✕ for what was missed, an empty circle for what is to come. */
 function RowMark({ status }: { status: HomeWorkout['status'] }) {
+  const tm = useTranslations('academyMyView');
   if (status.kind === 'missed') {
     return (
-      <span className="mx-auto grid h-7 w-7 place-items-center rounded-full bg-accent-red/10 text-13 font-black text-accent-red" aria-label="לא בוצע">✕</span>
+      <span className="mx-auto grid h-7 w-7 place-items-center rounded-full bg-accent-red/10 text-13 font-black text-accent-red" aria-label={tm('missed')}>✕</span>
     );
   }
   if (status.kind === 'upcoming') {
-    return <span className="mx-auto block h-7 w-7 rounded-full border-2 border-ink-300" aria-label="מתוכנן" />;
+    return <span className="mx-auto block h-7 w-7 rounded-full border-2 border-ink-300" aria-label={tm('upcoming')} />;
   }
   const partial = status.kind === 'partial';
   const pct = partial ? status.pct : status.score ?? 100;
   const label = partial ? `${status.pct}%` : status.score != null ? String(status.score) : '✓';
   return (
-    <span className="relative mx-auto block h-[38px] w-[38px]" aria-label={partial ? `בוצע ${status.pct}% מהמרחק` : status.score != null ? `דיוק ${status.score}` : 'בוצע'}>
+    <span className="relative mx-auto block h-[38px] w-[38px]" aria-label={partial ? tm('donePct', { pct: status.pct }) : status.score != null ? tm('accuracy', { score: status.score }) : tm('done')}>
       <svg viewBox="0 0 36 36" className="h-[38px] w-[38px] -rotate-90">
         <circle cx={18} cy={18} r={15} fill="none" stroke={partial ? '#FDEBDD' : '#E3F5EA'} strokeWidth={4} />
         <circle

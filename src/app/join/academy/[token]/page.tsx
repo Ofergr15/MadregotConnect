@@ -7,6 +7,7 @@ import { useTranslations } from 'next-intl';
 import { GraduationCap, CheckCircle2, Watch } from 'lucide-react';
 import { Card, Button, LoadingBlock } from '@/components/ui';
 import { cn } from '@/lib/utils';
+import { mfaTapBody, nextResumeSessionId, resumeNeedsRestart } from '@/lib/garmin/mfa-client';
 
 // Local input primitive — see src/app/admin/login/page.tsx for why this is
 // duplicated locally instead of promoted to the shared ui/index.tsx.
@@ -39,6 +40,8 @@ export default function AcademyJoinPage() {
   const [garminPassword, setGarminPassword] = useState('');
   const [mfaCode, setMfaCode] = useState('');
   const [mfaSessionId, setMfaSessionId] = useState('');
+  // Q-191: set after a rate-limited exchange; the next tap sends this instead of the spent code.
+  const [mfaResumeId, setMfaResumeId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   // The Garmin credential is already on the row — the authenticate route stored it
@@ -74,7 +77,7 @@ export default function AcademyJoinPage() {
         body: JSON.stringify({ inviteToken: token, email: garminEmail, password: garminPassword }),
       });
       const data = await res.json();
-      if (data.mfaRequired) { setMfaSessionId(data.sessionId); setStep('mfa'); return; }
+      if (data.mfaRequired) { setMfaSessionId(data.sessionId); setMfaResumeId(null); setStep('mfa'); return; }
       if (!res.ok) throw new Error(data.message || data.error || to('failedToConnectGarmin'));
       await saveConnection();
     } catch (err: any) {
@@ -91,9 +94,17 @@ export default function AcademyJoinPage() {
       const res = await fetch('/api/garmin/authenticate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ inviteToken: token, email: garminEmail, mfaCode, sessionId: mfaSessionId }),
+        body: JSON.stringify({ inviteToken: token, email: garminEmail, ...mfaTapBody(mfaCode, mfaSessionId, mfaResumeId) }),
       });
       const data = await res.json();
+      // Rate-limited after the code was accepted: keep the resume id so the next tap resumes.
+      setMfaResumeId(nextResumeSessionId(data));
+      if (resumeNeedsRestart(!!mfaResumeId, res.ok, data)) {
+        setMfaCode('');
+        setError(data.message || data.error || to('verificationFailed'));
+        setStep('garmin');
+        return;
+      }
       if (!res.ok) throw new Error(data.message || data.error || to('verificationFailed'));
       await saveConnection();
     } catch (err: any) {
@@ -148,7 +159,7 @@ export default function AcademyJoinPage() {
         {step === 'mfa' && (
           <form onSubmit={submitMfa} className="space-y-4">
             <p id="ja-mfa-prompt" className="text-sm text-ink-500">{t('mfaPrompt')}</p>
-            <Input aria-labelledby="ja-mfa-prompt" autoComplete="one-time-code" type="text" inputMode="numeric" value={mfaCode} onChange={e => setMfaCode(e.target.value)} required
+            <Input aria-labelledby="ja-mfa-prompt" autoComplete="one-time-code" type="text" inputMode="numeric" value={mfaCode} onChange={e => setMfaCode(e.target.value)} required={!mfaResumeId}
               placeholder="123456" className="text-center tracking-widest" />
             {error && <p className="text-sm text-accent-red">{error}</p>}
             <Button type="submit" variant="primary" size="lg" className="w-full">{t('verifyButton')}</Button>

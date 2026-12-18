@@ -4,7 +4,9 @@ import { isGarminStrength } from '@/lib/activities/kinds';
 import { syncGarminStrength } from '@/lib/activities/strength-sync';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
+import { persistRefreshedGarminTokens, persistRefreshedGarminTokensForAll } from '@/lib/garmin/persist-tokens';
 import { GarminClient } from '@/lib/garmin/client';
+import { garminBrakeRemaining, reportGarminAuthFailure, errorStatus } from '@/lib/garmin/auth-guard';
 import { COACH_ID } from '@/lib/constants';
 import { activityLocalDateStr } from '@/lib/utils';
 import { notifyAthlete, notifyTeammatesOfActivity } from '@/lib/push';
@@ -39,11 +41,6 @@ interface SyncAthleteRow {
   active_shoe_id?: string | null;
   gender?: string | null;
   birth_date?: string | null;
-}
-
-/** The debug probe reads the library client underneath GarminClient. */
-interface RawGarminProbe {
-  gc: { getActivities(start: number, limit: number): Promise<unknown> };
 }
 
 /** A GET row: athlete_activities columns plus the embedded athlete name. */
@@ -206,6 +203,7 @@ export async function runSyncRequest(request: Request) {
     const results: Array<{ athleteId: string; name: string; synced: number; strength?: { inserted: number; upgraded: number; setsFetched: number }; upgradedFromStrava?: number; sameDeviceDupes?: number; profileFilled?: string[]; authFailed?: boolean; error?: string }> = [];
     const skipped: string[] = [];
     const backedOff: string[] = [];
+    const rateBraked: string[] = [];
     const startedAt = Date.now();
     // Task 94: refuse-streak markers, so a repeat failure keeps the FIRST failure time.
     type AuthMarks = { id: string; garmin_auth_failed_at?: string | null; garmin_last_sync_at?: string | null };
@@ -228,10 +226,20 @@ export async function runSyncRequest(request: Request) {
         backedOff.push(athlete.id);
         continue;
       }
+      // Server-wide 429 brake (lib/garmin/auth-guard): Garmin limits this region's IP, and every
+      // further call — including the OAuth2 refresh garmin-connect does inside getActivities —
+      // extends the block. The broadcast pass holds; a member's own sync still tries.
+      if (!athleteId && garminBrakeRemaining() > 0) {
+        rateBraked.push(athlete.id);
+        continue;
+      }
 
+      // Q-188 PR 2: whatever this athlete's pass spent, a refreshed token is written back (finally).
+      let usedClient: GarminClient | null = null;
       try {
-        const client = new GarminClient(athlete.garmin_auth);
+        const client = new GarminClient(athlete.garmin_auth, athlete.id);
         let activities;
+        usedClient = client;
         try {
           activities = await withTimeout(client.getActivities(0, 100), GARMIN_CALL_TIMEOUT_MS, 'Garmin activity list');
         } catch (fetchErr: any) {
@@ -240,6 +248,7 @@ export async function runSyncRequest(request: Request) {
           // `results` and the profile screen went on saying "Connected" either way.
           // `authFailed` is the field a member's own sync reads to say "reconnect" instead
           // of "up to date" — `error` is free text and also carries non-failures.
+          if (errorStatus(fetchErr) === 429) reportGarminAuthFailure('sync_list', 429, 'activitylist');
           const authFailed = looksLikeAuthFailure(fetchErr);
           if (authFailed) await markFailed(athlete);
           results.push({ athleteId: athlete.id, name: athlete.name, synced: 0, ...(authFailed ? { authFailed: true } : {}), error: `Fetch failed: ${fetchErr.message}` });
@@ -709,12 +718,14 @@ export async function runSyncRequest(request: Request) {
       } catch (e: any) {
         if (looksLikeAuthFailure(e)) await markFailed(athlete);
         results.push({ athleteId: athlete.id, name: athlete.name, synced: 0, error: 'Internal error' });
+      } finally {
+        if (usedClient) await persistRefreshedGarminTokens(supabase, athlete.id, usedClient);
       }
     }
 
     // `skipped` only ever appears when the budget bit, so a non-empty value in the
     // cron log is the signal that the club has outgrown one tick.
-    return NextResponse.json({ synced: totalSynced, results, ...(skipped.length ? { skipped } : {}), ...(backedOff.length ? { backedOff: backedOff.length } : {}) });
+    return NextResponse.json({ synced: totalSynced, results, ...(skipped.length ? { skipped } : {}), ...(backedOff.length ? { backedOff: backedOff.length } : {}), ...(rateBraked.length ? { rateBraked: rateBraked.length } : {}) });
   } catch (error: any) {
     console.error('Activity sync error:', error);
     return NextResponse.json(internalErrorBody('Sync failed'), { status: 500 });
@@ -893,7 +904,7 @@ export async function PATCH(request: Request) {
 
     const clientMap = new Map<string, GarminClient>();
     for (const ath of athletes) {
-      clientMap.set(ath.id, new GarminClient(ath.garmin_auth as GarminAuth | string));
+      clientMap.set(ath.id, new GarminClient(ath.garmin_auth as GarminAuth | string, ath.id));
     }
 
     // One activity-LIST fetch per athlete, indexed by activityId: the list row
@@ -972,6 +983,7 @@ export async function PATCH(request: Request) {
         errors.push(`${act.garmin_activity_id}: ${e.message}`);
       }
     }
+    await persistRefreshedGarminTokensForAll(supabase, clientMap);
 
     return NextResponse.json({
       enriched,
@@ -1010,7 +1022,7 @@ export async function PUT(request: Request) {
 
     const client = new GarminClient(athletes[0].garmin_auth as GarminAuth | string);
     // The raw library call, on purpose: this probe exists to show every key Garmin sends.
-    const raw = await (client as unknown as RawGarminProbe).gc.getActivities(0, 2) as Array<Record<string, unknown>>;
+    const raw = await client.rawActivitiesProbe(0, 2) as Array<Record<string, unknown>>;
     const sample = raw[0];
     const keys = Object.keys(sample || {});
     const relevant = {

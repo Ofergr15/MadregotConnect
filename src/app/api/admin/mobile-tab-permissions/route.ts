@@ -1,6 +1,6 @@
+import { requireAdminCaller } from '@/lib/auth/require-admin';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
-import { authError, requireSession } from '@/lib/auth-session';
 import { requireStaff } from '@/lib/auth/self-or-staff';
 
 export const dynamic = 'force-dynamic';
@@ -35,11 +35,9 @@ export async function GET(request: Request) {
 
 export async function PUT(request: Request) {
   try {
-    const auth = await requireSession(request);
-    if (!auth.ok) return authError(auth);
-    if (!auth.user.isStaff) {
-      return NextResponse.json({ error: 'Staff access required' }, { status: 403 });
-    }
+    // Q-187: rewriting what every role sees in the tab bar is admin-only (was any staff member).
+    const { denied } = await requireAdminCaller(request);
+    if (denied) return denied;
 
     const supabase = createServerClient();
     const body = await request.json();
