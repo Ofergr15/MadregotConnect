@@ -3970,6 +3970,26 @@
       "error": "We couldn't send it right now. You can scan the code, or try again.",
       "scan": "Scan with your phone camera",
       "scanSub": "and your phone will guide you through the install, step by step"
+    },
+    "scene": {
+      "add": "Add",
+      "addBookmark": "Add Bookmark",
+      "addToHome": "Add to Home Screen",
+      "addToReadingList": "Add to Reading List",
+      "appName": "Madregot",
+      "cancel": "Cancel",
+      "copy": "Copy",
+      "copyLink": "Copy Link",
+      "findOnPage": "Find on Page",
+      "install": "Install",
+      "installApp": "Install app",
+      "installPrompt": "Install app?",
+      "markup": "Markup…",
+      "newTab": "New Tab",
+      "openIn": "Open in {browser}",
+      "settings": "Settings",
+      "share": "Share",
+      "shareEllipsis": "Share…"
     }
   },
   "push": {
