@@ -1,3 +1,4 @@
+import { requireAdminCaller } from '@/lib/auth/require-admin';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { canGrantAdmin } from '@/lib/constants';
@@ -132,7 +133,7 @@ export async function GET(request: Request) {
 
 export async function PUT(request: Request) {
   try {
-    const { denied, caller } = await requireStaff(request);
+    const { denied, caller } = await requireAdminCaller(request);   // Q-187: role change is admin-only
     if (denied) return denied;
 
     const supabase = createServerClient();
@@ -197,7 +198,7 @@ export async function PUT(request: Request) {
 
 export async function DELETE(request: Request) {
   try {
-    const { denied } = await requireStaff(request);
+    const { denied } = await requireAdminCaller(request);   // Q-187: delete is admin-only
     if (denied) return denied;
 
     const supabase = createServerClient();
