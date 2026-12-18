@@ -144,7 +144,6 @@
   "components/club-numbers/charts.tsx",
   "components/coach-space/Insights.tsx",
   "components/coach-space/RunnerCard.tsx",
-  "components/coach-space/Today.tsx",
   "components/coach-space/Week.tsx",
   "components/coach-space/shared.tsx",
   "components/content/PhotoFolders.tsx",
