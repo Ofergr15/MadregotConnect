@@ -11203,5 +11203,21 @@
     "tagScheduled": "מתוזמן",
     "tagTesting": "בדיקה",
     "weeklyAt": "שבת {time}"
+  },
+  "shareUi": {
+    "dow0": "ראשון",
+    "dow1": "שני",
+    "dow2": "שלישי",
+    "dow3": "רביעי",
+    "dow4": "חמישי",
+    "dow5": "שישי",
+    "dow6": "שבת",
+    "kindLong": "ריצה ארוכה",
+    "kindQuality": "אימון איכות",
+    "last": "אחרון",
+    "lastTitle": "{dow} {date} · {title} · {runs, plural, other {# ריצות}}",
+    "ready": "רץ מכל דבוקה, מוכן",
+    "share": "לשתף",
+    "today": "היום · {kind} · <n>{runs}</n> סיימו"
   }
 }

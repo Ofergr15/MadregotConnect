@@ -11203,5 +11203,21 @@
     "tagScheduled": "Scheduled",
     "tagTesting": "Testing",
     "weeklyAt": "Saturday {time}"
+  },
+  "shareUi": {
+    "dow0": "Sunday",
+    "dow1": "Monday",
+    "dow2": "Tuesday",
+    "dow3": "Wednesday",
+    "dow4": "Thursday",
+    "dow5": "Friday",
+    "dow6": "Saturday",
+    "kindLong": "Long run",
+    "kindQuality": "Quality session",
+    "last": "Last",
+    "lastTitle": "{dow} {date} · {title} · {runs, plural, one {# run} other {# runs}}",
+    "ready": "A runner from each pack, ready",
+    "share": "Share",
+    "today": "Today · {kind} · <n>{runs}</n> finished"
   }
 }

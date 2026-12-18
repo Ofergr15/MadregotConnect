@@ -148,7 +148,6 @@
   "components/content/PhotoFolders.tsx",
   "components/content/SurveyResults.tsx",
   "components/content/hub-ui.tsx",
-  "components/content/share-ui.tsx",
   "components/feed/CelebrationStories.tsx",
   "components/feed/NextSessionCard.tsx",
   "components/feed/StaffSessionPhotos.tsx",
