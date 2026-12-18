@@ -106,10 +106,19 @@ describe('threshold edges, below one unit', () => {
   // BUG: `distanceMeters <= 0` is false for NaN/undefined, and a NaN ratio is never
   // "> tolerance", so a candidate with no number for distance matches ANY stored run
   // inside the 15-minute window (null and 0 are refused correctly).
-  it.fails('a candidate with a NaN or missing distance is no distance evidence (BUG)', () => {
-    const stored = [row({ distance: 5_000, start_time: iso(T0 + 10 * MIN) })];
-    expect(matchesStoredActivity(stored, iso(T0), Number.NaN)).toBe(false);
-    expect(matchesStoredActivity(stored, iso(T0), undefined as unknown as number)).toBe(false);
+  const farOff = () => [row({ distance: 5_000, start_time: iso(T0 + 10 * MIN) })];
+
+  it('null and 0 candidate distances are refused (the guard that NaN slips past)', () => {
+    expect(matchesStoredActivity(farOff(), iso(T0), 0)).toBe(false);
+    expect(matchesStoredActivity(farOff(), iso(T0), null as unknown as number)).toBe(false);
+  });
+
+  it.fails('a candidate with a NaN distance is no distance evidence (BUG)', () => {
+    expect(matchesStoredActivity(farOff(), iso(T0), Number.NaN)).toBe(false);
+  });
+
+  it.fails('a candidate with an undefined distance is no distance evidence (BUG)', () => {
+    expect(matchesStoredActivity(farOff(), iso(T0), undefined as unknown as number)).toBe(false);
   });
 });
 

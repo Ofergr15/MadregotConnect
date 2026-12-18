@@ -79,7 +79,8 @@ describe('refreshStaleStravaAvatars', () => {
     const db = seed();
     stubFetch();
     expect(await refreshStaleStravaAvatars(db.client, NOW)).not.toBeNull();
-    expect(db.tables.app_settings).toEqual([{ key: 'strava_avatar_checked_on', value: '2026-12-18' }]);
+    // memory-db stamps id/created_at on insert; only key and value matter here.
+    expect(db.tables.app_settings.map(({ key, value }) => ({ key, value }))).toEqual([{ key: 'strava_avatar_checked_on', value: '2026-12-18' }]);
     expect(await refreshStaleStravaAvatars(db.client, new Date('2026-12-18T21:00:00Z'))).toBeNull();
   });
 
@@ -261,7 +262,8 @@ describe('clearLinkReturn', () => {
     await clearLinkReturn(m.client, null);
     await clearLinkReturn(m.client, undefined);
     await clearLinkReturn(m.client, 'not-a-link-state');
-    await clearLinkReturn(m.client, 'link.a.b');
+    await clearLinkReturn(m.client, 'link.a.b'); // three parts, not four
+    await clearLinkReturn(m.client, 'link.a.b..d'); // four parts, empty nonce
     expect(m.log).toEqual([]);
   });
 
