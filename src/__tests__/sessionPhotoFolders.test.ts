@@ -75,7 +75,7 @@ function db() {
   return { from: q } as never;
 }
 
-const { runSessionPhotoFolders, folderName, FOLDER_LEDGER_KEY } = await import('@/lib/quality-session/photos-server');
+const { runSessionPhotoFolders, folderName, FOLDER_LEDGER_KEY, publishSessionPhotos, approveSessionPhotos, SessionPhotosBusyError } = await import('@/lib/quality-session/photos-server');
 const at = (iso: string) => new Date(iso); // Israel is UTC+3 in October
 
 beforeEach(() => {
@@ -373,5 +373,64 @@ describe('Drive refuses the folder (Q27-1)', () => {
     const out = await runSessionPhotoFolders(db(), at('2026-10-21T06:00:00Z'));
     expect(out).toEqual(['sessionFolderFailed:2026-10-22', 'sessionFolder:2026-10-23']);
     h.ensureDayFolder.mockImplementation(async (_d: unknown, date: string) => ({ id: `folder-${date}`, link: `https://drive.google.com/drive/folders/folder-${date}` }));
+  });
+});
+
+/** The same fake with migration 355's lease on it: one holder per name, released by the holder. */
+function lockedDb() {
+  const base = db() as unknown as { from: (t: string) => unknown };
+  const leases = new Map<string, string>();
+  const rpc = async (fn: string, args: Record<string, unknown>) => {
+    const name = String(args.p_name);
+    if (fn === 'cron_lock_acquire') {
+      if (leases.has(name)) return { data: false, error: null };
+      leases.set(name, String(args.p_holder));
+      return { data: true, error: null };
+    }
+    if (leases.get(name) === args.p_holder) leases.delete(name);
+    return { data: true, error: null };
+  };
+  return { db: { from: base.from, rpc } as never, leases };
+}
+
+describe('two publishes of the same day at once (Q-178)', () => {
+  const pub = (d: never) => publishSessionPhotos(d, { date: '2026-10-20', link: 'https://x', media: [], byAthleteId: 'editor-1', notify: true });
+
+  it('one card, the club told once; the loser is turned away, not a second card', async () => {
+    const { db: d, leases } = lockedDb();
+    const out = await Promise.allSettled([pub(d), pub(d)]);
+    expect(out.filter((o) => o.status === 'fulfilled')).toHaveLength(1);
+    const lost = out.find((o) => o.status === 'rejected') as PromiseRejectedResult;
+    expect(lost.reason).toBeInstanceOf(SessionPhotosBusyError);
+    expect(h.cards).toHaveLength(1);
+    // runner-1 and runner-2, once each.
+    expect(h.notify).toHaveBeenCalledTimes(2);
+    expect(leases.size).toBe(0);
+  });
+
+  it('a publish after the first finished updates the card in place and tells nobody', async () => {
+    const { db: d } = lockedDb();
+    await pub(d);
+    h.notify.mockClear();
+    expect(await pub(d)).toMatchObject({ updated: true, told: 0 });
+    expect(h.cards).toHaveLength(1);
+    expect(h.notify).not.toHaveBeenCalled();
+  });
+
+  it('staff "לפרסם" twice at once: one card, one round of pushes', async () => {
+    const { db: d } = lockedDb();
+    h.photos = 3;
+    h.settings[FOLDER_LEDGER_KEY] = JSON.stringify({ '2026-10-20': { folderId: 'folder-2026-10-20', link: 'https://drive.google.com/drive/folders/folder-2026-10-20' } });
+    const tap = () => approveSessionPhotos(d, { date: '2026-10-20', notify: 'push', audience: 'all', circle: false, byAthleteId: 'editor-1' });
+    const out = await Promise.allSettled([tap(), tap()]);
+    expect(h.cards).toHaveLength(1);
+    expect(out.filter((o) => o.status === 'fulfilled')).toHaveLength(1);
+    expect((out.find((o) => o.status === 'rejected') as PromiseRejectedResult).reason).toBeInstanceOf(SessionPhotosBusyError);
+    expect(h.notify).toHaveBeenCalledTimes(2);
+  });
+
+  it('without the lease (355 not applied) it fails open and still publishes', async () => {
+    expect(await pub(db())).toMatchObject({ told: 2 });
+    expect(h.cards).toHaveLength(1);
   });
 });
