@@ -3,13 +3,14 @@
 import { nameProblem } from '@/lib/names/latin';
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { useTranslations } from 'next-intl';
 import { ChevronRight } from 'lucide-react';
 import { cn, GROUP_HEX } from '@/lib/utils';
 import { JOURNEY, JourneyCard, JourneyHero, JourneyScreen, PrimaryButton } from '@/components/onboarding/journey-ui';
 import { RegisterReceived } from '@/app/register/RegisterReceived';
 import { U21RegisterEntry } from '@/app/register/U21RegisterEntry';
-import { DISTANCE_KM, DISTANCE_LABEL, clock, equivalent, kmh, packGoal, paceOf, parseTime, recommend, type Distance } from '@/lib/join/pace';
-import { HEARD_FROM, HEARD_LABEL, type HeardFrom } from '@/lib/join/intake';
+import { DISTANCE_KM, clock, equivalent, kmh, packGoal, paceOf, parseTime, recommend, type Distance } from '@/lib/join/pace';
+import { HEARD_FROM, type HeardFrom } from '@/lib/join/intake';
 
 // One sign-up for the club and the academy (mockup ~/.cache/madregot/join-flow-mockup.html,
 // Ofer 2026-10-20): the path first; the same details for both; the club then asks the
@@ -23,10 +24,14 @@ import { JOIN_HANDOFF_KEY } from '@/lib/join/flag';
 import { typeClock } from '@/lib/time-entry';
 import { suggestEmail } from '@/lib/join/email-typo';
 
+// Bidi isolation for the Latin/number runs inside the Hebrew copy (rich-text tag <ltr>).
+const ltr = (c: React.ReactNode) => <bdi dir="ltr">{c}</bdi>;
+
 function Back({ onClick }: { onClick: () => void }) {
+  const t = useTranslations('join.flow');
   return (
     <button type="button" onClick={onClick} className="-ms-2 flex min-h-[44px] items-center gap-0.5 px-2 text-[15px] font-extrabold" style={{ color: JOURNEY.ink }}>
-      <ChevronRight className="h-5 w-5" />חזרה
+      <ChevronRight className="h-5 w-5" />{t('back')}
     </button>
   );
 }
@@ -50,6 +55,8 @@ function Chip({ on, children, onClick }: { on: boolean; children: React.ReactNod
 
 export function JoinFlow({ initialPath }: { initialPath?: 'club' | 'academy' | null }) {
   const router = useRouter();
+  const t = useTranslations('join.flow');
+  const distLabel = (d: Distance) => t(`distance.${d}`);
   const [step, setStep] = useState<Step>(initialPath ? 'details' : 'path');
   const [path, setPath] = useState<'club' | 'academy' | null>(initialPath ?? null);
   const [first, setFirst] = useState(''); const [last, setLast] = useState('');
@@ -88,19 +95,19 @@ export function JoinFlow({ initialPath }: { initialPath?: 'club' | 'academy' | n
     router.push('/academy-register?from=join');
   };
   const details = () => {
-    if (!first.trim() || !last.trim()) return setError('שם פרטי ושם משפחה');
+    if (!first.trim() || !last.trim()) return setError(t('errName'));
     // The club's roster is in English letters (lib/names/latin), as on Strava: a Hebrew name
     // here was dropped at the approval link, which then showed an empty form instead of
     // "הכול נכון" (sign-up E2E, 2026-10-27) — and an English one is what Strava sign-in matches.
-    if (path === 'club' && nameProblem(`${first} ${last}`) === 'not-latin') return setError('השם באנגלית, כמו ב-Strava — למשל Dana Levi');
-    if (!/^\S+@\S+\.\S+$/.test(email.trim())) return setError('האימייל לא נראה תקין');
+    if (path === 'club' && nameProblem(`${first} ${last}`) === 'not-latin') return setError(t('errNameLatin'));
+    if (!/^\S+@\S+\.\S+$/.test(email.trim())) return setError(t('errEmail'));
     if (suggestEmail(email) && typoOk !== email.trim()) return setError('typo');
-    if (phone.trim() && phone.replace(/\D/g, '').length < 9) return setError('מספר נייד');
+    if (phone.trim() && phone.replace(/\D/g, '').length < 9) return setError(t('errPhone'));
     if (path === 'academy') return toAcademy();
     go('marathon');
   };
   const submit = async () => {
-    if (!groupId) return setError('בחרו דבוקה');
+    if (!groupId) return setError(t('errPickPack'));
     setBusy(true); setError(null);
     try {
       const res = await fetch('/api/public/signup', {
@@ -111,7 +118,7 @@ export function JoinFlow({ initialPath }: { initialPath?: 'club' | 'academy' | n
         }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error === 'invalid-email' ? 'האימייל לא נראה תקין' : 'ההרשמה נכשלה, נסו שוב');
+      if (!res.ok) throw new Error(data.error === 'invalid-email' ? t('errEmail') : t('errSignupFailed'));
       setDone({ state: data.state === 'member' || data.state === 'pending' ? data.state : 'new', email: email.trim().toLowerCase() });
     } catch (e) {
       setError((e as Error).message);
@@ -121,30 +128,30 @@ export function JoinFlow({ initialPath }: { initialPath?: 'club' | 'academy' | n
   if (done) return <RegisterReceived state={done.state} email={done.email} name={first.trim()} />;
 
   // Step 1's title already says "מצטרפים למדרגות", so it drops the eyebrow (#22).
-  const hero = (title: string, subtitle?: string, eyebrow: string | null = 'מצטרפים למדרגות') => <JourneyHero compact eyebrow={eyebrow ?? undefined} title={title} subtitle={subtitle} />;
+  const hero = (title: string, subtitle?: string, eyebrow: string | null = t('eyebrow')) => <JourneyHero compact eyebrow={eyebrow ?? undefined} title={title} subtitle={subtitle} />;
   const typoFix = error === 'typo' ? suggestEmail(email) : null;
   const err = typoFix ? (
     <div role="alert" className="rounded-2xl bg-[#FFF4E5] px-3.5 py-3 text-center">
-      <p className="text-[14px] font-bold text-ink-900">התכוונת ל־<bdi dir="ltr" className="font-black">{typoFix}</bdi>?</p>
+      <p className="text-[14px] font-bold text-ink-900">{t.rich('typoAsk', { email: typoFix, ltr: (c) => <bdi dir="ltr" className="font-black">{c}</bdi> })}</p>
       <div className="mt-2 flex gap-2">
-        <button type="button" onClick={() => { setEmail(typoFix); setError(null); }} className="min-h-[44px] flex-1 rounded-xl bg-brand-600 text-[14px] font-black text-white">כן, לתקן</button>
-        <button type="button" onClick={() => { setTypoOk(email.trim()); setError(null); }} className="min-h-[44px] flex-1 rounded-xl bg-white text-[14px] font-black text-ink-900">הכתובת נכונה</button>
+        <button type="button" onClick={() => { setEmail(typoFix); setError(null); }} className="min-h-[44px] flex-1 rounded-xl bg-brand-600 text-[14px] font-black text-white">{t('typoFix')}</button>
+        <button type="button" onClick={() => { setTypoOk(email.trim()); setError(null); }} className="min-h-[44px] flex-1 rounded-xl bg-white text-[14px] font-black text-ink-900">{t('typoKeep')}</button>
       </div>
     </div>
   ) : error && <p role="alert" className="text-center text-sm font-bold text-accent-red">{error}</p>;
 
   if (step === 'path') return (
-    <JourneyScreen testId="join-path" hero={hero('מצטרפים למדרגות 👋', 'מה מתאים לך? אפשר לשנות גם אחר כך', null)}
-      actions={<PrimaryButton disabled={!path} onClick={() => go('details')}>המשך</PrimaryButton>}>
-      {([['club', '🏃', 'המועדון', 'אימוני קבוצה בשלישי ושישי בבוקר, דבוקות לפי קצב מרתון, תוכנית שבועית ומאמני המועדון.'],
-        ['academy', '🎯', 'האקדמיה', 'תוכנית אישית ומאמן אישי שמלווה אותך — און ליין, או משולב עם מפגשים. מכל רמה, גם מאפס.']] as const).map(([k, e, t, d]) => (
+    <JourneyScreen testId="join-path" hero={hero(t('pathTitle'), t('pathSubtitle'), null)}
+      actions={<PrimaryButton disabled={!path} onClick={() => go('details')}>{t('continue')}</PrimaryButton>}>
+      {([['club', '🏃', t('clubTitle'), t('clubDesc')],
+        ['academy', '🎯', t('academyTitle'), t('academyDesc')]] as const).map(([k, e, title, d]) => (
         <button key={k} type="button" onClick={() => setPath(k)} aria-pressed={path === k}
           className={cn('flex gap-3 rounded-[20px] border-2 bg-white p-4 text-start shadow-[0_1px_2px_rgba(0,0,0,0.05)]', path === k ? 'border-brand-600 bg-[#F4F5FF]' : 'border-transparent')}>
           <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-page text-2xl">{e}</span>
-          <span><b className="block text-[16px] font-black text-ink-900">{t}</b><small className="mt-0.5 block text-[13px] leading-relaxed" style={{ color: JOURNEY.body }}>{d}</small></span>
+          <span><b className="block text-[16px] font-black text-ink-900">{title}</b><small className="mt-0.5 block text-[13px] leading-relaxed" style={{ color: JOURNEY.body }}>{d}</small></span>
         </button>
       ))}
-      <p className="px-1 text-[13px]" style={{ color: JOURNEY.soft }}>עוד מתלבטים? אפשר לבחור מועדון, ואפשר לסמן שמעניין אותך לשמוע גם על האקדמיה, ונחזור אליך.</p>
+      <p className="px-1 text-[13px]" style={{ color: JOURNEY.soft }}>{t('unsure')}</p>
 
       {/* U21 demo entry — Ofer (Nov 19): the registration page gets a bottom
           section with no Strava/Google ask, then track selection and straight
@@ -156,114 +163,115 @@ export function JoinFlow({ initialPath }: { initialPath?: 'club' | 'academy' | n
   );
 
   if (step === 'details') return (
-    <JourneyScreen testId="join-details" hero={hero('כמה פרטים', 'כדי שנחזור אליך ונכיר אותך')}
-      actions={<>{err}<PrimaryButton onClick={details}>המשך</PrimaryButton></>}>
+    <JourneyScreen testId="join-details" hero={hero(t('detailsTitle'), t('detailsSubtitle'))}
+      actions={<>{err}<PrimaryButton onClick={details}>{t('continue')}</PrimaryButton></>}>
       <div className="flex items-center justify-between">
         <Back onClick={() => go('path')} />
-        <span className="rounded-xl bg-[#EEF0FF] px-3 py-1.5 text-[13px]">המסלול: <b className="font-black">{path === 'academy' ? '🎯 האקדמיה' : '🏃 המועדון'}</b> · <button type="button" onClick={() => go('path')} className="font-black text-brand-600">שינוי</button></span>
+        <span className="rounded-xl bg-[#EEF0FF] px-3 py-1.5 text-[13px]">{t.rich('track', { track: path === 'academy' ? t('trackAcademy') : t('trackClub'), b: (c) => <b className="font-black">{c}</b> })} · <button type="button" onClick={() => go('path')} className="font-black text-brand-600">{t('change')}</button></span>
       </div>
-      <div className="grid grid-cols-2 gap-2"><Field label={path === 'club' ? 'שם פרטי (באנגלית)' : 'שם פרטי'} value={first} onChange={setFirst} dir={path === 'club' ? 'ltr' : undefined} placeholder={path === 'club' ? 'Dana' : undefined} required /><Field label={path === 'club' ? 'שם משפחה (באנגלית)' : 'שם משפחה'} value={last} onChange={setLast} dir={path === 'club' ? 'ltr' : undefined} placeholder={path === 'club' ? 'Levi' : undefined} required /></div>
-      {path === 'club' && <p className="-mt-1 px-1 text-[13px]" style={{ color: JOURNEY.soft }}>באנגלית, כדי שנזהה אותך ב־<bdi dir="ltr">Strava</bdi> וב־<bdi dir="ltr">Garmin</bdi></p>}
-      <Field label="אימייל" value={email} onChange={setEmail} type="email" dir="ltr" required />
-      <Field label="נייד" value={phone} onChange={setPhone} type="tel" dir="ltr" placeholder="050-0000000" />
-      <p className="mt-1 px-1 text-[13px] font-extrabold" style={{ color: JOURNEY.soft }}>איך הגעת אלינו?</p>
-      <div className="flex flex-wrap gap-2">{HEARD_FROM.map((h) => <Chip key={h} on={heard === h} onClick={() => setHeard(h)}>{HEARD_LABEL[h]}</Chip>)}</div>
+      <div className="grid grid-cols-2 gap-2"><Field label={path === 'club' ? t('firstNameLatin') : t('firstName')} value={first} onChange={setFirst} dir={path === 'club' ? 'ltr' : undefined} placeholder={path === 'club' ? 'Dana' : undefined} required /><Field label={path === 'club' ? t('lastNameLatin') : t('lastName')} value={last} onChange={setLast} dir={path === 'club' ? 'ltr' : undefined} placeholder={path === 'club' ? 'Levi' : undefined} required /></div>
+      {path === 'club' && <p className="-mt-1 px-1 text-[13px]" style={{ color: JOURNEY.soft }}>{t.rich('latinWhy', { ltr })}</p>}
+      <Field label={t('email')} value={email} onChange={setEmail} type="email" dir="ltr" required />
+      <Field label={t('phone')} value={phone} onChange={setPhone} type="tel" dir="ltr" placeholder="050-0000000" />
+      <p className="mt-1 px-1 text-[13px] font-extrabold" style={{ color: JOURNEY.soft }}>{t('heardQuestion')}</p>
+      <div className="flex flex-wrap gap-2">{HEARD_FROM.map((h) => <Chip key={h} on={heard === h} onClick={() => setHeard(h)}>{t(`heard.${h}`)}</Chip>)}</div>
       {(heard === 'club-member' || heard === 'other' || heard === 'race') && (
-        <Field label={heard === 'club-member' ? 'מי? (לא חובה)' : heard === 'race' ? 'איזה מרוץ? (לא חובה)' : 'ספרו לנו איך'} value={who} onChange={setWho} />
+        <Field label={heard === 'club-member' ? t('whoClubMember') : heard === 'race' ? t('whoRace') : t('whoOther')} value={who} onChange={setWho} />
       )}
     </JourneyScreen>
   );
 
   if (step === 'marathon') return (
-    <JourneyScreen testId="join-marathon" hero={hero('מה הזמן שלך במרתון?', 'הדבוקות שלנו נבנות סביב קצב מרתון — זה המספר שהכי חשוב לנו')}
-      actions={<>{err}<PrimaryButton onClick={() => { if (!parseTime(time)) return setError('הזמן במרתון — למשל 2:41:20'); setDist('marathon'); setNoRace(false); go('pack'); }}>המשך</PrimaryButton></>}>
+    <JourneyScreen testId="join-marathon" hero={hero(t('marathonTitle'), t('marathonSubtitle'))}
+      actions={<>{err}<PrimaryButton onClick={() => { if (!parseTime(time)) return setError(t('errMarathonTime')); setDist('marathon'); setNoRace(false); go('pack'); }}>{t('continue')}</PrimaryButton></>}>
       <Back onClick={() => go('details')} />
       <label className="block rounded-[22px] border-2 border-brand-600 bg-white p-4 text-center">
-        <span className="block text-[12.5px] font-extrabold" style={{ color: JOURNEY.soft }}>הזמן הכי טוב במרתון</span>
+        <span className="block text-[12.5px] font-extrabold" style={{ color: JOURNEY.soft }}>{t('marathonBest')}</span>
         <input value={dist === 'marathon' ? time : ''} onChange={(e) => { setDist('marathon'); setTime(typeClock(e.target.value)); }} inputMode="numeric" placeholder="2:41:20" dir="ltr" data-large
           style={{ fontSize: 40, lineHeight: 1.1 }}
           className="mt-1 w-full bg-transparent text-center font-black tracking-tight text-ink-900 placeholder:text-ink-300 focus:outline-none" />
-        {dist === 'marathon' && secs && <span className="text-[14px] font-black text-brand-600">= <bdi dir="ltr">{paceOf(secs, DISTANCE_KM.marathon)}</bdi> לק״מ</span>}
+        {dist === 'marathon' && secs && <span className="text-[14px] font-black text-brand-600">{t.rich('marathonPace', { pace: paceOf(secs, DISTANCE_KM.marathon), ltr })}</span>}
       </label>
-      <div className="grid grid-cols-2 gap-2"><Field label="איפה" value={race} onChange={setRace} placeholder="מרתון תל אביב" /><Field label="מתי (שנה)" value={year} onChange={setYear} placeholder="2026" dir="ltr" /></div>
+      <div className="grid grid-cols-2 gap-2"><Field label={t('raceWhere')} value={race} onChange={setRace} placeholder={t('raceWherePlaceholder')} /><Field label={t('raceYear')} value={year} onChange={setYear} placeholder="2026" dir="ltr" /></div>
       <button type="button" onClick={() => { setDist('half'); setTime(''); go('fallback'); }}
         className="flex flex-wrap items-center rounded-2xl border-[1.5px] border-dashed border-ink-300 bg-white px-4 py-3 text-start">
-        <b className="flex-1 text-[14.5px] font-black text-ink-900">עוד לא רצתי מרתון</b><span className="text-lg font-black text-brand-600">‹</span>
-        <small className="basis-full text-[12.5px]" style={{ color: JOURNEY.body }}>אז נשאל על חצי מרתון — ואם אין, 10 ק״מ, ואז 5</small>
+        <b className="flex-1 text-[14.5px] font-black text-ink-900">{t('noMarathon')}</b><span className="text-lg font-black text-brand-600">‹</span>
+        <small className="basis-full text-[12.5px]" style={{ color: JOURNEY.body }}>{t('noMarathonSub')}</small>
       </button>
     </JourneyScreen>
   );
 
   if (step === 'fallback') return (
-    <JourneyScreen testId="join-fallback" hero={hero('ומה הזמן הכי טוב שלך?', 'בלי מרתון — לפי הארוך ביותר שרצת, בסדר הזה')}
-      actions={<>{err}<PrimaryButton onClick={() => { if (!noRace && !parseTime(time)) return setError('הזמן — למשל 1:18:40'); go('pack'); }}>המשך</PrimaryButton></>}>
+    <JourneyScreen testId="join-fallback" hero={hero(t('fallbackTitle'), t('fallbackSubtitle'))}
+      actions={<>{err}<PrimaryButton onClick={() => { if (!noRace && !parseTime(time)) return setError(t('errTime')); go('pack'); }}>{t('continue')}</PrimaryButton></>}>
       <Back onClick={() => go('marathon')} />
       {(['half', '10k', '5k'] as const).map((d, i) => (
         <div key={d} className={cn('rounded-2xl border-2 bg-white p-3', dist === d && !noRace ? 'border-brand-600 bg-[#F4F5FF]' : 'border-transparent')}>
           <button type="button" onClick={() => { setDist(d); setNoRace(false); setTime(''); }} className="flex w-full items-center gap-3 text-start">
             <i className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#EEF0FF] text-[13px] font-black not-italic text-brand-600">{i + 1}</i>
-            <span><b className="block text-[15px] font-black text-ink-900">{DISTANCE_LABEL[d]}</b>{i > 0 && <small className="text-[12px]" style={{ color: JOURNEY.soft }}>אם אין {DISTANCE_LABEL[(['half', '10k'] as const)[i - 1]]}</small>}</span>
+            <span><b className="block text-[15px] font-black text-ink-900">{distLabel(d)}</b>{i > 0 && <small className="text-[12px]" style={{ color: JOURNEY.soft }}>{t('ifNone', { distance: distLabel((['half', '10k'] as const)[i - 1]) })}</small>}</span>
           </button>
           {dist === d && !noRace && (
-            <input value={time} onChange={(e) => setTime(typeClock(e.target.value))} inputMode="numeric" dir="ltr" data-large placeholder={d === 'half' ? '1:18:40' : d === '10k' ? '36:30' : '17:45'} aria-label={`זמן ב${DISTANCE_LABEL[d]}`}
+            <input value={time} onChange={(e) => setTime(typeClock(e.target.value))} inputMode="numeric" dir="ltr" data-large placeholder={d === 'half' ? '1:18:40' : d === '10k' ? '36:30' : '17:45'} aria-label={t('timeIn', { distance: distLabel(d) })}
               className="mt-2 h-12 w-full rounded-xl border-[1.5px] border-[#C9CCF5] bg-white px-3 text-center text-xl font-black text-ink-900 focus:outline-none" />
           )}
         </div>
       ))}
       <button type="button" onClick={() => { setNoRace(true); setTime(''); }} aria-pressed={noRace}
         className={cn('rounded-2xl border-2 bg-white p-3 text-start', noRace ? 'border-brand-600 bg-[#F4F5FF]' : 'border-transparent')}>
-        <b className="block text-[14.5px] font-black text-ink-900">עוד לא רצתי תחרות</b><small className="text-[12.5px]" style={{ color: JOURNEY.body }}>נציע לך את האקדמיה — שם מתחילים מכל רמה</small>
+        <b className="block text-[14.5px] font-black text-ink-900">{t('noRace')}</b><small className="text-[12.5px]" style={{ color: JOURNEY.body }}>{t('noRaceSub')}</small>
       </button>
     </JourneyScreen>
   );
 
   // step === 'pack'
   const academyFirst = noRace || tooSlow;
+  // Above the packs when the time says the academy, below them otherwise.
+  const academyCard = slowest && (
+    <JourneyCard className="!bg-[#F1EBFF]">
+      <b className="block text-[14.5px] font-black text-[#3B1F8F]">{t.rich('slowerTitle', { pace: paceOf(slowest.goal, DISTANCE_KM.marathon), ltr })}</b>
+      <small className="mt-0.5 block text-[12.5px] text-[#4B3A7A]">{t('slowerDesc')}</small>
+      <button type="button" onClick={toAcademy} className="mt-2 min-h-[40px] rounded-xl bg-[#7C3AED] px-3.5 text-[13.5px] font-black text-white">{t('toAcademy')}</button>
+    </JourneyCard>
+  );
   return (
-    <JourneyScreen testId="join-pack" hero={hero('באיזו דבוקה?', 'הדבוקות של המועדון רצות מהר: המטרה של כל אחת היא זמן במרתון')}
-      actions={<>{err}<PrimaryButton disabled={busy} onClick={() => void submit()}>{busy ? 'שולח…' : 'שליחה'}</PrimaryButton></>}>
+    <JourneyScreen testId="join-pack" hero={hero(t('packTitle'), t('packSubtitle'))}
+      actions={<>{err}<PrimaryButton disabled={busy} onClick={() => void submit()}>{busy ? t('sending') : t('send')}</PrimaryButton></>}>
       <Back onClick={() => go(dist === 'marathon' && !noRace ? 'marathon' : 'fallback')} />
       {/* The address every mail from here goes to, said back once before sending: a typo
           in the name part (grosfeldofr@) is invisible to any checker (2026-10-20). */}
       <p className="rounded-2xl bg-white px-3.5 py-2.5 text-[13.5px]" style={{ color: JOURNEY.body }} data-testid="join-email-echo">
-        המייל שלך: <bdi dir="ltr" className="font-black text-ink-900">{email.trim().toLowerCase()}</bdi> · <button type="button" onClick={() => go('details')} className="font-black text-brand-600">שינוי</button>
+        {t.rich('yourEmail', { email: email.trim().toLowerCase(), ltr: (c) => <bdi dir="ltr" className="font-black text-ink-900">{c}</bdi> })} · <button type="button" onClick={() => go('details')} className="font-black text-brand-600">{t('change')}</button>
       </p>
       {marathonEq != null && (
         <p className={cn('rounded-2xl px-3.5 py-2.5 text-[14px]', academyFirst ? 'bg-[#F1EBFF] text-[#3B1F8F]' : 'bg-[#FFF1E8] text-[#7A2E08]')}>
-          לפי <b dir="ltr">{clock(secs!)}</b> ב{DISTANCE_LABEL[dist]}{dist !== 'marathon' && <> (מרתון משוער <bdi dir="ltr">{clock(marathonEq)}</bdi>)</>} — {rec ? <><b>{`דבוקה ${rec.index + 1}`}</b> מתאימה לך</> : <b>האקדמיה מתאימה לך יותר</b>}
+          {t.rich('recTime', { time: clock(secs!), distance: distLabel(dist), num: (c) => <b dir="ltr">{c}</b> })}
+          {dist !== 'marathon' && <>{' '}{t.rich('estimatedMarathon', { time: clock(marathonEq), ltr })}</>}
+          {' — '}
+          {rec ? t.rich('recPack', { n: rec.index + 1, b: (c) => <b>{c}</b> }) : t.rich('recAcademy', { b: (c) => <b>{c}</b> })}
         </p>
       )}
-      {academyFirst && slowest && (<JourneyCard className="!bg-[#F1EBFF]">
-          <b className="block text-[14.5px] font-black text-[#3B1F8F]">🎯 קצב איטי מ־<bdi dir="ltr">{paceOf(slowest.goal, DISTANCE_KM.marathon)}</bdi> לק״מ במרתון?</b>
-          <small className="mt-0.5 block text-[12.5px] text-[#4B3A7A]">האקדמיה בנויה בשבילך — תוכנית אישית ומאמן, מסאב 3 ועד מתחילים מאפס.</small>
-          <button type="button" onClick={toAcademy} className="mt-2 min-h-[40px] rounded-xl bg-[#7C3AED] px-3.5 text-[13.5px] font-black text-white">עבור למסלול האקדמיה ‹</button>
-        </JourneyCard>)}
+      {academyFirst && academyCard}
       {packs.map((p) => (
         <button key={p.id} type="button" onClick={() => setGroupId(p.id)} aria-pressed={groupId === p.id}
           className={cn('flex items-center gap-3 rounded-[18px] border-2 bg-white p-3 text-start', groupId === p.id ? 'border-brand-600 bg-[#F4F5FF]' : 'border-transparent')}>
           <i className="h-[54px] w-2.5 shrink-0 rounded-md" style={{ background: (GROUP_HEX as readonly string[])[p.index] ?? '#9A9BA5' }} />
           <span className="min-w-0 flex-1">
-            <b className="block text-[15.5px] font-black text-ink-900">דבוקה {p.index + 1}{rec?.id === p.id ? ' · מומלץ' : ''}</b>
-            <small className="block text-[12.5px] font-bold text-ink-700">מרתון מתחת ל־<bdi dir="ltr">{clock(p.goal).replace(/:00$/, '')}</bdi></small>
-            <small className="block text-[11.5px]" style={{ color: JOURNEY.soft }}>בערך: 10 ק״מ ב־<bdi dir="ltr">{clock(equivalent(p.goal, 'marathon', '10k'))}</bdi> · חצי ב־<bdi dir="ltr">{clock(equivalent(p.goal, 'marathon', 'half')).replace(/:\d\d$/, '')}</bdi></small>
+            <b className="block text-[15.5px] font-black text-ink-900">{t(rec?.id === p.id ? 'packNameRecommended' : 'packName', { n: p.index + 1 })}</b>
+            <small className="block text-[12.5px] font-bold text-ink-700">{t.rich('marathonUnder', { time: clock(p.goal).replace(/:00$/, ''), ltr })}</small>
+            <small className="block text-[11.5px]" style={{ color: JOURNEY.soft }}>{t.rich('packRoughly', { tenK: clock(equivalent(p.goal, 'marathon', '10k')), half: clock(equivalent(p.goal, 'marathon', 'half')).replace(/:\d\d$/, ''), ltr })}</small>
           </span>
           <span className="min-w-[72px] shrink-0 text-center">
             <b className="block text-[26px] font-black leading-none tracking-tight text-ink-900"><bdi dir="ltr">{paceOf(p.goal, DISTANCE_KM.marathon)}</bdi></b>
-            <small className="text-[11px] font-extrabold text-ink-500">לק״מ</small>
-            <em className="block text-[11px] font-black not-italic text-brand-600">{kmh(p.goal, DISTANCE_KM.marathon)} קמ״ש</em>
+            <small className="text-[11px] font-extrabold text-ink-500">{t('perKm')}</small>
+            <em className="block text-[11px] font-black not-italic text-brand-600">{t('kmh', { speed: String(kmh(p.goal, DISTANCE_KM.marathon)) })}</em>
           </span>
         </button>
       ))}
-      {!academyFirst && slowest && (
-        <JourneyCard className="!bg-[#F1EBFF]">
-          <b className="block text-[14.5px] font-black text-[#3B1F8F]">🎯 קצב איטי מ־<bdi dir="ltr">{paceOf(slowest.goal, DISTANCE_KM.marathon)}</bdi> לק״מ במרתון?</b>
-          <small className="mt-0.5 block text-[12.5px] text-[#4B3A7A]">האקדמיה בנויה בשבילך — תוכנית אישית ומאמן, מסאב 3 ועד מתחילים מאפס.</small>
-          <button type="button" onClick={toAcademy} className="mt-2 min-h-[40px] rounded-xl bg-[#7C3AED] px-3.5 text-[13.5px] font-black text-white">עבור למסלול האקדמיה ‹</button>
-        </JourneyCard>
-      )}
+      {!academyFirst && academyCard}
       <button type="button" onClick={() => setInterest((v) => !v)} aria-pressed={interest}
         className="flex min-h-[52px] items-center justify-between rounded-2xl bg-white px-3.5 text-start">
-        <b className="text-[14px] font-black text-ink-900">מעניין אותי לשמוע גם על האקדמיה</b>
+        <b className="text-[14px] font-black text-ink-900">{t('interest')}</b>
         <span className={cn('relative h-7 w-12 shrink-0 rounded-full transition-colors', interest ? 'bg-brand-600' : 'bg-ink-300')}>
           <i className={cn('absolute top-0.5 h-6 w-6 rounded-full bg-white transition-all', interest ? 'start-0.5' : 'end-0.5')} />
         </span>

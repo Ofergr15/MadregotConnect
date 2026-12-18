@@ -1,4 +1,5 @@
 import type { createServerClient } from '@/lib/supabase/server';
+import { persistRefreshedGarminTokens } from '@/lib/garmin/persist-tokens';
 import { GarminClient } from './client';
 import { matchAthleteActivities } from '@/lib/plans/match-athlete-activities';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
@@ -210,6 +211,7 @@ export async function backfillGarminWorkoutIds(
     try {
       const client = new GarminClient(athlete.garmin_auth as any);
       filledForAthlete = pairListWorkoutIds(pending, await listCovering(client, pending));
+      await persistRefreshedGarminTokens(supabase, athlete.id, client);
     } catch (e: any) {
       errors.push(`${athlete.id}: ${e.message}`);
       continue;

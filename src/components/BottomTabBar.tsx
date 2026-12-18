@@ -55,6 +55,7 @@ const OPERATOR_PRIMARY_ORDER = ['dashboard', 'people', 'content', 'coach-tools']
 export function BottomTabBar() {
   const pathname = usePathname();
   const t = useTranslations('nav');
+  const tb = useTranslations('bottomTabBar');
   const [moreOpen, setMoreOpen] = useState(false);
   const superUser = useIsSuperUser();
   // Tabs a new role just added (RoleWelcome), marked "חדש" until each is opened once.
@@ -171,10 +172,10 @@ export function BottomTabBar() {
         )}
       >
         {isNew && (
-          <span className="absolute top-0.5 left-1/2 -translate-x-1/2 rounded-[6px] bg-brand-600 px-1.5 text-[9px] font-bold leading-[14px] text-white">חדש</span>
+          <span className="absolute top-0.5 left-1/2 -translate-x-1/2 rounded-[6px] bg-brand-600 px-1.5 text-[9px] font-bold leading-[14px] text-white">{tb('newBadge')}</span>
         )}
         {!isNew && (tab === 'coach-tools' || tab === 'coach-today') && attentionDot && (
-          <span className="absolute top-0.5 left-1/2 ms-2 flex h-[17px] min-w-[17px] items-center justify-center rounded-full border-2 border-card bg-accent-red px-1 text-[10px] font-extrabold leading-none text-white tabular-nums" aria-label={`${attentionCount} מחכים לתשובה`}>
+          <span className="absolute top-0.5 left-1/2 ms-2 flex h-[17px] min-w-[17px] items-center justify-center rounded-full border-2 border-card bg-accent-red px-1 text-[10px] font-extrabold leading-none text-white tabular-nums" aria-label={tb('awaitingReply', { count: attentionCount })}>
             {attentionCount > 9 ? '9+' : attentionCount}
           </span>
         )}
@@ -275,11 +276,11 @@ export function BottomTabBar() {
               {/* Photos (2026-10-18): the club's Drive folders — see /dashboard/photos. */}
               <MoreCard icon={Camera} label={t('photos' as any)} href="/dashboard/photos" active={isActive('/dashboard/photos')} onClick={() => setMoreOpen(false)} />
               {/* The live tour, being tried (2026-10-19): the super user starts it here. */}
-              {superUser && <MoreCard icon={Compass} label="סיור באפליקציה" active={false} onClick={() => { setMoreOpen(false); setTimeout(startLiveTour, 350); }} />}
+              {superUser && <MoreCard icon={Compass} label={tb('appTour')} active={false} onClick={() => { setMoreOpen(false); setTimeout(startLiveTour, 350); }} />}
               {/* The coach tour (lib/tour), replayed: everyone who coaches, and the super user. */}
               {/* Behind the club switch (lib/tour/switch.ts): coaches see it only when it is on; the
                   super user always, as a preview while it is off. */}
-              {((isStaffView && coachTour.on) || superUser) && <MoreCard icon={GraduationCap} label={!coachTour.on ? 'סיור מאמן (כבוי לכולם)' : 'סיור מאמן'} active={false} onClick={() => { setMoreOpen(false); setTimeout(() => window.dispatchEvent(new CustomEvent(TOUR_REPLAY_EVENT, { detail: 'coach' })), 350); }} />}
+              {((isStaffView && coachTour.on) || superUser) && <MoreCard icon={GraduationCap} label={!coachTour.on ? tb('coachTourOff') : tb('coachTour')} active={false} onClick={() => { setMoreOpen(false); setTimeout(() => window.dispatchEvent(new CustomEvent(TOUR_REPLAY_EVENT, { detail: 'coach' })), 350); }} />}
             </div>
           </div>
 
@@ -310,7 +311,7 @@ export function BottomTabBar() {
               the maintenance screen and for the desktop entry point. */}
           {(isSuper || viewMode) && (
             <div>
-              <p className={cn('px-1 mb-2 text-2xs font-bold uppercase tracking-wider', 'text-ink-400')}>תצוגה כמשתמש</p>
+              <p className={cn('px-1 mb-2 text-2xs font-bold uppercase tracking-wider', 'text-ink-400')}>{tb('viewAsHeading')}</p>
               <div className="grid grid-cols-3 gap-3">
                 {VIEW_AS_SCENARIOS.filter(sc => sc.mode !== MAINTENANCE_MODE).map(sc => (
                   <MoreCard
@@ -322,9 +323,9 @@ export function BottomTabBar() {
                   />
                 ))}
                 {/* A person rather than a role: the whole app as they see it. */}
-                <MoreCard icon={UserSearch} label="אדם…" active={false} onClick={() => { setMoreOpen(false); openViewAsChooser('person'); }} />
+                <MoreCard icon={UserSearch} label={tb('viewAsPerson')} active={false} onClick={() => { setMoreOpen(false); openViewAsChooser('person'); }} />
                 {viewMode && (
-                  <MoreCard icon={LogOut} label="חזרה לתצוגה שלי" active={false} onClick={() => stopViewAs()} />
+                  <MoreCard icon={LogOut} label={tb('backToMyView')} active={false} onClick={() => stopViewAs()} />
                 )}
               </div>
             </div>
