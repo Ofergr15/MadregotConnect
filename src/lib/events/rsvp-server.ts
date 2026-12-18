@@ -16,8 +16,13 @@ export async function rebalanceWaitlist(db: SupabaseClient, eventId: string, cap
   const rows = (waiting ?? []) as Array<{ id: string; athlete_id: string }>;
   const ids = promotionsFor(capacity, registered ?? 0, rows);
   if (!ids.length) return [];
-  const { error } = await db.from('event_registrations').update({ status: 'registered' }).in('id', ids).eq('status', 'waitlisted');
+  // Conditional on still being waitlisted, and only the rows THIS call flipped are reported:
+  // two rebalances racing compute the same ids, and the second must not announce (or count)
+  // promotions the first already made.
+  const { data: flipped, error } = await db.from('event_registrations').update({ status: 'registered' }).in('id', ids).eq('status', 'waitlisted')
+    .select('id');
   if (error) throw error;
+  const done = new Set(((flipped ?? []) as Array<{ id: string }>).map((r) => r.id));
   const byId = new Map(rows.map((r) => [r.id, r.athlete_id]));
-  return ids.map((id) => byId.get(id)!).filter(Boolean);
+  return ids.filter((id) => done.has(id)).map((id) => byId.get(id)!).filter(Boolean);
 }
