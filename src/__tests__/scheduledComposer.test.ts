@@ -141,11 +141,19 @@ describe('dryRunDueComposerItems', () => {
 });
 
 describe('/api/admin/scheduled-composer', () => {
-  const approver = { denied: null, caller: { athleteId: 'm1', email: 'm@x', role: 'coach', canApprove: true, isStaff: true, isSuperUser: false } };
+  // Q-187: writing is admin-only now — the fixture that writes is an admin; an approver coach is refused below.
+  const approver = { denied: null, caller: { athleteId: 'm1', email: 'm@x', role: 'admin', canApprove: true, isStaff: true, isSuperUser: false } };
+  const approverCoach = { denied: null, caller: { athleteId: 'm2', email: 'm2@x', role: 'coach', canApprove: true, isStaff: true, isSuperUser: false } };
   const coach = { denied: null, caller: { athleteId: 'c1', email: 'c@x', role: 'coach', canApprove: false, isStaff: true, isSuperUser: false } };
   const post = async (body: unknown) => (await import('@/app/api/admin/scheduled-composer/route')).POST(new Request('http://x', { method: 'POST', body: JSON.stringify(body) }));
 
-  it('an approver creates one, with its next time and the creator recorded', async () => {
+  it('an approver coach (not admin) can no longer create one (Q-187)', async () => {
+    requireStaffCaller.mockResolvedValue(approverCoach);
+    const { POST } = await import('@/app/api/admin/scheduled-composer/route');
+    const res = await POST(new Request('http://x/api/admin/scheduled-composer', { method: 'POST', body: '{}' }));
+    expect(res.status).toBe(403);
+  });
+  it('an admin creates one, with its next time and the creator recorded', async () => {
     requireStaffCaller.mockResolvedValue(approver);
     tables['scheduled_composer_items:insert'] = { data: { ...due, id: 'new' }, error: null };
     const res = await post(base);

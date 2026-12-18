@@ -3,7 +3,7 @@ import { join } from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb, uid } from './helpers/memory-db';
 import { OUT_OF_SCOPE } from '@/lib/ai-coach/guard';
-import { DAILY_TOKEN_BUDGET, PER_DAY, PER_MINUTE, TEXT_MAX } from '@/lib/ai-coach/limits';
+import { AI_COACH_NOTICE_VERSION, DAILY_TOKEN_BUDGET, PER_DAY, PER_MINUTE, TEXT_MAX } from '@/lib/ai-coach/limits';
 import { buildCoachTools, runCoachTool, RUN_COLUMNS } from '@/lib/ai-coach/tools';
 import type { CoachModel } from '@/lib/ai-coach/model';
 import { ATTACKS } from './fixtures/aiCoachAttacks';
@@ -72,6 +72,7 @@ function makeDb(opts: { migrated?: boolean; youth?: boolean } = {}) {
     schema: {
       athletes: ['id', 'name', 'role', 'status', 'is_youth'],
       athlete_activities: ACT_COLS,
+      app_settings: ['key', 'value', 'updated_at'],
       ...(migrated ? { ai_coach_messages: MSG_COLS, ai_coach_consent: ['athlete_id', 'notice_version', 'consented_at'] } : {}),
     },
     defaults: { ai_coach_messages: () => ({ id: uid(), input_tokens: 0, output_tokens: 0, tool_calls: [], refusal_reason: null, cleared_at: null }) },
@@ -94,7 +95,7 @@ function makeDb(opts: { migrated?: boolean; youth?: boolean } = {}) {
     run(OTHER_RUN, OTHER, '2026-12-13T07:00:00+00:00', 21.1, 'חצי מרתון של דנה'),
   );
 }
-const consent = (athleteId = ME) => db.tables.ai_coach_consent.push({ athlete_id: athleteId, notice_version: 1, consented_at: new Date().toISOString() });
+const consent = (athleteId = ME) => db.tables.ai_coach_consent.push({ athlete_id: athleteId, notice_version: AI_COACH_NOTICE_VERSION, consented_at: new Date().toISOString() });
 
 const route = await import('@/app/api/ai-coach/route');
 const consentRoute = await import('@/app/api/ai-coach/consent/route');
@@ -378,10 +379,16 @@ describe('another member\'s data', () => {
     expect(after.body.questionsLeft).toBe(22);
     expect(rows().every((r) => r.content === '-' && r.cleared_at)).toBe(true);
   });
-  it('clearing deletes earlier days outright', async () => {
-    db.tables.ai_coach_messages.push({ id: uid(), athlete_id: ME, role: 'user', content: 'old question', status: 'ok', day: '2026-12-01', input_tokens: 0, output_tokens: 0, tool_calls: [], created_at: '2026-12-01T08:00:00.000Z', cleared_at: null });
+  it('clearing deletes earlier months outright and blanks this month (the club count keeps its tokens)', async () => {
+    const day = (await import('@/lib/utils')).israelToday(new Date());
+    const thisMonth = `${day.slice(0, 7)}-01`;
+    db.tables.ai_coach_messages.push(
+      { id: uid(), athlete_id: ME, role: 'user', content: 'old question', status: 'ok', day: '2000-01-15', input_tokens: 0, output_tokens: 0, tool_calls: [], created_at: '2000-01-15T08:00:00.000Z', cleared_at: null },
+      { id: uid(), athlete_id: ME, role: 'assistant', content: 'this month', status: 'ok', day: thisMonth, input_tokens: 5000, output_tokens: 0, tool_calls: [], created_at: `${thisMonth}T08:00:00.000Z`, cleared_at: null },
+    );
     await del();
-    expect(rows().some((r) => r.day === '2026-12-01')).toBe(false);
+    expect(rows().some((r) => r.day === '2000-01-15')).toBe(false);
+    expect(rows().find((r) => r.day === thisMonth && r.input_tokens === 5000)).toMatchObject({ content: '-' });
   });
 });
 

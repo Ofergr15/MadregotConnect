@@ -80,7 +80,7 @@
   "src/lib/feedback/prompts-server.ts": 2,
   "src/lib/garmin/activity-detail.ts": 2,
   "src/lib/garmin/auth-mfa.ts": 8,
-  "src/lib/garmin/client.ts": 15,
+  "src/lib/garmin/client.ts": 12,
   "src/lib/garmin/delivery-failure.ts": 1,
   "src/lib/garmin/executed-workout.ts": 2,
   "src/lib/garmin/laps.ts": 2,

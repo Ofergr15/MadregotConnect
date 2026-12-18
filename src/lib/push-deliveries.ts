@@ -26,7 +26,8 @@ export function stateOf(r: Pick<DeliveryRow, 'accepted' | 'error' | 'shown_at' |
   if (r.shown_at) return 'shown';
   if (r.error === 'no-device') return 'no_device';
   // A dry run (lib/push-dry-run) sent nothing, so it is never judged as shown or not.
-  if (r.error === 'muted' || r.error === 'maintenance' || r.error?.startsWith('dry-run')) return 'muted';
+  // 'quiet' is the recipient's own quiet hours (push.ts): held back on purpose, not refused.
+  if (r.error === 'muted' || r.error === 'maintenance' || r.error === 'quiet' || r.error?.startsWith('dry-run')) return 'muted';
   if (!r.accepted) return 'refused';
   return now - Date.parse(r.sent_at) < CONFIRM_MS ? 'waiting' : 'not_shown';
 }
@@ -39,7 +40,8 @@ export function tally(rows: DeliveryRow[], now = Date.now()): Tally {
     if (s === 'no_device') { t.noDevice++; continue; }
     if (s === 'muted') { t.muted++; continue; }
     t.sent++;
-    if (r.accepted) t.accepted++;
+    // A send that timed out but showed was taken; else shownRate counts it as shown AND refused.
+    if (r.accepted || s === 'shown') t.accepted++;
     if (s === 'shown') t.shown++; else if (s === 'not_shown') t.notShown++; else if (s === 'waiting') t.waiting++;
   }
   return t;
@@ -56,7 +58,8 @@ export async function readDeliveries(db: Db, sinceIso: string): Promise<Delivery
   for (let from = 0; from < 20_000; from += 1000) {
     const { data, error } = await db.from('push_deliveries')
       .select('id, nid, athlete_id, subscription_id, kind, title, sent_at, accepted, error, shown_at')
-      .gte('sent_at', sinceIso).order('sent_at', { ascending: false }).range(from, from + 999);
+      // One push's rows share a sent_at: without the id tiebreak a page can repeat or skip some.
+      .gte('sent_at', sinceIso).order('sent_at', { ascending: false }).order('id').range(from, from + 999);
     if (error) return out.length ? out : null; // 171 not pasted: null
     out.push(...((data || []) as DeliveryRow[]));
     if (!data || data.length < 1000) break;

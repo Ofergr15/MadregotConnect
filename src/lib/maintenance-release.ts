@@ -26,10 +26,13 @@ export async function releaseFromMaintenance(athlete: {
   email?: string | null;
 }): Promise<{ on: boolean; released: boolean }> {
   const supabase = createServerClient();
-  const { data } = await supabase
+  const { data, error: readError } = await supabase
     .from('app_settings')
     .select('key, value')
     .in('key', ['maintenance_mode', 'maintenance_allow']);
+  // A failed read is not "the club is open": answering that would tell the admin
+  // there was nothing to release while the person stays blocked. Callers log it.
+  if (readError) throw readError;
   const map = Object.fromEntries((data || []).map((r: { key: string; value: string }) => [r.key, r.value]));
   const on = map['maintenance_mode'] === 'on';
   // Nothing to release from. Deliberately does NOT pre-authorise anybody for the
