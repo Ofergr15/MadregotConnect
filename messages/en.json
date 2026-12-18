@@ -11817,5 +11817,21 @@
     "sw_share_sub": "Picks a runner from each pack and shares, gets the morning alert",
     "viewGroup": "By group",
     "viewPerson": "Each person and what they have"
+  },
+  "podiumParts": {
+    "andHours": "{count, plural, =1 {and 1 hour} other {and # hours}}",
+    "days": "{count, plural, =1 {1 day} other {# days}}",
+    "fewer": "One less",
+    "hours": "{count, plural, =1 {1 hour} other {# hours}}",
+    "left": "{span} left",
+    "leftDaysHours": "{days} {andHours} left",
+    "leftMinute": "1 minute left",
+    "leftMinutes": "{count} minutes left",
+    "noImage": "No image",
+    "noPrice": "No price",
+    "noPriceOnSite": "No price on the site",
+    "oneMore": "One more",
+    "perUnit": "{price} per unit",
+    "unavailable": "Temporarily unavailable"
   }
 }

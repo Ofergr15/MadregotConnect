@@ -144,7 +144,6 @@
   "components/photos/MediaViewer.tsx",
   "components/podium/PodiumCard.tsx",
   "components/podium/ReceivePanels.tsx",
-  "components/podium/parts.tsx",
   "components/profile/PaceAtHrCard.tsx",
   "components/profile/ProfileOverview.tsx",
   "components/publish/SurveySettings.tsx",

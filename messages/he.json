@@ -11817,5 +11817,21 @@
     "sw_share_sub": "בוחר רץ מכל דבוקה ומשתף, מקבל את ההתראה של הבוקר",
     "viewGroup": "לפי קבוצות",
     "viewPerson": "כל אחד ומה יש לו"
+  },
+  "podiumParts": {
+    "andHours": "{count, plural, =1 {ושעה} =2 {ושעתיים} other {ו-# שעות}}",
+    "days": "{count, plural, =1 {יום} =2 {יומיים} other {# ימים}}",
+    "fewer": "פחות",
+    "hours": "{count, plural, =1 {שעה} =2 {שעתיים} other {# שעות}}",
+    "left": "עוד {span}",
+    "leftDaysHours": "עוד {days} {andHours}",
+    "leftMinute": "עוד דקה",
+    "leftMinutes": "עוד {count} דקות",
+    "noImage": "אין תמונה",
+    "noPrice": "אין מחיר",
+    "noPriceOnSite": "אין מחיר באתר",
+    "oneMore": "עוד אחד",
+    "perUnit": "{price} ליחידה",
+    "unavailable": "זמנית לא זמין"
   }
 }

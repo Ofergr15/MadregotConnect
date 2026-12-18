@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { createTranslator } from 'next-intl';
+import he from '../../messages/he.json';
+import en from '../../messages/en.json';
 import {
   approvalAfter, budgetOf, buyNGetOne, cleanItems, dealNudge, orderTotal, overBy, podiumCsv, podiumName, roundState, roundTotals,
   englishName, hebrewName, type PodiumProduct,
@@ -150,10 +153,16 @@ describe('podium receiving', () => {
 });
 
 describe('podium time left (Hebrew)', () => {
+  const at = (h: number) => new Date(Date.UTC(2026, 9, 27, 8) + h * 3600_000).toISOString();
+  const now = Date.UTC(2026, 9, 27, 8);
+  // The JSON-typed translator is stricter than the hook's; the runtime is the same.
+  type PartsT = Parameters<typeof import('@/components/podium/parts').timeLeftWith>[0];
+  const translator = (locale: 'he' | 'en') =>
+    createTranslator({ locale, messages: locale === 'he' ? he : en, namespace: 'podiumParts' }) as unknown as PartsT;
   it('reads naturally', async () => {
-    const { timeLeft } = await import('@/components/podium/parts');
-    const at = (h: number) => new Date(Date.UTC(2026, 9, 27, 8) + h * 3600_000).toISOString();
-    const now = Date.UTC(2026, 9, 27, 8);
+    const { timeLeftWith } = await import('@/components/podium/parts');
+    const t = translator('he');
+    const timeLeft = (iso: string, n: number) => timeLeftWith(t, iso, n);
     expect(timeLeft(at(49), now)).toBe('עוד יומיים ושעה');
     expect(timeLeft(at(50), now)).toBe('עוד יומיים ושעתיים');
     expect(timeLeft(at(77), now)).toBe('עוד 3 ימים ו-5 שעות');
@@ -161,6 +170,24 @@ describe('podium time left (Hebrew)', () => {
     expect(timeLeft(at(2), now)).toBe('עוד שעתיים');
     expect(timeLeft(at(0.5), now)).toBe('עוד 30 דקות');
     expect(timeLeft(at(-1), now)).toBeNull();
+    // The rest of the pre-i18n wording, unchanged (#156).
+    expect(timeLeft(at(25), now)).toBe('עוד יום ושעה');
+    expect(timeLeft(at(27), now)).toBe('עוד יום ו-3 שעות');
+    expect(timeLeft(at(72), now)).toBe('עוד 3 ימים');
+    expect(timeLeft(at(1), now)).toBe('עוד שעה');
+    expect(timeLeft(at(5), now)).toBe('עוד 5 שעות');
+    expect(timeLeft(at(1 / 60), now)).toBe('עוד דקה');
+  });
+  it('reads in English from podiumParts', async () => {
+    const { timeLeftWith } = await import('@/components/podium/parts');
+    const t = translator('en');
+    expect(timeLeftWith(t, at(49), now)).toBe('2 days and 1 hour left');
+    expect(timeLeftWith(t, at(77), now)).toBe('3 days and 5 hours left');
+    expect(timeLeftWith(t, at(24), now)).toBe('1 day left');
+    expect(timeLeftWith(t, at(2), now)).toBe('2 hours left');
+    expect(timeLeftWith(t, at(0.5), now)).toBe('30 minutes left');
+    expect(timeLeftWith(t, at(1 / 60), now)).toBe('1 minute left');
+    expect(timeLeftWith(t, at(-1), now)).toBeNull();
   });
 });
 
