@@ -11191,5 +11191,17 @@
     "uploadFailed": "ההעלאה נכשלה",
     "uploading": "מעלה…",
     "wait": "רגע…"
+  },
+  "storiesHome": {
+    "birthdaysNone": "אין השבוע",
+    "birthdaysThisWeek": "{count} השבוע",
+    "sectionAir": "באוויר עכשיו",
+    "sectionScheduled": "מתוזמן השבוע",
+    "sectionTesting": "בבדיקה",
+    "stories": "סיפורים",
+    "tagAir": "באוויר",
+    "tagScheduled": "מתוזמן",
+    "tagTesting": "בדיקה",
+    "weeklyAt": "שבת {time}"
   }
 }

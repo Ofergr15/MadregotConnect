@@ -146,7 +146,6 @@
   "components/coach-space/Week.tsx",
   "components/coach-space/shared.tsx",
   "components/content/PhotoFolders.tsx",
-  "components/content/StoriesHome.tsx",
   "components/content/SurveyResults.tsx",
   "components/content/hub-ui.tsx",
   "components/content/share-ui.tsx",

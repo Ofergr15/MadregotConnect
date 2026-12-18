@@ -11191,5 +11191,17 @@
     "uploadFailed": "Upload failed",
     "uploading": "Uploading…",
     "wait": "One moment…"
+  },
+  "storiesHome": {
+    "birthdaysNone": "None this week",
+    "birthdaysThisWeek": "{count} this week",
+    "sectionAir": "On air now",
+    "sectionScheduled": "Scheduled this week",
+    "sectionTesting": "In testing",
+    "stories": "Stories",
+    "tagAir": "On air",
+    "tagScheduled": "Scheduled",
+    "tagTesting": "Testing",
+    "weeklyAt": "Saturday {time}"
   }
 }
