@@ -392,10 +392,7 @@ export const MFA_RESUME_EXPIRED_ERROR = 'פג תוקף ההתחברות. יש ל
  * Only the sealed ticket is exchanged — this never posts a code to Garmin's SSO, so a spent code
  * can't come back as "MFA verify - no ticket".
  */
-export async function garminResumeMfa(resumeSessionId: string): Promise<
-  | { success: true; tokens: { oauth1: any; oauth2: any } }
-  | { error: string; resumeSessionId?: string }
-> {
+export async function garminResumeMfa(resumeSessionId: string): ReturnType<typeof exchangeOrResume> {
   const session = decryptSession(resumeSessionId);
   if (!session?.ticket) return { error: MFA_RESUME_EXPIRED_ERROR };
   if (garminBrakeRemaining() > 0) return { error: GARMIN_RATE_LIMITED_ERROR, resumeSessionId };
