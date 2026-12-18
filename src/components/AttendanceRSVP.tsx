@@ -5,8 +5,11 @@ import { useTranslations } from 'next-intl';
 import { CheckCircle2, XCircle, Users } from 'lucide-react';
 import { cn, getPlanWeekStart } from '@/lib/utils';
 import { apiHeaders } from '@/lib/api';
+import { packLabel } from '@/lib/attendance/lineup';
 
-const GROUP_PRESETS = ['דבוקה 1', 'דבוקה 2', 'דבוקה 3'];
+// The saved group_label stays the Hebrew "<pack> N" the lineup and the coach views read
+// (lib/attendance/lineup); only the button text follows the UI language.
+const GROUP_PRESETS = [0, 1, 2].map(packLabel);
 
 export interface AttendanceStatus { answered: boolean; attending: boolean | null }
 
@@ -16,6 +19,7 @@ export interface AttendanceStatus { answered: boolean; attending: boolean | null
 // answers: coming? + which דבוקה.
 export function AttendanceRSVP({ workoutLabel, weekStart: weekStartProp, day: dayProp, dayBefore, workoutHour, hideIfAnswered, variant = 'card', onStatusChange }: { workoutLabel?: string; weekStart?: string; day?: number; dayBefore?: boolean; workoutHour?: number; hideIfAnswered?: boolean; variant?: 'card' | 'inline'; onStatusChange?: (status: AttendanceStatus) => void }) {
   const t = useTranslations('attendance');
+  const tr = useTranslations('attendanceRsvp');
   const [athleteId, setAthleteId] = useState('');
   const weekStart = weekStartProp ?? getPlanWeekStart(new Date());
   const day = dayProp ?? new Date().getDay();
@@ -167,7 +171,7 @@ export function AttendanceRSVP({ workoutLabel, weekStart: weekStartProp, day: da
           <div className="pt-1">
             <p className="mb-1.5 text-2xs font-light text-ink-400" dir="rtl">{t('whichGroup')}</p>
             <div className="flex flex-wrap gap-2">
-              {GROUP_PRESETS.map(g => (
+              {GROUP_PRESETS.map((g, i) => (
                 <button
                   key={g}
                   onClick={() => { setGroup(g); setCustomGroup(''); submitGroup(g, ''); }}
@@ -175,7 +179,7 @@ export function AttendanceRSVP({ workoutLabel, weekStart: weekStartProp, day: da
                     group === g ? 'bg-brand-600 text-white font-bold' : 'bg-card text-ink-700 border border-ink-300 font-light')}
                   dir="rtl"
                 >
-                  {g}
+                  {tr('packPreset', { n: i + 1 })}
                 </button>
               ))}
             </div>
@@ -238,7 +242,7 @@ export function AttendanceRSVP({ workoutLabel, weekStart: weekStartProp, day: da
 
           <p className="text-xs font-semibold text-ink-400 mb-2" dir="rtl">{t('whichGroup')}</p>
           <div className="flex flex-wrap gap-2">
-            {GROUP_PRESETS.map(g => (
+            {GROUP_PRESETS.map((g, i) => (
               <button
                 key={g}
                 onClick={() => { setGroup(g); setCustomGroup(''); submitGroup(g, ''); }}
@@ -246,7 +250,7 @@ export function AttendanceRSVP({ workoutLabel, weekStart: weekStartProp, day: da
                   group === g ? 'bg-brand-600 text-white' : 'bg-page/50 text-ink-500 hover:bg-ink-300/40')}
                 dir="rtl"
               >
-                {g}
+                {tr('packPreset', { n: i + 1 })}
               </button>
             ))}
           </div>

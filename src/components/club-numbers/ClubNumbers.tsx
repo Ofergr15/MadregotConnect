@@ -60,21 +60,21 @@ const mmss = (v: number | null) => (v == null ? '—' : `${Math.floor(v)}:${Stri
 // ── small pieces ────────────────────────────────────────────────────────────────────
 
 function Card({ children, className, href }: { children: React.ReactNode; className?: string; href?: string }) {
-  const cls = cn('mx-4 mb-2.5 block rounded-[22px] bg-card p-3.5', href && 'active:opacity-80', className);
+  const cls = cn('mx-4 mb-2 block rounded-[22px] bg-card p-4', href && 'active:opacity-80', className);
   return href ? <Link href={href} className={cls}>{children}</Link> : <section className={cls}>{children}</section>;
 }
-const Sub = ({ children }: { children: React.ReactNode }) => <div className="px-5 pb-2 pt-4 text-[12.5px] font-extrabold text-ink-400">{children}</div>;
+const Sub = ({ children }: { children: React.ReactNode }) => <div className="px-4 pb-2 pt-4 text-[12.5px] font-extrabold text-ink-400">{children}</div>;
 function CardHead({ title, side }: { title: string; side?: React.ReactNode }) {
-  return <div className="mb-1.5 flex items-baseline justify-between gap-2"><b className="text-sm font-extrabold text-ink-900">{title}</b>{side && <span className="text-[11.5px] text-ink-400">{side}</span>}</div>;
+  return <div className="mb-2 flex items-baseline justify-between gap-2"><b className="text-sm font-extrabold text-ink-900">{title}</b>{side && <span className="text-[11.5px] text-ink-400">{side}</span>}</div>;
 }
 function Insight({ children, tone = 'b' }: { children: React.ReactNode; tone?: 'b' | 'y' }) {
-  return <div className={cn('mt-2.5 rounded-[14px] px-3 py-2.5 text-[12.5px] font-medium leading-relaxed', tone === 'b' ? 'bg-[#EEF0FF] text-[#1D2A99]' : 'bg-[#FFF4E5] text-[#7A3E06]')}>{children}</div>;
+  return <div className={cn('mt-2 rounded-[14px] px-4 py-2 text-[12.5px] font-medium leading-relaxed', tone === 'b' ? 'bg-[#EEF0FF] text-[#1D2A99]' : 'bg-[#FFF4E5] text-[#7A3E06]')}>{children}</div>;
 }
 function Tri({ items }: { items: Array<[React.ReactNode, string, string?]> }) {
   return (
-    <div className="mt-3 flex border-t border-[#F0F1F4] pt-2.5">
+    <div className="mt-2 flex border-t border-[#F0F1F4] pt-2">
       {items.map(([v, l, tone], i) => (
-        <div key={i} className={cn('flex flex-1 flex-col gap-px', i > 0 && 'border-s border-[#F0F1F4] ps-2.5')}>
+        <div key={i} className={cn('flex flex-1 flex-col gap-px', i > 0 && 'border-s border-[#F0F1F4] ps-2')}>
           <b className={cn('text-[17px] font-black', tone === 'up' && 'text-[#15803d]', tone === 'dn' && 'text-[#B42318]')}>{v}</b>
           <span className="text-[11px] leading-tight text-ink-400">{l}</span>
         </div>

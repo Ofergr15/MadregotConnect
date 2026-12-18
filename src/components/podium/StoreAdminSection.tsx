@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils';
 import { InsetSection, InsetRow } from '@/components/ui';
 import { STORE_OPEN } from '@/lib/nav-items';
 import { budgetOf, itemCount, orderTotal, type Approval, type PodiumProduct, type PodiumRound, type RoundState } from '@/lib/podium/model';
-import { shekelRound, timeLeft, whenIL } from '@/components/podium/parts';
+import { shekelRound, useTimeLeft, whenIL } from '@/components/podium/parts';
 import { CsvDownload } from '@/components/podium/CsvDownload';
 
 type Round = PodiumRound & { state: RoundState };
@@ -63,6 +63,7 @@ function audienceLine(r: Round, people: Resp['people'], t: T): string {
  */
 export function StoreAdminSection({ header }: { header?: string | null } = {}) {
   const t = useTranslations('storeAdmin');
+  const timeLeft = useTimeLeft();
   const { data } = useApi<Resp>('/api/admin/podium');
   const r = data?.round ?? null;
   const sent = (data?.orders ?? []).filter((o) => o.submittedAt);

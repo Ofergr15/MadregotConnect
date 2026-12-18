@@ -10,11 +10,18 @@
  */
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { JoinFlow } from '@/components/join/JoinFlow';
+import { NextIntlClientProvider } from 'next-intl';
+import he from '../../messages/he.json';
+import { JoinFlow as JoinFlowBare } from '@/components/join/JoinFlow';
 import { U21RegisterEntry } from '@/app/register/U21RegisterEntry';
 import { TEST_PREVIEW_NOTE, U21_TRACKS } from '@/lib/u21/intake';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: () => {} }) }));
+
+// JoinFlow's copy comes from next-intl; mount it in Hebrew, the default locale.
+const JoinFlow = () => (
+  <NextIntlClientProvider locale="he" messages={he} timeZone="Asia/Jerusalem"><JoinFlowBare /></NextIntlClientProvider>
+);
 
 // The server flag u21_entry, as GET /api/features/public answers it. JoinFlow also asks for the
 // pace groups on mount; the path step does not need them.
