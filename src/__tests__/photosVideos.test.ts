@@ -56,7 +56,7 @@ describe('the listing and the screens', () => {
     expect(page).toMatch(/\.sort\(\(a, b\) => \(a\.t \|\| ''\)\.localeCompare\(b\.t \|\| ''\)\)/);
     const v = read('src/components/photos/MediaViewer.tsx');
     expect(v).toMatch(/function Timeline\(/);
-    expect(v).toMatch(/\['all', 'הכל'\], \['photos', 'תמונות'\], \['videos', 'סרטונים'\]/);
+    expect(v).toMatch(/\['all', t\('filterAll'\)\], \['photos', t\('filterPhotos'\)\], \['videos', t\('filterVideos'\)\]/);
     // the end of a video stays, like a photo: no going on by itself (Ofer, 10-24)
     expect(v).toMatch(/const onEnded = useCallback\(\(\) => \{ setPaused\(true\); \}, \[\]\);/);
     expect(v).toMatch(/if \(el\.ended\) el\.currentTime = 0;/);
