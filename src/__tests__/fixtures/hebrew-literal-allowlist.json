@@ -121,7 +121,6 @@
   "components/academy/TestBoard.tsx",
   "components/academy/TestRegistry.tsx",
   "components/academy/ThreadInbox.tsx",
-  "components/academy/TraineeSetup.tsx",
   "components/academy/WatchDispatch.tsx",
   "components/academy/WorkoutBook.tsx",
   "components/academy/ZoneRows.tsx",
