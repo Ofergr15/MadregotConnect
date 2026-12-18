@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { authError, requireAthlete } from '@/lib/auth-session';
-import { garminLogin, garminVerifyMfa, GARMIN_RATE_LIMITED_ERROR } from '@/lib/garmin/auth-mfa';
+import { garminLogin, garminResumeMfa, garminVerifyMfa, GARMIN_RATE_LIMITED_ERROR } from '@/lib/garmin/auth-mfa';
 import { loadDataSourcesStatus, storeGarminTokens } from '@/lib/data-sources/server';
 import { afterGarminConnect } from '@/lib/data-sources/after-connect';
 
@@ -13,6 +13,7 @@ export const dynamic = 'force-dynamic';
  *
  *   { email, password }            → { ok, status, watchResent } | { mfaRequired, sessionId }
  *   { email, sessionId, mfaCode }  → { ok, status, watchResent }
+ *   { email, resumeSessionId }     → the same; the tap after a rate-limited exchange, no code (Q-191)
  *
  * The password is sent to Garmin once and dropped; only the resulting tokens are
  * stored, encrypted, by this route — the blob is never returned. Nothing from the
@@ -26,11 +27,12 @@ export async function POST(request: Request) {
   const password = typeof body?.password === 'string' ? body.password : '';
   const sessionId = typeof body?.sessionId === 'string' ? body.sessionId : '';
   const mfaCode = typeof body?.mfaCode === 'string' ? body.mfaCode.trim() : '';
+  const resumeSessionId = typeof body?.resumeSessionId === 'string' ? body.resumeSessionId : '';
 
   try {
     let tokens: unknown;
-    if (sessionId && mfaCode) {
-      const r = await garminVerifyMfa(sessionId, mfaCode);
+    if (resumeSessionId || (sessionId && mfaCode)) {
+      const r = resumeSessionId ? await garminResumeMfa(resumeSessionId) : await garminVerifyMfa(sessionId, mfaCode);
       if ('error' in r) {
         return NextResponse.json(
           { error: r.error, ...(r.resumeSessionId ? { resumeSessionId: r.resumeSessionId } : {}) },

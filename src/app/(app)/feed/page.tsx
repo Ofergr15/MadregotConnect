@@ -34,6 +34,7 @@ import { UpcomingEvents } from '@/components/UpcomingEvents';
 import { SetupNudgeCard } from '@/components/onboarding/SetupNudgeCard';
 import { useSetupCohort } from '@/lib/setup/use-cohort';
 import { PushDeadBanner } from '@/components/PushDeadBanner';
+import { GarminReauthBanner } from '@/components/GarminReauthBanner';
 import { WeekSummaryCard } from '@/components/feed/WeekSummaryCard';
 import { QualitySessionRow } from '@/components/feed/QualitySessionRow';
 import { NextSessionCard } from '@/components/feed/NextSessionCard';
@@ -722,6 +723,13 @@ export default function FeedPage() {
       <div className="mb-4 empty:mb-0">
         <QuietBoundary resetKey={weeklyForCards}>
           <PushDeadBanner />
+        </QuietBoundary>
+      </div>
+
+      {/* Garmin refused the credential (Q-192): reconnect, or the runs stop arriving. Self-hiding, flag garmin_reauth_banner. */}
+      <div className="mb-4 empty:mb-0">
+        <QuietBoundary resetKey={weeklyForCards}>
+          <GarminReauthBanner />
         </QuietBoundary>
       </div>
 
