@@ -211,6 +211,25 @@ describe('ActivityFeed', () => {
   });
 });
 
+describe('ActivityFeed: the part of the day, the units and a nameless runner', () => {
+  it.each([
+    ['02:10', 'ריצת לילה', 'Night Run'],
+    ['06:00', 'ריצת בוקר', 'Morning Run'],
+    ['12:00', 'ריצת צהריים', 'Afternoon Run'],
+    ['17:00', 'ריצת ערב', 'Evening Run'],
+  ])('follow the language at %s', async (time, heLabel, enLabel) => {
+    const run = { ...(RUN as object), athlete_name: '', elevation_gain: 120, start_time: `2026-12-13T${time}:00` } as never;
+    const { ActivityFeed } = await import('@/components/ActivityFeed');
+    render(wrap('he', <ActivityFeed activities={[run]} syncing={false} />));
+    for (const s of [heLabel, 'לא ידוע', '8.0ק״מ', '5:37/ק״מ', '120מ׳']) expect(text()).toContain(s);
+    expect(text()).not.toMatch(/km|Run|Unknown/);
+    cleanup();
+    render(wrap('en', <ActivityFeed activities={[run]} syncing={false} />));
+    for (const s of [enLabel, 'Unknown', '8.0km', '5:37/km', '120m']) expect(text()).toContain(s);
+    expect(text()).not.toMatch(HEBREW);
+  });
+});
+
 // ── BottomTabBar ────────────────────────────────────────────────────────────
 
 async function bottomTabBar(locale: 'he' | 'en') {
