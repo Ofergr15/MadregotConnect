@@ -11920,6 +11920,16 @@
     "tagTesting": "Testing",
     "weeklyAt": "Saturday {time}"
   },
+  "storyTesterBar": {
+    "badge": "In testing",
+    "error": "Couldn't send, try again",
+    "feedback": "💬 Feedback",
+    "messageTag": "[Story {feature} · in testing]",
+    "prompt": "What worked? What didn't? What's missing?",
+    "send": "Send",
+    "thanks": "Thanks! We got your feedback.",
+    "title": "Feedback on the weekly summary"
+  },
   "shareUi": {
     "dow0": "Sunday",
     "dow1": "Monday",

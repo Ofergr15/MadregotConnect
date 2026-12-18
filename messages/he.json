@@ -11920,6 +11920,16 @@
     "tagTesting": "בדיקה",
     "weeklyAt": "שבת {time}"
   },
+  "storyTesterBar": {
+    "badge": "בבדיקה",
+    "error": "השליחה נכשלה, נסו שוב",
+    "feedback": "💬 משוב",
+    "messageTag": "[סיפור {feature} · בבדיקה]",
+    "prompt": "מה עבד? מה לא? מה חסר?",
+    "send": "שליחה",
+    "thanks": "תודה! המשוב הגיע.",
+    "title": "משוב על סיכום השבוע"
+  },
   "shareUi": {
     "dow0": "ראשון",
     "dow1": "שני",
