@@ -107,7 +107,6 @@
   "components/CrashScreen.tsx",
   "components/FeedCard.tsx",
   "components/WorkoutDetailModal.tsx",
-  "components/academy/AcademyMembers.tsx",
   "components/academy/QuickQuestionsCard.tsx",
   "components/academy/WatchDispatch.tsx",
   "components/academy/book/AdjustScreen.tsx",
