@@ -8229,7 +8229,11 @@
     "notComingSet": "You said you're not coming · you can change it",
     "comingCollapsed": "Coming {when} · pack {n}",
     "notComingCollapsed": "Not coming {when}",
-    "collapse": "Collapse"
+    "collapse": "Collapse",
+    "doneToday": "Today · done",
+    "time": "Time",
+    "perKm": "Per km",
+    "nextWorkout": "Next workout"
   },
   "pack": {
     "notFound": "Pack not found",

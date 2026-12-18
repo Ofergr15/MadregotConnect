@@ -8229,7 +8229,11 @@
     "notComingSet": "סימנתם שלא מגיעים · אפשר לשנות",
     "comingCollapsed": "מגיעים {when} · דבוקה {n}",
     "notComingCollapsed": "לא מגיעים {when}",
-    "collapse": "מזעור"
+    "collapse": "מזעור",
+    "doneToday": "היום · בוצע",
+    "time": "זמן",
+    "perKm": "לק״מ",
+    "nextWorkout": "האימון הבא"
   },
   "pack": {
     "notFound": "הדבוקה לא נמצאה",
