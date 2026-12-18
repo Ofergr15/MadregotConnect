@@ -14,7 +14,7 @@ export function getStreamServerClient(): StreamChat {
 }
 
 export { CHANNEL_TYPE, AI_USER_ID, channelId } from './constants';
-import { AI_USER_ID } from './constants';
+import { AI_USER_ID, AI_USER_NAME } from './constants';
 
 /** Absolute avatar URL — Stream clients load this cross-origin. */
 export function aiCoachAvatarUrl(): string {
@@ -57,7 +57,7 @@ function roleToHebrew(role: string | null | undefined): string {
 export async function ensureAiUser(client: StreamChat) {
   await client.upsertUser({
     id: AI_USER_ID,
-    name: 'מאמן AI',
+    name: AI_USER_NAME,
     role: 'admin',
     image: aiCoachAvatarUrl(),
   });

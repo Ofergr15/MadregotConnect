@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextResponse } from 'next/server';
 
 // composerGate (lib/scheduled-composer/gate.ts): staff may read the scheduled list; writing it
-// needs a broadcaster (approver / admin / super user) and is refused while viewing as somebody.
+// needs an admin or the super user (Q-187; approvers could before) and is refused while viewing as somebody.
 
 type Caller = Record<string, unknown>;
 let staff: { denied: NextResponse | null; caller: Caller };
@@ -45,9 +45,14 @@ describe('composerGate', () => {
     expect(await denied!.json()).toEqual({ error: 'Not authorized.' });
   });
 
+  it('refuses a write from an approver who is not an admin (Q-187, owner decision 18.12)', async () => {
+    allow({ canApprove: true, role: 'coach', roles: ['coach'] });
+    const { denied } = await composerGate(req, true);
+    expect(denied?.status).toBe(403);
+  });
+
   it.each([
     ['super user', { isSuperUser: true }],
-    ['approver', { canApprove: true, role: 'coach' }],
     ['admin role', { role: 'admin' }],
     ['admin as an extra role', { role: 'coach', roles: ['coach', 'admin'] }],
   ])('lets a %s write', async (_n, caller) => {

@@ -1,3 +1,4 @@
+import { requireAdminCaller } from '@/lib/auth/require-admin';
 import { NextResponse } from 'next/server';
 import { notifyAthlete } from '@/lib/push';
 import { openCoreRound, welcomeCopy } from '@/lib/core-runner-add';
@@ -94,7 +95,7 @@ function shape(a: {
 
 export async function PUT(request: Request) {
   try {
-    const { denied } = await requireStaff(request);
+    const { denied } = await requireAdminCaller(request);   // Q-187: changing גרעין membership (and the legacy role) is admin-only
     if (denied) return denied;
 
     const body = (await request.json().catch(() => ({}))) as {
