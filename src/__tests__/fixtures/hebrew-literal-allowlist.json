@@ -152,7 +152,6 @@
   "components/home/NewsHome.tsx",
   "components/install/InstallGuide.tsx",
   "components/install/InstallScene.tsx",
-  "components/install/IosPermissionPreview.tsx",
   "components/join/JoinFlow.tsx",
   "components/onboarding/FirstRunFlow.tsx",
   "components/onboarding/journey-ui.tsx",

@@ -11336,5 +11336,22 @@
     "sw_share_sub": "בוחר רץ מכל דבוקה ומשתף, מקבל את ההתראה של הבוקר",
     "viewGroup": "לפי קבוצות",
     "viewPerson": "כל אחד ומה יש לו"
+  },
+  "iosPermissionPreview": {
+    "androidEnNo": "Don’t allow",
+    "androidEnTitle": "Allow madregot.app to send notifications?",
+    "androidEnYes": "Allow",
+    "androidHeNo": "אין לאפשר",
+    "androidHeTitle": "לאפשר ל-madregot.app לשלוח התראות?",
+    "androidHeYes": "אישור",
+    "hint": "↑ בחלון שיופיע לוחצים ״{button}״",
+    "iosEnBody": "Notifications may include alerts, sounds, and icon badges.",
+    "iosEnNo": "Don’t Allow",
+    "iosEnTitle": "“Madregot” Would Like to Send You Notifications",
+    "iosEnYes": "Allow",
+    "iosHeBody": "ההודעות עשויות לכלול התראות, צלילים וסמלים.",
+    "iosHeNo": "אל תאפשר",
+    "iosHeTitle": "״מדרגות״ רוצה לשלוח לך הודעות",
+    "iosHeYes": "אפשר"
   }
 }
