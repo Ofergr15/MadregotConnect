@@ -148,7 +148,6 @@
   "components/quality-session/SessionPhotos.tsx",
   "components/run-chat/AiMentionButton.tsx",
   "components/run-chat/PlanEditPrompt.tsx",
-  "components/run-chat/RunChatAvatar.tsx",
   "components/run-chat/WorkoutCard.tsx",
   "components/run-together/NewRunSheet.tsx",
   "components/run-together/parts.tsx",
