@@ -2999,6 +2999,14 @@
     "phoneStripInstall": "להתקנה",
     "phoneStripHide": "להסתיר לשבוע"
   },
+  "journeyUi": {
+    "logoAlt": "מדרגות",
+    "stepApproval": "אישור",
+    "stepInstall": "התקנה",
+    "stepOf": "שלב {current} מתוך {total}",
+    "stepRegister": "הרשמה",
+    "stepSignIn": "כניסה"
+  },
   "liveTour": {
     "close": "סגירה",
     "finish": "לפיד, בואו נרוץ",
