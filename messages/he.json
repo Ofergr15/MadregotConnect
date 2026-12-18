@@ -5220,7 +5220,12 @@
     "fieldDistance": "מרחק (ק״מ)",
     "fieldNotes": "הערות",
     "locationPlaceholder": "פארק הירקון, שער צפוני",
-    "invalidField": "בדקו את השדה המסומן ונסו שוב."
+    "invalidField": "בדקו את השדה המסומן ונסו שוב.",
+    "feedTitle": "רצים יחד",
+    "feedRunsCount": "{count, plural, one {ריצה אחת השבוע} other {# ריצות השבוע}}",
+    "feedAll": "הכל",
+    "feedImGoing": "אגיע",
+    "feedHide": "להסתיר מהפיד"
   },
   "watchStatus": {
     "onWatch": "נשלח לגרמין ✓",

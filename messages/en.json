@@ -5220,7 +5220,12 @@
     "fieldDistance": "Distance (km)",
     "fieldNotes": "Notes",
     "locationPlaceholder": "Park HaYarkon, north gate",
-    "invalidField": "Check the highlighted field and try again."
+    "invalidField": "Check the highlighted field and try again.",
+    "feedTitle": "Running together",
+    "feedRunsCount": "{count, plural, one {1 run this week} other {# runs this week}}",
+    "feedAll": "All",
+    "feedImGoing": "I'm in",
+    "feedHide": "Hide from the feed"
   },
   "watchStatus": {
     "onWatch": "Sent to Garmin ✓",

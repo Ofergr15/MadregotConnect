@@ -171,7 +171,6 @@
   "components/run-chat/PlanEditPrompt.tsx",
   "components/run-chat/RunChatAvatar.tsx",
   "components/run-chat/WorkoutCard.tsx",
-  "components/run-together/FeedStrip.tsx",
   "components/run-together/NewRunSheet.tsx",
   "components/run-together/parts.tsx",
   "components/search/SearchExtras.tsx",
