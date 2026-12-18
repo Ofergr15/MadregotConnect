@@ -123,7 +123,6 @@
   "components/profile/PaceAtHrCard.tsx",
   "components/profile/ProfileOverview.tsx",
   "components/run-chat/PlanEditPrompt.tsx",
-  "components/run-chat/WorkoutCard.tsx",
   "components/search/SearchExtras.tsx",
   "components/share/WeekShareEditor.tsx",
   "components/share/WorkoutShareEditor.tsx",

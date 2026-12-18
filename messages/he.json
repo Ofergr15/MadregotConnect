@@ -8491,6 +8491,20 @@
     "watchSendMore": "⌚ לשלוח לעוד אנשים",
     "foodForThis": "תזונה לאימון הזה"
   },
+  "runChatWorkoutCard": {
+    "distanceKm": "{km}ק\"מ",
+    "distanceM": "{m}מ",
+    "kindCooldown": "שחרור",
+    "kindEasy": "קל",
+    "kindInterval": "חזרה",
+    "kindRecovery": "התאוששות",
+    "kindRepeat": "חזרה",
+    "kindRest": "מנוחה",
+    "kindWarmup": "חימום",
+    "minutes": "{min} דק'",
+    "targetHr": "@ {pct}% דופק",
+    "title": "תוכנית אימון"
+  },
   "runPage": {
     "paceNotShown": "הקצב לא מוצג בריצה הזו",
     "power": "כוח",
