@@ -67,7 +67,7 @@ const push = {
 };
 vi.mock('@/lib/push', () => push);
 
-const { ROUTABLE_ROLES, recipientsForKind, rolesForKind, routingMatrix } = await import('@/lib/notifications/routing');
+const { ROUTABLE_ROLES, ROUTED_KINDS, ROUTED_KIND_KEYS, recipientsForKind, rolesForKind, routingMatrix } = await import('@/lib/notifications/routing');
 const { notifyStaff } = await import('@/lib/notifications/staff');
 const { SUPER_USER_EMAIL } = await import('@/lib/constants');
 
@@ -404,5 +404,103 @@ describe('notifyStaff honours the routing contract', () => {
     await expect(send()).resolves.toEqual({ recipients: 1, sent: 0 });
     expect(calls.some((c) => c.column === 'role' && c.value === 'admin')).toBe(true);
     expect(push.subscriptionsForAthletes).toHaveBeenCalledWith(['admin-1']);
+  });
+});
+
+/**
+ * Gaps left by the cases above (issue native#252): the injected `db` path, the
+ * people read answering with no rows object at all, the owner lookup only for
+ * admin-routed kinds, and the catalogue the admin screen draws from.
+ */
+describe('routing — injected db, empty reads and the kind catalogue', () => {
+  /** A stand-in for the `db` argument, recording its own calls apart from the default client's. */
+  const fakeDb = (respond: (q: Query) => Result) => {
+    const seen: Query[] = [];
+    const db = {
+      from: (table: string) => ({
+        select: (columns: string) => {
+          const run = (q: Query) => {
+            seen.push(q);
+            return Promise.resolve(respond(q));
+          };
+          return {
+            then: (resolve: (r: Result) => unknown) => {
+              seen.push({ table, columns });
+              return resolve(respond({ table, columns }));
+            },
+            in: (column: string, values: unknown) => run({ table, columns, column, values }),
+            eq: (column: string, value: unknown) => run({ table, columns, column, value }),
+          };
+        },
+      }),
+    };
+    return { db: db as unknown as Parameters<typeof recipientsForKind>[1], seen };
+  };
+
+  it('uses the injected db for both reads and never the default client', async () => {
+    answer = () => { throw new Error('default client must not be used'); };
+    const { db, seen } = fakeDb((q) =>
+      q.table === 'notification_routing'
+        ? { data: rows([['store_order', 'coach', true]]), error: null }
+        : { data: [{ id: 'coach-1' }], error: null },
+    );
+    await expect(recipientsForKind('store_order', db)).resolves.toEqual(['coach-1']);
+    expect(seen.map((q) => q.table)).toEqual(['notification_routing', 'athletes']);
+    expect(calls).toHaveLength(0);
+  });
+
+  it('keeps null and [] apart on the injected db too', async () => {
+    const missing = fakeDb(() => ({ error: { code: '42P01' } }));
+    await expect(recipientsForKind('problem_report', missing.db)).resolves.toBeNull();
+    const nobody = fakeDb(() => ({ data: rows([['problem_report', 'admin', false]]), error: null }));
+    await expect(recipientsForKind('problem_report', nobody.db)).resolves.toEqual([]);
+    expect(nobody.seen.filter((q) => q.table === 'athletes')).toHaveLength(0);
+  });
+
+  it('a people read with data null and no error is [] — configured, nobody holds the role', async () => {
+    answer = (q) =>
+      q.table === 'notification_routing'
+        ? { data: rows([['store_order', 'coach', true]]), error: null }
+        : { data: null as unknown as Result['data'], error: null };
+    await expect(recipientsForKind('store_order')).resolves.toEqual([]);
+  });
+
+  it('does not look the owner up for a kind routed to coaches only', async () => {
+    answer = (q) =>
+      q.table === 'notification_routing'
+        ? { data: rows([['store_order', 'coach', true], ['store_order', 'academy_coach', true], ['store_order', 'admin', false]]), error: null }
+        : { data: [{ id: 'coach-1' }], error: null };
+    await expect(recipientsForKind('store_order')).resolves.toEqual(['coach-1']);
+    expect(athletesCalls().some((c) => c.column === 'email')).toBe(false);
+    expect(athletesCalls()[0]?.values).toEqual(['coach', 'academy_coach']);
+  });
+
+  it('a role switched on for one kind does not leak into another kind with no rows', async () => {
+    answer = () => ({ data: rows([['store_order', 'admin', true]]), error: null });
+    await expect(rolesForKind('store_order')).resolves.toEqual(['admin']);
+    await expect(rolesForKind('problem_report')).resolves.toBeNull();
+  });
+
+  it('current behaviour: a kind outside ROUTED_KINDS still resolves if it has rows', async () => {
+    // The catalogue only drives the screen; the send path does not check it. Pinned
+    // so a future "only catalogued kinds" rule is a deliberate change.
+    expect(ROUTED_KIND_KEYS.has('not_catalogued')).toBe(false);
+    answer = (q) =>
+      q.table === 'notification_routing'
+        ? { data: rows([['not_catalogued', 'coach', true]]), error: null }
+        : { data: [{ id: 'coach-1' }], error: null };
+    await expect(recipientsForKind('not_catalogued')).resolves.toEqual(['coach-1']);
+  });
+
+  it('the catalogue has one entry per kind, each with a label, hint and source', () => {
+    const kinds = ROUTED_KINDS.map((k) => k.kind);
+    expect(new Set(kinds).size).toBe(kinds.length);
+    expect([...ROUTED_KIND_KEYS].sort()).toEqual([...kinds].sort());
+    for (const k of ROUTED_KINDS) {
+      expect(k.kind).toMatch(/^[a-z_]+$/);
+      expect(k.label.trim()).not.toBe('');
+      expect(k.hint.trim()).not.toBe('');
+      expect(k.source.trim()).not.toBe('');
+    }
   });
 });
