@@ -145,7 +145,6 @@
   "components/profile/PaceAtHrCard.tsx",
   "components/profile/ProfileOverview.tsx",
   "components/publish/SurveySettings.tsx",
-  "components/quality-session/SessionPhotos.tsx",
   "components/run-chat/AiMentionButton.tsx",
   "components/run-chat/PlanEditPrompt.tsx",
   "components/run-chat/WorkoutCard.tsx",
