@@ -110,3 +110,11 @@ export function readReminders(raw: unknown): { picked: ReminderKey[]; custom: st
   const custom = Array.isArray(r.custom) ? (r.custom as unknown[]).filter((c): c is string => typeof c === 'string' && Number.isFinite(Date.parse(c))).slice(0, 5) : [];
   return { picked, custom };
 }
+
+const HE_DAYS = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'];
+/** "ד׳ 18.11 · 20:00" for a survey's close/reminder time; '' for a missing or malformed timestamp (QA 11-17). */
+export function surveyWhen(iso: string | null | undefined, days: readonly string[] = HE_DAYS): string {
+  if (!iso || Number.isNaN(Date.parse(iso))) return '';
+  const x = israelDateTime(iso);
+  return `${days[x.dow]} ${Number(x.date.slice(8, 10))}.${Number(x.date.slice(5, 7))} · ${x.time}`;
+}

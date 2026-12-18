@@ -4,6 +4,7 @@ import { vercelCronGate } from '@/lib/race-live/vercel-cron-gate';
 import { cronPaused } from '@/lib/cron-pause';
 import { internalErrorBody } from '@/lib/api-error';
 import { createServerClient } from '@/lib/supabase/server';
+import { withOutboundRun } from '@/lib/outbound/gateway';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -36,5 +37,7 @@ async function run(request: NextRequest) {
     return NextResponse.json(internalErrorBody('tick failed'), { status: 500 });
   }
 }
-export const POST = run;
-export const GET = run;
+// One outbound-gateway run per tick: LiveTrack (Garmin) reads counted, one summary line at the end.
+const counted = (request: NextRequest) => withOutboundRun('cron-race-live', () => run(request));
+export const POST = counted;
+export const GET = counted;

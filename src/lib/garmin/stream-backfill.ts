@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { persistRefreshedGarminTokensForAll } from '@/lib/garmin/persist-tokens';
 import { GarminClient } from './client';
 import { lapsWorthStoring, narrowLaps, normalizeStoredLaps } from './laps';
 import { narrowExecutedWorkout } from './executed-workout';
@@ -190,6 +191,7 @@ export async function backfillActivityStreams(
       });
     }
   }
+  await persistRefreshedGarminTokensForAll(supabase, clients);
 
   return result;
 }

@@ -69,6 +69,27 @@ const athleteWrites = () => ops.filter(o => o.table === 'athletes' && (o.op === 
 beforeEach(() => { ops = []; existing = null; notify.mockReset(); received.mockReset(); recordCard.mockReset(); staffPush.mockReset(); });
 
 describe('POST /api/academy/register', () => {
+  // Q-174: phone optional; a sent one is still checked.
+  it('accepts an empty or missing phone and stores null', async () => {
+    for (const phone of ['', '   ', undefined, null]) {
+      ops = [];
+      const res = await post({ phone });
+      expect(res.status).toBe(200);
+      expect(ops.find(o => o.op === 'insert')?.patch).toMatchObject({ phone: null });
+    }
+  });
+
+  it('refuses a phone that is not a phone number, writing nothing', async () => {
+    for (const phone of ['abc', '123', 501234567]) {
+      ops = [];
+      const res = await post({ phone });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: 'bad-phone' });
+      expect(athleteWrites()).toEqual([]);
+      expect(recordCard).not.toHaveBeenCalled();
+    }
+  });
+
   it('creates a new applicant as a pending academy row', async () => {
     const res = await post({});
     expect(await res.json()).toEqual({ success: true });
