@@ -56,11 +56,11 @@ function durationTypeLabel(type: string, t: T): string {
   }
 }
 
-function formatSingleDuration(step: WorkoutStep, lapLabel: string): string {
-  if (step.durationType === 'open') return lapLabel;
+function formatSingleDuration(step: WorkoutStep, t: T): string {
+  if (step.durationType === 'open') return t('lap');
   if (step.durationType === 'distance') {
     const m = step.durationValue || 0;
-    return m >= 1000 ? `${(m / 1000).toFixed(m % 1000 === 0 ? 0 : 1)} km` : `${m} m`;
+    return m >= 1000 ? `${(m / 1000).toFixed(m % 1000 === 0 ? 0 : 1)} ${t('unitKm')}` : `${m} ${t('unitM')}`;
   }
   if (step.durationType === 'time') {
     const s = step.durationValue || 0;
@@ -88,8 +88,8 @@ function formatPaceTarget(step: WorkoutStep, t: T): string {
     const fmt = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toString().padStart(2, '0')}`;
     const max = step.targetPaceMaxPerKm;
     // A single pace (no max, or max === min) shows as "3:25/km", not "3:25-3:25/km".
-    if (!max || max === step.targetPaceMinPerKm) return `${fmt(step.targetPaceMinPerKm)}/km`;
-    return `${fmt(step.targetPaceMinPerKm)}-${fmt(max)}/km`;
+    if (!max || max === step.targetPaceMinPerKm) return `${fmt(step.targetPaceMinPerKm)}/${t('unitKm')}`;
+    return `${fmt(step.targetPaceMinPerKm)}-${fmt(max)}/${t('unitKm')}`;
   }
   return '';
 }
@@ -119,7 +119,7 @@ function describeStep(step: WorkoutStep, t: T): string {
     return `${step.repeatCount}× (${inner})`;
   }
   const parts: string[] = [stepLabel(step.type, t)];
-  const dur = formatSingleDuration(step, t('lap'));
+  const dur = formatSingleDuration(step, t);
   if (dur) parts.push(dur);
   const pace = formatPaceTarget(step, t);
   if (pace) parts.push(`@${pace}`);
@@ -141,7 +141,7 @@ function paceTargetLabel(step: WorkoutStep, t: T): string {
 function fieldChanges(b: WorkoutStep, a: WorkoutStep, t: T): { label: string; from: string; to: string }[] {
   const out: { label: string; from: string; to: string }[] = [];
   if (b.type !== a.type) out.push({ label: t('type'), from: stepLabel(b.type, t), to: stepLabel(a.type, t) });
-  const bDur = formatSingleDuration(b, t('lap')), aDur = formatSingleDuration(a, t('lap'));
+  const bDur = formatSingleDuration(b, t), aDur = formatSingleDuration(a, t);
   if (bDur !== aDur) out.push({ label: t('duration'), from: bDur || '—', to: aDur || '—' });
   const bPace = paceTargetLabel(b, t), aPace = paceTargetLabel(a, t);
   if (bPace !== aPace) out.push({ label: t('pace'), from: bPace, to: aPace });

@@ -34,12 +34,8 @@ import {
 // A grant whose push was missed is caught the same way on the next open: the
 // device remembers the roles it last saw and welcomes one that is new.
 
-const ROLE_TITLE: Record<string, string> = {
-  coach: 'מאמן',
-  academy_coach: 'מאמן אקדמיה',
-  academy_manager: 'מנהל אקדמיה',
-  admin: 'אדמין',
-};
+// Copy lives in messages/{he,en}.json under `roleWelcome` (i18n sweep 7); the role's
+// title is `role_<role>`, and a role with no key shows its code, as before.
 
 const ROLE_EMOJI: Record<string, string> = {
   coach: '📋',
@@ -59,6 +55,7 @@ function readSeen(): string[] | null {
 
 export function RoleWelcome({ name }: { name: string }) {
   const t = useTranslations('nav');
+  const tw = useTranslations('roleWelcome');
   const identity = useNavIdentity();
   const { data: me } = useApi<{ role?: string; roles?: string[] }>(identity.accountKnown ? '/api/auth/me' : null);
   const [welcome, setWelcome] = useState<string | null>(null);
@@ -131,10 +128,13 @@ export function RoleWelcome({ name }: { name: string }) {
     <Sheet open={open} onOpenChange={setOpen}>
       <div className="space-y-3 pb-2" dir="rtl">
         <div className="text-[34px] leading-none">{ROLE_EMOJI[welcome] || '🎉'}</div>
-        <h2 className="text-xl font-extrabold text-ink-700">ברוך הבא לצוות{first ? `, ${first}` : ''}</h2>
+        <h2 className="text-xl font-extrabold text-ink-700">{first ? tw('titleNamed', { name: first }) : tw('title')}</h2>
         <p className="text-sm leading-relaxed text-ink-500">
-          עכשיו אתה גם <b className="text-ink-700">{ROLE_TITLE[welcome] || welcome}</b>.
-          {tabs.length ? ' אתה בתצוגה החדשה, ונוספו לך:' : ' אתה בתצוגה החדשה.'}
+          {tw.rich('nowAlso', {
+            role: tw.has(`role_${welcome}`) ? tw(`role_${welcome}`) : welcome,
+            b: (chunks) => <b className="text-ink-700">{chunks}</b>,
+          })}
+          {' '}{tabs.length ? tw('newViewTabs') : tw('newView')}
         </p>
         {tabs.length > 0 && (
           <div className="flex flex-wrap gap-1.5">
@@ -146,14 +146,14 @@ export function RoleWelcome({ name }: { name: string }) {
           </div>
         )}
         <p className="text-xs leading-relaxed text-ink-400">
-          האימונים שלך כרץ לא הלכו לשום מקום: לוחצים על העיגול עם האותיות שלך ← &quot;התצוגה שלי&quot; ← רץ.
+          {tw('runnerNote')}
         </p>
         <button
           type="button"
           onClick={() => setOpen(false)}
           className="h-12 w-full rounded-pill bg-brand-600 text-base font-bold text-white active:scale-[0.98]"
         >
-          הבנתי
+          {tw('gotIt')}
         </button>
       </div>
     </Sheet>

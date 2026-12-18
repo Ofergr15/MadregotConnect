@@ -16,7 +16,14 @@
  */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import AcademyRegisterPage from '@/app/academy-register/page';
+import { NextIntlClientProvider } from 'next-intl';
+import he from '../../messages/he.json';
+import Page from '@/app/academy-register/page';
+
+// The page reads its phone copy through next-intl (Q-174).
+const AcademyRegisterPage = () => (
+  <NextIntlClientProvider locale="he" messages={he} timeZone="Asia/Jerusalem"><Page /></NextIntlClientProvider>
+);
 
 const TOKEN = 'a'.repeat(32);
 let resolvePrefill: ((body: unknown) => void) | null = null;

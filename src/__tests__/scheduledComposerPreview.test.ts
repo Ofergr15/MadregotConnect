@@ -51,8 +51,12 @@ describe('POST /api/admin/scheduled-composer/preview', { timeout: 120_000 }, () 
     vi.resetModules(); session({ isStaff: true, role: 'coach', roles: ['coach'] });
     expect((await preview()).status).toBe(403);
   });
-  it('an approver gets counts and next runs; nothing is written or sent', async () => {
+  it('an approver who is not an admin is refused (Q-187)', async () => {
     vi.resetModules(); session({ isStaff: true, role: 'coach', roles: ['coach'], canApprove: true });
+    expect((await preview()).status).toBe(403);
+  });
+  it('an admin gets counts and next runs; nothing is written or sent', async () => {
+    vi.resetModules(); session({ isStaff: true, role: 'admin', roles: ['admin'], canApprove: true });
     const res = await preview();
     expect(res.status).toBe(200);
     const out = await res.json();

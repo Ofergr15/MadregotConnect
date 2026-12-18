@@ -1,5 +1,6 @@
 import { Check, Moon, Watch } from 'lucide-react';
-import type { WhatsNewArt as ArtKey, WhatsNewLang } from '@/lib/whats-new/entries';
+import { useTranslations } from 'next-intl';
+import type { WhatsNewArt as ArtKey } from '@/lib/whats-new/entries';
 
 /**
  * The thumbnail on a what's-new row — the feature itself, drawn.
@@ -23,21 +24,14 @@ import type { WhatsNewArt as ArtKey, WhatsNewLang } from '@/lib/whats-new/entrie
 const SCALE = 0.2625;   // 84 / 320, and 53 / 200
 
 /**
- * The handful of words inside the pictures. In the entry's language, because the
- * art is a picture OF the app and the app an English reader opens is in English —
- * a Hebrew thumbnail beside an English row is a screenshot of somebody else's
- * phone. Same call, and same reasoning, as WEEK_CARD_TEXT on the share card.
+ * The handful of words inside the pictures, in messages/{he,en}.json under `whatsNewArt`. In
+ * the reader's language, because the art is a picture OF the app and the app an English reader
+ * opens is in English — a Hebrew thumbnail beside an English row is a screenshot of somebody
+ * else's phone. Same call, and same reasoning, as WEEK_CARD_TEXT on the share card. (Every
+ * caller picks the entry's language from the same locale, so the row and its art agree.)
  */
-const ART_TEXT = {
-  he: {
-    club: 'מדרגות', km: 'ק״מ', hours: 'שעות', pace: 'קצב',
-    session: 'מחר · אינטרוולים', distance: '12 ק״מ', plan: 'תוכנית', actual: 'ביצוע',
-  },
-  en: {
-    club: 'MADREGOT', km: 'km', hours: 'hours', pace: 'pace',
-    session: 'Tomorrow · intervals', distance: '12 km', plan: 'plan', actual: 'actual',
-  },
-} satisfies Record<WhatsNewLang, Record<string, string>>;
+const ART_WORDS = ['club', 'km', 'hours', 'pace', 'session', 'distance', 'plan', 'actual'] as const;
+type ArtWords = Record<(typeof ART_WORDS)[number], string>;
 
 function Scene({ children, className }: { children: React.ReactNode; className?: string }) {
   return (
@@ -53,8 +47,7 @@ function Scene({ children, className }: { children: React.ReactNode; className?:
 }
 
 /** The story card: the club mark over a frosted panel of the week's numbers. */
-function WeekShareScene({ lang }: { lang: WhatsNewLang }) {
-  const w = ART_TEXT[lang];
+function WeekShareScene({ w }: { w: ArtWords }) {
   return (
     <Scene className="flex-col gap-2.5 bg-gradient-to-br from-[#2f45ff] to-[#1b1150]">
       <span className="text-[19px] font-black tracking-[0.16em] text-white">{w.club}</span>
@@ -74,8 +67,7 @@ function WeekShareScene({ lang }: { lang: WhatsNewLang }) {
 }
 
 /** The feed row itself, watch pill and all. */
-function NextSessionScene({ lang }: { lang: WhatsNewLang }) {
-  const w = ART_TEXT[lang];
+function NextSessionScene({ w }: { w: ArtWords }) {
   return (
     <Scene className="bg-[#EEF0F7] px-5">
       <span className="flex w-full items-center gap-2 rounded-2xl bg-card px-3 py-3.5 shadow-md">
@@ -97,8 +89,7 @@ function NextSessionScene({ lang }: { lang: WhatsNewLang }) {
 }
 
 /** Plan against execution: paired bars, plan behind, run in front. */
-function PlanVsExecutionScene({ lang }: { lang: WhatsNewLang }) {
-  const w = ART_TEXT[lang];
+function PlanVsExecutionScene({ w }: { w: ArtWords }) {
   const pairs = [[62, 74], [80, 78], [46, 66], [90, 88], [70, 52]];
   return (
     <Scene className="flex-col gap-2 bg-card px-5 pb-3.5 pt-5">
@@ -119,13 +110,15 @@ function PlanVsExecutionScene({ lang }: { lang: WhatsNewLang }) {
 }
 
 /** Missing a scene for a new art key is a compile error, not a blank thumbnail. */
-const SCENES: Record<ArtKey, (p: { lang: WhatsNewLang }) => React.ReactElement> = {
+const SCENES: Record<ArtKey, (p: { w: ArtWords }) => React.ReactElement> = {
   weekShare: WeekShareScene,
   nextSession: NextSessionScene,
   planVsExecution: PlanVsExecutionScene,
 };
 
-export function WhatsNewArt({ art, lang }: { art: ArtKey; lang: WhatsNewLang }) {
+export function WhatsNewArt({ art }: { art: ArtKey }) {
+  const t = useTranslations('whatsNewArt');
+  const w = Object.fromEntries(ART_WORDS.map((k) => [k, t(k)])) as ArtWords;
   const Render = SCENES[art];
-  return <Render lang={lang} />;
+  return <Render w={w} />;
 }

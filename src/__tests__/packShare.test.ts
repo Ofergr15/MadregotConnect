@@ -100,13 +100,14 @@ describe('the wiring', () => {
     const flow = read('components/share/PackShareFlow.tsx');
     expect(flow).toMatch(/renderShareCard\(it, WORKOUT_CARD_TEXT\[fitted\.cardLang\], lookRenderOptions\(fitted, subject/);
     expect(flow).toMatch(/navigator\.canShare\?\.\(\{ files \}\)/);
-    expect(flow).toMatch(/אותה תמונה לכולם/);
-    expect(flow).toMatch(/תמונה לכל דבוקה/);
+    expect(flow).toMatch(/t\('photoSame'\)/);
+    expect(flow).toMatch(/t\('photoEach'\)/);
   });
   it('the feed shows two separate staff cards, both to the quality-session people', () => {
     const feed = read('app/(app)/feed/page.tsx');
     expect(feed).toMatch(/<StaffSessionPhotos enabled=\{isStaff && qsAccess\} \/>/);
-    expect(read('components/feed/StaffSessionPhotos.tsx')).toMatch(/תמונות מהאימון/);
+    expect(read('components/feed/StaffSessionPhotos.tsx')).toMatch(/useTranslations\('staffSessionPhotos'\)/);
+    expect(readFileSync(join(__dirname, '../../messages/he.json'), 'utf8')).toMatch(/"title": "תמונות מהאימון"/);
     const row = read('components/feed/QualitySessionRow.tsx');
     expect(row).toMatch(/שיתוף הדבוקות/);
     expect(row).toMatch(/&all=1/);

@@ -1,6 +1,8 @@
 import { omitStoredGps, youthGpsStoreWithheld } from '@/lib/youth/no-gps-store';
 import type { createServerClient } from '@/lib/supabase/server';
+import { persistRefreshedGarminTokens } from '@/lib/garmin/persist-tokens';
 import { GarminClient } from './client';
+import { looksLikeAuthFailure, markProviderNeedsReauth } from '@/lib/providers/health';
 import { mapActivityDetail } from './activity-detail';
 import { matchesStoredActivity, type StoredActivity } from '@/lib/activity-dedup';
 import { checkAndAwardBadges } from '@/lib/badges/award-engine';
@@ -241,6 +243,7 @@ async function backfillAthlete(
     try {
       activities = await client.getActivities(page * PAGE_STRIDE, LIST_PAGE);
     } catch (e) {
+      await persistRefreshedGarminTokens(supabase, athlete.id, client);
       return { ...base, imported, scanned, pagesFetched, nextPage: page, error: (e as Error).message };
     }
     pagesFetched++;
@@ -318,6 +321,7 @@ async function backfillAthlete(
         ({ data: inserted, error: insertError } = await insert(payload));
       }
       if (insertError) {
+        await persistRefreshedGarminTokens(supabase, athlete.id, client);
         return { ...base, imported, scanned, pagesFetched, nextPage: page, error: insertError.message };
       }
       imported += (inserted || []).length;
@@ -338,6 +342,7 @@ async function backfillAthlete(
     .order('start_time', { ascending: true })
     .limit(1);
 
+  await persistRefreshedGarminTokens(supabase, athlete.id, client);
   return {
     ...base,
     imported,
@@ -373,6 +378,9 @@ export async function backfillGarminHistory(
     if (!athlete.garmin_auth) continue;
     const result = await backfillAthlete(supabase, athlete, options);
     results.push(result);
+    // Q-192: a refused credential (the token refresh inside the list call) flags needs-reauth,
+    // exactly as the live sync does, instead of only landing in this pass's result.
+    if (result.error && looksLikeAuthFailure(result.error)) await markProviderNeedsReauth(supabase, athlete.id, 'garmin');
 
     if (result.imported > 0 && options.awardBadges !== false) {
       // Once per athlete, after their rows are in — not per row. Any badge this

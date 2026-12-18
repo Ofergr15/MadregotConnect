@@ -2,12 +2,13 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { ClipboardList } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { apiHeaders, useApi } from '@/lib/api';
 import { cn, israelToday } from '@/lib/utils';
 import { Sheet } from '@/components/ui';
 import type { Characterization } from '@/lib/academy/characterization';
 import { latestEcho } from '@/lib/academy/latest-echo';
-import { COACHING_TYPES, MISSING_LABEL, type SetupMissing } from '@/lib/academy/trainee-setup';
+import { COACHING_TYPES, type SetupMissing } from '@/lib/academy/trainee-setup';
 import { CharacterizationForm } from './CharacterizationForm';
 import { ZoneRows } from './ZoneRows';
 import { formatPace } from '@/lib/garmin/pace';
@@ -52,6 +53,7 @@ export function openTraineeSetup(athleteId: string) {
 }
 
 export function TraineeSetupBanner({ athleteId }: { athleteId: string }) {
+  const t = useTranslations('traineeSetup');
   const { data, mutate } = useApi<Setup>(`/api/academy/trainee-setup?athleteId=${encodeURIComponent(athleteId)}`, { shouldRetryOnError: false });
   const [open, setOpen] = useState(false);
   // Opened from the coach's push ("אפשר כבר להשלים את טופס ההתאמה"): straight in.
@@ -73,13 +75,13 @@ export function TraineeSetupBanner({ athleteId }: { athleteId: string }) {
         <ClipboardList className={cn('h-5 w-5 shrink-0', left ? 'text-[#8A5A00]' : 'text-accent-600')} />
         <span className="min-w-0 flex-1">
           <b className={cn('block text-[14.5px]', left ? 'text-[#7A4E00]' : 'text-ink-900')}>
-            {left ? `טופס התאמה — ${left === 1 ? 'פרט אחד חסר' : `${left} פרטים חסרים`}` : 'טופס התאמה ✓'}
+            {left ? t('bannerMissing', { count: left }) : t('bannerDone')}
           </b>
           <small className={cn('block truncate text-[12px]', left ? 'text-[#8A5A00]' : 'text-ink-400')}>
-            {left ? data.missing.map((m) => MISSING_LABEL[m]).join(', ') : 'סוג ליווי, דבוקה, מטרה וימים — מולאו'}
+            {left ? data.missing.map((m) => t(`missing_${m}`)).join(', ') : t('bannerDoneHint')}
           </small>
         </span>
-        <span className="shrink-0 text-[13px] font-extrabold text-brand-600">{left ? 'להשלמה' : 'עריכה'}</span>
+        <span className="shrink-0 text-[13px] font-extrabold text-brand-600">{left ? t('complete') : t('edit')}</span>
       </button>
       <TraineeSetupSheet open={open} onOpenChange={(o) => { setOpen(o); if (!o) void mutate(); }} athleteId={athleteId} setup={data} onSaved={() => void mutate()} />
     </>
@@ -89,6 +91,7 @@ export function TraineeSetupBanner({ athleteId }: { athleteId: string }) {
 function TraineeSetupSheet({ open, onOpenChange, athleteId, setup, onSaved }: {
   open: boolean; onOpenChange: (o: boolean) => void; athleteId: string; setup: Setup; onSaved: () => void;
 }) {
+  const t = useTranslations('traineeSetup');
   const [coachingType, setCoachingType] = useState<string | null>(setup.coachingType);
   const [bandId, setBandId] = useState<string | null>(setup.bandId);
   const [err, setErr] = useState<string | null>(null);
@@ -109,38 +112,38 @@ function TraineeSetupSheet({ open, onOpenChange, athleteId, setup, onSaved }: {
   const save = async (patch: { coachingType?: string | null; bandId?: string | null }) => {
     setErr(null);
     const res = await fetch('/api/academy/trainee-setup', { method: 'PUT', headers: await apiHeaders(true), body: JSON.stringify({ athleteId, ...patch }) });
-    if (!res.ok) { setErr('לא נשמר — נסו שוב'); return; }
+    if (!res.ok) { setErr(t('saveFailed')); return; }
     onSaved();
   };
 
   const med = setup.fromTrainee;
   return (
-    <Sheet open={open} onOpenChange={onOpenChange} title={`טופס התאמה · ${setup.name || ''}`}>
+    <Sheet open={open} onOpenChange={onOpenChange} title={t('sheetTitle', { name: setup.name || '' })}>
       <div className="space-y-4 px-4 pb-6" dir="rtl">
         {(med.medicalHistory || med.medicalDetails) && (
           <div className="rounded-2xl bg-page px-3.5 py-2.5 text-[13px] leading-relaxed text-ink-700">
-            <b className="block text-[12px] text-ink-400">מה המתאמן כתב — בריאות</b>
+            <b className="block text-[12px] text-ink-400">{t('traineeWroteHealth')}</b>
             {[med.medicalHistory, med.medicalDetails].filter(Boolean).join(' · ')}
           </div>
         )}
 
         <section>
-          <p className="mb-2 px-1 text-[15px] font-bold text-ink-900">סוג הליווי</p>
+          <p className="mb-2 px-1 text-[15px] font-bold text-ink-900">{t('coachingType')}</p>
           <div className="space-y-1.5">
-            {COACHING_TYPES.map((t) => (
-              <button key={t} type="button" aria-pressed={coachingType === t}
-                onClick={() => { setCoachingType(t); void save({ coachingType: t }); }}
+            {COACHING_TYPES.map((ct, i) => (
+              <button key={ct} type="button" aria-pressed={coachingType === ct}
+                onClick={() => { setCoachingType(ct); void save({ coachingType: ct }); }}
                 className={cn('flex w-full min-h-[48px] items-center gap-3 rounded-xl border-[1.5px] px-3 text-start text-[14px] font-semibold',
-                  coachingType === t ? 'border-brand-600 bg-[#F4F5FF] text-ink-900' : 'border-[#E4E5EC] bg-card text-ink-700')}>
-                <span className={cn('h-[18px] w-[18px] shrink-0 rounded-full border-2', coachingType === t ? 'border-[6px] border-brand-600' : 'border-ink-300')} />
-                {t}
+                  coachingType === ct ? 'border-brand-600 bg-[#F4F5FF] text-ink-900' : 'border-[#E4E5EC] bg-card text-ink-700')}>
+                <span className={cn('h-[18px] w-[18px] shrink-0 rounded-full border-2', coachingType === ct ? 'border-[6px] border-brand-600' : 'border-ink-300')} />
+                {t(`coachingType_${i}`)}
               </button>
             ))}
           </div>
         </section>
 
         <section>
-          <p className="mb-2 px-1 text-[15px] font-bold text-ink-900">דבוקה</p>
+          <p className="mb-2 px-1 text-[15px] font-bold text-ink-900">{t('band')}</p>
           <div className="space-y-1.5">
             {setup.bands.map((b) => (
               <button key={b.id} type="button" aria-pressed={bandId === b.id}
@@ -161,12 +164,12 @@ function TraineeSetupSheet({ open, onOpenChange, athleteId, setup, onSaved }: {
         <BaselineSection athleteId={athleteId} setup={setup} onSaved={onSaved} />
 
         <section className="border-t border-page pt-3">
-          <p className="mb-1 px-1 text-[15px] font-bold text-ink-900">מטרה, ימים, ק״מ ומגבלות</p>
-          <p className="mb-2 px-1 text-[12px] text-ink-400">נשמר לבד. זה מה שבונה את השבוע הראשון.</p>
+          <p className="mb-1 px-1 text-[15px] font-bold text-ink-900">{t('characterizationTitle')}</p>
+          <p className="mb-2 px-1 text-[12px] text-ink-400">{t('characterizationHint')}</p>
           {!setup.candidateId ? (
-            <p className="px-1 text-[13px] text-ink-400">אין למתאמן כרטיס במשפך, אז אין איפה לשמור את האפיון.</p>
+            <p className="px-1 text-[13px] text-ink-400">{t('noCandidate')}</p>
           ) : characterization === undefined ? (
-            <p className="px-1 text-[13px] text-ink-400">טוען…</p>
+            <p className="px-1 text-[13px] text-ink-400">{t('loading')}</p>
           ) : (
             <CharacterizationForm
               candidateId={setup.candidateId}
@@ -214,6 +217,8 @@ function parseClock(text: string): number {
  * approved test, which replaces it.
  */
 function BaselineSection({ athleteId, setup, onSaved }: { athleteId: string; setup: Setup; onSaved: () => void }) {
+  const t = useTranslations('traineeSetup');
+  const distLabel = (d: BaselineDistance) => t(`dist_${d}`);
   const saved = setup.baseline?.source ?? null;
   const sheet = setup.sheetResults ?? null;
   const suggestion = setup.suggestion ?? null;
@@ -231,8 +236,8 @@ function BaselineSection({ athleteId, setup, onSaved }: { athleteId: string; set
   if (setup.tested) {
     return (
       <section className="rounded-2xl border-[1.5px] border-page bg-card p-3.5">
-        <p className="text-[15px] font-bold text-ink-900">קצבים</p>
-        <p className="mb-2 mt-0.5 text-[12.5px] text-ink-500">יש טסט מאושר — הקצבים לפיו. אפשר לשנות כל אזור ב־✎.</p>
+        <p className="text-[15px] font-bold text-ink-900">{t('zonesTitle')}</p>
+        <p className="mb-2 mt-0.5 text-[12.5px] text-ink-500">{t('zonesFromTest')}</p>
         <ZoneRows athleteId={athleteId} onSaved={onSaved} />
       </section>
     );
@@ -256,11 +261,11 @@ function BaselineSection({ athleteId, setup, onSaved }: { athleteId: string; set
         method: 'PUT', headers: await apiHeaders(true),
         body: JSON.stringify({ athleteId, baseline: { distance, km, sec: Math.round(sec), origin } }),
       });
-      if (!res.ok) { setErr('לא נשמר — נסו שוב'); return; }
+      if (!res.ok) { setErr(t('saveFailed')); return; }
       setDirty(false);
       onSaved();
     } catch {
-      setErr('לא נשמר — נסו שוב');
+      setErr(t('saveFailed'));
     } finally {
       setBusy(false);
     }
@@ -270,18 +275,18 @@ function BaselineSection({ athleteId, setup, onSaved }: { athleteId: string; set
   return (
     <section className="rounded-2xl border-[1.5px] border-brand-600/20 bg-[#F7F8FF] p-3.5">
       <div className="flex items-center justify-between gap-2">
-        <p className="text-[15px] font-bold text-ink-900">בסיס קצב <span className="font-semibold text-ink-400">(במקום טסט)</span></p>
-        <span className="shrink-0 rounded-pill bg-white px-2 py-0.5 text-[11.5px] font-extrabold text-brand-600">המאמן קובע</span>
+        <p className="text-[15px] font-bold text-ink-900">{t('baselineTitle')} <span className="font-semibold text-ink-400">{t('baselineInsteadOfTest')}</span></p>
+        <span className="shrink-0 rounded-pill bg-white px-2 py-0.5 text-[11.5px] font-extrabold text-brand-600">{t('coachDecides')}</span>
       </div>
-      <p className="mb-2.5 mt-0.5 text-[12.5px] text-ink-500">מרחק ותוצאה שהמתאמן רץ לאחרונה — ומהם כל הקצבים, כמו מטסט.</p>
+      <p className="mb-2.5 mt-0.5 text-[12.5px] text-ink-500">{t('baselineHint')}</p>
 
       {sheet && (
         <div className="mb-2.5 rounded-xl bg-white px-3 py-2 text-[12.5px] text-ink-700">
-          <b className="block text-[11.5px] text-ink-400">מהקובץ של האקדמיה · לבחירה</b>
+          <b className="block text-[11.5px] text-ink-400">{t('fromAcademyFile')}</b>
           <span className="flex flex-wrap gap-x-3 gap-y-0.5">
             {(Object.keys(BASELINE_DISTANCES) as BaselineDistance[]).filter((d) => sheet[d]).map((d) => (
               <button key={d} type="button" onClick={() => pick(d)} className={cn('min-h-[32px]', d === distance && 'font-extrabold text-brand-600')}>
-                {BASELINE_DISTANCES[d].label} <bdi dir="ltr">{clockOf(sheet[d]!)}</bdi>
+                {distLabel(d)} <bdi dir="ltr">{clockOf(sheet[d]!)}</bdi>
               </button>
             ))}
           </span>
@@ -289,20 +294,20 @@ function BaselineSection({ athleteId, setup, onSaved }: { athleteId: string; set
       )}
       {suggestion && suggestion.outliers.length > 0 && (
         <p className="mb-2.5 rounded-xl bg-[#FDF0E2] px-3 py-2 text-[12.5px] font-bold leading-snug text-[#8A4308]">
-          {suggestion.outliers.map((d) => BASELINE_DISTANCES[d].label).join(', ')} בקובץ לא מתאים לשאר התוצאות — כנראה ישן. הצענו לפי {BASELINE_DISTANCES[suggestion.pick].label}.
+          {t('outlierWarning', { outliers: suggestion.outliers.map((d) => distLabel(d)).join(', '), pick: distLabel(suggestion.pick) })}
         </p>
       )}
 
       <div className="-mx-1 mb-2.5 flex gap-1.5 overflow-x-auto px-1 [scrollbar-width:none]">
         {(Object.keys(BASELINE_DISTANCES) as BaselineDistance[]).map((d) => (
-          <button key={d} type="button" aria-pressed={distance === d} onClick={() => pick(d)} className={chip(distance === d)}>{BASELINE_DISTANCES[d].label}</button>
+          <button key={d} type="button" aria-pressed={distance === d} onClick={() => pick(d)} className={chip(distance === d)}>{distLabel(d)}</button>
         ))}
-        <button type="button" aria-pressed={distance === 'other'} onClick={() => pick('other')} className={chip(distance === 'other')}>אחר…</button>
+        <button type="button" aria-pressed={distance === 'other'} onClick={() => pick('other')} className={chip(distance === 'other')}>{t('other')}</button>
       </div>
       {distance === 'other' && (
         <label className="mb-2 flex items-center gap-2 rounded-xl border-[1.5px] border-[#E4E5EC] bg-white px-3 py-2">
-          <span className="text-[12.5px] font-bold text-ink-400">ק״מ</span>
-          <input value={otherKm} onChange={(e) => { setOtherKm(e.target.value); setDirty(true); }} inputMode="decimal" dir="ltr" aria-label="מרחק בק״מ"
+          <span className="text-[12.5px] font-bold text-ink-400">{t('km')}</span>
+          <input value={otherKm} onChange={(e) => { setOtherKm(e.target.value); setDirty(true); }} inputMode="decimal" dir="ltr" aria-label={t('distanceKmAria')}
             className="min-w-0 flex-1 bg-transparent text-[18px] font-black text-ink-900 focus:outline-none" />
         </label>
       )}
@@ -311,8 +316,8 @@ function BaselineSection({ athleteId, setup, onSaved }: { athleteId: string; set
           const shown = m === mode ? text : ok ? (m === 'time' ? clockOf(sec) : formatPace(sec / km)) : '';
           return (
             <label key={m} className={cn('rounded-xl border-[1.5px] bg-white px-3 py-2', mode === m ? 'border-brand-600' : 'border-[#E4E5EC]')}>
-              <span className="block text-[11.5px] font-bold text-ink-400">{m === 'time' ? 'זמן סיום' : 'קצב לק״מ'}</span>
-              <input value={shown} dir="ltr" inputMode="numeric" aria-label={m === 'time' ? 'זמן סיום' : 'קצב לק״מ'}
+              <span className="block text-[11.5px] font-bold text-ink-400">{m === 'time' ? t('finishTime') : t('pacePerKm')}</span>
+              <input value={shown} dir="ltr" inputMode="numeric" aria-label={m === 'time' ? t('finishTime') : t('pacePerKm')}
                 onFocus={() => { if (mode !== m) { setMode(m); setText(shown); } }}
                 onChange={(e) => { setMode(m); setText(typeClock(e.target.value, m === 'time' ? 6 : 4)); setDirty(true); if (origin === 'sheet') setOrigin('race'); }}
                 className="w-full bg-transparent text-[20px] font-black tabular-nums text-ink-900 focus:outline-none" />
@@ -320,26 +325,26 @@ function BaselineSection({ athleteId, setup, onSaved }: { athleteId: string; set
           );
         })}
       </div>
-      <p className="mt-1.5 px-0.5 text-[11.5px] text-ink-400">ממלאים אחד — השני מתמלא לבד</p>
-      <div className="mb-2.5 mt-1.5 flex gap-1.5" role="group" aria-label="מאיפה התוצאה">
+      <p className="mt-1.5 px-0.5 text-[11.5px] text-ink-400">{t('fillOne')}</p>
+      <div className="mb-2.5 mt-1.5 flex gap-1.5" role="group" aria-label={t('resultOriginAria')}>
         {(['sheet', 'race', 'estimate'] as const).filter((o) => o !== 'sheet' || !!sheet).map((o) => (
           <button key={o} type="button" aria-pressed={origin === o} onClick={() => { setOrigin(o); setDirty(true); }}
             className={cn('min-h-[36px] rounded-pill px-3 text-[12.5px] font-bold', origin === o ? 'bg-brand-600/10 text-brand-600' : 'bg-white text-ink-400')}>
-            {o === 'sheet' ? 'מהקובץ' : o === 'race' ? 'תוצאה' : 'הערכה'}
+            {t(`origin_${o}`)}
           </button>
         ))}
       </div>
 
-      <p className="mb-1.5 text-[13px] font-bold text-ink-700">הקצבים המוצעים · ✎ למי שרוצה לשנות</p>
+      <p className="mb-1.5 text-[13px] font-bold text-ink-700">{t('suggestedZones')}</p>
       {dirty || !saved
         ? <ZoneRows athleteId={athleteId} previewThresholdSec={thr} />
         : <ZoneRows athleteId={athleteId} onSaved={onSaved} />}
-      <p className="mt-2.5 rounded-xl bg-white px-3 py-2 text-[12.5px] leading-snug text-ink-500">נקבע על ידי המאמן — עד הטסט הראשון. טסט שמאושר מחליף אותו לבד.</p>
+      <p className="mt-2.5 rounded-xl bg-white px-3 py-2 text-[12.5px] leading-snug text-ink-500">{t('coachSetNote')}</p>
       {err && <p className="mt-2 text-[13px] font-bold text-accent-red-ink" role="alert">{err}</p>}
       {(dirty || !saved) && (
         <button type="button" disabled={!ok || busy} onClick={() => void save()}
           className="mt-3 flex min-h-[50px] w-full items-center justify-center rounded-2xl bg-brand-600 text-[15.5px] font-extrabold text-white disabled:opacity-50">
-          {busy ? 'שומר…' : `לשמור כבסיס הקצב של ${(setup.name || '').split(' ')[0]}`}
+          {busy ? t('saving') : t('saveBaseline', { name: (setup.name || '').split(' ')[0] })}
         </button>
       )}
     </section>

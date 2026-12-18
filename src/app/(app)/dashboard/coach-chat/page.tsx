@@ -82,6 +82,8 @@ export default function CoachChatPage() {
       else if (body.code === 'daily_limit' || body.code === 'token_budget') { setNotice(t('errDaily')); setLeft(0); }
       else if (body.code === 'too_long') setNotice(t('errTooLong', { max: TEXT_MAX }));
       else if (body.code === 'consent_required') setPhase('consent');
+      else if (body.code === 'ai_paused') setNotice(t('errPaused'));
+      else if (body.code === 'club_monthly_limit') setNotice(t('errClubLimit'));
       else setNotice(t('errGeneric'));
     } catch {
       setMessages((m) => m.filter((x) => x.id !== mine.id));
