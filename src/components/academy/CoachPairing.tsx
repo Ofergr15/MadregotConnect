@@ -63,6 +63,7 @@ export function CoachPairing({
   onChangeCoach?: () => void;
 }) {
   const t = useTranslations('academy');
+  const tc = useTranslations('coachPairing');
 
   const [mode, setMode] = useState<Mode>('idle');
   const [busy, setBusy] = useState(false);
@@ -316,10 +317,10 @@ export function CoachPairing({
         <InsetRow
           icon={UserRound}
           iconBg={coachIds.length ? 'bg-band-2' : 'bg-ink-300'}
-          label="מאמנים"
+          label={tc('coaches')}
           // The names under the label, the faces beside it, and the room on the
           // end for the button. When they joined is already in the sheet's header.
-          sublabel={coachIds.length ? bidiNames(coachNames) : 'בלי מאמן'}
+          sublabel={coachIds.length ? bidiNames(coachNames) : tc('noCoach')}
           meta={coachIds.length
             ? <CoachAvatarStack size={24} coaches={coachIds.map((id, i) => ({ id, name: coachNames[i] || '' }))} />
             : undefined}
@@ -327,7 +328,7 @@ export function CoachPairing({
           trailing={canAssign && onChangeCoach
             ? (
               <span className="shrink-0 rounded-pill bg-brand-600/10 px-3 py-1.5 text-[13px] font-extrabold text-brand-600">
-                {coachIds.length ? 'לשנות' : ASSIGN_COACHES_LABEL}
+                {coachIds.length ? tc('change') : ASSIGN_COACHES_LABEL}
               </span>
             )
             : undefined}
@@ -341,7 +342,7 @@ export function CoachPairing({
           value={member.band?.name || t('noBand')}
           valueMuted={!member.band}
           onClick={canAssign ? () => { setError(null); setMode('band'); } : undefined}
-          trailing={canAssign ? <EditLabel>שינוי</EditLabel> : undefined}
+          trailing={canAssign ? <EditLabel>{tc('edit')}</EditLabel> : undefined}
         />
 
         {/* The number the planner will actually apply, and where it came from —
@@ -362,7 +363,7 @@ export function CoachPairing({
             : t('secPerKmValue', { value: ltr(fmtOffsetSec(effective)) })}
           valueMuted={effective === null}
           onClick={busy ? undefined : openPace}
-          trailing={<EditLabel>שינוי</EditLabel>}
+          trailing={<EditLabel>{tc('edit')}</EditLabel>}
         />
       </InsetSection>
 

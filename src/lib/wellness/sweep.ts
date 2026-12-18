@@ -1,6 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { persistRefreshedGarminTokens } from '@/lib/garmin/persist-tokens';
 import { rotateAfter } from '@/lib/cron/budget';
 import { GarminClient } from '@/lib/garmin/client';
+import { looksLikeAuthFailure, markProviderNeedsReauth } from '@/lib/providers/health';
 import { israelToday } from '@/lib/utils';
 import { isPartialNight } from '@/lib/academy/normal-range';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
@@ -217,6 +219,7 @@ export async function sweepWellness(
       const client = new GarminClient(athlete.garmin_auth as any);
       const rows: WellnessRow[] = [];
       let errors = 0;
+      let firstError: unknown = null;
       for (const date of nights) {
         try {
           const w = await client.getWellness(date);
@@ -226,14 +229,19 @@ export async function sweepWellness(
             sleep_seconds: w.sleepSeconds, resting_hr: w.restingHr, sleep_score: w.sleepScore ?? null,
             fetched_at: new Date().toISOString(),
           });
-        } catch {
+        } catch (e) {
           // One night failing (Garmin 5xx, rate limit) must not cost the rest — but it is
           // counted, so a sweep where every call threw does not read as a clean night.
           errors += 1;
+          firstError ??= e;
         }
       }
+      await persistRefreshedGarminTokens(supabase, athlete.id, client);
       nightErrors += errors;
       if (errors && !rows.length) failed.push(`${athlete.id}: all ${errors} night${errors === 1 ? '' : 's'} failed`);
+      // Q-192: Garmin refused the credential (the token refresh inside getWellness): flag it
+      // needs-reauth, the same column the activity sync writes, so the member is asked to reconnect.
+      if (errors && !rows.length && looksLikeAuthFailure(firstError)) await markProviderNeedsReauth(supabase, athlete.id, 'garmin');
       // A deep pass leaves its record even when Garmin failed every call: one empty row for
       // the deep window's oldest night (never over a stored value), which `lastDeepPassAt`
       // reads, so the same trainees are not deep-passed again every night.
@@ -275,6 +283,7 @@ export async function fetchNight(
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), opts.timeoutMs ?? 3000); });
     const w = await Promise.race([client.getWellness(date), timeout]).finally(() => clearTimeout(timer));
+    if (w) await persistRefreshedGarminTokens(supabase, athleteId, client);
     if (!w) return null;
     const row = { sleep_seconds: w.sleepSeconds, resting_hr: w.restingHr };
     await upsertWellnessRows(supabase, [

@@ -29,11 +29,16 @@ export async function POST(request: Request) {
     } catch {
       return NextResponse.json({ error: 'Malformed multipart/form-data body' }, { status: 400 });
     }
-    const file = form.get('file') as File | null;
-    const athleteId = form.get('athleteId') as string | null;
+    const file = form.get('file');
+    const athleteId = form.get('athleteId');
 
     if (!file || !athleteId) {
       return NextResponse.json({ error: 'file and athleteId required' }, { status: 400 });
+    }
+    // Q-163: a text part named `file` (or a file part named `athleteId`) is a
+    // malformed request, not a crash on `file.type` further down.
+    if (typeof file === 'string' || typeof athleteId !== 'string') {
+      return NextResponse.json({ error: 'file must be a file part and athleteId a text field' }, { status: 400 });
     }
     if (!file.type.startsWith('image/')) {
       return NextResponse.json({ error: 'file must be an image' }, { status: 400 });

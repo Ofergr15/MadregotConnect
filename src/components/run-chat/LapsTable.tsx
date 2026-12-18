@@ -14,7 +14,8 @@ import {
 import { Skeleton } from '@/components/ui';
 import { effortColorForHr, effortScale, type EffortScale } from '@/lib/run-chat/effort-color';
 import { groupLaps, type LapBlock } from '@/lib/run-chat/lap-groups';
-import { formatDuration, formatPace, type StravaLap } from '@/lib/strava/client';
+import { formatDuration, formatPace } from '@/lib/strava/format';
+import type { StravaLap } from '@/lib/strava/client';
 import { cn } from '@/lib/utils';
 import { useRunChatSession } from './RunChatSession';
 

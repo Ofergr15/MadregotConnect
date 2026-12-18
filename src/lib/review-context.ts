@@ -85,8 +85,9 @@ export function describeDevice(ua: string): string {
   }
 
   // Browser, last and least. Chrome's UA contains "Safari" and Edge's contains
-  // both, so this reads most-specific first too.
-  if (/Edgi?e?\//.test(ua)) parts.push('Edge');
+  // both, so this reads most-specific first too. Edge's own token varies by
+  // platform: Edg/ (desktop), Edge/ (legacy), EdgiOS/, EdgA/ (Android).
+  if (/Edg(?:e|iOS|A)?\//.test(ua)) parts.push('Edge');
   else if (/CriOS|Chrome\//.test(ua)) parts.push('Chrome');
   else if (/FxiOS|Firefox\//.test(ua)) parts.push('Firefox');
   else if (/Safari\//.test(ua)) parts.push('Safari');
@@ -183,7 +184,9 @@ export async function compressImage(file: File, maxEdge = 1280, quality = 0.7): 
     // JPEG, not PNG: a screenshot re-encoded as PNG is often BIGGER than the
     // original, which would defeat the whole point.
     const out = canvas.toDataURL('image/jpeg', quality);
-    return out.length < dataUrl.length ? out : dataUrl;
+    // A canvas that can't encode (zero-sized, over the browser's limit) answers
+    // "data:," rather than throwing, and that would win on length alone.
+    return out.startsWith('data:image/') && out.length < dataUrl.length ? out : dataUrl;
   } catch {
     return dataUrl;
   }

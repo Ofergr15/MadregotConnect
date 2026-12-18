@@ -39,26 +39,35 @@ describe('PUT /api/admin/users role matrix', () => {
     expect(await put('runner@example.test', 'coach')).toBe(403);
   });
   it('400 for an unknown role, including academy_coach (not grantable here)', async () => {
-    caller = who('coach', true);
+    caller = who('admin', true);
     expect(await put('runner@example.test', 'superadmin')).toBe(400);
     expect(await put('runner@example.test', 'academy_coach')).toBe(400);
   });
   it('404 for an unknown email; FINDING: the lookup is case-sensitive', async () => {
-    caller = who('coach', true);
+    caller = who('admin', true);
     expect(await put('nobody@example.test', 'coach')).toBe(404);
     expect(await put('RUNNER@example.test', 'coach')).toBe(404);
   });
-  it.each(['coach', 'academy_coach', 'admin'])('FINDING: any staff role (%s) can promote a runner to coach', async (r) => {
+  // Q-187 (owner decision 18.12): role changes are admin-only. These two were FINDINGs — any staff member could.
+  it.each(['coach', 'academy_coach'])('a %s can no longer change a role (403, nothing changes)', async (r) => {
     caller = who(r, true);
+    expect(await put('runner@example.test', 'coach')).toBe(403);
+    expect(roleOf('runner@example.test')).toBe('runner');
+    expect(await put('coach2@example.test', 'runner')).toBe(403);
+    expect(roleOf('coach2@example.test')).toBe('coach');
+  });
+  it('an admin can promote a runner to coach and demote a coach', async () => {
+    caller = who('admin', true);
     expect(await put('runner@example.test', 'coach')).toBe(200);
     expect(roleOf('runner@example.test')).toBe('coach');
-  });
-  it('FINDING: any staff can demote another coach to runner', async () => {
-    caller = who('academy_coach', true);
     expect(await put('coach2@example.test', 'runner')).toBe(200);
   });
-  it('non-granter staff cannot grant OR remove admin', async () => {
-    caller = who('coach', true);
+  it('the super user can change a non-admin role', async () => {
+    caller = who('runner', true, 'owner-via-strava@example.test', true);
+    expect(await put('runner@example.test', 'coach')).toBe(200);
+  });
+  it('a non-granter admin cannot grant OR remove admin', async () => {
+    caller = who('admin', true);
     expect(await put('runner@example.test', 'admin')).toBe(403);
     expect(await put('admin2@example.test', 'runner')).toBe(403);
     expect(roleOf('admin2@example.test')).toBe('admin');
