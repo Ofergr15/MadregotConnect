@@ -17,11 +17,12 @@ vi.hoisted(() => {
 const captureException = vi.fn();
 const captureRequestError = vi.fn();
 const setTags = vi.fn();
+const flush = vi.fn(async (_ms?: number) => true);
 vi.mock('@sentry/nextjs', () => ({
   captureException: (...a: unknown[]) => captureException(...a),
   captureRequestError: (...a: unknown[]) => captureRequestError(...a),
   withScope: (fn: (s: unknown) => unknown) => fn({ setTags }),
-  flush: async () => true,
+  flush: (...a: unknown[]) => flush(...(a as [number?])),
 }));
 const requireStaffCaller = vi.fn();
 vi.mock('@/lib/auth/self-or-staff', async (orig) => ({
@@ -46,6 +47,7 @@ beforeEach(() => {
   captureException.mockReset();
   captureRequestError.mockReset();
   setTags.mockReset();
+  flush.mockClear();
   vi.spyOn(console, 'error').mockImplementation(() => {});
   undo = installCapture5xx();
 });
@@ -194,5 +196,80 @@ describe('ratchet: a 5xx the hook cannot see', () => {
       return rawResponses(src).length > 0 && !src.includes('reportRouteError(');
     });
     expect(missed).toEqual([]);
+  });
+});
+
+describe('Q-164: deliberate 501/503 stay out of Sentry', () => {
+  it('skips tableMissing / NOT_SET_UP / migration answers', () => {
+    inRoute('/api/academy/library', () => {
+      NextResponse.json({ entries: [], tableMissing: true }, { status: 503 });
+      NextResponse.json({ error: 'x', code: 'migration-pending' }, { status: 503 });
+      NextResponse.json({ columnsMissing: true }, { status: 503 });
+    });
+    expect(captureException).not.toHaveBeenCalled();
+  });
+
+  it('still reports prose-only 501/503 (no free-text matching), and a 500', () => {
+    inRoute('/api/x', () => { NextResponse.json({ error: 'upstream unavailable, not configured' }, { status: 503 }); });
+    inRoute('/api/w', () => { NextResponse.json({ error: 'notification_prefs not migrated (run migration 038)' }, { status: 501 }); });
+    inRoute('/api/y', () => { NextResponse.json({ error: 'boom' }, { status: 500 }); });
+    expect(captureException).toHaveBeenCalledTimes(3);
+    expect(captureException.mock.calls[1][1].level).toBe('warning');
+  });
+
+  it('still reports a marked 503 when the request logged a real error', () => {
+    inRoute('/api/z', () => {
+      console.error('failed', new Error('db down'));
+      NextResponse.json({ tableMissing: true }, { status: 503 });
+    });
+    expect(captureException).toHaveBeenCalledTimes(1);
+  });
+
+  describe('no flush and no waitUntil for a deliberate answer', () => {
+    const key = Symbol.for('@vercel/request-context');
+    const waitUntil = vi.fn();
+    beforeEach(() => {
+      waitUntil.mockReset();
+      (globalThis as Record<symbol, unknown>)[key] = { get: () => ({ waitUntil }) };
+    });
+    afterEach(() => {
+      delete (globalThis as Record<symbol, unknown>)[key];
+    });
+
+    const markers: [string, Record<string, unknown>][] = [
+      ['tableMissing', { entries: [], tableMissing: true }],
+      ['columnsMissing', { columnsMissing: true }],
+      ['notSetUp', { error: 'x', notSetUp: true }],
+      ['NOT_SET_UP flag', { NOT_SET_UP: true }],
+      ...['not-migrated', 'migration-pending', 'migration_pending', 'NOT_SET_UP', 'not-set-up'].map(
+        (code): [string, Record<string, unknown>] => [`code ${code}`, { error: 'x', code }]),
+    ];
+
+    for (const status of [501, 503]) {
+      it.each(markers)(`${status} with %s: no capture, no flush, no waitUntil`, (_name, body) => {
+        inRoute('/api/academy/library', () => { NextResponse.json(body, { status }); });
+        expect(captureException).not.toHaveBeenCalled();
+        expect(flush).not.toHaveBeenCalled();
+        expect(waitUntil).not.toHaveBeenCalled();
+      });
+    }
+
+    it('a real 500 in the same setup does flush, through waitUntil', async () => {
+      inRoute('/api/academy/library', () => { NextResponse.json({ error: 'boom', tableMissing: true }, { status: 500 }); });
+      expect(captureException).toHaveBeenCalledTimes(1);
+      expect(waitUntil).toHaveBeenCalledTimes(1);
+      expect(flush).toHaveBeenCalledTimes(1);
+      expect(flush).toHaveBeenCalledWith(2000);
+      await expect(waitUntil.mock.calls[0][0]).resolves.toBe(true);
+    });
+
+    it('a marked 503 after a logged error is not deliberate, so it flushes', () => {
+      inRoute('/api/z', () => {
+        console.error('failed', new Error('db down'));
+        NextResponse.json({ tableMissing: true }, { status: 503 });
+      });
+      expect(flush).toHaveBeenCalledTimes(1);
+      expect(waitUntil).toHaveBeenCalledTimes(1);
+    });
   });
 });

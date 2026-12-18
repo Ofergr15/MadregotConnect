@@ -1,5 +1,6 @@
 'use client';
 
+import { useTranslations } from 'next-intl';
 import { fmtKm } from '@/lib/academy/pace-verdict';
 
 // Moved here unchanged from AcademyMyView (2026-10-11), so the month board can show it in
@@ -14,8 +15,6 @@ import { fmtKm } from '@/lib/academy/pace-verdict';
 // blue for this week, its light tint for the weeks before, a dashed outline for
 // what is planned this week, and a dashed line for the average.
 
-const MONTHS = ['ינו׳', 'פבר׳', 'מרץ', 'אפר׳', 'מאי', 'יוני', 'יולי', 'אוג׳', 'ספט׳', 'אוק׳', 'נוב׳', 'דצמ׳'];
-
 export function KmCard({ weeks, plannedKm, avgKm, doneKm, isCurrentWeek, completed, planned, muted = false }: {
   weeks: Array<{ weekStart: string; km: number }>;
   plannedKm: number;
@@ -27,6 +26,7 @@ export function KmCard({ weeks, plannedKm, avgKm, doneKm, isCurrentWeek, complet
   /** The run feed stopped: the done side is greyed, and a zero is "—", never a confident 0. */
   muted?: boolean;
 }) {
+  const t = useTranslations('trainee.km');
   const W = 330, base = 54, y0 = 6, r = 4;
   const n = Math.max(weeks.length, 1);
   const slot = W / n;
@@ -41,27 +41,34 @@ export function KmCard({ weeks, plannedKm, avgKm, doneKm, isCurrentWeek, complet
   const ticks: Array<[number, string]> = [];
   if (weeks.length) {
     const month = (i: number) => new Date(`${weeks[i].weekStart}T12:00:00Z`).getUTCMonth();
-    ticks.push([0, MONTHS[month(0)]]);
+    ticks.push([0, t(`months.${month(0)}`)]);
     for (let i = 3; i < weeks.length - 3; i++) {
-      if (month(i) !== month(i - 1)) { ticks.push([i, MONTHS[month(i)]]); break; }
+      if (month(i) !== month(i - 1)) { ticks.push([i, t(`months.${month(i)}`)]); break; }
     }
-    ticks.push([weeks.length - 1, isCurrentWeek ? 'השבוע' : 'שבוע זה']);
+    ticks.push([weeks.length - 1, t(isCurrentWeek ? 'tickThisWeek' : 'tickOtherWeek')]);
   }
 
   return (
     <div className="rounded-2xl bg-card px-3 pb-1.5 pt-2">
       <div className="flex items-baseline justify-between gap-2">
         <b className="text-[15px] font-black text-ink-700">
-          {isCurrentWeek ? 'השבוע' : 'בשבוע'}{' '}
+          {t(isCurrentWeek ? 'headThis' : 'headOther')}{' '}
           <bdi dir="ltr" className={muted ? 'text-ink-300' : undefined}>{muted && doneKm <= 0 ? '—' : fmtKm(doneKm * 1000)}</bdi>{' '}
-          <span className="text-xs font-semibold text-ink-400">מתוך <bdi dir="ltr">{fmtKm(Math.round(plannedKm) * 1000)}</bdi> ק״מ</span>
+          <span className="text-xs font-semibold text-ink-400">
+            {t.rich('ofKm', { km: fmtKm(Math.round(plannedKm) * 1000), m: (c) => <bdi dir="ltr">{c}</bdi> })}
+          </span>
         </b>
         <span className="shrink-0 text-xs font-bold text-ink-400">
-          <bdi dir="ltr" className={muted ? 'text-ink-300' : undefined}>{muted && completed <= 0 ? '—' : completed}</bdi> מתוך <bdi dir="ltr">{planned}</bdi> אימונים
+          {t.rich('ofWorkouts', {
+            done: muted && completed <= 0 ? '—' : completed,
+            planned,
+            d: (c) => <bdi dir="ltr" className={muted ? 'text-ink-300' : undefined}>{c}</bdi>,
+            m: (c) => <bdi dir="ltr">{c}</bdi>,
+          })}
         </span>
       </div>
       <svg viewBox={`0 0 ${W} 64`} className="mt-1 block h-16 w-full overflow-visible" role="img"
-        aria-label={`ק״מ ב־${weeks.length} השבועות האחרונים`}>
+        aria-label={t('aria', { n: weeks.length })}>
         {[0, 0.5, 1].map((g) => (
           <line key={g} x1={0} x2={W} y1={base - (base - y0) * g} y2={base - (base - y0) * g} stroke="#EEEEF2" />
         ))}
@@ -85,9 +92,9 @@ export function KmCard({ weeks, plannedKm, avgKm, doneKm, isCurrentWeek, complet
         ))}
       </svg>
       <div className="mt-0.5 flex gap-2.5 text-3xs text-ink-400">
-        <span className="inline-flex items-center gap-1"><i className="inline-block h-[9px] w-[9px] rounded-[3px] bg-brand-600" />נרץ</span>
-        <span className="inline-flex items-center gap-1"><svg viewBox="0 0 10 10" className="h-[9px] w-[9px]" aria-hidden><rect x="0.75" y="0.75" width="8.5" height="8.5" rx="2.5" fill="none" stroke="#1525FF" strokeWidth="1.5" strokeDasharray="2.5 1.5" /></svg>מתוכנן {isCurrentWeek ? 'השבוע' : ''}</span>
-        {avgKm != null && <span className="ms-auto font-bold">ממוצע {weeks.length} שבועות: <bdi dir="ltr">{Math.round(avgKm)}</bdi></span>}
+        <span className="inline-flex items-center gap-1"><i className="inline-block h-[9px] w-[9px] rounded-[3px] bg-brand-600" />{t('legendDone')}</span>
+        <span className="inline-flex items-center gap-1"><svg viewBox="0 0 10 10" className="h-[9px] w-[9px]" aria-hidden><rect x="0.75" y="0.75" width="8.5" height="8.5" rx="2.5" fill="none" stroke="#1525FF" strokeWidth="1.5" strokeDasharray="2.5 1.5" /></svg>{t(isCurrentWeek ? 'legendPlannedThis' : 'legendPlanned')}</span>
+        {avgKm != null && <span className="ms-auto font-bold">{t.rich('avg', { n: weeks.length, km: Math.round(avgKm), m: (c) => <bdi dir="ltr">{c}</bdi> })}</span>}
       </div>
     </div>
   );

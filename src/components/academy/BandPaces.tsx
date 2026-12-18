@@ -235,7 +235,8 @@ export function BandPaces({
  * The band's "מה זה אומר" line, and for the manager a ✎ that edits it in place (Ofer,
  * 2026-10-20: the meaning goes next to every band, wherever one is picked or shown).
  */
-function BandMeaning({ band, canEdit, onChanged }: { band: AcademyBand; canEdit: boolean; onChanged: () => void | Promise<void> }) {
+export function BandMeaning({ band, canEdit, onChanged }: { band: AcademyBand; canEdit: boolean; onChanged: () => void | Promise<void> }) {
+  const t = useTranslations('academy');
   const meaning = bandMeaning(band);
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(meaning ?? '');
@@ -259,9 +260,9 @@ function BandMeaning({ band, canEdit, onChanged }: { band: AcademyBand; canEdit:
   if (!editing) {
     return (
       <div className="flex items-center gap-1.5">
-        <span className="min-w-0 truncate text-xs text-ink-400">{meaning || 'מה זה אומר — עוד לא נכתב'}</span>
+        <span className="min-w-0 truncate text-xs text-ink-400">{meaning || t('bandMeaningUnset')}</span>
         {canEdit && (
-          <button type="button" aria-label="עריכת מה זה אומר" onClick={() => { setText(meaning ?? ''); setEditing(true); }}
+          <button type="button" aria-label={t('bandMeaningEdit')} onClick={() => { setText(meaning ?? ''); setEditing(true); }}
             className="-my-2 shrink-0 px-1.5 py-2 text-xs font-bold text-brand-600">✎</button>
         )}
       </div>
@@ -269,12 +270,12 @@ function BandMeaning({ band, canEdit, onChanged }: { band: AcademyBand; canEdit:
   }
   return (
     <div className="mt-1.5 space-y-1.5">
-      <input value={text} onChange={(e) => setText(e.target.value)} maxLength={120} dir="rtl" aria-label="מה זה אומר"
+      <input value={text} onChange={(e) => setText(e.target.value)} maxLength={120} dir="rtl" aria-label={t('bandMeaningLabel')}
         className="w-full rounded-xl border border-page bg-page px-3 min-h-[44px] text-sm text-ink-700 focus:border-brand-600 focus:outline-none" />
-      {failed && <p className="text-xs text-accent-red">לא נשמר — נסו שוב</p>}
+      {failed && <p className="text-xs text-accent-red">{t('bandMeaningFailed')}</p>}
       <div className="flex gap-2">
-        <button type="button" onClick={() => void save()} disabled={busy} className="min-h-[40px] rounded-xl bg-brand-600 px-4 text-xs font-bold text-white disabled:opacity-60">{busy ? 'שומר…' : 'שמירה'}</button>
-        <button type="button" onClick={() => setEditing(false)} disabled={busy} className="min-h-[40px] rounded-xl bg-page px-3 text-xs font-bold text-ink-700">ביטול</button>
+        <button type="button" onClick={() => void save()} disabled={busy} className="min-h-[40px] rounded-xl bg-brand-600 px-4 text-xs font-bold text-white disabled:opacity-60">{busy ? t('bandMeaningSaving') : t('bandMeaningSave')}</button>
+        <button type="button" onClick={() => setEditing(false)} disabled={busy} className="min-h-[40px] rounded-xl bg-page px-3 text-xs font-bold text-ink-700">{t('bandMeaningCancel')}</button>
       </div>
     </div>
   );

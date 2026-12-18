@@ -1,0 +1,88 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { COACH_ID } from '@/lib/constants';
+import { DEFAULT_ACADEMY_SETTINGS } from '@/lib/academy/settings';
+
+/**
+ * loadAcademySettings (src/lib/academy/settings-server.ts): the coach's stored blob merged
+ * onto the defaults, and the defaults on every failure — no row, a query error, a throw.
+ */
+
+type Result = { data: unknown; error: unknown };
+const state: { result: Result | Error; calls: Array<{ method: string; args: unknown[] }> } = { result: { data: null, error: null }, calls: [] };
+
+/** Chainable stub: from → select → eq → maybeSingle, every call recorded. */
+function client() {
+  const rec = (method: string, ret: () => unknown) => (...args: unknown[]) => {
+    state.calls.push({ method, args });
+    return ret();
+  };
+  const c: Record<string, unknown> = {};
+  c.select = rec('select', () => c);
+  c.eq = rec('eq', () => c);
+  c.maybeSingle = rec('maybeSingle', async () => {
+    if (state.result instanceof Error) throw state.result;
+    return state.result;
+  });
+  return { from: rec('from', () => c) };
+}
+const factory = { current: (): unknown => client() };
+vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => factory.current() }));
+
+const { loadAcademySettings } = await import('@/lib/academy/settings-server');
+
+beforeEach(() => {
+  state.calls = [];
+  state.result = { data: null, error: null };
+  factory.current = () => client();
+});
+
+describe('loadAcademySettings', () => {
+  it("reads the club coach's row from academy_settings", async () => {
+    state.result = { data: { settings: {} }, error: null };
+    await loadAcademySettings();
+    expect(state.calls.map(c => c.method)).toEqual(['from', 'select', 'eq', 'maybeSingle']);
+    expect(state.calls[0].args).toEqual(['academy_settings']);
+    expect(state.calls[1].args).toEqual(['settings']);
+    expect(state.calls[2].args).toEqual(['coach_id', COACH_ID]);
+  });
+
+  it('merges a partial stored blob onto the defaults', async () => {
+    state.result = { data: { settings: { tests: ['5k', '2000m'], coachCapacity: 3 } }, error: null };
+    const s = await loadAcademySettings();
+    expect(s.tests).toEqual(['5k', '2000m']);
+    expect(s.coachCapacity).toBe(3);
+    expect(s.tolerances).toEqual(DEFAULT_ACADEMY_SETTINGS.tolerances);
+    expect(s.packCapacity).toBe(DEFAULT_ACADEMY_SETTINGS.packCapacity);
+  });
+
+  it('returns the defaults when no row is stored', async () => {
+    expect(await loadAcademySettings()).toEqual(DEFAULT_ACADEMY_SETTINGS);
+  });
+
+  it('returns the defaults on a query error (table not migrated)', async () => {
+    state.result = { data: null, error: { code: '42P01', message: 'relation "academy_settings" does not exist' } };
+    expect(await loadAcademySettings()).toEqual(DEFAULT_ACADEMY_SETTINGS);
+  });
+
+  it('returns the defaults, never throws, when the query rejects', async () => {
+    state.result = new Error('network');
+    await expect(loadAcademySettings()).resolves.toEqual(DEFAULT_ACADEMY_SETTINGS);
+  });
+
+  it('returns the defaults when the client cannot even be built', async () => {
+    factory.current = () => { throw new Error('no env'); };
+    await expect(loadAcademySettings()).resolves.toEqual(DEFAULT_ACADEMY_SETTINGS);
+  });
+
+  it('hands back a copy, so a caller mutating it cannot change the defaults', async () => {
+    const s = await loadAcademySettings();
+    expect(s).not.toBe(DEFAULT_ACADEMY_SETTINGS);
+    s.coachCapacity = 999;
+    expect(DEFAULT_ACADEMY_SETTINGS.coachCapacity).not.toBe(999);
+  });
+
+  it('treats a junk stored value as "nothing set"', async () => {
+    state.result = { data: { settings: 'not an object' }, error: null };
+    expect(await loadAcademySettings()).toEqual(DEFAULT_ACADEMY_SETTINGS);
+  });
+});

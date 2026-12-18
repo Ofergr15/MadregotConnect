@@ -50,7 +50,7 @@ export async function POST(request: Request) {
       first_name: String(clean.firstName),
       last_name: String(clean.lastName),
       email,
-      phone: String(clean.phone),
+      phone: typeof clean.phone === 'string' && clean.phone ? clean.phone : null,
       birth_date: String(clean.birthDate),
       age_band: band,
       framework: typeof clean.framework === 'string' ? clean.framework : null,

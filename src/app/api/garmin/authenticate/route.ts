@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { garminLogin, garminVerifyMfa } from '@/lib/garmin/auth-mfa';
+import { garminLogin, garminVerifyMfa, GARMIN_RATE_LIMITED_ERROR } from '@/lib/garmin/auth-mfa';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveGarminTarget, storeGarminAuth } from '@/lib/garmin/store-auth';
 
@@ -26,7 +26,15 @@ export async function POST(req: NextRequest) {
     let tokens: Record<string, unknown>;
     if (mfaCode && sessionId) {
       const result = await garminVerifyMfa(sessionId, mfaCode);
-      if ('error' in result) return NextResponse.json({ error: result.error }, { status: 401 });
+      if ('error' in result) {
+        // resumeSessionId: the client keeps the MFA form open and sends this on the next tap,
+        // so a rate-limited exchange retries without a new code (encrypted, 15-min window).
+        const rateLimited = result.error === GARMIN_RATE_LIMITED_ERROR;
+        return NextResponse.json(
+          { error: result.error, ...(result.resumeSessionId ? { resumeSessionId: result.resumeSessionId } : {}) },
+          { status: rateLimited ? 429 : 401 },
+        );
+      }
       tokens = result.tokens as unknown as Record<string, unknown>;
     } else {
       if (!email || !password) {
@@ -34,7 +42,7 @@ export async function POST(req: NextRequest) {
       }
       const result = await garminLogin(email, password);
       if ('error' in result) {
-        const status = result.error.includes('locked') ? 429 : 401;
+        const status = result.error.includes('locked') || result.error === GARMIN_RATE_LIMITED_ERROR ? 429 : 401;
         return NextResponse.json({ error: result.error }, { status });
       }
       if ('mfaRequired' in result) {
