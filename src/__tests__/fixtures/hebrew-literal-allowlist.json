@@ -108,14 +108,12 @@
   "components/FeedCard.tsx",
   "components/WorkoutDetailModal.tsx",
   "components/academy/AcademyMembers.tsx",
-  "components/academy/AcademyShell.tsx",
   "components/academy/QuickQuestionsCard.tsx",
   "components/academy/ThreadInbox.tsx",
   "components/academy/WatchDispatch.tsx",
   "components/academy/ZoneRows.tsx",
   "components/academy/book/AdjustScreen.tsx",
   "components/academy/book/BookFill.tsx",
-  "components/academy/tools/shared.tsx",
   "components/activity/RunAnalysis.tsx",
   "components/admin/NotificationRouting.tsx",
   "components/auth/EmailCodeSheet.tsx",
@@ -149,8 +147,5 @@
   "components/share/WorkoutShareEditor.tsx",
   "components/stories/StoryPerson.tsx",
   "components/stories/StoryTesterBar.tsx",
-  "components/trainee/WeekRows.tsx",
-  "components/ui/index.tsx",
-  "components/week-setup/parts.tsx",
-  "components/whats-new/WhatsNewArt.tsx"
+  "components/trainee/WeekRows.tsx"
 ]
