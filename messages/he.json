@@ -972,7 +972,9 @@
     "notifications": "התראות",
     "selectGroup": "בחירת קבוצה",
     "groupSaveFailed": "לא הצלחנו להחליף קבוצה. בדקו את החיבור ונסו שוב.",
-    "newBadge": "חדש"
+    "newBadge": "חדש",
+    "resultsAwaiting": "{count, plural, one {תוצאה אחת ממתינה לאישור} other {# תוצאות ממתינות לאישור}}",
+    "reviewResults": "לאישור באקדמיה ← תוצאות"
   },
   "adminLogin": {
     "footnote": "זו התחברות מנהל נפרדת. חשבון ה-Google הרגיל שלך לא מושפע.",
