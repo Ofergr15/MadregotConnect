@@ -121,7 +121,6 @@
   "components/coach-space/Week.tsx",
   "components/coach-space/shared.tsx",
   "components/content/PhotoFolders.tsx",
-  "components/content/SurveyResults.tsx",
   "components/content/hub-ui.tsx",
   "components/feed/CelebrationStories.tsx",
   "components/feed/NextSessionCard.tsx",
