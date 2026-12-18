@@ -149,7 +149,6 @@
   "components/content/SurveyResults.tsx",
   "components/content/hub-ui.tsx",
   "components/content/share-ui.tsx",
-  "components/feed/CelebrationStories.tsx",
   "components/feed/NextSessionCard.tsx",
   "components/feed/StaffSessionPhotos.tsx",
   "components/home/NewsHome.tsx",

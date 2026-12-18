@@ -11203,5 +11203,24 @@
     "tagScheduled": "Scheduled",
     "tagTesting": "Testing",
     "weeklyAt": "Saturday {time}"
+  },
+  "celebrationStories": {
+    "close": "Close",
+    "clubAria": "Message from Madregot",
+    "clubLabel": "Message",
+    "clubName": "Madregot",
+    "headingCelebrating": "🎉 Celebrating this week",
+    "headingWeekReady": "🏃 Your week is ready",
+    "likeEmpty": "Congrats",
+    "likersLiked": " liked this",
+    "likersMore": " and <b>{count}</b> more liked this",
+    "open": "Open ›",
+    "toPhotos": "To the photos ›",
+    "watchVideo": "Watch the video",
+    "weekKm": "<n>{km}</n> km",
+    "weekTitle": "Your week",
+    "writeGreeting": "Write a greeting",
+    "yearOf": "{name}'s year in running",
+    "yearOwn": "Your year in running"
   }
 }

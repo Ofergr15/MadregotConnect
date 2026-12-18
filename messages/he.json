@@ -11203,5 +11203,24 @@
     "tagScheduled": "מתוזמן",
     "tagTesting": "בדיקה",
     "weeklyAt": "שבת {time}"
+  },
+  "celebrationStories": {
+    "close": "סגירה",
+    "clubAria": "הודעה ממדרגות",
+    "clubLabel": "הודעה",
+    "clubName": "מדרגות",
+    "headingCelebrating": "🎉 חוגגים השבוע",
+    "headingWeekReady": "🏃 השבוע שלך מוכן",
+    "likeEmpty": "מזל טוב",
+    "likersLiked": " אהבו",
+    "likersMore": " ועוד <b>{count}</b> אהבו",
+    "open": "לפתוח ›",
+    "toPhotos": "לתמונות ›",
+    "watchVideo": "לצפייה בסרטון",
+    "weekKm": "<n>{km}</n> ק״מ",
+    "weekTitle": "השבוע שלך",
+    "writeGreeting": "לכתוב ברכה",
+    "yearOf": "השנה של {name} בריצה",
+    "yearOwn": "השנה שלך בריצה"
   }
 }
