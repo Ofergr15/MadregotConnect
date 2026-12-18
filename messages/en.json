@@ -12386,5 +12386,23 @@
     "notLastWeek": "Not last week either",
     "noWatch": "No watch",
     "toCard": "Open card"
+  },
+  "planNamesCard": {
+    "title": "Session names",
+    "intro": "This is how each session will read to the runners — on the card, when shared and in search. Approve once and that's the name the run gets.",
+    "badgeEdited": "Edited",
+    "badgeApproved": "Approved",
+    "badgeAuto": "Automatic",
+    "was": "Was:",
+    "edit": "Edit",
+    "save": "Save",
+    "approveAll": "Approve the names",
+    "day_0": "Sun",
+    "day_1": "Mon",
+    "day_2": "Tue",
+    "day_3": "Wed",
+    "day_4": "Thu",
+    "day_5": "Fri",
+    "day_6": "Sat"
   }
 }

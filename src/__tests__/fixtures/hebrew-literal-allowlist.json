@@ -19,7 +19,6 @@
   "app/(app)/dashboard/pack-stories/page.tsx",
   "app/(app)/dashboard/people/page.tsx",
   "app/(app)/dashboard/photos/page.tsx",
-  "app/(app)/dashboard/plan/new/PlanNamesCard.tsx",
   "app/(app)/dashboard/plan/new/PlanVerifyCard.tsx",
   "app/(app)/dashboard/plan/new/QualityDays.tsx",
   "app/(app)/dashboard/plan/new/page.tsx",
@@ -119,7 +118,6 @@
   "components/feed/CelebrationStories.tsx",
   "components/feed/NextSessionCard.tsx",
   "components/home/NewsHome.tsx",
-
   "components/install/IosPermissionPreview.tsx",
   "components/onboarding/FirstRunFlow.tsx",
   "components/onboarding/journey-ui.tsx",
