@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect } from 'vitest';
 import { fetchWeeklyVolume, weekAxis } from '@/lib/athletes/weekly-volume';
 
 /**
@@ -131,6 +131,14 @@ describe('fetchWeeklyVolume: paging past the 1000-row cap', () => {
     expect(ranges).toEqual(Array.from({ length: requests }, (_, i) => [i * 1000, i * 1000 + 999]));
   });
 
+  it('keeps reading when the whole first page is rides, which are dropped only after paging', async () => {
+    // "Full page" must be judged on the raw rows: judged on the runs, page 0 looks empty.
+    const rides = weekOfRuns('a1', CURRENT_WEEK, 1000).map((r) => ({ ...r, activity_type: 'cycling' }));
+    const { db } = fakeDb(withIds([...rides, ...weekOfRuns('a1', CURRENT_WEEK, 5)]));
+    const { byAthlete } = await fetchWeeklyVolume(db, { athleteIds: ['a1'], weeks: 1, currentWeekStart: CURRENT_WEEK });
+    expect(byAthlete.get('a1')![0]).toMatchObject({ runs: 5, meters: 5000 });
+  });
+
   it.each([0, 1000])('rejects when the page at row %i fails, rather than returning a short total', async (failAt) => {
     const { db } = fakeDb(withIds(weekOfRuns('a1', CURRENT_WEEK, 1500)), failAt);
     await expect(fetchWeeklyVolume(db, { athleteIds: ['a1'], weeks: 1, currentWeekStart: CURRENT_WEEK }))
@@ -152,6 +160,19 @@ describe('fetchWeeklyVolume: the axis is generated, not collected', () => {
     expect(weeks).toEqual(['2026-08-17', '2026-08-24', '2026-08-31', '2026-09-07']);
     expect(byAthlete.get('a1')!.map((b) => b.runs)).toEqual([1000, 0, 600, 20]);
     expect(byAthlete.get('a1')![1]).toEqual({ weekStart: '2026-08-24', meters: 0, runs: 0, seconds: 0, climbM: 0 });
+  });
+
+  it('shows one athlete resting in a week their teammate ran, and a week of rides as rest', async () => {
+    const { db } = fakeDb(withIds([
+      ...weekOfRuns('a1', '2026-08-24', 3),
+      ...weekOfRuns('a2', '2026-08-24', 4),
+      ...weekOfRuns('a2', '2026-08-31', 1200),
+      ...weekOfRuns('a1', '2026-08-31', 6).map((r) => ({ ...r, activity_type: 'cycling' })),
+      ...weekOfRuns('a1', '2026-09-07', 2),
+    ]));
+    const { byAthlete } = await fetchWeeklyVolume(db, { athleteIds: ['a1', 'a2'], weeks: 3, currentWeekStart: CURRENT_WEEK });
+    expect(byAthlete.get('a1')!.map((b) => b.runs)).toEqual([3, 0, 2]);
+    expect(byAthlete.get('a2')!.map((b) => b.runs)).toEqual([4, 1200, 0]);
   });
 
   it('keeps rest weeks at both ends, including the week we are standing in', async () => {
@@ -182,4 +203,73 @@ describe('fetchWeeklyVolume: the axis is generated, not collected', () => {
     expect(weeks).toEqual(['2026-08-23', '2026-08-30', '2026-09-06']);
     expect(byAthlete.get('a1')!.map((b) => b.runs)).toEqual([4, 0, 7]);
   });
+});
+
+describe('fetchWeeklyVolume: the anchor boundary', () => {
+  const originalTZ = process.env.TZ;
+  afterEach(() => {
+    if (originalTZ === undefined) delete process.env.TZ;
+    else process.env.TZ = originalTZ;
+  });
+
+  /** One run of `km` at a wall-clock time, as the timestamptz column returns it. */
+  const at = (wallClock: string, km: number): Omit<Row, 'id'> => ({
+    athlete_id: 'a1', start_time: `${wallClock}+00:00`, distance: km * 1000, duration: km * 300,
+    activity_type: 'running', elevation_gain: 0,
+  });
+  /** The series as [week, km] pairs. */
+  const kmByWeek = async (rows: Omit<Row, 'id'>[], weeks: number, currentWeekStart: string, startDay?: 0 | 1) => {
+    const { db } = fakeDb(withIds(rows));
+    const { byAthlete } = await fetchWeeklyVolume(db, { athleteIds: ['a1'], weeks, currentWeekStart, startDay });
+    return byAthlete.get('a1')!.map((b) => [b.weekStart, b.meters / 1000]);
+  };
+
+  // Distances are powers of two, so each total names exactly the runs in it.
+
+  it('splits a weekend at Sunday|Monday midnight by default, and at Saturday|Sunday on a Sunday week', async () => {
+    const weekend = [
+      at('2026-09-05T23:59:59', 1), // last second of Saturday
+      at('2026-09-06T00:00:00', 2), // first second of Sunday
+      at('2026-09-06T23:59:59', 4), // last second of Sunday
+      at('2026-09-07T00:00:00', 8), // first second of Monday
+    ];
+    expect(await kmByWeek(weekend, 2, '2026-09-07')).toEqual([['2026-08-31', 7], ['2026-09-07', 8]]);
+    expect(await kmByWeek(weekend, 2, '2026-09-06', 0)).toEqual([['2026-08-30', 1], ['2026-09-06', 14]]);
+  });
+
+  it('starts the first column and ends the last one exactly at midnight', async () => {
+    expect(await kmByWeek([
+      at('2026-08-30T23:59:59', 1), // the second before the axis
+      at('2026-08-31T00:00:00', 2),
+      at('2026-09-13T23:59:59', 4),
+      at('2026-09-14T00:00:00', 8), // the second after it
+    ], 2, '2026-09-07')).toEqual([['2026-08-31', 2], ['2026-09-07', 4]]);
+  });
+
+  it('keeps a week that spans New Year in one column', async () => {
+    expect(await kmByWeek([
+      at('2026-12-27T12:00:00', 1),
+      at('2026-12-31T18:00:00', 2),
+      at('2027-01-01T08:00:00', 4),
+      at('2027-01-04T06:00:00', 8),
+    ], 3, '2027-01-04')).toEqual([['2026-12-21', 1], ['2026-12-28', 6], ['2027-01-04', 8]]);
+  });
+
+  it.each(['UTC', 'Asia/Jerusalem', 'America/Los_Angeles', 'Pacific/Auckland'])(
+    'draws the same columns on a server in %s, across both Israeli clock changes',
+    async (tz) => {
+      process.env.TZ = tz;
+      expect(Intl.DateTimeFormat().resolvedOptions().timeZone).toBe(tz); // the zone really moved
+
+      // Israel's clocks go forward on Friday 2026-03-27 and back on Sunday 2026-10-25.
+      expect(await kmByWeek([
+        at('2026-03-29T23:30:00', 1),
+        at('2026-03-30T00:30:00', 2),
+      ], 3, '2026-03-30')).toEqual([['2026-03-16', 0], ['2026-03-23', 1], ['2026-03-30', 2]]);
+      expect(await kmByWeek([
+        at('2026-10-25T23:30:00', 1),
+        at('2026-10-26T00:30:00', 2),
+      ], 3, '2026-10-26')).toEqual([['2026-10-12', 0], ['2026-10-19', 1], ['2026-10-26', 2]]);
+    },
+  );
 });
