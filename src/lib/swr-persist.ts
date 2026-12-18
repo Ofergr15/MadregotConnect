@@ -116,8 +116,23 @@ function identityFingerprint(): string {
   }
 }
 
+/**
+ * Whether two fingerprints are one person. Not plain equality: the feed page fills in
+ * `coach_email` for staff after the page opened, which only completes the fingerprint.
+ */
+function samePerson(a: string, b: string): boolean {
+  const [idA, emailA, asA] = a.split('|');
+  const [idB, emailB, asB] = b.split('|');
+  if (asA !== asB) return false;
+  if ((idA && idB && idA !== idB) || (emailA && emailB && emailA !== emailB)) return false;
+  return !!(idA && idB) || !!(emailA && emailB);
+}
+
 /** Whether this page restored answers saved by an older release (see load). */
 let restoredOlderRelease = false;
+/** Set once those were dropped: this page still holds them in memory, and the reload
+ *  that follows fires `pagehide`, which would save them again as this release's. */
+let droppedOlderRelease = false;
 
 /**
  * Called by the app's error boundary: if what crashed may have been an older release's
@@ -130,6 +145,7 @@ export function dropOlderReleaseCache(): boolean {
     sessionStorage.setItem('mc_swr_dropped', '1');
   } catch { return false; }
   restoredOlderRelease = false;
+  droppedOlderRelease = true;
   clearPersistedSWRCache();
   return true;
 }
@@ -261,13 +277,21 @@ export function persistedCacheProvider(): Cache<unknown> {
   // that never got a warm cache. `flush` re-reads the identity and does nothing
   // while there still isn't one.
   let timer: ReturnType<typeof setTimeout> | null = null;
+  // Whose answers are in `map`: the first person this page saw signed in.
+  let owner = identity;
   const flush = () => {
     if (timer) { clearTimeout(timer); timer = null; }
-    // Re-read the identity: a sign-in during this page's life changes who the
-    // cache belongs to, and writing this session's data under the old
-    // fingerprint is the one mistake here that could show A's data to B.
+    // Re-read the identity: it can change during this page's life. If it is now
+    // somebody else (a second sign-in, or "view as", which switches and then
+    // navigates, so `pagehide` lands here), the map still holds the first person's
+    // answers: saving it under either name could show A's data to B. Save nothing
+    // and let the next page start clean.
     const current = identityFingerprint();
-    if (!current) { clearPersistedSWRCache(); return; }
+    if (!current || droppedOlderRelease || (owner && !samePerson(owner, current))) {
+      clearPersistedSWRCache();
+      return;
+    }
+    owner = current;
     save(map, current);
   };
   const schedule = () => {

@@ -42,7 +42,6 @@
   "src/app/api/feedback/route.ts": 2,
   "src/app/api/garmin/activity-details/route.ts": 7,
   "src/app/api/garmin/push-workouts/route.ts": 4,
-  "src/app/api/garmin/ticket-auth/route.ts": 1,
   "src/app/api/groups/route.ts": 4,
   "src/app/api/groups/standings/route.ts": 3,
   "src/app/api/join/groups/route.ts": 2,

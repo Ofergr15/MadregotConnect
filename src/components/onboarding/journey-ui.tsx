@@ -1,6 +1,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
+import { useTranslations } from 'next-intl';
 import { cn } from '@/lib/utils';
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -48,6 +49,7 @@ export function JourneyHero({ eyebrow, title, subtitle, compact = false, badge, 
   /** A row above everything else in the header, e.g. the install guide's "back" / "not now". */
   top?: ReactNode;
 }) {
+  const t = useTranslations('journeyUi');
   return (
     <header
       className={cn('text-center text-white', compact ? 'px-5 pb-4 pt-[max(16px,env(safe-area-inset-top))]' : 'px-5 pb-6 pt-[max(24px,env(safe-area-inset-top))]', 'rounded-b-[28px] md:rounded-t-[28px] md:rounded-b-none')}
@@ -56,7 +58,7 @@ export function JourneyHero({ eyebrow, title, subtitle, compact = false, badge, 
       {top}
       {!compact && (badge ?? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src="/images/logo-white.png" alt="מדרגות" width={88} height={88} className="mx-auto h-[88px] w-[88px] object-contain" />
+        <img src="/images/logo-white.png" alt={t('logoAlt')} width={88} height={88} className="mx-auto h-[88px] w-[88px] object-contain" />
       ))}
       {eyebrow && <p className={cn('text-[13px] font-bold', compact ? '' : 'mt-3')} style={{ color: JOURNEY.eyebrow }}>{eyebrow}</p>}
       <h1 className={cn('font-black leading-tight', compact ? 'text-[21px]' : 'mt-1 text-[27px]')}>{title}</h1>
@@ -65,7 +67,8 @@ export function JourneyHero({ eyebrow, title, subtitle, compact = false, badge, 
   );
 }
 
-const STEPS = ['הרשמה', 'אישור', 'התקנה', 'כניסה'] as const;
+const STEPS = ['register', 'approval', 'install', 'signIn'] as const;
+const STEP_LABEL = { register: 'stepRegister', approval: 'stepApproval', install: 'stepInstall', signIn: 'stepSignIn' } as const;
 
 /**
  * The one progress tracker of the journey. `done` counts on the 4-step scale
@@ -79,12 +82,17 @@ export function JourneyTracker({ done, computer = false, installSkipped = false,
   /** Another journey's steps (the academy's: form → intro call → coach call → start). */
   labels?: readonly string[];
 }) {
-  const steps = labels ? [...labels] : computer ? STEPS.filter((s) => s !== 'התקנה') : [...STEPS];
+  const t = useTranslations('journeyUi');
+  // `id` is the default journey's step (null for another journey's labels), so
+  // "is this the install step" never depends on the display language.
+  const steps: { id: (typeof STEPS)[number] | null; label: string }[] = labels
+    ? labels.map((label) => ({ id: null, label }))
+    : (computer ? STEPS.filter((s) => s !== 'install') : [...STEPS]).map((id) => ({ id, label: t(STEP_LABEL[id]) }));
   const at = !labels && computer && done > 2 ? done - 1 : done;
   return (
-    <ol className="flex items-start px-1" aria-label={`שלב ${Math.min(at + 1, steps.length)} מתוך ${steps.length}`}>
-      {steps.map((label, i) => {
-        const skipped = installSkipped && label === 'התקנה' && i < at;
+    <ol className="flex items-start px-1" aria-label={t('stepOf', { current: Math.min(at + 1, steps.length), total: steps.length })}>
+      {steps.map(({ id, label }, i) => {
+        const skipped = installSkipped && id === 'install' && i < at;
         const isDone = i < at && !skipped, isAt = i === at;
         return (
           <li key={label} className="flex flex-1 items-start last:flex-none">

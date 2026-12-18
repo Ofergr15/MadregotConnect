@@ -1,224 +1,264 @@
-import { describe, expect, it } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import {
-  appleUpgradePatch,
-  buildAppleActivityRow,
-  buildAppleStream,
-  enrichmentPatch,
+  validateAppleUpload,
   localWallClock,
   syntheticGarminActivityId,
-  validateAppleUpload,
+  buildAppleStream,
+  buildAppleActivityRow,
+  appleUpgradePatch,
+  enrichmentPatch,
+  APPLE_SOURCE,
+  DEFAULT_TIME_ZONE,
   type AppleActivityUploadV1,
 } from '../activity-ingest';
 
-const UUID = '11111111-2222-3333-4444-555555555555';
-const START = '2026-01-10T06:00:00Z';
-const END = '2026-01-10T06:30:00Z';
+const UUID = '3f2a9c1e-5b7d-4e8a-9c0b-1a2b3c4d5e6f';
 
-const body = (over: Record<string, unknown> = {}) => ({
-  appleWorkoutUuid: UUID.toUpperCase(),
-  startDate: START,
-  endDate: END,
-  distanceM: 5000,
-  durationS: 1500,
-  ...over,
-});
+function body(over: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    appleWorkoutUuid: UUID,
+    startDate: '2026-09-08T03:30:00Z',
+    endDate: '2026-09-08T04:30:00Z',
+    distanceM: 10_000,
+    durationS: 3_600,
+    ...over,
+  };
+}
 
 function upload(over: Partial<AppleActivityUploadV1> = {}): AppleActivityUploadV1 {
-  const res = validateAppleUpload(body());
-  if (!res.ok) throw new Error(res.error);
-  return { ...res.upload, ...over };
+  return {
+    appleWorkoutUuid: UUID,
+    workoutPlanId: null,
+    startDate: '2026-09-08T03:30:00Z',
+    endDate: '2026-09-08T04:30:00Z',
+    timeZone: DEFAULT_TIME_ZONE,
+    indoor: false,
+    name: null,
+    distanceM: 10_000,
+    durationS: 3_600,
+    energyKcal: null,
+    avgHr: null,
+    maxHr: null,
+    elevationGainM: null,
+    avgCadence: null,
+    laps: [],
+    route: [],
+    heartRate: [],
+    ...over,
+  };
 }
 
 describe('validateAppleUpload', () => {
-  it('accepts a minimal upload and normalises it', () => {
-    const res = validateAppleUpload(body({ name: '  Easy  ', indoor: true }));
-    expect(res.ok).toBe(true);
-    if (!res.ok) return;
-    expect(res.upload.appleWorkoutUuid).toBe(UUID);
-    expect(res.upload.name).toBe('Easy');
-    expect(res.upload.indoor).toBe(true);
-    expect(res.upload.timeZone).toBe('Asia/Jerusalem');
-    expect(res.upload.laps).toEqual([]);
+  it('accepts a minimal upload and normalises the uuid', () => {
+    const r = validateAppleUpload(body({ appleWorkoutUuid: UUID.toUpperCase() }));
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.upload.appleWorkoutUuid).toBe(UUID);
+      expect(r.upload.timeZone).toBe(DEFAULT_TIME_ZONE);
+      expect(r.upload.indoor).toBe(false);
+    }
   });
 
-  it.each([
-    [{ schema: 'other' }, 'unknown schema'],
-    [{ version: 2 }, 'unsupported version'],
-    [{ appleWorkoutUuid: 'nope' }, 'appleWorkoutUuid must be a UUID'],
-    [{ workoutPlanId: 'nope' }, 'workoutPlanId must be a UUID'],
-    [{ endDate: START }, 'startDate/endDate invalid'],
-    [{ startDate: 'garbage' }, 'startDate/endDate invalid'],
-    [{ endDate: '2026-01-13T06:30:00Z' }, 'workout longer than 48h'],
-    [{ distanceM: -1 }, 'distanceM invalid'],
-    [{ distanceM: 400_001 }, 'distanceM invalid'],
-    [{ durationS: 0 }, 'durationS invalid'],
-  ])('rejects %j', (over, error) => {
-    expect(validateAppleUpload(body(over))).toEqual({ ok: false, error });
+  it('rejects an unknown schema, version and a bad uuid', () => {
+    expect(validateAppleUpload(body({ schema: 'other' }))).toEqual({ ok: false, error: 'unknown schema' });
+    expect(validateAppleUpload(body({ version: 2 }))).toEqual({ ok: false, error: 'unsupported version' });
+    expect(validateAppleUpload(body({ appleWorkoutUuid: 'nope' })).ok).toBe(false);
+    expect(validateAppleUpload(body({ workoutPlanId: 'nope' })).ok).toBe(false);
   });
 
-  it('rejects a workout in the future', () => {
-    const s = new Date(Date.now() + 3600_000).toISOString();
-    const e = new Date(Date.now() + 7200_000).toISOString();
-    expect(validateAppleUpload(body({ startDate: s, endDate: e }))).toEqual({ ok: false, error: 'workout in the future' });
+  it('rejects bad dates, a 48h+ workout and one in the future', () => {
+    expect(validateAppleUpload(body({ startDate: 'x' })).ok).toBe(false);
+    expect(validateAppleUpload(body({ endDate: '2026-09-08T03:30:00Z' })).ok).toBe(false);
+    expect(validateAppleUpload(body({ endDate: '2026-09-11T04:30:00Z' }))).toEqual({ ok: false, error: 'workout longer than 48h' });
+    const future = new Date(Date.now() + 3_600_000).toISOString();
+    const later = new Date(Date.now() + 7_200_000).toISOString();
+    expect(validateAppleUpload(body({ startDate: future, endDate: later }))).toEqual({ ok: false, error: 'workout in the future' });
   });
 
-  it('falls back to Jerusalem for an unknown time zone', () => {
-    const res = validateAppleUpload(body({ timeZone: 'Mars/Base' }));
-    expect(res.ok && res.upload.timeZone).toBe('Asia/Jerusalem');
+  it('rejects out-of-range distance and duration', () => {
+    expect(validateAppleUpload(body({ distanceM: -1 })).ok).toBe(false);
+    expect(validateAppleUpload(body({ distanceM: 400_001 })).ok).toBe(false);
+    expect(validateAppleUpload(body({ distanceM: 'far' })).ok).toBe(false);
+    expect(validateAppleUpload(body({ durationS: 0 })).ok).toBe(false);
+    expect(validateAppleUpload(body({ durationS: 48 * 3600 + 1 })).ok).toBe(false);
   });
 
-  it('drops bad route points, bad heart rates and zero-duration laps, and sorts by time', () => {
-    const res = validateAppleUpload(
-      body({
-        route: [
-          { t: 10, lat: 32.1, lng: 34.8 },
-          { t: 0, lat: 32.0, lng: 34.8 },
-          { t: 5, lat: 0, lng: 0 },
-          { t: 6, lat: 95, lng: 34.8 },
-          { t: 'x', lat: 32, lng: 34 },
-        ],
-        heartRate: [{ t: 9, bpm: 150 }, { t: 1, bpm: 10 }, { t: 0, bpm: 120 }, { t: 3, bpm: 300 }],
-        laps: [{ durationS: 0, distanceM: 1000 }, { durationS: 300, distanceM: 1000 }],
-      }),
-    );
-    expect(res.ok).toBe(true);
-    if (!res.ok) return;
-    expect(res.upload.route.map((p) => p.t)).toEqual([0, 10]);
-    expect(res.upload.heartRate.map((h) => h.t)).toEqual([0, 9]);
-    expect(res.upload.laps).toHaveLength(1);
+  it('falls back to the default zone for an invalid timeZone', () => {
+    const r = validateAppleUpload(body({ timeZone: 'Not/AZone' }));
+    expect(r.ok && r.upload.timeZone).toBe(DEFAULT_TIME_ZONE);
+    const ok = validateAppleUpload(body({ timeZone: 'Europe/London' }));
+    expect(ok.ok && ok.upload.timeZone).toBe('Europe/London');
   });
 
-  it('refuses too many laps', () => {
-    const laps = Array.from({ length: 501 }, () => ({ durationS: 1, distanceM: 1 }));
-    expect(validateAppleUpload(body({ laps }))).toEqual({ ok: false, error: 'too many samples' });
+  it('drops junk route points, HR samples and empty laps, and sorts by time', () => {
+    const r = validateAppleUpload(body({
+      route: [
+        { t: 10, lat: 32.1, lng: 34.8 },
+        { t: 5, lat: 32.0, lng: 34.7 },
+        { t: 7, lat: 0, lng: 0 },
+        { t: 8, lat: 95, lng: 34.8 },
+        { t: 9, lat: 32.0, lng: 190 },
+        { t: 'x', lat: 32.0, lng: 34.8 },
+      ],
+      heartRate: [{ t: 2, bpm: 150 }, { t: 1, bpm: 10 }, { t: 0, bpm: 300 }, { t: 3, bpm: 140 }],
+      laps: [{ durationS: 0, distanceM: 1000 }, { durationS: 300, distanceM: 1000 }],
+    }));
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.upload.route.map((p) => p.t)).toEqual([5, 10]);
+      expect(r.upload.heartRate.map((h) => h.bpm)).toEqual([150, 140]);
+      expect(r.upload.laps).toHaveLength(1);
+    }
+  });
+
+  it('refuses too many samples', () => {
+    const r = validateAppleUpload(body({ laps: new Array(501).fill({ durationS: 1, distanceM: 1 }) }));
+    expect(r).toEqual({ ok: false, error: 'too many samples' });
+  });
+
+  it('trims and caps the name', () => {
+    const r = validateAppleUpload(body({ name: `  ${'x'.repeat(200)}  ` }));
+    expect(r.ok && r.upload.name?.length).toBe(120);
+    const blank = validateAppleUpload(body({ name: '   ' }));
+    expect(blank.ok && blank.upload.name).toBeNull();
   });
 });
 
 describe('localWallClock', () => {
-  it('reads the instant on the athlete wall clock', () => {
-    expect(localWallClock('2026-01-10T06:00:00Z', 'Asia/Jerusalem')).toBe('2026-01-10T08:00:00Z');
-    expect(localWallClock('2026-07-10T06:00:00Z', 'Asia/Jerusalem')).toBe('2026-07-10T09:00:00Z');
+  it('reads the instant on the athlete wall clock, in Convention A shape', () => {
+    // Israel is UTC+3 in September (DST).
+    expect(localWallClock('2026-09-08T03:30:00Z', 'Asia/Jerusalem')).toBe('2026-09-08T06:30:00Z');
+    // ...and UTC+2 in December.
+    expect(localWallClock('2026-12-08T03:30:00Z', 'Asia/Jerusalem')).toBe('2026-12-08T05:30:00Z');
   });
 
-  it('never prints hour 24 at local midnight', () => {
-    expect(localWallClock('2026-01-09T22:00:00Z', 'Asia/Jerusalem')).toBe('2026-01-10T00:00:00Z');
+  it('rolls over the date across midnight and never prints hour 24', () => {
+    expect(localWallClock('2026-09-08T21:30:00Z', 'Asia/Jerusalem')).toBe('2026-09-09T00:30:00Z');
+    expect(localWallClock('2026-09-08T21:00:00Z', 'UTC')).toBe('2026-09-08T21:00:00Z');
   });
 });
 
 describe('syntheticGarminActivityId', () => {
-  it('is negative, stable, case-insensitive and a safe integer', () => {
-    const id = syntheticGarminActivityId(UUID);
-    expect(id).toBeLessThan(-(2 ** 52));
-    expect(Number.isSafeInteger(id)).toBe(true);
-    expect(syntheticGarminActivityId(UUID.toUpperCase())).toBe(id);
+  it('is stable, case-insensitive, negative, and a safe integer', () => {
+    const a = syntheticGarminActivityId(UUID);
+    expect(a).toBe(syntheticGarminActivityId(UUID.toUpperCase()));
+    expect(a).toBeLessThan(-(2 ** 52));
+    expect(Number.isSafeInteger(a)).toBe(true);
   });
 
-  it('differs for UUIDs sharing a prefix', () => {
-    expect(syntheticGarminActivityId('11111111-2222-3333-4444-555555555555')).not.toBe(
-      syntheticGarminActivityId('11111111-2222-3333-4444-555555555556'),
-    );
+  it('differs for uuids that share a prefix', () => {
+    const other = UUID.slice(0, -1) + '0';
+    expect(syntheticGarminActivityId(other)).not.toBe(syntheticGarminActivityId(UUID));
   });
 });
 
 describe('buildAppleStream', () => {
-  const route = [0, 10, 20, 30].map((t, i) => ({ t, lat: 32 + i * 0.0001, lng: 34.8, alt: 10 + i }));
-
   it('needs at least two route points', () => {
-    expect(buildAppleStream(upload({ route: route.slice(0, 1) }))).toBeNull();
+    expect(buildAppleStream(upload())).toBeNull();
+    expect(buildAppleStream(upload({ route: [{ t: 0, lat: 32, lng: 34 }] }))).toBeNull();
   });
 
-  it('rescales distance to the workout total and starts at metre 0', () => {
-    const s = buildAppleStream(upload({ route, distanceM: 100 }));
+  it('rescales the route to the workout distance and carries HR and elevation', () => {
+    const route = [0, 1, 2, 3].map((i) => ({ t: i * 10, lat: 32 + i * 0.001, lng: 34.8, alt: 10 + i }));
+    const s = buildAppleStream(upload({
+      distanceM: 300,
+      route,
+      heartRate: [{ t: 0, bpm: 120 }, { t: 10, bpm: 130 }, { t: 20, bpm: 140 }, { t: 30, bpm: 150 }],
+    }));
     expect(s).not.toBeNull();
+    expect(s!.series.t).toEqual([0, 10, 20, 30]);
     expect(s!.series.d[0]).toBe(0);
-    expect(s!.series.d.at(-1)).toBeCloseTo(100, 0);
-    expect(s!.sampleCount).toBe(4);
+    expect(s!.series.d[3]).toBeCloseTo(300, 0);
+    expect(s!.series.v?.[0]).toBe(0);
+    expect(s!.series.hr).toEqual([120, 130, 140, 150]);
+    expect(s!.series.elev).toEqual([10, 11, 12, 13]);
+    expect(s!.metrics).toEqual(['t', 'd', 'v', 'hr', 'elev']);
     expect(s!.intervalSec).toBe(10);
-    expect(s!.metrics).toEqual(['t', 'd', 'v', 'elev']);
   });
 
-  it('adds hr only when a sample is within 15 s', () => {
-    const near = buildAppleStream(upload({ route, heartRate: [{ t: 0, bpm: 140 }] }));
-    expect(near!.metrics).toContain('hr');
-    const far = buildAppleStream(upload({ route, heartRate: [{ t: 500, bpm: 140 }] }));
-    expect(far!.metrics).not.toContain('hr');
+  it('omits hr and elev when there is none, and ignores HR farther than 15 s away', () => {
+    const route = [0, 1].map((i) => ({ t: i * 60, lat: 32 + i * 0.001, lng: 34.8 }));
+    const s = buildAppleStream(upload({ route, heartRate: [{ t: 1000, bpm: 150 }] }));
+    expect(s!.metrics).toEqual(['t', 'd', 'v']);
+    expect(s!.series.hr).toBeUndefined();
+    expect(s!.series.elev).toBeUndefined();
   });
 });
 
 describe('buildAppleActivityRow', () => {
-  it('maps an indoor run with no route to nulls', () => {
-    const row = buildAppleActivityRow('ath-1', upload({ indoor: true, name: null, laps: [] }), { shoeId: 's1' });
-    expect(row).toMatchObject({
-      athlete_id: 'ath-1',
-      source: 'apple',
-      activity_name: 'ריצה',
-      activity_type: 'treadmill_running',
-      start_time: '2026-01-10T08:00:00Z',
-      distance: 5000,
-      duration: 1500,
-      average_pace: 300,
-      start_lat: null,
-      end_lat: null,
-      has_polyline: false,
-      lap_count: null,
-      shoe_id: 's1',
-    });
+  it('maps a treadmill run with no route', () => {
+    const row = buildAppleActivityRow('ath-1', upload({ indoor: true, energyKcal: 612.4 }));
+    expect(row.activity_type).toBe('treadmill_running');
+    expect(row.activity_name).toBe('ריצה');
+    expect(row.source).toBe(APPLE_SOURCE);
+    expect(row.start_time).toBe('2026-09-08T06:30:00Z');
+    expect(row.average_pace).toBe(360);
+    expect(row.calories).toBe(612);
+    expect(row.start_lat).toBeNull();
+    expect(row.has_polyline).toBe(false);
+    expect(row.lap_count).toBeNull();
+    expect(row.shoe_id).toBeNull();
   });
 
-  it('computes lap pace and guards a zero-distance lap', () => {
-    const row = buildAppleActivityRow(
-      'a',
-      upload({
-        laps: [
-          { startOffsetS: 0, durationS: 300, distanceM: 1000, avgHr: 150.4 },
-          { startOffsetS: 300, durationS: 60, distanceM: 0 },
-        ],
-      }),
-    ) as any;
-    expect(row.laps[0]).toMatchObject({ averagePace: 300, averageHR: 150, lapIndex: 1 });
-    expect(row.laps[1].averagePace).toBeNull();
+  it('has no pace for a zero-distance workout and builds laps', () => {
+    const row = buildAppleActivityRow('ath-1', upload({
+      distanceM: 0,
+      laps: [
+        { startOffsetS: 0, durationS: 300, distanceM: 1000, avgHr: 150.4, maxHr: null, avgCadence: 170, elevationGainM: 4 },
+        { startOffsetS: 300, durationS: 60, distanceM: 0 },
+      ],
+    }), { shoeId: 'shoe-1' });
+    expect(row.average_pace).toBeNull();
+    expect(row.shoe_id).toBe('shoe-1');
+    const laps = row.laps as Array<Record<string, unknown>>;
+    expect(laps[0]).toMatchObject({ averagePace: 300, averageHR: 150, lapIndex: 1, averageCadence: 170, elevationGain: 4 });
+    expect(laps[0]).not.toHaveProperty('averagePower');
+    expect(laps[1].averagePace).toBeNull();
     expect(row.lap_count).toBe(2);
   });
 
-  it('keeps start and end points and caps stored GPS points', () => {
-    const route = Array.from({ length: 6000 }, (_, i) => ({ t: i, lat: 32 + i * 1e-5, lng: 34.8 }));
-    const row = buildAppleActivityRow('a', upload({ route })) as any;
-    expect(row.gps_points).toHaveLength(5000);
-    expect(row.gps_points[0]).toEqual({ lat: route[0].lat, lng: 34.8 });
-    expect(row.gps_points.at(-1).lat).toBeCloseTo(route.at(-1)!.lat, 8);
-    expect(row.end_lat).toBe(route.at(-1)!.lat);
+  it('decimates a long route to 5000 points keeping both ends', () => {
+    const route = Array.from({ length: 12_000 }, (_, i) => ({ t: i, lat: 32 + i * 1e-6, lng: 34.8 }));
+    const row = buildAppleActivityRow('ath-1', upload({ route }));
+    const gps = row.gps_points as Array<{ lat: number; lng: number }>;
+    expect(gps).toHaveLength(5_000);
+    expect(gps[0].lat).toBe(route[0].lat);
+    expect(gps[4_999].lat).toBe(route[11_999].lat);
+    expect(row.end_lat).toBe(route[11_999].lat);
     expect(row.has_polyline).toBe(true);
   });
 });
 
 describe('appleUpgradePatch', () => {
-  it('never writes identity, name, shoe or nulls, and keeps the source', () => {
-    const patch = appleUpgradePatch({
-      athlete_id: 'a', activity_name: 'x', shoe_id: 's', garmin_activity_id: -5,
-      calories: null, distance: 5000, gps_points: [], has_polyline: false, laps: [],
-    });
-    expect(patch).toEqual({ distance: 5000, source: 'apple' });
+  it('never writes identity, name, shoe or nulls, and marks the source', () => {
+    const row = buildAppleActivityRow('ath-1', upload({ avgHr: 150 }), { shoeId: 'shoe-1' });
+    const patch = appleUpgradePatch(row);
+    for (const k of ['athlete_id', 'activity_name', 'shoe_id', 'garmin_activity_id']) expect(patch).not.toHaveProperty(k);
+    expect(Object.values(patch)).not.toContain(null);
+    expect(patch.source).toBe(APPLE_SOURCE);
+    expect(patch.average_hr).toBe(150);
   });
 
-  it('keeps a real route together with has_polyline', () => {
-    const patch = appleUpgradePatch({ gps_points: [{ lat: 1, lng: 2 }, { lat: 1, lng: 3 }], has_polyline: true });
-    expect(patch).toMatchObject({ has_polyline: true });
+  it('drops empty gps_points together with has_polyline, and empty laps', () => {
+    const patch = appleUpgradePatch({ gps_points: [], has_polyline: false, laps: [], distance: 5000 });
+    expect(patch).toEqual({ distance: 5000, source: APPLE_SOURCE });
   });
 });
 
 describe('enrichmentPatch', () => {
-  it('fills only what the stored row lacks', () => {
+  it('adds a late route and laps without overwriting what is stored', () => {
     const row = {
-      gps_points: [{}, {}], start_lat: 1, start_lng: 2, end_lat: 3, end_lng: 4,
-      laps: [{}], lap_count: 1, provider_plan_id: 'p', average_hr: 150, max_hr: 170, calories: 300,
+      gps_points: [{ lat: 1, lng: 1 }, { lat: 2, lng: 2 }], start_lat: 1, start_lng: 1, end_lat: 2, end_lng: 2,
+      laps: [{ distance: 1000 }], lap_count: 1, provider_plan_id: 'plan', average_hr: 150, calories: 500,
     };
-    const patch = enrichmentPatch({ has_polyline: false, laps: [], provider_plan_id: null, average_hr: null, max_hr: 160, calories: null }, row);
-    expect(patch).toMatchObject({ has_polyline: true, lap_count: 1, provider_plan_id: 'p', average_hr: 150, calories: 300 });
-    expect(patch).not.toHaveProperty('max_hr');
+    const patch = enrichmentPatch({ has_polyline: false, laps: [], average_hr: 140, calories: null }, row);
+    expect(patch).toMatchObject({ has_polyline: true, lap_count: 1, provider_plan_id: 'plan', calories: 500 });
+    expect(patch).not.toHaveProperty('average_hr');
   });
 
-  it('is empty when the stored row is complete', () => {
-    const stored = { has_polyline: true, laps: [{}], provider_plan_id: 'p', average_hr: 1, max_hr: 1, calories: 1, elevation_gain: 1, avg_cadence: 1 };
-    expect(enrichmentPatch(stored, { gps_points: [{}, {}], laps: [{}], provider_plan_id: 'q', average_hr: 9 })).toEqual({});
+  it('is empty when the stored row already has everything', () => {
+    const row = { gps_points: [{}, {}], laps: [{}], lap_count: 1, provider_plan_id: 'p', average_hr: 1 };
+    const stored = { has_polyline: true, laps: [{}], provider_plan_id: 'x', average_hr: 2 };
+    expect(enrichmentPatch(stored, row)).toEqual({});
   });
 });

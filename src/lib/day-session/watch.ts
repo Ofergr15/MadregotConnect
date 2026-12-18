@@ -1,4 +1,5 @@
 import { createServerClient } from '@/lib/supabase/server';
+import { persistRefreshedGarminTokens } from '@/lib/garmin/persist-tokens';
 import { COACH_ID } from '@/lib/constants';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { splitIntoGroups } from '@/lib/ai/splitGroups';
@@ -121,6 +122,7 @@ export async function startDaySessionSend(s: DaySession, athleteIds: string[], s
           if (!r.garmin_workout_id) continue;
           try { await garmin.deleteWorkout(r.garmin_workout_id); } catch { /* already gone: send the new one regardless */ }
         }
+        await persistRefreshedGarminTokens(db, athlete.id, garmin);
       }
       if (old.length) await db.from('workout_deliveries').delete().in('id', old.map((r) => r.id));
       const input = {
@@ -268,6 +270,8 @@ export async function removeFromOneWatch(date: string, athleteId: string): Promi
       }
     } catch (err) {
       return { athleteId, status: 'failed', error: err instanceof Error ? err.message.slice(0, 140) : String(err) };
+    } finally {
+      await persistRefreshedGarminTokens(db, athleteId, garmin);
     }
   }
   const { error } = await db.from('workout_deliveries').delete().is('plan_id', null).eq('workout_date', date).eq('athlete_id', athleteId)

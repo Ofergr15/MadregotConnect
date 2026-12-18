@@ -17,6 +17,8 @@
 /** Where a link may send you: a path on this site, never another origin. */
 export function safeTarget(to: string | null | undefined): string {
   if (!to || !to.startsWith('/') || to.startsWith('//') || to.startsWith('/\\')) return '/dashboard';
+  // Browsers drop tab/CR/LF from a URL, so "/<tab>/evil.example" would be read as "//evil.example".
+  if (/[\t\r\n]/.test(to)) return '/dashboard';
   return to;
 }
 

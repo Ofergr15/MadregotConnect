@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { garminLogin, garminVerifyMfa, GARMIN_RATE_LIMITED_ERROR } from '@/lib/garmin/auth-mfa';
+import { garminLogin, garminResumeMfa, garminVerifyMfa, GARMIN_RATE_LIMITED_ERROR } from '@/lib/garmin/auth-mfa';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveGarminTarget, storeGarminAuth } from '@/lib/garmin/store-auth';
 
@@ -18,14 +18,16 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json().catch(() => ({}));
     const { email, password, mfaCode, sessionId } = body ?? {};
+    const resumeSessionId = typeof body?.resumeSessionId === 'string' ? body.resumeSessionId : '';
 
     const supabase = createServerClient();
     const resolved = await resolveGarminTarget(req, supabase, body ?? {});
     if ('denied' in resolved) return resolved.denied;
 
     let tokens: Record<string, unknown>;
-    if (mfaCode && sessionId) {
-      const result = await garminVerifyMfa(sessionId, mfaCode);
+    if (resumeSessionId || (mfaCode && sessionId)) {
+      // Q-191: a resume tap carries no code — only the sealed ticket is exchanged.
+      const result = resumeSessionId ? await garminResumeMfa(resumeSessionId) : await garminVerifyMfa(sessionId, mfaCode);
       if ('error' in result) {
         // resumeSessionId: the client keeps the MFA form open and sends this on the next tap,
         // so a rate-limited exchange retries without a new code (encrypted, 15-min window).

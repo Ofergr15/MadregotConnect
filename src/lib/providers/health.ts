@@ -92,8 +92,37 @@ export function looksLikeAuthFailure(error: unknown): boolean {
   if (status === 401 || status === 403) return true;
   // `client[_ ]?authori[sz]ation`: Garmin's OAuth answer for a credential it no longer accepts
   // ("ClientAuthorization…", night queue #66) — it read as a plain failure, so the athlete was never told.
-  return /\b401\b|\b403\b|unauthor|forbidden|invalid[_ ]grant|invalid[_ ]token|token.*(expired|invalid)|expired.*token|re-?auth|login required|client[_ ]?authori[sz]ation/i
-    .test(message);
+  if (/\b401\b|\b403\b|unauthor|forbidden|invalid[_ ]grant|invalid[_ ]token|token.*(expired|invalid)|expired.*token|re-?auth|login required|client[_ ]?authori[sz]ation/i
+    .test(message)) return true;
+  return refusedOnRefresh(error);
+}
+
+/**
+ * Q-192: the OAuth2 refresh garmin-connect runs inside any call can fail with the exception
+ * only in the error's NAME, its `cause`, or the HTTP body (`response.data`) while the message is
+ * a bare "Request failed with status code 500" — so cron/sync logged it as a plain failure and
+ * the athlete silently stopped syncing. Those places are checked for the two OAuth refusals only
+ * (ClientAuthorization…, invalid_grant), never the broad message patterns above: a 5xx body
+ * that merely mentions "token" must not send a member off to re-enter their password.
+ */
+function refusedOnRefresh(error: unknown, depth = 0): boolean {
+  if (!error || typeof error !== 'object' || depth > 2) return false;
+  const e = error as { name?: unknown; code?: unknown; cause?: unknown; response?: { status?: unknown; data?: unknown } };
+  const refusal = /client[_ ]?authori[sz]ation|invalid[_ ]grant/i;
+  const text = (v: unknown) => {
+    if (typeof v === 'string') return v;
+    try { return v == null ? '' : JSON.stringify(v); } catch { return ''; }
+  };
+  if (refusal.test(text(e.name)) || refusal.test(text(e.code))) return true;
+  const rs = e.response?.status;
+  if (rs === 401 || rs === 403) return true;
+  if (refusal.test(text(e.response?.data).slice(0, 4000))) return true;
+  if (e.cause) {
+    const c = e.cause as { message?: unknown };
+    if (typeof c.message === 'string' && refusal.test(c.message)) return true;
+    return refusedOnRefresh(e.cause, depth + 1);
+  }
+  return false;
 }
 
 /** '42703' = Postgres undefined_column, 'PGRST204' = PostgREST's schema cache. */
@@ -150,4 +179,26 @@ export function markProviderAuthFailed(
   return stamp(supabase, athleteId, {
     [`${provider}_auth_failed_at`]: new Date().toISOString(),
   });
+}
+
+/**
+ * Q-192: the same "needs reauth" flag, for passes that don't select the health columns
+ * (wellness sweep, history backfill). Writes only when no failure is recorded yet, so the
+ * streak's FIRST failure time — which the auth backoff (lib/garmin/auth-backoff) counts
+ * from — is kept. Every success clears the column (markProviderSynced, a reconnect), so a
+ * non-null value is always the current streak. Best-effort, never throws.
+ */
+export async function markProviderNeedsReauth(
+  supabase: Pick<SupabaseClient, 'from'>,
+  athleteId: string,
+  provider: Provider,
+): Promise<void> {
+  const column = `${provider}_auth_failed_at`;
+  try {
+    const { error } = await supabase.from('athletes').update({ [column]: new Date().toISOString() })
+      .eq('id', athleteId).is(column, null);
+    if (error && !missingColumn(error)) console.warn(`Provider reauth flag failed for ${athleteId}:`, error.message);
+  } catch (error) {
+    console.warn(`Provider reauth flag threw for ${athleteId}:`, error);
+  }
 }
