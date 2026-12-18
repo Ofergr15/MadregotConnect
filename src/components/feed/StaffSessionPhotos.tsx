@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { useApi } from '@/lib/api';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { cn } from '@/lib/utils';
@@ -25,14 +26,15 @@ interface Status {
 }
 
 const clock = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' }) : '');
-const ago = (iso: string | null) => {
+type T = ReturnType<typeof useTranslations<'staffSessionPhotos'>>;
+const ago = (t: T, iso: string | null) => {
   if (!iso) return '';
   const m = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000));
-  return m < 1 ? 'עכשיו' : `לפני ${m} דק׳`;
+  return m < 1 ? t('now') : t('minutesAgo', { n: m });
 };
-const dayLabel = (date: string) => {
+const dayLabel = (t: T, date: string) => {
   const d = new Date(`${date}T12:00:00`);
-  return `${['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'][d.getDay()]} ${d.getDate()}.${d.getMonth() + 1}`;
+  return `${t(`day${d.getDay()}`)} ${d.getDate()}.${d.getMonth() + 1}`;
 };
 
 function Seg<T extends string>({ value, options, onChange }: { value: T; options: Array<[T, string]>; onChange: (v: T) => void }) {
@@ -47,6 +49,7 @@ function Seg<T extends string>({ value, options, onChange }: { value: T; options
 }
 
 export function StaffSessionPhotos({ enabled }: { enabled: boolean }) {
+  const t = useTranslations('staffSessionPhotos');
   const { data, mutate } = useApi<{ status: Status | null }>(enabled ? '/api/quality-session/photos/status' : null, { refreshInterval: 60_000 });
   const [toAll, setToAll] = useState(true);
   const [notify, setNotify] = useState<'push' | 'inapp' | 'quiet'>('push');
@@ -59,7 +62,7 @@ export function StaffSessionPhotos({ enabled }: { enabled: boolean }) {
 
   const fresh = Math.max(0, s.found - s.published);
   const waiting = s.found === 0;
-  const subline = [dayLabel(s.date), s.workout].filter(Boolean).join(' · ');
+  const subline = [dayLabel(t, s.date), s.workout].filter(Boolean).join(' · ');
 
   const publish = async () => {
     setBusy(true); setMsg(null);
@@ -70,9 +73,9 @@ export function StaffSessionPhotos({ enabled }: { enabled: boolean }) {
       });
       const out = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(out.error || 'failed');
-      setMsg(s.published ? 'נוספו לכרטיס' : out.told > 0 ? `פורסם · נשלח ל־${out.told}` : 'פורסם');
+      setMsg(s.published ? t('addedToCard') : out.told > 0 ? t('publishedTold', { n: out.told }) : t('published'));
       await mutate();
-    } catch { setMsg('לא הצליח. אפשר לנסות שוב.'); } finally { setBusy(false); }
+    } catch { setMsg(t('failed')); } finally { setBusy(false); }
   };
   const setAuto = async (on: boolean) => {
     await fetch('/api/quality-session/photos/status', { method: 'PATCH', headers: await bearerHeaders(), body: JSON.stringify({ date: s.date, auto: on }) });
@@ -82,23 +85,23 @@ export function StaffSessionPhotos({ enabled }: { enabled: boolean }) {
   return (
     <section className="mb-4" dir="rtl">
     {/* Its own title: the second, separate staff card under "שיתוף הדבוקות" (mockups/post-session/v2). */}
-    <h2 className="mb-1.5 px-1 text-[13px] font-extrabold text-ink-500">תמונות מהאימון</h2>
+    <h2 className="mb-1.5 px-1 text-[13px] font-extrabold text-ink-500">{t('title')}</h2>
     <div className="rounded-[22px] border-[1.5px] border-dashed border-[#9AA0FF] bg-card p-3.5">
-      <span className="inline-block rounded-full bg-brand-600/10 px-2 py-0.5 text-[11px] font-extrabold text-brand-600">רק לצוות</span>
+      <span className="inline-block rounded-full bg-brand-600/10 px-2 py-0.5 text-[11px] font-extrabold text-brand-600">{t('staffOnly')}</span>
       <div className="mt-2 flex items-center gap-2.5">
         <span aria-hidden className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#FFF0E0] text-xl">📸</span>
         <span className="min-w-0 flex-1">
-          <b className="block text-[15px] text-ink-900">התמונות מאימון האיכות</b>
+          <b className="block text-[15px] text-ink-900">{t('cardTitle')}</b>
           <small className="block truncate text-12 text-ink-500">{subline}</small>
         </span>
-        {fresh > 0 && <span className="shrink-0 rounded-full bg-[#E3F6EA] px-2.5 py-1 text-12 font-extrabold text-[#12A150]">{fresh} חדשות</span>}
+        {fresh > 0 && <span className="shrink-0 rounded-full bg-[#E3F6EA] px-2.5 py-1 text-12 font-extrabold text-[#12A150]">{t('fresh', { n: fresh })}</span>}
       </div>
 
       {waiting ? (
         <div className="mt-3 rounded-2xl bg-page px-3 py-2.5 text-13 leading-relaxed text-ink-500">
           <span className="me-1.5 inline-block h-2 w-2 rounded-full bg-[#F5B83D]" />
-          התמונות עוד לא עלו — התיקייה מוכנה.{s.checkedAt && <> נבדק {ago(s.checkedAt)}, הבדיקה הבאה ב־{clock(s.nextAt)}.</>}
-          <a href={s.link} target="_blank" rel="noopener noreferrer" className="mt-1 block font-extrabold text-brand-600">לפתוח את התיקייה בדרייב ‹</a>
+          {t('notUpYet')}{s.checkedAt && <> {t('checkedNext', { ago: ago(t, s.checkedAt), at: clock(s.nextAt) })}</>}
+          <a href={s.link} target="_blank" rel="noopener noreferrer" className="mt-1 block font-extrabold text-brand-600">{t('openFolderChevron')}</a>
         </div>
       ) : (
         <>
@@ -110,30 +113,30 @@ export function StaffSessionPhotos({ enabled }: { enabled: boolean }) {
             </div>
           )}
           <p className="mt-2 text-12 text-ink-400">
-            {s.found} תמונות בתיקייה{s.published ? ` · ${s.published} כבר בפיד` : ''}{s.checkedAt ? ` · נבדק ${ago(s.checkedAt)}` : ''}
+            {t('inFolder', { n: s.found })}{s.published ? t('alreadyInFeed', { n: s.published }) : ''}{s.checkedAt ? t('checkedAgo', { ago: ago(t, s.checkedAt) }) : ''}
           </p>
 
           {fresh > 0 && !s.published && (
             <>
               <div className="mt-2 flex items-center justify-between border-t border-page pt-2.5">
-                <span><b className="block text-[14px] text-ink-900">לפרסם לכל המועדון</b><small className="text-12 text-ink-400">בראש הפיד, עם לייקים ותגובות</small></span>
-                <Switch checked={toAll} onChange={setToAll} activeColor="bg-[#1FA55B]" ariaLabel="לפרסם לכל המועדון" />
+                <span><b className="block text-[14px] text-ink-900">{t('publishToClub')}</b><small className="text-12 text-ink-400">{t('publishToClubHint')}</small></span>
+                <Switch checked={toAll} onChange={setToAll} activeColor="bg-[#1FA55B]" ariaLabel={t('publishToClub')} />
               </div>
               {toAll && (
                 <>
                   <div className="mt-2 border-t border-page pt-2.5">
-                    <b className="block text-[14px] text-ink-900">להודיע</b>
-                    <Seg value={notify} options={[['push', 'פוש לטלפון'], ['inapp', 'רק באפליקציה'], ['quiet', 'בשקט']]} onChange={setNotify} />
+                    <b className="block text-[14px] text-ink-900">{t('notify')}</b>
+                    <Seg value={notify} options={[['push', t('notifyPush')], ['inapp', t('notifyInApp')], ['quiet', t('notifyQuiet')]]} onChange={setNotify} />
                   </div>
                   {notify !== 'quiet' && (
                     <div className="mt-2 border-t border-page pt-2.5">
-                      <b className="block text-[14px] text-ink-900">למי</b>
-                      <Seg value={audience} options={[['all', 'כולם'], ['attendees', 'מי שסימן שמגיע']]} onChange={setAudience} />
+                      <b className="block text-[14px] text-ink-900">{t('toWhom')}</b>
+                      <Seg value={audience} options={[['all', t('everyone')], ['attendees', t('attendees')]]} onChange={setAudience} />
                     </div>
                   )}
                   <div className="mt-2 flex items-center justify-between border-t border-page pt-2.5">
-                    <span><b className="block text-[14px] text-ink-900">גם בעיגול מדרגות</b><small className="text-12 text-ink-400">״התמונות עלו״, להיום</small></span>
-                    <Switch checked={circle} onChange={setCircle} activeColor="bg-[#1FA55B]" ariaLabel="גם בעיגול מדרגות" />
+                    <span><b className="block text-[14px] text-ink-900">{t('alsoCircle')}</b><small className="text-12 text-ink-400">{t('alsoCircleHint')}</small></span>
+                    <Switch checked={circle} onChange={setCircle} activeColor="bg-[#1FA55B]" ariaLabel={t('alsoCircle')} />
                   </div>
                 </>
               )}
@@ -143,17 +146,17 @@ export function StaffSessionPhotos({ enabled }: { enabled: boolean }) {
           {fresh > 0 && (toAll || s.published) && (
             <button type="button" disabled={busy} onClick={publish}
               className="mt-3 flex h-12 w-full items-center justify-center rounded-[15px] bg-brand-600 text-[15px] font-extrabold text-white disabled:opacity-50">
-              {busy ? '…' : s.published ? `להוסיף ${fresh} לכרטיס` : `לפרסם ${Math.min(s.found, 6)} תמונות`}
+              {busy ? '…' : s.published ? t('addN', { n: fresh }) : t('publishN', { n: Math.min(s.found, 6) })}
             </button>
           )}
-          {s.published > 0 && fresh === 0 && <p className="mt-2 text-13 font-bold text-[#12A150]">✓ בפיד של כולם</p>}
-          <a href={s.link} target="_blank" rel="noopener noreferrer" className="mt-1 block py-2 text-center text-13 font-extrabold text-brand-600">לפתוח את התיקייה בדרייב</a>
+          {s.published > 0 && fresh === 0 && <p className="mt-2 text-13 font-bold text-[#12A150]">{t('inEveryonesFeed')}</p>}
+          <a href={s.link} target="_blank" rel="noopener noreferrer" className="mt-1 block py-2 text-center text-13 font-extrabold text-brand-600">{t('openFolder')}</a>
         </>
       )}
 
       <div className="mt-1 flex items-center justify-between border-t border-page pt-2.5">
-        <span><b className="block text-13 text-ink-900">לפרסם לבד</b><small className="text-12 text-ink-400">בלי לאשר, כמו פעם, עם פוש לכולם</small></span>
-        <Switch checked={s.auto} onChange={(v) => void setAuto(v)} activeColor="bg-[#1FA55B]" ariaLabel="לפרסם לבד" />
+        <span><b className="block text-13 text-ink-900">{t('autoPublish')}</b><small className="text-12 text-ink-400">{t('autoPublishHint')}</small></span>
+        <Switch checked={s.auto} onChange={(v) => void setAuto(v)} activeColor="bg-[#1FA55B]" ariaLabel={t('autoPublish')} />
       </div>
       {msg && <p role="status" className="mt-2 text-center text-13 font-bold text-ink-700">{msg}</p>}
     </div>

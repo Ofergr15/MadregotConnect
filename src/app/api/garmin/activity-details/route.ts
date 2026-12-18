@@ -2,6 +2,7 @@ import { omitStoredGps, youthGpsStoreWithheld } from '@/lib/youth/no-gps-store';
 import { gpsWithheld, youthAthleteIds } from '@/lib/youth/world';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
+import { persistRefreshedGarminTokens } from '@/lib/garmin/persist-tokens';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { GarminClient } from '@/lib/garmin/client';
 import { lapsWorthStoring, narrowLaps, type StoredLap } from '@/lib/garmin/laps';
@@ -246,6 +247,7 @@ export async function GET(request: Request) {
     // Y5: no map, start/end point or place of a U21 youth's run in the answer, to anyone (staff
     // included; the read paths strip what the sync stores the same way). Fails closed.
     const noGps = gpsWithheld(await youthAthleteIds(supabase), caller, athleteId);
+    await persistRefreshedGarminTokens(supabase, athleteId, client);
     return NextResponse.json({
       gpsPoints: noGps ? [] : gpsPoints,
       splits,
