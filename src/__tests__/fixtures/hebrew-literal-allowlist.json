@@ -120,7 +120,6 @@
   "components/onboarding/FirstRunFlow.tsx",
   "components/onboarding/journey-ui.tsx",
   "components/podium/ReceivePanels.tsx",
-  "components/profile/PaceAtHrCard.tsx",
   "components/profile/ProfileOverview.tsx",
   "components/run-chat/PlanEditPrompt.tsx",
   "components/search/SearchExtras.tsx",
