@@ -12152,5 +12152,35 @@
     "oneMore": "One more",
     "perUnit": "{price} per unit",
     "unavailable": "Temporarily unavailable"
+  },
+  "podiumCard": {
+    "upcomingTag": "⏳ Coming soon",
+    "upcomingLine": "Opens {when}",
+    "sentTag": "📦 Sent to Podium",
+    "sentLine": "The order is on its way. We'll let you know when it reaches you.",
+    "lockedTag": "🔒 Closed",
+    "lockedSubmittedLine": "The order is closed and being sent to Podium. It can't be changed.",
+    "lockedNotSentLine": "The order is closed. The basket wasn't sent.",
+    "doneTag": "✓ Done",
+    "overBudget": "₪{amount} over budget",
+    "editUntil": "You can edit until {when}",
+    "inProgressTag": "🛒 Order in progress",
+    "notSentYet": "Not sent yet · closes {when}",
+    "orderUntil": "You can order until {when}",
+    "hide": "Hide",
+    "items": "{count, plural, one {# item} other {# items}}",
+    "products": "{count, plural, one {# product} other {# products}}",
+    "viewEdit": "View and edit ›",
+    "continueOrder": "Continue to order ›",
+    "details": "Details ›",
+    "myOrder": "My order",
+    "toOrder": "Order ›",
+    "audience": {
+      "me": "🔒 Just me · test",
+      "admins": "🛡️ Staff",
+      "people": "✉️ By invitation",
+      "core": "🌰 Core squad",
+      "all": "🏃 Whole club"
+    }
   }
 }

@@ -12152,5 +12152,35 @@
     "oneMore": "עוד אחד",
     "perUnit": "{price} ליחידה",
     "unavailable": "זמנית לא זמין"
+  },
+  "podiumCard": {
+    "upcomingTag": "⏳ בקרוב",
+    "upcomingLine": "נפתחת {when}",
+    "sentTag": "📦 נשלחה לפודיום",
+    "sentLine": "ההזמנה בדרך. נעדכן כשהיא אצלך.",
+    "lockedTag": "🔒 נסגרה",
+    "lockedSubmittedLine": "ההזמנה נסגרה ונשלחת לפודיום. אי אפשר לשנות.",
+    "lockedNotSentLine": "ההזמנה נסגרה. הסל לא נשלח.",
+    "doneTag": "✓ בוצע",
+    "overBudget": "מעל התקציב ב-₪{amount}",
+    "editUntil": "אפשר לערוך עד {when}",
+    "inProgressTag": "🛒 ההזמנה בתהליך",
+    "notSentYet": "עוד לא נשלחה · נסגרת {when}",
+    "orderUntil": "אפשר להזמין עד {when}",
+    "hide": "להסתיר",
+    "items": "{count} פריטים",
+    "products": "{count} מוצרים",
+    "viewEdit": "לצפייה ועריכה ›",
+    "continueOrder": "להמשיך להזמנה ›",
+    "details": "לפרטים ›",
+    "myOrder": "ההזמנה שלי",
+    "toOrder": "להזמנה ›",
+    "audience": {
+      "me": "🔒 רק אני · בדיקה",
+      "admins": "🛡️ צוות",
+      "people": "✉️ בהזמנה",
+      "core": "🌰 לגרעין",
+      "all": "🏃 לכל המועדון"
+    }
   }
 }
