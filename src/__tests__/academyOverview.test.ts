@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import he from '../../messages/he.json';
 import { describe, expect, it } from 'vitest';
 
 import { agoLabel, joinedInMonth, memberTrend, newJoiners, stageBars } from '@/lib/academy/overview';
@@ -57,7 +58,8 @@ describe('the home screen numbers', () => {
   it('labels a change against last week', () => {
     expect(diffLabel(2, '')).toEqual({ text: '▲ 2', tone: 'up' });
     expect(diffLabel(-4, '', '%')).toEqual({ text: '▼ 4%', tone: 'down' });
-    expect(diffLabel(0, '')).toEqual({ text: 'ללא שינוי', tone: 'flat' });
+    // No change has no text: the tile draws nothing for a flat delta.
+    expect(diffLabel(0, '')).toEqual({ text: '', tone: 'flat' });
   });
 });
 
@@ -69,7 +71,7 @@ describe('the home screen layout', () => {
   it('keeps the numbers, the chart and the trainees above the fold, in that order', () => {
     const s = src();
     const fold = s.indexOf('{/* Below the fold');
-    const order = ['label="רצו השבוע"', 'label="בתוכנית"', '<AcademyTrendChart', '<TraineeRow', 'מאמנים</span>'];
+    const order = ["label={to('ranThisWeek')}", "label={to('onPlan')}", '<AcademyTrendChart', '<TraineeRow', "{to('coaches')}</span>"];
     let last = -1;
     for (const part of order) {
       const at = s.indexOf(part);
@@ -84,6 +86,10 @@ describe('the home screen layout', () => {
     expect(s).not.toContain('שיפור בטסט');
     expect(s).not.toContain('בדרך פנימה');
     expect(s).not.toContain('ימים עד כניסה');
-    expect(s).toContain('label="במשפך"');
+    expect(s).toContain("label={to('inFunnel')}");
+    expect(he.academyOverview.inFunnel).toBe('במשפך');
+    expect([he.academyOverview.ranThisWeek, he.academyOverview.onPlan, he.academyOverview.coaches]).toEqual(['רצו השבוע', 'בתוכנית', 'מאמנים']);
+    const copy = Object.values(he.academyOverview).join(' ');
+    for (const gone of ['שיפור בטסט', 'בדרך פנימה', 'ימים עד כניסה']) expect(copy).not.toContain(gone);
   });
 });

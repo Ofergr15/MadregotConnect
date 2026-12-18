@@ -207,6 +207,40 @@ export async function acceptAction(id: string, caller: VerifiedCaller, body: any
     );
   }
 
+  // ── CLAIM THE ACCEPT (Q-178) ─────────────────────────────────────────────
+  // A double click, or staff accepting while an imported trainee's form comes back
+  // (acceptImported), ran two accepts side by side: two accepted / move-in mails, two
+  // approval pushes, the coaches told twice — and, with no token on the account yet, two
+  // tokens minted, the mailed one possibly not the one saved. accepted_at is the claim: a
+  // compare-and-swap on the value read here (null for a first accept, the last stamp for
+  // a re-accept), so of two at once only one goes on; the other answers like a replay.
+  // Whether this card was accepted before is read here, before the stamp overwrites it.
+  const prior = await supabase.from('academy_candidates').select('accepted_at').eq('id', id).maybeSingle();
+  const priorAt: string | null | undefined = prior.error
+    ? undefined
+    : ((prior.data as { accepted_at?: string | null } | null)?.accepted_at ?? null);
+  const moveInFirstAccept = card.source === 'existing' && !priorAt;
+  const now = new Date().toISOString();
+  let claimedStamp = false;
+  {
+    let q = supabase.from('academy_candidates').update({ accepted_at: now, updated_at: now }).eq('id', id);
+    if (priorAt !== undefined) q = priorAt === null ? q.is('accepted_at', null) : q.eq('accepted_at', priorAt);
+    const stamp = await q.select('id').maybeSingle();
+    if (stamp.error) {
+      // No accepted_at column (an old database): unclaimed, exactly as before.
+      if (!isMissingColumn(stamp.error)) console.error('Accept: accepted_at failed:', stamp.error.message);
+    } else if (!stamp.data) {
+      return NextResponse.json({ ok: true, alreadyHandled: true, coachId, coachIds: coaches.map((c) => c.id), coachName, acceptedAt: null, email: null });
+    } else {
+      claimedStamp = true;
+    }
+  }
+  // Hands the claim back when the account write fails, so the accept can be tried again.
+  const unclaim = async () => {
+    if (!claimedStamp || priorAt === undefined) return;
+    await supabase.from('academy_candidates').update({ accepted_at: priorAt }).eq('id', id).eq('accepted_at', now);
+  };
+
   let released = false;
   try {
     released = (await releaseFromMaintenance({ id: athlete.id, email: athlete.email })).released;
@@ -227,6 +261,7 @@ export async function acceptAction(id: string, caller: VerifiedCaller, body: any
   const { error: updateError } = await supabase.from('athletes').update(updates).eq('id', athlete.id);
   if (updateError) {
     console.error('Accept: athlete update failed:', updateError);
+    await unclaim();
     return NextResponse.json({ error: 'Failed to accept' }, { status: 500 });
   }
 
@@ -264,14 +299,6 @@ export async function acceptAction(id: string, caller: VerifiedCaller, body: any
   const paired = before.length === coachIds.length && coachIds.every((c) => before.includes(c)) && before[0] === coachId
     ? true
     : (await setPairCoaches(athlete.id, coachIds, 'accepted from the funnel')).ok;
-
-  // Whether this card was accepted before — read before the stamp below overwrites it.
-  const prior = await supabase.from('academy_candidates').select('accepted_at').eq('id', id).maybeSingle();
-  const moveInFirstAccept = card.source === 'existing' && !(prior.error ? null : (prior.data as { accepted_at?: string | null } | null)?.accepted_at);
-
-  const now = new Date().toISOString();
-  const stamp = await supabase.from('academy_candidates').update({ accepted_at: now, updated_at: now }).eq('id', id);
-  if (stamp.error && !isMissingColumn(stamp.error)) console.error('Accept: accepted_at failed:', stamp.error.message);
 
   const [email] = await Promise.all([
     to
