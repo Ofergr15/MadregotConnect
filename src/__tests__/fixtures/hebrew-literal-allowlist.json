@@ -141,7 +141,6 @@
   "components/install/IosPermissionPreview.tsx",
   "components/onboarding/FirstRunFlow.tsx",
   "components/onboarding/journey-ui.tsx",
-  "components/photos/FolderMenu.tsx",
   "components/photos/MediaViewer.tsx",
   "components/podium/PodiumCard.tsx",
   "components/podium/ReceivePanels.tsx",
