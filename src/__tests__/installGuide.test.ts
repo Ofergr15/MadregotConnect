@@ -3,6 +3,7 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { classifyPlatform, iosMajor, otherSafari } from '@/lib/install/platform';
 import { stepsFor, INSTALL_STEPS } from '@/lib/install/steps';
+import he from '../../messages/he.json';
 
 const read = (p: string) => readFileSync(join(__dirname, '..', p), 'utf8');
 const IOS18 = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1';
@@ -96,14 +97,16 @@ describe('where it shows', () => {
     expect(g).toMatch(/setVideo\(forceVideo === true && p !== 'desktop' && p !== 'standalone'\);/);
     expect(g).not.toMatch(/הסרטון שוב/);
     expect(g).toMatch(/localStorage\.setItem\(VIDEO_SEEN_KEY, '1'\)/);
-    expect(g).toMatch(/דילוג ←/);
+    expect(g).toMatch(/\{t\('skip'\)\}/);
+    expect(he.install.guide.skip).toBe('דילוג ←');
   });
 
   it('one fixed bottom bar: "done, next" / "finished", and "looks different" as a full secondary', () => {
     const g = read('components/install/InstallGuide.tsx');
-    expect(g).toMatch(/<PrimaryButton onClick=\{\(\) => setStep\(step \+ 1\)\}>עשיתי, הבא<\/PrimaryButton>/);
-    expect(g).toMatch(/<PrimaryButton onClick=\{onDone \?\? onLater\}>סיימתי<\/PrimaryButton>/);
-    expect(g).toMatch(/<SecondaryButton onClick=\{\(\) => \{ setPlatform\(otherSafari\(platform\)\); setStep\(0\); \}\}>אצלי זה נראה אחרת<\/SecondaryButton>/);
+    expect(g).toMatch(/<PrimaryButton onClick=\{\(\) => setStep\(step \+ 1\)\}>\{t\('doneNext'\)\}<\/PrimaryButton>/);
+    expect(g).toMatch(/<PrimaryButton onClick=\{onDone \?\? onLater\}>\{t\('done'\)\}<\/PrimaryButton>/);
+    expect(g).toMatch(/<SecondaryButton onClick=\{\(\) => \{ setPlatform\(otherSafari\(platform\)\); setStep\(0\); \}\}>\{t\('looksDifferent'\)\}<\/SecondaryButton>/);
+    expect(he.install.guide).toMatchObject({ doneNext: 'עשיתי, הבא', done: 'סיימתי', looksDifferent: 'אצלי זה נראה אחרת' });
     // The picture is capped so nothing is pushed below the fold.
     expect(g).toMatch(/maxHeight: '52dvh'/);
     // The arrow toward Safari's button is in the flow, never over the text.
