@@ -64,7 +64,11 @@ export function countScreenVisit(path: string): void {
   const entry = st.s[screen] || (st.s[screen] = { n: 0, k: {} });
   entry.n += 1;
   const all = Object.entries(st.s);
-  if (all.length > MAX_SCREENS) st.s = Object.fromEntries(all.sort((a, b) => b[1].n - a[1].n).slice(0, MAX_SCREENS));
+  if (all.length > MAX_SCREENS) {
+    // The screen just opened always stays: a new one has the lowest count, so at the cap it could never be learned.
+    const others = all.filter(([s]) => s !== screen).sort((a, b) => b[1].n - a[1].n).slice(0, MAX_SCREENS - 1);
+    st.s = Object.fromEntries([...others, [screen, entry]]);
+  }
   write();
 }
 
@@ -76,9 +80,9 @@ export function keysForScreen(path: string): string[] {
   return Object.entries(entry.k).filter(([, t]) => t > cutoff).sort((a, b) => b[1] - a[1]).map(([k]) => k);
 }
 
-/** The member's most opened screens, most first. */
+/** The member's most opened screens, most first. Folded (:id) screens can't be warmed, so they take no place. */
 export function topScreens(limit: number): string[] {
-  return Object.entries(read().s).sort((a, b) => b[1].n - a[1].n).slice(0, limit).map(([s]) => s).filter((s) => !s.includes(':id'));
+  return Object.entries(read().s).filter(([s]) => !s.includes(':id')).sort((a, b) => b[1].n - a[1].n).slice(0, limit).map(([s]) => s);
 }
 
 /** Sign-out: forget it all. */
