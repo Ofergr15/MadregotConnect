@@ -4,7 +4,7 @@ import { authError, requireSession } from '@/lib/auth-session';
 import { isStoryEditor } from '@/lib/quality-session/access';
 import { sanitizeMediaList, storedMediaEntry } from '@/lib/feed/media';
 import { MAX_SESSION_PHOTOS, cleanPhotosLink, toSessionPhotos } from '@/lib/quality-session/photos';
-import { cardFor, publishSessionPhotos, readFolderLedger } from '@/lib/quality-session/photos-server';
+import { cardFor, publishSessionPhotos, readFolderLedger, SessionPhotosBusyError } from '@/lib/quality-session/photos-server';
 import { isCalendarDate } from '@/lib/calendar-date';
 
 export const dynamic = 'force-dynamic';
@@ -65,6 +65,7 @@ export async function POST(request: Request) {
     });
     return NextResponse.json(out);
   } catch (err) {
+    if (err instanceof SessionPhotosBusyError) return NextResponse.json({ error: 'busy', retryable: true }, { status: 409 });
     console.error('[quality-session/photos] POST failed:', err);
     return NextResponse.json({ error: 'Failed to publish' }, { status: 500 });
   }
