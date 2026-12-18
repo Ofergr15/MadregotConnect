@@ -3,7 +3,7 @@
 import type { ChannelAvatarProps } from 'stream-chat-react';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { cn } from '@/lib/utils';
-import { AI_USER_ID } from '@/lib/stream/constants';
+import { AI_USER_ID, AI_USER_NAME } from '@/lib/stream/constants';
 import { usableAvatarUrl } from '@/lib/avatar-url';
 import { sizedImageUrl } from '@/lib/images/variants';
 
@@ -16,7 +16,7 @@ function initialsOf(name: string): string {
 
 function isAiAvatar(imageUrl?: string, userName?: string): boolean {
   if (imageUrl?.includes('aicoach.png')) return true;
-  if (userName?.includes('מאמן AI')) return true;
+  if (userName?.includes(AI_USER_NAME)) return true;
   return false;
 }
 
