@@ -972,7 +972,9 @@
     "notifications": "Notifications",
     "selectGroup": "Select Group",
     "groupSaveFailed": "Couldn't change your group. Check your connection and try again.",
-    "newBadge": "New"
+    "newBadge": "New",
+    "resultsAwaiting": "{count, plural, one {# result awaiting approval} other {# results awaiting approval}}",
+    "reviewResults": "Review in Academy → Results"
   },
   "adminLogin": {
     "footnote": "This is a separate admin session. Your regular Google account is unaffected.",
