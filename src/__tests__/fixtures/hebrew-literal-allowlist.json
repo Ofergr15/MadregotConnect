@@ -131,7 +131,6 @@
   "components/profile/ProfileOverview.tsx",
   "components/run-chat/PlanEditPrompt.tsx",
   "components/run-chat/WorkoutCard.tsx",
-  "components/run-together/parts.tsx",
   "components/search/SearchExtras.tsx",
   "components/share/WeekShareEditor.tsx",
   "components/share/WorkoutShareEditor.tsx",
