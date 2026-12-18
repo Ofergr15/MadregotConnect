@@ -10,6 +10,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { isValenciaMarathon } from './official-results';
 import { doneTag, ledgerTags, recordOfficialResult } from './official-results-server';
+import { notifyAthlete } from '@/lib/push';
 import { countOfficialPlan, planOfficialRows, type OfficialCurrent, type OfficialEntry, type OfficialInputRow, type OfficialPlanRow, type OfficialSummaryCounts } from './official-manual';
 
 type Db = SupabaseClient;
@@ -78,6 +79,8 @@ export async function applyOfficialRows(
       await recordOfficialResult(db, eventId, { athleteId: r.runner.athleteId, bib: r.bib, chipSec: r.seconds, name: r.runner.name }, {
         notify: null,
         ledgerHas: done.has(doneTag(eventId, r.runner.athleteId)),
+        // SC-4: the runner hears their own result once (flag notif_official_result_self); the staff typed it.
+        notifyRunner: (o) => notifyAthlete(o),
       });
       out.push({ ...r, applied: true, error: null });
       await audit(db, {
