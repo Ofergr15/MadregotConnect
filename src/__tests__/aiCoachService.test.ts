@@ -34,6 +34,7 @@ function makeDb(withYouthColumn = true) {
       athlete_activities: ['id', 'athlete_id', 'start_time', 'distance'],
       ai_coach_messages: MSG_COLS,
       ai_coach_consent: ['athlete_id', 'notice_version', 'consented_at'],
+      app_settings: ['key', 'value', 'updated_at'],
     },
     defaults: { ai_coach_messages: () => ({ input_tokens: 0, output_tokens: 0, tool_calls: [], refusal_reason: null, cleared_at: null }) },
   });
@@ -187,15 +188,17 @@ describe('reads', () => {
     expect(t).toMatchObject({ questionsLeft: PER_DAY - 2, perDay: PER_DAY });
   });
 
-  it('clearThread: earlier days deleted, today blanked but kept, nobody else touched', async () => {
+  it('clearThread: earlier months deleted, this month blanked but kept, nobody else touched', async () => {
     mem.tables.ai_coach_messages.push(
-      msg({ content: 'yesterday', day: '2026-12-15' }),
+      msg({ content: 'last month', day: '2026-11-30' }),
+      msg({ content: 'yesterday', day: '2026-12-15', input_tokens: 7 }),
       msg({ content: 'today', input_tokens: 9 }),
       msg({ athlete_id: OTHER, content: 'theirs', day: '2026-12-15' }),
     );
     await svc.clearThread(mem.client, ME, NOW);
-    expect(mine()).toHaveLength(1);
-    expect(mine()[0]).toMatchObject({ content: '-', cleared_at: NOW.toISOString(), input_tokens: 9 });
+    expect(mine()).toHaveLength(2);
+    for (const r of mine()) expect(r).toMatchObject({ content: '-', cleared_at: NOW.toISOString() });
+    expect(mine().map((r) => r.input_tokens).sort()).toEqual([7, 9]);
     expect(mem.tables.ai_coach_messages.find((r) => r.athlete_id === OTHER)!.content).toBe('theirs');
     // The day's allowance is not handed back.
     expect((await svc.readThread(mem.client, ME, NOW)).questionsLeft).toBe(PER_DAY - 1);
@@ -321,5 +324,50 @@ describe('askCoach', () => {
     const sent = seen.turns[0];
     expect(sent[0]).toEqual({ role: 'user', content: 't4' });
     expect(sent).toHaveLength(HISTORY_MESSAGES + 1);
+  });
+});
+
+describe('the club switch and monthly cap (app_settings `ai_coach`)', () => {
+  const setting = (value: string) => mem.tables.app_settings.push({ key: 'ai_coach', value, updated_at: NOW.toISOString() });
+
+  it('no row: on, with the default cap', async () => {
+    consent();
+    expect((await ask('How was my week?')).status).toBe(200);
+  });
+  it('{"enabled": false} pauses everyone before consent is asked, and writes nothing', async () => {
+    setting('{"enabled": false}');
+    expect(await ask('hi')).toMatchObject({ status: 503, body: { code: 'ai_paused' } });
+    consent();
+    expect(await ask('hi')).toMatchObject({ status: 503, body: { code: 'ai_paused' } });
+    expect(mine()).toHaveLength(0);
+    expect(seen.classify).toHaveLength(0);
+  });
+  it('a value that is not JSON pauses it: a typo never removes the cap', async () => {
+    consent();
+    setting('{enabled: true');
+    expect(await ask('hi')).toMatchObject({ status: 503, body: { code: 'ai_paused' } });
+  });
+  it('the cap counts every member this month, earlier days and cleared rows included; last month does not count', async () => {
+    consent();
+    setting('{"monthlyTokenCap": 10000}');
+    mem.tables.ai_coach_messages.push(
+      msg({ athlete_id: OTHER, role: 'assistant', day: '2026-12-02', input_tokens: 6000, output_tokens: 0 }),
+      msg({ role: 'assistant', day: '2026-12-10', input_tokens: 3000, output_tokens: 500, content: '-', cleared_at: NOW.toISOString() }),
+      msg({ athlete_id: OTHER, role: 'assistant', day: '2026-11-30', input_tokens: 90_000, output_tokens: 0 }),
+    );
+    // 9,500 of 10,000 used: this question still goes (its 1,151 tokens take the month past the cap).
+    expect((await ask('How was my week?')).status).toBe(200);
+    const r = await ask('And last week?');
+    expect(r).toMatchObject({ status: 429, body: { code: 'club_monthly_limit' } });
+    // Wednesday 16 December, 12:00 Israel: 15 whole days plus 12 hours to 1 January.
+    expect(r.body.retryAfterSec).toBe(15 * 86_400 + 12 * 3600);
+    expect(r.headers).toEqual({ 'Retry-After': String(15 * 86_400 + 12 * 3600) });
+    expect(mine().filter((m) => m.role === 'user')).toHaveLength(1);
+  });
+  it('sums past the 1000-row page', async () => {
+    consent();
+    setting('{"monthlyTokenCap": 2500}');
+    for (let i = 0; i < 2500; i++) mem.tables.ai_coach_messages.push(msg({ athlete_id: OTHER, role: 'assistant', day: '2026-12-01', input_tokens: 1 }));
+    expect(await ask('How was my week?')).toMatchObject({ status: 429, body: { code: 'club_monthly_limit' } });
   });
 });

@@ -21,6 +21,7 @@ import {
   capDecision, checkAnswer, detectLang, errorText, parseTopicLabel, refusalText, screenQuestion, topicRefusal,
   type RefusalReason, type UsageToday,
 } from './guard';
+import { clubDecision, clubTokensSince, monthStartOf, readClubSettings, secondsToNextIsraelMonth } from './club-budget';
 import { coachSystemPrompt, newCanary } from './prompt';
 import { buildCoachTools, runCoachTool } from './tools';
 import type { ChatTurn, CoachModel, Usage } from './model';
@@ -163,18 +164,19 @@ export async function giveConsent(db: Db, athleteId: string): Promise<void> {
   if (error) throw error;
 }
 
-/** The member clears their own chat. Consent stays. Only `.eq('athlete_id', <caller>)`: nobody else's rows. */
 /**
- * "Clear chat". Every earlier day is deleted. Today's rows lose their text but stay, with their tokens, as today's
- * usage record: deleting them would hand the member a fresh daily allowance (ask 25, clear, ask 25 more).
+ * "Clear chat". The member clears their own rows only (`.eq('athlete_id', <caller>)`); consent stays. Rows from earlier
+ * months are deleted. This month's rows lose their text but stay, with their tokens, as the usage record: deleting
+ * them would hand the member a fresh daily allowance (ask 25, clear, ask 25 more) and lower the club's monthly count
+ * (club-budget.ts). The retention job deletes them after 90 days.
  */
 export async function clearThread(db: Db, athleteId: string, now: Date = new Date()): Promise<void> {
-  const today = israelToday(now);
-  const old = await db.from(AI_COACH_MESSAGES_TABLE).delete().eq('athlete_id', athleteId).neq('day', today);
+  const monthStart = monthStartOf(israelToday(now));
+  const old = await db.from(AI_COACH_MESSAGES_TABLE).delete().eq('athlete_id', athleteId).lt('day', monthStart);
   if (old.error) throw old.error;
   const kept = await db.from(AI_COACH_MESSAGES_TABLE)
     .update({ content: '-', cleared_at: now.toISOString() })
-    .eq('athlete_id', athleteId).eq('day', today).is('cleared_at', null);
+    .eq('athlete_id', athleteId).gte('day', monthStart).is('cleared_at', null);
   if (kept.error) throw kept.error;
 }
 
@@ -197,6 +199,9 @@ export async function askCoach(opts: {
   const lang = detectLang(text);
 
   if (!model) return { status: 503, body: { code: 'ai_unavailable', error: 'The AI coach is not configured' } };
+  // The club's off switch (app_settings, no redeploy). Before consent: a paused chat asks nobody to agree to anything.
+  const club = await readClubSettings(db);
+  if (!club.enabled) return { status: 503, body: { code: 'ai_paused', error: 'The AI coach is paused' } };
   if (!(await hasConsent(db, athleteId))) return { status: 409, body: { code: 'consent_required', error: 'Consent required' } };
 
   const rows = await todaysRows(db, athleteId, day);
@@ -209,6 +214,17 @@ export async function askCoach(opts: {
     return {
       status: 429, body: { code: cap.code, error: 'Limit reached', retryAfterSec: cap.retryAfterSec },
       headers: { 'Retry-After': String(cap.retryAfterSec) },
+    };
+  }
+  // The club's monthly cap, every member together (club-budget.ts). Read after the member's own caps: it sums the month.
+  const toMidnight = secondsToIsraelMidnight(now);
+  const month = clubDecision(club, await clubTokensSince(db, monthStartOf(day)), secondsToNextIsraelMonth(day, toMidnight));
+  if (!month.ok) {
+    if (month.code === 'ai_paused') return { status: 503, body: { code: 'ai_paused', error: 'The AI coach is paused' } };
+    console.warn('[ai-coach] club monthly cap reached', { cap: club.monthlyTokenCap });
+    return {
+      status: 429, body: { code: month.code, error: 'Limit reached', retryAfterSec: month.retryAfterSec },
+      headers: { 'Retry-After': String(month.retryAfterSec) },
     };
   }
 
