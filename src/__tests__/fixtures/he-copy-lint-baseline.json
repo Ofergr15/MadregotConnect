@@ -37,7 +37,6 @@
     "src/components/publish/SurveySettings.tsx": 1,
     "src/components/run-together/FeedStrip.tsx": 1,
     "src/components/run-together/parts.tsx": 1,
-    "src/components/stories/StoryPerson.tsx": 3,
     "src/components/tour/TourOverlay.tsx": 1,
     "src/components/ui/index.tsx": 1,
     "src/lib/academy/book-classify.ts": 1,

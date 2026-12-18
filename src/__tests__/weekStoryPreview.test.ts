@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { comingSaturday } from '@/lib/week-story/coming-saturday';
+import he from '../../messages/he.json';
 
 describe('the weekly story preview, any day of the week', () => {
   it('is the Saturday the week ends on', () => {
@@ -19,7 +20,8 @@ describe('watching one person\'s weekly story from the stories screen', () => {
   it('the person screen opens that person\'s story for the coming Saturday', () => {
     const src = readFileSync('src/components/stories/StoryPerson.tsx', 'utf8');
     expect(src).toMatch(/WatchWeekStory athleteId=\{athleteId\} at=\{comingSaturday/);
-    expect(src).toMatch(/לצפות בסטורי/);
+    expect(src).toMatch(/t\('watchStory'/);
+    expect(he.storyPerson.watchStory).toMatch(/לצפות בסטורי/);
   });
   it('the feed reads that person\'s week (the server honours it for an admin only)', () => {
     const src = readFileSync('src/components/feed/CelebrationStories.tsx', 'utf8');
