@@ -39,7 +39,7 @@ export async function POST(request: Request) {
 
     const supabase = createServerClient();
     const rows = events.map(e => ({ ...e, athlete_id: caller.athleteId }));
-    // Q-197: which client sent it (User-Agent + x-display-mode), a counting label only. Migration 453
+    // Q-197: which client sent it (User-Agent + x-display-mode), a counting label only. Migration 454
     // adds the column; until it is applied the insert is retried without it, so nothing is lost.
     const platform = clientPlatform(request);
     let { error } = await supabase.from('client_events').insert(rows.map(r => ({ ...r, platform })));

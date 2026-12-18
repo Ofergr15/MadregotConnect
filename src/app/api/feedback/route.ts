@@ -149,9 +149,9 @@ export async function POST(request: Request) {
     // column that doesn't exist yet must not cost us the report itself: on
     // 42703 (undefined_column) the insert is retried without it. Losing the
     // diagnostics is a downgrade; losing a bug report is a bug.
-    // Q-197: `platform` (migration 453) is which client filed it, from the request's User-Agent; the PWA's
+    // Q-197: `platform` (migration 454) is which client filed it, from the request's User-Agent; the PWA's
     // review screen also says standalone-or-tab in its context. A counting label, never trusted. Dropped
-    // first, on its own, when the column is missing, so an unapplied 453 doesn't also cost the context.
+    // first, on its own, when the column is missing, so an unapplied 454 doesn't also cost the context.
     const standalone = (context as { standalone?: unknown } | null | undefined)?.standalone;
     const platform = clientPlatform(request, standalone === true ? 'standalone' : standalone === false ? 'browser' : null);
     let { data: inserted, error } = await supabase.from('feedback').insert({ ...row, context: context ?? null, platform }).select('id').single();

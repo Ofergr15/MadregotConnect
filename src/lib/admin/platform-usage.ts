@@ -11,7 +11,7 @@ import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
  *     (ClientEventReporter) posts client_events, so for `ios-app` this is null: no server-side 5xx count is
  *     stored by platform anywhere (they go to Sentry, now tagged `platform`);
  *   - bugReports: feedback rows filed by a person (not a detector finding) with category `bug_report`.
- * Aggregate only: counts, never an id or a name. Rows from before migration 453 (platform NULL) are counted
+ * Aggregate only: counts, never an id or a name. Rows from before migration 454 (platform NULL) are counted
  * under `untagged` so the totals still add up. Test accounts are left out, as on the bug board.
  */
 
@@ -40,7 +40,7 @@ export interface PlatformUsage {
   generatedAt: string;
   windows: readonly WindowDays[];
   platforms: Record<UsageBucket, Record<`${WindowDays}d`, UsageCounts>>;
-  /** Whether migration 453 is applied on each table; false = everything is under `untagged`. */
+  /** Whether migration 454 is applied on each table; false = everything is under `untagged`. */
   platformColumn: { clientEvents: boolean; feedback: boolean };
   notes: string[];
 }
@@ -130,9 +130,9 @@ export async function loadPlatformUsage(db: Db, now = Date.now()): Promise<Platf
   const notes = [
     'serverErrors5xx = 5xx answers the web client saw (client_events kind api_error). No server-side 5xx count is stored by platform; ios-app is null because the native app does not post client_events (Sentry has the platform tag).',
     'activeAthletes = distinct athletes with a client_events row or a filed report on that platform in the window. The native app only appears here through its bug reports until it posts client_events.',
-    'untagged = rows from before migration 453, or written while it was unapplied.',
+    'untagged = rows from before migration 454, or written while it was unapplied.',
   ];
-  if (!events.platform || !reports.platform) notes.push('Migration 453 is not applied on every table: those rows are all under untagged.');
+  if (!events.platform || !reports.platform) notes.push('Migration 454 is not applied on every table: those rows are all under untagged.');
   return {
     generatedAt: new Date(now).toISOString(),
     windows: WINDOWS,

@@ -124,7 +124,7 @@ describe('POST /api/client-events stamps platform', () => {
     expect(db.tables.client_events[0]).toMatchObject({ athlete_id: ME, kind: 'boot', platform: 'pwa' });
   });
 
-  it('migration 453 unapplied: retried without platform, still stored', async () => {
+  it('migration 454 unapplied: retried without platform, still stored', async () => {
     db = makeDb({ client_events: EVENT_COLS, feedback: FEEDBACK_COLS });
     expect(await postEvents({ 'user-agent': SAFARI_UA })).toEqual({ stored: 1 });
     expect(db.tables.client_events).toHaveLength(1);
@@ -152,7 +152,7 @@ describe('POST /api/feedback stamps platform', () => {
     expect(db.tables.feedback.map((r) => r.platform)).toEqual(['pwa', 'web']);
   });
 
-  it('migration 453 unapplied: filed without platform, context kept', async () => {
+  it('migration 454 unapplied: filed without platform, context kept', async () => {
     db = makeDb({ client_events: EVENT_COLS, feedback: FEEDBACK_COLS });
     expect(await postFeedback({ message: 'c', category: 'bug_report', context: { standalone: true } }, { 'user-agent': SAFARI_UA })).toBe(200);
     expect(db.tables.feedback[0]).toMatchObject({ message: 'c', context: { standalone: true } });
@@ -227,7 +227,7 @@ describe('GET /api/admin/platform-usage', () => {
     for (const leak of [ME, OTHER, 'Dana', 'd@example.test', 'secret text', '/api/x']) expect(text).not.toContain(leak);
   });
 
-  it('migration 453 unapplied: still answers, everything under untagged, and says so', async () => {
+  it('migration 454 unapplied: still answers, everything under untagged, and says so', async () => {
     caller = admin;
     db = makeDb({ client_events: EVENT_COLS, feedback: FEEDBACK_COLS });
     db.tables.client_events.push({ id: 'e1', athlete_id: ME, kind: 'boot', route: '/', message: null, app_version: null, created_at: new Date().toISOString() });
@@ -236,6 +236,6 @@ describe('GET /api/admin/platform-usage', () => {
     expect(body.platformColumn).toEqual({ clientEvents: false, feedback: false });
     const platforms = body.platforms as Record<string, Record<string, { activeAthletes: number }>>;
     expect(platforms.untagged['1d'].activeAthletes).toBe(1);
-    expect((body.notes as string[]).some((n) => n.includes('453'))).toBe(true);
+    expect((body.notes as string[]).some((n) => n.includes('454'))).toBe(true);
   });
 });

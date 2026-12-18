@@ -1,4 +1,4 @@
--- 453 — platform on client_events and feedback (Q-197, T-68).
+-- 454 — platform on client_events and feedback (Q-197, T-68).
 --
 -- Which client a row came from: 'ios-app' (the native app's User-Agent, Madregot/<build> CFNetwork…),
 -- 'pwa' (the installed home-screen app, display-mode standalone), 'web' (a browser tab) or 'unknown'
@@ -17,6 +17,6 @@ ALTER TABLE feedback ADD COLUMN IF NOT EXISTS platform text;
 CREATE INDEX IF NOT EXISTS client_events_platform_created_idx ON client_events(platform, created_at DESC);
 
 COMMENT ON COLUMN client_events.platform IS
-  'ios-app, pwa, web or unknown, from the request User-Agent + x-display-mode (lib/client-platform.ts). A counting label, not trusted. NULL = before migration 453.';
+  'ios-app, pwa, web or unknown, from the request User-Agent + x-display-mode (lib/client-platform.ts). A counting label, not trusted. NULL = before migration 454.';
 COMMENT ON COLUMN feedback.platform IS
-  'ios-app, pwa, web or unknown, from the filing request (lib/client-platform.ts). A counting label, not trusted. NULL = before migration 453 or a detector finding.';
+  'ios-app, pwa, web or unknown, from the filing request (lib/client-platform.ts). A counting label, not trusted. NULL = before migration 454 or a detector finding.';
