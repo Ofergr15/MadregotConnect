@@ -7,6 +7,7 @@ import { APP_VERSION } from '@/lib/version';
 import { isStandalone } from '@/lib/pwa';
 import { MAX_BATCH, type ClientEventKind } from '@/lib/bugs/client-events';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
+import { DISPLAY_MODE_HEADER } from '@/lib/client-platform';
 
 /**
  * The half of the bug board that watches the browser.
@@ -145,10 +146,15 @@ export function ClientEventReporter() {
     /** The path only. The query string is stripped HERE, before it can be sent. */
     const route = () => (path.current || window.location.pathname || '/').split('?')[0];
 
+    // Q-197: how this page was opened, so the route can tell the installed PWA from a tab. Read once per
+    // page life (it cannot change without a reload). A counting label for the server, never trusted there.
+    let displayMode = 'browser';
+    try { displayMode = isStandalone() ? 'standalone' : 'browser'; } catch { /* rule 3: never the bug */ }
+
     const post = (body: string) =>
       fetch('/api/client-events', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...auth },
+        headers: { 'Content-Type': 'application/json', [DISPLAY_MODE_HEADER]: displayMode, ...auth },
         body,
         // On the way out of the page a normal fetch is cancelled with it — which is
         // exactly when a crash report is most likely to exist. `keepalive` outlives

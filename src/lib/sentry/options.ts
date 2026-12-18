@@ -1,4 +1,5 @@
 import type { ErrorEvent, EventHint } from '@sentry/nextjs';
+import { clientPlatform } from '@/lib/client-platform';
 
 /**
  * Shared Sentry options for client, server and edge (sentry.*.config.ts).
@@ -14,7 +15,7 @@ export const sentryBase = {
   tracesSampleRate: env === 'production' ? 0.1 : 1.0,
   enableLogs: true,
   sendDefaultPii: false,
-  beforeSend: (event: ErrorEvent, _hint: EventHint) => scrubEvent(event),
+  beforeSend: (event: ErrorEvent, _hint: EventHint) => scrubEvent(tagPlatform(event)),
   beforeSendTransaction: <T extends { request?: ErrorEvent['request']; user?: ErrorEvent['user'] }>(event: T) =>
     scrubEvent(event as unknown as ErrorEvent) as unknown as T,
 };
@@ -24,6 +25,25 @@ const SENSITIVE_HEADER = /^(authorization|cookie|set-cookie|x-forwarded-for|x-re
 const SENSITIVE_KEY = /^(email|e-?mail|name|full_?name|first_?name|last_?name|display_?name|password|token|access_?token|refresh_?token|garmin_?auth|code|ticket)$/i;
 // Bodies of these paths are never sent, whatever they contain.
 const AUTH_PATH = /\/api\/(auth|admin\/login|garmin\/(authenticate|ticket-auth)|athletes\/connect|join|account)\b/;
+
+/**
+ * Q-197: every SERVER event carries a `platform` tag (ios-app / pwa / web / unknown), read off the request
+ * the SDK attached (User-Agent + x-display-mode, lib/client-platform.ts). This is the request-level catch-all:
+ * the 5xx a route answers itself (capture-5xx.ts) has no request in hand, onRequestError sets it directly.
+ * Runs before scrubEvent, and reads only those two headers. Browser events are left alone: a browser's own
+ * User-Agent can't tell the PWA from a tab, and a wrong tag is worse than none.
+ */
+export function tagPlatform(event: ErrorEvent): ErrorEvent {
+  try {
+    if (typeof window !== 'undefined' || event.tags?.platform) return event;
+    const headers = event.request?.headers;
+    if (!headers) return event;
+    event.tags = { ...event.tags, platform: clientPlatform({ headers }) };
+  } catch {
+    // Tagging must never cost the event.
+  }
+  return event;
+}
 
 export function scrubString(s: string): string {
   return s.replace(EMAIL_RE, '[email]');
