@@ -1,8 +1,9 @@
-import axios, { AxiosInstance } from 'axios';
+import axios from 'axios';
 import { OUTBOUND_TIMEOUT_MS } from '@/lib/http/timeout';
 import qs from 'qs';
 import crypto from 'crypto';
 import { garminBrakeRemaining, reportGarminAuthFailure, errorStatus, safePath, type GarminAuthStep } from './auth-guard';
+import { garminAxios, garminCall, type GarminSsoHttp } from '@/lib/outbound/garmin-gateway';
 
 const CSRF_RE = /name="_csrf"\s+value="(.+?)"/;
 const TICKET_RE = /ticket=([^"&\s]+)/;
@@ -127,7 +128,7 @@ async function retryOn429<T>(fn: () => Promise<T>, waitMs = RATE_LIMIT_RETRY_MS)
  * The SSO client answers every status < 500 to the caller (the HTML is what's parsed), so a
  * 4xx there never throws — the interceptor reports it, and a 5xx is reported from the throw.
  */
-function ssoClient(step: GarminAuthStep): AxiosInstance {
+function ssoClient(step: GarminAuthStep): GarminSsoHttp {
   const client = axios.create({
     timeout: OUTBOUND_TIMEOUT_MS.garmin,
     maxRedirects: 0,
@@ -144,7 +145,8 @@ function ssoClient(step: GarminAuthStep): AxiosInstance {
       return Promise.reject(err);
     },
   );
-  return client;
+  // Every get/post through the outbound gateway (log + count only; lib/outbound/gateway.ts).
+  return garminAxios(client, step);
 }
 
 /** Run one OAuth call; report its failure with its step, then rethrow. */
@@ -435,7 +437,7 @@ export async function exchangeTicketForTokens(
   loginUrl: string = SSO_EMBED,
 ): Promise<{ oauth1: any; oauth2: any }> {
   // Fetch OAuth consumer credentials
-  const consumerRes = await oauthStep('oauth_consumer', OAUTH_CONSUMER_URL, () => axios.get(OAUTH_CONSUMER_URL, { timeout: OUTBOUND_TIMEOUT_MS.garmin }));
+  const consumerRes = await oauthStep('oauth_consumer', OAUTH_CONSUMER_URL, () => garminCall({ op: 'oauth_consumer', endpoint: OAUTH_CONSUMER_URL }, () => axios.get(OAUTH_CONSUMER_URL, { timeout: OUTBOUND_TIMEOUT_MS.garmin })));
   const consumer = consumerRes.data;
 
   // Get OAuth1 token
@@ -456,10 +458,10 @@ export async function exchangeTicketForTokens(
   const preAuthUrl = `${OAUTH_URL}/preauthorized?${qs.stringify(preAuthParams)}`;
   const requestData = { url: preAuthUrl, method: 'GET' };
 
-  const oauth1Res = await oauthStep('oauth_preauthorized', preAuthUrl, () => retryOn429(() => axios.get(preAuthUrl, {
+  const oauth1Res = await oauthStep('oauth_preauthorized', preAuthUrl, () => retryOn429(() => garminCall({ op: 'oauth_preauthorized', endpoint: preAuthUrl }, () => axios.get(preAuthUrl, {
     timeout: OUTBOUND_TIMEOUT_MS.garmin,
     headers: { ...oauth.toHeader(oauth.authorize(requestData)), 'User-Agent': 'com.garmin.android.apps.connectmobile' },
-  })));
+  }))));
   const oauth1 = qs.parse(oauth1Res.data);
 
   // Exchange for OAuth2
@@ -474,7 +476,7 @@ export async function exchangeTicketForTokens(
 
   const exchangeRequestData = { url: exchangeUrl, method: 'POST' };
   const token = { key: oauth1.oauth_token as string, secret: oauth1.oauth_token_secret as string };
-  const oauth2Res = await oauthStep('oauth_exchange', exchangeUrl, () => retryOn429(() => axios.post(exchangeUrl, null, {
+  const oauth2Res = await oauthStep('oauth_exchange', exchangeUrl, () => retryOn429(() => garminCall({ op: 'oauth_exchange', endpoint: exchangeUrl }, () => axios.post(exchangeUrl, null, {
     timeout: OUTBOUND_TIMEOUT_MS.garmin,
     // Fresh nonce/timestamp per attempt: a replayed OAuth1 signature is refused.
     headers: {
@@ -482,7 +484,7 @@ export async function exchangeTicketForTokens(
       'User-Agent': 'com.garmin.android.apps.connectmobile',
       'Content-Type': 'application/x-www-form-urlencoded',
     },
-  })));
+  }))));
 
   return { oauth1, oauth2: oauth2Res.data };
 }

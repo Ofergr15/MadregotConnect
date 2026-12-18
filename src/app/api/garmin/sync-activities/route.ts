@@ -43,11 +43,6 @@ interface SyncAthleteRow {
   birth_date?: string | null;
 }
 
-/** The debug probe reads the library client underneath GarminClient. */
-interface RawGarminProbe {
-  gc: { getActivities(start: number, limit: number): Promise<unknown> };
-}
-
 /** A GET row: athlete_activities columns plus the embedded athlete name. */
 type ActivityFeedRow = Record<string, unknown> & { athletes?: { name?: string | null } | null };
 type FeedRead = { data: ActivityFeedRow[] | null; error: { message: string } | null };
@@ -242,7 +237,7 @@ export async function runSyncRequest(request: Request) {
       // Q-188 PR 2: whatever this athlete's pass spent, a refreshed token is written back (finally).
       let usedClient: GarminClient | null = null;
       try {
-        const client = new GarminClient(athlete.garmin_auth);
+        const client = new GarminClient(athlete.garmin_auth, athlete.id);
         let activities;
         usedClient = client;
         try {
@@ -909,7 +904,7 @@ export async function PATCH(request: Request) {
 
     const clientMap = new Map<string, GarminClient>();
     for (const ath of athletes) {
-      clientMap.set(ath.id, new GarminClient(ath.garmin_auth as GarminAuth | string));
+      clientMap.set(ath.id, new GarminClient(ath.garmin_auth as GarminAuth | string, ath.id));
     }
 
     // One activity-LIST fetch per athlete, indexed by activityId: the list row
@@ -1027,7 +1022,7 @@ export async function PUT(request: Request) {
 
     const client = new GarminClient(athletes[0].garmin_auth as GarminAuth | string);
     // The raw library call, on purpose: this probe exists to show every key Garmin sends.
-    const raw = await (client as unknown as RawGarminProbe).gc.getActivities(0, 2) as Array<Record<string, unknown>>;
+    const raw = await client.rawActivitiesProbe(0, 2) as Array<Record<string, unknown>>;
     const sample = raw[0];
     const keys = Object.keys(sample || {});
     const relevant = {
