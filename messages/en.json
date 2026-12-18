@@ -3003,6 +3003,14 @@
     "phoneStripInstall": "Install",
     "phoneStripHide": "Hide for a week"
   },
+  "journeyUi": {
+    "logoAlt": "Madregot",
+    "stepApproval": "Approval",
+    "stepInstall": "Install",
+    "stepOf": "Step {current} of {total}",
+    "stepRegister": "Sign up",
+    "stepSignIn": "Sign in"
+  },
   "liveTour": {
     "close": "Close",
     "finish": "To the feed, let's run",
