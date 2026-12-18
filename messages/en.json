@@ -4760,6 +4760,31 @@
       "slowBody": "The photos are still on their way. You can wait a moment or try again.",
       "retry": "Try again",
       "reported": "✓ We reported this automatically to the app admin"
+    },
+    "folderMenu": {
+      "addTag": "Add",
+      "admin": "For admins",
+      "copied": "Link copied",
+      "copyLink": "Copy folder link",
+      "download": "Download photos",
+      "failed": "That didn't work. You can try again.",
+      "kind": {
+        "event": "Event",
+        "long": "Long run",
+        "quality": "Quality session",
+        "race": "Race"
+      },
+      "kindAndTags": "Kind and tags · {kind}",
+      "openDrive": "Open in Google Drive",
+      "otherTag": "Another tag",
+      "photoCount": "{count} photos",
+      "pin": "Pin to top",
+      "pickCover": "Choose cover photo",
+      "rename": "Rename",
+      "renameHint": "Only the name in the app. The name in Drive stays the same.",
+      "save": "Save",
+      "share": "Share",
+      "unpin": "Unpin"
     }
   },
   "runChat": {
