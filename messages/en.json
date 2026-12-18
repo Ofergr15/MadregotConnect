@@ -12347,5 +12347,13 @@
     "title": "Trainee data check",
     "legend": "What each trainee has, and what they will see on every screen. ✓ full · ≈ estimate · … learning · ✗ missing",
     "loading": "Loading… (up to half a minute)"
+  },
+  "coachSpaceShell": {
+    "kicker": "Training · Coach",
+    "offTitle": "The coach space is still off",
+    "offBody": "The admin turns it on in settings",
+    "manage": "Manage",
+    "preview": "Preview — the coach space is off for everyone",
+    "runnerSheet": "Runner card"
   }
 }
