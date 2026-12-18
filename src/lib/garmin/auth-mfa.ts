@@ -384,6 +384,21 @@ export async function garminVerifyMfa(sessionId: string, code: string): Promise<
   }
 }
 
+/** A resume id that is expired, tampered with, or carries no ticket: a new code is needed. */
+export const MFA_RESUME_EXPIRED_ERROR = 'פג תוקף ההתחברות. יש להתחיל את ההתחברות מחדש ולקבל קוד אימות חדש.';
+
+/**
+ * The tap after a rate-limited exchange (Q-191): the client sends `resumeSessionId` and no code.
+ * Only the sealed ticket is exchanged — this never posts a code to Garmin's SSO, so a spent code
+ * can't come back as "MFA verify - no ticket".
+ */
+export async function garminResumeMfa(resumeSessionId: string): ReturnType<typeof exchangeOrResume> {
+  const session = decryptSession(resumeSessionId);
+  if (!session?.ticket) return { error: MFA_RESUME_EXPIRED_ERROR };
+  if (garminBrakeRemaining() > 0) return { error: GARMIN_RATE_LIMITED_ERROR, resumeSessionId };
+  return exchangeOrResume(session.ticket, session);
+}
+
 /**
  * The ticket exchange, after Garmin accepted the code. On a persistent 429 the ticket is sealed
  * into a resume session (same expiry as the original) so the member's next tap retries only this
