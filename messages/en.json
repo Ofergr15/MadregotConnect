@@ -4411,6 +4411,21 @@
     "confirmedTomorrow": "Great, you're set for tomorrow! 🎉",
     "saveFailed": "Failed to save, try again"
   },
+  "attendanceRsvp": {
+    "packPreset": "Pack {n}"
+  },
+  "surveyTemplates": {
+    "date_cantMake": "I can't make it",
+    "date_question": "Which evening works for you?",
+    "gear_question": "Which size should we order for you?",
+    "no": "No",
+    "race_notThisTime": "Not this time",
+    "race_question": "Who's running the race?",
+    "race_registered": "I signed up",
+    "race_undecided": "Haven't decided yet",
+    "workout_question": "Which workout do you feel like?",
+    "yes": "Yes"
+  },
   "nextWorkout": {
     "done": "done",
     "plannedWas": "Planned:",
