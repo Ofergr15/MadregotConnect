@@ -12362,5 +12362,31 @@
     "manage": "Manage",
     "preview": "Preview — the coach space is off for everyone",
     "runnerSheet": "Runner card"
+  },
+  "emailCodeSheet": {
+    "helpMessage": "היי, ניסיתי להיכנס לאפליקציה של מדרגות עם קוד במייל והוא לא מגיע",
+    "tooMany": "Several codes were already sent. Try again in 15 minutes.",
+    "notActive": "Sign-in with a code isn't active yet. Message us and we'll get you in.",
+    "sendFailed": "We couldn't send the code. Try again in a minute.",
+    "badAddress": "That address doesn't look valid",
+    "generic": "Something went wrong, try again",
+    "wrongCodeLeft": "Wrong code. {left} attempts left.",
+    "wrongCode": "Wrong code. Request a new one.",
+    "expired": "The code has expired. Request a new one.",
+    "title": "Sign in with email",
+    "close": "Close",
+    "intro": "Enter the email you joined Madregot with and we'll send it a 6-digit code.",
+    "sending": "Sending…",
+    "sendCode": "Send code",
+    "or": "or",
+    "strava": "Sign in with Strava",
+    "stravaHint": "Joined through Strava and don't remember your email? Use the orange button.",
+    "sentTo": "If <bdi>{email}</bdi> is registered with us, a code is on its way. Check your spam folder too.",
+    "notArrived": "Not here after a minute? Maybe you registered with another address — try it.",
+    "whatsapp": "Message us on WhatsApp",
+    "checking": "Checking…",
+    "signIn": "Sign in",
+    "otherEmail": "← Different email",
+    "resend": "Send a new code"
   }
 }
