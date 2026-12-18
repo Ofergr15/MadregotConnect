@@ -1,6 +1,6 @@
 /**
  * Data retention windows (task 168). One table per rule; docs/data-retention.md is
- * the human copy and retentionPolicy.test.ts pins the two together.
+ * the human copy and src/__tests__/retention.test.ts pins the two together.
  *
  * Every rule is conservative on purpose:
  *  - a window is several times longer than the longest read of that table in the app,

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useLocale, useTranslations } from 'next-intl';
 import {
   Send, CheckCircle2, XCircle, Calendar, ChevronLeft, ChevronRight,
   Plus, Pencil, Trash2, BookOpen, Users, Check, AlertTriangle, ArrowDownToLine, Search, Archive,
@@ -18,7 +19,7 @@ import { laneForBand, laneWorkouts, lanesDiffer, LANE_MARKS, type Lane } from '@
 import {
   entryHeadline, entryShape, entryVolume, filterLibrary, type LibraryEntry,
 } from '@/lib/academy/library';
-import { ZONE_LABEL } from '@/components/academy/libraryText';
+import { useBookVocab, type BookVocab } from '@/components/academy/libraryText';
 import {
   bookEntryIds, materialiseWeek, weekGaps, type PlanSlot, type Recipient,
 } from '@/lib/academy/plan-slot';
@@ -52,21 +53,30 @@ interface PushOutcome {
   msg: string;
 }
 
-const DAY_LABELS = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'];
-const DAY_FULL = ['יום ראשון', 'יום שני', 'יום שלישי', 'יום רביעי', 'יום חמישי', 'יום שישי', 'שבת'];
+type Translate = ReturnType<typeof useTranslations<'academyPlanComposer'>>;
 
-function fmtWeekLabel(weekStart: string): string {
+/** The week's day names, Sunday first — `dayOfWeek` indexes straight into both. */
+function dayNames(t: Translate): { short: string[]; full: string[] } {
+  return { short: t.raw('dayShort') as string[], full: t.raw('dayFull') as string[] };
+}
+
+/** `he` keeps the `he-IL` dates this label always printed. */
+function dateLocale(locale: string): string {
+  return locale === 'he' ? 'he-IL' : locale;
+}
+
+function fmtWeekLabel(weekStart: string, locale: string): string {
   const start = new Date(`${weekStart}T12:00:00Z`);
   const end = new Date(start);
   end.setUTCDate(end.getUTCDate() + 6);
   const opts: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short', timeZone: 'UTC' };
-  return `${start.toLocaleDateString('he-IL', opts)} – ${end.toLocaleDateString('he-IL', opts)}`;
+  return `${start.toLocaleDateString(dateLocale(locale), opts)} – ${end.toLocaleDateString(dateLocale(locale), opts)}`;
 }
 
-function emptyWorkout(dayOfWeek: number): ParsedWorkout {
+function emptyWorkout(dayOfWeek: number, t: Translate): ParsedWorkout {
   return {
     dayOfWeek,
-    name: `אימון ${DAY_FULL[dayOfWeek]}`,
+    name: t('emptyWorkoutName', { day: dayNames(t).full[dayOfWeek] }),
     steps: [
       { order: 1, type: 'warmup', durationType: 'distance', durationValue: 2000, targetType: 'no_target' },
     ],
@@ -80,39 +90,39 @@ function emptyWorkout(dayOfWeek: number): ParsedWorkout {
  * coach is recognising a session they already know. `stepSummary` would print `@ 4:33` here,
  * which is the one thing an entry cannot honestly say until a trainee is named.
  */
-function bookSummary(entry: Pick<LibraryEntry, 'steps'>): string {
+function bookSummary(entry: Pick<LibraryEntry, 'steps'>, t: Translate, vocab: BookVocab): string {
   const shape = entryShape(entry.steps);
   const { distanceM, durationSec } = entryVolume(entry.steps);
   const headline = entryHeadline(entry.steps);
   const effort = !headline
     ? null
     : headline.kind === 'hr'
-      ? 'דופק'
-      : (headline.zone && ZONE_LABEL[headline.zone]) || `${headline.fastPct}% מהסף`;
+      ? t('heartRate')
+      : vocab.zone(headline.zone) || t('pctOfThreshold', { pct: String(headline.fastPct) });
   // BOTH measures when an entry has both, which most of them do: a 30-minute test opens with
   // a 2 km warm-up, and printing only the kilometres made `טסט 30 דקות` read as a 2 km jog —
   // the thirty minutes, which is the entire session, was the part left off the line.
   return [
     shape && shape.kind === 'reps' ? `${shape.count}×${shape.distanceM}` : null,
-    distanceM ? `${Number.isInteger(distanceM / 1000) ? distanceM / 1000 : (distanceM / 1000).toFixed(1)} ק"מ` : null,
-    durationSec ? `${Math.round(durationSec / 60)} דק'` : null,
+    distanceM ? t('kmUnit', { km: String(Number.isInteger(distanceM / 1000) ? distanceM / 1000 : (distanceM / 1000).toFixed(1)) }) : null,
+    durationSec ? t('minutesUnit', { min: String(Math.round(durationSec / 60)) }) : null,
     effort,
   ].filter(Boolean).join(' · ');
 }
 
-function stepSummary(step: WorkoutStep): string {
+function stepSummary(step: WorkoutStep, t: Translate): string {
   // A repeat carries its length in its children ("6 × 800 מ׳ @ 4:45-4:57"); summarising the
   // container itself printed "6× 0.0 ק״מ" with no pace (academy E2E F5).
   if (step.repeatCount && step.repeatSteps?.length) {
     const work = step.repeatSteps.find((c) => c.type !== 'rest' && c.type !== 'recovery') ?? step.repeatSteps[0];
-    return `${step.repeatCount}× ${stepSummary({ ...work, repeatCount: undefined, repeatSteps: undefined })}`;
+    return `${step.repeatCount}× ${stepSummary({ ...work, repeatCount: undefined, repeatSteps: undefined }, t)}`;
   }
   const m = step.durationValue || 0;
   const dur = step.durationType === 'distance'
-    ? (m > 0 && m < 1000 ? `${Math.round(m)} מ׳` : `${(m / 1000).toFixed(1)} ק"מ`)
+    ? (m > 0 && m < 1000 ? t('metersUnit', { m: String(Math.round(m)) }) : t('kmUnit', { km: (m / 1000).toFixed(1) }))
     : step.durationType === 'time'
-      ? `${Math.round((step.durationValue || 0) / 60)} דק'`
-      : 'הקפה';
+      ? t('minutesUnit', { min: String(Math.round((step.durationValue || 0) / 60)) })
+      : t('lap');
   let pace = '';
   if (step.notes && /\d+:\d{2}/.test(step.notes)) pace = step.notes;
   else if (step.targetPaceMinPerKm) {
@@ -124,10 +134,13 @@ function stepSummary(step: WorkoutStep): string {
 }
 
 /** Short label for a trainee's resolved pace offset, or null when unresolved. */
-function offsetLabel(a: AcademyAthlete): string | null {
+function offsetLabel(a: AcademyAthlete, t: Translate): string | null {
   const off = effectiveOffsetSec(a.paceOffsetSec, a.band);
-  return off === null ? null : `${fmtOffsetSec(off)} ש׳/ק״מ`;
+  return off === null ? null : t('offsetUnit', { offset: fmtOffsetSec(off) });
 }
+
+/** A number inside a sentence, isolated so the RTL line cannot reorder it. */
+const num = (chunks: React.ReactNode) => <bdi dir="ltr">{chunks}</bdi>;
 
 export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
   athletes: AcademyAthlete[];
@@ -137,6 +150,10 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
   // An admin viewing the app as this coach (lib/view-as-person.ts) sees the board
   // and the send button, greyed; a tap says why rather than sending.
   const readOnly = useViewAsReadOnly();
+  const t = useTranslations('academyPlanComposer');
+  const vocab = useBookVocab();
+  const locale = useLocale();
+  const days = dayNames(t);
   // One board, one or more recipients — "each week the coach decides whether to
   // push a specific workout to one or more athletes". Selection order matters:
   // the first pick is the trainee whose saved week seeds the board.
@@ -441,13 +458,13 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
         // Naming the days rather than counting them: the coach's next move is to look at that
         // day, and `דולג יום ג׳` is the whole message.
         const skippedNote = skipped.length
-          ? ` · דולגו ${skipped.map(s => DAY_LABELS[s.dayOfWeek]).join(', ')} — אין טסט`
+          ? ` · ${t('skipped', { days: skipped.map(s => days.short[s.dayOfWeek]).join(', ') })}`
           : '';
 
         if (!workouts.length) {
           outcomes.push({
             id: athlete.id, name: athlete.name, ok: false,
-            msg: 'כל האימונים בלוח הם מהספר ואין טסט סף — אין ממה לגזור קצבים',
+            msg: t('allFromBookNoTest'),
           });
           continue;
         }
@@ -483,7 +500,7 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
           }
           outcomes.push({
             id: athlete.id, name: athlete.name, ok: !!planId,
-            msg: planId ? `התוכנית נשמרה · אין גרמין מחובר, לא נשלח לשעון${skippedNote}` : 'שמירת התוכנית נכשלה',
+            msg: planId ? `${t('savedNoGarmin')}${skippedNote}` : t('saveFailed'),
           });
           continue;
         }
@@ -508,21 +525,21 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
         const results = data.results || [];
         const ok = res.ok && results.length > 0 && results.every((r: any) => r.status === 'success');
         const failed = results.find((r: any) => r.status === 'failed');
-        const count = workouts.length === 1 ? 'אימון אחד' : `${workouts.length} אימונים`;
+        const count = t('workoutCount', { count: workouts.length });
         // The two mechanisms are reported separately because they are separate claims: the
         // offset moved the paces the coach wrote, and the test produced paces nobody wrote.
         const fromBook = workouts.length - writtenDays;
         const how = [
-          writtenDays && offset ? `הקצבים הוזזו ב־${fmtOffsetSec(offset)} ש׳/ק״מ` : '',
-          fromBook ? `${fromBook} מהספר לפי טסט הסף` : '',
+          writtenDays && offset ? t('pacesShifted', { offset: fmtOffsetSec(offset) }) : '',
+          fromBook ? t('fromBookByTest', { count: String(fromBook) }) : '',
         ].filter(Boolean).join(' · ');
         outcomes.push({
           id: athlete.id,
           name: athlete.name,
           ok,
           msg: ok
-            ? `נשלחו ${count}${how ? ` · ${how}` : ''}${skippedNote}`
-            : (failed?.error || data.message || data.error || 'השליחה נכשלה'),
+            ? `${t('sent', { workouts: count })}${how ? ` · ${how}` : ''}${skippedNote}`
+            : (failed?.error || data.message || data.error || t('pushFailed')),
         });
 
         if (planId) {
@@ -554,18 +571,18 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
       // Saved — the board now matches what's stored, so let it re-seed.
       setDirty(false);
     } catch (err: any) {
-      setError(err.message || 'השליחה נכשלה');
+      setError(err.message || t('pushFailed'));
       if (outcomes.length) setPushResults(outcomes);
     } finally {
       setPushing(false);
     }
-  }, [filledDays, slots, selected, weekStart, recipientOf]);
+  }, [filledDays, slots, selected, weekStart, recipientOf, t, days.short]);
 
   if (!athletes.length) {
     return (
       <EmptyState
-        title="עדיין אין ספורטאי אקדמיה"
-        description="הוספת ספורטאים בלשונית הרשימה תאפשר לבנות להם תוכניות אישיות."
+        title={t('emptyTitle')}
+        description={t('emptyDescription')}
       />
     );
   }
@@ -576,17 +593,20 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
   const editingWorkout = editing?.source === 'written' ? editing.workout : null;
 
   const whoLabel = selected.length === 0
-    ? 'בחירת מתאמנים'
+    ? t('selectTrainees')
     : selected.length === 1
       ? selected[0].name
-      : `${selected.length} מתאמנים`;
+      : t('trainees', { count: String(selected.length) });
+  const sendLabel = selected.length === 1
+    ? t('sendTo', { name: selected[0].name.split(' ')[0] })
+    : t('sendToCount', { count: String(selected.length) });
 
   return (
     <div className="space-y-5" dir="rtl">
       {/* Recipients + week */}
       <div className="flex flex-col sm:flex-row gap-3">
         <div className="flex-1">
-          <label className="block text-xs font-medium text-ink-400 mb-1.5">אל מי שולחים</label>
+          <label className="block text-xs font-medium text-ink-400 mb-1.5">{t('recipients')}</label>
           <button
             onClick={() => setWhoOpen(true)}
             className="w-full bg-page border border-page rounded-xl px-3 h-11 flex items-center gap-2 text-sm text-ink-700 hover:border-brand-600"
@@ -594,21 +614,21 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
             <Users className="h-4 w-4 text-ink-400 shrink-0" />
             <span className="truncate">{whoLabel}</span>
             {selected.length === 1 && !selected[0].hasGarmin && (
-              <span className="text-xs text-ink-400 shrink-0">(אין גרמין)</span>
+              <span className="text-xs text-ink-400 shrink-0">{t('noGarminParen')}</span>
             )}
-            <span className="ms-auto text-xs text-ink-400 shrink-0">שינוי</span>
+            <span className="ms-auto text-xs text-ink-400 shrink-0">{t('change')}</span>
           </button>
         </div>
         <div>
-          <label className="block text-xs font-medium text-ink-400 mb-1.5">שבוע</label>
+          <label className="block text-xs font-medium text-ink-400 mb-1.5">{t('week')}</label>
           <div className="flex items-center gap-1 bg-page border border-page rounded-xl h-11 px-1">
-            <button onClick={() => setWeekStart(w => shiftWeekStart(w, -1))} aria-label="שבוע קודם" className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-ink-400 hover:text-ink-900 hover:bg-page">
+            <button onClick={() => setWeekStart(w => shiftWeekStart(w, -1))} aria-label={t('prevWeek')} className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-ink-400 hover:text-ink-900 hover:bg-page">
               <ChevronLeft className="h-4 w-4 rtl:rotate-180" />
             </button>
             <span className="text-sm text-ink-700 font-medium px-1 flex items-center gap-1.5 min-w-[150px] justify-center">
-              <Calendar className="h-3.5 w-3.5 text-ink-400" /> {fmtWeekLabel(weekStart)}
+              <Calendar className="h-3.5 w-3.5 text-ink-400" /> {fmtWeekLabel(weekStart, locale)}
             </span>
-            <button onClick={() => setWeekStart(w => shiftWeekStart(w, 1))} aria-label="שבוע הבא" className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-ink-400 hover:text-ink-900 hover:bg-page">
+            <button onClick={() => setWeekStart(w => shiftWeekStart(w, 1))} aria-label={t('nextWeek')} className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-ink-400 hover:text-ink-900 hover:bg-page">
               <ChevronRight className="h-4 w-4 rtl:rotate-180" />
             </button>
           </div>
@@ -619,8 +639,8 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
       {selected.length > 1 && (
         <p className="text-xs text-ink-400 -mt-2">
           {dirty
-            ? `הלוח שנבנה כאן יישלח לכל ${selected.length} הנבחרים — לכל אחד תיווצר תוכנית אישית משלו.`
-            : `הלוח נטען מהתוכנית של ${primary?.name} וישלח לכל ${selected.length} הנבחרים.`}
+            ? t('boardNew', { count: String(selected.length) })
+            : t('boardFromPrimary', { name: primary?.name ?? '', count: String(selected.length) })}
         </p>
       )}
 
@@ -637,10 +657,10 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
       ) && (
         <div className="bg-page/60 border border-page rounded-xl px-4 py-3 space-y-2 -mt-1">
           <div className="flex items-center gap-x-3 gap-y-1.5 flex-wrap text-xs text-ink-500">
-            <span className="text-ink-400">משיחת האפיון של {primary.name}:</span>
+            <span className="text-ink-400">{t('characterizationOf', { name: primary.name })}</span>
             {primaryInputs.availableDays.length > 0 && (
               <span className="flex items-center gap-1">
-                {DAY_LABELS.map((d, i) => (
+                {days.short.map((d, i) => (
                   <span
                     key={i}
                     className={cn(
@@ -656,7 +676,7 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
                     )}
                     // All seven, with the days they did not offer dimmed rather than absent: the
                     // useful comparison is against the whole week, which is what the grid below is.
-                    title={primaryInputs.availableDays.includes(i) ? 'יום שהוא פנוי בו' : 'לא הוצע'}
+                    title={primaryInputs.availableDays.includes(i) ? t('dayAvailable') : t('dayNotOffered')}
                   >
                     {d}
                   </span>
@@ -664,13 +684,13 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
               </span>
             )}
             {primaryInputs.weeklyKm !== null && (
-              <span>נפח נוכחי <bdi dir="ltr">{primaryInputs.weeklyKm}</bdi> ק״מ בשבוע</span>
+              <span>{t.rich('currentVolume', { km: String(primaryInputs.weeklyKm), num })}</span>
             )}
             {countdown && (
               <span>
                 {countdown.weeks === 0
-                  ? 'התחרות השבוע'
-                  : <>עוד <bdi dir="ltr">{countdown.weeks}</bdi> שבועות לתחרות</>}
+                  ? t('raceThisWeek')
+                  : t.rich('raceWeeks', { weeks: String(countdown.weeks), num })}
               </span>
             )}
           </div>
@@ -679,7 +699,7 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
               call for exactly this moment. */}
           {primaryInputs.limitation && (
             <p className="text-xs leading-relaxed bg-band-3/10 border border-band-3/30 text-band-3-ink rounded-lg px-3 py-2" dir="auto">
-              <span className="font-semibold">מגבלה: </span>{primaryInputs.limitation}
+              <span className="font-semibold">{t('limitation')} </span>{primaryInputs.limitation}
             </p>
           )}
         </div>
@@ -687,7 +707,7 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
 
       {/* Day slots */}
       <div className="space-y-2">
-        {DAY_LABELS.map((label, day) => {
+        {days.short.map((label, day) => {
           const slot = slots[day];
           const clash = clashByDay.get(day);
           return (
@@ -707,8 +727,8 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
                         and the first name on the list is not a neutral choice. */}
                     <div className="text-xs text-ink-400 truncate">
                       {slot.source === 'book'
-                        ? <><span className="font-semibold text-brand-600">מהספר</span> · {bookSummary(slot.entry)}</>
-                        : slot.workout.steps.map(stepSummary).join(' · ')}
+                        ? <><span className="font-semibold text-brand-600">{t('bookBadge')}</span> · {bookSummary(slot.entry, t, vocab)}</>
+                        : slot.workout.steps.map(s => stepSummary(s, t)).join(' · ')}
                     </div>
                     {/* On the row and not in the warning stack below, because the answer is about
                         THIS day: a list at the bottom saying "ג׳ clashes" makes the coach count
@@ -716,7 +736,7 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
                         coach knows things this table does not. */}
                     {clash && (
                       <div className="text-xs text-band-3-ink mt-0.5 truncate">
-                        {clash.length === 1 ? `${clash[0]}: אין אימון ביום זה` : `לא מתאמנים ביום זה: ${clash.join(', ')}`}
+                        {clash.length === 1 ? t('clashOne', { name: clash[0] }) : t('clashMany', { names: clash.join(', ') })}
                       </div>
                     )}
                   </div>
@@ -724,11 +744,11 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
                       paces, and there is nobody yet to derive them from. The book's own
                       editor is where an entry changes — for everybody who pushes it. */}
                   {slot.source === 'written' && (
-                    <button onClick={() => setEditingDay(day)} aria-label="עריכת האימון" className="p-2.5 min-h-[44px] min-w-[44px] rounded-lg text-ink-400 hover:text-ink-900 hover:bg-page" title="עריכה">
+                    <button onClick={() => setEditingDay(day)} aria-label={t('editWorkout')} className="p-2.5 min-h-[44px] min-w-[44px] rounded-lg text-ink-400 hover:text-ink-900 hover:bg-page" title={t('edit')}>
                       <Pencil className="h-4 w-4" />
                     </button>
                   )}
-                  <button onClick={() => clearSlot(day)} aria-label="הסרת האימון" className="p-2.5 min-h-[44px] min-w-[44px] rounded-lg text-ink-400 hover:text-accent-red active:text-accent-red hover:bg-accent-red/10 active:bg-accent-red/10" title="הסרה">
+                  <button onClick={() => clearSlot(day)} aria-label={t('removeWorkout')} className="p-2.5 min-h-[44px] min-w-[44px] rounded-lg text-ink-400 hover:text-accent-red active:text-accent-red hover:bg-accent-red/10 active:bg-accent-red/10" title={t('remove')}>
                     <Trash2 className="h-4 w-4" />
                   </button>
                 </>
@@ -739,14 +759,14 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
                       oversight — a three-day plan for somebody who offered five is normal. */}
                   <span className="text-xs flex-1 min-w-0 truncate">
                     {fit.unusedDays.includes(day)
-                      ? <span className="text-ink-500">מנוחה — <span className="text-brand-600">הוא פנוי ביום זה</span></span>
-                      : <span className="text-ink-400">מנוחה / אין אימון</span>}
+                      ? <span className="text-ink-500">{t.rich('restFree', { free: (c) => <span className="text-brand-600">{c}</span> })}</span>
+                      : <span className="text-ink-400">{t('restNone')}</span>}
                   </span>
                   <button
-                    onClick={() => { setSlot(day, emptyWorkout(day)); setEditingDay(day); }}
+                    onClick={() => { setSlot(day, emptyWorkout(day, t)); setEditingDay(day); }}
                     className="flex items-center gap-1.5 px-3 min-h-[44px] rounded-lg bg-brand-600/20 text-brand-600 hover:bg-brand-600/30 text-xs font-semibold shrink-0"
                   >
-                    <Plus className="h-3.5 w-3.5" /> בנייה
+                    <Plus className="h-3.5 w-3.5" /> {t('build')}
                   </button>
                   {/* One control for all three existing sources rather than a fourth button
                       on the row: at 375px the three that were here already filled it, and
@@ -756,7 +776,7 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
                     onClick={() => setSourceDay(day)}
                     className="flex items-center gap-1.5 px-3 min-h-[44px] rounded-lg bg-page text-ink-500 hover:bg-ink-300/40 text-xs font-semibold shrink-0"
                   >
-                    <BookOpen className="h-3.5 w-3.5" /> בחירה
+                    <BookOpen className="h-3.5 w-3.5" /> {t('choose')}
                   </button>
                 </div>
               )}
@@ -776,13 +796,13 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
           <span>
             <span className="font-bold">
               {untested.length === selected.length
-                ? 'לאף אחד מהנבחרים אין טסט סף'
-                : `אין טסט סף ל־${untested.map(g => g.athlete.name).join(', ')}`}
+                ? t('noTestAll')
+                : t('noTestSome', { names: untested.map(g => g.athlete.name).join(', ') })}
             </span>
             {' — '}
             {wouldGetNothing.length > 0
-              ? 'האימונים מהספר נגזרים מהטסט, ולכן לא יישלח כלום. רישום טסט בלשונית הטסטים יפתור זאת.'
-              : 'הימים שנבחרו מהספר יידלגו, ושאר הימים יישלחו כרגיל.'}
+              ? t('noTestNothingSent')
+              : t('noTestSkipped')}
           </span>
         </div>
       )}
@@ -792,10 +812,10 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
           <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
           <span>
             {unresolved.length === selected.length
-              ? 'אין קצבים מוגדרים לאף אחד מהנבחרים'
-              : `אין קצבים מוגדרים ל־${unresolved.map(a => a.name).join(', ')}`}
+              ? t('noPacesAll')
+              : t('noPacesSome', { names: unresolved.map(a => a.name).join(', ') })}
             {' — '}
-            האימונים יישלחו בקצבים כפי שנכתבו, בלי התראות קצב בשעון. הגדרת ההיסטים של הדבוקות בלשונית הסקירה תפתור זאת.
+            {t('noPacesBody')}
           </span>
         </div>
       )}
@@ -810,8 +830,12 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
               <span key={j.athleteId} className="block">
                 <span className="font-semibold">{j.name}</span>
                 {' — '}
-                השבוע הזה הוא <bdi dir="ltr">{j.partial ? `לפחות ${j.plannedKm}` : j.plannedKm}</bdi> ק״מ,
-                {' '}<bdi dir="ltr">{Math.round(j.jump * 100)}%</bdi> יותר מ<bdi dir="ltr">{j.currentKm}</bdi> ק״מ שאמר שהוא רץ היום.
+                {t.rich('jump', {
+                  planned: j.partial ? t('atLeast', { km: String(j.plannedKm) }) : String(j.plannedKm),
+                  pct: String(Math.round(j.jump * 100)),
+                  current: String(j.currentKm),
+                  num,
+                })}
               </span>
             ))}
           </span>
@@ -824,8 +848,8 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
       {fit.anything && fit.uncharacterised.length > 0 && (
         <p className="text-xs text-ink-400 leading-relaxed px-1">
           {fit.uncharacterised.length === selected.length
-            ? 'אין שיחת אפיון מוקלטת לאף אחד מהנבחרים, ולכן אין כאן בדיקה מול ימי האימון והנפח שלהם.'
-            : `אין שיחת אפיון מוקלטת ל־${fit.uncharacterised.join(', ')} — ההערות למעלה לא אומרות עליהם דבר.`}
+            ? t('noCharacterizationAll')
+            : t('noCharacterizationSome', { names: fit.uncharacterised.join(', ') })}
         </p>
       )}
 
@@ -833,7 +857,7 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
         <div className="flex items-start gap-2 bg-page border border-page text-ink-500 rounded-xl px-4 py-3 text-xs leading-relaxed">
           <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
           <span>
-            ל־{noGarmin.map(a => a.name).join(', ')} אין גרמין מחובר — התוכנית תישמר באפליקציה, אך לא תישלח לשעון.
+            {t('noGarminWarning', { names: noGarmin.map(a => a.name).join(', ') })}
           </span>
         </div>
       )}
@@ -863,13 +887,13 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
       {/* Push */}
       <div className="flex items-center justify-between gap-3">
         <span className="text-xs text-ink-400">
-          {filledDays.length === 1 ? 'אימון אחד' : `${filledDays.length} אימונים`} · {selected.length === 1 ? 'מתאמן אחד' : `${selected.length} מתאמנים`}
+          {t('workoutCount', { count: filledDays.length })} · {t('traineeCount', { count: selected.length })}
         </span>
         {readOnly ? (
           // Viewing as this coach: the same button, greyed, and a tap says why.
           <Button variant="secondary" onClick={announceReadOnly} aria-disabled className="bg-page border-page text-ink-400">
             <Send className="h-4 w-4" />
-            {selected.length === 1 ? `שליחה אל ${selected[0].name.split(' ')[0]}` : `שליחה ל־${selected.length}`}
+            {sendLabel}
           </Button>
         ) : (
         <Button
@@ -883,11 +907,7 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
           className="bg-accent-700 border-accent-700 text-white hover:opacity-90"
         >
           {pushing ? <Spinner size={16} /> : <Send className="h-4 w-4" />}
-          {pushing
-            ? 'שולח…'
-            : selected.length === 1
-              ? `שליחה אל ${selected[0].name.split(' ')[0]}`
-              : `שליחה ל־${selected.length}`}
+          {pushing ? t('sending') : sendLabel}
         </Button>
         )}
       </div>
@@ -897,7 +917,7 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
       {editingDay !== null && editingWorkout && (
         <WorkoutEditorPanel
           workout={editingWorkout}
-          dayName={DAY_FULL[editingDay]}
+          dayName={days.full[editingDay]}
           onChange={(w) => { setSlot(editingDay, w); saveToLibrary(w); }}
           onClose={() => setEditingDay(null)}
         />
@@ -994,6 +1014,7 @@ function TraineePicker({
   onSetAll: (ids: string[]) => void;
   onClose: () => void;
 }) {
+  const t = useTranslations('academyPlanComposer');
   const [q, setQ] = useState('');
   const query = q.trim().toLowerCase();
   const shown = query ? athletes.filter(a => personMatches(a.name, query)) : athletes;
@@ -1005,7 +1026,7 @@ function TraineePicker({
       onOpenChange={(o) => { if (!o) onClose(); }}
       title={(
         <span className="flex items-center justify-center gap-2">
-          <Users className="h-4 w-4 text-brand-600" /> אל מי שולחים · {selectedIds.length} נבחרו
+          <Users className="h-4 w-4 text-brand-600" /> {t('pickerTitle', { count: String(selectedIds.length) })}
         </span>
       )}
       bodyClassName="px-2"
@@ -1014,10 +1035,10 @@ function TraineePicker({
         {athletes.length > 8 && (
           <div className="flex items-center gap-2 bg-page border border-page rounded-xl px-3 h-11 mx-1">
             <Search className="h-4 w-4 text-ink-400 shrink-0" />
-            <input aria-label="חיפוש מתאמנים"
+            <input aria-label={t('pickerSearch')}
               value={q}
               onChange={e => setQ(e.target.value)}
-              placeholder="חיפוש מתאמנים"
+              placeholder={t('pickerSearch')}
               className="flex-1 bg-transparent text-sm text-ink-700 placeholder:text-ink-400 focus:outline-none"
             />
           </div>
@@ -1027,12 +1048,12 @@ function TraineePicker({
           onClick={() => onSetAll(allSelected ? [] : athletes.map(a => a.id))}
           className="mx-1 text-xs font-semibold text-brand-600 min-h-[44px] px-2"
         >
-          {allSelected ? 'ניקוי הבחירה' : 'בחירת כולם'}
+          {allSelected ? t('clearSelection') : t('selectAll')}
         </button>
 
         {shown.map(a => {
           const on = selectedIds.includes(a.id);
-          const off = offsetLabel(a);
+          const off = offsetLabel(a, t);
           return (
             <button
               key={a.id}
@@ -1048,14 +1069,14 @@ function TraineePicker({
               <span className="flex-1 min-w-0">
                 <span className="block text-sm font-medium text-ink-700 truncate" dir="auto">{a.name}</span>
                 <span className="block text-xs text-ink-400 truncate">
-                  {a.band ? a.band.name : 'ללא דבוקה'}{a.hasGarmin ? '' : ' · אין גרמין'}
+                  {a.band ? a.band.name : t('noBand')}{a.hasGarmin ? '' : ` · ${t('noGarmin')}`}
                 </span>
               </span>
               <span className={cn(
                 'text-3xs font-bold rounded-full px-2 py-0.5 shrink-0',
                 off ? 'bg-brand-600/12 text-brand-600' : 'bg-band-3/12 text-band-3-ink',
               )}>
-                {off || 'אין קצב'}
+                {off || t('noPace')}
               </span>
             </button>
           );
@@ -1085,6 +1106,8 @@ function GroupPlanPicker({
   onPickWeek: (ws: ParsedWorkout[]) => void;
   onClose: () => void;
 }) {
+  const t = useTranslations('academyPlanComposer');
+  const days = dayNames(t);
   const differs = useMemo(() => lanesDiffer(plan?.parsed_workouts), [plan]);
   const suggested = laneForBand(band?.bandNumber);
   const [lane, setLane] = useState<Lane | null>(differs ? suggested : 1);
@@ -1106,7 +1129,7 @@ function GroupPlanPicker({
       onOpenChange={(o) => { if (!o) onClose(); }}
       title={(
         <span className="flex items-center justify-center gap-2">
-          <ArrowDownToLine className="h-4 w-4 text-brand-600" /> ייבוא מתוכנית הקבוצה · {DAY_FULL[day]}
+          <ArrowDownToLine className="h-4 w-4 text-brand-600" /> {t('groupImportTitle', { day: days.full[day] })}
         </span>
       )}
       bodyClassName="px-2"
@@ -1114,7 +1137,7 @@ function GroupPlanPicker({
       <div dir="rtl" className="space-y-3">
         {differs && (
           <div className="mx-1 space-y-2">
-            <p className="text-xs text-ink-500">באיזה קצב לייבא?</p>
+            <p className="text-xs text-ink-500">{t('groupWhichPace')}</p>
             <div className="flex gap-2">
               {([1, 2, 3] as Lane[]).map(l => (
                 <button
@@ -1125,18 +1148,18 @@ function GroupPlanPicker({
                     lane === l ? 'bg-brand-600 border-brand-600 text-white' : 'bg-page border-page text-ink-500',
                   )}
                 >
-                  {LANE_MARKS[l]} קבוצה {l}
+                  {t('groupLane', { mark: LANE_MARKS[l], lane: String(l) })}
                 </button>
               ))}
             </div>
             {lane === null ? (
               <p className="flex items-start gap-2 text-xs text-band-3-ink leading-relaxed">
                 <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
-                אין דבוקה משויכת, ולכן אין ברירת מחדל — צריך לבחור קצב.
+                {t('groupNoBand')}
               </p>
             ) : lane === suggested ? (
               <p className="text-xs text-accent-900 leading-relaxed">
-                נבחר אוטומטית לפי {band?.name}.
+                {t('autoPicked', { band: band?.name ?? '' })}
               </p>
             ) : null}
           </div>
@@ -1144,7 +1167,7 @@ function GroupPlanPicker({
 
         {lane === null ? null : ordered.length === 0 ? (
           <p className="text-sm text-ink-400 text-center py-8">
-            אין אימונים בתוכנית הקבוצה לשבוע הזה.
+            {t('groupEmpty')}
           </p>
         ) : (
           <>
@@ -1157,17 +1180,17 @@ function GroupPlanPicker({
                 <span className="flex-1 min-w-0">
                   <span className="block text-sm font-medium text-ink-700 truncate" dir="auto">{w.name}</span>
                   <span className="block text-xs text-ink-400 truncate">
-                    {DAY_LABELS[w.dayOfWeek]} · {(w.steps || []).map(stepSummary).join(' · ')}
+                    {days.short[w.dayOfWeek]} · {(w.steps || []).map(s => stepSummary(s, t)).join(' · ')}
                   </span>
                 </span>
               </button>
             ))}
             <div className="pt-1 px-1">
               <Button onClick={() => onPickWeek(workouts)} className="w-full justify-center">
-                <ArrowDownToLine className="h-4 w-4" /> ייבוא השבוע כולו
+                <ArrowDownToLine className="h-4 w-4" /> {t('groupImportWeek')}
               </Button>
               <p className="text-[11px] text-ink-400 mt-2 leading-relaxed">
-                מחליף את כל הימים בלוח. האימונים מועתקים — עריכה כאן לא משנה את תוכנית הקבוצה.
+                {t('groupImportWeekNote')}
               </p>
             </div>
           </>
@@ -1186,13 +1209,14 @@ function LibraryPicker({
   onDelete: (id: string) => void;
   onClose: () => void;
 }) {
+  const t = useTranslations('academyPlanComposer');
   return (
     <Sheet
       open
       onOpenChange={(o) => { if (!o) onClose(); }}
       title={(
         <span className="flex items-center justify-center gap-2">
-          <BookOpen className="h-4 w-4 text-brand-600" /> ספריית אימונים · {DAY_FULL[day]}
+          <BookOpen className="h-4 w-4 text-brand-600" /> {t('libraryTitle', { day: dayNames(t).full[day] })}
         </span>
       )}
       bodyClassName="px-2"
@@ -1200,7 +1224,7 @@ function LibraryPicker({
       <div dir="rtl">
         {library.length === 0 ? (
           <p className="text-sm text-ink-400 text-center py-8">
-            הספרייה ריקה. בניית אימון תשמור אותו כאן לשימוש חוזר.
+            {t('libraryEmpty')}
           </p>
         ) : (
           library.map(item => (
@@ -1208,10 +1232,10 @@ function LibraryPicker({
               <button onClick={() => onPick(item.workout)} className="flex-1 min-w-0 text-start min-h-[44px]">
                 <div className="font-medium text-ink-700 text-sm truncate" dir="auto">{item.name}</div>
                 <div className="text-xs text-ink-400 truncate">
-                  {(item.workout.steps || []).map(stepSummary).join(' · ')}
+                  {(item.workout.steps || []).map(s => stepSummary(s, t)).join(' · ')}
                 </div>
               </button>
-              <button onClick={() => onDelete(item.id)} className="p-2.5 min-h-[44px] min-w-[44px] rounded-lg text-ink-400 hover:text-accent-red active:text-accent-red hover:bg-accent-red/10 active:bg-accent-red/10 shrink-0" title="הסרה מהספרייה" aria-label="הסרה מהספרייה">
+              <button onClick={() => onDelete(item.id)} className="p-2.5 min-h-[44px] min-w-[44px] rounded-lg text-ink-400 hover:text-accent-red active:text-accent-red hover:bg-accent-red/10 active:bg-accent-red/10 shrink-0" title={t('libraryRemove')} aria-label={t('libraryRemove')}>
                 <Trash2 className="h-4 w-4" />
               </button>
             </div>
@@ -1243,6 +1267,7 @@ function SourcePicker({
   onPick: (source: 'book' | 'library' | 'group') => void;
   onClose: () => void;
 }) {
+  const t = useTranslations('academyPlanComposer');
   const sources: {
     key: 'book' | 'library' | 'group';
     icon: React.ReactNode;
@@ -1253,20 +1278,20 @@ function SourcePicker({
   }[] = [
     {
       key: 'book', icon: <BookOpen className="h-4 w-4 text-brand-600" />,
-      title: 'ספר האימונים',
-      note: 'הקצבים נגזרים בנפרד מטסט הסף האישי',
+      title: t('sourceBook'),
+      note: t('sourceBookNote'),
       count: book, disabled: book === 0,
     },
     {
       key: 'group', icon: <ArrowDownToLine className="h-4 w-4 text-brand-600" />,
-      title: 'תוכנית הקבוצה',
-      note: groupPlan ? 'האימון שהמועדון עושה בשבוע הזה' : 'אין תוכנית קבוצה לשבוע הזה',
+      title: t('sourceGroup'),
+      note: groupPlan ? t('sourceGroupNote') : t('sourceGroupNone'),
       count: null, disabled: !groupPlan,
     },
     {
       key: 'library', icon: <Archive className="h-4 w-4 text-ink-400" />,
-      title: 'ספרייה',
-      note: 'אימונים שנבנו כאן, עם הקצבים שנכתבו בהם',
+      title: t('sourceLibrary'),
+      note: t('sourceLibraryNote'),
       count: library, disabled: library === 0,
     },
   ];
@@ -1275,7 +1300,7 @@ function SourcePicker({
     <Sheet
       open
       onOpenChange={(o) => { if (!o) onClose(); }}
-      title={<span className="flex items-center justify-center gap-2">בחירת אימון · {DAY_FULL[day]}</span>}
+      title={<span className="flex items-center justify-center gap-2">{t('sourceTitle', { day: dayNames(t).full[day] })}</span>}
       bodyClassName="px-2"
     >
       <div dir="rtl" className="space-y-2">
@@ -1320,6 +1345,8 @@ function BookPicker({
   onPick: (entry: LibraryEntry) => void;
   onClose: () => void;
 }) {
+  const t = useTranslations('academyPlanComposer');
+  const vocab = useBookVocab();
   const [q, setQ] = useState('');
   const shown = useMemo(() => {
     const matched = filterLibrary(entries, { query: q });
@@ -1335,7 +1362,7 @@ function BookPicker({
       onOpenChange={(o) => { if (!o) onClose(); }}
       title={(
         <span className="flex items-center justify-center gap-2">
-          <BookOpen className="h-4 w-4 text-brand-600" /> ספר האימונים · {DAY_FULL[day]}
+          <BookOpen className="h-4 w-4 text-brand-600" /> {t('bookTitle', { day: dayNames(t).full[day] })}
         </span>
       )}
       bodyClassName="px-2"
@@ -1344,10 +1371,10 @@ function BookPicker({
         {entries.length > 8 && (
           <div className="flex items-center gap-2 bg-page border border-page rounded-xl px-3 h-11 mx-1">
             <Search className="h-4 w-4 text-ink-400 shrink-0" />
-            <input aria-label="חיפוש אימון"
+            <input aria-label={t('searchWorkout')}
               value={q}
               onChange={e => setQ(e.target.value)}
-              placeholder="חיפוש אימון"
+              placeholder={t('searchWorkout')}
               className="flex-1 bg-transparent text-[16px] text-ink-700 placeholder:text-ink-400 focus:outline-none"
             />
           </div>
@@ -1355,7 +1382,7 @@ function BookPicker({
 
         {shown.length === 0 ? (
           <p className="text-sm text-ink-400 text-center py-8">
-            {entries.length === 0 ? 'הספר ריק עדיין.' : 'אין אימון בשם הזה.'}
+            {entries.length === 0 ? t('bookEmpty') : t('bookNoMatch')}
           </p>
         ) : shown.map(entry => (
           <button
@@ -1369,7 +1396,7 @@ function BookPicker({
                   which is the same word twice on a line 200px wide. The shape and the effort
                   are what tell two interval sessions apart; the kind tells them apart from
                   nothing. */}
-              <span className="block text-xs text-ink-400 truncate">{bookSummary(entry)}</span>
+              <span className="block text-xs text-ink-400 truncate">{bookSummary(entry, t, vocab)}</span>
             </span>
             {/* Which shelf, because pushing the academy's session and pushing your own draft
                 are different acts — and the canon is what the trainee's coach would expect
@@ -1378,14 +1405,13 @@ function BookPicker({
               'text-3xs font-bold rounded-full px-2 py-0.5 shrink-0',
               entry.scope === 'academy' ? 'bg-brand-600/12 text-brand-600' : 'bg-page text-ink-500',
             )}>
-              {entry.scope === 'academy' ? 'האקדמיה' : 'שלי'}
+              {entry.scope === 'academy' ? t('scopeAcademy') : t('scopeMine')}
             </span>
           </button>
         ))}
 
         <p className="text-[11px] text-ink-400 leading-relaxed px-1 pt-1">
-          אימון מהספר לא מחזיק קצבים — הוא מחזיק אחוזים מהסף. הקצב נגזר בשליחה, לכל אחד
-          מהטסט האישי, ולכן אותו אימון יוצא במספרים שונים לכל אחד.
+          {t('bookNote')}
         </p>
       </div>
     </Sheet>

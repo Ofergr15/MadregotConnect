@@ -157,6 +157,8 @@ export const KIND_CATEGORY: Record<string, Category> = {
   race_live: 'events',
   // To the staff only: a runner's official chip time came in from the organizer (lib/race-live/official-results-server.ts).
   race_official_result: 'management',
+  // SC-4: the runner's OWN official result, to that runner only. 'events' — where race_live sits (no 'races' category).
+  race_official_result_self: 'events',
   plan_pushed: 'program',
   plan_ready: 'plan_ready',
   // "אימון ליום אחד" published (lib/day-session): a session the coach wrote without a week.
