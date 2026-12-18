@@ -10085,6 +10085,28 @@
       "footer": "The ticks update on their own from what happened in the academy. The last two are ticked by hand."
     }
   },
+  "packShareFlow": {
+    "allShared": "All packs shared",
+    "backToLook": "Back to look",
+    "close": "Close",
+    "km": "<ltr>{km}</ltr> km",
+    "lookSaved": "Look saved — next time starts from it",
+    "noGps": "No GPS · different look",
+    "openFailed": "Couldn't open the run for {name}",
+    "photo": "Photo",
+    "photoEach": "A photo for each pack",
+    "photoHint": "Pick once, or a photo for each pack",
+    "photoSame": "Same photo for all",
+    "photoTitle": "Background photo",
+    "saveAll": "Save all {n} photos",
+    "saved": "{n} photos saved",
+    "shareStory": "Share to story · <ltr>{i}</ltr> of <ltr>{n}</ltr>",
+    "subtitle": "Each card has the run and numbers of that pack's runner",
+    "swap": "Swap",
+    "swapHint": "The look stays — only the numbers change",
+    "swapTitle": "{pack} · who's on the card?",
+    "title": "{n} packs · same look"
+  },
   "qualitySessionRow": {
     "title": "Pack sharing",
     "staffOnly": "Staff only",
