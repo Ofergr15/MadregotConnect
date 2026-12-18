@@ -1,0 +1,267 @@
+/**
+ * Club v2 (Q-210): "how is the club doing this week, pack by pack?" — one payload
+ * for the three tabs (ביצוע · בריאות · אנשים) of design/screens-19-12/5-club-v2.
+ *
+ * Two week anchors, on purpose (CLAUDE.md): adherence, attendance, pain and "new"
+ * are PLAN weeks (Sunday); km is the ACTIVITY week (Monday) and comes from
+ * fetchWeeklyVolume, never weekly_km_snapshots.
+ *
+ * Exposure (owner, 2026-12-18): pain-report reporter names are built only for a
+ * staff viewer. A runner's payload carries counts; `painReports.reporters` is
+ * null. The same staff-only rule covers the attendance "missed" names (the
+ * staff drill-down sheet in the mock).
+ */
+import type { createServerClient } from '@/lib/supabase/server';
+import { COACH_ID } from '@/lib/constants';
+import {
+  activityLocalDateStr, addDaysToDateStr, getActivityWeekStart, israelDateAnchor, israelToday,
+  planWeekStartOf, resolveGroup, shiftWeekStart,
+} from '@/lib/utils';
+import { assessWeek, type ActualActivity } from '@/lib/academy/adherence';
+import { extractWorkouts, plannedForWeek } from '@/lib/academy/report';
+import { fetchWeeklyVolume } from '@/lib/athletes/weekly-volume';
+import { fetchAllRows } from '@/lib/supabase/paginate';
+
+type Db = ReturnType<typeof createServerClient>;
+
+/** Plan weeks of adherence/pain history before the current one. */
+export const HISTORY_WEEKS = 8;
+
+export interface ClubViewer { isStaff: boolean }
+
+export interface PackRef { id: string; name: string; index: number; color: string }
+
+export interface ClubSummary {
+  planWeek: string;
+  activityWeek: string;
+  viewerIsStaff: boolean;
+  packs: PackRef[];
+  adherence: {
+    /** Plan weeks (Sunday), oldest first, current last (HISTORY_WEEKS + 1 entries). */
+    weeks: string[];
+    /** Member-weighted mean of the pack percentages per week; null = nothing planned yet. */
+    club: Array<number | null>;
+    byPack: Array<{ packId: string; pct: Array<number | null> }>;
+  };
+  km: {
+    /** [previous, current] activity weeks (Monday, like the watch). */
+    weeks: [string, string];
+    club: { current: number; previous: number };
+    byPack: Array<{ packId: string; current: number; previous: number }>;
+  };
+  attendance: {
+    sessions: Array<{
+      date: string;
+      byPack: Array<{
+        packId: string; present: number; marked: number;
+        /** Staff only: who was marked absent. Null for a runner. */
+        missed: Array<{ athleteId: string; name: string | null }> | null;
+      }>;
+    }>;
+  };
+  painReports: {
+    total: number;
+    byPack: Array<{ packId: string; count: number }>;
+    byArea: Array<{ area: string; count: number }>;
+    /** Report counts per plan week, aligned with adherence.weeks. */
+    history: number[];
+    /** This week's reports on an area the same runner reported in an earlier week. */
+    recurring: number;
+    /** STAFF ONLY (2026-12-18). Newest first. Null for every other caller. */
+    reporters: Array<{
+      reportId: string; athleteId: string; name: string | null; avatarUrl: string | null;
+      packId: string | null; area: string; createdAt: string;
+    }> | null;
+  };
+  members: {
+    total: number; active: number; new: number;
+    byPack: Array<{ packId: string; total: number; active: number; new: number }>;
+  };
+}
+
+interface AthleteRow { id: string; name: string | null; avatar_url: string | null; group_id: string | null; created_at: string | null; approved: boolean | null }
+interface PlanRow { id: string; week_start_date: string; parsed_workouts: unknown }
+interface ActRow {
+  id: string; athlete_id: string; start_time: string; distance: number | null; duration: number | null;
+  moving_duration: number | null; average_pace: number | null; average_hr: number | null; activity_type: string | null;
+}
+interface PainRow { id: string; athlete_id: string; area: string; created_at: string; status: string }
+interface AttRow { pack_id: string; session_date: string; athlete_id: string; status: string }
+
+const pct = (n: number, d: number) => (d > 0 ? Math.round((100 * n) / d) : null);
+
+export async function loadClubSummary(db: Db, viewer: ClubViewer, now: Date = new Date()): Promise<ClubSummary> {
+  const today = israelToday(now);
+  const planWeek = planWeekStartOf(today);
+  const activityWeek = getActivityWeekStart(israelDateAnchor(now));
+  const weeks = Array.from({ length: HISTORY_WEEKS + 1 }, (_, i) => shiftWeekStart(planWeek, i - HISTORY_WEEKS));
+  const from = weeks[0];
+  const to = addDaysToDateStr(planWeek, 6);
+
+  const [athRes, groupsRes, plansRes] = await Promise.all([
+    db.from('athletes').select('id, name, avatar_url, group_id, created_at, approved')
+      .eq('coach_id', COACH_ID).eq('status', 'active'),
+    db.from('groups').select('id, name'),
+    db.from('weekly_plans').select('id, week_start_date, parsed_workouts, created_at')
+      .eq('coach_id', COACH_ID).in('week_start_date', weeks).is('athlete_id', null)
+      .order('created_at', { ascending: false }),
+  ]);
+  if (athRes.error) throw athRes.error;
+  const athletes = ((athRes.data || []) as AthleteRow[]).filter((a) => a.approved !== false);
+  const ids = athletes.map((a) => a.id);
+
+  const packs: PackRef[] = ((groupsRes.data || []) as Array<{ id: string; name: string }>)
+    .filter((g) => athletes.some((a) => a.group_id === g.id))
+    .map((g) => { const r = resolveGroup(g.name); return { id: g.id, name: r.displayName, index: r.index, color: r.hex }; })
+    .sort((a, b) => a.index - b.index);
+  const packOf = new Map(athletes.map((a) => [a.id, a.group_id]));
+  const lane = (packId: string | null) => {
+    const p = packs.find((x) => x.id === packId);
+    return p && p.index >= 0 ? p.index + 1 : 2;
+  };
+  const planByWeek = new Map<string, PlanRow>();
+  for (const p of (plansRes.data || []) as PlanRow[]) if (!planByWeek.has(p.week_start_date)) planByWeek.set(p.week_start_date, p);
+
+  const [acts, volume, painRows, attRows] = await Promise.all([
+    ids.length ? fetchAllRows<ActRow>((a, b) => db.from('athlete_activities')
+      .select('id, athlete_id, start_time, distance, duration, moving_duration, average_pace, average_hr, activity_type')
+      .in('athlete_id', ids).gte('start_time', `${from}T00:00:00Z`).lte('start_time', `${to}T23:59:59Z`)
+      .order('id').range(a, b)) : Promise.resolve([] as ActRow[]),
+    fetchWeeklyVolume(db, { athleteIds: ids, weeks: 2, currentWeekStart: activityWeek }),
+    ids.length ? fetchAllRows<PainRow>((a, b) => db.from('pain_reports')
+      .select('id, athlete_id, area, created_at, status')
+      .in('athlete_id', ids).gte('created_at', `${addDaysToDateStr(from, -1)}T00:00:00Z`).neq('status', 'withdrawn')
+      .order('id').range(a, b)).catch(() => [] as PainRow[]) : Promise.resolve([] as PainRow[]),
+    fetchAllRows<AttRow>((a, b) => db.from('pack_attendance')
+      .select('pack_id, session_date, athlete_id, status')
+      .gte('session_date', planWeek).lte('session_date', to)
+      .order('session_date').range(a, b)).catch(() => [] as AttRow[]),
+  ]);
+
+  // ── Adherence, per plan week (Sunday) ──────────────────────────────────────
+  const actsBy = new Map<string, ActualActivity[]>();
+  for (const r of acts) {
+    const list = actsBy.get(r.athlete_id) || [];
+    list.push({
+      id: r.id, date: activityLocalDateStr(r.start_time), distance: Number(r.distance) || 0,
+      duration: Number(r.duration) || 0, movingDuration: r.moving_duration != null ? Number(r.moving_duration) : null,
+      averagePace: r.average_pace != null ? Number(r.average_pace) : null,
+      averageHr: r.average_hr != null ? Number(r.average_hr) : null, activityType: r.activity_type ?? undefined,
+    });
+    actsBy.set(r.athlete_id, list);
+  }
+  const tally = new Map<string, Array<{ planned: number; done: number }>>();
+  for (const p of packs) tally.set(p.id, weeks.map(() => ({ planned: 0, done: 0 })));
+  for (const a of athletes) {
+    const t = a.group_id ? tally.get(a.group_id) : undefined;
+    if (!t) continue;
+    const joined = a.created_at ? String(a.created_at).slice(0, 10) : null;
+    weeks.forEach((week, i) => {
+      const plan = planByWeek.get(week);
+      if (!plan) return;
+      const end = addDaysToDateStr(week, 6);
+      // Sessions before they joined aren't theirs to miss; today's and later aren't missed yet.
+      const planned = plannedForWeek(extractWorkouts(plan.parsed_workouts, lane(a.group_id)), week).planned
+        .filter((p) => (!joined || p.date >= joined) && p.date < today);
+      if (!planned.length) return;
+      const adh = assessWeek(planned, (actsBy.get(a.id) || []).filter((x) => x.date >= week && x.date <= end));
+      t[i].planned += adh.plannedCount;
+      t[i].done += adh.completedCount;
+    });
+  }
+  const sizeOf = new Map(packs.map((p) => [p.id, athletes.filter((a) => a.group_id === p.id).length]));
+  const adherenceByPack = packs.map((p) => ({ packId: p.id, pct: tally.get(p.id)!.map((w) => pct(w.done, w.planned)) }));
+  const club = weeks.map((_, i) => {
+    let num = 0; let den = 0;
+    for (const p of adherenceByPack) {
+      const v = p.pct[i];
+      if (v == null) continue;
+      const n = sizeOf.get(p.packId) || 0;
+      num += v * n; den += n;
+    }
+    return den ? Math.round(num / den) : null;
+  });
+
+  // ── Km, per activity week (Monday) ─────────────────────────────────────────
+  const kmByPack = packs.map((p) => {
+    let current = 0; let previous = 0;
+    for (const a of athletes) {
+      if (a.group_id !== p.id) continue;
+      const b = volume.byAthlete.get(a.id) || [];
+      previous += b[0]?.meters || 0;
+      current += b[1]?.meters || 0;
+    }
+    return { packId: p.id, current: Math.round(current / 1000), previous: Math.round(previous / 1000) };
+  });
+
+  // ── Attendance, this plan week ─────────────────────────────────────────────
+  const byId = new Map(athletes.map((a) => [a.id, a]));
+  const dates = [...new Set(attRows.map((r) => r.session_date))].sort();
+  const sessions = dates.map((date) => ({
+    date,
+    byPack: packs.map((p) => {
+      const rows = attRows.filter((r) => r.session_date === date && r.pack_id === p.id);
+      return {
+        packId: p.id,
+        present: rows.filter((r) => r.status === 'present').length,
+        marked: rows.length,
+        missed: viewer.isStaff
+          ? rows.filter((r) => r.status === 'absent').map((r) => ({ athleteId: r.athlete_id, name: byId.get(r.athlete_id)?.name ?? null }))
+          : null,
+      };
+    }),
+  }));
+
+  // ── Pain reports, bucketed by the Israel date they were sent ───────────────
+  const weekIndex = (iso: string) => weeks.indexOf(planWeekStartOf(israelToday(new Date(iso))));
+  const history = weeks.map(() => 0);
+  const thisWeek: PainRow[] = [];
+  const earlier: PainRow[] = [];
+  for (const r of painRows) {
+    const i = weekIndex(r.created_at);
+    if (i < 0) continue;
+    history[i] += 1;
+    (i === weeks.length - 1 ? thisWeek : earlier).push(r);
+  }
+  const areaCounts = new Map<string, number>();
+  for (const r of thisWeek) areaCounts.set(r.area, (areaCounts.get(r.area) || 0) + 1);
+  const recurring = thisWeek.filter((r) => earlier.some((o) => o.athlete_id === r.athlete_id && o.area === r.area)).length;
+  const reporters = viewer.isStaff
+    ? [...thisWeek].sort((a, b) => b.created_at.localeCompare(a.created_at)).map((r) => ({
+      reportId: r.id, athleteId: r.athlete_id, name: byId.get(r.athlete_id)?.name ?? null,
+      avatarUrl: byId.get(r.athlete_id)?.avatar_url ?? null, packId: packOf.get(r.athlete_id) ?? null,
+      area: r.area, createdAt: r.created_at,
+    }))
+    : null;
+
+  // ── Members ────────────────────────────────────────────────────────────────
+  const activeIds = new Set(athletes.filter((a) => (volume.byAthlete.get(a.id)?.[1]?.runs || 0) > 0).map((a) => a.id));
+  const isNew = (a: AthleteRow) => !!a.created_at && String(a.created_at).slice(0, 10) >= planWeek;
+  const membersByPack = packs.map((p) => {
+    const m = athletes.filter((a) => a.group_id === p.id);
+    return { packId: p.id, total: m.length, active: m.filter((a) => activeIds.has(a.id)).length, new: m.filter(isNew).length };
+  });
+
+  return {
+    planWeek,
+    activityWeek,
+    viewerIsStaff: viewer.isStaff,
+    packs,
+    adherence: { weeks, club, byPack: adherenceByPack },
+    km: {
+      weeks: [volume.weeks[0], volume.weeks[1]] as [string, string],
+      club: { current: kmByPack.reduce((s, p) => s + p.current, 0), previous: kmByPack.reduce((s, p) => s + p.previous, 0) },
+      byPack: kmByPack,
+    },
+    attendance: { sessions },
+    painReports: {
+      total: thisWeek.length,
+      byPack: packs.map((p) => ({ packId: p.id, count: thisWeek.filter((r) => packOf.get(r.athlete_id) === p.id).length })),
+      byArea: [...areaCounts].map(([area, count]) => ({ area, count })).sort((a, b) => b.count - a.count),
+      history,
+      recurring,
+      reporters,
+    },
+    members: { total: athletes.length, active: activeIds.size, new: athletes.filter(isNew).length, byPack: membersByPack },
+  };
+}
