@@ -1,6 +1,7 @@
 import { omitStoredGps, youthGpsStoreWithheld } from '@/lib/youth/no-gps-store';
 import type { createServerClient } from '@/lib/supabase/server';
 import { GarminClient } from './client';
+import { looksLikeAuthFailure, markProviderNeedsReauth } from '@/lib/providers/health';
 import { mapActivityDetail } from './activity-detail';
 import { matchesStoredActivity, type StoredActivity } from '@/lib/activity-dedup';
 import { checkAndAwardBadges } from '@/lib/badges/award-engine';
@@ -373,6 +374,9 @@ export async function backfillGarminHistory(
     if (!athlete.garmin_auth) continue;
     const result = await backfillAthlete(supabase, athlete, options);
     results.push(result);
+    // Q-192: a refused credential (the token refresh inside the list call) flags needs-reauth,
+    // exactly as the live sync does, instead of only landing in this pass's result.
+    if (result.error && looksLikeAuthFailure(result.error)) await markProviderNeedsReauth(supabase, athlete.id, 'garmin');
 
     if (result.imported > 0 && options.awardBadges !== false) {
       // Once per athlete, after their rows are in — not per row. Any badge this
