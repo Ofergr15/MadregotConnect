@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CalendarClock } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Sheet } from '@/components/ui';
 import { apiHeaders } from '@/lib/api';
 import { protocolLabel, reminderPromise } from '@/lib/academy/testInvite';
@@ -58,6 +59,7 @@ export function TestRoundSheet({
   /** Called after a round is written, so the screen behind can re-read itself. */
   onDone?: () => void;
 }) {
+  const t = useTranslations('testRoundSheet');
   const [protocol, setProtocol] = useState(initialProtocol);
   const [time, setTime] = useState(COMMON_HOURS[1]);
   const [days, setDays] = useState<string[]>([]);
@@ -119,29 +121,27 @@ export function TestRoundSheet({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(res.status === 503
-          ? 'טבלת ההזמנות עוד לא הוקמה במסד הנתונים.'
-          : 'שליחת הסבב נכשלה. אפשר לנסות שוב — מי שכבר קיבל הזמנה לא יקבל שנייה.');
+        setError(res.status === 503 ? t('tableMissing') : t('sendFailed'));
         return;
       }
       setOutcome(data as RoundOutcome);
       onDone?.();
     } catch {
-      setError('שליחת הסבב נכשלה. אפשר לנסות שוב — מי שכבר קיבל הזמנה לא יקבל שנייה.');
+      setError(t('sendFailed'));
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange} title="שיבוץ סבב טסטים">
+    <Sheet open={open} onOpenChange={onOpenChange} title={t('title')}>
       <div className="space-y-3 px-4 pb-4" dir="rtl">
         {outcome ? (
           <RoundResult outcome={outcome} round={round} onClose={() => onOpenChange(false)} />
         ) : (
           <>
             {/* WHO, first and by name. A preview that is only a number cannot be checked. */}
-            <Field label={`מי בסבב · ${round.members.length}`}>
+            <Field label={t('who', { n: round.members.length })}>
               {round.members.length === 0 ? (
                 <p className="rounded-card bg-page px-2.5 py-2 text-[11px] leading-relaxed text-ink-500">
                   {roundSummary(round, slots.length)}
@@ -156,8 +156,8 @@ export function TestRoundSheet({
                       <bdi dir="ltr" className="truncate text-xs font-semibold text-ink-900">{m.name}</bdi>
                       <span className="shrink-0 text-[11px] text-ink-400">
                         {m.reason === 'never_tested'
-                          ? 'אין טסט'
-                          : <>לפני <bdi dir="ltr">{monthsOf(m.ageDays)}</bdi> חודשים</>}
+                          ? t('neverTested')
+                          : t.rich('monthsAgo', { n: monthsOf(m.ageDays), b: (c) => <bdi dir="ltr">{c}</bdi> })}
                       </span>
                     </li>
                   ))}
@@ -171,18 +171,18 @@ export function TestRoundSheet({
                 where the other fourteen went, or the round looks broken. */}
             {round.skipped.length > 0 && (
               <p className="px-1 text-[11px] leading-relaxed text-ink-400">
-                {skippedLine(round.skipped.filter(s => s.reason === 'tested_recently').length,
+                {skippedLine(t, round.skipped.filter(s => s.reason === 'tested_recently').length,
                   round.skipped.filter(s => s.reason === 'already_invited').length)}
               </p>
             )}
 
             {uncheckedInvitations && (
               <p className="px-1 text-[11px] leading-relaxed text-band-2-ink">
-                לא הצלחנו לבדוק מי כבר קיבל הזמנה. מי שיש לו הזמנה פתוחה יישאר איתה — היא לא תידרס.
+                {t('uncheckedInvitations')}
               </p>
             )}
 
-            <Field label="איזה טסט">
+            <Field label={t('whichTest')}>
               <div className="flex gap-1.5">
                 {PROTOCOLS.map(p => (
                   <Chip key={p} selected={protocol === p} onClick={() => setProtocol(p)}>
@@ -203,7 +203,7 @@ export function TestRoundSheet({
 
             <p className="rounded-card bg-page px-2.5 py-2 text-[11px] leading-relaxed text-ink-700" dir="auto">
               {slots.length === 0
-                ? 'יש לבחור יום אחד לפחות.'
+                ? t('pickADay')
                 : `${protocolLabel(protocol)} · ${offerSummary(slots)}`}
             </p>
             <p className="px-1 text-[11px] leading-relaxed text-ink-400">{reminderPromise()}</p>
@@ -219,10 +219,8 @@ export function TestRoundSheet({
               className="min-h-[48px] w-full rounded-card bg-brand-600 text-sm font-bold text-white disabled:opacity-50"
             >
               {busy
-                ? 'שולח…'
-                : round.members.length === 1
-                  ? 'שליחת הזמנה אחת'
-                  : <>שליחת <bdi dir="ltr">{round.members.length}</bdi> הזמנות</>}
+                ? t('sending')
+                : t.rich('sendInvites', { count: round.members.length, b: (c) => <bdi dir="ltr">{c}</bdi> })}
             </button>
           </>
         )}
@@ -236,11 +234,11 @@ function monthsOf(ageDays: number | null): number {
   return Math.max(1, Math.round((ageDays ?? 0) / 30));
 }
 
-function skippedLine(current: number, invited: number): string {
+function skippedLine(t: ReturnType<typeof useTranslations>, current: number, invited: number): string {
   const parts: string[] = [];
-  if (current > 0) parts.push(current === 1 ? 'מתאמן אחד עם טסט עדכני' : `${current} עם טסט עדכני`);
-  if (invited > 0) parts.push(invited === 1 ? 'אחד עם הזמנה פתוחה' : `${invited} עם הזמנה פתוחה`);
-  return `לא בסבב: ${parts.join(' · ')}.`;
+  if (current > 0) parts.push(t('skippedCurrent', { count: current }));
+  if (invited > 0) parts.push(t('skippedInvited', { count: invited }));
+  return t('notInRound', { parts: parts.join(' · ') });
 }
 
 /**
@@ -258,6 +256,7 @@ function RoundResult({
   round: ReturnType<typeof buildRound>;
   onClose: () => void;
 }) {
+  const t = useTranslations('testRoundSheet');
   const clashed = outcome.failed.filter(f => f.reason === 'already_invited');
   const broke = outcome.failed.filter(f => f.reason !== 'already_invited');
   const nameOf = (athleteId: string) =>
@@ -268,16 +267,13 @@ function RoundResult({
       <p className="flex items-start gap-2 rounded-card bg-accent-900/10 px-3 py-2.5 text-xs text-accent-900">
         <CalendarClock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
         <span className="font-bold">
-          {outcome.invited.length === 1
-            ? 'נשלחה הזמנה אחת.'
-            : <>נשלחו <bdi dir="ltr">{outcome.invited.length}</bdi> הזמנות.</>}
+          {t.rich('invitesSent', { count: outcome.invited.length, b: (c) => <bdi dir="ltr">{c}</bdi> })}
         </span>
       </p>
 
       {clashed.length > 0 && (
         <p className="px-1 text-[11px] leading-relaxed text-ink-500">
-          {clashed.length === 1 ? 'למתאמן אחד' : <>ל<bdi dir="ltr">{clashed.length}</bdi> מתאמנים</>}
-          {' '}כבר הייתה הזמנה פתוחה, והיא נשארה כפי שהיא:{' '}
+          {t.rich('clashed', { count: clashed.length, b: (c) => <bdi dir="ltr">{c}</bdi> })}{' '}
           {clashed.map((f, i) => (
             <span key={f.athleteId}>
               {i > 0 && ', '}
@@ -289,8 +285,7 @@ function RoundResult({
 
       {broke.length > 0 && (
         <p className="px-1 text-[11px] leading-relaxed text-accent-red-ink">
-          {broke.length === 1 ? 'הזמנה אחת נכשלה' : <><bdi dir="ltr">{broke.length}</bdi> הזמנות נכשלו</>}
-          {' '}— אפשר לשבץ סבב שוב, ומי שכבר קיבל הזמנה לא יקבל שנייה.
+          {t.rich('broke', { count: broke.length, b: (c) => <bdi dir="ltr">{c}</bdi> })}
         </p>
       )}
 
@@ -299,7 +294,7 @@ function RoundResult({
         onClick={onClose}
         className="min-h-[48px] w-full rounded-card bg-page text-sm font-bold text-ink-700"
       >
-        סגור
+        {t('close')}
       </button>
     </div>
   );
