@@ -11576,6 +11576,26 @@
     "weeklyFeedback": "Weekly feedback",
     "yesterday": "Yesterday"
   },
+  "testBoard": {
+    "alreadyInvited": "This trainee already has an open invitation. Refresh the board to see it.",
+    "emptyBody": "Every trainee invited to a test shows up here until the test is recorded — who hasn't answered yet, who asked for another time and who runs this week.",
+    "emptyTitle": "No open tests.",
+    "invitable": "<n>{count}</n> without an open invitation",
+    "invite": "Invite to a test",
+    "loadError": "We couldn't load the test invitations",
+    "loading": "Loading…",
+    "offerTimes": "Offer times",
+    "onAthleteTitle": "With the trainees",
+    "onCoachEmpty": "Nobody is waiting for an answer from you. Every invitation sent has been answered, and no offered times have expired.",
+    "onCoachTitle": "Waiting for you",
+    "pickTitle": "Who gets the invitation",
+    "runMigration": "Migration <n>{migration}</n> needs to be run.",
+    "sendError": "The invitation wasn't sent. You can try again.",
+    "tableMissing": "The test invitations table hasn't been set up in the database yet.",
+    "testingMany": "<n>{count}</n> trainees have a test scheduled in the coming week.",
+    "testingNone": "No test scheduled in the coming week.",
+    "testingOne": "One trainee has a test scheduled in the coming week."
+  },
   "traineeSetup": {
     "band": "Pack",
     "bannerDone": "Fit form ✓",

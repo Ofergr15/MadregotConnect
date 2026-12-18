@@ -113,7 +113,6 @@
   "components/academy/AcademyMembers.tsx",
   "components/academy/AcademyShell.tsx",
   "components/academy/QuickQuestionsCard.tsx",
-  "components/academy/TestBoard.tsx",
   "components/academy/ThreadInbox.tsx",
   "components/academy/WatchDispatch.tsx",
   "components/academy/ZoneRows.tsx",
