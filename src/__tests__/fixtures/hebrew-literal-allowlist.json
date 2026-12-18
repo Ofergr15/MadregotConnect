@@ -119,7 +119,6 @@
   "components/academy/AcademyShell.tsx",
   "components/academy/AcademyThreadPanel.tsx",
   "components/academy/CoachPairing.tsx",
-  "components/academy/CoachesPicker.tsx",
   "components/academy/MemberSheet.tsx",
   "components/academy/QuickQuestionsCard.tsx",
   "components/academy/TestBoard.tsx",

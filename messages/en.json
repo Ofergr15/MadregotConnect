@@ -9949,6 +9949,26 @@
     "summaryFaster": "<num>{sec}</num> seconds per km faster over <num>{months}</num> months, from <num>{tests}</num> tests.",
     "summarySlower": "<num>{sec}</num> seconds per km slower over <num>{months}</num> months, from <num>{tests}</num> tests."
   },
+  "coachesPicker": {
+    "addAsCoach": "Add as coach",
+    "addCoachFailed": "Couldn't add the coach",
+    "addFromClub": "+ Another coach from the club",
+    "cancel": "Cancel",
+    "coachesLabel": "Coaches",
+    "currentCoach": "Current coach",
+    "empty": "No coaches in the academy yet. Add one below.",
+    "free": " · Free",
+    "full": " · Full",
+    "loadOf": "<num>{load}</num> of <num>{capacity}</num>",
+    "loading": "Loading…",
+    "noCoach": "No coach",
+    "noCoachHint": "Will appear under \"No coach\"",
+    "noMatches": "No match found",
+    "oneCoachHint": "The academy has one coach. To pick several, add a coach:",
+    "oneCoachUntilUpdate": "For now each trainee can have one coach. Several coaches per trainee will be possible after a database update.",
+    "recommended": "Free · Recommended",
+    "searchMember": "Search club members"
+  },
   "candidateFunnel": {
     "acceptRow": "Academy acceptance",
     "acceptToAcademy": "Accept to the academy",

@@ -9949,6 +9949,26 @@
     "summaryFaster": "<num>{sec}</num> שניות לקילומטר מהר יותר על פני <num>{months}</num> חודשים, לפי <num>{tests}</num> טסטים.",
     "summarySlower": "<num>{sec}</num> שניות לקילומטר לאט יותר על פני <num>{months}</num> חודשים, לפי <num>{tests}</num> טסטים."
   },
+  "coachesPicker": {
+    "addAsCoach": "להוסיף כמאמן",
+    "addCoachFailed": "לא הצלחתי להוסיף את המאמן",
+    "addFromClub": "+ מאמן נוסף מהמועדון",
+    "cancel": "ביטול",
+    "coachesLabel": "מאמנים",
+    "currentCoach": "המאמן היום",
+    "empty": "אין עדיין מאמנים באקדמיה. מוסיפים כאן למטה.",
+    "free": " · פנוי",
+    "full": " · מלא",
+    "loadOf": "<num>{load}</num> מתוך <num>{capacity}</num>",
+    "loading": "טוען…",
+    "noCoach": "בלי מאמן",
+    "noCoachHint": "יופיע ב״בלי מאמן״",
+    "noMatches": "לא נמצא",
+    "oneCoachHint": "יש באקדמיה מאמן אחד. כדי לבחור כמה, מוסיפים מאמן:",
+    "oneCoachUntilUpdate": "כרגע אפשר מאמן אחד למתאמן. כמה מאמנים למתאמן יתאפשרו אחרי עדכון מסד הנתונים.",
+    "recommended": "פנוי · מומלץ",
+    "searchMember": "חיפוש חבר מועדון"
+  },
   "candidateFunnel": {
     "acceptRow": "קבלה לאקדמיה",
     "acceptToAcademy": "לקבל לאקדמיה",
