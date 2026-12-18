@@ -4411,6 +4411,21 @@
     "confirmedTomorrow": "מעולה, נרשמת להגיע מחר! 🎉",
     "saveFailed": "השמירה נכשלה, נסו שוב"
   },
+  "attendanceRsvp": {
+    "packPreset": "דבוקה {n}"
+  },
+  "surveyTemplates": {
+    "date_cantMake": "לא אוכל להגיע",
+    "date_question": "איזה ערב מתאים לכם?",
+    "gear_question": "איזו מידה להזמין לך?",
+    "no": "לא",
+    "race_notThisTime": "לא הפעם",
+    "race_question": "מי רץ במרוץ?",
+    "race_registered": "נרשמתי",
+    "race_undecided": "עוד לא החלטתי",
+    "workout_question": "איזה אימון בא לכם?",
+    "yes": "כן"
+  },
   "nextWorkout": {
     "done": "בוצע",
     "plannedWas": "תוכנן:",
