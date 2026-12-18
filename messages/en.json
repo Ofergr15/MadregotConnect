@@ -9877,6 +9877,18 @@
     "waitingAccount": "Has an account waiting · {why}",
     "withResults": "<num>{n}</num> have results from \"Metrics and paces\" — they'll wait for the coach in the pace base."
   },
+  "coachesBoard": {
+    "addTrainee": "Add trainee",
+    "assign": "Assign here",
+    "assignAria": "{count, plural, =1 {Assign one trainee to {name}} other {Assign # trainees to {name}}}",
+    "assignFailed": "Failed, retry",
+    "coachAria": "{name}, {count} trainees",
+    "emptyManager": "No academy coaches yet.",
+    "emptyViewer": "No coaches to show.",
+    "freeFor": "Free for <n>{capacity}</n>",
+    "newCoach": "New coach",
+    "placesTaken": "<n>{taken}</n> of <n>{capacity}</n> spots"
+  },
   "weeklyQueue": {
     "completedLabel": "done",
     "dayShort_0": "Sun",
