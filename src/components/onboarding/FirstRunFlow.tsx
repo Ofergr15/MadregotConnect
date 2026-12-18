@@ -17,6 +17,7 @@
 //     data" popup waits while that checklist is up (ConnectDataSourcePopup).
 
 import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { useSWRConfig } from 'swr';
 import { isIosDevice, isStandalone, subscribeToPush } from '@/lib/pwa';
 import { apiHeaders } from '@/lib/api';
@@ -66,6 +67,7 @@ function askablePush(computer: boolean): boolean {
 
 /** `previewStage`: /preview/first-run only — draw that screen, skip every gate. */
 export function FirstRunFlow({ previewStage }: { previewStage?: Stage } = {}) {
+  const t = useTranslations('onboarding.firstRunFlow');
   // The app's SWR cache is a custom provider (lib/swr-persist): `mutate` from 'swr' itself
   // writes to the default cache, which no screen reads — so a refresh did nothing.
   const { mutate } = useSWRConfig();
@@ -123,7 +125,7 @@ export function FirstRunFlow({ previewStage }: { previewStage?: Stage } = {}) {
   }, [cover, stage, data, v2]);
 
   useEffect(() => {
-    if (previewStage) { setName('נועה'); return; }
+    if (previewStage) { setName(t('previewName')); return; }
     if (!v2 || stage || !data || !data.applicable || !installAnswered) return;
     if (data.migrated && data.tourSeen) return; // not a first run
     const id = localStorage.getItem('athlete_id');
@@ -132,7 +134,7 @@ export function FirstRunFlow({ previewStage }: { previewStage?: Stage } = {}) {
     setName(firstNameOf());
     setStage('welcome');
     trackOnb('first_run_start', { once: true });
-  }, [v2, data, installAnswered, stage, previewStage]);
+  }, [v2, data, installAnswered, stage, previewStage, t]);
 
   // The test push, caught as it lands (the service worker posts mc:push-shown):
   // 'waiting' → 'arrived' (then on to the tour by itself) or, after 20 s, 'late'.
@@ -209,16 +211,16 @@ export function FirstRunFlow({ previewStage }: { previewStage?: Stage } = {}) {
 
   const pushSteps = canAskPush ? 3 : 2;
   const stepsLeft: Array<[string, string, string, string]> = [
-    ...(canAskPush ? [['🔔', 'התראות', 'שהמאמן יוכל לכתוב לכם', '30 שנ׳'] as [string, string, string, string]] : []),
-    ['🧭', 'סיור של דקה', 'פיד, תוכנית, פרופיל', '40 שנ׳'],
-    ...(needsWatch ? [['⌚', 'חיבור השעון', 'כדי שהריצות ייכנסו לבד', 'דקה'] as [string, string, string, string]] : []),
+    ...(canAskPush ? [['🔔', t('stepPushTitle'), t('stepPushSub'), t('stepPushTime')] as [string, string, string, string]] : []),
+    ['🧭', t('stepTourTitle'), t('stepTourSub'), t('stepTourTime')],
+    ...(needsWatch ? [['⌚', t('stepWatchTitle'), t('stepWatchSub'), t('stepWatchTime')] as [string, string, string, string]] : []),
   ];
-  const countLine = stepsLeft.length === 1 ? 'עוד דבר אחד קטן, ומתחילים לרוץ' : `עוד ${stepsLeft.length} דברים קטנים, ומתחילים לרוץ`;
+  const countLine = stepsLeft.length === 1 ? t('countOne') : t('countMany', { count: stepsLeft.length });
 
   // The step counter of the notifications screens, in the journey's colours.
   const dots = (at: number) => (
     // Spans, not divs: JourneyHero puts the eyebrow inside a <p>.
-    <span className="mb-1 flex justify-center gap-1.5" role="img" aria-label={`שלב ${at + 1} מתוך ${pushSteps}`}>
+    <span className="mb-1 flex justify-center gap-1.5" role="img" aria-label={t('stepOf', { at: at + 1, total: pushSteps })}>
       {Array.from({ length: pushSteps }, (_, i) => (
         <i key={i} className={`block h-1.5 rounded-full transition-all ${i === at ? 'w-6' : 'w-1.5'}`} style={{ background: i === at ? '#fff' : i < at ? JOURNEY.eyebrow : 'rgba(255,255,255,0.4)' }} />
       ))}
@@ -235,19 +237,19 @@ export function FirstRunFlow({ previewStage }: { previewStage?: Stage } = {}) {
             <JourneyHero
               badge={(
                 <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-white text-2xl font-black shadow-[0_0_0_6px_rgba(255,255,255,0.25)]" style={{ color: JOURNEY.dusk }}>
-                  {(name || 'מ').slice(0, 1)}
+                  {(name || t('initialFallback')).slice(0, 1)}
                 </div>
               )}
-              eyebrow={!computer && standalone ? 'ההתקנה הצליחה · אתם בפנים' : 'אתם בפנים'}
-              title={<>{name ? `${name}, ברוכים הבאים` : 'ברוכים הבאים'} 🎉</>}
-              subtitle="למדרגות, מועדון הריצה שלכם"
+              eyebrow={!computer && standalone ? t('eyebrowInstalled') : t('eyebrowIn')}
+              title={<>{name ? t('titleNamed', { name }) : t('title')} 🎉</>}
+              subtitle={t('subtitle')}
             />
             {CONFETTI.map(([x, y, c, r], i) => (
               <i key={i} aria-hidden className="frf-confetti pointer-events-none absolute block h-3 w-2 rounded-[2px]" style={{ left: `${x}%`, top: `${y}%`, background: c, transform: `rotate(${r}deg)`, animationDelay: `${i * 90}ms` }} />
             ))}
           </div>
         )}
-        actions={<PrimaryButton onClick={fromWelcome}>יאללה, מתחילים</PrimaryButton>}
+        actions={<PrimaryButton onClick={fromWelcome}>{t('start')}</PrimaryButton>}
       >
         <JourneyCard className="md:border md:border-[#EDE3DC]">
           <p className="text-[15px] font-black" style={{ color: JOURNEY.ink }}>{countLine}</p>
@@ -264,11 +266,11 @@ export function FirstRunFlow({ previewStage }: { previewStage?: Stage } = {}) {
   if (stage === 'push') {
     screen = (
       <JourneyScreen
-        hero={<JourneyHero compact eyebrow={dots(0)} title="שהמאמן יוכל לכתוב לכם" subtitle="התראה כשהמאמן מגיב למשוב, כשמישהו מהקבוצה נותן לייק, ותזכורת יום לפני אימון." />}
+        hero={<JourneyHero compact eyebrow={dots(0)} title={t('pushTitle')} subtitle={t('pushSubtitle')} />}
         actions={(
           <>
             <PrimaryButton onClick={enable} disabled={busy}>
-              {busy ? 'מפעילים…' : error ? 'לנסות שוב' : 'הפעלת התראות'}
+              {busy ? t('enabling') : error ? t('retry') : t('enable')}
             </PrimaryButton>
             <SecondaryButton
               onClick={() => {
@@ -278,17 +280,17 @@ export function FirstRunFlow({ previewStage }: { previewStage?: Stage } = {}) {
                 toTour();
               }}
             >
-              אחר כך
+              {t('later')}
             </SecondaryButton>
           </>
         )}
       >
         <div className="frf-bell mx-auto mt-2 flex h-20 w-20 items-center justify-center rounded-[26px] text-4xl" style={{ background: JOURNEY.tagBg }} aria-hidden>🔔</div>
         <IosPermissionPreview />
-        {busy && slow && !error && <p className="text-center text-13" style={{ color: JOURNEY.soft }}>מסיימים להכין את האפליקציה בפעם הראשונה, עוד רגע…</p>}
+        {busy && slow && !error && <p className="text-center text-13" style={{ color: JOURNEY.soft }}>{t('slow')}</p>}
         {error && (
           <p role="alert" className="text-center text-13 font-bold" style={{ color: JOURNEY.red }}>
-            {error === 'sw_not_ready' ? 'האפליקציה עוד מסיימת להתקין ברקע. נסו שוב בעוד דקה.' : 'זה לא עבד. כדאי לבדוק את החיבור ולנסות שוב.'}
+            {error === 'sw_not_ready' ? t('errorSwNotReady') : t('errorGeneric')}
           </p>
         )}
       </JourneyScreen>
@@ -297,22 +299,22 @@ export function FirstRunFlow({ previewStage }: { previewStage?: Stage } = {}) {
 
   if (stage === 'pushDone') {
     const subtitle = testPush === 'arrived'
-      ? 'התראת הניסיון הגיעה לטלפון — הכל עובד. ממשיכים לסיור…'
+      ? t('doneArrived')
       : testPush === 'late'
-        ? 'התראת הניסיון עוד לא הגיעה. אם הטלפון במצב "ריכוז" או "אל תפריע", היא תחכה שם — ממשיכים בינתיים.'
-        : 'שולחים עכשיו התראת ניסיון לטלפון, ובודקים שהיא מגיעה…';
+        ? t('doneLate')
+        : t('doneWaiting');
     screen = (
       <JourneyScreen
-        hero={<JourneyHero compact eyebrow={dots(1)} title={testPush === 'arrived' ? 'ההתראות עובדות ✓' : 'מעולה, ההתראות פעילות'} subtitle={subtitle} />}
-        actions={<PrimaryButton onClick={toTour}>לסיור קצר באפליקציה</PrimaryButton>}
+        hero={<JourneyHero compact eyebrow={dots(1)} title={testPush === 'arrived' ? t('doneTitleArrived') : t('doneTitle')} subtitle={subtitle} />}
+        actions={<PrimaryButton onClick={toTour}>{t('toTour')}</PrimaryButton>}
       >
-        {testPush === 'waiting' && <p className="flex items-center justify-center gap-2 text-13" style={{ color: JOURNEY.soft }}><Spinner size={12} tone="ink" />מחכים להתראה…</p>}
+        {testPush === 'waiting' && <p className="flex items-center justify-center gap-2 text-13" style={{ color: JOURNEY.soft }}><Spinner size={12} tone="ink" />{t('waiting')}</p>}
         <div className="frf-pop mx-auto mt-4 flex h-20 w-20 items-center justify-center rounded-full text-4xl font-black text-white" style={{ background: JOURNEY.sun, boxShadow: '0 12px 30px rgba(240,100,60,0.35)' }}>✓</div>
         <div className="frf-push mx-auto mt-4 flex w-full max-w-[340px] items-center gap-3 rounded-[22px] bg-white p-3 shadow-[0_12px_30px_rgba(20,24,60,0.14)] ring-1 ring-black/5" aria-hidden>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/images/icon-192.png" alt="" className="h-10 w-10 rounded-[10px]" />
-          <div className="min-w-0 flex-1 text-start"><p className="text-13 font-bold" style={{ color: JOURNEY.ink }}>מדרגות</p><p className="text-13" style={{ color: JOURNEY.soft }}>👋 ככה תשמעו מהמאמן ומהקבוצה</p></div>
-          <span className="self-start text-13" style={{ color: JOURNEY.muted }}>עכשיו</span>
+          <div className="min-w-0 flex-1 text-start"><p className="text-13 font-bold" style={{ color: JOURNEY.ink }}>{t('previewApp')}</p><p className="text-13" style={{ color: JOURNEY.soft }}>{t('previewBody')}</p></div>
+          <span className="self-start text-13" style={{ color: JOURNEY.muted }}>{t('previewNow')}</span>
         </div>
       </JourneyScreen>
     );
@@ -321,12 +323,12 @@ export function FirstRunFlow({ previewStage }: { previewStage?: Stage } = {}) {
   if (stage === 'pushBlocked') {
     screen = (
       <JourneyScreen
-        hero={<JourneyHero compact eyebrow={dots(0)} title="ההתראות כבויות בטלפון" subtitle="אפשר להדליק אותן בכל רגע, ובינתיים ממשיכים." />}
-        actions={<PrimaryButton onClick={toTour}>להמשיך לסיור</PrimaryButton>}
+        hero={<JourneyHero compact eyebrow={dots(0)} title={t('blockedTitle')} subtitle={t('blockedSubtitle')} />}
+        actions={<PrimaryButton onClick={toTour}>{t('continueTour')}</PrimaryButton>}
       >
         <div className="mx-auto mt-2 flex h-20 w-20 items-center justify-center rounded-[26px] text-4xl" style={{ background: JOURNEY.tagBg }} aria-hidden>🔕</div>
         <JourneyCard>
-          <JourneyRow icon="⚙️" title="איך מדליקים" sub="הגדרות ← מדרגות ← הודעות ← לאפשר הודעות" />
+          <JourneyRow icon="⚙️" title={t('howTitle')} sub={t('howSteps')} />
         </JourneyCard>
       </JourneyScreen>
     );
@@ -335,7 +337,7 @@ export function FirstRunFlow({ previewStage }: { previewStage?: Stage } = {}) {
   return (
     // The whole sequence covers the app on both layouts; JourneyScreen draws a
     // full page on a phone and one centred card on a computer.
-    <div className="fixed inset-0 z-[70] overflow-y-auto" role="dialog" aria-modal="true" aria-label="ברוכים הבאים">
+    <div className="fixed inset-0 z-[70] overflow-y-auto" role="dialog" aria-modal="true" aria-label={t('dialogLabel')}>
       {screen}
     </div>
   );
