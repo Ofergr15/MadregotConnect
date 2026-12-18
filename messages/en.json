@@ -7077,6 +7077,26 @@
     "goal": "Marathon goal {goal}",
     "goalSub": "Marathon goal sub {time}"
   },
+  "threadInbox": {
+    "askedNow": "Asked just now",
+    "countsBreakdown": "<n>{awaiting}</n> awaiting reply · <n>{silent}</n> with no message yet",
+    "empty": "No trainees in the academy.",
+    "loadError": "Couldn't load the conversations",
+    "loading": "Loading…",
+    "needsAttention": "{count, plural, =1 {conversation is waiting for you} other {conversations are waiting for you}}",
+    "neverWritten": "Nobody has written in this conversation yet",
+    "nobodyWaiting": "Nobody is waiting for a reply.",
+    "quietDays": "<n>{days}</n> days without a word from either side",
+    "reason": {
+      "awaiting_reply": "Awaiting reply",
+      "quiet": "Up to date",
+      "silent": "Quiet",
+      "unread": "Unread"
+    },
+    "waitingDays": "Waiting <n>{days}</n> days",
+    "waitingHours": "Waiting <n>{hours}</n> hours",
+    "waitingOneDay": "Waiting a day"
+  },
   "trainee": {
     "bands": {
       "veryTired": {

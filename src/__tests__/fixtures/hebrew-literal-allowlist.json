@@ -109,7 +109,6 @@
   "components/WorkoutDetailModal.tsx",
   "components/academy/AcademyMembers.tsx",
   "components/academy/QuickQuestionsCard.tsx",
-  "components/academy/ThreadInbox.tsx",
   "components/academy/WatchDispatch.tsx",
   "components/academy/book/AdjustScreen.tsx",
   "components/academy/book/BookFill.tsx",

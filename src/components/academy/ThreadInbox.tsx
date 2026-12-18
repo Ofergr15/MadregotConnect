@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { Clock, MessageCircle, MoonStar } from 'lucide-react';
 import { apiHeaders } from '@/lib/api';
 import { SeatAvatar } from './ThreadTranscript';
@@ -34,24 +35,23 @@ import { ChatList, type ChatPayload } from './ChatList';
 // that is a note rather than praise. It is not a downgrade: an empty thread IS an
 // absence, the moon says so, and the urgency is carried by the ORDER and by the
 // count in the header, which is where a ranked list should carry it.
-const REASON: Record<InboxReason, { label: string; chip: string; icon: React.ReactNode }> = {
+type Translator = ReturnType<typeof useTranslations<'threadInbox'>>;
+
+// Labels live in messages under `threadInbox.reason.<InboxReason>`.
+const REASON: Record<InboxReason, { chip: string; icon: React.ReactNode }> = {
   awaiting_reply: {
-    label: 'ממתין לתשובה',
     chip: 'bg-accent-red/10 text-accent-red-ink',
     icon: <Clock className="h-3 w-3" />,
   },
   silent: {
-    label: 'שקט',
     chip: 'bg-page text-ink-700',
     icon: <MoonStar className="h-3 w-3" />,
   },
   unread: {
-    label: 'לא נקרא',
     chip: 'bg-brand-600/10 text-brand-600',
     icon: <MessageCircle className="h-3 w-3" />,
   },
   quiet: {
-    label: 'מעודכן',
     chip: 'bg-accent-600/10 text-accent-900',
     icon: null,
   },
@@ -69,8 +69,9 @@ export function InboxList({
   inbox: Inbox;
   onOpen?: (athleteId: string) => void;
 }) {
+  const t = useTranslations('threadInbox');
   if (!inbox.rows.length) {
-    return <p className="py-6 text-center text-xs text-ink-400">אין מתאמנים באקדמיה.</p>;
+    return <p className="py-6 text-center text-xs text-ink-400">{t('empty')}</p>;
   }
 
   return (
@@ -84,15 +85,20 @@ export function InboxList({
           <p className="text-sm text-ink-700">
             {/* The same two numbers the rows show: waiting for a reply, and nobody wrote yet. */}
             <span className="font-bold text-ink-900">{inbox.needsAttention}</span>{' '}
-            {inbox.needsAttention === 1 ? 'שיחה מחכה לך' : 'שיחות מחכות לך'}
+            {t('needsAttention', { count: inbox.needsAttention })}
             {inbox.counts && inbox.counts.awaiting_reply > 0 && inbox.counts.silent > 0 && (
               <span className="text-ink-500">
-                {' · '}<bdi dir="ltr">{inbox.counts.awaiting_reply}</bdi> לתשובה · <bdi dir="ltr">{inbox.counts.silent}</bdi> עוד בלי הודעה
+                {' · '}
+                {t.rich('countsBreakdown', {
+                  awaiting: inbox.counts.awaiting_reply,
+                  silent: inbox.counts.silent,
+                  n: (chunks) => <bdi dir="ltr">{chunks}</bdi>,
+                })}
               </span>
             )}
           </p>
         ) : (
-          <p className="text-sm font-semibold text-accent-900">אף אחד לא מחכה לתשובה.</p>
+          <p className="text-sm font-semibold text-accent-900">{t('nobodyWaiting')}</p>
         )}
       </div>
 
@@ -106,8 +112,9 @@ export function InboxList({
 }
 
 function Row({ row, onOpen }: { row: InboxRow; onOpen?: (athleteId: string) => void }) {
+  const t = useTranslations('threadInbox');
   const r = REASON[row.reason];
-  const detail = detailText(row);
+  const detail = detailText(row, t);
 
   return (
     <button
@@ -128,7 +135,7 @@ function Row({ row, onOpen }: { row: InboxRow; onOpen?: (athleteId: string) => v
           </span>
           <span className={cn('flex shrink-0 items-center gap-1 rounded-pill px-2 py-0.5 text-[11px] font-semibold', r.chip)}>
             {r.icon}
-            {r.label}
+            {t(`reason.${row.reason}`)}
           </span>
         </div>
         {/* Second line, not the same line: the name is what you scan for and a wait
@@ -151,26 +158,28 @@ function Row({ row, onOpen }: { row: InboxRow; onOpen?: (athleteId: string) => v
  * left-to-right and throws the number to the far visual end, which is the defect
  * that got through every measured audit rule on the weekly queue.
  */
-function detailText(row: InboxRow): React.ReactNode {
+function detailText(row: InboxRow, t: Translator): React.ReactNode {
+  const n = (chunks: React.ReactNode) => <bdi dir="ltr">{chunks}</bdi>;
   if (row.reason === 'awaiting_reply' && row.waitingHours != null) {
     const h = Math.round(row.waitingHours);
-    if (h < 1) return 'שאל עכשיו';
-    if (h < 24) return <>מחכה <bdi dir="ltr">{h}</bdi> שעות</>;
+    if (h < 1) return t('askedNow');
+    if (h < 24) return t.rich('waitingHours', { hours: h, n });
     const d = Math.round(h / 24);
-    return d === 1 ? 'מחכה יום' : <>מחכה <bdi dir="ltr">{d}</bdi> ימים</>;
+    return d === 1 ? t('waitingOneDay') : t.rich('waitingDays', { days: d, n });
   }
   if (row.reason === 'silent') {
     // A thread nobody ever opened is not "quiet for N days" — there is no N. Saying
     // so is more useful than a number, because it is a different problem.
-    if (row.quietDays == null) return 'אף אחד עוד לא כתב בשיחה הזאת';
+    if (row.quietDays == null) return t('neverWritten');
     const d = Math.round(row.quietDays);
-    return <><bdi dir="ltr">{d}</bdi> ימים בלי מילה משני הצדדים</>;
+    return t.rich('quietDays', { days: d, n });
   }
   return null;
 }
 
 /** The fetching wrapper. Staff-only screen, so it does not guard on identity here. */
 export function ThreadInbox({ onOpen }: { onOpen?: (athleteId: string) => void }) {
+  const t = useTranslations('threadInbox');
   const [inbox, setInbox] = useState<ChatPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -181,17 +190,17 @@ export function ThreadInbox({ onOpen }: { onOpen?: (athleteId: string) => void }
         const res = await fetch(scoped('/api/academy/threads/inbox'), { headers: await apiHeaders() });
         const data = await res.json();
         if (cancelled) return;
-        if (!res.ok) { setError(data?.error || 'לא הצלחנו לטעון את השיחות'); return; }
+        if (!res.ok) { setError(data?.error || t('loadError')); return; }
         setInbox(data as ChatPayload);
       } catch {
-        if (!cancelled) setError('לא הצלחנו לטעון את השיחות');
+        if (!cancelled) setError(t('loadError'));
       }
     })();
     return () => { cancelled = true; };
-  }, []);
+  }, [t]); // `t` is stable per locale, so this still fetches once.
 
   if (error) return <p className="py-6 text-center text-xs text-accent-red-ink">{error}</p>;
-  if (!inbox) return <p className="py-6 text-center text-xs text-ink-400">טוען…</p>;
+  if (!inbox) return <p className="py-6 text-center text-xs text-ink-400">{t('loading')}</p>;
   // Since 10-20 the Messenger-shaped list (ChatList); InboxList stays for the audit preview.
   return <ChatList data={inbox} onOpen={onOpen} />;
 }
