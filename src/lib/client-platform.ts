@@ -10,7 +10,7 @@
  *    sends its default, `<CFBundleName>/<CFBundleVersion> CFNetwork/<v> Darwin/<v>`, and the bundle name is
  *    the target name, `Madregot`. Not yet checked against a real request log, so `CFNetwork` is NOT required:
  *    `Madregot/512` alone also counts.
- *  - 'pwa' / 'web': any other User-Agent. The PWA says how it was opened in `x-display-mode` (or a body field
+ *  - 'pwa' / 'web': every other User-Agent. The PWA says how it was opened in `x-display-mode` (or a body field
  *    the route passes in): `standalone`, `fullscreen` or `minimal-ui` is the installed app, `browser` is a tab.
  *    Absent or unrecognised means 'web'.
  *  - 'unknown': no User-Agent at all.
