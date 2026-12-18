@@ -4505,6 +4505,28 @@
     "whatsAhead": "מה צפוי",
     "writeWorkout": "כתיבת אימון"
   },
+  "podiumCard": {
+    "ctaContinue": "להמשיך להזמנה ›",
+    "ctaDetails": "לפרטים ›",
+    "ctaOrder": "להזמנה ›",
+    "ctaViewEdit": "לצפייה ועריכה ›",
+    "hide": "להסתיר",
+    "lineEditUntil": "אפשר לערוך עד {when}",
+    "lineInProgress": "עוד לא נשלחה · נסגרת {when}",
+    "lineLockedNotSent": "ההזמנה נסגרה. הסל לא נשלח.",
+    "lineLockedSubmitted": "ההזמנה נסגרה ונשלחת לפודיום. אי אפשר לשנות.",
+    "lineOpen": "אפשר להזמין עד {when}",
+    "lineSent": "ההזמנה בדרך. נעדכן כשהיא אצלך.",
+    "lineUpcoming": "נפתחת {when}",
+    "myOrder": "ההזמנה שלי · <bdi>{items}</bdi> פריטים · <ltr>{total}</ltr> ›",
+    "overBudget": "מעל התקציב ב-₪{amount}",
+    "summary": "<bdi>{items}</bdi> פריטים · <bdi>{products}</bdi> מוצרים",
+    "tagDone": "✓ בוצע",
+    "tagInProgress": "🛒 ההזמנה בתהליך",
+    "tagLocked": "🔒 נסגרה",
+    "tagSent": "📦 נשלחה לפודיום",
+    "tagUpcoming": "⏳ בקרוב"
+  },
   "academyThreadPanel": {
     "allChats": "לכל השיחות",
     "errFallback": "לא הצלחנו לפתוח את השרשור. נסו לרענן בעוד רגע.",

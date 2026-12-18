@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useTranslations } from 'next-intl';
 import { X } from 'lucide-react';
 import { englishName } from '@/lib/podium/model';
 import { useApi } from '@/lib/api';
@@ -19,6 +20,7 @@ interface Resp { round: (PodiumRound & { state: RoundState }) | null; products?:
  */
 export function PodiumCard({ where = 'feed' }: { where?: 'feed' | 'store' }) {
   // The server answers only rounds open to this person (their audience), so no gate here.
+  const t = useTranslations('podiumCard');
   const { data } = useApi<Resp>('/api/podium');
   const round = data?.round;
   // ✕ on the feed once it's done (Ofer 10-26): hidden for THIS stage only, so "closed" or
@@ -37,12 +39,13 @@ export function PodiumCard({ where = 'feed' }: { where?: 'feed' | 'store' }) {
   // Their own budget in this round when the admin gave credit (migration 175).
   const budget = data?.budget ?? round.budget;
   // The three moments Ofer named (10-26): in progress → done, with the time left to edit → closed.
-  const stage = round.state === 'upcoming' ? { tag: '⏳ בקרוב', line: `נפתחת ${whenIL(round.opensAt)}`, tone: 'bg-white/15' }
-    : round.state === 'sent' ? { tag: '📦 נשלחה לפודיום', line: 'ההזמנה בדרך. נעדכן כשהיא אצלך.', tone: 'bg-white/15' }
-    : round.state === 'locked' ? { tag: '🔒 נסגרה', line: mine?.submittedAt ? 'ההזמנה נסגרה ונשלחת לפודיום. אי אפשר לשנות.' : 'ההזמנה נסגרה. הסל לא נשלח.', tone: 'bg-white/15' }
-    : mine?.submittedAt ? { tag: '✓ בוצע', line: `${total > budget ? `מעל התקציב ב-₪${Math.round(total - budget)} · ` : ''}אפשר לערוך עד ${whenIL(round.locksAt)}${left ? ` (${left})` : ''}`, tone: 'bg-[#16A34A]' }
-    : n > 0 ? { tag: '🛒 ההזמנה בתהליך', line: `עוד לא נשלחה · נסגרת ${whenIL(round.locksAt)}${left ? ` (${left})` : ''}`, tone: 'bg-[#FF5A1F]' }
-    : { tag: AUDIENCE_TAG[round.audience] ?? AUDIENCE_TAG.core, line: `אפשר להזמין עד ${whenIL(round.locksAt)}${left ? ` (${left})` : ''}`, tone: 'bg-white/15' };
+  const leftSuffix = left ? ` (${left})` : '';
+  const stage = round.state === 'upcoming' ? { tag: t('tagUpcoming'), line: t('lineUpcoming', { when: whenIL(round.opensAt) }), tone: 'bg-white/15' }
+    : round.state === 'sent' ? { tag: t('tagSent'), line: t('lineSent'), tone: 'bg-white/15' }
+    : round.state === 'locked' ? { tag: t('tagLocked'), line: mine?.submittedAt ? t('lineLockedSubmitted') : t('lineLockedNotSent'), tone: 'bg-white/15' }
+    : mine?.submittedAt ? { tag: t('tagDone'), line: `${total > budget ? `${t('overBudget', { amount: Math.round(total - budget) })} · ` : ''}${t('lineEditUntil', { when: whenIL(round.locksAt) })}${leftSuffix}`, tone: 'bg-[#16A34A]' }
+    : n > 0 ? { tag: t('tagInProgress'), line: `${t('lineInProgress', { when: whenIL(round.locksAt) })}${leftSuffix}`, tone: 'bg-[#FF5A1F]' }
+    : { tag: AUDIENCE_TAG[round.audience] ?? AUDIENCE_TAG.core, line: `${t('lineOpen', { when: whenIL(round.locksAt) })}${leftSuffix}`, tone: 'bg-white/15' };
   const done = !!mine?.submittedAt || round.state === 'locked' || round.state === 'sent';
   const hideKey = `${round.id}:${round.state === 'open' ? 'done' : round.state}`;
   if (where === 'feed' && done && hidden.includes(hideKey)) return null;
@@ -60,7 +63,7 @@ export function PodiumCard({ where = 'feed' }: { where?: 'feed' | 'store' }) {
     return (
       <Link href="/dashboard/store/podium" className="relative block overflow-hidden rounded-card bg-[#0E0F2E] p-4 text-white">
         {where === 'feed' && done && (
-          <button type="button" aria-label="להסתיר" onClick={hide} className="absolute top-3 left-3 z-[1] grid h-8 w-8 place-items-center rounded-full bg-white/15 text-white/80 active:bg-white/25"><X className="h-4 w-4" /></button>
+          <button type="button" aria-label={t('hide')} onClick={hide} className="absolute top-3 left-3 z-[1] grid h-8 w-8 place-items-center rounded-full bg-white/15 text-white/80 active:bg-white/25"><X className="h-4 w-4" /></button>
         )}
         <span className={`inline-flex rounded-pill px-2.5 py-0.5 text-3xs font-extrabold ${stage.tone}`}>{stage.tag}</span>
         <h3 className="mt-2 pe-10 text-lg font-black leading-tight">{round.title}</h3>
@@ -85,12 +88,12 @@ export function PodiumCard({ where = 'feed' }: { where?: 'feed' | 'store' }) {
             )}
           </div>
           <div className="mt-2.5 flex items-center justify-between border-t border-white/10 pt-2 text-13">
-            <span className="text-white/75"><bdi>{n}</bdi> פריטים · <bdi>{lines.length}</bdi> מוצרים</span>
+            <span className="text-white/75">{t.rich('summary', { items: n, products: lines.length, bdi: (c) => <bdi>{c}</bdi> })}</span>
             <b className="text-base font-black"><bdi dir="ltr">{shekelRound(total)}</bdi></b>
           </div>
         </div>
         <span className="mt-3 flex items-center justify-center rounded-xl bg-white py-2.5 text-13 font-extrabold text-ink-900">
-          {round.state === 'open' ? (mine?.submittedAt ? 'לצפייה ועריכה ›' : 'להמשיך להזמנה ›') : 'לפרטים ›'}
+          {round.state === 'open' ? (mine?.submittedAt ? t('ctaViewEdit') : t('ctaContinue')) : t('ctaDetails')}
         </span>
       </Link>
     );
@@ -109,7 +112,7 @@ export function PodiumCard({ where = 'feed' }: { where?: 'feed' | 'store' }) {
       <h3 className="mt-2 max-w-[52%] text-lg font-black leading-tight">{round.title}</h3>
       <p className="mt-0.5 max-w-[52%] text-xs leading-snug text-white/75">{stage.line}</p>
       <span className="mt-3 inline-flex rounded-xl bg-white px-3.5 py-2 text-13 font-extrabold text-ink-900">
-        <span>{n > 0 ? <>ההזמנה שלי · <bdi>{n}</bdi> פריטים · <bdi dir="ltr">{shekelRound(total)}</bdi> ›</> : 'להזמנה ›'}</span>
+        <span>{n > 0 ? t.rich('myOrder', { items: n, total: shekelRound(total), bdi: (c) => <bdi>{c}</bdi>, ltr: (c) => <bdi dir="ltr">{c}</bdi> }) : t('ctaOrder')}</span>
       </span>
     </Link>
   );

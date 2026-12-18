@@ -4505,6 +4505,28 @@
     "whatsAhead": "What to expect",
     "writeWorkout": "Write a workout"
   },
+  "podiumCard": {
+    "ctaContinue": "Continue your order ›",
+    "ctaDetails": "Details ›",
+    "ctaOrder": "Order ›",
+    "ctaViewEdit": "View and edit ›",
+    "hide": "Hide",
+    "lineEditUntil": "You can edit until {when}",
+    "lineInProgress": "Not sent yet · closes {when}",
+    "lineLockedNotSent": "The order is closed. The basket wasn't sent.",
+    "lineLockedSubmitted": "The order is closed and being sent to Podium. It can't be changed.",
+    "lineOpen": "You can order until {when}",
+    "lineSent": "The order is on its way. We'll let you know when it's with you.",
+    "lineUpcoming": "Opens {when}",
+    "myOrder": "My order · <bdi>{items}</bdi> items · <ltr>{total}</ltr> ›",
+    "overBudget": "Over budget by ₪{amount}",
+    "summary": "<bdi>{items}</bdi> items · <bdi>{products}</bdi> products",
+    "tagDone": "✓ Done",
+    "tagInProgress": "🛒 Order in progress",
+    "tagLocked": "🔒 Closed",
+    "tagSent": "📦 Sent to Podium",
+    "tagUpcoming": "⏳ Coming soon"
+  },
   "academyThreadPanel": {
     "allChats": "All conversations",
     "errFallback": "We couldn't open the thread. Try refreshing in a moment.",
