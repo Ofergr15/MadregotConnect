@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslations } from 'next-intl';
 import { Check, Download, ImagePlus, Loader2, RefreshCw, Share2, X } from 'lucide-react';
@@ -26,8 +26,6 @@ import { useFeature } from '@/lib/features/use-feature';
  *  3. a pack's runner can be swapped, the look stays; then the cards go out one
  *     after another ("1 מתוך 3"), or all are saved at once.
  * The last look is remembered (localStorage), so the next morning starts from it.
- *
- * Copy lives in messages/{he,en}.json under `packShareFlow` (i18n sweep 6).
  */
 
 export interface PackRunner { id: string; name: string; km: number; paceSec: number | null }
@@ -35,7 +33,7 @@ export interface PackChoice { pack: number; title: string; runners: PackRunner[]
 
 const pace = (s: number | null) => (s ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}` : '');
 const first = (n: string) => n.split(' ')[0] || n;
-const ltr = (chunks: React.ReactNode) => <bdi dir="ltr">{chunks}</bdi>;
+const ltr = (c: ReactNode) => <bdi dir="ltr">{c}</bdi>;
 
 async function loadItem(id: string, title: string): Promise<FeedItem> {
   const { item } = await fetchFeedItemByActivity(id);
@@ -123,6 +121,8 @@ export function PackShareFlow({ packs: given, onClose, onShared }: {
     setLook(l);
   };
 
+  // Counts go in as strings so they render unformatted, as the template literals did.
+  const count = String(packs.length);
   const ready = packs.every(p => cards[p.pack]);
   const shareNext = async () => {
     const p = packs[next];
@@ -152,7 +152,7 @@ export function PackShareFlow({ packs: given, onClose, onShared }: {
       }
       if (!done) for (const [i, f] of files.entries()) await shareCard(f, files[i].name);
       packs.forEach(p => onShared?.(p.pack));
-      setNotice(t('savedN', { n: packs.length }));
+      setNotice(t('saved', { n: count }));
     } finally { setBusy(false); }
   };
 
@@ -174,7 +174,7 @@ export function PackShareFlow({ packs: given, onClose, onShared }: {
     <div className="fixed inset-0 z-[310] flex flex-col bg-[#0b0d1d] pt-[env(safe-area-inset-top)] text-white" dir="rtl">
       <div className="flex items-center justify-between px-5 pt-4">
         <button aria-label={t('close')} onClick={onClose} className="grid h-10 w-10 place-items-center"><X className="h-6 w-6" /></button>
-        <b className="text-[17px]">{t('header', { n: packs.length })}</b>
+        <b className="text-[17px]">{t('title', { n: count })}</b>
         <button onClick={() => { setLook(null); setCards({}); setNext(0); }} className="min-h-10 px-2 text-14 font-bold text-white/60">{t('backToLook')}</button>
       </div>
       <p className="mt-1 text-center text-13 text-white/55">{t('subtitle')}</p>
@@ -218,11 +218,11 @@ export function PackShareFlow({ packs: given, onClose, onShared }: {
         <button onClick={shareNext} disabled={!ready || busy || next >= packs.length}
           className={cn('flex min-h-[50px] w-full items-center justify-center gap-2 rounded-2xl text-base font-extrabold', !ready || next >= packs.length ? 'bg-white/10 text-white/40' : 'bg-brand-600')}>
           {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <Share2 className="h-5 w-5" />}
-          {next >= packs.length ? t('allShared') : t.rich('shareNext', { i: next + 1, n: packs.length, ltr })}
+          {next >= packs.length ? t('allShared') : t.rich('shareStory', { i: String(next + 1), n: count, ltr })}
         </button>
         <button onClick={saveAll} disabled={!ready || busy}
           className={cn('flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl text-[15px] font-extrabold', ready ? 'bg-white/10' : 'bg-white/5 text-white/40')}>
-          <Download className="h-5 w-5" /> {t('saveAll', { n: packs.length })}
+          <Download className="h-5 w-5" /> {t('saveAll', { n: count })}
         </button>
       </div>
 
@@ -232,9 +232,9 @@ export function PackShareFlow({ packs: given, onClose, onShared }: {
           <div className="fixed inset-x-0 bottom-0 rounded-t-[22px] bg-[#16192e] px-4 pb-8 pt-2">
             <div className="mx-auto mb-3 h-[5px] w-10 rounded-full bg-white/25" />
             <b className="block text-[18px]">{t('photoTitle')}</b>
-            <small className="block text-13 text-white/55">{t('photoSub')}</small>
-            <button onClick={() => { setPhotos({ mode: 'same', file: askPhoto }); setAskPhoto(null); }} className="mt-3 flex min-h-[50px] w-full items-center justify-center rounded-2xl bg-brand-600 font-extrabold">{t('samePhoto')}</button>
-            <button onClick={() => { setPhotos({ mode: 'each', files: { [packs[0].pack]: askPhoto } }); setAskPhoto(null); }} className="mt-2 flex min-h-[46px] w-full items-center justify-center rounded-2xl bg-white/10 font-extrabold">{t('eachPhoto')}</button>
+            <small className="block text-13 text-white/55">{t('photoHint')}</small>
+            <button onClick={() => { setPhotos({ mode: 'same', file: askPhoto }); setAskPhoto(null); }} className="mt-3 flex min-h-[50px] w-full items-center justify-center rounded-2xl bg-brand-600 font-extrabold">{t('photoSame')}</button>
+            <button onClick={() => { setPhotos({ mode: 'each', files: { [packs[0].pack]: askPhoto } }); setAskPhoto(null); }} className="mt-2 flex min-h-[46px] w-full items-center justify-center rounded-2xl bg-white/10 font-extrabold">{t('photoEach')}</button>
           </div>
         </>
       )}
@@ -244,8 +244,8 @@ export function PackShareFlow({ packs: given, onClose, onShared }: {
           <div className="fixed inset-0 bg-black/55" onClick={() => setSwap(null)} />
           <div className="fixed inset-x-0 bottom-0 max-h-[75vh] overflow-y-auto rounded-t-[22px] bg-[#16192e] px-4 pb-8 pt-2">
             <div className="mx-auto mb-3 h-[5px] w-10 rounded-full bg-white/25" />
-            <b className="block text-[18px]">{t('whoOnCard', { pack: swapPack.title.split(' · ')[0] })}</b>
-            <small className="block text-13 text-white/55">{t('swapSub')}</small>
+            <b className="block text-[18px]">{t('swapTitle', { pack: swapPack.title.split(' · ')[0] })}</b>
+            <small className="block text-13 text-white/55">{t('swapHint')}</small>
             <div className="mt-3 overflow-hidden rounded-2xl bg-white/[0.06]">
               {swapPack.runners.map((r, i) => (
                 <button key={r.id} onClick={() => { setPacks(ps => ps.map(p => (p.pack === swapPack.pack ? { ...p, chosen: r.id } : p))); setSwap(null); }}

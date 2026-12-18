@@ -6,7 +6,7 @@ import { ThreadTranscript, type ThreadMessage } from '@/components/academy/Threa
 import { ChatAvatar, ChatList, type ChatPayload } from '@/components/academy/ChatList';
 import { useSearchParams } from 'next/navigation';
 import type { ChatRow } from '@/lib/academy/chat-list';
-import { STAFF_QUICK, STAFF_TRANSCRIPT_CLASS, StaffThreadScreen } from '@/components/academy/AcademyThreadPanel';
+import { STAFF_TRANSCRIPT_CLASS, StaffThreadScreen, useStaffQuickReplies } from '@/components/academy/AcademyThreadPanel';
 import { useOpenThread } from '@/components/academy/AcademyThreads';
 
 // ── Login-free preview of the chat thread (mockup academy-chat/chat.html, 2) ──
@@ -59,6 +59,7 @@ const LONG: ThreadMessage[] = Array.from({ length: 55 }, (_, i) => ({
  */
 function StaffPreview({ long }: { long: boolean }) {
   const { openId, open, onBack } = useOpenThread(null);
+  const quick = useStaffQuickReplies();
   if (!openId) {
     return (
       <div className="mx-auto max-w-[430px] p-4" dir="rtl">
@@ -69,7 +70,7 @@ function StaffPreview({ long }: { long: boolean }) {
   return (
     <StaffThreadScreen name="נועה לוי" athleteId="noa" onBack={onBack}>
       <ThreadTranscript messages={long ? LONG : MESSAGES.slice(0, 2)} viewerSeat="coach" viewerId="coach-1"
-        onSend={() => {}} quickReplies={STAFF_QUICK} layout="sheet" className={STAFF_TRANSCRIPT_CLASS} />
+        onSend={() => {}} quickReplies={quick} layout="sheet" className={STAFF_TRANSCRIPT_CLASS} />
     </StaffThreadScreen>
   );
 }

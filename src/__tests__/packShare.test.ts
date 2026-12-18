@@ -6,7 +6,6 @@ import { fitLook, lookFits, lookRenderOptions, loadLook, saveLook, type WorkoutL
 import { qualityWorkout } from '@/lib/quality-session/server';
 import type { FeedItem } from '@/lib/feed/project';
 import type { ParsedWorkout } from '@/lib/ai/types';
-import he from '../../messages/he.json';
 
 /**
  * One look, every pack (Ofer 2026-10-20, mockups/post-session/v2): the look picked on
@@ -101,16 +100,14 @@ describe('the wiring', () => {
     const flow = read('components/share/PackShareFlow.tsx');
     expect(flow).toMatch(/renderShareCard\(it, WORKOUT_CARD_TEXT\[fitted\.cardLang\], lookRenderOptions\(fitted, subject/);
     expect(flow).toMatch(/navigator\.canShare\?\.\(\{ files \}\)/);
-    // The photo choice's copy is in messages (i18n sweep 6): the keys here, the words in he.json.
-    expect(flow).toContain("t('samePhoto')");
-    expect(flow).toContain("t('eachPhoto')");
-    expect(he.packShareFlow.samePhoto).toBe('אותה תמונה לכולם');
-    expect(he.packShareFlow.eachPhoto).toBe('תמונה לכל דבוקה');
+    expect(flow).toMatch(/t\('photoSame'\)/);
+    expect(flow).toMatch(/t\('photoEach'\)/);
   });
   it('the feed shows two separate staff cards, both to the quality-session people', () => {
     const feed = read('app/(app)/feed/page.tsx');
     expect(feed).toMatch(/<StaffSessionPhotos enabled=\{isStaff && qsAccess\} \/>/);
-    expect(read('components/feed/StaffSessionPhotos.tsx')).toMatch(/תמונות מהאימון/);
+    expect(read('components/feed/StaffSessionPhotos.tsx')).toMatch(/useTranslations\('staffSessionPhotos'\)/);
+    expect(readFileSync(join(__dirname, '../../messages/he.json'), 'utf8')).toMatch(/"title": "תמונות מהאימון"/);
     const row = read('components/feed/QualitySessionRow.tsx');
     expect(row).toMatch(/שיתוף הדבוקות/);
     expect(row).toMatch(/&all=1/);

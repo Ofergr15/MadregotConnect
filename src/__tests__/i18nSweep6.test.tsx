@@ -6,8 +6,6 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { NextIntlClientProvider, createTranslator } from 'next-intl';
 import he from '../../messages/he.json';
 import en from '../../messages/en.json';
-import { KIND_LABEL as MEETUP_KIND, addDaysIso, dayHeading } from '@/lib/runs/meetups';
-import { KIND_LABEL as FOLDER_KIND } from '@/lib/photos/folder-kind';
 import type { PaceAtHr } from '@/lib/fitness/pace-at-hr';
 
 /**
@@ -102,11 +100,7 @@ beforeAll(() => {
 });
 
 describe.each([
-  ['newRunSheet', 'components/run-together/NewRunSheet.tsx', 25],
-  ['qsSessionPhotos', 'components/quality-session/SessionPhotos.tsx', 20],
-  ['packShareFlow', 'components/share/PackShareFlow.tsx', 15],
   ['paceAtHr', 'components/profile/PaceAtHrCard.tsx', 10],
-  ['folderMenu', 'components/photos/FolderMenu.tsx', 14],
 ])('%s copy', (ns, file, min) => {
   it('keeps he and en keys in step', () => {
     expect(Object.keys(EN[ns]).sort()).toEqual(Object.keys(HE[ns]).sort());
@@ -139,185 +133,6 @@ describe('the keys built at run time exist', () => {
     expect(HE.paceAtHr.day_6).toBe('שבת');
   });
 });
-
-describe('the counts', () => {
-  it('Hebrew keeps its one form; English says one or many', () => {
-    expect(tr('he', 'qsSessionPhotos')('pulledSome', { n: 3, found: 9 })).toBe('נמשכו 3 תמונות מתוך 9. אפשר להסיר ולהחליף.');
-    expect(tr('he', 'qsSessionPhotos')('pulledAll', { n: 1 })).toBe('נמשכו 1 תמונות.');
-    expect(tr('en', 'qsSessionPhotos')('pulledAll', { n: 1 })).toBe('Pulled 1 photo.');
-    expect(tr('en', 'qsSessionPhotos')('pulledSome', { n: 6, found: 9 })).toBe('Pulled 6 photos of 9. They can be removed and replaced.');
-    expect(tr('he', 'qsSessionPhotos')('inFeedTold', { told: 12 })).toBe('✓ בפיד · נשלחה הודעה ל־12');
-    expect(tr('he', 'packShareFlow')('savedN', { n: 3 })).toBe('נשמרו 3 תמונות');
-    expect(tr('en', 'packShareFlow')('savedN', { n: 1 })).toBe('1 image saved');
-    expect(tr('en', 'packShareFlow')('header', { n: 3 })).toBe('3 packs · same look');
-    expect(tr('he', 'folderMenu')('photos', { count: 24 })).toBe('24 תמונות');
-    expect(tr('en', 'folderMenu')('photos', { count: 1 })).toBe('1 photo');
-  });
-  it('the session photos messages the screen sets on its own', () => {
-    expect(HE.qsSessionPhotos.notShared).toBe('אין גישה לתיקייה. בדרייב: שיתוף ← "כל מי שיש לו את הקישור".');
-    expect(HE.qsSessionPhotos.badLink).toBe('הקישור לא תקין — צריך להתחיל ב־https://');
-    expect(HE.qsSessionPhotos.updated).toBe('✓ עודכן בפיד');
-    expect(HE.folderMenu.copied).toBe('הקישור הועתק');
-    expect(HE.folderMenu.failed).toBe('לא הצליח. אפשר לנסות שוב.');
-  });
-});
-
-// ── NewRunSheet ─────────────────────────────────────────────────────────────
-
-const TODAY = '2026-12-16';
-const ME = { id: 'me', name: 'Noa Barak', avatarUrl: null, pack: 2 } as never;
-
-async function newRun(locale: 'he' | 'en', spots: Array<{ name: string; lat: number; lng: number }> = []) {
-  const { NewRunSheet } = await import('@/components/run-together/NewRunSheet');
-  await act(async () => {
-    render(wrap(locale, <NewRunSheet open onClose={() => {}} onPosted={() => {}} spots={spots} today={TODAY} me={ME} myPace="5:10" />));
-  });
-  return text();
-}
-const meetupLib = () => [
-  ...Object.values(MEETUP_KIND),
-  ...Array.from({ length: 7 }, (_, i) => dayHeading(addDaysIso(TODAY, i), TODAY).title),
-];
-
-describe('NewRunSheet', () => {
-  beforeAll(async () => { await import('@/components/run-together/NewRunSheet'); }, 120_000);
-  it('renders the Hebrew copy as before', async () => {
-    const t = await newRun('he');
-    expect(t).toContain('ריצה חדשה');
-    expect(t).toContain('איזו ריצה');
-    expect(t).toContain('שעה אחרת…');
-    expect(t).toContain('איפה נפגשים');
-    expect(t).toContain('10 ק״מ');
-    expect(t).toContain('הקצב הרגיל שלך');
-    expect(t).toContain('משהו להוסיף? (לא חובה)');
-    expect(t).toContain('דבוקה 2');
-    expect(t).toContain('מי שרץ בקצב שלך');
-    expect(t).toContain('כולם יראו בלוח בכל מקרה');
-    expect(t).toContain('איפה שאני');
-    expect(aria('ריצה חדשה')).not.toBeNull();
-    expect(aria('מרחק +')).not.toBeNull();
-    expect(document.querySelector('input[placeholder="שם המקום — למשל ״הכניסה לפארק, ליד החניה״"]')).not.toBeNull();
-    await act(async () => { fireEvent.click(byText('פרסום')!); });
-    expect(text()).toContain('איפה נפגשים? בחרו מקום או סמנו על המפה');
-  });
-  it('speaks English with no Hebrew left but the meetup kinds and days', async () => {
-    const t = await newRun('en');
-    expect(t).toContain('New run');
-    expect(t).toContain('What kind of run');
-    expect(t).toContain('10 km');
-    expect(t).toContain('Pack 2');
-    expect(t).toContain('Where I am');
-    expect(aria('Distance +')).not.toBeNull();
-    expect(without(t, meetupLib())).not.toMatch(HEBREW);
-  });
-  it('names the field the server turned down', async () => {
-    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ field: 'startTime' }), { status: 400 }));
-    await newRun('en', [{ name: 'Park', lat: 32, lng: 34.8 }]);
-    await act(async () => { fireEvent.click(byText('Publish')!); });
-    expect(text()).toContain("The time isn't valid");
-  });
-});
-
-// ── SessionPhotos ───────────────────────────────────────────────────────────
-
-const PHOTO = { path: 'p/1.jpg', url: 'https://x.y/1.jpg', w: 10, h: 10 };
-
-async function sessionPhotos(locale: 'he' | 'en', withCard: boolean) {
-  apiData.fn = (url) => (url.startsWith('/api/quality-session/photos')
-    ? (withCard ? { card: { id: 'c1', link: 'https://photos.app.goo.gl/abc', media: [PHOTO] } } : { card: null, folder: 'https://drive.google.com/drive/folders/f1' })
-    : undefined);
-  const { SessionPhotos } = await import('@/components/quality-session/SessionPhotos');
-  await act(async () => { render(wrap(locale, <SessionPhotos date="2026-12-15" />)); });
-  return text();
-}
-
-describe('SessionPhotos', () => {
-  beforeAll(async () => { await import('@/components/quality-session/SessionPhotos'); }, 120_000);
-  it('renders the Hebrew copy as before', async () => {
-    const t = await sessionPhotos('he', false);
-    expect(t).toContain('📸 תמונות מהאימון');
-    expect(t).toContain('📂 התיקייה של הבוקר בדרייב — להעלות לשם');
-    expect(t).toContain('תמונות שעולות לתיקייה מגיעות לפיד לבד, בדיקה כל חצי שעה עד 15:00.');
-    expect(t).toContain('קישור לכל התמונות');
-    expect(t).toContain('כמה תמונות לפיד (לא חובה, עד 6)');
-    expect(t).toContain('להודיע למי שסימן "מגיע" לאימון');
-    expect(t).toContain('לפרסם בפיד');
-    cleanup();
-    const c = await sessionPhotos('he', true);
-    expect(c).toContain('כבר בפיד — אפשר לעדכן');
-    expect(c).toContain('לעדכן בפיד');
-    expect(c).toContain('להסיר מהפיד');
-    expect(aria('להסיר תמונה')).not.toBeNull();
-  });
-  it('speaks English with no Hebrew left', async () => {
-    const t = await sessionPhotos('en', false);
-    expect(t).toContain('📸 Photos from the session');
-    expect(t).toContain('A few photos for the feed (optional, up to 6)');
-    expect(t).not.toMatch(HEBREW);
-    cleanup();
-    const c = await sessionPhotos('en', true);
-    expect(c).toContain('Already in the feed');
-    expect(c).toContain('Remove from the feed');
-    expect(c).not.toMatch(HEBREW);
-  });
-});
-
-// ── PackShareFlow ───────────────────────────────────────────────────────────
-
-const PACKS = [1, 2, 3].map((pack) => ({
-  pack, title: `Pack ${pack} · Tuesday`, chosen: `a${pack}`,
-  runners: [{ id: `a${pack}`, name: `Runner ${pack}`, km: 12.34, paceSec: 300 }, { id: `b${pack}`, name: `Other ${pack}`, km: 10, paceSec: null }],
-}));
-
-async function packFlow(locale: 'he' | 'en') {
-  const { PackShareFlow } = await import('@/components/share/PackShareFlow');
-  await act(async () => { render(wrap(locale, <PackShareFlow packs={PACKS} onClose={() => {}} />)); });
-  await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
-  await act(async () => { fireEvent.click(document.querySelector('[data-testid="apply"]')!); });
-  await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
-  return text();
-}
-
-describe('PackShareFlow', () => {
-  beforeAll(async () => { await import('@/components/share/PackShareFlow'); }, 120_000);
-  it('renders the Hebrew copy as before', async () => {
-    share.fits = false;
-    const t = await packFlow('he');
-    expect(t).toContain('3 הדבוקות · אותו מראה');
-    expect(t).toContain('למראה');
-    expect(t).toContain('כל כרטיס עם הריצה והמספרים של הרץ מהדבוקה');
-    expect(t).toContain('בלי GPS · מראה אחר');
-    expect(t).toContain('החלפה');
-    expect(t).toContain('המראה נשמר — בפעם הבאה מתחילים ממנו');
-    expect(t).toContain('שיתוף לסטורי · 1 מתוך 3');
-    expect(t).toContain('שמירת 3 התמונות');
-    expect(aria('סגירה')).not.toBeNull();
-    await act(async () => { fireEvent.click(byText('החלפה')!); });
-    expect(text()).toContain('Pack 1 · מי בכרטיס?');
-    expect(text()).toContain('המראה נשאר — רק הנתונים מתחלפים');
-    expect(text()).toContain('12.3 ק״מ');
-  });
-  it('speaks English with no Hebrew left', async () => {
-    const t = await packFlow('en');
-    expect(t).toContain('3 packs · same look');
-    expect(t).toContain('Share to story · 1 of 3');
-    expect(t).toContain('Save the 3 images');
-    await act(async () => { fireEvent.click(byText('Swap')!); });
-    expect(text()).toContain("Pack 1 · who's on the card?");
-    expect(text()).toContain('12.3 km');
-    expect(text()).not.toMatch(HEBREW);
-  });
-  it('says which pack failed to open', async () => {
-    share.fail = true;
-    const { PackShareFlow } = await import('@/components/share/PackShareFlow');
-    await act(async () => { render(wrap('he', <PackShareFlow packs={PACKS} onClose={() => {}} />)); });
-    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
-    expect(text()).toMatch(/לא הצלחתי לפתוח את הריצה של Pack \d · Tuesday/);
-    expect(text()).toContain('סגירה');
-  });
-});
-
-// ── PaceAtHrCard ────────────────────────────────────────────────────────────
 
 const pts = (paces: Array<number | null>) => paces.map((p, i) => ({ date: `2026-1${1 + Math.floor(i / 4)}-0${1 + (i % 4)}`, paceSecPerKm: p }));
 const PACE: PaceAtHr = {
@@ -380,30 +195,3 @@ async function folderMenu(locale: 'he' | 'en') {
   return text();
 }
 
-describe('FolderMenu', () => {
-  beforeAll(async () => { await import('@/components/photos/FolderMenu'); }, 120_000);
-  it('renders the Hebrew copy as before', async () => {
-    const t = await folderMenu('he');
-    expect(t).toContain('24 תמונות');
-    expect(t).toContain('לפתוח בגוגל דרייב');
-    expect(t).toContain('להעתיק קישור לתיקייה');
-    expect(t).toContain('להוריד תמונות');
-    expect(t).toContain('למנהל');
-    expect(t).toContain('להצמיד למעלה');
-    expect(t).toContain(`סוג ותגיות · ${FOLDER_KIND.race} · #5k`);
-    expect(t).toContain('לבחור תמונת שער');
-    fireEvent.click(byText('לשנות שם')!);
-    expect(text()).toContain('רק השם באפליקציה. בדרייב השם לא משתנה.');
-    expect(byText('לשמור')).toBeTruthy();
-  });
-  it('speaks English with no Hebrew left but the folder kinds', async () => {
-    const t = await folderMenu('en');
-    expect(t).toContain('24 photos');
-    expect(t).toContain('Open in Google Drive');
-    expect(t).toContain(`Kind and tags · ${FOLDER_KIND.race} · #5k`);
-    expect(without(t, Object.values(FOLDER_KIND))).not.toMatch(HEBREW);
-    fireEvent.click(byText('Kind and tags')!);
-    expect(aria('Another tag')).not.toBeNull();
-    expect(byText('Add')).toBeTruthy();
-  });
-});

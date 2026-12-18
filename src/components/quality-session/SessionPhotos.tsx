@@ -17,13 +17,11 @@ import { SizedImg } from '@/components/SizedImg';
 // The `!` on the buttons' looks is deliberate: the screen's stylesheet resets
 // every button under .qsx (quality-session.css, `.qsx button{background:none;
 // border:0}`), which outranks a single utility class.
-//
-// Copy lives in messages/{he,en}.json under `qsSessionPhotos` (i18n sweep 6).
 
 interface Card { id: string; link: string; media: FeedMedia[] }
 
 export function SessionPhotos({ date }: { date: string }) {
-  const t = useTranslations('qsSessionPhotos');
+  const t = useTranslations('sessionPhotos');
   const { data, mutate } = useApi<{ card: Card | null; folder?: string | null }>(`/api/quality-session/photos?date=${date}`);
   const card = data?.card ?? null;
   const [link, setLink] = useState('');
@@ -65,9 +63,10 @@ export function SessionPhotos({ date }: { date: string }) {
       }
       setMedia(out.media);
       setPulled(target.trim());
+      // Counts go in as strings so they render unformatted, as the template literal did.
       setMsg(out.found > out.media.length
-        ? t('pulledSome', { n: out.media.length, found: out.found })
-        : t('pulledAll', { n: out.media.length }));
+        ? t('pulledSome', { n: String(out.media.length), found: String(out.found) })
+        : t('pulled', { n: String(out.media.length) }));
     } catch {
       setMsg(t('pullFailed'));
     } finally {
@@ -77,8 +76,8 @@ export function SessionPhotos({ date }: { date: string }) {
   useEffect(() => {
     // Only a fresh album link, and only before anything was picked by hand.
     if (!album || card || pulled === link.trim() || media.length > 0) return;
-    const timer = setTimeout(() => { void pull(link); }, 600);
-    return () => clearTimeout(timer);
+    const t = setTimeout(() => { void pull(link); }, 600);
+    return () => clearTimeout(t);
   }, [link]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pickFiles = async (files: FileList | null) => {
@@ -110,7 +109,7 @@ export function SessionPhotos({ date }: { date: string }) {
       });
       const out = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(out.error || 'failed');
-      setMsg(out.updated ? t('updated') : out.told ? t('inFeedTold', { told: out.told }) : t('inFeed'));
+      setMsg(out.updated ? t('updated') : out.told ? t('publishedTold', { n: String(out.told) }) : t('published'));
       await mutate();
     } catch (e) {
       setMsg((e as Error).message === 'bad-link' ? t('badLink') : t('publishFailed'));
@@ -140,7 +139,7 @@ export function SessionPhotos({ date }: { date: string }) {
         </a>
       )}
       {!card && data?.folder && (
-        <p className="mt-1 text-[11px] text-ink-400">{t('folderNote')}</p>
+        <p className="mt-1 text-[11px] text-ink-400">{t('autoUploadHint')}</p>
       )}
 
       <label className="mt-3 block text-xs font-semibold text-ink-400" htmlFor="qs-photos-link">{t('linkLabel')}</label>
@@ -156,16 +155,16 @@ export function SessionPhotos({ date }: { date: string }) {
       />
       <p className="mt-1 text-[11px] text-ink-400">
         {busy === 'import'
-          ? t('pulling')
-          : album ? t('albumHint') : t('anyLinkHint')}
+          ? t('importing')
+          : album ? t('hintAlbum') : t('hintAny')}
       </p>
       {album && media.length > 0 && pulled !== link.trim() && (
         <button type="button" onClick={() => { setMedia([]); void pull(link); }} className="mt-1 !text-xs font-bold !text-brand-600">
-          {t('pullAgain')}
+          {t('pull')}
         </button>
       )}
 
-      <p className="mt-3 text-xs font-semibold text-ink-400">{t('feedPhotos', { max: MAX_SESSION_PHOTOS })}</p>
+      <p className="mt-3 text-xs font-semibold text-ink-400">{t('feedPhotos', { max: String(MAX_SESSION_PHOTOS) })}</p>
       <div className="mt-1.5 grid grid-cols-4 gap-1.5">
         {media.map((m) => (
           <div key={m.path} className="relative aspect-square overflow-hidden rounded-lg bg-page">
@@ -206,11 +205,11 @@ export function SessionPhotos({ date }: { date: string }) {
         onClick={publish}
         className={cn('mt-3 block min-h-[48px] w-full !rounded-pill !bg-brand-600 !text-center text-[15px] font-extrabold !text-white', (!ok || busy) && 'opacity-50')}
       >
-        {busy === 'publish' ? t('publishing') : card ? t('updateInFeed') : t('publishToFeed')}
+        {busy === 'publish' ? t('publishing') : card ? t('update') : t('publish')}
       </button>
       {card && (
         <button type="button" disabled={busy !== null} onClick={remove} className="mt-2 block min-h-[40px] w-full !text-center text-sm font-bold !text-ink-400">
-          {t('removeFromFeed')}
+          {t('remove')}
         </button>
       )}
       {msg && <p className="mt-2 text-center text-sm font-semibold text-ink-700">{msg}</p>}

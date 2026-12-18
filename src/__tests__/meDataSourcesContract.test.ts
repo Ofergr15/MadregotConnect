@@ -71,8 +71,8 @@ describe('GET /api/me/data-sources — native contract', () => {
     expect(r.status).toBe(200);
     expectIosContract('me.data-sources', r.body);
     expect(r.body).toEqual({
-      garmin: { state: 'not_connected', lastSyncAt: null, nextSyncAt: null, connectedAt: null, connectedVia: null },
-      strava: { state: 'not_connected', lastSyncAt: null, nextSyncAt: null, connectedAt: null, connectedVia: null },
+      garmin: { state: 'not_connected', lastSyncAt: null, nextSyncAt: null, connectedAt: null, connectedVia: null, needsReauth: false, reauthSince: null },
+      strava: { state: 'not_connected', lastSyncAt: null, nextSyncAt: null, connectedAt: null, connectedVia: null, needsReauth: false, reauthSince: null },
       primary: null,
       lastRunAt: null,
       recentRuns: [],
@@ -118,6 +118,10 @@ describe('GET /api/me/data-sources — native contract', () => {
     const r = await get();
     expectIosContract('me.data-sources', r.body);
     expect(r.body.garmin.state).toBe('needs_reauth');
+    // Q-192: the flag spelled out, with the streak's start; Strava (working) is not flagged.
+    expect(r.body.garmin.needsReauth).toBe(true);
+    expect(r.body.garmin.reauthSince).toBe(db.tables.athletes[0].garmin_auth_failed_at);
+    expect(r.body.strava.needsReauth).toBe(false);
     expect(r.body.primary).toBe('strava');
 
     db = createMemoryDb({ schema: SCHEMA });

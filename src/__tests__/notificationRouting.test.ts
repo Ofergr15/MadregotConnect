@@ -67,8 +67,9 @@ const push = {
 };
 vi.mock('@/lib/push', () => push);
 
-const { recipientsForKind, rolesForKind, routingMatrix } = await import('@/lib/notifications/routing');
+const { ROUTABLE_ROLES, recipientsForKind, rolesForKind, routingMatrix } = await import('@/lib/notifications/routing');
 const { notifyStaff } = await import('@/lib/notifications/staff');
+const { SUPER_USER_EMAIL } = await import('@/lib/constants');
 
 /** `[kind, role, enabled]` triples, as the table stores them. */
 const rows = (triples: Array<[string, string, boolean]>) =>
@@ -222,6 +223,134 @@ describe('routingMatrix', () => {
   it('is null when the table is missing, so the screen can say so', async () => {
     answer = () => ({ error: { code: '42P01' } });
     await expect(routingMatrix()).resolves.toBeNull();
+  });
+});
+
+/**
+ * The corners where `null`, `[]` and a hand-written non-staff row meet. Each one
+ * is a table state the SQL editor can produce even though the admin screen can't.
+ */
+describe('null vs [] vs non-staff rows — edge cases', () => {
+  const NON_STAFF = ['runner', 'core_runner', 'viewer', 'u21', 'Admin', ' admin', ''];
+  const ALL_OFF: Array<[string, string, boolean]> = [
+    ['feedback_alert', 'admin', false],
+    ['feedback_alert', 'coach', false],
+    ['feedback_alert', 'academy_coach', false],
+  ];
+  const routed = (
+    triples: Array<[string, string, boolean]>,
+    people: (q: Query) => Result = () => ({ data: [{ id: 'someone' }], error: null }),
+  ) => {
+    answer = (q) => (q.table === 'notification_routing' ? { data: rows(triples), error: null } : people(q));
+  };
+
+  it('offers exactly the staff roles', () => {
+    expect([...ROUTABLE_ROLES]).toEqual(['admin', 'coach', 'academy_coach']);
+  });
+
+  it.each(NON_STAFF)('role %j alone is unconfigured (null), and nobody is looked up', async (role) => {
+    routed([['feedback_alert', role, true]]);
+    await expect(rolesForKind('feedback_alert')).resolves.toBeNull();
+    await expect(recipientsForKind('feedback_alert')).resolves.toBeNull();
+    expect(athletesCalls()).toHaveLength(0);
+  });
+
+  it.each(NON_STAFF)('role %j switched on does not undo "nobody" ([])', async (role) => {
+    routed([...ALL_OFF, ['feedback_alert', role, true]]);
+    await expect(rolesForKind('feedback_alert')).resolves.toEqual([]);
+    await expect(recipientsForKind('feedback_alert')).resolves.toEqual([]);
+    expect(athletesCalls()).toHaveLength(0);
+  });
+
+  it('one staff row switched off is already a configuration: [] and not null', async () => {
+    routed([['feedback_alert', 'coach', false]]);
+    await expect(recipientsForKind('feedback_alert')).resolves.toEqual([]);
+    expect(athletesCalls()).toHaveLength(0);
+  });
+
+  it('reads a NULL enabled as off, so the kind is [] and not null', async () => {
+    answer = () => ({ data: [{ kind: 'feedback_alert', role: 'admin', enabled: null }], error: null });
+    await expect(routingMatrix()).resolves.toEqual({ feedback_alert: { admin: false } });
+    await expect(recipientsForKind('feedback_alert')).resolves.toEqual([]);
+  });
+
+  it('keeps kinds apart: off, on and runner-only in one table give three answers', async () => {
+    routed(
+      [...ALL_OFF, ['store_order', 'coach', true], ['pain_report', 'runner', true]],
+      () => ({ data: [{ id: 'coach-1' }], error: null }),
+    );
+    await expect(recipientsForKind('feedback_alert')).resolves.toEqual([]);
+    await expect(recipientsForKind('store_order')).resolves.toEqual(['coach-1']);
+    await expect(recipientsForKind('pain_report')).resolves.toBeNull();
+  });
+
+  it.each([{ data: [] }, { data: null }])('an existing table with no rows (%j) is {} for the screen, null for a sender', async ({ data }) => {
+    // Unlike a missing table, where the matrix itself is null.
+    answer = () => ({ data: data as unknown as Result['data'], error: null });
+    await expect(routingMatrix()).resolves.toEqual({});
+    await expect(recipientsForKind('feedback_alert')).resolves.toBeNull();
+  });
+
+  it('an unrecognised database error is unconfigured too, never a throw', async () => {
+    answer = () => ({ error: { code: '57014' } });
+    await expect(routingMatrix()).resolves.toBeNull();
+    await expect(rolesForKind('feedback_alert')).resolves.toBeNull();
+    await expect(recipientsForKind('feedback_alert')).resolves.toBeNull();
+  });
+
+  it('a role that is on but held by nobody is [], not a fallback', async () => {
+    routed([['feedback_alert', 'academy_coach', true]], () => ({ data: [], error: null }));
+    await expect(recipientsForKind('feedback_alert')).resolves.toEqual([]);
+    expect(athletesCalls()).toHaveLength(1);
+  });
+
+  it('returns null when the people read throws', async () => {
+    routed([['feedback_alert', 'coach', true]], () => { throw new Error('connection refused'); });
+    await expect(recipientsForKind('feedback_alert')).resolves.toBeNull();
+  });
+
+  it('finds the owner by address even when no row holds the admin role', async () => {
+    routed(
+      [['feedback_alert', 'admin', true]],
+      (q) => ({ data: q.column === 'email' ? [{ id: 'owner' }] : [], error: null }),
+    );
+    await expect(recipientsForKind('feedback_alert')).resolves.toEqual(['owner']);
+    expect(athletesCalls().find((c) => c.column === 'email')?.value).toBe(SUPER_USER_EMAIL);
+  });
+
+  it('a failed owner lookup still reaches the admins', async () => {
+    routed(
+      [['feedback_alert', 'admin', true]],
+      (q) => (q.column === 'email' ? { error: { code: '08006' } } : { data: [{ id: 'admin-1' }], error: null }),
+    );
+    await expect(recipientsForKind('feedback_alert')).resolves.toEqual(['admin-1']);
+  });
+
+  const sendPain = () => notifyStaff({
+    kind: 'feedback_alert',
+    url: '/dashboard',
+    tag: 'feedback_alert',
+    category: 'management',
+    copy: () => ({ title: 'x', body: 'y' }),
+  });
+
+  it('notifyStaff: a runner-only rule goes to the admin fallback, never to the runners', async () => {
+    routed(
+      [['feedback_alert', 'runner', true]],
+      (q) => {
+        if (q.column === 'email') return { data: [], error: null }; // the owner, not under test here
+        return { data: [{ id: q.value === 'admin' ? 'admin-1' : 'runner-1' }], error: null };
+      },
+    );
+    await sendPain();
+    expect(push.subscriptionsForAthletes).toHaveBeenCalledWith(['admin-1']);
+  });
+
+  it('notifyStaff: staff all off plus a runner row on sends to nobody', async () => {
+    routed([...ALL_OFF, ['feedback_alert', 'runner', true]]);
+    await expect(sendPain()).resolves.toEqual({ recipients: 0, sent: 0 });
+    expect(athletesCalls()).toHaveLength(0);
+    expect(push.subscriptionsForAthletes).not.toHaveBeenCalled();
   });
 });
 

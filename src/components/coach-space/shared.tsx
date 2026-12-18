@@ -6,6 +6,7 @@
 
 import { createContext, useContext, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { useTranslations } from 'next-intl';
 import { cn, israelToday, planWeekStartOf } from '@/lib/utils';
 import { useApi } from '@/lib/api';
 import { COACH_ID } from '@/lib/constants';
@@ -37,10 +38,11 @@ export function CardHead({ title, side }: { title: React.ReactNode; side?: React
 }
 
 export function ScreenHeader({ title }: { title: string }) {
+  const t = useTranslations('coachSpaceShell');
   return (
     <div className="flex items-end justify-between px-[18px] pb-3 pt-2">
       <div>
-        <p className="text-[12.5px] font-bold text-ink-400">אימונים · מאמן</p>
+        <p className="text-[12.5px] font-bold text-ink-400">{t('kicker')}</p>
         <h1 className="text-[30px] font-black leading-tight tracking-tight text-ink-900">{title}</h1>
       </div>
     </div>
@@ -120,6 +122,7 @@ const RunnerCtx = createContext<(id: string) => void>(() => {});
 export const useOpenRunner = () => useContext(RunnerCtx);
 
 export function CoachSpaceShell({ children }: { children: React.ReactNode }) {
+  const t = useTranslations('coachSpaceShell');
   const identity = useNavIdentity();
   const space = useCoachSpace(identity);
   const [runnerId, setRunnerId] = useState<string | null>(null);
@@ -129,20 +132,20 @@ export function CoachSpaceShell({ children }: { children: React.ReactNode }) {
   if (!space.open) {
     return (
       <div className="px-4 pt-16">
-        <EmptyState title="אזור המאמן עוד כבוי" description="המנהל מדליק אותו בהגדרות" />
-        <Link href="/dashboard/coach-tools" className="mx-auto mt-4 flex min-h-[44px] w-fit items-center rounded-full bg-card px-5 text-sm font-bold text-brand-600">לניהול</Link>
+        <EmptyState title={t('offTitle')} description={t('offBody')} />
+        <Link href="/dashboard/coach-tools" className="mx-auto mt-4 flex min-h-[44px] w-fit items-center rounded-full bg-card px-5 text-sm font-bold text-brand-600">{t('manage')}</Link>
       </div>
     );
   }
   return (
     <RunnerCtx.Provider value={open}>
       {!space.on && (
-        <p className="mx-4 mt-2 rounded-[14px] bg-[#FFF4E5] px-3 py-2 text-[12.5px] font-semibold text-[#7A3E06]">תצוגה מקדימה — אזור המאמן כבוי לכולם</p>
+        <p className="mx-4 mt-2 rounded-[14px] bg-[#FFF4E5] px-3 py-2 text-[12.5px] font-semibold text-[#7A3E06]">{t('preview')}</p>
       )}
       {/* The switch itself, here where it is being judged (admin/super user only — the row hides itself otherwise). */}
       <div className="mx-4 mt-2 overflow-hidden rounded-[14px] bg-card empty:hidden"><CoachSpaceSwitchRow /></div>
       <div className="pb-28">{children}</div>
-      <Sheet open={!!runnerId} onOpenChange={(o) => { if (!o) setRunnerId(null); }} title="כרטיס רץ">
+      <Sheet open={!!runnerId} onOpenChange={(o) => { if (!o) setRunnerId(null); }} title={t('runnerSheet')}>
         {runnerId && <RunnerCard athleteId={runnerId} />}
       </Sheet>
     </RunnerCtx.Provider>

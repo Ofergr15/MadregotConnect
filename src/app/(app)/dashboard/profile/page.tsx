@@ -43,6 +43,7 @@ import { ACADEMY_GUIDE_PATH } from '@/lib/academy/guide';
 import { AdminAccount } from '@/components/admin/AdminAccount';
 import type { GroupedWeeklyPlans } from '@/lib/ai/types';
 import { AthleteLink } from '@/components/AthleteLink';
+import { mfaTapBody, nextResumeSessionId, resumeNeedsRestart } from '@/lib/garmin/mfa-client';
 
 interface FollowedAthlete {
   id: string;
@@ -224,6 +225,8 @@ function ProfileContent() {
   const [mfaRequired, setMfaRequired] = useState(false);
   const [mfaCode, setMfaCode] = useState('');
   const [mfaSessionId, setMfaSessionId] = useState('');
+  // Q-191: set after a rate-limited exchange; the next tap sends this instead of the spent code.
+  const [mfaResumeId, setMfaResumeId] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [syncResult, setSyncResult] = useState<string | null>(null);
   const [hasActivities, setHasActivities] = useState(false);
@@ -1169,11 +1172,12 @@ function ProfileContent() {
                       setGarminLoading(true);
                       try {
                         let authRes;
-                        if (mfaRequired && mfaCode) {
+                        const sentResume = mfaRequired && !!mfaResumeId;
+                        if (mfaRequired && (mfaCode || mfaResumeId)) {
                           authRes = await fetch('/api/garmin/authenticate', {
                             method: 'POST',
                             headers: await apiHeaders(true),
-                            body: JSON.stringify({ email: garminEmail, mfaCode, sessionId: mfaSessionId }),
+                            body: JSON.stringify({ email: garminEmail, ...mfaTapBody(mfaCode, mfaSessionId, mfaResumeId) }),
                           });
                         } else {
                           if (!garminEmail || !garminPassword) { setGarminLoading(false); return; }
@@ -1184,8 +1188,15 @@ function ProfileContent() {
                           });
                         }
                         const authData = await authRes.json();
-                        // Rate-limited after the code was accepted: keep the session so the next tap resumes.
-                        if (authData.resumeSessionId) setMfaSessionId(authData.resumeSessionId);
+                        // Rate-limited after the code was accepted: keep the resume id so the next tap resumes.
+                        setMfaResumeId(nextResumeSessionId(authData));
+                        if (resumeNeedsRestart(sentResume, authRes.ok, authData)) {
+                          setMfaRequired(false);
+                          setMfaCode('');
+                          setGarminError(authData.message || authData.error || 'Authentication failed');
+                          setGarminLoading(false);
+                          return;
+                        }
                         if (authData.mfaRequired) {
                           setMfaRequired(true);
                           setMfaSessionId(authData.sessionId);
@@ -1239,7 +1250,7 @@ function ProfileContent() {
                         setGarminLoading(false);
                       }
                     }}
-                    disabled={garminLoading || (mfaRequired ? !mfaCode : (!garminEmail || !garminPassword))}
+                    disabled={garminLoading || (mfaRequired ? !mfaCode && !mfaResumeId : (!garminEmail || !garminPassword))}
                     className="w-full bg-accent-700 hover:opacity-90 text-white font-semibold px-4 py-2.5 rounded-lg transition-colors disabled:opacity-50 flex items-center justify-center gap-2 text-sm"
                   >
                     {garminLoading ? (
