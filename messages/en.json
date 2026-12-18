@@ -8335,6 +8335,20 @@
     "watchSendMore": "⌚ Send to more people",
     "foodForThis": "Nutrition for this session"
   },
+  "runChatWorkoutCard": {
+    "distanceKm": "{km} km",
+    "distanceM": "{m} m",
+    "kindCooldown": "Cool-down",
+    "kindEasy": "Easy",
+    "kindInterval": "Rep",
+    "kindRecovery": "Recovery",
+    "kindRepeat": "Repeat",
+    "kindRest": "Rest",
+    "kindWarmup": "Warm-up",
+    "minutes": "{min} min",
+    "targetHr": "@ {pct}% HR",
+    "title": "Workout plan"
+  },
   "runPage": {
     "paceNotShown": "Pace isn't shown for this run",
     "power": "Power",
