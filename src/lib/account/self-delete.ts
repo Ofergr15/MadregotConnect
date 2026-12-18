@@ -96,29 +96,53 @@ export interface SelfDeleteResult {
   failed: string[];
 }
 
-/** Buckets that hold a member's own uploads, and how an object is theirs. */
-export const MEMBER_STORAGE: Array<{ bucket: string; layout: 'file' | 'folder' }> = [
-  { bucket: 'avatars', layout: 'file' },      // `${athleteId}.${ext}` (api/athletes/avatar)
-  { bucket: 'feed-media', layout: 'folder' }, // `${athleteId}/${uuid}.${ext}` (api/feed/media)
+/** One `list` call that finds a member's objects: the folder, an optional search, and which names are theirs. */
+interface Listing { prefix: string; search?: string; owns: (name: string) => boolean }
+
+/** Buckets that hold a member's own uploads, and where an object of theirs can be. */
+export const MEMBER_STORAGE: Array<{ bucket: string; listings: (athleteId: string) => Listing[] }> = [
+  {
+    // api/athletes/avatar. Q-190: `${athleteId}/${uuid}.${ext}` + `${athleteId}/sized/…`; uploads
+    // before it were `${athleteId}.${ext}` + `sized/${athleteId}@<size>.webp` at the bucket root.
+    bucket: 'avatars',
+    listings: (id) => [
+      { prefix: '', search: id, owns: (n) => n.startsWith(`${id}.`) },
+      { prefix: 'sized', search: id, owns: (n) => n.startsWith(`${id}@`) },
+      { prefix: id, owns: () => true },
+      { prefix: `${id}/sized`, owns: () => true },
+    ],
+  },
+  {
+    // api/feed/media: `${athleteId}/${uuid}.${ext}` + its variants under `${athleteId}/sized/`.
+    bucket: 'feed-media',
+    listings: (id) => [
+      { prefix: id, owns: () => true },
+      { prefix: `${id}/sized`, owns: () => true },
+    ],
+  },
 ];
 
 /** Delete every object a member uploaded to `bucket`. Returns an error string, or null. */
-async function removeMemberObjects(db: SupabaseClient, athleteId: string, bucket: string, layout: 'file' | 'folder'): Promise<string | null> {
+async function removeMemberObjects(db: SupabaseClient, athleteId: string, bucket: string, listings: Listing[]): Promise<string | null> {
   if (!db.storage) return 'storage client unavailable';
   const store = db.storage.from(bucket);
-  for (let round = 0; round < 50; round++) {
-    const { data, error } = layout === 'folder'
-      ? await store.list(athleteId, { limit: 1000 })
-      : await store.list('', { limit: 1000, search: athleteId });
-    if (error) return error.message;
-    const paths = ((data ?? []) as Array<{ name: string }>)
-      .filter((o) => layout === 'folder' || o.name.startsWith(`${athleteId}.`))
-      .map((o) => (layout === 'folder' ? `${athleteId}/${o.name}` : o.name));
-    if (paths.length === 0) return null;
-    const { error: rmError } = await store.remove(paths);
-    if (rmError) return rmError.message;
+  for (const { prefix, search, owns } of listings) {
+    let done = false;
+    for (let round = 0; round < 50 && !done; round++) {
+      const { data, error } = await store.list(prefix, search ? { limit: 1000, search } : { limit: 1000 });
+      if (error) return error.message;
+      // A sub-folder comes back as an entry with `id: null`: not an object, and removing it
+      // is a no-op that would find it again every round. Its files have their own listing.
+      const paths = ((data ?? []) as Array<{ name: string; id?: string | null }>)
+        .filter((o) => o.id !== null && !o.name.includes('/') && owns(o.name))
+        .map((o) => (prefix ? `${prefix}/${o.name}` : o.name));
+      if (paths.length === 0) { done = true; break; }
+      const { error: rmError } = await store.remove(paths);
+      if (rmError) return rmError.message;
+    }
+    if (!done) return 'too many objects';
   }
-  return 'too many objects';
+  return null;
 }
 
 /**
@@ -144,8 +168,8 @@ export async function eraseMemberContent(db: SupabaseClient, athleteId: string):
   const cErr = c1 ?? c2;
   if (cErr && !missing(cErr)) failed.push(`feed_comments: ${cErr.message}`);
 
-  for (const { bucket, layout } of MEMBER_STORAGE) {
-    const e = await removeMemberObjects(db, athleteId, bucket, layout);
+  for (const { bucket, listings } of MEMBER_STORAGE) {
+    const e = await removeMemberObjects(db, athleteId, bucket, listings(athleteId));
     if (e) failed.push(`storage ${bucket}: ${e}`);
   }
   return failed;
