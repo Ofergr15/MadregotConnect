@@ -146,6 +146,5 @@
   "components/share/WeekShareEditor.tsx",
   "components/share/WorkoutShareEditor.tsx",
   "components/stories/StoryPerson.tsx",
-  "components/stories/StoryTesterBar.tsx",
   "components/trainee/WeekRows.tsx"
 ]
