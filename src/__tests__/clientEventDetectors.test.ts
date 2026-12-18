@@ -348,7 +348,8 @@ describe('our own api answering 5xx', () => {
   it('sends the session token with every report, including the one on the way out', () => {
     const src = read('components/ClientEventReporter.tsx');
     expect(src).toMatch(/bearerHeaders\(/);
-    expect(src).toMatch(/headers: \{ 'Content-Type': 'application\/json', \.\.\.auth \}/);
+    // Q-197: the display-mode header rides along; the token must still be on every post.
+    expect(src).toMatch(/headers: \{ 'Content-Type': 'application\/json',[^}]*\.\.\.auth \}/);
     expect(src).not.toMatch(/navigator\.sendBeacon\(/);
     expect(src).toMatch(/keepalive: true/);
   });
