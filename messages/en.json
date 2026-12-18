@@ -12362,5 +12362,29 @@
     "manage": "Manage",
     "preview": "Preview — the coach space is off for everyone",
     "runnerSheet": "Runner card"
+  },
+  "coachSpaceWeek": {
+    "title": "This week",
+    "noPlan": "No plan yet",
+    "draft": "Draft · not yet published to runners",
+    "banner": "This week · <b>{range}</b> — {status}",
+    "publish": "Publish",
+    "team": "Group session",
+    "publishedWatch": "Published · <b>{count}</b> on watch",
+    "published": "Published",
+    "notPublished": "Not published",
+    "rest": "Rest",
+    "noPlanDay": "No plan",
+    "kmByPack": "Km this week by pack",
+    "soFar": "So far",
+    "noRuns": "No runs this week yet",
+    "kmUnit": "km",
+    "runners": "<b>{count}</b> runners",
+    "quietTitle": "Haven't run this week · <b>{count}</b>",
+    "allRan": "Everyone has run this week",
+    "lastWeek": "Last week: <b>{km}</b> km",
+    "notLastWeek": "Not last week either",
+    "noWatch": "No watch",
+    "toCard": "Open card"
   }
 }

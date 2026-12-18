@@ -12362,5 +12362,29 @@
     "manage": "לניהול",
     "preview": "תצוגה מקדימה — אזור המאמן כבוי לכולם",
     "runnerSheet": "כרטיס רץ"
+  },
+  "coachSpaceWeek": {
+    "title": "השבוע",
+    "noPlan": "עוד אין תוכנית",
+    "draft": "טיוטה · עוד לא פורסמה לרצים",
+    "banner": "השבוע · <b>{range}</b> — {status}",
+    "publish": "לפרסם",
+    "team": "קבוצתי",
+    "publishedWatch": "פורסם · <b>{count}</b> בשעון",
+    "published": "פורסם",
+    "notPublished": "לא פורסם",
+    "rest": "מנוחה",
+    "noPlanDay": "אין תוכנית",
+    "kmByPack": "ק״מ השבוע לפי דבוקה",
+    "soFar": "עד עכשיו",
+    "noRuns": "עוד אין ריצות השבוע",
+    "kmUnit": "ק״מ",
+    "runners": "<b>{count}</b> רצים",
+    "quietTitle": "עוד לא רצו השבוע · <b>{count}</b>",
+    "allRan": "כולם כבר רצו השבוע",
+    "lastWeek": "שבוע שעבר: <b>{km}</b> ק״מ",
+    "notLastWeek": "גם לא בשבוע שעבר",
+    "noWatch": "בלי שעון",
+    "toCard": "לכרטיס"
   }
 }
