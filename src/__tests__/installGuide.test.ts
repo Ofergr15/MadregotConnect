@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
 import { join } from 'path';
+import he from '../../messages/he.json';
 import { classifyPlatform, iosMajor, otherSafari } from '@/lib/install/platform';
 import { stepsFor, INSTALL_STEPS } from '@/lib/install/steps';
 
@@ -96,14 +97,17 @@ describe('where it shows', () => {
     expect(g).toMatch(/setVideo\(forceVideo === true && p !== 'desktop' && p !== 'standalone'\);/);
     expect(g).not.toMatch(/הסרטון שוב/);
     expect(g).toMatch(/localStorage\.setItem\(VIDEO_SEEN_KEY, '1'\)/);
-    expect(g).toMatch(/דילוג ←/);
+    expect(g).toMatch(/\{t\('skip'\)\}/);
+    expect(he.installGuide.skip).toBe('דילוג ←');
+    expect(Object.values(he.installGuide).join(' ')).not.toMatch(/הסרטון שוב/);
   });
 
   it('one fixed bottom bar: "done, next" / "finished", and "looks different" as a full secondary', () => {
     const g = read('components/install/InstallGuide.tsx');
-    expect(g).toMatch(/<PrimaryButton onClick=\{\(\) => setStep\(step \+ 1\)\}>עשיתי, הבא<\/PrimaryButton>/);
-    expect(g).toMatch(/<PrimaryButton onClick=\{onDone \?\? onLater\}>סיימתי<\/PrimaryButton>/);
-    expect(g).toMatch(/<SecondaryButton onClick=\{\(\) => \{ setPlatform\(otherSafari\(platform\)\); setStep\(0\); \}\}>אצלי זה נראה אחרת<\/SecondaryButton>/);
+    expect(g).toMatch(/<PrimaryButton onClick=\{\(\) => setStep\(step \+ 1\)\}>\{t\('next'\)\}<\/PrimaryButton>/);
+    expect(g).toMatch(/<PrimaryButton onClick=\{onDone \?\? onLater\}>\{t\('done'\)\}<\/PrimaryButton>/);
+    expect(g).toMatch(/<SecondaryButton onClick=\{\(\) => \{ setPlatform\(otherSafari\(platform\)\); setStep\(0\); \}\}>\{t\('looksDifferent'\)\}<\/SecondaryButton>/);
+    expect([he.installGuide.next, he.installGuide.done, he.installGuide.looksDifferent]).toEqual(['עשיתי, הבא', 'סיימתי', 'אצלי זה נראה אחרת']);
     // The picture is capped so nothing is pushed below the fold.
     expect(g).toMatch(/maxHeight: '52dvh'/);
     // The arrow toward Safari's button is in the flow, never over the text.

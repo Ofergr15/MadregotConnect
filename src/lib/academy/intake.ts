@@ -92,3 +92,26 @@ export function numberOnly(raw: string, decimal: boolean): string {
   const [whole, ...rest] = raw.replace(',', '.').replace(/[^\d.]/g, '').split('.');
   return rest.length ? `${whole}.${rest.join('')}` : whole;
 }
+
+/**
+ * Q-174: the academy form's phone is optional (App Store 5.1.1(v), same as #920 for U21).
+ * Missing, null or blank passes; anything else must read as a phone number:
+ *   - an Israeli number, written any of the usual ways: `050-1234567`, `03 123 4567`,
+ *     `+972 50 123 4567`, `972501234567`, or `501234567` (a spreadsheet that dropped the
+ *     leading 0 — imported cards carry what the academy's file had);
+ *   - or a number abroad in international form: `+` and 8–15 digits.
+ * Returns 'invalid' for anything else (including a non-string), null when it is fine.
+ */
+export function phoneProblem(raw: unknown): 'invalid' | null {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== 'string') return 'invalid';
+  const s = raw.trim();
+  if (!s) return null;
+  if (!/^\+?[\d\s\-().]+$/.test(s)) return 'invalid';
+  const intl = s.startsWith('+');
+  let d = s.replace(/\D/g, '');
+  if (d.startsWith('972')) d = `0${d.slice(3)}`;
+  else if (intl) return /^\d{8,15}$/.test(d) ? null : 'invalid';
+  if (/^5\d{8}$/.test(d)) d = `0${d}`;
+  return /^0\d{8,9}$/.test(d) ? null : 'invalid';
+}

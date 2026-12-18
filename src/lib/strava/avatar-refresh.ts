@@ -3,6 +3,7 @@ import { decrypt } from '@/lib/encryption';
 import { israelToday } from '@/lib/utils';
 import { getValidStravaToken } from './enrich';
 import type { StravaTokens } from './client';
+import { stravaApiFetch } from '@/lib/outbound/strava-gateway';
 
 // A member's Strava photo, kept current. The avatar URL is written only when someone
 // signs in with Strava (api/strava/callback), and Strava's CDN serves a photo's URL
@@ -55,7 +56,7 @@ export async function refreshStaleStravaAvatars(supabase: SupabaseClient, now = 
     try {
       const token = await getValidStravaToken(supabase, r.id, decrypt(r.strava_auth) as StravaTokens);
       if (!token) { failed += 1; continue; }
-      const res = await fetch('https://www.strava.com/api/v3/athlete', { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8000) });
+      const res = await stravaApiFetch('athlete_avatar', '/athlete', { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8000) }, r.id);
       const photo = res.ok ? pickStravaPhoto(await res.json()) : null;
       // No photo any more: drop the dead URL, so the initials are the answer rather than a 403.
       await supabase.from('athletes').update({ avatar_url: photo }).eq('id', r.id);
