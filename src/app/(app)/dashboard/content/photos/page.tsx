@@ -13,7 +13,7 @@ import { photosWaiting, postsOf, weekFolders, type FolderProposal, type MadeFold
 import { useContentLevels } from '@/components/content/use-hub';
 import { DateTile, Empty, Group, PlusButton, PublishedRow, SectionHead, Toggle, TypePage } from '@/components/content/hub-ui';
 import { useHubContent, usePhotosStatus } from '@/components/content/use-hub';
-import { EditProposalSheet, NewFolderSheet, SOURCE_LABEL, send, whenLabel, type Proposal, type Week } from '@/components/content/PhotoFolders';
+import { EditProposalSheet, NewFolderSheet, send, usePhotoFolderLabels, type Proposal, type Week } from '@/components/content/PhotoFolders';
 
 // ═════════════════════════════════════════════════════════════════════════════
 // תוכן › תמונות (mockup content-v4, 2) — everything the Social screen had, and
@@ -117,6 +117,7 @@ export default function ContentPhotosPage() {
 
 function WeekRow({ row, canAct, onEdit, onChanged }: { row: WeekFolder; canAct: boolean; onEdit: (p: Proposal) => void; onChanged: () => void }) {
   const [busy, setBusy] = useState(false);
+  const { whenLabel, sourceLabel } = usePhotoFolderLabels();
   if (row.state === 'opened') {
     const f = row.folder;
     const count = f.inFeed ? `${f.photos} בפיד` : f.found ? `${f.found} תמונות` : 'עוד ריקה';
@@ -147,7 +148,7 @@ function WeekRow({ row, canAct, onEdit, onChanged }: { row: WeekFolder; canAct: 
         <b dir="auto" className="block truncate text-[15.5px] font-semibold text-ink-900">{p.name}</b>
         <small className="block text-13 text-ink-400">
           {p.tags.map((t) => <span key={t} className="me-1 inline-block rounded-full px-[7px] text-[11px] font-extrabold" style={{ color: tagColor(t), background: `${tagColor(t)}1f` }}>#{t}</span>)}
-          {p.enabled ? `תיפתח ${whenLabel(p.createsAt)}` : `${SOURCE_LABEL[p.source]} · כבוי`}
+          {p.enabled ? `תיפתח ${whenLabel(p.createsAt)}` : `${sourceLabel(p.source)} · כבוי`}
         </small>
         {canAct && <button type="button" onClick={() => onEdit(p)} className="mt-0.5 inline-flex min-h-[32px] items-center text-12 font-bold text-[#007aff]">✏️ עריכה</button>}
       </span>
