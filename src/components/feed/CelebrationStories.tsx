@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { Heart, MessageCircle, Play } from 'lucide-react';
 import { apiFetcher, useApi } from '@/lib/api';
 import { preload } from 'swr';
@@ -85,8 +86,9 @@ interface ClubMessage { id: string; title: string; text: string; href?: string |
 
 /** The Madregot circle, first on the row: the club's message (lib/feed/club-stories.ts). */
 export function ClubCircle({ unseen, hint, hand, onOpen, label, photos }: { unseen: boolean; hint: boolean; hand: boolean; onOpen: () => void; label?: string | null; photos?: boolean }) {
+  const t = useTranslations('celebrationStories');
   return (
-    <button type="button" onClick={onOpen} className="flex w-[72px] shrink-0 flex-col items-center text-center active:opacity-80" aria-label="הודעה ממדרגות">
+    <button type="button" onClick={onOpen} className="flex w-[72px] shrink-0 flex-col items-center text-center active:opacity-80" aria-label={t('clubAria')}>
       <span className={cn('cring brand relative rounded-full p-[3px]', !unseen && 'seen', hint && 'breathe')}>
         {hand && <span aria-hidden className="chand">👆</span>}
         <span className="block rounded-full border-[3px] border-card bg-white">
@@ -96,8 +98,8 @@ export function ClubCircle({ unseen, hint, hand, onOpen, label, photos }: { unse
         {/* New photos from the session: said on the circle itself (Ofer, 2026-10-23). */}
         {photos && <span aria-hidden className="absolute -bottom-0.5 -start-0.5 grid h-6 w-6 place-items-center rounded-full border-2 border-card bg-brand-600 text-[12px]">📸</span>}
       </span>
-      <span className="mt-1.5 w-full truncate text-[12px] font-bold leading-tight text-ink-900">מדרגות</span>
-      <span className={cn('w-full truncate text-[10.5px] leading-tight', photos ? 'font-bold text-brand-600' : 'text-ink-400')}>{label || 'הודעה'}</span>
+      <span className="mt-1.5 w-full truncate text-[12px] font-bold leading-tight text-ink-900">{t('clubName')}</span>
+      <span className={cn('w-full truncate text-[10.5px] leading-tight', photos ? 'font-bold text-brand-600' : 'text-ink-400')}>{label || t('clubLabel')}</span>
     </button>
   );
 }
@@ -107,15 +109,16 @@ export function ClubCircle({ unseen, hint, hand, onOpen, label, photos }: { unse
  * Sunday 20:00 (lib/week-story). Greyed once opened, like the others.
  */
 function WeekCircle({ km, seen, onOpen }: { km: number; seen: boolean; onOpen: () => void }) {
+  const t = useTranslations('celebrationStories');
   return (
-    <button type="button" onClick={onOpen} className="flex w-[72px] shrink-0 flex-col items-center text-center active:opacity-80" aria-label="השבוע שלך">
+    <button type="button" onClick={onOpen} className="flex w-[72px] shrink-0 flex-col items-center text-center active:opacity-80" aria-label={t('weekTitle')}>
       <span className={cn('cring week relative rounded-full p-[3px]', seen && 'seen', !seen && 'breathe')}>
         <span className="block rounded-full border-[3px] border-card">
           <span className="flex h-[54px] w-[54px] items-center justify-center rounded-full bg-gradient-to-b from-brand to-[#0a1080] text-2xl">🏃</span>
         </span>
       </span>
-      <span className="mt-1.5 w-full truncate text-[12px] font-bold leading-tight text-ink-900">השבוע שלך</span>
-      <span className="w-full truncate text-[10.5px] leading-tight text-ink-400"><bdi>{km.toFixed(1)}</bdi> ק״מ</span>
+      <span className="mt-1.5 w-full truncate text-[12px] font-bold leading-tight text-ink-900">{t('weekTitle')}</span>
+      <span className="w-full truncate text-[10.5px] leading-tight text-ink-400">{t.rich('weekKm', { km: km.toFixed(1), n: (c) => <bdi>{c}</bdi> })}</span>
     </button>
   );
 }
@@ -130,6 +133,7 @@ function Slide({ entry, active, onComment, myId, onYear }: {
   /** Opens a birthday person's "השנה שלך" (lib/birthday-year) — every member sees it (Ofer, 2026-10-18). */
   onYear: (story: BirthdayStory) => void;
 }) {
+  const t = useTranslations('celebrationStories');
   const kind = CELEBRATION_TYPES[entry.celebration.type];
   const [liked, setLiked] = useState(entry.item.likedByMe);
   const [likes, setLikes] = useState(entry.item.likeCount);
@@ -184,7 +188,7 @@ function Slide({ entry, active, onComment, myId, onYear }: {
           <span className="flex h-7 w-7 items-center justify-center rounded-full bg-white" style={{ color: kind.accent }}>
             <Play className="h-3 w-3 fill-current" />
           </span>
-          לצפייה בסרטון
+          {t('watchVideo')}
         </a>
       )}
       {story && (
@@ -193,7 +197,7 @@ function Slide({ entry, active, onComment, myId, onYear }: {
           onClick={() => onYear(story)}
           className="mt-3 flex min-h-[50px] w-full items-center justify-center gap-2 rounded-pill bg-gradient-to-l from-brand to-[#0a1080] text-[15px] font-extrabold text-white active:opacity-85"
         >
-          🎬 {story.athleteId === myId ? 'השנה שלך בריצה' : `השנה של ${story.name} בריצה`}
+          🎬 {story.athleteId === myId ? t('yearOwn') : t('yearOf', { name: story.name })}
         </button>
       )}
       {likes > 0 && likers.length > 0 && (
@@ -207,7 +211,9 @@ function Slide({ entry, active, onComment, myId, onYear }: {
           </span>
           <span>
             {likers.slice(0, 2).map((l, i) => <span key={l.athleteId}>{i > 0 && ', '}<b className="font-extrabold">{first(l.name)}</b></span>)}
-            {likes > Math.min(2, likers.length) ? <> ועוד <b className="font-extrabold tabular-nums">{likes - Math.min(2, likers.length)}</b> אהבו</> : likes > 1 ? ' אהבו' : ' ❤️'}
+            {likes > Math.min(2, likers.length)
+              ? t.rich('likersMore', { count: String(likes - Math.min(2, likers.length)), b: (c) => <b className="font-extrabold tabular-nums">{c}</b> })
+              : likes > 1 ? t('likersLiked') : ' ❤️'}
           </span>
         </button>
       )}
@@ -216,12 +222,12 @@ function Slide({ entry, active, onComment, myId, onYear }: {
         <button type="button" onClick={like} aria-pressed={liked}
           className={cn('flex min-h-[44px] items-center gap-2 rounded-pill px-4 text-sm font-bold', liked ? 'bg-accent-red/10 text-accent-red' : 'bg-page text-ink-700')}>
           <Heart key={pop} className={cn('h-[18px] w-[18px]', liked && 'fill-current', pop > 0 && 'pop')} />
-          <span className="tabular-nums">{likes > 0 ? likes : 'מזל טוב'}</span>
+          <span className="tabular-nums">{likes > 0 ? likes : t('likeEmpty')}</span>
         </button>
         <button type="button" onClick={() => onComment(entry.item)}
           className="flex min-h-[44px] items-center gap-2 rounded-pill bg-page px-4 text-sm font-bold text-ink-700">
           <MessageCircle className="h-[18px] w-[18px]" />
-          {entry.item.commentCount > 0 ? <span className="tabular-nums">{entry.item.commentCount}</span> : 'לכתוב ברכה'}
+          {entry.item.commentCount > 0 ? <span className="tabular-nums">{entry.item.commentCount}</span> : t('writeGreeting')}
         </button>
       </div>
     </div>
@@ -229,6 +235,7 @@ function Slide({ entry, active, onComment, myId, onYear }: {
 }
 
 export function CelebrationStories({ onComment }: { onComment: (item: FeedItem) => void }) {
+  const t = useTranslations('celebrationStories');
   const { data } = useApi<{ today: string; entries: Entry[]; club?: ClubMessage[] }>('/api/feed/celebrations');
   const club = useMemo(() => data?.club ?? [], [data]);
   const [clubOpen, setClubOpen] = useState(false);
@@ -348,7 +355,7 @@ export function CelebrationStories({ onComment }: { onComment: (item: FeedItem) 
 
   return (
     <section className="mcel mb-4 rounded-[26px] bg-card px-1.5 pb-3 pt-3 shadow-[0_1px_2px_rgba(0,0,0,0.04)]" dir="rtl">
-      <p className="mb-2 px-2.5 text-[12px] font-extrabold text-ink-400">{entries.length || club.length ? '🎉 חוגגים השבוע' : '🏃 השבוע שלך מוכן'}</p>
+      <p className="mb-2 px-2.5 text-[12px] font-extrabold text-ink-400">{entries.length || club.length ? t('headingCelebrating') : t('headingWeekReady')}</p>
       {/* A sideways scroller clips vertically too: pt/pb keep the ring's top and the ▶ badge inside it. */}
       <div className="strip flex gap-2 overflow-x-auto px-1.5 pb-0.5 pt-2">
         {week && weekKey && (
@@ -405,12 +412,12 @@ export function CelebrationStories({ onComment }: { onComment: (item: FeedItem) 
                 {m.href ? (
                   <>
                     <Link href={m.href} onClick={() => setClubOpen(false)} className="mt-5 flex min-h-[48px] w-full items-center justify-center rounded-2xl bg-brand-600 text-base font-extrabold text-white">
-                      {m.id.startsWith('photos-') ? 'לתמונות ›' : 'לפתוח ›'}
+                      {m.id.startsWith('photos-') ? t('toPhotos') : t('open')}
                     </Link>
-                    <button type="button" onClick={() => setClubOpen(false)} className="mt-2 min-h-[44px] w-full rounded-2xl text-[15px] font-bold text-ink-500">סגירה</button>
+                    <button type="button" onClick={() => setClubOpen(false)} className="mt-2 min-h-[44px] w-full rounded-2xl text-[15px] font-bold text-ink-500">{t('close')}</button>
                   </>
                 ) : (
-                  <button type="button" onClick={() => setClubOpen(false)} className="mt-5 min-h-[48px] w-full rounded-2xl bg-brand-600 text-base font-extrabold text-white">סגירה</button>
+                  <button type="button" onClick={() => setClubOpen(false)} className="mt-5 min-h-[48px] w-full rounded-2xl bg-brand-600 text-base font-extrabold text-white">{t('close')}</button>
                 )}
               </div>
             ))}

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import fs from 'fs';
 import { PHOTOS_STORY_LABEL, photosFolderHref } from '@/lib/feed/club-stories';
+import he from '../../messages/he.json';
 
 // Ofer, 2026-10-23: the "photos are up" message in the Madregot circle had no way to the
 // photos, and nothing under the circle said what it was. And the folders' settings are
@@ -19,8 +20,10 @@ describe('the photos message in the circle', () => {
   });
   it('the sheet has the button, the circle the label', () => {
     const ui = read('src/components/feed/CelebrationStories.tsx');
-    expect(ui).toMatch(/'לתמונות ›'/);
-    expect(ui).toMatch(/\{label \|\| 'הודעה'\}/);
+    expect(ui).toMatch(/m\.id\.startsWith\('photos-'\) \? t\('toPhotos'\)/);
+    expect(ui).toMatch(/\{label \|\| t\('clubLabel'\)\}/);
+    expect(he.celebrationStories.toPhotos).toBe('לתמונות ›');
+    expect(he.celebrationStories.clubLabel).toBe('הודעה');
   });
 });
 
