@@ -11931,6 +11931,19 @@
     "whichTest": "Which test",
     "who": "In the round · {n}"
   },
+  "coachSpaceInsights": {
+    "activeNote": "A runner who ran at least once that week. This week isn't over yet.",
+    "activeTitle": "How many ran each week",
+    "average": "Average <b>{n}</b>",
+    "kmByPack": "Km by pack",
+    "kmTotal": "<b>{total}</b> km over <b>{weeks}</b> weeks",
+    "outOf": "Out of <b>{n}</b>",
+    "pack": "Pack {pack}",
+    "rsvpEmpty": "No RSVPs in the last ten weeks",
+    "rsvpNote": "who tapped “Coming” for each practice",
+    "rsvpTitle": "RSVPs for group practices",
+    "title": "Insights"
+  },
   "updateComposer": {
     "breaking": "Breaking",
     "breakingEditNoPush": "Orange in the stream · editing sends no alert",

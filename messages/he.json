@@ -11931,6 +11931,19 @@
     "whichTest": "איזה טסט",
     "who": "מי בסבב · {n}"
   },
+  "coachSpaceInsights": {
+    "activeNote": "רץ שרץ לפחות פעם אחת בשבוע. השבוע עוד לא נגמר.",
+    "activeTitle": "כמה רצו בכל שבוע",
+    "average": "ממוצע <b>{n}</b>",
+    "kmByPack": "ק״מ לפי דבוקה",
+    "kmTotal": "<b>{total}</b> ק״מ ב־<b>{weeks}</b> שבועות",
+    "outOf": "מתוך <b>{n}</b>",
+    "pack": "דבוקה {pack}",
+    "rsvpEmpty": "אין אישורי הגעה בעשרת השבועות האחרונים",
+    "rsvpNote": "מי שלחץ ״מגיע״ בכל אימון",
+    "rsvpTitle": "אישורי הגעה באימונים קבוצתיים",
+    "title": "תובנות"
+  },
   "updateComposer": {
     "breaking": "מבזק",
     "breakingEditNoPush": "כתום בזרם · לא נשלחת התראה בעריכה",

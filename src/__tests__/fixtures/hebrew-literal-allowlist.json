@@ -117,7 +117,6 @@
   "components/auth/EmailCodeSheet.tsx",
   "components/club-numbers/Partners.tsx",
   "components/club-numbers/charts.tsx",
-  "components/coach-space/Insights.tsx",
   "components/coach-space/RunnerCard.tsx",
   "components/coach-space/Week.tsx",
   "components/coach-space/shared.tsx",
