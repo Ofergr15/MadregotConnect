@@ -4564,6 +4564,53 @@
     "title": "Welcome to the team",
     "titleNamed": "Welcome to the team, {name}"
   },
+  "activityFeed": {
+    "chatWithCoach": "Chat with the coach",
+    "chatWithRunner": "Chat with the runner",
+    "day0": "Sunday",
+    "day1": "Monday",
+    "day2": "Tuesday",
+    "day3": "Wednesday",
+    "day4": "Thursday",
+    "day5": "Friday",
+    "day6": "Saturday",
+    "openFullPage": "Open as a full page",
+    "share": "Share",
+    "shareToFeed": "Share to the feed"
+  },
+  "bottomTabBar": {
+    "appTour": "App tour",
+    "awaitingReply": "{count} waiting for a reply",
+    "backToMyView": "Back to my view",
+    "coachTour": "Coach tour",
+    "coachTourOff": "Coach tour (off for everyone)",
+    "newBadge": "New",
+    "viewAsHeading": "View as a user",
+    "viewAsPerson": "A person…"
+  },
+  "coachPairing": {
+    "change": "Change",
+    "coaches": "Coaches",
+    "edit": "Edit",
+    "noCoach": "No coach"
+  },
+  "tourOverlay": {
+    "loading": "One moment, the screen is loading…",
+    "next": "Next",
+    "skip": "Skip",
+    "tapHighlighted": "👆 Tap the highlighted spot",
+    "typeExample": "✨ Type an example for me"
+  },
+  "weekBoard": {
+    "cancel": "Cancel",
+    "copied": "The group's week was written for {name} — every day can be edited",
+    "failed": "That didn't work — try again",
+    "groupWeek": "The group's week",
+    "replace": "Replace",
+    "replaceWarning": "This replaces the week already sent to {name}.",
+    "takeAndAdjust": "Take and adjust ›",
+    "wholeWeek": "⧉ The whole week from the group"
+  },
   "feed": {
     "composerPlaceholder": "What's new?",
     "pinnedUp": "Pinned to top",
