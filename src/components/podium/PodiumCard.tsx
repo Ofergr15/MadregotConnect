@@ -6,7 +6,7 @@ import { X } from 'lucide-react';
 import { englishName } from '@/lib/podium/model';
 import { useApi } from '@/lib/api';
 import { AUDIENCE_TAG, itemCount, orderTotal, type Approval, type PodiumProduct, type PodiumRound, type RoundState } from '@/lib/podium/model';
-import { shekelRound, timeLeft, whenIL } from '@/components/podium/parts';
+import { shekelRound, useTimeLeft, whenIL } from '@/components/podium/parts';
 
 const HIDE_KEY = 'mc:podium-card-hidden';
 
@@ -20,6 +20,7 @@ interface Resp { round: (PodiumRound & { state: RoundState }) | null; products?:
 export function PodiumCard({ where = 'feed' }: { where?: 'feed' | 'store' }) {
   // The server answers only rounds open to this person (their audience), so no gate here.
   const { data } = useApi<Resp>('/api/podium');
+  const timeLeft = useTimeLeft();
   const round = data?.round;
   // ✕ on the feed once it's done (Ofer 10-26): hidden for THIS stage only, so "closed" or
   // "it's with you" still comes back once. Read after mount — no localStorage in SSR.

@@ -19,7 +19,7 @@ import { laneForBand, laneWorkouts, lanesDiffer, LANE_MARKS, type Lane } from '@
 import {
   entryHeadline, entryShape, entryVolume, filterLibrary, type LibraryEntry,
 } from '@/lib/academy/library';
-import { ZONE_LABEL } from '@/components/academy/libraryText';
+import { useBookVocab, type BookVocab } from '@/components/academy/libraryText';
 import {
   bookEntryIds, materialiseWeek, weekGaps, type PlanSlot, type Recipient,
 } from '@/lib/academy/plan-slot';
@@ -90,7 +90,7 @@ function emptyWorkout(dayOfWeek: number, t: Translate): ParsedWorkout {
  * coach is recognising a session they already know. `stepSummary` would print `@ 4:33` here,
  * which is the one thing an entry cannot honestly say until a trainee is named.
  */
-function bookSummary(entry: Pick<LibraryEntry, 'steps'>, t: Translate): string {
+function bookSummary(entry: Pick<LibraryEntry, 'steps'>, t: Translate, vocab: BookVocab): string {
   const shape = entryShape(entry.steps);
   const { distanceM, durationSec } = entryVolume(entry.steps);
   const headline = entryHeadline(entry.steps);
@@ -98,7 +98,7 @@ function bookSummary(entry: Pick<LibraryEntry, 'steps'>, t: Translate): string {
     ? null
     : headline.kind === 'hr'
       ? t('heartRate')
-      : (headline.zone && ZONE_LABEL[headline.zone]) || t('pctOfThreshold', { pct: String(headline.fastPct) });
+      : vocab.zone(headline.zone) || t('pctOfThreshold', { pct: String(headline.fastPct) });
   // BOTH measures when an entry has both, which most of them do: a 30-minute test opens with
   // a 2 km warm-up, and printing only the kilometres made `טסט 30 דקות` read as a 2 km jog —
   // the thirty minutes, which is the entire session, was the part left off the line.
@@ -151,6 +151,7 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
   // and the send button, greyed; a tap says why rather than sending.
   const readOnly = useViewAsReadOnly();
   const t = useTranslations('academyPlanComposer');
+  const vocab = useBookVocab();
   const locale = useLocale();
   const days = dayNames(t);
   // One board, one or more recipients — "each week the coach decides whether to
@@ -726,7 +727,7 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
                         and the first name on the list is not a neutral choice. */}
                     <div className="text-xs text-ink-400 truncate">
                       {slot.source === 'book'
-                        ? <><span className="font-semibold text-brand-600">{t('bookBadge')}</span> · {bookSummary(slot.entry, t)}</>
+                        ? <><span className="font-semibold text-brand-600">{t('bookBadge')}</span> · {bookSummary(slot.entry, t, vocab)}</>
                         : slot.workout.steps.map(s => stepSummary(s, t)).join(' · ')}
                     </div>
                     {/* On the row and not in the warning stack below, because the answer is about
@@ -1345,6 +1346,7 @@ function BookPicker({
   onClose: () => void;
 }) {
   const t = useTranslations('academyPlanComposer');
+  const vocab = useBookVocab();
   const [q, setQ] = useState('');
   const shown = useMemo(() => {
     const matched = filterLibrary(entries, { query: q });
@@ -1394,7 +1396,7 @@ function BookPicker({
                   which is the same word twice on a line 200px wide. The shape and the effort
                   are what tell two interval sessions apart; the kind tells them apart from
                   nothing. */}
-              <span className="block text-xs text-ink-400 truncate">{bookSummary(entry, t)}</span>
+              <span className="block text-xs text-ink-400 truncate">{bookSummary(entry, t, vocab)}</span>
             </span>
             {/* Which shelf, because pushing the academy's session and pushing your own draft
                 are different acts — and the canon is what the trainee's coach would expect
