@@ -5571,7 +5571,14 @@
     "feedRunsCount": "{count, plural, one {ריצה אחת השבוע} other {# ריצות השבוע}}",
     "feedAll": "הכל",
     "feedImGoing": "אגיע",
-    "feedHide": "להסתיר מהפיד"
+    "feedHide": "להסתיר מהפיד",
+    "packChip": "דבוקה {pack}",
+    "kind_run": "ריצה",
+    "kind_easy": "קלה",
+    "kind_long": "ארוכה",
+    "kind_quality": "איכות",
+    "kind_recovery": "שחרור",
+    "matchBadge": "בקצב שלך"
   },
   "newRunSheet": {
     "audienceClub": "כל המועדון",
@@ -8222,7 +8229,11 @@
     "notComingSet": "סימנתם שלא מגיעים · אפשר לשנות",
     "comingCollapsed": "מגיעים {when} · דבוקה {n}",
     "notComingCollapsed": "לא מגיעים {when}",
-    "collapse": "מזעור"
+    "collapse": "מזעור",
+    "doneToday": "היום · בוצע",
+    "time": "זמן",
+    "perKm": "לק״מ",
+    "nextWorkout": "האימון הבא"
   },
   "pack": {
     "notFound": "הדבוקה לא נמצאה",
@@ -8771,7 +8782,19 @@
     "save": "שמירה",
     "next": "התמונה הבאה",
     "prev": "התמונה הקודמת",
-    "openInDrive": "פתיחה ב-Drive"
+    "openInDrive": "פתיחה ב-Drive",
+    "videoCantPlay": "אי אפשר לנגן את הסרטון הזה בטלפון הזה",
+    "download": "להוריד",
+    "kindVideo": "סרטון",
+    "kindPhoto": "תמונה",
+    "counter": "{kind} <num>{n}</num> מתוך <num>{total}</num>",
+    "soundOn": "להפעיל קול",
+    "soundOff": "להשתיק",
+    "filterAll": "הכל",
+    "filterPhotos": "תמונות",
+    "filterVideos": "סרטונים",
+    "cover": "שער",
+    "kindN": "{kind} {n}"
   },
   "albums": {
     "title": "אלבומים",
@@ -12347,6 +12370,56 @@
     "title": "בדיקת נתונים של המתאמנים",
     "legend": "מה יש לכל מתאמן, ומה הוא יראה בכל מסך. ✓ מלא · ≈ הערכה · … לומד · ✗ חסר",
     "loading": "טוען… (עד חצי דקה)"
+  },
+  "coachSpaceShell": {
+    "kicker": "אימונים · מאמן",
+    "offTitle": "אזור המאמן עוד כבוי",
+    "offBody": "המנהל מדליק אותו בהגדרות",
+    "manage": "לניהול",
+    "preview": "תצוגה מקדימה — אזור המאמן כבוי לכולם",
+    "runnerSheet": "כרטיס רץ"
+  },
+  "coachSpaceWeek": {
+    "title": "השבוע",
+    "noPlan": "עוד אין תוכנית",
+    "draft": "טיוטה · עוד לא פורסמה לרצים",
+    "banner": "השבוע · <b>{range}</b> — {status}",
+    "publish": "לפרסם",
+    "team": "קבוצתי",
+    "publishedWatch": "פורסם · <b>{count}</b> בשעון",
+    "published": "פורסם",
+    "notPublished": "לא פורסם",
+    "rest": "מנוחה",
+    "noPlanDay": "אין תוכנית",
+    "kmByPack": "ק״מ השבוע לפי דבוקה",
+    "soFar": "עד עכשיו",
+    "noRuns": "עוד אין ריצות השבוע",
+    "kmUnit": "ק״מ",
+    "runners": "<b>{count}</b> רצים",
+    "quietTitle": "עוד לא רצו השבוע · <b>{count}</b>",
+    "allRan": "כולם כבר רצו השבוע",
+    "lastWeek": "שבוע שעבר: <b>{km}</b> ק״מ",
+    "notLastWeek": "גם לא בשבוע שעבר",
+    "noWatch": "בלי שעון",
+    "toCard": "לכרטיס"
+  },
+  "planNamesCard": {
+    "title": "שמות האימונים",
+    "intro": "כך יופיע כל אימון אצל הרצים — בכרטיס, בשיתוף ובחיפוש. מאשרים פעם אחת, וזה השם שהריצה תקבל.",
+    "badgeEdited": "שונה ידנית",
+    "badgeApproved": "אושר",
+    "badgeAuto": "אוטומטי",
+    "was": "היה:",
+    "edit": "עריכה",
+    "save": "שמירה",
+    "approveAll": "לאשר את השמות",
+    "day_0": "ראשון",
+    "day_1": "שני",
+    "day_2": "שלישי",
+    "day_3": "רביעי",
+    "day_4": "חמישי",
+    "day_5": "שישי",
+    "day_6": "שבת"
   },
   "celebrationStories": {
     "close": "סגירה",
