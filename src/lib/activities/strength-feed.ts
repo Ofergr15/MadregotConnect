@@ -14,6 +14,7 @@ import type { createServerClient } from '@/lib/supabase/server';
 import type { FeedItem } from '@/lib/feed/project';
 import { isFeatureEnabled } from '@/lib/features/server';
 import { isStrengthType } from './kinds';
+import { isRunType } from './sport';
 import { activeSets, exerciseCount, isMissingExerciseSetsColumn, type StrengthSet } from './strength';
 
 type Db = ReturnType<typeof createServerClient>;
@@ -40,6 +41,15 @@ function withExtras(base: FeedStrengthSummary | null, x: StrengthExtras | undefi
   return { ...(base ?? { exercises: 0, sets: 0 }), aerobicTe: x.te, relativeEffort: x.sufferScore };
 }
 
+/**
+ * A card about an activity that is neither a run nor strength (a ride, a swim) never reaches
+ * the feed: the syncs don't let one in today, and the day one does, the feed must not draw
+ * it as a run. Cards without an activity (posts, celebrations) are untouched.
+ */
+export function dropNonRunActivities(items: FeedItem[]): FeedItem[] {
+  return items.filter(it => !it.activity || isRunType(it.activity.activityType) || isStrengthType(it.activity.activityType));
+}
+
 /** Pure: which items stay, and what each strength card says. */
 export function applyStrength(
   items: FeedItem[],
@@ -48,7 +58,7 @@ export function applyStrength(
   extrasById: Map<string, StrengthExtras> = new Map(),
 ): FeedItem[] {
   const out: FeedItem[] = [];
-  for (const it of items) {
+  for (const it of dropNonRunActivities(items)) {
     const a = it.activity;
     if (!a || !isStrengthType(a.activityType)) { out.push(it); continue; }
     if (!viewerHasFlag) continue;
@@ -73,7 +83,8 @@ type StrengthRow = {
   exercise_sets?: StrengthSet[] | null;
 };
 
-export async function strengthForFeed(db: Db, items: FeedItem[], viewerAthleteId: string | null): Promise<FeedItem[]> {
+export async function strengthForFeed(db: Db, all: FeedItem[], viewerAthleteId: string | null): Promise<FeedItem[]> {
+  const items = dropNonRunActivities(all);
   const ids = items.filter(i => i.activity && isStrengthType(i.activity.activityType)).map(i => i.activity!.id);
   if (!ids.length) return items;
   const viewerHasFlag = await isFeatureEnabled('strength_training', viewerAthleteId, db).catch(() => false);
