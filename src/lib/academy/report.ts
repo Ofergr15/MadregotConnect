@@ -16,6 +16,7 @@ import {
 import { paceBandTolerancesFor } from '@/lib/pace-band/server';
 import { loadAcademySettings } from './settings-server';
 import { isMissingMatchesTable } from '@/lib/plans/match-athlete-activities';
+import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
 import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
 import { normalizeStoredLaps } from '@/lib/garmin/laps';
 import { effortReportFor, segmentReportFor } from '@/lib/plan-execution/resolve';
@@ -199,7 +200,9 @@ export async function computeAcademyWeekAdherence(opts: {
     supabase.from('groups').select('id, name'),
     // The shared/group plan is the coach-wide one (athlete_id IS NULL) — must NOT
     // pick up another athlete's individual plan for the same week. Fall back to the
-    // unscoped query if the athlete_id column isn't migrated.
+    // unscoped query ONLY if the athlete_id column isn't migrated (no personal rows
+    // exist then): after a timeout the unscoped list holds trainees' own weeks, and
+    // the newest of them would grade the whole academy.
     supabase
       .from('weekly_plans')
       .select('id, week_start_date, parsed_workouts, created_at')
@@ -207,7 +210,7 @@ export async function computeAcademyWeekAdherence(opts: {
       .eq('week_start_date', weekStart)
       .is('athlete_id', null)
       .order('created_at', { ascending: false })
-      .then((res) => (res.error
+      .then((res) => (isMissingColumn(res.error, 'athlete_id')
         ? supabase
           .from('weekly_plans')
           .select('id, week_start_date, parsed_workouts, created_at')
@@ -276,6 +279,8 @@ export async function computeAcademyWeekAdherence(opts: {
     groupNames,
   );
   const individualPlans: any[] = indiv.error ? [] : indiv.data || [];
+  // Any other failure of the shared-plan read is the week's answer unknown, not "no plan".
+  if (sharedRes.error && !isMissingTable(sharedRes.error)) throw sharedRes.error;
   const sharedPlan = (sharedRes.data || [])[0];
 
   // The raw ParsedWorkout goes back alongside the PlannedWorkout it becomes.
