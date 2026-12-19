@@ -30,6 +30,7 @@ import { FEATURES } from '@/lib/features/flags';
  * 13.12: + native_academy_online (native r-academy-online, the online academy track).
  * 13.12: + ai_week_suggest (native r-ai-suggest, the coach week-suggestion screen).
  * 13.12: + youth_u21 (native C11 r-u21-app, the youth shell for a u21 caller; owner: stays off).
+ * 14.12 (S5): + youth_photos (native Y3) / native_mgmt_youth_queue (native Y4 CoachMgmtFlag) — rows were missing.
  * 13.12 (owner F2): + joiners_in_progress (the joiners screen's in-progress list + remind, docs/native-contracts/joiners-in-progress.md).
  * 13.12 (owner F3): + notif_read_sync (mark all read synced across devices, docs/native-contracts/notifications-read-sync.md).
  * 15.12: + the 9 native r-chat-standard keys (native_chat_live / _unread_divider / _history / _reactions / _links /
@@ -288,6 +289,8 @@ const NATIVE_KEYS = [
   "week_summary",
   "wellness_strip",
   "youth_u21",
+  "youth_photos",
+  "native_mgmt_youth_queue",
 ] as const;
 
 

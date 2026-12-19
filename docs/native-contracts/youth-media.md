@@ -14,6 +14,7 @@ For a youth caller (or when the server cannot tell — a failed youth read), the
 
 - A youth file the server cannot read (HEIC today) → `415 { "code": "youth_photo_format", "error": "…" }`. App: convert to JPEG on the device first (the iOS picker can hand over JPEG), then upload. Nothing is stored on a 415.
 - Everyone else: as before (the file is stored as sent).
+- **S5 (14.12): flag `youth_photos`** (club scope, default **off**). Off → a youth's upload is `403 { "code": "youth_photos_off" }` and nothing is stored; the app keeps the photo button hidden with the same key. On → the rules above. A failed youth read never refuses (it only strips, as above).
 
 ## Who sees a youth's photo / story
 

@@ -16,6 +16,7 @@ import { FEATURES, FEATURE_KEYS } from '@/lib/features/flags';
 // 15.12: + the 9 native r-chat-standard keys (live, unread divider, history, reactions, links, photos v2, app badge,
 //        run chat scroll, converge).
 // 15.12: + native_inbox_app_badge (IC-1, app-icon badge = inbox unread), native_offline_launch (IC-4, saved copy offline).
+// 14.12 (S5): + native_mgmt_youth_queue (the app's youth-queue entry key).
 // 17.12: + native_academy_hub.
 const NATIVE_KEYS = [
   'native_academy_action_cards',
@@ -95,6 +96,7 @@ const NATIVE_KEYS = [
   'native_club_records_partial',
   'native_week_rings_own_feed',
   'native_mgmt_quiet',
+  'native_mgmt_youth_queue',
   'native_joiners_in_progress',
   'native_mgmt_access',
   'native_mgmt_access_groups',

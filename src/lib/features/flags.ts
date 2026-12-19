@@ -86,6 +86,12 @@ export const FEATURES = {
   /** S5 14.12 (owner rule "no AI for youth"): POST /api/run-chat/[chatId]/ai refuses a model turn (403 `youth_no_ai`) on a
    *  youth's run chat or for a youth caller, staff included. Club scope; a failed flag read counts as on (fails closed). */
   youth_no_ai: { label: 'נוער: בלי מאמן AI בצ׳אט הריצה', defaultEnabled: false },
+  /** S5 14.12 (native Y3 `youth_photos`): photos in the youth world. Off → a youth's POST /api/feed/media is 403
+   *  `youth_photos_off` (nothing stored); on → Y3 (re-encoded, no location, youth world only). Club scope. */
+  youth_photos: { label: 'נוער: תמונות וסטוריז בעולם הנוער', defaultEnabled: false },
+  /** S5 14.12 (native Y4 CoachMgmtFlag): the ניהול › הרשמות לנוער entry in the app. The server queue itself rides
+   *  `youth_u21` (GET /api/youth/registrations); this key only lets the app show the entry. Club scope. */
+  native_mgmt_youth_queue: { label: 'הרשמות לנוער (אפליקציה)', defaultEnabled: false },
   /** b23 GW1: the redesigned signed-out gateway in the native app (Ofer approved v4.1, 24.11). Public: read signed out. */
   gateway_v4: { label: 'מסך כניסה חדש (v4)', defaultEnabled: false },
   /** r17: the native "יש גרסה חדשה" gate — blocking screen below minAppVersion, dismissible banner below softAppVersion
