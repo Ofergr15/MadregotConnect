@@ -4129,6 +4129,31 @@
       "settings": "Settings",
       "share": "Share",
       "shareEllipsis": "Share…"
+    },
+    "permissionPreview": {
+      "hint": "↑ In the window that appears, tap “{button}”",
+      "ios-en": {
+        "title": "“Madregot” Would Like to Send You Notifications",
+        "body": "Notifications may include alerts, sounds, and icon badges.",
+        "no": "Don’t Allow",
+        "yes": "Allow"
+      },
+      "ios-he": {
+        "title": "״מדרגות״ רוצה לשלוח לך הודעות",
+        "body": "ההודעות עשויות לכלול התראות, צלילים וסמלים.",
+        "no": "אל תאפשר",
+        "yes": "אפשר"
+      },
+      "android-en": {
+        "title": "Allow madregot.app to send notifications?",
+        "no": "Don’t allow",
+        "yes": "Allow"
+      },
+      "android-he": {
+        "title": "לאפשר ל-madregot.app לשלוח התראות?",
+        "no": "אין לאפשר",
+        "yes": "אישור"
+      }
     }
   },
   "push": {
