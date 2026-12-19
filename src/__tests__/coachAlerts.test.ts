@@ -14,7 +14,7 @@ import { addDaysToDateStr } from '@/lib/utils';
 const SCHEMA = {
   athletes: ['id', 'coach_id', 'name', 'avatar_url', 'group_id', 'is_academy', 'created_at', 'status', 'approved', 'role', 'availability', 'availability_set_by', 'garmin_auth'],
   groups: ['id', 'name'],
-  weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'parsed_workouts', 'created_at'],
+  weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'parsed_workouts', 'created_at', 'status'],
   athlete_activities: ['id', 'athlete_id', 'start_time', 'distance', 'duration', 'moving_duration', 'average_pace', 'average_hr', 'activity_type', 'source'],
   activity_plan_matches: ['athlete_id', 'weekly_plan_id', 'workout_key', 'activity_id'],
   workout_deliveries: ['id', 'athlete_id', 'workout_date', 'status'],
@@ -57,7 +57,7 @@ beforeEach(() => {
   mem.tables.groups.push({ id: 'g1', name: 'Group 1' });
   mem.tables.weekly_plans.push({
     id: 'p1', coach_id: COACH_ID, athlete_id: null, week_start_date: '2026-12-13',
-    parsed_workouts: { workouts: [easy(0, 'Sun'), easy(1, 'Mon'), easy(3, 'Wed easy'), easy(4, 'Thu tempo')] }, created_at: '2026-12-01T00:00:00Z',
+    parsed_workouts: { workouts: [easy(0, 'Sun'), easy(1, 'Mon'), easy(3, 'Wed easy'), easy(4, 'Thu tempo')] }, created_at: '2026-12-01T00:00:00Z', status: 'published',
   });
 });
 
@@ -90,6 +90,13 @@ describe('computeCoachAlerts', () => {
     expect(by.has(B)).toBe(false);
     // The credential is filtered on, never selected.
     expect(mem.log.filter((l) => l.table === 'athletes').every((l) => !String(l.columns).includes('garmin_auth'))).toBe(true);
+  });
+
+  it('a draft week is not missing from the watch', async () => {
+    mem.tables.athletes.push(athlete(A));
+    mem.tables.weekly_plans[0].status = 'draft';
+    const out = await computeCoachAlerts(mem.client, all);
+    expect(out.runners).toEqual([]);
   });
 
   it('a confirmed delivery clears it', async () => {

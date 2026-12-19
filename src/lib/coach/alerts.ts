@@ -27,6 +27,7 @@ import { RANGE_DAYS, isLearning, type WellnessNight } from '@/lib/academy/normal
 import { computeQuiet } from './quiet';
 import { loadGradedWeeks } from './graded-weeks-server';
 import type { Availability } from './attention';
+import { PLAN_STATUSES } from '@/lib/plans/plan-status';
 
 type Db = ReturnType<typeof createServerClient>;
 
@@ -113,7 +114,8 @@ export async function computeCoachAlerts(
   const counts: Record<AlertKind, number> = { noRun: 0, notOnWatch: 0, sleepLow: 0, rhrHigh: 0 };
 
   const [runners, quiet] = await Promise.all([
-    loadGradedWeeks(db, { weeks, runsTo: today, scope: opts.scope }),
+    // Published weeks only: a draft was never sent, so it is not "missing from the watch".
+    loadGradedWeeks(db, { weeks, runsTo: today, scope: opts.scope, statuses: PLAN_STATUSES }),
     computeQuiet(db, { days: opts.noRunDays, now: opts.now }),
   ]);
   const empty: AlertsPayload = { today, noRunDays: opts.noRunDays, health: opts.health, counts, runners: [] };
