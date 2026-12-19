@@ -113,7 +113,6 @@
   "components/club-numbers/charts.tsx",
   "components/content/PhotoFolders.tsx",
   "components/content/hub-ui.tsx",
-  "components/feed/CelebrationStories.tsx",
   "components/home/NewsHome.tsx",
   "components/onboarding/FirstRunFlow.tsx",
   "components/podium/ReceivePanels.tsx",

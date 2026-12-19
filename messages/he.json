@@ -12679,5 +12679,30 @@
     "day4": "חמישי",
     "day5": "שישי",
     "day6": "שבת"
+  },
+  "celebrationStories": {
+    "celebrating": "🎉 חוגגים השבוע",
+    "close": "סגירה",
+    "clubMessage": "הודעה ממדרגות",
+    "clubName": "מדרגות",
+    "congrats": "מזל טוב",
+    "km": "<bdi>{km}</bdi> ק״מ",
+    "liked": "אהבו",
+    "message": "הודעה",
+    "moreLiked": "ועוד <b>{n}</b> אהבו",
+    "open": "לפתוח ›",
+    "toPhotos": "לתמונות ›",
+    "type_achievement": "הישג",
+    "type_baby": "לידה",
+    "type_birthday": "יום הולדת",
+    "type_other": "אחר",
+    "type_race": "תחרות",
+    "type_wedding": "חתונה",
+    "watchVideo": "לצפייה בסרטון",
+    "weekReady": "🏃 השבוע שלך מוכן",
+    "writeGreeting": "לכתוב ברכה",
+    "yearOf": "השנה של {name} בריצה",
+    "yourWeek": "השבוע שלך",
+    "yourYear": "השנה שלך בריצה"
   }
 }

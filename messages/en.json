@@ -12679,5 +12679,30 @@
     "day4": "Thursday",
     "day5": "Friday",
     "day6": "Saturday"
+  },
+  "celebrationStories": {
+    "celebrating": "🎉 Celebrating this week",
+    "close": "Close",
+    "clubMessage": "Message from Madregot",
+    "clubName": "Madregot",
+    "congrats": "Congrats",
+    "km": "<bdi>{km}</bdi> km",
+    "liked": "liked this",
+    "message": "Message",
+    "moreLiked": "and <b>{n}</b> more liked this",
+    "open": "Open ›",
+    "toPhotos": "See photos ›",
+    "type_achievement": "Achievement",
+    "type_baby": "New baby",
+    "type_birthday": "Birthday",
+    "type_other": "Other",
+    "type_race": "Race",
+    "type_wedding": "Wedding",
+    "watchVideo": "Watch the video",
+    "weekReady": "🏃 Your week is ready",
+    "writeGreeting": "Write a greeting",
+    "yearOf": "{name}’s year of running",
+    "yourWeek": "Your week",
+    "yourYear": "Your year of running"
   }
 }
