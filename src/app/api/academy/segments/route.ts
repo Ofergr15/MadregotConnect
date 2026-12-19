@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { youthHidesTarget } from '@/lib/youth/world';
 import { withServerTiming } from '@/lib/perf/server-timing';
 import { createServerClient } from '@/lib/supabase/server';
+import { persistRefreshedGarminTokens } from '@/lib/garmin/persist-tokens';
 import { COACH_ID } from '@/lib/constants';
 import { GarminClient } from '@/lib/garmin/client';
 import type { GarminAuth } from '@/lib/garmin/types';
@@ -387,6 +388,7 @@ async function handleGET(request: Request) {
                 .eq('id', activity.id).then(() => {}, () => {});
             }
           }
+          await persistRefreshedGarminTokens(supabase, athleteId, client);
         } catch { /* laps and the step list are both optional */ }
       }
     }

@@ -89,20 +89,27 @@ describe('computeSetupState', () => {
   });
 
   it('needs every field of a multi-field task, and reports the partial count', () => {
-    const partial = computeSetupState({ ...EMPTY, phone: '050-0000000', shirtSize: 'L' });
+    const partial = computeSetupState({ ...EMPTY, gender: 'female', shirtSize: 'L' });
     const personal = partial.tasks.find((t) => t.key === 'personalInfo')!;
     const sizes = partial.tasks.find((t) => t.key === 'sizes')!;
     expect(personal.done).toBe(false);
     // `missing` (PWA F2): the empty fields in form order — the row opens on the first.
-    expect(personal.meta).toEqual({ filled: 1, total: 3, missing: ['birthDate', 'gender'] });
+    expect(personal.meta).toEqual({ filled: 1, total: 2, missing: ['birthDate'] });
     expect(sizes.done).toBe(false);
     // Five since 100: shirt, pants, tights, socks and the shoe.
     expect(sizes.meta).toEqual({ filled: 1, total: 5, missing: ['shoeSize', 'pantsSize', 'tightsSize', 'socksSize'] });
     expect(partial.pct).toBe(0);
   });
 
+  it('personal info is done without a phone (App Review 5.1.1(v))', () => {
+    const state = computeSetupState({ ...FULL, phone: null });
+    const personal = state.tasks.find((t) => t.key === 'personalInfo')!;
+    expect(personal.done).toBe(true);
+    expect(personal.meta).toEqual({ filled: 2, total: 2, missing: [] });
+  });
+
   it('treats whitespace as unfilled', () => {
-    const state = computeSetupState({ ...FULL, phone: '   ', avatarUrl: '' });
+    const state = computeSetupState({ ...FULL, gender: '   ', avatarUrl: '' });
     expect(state.tasks.find((t) => t.key === 'personalInfo')!.done).toBe(false);
     expect(state.tasks.find((t) => t.key === 'photo')!.done).toBe(false);
     expect(state.pct).toBe(60);

@@ -3,11 +3,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { GraduationCap } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useApi } from '@/lib/api';
 import { EmptyState, Sheet, SkeletonList } from '@/components/ui';
 import { academyBoardUrl, type BoardView } from '@/lib/academy/deep-links';
-import { joinHebrewList } from '@/lib/academy/members';
+import { joinNames } from '@/lib/academy/members';
 import { weekStartOf } from '@/lib/academy/pmc';
 import type { TraineeHome } from '@/lib/academy/trainee-home';
 import { WeekBoard } from '@/components/academy/book/WeekBoard';
@@ -37,6 +37,7 @@ export function TraineeBoard({ athleteId, view, openDate, openThread = false }: 
 }) {
   const t = useTranslations('academy');
   const tw = useTranslations('trainee.week');
+  const locale = useLocale();
   const router = useRouter();
   // The week a deep-linked day lives in. Kept after the workout is closed, so closing a day
   // opened from the month leaves the trainee on that day's week, not back on this one.
@@ -65,7 +66,7 @@ export function TraineeBoard({ athleteId, view, openDate, openThread = false }: 
   }
 
   const coaches = data?.coaches?.length ? data.coaches : data?.coach ? [data.coach] : [];
-  const coachFirst = coaches.length ? joinHebrewList(coaches.map(c => c.name.split(' ')[0])) : null;
+  const coachFirst = coaches.length ? joinNames(locale, coaches.map(c => c.name.split(' ')[0])) : null;
   const self = data?.athlete?.athleteId ?? athleteId;
 
   return (

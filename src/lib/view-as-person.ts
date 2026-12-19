@@ -204,6 +204,10 @@ function readOnlyResponse(): Response {
 
 let installed = false;
 
+// Own keys only: `isOverlayKey(key)` also matched Object.prototype names, so while
+// viewing, getItem('toString') read '[object Object]' and getItem('__proto__') threw.
+const isOverlayKey = (key: string) => Object.prototype.hasOwnProperty.call(OVERLAY, key);
+
 /**
  * Install the overlay once per page. Idempotent and free when nobody is being
  * viewed: each patched method asks getViewedPerson() first and otherwise is the
@@ -218,15 +222,15 @@ export function installViewAsOverlay(): void {
   };
 
   Storage.prototype.getItem = function (this: Storage, key: string) {
-    const person = isLocal(this) && key in OVERLAY ? getViewedPerson() : null;
+    const person = isLocal(this) && isOverlayKey(key) ? getViewedPerson() : null;
     return person ? OVERLAY[key](person) : nativeGet.call(this, key);
   };
   Storage.prototype.setItem = function (this: Storage, key: string, value: string) {
-    if (isLocal(this) && key in OVERLAY && getViewedPerson()) return;
+    if (isLocal(this) && isOverlayKey(key) && getViewedPerson()) return;
     nativeSet.call(this, key, value);
   };
   Storage.prototype.removeItem = function (this: Storage, key: string) {
-    if (isLocal(this) && key in OVERLAY && getViewedPerson()) return;
+    if (isLocal(this) && isOverlayKey(key) && getViewedPerson()) return;
     nativeRemove.call(this, key);
   };
 

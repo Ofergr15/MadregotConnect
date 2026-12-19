@@ -63,10 +63,12 @@ const median = (xs: number[]) => { if (!xs.length) return null; const s = [...xs
 
 /** The pack a member trains with: "דבוקה 1–3" for the club, the band for a trainee. */
 export function packOf(a: Pick<NAthlete, 'isAcademy' | 'bandNumber' | 'groupName'>): string {
-  if (a.isAcademy) return a.bandNumber ? `דבוקה ${a.bandNumber}` : 'אקדמיה';
+  if (a.isAcademy) return a.bandNumber ? `דבוקה ${a.bandNumber}` : ACADEMY_PACK;
   return resolveGroup(a.groupName).index >= 0 ? memberPackName(a.groupName) : 'בלי דבוקה';
 }
 export const CLUB_PACKS = ['דבוקה 1', 'דבוקה 2', 'דבוקה 3', 'בלי דבוקה'] as const;
+/** The academy's row beside the club packs (a data key; the screen shows its own label). */
+export const ACADEMY_PACK = 'אקדמיה';
 
 /** Load: the last 7 days against the 4-week weekly average. */
 export function loadState(last7: number, weekly28: number): { ratio: number | null; state: 'normal' | 'spike' | 'drop' | 'none' } {
@@ -162,8 +164,8 @@ export function computeClubNumbers(x: NInput) {
   const yearRuns = runs.filter((r) => r.date >= yearStart);
   const packMonthKm: Record<string, number[]> = {};
   const pace: Record<string, Array<number | null>> = {};
-  for (const p of [...CLUB_PACKS, 'אקדמיה']) {
-    const inPack = (id: string) => { const a = byId.get(id)!; return p === 'אקדמיה' ? a.isAcademy : !a.isAcademy && packOf(a) === p; };
+  for (const p of [...CLUB_PACKS, ACADEMY_PACK]) {
+    const inPack = (id: string) => { const a = byId.get(id)!; return p === ACADEMY_PACK ? a.isAcademy : !a.isAcademy && packOf(a) === p; };
     packMonthKm[p] = months.map((m) => Math.round(yearRuns.filter((r) => Number(r.date.slice(5, 7)) === m && inPack(r.athleteId)).reduce((s, r) => s + r.km, 0)));
     pace[p] = months.map((m) => {
       const ps = yearRuns.filter((r) => Number(r.date.slice(5, 7)) === m && inPack(r.athleteId) && r.km >= 5 && r.km <= 25 && r.type !== 'treadmill_running' && r.seconds > 0)
@@ -172,8 +174,8 @@ export function computeClubNumbers(x: NInput) {
     });
   }
   const since4m = addDays(today, -120);
-  const shareRows = [...CLUB_PACKS, 'אקדמיה'].map((p) => {
-    const ids = members.filter((a) => (p === 'אקדמיה' ? a.isAcademy : !a.isAcademy && packOf(a) === p));
+  const shareRows = [...CLUB_PACKS, ACADEMY_PACK].map((p) => {
+    const ids = members.filter((a) => (p === ACADEMY_PACK ? a.isAcademy : !a.isAcademy && packOf(a) === p));
     return { pack: p, runners: ids.length, km: Math.round(ids.reduce((s, a) => s + kmIn(a.id, since4m, today), 0)) };
   }).filter((r) => r.runners > 0);
 
@@ -251,7 +253,7 @@ export function computeClubNumbers(x: NInput) {
       perRunnerClub: perRunner(active.filter((a) => !a.isAcademy)), perRunnerAcademy: perRunner(trainees),
     },
     packs: { months, packMonthKm, pace, share: shareRows, sizeNow: Object.fromEntries(CLUB_PACKS.map((p) => [p, packsByWeek[p].at(-1) ?? 0])), sizeAtLaunch: Object.fromEntries(CLUB_PACKS.map((p) => [p, packsByWeek[p][0] ?? 0])) },
-    academy: { trainees: traineeRows, traineesByWeek, funnel, bands, coaches, monthKm: packMonthKm['אקדמיה'] },
+    academy: { trainees: traineeRows, traineesByWeek, funnel, bands, coaches, monthKm: packMonthKm[ACADEMY_PACK] },
     insights: { hours, dow, dist, treadmill, longRuns, months, ages, gender, runs: yearRuns.length, teamDays: teamWeekdays, teamOffsets: teamDays },
     stability: {
       everyWeekSinceJan: runnerRows.filter((r) => r.streak >= yearWeeks.length && yearWeeks.length > 0).length, weeksSinceJan: yearWeeks.length,

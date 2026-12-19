@@ -435,7 +435,8 @@ function median(values: number[]): number | null {
 
 /**
  * The paced work the plan asks for, as a set of requirements: one entry per
- * distinct (length, pace band) with how many times it's repeated.
+ * distinct (axis, size, pace band) with how many times it's repeated: a timed rep
+ * and a distance rep are never one requirement, even when their sizes agree.
  *
  * Time-based reps ("4 min at 3:40") are converted to meters through their own
  * target pace, so a time interval is looked for the same way — the athlete's watch
@@ -459,9 +460,14 @@ export function effortRequirements(planned: PlannedSegment[]): EffortRequirement
           : 0;
     if (meters <= 0) continue;
 
-    // Round the length for grouping so 400 and 402 are one requirement of two,
-    // not two of one.
-    const key = `${Math.round(meters / 10)}-${paceMin}-${paceMax}`;
+    // Group on the axis the rep will be matched on. A timed rep keys on its
+    // duration and a distance rep on its length (rounded, so 400 and 402 are one
+    // requirement of two, not two of one). Keying both on the estimated length
+    // used to merge "60 s at 4:00" (~250 m) with "250 m at 4:00", and the merged
+    // requirement then looked for the 250 m rep as a 60 s lap.
+    const key = timed
+      ? `t-${seg.durationSec}-${paceMin}-${paceMax}`
+      : `d-${Math.round(meters / 10)}-${paceMin}-${paceMax}`;
     const existing = byKey.get(key);
     if (existing) {
       existing.needed++;

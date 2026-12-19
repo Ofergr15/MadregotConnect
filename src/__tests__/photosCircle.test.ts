@@ -19,8 +19,8 @@ describe('the photos message in the circle', () => {
   });
   it('the sheet has the button, the circle the label', () => {
     const ui = read('src/components/feed/CelebrationStories.tsx');
-    expect(ui).toMatch(/'לתמונות ›'/);
-    expect(ui).toMatch(/\{label \|\| 'הודעה'\}/);
+    expect(ui).toMatch(/startsWith\('photos-'\) \? t\('toPhotos'\)/);
+    expect(ui).toMatch(/\{label \|\| t\('message'\)\}/);
   });
 });
 

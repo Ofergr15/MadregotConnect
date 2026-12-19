@@ -7,6 +7,7 @@
 // color comes from the `primary` token (now the real #1525FF), never hardcoded.
 
 import { Loader2 } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { cn } from '@/lib/utils';
 import { Sheet } from './Sheet';
 
@@ -197,8 +198,8 @@ export function EmptyState({
 // timed out (useLoadTimeout), so say so and offer one retry button.
 export function LoadError({
   onRetry,
-  title = 'הטעינה נכשלה',
-  description = 'משהו השתבש או לקח יותר מדי זמן.',
+  title,
+  description,
   className,
 }: {
   onRetry: () => void;
@@ -206,13 +207,14 @@ export function LoadError({
   description?: string;
   className?: string;
 }) {
+  const t = useTranslations('loadError');
   return (
     <div role="alert">
       <EmptyState
-        title={title}
-        description={description}
+        title={title ?? t('title')}
+        description={description ?? t('description')}
         className={className}
-        action={<Button onClick={onRetry}>נסו שוב</Button>}
+        action={<Button onClick={onRetry}>{t('retry')}</Button>}
       />
     </div>
   );

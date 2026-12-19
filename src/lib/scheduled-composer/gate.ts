@@ -1,9 +1,10 @@
+import { isAdminCaller } from '@/lib/auth/require-admin';
 import { NextResponse } from 'next/server';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 
 /**
- * Reading the scheduled list: staff. Writing it: whoever may broadcast to the club today —
- * an approver, an admin or the super user (the same people as POST /api/admin/surveys) —
+ * Reading the scheduled list: staff. Writing it: an admin or the super user (Q-187; approvers
+ * could before) — the same people as POST /api/admin/surveys —
  * and never while viewing as somebody.
  */
 export async function composerGate(request: Request, write: boolean) {
@@ -11,7 +12,8 @@ export async function composerGate(request: Request, write: boolean) {
   if (denied) return { denied, caller };
   if (!write) return { denied: null, caller };
   if (caller.viewingAsBy) return { denied: NextResponse.json({ error: 'read-only while viewing as' }, { status: 403 }), caller };
-  const mayPublish = caller.isSuperUser || caller.canApprove || caller.role === 'admin' || !!caller.roles?.includes('admin');
+  // Q-187 (owner decision 18.12): scheduling a message or poll to the club is admin-only — approvers no longer.
+  const mayPublish = isAdminCaller(caller);
   if (!mayPublish) return { denied: NextResponse.json({ error: 'Not authorized.' }, { status: 403 }), caller };
   return { denied: null, caller };
 }
