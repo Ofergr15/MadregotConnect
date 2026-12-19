@@ -11017,6 +11017,19 @@
     "thisWeek": "This week",
     "hint": "· Tap a runner to open their card"
   },
+  "birthdaysPage": {
+    "back": "Content",
+    "title": "Birthdays",
+    "loadError": "Couldn't load",
+    "waiting": "Waiting for you",
+    "prepare": "Prepare",
+    "waitingSub": "{when} · no photos and no words yet",
+    "week": "This week",
+    "skipped": "Skipped",
+    "ready": "Ready ✓",
+    "later": "Later",
+    "none": "No upcoming birthdays"
+  },
   "maintenanceGate": {
     "asafMessage": "You need to pass less gas to see the app's new look - please update if possible 💨",
     "asafTitle": "Hold on, Asaf 💨",
