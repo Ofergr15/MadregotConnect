@@ -812,6 +812,11 @@ export const FEATURES = {
    *  it to all; this flag adds people on top, per caller (athlete > squad > … > club). Nobody else → 404. Never for youth
    *  (403 `youth_no_ai` whatever this says), never in view-as. Guardrails: lib/ai-coach (docs/ai-coach-chat.md). */
   ai_personal_chat: { label: 'מאמן AI אישי (צ׳אט פרטי על האימונים שלי)', defaultEnabled: false },
+  /** Design 12 (19.12, E1): the athlete's own read-only list of the coach notes about them — the row
+   *  "הערות מהמאמנים" in פרופיל › הגדרות › אימון and /dashboard/profile/coach-notes. Web only, client-only
+   *  switch: who may read a note is the server's (GET /api/coach/athlete/{id}/notes, noteReadScope), never
+   *  this flag. Off = no row, and the page draws only its back bar. */
+  coach_notes_athlete_web: { label: 'הערות מהמאמנים: המתאמן רואה את ההערות עליו (אתר)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;
