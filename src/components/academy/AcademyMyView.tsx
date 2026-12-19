@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { GuideEntryCard } from '@/components/academy/GuideEntryCard';
 import { EmptyPlanCoach } from '@/components/academy/EmptyPlanCoach';
 import { useRouter } from 'next/navigation';
@@ -11,7 +11,6 @@ import { cn, israelToday } from '@/lib/utils';
 import { SizedImg } from '@/components/SizedImg';
 import { useApi } from '@/lib/api';
 import { EmptyState, Sheet, SkeletonList } from '@/components/ui';
-import { DAY_LABELS } from '@/lib/academy/characterization';
 import { fmtKm, fmtPace } from '@/lib/academy/pace-verdict';
 import { weekDates, type HomeWorkout, type TraineeHome } from '@/lib/academy/trainee-home';
 import type { TestInvitation } from '@/lib/academy/testInvite';
@@ -26,11 +25,12 @@ import { TestEntryCard } from './completion/TestEntryCard';
 import { PaceText } from './PaceMark';
 import { BidiText } from '@/components/BidiText';
 import { WorkoutPlanSheet } from './WorkoutPlanSheet';
-import { joinHebrewList } from '@/lib/academy/members';
+import { joinNames } from '@/lib/academy/members';
 import { CoachAvatarStack } from './CoachAvatarStack';
 import { PaceUpdateCard } from './tools/PaceUpdateCard';
 import { KmCard } from '@/components/trainee/KmCard';
 import { JourneyTiles } from '@/components/trainee/JourneyTiles';
+import { WEEKDAY_KEYS } from '@/components/trainee/ui';
 import { withoutParam } from '@/lib/academy/strip-param';
 import { afterOverlayClosed } from '@/lib/use-back-dismiss';
 
@@ -54,8 +54,8 @@ import { afterOverlayClosed } from '@/lib/use-back-dismiss';
 // Reads /api/academy/me, gated self-or-staff, about this one trainee only.
 //
 // Copy: the shared `academy` namespace (`t`) and this screen's own `academyMyView` (`tm`),
-// i18n sweep 4. Day names (DAY_LABELS), the coaches' "ו־" join and the steps' labels still
-// come from lib.
+// i18n sweep 4; the day letters are `workoutBook.dayShort`, as on the week board. The steps'
+// labels and the goal's subtitle still arrive in Hebrew from /api/academy/me.
 
 const bdi = (chunks: React.ReactNode) => <bdi dir="ltr">{chunks}</bdi>;
 
@@ -94,6 +94,8 @@ export function AcademyMyView({ athleteId, openThread = false, raiseTest = false
 }) {
   const t = useTranslations('academy');
   const tm = useTranslations('academyMyView');
+  const tb = useTranslations('workoutBook');
+  const locale = useLocale();
   const router = useRouter();
   const [weekStart, setWeekStart] = useState(() => (openDate ? sundayOf(new Date(`${openDate}T12:00:00`)) : sundayOf(new Date())));
   const [today] = useState(() => israelToday());
@@ -165,7 +167,7 @@ export function AcademyMyView({ athleteId, openThread = false, raiseTest = false
   const coachList = data?.coaches?.length ? data.coaches : coach ? [coach] : [];
   const firstOf = (name: string) => name.split(' ')[0];
   // "Dana" or "Dana ו־Guy" — the header line and the conversation's title.
-  const coachFirst = coachList.length ? joinHebrewList(coachList.map((c) => firstOf(c.name))) : null;
+  const coachFirst = coachList.length ? joinNames(locale, coachList.map((c) => firstOf(c.name))) : null;
   const multi = coachList.length > 1;
   const unread = !threadSeen && (data?.unread ?? 0) > 0;
   const week = data?.week;
@@ -319,7 +321,7 @@ export function AcademyMyView({ athleteId, openThread = false, raiseTest = false
         ) : (
           weekDates(weekStart).map((date) => {
             const w = byDate.get(date);
-            const day = DAY_LABELS[new Date(`${date}T12:00:00Z`).getUTCDay()];
+            const day = tb(`dayShort.${WEEKDAY_KEYS[new Date(`${date}T12:00:00Z`).getUTCDay()]}`);
             if (!w) {
               return (
                 <div key={date} className="flex min-h-[26px] items-center gap-2.5 border-b border-page/60 px-3 last:border-0">

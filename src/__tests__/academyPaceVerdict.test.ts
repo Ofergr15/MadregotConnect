@@ -2,6 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
   amountLook, amountVerdict, distancePillText, fmtClock, fmtKm, fmtPace, pacePillText, paceVerdict, timePillText,
 } from '@/lib/academy/pace-verdict';
+import { createTranslator } from 'next-intl';
+import he from '../../messages/he.json';
+import en from '../../messages/en.json';
+
+const tHe = createTranslator({ locale: 'he', messages: he, namespace: 'paceMark' });
+const tEn = createTranslator({ locale: 'en', messages: en, namespace: 'paceMark' });
 
 /**
  * The pace rule every trainee screen draws with. The tolerance DECIDES on/off; the
@@ -59,18 +65,29 @@ describe('amountVerdict', () => {
 
 describe('the words on the pills', () => {
   it('pace', () => {
-    expect(pacePillText({ kind: 'on', deltaSec: 0 })).toBe('בתוכנית');
-    expect(pacePillText({ kind: 'fast', deltaSec: 7 })).toBe('7 שנ׳ מהר');
-    expect(pacePillText({ kind: 'slow', deltaSec: 9 })).toBe('9 שנ׳ לאט');
-    expect(pacePillText({ kind: 'slow', deltaSec: 9 }, true)).toBe('9 שנ׳');
+    expect(pacePillText(tHe, { kind: 'on', deltaSec: 0 })).toBe('בתוכנית');
+    expect(pacePillText(tHe, { kind: 'fast', deltaSec: 7 })).toBe('7 שנ׳ מהר');
+    expect(pacePillText(tHe, { kind: 'slow', deltaSec: 9 })).toBe('9 שנ׳ לאט');
+    expect(pacePillText(tHe, { kind: 'slow', deltaSec: 9 }, true)).toBe('9 שנ׳');
   });
 
   it('distance and time', () => {
-    expect(distancePillText({ kind: 'less', delta: 3800 })).toBe('3.8 ק״מ חסר');
-    expect(distancePillText({ kind: 'more', delta: 400 })).toBe('0.4 ק״מ יותר');
-    expect(distancePillText({ kind: 'on', delta: 0 })).toBe('בתוכנית');
-    expect(timePillText({ kind: 'less', delta: 1197 })).toBe('20 דק׳ חסר');
-    expect(timePillText({ kind: 'more', delta: 20 })).toBe('1 דק׳ יותר');
+    expect(distancePillText(tHe, { kind: 'less', delta: 3800 })).toBe('3.8 ק״מ חסר');
+    expect(distancePillText(tHe, { kind: 'more', delta: 400 })).toBe('0.4 ק״מ יותר');
+    expect(distancePillText(tHe, { kind: 'on', delta: 0 })).toBe('בתוכנית');
+    expect(timePillText(tHe, { kind: 'less', delta: 1197 })).toBe('20 דק׳ חסר');
+    expect(timePillText(tHe, { kind: 'more', delta: 20 })).toBe('1 דק׳ יותר');
+  });
+
+  it('in English', () => {
+    expect(pacePillText(tEn, { kind: 'on', deltaSec: 0 })).toBe('on plan');
+    expect(pacePillText(tEn, { kind: 'fast', deltaSec: 7 })).toBe('7s fast');
+    expect(pacePillText(tEn, { kind: 'slow', deltaSec: 9 })).toBe('9s slow');
+    expect(pacePillText(tEn, { kind: 'slow', deltaSec: 9 }, true)).toBe('9s');
+    expect(distancePillText(tEn, { kind: 'less', delta: 3800 })).toBe('3.8 km short');
+    expect(distancePillText(tEn, { kind: 'more', delta: 400 })).toBe('0.4 km over');
+    expect(timePillText(tEn, { kind: 'less', delta: 1197 })).toBe('20 min short');
+    expect(timePillText(tEn, { kind: 'more', delta: 20 })).toBe('1 min over');
   });
 });
 

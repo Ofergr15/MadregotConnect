@@ -112,6 +112,5 @@
   "components/run-chat/PlanEditPrompt.tsx",
   "components/search/SearchExtras.tsx",
   "components/share/WeekShareEditor.tsx",
-  "components/share/WorkoutShareEditor.tsx",
-  "components/trainee/WeekRows.tsx"
+  "components/share/WorkoutShareEditor.tsx"
 ]
