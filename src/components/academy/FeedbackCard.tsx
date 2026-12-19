@@ -5,10 +5,8 @@ import { useLocale, useTranslations } from 'next-intl';
 import { BidiText } from '@/components/BidiText';
 import { cn, israelToday } from '@/lib/utils';
 import {
-  ACTION_LABELS,
   EFFORT_LABELS,
-  EXECUTION_LABELS,
-  lapLabel,
+  lapRef,
   type ActionTag,
   type ExecutionTag,
   type LapComment,
@@ -101,6 +99,11 @@ export function FeedbackCard({
   const locale = useLocale();
   const { execution, effort, action, note, sentAt, mentorName } = feedback;
   const laps = feedback.lapComments.filter(c => c.text.trim());
+  const lapText = (index: number) => {
+    const ref = lapRef(index, segments);
+    if ('label' in ref) return ref.label;
+    return ref.length ? t('repLength', { n: ref.rep, length: ref.length }) : t('rep', { n: ref.rep });
+  };
   // Only what was actually filled in. A card with three empty labelled sections
   // says the mentor skipped it, which is not what an unset optional field means.
   const hasBody = execution.length > 0 || effort || laps.length > 0 || note.trim();
@@ -127,15 +130,15 @@ export function FeedbackCard({
             <div>
               <Label>{t('whatHappened')}</Label>
               <div className="flex flex-wrap gap-1.5">
-                {execution.map(t => (
+                {execution.map(tag => (
                   <span
-                    key={t}
+                    key={tag}
                     className={cn(
                       'rounded-pill px-2.5 py-1 text-xs font-semibold',
-                      PRAISE.has(t) ? 'bg-accent-600/10 text-accent-900' : 'bg-page text-ink-700',
+                      PRAISE.has(tag) ? 'bg-accent-600/10 text-accent-900' : 'bg-page text-ink-700',
                     )}
                   >
-                    {EXECUTION_LABELS[t]}
+                    {t(`execution_${tag}`)}
                   </span>
                 ))}
               </div>
@@ -146,7 +149,7 @@ export function FeedbackCard({
             <div>
               <Label>{t('feel')}</Label>
               <span className="rounded-pill bg-page px-2.5 py-1 text-xs font-semibold text-ink-700">
-                {EFFORT_LABELS[effort as keyof typeof EFFORT_LABELS]}
+                {t(`effort_${effort}`)}
               </span>
             </div>
           )}
@@ -158,7 +161,7 @@ export function FeedbackCard({
                 {laps.map(c => (
                   <div key={c.index} className="rounded-lg bg-page px-2.5 py-2">
                     <div className="text-[11px] font-semibold text-ink-500">
-                      {lapLabel(c.index, segments)}
+                      {lapText(c.index)}
                     </div>
                     <p className="mt-0.5 text-xs leading-relaxed text-ink-700" dir="auto">
                       <BidiText text={c.text.trim()} />
@@ -183,7 +186,7 @@ export function FeedbackCard({
             <div className="pt-0.5">
               <Label>{t('whatNext')}</Label>
               <div className={cn('rounded-lg px-3 py-2.5 text-sm font-bold', ACTION_TONE[action])}>
-                {ACTION_LABELS[action]}
+                {t(`action_${action}`)}
               </div>
             </div>
           )}

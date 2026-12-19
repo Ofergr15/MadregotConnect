@@ -155,7 +155,7 @@ export function Empty({ children }: { children: ReactNode }) {
 
 /** The day tile: 22 / ה׳. `up` is a day still to come, in the kind's wash. */
 export function DateTile({ date, up }: { date: string; up?: boolean }) {
-  const DOW = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'];
+  const DOW = useTranslations('common').raw('dayNamesShort') as string[];
   const d = new Date(`${date}T12:00:00Z`);
   return (
     <span className="flex h-11 w-10 shrink-0 flex-col items-center justify-center rounded-[10px]" style={{ background: up ? 'var(--c2)' : '#f2f2f7', opacity: up ? 1 : 0.8 }}>

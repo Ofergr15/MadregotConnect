@@ -227,7 +227,7 @@ export async function runStravaSyncRequest(request: Request) {
           console.error('Strava strength sync failed (runs continue):', e);
         }
 
-        type ExistingRow = StoredActivity & { id: string; strava_activity_id: number | null; source: string | null; laps: unknown; strava_gpx_url?: string | null };
+        type ExistingRow = StoredActivity & { id: string; strava_activity_id: number | null; garmin_activity_id?: number | null; source: string | null; laps: unknown; strava_gpx_url?: string | null };
         let hasGpxColumn = true;
         // Every stored row, paged (task 194): past PostgREST's silent 1000-row cap
         // the older runs were missing from existingByStrava, so each sync treated
@@ -241,13 +241,13 @@ export async function runStravaSyncRequest(request: Request) {
           .returns<ExistingRow[]>());
         let existing: ExistingRow[];
         try {
-          existing = await readExisting('id, strava_activity_id, source, start_time, distance, duration, laps, strava_gpx_url');
+          existing = await readExisting('id, strava_activity_id, garmin_activity_id, source, start_time, distance, duration, laps, strava_gpx_url');
         } catch (existingError) {
           if (!isMissingColumnError(existingError as { code?: string; message?: string })) throw existingError;
           // Pre-migration-051 database. Without this fallback the lookup came
           // back empty, every run looked new, and enrichment never ran.
           hasGpxColumn = false;
-          existing = await readExisting('id, strava_activity_id, source, start_time, distance, duration, laps');
+          existing = await readExisting('id, strava_activity_id, garmin_activity_id, source, start_time, distance, duration, laps');
         }
 
         const existingByStrava = new Map<number, { id: string; needsEnrich: boolean }>();

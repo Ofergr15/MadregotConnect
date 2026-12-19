@@ -4,17 +4,24 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 
 let rows: unknown[] | null = [];
 let fail: { code?: string; message: string } | null = null;
-const calls: { table: string; inArg?: unknown; eqArg?: unknown }[] = [];
+interface Call { table: string; columns?: string; inArg?: unknown; eq: Record<string, unknown>; returned: number }
+const calls: Call[] = [];
 
+/** Applies the filters the way PostgREST does, so a dropped filter shows up as extra rows. */
 function client() {
   return {
     from(table: string) {
-      const c: { table: string; inArg?: unknown; eqArg?: unknown } = { table };
+      const c: Call = { table, eq: {}, returned: 0 };
       calls.push(c);
+      let out = (rows ?? []) as Record<string, unknown>[];
       const q = {
-        select: () => q,
-        in: (_col: string, v: unknown) => { c.inArg = v; return Promise.resolve({ data: rows, error: fail }); },
-        eq: (_col: string, v: unknown) => { c.eqArg = v; return Promise.resolve({ data: rows, error: fail }); },
+        select: (columns: string) => { c.columns = columns; return q; },
+        in: (col: string, v: unknown[]) => { c.inArg = v; out = out.filter((r) => v.includes(r[col])); return q; },
+        eq: (col: string, v: unknown) => { c.eq[col] = v; out = out.filter((r) => r[col] === v); return q; },
+        then: (ok: (r: unknown) => unknown, no?: (e: unknown) => unknown) => {
+          c.returned = out.length;
+          return Promise.resolve({ data: fail ? null : out, error: fail }).then(ok, no);
+        },
       };
       return q;
     },
@@ -35,6 +42,20 @@ describe('GET /api/features/public', () => {
     await GET();
     expect(calls).toHaveLength(1);
     expect(calls[0].inArg).toEqual([...PUBLIC_FEATURE_KEYS]);
+  });
+
+  it('reads club rows only, so per-athlete grants do not grow the query', async () => {
+    const { CLUB_SCOPE_ID } = await import('@/lib/features/flags');
+    rows = PUBLIC_FEATURE_KEYS.flatMap((f) => [
+      { ...club(f, true), scope_id: CLUB_SCOPE_ID },
+      ...Array.from({ length: 50 }, (_, i) =>
+        ({ feature: f, scope_type: 'athlete', scope_id: `a${i}`, enabled: false, set_by: 'x', set_at: 'now' })),
+    ]);
+    const body = await (await GET()).json();
+    expect(calls[0].eq).toEqual({ scope_type: 'club', scope_id: CLUB_SCOPE_ID });
+    expect(calls[0].columns).not.toMatch(/set_by|set_at/);
+    expect(calls[0].returned).toBe(PUBLIC_FEATURE_KEYS.length);
+    for (const k of PUBLIC_FEATURE_KEYS) expect(body.features[k]).toBe(true);
   });
 
   it('is shareable by the CDN and carries Server-Timing', async () => {
