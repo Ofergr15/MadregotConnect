@@ -812,6 +812,11 @@ export const FEATURES = {
    *  it to all; this flag adds people on top, per caller (athlete > squad > … > club). Nobody else → 404. Never for youth
    *  (403 `youth_no_ai` whatever this says), never in view-as. Guardrails: lib/ai-coach (docs/ai-coach-chat.md). */
   ai_personal_chat: { label: 'מאמן AI אישי (צ׳אט פרטי על האימונים שלי)', defaultEnabled: false },
+  /** Native screen 7 (אקדמיה) פרונטלית · אונליין pills + online pane: GET /api/academy/members adds per member
+   *  `academyTrack` (athletes.academy_track, migration 411) and top-level `tracks` counts, for the callers who already
+   *  get that member (manager: whole academy; coach: own trainees). Resolved for the CALLER. Off = the payload exactly
+   *  as before (lib/academy/members-track.ts). */
+  academy_members_track: { label: 'אקדמיה: מסלול פרונטלי / אונליין ברשימת המתאמנים (אפליקציה)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;

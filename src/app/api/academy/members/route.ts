@@ -19,6 +19,8 @@ import { academyCoachIds } from '@/lib/academy/coaches';
 import { coachIdsByTrainee, coachesOf, coachesTrainee, hasTraineeCoachesTable } from '@/lib/academy/trainee-coaches';
 
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
+import { isFeatureEnabled } from '@/lib/features/server';
+import { MEMBERS_TRACK_FEATURE, trackCounts, tracksById, type TrackRow } from '@/lib/academy/members-track';
 import { internalErrorBody } from '@/lib/api-error';
 export const dynamic = 'force-dynamic';
 
@@ -92,6 +94,11 @@ export async function GET(request: Request) {
       : planWeekStartOf();
 
     const supabase = createServerClient();
+    // פרונטלית · אונליין (native screen 7): resolved for the CALLER, default off. Off, or
+    // any error resolving it, = the payload exactly as before. Asked now, read below.
+    const trackOn: Promise<boolean> = caller.athleteId
+      ? isFeatureEnabled(MEMBERS_TRACK_FEATURE, caller.athleteId, supabase).catch(() => false)
+      : Promise.resolve(false);
 
     let rows: any[] = [];
     // Whether the 1:1 pairing columns exist yet. When they don't, the screen
@@ -212,6 +219,15 @@ export async function GET(request: Request) {
     ]);
     // Ordered, and the shared pager (lib/supabase/paginate): the hand-rolled walk had
     // no order, so a page boundary could repeat or skip a run, and went one page at a time.
+    // The track of the same members only (memberIds is already the caller's scope: the
+    // whole academy for a manager, own trainees for a coach). Its own read, not a column
+    // tier above: before migration 411 it fails alone and the field is simply not sent.
+    const tracksRead: Promise<Map<string, 'frontal' | 'online'> | null> = trackOn.then(async (on) => {
+      if (!on) return null;
+      const { data, error } = await supabase.from('athletes').select('id, academy_track')
+        .eq('coach_id', COACH_ID).in('id', memberIds);
+      return error || !Array.isArray(data) ? null : tracksById(data as TrackRow[]);
+    }).catch(() => null);
     const acts = await fetchAllRows<any>((from, to) => supabase
       .from('athlete_activities')
       .select('athlete_id, distance, duration, start_time, activity_type').or(RUNS_ONLY_OR)
@@ -266,6 +282,7 @@ export async function GET(request: Request) {
       for (const r of testsRes.data || []) if ((r.status ?? 'approved') === 'approved') tested.add(r.athlete_id);
     }
 
+    const tracks = await tracksRead;
     const nowMs = israelDateAnchor().getTime();
 
     const result: AcademyMember[] = members.map((a) => {
@@ -325,6 +342,7 @@ export async function GET(request: Request) {
         hasPersonalPlan: personalKnown ? personal.has(a.id) : undefined,
         hasTest: testsKnown ? tested.has(a.id) : undefined,
         lastSeenAt: a.last_seen_at || null,
+        ...(tracks ? { academyTrack: tracks.get(a.id) ?? 'frontal' } : {}),
         completedCount: completed,
         completionRate,
         attention: deriveAttention({
@@ -355,6 +373,7 @@ export async function GET(request: Request) {
       },
       scope,
       multiCoach,
+      ...(tracks ? { tracks: trackCounts(result) } : {}),
     });
   } catch (error: any) {
     console.error('Academy members error:', error);
