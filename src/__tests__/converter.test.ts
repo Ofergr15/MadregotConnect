@@ -446,14 +446,45 @@ describe('convertToGarminWorkout — paceTarget:true per-step edges', () => {
     expect(s.targetValueTwo).toBeUndefined();
   });
 
-  // Pinned current behaviour: the converter only looks at targetPaceMinPerKm, so a
-  // step that carries only the slow end gets no target and no label, although
-  // watchRange() itself would band it. Not known to occur in plan data.
-  it('pins: a step with only targetPaceMaxPerKm gets no target (converter keys on the min)', () => {
-    const s = convertSingle({ targetPaceMinPerKm: undefined, targetPaceMaxPerKm: 300, notes: undefined }, { paceTarget: true });
+  // A step that carries only the slow end is banded around that pace, like a single
+  // pace (native#316; #1208 pinned it as getting no target).
+  it('a step with only targetPaceMaxPerKm gets a pace band around it, and its label', () => {
+    const s = convertSingle({ type: 'cooldown', targetPaceMinPerKm: undefined, targetPaceMaxPerKm: 300, notes: undefined }, { paceTarget: true });
+    expect(s.targetType).toEqual({ workoutTargetTypeId: 6, workoutTargetTypeKey: 'pace.zone' });
+    // ±5% on an easy (cool-down) step: 4:45–5:15, faster bound first.
+    expect(s.targetValueOne).toBeCloseTo(paceToMetersPerSecond(285));
+    expect(s.targetValueTwo).toBeCloseTo(paceToMetersPerSecond(315));
+    expect(s.targetValueOne!).toBeGreaterThan(s.targetValueTwo!);
+    expect(s.description).toBe('5:00');
+  });
+
+  it('a max-only work step gets the ±1.5% band, same as a min-only one', () => {
+    const maxOnly = convertSingle({ type: 'interval', targetPaceMinPerKm: undefined, targetPaceMaxPerKm: 200 }, { paceTarget: true });
+    const minOnly = convertSingle({ type: 'interval', targetPaceMinPerKm: 200 }, { paceTarget: true });
+    expect(maxOnly.targetValueOne).toBeCloseTo(paceToMetersPerSecond(197));
+    expect(maxOnly.targetValueTwo).toBeCloseTo(paceToMetersPerSecond(203));
+    expect([maxOnly.targetValueOne, maxOnly.targetValueTwo]).toEqual([minOnly.targetValueOne, minOnly.targetValueTwo]);
+  });
+
+  it('a max-only step without paceTarget stays no.target but still shows its pace', () => {
+    const s = convertSingle({ targetPaceMinPerKm: undefined, targetPaceMaxPerKm: 300, notes: 'ג׳ל' });
     expect(s.targetType.workoutTargetTypeKey).toBe('no.target');
     expect(s.targetValueOne).toBeUndefined();
-    expect(s.description).toBeUndefined();
+    expect(s.description).toBe('5:00 ג׳ל');
+  });
+
+  it('a max of 0 or below is still no target', () => {
+    for (const max of [0, -10]) {
+      const s = convertSingle({ targetPaceMinPerKm: undefined, targetPaceMaxPerKm: max, notes: undefined }, { paceTarget: true });
+      expect(s.targetType.workoutTargetTypeKey).toBe('no.target');
+      expect(s.targetValueOne).toBeUndefined();
+      expect(s.description).toBeUndefined();
+    }
+  });
+
+  it('a max-only step on a heart-rate step never gets a pace target', () => {
+    const s = convertSingle({ targetType: 'heart_rate', targetPaceMinPerKm: undefined, targetPaceMaxPerKm: 300 }, { paceTarget: true });
+    expect(s.targetType.workoutTargetTypeKey).toBe('no.target');
   });
 
   // Stored pack copies are narrowed to their own pace (see watchPaces.test.ts), so the

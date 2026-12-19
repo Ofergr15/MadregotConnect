@@ -3,7 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { coachIdsOf } from '@/lib/academy/trainee-coaches';
 import { isMissingTable } from '@/lib/supabase/schema-drift';
 import {
-  resolveFeature, type AthleteFacts, type EnablementRow, type FeatureKey, type Resolution,
+  CLUB_SCOPE_ID, resolveFeature, type AthleteFacts, type EnablementRow, type FeatureKey, type Resolution,
 } from './flags';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -45,6 +45,31 @@ export async function readEnablementRows(
       .from(ENABLEMENTS_TABLE)
       .select('feature, scope_type, scope_id, enabled, set_by, set_at')
       .in('feature', features as FeatureKey[]);
+    if (error) return isMissingTable(error) ? { rows: null, failed: false } : { rows: [], failed: true };
+    return { rows: (data || []) as EnablementRow[], failed: false };
+  } catch {
+    return { rows: [], failed: true };
+  }
+}
+
+/**
+ * Only the CLUB-WIDE row of each feature: at most one row per key, however many athlete, squad or
+ * role grants exist. For callers that answer with resolveClubScope alone (features/public), where
+ * reading every scope made the query grow with each per-person rollout. The three filters are the
+ * exact columns of UNIQUE (feature, scope_type, scope_id) from migration 191, so it needs no new index.
+ * Same failure rules as readEnablementRows.
+ */
+export async function readClubEnablementRows(
+  features: readonly FeatureKey[],
+  db: Db = createServerClient(),
+): Promise<{ rows: EnablementRow[] | null; failed: boolean }> {
+  try {
+    const { data, error } = await db
+      .from(ENABLEMENTS_TABLE)
+      .select('feature, scope_type, scope_id, enabled')
+      .in('feature', features as FeatureKey[])
+      .eq('scope_type', 'club')
+      .eq('scope_id', CLUB_SCOPE_ID);
     if (error) return isMissingTable(error) ? { rows: null, failed: false } : { rows: [], failed: true };
     return { rows: (data || []) as EnablementRow[], failed: false };
   } catch {

@@ -81,7 +81,7 @@ export function ProfileOverview({
   const isCore = me?.isCoreRunner === true;
   // The core runner's own perks summary — the badge's gender and the row's counts.
   const { data: core } = useApi<{ gender: string | null; perks: Array<{ tone: string | null }> }>(isCore && onEditProfile && part === 'header' ? '/api/perks/core' : null);
-  const coreWord = core?.gender === 'female' ? 'רצת גרעין' : 'רץ גרעין';
+  const coreWord = t('core.runner', { gender: core?.gender === 'female' ? 'female' : 'other' });
   const coreNow = core?.perks.filter((p) => p.tone === 'now').length ?? 0;
   // Used for the mark beside the name and nothing else. There is deliberately no
   // perks row on this screen: the entitlement explains itself where the perks
@@ -143,7 +143,7 @@ export function ProfileOverview({
             nameAside={isCore && !onEditProfile ? <CoreRunnerBadge className="text-base" /> : undefined}
             chips={
               <>
-                {/* C1 (10-21): Hebrew in the profile; English stays on the card itself. */}
+                {/* C1 (10-21): the app's language in the profile; the card itself is always English. */}
                 {isCore && onEditProfile && (
                   <Link href="/dashboard/core" className="relative inline-flex items-center gap-1.5 overflow-hidden rounded-full bg-[#0c0c0d] py-1 pe-3 ps-1.5">
                     <span className="mc-core-shine" aria-hidden />
@@ -188,9 +188,9 @@ export function ProfileOverview({
               <span aria-hidden className="absolute inset-0 bg-[repeating-linear-gradient(90deg,rgba(255,255,255,0.02)_0_1px,transparent_1px_3px),radial-gradient(80%_140%_at_85%_50%,rgba(255,214,120,0.16),transparent_60%)]" />
               <span className="mc-core-shine" aria-hidden />
               <span className="relative min-w-0 flex-1">
-                <span className="mc-core-foil block text-[11px] font-black">מדרגות · הגרעין</span>
-                <b className="block text-[17px]">ההטבות שלי</b>
-                <small className="block text-12 text-[#ffecbe]/70">{core ? `${core.perks.length} הטבות · ${coreNow} זמינות עכשיו` : 'הטבות לרצי הגרעין'}</small>
+                <span className="mc-core-foil block text-[11px] font-black">{t('core.eyebrow')}</span>
+                <b className="block text-[17px]">{t('core.perksTitle')}</b>
+                <small className="block text-12 text-[#ffecbe]/70">{core ? t('core.perksSummary', { total: core.perks.length, now: coreNow }) : t('core.perksFallback')}</small>
               </span>
               <span className="relative text-[20px] text-[#d6ab48]">‹</span>
             </Link>

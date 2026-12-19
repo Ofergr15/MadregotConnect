@@ -132,7 +132,9 @@ describe('the approval message', () => {
     expect(joinLinkV2('https://www.madregot.app', 'abc12345', false)).toBe('https://www.madregot.app/join/abc12345');
     const text = approvalWhatsAppText('https://x/join/t?onb=v2', 'דבוקה 2');
     expect(text).toContain('https://x/join/t?onb=v2');
-    expect(text).toContain('דבוקה 2');
+    // memberGroupName gives the canonical member-facing name: "דבוקה 2" is group 2 (native#313).
+    expect(text).toContain('קבוצה 2');
+    expect(approvalWhatsAppText('https://x/join/t', 'Sprinters')).toContain('Sprinters');
   });
 
   it('the v2 mail: journey, steps, QR, Safari tip, and a reply that reaches a person', () => {
