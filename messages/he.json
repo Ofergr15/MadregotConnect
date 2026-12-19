@@ -4814,6 +4814,8 @@
     "comments": "תגובות",
     "firstToComment": "היו הראשון להגיב",
     "addComment": "הוספת תגובה...",
+    "sendComment": "שליחת תגובה",
+    "deleteComment": "מחיקת תגובה",
     "commentError": "שגיאה בשליחת תגובה",
     "commentDeleteError": "שגיאה במחיקת תגובה",
     "commentsLoadError": "לא הצלחנו לטעון את התגובות",

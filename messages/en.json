@@ -4814,6 +4814,8 @@
     "comments": "Comments",
     "firstToComment": "Be the first to comment",
     "addComment": "Add a comment...",
+    "sendComment": "Send comment",
+    "deleteComment": "Delete comment",
     "commentError": "Failed to post comment",
     "commentDeleteError": "Failed to delete comment",
     "commentsLoadError": "Couldn't load the comments",
