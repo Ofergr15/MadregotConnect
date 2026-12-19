@@ -105,7 +105,6 @@
   "components/WorkoutDetailModal.tsx",
   "components/academy/book/BookFill.tsx",
   "components/activity/RunAnalysis.tsx",
-  "components/admin/NotificationRouting.tsx",
   "components/content/PhotoFolders.tsx",
   "components/content/hub-ui.tsx",
   "components/home/NewsHome.tsx",
