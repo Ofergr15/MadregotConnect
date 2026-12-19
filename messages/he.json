@@ -12955,5 +12955,32 @@
     "yearOf": "השנה של {name} בריצה",
     "yourWeek": "השבוע שלך",
     "yourYear": "השנה שלך בריצה"
+  },
+  "corePerksPage": {
+    "back": "‹ פרופיל",
+    "coreOnly": "ההטבות כאן הן לרצי הגרעין.",
+    "groupNow": "זמין עכשיו",
+    "groupSoon": "בקרוב",
+    "groupMore": "עוד",
+    "clubPerks": "והטבות המועדון",
+    "clubPerksCount": "{count} הטבות לכל חברי המדרגות",
+    "seeMine": "לראות את ההטבות שלי",
+    "welcome": "{name}, ברוכים הבאים לגרעין 🌟",
+    "welcomeSub": "הצוות בחר בך. הנה מה שמגיע לך מעכשיו.",
+    "statPerks": "הטבות",
+    "statNow": "זמינות עכשיו",
+    "statSoon": "בקרוב",
+    "bookWhatsapp": "💬 לקבוע בוואטסאפ",
+    "website": "לאתר",
+    "whatYouGetYear": "מה מגיע לך השנה",
+    "whatYouGet": "מה מגיע לך",
+    "whatIsIt": "מה זה",
+    "whereRedeem": "איפה מממשים",
+    "branch": "הסניף",
+    "tapToNavigate": "לחיצה לניווט",
+    "maps": "מפות",
+    "howBook": "איך קובעים",
+    "howItWorks": "איך זה עובד",
+    "code": "קוד"
   }
 }
