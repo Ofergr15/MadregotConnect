@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
+import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { getDisplayWeekStart } from '@/lib/plans/workout-parsing';
 
 export const dynamic = 'force-dynamic';
@@ -31,28 +32,30 @@ export async function GET() {
         .eq('coach_id', COACH_ID);
 
     // Exact current week first.
-    let { data } = await base().eq('week_start_date', thisWeek).is('athlete_id', null).maybeSingle();
+    let { data, error } = await base().eq('week_start_date', thisWeek).is('athlete_id', null).maybeSingle();
 
     // Fallback: most recent published plan at or before this week.
-    if (!data) {
-      const res = await base()
+    if (!data && !error) {
+      ({ data, error } = await base()
         .lte('week_start_date', thisWeek)
         .is('athlete_id', null)
         .order('week_start_date', { ascending: false })
         .limit(1)
-        .maybeSingle();
-      data = res.data;
+        .maybeSingle());
     }
 
-    // athlete_id column may not exist on older DBs — retry unscoped.
-    if (!data) {
-      const res = await base()
+    // Before the athlete_id migration the scoped reads fail on the missing column, and
+    // then every row is a group week: retry unscoped. ONLY then — this used to retry on
+    // any empty or failed answer, which on a timeout (or a club with no group week yet)
+    // served a trainee's personal week on this public route.
+    if (isMissingColumn(error, 'athlete_id')) {
+      ({ data, error } = await base()
         .lte('week_start_date', thisWeek)
         .order('week_start_date', { ascending: false })
         .limit(1)
-        .maybeSingle();
-      data = res.data;
+        .maybeSingle());
     }
+    if (error) throw error;
 
     if (!data) return NextResponse.json({ plan: null });
 
