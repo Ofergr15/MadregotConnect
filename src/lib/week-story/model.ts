@@ -8,6 +8,8 @@
  * so a run later on Saturday is in it.
  */
 
+import type { StoryCopy } from './card';
+
 const DAY_MS = 86_400_000;
 
 /** YYYY-MM-DD plus n days (calendar arithmetic, no time zone involved). */
@@ -133,7 +135,7 @@ export function clubWeekBody(c: Pick<ClubWeekPayload, 'km' | 'runners' | 'record
 }
 
 /** The quality screen's verdict on a set (dashboard/quality-session vsTarget): within 1″, or up to 3″ slow, is on target. */
-export function qualityVerdict(vs: number): { text: string; ok: boolean } {
-  if (Math.abs(vs) < 1 || (vs > 0 && vs <= 3)) return { text: 'ביעד', ok: true };
-  return vs < 0 ? { text: `${Math.round(-vs)}″ מהר מהיעד`, ok: true } : { text: `${Math.round(vs)}″ לאט מהיעד`, ok: false };
+export function qualityVerdict(vs: number, t: StoryCopy): { text: string; ok: boolean } {
+  if (Math.abs(vs) < 1 || (vs > 0 && vs <= 3)) return { text: t('verdict_on'), ok: true };
+  return vs < 0 ? { text: t('verdict_fast', { s: Math.round(-vs) }), ok: true } : { text: t('verdict_slow', { s: Math.round(vs) }), ok: false };
 }
