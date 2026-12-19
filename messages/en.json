@@ -821,6 +821,9 @@
     "continueHere": "Continue in this tab"
   },
   "personalRecords": {
+    "badgeHalf": "HM",
+    "badgeLongest": "MAX",
+    "badgeMarathon": "FM",
     "badgeVolume": "VOL",
     "bestMonth": "Biggest month",
     "bestMonthDate": "{month} {year}",
