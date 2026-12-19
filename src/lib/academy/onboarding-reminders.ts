@@ -8,6 +8,7 @@
 //             (first_seen_at, the one signal that means it really opened)
 
 import { inviteUrl } from './intake';
+import { firedTags } from '@/lib/cron/tick-batch';
 import { isSynthetic, REMIND_AFTER_MS, REMIND_UNTIL_MS } from '@/lib/onboarding/join-reminder';
 import { notifyAcademyExistingForm, notifyAcademyAccepted, notifyAcademyMoveIn } from '@/lib/email';
 import type { createServerClient } from '@/lib/supabase/server';
@@ -26,10 +27,12 @@ export async function runAcademyOnboardingReminders(supabase: Db, now: Date, led
     .select('id, name, email, athlete_id, invite_token, intake, source, archived_at, accepted_at')
     .eq('source', 'existing').is('archived_at', null).is('accepted_at', null)
     .gte('invited_at', from).lte('invited_at', to);
+  // Each list's ledger in one read (Sentry WEB-6); a tag it doesn't have is asked again before the mail.
+  const formFired = await firedTags(supabase, (cards || []).map((c) => `academyFormReminder:${c.id}`));
   for (const c of (cards || []) as Array<{ id: string; name: string; email: string | null; athlete_id: string | null; invite_token: string | null; intake: unknown }>) {
     if (c.intake || !c.invite_token || isSynthetic(c.email)) continue;
     const tag = `academyFormReminder:${c.id}`;
-    if (await ledger.already(tag)) continue;
+    if (formFired.has(tag) || await ledger.already(tag)) continue;
     const mail = await notifyAcademyExistingForm({ email: c.email as string, name: c.name, url: inviteUrl(c.invite_token), candidateId: c.id, athleteId: c.athlete_id, reminder: true });
     await ledger.markFired(tag, mail.ok ? 1 : 0);
     if (mail.ok) form++;
@@ -45,12 +48,13 @@ export async function runAcademyOnboardingReminders(supabase: Db, now: Date, led
     const { data: people } = await supabase.from('athletes')
       .select('id, name, email, invite_token, first_seen_at, is_academy').in('id', rows.map((r) => r.athlete_id));
     const byId = new Map(((people || []) as Array<{ id: string; name: string | null; email: string | null; invite_token: string | null; first_seen_at: string | null; is_academy: boolean | null }>).map((p) => [p.id, p]));
+    const installFired = await firedTags(supabase, rows.map((r) => `academyInstallReminder:${r.athlete_id}`));
     for (const r of rows) {
       const a = byId.get(r.athlete_id);
       const email = r.email || a?.email || null;
       if (!a || !a.is_academy || a.first_seen_at || !a.invite_token || isSynthetic(email)) continue;
       const tag = `academyInstallReminder:${a.id}`;
-      if (await ledger.already(tag)) continue;
+      if (installFired.has(tag) || await ledger.already(tag)) continue;
       const name = r.name || a.name;
       const mail = r.source === 'existing'
         ? await notifyAcademyMoveIn({ email: email as string, name, token: a.invite_token, athleteId: a.id, candidateId: r.id, reminder: true })

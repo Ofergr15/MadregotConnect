@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { readKind, readTags, type FolderKind } from './folder-kind';
 import { cleanTitle, folderDay, isPinned, isScratchFolder } from './folder-names';
 import { exifToIso, readVideoTimes, timeFromName, trustedNameTime } from './video-time';
+import { pool } from './pool';
 
 /**
  * The photos module (/dashboard/photos, mockup ~/.cache/madregot/photos-module.html,
@@ -24,6 +25,8 @@ export const FULL = 1600;
 const SIZES = new Set([THUMB, FULL]);
 /** Folders walked at once: a full listing is ~180 Drive calls (one per folder — Drive returns nothing for an OR across parents here). */
 const CONCURRENCY = 12;
+/** The walkers start this far apart (#255): no burst of 12 identical `files.list` at once; ~0.3 s on a 21–35 s walk. */
+const RAMP_MS = 25;
 const MAX_DEPTH = 3;
 
 export interface PhotoFolder {
@@ -62,15 +65,6 @@ async function listAll(drive: drive_v3.Drive, q: string, fields: string): Promis
     out.push(...(res.data.files ?? []));
     pageToken = res.data.nextPageToken ?? undefined;
   } while (pageToken);
-  return out;
-}
-
-async function pool<T, R>(items: T[], n: number, fn: (t: T) => Promise<R>): Promise<R[]> {
-  const out: R[] = new Array(items.length);
-  let next = 0;
-  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => {
-    while (next < items.length) { const i = next++; out[i] = await fn(items[i]); }
-  }));
   return out;
 }
 
@@ -169,7 +163,7 @@ async function loadLibrary(): Promise<Library | null> {
   // The shot times read from the videos' headers so far (the copy job fills it).
   const times = await readVideoTimes().catch(() => ({} as Record<string, string>));
   const media = new Map<string, { photos: FolderPhoto[]; videos: FolderVideo[] }>();
-  await pool(top, CONCURRENCY, async (f) => { media.set(f.id!, await folderMedia(drive, f.id!, true, 0, times)); });
+  await pool(top, CONCURRENCY, async (f) => { media.set(f.id!, await folderMedia(drive, f.id!, true, 0, times)); }, RAMP_MS);
   return assemble(top, (f) => media.get(f.id!) ?? null);
 }
 

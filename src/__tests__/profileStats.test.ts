@@ -152,6 +152,98 @@ describe('buildKmTable', () => {
     expect(table).toHaveLength(10);
     expect(table.every((r) => r.km === 0 && r.runs === 0 && r.deltaPct === null)).toBe(true);
   });
+
+  describe('rest weeks', () => {
+    it('keeps a rest week as its own column between two training weeks', () => {
+      // 50 → 0 → 40 → 50. The rest week is a real -100%, the week after it has no
+      // denominator, and deltas resume from the first week that has one again.
+      const table = buildKmTable(
+        [run('2026-08-11', 50), run('2026-08-25', 40), run('2026-09-01', 50)],
+        { limit: 4, currentWeekStart: '2026-08-31' },
+      );
+      expect(table.map((r) => [r.weekStart, r.km, r.deltaPct])).toEqual([
+        ['2026-08-10', 50, null],
+        ['2026-08-17', 0, -100],
+        ['2026-08-24', 40, null],
+        ['2026-08-31', 50, 25],
+      ]);
+      expect(table[1]).toMatchObject({ runs: 0, paceSecPerKm: null, isCurrent: false });
+    });
+
+    it('reports no delta between two rest weeks in a row', () => {
+      const table = buildKmTable([run('2026-08-11', 50)], { limit: 4, currentWeekStart: '2026-08-31' });
+      expect(table.map((r) => r.deltaPct)).toEqual([null, -100, null, null]);
+    });
+  });
+
+  describe('anchor boundary', () => {
+    const at = (startTime: string, km: number) => ({ ...run(startTime.slice(0, 10), km), start_time: startTime });
+
+    it('splits Sunday 23:59:59 from Monday 00:00:00', () => {
+      // Both the bare wall clock and the +00:00 shape Postgres returns.
+      for (const suffix of ['', '+00:00']) {
+        const table = buildKmTable(
+          [at(`2026-08-30T23:59:59${suffix}`, 7), at(`2026-08-31T00:00:00${suffix}`, 11)],
+          { limit: 2, currentWeekStart: '2026-08-31' },
+        );
+        expect(table.map((r) => r.km), suffix || 'bare').toEqual([7, 11]);
+      }
+    });
+
+    it('splits Saturday 23:59:59 from Sunday 00:00:00 for a Sunday-week member', () => {
+      const table = buildKmTable(
+        [at('2026-08-29T23:59:59', 7), at('2026-08-30T00:00:00', 11)],
+        { limit: 2, currentWeekStart: '2026-08-30', startDay: 0 },
+      );
+      expect(table.map((r) => [r.weekStart, r.km])).toEqual([['2026-08-23', 7], ['2026-08-30', 11]]);
+    });
+
+    it('leaves out runs on either side of the window by one second', () => {
+      const table = buildKmTable(
+        [
+          at('2026-08-23T23:59:59', 100), // closes the week before the window
+          at('2026-08-24T00:00:00', 8),
+          at('2026-09-06T23:59:59', 9),
+          at('2026-09-07T00:00:00', 100), // opens the week after it
+        ],
+        { limit: 2, currentWeekStart: '2026-08-31' },
+      );
+      expect(table.map((r) => r.km)).toEqual([8, 9]);
+    });
+
+    it('steps whole weeks across both clock changes and the new year', () => {
+      // Columns are stepped in local time and runs are keyed in UTC parts, so a
+      // 23- or 25-hour day that slipped a key would silently read as a rest week.
+      // Israel 2026: clocks move on 27 March and 25 October.
+      const windows = [
+        ['2026-03-23', '2026-03-30'],
+        ['2026-10-19', '2026-10-26'],
+        ['2026-12-28', '2027-01-04'],
+      ];
+      for (const [prev, cur] of windows) {
+        const table = buildKmTable([run(prev, 10), run(cur, 12)], { limit: 2, currentWeekStart: cur });
+        expect(table.map((r) => [r.weekStart, r.km])).toEqual([[prev, 10], [cur, 12]]);
+      }
+    });
+  });
+
+  describe('empty', () => {
+    it('defaults to ten weeks', () => {
+      const table = buildKmTable([], { currentWeekStart: '2026-08-31' });
+      expect(table).toHaveLength(10);
+      expect(table[0].weekStart).toBe('2026-06-29');
+    });
+
+    it('returns no columns for a zero limit', () => {
+      expect(buildKmTable([run('2026-09-01', 10)], { limit: 0, currentWeekStart: '2026-08-31' })).toEqual([]);
+    });
+
+    it('reads the same for an athlete with only non-runs as for one with nothing', () => {
+      const opts = { limit: 3, currentWeekStart: '2026-08-31' };
+      const rides = [{ ...run('2026-09-01', 40), activity_type: 'cycling' }];
+      expect(buildKmTable(rides, opts)).toEqual(buildKmTable([], opts));
+    });
+  });
 });
 
 describe('buildRecentRuns', () => {
