@@ -953,8 +953,9 @@ ids/titles, agent heartbeats and reports — no member PII. Pinned by
 `src/__tests__/patrickConsole.test.ts`.
 
 Recorded exposure change 19.12: coach note visible to the athlete (**2026-12-19**, owner
-decision E1, Ofer: "מאמן ומתאמן רק ומנהלים"; exposure-log line: `design/decisions/exposure-log.md`
-on native-private `ops-plan`, "19.12 E1 coach note"). The `athlete_coach_notes` notes (task 190,
+decision E1, Ofer: "מאמן ומתאמן רק ומנהלים"; exposure-log line 2, 19.12 11:20, in
+`design/decisions/exposure-log.md` on the main Mac (not in git; recorded on native-private `ops-plan`
+TASKS-computer2.md, 19.12 18:28: coach note per runner visible to coach + that athlete + managers only). The `athlete_coach_notes` notes (task 190,
 migration 353) were staff-only and never reached the runner. Now a note is read by **exactly**:
 its **author coach** (`author_id` = the caller, who must still be scoped staff for that runner,
 `mayUseNotes`), **the athlete it is about** (read-only: `canEdit: false`, `readOnly: true`, every
