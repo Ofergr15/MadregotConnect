@@ -98,6 +98,98 @@ describe('verified identity on every API route', () => {
   });
 });
 
+// `x-coach-email` is the same trap as `x-user-email` with a staff-sounding name:
+// the client writes it, so trusting it would hand coach powers to anybody who
+// types a coach's address into a header. No route reads it today; this holds
+// that line for every file under app/api (routes and their helper modules) plus
+// the request proxy, which sees every request before a route does.
+//
+// Header names are case-insensitive on the wire, so the guard is too. It covers
+// the accessor forms a route would plausibly use:
+//   request.headers.get('x-coach-email')      (await headers()).get("X-Coach-Email")
+//   req.headers?.get(`x-coach-email`)         headers['x-coach-email']
+//   headers.has('x-coach-email')              req.headers[ "X-COACH-EMAIL" ]
+const READS_COACH_EMAIL_HEADER =
+  /(?:\.\s*(?:get|has|getAll)\s*\(\s*|\[\s*)[`'"]x-coach-email[`'"]/i;
+
+// Belt and braces: the header name as a string literal anywhere in code, which
+// also catches `const H = 'x-coach-email'; headers.get(H)` and destructuring.
+// Comments are stripped first so a note explaining the ban can't trip it.
+const stripComments = (src: string) =>
+  src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
+const NAMES_COACH_EMAIL_HEADER = /[`'"]x-coach-email[`'"]/i;
+
+// Files that read the header TODAY and are knowingly tolerated, as
+// 'path relative to src:line'. Empty on purpose — as of 2026-12-19 no route
+// reads it. Anything added here is a possible auth/privacy bug, not a fix:
+// raise it with the owner rather than growing this list quietly.
+const COACH_EMAIL_HEADER_ALLOWLIST: string[] = [];
+
+function serverFiles(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) return serverFiles(path);
+    return /\.tsx?$/.test(entry.name) ? [path] : [];
+  });
+}
+
+describe('no API route trusts x-coach-email', () => {
+  const srcRoot = fileURLToPath(SRC);
+  const files = [
+    ...serverFiles(fileURLToPath(new URL('app/api', SRC))),
+    fileURLToPath(new URL('proxy.ts', SRC)),
+  ];
+  const offenders = (re: RegExp) =>
+    files.flatMap((f) =>
+      stripComments(readFileSync(f, 'utf8'))
+        .split('\n')
+        .flatMap((line, i) => (re.test(line) ? [`${f.slice(srcRoot.length)}:${i + 1}`] : [])),
+    );
+
+  // As above: an absence check is only worth something if the pattern can hit.
+  it('recognises every header-access form it is guarding against', () => {
+    for (const read of [
+      `const coach = request.headers.get('x-coach-email');`,
+      `const coach = req.headers.get("X-Coach-Email");`,
+      'const coach = req.headers?.get(`x-coach-email`);',
+      `const coach = (await headers()).get('x-coach-email');`,
+      `const coach = headers()['x-coach-email'];`,
+      `const coach = req.headers[ "X-COACH-EMAIL" ];`,
+      `if (request.headers.has('x-coach-email')) {}`,
+    ]) {
+      expect(read).toMatch(READS_COACH_EMAIL_HEADER);
+      expect(stripComments(read)).toMatch(NAMES_COACH_EMAIL_HEADER);
+    }
+    expect(`const H = 'x-coach-email'; request.headers.get(H);`).toMatch(NAMES_COACH_EMAIL_HEADER);
+    // ...and not the words in prose, or other headers that merely start alike.
+    expect(stripComments(`// never trust x-coach-email`)).not.toMatch(NAMES_COACH_EMAIL_HEADER);
+    expect(stripComments(`/* 'x-coach-email' was dropped */`)).not.toMatch(NAMES_COACH_EMAIL_HEADER);
+    expect(`request.headers.get('x-coach-email-hint')`).not.toMatch(READS_COACH_EMAIL_HEADER);
+    expect(`request.headers.get('x-user-email')`).not.toMatch(READS_COACH_EMAIL_HEADER);
+  });
+
+  it('scans a real set of files, including the proxy', () => {
+    expect(files.length).toBeGreaterThan(50);
+    expect(files.some((f) => f.endsWith('proxy.ts'))).toBe(true);
+  });
+
+  it('no route reads the header in any accessor form', () => {
+    expect(offenders(READS_COACH_EMAIL_HEADER).filter((o) => !COACH_EMAIL_HEADER_ALLOWLIST.includes(o)))
+      .toEqual([]);
+  });
+
+  it('no route even names the header in code', () => {
+    expect(offenders(NAMES_COACH_EMAIL_HEADER).filter((o) => !COACH_EMAIL_HEADER_ALLOWLIST.includes(o)))
+      .toEqual([]);
+  });
+
+  // A stale entry would let the header come back on that line unnoticed.
+  it('the allowlist holds only lines that still read the header', () => {
+    const live = offenders(NAMES_COACH_EMAIL_HEADER);
+    expect(COACH_EMAIL_HEADER_ALLOWLIST.filter((e) => !live.includes(e))).toEqual([]);
+  });
+});
+
 // ---------------------------------------------------------------------------
 
 // Maintenance mode is off for everything below. resolveVerifiedCaller reads it on
