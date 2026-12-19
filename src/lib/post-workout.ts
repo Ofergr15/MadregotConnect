@@ -58,14 +58,19 @@ export async function planTargetForDate(dateStr: string, athleteId?: string | nu
 function clusterByTime(acts: Act[]): Act[][] {
   const sorted = [...acts].sort((a, b) => new Date(a.start_time).getTime() - new Date(b.start_time).getTime());
   const clusters: Act[][] = [];
+  // The latest end in the current cluster, not the last activity's: a short recording
+  // inside a long one ends first, and would cut the cooldown off the session.
+  let clusterEnd = -Infinity;
   for (const a of sorted) {
+    const start = new Date(a.start_time).getTime();
+    const end = start + (a.duration || 0) * 1000;
     const last = clusters[clusters.length - 1];
-    const lastActivity = last?.[last.length - 1];
-    const lastEnd = lastActivity ? new Date(lastActivity.start_time).getTime() + (lastActivity.duration || 0) * 1000 : null;
-    if (last && lastEnd != null && new Date(a.start_time).getTime() - lastEnd <= CLUSTER_GAP_MS) {
+    if (last && start - clusterEnd <= CLUSTER_GAP_MS) {
       last.push(a);
+      clusterEnd = Math.max(clusterEnd, end);
     } else {
       clusters.push([a]);
+      clusterEnd = end;
     }
   }
   return clusters;

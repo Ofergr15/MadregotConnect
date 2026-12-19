@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils';
 import { COMPLIANCE_HEX, meterFraction, type ComplianceColor } from '@/lib/academy/compliance';
 import { mainStepIndex, profileBar } from '@/lib/academy/book-steps';
 import { RECORD_BUCKETS } from '@/lib/academy/records';
+import { nameHasKm } from '@/lib/academy/title-order';
 import type { BoardView } from '@/lib/academy/deep-links';
 import type { WeekBoard, WeekBoardUnplanned, WeekBoardWorkout } from '@/lib/academy/week-board';
 import Link from 'next/link';
@@ -129,11 +130,6 @@ export function WeekRestRow({ date }: { date: string }) {
 }
 
 const done = (c: ComplianceColor) => c === 'green' || c === 'yellow' || c === 'orange';
-
-/** The session's own km is in its name ("ארוכה 16 ק״מ"): the line does not say it twice. */
-function nameHasKm(name: string, km: string): boolean {
-  return new RegExp(`(^|[^\\d.])${km.replace('.', '\\.')}\\s*ק״מ`).test(name);
-}
 
 export function WeekRowV2({ w, board, isNext, onOpen }: {
   w: WeekBoardWorkout;

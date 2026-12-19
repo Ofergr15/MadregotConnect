@@ -87,7 +87,7 @@ describe('GET /api/dashboard/weekly — shape', () => {
     expectIosContract('dashboard.weekly', body);
     expect(Object.keys(body).sort()).toEqual([
       'currentWeekStart', 'dailyDistances', 'hasClubPlan', 'hasPlan', 'longRunProgression', 'planCoach', 'prevWeekTotal',
-      'publishedAt', 'sessions', 'trainingDays', 'typeDistribution', 'weekDelta', 'weekTotalMax', 'weekTotalMin', 'weeklyVolumes',
+      'publishedAt', 'sessions', 'trainingDays', 'typeDistribution', 'weekDelta', 'weekTarget', 'weekTotalMax', 'weekTotalMin', 'weeklyVolumes',
     ]);
     expect(body).toMatchObject({
       currentWeekStart: '2026-11-15', hasPlan: true, hasClubPlan: true, publishedAt: '2026-11-15T06:00:00Z',

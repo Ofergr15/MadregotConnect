@@ -13,7 +13,7 @@ import type { WeekStory as Story } from '@/lib/week-story/server';
  * The i18n sweep's first three screens: YearStory (the birthday story), WeekStory (the weekly
  * story) and ClubNumbers ("מדרגות במספרים"). Their copy lives in messages/{he,en}.json under
  * `yearStory`, `weekStory` and `clubNumbers`. Hebrew renders as before; English has no Hebrew
- * left except what still comes from data or lib (names, the week label, stat names).
+ * left except what still comes from data (names, set and record labels, a heading the admin typed).
  */
 
 const HEBREW = /[֐-׿]/;
@@ -144,12 +144,24 @@ const week = {
   academy: null, hidePack: false, theme: 'blue', mine: { workout: null, theme: null, name: null },
 } as unknown as Story;
 
-async function walkWeek(locale: 'he' | 'en') {
+/** A week with everything in it: a quality set, a long run and the watch's body numbers. */
+const fullWeek = {
+  ...week,
+  quality: { day: 2, label: '10 × 1 km', reps: [200, 204], target: [205], vs: -4 },
+  long: { day: 5, km: 20.4, kms: [{ p: 280, lo: 275, hi: 290, mark: 'ok' }], onPlan: 1 },
+  workouts: ['quality', 'long'], workout: 'quality', weeksKm: [61, 62, 62.4],
+  more: {
+    now: { km: 62.4, seconds: 18000, runs: 5, hr: 143, elev: 499, load: 900, sleep: 25200, rhr: 40 },
+    last: { km: 55, seconds: 17000, runs: 4, hr: 144, elev: 400, load: 800, sleep: 25000, rhr: 41 },
+  },
+} as unknown as Story;
+
+async function walkWeek(locale: 'he' | 'en', story: Story = week, editable = false) {
   vi.useFakeTimers({ toFake: ['Date'] });
   let now = Date.parse('2026-10-24T10:00:00Z');
   vi.setSystemTime(now);
   const { WeekStory } = await import('@/components/week-story/WeekStory');
-  render(wrap(locale, <WeekStory story={week} onClose={() => {}} />));
+  render(wrap(locale, <WeekStory story={story} onClose={() => {}} editable={editable} />));
   let text = '';
   for (let i = 0; i < 12; i++) {
     text += document.body.textContent ?? '';
@@ -177,6 +189,8 @@ describe('WeekStory', () => {
     expect(text).toContain('רצנו יחד');
     expect(text).toContain('ריצות באורך מרתון 🏁');
     expect(text).toContain('שיתוף הכרטיס בלבד');
+    // The share cards: heading, units, stat labels and the highlight.
+    for (const h of ['השבוע של', '62.4ק״מ', '5ריצות', '90%מהתוכנית', 'קצב ממוצע', '5:00שעות', '7.4 ק״מ יותר משבוע שעבר.']) expect(text).toContain(h);
   });
 
   it('speaks English on its own copy', async () => {
@@ -191,7 +205,45 @@ describe('WeekStory', () => {
     expect(text).toContain("Don't show me the pack");
     expect(text).toContain('We ran together');
     expect(text).toContain('Share the card only');
-    for (const h of ['שבוע טוב', 'רצת השבוע', 'פוספס', 'מקומות', 'רצנו יחד', 'שיתוף', 'סטורי']) expect(text).not.toContain(h);
+    for (const h of ['The week of', '62.4km', '5Runs', '90%of the plan', 'Average pace', '5:00hours', '7.4 km more than last week.']) expect(text).toContain(h);
+    expect(text).not.toMatch(HEBREW);
+  });
+
+  it('edits in English too: the stats, the chips and the backgrounds', async () => {
+    const text = await walkWeek('en', fullWeek, true);
+    for (const h of ['4″ faster than target', '❤️ Average HR 143', '⛰️ 499 m climbed']) expect(text).toContain(h);
+    const click = (sel: string) => act(() => { fireEvent.click(document.querySelector(sel)!); });
+    const sees = (words: string[]) => {
+      const now = document.body.textContent ?? '';
+      for (const w of words) expect(now).toContain(w);
+      expect(now).not.toMatch(HEBREW);
+    };
+    click('.wk-edit-go');
+    click('.s-collage .wk-tile');
+    sees(['Training load', 'Resting HR', 'Fastest rep', 'of 9', "of the club's km"]);
+    click('.wk-sheet .ok');
+    click('.s-summary .hl .wk-ed');
+    sees(['The quality session', '⚡ 10 × 1 km 4″ faster than target', '🏃 Long run 20.4 km', '🔥 3 weeks in a row over 60 km']);
+    click('.wk-sheet .ok');
+    click('.wk-editbar button:nth-child(2)');
+    sees(['Madregot blue', 'Night', 'Ocean', 'Graphite', 'Ember']);
+  });
+
+  it('a heading the admin typed stays as typed, in any language', async () => {
+    const { cleanLayout } = await import('@/lib/week-story/layout');
+    const text = await walkWeek('en', { ...week, layout: cleanLayout({ summary: { heading: '{שם} רץ השבוע' } }) } as Story);
+    expect(text).toContain('רץ השבוע');
+    expect(text).not.toContain('The week of');
+  });
+
+  it('has every key built at run time, and every key lib asks for, in both languages', async () => {
+    const { STAT_KEYS, CHIP_KEYS } = await import('@/lib/week-story/card');
+    const { THEME_KEYS } = await import('@/lib/week-story/layout');
+    const inLib = ['card', 'model'].flatMap((f) => [...readFileSync(`src/lib/week-story/${f}.ts`, 'utf8').matchAll(/\bt\('([A-Za-z0-9_]+)'/g)].map((m) => m[1]));
+    expect(inLib.length).toBeGreaterThan(25);
+    const keys = [...STAT_KEYS.map((k) => `stat_${k}`), ...CHIP_KEYS.map((k) => `chip_${k}`), ...THEME_KEYS.map((k) => `theme_${k}`), ...inLib];
+    for (const ns of [HE.weekStory, EN.weekStory]) expect(keys.filter((k) => !ns[k])).toEqual([]);
+    expect(Object.entries(EN.weekStory).filter(([, v]) => HEBREW.test(v))).toEqual([]);
   });
 });
 

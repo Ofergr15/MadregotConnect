@@ -214,6 +214,39 @@ describe('the stored listing', () => {
     expect(await off.rebuildLibrary()).toBeNull();
   });
 
+  it('#255: the walk is one files.list per folder as before, its 12 walkers started apart, not in one burst', async () => {
+    // 30 top-level folders with one photo each: 30 folder listings + the root's (paged).
+    files = [];
+    for (let i = 0; i < 30; i++) {
+      const id = `WALKFOLD${String(i).padStart(2, '0')}`;
+      files.push({ id, parent: ROOT, name: `אימון ${i + 1}.10.26`, mimeType: FOLDER, createdTime: '2026-10-01T10:00:00Z' });
+      files.push(photo(`WALKPHOT${String(i).padStart(2, '0')}`, id, '2026:10:01 06:00:00'));
+    }
+    const starts: number[] = [];
+    const original = fakeDrive.files.list.getMockImplementation()!;
+    fakeDrive.files.list.mockImplementation(async ({ q, pageToken }: { q: string; pageToken?: string }) => {
+      listCalls.push(q);
+      const parent = /^'([^']+)' in parents/.exec(q)![1];
+      if (parent !== ROOT) starts.push(performance.now());
+      const kids = files.filter((f) => f.parent === parent);
+      await new Promise((r) => setTimeout(r, 30));
+      if (parent === ROOT && kids.length > 20 && !pageToken) return { data: { files: kids.slice(0, 20), nextPageToken: 'p2' } };
+      return { data: { files: parent === ROOT && pageToken ? kids.slice(20) : kids } };
+    });
+    try {
+      const m = await load();
+      expect(await m.rebuildLibrary()).toMatchObject({ folders: 30 });
+      expect(listCalls.filter((q) => !q.startsWith(`'${ROOT}'`))).toHaveLength(30);
+      // Every photo still listed.
+      expect(await m.listAllPhotoIds()).toHaveLength(30);
+      // Never 10 folder listings started within the same 10 ms (all 12 used to start together).
+      const most = Math.max(...starts.map((t) => starts.filter((u) => u >= t && u < t + 10).length));
+      expect(most).toBeLessThan(10);
+    } finally {
+      fakeDrive.files.list.mockImplementation(original);
+    }
+  });
+
   it('refreshLibraryFolders re-reads only the folder records over the stored lists', async () => {
     const m = await load();
     await m.rebuildLibrary();

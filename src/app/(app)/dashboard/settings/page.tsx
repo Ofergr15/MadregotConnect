@@ -4,7 +4,7 @@ import { useCoreConfirm } from '@/components/CoreAddConfirm';
 import { useState, useEffect, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { Settings, Users, Loader2, CheckCircle2, ChevronDown, ChevronRight, AlertTriangle, X, Layout, Trash2, Shield, Watch, Mail, Clock, MessageSquare, Filter, Bug, Lightbulb, Dumbbell, MessageCircle, Smartphone, Bell, BellRing, ShieldCheck, User as UserIcon, Award, Trophy, ShoppingBag, Gift, UserPlus, Sprout, Wrench, Lock, Unlock, DoorOpen, History } from 'lucide-react';
+import { Settings, Users, Loader2, CheckCircle2, ChevronDown, ChevronRight, AlertTriangle, X, Layout, Trash2, Shield, Watch, Mail, Clock, Filter, Bug, Lightbulb, Dumbbell, MessageCircle, Smartphone, BellRing, User as UserIcon, Trophy, UserPlus, Wrench, Lock, Unlock, DoorOpen } from 'lucide-react';
 import { cn, resolveGroup } from '@/lib/utils';
 import { NotificationCenter } from '@/components/NotificationCenter';
 import { NotificationPrefs } from '@/components/NotificationPrefs';
@@ -349,43 +349,43 @@ interface TabPermission {
 }
 
 const allTabs = [
-  { key: 'dashboard', label: 'Dashboard' },
+  { key: 'dashboard' },
   // Admin-only by construction (nothing grants it), and listed here so it can be
   // GRANTED to a coach without a migration — everything behind it is staff-gated
   // server-side, so a coach who is given it gets a working screen.
-  { key: 'control-room', label: 'Control Room' },
-  { key: 'plan/new', label: 'Weekly Planner' },
-  { key: 'athletes', label: 'Athletes' },
-  { key: 'academy', label: 'Academy' },
-  { key: 'groups', label: 'Groups' },
-  { key: 'practice-attendance', label: 'Practice Attendance' },
-  { key: 'workout-feedback', label: 'Workout Feedback' },
-  { key: 'team-volume', label: 'Team Volume' },
-  { key: 'activities', label: 'Activities' },
-  { key: 'program', label: 'Program' },
-  { key: 'review', label: 'Feedback' },
-  { key: 'history', label: 'History' },
-  { key: 'photos', label: 'Photos' },
+  { key: 'control-room' },
+  { key: 'plan/new' },
+  { key: 'athletes' },
+  { key: 'academy' },
+  { key: 'groups' },
+  { key: 'practice-attendance' },
+  { key: 'workout-feedback' },
+  { key: 'team-volume' },
+  { key: 'activities' },
+  { key: 'program' },
+  { key: 'review' },
+  { key: 'history' },
+  { key: 'photos' },
   // Member-facing, and listed here so it can be granted per role without a
   // migration. Ungranted it is admin-only in the nav, but the page itself is
   // linked from every member's profile — see the note in lib/nav-items.ts.
-  { key: 'records', label: 'Club Records' },
-  { key: 'settings', label: 'Settings' },
+  { key: 'records' },
+  { key: 'settings' },
 ];
 
 const allMobileTabs = [
-  { key: 'dashboard', label: 'Dashboard' },
-  { key: 'athletes', label: 'Athletes' },
-  { key: 'academy', label: 'Academy' },
-  { key: 'activities', label: 'Activities' },
-  { key: 'program', label: 'Program' },
-  { key: 'practice', label: 'Practice' },
-  { key: 'photos', label: 'Photos' },
-  { key: 'settings', label: 'Settings' },
+  { key: 'dashboard' },
+  { key: 'athletes' },
+  { key: 'academy' },
+  { key: 'activities' },
+  { key: 'program' },
+  { key: 'practice' },
+  { key: 'photos' },
+  { key: 'settings' },
 ];
 
-// Each tab's name in the nav namespace, so the permissions matrix reads in the
-// app's language — it printed the English `label` above on a Hebrew screen.
+// Each tab's name is its key in the `nav` messages; these are the ones whose nav
+// key differs from the tab key. settingsTabLabels.test.ts checks both languages.
 const TAB_NAV_KEY: Record<string, string> = {
   'control-room': 'controlRoom', 'plan/new': 'planner', 'practice-attendance': 'practiceAttendance',
   'workout-feedback': 'workoutFeedback', 'team-volume': 'teamVolume',
@@ -395,8 +395,9 @@ const allRoles: Role[] = ['admin', 'coach', 'academy_coach', 'runner', 'core_run
 
 type SettingsTab = 'users' | 'tabs' | 'feedback' | 'notifications' | 'notifRouting' | 'reminders' | 'notifprefs' | 'personalInfo' | 'badges' | 'challenges' | 'store' | 'perks' | 'registrations' | 'coreRunners' | 'garminHistory';
 
-const settingsTabs = [
-  // iconBg = the colored glyph tile (panel-18 iOS-Settings look).
+// The detail screens `?tab=` can open. Keys only: their rows (name, icon, colour)
+// live in Coach Tools, translated there.
+const settingsTabs: SettingsTab[] = [
   // NOTE: 'registrations' is deliberately absent. Its row now opens the entry
   // queue, which holds the same people with their actual state. The old screen is
   // the submission LOG now, not a second queue: nothing that alerts an approver
@@ -404,27 +405,27 @@ const settingsTabs = [
   // the entry queue, and it keeps only what it alone holds (the full log including
   // rejections, re-sending a join link, merging a Strava sign-in into an existing
   // member). Listed by hand in ALL_TAB_KEYS below rather than here.
-  { key: 'users' as SettingsTab, label: 'User Manager', icon: Users, iconBg: 'bg-indigo-500' },
+  'users',
   // Directly under User Manager, because that is where somebody looking to tag a
   // person goes first — and the גרעין is no longer something the role dropdown there
   // can express (migration 091).
-  { key: 'coreRunners' as SettingsTab, label: 'הגרעין', icon: Sprout, iconBg: 'bg-lime-600' },
-  { key: 'tabs' as SettingsTab, label: 'Tab Manager', icon: Layout, iconBg: 'bg-band-3' },
-  { key: 'feedback' as SettingsTab, label: 'Feedback', icon: MessageSquare, iconBg: 'bg-teal-500' },
-  { key: 'notifications' as SettingsTab, label: 'Notifications', icon: Bell, iconBg: 'bg-accent-red' },
+  'coreRunners',
+  'tabs',
+  'feedback',
+  'notifications',
   // Directly under it: that row SENDS a notification, this one decides who
   // receives the club's automatic ones (bug report, pain flag, sign-up, the
   // health checks) and shows what every member gets. Migration 099.
-  { key: 'notifRouting' as SettingsTab, label: 'התראות ניהול', icon: ShieldCheck, iconBg: 'bg-ink-700' },
-  { key: 'badges' as SettingsTab, label: 'Badge Manager', icon: Award, iconBg: 'bg-fuchsia-500' },
-  { key: 'challenges' as SettingsTab, label: 'Challenge Manager', icon: Trophy, iconBg: 'bg-band-3' },
-  { key: 'store' as SettingsTab, label: 'Store Manager', icon: ShoppingBag, iconBg: 'bg-band-2' },
-  { key: 'perks' as SettingsTab, label: 'Perks Manager', icon: Gift, iconBg: 'bg-pink-600' },
+  'notifRouting',
+  'badges',
+  'challenges',
+  'store',
+  'perks',
   // A repair tool rather than a manager: it pulls the Garmin history that the
   // 100-activity sync never asked for (see lib/garmin/history-backfill.ts). Last
   // in the list because it is something you reach for when a PR looks wrong, not
   // something you visit.
-  { key: 'garminHistory' as SettingsTab, label: 'Garmin History', icon: History, iconBg: 'bg-brand-600' },
+  'garminHistory',
 ];
 
 // getOnboardingStep is gone with the two chips it fed. It read a Google →
@@ -449,7 +450,7 @@ export default function SettingsPage() {
   // 'reminders' is listed by hand because it has a detail screen (ReminderConfig)
   // but no entry in `settingsTabs` — so Coach Tools' ?tab=reminders link was
   // being rejected here and silently dropped the reader on the landing list.
-  const ALL_TAB_KEYS: SettingsTab[] = [...settingsTabs.map(st => st.key), 'personalInfo', 'notifprefs', 'reminders', 'registrations'];
+  const ALL_TAB_KEYS: SettingsTab[] = [...settingsTabs, 'personalInfo', 'notifprefs', 'reminders', 'registrations'];
   const [activeTab, setActiveTabState] = useState<SettingsTab | null>(() => {
     const tab = searchParams.get('tab');
     return ALL_TAB_KEYS.includes(tab as SettingsTab) ? (tab as SettingsTab) : null;
@@ -1556,10 +1557,7 @@ export default function SettingsPage() {
               {allRoles.map(role => {
                 const combinedTabs = [...new Set([...allTabs.map(t => t.key), ...allMobileTabs.map(t => t.key)])];
                 const tabLabels: Record<string, string> = {};
-                [...allTabs, ...allMobileTabs].forEach(tab => {
-                  const navKey = TAB_NAV_KEY[tab.key] ?? tab.key;
-                  tabLabels[tab.key] = tNav.has(navKey) ? tNav(navKey) : tab.label;
-                });
+                combinedTabs.forEach(key => { tabLabels[key] = tNav(TAB_NAV_KEY[key] ?? key); });
 
                 return (
                   <InsetSection key={role} header={getRoleLabel(role, t)}>

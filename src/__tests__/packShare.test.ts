@@ -106,7 +106,8 @@ describe('the wiring', () => {
   it('the feed shows two separate staff cards, both to the quality-session people', () => {
     const feed = read('app/(app)/feed/page.tsx');
     expect(feed).toMatch(/<StaffSessionPhotos enabled=\{isStaff && qsAccess\} \/>/);
-    expect(read('components/feed/StaffSessionPhotos.tsx')).toMatch(/תמונות מהאימון/);
+    expect(read('components/feed/StaffSessionPhotos.tsx')).toMatch(/useTranslations\('staffSessionPhotos'\)/);
+    expect(readFileSync(join(__dirname, '../../messages/he.json'), 'utf8')).toMatch(/"title": "תמונות מהאימון"/);
     const row = read('components/feed/QualitySessionRow.tsx');
     expect(row).toMatch(/שיתוף הדבוקות/);
     expect(row).toMatch(/&all=1/);

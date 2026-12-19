@@ -147,7 +147,7 @@ export function FeedCommentSheet({ item, myAthleteId, onClose }: Props) {
           <button
             onClick={handleSend}
             disabled={!draft.trim() || sending}
-            aria-label="Send"
+            aria-label={t('sendComment')}
             className={cn(
               'shrink-0 w-10 h-10 rounded-full flex items-center justify-center transition-all',
               draft.trim() && !sending
@@ -216,7 +216,7 @@ export function FeedCommentSheet({ item, myAthleteId, onClose }: Props) {
             {c.canDelete && (
               <button
                 onClick={() => handleDelete(c.id)}
-                aria-label="Delete comment"
+                aria-label={t('deleteComment')}
                 className="-me-2 -mt-1 flex h-11 w-11 shrink-0 self-start items-center justify-center rounded-full text-ink-400 hover:text-accent-red active:text-accent-red hover:bg-accent-red/10 active:bg-accent-red/10 transition-all"
               >
                 <Trash2 className="h-3.5 w-3.5" />

@@ -58,6 +58,8 @@ async function run(h: (r: Request) => Promise<Response>) {
     expect(body.planCoach).toBeNull();
     delete body.planCoach;
   }
+  // Q-208 added `weekTarget` (the caller's lane band) after it too; pinned in q208PlanKmOneWeek.test.ts.
+  if (h === patched && body && typeof body === 'object' && 'weekTarget' in body) delete body.weekTarget;
   return { ms: performance.now() - T0, status: res.status, body, log: state.log };
 }
 

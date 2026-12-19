@@ -9,7 +9,6 @@ import { LIBRARY_KINDS } from '@/lib/academy/library';
 import { DRAFT_ZONES } from '@/lib/academy/library-draft';
 import { NAMED_ZONES } from '@/components/academy/libraryText';
 import { stepsFor } from '@/lib/install/steps';
-import { DAY_LABELS } from '@/lib/academy/characterization';
 import { sundayOf } from '@/components/academy/types';
 import { israelToday } from '@/lib/utils';
 import type { Registry } from '@/lib/academy/tests';
@@ -21,8 +20,7 @@ import { easy, entry, reps } from '@/app/preview/academy-book/fixtures';
  * formerly KIND_LABEL / ZONE_LABEL in components/academy/libraryText). Their copy lives in
  * messages/{he,en}.json under `academyBookList`, `academyTestRegistry`, `academyOverview`,
  * `academyMyView` and `installGuide`. Hebrew renders as before; English has no Hebrew left except
- * what still comes from lib or other components (the install steps and their pictures, the
- * trainee home's day letters).
+ * what still comes from lib or other components (the install steps and their pictures).
  */
 
 const HEBREW = /[֐-׿]/;
@@ -407,13 +405,20 @@ describe('AcademyMyView', () => {
     await myView('he', home({ coach: null, unread: 0 }));
     expect(aria('לפתיחת השיחה')).not.toBeNull();
   });
-  it('speaks English with no Hebrew left beyond the day letters from lib', async () => {
+  it('joins several coaches in the language of the screen', async () => {
+    const shared = home({ coaches: [{ id: 'c1', name: 'Dana Levi', avatarUrl: null }, { id: 'c2', name: 'Guy Cohen', avatarUrl: null }] });
+    expect(await myView('he', shared)).toContain('עם Dana ו־Guy');
+    cleanup();
+    expect(await myView('en', shared)).toContain('with Dana and Guy');
+  });
+  it('speaks English with no Hebrew left', async () => {
     const t = await myView('en');
     for (const s of ['My academy', 'with Guy · This week', 'Pack', 'Threshold', 'Rest', '4.8 of 8 km', '8 km · not done']) {
       expect(t, s).toContain(s);
     }
     expect(aria('New message from Guy · open the conversation')).not.toBeNull();
     expect(aria('Accuracy 92')).not.toBeNull();
-    expect(without(t, [...DAY_LABELS])).not.toMatch(HEBREW);
+    for (const day of ['Sun', 'Wed', 'Sat']) expect(t, day).toContain(day);
+    expect(t).not.toMatch(HEBREW);
   });
 });

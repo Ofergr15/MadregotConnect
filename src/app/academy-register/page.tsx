@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { JOIN_HANDOFF_KEY } from '@/lib/join/flag';
 import { JOURNEY, JourneyCard, PrimaryButton, JourneyHero, JourneyRow, JourneyScreen, JourneyTracker, NextCard } from '@/components/onboarding/journey-ui';
 import { ChevronLeft, GraduationCap } from 'lucide-react';
@@ -10,7 +11,7 @@ import { cn } from '@/lib/utils';
 import { CLOTHING_SIZES } from '@/lib/kit-sizes';
 import { EU_SHOE_SIZES } from '@/lib/shoe-catalog';
 import { formNameProblem, normalizeDisplayName } from '@/lib/names/latin';
-import { HONEYPOT_FIELD, looksLikeToken, numberOnly, splitName } from '@/lib/academy/intake';
+import { HONEYPOT_FIELD, looksLikeToken, numberOnly, phoneProblem, splitName } from '@/lib/academy/intake';
 import { GROUP_DISPLAY, GROUP_TINT } from '@/lib/academy/intake-display';
 import { GENDER_OPTIONS, STILL_HEALTHY_CHANGED, STILL_HEALTHY_YES, maskPhone } from '@/lib/academy/import-form';
 
@@ -48,6 +49,7 @@ const FIELDS: Field[] = [
   { key: 'firstName', label: 'שם פרטי', type: 'text', required: true, placeholder: 'דניאל' },
   { key: 'lastName', label: 'שם משפחה', type: 'text', required: true, placeholder: 'לוי' },
   { key: 'email', label: 'אימייל', type: 'email', required: true },
+  // Optional (Q-174, App Store 5.1.1(v)); a number that is typed is still checked (phoneProblem).
   { key: 'phone', label: 'מספר נייד', type: 'tel', placeholder: '050-0000000' },
   { key: 'focus', label: 'מה מדבר אליך יותר', type: 'radio', required: true, options: [
     'שילוב של תכנית און ליין עם מפגשים פיזיים',
@@ -241,6 +243,7 @@ function GroupRow({ option, on, onPick }: { option: string; on: boolean; onPick:
 }
 
 export default function AcademyRegisterPage() {
+  const t = useTranslations('academyRegister');
   const [values, setValues] = useState<Record<string, any>>({});
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
@@ -372,6 +375,8 @@ export default function AcademyRegisterPage() {
       if (empty) return { key, message: `יש למלא: ${labelOf(f)}` };
       if (f.type === 'date' && !isWholeDate(v)) return { key, message: `יש לבחור יום, חודש ושנה: ${labelOf(f)}` };
     }
+    // Optional, but a typed number is checked here, the way the server checks it.
+    if (STEPS[index].keys.includes('phone') && phoneProblem(values.phone)) return { key: 'phone', message: t('phoneInvalid') };
     // Same rule the server enforces, said on the FIRST page so it is a correction
     // and not a rejection: nobody should fill in twenty fields and then be told no.
     if (STEPS[index].keys.includes('firstName')) {
@@ -421,6 +426,7 @@ export default function AcademyRegisterPage() {
       // A reply that is not JSON (a gateway or timeout page) is said in the form's words: the
       // browser's own parser message ("Unexpected token '<'…") told the applicant nothing.
       const data = await res.json().catch(() => null);
+      if (data?.code === 'bad-phone') throw new Error(t('phoneInvalid'));
       if (!res.ok || !data) throw new Error(data?.message || data?.error || RETRY_MESSAGE);
       // An imported card that was not let in (the accept refused) reads as a regular "received".
       if (data.letIn === false) setImported(null);
@@ -471,7 +477,8 @@ export default function AcademyRegisterPage() {
   const typed = (f: Field) => {
     const ltr = f.type === 'email' || f.type === 'tel';
     // The imported page shows the phone the file had without showing it; "שינוי" opens it.
-    if (imported && f.key === 'phone' && !phoneEdit && values.phone) {
+    // A number the file had that does not read as one opens as the field, so it can be fixed.
+    if (imported && f.key === 'phone' && !phoneEdit && values.phone && !phoneProblem(values.phone)) {
       return (
         <div key={f.key} className={cn(FIELD_BOX, 'flex items-center justify-between')}>
           <div className="min-w-0">
@@ -484,7 +491,7 @@ export default function AcademyRegisterPage() {
     }
     return (
       <label key={f.key} htmlFor={`ar-${f.key}`} className={cn(FIELD_BOX, problem?.key === f.key && FIELD_BAD)}>
-        <span className={FIELD_LABEL}>{labelOf(f)}{f.required && <Required />}</span>
+        <span className={FIELD_LABEL}>{labelOf(f)}{f.required && <Required />}{f.key === 'phone' && <span className="font-medium"> ({t('phoneOptional')})</span>}</span>
         <input
           id={`ar-${f.key}`} type={f.type === 'number' ? 'text' : f.type} value={values[f.key] || ''} placeholder={(f as any).placeholder || 'התשובה שלך'}
           inputMode={(f as any).inputMode}
