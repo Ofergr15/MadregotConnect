@@ -5,8 +5,15 @@ import { rateLimited } from '@/lib/onboarding/signup-status';
 export const dynamic = 'force-dynamic';
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
-const json = (body: unknown, status: number, extra: Record<string, string> = {}) =>
-  NextResponse.json(body, { status, headers: { ...NO_STORE, ...extra } });
+
+/**
+ * The only way out of this route: one `console.info` line per request, with the numeric
+ * status and nothing else (no token, email, id or body), so a failed refresh can be traced.
+ */
+const json = (body: unknown, status: number, extra: Record<string, string> = {}) => {
+  console.info('[native/auth/refresh]', status);
+  return NextResponse.json(body, { status, headers: { ...NO_STORE, ...extra } });
+};
 
 /**
  * POST /api/native/auth/refresh {refresh_token}

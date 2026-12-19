@@ -96,4 +96,26 @@ describe('AcademyCompliance copy', () => {
     expect(container.textContent).toContain('2 trainees are below 60% accuracy.');
     expect(container.innerHTML).not.toMatch(/[֐-׿]/);
   });
+
+  // The two fallbacks of useSegmentReport, reached when the route sends no efforts.
+  const unaligned = async () => new Response(JSON.stringify({ aligned: false, segments: [] }));
+  const offline = async () => { throw new Error('offline'); };
+  it.each([
+    ['he', 'no reason from the route', unaligned, 'נתוני מקטעים לא זמינים'],
+    ['he', 'a failed load', offline, 'טעינת המקטעים נכשלה'],
+    ['en', 'no reason from the route', unaligned, 'Segment data is not available'],
+    ['en', 'a failed load', offline, 'Could not load the segments'],
+  ] as const)('%s: the segments panel says why it is empty on %s', async (locale, _case, respond, expected) => {
+    const fetchMock = vi.fn(respond);
+    vi.stubGlobal('fetch', fetchMock);
+    h.data = report([athlete('a', 0.5)]);
+    const m = locale === 'he' ? he : en;
+    const view = rtlRender(
+      <NextIntlClientProvider locale={locale} messages={m} timeZone="Asia/Jerusalem"><AcademyCompliance /></NextIntlClientProvider>,
+    );
+    fireEvent.click(view.getByText('Runner a'));
+    fireEvent.click(view.getByRole('button', { name: m.academyCompliance.segmentsTitle }));
+    await waitFor(() => expect(view.container.textContent).toContain(expected));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
 });

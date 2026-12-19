@@ -10,10 +10,7 @@ import { cn } from '@/lib/utils';
  */
 
 const fmt = (n: number) => Math.round(n).toLocaleString('en-US');
-// The axes' copy lives in messages/{he,en}.json under `clubCharts`. `monthShort` stays Hebrew
-// for Partners until that screen moves to next-intl.
-const MONTHS = ['ינו׳', 'פבר׳', 'מרץ', 'אפר׳', 'מאי', 'יוני', 'יולי', 'אוג׳', 'ספט׳', 'אוק׳', 'נוב׳', 'דצמ׳'];
-export const monthShort = (m: number) => MONTHS[(m - 1 + 12) % 12];
+// The axes' copy lives in messages/{he,en}.json under `clubCharts`; Partners' month names under `clubPartners`.
 export const dm = (iso: string) => `${Number(iso.slice(8, 10))}.${Number(iso.slice(5, 7))}`;
 
 /** A round step for about `n` gridlines up to `max`. */

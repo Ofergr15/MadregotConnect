@@ -14,14 +14,15 @@ export type Theme = ThemeKey | `#${string}`;
 /**
  * The backgrounds, each three stops drifting at 135deg (mockup week-story-v2/themes.html;
  * Ofer 2026-10-23 kept five of the eight, in this order). Swap the hex here, nothing else holds them.
- * The white text is checked against every stop (tests).
+ * The white text is checked against every stop (tests). The names are `theme_<key>` in the
+ * `weekStory` messages.
  */
-export const THEMES: Record<ThemeKey, { label: string; stops: [string, string, string] }> = {
-  blue: { label: 'כחול מדרגות', stops: ['#1525FF', '#0A1080', '#3B4BFF'] },
-  night: { label: 'לילה', stops: ['#312E81', '#0F172A', '#5B21B6'] },
-  ocean: { label: 'אוקיינוס', stops: ['#075985', '#0C2A4A', '#0E6E8C'] },
-  graphite: { label: 'גרפיט', stops: ['#1F2937', '#030712', '#1E3A8A'] },
-  ember: { label: 'גחלים', stops: ['#9A3412', '#3F1206', '#B4410C'] },
+export const THEMES: Record<ThemeKey, { stops: [string, string, string] }> = {
+  blue: { stops: ['#1525FF', '#0A1080', '#3B4BFF'] },
+  night: { stops: ['#312E81', '#0F172A', '#5B21B6'] },
+  ocean: { stops: ['#075985', '#0C2A4A', '#0E6E8C'] },
+  graphite: { stops: ['#1F2937', '#030712', '#1E3A8A'] },
+  ember: { stops: ['#9A3412', '#3F1206', '#B4410C'] },
 };
 export const THEME_KEYS = Object.keys(THEMES) as ThemeKey[];
 /** Shipped in 2.41.403 and dropped (Ofer 10-23): a stored pick of one reads as blue. */
