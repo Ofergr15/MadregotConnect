@@ -13,6 +13,7 @@ import { blockedAuthorIds } from '@/lib/moderation/blocks';
 import { parseSquadParam } from '@/lib/feed/squad-filter';
 import { internalErrorBody } from '@/lib/api-error';
 import { oncePerMessage, visibleToViewer } from '@/lib/feed/audience';
+import { withRanTogether } from '@/lib/feed/group-runs';
 
 export const dynamic = 'force-dynamic';
 
@@ -215,7 +216,9 @@ async function handleGET(request: Request) {
     });
 
     // Strength cards (flag strength_training): dropped for a viewer without it, counts only for one with it.
-    const items: FeedItem[] = await strengthForFeed(supabase, page.map((row) => projectFeedItem(row, ctx)), auth.user.athleteId ?? null);
+    const shown: FeedItem[] = await strengthForFeed(supabase, page.map((row) => projectFeedItem(row, ctx)), auth.user.athleteId ?? null);
+    // #236: who else ran each run, from this page's own cards only (lib/feed/group-runs.ts).
+    const items = withRanTogether(shown, auth.user.athleteId ?? null);
 
     const last = raw[raw.length - 1] as { occurred_at: string; id: string } | undefined;
     const nextCursor = hasMore && last ? encodeFeedCursor(last) : null;
