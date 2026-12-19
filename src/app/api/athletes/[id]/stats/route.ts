@@ -31,7 +31,7 @@ import { readWellnessNights } from '@/lib/wellness/read';
 
 export const dynamic = 'force-dynamic';
 
-/** PostgREST's db-max-rows: a feed_items answer this long may have been cut short. */
+// PostgREST's db-max-rows: a feed_items answer this long may have been cut short.
 const FEED_PAGE = 1000;
 
 // GET /api/athletes/[id]/stats?weeks=10&runs=5
