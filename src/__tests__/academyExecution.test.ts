@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 import {
+  type BlockReport,
+  type BlockVerdict,
   bestWindow,
   dominantBlock,
   gradeWorkoutBlocks,
@@ -538,6 +540,84 @@ describe('dominantBlock', () => {
 
   it('has nothing to say about a run with no trace', () => {
     expect(dominantBlock(gradeWorkoutBlocks(SUNDAY, null))).toBeNull();
+  });
+
+  /**
+   * The selection rule on its own, over hand-built reports. In each case the excluded
+   * block is the LONGEST one, so dropping its exclusion changes the answer instead of
+   * being hidden by the length sort.
+   */
+  describe('exclusions', () => {
+    const verdict = (over: Partial<BlockVerdict>): BlockVerdict => ({
+      index: 0,
+      label: 'block',
+      type: 'active',
+      plannedLengthM: 5000,
+      plannedPaceMin: 265,
+      plannedPaceMax: 265,
+      window: null,
+      actualPace: 265,
+      status: 'on_target',
+      truncated: false,
+      ...over,
+    });
+    const reportOf = (...blocks: BlockVerdict[]): BlockReport => ({
+      blocks,
+      gradedCount: blocks.filter(b => b.status !== 'unknown').length,
+      onTargetCount: blocks.filter(b => b.status === 'on_target').length,
+      resolutionM: 1000,
+      source: 'laps',
+    });
+
+    const work = verdict({ index: 1, label: 'work', plannedLengthM: 3000, status: 'slower' });
+
+    it.each<[string, Partial<BlockVerdict>]>([
+      ['a warm-up', { type: 'warmup' }],
+      ['a cool-down', { type: 'cooldown' }],
+      ['a truncated block', { truncated: true }],
+      ['an ungraded block', { status: 'unknown', actualPace: null }],
+    ])('passes over %s for a shorter block of finished work', (_name, over) => {
+      const excluded = verdict({ plannedLengthM: 12000, ...over });
+      expect(dominantBlock(reportOf(excluded, work))).toBe(work);
+      expect(dominantBlock(reportOf(work, excluded))).toBe(work);
+      expect(dominantBlock(reportOf(excluded))).toBeNull();
+    });
+
+    // Cut short after the warm-up: the finished warm-up must not inherit the verdict.
+    it('does not fall back to the warm-up when the only work was truncated', () => {
+      const report = reportOf(
+        verdict({ type: 'warmup', plannedLengthM: 2000 }),
+        verdict({ index: 1, plannedLengthM: 20000, truncated: true }),
+      );
+      expect(dominantBlock(report)).toBeNull();
+    });
+
+    it('takes the earlier of two equally long blocks', () => {
+      const first = verdict({ index: 0 });
+      const second = verdict({ index: 1 });
+      expect(dominantBlock(reportOf(first, second))).toBe(first);
+    });
+
+    it('leaves the report in plan order', () => {
+      const report = reportOf(work, verdict({ index: 2, plannedLengthM: 8000 }));
+      dominantBlock(report);
+      expect(report.blocks.map(b => b.index)).toEqual([1, 2]);
+    });
+  });
+
+  // End to end: the long second block is cut off, the finished first one answers.
+  it('gives the verdict to the finished block when a longer one was cut short', () => {
+    const plan = workout([
+      step({ durationValue: 4000, targetPaceMinPerKm: 280 }),
+      step({ durationValue: 10000, targetPaceMinPerKm: 260 }),
+    ]);
+    const trace = traceFromLaps([
+      ...Array.from({ length: 4 }, () => lap(1000, 281)),
+      ...Array.from({ length: 5 }, () => lap(1000, 260)),
+    ])!;
+    const report = gradeWorkoutBlocks(plan, trace);
+    expect(report.blocks[1]).toMatchObject({ plannedLengthM: 10000, truncated: true });
+    expect(dominantBlock(report)).toMatchObject({ plannedLengthM: 4000, actualPace: 281 });
   });
 });
 
