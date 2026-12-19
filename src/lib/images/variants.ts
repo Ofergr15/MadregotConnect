@@ -22,6 +22,8 @@
  * is in ./variants-server.ts.
  */
 
+import { optimizerSupabaseHosts } from './optimizer-hosts.mjs';
+
 export const AVATAR_VARIANT_SIZES = [128, 512] as const;
 export const PHOTO_VARIANT_SIZES = [640, 1080] as const;
 
@@ -103,7 +105,9 @@ export const IMMUTABLE_CACHE_SECONDS = '31536000';
 const OPTIMIZER_WIDTHS = [64, 128, 256, 384, 640, 750, 828, 1080] as const;
 
 /** A PUBLIC object in a Supabase bucket. Signed URLs (`/object/sign/`) must never match: see next.config.mjs. */
-const PUBLIC_OBJECT = /^https:\/\/[a-z0-9-]+\.supabase\.co\/storage\/v1\/object\/public\//;
+const PUBLIC_OBJECT = /^https:\/\/([a-z0-9-]+\.supabase\.co)\/storage\/v1\/object\/public\//;
+/** Only our projects go through the optimizer (next.config.mjs remotePatterns); anything else would be a 400. */
+const OPTIMIZER_HOSTS = new Set(optimizerSupabaseHosts());
 
 /** Formats the optimizer can't usefully resize: HEIC (no decoder), animations, vectors. */
 const NOT_OPTIMIZABLE = /\.(heic|heif|gif|svg)$/i;
@@ -117,7 +121,8 @@ const NOT_OPTIMIZABLE = /\.(heic|heif|gif|svg)$/i;
 export function displayImageUrl(url: string | null | undefined, cssPx: number, dpr = 2): string | null {
   const sized = sizedImageUrl(url, cssPx, dpr);
   if (!url || sized !== url) return sized;
-  if (!PUBLIC_OBJECT.test(url) || NOT_OPTIMIZABLE.test(url.split(/[?#]/, 1)[0])) return url;
+  const host = PUBLIC_OBJECT.exec(url)?.[1];
+  if (!host || !OPTIMIZER_HOSTS.has(host) || NOT_OPTIMIZABLE.test(url.split(/[?#]/, 1)[0])) return url;
   const want = Math.ceil(cssPx * dpr);
   const w = OPTIMIZER_WIDTHS.find((s) => s >= want) ?? OPTIMIZER_WIDTHS[OPTIMIZER_WIDTHS.length - 1];
   return `/_next/image?url=${encodeURIComponent(url)}&w=${w}&q=75`;
