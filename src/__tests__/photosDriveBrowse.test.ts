@@ -344,6 +344,34 @@ describe('the bytes', () => {
     expect(getCalls.filter((id) => id === 'MISSING001')).toHaveLength(1);
   });
 
+  it('#331: after the walk the copy job reads no photo metadata; a missing or dead link falls back to one read', async () => {
+    const fetchMock = vi.fn(async (url: string) => new Response(new Uint8Array([1]), { status: url.includes('dead') ? 403 : 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    files.find((f) => f.id === 'PHOTO00021')!.thumbnailLink = undefined;
+    files.find((f) => f.id === 'PHOTO00022')!.thumbnailLink = 'https://lh3.example/dead=s220';
+    const m = await load();
+    await m.rebuildLibrary();
+    expect(fakeDrive.files.list).toHaveBeenLastCalledWith(expect.objectContaining({ fields: expect.stringContaining('thumbnailLink') }));
+    // The links stay in memory: never in the stored listing.
+    expect(storage.get('club-photos/library.json')).not.toContain('lh3.example');
+    files.find((f) => f.id === 'PHOTO00021')!.thumbnailLink = 'https://lh3.example/late=s220';
+    files.find((f) => f.id === 'PHOTO00022')!.thumbnailLink = 'https://lh3.example/fresh=s220';
+
+    for (const id of ['PHOTO00011', 'PHOTO00012', 'PHOTO00013', 'VIDEO00011']) {
+      const thumbs = m.driveThumbnails(id, { listed: true });
+      for (const size of [480, 24, 1600]) expect(await thumbs(size)).not.toBeNull();
+    }
+    expect(getCalls).toEqual([]);
+    for (const id of ['PHOTO00021', 'PHOTO00022']) {
+      const thumbs = m.driveThumbnails(id, { listed: true });
+      for (const size of [480, 24, 1600]) expect(await thumbs(size)).not.toBeNull();
+    }
+    expect(getCalls).toEqual(['PHOTO00021', 'PHOTO00022']);
+    // The image route does not use them: it asks Drive, as before.
+    await m.fetchPhotoImage('PHOTO00011', m.THUMB);
+    expect(getCalls).toHaveLength(3);
+  });
+
   it('a failed thumbnail fetch is null', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('no', { status: 403 })));
     const m = await load();

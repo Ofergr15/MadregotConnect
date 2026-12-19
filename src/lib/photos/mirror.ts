@@ -46,13 +46,18 @@ const pathOf = (fileId: string, size: number) => `${size === FULL ? 'f' : 't'}/$
 // The old MANIFEST is still read once, by the first copy run after this, and replaced.
 const FLAGS = 'flags.json';
 const LQIP_DIR = 'lqip';
-/**
- * Stand-in shards read or written at once (#255, Sentry MADREGOT-WEB-A). Storage has no
- * multi-download or multi-upload, so it stays one call per shard, but up to 64 of them used
- * to start in the same millisecond, three times a run (the record read, its writes, the
- * cache warm-up). Now 8 at a time, about 1 s more per pass, inside the same deadlines.
- */
+// The shards are for the pages. The copy job wants every stand-in, and reading them shard by
+// shard was 64 downloads twice a run, every run (Sentry MADREGOT-WEB-A, #331). So it keeps
+// two files of its own, never read on a request:
+//   BUNDLE           every stand-in in one file: one download instead of 64.
+//   PENDING          the stand-ins not yet in both the bundle and their shard: what a run
+//                    saves as it goes, instead of rewriting the touched shards every time.
+//                    A run cut short leaves them here and the next one finishes the job.
+const BUNDLE = 'lqip-all.json';
+const PENDING = 'lqip-pending.json';
+/** Stand-in shards read or written at once (#255): storage has no multi-file call, so no burst of 64. */
 const SHARD_PARALLEL = 8;
+type StandIns = Record<string, string>;
 interface Flags { v: 2; t: string[]; f: string[] }
 // By a hash of the id, not its first character: Drive ids nearly all start with "1".
 const shardOf = (id: string) => {
@@ -67,9 +72,11 @@ async function downloadJson<T>(path: string): Promise<T | null> {
   if (!data) return null;
   try { return JSON.parse(await data.text()) as T; } catch { return null; }
 }
-async function uploadJson(path: string, value: unknown): Promise<void> {
+/** Whether it was stored: storage answers an error, it doesn't throw one. */
+async function uploadJson(path: string, value: unknown): Promise<boolean> {
   const db = createServerClient();
-  await db.storage.from(PHOTO_BUCKET).upload(path, JSON.stringify(value), { contentType: 'application/json', upsert: true, cacheControl: '0' });
+  const { error } = await db.storage.from(PHOTO_BUCKET).upload(path, JSON.stringify(value), { contentType: 'application/json', upsert: true, cacheControl: '0' });
+  return !error;
 }
 
 async function readFlags(): Promise<Flags | null> {
@@ -77,39 +84,79 @@ async function readFlags(): Promise<Flags | null> {
   return f?.v === 2 && Array.isArray(f.t) && Array.isArray(f.f) ? f : null;
 }
 
-/** The whole record, for the copy job only (it reads every shard). */
-async function readManifest(): Promise<Manifest & { legacy?: boolean }> {
+/**
+ * The whole record, for the copy job only: three downloads. The shards are read only when
+ * there is no bundle (the first run after #331), and `unbundled` then says to write one.
+ */
+async function readManifest(): Promise<{ m: Manifest; pending: string[]; legacy?: boolean; unbundled?: boolean }> {
   const flags = await readFlags();
   if (!flags) {
     const old = await downloadJson<Manifest>(MANIFEST);
-    return old?.v === 1 && old.files && typeof old.files === 'object' ? { ...old, legacy: true } : { v: 1, files: {} };
+    return old?.v === 1 && old.files && typeof old.files === 'object'
+      ? { m: { v: 1, files: old.files }, pending: Object.keys(old.files), legacy: true }
+      : { m: { v: 1, files: {} }, pending: [] };
   }
   const files: Record<string, MirrorEntry> = {};
   for (const id of flags.t) (files[id] ||= {}).t = 1;
   for (const id of flags.f) (files[id] ||= {}).f = 1;
-  const shards = [...new Set(Object.keys(files).map(shardOf))];
-  const read = await pool(shards, SHARD_PARALLEL, (p) => downloadJson<Record<string, string>>(p));
-  for (const shard of read) for (const [id, q] of Object.entries(shard || {})) (files[id] ||= {}).q = q;
-  return { v: 1, files };
+  const [bundle, pending] = await Promise.all([downloadJson<StandIns>(BUNDLE), downloadJson<StandIns>(PENDING)]);
+  const sources = bundle ? [bundle] : await pool([...new Set(Object.keys(files).map(shardOf))], SHARD_PARALLEL, (p) => downloadJson<StandIns>(p));
+  for (const src of [...sources, pending]) for (const [id, q] of Object.entries(src || {})) (files[id] ||= {}).q = q;
+  return { m: { v: 1, files }, pending: Object.keys(pending || {}), unbundled: !bundle };
 }
 
-/** Writes the flags, and the stand-in shards of `changed` (every shard when unset). */
-async function writeManifest(m: Manifest, changed?: Iterable<string>): Promise<void> {
-  const ids = Object.keys(m.files);
-  await uploadJson(FLAGS, { v: 2, t: ids.filter((id) => m.files[id].t), f: ids.filter((id) => m.files[id].f) } satisfies Flags);
-  const touched = changed ? new Set([...changed].map(shardOf)) : new Set(ids.map(shardOf));
-  const byShard = new Map<string, Record<string, string>>();
-  for (const id of ids) {
+/** The stand-ins of `ids`, those that have one. */
+function standInsOf(m: Manifest, ids: Iterable<string>): StandIns {
+  const out: StandIns = {};
+  for (const id of ids) { const q = m.files[id]?.q; if (q) out[id] = q; }
+  return out;
+}
+
+/** Every stand-in by the shard it belongs to. */
+function byShard(m: Manifest): Map<string, StandIns> {
+  const out = new Map<string, StandIns>();
+  for (const [id, { q }] of Object.entries(m.files)) {
+    if (!q) continue;
     const sh = shardOf(id);
-    if (!touched.has(sh) || !m.files[id].q) continue;
-    (byShard.get(sh) ?? byShard.set(sh, {}).get(sh)!)[id] = m.files[id].q!;
+    (out.get(sh) ?? out.set(sh, {}).get(sh)!)[id] = q;
   }
-  await pool([...byShard], SHARD_PARALLEL, ([p, v]) => uploadJson(p, v));
+  return out;
+}
+
+const writeFlags = (m: Manifest) => {
+  const ids = Object.keys(m.files);
+  return uploadJson(FLAGS, { v: 2, t: ids.filter((id) => m.files[id].t), f: ids.filter((id) => m.files[id].f) } satisfies Flags);
+};
+
+/** Mid-run: two small files, so a run cut short keeps what it did. */
+async function saveProgress(m: Manifest, changed: Set<string>): Promise<void> {
+  await Promise.all([writeFlags(m), uploadJson(PENDING, standInsOf(m, changed))]);
+}
+
+/** The end of a run: the flags, each shard of `changed` once, the bundle. What didn't save stays pending. */
+async function writeManifest(m: Manifest, changed: Set<string>): Promise<void> {
+  await writeFlags(m);
+  const touched = new Set([...changed].map(shardOf));
+  const failed = new Set<string>();
+  await pool([...byShard(m)].filter(([p]) => touched.has(p)), SHARD_PARALLEL, async ([p, v]) => { if (!await uploadJson(p, v)) failed.add(p); });
+  const bundled = await uploadJson(BUNDLE, standInsOf(m, Object.keys(m.files)));
+  await uploadJson(PENDING, standInsOf(m, [...changed].filter((id) => !bundled || failed.has(shardOf(id)))));
+}
+
+/**
+ * The shards as the copy job just had them in memory, for its own cache warm-up: the same 64
+ * files would otherwise be downloaded straight back. Only for the minutes after a run.
+ */
+let justCopied: { at: number; shards: Map<string, StandIns> } | null = null;
+const JUST_COPIED_MS = 3 * 60_000;
+async function readShard(path: string): Promise<StandIns | null> {
+  if (justCopied && Date.now() - justCopied.at < JUST_COPIED_MS) return justCopied.shards.get(path) ?? {};
+  return downloadJson<StandIns>(path);
 }
 
 /** Shared across instances; the cron writes them, a few minutes of staleness only delays a new photo. */
 const cachedFlags = unstable_cache(readFlags, ['photos-mirror-flags-v2'], { revalidate: 300, tags: ['photos-mirror'] });
-const cachedShard = unstable_cache((path: string) => downloadJson<Record<string, string>>(path), ['photos-mirror-lqip-v2'], { revalidate: 3600, tags: ['photos-mirror'] });
+const cachedShard = unstable_cache(readShard, ['photos-mirror-lqip-v2'], { revalidate: 3600, tags: ['photos-mirror'] });
 
 export interface MirroredUrls { thumb: Record<string, string>; full: Record<string, string>; lqip: Record<string, string> }
 
@@ -179,7 +226,7 @@ export async function mirrorBatch(deadline: number): Promise<{ copied: number; f
   const { error: bucketError } = await db.storage.createBucket(PHOTO_BUCKET, { public: false });
   if (bucketError && !/exist/i.test(bucketError.message)) throw bucketError;
 
-  const m = await readManifest();
+  const { m, pending, legacy, unbundled } = await readManifest();
   const photoIds = await listAllPhotoIds();
   // The videos' posters too (2026-10-23), after the photos: the grid of a video folder then
   // loads from our copy like a photo folder does, not from Drive one tile at a time — and
@@ -192,8 +239,8 @@ export async function mirrorBatch(deadline: number): Promise<{ copied: number; f
   const needsFull = (id: string) => newest.has(id) && !m.files[id]?.f;
   const todo = [...ids.filter(needsGrid), ...ids.filter((id) => !needsGrid(id) && needsFull(id))];
 
-  // `thumbs` is one photo's renditions: Drive's metadata for it is read once, however many
-  // sizes are copied (Q-102: it was read once per size, up to three times per photo).
+  // `thumbs` is one photo's renditions, from the link the folder listing already carried
+  // (#331); Drive is asked about the photo itself only when the listing had none.
   const upload = async (id: string, size: number, thumbs: ReturnType<typeof driveThumbnails>) => {
     const img = await thumbs(size);
     if (!img) throw new Error('no image');
@@ -204,7 +251,7 @@ export async function mirrorBatch(deadline: number): Promise<{ copied: number; f
   };
   const one = async (id: string) => {
     const e: MirrorEntry = { ...m.files[id] };
-    const thumbs = driveThumbnails(id);
+    const thumbs = driveThumbnails(id, { listed: true });
     if (!e.t) { await upload(id, THUMB, thumbs); e.t = 1; }
     if (!e.q) {
       const tiny = await thumbs(LQIP_PX);
@@ -217,20 +264,24 @@ export async function mirrorBatch(deadline: number): Promise<{ copied: number; f
   };
 
   let copied = 0, failed = 0, dirty = 0, i = 0;
-  const changed = new Set<string>();
-  // The first run after the rework: write the new record at once, even with nothing to copy.
-  if (m.legacy) { await writeManifest(m); revalidateTag('photos-mirror', { expire: 0 }); }
+  // What a run before this one didn't finish saving is this run's to finish.
+  const changed = new Set<string>(pending);
+  // The first run after the 10-19 rework: write the new record at once, even with nothing to copy.
+  if (legacy) { await writeManifest(m, changed); changed.clear(); revalidateTag('photos-mirror', { expire: 0 }); }
+  // The first run with a bundle (#331): likewise, once.
+  else if (unbundled && Object.keys(m.files).length) await uploadJson(BUNDLE, standInsOf(m, Object.keys(m.files)));
   while (i < todo.length && Date.now() < deadline) {
     const chunk = todo.slice(i, i + PARALLEL);
     i += chunk.length;
     const done = await Promise.allSettled(chunk.map(one));
     done.forEach((d, k) => { if (d.status === 'fulfilled') { copied++; dirty++; changed.add(chunk[k]); } else failed++; });
     // Saved as it goes, so a run cut short by its deadline keeps what it did.
-    if (dirty >= 30) { await writeManifest(m, changed); dirty = 0; changed.clear(); }
+    if (dirty >= 30) { await saveProgress(m, changed); dirty = 0; }
   }
-  if (dirty) await writeManifest(m, changed);
+  if (changed.size) await writeManifest(m, changed);
+  justCopied = { at: Date.now(), shards: byShard(m) };
   // The listings pick the new copies up now, not after their cache runs out.
-  if (copied) revalidateTag('photos-mirror', { expire: 0 });
+  if (changed.size) revalidateTag('photos-mirror', { expire: 0 });
   const left = ids.filter((id) => needsGrid(id) || needsFull(id)).length;
   return { copied, failed, remaining: left };
 }
