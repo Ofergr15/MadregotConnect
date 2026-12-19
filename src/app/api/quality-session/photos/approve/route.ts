@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireContentLevel } from '@/lib/access/require-content';
-import { approveSessionPhotos, type PhotosNotify } from '@/lib/quality-session/photos-server';
+import { approveSessionPhotos, SessionPhotosBusyError, type PhotosNotify } from '@/lib/quality-session/photos-server';
+import { internalErrorBody } from '@/lib/api-error';
 import { isCalendarDate } from '@/lib/calendar-date';
 
 export const dynamic = 'force-dynamic';
@@ -34,9 +35,11 @@ export async function POST(request: Request) {
     });
     return NextResponse.json(out);
   } catch (err) {
+    // A second tap while the first is still writing the day's card (Q-178): no second card.
+    if (err instanceof SessionPhotosBusyError) return NextResponse.json({ error: 'busy', retryable: true }, { status: 409 });
     const msg = (err as Error).message;
     if (msg === 'no selected photos in folder' || msg === 'selection needs a Drive folder') return NextResponse.json({ error: msg }, { status: 400 });
     console.error('[session-photos/approve] failed:', err);
-    return NextResponse.json({ error: (err as Error).message || 'Failed' }, { status: 500 });
+    return NextResponse.json(internalErrorBody('Failed'), { status: 500 });
   }
 }

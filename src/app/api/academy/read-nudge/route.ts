@@ -7,6 +7,7 @@ import { notifyAthlete } from '@/lib/push';
 import { israelToday } from '@/lib/utils';
 import { packMembers, planPublishedAt } from '@/lib/packs/server';
 import { eligibleFromPack, eligibleFromReceipts, nudgeCopy, parseNudgeBody } from '@/lib/academy/read-nudge';
+import { internalErrorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
 
@@ -84,16 +85,16 @@ export async function POST(request: Request) {
     const already = eligible.filter((id) => !sent.includes(id));
 
     const { data: me } = await db.from('athletes').select('name').eq('id', caller.athleteId).maybeSingle();
-    const copy = nudgeCopy((me as { name?: string } | null)?.name, context.type);
+    const senderName = (me as { name?: string } | null)?.name;
     const url = context.type === 'moment' ? `/dashboard/academy?moment=${context.momentId}` : '/dashboard/plan';
     await Promise.all(sent.map((a) => notifyAthlete({
       athleteId: a, kind: 'academy_read_nudge', actorAthleteId: caller.athleteId,
-      title: copy.title, body: copy.body, url, tag: `read-nudge-${contextId}`,
+      copy: (locale) => nudgeCopy(senderName, context.type, locale), url, tag: `read-nudge-${contextId}`,
     }).catch(() => null)));
 
     return NextResponse.json({ sent, already, skipped });
   } catch (err: any) {
     console.error('POST /api/academy/read-nudge error:', err);
-    return NextResponse.json({ error: err?.message || 'failed' }, { status: 500 });
+    return NextResponse.json(internalErrorBody('failed'), { status: 500 });
   }
 }

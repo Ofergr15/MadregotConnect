@@ -196,7 +196,7 @@ export async function loadTrainees(supabase: Supabase, athleteIds: string[]): Pr
   if (!athleteIds.length) return [];
   const { data, error } = await supabase
     .from('athletes')
-    .select('id, name, is_academy, status, academy_band_id, garmin_auth')
+    .select('id, name, is_academy, status, academy_band_id, garmin_auth:has_garmin')
     .in('id', athleteIds);
   if (error || !data) return [];
   const bandIds = [...new Set((data as any[]).map(a => a.academy_band_id).filter(Boolean))];

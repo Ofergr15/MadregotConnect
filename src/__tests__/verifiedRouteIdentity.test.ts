@@ -44,6 +44,8 @@ const MIGRATED_ROUTES = [
   'app/api/packs/[id]/week-summary/route.ts',
   'app/api/academy/my-races/route.ts',
   'app/api/academy/race-plan/route.ts',
+  // 2026-12-18 (Q-210): club v2 — member-gated; pain reporter names staff-only.
+  'app/api/club/summary/route.ts',
 ];
 
 // Most of these files still discuss the old header in a comment explaining what
@@ -93,6 +95,98 @@ describe('verified identity on every API route', () => {
   // attack, and a route that starts reading it again would find it there.
   it('the shared client helpers no longer send the header', () => {
     expect(readFileSync(new URL('lib/api.ts', SRC), 'utf8')).not.toMatch(/['"]x-user-email['"]\s*:/);
+  });
+});
+
+// `x-coach-email` is the same trap as `x-user-email` with a staff-sounding name:
+// the client writes it, so trusting it would hand coach powers to anybody who
+// types a coach's address into a header. No route reads it today; this holds
+// that line for every file under app/api (routes and their helper modules) plus
+// the request proxy, which sees every request before a route does.
+//
+// Header names are case-insensitive on the wire, so the guard is too. It covers
+// the accessor forms a route would plausibly use:
+//   request.headers.get('x-coach-email')      (await headers()).get("X-Coach-Email")
+//   req.headers?.get(`x-coach-email`)         headers['x-coach-email']
+//   headers.has('x-coach-email')              req.headers[ "X-COACH-EMAIL" ]
+const READS_COACH_EMAIL_HEADER =
+  /(?:\.\s*(?:get|has|getAll)\s*\(\s*|\[\s*)[`'"]x-coach-email[`'"]/i;
+
+// Belt and braces: the header name as a string literal anywhere in code, which
+// also catches `const H = 'x-coach-email'; headers.get(H)` and destructuring.
+// Comments are stripped first so a note explaining the ban can't trip it.
+const stripComments = (src: string) =>
+  src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
+const NAMES_COACH_EMAIL_HEADER = /[`'"]x-coach-email[`'"]/i;
+
+// Files that read the header TODAY and are knowingly tolerated, as
+// 'path relative to src:line'. Empty on purpose — as of 2026-12-19 no route
+// reads it. Anything added here is a possible auth/privacy bug, not a fix:
+// raise it with the owner rather than growing this list quietly.
+const COACH_EMAIL_HEADER_ALLOWLIST: string[] = [];
+
+function serverFiles(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) return serverFiles(path);
+    return /\.tsx?$/.test(entry.name) ? [path] : [];
+  });
+}
+
+describe('no API route trusts x-coach-email', () => {
+  const srcRoot = fileURLToPath(SRC);
+  const files = [
+    ...serverFiles(fileURLToPath(new URL('app/api', SRC))),
+    fileURLToPath(new URL('proxy.ts', SRC)),
+  ];
+  const offenders = (re: RegExp) =>
+    files.flatMap((f) =>
+      stripComments(readFileSync(f, 'utf8'))
+        .split('\n')
+        .flatMap((line, i) => (re.test(line) ? [`${f.slice(srcRoot.length)}:${i + 1}`] : [])),
+    );
+
+  // As above: an absence check is only worth something if the pattern can hit.
+  it('recognises every header-access form it is guarding against', () => {
+    for (const read of [
+      `const coach = request.headers.get('x-coach-email');`,
+      `const coach = req.headers.get("X-Coach-Email");`,
+      'const coach = req.headers?.get(`x-coach-email`);',
+      `const coach = (await headers()).get('x-coach-email');`,
+      `const coach = headers()['x-coach-email'];`,
+      `const coach = req.headers[ "X-COACH-EMAIL" ];`,
+      `if (request.headers.has('x-coach-email')) {}`,
+    ]) {
+      expect(read).toMatch(READS_COACH_EMAIL_HEADER);
+      expect(stripComments(read)).toMatch(NAMES_COACH_EMAIL_HEADER);
+    }
+    expect(`const H = 'x-coach-email'; request.headers.get(H);`).toMatch(NAMES_COACH_EMAIL_HEADER);
+    // ...and not the words in prose, or other headers that merely start alike.
+    expect(stripComments(`// never trust x-coach-email`)).not.toMatch(NAMES_COACH_EMAIL_HEADER);
+    expect(stripComments(`/* 'x-coach-email' was dropped */`)).not.toMatch(NAMES_COACH_EMAIL_HEADER);
+    expect(`request.headers.get('x-coach-email-hint')`).not.toMatch(READS_COACH_EMAIL_HEADER);
+    expect(`request.headers.get('x-user-email')`).not.toMatch(READS_COACH_EMAIL_HEADER);
+  });
+
+  it('scans a real set of files, including the proxy', () => {
+    expect(files.length).toBeGreaterThan(50);
+    expect(files.some((f) => f.endsWith('proxy.ts'))).toBe(true);
+  });
+
+  it('no route reads the header in any accessor form', () => {
+    expect(offenders(READS_COACH_EMAIL_HEADER).filter((o) => !COACH_EMAIL_HEADER_ALLOWLIST.includes(o)))
+      .toEqual([]);
+  });
+
+  it('no route even names the header in code', () => {
+    expect(offenders(NAMES_COACH_EMAIL_HEADER).filter((o) => !COACH_EMAIL_HEADER_ALLOWLIST.includes(o)))
+      .toEqual([]);
+  });
+
+  // A stale entry would let the header come back on that line unnoticed.
+  it('the allowlist holds only lines that still read the header', () => {
+    const live = offenders(NAMES_COACH_EMAIL_HEADER);
+    expect(COACH_EMAIL_HEADER_ALLOWLIST.filter((e) => !live.includes(e))).toEqual([]);
   });
 });
 
@@ -227,7 +321,7 @@ describe('GET /api/auth/me', () => {
     requireSession.mockResolvedValue({ ok: false, status: 403, error: 'No membership found for this account' });
     const res = await me(new Request('https://example.test/api/auth/me'));
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ role: 'viewer', membership: 'none' });
+    expect(await res.json()).toEqual({ role: 'viewer', membership: 'none', appleLinked: false });
   });
 
   // The shell's gate. A revoked or not-yet-approved member keeps their ROLE, so
@@ -247,7 +341,7 @@ describe('GET /api/auth/me', () => {
     requireSession.mockResolvedValue(session({ role: 'coach', isStaff: true }));
     selected = { is_academy: true };
     const res = await me(new Request('https://example.test/api/auth/me'));
-    expect(await res.json()).toEqual({ role: 'coach', roles: ['coach'], membership: 'active', approved: true, isAcademy: true, academyOnly: true, isSuper: false, canApprove: false, isCoreRunner: false, qualitySession: false, isClubManager: false, contentLevels: expect.any(Object) });
+    expect(await res.json()).toEqual({ role: 'coach', roles: ['coach'], membership: 'active', approved: true, isAcademy: true, academyOnly: true, isSuper: false, canApprove: false, isCoreRunner: false, qualitySession: false, isClubManager: false, contentLevels: expect.any(Object), appleLinked: false });
 
     const update = ops.find((o) => o.op === 'update');
     expect(update?.table).toBe('athletes');
@@ -263,7 +357,8 @@ describe('GET /api/auth/me', () => {
     selected = { is_academy: false, approved: true, first_seen_at: '2026-01-01T00:00:00Z', is_story_editor: true };
     const res = await me(new Request('https://example.test/api/auth/me'));
     expect(await res.json()).toMatchObject({ membership: 'active', qualitySession: true });
-    expect(ops.filter((o) => o.op === 'select')).toHaveLength(1);
+    // Plus `appleLinked`'s one-column read, issued beside it (parallel, not after it).
+    expect(ops.filter((o) => o.op === 'select').map((o) => o.filters[0]?.[1]?.[0])).toEqual(['is_academy, approved, first_seen_at, is_story_editor, group_id', 'apple_sub']);
     // first_seen_at was already set, so the only write is the last_seen stamp.
     expect(ops.filter((o) => o.op === 'update').map((o) => Object.keys(o.patch || {}))).toEqual([['last_seen_at']]);
   });
@@ -288,7 +383,7 @@ describe('GET /api/auth/me', () => {
     const res = await me(new Request('https://example.test/api/auth/me'));
     expect(await res.json()).toMatchObject({ membership: 'active', isAcademy: true, qualitySession: false });
     const selects = ops.filter((o) => o.op === 'select').map((o) => o.filters[0]?.[1]?.[0]);
-    expect(selects).toEqual(['is_academy, approved, first_seen_at, is_story_editor, group_id', 'is_academy, approved, group_id']);
+    expect(selects).toEqual(['is_academy, approved, first_seen_at, is_story_editor, group_id', 'apple_sub', 'is_academy, approved, group_id']);
     // The fallback knows nothing about first_seen_at, so it must not stamp it.
     expect(ops.some((o) => o.op === 'update' && o.patch && 'first_seen_at' in o.patch)).toBe(false);
   });
@@ -296,7 +391,7 @@ describe('GET /api/auth/me', () => {
   it('serves a legacy coaches-only account, which has no athletes row to read', async () => {
     requireSession.mockResolvedValue(session({ athleteId: null, role: 'coach', isStaff: true }));
     const res = await me(new Request('https://example.test/api/auth/me'));
-    expect(await res.json()).toEqual({ role: 'coach', roles: ['coach'], membership: 'active', isSuper: false, canApprove: false, isCoreRunner: false, qualitySession: false });
+    expect(await res.json()).toEqual({ role: 'coach', roles: ['coach'], membership: 'active', isSuper: false, canApprove: false, isCoreRunner: false, qualitySession: false, appleLinked: false });
     // Nothing to select or stamp — and stamping by a null id would touch rows.
     expect(ops).toHaveLength(0);
   });
@@ -306,7 +401,7 @@ describe('GET /api/auth/me', () => {
     requireSession.mockResolvedValue(session());
     selected = null;
     const res = await me(new Request('https://example.test/api/auth/me'));
-    expect(await res.json()).toEqual({ role: 'runner', roles: ['runner'], membership: 'active', approved: true, isAcademy: false, academyOnly: false, isSuper: false, canApprove: false, isCoreRunner: false, qualitySession: false, isClubManager: false, contentLevels: expect.any(Object) });
+    expect(await res.json()).toEqual({ role: 'runner', roles: ['runner'], membership: 'active', approved: true, isAcademy: false, academyOnly: false, isSuper: false, canApprove: false, isCoreRunner: false, qualitySession: false, isClubManager: false, contentLevels: expect.any(Object), appleLinked: false });
   });
 
   // The view-as control was deciding "is this the super user" client-side, off

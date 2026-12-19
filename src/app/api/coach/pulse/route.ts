@@ -4,7 +4,8 @@ import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { resolveGroup } from '@/lib/utils';
 import { requireStaff } from '@/lib/auth/self-or-staff';
-import { fetchAllRowsParallel } from '@/lib/supabase/paginate';
+import { fetchAllRows, fetchAllRowsParallel } from '@/lib/supabase/paginate';
+import { internalErrorBody } from '@/lib/api-error';
 
 /** The columns the PR + standout-week comparison needs. */
 interface PulseActivityRow {
@@ -13,6 +14,15 @@ interface PulseActivityRow {
   distance: number | null;
   duration: number | null;
   start_time: string;
+}
+
+interface PulseFeedbackRow {
+  athlete_id: string;
+  difficulty: number | null;
+  pain: boolean | null;
+  pain_detail: string | null;
+  wants_feedback: boolean | null;
+  created_at: string;
 }
 
 export const dynamic = 'force-dynamic';
@@ -43,17 +53,22 @@ async function computePulse(days: number) {
   const sinceISO = since.toISOString();
   // Active athletes (name/squad).
   // The roster and the recent feedback together (they do not depend on each other).
-  const [{ data: athletes }, { data: fb }] = await Promise.all([
+  const [{ data: athletes }, fb] = await Promise.all([
     supabase
       .from('athletes')
       .select('id, name, avatar_url, group_id, groups!group_id(name)')
       .eq('coach_id', COACH_ID)
       .eq('status', 'active'),
-    supabase
+    // Paged: up to 60 days of the club's reports, and newest-first the cap dropped the
+    // OLDEST — so a pain that keeps coming back counted as a first one.
+    fetchAllRows<PulseFeedbackRow>((from, to) => supabase
       .from('workout_feedback')
       .select('athlete_id, difficulty, pain, pain_detail, wants_feedback, created_at')
       .gte('created_at', sinceISO)
-      .order('created_at', { ascending: false }),
+      .order('created_at', { ascending: false })
+      .order('id')
+      .range(from, to))
+      .catch((err: unknown) => { console.error('[coach/pulse] feedback read failed:', err); return []; }),
   ]);
   const meta = new Map<string, { name: string; avatar: string | null; squad: string | null }>();
   (athletes || []).forEach((a: any) =>
@@ -64,7 +79,7 @@ async function computePulse(days: number) {
 
   const painCount = new Map<string, number>();
   const attentionByAthlete = new Map<string, { reasons: Set<string>; detail: string | null; when: string; painTimes: number }>();
-  for (const r of (fb || []) as any[]) {
+  for (const r of fb) {
     if (!meta.has(r.athlete_id)) continue;
     const cur = attentionByAthlete.get(r.athlete_id) || { reasons: new Set<string>(), detail: null, when: r.created_at, painTimes: 0 };
     if (r.pain) { cur.reasons.add('pain'); cur.painTimes += 1; if (r.pain_detail && !cur.detail) cur.detail = r.pain_detail; painCount.set(r.athlete_id, (painCount.get(r.athlete_id) || 0) + 1); }
@@ -169,6 +184,6 @@ export async function GET(request: Request) {
     return NextResponse.json(await cachedPulse(days));
   } catch (err: any) {
     console.error('pulse error:', err);
-    return NextResponse.json({ error: err.message || 'Failed' }, { status: 500 });
+    return NextResponse.json(internalErrorBody('Failed'), { status: 500 });
   }
 }

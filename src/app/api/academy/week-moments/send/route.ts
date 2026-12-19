@@ -42,7 +42,7 @@ export async function POST(request: Request) {
     const r = await sendMoment(db, row.id, now.toISOString());
     return NextResponse.json({ sentAt: now.toISOString(), recipients: r.sent, ...(r.already ? { already: true } : {}) });
   } catch (e) {
-    if (e instanceof MomentsNotMigrated) return NextResponse.json({ error: e.message, code: e.code }, { status: 503 });
+    if (e instanceof MomentsNotMigrated) return NextResponse.json({ error: 'Internal error', code: e.code }, { status: 503 });
     console.error('POST /api/academy/week-moments/send', e);
     return NextResponse.json({ error: 'Failed to send' }, { status: 500 });
   }

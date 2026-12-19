@@ -8,6 +8,8 @@
  * so a run later on Saturday is in it.
  */
 
+import type { StoryCopy } from './card';
+
 const DAY_MS = 86_400_000;
 
 /** YYYY-MM-DD plus n days (calendar arithmetic, no time zone involved). */
@@ -56,23 +58,29 @@ export interface WeekNumbers {
   packRank: { rank: number; of: number; lastRank: number | null } | null;
 }
 
-export type Highlight =
+/**
+ * `biggestInWeeks` is on every highlight, as a number: N when this week is the biggest in N
+ * weeks (N ≥ 2 — the bigWeek line itself needs 8+), else 0. The app read it out of `text`
+ * before; `text` stays as it was for builds that still do.
+ */
+export type Highlight = { biggestInWeeks: number } & (
   | { kind: 'record'; text: string }
   | { kind: 'fullPlan'; text: string }
   | { kind: 'bigWeek'; text: string }
   | { kind: 'up'; text: string }
-  | { kind: 'easy'; text: string };
+  | { kind: 'easy'; text: string });
 
 const fmtKm = (km: number) => (Math.round(km * 10) / 10).toLocaleString('en-US');
 
 /** The one thing that stood out this week, for the push and the opening slide. */
 export function highlightOf(n: WeekNumbers, biggestInWeeks = 0): Highlight {
-  if (n.records.length) return { kind: 'record', text: `שיא חדש ב־${n.records[0].label}!` };
+  const weeks = Number.isFinite(biggestInWeeks) && biggestInWeeks > 0 ? Math.floor(biggestInWeeks) : 0;
+  if (n.records.length) return { kind: 'record', text: `שיא חדש ב־${n.records[0].label}!`, biggestInWeeks: weeks };
   // The same rounding as the "N% מהתוכנית" beside it: 0.9907 is 99% there, so it is not "100%" here.
-  if (n.planShare != null && Math.round(n.planShare * 100) >= 100) return { kind: 'fullPlan', text: '100% מהתוכנית!' };
-  if (biggestInWeeks >= 8) return { kind: 'bigWeek', text: `השבוע הכי גדול שלך ב־${biggestInWeeks} שבועות!` };
-  if (n.lastWeekKm != null && n.km - n.lastWeekKm >= 3) return { kind: 'up', text: `${fmtKm(n.km - n.lastWeekKm)} ק״מ יותר משבוע שעבר.` };
-  return { kind: 'easy', text: 'כל ק״מ נספר.' };
+  if (n.planShare != null && Math.round(n.planShare * 100) >= 100) return { kind: 'fullPlan', text: '100% מהתוכנית!', biggestInWeeks: weeks };
+  if (weeks >= 8) return { kind: 'bigWeek', text: `השבוע הכי גדול שלך ב־${weeks} שבועות!`, biggestInWeeks: weeks };
+  if (n.lastWeekKm != null && n.km - n.lastWeekKm >= 3) return { kind: 'up', text: `${fmtKm(n.km - n.lastWeekKm)} ק״מ יותר משבוע שעבר.`, biggestInWeeks: weeks };
+  return { kind: 'easy', text: 'כל ק״מ נספר.', biggestInWeeks: weeks };
 }
 
 /** The Saturday-noon push (Ofer: from 12:00): the week's line and its highlight. */
@@ -83,9 +91,15 @@ export function storyPushCopy(n: WeekNumbers, biggestInWeeks = 0): { title: stri
   return { title: 'השבוע שלך מוכן 🏅', body: `${parts.join(' · ')} — ${h.text} לחיצה לסטורי של השבוע.` };
 }
 
+/**
+ * "h:mm" for the week's time. Minutes are FLOORED, as the app does (WeekStoryView.duration:
+ * `s / 3600, (s % 3600) / 60` in Int): rounding them turned 59:30+ into "60" and printed
+ * "1:60" for 1h59m45s — and made the web and the app disagree by a minute.
+ */
 export const fmtDuration = (sec: number) => {
-  const h = Math.floor(sec / 3600);
-  const m = Math.round((sec % 3600) / 60);
+  const s = Math.max(0, Math.floor(sec));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
   return `${h}:${String(m).padStart(2, '0')}`;
 };
 
@@ -121,7 +135,7 @@ export function clubWeekBody(c: Pick<ClubWeekPayload, 'km' | 'runners' | 'record
 }
 
 /** The quality screen's verdict on a set (dashboard/quality-session vsTarget): within 1″, or up to 3″ slow, is on target. */
-export function qualityVerdict(vs: number): { text: string; ok: boolean } {
-  if (Math.abs(vs) < 1 || (vs > 0 && vs <= 3)) return { text: 'ביעד', ok: true };
-  return vs < 0 ? { text: `${Math.round(-vs)}″ מהר מהיעד`, ok: true } : { text: `${Math.round(vs)}″ לאט מהיעד`, ok: false };
+export function qualityVerdict(vs: number, t: StoryCopy): { text: string; ok: boolean } {
+  if (Math.abs(vs) < 1 || (vs > 0 && vs <= 3)) return { text: t('verdict_on'), ok: true };
+  return vs < 0 ? { text: t('verdict_fast', { s: Math.round(-vs) }), ok: true } : { text: t('verdict_slow', { s: Math.round(vs) }), ok: false };
 }

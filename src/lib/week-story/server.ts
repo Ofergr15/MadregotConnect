@@ -1,3 +1,4 @@
+import { youthAthleteIds } from '@/lib/youth/world';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { COACH_ID } from '@/lib/constants';
@@ -5,12 +6,12 @@ import { fetchAllRows } from '@/lib/supabase/paginate';
 import { buildPlanWeek } from '@/lib/athletes/plan-week';
 import { lastWeekSummary } from '@/lib/home/today';
 import { filterQualifyingRuns, type RunActivityRow } from '@/lib/prs/pr-buckets';
-import { pickPlan, planRowsFilter } from '@/lib/plans/scope';
+import { pickPlan, planRowsFilter, withoutDraftsFor } from '@/lib/plans/scope';
+import { breakdownForLane } from '@/lib/plans/lane-breakdown';
 import { ownPlanRowsCount, withoutOwnRows } from '@/lib/plans/scope-server';
-import { buildWeekBreakdown } from '@/lib/plans/workout-parsing';
-import { laneWorkouts, type Lane } from '@/lib/academy/group-lane';
+import type { Lane } from '@/lib/academy/group-lane';
 import { groupNumberForAthlete } from '@/lib/plans/match-athlete-activities';
-import { daySessionWorkouts, mergeDaySessions } from '@/lib/day-session/week-merge';
+import { daySessionWorkouts } from '@/lib/day-session/week-merge';
 import { parseRecordUrl, BUCKET_LABEL } from '@/lib/publish/model';
 import { loadQualitySession, loadQualityWorkout } from '@/lib/quality-session/server';
 import { mainSet, parseParts, partLabel, targetFor } from '@/lib/quality-session/parts';
@@ -30,6 +31,12 @@ import { buildWeekSummary, planWeekOfSummary, type SummaryPlan, type SummaryRun,
  */
 
 type Db = SupabaseClient;
+/**
+ * The week story and the weekly summary (and its push, and the week card) are the RUNNER's: an
+ * admin's preview reads them as they will go out. So their plan never includes a draft, whoever
+ * asks (Q-220) — the reader of the story is the runner, never staff.
+ */
+const STORY_READER_IS_STAFF = false;
 const DAY_MS = 86_400_000;
 
 export interface StoryRecord { label: string; seconds: number | null }
@@ -85,25 +92,25 @@ async function runsBetween(db: Db, athleteId: string, from: string, to: string):
     .order('start_time').order('id').range(a, b));
 }
 
-/** The plan this athlete was asked to run that week: their own academy week, else their pack's lane. */
-export async function planBreakdownFor(db: Db, athleteId: string, weekStart: string, opts: { ownOnly?: boolean } = {}) {
+/**
+ * The plan this athlete was asked to run that week: their own academy week, else their pack's lane.
+ *
+ * `isStaff` is the READER's flag (Q-220): for anyone else draft rows are dropped before the pick,
+ * exactly as /api/dashboard/weekly does (`withoutDraftsFor`), so a week the coach has only saved
+ * as a draft is no plan here too — not "מתוך 46 בתוכנית" beside a השבוע that says unpublished.
+ */
+export async function planBreakdownFor(db: Db, athleteId: string, weekStart: string, opts: { isStaff: boolean; ownOnly?: boolean }) {
   const [{ data: rowsRaw }, own] = await Promise.all([
     db.from('weekly_plans').select('parsed_workouts, status, created_at, athlete_id')
       .eq('coach_id', COACH_ID).or(planRowsFilter(athleteId)).eq('week_start_date', weekStart),
     ownPlanRowsCount(athleteId),
   ]);
-  const rows = withoutOwnRows(rowsRaw, own);
+  const rows = withoutDraftsFor(withoutOwnRows(rowsRaw, own), opts.isStaff);
   const plan = pickPlan(rows, athleteId);
   if (opts.ownOnly && !plan?.athlete_id) return null;
   const dayWorkouts = opts.ownOnly ? [] : await daySessionWorkouts(weekStart);
-  if (!plan) return dayWorkouts.length ? buildWeekBreakdown({ workouts: dayWorkouts }) : null;
-  let parsed = plan.parsed_workouts;
-  if (!plan.athlete_id) {
-    const lane = (await groupNumberForAthlete(db as never, athleteId, weekStart)) as Lane;
-    const workouts = laneWorkouts(plan.parsed_workouts, lane);
-    if (workouts.length) parsed = { workouts };
-  }
-  return buildWeekBreakdown(dayWorkouts.length ? mergeDaySessions(parsed, dayWorkouts) : parsed);
+  const lane = plan && !plan.athlete_id ? (await groupNumberForAthlete(db as never, athleteId, weekStart)) as Lane : null;
+  return breakdownForLane(plan, lane, dayWorkouts);
 }
 
 /** The Israeli wall clock of the story week's last moment that counts: now on Saturday, else Saturday night. */
@@ -325,7 +332,7 @@ async function academyFor(db: Db, athleteId: string, w: StoryWindow, activityIds
   const [adh, marks, next] = await Promise.all([
     computeAcademyWeekAdherence({ weekStart: w.weekStart, onlyAthleteId: athleteId }).catch(() => null),
     loadBoardMarks(db as never, { athleteId, weekStart: w.weekStart, weekEnd: w.weekEnd, activityIds }).catch(() => null),
-    planBreakdownFor(db, athleteId, addDays(w.weekStart, 7), { ownOnly: true }).catch(() => null),
+    planBreakdownFor(db, athleteId, addDays(w.weekStart, 7), { ownOnly: true, isStaff: STORY_READER_IS_STAFF }).catch(() => null),
   ]);
   const row = (adh as { athletes?: Array<{ athleteId?: string; week?: { avgScore?: number | null } }> } | null)?.athletes?.[0];
   const comments = marks ? [...marks.commentsByDate.values()].reduce((s, n) => s + n, 0) : 0;
@@ -367,7 +374,7 @@ export async function loadWeekStory(db: Db, athleteId: string, today: string, ho
   const full = pw.weeks.slice(0, -1).map((x) => x.km);
   const biggest = full.length && pw.km > Math.max(...full) ? full.length + 1 : 0;
 
-  const planP = planBreakdownFor(db, athleteId, w.weekStart).catch(() => null);
+  const planP = planBreakdownFor(db, athleteId, w.weekStart, { isStaff: STORY_READER_IS_STAFF }).catch(() => null);
   const weekRuns = filterQualifyingRuns(acts).filter((r) => r.start_time.slice(0, 10) >= w.weekStart);
   const [name, plan, records, quality, pack, club, academy, long, layout, more] = await Promise.all([
     greetName(db, athleteId, athlete.name),
@@ -382,6 +389,11 @@ export async function loadWeekStory(db: Db, athleteId: string, today: string, ho
     weekStats(db, athleteId, w).catch(() => undefined),
   ]);
 
+  // Y5: a U21 youth's long run carries no route trace in their story (no map for anyone). Fails closed.
+  if (long?.route) {
+    const youth = await youthAthleteIds(db as never);
+    if (youth.failed || youth.ids.has(athleteId)) delete long.route;
+  }
   const sum = lastWeekSummary(plan?.dailyDistances, pw.days, pw.dayRuns);
   const prefs = (athlete.notification_prefs?.weekStory || {}) as { hidePack?: boolean };
   const mine = memberChoices(prefs, w.weekEnd);
@@ -474,7 +486,7 @@ export async function loadWeekSummary(db: Db, athleteId: string, w: SummaryWindo
   });
   const storyW: StoryWindow = { weekStart: w.weekStart, weekEnd: w.weekEnd };
   const [breakdown, records, pack] = await Promise.all([
-    planBreakdownFor(db, athleteId, planWeek).catch(() => null),
+    planBreakdownFor(db, athleteId, planWeek, { isStaff: STORY_READER_IS_STAFF }).catch(() => null),
     recordsIn(db, athleteId, storyW).catch(() => []),
     (a as { is_academy?: boolean | null }).is_academy ? Promise.resolve(null) : packFor(db, athleteId, storyW).catch(() => null),
   ]);

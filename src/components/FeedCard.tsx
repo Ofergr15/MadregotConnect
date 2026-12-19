@@ -10,6 +10,7 @@ import { activityDayRelation, cn, formatActivityDate, formatActivityTime, resolv
 import { useTranslations, useFormatter, useLocale, useNow } from 'next-intl';
 import { toggleLike } from '@/lib/feed-client';
 import { FeedLikesSheet } from '@/components/FeedLikesSheet';
+import { SizedImg } from '@/components/SizedImg';
 import { FeedAvatar } from '@/components/FeedAvatar';
 import { ShareSheet } from '@/components/ShareSheet';
 import { RouteMinimap } from '@/components/RouteMinimap';
@@ -27,12 +28,9 @@ import type { FeedComment } from '@/lib/feed/comments';
 import { AthleteLink } from '@/components/AthleteLink';
 import { PrBadge, usePrRuns } from '@/components/PrBadge';
 import { displayRunName } from '@/lib/activities/run-name';
+import { formatPace } from '@/lib/pace/format';
 
-export function formatPace(secPerKm: number): string {
-  const min = Math.floor(secPerKm / 60);
-  const sec = Math.round(secPerKm % 60);
-  return `${min}:${String(sec).padStart(2, '0')}`;
-}
+export { formatPace };
 
 export function formatDuration(seconds: number): string {
   const h = Math.floor(seconds / 3600);
@@ -294,6 +292,17 @@ export function ActionRow({
   const t = useTranslations('feed');
   const tChat = useTranslations('runChat');
   const [busy, setBusy] = useState(false);
+  // The feed paints a saved page first and swaps in the fresh one under the
+  // same card key, so these three must follow the item when it changes, or
+  // the card keeps the saved page's hollow heart over a like already stored.
+  // Not while a tap is in flight: its own answer is the newer truth.
+  const [seen, setSeen] = useState({ likedByMe: item.likedByMe, likeCount: item.likeCount, likePreview: item.likePreview });
+  if (!busy && (seen.likedByMe !== item.likedByMe || seen.likeCount !== item.likeCount || seen.likePreview !== item.likePreview)) {
+    setSeen({ likedByMe: item.likedByMe, likeCount: item.likeCount, likePreview: item.likePreview });
+    setLiked(item.likedByMe);
+    setLikeCount(item.likeCount);
+    setLikers(item.likePreview);
+  }
   const [sheetOpen, setSheetOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const isMyActivity = !!myAthleteId && item.activity?.athleteId === myAthleteId;
@@ -307,7 +316,7 @@ export function ActionRow({
     setLiked(next);
     setLikeCount(c => c + (next ? 1 : -1));
     try {
-      const res = await toggleLike(item.id);
+      const res = await toggleLike(item.id, next);
       setLiked(res.liked);
       setLikeCount(res.likeCount);
       setLikers(res.likePreview);
@@ -898,8 +907,7 @@ function SessionPhotosCard({
                 key={m.path}
                 className={cn('relative overflow-hidden bg-page', shown.length === 3 && i === 0 && 'row-span-2', shown.length === 2 && 'row-span-2')}
               >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={m.url} alt="" className="h-full w-full object-cover" />
+                <SizedImg src={m.url} px={shown.length === 1 ? 390 : 200} alt="" className="h-full w-full object-cover" />
                 {more > 0 && i === shown.length - 1 && (
                   <span className="absolute inset-0 flex items-center justify-center bg-black/45 text-xl font-black text-white">
                     <bdi dir="ltr">+{more}</bdi>
@@ -1054,9 +1062,9 @@ function PostCard({
                   item.media.length === 3 && i === 0 && 'col-span-2',
                 )}
               >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
+                <SizedImg
                   src={m.url}
+                  px={item.media.length === 1 ? 390 : 200}
                   alt=""
                   className="w-full object-cover"
                   style={{

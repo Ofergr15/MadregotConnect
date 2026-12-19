@@ -1,5 +1,6 @@
 'use client';
 
+import { useTranslations } from 'next-intl';
 import { cn } from '@/lib/utils';
 import {
   PACE_INK, PACE_TINT, fmtPace, pacePillText, type PaceKind, type PaceVerdict,
@@ -37,8 +38,6 @@ export function CheckMark({ className }: { className?: string }) {
   );
 }
 
-const SPOKEN: Record<PaceKind, string> = { on: 'בתוכנית', fast: 'מהר מהתוכנית', slow: 'איטי מהתוכנית' };
-
 /**
  * A pace inline in a line of Hebrew: green when on plan, green ▲ when faster,
  * orange ▼ when slower, ink when there was no target to judge it by. Isolated
@@ -51,13 +50,14 @@ export function PaceText({
   verdict: PaceVerdict | null | undefined;
   className?: string;
 }) {
+  const t = useTranslations('paceMark');
   const kind = verdict?.kind;
   return (
     <bdi
       dir="ltr"
       className={cn('inline-flex items-center gap-0.5 font-black tabular-nums whitespace-nowrap', !kind && 'text-ink-500 font-bold', className)}
       style={kind ? { color: PACE_INK[kind] } : undefined}
-      aria-label={kind ? `${fmtPace(pace)} ${SPOKEN[kind]}` : undefined}
+      aria-label={kind ? `${fmtPace(pace)} ${t(kind)}` : undefined}
     >
       {kind === 'fast' && <ArrowUp className="h-[11px] w-[11px]" />}
       {kind === 'slow' && <ArrowDown className="h-[11px] w-[11px]" />}
@@ -87,5 +87,6 @@ export function DeltaPill({
 
 /** A pace verdict as a pill. */
 export function PacePill({ verdict, short, className }: { verdict: PaceVerdict; short?: boolean; className?: string }) {
-  return <DeltaPill look={verdict.kind} text={pacePillText(verdict, short)} className={className} />;
+  const t = useTranslations('paceMark');
+  return <DeltaPill look={verdict.kind} text={pacePillText(t, verdict, short)} className={className} />;
 }

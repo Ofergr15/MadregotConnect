@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { JOIN_HANDOFF_KEY } from '@/lib/join/flag';
 import { JOURNEY, JourneyCard, PrimaryButton, JourneyHero, JourneyRow, JourneyScreen, JourneyTracker, NextCard } from '@/components/onboarding/journey-ui';
 import { ChevronLeft, GraduationCap } from 'lucide-react';
@@ -10,7 +11,7 @@ import { cn } from '@/lib/utils';
 import { CLOTHING_SIZES } from '@/lib/kit-sizes';
 import { EU_SHOE_SIZES } from '@/lib/shoe-catalog';
 import { formNameProblem, normalizeDisplayName } from '@/lib/names/latin';
-import { HONEYPOT_FIELD, looksLikeToken, numberOnly, splitName } from '@/lib/academy/intake';
+import { HONEYPOT_FIELD, looksLikeToken, numberOnly, phoneProblem, splitName } from '@/lib/academy/intake';
 import { GROUP_DISPLAY, GROUP_TINT } from '@/lib/academy/intake-display';
 import { GENDER_OPTIONS, STILL_HEALTHY_CHANGED, STILL_HEALTHY_YES, maskPhone } from '@/lib/academy/import-form';
 
@@ -48,7 +49,8 @@ const FIELDS: Field[] = [
   { key: 'firstName', label: 'שם פרטי', type: 'text', required: true, placeholder: 'דניאל' },
   { key: 'lastName', label: 'שם משפחה', type: 'text', required: true, placeholder: 'לוי' },
   { key: 'email', label: 'אימייל', type: 'email', required: true },
-  { key: 'phone', label: 'מספר נייד', type: 'tel', required: true, placeholder: '050-0000000' },
+  // Optional (Q-174, App Store 5.1.1(v)); a number that is typed is still checked (phoneProblem).
+  { key: 'phone', label: 'מספר נייד', type: 'tel', placeholder: '050-0000000' },
   { key: 'focus', label: 'מה מדבר אליך יותר', type: 'radio', required: true, options: [
     'שילוב של תכנית און ליין עם מפגשים פיזיים',
     'רק תכנית אימון און ליין ומעקב',
@@ -155,6 +157,8 @@ const EXISTING_STEPS: typeof FULL_STEPS = [
 // parts until all three are chosen ("-03-" is month only).
 const MONTHS_HE = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
 const pad2 = (n: number) => String(n).padStart(2, '0');
+/** What the form says when the server's reply cannot be read: it can be sent again. */
+const RETRY_MESSAGE = 'ההרשמה נכשלה, אפשר לנסות שוב';
 
 function isWholeDate(v: unknown): boolean {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v ?? ''));
@@ -239,6 +243,7 @@ function GroupRow({ option, on, onPick }: { option: string; on: boolean; onPick:
 }
 
 export default function AcademyRegisterPage() {
+  const t = useTranslations('academyRegister');
   const [values, setValues] = useState<Record<string, any>>({});
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
@@ -254,7 +259,7 @@ export default function AcademyRegisterPage() {
   // again on every render rather than frozen as a string, so it goes away the moment
   // the field is filled — the old page said "אנא מלא/י: שם פרטי" under a filled name.
   const [tried, setTried] = useState<number | null>(null);
-  const [step, setStep] = useState(0);
+  const [rawStep, setStep] = useState(0);
   // Door A's personal link (?i=) and door B's source (?src=ig). Read from the URL
   // on mount rather than useSearchParams, which would need a Suspense boundary for
   // a page that is otherwise fully static.
@@ -268,6 +273,11 @@ export default function AcademyRegisterPage() {
   const [imported, setImported] = useState<Record<string, string> | null>(null);
   const [phoneEdit, setPhoneEdit] = useState(false);
   const STEPS = imported ? importSteps(imported) : existing ? EXISTING_STEPS : FULL_STEPS;
+  // The page in range of the steps there are NOW (Sentry WEB-7). The invite's prefill can land
+  // after the applicant already pressed המשך, and an existing or imported card swaps the four
+  // pages for one: `STEPS[1]` was undefined and the render threw, which crashed the page and
+  // left the applicant unable to sign up. Clamped, they land on the one page, filled in.
+  const step = Math.min(rawStep, STEPS.length - 1);
   const [honeypot, setHoneypot] = useState('');
   // The manager's open/closed switch (lib/academy/registration.ts), answered for
   // this visitor: a personal invitation (?i=) gets through a closed door. Null
@@ -365,6 +375,8 @@ export default function AcademyRegisterPage() {
       if (empty) return { key, message: `יש למלא: ${labelOf(f)}` };
       if (f.type === 'date' && !isWholeDate(v)) return { key, message: `יש לבחור יום, חודש ושנה: ${labelOf(f)}` };
     }
+    // Optional, but a typed number is checked here, the way the server checks it.
+    if (STEPS[index].keys.includes('phone') && phoneProblem(values.phone)) return { key: 'phone', message: t('phoneInvalid') };
     // Same rule the server enforces, said on the FIRST page so it is a correction
     // and not a rejection: nobody should fill in twenty fields and then be told no.
     if (STEPS[index].keys.includes('firstName')) {
@@ -379,7 +391,7 @@ export default function AcademyRegisterPage() {
     setError(null);
     if (problemOn(step)) { setTried(step); return; }
     setTried(null);
-    setStep(s => Math.min(s + 1, STEPS.length - 1));
+    setStep(Math.min(step + 1, STEPS.length - 1));
     window.scrollTo({ top: 0 });
   };
 
@@ -411,15 +423,18 @@ export default function AcademyRegisterPage() {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name, email, phone, intake, inviteToken, src, [HONEYPOT_FIELD]: honeypot }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.message || data.error || 'ההרשמה נכשלה');
+      // A reply that is not JSON (a gateway or timeout page) is said in the form's words: the
+      // browser's own parser message ("Unexpected token '<'…") told the applicant nothing.
+      const data = await res.json().catch(() => null);
+      if (data?.code === 'bad-phone') throw new Error(t('phoneInvalid'));
+      if (!res.ok || !data) throw new Error(data?.message || data?.error || RETRY_MESSAGE);
       // An imported card that was not let in (the accept refused) reads as a regular "received".
       if (data.letIn === false) setImported(null);
       if (data.alreadyIn) setAlreadyIn(true);
       ok = true;
       setDone(true);
     } catch (err: any) {
-      setError(err.message || 'ההרשמה נכשלה');
+      setError(err?.message || RETRY_MESSAGE);
     } finally {
       // A success keeps the lock: the form is done, there is nothing left to send.
       if (!ok) inFlight.current = false;
@@ -462,7 +477,8 @@ export default function AcademyRegisterPage() {
   const typed = (f: Field) => {
     const ltr = f.type === 'email' || f.type === 'tel';
     // The imported page shows the phone the file had without showing it; "שינוי" opens it.
-    if (imported && f.key === 'phone' && !phoneEdit && values.phone) {
+    // A number the file had that does not read as one opens as the field, so it can be fixed.
+    if (imported && f.key === 'phone' && !phoneEdit && values.phone && !phoneProblem(values.phone)) {
       return (
         <div key={f.key} className={cn(FIELD_BOX, 'flex items-center justify-between')}>
           <div className="min-w-0">
@@ -475,7 +491,7 @@ export default function AcademyRegisterPage() {
     }
     return (
       <label key={f.key} htmlFor={`ar-${f.key}`} className={cn(FIELD_BOX, problem?.key === f.key && FIELD_BAD)}>
-        <span className={FIELD_LABEL}>{labelOf(f)}{f.required && <Required />}</span>
+        <span className={FIELD_LABEL}>{labelOf(f)}{f.required && <Required />}{f.key === 'phone' && <span className="font-medium"> ({t('phoneOptional')})</span>}</span>
         <input
           id={`ar-${f.key}`} type={f.type === 'number' ? 'text' : f.type} value={values[f.key] || ''} placeholder={(f as any).placeholder || 'התשובה שלך'}
           inputMode={(f as any).inputMode}
@@ -689,7 +705,7 @@ export default function AcademyRegisterPage() {
           <div className="flex gap-2.5 px-[18px] pb-3 pt-3">
             {step > 0 && (
               <button type="button" disabled={submitting}
-                onClick={() => { setError(null); setTried(null); setStep(s => s - 1); window.scrollTo({ top: 0 }); }}
+                onClick={() => { setError(null); setTried(null); setStep(Math.max(0, step - 1)); window.scrollTo({ top: 0 }); }}
                 className="h-[54px] w-24 shrink-0 rounded-[15px] border border-[#E6E6EC] bg-white text-[16.5px] font-extrabold text-[#4A4B57] disabled:opacity-50">
                 חזרה
               </button>

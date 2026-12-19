@@ -92,24 +92,16 @@ export function takePrimedFeedPage(): ReturnType<typeof fetchFeed> | null {
 }
 
 /**
- * The single card pinned above the feed. Takes no athlete id — the server reads
- * it off the JWT, so this can only ever return the caller's own numbers.
- *
- * `highlight` is null whenever there's nothing true to say (a member with no
- * synced runs, staff with no athlete row, or a server-side failure the route
- * swallows on purpose). Callers render nothing in that case; the card is not
- * load-bearing.
+ * Sets the caller's like on an item. Pass `liked`, the state the member just
+ * tapped to: a bare toggle flips whatever the server has, so a card painted
+ * from a stale page (hollow heart over a like already stored) turned the
+ * member's "like" into an unlike.
  */
-export async function fetchFeedHighlight() {
-  const res = await fetch('/api/feed/highlight', { headers: await authHeaders() });
-  return parse<{ highlight: FeedHighlight | null }>(res);
-}
-
-export async function toggleLike(itemId: string) {
+export async function toggleLike(itemId: string, liked?: boolean) {
   const res = await fetch('/api/feed/like', {
     method: 'POST',
     headers: await authHeaders({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify({ itemId }),
+    body: JSON.stringify(liked === undefined ? { itemId } : { itemId, liked }),
   });
   return parse<{ liked: boolean; likeCount: number; likePreview: FeedLiker[] }>(res);
 }

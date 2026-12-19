@@ -76,7 +76,7 @@ async function insertFollowRows(
 }
 
 /** Active club members (coach's roster), including the coach themselves. */
-async function activeClubIds(
+export async function activeClubIds(
   supabase: ReturnType<typeof createServerClient>,
 ): Promise<string[]> {
   const { data, error } = await supabase
@@ -96,8 +96,10 @@ async function activeClubIds(
 export async function syncClubFollows(
   supabase: ReturnType<typeof createServerClient>,
   athleteId: string,
+  /** The active roster, when the caller syncs several athletes and has already read it. */
+  knownClubIds?: string[],
 ): Promise<void> {
-  const clubIds = await activeClubIds(supabase);
+  const clubIds = knownClubIds ?? await activeClubIds(supabase);
   const rows = buildFollowRowsForAthlete(athleteId, clubIds);
   if (rows.length === 0) return;
   await insertFollowRows(supabase, rows);

@@ -2,14 +2,25 @@
 // categories in src/lib/push.ts. A missing key = opted IN (receive everything),
 // so defaults are all-on and nothing is silenced unless explicitly turned off —
 // except for the staff exception below.
-export const CATEGORIES = ['workouts', 'coach', 'achievements', 'program', 'teammates', 'news', 'events', 'management', 'plan_ready'] as const;
+export const CATEGORIES = ['workouts', 'coach', 'achievements', 'program', 'teammates', 'news', 'events', 'management', 'plan_ready', 'sharing'] as const;
 export type Category = (typeof CATEGORIES)[number];
 export const DEFAULTS: Record<Category, boolean> = {
   workouts: true, coach: true, achievements: true, program: true, teammates: true, news: true, events: true, management: true,
   // Opt-in (Ofer, 2026-11-21): "notify me when the plan is published" — the button on השבוע's no-plan card.
   // Off until the member asks, so nobody gets a second ping beside the coach's own 'program' notice.
   plan_ready: false,
+  // d0112: a teammate shared a workout with you / answered your share (lib/workout-shares). On by default, like
+  // every member channel; no toggle renders it yet (NotificationPrefs.tsx lists its rows by hand) — the UI round
+  // adds the row. Grouped under 'sharing' in lib/notifications/categories.ts.
+  sharing: true,
 };
+
+/**
+ * Categories a member turns on only by asking for them (DEFAULTS false for everyone): today `plan_ready`,
+ * the "notify me when the plan is published" button. A group switch never turns one of these ON
+ * (lib/notifications/categories.ts applyGroup) — "club on" is not "send me a second plan ping".
+ */
+export const OPT_IN_CATEGORIES: readonly Category[] = ['plan_ready'];
 
 /**
  * Categories that default to OFF for staff (admin / coach / academy_coach).
@@ -76,6 +87,8 @@ export type SavedPrefs = Partial<Record<Category, boolean>> & {
   morningReminder?: { enabled: boolean; time: string };
   /** Quiet hours (notifications/quiet-hours.ts). Absent = on, 22:00–07:00. */
   quietHours?: { enabled: boolean; from: string; to: string };
+  /** Whose finished runs buzz this member (TEAMMATE_RUNS_CATEGORY). Absent = readTeammateRuns' default. */
+  teammateRuns?: { scope: 'all' | 'picked' | 'off'; picked: string[] };
 };
 
 // Merge a partial saved map over this reader's defaults so any category they
@@ -109,6 +122,10 @@ export const KIND_CATEGORY: Record<string, Category> = {
   comment: 'teammates',
   mention: 'teammates',
   follow: 'teammates',
+  // Q-012: the same ❤️ / comment on a runner's own run, when a coach did it (lib/feed/notify.ts). The coach
+  // talking to you, so the `coach` switch governs it, not "other people's activity".
+  coach_kudos: 'coach',
+  coach_comment: 'coach',
   // Your own training.
   training_before: 'workouts',
   activity_sync_editor: 'workouts',
@@ -137,6 +154,8 @@ export const KIND_CATEGORY: Record<string, Category> = {
   race_live: 'events',
   // To the staff only: a runner's official chip time came in from the organizer (lib/race-live/official-results-server.ts).
   race_official_result: 'management',
+  // SC-4: the runner's OWN official result, to that runner only. 'events' — where race_live sits (no 'races' category).
+  race_official_result_self: 'events',
   plan_pushed: 'program',
   plan_ready: 'plan_ready',
   // "אימון ליום אחד" published (lib/day-session): a session the coach wrote without a week.
@@ -204,6 +223,45 @@ export const KIND_CATEGORY: Record<string, Category> = {
   coach_message: 'coach',
   // Tomorrow's pre-workout pushes waiting for an admin's OK (lib/notifications/approval.ts).
   push_approval: 'management',
+  // The Sunday 19:00 weekly summary push (lib/weekly-summary/summary-push.ts, dry run for now) — like the weekly recap.
+  week_summary: 'achievements',
+  // d0112 (lib/notifications/send.ts): broadcasts that used to call the push transport directly. Each keeps the
+  // category it was already sent with, so muting behaves exactly as before; they are push-only (no inbox row).
+  cheer: 'teammates',
+  club_story: 'news',
+  perk_new: 'news',
+  photos_import: 'news',
+  photos_tagged: 'news',
+  // d0112 workout sharing (lib/workout-shares, flag notif_workout_share): a share to you, and the answer to yours.
+  workout_share: 'sharing',
+  workout_share_response: 'sharing',
+  // Q-010 (gaps-notifications #2): kinds whose send site already passes a category but had no row
+  // here, so muting stopped the push while the badge and inbox kept counting it. Each row is the
+  // category its send site passes; notificationKindContract.test.ts keeps the two in step.
+  // Run together (lib/runs, app/api/runs/meetups): every meetup push goes out under `teammates`.
+  meetup_posted: 'teammates',
+  meetup_accepted: 'teammates',
+  meetup_promoted: 'teammates',
+  meetup_message: 'teammates',
+  meetup_time_changed: 'teammates',
+  meetup_cancelled: 'teammates',
+  meetup_reminder: 'teammates',
+  meetup_soon: 'teammates',
+  // A coach's feedback on a trainee's run (app/api/academy/feedback).
+  academy_feedback: 'coach',
+  // Joining the core team (app/api/admin/core-runners).
+  core_welcome: 'achievements',
+  // The one-day session's watch sync result, to the runner (lib/day-session/watch.ts).
+  watch_sync: 'workouts',
+  // Staff-only: champions waiting for approval (cron/tick), the plan builder's lock request and
+  // parse result (lib/plan-builder/server.ts), and the week set-up being done (lib/week-setup).
+  champions_pending: 'management',
+  plan_lock_release: 'management',
+  plan_parse_done: 'management',
+  week_setup_done: 'management',
+  // A first publish to the members (plan-builder publishVersion; a change is `plan_changed`, which
+  // staff also get under `management`, so that one stays unmapped).
+  plan_published: 'program',
 };
 
 /**
@@ -227,13 +285,147 @@ export function isKindMuted(
   prefs: Partial<Record<Category, boolean>> | null | undefined,
   isStaff?: boolean,
   role?: string | null,
+  opts?: KindCategoryOptions,
 ): boolean {
-  const category = KIND_CATEGORY[kind];
+  const category = kindCategory(kind, opts);
   if (!category) return false;
+  return isPushCategoryMuted(category, prefs, isStaff, role);
+}
+
+// ── S2: group chat as its own notification channel (flag group_chat_notif_kind, default off) ──
+//
+// A group-chat message ('group_chat_message') and an @mention in it ('group_chat_mention') have
+// always had their own `kind`, but their pushes go out under `teammates` — the same switch as a
+// like, a comment and a teammate's finished run — and KIND_CATEGORY has no row for them, so the
+// inbox never treated them as muted. With the flag on they get their own channel, `group_chat`.
+//
+// `group_chat` is NOT in CATEGORIES on purpose: CATEGORIES is what the prefs API returns, what the
+// Control Room grid lists and what the prefs PUT accepts, and with the flag off all three must stay
+// exactly as they are. The flag-aware list is categoriesFor() below.
+//
+// Nobody's setting changes at the flip: a member who never touched `group_chat` inherits their
+// EFFECTIVE `teammates` (saved, else the staff-quiet baseline), which is precisely what governed
+// the chat pushes before. Only an explicit `group_chat` value splits the two.
+export const GROUP_CHAT_CATEGORY = 'group_chat' as const;
+export type PushCategory = Category | typeof GROUP_CHAT_CATEGORY | typeof TEAMMATE_RUNS_CATEGORY;
+
+// ── Runs of runners I picked (Ofer 12.12: "mark a runner, get a push every time they finish") ──
+//
+// "X finished a run" (`kudos_activity`) used to answer only to `teammates` — the same switch as a
+// like on your own run — and since every member follows every other (follows/club-sync.ts) it was
+// the whole club or nobody. It now has its own push category, `teammate_runs`, driven by
+// `notification_prefs.teammateRuns = { scope: 'all' | 'picked' | 'off', picked: athleteId[] }`.
+//
+// Stored inside the existing jsonb: no migration. Only the new native screen writes the key.
+//
+// The default is calm (Q-014): a member who never chose gets DEFAULT_TEAMMATE_RUNS — only the runners
+// they pick, nobody until they do — instead of a push for every run in the club. It is a default at
+// READ time, nothing is written, so every explicit choice still wins (readTeammateRuns): a saved
+// `teammateRuns`, then a saved `teammates` true (= all) / false (= off), then the staff-quiet baseline.
+export const TEAMMATE_RUNS_CATEGORY = 'teammate_runs' as const;
+export const TEAMMATE_RUN_SCOPES = ['all', 'picked', 'off'] as const;
+export type TeammateRunsScope = (typeof TEAMMATE_RUN_SCOPES)[number];
+export interface TeammateRuns { scope: TeammateRunsScope; picked: string[] }
+/** What a member who never chose gets: runs of picked runners only, and nobody picked yet. */
+export const DEFAULT_TEAMMATE_RUNS: Readonly<TeammateRuns> = { scope: 'picked', picked: [] };
+/** Cap on picked runners: the club is ~25 people; this only bounds a hostile body. */
+export const MAX_PICKED_RUNNERS = 100;
+
+/** The saved choice, or null while the member never set one (readTeammateRuns has the default). */
+export function readSavedTeammateRuns(prefs: unknown): TeammateRuns | null {
+  const t = (prefs as { teammateRuns?: unknown } | null | undefined)?.teammateRuns as Partial<TeammateRuns> | undefined;
+  if (!t || typeof t !== 'object' || !TEAMMATE_RUN_SCOPES.includes(t.scope as TeammateRunsScope)) return null;
+  const picked = Array.isArray(t.picked) ? t.picked.filter((x): x is string => typeof x === 'string') : [];
+  return { scope: t.scope as TeammateRunsScope, picked };
+}
+
+/**
+ * The effective choice, shared by the screen and the send path: saved, else `off` when `teammates` is
+ * muted (explicitly, staff baseline or club account), else `all` when the member explicitly turned
+ * `teammates` on, else the calm default.
+ */
+export function readTeammateRuns(prefs: unknown, isStaff?: boolean, role?: string | null): TeammateRuns {
+  const saved = readSavedTeammateRuns(prefs);
+  if (saved) return saved;
+  const p = prefs as Record<string, unknown> | null | undefined;
+  if (isPushCategoryMuted('teammates', p, isStaff, role)) return { scope: 'off', picked: [] };
+  if (p?.teammates === true) return { scope: 'all', picked: [] };
+  return { scope: DEFAULT_TEAMMATE_RUNS.scope, picked: [...DEFAULT_TEAMMATE_RUNS.picked] };
+}
+
+/** Validates a PATCH body's `teammateRuns`; null = 400. Dedupes, drops non-strings. */
+export function readTeammateRunsPatch(v: unknown): TeammateRuns | null {
+  if (!v || typeof v !== 'object') return null;
+  const t = v as Record<string, unknown>;
+  if (!TEAMMATE_RUN_SCOPES.includes(t.scope as TeammateRunsScope)) return null;
+  if (!Array.isArray(t.picked) || t.picked.length > MAX_PICKED_RUNNERS) return null;
+  if (!t.picked.every((x) => typeof x === 'string' && /^[0-9a-f-]{8,64}$/i.test(x))) return null;
+  return { scope: t.scope as TeammateRunsScope, picked: [...new Set(t.picked as string[])] };
+}
+
+/**
+ * Does this reader get "<runner> finished a run"? Mirrors isPushCategoryMuted for the category,
+ * plus the one thing a category can't know: which runner it is about.
+ */
+export function teammateRunAllowed(
+  runnerId: string, prefs: Partial<Record<string, unknown>> | null | undefined, isStaff?: boolean, role?: string | null,
+): boolean {
+  if (isPushCategoryMuted(TEAMMATE_RUNS_CATEGORY, prefs, isStaff, role)) return false;
+  const runs = readTeammateRuns(prefs, isStaff, role);
+  return runs.scope !== 'picked' || runs.picked.includes(runnerId);
+}
+export const GROUP_CHAT_KINDS: readonly string[] = ['group_chat_message', 'group_chat_mention'];
+
+export interface KindCategoryOptions {
+  /** group_chat_notif_kind is on: the group-chat kinds resolve to `group_chat`. */
+  groupChatKind?: boolean;
+}
+
+/** The switch that governs `kind` (undefined = none). Off = KIND_CATEGORY exactly as before. */
+export function kindCategory(kind: string, opts?: KindCategoryOptions): PushCategory | undefined {
+  if (opts?.groupChatKind && GROUP_CHAT_KINDS.includes(kind)) return GROUP_CHAT_CATEGORY;
+  // Muted only by `off` (isPushCategoryMuted). `picked`, the default included, is a filter and not a
+  // mute: a run of a runner nobody picked never becomes a row, so the rows that exist still count.
+  if (kind === 'kudos_activity') return TEAMMATE_RUNS_CATEGORY;
+  return KIND_CATEGORY[kind];
+}
+
+/** The categories a member can switch: CATEGORIES, plus `group_chat` while the flag is on. */
+export function categoriesFor(opts?: KindCategoryOptions): readonly PushCategory[] {
+  return opts?.groupChatKind ? [...CATEGORIES, GROUP_CHAT_CATEGORY] : CATEGORIES;
+}
+
+/**
+ * Is this push category muted for this reader? The one rule the send path (push.ts
+ * computeMutedAthleteIds), the badge and the inbox share. For a `Category` it is the rule
+ * isKindMuted always had; `group_chat` falls back to `teammates` while it is unset.
+ */
+export function isPushCategoryMuted(
+  category: PushCategory,
+  prefs: Partial<Record<string, unknown>> | null | undefined,
+  isStaff?: boolean,
+  role?: string | null,
+): boolean {
   if (isClubAccount(role) && category !== 'management') return true;
+  if (category === TEAMMATE_RUNS_CATEGORY) {
+    // `picked` is not muted as a category: the runner filter (teammateRunAllowed) decides.
+    const saved = readSavedTeammateRuns(prefs);
+    if (saved) return saved.scope === 'off';
+    return isPushCategoryMuted('teammates', prefs, isStaff, role);
+  }
+  if (category === GROUP_CHAT_CATEGORY) {
+    const own = prefs?.[GROUP_CHAT_CATEGORY];
+    if (typeof own === 'boolean') return own === false;
+    return isPushCategoryMuted('teammates', prefs, isStaff, role);
+  }
   const saved = prefs?.[category];
   if (saved === undefined) return defaultsFor(isStaff)[category] === false;
   return saved === false;
+}
+
+/** The effective `group_chat` switch for the prefs screen (true = on). */
+export function groupChatEnabled(prefs: Partial<Record<string, unknown>> | null | undefined, isStaff?: boolean, role?: string | null): boolean {
+  return !isPushCategoryMuted(GROUP_CHAT_CATEGORY, prefs, isStaff, role);
 }
 
 /**

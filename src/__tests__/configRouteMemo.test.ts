@@ -87,7 +87,11 @@ vi.mock('@/lib/auth-session', () => ({
   authError: () => new Response('unauthorized', { status: 401 }),
 }));
 
-vi.mock('@/lib/auth/self-or-staff', () => ({ requireMember: async () => null }));
+vi.mock('@/lib/auth/self-or-staff', () => ({
+  requireMember: async () => null,
+  // Q-187: the tab-permissions write is admin-only (requireAdminCaller → resolveVerifiedCaller).
+  resolveVerifiedCaller: async () => ({ denied: null, caller: { email: 'admin@madregot.club', athleteId: 'a1', role: 'admin', roles: ['admin'], isStaff: true, isSuperUser: false } }),
+}));
 
 vi.mock('@/lib/auth/require-approver', () => ({
   requireApprover: async () => ({ denied: null }),
@@ -130,7 +134,7 @@ describe('GET /api/admin/tab-permissions — memoised', () => {
     expect(permissionReads).toBe(2);
   });
 
-  it('drops the memo when a staff member changes a tab', async () => {
+  it('drops the memo when an admin changes a tab', async () => {
     // The reason the TTL can be as long as it is: the one person who would ever
     // notice staleness is the admin editing the matrix, and their own write
     // invalidates it on the instance they are talking to.
@@ -224,16 +228,15 @@ describe('GET /api/reminder-config — memoised', () => {
     expect(settingReads).toBe(1);
   });
 
-  it('does NOT memoise the default it falls back to when the read fails', async () => {
-    // The route answers with the built-in reminder times both when the club has
-    // never configured any and when the read simply failed, and only the first is
-    // an answer. Memoising a blip would show the admin their own settings
-    // reverting for the length of the window.
+  it('does NOT memoise a failed read (it answers 503, not the default)', async () => {
+    // A failed read is not an answer. Since 12.12 it is a 503 with a fixed body rather
+    // than 200 + DEFAULT, and it must not be memoised either: the next caller retries.
     settingFails = true;
     const { GET } = await load();
 
-    const res = await (await GET(r())).json();
-    expect(res.config).toMatchObject({ teamDays: [2, 5] });
+    const res = await GET(r());
+    expect(res.status).toBe(503);
+    expect((await res.json()).config).toBeUndefined();
     await GET(r());
 
     expect(settingReads).toBe(2);

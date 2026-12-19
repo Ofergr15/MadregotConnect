@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'fs';
 import { join } from 'path';
+import { expectIosContract } from './helpers/ios-contract';
 
 /**
  * App Review (01.12), security review HIGH: a TEST-ACCOUNT caller (the "Apple Reviewer") sees only
@@ -50,7 +51,9 @@ function fakeDb() {
       const has = (r: Row, k: string) => Object.prototype.hasOwnProperty.call(r, k);
       const b: Record<string, unknown> = {};
       const self = () => b;
-      for (const m of ['order', 'or', 'like', 'ilike', 'returns', 'filter', 'match', 'textSearch', 'overlaps', 'contains']) b[m] = self;
+      for (const m of ['order', 'or', 'like', 'ilike', 'returns', 'filter', 'match', 'textSearch', 'overlaps']) b[m] = self;
+      // The chat list reads every group's roster (manager seat: extra_roles contains …), so this filters for real.
+      b.contains = (k: string, v: unknown[]) => { rows = rows.filter((r) => Array.isArray(r[k]) && v.every((x) => (r[k] as unknown[]).includes(x))); return b; };
       b.select = (_c?: string, o?: { head?: boolean }) => { head = !!o?.head; return b; };
       b.eq = (k: string, v: unknown) => { rows = rows.filter((r) => !has(r, k) || r[k] === v); return b; };
       b.neq = (k: string, v: unknown) => { rows = rows.filter((r) => !has(r, k) || r[k] !== v); return b; };
@@ -137,7 +140,7 @@ vi.mock('@/lib/features/server', async (orig) => ({
 
 const athlete = (id: string, name: string, group: string, extra: Row = {}): Row => ({
   id, name, avatar_url: `https://img/${id}.jpg`, group_id: group, status: 'active', coach_id: COACH, approved: true,
-  role: 'runner', gender: 'male', birth_date: '1990-12-03', email: `${id}@x`, ...extra,
+  role: 'runner', is_super_user: false, gender: 'male', birth_date: '1990-12-03', email: `${id}@x`, ...extra,
 });
 
 beforeEach(() => {
@@ -159,7 +162,7 @@ beforeEach(() => {
     groups: [{ id: G1, name: 'Group 1', coach_id: COACH }, { id: DEMO, name: 'Review Demo', coach_id: COACH }],
     feed_items: [ROY, BUDDY, REVIEWER, DANA].map((a, i) => ({
       id: `00000000-0000-4000-8000-00000000f00${i}`, type: 'activity', author_athlete_id: a, deleted_at: null,
-      occurred_at: `2026-11-2${i}T06:00:00Z`, like_count: 0, comment_count: 0, payload: {}, athletes: emb(a),
+      occurred_at: `2026-11-2${i}T06:00:00Z`, body: null, like_count: 0, comment_count: 0, payload: {}, athletes: emb(a),
     })),
     feed_likes: [ROY, BUDDY].map((a) => ({ feed_item_id: ITEM_REAL, athlete_id: a, created_at: '2026-11-30', athletes: emb(a) })),
     feed_comments: [ROY, BUDDY].map((a, i) => ({ id: `c${i}`, feed_item_id: ITEM_REAL, athlete_id: a, body: 'great run', created_at: '2026-11-30', deleted_at: null, athletes: emb(a) })),
@@ -274,7 +277,9 @@ describe('a test-account caller sees only itself + its demo group', () => {
     const { GET } = await import('@/app/api/feed/items/[id]/route');
     const get = () => GET(req(`/api/feed/items/${ITEM_REAL}`), { params: Promise.resolve({ id: ITEM_REAL }) });
     h.user = DANA_U;
-    expect((await get()).status).toBe(200);
+    const ok = await get();
+    expect(ok.status).toBe(200);
+    expectIosContract('feed.item', await ok.json());
     h.user = REV_U;
     expect((await get()).status).toBe(404);
     // A club post (no author) neither.

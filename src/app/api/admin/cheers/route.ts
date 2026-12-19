@@ -5,7 +5,8 @@ import { createServerClient } from '@/lib/supabase/server';
 import { requireApprover } from '@/lib/auth/require-approver';
 import { publishGate } from '@/lib/access/publish-gate';
 import { COACH_ID } from '@/lib/constants';
-import { resolveAudience, sendPushLocalized } from '@/lib/push';
+import { sendNotification } from '@/lib/notifications/send';
+import { cheerTitle } from '@/lib/notifications/catalog';
 import { CHEER_REASONS, plainText, type CheerReason } from '@/lib/publish/model';
 import { publishClubPost } from '@/lib/publish/server';
 
@@ -34,11 +35,11 @@ export async function POST(request: Request) {
     const id = await publishClubPost(db, { body: text, payload: { cheerFor: athleteId, honoreeId: athleteId, reason, until } });
     let sent = 0;
     if (b?.push === true && id) {
-      const subs = await resolveAudience('all', null);
-      const r = await sendPushLocalized(subs, () => ({
-        title: `🏅 מגיע ל־${(who as { name: string }).name.split(' ')[0]} ברכה`,
-        body: plainText(text).slice(0, 160), url: `/feed?item=${id}`, tag: `cheer-${id}`, category: 'teammates',
-      }));
+      // Through the one sender (lib/notifications/send.ts): club broadcast, push-only, category from the kind.
+      const r = await sendNotification('cheer', { audience: 'all' }, {
+        copy: (locale) => ({ title: cheerTitle(locale, { name: (who as { name: string }).name }), body: plainText(text).slice(0, 160) }),
+        url: `/feed?item=${id}`, tag: `cheer-${id}`,
+      });
       sent = r.sent;
     }
     return NextResponse.json({ feedItemId: id, sent });

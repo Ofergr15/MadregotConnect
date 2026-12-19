@@ -1,13 +1,21 @@
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
-import { sendPushLocalized, resolveAudience } from '@/lib/push';
+import { selectKnownColumns } from '@/lib/supabase/schema-drift';
+import { resolveAudience } from '@/lib/push';
+import { legacyPush } from '@/lib/notifications/legacy-transport';
+import { sendNotification } from '@/lib/notifications/send';
+import { unifiedSendersOn } from '@/lib/notifications/unified-flag';
+import type { NotificationLocale } from '@/lib/notifications/locale';
 import { pickBilingual } from '@/lib/notifications/copy';
 import { publishAnnouncement } from '@/lib/feed/announce';
 import { requireApprover } from '@/lib/auth/require-approver';
 import { isPastSchedule } from '@/lib/notifications/scheduling';
 
 export const dynamic = 'force-dynamic';
+
+// The list's own columns; a database missing a later one (image_url, actor_athlete_id) retries on `*`.
+const LIST_COLUMNS = 'id, kind, title_he, body_he, title_en, body_en, url, image_url, audience_type, audience_id, schedule_type, scheduled_at, recur_interval, recur_unit, next_run_at, status, last_sent_at, sent_count, created_by, created_at, updated_at, actor_athlete_id';
 
 // A schedule that needs a time and was handed one that is not a time ("tomorrow", "") —
 // `new Date(x).toISOString()` throws on it, so it used to come back as a 500.
@@ -34,12 +42,12 @@ export async function GET(request: Request) {
     if (denied) return denied;
 
     const supabase = createServerClient();
-    const { data, error } = await supabase
+    const { data, error } = await selectKnownColumns((cols) => supabase
       .from('scheduled_notifications')
-      .select('*')
+      .select(cols)
       .eq('kind', 'custom')
       .order('created_at', { ascending: false })
-      .limit(100);
+      .limit(100), LIST_COLUMNS);
     if (error) throw error;
     return NextResponse.json({ notifications: data || [] });
   } catch (err: unknown) {
@@ -122,11 +130,10 @@ export async function POST(request: Request) {
     // Send-now: deliver immediately and mark sent, rather than waiting for the
     // scanner cron's next tick.
     if (row.schedule_type === 'now') {
-      const subs = await resolveAudience(row.audience_type, row.audience_id);
       // Each recipient gets the column they can read. This used to be
       // `title_he || title_en`, which meant an admin who filled in BOTH
       // languages still only ever reached Hebrew.
-      const { sent } = await sendPushLocalized(subs, (locale) => ({
+      const push = (locale: NotificationLocale) => ({
         title: pickBilingual(locale, { he: row.title_he, en: row.title_en }) || 'Madregot',
         body: pickBilingual(locale, { he: row.body_he, en: row.body_en }),
         url: row.url,
@@ -135,9 +142,14 @@ export async function POST(request: Request) {
         // used to be unmutable by design; the athlete-facing ask was
         // explicitly to be able to turn general news on/off, so it's now a
         // normal category like everything else instead of forced-on.
-        category: 'news',
+        category: 'news' as const,
         ...(row.image_url ? { icon: row.image_url, image: row.image_url } : {}),
-      }));
+      });
+      // notif_unified_senders (d0112): the same audience resolve + push through sendNotification. The
+      // scheduled_notifications row above stays the broadcast's record (no inbox rows per member, as before).
+      const { sent } = (await unifiedSendersOn())
+        ? await sendNotification('custom', { audience: row.audience_type, id: row.audience_id }, { push })
+        : await legacyPush.localized(await resolveAudience(row.audience_type, row.audience_id), push);
       await supabase
         .from('scheduled_notifications')
         .update({ status: 'sent', last_sent_at: new Date().toISOString(), sent_count: sent })

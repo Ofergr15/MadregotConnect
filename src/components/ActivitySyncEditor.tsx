@@ -8,6 +8,7 @@ import {
   Flame, Heart, Gauge, Zap, Share2, Pencil, Tag as TagIcon,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { SizedImg } from '@/components/SizedImg';
 import {
   fetchFeedItemByActivity, updateFeedItem, uploadMedia,
   type FeedHiddenField,
@@ -18,6 +19,7 @@ import { Sheet, Spinner } from '@/components/ui';
 import { RouteMinimap } from '@/components/RouteMinimap';
 import { ShareSheet } from '@/components/ShareSheet';
 import type { FeedItem, FeedMedia } from '@/lib/feed/project';
+import { formatPace } from '@/lib/pace/format';
 
 interface PlanMatch { pct: number; actualKm: number; targetKm: number; type: string }
 
@@ -51,12 +53,6 @@ export interface SyncedActivity {
   average_hr?: number | null;
   calories?: number | null;
   elevation_gain?: number | null;
-}
-
-function formatPace(secPerKm: number): string {
-  const min = Math.floor(secPerKm / 60);
-  const sec = Math.round(secPerKm % 60);
-  return `${min}:${String(sec).padStart(2, '0')}`;
 }
 
 function formatDuration(seconds: number): string {
@@ -469,9 +465,9 @@ export function ActivitySyncEditor({
                       media.length === 3 && i === 0 && 'col-span-2',
                     )}
                   >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
+                    <SizedImg
                       src={m.url}
+                      px={media.length === 1 ? 390 : 200}
                       alt=""
                       className="w-full object-cover"
                       style={{

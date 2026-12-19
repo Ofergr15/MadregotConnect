@@ -36,6 +36,11 @@ export const dynamic = 'force-dynamic';
 
 const DEMO_COACH_ID = COACH_ID;
 
+// What POST and PUT answer about the row they wrote. Named, never a bare `.select()`: that
+// returned every column, so both sent the encrypted Garmin/Strava credentials and the
+// `invite_token` to the browser. The invite link is in POST's own `inviteLink`.
+const WRITTEN_COLUMNS = 'id, coach_id, name, email, status, approved, group_id, is_academy, created_at';
+
 function latestSync(...stamps: Array<string | null | undefined>): string | null {
   const ms = stamps.map((x) => (x ? Date.parse(x) : NaN)).filter((n) => !Number.isNaN(n));
   return ms.length ? new Date(Math.max(...ms)).toISOString() : null;
@@ -83,6 +88,9 @@ export async function GET(request: Request) {
       .select(`${ROSTER}, garmin_last_sync_at, strava_last_sync_at`)
       .eq('coach_id', coachId)
       .order('created_at', { ascending: false });
+    // Without the stamps every lastSynced reads null — which a client would show as "never synced" for the whole
+    // club. Say so in the answer instead of letting null carry two meanings.
+    const syncKnown = !result.error;
     if (result.error) {
       result = await supabase
         .from('athletes')
@@ -143,7 +151,7 @@ export async function GET(request: Request) {
       createdAt: athlete.created_at,
     }));
 
-    return NextResponse.json({ athletes: transformedAthletes || [] });
+    return NextResponse.json({ athletes: transformedAthletes || [], syncKnown });
   } catch (error) {
     console.error('Failed to fetch athletes:', error);
     return NextResponse.json(
@@ -211,7 +219,7 @@ export async function POST(request: Request) {
         invite_token: inviteToken,
         ...(groupId ? { group_id: groupId } : {}),
       })
-      .select()
+      .select(WRITTEN_COLUMNS)
       .single();
 
     if (error) throw error;
@@ -331,7 +339,7 @@ export async function PUT(request: Request) {
       .update(updates)
       .eq('id', id)
       .eq('coach_id', DEMO_COACH_ID)
-      .select()
+      .select(WRITTEN_COLUMNS)
       .maybeSingle();
 
     if (error) throw error;

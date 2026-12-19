@@ -7,6 +7,8 @@ import { cn } from '@/lib/utils';
 import { Sheet, SegmentedControl, Button, LoadingBlock, EmptyState, Switch } from '@/components/ui';
 import { InsetSection, InsetRow } from '@/components/ui/InsetList';
 import { authedFetch } from '@/lib/auth/authed-fetch';
+import { useApi } from '@/lib/api';
+import { OrderEmailPreview } from '@/components/store/OrderEmailPreview';
 
 interface Product {
   id: string;
@@ -38,6 +40,10 @@ const STATUSES = ['pending_payment', 'paid', 'fulfilled', 'cancelled'] as const;
 export function StoreManager() {
   const t = useTranslations('storeManager');
   const [tab, setTab] = useState<'products' | 'orders'>('products');
+  // Orders are admin + super user only (owner 15.12, same gate as the server): a coach keeps
+  // the catalog and never sees the tab. /api/auth/me is the Header's SWR key, so a cache read.
+  const { data: me } = useApi<{ role?: string; isSuper?: boolean }>('/api/auth/me');
+  const mayManageOrders = !!(me?.isSuper || me?.role === 'admin');
 
   const [products, setProducts] = useState<Product[]>([]);
   const [productsLoading, setProductsLoading] = useState(true);
@@ -63,6 +69,8 @@ export function StoreManager() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [ordersLoading, setOrdersLoading] = useState(true);
   const [updatingOrder, setUpdatingOrder] = useState<string | null>(null);
+  // Task 307: which order's status-mail preview is open (dry run, nothing is sent).
+  const [mailPreview, setMailPreview] = useState<Order | null>(null);
 
   const fetchProducts = () => {
     setProductsLoading(true);
@@ -81,7 +89,8 @@ export function StoreManager() {
       .finally(() => setOrdersLoading(false));
   };
 
-  useEffect(() => { fetchProducts(); fetchOrders(); }, []);
+  useEffect(() => { fetchProducts(); }, []);
+  useEffect(() => { if (mayManageOrders) fetchOrders(); }, [mayManageOrders]);
 
   const resetForm = () => {
     setEditingId(null);
@@ -186,15 +195,17 @@ export function StoreManager() {
 
   return (
     <div>
-      <SegmentedControl<'products' | 'orders'>
-        value={tab}
-        onChange={setTab}
-        options={[
-          { value: 'products', label: t('productsTab') },
-          { value: 'orders', label: t('ordersTab') },
-        ]}
-        className="mb-4"
-      />
+      {mayManageOrders && (
+        <SegmentedControl<'products' | 'orders'>
+          value={tab}
+          onChange={setTab}
+          options={[
+            { value: 'products', label: t('productsTab') },
+            { value: 'orders', label: t('ordersTab') },
+          ]}
+          className="mb-4"
+        />
+      )}
 
       {tab === 'products' && (
         <div>
@@ -240,7 +251,7 @@ export function StoreManager() {
         </div>
       )}
 
-      {tab === 'orders' && (
+      {tab === 'orders' && mayManageOrders && (
         <div>
           <h2 className="text-sm font-semibold text-ink-700 mb-4">{t('allOrders')}</h2>
           {ordersLoading ? (
@@ -269,6 +280,10 @@ export function StoreManager() {
                   {o.notes && <p className="text-xs text-ink-400 mb-1.5" dir="auto">{o.notes}</p>}
                   <div className="flex items-center justify-between mt-2">
                     <span className="text-sm font-bold text-brand-600">{o.total} ₪</span>
+                    <button type="button" onClick={() => setMailPreview(o)}
+                      className="min-h-[44px] px-2 text-xs font-semibold text-brand-600 underline-offset-2 hover:underline">
+                      {t('emailPreview.open')}
+                    </button>
                     <select
                       value={o.status}
                       disabled={updatingOrder === o.id}
@@ -285,6 +300,11 @@ export function StoreManager() {
             </div>
           )}
         </div>
+      )}
+
+      {mailPreview && (
+        <OrderEmailPreview orderId={mailPreview.id} initialStatus={mailPreview.status} open
+          onOpenChange={(o) => { if (!o) setMailPreview(null); }} />
       )}
 
       <Sheet open={sheetOpen} onOpenChange={(o) => { setSheetOpen(o); if (!o) resetForm(); }} title={editingId ? t('editProduct') : t('newProduct')}>

@@ -5,6 +5,7 @@ import { israelToday } from '@/lib/utils';
 import { daysSinceRun, loadPack, packMembers, packSession, planPublishedAt } from '@/lib/packs/server';
 import { forLeader } from '@/lib/packs/leader-safe';
 import { toMoment } from '@/lib/packs/moments';
+import { internalErrorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,14 +20,14 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
-    const { denied } = await requirePackLeader(request, id);
+    const { denied, caller } = await requirePackLeader(request, id);
     if (denied) return denied;
     const db = createServerClient();
     const pack = await loadPack(db, id);
     if (!pack) return NextResponse.json({ error: 'not found' }, { status: 404 });
     const today = israelToday();
     const [members, session, publishedAt, { data: moments }] = await Promise.all([
-      packMembers(db, id),
+      packMembers(db, id, { athleteId: caller.athleteId, isStaff: caller.isStaff || caller.isSuperUser }),
       packSession(db, today, pack.groupIndex),
       planPublishedAt(db, today),
       db.from('pack_moments').select('id, kind, body, send_at, sent_at, ready_by').eq('pack_id', id)
@@ -47,6 +48,6 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     }));
   } catch (err: any) {
     console.error('GET /api/packs/[id]/home error:', err);
-    return NextResponse.json({ error: err?.message || 'failed' }, { status: 500 });
+    return NextResponse.json(internalErrorBody('failed'), { status: 500 });
   }
 }

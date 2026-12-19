@@ -24,7 +24,9 @@ export async function loadClubNumbers(supabase: Db, today = israelToday(), weekS
     safe(supabase.from('academy_candidate_events').select('candidate_id, stage')),
     safe(supabase.from('academy_tests').select('athlete_id, status')),
     safe(supabase.from('academy_characterizations').select('candidate_id, available_days, weekly_km')),
-    safe(supabase.from('weekly_plans').select('athlete_id').not('athlete_id', 'is', null).limit(5000)),
+    // A row per trainee per week, forever: paged, since `.limit(5000)` is cut at 1000.
+    fetchAllRows<{ athlete_id: string }>((a, b) => supabase.from('weekly_plans').select('athlete_id')
+      .not('athlete_id', 'is', null).order('id').range(a, b)).catch(() => []),
     safe(supabase.from('app_settings').select('key, value').in('key', ['reminder_config'])),
   ]);
   // One window per month, all at once: eight pages read one after the other took ~8 s, most of

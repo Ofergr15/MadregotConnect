@@ -1,8 +1,12 @@
+import { omitStoredGps, youthGpsStoreWithheld } from '@/lib/youth/no-gps-store';
+import { gpsWithheld, youthAthleteIds } from '@/lib/youth/world';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
+import { persistRefreshedGarminTokens } from '@/lib/garmin/persist-tokens';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { GarminClient } from '@/lib/garmin/client';
 import { lapsWorthStoring, narrowLaps, type StoredLap } from '@/lib/garmin/laps';
+import { internalErrorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
 
@@ -215,7 +219,8 @@ export async function GET(request: Request) {
 
     // Cache splits, laps, and enrichment data to DB — except while an admin views
     // the app as this athlete (lib/auth/view-as.ts), which writes nothing.
-    const updatePayload: any = { ...enrichData };
+    // S5 (flag `youth_no_gps_store`, off): no point, place or polyline flag stored for a U21 youth's run.
+    const updatePayload: any = (await youthGpsStoreWithheld(supabase, athleteId)) ? omitStoredGps({ ...enrichData }) : { ...enrichData };
     if (splits.length > 0) updatePayload.splits = splits;
     if (laps.length > 0) updatePayload.laps = laps;
 
@@ -239,16 +244,20 @@ export async function GET(request: Request) {
       }
     }
 
+    // Y5: no map, start/end point or place of a U21 youth's run in the answer, to anyone (staff
+    // included; the read paths strip what the sync stores the same way). Fails closed.
+    const noGps = gpsWithheld(await youthAthleteIds(supabase), caller, athleteId);
+    await persistRefreshedGarminTokens(supabase, athleteId, client);
     return NextResponse.json({
-      gpsPoints,
+      gpsPoints: noGps ? [] : gpsPoints,
       splits,
       detailsError,
       summary: {
-        startLatitude: activity?.startLatitude,
-        startLongitude: activity?.startLongitude,
-        endLatitude: activity?.endLatitude,
-        endLongitude: activity?.endLongitude,
-        locationName: activity?.locationName,
+        startLatitude: noGps ? null : activity?.startLatitude,
+        startLongitude: noGps ? null : activity?.startLongitude,
+        endLatitude: noGps ? null : activity?.endLatitude,
+        endLongitude: noGps ? null : activity?.endLongitude,
+        locationName: noGps ? null : activity?.locationName,
         movingDuration: summ.movingDuration || activity?.movingDuration,
         calories: summ.calories || activity?.calories,
         averageHR: summ.averageHR || activity?.averageHR,
@@ -267,6 +276,6 @@ export async function GET(request: Request) {
     });
   } catch (error: any) {
     console.error('Activity details error:', error);
-    return NextResponse.json({ error: error.message || 'Failed to fetch details' }, { status: 500 });
+    return NextResponse.json(internalErrorBody('Failed to fetch details'), { status: 500 });
   }
 }

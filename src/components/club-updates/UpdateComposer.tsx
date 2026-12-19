@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { ImagePlus, Pin, X } from 'lucide-react';
 import { Sheet, Switch } from '@/components/ui';
 import { MentionTextarea } from '@/components/MentionTextarea';
@@ -24,6 +25,7 @@ export function UpdateComposer({ open, onOpenChange, me, editing, onSubmit }: {
   editing: ClubUpdate | null;
   onSubmit: (v: ComposerValue) => Promise<void>;
 }) {
+  const t = useTranslations('updateComposer');
   const [v, setV] = useState<ComposerValue>({ body: '', imageUrl: null, breaking: false, pinned: false });
   const [uploading, setUploading] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -60,7 +62,7 @@ export function UpdateComposer({ open, onOpenChange, me, editing, onSubmit }: {
     if (!file) return;
     setUploading(true); setErr(null);
     try { const m = await uploadMedia(file); setV((x) => ({ ...x, imageUrl: m.url })); }
-    catch (e) { setErr((e as Error).message || 'ההעלאה נכשלה'); }
+    catch (e) { setErr((e as Error).message || t('uploadFailed')); }
     finally { setUploading(false); }
   };
 
@@ -72,19 +74,19 @@ export function UpdateComposer({ open, onOpenChange, me, editing, onSubmit }: {
       if (!editing) { try { localStorage.removeItem(DRAFT_KEY); } catch { /* */ } }
       onOpenChange(false);
     } catch (e) {
-      setErr((e as Error).message || 'לא הצלחנו לפרסם');
+      setErr((e as Error).message || t('publishFailed'));
     } finally { setBusy(false); }
   };
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange} title={editing ? 'עריכת עדכון' : 'עדכון חדש'}>
+    <Sheet open={open} onOpenChange={onOpenChange} title={editing ? t('editTitle') : t('newTitle')}>
       <div className="cu space-y-3 px-4 pb-4" dir="rtl">
         <div className="relative">
           <MentionTextarea
             value={v.body}
             onChange={(body) => setV((x) => ({ ...x, body }))}
             viewerId={me}
-            placeholder="מה קורה עכשיו? @ לתייג רץ"
+            placeholder={t('placeholder')}
             autoFocus
             rows={3}
             autoGrow
@@ -100,7 +102,7 @@ export function UpdateComposer({ open, onOpenChange, me, editing, onSubmit }: {
           <div className="relative inline-block">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={v.imageUrl} alt="" className="h-[72px] w-[72px] rounded-xl object-cover" />
-            <button type="button" onClick={() => setV((x) => ({ ...x, imageUrl: null }))} aria-label="להסיר את התמונה"
+            <button type="button" onClick={() => setV((x) => ({ ...x, imageUrl: null }))} aria-label={t('removeImage')}
               className="absolute -end-2.5 -top-2.5 flex h-8 w-8 items-center justify-center rounded-full bg-ink-900 text-white">
               <X className="h-4 w-4" />
             </button>
@@ -111,32 +113,32 @@ export function UpdateComposer({ open, onOpenChange, me, editing, onSubmit }: {
           <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = ''; }} />
           <button type="button" onClick={() => fileRef.current?.click()} disabled={uploading}
             className="flex min-h-[44px] items-center gap-1.5 rounded-pill bg-page px-3.5 text-[13px] font-bold text-ink-700 disabled:opacity-60">
-            <ImagePlus className="h-4 w-4" />{uploading ? 'מעלה…' : v.imageUrl ? 'להחליף תמונה' : 'תמונה'}
+            <ImagePlus className="h-4 w-4" />{uploading ? t('uploading') : v.imageUrl ? t('replaceImage') : t('image')}
           </button>
           <button type="button" onClick={() => setV((x) => ({ ...x, pinned: !x.pinned }))} aria-pressed={v.pinned}
             className={cn('flex min-h-[44px] items-center gap-1.5 rounded-pill px-3.5 text-[13px] font-bold', v.pinned ? 'bg-[#E6E8FF] text-brand-600' : 'bg-page text-ink-700')}>
-            <Pin className="h-4 w-4" />{v.pinned ? 'נעוץ · תמיד בפיד' : 'לנעוץ'}
+            <Pin className="h-4 w-4" />{v.pinned ? t('pinned') : t('pin')}
           </button>
         </div>
 
         <label className={cn('flex min-h-[56px] items-center gap-3 rounded-2xl border px-3.5 py-2.5', v.breaking ? 'border-[#FFD0BE] bg-[#FFF3EE]' : 'border-[#E9E9EF] bg-[#F6F6F9]')}>
           <span className="min-w-0 flex-1">
-            <b className={cn('block text-[14px]', v.breaking ? 'text-[#A8340A]' : 'text-ink-900')}>מבזק</b>
+            <b className={cn('block text-[14px]', v.breaking ? 'text-[#A8340A]' : 'text-ink-900')}>{t('breaking')}</b>
             <small className={cn('block text-[11.5px]', v.breaking ? 'text-[#B7613F]' : 'text-ink-400')}>
               {editing
-                ? (editing.breaking ? 'שמירה לא שולחת התראה שוב' : 'כתום בזרם · לא נשלחת התראה בעריכה')
-                : 'כתום בזרם, והתראה לכל המועדון'}
+                ? (editing.breaking ? t('breakingSavedNoRepush') : t('breakingEditNoPush'))
+                : t('breakingNew')}
             </small>
           </span>
-          <Switch checked={v.breaking} onChange={(breaking) => setV((x) => ({ ...x, breaking }))} activeColor="bg-orange" ariaLabel="מבזק" />
+          <Switch checked={v.breaking} onChange={(breaking) => setV((x) => ({ ...x, breaking }))} activeColor="bg-orange" ariaLabel={t('breaking')} />
         </label>
 
         {err && <p className="text-[13px] font-bold text-accent-red" role="alert">{err}</p>}
         <button type="button" onClick={() => void submit()} disabled={!canSend}
           className={cn('flex min-h-[52px] w-full items-center justify-center rounded-[18px] text-[16px] font-black text-white disabled:opacity-50', v.breaking && !editing ? 'bg-[#E8470F]' : 'bg-brand-600')}>
-          {busy ? 'רגע…' : editing ? 'לשמור' : v.breaking ? 'לפרסם כמבזק' : 'לפרסם'}
+          {busy ? t('wait') : editing ? t('save') : v.breaking ? t('publishBreaking') : t('publish')}
         </button>
-        {!editing && <p className="text-center text-[11.5px] text-ink-400">מתפרסם מיד. אפשר לבטל ב־6 השניות הראשונות.</p>}
+        {!editing && <p className="text-center text-[11.5px] text-ink-400">{t('publishNote')}</p>}
       </div>
     </Sheet>
   );

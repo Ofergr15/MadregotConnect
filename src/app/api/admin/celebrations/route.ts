@@ -1,3 +1,4 @@
+import { fetchAllRows } from '@/lib/supabase/paginate';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireContentStaff } from '@/lib/auth/require-content-staff';
@@ -55,7 +56,10 @@ export async function GET(request: Request) {
         active: day <= today && today <= until, likes: 0, auto: typeof row.payload!.birthdayOf === 'string' }];
     });
     if (feed.length) {
-      const { data: likes } = await db.from('feed_likes').select('feed_item_id').in('feed_item_id', feed.map((f) => f.id));
+      // Paged: Supabase caps a select at 1000 rows and reports the cut as success (CLAUDE.md, weekly km).
+      const ids = feed.map((f) => f.id);
+      const likes = await fetchAllRows<{ feed_item_id: string }>((from, to) =>
+        db.from('feed_likes').select('feed_item_id').in('feed_item_id', ids).order('feed_item_id').range(from, to)).catch(() => []);
       const n = new Map<string, number>();
       for (const l of (likes || []) as Array<{ feed_item_id: string }>) n.set(l.feed_item_id, (n.get(l.feed_item_id) ?? 0) + 1);
       for (const f of feed) f.likes = n.get(f.id) ?? 0;
@@ -76,10 +80,11 @@ export async function GET(request: Request) {
     const surveyRows = (openSurveys || []) as Array<{ id: string; question_he: string; created_at: string; closes_at: string | null }>;
     const answers = new Map<string, number>();
     if (surveyRows.length) {
-      const { data: resp } = await db.from('survey_responses').select('survey_id, athlete_id').in('survey_id', surveyRows.map((x) => x.id));
+      const resp = await fetchAllRows<{ survey_id: string; athlete_id: string }>((from, to) => db.from('survey_responses')
+        .select('survey_id, athlete_id').in('survey_id', surveyRows.map((x) => x.id)).order('id').range(from, to)).catch(() => []);
       // People, not rows: a survey with more than one answer has a row per answer (160).
       const who = new Map<string, Set<string>>();
-      for (const r of (resp || []) as Array<{ survey_id: string; athlete_id: string }>) { const s = who.get(r.survey_id) ?? new Set<string>(); s.add(r.athlete_id); who.set(r.survey_id, s); }
+      for (const r of resp) { const s = who.get(r.survey_id) ?? new Set<string>(); s.add(r.athlete_id); who.set(r.survey_id, s); }
       for (const [k, v] of who) answers.set(k, v.size);
     }
     const surveys: Row[] = surveyRows.map((x) => ({

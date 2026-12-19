@@ -1,4 +1,5 @@
 import { createServerClient } from '@/lib/supabase/server';
+import { persistRefreshedGarminTokens } from '@/lib/garmin/persist-tokens';
 import { COACH_ID } from '@/lib/constants';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { splitIntoGroups } from '@/lib/ai/splitGroups';
@@ -8,6 +9,7 @@ import { paceGroupKeyFor, type PaceGroupKey } from '@/lib/plans/pace-group';
 import { GarminClient } from '@/lib/garmin/client';
 import { pushWeekToAthlete, type PushResult } from '@/lib/garmin/push-week';
 import { notifyAthlete } from '@/lib/push';
+import { daySessionWatchCopy, watchSyncCopy } from '@/lib/notifications/catalog';
 import { appleCandidates, deliverWeek, resolveWatchProvider } from '@/lib/watch';
 import { addDaysToDateStr, getPlanWeekStart, israelNow, israelToday } from '@/lib/utils';
 import { shouldTellAthlete } from '@/lib/garmin/delivery-failure';
@@ -120,6 +122,7 @@ export async function startDaySessionSend(s: DaySession, athleteIds: string[], s
           if (!r.garmin_workout_id) continue;
           try { await garmin.deleteWorkout(r.garmin_workout_id); } catch { /* already gone: send the new one regardless */ }
         }
+        await persistRefreshedGarminTokens(db, athlete.id, garmin);
       }
       if (old.length) await db.from('workout_deliveries').delete().in('id', old.map((r) => r.id));
       const input = {
@@ -159,8 +162,7 @@ export async function startDaySessionSend(s: DaySession, athleteIds: string[], s
         try {
           await notifyAthlete({
             athleteId: r.athleteId, kind: 'watch_sync',
-            title: 'האימון של מחר נשלח ל־Garmin',
-            body: 'פתחו את Garmin Connect לרגע כדי שיסונכרן לשעון',
+            copy: watchSyncCopy,
             url: '/feed', tag: `watch-sync-${s.date}`, category: 'workouts',
           });
         } catch (err) { noteSwallowed('day-session.watch', err); /* best-effort */ }
@@ -173,8 +175,7 @@ export async function startDaySessionSend(s: DaySession, athleteIds: string[], s
         await notifyAthlete({
           athleteId: senderId, kind: 'day_session_watch',
           // Garmin accepted it — the account, not the device; it shows on a watch after a sync.
-          title: `נשלח ל־Garmin אצל ${ok} מתוך ${results.length}`,
-          body: ok === results.length ? 'האימון נשלח ל־Garmin של כולם. הוא יופיע בשעון אחרי סנכרון' : `${results.length - ok} לא קיבלו. נגיעה כדי לראות מי ולשלוח שוב`,
+          copy: (locale) => daySessionWatchCopy(locale, { ok, total: results.length }),
           url: `/dashboard/day-session?date=${s.date}&track=1`, tag: `day-session-watch-${s.date}`, category: 'management',
         });
       } catch (err) { noteSwallowed('day-session.watch', err); /* best-effort */ }
@@ -269,6 +270,8 @@ export async function removeFromOneWatch(date: string, athleteId: string): Promi
       }
     } catch (err) {
       return { athleteId, status: 'failed', error: err instanceof Error ? err.message.slice(0, 140) : String(err) };
+    } finally {
+      await persistRefreshedGarminTokens(db, athleteId, garmin);
     }
   }
   const { error } = await db.from('workout_deliveries').delete().is('plan_id', null).eq('workout_date', date).eq('athlete_id', athleteId)
@@ -306,7 +309,7 @@ export async function watchStatus(date: string): Promise<WatchStatusAnswer> {
   const db = createServerClient();
   const rows = await readRows(db, date);
   const runners = statusOf(rows);
-  const { data: members } = await db.from('athletes').select('id, name, garmin_auth, group_id').eq('coach_id', COACH_ID).eq('status', 'active');
+  const { data: members } = await db.from('athletes').select('id, name, garmin_auth:has_garmin, group_id').eq('coach_id', COACH_ID).eq('status', 'active');
   const all = (members || []) as Athlete[];
   const appleIds = await appleCandidates(db, all as never);
   const { packKey } = await club(db);

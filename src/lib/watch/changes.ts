@@ -1,4 +1,5 @@
 import { createServerClient } from '@/lib/supabase/server';
+import { fetchAllRows } from '@/lib/supabase/paginate';
 import { COACH_ID } from '@/lib/constants';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { splitIntoGroups } from '@/lib/ai/splitGroups';
@@ -69,12 +70,16 @@ async function packs(db: Db) {
 
 /** The newest successful delivery per runner and key, and those runners. */
 async function lastDelivered(db: Db, filter: { planId?: string; key?: string }, fromDate: string) {
-  let q = db.from('workout_deliveries').select('athlete_id, workout_key, workout_date, workout_data, created_at')
-    .eq('status', 'success').gte('workout_date', fromDate);
-  q = filter.planId ? q.eq('plan_id', filter.planId) : q.is('plan_id', null).eq('workout_key', filter.key!);
-  const { data } = await q.order('created_at', { ascending: false }).limit(2000);
+  // Paged: `.limit(2000)` was cut at 1000, and a runner whose delivery fell outside it was
+  // never reported as holding the old version.
+  const data = await fetchAllRows<Row>((from, to) => {
+    const q = db.from('workout_deliveries').select('athlete_id, workout_key, workout_date, workout_data, created_at')
+      .eq('status', 'success').gte('workout_date', fromDate);
+    return (filter.planId ? q.eq('plan_id', filter.planId) : q.is('plan_id', null).eq('workout_key', filter.key!))
+      .order('created_at', { ascending: false }).order('id').range(from, to);
+  }).catch((err: unknown) => { console.error('[watch/changes] deliveries read failed:', err); return []; });
   const latest = new Map<string, Row>();
-  for (const r of (data || []) as Row[]) {
+  for (const r of data) {
     const k = `${r.athlete_id}|${r.workout_key}`;
     if (!latest.has(k)) latest.set(k, r);
   }

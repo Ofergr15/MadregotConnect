@@ -31,6 +31,7 @@ export async function checkShoeAlert(shoeId: string): Promise<void> {
       .select('id, shoe_id, athlete_id, start_time, distance, duration, source')
       .eq('shoe_id', shoeId)
       .order('start_time', { ascending: true })
+      .order('id') // unique tiebreak: a page boundary between equal start times must not drop or repeat a run
       .range(from, to));
     // The query already filtered on shoe_id; stamp it so a row the select didn't return it on still counts.
     const totalKm = kmByShoe(acts.map((a) => ({ ...a, shoe_id: shoeId }))).get(shoeId) || 0;

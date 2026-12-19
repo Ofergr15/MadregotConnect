@@ -3,6 +3,7 @@ import { notifyAthlete } from '@/lib/push';
 import { postWorkoutPromptCopy } from '@/lib/notifications/copy';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
 import { resolveExecutionVerdict } from '@/lib/plan-execution/resolve';
+import { paceBandTolerancesForActivities } from '@/lib/pace-band/server';
 import { getPlanWeekStart } from '@/lib/utils';
 import { buildWeekBreakdown } from '@/lib/plans/workout-parsing';
 import { COACH_ID } from '@/lib/constants';
@@ -57,14 +58,19 @@ export async function planTargetForDate(dateStr: string, athleteId?: string | nu
 function clusterByTime(acts: Act[]): Act[][] {
   const sorted = [...acts].sort((a, b) => new Date(a.start_time).getTime() - new Date(b.start_time).getTime());
   const clusters: Act[][] = [];
+  // The latest end in the current cluster, not the last activity's: a short recording
+  // inside a long one ends first, and would cut the cooldown off the session.
+  let clusterEnd = -Infinity;
   for (const a of sorted) {
+    const start = new Date(a.start_time).getTime();
+    const end = start + (a.duration || 0) * 1000;
     const last = clusters[clusters.length - 1];
-    const lastActivity = last?.[last.length - 1];
-    const lastEnd = lastActivity ? new Date(lastActivity.start_time).getTime() + (lastActivity.duration || 0) * 1000 : null;
-    if (last && lastEnd != null && new Date(a.start_time).getTime() - lastEnd <= CLUSTER_GAP_MS) {
+    if (last && start - clusterEnd <= CLUSTER_GAP_MS) {
       last.push(a);
+      clusterEnd = Math.max(clusterEnd, end);
     } else {
       clusters.push([a]);
+      clusterEnd = end;
     }
   }
   return clusters;
@@ -117,7 +123,8 @@ async function gradeForPush(
   try {
     const supabase = createServerClient();
     const { tolerances } = await loadAcademySettings();
-    const verdict = await resolveExecutionVerdict(supabase, activityId, tolerances);
+    // Per run's athlete while `pace_band_setting` is on; the club's tolerances otherwise.
+    const verdict = await resolveExecutionVerdict(supabase, activityId, await paceBandTolerancesForActivities(supabase, tolerances, [activityId]));
     if (!verdict || verdict.status !== 'graded' || verdict.score == null) return null;
     if (verdict.direction === 'unknown') return null;
     return { score: verdict.score, direction: verdict.direction };
@@ -155,7 +162,10 @@ async function gradeForPush(
 export async function notifyMainWorkoutFeedback(opts: { athleteId: string; dateStr: string }): Promise<void> {
   try {
     const supabase = createServerClient();
-    const tag = `postWorkoutPrompt:${opts.athleteId}:${opts.dateStr}`;
+    // A caller may hand over a whole timestamp ("2026-07-12 06:01:40" or with a T);
+    // the ledger and the day query both need the bare day.
+    const dateStr = opts.dateStr.slice(0, 10);
+    const tag = `postWorkoutPrompt:${opts.athleteId}:${dateStr}`;
 
     const { count } = await supabase
       .from('scheduled_notifications')
@@ -168,11 +178,11 @@ export async function notifyMainWorkoutFeedback(opts: { athleteId: string; dateS
       .from('athlete_activities')
       .select('id, garmin_activity_id, distance, activity_type, start_time, duration')
       .eq('athlete_id', opts.athleteId)
-      .gte('start_time', `${opts.dateStr}T00:00:00`)
-      .lt('start_time', `${opts.dateStr}T23:59:59.999`);
+      .gte('start_time', `${dateStr}T00:00:00`)
+      .lt('start_time', `${dateStr}T23:59:59.999`);
     if (!acts || acts.length === 0) return;
 
-    const main = await pickMainActivity(acts as Act[], opts.dateStr, opts.athleteId);
+    const main = await pickMainActivity(acts as Act[], dateStr, opts.athleteId);
     const km = main.distance > 0 ? Math.round((main.distance / 1000) * 10) / 10 : null;
 
     // Gated rollout (feature_enablements, migration 191): for an athlete with
@@ -182,7 +192,7 @@ export async function notifyMainWorkoutFeedback(opts: { athleteId: string; dateS
     // Everyone else keeps the existing one-push-per-day behaviour, unchanged.
     if (await isFeatureEnabled('feedback_pain', opts.athleteId, supabase)) {
       const decision = await evaluateFeedbackPrompt(supabase, {
-        athleteId: opts.athleteId, activityId: String(main.garmin_activity_id), dateStr: opts.dateStr, distanceKm: km ?? 0,
+        athleteId: opts.athleteId, activityId: String(main.garmin_activity_id), dateStr: dateStr, distanceKm: km ?? 0,
       });
       if (!decision?.push) return;
     }
@@ -196,7 +206,9 @@ export async function notifyMainWorkoutFeedback(opts: { athleteId: string; dateS
         km,
         execution,
       }),
-      url: `/dashboard/feedback?activity=${main.garmin_activity_id}`,
+      // `activity` stays the Garmin id (the PWA form and workout_feedback key on it);
+      // `run` is the athlete_activities uuid the app opens the run by (Q-108).
+      url: postWorkoutPromptUrl(main.garmin_activity_id, main.id),
       tag: `post-workout-${main.garmin_activity_id}`,
       category: 'workouts',
     });
@@ -210,4 +222,15 @@ export async function notifyMainWorkoutFeedback(opts: { athleteId: string; dateS
       url: `#ledger:${tag}`,
     });
   } catch (err) { noteSwallowed('post-workout', err); /* best-effort — never break the sync call that triggered this */ }
+}
+
+/**
+ * The post-workout push url. `activity` = the Garmin id (what /dashboard/feedback and
+ * workout_feedback key on — unchanged); `run` = the athlete_activities uuid, which the native
+ * app opens the run by. The Garmin id alone was useless to the app, and for some rows negative.
+ */
+export function postWorkoutPromptUrl(garminActivityId: unknown, activityUuid: unknown): string {
+  const g = encodeURIComponent(String(garminActivityId ?? ''));
+  const u = typeof activityUuid === 'string' && activityUuid ? `&run=${encodeURIComponent(activityUuid)}` : '';
+  return `/dashboard/feedback?activity=${g}${u}`;
 }

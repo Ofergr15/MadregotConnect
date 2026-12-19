@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { readKind, readTags, type FolderKind } from './folder-kind';
 import { cleanTitle, folderDay, isPinned, isScratchFolder } from './folder-names';
 import { exifToIso, readVideoTimes, timeFromName, trustedNameTime } from './video-time';
+import { pool } from './pool';
 
 /**
  * The photos module (/dashboard/photos, mockup ~/.cache/madregot/photos-module.html,
@@ -24,6 +25,8 @@ export const FULL = 1600;
 const SIZES = new Set([THUMB, FULL]);
 /** Folders walked at once: a full listing is ~180 Drive calls (one per folder — Drive returns nothing for an OR across parents here). */
 const CONCURRENCY = 12;
+/** The walkers start this far apart (#255): no burst of 12 identical `files.list` at once; ~0.3 s on a 21–35 s walk. */
+const RAMP_MS = 25;
 const MAX_DEPTH = 3;
 
 export interface PhotoFolder {
@@ -62,15 +65,6 @@ async function listAll(drive: drive_v3.Drive, q: string, fields: string): Promis
     out.push(...(res.data.files ?? []));
     pageToken = res.data.nextPageToken ?? undefined;
   } while (pageToken);
-  return out;
-}
-
-async function pool<T, R>(items: T[], n: number, fn: (t: T) => Promise<R>): Promise<R[]> {
-  const out: R[] = new Array(items.length);
-  let next = 0;
-  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => {
-    while (next < items.length) { const i = next++; out[i] = await fn(items[i]); }
-  }));
   return out;
 }
 
@@ -169,7 +163,7 @@ async function loadLibrary(): Promise<Library | null> {
   // The shot times read from the videos' headers so far (the copy job fills it).
   const times = await readVideoTimes().catch(() => ({} as Record<string, string>));
   const media = new Map<string, { photos: FolderPhoto[]; videos: FolderVideo[] }>();
-  await pool(top, CONCURRENCY, async (f) => { media.set(f.id!, await folderMedia(drive, f.id!, true, 0, times)); });
+  await pool(top, CONCURRENCY, async (f) => { media.set(f.id!, await folderMedia(drive, f.id!, true, 0, times)); }, RAMP_MS);
   return assemble(top, (f) => media.get(f.id!) ?? null);
 }
 
@@ -190,8 +184,6 @@ const LIBRARY_BUCKET = 'club-photos';
 const LIBRARY_PATH = 'library.json';
 let local: { at: number; value: Library | null } | null = null;
 let reading: Promise<Library | null> | null = null;
-/** This instance reads the stored listing afresh on its next use. */
-export function forgetLibrary(): void { local = null; }
 
 async function readStoredLibrary(): Promise<Library | null> {
   const { data } = await createServerClient().storage.from(LIBRARY_BUCKET).download(LIBRARY_PATH);
@@ -293,13 +285,36 @@ export async function fetchPhotoImage(fileId: string, size: number): Promise<{ b
  * for the blurred preview). Server-side only, never reachable with a size from a URL.
  */
 export async function fetchDriveThumbnail(fileId: string, size: number): Promise<{ body: ReadableStream<Uint8Array>; type: string } | null> {
-  const drive = driveReader();
-  if (!drive || !Number.isInteger(size) || size < 16 || size > 2048 || !/^[A-Za-z0-9_-]{10,}$/.test(fileId)) return null;
-  const meta = await drive.files.get({ fileId, fields: 'thumbnailLink,mimeType', supportsAllDrives: true }).then((r) => r.data).catch(() => null);
-  // A video's thumbnail is its poster: Drive makes one for (nearly) every video.
-  if (!meta?.thumbnailLink || !(meta.mimeType?.startsWith('image/') || meta.mimeType?.startsWith('video/'))) return null;
+  return driveThumbnails(fileId)(size);
+}
+
+/**
+ * One file's renditions at any number of sizes for ONE Drive metadata read (Q-102): the
+ * copy job wants three sizes of each photo (grid, blurred preview, viewer) and used to
+ * ask Drive for the same file's thumbnail link three times. The link is read on the first
+ * valid size and reused; each size is still its own image fetch. Drive has no multi-file
+ * get, so the per-file read stays, once per file.
+ */
+export function driveThumbnails(fileId: string): (size: number) => Promise<{ body: ReadableStream<Uint8Array>; type: string } | null> {
+  let link: Promise<string | null> | null = null;
+  const readLink = async (drive: drive_v3.Drive): Promise<string | null> => {
+    const meta = await drive.files.get({ fileId, fields: 'thumbnailLink,mimeType', supportsAllDrives: true }).then((r) => r.data).catch(() => null);
+    // A video's thumbnail is its poster: Drive makes one for (nearly) every video.
+    if (!meta?.thumbnailLink || !(meta.mimeType?.startsWith('image/') || meta.mimeType?.startsWith('video/'))) return null;
+    return meta.thumbnailLink;
+  };
+  return async (size) => {
+    const drive = driveReader();
+    if (!drive || !Number.isInteger(size) || size < 16 || size > 2048 || !/^[A-Za-z0-9_-]{10,}$/.test(fileId)) return null;
+    const thumbnailLink = await (link ??= readLink(drive));
+    if (!thumbnailLink) return null;
+    return fetchThumbnailAt(thumbnailLink, size);
+  };
+}
+
+async function fetchThumbnailAt(thumbnailLink: string, size: number): Promise<{ body: ReadableStream<Uint8Array>; type: string } | null> {
   const token = (await auth!.getAccessToken()).token;
-  const url = meta.thumbnailLink.replace(/=s\d+(-[a-z]+)?$/, `=s${size}`);
+  const url = thumbnailLink.replace(/=s\d+(-[a-z]+)?$/, `=s${size}`);
   const res = await fetch(url, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
   if (!res.ok || !res.body) return null;
   // Streamed, not buffered: the phone starts receiving while Drive is still sending.

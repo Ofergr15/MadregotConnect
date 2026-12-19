@@ -111,6 +111,8 @@ describe('fetchWeeklyVolume via weekly_volume_buckets', () => {
   it('a generated axis: an empty week is a zero column, an athlete with nothing is all zeros', async () => {
     const { weeks, byAthlete } = await fetchWeeklyVolume(fake(rows, 'ok', mkLog()), { ...opts, athleteIds: ['a1', 'nobody'] });
     expect(weeks).toEqual(['2026-08-17', '2026-08-24', '2026-08-31', '2026-09-07']);
+    // a1's week of 08-31 holds only a ride and a zero-distance row, so SQL returns no bucket for it.
+    expect(byAthlete.get('a1')!.map((b) => b.runs)).toEqual([2, 2, 0, 1]);
     expect(byAthlete.get('nobody')!.map((b) => b.runs)).toEqual([0, 0, 0, 0]);
   });
 

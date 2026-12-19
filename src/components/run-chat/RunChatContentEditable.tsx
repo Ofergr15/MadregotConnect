@@ -11,6 +11,7 @@ import {
   type KeyboardEvent,
   type SyntheticEvent,
 } from 'react';
+import { useTranslations } from 'next-intl';
 import {
   TextareaComposer as StreamTextareaComposer,
   useMessageComposerContext,
@@ -97,8 +98,10 @@ function MobileContentEditable({
   onKeyDown,
   onPaste,
   onSelect,
-  placeholder = 'כתוב הודעה',
+  placeholder,
 }: TextareaComposerProps) {
+  const t = useTranslations('runChat');
+  const placeholderText = placeholder ?? t('composerPlaceholder');
   const editableRef = useRef<HTMLDivElement>(null);
   const [isComposing, setIsComposing] = useState(false);
   const messageComposer = useMessageComposerController();
@@ -181,14 +184,14 @@ function MobileContentEditable({
       <div
         ref={editableRef}
         role="textbox"
-        aria-label={text ? 'הודעה' : placeholder}
+        aria-label={text ? t('composerLabel') : placeholderText}
         aria-multiline="true"
         className={cn(
           'run-chat-contenteditable str-chat__textarea__textarea str-chat__message-textarea',
           className,
         )}
         contentEditable="plaintext-only"
-        data-placeholder={placeholder}
+        data-placeholder={placeholderText}
         data-testid="message-input"
         dir="auto"
         onBlur={(event) => {

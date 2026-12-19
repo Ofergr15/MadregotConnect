@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
 import { join } from 'path';
+import he from '../../messages/he.json';
 import { classifyPlatform, iosMajor, otherSafari } from '@/lib/install/platform';
 import { stepsFor, INSTALL_STEPS } from '@/lib/install/steps';
 
@@ -96,14 +97,17 @@ describe('where it shows', () => {
     expect(g).toMatch(/setVideo\(forceVideo === true && p !== 'desktop' && p !== 'standalone'\);/);
     expect(g).not.toMatch(/הסרטון שוב/);
     expect(g).toMatch(/localStorage\.setItem\(VIDEO_SEEN_KEY, '1'\)/);
-    expect(g).toMatch(/דילוג ←/);
+    expect(g).toMatch(/\{t\('skip'\)\}/);
+    expect(he.installGuide.skip).toBe('דילוג ←');
+    expect(Object.values(he.installGuide).join(' ')).not.toMatch(/הסרטון שוב/);
   });
 
   it('one fixed bottom bar: "done, next" / "finished", and "looks different" as a full secondary', () => {
     const g = read('components/install/InstallGuide.tsx');
-    expect(g).toMatch(/<PrimaryButton onClick=\{\(\) => setStep\(step \+ 1\)\}>עשיתי, הבא<\/PrimaryButton>/);
-    expect(g).toMatch(/<PrimaryButton onClick=\{onDone \?\? onLater\}>סיימתי<\/PrimaryButton>/);
-    expect(g).toMatch(/<SecondaryButton onClick=\{\(\) => \{ setPlatform\(otherSafari\(platform\)\); setStep\(0\); \}\}>אצלי זה נראה אחרת<\/SecondaryButton>/);
+    expect(g).toMatch(/<PrimaryButton onClick=\{\(\) => setStep\(step \+ 1\)\}>\{t\('next'\)\}<\/PrimaryButton>/);
+    expect(g).toMatch(/<PrimaryButton onClick=\{onDone \?\? onLater\}>\{t\('done'\)\}<\/PrimaryButton>/);
+    expect(g).toMatch(/<SecondaryButton onClick=\{\(\) => \{ setPlatform\(otherSafari\(platform\)\); setStep\(0\); \}\}>\{t\('looksDifferent'\)\}<\/SecondaryButton>/);
+    expect([he.installGuide.next, he.installGuide.done, he.installGuide.looksDifferent]).toEqual(['עשיתי, הבא', 'סיימתי', 'אצלי זה נראה אחרת']);
     // The picture is capped so nothing is pushed below the fold.
     expect(g).toMatch(/maxHeight: '52dvh'/);
     // The arrow toward Safari's button is in the flow, never over the text.
@@ -128,7 +132,9 @@ describe('the approval message', () => {
     expect(joinLinkV2('https://www.madregot.app', 'abc12345', false)).toBe('https://www.madregot.app/join/abc12345');
     const text = approvalWhatsAppText('https://x/join/t?onb=v2', 'דבוקה 2');
     expect(text).toContain('https://x/join/t?onb=v2');
-    expect(text).toContain('דבוקה 2');
+    // memberGroupName gives the canonical member-facing name: "דבוקה 2" is group 2 (native#313).
+    expect(text).toContain('קבוצה 2');
+    expect(approvalWhatsAppText('https://x/join/t', 'Sprinters')).toContain('Sprinters');
   });
 
   it('the v2 mail: journey, steps, QR, Safari tip, and a reply that reaches a person', () => {
@@ -143,7 +149,9 @@ describe('the approval message', () => {
 
   it('only the super user sends it while it is tried, and the queue keeps the link to send on WhatsApp', () => {
     expect(read('app/api/admin/registrations/approve/route.ts')).toMatch(/const v2 = ONBOARDING_V2_FOR_ALL \|\| !!auth\.user\.isSuperUser;/);
-    expect(read('app/api/admin/registrations/resend/route.ts')).toMatch(/const v2 = ONBOARDING_V2_FOR_ALL \|\| !!auth\.user\.isSuperUser;/);
+    // The resend core moved to lib/admin/join-link-resend.ts (shared with /api/admin/joiners/remind); the route passes the super-user bit.
+    expect(read('lib/admin/join-link-resend.ts')).toMatch(/const v2 = ONBOARDING_V2_FOR_ALL \|\| superUser;/);
+    expect(read('app/api/admin/registrations/resend/route.ts')).toMatch(/resendJoinLink\(createServerClient\(\), id, !!auth\.user\.isSuperUser\)/);
     expect(read('app/(app)/dashboard/entry-queue/page.tsx')).toMatch(/approvalWhatsAppText\(a\.url, a\.groupName, a\.fullName\)/);
   });
 

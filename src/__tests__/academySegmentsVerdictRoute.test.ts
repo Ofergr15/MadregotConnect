@@ -1,4 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { expectIosContract } from './helpers/ios-contract';
 import { DEFAULT_ACADEMY_SETTINGS } from '@/lib/academy/settings';
 
 /**
@@ -6,11 +7,10 @@ import { DEFAULT_ACADEMY_SETTINGS } from '@/lib/academy/settings';
  * run, on the activity detail every athlete already opens.
  *
  * The three things here that a refactor could break invisibly:
- *  - **Who may read the per-rep paces.** The verdict is member-visible on purpose
- *    (the planned band and the actual pace line already sit on the same chart for
- *    any member), but a rep-by-rep readout of someone else's intervals is not, so
- *    it is trimmed for anyone but the athlete and staff. A regression here leaks
- *    quietly and looks fine on screen.
+ *  - **Who may read the verdict.** It is self-or-staff, enforced by omission: anyone
+ *    else gets a 200 with `verdict: null` and none of the working behind it (blocks,
+ *    reps, watch steps). A 403 would take the chart's bands down with the score; a
+ *    leak would look fine on screen.
  *  - **Which run gets graded.** The detail page asks about the run on screen;
  *    "closest to planned distance" would happily grade the other one that day.
  *  - **That a ride is never graded against a running plan.**
@@ -173,6 +173,58 @@ describe('GET /api/academy/segments?verdict=1', () => {
     expect(ops.some(o => o.table === 'athlete_activities')).toBe(false);
   });
 
+  describe('a caller who is neither the runner nor staff: omitted, never refused', () => {
+    const TEAMMATE = { athleteId: 'bbbbbbbb-0000-0000-0000-000000000002', isStaff: false };
+    beforeEach(() => {
+      resolveVerifiedCaller.mockResolvedValue({ denied: null, caller: TEAMMATE });
+      // The gate's own rule, so these depend on the route asking about the right person.
+      mayActFor.mockImplementation((c: { athleteId: string; isStaff: boolean }, id: string) =>
+        c.isStaff || c.athleteId === id);
+    });
+
+    // Exact bodies: a new field carrying the score's working has to fail here.
+    it.each([
+      ['for a named run', '&activityId=act-session'],
+      ['for the day, no run named', ''],
+    ])('verdict=1 alone %s is a 200 with only verdict: null', async (_label, extra) => {
+      const res = await call(`athleteId=${ATHLETE}&date=${DATE}&verdict=1${extra}`);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ verdict: null });
+      expect(ops.some(o => o.table === 'athlete_activities')).toBe(false);
+    });
+
+    it('bands=1&verdict=1 is a 200 with the bands payload and nothing about the run', async () => {
+      const res = await call(`athleteId=${ATHLETE}&date=${DATE}&bands=1&verdict=1&activityId=act-session`);
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(Object.keys(body).sort()).toEqual(['bands', 'continuous', 'verdict', 'workoutName']);
+      expect(body.bands.length).toBeGreaterThan(0);
+      expect(body.verdict).toBeNull();
+    });
+
+    it('a day with no plan is still a 200 with verdict: null', async () => {
+      const base = respond;
+      respond = (op) => (op.table === 'weekly_plans' ? { data: [], error: null } : base(op));
+      const res = await call(`athleteId=${ATHLETE}&date=${DATE}&verdict=1`);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ verdict: null, reason: 'no planned workout for this day' });
+    });
+
+    it.each([
+      ['staff', { ...TEAMMATE, isStaff: true }],
+      ['the runner', { athleteId: ATHLETE, isStaff: false }],
+    ])('the same request from %s does carry the verdict', async (_label, caller) => {
+      resolveVerifiedCaller.mockResolvedValue({ denied: null, caller });
+      const res = await call(`athleteId=${ATHLETE}&date=${DATE}&verdict=1&activityId=act-session`);
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.verdict).toMatchObject({ activityId: 'act-session', status: 'graded' });
+      expect(body).toHaveProperty('blocks');
+      expect(body).toHaveProperty('efforts');
+      expect(body).toHaveProperty('watchSteps');
+    });
+  });
+
   // The default mode returns the athlete's laps step by step and stays self-or-staff.
   it('still refuses the per-segment mode to a teammate', async () => {
     mayActFor.mockReturnValue(false);
@@ -225,7 +277,8 @@ describe('GET /api/academy/segments?verdict=1', () => {
     expect(plans.length).toBeGreaterThan(0);
     for (const op of plans) {
       const statuses = op.calls.find(([m, a]) => m === 'in' && a[0] === 'status')?.[1][1];
-      expect(statuses).toEqual(['pushed', 'partial']);
+      expect(statuses).toEqual(['pushed', 'partial', 'published']);
+      expect(statuses).not.toContain('draft');
     }
   });
 
@@ -308,15 +361,62 @@ describe('GET /api/academy/segments?verdict=1', () => {
   it('verdict.parts: weights sum to 1 on a graded verdict; a teammate gets no verdict at all', async () => {
     const body = await (await call(`athleteId=${ATHLETE}&date=${DATE}&verdict=1&activityId=act-session`)).json();
     expect(body.verdict.status).toBe('graded');
+    expectIosContract('academy.segments', body);
     const sum = body.verdict.parts.reduce((s: number, p: { weight: number }) => s + p.weight, 0);
     expect(sum).toBeCloseTo(1, 9);
     mayActFor.mockReturnValue(false);
     const denied = await (await call(`athleteId=${ATHLETE}&date=${DATE}&verdict=1&activityId=act-session`)).json();
     expect(denied.verdict).toBeNull();
+    expectIosContract('academy.segments', denied);
   });
 
   it('requires a verified caller', async () => {
     resolveVerifiedCaller.mockResolvedValue({ denied: new Response('nope', { status: 401 }) });
     expect((await call(`athleteId=${ATHLETE}&date=${DATE}&verdict=1`)).status).toBe(401);
+  });
+});
+
+// 01.12 (native run detail mask): the runner hid pace on the run on screen. A teammate gets no
+// bands and no verdict, flagged `paceHidden`; the runner and staff are never masked; a failed
+// hidden-fields read fails closed. Same rule as details / stream / analysis.
+describe('GET /api/academy/segments — hidden pace on the named run', () => {
+  const withFeed = (feed: { data: unknown[] | null; error: unknown }) => {
+    const base = respond;
+    respond = (op) => (op.table === 'feed_items' ? feed : base(op));
+  };
+  const q = `athleteId=${ATHLETE}&date=${DATE}&bands=1&verdict=1&activityId=act-session`;
+
+  it('teammate: bands null, verdict null, paceHidden true; fits the iOS contract; never reads the run', async () => {
+    mayActFor.mockReturnValue(false);
+    withFeed({ data: [{ payload: { hiddenFields: ['pace'] } }], error: null });
+    const body = await (await call(q)).json();
+    expectIosContract('academy.segments', body);
+    expect(body).toEqual({ bands: null, verdict: null, paceHidden: true });
+    expect(ops.some(o => o.table === 'athlete_activities')).toBe(false);
+    expect(ops.some(o => o.table === 'weekly_plans')).toBe(false);
+  });
+
+  it('teammate, only heart rate hidden: the bands stay, no flag', async () => {
+    mayActFor.mockReturnValue(false);
+    withFeed({ data: [{ payload: { hiddenFields: ['heart_rate'] } }], error: null });
+    const body = await (await call(q)).json();
+    expect(Array.isArray(body.bands)).toBe(true);
+    expect(body.paceHidden).toBeUndefined();
+  });
+
+  it('teammate, the hidden-fields read fails: fails closed', async () => {
+    mayActFor.mockReturnValue(false);
+    withFeed({ data: null, error: { message: 'boom' } });
+    expect((await (await call(q)).json()).paceHidden).toBe(true);
+  });
+
+  it('the runner (or staff — mayActFor) keeps the bands and the verdict; the hidden fields are not even read', async () => {
+    withFeed({ data: [{ payload: { hiddenFields: ['pace'] } }], error: null });
+    const body = await (await call(q)).json();
+    expectIosContract('academy.segments', body);
+    expect(Array.isArray(body.bands)).toBe(true);
+    expect(body.verdict).toBeTruthy();
+    expect(body.paceHidden).toBeUndefined();
+    expect(ops.some(o => o.table === 'feed_items')).toBe(false);
   });
 });

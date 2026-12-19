@@ -11,7 +11,8 @@ import { deviceFromUa, recordOnbEvent } from '@/lib/onboarding/events';
 export const dynamic = 'force-dynamic';
 
 // POST /api/auth/email-code
-//   { action: 'send', email }          -> { ok: true }   (always, see below)
+//   { action: 'send', email }          -> { ok: true }   (see below; 502 send-failed only
+//                                         when the mail to a member could not be sent)
 //   { action: 'verify', email, code }  -> { ok, session, athleteId, … } | 401
 //
 // Sign in with a 6-digit code (lib/auth/email-code). Only to an address that is
@@ -123,6 +124,16 @@ export async function POST(request: Request) {
       const mail = await notifyLoginCode({ email, code, name: member.name, athleteId: member.id });
       if (!mail.ok) console.error('[email-code] mail not sent', mail.code, mail.reason);
       await recordOnbEvent({ step: 'code_sent', athleteId: member.id, device: deviceFromUa(request.headers.get('user-agent')), meta: { mailed: mail.ok } });
+      // T110: the provider refused or the call threw, so no code is on its way. Saying
+      // ok left the member waiting for a mail that never comes. Only this branch can
+      // answer 502: it runs after the member gate, for an address the route really
+      // mailed, so a stranger (or a removed member) still gets the plain { ok: true }
+      // above and the two cannot be told apart. 'skipped' (no key on a preview, a
+      // synthetic Strava address, the dev-surface guard) is not a provider failure and
+      // keeps the old answer.
+      if (!mail.ok && mail.status !== 'skipped') {
+        return NextResponse.json({ error: 'send-failed', code: 'unavailable' }, { status: 502 });
+      }
       return NextResponse.json({ ok: true });
     }
 
@@ -153,7 +164,25 @@ export async function POST(request: Request) {
       if (!claimed || claimed.length === 0) {
         return NextResponse.json({ error: 'too-many' }, { status: 429 });
       }
-      if (!codeMatches(email, code, row.code_hash)) {
+      // A resend does not void the earlier mail. Members tap "send" again while the first
+      // mail is still on its way (or the PWA and the app each send one), then type the
+      // code from the mail that arrived first — which is not always the newest row. Only
+      // checking the newest told them a code we had just mailed was wrong. Every live
+      // code for the address counts; the attempt slot claimed above (on the newest row)
+      // still bounds the guesses, and the send window caps live codes at MAX_SENDS.
+      let matched = codeMatches(email, code, row.code_hash);
+      if (!matched) {
+        const { data: siblings } = await supabase
+          .from('login_codes')
+          .select('id, code_hash, expires_at, attempts')
+          .eq('email', email)
+          .gt('expires_at', new Date().toISOString())
+          .lt('attempts', MAX_ATTEMPTS)
+          .order('created_at', { ascending: false })
+          .limit(MAX_SENDS + 1);
+        matched = (siblings ?? []).some((s: { id: string; code_hash: string }) => s.id !== row.id && codeMatches(email, code, s.code_hash));
+      }
+      if (!matched) {
         return NextResponse.json({ error: 'wrong-code', left: Math.max(0, MAX_ATTEMPTS - row.attempts - 1) }, { status: 401 });
       }
       const member = await memberFor(supabase, email);

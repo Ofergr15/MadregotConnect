@@ -16,7 +16,8 @@ import { verifyRequest } from '@/lib/auth/verify';
 import { createServerClient } from '@/lib/supabase/server';
 import { detectFaces, indexFace, deleteFace } from '@/lib/rekognition/client';
 import { backfillAthlete } from '@/lib/photos/backfill';
-import { resolveAudience, sendPushToSubscriptions } from '@/lib/push';
+import { sendNotification } from '@/lib/notifications/send';
+import { photosTaggedCopy } from '@/lib/notifications/catalog';
 import { internalErrorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
@@ -105,16 +106,13 @@ export async function POST(req: NextRequest) {
 
     if (tagged > 0) {
       try {
-        const subs = await resolveAudience('athlete', user.athleteId);
-        if (subs.length > 0) {
-          await sendPushToSubscriptions(subs, {
-            title: '📸 מצאנו תמונות שלך!',
-            body: `${tagged} תמונות מריצות קודמות מתויגות עליך`,
-            url: '/dashboard/photos', // the photos page is live (was /feed while it was off)
-            tag: `photos-backfill-${user.athleteId}`,
-            category: 'news',
-          });
-        }
+        // Through the one sender (lib/notifications/send.ts): this member only, push-only (as before).
+        await sendNotification('photos_tagged', [user.athleteId], {
+          pushOnly: true,
+          copy: (locale) => photosTaggedCopy(locale, { count: tagged }),
+          url: '/dashboard/photos', // the photos page is live (was /feed while it was off)
+          tag: `photos-backfill-${user.athleteId}`,
+        });
       } catch { /* best-effort — never let a push failure affect enrollment */ }
     }
 

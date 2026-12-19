@@ -109,10 +109,14 @@ export interface EstimateOptions {
  *
  * This is the only record of the range for a session the parser collapsed to a
  * single `durationValue`, so it is worth more than it looks.
+ *
+ * The figure must start a number: in "1:30 דק׳" the 30 is seconds, and in
+ * "2.5 דק׳" the 5 is a fraction. (No lookbehind: this runs in the browser, and
+ * Safari before 16.4 can't parse one.)
  */
 export function minutesRangeFromNotes(notes?: string): Range | null {
   if (!notes) return null;
-  const match = notes.match(/(\d{1,3})\s*(?:[-–—]\s*(\d{1,3}))?\s*(?:דק|דקות|min\b|minutes\b)/i);
+  const match = notes.match(/(?:^|[^\d:.])[:.]?(\d{1,3})\s*(?:[-–—]\s*(\d{1,3}))?\s*(?:דק|דקות|min\b|minutes\b)/i);
   if (!match) return null;
   const low = parseInt(match[1], 10);
   const high = match[2] ? parseInt(match[2], 10) : low;
@@ -189,9 +193,11 @@ export function easyPaceBand(workouts: ParsedWorkout[]): Range | null {
   const visit = (step: WorkoutStep) => {
     for (const sub of step.repeatSteps || []) visit(sub);
     if (isRecovery(step)) return;
-    const min = step.targetPaceMinPerKm;
-    const max = step.targetPaceMaxPerKm || min;
-    if (min && max) bands.push({ min, max });
+    // One side of a range is one pace, either side (as in stepPaceBand): a
+    // max-only "עד 5:30" step used to be skipped, so the week fell back to 5:00–6:00.
+    const min = step.targetPaceMinPerKm || step.targetPaceMaxPerKm;
+    const max = step.targetPaceMaxPerKm || step.targetPaceMinPerKm;
+    if (min && max) bands.push({ min: Math.min(min, max), max: Math.max(min, max) });
   };
   for (const workout of workouts) for (const step of workout.steps || []) visit(step);
   if (!bands.length) return null;
@@ -357,10 +363,10 @@ export function workoutDistanceEstimate(
   const low = workout.distanceMinKm;
   const high = workout.distanceMaxKm;
   if (low || high) {
-    return {
-      range: { min: (low || high || 0) * 1000, max: (high || low || 0) * 1000 },
-      from: 'coach',
-    };
+    const a = (low || high || 0) * 1000;
+    const b = (high || low || 0) * 1000;
+    // A reversed header ("11 – 9") must not come out as min > max.
+    return { range: { min: Math.min(a, b), max: Math.max(a, b) }, from: 'coach' };
   }
   return sumSteps(workout, (step) => stepDistanceRange(step, opts));
 }

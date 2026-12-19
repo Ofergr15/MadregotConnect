@@ -74,8 +74,17 @@ export function readStoreKey(athleteId: string): string {
 // an English athlete's history to the generic icon. The English side is kept
 // deliberately narrow, so both languages bucket the same notification the same
 // way (e.g. a kudos push is 'default' in both, not 'workout' in one).
-export type StyleKind = 'coach' | 'race' | 'achievement' | 'workout' | 'default';
-export function styleKindFor(it: Pick<HistoryItem, 'title' | 'body'>): StyleKind {
+//
+// S2 (group_chat_notif_kind): with the flag on, a group-chat row is styled by its KIND — its title
+// is "<author> · <group>" and its body is whatever the member wrote, so the text heuristic gave it
+// a calendar, a trophy or the coach's bubble depending on the message. Off = text only, as before.
+export type StyleKind = 'coach' | 'race' | 'achievement' | 'workout' | 'groupChat' | 'default';
+const GROUP_CHAT_ROW_KINDS = new Set(['group_chat_message', 'group_chat_mention']);
+export function styleKindFor(
+  it: Pick<HistoryItem, 'title' | 'body'> & { kind?: string },
+  opts?: { groupChatKind?: boolean },
+): StyleKind {
+  if (opts?.groupChatKind && it.kind && GROUP_CHAT_ROW_KINDS.has(it.kind)) return 'groupChat';
   const s = it.title + ' ' + it.body;
   if (/מאמן|תשובה|💬|coach|reply/i.test(s)) return 'coach';
   if (/מרוץ|מרתון|הרשמה|🏆|race|marathon|registration/i.test(s)) return 'race';
@@ -233,7 +242,7 @@ export function broadcastCopyIds(items: HistoryItem[]): Set<string> {
   return new Set(items.filter((it) => !it.toAll && it.kind === 'custom' && broadcast.has(it.title.trim())).map((it) => it.id));
 }
 
-const LIKE_KINDS = new Set(['like', 'kudos']);
+const LIKE_KINDS = new Set(['like', 'kudos', 'coach_kudos']);
 
 /**
  * foldRuns, and then: likes on my posts and runs become one row, my handled reports one

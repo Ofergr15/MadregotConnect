@@ -80,7 +80,7 @@ function PhotoSlide({ p, active }: { p: ViewerPhoto; active: boolean }) {
   );
 }
 
-export function MediaViewer({ items, startId, title, onClose, from, filter: startFilter = 'all', onShareFolder, onCover }: {
+export function MediaViewer({ items, startId, title, onClose, from, filter: startFilter = 'all', onShareFolder, onCover, plain = false }: {
   /** The session, photos and videos, in the order they were shot. */
   items: MediaItem[];
   startId: string;
@@ -94,6 +94,8 @@ export function MediaViewer({ items, startId, title, onClose, from, filter: star
   onShareFolder?: () => void;
   /** The admin's only: this photo or video's frame becomes the folder's cover. */
   onCover?: (id: string) => void;
+  /** No save / share: the URLs are short-lived signed links to a private bucket, never opened or handed out. */
+  plain?: boolean;
 }) {
   const t = useTranslations('photosPage');
   const hasBoth = items.some((x) => x.kind === 'photo') && items.some((x) => x.kind === 'video');
@@ -511,8 +513,8 @@ export function MediaViewer({ items, startId, title, onClose, from, filter: star
           )}
           {failed && playing.src && (
             <div className="absolute inset-x-8 top-1/2 z-10 -translate-y-1/2 rounded-3xl bg-black/75 p-5 text-center">
-              <p className="text-[15px] font-bold leading-snug">אי אפשר לנגן את הסרטון הזה בטלפון הזה</p>
-              <a href={`${playing.src}&dl=1`} download className="mt-3 inline-flex min-h-[44px] items-center gap-2 rounded-full bg-white px-5 text-[14px] font-extrabold text-ink-900"><Download className="h-4 w-4" />להוריד</a>
+              <p className="text-[15px] font-bold leading-snug">{t('videoCantPlay')}</p>
+              <a href={`${playing.src}&dl=1`} download className="mt-3 inline-flex min-h-[44px] items-center gap-2 rounded-full bg-white px-5 text-[14px] font-extrabold text-ink-900"><Download className="h-4 w-4" />{t('download')}</a>
             </div>
           )}
         </>
@@ -526,11 +528,11 @@ export function MediaViewer({ items, startId, title, onClose, from, filter: star
           <button ref={closeRef} type="button" onClick={onClose} aria-label={t('close')} className="grid h-11 w-11 place-items-center rounded-full bg-black/40"><X className="h-5 w-5" /></button>
           <div className="min-w-0 px-2 text-center leading-tight">
             <b className="block truncate text-[14px] font-extrabold" dir="auto">{title}</b>
-            <span className="text-[12px] opacity-80"><bdi dir="ltr">{hhmm(item.t)}</bdi>{item.t ? ' · ' : ''}{isVideo ? 'סרטון' : 'תמונה'} <bdi dir="ltr">{counted}</bdi> מתוך <bdi dir="ltr">{list.filter((x) => x.kind === item.kind).length}</bdi></span>
+            <span className="text-[12px] opacity-80"><bdi dir="ltr">{hhmm(item.t)}</bdi>{item.t ? ' · ' : ''}{t.rich('counter', { kind: isVideo ? t('kindVideo') : t('kindPhoto'), n: counted, total: list.filter((x) => x.kind === item.kind).length, num: (c) => <bdi dir="ltr">{c}</bdi> })}</span>
           </div>
           {isVideo ? (
             <button type="button" onClick={() => { const next = !muted; setMuted(next); try { localStorage.setItem(SOUND_KEY, next ? 'off' : 'on'); } catch { /* private mode */ } const el = videoRef.current; if (el) { el.muted = next; if (el.paused) void el.play().catch(() => {}); } }}
-              aria-label={muted ? 'להפעיל קול' : 'להשתיק'}
+              aria-label={muted ? t('soundOn') : t('soundOff')}
               className={cn('grid h-11 w-11 place-items-center rounded-full', muted ? 'bg-white text-ink-900' : 'bg-black/40')}>
               {muted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
             </button>
@@ -539,7 +541,7 @@ export function MediaViewer({ items, startId, title, onClose, from, filter: star
         {hasBoth && (
           <div className="mt-2 flex justify-center">
             <div className="flex gap-0.5 rounded-full bg-black/40 p-[3px]" role="tablist">
-              {([['all', 'הכל'], ['photos', 'תמונות'], ['videos', 'סרטונים']] as const).map(([v, label]) => (
+              {([['all', t('filterAll')], ['photos', t('filterPhotos')], ['videos', t('filterVideos')]] as const).map(([v, label]) => (
                 <button key={v} type="button" role="tab" aria-selected={filter === v} onClick={() => setFilter(v)}
                   className={cn('min-h-[32px] rounded-full px-3.5 text-[12.5px] font-extrabold', filter === v ? 'bg-white text-ink-900' : 'text-white/80')}>{label}</button>
               ))}
@@ -550,19 +552,19 @@ export function MediaViewer({ items, startId, title, onClose, from, filter: star
 
       {/* The side: save (the original, full quality), share, the cover (the admin's). */}
       <div className={cn(chromeCls, 'absolute bottom-[calc(env(safe-area-inset-bottom)+128px)] start-3 z-20 flex flex-col items-center gap-3.5 text-[11px] font-bold')}>
-        {saveHref && (
+        {saveHref && !plain && (
           <a href={saveHref} download={item.kind === 'photo' ? `madregot-${item.id}.jpg` : true} aria-label={t('save')} className="flex flex-col items-center gap-1">
             <span className="grid h-11 w-11 place-items-center rounded-full bg-black/40"><Download className="h-5 w-5" /></span>{t('save')}
           </a>
         )}
-        {(item.kind === 'photo' || onShareFolder) && (
+        {!plain && (item.kind === 'photo' || onShareFolder) && (
           <button type="button" onClick={() => { if (item.kind === 'photo') void sharePhoto(item); else onShareFolder?.(); }} className="flex flex-col items-center gap-1">
             <span className="grid h-11 w-11 place-items-center rounded-full bg-black/40"><Share2 className="h-5 w-5" /></span>{t('share')}
           </button>
         )}
         {onCover && (
           <button type="button" onClick={() => onCover(item.id)} className="flex flex-col items-center gap-1">
-            <span className="grid h-11 w-11 place-items-center rounded-full bg-black/40"><ImageIcon className="h-5 w-5" /></span>שער
+            <span className="grid h-11 w-11 place-items-center rounded-full bg-black/40"><ImageIcon className="h-5 w-5" /></span>{t('cover')}
           </button>
         )}
       </div>
@@ -593,6 +595,7 @@ const GAP = 3;
  * Positions are computed from the widths (no layout reads per scroll frame).
  */
 function Timeline({ list, i, onJump }: { list: MediaItem[]; i: number; onJump: (k: number, instant?: boolean) => void }) {
+  const t = useTranslations('photosPage');
   const ref = useRef<HTMLDivElement>(null);
   const scrubbing = useRef(false);
   const idle = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -646,7 +649,7 @@ function Timeline({ list, i, onJump }: { list: MediaItem[]; i: number; onJump: (
         <div className="relative h-[60px]" style={{ width: `calc(${total}px + 100%)`, paddingInline: '50%' }}>
           <div className="relative flex h-[42px] items-center" style={{ gap: GAP, width: total }}>
             {list.map((x, k) => (
-              <button key={x.id} type="button" onClick={() => { scrubbing.current = false; onJump(k); }} aria-label={`${x.kind === 'video' ? 'סרטון' : 'תמונה'} ${k + 1}`}
+              <button key={x.id} type="button" onClick={() => { scrubbing.current = false; onJump(k); }} aria-label={t('kindN', { kind: x.kind === 'video' ? t('kindVideo') : t('kindPhoto'), n: k + 1 })}
                 className={cn('relative h-[36px] flex-none overflow-hidden rounded-[7px] bg-white/10 transition-[transform,opacity] duration-150', k === i ? 'z-[1] scale-110 opacity-100 ring-2 ring-white' : 'opacity-60')}
                 style={{ width: thumbW(x) }}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}

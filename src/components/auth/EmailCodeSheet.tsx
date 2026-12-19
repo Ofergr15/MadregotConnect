@@ -9,11 +9,14 @@ import { postLoginPath } from '@/lib/auth/landing';
 import { helpWhatsAppHref } from '@/lib/help-whatsapp';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { useLocale, useTranslations } from 'next-intl';
 import { getSupabase } from '@/lib/supabase/client';
 import { useStravaLogin } from '@/lib/auth/use-strava-login';
 
 export function EmailCodeSheet({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
-  const help = helpWhatsAppHref('היי, ניסיתי להיכנס לאפליקציה של מדרגות עם קוד במייל והוא לא מגיע');
+  const t = useTranslations('emailCodeSheet');
+  const locale = useLocale();
+  const help = helpWhatsAppHref(t('helpMessage'));
   const router = useRouter();
   const [step, setStep] = useState<'email' | 'code'>('email');
   const [email, setEmail] = useState('');
@@ -32,13 +35,14 @@ export function EmailCodeSheet({ open, onOpenChange }: { open: boolean; onOpenCh
     setBusy(true);
     try {
       const res = await post({ action: 'send', email: email.trim() });
-      if (res.status === 429) throw new Error('נשלחו כבר כמה קודים. נסו שוב בעוד רבע שעה.');
-      if (res.status === 503) throw new Error('הכניסה עם קוד עוד לא פעילה. בינתיים כתבו לנו ונכניס אתכם.');
-      if (!res.ok) throw new Error('הכתובת לא נראית תקינה');
+      if (res.status === 429) throw new Error(t('tooMany'));
+      if (res.status === 503) throw new Error(t('notActive'));
+      if (res.status === 502) throw new Error(t('sendFailed'));
+      if (!res.ok) throw new Error(t('badAddress'));
       setStep('code');
       setCode('');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'משהו השתבש, נסו שוב');
+      setError(err instanceof Error ? err.message : t('generic'));
     } finally {
       setBusy(false);
     }
@@ -53,8 +57,8 @@ export function EmailCodeSheet({ open, onOpenChange }: { open: boolean; onOpenCh
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         throw new Error(data.error === 'wrong-code'
-          ? (data.left ? `הקוד לא נכון. נשארו עוד ${data.left} ניסיונות.` : 'הקוד לא נכון. בקשו קוד חדש.')
-          : 'הקוד פג תוקף. בקשו קוד חדש.');
+          ? (data.left ? t('wrongCodeLeft', { left: data.left }) : t('wrongCode'))
+          : t('expired'));
       }
       // The same adoption as every other login on this page (see /api/admin/login).
       if (data.session?.access_token && data.session?.refresh_token) {
@@ -67,7 +71,7 @@ export function EmailCodeSheet({ open, onOpenChange }: { open: boolean; onOpenCh
       else localStorage.removeItem('athlete_group_id');
       router.push(postLoginPath({ role: data.role, isAcademy: data.isAcademy, groupId: data.groupId }));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'משהו השתבש, נסו שוב');
+      setError(err instanceof Error ? err.message : t('generic'));
     } finally {
       setBusy(false);
     }
@@ -78,16 +82,16 @@ export function EmailCodeSheet({ open, onOpenChange }: { open: boolean; onOpenCh
     // bottom drawer off-screen ("everything jumps up", 25.11). Content at the top never sits
     // under the keyboard.
     !open ? null : (
-    <div role="dialog" aria-modal="true" aria-label="כניסה עם המייל" dir="rtl"
+    <div role="dialog" aria-modal="true" aria-label={t('title')} dir={locale === 'he' ? 'rtl' : 'ltr'}
       className="fixed inset-0 z-[310] overflow-y-auto bg-page px-5 pb-[env(safe-area-inset-bottom)] pt-[calc(env(safe-area-inset-top)+16px)]">
       <div className="mx-auto flex max-w-md items-center justify-between pb-4">
-        <h2 className="text-xl font-black text-ink-700">כניסה עם המייל</h2>
-        <button type="button" aria-label="סגירה" onClick={() => onOpenChange(false)} className="min-h-[44px] min-w-[44px] text-2xl text-ink-500">×</button>
+        <h2 className="text-xl font-black text-ink-700">{t('title')}</h2>
+        <button type="button" aria-label={t('close')} onClick={() => onOpenChange(false)} className="min-h-[44px] min-w-[44px] text-2xl text-ink-500">×</button>
       </div>
       <div className="mx-auto max-w-md pb-4">
         {step === 'email' ? (
           <form onSubmit={send} className="flex flex-col gap-3">
-            <p className="text-sm leading-relaxed text-ink-500">כותבים את המייל שאיתו נרשמתם למדרגות, ונשלח אליו קוד של 6 ספרות.</p>
+            <p className="text-sm leading-relaxed text-ink-500">{t('intro')}</p>
             <input
               type="email" inputMode="email" autoComplete="email" dir="ltr" required autoFocus
               value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com"
@@ -95,29 +99,29 @@ export function EmailCodeSheet({ open, onOpenChange }: { open: boolean; onOpenCh
             />
             {(error || strava.error) && <p className="text-sm font-semibold text-accent-red">{error || strava.error}</p>}
             <button type="submit" disabled={busy || !email.trim()} className="min-h-[52px] rounded-pill bg-brand-600 text-base font-black text-white disabled:opacity-50">
-              {busy ? 'שולח…' : 'שליחת קוד'}
+              {busy ? t('sending') : t('sendCode')}
             </button>
-            <div className="flex items-center gap-3 py-1 text-sm font-bold text-ink-500"><span className="h-px flex-1 bg-current opacity-30" />או<span className="h-px flex-1 bg-current opacity-30" /></div>
+            <div className="flex items-center gap-3 py-1 text-sm font-bold text-ink-500"><span className="h-px flex-1 bg-current opacity-30" />{t('or')}<span className="h-px flex-1 bg-current opacity-30" /></div>
             {/* 12 of 62 members joined through Strava and have no real email on file (25.11), so
                 Strava sign-in stays available here as the fallback for them. */}
             {/* text-ink-900, not white: white on #FC4C02 is 3.40:1 (under AA); ink-900 on the
                 true brand orange is 4.87:1. */}
             <button type="button" disabled={busy || strava.loading} onClick={strava.signIn}
               className="min-h-[52px] rounded-pill bg-[#FC4C02] text-base font-black text-ink-900 disabled:opacity-50">
-              כניסה עם Strava
+              {t('strava')}
             </button>
-            <p className="text-center text-[13px] text-ink-500">נרשמתם דרך Strava ולא זוכרים את המייל? השתמשו בכפתור הכתום.</p>
+            <p className="text-center text-[13px] text-ink-500">{t('stravaHint')}</p>
           </form>
         ) : (
           <form onSubmit={verify} className="flex flex-col gap-3">
             <p className="text-sm leading-relaxed text-ink-500">
-              אם הכתובת <bdi dir="ltr" className="font-semibold text-ink-700">{email.trim()}</bdi> רשומה אצלנו, קוד בדרך. כדאי לבדוק גם בספאם.
+              {t.rich('sentTo', { email: email.trim(), bdi: (chunks) => <bdi dir="ltr" className="font-semibold text-ink-700">{chunks}</bdi> })}
             </p>
             {/* Nothing comes for an address the club doesn't have — say what to do then,
                 rather than leave them waiting (Chen Becher, 2026-10-20). */}
             <p className="text-[13px] leading-relaxed text-ink-500">
-              לא מגיע תוך דקה? אולי נרשמתם עם כתובת אחרת — אפשר לנסות אותה.
-              {help && <> <a href={help} target="_blank" rel="noopener noreferrer" className="font-bold text-brand-600 underline">כתבו לנו בווטסאפ</a></>}
+              {t('notArrived')}
+              {help && <> <a href={help} target="_blank" rel="noopener noreferrer" className="font-bold text-brand-600 underline">{t('whatsapp')}</a></>}
             </p>
             <input
               inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 ]*" maxLength={7} dir="ltr" required autoFocus
@@ -126,11 +130,11 @@ export function EmailCodeSheet({ open, onOpenChange }: { open: boolean; onOpenCh
             />
             {error && <p className="text-sm font-semibold text-accent-red">{error}</p>}
             <button type="submit" disabled={busy || code.length !== 6} className="min-h-[52px] rounded-pill bg-brand-600 text-base font-black text-white disabled:opacity-50">
-              {busy ? 'בודק…' : 'כניסה'}
+              {busy ? t('checking') : t('signIn')}
             </button>
             <div className="flex justify-between text-sm font-bold text-brand-600">
-              <button type="button" onClick={() => { setStep('email'); setError(null); }}>→ מייל אחר</button>
-              <button type="button" onClick={() => send()} disabled={busy}>שליחת קוד חדש</button>
+              <button type="button" onClick={() => { setStep('email'); setError(null); }}>{t('otherEmail')}</button>
+              <button type="button" onClick={() => send()} disabled={busy}>{t('resend')}</button>
             </div>
           </form>
         )}

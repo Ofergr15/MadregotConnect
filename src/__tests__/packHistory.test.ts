@@ -112,7 +112,9 @@ describe('laneKeysLikeTheWatch', () => {
     ]);
     expect(keys).toEqual({ fast: 'group1', mid: 'group2', slow: 'group3' });
     // The bug: a third pack named anything but "SUB 2:45"/"Group 3" was graded as lane 2.
-    expect(laneOfName('דבוקה 3')).toBe(2);
+    // A name the rule can't read still is; a Hebrew "דבוקה 3" now reads (native#313).
+    expect(laneOfName('Sunday pack')).toBe(2);
+    expect(laneOfName('דבוקה 3')).toBe(3);
   });
 
   it('ignores another coach’s groups, as the watch push does', async () => {

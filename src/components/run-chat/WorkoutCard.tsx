@@ -1,6 +1,8 @@
 'use client';
 
+import { useTranslations } from 'next-intl';
 import { cn } from '@/lib/utils';
+import { formatPace } from '@/lib/pace/format';
 
 interface Segment {
   kind: 'warmup' | 'interval' | 'recovery' | 'cooldown' | 'easy' | 'rest' | 'repeat';
@@ -36,39 +38,37 @@ interface Props {
   laps?: ActualLap[] | null;
 }
 
-function formatPace(secPerKm: number): string {
-  const m = Math.floor(secPerKm / 60);
-  const s = Math.round(secPerKm % 60);
-  return `${m}:${String(s).padStart(2, '0')}`;
+type T = ReturnType<typeof useTranslations<'runChatWorkoutCard'>>;
+
+function formatDist(t: T, m: number): string {
+  return m >= 1000
+    ? t('distanceKm', { km: (m / 1000).toFixed(m % 1000 === 0 ? 0 : 1) })
+    : t('distanceM', { m: String(m) });
 }
 
-function formatDist(m: number): string {
-  return m >= 1000 ? `${(m / 1000).toFixed(m % 1000 === 0 ? 0 : 1)}ק"מ` : `${m}מ`;
-}
-
-function segmentLabel(seg: Segment): string {
+function segmentLabel(t: T, seg: Segment): string {
   if (seg.detail) return seg.detail;
   const parts: string[] = [];
   if (seg.reps && seg.reps > 1) parts.push(`${seg.reps}×`);
-  if (seg.distanceM) parts.push(formatDist(seg.distanceM));
+  if (seg.distanceM) parts.push(formatDist(t, seg.distanceM));
   if (seg.durationSec) {
     const m = Math.floor(seg.durationSec / 60);
-    parts.push(`${m} דק'`);
+    parts.push(t('minutes', { min: String(m) }));
   }
   if (seg.targetPaceSec) parts.push(`@ ${formatPace(seg.targetPaceSec)}`);
-  if (seg.targetHrPct) parts.push(`@ ${seg.targetHrPct}% דופק`);
+  if (seg.targetHrPct) parts.push(t('targetHr', { pct: String(seg.targetHrPct) }));
   return parts.join(' ') || seg.note || seg.label || seg.kind;
 }
 
-const KIND_HE: Record<string, string> = {
-  warmup: 'חימום',
-  interval: 'חזרה',
-  recovery: 'התאוששות',
-  rest: 'מנוחה',
-  cooldown: 'שחרור',
-  easy: 'קל',
-  repeat: 'חזרה',
-};
+const KIND_KEY = {
+  warmup: 'kindWarmup',
+  interval: 'kindInterval',
+  recovery: 'kindRecovery',
+  rest: 'kindRest',
+  cooldown: 'kindCooldown',
+  easy: 'kindEasy',
+  repeat: 'kindRepeat',
+} as const satisfies Record<Segment['kind'], string>;
 
 const KIND_COLOR: Record<string, string> = {
   warmup:   'bg-accent-red/20 text-accent-red-ink',
@@ -99,6 +99,7 @@ function paceColor(actualSecPerKm: number, targetSecPerKm: number): string {
 }
 
 export function WorkoutCard({ plannedText, plannedWorkout, laps }: Props) {
+  const t = useTranslations('runChatWorkoutCard');
   if (!plannedWorkout && !plannedText) return null;
 
   const prompt = plannedWorkout?.prompt || plannedText;
@@ -115,7 +116,7 @@ export function WorkoutCard({ plannedText, plannedWorkout, laps }: Props) {
   return (
     <div className="rounded-card bg-card/60 border border-page/40 overflow-hidden mb-2">
       <div className="px-4 py-2.5 border-b border-page/40 flex items-center gap-2">
-        <span className="text-xs font-semibold text-brand-600 uppercase tracking-wide">תוכנית אימון</span>
+        <span className="text-xs font-semibold text-brand-600 uppercase tracking-wide">{t('title')}</span>
         {plannedWorkout?.title && (
           <span className="text-xs text-ink-400">{plannedWorkout.title}</span>
         )}
@@ -150,7 +151,7 @@ export function WorkoutCard({ plannedText, plannedWorkout, laps }: Props) {
                   'shrink-0 text-3xs font-semibold px-1.5 py-0.5 rounded-full',
                   KIND_COLOR[seg.kind] ?? 'bg-ink-300 text-ink-500',
                 )}>
-                  {KIND_HE[seg.kind] ?? seg.kind}
+                  {KIND_KEY[seg.kind] ? t(KIND_KEY[seg.kind]) : seg.kind}
                 </span>
 
                 <div className="flex-1 h-1.5 bg-page/40 rounded-full overflow-hidden">
@@ -161,7 +162,7 @@ export function WorkoutCard({ plannedText, plannedWorkout, laps }: Props) {
                 </div>
 
                 <span className="text-xs text-ink-500 shrink-0 max-w-[55%] text-end">
-                  {seg.label ? `${seg.label}: ` : ''}{segmentLabel(seg)}
+                  {seg.label ? `${seg.label}: ` : ''}{segmentLabel(t, seg)}
                 </span>
 
                 {actualPaceSec && seg.targetPaceSec && (

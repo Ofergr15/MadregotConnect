@@ -1,3 +1,4 @@
+import { requireAdminCaller } from '@/lib/auth/require-admin';
 import { NextResponse } from 'next/server';
 import { notifyAthlete } from '@/lib/push';
 import { openCoreRound, welcomeCopy } from '@/lib/core-runner-add';
@@ -94,7 +95,7 @@ function shape(a: {
 
 export async function PUT(request: Request) {
   try {
-    const { denied } = await requireStaff(request);
+    const { denied } = await requireAdminCaller(request);   // Q-187: changing גרעין membership (and the legacy role) is admin-only
     if (denied) return denied;
 
     const body = (await request.json().catch(() => ({}))) as {
@@ -156,11 +157,13 @@ export async function PUT(request: Request) {
           supabase.from('club_perks').select('id', { count: 'exact', head: true }).eq('active', true).eq('tier', 'core_runner'),
         ]);
         const w = who as { name?: string | null; gender?: string | null } | null;
-        const def = welcomeCopy(w?.name, w?.gender, count ?? 0);
+        // The admin's own wording is sent as written; the default follows the runner's language.
         const r = await notifyAthlete({
           athleteId: body.athleteId, kind: 'core_welcome', url: '/dashboard/core?welcome=1', tag: 'core-welcome', category: 'achievements',
-          title: body.welcomeTitle?.trim().slice(0, 120) || def.title,
-          body: body.welcomeBody?.trim().slice(0, 300) || def.body,
+          copy: (locale) => {
+            const def = welcomeCopy(w?.name, w?.gender, count ?? 0, locale);
+            return { title: body.welcomeTitle?.trim().slice(0, 120) || def.title, body: body.welcomeBody?.trim().slice(0, 300) || def.body };
+          },
         });
         pushed = (r.delivered ?? 0) > 0;
       } catch (err) {
@@ -173,10 +176,12 @@ export async function PUT(request: Request) {
       try {
         const open = await openCoreRound(supabase);
         if (open) {
-          const def = openCopy(open.round, open.raw);
           const r = await notifyAthlete({
             athleteId: body.athleteId, kind: 'podium_round', url: PODIUM_URL, tag: `podium-open-${open.round.id}`, category: 'news',
-            title: body.podiumTitle?.trim().slice(0, 120) || def.title, body: body.podiumBody?.trim().slice(0, 300) || def.body,
+            copy: (locale) => {
+              const def = openCopy(open.round, open.raw, locale);
+              return { title: body.podiumTitle?.trim().slice(0, 120) || def.title, body: body.podiumBody?.trim().slice(0, 300) || def.body };
+            },
           });
           void r; podiumSent = true;
           const told = (open.raw.notified_open_ids as string[] | null) ?? [];

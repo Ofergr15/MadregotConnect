@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
+import { reportRouteError } from '@/lib/sentry/report-route-error';
 import { intakeLines } from '@/lib/join/intake';
 import { createServerClient } from '@/lib/supabase/server';
+import { fetchAllRows } from '@/lib/supabase/paginate';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { readMaintenance } from '@/lib/maintenance';
 import { computeSetupState } from '@/lib/onboarding/setup-tasks';
@@ -43,7 +45,7 @@ export const revalidate = 0;
 // ═════════════════════════════════════════════════════════════════════════════
 
 const SETUP_COLUMNS =
-  'garmin_auth, strava_auth, data_source, avatar_url, phone, birth_date, gender, shirt_size, shoe_size, group_id';
+  'garmin_auth:has_garmin, strava_auth:has_strava, data_source, avatar_url, phone, birth_date, gender, shirt_size, shoe_size, group_id';
 // `role` and `strava_athlete_id` are here for rankAthleteCandidates' tie-breaks
 // (see the duplicate-warning block below), not for the flow itself. Both predate
 // every migration this route degrades past, so they are safe in the BASE row.
@@ -192,12 +194,15 @@ export async function GET(request: Request) {
       return (rows || []) as Array<Record<string, unknown>>;
     })();
     const emailsP = athletesP.then((list) => new Set(list.map((a) => String(a.email || '').toLowerCase().trim()).filter(Boolean)), () => new Set<string>());
-    const [state, athletes, { data: groups }, { data: subs }, { data: left }, authFacts, orphanRequests] = await Promise.all([
+    const [state, athletes, { data: groups }, subs, { data: left }, authFacts, orphanRequests] = await Promise.all([
       readMaintenance(),
       athletesP,
       // Group names and push counts in one round trip each, not one per member.
       supabase.from('groups').select('id, name'),
-      supabase.from('push_subscriptions').select('athlete_id'),
+      // Paged: a member whose only device fell past row 1000 would read as "no notifications".
+      fetchAllRows<{ athlete_id: string }>((from, to) => supabase
+        .from('push_subscriptions').select('athlete_id').order('id').range(from, to))
+        .catch((err: unknown) => { console.error('[admin/entry-queue] devices read failed:', err); return []; }),
       // The address each waiting Strava sign-in left (migration 140): how the approval
       // will reach them, shown on their card. Missing column = nobody has one.
       supabase.from('signup_requests').select('athlete_id, notify_email')
@@ -208,7 +213,7 @@ export async function GET(request: Request) {
       readOrphanRequests(supabase, emailsP),
     ]);
     const groupName = new Map((groups || []).map((g: { id: string; name: string }) => [g.id, g.name]));
-    const pushed = new Set((subs || []).map((s: { athlete_id: string }) => s.athlete_id));
+    const pushed = new Set(subs.map((s) => s.athlete_id));
     const notifyEmails = new Map<string, string>();
     for (const r of (left || []) as Array<{ athlete_id: string; notify_email: string }>) notifyEmails.set(r.athlete_id, r.notify_email);
 
@@ -323,6 +328,7 @@ export async function GET(request: Request) {
     });
   } catch (err) {
     console.error('Failed to build the entry queue:', err);
+    reportRouteError('admin/entry-queue', err);
     return NextResponse.json({ error: 'Failed to build the entry queue' }, { status: 500 });
   }
 }

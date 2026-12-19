@@ -14,6 +14,9 @@ Tests: `inboxContract.test.ts`. All three routes need `Authorization: Bearer <su
 - Folding: consecutive `like`/`follow` rows on the same `url` merge into one row (first row's id,
   title rewritten to "X and N others…" in the athlete's notification language). `unread` counts
   **rows after folding**.
+- `coach_message` rows open the recipient's academy thread (`/dashboard/academy?thread=mine`) for an
+  academy trainee, else the sending coach's runner screen (`/dashboard/teammate/<coachId>`). Rows stored
+  with the old `/dashboard/notifications` are rewritten on read (Q-011, `lib/notifications/coach-message-link.ts`).
 - Club posts: feed announcements from the last 7 days are merged in by time as
   `kind: "club_post"`, `id: "post:<feedItemId>"`, `url: "/feed?item=<feedItemId>"`, `toAll: true`.
   Ids are therefore not all UUIDs.
@@ -21,7 +24,7 @@ Tests: `inboxContract.test.ts`. All three routes need `Authorization: Bearer <su
 - Auth: no session → 401; another athlete's id → 403 `{ error: "forbidden" }` (staff/super user may).
 - Surprise: a missing or non-UUID `athleteId` → **200 `{ items: [], unread: 0 }` before the auth
   check**, so a bad id looks like an empty inbox, not an error. Always send the caller's own UUID.
-- Unknown athlete → `{ items: [], unread: 0 }`. Failure → 500 `{ error, items: [], unread: 0 }`.
+- Unknown athlete → `{ items: [], unread: 0 }`. Failure → 500 `{ error: "Failed to load notifications", code: "internal", items: [], unread: 0 }` — a fixed message, never the DB text (T111).
 
 ## `GET /api/notifications/unread?athleteId={uuid}` → `{ count }`
 - The app-icon badge: unread notification **pushes** (not folded: five likes count five)

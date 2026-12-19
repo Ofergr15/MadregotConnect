@@ -7,7 +7,6 @@ import {
   futureSlots,
   hoursPhrase,
   inviteState,
-  protocolInstructions,
   protocolLabel,
   reminderPromise,
   reminderTimes,
@@ -224,15 +223,5 @@ describe('telling the trainee what to run', () => {
     expect(protocolLabel('cooper')).toBe('טסט cooper');
   });
 
-  it('warns against the failure that makes the test useless', () => {
-    // Going out too hard produces a threshold that is too SLOW, which prices the whole first
-    // block too easy. The trainee cannot see that happening, so the screen has to say it.
-    expect(protocolInstructions('30min')).toContain('לא לפתוח חזק');
-    expect(protocolInstructions('30min')).toContain('חימום');
-  });
-
-  it('gives the 2000m its own instructions', () => {
-    expect(protocolInstructions('2000m')).toContain('2000');
-    expect(protocolInstructions('2000m')).not.toContain('30 דקות ריצה רצופה');
-  });
+  // How to run it is the screen's own copy: scheduledTestI18n.test.tsx.
 });

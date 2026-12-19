@@ -14,7 +14,7 @@ import { Sheet, Switch, SkeletonList, EmptyState } from '@/components/ui';
 import { SECTIONS, addDays, canEdit, israelHourToIso, type Owner, type Owners, type Section, type TimelineRow } from '@/lib/week-setup/model';
 import type { WeekSnapshot } from '@/lib/week-setup/server';
 import { normalizeWeekData } from '@/lib/week-setup/normalize';
-import { Btn, Chips, DAY_LONG, DAY_SHORT, Field, OwnerChip, Pill, Trail, WeekCard, dm, dowOf, hh, inputCls, type Tone } from './parts';
+import { Btn, Chips, Field, OwnerChip, Pill, Trail, WeekCard, dm, dowOf, hh, inputCls, useDayNames, type Tone } from './parts';
 import { STEPS, lastByStep, mineOf, weekOfAction, type LogEntry, type Step } from '@/lib/week-setup/log';
 import { pendingOf, type PlannedPoll } from '@/lib/week-setup/planned-polls';
 import { FOLDER_KINDS, KIND_LABEL, type FolderKind } from '@/lib/photos/folder-kind';
@@ -283,6 +283,7 @@ function Progress({ r, t }: { r: WeekSnapshot['readiness']; t: T }) {
 const PLAN_TONE: Record<WeekSnapshot['plan']['status'], Tone> = { none: 'todo', draft: 'warn', partial: 'warn', pushed: 'ok' };
 
 function WorkoutsCard({ d, m, t, lang, owner, planner, adminName, onDone, doneAlready }: { d: WeekSnapshot; m: Meta; t: T; lang: Lang; owner: React.ReactNode; planner: string; adminName: string; onDone?: () => Promise<boolean>; doneAlready: boolean }) {
+  const dayNames = useDayNames();
   // Kept in the week's log, so it is still "sent" after a reload (it used to be this tap's state).
   const [done, setDone] = useState(doneAlready);
   useEffect(() => { setDone(doneAlready); }, [doneAlready]);
@@ -303,7 +304,7 @@ function WorkoutsCard({ d, m, t, lang, owner, planner, adminName, onDone, doneAl
               <Link key={day.date} href={planner}
                 className={cn('relative flex min-w-0 flex-1 flex-col items-center gap-px rounded-xl px-0.5 pb-1.5 pt-[7px]',
                   day.quality ? 'bg-[#FCE9F2] shadow-[inset_0_0_0_1.5px_#C2185B44]' : day.team ? 'bg-brand-600/[0.07] shadow-[inset_0_0_0_1.5px_#1525FF33]' : 'bg-[#F4F5F8]')}>
-                <span className="text-[11px] font-bold text-ink-400">{DAY_SHORT[lang][day.dayOfWeek]}</span>
+                <span className="text-[11px] font-bold text-ink-400">{dayNames.short[day.dayOfWeek]}</span>
                 <b className="text-sm font-extrabold text-ink-900"><bdi dir="ltr">{km ? Math.round(km * 10) / 10 : '–'}</bdi></b>
                 <span className="w-full truncate text-center text-[9.5px] text-ink-400">{name}</span>
                 {day.team && <i className="mt-px text-[8.5px] font-extrabold not-italic text-brand-600">{t('team')}</i>}
@@ -329,6 +330,7 @@ function WorkoutsCard({ d, m, t, lang, owner, planner, adminName, onDone, doneAl
 // ── nutrition ───────────────────────────────────────────────────────────────────────
 
 function NutritionCard({ d, m, t, lang, owner, onUpload, skip }: { d: WeekSnapshot; m: Meta; t: T; lang: Lang; owner: React.ReactNode; onUpload: (f: File) => Promise<boolean>; skip?: React.ReactNode }) {
+  const dayNames = useDayNames();
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   // The days that have something to eat around: a team day, a one-day session, or guidance already written.
@@ -352,9 +354,9 @@ function NutritionCard({ d, m, t, lang, owner, onUpload, skip }: { d: WeekSnapsh
           const title = n.length ? n.map((x) => `${t(`nutritionWhen_${x.when}` as 'nutritionWhen_before')}: ${x.text}`).join(' · ') : what;
           return (
             <Link key={day.date} href={`/dashboard/day-session?date=${day.date}`} className="flex items-center gap-2 border-b border-[#F3F4F6] py-[9px] last:border-0">
-              <span className="w-[62px] shrink-0 text-xs font-extrabold text-ink-500">{DAY_SHORT[lang][day.dayOfWeek]} <bdi dir="ltr">{dm(day.date)}</bdi></span>
+              <span className="w-[62px] shrink-0 text-xs font-extrabold text-ink-500">{dayNames.short[day.dayOfWeek]} <bdi dir="ltr">{dm(day.date)}</bdi></span>
               <span className="flex min-w-0 flex-1 flex-col">
-                <b className="truncate text-[13.5px] font-bold text-ink-900">{title || DAY_LONG[lang][day.dayOfWeek]}</b>
+                <b className="truncate text-[13.5px] font-bold text-ink-900">{title || dayNames.long[day.dayOfWeek]}</b>
                 {!n.length && <span className="flex items-center gap-1 text-[11.5px] text-ink-400">{t('nutritionNone')}</span>}
               </span>
               <span className="grid h-[30px] w-[30px] shrink-0 place-items-center rounded-full bg-[#F2F3F6] text-ink-500">
@@ -374,11 +376,12 @@ function QualityCard({ d, m, t, lang, owner, onSave, onOpenFolder, onCreate }: {
   d: WeekSnapshot; m: Meta; t: T; lang: Lang; owner: React.ReactNode;
   onSave: (days: number[]) => Promise<boolean>; onOpenFolder: (date: string) => void; onCreate: (date: string, name: string) => Promise<boolean>;
 }) {
+  const dayNames = useDayNames();
   const [days, setDays] = useState<number[]>(d.qualityDays);
   useEffect(() => { setDays(d.qualityDays); }, [d.weekStart, d.qualityDays.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
   const dirty = days.join(',') !== d.qualityDays.join(',') || !d.qualityPicked;
   const toggle = (k: number) => setDays((v) => (v.includes(k) ? v.filter((x) => x !== k) : [...v, k].sort()));
-  const status = d.qualityPicked ? <Pill tone="ok">{d.qualityDays.map((k) => DAY_SHORT[lang][k]).join(' · ') || '—'}</Pill>
+  const status = d.qualityPicked ? <Pill tone="ok">{d.qualityDays.map((k) => dayNames.short[k]).join(' · ') || '—'}</Pill>
     : <Pill tone={d.qualityDays.length ? 'warn' : 'todo'}>{d.qualityDays.length ? t('qualityGuessed') : t('qualityNone')}</Pill>;
   return (
     <WeekCard icon={Star} color={COLORS.quality} title={t('sec_quality')} owner={owner} status={status} {...m}
@@ -389,7 +392,7 @@ function QualityCard({ d, m, t, lang, owner, onSave, onOpenFolder, onCreate }: {
           <button key={day.date} type="button" onClick={() => toggle(day.dayOfWeek)} aria-pressed={days.includes(day.dayOfWeek)}
             className={cn('min-h-[36px] rounded-xl px-2.5 text-[13px] font-bold',
               days.includes(day.dayOfWeek) ? 'bg-[#FCE9F2] text-[#C2185B] shadow-[inset_0_0_0_1.5px_#C2185B55]' : 'bg-[#F2F3F6] text-ink-500')}>
-            {DAY_SHORT[lang][day.dayOfWeek]} · <bdi dir="ltr">{dm(day.date)}</bdi>
+            {dayNames.short[day.dayOfWeek]} · <bdi dir="ltr">{dm(day.date)}</bdi>
           </button>
         ))}
       </div>
@@ -405,7 +408,7 @@ function QualityCard({ d, m, t, lang, owner, onSave, onOpenFolder, onCreate }: {
                 <button type="button" onClick={() => onOpenFolder(day.date)} className="flex min-w-0 flex-1 flex-col text-start">
                   <span className={cn('truncate text-[13.5px] font-bold', f?.skipped ? 'text-ink-400 line-through' : 'text-ink-900')}>{f?.name || day.folderName}</span>
                   <em className="text-[11.5px] not-italic text-ink-400">
-                    {DAY_SHORT[lang][k]} <bdi dir="ltr">{dm(day.date)}</bdi> · {f?.skipped ? t('folderSkipped') : made ? t('folderMade') : t('folderOpensAt')}
+                    {dayNames.short[k]} <bdi dir="ltr">{dm(day.date)}</bdi> · {f?.skipped ? t('folderSkipped') : made ? t('folderMade') : t('folderOpensAt')}
                   </em>
                 </button>
                 <button type="button" onClick={() => onOpenFolder(day.date)} aria-label={t('folderSheet')} className="grid h-[30px] w-[30px] shrink-0 place-items-center rounded-full bg-[#F2F3F6] text-ink-500">
@@ -426,6 +429,7 @@ function QualityCard({ d, m, t, lang, owner, onSave, onOpenFolder, onCreate }: {
 }
 
 function FolderSheet({ date, d, t, lang, admin, onClose, run }: { date: string | null; d: WeekSnapshot; t: T; lang: Lang; admin: boolean; onClose: () => void; run: (p: Promise<boolean>) => Promise<boolean> }) {
+  const dayNames = useDayNames();
   const day = date ? d.days.find((x) => x.date === date) : null;
   const f = date ? d.folders[date] : undefined;
   const [name, setName] = useState('');
@@ -449,7 +453,7 @@ function FolderSheet({ date, d, t, lang, admin, onClose, run }: { date: string |
       <div className="pb-2">
         <div className="flex justify-end"><Pill tone={f?.skipped ? 'pause' : made ? 'ok' : 'auto'}>{f?.skipped ? t('folderSkipped') : made ? t('folderMade') : t('folderOpensAt')}</Pill></div>
         <Field label={t('folderName')} hint={t('folderNameHint')}><input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} maxLength={120} /></Field>
-        <Field label={t('fDay')}><div className={inputCls}>{DAY_LONG[lang][day.dayOfWeek]} <bdi dir="ltr">{dm(day.date)}</bdi></div></Field>
+        <Field label={t('fDay')}><div className={inputCls}>{dayNames.long[day.dayOfWeek]} <bdi dir="ltr">{dm(day.date)}</bdi></div></Field>
         {!made && (
           <div className="mt-3 flex items-center justify-between text-sm font-semibold text-ink-900"><span>{t('tellEditors')}</span><Switch checked={tell} onChange={setTell} activeColor="bg-[#15803d]" /></div>
         )}
@@ -494,6 +498,7 @@ function NotificationsCard({ d, m, t, lang, owner, onOpen, onToggle, onApproveAl
   /** Only for who may approve (it failed quietly for everyone else, 10-24). */
   onApproveAll?: () => void;
 }) {
+  const dayNames = useDayNames();
   const pending = d.timeline.filter((r) => r.state === 'approve').length;
   return (
     <WeekCard icon={Bell} color={COLORS.notifications} title={t('sec_notifications')} owner={owner} {...m}
@@ -508,7 +513,7 @@ function NotificationsCard({ d, m, t, lang, owner, onOpen, onToggle, onApproveAl
           const sent = r.state === 'sent';
           return (
             <div key={r.key} className="flex items-center gap-2 border-b border-[#F3F4F6] py-[9px] last:border-0">
-              <span className="w-[62px] shrink-0 text-xs font-extrabold text-ink-500">{DAY_SHORT[lang][dowOf(r.date)]} <bdi dir="ltr">{hh(r.hour)}</bdi></span>
+              <span className="w-[62px] shrink-0 text-xs font-extrabold text-ink-500">{dayNames.short[dowOf(r.date)]} <bdi dir="ltr">{hh(r.hour)}</bdi></span>
               <button type="button" onClick={() => onOpen(r)} className="flex min-w-0 flex-1 flex-col text-start">
                 <b className={cn('truncate text-[13.5px] font-bold', off ? 'text-ink-300 line-through' : 'text-ink-900')}>{r.title}</b>
                 <span className="flex flex-wrap items-center gap-1 text-[11.5px] text-ink-400">
@@ -535,6 +540,7 @@ const audKey = (a: string) => (a === 'all' || a === 'noAnswer' || a === 'ranThis
 function NotifSheet({ row, d, t, lang, week, approver, onClose, run }: {
   row: TimelineRow | 'new' | null; d: WeekSnapshot; t: T; lang: Lang; week: string; approver: boolean; onClose: () => void; run: (p: Promise<boolean>) => Promise<boolean>;
 }) {
+  const dayNames = useDayNames();
   const isNew = row === 'new';
   const r = row && row !== 'new' ? row : null;
   const [title, setTitle] = useState('');
@@ -567,7 +573,7 @@ function NotifSheet({ row, d, t, lang, week, approver, onClose, run }: {
 
   return (
     <Sheet open={open} onOpenChange={(o) => { if (!o) onClose(); }}
-      title={isNew ? t('newNotif') : r ? t('notifSheet', { when: `${DAY_SHORT[lang][dowOf(r.date)]} ${hh(r.hour)}` }) : ''}>
+      title={isNew ? t('newNotif') : r ? t('notifSheet', { when: `${dayNames.short[dowOf(r.date)]} ${hh(r.hour)}` }) : ''}>
       {open && (
         <div className="pb-2">
           {r && <div className="flex items-center justify-between"><Pill tone={STATE_TONE[r.state]}>{t(`st_${r.state}`)}</Pill></div>}
@@ -580,9 +586,9 @@ function NotifSheet({ row, d, t, lang, week, approver, onClose, run }: {
                 <Field label={t('fDay')}>
                   {isNew || r?.stage === 'custom' ? (
                     <select className={inputCls} value={date} onChange={(e) => setDate(e.target.value)}>
-                      {d.days.map((x) => <option key={x.date} value={x.date}>{DAY_LONG[lang][x.dayOfWeek]} {dm(x.date)}</option>)}
+                      {d.days.map((x) => <option key={x.date} value={x.date}>{dayNames.long[x.dayOfWeek]} {dm(x.date)}</option>)}
                     </select>
-                  ) : <div className={inputCls}>{DAY_LONG[lang][dowOf(date)]} <bdi dir="ltr">{dm(date)}</bdi></div>}
+                  ) : <div className={inputCls}>{dayNames.long[dowOf(date)]} <bdi dir="ltr">{dm(date)}</bdi></div>}
                 </Field>
               </div>
               <div className="flex-1">
@@ -655,10 +661,11 @@ function NotifSheet({ row, d, t, lang, week, approver, onClose, run }: {
 // ── polls ───────────────────────────────────────────────────────────────────────────
 
 function PollsCard({ d, m, t, lang, owner, skip, onOpen }: { d: WeekSnapshot; m: Meta; t: T; lang: Lang; owner: React.ReactNode; skip?: React.ReactNode; onOpen: (p: PlannedPoll | 'new') => void }) {
+  const dayNames = useDayNames();
   // What is in the air this week and how many answered (mockup polls-proposal, 10-20). The
   // fixed weekly pack poll is gone: "מגיעים מחר?" asks attendance; a poll is any other question.
   const open = d.polls.filter((p) => p.open);
-  const day = (iso: string) => { const x = israelDateTime(iso); return `${DAY_LONG[lang][x.dow]} ${x.time}`; };
+  const day = (iso: string) => { const x = israelDateTime(iso); return `${dayNames.long[x.dow]} ${x.time}`; };
   return (
     <WeekCard icon={BarChart3} color={COLORS.polls} title={t('sec_polls')} owner={owner} {...m}
       status={<Pill tone={open.length ? 'ok' : pendingOf(d.plannedPolls).length ? 'auto' : 'pause'}>
@@ -675,7 +682,7 @@ function PollsCard({ d, m, t, lang, owner, skip, onOpen }: { d: WeekSnapshot; m:
               <span className="flex min-w-0 flex-1 flex-col">
                 <b dir="auto" className="truncate text-[13.5px] font-bold text-ink-900">{p.question || t('sec_polls')}</b>
                 <span className={cn('truncate text-[11.5px]', p.error ? 'font-bold text-[#AD3838]' : 'text-ink-400')}>
-                  {p.error ? t('pollFailed', { error: p.error }) : t('pollScheduled', { when: `${DAY_LONG[lang][at.dow]} ${at.time}${p.rides ? ` · ${t('pollRides')}` : ''}` })}
+                  {p.error ? t('pollFailed', { error: p.error }) : t('pollScheduled', { when: `${dayNames.long[at.dow]} ${at.time}${p.rides ? ` · ${t('pollRides')}` : ''}` })}
                 </span>
               </span>
               {!p.publishedAt && <Pencil className="h-4 w-4 shrink-0 text-ink-400" />}

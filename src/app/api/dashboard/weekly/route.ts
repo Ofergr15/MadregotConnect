@@ -11,6 +11,11 @@ import { rethrowIfDynamicBailout } from '@/lib/dynamic-bailout';
 import { getDisplayWeekStart, extractWorkouts, getWorkoutKm, buildWeekBreakdown, dedupeWorkoutsByDay } from '@/lib/plans/workout-parsing';
 import { academyOnlyReader, ownPlanRowsCount, withoutOwnRows } from '@/lib/plans/scope-server';
 import { daySessionWorkouts, mergeDaySessions } from '@/lib/day-session/week-merge';
+import { planCoachFor } from '@/lib/plans/plan-coach';
+import { groupNumberForAthlete } from '@/lib/plans/match-athlete-activities';
+import { breakdownForLane } from '@/lib/plans/lane-breakdown';
+import { weekTargetRange } from '@/lib/plans/week-target';
+import type { Lane } from '@/lib/academy/group-lane';
 
 // A coach pushes a new plan roughly once a week (weekly_plans has only 10
 // rows total, live-verified), so a few minutes of staleness is invisible to
@@ -45,7 +50,9 @@ async function handleGET(request: Request) {
     // PWA alike). An academy-only reader's result is still discarded below, exactly as before —
     // and so is its failure: the read is settled here and only rethrown for a reader who would
     // have awaited it before, so a throw still means 500 for them and nothing for anyone else.
-    const [{ data: plansDescRaw }, ownCounts, academyOnly, daySessionsAll] = await Promise.all([
+    // The caller's lane rides the same round trip: `weekTarget` is cut to it (Q-208). Settled
+    // here; a failed read leaves `weekTarget` null (the client keeps `weekTotalMax`), never a 500.
+    const [{ data: plansDescRaw }, ownCounts, academyOnly, daySessionsAll, laneRead] = await Promise.all([
       supabase
         .from('weekly_plans')
         .select('id, week_start_date, parsed_workouts, status, created_at, athlete_id')
@@ -58,6 +65,7 @@ async function handleGET(request: Request) {
       // An academy-only trainee (no club group) gets no club rows: their week is their own or none.
       academyOnlyReader(me),
       daySessionWorkouts(currentWeekStart).then((v) => ({ ok: true as const, v }), (e: unknown) => ({ ok: false as const, e })),
+      me ? groupNumberForAthlete(supabase as never, me, currentWeekStart).then((l) => ({ ok: true as const, lane: l as Lane }), () => ({ ok: false as const, lane: null })) : Promise.resolve({ ok: true as const, lane: null }),
     ]);
     const plansDesc = plansDescRaw ? withoutDraftsFor(rowsForReader(withoutOwnRows(plansDescRaw, ownCounts), me, academyOnly), !!caller.isStaff || !!caller.isSuperUser) : plansDescRaw;
     const plans = plansDesc ? [...plansDesc].reverse() : plansDesc;
@@ -103,12 +111,23 @@ async function handleGET(request: Request) {
     // arbitrary older week is not a week-over-week delta. No previous plan means
     // no comparison, which `weekDelta` already expresses as 0 (the pill hides).
     const prevPlan = uniquePlans.find(p => p.week_start_date === previousWeekStartStr);
+    // Who wrote the displayed week's plan (X4): a staff author from the plan-builder versions, else null.
+    const planCoachRead = planCoachFor(supabase as never, currentPlan?.id);
 
     // Per-day distances/types + every session of the displayed week — shared
     // with /api/plans/week so the Program page's arbitrary-week view can never
     // disagree with this dashboard chart's math.
     const { dailyDistances, sessions, typeDistribution, weekTotalMin, weekTotalMax, trainingDays } =
       buildWeekBreakdown(dayWorkouts.length ? mergeDaySessions(currentPlan?.parsed_workouts, dayWorkouts) : currentPlan?.parsed_workouts);
+
+    // The week's target band for the CALLER's lane (weekTargetRange: prescribed short end → everything
+    // at the long end), the same computation as the profile's planKm/planKmMax on /api/athletes/[id]/stats
+    // (breakdownForLane), so השבוע and the profile print one plan number (Q-208). `weekTotalMax` above
+    // stays the whole plan's ceiling for older builds. Null with no plan, or when the lane read failed.
+    const laneTarget = laneRead.ok && (currentPlan || dayWorkouts.length)
+      ? weekTargetRange({ hasPlan: true, ...breakdownForLane(currentPlan, laneRead.lane, dayWorkouts) })
+      : null;
+    const weekTarget = laneTarget ? { min: laneTarget.min, max: laneTarget.max } : null;
 
     // Previous week volume
     let prevWeekTotal = 0;
@@ -157,6 +176,8 @@ async function handleGET(request: Request) {
       dailyDistances,
       weekTotalMin: Math.round(weekTotalMin * 10) / 10,
       weekTotalMax: Math.round(weekTotalMax * 10) / 10,
+      // Additive (Q-208): `{ min, max }` of the caller's lane — see `laneTarget` above.
+      weekTarget,
       weekDelta,
       prevWeekTotal: Math.round(prevWeekTotal * 10) / 10,
       // Whether the displayed week actually HAS a plan. Everything above is
@@ -174,6 +195,9 @@ async function handleGET(request: Request) {
       // Lets the dashboard hero card show a "new workouts" badge for a
       // couple of days after the plan first went out.
       publishedAt: currentPlan?.status === 'pushed' ? currentPlan.created_at : null,
+      // The coach who wrote this week's plan, `{ id, name }` — null when there is no plan, no
+      // recorded author, or the author is not staff (lib/plans/plan-coach.ts). Additive.
+      planCoach: await planCoachRead,
     });
   } catch (error) {
     rethrowIfDynamicBailout(error);

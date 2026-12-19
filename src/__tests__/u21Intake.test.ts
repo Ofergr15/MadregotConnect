@@ -29,6 +29,22 @@ describe('ageOn / ageBand', () => {
     expect(ageOn('2008-02-30', NOW)).toBeNull();
     expect(ageOn('nope', NOW)).toBeNull();
   });
+  // The birthday turns at Israeli midnight, not when the UTC day turns (02:00 winter / 03:00 summer).
+  it.each([
+    ['winter, 16th', '2010-11-20', '2026-11-19T23:59:00+02:00', '2026-11-20T00:30:00+02:00', 15],
+    ['winter, 18th', '2008-11-20', '2026-11-19T23:59:00+02:00', '2026-11-20T00:30:00+02:00', 17],
+    ['summer, 16th', '2010-06-20', '2026-06-19T23:59:00+03:00', '2026-06-20T00:30:00+03:00', 15],
+    ['summer, 18th', '2008-06-20', '2026-06-19T23:59:00+03:00', '2026-06-20T00:30:00+03:00', 17],
+  ])('%s birthday: 23:59 Israel is the day before, 00:30 Israel is the day', (_label, birth, before, after, ageBefore) => {
+    expect(ageOn(birth, new Date(before))).toBe(ageBefore);
+    expect(ageOn(birth, new Date(after))).toBe(ageBefore + 1);
+  });
+  it('00:30 Israel on the 16th birthday passes intake; 23:59 the night before does not', () => {
+    const b = { birthDate: '2010-11-20' };
+    expect(validateU21Intake('basic', adult(b), new Date('2026-11-20T00:30:00+02:00')).age).toBe(16);
+    expect(validateU21Intake('basic', adult(b), new Date('2026-11-20T00:30:00+02:00')).errors.birthDate).toBeUndefined();
+    expect(validateU21Intake('basic', adult(b), new Date('2026-11-19T23:59:00+02:00')).errors.birthDate).toBeDefined();
+  });
   it('bands', () => {
     expect(ageBand(15)).toBe('under16');
     expect(ageBand(17)).toBe('16-17');
@@ -61,6 +77,11 @@ describe('validateU21Intake', () => {
   it('does not ask an adult for a guardian', () => {
     expect(fieldVisible('guardianName', {}, 19)).toBe(false);
     expect(fieldVisible('guardianName', {}, 16)).toBe(true);
+  });
+  it('accepts a missing or empty phone (App Review 5.1.1(v))', () => {
+    expect(validateU21Intake('pro', adult({ phone: undefined }), NOW).ok).toBe(true);
+    expect(validateU21Intake('pro', adult({ phone: '  ' }), NOW).ok).toBe(true);
+    expect(validateU21Intake('pro', adult({ phone: '050-1234567' }), NOW).ok).toBe(true);
   });
   it('rejects bad email, phone, options and missing safety answers', () => {
     const r = validateU21Intake('pro', adult({ email: 'x', phone: '123', runsPerWeek: '9', chestPain: undefined }), NOW);

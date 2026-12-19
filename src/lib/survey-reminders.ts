@@ -50,7 +50,9 @@ export type ClosePreset = 'today' | 'tomorrow' | 'week';
 /** What each quick button fills in: today 22:00, tomorrow 20:00, a week from today 20:00. */
 export function closePreset(p: ClosePreset, now: Date = new Date()): { date: string; time: string } {
   const days = p === 'today' ? 0 : p === 'tomorrow' ? 1 : 7;
-  const { date } = israelDateTime(new Date(now.getTime() + days * 86_400_000).toISOString());
+  // Calendar days, read at noon: 24 hours on is the wrong date near midnight at a clock change.
+  const t = israelParts(now.getTime());
+  const { date } = israelDateTime(new Date(israelWallToUtc(t.y, t.m, t.d + days, 12, 0)).toISOString());
   return { date, time: p === 'today' ? '22:00' : '20:00' };
 }
 
@@ -58,8 +60,8 @@ export function closePreset(p: ClosePreset, now: Date = new Date()): { date: str
 export function outOfNight(ms: number): { ms: number; moved: boolean } {
   const p = israelParts(ms);
   if (p.h >= MORNING && p.h < NIGHT_FROM) return { ms, moved: false };
-  const morning = israelWallToUtc(p.y, p.m, p.d, MORNING, 0);
-  return { ms: p.h < MORNING ? morning : israelWallToUtc(p.y, p.m, p.d, MORNING, 0) + 86_400_000, moved: true };
+  // The next calendar day, not 24 hours on: the night the clocks move is 23 or 25 hours long.
+  return { ms: israelWallToUtc(p.y, p.m, p.h < MORNING ? p.d : p.d + 1, MORNING, 0), moved: true };
 }
 
 export interface PlannedReminder {
@@ -109,4 +111,12 @@ export function readReminders(raw: unknown): { picked: ReminderKey[]; custom: st
   const picked = Array.isArray(r.picked) ? REMINDER_KEYS.filter((k) => (r.picked as unknown[]).includes(k)) : [];
   const custom = Array.isArray(r.custom) ? (r.custom as unknown[]).filter((c): c is string => typeof c === 'string' && Number.isFinite(Date.parse(c))).slice(0, 5) : [];
   return { picked, custom };
+}
+
+const HE_DAYS = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'];
+/** "ד׳ 18.11 · 20:00" for a survey's close/reminder time; '' for a missing or malformed timestamp (QA 11-17). */
+export function surveyWhen(iso: string | null | undefined, days: readonly string[] = HE_DAYS): string {
+  if (!iso || Number.isNaN(Date.parse(iso))) return '';
+  const x = israelDateTime(iso);
+  return `${days[x.dow]} ${Number(x.date.slice(8, 10))}.${Number(x.date.slice(5, 7))} · ${x.time}`;
 }

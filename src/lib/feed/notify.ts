@@ -1,9 +1,14 @@
 import { createServerClient } from '@/lib/supabase/server';
+import { audienceGroupOf } from './audience';
 import { notifyAthlete } from '@/lib/push';
-import { feedInteractionCopy, kudosCopy, mentionCopy } from '@/lib/notifications/copy';
+import { feedInteractionCopy, kudosCopy, mentionCopy, threadReplyCopy } from '@/lib/notifications/copy';
 import { uniqueMentionedAthleteIds, mentionPreview } from '@/lib/feed/mentions';
 import { recipientsWhoBlocked } from '@/lib/moderation/blocks';
 import { isTestAccount } from '@/lib/athletes/test-accounts';
+import { sameWorldRecipients } from '@/lib/youth/world';
+import { isFeatureEnabled } from '@/lib/features/server';
+import { isStaffRole } from '@/lib/constants';
+import { KIND_CATEGORY } from '@/lib/notifications/prefs';
 
 export interface FeedInteractionInput {
   authorAthleteId: string | null;
@@ -49,8 +54,27 @@ export function shouldNotifyFeedInteraction(input: FeedInteractionInput): boolea
   return !!authorAthleteId && authorAthleteId !== actorAthleteId;
 }
 
-/** The history kinds a like is stored under (likeAnnouncement): a run's ❤️ is a kudos. */
-const LIKE_KINDS = ['like', 'kudos'];
+/** The history kinds a like is stored under (likeAnnouncement): a run's ❤️ is a kudos, a coach's is its own (Q-012). */
+const LIKE_KINDS = ['like', 'kudos', 'coach_kudos'];
+
+/**
+ * Q-012: is this a coach reacting to a runner's own run? Then it goes out as `coach_kudos` / `coach_comment`,
+ * which the runner's `coach` switch governs, instead of the social kinds under `teammates`.
+ *
+ * Runs only (a like on a post or a birthday is social whoever gave it), and only to a runner: between two staff
+ * members it stays social, or every colleague's like would get past the staff-quiet `teammates` default
+ * (prefs.ts STAFF_QUIET_CATEGORIES). A failed read answers false: the notice still goes out, as it always did.
+ */
+async function isCoachOnRunnersRun(itemType: string | null | undefined, actorId: string, runnerId: string | null | undefined): Promise<boolean> {
+  if (itemType !== 'activity' || !runnerId || runnerId === actorId) return false;
+  try {
+    const { data } = await createServerClient().from('athletes').select('id, role').in('id', [actorId, runnerId]);
+    const roles = new Map(((data || []) as Array<{ id: string; role: string | null }>).map((a) => [a.id, a.role]));
+    return roles.has(runnerId) && isStaffRole(roles.get(actorId)) && !isStaffRole(roles.get(runnerId));
+  } catch {
+    return false;
+  }
+}
 
 /** Has `author` already been notified that `actor` liked this item? Errors count as "no". */
 async function alreadyToldOfLike(author: string, actor: string, feedItemId: string): Promise<boolean> {
@@ -79,13 +103,17 @@ export async function notifyFeedInteraction(opts: {
   kind: 'like' | 'comment';
   /** Comment text, used to preview the comment in the notification body. */
   commentBody?: string;
-  /** `feed_items.type`, so a like on a run is announced as a kudos. */
+  /** `feed_items.type`: a like on a run is announced as a kudos, and a coach's reaction to one is the coach's (Q-012). */
   itemType?: string | null;
 }): Promise<void> {
   const { feedItemId, authorAthleteId, actorAthleteId, actorName, kind, commentBody, itemType } = opts;
   if (!shouldNotifyFeedInteraction(opts)) return;
   // A test account's likes/comments never reach a real member (migration 201).
   if (await isTestAccount(createServerClient(), actorAthleteId)) return;
+  // U21 youth closed world (migration 414): no like/comment notice across worlds (staff excepted).
+  if (authorAthleteId && (await sameWorldRecipients(createServerClient(), actorAthleteId, [authorAthleteId])).length === 0) return;
+  // An author who blocked the actor isn't told of their like/kudos/comment (same check as mentions; fails open).
+  if ((await recipientsWhoBlocked(createServerClient(), actorAthleteId, [authorAthleteId as string])).size > 0) return;
 
   const { isKudos, historyKind } = likeAnnouncement(itemType);
   const asKudos = kind === 'like' && isKudos;
@@ -95,9 +123,12 @@ export async function notifyFeedInteraction(opts: {
   // for the same teammate on the same run. Comments are each new, so only likes.
   if (kind === 'like' && await alreadyToldOfLike(authorAthleteId as string, actorAthleteId, feedItemId)) return;
 
+  const fromCoach = await isCoachOnRunnersRun(itemType, actorAthleteId, authorAthleteId);
+  const sentKind = kind === 'like' ? (fromCoach ? 'coach_kudos' : historyKind) : (fromCoach ? 'coach_comment' : kind);
+
   await notifyAthlete({
     athleteId: authorAthleteId as string,
-    kind: kind === 'like' ? historyKind : kind,
+    kind: sentKind,
     actorAthleteId,
     copy: (locale) => (asKudos
       ? kudosCopy(locale, { name: actorName })
@@ -110,8 +141,10 @@ export async function notifyFeedInteraction(opts: {
     tag: `feed-${kind}-${feedItemId}`,
     // Same "what my teammates are up to" bucket as notifyTeammatesOfActivity
     // — a like/comment is exactly this kind of low-stakes social ping, and
-    // it shouldn't be forced-on when nothing else here is.
-    category: 'teammates',
+    // it shouldn't be forced-on when nothing else here is. A coach's, on the
+    // runner's own run, is `coach` (Q-012). Read off the kind, so the push and
+    // the badge can't disagree about which switch governs it.
+    category: KIND_CATEGORY[sentKind],
   });
 }
 
@@ -162,8 +195,11 @@ export async function notifyMentions(opts: {
   actorAthleteId: string;
   actorName: string;
   kind: 'post' | 'comment';
+  /** The commented item's author and `feed_items.type` (Q-012, see below). Omitted for a new post. */
+  itemAuthorId?: string | null;
+  itemType?: string | null;
 }): Promise<void> {
-  const { feedItemId, actorAthleteId, actorName, kind } = opts;
+  const { feedItemId, actorAthleteId, actorName, kind, itemAuthorId, itemType } = opts;
   const notification = buildMentionNotification(opts);
   if (!notification) return;
   const { body: preview } = notification;
@@ -171,26 +207,121 @@ export async function notifyMentions(opts: {
   const blockers = await recipientsWhoBlocked(createServerClient(), actorAthleteId, notification.mentionedIds);
   const mentionedIds = notification.mentionedIds.filter((id) => !blockers.has(id));
 
+  // A coach tagging the runner in a comment on that runner's own run: the mention replaces the comment push
+  // (authorAlsoTagged), so for the runner it has to be the coach's comment too. Anyone else tagged: a mention.
+  const coachCommentTo = itemAuthorId && mentionedIds.includes(itemAuthorId)
+    && await isCoachOnRunnersRun(itemType, actorAthleteId, itemAuthorId) ? itemAuthorId : null;
+
   await Promise.all(
-    mentionedIds.map((athleteId) =>
-      notifyAthlete({
+    mentionedIds.map((athleteId) => {
+      const sentKind = athleteId === coachCommentTo ? 'coach_comment' : 'mention';
+      return notifyAthlete({
         athleteId,
-        kind: 'mention',
+        kind: sentKind,
         actorAthleteId,
         // One preview shared by everyone tagged; only the title follows each
         // recipient's own language.
         copy: (locale) => ({ ...mentionCopy(locale, { name: actorName, kind }), body: preview }),
         url: `/feed?item=${feedItemId}`,
         tag: `feed-mention-${feedItemId}-${athleteId}`,
-        category: 'teammates',
-      }),
-    ),
+        category: KIND_CATEGORY[sentKind],
+      });
+    }),
   );
+}
+
+/** SC-1: the flag (club rollout, resolved for the commenter) that turns on thread-reply notifications. */
+export const THREAD_REPLIES_FEATURE = 'notif_thread_replies' as const;
+
+/**
+ * SC-1, pure: who else hears about a new comment — everyone who commented on the item before, once each.
+ * Never the commenter, never the item's author (notifyFeedInteraction tells them, or the mention does), and never
+ * someone this comment tags (the mention push says more — one push per person per comment).
+ */
+export function threadReplyRecipients(input: {
+  commenterIds: ReadonlyArray<string | null | undefined>;
+  actorAthleteId: string;
+  authorAthleteId: string | null;
+  mentionedIds: readonly string[];
+}): string[] {
+  const skip = new Set<string>([input.actorAthleteId, ...input.mentionedIds]);
+  if (input.authorAthleteId) skip.add(input.authorAthleteId);
+  const out: string[] = [];
+  for (const id of input.commenterIds) {
+    if (typeof id !== 'string' || !id || skip.has(id)) continue;
+    skip.add(id);
+    out.push(id);
+  }
+  return out;
+}
+
+/**
+ * SC-1: a new comment notifies the thread's earlier participants (flag notif_thread_replies, off = nothing here).
+ * The same gates as a comment push to the author — a test-account actor reaches nobody; notifyAthlete applies the
+ * youth world, pending actors, the `teammates` category switch and quiet hours — plus: someone who blocked the
+ * commenter is not told, and on a pack-only post only people who may still see it (the pack, staff) are.
+ * Best-effort; never throws.
+ */
+export async function notifyThreadParticipants(opts: {
+  feedItemId: string;
+  authorAthleteId: string | null;
+  audienceGroupId?: string | null;
+  actorAthleteId: string;
+  actorName: string;
+  commentBody: string;
+}): Promise<number> {
+  const { feedItemId, authorAthleteId, actorAthleteId, actorName, commentBody } = opts;
+  try {
+    const db = createServerClient();
+    if (!(await isFeatureEnabled(THREAD_REPLIES_FEATURE, actorAthleteId, db).catch(() => false))) return 0;
+    if (await isTestAccount(db, actorAthleteId)) return 0;
+    const { data, error } = await db
+      .from('feed_comments')
+      .select('athlete_id')
+      .eq('feed_item_id', feedItemId)
+      .is('deleted_at', null)
+      .order('created_at', { ascending: true })
+      .limit(500);
+    if (error) return 0;
+    let ids = threadReplyRecipients({
+      commenterIds: ((data || []) as Array<{ athlete_id: string | null }>).map((r) => r.athlete_id),
+      actorAthleteId,
+      authorAthleteId,
+      mentionedIds: uniqueMentionedAthleteIds(commentBody, actorAthleteId),
+    });
+    if (ids.length === 0) return 0;
+    if (opts.audienceGroupId) {
+      // A pack-only post: fail closed — only the pack and staff, as they read it now.
+      const { data: rows, error: e2 } = await db.from('athletes').select('id, group_id, role').in('id', ids);
+      if (e2) return 0;
+      const ok = new Set(((rows || []) as Array<{ id: string; group_id: string | null; role: string | null }>)
+        .filter((a) => isStaffRole(a.role) || a.group_id === opts.audienceGroupId)
+        .map((a) => a.id));
+      ids = ids.filter((id) => ok.has(id));
+    }
+    const blockers = await recipientsWhoBlocked(db, actorAthleteId, ids);
+    ids = ids.filter((id) => !blockers.has(id));
+    for (let i = 0; i < ids.length; i += 10) {
+      await Promise.all(ids.slice(i, i + 10).map((athleteId) => notifyAthlete({
+        athleteId,
+        kind: 'comment',
+        actorAthleteId,
+        copy: (locale) => threadReplyCopy(locale, { name: actorName, commentBody }),
+        url: `/feed?item=${feedItemId}`,
+        tag: `feed-comment-${feedItemId}`,
+        category: 'teammates',
+      })));
+    }
+    return ids.length;
+  } catch (err) {
+    console.error('Feed thread-reply notify error:', err);
+    return 0;
+  }
 }
 
 export async function loadFeedItemMeta(
   feedItemId: string,
-): Promise<{ authorAthleteId: string | null; type: string | null } | null> {
+): Promise<{ authorAthleteId: string | null; type: string | null; audienceGroupId?: string | null } | null> {
   const supabase = createServerClient();
   const { data } = await supabase
     .from('feed_items')
@@ -205,5 +336,7 @@ export async function loadFeedItemMeta(
   return {
     authorAthleteId: data.author_athlete_id ?? (typeof honoree === 'string' ? honoree : null),
     type: (data.type as string) ?? null,
+    // T121: the pack a pack-only post is for (lib/feed/audience.ts) — the like/comment routes check it.
+    audienceGroupId: audienceGroupOf(data.payload),
   };
 }

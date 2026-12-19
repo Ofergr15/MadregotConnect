@@ -344,11 +344,12 @@ function WeekCard({ w, today, thresholdSec, referenceSec, isNext, onOpen }: {
  * and "שבוע שלם מהקבוצה" — the whole group week written as the trainee's own, re-paced, after
  * which the coach edits single days (copy-week, fromClub).
  */
-function GroupWeek({ athleteId, weekStart, days, today, name, replaces, onTake, onDone }: {
+export function GroupWeek({ athleteId, weekStart, days, today, name, replaces, onTake, onDone }: {
   athleteId: string; weekStart: string; days: Array<{ date: string; name: string }>; today: string; name: string;
   replaces: boolean; onTake: (date: string) => void; onDone: () => void;
 }) {
   const t = useTranslations('workoutBook');
+  const tg = useTranslations('weekBoard');
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -361,11 +362,11 @@ function GroupWeek({ athleteId, weekStart, days, today, name, replaces, onTake, 
       });
       const body = await res.json().catch(() => ({}));
       const r = body?.results?.[0];
-      setMsg(res.ok && r && r.status !== 'failed' ? `השבוע של הקבוצה נכתב ל־${name} — אפשר לערוך כל יום` : 'לא הצליח — נסו שוב');
+      setMsg(res.ok && r && r.status !== 'failed' ? tg('copied', { name }) : tg('failed'));
       setConfirm(false);
       if (res.ok) onDone();
     } catch {
-      setMsg('לא הצליח — נסו שוב');
+      setMsg(tg('failed'));
     } finally {
       setBusy(false);
     }
@@ -373,20 +374,20 @@ function GroupWeek({ athleteId, weekStart, days, today, name, replaces, onTake, 
   return (
     <section className="rounded-[18px] bg-white px-4 py-3 shadow-sm">
       <div className="flex items-center justify-between gap-2">
-        <b className="text-[15px] text-ink-900">השבוע של הקבוצה</b>
+        <b className="text-[15px] text-ink-900">{tg('groupWeek')}</b>
         <Hotspot id="week-from-club" title={HOTSPOTS['week-from-club'].title} body={HOTSPOTS['week-from-club'].body} className="shrink-0">
           <button type="button" disabled={busy} onClick={() => (replaces ? setConfirm(true) : void copyAll())}
             className="min-h-[40px] shrink-0 rounded-full bg-[#F3EEFF] px-3.5 text-[13px] font-extrabold text-[#7C3AED] disabled:opacity-60">
-            ⧉ שבוע שלם מהקבוצה
+            {tg('wholeWeek')}
           </button>
         </Hotspot>
       </div>
       {confirm && (
         <div className="mt-2 rounded-xl bg-[#FDF0E2] px-3 py-2.5 text-[13px] font-bold text-[#8A4308]">
-          זה מחליף את השבוע שכבר נשלח ל־{name}.
+          {tg('replaceWarning', { name })}
           <div className="mt-2 flex gap-2">
-            <button type="button" disabled={busy} onClick={() => void copyAll()} className="min-h-[40px] rounded-xl bg-brand-600 px-4 text-[13px] font-extrabold text-white">{busy ? '…' : 'להחליף'}</button>
-            <button type="button" onClick={() => setConfirm(false)} className="min-h-[40px] rounded-xl bg-white px-3 text-[13px] font-extrabold text-ink-700">ביטול</button>
+            <button type="button" disabled={busy} onClick={() => void copyAll()} className="min-h-[40px] rounded-xl bg-brand-600 px-4 text-[13px] font-extrabold text-white">{busy ? '…' : tg('replace')}</button>
+            <button type="button" onClick={() => setConfirm(false)} className="min-h-[40px] rounded-xl bg-white px-3 text-[13px] font-extrabold text-ink-700">{tg('cancel')}</button>
           </div>
         </div>
       )}
@@ -400,7 +401,7 @@ function GroupWeek({ athleteId, weekStart, days, today, name, replaces, onTake, 
             <span className="min-w-0 flex-1 truncate text-[13px] text-ink-400" dir="auto">{d.name}</span>
             {d.date >= today && (
               <button type="button" onClick={() => onTake(d.date)} className="min-h-[44px] shrink-0 text-[12.5px] font-extrabold text-brand-600">
-                לקחת ולהתאים ›
+                {tg('takeAndAdjust')}
               </button>
             )}
           </div>

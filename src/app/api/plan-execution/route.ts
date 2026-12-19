@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { resolveExecutionSummaries, resolveExecutionVerdict } from '@/lib/plan-execution/resolve';
+import { paceBandOn, paceBandTolerancesFor, paceBandTolerancesForActivities } from '@/lib/pace-band/server';
 
 export const dynamic = 'force-dynamic';
 
@@ -54,6 +55,8 @@ export async function GET(request: Request) {
     // instead of in front of it (lab 2026-10-17).
     const settingsRead = loadAcademySettings();
     settingsRead.catch(() => {});
+    // `pace_band_setting`, read alongside the same way: one fixed row, no round trip of its own.
+    const bandFlag = paceBandOn(supabase);
 
     if (activityId) {
       const { data: row, error } = await supabase
@@ -69,7 +72,8 @@ export async function GET(request: Request) {
 
       // Read-only while an admin views the app as somebody (lib/auth/view-as.ts):
       // the verdict is computed, and no match or lap cache is written for it.
-      const { tolerances } = await settingsRead;
+      // The pace band: the club's (±10) while `pace_band_setting` is off, else this runner's (lib/pace-band).
+      const tolerances = await paceBandTolerancesFor(supabase, (await settingsRead).tolerances, [row.athlete_id], await bandFlag);
       const verdict = await resolveExecutionVerdict(supabase, activityId, tolerances, { readOnly: !!caller.viewingAsBy });
       if (!verdict) return NextResponse.json({ error: 'not found' }, { status: 404 });
       return NextResponse.json({ verdict });
@@ -92,7 +96,10 @@ export async function GET(request: Request) {
       allowed = (mine || []).map((row) => row.id);
     }
 
-    const { tolerances } = await settingsRead;
+    const base = (await settingsRead).tolerances;
+    const tolerances = caller.isSuperUser || caller.isStaff
+      ? await paceBandTolerancesForActivities(supabase, base, allowed, await bandFlag)
+      : await paceBandTolerancesFor(supabase, base, caller.athleteId ? [caller.athleteId] : [], await bandFlag);
     const summaries = await resolveExecutionSummaries(supabase, allowed, tolerances);
     return NextResponse.json({ summaries });
   } catch (error: unknown) {

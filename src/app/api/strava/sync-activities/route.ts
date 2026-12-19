@@ -10,6 +10,7 @@
  * handler's own comment — the POST path only reaches an athlete's backlog when
  * that athlete personally opens the app.
  */
+import { omitStoredGps, youthGpsStoreGuard } from '@/lib/youth/no-gps-store';
 import { NextResponse } from 'next/server';
 import { isStravaStrength } from '@/lib/activities/kinds';
 import { syncStravaStrength } from '@/lib/activities/strength-sync';
@@ -34,7 +35,7 @@ import { checkAndAwardChallenges } from '@/lib/challenges/engine';
 import { notifyTeammatesOfActivity } from '@/lib/push';
 import { checkShoeAlert } from '@/lib/shoes';
 import { notifyMainWorkoutFeedback } from '@/lib/post-workout';
-import { hasCrossSourceDuplicate } from '@/lib/activity-dedup';
+import { matchesStoredActivity, type StoredActivity } from '@/lib/activity-dedup';
 import { requireCallerForAthlete, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { looksLikeAuthFailure, markProviderAuthFailed, markProviderSynced } from '@/lib/providers/health';
 import { fillMissingProfileFields, stravaProfileFields } from '@/lib/providers/profile';
@@ -84,6 +85,8 @@ export async function runStravaSyncRequest(request: Request) {
     // Strava quota up from the outside.
     const recentOnly = !!body?.recentOnly;
     const supabase = createServerClient();
+    // S5 (flag `youth_no_gps_store`, off): no GPS stored for a U21 youth's run (lib/youth/no-gps-store.ts).
+    const noYouthGps = await youthGpsStoreGuard(supabase);
 
     // .returns<any[]>() — cols is a runtime string (not a literal), so Supabase
     // can't infer a field-shaped row type from it; that would otherwise fall
@@ -112,6 +115,8 @@ export async function runStravaSyncRequest(request: Request) {
       athleteId: string;
       name: string;
       synced: number;
+      /** The stored credential is dead: the member has to reconnect, a retry won't help. */
+      authFailed?: boolean;
       fetched?: number;
       runs?: number;
       /** Strength sessions stored (flag strength_training). */
@@ -187,6 +192,7 @@ export async function runStravaSyncRequest(request: Request) {
             athleteId: athlete.id,
             name: athlete.name,
             synced: 0,
+            authFailed: true,
             error: 'Token refresh failed',
           });
           continue;
@@ -221,7 +227,7 @@ export async function runStravaSyncRequest(request: Request) {
           console.error('Strava strength sync failed (runs continue):', e);
         }
 
-        type ExistingRow = { id: string; strava_activity_id: number | null; source: string | null; laps: unknown; strava_gpx_url?: string | null };
+        type ExistingRow = StoredActivity & { id: string; strava_activity_id: number | null; garmin_activity_id?: number | null; source: string | null; laps: unknown; strava_gpx_url?: string | null };
         let hasGpxColumn = true;
         // Every stored row, paged (task 194): past PostgREST's silent 1000-row cap
         // the older runs were missing from existingByStrava, so each sync treated
@@ -235,13 +241,13 @@ export async function runStravaSyncRequest(request: Request) {
           .returns<ExistingRow[]>());
         let existing: ExistingRow[];
         try {
-          existing = await readExisting('id, strava_activity_id, source, start_time, laps, strava_gpx_url');
+          existing = await readExisting('id, strava_activity_id, garmin_activity_id, source, start_time, distance, duration, laps, strava_gpx_url');
         } catch (existingError) {
           if (!isMissingColumnError(existingError as { code?: string; message?: string })) throw existingError;
           // Pre-migration-051 database. Without this fallback the lookup came
           // back empty, every run looked new, and enrichment never ran.
           hasGpxColumn = false;
-          existing = await readExisting('id, strava_activity_id, source, start_time, laps');
+          existing = await readExisting('id, strava_activity_id, garmin_activity_id, source, start_time, distance, duration, laps');
         }
 
         const existingByStrava = new Map<number, { id: string; needsEnrich: boolean }>();
@@ -281,6 +287,18 @@ export async function runStravaSyncRequest(request: Request) {
         }
         let routesAdded = 0;
 
+        // The cross-source twin check below, against rows already in hand (Sentry WEB-6).
+        // It used to be one athlete_activities query PER new run, and a run that has a
+        // Garmin twin is skipped, never stored under its strava_activity_id — so it is
+        // "new" again on every sync. An athlete with both providers re-ran that query
+        // for every Garmin-exported run in the window, every poll and every app open:
+        // up to ~150 sequential reads in one invocation. `existing` is already every
+        // row this athlete has (paged), so the same comparison runs in memory. Runs
+        // inserted by this loop join the pool, exactly as the per-run query saw them.
+        const twinPool: StoredActivity[] = (existing || []).map((e) => ({
+          start_time: e.start_time, distance: e.distance, duration: e.duration,
+        }));
+
         let synced = 0;
         let skippedDistanceless = 0;
         const insertErrors: string[] = [];
@@ -300,7 +318,7 @@ export async function runStravaSyncRequest(request: Request) {
               const route = routeFromSummaryPolyline(a.map?.summary_polyline);
               // Nothing to draw and the flag already admits it: leave the row
               // alone instead of writing the same `false` back on every sync.
-              if (route || claimsRoute) {
+              if ((route || claimsRoute) && !noYouthGps(athlete.id)) {
                 const { error: routeError } = await supabase
                   .from('athlete_activities')
                   .update(
@@ -369,7 +387,7 @@ export async function runStravaSyncRequest(request: Request) {
           // `elapsed_time` (not moving_time): the overlap test compares wall clock
           // against the other source's stored duration, and a run's moving time is
           // shorter than the span it actually occupied.
-          if (await hasCrossSourceDuplicate(supabase, athlete.id, a.start_date_local, distanceM, a.elapsed_time)) {
+          if (matchesStoredActivity(twinPool, a.start_date_local, distanceM, a.elapsed_time)) {
             continue;
           }
 
@@ -385,7 +403,7 @@ export async function runStravaSyncRequest(request: Request) {
           // garmin_activity_id is NOT NULL + UNIQUE(athlete_id, garmin_activity_id).
           // Never reuse a shared sentinel like -1 — that only lets one Strava row insert.
           // Negative Strava id stays out of the positive Garmin id space.
-          const row = {
+          const fullRow = {
             athlete_id: athlete.id,
             strava_activity_id: a.id,
             garmin_activity_id: -a.id,
@@ -423,6 +441,7 @@ export async function runStravaSyncRequest(request: Request) {
             has_polyline: !!route,
             shoe_id: athlete.active_shoe_id || null,
           };
+          const row = noYouthGps(athlete.id) ? omitStoredGps(fullRow) : fullRow;
 
           let { data: inserted, error: insertError } = await supabase
             .from('athlete_activities')
@@ -453,6 +472,7 @@ export async function runStravaSyncRequest(request: Request) {
           }
           // Another overlapping sync inserted it after our initial lookup.
           if (!inserted) continue;
+          twinPool.push({ start_time: row.start_time, distance: row.distance, duration: row.duration });
 
           // Notify group teammates this athlete just finished a run — only
           // reachable here because `row` is a genuinely NEW insert (every

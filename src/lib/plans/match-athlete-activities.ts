@@ -5,6 +5,7 @@ import { loadPackLanes } from '@/lib/groups/pack-history';
 import { matchActivityParts, type MatchableActivity } from './activity-matcher';
 import { activityLocalDay } from '@/lib/utils';
 import { normalizeParsedWorkouts } from './normalize-plan';
+import { PLAN_STATUSES } from './plan-status';
 import {
   pairByGarminWorkoutId,
   type ActivityWithGarminWorkout,
@@ -50,6 +51,10 @@ type ActivityRow = MatchableActivity & ActivityWithGarminWorkout & ActivityWithP
  */
 const PROVIDER_PLAN_RETRY_MS = 10 * 60_000;
 let providerPlanMissingUntil = 0;
+/** Test seam: forget that a pre-138 database was seen (the probe is module state). */
+export function resetProviderPlanProbe(): void {
+  providerPlanMissingUntil = 0;
+}
 
 /**
  * The athlete's activities, with the Garmin workout id when the database has that
@@ -256,7 +261,7 @@ export async function findComputedActivityMatch(
   const { data: planRows, error: planError } = await supabase
     .from('weekly_plans')
     .select('id, week_start_date, athlete_id, parsed_workouts, created_at')
-    .in('status', ['pushed', 'partial'])
+    .in('status', PLAN_STATUSES)
     .or(`athlete_id.eq.${athleteId},athlete_id.is.null`)
     .order('created_at', { ascending: false });
   if (planError) throw planError;
@@ -370,7 +375,7 @@ export async function matchAthleteActivities(
   const { data: planRows, error: planError } = await supabase
     .from('weekly_plans')
     .select('id, week_start_date, athlete_id, parsed_workouts, created_at')
-    .in('status', ['pushed', 'partial'])
+    .in('status', PLAN_STATUSES)
     .or(`athlete_id.eq.${athleteId},athlete_id.is.null`)
     .order('created_at', { ascending: false });
   if (planError) throw planError;

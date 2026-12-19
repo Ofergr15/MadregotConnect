@@ -12,3 +12,11 @@ export function wordFirstTitle(title: string): string {
   const m = KM_THEN_WORD.exec(title.trim());
   return m ? `${m[2]} ${m[1]} ק״מ` : title;
 }
+
+/**
+ * The session's own km is in its name ("ארוכה 16 ק״מ"), so a row does not say it twice. Matches
+ * the stored workout name, which is Hebrew whatever language the screen is in.
+ */
+export function nameHasKm(name: string, km: string): boolean {
+  return new RegExp(`(^|[^\\d.])${km.replace('.', '\\.')}\\s*ק״מ`).test(name);
+}

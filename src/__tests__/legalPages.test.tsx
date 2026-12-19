@@ -14,6 +14,7 @@ const { default: PrivacyPage } = await import('@/app/privacy/page');
 const { default: SupportPage } = await import('@/app/support/page');
 const { isPublicPath } = await import('@/lib/public-paths');
 const { lintHebrewCopy } = await import('@/lib/i18n/he-copy-lint');
+const { U21_MIN_AGE, U21_MAX_AGE } = await import('@/lib/u21/intake');
 
 afterEach(() => { cleanup(); cookieLocale = 'he'; });
 
@@ -71,15 +72,40 @@ describe('legal pages', () => {
     }
   });
 
-  it('the policy names both location uses, the background reason and the deletion path', () => {
+  it('the policy names both location uses, that race sharing is foreground-only (1.0 ships no Always), the providers and the deletion path', () => {
     const p = en.legalPages.privacy as Copy;
     const text = strings(p as Copy & Record<string, unknown>).join(' ');
     expect(text).toMatch(/near me/);
-    expect(text).toMatch(/Always/);
-    expect(text).toMatch(/blue location indicator/);
+    // 1.0 builds with RACE_HUB_BACKGROUND_LOCATION = NO: no Always prompt, so the policy must not describe one.
+    expect(text).not.toMatch(/"Always"/);
+    expect(text).toMatch(/While Using the App/);
+    expect(text).toMatch(/Sentry/);
     expect(text).toMatch(/24 hours after the race window/);
     expect(text).toMatch(/Delete account/);
     expect(text).toMatch(/no tracking/);
+  });
+
+  it('the policy has a minors section: U21 ages, guardian consent, staff approval, no public GPS/photos, deletion via the club contact', () => {
+    // Facts from lib/u21/intake.ts (U21_MIN_AGE / U21_MAX_AGE, guardian fields under 18) and lib/youth/coach-queue.ts.
+    for (const lang of [he, en]) {
+      const p = lang.legalPages.privacy as Copy;
+      const minors = p.sections.find((s) => /U21/.test(s.title));
+      expect(minors?.items?.length).toBe(5);
+      const text = (minors?.items ?? []).join(' ');
+      expect(text).toContain(String(U21_MIN_AGE));
+      expect(text).toContain(String(U21_MAX_AGE));
+      expect(text).toContain('18');
+      expect(text).toMatch(/GPS/);
+      // It sits right before "Changes", the last section.
+      expect(p.sections.indexOf(minors!)).toBe(p.sections.length - 2);
+    }
+    const en0 = (en.legalPages.privacy as Copy).sections.find((s) => /U21/.test(s.title))!.items!.join(' ');
+    expect(en0).toMatch(/parent's or guardian's consent/);
+    expect(en0).toMatch(/coaching staff review and approve every registration/);
+    expect(en0).toMatch(/not shown publicly or outside the club/);
+    expect(en0).toMatch(/email address at the bottom of this page/);
+    expect(en.legalPages.privacy.updated).toBe('Last updated: December 15, 2026');
+    expect(he.legalPages.privacy.updated).toBe('עודכן: 15 בדצמבר 2026');
   });
 
   it('has no axe issues', async () => {

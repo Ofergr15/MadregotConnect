@@ -43,26 +43,26 @@ export async function GET(request: Request) {
       // Get athlete count (active athletes only)
       supabase
         .from('athletes')
-        .select('*', { count: 'exact', head: true })
+        .select('id', { count: 'exact', head: true })
         .eq('coach_id', DEMO_COACH_ID)
         .eq('status', 'active'),
 
       // Get total athlete count including invited
       supabase
         .from('athletes')
-        .select('*', { count: 'exact', head: true })
+        .select('id', { count: 'exact', head: true })
         .eq('coach_id', DEMO_COACH_ID),
 
       // Get group count
       supabase
         .from('groups')
-        .select('*', { count: 'exact', head: true })
+        .select('id', { count: 'exact', head: true })
         .eq('coach_id', DEMO_COACH_ID),
 
       // Get plan count (this month)
       supabase
         .from('weekly_plans')
-        .select('*', { count: 'exact', head: true })
+        .select('id', { count: 'exact', head: true })
         .eq('coach_id', DEMO_COACH_ID)
         .gte('created_at', startOfMonth.toISOString()),
 
@@ -93,14 +93,19 @@ export async function GET(request: Request) {
     // has to wait for it and can't join the Promise.all above.
     // Two exact counts, not the rows: a plain select stops at PostgREST's 1000-row cap
     // without a word, so the rate was taken over an arbitrary thousand deliveries.
-    let deliverySuccessRate = 0;
+    // Nothing sent yet (a fresh club, a new season) is "no rate", not 0%: `deliverySuccessRate`
+    // is null and `deliveryCount` is 0. A 0 here read on the coach's home as "every workout
+    // failed to reach the watch" (14.12 report). docs/native-contracts/dashboard-stats.md.
+    let deliverySuccessRate: number | null = null;
+    let deliveryCount = 0;
     if (athleteIds && athleteIds.length > 0) {
       const athleteIdList = athleteIds.map(a => a.id);
       const [{ count: total }, { count: ok }] = await Promise.all([
         supabase.from('workout_deliveries').select('id', { count: 'exact', head: true }).in('athlete_id', athleteIdList),
         supabase.from('workout_deliveries').select('id', { count: 'exact', head: true }).in('athlete_id', athleteIdList).eq('status', 'success'),
       ]);
-      if (total && total > 0) deliverySuccessRate = Math.round(((ok ?? 0) / total) * 100);
+      deliveryCount = total ?? 0;
+      if (deliveryCount > 0) deliverySuccessRate = Math.round(((ok ?? 0) / deliveryCount) * 100);
     }
 
     // Get recent activity (last 5 events)
@@ -143,6 +148,7 @@ export async function GET(request: Request) {
       groupCount: groupCount || 0,
       planCount: planCount || 0,
       deliverySuccessRate,
+      deliveryCount,
       recentPlans: recentPlans || [],
       recentActivity: topActivity,
     });

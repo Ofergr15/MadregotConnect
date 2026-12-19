@@ -1,3 +1,4 @@
+import { monitorCron } from '@/lib/sentry/cron';
 import { startCronRun } from '@/lib/observability/cron-run';
 import { requestIdOf } from '@/lib/observability/request-id';
 import { invalidateShared, SHARED_TAGS } from '@/lib/cache/shared';
@@ -8,7 +9,10 @@ import { sendMeetupReminders } from '@/lib/runs/meetups-server';
 import { publishBirthdayPosts } from '@/lib/feed/birthday-publish';
 import { runAnnualStoryPushes, runBirthdayStoryPushes } from '@/lib/stories/runners';
 import { createServerClient } from '@/lib/supabase/server';
-import { sendPushLocalized, resolveAudience, subscriptionsForAthletes, allAthleteIds, persistNotifications, localesForAthletes, notifyAthlete } from '@/lib/push';
+import { resolveAudience, subscriptionsForAthletes, allAthleteIds, localesForAthletes, notifyAthlete } from '@/lib/push';
+import { legacyPush } from '@/lib/notifications/legacy-transport';
+import { sendNotification } from '@/lib/notifications/send';
+import { unifiedSendersOn } from '@/lib/notifications/unified-flag';
 import {
   trainingDayBeforeCopy, trainingEveningBeforeCopy, RSVP_ACTION_LABELS, newWeekProgramCopy,
   eventTomorrowCopy, eventClosingCopy, weeklyRecapCopy, syncStalledCopy,
@@ -29,6 +33,7 @@ import { recipientsForKind } from '@/lib/notifications/routing';
 import { CLUB_ACCOUNT_ROLE } from '@/lib/notifications/prefs';
 import { DEFAULT_NOTIFICATION_LOCALE, type NotificationLocale } from '@/lib/notifications/locale';
 import type { PushCopy } from '@/lib/notifications/copy';
+import { championsPendingCopy } from '@/lib/notifications/catalog';
 import { claimJoinedPolls } from '@/lib/surveys';
 import { runPainFollowups } from '@/lib/feedback/followups-server';
 import { israelNow, israelToday, getPlanWeekStart, addDaysToDateStr, shiftWeekStart } from '@/lib/utils';
@@ -46,7 +51,8 @@ import { dispatchDueTestReminders } from '@/lib/academy/testReminders-server';
 import { dispatchMorningReminders } from '@/lib/academy/morning-reminder-server';
 import { dispatchScheduledMoments } from '@/lib/academy/week-moments-server';
 import { afterPackMove } from '@/lib/groups/pack-move';
-import { syncClubFollows } from '@/lib/follows/club-sync';
+import { activeClubIds, syncClubFollows } from '@/lib/follows/club-sync';
+import { athletesWithPush, firedTags, registeredByEvent } from '@/lib/cron/tick-batch';
 import { qualityPush, qualityPushReady } from '@/lib/quality-session/server';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { clubWeek } from '@/lib/week-story/server';
@@ -62,6 +68,7 @@ import { overrideFor, withOverrideCopy, type OverrideStore } from '@/lib/week-se
 import { loadOverrides } from '@/lib/week-setup/server';
 import { sendDuePolls } from '@/lib/week-setup/planned-polls-server';
 import { isSummaryTick, writePackWeekSummaries } from '@/lib/packs/week-summary-server';
+import { isSendDay as isWeekSummarySendDay, runWeekSummaryPushes, type WeekSummaryRun } from '@/lib/week-summary/sender';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -152,6 +159,7 @@ async function run(request: Request) {
       .select('id, group_id, pending_group_id, pending_group_from')
       .not('pending_group_id', 'is', null)
       .lte('pending_group_from', today);
+    let clubIds: string[] | null = null; // the roster, read once for every move
     for (const a of due || []) {
       const { error } = await supabase
         .from('athletes')
@@ -170,7 +178,10 @@ async function run(request: Request) {
           by: 'self',
         });
       } catch { /* best-effort */ }
-      try { await syncClubFollows(supabase, a.id); } catch { /* best-effort */ }
+      try {
+        clubIds ??= await activeClubIds(supabase);
+        await syncClubFollows(supabase, a.id, clubIds);
+      } catch { /* best-effort */ }
     }
   } catch { /* never fail the tick over it */ }
 
@@ -275,21 +286,23 @@ async function run(request: Request) {
       } else if (!(await already(tag))) {
         const url = `/dashboard?rsvp=${teamDayWeekStart}:${teamDay}`;
         const subs = await resolveAudience(ovMorning?.audience ? 'group' : 'all', ovMorning?.audience ?? null);
+        const unified = await unifiedSendersOn();
         // A club poll published in the hours before this push rides inside it, so the
         // club gets one push today, not two (lib/surveys dayBeforePushSoon, mockup
         // polls-proposal). Claimed first, so its own fallback push never goes as well.
         const joined = await claimJoinedPolls(supabase, now).catch(() => []);
         const withPolls = (c: PushCopy): PushCopy => (joined.length ? { ...c, body: `${c.body}\n📊 ${joined.map((j) => j.question).join(' · ')}` } : c);
         const build = (locale: NotificationLocale) => withPolls(withOverrideCopy(trainingDayBeforeCopy(locale, { day: teamDay }), ovMorning));
-        const { sent, byAthlete } = await sendPushLocalized(subs, (locale) => ({
+        const push = (locale: NotificationLocale) => ({
           ...build(locale), url, tag,
-          category: 'workouts',
+          category: 'workouts' as const,
+          quietKind: 'training_before',
           actions: [
             { action: 'rsvp_yes', title: RSVP_ACTION_LABELS[locale].yes },
             { action: 'rsvp_no', title: RSVP_ACTION_LABELS[locale].no },
           ],
           rsvp: { weekStart: teamDayWeekStart, day: teamDay },
-        }));
+        });
         // Persist a real per-athlete row (not just the #ledger: idempotency
         // marker) so this reminder actually shows up in the in-app inbox with
         // a parseable url — GET /api/notifications/inbox excludes #ledger:
@@ -298,13 +311,24 @@ async function run(request: Request) {
         // Localized per recipient for the same reason the push is: these rows
         // ARE the in-app inbox, so a Hebrew row would undo the setting the
         // moment the athlete opened the app.
-        const rowLocales = await localesForAthletes([...new Set(subs.map((s) => s.athlete_id))]);
-        await persistNotifications(subs.map((s) => ({
-          athleteId: s.athlete_id,
-          kind: 'training_before',
-          ...build(rowLocales.get(s.athlete_id) ?? DEFAULT_NOTIFICATION_LOCALE),
-          url,
-        })), byAthlete);
+        const inboxRows = async () => {
+          const rowLocales = await localesForAthletes([...new Set(subs.map((s) => s.athlete_id))]);
+          return subs.map((s) => ({
+            athleteId: s.athlete_id,
+            kind: 'training_before',
+            ...build(rowLocales.get(s.athlete_id) ?? DEFAULT_NOTIFICATION_LOCALE),
+            url,
+          }));
+        };
+        // notif_unified_senders (d0112): the same push, then the same rows with the same per-athlete counts.
+        let sent: number;
+        if (unified) {
+          ({ sent } = await sendNotification('training_before', { devices: subs }, { push, inbox: { rows: inboxRows } }));
+        } else {
+          let byAthlete: Record<string, number>;
+          ({ sent, byAthlete } = await legacyPush.localized(subs, push));
+          await legacyPush.persist(await inboxRows(), byAthlete);
+        }
         await markFired(tag, sent);
         if (joined.length) await supabase.from('scheduled_notifications').update({ sent_count: sent }).in('id', joined.map((j) => j.id));
         fired.push(`${tag} → ${sent}${joined.length ? ` (+${joined.length} poll)` : ''}`);
@@ -338,26 +362,38 @@ async function run(request: Request) {
           nonResponders = nonResponders.filter((id) => ids.has(id));
         }
         const subs = await subscriptionsForAthletes(nonResponders);
+        const unified = await unifiedSendersOn();
         const url = `/dashboard?rsvp=${teamDayWeekStart}:${teamDay}`;
         const build = (locale: NotificationLocale) => withOverrideCopy(trainingEveningBeforeCopy(locale, { day: teamDay, goingCount }), ovEvening);
-        const { sent, byAthlete } = await sendPushLocalized(subs, (locale) => ({
+        const push = (locale: NotificationLocale) => ({
           ...build(locale), url, tag,
-          category: 'workouts',
+          category: 'workouts' as const,
+          quietKind: 'training_before',
           actions: [
             { action: 'rsvp_yes', title: RSVP_ACTION_LABELS[locale].yes },
             { action: 'rsvp_no', title: RSVP_ACTION_LABELS[locale].no },
           ],
           rsvp: { weekStart: teamDayWeekStart, day: teamDay },
-        }));
+        });
         // Non-responders without a subscription still get an inbox row, so their
         // language is looked up from the id list rather than from `subs`.
-        const rowLocales = await localesForAthletes(nonResponders);
-        await persistNotifications(nonResponders.map((athleteId) => ({
-          athleteId,
-          kind: 'training_before',
-          ...build(rowLocales.get(athleteId) ?? DEFAULT_NOTIFICATION_LOCALE),
-          url,
-        })), byAthlete);
+        const inboxRows = async () => {
+          const rowLocales = await localesForAthletes(nonResponders);
+          return nonResponders.map((athleteId) => ({
+            athleteId,
+            kind: 'training_before',
+            ...build(rowLocales.get(athleteId) ?? DEFAULT_NOTIFICATION_LOCALE),
+            url,
+          }));
+        };
+        let sent: number;
+        if (unified) {
+          ({ sent } = await sendNotification('training_before', { devices: subs }, { push, inbox: { rows: inboxRows } }));
+        } else {
+          let byAthlete: Record<string, number>;
+          ({ sent, byAthlete } = await legacyPush.localized(subs, push));
+          await legacyPush.persist(await inboxRows(), byAthlete);
+        }
         await markFired(tag, sent);
         fired.push(`${tag} → ${sent}`);
       }
@@ -410,12 +446,17 @@ async function run(request: Request) {
           coachIds = (coaches || []).map((c: { id: string }) => c.id);
         }
         const subs = await subscriptionsForAthletes(coachIds);
-        const { sent } = await sendPushLocalized(subs, (locale) => ({
+        const push = (locale: NotificationLocale) => ({
           ...newWeekProgramCopy(locale, { dateLabel: upcomingDateLabel, parts }),
           url: `/dashboard/week?week=${upcomingWeek}`,
           tag,
-          category: 'program',
-        }));
+          category: 'program' as const,
+        });
+        // notif_unified_senders (d0112): the routed coaches above stay the recipients (devices, not
+        // `{ routed }` — the APPROVER_EMAILS fallback is this sender's own, notifyStaff doesn't have it).
+        const { sent } = (await unifiedSendersOn())
+          ? await sendNotification('program_week_missing', { devices: subs }, { push })
+          : await legacyPush.localized(subs, push);
         await markFired(tag, sent);
         fired.push(`${tag} → ${sent} (training:${hasTraining} nutrition:${hasNutrition})`);
       } else {
@@ -440,27 +481,29 @@ async function run(request: Request) {
       .eq('date', tomorrowDate);
 
     const hiddenTomorrow = await hiddenEventIds(supabase, now);
-    for (const ev of (upcomingEvents || []) as any[]) {
-      if (hiddenTomorrow.has(ev.id)) continue;
-      const tag = `eventReminder:${ev.id}:${tomorrowDate}`;
-      if (await already(tag)) continue;
+    const tagOf = (ev: { id: string }) => `eventReminder:${ev.id}:${tomorrowDate}`;
+    const visible = ((upcomingEvents || []) as any[]).filter((ev) => !hiddenTomorrow.has(ev.id));
+    const done = await firedTags(supabase, visible.map(tagOf));
+    const pending = visible.filter((ev) => !done.has(tagOf(ev)));
+    const registered = await registeredByEvent(supabase, pending.map((ev) => ev.id));
+    // Everyone's devices in one read; each event then takes its own runners' out of it.
+    const devices = await subscriptionsForAthletes([...new Set([...registered.values()].flat())]);
+    for (const ev of pending) {
+      const tag = tagOf(ev);
+      const athleteIds = new Set(registered.get(ev.id) ?? []);
+      if (athleteIds.size === 0) { await markFired(tag, 0); continue; }
 
-      const { data: regs } = await supabase
-        .from('event_registrations')
-        .select('athlete_id')
-        .eq('event_id', ev.id)
-        .in('status', ['registered', 'waitlisted']);
-      const athleteIds = (regs || []).map((r: { athlete_id: string }) => r.athlete_id);
-      if (athleteIds.length === 0) { await markFired(tag, 0); continue; }
-
-      const subs = await subscriptionsForAthletes(athleteIds);
+      const subs = devices.filter((s) => athleteIds.has(s.athlete_id));
       const timeLabel = ev.start_time ? ` בשעה ${String(ev.start_time).slice(0, 5)}` : '';
-      const { sent } = await sendPushLocalized(subs, (locale) => ({
+      const push = (locale: NotificationLocale) => ({
         ...eventTomorrowCopy(locale, { name: ev.name, timeLabel, location: ev.location }),
         url: `/dashboard/calendar/${ev.id}`,
         tag,
-        category: 'events',
-      }));
+        category: 'events' as const,
+      });
+      const { sent } = (await unifiedSendersOn())
+        ? await sendNotification('event_tomorrow', { devices: subs }, { push })
+        : await legacyPush.localized(subs, push);
       await markFired(tag, sent);
       fired.push(`${tag} → ${sent}`);
     }
@@ -482,28 +525,31 @@ async function run(request: Request) {
       .eq('registration_deadline', tomorrowDate);
 
     const hiddenClosing = await hiddenEventIds(supabase, now);
-    for (const ev of (closingEvents || []) as any[]) {
-      if (hiddenClosing.has(ev.id)) continue;
-      const tag = `regDeadline:${ev.id}:${tomorrowDate}`;
-      if (await already(tag)) continue;
+    const tagOf = (ev: { id: string }) => `regDeadline:${ev.id}:${tomorrowDate}`;
+    const visible = ((closingEvents || []) as any[]).filter((ev) => !hiddenClosing.has(ev.id));
+    const done = await firedTags(supabase, visible.map(tagOf));
+    const pending = visible.filter((ev) => !done.has(tagOf(ev)));
+    const registered = await registeredByEvent(supabase, pending.map((ev) => ev.id));
+    const allIds = pending.length ? await allAthleteIds() : [];
+    const audiences = pending.map((ev) => {
+      const registeredIds = new Set(registered.get(ev.id) ?? []);
+      return { ev, notRegisteredIds: new Set(allIds.filter((id) => !registeredIds.has(id))) };
+    });
+    const devices = await subscriptionsForAthletes(allIds.filter((id) => audiences.some((a) => a.notRegisteredIds.has(id))));
+    for (const { ev, notRegisteredIds } of audiences) {
+      const tag = tagOf(ev);
+      if (notRegisteredIds.size === 0) { await markFired(tag, 0); continue; }
 
-      const { data: regs } = await supabase
-        .from('event_registrations')
-        .select('athlete_id')
-        .eq('event_id', ev.id)
-        .in('status', ['registered', 'waitlisted']);
-      const registeredIds = new Set((regs || []).map((r: { athlete_id: string }) => r.athlete_id));
-      const allIds = await allAthleteIds();
-      const notRegisteredIds = allIds.filter((id) => !registeredIds.has(id));
-      if (notRegisteredIds.length === 0) { await markFired(tag, 0); continue; }
-
-      const subs = await subscriptionsForAthletes(notRegisteredIds);
-      const { sent } = await sendPushLocalized(subs, (locale) => ({
+      const subs = devices.filter((s) => notRegisteredIds.has(s.athlete_id));
+      const push = (locale: NotificationLocale) => ({
         ...eventClosingCopy(locale, { name: ev.name }),
         url: `/dashboard/calendar/${ev.id}`,
         tag,
-        category: 'events',
-      }));
+        category: 'events' as const,
+      });
+      const { sent } = (await unifiedSendersOn())
+        ? await sendNotification('event_registration_closing', { devices: subs }, { push })
+        : await legacyPush.localized(subs, push);
       await markFired(tag, sent);
       fired.push(`${tag} → ${sent}`);
     }
@@ -601,6 +647,7 @@ async function run(request: Request) {
           return e.on && e.sendPush;
         });
         const allSubs = await subscriptionsForAthletes(runnerIds);
+        const unified = await unifiedSendersOn();
         const subsByAthlete = new Map<string, typeof allSubs>();
         for (const s of allSubs) {
           const arr = subsByAthlete.get(s.athlete_id) || [];
@@ -613,12 +660,16 @@ async function run(request: Request) {
             const subs = subsByAthlete.get(athleteId) || [];
             if (subs.length === 0) return 0;
             const paceStr = report.paceSeconds ? formatReportPace(report.paceSeconds) : null;
-            const { sent } = await sendPushLocalized(subs, (locale) => ({
+            const push = (locale: NotificationLocale) => ({
               ...(locale === 'he' ? storyPushCopy(numbers) : weeklyRecapCopy(locale, { km: numbers.km, runs: report.runs, pace: paceStr })),
               url: '/feed?weekStory=1',
               tag,
-              category: 'achievements',
-            }));
+              category: 'achievements' as const,
+            });
+            // notif_unified_senders (d0112): one personal push per runner, to that runner's devices.
+            const { sent } = unified
+              ? await sendNotification('weekly_report', { devices: subs }, { push })
+              : await legacyPush.localized(subs, push);
             return sent;
           }),
         );
@@ -730,6 +781,15 @@ async function run(request: Request) {
   const setupSnapshot = await runSetupSnapshots(supabase, now);
   if (setupSnapshot.sent) fired.push(`setupSnapshot → ${setupSnapshot.sent}`);
 
+  // ── Patrick worker watchdog: one push to the owner per outage, one on recovery ──
+  try {
+    const { runPatrickWatchdog } = await import('@/lib/patrick/watchdog');
+    const w = await runPatrickWatchdog(supabase, now);
+    if (w) fired.push(`patrickWorker → ${w}`);
+  } catch (err) {
+    cron.fail('patrick watchdog', err);
+  }
+
   // ── Plan builder: scheduled publishes + Garmin backoff retries (lib/plan-builder) ──
   try {
     const { runScheduledPlanPublishes } = await import('@/lib/plan-builder/server');
@@ -769,6 +829,17 @@ async function run(request: Request) {
     }
   } catch (err) {
     cron.fail('race official results', err);
+  }
+
+  // ── "לא טופל" (T120, lib/academy/ask-coach-unhandled*): an ask-coach message unanswered for
+  // ASK_COACH_LEADER_REMINDER_HOURS reminds the trainee's pack leader, once per question (ledger).
+  // OFF unless `ask_coach_unhandled` has a club row on. Never fails the tick.
+  try {
+    const { runAskCoachLeaderReminders } = await import('@/lib/academy/ask-coach-unhandled-server');
+    const n = await runAskCoachLeaderReminders(supabase, now, { already, markFired });
+    if (n) fired.push(`askCoachUnhandled → ${n}`);
+  } catch (err) {
+    cron.fail('ask-coach unhandled', err);
   }
 
   // ── The academy's test reminders ─────────────────────────────────────────
@@ -883,12 +954,15 @@ async function run(request: Request) {
       // 1 — important pushes, 10 to 60 minutes old, with someone who did not see them.
       const nowMs = now.getTime();
       const fresh = judged.filter((r) => IMPORTANT_KINDS.includes(r.kind ?? '') && nowMs - Date.parse(r.sent_at) >= CONFIRM_MS && nowMs - Date.parse(r.sent_at) < 60 * 60_000);
-      for (const g of groupByPush(fresh)) {
-        if (!g.tally.notShown) continue;
+      const unseen = groupByPush(fresh).filter((g) => g.tally.notShown);
+      const told = await firedTags(supabase, unseen.map((g) => `pushHealth:${g.nid}`));
+      const toTell = unseen.filter((g) => !told.has(`pushHealth:${g.nid}`)).map((g) => ({
+        g,
+        missed: [...new Set(fresh.filter((r) => r.nid === g.nid && stateOf(r, nowMs) === 'not_shown').map((r) => r.athlete_id).filter(Boolean))] as string[],
+      }));
+      const names = await nameOf([...new Set(toTell.flatMap((t) => t.missed))]);
+      for (const { g, missed } of toTell) {
         const tag = `pushHealth:${g.nid}`;
-        if (await already(tag)) continue;
-        const missed = [...new Set(fresh.filter((r) => r.nid === g.nid && stateOf(r, nowMs) === 'not_shown').map((r) => r.athlete_id).filter(Boolean))] as string[];
-        const names = await nameOf(missed);
         await notifyAthlete({ athleteId: owner, kind: SELF_KIND, url: `/dashboard/push-health?nid=${g.nid}`, tag,
           title: '⚠️ התראה לא הוצגה',
           body: `"${g.title}" הוצגה אצל ${g.tally.shown} מתוך ${g.tally.shown + g.tally.notShown}. לא אישרו: ${missed.map((id) => names.get(id)).join(', ')}.` });
@@ -942,7 +1016,7 @@ async function run(request: Request) {
           if (fresh.length) {
             ({ sent } = await notifyStaff({
               kind: 'champions_pending', url: '/dashboard/records', tag: 'champions-pending', category: 'management',
-              copy: () => ({ title: '🏆 אלופי המדרגות', body: `${waiting.length === 1 ? 'תוצאה אחת מחכה' : `${waiting.length} תוצאות מחכות`} לאישור שלך` }),
+              copy: (locale) => championsPendingCopy(locale, { count: waiting.length }),
             }));
           }
         }
@@ -1057,6 +1131,19 @@ async function run(request: Request) {
     if (packSummaries.written) fired.push(`packWeekSummaries → ${packSummaries.written}`);
   }
 
+  // T94b: the weekly summary push, per runner on THEIR range's last day at THEIR time
+  // (lib/week-summary/sender.ts). Behind native_week_summary per runner, and a DRY RUN until
+  // app_settings week_summary_push = 'on' — the outcomes ride in the response either way.
+  let weekSummary: WeekSummaryRun | null = null;
+  if (isWeekSummarySendDay(weekday)) {
+    try {
+      weekSummary = await runWeekSummaryPushes(supabase, now);
+      if (weekSummary.sent) fired.push(`weekSummary → ${weekSummary.sent}`);
+    } catch (err) {
+      cron.fail('week summary', err);
+    }
+  }
+
   // Admin scheduled/recurring notifications are NOT sent from here any more: their own
   // cron (/api/cron/notifications) runs every minute, and the two used to collide.
 
@@ -1099,7 +1186,7 @@ async function run(request: Request) {
   if (timingError) console.warn('[cron/tick] could not record timing:', timingError.message);
 
   const errors = cron.finish({ fired: fired.length });
-  return NextResponse.json({ ok: true, israel: { weekday, hour }, fired, resolvedReports, setupSnapshot, testReminders, morningReminders, durationMs, errors });
+  return NextResponse.json({ ok: true, israel: { weekday, hour }, fired, resolvedReports, setupSnapshot, testReminders, morningReminders, weekSummary, durationMs, errors });
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -1185,20 +1272,21 @@ async function runSetupSnapshots(
     approved?: boolean | null;
     first_seen_at?: string | null;
   };
-  const candidates = ((rows || []) as unknown as AthleteRow[]).filter((r) => r.approved !== false);
+  const candidates = ((rows || []) as unknown as AthleteRow[]).filter((r) => r.approved !== false
+    && snapshotDue({ firstSeenAt: r.first_seen_at ?? null }, now.getTime()));
+  // Who has push and who was already told: one read each for everybody in the window.
+  const ids = candidates.map((c) => c.id);
+  const [withPush, alreadyTold] = await Promise.all([
+    athletesWithPush(supabase, ids),
+    firedTags(supabase, ids.map(snapshotLedgerTag), 'setup_snapshot'),
+  ]);
   const outcomes: SnapshotOutcome[] = [];
   let sent = 0;
 
   for (const athlete of candidates) {
     const athleteId = athlete.id as string;
     try {
-      if (!snapshotDue({ firstSeenAt: athlete.first_seen_at as string | null }, now.getTime())) continue;
-
-      const { count } = await supabase
-        .from('push_subscriptions')
-        .select('id', { count: 'exact', head: true })
-        .eq('athlete_id', athleteId);
-      const hasPush = (count ?? 0) > 0;
+      const hasPush = withPush.has(athleteId);
 
       const setup = computeSetupState({
         hasGarminAuth: !!athlete.garmin_auth,
@@ -1236,12 +1324,7 @@ async function runSetupSnapshots(
       if (channel === 'none') { record('unreachable'); continue; }
 
       const tag = snapshotLedgerTag(athleteId);
-      const { count: already } = await supabase
-        .from('scheduled_notifications')
-        .select('id', { count: 'exact', head: true })
-        .eq('kind', 'setup_snapshot')
-        .eq('url', `#ledger:${tag}`);
-      if ((already || 0) > 0) { record('already'); continue; }
+      if (alreadyTold.has(tag)) { record('already'); continue; }
 
       if (!live) { record('dry'); continue; }
 
@@ -1298,5 +1381,5 @@ async function runSetupSnapshots(
   return { mode, candidates: outcomes.length, sent, outcomes };
 }
 
-export async function GET(request: Request) { return run(request); }
-export async function POST(request: Request) { return run(request); }
+export const GET = monitorCron('/api/cron/tick', run);
+export const POST = monitorCron('/api/cron/tick', run);

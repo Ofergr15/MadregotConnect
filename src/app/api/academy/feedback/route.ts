@@ -25,7 +25,11 @@ import { mayCoach } from '@/lib/academy/pairing-server';
 import { academyThreadUrl } from '@/lib/academy/deep-links';
 
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
+import { internalErrorBody } from '@/lib/api-error';
 export const dynamic = 'force-dynamic';
+
+// Everything `toApi` below reads, and nothing else. All of it is migration 103's own table.
+const FEEDBACK_COLUMNS = 'id, athlete_id, workout_date, activity_id, author_id, execution, effort, action, lap_comments, note, rendered, metric, sent_at';
 
 /**
  * The mentor's weekly feedback on one workout.
@@ -57,7 +61,7 @@ export async function GET(request: Request) {
     const supabase = createServerClient();
     let q = supabase
       .from('academy_workout_feedback')
-      .select('*')
+      .select(FEEDBACK_COLUMNS)
       .eq('athlete_id', athleteId)
       .order('workout_date', { ascending: false });
     if (date) q = q.eq('workout_date', date);
@@ -70,7 +74,7 @@ export async function GET(request: Request) {
       // should render the workout with an empty form rather than an error banner —
       // reviewing is still possible, saving is what isn't.
       if (isMissingFeedbackTable(error)) return NextResponse.json({ feedback: date ? null : [], unmigrated: true });
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      return NextResponse.json({ error: 'Internal error' }, { status: 500 });
     }
 
     // Who wrote it, by name. The trainee's card is addressed — "המשוב שלך מיוסי" —
@@ -125,7 +129,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ feedback: rows[0] ?? null, traineeReport });
   } catch (error: any) {
     console.error('Academy feedback GET error:', error);
-    return NextResponse.json({ error: error.message || 'Failed to read feedback' }, { status: 500 });
+    return NextResponse.json(internalErrorBody('Failed to read feedback'), { status: 500 });
   }
 }
 
@@ -207,7 +211,7 @@ export async function POST(request: Request) {
     const { data, error } = await supabase
       .from('academy_workout_feedback')
       .upsert(row, { onConflict: 'athlete_id,workout_date,activity_id' })
-      .select('*')
+      .select(FEEDBACK_COLUMNS)
       .maybeSingle();
 
     if (error) {
@@ -217,7 +221,7 @@ export async function POST(request: Request) {
           { status: 503 }
         );
       }
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      return NextResponse.json({ error: 'Internal error' }, { status: 500 });
     }
 
     // ── Deliver it ────────────────────────────────────────────────────────────
@@ -307,7 +311,7 @@ export async function POST(request: Request) {
     });
   } catch (error: any) {
     console.error('Academy feedback POST error:', error);
-    return NextResponse.json({ error: error.message || 'Failed to save feedback' }, { status: 500 });
+    return NextResponse.json(internalErrorBody('Failed to save feedback'), { status: 500 });
   }
 }
 

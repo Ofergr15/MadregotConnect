@@ -2,12 +2,13 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import { useTranslations } from 'next-intl';
 import { apiHeaders, useApi } from '@/lib/api';
 import { FeedAvatar } from '@/components/FeedAvatar';
 import { AthleteLink } from '@/components/AthleteLink';
 import { Sheet, SkeletonList } from '@/components/ui';
 import {
-  CHAMP_DISTANCES, DISTANCE_LABEL, DISTANCE_LONG, TOP, fmtRaceTime, parseRaceTime, placeOf, relevantSuggestions,
+  CHAMP_DISTANCES, TOP, fmtRaceTime, isWoman, parseRaceTime, placeOf, relevantSuggestions,
   type Board, type ChampDistance, type ChampScope, type ChampSex, type Ranked, type ResultRow,
 } from '@/lib/champions/table';
 import { cn } from '@/lib/utils';
@@ -24,11 +25,13 @@ const packColor = (n: number | null) => (n ? PACK[(n - 1) % PACK.length] : '#e5e
 const dm = (iso: string) => `${Number(iso.slice(8, 10))}.${Number(iso.slice(5, 7))}.${iso.slice(2, 4)}`;
 
 function Pack({ n }: { n: number | null }) {
+  const t = useTranslations('champions');
   if (!n) return null;
-  return <span className="inline-block rounded-full px-1.5 text-[10.5px] font-extrabold text-ink-900" style={{ background: packColor(n) }}>דבוקה {n}</span>;
+  return <span className="inline-block rounded-full px-1.5 text-[10.5px] font-extrabold text-ink-900" style={{ background: packColor(n) }}>{t('pack', { n })}</span>;
 }
 
 export function Champions() {
+  const t = useTranslations('champions');
   const { data, mutate } = useApi<{ ready: boolean; boards: Record<string, Board>; canManage: boolean; pending?: number }>('/api/club/champions');
   const [distance, setDistance] = useState<ChampDistance>('half');
   const [sex, setSex] = useState<ChampSex>('men');
@@ -47,31 +50,31 @@ export function Champions() {
       <section className="overflow-hidden rounded-[22px] bg-gradient-to-b from-brand to-[#0a1080] px-3.5 pt-3.5 text-white">
         <div className="flex items-start justify-between gap-2">
           <span>
-            <h2 className="text-[22px] font-black">🏆 אלופי המדרגות</h2>
-            <p className="text-[12.5px] opacity-80">הזמנים הרשמיים הכי טובים במועדון, ממרוצים</p>
+            <h2 className="text-[22px] font-black">{t('title')}</h2>
+            <p className="text-[12.5px] opacity-80">{t('subtitle')}</p>
           </span>
           {data.canManage && (
             <button type="button" onClick={() => setManaging(true)} className="relative min-h-[34px] shrink-0 rounded-full bg-white/15 px-3 text-[12.5px] font-bold">
-              ניהול
-              {!!data.pending && <span className="absolute -end-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-[#FF3B30] px-1 text-[11px] font-extrabold" aria-label={`${data.pending} מחכים לאישור`}>{data.pending}</span>}
+              {t('manage')}
+              {!!data.pending && <span className="absolute -end-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-[#FF3B30] px-1 text-[11px] font-extrabold" aria-label={t('pendingCount', { count: data.pending })}>{data.pending}</span>}
             </button>
           )}
         </div>
         <div className="mt-3 flex gap-1 rounded-[12px] bg-white/15 p-[3px]" role="tablist">
           {CHAMP_DISTANCES.map((d) => (
             <button key={d} type="button" role="tab" aria-selected={distance === d} onClick={() => setDistance(d)}
-              className={cn('min-h-[34px] flex-1 rounded-[9px] text-[13px] font-extrabold', distance === d ? 'bg-white text-brand' : 'opacity-85')}>{DISTANCE_LABEL[d]}</button>
+              className={cn('min-h-[34px] flex-1 rounded-[9px] text-[13px] font-extrabold', distance === d ? 'bg-white text-brand' : 'opacity-85')}>{t(`distance.${d}`)}</button>
           ))}
         </div>
         <div className="mt-2.5 flex items-center justify-between">
           <div className="flex gap-1.5">
-            {([['men', 'גברים'], ['women', 'נשים'], ['all', 'כולם']] as Array<[ChampSex, string]>).map(([s, l]) => (
+            {([['men', t('men')], ['women', t('women')], ['all', t('everyone')]] as Array<[ChampSex, string]>).map(([s, l]) => (
               <button key={s} type="button" aria-pressed={sex === s} onClick={() => setSex(s)}
                 className={cn('min-h-[30px] rounded-full px-3 text-[12px] font-extrabold', sex === s ? 'bg-[#FFD600] text-ink-900' : 'bg-white/15')}>{l}</button>
             ))}
           </div>
           <div className="flex gap-1">
-            {([['all', 'כל הזמנים'], ['year', 'השנה']] as Array<[ChampScope, string]>).map(([s, l]) => (
+            {([['all', t('allTime')], ['year', t('thisYear')]] as Array<[ChampScope, string]>).map(([s, l]) => (
               <button key={s} type="button" aria-pressed={scope === s} onClick={() => setScope(s)}
                 className={cn('min-h-[30px] rounded-full px-2.5 text-[12px] font-bold', scope === s ? 'bg-white text-brand' : 'opacity-80')}>{l}</button>
             ))}
@@ -79,9 +82,9 @@ export function Champions() {
         </div>
         {/* Only an explicit `ready: false` means the migration is missing; a body without it is just empty. */}
         {data.ready === false ? (
-          <p className="py-8 text-center text-[13px] opacity-85">מחכה למיגרציה 163</p>
+          <p className="py-8 text-center text-[13px] opacity-85">{t('waitingMigration')}</p>
         ) : !first ? (
-          <p className="py-8 text-center text-[13px] opacity-85">עוד אין תוצאות רשמיות כאן</p>
+          <p className="py-8 text-center text-[13px] opacity-85">{t('empty')}</p>
         ) : (
           <div className="mt-3 flex items-end justify-center gap-2">
             <Step r={second} medal="🥈" size={60} ring="#C0C0C0" h={58} bg="bg-white/20" />
@@ -106,7 +109,7 @@ export function Champions() {
 function Step({ r, medal, size, ring, h, bg }: { r?: Ranked; medal: string; size: number; ring: string; h: number; bg: string }) {
   if (!r) return <div className="flex-1" />;
   return (
-    <AthleteLink athleteId={r.athleteId} name={r.name} className="flex flex-1 flex-col items-center text-center">
+    <AthleteLink athleteId={r.external ? undefined : r.athleteId} name={r.name} className="flex flex-1 flex-col items-center text-center">
       <span className="relative block rounded-full p-[3px]" style={{ background: ring }}>
         <span className="block overflow-hidden rounded-full border-2 border-white bg-white" style={{ width: size, height: size, fontSize: size / 3 }}>
           <FeedAvatar name={r.name} url={r.avatarUrl} className="h-full w-full" />
@@ -122,14 +125,15 @@ function Step({ r, medal, size, ring, h, bg }: { r?: Ranked; medal: string; size
 }
 
 function Row({ r, me }: { r: Ranked; me?: boolean }) {
+  const t = useTranslations('champions');
   return (
-    <AthleteLink athleteId={r.athleteId} name={r.name}
+    <AthleteLink athleteId={r.external ? undefined : r.athleteId} name={r.name}
       className={cn('flex min-h-[56px] items-center gap-2.5 border-b-[0.5px] border-black/[0.08] px-3 py-2 last:border-b-0', me && 'bg-[#EEF1FF]')}>
       <span className="w-6 text-center text-[14px] font-black text-ink-400 tabular-nums">{r.rank}</span>
       <FeedAvatar name={r.name} url={r.avatarUrl} className="h-9 w-9 text-[13px]" />
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[14.5px] font-bold text-ink-900" dir="auto">
-          {r.name}{r.isNew && <span className="ms-1 rounded-full bg-[#DCFCE7] px-1.5 text-[11px] font-extrabold text-[#15803d]">חדש</span>}
+          {r.name}{r.isNew && <span className="ms-1 rounded-full bg-[#DCFCE7] px-1.5 text-[11px] font-extrabold text-[#15803d]">{t('new')}</span>}
         </span>
         <span className="block truncate text-[11.5px] text-ink-400"><Pack n={r.pack} /> {r.raceName ? `${r.raceName} · ` : ''}{dm(r.raceDate)}</span>
       </span>
@@ -143,6 +147,7 @@ interface Athlete { id: string; name: string | null; status?: string | null }
 
 /** Staff: confirm race-day runs with the official time, add one by hand, take one off. */
 function ManageSheet({ open, onOpenChange, onChanged }: { open: boolean; onOpenChange: (o: boolean) => void; onChanged: () => void }) {
+  const t = useTranslations('champions');
   const { data, mutate } = useApi<{ ready: boolean; results: ResultRow[]; suggestions: Suggestion[] }>(open ? '/api/admin/champions' : null);
   const { data: roster } = useApi<{ athletes: Athlete[] }>(open ? '/api/athletes' : null);
   const [msg, setMsg] = useState<string | null>(null);
@@ -154,23 +159,23 @@ function ManageSheet({ open, onOpenChange, onChanged }: { open: boolean; onOpenC
     try {
       const res = await fetch(`/api/admin/champions${q}`, { method, headers: await apiHeaders(true), body: body ? JSON.stringify(body) : undefined });
       const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json.error === 'migration 163' ? 'צריך קודם את מיגרציה 163' : 'לא נשמר');
-      if (method === 'POST') setMsg(json.place && json.place <= 10 ? `נכנס למקום ${json.place}${json.posted ? ' · עלה לפיד' : ''}` : 'נשמר');
+      if (!res.ok) throw new Error(json.error === 'migration 163' ? t('needsMigration') : t('notSaved'));
+      if (method === 'POST') setMsg(json.place && json.place <= 10 ? t(json.posted ? 'placedPosted' : 'placed', { place: json.place }) : t('saved'));
       await mutate(); onChanged();
       return true;
     } catch (e) { setMsg((e as Error).message); return false; } finally { setBusy(false); }
   };
   const add = (s: { athleteId: string; distance: ChampDistance; seconds: number | null; raceName: string | null; raceDate: string; activityId?: string }) => {
-    if (!s.seconds) { setMsg('זמן לא תקין (למשל 1:15:22)'); return Promise.resolve(false); }
+    if (!s.seconds) { setMsg(t('invalidTime')); return Promise.resolve(false); }
     return call('POST', s);
   };
   const matches = form.q.trim() ? (roster?.athletes || []).filter((a) => a.status !== 'removed' && personMatches(a.name, form.q)).slice(0, 5) : [];
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange} title="אלופי המדרגות · ניהול">
+    <Sheet open={open} onOpenChange={onOpenChange} title={t('manageTitle')}>
       <div className="space-y-3 px-4 pb-8" dir="rtl">
         {msg && <p role="status" className="rounded-xl bg-page px-3 py-2 text-13 font-bold text-ink-700">{msg}</p>}
-        {data && !data.ready && <p className="text-13 text-accent-red-ink">מיגרציה 163 עוד לא הודבקה.</p>}
+        {data && !data.ready && <p className="text-13 text-accent-red-ink">{t('migrationMissing')}</p>}
 
         {(data?.suggestions.length ?? 0) > 0 && (
           <Waiting
@@ -178,16 +183,16 @@ function ManageSheet({ open, onOpenChange, onChanged }: { open: boolean; onOpenC
             results={data!.results}
             busy={busy}
             onApprove={(list) => call('POST', list.length === 1 ? { ...list[0] } : { bulk: list }).then((ok) => {
-              if (ok && list.length > 1) setMsg(`✓ אושרו ${list.length} · ${DISTANCE_LONG[list[0].distance]} בטבלה`);
+              if (ok && list.length > 1) setMsg(t('approvedMany', { count: list.length, distance: t(`distanceLong.${list[0].distance}`) }));
               return ok;
             })}
-            onReject={(s) => void call('POST', { bulk: [{ ...s, seconds: s.watchSeconds, rejected: true }] }).then((ok) => ok && setMsg('לא נכנס לטבלה'))}
+            onReject={(s) => void call('POST', { bulk: [{ ...s, seconds: s.watchSeconds, rejected: true }] }).then((ok) => ok && setMsg(t('rejected')))}
           />
         )}
 
         <div className="rounded-[16px] bg-page p-3">
-          <b className="block text-[15px] text-ink-900">הוספת תוצאה רשמית</b>
-          <input value={form.q} onChange={(e) => setForm({ ...form, q: e.target.value, athleteId: '' })} placeholder="מי" aria-label="מי"
+          <b className="block text-[15px] text-ink-900">{t('addTitle')}</b>
+          <input value={form.q} onChange={(e) => setForm({ ...form, q: e.target.value, athleteId: '' })} placeholder={t('who')} aria-label={t('who')}
             className="mt-2 min-h-[44px] w-full rounded-xl bg-white px-3 text-base" />
           {!form.athleteId && matches.map((a) => (
             <button key={a.id} type="button" onClick={() => setForm({ ...form, athleteId: a.id, q: a.name || '' })} className="block min-h-[40px] w-full px-2 text-start text-[15px]">+ {a.name}</button>
@@ -195,22 +200,22 @@ function ManageSheet({ open, onOpenChange, onChanged }: { open: boolean; onOpenC
           <div className="mt-2 flex gap-1">
             {CHAMP_DISTANCES.map((d) => (
               <button key={d} type="button" aria-pressed={form.distance === d} onClick={() => setForm({ ...form, distance: d })}
-                className={cn('min-h-[36px] flex-1 rounded-full text-13 font-bold', form.distance === d ? 'bg-ink-900 text-white' : 'bg-white text-ink-600')}>{DISTANCE_LABEL[d]}</button>
+                className={cn('min-h-[36px] flex-1 rounded-full text-13 font-bold', form.distance === d ? 'bg-ink-900 text-white' : 'bg-white text-ink-600')}>{t(`distance.${d}`)}</button>
             ))}
           </div>
           <div className="mt-2 grid grid-cols-2 gap-2">
-            <input value={form.time} onChange={(e) => setForm({ ...form, time: e.target.value })} placeholder="זמן רשמי 1:15:22" dir="ltr" inputMode="numeric" aria-label="זמן רשמי" className="min-h-[44px] rounded-xl bg-white px-3 text-base" />
-            <input type="date" value={form.raceDate} onChange={(e) => setForm({ ...form, raceDate: e.target.value })} dir="ltr" aria-label="תאריך" className="min-h-[44px] rounded-xl bg-white px-3 text-base" />
+            <input value={form.time} onChange={(e) => setForm({ ...form, time: e.target.value })} placeholder={t('officialTimeExample')} dir="ltr" inputMode="numeric" aria-label={t('officialTime')} className="min-h-[44px] rounded-xl bg-white px-3 text-base" />
+            <input type="date" value={form.raceDate} onChange={(e) => setForm({ ...form, raceDate: e.target.value })} dir="ltr" aria-label={t('date')} className="min-h-[44px] rounded-xl bg-white px-3 text-base" />
           </div>
-          <input value={form.raceName} onChange={(e) => setForm({ ...form, raceName: e.target.value })} placeholder="איזה מרוץ" aria-label="מרוץ" className="mt-2 min-h-[44px] w-full rounded-xl bg-white px-3 text-base" />
+          <input value={form.raceName} onChange={(e) => setForm({ ...form, raceName: e.target.value })} placeholder={t('whichRace')} aria-label={t('race')} className="mt-2 min-h-[44px] w-full rounded-xl bg-white px-3 text-base" />
           <button type="button" disabled={busy || !form.athleteId || !form.raceDate}
             onClick={async () => { if (await add({ athleteId: form.athleteId, distance: form.distance, seconds: parseRaceTime(form.time), raceName: form.raceName, raceDate: form.raceDate })) setForm({ ...form, athleteId: '', q: '', time: '', raceName: '' }); }}
-            className="mt-2 min-h-[46px] w-full rounded-xl bg-brand text-[15px] font-extrabold text-white disabled:opacity-50">להוסיף לטבלה</button>
+            className="mt-2 min-h-[46px] w-full rounded-xl bg-brand text-[15px] font-extrabold text-white disabled:opacity-50">{t('addToTable')}</button>
         </div>
 
         {(data?.results.length ?? 0) > 0 && (
           <div>
-            <b className="block px-1 text-13 text-ink-400">בטבלה</b>
+            <b className="block px-1 text-13 text-ink-400">{t('inTable')}</b>
             {data!.results.slice(0, 200).map((r) => (
               <ResultEdit key={r.id} r={r} busy={busy}
                 onSave={(patch) => call('PATCH', { id: r.id, ...patch })}
@@ -225,33 +230,34 @@ function ManageSheet({ open, onOpenChange, onChanged }: { open: boolean; onOpenC
 
 /** One result in the table: the line, and ✏️ opens the admin's edit — time, distance, race, date — or cancel. */
 function ResultEdit({ r, busy, onSave, onCancel }: { r: ResultRow; busy: boolean; onSave: (p: Record<string, unknown>) => Promise<boolean>; onCancel: () => Promise<boolean> }) {
+  const t = useTranslations('champions');
   const [open, setOpen] = useState(false);
   const [f, setF] = useState({ time: fmtRaceTime(r.seconds), distance: r.distance, raceName: r.raceName || '', raceDate: r.raceDate });
   return (
     <div className="border-b border-page">
       <div className="flex min-h-[48px] items-center gap-2 px-1 text-[14px]">
-        <span className="min-w-0 flex-1 truncate" dir="auto">{r.name} · {DISTANCE_LABEL[r.distance]} · {r.raceName || ''} {dm(r.raceDate)}</span>
+        <span className="min-w-0 flex-1 truncate" dir="auto">{r.name} · {t(`distance.${r.distance}`)} · {r.raceName || ''} {dm(r.raceDate)}</span>
         <span dir="ltr" className="font-bold tabular-nums">{fmtRaceTime(r.seconds)}</span>
-        <button type="button" onClick={() => setOpen(!open)} aria-label="עריכה" className="min-h-[40px] px-2 text-13 font-bold text-brand">{open ? 'סגירה' : '✏️ עריכה'}</button>
+        <button type="button" onClick={() => setOpen(!open)} aria-label={t('edit')} className="min-h-[40px] px-2 text-13 font-bold text-brand">{open ? t('close') : `✏️ ${t('edit')}`}</button>
       </div>
       {open && (
         <div className="space-y-2 rounded-[14px] bg-page p-2.5">
           <div className="flex gap-1">
             {CHAMP_DISTANCES.map((d) => (
               <button key={d} type="button" aria-pressed={f.distance === d} onClick={() => setF({ ...f, distance: d })}
-                className={cn('min-h-[34px] flex-1 rounded-full text-13 font-bold', f.distance === d ? 'bg-ink-900 text-white' : 'bg-white text-ink-600')}>{DISTANCE_LABEL[d]}</button>
+                className={cn('min-h-[34px] flex-1 rounded-full text-13 font-bold', f.distance === d ? 'bg-ink-900 text-white' : 'bg-white text-ink-600')}>{t(`distance.${d}`)}</button>
             ))}
           </div>
           <div className="grid grid-cols-2 gap-2">
-            <input value={f.time} onChange={(e) => setF({ ...f, time: e.target.value })} dir="ltr" inputMode="numeric" aria-label="זמן רשמי" className="min-h-[42px] rounded-xl bg-white px-3 text-base" />
-            <input type="date" value={f.raceDate} onChange={(e) => setF({ ...f, raceDate: e.target.value })} dir="ltr" aria-label="תאריך" className="min-h-[42px] rounded-xl bg-white px-3 text-base" />
+            <input value={f.time} onChange={(e) => setF({ ...f, time: e.target.value })} dir="ltr" inputMode="numeric" aria-label={t('officialTime')} className="min-h-[42px] rounded-xl bg-white px-3 text-base" />
+            <input type="date" value={f.raceDate} onChange={(e) => setF({ ...f, raceDate: e.target.value })} dir="ltr" aria-label={t('date')} className="min-h-[42px] rounded-xl bg-white px-3 text-base" />
           </div>
-          <input value={f.raceName} onChange={(e) => setF({ ...f, raceName: e.target.value })} placeholder="מרוץ" aria-label="מרוץ" className="min-h-[42px] w-full rounded-xl bg-white px-3 text-base" />
+          <input value={f.raceName} onChange={(e) => setF({ ...f, raceName: e.target.value })} placeholder={t('race')} aria-label={t('race')} className="min-h-[42px] w-full rounded-xl bg-white px-3 text-base" />
           <div className="flex gap-2">
             <button type="button" disabled={busy || !parseRaceTime(f.time)}
               onClick={async () => { if (await onSave({ seconds: parseRaceTime(f.time), distance: f.distance, raceName: f.raceName, raceDate: f.raceDate })) setOpen(false); }}
-              className="min-h-[42px] flex-1 rounded-xl bg-brand text-[14px] font-extrabold text-white disabled:opacity-50">שמירה</button>
-            <button type="button" disabled={busy} onClick={() => void onCancel()} className="min-h-[42px] flex-1 rounded-xl bg-white text-[14px] font-extrabold text-accent-red-ink">לבטל את התוצאה</button>
+              className="min-h-[42px] flex-1 rounded-xl bg-brand text-[14px] font-extrabold text-white disabled:opacity-50">{t('save')}</button>
+            <button type="button" disabled={busy} onClick={() => void onCancel()} className="min-h-[42px] flex-1 rounded-xl bg-white text-[14px] font-extrabold text-accent-red-ink">{t('cancelResult')}</button>
           </div>
         </div>
       )}
@@ -260,7 +266,6 @@ function ResultEdit({ r, busy, onSave, onCancel }: { r: ResultRow; busy: boolean
 }
 
 const israelToday = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' });
-const isWomanG = (g?: string | null) => /^(f|female|woman|נקבה|אישה)$/i.test((g || '').trim());
 const dmShort = (iso: string) => `${Number(iso.slice(8, 10))}.${Number(iso.slice(5, 7))}`;
 type Approval = Suggestion & { seconds: number };
 
@@ -275,6 +280,7 @@ function Waiting({ suggestions, results, busy, onApprove, onReject }: {
   suggestions: Suggestion[]; results: ResultRow[]; busy: boolean;
   onApprove: (list: Approval[]) => Promise<boolean>; onReject: (s: Suggestion) => void;
 }) {
+  const t = useTranslations('champions');
   const counts = new Map<ChampDistance, number>();
   for (const s of suggestions) counts.set(s.distance, (counts.get(s.distance) ?? 0) + 1);
   const [dist, setDist] = useState<ChampDistance>(counts.has('half') ? 'half' : (CHAMP_DISTANCES.find((d) => counts.has(d)) ?? 'half'));
@@ -310,7 +316,7 @@ function Waiting({ suggestions, results, busy, onApprove, onReject }: {
 
   const row = ({ s, seconds, place, inTop: on }: (typeof ranked)[number]) => {
     const edited = seconds !== s.watchSeconds;
-    const where = [s.raceName || 'מרוץ', dmShort(s.raceDate), s.location].filter(Boolean).join(' · ');
+    const where = [s.raceName || t('race'), dmShort(s.raceDate), s.location].filter(Boolean).join(' · ');
     const run = `/dashboard/activities/${s.activityId}`;
     const hint = () => hintActivityAthlete(s.activityId, s.athleteId);
     return (
@@ -324,8 +330,8 @@ function Waiting({ suggestions, results, busy, onApprove, onReject }: {
             <span className="min-w-0">
               <b dir="auto" className="block text-[14.5px] leading-tight text-ink-900">{s.name}</b>
               {edited
-                ? <span className="block text-[11.5px] font-bold text-brand">בשעון <bdi dir="ltr">{fmtRaceTime(s.watchSeconds)}</bdi></span>
-                : isWomanG(s.gender) && <span className="text-[11px] font-bold text-[#9D174D]">נשים</span>}
+                ? <span className="block text-[11.5px] font-bold text-brand">{t.rich('onWatch', { time: fmtRaceTime(s.watchSeconds), m: (c) => <bdi dir="ltr">{c}</bdi> })}</span>
+                : isWoman(s.gender ?? null) && <span className="text-[11px] font-bold text-[#9D174D]">{t('women')}</span>}
             </span>
           </Link>
           <input
@@ -333,19 +339,19 @@ function Waiting({ suggestions, results, busy, onApprove, onReject }: {
             onChange={(e) => setTyped((t) => ({ ...t, [s.activityId]: e.target.value }))}
             onBlur={() => commit(s)}
             onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
-            dir="ltr" inputMode="numeric" aria-label={`זמן רשמי · ${s.name}`}
+            dir="ltr" inputMode="numeric" aria-label={t('officialTimeOf', { name: s.name })}
             className={cn('h-[36px] w-[76px] shrink-0 rounded-[10px] text-center text-[15px] font-extrabold tabular-nums', edited ? 'bg-white text-brand' : 'bg-page text-ink-900')}
           />
-          <button type="button" disabled={busy} aria-label={`לאשר · ${s.name}`} onClick={() => void onApprove([{ ...s, seconds }])}
+          <button type="button" disabled={busy} aria-label={t('approveOne', { name: s.name })} onClick={() => void onApprove([{ ...s, seconds }])}
             className="grid h-[34px] w-[34px] shrink-0 place-items-center rounded-full bg-[#15803d] text-[16px] font-black text-white disabled:opacity-50">✓</button>
-          <button type="button" disabled={busy} aria-label={`לא · ${s.name}`} onClick={() => onReject(s)}
+          <button type="button" disabled={busy} aria-label={t('rejectOne', { name: s.name })} onClick={() => onReject(s)}
             className="grid h-[34px] w-[34px] shrink-0 place-items-center rounded-full bg-page text-[15px] font-black text-ink-500 disabled:opacity-50">✕</button>
         </div>
         {/* Where it was, and the run itself (Ofer 10-21: "race, date, location — and a link to the run"). */}
         <Link href={run} onClick={hint} className="ms-[76px] mt-0.5 flex min-h-[26px] items-center gap-1 text-[12px] text-ink-500">
           <span aria-hidden>📍</span>
           <span dir="auto" className="min-w-0 truncate">{where}</span>
-          <span className="ms-auto shrink-0 font-bold text-brand">לריצה ‹</span>
+          <span className="ms-auto shrink-0 font-bold text-brand">{t('toRun')} ‹</span>
         </Link>
       </div>
     );
@@ -354,13 +360,13 @@ function Waiting({ suggestions, results, busy, onApprove, onReject }: {
   return (
     <div>
       <section className="overflow-hidden rounded-[24px] px-3.5 pt-3.5 text-white" style={{ background: 'radial-gradient(120% 90% at 85% 0%, #5B3FC4 0%, #23208F 55%, #151364 100%)' }}>
-        <p className="text-[12px] font-bold opacity-75">מחכים לאישור · מהשעון, ביום מרוץ</p>
-        <p dir="auto" className="mt-0.5 text-[19px] font-black leading-tight">{DISTANCE_LONG[open]}{race ? ` · ${race}` : ''}</p>
+        <p className="text-[12px] font-bold opacity-75">{t('waitingTitle')}</p>
+        <p dir="auto" className="mt-0.5 text-[19px] font-black leading-tight">{t(`distanceLong.${open}`)}{race ? ` · ${race}` : ''}</p>
         <div className="mt-3 flex gap-1 rounded-full bg-white/[0.12] p-[3px]" role="tablist">
           {CHAMP_DISTANCES.map((d) => (
             <button key={d} type="button" role="tab" aria-selected={open === d} disabled={!counts.has(d)} onClick={() => setDist(d)}
               className={cn('min-h-[34px] flex-1 rounded-full text-[13px] font-bold disabled:opacity-35', open === d ? 'bg-white text-[#23208F]' : 'text-white/75')}>
-              {DISTANCE_LABEL[d]}<span className="ms-1 text-[11px] opacity-70">{counts.get(d) ?? 0}</span>
+              {t(`distance.${d}`)}<span className="ms-1 text-[11px] opacity-70">{counts.get(d) ?? 0}</span>
             </button>
           ))}
         </div>
@@ -380,12 +386,12 @@ function Waiting({ suggestions, results, busy, onApprove, onReject }: {
       </section>
 
       <div className="mx-1 mb-1.5 mt-3 flex items-baseline justify-between">
-        <b className="text-13 text-ink-500">{inTop.length} נכנסים לטבלה</b>
-        <span className="text-[12px] text-ink-400">זמן מהשעון — לתקן לרשמי</span>
+        <b className="text-13 text-ink-500">{t('entering', { count: inTop.length })}</b>
+        <span className="text-[12px] text-ink-400">{t('watchTimeHint')}</span>
       </div>
       <div className="overflow-hidden rounded-[20px] bg-card">
         {inTop.map(row)}
-        {out.length > 0 && <p className="bg-[#fff5f5] px-3 py-2 text-[11.5px] font-extrabold text-accent-red-ink">מחוץ לטופ 10 — לא ייכנסו</p>}
+        {out.length > 0 && <p className="bg-[#fff5f5] px-3 py-2 text-[11.5px] font-extrabold text-accent-red-ink">{t('outsideTop')}</p>}
         {out.map(row)}
       </div>
       {inTop.length > 1 && (
@@ -394,7 +400,7 @@ function Waiting({ suggestions, results, busy, onApprove, onReject }: {
             onClick={() => void onApprove(inTop.map((r) => ({ ...r.s, seconds: r.seconds }))).then((ok) => ok && setFixed({}))}
             className="min-h-[52px] w-full rounded-full text-[16px] font-black text-white shadow-[0_10px_24px_rgba(35,32,143,0.35)] disabled:opacity-60"
             style={{ background: 'linear-gradient(135deg, #23208F, #5B3FC4)' }}>
-            לאשר את כל {inTop.length} · {DISTANCE_LABEL[open]}
+            {t('approveAll', { count: inTop.length, distance: t(`distance.${open}`) })}
           </button>
         </div>
       )}

@@ -1,5 +1,6 @@
 import createNextIntlPlugin from 'next-intl/plugin';
 import { withSerwist } from '@serwist/turbopack';
+import { withSentryConfig } from '@sentry/nextjs/config';
 import { securityHeaders } from './src/lib/security-headers.mjs';
 
 const withNextIntl = createNextIntlPlugin('./src/i18n/request.ts');
@@ -37,9 +38,17 @@ const nextConfig = {
     '172.*.*.*',
   ],
   images: {
+    // PUBLIC buckets only. The optimizer answers anyone and keeps its own copy, so a
+    // signed link (`/object/sign/…`, the gallery and chat photos) must never pass
+    // through it: the copy would outlive the link.
     remotePatterns: [
-      { protocol: 'https', hostname: '**.supabase.co' },
+      { protocol: 'https', hostname: '**.supabase.co', pathname: '/storage/v1/object/public/**' },
     ],
+    // How long a phone (and the optimizer) keeps a resized image; the default is 4 hours.
+    // Safe because a changed photo is always a new URL (random path, or `?v=` on avatars).
+    // 31 days rather than a year: the optimizer's cache can't be cleared, so this is also
+    // the longest a deleted photo's thumbnail can linger there.
+    minimumCacheTTL: 2678400,
   },
   // Anything Next builds (`/_next/static/*`) is content-hashed and already served
   // `immutable`. Files in `public/` are not: Next answers them
@@ -68,4 +77,14 @@ const nextConfig = {
   },
 };
 
-export default withSerwist(withNextIntl(nextConfig));
+// Sentry: source maps upload only when SENTRY_AUTH_TOKEN is set (Vercel); local builds skip it.
+export default withSentryConfig(withSerwist(withNextIntl(nextConfig)), {
+  org: process.env.SENTRY_ORG || 'madregot',
+  project: process.env.SENTRY_PROJECT || 'madregot-web',
+  authToken: process.env.SENTRY_AUTH_TOKEN,
+  sentryUrl: 'https://de.sentry.io/',
+  silent: !process.env.CI,
+  widenClientFileUpload: true,
+  sourcemaps: { disable: !process.env.SENTRY_AUTH_TOKEN, deleteSourcemapsAfterUpload: true },
+  telemetry: false,
+});

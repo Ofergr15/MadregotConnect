@@ -1,13 +1,16 @@
 import { after, NextResponse } from 'next/server';
+import { errorBody } from '@/lib/api-error';
 import { z } from 'zod';
 import { parseJsonBody } from '@/lib/api/parse-body';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireSession, requireAthlete, authError } from '@/lib/auth-session';
-import { authorAlsoTagged, notifyFeedInteraction, notifyMentions, loadFeedItemMeta } from '@/lib/feed/notify';
+import { authorAlsoTagged, notifyFeedInteraction, notifyMentions, notifyThreadParticipants, loadFeedItemMeta } from '@/lib/feed/notify';
 import { COMMENT_SELECT, projectComment, validateCommentBody } from '@/lib/feed/comments';
 import { blockedAuthorIds } from '@/lib/moderation/blocks';
 import { hiddenInteractorsFor, visibleItemCount, withoutHiddenInteractors } from '@/lib/feed/test-account-filter';
 import { hiddenPlus } from '@/lib/athletes/test-accounts';
+import { internalErrorBody } from '@/lib/api-error';
+import { itemHiddenByAudience, visibleToViewer } from '@/lib/feed/audience';
 
 export const dynamic = 'force-dynamic';
 
@@ -28,6 +31,8 @@ export async function GET(request: Request) {
     const hiddenRead = hiddenInteractorsFor(supabase as never, auth.user);
     // ...and so is a member this viewer blocked (migration 203, fails open).
     const blockedRead = blockedAuthorIds(supabase, auth.user.athleteId);
+    // T121: another pack's post has no comments for this viewer (lib/feed/audience.ts). Asked alongside.
+    const packHiddenRead = itemHiddenByAudience(supabase, itemId, auth.user);
     const { data, error } = await supabase
       .from('feed_comments')
       .select(COMMENT_SELECT)
@@ -36,6 +41,7 @@ export async function GET(request: Request) {
       .order('created_at', { ascending: true })
       .limit(200);
     if (error) throw error;
+    if (await packHiddenRead) return NextResponse.json(errorBody(404, 'Feed item not found'), { status: 404 });
 
     // hiddenPlus, not a spread: a test-account caller's hidden set is an allow list (App Review).
     const hidden = hiddenPlus(await hiddenRead, await blockedRead);
@@ -45,7 +51,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ comments });
   } catch (err: unknown) {
     console.error('Feed comments fetch error:', err);
-    return NextResponse.json({ error: (err as Error).message || 'Failed' }, { status: 500 });
+    return NextResponse.json(internalErrorBody('Failed'), { status: 500 });
   }
 }
 
@@ -69,6 +75,10 @@ export async function POST(request: Request) {
 
     const meta = await loadFeedItemMeta(itemId);
     if (!meta) return NextResponse.json({ error: 'Feed item not found' }, { status: 404 });
+    // T121: another pack's post reads as not there — no like/comment on what the feed never showed.
+    if (!visibleToViewer({ payload: { audienceGroupId: meta.audienceGroupId } }, auth.user)) {
+      return NextResponse.json(errorBody(404, 'Feed item not found'), { status: 404 });
+    }
 
     const supabase = createServerClient();
     const { data, error } = await supabase
@@ -96,12 +106,23 @@ export async function POST(request: Request) {
             ...actor,
             kind: 'comment',
             commentBody: body,
+            itemType: meta.type,
           });
         }
       } catch (err) { console.error('Feed comment notify error:', err); }
       try {
-        await notifyMentions({ feedItemId: itemId, body, ...actor, kind: 'comment' });
+        await notifyMentions({ feedItemId: itemId, body, ...actor, kind: 'comment', itemAuthorId: meta.authorAthleteId, itemType: meta.type });
       } catch (err) { console.error('Feed comment mention error:', err); }
+      // SC-1: the thread's earlier commenters (flag notif_thread_replies).
+      try {
+        await notifyThreadParticipants({
+          feedItemId: itemId,
+          authorAthleteId: meta.authorAthleteId,
+          audienceGroupId: meta.audienceGroupId ?? null,
+          ...actor,
+          commentBody: body,
+        });
+      } catch (err) { console.error('Feed comment thread notify error:', err); }
     });
 
     const { data: item } = await supabase
@@ -116,7 +137,7 @@ export async function POST(request: Request) {
     });
   } catch (err: unknown) {
     console.error('Feed comment create error:', err);
-    return NextResponse.json({ error: (err as Error).message || 'Failed' }, { status: 500 });
+    return NextResponse.json(internalErrorBody('Failed'), { status: 500 });
   }
 }
 
@@ -159,6 +180,6 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ success: true, commentCount: await visibleItemCount(supabase as never, 'feed_comments', comment.feed_item_id, item?.comment_count, auth.user) });
   } catch (err: unknown) {
     console.error('Feed comment delete error:', err);
-    return NextResponse.json({ error: (err as Error).message || 'Failed' }, { status: 500 });
+    return NextResponse.json(internalErrorBody('Failed'), { status: 500 });
   }
 }

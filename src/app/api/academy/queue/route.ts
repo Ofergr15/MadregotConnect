@@ -1,11 +1,13 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
+import { fetchAllRows } from '@/lib/supabase/paginate';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { visibleTraineeIds } from '@/lib/academy/pairing-server';
 import { computeAcademyWeekAdherence, sundayOf, addDaysStr } from '@/lib/academy/report';
 import { isMissingFeedbackTable } from '@/lib/academy/feedback';
 import { buildQueue } from '@/lib/academy/queue';
 import { activityLocalDateStr, israelToday } from '@/lib/utils';
+import { internalErrorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
 
@@ -50,7 +52,7 @@ export async function GET(request: Request) {
     // error is a real failure and says so, because silently sorting a queue wrong is
     // worse than not showing it.
     if (error && !isMissingFeedbackTable(error)) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      return NextResponse.json({ error: 'Internal error' }, { status: 500 });
     }
     const unmigrated = !!error;
     const reviewed = new Set(
@@ -62,7 +64,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ ...buildQueue(report, reviewed, { today: israelToday(), flagged }), unmigrated });
   } catch (error: any) {
     console.error('Academy queue error:', error);
-    return NextResponse.json({ error: error.message || 'Failed to build the queue' }, { status: 500 });
+    return NextResponse.json(internalErrorBody('Failed to build the queue'), { status: 500 });
   }
 }
 
@@ -80,12 +82,15 @@ async function flaggedSessions(
   const out = new Set<string>();
   if (!athleteIds.length) return out;
   try {
-    const { data: fb } = await supabase
+    // Paged: an old `weekStart` reads every report since, not one week of them.
+    const fb = await fetchAllRows<{ athlete_id: string; garmin_activity_id: number | null; pain: boolean | null; comment: string | null; wants_feedback: boolean | null }>((from, to) => supabase
       .from('workout_feedback')
       .select('athlete_id, garmin_activity_id, pain, comment, wants_feedback')
       .in('athlete_id', athleteIds)
-      .gte('created_at', `${weekStart}T00:00:00Z`);
-    const rows = ((fb || []) as Array<{ athlete_id: string; garmin_activity_id: number | null; pain: boolean | null; comment: string | null; wants_feedback: boolean | null }>)
+      .gte('created_at', `${weekStart}T00:00:00Z`)
+      .order('id')
+      .range(from, to));
+    const rows = fb
       .filter((r) => r.garmin_activity_id && (r.pain || r.wants_feedback || (r.comment || '').trim()));
     if (!rows.length) return out;
     const { data: acts } = await supabase

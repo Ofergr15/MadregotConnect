@@ -20,6 +20,8 @@ export interface MemoryDbOptions {
   unique?: Record<string, string[][]>;
   /** Columns filled on insert when absent. */
   defaults?: Record<string, () => Row>;
+  /** PostgREST's `db-max-rows`: no select returns more, whatever it asked for, and nothing says so. Off by default. */
+  maxRows?: number;
 }
 
 export interface QueryLog {
@@ -90,10 +92,11 @@ export function createMemoryDb(opts: MemoryDbOptions) {
         continue;
       }
       if (GENERATED[raw]) { out[raw] = GENERATED[raw](row); continue; }
-      const embed = /^(\w+)(?:!inner)?\(([^)]*)\)$/.exec(raw);
+      // `parent!fk_col(...)` names the foreign-key column (PostgREST's FK hint); `!inner` keeps the default.
+      const embed = /^(\w+)(?:!(\w+))?\(([^)]*)\)$/.exec(raw);
       if (embed) {
-        const [, parent, inner] = embed;
-        const fk = row[`${parent.replace(/s$/, '')}_id`];
+        const [, parent, hint, inner] = embed;
+        const fk = row[hint && hint !== 'inner' ? hint : `${parent.replace(/s$/, '')}_id`];
         const parentRow = (tables[parent] || []).find((r) => r.id === fk);
         out[parent] = parentRow ? project(parent, parentRow, inner) : null;
         continue;
@@ -219,6 +222,7 @@ export function createMemoryDb(opts: MemoryDbOptions) {
         }
         const count = out.length;
         out = out.slice(this.rangeFrom, this.rangeTo === Infinity ? undefined : this.rangeTo + 1);
+        if (opts.maxRows != null) out = out.slice(0, opts.maxRows);
         if (this.countHead) return { data: null, error: null, count };
         return this.shape(out.map((r) => project(this.table, r, this.columns)));
       }

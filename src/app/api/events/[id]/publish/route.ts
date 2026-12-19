@@ -4,9 +4,14 @@ import { createServerClient } from '@/lib/supabase/server';
 import { requireStaff } from '@/lib/auth/self-or-staff';
 import { isMissingSchema, publishPatch, type PublishMode } from '@/lib/events/lifecycle';
 import { replaceBlocks } from '@/lib/events/server';
-import { resolveAudience, sendPushLocalized } from '@/lib/push';
+import { resolveAudience } from '@/lib/push';
+import { legacyPush } from '@/lib/notifications/legacy-transport';
+import { sendNotification } from '@/lib/notifications/send';
+import { unifiedSendersOn } from '@/lib/notifications/unified-flag';
+import type { NotificationLocale } from '@/lib/notifications/locale';
 import { newEventCopy } from '@/lib/notifications/copy';
 import { rebalanceWaitlist } from '@/lib/events/rsvp-server';
+import { withEventRsvpLock } from '@/lib/events/rsvp-lock';
 
 export const dynamic = 'force-dynamic';
 
@@ -51,21 +56,33 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     }
     // Publishing a pending edit can change the capacity: fill any freed spots.
     if (data && res.patch && 'capacity' in (res.patch as Record<string, unknown>)) {
-      try { await rebalanceWaitlist(supabase, id, data.capacity ?? null); } catch (e) { console.error('event waitlist rebalance failed:', e); }
+      // Under the RSVP lease (lib/events/rsvp-lock), so a register racing the edit can't take
+      // a spot this rebalance is filling. Busy → skip: the next RSVP rebalances first anyway.
+      try {
+        const r = await withEventRsvpLock(supabase, id, () => rebalanceWaitlist(supabase, id, data.capacity ?? null));
+        if (!r.ok) console.warn('event waitlist rebalance skipped: RSVP lock busy', id);
+      } catch (e) { console.error('event waitlist rebalance failed:', e); }
     }
 
     let notified = 0;
     if (body?.notify === true && res.kind !== 'schedule') {
       try {
-        const subs = await resolveAudience('all', null);
-        if (subs.length > 0) {
-          const r = await sendPushLocalized(subs, (locale) => ({
-            ...newEventCopy(locale, { kind: data.kind, name: data.name, date: data.date }),
-            url: `/dashboard/calendar/${id}`,
-            tag: `event-${id}-v${data.version ?? 1}`,
-            category: 'events',
-          }));
-          notified = (r as { sent?: number })?.sent ?? 0;
+        const push = (locale: NotificationLocale) => ({
+          ...newEventCopy(locale, { kind: data.kind, name: data.name, date: data.date }),
+          url: `/dashboard/calendar/${id}`,
+          tag: `event-${id}-v${data.version ?? 1}`,
+          category: 'events' as const,
+        });
+        // notif_unified_senders (d0112): the whole club, nothing sent to an empty audience — as before.
+        if (await unifiedSendersOn()) {
+          const r = await sendNotification('event_new', { audience: 'all', id: null }, { push, skipEmptyPush: true });
+          notified = r.sent;
+        } else {
+          const subs = await resolveAudience('all', null);
+          if (subs.length > 0) {
+            const r = await legacyPush.localized(subs, push);
+            notified = (r as { sent?: number })?.sent ?? 0;
+          }
         }
       } catch { /* best-effort */ }
     }

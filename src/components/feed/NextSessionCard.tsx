@@ -4,7 +4,9 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { israelClock, watchDayState, type WatchDay } from '@/lib/watch/day-status';
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Link2, Moon, Sun, Watch, RefreshCw } from 'lucide-react';
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Link2, Loader2, Moon, Sun, Watch, RefreshCw } from 'lucide-react';
+import { useFeature } from '@/lib/features/use-feature';
+import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { useApi } from '@/lib/api';
 import { addDaysToDateStr, getPlanWeekStart, GROUP_HEX, israelNow, israelToday } from '@/lib/utils';
 import { SessionRsvp } from '@/components/feed/SessionRsvp';
@@ -33,7 +35,10 @@ import { DaySessionNotes, SessionLinks } from '@/components/feed/SessionLinks';
 //
 // What it is NOT, and each is his instruction:
 //
-//   · not a send button. The athlete can SEE whether the session reached the
+//   · not a send button — UNLESS the `personal_race_workout` flag is on for the reader
+//     (Ofer, 2026-12-05, Valencia: he tapped the red watch and nothing happened). Then the
+//     red pill alone POSTs /api/my-watch, exactly as WatchStatus does, and redraws.
+//     Flag off: what follows still holds. The athlete can SEE whether the session reached the
 //     watch and cannot ask for it from here ("he can not ask to fetch"), so this
 //     reads /api/my-watch and never POSTs to it. A red watch is information; a
 //     button here would be a second push path competing with the hero's.
@@ -83,19 +88,21 @@ function clock(sec: number): string {
 function DoneToday({ done, title, divider = true }: {
   done: { km: number; sec: number; pace: number; runId: string | null }; title: string; divider?: boolean;
 }) {
+  const t = useTranslations('nextSession');
+  const tc = useTranslations('common');
   const body = (
     <>
       <span className="flex items-center gap-3">
         <span aria-hidden className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-gradient-to-br from-[#1FBF66] to-[#0E8A45] text-[19px] font-black text-white shadow-[0_4px_10px_-4px_rgba(18,161,80,0.6)]">✓</span>
         <span className="min-w-0 flex-1">
-          <span className="block text-xs font-extrabold text-[#12A150]">היום · בוצע</span>
+          <span className="block text-xs font-extrabold text-[#12A150]">{t('doneToday')}</span>
           <span className="block truncate text-[16px] font-black leading-tight text-ink-900">{title}</span>
         </span>
       </span>
       <span className="mt-2.5 grid grid-cols-3 gap-2 rounded-2xl bg-[#F1FBF5] px-3 py-2 text-center">
-        <span><b className="block font-[ui-rounded,system-ui] text-[17px] font-black tabular-nums text-ink-900" dir="ltr">{done.km.toFixed(1)}</b><small className="text-[11px] text-ink-500">ק״מ</small></span>
-        <span><b className="block font-[ui-rounded,system-ui] text-[17px] font-black tabular-nums text-ink-900" dir="ltr">{done.sec ? clock(done.sec) : '—'}</b><small className="text-[11px] text-ink-500">זמן</small></span>
-        <span><b className="block font-[ui-rounded,system-ui] text-[17px] font-black tabular-nums text-ink-900" dir="ltr">{done.pace ? clock(done.pace) : '—'}</b><small className="text-[11px] text-ink-500">לק״מ</small></span>
+        <span><b className="block font-[ui-rounded,system-ui] text-[17px] font-black tabular-nums text-ink-900" dir="ltr">{done.km.toFixed(1)}</b><small className="text-[11px] text-ink-500">{tc('km')}</small></span>
+        <span><b className="block font-[ui-rounded,system-ui] text-[17px] font-black tabular-nums text-ink-900" dir="ltr">{done.sec ? clock(done.sec) : '—'}</b><small className="text-[11px] text-ink-500">{t('time')}</small></span>
+        <span><b className="block font-[ui-rounded,system-ui] text-[17px] font-black tabular-nums text-ink-900" dir="ltr">{done.pace ? clock(done.pace) : '—'}</b><small className="text-[11px] text-ink-500">{t('perKm')}</small></span>
       </span>
     </>
   );
@@ -106,7 +113,7 @@ function DoneToday({ done, title, divider = true }: {
         : <div>{body}</div>}
       {divider && (
         <span className="my-3 flex items-center gap-2.5 text-[12px] font-extrabold text-ink-400">
-          <span className="h-px flex-1 bg-gradient-to-l from-transparent to-[#D9D9E3]" />האימון הבא<span className="h-px flex-1 bg-gradient-to-r from-transparent to-[#D9D9E3]" />
+          <span className="h-px flex-1 bg-gradient-to-l from-transparent to-[#D9D9E3]" />{t('nextWorkout')}<span className="h-px flex-1 bg-gradient-to-r from-transparent to-[#D9D9E3]" />
         </span>
       )}
     </>
@@ -127,7 +134,21 @@ export function NextSessionCard() {
   const tw = useTranslations('watchStatus');
 
   const { data: weekly } = useApi<WeeklyResponse>('/api/dashboard/weekly');
-  const { data: watch } = useApi<WatchState>('/api/my-watch');
+  const { data: watch, mutate: mutateWatch } = useApi<WatchState>('/api/my-watch');
+  const sendFromPill = useFeature('personal_race_workout');
+  const [pillPush, setPillPush] = useState<'idle' | 'sending' | 'failed'>('idle');
+  const pushFromPill = async () => {
+    setPillPush('sending');
+    try {
+      const res = await fetch('/api/my-watch', { method: 'POST', headers: await bearerHeaders() });
+      if (!res.ok) throw new Error(String(res.status));
+      // Same shape GET answers with, read back after the push: redraw from the delivery table.
+      await mutateWatch(await res.json(), { revalidate: false });
+      setPillPush('idle');
+    } catch {
+      setPillPush('failed');
+    }
+  };
   const [detail, setDetail] = useState<WorkoutDetailSession | null>(null);
   // The one-day session the open sheet is about, for its notes and nutrition.
   const [detailMark, setDetailMark] = useState<WeekSession['daySession']>(undefined);
@@ -364,7 +385,21 @@ export function NextSessionCard() {
                   <span className="h-2 w-2 rounded-sm" style={{ background: fill }} />{typeLabel}
                 </span>
               )}
-              {watchKnown && (
+              {watchKnown && sendFromPill && watchState === 'none' && (
+                <span
+                  role="button"
+                  tabIndex={0}
+                  aria-label={pillPush === 'failed' ? tw('failed') : `${watchLabel} · ${tw('sendToWatch')}`}
+                  aria-disabled={pillPush === 'sending' || undefined}
+                  onClick={(e) => { e.stopPropagation(); if (pillPush !== 'sending') void pushFromPill(); }}
+                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); if (pillPush !== 'sending') void pushFromPill(); } }}
+                  className="flex h-7 items-center gap-1 rounded-pill bg-accent-red/10 px-2 text-3xs font-bold text-accent-red"
+                >
+                  {pillPush === 'sending' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Watch className="h-3.5 w-3.5" />}
+                  {pillPush === 'sending' ? tw('sending') : pillPush === 'failed' ? tw('failed') : tw('sendToWatch')}
+                </span>
+              )}
+              {watchKnown && !(sendFromPill && watchState === 'none') && (
                 <span title={watchLabel} aria-label={watchLabel} className={`flex h-7 items-center gap-0.5 rounded-pill px-2 ${
                   watchState === 'ran' ? 'bg-accent-600/10 text-accent-900' : watchState === 'updated' ? 'bg-[#FFF3D6] text-[#8A5A00]' : watchState === 'sent' ? 'bg-brand-600/10 text-brand-600' : 'bg-accent-red/10 text-accent-red'}`}>
                   {/* A check only once a run proves the watch had it; until then the app knows the

@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { CalendarClock, ChevronDown } from 'lucide-react';
 import { formatPace } from '@/components/activity/format';
 import { apiHeaders, useApi } from '@/lib/api';
@@ -33,6 +34,11 @@ type RegistryResponse = Registry & { pending?: PendingSubmission[] };
 //
 // The ordering, the staleness rule, and every direction come from `lib/academy/tests.ts`.
 // Nothing here re-sorts and nothing here decides what counts as improvement.
+//
+// Copy lives in messages/{he,en}.json under `academyTestRegistry` (i18n sweep 4).
+
+type RegistryT = ReturnType<typeof useTranslations<'academyTestRegistry'>>;
+const bdi = (chunks: React.ReactNode) => <bdi dir="ltr">{chunks}</bdi>;
 
 /**
  * Overdue wears band-2, the colour `ATTENTION_STYLE` already uses for `no_coach` and
@@ -68,10 +74,9 @@ function shortDate(date: string): string {
 }
 
 /** How long ago, in the unit a person would say it in. */
-function ageText(days: number): string {
-  if (days < 31) return `לפני ${days} ימים`;
-  const months = Math.round(days / 30);
-  return `לפני ${months} חודשים`;
+function ageText(days: number, t: RegistryT): string {
+  if (days < 31) return t('daysAgo', { n: days });
+  return t('monthsAgo', { n: Math.round(days / 30) });
 }
 
 /** The pure view, mounted by the preview so the audit measures the real component. */
@@ -95,6 +100,7 @@ export function RegistryList({
    */
   onAnalyse?: (row: RegistryRow) => void;
 }) {
+  const t = useTranslations('academyTestRegistry');
   const { rows, summary, byBand } = registry;
   const stale = rows.filter(r => r.overdue);
   // The per-trainee rows sit behind the summary. The KPIs and the stale banner are what a
@@ -110,10 +116,9 @@ export function RegistryList({
   if (!rows.length) {
     return (
       <div className="rounded-card bg-band-2/10 px-3.5 py-3" dir="rtl">
-        <p className="text-sm font-bold text-band-2-ink">אין אף מתאמן באקדמיה.</p>
+        <p className="text-sm font-bold text-band-2-ink">{t('emptyTitle')}</p>
         <p className="mt-1 text-xs leading-relaxed text-ink-500">
-          טסט נרשם למתאמן אקדמיה, וכרגע אין למי לרשום. מתאמן נכנס לאקדמיה דרך טופס ההרשמה
-          שלה, ולא דרך מסך החברים — עד שמישהו נרשם, גם הגרף וגם המרשם יישארו ריקים.
+          {t('emptyBody')}
         </p>
       </div>
     );
@@ -126,10 +131,10 @@ export function RegistryList({
           other three people were nowhere in it — the dispatch screen's defect exactly.
           `noDelta` is everyone with one test or none, so the row always totals the roster. */}
       <div className="grid grid-cols-4 gap-1.5">
-        <Kpi value={summary.improved} label="שיפרו" tone="text-accent-900" />
-        <Kpi value={summary.same} label="ללא שינוי" tone="text-ink-500" />
-        <Kpi value={summary.regressed} label="נסיגה" tone={summary.regressed ? 'text-accent-red-ink' : 'text-ink-400'} />
-        <Kpi value={summary.noDelta} label="טרם נמדד" tone="text-ink-400" />
+        <Kpi value={summary.improved} label={t('kpiImproved')} tone="text-accent-900" />
+        <Kpi value={summary.same} label={t('kpiSame')} tone="text-ink-500" />
+        <Kpi value={summary.regressed} label={t('kpiRegressed')} tone={summary.regressed ? 'text-accent-red-ink' : 'text-ink-400'} />
+        <Kpi value={summary.noDelta} label={t('kpiNoDelta')} tone="text-ink-400" />
       </div>
 
       {/* The one line worth reading first, and the reason the screen exists. Named
@@ -140,11 +145,9 @@ export function RegistryList({
             <CalendarClock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
             <span>
               <span className="font-bold">
-                {stale.length === 1
-                  ? 'מתאמן אחד בלי טסט עדכני'
-                  : <><bdi dir="ltr">{stale.length}</bdi> מתאמנים בלי טסט עדכני</>}
+                {t.rich('staleCount', { n: stale.length, bdi })}
               </span>
-              {' — '}בלי טסט אין עדכון ספים, והתוכניות שלהם רצות על נתונים ישנים:
+              {' — '}{t('staleWhy')}
               {' '}
               {/* Each name isolated AND unbreakable. The roster is Latin-only inside a
                   Hebrew sentence, so `<bdi>` is what keeps a comma from landing against the
@@ -175,13 +178,13 @@ export function RegistryList({
               onClick={onStartRound}
               className="mt-2.5 min-h-[44px] w-full rounded-card bg-band-2-ink/10 text-xs font-bold text-band-2-ink"
             >
-              שבץ סבב טסטים
+              {t('startRound')}
             </button>
           )}
         </div>
       ) : (
         <div className="rounded-card bg-card px-3.5 py-3">
-          <p className="text-sm font-semibold text-accent-900">לכולם יש טסט עדכני.</p>
+          <p className="text-sm font-semibold text-accent-900">{t('allCurrent')}</p>
         </div>
       )}
 
@@ -192,8 +195,8 @@ export function RegistryList({
         className="flex w-full min-h-[48px] items-center gap-1.5 rounded-card bg-card px-3.5 text-sm font-bold text-ink-700"
       >
         <span className="flex-1 text-start">
-          {rows.length === 1 ? 'מתאמן אחד' : <><bdi dir="ltr">{rows.length}</bdi> מתאמנים</>}
-          <span className="font-normal text-ink-400"> · הטסט האחרון של כל אחד</span>
+          {t.rich('rowsCount', { n: rows.length, bdi })}
+          <span className="font-normal text-ink-400">{' · '}{t('lastOfEach')}</span>
         </span>
         <ChevronDown className={cn('h-4 w-4 shrink-0 text-ink-400 transition-transform', showRows && 'rotate-180')} />
       </button>
@@ -215,9 +218,9 @@ export function RegistryList({
           work, and does it work the same at every level? */}
       {byBand.length > 1 && (
         <div className="rounded-card bg-card p-3.5 space-y-2">
-          <h3 className="text-xs font-bold text-ink-900">לפי דבוקה</h3>
+          <h3 className="text-xs font-bold text-ink-900">{t('byBand')}</h3>
           <div className="grid grid-cols-[1fr_auto_auto] gap-2 px-1 text-3xs font-semibold text-ink-400">
-            <span>דבוקה</span><span className="text-end">מתאמנים</span><span className="text-end">שיפור ממוצע</span>
+            <span>{t('colBand')}</span><span className="text-end">{t('colAthletes')}</span><span className="text-end">{t('colAverage')}</span>
           </div>
           {byBand.map(band => (
             <div
@@ -225,15 +228,15 @@ export function RegistryList({
               className="grid grid-cols-[1fr_auto_auto] items-center gap-2 rounded-pill bg-page px-2 py-1.5 text-[11px]"
             >
               <span className="text-ink-700">
-                {band.bandNumber === null ? 'ללא דבוקה' : <>דבוקה <bdi dir="ltr">{band.bandNumber}</bdi></>}
+                {band.bandNumber === null ? t('noBand') : t.rich('band', { n: band.bandNumber, bdi })}
               </span>
               <span className="text-end tabular-nums text-ink-500"><bdi dir="ltr">{band.athletes}</bdi></span>
               <span className={cn('text-end font-semibold tabular-nums', band.direction ? DIRECTION_TONE[band.direction] : 'text-ink-400')}>
                 {/* "Not yet" rather than a flattering zero: a band whose members have one
                     test each has no average to report. */}
                 {band.averageDeltaSec === null
-                  ? <span className="font-normal text-ink-400">טרם</span>
-                  : <><DeltaText sec={band.averageDeltaSec} /> שנ׳</>}
+                  ? <span className="font-normal text-ink-400">{t('notYet')}</span>
+                  : <><DeltaText sec={band.averageDeltaSec} /> {t('sec')}</>}
               </span>
             </div>
           ))}
@@ -253,6 +256,7 @@ function Kpi({ value, label, tone }: { value: number; label: string; tone: strin
 }
 
 function Row({ row, onAnalyse }: { row: RegistryRow; onAnalyse?: () => void }) {
+  const t = useTranslations('academyTestRegistry');
   return (
     <div className="flex items-center gap-3 rounded-card bg-card px-3 py-3 text-start">
       <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-page text-xs font-bold text-ink-500">
@@ -265,8 +269,8 @@ function Row({ row, onAnalyse }: { row: RegistryRow; onAnalyse?: () => void }) {
           {row.overdue && (
             <span className={cn('shrink-0 rounded-pill px-2 py-0.5 text-[11px] font-semibold', OVERDUE_CHIP)}>
               {row.lastTestDate !== null
-                ? 'טסט לא עדכני'
-                : row.excludedCount > 0 ? 'הטסט נזרק' : 'אין טסט'}
+                ? t('chipStale')
+                : row.excludedCount > 0 ? t('chipDiscarded') : t('chipNone')}
             </span>
           )}
         </div>
@@ -279,11 +283,11 @@ function Row({ row, onAnalyse }: { row: RegistryRow; onAnalyse?: () => void }) {
               recorded himself sends him looking for data loss. */}
           {row.lastTestDate === null
             ? row.excludedCount > 0
-              ? row.excludedCount === 1 ? 'הטסט היחיד לא נכלל' : 'כל הטסטים לא נכללו'
-              : 'לא נרשם טסט מעולם'
+              ? row.excludedCount === 1 ? t('onlyExcluded') : t('allExcluded')
+              : t('neverTested')
             : <>
                 <bdi dir="ltr">{shortDate(row.lastTestDate)}</bdi>
-                {row.ageDays !== null && <> · {ageText(row.ageDays)}</>}
+                {row.ageDays !== null && <> · {ageText(row.ageDays, t)}</>}
               </>}
         </p>
       </div>
@@ -296,7 +300,7 @@ function Row({ row, onAnalyse }: { row: RegistryRow; onAnalyse?: () => void }) {
           {/* `בסיס` for a first test and `—` for none: one is a baseline, the other is a
               missing measurement, and both used to render as an empty cell. */}
           {row.deltaSec === null
-            ? (row.lastTestDate === null ? '—' : 'בסיס')
+            ? (row.lastTestDate === null ? '—' : t('baseline'))
             : <DeltaText sec={row.deltaSec} />}
         </div>
       </div>
@@ -309,10 +313,10 @@ function Row({ row, onAnalyse }: { row: RegistryRow; onAnalyse?: () => void }) {
         <button
           type="button"
           onClick={onAnalyse}
-          aria-label={`ניתוח הטסט של ${row.name}`}
+          aria-label={t('analyseAria', { name: row.name })}
           className="-my-1 shrink-0 rounded-pill bg-page px-2.5 py-2 text-[11px] font-bold text-brand-600"
         >
-          ניתוח
+          {t('analyse')}
         </button>
       )}
     </div>
@@ -337,6 +341,7 @@ export function TestRegistry({
    */
   scheduling?: React.ReactNode;
 }) {
+  const t = useTranslations('academyTestRegistry');
   const [registry, setRegistry] = useState<RegistryResponse | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'missing' | 'error'>('loading');
   const [roundOpen, setRoundOpen] = useState(false);
@@ -363,16 +368,16 @@ export function TestRegistry({
     void load();
   }, [load]);
 
-  if (state === 'loading') return <p className="py-6 text-center text-xs text-ink-400">טוען…</p>;
+  if (state === 'loading') return <p className="py-6 text-center text-xs text-ink-400">{t('loading')}</p>;
   if (state === 'missing') {
     // The table is not there yet (a hand-pasted migration). The manager is not the person
     // who runs migrations, so the screen says what they can see, not what a developer does.
     return (
-      <p className="py-6 text-center text-xs leading-relaxed text-ink-400">הטסטים עוד לא מוגדרים</p>
+      <p className="py-6 text-center text-xs leading-relaxed text-ink-400">{t('notSetUp')}</p>
     );
   }
   if (state === 'error' || !registry) {
-    return <p className="py-6 text-center text-xs text-accent-red-ink">לא הצלחנו לטעון את מרשם הטסטים</p>;
+    return <p className="py-6 text-center text-xs text-accent-red-ink">{t('loadFailed')}</p>;
   }
   return (
     <div className="space-y-3">

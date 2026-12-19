@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import { useTranslations } from 'next-intl';
 import { ChevronLeft, Loader2 } from 'lucide-react';
 import { useApi } from '@/lib/api';
 import { Sheet } from '@/components/ui';
@@ -22,12 +23,15 @@ import { BidiText } from '@/components/BidiText';
 // against the target band, the steps that left the plan, the route, and what the
 // coach said.
 
-const WEEKDAY = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
+type Translate = ReturnType<typeof useTranslations>;
+
+/** Paces stay left-to-right inside the RTL sentence. */
+const ltr = (chunks: React.ReactNode) => <bdi dir="ltr">{chunks}</bdi>;
 
 /** "שלישי 29.9" */
-function dayLabel(date: string): string {
+function dayLabel(date: string, t: Translate): string {
   const d = new Date(`${date}T12:00:00Z`);
-  return `${WEEKDAY[d.getUTCDay()]} ${d.getUTCDate()}.${d.getUTCMonth() + 1}`;
+  return `${t(`weekday${d.getUTCDay()}`)} ${d.getUTCDate()}.${d.getUTCMonth() + 1}`;
 }
 
 export function WorkoutPlanSheet({
@@ -45,6 +49,7 @@ export function WorkoutPlanSheet({
   /** "לענות ל…" — the conversation, opened over the home. */
   onOpenThread: () => void;
 }) {
+  const t = useTranslations('academy.workoutPlanSheet');
   const { data, error } = useApi<{ sheet: WorkoutSheet }>(
     date ? `/api/academy/workout?athleteId=${encodeURIComponent(athleteId)}&date=${date}` : null,
   );
@@ -64,7 +69,7 @@ export function WorkoutPlanSheet({
       {!sheet ? (
         <div className="flex justify-center py-12">
           {error
-            ? <p className="text-sm text-ink-400">לא הצלחנו לטעון את האימון. נסו שוב בעוד רגע.</p>
+            ? <p className="text-sm text-ink-400">{t('loadError')}</p>
             : <Loader2 className="h-5 w-5 animate-spin text-brand-600" />}
         </div>
       ) : (
@@ -79,20 +84,23 @@ function SheetBody({ sheet, coachName, onOpenThread }: {
   coachName: string | null;
   onOpenThread: () => void;
 }) {
+  const t = useTranslations('academy.workoutPlanSheet');
+  const tp = useTranslations('paceMark');
   const [allSteps, setAllSteps] = useState(false);
   const done = sheet.status.kind === 'done' || sheet.status.kind === 'partial';
-  const coachFirst = (sheet.feedback?.mentorName || coachName || 'המאמן').split(' ')[0];
+  const coachFull = sheet.feedback?.mentorName || coachName;
+  const coachFirst = coachFull ? coachFull.split(' ')[0] : t('coachFallback');
   // "לדנה" for a Hebrew name, "ל־Dana" for a Latin one — a bare ל glued to Latin reads as a typo.
-  const toCoach = /^[\u0590-\u05FF]/.test(coachFirst) ? `ל${coachFirst}` : `ל־${coachFirst}`;
+  const coach = { coach: coachFirst, script: /^[\u0590-\u05FF]/.test(coachFirst) ? 'hebrew' : 'other' };
 
-  const sub = [dayLabel(sheet.date)];
+  const sub = [dayLabel(sheet.date, t)];
   const subLtr: string[] = [];
   if (sheet.startClock) subLtr.push(sheet.startClock);
   const tail: string[] = [];
   if (sheet.locationName) tail.push(sheet.locationName);
-  if (sheet.status.kind === 'partial' && sheet.distance.actualM != null) tail.push(`נעצר אחרי ${fmtKm(sheet.distance.actualM)} ק״מ`);
-  if (sheet.status.kind === 'missed') tail.push('לא בוצע');
-  if (sheet.status.kind === 'upcoming') tail.push('עוד לא בוצע');
+  if (sheet.status.kind === 'partial' && sheet.distance.actualM != null) tail.push(t('stoppedAfter', { km: fmtKm(sheet.distance.actualM) }));
+  if (sheet.status.kind === 'missed') tail.push(t('notDone'));
+  if (sheet.status.kind === 'upcoming') tail.push(t('notDoneYet'));
 
   const offPlan = sheet.steps.filter((s) => s.verdict.kind !== 'on');
   const steps = allSteps ? sheet.steps : offPlan;
@@ -103,8 +111,8 @@ function SheetBody({ sheet, coachName, onOpenThread }: {
       <div className="flex items-start gap-2.5">
         <p className="flex-1 min-w-0 text-[12.5px] text-ink-400">
           {sub[0]}
-          {subLtr.map((t) => <span key={t}> · <bdi dir="ltr">{t}</bdi></span>)}
-          {tail.map((t) => <span key={t}> · {t}</span>)}
+          {subLtr.map((s) => <span key={s}> · <bdi dir="ltr">{s}</bdi></span>)}
+          {tail.map((s) => <span key={s}> · {s}</span>)}
         </p>
         {sheet.badge && (
           <div
@@ -115,7 +123,7 @@ function SheetBody({ sheet, coachName, onOpenThread }: {
               <bdi dir="ltr">{sheet.badge.value}%</bdi>
             </b>
             <span className="text-3xs font-extrabold" style={{ color: PACE_INK[sheet.badge.kind === 'accuracy' ? 'on' : 'slow'] }}>
-              {sheet.badge.kind === 'accuracy' ? 'דיוק' : 'מהתוכנית'}
+              {sheet.badge.kind === 'accuracy' ? t('accuracy') : t('ofPlan')}
             </span>
           </div>
         )}
@@ -124,33 +132,36 @@ function SheetBody({ sheet, coachName, onOpenThread }: {
       {/* The three comparisons: big actual, small planned, the delta pill. */}
       <div className="grid grid-cols-3 gap-1.5 pt-1">
         <Compare
-          label="מרחק"
+          label={t('distance')}
           actual={done ? fmtKm(sheet.distance.actualM) : '—'}
-          planned={`תוכנן ${fmtKm((sheet.distance.plannedMinM + sheet.distance.plannedMaxM) / 2)} ק״מ`}
+          planned={t('plannedDistance', { km: fmtKm((sheet.distance.plannedMinM + sheet.distance.plannedMaxM) / 2) })}
           pill={sheet.distance.verdict
-            ? <DeltaPill look={amountLook(sheet.distance.verdict.kind)} text={distancePillText(sheet.distance.verdict)} />
+            ? <DeltaPill look={amountLook(sheet.distance.verdict.kind)} text={distancePillText(tp, sheet.distance.verdict)} />
             : null}
         />
         {sheet.pace ? (
           <Compare
             label={sheet.pace.label}
             actual={done && sheet.pace.actual != null ? fmtPace(sheet.pace.actual) : '—'}
-            planned={<>יעד <bdi dir="ltr">{sheet.pace.targetMin === sheet.pace.targetMax
-              ? fmtPace(sheet.pace.targetMin)
-              : `${fmtPace(sheet.pace.targetMin)}–${fmtPace(sheet.pace.targetMax)}`}</bdi></>}
+            planned={t.rich('targetPace', {
+              pace: ltr,
+              range: sheet.pace.targetMin === sheet.pace.targetMax
+                ? fmtPace(sheet.pace.targetMin)
+                : `${fmtPace(sheet.pace.targetMin)}–${fmtPace(sheet.pace.targetMax)}`,
+            })}
             pill={done && sheet.pace.verdict ? <PacePill verdict={sheet.pace.verdict} /> : null}
           />
-        ) : <Compare label="קצב" actual="—" planned="ללא יעד" pill={null} />}
+        ) : <Compare label={t('pace')} actual="—" planned={t('noTarget')} pill={null} />}
         {sheet.time ? (
           <Compare
-            label="זמן"
+            label={t('time')}
             actual={done ? fmtClock(sheet.time.actualSec) : '—'}
-            planned={`תוכנן ${sheet.time.estimated ? 'כ־' : ''}${Math.round(sheet.time.plannedSec / 60)} דק׳`}
+            planned={t(sheet.time.estimated ? 'plannedTimeEstimated' : 'plannedTime', { min: Math.round(sheet.time.plannedSec / 60) })}
             pill={sheet.time.verdict
-              ? <DeltaPill look={amountLook(sheet.time.verdict.kind)} text={timePillText(sheet.time.verdict)} />
+              ? <DeltaPill look={amountLook(sheet.time.verdict.kind)} text={timePillText(tp, sheet.time.verdict)} />
               : null}
           />
-        ) : <Compare label="זמן" actual={done ? '—' : '—'} planned="ללא זמן" pill={null} />}
+        ) : <Compare label={t('time')} actual={done ? '—' : '—'} planned={t('noTime')} pill={null} />}
       </div>
 
       {sheet.chart && <PaceChart chart={sheet.chart} />}
@@ -159,10 +170,10 @@ function SheetBody({ sheet, coachName, onOpenThread }: {
       {sheet.steps.length > 0 && (
         <div className="overflow-hidden rounded-2xl bg-card">
           <div className="grid h-7 grid-cols-[1fr_54px_54px_92px] items-center gap-1.5 bg-page/30 px-3 text-3xs font-extrabold text-ink-400">
-            <span>שלב</span><span className="text-center">יעד</span><span className="text-center">בוצע</span><span className="text-left">הפרש</span>
+            <span>{t('columnStep')}</span><span className="text-center">{t('columnTarget')}</span><span className="text-center">{t('columnDone')}</span><span className="text-left">{t('columnDelta')}</span>
           </div>
           {steps.length === 0 && (
-            <p className="border-t border-page/60 px-3 py-2.5 text-xs text-ink-400">כל השלבים היו בתוכנית.</p>
+            <p className="border-t border-page/60 px-3 py-2.5 text-xs text-ink-400">{t('allStepsOnPlan')}</p>
           )}
           {steps.map((s, i) => (
             <div key={i} className="grid h-[38px] grid-cols-[1fr_54px_54px_92px] items-center gap-1.5 border-t border-page/60 px-3 text-13">
@@ -178,7 +189,7 @@ function SheetBody({ sheet, coachName, onOpenThread }: {
               onClick={() => setAllSteps((v) => !v)}
               className="flex min-h-[44px] w-full items-center justify-center gap-1 border-t border-page/60 text-[12.5px] font-extrabold text-brand-600"
             >
-              {allSteps ? 'רק מה שחרג' : `כל ${sheet.steps.length} השלבים`}
+              {allSteps ? t('offPlanOnly') : t('allSteps', { count: sheet.steps.length })}
               <ChevronLeft className="h-3.5 w-3.5" />
             </button>
           )}
@@ -197,10 +208,10 @@ function SheetBody({ sheet, coachName, onOpenThread }: {
               : null}
           </div>
           <div className="flex flex-1 flex-col justify-center gap-0.5 px-3 py-2">
-            <b className="text-sm font-black text-ink-700">הריצה המלאה</b>
-            <small className="text-[11.5px] text-ink-400">מפה, פיצולים, דופק, גובה</small>
+            <b className="text-sm font-black text-ink-700">{t('fullRun')}</b>
+            <small className="text-[11.5px] text-ink-400">{t('fullRunDetails')}</small>
             <span className="mt-0.5 inline-flex items-center gap-0.5 text-13 font-black text-brand-600">
-              לצפייה באימון <ChevronLeft className="h-3.5 w-3.5" />
+              {t('viewWorkout')} <ChevronLeft className="h-3.5 w-3.5" />
             </span>
           </div>
         </Link>
@@ -217,24 +228,24 @@ function SheetBody({ sheet, coachName, onOpenThread }: {
           </div>
           <p className="mt-1 whitespace-pre-wrap text-13 leading-relaxed text-ink-500" dir="auto">{sheet.feedback.text}</p>
           <button type="button" onClick={onOpenThread} className="mt-0.5 flex min-h-[44px] items-center gap-0.5 text-[12.5px] font-extrabold text-brand-600">
-            לענות {toCoach} <ChevronLeft className="h-3.5 w-3.5" />
+            {t('replyToCoach', coach)} <ChevronLeft className="h-3.5 w-3.5" />
           </button>
         </div>
       ) : (
         <div className="rounded-2xl border-s-4 border-ink-300 bg-card px-3 py-2.5">
           <div className="flex items-center gap-2">
             <span className="grid h-[26px] w-[26px] place-items-center rounded-full bg-ink-300 text-3xs font-extrabold text-white">?</span>
-            <b className="text-13 font-bold text-ink-400">עוד אין משוב</b>
+            <b className="text-13 font-bold text-ink-400">{t('noFeedbackYet')}</b>
           </div>
           <p className="mt-1 text-13 leading-relaxed text-ink-500">
             {sheet.status.kind === 'partial'
-              ? `אפשר לכתוב ${toCoach} למה נעצרת, והשבוע יותאם.`
+              ? t('askWhyStopped', coach)
               : sheet.status.kind === 'missed'
-                ? `אפשר לכתוב ${toCoach} מה קרה, והשבוע יותאם.`
-                : `משהו לשאול את ${coachFirst} על האימון הזה?`}
+                ? t('askWhatHappened', coach)
+                : t('askAboutWorkout', { coach: coachFirst })}
           </p>
           <button type="button" onClick={onOpenThread} className="mt-0.5 flex min-h-[44px] items-center gap-0.5 text-[12.5px] font-extrabold text-brand-600">
-            לכתוב {toCoach} <ChevronLeft className="h-3.5 w-3.5" />
+            {t('writeToCoach', coach)} <ChevronLeft className="h-3.5 w-3.5" />
           </button>
         </div>
       )}
@@ -264,6 +275,7 @@ function Compare({ label, actual, planned, pill }: {
  * it carry their pace, so the chart's text is exactly the list of what went wrong.
  */
 function PaceChart({ chart }: { chart: NonNullable<WorkoutSheet['chart']> }) {
+  const t = useTranslations('academy.workoutPlanSheet');
   const W = 330, H = 112, top = 14, base = H - 28;
   const paces = chart.points.map((p) => p.pace);
   const lo = Math.min(...paces, chart.bandMin) - 6;
@@ -277,20 +289,20 @@ function PaceChart({ chart }: { chart: NonNullable<WorkoutSheet['chart']> }) {
   return (
     <div className="rounded-2xl bg-card px-3 py-2.5">
       <div className="flex items-baseline justify-between gap-2">
-        <b className="text-sm font-black text-ink-700">{chart.mode === 'reps' ? 'כל חזרה מול היעד' : 'כל קילומטר מול היעד'}</b>
+        <b className="text-sm font-black text-ink-700">{chart.mode === 'reps' ? t('chartTitleReps') : t('chartTitleKm')}</b>
         <span className="text-[11.5px] text-ink-400">
-          הפס הירוק = <bdi dir="ltr">{fmtPace(chart.bandMin)}–{fmtPace(chart.bandMax)}</bdi>
+          {t.rich('bandLegend', { pace: ltr, range: `${fmtPace(chart.bandMin)}–${fmtPace(chart.bandMax)}` })}
         </span>
       </div>
       <svg viewBox={`0 0 ${W} ${H}`} className="mt-1.5 block h-[112px] w-full overflow-visible" role="img"
-        aria-label={chart.mode === 'reps' ? 'קצב כל חזרה מול טווח היעד' : 'קצב כל קילומטר מול טווח היעד'}>
+        aria-label={chart.mode === 'reps' ? t('chartAriaReps') : t('chartAriaKm')}>
         <rect x={0} width={W} y={Y(chart.bandMin)} height={Y(chart.bandMax) - Y(chart.bandMin)} fill="#DDF1E4" rx={6} />
         <line x1={0} x2={W} y1={Y(chart.target)} y2={Y(chart.target)} stroke="#1FA55B" strokeDasharray="3 3" />
         <text x={2} y={Y(chart.bandMin) - 4} fontSize={10} fontWeight={800} fill="#0F7A3D" direction="ltr">
-          {fmtPace(chart.target)} יעד
+          {t('chartTarget', { pace: fmtPace(chart.target) })}
         </text>
         {/* LTR so `end` means the right edge; in this RTL page it would mean the left. */}
-        <text x={W} y={top - 4} fontSize={10} fill="#5F5F5F" textAnchor="end" direction="ltr">מהר יותר ↑</text>
+        <text x={W} y={top - 4} fontSize={10} fill="#5F5F5F" textAnchor="end" direction="ltr">{t('chartFaster')}</text>
         <path d={chart.points.map((p, i) => `${i ? 'L' : 'M'}${X(i)},${Y(p.pace)}`).join(' ')} fill="none" stroke="#BBBBBB" strokeWidth={1.5} />
         {chart.points.map((p, i) => (
           <g key={i}>

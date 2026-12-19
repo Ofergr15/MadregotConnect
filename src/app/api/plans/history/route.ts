@@ -71,7 +71,7 @@ export async function GET(req: NextRequest) {
     if (planId) {
       const { data: plan, error: planError } = await supabase
         .from('weekly_plans')
-        .select('*')
+        .select('id, coach_id, athlete_id, week_start_date, original_input, parsed_workouts, status, created_at')
         .eq('id', planId)
         .eq('coach_id', COACH_ID)
         .single();
@@ -96,13 +96,18 @@ export async function GET(req: NextRequest) {
             name
           )
         `;
+      // Paged: a row per runner per day per send, and by date it was the end of the week
+      // that fell past the 1000-row cap.
       const fetchDeliveries = (columns: string) =>
-        supabase
+        fetchAllRows<unknown>((from, to) => supabase
           .from('workout_deliveries')
           .select(columns)
           .eq('plan_id', planId)
           .order('workout_date', { ascending: true })
-          .order('created_at', { ascending: true });
+          .order('created_at', { ascending: true })
+          .order('id')
+          .range(from, to))
+          .then((data) => ({ data: data as unknown[] | null, error: null as unknown }), (error: unknown) => ({ data: null, error }));
 
       let { data: deliveries, error: deliveriesError } = await fetchDeliveries(
         `${deliveryColumns}, device_confirmed_at`,
@@ -255,7 +260,7 @@ export async function GET(req: NextRequest) {
   } catch (error: any) {
     console.error('History API error:', error);
     return NextResponse.json(
-      { error: error.message || 'Failed to fetch history' },
+      { error: 'Failed to fetch history' },
       { status: 500 }
     );
   }

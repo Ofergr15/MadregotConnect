@@ -21,6 +21,8 @@
 //
 // Units: pace sec/km (smaller = faster), distance metres, time seconds.
 
+import { formatPace as formatMmSs } from '@/lib/pace/format';
+
 export type PaceKind = 'on' | 'fast' | 'slow';
 
 export interface PaceVerdict {
@@ -95,16 +97,18 @@ export function amountLook(kind: AmountKind): PaceKind {
 // ── Words ───────────────────────────────────────────────────────────────────
 // The pill text WITHOUT its symbol: the arrow / check is drawn as an SVG by the
 // component, never typed as a ▲ glyph a screen reader reads as "black up-pointing
-// triangle".
+// triangle". The words themselves are the `paceMark` messages; the caller hands in
+// that namespace's translator.
 
-export const ON_PLAN_LABEL = 'בתוכנית';
+type PillKey = 'on' | 'deltaFast' | 'deltaSlow' | 'deltaShort' | 'kmLess' | 'kmMore' | 'minLess' | 'minMore';
+export type PillTranslator = (key: PillKey, values?: Record<string, string | number>) => string;
 
 /** "בתוכנית" · "7 שנ׳ מהר" · "9 שנ׳ לאט". `short` drops the word: "7 שנ׳" (table cells). */
-export function pacePillText(v: PaceVerdict, short = false): string {
-  if (v.kind === 'on') return ON_PLAN_LABEL;
-  const n = `${v.deltaSec} שנ׳`;
-  if (short) return n;
-  return v.kind === 'fast' ? `${n} מהר` : `${n} לאט`;
+export function pacePillText(t: PillTranslator, v: PaceVerdict, short = false): string {
+  if (v.kind === 'on') return t('on');
+  const sec = v.deltaSec;
+  if (short) return t('deltaShort', { sec });
+  return v.kind === 'fast' ? t('deltaFast', { sec }) : t('deltaSlow', { sec });
 }
 
 /** One decimal, no trailing ".0" — "3.8", "12". */
@@ -114,16 +118,15 @@ function km1(meters: number): string {
 }
 
 /** "בתוכנית" · "3.8 ק״מ חסר" · "0.4 ק״מ יותר". */
-export function distancePillText(v: AmountVerdict): string {
-  if (v.kind === 'on') return ON_PLAN_LABEL;
-  return `${km1(v.delta)} ק״מ ${v.kind === 'less' ? 'חסר' : 'יותר'}`;
+export function distancePillText(t: PillTranslator, v: AmountVerdict): string {
+  if (v.kind === 'on') return t('on');
+  return t(v.kind === 'less' ? 'kmLess' : 'kmMore', { km: km1(v.delta) });
 }
 
 /** "בתוכנית" · "20 דק׳ חסר" · "4 דק׳ יותר". Whole minutes, at least 1. */
-export function timePillText(v: AmountVerdict): string {
-  if (v.kind === 'on') return ON_PLAN_LABEL;
-  const minutes = Math.max(1, Math.round(v.delta / 60));
-  return `${minutes} דק׳ ${v.kind === 'less' ? 'חסר' : 'יותר'}`;
+export function timePillText(t: PillTranslator, v: AmountVerdict): string {
+  if (v.kind === 'on') return t('on');
+  return t(v.kind === 'less' ? 'minLess' : 'minMore', { min: Math.max(1, Math.round(v.delta / 60)) });
 }
 
 // ── Presentation ────────────────────────────────────────────────────────────
@@ -159,8 +162,7 @@ export const PACE_DOT: Record<PaceKind, string> = {
  */
 export function fmtPace(secPerKm: number | null | undefined): string {
   if (secPerKm == null || !Number.isFinite(secPerKm) || secPerKm <= 0) return '—';
-  const total = Math.round(secPerKm);
-  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+  return formatMmSs(secPerKm);
 }
 
 /** seconds → "54:20" or "1:05:03". */
