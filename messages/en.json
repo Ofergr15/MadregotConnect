@@ -3292,6 +3292,13 @@
     "err_migration": "The migration has to run first."
   },
   "profile": {
+    "core": {
+      "eyebrow": "Madregot · The core",
+      "perksFallback": "Perks for core runners",
+      "perksSummary": "{total, plural, =1 {1 perk} other {# perks}} · {now} available now",
+      "perksTitle": "My perks",
+      "runner": "{gender, select, female {Core runner} other {Core runner}}"
+    },
     "myWeek": "My week",
     "theirWeek": "<b>{name}</b>'s week",
     "myWeekDay": "day {n}",

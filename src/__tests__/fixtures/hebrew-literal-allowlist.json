@@ -107,7 +107,6 @@
   "components/content/PhotoFolders.tsx",
   "components/content/hub-ui.tsx",
   "components/home/NewsHome.tsx",
-  "components/profile/ProfileOverview.tsx",
   "components/run-chat/PlanEditPrompt.tsx",
   "components/search/SearchExtras.tsx",
   "components/share/WeekShareEditor.tsx",
