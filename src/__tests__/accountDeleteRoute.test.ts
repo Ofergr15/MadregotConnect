@@ -158,8 +158,12 @@ beforeEach(() => {
     { id: 'c2', athlete_id: OTHER, feed_item_id: 'fi', body: 'theirs', deleted_at: null },
   );
   objects = {
-    avatars: [`${ME}.jpg`, `${OTHER}.jpg`],
-    'feed-media': [`${ME}/p1.jpg`, `${ME}/p2.png`, `${OTHER}/p3.jpg`],
+    // Q-190: both avatar layouts, each with its variants.
+    avatars: [
+      `${ME}.jpg`, `sized/${ME}@128.webp`, `${ME}/u1.jpg`, `${ME}/sized/u1@128.webp`, `${ME}/sized/u1@512.webp`,
+      `${OTHER}.jpg`, `sized/${OTHER}@128.webp`, `${OTHER}/u2.jpg`, `${OTHER}/sized/u2@128.webp`,
+    ],
+    'feed-media': [`${ME}/p1.jpg`, `${ME}/p2.png`, `${ME}/sized/p1@640.webp`, `${OTHER}/p3.jpg`, `${OTHER}/sized/p3@640.webp`],
   };
   db.tables.athlete_devices.push({ id: 'd1', athlete_id: ME, apns_token: 'apns', revoked_at: null }, { id: 'd2', athlete_id: OTHER, apns_token: 'apns2', revoked_at: null });
   db.tables.device_tokens.push({ id: 't1', device_id: 'd1', token_hash: 'h', revoked_at: null }, { id: 't2', device_id: 'd2', token_hash: 'h2', revoked_at: null });
@@ -354,8 +358,8 @@ describe('POST /api/account/delete — what anonymise leaves behind', () => {
     expect(c1.body).toBe('');
     expect(c1.deleted_at).not.toBeNull();
     expect(db.tables.feed_comments.find((c) => c.id === 'c2')).toMatchObject({ body: 'theirs', deleted_at: null });
-    expect(objects.avatars).toEqual([`${OTHER}.jpg`]);
-    expect(objects['feed-media']).toEqual([`${OTHER}/p3.jpg`]);
+    expect(objects.avatars).toEqual([`${OTHER}.jpg`, `sized/${OTHER}@128.webp`, `${OTHER}/u2.jpg`, `${OTHER}/sized/u2@128.webp`]);
+    expect(objects['feed-media']).toEqual([`${OTHER}/p3.jpg`, `${OTHER}/sized/p3@640.webp`]);
   });
 });
 
