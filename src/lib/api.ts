@@ -2,7 +2,7 @@
 
 import { recordScreenKey } from '@/lib/screen-keys';
 import { useEffect, useState } from 'react';
-import useSWR, { SWRConfiguration } from 'swr';
+import useSWR, { preload, SWRConfiguration } from 'swr';
 import { bearerHeaders, invalidateBearerToken } from '@/lib/auth/bearer-headers';
 import { trySilentReauth } from '@/lib/auth/silent-reauth';
 import { getSupabase } from '@/lib/supabase/client';
@@ -74,6 +74,38 @@ export function apiFetcher<T = unknown>(url: string): Promise<T> {
   // Learn which screen asks for what, so it can be fetched before it opens (ScreenPrefetch).
   recordScreenKey(url);
   return prefetchApi<T>(url);
+}
+
+/**
+ * SWR's `preload` for an app GET, safe to fire and forget (Sentry WEB-E / WEB-J, /feed).
+ *
+ * `preload` hands back the request's promise and nothing else holds a handler on it
+ * until a useSWR for the same key mounts. The callers dropped it, so every failed
+ * warm-up (a 500, a timeout, a dropped connection, no session yet) reached the page as
+ * an unhandled rejection and Sentry filed it, often with whatever odd value the
+ * rejection carried. The catch below is attached to a branch: the promise SWR keeps
+ * still rejects, so a screen that later reads the key sees the failure as before.
+ */
+export function preloadApi(url: string): void {
+  try {
+    const req = preload(url, apiFetcher) as Promise<unknown> | undefined;
+    if (req && typeof req.catch === 'function') req.catch(() => undefined);
+  } catch {
+    // A warm-up is never the reason a screen fails.
+  }
+}
+
+/**
+ * A rejection that isn't an Error (a string, a plain object, an Event) as a real Error
+ * that says which request it was, so a report reads "GET /api/x failed: ..." rather
+ * than a bare value. Errors pass through untouched (their name drives the timeout
+ * handling below).
+ */
+export function asRequestError(err: unknown, url: string): Error {
+  if (err instanceof Error) return err;
+  let what: string;
+  try { what = typeof err === 'string' ? err : JSON.stringify(err) ?? String(err); } catch { what = String(err); }
+  return new Error(`GET ${url.split('?')[0]} failed: ${what || 'no reason given'}`.slice(0, 300), { cause: err });
 }
 
 /** apiFetcher without the learning — for fetching ANOTHER screen's data ahead of time. */
@@ -160,7 +192,7 @@ async function fetchJson<T>(url: string): Promise<T> {
   } catch (err) {
     const name = (err as { name?: string })?.name;
     if (name === 'TimeoutError' || name === 'AbortError') reportClientFetchError(url, 'timeout');
-    throw err;
+    throw asRequestError(err, url);
   }
 
   // Every non-2xx is reported, except a 401 that never carried a credential —
