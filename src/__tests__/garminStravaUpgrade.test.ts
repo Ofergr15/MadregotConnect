@@ -638,29 +638,41 @@ describe('needsStravaEnrich', () => {
       expect(needsStravaEnrich({ source: 'strava', laps: [{ distance: 1000 }] }, false)).toBe(false);
     });
 
-    it('PINNED: case/whitespace variants of strava are refused too', () => {
-      // The check is an exact `!== 'strava'`. Every writer stores lowercase
-      // 'strava', so today this only errs on the safe side (skip, never clobber),
-      // but a row stored as 'Strava' would never be enriched.
-      for (const source of ['Strava', 'STRAVA', ' strava', 'strava ']) {
-        expect(needsStravaEnrich({ ...unenriched, source }, true)).toBe(false);
-      }
-    });
+    it.each(['Strava', 'STRAVA', ' strava', 'strava ', '\tStrava\n'])(
+      'treats case/whitespace variant %j of strava as Strava\'s',
+      (source) => {
+        expect(needsStravaEnrich({ ...unenriched, source }, true)).toBe(true);
+        // ...and an enriched one is still left alone.
+        expect(needsStravaEnrich({ source, laps: [], strava_gpx_url: 'https://x/y.gpx' }, true)).toBe(false);
+      },
+    );
 
-    it('PINNED: garmin_activity_id is ignored — source alone decides', () => {
-      // The guard reads `source` only. Garmin's upgrade sets source='garmin' in the
-      // same write that sets garmin_activity_id, so the two agree in practice; but a
-      // row with a garmin_activity_id and source still 'strava' (a partial write or
-      // a hand edit) WOULD be enriched and have its Garmin laps overwritten.
+    it('refuses a row with a positive garmin_activity_id even when source says strava', () => {
+      // Garmin's upgrade sets source='garmin' and the real garmin_activity_id in one
+      // write; a row where only the id landed (partial write, hand edit) is Garmin's.
       const row = { source: 'strava', laps: null, strava_gpx_url: null, garmin_activity_id: 123456789 };
-      expect(needsStravaEnrich(row, true)).toBe(true);
+      expect(needsStravaEnrich(row, true)).toBe(false);
       const withGarminLaps = {
         source: 'strava',
         laps: [{ wktStepIndex: 0 }],
         strava_gpx_url: null,
         garmin_activity_id: 123456789,
       };
-      expect(needsStravaEnrich(withGarminLaps, true)).toBe(true);
+      expect(needsStravaEnrich(withGarminLaps, true)).toBe(false);
+      expect(needsStravaEnrich({ ...row, source: null }, false)).toBe(false);
+      // bigint columns can come back as strings.
+      expect(needsStravaEnrich({ ...row, garmin_activity_id: '123456789' }, true)).toBe(false);
+    });
+
+    it('still enriches a Strava row carrying its own negated id in garmin_activity_id', () => {
+      // The Strava sync stores -strava_activity_id there (the column is NOT NULL).
+      expect(needsStravaEnrich({ ...unenriched, source: 'strava', garmin_activity_id: -987654321 }, true)).toBe(true);
+      expect(needsStravaEnrich({ ...unenriched, source: 'strava', garmin_activity_id: null }, true)).toBe(true);
+      expect(needsStravaEnrich({ ...unenriched, source: 'strava', garmin_activity_id: 0 }, true)).toBe(true);
+    });
+
+    it('a whitespace-only source is not Strava\'s, like an empty one', () => {
+      expect(needsStravaEnrich({ ...unenriched, source: '   ' }, true)).toBe(false);
     });
   });
 });
