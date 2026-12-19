@@ -111,14 +111,32 @@ const NOT_OPTIMIZABLE = /\.(heic|heif|gif|svg)$/i;
 /**
  * The URL an `<img>` should load at `cssPx`: the stored variant when there is one, else —
  * for a public Supabase image uploaded before variants existed — Next's image optimizer.
- * Everything else (Strava/Google avatars, blob: previews, signed links) is unchanged.
+ * Everything else (Strava/Google avatars, blob: previews, signed links, session-photo
+ * imports) is unchanged.
  * Draw it through `components/SizedImg`, which falls back to the original on an error.
  */
 export function displayImageUrl(url: string | null | undefined, cssPx: number, dpr = 2): string | null {
+  if (url && isUnmirroredImport(url)) return url;
   const sized = sizedImageUrl(url, cssPx, dpr);
   if (!url || sized !== url) return sized;
   if (!PUBLIC_OBJECT.test(url) || NOT_OPTIMIZABLE.test(url.split(/[?#]/, 1)[0])) return url;
   const want = Math.ceil(cssPx * dpr);
   const w = OPTIMIZER_WIDTHS.find((s) => s >= want) ?? OPTIMIZER_WIDTHS[OPTIMIZER_WIDTHS.length - 1];
   return `/_next/image?url=${encodeURIComponent(url)}&w=${w}&q=75`;
+}
+
+/**
+ * native#320: session photos pulled into feed-media from Drive or an album
+ * (lib/quality-session/album-fetch mediaPath): `club/session-photos/<date>/…`, or a member's
+ * re-importable `<athlete>/import-<32 hex>.jpg`. They are stored once, already a 1600 px JPEG,
+ * with no sized variant of their own, so resizing gains little. They are the suspected source of
+ * the 18.12 /_next/image 502s (one image at three widths; not confirmed from logs): each failed
+ * width cost a request and then fell back to the original anyway (SizedImg). Served as they
+ * are: never through /_next/image.
+ */
+const UNMIRRORED_IMPORT = /\/storage\/v1\/object\/public\/feed-media\/(?:club\/session-photos\/|[^?#]*\/import-[0-9a-f]{32}\.jpg(?:[?#]|$))/;
+
+/** True for a feed-media session-photo import (no stored variant): load it unoptimized. */
+export function isUnmirroredImport(url: string): boolean {
+  return UNMIRRORED_IMPORT.test(url);
 }
