@@ -7,7 +7,6 @@
   },
   "src": {
     "src/app/(app)/dashboard/athletes/page.tsx": 3,
-    "src/app/(app)/dashboard/club-updates/page.tsx": 2,
     "src/app/(app)/dashboard/content/post/[id]/page.tsx": 2,
     "src/app/(app)/dashboard/content/publish/page.tsx": 1,
     "src/app/(app)/dashboard/core/page.tsx": 2,
