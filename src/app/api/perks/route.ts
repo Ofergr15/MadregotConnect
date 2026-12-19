@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { isCoreRunner } from '@/lib/core-runner';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { currentStorageUrl } from '@/lib/move/storage-url';
 
 export const dynamic = 'force-dynamic';
 
@@ -59,7 +60,7 @@ export async function GET(request: Request) {
           perks: (fallback.data || []).map((p: Record<string, unknown>) => ({
             id: p.id, sponsorName: p.sponsor_name, titleHe: p.title_he, titleEn: p.title_en,
             descriptionHe: p.description_he, descriptionEn: p.description_en,
-            discountCode: p.discount_code, redeemUrl: p.redeem_url, imageUrl: p.image_url,
+            discountCode: p.discount_code, redeemUrl: p.redeem_url, imageUrl: currentStorageUrl(p.image_url as string | null),
           })),
         });
       }
@@ -75,7 +76,7 @@ export async function GET(request: Request) {
       descriptionEn: p.description_en,
       discountCode: p.discount_code,
       redeemUrl: p.redeem_url,
-      imageUrl: p.image_url,
+      imageUrl: currentStorageUrl(p.image_url as string | null),
       tier: p.tier,
     }));
 

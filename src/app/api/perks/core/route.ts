@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { isCoreRunner } from '@/lib/core-runner';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { currentStorageUrl } from '@/lib/move/storage-url';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,7 +35,7 @@ export async function GET(request: Request) {
     gender,
     clubCount: rows.filter((p) => p.tier !== 'core_runner').length,
     perks: coreRows.map((p) => ({
-      id: p.id, sponsorName: p.sponsor_name, title: p.title_he, description: p.description_he, imageUrl: p.image_url,
+      id: p.id, sponsorName: p.sponsor_name, title: p.title_he, description: p.description_he, imageUrl: currentStorageUrl(p.image_url as string | null),
       discountCode: p.discount_code, redeemUrl: p.redeem_url,
       status: p.status_he ?? null, tone: p.status_tone ?? null, where: p.where_he ?? null,
       locations: Array.isArray(p.locations) ? p.locations : [], whatsapp: p.whatsapp ?? null, website: p.website ?? null,

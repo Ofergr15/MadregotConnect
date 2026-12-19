@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { currentStorageUrl } from '@/lib/move/storage-url';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireSession, authError } from '@/lib/auth-session';
 import { sendNotification } from '@/lib/notifications/send';
@@ -41,7 +42,7 @@ export async function GET(request: Request) {
     descriptionEn: p.description_en,
     discountCode: p.discount_code,
     redeemUrl: p.redeem_url,
-    imageUrl: p.image_url,
+    imageUrl: currentStorageUrl(p.image_url as string | null),
     active: p.active,
     sortOrder: p.sort_order,
     tier: (p.tier as string | undefined) || 'all',
