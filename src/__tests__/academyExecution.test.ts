@@ -291,17 +291,54 @@ describe('traceFromStream pause compression', () => {
     }
   });
 
-  // Pinned current behaviour (possible bugs, not fixed here):
-  it('PINNED: a >= 5 s gap where distance went BACKWARDS is treated as a pause', () => {
-    // a GPS correction pulling the cumulative distance back 50 m counts as "<= 2 m moved"
+  // Fixed after #1183 pinned them: backwards GPS is not a pause, and a missing `t`
+  // is handled instead of throwing.
+  it('a >= 5 s gap where distance went BACKWARDS is not a pause', () => {
+    // a GPS correction pulling the cumulative distance back 50 m is movement, not a stop
     const trace = traceFromStream({ t: [0, 10, 20, 25], d: [0, 100, 50, 70] })!;
-    expect(trace.t).toEqual([0, 10, 10, 15]);
+    expect(trace.t).toEqual([0, 10, 20, 25]);
     expect(trace.d).toEqual([0, 100, 50, 70]); // d is passed through, not made monotonic
   });
 
-  it('PINNED: a series with a valid d but no t array throws instead of returning null', () => {
+  it('sub-2 m backwards jitter over a >= 5 s gap is still a pause', () => {
+    const trace = traceFromStream({ t: [0, 10, 40, 50], d: [0, 50, 48.5, 100] })!;
+    expect(trace.t).toEqual([0, 10, 10, 20]);
+  });
+
+  it('a backwards jump on a short gap is untouched', () => {
+    const trace = traceFromStream({ t: [0, 10, 12, 20], d: [0, 50, 30, 60] })!;
+    expect(trace.t).toEqual([0, 10, 12, 20]);
+  });
+
+  it('a series with a valid d but no t array returns null instead of throwing', () => {
     const bad = { d: [0, 1, 2] } as unknown as Parameters<typeof traceFromStream>[0];
-    expect(() => traceFromStream(bad)).toThrow(TypeError);
+    expect(() => traceFromStream(bad)).not.toThrow();
+    expect(traceFromStream(bad)).toBeNull();
+    const notArray = { d: [0, 1, 2], t: null } as unknown as Parameters<typeof traceFromStream>[0];
+    expect(traceFromStream(notArray)).toBeNull();
+  });
+
+  it('skips samples with a missing time or distance and keeps the rest', () => {
+    const t = [0, 10, null, 30, 40] as unknown as number[];
+    const trace = traceFromStream({ t, d: [0, 40, 80, 120, 160] })!;
+    expect(trace.t).toEqual([0, 10, 30, 40]);
+    expect(trace.d).toEqual([0, 40, 120, 160]);
+    expect(trace.t.every(Number.isFinite)).toBe(true);
+
+    const d = [0, 40, Number.NaN, 120] as number[];
+    expect(traceFromStream({ t: [0, 10, 20, 30], d })!.d).toEqual([0, 40, 120]);
+  });
+
+  it('a skipped sample inside a standstill still reads as one pause', () => {
+    const t = [0, 10, 20, undefined, 60, 70] as unknown as number[];
+    const trace = traceFromStream({ t, d: [0, 40, 40, 40, 40, 80] })!;
+    // 10 s (10→20) and 40 s (20→60) gaps with no movement are both removed
+    expect(trace.t).toEqual([0, 10, 10, 10, 20]);
+  });
+
+  it('returns null when fewer than two usable samples remain', () => {
+    const t = [0, null, undefined] as unknown as number[];
+    expect(traceFromStream({ t, d: [0, 10, 20] })).toBeNull();
   });
 });
 

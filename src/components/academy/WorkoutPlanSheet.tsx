@@ -85,6 +85,7 @@ function SheetBody({ sheet, coachName, onOpenThread }: {
   onOpenThread: () => void;
 }) {
   const t = useTranslations('academy.workoutPlanSheet');
+  const tp = useTranslations('paceMark');
   const [allSteps, setAllSteps] = useState(false);
   const done = sheet.status.kind === 'done' || sheet.status.kind === 'partial';
   const coachFull = sheet.feedback?.mentorName || coachName;
@@ -135,7 +136,7 @@ function SheetBody({ sheet, coachName, onOpenThread }: {
           actual={done ? fmtKm(sheet.distance.actualM) : '—'}
           planned={t('plannedDistance', { km: fmtKm((sheet.distance.plannedMinM + sheet.distance.plannedMaxM) / 2) })}
           pill={sheet.distance.verdict
-            ? <DeltaPill look={amountLook(sheet.distance.verdict.kind)} text={distancePillText(sheet.distance.verdict)} />
+            ? <DeltaPill look={amountLook(sheet.distance.verdict.kind)} text={distancePillText(tp, sheet.distance.verdict)} />
             : null}
         />
         {sheet.pace ? (
@@ -157,7 +158,7 @@ function SheetBody({ sheet, coachName, onOpenThread }: {
             actual={done ? fmtClock(sheet.time.actualSec) : '—'}
             planned={t(sheet.time.estimated ? 'plannedTimeEstimated' : 'plannedTime', { min: Math.round(sheet.time.plannedSec / 60) })}
             pill={sheet.time.verdict
-              ? <DeltaPill look={amountLook(sheet.time.verdict.kind)} text={timePillText(sheet.time.verdict)} />
+              ? <DeltaPill look={amountLook(sheet.time.verdict.kind)} text={timePillText(tp, sheet.time.verdict)} />
               : null}
           />
         ) : <Compare label={t('time')} actual={done ? '—' : '—'} planned={t('noTime')} pill={null} />}

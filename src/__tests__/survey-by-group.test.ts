@@ -109,9 +109,18 @@ describe('surveyByGroup — order', () => {
   it('known lanes, then other packs by name (numbers in number order), then no pack', () => {
     const rows = run({
       asked: ['nopack', 'p10-1', 'p2-1', 'slow-1', 'fast-1'],
-      groups: [...GROUPS, { id: 'p10', name: 'דבוקה 10' }, { id: 'p2', name: 'דבוקה 2' }],
+      // Names resolveGroup doesn't know (a Hebrew "דבוקה 2" is lane 2 since native#313).
+      groups: [...GROUPS, { id: 'p10', name: 'Pack 10' }, { id: 'p2', name: 'Pack 2' }],
     });
     expect(rows.map((g) => g.groupId)).toEqual(['fast', 'slow', 'p2', 'p10', null]);
     expect(rows.map((g) => g.lane)).toEqual([1, 3, null, null, null]);
+  });
+
+  it('a pack named in Hebrew takes its lane', () => {
+    const rows = run({
+      asked: ['p2-1', 'fast-1', 'p10-1'],
+      groups: [{ id: 'fast', name: 'SUB 2:30' }, { id: 'p2', name: 'דבוקה 2' }, { id: 'p10', name: 'דבוקה 10' }],
+    });
+    expect(rows.map((g) => [g.groupId, g.lane])).toEqual([['fast', 1], ['p2', 2], ['p10', null]]);
   });
 });
