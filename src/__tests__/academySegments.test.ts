@@ -7,6 +7,7 @@ import {
   matchLapsToSteps,
   projectBandsToBins,
   type Lap,
+  type PlannedSegment,
 } from '@/lib/academy/segments';
 import type { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 
@@ -566,6 +567,252 @@ describe('findPlannedEfforts', () => {
       lap(400, 240),
     ]);
     expect(r.reason).toBe('no_laps'); // only one usable lap of the three
+    expect(r.lapCount).toBe(3);
+  });
+});
+
+// ── Timed reps: matchBy 'duration' ──────────────────────────────────────────
+// A rep the plan wrote in seconds is looked for on the clock, not on the tape:
+// the lap fits when its duration is within max(20%, 2 s) of the planned time.
+describe('findPlannedEfforts — timed reps (matchBy duration)', () => {
+  /** A lap that lasted `durationSec` at `paceSecPerKm`, with the pace stated. */
+  const timedLap = (durationSec: number, paceSecPerKm: number): Lap => ({
+    distance: Math.round((durationSec * 1000) / paceSecPerKm),
+    duration: durationSec,
+    averagePace: paceSecPerKm,
+  });
+  const easy = (): Lap => ({ distance: 2000, duration: 700, averagePace: 350 });
+
+  const timedStep = (sec: number, paceMin = 240, paceMax = paceMin, over: Partial<WorkoutStep> = {}) =>
+    step({ type: 'interval', durationType: 'time', durationValue: sec, targetType: 'pace', targetPaceMinPerKm: paceMin, targetPaceMaxPerKm: paceMax, ...over });
+
+  function timedReps(reps: number, sec: number, paceMin = 240, paceMax = paceMin): PlannedSegment[] {
+    return flattenPlannedSteps(workout([
+      step({
+        durationType: 'open',
+        repeatCount: reps,
+        repeatSteps: [
+          timedStep(sec, paceMin, paceMax),
+          step({ type: 'recovery', durationType: 'time', durationValue: 60, targetType: 'pace', targetPaceMinPerKm: 420 }),
+        ],
+      }),
+    ]));
+  }
+
+  // ── Exact match ────────────────────────────────────────────────────────────
+  it('builds a duration requirement and confirms a lap of exactly the planned time', () => {
+    const r = findPlannedEfforts(timedReps(1, 60), [easy(), timedLap(60, 240)]);
+    expect(r.requirements).toHaveLength(1);
+    expect(r.requirements[0]).toMatchObject({
+      matchBy: 'duration',
+      durationSec: 60,
+      distanceM: 250, // 60 s at 4:00/km, for sorting and display only
+      needed: 1,
+      attempted: 1,
+      found: 1,
+      paces: [240],
+      verifiable: true,
+    });
+    expect(r.verdict).toBe('confirmed');
+  });
+
+  it('identifies the rep by time even when its length is far from the pace estimate', () => {
+    // 60 s run at 3:00/km is 333 m — 33% over the 250 m estimate, so a distance
+    // match would miss it. On the clock it is exactly the rep.
+    const r = findPlannedEfforts(timedReps(1, 60), [easy(), timedLap(60, 180)]);
+    expect(r.requirements[0]).toMatchObject({ verifiable: true, attempted: 1, found: 0 });
+    expect(r.verdict).toBe('partial');
+  });
+
+  it('does not credit a lap of the estimated distance when its duration is wrong', () => {
+    // 250 m — exactly the estimate — but it took 120 s: not a 60 s rep.
+    const r = findPlannedEfforts(timedReps(1, 60), [easy(), { distance: 250, duration: 120, averagePace: 240 }]);
+    expect(r.requirements[0].verifiable).toBe(false);
+    expect(r.reason).toBe('laps_too_coarse');
+  });
+
+  // ── Tolerance edges ────────────────────────────────────────────────────────
+  it.each([
+    [48, true],  // 60 − 12 (20%) — inclusive
+    [72, true],  // 60 + 12 — inclusive
+    [47, false],
+    [73, false],
+    [72.5, false],
+  ])('a %s s lap against a 60 s rep fits: %s', (duration, fits) => {
+    const r = findPlannedEfforts(timedReps(1, 60), [easy(), timedLap(duration, 240)]);
+    expect(r.requirements[0].verifiable).toBe(fits);
+    expect(r.requirements[0].attempted).toBe(fits ? 1 : 0);
+  });
+
+  it.each([
+    // 15 s: 20% is 3 s, above the 2 s floor.
+    [15, 12, true], [15, 18, true], [15, 11, false], [15, 19, false],
+    // 10 s: 20% is exactly the 2 s floor.
+    [10, 8, true], [10, 12, true], [10, 7, false], [10, 13, false],
+    // 5 s: 20% is 1 s, so the 2 s floor applies.
+    [5, 3, true], [5, 7, true], [5, 2, false], [5, 8, false],
+  ])('a %s s rep accepts a %s s lap: %s (2 s floor)', (planned, duration, fits) => {
+    const r = findPlannedEfforts(timedReps(1, planned, 180), [easy(), timedLap(duration, 180)]);
+    expect(r.requirements[0].matchBy).toBe('duration');
+    expect(r.requirements[0].verifiable).toBe(fits);
+  });
+
+  it('treats 20 min as the longest timed rep and skips anything longer', () => {
+    const at = flattenPlannedSteps(workout([timedStep(1200, 270, 280)]));
+    expect(effortRequirements(at)[0]).toMatchObject({ matchBy: 'duration', durationSec: 1200 });
+    const over = flattenPlannedSteps(workout([timedStep(1201, 270, 280)]));
+    expect(effortRequirements(over)).toEqual([]);
+    expect(findPlannedEfforts(over, [easy(), timedLap(1201, 275)]).reason).toBe('no_paced_plan');
+  });
+
+  // ── Multiple reps ──────────────────────────────────────────────────────────
+  it('groups repeated timed reps into one requirement and counts each lap once', () => {
+    const laps: Lap[] = [easy()];
+    for (let i = 0; i < 6; i++) laps.push(timedLap(90, 240), timedLap(60, 430));
+    const r = findPlannedEfforts(timedReps(6, 90), laps);
+    expect(r.requirements).toHaveLength(1);
+    expect(r.requirements[0]).toMatchObject({ matchBy: 'duration', needed: 6, attempted: 6, found: 6 });
+    expect(r.repeatPlan).toBe(true);
+    expect(r.verdict).toBe('confirmed');
+  });
+
+  it('does not count recovery laps of the rep\'s duration as reps', () => {
+    // 6×60 s with 60 s recoveries: every recovery is rep-length on the clock.
+    const laps: Lap[] = [easy()];
+    for (let i = 0; i < 3; i++) laps.push(timedLap(60, 240), timedLap(60, 430));
+    const r = findPlannedEfforts(timedReps(6, 60), laps);
+    expect(r.requirements[0]).toMatchObject({ needed: 6, attempted: 3, found: 3, verifiable: true });
+    expect(r.verdict).toBe('partial');
+  });
+
+  it('credits timed reps run off pace as attempted, not found', () => {
+    // 4×2 min at 4:00 run at 4:40 — inside the 25% slow-rep limit (5:00).
+    const laps = [easy(), ...Array.from({ length: 4 }, () => timedLap(120, 280))];
+    const r = findPlannedEfforts(timedReps(4, 120), laps);
+    expect(r.requirements[0]).toMatchObject({ attempted: 4, found: 0, paces: [280, 280, 280, 280] });
+    expect(r.verdict).toBe('partial');
+  });
+
+  it('reports the credited paces in run order when more laps fit than are needed', () => {
+    // Three 90 s laps for two reps: the two closest to the band win, reported in run order.
+    const r = findPlannedEfforts(timedReps(2, 90, 235, 245), [
+      easy(), timedLap(90, 270), timedLap(88, 243), timedLap(91, 238),
+    ]);
+    expect(r.requirements[0].paces).toEqual([243, 238]);
+    expect(r.requirements[0].found).toBe(2);
+  });
+
+  // ── A run shorter than the step ────────────────────────────────────────────
+  it('reports a rep stopped well short of its time as unverifiable, not missed', () => {
+    // 3×3 min planned; the athlete pressed lap at 90 s each time. Nothing on the
+    // clock is a 3 min rep (tolerance 144–216 s), so the laps cannot show it.
+    const laps = [easy(), timedLap(90, 240), timedLap(90, 240), timedLap(90, 240)];
+    const r = findPlannedEfforts(timedReps(3, 180), laps);
+    expect(r.requirements[0].verifiable).toBe(false);
+    expect(r.verdict).toBe('unverifiable');
+    expect(r.reason).toBe('laps_too_coarse');
+  });
+
+  it('counts a run that ended after some of the reps as partial', () => {
+    const laps = [easy(), timedLap(180, 240), timedLap(60, 430), timedLap(178, 241)];
+    const r = findPlannedEfforts(timedReps(5, 180), laps);
+    expect(r.requirements[0]).toMatchObject({ needed: 5, attempted: 2, found: 2 });
+    expect(r.verdict).toBe('partial');
+  });
+
+  it('cannot see a timed rep inside a single lap shorter than the whole session', () => {
+    // One 10 min lap for 5×1 min: the whole run is shorter than the plan and has
+    // no structure — nothing to compare.
+    const r = findPlannedEfforts(timedReps(5, 60), [timedLap(600, 300)]);
+    expect(r.reason).toBe('no_laps');
+    expect(r.verdict).toBe('unverifiable');
+  });
+
+  // ── Steps mixing distance and duration ─────────────────────────────────────
+  it('matches each step on its own axis when distance and time reps share a session', () => {
+    const flat = flattenPlannedSteps(workout([
+      step({ type: 'warmup', durationValue: 2000, targetType: 'pace', targetPaceMinPerKm: 330, targetPaceMaxPerKm: 345 }),
+      step({
+        durationType: 'open',
+        repeatCount: 3,
+        repeatSteps: [
+          step({ type: 'interval', durationValue: 1000, targetType: 'pace', targetPaceMinPerKm: 225, targetPaceMaxPerKm: 235 }),
+          step({ type: 'recovery', durationType: 'time', durationValue: 90, targetType: 'pace', targetPaceMinPerKm: 420 }),
+        ],
+      }),
+      step({
+        durationType: 'open',
+        repeatCount: 4,
+        repeatSteps: [
+          timedStep(30, 190, 200),
+          step({ type: 'recovery', durationType: 'time', durationValue: 30, targetType: 'pace', targetPaceMinPerKm: 420 }),
+        ],
+      }),
+    ]));
+    const laps: Lap[] = [{ distance: 2000, duration: 675, averagePace: 337 }];
+    for (let i = 0; i < 3; i++) laps.push({ distance: 1000, duration: 230, averagePace: 230 }, timedLap(90, 450));
+    // The 30 s reps run a little slow (3:30 against 3:10-3:20): still 30 s on the clock.
+    for (let i = 0; i < 4; i++) laps.push(timedLap(30, 210), timedLap(30, 450));
+
+    const r = findPlannedEfforts(flat, laps);
+    const byKind = Object.fromEntries(r.requirements.map(q => [q.label, q]));
+    expect(byKind['Warmup 2km']).toMatchObject({ matchBy: 'distance', needed: 1, found: 1 });
+    expect(byKind['Interval 1km']).toMatchObject({ matchBy: 'distance', needed: 3, attempted: 3, found: 3 });
+    expect(byKind['Interval 30s']).toMatchObject({ matchBy: 'duration', durationSec: 30, needed: 4, attempted: 4, found: 4 });
+    expect(r.neededTotal).toBe(8);
+    expect(r.verdict).toBe('confirmed');
+  });
+
+  it('lets the longer distance rep claim a lap that also fits a timed rep', () => {
+    // 1 km at 3:20 = 200 s, and a 3 min (180 s, ~900 m) rep accepts 144–216 s.
+    // Longest-first means the 1 km takes the 200 s lap; the 3 min gets the 180 s one.
+    const flat = flattenPlannedSteps(workout([
+      step({ type: 'interval', durationValue: 1000, targetType: 'pace', targetPaceMinPerKm: 200 }),
+      timedStep(180, 200),
+    ]));
+    const r = findPlannedEfforts(flat, [easy(), timedLap(180, 200), { distance: 1000, duration: 200, averagePace: 200 }]);
+    const km = r.requirements.find(q => q.matchBy === 'distance')!;
+    const timed = r.requirements.find(q => q.matchBy === 'duration')!;
+    expect(km).toMatchObject({ distanceM: 1000, attempted: 1, found: 1 });
+    expect(timed).toMatchObject({ distanceM: 900, attempted: 1, found: 1 });
+    expect(r.verdict).toBe('confirmed');
+  });
+
+  it('pins: a timed rep and a distance rep with the same estimated length merge into one requirement', () => {
+    // CURRENT BEHAVIOUR, arguably a bug: 60 s at 4:00 estimates to 250 m, and the
+    // grouping key is (length/10, pace band) — so a 250 m rep at 4:00 in the same
+    // plan joins it. The merged requirement keeps the FIRST step's axis, so the
+    // 250 m rep is then looked for as a 60 s lap.
+    const flat = flattenPlannedSteps(workout([
+      timedStep(60, 240),
+      step({ type: 'interval', durationValue: 250, targetType: 'pace', targetPaceMinPerKm: 240 }),
+    ]));
+    const reqs = effortRequirements(flat);
+    expect(reqs).toHaveLength(1);
+    expect(reqs[0]).toMatchObject({ matchBy: 'duration', durationSec: 60, needed: 2 });
+
+    // A 250 m rep run at 5:00 takes 75 s — outside 60 ± 12 s, so it is not credited,
+    // though as a distance rep it is exactly 250 m and inside the slow-rep limit.
+    const r = findPlannedEfforts(flat, [easy(), timedLap(60, 240), { distance: 250, duration: 75, averagePace: 300 }]);
+    expect(r.requirements[0]).toMatchObject({ attempted: 1, found: 1, needed: 2 });
+    expect(r.verdict).toBe('partial');
+  });
+
+  // ── No laps / no streams ───────────────────────────────────────────────────
+  it('says there is nothing to compare when the run has no laps at all', () => {
+    const r = findPlannedEfforts(timedReps(4, 60), []);
+    expect(r).toMatchObject({ verdict: 'unverifiable', reason: 'no_laps', lapCount: 0, medianLapM: null });
+    // The requirement is still built, just never looked for.
+    expect(r.requirements[0]).toMatchObject({ matchBy: 'duration', needed: 4, attempted: 0, verifiable: false });
+  });
+
+  it('ignores laps with a duration but no distance, even for a timed rep', () => {
+    // A treadmill without a footpod: 60 s laps with 0 m. The clock matches, but no
+    // pace can be derived, so they are unusable and the run reads as having no laps.
+    const r = findPlannedEfforts(timedReps(2, 60), [
+      { distance: 0, duration: 60 }, { distance: 0, duration: 60 }, { distance: 0, duration: 60 },
+    ]);
+    expect(r.reason).toBe('no_laps');
     expect(r.lapCount).toBe(3);
   });
 });

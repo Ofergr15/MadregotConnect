@@ -4129,6 +4129,31 @@
       "settings": "הגדרות",
       "share": "שיתוף",
       "shareEllipsis": "שיתוף…"
+    },
+    "permissionPreview": {
+      "hint": "↑ בחלון שיופיע לוחצים ״{button}״",
+      "ios-en": {
+        "title": "“Madregot” Would Like to Send You Notifications",
+        "body": "Notifications may include alerts, sounds, and icon badges.",
+        "no": "Don’t Allow",
+        "yes": "Allow"
+      },
+      "ios-he": {
+        "title": "״מדרגות״ רוצה לשלוח לך הודעות",
+        "body": "ההודעות עשויות לכלול התראות, צלילים וסמלים.",
+        "no": "אל תאפשר",
+        "yes": "אפשר"
+      },
+      "android-en": {
+        "title": "Allow madregot.app to send notifications?",
+        "no": "Don’t allow",
+        "yes": "Allow"
+      },
+      "android-he": {
+        "title": "לאפשר ל-madregot.app לשלוח התראות?",
+        "no": "אין לאפשר",
+        "yes": "אישור"
+      }
     }
   },
   "push": {
@@ -12718,6 +12743,32 @@
     "legend": "מה יש לכל מתאמן, ומה הוא יראה בכל מסך. ✓ מלא · ≈ הערכה · … לומד · ✗ חסר",
     "loading": "טוען… (עד חצי דקה)"
   },
+  "coachSpaceRunnerCard": {
+    "loading": "טוען…",
+    "academy": "אקדמיה",
+    "today": "היום",
+    "yesterday": "אתמול",
+    "daysAgo": "לפני {n} ימים",
+    "watch": "שעון",
+    "garminConnected": "Garmin מחובר",
+    "stravaConnected": "Strava מחובר",
+    "notConnected": "לא מחובר",
+    "app": "אפליקציה",
+    "neverOpened": "לא נפתחה",
+    "notOpenedSince": "לא נפתחה מאז {day}",
+    "lastRun": "ריצה אחרונה",
+    "thisWeek": "השבוע",
+    "weekTotals": "<b>{km}</b> ק״מ · {runs, plural, =1 {<b>{runs}</b> ריצה} other {<b>{runs}</b> ריצות}}",
+    "volumeSummary": "{weeks, plural, =1 {<b>{weeks}</b> שבוע אחורה} other {<b>{weeks}</b> שבועות אחורה}} · ממוצע <b>{avg}</b> ק״מ · שיא <b>{peak}</b>",
+    "recentFeedback": "משובים אחרונים",
+    "pain": "כאב",
+    "painDetail": "כאב · {detail}",
+    "quote": "״{text}״",
+    "difficulty": "קושי <b>{n}</b>",
+    "waiting": "<b>{n}</b> מחכים לתשובה",
+    "fullProfile": "הפרופיל המלא",
+    "feedback": "משובים"
+  },
   "coachSpaceShell": {
     "kicker": "אימונים · מאמן",
     "offTitle": "אזור המאמן עוד כבוי",
@@ -12725,6 +12776,32 @@
     "manage": "לניהול",
     "preview": "תצוגה מקדימה — אזור המאמן כבוי לכולם",
     "runnerSheet": "כרטיס רץ"
+  },
+  "emailCodeSheet": {
+    "helpMessage": "היי, ניסיתי להיכנס לאפליקציה של מדרגות עם קוד במייל והוא לא מגיע",
+    "tooMany": "נשלחו כבר כמה קודים. נסו שוב בעוד רבע שעה.",
+    "notActive": "הכניסה עם קוד עוד לא פעילה. בינתיים כתבו לנו ונכניס אתכם.",
+    "sendFailed": "לא הצלחנו לשלוח את הקוד. נסו שוב בעוד דקה.",
+    "badAddress": "הכתובת לא נראית תקינה",
+    "generic": "משהו השתבש, נסו שוב",
+    "wrongCodeLeft": "הקוד לא נכון. נשארו עוד {left} ניסיונות.",
+    "wrongCode": "הקוד לא נכון. בקשו קוד חדש.",
+    "expired": "הקוד פג תוקף. בקשו קוד חדש.",
+    "title": "כניסה עם המייל",
+    "close": "סגירה",
+    "intro": "כותבים את המייל שאיתו נרשמתם למדרגות, ונשלח אליו קוד של 6 ספרות.",
+    "sending": "שולח…",
+    "sendCode": "שליחת קוד",
+    "or": "או",
+    "strava": "כניסה עם Strava",
+    "stravaHint": "נרשמתם דרך Strava ולא זוכרים את המייל? השתמשו בכפתור הכתום.",
+    "sentTo": "אם הכתובת <bdi>{email}</bdi> רשומה אצלנו, קוד בדרך. כדאי לבדוק גם בספאם.",
+    "notArrived": "לא מגיע תוך דקה? אולי נרשמתם עם כתובת אחרת — אפשר לנסות אותה.",
+    "whatsapp": "כתבו לנו בווטסאפ",
+    "checking": "בודק…",
+    "signIn": "כניסה",
+    "otherEmail": "→ מייל אחר",
+    "resend": "שליחת קוד חדש"
   },
   "coachSpaceWeek": {
     "title": "השבוע",
@@ -12853,5 +12930,30 @@
     "day4": "חמישי",
     "day5": "שישי",
     "day6": "שבת"
+  },
+  "celebrationStories": {
+    "celebrating": "🎉 חוגגים השבוע",
+    "close": "סגירה",
+    "clubMessage": "הודעה ממדרגות",
+    "clubName": "מדרגות",
+    "congrats": "מזל טוב",
+    "km": "<bdi>{km}</bdi> ק״מ",
+    "liked": "אהבו",
+    "message": "הודעה",
+    "moreLiked": "ועוד <b>{n}</b> אהבו",
+    "open": "לפתוח ›",
+    "toPhotos": "לתמונות ›",
+    "type_achievement": "הישג",
+    "type_baby": "לידה",
+    "type_birthday": "יום הולדת",
+    "type_other": "אחר",
+    "type_race": "תחרות",
+    "type_wedding": "חתונה",
+    "watchVideo": "לצפייה בסרטון",
+    "weekReady": "🏃 השבוע שלך מוכן",
+    "writeGreeting": "לכתוב ברכה",
+    "yearOf": "השנה של {name} בריצה",
+    "yourWeek": "השבוע שלך",
+    "yourYear": "השנה שלך בריצה"
   }
 }

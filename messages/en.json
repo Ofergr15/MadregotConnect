@@ -4129,6 +4129,31 @@
       "settings": "Settings",
       "share": "Share",
       "shareEllipsis": "Share…"
+    },
+    "permissionPreview": {
+      "hint": "↑ In the window that appears, tap “{button}”",
+      "ios-en": {
+        "title": "“Madregot” Would Like to Send You Notifications",
+        "body": "Notifications may include alerts, sounds, and icon badges.",
+        "no": "Don’t Allow",
+        "yes": "Allow"
+      },
+      "ios-he": {
+        "title": "״מדרגות״ רוצה לשלוח לך הודעות",
+        "body": "ההודעות עשויות לכלול התראות, צלילים וסמלים.",
+        "no": "אל תאפשר",
+        "yes": "אפשר"
+      },
+      "android-en": {
+        "title": "Allow madregot.app to send notifications?",
+        "no": "Don’t allow",
+        "yes": "Allow"
+      },
+      "android-he": {
+        "title": "לאפשר ל-madregot.app לשלוח התראות?",
+        "no": "אין לאפשר",
+        "yes": "אישור"
+      }
     }
   },
   "push": {
@@ -12718,6 +12743,32 @@
     "legend": "What each trainee has, and what they will see on every screen. ✓ full · ≈ estimate · … learning · ✗ missing",
     "loading": "Loading… (up to half a minute)"
   },
+  "coachSpaceRunnerCard": {
+    "loading": "Loading…",
+    "academy": "Academy",
+    "today": "Today",
+    "yesterday": "Yesterday",
+    "daysAgo": "{n} days ago",
+    "watch": "Watch",
+    "garminConnected": "Garmin connected",
+    "stravaConnected": "Strava connected",
+    "notConnected": "Not connected",
+    "app": "App",
+    "neverOpened": "Never opened",
+    "notOpenedSince": "Not opened since {day}",
+    "lastRun": "Last run",
+    "thisWeek": "This week",
+    "weekTotals": "<b>{km}</b> km · {runs, plural, =1 {<b>{runs}</b> run} other {<b>{runs}</b> runs}}",
+    "volumeSummary": "Last {weeks, plural, =1 {<b>{weeks}</b> week} other {<b>{weeks}</b> weeks}} · average <b>{avg}</b> km · peak <b>{peak}</b>",
+    "recentFeedback": "Recent feedback",
+    "pain": "Pain",
+    "painDetail": "Pain · {detail}",
+    "quote": "“{text}”",
+    "difficulty": "Difficulty <b>{n}</b>",
+    "waiting": "<b>{n}</b> waiting for a reply",
+    "fullProfile": "Full profile",
+    "feedback": "Feedback"
+  },
   "coachSpaceShell": {
     "kicker": "Training · Coach",
     "offTitle": "The coach space is still off",
@@ -12725,6 +12776,32 @@
     "manage": "Manage",
     "preview": "Preview — the coach space is off for everyone",
     "runnerSheet": "Runner card"
+  },
+  "emailCodeSheet": {
+    "helpMessage": "היי, ניסיתי להיכנס לאפליקציה של מדרגות עם קוד במייל והוא לא מגיע",
+    "tooMany": "Several codes were already sent. Try again in 15 minutes.",
+    "notActive": "Sign-in with a code isn't active yet. Message us and we'll get you in.",
+    "sendFailed": "We couldn't send the code. Try again in a minute.",
+    "badAddress": "That address doesn't look valid",
+    "generic": "Something went wrong, try again",
+    "wrongCodeLeft": "Wrong code. {left} attempts left.",
+    "wrongCode": "Wrong code. Request a new one.",
+    "expired": "The code has expired. Request a new one.",
+    "title": "Sign in with email",
+    "close": "Close",
+    "intro": "Enter the email you joined Madregot with and we'll send it a 6-digit code.",
+    "sending": "Sending…",
+    "sendCode": "Send code",
+    "or": "or",
+    "strava": "Sign in with Strava",
+    "stravaHint": "Joined through Strava and don't remember your email? Use the orange button.",
+    "sentTo": "If <bdi>{email}</bdi> is registered with us, a code is on its way. Check your spam folder too.",
+    "notArrived": "Not here after a minute? Maybe you registered with another address — try it.",
+    "whatsapp": "Message us on WhatsApp",
+    "checking": "Checking…",
+    "signIn": "Sign in",
+    "otherEmail": "← Different email",
+    "resend": "Send a new code"
   },
   "coachSpaceWeek": {
     "title": "This week",
@@ -12853,5 +12930,30 @@
     "day4": "Thursday",
     "day5": "Friday",
     "day6": "Saturday"
+  },
+  "celebrationStories": {
+    "celebrating": "🎉 Celebrating this week",
+    "close": "Close",
+    "clubMessage": "Message from Madregot",
+    "clubName": "Madregot",
+    "congrats": "Congrats",
+    "km": "<bdi>{km}</bdi> km",
+    "liked": "liked this",
+    "message": "Message",
+    "moreLiked": "and <b>{n}</b> more liked this",
+    "open": "Open ›",
+    "toPhotos": "See photos ›",
+    "type_achievement": "Achievement",
+    "type_baby": "New baby",
+    "type_birthday": "Birthday",
+    "type_other": "Other",
+    "type_race": "Race",
+    "type_wedding": "Wedding",
+    "watchVideo": "Watch the video",
+    "weekReady": "🏃 Your week is ready",
+    "writeGreeting": "Write a greeting",
+    "yearOf": "{name}’s year of running",
+    "yourWeek": "Your week",
+    "yourYear": "Your year of running"
   }
 }
