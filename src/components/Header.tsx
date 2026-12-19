@@ -478,7 +478,7 @@ export function Header() {
                       <>
                         <div className="px-1 py-2 flex items-center gap-2">
                           <span className="w-1.5 h-1.5 rounded-full bg-accent-red" />
-                          <span className="text-xs font-bold text-ink-700">{pendingResults.length} result{pendingResults.length !== 1 ? 's' : ''} awaiting approval</span>
+                          <span className="text-xs font-bold text-ink-700">{th('resultsAwaiting', { count: pendingResults.length })}</span>
                         </div>
                         <div className="max-h-40 overflow-y-auto py-1">
                           {pendingResults.map(r => (
@@ -507,7 +507,7 @@ export function Header() {
                           onClick={() => setShowNotifications(false)}
                           className="block min-h-[44px] flex items-center justify-center border-t border-page/60 text-xs font-semibold text-brand-600 hover:text-brand-700 text-center"
                         >
-                          Review in Academy → Results
+                          {th('reviewResults')}
                         </Link>
                       </>
                     )}

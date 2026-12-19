@@ -61,6 +61,35 @@ This is the app's own limit. It sits on top of the provider's: the recommended s
 workspace for the chat, prepaid credits with auto-reload off and a monthly spend limit, with that workspace's
 key in `AI_COACH_ANTHROPIC_API_KEY`.
 
+## Rollout: turning it on everywhere
+
+The chat is merged on `main` but off in production. Four steps turn it on, in this order. Steps 1-2 are
+the web/API, step 3 is the iPhone app, step 4 opens it to people. Nothing is visible to members until step 4.
+
+1. **Release the web app.** Approve a release that contains #679 and #1067 in `/dashboard/whats-new`; the
+   daily release moves `production` at 20:00 Israel.
+2. **Database and key.** Paste migration `423_ai_coach_chat.sql` in the Supabase SQL editor, and add
+   `AI_COACH_ANTHROPIC_API_KEY` in Vercel (Production). Without the key the chat answers 503
+   `ai_unavailable`. Optionally add an `app_settings` row `ai_coach` for the monthly cap (see
+   "Club switch and monthly cap"); with no row the default cap applies.
+3. **iPhone app.** The native screen is PR #243 in the private native repo, branched from `rel-45.3`. Merge it
+   into an iPhone release branch, build it, pass the QA gate and reviewers, and get that build through App
+   Store review. It needs no server change beyond steps 1-2.
+4. **Turn on the `ai_personal_chat` feature switch** for testers (per athlete), a squad, or the club. The PWA
+   and the iPhone app read the same switch from `/api/features/me`, so it shows on web and iPhone at once,
+   with no new App Store build. Only the owner can switch the club scope.
+
+Two things that are easy to miss:
+
+- **`AI_COACH_TESTER_IDS` and `AI_COACH_FOR_EVERYONE` open the API and the web page, not the iPhone row.**
+  The iPhone app shows its entry only when `ai_personal_chat` is on for that member. To test on iPhone, turn
+  the switch on for the tester's athlete row.
+- **To stop it at once**, set `app_settings.ai_coach` to `{"enabled": false}` (503 `ai_paused` everywhere,
+  nothing sent to the model, no redeploy). Turning the feature switch off hides the entry instead; the
+  monthly cap (`monthlyTokenCap`) limits spend while it is on.
+
+Youth never get it, on any surface, whatever the switch says.
+
 ## API
 
 - `GET /api/ai-coach` — `{ consented, messages, questionsLeft, … }` for the caller's own thread.

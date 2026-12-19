@@ -524,7 +524,8 @@ named in the consent notice (`defaultCoachModel`; key `AI_COACH_ANTHROPIC_API_KE
   decision); the member can clear it sooner.
 - **Rollout is server env only:** `AI_COACH_TESTER_IDS`; `AI_COACH_FOR_EVERYONE=true` opens it to
   the whole club. It is also per-athlete/squad via the `ai_personal_chat` flag (default off).
-  Youth are always refused.
+  Youth are always refused. The steps that turn it on in production (release, migration 423 + key, the
+  iPhone build, the switch) are in `docs/ai-coach-chat.md`, "Rollout: turning it on everywhere".
 - **Club budget:** `app_settings.ai_coach` (JSON, editable in the Supabase table editor, no redeploy)
   holds the off switch (`{"enabled": false}` → 503 `ai_paused`) and a club-wide monthly token cap
   (`monthlyTokenCap`, default 20M ≈ $20 on Haiku → 429 `club_monthly_limit`). An unparsable value pauses the
