@@ -594,3 +594,113 @@ describe('feed projection — hidden pace takes paceBands and the plan ring (nat
     expect(nums).toContain(762);
   });
 });
+
+// Hidden 'heart_rate' must blank the average AND the max, and take the per-lap and
+// per-step heart rate with them, for every viewer. Pace, calories and the totals stay.
+describe('feed projection — hidden heart_rate blanks avg and max', () => {
+  // Distinctive heart rates, so the leak probe can't match an unrelated number.
+  const AVG_HR = 151;
+  const MAX_HR = 177;
+  const LAP_HRS = [139, 168, 143];
+  const activityRow = {
+    id: 'act-hr',
+    athlete_id: 'athlete-1',
+    garmin_activity_id: 300,
+    activity_name: 'Intervals',
+    activity_type: 'running',
+    start_time: '2026-08-09T06:00:00.000Z',
+    distance: 2600,
+    duration: 762,
+    moving_duration: null,
+    average_pace: 293,
+    average_hr: AVG_HR as number | string | null,
+    max_hr: MAX_HR as number | string | null,
+    calories: 211,
+    elevation_gain: 12,
+    location_name: null,
+    perceived_rpe: null,
+    perceived_feel: null,
+    route_preview: null,
+    has_polyline: false,
+    splits: null,
+    // Stamped with the workout step, so both lapBands and stepBands are built.
+    laps: [
+      { distance: 2000, duration: 614, averageHR: LAP_HRS[0], wktStepIndex: 0, intensityType: 'WARMUP' },
+      { distance: 400, duration: 77, averageHR: LAP_HRS[1], wktStepIndex: 1, intensityType: 'ACTIVE' },
+      { distance: 200, duration: 71, averageHR: LAP_HRS[2], wktStepIndex: 2, intensityType: 'RECOVERY' },
+    ],
+  };
+
+  type Viewer = { viewerAthleteId: string | null; viewerIsStaff: boolean };
+  const member: Viewer = { viewerAthleteId: 'athlete-2', viewerIsStaff: false };
+  const viewers: Array<[string, Viewer]> = [
+    ['the runner themselves', { viewerAthleteId: 'athlete-1', viewerIsStaff: false }],
+    ['another member', member],
+    ['staff', { viewerAthleteId: null, viewerIsStaff: true }],
+  ];
+
+  const projectAs = (hiddenFields: unknown, viewer: Viewer = member, over: Partial<typeof activityRow> = {}) =>
+    projectFeedItem(
+      { ...baseRow, type: 'activity', payload: { hiddenFields }, athlete_activities: { ...activityRow, ...over } },
+      { ...viewer, likedItemIds: new Set() },
+    );
+
+  /** Every number anywhere in the value (object keys aside). */
+  const numbersIn = (value: unknown): number[] => {
+    if (typeof value === 'number') return [value];
+    if (Array.isArray(value)) return value.flatMap(numbersIn);
+    if (value && typeof value === 'object') return Object.values(value).flatMap(numbersIn);
+    return [];
+  };
+
+  it.each(viewers)('hidden, %s: average and max are both null', (_who, viewer) => {
+    const a = projectAs(['heart_rate'], viewer).activity!;
+    expect(a.averageHr).toBeNull();
+    expect(a.maxHr).toBeNull();
+  });
+
+  it.each(viewers)('leak probe, %s: no heart rate survives anywhere in the item', (_who, viewer) => {
+    const hrs = [AVG_HR, MAX_HR, ...LAP_HRS];
+    // The same probe finds every one of them when nothing is hidden.
+    expect(numbersIn(projectAs([], viewer))).toEqual(expect.arrayContaining(hrs));
+    const nums = numbersIn(projectAs(['heart_rate'], viewer));
+    for (const hr of hrs) expect(nums).not.toContain(hr);
+  });
+
+  it('keeps the lap and step bands, minus their heart rate', () => {
+    const shown = projectAs([]).activity!;
+    expect(shown.stepBands!.map((b) => b.hr)).toEqual(LAP_HRS);
+
+    const a = projectAs(['heart_rate']).activity!;
+    expect(a.lapBands).toEqual([{ m: 2000, pace: 307 }, { m: 400, pace: 193 }, { m: 200, pace: 355 }]);
+    expect(a.stepBands).toHaveLength(3);
+    for (const band of [...a.lapBands!, ...a.stepBands!]) expect(band).not.toHaveProperty('hr');
+  });
+
+  it('leaves pace, calories and the totals alone', () => {
+    const item = projectAs(['heart_rate']);
+    expect(item.paceHidden).toBe(false);
+    expect(item.activity).toMatchObject({ averagePace: 293, calories: 211, distance: 2600, duration: 762, elevationGain: 12 });
+  });
+
+  it('blanks the one that exists when the row has only an average or only a max', () => {
+    for (const over of [{ average_hr: null }, { max_hr: null }]) {
+      expect(projectAs(['heart_rate'], member, over).activity).toMatchObject({ averageHr: null, maxHr: null });
+    }
+  });
+
+  it('blanks numeric-string heart rates from the database too', () => {
+    const over = { average_hr: '151', max_hr: '177' };
+    expect(projectAs([], member, over).activity).toMatchObject({ averageHr: AVG_HR, maxHr: MAX_HR });
+    expect(projectAs(['heart_rate'], member, over).activity).toMatchObject({ averageHr: null, maxHr: null });
+  });
+
+  it.each([
+    [['calories']],
+    [['pace']],
+    [['calories', 'pace', 'power', 'weights']],
+    [['HEART_RATE', 'heart_rate ', 'heartRate', 'max_hr']],
+  ])('hiding %j leaves average and max shown', (hidden) => {
+    expect(projectAs(hidden).activity).toMatchObject({ averageHr: AVG_HR, maxHr: MAX_HR });
+  });
+});
