@@ -7,7 +7,7 @@ import Link from 'next/link';
 import { useState, useEffect, useRef, useCallback, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useSWRConfig } from 'swr';
-import { User, Users, CheckCircle2, Loader2, Save, Dumbbell, Watch, Activity, WifiOff, Copy, Check, Share2, BellRing, Award, Trophy, Medal, BarChart3, Route, UserCheck, Search, X, CalendarClock, AlertTriangle, Languages, Sparkles, LogOut, Trash2, GraduationCap, Smartphone } from 'lucide-react';
+import { User, Users, CheckCircle2, Loader2, Save, Dumbbell, Watch, Activity, WifiOff, Copy, Check, Share2, BellRing, Award, Trophy, Medal, BarChart3, Route, UserCheck, Search, X, CalendarClock, AlertTriangle, Languages, Sparkles, LogOut, Trash2, GraduationCap, Smartphone, MessageSquare } from 'lucide-react';
 import { cn, israelToday, MONDAY_WEEK, type WeekStartDay } from '@/lib/utils';
 import { apiHeaders, useApi } from '@/lib/api';
 import { useTranslations, useFormatter, useLocale } from 'next-intl';
@@ -43,6 +43,7 @@ import { ACADEMY_GUIDE_PATH } from '@/lib/academy/guide';
 import { AdminAccount } from '@/components/admin/AdminAccount';
 import type { GroupedWeeklyPlans } from '@/lib/ai/types';
 import { AthleteLink } from '@/components/AthleteLink';
+import { useFeature } from '@/lib/features/use-feature';
 import { mfaTapBody, nextResumeSessionId, resumeNeedsRestart } from '@/lib/garmin/mfa-client';
 
 interface FollowedAthlete {
@@ -154,6 +155,9 @@ function ProfileContent() {
   const tp = useTranslations('packSwitch');
   const tg = useTranslations('academyGuide');
   const tCommon = useTranslations('common');
+  const tcn = useTranslations('athleteCoachNotes');
+  // Design 12 (19.12): the athlete's read-only coach notes. Flag off = no row, the section as before.
+  const coachNotesWeb = useFeature('coach_notes_athlete_web');
   const format = useFormatter();
   const locale = useLocale();
   const router = useRouter();
@@ -907,6 +911,9 @@ function ProfileContent() {
                   {!isAcademyOnly && <InsetRow icon={Users} iconBg="bg-band-2" label={t('paceGroup')} value={currentGroup?.name} onClick={() => setActiveTab('group')} />}
                   {planWorkouts && workoutDays.length > 0 && (
                     <InsetRow icon={Share2} iconBg="bg-teal-500" label={t('shareWorkout')} onClick={() => setActiveTab('share')} />
+                  )}
+                  {coachNotesWeb && (
+                    <InsetRow icon={MessageSquare} iconBg="bg-ink-700" label={tcn('entryRow')} sublabel={tcn('entryRowSub')} href="/dashboard/profile/coach-notes" />
                   )}
                 </InsetSection>
                 {/* The personal week start was removed in settings rev 3 (Q7): weekly km is always the watch week. */}
