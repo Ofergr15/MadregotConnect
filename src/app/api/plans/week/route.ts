@@ -95,7 +95,11 @@ export async function GET(req: NextRequest) {
     const dayWorkouts = academyOnly ? [] : daySessionsAll;
     if (!plan) {
       if (dayWorkouts.length) {
-        return NextResponse.json({ hasPlan: true, hasClubPlan: false, weekStart, publishedAt: null, lane: null, ownPlan: false, ...buildWeekBreakdown({ workouts: dayWorkouts }) });
+        // One-day sessions carry every pack's pace, so the reader's lane is what picks
+        // theirs (lib/home/today.ts packPaces). `lane: null` here made home and the
+        // day-before card show pack 2's pace to packs 1 and 3 on a week with no plan.
+        const dayLane = laneOf ? (laneRead as Lane) : null;
+        return NextResponse.json({ hasPlan: true, hasClubPlan: false, weekStart, publishedAt: null, lane: dayLane, ownPlan: false, ...buildWeekBreakdown({ workouts: dayWorkouts }) });
       }
       return NextResponse.json({ hasPlan: false, hasClubPlan: false, weekStart, dailyDistances: [], sessions: [], typeDistribution: {}, weekTotalMin: 0, weekTotalMax: 0, trainingDays: 0 });
     }

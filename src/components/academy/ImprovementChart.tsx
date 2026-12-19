@@ -1,4 +1,6 @@
 'use client';
+import type { ReactNode } from 'react';
+import { useTranslations } from 'next-intl';
 import { TrendingUp } from 'lucide-react';
 import { formatPace } from '@/components/activity/format';
 import { useChartWidth } from '@/components/charts/useChartWidth';
@@ -46,19 +48,21 @@ function DeltaText({ sec }: { sec: number }) {
   return <bdi dir="ltr">{rounded < 0 ? '−' : '+'}{Math.abs(rounded)}</bdi>;
 }
 
-const MONTHS_HE = ['ינו׳', 'פבר׳', 'מרץ', 'אפר׳', 'מאי', 'יוני', 'יולי', 'אוג׳', 'ספט׳', 'אוק׳', 'נוב׳', 'דצמ׳'];
+/** Keys into `improvementChart.months`, January first. */
+export const MONTH_KEYS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'] as const;
 
 /**
- * `2026-09-14` → `ספט׳ 26`, for an axis where only month and year fit.
+ * `2026-09-14` → `ספט׳ 26`, for an axis where only month and year fit. `months` is the
+ * twelve localized short names, January first (`improvementChart.months`).
  *
  * NAMED and not `09.26`, which is what this was. The table three centimetres below prints
  * the same test as `15.09.26`, so the screen had two dot-separated dates in two different
  * orders — and read as day.month, the axis put a seven-month history inside one week. A
  * month name cannot be mistaken for a day.
  */
-export function monthLabel(date: string): string {
+export function monthLabel(date: string, months: readonly string[]): string {
   const [year, month] = date.split('-');
-  return `${MONTHS_HE[Number(month) - 1] ?? month} ${year.slice(2)}`;
+  return `${months[Number(month) - 1] ?? month} ${year.slice(2)}`;
 }
 
 /**
@@ -91,7 +95,7 @@ export function labelledIndexes(xs: number[]): Set<number> {
  * measurements, and a curve through them draws a trajectory between tests that nobody
  * measured — on a chart whose whole claim is "this is what happened".
  */
-function TrendLine({ points }: { points: TrendPoint[] }) {
+function TrendLine({ points, months }: { points: TrendPoint[]; months: readonly string[] }) {
   const { boxRef, width } = useChartWidth();
   const plotted = points.filter((p): p is TrendPoint & { paceSec: number } => p.paceSec !== null);
 
@@ -171,7 +175,7 @@ function TrendLine({ points }: { points: TrendPoint[] }) {
               textAnchor={i === 0 ? 'start' : i === coords.length - 1 ? 'end' : 'middle'}
               className="fill-ink-400 text-3xs"
             >
-              {monthLabel(point.date)}
+              {monthLabel(point.date, months)}
             </text>
           )
         ))}
@@ -189,7 +193,7 @@ function TrendLine({ points }: { points: TrendPoint[] }) {
  */
 export function ImprovementChart({
   trend,
-  heading = 'השיפור שלך',
+  heading,
   subtitle,
   className,
 }: {
@@ -198,21 +202,25 @@ export function ImprovementChart({
   subtitle?: string;
   className?: string;
 }) {
+  const t = useTranslations('improvementChart');
   const { points, totalDeltaSec, totalDirection, spanDays, excluded } = trend;
+  const num = (chunks: ReactNode) => <bdi dir="ltr">{chunks}</bdi>;
 
   if (points.length === 0) {
     return (
       <div className={cn('rounded-card bg-card p-4 text-center', className)} dir="rtl">
-        <p className="text-xs text-ink-400">עוד לא נרשם טסט. הטסט הראשון הוא קו הבסיס.</p>
+        <p className="text-xs text-ink-400">{t('empty')}</p>
       </div>
     );
   }
+
+  const months = MONTH_KEYS.map(k => t(`months.${k}`));
 
   return (
     <div className={cn('rounded-card bg-card p-4 space-y-3', className)} dir="rtl">
       <div className="flex items-baseline justify-between gap-2">
         <div className="min-w-0">
-          <h3 className="text-sm font-bold text-ink-900">{heading}</h3>
+          <h3 className="text-sm font-bold text-ink-900">{heading ?? t('heading')}</h3>
           {subtitle && <p className="text-[11px] text-ink-400">{subtitle}</p>}
         </div>
         {/* The headline number, and only when there are two tests to compare. One test
@@ -220,7 +228,7 @@ export function ImprovementChart({
         {totalDeltaSec !== null && totalDirection && (
           <span className={cn('shrink-0 text-lg font-bold tabular-nums', DIRECTION_TONE[totalDirection])}>
             <DeltaText sec={totalDeltaSec} />
-            <span className="ms-1 text-[11px] font-semibold">שנ׳/ק״מ</span>
+            <span className="ms-1 text-[11px] font-semibold">{t('secPerKm')}</span>
           </span>
         )}
       </div>
@@ -229,10 +237,10 @@ export function ImprovementChart({
           chart where a reader can be confidently wrong. */}
       <p className="flex items-center gap-1.5 text-[11px] text-ink-500">
         <TrendingUp className="h-3 w-3 shrink-0" />
-        קצב סף לפי טסט {trend.protocol === '30min' ? '30 דקות' : trend.protocol} · גבוה בגרף = מהיר יותר
+        {t('axisNote', { protocol: trend.protocol === '30min' ? t('protocol30min') : trend.protocol })}
       </p>
 
-      <TrendLine points={points} />
+      <TrendLine points={points} months={months} />
 
       {/* The table under the graph. The graph shows the shape; this is where the coach
           reads the actual numbers, and the mockup asks for both. */}
@@ -241,8 +249,8 @@ export function ImprovementChart({
           {/* The unit is on the header, because the cell is `6.42` and the form that
               produced it asked for METRES. A coach who typed 6420 and reads a bare 6.42
               next to a pace in minutes per kilometre has to guess which one changed. */}
-          <span>תאריך</span><span className="text-end">מרחק (ק״מ)</span>
-          <span className="text-end">קצב</span><span className="text-end">שינוי</span>
+          <span>{t('colDate')}</span><span className="text-end">{t('colDistance')}</span>
+          <span className="text-end">{t('colPace')}</span><span className="text-end">{t('colChange')}</span>
         </div>
         {/* Newest first — the opposite of the graph, which is drawn oldest-to-newest.
             Deliberate: a line is read left to right, a table is read from the top, and
@@ -260,7 +268,7 @@ export function ImprovementChart({
               <bdi dir="ltr">{point.paceSec === null ? '—' : formatPace(point.paceSec)}</bdi>
             </span>
             <span className={cn('text-end font-semibold', point.directionPrev ? DIRECTION_TONE[point.directionPrev] : 'text-ink-400')}>
-              {point.deltaPrevSec === null ? 'בסיס' : <DeltaText sec={point.deltaPrevSec} />}
+              {point.deltaPrevSec === null ? t('baseline') : <DeltaText sec={point.deltaPrevSec} />}
             </span>
           </div>
         ))}
@@ -271,7 +279,7 @@ export function ImprovementChart({
       {excluded.length > 0 && (
         <div className="rounded-card bg-band-2/10 px-3 py-2">
           <p className="text-[11px] text-band-2-ink">
-            {excluded.length === 1 ? 'טסט אחד לא נכנס לגרף' : <><bdi dir="ltr">{excluded.length}</bdi> טסטים לא נכנסו לגרף</>}
+            {excluded.length === 1 ? t('excludedOne') : t.rich('excludedMany', { count: String(excluded.length), num })}
             {': '}
             {excluded.map(e => `${isoToShort(e.date)} — ${e.reason}`).join(' · ')}
           </p>
@@ -280,10 +288,12 @@ export function ImprovementChart({
 
       {points.length > 1 && spanDays !== null && totalDeltaSec !== null && (
         <p className="text-[11px] leading-relaxed text-ink-500">
-          <bdi dir="ltr">{Math.abs(Math.round(totalDeltaSec))}</bdi> שניות לקילומטר
-          {' '}{totalDeltaSec < 0 ? 'מהר יותר' : 'לאט יותר'} על פני
-          {' '}<bdi dir="ltr">{Math.round(spanDays / 30)}</bdi> חודשים,
-          {' '}לפי <bdi dir="ltr">{points.length}</bdi> טסטים.
+          {t.rich(totalDeltaSec < 0 ? 'summaryFaster' : 'summarySlower', {
+            sec: String(Math.abs(Math.round(totalDeltaSec))),
+            months: String(Math.round(spanDays / 30)),
+            tests: String(points.length),
+            num,
+          })}
         </p>
       )}
     </div>

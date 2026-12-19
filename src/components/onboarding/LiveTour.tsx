@@ -1,8 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { usePathname, useRouter } from 'next/navigation';
+import { useTranslations } from 'next-intl';
 
 // ═════════════════════════════════════════════════════════════════════════════
 // THE LIVE TOUR (2026-10-19) — the app showing itself, on the member's real screens.
@@ -77,116 +78,124 @@ const cardOf = (text: string): Find => () => {
 // the plan, the profile and records, then the photos properly — the last session,
 // its folder, a photo full screen and a swipe to the next — run together, and the
 // notifications. Each finds its element on the live page; a missing one is passed over.
-const STEPS: Step[] = [
+// Copy lives in messages/{he,en}.json under `liveTour` (step_<id>_title / _body). The
+// finders look for what the member sees, so they take their labels from the screens' own
+// messages (`ui`) and work in either language.
+type T = ReturnType<typeof useTranslations>;
+const onPath = (path: string, find: Find): Find => () => (window.location.pathname === path ? find() : null);
+/** "תמונה " / "Photo ": the start of every photo's label in a session folder. */
+const photoPrefix = (ui: T) => ui('photosPage.photoN', { n: '' });
+const buildSteps = (t: T, ui: T): Step[] => [
   {
     acts: [{ go: '/feed' }],
     spot: q('section.mcel'),
     needs: q('section.mcel'),
-    title: 'הסטוריז של המועדון',
-    body: 'למעלה בפיד: מי חוגג השבוע, הודעות מהמועדון והשבוע שלכם. עיגול צבעוני — יש משהו חדש.',
+    title: t('step_stories_title'),
+    body: t('step_stories_body'),
   },
   {
     acts: [{ tap: q('section.mcel .strip button') }, { wait: 700 }],
     needs: q('section.mcel'),
-    title: 'ככה נפתח סטורי',
-    body: 'מחליקים הצידה לבא, ולמטה כדי לסגור.',
+    title: t('step_storyOpen_title'),
+    body: t('step_storyOpen_body'),
   },
   {
     acts: [{ key: 'Escape' }, { wait: 450 }],
-    spot: q('main div[role="button"][aria-label="לצפייה בריצה המלאה"]'),
-    needs: q('main div[role="button"][aria-label="לצפייה בריצה המלאה"]'),
-    title: 'כל ריצה של המועדון',
-    body: 'נכנסת לבד מהשעון: מרחק, קצב, זמן — ולייק או תגובה בלחיצה.',
+    spot: q(`main div[role="button"][aria-label="${ui('feed.viewDetails')}"]`),
+    needs: q(`main div[role="button"][aria-label="${ui('feed.viewDetails')}"]`),
+    title: t('step_run_title'),
+    body: t('step_run_body'),
   },
   {
-    acts: [{ tap: q('main div[role="button"][aria-label="לצפייה בריצה המלאה"]') }, { wait: 1300 }],
-    spot: cardOf('ניתוח'),
-    needs: byText('ניתוח', 'h2, h3'),
+    acts: [{ tap: q(`main div[role="button"][aria-label="${ui('feed.viewDetails')}"]`) }, { wait: 1300 }],
+    spot: cardOf(ui('runPage.analysisTitle')),
+    needs: byText(ui('runPage.analysisTitle'), 'h2, h3'),
     needsMs: 6000,
-    title: 'הריצה עצמה',
-    body: 'גרפים אמיתיים מהשעון: קצב, דופק, פיצולים — גוררים על הגרף כדי לראות כל רגע.',
+    title: t('step_runPage_title'),
+    body: t('step_runPage_body'),
   },
   {
     acts: [{ tap: q('nav a[href="/dashboard"]') }, { wait: 1000 }],
     // The page from its greeting down: today's session, "coming?", the club today.
     spot: q('main h1'),
     spotBelow: true,
-    title: 'היום שלכם',
-    body: 'האימון של היום עם הקצב שלכם, ו"מגיעים?" בלחיצה אחת — המאמן רואה מי בא.',
+    title: t('step_today_title'),
+    body: t('step_today_body'),
   },
   {
     acts: [{ wait: 200 }],
-    spot: () => q('[data-tour="weekStrip"]')() ?? cardStarting('השבוע שלי')(),
-    needs: () => q('[data-tour="weekStrip"]')() ?? cardStarting('השבוע שלי')(),
-    title: 'השבוע שלי',
-    body: 'טבעת אחת לכל השבוע: כמה רצתם, ומה עוד נשאר לפי התוכנית.',
+    spot: () => q('[data-tour="weekStrip"]')() ?? cardStarting(ui('dashboard.myWeek'))(),
+    needs: () => q('[data-tour="weekStrip"]')() ?? cardStarting(ui('dashboard.myWeek'))(),
+    title: t('step_myWeek_title'),
+    body: t('step_myWeek_body'),
   },
   {
     acts: [{ tap: tab('program') }, { wait: 900 }],
-    spot: byText('שבוע אימונים', 'button'),
+    spot: byText(ui('program.trainingWeek'), 'button'),
     spotBelow: true,
-    title: 'התוכנית השבועית',
-    body: 'כל אימון של השבוע מהמאמן. לחיצה על יום פותחת את המבנה המלא — וגם שולחת אותו לשעון.',
+    title: t('step_program_title'),
+    body: t('step_program_body'),
   },
   {
     acts: [{ tap: tab('academy') }, { wait: 900 }],
     only: tab('academy'),
-    title: 'האקדמיה שלכם',
-    body: 'התוכנית האישית מהמאמן, שבוע אחרי שבוע, והמשוב שלכם עליה.',
+    title: t('step_academy_title'),
+    body: t('step_academy_body'),
   },
   {
-    acts: [{ tap: tab('profile') }, { wait: 1000 }, { tap: byText('שיאים') }, { wait: 700 }],
-    needs: byText('שיאים'),
-    spot: () => byText('שיאים אישיים', 'section, [class*="rounded-card"], [class*="rounded-["]')(),
-    title: 'השיאים שלכם',
-    body: '5, 10, חצי ומרתון — מתעדכנים לבד אחרי כל ריצה, עם המקום שלכם במועדון. שברתם שיא? תדעו מיד.',
+    acts: [{ tap: tab('profile') }, { wait: 1000 }, { tap: byText(ui('profile.tabPrs')) }, { wait: 700 }],
+    needs: byText(ui('profile.tabPrs')),
+    spot: () => byText(ui('personalRecords.title'), 'section, [class*="rounded-card"], [class*="rounded-["]')(),
+    title: t('step_records_title'),
+    body: t('step_records_body'),
   },
   {
-    acts: [{ tap: q('nav button[aria-label="עוד"]') }, { wait: 650 }],
+    acts: [{ tap: q(`nav button[aria-label="${ui('nav.more')}"]`) }, { wait: 650 }],
     spot: q('[role="dialog"] a[href="/dashboard/photos"]'),
-    title: 'כל השאר — ב״עוד״',
-    body: 'תמונות, לרוץ ביחד, מרוצים, הטבות וחיפוש. נתחיל בתמונות:',
+    title: t('step_more_title'),
+    body: t('step_more_body'),
   },
   {
     acts: [{ tap: q('[role="dialog"] a[href="/dashboard/photos"]') }, { wait: 1300 }],
     needs: q('button[class*="h-[250px]"]'),
     spot: q('button[class*="h-[250px]"]'),
-    title: 'התמונות מהאימונים',
-    body: 'אחרי כל אימון — כל התמונות כאן. האימון האחרון ראשון, וכל התיקיות מתחת, לפי חודש.',
+    title: t('step_photos_title'),
+    body: t('step_photos_body'),
   },
   {
     acts: [{ tap: q('button[class*="h-[250px]"]') }, { wait: 1400 }],
-    needs: q('.grid button[aria-label^="תמונה "]'),
-    spot: () => q('.grid button[aria-label^="תמונה "]')()?.parentElement ?? null,
-    title: 'תיקייה של אימון',
-    body: 'כל התמונות מהאימון, בגדול. לחיצה על תמונה פותחת אותה:',
+    needs: q(`.grid button[aria-label^="${photoPrefix(ui)}"]`),
+    spot: () => q(`.grid button[aria-label^="${photoPrefix(ui)}"]`)()?.parentElement ?? null,
+    title: t('step_folder_title'),
+    body: t('step_folder_body'),
   },
   {
-    acts: [{ tap: q('.grid button[aria-label^="תמונה "]') }, { wait: 1100 }, { swipe: q('[role="dialog"] [data-slide="1"]') }, { wait: 700 }],
+    acts: [{ tap: q(`.grid button[aria-label^="${photoPrefix(ui)}"]`) }, { wait: 1100 }, { swipe: q('[role="dialog"] [data-slide="1"]') }, { wait: 700 }],
     needs: q('[role="dialog"] [data-slide]'),
-    title: 'כמו בגלריה של האייפון',
-    body: 'מחליקים לתמונה הבאה, מגדילים בשתי אצבעות, וגוררים למטה כדי לסגור. "שמירה" — והיא בטלפון.',
+    title: t('step_gallery_title'),
+    body: t('step_gallery_body'),
   },
   {
-    acts: [{ key: 'Escape' }, { wait: 500 }, { tap: q('nav button[aria-label="עוד"]') }, { wait: 650 }, { tap: q('[role="dialog"] a[href="/dashboard/run-together"]') }, { wait: 1200 }],
-    needs: byText('לרוץ ביחד', 'h1'),
-    spot: () => byText('לרוץ ביחד', 'h1')()?.parentElement ?? null,
+    acts: [{ key: 'Escape' }, { wait: 500 }, { tap: q(`nav button[aria-label="${ui('nav.more')}"]`) }, { wait: 650 }, { tap: q('[role="dialog"] a[href="/dashboard/run-together"]') }, { wait: 1200 }],
+    // The page's heading, whatever it says (it is not in messages/ yet).
+    needs: onPath('/dashboard/run-together', q('main h1')),
+    spot: () => onPath('/dashboard/run-together', q('main h1'))()?.parentElement ?? null,
     spotBelow: true,
-    title: 'לרוץ ביחד',
-    body: 'יוצאים לרוץ? מפרסמים מתי ואיפה — והדבוקה מקבלת התראה, ואולי מישהו יצטרף.',
+    title: t('step_runTogether_title'),
+    body: t('step_runTogether_body'),
   },
   {
-    acts: [{ tap: q('header button[aria-label="התראות"], header a[aria-label="התראות"]') }, { wait: 1200 }],
-    needs: byText('התראות', 'h1'),
-    spot: () => byText('התראות', 'h1')()?.parentElement ?? null,
+    acts: [{ tap: q(`header button[aria-label="${ui('header.notifications')}"], header a[aria-label="${ui('header.notifications')}"]`) }, { wait: 1200 }],
+    needs: byText(ui('notifications.title'), 'h1'),
+    spot: () => byText(ui('notifications.title'), 'h1')()?.parentElement ?? null,
     spotBelow: true,
-    title: 'מה שמחכה לכם',
-    body: 'תגובות, לייקים, הודעות מהמאמן ושאלות לפני אימון — מה שמחכה לכם, למעלה.',
+    title: t('step_notifications_title'),
+    body: t('step_notifications_body'),
   },
   {
     acts: [{ tap: tab('feed') }, { wait: 700 }],
-    title: 'זהו, אתם מוכנים 🎉',
-    body: 'הפיד — כאן נפתחת האפליקציה. נתראה בריצה!',
+    title: t('step_done_title'),
+    body: t('step_done_body'),
   },
 ];
 
@@ -216,6 +225,9 @@ export function LiveTour() {
   const router = useRouter();
   const pathname = usePathname();
   const pathRef = useRef(pathname);
+  const t = useTranslations('liveTour');
+  const ui = useTranslations();
+  const STEPS = useMemo(() => buildSteps(t, ui), [t, ui]);
   pathRef.current = pathname;
   const [phase, setPhase] = useState<Phase>('off');
   const [i, setI] = useState(0);
@@ -231,6 +243,7 @@ export function LiveTour() {
       if (r && Date.now() - r.at < RESUME_MS && r.n >= 0 && r.n < STEPS.length) resumeRef.current = r.n;
       else saveAt(null);
     } catch { /* nothing to resume */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on mount; the step count does not change
   }, []);
 
   useEffect(() => {
@@ -325,7 +338,7 @@ export function LiveTour() {
     }
     saveAt(null);
     setPhase('off');
-  }, [router]);
+  }, [router, STEPS]);
 
   // Picked up after a full page load, once goTo exists.
   useEffect(() => {
@@ -381,11 +394,11 @@ export function LiveTour() {
       {phase === 'intro' && (
         <div className="absolute inset-0 flex items-end justify-center p-4 pb-[max(env(safe-area-inset-bottom),20px)]" style={{ background: 'rgba(12,14,34,0.55)', pointerEvents: 'auto' }}>
           <div className="w-full max-w-[420px] rounded-[26px] bg-white p-5 text-start shadow-2xl">
-            <p className="text-[13px] font-extrabold text-[#F0643C]">סיור של דקה</p>
-            <p className="mt-1 text-[22px] font-black leading-tight text-ink-900">בואו נראה לכם את האפליקציה</p>
-            <p className="mt-1.5 text-[15px] leading-relaxed text-ink-500">אני לוחץ ועובר בין המסכים, אתם רק מסתכלים. אפשר לעצור בכל רגע.</p>
-            <button type="button" onClick={() => goTo(0)} className="mt-4 min-h-[52px] w-full rounded-full text-[17px] font-black text-white" style={{ background: 'linear-gradient(135deg,#23208F,#5B3FC4)' }}>יאללה</button>
-            <button type="button" onClick={end} className="mt-1 min-h-[44px] w-full text-[15px] font-bold text-ink-500 underline underline-offset-2">אחר כך</button>
+            <p className="text-[13px] font-extrabold text-[#F0643C]">{t('introEyebrow')}</p>
+            <p className="mt-1 text-[22px] font-black leading-tight text-ink-900">{t('introTitle')}</p>
+            <p className="mt-1.5 text-[15px] leading-relaxed text-ink-500">{t('introBody')}</p>
+            <button type="button" onClick={() => goTo(0)} className="mt-4 min-h-[52px] w-full rounded-full text-[17px] font-black text-white" style={{ background: 'linear-gradient(135deg,#23208F,#5B3FC4)' }}>{t('introStart')}</button>
+            <button type="button" onClick={end} className="mt-1 min-h-[44px] w-full text-[15px] font-bold text-ink-500 underline underline-offset-2">{t('introLater')}</button>
           </div>
         </div>
       )}
@@ -401,7 +414,7 @@ export function LiveTour() {
             <span className="flex gap-1" aria-hidden>
               {STEPS.map((_, k) => <i key={k} className={`block h-1.5 rounded-full transition-all ${k === i ? 'w-5 bg-[#23208F]' : k < i ? 'w-1.5 bg-[#9BA3FF]' : 'w-1.5 bg-[#D5D8E4]'}`} />)}
             </span>
-            <button type="button" onClick={end} className="min-h-[36px] px-1 text-[13px] font-bold text-ink-400">{last ? 'סגירה' : 'דילוג'}</button>
+            <button type="button" onClick={end} className="min-h-[36px] px-1 text-[13px] font-bold text-ink-400">{last ? t('close') : t('skip')}</button>
           </div>
           <p className="mt-1 text-[18px] font-black leading-tight text-ink-900">{step.title}</p>
           <p className="mt-1 text-[14.5px] leading-relaxed text-ink-600">{step.body}</p>
@@ -412,7 +425,7 @@ export function LiveTour() {
             style={{ background: 'linear-gradient(135deg,#23208F,#5B3FC4)' }}
             data-shown={shown}
           >
-            {last ? 'לפיד, בואו נרוץ' : 'הבא'}
+            {last ? t('finish') : t('next')}
           </button>
         </div>
       )}

@@ -14,7 +14,7 @@ export const PREVIEW_RUNS = 3;
  * a draft (saved or not) in, and what it WOULD do out — its next times, how many members
  * the audience resolves to today (the same resolver the dry-run cron and surveys use) and
  * how many of them have a push device. Writes nothing and sends nothing: `sent` is always 0.
- * Same gate as saving one (composerGate write: approver / admin / super user, never while
+ * Same gate as saving one (composerGate write: admin / super user since Q-187, never while
  * viewing as). Counts only — no names, no emails.
  */
 export async function POST(request: Request) {

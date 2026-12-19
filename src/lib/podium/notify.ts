@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { notifyAthlete } from '@/lib/push';
+import { notifyAthlete, notifyAthletes, type NotifyAthleteOptions } from '@/lib/push';
 import { notifyStaff } from '@/lib/notifications/staff';
 import { INTL_LOCALE, catalogLocale, podiumApprovalCopy, podiumDeliveredCopy, podiumLockedCopy, podiumOpenCopy, podiumReminderCopy, podiumUpdateCopy } from '@/lib/notifications/catalog';
 import type { NotificationLocale } from '@/lib/notifications/locale';
@@ -46,7 +46,7 @@ export async function runPodiumPushes(db: Db, now = new Date()): Promise<string[
       const sent = new Set(orders.filter((o) => o.submittedAt).map((o) => o.athleteId));
       const drafts = new Set(orders.filter((o) => !o.submittedAt && itemCount(o.items) > 0).map((o) => o.athleteId));
       const due = core.filter((a) => !sent.has(a.id));
-      await Promise.all(due.map((a) => notifyAthlete({
+      await notifyAthletes(due.map((a): NotifyAthleteOptions => ({
         athleteId: a.id, kind: 'podium_reminder', url: PODIUM_URL, tag: `podium-remind-${round.id}`, category: 'news',
         copy: (locale) => podiumReminderCopy(locale, { round: round.title, until: when(round.locksAt, locale), hasDraft: drafts.has(a.id) }),
       })));
@@ -99,7 +99,7 @@ export async function sendOpenPush(db: Db, round: PodiumRound, r: any, opts: { a
   const { data: got } = await db.from('podium_rounds').update({ notified_open_ids: next })
     .eq('id', round.id).filter('notified_open_ids', 'eq', `{${toldList.join(',')}}`).select('id');
   if (!got?.length) return 0;
-  await Promise.all(due.map((a) => notifyAthlete({
+  await notifyAthletes(due.map((a): NotifyAthleteOptions => ({
     athleteId: a.id, kind: 'podium_round', url: PODIUM_URL, tag: `podium-open-${round.id}`, category: 'news',
     copy: (locale) => openCopy(round, r, locale),
   })));

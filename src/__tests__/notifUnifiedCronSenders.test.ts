@@ -155,7 +155,7 @@ describe('cron/tick', () => {
   };
 
   it('09:00 event tomorrow — OFF: the registered runners, events category; ON: equal', async () => {
-    const { off, on, call } = await runAt('2026-12-01T07:00:00Z', 'event_tomorrow', tick, { events, event_registrations: [{ athlete_id: 'r1' }] });
+    const { off, on, call } = await runAt('2026-12-01T07:00:00Z', 'event_tomorrow', tick, { events, event_registrations: [{ event_id: 'ev1', athlete_id: 'r1' }] });
     const push = withTag(off, /^eventReminder:/);
     expect(push).toHaveLength(1);
     expect(push[0][1]).toEqual([dev('r1')]);
@@ -166,7 +166,7 @@ describe('cron/tick', () => {
 
   it('09:00 registration closing — OFF: everyone NOT registered, events category; ON: equal', async () => {
     h.audience['all:'] = ['r1', 'u1'];
-    const { off, on, call } = await runAt('2026-12-01T07:00:00Z', 'event_registration_closing', tick, { events, event_registrations: [{ athlete_id: 'r1' }] });
+    const { off, on, call } = await runAt('2026-12-01T07:00:00Z', 'event_registration_closing', tick, { events, event_registrations: [{ event_id: 'ev2', athlete_id: 'r1' }] });
     const push = withTag(off, /^regDeadline:/);
     expect(push).toHaveLength(1);
     expect(push[0][1]).toEqual([dev('u1')]);

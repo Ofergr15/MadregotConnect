@@ -13,7 +13,7 @@ import { ActivityDetailBody } from '@/components/activity/ActivityDetailBody';
 import { ExecutionBadge } from '@/components/activity/ExecutionBadge';
 import { useExecutionSummary } from '@/components/activity/execution-context';
 import {
-  DEFAULT_MAX_HR, formatDuration, formatPace, getHRZone, getTimeLabel, resolveRunTypeBadge,
+  DEFAULT_MAX_HR, formatDuration, formatPace, getHRZone, resolveRunTypeBadge, timeOfDayKey,
 } from '@/components/activity/format';
 import { useLocale, useTranslations } from 'next-intl';
 import type { ActivityEntry } from '@/components/activity/types';
@@ -37,11 +37,12 @@ function ActivityCard({
   isStaff: boolean;
 }) {
   const t = useTranslations('activities');
+  const ta = useTranslations('activityFeed');
   const locale = useLocale();
   const router = useRouter();
   const [expanded, setExpanded] = useState(false);
   const isMyActivity = !!myAthleteId && activity.athlete_id === myAthleteId;
-  const runChatLabel = isStaff && !isMyActivity ? 'שוחח עם הרץ' : 'שוחח עם המאמן';
+  const runChatLabel = isStaff && !isMyActivity ? ta('chatWithRunner') : ta('chatWithCoach');
   // Same rule as the feed: your own grade, or staff seeing everyone's.
   const canSeeExecution = isMyActivity || isStaff;
   const execution = useExecutionSummary(activity.id, canSeeExecution);
@@ -66,9 +67,9 @@ function ActivityCard({
   const durationStr = formatDuration(activity.duration);
   const dateStr = formatActivityDate(activity.start_time, locale);
   const timeStr = formatActivityTime(activity.start_time);
-  const hebrewDays = ['יום ראשון', 'יום שני', 'יום שלישי', 'יום רביעי', 'יום חמישי', 'יום שישי', 'שבת'];
-  const dayLabel = hebrewDays[activityLocalDay(activity.start_time)];
-  const timeLabel = getTimeLabel(activity.start_time);
+  // day0 = Sunday … day6 = Saturday, as activityLocalDay counts them.
+  const dayLabel = ta(`day${activityLocalDay(activity.start_time)}`);
+  const timeLabel = ta(timeOfDayKey(activity.start_time));
   // The club-wide 190, but never below what the run itself recorded.
   const maxHR = Math.max(DEFAULT_MAX_HR, activity.max_hr ?? 0);
   const hrZone = activity.average_hr ? getHRZone(activity.average_hr, maxHR) : null;
@@ -134,7 +135,7 @@ function ActivityCard({
                   className="min-w-0 truncate text-sm font-bold text-ink-700"
                   stopPropagation
                 >
-                  {activity.athlete_name || 'Unknown'}
+                  {activity.athlete_name || ta('unknownAthlete')}
                 </AthleteLink>
                 <span className="whitespace-nowrap text-xs text-ink-400">{dateStr} · {timeStr}</span>
               </div>
@@ -149,11 +150,11 @@ function ActivityCard({
                   setShowShare(true);
                 }}
                 className="flex items-center gap-1.5 rounded-lg border border-ink-300/50 bg-page/30 px-2.5 py-1.5 text-xs font-semibold text-ink-500 transition-colors hover:bg-page/60 hover:text-ink-900"
-                aria-label="שיתוף בפיד"
-                title="שיתוף בפיד"
+                aria-label={ta('shareToFeed')}
+                title={ta('shareToFeed')}
               >
                 <Share2 className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">שיתוף</span>
+                <span className="hidden sm:inline">{ta('share')}</span>
               </button>
             )}
             <button
@@ -162,8 +163,8 @@ function ActivityCard({
                 router.push(`/dashboard/activities/${activity.id}`);
               }}
               className="flex items-center gap-1.5 rounded-lg border border-ink-300/50 bg-page/30 px-2.5 py-1.5 text-xs font-semibold text-ink-500 transition-colors hover:bg-page/60 hover:text-ink-900"
-              aria-label="פתח באמצעות דף מלא"
-              title="פתח באמצעות דף מלא"
+              aria-label={ta('openFullPage')}
+              title={ta('openFullPage')}
             >
               <Maximize2 className="h-3.5 w-3.5" />
             </button>
@@ -191,11 +192,11 @@ function ActivityCard({
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
           <div>
             <p className="text-3xs text-ink-400 font-medium">{t('distance')}</p>
-            <p className="text-lg font-black text-ink-700 tabular-nums">{distKm}<span className="text-xs text-ink-400 ms-0.5">km</span></p>
+            <p className="text-lg font-black text-ink-700 tabular-nums">{distKm}<span className="text-xs text-ink-400 ms-0.5">{t('km')}</span></p>
           </div>
           <div>
             <p className="text-3xs text-ink-400 font-medium">{t('pace')}</p>
-            <p className="text-lg font-black text-ink-700 tabular-nums">{paceStr || '—'}<span className="text-xs text-ink-400 ms-0.5">/km</span></p>
+            <p className="text-lg font-black text-ink-700 tabular-nums">{paceStr || '—'}<span className="text-xs text-ink-400 ms-0.5">{t('perKm')}</span></p>
           </div>
           <div>
             <p className="text-3xs text-ink-400 font-medium">{t('duration')}</p>
@@ -213,7 +214,7 @@ function ActivityCard({
             <div className="hidden lg:block">
               <p className="text-3xs text-ink-400 font-medium">{t('elevation')}</p>
               <p className="text-lg font-black text-ink-700 tabular-nums flex items-center gap-1">
-                <Mountain className="h-3.5 w-3.5 text-accent-600" />{Math.round(activity.elevation_gain)}<span className="text-xs text-ink-400">m</span>
+                <Mountain className="h-3.5 w-3.5 text-accent-600" />{Math.round(activity.elevation_gain)}<span className="text-xs text-ink-400">{ta('unitM')}</span>
               </p>
             </div>
           ) : null}

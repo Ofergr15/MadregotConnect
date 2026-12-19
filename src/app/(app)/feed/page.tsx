@@ -34,6 +34,7 @@ import { UpcomingEvents } from '@/components/UpcomingEvents';
 import { SetupNudgeCard } from '@/components/onboarding/SetupNudgeCard';
 import { useSetupCohort } from '@/lib/setup/use-cohort';
 import { PushDeadBanner } from '@/components/PushDeadBanner';
+import { GarminReauthBanner } from '@/components/GarminReauthBanner';
 import { WeekSummaryCard } from '@/components/feed/WeekSummaryCard';
 import { QualitySessionRow } from '@/components/feed/QualitySessionRow';
 import { NextSessionCard } from '@/components/feed/NextSessionCard';
@@ -137,6 +138,11 @@ export default function FeedPage() {
   const [cursor, setCursor] = useState<string | null>(() => (openedFiltered ? null : seedPage()?.cursor ?? null));
   const [loading, setLoading] = useState(() => openedFiltered || !seedPage());
   const [loadingMore, setLoadingMore] = useState(false);
+  // A failed "load more" stops the auto-load until the member taps retry. Without
+  // it the observer re-armed the moment loadingMore went back to false, saw the
+  // sentinel still on screen and fired again — offline, that is a request loop as
+  // fast as each one can fail, behind a spinner that never says why.
+  const [moreFailed, setMoreFailed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [composerOpen, setComposerOpen] = useState(false);
   const [commentItem, setCommentItem] = useState<FeedItem | null>(null);
@@ -376,6 +382,7 @@ export default function FeedPage() {
   const shownScopeRef = useRef(scopeKey('all', null));
   const loadInitial = useCallback(async () => {
     const seq = ++loadSeq.current;
+    setMoreFailed(false);
     const key = scopeKey(filter, squad);
     const unfiltered = filter === 'all' && !squad;
     const cached = unfiltered
@@ -435,7 +442,10 @@ export default function FeedPage() {
       const { items: page, nextCursor } = await fetchFeed(cursor, PAGE_SIZE, activeTypes, squad);
       setItems(prev => appendFeedPage(prev, page));
       setCursor(nextCursor);
-    } catch { /* silent — user can scroll again */ }
+      setMoreFailed(false);
+    } catch {
+      setMoreFailed(true);
+    }
     finally { setLoadingMore(false); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadingMore, cursor, filter, squad]);
@@ -453,13 +463,13 @@ export default function FeedPage() {
     const el = sentinelRef.current;
     if (!el) return;
     const obs = new IntersectionObserver(entries => {
-      if (entries[0].isIntersecting && hasMore && !loadingMore && !loading) {
+      if (entries[0].isIntersecting && hasMore && !loadingMore && !loading && !moreFailed) {
         loadMore();
       }
     }, { rootMargin: '200px' });
     obs.observe(el);
     return () => obs.disconnect();
-  }, [hasMore, loadingMore, loading, loadMore]);
+  }, [hasMore, loadingMore, loading, loadMore, moreFailed]);
 
   const handleDelete = useCallback(async (item: FeedItem) => {
     try {
@@ -716,6 +726,13 @@ export default function FeedPage() {
         </QuietBoundary>
       </div>
 
+      {/* Garmin refused the credential (Q-192): reconnect, or the runs stop arriving. Self-hiding, flag garmin_reauth_banner. */}
+      <div className="mb-4 empty:mb-0">
+        <QuietBoundary resetKey={weeklyForCards}>
+          <GarminReauthBanner />
+        </QuietBoundary>
+      </div>
+
       <div className="mb-4 empty:mb-0">
         {/* The required setup's members did all of it there (lib/setup/use-cohort). */}
         {setupCohort === false && <SetupNudgeCard />}
@@ -894,6 +911,13 @@ export default function FeedPage() {
       {loadingMore && (
         <div className="flex justify-center py-6">
           <Spinner size={20} />
+        </div>
+      )}
+
+      {moreFailed && !loadingMore && hasMore && (
+        <div className="flex flex-col items-center gap-2 py-6">
+          <p className="text-xs text-ink-400">{t('loadMoreError')}</p>
+          <Button onClick={loadMore}>{t('retry')}</Button>
         </div>
       )}
 

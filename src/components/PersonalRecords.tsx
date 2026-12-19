@@ -2,6 +2,7 @@
 
 import type { ReactNode } from 'react';
 import Link from 'next/link';
+import { useLocale, useTranslations } from 'next-intl';
 import { ChevronLeft, Zap } from 'lucide-react';
 import { formatTime } from '@/lib/academy/benchmark';
 import { useApi } from '@/lib/api';
@@ -41,9 +42,10 @@ interface BestMonth {
 // qualifying efforts yet, so it never shows an empty shell.
 interface PrData { distanceBests?: DistanceBest[]; longestRun?: LongestRun | null; bestMonth?: BestMonth | null; }
 
-const HE_MONTHS = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
+// Indexed by `BestMonth.month` (0-11); the names live in messages under personalRecords.months.
+const MONTH_KEYS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'] as const;
 
-const ROW = 'flex items-center gap-3 bg-page/50 rounded-xl p-3';
+const ROW ='flex items-center gap-3 bg-page/50 rounded-xl p-3';
 
 /**
  * One record, tappable when we know which run it came from.
@@ -69,6 +71,8 @@ function RecordRow({ activityId, children }: { activityId?: string | null; child
 }
 
 export function PersonalRecords({ athleteId }: { athleteId: string }) {
+  const t = useTranslations('personalRecords');
+  const locale = useLocale();
   const { data } = useApi<PrData>(
     athleteId ? `/api/athletes/prs?athleteId=${encodeURIComponent(athleteId)}` : null,
   );
@@ -86,7 +90,7 @@ export function PersonalRecords({ athleteId }: { athleteId: string }) {
   // already passes it; this card and the profile did not.
   const fmtDate = (iso: string | null) =>
     iso
-      ? new Date(iso).toLocaleDateString('he-IL', {
+      ? new Date(iso).toLocaleDateString(locale === 'he' ? 'he-IL' : 'en-GB', {
           day: 'numeric',
           month: 'short',
           year: '2-digit',
@@ -109,7 +113,7 @@ export function PersonalRecords({ athleteId }: { athleteId: string }) {
    */
   const provenance = (b: DistanceBest): ReactNode => {
     if (b.seconds == null) return null;
-    if (b.fromSegment) return 'הקטע המהיר ביותר בתוך ריצה ארוכה יותר';
+    if (b.fromSegment) return t('fromSegment');
     const src = b.sourceMeters;
     if (!src || Math.abs(src - b.meters) / b.meters < 0.005) return null;
     // The raw duration, recovered from the scaling that produced `seconds`. Shown
@@ -117,19 +121,18 @@ export function PersonalRecords({ athleteId }: { athleteId: string }) {
     // find in his own activity list; "+0.5%" is not. Each number gets its own <bdi>
     // so the RTL run around them can't reorder the pair.
     const rawSeconds = Math.round(b.seconds * (src / b.meters));
-    return (
-      <>
-        לפי המדידה בשעון: <bdi dir="ltr">{(src / 1000).toFixed(2)}</bdi> ק״מ ב-
-        <bdi dir="ltr">{formatTime(rawSeconds)}</bdi>
-      </>
-    );
+    return t.rich('watchMeasured', {
+      km: (src / 1000).toFixed(2),
+      time: formatTime(rawSeconds),
+      n: (chunks) => <bdi dir="ltr">{chunks}</bdi>,
+    });
   };
 
   return (
     <div className="rounded-card bg-card/80 border border-page/50 p-5">
       <div className="flex items-center gap-2 mb-4">
         <Zap className="h-4 w-4 text-brand-600" />
-        <h2 className="text-sm font-semibold text-ink-700 uppercase tracking-wider">שיאים אישיים</h2>
+        <h2 className="text-sm font-semibold text-ink-700 uppercase tracking-wider">{t('title')}</h2>
       </div>
       <div className="space-y-2">
         {achieved.map((b) => {
@@ -161,34 +164,33 @@ export function PersonalRecords({ athleteId }: { athleteId: string }) {
               MAX
             </span>
             <div className="flex-1 min-w-0">
-              <div className="text-sm font-semibold text-ink-700">הריצה הארוכה ביותר</div>
+              <div className="text-sm font-semibold text-ink-700">{t('longestRun')}</div>
               {longest.date && (
                 <div className="text-xs text-ink-400 truncate" dir="auto">
                   {fmtDate(longest.date)}{longest.activityName ? ` · ${longest.activityName}` : ''}
                 </div>
               )}
             </div>
-            <div className="text-lg font-black text-ink-700 tabular-nums shrink-0">{longest.km} ק״מ</div>
+            <div className="text-lg font-black text-ink-700 tabular-nums shrink-0">{t('km', { km: String(longest.km) })}</div>
           </RecordRow>
         )}
         {bestMonth && (
           <div className={ROW}>
             <span className="shrink-0 w-11 text-center text-2xs font-black uppercase tracking-wide text-band-3-ink bg-band-3/20 rounded-lg py-2">
-              נפח
+              {t('badgeVolume')}
             </span>
             <div className="flex-1 min-w-0">
-              <div className="text-sm font-semibold text-ink-700">החודש הכי נפחי</div>
+              <div className="text-sm font-semibold text-ink-700">{t('bestMonth')}</div>
               <div className="text-xs text-ink-400 truncate">
-                {HE_MONTHS[bestMonth.month]} {bestMonth.year}
+                {t('bestMonthDate', { month: t(`months.${MONTH_KEYS[bestMonth.month]}`), year: String(bestMonth.year) })}
               </div>
             </div>
-            <div className="text-lg font-black text-ink-700 tabular-nums shrink-0">{bestMonth.km} ק״מ</div>
+            <div className="text-lg font-black text-ink-700 tabular-nums shrink-0">{t('km', { km: String(bestMonth.km) })}</div>
           </div>
         )}
       </div>
       <p className="mt-3 text-2xs text-ink-400 leading-relaxed">
-        מחושב אוטומטית מהריצות שלך (גרמין / סטרבה). זמן למרחק מדויק מחושב לפי המדידה של השעון, ולכן
-        ייתכן הפרש קטן מזמן רשמי בתחרות.
+        {t('footnote')}
       </p>
     </div>
   );

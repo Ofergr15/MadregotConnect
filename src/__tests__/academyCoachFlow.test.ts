@@ -298,3 +298,52 @@ describe('the funnel accept writes the whole set', () => {
     expect(athlete('tal').academy_coach_id).toBe('dana');
   });
 });
+
+describe('two accepts at once (Q-178)', () => {
+  it('a double click lets the trainee in once: one mail, one approval push, coaches told once', async () => {
+    const [r1, r2] = await Promise.all([
+      acceptAction('card1', manager as never, { coachIds: ['guy'] }),
+      acceptAction('card1', manager as never, { coachIds: ['guy'] }),
+    ]);
+    expect([r1.status, r2.status]).toEqual([200, 200]);
+    const bodies = await Promise.all([r1.json(), r2.json()]);
+    // The loser answers like a replay, not an error toast.
+    expect(bodies.filter((b) => b.alreadyHandled)).toHaveLength(1);
+    expect(bodies.every((b) => b.ok === true)).toBe(true);
+    expect(mails).toHaveLength(1);
+    expect(pushes.filter((p) => p.athleteId === 'tal' && p.kind === 'approval')).toHaveLength(1);
+    expect(pushes.filter((p) => p.athleteId === 'guy')).toHaveLength(1);
+    expect(athlete('tal')).toMatchObject({ approved: true, is_academy: true });
+  });
+
+  it('a re-accept later still goes through (the claim is on the last stamp, not on "never accepted")', async () => {
+    await acceptAction('card1', manager as never, { coachIds: ['guy'] });
+    const again = await acceptAction('card1', manager as never, { coachIds: ['avi'] });
+    expect(await again.json()).toMatchObject({ ok: true, coachId: 'avi' });
+    expect(again.status).toBe(200);
+  });
+
+  it('an account write that fails hands the claim back', async () => {
+    const before = db.academy_candidates[0].accepted_at ?? null;
+    // Only the account's approval write fails.
+    const realFrom = supabase.from;
+    supabase.from = (t: string) => {
+      const q = realFrom(t);
+      if (t !== 'athletes') return q;
+      const upd = q.update.bind(q);
+      (q as unknown as { update: (row: Row) => unknown }).update = (row: Row) => {
+        if ('approved' in row) return { eq: () => Promise.resolve({ data: null, error: { code: 'XX000', message: 'boom' } }) };
+        return upd(row);
+      };
+      return q;
+    };
+    try {
+      const res = await acceptAction('card1', manager as never, { coachIds: ['guy'] });
+      expect(res.status).toBe(500);
+      expect(db.academy_candidates[0].accepted_at ?? null).toBe(before);
+      expect(mails).toHaveLength(0);
+    } finally {
+      supabase.from = realFrom;
+    }
+  });
+});

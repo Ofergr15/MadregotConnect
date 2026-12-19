@@ -76,7 +76,7 @@ export async function POST(request: Request) {
 
     const { data: reqRow, error: findError } = await supabase
       .from('signup_requests')
-      .select('id, email, group_id, status, athlete_id, full_name, notify_email')
+      .select('id, email, group_id, status, athlete_id, full_name, notify_email, invite_token')
       .eq('id', id)
       .maybeSingle();
     if (findError) throw findError;
@@ -162,6 +162,49 @@ export async function POST(request: Request) {
       group_id: groupId,
     };
 
+    // ── CLAIM THE REQUEST FIRST (Q-178) ──────────────────────────────────────
+    //
+    // Two approvers tapping at once (or a double tap) both read `pending` above. The
+    // close at the end was conditional but its row count went unchecked, so BOTH went
+    // on: both wrote the athlete — the second overwriting the first's invite_token — and
+    // both mailed, so the applicant got two mails and the first one's /join link was
+    // dead. Now the pending → approved flip comes first, conditional, and only the
+    // request whose write lands goes on; the other answers like a replay. If the athlete
+    // write then fails, the claim is handed back (to `pending`) so it can be tried again.
+    const { data: claimed, error: claimError } = await supabase
+      .from('signup_requests')
+      .update({
+        status: 'approved',
+        approved_at: nowIso,
+        approved_by: approverEmail || null,
+        invite_token: token,
+        group_id: groupId,
+      })
+      .eq('id', id)
+      .eq('status', 'pending')
+      .select('id')
+      .maybeSingle();
+    if (claimError) throw claimError;
+    if (!claimed) {
+      const { data: now } = await supabase.from('signup_requests').select('status').eq('id', id).maybeSingle();
+      return NextResponse.json({ ok: true, alreadyHandled: (now as { status?: string } | null)?.status || 'approved' });
+    }
+    const unclaim = async () => {
+      const { error } = await supabase
+        .from('signup_requests')
+        .update({
+          status: 'pending',
+          approved_at: null,
+          approved_by: null,
+          invite_token: (reqRow as { invite_token?: string | null }).invite_token ?? null,
+          group_id: reqRow.group_id ?? null,
+        })
+        .eq('id', id)
+        .eq('status', 'approved')
+        .eq('invite_token', token);
+      if (error) console.error('registration approve: could not hand the claim back:', error.message);
+    };
+
     // ── IS THERE ALREADY AN ATHLETE ROW FOR THIS PERSON? ─────────────────────
     //
     // Two ways there can be, and both end up in the same branch:
@@ -183,69 +226,66 @@ export async function POST(request: Request) {
     const readAthlete = async (column: 'id' | 'email', value: string) => {
       const { data } = await supabase
         .from('athletes')
-        // strava_auth is read for PRESENCE only. It is an OAuth credential and must
-        // not leave this route — see the response at the bottom.
-        .select('id, name, strava_auth')
+        // PRESENCE only (has_strava, migration 165): the OAuth credential is never read.
+        .select('id, name, strava_auth:has_strava')
         .eq(column, value)
         .maybeSingle();
-      return (data || null) as { id: string; name: string | null; strava_auth: string | null } | null;
+      return (data || null) as { id: string; name: string | null; strava_auth: boolean | null } | null;
     };
 
-    let existing = reqRow.athlete_id ? await readAthlete('id', reqRow.athlete_id) : null;
+    let existing: Awaited<ReturnType<typeof readAthlete>> = null;
     let athleteId: string | undefined;
-
-    if (!existing) {
-      const { data: athlete, error: insertError } = await supabase
-        .from('athletes')
-        .insert(insertPayload)
-        .select('id')
-        .single();
-      athleteId = athlete?.id as string | undefined;
-      if (insertError) {
-        if (insertError.code !== '23505') throw insertError;
-        existing = await readAthlete('email', reqRow.email);
-        if (!existing) throw insertError;
-      }
-    }
-
     // Whether this approval also let them straight in. Reported back, because the
     // queue's whole "copy the link and WhatsApp it" flow is pointless for them.
     let activated = false;
 
-    if (existing) {
-      athleteId = existing.id;
-      activated = !!existing.strava_auth;
-      await supabase
-        .from('athletes')
-        .update({
-          approved: true,
-          approved_at: nowIso,
-          approved_by: approverEmail || null,
-          invite_token: token,
-          group_id: groupId,
-          // Not written when they are NOT connected: an academy applicant adopted
-          // here still owes us a watch, and 'active' would end the onboarding
-          // before it started.
-          ...(activated ? { status: 'active' } : {}),
-        })
-        .eq('id', existing.id);
+    try {
+      existing = reqRow.athlete_id ? await readAthlete('id', reqRow.athlete_id) : null;
+
+      if (!existing) {
+        const { data: athlete, error: insertError } = await supabase
+          .from('athletes')
+          .insert(insertPayload)
+          .select('id')
+          .single();
+        athleteId = athlete?.id as string | undefined;
+        if (insertError) {
+          if (insertError.code !== '23505') throw insertError;
+          existing = await readAthlete('email', reqRow.email);
+          if (!existing) throw insertError;
+        }
+      }
+
+      if (existing) {
+        athleteId = existing.id;
+        activated = !!existing.strava_auth;
+        const { error: athleteUpdateError } = await supabase
+          .from('athletes')
+          .update({
+            approved: true,
+            approved_at: nowIso,
+            approved_by: approverEmail || null,
+            invite_token: token,
+            group_id: groupId,
+            // Not written when they are NOT connected: an academy applicant adopted
+            // here still owes us a watch, and 'active' would end the onboarding
+            // before it started.
+            ...(activated ? { status: 'active' } : {}),
+          })
+          .eq('id', existing.id);
+        if (athleteUpdateError) throw athleteUpdateError;
+      }
+    } catch (athleteWriteError) {
+      // The request must stay pending if the athlete write failed, so it can be tried again.
+      await unclaim();
+      throw athleteWriteError;
     }
 
-    // Only now is the request closed — if the athlete write had failed, the
-    // request must stay pending so it can be tried again.
-    const { error: markError } = await supabase
-      .from('signup_requests')
-      .update({
-        status: 'approved',
-        approved_at: nowIso,
-        approved_by: approverEmail || null,
-        athlete_id: athleteId || null,
-        invite_token: token,
-        group_id: groupId,
-      })
-      .eq('id', id)
-      .eq('status', 'pending');
-    if (markError) throw markError;
+    // The request was closed by the claim above; the athlete it now belongs to goes on it.
+    if (athleteId) {
+      const { error: linkError } = await supabase.from('signup_requests').update({ athlete_id: athleteId }).eq('id', id);
+      if (linkError) console.error('registration approve: athlete_id not linked:', linkError.message);
+    }
 
     // Sign in with Apple joiner (migration 422): the verified sub captured at signup goes
     // onto the athlete, unless another athlete already holds it. Never fails the approval.

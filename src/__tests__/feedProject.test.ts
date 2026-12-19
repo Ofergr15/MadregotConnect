@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { projectFeedItem, projectLike, toAchievementPayload, toLapBands } from '@/lib/feed/project';
+import { projectFeedItem, projectLike, toAchievementPayload, toLapBands, withoutHeartRate } from '@/lib/feed/project';
 
 const baseRow = {
   id: 'feed-1',
@@ -441,5 +441,266 @@ describe('feed projection — lapBands for the segments chart', () => {
       },
     }, context).activity!;
     expect(act.lapBands).toEqual([{ m: 2000, pace: 300 }, { m: 400, pace: 190 }, { m: 200, pace: 350 }]);
+  });
+});
+
+// Ofergr15/MadregotConnect-native#266. Hidden 'pace' must take the per-km heat map
+// (`paceBands`) and the plan ring (`planVerdict`) with it, every pace-grained
+// sibling too, for every viewer: maskHiddenStats runs before any viewer branch, so
+// the runner, another member and staff all get the same masked card. Whose ring it
+// is (own run or staff) is decided upstream in loadFeedPlanVerdicts; the projection
+// only ever ships or blanks what the caller resolved.
+describe('feed projection — hidden pace takes paceBands and the plan ring (native#266)', () => {
+  // Distinctive numbers, so the leak probe below can't match an unrelated field.
+  const lap = (distance: number, duration: number) => ({ distance, duration });
+  const activityRow = {
+    id: 'act-266',
+    athlete_id: 'athlete-1',
+    garmin_activity_id: 266,
+    activity_name: 'Intervals',
+    activity_type: 'running',
+    start_time: '2026-08-09T06:00:00.000Z',
+    distance: 2600,
+    duration: 762,
+    moving_duration: null,
+    average_pace: 293,
+    average_hr: 151,
+    max_hr: 177,
+    calories: 211,
+    elevation_gain: 12,
+    location_name: null,
+    perceived_rpe: null,
+    perceived_feel: null,
+    route_preview: null,
+    has_polyline: false,
+    splits: [{ averagePace: 281 }, { averagePace: 297 }, { averagePace: 333 }],
+    laps: [lap(2000, 614), lap(400, 77), lap(200, 71)],
+  };
+  // With laps present the km heat map is binned from them (displaySplits), not from splits.
+  const KM_BANDS = [307, 307, 247];
+  const verdict = {
+    activityId: 'act-266',
+    status: 'graded' as const,
+    score: 68,
+    direction: 'too_slow' as const,
+    workoutName: '3x400',
+    plannedKm: 2.6,
+    plannedType: 'intervals' as const,
+    mainBlock: { plannedKm: 1.2, ranKm: 1.2 },
+  };
+
+  type Viewer = { viewerAthleteId: string | null; viewerIsStaff: boolean };
+  const viewers: Array<[string, Viewer]> = [
+    ['the runner themselves', { viewerAthleteId: 'athlete-1', viewerIsStaff: false }],
+    ['another member', { viewerAthleteId: 'athlete-2', viewerIsStaff: false }],
+    ['staff with an athlete row', { viewerAthleteId: 'athlete-3', viewerIsStaff: true }],
+    ['staff without an athlete row', { viewerAthleteId: null, viewerIsStaff: true }],
+  ];
+
+  const projectAs = (hiddenFields: unknown, viewer: Viewer = viewers[1][1]) =>
+    projectFeedItem(
+      { ...baseRow, type: 'activity', author_athlete_id: 'athlete-1', payload: { hiddenFields }, athlete_activities: activityRow },
+      { ...viewer, likedItemIds: new Set(), planVerdictsByActivity: new Map([['act-266', verdict]]) },
+    );
+
+  /** Every number anywhere in the value (object keys aside). */
+  const numbersIn = (value: unknown): number[] => {
+    if (typeof value === 'number') return [value];
+    if (Array.isArray(value)) return value.flatMap(numbersIn);
+    if (value && typeof value === 'object') return Object.values(value).flatMap(numbersIn);
+    return [];
+  };
+
+  it.each(viewers)('pace hidden, %s: paceBands and planVerdict are null, and so are the lap/step bands', (_who, viewer) => {
+    const item = projectAs(['pace'], viewer);
+    const a = item.activity!;
+    expect(item.paceHidden).toBe(true);
+    expect(a.paceBands).toBeNull();
+    expect(a.planVerdict).toBeNull();
+    expect(a.averagePace).toBeNull();
+    expect(a.lapBands).toBeNull();
+    expect(a.stepBands).toBeNull();
+  });
+
+  it.each(viewers)('pace visible, %s: paceBands and planVerdict both ship', (_who, viewer) => {
+    const item = projectAs([], viewer);
+    const a = item.activity!;
+    expect(item.paceHidden).toBe(false);
+    expect(a.paceBands).toEqual(KM_BANDS);
+    expect(a.planVerdict).toEqual(verdict);
+    expect(a.lapBands).toEqual([{ m: 2000, pace: 307 }, { m: 400, pace: 193 }, { m: 200, pace: 355 }]);
+  });
+
+  it('pace visible with no hiddenFields key at all (or a null payload): both ship', () => {
+    for (const payload of [{}, null]) {
+      const a = projectFeedItem(
+        { ...baseRow, type: 'activity', payload, athlete_activities: activityRow },
+        { ...context, planVerdictsByActivity: new Map([['act-266', verdict]]) },
+      ).activity!;
+      expect(a.paceBands).toEqual(KM_BANDS);
+      expect(a.planVerdict).toEqual(verdict);
+    }
+  });
+
+  it.each([
+    [['calories']],
+    [['heart_rate']],
+    [['power']],
+    [['weights']],
+    [['calories', 'heart_rate', 'power', 'weights']],
+    [['location', 'distance', 'PACE', 'pace ']],
+  ])('hiding %j leaves paceBands and planVerdict alone', (hidden) => {
+    const item = projectAs(hidden);
+    expect(item.paceHidden).toBe(false);
+    expect(item.activity!.paceBands).toEqual(KM_BANDS);
+    expect(item.activity!.planVerdict).toEqual(verdict);
+    expect(item.activity!.averagePace).toBe(293);
+  });
+
+  it('pace hidden alongside other stats still nulls both', () => {
+    const a = projectAs(['calories', 'pace', 'heart_rate']).activity!;
+    expect(a.paceBands).toBeNull();
+    expect(a.planVerdict).toBeNull();
+  });
+
+  it('the plan ring is null when pace is hidden even though the caller resolved one for this viewer', () => {
+    // Staff resolve verdicts for the whole club; hidden pace must still win.
+    const a = projectAs(['pace'], { viewerAthleteId: 'athlete-3', viewerIsStaff: true }).activity!;
+    expect(a.planVerdict).toBeNull();
+    expect(a).not.toHaveProperty('planVerdict.score');
+  });
+
+  it('withoutHeartRate (pack story) keeps paceBands and the ring when only heart rate goes', () => {
+    const a = withoutHeartRate(projectAs([])).activity!;
+    expect(a.averageHr).toBeNull();
+    expect(a.paceBands).toEqual(KM_BANDS);
+    expect(a.planVerdict).toEqual(verdict);
+  });
+
+  it('withoutHeartRate does not bring paceBands or the ring back on a pace-hidden item', () => {
+    const a = withoutHeartRate(projectAs(['pace'])).activity!;
+    expect(a.paceBands).toBeNull();
+    expect(a.planVerdict).toBeNull();
+  });
+
+  // Leak probe: nothing pace-grained anywhere in the projected item, for any viewer.
+  // Distance and duration (2600, 762) still ship by design — the card's totals.
+  it.each(viewers)('leak probe, %s: no split/lap pace, average pace or ring score survives anywhere in the item', (_who, viewer) => {
+    const nums = numbersIn(projectAs(['pace'], viewer));
+    for (const leaked of [281, 297, 333, 307, 247, 193, 355, 293, 68, 1.2]) {
+      expect(nums).not.toContain(leaked);
+    }
+    expect(nums).toContain(2600);
+    expect(nums).toContain(762);
+  });
+});
+
+// Hidden 'heart_rate' must blank the average AND the max, and take the per-lap and
+// per-step heart rate with them, for every viewer. Pace, calories and the totals stay.
+describe('feed projection — hidden heart_rate blanks avg and max', () => {
+  // Distinctive heart rates, so the leak probe can't match an unrelated number.
+  const AVG_HR = 151;
+  const MAX_HR = 177;
+  const LAP_HRS = [139, 168, 143];
+  const activityRow = {
+    id: 'act-hr',
+    athlete_id: 'athlete-1',
+    garmin_activity_id: 300,
+    activity_name: 'Intervals',
+    activity_type: 'running',
+    start_time: '2026-08-09T06:00:00.000Z',
+    distance: 2600,
+    duration: 762,
+    moving_duration: null,
+    average_pace: 293,
+    average_hr: AVG_HR as number | string | null,
+    max_hr: MAX_HR as number | string | null,
+    calories: 211,
+    elevation_gain: 12,
+    location_name: null,
+    perceived_rpe: null,
+    perceived_feel: null,
+    route_preview: null,
+    has_polyline: false,
+    splits: null,
+    // Stamped with the workout step, so both lapBands and stepBands are built.
+    laps: [
+      { distance: 2000, duration: 614, averageHR: LAP_HRS[0], wktStepIndex: 0, intensityType: 'WARMUP' },
+      { distance: 400, duration: 77, averageHR: LAP_HRS[1], wktStepIndex: 1, intensityType: 'ACTIVE' },
+      { distance: 200, duration: 71, averageHR: LAP_HRS[2], wktStepIndex: 2, intensityType: 'RECOVERY' },
+    ],
+  };
+
+  type Viewer = { viewerAthleteId: string | null; viewerIsStaff: boolean };
+  const member: Viewer = { viewerAthleteId: 'athlete-2', viewerIsStaff: false };
+  const viewers: Array<[string, Viewer]> = [
+    ['the runner themselves', { viewerAthleteId: 'athlete-1', viewerIsStaff: false }],
+    ['another member', member],
+    ['staff', { viewerAthleteId: null, viewerIsStaff: true }],
+  ];
+
+  const projectAs = (hiddenFields: unknown, viewer: Viewer = member, over: Partial<typeof activityRow> = {}) =>
+    projectFeedItem(
+      { ...baseRow, type: 'activity', payload: { hiddenFields }, athlete_activities: { ...activityRow, ...over } },
+      { ...viewer, likedItemIds: new Set() },
+    );
+
+  /** Every number anywhere in the value (object keys aside). */
+  const numbersIn = (value: unknown): number[] => {
+    if (typeof value === 'number') return [value];
+    if (Array.isArray(value)) return value.flatMap(numbersIn);
+    if (value && typeof value === 'object') return Object.values(value).flatMap(numbersIn);
+    return [];
+  };
+
+  it.each(viewers)('hidden, %s: average and max are both null', (_who, viewer) => {
+    const a = projectAs(['heart_rate'], viewer).activity!;
+    expect(a.averageHr).toBeNull();
+    expect(a.maxHr).toBeNull();
+  });
+
+  it.each(viewers)('leak probe, %s: no heart rate survives anywhere in the item', (_who, viewer) => {
+    const hrs = [AVG_HR, MAX_HR, ...LAP_HRS];
+    // The same probe finds every one of them when nothing is hidden.
+    expect(numbersIn(projectAs([], viewer))).toEqual(expect.arrayContaining(hrs));
+    const nums = numbersIn(projectAs(['heart_rate'], viewer));
+    for (const hr of hrs) expect(nums).not.toContain(hr);
+  });
+
+  it('keeps the lap and step bands, minus their heart rate', () => {
+    const shown = projectAs([]).activity!;
+    expect(shown.stepBands!.map((b) => b.hr)).toEqual(LAP_HRS);
+
+    const a = projectAs(['heart_rate']).activity!;
+    expect(a.lapBands).toEqual([{ m: 2000, pace: 307 }, { m: 400, pace: 193 }, { m: 200, pace: 355 }]);
+    expect(a.stepBands).toHaveLength(3);
+    for (const band of [...a.lapBands!, ...a.stepBands!]) expect(band).not.toHaveProperty('hr');
+  });
+
+  it('leaves pace, calories and the totals alone', () => {
+    const item = projectAs(['heart_rate']);
+    expect(item.paceHidden).toBe(false);
+    expect(item.activity).toMatchObject({ averagePace: 293, calories: 211, distance: 2600, duration: 762, elevationGain: 12 });
+  });
+
+  it('blanks the one that exists when the row has only an average or only a max', () => {
+    for (const over of [{ average_hr: null }, { max_hr: null }]) {
+      expect(projectAs(['heart_rate'], member, over).activity).toMatchObject({ averageHr: null, maxHr: null });
+    }
+  });
+
+  it('blanks numeric-string heart rates from the database too', () => {
+    const over = { average_hr: '151', max_hr: '177' };
+    expect(projectAs([], member, over).activity).toMatchObject({ averageHr: AVG_HR, maxHr: MAX_HR });
+    expect(projectAs(['heart_rate'], member, over).activity).toMatchObject({ averageHr: null, maxHr: null });
+  });
+
+  it.each([
+    [['calories']],
+    [['pace']],
+    [['calories', 'pace', 'power', 'weights']],
+    [['HEART_RATE', 'heart_rate ', 'heartRate', 'max_hr']],
+  ])('hiding %j leaves average and max shown', (hidden) => {
+    expect(projectAs(hidden).activity).toMatchObject({ averageHr: AVG_HR, maxHr: MAX_HR });
   });
 });

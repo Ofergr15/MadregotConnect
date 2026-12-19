@@ -34,6 +34,11 @@ export function FeedCommentSheet({ item, myAthleteId, onClose }: Props) {
   const [comments, setComments] = useState<FeedComment[]>([]);
   const [commentCount, setCommentCount] = useState(item.commentCount);
   const [loading, setLoading] = useState(true);
+  // A failed read must not read as "no comments yet": that told members to be the
+  // first on a run with twelve comments, and closing the sheet then blanked the
+  // card's own preview.
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
@@ -41,11 +46,17 @@ export function FeedCommentSheet({ item, myAthleteId, onClose }: Props) {
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
+    setLoadFailed(false);
     fetchComments(item.id)
-      .then(({ comments: c }) => { if (!cancelled) { setComments(c); setLoading(false); } })
-      .catch(() => { if (!cancelled) setLoading(false); });
+      .then(({ comments: c }) => {
+        if (cancelled) return;
+        // Keep anything sent while the thread was failing to load.
+        setComments(prev => [...c, ...prev.filter(p => !c.some(x => x.id === p.id))]);
+        setLoading(false);
+      })
+      .catch(() => { if (!cancelled) { setLoadFailed(true); setLoading(false); } });
     return () => { cancelled = true; };
-  }, [item.id]);
+  }, [item.id, attempt]);
 
   useEffect(() => {
     if (!loading && listRef.current) {
@@ -90,9 +101,15 @@ export function FeedCommentSheet({ item, myAthleteId, onClose }: Props) {
   };
 
   // Only report the tail once the thread has actually loaded — closing the sheet
-  // mid-load would otherwise hand back [] and blank a preview that was correct.
+  // mid-load, or after the load failed, would otherwise hand back [] (or only what
+  // was sent here) and blank a preview that was correct.
   const handleClose = () =>
-    onClose(commentCount, loading ? item.commentPreview : comments.slice(-COMMENT_PREVIEW_COUNT));
+    onClose(
+      commentCount,
+      loading || loadFailed
+        ? [...item.commentPreview, ...comments].slice(-COMMENT_PREVIEW_COUNT)
+        : comments.slice(-COMMENT_PREVIEW_COUNT),
+    );
 
   return (
     <Sheet
@@ -130,7 +147,7 @@ export function FeedCommentSheet({ item, myAthleteId, onClose }: Props) {
           <button
             onClick={handleSend}
             disabled={!draft.trim() || sending}
-            aria-label="Send"
+            aria-label={t('sendComment')}
             className={cn(
               'shrink-0 w-10 h-10 rounded-full flex items-center justify-center transition-all',
               draft.trim() && !sending
@@ -151,7 +168,18 @@ export function FeedCommentSheet({ item, myAthleteId, onClose }: Props) {
             <div className="h-5 w-5 rounded-full border-2 border-brand-600 border-t-transparent animate-spin" />
           </div>
         )}
-        {!loading && comments.length === 0 && (
+        {!loading && loadFailed && (
+          <div className="flex flex-col items-center gap-2 py-8">
+            <p className="text-center text-sm text-ink-400">{t('commentsLoadError')}</p>
+            <button
+              onClick={() => setAttempt(a => a + 1)}
+              className="rounded-xl bg-page px-4 py-2 text-sm font-semibold text-brand-600 active:scale-95 transition-all"
+            >
+              {t('retry')}
+            </button>
+          </div>
+        )}
+        {!loading && !loadFailed && comments.length === 0 && (
           <p className="text-center text-sm text-ink-400 py-8">{t('firstToComment')}</p>
         )}
         {comments.map(c => (
@@ -188,7 +216,7 @@ export function FeedCommentSheet({ item, myAthleteId, onClose }: Props) {
             {c.canDelete && (
               <button
                 onClick={() => handleDelete(c.id)}
-                aria-label="Delete comment"
+                aria-label={t('deleteComment')}
                 className="-me-2 -mt-1 flex h-11 w-11 shrink-0 self-start items-center justify-center rounded-full text-ink-400 hover:text-accent-red active:text-accent-red hover:bg-accent-red/10 active:bg-accent-red/10 transition-all"
               >
                 <Trash2 className="h-3.5 w-3.5" />

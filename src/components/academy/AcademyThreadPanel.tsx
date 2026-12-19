@@ -43,14 +43,24 @@ import type { SegmentVerdict } from '@/lib/academy/segments';
  * trainee's screen, so a bad minute on Stream showed an academy runner
  * "chat_unavailable" in the middle of a Hebrew page, and a server fault showed
  * them the inside of the server. The thrown message is still logged; what the
- * trainee reads is Hebrew, and vague on purpose — none of those codes is
+ * trainee reads is our own copy, and vague on purpose — none of those codes is
  * something they can act on.
  */
-const THREAD_ERROR_HE: Record<string, string> = {
-  not_academy: 'השרשור נפתח לחניכי האקדמיה בלבד.',
-  forbidden: 'אין לך הרשאה לשרשור הזה.',
+
+/**
+ * The copy is in messages/{he,en}.json under `academyThreadPanel` (i18n sweep 7), so
+ * what the panel keeps in `error` is a message key, and a `ThreadError` carries one.
+ * "Known" used to mean "the message is Hebrew"; it now means "it is a ThreadError".
+ */
+type ThreadErrorKey = 'errNotAcademy' | 'errForbidden' | 'errFallback' | 'sendFailed';
+const THREAD_ERROR_KEY: Record<string, ThreadErrorKey> = {
+  not_academy: 'errNotAcademy',
+  forbidden: 'errForbidden',
 };
-const THREAD_ERROR_FALLBACK = 'לא הצלחנו לפתוח את השרשור. נסו לרענן בעוד רגע.';
+const THREAD_ERROR_FALLBACK: ThreadErrorKey = 'errFallback';
+class ThreadError extends Error {
+  constructor(readonly key: ThreadErrorKey) { super(key); }
+}
 
 /** What the open-thread route hands back. */
 interface OpenedThread {
@@ -87,7 +97,8 @@ export function AcademyThreadPanel(props: PanelProps) {
 
 /** The transcript from GET /api/academy/threads/messages, no Stream, nothing sent. */
 function ReadOnlyAcademyThread({ athleteId, segments, className, layout, onBack }: PanelProps) {
-  const t = useTranslations('viewAs');
+  const t = useTranslations('academyThreadPanel');
+  const tv = useTranslations('viewAs');
   const { data, error } = useApi<{ messages: ThreadMessage[]; seat: ThreadSeat; viewerId: string | null }>(
     `/api/academy/threads/messages${athleteId ? `?athleteId=${encodeURIComponent(athleteId)}` : ''}`,
   );
@@ -95,7 +106,7 @@ function ReadOnlyAcademyThread({ athleteId, segments, className, layout, onBack 
     return (
       <div className="flex items-center gap-2 py-6 text-xs text-ink-400" dir="rtl">
         <MessageCircleOff className="h-3.5 w-3.5" />
-        {THREAD_ERROR_FALLBACK}
+        {t(THREAD_ERROR_FALLBACK)}
       </div>
     );
   }
@@ -114,14 +125,14 @@ function ReadOnlyAcademyThread({ athleteId, segments, className, layout, onBack 
       segments={segments}
       className={className}
       layout={layout}
-      readOnly={{ label: t('readOnly'), onTap: announceReadOnly }}
+      readOnly={{ label: tv('readOnly'), onTap: announceReadOnly }}
     />
   );
   if (!onBack) return transcript;
   return (
     <div dir="rtl">
       <button type="button" onClick={onBack} className="mb-2 -ms-2 flex min-h-[44px] items-center gap-1 px-2 text-sm text-brand-600">
-        <ChevronRight className="h-4 w-4" /> לכל השיחות
+        <ChevronRight className="h-4 w-4" /> {t('allChats')}
       </button>
       {transcript}
     </div>
@@ -135,9 +146,10 @@ function LiveAcademyThreadPanel({
   layout,
   onBack,
 }: PanelProps) {
+  const t = useTranslations('academyThreadPanel');
   const [supabaseToken, setSupabaseToken] = useState<string | null>(null);
   const [thread, setThread] = useState<OpenedThread | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ThreadErrorKey | null>(null);
   /** Bumped by "נסו שוב": re-reads the session, re-opens the thread, re-mints the token. */
   const [attempt, setAttempt] = useState(0);
   const token = useStreamTokenState(supabaseToken, attempt);
@@ -191,7 +203,7 @@ function LiveAcademyThreadPanel({
         const body = await response.json().catch(() => ({}));
         if (!response.ok) {
           console.error('POST /api/academy/threads', response.status, body?.error);
-          throw new Error(THREAD_ERROR_HE[body?.code] || THREAD_ERROR_FALLBACK);
+          throw new ThreadError(THREAD_ERROR_KEY[body?.code] || THREAD_ERROR_FALLBACK);
         }
         return body as OpenedThread;
       })
@@ -201,12 +213,12 @@ function LiveAcademyThreadPanel({
         // fetch") — the same defect by a different road, so nothing from the
         // exception reaches the screen either.
         if (!cancelled) {
-          const known = e instanceof Error && /[֐-׿]/.test(e.message) && e.message !== THREAD_ERROR_FALLBACK;
+          const known = e instanceof ThreadError && e.key !== THREAD_ERROR_FALLBACK;
           // A refusal (not academy / forbidden) won't change on a retry; anything else
           // — a 5xx, a network throw — gets the one silent retry first.
           if (!known && failOpen('open-thread', e)) return;
-          if (!(e instanceof Error && /[֐-׿]/.test(e.message))) console.error('academy thread', e);
-          setError(e instanceof Error && /[֐-׿]/.test(e.message) ? e.message : THREAD_ERROR_FALLBACK);
+          if (!(e instanceof ThreadError)) console.error('academy thread', e);
+          setError(e instanceof ThreadError ? e.key : THREAD_ERROR_FALLBACK);
         }
       });
     return () => { cancelled = true; };
@@ -221,12 +233,12 @@ function LiveAcademyThreadPanel({
         {/* The thread has no other exit on the chat screen, so a failed open keeps the way back. */}
         {onBack && (
           <button type="button" onClick={onBack} className="-ms-2 flex min-h-[44px] items-center gap-1 px-2 text-sm text-brand-600">
-            <ChevronRight className="h-4 w-4" /> לכל השיחות
+            <ChevronRight className="h-4 w-4" /> {t('allChats')}
           </button>
         )}
         <div className="flex items-center gap-2 py-6 text-xs text-ink-400">
           <MessageCircleOff className="h-3.5 w-3.5" />
-          {shownError}
+          {t(shownError)}
         </div>
         <RetryButton onRetry={retry} />
       </div>
@@ -266,8 +278,14 @@ function LiveAcademyThreadPanel({
  */
 export const STAFF_TRANSCRIPT_CLASS = 'min-h-0 flex-1';
 
-/** Lines a coach sends a lot, one tap into the composer. Exported for the dev preview. */
-export const STAFF_QUICK = ['איך הרגיש האימון?', 'ראיתי את הריצה 👏', 'מעולה, ממשיכים ככה 💪', 'בוא נדבר על השבוע'];
+/** Lines a coach sends a lot, one tap into the composer: their message keys. */
+export const STAFF_QUICK_KEYS = ['quick1', 'quick2', 'quick3', 'quick4'] as const;
+
+/** The quick lines in the viewer's language. Exported for the dev preview. */
+export function useStaffQuickReplies(): string[] {
+  const t = useTranslations('academyThreadPanel');
+  return STAFF_QUICK_KEYS.map((k) => t(k));
+}
 
 function ConnectedAcademyThread({
   tokenData,
@@ -289,11 +307,13 @@ function ConnectedAcademyThread({
   className?: string;
   layout?: 'inline' | 'sheet';
 }) {
+  const t = useTranslations('academyThreadPanel');
+  const staffQuick = useStaffQuickReplies();
   const client = useConnectedStreamClient(tokenData);
   const [channel, setChannel] = useState<StreamChannel | null>(null);
   const [messages, setMessages] = useState<ThreadMessage[]>([]);
   const [sending, setSending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ThreadErrorKey | null>(null);
   const [seenAt, setSeenAt] = useState<string | null>(null);
 
   const sync = useCallback((ch: StreamChannel) => {
@@ -361,17 +381,17 @@ function ConnectedAcademyThread({
       });
       if (!res.ok) {
         // The route's `error` is English in all six of its branches, `String(err)`
-        // included — logged, never shown. See THREAD_ERROR_HE above.
+        // included — logged, never shown. See THREAD_ERROR_KEY above.
         const payload = await res.json().catch(() => ({}));
         console.error('POST /api/academy/threads/messages', res.status, payload?.error);
-        throw new Error('ההודעה לא נשלחה');
+        throw new ThreadError('sendFailed');
       }
     } catch (e: unknown) {
       // Surfaced, because `ThreadTranscript` clears the composer optimistically — a
-      // silent failure here loses what the person just wrote. Hebrew only: a network
-      // throw's message ("Load failed") is English and belongs in the console.
-      if (!(e instanceof Error && /[֐-׿]/.test(e.message))) console.error('academy thread send', e);
-      setError(e instanceof Error && /[֐-׿]/.test(e.message) ? e.message : 'ההודעה לא נשלחה');
+      // silent failure here loses what the person just wrote. Our own copy only: a
+      // network throw's message ("Load failed") belongs in the console.
+      if (!(e instanceof ThreadError)) console.error('academy thread send', e);
+      setError('sendFailed');
     } finally {
       setSending(false);
     }
@@ -384,7 +404,7 @@ function ConnectedAcademyThread({
       <div dir="rtl">
         <div className="flex items-center gap-2 py-6 text-xs text-ink-400">
           <MessageCircleOff className="h-3.5 w-3.5" />
-          {error}
+          {t(error)}
         </div>
         <RetryButton onRetry={onRetry} />
       </div>
@@ -406,11 +426,11 @@ function ConnectedAcademyThread({
       segments={segments}
       onSend={onSend}
       sending={sending}
-      error={error}
+      error={error && t(error)}
       className={onBack ? cn(STAFF_TRANSCRIPT_CLASS, className) : className}
       layout={onBack ? 'sheet' : layout}
       seenAt={seenAt}
-      quickReplies={thread.seat === 'trainee' ? undefined : STAFF_QUICK}
+      quickReplies={thread.seat === 'trainee' ? undefined : staffQuick}
     />
   );
   if (!onBack) return transcript;
@@ -441,16 +461,17 @@ export function StaffThreadScreen({ name, athleteId, onBack, children }: {
 }
 
 function ThreadHeader({ name, athleteId, onBack }: { name: string; athleteId: string; onBack: () => void }) {
+  const t = useTranslations('academyThreadPanel');
   return (
     <div className="flex shrink-0 items-center gap-2.5 border-b border-[#e2e2e2] bg-[#f7f7f7] px-1.5 py-1.5">
-      <button type="button" onClick={onBack} aria-label="לכל השיחות"
+      <button type="button" onClick={onBack} aria-label={t('allChats')}
         className="grid h-11 w-11 shrink-0 place-items-center text-brand-600">
         <ChevronRight className="h-6 w-6" />
       </button>
       <ChatAvatar row={{ athleteId, name }} size={38} />
       <span className="min-w-0 flex-1">
         <b className="block truncate text-[16.5px] text-ink-900" dir="auto">{name}</b>
-        <small className="block text-[12px] text-ink-400">שיחת מתאמן · עם המאמן והמנהל</small>
+        <small className="block text-[12px] text-ink-400">{t('headerSub')}</small>
       </span>
     </div>
   );
@@ -458,13 +479,14 @@ function ThreadHeader({ name, athleteId, onBack }: { name: string; athleteId: st
 
 /** The way out of a failed open: start the whole open over. */
 function RetryButton({ onRetry }: { onRetry: () => void }) {
+  const t = useTranslations('academyThreadPanel');
   return (
     <button
       type="button"
       onClick={onRetry}
       className="flex min-h-[44px] items-center px-2 text-sm font-semibold text-brand-600"
     >
-      נסו שוב
+      {t('retry')}
     </button>
   );
 }

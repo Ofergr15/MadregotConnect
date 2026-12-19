@@ -11,6 +11,7 @@
 
 import { groupDisplayName } from '@/lib/utils';
 import { notifyJoinReminder } from '@/lib/email';
+import { firedTags } from '@/lib/cron/tick-batch';
 import type { createServerClient } from '@/lib/supabase/server';
 
 type Db = ReturnType<typeof createServerClient>;
@@ -43,6 +44,9 @@ export async function runJoinReminders(
     .select('id, email, status, last_seen_at, invite_token, group_id')
     .in('id', [...new Set(requests.map(r => r.athlete_id as string))]);
   const approvedAt = new Map(requests.map(r => [r.athlete_id as string, Date.parse(r.approved_at as string)]));
+  // Both reminders of everyone in the window in one read, not one or two per person on every
+  // tick of the hour (Sentry WEB-6). A tag it doesn't have is asked again before the mail.
+  const fired = await firedTags(supabase, (athletes || []).flatMap((a) => [`joinReminder:${a.id}`, `joinReminder2:${a.id}`]));
   let sent = 0;
   for (const a of athletes || []) {
     // "Has not come in" is never seen, not the status: saving the details on /join makes
@@ -51,10 +55,11 @@ export async function runJoinReminders(
     if ((a.status !== 'invited' && a.status !== 'active') || a.last_seen_at || !a.invite_token || isSynthetic(a.email)) continue;
     const first = `joinReminder:${a.id}`;
     let tag = first;
-    if (await ledger.already(first)) {
+    if (fired.has(first) || await ledger.already(first)) {
       // The first went out: the second is due from day 5, once.
       if (now.getTime() - (approvedAt.get(a.id) ?? now.getTime()) < REMIND_AGAIN_MS) continue;
       tag = `joinReminder2:${a.id}`;
+      if (fired.has(tag)) continue;
       if (await ledger.already(tag)) continue;
     }
     let groupName: string | null = null;

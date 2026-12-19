@@ -42,6 +42,7 @@ import { satelliteIds } from './satellite';
  */
 
 import type { createServerClient } from '@/lib/supabase/server';
+import { persistRefreshedGarminTokens } from '@/lib/garmin/persist-tokens';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import type { ActualActivity, AdherenceTolerances } from '@/lib/academy/adherence';
 import { assessWorkout, buildPlannedWorkout } from '@/lib/academy/adherence';
@@ -167,6 +168,7 @@ async function ensureLaps(
 
     const client = new GarminClient(athlete.garmin_auth as never);
     const raw = await client.getActivitySplits(Number(row.garmin_activity_id));
+    await persistRefreshedGarminTokens(supabase, row.athlete_id, client);
     // One lap is the whole run relabelled — no more use than no laps at all.
     const laps = Array.isArray(raw) && raw.length > 1 ? normalizeStoredLaps(raw) : [];
 

@@ -11,7 +11,7 @@ import {
   AUDIENCE_TAG, GROUPS, listed, englishName, groupOf, hebrewName, itemCount, orderTotal, overBy,
   type Approval, type PodiumProduct, type PodiumRound, type RoundState,
 } from '@/lib/podium/model';
-import { Price, ProductCard, ProductImage, ProductLine, Stepper, shekel, shekelRound, timeLeft, whenIL } from '@/components/podium/parts';
+import { Price, ProductCard, ProductImage, ProductLine, Stepper, shekel, shekelRound, useTimeLeft, whenIL } from '@/components/podium/parts';
 
 interface Mine { id: string; items: Record<string, number>; submittedAt: string | null; approval: Approval; updatedAt: string; editedByClub: boolean }
 interface Delivered { at: string; got: Record<string, number>; missing: Record<string, number>; gotValue: number; missingValue: number; owes: number }
@@ -35,6 +35,7 @@ interface Resp {
  */
 export default function PodiumOrderPage() {
   // Whose order is on screen: '' mine, an athlete id, or 'g:<orderId>' a group order (ordering for others, 10-29).
+  const timeLeft = useTimeLeft();
   const [forId, setForId] = useState('');
   const { data, mutate, isLoading } = useApi<Resp>(`/api/podium${forId ? `?for=${encodeURIComponent(forId)}` : ''}`);
   const round = data?.round ?? null;
@@ -131,7 +132,7 @@ export default function PodiumOrderPage() {
     );
   }
 
-  const status = statusLine(round, mine);
+  const status = statusLine(round, mine, timeLeft);
   return (
     <div className="space-y-3 pb-28">
       <Header staff={!!data?.staff} title={round.title} tag={AUDIENCE_TAG[round.audience]} sub={round.state === 'upcoming' ? `נפתחת ${whenIL(round.opensAt)}` : round.state === 'open' ? `אפשר להזמין עד ${whenIL(round.locksAt)}` : 'ההזמנה נסגרה'} />
@@ -415,7 +416,7 @@ function Row({ k, v, big, tone }: { k: string; v: string; big?: boolean; tone?: 
   return <div className={cn('flex justify-between', big && 'border-t border-card pt-2 text-base font-black', tone)}><span>{k}</span><bdi className="tabular-nums">{v}</bdi></div>;
 }
 
-function statusLine(round: { state: RoundState; locksAt: string }, mine: Mine | null): { text: string; tone: string; icon: React.ReactNode } | null {
+function statusLine(round: { state: RoundState; locksAt: string }, mine: Mine | null, timeLeft: (iso: string) => string | null): { text: string; tone: string; icon: React.ReactNode } | null {
   if (round.state === 'upcoming') return { text: 'עוד לא נפתח. תגיע התראה כשאפשר להזמין.', tone: 'bg-page text-ink-500', icon: '⏳' };
   if (round.state !== 'open') {
     return mine?.submittedAt

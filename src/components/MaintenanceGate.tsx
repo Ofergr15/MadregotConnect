@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { isPublicPath } from '@/lib/public-paths';
 import { usePathname } from 'next/navigation';
+import { useLocale, useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { Eye, LogIn, Wrench } from 'lucide-react';
 import { getSupabase } from '@/lib/supabase/client';
@@ -63,11 +64,13 @@ import { openViewAsChooser } from '@/lib/view-as-person';
 // only ever adds the block, so it needs no trust.
 // A private joke for one specific blocked user: instead of the normal
 // "rebuilding" copy, Asaf gets his own message. Everyone else sees the standard
-// screen. Keyed by email (lower-cased).
+// screen. Keyed by email (lower-cased). The copy is maintenanceGate.asaf* in messages/.
 const ASAF_EMAIL = 'akonsta1313@gmail.com';
-const ASAF_MESSAGE = 'עליך להוציא פחות גזים על מנת לצפות בפורמט החדש של האפליקציה - אנא עדכן במידה ומתאפשר 💨';
 
 export function MaintenanceGate() {
+  const t = useTranslations('maintenanceGate');
+  const locale = useLocale();
+  const dir = locale === 'he' ? 'rtl' : 'ltr';
   const pathname = usePathname();
   const publicPath = isPublicPath(pathname);
   const forcedBlocked = !publicPath && getViewMode() === MAINTENANCE_MODE;
@@ -164,18 +167,22 @@ export function MaintenanceGate() {
       <div className="relative z-[3] mt-7">
         {isAsaf ? (
           <>
-            <h1 className="text-2xl font-bold leading-snug text-ink-900" dir="rtl">רגע, אסף 💨</h1>
-            <p className="mt-3 max-w-[300px] mx-auto text-[15px] leading-relaxed text-ink-500" dir="rtl">{ASAF_MESSAGE}</p>
+            <h1 className="text-2xl font-bold leading-snug text-ink-900" dir={dir}>{t('asafTitle')}</h1>
+            <p className="mt-3 max-w-[300px] mx-auto text-[15px] leading-relaxed text-ink-500" dir={dir}>{t('asafMessage')}</p>
           </>
         ) : (
           <>
-            <h1 className="text-2xl font-bold leading-snug text-ink-900" dir="rtl">בונים מחדש את המדרגות 🚧</h1>
+            <h1 className="text-2xl font-bold leading-snug text-ink-900" dir={dir}>{t('title')}</h1>
             {/* ink-500, not ink-400: ink-400 was #969696 here, only ~2.2:1 on the
                 page grey, because it was tuned to sit on the old navy. It has since
                 been darkened to #757575, but ink-500 stays — this copy is the only
                 thing on the screen and reads over the page grey, not white. */}
-            <p className="mt-3 max-w-[250px] mx-auto text-[15px] leading-relaxed text-ink-500" dir="rtl">הצוות שלנו עובד על שדרוג. נחזור בקרוב!</p>
-            <p className="mt-4 text-xs tracking-wide text-ink-500" dir="ltr">We&apos;re rebuilding the stairs — back soon.</p>
+            <p className="mt-3 max-w-[250px] mx-auto text-[15px] leading-relaxed text-ink-500" dir={dir}>{t('body')}</p>
+            {/* The English echo under the Hebrew copy. In English it would only
+                repeat the title, so it is shown in Hebrew alone. */}
+            {locale === 'he' && (
+              <p className="mt-4 text-xs tracking-wide text-ink-500" dir="ltr">We&apos;re rebuilding the stairs — back soon.</p>
+            )}
           </>
         )}
 
@@ -185,9 +192,9 @@ export function MaintenanceGate() {
             onClick={turnOff}
             disabled={turningOff}
             className="mt-6 inline-flex items-center gap-2 px-4 py-2.5 rounded-pill bg-brand-600 text-white text-sm font-bold hover:bg-brand-700 disabled:opacity-60 transition-colors"
-            dir="rtl"
+            dir={dir}
           >
-            <Wrench className="h-4 w-4" /> {turningOff ? 'מכבה…' : 'כבה מצב תחזוקה'}
+            <Wrench className="h-4 w-4" /> {turningOff ? t('turningOff') : t('turnOff')}
           </button>
         )}
 
@@ -200,9 +207,9 @@ export function MaintenanceGate() {
             // is the one thing you're meant to tap on this screen, and two solid
             // brand buttons stacked would say they matter equally.
             className="mt-3 inline-flex items-center gap-2 px-4 py-2.5 rounded-pill bg-card border border-brand-600 text-brand-600 text-sm font-bold hover:bg-brand-600/5 transition-colors"
-            dir="rtl"
+            dir={dir}
           >
-            <Eye className="h-4 w-4" /> תצוגה כמשתמש אחר
+            <Eye className="h-4 w-4" /> {t('viewAs')}
           </button>
         )}
 
@@ -215,9 +222,9 @@ export function MaintenanceGate() {
             // ui/Button's `secondary`: an outline pill on the page grey. (A
             // translucent page-grey fill on a page-grey background was invisible.)
             className="mt-6 inline-flex items-center gap-2 px-4 py-2.5 rounded-pill bg-card border border-brand-600 text-brand-600 text-sm font-bold hover:bg-brand-600/5 transition-colors"
-            dir="rtl"
+            dir={dir}
           >
-            <LogIn className="h-4 w-4" /> התחברות מחדש
+            <LogIn className="h-4 w-4" /> {t('signInAgain')}
           </Link>
         )}
       </div>
@@ -239,7 +246,7 @@ export function MaintenanceGate() {
           ))}
           <div className="mg-runner"><span>🏃</span></div>
         </div>
-        <div className="flex items-center gap-2.5 text-xs font-semibold text-ink-500" dir="rtl">
+        <div className="flex items-center gap-2.5 text-xs font-semibold text-ink-500" dir={dir}>
           <svg className="mg-hat w-6 h-6" viewBox="0 0 48 48" aria-hidden="true">
             <defs>
               {/* Band 3 — the light system's one warning colour, and orange is a
@@ -253,7 +260,7 @@ export function MaintenanceGate() {
             <path d="M13 34 C13 21 18 15 24 15 C30 15 35 21 35 34 Z" fill="url(#mgHat)" />
             <rect x="22" y="15" width="4" height="19" rx="2" fill="#C43C0B" opacity=".85" />
           </svg>
-          <span>עדכון מערכת בתהליך</span>
+          <span>{t('updating')}</span>
         </div>
       </div>
     </div>

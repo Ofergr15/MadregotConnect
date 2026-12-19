@@ -325,5 +325,95 @@ describe('gradeWatchSteps', () => {
     it('says nothing when the step it would report was finished', () => {
       expect(partialWatchStep(gradeWatchSteps(sunday, sundayLaps(), 2)!)).toBeNull();
     });
+
+    /**
+     * Each threshold on its own, one unit either side of the line. Every case keeps the
+     * OTHER threshold comfortably met and asserts the step is graded and cut short, so a
+     * null can only come from the number under test.
+     */
+    describe('thresholds', () => {
+      const PACE = 265; // 4:25, dead on target
+      const run = (metres: number, stepIndex: number) =>
+        lap(metres, (metres / 1000) * PACE, stepIndex);
+
+      /** A warm-up, then one block at 4:25 of the given length. */
+      const session = (block: { durationType: 'DISTANCE' | 'TIME'; durationValue: number }) =>
+        narrowExecutedWorkout([{
+          workoutName: 'block', steps: [
+            { stepIndex: 0, intensity: 'WARMUP', durationType: 'DISTANCE', durationValue: 2000, notes: '5:00-5:30' },
+            { stepIndex: 1, intensity: 'ACTIVE', notes: '4:25', ...block },
+          ],
+        }])!;
+
+      const gradeBlock = (workout: ReturnType<typeof session>, blockLap: StoredLap) => {
+        const report = gradeWatchSteps(workout, [
+          lap(1000, 315, 0), lap(1000, 315, 0), blockLap,
+        ], 1)!;
+        expect(report.steps[1]).toMatchObject({
+          graded: true, status: 'on_target', truncated: true,
+        });
+        return partialWatchStep(report);
+      };
+
+      describe('a third of what the step asked for', () => {
+        // 3 km or more of block after a 2 km warm-up is always over half of the run.
+        const nineKm = session({ durationType: 'DISTANCE', durationValue: 9000 });
+
+        it('answers at exactly a third of a measured step', () => {
+          expect(gradeBlock(nineKm, run(3000, 1))).toMatchObject({
+            index: 1, actualDistanceM: 3000, actualPace: PACE, truncated: true,
+          });
+        });
+
+        it('says nothing a metre short of it', () => {
+          expect(gradeBlock(nineKm, run(2999, 1))).toBeNull();
+        });
+
+        // Judged on the clock: the metres are identical, only the seconds cross the line.
+        it('measures a timed step in seconds', () => {
+          const halfHour = session({ durationType: 'TIME', durationValue: 1800 });
+          expect(gradeBlock(halfHour, lap(2264, 600, 1)))
+            .toMatchObject({ index: 1, actualDurationSec: 600 });
+          expect(gradeBlock(halfHour, lap(2264, 599, 1))).toBeNull();
+        });
+      });
+
+      describe('half of what the athlete ran', () => {
+        // About half of a 4 km block, well clear of a third, against a 2 km warm-up.
+        const fourKm = session({ durationType: 'DISTANCE', durationValue: 4000 });
+
+        it('answers when the step is exactly half of the run', () => {
+          expect(gradeBlock(fourKm, run(2000, 1)))
+            .toMatchObject({ index: 1, actualDistanceM: 2000 });
+        });
+
+        it('says nothing a metre short of it', () => {
+          expect(gradeBlock(fourKm, run(1999, 1))).toBeNull();
+        });
+
+        // Unlike the club's usual strides these have a pace target, so being ungraded is
+        // not what refuses them: half the set was run, on pace, and it is still a sliver
+        // of the run.
+        it('refuses half a set of paced strides after a long warm-up', () => {
+          const strides = narrowExecutedWorkout([{
+            workoutName: 'strides', steps: [
+              { stepIndex: 0, intensity: 'WARMUP', durationType: 'DISTANCE', durationValue: 2000, notes: '5:00-5:30' },
+              { stepIndex: 1, intensity: 'INTERVAL', durationType: 'DISTANCE', durationValue: 100, notes: '3:20' },
+              { stepIndex: 2, intensity: 'RECOVERY', durationType: 'TIME', durationValue: 45, notes: 'הליכה' },
+              { stepIndex: 3, durationType: 'REPEAT_UNTIL_STEPS_CMPLT', durationValue: 1, targetValue: 8 },
+            ],
+          }])!;
+          const report = gradeWatchSteps(strides, [
+            lap(1000, 315, 0), lap(1000, 315, 0),
+            ...Array.from({ length: 4 }, () => [lap(100, 20, 1), lap(60, 45, 2)]).flat(),
+          ], 1)!;
+          expect(report.steps[1]).toMatchObject({
+            graded: true, status: 'on_target', truncated: true,
+            ranRepeats: 4, plannedRepeats: 8,
+          });
+          expect(partialWatchStep(report)).toBeNull();
+        });
+      });
+    });
   });
 });

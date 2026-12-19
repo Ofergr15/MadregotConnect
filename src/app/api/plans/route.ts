@@ -2,6 +2,7 @@ import { after, NextRequest, NextResponse } from 'next/server';
 import { logWeek, tellWeekAdmins } from '@/lib/week-setup/server';
 import { weekPlanUploadedCopy } from '@/lib/notifications/catalog';
 import { createServerClient } from '@/lib/supabase/server';
+import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { revalidateWeeklyPlans } from '@/lib/plans/cache';
 import { requireSession, authError } from '@/lib/auth-session';
 import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
@@ -158,8 +159,10 @@ export async function GET(req: NextRequest) {
 
     // Scope by athlete_id; if the column doesn't exist yet, fall back to the
     // unscoped list so the planner keeps working before the migration is applied.
+    // ONLY for that error: without the column there are no personal rows to leak, but
+    // after a timeout the unscoped list holds every trainee's personal week.
     let { data, error } = await runQuery(true);
-    if (error) {
+    if (isMissingColumn(error, 'athlete_id')) {
       const fallback = await runQuery(false);
       data = fallback.data;
       error = fallback.error;
