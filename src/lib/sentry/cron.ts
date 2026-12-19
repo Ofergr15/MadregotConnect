@@ -1,5 +1,6 @@
 import * as Sentry from '@sentry/nextjs';
 import vercel from '../../../vercel.json';
+import { withOutboundRun } from '@/lib/outbound/gateway';
 
 /**
  * Sentry Crons for /api/cron/*: one check-in per authorised run, schedule read
@@ -13,9 +14,12 @@ const SCHEDULES: Record<string, string> = Object.fromEntries(
   (vercel.crons ?? []).map((c: { path: string; schedule: string }) => [c.path, c.schedule]),
 );
 
-export function monitorCron(path: string, handler: Handler): (req: Request) => Promise<Response> {
+export function monitorCron(path: string, inner: Handler): (req: Request) => Promise<Response> {
   const schedule = SCHEDULES[path];
   const slug = path.replace(/^\/api\//, '').replace(/\//g, '-');
+  // Every cron run is one outbound-gateway run: Garmin/Strava calls counted, one summary line at
+  // the end (lib/outbound/gateway.ts). cron/sync logs it even when no call was made.
+  const handler = (req: Request) => withOutboundRun(slug, () => inner(req), { always: path === '/api/cron/sync' });
   return async (req: Request) => {
     if (!schedule) return handler(req);
     const started = Date.now();

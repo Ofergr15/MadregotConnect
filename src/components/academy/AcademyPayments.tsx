@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useTranslations } from 'next-intl';
 import { AlertTriangle, Banknote, Check, ChevronLeft, ChevronRight, Copy } from 'lucide-react';
 import { Sheet } from '@/components/ui';
 import { apiHeaders } from '@/lib/api';
@@ -28,6 +29,8 @@ import {
 //      a feature to infer from a mockup pill, and whether it ever should is an open question.
 //   2. It does not compute its own counts. Every KPI and both lists come out of
 //      `buildPaymentBoard`, so the footer cannot say two above a list of three.
+//
+// Copy lives in messages/{he,en}.json under `academyPayments`.
 
 /**
  * One tone per state, and the choice matters more here than on other academy screens.
@@ -36,23 +39,27 @@ import {
  * `link_pending` is grey on purpose — a link sent yesterday is the process working, and colouring
  * it would put an alarm beside the name of somebody who has done nothing wrong. `cancelled` is
  * grey for the same reason from the other direction: nothing is broken, somebody left.
+ * The label for each state is `academyPayments.state_<state>`.
  */
-const STATE_STYLE: Record<PaymentState, { chip: string; label: string }> = {
-  paid: { chip: 'bg-accent-900/10 text-accent-900', label: 'שולם' },
-  unpaid: { chip: 'bg-accent-red/10 text-accent-red-ink', label: 'לא נרשם תשלום' },
-  link_pending: { chip: 'bg-page text-ink-500', label: 'קישור נשלח' },
-  link_overdue: { chip: 'bg-accent-red/10 text-accent-red-ink', label: 'קישור ללא מענה' },
-  awaiting_link: { chip: 'bg-band-2/10 text-band-2-ink', label: 'ממתין לקישור' },
-  failed: { chip: 'bg-band-2/10 text-band-2-ink', label: 'הוראת קבע נכשלה' },
-  cancelled: { chip: 'bg-page text-ink-400', label: 'בוטל' },
+const STATE_CHIP: Record<PaymentState, string> = {
+  paid: 'bg-accent-900/10 text-accent-900',
+  unpaid: 'bg-accent-red/10 text-accent-red-ink',
+  link_pending: 'bg-page text-ink-500',
+  link_overdue: 'bg-accent-red/10 text-accent-red-ink',
+  awaiting_link: 'bg-band-2/10 text-band-2-ink',
+  failed: 'bg-band-2/10 text-band-2-ink',
+  cancelled: 'bg-page text-ink-400',
 };
 
-const MONTHS = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
+/** A number (or name) isolated LTR inside RTL copy — the `<num>` tag in the messages. */
+const num = (chunks: ReactNode) => <bdi dir="ltr">{chunks}</bdi>;
+const strong = (chunks: ReactNode) => <b>{chunks}</b>;
 
-/** `2026-09-01` → `ספטמבר 2026`, as a Hebrew label plus an isolated year. */
-function monthLabel(period: string): { month: string; year: string } {
+/** `2026-09-01` → `ספטמבר 2026`, as a translated month label plus an isolated year. */
+function monthLabel(period: string, t: ReturnType<typeof useTranslations>): { month: string; year: string } {
   const [year, month] = period.split('-');
-  return { month: MONTHS[Number(month) - 1] || period, year };
+  const n = Number(month);
+  return { month: n >= 1 && n <= 12 ? t(`month_${n}`) : period, year };
 }
 
 /** The month `delta` months from `period`, still normalised to its first day. */
@@ -88,7 +95,8 @@ export function PaymentsView({
   onAction?: (row: PaymentRowView, action: 'mark_paid' | 'unmark_paid' | 'link_sent' | 'activate' | 'failed') => void;
   busy?: string | null;
 }) {
-  const { month, year } = monthLabel(board.period);
+  const t = useTranslations('academyPayments');
+  const { month, year } = monthLabel(board.period, t);
   const [reminder, setReminder] = useState<PaymentRowView | null>(null);
   const [copied, setCopied] = useState(false);
 
@@ -106,7 +114,7 @@ export function PaymentsView({
           type="button"
           onClick={() => onShiftMonth?.(-1)}
           disabled={!onShiftMonth}
-          aria-label="החודש הקודם"
+          aria-label={t('prevMonth')}
           className="min-h-[44px] min-w-[44px] rounded-pill text-ink-400 disabled:opacity-40 flex items-center justify-center"
         >
           <ChevronRight className="h-4 w-4" />
@@ -114,14 +122,19 @@ export function PaymentsView({
         <div className="text-center">
           <div className="text-sm font-bold text-ink-900">{month} <bdi dir="ltr">{year}</bdi></div>
           <div className="text-[11px] text-ink-400">
-            <bdi dir="ltr">{board.kpi.trainees}</bdi> מתאמנים · נאסף {ils(board.kpi.collectedIls)} מתוך {ils(board.kpi.expectedIls)}
+            {t.rich('summary', {
+              trainees: board.kpi.trainees,
+              collected: ils(board.kpi.collectedIls),
+              expected: ils(board.kpi.expectedIls),
+              num,
+            })}
           </div>
         </div>
         <button
           type="button"
           onClick={() => onShiftMonth?.(1)}
           disabled={!onShiftMonth}
-          aria-label="החודש הבא"
+          aria-label={t('nextMonth')}
           className="min-h-[44px] min-w-[44px] rounded-pill text-ink-400 disabled:opacity-40 flex items-center justify-center"
         >
           <ChevronLeft className="h-4 w-4" />
@@ -129,9 +142,9 @@ export function PaymentsView({
       </div>
 
       <div className="grid grid-cols-3 gap-1.5">
-        <Kpi value={board.kpi.activeStandingOrders} label="הוראת קבע פעילה" tone="text-accent-900" />
-        <Kpi value={board.kpi.unpaid} label="דורש טיפול" tone={board.kpi.unpaid ? 'text-accent-red-ink' : 'text-ink-400'} />
-        <Kpi value={board.kpi.awaitingLink} label="ממתין לקישור" tone="text-ink-500" />
+        <Kpi value={board.kpi.activeStandingOrders} label={t('kpiActiveStandingOrder')} tone="text-accent-900" />
+        <Kpi value={board.kpi.unpaid} label={t('needsCare')} tone={board.kpi.unpaid ? 'text-accent-red-ink' : 'text-ink-400'} />
+        <Kpi value={board.kpi.awaitingLink} label={t('kpiAwaitingLink')} tone="text-ink-500" />
       </div>
 
       {/* The red box, and the only alert on this screen that costs money while nobody is
@@ -147,14 +160,14 @@ export function PaymentsView({
                   {i > 0 && ' · '}
                   <b><bdi dir="ltr" className="whitespace-nowrap">{r.name}</bdi></b>
                   {r.daysSinceLink !== null
-                    ? <> — הקישור נשלח לפני <bdi dir="ltr">{r.daysSinceLink}</bdi> ימים ולא הוקמה הוראת קבע.</>
+                    ? <>{t.rich('freeRiderLinkDays', { days: r.daysSinceLink, num })}</>
                     : r.state === 'failed'
-                      ? <> — הוראת הקבע נכשלה ולא חודשה.</>
-                      : <> — לא נשלח קישור תשלום.</>}
+                      ? <>{t('freeRiderFailed')}</>
+                      : <>{t('freeRiderNoLink')}</>}
                 </span>
               ))}
               {' '}
-              {board.freeRiders.length === 1 ? 'מתאמן פעיל שמקבל ליווי בחינם.' : 'מתאמנים פעילים שמקבלים ליווי בחינם.'}
+              {board.freeRiders.length === 1 ? t('freeRidersOne') : t('freeRidersMany')}
             </span>
           </p>
         </div>
@@ -162,7 +175,7 @@ export function PaymentsView({
 
       {board.unpaid.length > 0 && (
         <section className="space-y-1.5">
-          <h3 className="px-1 text-xs font-bold text-ink-900">דורש טיפול</h3>
+          <h3 className="px-1 text-xs font-bold text-ink-900">{t('needsCare')}</h3>
           {board.unpaid.map(row => (
             <PaymentRow
               key={row.athleteId}
@@ -177,7 +190,7 @@ export function PaymentsView({
 
       {board.paid.length > 0 && (
         <section className="space-y-1.5">
-          <h3 className="px-1 text-xs font-bold text-ink-900">שולם החודש</h3>
+          <h3 className="px-1 text-xs font-bold text-ink-900">{t('paidThisMonth')}</h3>
           {board.paid.map(row => (
             <PaymentRow key={row.athleteId} row={row} busy={busy === row.athleteId} onAction={onAction} />
           ))}
@@ -185,7 +198,7 @@ export function PaymentsView({
       )}
 
       {board.rows.length === 0 && (
-        <p className="py-6 text-center text-xs text-ink-400">אין מתאמנים באקדמיה.</p>
+        <p className="py-6 text-center text-xs text-ink-400">{t('empty')}</p>
       )}
 
       {/* Said on the screen and not only in a migration comment. The single most likely way
@@ -193,38 +206,33 @@ export function PaymentsView({
       <div className="rounded-card bg-page px-3.5 py-3">
         <p className="flex items-start gap-2 text-[11px] leading-relaxed text-ink-500">
           <Banknote className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          <span>
-            הכסף עצמו נשאר ב-GO. כאן רק <b>מצב</b>: קישור נשלח / הוראת קבע פעילה / החודש שולם —
-            וסימון בלחיצה כשמגיע המייל. זו לא הנהלת חשבונות ולא אישור תשלום.
-          </span>
+          <span>{t.rich('moneyStaysInGo', { b: strong })}</span>
         </p>
       </div>
 
       {economics && (
         <section className="rounded-card bg-card p-3.5 space-y-2">
           <div className="flex items-baseline justify-between">
-            <h3 className="text-xs font-bold text-ink-900">מה נשאר ממתאמן</h3>
+            <h3 className="text-xs font-bold text-ink-900">{t('economicsTitle')}</h3>
             {/* An average, labelled as one. A per-trainee figure computed from a single fee
                 would read as the club's economics when it is one row of them. */}
             {economicsBasis && (
               <span className="text-[10px] text-ink-400">
-                ממוצע על <bdi dir="ltr">{economicsBasis.feesRecorded}</bdi> מתוך <bdi dir="ltr">{economicsBasis.trainees}</bdi> מתאמנים
+                {t.rich('economicsBasis', { fees: economicsBasis.feesRecorded, trainees: economicsBasis.trainees, num })}
               </span>
             )}
           </div>
-          <MoneyRow label="מה שהוא משלם" value={economics.grossIls} bold />
-          <MoneyRow label="מע״מ" value={-economics.vatIls} />
-          <MoneyRow label="מלווה" value={-economics.mentorIls} />
-          <MoneyRow label="שותפים" value={-economics.partnersIls} />
-          <MoneyRow label="נשאר" value={economics.remainingIls} bold tone="text-accent-900" />
+          <MoneyRow label={t('gross')} value={economics.grossIls} bold />
+          <MoneyRow label={t('vat')} value={-economics.vatIls} />
+          <MoneyRow label={t('mentor')} value={-economics.mentorIls} />
+          <MoneyRow label={t('partners')} value={-economics.partnersIls} />
+          <MoneyRow label={t('remaining')} value={economics.remainingIls} bold tone="text-accent-900" />
           <p className="text-[11px] leading-relaxed text-ink-500">
-            השורה שמזיזה את זה היא <b>עלות המלווה למתאמן</b> — ולכן זמן הפידבק הוא מדד כלכלי,
-            לא רק נוחות.
+            {t.rich('mentorCostNote', { b: strong })}
           </p>
           {economicsBasis && economicsBasis.feesRecorded < economicsBasis.trainees && (
             <p className="text-[11px] leading-relaxed text-band-2-ink">
-              חסר סכום חודשי ל<bdi dir="ltr">{economicsBasis.trainees - economicsBasis.feesRecorded}</bdi> מתאמנים,
-              ולכן ההכנסות כאן נמוכות מהמצב האמיתי.
+              {t.rich('feesMissing', { n: economicsBasis.trainees - economicsBasis.feesRecorded, num })}
             </p>
           )}
         </section>
@@ -232,9 +240,9 @@ export function PaymentsView({
 
       {payouts.length > 0 && (
         <section className="rounded-card bg-card p-3.5 space-y-2">
-          <h3 className="text-xs font-bold text-ink-900">תשלום למלווים · {month}</h3>
+          <h3 className="text-xs font-bold text-ink-900">{t('payoutsTitle', { month })}</h3>
           <div className="grid grid-cols-[1fr_auto_auto] gap-2 px-1 text-[10px] font-semibold text-ink-400">
-            <span>מלווה</span><span className="text-end">מתאמנים</span><span className="text-end">לתשלום</span>
+            <span>{t('mentor')}</span><span className="text-end">{t('colTrainees')}</span><span className="text-end">{t('colPayout')}</span>
           </div>
           {payouts.map(p => (
             <div key={p.coachId} className="grid grid-cols-[1fr_auto_auto] items-center gap-2 rounded-pill bg-page px-2 py-1.5 text-[11px]">
@@ -243,13 +251,13 @@ export function PaymentsView({
               {/* A mentor with no recorded rate shows a gap, never a zero: a zero in this
                   column is how somebody gets left out of a payment run. */}
               <span className={cn('text-end font-semibold tabular-nums', p.rateMissing ? 'text-band-2-ink' : 'text-ink-900')}>
-                {p.rateMissing ? 'לא הוגדר' : <bdi dir="ltr">{ils(p.payoutIls)}</bdi>}
+                {p.rateMissing ? t('rateMissing') : <bdi dir="ltr">{ils(p.payoutIls)}</bdi>}
               </span>
             </div>
           ))}
           {ratesMissing && (
             <p className="text-[11px] leading-relaxed text-band-2-ink">
-              לא לכל מלווה מוגדר תעריף, ולכן הסכום כאן חלקי.
+              {t('ratesMissingNote')}
             </p>
           )}
         </section>
@@ -257,17 +265,17 @@ export function PaymentsView({
 
       <p className="px-1 text-[11px] text-ink-400">
         {board.needsAttention === 0
-          ? 'אין מה לטפל החודש.'
-          : <><bdi dir="ltr">{board.needsAttention}</bdi> דורשים טיפול</>}
+          ? t('nothingToDo')
+          : t.rich('needsAttention', { n: board.needsAttention, num })}
       </p>
 
       {/* The reminder is TEXT, not a send. Its own sheet so the words are readable and
           editable before they go out over WhatsApp, which is where these conversations
           already live. */}
-      <Sheet open={reminder !== null} onOpenChange={o => { if (!o) setReminder(null); }} title="תזכורת תשלום">
+      <Sheet open={reminder !== null} onOpenChange={o => { if (!o) setReminder(null); }} title={t('reminderTitle')}>
         <div className="space-y-3 px-4 pb-6" dir="rtl">
           <p className="text-[11px] leading-relaxed text-ink-500">
-            האפליקציה לא שולחת הודעות על כספים. זה הנוסח — להעתיק לוואטסאפ ולשלוח בעצמך.
+            {t('reminderNoSend')}
           </p>
           <p className="rounded-card bg-page px-3 py-3 text-sm leading-relaxed text-ink-900">{reminderText}</p>
           <button
@@ -278,7 +286,7 @@ export function PaymentsView({
             className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-card bg-brand-600 text-sm font-bold text-white"
           >
             {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-            {copied ? 'הועתק' : 'העתק'}
+            {copied ? t('copied') : t('copy')}
           </button>
         </div>
       </Sheet>
@@ -316,7 +324,7 @@ function PaymentRow({
   onRemind?: () => void;
   onAction?: (row: PaymentRowView, action: 'mark_paid' | 'unmark_paid' | 'link_sent' | 'activate' | 'failed') => void;
 }) {
-  const style = STATE_STYLE[row.state];
+  const t = useTranslations('academyPayments');
   return (
     <div className="flex items-center gap-3 rounded-card bg-card px-3 py-3 text-start">
       <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-page text-xs font-bold text-ink-500">
@@ -326,15 +334,15 @@ function PaymentRow({
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
           <span className="truncate text-sm font-bold text-ink-900" dir="auto">{row.name}</span>
-          <span className={cn('shrink-0 rounded-pill px-2 py-0.5 text-[11px] font-semibold', style.chip)}>
-            {style.label}
+          <span className={cn('shrink-0 rounded-pill px-2 py-0.5 text-[11px] font-semibold', STATE_CHIP[row.state])}>
+            {t(`state_${row.state}`)}
           </span>
         </div>
         <p className="mt-0.5 text-[11px] text-ink-400">
           {/* Band and mentor on the payment row on purpose: this is the screen where "who is
               getting coaching" and "who is paying for it" are supposed to sit together. */}
-          {row.bandNumber !== null ? <>דבוקה <bdi dir="ltr">{row.bandNumber}</bdi></> : 'ללא דבוקה'}
-          {row.coachName && <> · מלווה: <bdi dir="ltr">{row.coachName}</bdi></>}
+          {row.bandNumber !== null ? t.rich('band', { n: row.bandNumber, num }) : t('noBand')}
+          {row.coachName && <>{t.rich('rowMentor', { name: row.coachName, num })}</>}
           {row.monthlyAmountIls !== null && <> · <bdi dir="ltr">{ils(row.monthlyAmountIls)}</bdi></>}
         </p>
         {row.note && <p className="mt-0.5 truncate text-[11px] text-ink-500">{row.note}</p>}
@@ -351,7 +359,7 @@ function PaymentRow({
             disabled={busy || !onAction}
             className="min-h-[44px] rounded-pill px-2.5 text-[11px] font-semibold text-ink-400 disabled:opacity-40"
           >
-            ביטול סימון
+            {t('unmarkPaid')}
           </button>
         ) : (
           <>
@@ -362,7 +370,7 @@ function PaymentRow({
                 disabled={busy || !onAction}
                 className="min-h-[44px] rounded-pill bg-page px-2.5 text-[11px] font-bold text-brand-600 disabled:opacity-40"
               >
-                סימון: נשלח קישור
+                {t('markLinkSent')}
               </button>
             ) : (
               <button
@@ -371,18 +379,18 @@ function PaymentRow({
                 disabled={!onRemind}
                 className="min-h-[44px] rounded-pill bg-page px-2.5 text-[11px] font-bold text-brand-600 disabled:opacity-40"
               >
-                נוסח תזכורת
+                {t('reminderDraft')}
               </button>
             )}
             <button
               type="button"
               onClick={() => onAction?.(row, 'mark_paid')}
               disabled={busy || !onAction}
-              aria-label={`סימון כשולם · ${row.name}`}
+              aria-label={t('markPaidAria', { name: row.name })}
               className="flex min-h-[44px] items-center gap-1 rounded-pill bg-accent-900/10 px-2.5 text-[11px] font-bold text-accent-900 disabled:opacity-40"
             >
               <Check className="h-3.5 w-3.5" />
-              שולם
+              {t('markPaid')}
             </button>
           </>
         )}
@@ -393,6 +401,7 @@ function PaymentRow({
 
 /** The fetching wrapper. Manager-only screen; the route refuses everybody else. */
 export function AcademyPayments() {
+  const t = useTranslations('academyPayments');
   const [period, setPeriod] = useState(() => periodOf(new Date()));
   const [data, setData] = useState<{
     board: PaymentBoard | null;
@@ -440,11 +449,11 @@ export function AcademyPayments() {
     }
   }, [period, load]);
 
-  if (state === 'loading') return <p className="py-6 text-center text-xs text-ink-400">טוען…</p>;
+  if (state === 'loading') return <p className="py-6 text-center text-xs text-ink-400">{t('loading')}</p>;
   if (state === 'forbidden') {
     return (
       <p className="py-6 text-center text-xs leading-relaxed text-ink-400" dir="rtl">
-        מסך התשלומים פתוח למנהל בלבד.
+        {t('forbidden')}
       </p>
     );
   }
@@ -453,13 +462,13 @@ export function AcademyPayments() {
     // would send Ofer looking for lost data — the club's payment history is in GO and in Excel.
     return (
       <p className="py-6 text-center text-xs leading-relaxed text-ink-400" dir="rtl">
-        טבלאות התשלומים עוד לא הוקמו במסד הנתונים.
-        <br />צריך להריץ את מיגרציה <bdi dir="ltr">115</bdi>.
+        {t('tablesMissing')}
+        <br />{t.rich('runMigration', { migration: '115', num })}
       </p>
     );
   }
   if (state === 'error' || !data?.board) {
-    return <p className="py-6 text-center text-xs text-accent-red-ink" dir="rtl">לא הצלחנו לטעון את מסך התשלומים</p>;
+    return <p className="py-6 text-center text-xs text-accent-red-ink" dir="rtl">{t('loadError')}</p>;
   }
 
   return (

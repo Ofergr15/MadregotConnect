@@ -62,6 +62,89 @@ describe('Q-108 Sentry hook helpers', () => {
   });
 });
 
+// #309: what the owner actually reads, end to end through issueFromPayload → alertBody.
+describe('Q-108 alert text never leaks payload text, and how it falls back without a short id', () => {
+  const text = (payload: unknown, locale = 'en') => {
+    const issue = issueFromPayload(payload);
+    return issue ? alertBody(issue.shortId, locale).body : null;
+  };
+  const LONG = 'TypeError: '.padEnd(5000, 'x');
+  const HE = 'שגיאה: לא נמצא מתאמן';
+
+  it('a short id present is what is shown, in both locales', () => {
+    const p = { data: { issue: { id: '123456789', shortId: 'MADREGOT-IOS-1E', title: 'Boom' } } };
+    expect(text(p, 'en')).toBe('Server error: MADREGOT-IOS-1E');
+    expect(text(p, 'he')).toBe('תקלה בשרת: MADREGOT-IOS-1E');
+    expect(text(p)).not.toContain('123456789');
+  });
+  it('a lower-case short id is upper-cased; snake_case and alert-rule spellings are read too', () => {
+    expect(text({ data: { issue: { id: '1', shortId: 'madregot-ios-1e' } } })).toBe('Server error: MADREGOT-IOS-1E');
+    expect(text({ data: { issue: { id: '1', short_id: 'MADREGOT-9' } } })).toBe('Server error: MADREGOT-9');
+    expect(text({ data: { event: { issue_id: 1, issue: { shortId: 'MADREGOT-A' } } } })).toBe('Server error: MADREGOT-A');
+    expect(text({ data: { event: { issue_id: 1, issue_short_id: 'MADREGOT-B' } } })).toBe('Server error: MADREGOT-B');
+  });
+  it('a short id without any numeric id still shows the short id', () => {
+    expect(issueFromPayload({ data: { issue: { shortId: 'MADREGOT-4F' } } })).toEqual({ key: 'MADREGOT-4F', shortId: 'MADREGOT-4F' });
+    expect(text({ data: { issue: { shortId: 'MADREGOT-4F' } } })).toBe('Server error: MADREGOT-4F');
+  });
+
+  // PINNED (#309): with no usable short id the text falls back to `#<numeric id>`, not to the
+  // title / culprit / 'unknown'. title and culprit are never read (by design: only id + short id
+  // may reach the push), so a "human" fallback would be a prod change. Flip these when fixed.
+  it.each([
+    ['missing', {}],
+    ['empty', { shortId: '' }],
+    ['blank', { shortId: '   ' }],
+    ['null', { shortId: null }],
+    ['not a string', { shortId: { v: 'MADREGOT-1' } }],
+    ['bad shape', { shortId: 'MADREGOT 1E' }],
+    ['too long', { shortId: 'M'.repeat(42) }],
+  ])('PINNED: short id %s → bare "#<id>"', (_label, extra) => {
+    const p = { data: { issue: { id: '123456789', title: 'Boom', culprit: 'app/api/x', ...extra } } };
+    expect(text(p, 'en')).toBe('Server error: #123456789');
+    expect(text(p, 'he')).toBe('תקלה בשרת: #123456789');
+  });
+  it('PINNED: a numeric event issue_id with no short id → bare "#<id>"', () => {
+    expect(text({ data: { event: { issue_id: 987654321, title: 'Boom' } } })).toBe('Server error: #987654321');
+  });
+  it('PINNED: a numeric-looking short id passes the shape check and is shown bare', () => {
+    expect(text({ data: { issue: { id: '5', shortId: '123456789' } } })).toBe('Server error: 123456789');
+    expect(text({ data: { issue: { id: '5', shortId: 123456789 } } })).toBe('Server error: 123456789');
+  });
+  it('41 characters is the longest short id accepted', () => {
+    const s = 'M'.repeat(41);
+    expect(text({ data: { issue: { id: '5', shortId: s } } })).toBe(`Server error: ${s}`);
+  });
+
+  it('very long and Hebrew titles / culprits never reach the text', () => {
+    for (const title of [LONG, HE]) {
+      const withShort = text({ data: { issue: { id: '7', shortId: 'MADREGOT-7', title, culprit: title } } }, 'he');
+      const without = text({ data: { issue: { id: '7', title, culprit: title } } }, 'he');
+      expect(withShort).toBe('תקלה בשרת: MADREGOT-7');
+      expect(without).toBe('תקלה בשרת: #7');
+      expect(withShort).not.toContain(title.slice(0, 12));
+      expect(without).not.toContain(title.slice(0, 12));
+    }
+  });
+  it('a Hebrew short id fails the shape check and falls back', () => {
+    expect(text({ data: { issue: { id: '7', shortId: 'מדרגות-1' } } })).toBe('Server error: #7');
+  });
+  it('a Hebrew or over-long numeric id with no short id → no push at all', () => {
+    expect(text({ data: { issue: { id: 'מזהה', title: HE } } })).toBeNull();
+    expect(text({ data: { issue: { id: '1'.repeat(41) } } })).toBeNull();
+  });
+  it('missing fields → no push, never "#undefined" / "#null"', () => {
+    for (const p of [undefined, null, {}, { data: null }, { data: [] }, { data: { issue: null } }, { data: { issue: { title: 'Boom' } } }, { data: { issue: { id: null, shortId: null } } }, { data: { event: {} } }]) {
+      expect(text(p)).toBeNull();
+    }
+  });
+  it('any locale other than en gets the Hebrew text', () => {
+    expect(alertBody('MADREGOT-1', 'fr').body).toBe('תקלה בשרת: MADREGOT-1');
+    expect(alertBody('MADREGOT-1', '').title).toBe('מדרגות');
+    expect(alertBody('MADREGOT-1', 'en').title).toBe('Madregot');
+  });
+});
+
 // ── the route ──
 const settings = new Map<string, string>();
 const pushes: Array<{ where: string; body: string; quiet: string }> = [];

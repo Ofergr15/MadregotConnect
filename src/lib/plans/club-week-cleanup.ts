@@ -1,4 +1,5 @@
 import type { createServerClient } from '@/lib/supabase/server';
+import { persistRefreshedGarminTokens } from '@/lib/garmin/persist-tokens';
 import { GarminClient } from '@/lib/garmin/client';
 import { COACH_ID } from '@/lib/constants';
 import { israelToday, planWeekStartOf } from '@/lib/utils';
@@ -220,6 +221,7 @@ export async function cleanClubWeekStrays(supabase: Db, opts: {
           failed.push({ athleteId: a.athleteId, deliveryId: w.deliveryId, error: e instanceof Error ? e.name : 'error' });
         }
       }
+      await persistRefreshedGarminTokens(supabase, a.athleteId, garmin);
     }
   }
   const noAuth = failed.filter((f) => f.error === 'No Garmin auth token').length;

@@ -236,6 +236,74 @@ describe('upgradePatch', () => {
 });
 
 /**
+ * The rules above, seen from the row they protect: an upgrade is an UPDATE, so what
+ * matters is what the Strava row holds once the patch has landed on it.
+ */
+describe('upgradePatch — the Strava row after the upgrade', () => {
+  const stravaRow = {
+    id: 'row-strava',
+    athlete_id: 'ath-1',
+    source: 'strava',
+    strava_activity_id: 987654,
+    garmin_activity_id: -987654,
+    activity_name: 'My own title',
+    shoe_id: 'shoe-then',
+    start_time: iso(T0),
+    distance: 10_020,
+    duration: 3010,
+    calories: 640,
+    laps: [{ distance: 1000 }],
+    gps_points: [[32.0, 34.7]],
+    has_polyline: true,
+  };
+  const garminRow = {
+    athlete_id: 'ath-1',
+    garmin_activity_id: 123,
+    activity_name: 'Tel Aviv Running',
+    shoe_id: 'shoe-now',
+    start_time: iso(T0),
+    distance: 10_000,
+    duration: 3000,
+    calories: null,
+    laps: [{ distance: 2000, wktStepIndex: 0 }],
+    gps_points: [] as number[][],
+    has_polyline: false,
+  };
+  const upgrade = (row: Record<string, unknown>) => {
+    expect(twinVerdict(stravaRow)).toBe('upgrade');
+    return { ...stravaRow, ...upgradePatch(row) };
+  };
+
+  it('takes Garmin’s evidence and keeps everything else Strava or the athlete set', () => {
+    expect(upgrade(garminRow)).toEqual({
+      ...stravaRow,
+      source: 'garmin',
+      garmin_activity_id: 123,
+      distance: 10_000,
+      duration: 3000,
+      laps: [{ distance: 2000, wktStepIndex: 0 }],
+    });
+  });
+
+  it('keeps strava_activity_id, whether the Garmin row omits it or carries a null', () => {
+    // It is how the Strava sync recognises the run; losing it inserts a second copy.
+    for (const row of [garminRow, { ...garminRow, strava_activity_id: null }]) {
+      expect(upgradePatch(row)).not.toHaveProperty('strava_activity_id');
+      expect(upgrade(row).strava_activity_id).toBe(987654);
+    }
+  });
+
+  it('leaves the name and shoe alone even when the stored ones are empty', () => {
+    const bare = { ...stravaRow, activity_name: null, shoe_id: null };
+    expect({ ...bare, ...upgradePatch(garminRow) }).toMatchObject({ activity_name: null, shoe_id: null });
+  });
+
+  it('is settled afterwards: the upgraded row is skipped by the next sync', () => {
+    expect(twinVerdict(upgrade(garminRow))).toBe('skip');
+  });
+});
+
+/**
  * A minimal stand-in for the Supabase query builder, recording the filters the
  * wrapper applied and resolving with the given rows.
  */

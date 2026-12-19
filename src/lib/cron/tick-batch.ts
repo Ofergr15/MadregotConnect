@@ -39,12 +39,15 @@ export async function readIn<T>(
 /**
  * Which of these ledger tags already fired (`scheduled_notifications.url = '#ledger:<tag>'`).
  * `kind` is the ledger's own: the tick's stages share 'training_before' (and count only
- * `status = 'sent'`, as `already` does); the setup snapshot keeps its own kind.
+ * `status = 'sent'`, as `already` does); the setup snapshot and the closed-report push keep their own.
+ *
+ * A failed read answers "none fired". A loop that sends on that answer should ask its own
+ * ledger again for a tag NOT in the set: one read per message really sent, none for the rest.
  */
 export async function firedTags(
   db: Db,
   tags: string[],
-  kind: 'training_before' | 'setup_snapshot' = 'training_before',
+  kind: 'training_before' | 'setup_snapshot' | 'review_resolved' = 'training_before',
 ): Promise<Set<string>> {
   const rows = await readIn<{ url: string }>(`ledger ${kind}`, tags.map((t) => LEDGER_PREFIX + t), (chunk, from, to) => {
     let q = db.from('scheduled_notifications').select('url').eq('kind', kind).in('url', chunk);

@@ -43,15 +43,18 @@ let shippedMarkedFor: string | null = null;
 /**
  * Once a production deploy is serving, its approval (and any older one it
  * supersedes) is spent, so the release run never re-ships it and the panel stops
- * showing it as waiting. Once per server instance.
+ * showing it as waiting. Once per server instance; a failed read or write is not
+ * remembered, so the next request tries again.
  */
 export async function markShipped(db: Db): Promise<void> {
   const sha = deployedSha();
   if (!onProduction() || !sha || shippedMarkedFor === sha) return;
-  const { data } = await db.from('release_approvals').select('id').eq('sha', sha).order('id', { ascending: false }).limit(1).maybeSingle();
+  const { data, error } = await db.from('release_approvals').select('id').eq('sha', sha).order('id', { ascending: false }).limit(1).maybeSingle();
+  if (error) return;
   if (data) {
-    await db.from('release_approvals').update({ shipped_at: new Date().toISOString() })
+    const { error: writeError } = await db.from('release_approvals').update({ shipped_at: new Date().toISOString() })
       .is('shipped_at', null).lte('id', (data as { id: number }).id);
+    if (writeError) return;
   }
   shippedMarkedFor = sha;
 }

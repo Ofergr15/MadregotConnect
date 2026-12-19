@@ -78,6 +78,11 @@ describe('validateU21Intake', () => {
     expect(fieldVisible('guardianName', {}, 19)).toBe(false);
     expect(fieldVisible('guardianName', {}, 16)).toBe(true);
   });
+  it('accepts a missing or empty phone (App Review 5.1.1(v))', () => {
+    expect(validateU21Intake('pro', adult({ phone: undefined }), NOW).ok).toBe(true);
+    expect(validateU21Intake('pro', adult({ phone: '  ' }), NOW).ok).toBe(true);
+    expect(validateU21Intake('pro', adult({ phone: '050-1234567' }), NOW).ok).toBe(true);
+  });
   it('rejects bad email, phone, options and missing safety answers', () => {
     const r = validateU21Intake('pro', adult({ email: 'x', phone: '123', runsPerWeek: '9', chestPain: undefined }), NOW);
     expect(r.errors).toMatchObject({ email: expect.any(String), phone: expect.any(String), runsPerWeek: expect.any(String), chestPain: expect.any(String) });
