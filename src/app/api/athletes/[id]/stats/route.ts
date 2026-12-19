@@ -31,6 +31,9 @@ import { readWellnessNights } from '@/lib/wellness/read';
 
 export const dynamic = 'force-dynamic';
 
+/** PostgREST's db-max-rows: a feed_items answer this long may have been cut short. */
+const FEED_PAGE = 1000;
+
 // GET /api/athletes/[id]/stats?weeks=10&runs=5
 //
 // Everything the unified athlete profile needs about someone's training, in ONE
@@ -112,7 +115,9 @@ export async function GET(
         .from('athlete_activities')
         // elevation_gain and calories ride along for the seven-day report's optional
         // metrics; nothing else on this payload reads them, and they cost no request.
-        .select('id, activity_name, activity_type, start_time, distance, duration, elevation_gain, calories')
+        // The count on page 0 sizes the walk: exactly the pages that exist, not eight
+        // look-ahead reads behind every full page (Sentry WEB-6, paginate.ts).
+        .select('id, activity_name, activity_type, start_time, distance, duration, elevation_gain, calories', from === 0 ? { count: 'exact' } : undefined)
         .eq('athlete_id', id)
         .order('start_time', { ascending: false })
         .order('id')
@@ -192,18 +197,36 @@ export async function GET(
       ].filter((x): x is string => !!x))];
       if (ids.length) {
         const all = () => { for (const i of ids) hiddenById.set(i, new Set(MASKED_STATS)); };
+        const keep = new Set(ids);
+        const take = (data: unknown) => {
+          for (const f of (data || []) as Array<{ activity_id: string; payload?: { hiddenFields?: unknown } | null }>) {
+            if (!keep.has(f.activity_id)) continue;
+            const h = parseHiddenStats(f.payload?.hiddenFields);
+            if (h.size) hiddenById.set(f.activity_id, h);
+          }
+        };
         try {
-          // Chunked: the window can hold a few hundred ids and `.in()` rides the URL.
-          // The chunks are independent, so they go out together (task 309).
-          const chunks: string[][] = [];
-          for (let i = 0; i < ids.length; i += 150) chunks.push(ids.slice(i, i + 150));
-          const results = await Promise.all(chunks.map((c) => supabase.from('feed_items').select('activity_id, payload').in('activity_id', c).then((r) => r)));
-          if (results.some((r) => r.error)) all();
-          else for (const { data } of results) {
-            for (const f of (data || []) as Array<{ activity_id: string; payload?: { hiddenFields?: unknown } | null }>) {
-              const h = parseHiddenStats(f.payload?.hiddenFields);
-              if (h.size) hiddenById.set(f.activity_id, h);
-            }
+          // ONE read, whatever the window (Sentry WEB-6): the feed items of THIS athlete's runs
+          // from the earliest one exposed on — the runs' own athlete, through the activity, so
+          // it is exactly the `.in('activity_id', ids)` it replaces, which went out in chunks
+          // of 150 ids (the ids ride the URL) and grew with ?weeks and ?runs. Only items with
+          // a payload can hide anything. A full page could be cut short (db-max-rows), so
+          // then it is the chunked read again rather than a guess.
+          const since = acts.reduce((m, a) => (keep.has(a.id as string) && a.start_time < m ? a.start_time : m), '9999');
+          const one = await supabase.from('feed_items')
+            .select('activity_id, payload, athlete_activities!inner(athlete_id)')
+            .eq('athlete_activities.athlete_id', id)
+            .gte('athlete_activities.start_time', since)
+            .not('payload', 'is', null)
+            .limit(FEED_PAGE);
+          if (one.error) all();
+          else if ((one.data || []).length < FEED_PAGE) take(one.data);
+          else {
+            const chunks: string[][] = [];
+            for (let i = 0; i < ids.length; i += 150) chunks.push(ids.slice(i, i + 150));
+            const results = await Promise.all(chunks.map((c) => supabase.from('feed_items').select('activity_id, payload').in('activity_id', c).then((r) => r)));
+            if (results.some((r) => r.error)) all();
+            else for (const { data } of results) take(data);
           }
         } catch { all(); }
       }
