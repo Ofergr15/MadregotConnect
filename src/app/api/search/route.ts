@@ -1,7 +1,6 @@
 import { hiddenEventIds } from '@/lib/events/server';
 import { pendingAthleteIds } from '@/lib/auth/pending-athletes';
 import { NextResponse } from 'next/server';
-import { currentStorageUrl } from '@/lib/move/storage-url';
 import { createServerClient } from '@/lib/supabase/server';
 import { isCoreRunner } from '@/lib/core-runner';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
@@ -152,7 +151,7 @@ export async function GET(request: Request) {
         nameHe: p.name_he,
         nameEn: p.name_en,
         price: p.price,
-        imageUrl: currentStorageUrl(p.image_url),
+        imageUrl: p.image_url,
       }),
     );
 
@@ -162,7 +161,7 @@ export async function GET(request: Request) {
         sponsorName: p.sponsor_name,
         titleHe: p.title_he,
         titleEn: p.title_en,
-        imageUrl: currentStorageUrl(p.image_url),
+        imageUrl: p.image_url,
       }),
     );
 
