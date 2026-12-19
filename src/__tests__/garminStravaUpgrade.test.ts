@@ -158,6 +158,9 @@ let updates: Array<{ id: string; patch: Record<string, any> }>;
 let upserts: Record<string, any>[][];
 /** Set by a case to make the first `update` fail as a missing column would. */
 let missingColumn: string | null;
+/** Row ids whose `update` fails outright, with an error no column retry can fix. */
+let failingRows: Set<string>;
+let athletes: Array<Record<string, unknown>>;
 
 function fakeSupabase() {
   const chain = (table: string) => {
@@ -165,14 +168,14 @@ function fakeSupabase() {
     const self: Record<string, any> = {};
     const result = () => {
       if (table === 'athletes') {
-        return {
-          data: [{ id: 'athlete-1', name: 'Asaf', garmin_auth: { email: 'x' }, active_shoe_id: 'shoe-now' }],
-          error: null,
-        };
+        return { data: athletes, error: null };
       }
       if (state.op === 'update') {
         if (missingColumn && Object.hasOwn(state.payload, missingColumn)) {
           return { data: null, error: { code: '42703', message: `column "${missingColumn}" does not exist` } };
+        }
+        if (failingRows.has(state.id!)) {
+          return { data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } };
         }
         updates.push({ id: state.id!, patch: state.payload });
         return { data: null, error: null };
@@ -204,12 +207,12 @@ function fakeSupabase() {
 
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => fakeSupabase() }));
 
-const sync = async () => {
+const sync = async (body: Record<string, unknown> = { athleteId: 'athlete-1' }) => {
   const { runSyncRequest } = await import('@/app/api/garmin/sync-activities/route');
   const res = await runSyncRequest(
     new Request('https://madregot.app/api/garmin/sync-activities', {
       method: 'POST',
-      body: JSON.stringify({ athleteId: 'athlete-1' }),
+      body: JSON.stringify(body),
     }),
   );
   return res.json();
@@ -224,6 +227,8 @@ beforeEach(() => {
   upserts = [];
   savedStreams.length = 0;
   missingColumn = null;
+  failingRows = new Set();
+  athletes = [{ id: 'athlete-1', name: 'Asaf', garmin_auth: { email: 'x' }, active_shoe_id: 'shoe-now' }];
   notifyTeammates.mockClear();
   notifyAthlete.mockClear();
   notifyFeedback.mockClear();
@@ -391,6 +396,153 @@ describe('garmin sync — upgrading a Strava row', () => {
 
     expect(notifyFeedback).toHaveBeenCalledTimes(1);
     expect(notifyFeedback).toHaveBeenCalledWith({ athleteId: 'athlete-1', dateStr: '2026-09-08' });
+  });
+});
+
+describe('garmin sync — the upgrade cap (UPGRADES_PER_SYNC)', () => {
+  const CAP = 5;
+
+  /** One run per day in September; the day is also the activity id's suffix. */
+  const run = (day: number, over: Partial<Listed> = {}) =>
+    listRow(600 + day, {
+      startTimeLocal: `2026-09-${String(day).padStart(2, '0')} 06:00:00`,
+      distance: 10000 + day,
+      ...over,
+    });
+  const twin = (a: Listed, source: string | null = 'strava') =>
+    duplicates.set(a.activityId, { id: `row-${a.activityId}`, source });
+  const stravaBacklog = (days: number[]) => {
+    listed = days.map(d => run(d));
+    listed.forEach(a => twin(a));
+  };
+  const upgradedIds = () => updates.map(u => u.id);
+  const rowsFor = (...days: number[]) => days.map(d => `row-${600 + d}`);
+  const detailFetches = () => fetched.filter(f => f.startsWith('full:'));
+
+  it.each([
+    [CAP - 1, CAP - 1],
+    [CAP, CAP],
+    [CAP + 1, CAP],
+    [20, CAP],
+  ])('with %i eligible runs, upgrades %i', async (eligible, expected) => {
+    stravaBacklog(Array.from({ length: eligible }, (_, i) => i + 1));
+    const body = await sync();
+
+    expect(updates).toHaveLength(expected);
+    expect(body.results[0].upgradedFromStrava).toBe(expected);
+    expect(upserts).toEqual([]); // the ones left over are not inserted as twins either
+  });
+
+  it.each([
+    ['newest first', [8, 7, 6, 5, 4, 3, 2, 1]],
+    ['oldest first', [1, 2, 3, 4, 5, 6, 7, 8]],
+    ['shuffled', [3, 8, 1, 6, 2, 7, 5, 4]],
+  ])('picks the newest whatever order Garmin lists them in: %s', async (_label, days) => {
+    stravaBacklog(days);
+    await sync();
+    expect(upgradedIds()).toEqual(rowsFor(8, 7, 6, 5, 4));
+  });
+
+  it('orders by time of day, not only by date', async () => {
+    // A double day sitting on the cap boundary: the evening run is the newer one.
+    const morning = run(1, { startTimeLocal: '2026-09-01 06:00:00' });
+    const evening = run(2, { startTimeLocal: '2026-09-01 18:30:00' });
+    listed = [morning, evening, run(3), run(4), run(5), run(6)];
+    listed.forEach(a => twin(a));
+    await sync();
+    expect(upgradedIds()).toEqual(rowsFor(6, 5, 4, 3, 2));
+  });
+
+  it('spends no Garmin request of any kind on a run over the cap', async () => {
+    // The requests are what the cap exists to bound, not the writes.
+    stravaBacklog([1, 2, 3, 4, 5, 6, 7]);
+    await sync();
+
+    const touched = new Set(fetched.map(f => Number(f.split(':')[1])));
+    expect([...touched].sort()).toEqual([603, 604, 605, 606, 607]);
+    expect(savedStreams.map(s => s.activityId)).toEqual(rowsFor(7, 6, 5, 4, 3));
+  });
+
+  it('writes each run onto its own row when new runs share the batch', async () => {
+    // New runs and upgrades are built in one list and sliced apart again, so an
+    // off-by-one here puts one day's laps on another day's row.
+    stravaBacklog([4, 1, 7, 3, 6, 2, 5]);
+    listed.splice(2, 0, run(20));
+    listed.push(run(21));
+    await sync();
+
+    expect(updates.map(u => [u.id, u.patch.garmin_activity_id, u.patch.distance])).toEqual(
+      [7, 6, 5, 4, 3].map(d => [`row-${600 + d}`, 600 + d, 10000 + d]),
+    );
+  });
+
+  it('never caps new runs, and new runs never use up the cap', async () => {
+    const fresh = [11, 12, 13, 14, 15, 16, 17];
+    stravaBacklog([1, 2, 3, 4, 5, 6, 7]);
+    listed.push(...fresh.map(d => run(d)));
+    const body = await sync();
+
+    expect(upserts).toHaveLength(1);
+    expect(upserts[0].map(r => r.garmin_activity_id)).toEqual(fresh.map(d => 600 + d));
+    expect(body.synced).toBe(fresh.length);
+    expect(body.results[0]).toMatchObject({ synced: fresh.length, upgradedFromStrava: CAP });
+    expect(upgradedIds()).toEqual(rowsFor(7, 6, 5, 4, 3));
+    expect(detailFetches()).toHaveLength(fresh.length + CAP);
+  });
+
+  it('does not let a skipped twin take a slot', async () => {
+    // The newest three already hold a copy that isn't ours to replace. If they
+    // counted, the sync would upgrade two and the backlog would stall behind them.
+    stravaBacklog([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    twin(listed[8], 'garmin');
+    twin(listed[7], 'manual');
+    twin(listed[6], null);
+    await sync();
+    expect(upgradedIds()).toEqual(rowsFor(6, 5, 4, 3, 2));
+  });
+
+  it('drains the backlog over successive syncs, each run once', async () => {
+    stravaBacklog(Array.from({ length: 12 }, (_, i) => i + 1));
+    const perSync: string[][] = [];
+    for (let i = 0; i < 4; i++) {
+      updates = [];
+      await sync();
+      perSync.push(upgradedIds());
+      // What the write did to the row: it is Garmin's now, so it isn't eligible again.
+      for (const u of updates) twin(listed.find(a => `row-${a.activityId}` === u.id)!, u.patch.source);
+    }
+    expect(perSync).toEqual([rowsFor(12, 11, 10, 9, 8), rowsFor(7, 6, 5, 4, 3), rowsFor(2, 1), []]);
+  });
+
+  it('counts a failed upgrade against the cap, and reports only what landed', async () => {
+    // Its Garmin requests are already spent, so an older run is not pulled in to
+    // replace it; the row is still Strava's and simply comes round next sync.
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      stravaBacklog([1, 2, 3, 4, 5, 6, 7]);
+      failingRows.add('row-606');
+      const body = await sync();
+
+      expect(upgradedIds()).toEqual(rowsFor(7, 5, 4, 3));
+      expect(body.results[0].upgradedFromStrava).toBe(4);
+      expect(detailFetches()).toHaveLength(CAP);
+      // No trace is saved against a row that still holds Strava's copy.
+      expect(savedStreams.map(s => s.activityId)).toEqual(rowsFor(7, 5, 4, 3));
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('is per athlete: one backlog does not use up the next athlete\'s cap', async () => {
+    athletes = ['athlete-1', 'athlete-2'].map(id => ({ id, name: id, garmin_auth: { email: 'x' } }));
+    stravaBacklog([1, 2, 3, 4, 5, 6, 7]);
+    const body = await sync({}); // the cron's all-athletes pass
+
+    expect(body.results.map((r: any) => [r.athleteId, r.upgradedFromStrava])).toEqual([
+      ['athlete-1', CAP],
+      ['athlete-2', CAP],
+    ]);
+    expect(upgradedIds()).toEqual([...rowsFor(7, 6, 5, 4, 3), ...rowsFor(7, 6, 5, 4, 3)]);
   });
 });
 
