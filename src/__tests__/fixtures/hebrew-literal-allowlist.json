@@ -20,7 +20,6 @@
   "app/(app)/dashboard/people/page.tsx",
   "app/(app)/dashboard/photos/page.tsx",
   "app/(app)/dashboard/plan/new/PlanVerifyCard.tsx",
-  "app/(app)/dashboard/plan/new/QualityDays.tsx",
   "app/(app)/dashboard/plan/new/page.tsx",
   "app/(app)/dashboard/practice-attendance/page.tsx",
   "app/(app)/dashboard/profile/page.tsx",
