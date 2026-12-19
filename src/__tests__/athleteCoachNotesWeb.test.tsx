@@ -133,7 +133,8 @@ describe('flag coach_notes_athlete_web', () => {
     // The only link to the page sits inside `{coachNotesWeb && (` … `)}`.
     const guard = src.lastIndexOf('{coachNotesWeb && (', row);
     expect(guard).toBeGreaterThan(0);
-    expect(src.slice(guard, row)).not.toContain(')}');
+    // Nothing between the guard and the link but the row's own opening tag (no closing `)}` line).
+    expect(src.slice(guard, row)).toMatch(/^\{coachNotesWeb && \(\s*<InsetRow [^>]*$/);
     expect(src.split('/dashboard/profile/coach-notes').length - 1).toBe(1);
   });
 
