@@ -17,8 +17,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { NAMES_KEY, PhotosLoading } from '@/components/photos/PhotosLoading';
 import { ArrowRight, ImageOff, Search, X, MoreHorizontal, Play } from 'lucide-react';
-import { preload } from 'swr';
-import { apiFetcher, useApi } from '@/lib/api';
+import { preloadApi, useApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { sessionDayLabel } from '@/lib/quality-session/photos';
 import { MediaViewer, type MediaItem } from '@/components/photos/MediaViewer';
@@ -82,7 +81,7 @@ function Cover({ src, blur, className }: { src?: string; blur?: string | null; c
 }
 
 /** Start a folder's listing before the tap lands (a finger down is ~100 ms ahead of the click). */
-const prefetchFolder = (id: string) => { preload(`/api/photos/browse/folder?id=${encodeURIComponent(id)}`, apiFetcher); };
+const prefetchFolder = (id: string) => { preloadApi(`/api/photos/browse/folder?id=${encodeURIComponent(id)}`); };
 
 /** Holding a finger down this long opens the folder's menu (FolderMenu) instead of the folder. */
 const LONG_PRESS_MS = 480;

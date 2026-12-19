@@ -12,8 +12,7 @@
  */
 
 import { useEffect, useState } from 'react';
-import { preload } from 'swr';
-import { apiFetcher } from '@/lib/api';
+import { preloadApi } from '@/lib/api';
 import { runRecordsKey, takeActivityAthlete } from '@/lib/activity/open-hint';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
@@ -57,7 +56,7 @@ export default function ActivityDetailPage() {
   // so the records card's request goes out with the details instead of after them.
   useEffect(() => {
     const athlete = takeActivityAthlete(activityId);
-    if (athlete) preload(runRecordsKey(athlete, activityId), apiFetcher);
+    if (athlete) preloadApi(runRecordsKey(athlete, activityId));
   }, [activityId]);
 
   // No athleteId to pass — arriving here from a feed card, the activity uuid is
