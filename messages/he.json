@@ -12984,5 +12984,42 @@
     "howBook": "איך קובעים",
     "howItWorks": "איך זה עובד",
     "code": "קוד"
+  },
+  "notificationRouting": {
+    "actionFailed": "הפעולה נכשלה",
+    "adminOnlyBody": "כאן נקבע מי מקבל דיווח על באג או על כאב, ולכן רק מנהל רואה ומשנה את זה.",
+    "adminOnlyTitle": "המסך הזה למנהלים בלבד",
+    "channelsOn": "{on} מתוך {total} ערוצים",
+    "clearSearch": "ניקוי החיפוש",
+    "footnote": "הניתוב שלמעלה קובע למי ההתראה נשלחת. המתגים כאן הם ההעדפות האישיות של כל אחד — אותם מתגים שהוא רואה אצלו בהגדרות — ואם הוא כיבה את ערוץ הניהול, הוא לא יקבל גם אם הוא מנותב.",
+    "inClub": "{count} במועדון",
+    "kindsCount": "{count, plural, one {סוג התראה אחד} other {# סוגי התראות}}",
+    "loadFailedBody": "כדאי לרענן. אם זה חוזר, זו תקלה בשרת.",
+    "loadFailedTitle": "לא הצלחנו לטעון את ההתראות",
+    "lockedBody": "צריך להריץ את <file></file> ב-Supabase SQL editor. עד אז כל ההתראות האלה נשלחות למנהלים בלבד — מה שמוצג למטה — ולא ניתן לשנות.",
+    "lockedTitle": "הטבלה עוד לא נוצרה",
+    "membersCount": "{count, plural, one {חבר מועדון אחד} other {# חברי מועדון}}",
+    "migrationMissing": "צריך להריץ קודם את המיגרציה 099 ב-Supabase.",
+    "mutedByThem": "כיבה אצלו",
+    "noDevice": "ללא מכשיר",
+    "noResults": "אין תוצאות",
+    "nobodyGets": "אף אחד לא מקבל את ההתראה הזו",
+    "perPersonCaption": "מה כל אחד מקבל",
+    "prefsColumnMissing": "העמודה notification_prefs עוד לא נוצרה ב-Supabase.",
+    "roles": {
+      "academy_coach": "מאמן אקדמיה",
+      "academy_user": "אקדמיה",
+      "admin": "מנהל",
+      "coach": "מאמן",
+      "core_runner": "רץ גרעין",
+      "runner": "רץ",
+      "viewer": "צופה"
+    },
+    "searchPlaceholder": "חיפוש לפי שם או תפקיד",
+    "staffRoutedNote": "אילו התראות ניהול נשלחות אליו נקבע בניתוב שלמעלה, לפי התפקיד.",
+    "title": "התראות ניהול",
+    "unreachableBody": "{kinds} — אין להן נמען עם מכשיר רשום, או שהנמען כיבה את ערוץ הניהול אצלו.",
+    "unreachableTitle": "{count, plural, one {התראה אחת לא תגיע לאף אחד} other {# התראות לא יגיעו לאף אחד}}",
+    "whoGetsCaption": "מי מקבל כל התראה"
   }
 }

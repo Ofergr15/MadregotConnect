@@ -12984,5 +12984,42 @@
     "howBook": "How to book",
     "howItWorks": "How it works",
     "code": "Code"
+  },
+  "notificationRouting": {
+    "actionFailed": "Something went wrong",
+    "adminOnlyBody": "This is where you set who receives a bug or pain report, so only an admin can see and change it.",
+    "adminOnlyTitle": "This screen is for admins only",
+    "channelsOn": "{on} of {total} channels",
+    "clearSearch": "Clear search",
+    "footnote": "The routing above sets who an alert is sent to. The switches here are each person's own preferences — the same ones they see in their settings — and if they turned the management channel off, they won't receive it even when it is routed to them.",
+    "inClub": "{count} in the club",
+    "kindsCount": "{count, plural, one {# alert type} other {# alert types}}",
+    "loadFailedBody": "Try refreshing. If it happens again, it's a server problem.",
+    "loadFailedTitle": "We couldn't load the notifications",
+    "lockedBody": "Run <file></file> in the Supabase SQL editor. Until then all these alerts go to admins only — as shown below — and can't be changed.",
+    "lockedTitle": "The table hasn't been created yet",
+    "membersCount": "{count, plural, one {# club member} other {# club members}}",
+    "migrationMissing": "Run migration 099 in Supabase first.",
+    "mutedByThem": "turned off by them",
+    "noDevice": "No device",
+    "noResults": "No results",
+    "nobodyGets": "Nobody receives this alert",
+    "perPersonCaption": "What each person receives",
+    "prefsColumnMissing": "The notification_prefs column hasn't been created in Supabase yet.",
+    "roles": {
+      "academy_coach": "Academy coach",
+      "academy_user": "Academy",
+      "admin": "Admin",
+      "coach": "Coach",
+      "core_runner": "Core runner",
+      "runner": "Runner",
+      "viewer": "Viewer"
+    },
+    "searchPlaceholder": "Search by name or role",
+    "staffRoutedNote": "Which management alerts they receive is set in the routing above, by role.",
+    "title": "Management notifications",
+    "unreachableBody": "{kinds} — no recipient has a registered device, or the recipient turned the management channel off.",
+    "unreachableTitle": "{count, plural, one {# alert won't reach anyone} other {# alerts won't reach anyone}}",
+    "whoGetsCaption": "Who receives each alert"
   }
 }
