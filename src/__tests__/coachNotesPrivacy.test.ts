@@ -3,10 +3,12 @@ import { readdirSync, readFileSync, statSync } from 'fs';
 import { join, relative } from 'path';
 
 /**
- * Task 190 — private coach notes. The proof they never reach a member:
- *  1. the table is read by the notes routes and nothing else (a ratchet over src/);
- *  2. the runner, a teammate and a non-staff caller get 403 before any read;
- *  3. scope follows the pain-report scope (academy coach ≠ club runner).
+ * Task 190 coach notes, readers per owner decision E1 (19.12, CLAUDE.md "Recorded exposure
+ * change 19.12: coach note visible to the athlete"). EXACTLY these read a note:
+ *  - its author coach, the athlete it is about (read-only), a manager (admin / super user);
+ *  - nobody else: another coach, other staff, a teammate → 403 with no data; signed out → 401.
+ * Also: the table is read by the notes routes and nothing else (a ratchet over src/), and
+ * writes stay scoped staff only (the runner never writes).
  */
 
 const ROOT = join(__dirname, '..');
@@ -41,9 +43,11 @@ const teammate: Caller = { ...base, athleteId: 'a2' };
 const coach: Caller = { ...base, athleteId: 'c1', isStaff: true, role: 'coach', roles: ['coach'] };
 const otherCoach: Caller = { ...base, athleteId: 'c2', isStaff: true, role: 'coach', roles: ['coach'] };
 const academyCoach: Caller = { ...base, athleteId: 'ac', isStaff: true, role: 'academy_coach', roles: ['academy_coach'] };
+const academyManager: Caller = { ...base, athleteId: 'am', isStaff: true, role: 'runner', roles: ['runner', 'academy_manager'] };
 const admin: Caller = { ...base, athleteId: 'ad', isStaff: true, role: 'admin', roles: ['admin'] };
+const superUser: Caller = { ...base, athleteId: 'su', isSuperUser: true };
 
-let caller: Caller;
+let caller: Caller | null;
 let reads: string[];
 let writes: Array<{ table: string; op: string; row: Record<string, unknown> }>;
 let notes: Array<Record<string, unknown>>;
@@ -51,10 +55,15 @@ let missing: boolean;
 
 vi.mock('@/lib/auth/self-or-staff', async () => {
   const { NextResponse } = await import('next/server');
+  const signedOut = () => ({ denied: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }), caller: base });
   return {
-    requireStaffCaller: async () => (caller.isStaff || caller.isSuperUser
-      ? { denied: null, caller }
-      : { denied: NextResponse.json({ error: 'Staff access required' }, { status: 403 }), caller }),
+    resolveVerifiedCaller: async () => (caller ? { denied: null, caller } : signedOut()),
+    requireStaffCaller: async () => {
+      if (!caller) return signedOut();
+      return caller.isStaff || caller.isSuperUser
+        ? { denied: null, caller }
+        : { denied: NextResponse.json({ error: 'Staff access required' }, { status: 403 }), caller };
+    },
   };
 });
 vi.mock('@/lib/academy/trainee-coaches', () => ({ coachIdsOf: async () => [] }));
@@ -77,7 +86,7 @@ vi.mock('@/lib/supabase/server', () => ({
         update: (row: Record<string, unknown>) => { writes.push({ table, op: 'update', row }); return q; },
         single: async () => ({ data: err() ? null : match()[0] ?? null, error: err() }),
         maybeSingle: async () => {
-          if (table === 'athletes') return { data: { is_academy: false }, error: null };
+          if (table === 'athletes') return { data: { is_academy: false, id: 'c1', name: 'Coach One' }, error: null };
           return { data: err() ? null : match()[0] ?? null, error: err() };
         },
         then: (ok: (v: unknown) => unknown) => {
@@ -108,27 +117,92 @@ beforeEach(() => {
   ];
 });
 
-describe('members never see notes', () => {
-  for (const [who, c] of [['the runner', runner], ['a teammate', teammate]] as const) {
-    it(`${who} gets 403 on every verb, nothing read`, async () => {
+const bodies = async (res: Response) => JSON.stringify(await res.json().catch(() => null));
+
+describe('E1 19.12: exactly the author coach, the athlete and managers read a note', () => {
+  const allowed: Array<[string, Caller]> = [['the author coach', coach], ['the athlete', runner], ['an admin', admin], ['the super user', superUser]];
+  for (const [who, c] of allowed) {
+    it(`${who} → 200 on the note and the list`, async () => {
       caller = c;
-      expect((await list.GET(req(), P)).status).toBe(403);
-      expect((await list.POST(req('POST', { body: 'x' }), P)).status).toBe(403);
-      expect((await one.PATCH(req('PATCH', { body: 'x' }), PN())).status).toBe(403);
-      expect((await one.DELETE(req('DELETE'), PN())).status).toBe(403);
-      expect(reads).toEqual([]);
-      expect(writes).toEqual([]);
+      const one1 = await one.GET(req(), PN());
+      expect(one1.status).toBe(200);
+      expect((await one1.json()).note).toMatchObject({ id: 'n1', body: 'old knee issue' });
+      const l = await list.GET(req(), P);
+      expect(l.status).toBe(200);
+      expect((await l.json()).notes.map((n: { id: string }) => n.id)).toEqual(['n1']);
     });
   }
-  it('staff cannot read notes about themselves', async () => {
-    caller = { ...coach, athleteId: 'a1' };
-    expect((await list.GET(req(), P)).status).toBe(403);
-    expect(reads.includes('athlete_coach_notes')).toBe(false);
+  const refusedBeforeRead: Array<[string, Caller]> = [['a teammate', teammate], ['an academy coach (other staff role)', academyCoach], ['the academy manager (other staff role)', academyManager]];
+  for (const [who, c] of refusedBeforeRead) {
+    it(`${who} → 403 with no data, nothing read`, async () => {
+      caller = c;
+      const r1 = await one.GET(req(), PN());
+      expect(r1.status).toBe(403);
+      expect(await bodies(r1)).not.toContain('knee');
+      const r2 = await list.GET(req(), P);
+      expect(r2.status).toBe(403);
+      expect(await bodies(r2)).not.toContain('knee');
+      expect(reads.includes('athlete_coach_notes')).toBe(false);
+    });
+  }
+  it('another coach (not the author) → 403 on the note; the list holds none of it', async () => {
+    caller = otherCoach;
+    const r1 = await one.GET(req(), PN());
+    expect(r1.status).toBe(403);
+    expect(await bodies(r1)).not.toContain('knee');
+    const r2 = await list.GET(req(), P);
+    expect(r2.status).toBe(200);
+    const j = await r2.json();
+    expect(j.notes).toEqual([]);
+    expect(JSON.stringify(j)).not.toContain('knee');
   });
-  it('an academy coach does not see a club runner\'s notes', async () => {
-    caller = academyCoach;
-    expect((await list.GET(req(), P)).status).toBe(403);
-    expect(reads.includes('athlete_coach_notes')).toBe(false);
+  it('another coach sees the notes they wrote themselves', async () => {
+    caller = otherCoach;
+    notes.push({ id: 'n4', athlete_id: 'a1', author_id: 'c2', body: 'mine', created_at: '2026-11-04', edited_at: null, deleted_at: null });
+    expect((await (await list.GET(req(), P)).json()).notes.map((n: { id: string }) => n.id)).toEqual(['n4']);
+    expect((await one.GET(req(), PN('n4'))).status).toBe(200);
+  });
+  it('signed out → 401 on every verb', async () => {
+    caller = null;
+    expect((await one.GET(req(), PN())).status).toBe(401);
+    expect((await list.GET(req(), P)).status).toBe(401);
+    expect((await list.POST(req('POST', { body: 'x' }), P)).status).toBe(401);
+    expect((await one.PATCH(req('PATCH', { body: 'x' }), PN())).status).toBe(401);
+    expect((await one.DELETE(req('DELETE'), PN())).status).toBe(401);
+    expect(reads).toEqual([]);
+  });
+});
+
+describe('the athlete reads, never writes', () => {
+  it('the runner: notes come back read-only; every write is 403, nothing written', async () => {
+    caller = runner;
+    const j = await (await list.GET(req(), P)).json();
+    expect(j.readOnly).toBe(true);
+    expect(j.notes[0].canEdit).toBe(false);
+    expect((await list.POST(req('POST', { body: 'x' }), P)).status).toBe(403);
+    expect((await one.PATCH(req('PATCH', { body: 'x' }), PN())).status).toBe(403);
+    expect((await one.DELETE(req('DELETE'), PN())).status).toBe(403);
+    expect(writes).toEqual([]);
+  });
+  it('a teammate cannot write either', async () => {
+    caller = teammate;
+    expect((await list.POST(req('POST', { body: 'x' }), P)).status).toBe(403);
+    expect((await one.PATCH(req('PATCH', { body: 'x' }), PN())).status).toBe(403);
+    expect((await one.DELETE(req('DELETE'), PN())).status).toBe(403);
+    expect(reads).toEqual([]);
+    expect(writes).toEqual([]);
+  });
+  it('staff reading notes about themselves are the athlete: read-only, no writes', async () => {
+    caller = { ...admin, athleteId: 'a1' };
+    const j = await (await list.GET(req(), P)).json();
+    expect(j.notes.map((n: { id: string; canEdit: boolean }) => [n.id, n.canEdit])).toEqual([['n1', false]]);
+    expect((await list.POST(req('POST', { body: 'x' }), P)).status).toBe(403);
+    expect((await one.PATCH(req('PATCH', { body: 'x' }), PN())).status).toBe(403);
+    expect(writes).toEqual([]);
+  });
+  it('a note of another athlete is 404 to the runner', async () => {
+    caller = runner;
+    expect((await one.GET(req(), PN('n3'))).status).toBe(404);
   });
 });
 
@@ -145,9 +219,8 @@ describe('staff notes', () => {
   it('POST without a body → 400', async () => {
     expect((await list.POST(req('POST', { body: '  ' }), P)).status).toBe(400);
   });
-  it('another coach may read but not edit someone else\'s note; an admin may', async () => {
+  it('another coach may not edit someone else\'s note; an admin may', async () => {
     caller = otherCoach;
-    expect((await list.GET(req(), P)).status).toBe(200);
     expect((await one.PATCH(req('PATCH', { body: 'x' }), PN())).status).toBe(403);
     caller = admin;
     expect((await one.PATCH(req('PATCH', { body: 'updated' }), PN())).status).toBe(200);
