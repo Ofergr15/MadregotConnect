@@ -138,6 +138,173 @@ describe('traceFromStream', () => {
   });
 });
 
+// The pause rule in `movingTimeAxis`: a sample gap of >= 5 s (PAUSE_MIN_SEC) across
+// which distance moved <= 2 m (PAUSE_MAX_M) is the watch stopped, and the whole gap
+// comes out of the moving clock. Note the "2m" is METRES — there is no upper bound
+// on the pause length, so a 2-minute (or 20-minute) stop is removed just the same.
+describe('traceFromStream pause compression', () => {
+  const nonDecreasing = (xs: number[]) => xs.every((x, i) => i === 0 || x >= xs[i - 1]);
+  const closeTo = (actual: number[], expected: number[]) => {
+    expect(actual).toHaveLength(expected.length);
+    actual.forEach((x, i) => expect(x).toBeCloseTo(expected[i], 9));
+  };
+
+  describe('time boundary at 5 s', () => {
+    it('keeps a 4.9 s standstill', () => {
+      const trace = traceFromStream({ t: [0, 10, 14.9, 20], d: [0, 40, 40, 60] })!;
+      closeTo(trace.t, [0, 10, 14.9, 20]);
+    });
+
+    it('removes an exactly 5 s standstill', () => {
+      const trace = traceFromStream({ t: [0, 10, 15, 20], d: [0, 40, 40, 60] })!;
+      expect(trace.t).toEqual([0, 10, 10, 15]);
+    });
+
+    it('removes a 5.1 s standstill', () => {
+      const trace = traceFromStream({ t: [0, 10, 15.1, 20], d: [0, 40, 40, 60] })!;
+      closeTo(trace.t, [0, 10, 10, 14.9]);
+    });
+  });
+
+  // Pinned: the brief read "<= 2m" as two minutes, but the module's rule is two
+  // METRES and has no maximum duration. 119.9 / 120 / 120.1 s all compress alike.
+  describe('around 120 s (no upper time bound)', () => {
+    it.each([119.9, 120, 120.1])('removes a %s s standstill in full', pause => {
+      const trace = traceFromStream({ t: [0, 10, 10 + pause, 15 + pause], d: [0, 40, 40, 60] })!;
+      closeTo(trace.t, [0, 10, 10, 15]);
+    });
+
+    it('removes a 20-minute standstill too', () => {
+      const trace = traceFromStream({ t: [0, 10, 1210, 1215], d: [0, 40, 41, 60] })!;
+      expect(trace.t).toEqual([0, 10, 10, 15]);
+    });
+  });
+
+  describe('distance boundary at 2 m', () => {
+    it('removes a gap that drifted 1.9 m', () => {
+      const trace = traceFromStream({ t: [0, 10, 40, 45], d: [0, 100, 101.9, 120] })!;
+      expect(trace.t).toEqual([0, 10, 10, 15]);
+    });
+
+    it('removes a gap that drifted exactly 2 m', () => {
+      const trace = traceFromStream({ t: [0, 10, 40, 45], d: [0, 100, 102, 120] })!;
+      expect(trace.t).toEqual([0, 10, 10, 15]);
+    });
+
+    it('keeps a gap that covered 2.1 m (a downsampled slow stretch)', () => {
+      const trace = traceFromStream({ t: [0, 10, 40, 45], d: [0, 100, 102.1, 120] })!;
+      expect(trace.t).toEqual([0, 10, 40, 45]);
+    });
+  });
+
+  it('accumulates several pauses', () => {
+    // pauses of 30 s (at 100 m) and 60 s (at 300 m), with running in between
+    const t = [0, 20, 50, 70, 90, 150, 170];
+    const d = [0, 100, 100, 200, 300, 301, 400];
+    const trace = traceFromStream({ t, d })!;
+    expect(trace.t).toEqual([0, 20, 20, 40, 60, 60, 80]);
+    expect(trace.d).toEqual(d);
+  });
+
+  it('treats consecutive pause gaps as one longer pause', () => {
+    const trace = traceFromStream({ t: [0, 10, 20, 30, 40, 45], d: [0, 50, 50, 51, 51, 70] })!;
+    expect(trace.t).toEqual([0, 10, 10, 10, 10, 15]);
+  });
+
+  it('compresses a pause at the very start', () => {
+    const trace = traceFromStream({ t: [0, 45, 50, 55], d: [0, 0, 20, 40] })!;
+    expect(trace.t).toEqual([0, 0, 5, 10]);
+    expect(trace.d).toEqual([0, 0, 20, 40]);
+  });
+
+  it('compresses a pause at the start when the origin is prepended', () => {
+    // first sample at 3 m: the origin point is added with t[0], then the 40 s stop goes
+    const trace = traceFromStream({ t: [0, 40, 45, 50], d: [3, 3, 7, 11] })!;
+    expect(trace.d).toEqual([0, 3, 3, 7, 11]);
+    expect(trace.t).toEqual([0, 0, 0, 5, 10]);
+  });
+
+  it('compresses a pause at the very end', () => {
+    const trace = traceFromStream({ t: [0, 5, 10, 300], d: [0, 20, 40, 40] })!;
+    expect(trace.t).toEqual([0, 5, 10, 10]);
+  });
+
+  it('leaves a pause-free stream untouched, including a non-zero start time', () => {
+    const t = [100, 101, 102, 103, 104];
+    const d = [0, 3, 6, 9, 12];
+    const trace = traceFromStream({ t, d })!;
+    expect(trace.t).toEqual(t);
+    expect(trace.d).toEqual(d);
+  });
+
+  it('subtracts the pause relative to a non-zero start time', () => {
+    const trace = traceFromStream({ t: [100, 110, 140, 150], d: [0, 50, 50, 100] })!;
+    expect(trace.t).toEqual([100, 110, 110, 120]);
+  });
+
+  it('returns null for empty, missing and single-sample streams', () => {
+    expect(traceFromStream(null)).toBeNull();
+    expect(traceFromStream(undefined)).toBeNull();
+    expect(traceFromStream({ t: [], d: [] })).toBeNull();
+    expect(traceFromStream({ t: [0], d: [0] })).toBeNull();
+  });
+
+  it('handles the shortest stream: two samples that are one pause', () => {
+    const trace = traceFromStream({ t: [0, 60], d: [0, 0] })!;
+    expect(trace.t).toEqual([0, 0]);
+    expect(trace.d).toEqual([0, 0]);
+    expect(trace.resolutionM).toBe(1); // no positive gaps -> floor of 1 m
+  });
+
+  it('handles the shortest stream: two samples with movement', () => {
+    const trace = traceFromStream({ t: [0, 60], d: [0, 200] })!;
+    expect(trace.t).toEqual([0, 60]);
+  });
+
+  it('keeps distance and moving time non-decreasing after compression', () => {
+    // 1 Hz running with stops sprinkled in: a red light, a short halt, a long break,
+    // a slow downsampled stretch and a stop at the end
+    const t: number[] = [];
+    const d: number[] = [];
+    let clock = 0;
+    let dist = 0;
+    const push = () => { t.push(clock); d.push(dist); };
+    push();
+    for (let i = 1; i <= 400; i++) {
+      if (i === 50) clock += 45;          // red light
+      else if (i === 120) clock += 3;     // brief halt, kept
+      else if (i === 200) clock += 228;   // long break
+      else if (i === 300) { clock += 30; dist += 90; } // downsampled, kept
+      else if (i === 400) clock += 120;   // stop at the end
+      else { clock += 1; dist += 3.5; }
+      push();
+    }
+    const trace = traceFromStream({ t, d })!;
+    expect(nonDecreasing(trace.t)).toBe(true);
+    expect(nonDecreasing(trace.d)).toBe(true);
+    expect(trace.t).toHaveLength(t.length);
+    // removed exactly the three qualifying stops: 45 + 228 + 120
+    expect(t[t.length - 1] - trace.t[trace.t.length - 1]).toBe(45 + 228 + 120);
+    // every moving gap is no longer than the raw one
+    for (let i = 1; i < t.length; i++) {
+      expect(trace.t[i] - trace.t[i - 1]).toBeLessThanOrEqual(t[i] - t[i - 1]);
+    }
+  });
+
+  // Pinned current behaviour (possible bugs, not fixed here):
+  it('PINNED: a >= 5 s gap where distance went BACKWARDS is treated as a pause', () => {
+    // a GPS correction pulling the cumulative distance back 50 m counts as "<= 2 m moved"
+    const trace = traceFromStream({ t: [0, 10, 20, 25], d: [0, 100, 50, 70] })!;
+    expect(trace.t).toEqual([0, 10, 10, 15]);
+    expect(trace.d).toEqual([0, 100, 50, 70]); // d is passed through, not made monotonic
+  });
+
+  it('PINNED: a series with a valid d but no t array throws instead of returning null', () => {
+    const bad = { d: [0, 1, 2] } as unknown as Parameters<typeof traceFromStream>[0];
+    expect(() => traceFromStream(bad)).toThrow(TypeError);
+  });
+});
+
 describe('paceOverWindow', () => {
   const trace = traceFromLaps(sundayLaps)!;
 
