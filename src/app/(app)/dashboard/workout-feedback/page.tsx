@@ -7,7 +7,8 @@ import { apiHeaders } from '@/lib/api';
 import { WAITING_DAYS, groupByRunner, isWaiting, type RunnerGroup } from '@/lib/feedback/waiting';
 import { MessageSquare, AlertTriangle, MessageCircle, Bell } from 'lucide-react';
 import { feelInfo, rpeHex, rpeLabel } from '@/lib/feedback-scales';
-import { cn, resolveGroup, memberPackName, formatActivityDateWith } from '@/lib/utils';
+import { cn, resolveGroup, memberPackName } from '@/lib/utils';
+import { runDate, sentDate, feedbackCardDate } from './feedback-dates';
 import { useApi } from '@/lib/api';
 import { SkeletonList, SegmentedControl, Card, EmptyState } from '@/components/ui';
 import { FeedbackThread, type ThreadMessage } from '@/components/FeedbackThread';
@@ -131,7 +132,6 @@ export default function WorkoutFeedbackPage() {
   );
 }
 
-const shortDate = (iso: string) => new Date(iso).toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric', timeZone: 'Asia/Jerusalem' });
 const count = (n: number, one: string, many: string) => (n === 1 ? one : `${n} ${many}`);
 
 function Avatar({ person, size = 44 }: { person: FeedbackItem; size?: number }) {
@@ -151,7 +151,7 @@ function Line({ it }: { it: FeedbackItem }) {
   return (
     <p className="flex items-start gap-1.5 py-1 text-[13.5px] leading-snug text-ink-700">
       <Icon className={cn('mt-0.5 h-3.5 w-3.5 shrink-0', it.pain ? 'text-accent-red' : 'text-brand-600')} />
-      <span className="min-w-0"><bdi className="font-bold">{shortDate(it.createdAt)}</bdi> · <span dir="auto">{text}</span></span>
+      <span className="min-w-0"><bdi className="font-bold">{sentDate(it.createdAt)}</bdi> · <span dir="auto">{text}</span></span>
     </p>
   );
 }
@@ -160,7 +160,7 @@ function RunnerCard({ group, person, onOpen }: { group: RunnerGroup<FeedbackItem
   const parts = [
     group.pain > 0 && count(group.pain, 'דיווח כאב', 'דיווחי כאב'),
     group.asks > 0 && count(group.asks, 'בקשת משוב', 'בקשות משוב'),
-    group.since && `מחכה מ־${shortDate(group.since)}`,
+    group.since && `מחכה מ־${sentDate(group.since)}`,
   ].filter(Boolean);
   return (
     <Card variant="solid">
@@ -191,7 +191,7 @@ function AnsweredCard({ group, person, onOpen }: { group: RunnerGroup<FeedbackIt
         <Avatar person={person} />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[15.5px] font-extrabold text-ink-900" dir="auto">{person.name}</span>
-          <span className="block text-xs text-ink-400">ענית · <bdi>{group.lastAnsweredAt ? shortDate(group.lastAnsweredAt) : ''}</bdi></span>
+          <span className="block text-xs text-ink-400">ענית · <bdi>{group.lastAnsweredAt ? sentDate(group.lastAnsweredAt) : ''}</bdi></span>
         </span>
         <ChevronLeft className="h-4 w-4 shrink-0 text-ink-300" />
       </button>
@@ -247,7 +247,7 @@ function RunnerDetail({ group, person, onBack, onDone }: {
         <div className="min-w-0">
           <p className="truncate text-xl font-black text-ink-900" dir="auto">{person.name}</p>
           <p className="text-[13px] text-ink-400">
-            {group.waiting.length ? <>{count(group.waiting.length, 'דבר אחד מחכה לתשובה', 'דברים מחכים לתשובה')}{group.since ? <> · מ־<bdi>{shortDate(group.since)}</bdi></> : null}</> : 'אין משהו שמחכה'}
+            {group.waiting.length ? <>{count(group.waiting.length, 'דבר אחד מחכה לתשובה', 'דברים מחכים לתשובה')}{group.since ? <> · מ־<bdi>{sentDate(group.since)}</bdi></> : null}</> : 'אין משהו שמחכה'}
           </p>
         </div>
       </div>
@@ -390,7 +390,7 @@ function AllFeedback() {
 
 function MissingCard({ m }: { m: MissingEntry }) {
   const rg = m.squad ? resolveGroup(m.squad) : null;
-  const dateStr = m.startTime ? formatActivityDateWith(m.startTime, 'he-IL', { day: 'numeric', month: 'short' }) : '';
+  const dateStr = m.startTime ? runDate(m.startTime) : '';
   const km = m.distance != null ? (m.distance / 1000).toFixed(1) : null;
 
   return (
@@ -442,8 +442,7 @@ function MissingCard({ m }: { m: MissingEntry }) {
 function FeedbackCard({ it }: { it: FeedbackItem }) {
   const feel = feelInfo(it.feel);
   const rg = it.squad ? resolveGroup(it.squad) : null;
-  const when = it.startTime || it.createdAt;
-  const dateStr = when ? new Date(when).toLocaleDateString('he-IL', { day: 'numeric', month: 'short' }) : '';
+  const dateStr = feedbackCardDate(it);
   const km = it.distance != null ? (it.distance / 1000).toFixed(1) : null;
 
   const viewerEmail = typeof window !== 'undefined'
