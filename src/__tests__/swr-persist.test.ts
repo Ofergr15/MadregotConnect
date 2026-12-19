@@ -291,3 +291,280 @@ describe('a browser or a server without usable storage', () => {
     expect(written()).toBeNull();
   });
 });
+
+/**
+ * Issue #291: the identity and release rules, end to end, as a privacy matrix. One
+ * person's club data must never paint on another person's screen; each case below is
+ * a way the stored blob and the browser's current identity can disagree.
+ */
+describe('identity and release guarantees (#291)', () => {
+  const runner = { id: 'b2', name: 'Synthetic Runner', tag: 'runner' } as never;
+
+  describe('a stored cache whose identity does not match is deleted and never served', () => {
+    it.each([
+      ['another athlete', 'a1|', { athlete_id: 'a2' }],
+      ['another coach (email-only sign-in)', '|coach1@example.test', { coach_email: 'coach2@example.test' }],
+      ['the same athlete under another coach email', 'a1|coach1@example.test', { athlete_id: 'a1', coach_email: 'coach2@example.test' }],
+      ['the same email but another athlete', 'a1|coach@example.test', { athlete_id: 'a2', coach_email: 'coach@example.test' }],
+      ['an athlete id where an email was stored', '|a1', { athlete_id: 'a1' }],
+      ['a fuller identity than the one signed in now', 'a1|coach@example.test', { athlete_id: 'a1' }],
+      ['a view-as cache read by the admin themself', 'a1||as:b2', { athlete_id: 'a1' }],
+      ['a blob with no identity at all', '', { athlete_id: 'a1' }],
+    ])('%s', async (_name, storedId, keys) => {
+      for (const [k, v] of Object.entries(keys)) local.setItem(k, v);
+      seed([['/api/dashboard/weekly', { owner: 'someone else' }]], { id: storedId });
+      const page = await openPage();
+      const cache = page.persistedCacheProvider();
+
+      expect(cache.get('/api/dashboard/weekly')).toBeUndefined();
+      expect(local.getItem(STORAGE_KEY)).toBeNull();
+      // And the next page does not get it back from anywhere either.
+      leavePage();
+      const next = await openPage();
+      expect(next.persistedCacheProvider().get('/api/dashboard/weekly')).toBeUndefined();
+    });
+
+    it('applies to an older release just the same', async () => {
+      local.setItem('athlete_id', 'a2');
+      seed([['/api/auth/me', { role: 'admin' }]], { id: 'a1|', v: OLD_RELEASE });
+      const page = await openPage();
+
+      expect(page.persistedCacheProvider().get('/api/auth/me')).toBeUndefined();
+      expect(local.getItem(STORAGE_KEY)).toBeNull();
+    });
+  });
+
+  describe('a matching identity and release is restored', () => {
+    it.each([
+      ['an athlete', 'a1|', { athlete_id: 'a1' }],
+      ['an email-only coach', '|coach@example.test', { coach_email: 'coach@example.test' }],
+      ['an athlete who is also staff', 'a1|coach@example.test', { athlete_id: 'a1', coach_email: 'coach@example.test' }],
+    ])('%s', async (_name, storedId, keys) => {
+      for (const [k, v] of Object.entries(keys)) local.setItem(k, v);
+      seed([['/api/feed', { items: ['mine'] }], ['/api/groups', []]], { id: storedId });
+      const page = await openPage();
+      const cache = page.persistedCacheProvider();
+
+      expect(cache.get('/api/feed')).toEqual({ data: { items: ['mine'] } });
+      expect(cache.get('/api/groups')).toEqual({ data: [] });
+      expect(page.dropOlderReleaseCache()).toBe(false);
+    });
+
+    it('restores what was fetched while viewing as somebody only into that same view', async () => {
+      local.setItem('athlete_id', 'a1');
+      const admin = await openPage();
+      admin.startViewingAs(runner);
+      const viewing = await openPage();
+      viewing.persistedCacheProvider().set('/api/feed', { data: { owner: 'b2' } });
+      leavePage();
+      expect(written()?.id).toMatch(/\|as:b2$/);
+
+      const again = await openPage();
+      expect(again.persistedCacheProvider().get('/api/feed')).toEqual({ data: { owner: 'b2' } });
+      again.stopViewingAs();
+      const adminAgain = await openPage();
+      expect(adminAgain.persistedCacheProvider().get('/api/feed')).toBeUndefined();
+    });
+  });
+
+  describe('an APP_VERSION change', () => {
+    // The brief for #291 says "drops the cache". Since 2026-10-20 it deliberately does
+    // not on load (several releases a day left every open empty); it is restored and
+    // flagged, and dropped the moment a screen fails to read it. These pin that.
+    it('is restored for the same person, flagged as an older release', async () => {
+      local.setItem('athlete_id', 'a1');
+      seed([['/api/feed', { items: [1] }]], { v: OLD_RELEASE });
+      const page = await openPage();
+
+      expect(page.persistedCacheProvider().get('/api/feed')).toEqual({ data: { items: [1] } });
+      expect(page.dropOlderReleaseCache()).toBe(true);
+      expect(local.getItem(STORAGE_KEY)).toBeNull();
+    });
+
+    it('once dropped, is not written back by the debounce either', async () => {
+      local.setItem('athlete_id', 'a1');
+      seed([['/api/feed', { oldShape: true }]], { v: OLD_RELEASE });
+      const page = await openPage();
+      const cache = page.persistedCacheProvider();
+      page.dropOlderReleaseCache();
+      cache.set('/api/groups', { data: [] });
+      vi.advanceTimersByTime(2000);
+
+      expect(written()).toBeNull();
+    });
+
+    it('is rewritten under this release by the next save when nothing broke', async () => {
+      local.setItem('athlete_id', 'a1');
+      seed([['/api/feed', 1]], { v: OLD_RELEASE });
+      const page = await openPage();
+      page.persistedCacheProvider();
+      leavePage();
+
+      expect(written()).toEqual({ v: APP_VERSION, id: 'a1|', e: [['/api/feed', 1]] });
+    });
+  });
+
+  describe('corrupt or partial JSON', () => {
+    it.each([
+      ['truncated mid-write', `{"v":"${APP_VERSION}","id":"a1|","e":[["/api/feed",{"items":[`],
+      ['empty object', '{}'],
+      ['a bare number', '42'],
+      ['a bare string', '"a1|"'],
+      ['an array', '[["/api/feed",1]]'],
+      ['no entries', JSON.stringify({ v: APP_VERSION, id: 'a1|' })],
+      ['a null entry among good ones', JSON.stringify({ v: APP_VERSION, id: 'a1|', e: [['/api/feed', 1], null] })],
+    ])('%s: deleted, the app still starts', async (_name, raw) => {
+      local.setItem('athlete_id', 'a1');
+      local.setItem(STORAGE_KEY, raw);
+      const page = await openPage();
+
+      expect(() => page.persistedCacheProvider()).not.toThrow();
+      expect(written()).toBeNull();
+    });
+
+    it('skips an entry whose key is not a string, keeping the rest', async () => {
+      local.setItem('athlete_id', 'a1');
+      seed([[7, 'bad'], ['/api/feed', 1]]);
+      const page = await openPage();
+      const cache = page.persistedCacheProvider();
+
+      expect(cache.get('/api/feed')).toEqual({ data: 1 });
+      expect(Array.from(cache.keys())).toEqual(['/api/feed']);
+    });
+
+    it('a blob missing its version is treated as an older release, not trusted as this one', async () => {
+      local.setItem('athlete_id', 'a1');
+      local.setItem(STORAGE_KEY, JSON.stringify({ id: 'a1|', e: [['/api/feed', 1]] }));
+      const page = await openPage();
+      page.persistedCacheProvider();
+
+      expect(page.dropOlderReleaseCache()).toBe(true);
+    });
+  });
+
+  describe('storage unavailable', () => {
+    it('reading the identity throws: nothing is restored and nothing is written', async () => {
+      local.setItem('athlete_id', 'a1');
+      seed([['/api/feed', { items: ['a1 run'] }]]);
+      const page = await openPage();
+      const realSet = local.setItem.bind(local);
+      const realRemove = local.removeItem.bind(local);
+      const writes: string[] = [];
+      vi.stubGlobal('localStorage', {
+        getItem: () => { throw new Error('SecurityError'); },
+        setItem: (k: string, v: string) => { writes.push(k); realSet(k, v); },
+        removeItem: realRemove,
+      });
+      const cache = page.persistedCacheProvider();
+      cache.set('/api/groups', { data: [] });
+      leavePage();
+
+      expect(cache.get('/api/feed')).toBeUndefined();
+      expect(writes).toEqual([]);
+    });
+
+    it('the localStorage global itself is missing: memory-only, no throw', async () => {
+      const page = await openPage();
+      vi.stubGlobal('localStorage', undefined);
+      const cache = page.persistedCacheProvider();
+      cache.set('/api/feed', { data: 1 });
+
+      expect(() => leavePage()).not.toThrow();
+      expect(cache.get('/api/feed')).toEqual({ data: 1 });
+    });
+  });
+
+  describe('sign-out or an identity switch mid-session', () => {
+    it('a full sign-out (clearIdentityKeys) mid-session leaves nothing, and the debounce writes nothing back', async () => {
+      local.setItem('athlete_id', 'a1');
+      seed([['/api/feed', { items: ['a1 run'] }]]);
+      const page = await openPage();
+      const cache = page.persistedCacheProvider();
+      const { clearIdentityKeys } = await import('@/lib/auth/identity-keys');
+      clearIdentityKeys();
+      cache.set('/api/feed', { data: { items: ['a1 run', 'a1 run 2'] } });
+      vi.advanceTimersByTime(2000);
+      leavePage();
+
+      expect(written()).toBeNull();
+    });
+
+    it.each([
+      ['another athlete', { athlete_id: 'a1' }, { athlete_id: 'a2' }],
+      ['another coach', { coach_email: 'coach1@example.test' }, { coach_email: 'coach2@example.test' }],
+      ['another athlete under the same coach email', { athlete_id: 'a1', coach_email: 'c@example.test' }, { athlete_id: 'a2' }],
+    ])('switching to %s saves nothing, and the next page starts clean', async (_name, first, second) => {
+      for (const [k, v] of Object.entries(first)) local.setItem(k, v);
+      const page = await openPage();
+      const cache = page.persistedCacheProvider();
+      cache.set('/api/feed', { data: { owner: 'first' } });
+      for (const [k, v] of Object.entries(second)) local.setItem(k, v);
+      cache.set('/api/groups', { data: [] });
+      vi.advanceTimersByTime(2000);
+      leavePage();
+
+      expect(written()).toBeNull();
+      const next = await openPage();
+      expect(next.persistedCacheProvider().get('/api/feed')).toBeUndefined();
+    });
+
+    it('a sign-out and a different sign-in after a save never re-saves the first person', async () => {
+      local.setItem('athlete_id', 'a1');
+      const page = await openPage();
+      const cache = page.persistedCacheProvider();
+      cache.set('/api/feed', { data: { owner: 'a1' } });
+      vi.advanceTimersByTime(2000);
+      expect(written()?.id).toBe('a1|');
+
+      local.removeItem('athlete_id');
+      leavePage();
+      expect(written()).toBeNull();
+      local.setItem('athlete_id', 'b2');
+      cache.set('/api/groups', { data: [] });
+      leavePage();
+      expect(written()).toBeNull();
+    });
+
+    // ── POSSIBLE PRIVACY BUGS (#291) ─────────────────────────────────────────────
+    // `it.fails`: each asserts what SHOULD happen and is expected to fail today, so it
+    // stays green in CI and turns red the day the code is fixed (then drop `.fails`).
+    // Production code is deliberately not changed in this PR.
+
+    // `owner` is only set by a flush that sees an identity. A page opened signed out
+    // (owner '') where A signs in (soft navigation), fills the map, and signs out
+    // before any flush ran, then B signs in on the same page: the first flush sees
+    // owner '' and saves A's answers under B's name. The next page restores them to B.
+    it.fails('LEAK: A signs in and out before the first flush, then B signs in — B is served A\'s data', async () => {
+      const page = await openPage();
+      const cache = page.persistedCacheProvider();
+      local.setItem('athlete_id', 'a1');
+      cache.set('/api/dashboard/weekly', { data: { owner: 'a1' } });
+      local.removeItem('athlete_id'); // sign-out within the 1.5 s debounce
+      leavePage(); // flush with nobody signed in: clears, but leaves owner ''
+      local.setItem('athlete_id', 'b2');
+      cache.set('/api/groups', { data: [] });
+      vi.advanceTimersByTime(2000);
+
+      const next = await openPage();
+      expect(next.persistedCacheProvider().get('/api/dashboard/weekly')).toBeUndefined();
+    });
+
+    // samePerson() accepts a fingerprint that lost one key and then gained a different
+    // value for it, one step at a time: 'a1|c' → '|c' (same email) → 'a2|c' (owner
+    // '|c', so the id is "only completing"). Athlete a1's answers end up saved as a2's.
+    it.fails('LEAK: athlete id drifts a1 → (none) → a2 under one coach email — a2 is served a1\'s data', async () => {
+      local.setItem('athlete_id', 'a1');
+      local.setItem('coach_email', 'c@example.test');
+      const page = await openPage();
+      const cache = page.persistedCacheProvider();
+      cache.set('/api/dashboard/weekly', { data: { owner: 'a1' } });
+      local.removeItem('athlete_id');
+      leavePage();
+      local.setItem('athlete_id', 'a2');
+      leavePage();
+
+      const next = await openPage();
+      expect(next.persistedCacheProvider().get('/api/dashboard/weekly')).toBeUndefined();
+    });
+  });
+});
