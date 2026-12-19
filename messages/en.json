@@ -7225,9 +7225,9 @@
     },
     "ramp": {
       "tooFast": "Too fast",
-      "building": "Building",
+      "building": "Building fitness",
       "maintaining": "Maintaining",
-      "recovering": "Recovering",
+      "recovering": "Recovery",
       "easyWeek": "Easy week",
       "tooFastNote": "Above <m>8</m> a week raises the injury risk"
     },
@@ -7343,7 +7343,7 @@
         "title": "{when, select, tomorrow {{gender, select, other {How you're set for tomorrow}}} other {{gender, select, other {How you're set for today}}}}",
         "progress": "Progress",
         "daysOf": "<m>{seen}</m> of <m>{total}</m> days",
-        "learning": "Learning you, {n, plural, one {one more day} other {<m>#</m> more days}}",
+        "learning": "The app is learning you, {n, plural, one {one more day} other {<m>#</m> more days}}",
         "learningSay": "After <m>{total}</m> days of runs, one number and one word appear here. Until then, just run the plan.",
         "insufficient": "Not enough data",
         "insufficientSay": "Some recent runs have no heart rate, and without a test their pace cannot be priced. A test, or running with heart rate, fixes it.",

@@ -58,7 +58,7 @@ export interface RampWord {
 }
 
 /**
- * The build rate in words: ≥9 "מהר מדי", 5…8 "בונה", 0…4 "שומר על כושר", ≤−1 "מתאושש" —
+ * The build rate in words: ≥9 "מהר מדי", 5…8 "בניית כושר", 0…4 "שמירת כושר", ≤−1 "התאוששות" —
  * or "שבוע קל" when the coach planned this week easy.
  */
 export function rampWord(ramp: number, opts: { easyWeek?: boolean } = {}): RampWord {

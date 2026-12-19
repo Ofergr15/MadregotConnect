@@ -80,5 +80,8 @@ describe('trainee messages', () => {
     }
     expect(t('trainee.home.form.bandsLabel' as any)).not.toContain('אתה');
     expect(t('trainee.bands.fresh.meaning' as any)).toBe('מוכנות לאיכות או למרוץ');
+    // D-12c: the build-rate words are nouns too, and "learning" names the app.
+    expect(['building', 'maintaining', 'recovering'].map(k => t(`trainee.ramp.${k}` as any))).toEqual(['בניית כושר', 'שמירת כושר', 'התאוששות']);
+    expect((he as any).trainee.home.form.learning).toMatch(/^האפליקציה לומדת אותך, /);
   });
 });

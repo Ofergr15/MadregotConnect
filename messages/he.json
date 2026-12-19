@@ -7225,9 +7225,9 @@
     },
     "ramp": {
       "tooFast": "מהר מדי",
-      "building": "בונה",
-      "maintaining": "שומר על כושר",
-      "recovering": "מתאושש",
+      "building": "בניית כושר",
+      "maintaining": "שמירת כושר",
+      "recovering": "התאוששות",
       "easyWeek": "שבוע קל",
       "tooFastNote": "מעל <m>8</m> בשבוע מעלה סיכון לפציעה"
     },
@@ -7343,7 +7343,7 @@
         "title": "{when, select, tomorrow {{gender, select, female {איך את מגיעה למחר} male {איך אתה מגיע למחר} other {איך מגיעים למחר}}} other {{gender, select, female {איך את מגיעה להיום} male {איך אתה מגיע להיום} other {איך מגיעים להיום}}}}",
         "progress": "התקדמות",
         "daysOf": "<m>{seen}</m> מתוך <m>{total}</m> ימים",
-        "learning": "לומד אותך, עוד {n, plural, one {יום אחד} other {<m>#</m> ימים}}",
+        "learning": "האפליקציה לומדת אותך, עוד {n, plural, one {יום אחד} other {<m>#</m> ימים}}",
         "learningSay": "אחרי <m>{total}</m> ימים של ריצות יופיע כאן מספר אחד ומילה. עד אז, פשוט לרוץ לפי התוכנית.",
         "insufficient": "אין מספיק נתונים",
         "insufficientSay": "בחלק מהריצות האחרונות אין דופק, ובלי טסט אי אפשר לחשב מהקצב. טסט, או ריצה עם דופק, יסדרו את זה.",
