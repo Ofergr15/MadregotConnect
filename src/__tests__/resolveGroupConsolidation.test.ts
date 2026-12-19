@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { GROUP_HEX, resolveGroup } from '@/lib/utils';
+import { GROUP_HEX, GROUP_NEUTRAL_HEX, memberGroupName, memberPackName, resolveGroup } from '@/lib/utils';
 import { packOf as clubPackOf } from '@/lib/club-numbers/compute';
 import { LANE_HEX } from '@/components/attendance/model';
 import { PACK_COLORS } from '@/components/coach-space/Insights';
@@ -67,8 +67,8 @@ describe('ratchet: group colour/name derivation lives in resolveGroup', () => {
   });
 });
 
-// Behaviour of resolveGroup itself (issue #275). Where the current behaviour looks
-// wrong it is pinned as-is and marked PINNED, so a future fix flips these on purpose.
+// Behaviour of resolveGroup itself (issue #275). The quirks #1169 pinned are fixed
+// here (Ofergr15/MadregotConnect-native#313).
 describe('resolveGroup: name → group identity', () => {
   const at = (n?: string | null) => resolveGroup(n).index;
 
@@ -101,37 +101,46 @@ describe('resolveGroup: name → group identity', () => {
     expect(resolveGroup('').displayName).toBe('');
   });
 
-  it('an unknown name keeps its original text and gets neutral colours', () => {
+  it('an unknown name keeps its (trimmed) text and gets neutral colours and hex', () => {
     const g = resolveGroup('Sprinters');
     expect(g.index).toBe(-1);
     expect(g.displayName).toBe('Sprinters');
     expect(g.colors.chip.bg).toBe('bg-ink-300/20');
-    // PINNED: displayName is the raw input, not trimmed.
-    expect(resolveGroup('  Sprinters ').displayName).toBe('  Sprinters ');
-    // PINNED: unknown reports level 'medium' and group 2's blue hex while its class
-    // colours are neutral ink, so dots (hex) and chips (classes) disagree.
+    expect(resolveGroup('  Sprinters ').displayName).toBe('Sprinters');
+    // The dot (hex) and the chip (classes) agree: both neutral, never group 2's blue.
+    expect(g.hex).toBe(GROUP_NEUTRAL_HEX);
+    expect(GROUP_HEX).not.toContain(GROUP_NEUTRAL_HEX);
+    expect(resolveGroup(null).hex).toBe(GROUP_NEUTRAL_HEX);
+    // level has no "none" value; it stays 'medium' for unknown names.
     expect(g.level).toBe('medium');
-    expect(g.hex).toBe(GROUP_HEX[1]);
   });
 
-  it('PINNED: Hebrew names are not recognised, including the app\'s own labels', () => {
-    // memberPackName / memberGroupName produce these, but they do not round-trip.
-    for (const n of ['דבוקה 1', 'דבוקה 2', 'קבוצה 3', 'קבוצה א', 'דְּבוּקָה 1']) expect(at(n)).toBe(-1);
-    // Mixed text still works when an English alias is inside it.
+  it('recognises Hebrew names, including the app\'s own labels', () => {
+    expect(['דבוקה 1', 'דבוקה 2', 'קבוצה 3', 'קבוצה א', 'קבוצה ב', 'דבוקה ג', 'דְּבוּקָה 1', 'דבוקה1'].map(at)).toEqual([0, 1, 2, 0, 1, 2, 0, 0]);
     expect(at('דבוקה 1 - SUB 2:30')).toBe(0);
+    // memberPackName / memberGroupName output round-trips.
+    for (const n of ['Group 1', 'SUB 2:35', 'Group C']) {
+      expect(at(memberPackName(n))).toBe(at(n));
+      expect(at(memberGroupName(n))).toBe(at(n));
+    }
+    // Not a group: other numbers, or the word on its own.
+    expect(['דבוקה 4', 'דבוקה 12', 'קבוצה', 'קבוצת ריצה'].map(at)).toEqual([-1, -1, -1, -1]);
   });
 
-  it('PINNED: spacing variants are not normalised', () => {
-    expect(['Group1', 'GroupA', 'Group  1', 'Group\u00a01', 'Group-1', 'SUB 2.30', 'sub2:30'].map(at)).toEqual([-1, -1, -1, -1, -1, -1, -1]);
+  it('normalises spacing, separators and case', () => {
+    expect(['Group1', 'GroupA', 'Group  1', 'Group\u00a01', 'Group-1', 'group_2', 'SUB 2.30', 'sub2:30', 'SUB  2:45', 'sub 245'].map(at))
+      .toEqual([0, 0, 0, 0, 0, 1, 0, 0, 2, 2]);
   });
 
-  it('PINNED: substring matching gives false positives', () => {
-    expect(at('Group 10')).toBe(0);
-    expect(at('Group 12')).toBe(0);
-    expect(at('Group Academy')).toBe(0);
-    expect(at('Subgroup B')).toBe(1);
-    expect(at('Group Cats')).toBe(2);
-    // Conflicting aliases: the first match in 1 → 2 → 3 order wins.
+  it('matches whole tokens only (no substring false positives)', () => {
+    expect(['Group 10', 'Group 12', 'Group 4', 'Group Academy', 'Subgroup B', 'Group Cats', 'Group D', 'SUB 2:300', 'sub 2:351'].map(at))
+      .toEqual([-1, -1, -1, -1, -1, -1, -1, -1, -1]);
+    expect(resolveGroup('Group 10').hex).toBe(GROUP_NEUTRAL_HEX);
+    expect(at('Group 1 (Sunday)')).toBe(0);
+    expect(at('Morning - Group B')).toBe(1);
+  });
+
+  it('conflicting aliases: the lowest group wins, as before', () => {
     expect(at('Group A - SUB 2:35')).toBe(0);
     expect(at('Group C - SUB 2:30')).toBe(0);
     expect(at('Group 3 - SUB 2:35')).toBe(1);
