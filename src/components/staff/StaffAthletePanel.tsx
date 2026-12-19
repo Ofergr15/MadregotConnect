@@ -1,9 +1,11 @@
 'use client';
 
 import { useState } from 'react';
-import { Lock } from 'lucide-react';
+import Link from 'next/link';
+import { CalendarDays, Lock } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { apiHeaders, useApi } from '@/lib/api';
+import { useFeature } from '@/lib/features/use-feature';
 import { cn } from '@/lib/utils';
 import { useConfirm } from '@/components/ui/ConfirmStrip';
 import { FOLLOWUP_STATUSES, type FollowupStatus } from '@/lib/feedback/pain-followup';
@@ -28,6 +30,8 @@ const failed = { ok: false, status: 0 };
 export function StaffAthletePanel({ athleteId, viewerId }: { athleteId: string; viewerId: string | null | undefined }) {
   const t = useTranslations('staffAthlete');
   const { data: me } = useApi<MeLite>('/api/auth/me');
+  // TP §2 rank 3: the runner's month (staff/runner-month/[id]); its own route gates the scope.
+  const month = useFeature('coach_runner_month');
   if (!showStaffPanel(me, viewerId, athleteId)) return null;
   return (
     <section data-testid="staff-athlete-panel" aria-labelledby="staff-panel-title" className="space-y-3 rounded-[16px] border-[1.5px] border-dashed border-ink-300 bg-card p-3.5" dir="rtl">
@@ -36,6 +40,12 @@ export function StaffAthletePanel({ athleteId, viewerId }: { athleteId: string; 
         <h2 id="staff-panel-title" className="text-[15px] font-extrabold text-ink-900">{t('sectionTitle')}</h2>
         <small className="text-[12px] text-ink-400">{t('sectionNote')}</small>
       </div>
+      {month && (
+        <Link href={`/dashboard/staff/runner-month/${encodeURIComponent(athleteId)}`} data-testid="runner-month-link"
+          className="flex min-h-[44px] items-center gap-2 rounded-xl bg-page px-3 text-[14px] font-bold text-brand-600">
+          <CalendarDays className="h-4 w-4" aria-hidden />{t('monthLink')}
+        </Link>
+      )}
       <CoachNotes athleteId={athleteId} />
       <PainFollowups athleteId={athleteId} />
     </section>
