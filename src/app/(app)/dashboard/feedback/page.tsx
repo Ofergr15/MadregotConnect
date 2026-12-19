@@ -161,8 +161,8 @@ function FeedbackForm() {
     return (
       <div className="flex flex-col items-center justify-center py-20 gap-3">
         <CheckCircle2 className="h-12 w-12 text-accent-600" />
-        <p className="text-xl font-black text-ink-900" dir="rtl">{t('thanks')}</p>
-        <p className="text-sm text-ink-500" dir="rtl">
+        <p className="text-xl font-black text-ink-900">{t('thanks')}</p>
+        <p className="text-sm text-ink-500">
           {difficulty != null && <>{t('difficulty')} <bdi dir="ltr">{difficulty}</bdi></>}
           {feel != null && <> · {FEEL_FACES[feel]}</>}
           {pain === false && <> · {t('noPain')}</>}
@@ -192,8 +192,11 @@ function FeedbackForm() {
   // ONE SCREEN (Ofer, 2026-10-19, mockups/morning-1019): the run on top so it is clear
   // what is being answered; what the watch already knows is already marked, so when
   // it is right the whole form is one tap on "שליחה".
+  // No dir here: the page takes its direction from <html dir>, which follows the
+  // locale. A hardcoded rtl put English question marks and full stops at the start
+  // of the line ("?How was your workout").
   return (
-    <WidePage className="mx-auto max-w-md space-y-2.5 px-4 pb-2 pt-4" wide="md:max-w-3xl" dir="rtl">
+    <WidePage className="mx-auto max-w-md space-y-2.5 px-4 pb-2 pt-4" wide="md:max-w-3xl">
       <h1 className="text-xl font-black text-ink-900">{t('title')}</h1>
       {activityName && (
         <div className={cn(card, 'flex items-center gap-3 py-3')}>
@@ -321,7 +324,7 @@ function FeedbackForm() {
         </button>
       )}
 
-      {submitError && <p className="text-center text-sm text-accent-red" dir="rtl">{t('submitError')}</p>}
+      {submitError && <p className="text-center text-sm text-accent-red">{t('submitError')}</p>}
 
       <div className="sticky bottom-0 -mx-4 bg-page/95 px-4 pb-2 pt-3 backdrop-blur-sm">
         <button onClick={readOnly ? announceReadOnly : submit}
