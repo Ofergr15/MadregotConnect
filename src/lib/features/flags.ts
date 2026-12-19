@@ -64,9 +64,15 @@ export const FEATURES = {
   garmin_reauth_banner: { label: 'באנר: לחבר מחדש את גרמין', defaultEnabled: false },
   /** Native app: staff get the coach shell (CoachTabView) instead of the runner tabs. iOS build 15+. */
   native_coach: { label: 'מסכי מאמן באפליקציה', defaultEnabled: false },
+  /** TP §2 rank 1: GET /api/coach/compliance-grid — runners in the caller's staff scope × the last 7 and next 7 days,
+   *  each session coloured like the trainee board (complianceOf), grouped by pack. Resolved for the CALLER; off = 404. */
+  coach_compliance_grid: { label: 'צוות: טבלת עמידה בתוכנית לכל הקבוצות', defaultEnabled: false },
   // ── Native build 16: build-15 surfaces no Release user could reach (review-2026-11-20 gap audit).
   /** אירועים: the entry row on השבוע → events list / RSVP. */
   events: { label: 'אירועים', defaultEnabled: false },
+  /** TP §2 rank 6: GET /api/coach/alerts — no run in N days, next session not on the Garmin, sleep / resting HR out of
+   *  the runner's normal range (health only under /api/academy/body's rule). Staff scope, resolved for the CALLER; off = 404. */
+  coach_alerts: { label: 'צוות: התראות — בלי ריצה, לא בשעון, שינה ודופק במנוחה', defaultEnabled: false },
   /** ריצות משותפות: the השבוע chip and the feed strip. */
   run_together: { label: 'ריצות משותפות', defaultEnabled: false },
   /** "קובץ התוכנית" opens the list of every week's files (off: this week's files only). */
