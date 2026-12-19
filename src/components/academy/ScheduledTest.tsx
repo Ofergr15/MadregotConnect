@@ -5,15 +5,15 @@ import { AlertTriangle, BellRing, Check, CheckCircle2, Timer } from 'lucide-reac
 import { useTranslations } from 'next-intl';
 import { cn } from '@/lib/utils';
 import {
+  FOLLOW_UP_DAYS_AFTER,
+  REMINDER_HOURS_BEFORE,
   futureSlots,
   inviteState,
-  protocolInstructions,
-  protocolLabel,
-  reminderPromise,
-  slotDayLabel,
-  slotLabel,
+  protocolMinutes,
+  slotParts,
   type TestInvitation,
 } from '@/lib/academy/testInvite';
+import { WEEKDAY_KEYS } from '@/components/trainee/ui';
 
 /**
  * The test the trainee has been asked to run, on the trainee's own screen.
@@ -89,6 +89,17 @@ export function ScheduledTest({
   busy?: boolean;
 }) {
   const t = useTranslations('scheduledTest');
+  const tb = useTranslations('workoutBook');
+  const dayName = (weekday: number) => tb(`dayShort.${WEEKDAY_KEYS[weekday]}`);
+  /** "יום ה׳ · 07:00", in Israel wall-clock; null for an unreadable instant. */
+  const slotText = (instant: string) => {
+    const slot = slotParts(instant);
+    return slot && t('slot', { day: dayName(slot.weekday), time: slot.time });
+  };
+  const slotDayText = (instant: string) => {
+    const slot = slotParts(instant);
+    return slot ? t('slotDay', { day: dayName(slot.weekday) }) : '';
+  };
   const state = inviteState(invitation, now);
   const open = useMemo(() => futureSlots(invitation.proposedSlots, now), [invitation.proposedSlots, now]);
   // The slot the coach is actually asking for is the first that has not gone by — not
@@ -101,7 +112,9 @@ export function ScheduledTest({
   // invitation that is finished or withdrawn is not a thing to tell the athlete about.
   if (state === 'done' || state === 'cancelled') return null;
 
-  const confirmedLabel = invitation.confirmedSlot ? slotLabel(invitation.confirmedSlot) : null;
+  const confirmedLabel = invitation.confirmedSlot ? slotText(invitation.confirmedSlot) : null;
+  const is2000 = invitation.protocol === '2000m';
+  const minutes = protocolMinutes(invitation.protocol);
 
   return (
     <div className="space-y-2" dir="rtl">
@@ -115,13 +128,18 @@ export function ScheduledTest({
             {t('badge')}
           </span>
           <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-bold text-ink-900" dir="auto">{protocolLabel(invitation.protocol)}</p>
+            <p className="truncate text-sm font-bold text-ink-900" dir="auto">
+              {is2000 ? t('protocol2000m') : minutes ? t('protocolMinutes', { minutes }) : t('protocolOther', { protocol: invitation.protocol })}
+            </p>
             <p className="truncate text-xs text-ink-500" dir="auto">{t('subtitle')}</p>
           </div>
         </div>
+        {/* On the screen and not in a coach's WhatsApp message: going out too hard is the standard
+            failure, and it produces a threshold that is too SLOW, which prices the whole first
+            block too easy — a mistake the trainee cannot see. */}
         <p className="mt-2.5 text-xs leading-relaxed text-ink-700" dir="auto">
           <span className="font-bold">{t('howTo')}{' '}</span>
-          {protocolInstructions(invitation.protocol)}
+          {is2000 ? t('howTo2000m') : t('howTo30min')}
         </p>
       </div>
 
@@ -180,14 +198,14 @@ export function ScheduledTest({
                   slot === chosen ? 'bg-brand-600 text-white' : 'bg-card text-ink-700',
                 )}
               >
-                <bdi dir="ltr">{slotLabel(slot)}</bdi>
+                <bdi dir="ltr">{slotText(slot)}</bdi>
               </button>
             ))}
           </div>
 
           <div className="pt-1.5">
             <button type="button" onClick={() => onConfirm(chosen)} disabled={busy} className={PRIMARY}>
-              {busy ? t('saving') : t('confirm', { day: String(slotDayLabel(chosen)) })}
+              {busy ? t('saving') : t('confirm', { day: slotDayText(chosen) })}
             </button>
           </div>
 
@@ -225,8 +243,9 @@ export function ScheduledTest({
             <p className="flex items-start gap-2 rounded-card bg-card px-3.5 py-2.5 text-xs leading-relaxed text-ink-500" dir="auto">
               <BellRing className="mt-0.5 h-3.5 w-3.5 shrink-0" />
               {/* Promised out loud. A reminder nobody was warned about reads as the app
-                  nagging; a reminder that was promised reads as the app doing its job. */}
-              <span>{reminderPromise()}</span>
+                  nagging; a reminder that was promised reads as the app doing its job. The
+                  numbers are the scheduler's own constants, so the two cannot drift apart. */}
+              <span>{t('reminderPromise', { hours: REMINDER_HOURS_BEFORE, days: FOLLOW_UP_DAYS_AFTER })}</span>
             </p>
           )}
           {/* Only while the test is still ahead, NOT on the day itself. On `today` this was the

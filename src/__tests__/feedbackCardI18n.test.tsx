@@ -4,6 +4,7 @@ import { NextIntlClientProvider } from 'next-intl';
 import he from '../../messages/he.json';
 import en from '../../messages/en.json';
 import { FeedbackCard, type TraineeFeedback } from '@/components/academy/FeedbackCard';
+import { ACTION_LABELS, EFFORT_LABELS, EXECUTION_LABELS, lapLabel } from '@/lib/academy/feedback';
 
 const base: TraineeFeedback = {
   execution: [],
@@ -42,5 +43,24 @@ describe('FeedbackCard copy', () => {
     expect(out).toContain("What&#x27;s next");
     expect(out).toContain('Today');
     expect(html('he', fb)).toContain('היום');
+  });
+
+  it('words every chip: the lib Hebrew as before, and no Hebrew in English', () => {
+    const tags = Object.keys(EXECUTION_LABELS) as (keyof typeof EXECUTION_LABELS)[];
+    const actions = Object.keys(ACTION_LABELS) as (keyof typeof ACTION_LABELS)[];
+    for (const effort of Object.keys(EFFORT_LABELS) as (keyof typeof EFFORT_LABELS)[]) {
+      for (const action of actions) {
+        const fb: TraineeFeedback = { ...base, execution: tags, effort, action, lapComments: [{ index: 3, text: 'nice' }] };
+        const hebrew = html('he', fb);
+        for (const tag of tags) expect(hebrew).toContain(`>${EXECUTION_LABELS[tag]}<`);
+        expect(hebrew).toContain(`>${EFFORT_LABELS[effort]}<`);
+        expect(hebrew).toContain(`>${ACTION_LABELS[action]}<`);
+        expect(hebrew).toContain(`>${lapLabel(3)}<`);
+        const english = html('en', fb);
+        expect(english).toContain('>Rep 4<');
+        expect(english).not.toMatch(/[\u0590-\u05FF]/);
+        expect(english).not.toContain('feedbackCard.');
+      }
+    }
   });
 });
