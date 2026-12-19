@@ -82,16 +82,33 @@ export interface EnrichTarget {
  *    carrying none — undoing the upgrade and taking the watch-step verdict with it,
  *    silently, on the next sync.
  *
+ * "No longer Strava's" is read from `source` (case/whitespace-insensitive) AND from
+ * `garmin_activity_id`: a positive value there is a real Garmin id.
+ *
  * `hasGpxColumn` is false on a pre-migration-051 database, where `strava_gpx_url`
  * can't be read at all and so can't be part of the answer.
  */
 export function needsStravaEnrich(
-  row: { source?: string | null; laps?: unknown; strava_gpx_url?: string | null },
+  row: {
+    source?: string | null;
+    laps?: unknown;
+    strava_gpx_url?: string | null;
+    garmin_activity_id?: number | string | null;
+  },
   hasGpxColumn: boolean,
 ): boolean {
   // Only the Strava sync ever sets `strava_activity_id`, so a row that has one and
   // no source is Strava's from before the column was populated — not an upgrade.
-  if ((row.source ?? 'strava') !== 'strava') return false;
+  // Compared trimmed and lowercased: a 'Strava' or 'strava ' row is still Strava's,
+  // and a 'Garmin' row is still not. Any other value, '' included, is refused.
+  const source = row.source == null ? 'strava' : String(row.source).trim().toLowerCase();
+  if (source !== 'strava') return false;
+  // A POSITIVE garmin_activity_id is Garmin's own id: the Strava sync stores the
+  // negated Strava id there (the column is NOT NULL), and the upgrade writes the
+  // real one. So a row carrying one is Garmin's copy even if `source` still says
+  // 'strava' (a partial write, a hand edit) — enriching it would overwrite its
+  // watch-step laps.
+  if (Number(row.garmin_activity_id) > 0) return false;
   return row.laps == null || (hasGpxColumn && !row.strava_gpx_url);
 }
 

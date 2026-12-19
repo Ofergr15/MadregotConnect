@@ -6,7 +6,7 @@ import { COACH_ID } from '@/lib/constants';
 import { notifyAdminNewAcademyRegistration, notifyAcademyFormReceived } from '@/lib/email';
 import { isTestAccount } from '@/lib/athletes/test-accounts';
 import { formNameProblem, normalizeDisplayName } from '@/lib/names/latin';
-import { clientIp, createRateLimiter, isBotSubmit, looksLikeToken } from '@/lib/academy/intake';
+import { clientIp, createRateLimiter, isBotSubmit, looksLikeToken, phoneProblem } from '@/lib/academy/intake';
 import { invitePrefill, recordFormCandidate } from '@/lib/academy/intake-server';
 import { academyManagerIds, notifyStaff } from '@/lib/notifications/staff';
 import { academyApplicantCopy } from '@/lib/notifications/copy';
@@ -96,6 +96,7 @@ export async function GET(request: Request) {
 /**
  * POST /api/academy/register — public academy sign-up.
  * Body: { name, email, phone?, intake?, inviteToken?, src?, website? }
+ * `phone` is optional; a non-blank one that is not a phone number is a 400 `bad-phone`.
  * Creates an unapproved academy applicant, puts them on the funnel board with the
  * form step done (see recordFormCandidate), emails the coach to review and the
  * applicant to say it arrived. Staff accept from the funnel card, which mails a
@@ -129,6 +130,11 @@ export async function POST(request: Request) {
     // Latin name on the roster later. Only a name with no letters at all is refused.
     if (formNameProblem(name)) {
       return NextResponse.json({ error: 'Please write your name', code: 'no-letters' }, { status: 400 });
+    }
+    // Optional (Q-174, App Store 5.1.1(v)): missing or blank is stored as null; anything sent
+    // must read as a phone number (phoneProblem). The form says it in its own words.
+    if (phoneProblem(phone)) {
+      return NextResponse.json({ error: 'Invalid phone number', code: 'bad-phone' }, { status: 400 });
     }
     const fullName = normalizeDisplayName(name);
 

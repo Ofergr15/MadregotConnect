@@ -15,6 +15,9 @@ export async function register() {
     if (m.errorGroupingEnabled()) m.installErrorGrouping();
     const { installCapture5xx } = await import('./lib/sentry/capture-5xx');
     installCapture5xx();
+    // Last, so it wraps the two above: a handled Garmin refresh refusal logs as a warning (native#322).
+    const { installGarminLibraryLogLevel } = await import('./lib/garmin/library-log');
+    installGarminLibraryLogLevel();
   }
   if (process.env.NEXT_RUNTIME === 'edge') await import('../sentry.edge.config');
 }

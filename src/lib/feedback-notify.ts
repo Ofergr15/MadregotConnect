@@ -1,6 +1,7 @@
 import { createServerClient } from '@/lib/supabase/server';
 import { notifyAthlete } from '@/lib/push';
 import { reviewResolvedCopy } from '@/lib/notifications/copy';
+import { firedTags } from '@/lib/cron/tick-batch';
 
 /**
  * Telling a reporter their report was closed — tied to the STATE, not to the act
@@ -84,9 +85,9 @@ export type ResolvedNotifyResult = 'sent' | 'already' | 'no-reporter';
 /**
  * Tell one report's author it was closed, at most once ever.
  *
- * Returns what happened rather than throwing, because both callers have already
- * done the work that matters (the status is saved either way) and neither should
- * turn a push problem into a failure.
+ * Throws when the ledger can't be read or the send fails, and writes no ledger row
+ * then, so a later pass retries. Callers must catch: the status is already saved,
+ * and a push problem must not turn that into a failure.
  */
 export async function notifyReportResolved(
   supabase: ReturnType<typeof createServerClient>,
@@ -97,11 +98,14 @@ export async function notifyReportResolved(
   if (!report.athlete_id) return 'no-reporter';
 
   const tag = reviewResolvedLedgerTag(report.id);
-  const { count } = await supabase
+  const { count, error: ledgerError } = await supabase
     .from('scheduled_notifications')
     .select('id', { count: 'exact', head: true })
     .eq('kind', REVIEW_RESOLVED_KIND)
     .eq('url', `#ledger:${tag}`);
+  // "Could not read the ledger" is not "never told": sending here would repeat the
+  // push on every tick for as long as the read fails.
+  if (ledgerError) throw new Error(`review_resolved ledger read failed: ${ledgerError.message}`);
   if ((count || 0) > 0) return 'already';
 
   await notifyAthlete({
@@ -139,8 +143,9 @@ export async function notifyReportResolved(
 
 /**
  * The state-driven pass: every recently-resolved report whose author was never
- * told, told. Safe to run on every tick — steady state is one cheap query that
- * finds nothing.
+ * told, told. Safe to run on every tick — steady state is two cheap queries: the
+ * closed reports, and which of them the ledger already has. It used to ask the
+ * ledger once per report closed in the window, on every tick (Sentry WEB-6).
  */
 export async function reconcileResolvedReports(
   supabase: ReturnType<typeof createServerClient>,
@@ -171,8 +176,12 @@ export async function reconcileResolvedReports(
   // so supabase-js can no longer infer a row type and widens it to its error shape.
   const rows = (data || []) as unknown as ResolvedReportRow[];
   const ids: string[] = [];
+  const told = await firedTags(supabase, rows.map((r) => reviewResolvedLedgerTag(r.id)), REVIEW_RESOLVED_KIND);
   for (const row of rows) {
+    if (told.has(reviewResolvedLedgerTag(row.id))) continue;
     try {
+      // Reads the ledger again for this one report: the batched read answers "not told"
+      // when it fails, and the route may have told them since.
       if ((await notifyReportResolved(supabase, row)) === 'sent') ids.push(row.id);
     } catch (err) {
       // One unreachable athlete must not stop the rest of the pass — and no

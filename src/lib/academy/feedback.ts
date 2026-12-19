@@ -272,11 +272,17 @@ export function isMissingFeedbackTable(error: { code?: string; message?: string 
  * the recoveries having taken laps of their own.
  */
 export function lapLabel(index: number, segments?: SegmentVerdict[]): string {
+  const ref = lapRef(index, segments);
+  if ('label' in ref) return ref.label;
+  return `חזרה ${ref.rep}${ref.length ? ` (${ref.length})` : ''}`;
+}
+
+/** What `lapLabel` names, without the words, so a screen can say it in its own language. */
+export function lapRef(index: number, segments?: SegmentVerdict[]): { rep: number; length: string | null } | { label: string } {
   const seg = segments?.find(s => s.index === index);
-  if (!seg) return `חזרה ${index + 1}`;
+  if (!seg) return { rep: index + 1, length: null };
   const work = segments!.filter(s => s.graded || s.metric === 'hr');
   const nth = work.findIndex(s => s.index === index);
-  const length = lengthLabel(seg.actualDistanceM, null);
-  if (nth >= 0) return `חזרה ${nth + 1}${length ? ` (${length})` : ''}`;
-  return seg.label;
+  if (nth >= 0) return { rep: nth + 1, length: lengthLabel(seg.actualDistanceM, null) };
+  return { label: seg.label };
 }

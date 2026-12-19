@@ -47,3 +47,14 @@ describe('wordFirstTitle (trainee screens: "קל 6 ק״מ")', () => {
     expect(wordFirstTitle('8 ק״מ קל + האצות')).toBe('8 ק״מ קל + האצות');
   });
 });
+
+describe('nameHasKm (the week row does not repeat the name\'s km)', () => {
+  it('matches the whole number only', async () => {
+    const { nameHasKm } = await import('@/lib/academy/title-order');
+    expect(nameHasKm('ארוכה 16 ק״מ', '16')).toBe(true);
+    expect(nameHasKm('קל 10.5 ק״מ', '10.5')).toBe(true);
+    expect(nameHasKm('ארוכה 16 ק״מ', '6')).toBe(false);
+    expect(nameHasKm('קל 10.5 ק״מ', '5')).toBe(false);
+    expect(nameHasKm('ארוכה', '16')).toBe(false);
+  });
+});

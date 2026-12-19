@@ -20,6 +20,8 @@ import { describe, expect, it } from 'vitest';
  *     leave the new column without a REFERENCES, and only then add the pair.
  *  2. athletes→groups is such a pair, and `groups` is embedded all over the app, so an
  *     unhinted `groups(` anywhere in src fails too.
+ *  3. The same for every pair: an unhinted embed in src (every select under
+ *     src/app/api, and the lib helpers) between two tables listed below fails.
  */
 
 const ROOT = join(__dirname, '..', '..');
@@ -186,6 +188,85 @@ const KNOWN_JUNCTIONS = [
   'academy_library_favourites: academy_workout_library<->athletes',
 ];
 
+/**
+ * Unhinted embeds the scan below flags but that are left alone because which key is
+ * meant can't be told from the code — each one waits on the owner. Format:
+ * `path:line parent -> embedded`. Empty: every embed of an ambiguous pair is hinted.
+ */
+const UNRESOLVED_EMBEDS: string[] = [];
+
+/** String literals of a TS source, comments skipped; a template's `${…}` becomes a space. */
+export function stringLiterals(src: string): Array<{ text: string; offset: number }> {
+  const out: Array<{ text: string; offset: number }> = [];
+  let i = 0;
+  while (i < src.length) {
+    const c = src[i];
+    if (c === '/' && src[i + 1] === '/') { i = src.indexOf('\n', i); if (i < 0) break; continue; }
+    if (c === '/' && src[i + 1] === '*') { i = src.indexOf('*/', i + 2); if (i < 0) break; i += 2; continue; }
+    if (c !== "'" && c !== '"' && c !== '`') { i++; continue; }
+    const offset = i++;
+    let text = '';
+    while (i < src.length && src[i] !== c) {
+      if (src[i] === '\\') { text += src[i + 1]; i += 2; continue; }
+      if (c !== '`' && src[i] === '\n') break;
+      if (c === '`' && src[i] === '$' && src[i + 1] === '{') {
+        let depth = 1;
+        for (i += 2; i < src.length && depth; i++) { if (src[i] === '{') depth++; else if (src[i] === '}') depth--; }
+        text += ' ';
+        continue;
+      }
+      text += src[i++];
+    }
+    i++;
+    out.push({ text, offset });
+  }
+  return out;
+}
+
+/** The embeds in a PostgREST select string, each with the embed it sits in (null at the top). */
+export function selectEmbeds(select: string): Array<{ table: string; hinted: boolean; parent: string | null }> {
+  const out: Array<{ table: string; hinted: boolean; parent: string | null }> = [];
+  const stack: string[] = [];
+  const re = /([A-Za-z_]\w*)((?:\s*!\s*\w+)*)\s*\(|\)/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(select))) {
+    if (m[0] === ')') { stack.pop(); continue; }
+    // `!inner` / `!left` pick the join, not the key.
+    const hints = m[2].split('!').map(h => h.trim()).filter(h => h && h !== 'inner' && h !== 'left');
+    out.push({ table: m[1], hinted: hints.length > 0, parent: stack.length ? stack[stack.length - 1] : null });
+    stack.push(m[1]);
+  }
+  return out;
+}
+
+const FROM = /\.from\(\s*['"`](\w+)['"`]\s*\)/g;
+
+/**
+ * Unhinted embeds across one of the `ambiguous` table pairs (`a|b`, both ways round).
+ * A nested embed's parent is the embed around it. A top-level one belongs to the
+ * `.from(…)` it is chained to; a select kept in a const can't be tied to its query,
+ * so it is checked against every table the file reads from.
+ */
+export function unhintedAmbiguousEmbeds(src: string, ambiguous: Set<string>): Array<{ line: number; parent: string; table: string }> {
+  const froms = [...src.matchAll(FROM)];
+  const out: Array<{ line: number; parent: string; table: string }> = [];
+  for (const lit of stringLiterals(src)) {
+    const chained = froms.filter(f => f.index! < lit.offset).pop();
+    const top = chained && !/[;{}]/.test(src.slice(chained.index!, lit.offset))
+      ? [chained[1]]
+      : [...new Set(froms.map(f => f[1]))];
+    for (const e of selectEmbeds(lit.text)) {
+      if (e.hinted) continue;
+      for (const parent of e.parent ? [e.parent] : top) {
+        if (ambiguous.has(`${parent}|${e.table}`)) {
+          out.push({ line: src.slice(0, lit.offset).split('\n').length, parent, table: e.table });
+        }
+      }
+    }
+  }
+  return out;
+}
+
 function sourceFiles(dir: string): string[] {
   const out: string[] = [];
   for (const name of readdirSync(dir)) {
@@ -244,6 +325,45 @@ describe('schema: tables joined by more than one foreign key', () => {
         if (/\bgroups\s*\(/.test(line)) offenders.push(`${file.slice(ROOT.length + 1)}:${i + 1}: ${line.trim()}`);
       });
     }
+    expect(offenders).toEqual([]);
+  });
+
+  it('flags an unhinted embed across an ambiguous pair, chained, nested or in a const', () => {
+    const amb = new Set(['run_chats|athletes', 'athletes|run_chats', 'athletes|groups', 'groups|athletes']);
+    const found = (src: string) => unhintedAmbiguousEmbeds(src, amb).map(o => `${o.line} ${o.parent}->${o.table}`);
+    expect(found(`supabase.from('run_chats').select('id, athletes(name)')`)).toEqual(['1 run_chats->athletes']);
+    expect(found(`supabase.from('run_chats').select('id, coach:athletes!coach_id(name)')`)).toEqual([]);
+    expect(found(`supabase.from('x').select('id, athletes!inner(name, groups(name))')`)).toEqual(['1 athletes->groups']);
+    expect(found(`supabase.from('x').select('id, athletes!inner(name, groups!group_id(name))')`)).toEqual([]);
+    expect(found(`const C = \`id,\n  athletes (name)\`;\nconst q = () => supabase.from('run_chats').select(C);`)).toEqual(['1 run_chats->athletes']);
+    // Chained to a table with one key to athletes: fine, even if the file also reads run_chats.
+    expect(found(`supabase.from('run_chats').select('id');\nsupabase.from('workout_attendance').select('athletes(name)')`)).toEqual([]);
+    // Comments are not selects.
+    expect(found(`supabase.from('run_chats'); // a bare athletes(name) would break`)).toEqual([]);
+  });
+
+  it('hints every embed across an ambiguous pair in src (all of src/app/api included)', () => {
+    const ambiguous = new Set<string>();
+    const add = (a: string, b: string) => { ambiguous.add(`${a}|${b}`); ambiguous.add(`${b}|${a}`); };
+    for (const key of ambiguousPairs().keys()) add(...(key.split('->') as [string, string]));
+    for (const j of KNOWN_JUNCTIONS) add(...(j.split(': ')[1].split('<->') as [string, string]));
+
+    const files = sourceFiles(join(ROOT, 'src'));
+    const api = files.filter(f => f.includes(join('src', 'app', 'api')));
+    const selects = api.reduce((n, f) => n + (readFileSync(f, 'utf8').match(/\.select\(/g) ?? []).length, 0);
+    // A guard on the scan itself: src/app/api has ~1,300 selects; zero means it read nothing.
+    expect(selects).toBeGreaterThan(1000);
+
+    const offenders: string[] = [];
+    for (const file of files) {
+      for (const o of unhintedAmbiguousEmbeds(readFileSync(file, 'utf8'), ambiguous)) {
+        const at = `${file.slice(ROOT.length + 1)}:${o.line} ${o.parent} -> ${o.table}`;
+        if (!UNRESOLVED_EMBEDS.includes(at)) offenders.push(at);
+      }
+    }
+    // Hint it with the key the code means — `athletes!coach_id(…)` — read off the
+    // migration that added the second key. If that can't be told, list it in
+    // UNRESOLVED_EMBEDS for the owner rather than guess.
     expect(offenders).toEqual([]);
   });
 });

@@ -3,13 +3,14 @@ import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isFeatureEnabled } from '@/lib/features/server';
 import { israelToday } from '@/lib/utils';
+import { getDisplayWeekStart } from '@/lib/plans/workout-parsing';
 import { MY_WEEK_FEATURE, callerPack, nextEvents, packWeek, weekDays } from '@/lib/feed/my-week';
 
 export const dynamic = 'force-dynamic';
 
 /**
  * GET /api/feed/my-week — T124 (Roi 12.12 item 5), "השבוע שלי" at the top of the feed. The
- * caller's own pack's plan week (Sunday), the coach's note per workout, next 2 events. Any
+ * caller's own pack's plan week (Sunday; next week's from Saturday 20:00), the coach's note per workout, next 2 events. Any
  * verified member; the pack comes from the caller's row only. Flag `feed_my_week` (default
  * off → 404). Contract: docs/native-contracts/feed-my-week.md.
  */
@@ -26,7 +27,8 @@ export async function GET(request: Request) {
       callerPack(db, caller.athleteId),
       nextEvents(db, today, caller.isStaff || caller.isSuperUser),
     ]);
-    const { weekStart, workouts } = pack ? await packWeek(db, today, pack.groupIndex) : { weekStart: null, workouts: [] };
+    // The week השבוע shows: rolls to next week at Saturday 20:00 Israel (Q-208/Q-220).
+    const { weekStart, workouts } = pack ? await packWeek(db, today, pack.groupIndex, getDisplayWeekStart(new Date())) : { weekStart: null, workouts: [] };
     const days = weekStart ? weekDays(weekStart, workouts, today) : [];
     return NextResponse.json({
       today,
