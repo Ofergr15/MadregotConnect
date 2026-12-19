@@ -66,3 +66,74 @@ describe('ratchet: group colour/name derivation lives in resolveGroup', () => {
     expect(files.filter((f) => nameMatcher.test(readFileSync(f, 'utf8')))).toEqual([]);
   });
 });
+
+// Behaviour of resolveGroup itself (issue #275). Where the current behaviour looks
+// wrong it is pinned as-is and marked PINNED, so a future fix flips these on purpose.
+describe('resolveGroup: name → group identity', () => {
+  const at = (n?: string | null) => resolveGroup(n).index;
+
+  it('resolves every English alias to its group', () => {
+    expect(['Group 1', 'Group A', 'SUB 2:30', 'Group A - SUB 2:30'].map(at)).toEqual([0, 0, 0, 0]);
+    expect(['Group 2', 'Group B', 'SUB 2:35', 'Group B - SUB 2:35'].map(at)).toEqual([1, 1, 1, 1]);
+    expect(['Group 3', 'Group C', 'SUB 2:45', 'Group C - SUB 2:45'].map(at)).toEqual([2, 2, 2, 2]);
+  });
+
+  it('is case-insensitive and tolerates surrounding whitespace', () => {
+    expect(['GROUP 1', 'group a', 'gRoUp B', 'sub 2:45', '  Group 2  ', '\tGroup 3\n'].map(at)).toEqual([0, 0, 1, 2, 1, 2]);
+  });
+
+  it('gives a known group its canonical name, level, hex and colour set', () => {
+    const g = resolveGroup('Group B - SUB 2:35');
+    expect(g).toMatchObject({ index: 1, displayName: 'Group 2', level: 'medium', hex: GROUP_HEX[1] });
+    expect(g.colors.chip).toEqual({ bg: 'bg-band-2/15', text: 'text-band-2-ink', border: 'border-band-2/20' });
+    expect(resolveGroup('Group 1')).toMatchObject({ level: 'fast', hex: GROUP_HEX[0] });
+    expect(resolveGroup('Group 3')).toMatchObject({ level: 'slow', hex: GROUP_HEX[2] });
+  });
+
+  it('null, undefined and empty are unknown with an empty display name', () => {
+    for (const n of [null, undefined, '', '   ']) {
+      const g = resolveGroup(n);
+      expect(g.index).toBe(-1);
+      expect(g.colors.chip).toEqual({ bg: 'bg-ink-300/20', text: 'text-ink-500', border: 'border-ink-300/40' });
+    }
+    expect(resolveGroup(null).displayName).toBe('');
+    expect(resolveGroup(undefined).displayName).toBe('');
+    expect(resolveGroup('').displayName).toBe('');
+  });
+
+  it('an unknown name keeps its original text and gets neutral colours', () => {
+    const g = resolveGroup('Sprinters');
+    expect(g.index).toBe(-1);
+    expect(g.displayName).toBe('Sprinters');
+    expect(g.colors.chip.bg).toBe('bg-ink-300/20');
+    // PINNED: displayName is the raw input, not trimmed.
+    expect(resolveGroup('  Sprinters ').displayName).toBe('  Sprinters ');
+    // PINNED: unknown reports level 'medium' and group 2's blue hex while its class
+    // colours are neutral ink, so dots (hex) and chips (classes) disagree.
+    expect(g.level).toBe('medium');
+    expect(g.hex).toBe(GROUP_HEX[1]);
+  });
+
+  it('PINNED: Hebrew names are not recognised, including the app\'s own labels', () => {
+    // memberPackName / memberGroupName produce these, but they do not round-trip.
+    for (const n of ['דבוקה 1', 'דבוקה 2', 'קבוצה 3', 'קבוצה א', 'דְּבוּקָה 1']) expect(at(n)).toBe(-1);
+    // Mixed text still works when an English alias is inside it.
+    expect(at('דבוקה 1 - SUB 2:30')).toBe(0);
+  });
+
+  it('PINNED: spacing variants are not normalised', () => {
+    expect(['Group1', 'GroupA', 'Group  1', 'Group\u00a01', 'Group-1', 'SUB 2.30', 'sub2:30'].map(at)).toEqual([-1, -1, -1, -1, -1, -1, -1]);
+  });
+
+  it('PINNED: substring matching gives false positives', () => {
+    expect(at('Group 10')).toBe(0);
+    expect(at('Group 12')).toBe(0);
+    expect(at('Group Academy')).toBe(0);
+    expect(at('Subgroup B')).toBe(1);
+    expect(at('Group Cats')).toBe(2);
+    // Conflicting aliases: the first match in 1 → 2 → 3 order wins.
+    expect(at('Group A - SUB 2:35')).toBe(0);
+    expect(at('Group C - SUB 2:30')).toBe(0);
+    expect(at('Group 3 - SUB 2:35')).toBe(1);
+  });
+});
