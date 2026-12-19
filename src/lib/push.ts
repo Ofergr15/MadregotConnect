@@ -13,7 +13,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID, isStaffRole } from '@/lib/constants';
 import { streamUnreadForAthlete, streamUnreadForAthletes } from './stream/unread';
 import { kudosScope, rsvpScope, signActionToken } from '@/lib/auth/action-token';
-import { CLUB_ACCOUNT_ROLE, isKindMuted, isLedgerRow, isPushCategoryMuted, readTeammateRuns, TEAMMATE_RUNS_CATEGORY, type PushCategory } from '@/lib/notifications/prefs';
+import { CLUB_ACCOUNT_ROLE, isKindMuted, isLedgerRow, KIND_CATEGORY, isPushCategoryMuted, readTeammateRuns, TEAMMATE_RUNS_CATEGORY, type PushCategory } from '@/lib/notifications/prefs';
 import {
   DEFAULT_NOTIFICATION_LOCALE,
   localeFromPrefs,
@@ -1326,7 +1326,10 @@ export async function notifyAthlete(opts: NotifyAthleteOptions): Promise<NotifyR
         body,
         url: opts.url,
         tag: opts.tag,
-        category: opts.category,
+        // No category from the caller: the kind's own (KIND_CATEGORY), so the push is muted by the
+        // same switch the badge and inbox already read. A kind left out of the map on purpose
+        // (UNMUTED_KINDS) still sends with none.
+        category: opts.category ?? KIND_CATEGORY[opts.kind],
         ...(opts.icon ? { icon: opts.icon } : {}),
       }));
     } else {
