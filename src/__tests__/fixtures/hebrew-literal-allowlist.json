@@ -108,7 +108,6 @@
   "components/academy/book/BookFill.tsx",
   "components/activity/RunAnalysis.tsx",
   "components/admin/NotificationRouting.tsx",
-  "components/auth/EmailCodeSheet.tsx",
   "components/club-numbers/Partners.tsx",
   "components/club-numbers/charts.tsx",
   "components/content/PhotoFolders.tsx",
