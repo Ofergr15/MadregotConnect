@@ -952,6 +952,17 @@ text** ("פטריק שואל — פתח את הקונסולה"), never message c
 ids/titles, agent heartbeats and reports — no member PII. Pinned by
 `src/__tests__/patrickConsole.test.ts`.
 
+Recorded exposure change, **2026-12-18** (Club v2, Q-210, owner decision; no migration, no server flag):
+`GET /api/club/summary` gives **any verified club member** the club's week pack by pack: adherence %, km, attendance
+counts, pain-report counts (per pack, per body area, 8 weeks of history, recurring) and member counts. **Names are
+staff only** (`isStaff || isSuperUser`, the `requireStaff` predicate): `painReports.reporters` (name, photo, pack,
+area, time) and each attendance `missed` list are built only for a staff caller and are `null` for everyone else, so a
+runner's payload carries no teammate name or id. The enforcement point is `loadClubSummary` (`src/lib/club/summary.ts`),
+not the client: never ship the names and hide them on the screen. The counts cover the whole active, approved roster
+and are **not** filtered through `callerVisibility` (youth and test accounts are counted, never named to a runner), so
+a new per-person field must be staff-only or filtered first. Pinned by `src/__tests__/clubSummaryRoute.test.ts` and
+`clubSummary.test.ts`.
+
 ## The AI parser — the accuracy-critical path
 
 `src/lib/ai/parser.ts` + `prompt.ts`. Two tiers:
