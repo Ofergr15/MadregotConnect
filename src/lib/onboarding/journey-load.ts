@@ -60,7 +60,7 @@ async function academyLane(db: Db, sentFor: (ids: { athleteId?: string | null; c
   people.sort(byUrgency);
   return { stages: laneStages(ACADEMY_LANE_STAGES, people), people };
 }
-type Ath = { id: string; name: string | null; email: string | null; status: string; group_id?: string | null; created_at: string; approved_at: string | null; first_seen_at: string | null; last_seen_at: string | null; garmin_authed_at: string | null; garmin_auth: string | null; strava_auth: string | null; onboarding_tour_seen_at: string | null; onboarding_completed_at: string | null; phone_app_opened_at?: string | null };
+type Ath = { id: string; name: string | null; email: string | null; status: string; group_id?: string | null; created_at: string; approved_at: string | null; first_seen_at: string | null; last_seen_at: string | null; garmin_authed_at: string | null; garmin_auth: boolean | null; strava_auth: boolean | null; onboarding_tour_seen_at: string | null; onboarding_completed_at: string | null; phone_app_opened_at?: string | null };
 
 /**
  * The whole joining journey (both lanes) as GET /api/admin/onboarding-funnel answers it. Shared with
@@ -78,7 +78,7 @@ export async function loadOnboardingJourney(db: Db, now: Date = new Date()) {
   );
   const events = ev.rows;
 
-  const COLS = 'id, name, email, status, group_id, created_at, approved_at, first_seen_at, last_seen_at, garmin_authed_at, garmin_auth, strava_auth, onboarding_tour_seen_at, onboarding_completed_at';
+  const COLS = 'id, name, email, status, group_id, created_at, approved_at, first_seen_at, last_seen_at, garmin_authed_at, garmin_auth:has_garmin, strava_auth:has_strava, onboarding_tour_seen_at, onboarding_completed_at';
   let athRes = await db.from('athletes').select(`${COLS}, phone_app_opened_at`);
   if (athRes.error) athRes = await db.from('athletes').select(COLS) as typeof athRes;
   const athletes = (athRes.data ?? []) as Ath[];

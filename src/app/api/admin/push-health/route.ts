@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
+import { fetchAllRows } from '@/lib/supabase/paginate';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { hasRole } from '@/lib/auth/roles';
+import { countIosDevices } from '@/lib/push-health';
 import { groupByPush, readDeliveries, shownRate, silentPeople, stateOf, tally, SELF_KIND, type DeliveryRow } from '@/lib/push-deliveries';
 
 export const dynamic = 'force-dynamic';
@@ -20,10 +22,11 @@ export async function GET(request: Request) {
   const nid = new URL(request.url).searchParams.get('nid');
 
   if (nid) {
-    const { data, error } = await db.from('push_deliveries')
-      .select('id, nid, athlete_id, subscription_id, kind, title, sent_at, accepted, error, shown_at').eq('nid', nid);
-    if (error) return NextResponse.json({ ready: false });
-    const rows = (data || []) as DeliveryRow[];
+    // Paged: a push to the whole club is a row per device.
+    const rows = await fetchAllRows<DeliveryRow>((from, to) => db.from('push_deliveries')
+      .select('id, nid, athlete_id, subscription_id, kind, title, sent_at, accepted, error, shown_at').eq('nid', nid)
+      .order('id').range(from, to)).catch(() => null);
+    if (!rows) return NextResponse.json({ ready: false });
     const ids = [...new Set(rows.map((r) => r.athlete_id).filter(Boolean))] as string[];
     const subIds = [...new Set(rows.map((r) => r.subscription_id).filter(Boolean))] as string[];
     const [who, subs] = await Promise.all([
@@ -42,7 +45,10 @@ export async function GET(request: Request) {
     });
   }
 
-  const rows = await readDeliveries(db, new Date(Date.now() - 24 * 3600_000).toISOString());
+  const [rows, iosDevices] = await Promise.all([
+    readDeliveries(db, new Date(Date.now() - 24 * 3600_000).toISOString()),
+    countIosDevices(db as never),
+  ]);
   if (!rows) return NextResponse.json({ ready: false });
   const judged = rows.filter((r) => r.kind !== SELF_KIND);
   const t = tally(judged);
@@ -53,6 +59,7 @@ export async function GET(request: Request) {
   const nameOf = new Map(((names || []) as { id: string; name: string | null }[]).map((a) => [a.id, a.name]));
   return NextResponse.json({
     ready: true,
+    iosDevices,
     tally: t, rate: shownRate(t),
     byKind: [...kinds.entries()].map(([kind, rs]) => { const k = tally(rs); return { kind, title: rs[0].title, tally: k, rate: shownRate(k) }; })
       .sort((a, b) => b.tally.sent - a.tally.sent),

@@ -17,11 +17,13 @@ import { FEATURES, FEATURE_KEYS } from '@/lib/features/flags';
 //        run chat scroll, converge).
 // 15.12: + native_inbox_app_badge (IC-1, app-icon badge = inbox unread), native_offline_launch (IC-4, saved copy offline).
 // 14.12 (S5): + native_mgmt_youth_queue (the app's youth-queue entry key).
+// 17.12: + native_academy_hub.
 const NATIVE_KEYS = [
   'native_academy_action_cards',
   'native_academy_bulk_band',
   'native_academy_feel',
   'native_academy_home_today',
+  'native_academy_hub',
   'native_academy_move_in_band',
   'native_academy_online',
   'native_academy_next_workout',

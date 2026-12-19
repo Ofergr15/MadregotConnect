@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { Globe } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { apiHeaders } from '@/lib/api';
 
 function getLocaleFromCookie(): string {
@@ -10,6 +11,10 @@ function getLocaleFromCookie(): string {
 }
 
 export function LocaleSwitcher() {
+  // The labels name the OTHER language, in that language, so each catalogue
+  // holds the opposite one ("EN" in he.json, the Hebrew in en.json). The rendered
+  // locale is the same NEXT_LOCALE cookie read below (src/i18n/request.ts).
+  const t = useTranslations('locale');
   const [locale, setLocaleState] = useState<string | null>(null);
   const [switching, setSwitching] = useState(false);
 
@@ -60,10 +65,10 @@ export function LocaleSwitcher() {
       // English reader in the top corner of the landing page — a target they miss
       // is a target they conclude does not work.
       className="flex min-h-[44px] items-center gap-1.5 px-3 text-xs font-bold rounded-lg border border-ink-300 text-ink-500 hover:text-ink-900 hover:border-ink-300 transition-colors disabled:opacity-50"
-      title={locale === 'he' ? 'Switch to English' : 'עבור לעברית'}
+      title={t('switchTitle')}
     >
       <Globe className="h-3.5 w-3.5" />
-      {locale === 'he' ? 'EN' : 'עב'}
+      {t('switchLabel')}
     </button>
   );
 }

@@ -100,12 +100,10 @@ const km1 = (v: number) => (Math.round(v * 10) / 10).toFixed(1);
 const pace = (s: number) => { const r = Math.round(s); return `${Math.floor(r / 60)}:${String(r % 60).padStart(2, '0')}`; };
 const hours = (s: number) => `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}`;
 
-export const STAT_NAME: Record<StatKey, string> = {
-  km: 'ק״מ בשבוע', time: 'זמן ריצה', runs: 'ריצות', plan: 'מהתוכנית', days: 'ימי ריצה', pace: 'קצב ממוצע',
-  hr: 'דופק ממוצע בריצה', elev: 'טיפוס', sleep: 'שינה ממוצעת', rhr: 'דופק במנוחה', load: 'עומס אימונים',
-  long: 'הריצה הארוכה', set: 'סט האיכות', rep: 'החזרה המהירה', moment: 'הק״מ המהיר בארוכה', rank: 'מקום בדבוקה',
-  club: 'מהק״מ של המועדון', vs: 'מול שבוע שעבר', streak: 'רצף שבועות',
-};
+/** A translator over the `weekStory` messages: what the cards say lives in messages/{he,en}.json, not here. */
+export type StoryCopy = (key: string, values?: Record<string, string | number>) => string;
+/** For the callers that only ask whether an item HAS a value. */
+const noCopy: StoryCopy = () => '';
 
 /**
  * The change against last week. `pct`: a share ("▲ 6%"); else a plain difference in the
@@ -122,36 +120,36 @@ export function deltaOf(now: number | null | undefined, last: number | null | un
 }
 
 /** One item's value this week, or null when the week has none (the menu greys it out, the cards leave it out). */
-export function statValue(k: StatKey, f: StoryFacts): StatValue | null {
+export function statValue(k: StatKey, f: StoryFacts, t: StoryCopy = noCopy): StatValue | null {
   const n = f.now, l = f.last;
   switch (k) {
-    case 'km': return { value: km1(f.km), unit: 'ק״מ', label: `${f.runs} ריצות`, delta: deltaOf(f.km, f.lastWeekKm, { pct: true, better: 'up' }) };
-    case 'time': return f.seconds > 0 ? { value: hours(f.seconds), unit: 'שעות', label: 'זמן ריצה', delta: deltaOf(f.seconds, l?.seconds, { pct: true, better: 'up' }) } : null;
-    case 'runs': return { value: String(f.runs), unit: '', label: 'ריצות', delta: deltaOf(f.runs, l?.runs, { pct: false, better: 'up' }) };
-    case 'plan': return f.planShare != null ? { value: `${Math.round(f.planShare * 100)}%`, unit: '', label: 'מהתוכנית' } : null;
-    case 'days': return { value: `${f.daysActive}/7`, unit: '', label: 'ימים' };
+    case 'km': return { value: km1(f.km), unit: t('kmUnit'), label: t('statLabel_km', { n: f.runs }), delta: deltaOf(f.km, f.lastWeekKm, { pct: true, better: 'up' }) };
+    case 'time': return f.seconds > 0 ? { value: hours(f.seconds), unit: t('unitHours'), label: t('stat_time'), delta: deltaOf(f.seconds, l?.seconds, { pct: true, better: 'up' }) } : null;
+    case 'runs': return { value: String(f.runs), unit: '', label: t('stat_runs'), delta: deltaOf(f.runs, l?.runs, { pct: false, better: 'up' }) };
+    case 'plan': return f.planShare != null ? { value: `${Math.round(f.planShare * 100)}%`, unit: '', label: t('stat_plan') } : null;
+    case 'days': return { value: `${f.daysActive}/7`, unit: '', label: t('statLabel_days') };
     case 'pace': {
       if (!(f.km > 0)) return null;
       const p = f.seconds / f.km, lp = l && l.km > 0 ? l.seconds / l.km : null;
-      return { value: pace(p), unit: '', label: 'קצב ממוצע', delta: deltaOf(p, lp, { pct: false, better: 'down', unit: '″' }) };
+      return { value: pace(p), unit: '', label: t('stat_pace'), delta: deltaOf(p, lp, { pct: false, better: 'down', unit: '″' }) };
     }
-    case 'hr': return n?.hr ? { value: String(n.hr), unit: '', label: 'דופק ממוצע בריצה', delta: deltaOf(n.hr, l?.hr, { pct: false, better: 'none', unit: '' }) } : null;
-    case 'elev': return n?.elev ? { value: String(n.elev), unit: 'מ׳', label: 'טיפוס', delta: deltaOf(n.elev, l?.elev, { pct: true, better: 'none' }) } : null;
-    case 'sleep': return n?.sleep ? { value: hours(n.sleep), unit: '', label: 'שינה ממוצעת', delta: deltaOf(n.sleep, l?.sleep, { pct: true, better: 'up' }) } : null;
-    case 'rhr': return n?.rhr ? { value: String(n.rhr), unit: '', label: 'דופק במנוחה', delta: deltaOf(n.rhr, l?.rhr, { pct: false, better: 'down', unit: '' }) } : null;
-    case 'load': return n?.load ? { value: n.load.toLocaleString('en-US'), unit: '', label: 'עומס אימונים', delta: deltaOf(n.load, l?.load, { pct: true, better: 'none' }) } : null;
-    case 'long': return f.long ? { value: km1(f.long.km), unit: 'ק״מ', label: 'הארוכה' } : null;
-    case 'set': return f.set ? { value: f.set, unit: '', label: 'סט האיכות' } : null;
-    case 'rep': return f.fastestRep ? { value: pace(f.fastestRep), unit: '', label: 'החזרה המהירה' } : null;
-    case 'moment': return f.long?.fastest ? { value: pace(f.long.fastest), unit: '', label: 'הק״מ המהיר בארוכה' } : null;
-    case 'rank': return f.rank ? { value: `${f.rank.rank}`, unit: `מתוך ${f.rank.of}`, label: 'מקום בדבוקה' } : null;
-    case 'club': return f.clubKm ? { value: `${Math.max(1, Math.round((f.km / f.clubKm) * 100))}%`, unit: '', label: 'מהק״מ של המועדון' } : null;
+    case 'hr': return n?.hr ? { value: String(n.hr), unit: '', label: t('stat_hr'), delta: deltaOf(n.hr, l?.hr, { pct: false, better: 'none', unit: '' }) } : null;
+    case 'elev': return n?.elev ? { value: String(n.elev), unit: t('unitMeters'), label: t('stat_elev'), delta: deltaOf(n.elev, l?.elev, { pct: true, better: 'none' }) } : null;
+    case 'sleep': return n?.sleep ? { value: hours(n.sleep), unit: '', label: t('stat_sleep'), delta: deltaOf(n.sleep, l?.sleep, { pct: true, better: 'up' }) } : null;
+    case 'rhr': return n?.rhr ? { value: String(n.rhr), unit: '', label: t('stat_rhr'), delta: deltaOf(n.rhr, l?.rhr, { pct: false, better: 'down', unit: '' }) } : null;
+    case 'load': return n?.load ? { value: n.load.toLocaleString('en-US'), unit: '', label: t('stat_load'), delta: deltaOf(n.load, l?.load, { pct: true, better: 'none' }) } : null;
+    case 'long': return f.long ? { value: km1(f.long.km), unit: t('kmUnit'), label: t('statLabel_long') } : null;
+    case 'set': return f.set ? { value: f.set, unit: '', label: t('stat_set') } : null;
+    case 'rep': return f.fastestRep ? { value: pace(f.fastestRep), unit: '', label: t('stat_rep') } : null;
+    case 'moment': return f.long?.fastest ? { value: pace(f.long.fastest), unit: '', label: t('stat_moment') } : null;
+    case 'rank': return f.rank ? { value: `${f.rank.rank}`, unit: t('unitOf', { of: f.rank.of }), label: t('stat_rank') } : null;
+    case 'club': return f.clubKm ? { value: `${Math.max(1, Math.round((f.km / f.clubKm) * 100))}%`, unit: '', label: t('stat_club') } : null;
     case 'vs': {
       if (!f.lastWeekKm) return null;
       const d = Math.round((f.km / f.lastWeekKm - 1) * 100);
-      return { value: `${d > 0 ? '+' : d < 0 ? '−' : ''}${Math.abs(d)}%`, unit: '', label: 'מול שבוע שעבר' };
+      return { value: `${d > 0 ? '+' : d < 0 ? '−' : ''}${Math.abs(d)}%`, unit: '', label: t('stat_vs') };
     }
-    case 'streak': return f.streak && f.streak.weeks >= 2 ? { value: String(f.streak.weeks), unit: '', label: `שבועות ברצף מעל ${f.streak.over}` } : null;
+    case 'streak': return f.streak && f.streak.weeks >= 2 ? { value: String(f.streak.weeks), unit: '', label: t('statLabel_streak', { over: f.streak.over }) } : null;
   }
 }
 
@@ -173,27 +171,29 @@ export function shownCollage(c: CollageCard, f: StoryFacts): CollageCard {
 }
 
 const MEDAL = ['🥇', '🥈', '🥉'];
-export const CHIP_NAME: Record<ChipKey, string> = { record: 'שיא', hr: 'דופק ממוצע', elev: 'טיפוס', quality: 'אימון האיכות', long: 'הארוכה', rank: 'מקום בדבוקה', streak: 'רצף', plan: 'התוכנית' };
 /** A chip's text this week, or null. Numbers stay separate runs (NumberRuns isolates them). */
-export function chipText(k: ChipKey, f: StoryFacts): string | null {
+export function chipText(k: ChipKey, f: StoryFacts, t: StoryCopy): string | null {
   switch (k) {
-    case 'record': return f.record ? `🏅 שיא ב־${f.record}` : null;
-    case 'hr': return f.now?.hr ? `❤️ דופק ממוצע ${f.now.hr}` : null;
-    case 'elev': return f.now?.elev ? `⛰️ ${f.now.elev} מ׳ טיפוס` : null;
+    case 'record': return f.record ? t('chipText_record', { record: f.record }) : null;
+    case 'hr': return f.now?.hr ? t('chipText_hr', { hr: f.now.hr }) : null;
+    case 'elev': return f.now?.elev ? t('chipText_elev', { m: f.now.elev }) : null;
     case 'quality': return f.set && f.quality ? `⚡ ${f.set} ${f.quality}` : null;
-    case 'long': return f.long ? `🏃 ארוכה ${km1(f.long.km)} ק״מ` : null;
-    case 'rank': return f.rank && f.rank.rank <= 3 ? `${MEDAL[f.rank.rank - 1]} מקום ${f.rank.rank}` : null;
-    case 'streak': return f.streak && f.streak.weeks >= 2 ? `🔥 ${f.streak.weeks} שבועות ברצף מעל ${f.streak.over} ק״מ` : null;
-    case 'plan': return f.planShare != null && f.planShare >= 1 ? '✓ השבוע כולו לפי התוכנית' : null;
+    case 'long': return f.long ? t('chipText_long', { km: km1(f.long.km) }) : null;
+    case 'rank': return f.rank && f.rank.rank <= 3 ? t('chipText_rank', { medal: MEDAL[f.rank.rank - 1], rank: f.rank.rank }) : null;
+    case 'streak': return f.streak && f.streak.weeks >= 2 ? t('chipText_streak', { weeks: f.streak.weeks, over: f.streak.over }) : null;
+    case 'plan': return f.planShare != null && f.planShare >= 1 ? t('chipText_plan') : null;
   }
 }
 
 /** "השבוע של {שם}" → the parts around the name, so the name keeps its own (bold) line. */
+/** Where the runner's name goes in the summary heading — typed by the admin as is. */
+export const NAME_TOKEN = '{שם}';
+
 export function fillHeading(template: string, name: string): { pre: string; name: string; post: string } {
   const t = template || DEFAULT_SUMMARY.heading;
-  const at = t.indexOf('{שם}');
+  const at = t.indexOf(NAME_TOKEN);
   if (at < 0) return { pre: t, name: '', post: '' };
-  return { pre: t.slice(0, at).trim(), name, post: t.slice(at + 4).trim() };
+  return { pre: t.slice(0, at).trim(), name, post: t.slice(at + NAME_TOKEN.length).trim() };
 }
 
 /** Weeks in a row (this one included) over this week's round-ten floor — "4 שבועות ברצף מעל 100". */

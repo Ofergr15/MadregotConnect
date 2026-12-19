@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Users } from 'lucide-react';
 import { useApi } from '@/lib/api';
 import { cn, israelToday } from '@/lib/utils';
+import { SizedImg } from '@/components/SizedImg';
 import { SkeletonList } from '@/components/ui';
 import { AthleteLink } from '@/components/AthleteLink';
 import type { Person, SessionDay } from '@/lib/attendance/real-server';
@@ -80,8 +81,7 @@ function Face({ p, size = 36 }: { p: Person | undefined; size?: number }) {
   const ring = p ? LANE_HEX[String(laneOf(p) ?? '')] ?? '#9A9BA5' : '#9A9BA5';
   const st = { width: size, height: size, boxShadow: `0 0 0 2.5px ${ring}` };
   return p?.avatarUrl
-    // eslint-disable-next-line @next/next/no-img-element
-    ? <img src={p.avatarUrl} alt="" style={st} className="shrink-0 rounded-full bg-page object-cover" referrerPolicy="no-referrer" />
+    ? <SizedImg src={p.avatarUrl} px={size} alt="" style={st} className="shrink-0 rounded-full bg-page object-cover" referrerPolicy="no-referrer" />
     : <span style={st} className="flex shrink-0 items-center justify-center rounded-full bg-brand-600/10 text-[12px] font-black text-brand-600">{(p?.name[0] || '?').toUpperCase()}</span>;
 }
 const first = (p: Person | undefined) => (p?.name || '').split(/\s+/)[0];

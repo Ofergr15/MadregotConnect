@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import {
   Bell, BellOff, Calendar, ChevronDown, ClipboardList, Flame, Megaphone,
@@ -77,16 +77,14 @@ interface Payload {
   people: Person[];
 }
 
-/** Hebrew role labels, matching the Role Manager's and הגרעין's chips. */
-const ROLE_LABEL: Record<string, string> = {
-  admin: 'מנהל',
-  coach: 'מאמן',
-  academy_coach: 'מאמן אקדמיה',
-  runner: 'רץ',
-  core_runner: 'רץ גרעין',
-  academy_user: 'אקדמיה',
-  viewer: 'צופה',
-};
+/** Role labels, matching the Role Manager's and הגרעין's chips. An unknown role shows its raw name. */
+function useRoleLabel() {
+  const t = useTranslations('notificationRouting');
+  return useCallback(
+    (role: string) => (t.has(`roles.${role}`) ? t(`roles.${role}`) : role),
+    [t],
+  );
+}
 
 // The glyph per category, matching NotificationPrefs so the admin's view of
 // somebody's channels looks like the screen that person sees. Labels come from
@@ -104,9 +102,10 @@ const CATEGORY_META: Record<string, { icon: typeof Calendar; bg: string; staffOn
 };
 
 export default function NotificationRouting() {
-  // Category labels only — everything else on this screen is hardcoded Hebrew,
-  // like every other admin manager here.
-  const t = useTranslations('notificationPrefs');
+  const t = useTranslations('notificationRouting');
+  // Category labels come from the member's own screen, so the two can't drift.
+  const tPrefs = useTranslations('notificationPrefs');
+  const roleLabel = useRoleLabel();
   const [query, setQuery] = useState('');
   const [openPerson, setOpenPerson] = useState<string | null>(null);
   const [busyCell, setBusyCell] = useState<string | null>(null);
@@ -155,12 +154,12 @@ export default function NotificationRouting() {
       if (!res.ok) {
         throw new Error(
           out.error === 'migration-missing'
-            ? 'צריך להריץ קודם את המיגרציה 099 ב-Supabase.'
-            : out.error || 'הפעולה נכשלה',
+            ? t('migrationMissing')
+            : out.error || t('actionFailed'),
         );
       }
     } catch (err) {
-      failed(err, 'הפעולה נכשלה');
+      failed(err, t('actionFailed'));
     } finally {
       await mutate();
       setBusyCell(null);
@@ -191,10 +190,10 @@ export default function NotificationRouting() {
       });
       if (!res.ok) {
         const body = await res.text().catch(() => '');
-        throw new Error(res.status === 501 ? 'העמודה notification_prefs עוד לא נוצרה ב-Supabase.' : body.slice(0, 120) || 'הפעולה נכשלה');
+        throw new Error(res.status === 501 ? t('prefsColumnMissing') : body.slice(0, 120) || t('actionFailed'));
       }
     } catch (err) {
-      failed(err, 'הפעולה נכשלה');
+      failed(err, t('actionFailed'));
     } finally {
       // Refresh both sections: turning the management channel off for an admin
       // has to show up as "כיבה" on every alert routed to them, immediately.
@@ -208,11 +207,11 @@ export default function NotificationRouting() {
     const q = query.trim().toLowerCase();
     const pool = q
       ? people.filter(p =>
-          personMatches(p.name, q, ROLE_LABEL[p.role] || p.role))
+          personMatches(p.name, q, roleLabel(p.role)))
       : people;
     // Staff first: they're who this screen is about, and they're 3 rows out of 26.
     return [...pool].sort((a, b) => Number(isStaffRole(b.role)) - Number(isStaffRole(a.role)));
-  }, [people, query]);
+  }, [people, query, roleLabel]);
 
   // The route is admin-only where its neighbours in Coach Tools are staff-gated,
   // so a coach reaching this row is a state that happens — and "empty grid" would
@@ -221,15 +220,13 @@ export default function NotificationRouting() {
   if (loadError && !data) {
     const status = (loadError as { status?: number }).status;
     return (
-      <div dir="rtl">
+      <div>
         <Card className="p-4">
           <p className="text-sm font-semibold text-ink-900">
-            {status === 403 ? 'המסך הזה למנהלים בלבד' : 'לא הצלחנו לטעון את ההתראות'}
+            {status === 403 ? t('adminOnlyTitle') : t('loadFailedTitle')}
           </p>
           <p className="mt-1 text-xs leading-relaxed text-ink-400">
-            {status === 403
-              ? 'כאן נקבע מי מקבל דיווח על באג או על כאב, ולכן רק מנהל רואה ומשנה את זה.'
-              : 'כדאי לרענן. אם זה חוזר, זו תקלה בשרת.'}
+            {status === 403 ? t('adminOnlyBody') : t('loadFailedBody')}
           </p>
         </Card>
       </div>
@@ -239,12 +236,12 @@ export default function NotificationRouting() {
   if (isLoading && !data) return <LoadingBlock tone="ink" />;
 
   return (
-    <div dir="rtl">
+    <div>
       <div>
-        <h2 className="text-[22px] font-extrabold leading-tight text-ink-900">התראות ניהול</h2>
+        <h2 className="text-[22px] font-extrabold leading-tight text-ink-900">{t('title')}</h2>
         <p className="mt-0.5 text-xs">
-          <span className="font-semibold text-ink-900">{kinds.length} סוגי התראות</span>
-          <span className="text-ink-400"> · {people.length} חברי מועדון</span>
+          <span className="font-semibold text-ink-900">{t('kindsCount', { count: kinds.length })}</span>
+          <span className="text-ink-400"> · {t('membersCount', { count: people.length })}</span>
         </p>
       </div>
 
@@ -254,10 +251,11 @@ export default function NotificationRouting() {
           says "cannot edit yet", not "broken". */}
       {locked && (
         <Card className="mt-3 p-4">
-          <p className="text-sm font-semibold text-ink-900">הטבלה עוד לא נוצרה</p>
+          <p className="text-sm font-semibold text-ink-900">{t('lockedTitle')}</p>
           <p className="mt-1 text-xs leading-relaxed text-ink-400">
-            צריך להריץ את <code dir="ltr">supabase/migrations/099_notification_routing.sql</code> ב-Supabase SQL editor.
-            עד אז כל ההתראות האלה נשלחות למנהלים בלבד — מה שמוצג למטה — ולא ניתן לשנות.
+            {t.rich('lockedBody', {
+              file: () => <code dir="ltr">supabase/migrations/099_notification_routing.sql</code>,
+            })}
           </p>
         </Card>
       )}
@@ -271,17 +269,17 @@ export default function NotificationRouting() {
         <Card className="mt-3 p-4">
           <p className="flex items-center gap-1.5 text-sm font-semibold text-ink-900">
             <BellOff className="h-4 w-4 shrink-0 text-accent-red" />
-            {unreachable.length} התראות לא יגיעו לאף אחד
+            {t('unreachableTitle', { count: unreachable.length })}
           </p>
           <p className="mt-1 text-xs leading-relaxed text-ink-400">
-            {unreachable.map(k => k.label).join(' · ')} — אין להן נמען עם מכשיר רשום, או שהנמען כיבה את ערוץ הניהול אצלו.
+            {t('unreachableBody', { kinds: unreachable.map(k => k.label).join(' · ') })}
           </p>
         </Card>
       )}
 
       {/* ── WHO GETS WHAT ── */}
       <div className="mt-4 space-y-2.5">
-        <SectionCaption>מי מקבל כל התראה</SectionCaption>
+        <SectionCaption>{t('whoGetsCaption')}</SectionCaption>
         {kinds.map(k => (
           <Card key={k.kind} className="p-3.5">
             <p className="text-sm font-semibold text-ink-900">{k.label}</p>
@@ -290,14 +288,14 @@ export default function NotificationRouting() {
             <div className="mt-2.5 divide-y divide-page overflow-hidden rounded-2xl bg-page/60">
               {roles.map(({ role, people: count }) => {
                 const cell = `${k.kind}:${role}`;
-                const label = ROLE_LABEL[role] || role;
+                const label = roleLabel(role);
                 return (
                   // 52, the InsetRow height the Switch's 48px halo is sized for —
                   // at 44 the next row painted over the halo's edge and left each
                   // switch a 40px target.
                   <div key={role} className="flex min-h-[52px] items-center gap-2 px-3 py-1.5">
                     <span className="flex-1 text-13 font-medium text-ink-900">{label}</span>
-                    <span className="shrink-0 text-2xs text-ink-400">{count} במועדון</span>
+                    <span className="shrink-0 text-2xs text-ink-400">{t('inClub', { count })}</span>
                     <Switch
                       checked={k.roles[role] === true}
                       onChange={next => toggleRoute(k, role, next)}
@@ -316,7 +314,7 @@ export default function NotificationRouting() {
                 two deploys. */}
             <div className="mt-2.5">
               {k.recipients.length === 0 ? (
-                <p className="text-xs font-semibold text-accent-red">אף אחד לא מקבל את ההתראה הזו</p>
+                <p className="text-xs font-semibold text-accent-red">{t('nobodyGets')}</p>
               ) : (
                 <div className="flex flex-wrap items-center gap-1.5">
                   {k.recipients.map(r => (
@@ -333,7 +331,7 @@ export default function NotificationRouting() {
 
       {/* ── WHAT EACH PERSON RECEIVES ── */}
       <div className="mt-5">
-        <SectionCaption>מה כל אחד מקבל</SectionCaption>
+        <SectionCaption>{t('perPersonCaption')}</SectionCaption>
         {/* The input fills the 44px bar instead of being its 24px line of text,
             so a tap anywhere on the bar focuses it. */}
         <div className="mb-2 flex h-11 items-center gap-2 rounded-2xl bg-page ps-3">
@@ -341,26 +339,26 @@ export default function NotificationRouting() {
           <input
             value={query}
             onChange={e => setQuery(e.target.value)}
-            placeholder="חיפוש לפי שם או תפקיד"
-            aria-label="חיפוש לפי שם או תפקיד"
+            placeholder={t('searchPlaceholder')}
+            aria-label={t('searchPlaceholder')}
             className="h-full flex-1 border-0 bg-transparent p-0 pe-3 text-start text-sm text-ink-900 placeholder-ink-400 focus:outline-none focus:ring-0"
           />
           {query && (
-            <button onClick={() => setQuery('')} className="flex h-11 w-11 shrink-0 items-center justify-center text-ink-400" aria-label="ניקוי החיפוש">
+            <button onClick={() => setQuery('')} className="flex h-11 w-11 shrink-0 items-center justify-center text-ink-400" aria-label={t('clearSearch')}>
               <X className="h-4 w-4" />
             </button>
           )}
         </div>
         <div className="overflow-hidden rounded-card bg-card shadow-[0_2px_12px_rgba(0,0,0,0.06)]">
           {filtered.length === 0 ? (
-            <p className="px-4 py-5 text-center text-sm text-ink-500">אין תוצאות</p>
+            <p className="px-4 py-5 text-center text-sm text-ink-500">{t('noResults')}</p>
           ) : (
             filtered.map((p, i) => (
               <PersonRow
                 key={p.id}
                 p={p}
                 categories={categories}
-                label={c => t(`categories.${c}`)}
+                label={c => tPrefs(`categories.${c}`)}
                 last={i === filtered.length - 1}
                 open={openPerson === p.id}
                 onOpen={() => setOpenPerson(openPerson === p.id ? null : p.id)}
@@ -373,8 +371,7 @@ export default function NotificationRouting() {
         {/* Stated where somebody is about to rely on it: the two halves are
             independent, and only one of them is the club's to decide. */}
         <p className="mt-1.5 px-2 text-2xs leading-relaxed text-ink-400">
-          הניתוב שלמעלה קובע למי ההתראה נשלחת. המתגים כאן הם ההעדפות האישיות של כל אחד — אותם מתגים שהוא רואה אצלו בהגדרות —
-          ואם הוא כיבה את ערוץ הניהול, הוא לא יקבל גם אם הוא מנותב.
+          {t('footnote')}
         </p>
       </div>
     </div>
@@ -392,6 +389,8 @@ function SectionCaption({ children }: { children: React.ReactNode }) {
  * is on every list and hears nothing, and that was unanswerable from the app.
  */
 function RecipientChip({ r }: { r: Recipient }) {
+  const t = useTranslations('notificationRouting');
+  const roleLabel = useRoleLabel();
   const blocked = r.devices === 0 || r.muted;
   return (
     <span
@@ -401,17 +400,17 @@ function RecipientChip({ r }: { r: Recipient }) {
       )}
     >
       <span className="font-semibold text-ink-900">{r.name}</span>
-      <span className="text-ink-400">{ROLE_LABEL[r.role] || r.role}</span>
+      <span className="text-ink-400">{roleLabel(r.role)}</span>
       {r.devices === 0 ? (
         <span className="flex items-center gap-0.5 font-semibold text-accent-red">
-          <BellOff className="h-3 w-3" />ללא מכשיר
+          <BellOff className="h-3 w-3" />{t('noDevice')}
         </span>
       ) : (
         <span className="flex items-center gap-0.5 text-ink-400">
           <Smartphone className="h-3 w-3" />{r.devices}
         </span>
       )}
-      {r.muted && <span className="font-semibold text-accent-red">· כיבה אצלו</span>}
+      {r.muted && <span className="font-semibold text-accent-red">· {t('mutedByThem')}</span>}
     </span>
   );
 }
@@ -433,6 +432,8 @@ function PersonRow({
   busyCell: string | null;
   onToggle: (category: string, next: boolean) => void;
 }) {
+  const t = useTranslations('notificationRouting');
+  const roleLabel = useRoleLabel();
   const staff = isStaffRole(p.role);
   // The management row is hidden for a runner for the same reason it's hidden on
   // their own Settings screen: nothing sends them a management alert, so the
@@ -461,14 +462,14 @@ function PersonRow({
           </AthleteLink>
           <span className="mt-1 flex items-center gap-1.5">
             <span className="shrink-0 rounded border border-ink-300/50 bg-page px-1.5 py-0.5 text-3xs font-bold text-ink-700">
-              {ROLE_LABEL[p.role] || p.role}
+              {roleLabel(p.role)}
             </span>
-            <span className="text-2xs text-ink-400">{on} מתוך {rows.length} ערוצים</span>
+            <span className="text-2xs text-ink-400">{t('channelsOn', { on, total: rows.length })}</span>
             {/* A member with no registered device receives no push at all,
                 whatever these switches say — so it's on the collapsed row. */}
             {p.devices === 0 ? (
               <span className="flex items-center gap-0.5 text-3xs font-semibold text-accent-red">
-                <BellOff className="h-3 w-3" />ללא מכשיר
+                <BellOff className="h-3 w-3" />{t('noDevice')}
               </span>
             ) : (
               <span className="flex items-center gap-0.5 text-2xs text-ink-400">
@@ -509,7 +510,7 @@ function PersonRow({
           {staff && (
             <p className="flex items-center gap-1.5 px-3.5 py-2 text-2xs text-ink-400">
               <Bell className="h-3 w-3 shrink-0" />
-              אילו התראות ניהול נשלחות אליו נקבע בניתוב שלמעלה, לפי התפקיד.
+              {t('staffRoutedNote')}
             </p>
           )}
         </div>

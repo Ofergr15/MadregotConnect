@@ -69,6 +69,7 @@ const NATIVE_KEYS = [
   "native_academy_feel",
   "native_academy_online",
   "native_academy_home_today",
+  "native_academy_hub",
   "native_academy_move_in_band",
   "native_academy_next_workout",
   "native_academy_pack_capacity",

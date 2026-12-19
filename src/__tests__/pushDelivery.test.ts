@@ -306,11 +306,12 @@ describe('teammate-activity copy — the same event read two different ways', ()
     writes.inserted.find((w) => w.table === 'scheduled_notifications')?.rows[0] as Record<string, unknown>;
 
   /** One runner, one follower with one device. */
-  const run = (runner: Record<string, unknown> = {}, distanceMeters = 8300) => {
+  const run = (runner: Record<string, unknown> = {}, distanceMeters = 8300, followerPrefs: Record<string, unknown> | null = { teammates: true }) => {
     tables.athletes = [
       { id: 'runner', email: 'r@x.test', name: 'אסף אלקסלסי', gender: 'male', status: 'active', avatar_url: null, notification_prefs: null, group_id: null, last_seen_at: null, ...runner },
-      // The follower has to be an active member or they are not notified at all.
-      { id: 'f1', email: 'f1@x.test', status: 'active', notification_prefs: null, group_id: null, last_seen_at: null },
+      // The follower has to be an active member or they are not notified at all, and to have turned
+      // teammates' runs on: the default is picked runners only (Q-014).
+      { id: 'f1', email: 'f1@x.test', status: 'active', notification_prefs: followerPrefs, group_id: null, last_seen_at: null },
     ];
     tables.athlete_follows = [{ follower_id: 'f1' }];
     tables.push_subscriptions = [sub('s1', 'f1')];
@@ -322,6 +323,17 @@ describe('teammate-activity copy — the same event read two different ways', ()
       startTime: new Date(Date.now() - 60_000).toISOString(), durationSeconds: 1800,
     });
   };
+
+  it('Q-014: a follower who never chose gets no push and no history row', async () => {
+    await expect(run({}, 8300, null)).resolves.toBe(0);
+    expect(sendNotification).not.toHaveBeenCalled();
+    expect(historyRow()).toBeUndefined();
+  });
+
+  it('Q-014: a follower who picked this runner gets the push and the row', async () => {
+    await expect(run({}, 8300, { teammateRuns: { scope: 'picked', picked: ['runner'] } })).resolves.toBe(1);
+    expect(historyRow()).toBeDefined();
+  });
 
   it('puts a fixed header in the push title and who-did-what in the body', async () => {
     // Strava's shape, and the reason for it is the lock screen: six of these
@@ -368,7 +380,7 @@ describe('teammate-activity copy — the same event read two different ways', ()
     // The runner is irrelevant to the wording — their followers are the readers.
     tables.athletes = [
       { id: 'runner', status: 'active', email: 'r@x.test', name: 'Itai Spiegel', gender: 'male', avatar_url: null, notification_prefs: { language: 'he' }, group_id: null, last_seen_at: null },
-      { id: 'f1', status: 'active', email: 'f1@x.test', notification_prefs: { language: 'en' }, group_id: null, last_seen_at: null },
+      { id: 'f1', status: 'active', email: 'f1@x.test', notification_prefs: { teammates: true, language: 'en' }, group_id: null, last_seen_at: null },
     ];
     tables.athlete_follows = [{ follower_id: 'f1' }];
     tables.push_subscriptions = [sub('s1', 'f1')];
@@ -384,8 +396,8 @@ describe('teammate-activity copy — the same event read two different ways', ()
     // Without it, whichever language won would be wrong for somebody.
     tables.athletes = [
       { id: 'runner', status: 'active', email: 'r@x.test', name: 'Itai Spiegel', gender: 'male', avatar_url: null, notification_prefs: null, group_id: null, last_seen_at: null },
-      { id: 'f_en', status: 'active', email: 'en@x.test', notification_prefs: { language: 'en' }, group_id: null, last_seen_at: null },
-      { id: 'f_he', status: 'active', email: 'he@x.test', notification_prefs: { language: 'he' }, group_id: null, last_seen_at: null },
+      { id: 'f_en', status: 'active', email: 'en@x.test', notification_prefs: { teammates: true, language: 'en' }, group_id: null, last_seen_at: null },
+      { id: 'f_he', status: 'active', email: 'he@x.test', notification_prefs: { teammates: true, language: 'he' }, group_id: null, last_seen_at: null },
     ];
     tables.athlete_follows = [{ follower_id: 'f_en' }, { follower_id: 'f_he' }];
     tables.push_subscriptions = [sub('s_en', 'f_en'), sub('s_he', 'f_he')];
@@ -419,8 +431,8 @@ describe('teammate-activity copy — the same event read two different ways', ()
     // all-Hebrew club pays for a feature it never uses.
     tables.athletes = [
       { id: 'runner', status: 'active', email: 'r@x.test', name: 'Itai Spiegel', gender: 'male', avatar_url: null, notification_prefs: null, group_id: null, last_seen_at: null },
-      { id: 'f1', status: 'active', email: 'f1@x.test', notification_prefs: null, group_id: null, last_seen_at: null },
-      { id: 'f2', status: 'active', email: 'f2@x.test', notification_prefs: { language: 'he' }, group_id: null, last_seen_at: null },
+      { id: 'f1', status: 'active', email: 'f1@x.test', notification_prefs: { teammates: true }, group_id: null, last_seen_at: null },
+      { id: 'f2', status: 'active', email: 'f2@x.test', notification_prefs: { teammates: true, language: 'he' }, group_id: null, last_seen_at: null },
     ];
     tables.athlete_follows = [{ follower_id: 'f1' }, { follower_id: 'f2' }];
     tables.push_subscriptions = [sub('s1', 'f1'), sub('s2', 'f2')];
@@ -457,7 +469,7 @@ describe('teammate-activity freshness — a backfill is not news', () => {
   const announce = (agoMs: number, durationSeconds = 1800, distanceMeters = 8300) => {
     tables.athletes = [
       { id: 'runner', email: 'r@x.test', name: 'Itai Spiegel', gender: 'male', status: 'active', avatar_url: null, notification_prefs: null, group_id: null, last_seen_at: null },
-      { id: 'f1', email: 'f1@x.test', status: 'active', notification_prefs: null, group_id: null, last_seen_at: null },
+      { id: 'f1', email: 'f1@x.test', status: 'active', notification_prefs: { teammates: true }, group_id: null, last_seen_at: null },
     ];
     tables.athlete_follows = [{ follower_id: 'f1' }];
     tables.push_subscriptions = [sub('s1', 'f1')];

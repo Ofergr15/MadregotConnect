@@ -90,6 +90,7 @@ type SyncStatus =
   | { kind: 'new'; count: number; at: string }
   | { kind: 'upToDate'; at: string }
   | { kind: 'failed' }
+  | { kind: 'reconnect'; provider: 'garmin' | 'strava' }
   | { kind: 'timeout' };
 
 function formatDuration(seconds: number): string {
@@ -248,14 +249,20 @@ export default function ActivitiesPage() {
     // Only envelope-level trouble counts as a failure here. Each route also
     // reports a per-athlete `results[].error`, but it uses that field for
     // non-failures too ("No runs. Types found: cycling") — keying off it would
-    // tell someone who went for a bike ride that their sync broke.
+    // tell someone who went for a bike ride that their sync broke. The one
+    // per-athlete signal read is `authFailed`: a dead credential used to come back
+    // as "up to date", and the member kept waiting for runs that could never arrive.
     let synced = 0;
     let failed = false;
-    for (const outcome of settled) {
+    let reconnect: 'garmin' | 'strava' | null = null;
+    const providers = ['strava', 'garmin'] as const;
+    for (const [i, outcome] of settled.entries()) {
       if (outcome.status === 'rejected' || !outcome.value.ok) { failed = true; continue; }
       const body = await outcome.value.json().catch(() => null);
       if (!body || body.error) { failed = true; continue; }
       synced += typeof body.synced === 'number' ? body.synced : 0;
+      const rows: Array<{ athleteId?: string; authFailed?: boolean }> = Array.isArray(body.results) ? body.results : [];
+      if (rows.some(r => r.athleteId === id && r.authFailed)) reconnect ??= providers[i];
     }
 
     // Same window as the plain fetch — a sync that pulled in new runs still
@@ -276,6 +283,7 @@ export default function ActivitiesPage() {
       minute: '2-digit',
     });
     if (synced > 0) return { kind: 'new', count: synced, at };
+    if (reconnect) return { kind: 'reconnect', provider: reconnect };
     if (failed) return { kind: 'failed' };
     return { kind: 'upToDate', at };
   };
@@ -428,7 +436,7 @@ export default function ActivitiesPage() {
         {!syncing && syncStatus && (
           <p
             role="status"
-            className={cn('-mt-1 mb-3 text-xs', syncStatus.kind === 'failed' || syncStatus.kind === 'timeout' ? 'text-accent-red' : 'text-ink-400')}
+            className={cn('-mt-1 mb-3 text-xs', syncStatus.kind === 'failed' || syncStatus.kind === 'timeout' || syncStatus.kind === 'reconnect' ? 'text-accent-red' : 'text-ink-400')}
           >
             {syncStatus.kind === 'new'
               ? t('syncedNew', { count: syncStatus.count, time: syncStatus.at })
@@ -436,7 +444,9 @@ export default function ActivitiesPage() {
                 ? t('syncUpToDate', { time: syncStatus.at })
                 : syncStatus.kind === 'timeout'
                   ? t('syncTimedOut')
-                  : t('syncFailed')}
+                  : syncStatus.kind === 'reconnect'
+                    ? t('syncReconnect', { provider: syncStatus.provider })
+                    : t('syncFailed')}
           </p>
         )}
         <ProfileActivityFeed key={feedRound} athleteId={athleteId} runsOnly />
@@ -558,7 +568,7 @@ export default function ActivitiesPage() {
             <p
               className={cn(
                 'w-full text-2xs text-end',
-                syncStatus.kind === 'failed' || syncStatus.kind === 'timeout'
+                syncStatus.kind === 'failed' || syncStatus.kind === 'timeout' || syncStatus.kind === 'reconnect'
                   ? 'text-accent-red'
                   : 'text-ink-400',
               )}
@@ -573,7 +583,9 @@ export default function ActivitiesPage() {
                   ? t('syncUpToDate', { time: syncStatus.at })
                   : syncStatus.kind === 'timeout'
                     ? t('syncTimedOut')
-                    : t('syncFailed')}
+                    : syncStatus.kind === 'reconnect'
+                      ? t('syncReconnect', { provider: syncStatus.provider })
+                      : t('syncFailed')}
             </p>
           )}
         </div>

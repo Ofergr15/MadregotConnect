@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { GarminConnect } from 'garmin-connect';
+import { GarminClient } from '@/lib/garmin/client';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveGarminTarget, storeGarminAuth } from '@/lib/garmin/store-auth';
 
@@ -21,11 +21,8 @@ export async function POST(req: NextRequest) {
     const resolved = await resolveGarminTarget(req, supabase, body);
     if ('denied' in resolved) return resolved.denied;
 
-    const gc = new GarminConnect({ username: '', password: '' });
-    const client = (gc as any).client;
-    const oauth1 = await client.getOauth1Token(ticket);
-    await client.getOauth2Token(oauth1);
-    const tokens = gc.exportToken() as unknown as Record<string, unknown>;
+    // The library exchange lives in lib/garmin/client.ts (through the outbound gateway).
+    const tokens = await GarminClient.exchangeTicket(ticket);
 
     const saved = await storeGarminAuth(req, supabase, resolved.target, { email: 'sso-login', tokens });
     if (!saved.ok) return NextResponse.json({ error: 'Failed to save connection' }, { status: 500 });

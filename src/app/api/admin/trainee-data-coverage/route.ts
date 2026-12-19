@@ -34,7 +34,7 @@ export const maxDuration = 60;
 const CONCURRENCY = 4;
 
 const MEMBER_COLS = `id, name, status, role, academy_band_id, notification_prefs, max_hr_bpm, ${DATA_FEED_COLUMNS}`;
-const MEMBER_COLS_FALLBACK = 'id, name, status, approved, role, academy_band_id, notification_prefs, garmin_auth, strava_auth';
+const MEMBER_COLS_FALLBACK = 'id, name, status, approved, role, academy_band_id, notification_prefs, garmin_auth:has_garmin, strava_auth:has_strava';
 
 /** One academy member, as either select string returns it (the fallback lacks the sync columns). */
 interface CoverageMember {

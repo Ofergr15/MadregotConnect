@@ -11,6 +11,7 @@ import { isInAppBrowser, isIosDevice, isStandalone, subscribeToPush } from '@/li
 import { pushEnvironment, type PushEnvironment } from '@/lib/push-environment';
 import { logClient } from '@/lib/client-log';
 import { useNavIdentity } from '@/lib/nav-items';
+import { LANGUAGE_ENDONYM } from '@/lib/i18n/endonyms';
 import { MorningReminderRow, type MorningReminderValue } from '@/components/trainee/MorningReminderRow';
 
 type Category = 'workouts' | 'coach' | 'achievements' | 'program' | 'teammates' | 'news' | 'events' | 'management' | 'group_chat';
@@ -18,12 +19,12 @@ type Language = 'he' | 'en';
 // `group_chat` is only in the answer while group_chat_notif_kind is on (S2) — hence optional.
 type Prefs = Record<Exclude<Category, 'group_chat'>, boolean> & { group_chat?: boolean; language?: Language };
 
-// Each language named in itself, never translated — the same reason the section
+// Each language named in itself (lib/i18n/endonyms), never translated — the same reason the section
 // header below stays bilingual: someone stuck in a language they can't read has
 // to be able to recognise their own.
 const LANGUAGES: { key: Language; label: string }[] = [
-  { key: 'he', label: 'עברית' },
-  { key: 'en', label: 'English' },
+  { key: 'he', label: LANGUAGE_ENDONYM.he },
+  { key: 'en', label: LANGUAGE_ENDONYM.en },
 ];
 
 // The UI's language is a cookie (NEXT_LOCALE, read by next-intl per request);

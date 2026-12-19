@@ -19,6 +19,7 @@
 // (INSTALL_GUIDE_SEEN_KEY), so the app itself does not open it full screen again.
 
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import qrcode from 'qrcode-generator';
 import { detectInstallPlatform, otherSafari, type InstallPlatform } from '@/lib/install/platform';
 import { stepsFor, VIDEO_STEP_MS, type InstallStep } from '@/lib/install/steps';
@@ -37,15 +38,25 @@ export const VIDEO_SEEN_KEY = 'mc-install-video-seen';
 export const INSTALL_GUIDE_SEEN_KEY = 'pwa_install_guide_seen';
 const HELP_WHATSAPP = process.env.NEXT_PUBLIC_HELP_WHATSAPP || '';
 
-const DEVICE_LABEL: Record<InstallPlatform, string> = {
-  'ios-safari': 'אייפון · Safari',
-  'ios-safari-26': 'אייפון · Safari',
-  'ios-safari-compact': 'אייפון · Safari',
-  'ios-inapp': 'אייפון · בתוך אפליקציה אחרת',
-  android: 'אנדרואיד · Chrome',
-  'android-inapp': 'אנדרואיד · בתוך אפליקציה אחרת',
-  desktop: 'מחשב',
-  standalone: '',
+// Copy lives in messages/{he,en}.json under `installGuide` (i18n sweep 4). The steps
+// themselves (title, body, caption) still come from lib/install/steps.
+type GuideT = ReturnType<typeof useTranslations<'installGuide'>>;
+
+/** Each platform's `installGuide.device_*` key; the installed app has no label. */
+const DEVICE_KEY: Record<InstallPlatform, string | null> = {
+  'ios-safari': 'device_iosSafari',
+  'ios-safari-26': 'device_iosSafari',
+  'ios-safari-compact': 'device_iosSafari',
+  'ios-inapp': 'device_iosInapp',
+  android: 'device_android',
+  'android-inapp': 'device_androidInapp',
+  desktop: 'device_desktop',
+  standalone: null,
+};
+
+const deviceLabel = (t: GuideT, platform: InstallPlatform): string => {
+  const key = DEVICE_KEY[platform];
+  return key ? t(key) : '';
 };
 
 export interface InstallGuideProps {
@@ -73,10 +84,10 @@ export interface InstallGuideProps {
   forceVideo?: boolean;
 }
 
-function helpLink(platform: InstallPlatform, step: number, name?: string | null): string | null {
+function helpLink(t: GuideT, platform: InstallPlatform, step: number, name?: string | null): string | null {
   if (!HELP_WHATSAPP) return null;
-  const who = name ? `אני ${name}, ` : '';
-  const text = `היי, ${who}נתקעתי בהתקנת האפליקציה של מדרגות (${DEVICE_LABEL[platform]}, צעד ${step + 1}).`;
+  const values = { device: deviceLabel(t, platform), step: step + 1 };
+  const text = name ? t('helpTextNamed', { ...values, name }) : t('helpText', values);
   return `https://wa.me/${HELP_WHATSAPP}?text=${encodeURIComponent(text)}`;
 }
 
@@ -117,11 +128,12 @@ function StepShot({ shot }: { shot: NonNullable<InstallStep['shot']> }) {
  * hands over to the steps when it ends.
  */
 function RealVideo({ onDone }: { onDone: () => void }) {
+  const t = useTranslations('installGuide');
   return (
-    <div className="ig-video" role="dialog" aria-modal="true" aria-label="סרטון התקנה" dir="rtl" data-testid="install-video">
+    <div className="ig-video" role="dialog" aria-modal="true" aria-label={t('videoAria')} dir="rtl" data-testid="install-video">
       <div className="mb-3 flex items-center justify-between">
-        <span className="rounded-full bg-white/10 px-3 py-1 text-xs">איך מתקינים · 30 שניות</span>
-        <button type="button" onClick={onDone} className="min-h-[40px] rounded-full bg-white px-4 text-sm font-black text-[#0b0e2e]">דילוג ←</button>
+        <span className="rounded-full bg-white/10 px-3 py-1 text-xs">{t('videoSeconds', { n: 30 })}</span>
+        <button type="button" onClick={onDone} className="min-h-[40px] rounded-full bg-white px-4 text-sm font-black text-[#0b0e2e]">{t('skip')}</button>
       </div>
       <div className="flex flex-1 items-center justify-center overflow-hidden rounded-[22px] bg-black">
         <video
@@ -134,13 +146,14 @@ function RealVideo({ onDone }: { onDone: () => void }) {
           className="h-full max-h-full w-auto"
         />
       </div>
-      <p className="mt-2 text-center text-xs text-white/70">אחרי הסרטון נעבור על זה יחד, צעד אחד בכל פעם</p>
+      <p className="mt-2 text-center text-xs text-white/70">{t('videoAfter')}</p>
     </div>
   );
 }
 
 /** The video: every step's drawing in turn, with its caption, and a way out at the top. */
 function InstallVideo({ steps, browser, onDone }: { steps: InstallStep[]; browser: 'Safari' | 'Chrome'; onDone: () => void }) {
+  const t = useTranslations('installGuide');
   const [elapsed, setElapsed] = useState(0);
   const total = steps.length * VIDEO_STEP_MS;
   useEffect(() => {
@@ -156,11 +169,11 @@ function InstallVideo({ steps, browser, onDone }: { steps: InstallStep[]; browse
   const s = steps[i];
   const secs = Math.max(0, Math.ceil((total - elapsed) / 1000));
   return (
-    <div className="ig-video" role="dialog" aria-modal="true" aria-label="סרטון התקנה" dir="rtl" data-testid="install-video">
+    <div className="ig-video" role="dialog" aria-modal="true" aria-label={t('videoAria')} dir="rtl" data-testid="install-video">
       <div className="mb-3 flex items-center justify-between">
-        <span className="rounded-full bg-white/10 px-3 py-1 text-xs">איך מתקינים · {secs} שניות</span>
+        <span className="rounded-full bg-white/10 px-3 py-1 text-xs">{t('videoSeconds', { n: secs })}</span>
         <button type="button" onClick={onDone} className="min-h-[40px] rounded-full bg-white px-4 text-sm font-black text-[#0b0e2e]">
-          דילוג ←
+          {t('skip')}
         </button>
       </div>
       <div className="ig-vstage">
@@ -168,7 +181,7 @@ function InstallVideo({ steps, browser, onDone }: { steps: InstallStep[]; browse
         <div key={`c${i}`} className="ig-vcap"><span className="opacity-70">{i + 1}. </span>{s.caption}</div>
       </div>
       <div className="ig-vbar"><i style={{ width: `${Math.min(100, (elapsed / total) * 100)}%` }} /></div>
-      <p className="mt-2 text-center text-xs text-white/70">אחרי הסרטון נעבור על זה יחד, צעד אחד בכל פעם</p>
+      <p className="mt-2 text-center text-xs text-white/70">{t('videoAfter')}</p>
     </div>
   );
 }
@@ -189,6 +202,7 @@ function ltrParens(text: string): ReactNode {
 }
 
 export function InstallGuide({ canPrompt: given, onInstall: givenInstall, onLater, onDone, onNever, memberName, forcePlatform, forceVideo, blocking, onEscape }: InstallGuideProps) {
+  const t = useTranslations('installGuide');
   // Where no provider caught Chrome's install event (the end of /join), catch it here.
   const [own, setOwn] = useState<BeforeInstallPrompt | null>(null);
   useEffect(() => {
@@ -234,10 +248,10 @@ export function InstallGuide({ canPrompt: given, onInstall: givenInstall, onLate
   const desktop = platform === 'desktop';
   const s = steps[step];
   const last = step === steps.length - 1;
-  const help = helpLink(platform, step, memberName);
+  const help = helpLink(t, platform, step, memberName);
   const isSafari = platform === 'ios-safari' || platform === 'ios-safari-26' || platform === 'ios-safari-compact';
   const inApp = platform === 'ios-inapp' || platform === 'android-inapp';
-  const device = DEVICE_LABEL[platform].replace(' · ', ', ');
+  const device = deviceLabel(t, platform).replace(' · ', ', ');
 
   const copy = async () => {
     try {
@@ -247,23 +261,23 @@ export function InstallGuide({ canPrompt: given, onInstall: givenInstall, onLate
     } catch { /* the steps above are still the way */ }
   };
 
-  const title = desktop ? 'את האפליקציה מתקינים בטלפון' : inApp ? 'רגע לפני: פותחים בדפדפן' : 'מוסיפים את מדרגות למסך הבית';
-  const subtitle = !desktop && steps.length > 1 ? `צעד ${step + 1} מתוך ${steps.length} · ${device}` : device;
+  const title = desktop ? t('titleDesktop') : inApp ? t('titleInApp') : t('titleAdd');
+  const subtitle = !desktop && steps.length > 1 ? t('stepOf', { step: step + 1, total: steps.length, device }) : device;
 
   // The header's top row: back (from step 2 on) at the start, "not now" at the end —
   // both 44px, "not now" a white pill in the quiet ink so it reads on the sunset.
   const top = (
     <div className="-mx-1 mb-1 flex min-h-[44px] items-center justify-between">
       {step > 0 && !desktop ? (
-        <button type="button" onClick={() => setStep(step - 1)} className="min-h-[44px] px-2 text-[14px] font-bold text-white">→ חזרה</button>
+        <button type="button" onClick={() => setStep(step - 1)} className="min-h-[44px] px-2 text-[14px] font-bold text-white">{t('back')}</button>
       ) : <span />}
-      {!blocking && <button type="button" onClick={onLater} className="min-h-[44px] rounded-full bg-white px-4 text-[14px] font-extrabold" style={{ color: JOURNEY.soft }}>לא עכשיו</button>}
+      {!blocking && <button type="button" onClick={onLater} className="min-h-[44px] rounded-full bg-white px-4 text-[14px] font-extrabold" style={{ color: JOURNEY.soft }}>{t('notNow')}</button>}
     </div>
   );
 
   const pointer = s?.point && !desktop ? (
     <div className={`ig-point ${s.point}`} aria-hidden>
-      {s.point === 'top-right' ? (<><span>↑</span>הכפתור כאן למעלה</>) : (<>הכפתור כאן למטה<span>↓</span></>)}
+      {s.point === 'top-right' ? (<><span>↑</span>{t('pointUp')}</>) : (<>{t('pointDown')}<span>↓</span></>)}
     </div>
   ) : null;
 
@@ -275,9 +289,9 @@ export function InstallGuide({ canPrompt: given, onInstall: givenInstall, onLate
         <div ref={topRef} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-5 pt-3" style={{ color: JOURNEY.body }}>
           {desktop ? (
             <div className="flex flex-col items-center gap-3 pt-2 text-center">
-              <p className="max-w-[320px] text-[15px] leading-relaxed" style={{ color: JOURNEY.soft }}>פותחים את המצלמה של הטלפון, מכוונים לקוד ולוחצים על הקישור שקופץ.</p>
+              <p className="max-w-[320px] text-[15px] leading-relaxed" style={{ color: JOURNEY.soft }}>{t('desktopCamera')}</p>
               <Qr url={typeof window === 'undefined' ? '' : window.location.href} />
-              <p className="max-w-[300px] text-[13px] leading-relaxed" style={{ color: JOURNEY.soft }}>או: פותחים בטלפון את המייל או ההודעה עם הקישור, ולוחצים שם.</p>
+              <p className="max-w-[300px] text-[13px] leading-relaxed" style={{ color: JOURNEY.soft }}>{t('desktopOr')}</p>
             </div>
           ) : (
             <>
@@ -299,15 +313,15 @@ export function InstallGuide({ canPrompt: given, onInstall: givenInstall, onLate
             <div className="flex flex-wrap items-center justify-center gap-x-4">
               {help && (
                 <a href={help} target="_blank" rel="noopener noreferrer" className="flex min-h-[44px] items-center gap-1.5 text-[14px] font-extrabold text-[#128C4B]">
-                  💬 נתקעתם? כותבים לנו בוואטסאפ
+                  {t('helpWhatsapp')}
                 </a>
               )}
               {onNever && !blocking && (
-                <button type="button" onClick={onNever} className="min-h-[44px] text-[13px] underline underline-offset-2" style={{ color: JOURNEY.soft }}>לא להציע שוב</button>
+                <button type="button" onClick={onNever} className="min-h-[44px] text-[13px] underline underline-offset-2" style={{ color: JOURNEY.soft }}>{t('never')}</button>
               )}
               {blocking && onEscape && (
                 <button type="button" onClick={onEscape} className="min-h-[44px] text-[13px] underline underline-offset-2" style={{ color: JOURNEY.soft }}>
-                  לא מצליחים להתקין? כניסה בדפדפן
+                  {t('escape')}
                 </button>
               )}
             </div>
@@ -318,20 +332,20 @@ export function InstallGuide({ canPrompt: given, onInstall: givenInstall, onLate
           // The bottom bar: always on screen, never scrolled away.
           <div className="flex shrink-0 flex-col gap-1 px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-2.5" data-testid="install-guide-bar">
             {platform === 'android' && canPrompt && step === 0 ? (
-              <PrimaryButton onClick={async () => { await onInstall?.(); setStep(1); }}>התקנת האפליקציה</PrimaryButton>
+              <PrimaryButton onClick={async () => { await onInstall?.(); setStep(1); }}>{t('installApp')}</PrimaryButton>
             ) : inApp ? (
-              <PrimaryButton onClick={copy}>{copied ? '✓ הקישור הועתק. מדביקים אותו בדפדפן' : 'העתקת הקישור'}</PrimaryButton>
+              <PrimaryButton onClick={copy}>{copied ? t('copied') : t('copyLink')}</PrimaryButton>
             ) : last && blocking ? (
               <p className="rounded-[20px] px-4 py-3 text-center text-[15px] font-bold leading-relaxed" style={{ background: JOURNEY.tagBg, color: JOURNEY.ink }}>
-                עכשיו סוגרים את הדפדפן, פותחים את האייקון של מדרגות במסך הבית, ונכנסים משם 🏠
+                {t('blockingLast')}
               </p>
             ) : last ? (
-              <PrimaryButton onClick={onDone ?? onLater}>סיימתי</PrimaryButton>
+              <PrimaryButton onClick={onDone ?? onLater}>{t('done')}</PrimaryButton>
             ) : (
-              <PrimaryButton onClick={() => setStep(step + 1)}>עשיתי, הבא</PrimaryButton>
+              <PrimaryButton onClick={() => setStep(step + 1)}>{t('next')}</PrimaryButton>
             )}
             {isSafari && (
-              <SecondaryButton onClick={() => { setPlatform(otherSafari(platform)); setStep(0); }}>אצלי זה נראה אחרת</SecondaryButton>
+              <SecondaryButton onClick={() => { setPlatform(otherSafari(platform)); setStep(0); }}>{t('looksDifferent')}</SecondaryButton>
             )}
             {s.point !== 'top-right' && pointer}
           </div>

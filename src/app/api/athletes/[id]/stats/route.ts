@@ -20,7 +20,8 @@ import {
   computeLikeForLikeTrend,
   pickWeek,
 } from '@/lib/athletes/profile-stats';
-import { activityWeekOfPlanWeek, israelDateAnchor, israelToday, planWeekStartOf, weekStartOn } from '@/lib/utils';
+import { activityWeekOfPlanWeek, israelDateAnchor, israelToday, weekStartOn } from '@/lib/utils';
+import { getDisplayWeekStart } from '@/lib/plans/workout-parsing';
 import { planBreakdownFor } from '@/lib/week-story/server';
 import { weekTargetRange } from '@/lib/plans/week-target';
 import { readWeekStartDay } from '@/lib/athletes/week-pref';
@@ -94,8 +95,13 @@ export async function GET(
     const self = caller.athleteId === id && new URL(request.url).searchParams.get('as') !== 'member';
     // The plan line and the pace-hiding switch need only the id too (task 309: they ran
     // after this round, one round trip each). Both settle without rejecting.
-    const planWeekStart = planWeekStartOf();
-    const planRead = planBreakdownFor(supabase as never, id, planWeekStart).catch(() => null);
+    // The plan week the member is IN, by the one rule השבוע uses (Q-208/Q-220): it rolls to next
+    // week at Saturday 20:00 Israel (`getDisplayWeekStart`), so after that the profile's plan km
+    // and /api/dashboard/weekly name the same week. Drafts only for a staff reader, as there —
+    // and not in the owner's `?as=member` preview, which is the member's projection.
+    const planWeekStart = getDisplayWeekStart(new Date());
+    const planReaderIsStaff = (!!caller.isStaff || !!caller.isSuperUser) && searchParams.get('as') !== 'member';
+    const planRead = planBreakdownFor(supabase as never, id, planWeekStart, { isStaff: planReaderIsStaff }).catch(() => null);
     const maskedEarly = searchParams.get('as') === 'member' || !mayActFor(caller, id);
     const hidesPaceRead = maskedEarly ? athleteHidesPace(supabase, id) : Promise.resolve(false);
     hidesPaceRead.catch(() => {});
@@ -137,7 +143,7 @@ export async function GET(
     const currentWeekStart = weekStartOn(anchor, startDay);
 
     // b23 profile "plan line": what the plan asks of THIS clock week. The plan week is
-    // Sunday-anchored (planWeekStartOf), the km beside it is the Monday activity week
+    // Sunday-anchored (getDisplayWeekStart, rolled at Saturday 20:00), the km beside it is the Monday activity week
     // inside it (activityWeekOfPlanWeek) — CLAUDE.md "two anchors". Prescribed sessions,
     // short end (weekTargetRange.min); null with no plan, never 0.
     const planBreakdown = await planRead;
@@ -280,6 +286,8 @@ export async function GET(
       // "השבוע שלי": the plan week (Sunday) by day, last week to this same minute, and
       // ten such weeks — one window for the whole card (lib/athletes/plan-week.ts).
       planWeek: planWeekOut,
+      // The band's two ends (weekTargetRange): `planKm` the prescribed short end, `planKmMax` the
+      // long end with the offered sessions — the same pair as /api/dashboard/weekly `weekTarget`.
       planKm: planTarget ? planTarget.min : null,
       planKmMax: planTarget ? planTarget.max : null,
       planKmWeek: { planWeekStart, activityWeekStart: activityWeekOfPlanWeek(planWeekStart) },

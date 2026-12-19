@@ -11,6 +11,7 @@ import { InsetSection, InsetRow, EmptyState, LoadingBlock, SegmentedControl } fr
 import { ApprovalPushOptIn } from '@/components/PushOptIn';
 import { WhatsNewOnboardingCard } from '@/components/whats-new/WhatsNewOnboarding';
 import { cn, MONDAY_WEEK, type WeekStartDay, memberPackName } from '@/lib/utils';
+import { mfaTapBody, nextResumeSessionId, resumeNeedsRestart } from '@/lib/garmin/mfa-client';
 
 // Local input primitive — see src/app/admin/login/page.tsx for why this is
 // duplicated locally instead of promoted to the shared ui/index.tsx.
@@ -68,6 +69,8 @@ function OnboardContent() {
   const [mfaRequired, setMfaRequired] = useState(false);
   const [mfaCode, setMfaCode] = useState('');
   const [mfaSessionId, setMfaSessionId] = useState('');
+  // Q-191: set after a rate-limited exchange; the next tap sends this instead of the spent code.
+  const [mfaResumeId, setMfaResumeId] = useState<string | null>(null);
   const [skippedGarmin, setSkippedGarmin] = useState(false);
   const [step, setStep] = useState<'info' | 'garmin' | 'mfa' | 'connecting' | 'done'>('info');
   const [error, setError] = useState<string | null>(null);
@@ -191,10 +194,19 @@ function OnboardContent() {
     setError(null);
 
     try {
-      const authRes = await garminAuthenticate({ email: garminEmail, mfaCode, sessionId: mfaSessionId });
+      const authRes = await garminAuthenticate({ email: garminEmail, ...mfaTapBody(mfaCode, mfaSessionId, mfaResumeId) });
       guard401(authRes);
 
       const authData = await authRes.json();
+      // Rate-limited after the code was accepted: keep the resume id so the next tap resumes.
+      setMfaResumeId(nextResumeSessionId(authData));
+      if (resumeNeedsRestart(!!mfaResumeId, authRes.ok, authData)) {
+        setMfaRequired(false);
+        setMfaCode('');
+        setError(authData.message || authData.error || t('verificationFailed'));
+        setStep('garmin');
+        return;
+      }
       if (!authRes.ok) {
         throw new Error(authData.message || authData.error || t('verificationFailed'));
       }
@@ -237,6 +249,7 @@ function OnboardContent() {
       if (authData.mfaRequired) {
         setMfaRequired(true);
         setMfaSessionId(authData.sessionId);
+        setMfaResumeId(null);
         setStep('mfa');
         return;
       }
@@ -595,7 +608,7 @@ function OnboardContent() {
 
             <button
               type="button"
-              onClick={() => { setStep('garmin'); setMfaRequired(false); setMfaCode(''); }}
+              onClick={() => { setStep('garmin'); setMfaRequired(false); setMfaCode(''); setMfaResumeId(null); }}
               className="w-full text-ink-400 hover:text-ink-900 text-sm py-2 transition-colors"
             >
               {t('backToLogin')}

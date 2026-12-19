@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useTranslations } from 'next-intl';
 import { ChevronLeft, Plus, UserPlus, Layers, Sun, MessageSquare, Image as ImageIcon, Route, MessageCircle, Bug } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useApi } from '@/lib/api';
@@ -20,15 +21,14 @@ import type { ClubNumbers } from '@/lib/club-numbers/compute';
 interface NeedsYou { join: number; joinOldestDays: number; reports: number }
 interface Attention { pain: number; wantsReply: number; people: number; total: number }
 
-const DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
 const n = (v: number) => Math.round(v).toLocaleString('en-US');
 
 const ACTIONS = [
-  { href: '/dashboard/people?invite=1', icon: UserPlus, bg: 'bg-brand-600', title: 'הזמנת רץ', sub: 'שם, מייל ודבוקה — והקישור יוצא' },
-  { href: '/dashboard/plan/new', icon: Layers, bg: 'bg-accent-900', title: 'פרסום השבוע', sub: 'לאפליקציה ולשעונים, בלחיצה אחת' },
-  { href: '/dashboard/day-session', icon: Sun, bg: 'bg-[#ff9500]', title: 'טקסט לאימון מחר', sub: 'שעה, מקום ונוסח לוואטסאפ' },
-  { href: '/dashboard/content/publish?type=message', icon: MessageSquare, bg: 'bg-[#5856d6]', title: 'עדכון למועדון', sub: 'הודעה לכולם או לדבוקה' },
-  { href: '/dashboard/photos', icon: ImageIcon, bg: 'bg-[#ff2d55]', title: 'תמונות מהאימון', sub: 'האימון האחרון וכל התיקיות' },
+  { href: '/dashboard/people?invite=1', key: 'actInvite', icon: UserPlus, bg: 'bg-brand-600' },
+  { href: '/dashboard/plan/new', key: 'actPublish', icon: Layers, bg: 'bg-accent-900' },
+  { href: '/dashboard/day-session', key: 'actDay', icon: Sun, bg: 'bg-[#ff9500]' },
+  { href: '/dashboard/content/publish?type=message', key: 'actMessage', icon: MessageSquare, bg: 'bg-[#5856d6]' },
+  { href: '/dashboard/photos', key: 'actPhotos', icon: ImageIcon, bg: 'bg-[#ff2d55]' },
 ] as const;
 
 function NeedRow({ href, icon: Icon, bg, n: count, title, sub }: { href: string; icon: typeof Route; bg: string; n: number; title: string; sub: string }) {
@@ -46,6 +46,7 @@ function NeedRow({ href, icon: Icon, bg, n: count, title, sub }: { href: string;
 }
 
 export function NewsHome() {
+  const t = useTranslations('newsHome');
   const { data: needs } = useApi<NeedsYou>('/api/admin/needs-you');
   const { data: att } = useApi<Attention>('/api/staff/attention');
   const { data: nums } = useApi<ClubNumbers>('/api/admin/club-numbers');
@@ -75,13 +76,13 @@ export function NewsHome() {
   return (
     <div className="pb-8" dir="rtl">
       <div className="relative px-1 pt-1">
-        <h1 className="text-[32px] font-black tracking-tight text-ink-700">מה חדש?</h1>
-        <p className="text-sm text-ink-400">יום {DAYS[today.getDay()]}, {today.getDate()}.{today.getMonth() + 1}</p>
+        <h1 className="text-[32px] font-black tracking-tight text-ink-700">{t('title')}</h1>
+        <p className="text-sm text-ink-400">{t('today', { day: (t.raw('days') as string[])[today.getDay()], date: `${today.getDate()}.${today.getMonth() + 1}` })}</p>
         {/* The frequent actions, behind one button (top-left in RTL). */}
         <button
           type="button"
           onClick={() => setMenu((m) => !m)}
-          aria-label="פעולה חדשה"
+          aria-label={t('newAction')}
           aria-expanded={menu}
           className="absolute end-1 top-1 grid h-10 w-10 place-items-center rounded-full bg-brand-600 text-white shadow-[0_4px_12px_rgba(21,37,255,0.35)] transition-transform active:scale-95"
         >
@@ -89,14 +90,14 @@ export function NewsHome() {
         </button>
         {menu && (
           <>
-            <button type="button" aria-label="סגירה" className="fixed inset-0 z-30 cursor-default bg-black/20" onClick={() => setMenu(false)} />
+            <button type="button" aria-label={t('close')} className="fixed inset-0 z-30 cursor-default bg-black/20" onClick={() => setMenu(false)} />
             <div ref={menuRef} role="menu" className="absolute end-1 top-14 z-40 w-[290px] overflow-hidden rounded-2xl bg-card/95 shadow-[0_14px_40px_rgba(0,0,0,0.25)] backdrop-blur-xl">
               {ACTIONS.map((a, i) => (
-                <Link key={a.title} href={a.href} role="menuitem" onClick={() => setMenu(false)} className={cn('flex items-center gap-3 px-3.5 py-3 active:bg-page/60', i > 0 && 'border-t border-page')}>
+                <Link key={a.key} href={a.href} role="menuitem" onClick={() => setMenu(false)} className={cn('flex items-center gap-3 px-3.5 py-3 active:bg-page/60', i > 0 && 'border-t border-page')}>
                   <span className={cn('grid h-[30px] w-[30px] shrink-0 place-items-center rounded-lg text-white', a.bg)}><a.icon className="h-4 w-4" /></span>
                   <span className="min-w-0">
-                    <span className="block text-[15.5px] font-semibold text-ink-700">{a.title}</span>
-                    <span className="block text-[12.5px] text-ink-400">{a.sub}</span>
+                    <span className="block text-[15.5px] font-semibold text-ink-700">{t(`${a.key}Title`)}</span>
+                    <span className="block text-[12.5px] text-ink-400">{t(`${a.key}Sub`)}</span>
                   </span>
                 </Link>
               ))}
@@ -107,52 +108,52 @@ export function NewsHome() {
 
       {anyNeed && (
         <>
-          <p className="px-4 pb-1.5 pt-5 text-[13px] font-semibold text-ink-400">דורש אותך</p>
+          <p className="px-4 pb-1.5 pt-5 text-[13px] font-semibold text-ink-400">{t('needsYou')}</p>
           <div className="divide-y divide-page overflow-hidden rounded-2xl bg-card">
             {needs && needs.join > 0 && (
-              <NeedRow href="/dashboard/onboarding-funnel?stage=approved" icon={Route} bg="bg-[#5856d6]" n={needs.join} title="בקשות הצטרפות"
-                sub={needs.joinOldestDays > 1 ? `הוותיק מחכה ${needs.joinOldestDays} ימים` : 'מחכים לאישור שלך'} />
+              <NeedRow href="/dashboard/onboarding-funnel?stage=approved" icon={Route} bg="bg-[#5856d6]" n={needs.join} title={t('joinRequests')}
+                sub={needs.joinOldestDays > 1 ? t('oldestWaits', { days: needs.joinOldestDays }) : t('waitingApproval')} />
             )}
             {painOrReply > 0 && att && (
-              <NeedRow href="/dashboard/workout-feedback" icon={MessageCircle} bg="bg-accent-red" n={painOrReply} title={att.pain ? 'משוב עם כאב' : 'משוב שמחכה לתשובה'}
-                sub={att.pain ? `${att.pain} עם כאב${att.wantsReply ? ` · ${att.wantsReply} מבקשים תשובה` : ''}` : `${att.people} רצים`} />
+              <NeedRow href="/dashboard/workout-feedback" icon={MessageCircle} bg="bg-accent-red" n={painOrReply} title={att.pain ? t('feedbackPain') : t('feedbackReply')}
+                sub={att.pain ? (att.wantsReply ? t('painWithReply', { count: att.pain, reply: att.wantsReply }) : t('painCount', { count: att.pain })) : t('runnersCount', { count: att.people })} />
             )}
             {needs && needs.reports > 0 && (
-              <NeedRow href="/dashboard/review/all" icon={Bug} bg="bg-[#ff9500]" n={needs.reports} title="דיווחים חדשים" sub="מה לא עובד לאנשים" />
+              <NeedRow href="/dashboard/review/all" icon={Bug} bg="bg-[#ff9500]" n={needs.reports} title={t('newReports')} sub={t('reportsSub')} />
             )}
           </div>
         </>
       )}
 
-      <p className="px-4 pb-1.5 pt-5 text-[13px] font-semibold text-ink-400">המועדון</p>
+      <p className="px-4 pb-1.5 pt-5 text-[13px] font-semibold text-ink-400">{t('club')}</p>
       {c ? (
         <>
           <section className="rounded-[20px] bg-card p-3.5">
-            <p className="text-[12.5px] text-ink-400">ק״מ בשבוע שעבר</p>
+            <p className="text-[12.5px] text-ink-400">{t('kmLastWeek')}</p>
             <p className="text-[28px] font-black leading-tight text-ink-700"><bdi dir="ltr">{n(lastFull)}</bdi></p>
             {delta !== null && (
               <p className={cn('text-[13px] font-semibold', delta >= 0 ? 'text-accent-900' : 'text-accent-red')}>
-                {delta >= 0 ? '▲' : '▼'} <bdi dir="ltr">{Math.abs(delta)}%</bdi> משבוע קודם
+                {delta >= 0 ? '▲' : '▼'} <bdi dir="ltr">{Math.abs(delta)}%</bdi> {t('vsPrevWeek')}
               </p>
             )}
-            <WeekColumns weeks={fullWeeks} km={km} soFar={c.soFar} lastSame={c.lastSame} projected={c.projected} nowLabel="השבוע" height={160} />
-            <p className="text-[12px] text-ink-400">השבוע עד עכשיו: <bdi dir="ltr">{n(c.soFar)}</bdi> ק״מ{c.projected != null && <> · צפי <bdi dir="ltr">{n(c.projected)}</bdi></>}</p>
+            <WeekColumns weeks={fullWeeks} km={km} soFar={c.soFar} lastSame={c.lastSame} projected={c.projected} nowLabel={t('thisWeek')} height={160} />
+            <p className="text-[12px] text-ink-400">{t('soFar')} <bdi dir="ltr">{n(c.soFar)}</bdi> {t('km')}{c.projected != null && <> · {t('projected')} <bdi dir="ltr">{n(c.projected)}</bdi></>}</p>
           </section>
           <div className="mt-2.5 grid grid-cols-2 gap-2.5">
             <section className="rounded-[20px] bg-card p-3.5">
-              <p className="text-[12.5px] text-ink-400">רצו השבוע</p>
+              <p className="text-[12.5px] text-ink-400">{t('ranThisWeek')}</p>
               <p className="text-[26px] font-black leading-tight text-ink-700"><bdi dir="ltr">{c.ranThisWeek}</bdi></p>
               {active.length > 2 && <Spark values={active} color="#15803d" className="mt-1 !h-[34px] !w-full" />}
             </section>
             <section className="rounded-[20px] bg-card p-3.5">
-              <p className="text-[12.5px] text-ink-400">הצטרפו החודש</p>
+              <p className="text-[12.5px] text-ink-400">{t('joinedThisMonth')}</p>
               <p className="text-[26px] font-black leading-tight text-ink-700"><bdi dir="ltr">{c.newThisMonth}</bdi></p>
-              <p className="text-[12px] text-ink-400"><bdi dir="ltr">{c.members}</bdi> חברי מועדון</p>
+              <p className="text-[12px] text-ink-400"><bdi dir="ltr">{c.members}</bdi> {t('clubMembers')}</p>
             </section>
           </div>
           {packs.length > 0 && (
             <section className="mt-2.5 rounded-[20px] bg-card p-3.5">
-              <p className="text-[12.5px] text-ink-400">בכל דבוקה</p>
+              <p className="text-[12.5px] text-ink-400">{t('perPack')}</p>
               {packs.map((p, i) => (
                 <div key={p.name} className="mt-2 grid grid-cols-[72px_1fr_28px] items-center gap-2">
                   <span className="text-[13px] font-semibold text-ink-700">{p.name}</span>
@@ -165,7 +166,7 @@ export function NewsHome() {
             </section>
           )}
           <Link href="/dashboard/numbers" className="mt-3 flex items-center justify-center gap-1 text-[14px] font-semibold text-brand-600">
-            לכל המספרים <ChevronLeft className="h-4 w-4" />
+            {t('allNumbers')} <ChevronLeft className="h-4 w-4" />
           </Link>
         </>
       ) : (

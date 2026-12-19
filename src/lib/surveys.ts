@@ -45,6 +45,9 @@ export async function createAndSendSurvey(opts: {
 }): Promise<{ survey: { id: string; [key: string]: unknown }; sent: number; joined?: boolean }> {
   const supabase = createServerClient();
   const cleanOptionsHe = opts.optionsHe.map((o) => o.trim()).filter(Boolean);
+  // Answers are stored by option index, and the poll page shows the English list instead of the
+  // Hebrew one: a partly translated list would hide options and record the wrong one.
+  const cleanOptionsEn = (opts.optionsEn || []).map((o) => o.trim()).filter(Boolean);
   const joining = opts.push !== false && !!opts.joinAt && (opts.audienceType || 'all') === 'all';
 
   const { data: survey, error: surveyError } = await supabase
@@ -53,7 +56,7 @@ export async function createAndSendSurvey(opts: {
       question_he: opts.questionHe.trim(),
       question_en: opts.questionEn?.trim() || null,
       options_he: cleanOptionsHe,
-      options_en: (opts.optionsEn || []).map((o) => o.trim()).filter(Boolean) || null,
+      options_en: cleanOptionsEn.length > 0 && cleanOptionsEn.length === cleanOptionsHe.length ? cleanOptionsEn : null,
       audience_type: opts.audienceType || 'all',
       audience_id: opts.audienceType === 'all' || opts.audienceType === 'academy' ? null : opts.audienceId || null,
       created_by: opts.createdBy || null,

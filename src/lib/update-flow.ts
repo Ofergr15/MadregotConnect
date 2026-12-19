@@ -42,9 +42,17 @@ export const ASK_COOLDOWN_MS = 15 * 60_000;
 /** localStorage: when this phone last landed on a new build through the update sheet. */
 export const UPDATED_AT_KEY = 'mc:updated-at';
 
-/** How long the next ask still has to wait, given when the last update landed. */
+/** A stored time this far ahead of now is ordinary jitter; further ahead, the clock was moved. */
+const CLOCK_SKEW_MS = 5_000;
+
+/**
+ * How long the next ask still has to wait, given when the last update landed. A time in the
+ * future was stamped by a phone clock that has since been corrected: no wait, or the update
+ * would be held back for as long as that clock was wrong.
+ */
 export function cooldownLeft(lastUpdatedAt: number | null, now: number): number {
   if (!lastUpdatedAt || !Number.isFinite(lastUpdatedAt)) return 0;
+  if (lastUpdatedAt > now + CLOCK_SKEW_MS) return 0;
   return Math.max(0, lastUpdatedAt + ASK_COOLDOWN_MS - now);
 }
 
@@ -84,7 +92,7 @@ export function readUpdatingNote(raw: string | null | undefined, now: number): U
   try {
     const v = JSON.parse(raw) as Partial<UpdatingNote>;
     if (typeof v.from !== 'string' || typeof v.at !== 'number' || typeof v.progress !== 'number') return null;
-    if (now - v.at > UPDATING_TTL_MS || now < v.at - 5_000) return null;
+    if (now - v.at > UPDATING_TTL_MS || now < v.at - CLOCK_SKEW_MS) return null;
     return { from: v.from, progress: Math.min(Math.max(v.progress, 0), STAGE.handover), at: v.at };
   } catch {
     return null;

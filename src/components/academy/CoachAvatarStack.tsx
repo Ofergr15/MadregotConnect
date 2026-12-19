@@ -1,6 +1,7 @@
 'use client';
 
 import { cn } from '@/lib/utils';
+import { SizedImg } from '@/components/SizedImg';
 import { initialsOf } from './types';
 
 // A trainee's coaches as overlapping faces (mockup academy-multi-coach.html):
@@ -36,8 +37,7 @@ export function CoachAvatarStack({
           )}
         >
           {c.avatarUrl
-            // eslint-disable-next-line @next/next/no-img-element
-            ? <img src={c.avatarUrl} alt="" className="h-full w-full object-cover" />
+            ? <SizedImg src={c.avatarUrl} px={size} alt="" className="h-full w-full object-cover" />
             : initialsOf(c.name || '?')}
         </span>
       ))}

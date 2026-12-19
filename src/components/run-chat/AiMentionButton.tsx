@@ -11,7 +11,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
-import { AI_USER_ID } from '@/lib/stream/constants';
+import { AI_USER_ID, AI_USER_NAME } from '@/lib/stream/constants';
 
 interface Props {
   channel: StreamChannel;
@@ -36,7 +36,7 @@ export function AiMentionButton({ channel, className }: Props) {
     tc.upsertMentionEntity({
       id: AI_USER_ID,
       mentionType: 'user',
-      name: 'מאמן AI',
+      name: AI_USER_NAME,
     });
   };
 
