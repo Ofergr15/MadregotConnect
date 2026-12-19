@@ -8,6 +8,7 @@ import {
   computeLikeForLikeTrend,
   pickWeek,
 } from '@/lib/athletes/profile-stats';
+import { israelDateAnchor } from '@/lib/utils';
 
 // Shaping for the unified athlete profile's km table, runs list and stat trio.
 // Every case below pins a mistake that is easy to make and hard to see once the
@@ -421,6 +422,284 @@ describe('computeLikeForLikeTrend', () => {
     // The Sunday run is last week's, and it is past the Wednesday cutoff, so
     // it counts to neither side — the ratio stays 10 v 10.
     expect(trend).toBe(0);
+  });
+});
+
+describe('computeLikeForLikeTrend: daysElapsed across the week (issue 288)', () => {
+  // Same pinning as the block above: the function reads the anchor's weekday with
+  // LOCAL getters, and the route hands it `israelDateAnchor()`, so Israel is the
+  // timezone every expectation here is written for. Anchors are built INSIDE the
+  // tests (after beforeAll), and as real Jerusalem instants via `jlm`, so nothing
+  // depends on the timezone the file was collected in.
+  const tz = process.env.TZ;
+  beforeAll(() => { process.env.TZ = 'Asia/Jerusalem'; });
+  afterAll(() => { process.env.TZ = tz; });
+
+  const run = (start: string, km: number) => ({ start_time: start, distance: km * 1000, duration: km * 300 });
+
+  /** YYYY-MM-DD plus n days, in pure UTC parts so the fixture never drifts with TZ. */
+  const addDays = (iso: string, n: number) => {
+    const d = new Date(`${iso}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
+  };
+
+  /**
+   * The instant at which Jerusalem's wall clock reads `local` ("YYYY-MM-DDTHH:MM:SS").
+   * Tries Israel's two offsets and keeps the one Intl agrees with, so DST weeks get
+   * the right offset without hand-coding it. For the repeated autumn hour, `prefer`
+   * picks which of the two instants.
+   */
+  const jlm = (local: string, prefer: '+03:00' | '+02:00' = '+03:00') => {
+    const fmt = new Intl.DateTimeFormat('sv-SE', {
+      timeZone: 'Asia/Jerusalem', year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
+    });
+    const order = prefer === '+03:00' ? ['+03:00', '+02:00'] : ['+02:00', '+03:00'];
+    for (const off of order) {
+      const d = new Date(`${local}${off}`);
+      if (fmt.format(d).replace(' ', 'T') === local) return d;
+    }
+    throw new Error(`no Jerusalem instant for ${local}`);
+  };
+
+  /**
+   * A fingerprint of the comparison window. Last week gets 1 km on each of its
+   * seven days; this week gets 7 km on its first day. Whatever number of days of
+   * last week is counted (k), the badge reads round((7 − k) / k × 100), and that
+   * is a different number for every k — so the trend alone says exactly how many
+   * days were compared.
+   */
+  const fingerprint = (thisWeekStart: string) => {
+    const prevStart = addDays(thisWeekStart, -7);
+    return [
+      run(`${thisWeekStart}T06:00:00`, 7),
+      ...[0, 1, 2, 3, 4, 5, 6].map((d) => run(`${addDays(prevStart, d)}T06:00:00`, 1)),
+    ];
+  };
+  const TREND_FOR_DAYS: Record<number, number> = { 1: 600, 2: 250, 3: 133, 4: 75, 5: 40, 6: 17, 7: 0 };
+
+  // 2026-09-07 is a Monday and 2026-09-06 the Sunday before it.
+  const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
+
+  describe('Monday-anchored athlete, each weekday', () => {
+    it.each(WEEKDAYS.map((name, i) => [name, addDays('2026-09-07', i), i + 1] as const))(
+      '%s %s is day %i of the week',
+      (_name, date, days) => {
+        const trend = computeLikeForLikeTrend(fingerprint('2026-09-07'), jlm(`${date}T12:00:00`), 1);
+        expect(trend).toBe(TREND_FOR_DAYS[days]);
+      },
+    );
+  });
+
+  describe('Sunday-anchored athlete, each weekday', () => {
+    // Same calendar days as above. For a Sunday reader Monday is day 2 and the
+    // closing Sunday 2026-09-13 starts a NEW week (day 1, against 09-06).
+    it.each([
+      ['Mon', '2026-09-07', '2026-09-06', 2],
+      ['Tue', '2026-09-08', '2026-09-06', 3],
+      ['Wed', '2026-09-09', '2026-09-06', 4],
+      ['Thu', '2026-09-10', '2026-09-06', 5],
+      ['Fri', '2026-09-11', '2026-09-06', 6],
+      ['Sat', '2026-09-12', '2026-09-06', 7],
+      ['Sun', '2026-09-13', '2026-09-13', 1],
+    ] as const)('%s %s is day %i of the week starting %s', (_name, date, weekStart, days) => {
+      const trend = computeLikeForLikeTrend(fingerprint(weekStart), jlm(`${date}T12:00:00`), 0);
+      expect(trend).toBe(TREND_FOR_DAYS[days]);
+    });
+
+    it('reads one set of runs differently for a Sunday and a Monday reader', () => {
+      // Wednesday 2026-09-09. Monday reader: day 3, week 09-07, last week 08-31..09-02.
+      // Sunday reader: day 4, week 09-06, last week 08-30..09-02. Only the
+      // 08-30 (Sunday) run separates the two windows.
+      const acts = [
+        run('2026-09-07T06:00:00', 10), // in both readers' current week
+        run('2026-08-31T06:00:00', 10), // in both readers' last-week slice
+        run('2026-08-30T06:00:00', 10), // Sunday: last week's first day for a Sunday reader, two weeks ago for a Monday one
+      ];
+      const anchor = jlm('2026-09-09T12:00:00');
+      expect(computeLikeForLikeTrend(acts, anchor, 1)).toBe(0);
+      expect(computeLikeForLikeTrend(acts, anchor, 0)).toBe(-50);
+    });
+  });
+
+  describe('start and end of the day in Asia/Jerusalem', () => {
+    it.each(WEEKDAYS.map((name, i) => [name, addDays('2026-09-07', i), i + 1] as const))(
+      '%s %s counts as day %i from 00:00:00 through 23:59:59',
+      (_name, date, days) => {
+        for (const time of ['00:00:00', '00:30:00', '02:59:59', '03:00:00', '21:00:00', '23:59:59']) {
+          const anchor = jlm(`${date}T${time}`);
+          expect(computeLikeForLikeTrend(fingerprint('2026-09-07'), anchor, 1), `${date} ${time}`).toBe(TREND_FOR_DAYS[days]);
+          // The route's own anchor (israelDateAnchor → local noon) lands on the same day.
+          expect(computeLikeForLikeTrend(fingerprint('2026-09-07'), israelDateAnchor(anchor), 1), `${date} ${time} via israelDateAnchor`)
+            .toBe(TREND_FOR_DAYS[days]);
+        }
+      },
+    );
+
+    it('a Monday 00:30 in Israel (Sunday 21:30 UTC) is day 1 of the new week, not day 7 of the old one', () => {
+      const anchor = jlm('2026-09-07T00:30:00');
+      expect(anchor.toISOString()).toBe('2026-09-06T21:30:00.000Z');
+      expect(computeLikeForLikeTrend(fingerprint('2026-09-07'), anchor, 1)).toBe(600);
+    });
+
+    it('israelDateAnchor keeps the answer right on a UTC server; a raw instant does not (pinned)', () => {
+      // Current behaviour, pinned: the function reads the anchor with LOCAL getters,
+      // so it is only as right as the anchor it is handed. The stats route passes
+      // israelDateAnchor() and is correct anywhere. A raw `new Date()` on a UTC host
+      // between 00:00 and 03:00 Israel would still be "yesterday": on a Monday that
+      // is day 7 of the PREVIOUS week, i.e. a different pair of weeks entirely.
+      const instant = jlm('2026-09-07T00:30:00'); // Monday in Israel
+      const saved = process.env.TZ;
+      process.env.TZ = 'UTC';
+      try {
+        expect(computeLikeForLikeTrend(fingerprint('2026-09-07'), israelDateAnchor(instant), 1)).toBe(600);
+        // Raw instant on a UTC host: Sunday 2026-09-06, day 7 of the 08-31 week —
+        // this week's 7 km is "next week", so this week reads 1 km (its own
+        // Monday 08-31 run) against seven days of the 08-24 week, which is empty.
+        expect(computeLikeForLikeTrend(fingerprint('2026-09-07'), instant, 1)).toBeNull();
+      } finally {
+        process.env.TZ = saved;
+      }
+    });
+
+    it('compares by whole days: a 23:59:59 run on the last counted day counts, 00:00:00 the next day does not', () => {
+      // Wednesday anchor → last week's slice is Mon 08-31 .. Wed 09-02 inclusive.
+      const anchor = jlm('2026-09-09T07:00:00');
+      const acts = [
+        run('2026-09-07T06:00:00', 10),
+        run('2026-09-02T23:59:59', 5), // last week's Wednesday, late: in
+        run('2026-09-03T00:00:00', 50), // last week's Thursday, first second: out
+        run('2026-08-31T00:00:00', 5), // last week's Monday, first second: in
+        run('2026-08-30T23:59:59', 50), // the Sunday before: a different week, out
+      ];
+      expect(computeLikeForLikeTrend(acts, anchor, 1)).toBe(0);
+    });
+
+    it('counts the whole of today against the whole of last week\'s same weekday, whatever the hour (pinned)', () => {
+      // Day granularity, current behaviour: at 07:00 on Wednesday last week's
+      // Wednesday-evening run already counts, though this week's evening has not
+      // happened yet. Pinned so a move to hour-level slicing is a deliberate change.
+      const acts = [run('2026-09-07T06:00:00', 10), run('2026-08-31T06:00:00', 5), run('2026-09-02T19:00:00', 5)];
+      expect(computeLikeForLikeTrend(acts, jlm('2026-09-09T07:00:00'), 1)).toBe(0);
+      expect(computeLikeForLikeTrend(acts, jlm('2026-09-09T23:00:00'), 1)).toBe(0);
+    });
+  });
+
+  describe('DST change weeks', () => {
+    // Israel 2026: clocks go forward Fri 2026-03-27 02:00 → 03:00 and back
+    // Sun 2026-10-25 02:00 → 01:00. A 23h or 25h day must not shift the cutoff.
+    const weekCases = (monday: string) =>
+      WEEKDAYS.map((name, i) => [name, addDays(monday, i), monday, i + 1] as const);
+
+    it.each([
+      ...weekCases('2026-03-23'), // the week that contains the spring change
+      ...weekCases('2026-03-30'), // last week contains it
+      ...weekCases('2026-10-19'), // the week that contains the autumn change (its Sunday)
+      ...weekCases('2026-10-26'), // last week contains it
+    ])('Monday reader: %s %s (week %s) is day %i', (_name, date, weekStart, days) => {
+      for (const time of ['00:00:00', '12:00:00', '23:59:59']) {
+        expect(computeLikeForLikeTrend(fingerprint(weekStart), jlm(`${date}T${time}`), 1), `${date} ${time}`)
+          .toBe(TREND_FOR_DAYS[days]);
+      }
+    });
+
+    it.each([
+      // Sunday week 03-22..03-28 holds the spring Friday; 03-29 starts the next.
+      ['Sun', '2026-03-22', '2026-03-22', 1],
+      ['Fri', '2026-03-27', '2026-03-22', 6],
+      ['Sat', '2026-03-28', '2026-03-22', 7],
+      ['Sun', '2026-03-29', '2026-03-29', 1],
+      ['Fri', '2026-04-03', '2026-03-29', 6],
+      // Autumn: the change day IS a Sunday, so it opens the Sunday reader's week.
+      ['Sat', '2026-10-24', '2026-10-18', 7],
+      ['Sun', '2026-10-25', '2026-10-25', 1],
+      ['Mon', '2026-10-26', '2026-10-25', 2],
+      ['Sat', '2026-10-31', '2026-10-25', 7],
+      ['Sun', '2026-11-01', '2026-11-01', 1],
+    ] as const)('Sunday reader: %s %s (week %s) is day %i', (_name, date, weekStart, days) => {
+      for (const time of ['00:00:00', '12:00:00', '23:59:59']) {
+        expect(computeLikeForLikeTrend(fingerprint(weekStart), jlm(`${date}T${time}`), 0), `${date} ${time}`)
+          .toBe(TREND_FOR_DAYS[days]);
+      }
+    });
+
+    it('the repeated 01:00–02:00 hour on 2026-10-25 is Sunday on both passes', () => {
+      const first = jlm('2026-10-25T01:30:00', '+03:00');
+      const second = jlm('2026-10-25T01:30:00', '+02:00');
+      expect(second.getTime() - first.getTime()).toBe(3600_000);
+      for (const anchor of [first, second]) {
+        expect(computeLikeForLikeTrend(fingerprint('2026-10-19'), anchor, 1)).toBe(TREND_FOR_DAYS[7]);
+        expect(computeLikeForLikeTrend(fingerprint('2026-10-25'), anchor, 0)).toBe(TREND_FOR_DAYS[1]);
+      }
+    });
+
+    it('the skipped spring hour does not move Friday 2026-03-27', () => {
+      // 01:59:59 (+02:00) and 03:00:00 (+03:00) are one second apart.
+      for (const anchor of [jlm('2026-03-27T01:59:59'), jlm('2026-03-27T03:00:00')]) {
+        expect(computeLikeForLikeTrend(fingerprint('2026-03-23'), anchor, 1)).toBe(TREND_FOR_DAYS[5]);
+        expect(computeLikeForLikeTrend(fingerprint('2026-03-22'), anchor, 0)).toBe(TREND_FOR_DAYS[6]);
+      }
+    });
+  });
+
+  describe('year boundary', () => {
+    it.each([
+      // Monday week 2026-12-28 .. 2027-01-03; last week 2026-12-21 .. 12-27.
+      ...WEEKDAYS.map((name, i) => [name, addDays('2026-12-28', i), 1, '2026-12-28', i + 1] as const),
+      // First Monday week of 2027: last week straddles New Year.
+      ['Mon', '2027-01-04', 1, '2027-01-04', 1],
+      ['Sun', '2027-01-10', 1, '2027-01-04', 7],
+      // Sunday reader: week 2026-12-27 .. 2027-01-02, then 2027-01-03 opens the next.
+      ['Thu', '2026-12-31', 0, '2026-12-27', 5],
+      ['Fri', '2027-01-01', 0, '2026-12-27', 6],
+      ['Sat', '2027-01-02', 0, '2026-12-27', 7],
+      ['Sun', '2027-01-03', 0, '2027-01-03', 1],
+      ['Tue', '2027-01-05', 0, '2027-01-03', 3],
+    ] as const)('%s %s (startDay %i, week %s) is day %i', (_name, date, startDay, weekStart, days) => {
+      for (const time of ['00:00:00', '12:00:00', '23:59:59']) {
+        expect(computeLikeForLikeTrend(fingerprint(weekStart), jlm(`${date}T${time}`), startDay), `${date} ${time}`)
+          .toBe(TREND_FOR_DAYS[days]);
+      }
+    });
+
+    it('New Year\'s Eve at 23:59:59 and New Year\'s Day at 00:00:00 are consecutive days of one Monday week', () => {
+      expect(computeLikeForLikeTrend(fingerprint('2026-12-28'), jlm('2026-12-31T23:59:59'), 1)).toBe(TREND_FOR_DAYS[4]);
+      expect(computeLikeForLikeTrend(fingerprint('2026-12-28'), jlm('2027-01-01T00:00:00'), 1)).toBe(TREND_FOR_DAYS[5]);
+    });
+  });
+
+  describe('last week is compared over the same number of days', () => {
+    // Last week's day d carries 2^d km, so every subset of its days has a distinct
+    // total. This week mirrors days 0..k-1 exactly. The badge reads 0 only if the
+    // slice of last week is EXACTLY those k days: one day too wide or too narrow
+    // and the totals differ.
+    const powers = (thisWeekStart: string, days: number) => {
+      const prevStart = addDays(thisWeekStart, -7);
+      const acts = [0, 1, 2, 3, 4, 5, 6].map((d) => run(`${addDays(prevStart, d)}T08:00:00`, 2 ** d));
+      for (let d = 0; d < days; d++) acts.push(run(`${addDays(thisWeekStart, d)}T08:00:00`, 2 ** d));
+      return acts;
+    };
+
+    it.each([1, 2, 3, 4, 5, 6, 7])('Monday reader, day %i', (days) => {
+      const anchor = jlm(`${addDays('2026-09-07', days - 1)}T12:00:00`);
+      expect(computeLikeForLikeTrend(powers('2026-09-07', days), anchor, 1)).toBe(0);
+    });
+
+    it.each([1, 2, 3, 4, 5, 6, 7])('Sunday reader, day %i', (days) => {
+      const anchor = jlm(`${addDays('2026-09-06', days - 1)}T12:00:00`);
+      expect(computeLikeForLikeTrend(powers('2026-09-06', days), anchor, 0)).toBe(0);
+    });
+
+    it.each([1, 2, 3, 4, 5, 6, 7])('across the spring DST change (Monday week 2026-03-23), day %i', (days) => {
+      const anchor = jlm(`${addDays('2026-03-30', days - 1)}T12:00:00`);
+      expect(computeLikeForLikeTrend(powers('2026-03-30', days), anchor, 1)).toBe(0);
+    });
+
+    it.each([1, 2, 3, 4, 5, 6, 7])('across New Year (Monday week 2027-01-04), day %i', (days) => {
+      const anchor = jlm(`${addDays('2027-01-04', days - 1)}T12:00:00`);
+      expect(computeLikeForLikeTrend(powers('2027-01-04', days), anchor, 1)).toBe(0);
+    });
   });
 });
 

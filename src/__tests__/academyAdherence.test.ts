@@ -197,6 +197,115 @@ describe('assessWorkout — pace is graded only when one band covers the session
   });
 });
 
+describe('assessWorkout — the 90% single-band rule', () => {
+  const at = (pace: number, over: Partial<WorkoutStep> = {}) =>
+    step({ targetType: 'pace', targetPaceMinPerKm: pace, targetPaceMaxPerKm: pace, ...over });
+  const assess = (steps: WorkoutStep[], averagePace: number) =>
+    assessWorkout(buildPlannedWorkout(workout(steps), '2026-09-01'), activity({ averagePace }));
+
+  it('grades the average when one band covers exactly 90% of the distance', () => {
+    const steps = [at(300, { durationValue: 9000 }), step({ type: 'cooldown', durationValue: 1000 })];
+    expect(assess(steps, 305).pace).toMatchObject({ status: 'on_target', comparedMin: 300, comparedMax: 300 });
+    expect(assess(steps, 330).pace.status).toBe('slower');
+    expect(assess(steps, 270).pace.status).toBe('faster');
+  });
+
+  it('refuses just below 90%, counting metres that carry no pace target', () => {
+    const steps = [at(300, { durationValue: 8900 }), step({ type: 'cooldown', durationValue: 1100 })];
+    expect(assess(steps, 330).pace).toMatchObject({
+      status: 'unknown', plannedMin: 300, plannedMax: 300, comparedMin: null, comparedMax: null, actual: 330,
+    });
+  });
+
+  it('adds up separate steps that share a band', () => {
+    expect(assess([at(300, { durationValue: 5000 }), at(300, { durationValue: 5000 })], 300).pace.status)
+      .toBe('on_target');
+  });
+
+  it('does not merge different bands, even when every metre is paced', () => {
+    const a = assess([at(300, { durationValue: 5000 }), at(270, { durationValue: 5000 })], 285);
+    expect(a.pace).toMatchObject({ status: 'unknown', plannedMin: 270, plannedMax: 300, comparedMin: null });
+  });
+
+  it('counts every rep of a repeat towards the share', () => {
+    // 9 × 1 km is 90% of the session; counted once it would be half of it.
+    const reps = step({
+      durationType: 'open', durationValue: undefined, repeatCount: 9,
+      repeatSteps: [at(240, { type: 'interval', durationValue: 1000 })],
+    });
+    expect(assess([step({ type: 'warmup', durationValue: 1000 }), reps], 245).pace.status).toBe('on_target');
+  });
+
+  it('measures the share of a timed plan in metres, not minutes', () => {
+    // 50 min at 5:00 plus an 8 min walk: 86% of the time but ~91% of the distance.
+    const a = assess([
+      at(300, { durationType: 'time', durationValue: 3000 }),
+      step({ type: 'recovery', durationType: 'time', durationValue: 480 }),
+    ], 305);
+    expect(a.pace).toMatchObject({ status: 'on_target', comparedMin: 300 });
+  });
+});
+
+describe('assessWorkout — a plan written in time', () => {
+  // 40 min at 5:00-5:30: no distance on the plan, so ~7.3-8 km is derived.
+  const easy40 = buildPlannedWorkout(workout([
+    step({ durationType: 'time', durationValue: 2400, targetType: 'pace', targetPaceMinPerKm: 300, targetPaceMaxPerKm: 330 }),
+  ]), '2026-09-01');
+
+  it('grades duration, derived distance and pace', () => {
+    const a = assessWorkout(easy40, activity({ distance: 7600, duration: 2400, averagePace: 316 }));
+    expect(a.duration).toEqual({ status: 'on_target', planned: 2400, actual: 2400, pct: 1, estimated: false });
+    expect(a.distance).toMatchObject({ status: 'on_target', plannedMin: 7273, plannedMax: 8000 });
+    expect(a.pace).toMatchObject({ status: 'on_target', comparedMin: 300, comparedMax: 330 });
+    expect(a.score).toBe(1);
+  });
+
+  it('applies the ±15% duration tolerance on both sides', () => {
+    // 2400 s → 2040 to 2760.
+    const status = (duration: number) => assessWorkout(easy40, activity({ duration })).duration.status;
+    expect(status(2030)).toBe('under');
+    expect(status(2050)).toBe('on_target');
+    expect(status(2750)).toBe('on_target');
+    expect(status(2770)).toBe('over');
+  });
+
+  it('keeps only the pace credit for a run cut short at the right pace', () => {
+    const a = assessWorkout(easy40, activity({ distance: 3800, duration: 1200, averagePace: 316 }));
+    expect(a.duration).toMatchObject({ status: 'under', pct: 0.5 });
+    expect(a.distance.status).toBe('under');
+    expect(a.pace.status).toBe('on_target');
+    expect(a.score).toBeCloseTo(1 / 3);
+  });
+
+  it('still grades the time when the plan states no pace, and leaves pace out of the score', () => {
+    const p = buildPlannedWorkout(workout([step({ durationType: 'time', durationValue: 2700 })]), '2026-09-01');
+    const a = assessWorkout(p, activity({ distance: 8000, duration: 3600, averagePace: 450 }));
+    expect(a.duration).toMatchObject({ status: 'over', estimated: false });
+    expect(a.distance.status).toBe('on_target');
+    expect(a.pace).toMatchObject({ status: 'unknown', plannedMin: null, comparedMin: null });
+    expect(a.score).toBe(0.5);
+  });
+
+  it('grades timed intervals on total time, never on the whole-run average', () => {
+    // 10 min + 6 × (3 min at 4:00 + 90 s) + 10 min = 47 min.
+    const p = buildPlannedWorkout(workout([
+      step({ type: 'warmup', durationType: 'time', durationValue: 600 }),
+      step({
+        durationType: 'open', durationValue: undefined, repeatCount: 6,
+        repeatSteps: [
+          step({ type: 'interval', durationType: 'time', durationValue: 180, targetType: 'pace', targetPaceMinPerKm: 240, targetPaceMaxPerKm: 240 }),
+          step({ type: 'recovery', durationType: 'time', durationValue: 90 }),
+        ],
+      }),
+      step({ type: 'cooldown', durationType: 'time', durationValue: 600 }),
+    ]), '2026-09-01');
+    const a = assessWorkout(p, activity({ distance: 9200, duration: 2820, averagePace: 307 }));
+    expect(a.duration).toMatchObject({ status: 'on_target', planned: 2820, estimated: false });
+    expect(a.pace).toMatchObject({ status: 'unknown', plannedMin: 240, comparedMin: null });
+    expect(a.score).toBe(1); // the slow average costs nothing
+  });
+});
+
 describe('assessWorkout — scoring', () => {
   const planned: PlannedWorkout = {
     date: '2026-09-01',
