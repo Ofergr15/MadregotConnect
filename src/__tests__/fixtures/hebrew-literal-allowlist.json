@@ -103,7 +103,6 @@
   "components/academy/book/BookFill.tsx",
   "components/activity/RunAnalysis.tsx",
   "components/content/PhotoFolders.tsx",
-  "components/home/NewsHome.tsx",
   "components/run-chat/PlanEditPrompt.tsx",
   "components/search/SearchExtras.tsx",
   "components/share/WeekShareEditor.tsx",
