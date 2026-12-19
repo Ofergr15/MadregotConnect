@@ -476,6 +476,8 @@ describe('feed projection — hidden pace takes paceBands and the plan ring (nat
     splits: [{ averagePace: 281 }, { averagePace: 297 }, { averagePace: 333 }],
     laps: [lap(2000, 614), lap(400, 77), lap(200, 71)],
   };
+  // With laps present the km heat map is binned from them (displaySplits), not from splits.
+  const KM_BANDS = [307, 307, 247];
   const verdict = {
     activityId: 'act-266',
     status: 'graded' as const,
@@ -524,9 +526,9 @@ describe('feed projection — hidden pace takes paceBands and the plan ring (nat
     const item = projectAs([], viewer);
     const a = item.activity!;
     expect(item.paceHidden).toBe(false);
-    expect(a.paceBands).toEqual([281, 297, 333]);
+    expect(a.paceBands).toEqual(KM_BANDS);
     expect(a.planVerdict).toEqual(verdict);
-    expect(a.lapBands).toEqual([{ m: 2000, pace: 307 }, { m: 400, pace: 192.5 }, { m: 200, pace: 355 }]);
+    expect(a.lapBands).toEqual([{ m: 2000, pace: 307 }, { m: 400, pace: 193 }, { m: 200, pace: 355 }]);
   });
 
   it('pace visible with no hiddenFields key at all (or a null payload): both ship', () => {
@@ -535,7 +537,7 @@ describe('feed projection — hidden pace takes paceBands and the plan ring (nat
         { ...baseRow, type: 'activity', payload, athlete_activities: activityRow },
         { ...context, planVerdictsByActivity: new Map([['act-266', verdict]]) },
       ).activity!;
-      expect(a.paceBands).toEqual([281, 297, 333]);
+      expect(a.paceBands).toEqual(KM_BANDS);
       expect(a.planVerdict).toEqual(verdict);
     }
   });
@@ -550,7 +552,7 @@ describe('feed projection — hidden pace takes paceBands and the plan ring (nat
   ])('hiding %j leaves paceBands and planVerdict alone', (hidden) => {
     const item = projectAs(hidden);
     expect(item.paceHidden).toBe(false);
-    expect(item.activity!.paceBands).toEqual([281, 297, 333]);
+    expect(item.activity!.paceBands).toEqual(KM_BANDS);
     expect(item.activity!.planVerdict).toEqual(verdict);
     expect(item.activity!.averagePace).toBe(293);
   });
@@ -571,7 +573,7 @@ describe('feed projection — hidden pace takes paceBands and the plan ring (nat
   it('withoutHeartRate (pack story) keeps paceBands and the ring when only heart rate goes', () => {
     const a = withoutHeartRate(projectAs([])).activity!;
     expect(a.averageHr).toBeNull();
-    expect(a.paceBands).toEqual([281, 297, 333]);
+    expect(a.paceBands).toEqual(KM_BANDS);
     expect(a.planVerdict).toEqual(verdict);
   });
 
@@ -585,7 +587,7 @@ describe('feed projection — hidden pace takes paceBands and the plan ring (nat
   // Distance and duration (2600, 762) still ship by design — the card's totals.
   it.each(viewers)('leak probe, %s: no split/lap pace, average pace or ring score survives anywhere in the item', (_who, viewer) => {
     const nums = numbersIn(projectAs(['pace'], viewer));
-    for (const leaked of [281, 297, 333, 307, 192.5, 355, 293, 68, 1.2]) {
+    for (const leaked of [281, 297, 333, 307, 247, 193, 355, 293, 68, 1.2]) {
       expect(nums).not.toContain(leaked);
     }
     expect(nums).toContain(2600);
