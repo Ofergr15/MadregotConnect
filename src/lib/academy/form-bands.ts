@@ -10,9 +10,9 @@ export type FormBandKey = 'veryTired' | 'working' | 'maintain' | 'fresh' | 'detr
 
 export interface FormBand {
   key: FormBandKey;
-  /** The short word on the 5-band slider: "שומר". */
+  /** The short word on the 5-band slider: "שמירת כושר" (gender-neutral nouns, D-12). */
   wordKey: string;
-  /** The word next to the number: "שומר על הכושר". */
+  /** The word next to the number: "שמירה על הכושר". */
   longKey: string;
   /** What the band means, for 7ב: "כדאי יום קל או מנוחה". */
   meaningKey: string;
@@ -33,7 +33,7 @@ const band = (key: FormBandKey, color: string, min: number | null, max: number |
   max,
 });
 
-/** Most tired first — the slider's order (mockup 1: עייף מאוד … מתאמן מעט). */
+/** Most tired first — the slider's order (mockup 1: עייפות גבוהה … מעט אימון). */
 export const FORM_BANDS: readonly FormBand[] = [
   band('veryTired', '#E5484D', null, -30),
   band('working', '#1FA55B', -29, -11),

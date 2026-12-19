@@ -7198,27 +7198,27 @@
   "trainee": {
     "bands": {
       "veryTired": {
-        "word": "Very tired",
+        "word": "High fatigue",
         "long": "{gender, select, other {Very tired}}",
         "meaning": "Take an easy day or rest"
       },
       "working": {
-        "word": "Working hard",
+        "word": "Building fitness",
         "long": "{gender, select, other {Working hard, in the right range}}",
         "meaning": "Building fitness, in the right range"
       },
       "maintain": {
         "word": "Maintaining",
         "long": "Maintaining fitness",
-        "meaning": "Maintaining fitness"
+        "meaning": "Fitness is holding"
       },
       "fresh": {
-        "word": "Fresh",
+        "word": "Freshness",
         "long": "{gender, select, other {Feeling fresh}}",
         "meaning": "Ready for quality or a race"
       },
       "detraining": {
-        "word": "Training little",
+        "word": "Little training",
         "long": "{gender, select, other {Training little}}",
         "meaning": "Fitness is starting to drop"
       }

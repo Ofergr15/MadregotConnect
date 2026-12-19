@@ -64,4 +64,21 @@ describe('trainee messages', () => {
     expect(t('trainee.bands.fresh.long' as any, { gender: 'female' } as any)).toBe('רעננה');
     expect(t('trainee.bands.fresh.long' as any, { gender: 'male' } as any)).toBe('רענן');
   });
+
+  it('D-12: the scale words are the gender-neutral nouns, the same as the native app', () => {
+    const t = createTranslator({ locale: 'he', messages: he as any });
+    expect(FORM_BANDS.map(b => t(b.wordKey as any))).toEqual(['עייפות גבוהה', 'בונה כושר', 'שמירת כושר', 'רעננות', 'מעט אימון']);
+    // Not the bare "שמירה" (the Save button's word), and no masculine "שומר" left on the maintain band.
+    const maintain = [
+      'trainee.bands.maintain.word', 'trainee.bands.maintain.long', 'trainee.bands.maintain.meaning',
+      'trainee.formSentence.maintain_quality', 'trainee.formSentence.maintain_easy',
+      'trainee.formSentenceTomorrow.maintain_quality', 'trainee.formSentenceTomorrow.maintain_easy',
+    ];
+    for (const key of maintain) {
+      const text = t(key as any, { gender: 'male' } as any);
+      expect([key, text === 'שמירה' || text.includes('שומר')]).toEqual([key, false]);
+    }
+    expect(t('trainee.home.form.bandsLabel' as any)).not.toContain('אתה');
+    expect(t('trainee.bands.fresh.meaning' as any)).toBe('מוכנות לאיכות או למרוץ');
+  });
 });
