@@ -157,9 +157,9 @@ describe('b23 source pins', () => {
     expect(s).not.toMatch(/err\.message/);
   });
 
-  it('stats: planKm from the Sunday plan week, activity week alongside', () => {
+  it('stats: planKm from the displayed plan week (Saturday 20:00 rollover, Q-208), activity week alongside', () => {
     const s = src('src/app/api/athletes/[id]/stats/route.ts');
-    expect(s).toMatch(/planWeekStartOf\(\)/);
+    expect(s).toMatch(/const planWeekStart = getDisplayWeekStart\(new Date\(\)\)/);
     expect(s).toMatch(/activityWeekOfPlanWeek\(planWeekStart\)/);
     expect(s).toMatch(/planKm: planTarget \? planTarget\.min : null/);
   });

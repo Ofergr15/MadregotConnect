@@ -778,24 +778,50 @@ describe('findPlannedEfforts — timed reps (matchBy duration)', () => {
     expect(r.verdict).toBe('confirmed');
   });
 
-  it('pins: a timed rep and a distance rep with the same estimated length merge into one requirement', () => {
-    // CURRENT BEHAVIOUR, arguably a bug: 60 s at 4:00 estimates to 250 m, and the
-    // grouping key is (length/10, pace band) — so a 250 m rep at 4:00 in the same
-    // plan joins it. The merged requirement keeps the FIRST step's axis, so the
-    // 250 m rep is then looked for as a 60 s lap.
+  it('keeps a timed rep and a distance rep with the same estimated length apart', () => {
+    // 60 s at 4:00 estimates to 250 m, the same size as a 250 m rep at 4:00. They
+    // are still two requirements, each matched on its own axis (native#314).
     const flat = flattenPlannedSteps(workout([
       timedStep(60, 240),
       step({ type: 'interval', durationValue: 250, targetType: 'pace', targetPaceMinPerKm: 240 }),
     ]));
     const reqs = effortRequirements(flat);
-    expect(reqs).toHaveLength(1);
-    expect(reqs[0]).toMatchObject({ matchBy: 'duration', durationSec: 60, needed: 2 });
+    expect(reqs).toHaveLength(2);
+    expect(reqs[0]).toMatchObject({ matchBy: 'duration', durationSec: 60, distanceM: 250, needed: 1 });
+    expect(reqs[1]).toMatchObject({ matchBy: 'distance', distanceM: 250, needed: 1 });
+    expect(reqs[1].durationSec).toBeUndefined();
 
-    // A 250 m rep run at 5:00 takes 75 s — outside 60 ± 12 s, so it is not credited,
-    // though as a distance rep it is exactly 250 m and inside the slow-rep limit.
+    // A 250 m rep run at 5:00 takes 75 s: off the 60 s clock, but exactly 250 m on
+    // the tape and inside the slow-rep limit, so it is credited as attempted.
     const r = findPlannedEfforts(flat, [easy(), timedLap(60, 240), { distance: 250, duration: 75, averagePace: 300 }]);
-    expect(r.requirements[0]).toMatchObject({ attempted: 1, found: 1, needed: 2 });
-    expect(r.verdict).toBe('partial');
+    const timed = r.requirements.find(q => q.matchBy === 'duration')!;
+    const dist = r.requirements.find(q => q.matchBy === 'distance')!;
+    expect(timed).toMatchObject({ needed: 1, attempted: 1, found: 1 });
+    expect(dist).toMatchObject({ needed: 1, attempted: 1, found: 0, paces: [300] });
+    expect(r).toMatchObject({ neededTotal: 2, attemptedTotal: 2, foundTotal: 1, verdict: 'partial' });
+  });
+
+  it('confirms mixed timed and distance reps of the same size when both are run on pace', () => {
+    const flat = flattenPlannedSteps(workout([
+      step({ durationType: 'open', repeatCount: 2, repeatSteps: [timedStep(60, 240)] }),
+      step({ durationType: 'open', repeatCount: 2, repeatSteps: [
+        step({ type: 'interval', durationValue: 250, targetType: 'pace', targetPaceMinPerKm: 240 }),
+      ] }),
+    ]));
+    const reqs = effortRequirements(flat);
+    expect(reqs.map(q => [q.matchBy, q.needed])).toEqual([['duration', 2], ['distance', 2]]);
+    const laps: Lap[] = [easy(), timedLap(60, 240), timedLap(61, 240), { distance: 250, duration: 60, averagePace: 240 }, { distance: 252, duration: 61, averagePace: 242 }];
+    const r = findPlannedEfforts(flat, laps);
+    expect(r).toMatchObject({ neededTotal: 4, foundTotal: 4, verdict: 'confirmed' });
+  });
+
+  it('still groups same-duration timed reps, and same-length distance reps, into one requirement each', () => {
+    const flat = flattenPlannedSteps(workout([
+      timedStep(60, 240), timedStep(60, 240),
+      step({ type: 'interval', durationValue: 400, targetType: 'pace', targetPaceMinPerKm: 240 }),
+      step({ type: 'interval', durationValue: 402, targetType: 'pace', targetPaceMinPerKm: 240 }),
+    ]));
+    expect(effortRequirements(flat).map(q => [q.matchBy, q.needed])).toEqual([['duration', 2], ['distance', 2]]);
   });
 
   // ── No laps / no streams ───────────────────────────────────────────────────
