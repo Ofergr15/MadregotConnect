@@ -6,6 +6,7 @@ import { practiceAnswer, startPractice, stopPractice, isPracticeActive } from '@
 import { applyTourChange, mergePrefs, readTourPrefs } from '@/lib/tour/prefs';
 import { hotspotVisible, HOTSPOTS } from '@/lib/tour/hotspots';
 import { readFileSync } from 'node:fs';
+import he from '../../messages/he.json';
 import { mayToggleCoachTour, parseCoachTourOn, shouldOfferCoachTour, tourVisibility } from '@/lib/tour/switch';
 
 const h = vi.hoisted(() => ({ who: null as string | null, db: null as unknown as ReturnType<typeof createMemoryDb>, user: null as null | { isSuperUser: boolean; role: string; roles: string[] } }));
@@ -187,7 +188,8 @@ describe('the club switch: ships OFF', () => {
     expect(tourVisibility(true, false)).toEqual({ offer: true, hotspots: true, menu: true, preview: false });
     const bar = readFileSync('src/components/BottomTabBar.tsx', 'utf8');
     expect(bar).toContain('((isStaffView && coachTour.on) || superUser)');
-    expect(bar).toContain('(כבוי לכולם)');
+    expect(bar).toContain("tb('coachTourOff')");
+    expect(he.bottomTabBar.coachTourOff).toBe('סיור מאמן (כבוי לכולם)');
   });
 
   it('on: the offer shows once, then never again', () => {

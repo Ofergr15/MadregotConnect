@@ -62,7 +62,8 @@ export async function snapshotWeeklyKm(weeksBack = 1): Promise<{ weeks: string[]
     weekEnd.setUTCDate(weekEnd.getUTCDate() + 7);
     const weekEndStr = weekEnd.toISOString().split('T')[0];
 
-    // Paged: one club-wide week can pass the 1000-row cap.
+    // Paged: one club-wide week can pass the 1000-row cap. A failed read throws (cron/sync
+    // reports it): read as "no runs", it would overwrite the week's good rows with zeros.
     const activities = await fetchAllRows<{ athlete_id: string; distance: number | null; duration: number | null; start_time: string; activity_type: string | null }>((from, to) => supabase
       .from('athlete_activities')
       .select('id, athlete_id, distance, duration, start_time, activity_type').or(RUNS_ONLY_OR)
@@ -70,7 +71,7 @@ export async function snapshotWeeklyKm(weeksBack = 1): Promise<{ weeks: string[]
       .gte('start_time', weekStart)
       .lt('start_time', weekEndStr)
       .order('id')
-      .range(from, to) as never).catch(() => []);
+      .range(from, to) as never);
 
     // Aggregate per athlete.
     const stats = new Map<string, { distance: number; runs: number; duration: number }>();

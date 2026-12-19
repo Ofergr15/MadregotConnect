@@ -1,11 +1,13 @@
 'use client';
 
 import Link from 'next/link';
+import { useTranslations } from 'next-intl';
 import { Gauge, MapPin } from 'lucide-react';
 import { GROUP_HEX, cn } from '@/lib/utils';
+import { SizedImg } from '@/components/SizedImg';
 import { BASEMAP_URL_TEMPLATE, fillTileTemplate } from '@/lib/basemap';
 import { toMercator, TILE_SIZE } from '@/lib/activity/tiles';
-import { KIND_LABEL, paceMatch, type MeetupPerson, type RunMeetup } from '@/lib/runs/meetups';
+import { paceMatch, type MeetupPerson, type RunMeetup } from '@/lib/runs/meetups';
 
 // The pieces of "לרוץ ביחד" (mockup ~/.cache/madregot/run-together-v2.html): a run's
 // pack is its colour — on the card's edge, the pin and every face's ring — so where,
@@ -26,32 +28,34 @@ export const KIND_TINT: Record<string, { bg: string; ink: string }> = {
 export const firstName = (n: string) => n.trim().split(/\s+/)[0] || n;
 
 export function PackChip({ pack, small }: { pack: number | null; small?: boolean }) {
+  const t = useTranslations('runTogether');
   if (!pack) return null;
-  const t = PACK_TINT[pack];
+  const tint = PACK_TINT[pack];
   return (
-    <span className={cn('inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full font-extrabold', small ? 'px-2 py-0.5 text-[11.5px]' : 'px-2.5 py-1 text-[12.5px]')} style={{ background: t.bg, color: t.ink }}>
-      <i className="h-2 w-2 rounded-full" style={{ background: packHex(pack) }} />דבוקה {pack}
+    <span className={cn('inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full font-extrabold', small ? 'px-2 py-0.5 text-[11.5px]' : 'px-2.5 py-1 text-[12.5px]')} style={{ background: tint.bg, color: tint.ink }}>
+      <i className="h-2 w-2 rounded-full" style={{ background: packHex(pack) }} />{t('packChip', { pack })}
     </span>
   );
 }
 
 export function KindChip({ m }: { m: Pick<RunMeetup, 'kind' | 'distanceKm'> }) {
-  const label = [m.kind ? KIND_LABEL[m.kind] : 'ריצה', m.distanceKm ? `${m.distanceKm} ק״מ` : null].filter(Boolean).join(' · ');
-  const t = KIND_TINT[m.kind ?? 'recovery'];
-  return <span className="shrink-0 whitespace-nowrap rounded-lg px-2 py-0.5 text-xs font-black" style={{ background: t.bg, color: t.ink }}><bdi>{label}</bdi></span>;
+  const t = useTranslations('runTogether');
+  const label = [m.kind ? t(`kind_${m.kind}`) : t('kind_run'), m.distanceKm ? `${m.distanceKm} ${t('km')}` : null].filter(Boolean).join(' · ');
+  const tint = KIND_TINT[m.kind ?? 'recovery'];
+  return <span className="shrink-0 whitespace-nowrap rounded-lg px-2 py-0.5 text-xs font-black" style={{ background: tint.bg, color: tint.ink }}><bdi>{label}</bdi></span>;
 }
 
 export function MatchChip({ m, myPace }: { m: Pick<RunMeetup, 'plannedPace'>; myPace: string | null | undefined }) {
+  const t = useTranslations('runTogether');
   const match = paceMatch(m.plannedPace, myPace);
   if (match !== 'close' && match !== 'near') return null;
-  return <span className="shrink-0 whitespace-nowrap rounded-lg bg-brand-600 px-2 py-0.5 text-[11.5px] font-black text-white">בקצב שלך</span>;
+  return <span className="shrink-0 whitespace-nowrap rounded-lg bg-brand-600 px-2 py-0.5 text-[11.5px] font-black text-white">{t('matchBadge')}</span>;
 }
 
 export function Face({ p, size = 28, ring }: { p: MeetupPerson; size?: number; ring?: boolean }) {
   const style = { width: size, height: size, boxShadow: ring ? `0 0 0 2.5px ${packHex(p.pack)}` : undefined };
   return p.avatarUrl
-    // eslint-disable-next-line @next/next/no-img-element
-    ? <img src={p.avatarUrl} alt="" style={style} className="shrink-0 rounded-full bg-page object-cover" referrerPolicy="no-referrer" />
+    ? <SizedImg src={p.avatarUrl} px={size} alt="" style={style} className="shrink-0 rounded-full bg-page object-cover" referrerPolicy="no-referrer" />
     : <span style={style} className="flex shrink-0 items-center justify-center rounded-full bg-brand-600/15 text-[12px] font-black text-brand-600">{(p.name[0] || '?').toUpperCase()}</span>;
 }
 
@@ -114,6 +118,7 @@ export function Pin({ color, size = 18 }: { color: string; size?: number }) {
 
 /** The board's card: time large, the pack's colour down its edge, where, who. */
 export function RunCard({ m, myPace, dayLabel, className }: { m: RunMeetup; myPace: string | null | undefined; dayLabel: string; className?: string }) {
+  const t = useTranslations('runTogether');
   const color = packHex(m.pack);
   return (
     <Link href={`/dashboard/run-together/${m.id}`}
@@ -124,7 +129,7 @@ export function RunCard({ m, myPace, dayLabel, className }: { m: RunMeetup; myPa
         <small className="text-xs font-bold text-ink-400">{dayLabel}</small>
       </span>
       <span className="min-w-0 flex-1">
-        <span className="flex flex-wrap gap-1"><KindChip m={m} /><MatchChip m={m} myPace={myPace} />{m.joined && <span className="rounded-lg bg-accent-600/15 px-2 py-0.5 text-[11.5px] font-black text-accent-900">אגיע ✓</span>}</span>
+        <span className="flex flex-wrap gap-1"><KindChip m={m} /><MatchChip m={m} myPace={myPace} />{m.joined && <span className="rounded-lg bg-accent-600/15 px-2 py-0.5 text-[11.5px] font-black text-accent-900">{t('feedImGoing')} ✓</span>}</span>
         <span className="mt-1.5 flex items-center gap-1 truncate text-[14px] font-extrabold text-ink-900"><MapPin className="h-[15px] w-[15px] shrink-0 text-orange" /><bdi className="truncate">{m.location}</bdi></span>
         <span className="mt-1.5 flex items-center gap-1.5">
           <PackChip pack={m.pack} small />

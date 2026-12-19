@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { NextIntlClientProvider } from 'next-intl';
+import he from '../../messages/he.json';
 import { GROUP_DISPLAY, GROUP_TINT, groupTag } from '@/lib/academy/intake-display';
 import { IntakeAnswers, IntakeTags } from '@/components/AcademyRegistrations';
 import { StageLine } from '@/components/academy/CandidateFunnel';
@@ -67,6 +69,9 @@ describe('groupTag', () => {
 });
 
 describe('the grouped answers', () => {
+  const render = (node: React.ReactNode) => renderToStaticMarkup(
+    <NextIntlClientProvider locale="he" messages={he} timeZone="Asia/Jerusalem">{node}</NextIntlClientProvider>,
+  );
   const intake = {
     firstName: 'נועה', lastName: 'לוי',
     focus: 'שילוב של תכנית און ליין עם מפגשים פיזיים',
@@ -79,7 +84,7 @@ describe('the grouped answers', () => {
   };
 
   it('sorts them under the five headings and lists the skipped ones last', () => {
-    const html = renderToStaticMarkup(<IntakeAnswers intake={intake} phone="052-555-1234" email="noa@example.com" cityInHeader />);
+    const html = render(<IntakeAnswers intake={intake} phone="052-555-1234" email="noa@example.com" cityInHeader />);
     const order = ['הריצה', 'בריאות', 'רקע', 'מידות לערכה', 'פרטי קשר', 'ללא תשובה'].map(h => html.indexOf(`>${h}<`));
     expect(order.every(i => i >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
@@ -91,8 +96,8 @@ describe('the grouped answers', () => {
   });
 
   it('flags a medical answer in yellow, and not "בריא לחלוטין"', () => {
-    expect(renderToStaticMarkup(<IntakeTags intake={intake} />)).toContain('עבר רפואי');
-    expect(renderToStaticMarkup(<IntakeTags intake={{ ...intake, medicalHistory: 'בריא לחלוטין' }} />)).not.toContain('עבר רפואי');
+    expect(render(<IntakeTags intake={intake} />)).toContain('עבר רפואי');
+    expect(render(<IntakeTags intake={{ ...intake, medicalHistory: 'בריא לחלוטין' }} />)).not.toContain('עבר רפואי');
   });
 });
 
@@ -101,10 +106,13 @@ describe('the nine dots', () => {
   const at = (stage: string) => ({ candidateId: 'c', stage, occurredAt: '2026-10-11T08:00:00Z' });
 
   it('marks the current step and keeps the standing order grey even when it is next', () => {
-    const html = renderToStaticMarkup(<StageLine steps={candidateTimeline(card, [at('form')])} />);
+    const show = (node: React.ReactNode) => renderToStaticMarkup(
+      <NextIntlClientProvider locale="he" messages={he} timeZone="Asia/Jerusalem">{node}</NextIntlClientProvider>,
+    );
+    const html = show(<StageLine steps={candidateTimeline(card, [at('form')])} />);
     expect(html).toContain('aria-label="שיחת היכרות: השלב הנוכחי"');
     const all = ['form', 'intro_call', 'characterization', 'signup', 'test', 'analysis', 'first_plan', 'whatsapp'].map(at);
-    const end = renderToStaticMarkup(<StageLine steps={candidateTimeline(card, all)} />);
+    const end = show(<StageLine steps={candidateTimeline(card, all)} />);
     expect(end).toContain('aria-label="הוראת קבע: עוד לא"');
     expect(end).not.toContain('aria-current');
   });

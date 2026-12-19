@@ -103,17 +103,13 @@ const staffOnly: Record<Who, Exp> = {
 const adminOnly: Record<Who, Exp> = {
   none: 401, runner: 403, core_runner: 403, viewer: 403, coach: 403, academy_coach: 403, admin: 'allow', super_user: 'allow', approver_runner: 403,
 };
-const approverOnly: Record<Who, Exp> = {
-  // canApprove, or the admin role (2026-11-20). A coach still needs the approver flag.
-  none: 401, runner: 403, core_runner: 403, viewer: 403, coach: 403, academy_coach: 403, admin: 'allow', super_user: 'allow', approver_runner: 'allow',
-};
 // club-updates with the feature ON and nobody on the writer list: only admin/super user write.
 const MATRIX: Record<string, Record<Who, Exp>> = {
   'POST /api/events': staffOnly,
   'PATCH /api/events/[id]': staffOnly,
   'DELETE /api/events/[id]': staffOnly,
   'PUT /api/admin/club-updates': adminOnly,
-  'POST /api/admin/surveys': approverOnly,
+  'POST /api/admin/surveys': adminOnly,   // Q-187 (owner decision 18.12): approvers no longer
   'POST /api/club-updates': adminOnly,
   'PATCH /api/club-updates/[id]': adminOnly,
   'DELETE /api/club-updates/[id]': adminOnly,

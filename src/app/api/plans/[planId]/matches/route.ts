@@ -10,6 +10,9 @@ import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 export const dynamic = 'force-dynamic';
 
+// Without `evidence` (the matcher's jsonb working) and `overridden_by` (a staff email): nothing reads them here.
+const MATCH_COLUMNS = 'id, activity_id, athlete_id, weekly_plan_id, workout_key, group_number, match_method, score';
+
 // Every write path that reaches activity_plan_matches needs this table. Until the
 // migration is applied the honest answer is "not yet", not a raw Postgres error.
 const MATCHES_UNAVAILABLE =
@@ -113,10 +116,14 @@ export async function GET(
     const [{ data: activities, error: activitiesError }, { data: matches, error: matchesError }] =
       await Promise.all([
         activitiesRead,
-        supabase
+        // Paged for the same reason: a matched run is a row here too.
+        fetchAllRows<Record<string, unknown>>((from, to) => supabase
           .from('activity_plan_matches')
-          .select('*')
-          .eq('weekly_plan_id', planId),
+          .select(MATCH_COLUMNS)
+          .eq('weekly_plan_id', planId)
+          .order('id')
+          .range(from, to))
+          .then((data) => ({ data, error: null }), (error) => ({ data: null, error })),
       ]);
     if (activitiesError) throw activitiesError;
     // A missing activity_plan_matches table means no matches exist, not a broken
@@ -222,7 +229,7 @@ export async function PUT(
         evidence: { reason: 'staff_override' },
         overridden_by: auth.user.email,
       })
-      .select('*')
+      .select(MATCH_COLUMNS)
       .single();
     if (error) {
       if (isMissingMatchesTable(error)) {

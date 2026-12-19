@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { parseTime, formatTime } from '../lib/academy/benchmark';
+import { proposedZones, repaceOffset } from '../lib/academy/benchmark-zones';
+import { benchmarkBests } from '../lib/records/server';
 
 describe('parseTime', () => {
   it('parses M:SS.ss', () => {
@@ -71,5 +73,71 @@ describe('round-7 bug hunt (task 205)', () => {
     expect(parseTime('75')).toBe(75); // bare seconds stay unbounded
     expect(parseTime('65:00')).toBe(3900); // the leading unit is unbounded too
     expect(parseTime('5:46,96')).toBeCloseTo(346.96); // a decimal comma, which parseFloat used to cut to 5:46
+  });
+});
+
+// benchmark_results as benchmarkBests reads it: one chained select, answered with `result`.
+const bestsOf = (result: { data: unknown; error: unknown }) => {
+  const q: Record<string, unknown> = {};
+  for (const k of ['select', 'eq', 'not']) q[k] = () => q;
+  q.then = (res: (v: unknown) => unknown) => Promise.resolve(result).then(res);
+  return benchmarkBests({ from: () => q } as never);
+};
+const row = (time_seconds: number | string | null, recorded_on: string | null = '2026-04-01') =>
+  ({ athlete_id: 'a1', test_name: '2000m', time_seconds, recorded_on });
+
+describe('missing PR', () => {
+  it('a time that was never set parses to null and prints as blank, not 0:00', () => {
+    expect(parseTime(null as unknown as string)).toBeNull();
+    expect(parseTime(undefined as unknown as string)).toBeNull();
+    expect(parseTime('   ')).toBeNull();
+    expect(formatTime(null as unknown as number)).toBe('');
+    expect(formatTime(undefined as unknown as number)).toBe('');
+  });
+  it('no usable previous result gives no offset', () => {
+    expect(repaceOffset(null, 461)).toBeNull();
+    expect(repaceOffset(0, 461)).toBeNull();
+    expect(repaceOffset(-1, 461)).toBeNull();
+  });
+  it('no usable time proposes no zones', () => {
+    expect(proposedZones(0)).toBeNull();
+    expect(proposedZones(-461)).toBeNull();
+    expect(proposedZones(NaN)).toBeNull();
+    expect(proposedZones(Infinity)).toBeNull();
+  });
+  it('no rows, or a failed read, is an empty list', async () => {
+    expect(await bestsOf({ data: [], error: null })).toEqual([]);
+    expect(await bestsOf({ data: null, error: null })).toEqual([]);
+    expect(await bestsOf({ data: null, error: { message: 'x' } })).toEqual([]);
+  });
+  it('an athlete whose only row holds no time has no best', async () => {
+    for (const t of [null, 0, 'abc']) {
+      expect(await bestsOf({ data: [row(t)], error: null })).toEqual([]);
+    }
+  });
+});
+
+describe('single run', () => {
+  it('the only result is the best, rounded to the second, with its date', async () => {
+    // Postgres numeric can arrive as a string.
+    expect(await bestsOf({ data: [row('460.6')], error: null }))
+      .toEqual([{ athleteId: 'a1', seconds: 461, date: '2026-04-01' }]);
+  });
+  it('an undated only result still counts', async () => {
+    expect(await bestsOf({ data: [row(461, null)], error: null }))
+      .toEqual([{ athleteId: 'a1', seconds: 461, date: null }]);
+  });
+  it('a first 2000 m proposes all four zones without needing a previous one', () => {
+    // 7:40 → 230 s/km base
+    expect(proposedZones(460)).toEqual([
+      { name: 'rep', fromSec: 225, toSec: 235 },
+      { name: 'interval', fromSec: 235, toSec: 245 },
+      { name: 'tempo', fromSec: 275, toSec: 290 },
+      { name: 'easy', fromSec: 330, toSec: 360 },
+    ]);
+  });
+  it('repeating the same time shifts nothing; a slower one shifts the plan slower', () => {
+    expect(repaceOffset(460, 460)).toBe(0);
+    expect(repaceOffset(460, 480)).toBe(10);
   });
 });

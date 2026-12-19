@@ -1383,8 +1383,19 @@ export function videoBudgetCopy(
 /** Q27-1: Drive keeps refusing the quality session's photo folder. Staff only, once a day. */
 export function sessionFolderFailedCopy(
   locale: NotificationLocale,
-  p: { day: string; failures: number; permission: boolean },
+  p: { day: string; failures: number; permission: boolean; missing?: boolean },
 ): PushCopy {
+  if (p.missing) {
+    return locale === 'he'
+      ? {
+          title: '📁 תיקיית התמונות לא נוצרה',
+          body: `התיקייה של ${p.day} לא נוצרה (${p.failures} ניסיונות): תיקיית האב לא נמצאה ב-Drive. היא נמחקה, או שלא שותפה עם חשבון השירות של Google בהרשאת עורך (Editor). המערכת ממשיכה לנסות כל 5 דקות.`,
+        }
+      : {
+          title: '📁 Photo folder not created',
+          body: `${p.day}'s folder failed ${p.failures} times: the parent Drive folder was not found. It was deleted, or is not shared with the Google service account as Editor. Retrying every 5 minutes.`,
+        };
+  }
   return locale === 'he'
     ? {
         title: '📁 תיקיית התמונות לא נוצרה',

@@ -15,6 +15,7 @@ import { usePreviewOnboardingV2 } from '@/lib/install/v2';
 import { isStandalone } from '@/lib/pwa';
 import { trackOnb } from '@/lib/onboarding/track';
 import { JOIN_TOKEN_KEY } from '@/lib/auth/sessionless';
+import { mfaTapBody, nextResumeSessionId, resumeNeedsRestart } from '@/lib/garmin/mfa-client';
 import {
   JOURNEY, JourneyCard, JourneyHero, JourneyRow, JourneyScreen, JourneyTracker, NextCard, PrimaryButton, SecondaryButton,
 } from '@/components/onboarding/journey-ui';
@@ -83,6 +84,8 @@ export default function JoinPage() {
   const [mfaRequired, setMfaRequired] = useState(false);
   const [mfaCode, setMfaCode] = useState('');
   const [mfaSessionId, setMfaSessionId] = useState('');
+  // Q-191: set after a rate-limited exchange; the next tap sends this instead of the spent code.
+  const [mfaResumeId, setMfaResumeId] = useState<string | null>(null);
   const [skippedGarmin, setSkippedGarmin] = useState(false);
   // The invite's athlete row already has a watch connected. Most people this
   // link goes to are NOT new: the club has been running for a while, their
@@ -361,6 +364,7 @@ export default function JoinPage() {
       if (authData.mfaRequired) {
         setMfaRequired(true);
         setMfaSessionId(authData.sessionId);
+        setMfaResumeId(null);
         setStep('mfa');
         return;
       }
@@ -385,10 +389,19 @@ export default function JoinPage() {
       const authRes = await fetch('/api/garmin/authenticate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ inviteToken: token, email: garminEmail, mfaCode, sessionId: mfaSessionId }),
+        body: JSON.stringify({ inviteToken: token, email: garminEmail, ...mfaTapBody(mfaCode, mfaSessionId, mfaResumeId) }),
       });
 
       const authData = await authRes.json();
+      // Rate-limited after the code was accepted: keep the resume id so the next tap resumes.
+      setMfaResumeId(nextResumeSessionId(authData));
+      if (resumeNeedsRestart(!!mfaResumeId, authRes.ok, authData)) {
+        setMfaRequired(false);
+        setMfaCode('');
+        setError(authData.message || authData.error || to('verificationFailed'));
+        setStep('garmin');
+        return;
+      }
 
       if (!authRes.ok) {
         throw new Error(authData.message || authData.error || to('verificationFailed'));
@@ -907,7 +920,7 @@ export default function JoinPage() {
               {to('verifyConnect')}
             </Button>
 
-            <Button type="button" variant="ghost" className="w-full" onClick={() => { setStep('garmin'); setMfaRequired(false); setMfaCode(''); }}>
+            <Button type="button" variant="ghost" className="w-full" onClick={() => { setStep('garmin'); setMfaRequired(false); setMfaCode(''); setMfaResumeId(null); }}>
               {to('backToLogin')}
             </Button>
           </form>

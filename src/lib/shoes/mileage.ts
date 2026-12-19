@@ -51,6 +51,7 @@ export function dueShoeAlert(p: {
   if (p.retired || p.limitKm == null) return null;
   const before = p.alertBeforeKm != null ? Number(p.alertBeforeKm) : DEFAULT_ALERT_BEFORE_KM;
   if (!p.alertedOver && p.totalKm >= p.limitKm) return 'over';
-  if (!p.alertedNear && p.totalKm >= p.limitKm - before) return 'near';
+  // Once "over" was sent, "nearing" is stale news (one long run can jump past the near window).
+  if (!p.alertedNear && !p.alertedOver && p.totalKm >= p.limitKm - before) return 'near';
   return null;
 }

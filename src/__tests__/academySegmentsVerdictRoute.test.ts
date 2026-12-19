@@ -7,11 +7,10 @@ import { DEFAULT_ACADEMY_SETTINGS } from '@/lib/academy/settings';
  * run, on the activity detail every athlete already opens.
  *
  * The three things here that a refactor could break invisibly:
- *  - **Who may read the per-rep paces.** The verdict is member-visible on purpose
- *    (the planned band and the actual pace line already sit on the same chart for
- *    any member), but a rep-by-rep readout of someone else's intervals is not, so
- *    it is trimmed for anyone but the athlete and staff. A regression here leaks
- *    quietly and looks fine on screen.
+ *  - **Who may read the verdict.** It is self-or-staff, enforced by omission: anyone
+ *    else gets a 200 with `verdict: null` and none of the working behind it (blocks,
+ *    reps, watch steps). A 403 would take the chart's bands down with the score; a
+ *    leak would look fine on screen.
  *  - **Which run gets graded.** The detail page asks about the run on screen;
  *    "closest to planned distance" would happily grade the other one that day.
  *  - **That a ride is never graded against a running plan.**
@@ -174,6 +173,58 @@ describe('GET /api/academy/segments?verdict=1', () => {
     expect(ops.some(o => o.table === 'athlete_activities')).toBe(false);
   });
 
+  describe('a caller who is neither the runner nor staff: omitted, never refused', () => {
+    const TEAMMATE = { athleteId: 'bbbbbbbb-0000-0000-0000-000000000002', isStaff: false };
+    beforeEach(() => {
+      resolveVerifiedCaller.mockResolvedValue({ denied: null, caller: TEAMMATE });
+      // The gate's own rule, so these depend on the route asking about the right person.
+      mayActFor.mockImplementation((c: { athleteId: string; isStaff: boolean }, id: string) =>
+        c.isStaff || c.athleteId === id);
+    });
+
+    // Exact bodies: a new field carrying the score's working has to fail here.
+    it.each([
+      ['for a named run', '&activityId=act-session'],
+      ['for the day, no run named', ''],
+    ])('verdict=1 alone %s is a 200 with only verdict: null', async (_label, extra) => {
+      const res = await call(`athleteId=${ATHLETE}&date=${DATE}&verdict=1${extra}`);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ verdict: null });
+      expect(ops.some(o => o.table === 'athlete_activities')).toBe(false);
+    });
+
+    it('bands=1&verdict=1 is a 200 with the bands payload and nothing about the run', async () => {
+      const res = await call(`athleteId=${ATHLETE}&date=${DATE}&bands=1&verdict=1&activityId=act-session`);
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(Object.keys(body).sort()).toEqual(['bands', 'continuous', 'verdict', 'workoutName']);
+      expect(body.bands.length).toBeGreaterThan(0);
+      expect(body.verdict).toBeNull();
+    });
+
+    it('a day with no plan is still a 200 with verdict: null', async () => {
+      const base = respond;
+      respond = (op) => (op.table === 'weekly_plans' ? { data: [], error: null } : base(op));
+      const res = await call(`athleteId=${ATHLETE}&date=${DATE}&verdict=1`);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ verdict: null, reason: 'no planned workout for this day' });
+    });
+
+    it.each([
+      ['staff', { ...TEAMMATE, isStaff: true }],
+      ['the runner', { athleteId: ATHLETE, isStaff: false }],
+    ])('the same request from %s does carry the verdict', async (_label, caller) => {
+      resolveVerifiedCaller.mockResolvedValue({ denied: null, caller });
+      const res = await call(`athleteId=${ATHLETE}&date=${DATE}&verdict=1&activityId=act-session`);
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.verdict).toMatchObject({ activityId: 'act-session', status: 'graded' });
+      expect(body).toHaveProperty('blocks');
+      expect(body).toHaveProperty('efforts');
+      expect(body).toHaveProperty('watchSteps');
+    });
+  });
+
   // The default mode returns the athlete's laps step by step and stays self-or-staff.
   it('still refuses the per-segment mode to a teammate', async () => {
     mayActFor.mockReturnValue(false);
@@ -226,7 +277,8 @@ describe('GET /api/academy/segments?verdict=1', () => {
     expect(plans.length).toBeGreaterThan(0);
     for (const op of plans) {
       const statuses = op.calls.find(([m, a]) => m === 'in' && a[0] === 'status')?.[1][1];
-      expect(statuses).toEqual(['pushed', 'partial']);
+      expect(statuses).toEqual(['pushed', 'partial', 'published']);
+      expect(statuses).not.toContain('draft');
     }
   });
 

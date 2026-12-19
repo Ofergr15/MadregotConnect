@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { AlertTriangle, CheckCircle2, Clock, EyeOff, Watch } from 'lucide-react';
 import { apiHeaders } from '@/lib/api';
 import { cn } from '@/lib/utils';
@@ -38,14 +39,14 @@ import { scoped } from '@/lib/academy/client-scope';
 //
 // Red appears on the two states that mean the SAME thing — nothing is on the watch
 // — which is why it appears twice here and not as two different colours.
-const STATE: Record<DispatchState, { label: string; chip: string; icon: React.ReactNode }> = {
+//
+// The chip's words are `watchDispatch.state_<state>` in messages/.
+const STATE: Record<DispatchState, { chip: string; icon: React.ReactNode }> = {
   send_failed: {
-    label: 'לא נשלח',
     chip: 'bg-accent-red/10 text-accent-red-ink',
     icon: <AlertTriangle className="h-3 w-3" />,
   },
   unconfirmed: {
-    label: 'לא אושר',
     chip: 'bg-band-3/10 text-band-3-ink',
     icon: <Clock className="h-3 w-3" />,
   },
@@ -57,36 +58,35 @@ const STATE: Record<DispatchState, { label: string; chip: string; icon: React.Re
     // who may have run the session perfectly; and it must not be neutral either,
     // because neutral is what `no_run` wears, and telling those two apart is the
     // entire reason this screen is computed rather than eyeballed.
-    label: 'אין לנו נתונים',
     chip: 'bg-band-2/10 text-band-2-ink',
     icon: <EyeOff className="h-3 w-3" />,
   },
   not_sent: {
-    label: 'לא נדחף',
     chip: 'bg-accent-red/10 text-accent-red-ink',
     icon: <AlertTriangle className="h-3 w-3" />,
   },
   ran_from_it: {
-    label: 'רץ מהאימון',
     chip: 'bg-accent-600/10 text-accent-900',
     icon: <CheckCircle2 className="h-3 w-3" />,
   },
   on_account: {
-    label: 'מחכה בגרמין',
     chip: 'bg-brand-600/10 text-brand-600',
     icon: <Watch className="h-3 w-3" />,
   },
   ran_freestyle: {
-    label: 'רץ בלי המבנה',
     chip: 'bg-page text-ink-700',
     icon: null,
   },
   no_run: {
-    label: 'לא נרשמה ריצה',
     chip: 'bg-page text-ink-700',
     icon: null,
   },
 };
+
+type Translator = ReturnType<typeof useTranslations<'watchDispatch'>>;
+
+/** Isolates a number or a time, never the sentence around it. */
+const ltr = (chunks: React.ReactNode) => <bdi dir="ltr">{chunks}</bdi>;
 
 /** `2026-09-16` → `16.09`, LTR-isolated so RTL cannot swap the two numbers. */
 function shortDate(date: string): React.ReactNode {
@@ -95,17 +95,13 @@ function shortDate(date: string): React.ReactNode {
 }
 
 /** `2026-09-14T21:04:00.000Z` → `21:04` in the club's own wall clock. */
-function clockTime(timestamp: string | null): React.ReactNode {
+function clockTime(timestamp: string | null): string | null {
   if (!timestamp) return null;
   const parsed = new Date(timestamp);
   if (Number.isNaN(parsed.getTime())) return null;
-  return (
-    <bdi dir="ltr">
-      {new Intl.DateTimeFormat('en-GB', {
-        timeZone: 'Asia/Jerusalem', hour: '2-digit', minute: '2-digit', hour12: false,
-      }).format(parsed)}
-    </bdi>
-  );
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Jerusalem', hour: '2-digit', minute: '2-digit', hour12: false,
+  }).format(parsed);
 }
 
 /**
@@ -127,6 +123,7 @@ export function DispatchList({
   /** Refetch after a resend. */
   onChanged?: () => void;
 }) {
+  const t = useTranslations('watchDispatch');
   const { rows, summary, needsAttention } = report;
   // Trainees in scope whose own plan for the week holds nothing and who were never
   // pushed anything — the dispatch rows cannot show them, there is no slot to show.
@@ -135,7 +132,7 @@ export function DispatchList({
   const missingBox = onBuild && missing.length > 0 ? (
     <div className="rounded-card bg-card px-3.5 py-2">
       <p className="py-1 text-xs font-bold text-ink-700">
-        {missing.length === 1 ? 'למתאמן אחד עוד אין תוכנית' : <>ל־<bdi dir="ltr">{missing.length}</bdi> מתאמנים עוד אין תוכנית</>}
+        {missing.length === 1 ? t('noPlanOne') : t.rich('noPlanMany', { count: missing.length, n: ltr })}
       </p>
       <div className="divide-y divide-page">
         {missing.map(r => (
@@ -154,7 +151,7 @@ export function DispatchList({
   const noGarminBox = noGarmin.length > 0 ? (
     <div className="rounded-card bg-card px-3.5 py-2.5">
       <p className="text-xs font-bold text-ink-700">
-        {noGarmin.length === 1 ? 'מתאמן אחד בלי Garmin — התוכנית רק באפליקציה' : <><bdi dir="ltr">{noGarmin.length}</bdi> מתאמנים בלי Garmin — התוכנית רק באפליקציה</>}
+        {noGarmin.length === 1 ? t('noGarminOne') : t.rich('noGarminMany', { count: noGarmin.length, n: ltr })}
       </p>
       <p className="mt-0.5 text-xs text-ink-500" dir="auto">{noGarmin.map(r => r.name).join(', ')}</p>
     </div>
@@ -172,7 +169,7 @@ export function DispatchList({
   if (!rows.length) {
     return (
       <div className="space-y-3" dir="rtl">
-        <p className="py-6 text-center text-xs text-ink-400">לא נדחפו אימונים בשבוע הזה.</p>
+        <p className="py-6 text-center text-xs text-ink-400">{t('empty')}</p>
         {missingBox}
         {noGarminBox}
       </div>
@@ -191,15 +188,15 @@ export function DispatchList({
           side can make (see lib/garmin/delivery.ts), and deliberately not called
           "on the watch". */}
       <div className="grid grid-cols-3 gap-2">
-        <Kpi value={summary.onAccount} label="נשלחו לגרמין" tone="text-brand-600" />
-        <Kpi value={summary.ranFromIt} label="רצו מהאימון" tone="text-accent-900" />
+        <Kpi value={summary.onAccount} label={t('kpiSent')} tone="text-brand-600" />
+        <Kpi value={summary.ranFromIt} label={t('kpiRan')} tone="text-accent-900" />
         {/* Exactly the people the red box names — `summary.unconfirmed` is
             `needsAttention` minus the blind rows, by construction. It used to count
             only the two failure states while the box also listed `not_sent`, so the
             screen showed "2" above a sentence naming three people. */}
         <Kpi
           value={summary.unconfirmed}
-          label="בלי אימון מאושר"
+          label={t('kpiUnconfirmed')}
           tone={summary.unconfirmed > 0 ? 'text-accent-red-ink' : 'text-ink-400'}
         />
       </div>
@@ -222,8 +219,8 @@ export function DispatchList({
                     it. It may well be on the watch. Saying flatly that it is not
                     would be the same overclaim in the other direction. */}
                 {brokenPeople === 1
-                  ? 'אצל מתאמן אחד אין אימון מאושר'
-                  : <>אצל <bdi dir="ltr">{brokenPeople}</bdi> מתאמנים אין אימון מאושר</>}
+                  ? t('brokenOne')
+                  : t.rich('brokenMany', { count: brokenPeople, n: ltr })}
               </span>
               {' — '}
               {broken.map(r => r.name).filter((n, i, all) => all.indexOf(n) === i).join(', ')}
@@ -242,7 +239,7 @@ export function DispatchList({
         </div>
       ) : (
         <div className="rounded-card bg-card px-3.5 py-3">
-          <p className="text-sm font-semibold text-accent-900">כל האימונים יצאו. אין מה לתקן.</p>
+          <p className="text-sm font-semibold text-accent-900">{t('allSent')}</p>
         </div>
       )}
 
@@ -257,9 +254,12 @@ export function DispatchList({
           <p className="flex items-start gap-2 text-xs text-band-2-ink">
             <EyeOff className="mt-0.5 h-3.5 w-3.5 shrink-0" />
             <span>
-              {blind.length === 1 ? 'מתאמן אחד' : <><bdi dir="ltr">{blind.length}</bdi> מתאמנים</>}
-              {' '}לא מסונכרנים — <b>אי אפשר לדעת</b> אם ביצעו, וזה לא אומר שלא רצו.
-              {' '}צריך לחבר מחדש את גרמין: {blind.map(r => r.name).join(', ')}
+              {t.rich(blind.length === 1 ? 'blindOne' : 'blindMany', {
+                count: blind.length,
+                names: blind.map(r => r.name).join(', '),
+                n: ltr,
+                b: (chunks) => <b>{chunks}</b>,
+              })}
             </span>
           </p>
         </div>
@@ -284,8 +284,9 @@ function Kpi({ value, label, tone }: { value: number; label: string; tone: strin
 }
 
 function Row({ row }: { row: DispatchRow }) {
+  const t = useTranslations('watchDispatch');
   const s = STATE[row.state];
-  const detail = detailText(row);
+  const detail = detailText(row, t);
 
   return (
     <div className="flex items-center gap-3 rounded-card bg-card px-3 py-3 text-start">
@@ -298,7 +299,7 @@ function Row({ row }: { row: DispatchRow }) {
           <span className="truncate text-sm font-bold text-ink-900" dir="auto">{row.name}</span>
           <span className={cn('flex shrink-0 items-center gap-1 rounded-pill px-2 py-0.5 text-[11px] font-semibold', s.chip)}>
             {s.icon}
-            {s.label}
+            {t(`state_${row.state}`)}
           </span>
         </div>
         {/* Second line, never the same line — a time competing with the name is
@@ -317,7 +318,7 @@ function Row({ row }: { row: DispatchRow }) {
  * number to the far visual end, the defect that got through every measured audit
  * rule on the weekly queue.
  */
-function detailText(row: DispatchRow): React.ReactNode {
+function detailText(row: DispatchRow, t: Translator): React.ReactNode {
   switch (row.state) {
     case 'send_failed':
       // Garmin's own words are kept verbatim and untranslated — but they are no longer the
@@ -333,10 +334,10 @@ function detailText(row: DispatchRow): React.ReactNode {
       return (
         <>
           {row.blame === 'reconnect'
-            ? 'החיבור שלו לגרמין נפסק — דחיפה חוזרת תיכשל בדיוק אותו דבר. הוא קיבל התראה לחבר מחדש.'
+            ? t('failReconnect')
             : row.blame === 'ours'
-              ? 'התקלה בצד שלנו או אצל גרמין — כדאי לדחוף שוב.'
-              : 'הדחיפה נכשלה'}
+              ? t('failOurs')
+              : t('failOther')}
           {/* The raw text is SECONDARY to the verdict above it, but it cannot be dimmer:
               `text-ink-300` measured 1.92:1 here, which is a sentence the coach is being
               shown and cannot read. So the hierarchy is carried by a label rather than by
@@ -344,31 +345,29 @@ function detailText(row: DispatchRow): React.ReactNode {
               quoted verbatim in the first place. */}
           {row.detail && (
             <span className="mt-0.5 block" dir="auto">
-              <span className="font-semibold">גרמין: </span>{row.detail}
+              <span className="font-semibold">{t('garminSays')}</span> {row.detail}
             </span>
           )}
         </>
       );
     case 'unconfirmed':
-      return 'גרמין קיבל אבל לא אישר — כדאי לדחוף שוב';
+      return t('detailUnconfirmed');
     case 'not_sent':
-      return 'התוכנית ביקשה אימון ביום הזה ולא נדחף אף פעם';
+      return t('detailNotSent');
     case 'blind':
-      return row.connection === 'none'
-        ? 'אין חיבור גרמין, אז ביצוע לא יכול לחזור'
-        : 'הריצות שלו לא מגיעות אלינו, אז אין מה להסיק';
+      return row.connection === 'none' ? t('detailNoConnection') : t('detailBlind');
     case 'ran_from_it': {
       const at = clockTime(row.confirmedAt);
-      return at ? <>חזר מהשעון ב-{at}</> : 'חזר מהשעון';
+      return at ? t.rich('ranAt', { time: at, n: ltr }) : t('ran');
     }
     case 'on_account': {
       const at = clockTime(row.sentAt);
-      return at ? <>נשלח ב-{at}, מחכה ליום האימון</> : 'מחכה ליום האימון';
+      return at ? t.rich('waitingSentAt', { time: at, n: ltr }) : t('waiting');
     }
     case 'ran_freestyle':
-      return 'רץ באותו יום, אבל לא התחיל מהאימון בשעון';
+      return t('detailFreestyle');
     case 'no_run':
-      return 'לא נרשמה ריצה ביום הזה';
+      return t('detailNoRun');
   }
 }
 
@@ -381,8 +380,10 @@ export function WatchDispatch({
   /** "לבנות" for a trainee with no plan this week; the shell opens the composer. */
   onBuild?: (athleteId: string) => void;
 }) {
+  const t = useTranslations('watchDispatch');
   const [report, setReport] = useState<(DispatchReport & { roster?: DispatchRosterEntry[] }) | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  // `text` is the server's own message; null falls back to ours, translated at render.
+  const [error, setError] = useState<{ text: string | null } | null>(null);
   const [reload, setReload] = useState(0);
 
   useEffect(() => {
@@ -397,16 +398,16 @@ export function WatchDispatch({
         });
         const data = await res.json();
         if (cancelled) return;
-        if (!res.ok) { setError(data?.error || 'לא הצלחנו לטעון את מצב השליחה'); return; }
+        if (!res.ok) { setError({ text: data?.error || null }); return; }
         setReport(data as DispatchReport);
       } catch {
-        if (!cancelled) setError('לא הצלחנו לטעון את מצב השליחה');
+        if (!cancelled) setError({ text: null });
       }
     })();
     return () => { cancelled = true; };
   }, [weekStart, reload]);
 
-  if (error) return <p className="py-6 text-center text-xs text-accent-red-ink">{error}</p>;
-  if (!report) return <p className="py-6 text-center text-xs text-ink-400">טוען…</p>;
+  if (error) return <p className="py-6 text-center text-xs text-accent-red-ink">{error.text ?? t('loadFailed')}</p>;
+  if (!report) return <p className="py-6 text-center text-xs text-ink-400">{t('loading')}</p>;
   return <DispatchList report={report} weekStart={weekStart} onBuild={onBuild} onChanged={() => setReload(n => n + 1)} />;
 }

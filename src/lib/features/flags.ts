@@ -58,6 +58,10 @@ export const FEATURES = {
   race_live_phone: { label: 'שיתוף מיקום מהטלפון במרוץ', defaultEnabled: false },
   /** Native היסטוריית אימונים: every own run, paged, month/type/plan filters (ios Features/History). */
   history: { label: 'היסטוריית אימונים', defaultEnabled: false },
+  /** Q-192: the PWA feed's "reconnect Garmin" banner (components/GarminReauthBanner) for a member whose Garmin credential
+   *  is flagged needs-reauth (`garmin_auth_failed_at`, set by the sync / wellness / history passes). Off = the flag is still
+   *  set and exposed (GET /api/me/data-sources `needsReauth`, /api/athletes/me `garminReconnect`), only the banner hides. */
+  garmin_reauth_banner: { label: 'באנר: לחבר מחדש את גרמין', defaultEnabled: false },
   /** Native app: staff get the coach shell (CoachTabView) instead of the runner tabs. iOS build 15+. */
   native_coach: { label: 'מסכי מאמן באפליקציה', defaultEnabled: false },
   // ── Native build 16: build-15 surfaces no Release user could reach (review-2026-11-20 gap audit).
@@ -225,6 +229,10 @@ export const FEATURES = {
   native_mgmt_pack_stories: { label: 'סטוריז דבוקה (אפליקציה)', defaultEnabled: false },
   /** b24 U21A: native הרשמות U21 (read-only GET /api/u21/registrations, super user or admin). Held: off until enabled. */
   native_mgmt_u21_admin: { label: 'הרשמות U21 (אפליקציה)', defaultEnabled: false },
+  /** S5 14.12: the Strava / Garmin / Apple syncs store no GPS for a U21 youth's run (start/end point, place, trace,
+   *  polyline flag, GPX file) — left out of the write, nothing already stored is deleted (lib/youth/no-gps-store.ts).
+   *  Club scope; a failed flag read counts as on. */
+  youth_no_gps_store: { label: 'נוער: הסנכרון לא שומר מיקום ומסלול', defaultEnabled: false },
   /** b24 REH: native חזרה לפני שחרור (super user only; reads GET /api/whats-new, writes nothing). */
   native_mgmt_release_rehearsal: { label: 'חזרה לפני שחרור (אפליקציה)', defaultEnabled: false },
   native_review: { label: 'סקירה (אפליקציה, מתאמן)', defaultEnabled: false },
@@ -711,6 +719,8 @@ export const FEATURES = {
    *  track, coach, season Zoom, academy content/events, goals) and /api/academy/online/goals (coaches set, the
    *  member ticks). Per caller; off = 404 on every online route. Migration 411. lib/academy/online.ts. */
   native_academy_online: { label: 'האקדמיה אונליין: תוכן, זום ויעדים אישיים (אפליקציה)', defaultEnabled: false },
+  /** Native academy hub screen. */
+  native_academy_hub: { label: 'מרכז האקדמיה (אפליקציה)', defaultEnabled: false },
   /** Roi 12.12 item 12 (option a, native r-ai-suggest): "הצעה לשבוע הבא" — GET/PUT /api/coach/week-suggestion and
    *  POST …/:id/approve. Staff only; a deterministic draft (no LLM) in its own table (migration 409) that runners
    *  never read; approve copies it into weekly_plans as a draft week. Off = 404. lib/coach/week-suggestion.ts. */
@@ -753,6 +763,12 @@ export const FEATURES = {
    *  day). Approvers / super user only; per caller; off = 404 on both, and /dashboard/onboarding-funnel as before.
    *  lib/onboarding/in-progress.ts, docs/native-contracts/joiners-in-progress.md. */
   joiners_in_progress: { label: 'מצטרפים: רשימת "בדרך" ותזכורת לכל מי שנספר למעלה', defaultEnabled: false },
+  /** SC-4 (15.12 gaps): a runner gets their OWN official race result (kind race_official_result_self, category `events`
+   *  — there is no `races` category) once, when the chip time is first recorded (cron job or staff paste,
+   *  lib/race-live/official-results-server.ts recordOfficialResult). Only that runner; the staff push is unchanged.
+   *  Club scope; off = only the staff are notified, as before. */
+  notif_official_result_self: { label: 'מרוץ: הרץ מקבל התראה על התוצאה הרשמית שלו', defaultEnabled: false },
+
   /** SC-3 (15.12 gaps): a club / group / academy broadcast through lib/notifications/send.ts (cheer, club story, perk,
    *  photos import) also writes one inbox row per member its push was addressed to, same kind (so the same category)
    *  as the push. Who receives it does not change. Club scope; off = push-only, as before. */
@@ -795,6 +811,11 @@ export const FEATURES = {
    *  הודעות מתוזמנות (message + poll) — drawn with the feed's own card. Web only, client-only switch: the server never
    *  reads it. Off = the editors exactly as before (the publish page keeps its "איך זה ייראה" strip). */
   editor_phone_preview: { label: 'עורכי הודעות: תצוגת טלפון חיה (צוות, אתר)', defaultEnabled: false },
+  /** Personal AI coach chat (/dashboard/coach-chat, GET/POST/DELETE /api/ai-coach, migration 423): a member asks an AI
+   *  coach about their OWN runs only. The owner and AI_COACH_TESTER_IDS always have it, AI_COACH_FOR_EVERYONE=true opens
+   *  it to all; this flag adds people on top, per caller (athlete > squad > … > club). Nobody else → 404. Never for youth
+   *  (403 `youth_no_ai` whatever this says), never in view-as. Guardrails: lib/ai-coach (docs/ai-coach-chat.md). */
+  ai_personal_chat: { label: 'מאמן AI אישי (צ׳אט פרטי על האימונים שלי)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;

@@ -388,6 +388,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `native_sponsors` | חסויות: כרטיס נותני חסות בבית המועדון ובעמוד אירוע | off |  | `app/api/sponsors/route.ts`, `lib/sponsors/manage-server.ts`, `lib/sponsors/sponsors.ts` | — | — | — | server-gated |
 | `native_season_change` | מעבר עונה: אישור דבוקה ופתיחת עונה | off |  | `app/api/admin/season/next/route.ts`, `app/api/season/next/route.ts`, `lib/season/change.ts` | — | `app/api/admin/season/next/open/route.ts` | — | server-gated |
 | `native_academy_online` | האקדמיה אונליין: תוכן, זום ויעדים אישיים (אפליקציה) | off |  | `lib/academy/online-server.ts`, `lib/academy/online.ts` | — | — | — | server-gated |
+| `native_academy_hub` | מרכז האקדמיה (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `ai_week_suggest` | הצעה לשבוע הבא לדבוקה (מאמן) | off |  | `lib/coach/week-suggestion-server.ts`, `lib/coach/week-suggestion.ts` | — | — | — | server-gated |
 | `native_club_records_partial` | שיאים: מציג חלק בזמן טעינה | off |  | — | — | — | — | catalog-only |
 | `native_week_rings_own_feed` | טבעות השבוע מהפיד שלי | off |  | — | — | — | — | catalog-only |

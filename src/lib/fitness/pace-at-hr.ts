@@ -92,6 +92,22 @@ export function oneRowPerRun(runs: PaceRunInput[]): PaceRunInput[] {
   return out;
 }
 
+/** The route's old periods: weekly points per `?period=`. */
+export const PACE_AT_HR_PERIODS: Record<string, number> = { '3m': 13, '2m': 9, '1y': 52 };
+/** Profile v5 (45.5): the shared range control is 4 / 12 / 26 weeks (HANDOFF §4.1). */
+export const PACE_AT_HR_RANGE_WEEKS = [4, 12, 26] as const;
+
+/**
+ * How many weekly points a request asks for: `?weeks=4|12|26` (Profile v5) wins, anything else
+ * there is ignored and `?period=2m|3m|1y` decides as before (2m by default), so an older build's
+ * request is answered exactly as it was.
+ */
+export function paceAtHrPoints(searchParams: URLSearchParams): number {
+  const asked = Number(searchParams.get('weeks'));
+  if ((PACE_AT_HR_RANGE_WEEKS as readonly number[]).includes(asked)) return asked;
+  return PACE_AT_HR_PERIODS[searchParams.get('period') || '2m'] ?? PACE_AT_HR_PERIODS['2m'];
+}
+
 export interface BandPoint { date: string; paceSecPerKm: number | null; km: number }
 export interface PaceAtHr {
   bands: Record<number, BandPoint[]>;

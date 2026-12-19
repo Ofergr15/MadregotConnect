@@ -76,8 +76,5 @@ export async function requireDevice(
 }
 
 export function deviceAuthError(result: { status: number; error: string }): Response {
-  return new Response(JSON.stringify({ error: result.error }), {
-    status: result.status,
-    headers: { 'Content-Type': 'application/json' },
-  });
+  return Response.json({ error: result.error }, { status: result.status });
 }

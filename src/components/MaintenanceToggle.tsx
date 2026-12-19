@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { useTranslations } from 'next-intl';
 import { Construction, X, Plus } from 'lucide-react';
 import { useApi, apiHeaders } from '@/lib/api';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
@@ -19,6 +20,7 @@ interface MaintenanceData { maintenance: boolean; allowlist: string[]; superUser
 // of hand-copying its classes, so this row stays in sync with the shared
 // component automatically.
 export function MaintenanceRow() {
+  const t = useTranslations('maintenanceToggle');
   const { data, mutate } = useApi<MaintenanceData>('/api/maintenance');
   const [saving, setSaving] = useState(false);
   const on = data?.maintenance ?? null;
@@ -49,8 +51,8 @@ export function MaintenanceRow() {
     <InsetRow
       icon={Construction}
       iconBg={on ? 'bg-band-3' : 'bg-ink-300'}
-      label="מצב תחזוקה"
-      sublabel={on ? 'רק מורשים רואים את האפליקציה' : 'האפליקציה פתוחה לכולם'}
+      label={t('label')}
+      sublabel={on ? t('subOn') : t('subOff')}
       trailing={<Switch checked={!!on} onChange={toggle} disabled={saving || on == null} loading={saving} activeColor="bg-accent-600" ariaLabel="Toggle maintenance mode" />}
     />
   );
@@ -58,6 +60,7 @@ export function MaintenanceRow() {
 
 // The allowlist editor — its own card, shown only while maintenance is on.
 export function MaintenanceAllowlist() {
+  const t = useTranslations('maintenanceToggle');
   const { data, mutate } = useApi<MaintenanceData>('/api/maintenance');
   const [saving, setSaving] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -102,10 +105,10 @@ export function MaintenanceAllowlist() {
   return (
     <div className="mb-5 rounded-2xl border border-band-3/30 bg-band-3/10 p-4">
       <p className="text-xs font-semibold text-ink-500 mb-2" dir="rtl">
-        מורשים בזמן תחזוקה {allowlist.length > 0 && `(${allowlist.length})`}
+        {t('allowlistTitle')} {allowlist.length > 0 && `(${allowlist.length})`}
       </p>
       <div className="flex flex-col gap-1.5 mb-2">
-        {allowlist.length === 0 && <span className="text-xs text-band-3-ink" dir="rtl">⚠️ אף אחד לא מורשה — הפעלת תחזוקה תנעל את כולם. הוסיפו משתמשים למטה.</span>}
+        {allowlist.length === 0 && <span className="text-xs text-band-3-ink" dir="rtl">{t('emptyWarning')}</span>}
         {allowlist.map(e => {
           const u = athletes.find(a => a.email.toLowerCase() === e);
           return (
@@ -126,16 +129,16 @@ export function MaintenanceAllowlist() {
         disabled={saving || available.length === 0}
         className="inline-flex items-center gap-1 min-h-[44px] bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-white text-sm font-semibold px-3 rounded-lg"
       >
-        <Plus className="w-4 h-4" /> הוספה
+        <Plus className="w-4 h-4" /> {t('add')}
       </button>
 
-      <Sheet open={pickerOpen} onOpenChange={setPickerOpen} title="בחרו משתמש">
+      <Sheet open={pickerOpen} onOpenChange={setPickerOpen} title={t('pickUser')}>
         <div className="rounded-2xl bg-page/40 overflow-hidden divide-y divide-page/50">
           {available.map(a => (
             <InsetRow key={a.email} label={a.name} sublabel={a.email} onClick={() => addEmail(a.email)} />
           ))}
           {available.length === 0 && (
-            <p className="px-4 py-6 text-center text-sm text-ink-400" dir="rtl">אין משתמשים נוספים</p>
+            <p className="px-4 py-6 text-center text-sm text-ink-400" dir="rtl">{t('noMoreUsers')}</p>
           )}
         </div>
       </Sheet>

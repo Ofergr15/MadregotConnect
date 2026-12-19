@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { PUBLIC_FEATURE_KEYS, resolveClubScope } from '@/lib/features/flags';
-import { readEnablementRows } from '@/lib/features/server';
+import { readClubEnablementRows } from '@/lib/features/server';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,7 +16,8 @@ const PUBLIC_FEATURES_CACHE = 'public, s-maxage=60, stale-while-revalidate=300';
 // Unauthenticated, for the native app's SIGNED-OUT screens (the academy form lives on the
 // gateway, before any account exists). Discloses only the CLUB-WIDE switch of the keys in
 // PUBLIC_FEATURE_KEYS — never a per-athlete, squad or role row, and nothing about who set it.
-// Fails closed: no table / any error = off. One query for all keys (was one per key, serial).
+// Fails closed: no table / any error = off. One query for all keys, club rows only:
+// its cost must not grow with the per-athlete grants of a rollout.
 export async function GET() {
   try {
     return await answer();
@@ -29,7 +30,7 @@ export async function GET() {
 
 async function answer() {
   const t0 = performance.now();
-  const { rows, failed } = await readEnablementRows(PUBLIC_FEATURE_KEYS, createServerClient());
+  const { rows, failed } = await readClubEnablementRows(PUBLIC_FEATURE_KEYS, createServerClient());
   const dbMs = performance.now() - t0;
   const features: Record<string, boolean> = {};
   for (const f of PUBLIC_FEATURE_KEYS) features[f] = rows ? resolveClubScope(f, rows) : false;

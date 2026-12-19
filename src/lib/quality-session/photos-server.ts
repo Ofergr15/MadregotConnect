@@ -14,6 +14,7 @@ import { qualitySessionRecipientIds } from './access';
 import { pullAlbumPhotos, pullDrivePhotos, type PulledMedia } from './album-fetch';
 import { MAX_SESSION_PHOTOS, SESSION_PHOTOS_KIND, sessionDayLabel, toSessionPhotos, type SessionPhotosPayload } from './photos';
 import { noteSwallowed } from '@/lib/errors/swallowed';
+import { withCronLock, type LockDb } from '@/lib/cron/lock';
 
 // The quality session's photos, server side (#106). The card itself (publish,
 // find) and the automatic folder: Ofer 2026-10-18 — "the days are picked on the
@@ -122,8 +123,22 @@ export async function attendees(supabase: Db, date: string): Promise<string[]> {
 }
 
 /**
+ * Another publish of the same day's card is mid-write (Q-178). Thrown instead of a
+ * second card: the cron skips the day until its next tick, a route answers 409.
+ */
+export class SessionPhotosBusyError extends Error {
+  constructor(date: string) { super(`session photos for ${date} are being published`); this.name = 'SessionPhotosBusyError'; }
+}
+
+/**
  * The day's card: published, or updated in place (one card per day). The club is
  * told on the first publish only, and only with `notify`.
+ *
+ * The "is there a card? → insert" pair runs under a per-day lease (migration 355's
+ * cron_lock_acquire, fail-open when it is not applied): a staff "לפרסם" double tap, or
+ * one racing the cron's top-up, used to both find no card and both insert — two cards on
+ * the feed and the whole club pushed twice. feed_items has no unique key to lean on
+ * (only activity_id). Pushes run after the lease is released.
  */
 export async function publishSessionPhotos(
   supabase: Db,
@@ -133,23 +148,29 @@ export async function publishSessionPhotos(
   const payload: SessionPhotosPayload = {
     kind: SESSION_PHOTOS_KIND, date: p.date, workoutName, link: p.link, byAthleteId: p.byAthleteId,
   };
-  const existing = await cardFor(supabase, p.date);
-  if (existing) {
-    const { error } = await supabase.from('feed_items')
-      .update({ payload, media: p.media.length ? p.media : null }).eq('id', existing.id);
+  const wrote = await withCronLock(`session-photos:${p.date}`, 30, async () => {
+    const existing = await cardFor(supabase, p.date);
+    if (existing) {
+      const { error } = await supabase.from('feed_items')
+        .update({ payload, media: p.media.length ? p.media : null }).eq('id', existing.id);
+      if (error) throw error;
+      return { id: existing.id as string, updated: true };
+    }
+    const { data, error } = await supabase.from('feed_items').insert({
+      type: 'announcement',
+      author_athlete_id: null,
+      body: null,
+      media: p.media.length ? p.media : null,
+      payload,
+      // Now, not the session's morning: the card is news when the photos land.
+      occurred_at: new Date().toISOString(),
+    }).select('id').single();
     if (error) throw error;
-    return { id: existing.id, updated: true, told: 0 };
-  }
-  const { data: created, error } = await supabase.from('feed_items').insert({
-    type: 'announcement',
-    author_athlete_id: null,
-    body: null,
-    media: p.media.length ? p.media : null,
-    payload,
-    // Now, not the session's morning: the card is news when the photos land.
-    occurred_at: new Date().toISOString(),
-  }).select('id').single();
-  if (error) throw error;
+    return { id: (data as { id: string }).id, updated: false };
+  }, { db: supabase as unknown as LockDb });
+  if (!wrote.ran) throw new SessionPhotosBusyError(p.date);
+  if (wrote.value.updated) return { id: wrote.value.id, updated: true, told: 0 };
+  const created = { id: wrote.value.id };
 
   let told = 0;
   if (p.notify) {
@@ -223,6 +244,15 @@ export function isDrivePermissionError(err: unknown): boolean {
   return e?.code === 403 || e?.status === 403 || /insufficient permissions|permission/i.test(msg);
 }
 
+/**
+ * Drive's answer when the parent folder isn't there for us: deleted, a wrong id, or not shared
+ * with the service account (Drive says "File not found", not "forbidden", for all three).
+ */
+export function isDriveMissingError(err: unknown): boolean {
+  const e = err as { code?: number | string; status?: number; message?: string } | null;
+  return Number(e?.code) === 404 || e?.status === 404 || /file not found/i.test(String(e?.message ?? err ?? ''));
+}
+
 export async function editorIds(supabase: Db): Promise<string[]> {
   return qualitySessionRecipientIds(supabase, SUPER_USER_EMAIL);
 }
@@ -275,20 +305,26 @@ export async function runSessionPhotoFolders(supabase: Db, now = new Date()): Pr
       // included after midnight; and after a few in a row the staff hear it, once a day.
       const failures = (ahead?.failures ?? 0) + 1;
       const permission = isDrivePermissionError(err);
-      console.error(`[session-folders] ${date}: folder not made (attempt ${failures})`, err);
+      const missing = isDriveMissingError(err);
+      const alert = failures >= FOLDER_FAIL_ALERT_AFTER && ahead?.alertedOn !== today;
+      // A parent folder that is missing or not shared is a setup state a person has to fix,
+      // and this retries every five minutes: say it on the first try and with each staff
+      // alert, as a warning (the count is in the ledger). Anything else is a real error.
+      if (!permission && !missing) console.error(`[session-folders] ${date}: folder not made (attempt ${failures})`, err);
+      else if (failures === 1 || alert) console.warn(`[session-folders] ${date}: parent folder ${missing ? 'missing' : 'not writable'} (attempt ${failures})`);
       const failed: FolderEntry = {
         ...(ahead ?? { folderId: '', link: '' }),
         folderId: '', link: ahead?.link ?? '',
         failures, failedAt: now.toISOString(),
         lastError: String((err as { message?: string })?.message ?? err).slice(0, 300),
       };
-      if (failures >= FOLDER_FAIL_ALERT_AFTER && failed.alertedOn !== today) {
+      if (alert) {
         await notifyStaff({
           kind: 'session_folder_failed',
           url: '/dashboard/social',
           tag: `session-folder-failed-${date}`,
           category: 'management',
-          copy: (locale) => sessionFolderFailedCopy(locale, { day: sessionDayLabel(date), failures, permission }),
+          copy: (locale) => sessionFolderFailedCopy(locale, { day: sessionDayLabel(date), failures, permission, missing }),
         });
         failed.alertedOn = today;
         fired.push(`sessionFolderFailedAlert:${date}`);
@@ -369,9 +405,16 @@ export async function runSessionPhotoFolders(supabase: Db, now = new Date()): Pr
     if (list.urls.length <= have) continue;
     const pulled = await pullDrivePhotos(supabase, ids.slice(have), { prefix: `club/session-photos/${date}`, max: MAX_SESSION_PHOTOS - have });
     if (!pulled.ok) continue;
-    const out = await publishSessionPhotos(supabase, {
-      date, link: entry.link, media: [...(card?.media ?? []), ...pulled.media], byAthleteId: null, notify: !card, name: entry.name,
-    });
+    let out: Awaited<ReturnType<typeof publishSessionPhotos>>;
+    try {
+      out = await publishSessionPhotos(supabase, {
+        date, link: entry.link, media: [...(card?.media ?? []), ...pulled.media], byAthleteId: null, notify: !card, name: entry.name,
+      });
+    } catch (err) {
+      // Staff are publishing this day right now: theirs wins, the next tick tops up.
+      if (err instanceof SessionPhotosBusyError) continue;
+      throw err;
+    }
     entry.publishedId = out.id;
     fired.push(`${card ? 'sessionPhotosMore' : 'sessionPhotos'}:${date}`);
   }
@@ -552,7 +595,9 @@ export async function approveSessionPhotos(
   }
   const out = await publishSessionPhotos(supabase, { date: p.date, link: entry.link, media, byAthleteId: p.byAthleteId, notify: false, name: entry.name });
   let told = 0;
-  if (!card && p.notify !== 'quiet') {
+  // Told only by the publish that CREATED the card (`!out.updated`), not by the stale read
+  // above: of two taps at once, the second finds the first's card and tells nobody.
+  if (!out.updated && p.notify !== 'quiet') {
     const workoutName = (await loadQualityWorkout(supabase, p.date).catch(() => null))?.name || null;
     if (p.notify === 'push') {
       const ids = p.audience === 'attendees' ? await attendees(supabase, p.date) : await clubMembers(supabase);

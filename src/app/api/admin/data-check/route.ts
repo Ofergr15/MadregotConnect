@@ -14,11 +14,11 @@ export const dynamic = 'force-dynamic';
  * athlete_activities and the Garmin/Strava connection state. Staff-only because it
  * reads one named member's connection health and activity days.
  *
- * The credentials (`garmin_auth`, `strava_auth`) are read ONLY to answer "connected?"
- * and are reduced to a boolean here, before anything else touches the row. The response
- * is built from buildDataCheck's output alone — the row never reaches it.
+ * The credentials are never read: "connected?" is `has_garmin` / `has_strava`
+ * (migration 165). The response is built from buildDataCheck's output alone — the row
+ * never reaches it.
  */
-const BASE = 'id, garmin_auth, strava_auth, strava_athlete_id';
+const BASE = 'id, garmin_auth:has_garmin, strava_auth:has_strava, strava_athlete_id';
 const HEALTH = 'garmin_last_sync_at, garmin_auth_failed_at, strava_last_sync_at, strava_auth_failed_at';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

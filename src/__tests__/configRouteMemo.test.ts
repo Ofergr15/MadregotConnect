@@ -87,7 +87,11 @@ vi.mock('@/lib/auth-session', () => ({
   authError: () => new Response('unauthorized', { status: 401 }),
 }));
 
-vi.mock('@/lib/auth/self-or-staff', () => ({ requireMember: async () => null }));
+vi.mock('@/lib/auth/self-or-staff', () => ({
+  requireMember: async () => null,
+  // Q-187: the tab-permissions write is admin-only (requireAdminCaller → resolveVerifiedCaller).
+  resolveVerifiedCaller: async () => ({ denied: null, caller: { email: 'admin@madregot.club', athleteId: 'a1', role: 'admin', roles: ['admin'], isStaff: true, isSuperUser: false } }),
+}));
 
 vi.mock('@/lib/auth/require-approver', () => ({
   requireApprover: async () => ({ denied: null }),
@@ -130,7 +134,7 @@ describe('GET /api/admin/tab-permissions — memoised', () => {
     expect(permissionReads).toBe(2);
   });
 
-  it('drops the memo when a staff member changes a tab', async () => {
+  it('drops the memo when an admin changes a tab', async () => {
     // The reason the TTL can be as long as it is: the one person who would ever
     // notice staleness is the admin editing the matrix, and their own write
     // invalidates it on the instance they are talking to.

@@ -1,11 +1,13 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { apiHeaders, useApi } from '@/lib/api';
 import { uploadMedia, type FeedMedia } from '@/lib/feed-client';
 import { MAX_SESSION_PHOTOS, cleanPhotosLink } from '@/lib/quality-session/photos';
 import { parseAlbumLink } from '@/lib/quality-session/album-import';
 import { cn } from '@/lib/utils';
+import { SizedImg } from '@/components/SizedImg';
 
 // "📸 תמונות מהאימון" at the bottom of the quality-session screen (#106, mockup
 // ~/.cache/madregot/feed-photos-106/mockup-v2.html): paste the link to the
@@ -19,6 +21,7 @@ import { cn } from '@/lib/utils';
 interface Card { id: string; link: string; media: FeedMedia[] }
 
 export function SessionPhotos({ date }: { date: string }) {
+  const t = useTranslations('sessionPhotos');
   const { data, mutate } = useApi<{ card: Card | null; folder?: string | null }>(`/api/quality-session/photos?date=${date}`);
   const card = data?.card ?? null;
   const [link, setLink] = useState('');
@@ -54,17 +57,18 @@ export function SessionPhotos({ date }: { date: string }) {
       const out = await res.json().catch(() => ({}));
       if (!res.ok) {
         setMsg(out.error === 'not-shared'
-          ? 'אין גישה לתיקייה. בדרייב: שיתוף ← "כל מי שיש לו את הקישור".'
-          : out.error === 'no-photos' ? 'לא מצאתי תמונות בקישור.' : 'לא הצלחתי למשוך את התמונות. אפשר להוסיף ידנית.');
+          ? t('notShared')
+          : out.error === 'no-photos' ? t('noPhotos') : t('pullFailed'));
         return;
       }
       setMedia(out.media);
       setPulled(target.trim());
+      // Counts go in as strings so they render unformatted, as the template literal did.
       setMsg(out.found > out.media.length
-        ? `נמשכו ${out.media.length} תמונות מתוך ${out.found}. אפשר להסיר ולהחליף.`
-        : `נמשכו ${out.media.length} תמונות.`);
+        ? t('pulledSome', { n: String(out.media.length), found: String(out.found) })
+        : t('pulled', { n: String(out.media.length) }));
     } catch {
-      setMsg('לא הצלחתי למשוך את התמונות. אפשר להוסיף ידנית.');
+      setMsg(t('pullFailed'));
     } finally {
       setBusy(null);
     }
@@ -86,7 +90,7 @@ export function SessionPhotos({ date }: { date: string }) {
       for (const f of [...files].slice(0, room)) added.push(await uploadMedia(f));
       setMedia((m) => [...m, ...added]);
     } catch {
-      setMsg('לא הצלחתי להעלות תמונה. נסו שוב.');
+      setMsg(t('uploadFailed'));
     } finally {
       setBusy(null);
       if (fileRef.current) fileRef.current.value = '';
@@ -105,10 +109,10 @@ export function SessionPhotos({ date }: { date: string }) {
       });
       const out = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(out.error || 'failed');
-      setMsg(out.updated ? '✓ עודכן בפיד' : out.told ? `✓ בפיד · נשלחה הודעה ל־${out.told}` : '✓ בפיד');
+      setMsg(out.updated ? t('updated') : out.told ? t('publishedTold', { n: String(out.told) }) : t('published'));
       await mutate();
     } catch (e) {
-      setMsg((e as Error).message === 'bad-link' ? 'הקישור לא תקין — צריך להתחיל ב־https://' : 'הפרסום לא הצליח. נסו שוב.');
+      setMsg((e as Error).message === 'bad-link' ? t('badLink') : t('publishFailed'));
     } finally {
       setBusy(null);
     }
@@ -118,7 +122,7 @@ export function SessionPhotos({ date }: { date: string }) {
     setBusy('remove');
     try {
       await fetch(`/api/quality-session/photos?date=${date}`, { method: 'DELETE', headers: await apiHeaders() });
-      setLink(''); setMedia([]); setMsg('הכרטיס הוסר מהפיד');
+      setLink(''); setMedia([]); setMsg(t('removed'));
       await mutate();
     } finally {
       setBusy(null);
@@ -127,18 +131,18 @@ export function SessionPhotos({ date }: { date: string }) {
 
   return (
     <section className="mb-2 rounded-[20px] bg-white p-3.5" dir="rtl">
-      <p className="text-[15px] font-black text-ink-900">📸 תמונות מהאימון</p>
-      {card && <p className="mt-0.5 text-xs font-semibold text-accent-900">כבר בפיד — אפשר לעדכן</p>}
+      <p className="text-[15px] font-black text-ink-900">{t('title')}</p>
+      {card && <p className="mt-0.5 text-xs font-semibold text-accent-900">{t('alreadyInFeed')}</p>}
       {!card && data?.folder && (
         <a href={data.folder} target="_blank" rel="noopener noreferrer" className="mt-2 flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[#E8F0FE] text-sm font-bold text-[#1967d2]">
-          📂 התיקייה של הבוקר בדרייב — להעלות לשם
+          {t('folderLink')}
         </a>
       )}
       {!card && data?.folder && (
-        <p className="mt-1 text-[11px] text-ink-400">תמונות שעולות לתיקייה מגיעות לפיד לבד, בדיקה כל חצי שעה עד 15:00.</p>
+        <p className="mt-1 text-[11px] text-ink-400">{t('autoUploadHint')}</p>
       )}
 
-      <label className="mt-3 block text-xs font-semibold text-ink-400" htmlFor="qs-photos-link">קישור לכל התמונות</label>
+      <label className="mt-3 block text-xs font-semibold text-ink-400" htmlFor="qs-photos-link">{t('linkLabel')}</label>
       <input
         id="qs-photos-link"
         type="url"
@@ -151,24 +155,23 @@ export function SessionPhotos({ date }: { date: string }) {
       />
       <p className="mt-1 text-[11px] text-ink-400">
         {busy === 'import'
-          ? '⏳ מושך תמונות מהקישור…'
-          : album ? 'תיקייה בדרייב או אלבום ב-Google Photos — התמונות נמשכות לבד.' : 'דרייב, Google Photos, אלבום וואטסאפ — כל קישור.'}
+          ? t('importing')
+          : album ? t('hintAlbum') : t('hintAny')}
       </p>
       {album && media.length > 0 && pulled !== link.trim() && (
         <button type="button" onClick={() => { setMedia([]); void pull(link); }} className="mt-1 !text-xs font-bold !text-brand-600">
-          📥 למשוך תמונות מהקישור
+          {t('pull')}
         </button>
       )}
 
-      <p className="mt-3 text-xs font-semibold text-ink-400">כמה תמונות לפיד (לא חובה, עד {MAX_SESSION_PHOTOS})</p>
+      <p className="mt-3 text-xs font-semibold text-ink-400">{t('feedPhotos', { max: String(MAX_SESSION_PHOTOS) })}</p>
       <div className="mt-1.5 grid grid-cols-4 gap-1.5">
         {media.map((m) => (
           <div key={m.path} className="relative aspect-square overflow-hidden rounded-lg bg-page">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={m.url} alt="" className="h-full w-full object-cover" />
+            <SizedImg src={m.url} px={200} alt="" className="h-full w-full object-cover" />
             <button
               type="button"
-              aria-label="להסיר תמונה"
+              aria-label={t('removePhoto')}
               onClick={() => setMedia((all) => all.filter((x) => x.path !== m.path))}
               className="absolute end-0.5 top-0.5 flex h-6 w-6 items-center justify-center !rounded-full !bg-black/55 !text-center text-xs font-bold !text-white"
             >
@@ -191,7 +194,7 @@ export function SessionPhotos({ date }: { date: string }) {
 
       {!card && (
         <label className="mt-3 flex min-h-[44px] items-center justify-between gap-3 text-sm text-ink-700">
-          <span>להודיע למי שסימן &quot;מגיע&quot; לאימון</span>
+          <span>{t('notify')}</span>
           <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} className="h-5 w-5 accent-brand-600" />
         </label>
       )}
@@ -202,11 +205,11 @@ export function SessionPhotos({ date }: { date: string }) {
         onClick={publish}
         className={cn('mt-3 block min-h-[48px] w-full !rounded-pill !bg-brand-600 !text-center text-[15px] font-extrabold !text-white', (!ok || busy) && 'opacity-50')}
       >
-        {busy === 'publish' ? 'מפרסם…' : card ? 'לעדכן בפיד' : 'לפרסם בפיד'}
+        {busy === 'publish' ? t('publishing') : card ? t('update') : t('publish')}
       </button>
       {card && (
         <button type="button" disabled={busy !== null} onClick={remove} className="mt-2 block min-h-[40px] w-full !text-center text-sm font-bold !text-ink-400">
-          להסיר מהפיד
+          {t('remove')}
         </button>
       )}
       {msg && <p className="mt-2 text-center text-sm font-semibold text-ink-700">{msg}</p>}

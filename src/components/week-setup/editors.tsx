@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils';
 import { addDays, israelHourToIso, israelParts } from '@/lib/week-setup/model';
 import type { PlannedPoll } from '@/lib/week-setup/planned-polls';
 import type { WeekSnapshot } from '@/lib/week-setup/server';
-import { Btn, DAY_LONG, Field, dm, dowOf, hh, inputCls } from './parts';
+import { Btn, Field, dm, dowOf, hh, inputCls, useDayNames } from './parts';
 
 /**
  * The Saturday screen's editors (stage 3 of week-setup v2, Ofer 10-24: "editing for the polls,
@@ -34,10 +34,11 @@ const MIN30 = 30 * 60_000;
 const daysFor = (week: string) => Array.from({ length: 8 }, (_, i) => addDays(week, i - 1));
 
 function DayHour({ lang, days, date, hour, onDate, onHour }: { lang: Lang; days: string[]; date: string; hour: number; onDate: (d: string) => void; onHour: (h: number) => void }) {
+  const dayNames = useDayNames();
   return (
     <div className="flex gap-2">
       <select className={cn(inputCls, 'flex-[1.6]')} value={date} onChange={(e) => onDate(e.target.value)}>
-        {days.map((x) => <option key={x} value={x}>{DAY_LONG[lang][dowOf(x)]} {dm(x)}</option>)}
+        {days.map((x) => <option key={x} value={x}>{dayNames.long[dowOf(x)]} {dm(x)}</option>)}
       </select>
       <select className={cn(inputCls, 'flex-1')} value={hour} onChange={(e) => onHour(Number(e.target.value))} dir="ltr">
         {HOURS.map((h) => <option key={h} value={h}>{hh(h)}</option>)}
@@ -49,11 +50,12 @@ function DayHour({ lang, days, date, hour, onDate, onHour }: { lang: Lang; days:
 export function PollSheet({ open, poll, d, t, lang, onClose, run }: {
   open: boolean; poll: PlannedPoll | null; d: WeekSnapshot; t: T; lang: Lang; onClose: () => void; run: Run;
 }) {
+  const dayNames = useDayNames();
   // "With the day-before notification": that notification's own time this week, half an hour before it.
   const rides = useMemo(() => d.timeline.filter((r) => r.stage === 'dayBefore' && r.state !== 'sent' && r.state !== 'off').map((r) => {
     const at = Date.parse(israelHourToIso(r.date, r.hour)) - MIN30;
-    return { key: `dayBefore:${r.teamDay}`, teamDay: r.teamDay!, sendAt: new Date(at).toISOString(), label: t('pollWithNotif', { day: DAY_LONG[lang][dowOf(r.date)], hour: hh(r.hour) }), past: at < Date.now() };
-  }), [d.timeline, t, lang]);
+    return { key: `dayBefore:${r.teamDay}`, teamDay: r.teamDay!, sendAt: new Date(at).toISOString(), label: t('pollWithNotif', { day: dayNames.long[dowOf(r.date)], hour: hh(r.hour) }), past: at < Date.now() };
+  }), [d.timeline, t, dayNames]);
   const days = daysFor(d.weekStart);
   const [question, setQuestion] = useState('');
   const [options, setOptions] = useState<string[]>(['', '']);

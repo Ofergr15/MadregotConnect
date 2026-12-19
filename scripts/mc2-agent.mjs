@@ -10,6 +10,12 @@
 // - Never touches .github/workflows (the token has no workflow scope) and never sends ios/ to the
 //   public origin: either one fails the task instead of pushing.
 // - No iOS build or simulator here (no Xcode on this machine).
+// - Only claims issues opened by an allowlisted author (MC2_AUTHORS, default Ofergr15).
+// - The spawned `claude -p` may read/edit only inside the checkout (dontAsk mode + permission rules).
+// - The diff is secret-scanned before any push; a hit fails the task and nothing is pushed.
+// - Pushes to the PUBLIC origin need the `mc2:owner-ok` label on the issue; without it the work is
+//   committed locally (branch kept) and the task reports "needs mc2:owner-ok".
+// - The local branch is deleted after a task only if the push succeeded.
 // - The brief is handed to `claude -p` as an argv string; this script never runs it through a shell.
 // ───────────────────────────────────────────────────────────────────────────────
 //
@@ -18,13 +24,14 @@
 //   node scripts/mc2-agent.mjs beat       write one heartbeat and exit
 // Env: MC2_REPO (default Ofergr15/MadregotConnect-native), MC2_DIR (checkout, default: this repo),
 //      MC2_ID (agent name, default hostname), MC2_CLAUDE (claude binary, default `claude`),
-//      MC2_TASK_TIMEOUT_MIN (default 90).
+//      MC2_TASK_TIMEOUT_MIN (default 90), MC2_AUTHORS (issue authors allowed, default Ofergr15).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { REPO, gh, metaOf, metaBlock } from './patrick-bus.mjs';
+import { parseAuthors, authorAllowed, claudePermissionArgs, CHECKOUT_ONLY_PROMPT, scanDiffForSecrets, formatSecretHits, pushGate, shouldDeleteLocalBranch } from './mc2-agent-guards.mjs';
 
 const DIR = process.env.MC2_DIR || path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const ID = process.env.MC2_ID || os.hostname();
@@ -32,18 +39,20 @@ const CLAUDE = process.env.MC2_CLAUDE || 'claude';
 const TASK_MS = Number(process.env.MC2_TASK_TIMEOUT_MIN || 90) * 60e3;
 const REMOTES = { native: ['mc2-native', `https://github.com/${REPO}.git`], origin: ['mc2-origin', 'https://github.com/Ofergr15/MadregotConnect.git'] };
 const PROTECTED = new Set(['main', 'master', 'native-ios']);
+const AUTHORS = parseAuthors(process.env.MC2_AUTHORS);
 const log = (...x) => console.log(new Date().toISOString(), ...x);
 
 // ── process helpers (async, so the heartbeat keeps beating during a long run) ──
 function run(cmd, args, { timeout = 20 * 60e3, input } = {}) {
   return new Promise((resolve) => {
-    const p = spawn(cmd, args, { cwd: DIR, env: process.env });
+    const p = spawn(cmd, args, { cwd: DIR, env: process.env, detached: true });
+    const killTree = (sig) => { try { process.kill(-p.pid, sig); } catch {} };
     let out = '', err = '';
     p.stdout.on('data', (d) => { out += d; if (out.length > 4e6) out = out.slice(-2e6); });
     p.stderr.on('data', (d) => { err += d; if (err.length > 4e6) err = err.slice(-2e6); });
-    const t = setTimeout(() => p.kill('SIGTERM'), timeout);
+    const t = setTimeout(() => { killTree('SIGTERM'); setTimeout(() => killTree('SIGKILL'), 10e3); }, timeout);
     p.on('error', (e) => { clearTimeout(t); resolve({ code: -1, out, err: err + e.message }); });
-    p.on('close', (code, sig) => { clearTimeout(t); resolve({ code: sig ? -1 : code, out, err: sig ? err + `\nkilled by ${sig} (timeout?)` : err }); });
+    p.on('close', (code, sig) => { clearTimeout(t); killTree('SIGKILL'); /* reap vitest/next/tsc children left behind */ resolve({ code: sig ? -1 : code, out, err: sig ? err + `\nkilled by ${sig} (timeout?)` : err }); });
     if (input) p.stdin.end(input); else p.stdin.end();
   });
 }
@@ -70,9 +79,10 @@ function freeDiskGB() {
 
 // ── claim: label swap + a claim comment; the earliest claim comment after the swap wins ──
 function claimNext() {
-  const todo = JSON.parse(gh(['issue', 'list', '-R', REPO, '--label', 'mc2:todo', '--state', 'open', '--limit', '20', '--json', 'number,title,body,createdAt']));
+  const todo = JSON.parse(gh(['issue', 'list', '-R', REPO, '--label', 'mc2:todo', '--state', 'open', '--limit', '20', '--json', 'number,title,body,createdAt,author,labels']));
   todo.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
   for (const i of todo) {
+    if (!authorAllowed(i, AUTHORS)) { log(`#${i.number} skipped: author ${i.author?.login || '?'} is not in MC2_AUTHORS (${[...AUTHORS].join(',')})`); continue; }
     const meta = metaOf(i.body);
     if (!meta) continue;
     const nonce = crypto.randomBytes(6).toString('hex');
@@ -107,6 +117,8 @@ async function doTask(task) {
     if (gitOk('status', '--porcelain')) throw new Error('checkout is dirty — clean it by hand (nothing was changed)');
     gitOk('fetch', '--quiet', remote, `+refs/heads/${meta.base}:refs/remotes/${remote}/${meta.base}`);
     if (gitOk('ls-remote', '--heads', remote, `refs/heads/${meta.branch}`)) throw new Error(`branch ${meta.branch} already exists on ${res.remote} — refusing to touch it; send a new branch name`);
+    // A branch kept from an earlier unpushed run (failed / needs mc2:owner-ok) would be reset by -C: back it up first.
+    if (git('rev-parse', '--verify', '--quiet', `refs/heads/${meta.branch}`).status === 0) { const bak = `mc2-kept/${meta.branch}-${Date.now()}`; gitOk('branch', bak, meta.branch); log(`kept earlier local ${meta.branch} as ${bak}`); }
     gitOk('switch', '--quiet', '-C', meta.branch, `${remote}/${meta.base}`);
     const baseSha = gitOk('rev-parse', 'HEAD');
 
@@ -116,10 +128,11 @@ async function doTask(task) {
       'Do NOT push, do NOT merge, do NOT open or merge PRs, do NOT switch branches, do NOT edit .github/workflows.',
       'Do NOT run iOS builds, xcodebuild or simulators (none exist here). You may run npm run typecheck / npm test / npm run lint.',
       meta.push === 'origin' ? 'This branch goes to the PUBLIC repo: do not touch ios/ or anything native-only.' : '',
+      CHECKOUT_ONLY_PROMPT,
       'If the brief needs something you cannot see (a file only on the owner\'s Mac), stop and say exactly what is missing in your final message.',
       '', '--- TASK (issue #' + task.number + ': ' + task.title + ') ---', task.body,
     ].filter(Boolean).join('\n');
-    const c = await run(CLAUDE, ['-p', prompt, '--permission-mode', 'acceptEdits', '--allowedTools', 'Bash(npm run *)', 'Bash(npm test*)', 'Bash(npx vitest *)', 'Bash(npx tsc *)', 'Bash(git add *)', 'Bash(git commit *)', 'Bash(git status*)', 'Bash(git diff*)', 'Bash(git log*)', 'Read', 'Edit', 'Write', 'Grep', 'Glob'], { timeout: TASK_MS });
+    const c = await run(CLAUDE, ['-p', prompt, ...claudePermissionArgs(DIR)], { timeout: TASK_MS });
     res.claudeSummary = (c.out || '').trim().slice(-1500);
     if (c.code !== 0) throw new Error(`claude exited ${c.code}: ${(c.err || '').trim().slice(-400)}`);
 
@@ -130,9 +143,19 @@ async function doTask(task) {
     if (kind === 'origin' && changed.some((f) => f.startsWith('ios/'))) throw new Error('the change touches ios/ but was meant for the public origin — not pushed');
 
     const checks = Array.isArray(meta.checks) ? meta.checks : ['typecheck', 'test', 'lint'];
-    if (checks.length && !fs.existsSync(path.join(DIR, 'node_modules'))) {
-      const ci = await run('npm', ['ci', '--no-audit', '--no-fund'], { timeout: 20 * 60e3 });
-      if (ci.code !== 0) res.checks.install = 'fail';
+    // Reinstall whenever package-lock.json differs from the one node_modules was built from:
+    // a checkout that only installs when node_modules is missing runs every later branch on
+    // stale packages, which failed 10 of 10 mc2 runs with ERR_MODULE_NOT_FOUND (16.12).
+    if (checks.length) {
+      const lock = path.join(DIR, 'package-lock.json');
+      const stamp = path.join(DIR, 'node_modules', '.mc2-lock-sha');
+      const want = fs.existsSync(lock) ? crypto.createHash('sha256').update(fs.readFileSync(lock)).digest('hex') : '';
+      const have = fs.existsSync(stamp) ? fs.readFileSync(stamp, 'utf8').trim() : '';
+      if (!fs.existsSync(path.join(DIR, 'node_modules')) || want !== have) {
+        const ci = await run('npm', ['ci', '--no-audit', '--no-fund'], { timeout: 20 * 60e3 });
+        if (ci.code !== 0) res.checks.install = 'fail';
+        else fs.writeFileSync(stamp, want);
+      }
     }
     for (const k of checks) {
       if (!['typecheck', 'test', 'lint'].includes(k)) { res.checks[k] = 'skipped'; continue; }
@@ -141,9 +164,17 @@ async function doTask(task) {
       if (r.code !== 0) res.checkTail = `${k}: ${(r.out + r.err).trim().slice(-800)}`;
     }
 
+    res.files = changed.length;
+    const secrets = scanDiffForSecrets(gitOk('diff', `${baseSha}..HEAD`), gitOk('diff', '--name-only', '--diff-filter=A', `${baseSha}..HEAD`).split('\n').filter(Boolean));
+    if (secrets.length) throw new Error(`possible secret in the diff — not pushed: ${formatSecretHits(secrets)}`);
+    // Re-read the labels right before pushing, so a label added (or removed) mid-run counts.
+    let labels = null;
+    try { labels = JSON.parse(gh(['issue', 'view', String(task.number), '-R', REPO, '--json', 'labels'])).labels; } catch { labels = null; }
+    const gate = pushGate(kind, labels || []);
+    if (!gate.push) { res.localSha = gitOk('rev-parse', 'HEAD'); throw new Error(`${gate.reason} — committed locally on ${meta.branch} @ ${res.localSha.slice(0, 12)}, not pushed to ${res.remote}`); }
+
     gitOk('push', '--quiet', remote, `HEAD:refs/heads/${meta.branch}`); // no --force, ever
     res.sha = gitOk('rev-parse', 'HEAD');
-    res.files = changed.length;
     const failed = Object.entries(res.checks).filter(([, v]) => v === 'fail').map(([k]) => k);
     if (failed.length) res.error = `pushed, but checks failed: ${failed.join(', ')}`;
     res.ok = failed.length === 0;
@@ -152,14 +183,29 @@ async function doTask(task) {
   }
   // Leave the checkout clean for the next task without touching the pushed branch.
   if (git('status', '--porcelain').stdout.trim()) { git('reset', '--quiet', '--hard'); git('clean', '-fdq'); }
+  cleanupAfterTask(meta.branch, res);
   return res;
+}
+
+// Memory/disk hygiene after every task (Ofer 17.12: computer 2 was slowing down).
+// Build caches regenerate on demand. The local branch is dropped ONLY when the push succeeded
+// (res.sha set); a failed, secret-blocked or unlabelled task keeps its local commits.
+function cleanupAfterTask(branch, res) {
+  try {
+    git('switch', '--quiet', '--detach');
+    if (shouldDeleteLocalBranch(branch, res, PROTECTED)) git('branch', '-D', branch);
+    else if (branch && !PROTECTED.has(branch)) log(`cleanup: keeping local branch ${branch} (not pushed)`);
+    for (const d of ['.next', 'node_modules/.cache', 'node_modules/.vite', 'coverage', '.turbo']) fs.rmSync(path.join(DIR, d), { recursive: true, force: true });
+    git('gc', '--auto', '--quiet');
+    log('cleanup: done', branch || '');
+  } catch (e) { log('cleanup: skipped', String(e.message || e).slice(0, 200)); }
 }
 
 function report(task, res) {
   const lines = [
-    metaBlock({ ok: res.ok, branch: res.branch, sha: res.sha, remote: res.remote, checks: res.checks, error: res.error, by: res.by, at: new Date().toISOString() }, 'mc2-result'),
+    metaBlock({ ok: res.ok, branch: res.branch, sha: res.sha, localSha: res.localSha || null, remote: res.remote, checks: res.checks, error: res.error, by: res.by, at: new Date().toISOString() }, 'mc2-result'),
     res.ok ? `✅ Done on **${res.by}**` : `❌ Failed on **${res.by}**`,
-    `- Branch: \`${res.branch}\`${res.sha ? ` @ \`${res.sha}\` on ${res.remote}` : ' (not pushed)'}`,
+    `- Branch: \`${res.branch}\`${res.sha ? ` @ \`${res.sha}\` on ${res.remote}` : res.localSha ? ` @ \`${res.localSha}\` (local only, not pushed)` : ' (not pushed)'}`,
     `- Checks: ${Object.entries(res.checks).map(([k, v]) => `${k} ${v}`).join(' · ') || 'none run'}`,
     res.error ? `- Error: ${res.error}` : '',
     res.checkTail ? `\n<details><summary>check output</summary>\n\n\`\`\`\n${res.checkTail}\n\`\`\`\n</details>` : '',

@@ -56,7 +56,7 @@ function Row({ onClick, children }: { onClick?: () => void; children: ReactNode 
 }
 
 export type OwnerQuestion = { id: string; kind: string; question: string; recommended: string | null; options: string[]; items?: string[] };
-export type Today = { bugs?: number; bugIds?: string[]; prsOpen?: number | null; prsMergedToday?: number | null; prsOpenedToday?: number };
+export type Today = { done?: number; tasks?: number; bugs?: number; bugIds?: string[]; prsOpen?: number | null; prsMergedToday?: number | null; prsOpenedToday?: number };
 export type TileKey = 'tasks' | 'done' | 'working' | 'bugs' | 'prs' | 'agents';
 
 export function LiveBoard({ board, team, questions, today, onItem, onAgent, onStage, onAnswer, onTile, onMoreQuestions }: {
@@ -68,9 +68,12 @@ export function LiveBoard({ board, team, questions, today, onItem, onAgent, onSt
   const failed = team.filter((a) => agentStatus(a) === 'failed');
   const working = team.filter((a) => agentStatus(a) === 'working').length;
   const prs = today.prsOpen == null && today.prsMergedToday == null ? null : today;
+  // Done = gated queue items closed today + PRs merged today (worker's today.done); the board's
+  // liveToday alone counts only gated queue items and read "1" on a day with 80+ merges.
+  const doneN = today.done ?? board.liveToday + (today.prsMergedToday ?? 0);
   const tiles: { k: TileKey; n: number | string; color: string; hint: string }[] = [
-    { k: 'tasks', n: board.counts.working + board.counts.qa + board.liveToday, color: 'var(--p-text)', hint: t('tileHint_tasks') },
-    { k: 'done', n: board.liveToday, color: 'var(--p-green)', hint: t('tileHint_done') },
+    { k: 'tasks', n: board.counts.working + board.counts.qa + doneN, color: 'var(--p-text)', hint: t('tileHint_tasks') },
+    { k: 'done', n: doneN, color: 'var(--p-green)', hint: t('tileHint_done') },
     { k: 'working', n: board.counts.working, color: 'var(--p-accent)', hint: t('tileHint_working') },
     { k: 'bugs', n: today.bugs ?? 0, color: 'var(--p-red)', hint: t('tileHint_bugs') },
     { k: 'prs', n: prs ? prs.prsOpen ?? '–' : '–', color: 'var(--p-violet)', hint: prs ? t('tileHint_prs', { merged: prs.prsMergedToday ?? 0 }) : t('tileHint_prsNone') },

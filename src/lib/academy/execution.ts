@@ -92,17 +92,31 @@ export function movingTimeAxis(d: number[], t: number[]): number[] {
   let shift = 0;
   for (let i = 1; i < t.length; i++) {
     const dt = t[i] - t[i - 1];
-    if (dt >= PAUSE_MIN_SEC && d[i] - d[i - 1] <= PAUSE_MAX_M) shift += dt;
+    // |Δd|, not Δd: a GPS correction that pulls the cumulative distance BACK 50 m
+    // over a 5 s gap is the athlete moving (the track was re-fitted), not a stop.
+    // Sub-2 m jitter either way at a standstill still reads as one.
+    if (dt >= PAUSE_MIN_SEC && Math.abs(d[i] - d[i - 1]) <= PAUSE_MAX_M) shift += dt;
     out.push(t[i] - shift);
   }
   return out;
 }
 
 export function traceFromStream(series: ActivityStream | null | undefined): Trace | null {
-  if (!series || !Array.isArray(series.d) || series.d.length < 2) return null;
-  const { d } = series;
-  if (series.t.length !== d.length) return null;
-  const t = movingTimeAxis(d, series.t);
+  if (!series || !Array.isArray(series.d) || !Array.isArray(series.t)) return null;
+  if (series.t.length !== series.d.length) return null;
+  // A sample without a finite time or distance (a stored null, a dropped reading)
+  // can't be placed on either axis. Drop the pair rather than let NaN spread
+  // through the moving-time shift; the gap it leaves is judged like any other.
+  const d: number[] = [];
+  const raw: number[] = [];
+  for (let i = 0; i < series.d.length; i++) {
+    if (Number.isFinite(series.t[i]) && Number.isFinite(series.d[i])) {
+      d.push(series.d[i]);
+      raw.push(series.t[i]);
+    }
+  }
+  if (d.length < 2) return null;
+  const t = movingTimeAxis(d, raw);
   const gaps = d.slice(1).map((x, i) => x - d[i]).filter(g => g > 0);
   const resolutionM = Math.max(1, median(gaps));
 

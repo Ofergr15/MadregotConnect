@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
-import { CrashScreen } from '@/components/CrashScreen';
+import { LocalizedCrashScreen } from '@/components/LocalizedCrashScreen';
 import { dropOlderReleaseCache } from '@/lib/swr-persist';
 
 /**
@@ -17,5 +17,5 @@ export default function AppError({ error, retry }: { error: Error & { digest?: s
   useEffect(() => {
     if (dropOlderReleaseCache()) window.location.reload();
   }, []);
-  return <CrashScreen error={error} retry={retry} scope="app" />;
+  return <LocalizedCrashScreen error={error} retry={retry} scope="app" />;
 }

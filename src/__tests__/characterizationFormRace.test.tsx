@@ -13,6 +13,8 @@
 import { cleanup, fireEvent, render, act } from '@testing-library/react';
 import { useEffect, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { NextIntlClientProvider } from 'next-intl';
+import he from '../../messages/he.json';
 import { CharacterizationForm } from '@/components/academy/CharacterizationForm';
 import { emptyCharacterization, type Characterization } from '@/lib/academy/characterization';
 
@@ -24,6 +26,7 @@ function Harness({ candidateId, initial }: { candidateId: string; initial: Chara
   // Exposed from an effect, not during render (react-hooks purity); setValue is stable.
   useEffect(() => { setValueExternal = setValue; }, []);
   return (
+    <NextIntlClientProvider locale="he" messages={he} timeZone="Asia/Jerusalem">
     <CharacterizationForm
       candidateId={candidateId}
       value={value}
@@ -34,6 +37,7 @@ function Harness({ candidateId, initial }: { candidateId: string; initial: Chara
         })
       }
     />
+    </NextIntlClientProvider>
   );
 }
 

@@ -74,7 +74,7 @@ function EntryRow({
       className="flex w-full items-center gap-3 py-3 text-start active:opacity-70"
     >
       {entry.art ? (
-        <WhatsNewArt art={entry.art} lang={lang} />
+        <WhatsNewArt art={entry.art} />
       ) : entry.media?.poster ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img src={entry.media.poster} alt="" className="h-[53px] w-[84px] shrink-0 rounded-xl object-cover object-top" />
