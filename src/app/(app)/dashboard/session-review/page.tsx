@@ -69,7 +69,7 @@ function ReviewForm() {
   if (!data.eligible) return <Message text={kind === 'week' ? t('notWeekRunner') : t('notParticipant')} />;
   if (saved) {
     return (
-      <div className="flex flex-col items-center justify-center gap-3 py-20" dir="rtl">
+      <div className="flex flex-col items-center justify-center gap-3 py-20">
         <CheckCircle2 className="h-12 w-12 text-accent-600" />
         <p className="text-xl font-black text-ink-900">{t('thanks')}</p>
         <p className="text-sm text-ink-500">{anonymous ? t('sentAnonymous') : t('sentNamed')}</p>
@@ -103,7 +103,7 @@ function ReviewForm() {
   };
 
   return (
-    <WidePage className="mx-auto max-w-md space-y-2.5 px-4 pb-6 pt-4" wide="md:max-w-3xl" dir="rtl">
+    <WidePage className="mx-auto max-w-md space-y-2.5 px-4 pb-6 pt-4" wide="md:max-w-3xl">
       <h1 className="text-xl font-black text-ink-900">{isWeek ? t('weekTitle') : t('title')}</h1>
       <div className={cn(card, 'py-3')}>
         <p className="text-[15px] font-bold text-ink-900" dir="auto">{isWeek ? t('trainingWeek') : target.workout || t('qualitySession')}</p>
@@ -173,7 +173,7 @@ function ReviewForm() {
 }
 
 function Message({ text }: { text: string }) {
-  return <p className="px-6 py-20 text-center text-base font-bold text-ink-500" dir="rtl">{text}</p>;
+  return <p className="px-6 py-20 text-center text-base font-bold text-ink-500">{text}</p>;
 }
 
 export default function SessionReviewPage() {

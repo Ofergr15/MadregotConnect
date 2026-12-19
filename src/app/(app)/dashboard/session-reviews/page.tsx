@@ -23,7 +23,7 @@ export default function SessionReviewsPage() {
   const list = tab === 'week' ? data?.weeks : data?.sessions;
 
   return (
-    <div className="mx-auto max-w-2xl px-4 pb-10 pt-4" dir="rtl">
+    <div className="mx-auto max-w-2xl px-4 pb-10 pt-4">
       <h1 className="flex items-center gap-2 text-2xl font-black text-ink-900"><Star className="h-6 w-6 text-brand-600" /> {t('staffTitle')}</h1>
       <p className="mt-0.5 text-[13px] font-semibold text-ink-400">{t('staffSubtitle')}</p>
       <div className="mt-3 grid grid-cols-2 gap-2" role="tablist">
