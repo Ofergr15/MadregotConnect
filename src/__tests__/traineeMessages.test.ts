@@ -83,5 +83,9 @@ describe('trainee messages', () => {
     // D-12c: the build-rate words are nouns too, and "learning" names the app.
     expect(['building', 'maintaining', 'recovering'].map(k => t(`trainee.ramp.${k}` as any))).toEqual(['בניית כושר', 'שמירת כושר', 'התאוששות']);
     expect((he as any).trainee.home.form.learning).toMatch(/^האפליקציה לומדת אותך, /);
+    // D-12d: the other "learning you" lines name the app too.
+    expect((he as any).trainee.range.learning).toMatch(/^האפליקציה לומדת אותך, /);
+    expect((he as any).trainee.month.kmLearning).toBe('האפליקציה לומדת אותך');
+    expect((he as any).readiness.chip.learning).toBe('בלמידה');
   });
 });

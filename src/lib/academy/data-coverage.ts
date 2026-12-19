@@ -82,8 +82,8 @@ export function loadStatusVerdict(
     case 'learning': {
       const s = status as { daysLeft: number; cause?: 'new' | 'unpriced' };
       return s.cause === 'unpriced'
-        ? v(screen, item, 'learning', 'learningUnpriced', `לומד אותך עוד ${s.daysLeft} ימים (ריצות ישנות לא תומחרו: לפני הטסט ובלי דופק מנוחה מהשעון)`)
-        : v(screen, item, 'learning', 'learning', `לומד אותך עוד ${s.daysLeft} ימים`);
+        ? v(screen, item, 'learning', 'learningUnpriced', `האפליקציה לומדת אותך עוד ${s.daysLeft} ימים (ריצות ישנות לא תומחרו: לפני הטסט ובלי דופק מנוחה מהשעון)`)
+        : v(screen, item, 'learning', 'learning', `האפליקציה לומדת אותך עוד ${s.daysLeft} ימים`);
     }
     case 'insufficient':
       return v(screen, item, 'missing', 'insufficient', 'אין מספיק נתונים לחישוב כושר. צריך טסט, או ריצות עם דופק');
@@ -127,14 +127,14 @@ export function metricMissingVerdict(screen: string, item: 'sleep' | 'rhr', miss
 export function chipVerdict(item: 'sleep' | 'rhr', chip: BodyChip | null, missing: MetricMissing | null): ScreenVerdict {
   if (missing) return metricMissingVerdict('1', item, missing);
   if (!chip) return v('1', item, 'missing', 'none', 'אין נתון');
-  if (chip.learning != null) return v('1', item, 'learning', 'learning', `לומד אותך, עוד ${chip.learning} לילות`);
+  if (chip.learning != null) return v('1', item, 'learning', 'learning', `האפליקציה לומדת אותך, עוד ${chip.learning} לילות`);
   return v('1', item, 'full', 'ok', 'מלא');
 }
 
 /** Screen 8's panel (body.ts). */
 export function panelVerdict(item: 'sleep' | 'rhr', panel: MetricPanel): ScreenVerdict {
   if (panel.missing) return metricMissingVerdict('8', item, panel.missing);
-  if (isLearning(panel.range)) return v('8', item, 'learning', 'learning', `לומד אותך, עוד ${panel.range.learning} לילות`);
+  if (isLearning(panel.range)) return v('8', item, 'learning', 'learning', `האפליקציה לומדת אותך, עוד ${panel.range.learning} לילות`);
   if (!panel.latest) return v('8', item, 'missing', 'none', 'אין נתון');
   return v('8', item, 'full', 'ok', 'מלא');
 }
@@ -254,7 +254,7 @@ export function screenVerdicts(input: {
 // ── The plain Hebrew table (?format=text) ─────────────────────────────────────────────
 
 const MARK: Record<VerdictState, string> = { full: '✓', estimate: '≈', learning: '…', missing: '✗', off: '–' };
-const STATE_HE: Record<VerdictState, string> = { full: 'מלא', estimate: 'הערכה', learning: 'לומד', missing: 'חסר', off: 'כבוי' };
+const STATE_HE: Record<VerdictState, string> = { full: 'מלא', estimate: 'הערכה', learning: 'בלמידה', missing: 'חסר', off: 'כבוי' };
 const RLM = '‏';
 
 const dd = (iso: string | null) => (iso ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}` : '—');
@@ -285,7 +285,7 @@ export const SCREEN_COLUMNS: Array<{ screen: string; item: string; he: string }>
 export function coverageText(rows: CoverageRow[], meta: { today: string; generatedAt: string }): string {
   const out: string[] = [];
   out.push(`${RLM}בדיקת כיסוי נתונים — מתאמני האקדמיה (${rows.length}) — ${isolateNumbers(dd(meta.today))}`);
-  out.push(`${RLM}מקרא: ✓ מלא · ≈ הערכה · … לומד · ✗ חסר · – כבוי`);
+  out.push(`${RLM}מקרא: ✓ מלא · ≈ הערכה · … בלמידה · ✗ חסר · – כבוי`);
   out.push('');
   out.push(`${RLM}נתונים`);
   out.push(line(['שם', 'Garmin', 'Strava', 'ריצות 42 יום', 'עם דופק', 'עם הקפות', 'סטרבה בלבד', 'ידני', 'טסט', 'סף', 'דבוקה', 'דופק מקס׳', 'לילות שינה 30', 'בקרי דופק 30', 'אחרון', 'תוכנית', 'מכשירים', 'תזכורת']));

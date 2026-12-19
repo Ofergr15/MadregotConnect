@@ -7286,7 +7286,7 @@
         "normal": "✓ רגיל",
         "low": "✓ נמוך"
       },
-      "learning": "לומד אותך, עוד {n, plural, one {לילה אחד} other {<m>#</m> לילות}}",
+      "learning": "האפליקציה לומדת אותך, עוד {n, plural, one {לילה אחד} other {<m>#</m> לילות}}",
       "yours": "הטווח שלך <m>{range}</m>"
     },
     "loadSheet": {
@@ -7674,7 +7674,7 @@
         "pickAria": "בחירת שבוע בגרף העומס"
       },
       "error": "לא הצלחנו לטעון את החודש.",
-      "kmLearning": "לומד אותך",
+      "kmLearning": "האפליקציה לומדת אותך",
       "kmLearningSay": "אחרי <m>{n}</m> שבועות של ריצות יופיע כאן גרף הק״מ שלך."
     },
     "progress": {
@@ -7949,7 +7949,7 @@
       "maintain": "{gender, select, female {שומרת} other {שומר}}",
       "fresh": "{gender, select, female {רעננה} other {רענן}}",
       "detraining": "{gender, select, female {מתאמנת מעט} other {מתאמן מעט}}",
-      "learning": "לומד",
+      "learning": "בלמידה",
       "learningDays": "עוד <m>{n}</m> ימים",
       "insufficient": "אין מספיק",
       "insufficientSub": "נתונים",
@@ -12799,7 +12799,7 @@
   },
   "dataCheckPage": {
     "title": "בדיקת נתונים של המתאמנים",
-    "legend": "מה יש לכל מתאמן, ומה הוא יראה בכל מסך. ✓ מלא · ≈ הערכה · … לומד · ✗ חסר",
+    "legend": "מה יש לכל מתאמן, ומה הוא יראה בכל מסך. ✓ מלא · ≈ הערכה · … בלמידה · ✗ חסר",
     "loading": "טוען… (עד חצי דקה)"
   },
   "coachSpaceRunnerCard": {
