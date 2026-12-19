@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { sanitiseEvents } from '@/lib/bugs/client-events';
+import { clientPlatform } from '@/lib/client-platform';
+import { isMissingColumn } from '@/lib/supabase/schema-drift';
 
 export const dynamic = 'force-dynamic';
 
@@ -36,9 +38,14 @@ export async function POST(request: Request) {
     if (!events.length) return NextResponse.json({ stored: 0 });
 
     const supabase = createServerClient();
-    const { error } = await supabase
-      .from('client_events')
-      .insert(events.map(e => ({ ...e, athlete_id: caller.athleteId })));
+    const rows = events.map(e => ({ ...e, athlete_id: caller.athleteId }));
+    // Q-197: which client sent it (User-Agent + x-display-mode), a counting label only. Migration 454
+    // adds the column; until it is applied the insert is retried without it, so nothing is lost.
+    const platform = clientPlatform(request);
+    let { error } = await supabase.from('client_events').insert(rows.map(r => ({ ...r, platform })));
+    if (error && isMissingColumn(error, 'platform')) {
+      ({ error } = await supabase.from('client_events').insert(rows));
+    }
 
     // A missing table (migration 118 unapplied) is reported as stored: 0 rather
     // than as a 500. The client cannot do anything about it either way, and a 500

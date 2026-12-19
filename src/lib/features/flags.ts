@@ -812,6 +812,11 @@ export const FEATURES = {
    *  it to all; this flag adds people on top, per caller (athlete > squad > … > club). Nobody else → 404. Never for youth
    *  (403 `youth_no_ai` whatever this says), never in view-as. Guardrails: lib/ai-coach (docs/ai-coach-chat.md). */
   ai_personal_chat: { label: 'מאמן AI אישי (צ׳אט פרטי על האימונים שלי)', defaultEnabled: false },
+  /** Q-197 (T-68): GET /api/admin/platform-usage — per platform (iOS app / PWA / browser), 1/7/30 days: active
+   *  athletes, client-seen 5xx, bug reports. Counts only, admin only (requireAdminCaller). Club scope (or the
+   *  admin's own row); off → 404 `feature_off`. The platform stamping on client_events / feedback / Sentry is
+   *  not behind this flag: it is a label on rows that are written anyway. */
+  platform_usage_admin: { label: 'ניהול: שימוש לפי פלטפורמה (אפליקציה / PWA / דפדפן)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;

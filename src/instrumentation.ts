@@ -1,5 +1,6 @@
 import * as Sentry from '@sentry/nextjs';
 import { routeTag } from './lib/sentry/report-route-error';
+import { clientPlatform } from './lib/client-platform';
 
 /**
  * Next.js server start hook: Sentry, plus error grouping (task 261,
@@ -26,5 +27,7 @@ export async function register() {
 export const onRequestError: typeof Sentry.captureRequestError = (error, request, context) =>
   Sentry.withScope((scope) => {
     if (context.routeType === 'route') scope.setTags({ route: routeTag(context.routePath), status: '500' });
+    // Q-197: which client hit it (lib/client-platform.ts). A label for splitting the issue list, nothing more.
+    try { scope.setTag('platform', clientPlatform(request)); } catch { /* never the reason a report is lost */ }
     Sentry.captureRequestError(error, request, context);
   });
