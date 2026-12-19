@@ -1,6 +1,5 @@
 [
   "app/(app)/dashboard/access/page.tsx",
-  "app/(app)/dashboard/activities/[activityId]/page.tsx",
   "app/(app)/dashboard/athletes/page.tsx",
   "app/(app)/dashboard/birthdays/page.tsx",
   "app/(app)/dashboard/club-updates/page.tsx",
@@ -104,7 +103,6 @@
   "components/academy/book/BookFill.tsx",
   "components/activity/RunAnalysis.tsx",
   "components/content/PhotoFolders.tsx",
-  "components/content/hub-ui.tsx",
   "components/home/NewsHome.tsx",
   "components/run-chat/PlanEditPrompt.tsx",
   "components/search/SearchExtras.tsx",
