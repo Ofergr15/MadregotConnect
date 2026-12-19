@@ -115,7 +115,6 @@
   "components/content/hub-ui.tsx",
   "components/feed/CelebrationStories.tsx",
   "components/home/NewsHome.tsx",
-  "components/install/IosPermissionPreview.tsx",
   "components/onboarding/FirstRunFlow.tsx",
   "components/podium/ReceivePanels.tsx",
   "components/profile/ProfileOverview.tsx",
