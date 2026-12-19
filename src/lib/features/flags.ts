@@ -64,6 +64,9 @@ export const FEATURES = {
   garmin_reauth_banner: { label: 'באנר: לחבר מחדש את גרמין', defaultEnabled: false },
   /** Native app: staff get the coach shell (CoachTabView) instead of the runner tabs. iOS build 15+. */
   native_coach: { label: 'מסכי מאמן באפליקציה', defaultEnabled: false },
+  /** TP #7 (F-11): GET /api/coach/pain-triage — open pain reports with a triage state, for the staff who already read
+   *  them on /api/pain-reports?staff=1 (same gate, no widening). Resolved for the CALLER; off = 404. */
+  web_pain_triage: { label: 'צוות: מיון דיווחי כאב בווב', defaultEnabled: false },
   // ── Native build 16: build-15 surfaces no Release user could reach (review-2026-11-20 gap audit).
   /** אירועים: the entry row on השבוע → events list / RSVP. */
   events: { label: 'אירועים', defaultEnabled: false },
