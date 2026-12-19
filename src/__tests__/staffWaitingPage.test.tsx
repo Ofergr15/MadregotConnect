@@ -16,6 +16,7 @@ import { MANAGE_GROUPS } from '@/lib/admin/manage-groups';
 
 const h = vi.hoisted(() => ({ state: {} as { data?: unknown; error?: unknown; isLoading?: boolean } }));
 vi.mock('@/lib/api', () => ({ useApi: () => h.state }));
+vi.mock('@/lib/features/use-feature', () => ({ useFeature: () => false, useFeatureState: () => false }));
 vi.mock('next/link', () => ({ default: ({ href, children, ...p }: { href: string; children: React.ReactNode }) => <a href={href} {...p}>{children}</a> }));
 
 const { default: WaitingPage } = await import('@/app/(app)/dashboard/staff/waiting/page');

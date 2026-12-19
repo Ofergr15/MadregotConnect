@@ -995,7 +995,8 @@
     "weekHeader": "השבוע לפי דבוקה · מי רץ ומי עוד לא",
     "ran": "{count} רצו",
     "notYet": "{count} עוד לא",
-    "noGroups": "אין עדיין דבוקות."
+    "noGroups": "אין עדיין דבוקות.",
+    "triageLink": "דיווחי כאב — לפי מצב"
   },
   "home": {
     "redefining": "מגדירים מחדש",
@@ -13182,5 +13183,70 @@
       "שישי",
       "שבת"
     ]
+  },
+  "staffPainTriage": {
+    "ageDays": "{days, plural, one {לפני יום} two {לפני יומיים} other {לפני # ימים}}",
+    "ageToday": "היום",
+    "area": {
+      "achilles": "אכילס",
+      "ankle": "קרסול",
+      "calf": "תאומים",
+      "foot": "כף רגל",
+      "glute": "ישבן",
+      "groin": "מפשעה",
+      "hamstring": "ירך אחורית",
+      "hip": "ירך / מפרק ירך",
+      "knee": "ברך",
+      "lower_back": "גב תחתון",
+      "other": "אחר",
+      "quad": "ירך קדמית",
+      "shin": "שוק",
+      "shoulder": "כתף",
+      "upper_back": "גב עליון"
+    },
+    "badge": {
+      "escalated": "הסלמה",
+      "severe": "חמור",
+      "worsening": "מחמיר"
+    },
+    "chip": {
+      "all": "הכול",
+      "answered": "נענו",
+      "needsReply": "מחכים לצוות",
+      "new": "חדשים",
+      "runner_waiting": "תגובה חדשה",
+      "seen": "נפתחו",
+      "withdrawn": "בוטלו"
+    },
+    "effect": {
+      "altered": "שינוי בריצה",
+      "cannot_run": "אין אפשרות לרוץ",
+      "none": "לא משפיע על הריצה",
+      "stopped": "עצירה באמצע ריצה"
+    },
+    "empty": "אין דיווחים במצב הזה.",
+    "filter": "סינון לפי מצב",
+    "headline": "{count, plural, one {דיווח אחד מחכה לצוות} other {# דיווחים מחכים לצוות}}",
+    "noName": "ללא שם",
+    "noneWaiting": "אין דיווחים שמחכים לצוות.",
+    "off": "המסך הזה עוד לא פתוח.",
+    "pending": "דיווחי הכאב עוד לא הופעלו במסד הנתונים.",
+    "privacy": "מידע בריאותי: מוצג לצוות בלבד ולא נשמר במכשיר.",
+    "restHeader": "השאר",
+    "severity": "חומרה {n} מתוך 10",
+    "side": {
+      "both": "שני הצדדים",
+      "left": "שמאל",
+      "right": "ימין"
+    },
+    "state": {
+      "answered": "נענה",
+      "new": "חדש",
+      "runner_waiting": "תגובה חדשה",
+      "seen": "נפתח, בלי תשובה",
+      "withdrawn": "בוטל"
+    },
+    "title": "דיווחי כאב",
+    "waitingHeader": "מחכים לצוות"
   }
 }

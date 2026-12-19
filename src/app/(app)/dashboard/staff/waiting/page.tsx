@@ -1,9 +1,10 @@
 'use client';
 
 import Link from 'next/link';
-import { Inbox } from 'lucide-react';
+import { HeartPulse, Inbox } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useApi } from '@/lib/api';
+import { useFeature } from '@/lib/features/use-feature';
 import { cn, memberPackName } from '@/lib/utils';
 import { StaffBack } from '@/components/staff/StaffBack';
 import { waitingRows, type ManagerHome } from '@/lib/admin/waiting-view';
@@ -21,6 +22,8 @@ export default function WaitingPage() {
   const th = useTranslations('staffHub');
   const { data, error, isLoading } = useApi<ManagerHome>('/api/admin/manager-home', { refreshInterval: 60_000 });
   const status = (error as { status?: number } | undefined)?.status;
+  // TP #7: the pain triage list (staff/pain-triage), drawn only with web_pain_triage on.
+  const triage = useFeature('web_pain_triage');
   return (
     <div className="pb-10" dir="rtl">
       <StaffBack />
@@ -28,6 +31,13 @@ export default function WaitingPage() {
         <span className="grid h-[44px] w-[44px] place-items-center rounded-[12px] bg-brand-600 text-white"><Inbox className="h-6 w-6" aria-hidden /></span>
         <h1 className="text-[28px] font-extrabold tracking-[-0.4px] text-ink-900">{t('title')}</h1>
       </div>
+
+      {triage && (
+        <Link href="/dashboard/staff/pain-triage" data-testid="pain-triage-link"
+          className="mb-3 flex min-h-[52px] items-center gap-2.5 rounded-[16px] bg-card px-3.5 text-[15px] font-bold text-ink-900">
+          <HeartPulse className="h-5 w-5 text-accent-red" aria-hidden />{t('triageLink')}
+        </Link>
+      )}
 
       {isLoading && !data && <div data-testid="waiting-loading" className="h-48 animate-pulse rounded-[16px] bg-card" />}
       {error && !data && (
