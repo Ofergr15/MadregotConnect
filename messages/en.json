@@ -12957,5 +12957,32 @@
     "yearOf": "{name}’s year of running",
     "yourWeek": "Your week",
     "yourYear": "Your year of running"
+  },
+  "corePerksPage": {
+    "back": "‹ Profile",
+    "coreOnly": "These perks are for Core runners.",
+    "groupNow": "Available now",
+    "groupSoon": "Coming soon",
+    "groupMore": "More",
+    "clubPerks": "Club perks",
+    "clubPerksCount": "{count} perks for all Madregot members",
+    "seeMine": "See my perks",
+    "welcome": "{name}, welcome to the Core 🌟",
+    "welcomeSub": "The team picked you. Here's what you get from now on.",
+    "statPerks": "Perks",
+    "statNow": "Available now",
+    "statSoon": "Coming soon",
+    "bookWhatsapp": "💬 Book on WhatsApp",
+    "website": "Website",
+    "whatYouGetYear": "What you get this year",
+    "whatYouGet": "What you get",
+    "whatIsIt": "What is it",
+    "whereRedeem": "Where to redeem",
+    "branch": "Branch",
+    "tapToNavigate": "Tap to navigate",
+    "maps": "Maps",
+    "howBook": "How to book",
+    "howItWorks": "How it works",
+    "code": "Code"
   }
 }
