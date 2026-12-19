@@ -88,9 +88,11 @@ describe('Q-108 alert text never leaks payload text, and how it falls back witho
     expect(text({ data: { issue: { shortId: 'MADREGOT-4F' } } })).toBe('Server error: MADREGOT-4F');
   });
 
-  // PINNED (#309): with no usable short id the text falls back to `#<numeric id>`, not to the
-  // title / culprit / 'unknown'. title and culprit are never read (by design: only id + short id
-  // may reach the push), so a "human" fallback would be a prod change. Flip these when fixed.
+  // Fixed (O-31, was PINNED in #309): with no usable short id the text used to fall back to a
+  // bare `#<numeric id>`. Now it says in words that there is no short id; the numeric id stays
+  // only as the rate-limit key / tag. title and culprit are still never read.
+  const NO_ID_EN = 'Server error (no Sentry short id)';
+  const NO_ID_HE = 'תקלה בשרת (אין מזהה Sentry)';
   it.each([
     ['missing', {}],
     ['empty', { shortId: '' }],
@@ -99,17 +101,28 @@ describe('Q-108 alert text never leaks payload text, and how it falls back witho
     ['not a string', { shortId: { v: 'MADREGOT-1' } }],
     ['bad shape', { shortId: 'MADREGOT 1E' }],
     ['too long', { shortId: 'M'.repeat(42) }],
-  ])('PINNED: short id %s → bare "#<id>"', (_label, extra) => {
+  ])('short id %s → words, never a bare "#<id>"', (_label, extra) => {
     const p = { data: { issue: { id: '123456789', title: 'Boom', culprit: 'app/api/x', ...extra } } };
-    expect(text(p, 'en')).toBe('Server error: #123456789');
-    expect(text(p, 'he')).toBe('תקלה בשרת: #123456789');
+    expect(text(p, 'en')).toBe(NO_ID_EN);
+    expect(text(p, 'he')).toBe(NO_ID_HE);
+    expect(text(p, 'en')).not.toContain('123456789');
+    expect(text(p, 'he')).not.toContain('123456789');
+    // The numeric id is still the rate-limit key.
+    expect(issueFromPayload(p)).toEqual({ key: '123456789', shortId: null });
   });
-  it('PINNED: a numeric event issue_id with no short id → bare "#<id>"', () => {
-    expect(text({ data: { event: { issue_id: 987654321, title: 'Boom' } } })).toBe('Server error: #987654321');
+  it('a numeric event issue_id with no short id → words, not "#<id>"', () => {
+    expect(text({ data: { event: { issue_id: 987654321, title: 'Boom' } } })).toBe(NO_ID_EN);
   });
-  it('PINNED: a numeric-looking short id passes the shape check and is shown bare', () => {
-    expect(text({ data: { issue: { id: '5', shortId: '123456789' } } })).toBe('Server error: 123456789');
-    expect(text({ data: { issue: { id: '5', shortId: 123456789 } } })).toBe('Server error: 123456789');
+  it('a numeric-looking short id is not a short id (must start with a letter)', () => {
+    expect(text({ data: { issue: { id: '5', shortId: '123456789' } } })).toBe(NO_ID_EN);
+    expect(text({ data: { issue: { id: '5', shortId: 123456789 } } })).toBe(NO_ID_EN);
+    expect(text({ data: { issue: { id: '5', shortId: '1MADREGOT' } } })).toBe(NO_ID_EN);
+  });
+  it('alertBody with no short id never prints "#", "null" or "undefined"', () => {
+    for (const loc of ['en', 'he']) {
+      const { body } = alertBody(null, loc);
+      expect(body).not.toMatch(/#|null|undefined/);
+    }
   });
   it('41 characters is the longest short id accepted', () => {
     const s = 'M'.repeat(41);
@@ -121,13 +134,13 @@ describe('Q-108 alert text never leaks payload text, and how it falls back witho
       const withShort = text({ data: { issue: { id: '7', shortId: 'MADREGOT-7', title, culprit: title } } }, 'he');
       const without = text({ data: { issue: { id: '7', title, culprit: title } } }, 'he');
       expect(withShort).toBe('תקלה בשרת: MADREGOT-7');
-      expect(without).toBe('תקלה בשרת: #7');
+      expect(without).toBe(NO_ID_HE);
       expect(withShort).not.toContain(title.slice(0, 12));
       expect(without).not.toContain(title.slice(0, 12));
     }
   });
   it('a Hebrew short id fails the shape check and falls back', () => {
-    expect(text({ data: { issue: { id: '7', shortId: 'מדרגות-1' } } })).toBe('Server error: #7');
+    expect(text({ data: { issue: { id: '7', shortId: 'מדרגות-1' } } })).toBe(NO_ID_EN);
   });
   it('a Hebrew or over-long numeric id with no short id → no push at all', () => {
     expect(text({ data: { issue: { id: 'מזהה', title: HE } } })).toBeNull();
