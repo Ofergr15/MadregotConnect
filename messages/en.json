@@ -13021,5 +13021,39 @@
     "unreachableBody": "{kinds} — no recipient has a registered device, or the recipient turned the management channel off.",
     "unreachableTitle": "{count, plural, one {# alert won't reach anyone} other {# alerts won't reach anyone}}",
     "whoGetsCaption": "Who receives each alert"
+  },
+  "qualityDays": {
+    "title": "This week's quality sessions",
+    "saving": "Saving…",
+    "intro": "These days get the quality-session screen, the 7:30 notification, and a Drive photo folder that opens at 20:00 the evening before. Tap to mark or unmark.",
+    "qualitySuffix": "quality session",
+    "pickedLine": "{days} · 7:30 notification · photo folder the evening before",
+    "none": "No quality session this week",
+    "manual": "marked by you",
+    "auto": "detected from the plan",
+    "saveFailed": "Couldn't save. Try again.",
+    "nudgeTitle": "{day} looks like a quality session",
+    "nudgeBody": "It has a set of reps but wasn't detected, usually because a note in the plan saved it as \"optional\".",
+    "markQuality": "Mark as quality session",
+    "dismiss": "No, it's optional",
+    "chip": "Quality",
+    "day": {
+      "0": "Sunday",
+      "1": "Monday",
+      "2": "Tuesday",
+      "3": "Wednesday",
+      "4": "Thursday",
+      "5": "Friday",
+      "6": "Saturday"
+    },
+    "short": {
+      "0": "Su",
+      "1": "Mo",
+      "2": "Tu",
+      "3": "We",
+      "4": "Th",
+      "5": "Fr",
+      "6": "Sa"
+    }
   }
 }
