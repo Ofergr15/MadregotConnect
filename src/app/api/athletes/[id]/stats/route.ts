@@ -10,7 +10,7 @@ import { readPrOverrides } from '@/lib/prs/overrides-store';
 import { readPrExclusions, excludedRunsByBucket } from '@/lib/prs/exclusions-store';
 import { computeRecordHistory, yearBests } from '@/lib/prs/record-history';
 import { athleteHidesPace, maskRecordTime } from '@/lib/records/pace-privacy';
-import { fetchAllRows } from '@/lib/supabase/paginate';
+import { countOnFirstPage, fetchAllRows, PAGE_SIZE } from '@/lib/supabase/paginate';
 import {
   buildAllTimeTotals,
   buildYearTotals,
@@ -112,7 +112,7 @@ export async function GET(
         .from('athlete_activities')
         // elevation_gain and calories ride along for the seven-day report's optional
         // metrics; nothing else on this payload reads them, and they cost no request.
-        .select('id, activity_name, activity_type, start_time, distance, duration, elevation_gain, calories')
+        .select('id, activity_name, activity_type, start_time, distance, duration, elevation_gain, calories', countOnFirstPage(from))
         .eq('athlete_id', id)
         .order('start_time', { ascending: false })
         .order('id')
@@ -193,14 +193,22 @@ export async function GET(
       if (ids.length) {
         const all = () => { for (const i of ids) hiddenById.set(i, new Set(MASKED_STATS)); };
         try {
-          // Chunked: the window can hold a few hundred ids and `.in()` rides the URL.
-          // The chunks are independent, so they go out together (task 309).
-          const chunks: string[][] = [];
-          for (let i = 0; i < ids.length; i += 150) chunks.push(ids.slice(i, i + 150));
-          const results = await Promise.all(chunks.map((c) => supabase.from('feed_items').select('activity_id, payload').in('activity_id', c).then((r) => r)));
-          if (results.some((r) => r.error)) all();
-          else for (const { data } of results) {
-            for (const f of (data || []) as Array<{ activity_id: string; payload?: { hiddenFields?: unknown } | null }>) {
+          // ONE request whatever the window: by the runs' owner, from the oldest run in
+          // question, and only the items that hide something. Listing the ids took one
+          // request per 150 of them, because `.in()` rides the URL (MADREGOT-WEB-6).
+          const wanted = new Set(ids);
+          const since = acts.filter((a) => a.id && wanted.has(a.id)).map((a) => a.start_time).sort()[0];
+          const { data, error } = await supabase
+            .from('feed_items')
+            .select('activity_id, payload, athlete_activities!activity_id!inner(athlete_id)')
+            .eq('athlete_activities.athlete_id', id)
+            .gte('athlete_activities.start_time', since)
+            .not('payload->hiddenFields', 'is', null);
+          // A full page may be a truncated one (PostgREST's row cap): "could not tell" as well.
+          if (error || (data || []).length >= PAGE_SIZE) all();
+          else {
+            for (const f of (data || []) as unknown as Array<{ activity_id: string; payload?: { hiddenFields?: unknown } | null }>) {
+              if (!wanted.has(f.activity_id)) continue;
               const h = parseHiddenStats(f.payload?.hiddenFields);
               if (h.size) hiddenById.set(f.activity_id, h);
             }

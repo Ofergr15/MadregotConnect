@@ -1,6 +1,6 @@
 import { PR_BUCKETS, type RunActivityRow } from './pr-buckets';
 import type { LapLike } from './best-segment';
-import { fetchAllRows } from '@/lib/supabase/paginate';
+import { countOnFirstPage, fetchAllRows } from '@/lib/supabase/paginate';
 
 /**
  * Fills in `laps` on the runs that could contain a PR segment.
@@ -55,7 +55,7 @@ export async function loadPrLaps(
     const data = await fetchAllRows<{ id: string; laps: LapLike[] | null }>((from, to) =>
       supabase
         .from('athlete_activities')
-        .select('id, laps')
+        .select('id, laps', countOnFirstPage(from))
         .eq('athlete_id', athleteId)
         .gte('distance', smallestBucket)
         .not('laps', 'is', null)

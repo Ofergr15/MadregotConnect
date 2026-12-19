@@ -17,7 +17,7 @@ vi.mock('@/lib/auth/self-or-staff', () => ({
 }));
 vi.mock('@/lib/athletes/test-accounts', () => ({ hiddenFromCaller: async () => false }));
 vi.mock('@/lib/wellness/read', () => ({ readWellnessNights: async () => [] }));
-vi.mock('@/lib/supabase/paginate', () => ({ fetchAllRows: async () => acts }));
+vi.mock('@/lib/supabase/paginate', async (orig) => ({ ...(await orig<object>()), fetchAllRows: async () => acts }));
 vi.mock('@/lib/athletes/week-pref', () => ({ readWeekStartDay: async () => 1 }));
 vi.mock('@/lib/prs/attach-laps', () => ({
   loadPrLaps: async () => new Map(), applyPrLaps: (x: unknown) => x, attachLapsForPrs: async (_d: unknown, _i: unknown, x: unknown) => x,
