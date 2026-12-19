@@ -32,7 +32,6 @@
   "app/(app)/dashboard/search/page.tsx",
   "app/(app)/dashboard/store/podium/admin/page.tsx",
   "app/(app)/dashboard/store/podium/page.tsx",
-  "app/(app)/dashboard/stories/[feature]/page.tsx",
   "app/(app)/dashboard/stories/page.tsx",
   "app/(app)/dashboard/tests/page.tsx",
   "app/(app)/dashboard/training/page.tsx",

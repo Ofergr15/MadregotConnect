@@ -13123,5 +13123,9 @@
       "5": "Fr",
       "6": "Sa"
     }
+  },
+  "storyFeaturePage": {
+    "back": "‹ Content",
+    "preview": "Preview"
   }
 }
