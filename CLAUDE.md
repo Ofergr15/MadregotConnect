@@ -472,7 +472,10 @@ load-bearing rather than tidy, and are pinned by `src/__tests__/swrPersist.test.
 
 - **Scoped to one identity** (`athlete_id`/`coach_email`) and refused *and deleted* when
   it doesn't match — the club shares phones and one iPad, and painting the previous
-  person's kilometres is the failure this prevents.
+  person's kilometres is the failure this prevents. The live in-memory map checks the
+  identity on **reads as well as writes** (2026-12-19): SWR paints from `cache.get`
+  before it fetches, so a write-only check showed the previous person's answers after an
+  account switch on a live page. Pinned by `src/__tests__/crossUserCacheLeak.test.ts`.
 - **Wiped on sign-out**, from `clearIdentityKeys()` rather than `signOutEverywhere()`,
   because `clearLocalIdentity()` before a new Strava/Google sign-in is the path that
   actually happens.
