@@ -19,7 +19,7 @@ vi.mock('@/lib/auth/self-or-staff', () => ({
 }));
 vi.mock('@/lib/auth/pending-athletes', () => ({ isPendingAthlete: async () => false, seesPending: () => true }));
 vi.mock('@/lib/wellness/read', () => ({ readWellnessNights: async () => [] }));
-vi.mock('@/lib/supabase/paginate', () => ({ fetchAllRows: async () => acts }));
+vi.mock('@/lib/supabase/paginate', async (orig) => ({ ...(await orig<typeof import('@/lib/supabase/paginate')>()), fetchAllRows: async () => acts }));
 vi.mock('@/lib/athletes/week-pref', () => ({ readWeekStartDay: async () => 1 }));
 vi.mock('@/lib/prs/attach-laps', () => ({ loadPrLaps: async () => new Map(), applyPrLaps: (x: unknown) => x }));
 vi.mock('@/lib/prs/overrides-store', () => ({ readPrOverrides: async () => [] }));

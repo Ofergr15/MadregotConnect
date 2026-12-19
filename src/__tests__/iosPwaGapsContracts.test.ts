@@ -53,7 +53,7 @@ vi.mock('@/lib/auth/self-or-staff', async (orig) => ({
   requireCallerForAthlete: async () => ({ denied: null, caller }),
   requireStaffCaller: async () => ({ denied: null, caller }),
 }));
-vi.mock('@/lib/supabase/paginate', () => ({ fetchAllRows: async () => acts }));
+vi.mock('@/lib/supabase/paginate', async (orig) => ({ ...(await orig<object>()), fetchAllRows: async () => acts }));
 vi.mock('@/lib/athletes/test-accounts', () => ({ hiddenFromCaller: async () => false, testAccountIds: async () => new Set<string>() }));
 // The fake answers every athletes read with the whole table, so a pending read would hide everyone.
 vi.mock('@/lib/auth/pending-athletes', async (orig) => ({ ...(await orig<object>()), pendingAthleteIds: async () => new Set<string>(), isPendingAthlete: async () => false }));
