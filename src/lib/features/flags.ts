@@ -812,6 +812,35 @@ export const FEATURES = {
    *  it to all; this flag adds people on top, per caller (athlete > squad > … > club). Nobody else → 404. Never for youth
    *  (403 `youth_no_ai` whatever this says), never in view-as. Guardrails: lib/ai-coach (docs/ai-coach-chat.md). */
   ai_personal_chat: { label: 'מאמן AI אישי (צ׳אט פרטי על האימונים שלי)', defaultEnabled: false },
+  // ── 46 item 19 (19.12): native keys the app already reads that had no row here (FeatureKeyParityTests.pendingServer
+  //    on native-private c2/46-prep). All client-only switches: no route reads them, nothing changes until someone turns
+  //    one on. Keys already carried by an open server PR (profile_v5, ai_summaries_*, native_multi_role, …) are left to it.
+  /** Q-208/Q-220: one plan-km number for the week on השבוע and the profile hero ("16" / "16–18"), from the weekly
+   *  route's `weekTarget` and /stats `week=plan` + `planKmMax` (server #1238, merged). Off = every number as before. */
+  week_km_unified: { label: 'השבוע ופרופיל: מספר ק״מ מתוכנן אחד לשבוע (אפליקציה)', defaultEnabled: false },
+  /** Q-214: the מקצועי › השבוע hero card — km and runs rings, 7-day strip, pack rank row (design/screens-19-12/1-miktzoi).
+   *  Reads only what השבוע already reads. Off = השבוע exactly as before. */
+  week_hero_v2: { label: 'השבוע: כרטיס טבעות, רצועת ימים ודירוג דבוקה (אפליקציה)', defaultEnabled: false },
+  /** Club v2 at the top of the מועדון tab: ביצוע · בריאות · אנשים from GET /api/club/summary (#1121, merged; names stay
+   *  staff-only by that route's own rule). Off = the מועדון tab exactly as before. */
+  club_v2: { label: 'מועדון v2: ביצוע · בריאות · אנשים (אפליקציה)', defaultEnabled: false },
+  /** 46 task 6: the three dark-mode proof screens (בדיקת נתונים, דיווח על תקלה / שאלה למאמן, מה חדש) follow the device's
+   *  light / dark setting; the rest of the app stays light. Off = light only, as today. */
+  dark_mode_v1: { label: 'מצב כהה: שלושה מסכי ניסיון (אפליקציה)', defaultEnabled: false },
+  /** 46 item 3b (owner decides Mon 21.12): ניהול › כסף opens for an admin without `native_mgmt_finance`. Off = כסף needs
+   *  admin AND native_mgmt_finance. The finance routes keep their own admin check either way. */
+  mgmt_money_admin_without_flag: { label: 'כסף: נפתח למנהלים גם בלי דגל הכספים (אפליקציה) — החלטת בעלים', defaultEnabled: false },
+  /** T-33 (Q-169 a): the feed's compose pencil sits just above the tab bar. Off = the pencil where it is. */
+  native_feed_pencil_on_bar: { label: 'פיד: עיפרון הכתיבה צמוד מעל סרגל הלשוניות (אפליקציה)', defaultEnabled: false },
+  /** G6: with the scope chip on (native_feed_scope), a runner in a pack starts the feed on "הדבוקה שלי"; a stored choice
+   *  wins; no new request. Off = the feed starts on the club, as before. */
+  native_feed_scope_pack_default: { label: 'פיד: פתיחה על "הדבוקה שלי" לרצים בדבוקה (אפליקציה)', defaultEnabled: false },
+  /** H2: the 13.12 / 14.12 screens never paint blank — 404 hides, 503 / offline is a quiet line with "נסו שוב", an empty
+   *  list says so. Off = each screen as before. */
+  native_new_screen_states: { label: 'מסכים חדשים: מצבי ריק ושגיאה בלי מסך לבן (אפליקציה)', defaultEnabled: false },
+  /** H1: the owner-only "סט רועי" switch on ניהול › הפיצ׳רים שלי (writes role rows for the flags agreed with Roi, behind a
+   *  confirm; youth_u21 never). The writes go through the existing enablement route and its scope rules. Off = no switch. */
+  native_roi_set: { label: 'הפיצ׳רים שלי: מתג "סט רועי" (אפליקציה, בעלים בלבד)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;
