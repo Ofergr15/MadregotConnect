@@ -508,6 +508,22 @@ pain report out to the whole club, so the screen won't offer it and the module w
 resolve it. Routing is the club's decision; the recipient's own `management` category
 preference still applies on top.
 
+Recorded exposure change, **2026-12-19** (Profile v5 דבוקה tab, owner approval 19.12 11:42 /
+12:11): two routes give a member numbers about their **own pack's** teammates, never a named one.
+`GET /api/athletes/[id]/pack-rank` and `GET /api/athletes/[id]/pack-easy-pace`
+(`lib/profile/pack-standing.ts`, `pack-standing-server.ts`). Rules, all server-side:
+- Same pack only: `requireCallerForAthlete`, so a member reads only themself, and the pack is
+  always `[id]`'s own `group_id`. Staff may read any member's (staff already see the club).
+- The ranking returns the member's own place and value plus counts — members counted, the
+  leader's value, the median, the gaps to the places above and below. No row list, no
+  teammate's name beside a value, never a pace. The leader's **name** only when there is one
+  leader and they show on the boards (not `leaderboard_opt_out`).
+- The strip is unnamed, sorted dots of teammates' easy-run pace, with min / max / median and a
+  "faster than you" count, and nothing under 3 teammates with a pace.
+- Anyone hiding pace (`athletes.default_hidden_fields` ∋ 'pace') is out of BOTH for every viewer
+  but themself, and a run whose pace was hidden on the share sheet (feed_items hiddenFields) is
+  out of the strip; that read fails closed. Pinned by `profileV5PackStanding.test.ts`.
+
 Recorded exposure change, **2026-12-17** (personal AI coach chat, migration 423, owner
 approved 17.12): `/api/ai-coach` is the first route that sends a member's **own** run numbers
 (date, distance, duration, pace, avg/max HR, elevation, cadence, RPE, per-lap pace and HR) and
