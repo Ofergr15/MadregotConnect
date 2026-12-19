@@ -525,16 +525,15 @@ describe('identity and release guarantees (#291)', () => {
       expect(written()).toBeNull();
     });
 
-    // ── POSSIBLE PRIVACY BUGS (#291) ─────────────────────────────────────────────
-    // `it.fails`: each asserts what SHOULD happen and is expected to fail today, so it
-    // stays green in CI and turns red the day the code is fixed (then drop `.fails`).
-    // Production code is deliberately not changed in this PR.
+    // ── TWO PRIVACY LEAKS FOUND BY #291, now fixed ───────────────────────────────
+    // Pinned as `it.fails` in #1190; swr-persist now tracks the owner per write and
+    // retires the page on any identity change other than a key being filled in.
 
-    // `owner` is only set by a flush that sees an identity. A page opened signed out
+    // `owner` used to be set only by a flush that saw an identity. A page opened signed out
     // (owner '') where A signs in (soft navigation), fills the map, and signs out
-    // before any flush ran, then B signs in on the same page: the first flush sees
-    // owner '' and saves A's answers under B's name. The next page restores them to B.
-    it.fails('LEAK: A signs in and out before the first flush, then B signs in — B is served A\'s data', async () => {
+    // before any flush ran, then B signs in on the same page: the first flush saw
+    // owner '' and saved A's answers under B's name. The next page restored them to B.
+    it('A signs in and out before the first flush, then B signs in — B is never served A\'s data', async () => {
       const page = await openPage();
       const cache = page.persistedCacheProvider();
       local.setItem('athlete_id', 'a1');
@@ -549,10 +548,10 @@ describe('identity and release guarantees (#291)', () => {
       expect(next.persistedCacheProvider().get('/api/dashboard/weekly')).toBeUndefined();
     });
 
-    // samePerson() accepts a fingerprint that lost one key and then gained a different
+    // samePerson() accepted a fingerprint that lost one key and then gained a different
     // value for it, one step at a time: 'a1|c' → '|c' (same email) → 'a2|c' (owner
-    // '|c', so the id is "only completing"). Athlete a1's answers end up saved as a2's.
-    it.fails('LEAK: athlete id drifts a1 → (none) → a2 under one coach email — a2 is served a1\'s data', async () => {
+    // '|c', so the id is "only completing"). Athlete a1's answers ended up saved as a2's.
+    it('athlete id drifts a1 → (none) → a2 under one coach email — a2 is never served a1\'s data', async () => {
       local.setItem('athlete_id', 'a1');
       local.setItem('coach_email', 'c@example.test');
       const page = await openPage();
@@ -565,6 +564,53 @@ describe('identity and release guarantees (#291)', () => {
 
       const next = await openPage();
       expect(next.persistedCacheProvider().get('/api/dashboard/weekly')).toBeUndefined();
+    });
+
+    it('a sign-out (clearIdentityKeys) also empties the live in-memory cache', async () => {
+      local.setItem('athlete_id', 'a1');
+      const page = await openPage();
+      const cache = page.persistedCacheProvider();
+      cache.set('/api/dashboard/weekly', { data: { owner: 'a1' } });
+      const { clearIdentityKeys } = await import('@/lib/auth/identity-keys');
+      clearIdentityKeys();
+
+      expect(cache.get('/api/dashboard/weekly')).toBeUndefined();
+    });
+
+    it('a sign-out before anybody signed in on the page keeps the next sign-in saving', async () => {
+      const page = await openPage();
+      const cache = page.persistedCacheProvider();
+      page.clearPersistedSWRCache(); // clearLocalIdentity() before a new login
+      local.setItem('athlete_id', 'a1');
+      cache.set('/api/feed', { data: 1 });
+      leavePage();
+
+      expect(written()).toEqual({ v: APP_VERSION, id: 'a1|', e: [['/api/feed', 1]] });
+    });
+
+    it('never saves an answer fetched while nobody was signed in, unless it is fetched again', async () => {
+      const page = await openPage();
+      const cache = page.persistedCacheProvider();
+      cache.set('/api/public', { data: 'signed out' });
+      cache.set('/api/feed', { data: 'signed out' });
+      local.setItem('athlete_id', 'a1');
+      cache.set('/api/feed', { data: 'a1' });
+      leavePage();
+
+      expect(written()?.e).toEqual([['/api/feed', 'a1']]);
+    });
+
+    it('losing a key (staff email dropped) retires the page: nothing saved, memory emptied', async () => {
+      local.setItem('athlete_id', 'a1');
+      local.setItem('coach_email', 'c@example.test');
+      const page = await openPage();
+      const cache = page.persistedCacheProvider();
+      cache.set('/api/feed', { data: 1 });
+      local.removeItem('coach_email');
+      leavePage();
+
+      expect(written()).toBeNull();
+      expect(cache.get('/api/feed')).toBeUndefined();
     });
   });
 });

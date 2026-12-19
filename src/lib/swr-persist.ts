@@ -117,16 +117,22 @@ function identityFingerprint(): string {
 }
 
 /**
- * Whether two fingerprints are one person. Not plain equality: the feed page fills in
- * `coach_email` for staff after the page opened, which only completes the fingerprint.
+ * Whether `current` is still `owner`, at most with a key filled in. Not plain
+ * equality: the feed page fills in `coach_email` for staff after the page opened,
+ * which only completes the fingerprint. Losing a key is NOT the same person: it used
+ * to be accepted, and `a1|c` → `|c` → `a2|c`, one step at a time, saved athlete a1's
+ * answers as a2's (#291).
  */
-function samePerson(a: string, b: string): boolean {
-  const [idA, emailA, asA] = a.split('|');
-  const [idB, emailB, asB] = b.split('|');
+function sameOrFuller(owner: string, current: string): boolean {
+  const [idA = '', emailA = '', asA] = owner.split('|');
+  const [idB = '', emailB = '', asB] = current.split('|');
   if (asA !== asB) return false;
-  if ((idA && idB && idA !== idB) || (emailA && emailB && emailA !== emailB)) return false;
-  return !!(idA && idB) || !!(emailA && emailB);
+  if ((idA && idA !== idB) || (emailA && emailA !== emailB)) return false;
+  return !!(idB || emailB);
 }
+
+/** Every live provider's "the person signed out" hook (see clearPersistedSWRCache). */
+const liveProviders = new Set<() => void>();
 
 /** Whether this page restored answers saved by an older release (see load). */
 let restoredOlderRelease = false;
@@ -146,18 +152,28 @@ export function dropOlderReleaseCache(): boolean {
   } catch { return false; }
   restoredOlderRelease = false;
   droppedOlderRelease = true;
-  clearPersistedSWRCache();
+  removeStored();
   return true;
 }
 
-/** Remove the persisted cache. Called from clearIdentityKeys() on sign-out. */
-export function clearPersistedSWRCache(): void {
+function removeStored(): void {
   if (typeof window === 'undefined') return;
   try {
     localStorage.removeItem(STORAGE_KEY);
   } catch {
     /* nothing we can do, and nothing that should break a sign-out */
   }
+}
+
+/**
+ * Remove the persisted cache. Called from clearIdentityKeys() on sign-out, so it also
+ * empties the in-memory cache of a page that has had somebody signed in: the next
+ * person to sign in on that page must not be painted the last one's answers, and the
+ * page never saves again (#291).
+ */
+export function clearPersistedSWRCache(): void {
+  removeStored();
+  liveProviders.forEach((retire) => retire());
 }
 
 /**
@@ -187,7 +203,7 @@ function load(map: CacheMap, identity: string): void {
     // A different person, or a different deploy — either makes the whole blob
     // unusable, so drop it now rather than leaving it to be overwritten later.
     if (parsed?.id !== identity || !Array.isArray(parsed.e)) {
-      clearPersistedSWRCache();
+      removeStored();
       return;
     }
     // Another deploy: only the cards above the feed are carried over.
@@ -202,11 +218,11 @@ function load(map: CacheMap, identity: string): void {
       if (typeof key === 'string') map.set(key, { data });
     }
   } catch {
-    clearPersistedSWRCache();
+    removeStored();
   }
 }
 
-function save(map: CacheMap, identity: string): void {
+function save(map: CacheMap, identity: string, unowned: Set<unknown>): void {
   const entries: [string, unknown][] = [];
   let total = 0;
   // Newest first, so a full budget keeps the screens the member opened LAST. The
@@ -221,6 +237,8 @@ function save(map: CacheMap, identity: string): void {
     // them means anything to a fresh page.
     if (typeof key !== 'string' || key.startsWith('$')) continue;
     if (neverPersisted(key)) continue;
+    // Written while nobody was signed in: there is no one it can be saved as.
+    if (unowned.has(key)) continue;
     const data = dataOf(value);
     if (data === undefined) continue;
     let serialized: string;
@@ -246,7 +264,7 @@ function save(map: CacheMap, identity: string): void {
   } catch {
     // Quota. Drop what's there rather than leaving a half-written or stale blob
     // behind — the app's own identity keys matter more than a warm cache.
-    clearPersistedSWRCache();
+    removeStored();
   }
 }
 
@@ -268,7 +286,7 @@ export function persistedCacheProvider(): Cache<unknown> {
   // isn't, drop whatever a previous session left, so the next person to sign in on
   // this device starts clean even if the last one never signed out.
   if (identity) load(map, identity);
-  else clearPersistedSWRCache();
+  else removeStored();
 
   // The writer is attached either way, NOT only when there was an identity to
   // restore: signing in is a soft navigation, so this provider is constructed
@@ -277,22 +295,44 @@ export function persistedCacheProvider(): Cache<unknown> {
   // that never got a warm cache. `flush` re-reads the identity and does nothing
   // while there still isn't one.
   let timer: ReturnType<typeof setTimeout> | null = null;
-  // Whose answers are in `map`: the first person this page saw signed in.
+  // Whose answers are in `map`: the first person this page saw signed in, taken at
+  // the first write (or flush) that sees them. It only ever moves to a FULLER
+  // fingerprint of the same person (sameOrFuller); any other change retires the page.
   let owner = identity;
+  // The identity changed under this page (a sign-out, a second sign-in, "view as",
+  // which switches and then navigates so `pagehide` lands here). The map was emptied
+  // and this page never saves again; the next page starts clean.
+  let retired = false;
+  // Keys last written while nobody was signed in (#291): never saved as anybody's.
+  const unowned = new Set<unknown>();
+  const retire = () => {
+    retired = true;
+    owner = '';
+    map.clear();
+    unowned.clear();
+    removeStored();
+  };
+  liveProviders.add(() => { if (owner && !retired) retire(); });
+  /** Re-read who is signed in and fold it into `owner`. '' = save nothing. */
+  const track = (): string => {
+    if (retired) return '';
+    const current = identityFingerprint();
+    if (current === owner) return current;
+    if (!owner || (current && sameOrFuller(owner, current))) {
+      owner = current;
+      return current;
+    }
+    retire();
+    return '';
+  };
   const flush = () => {
     if (timer) { clearTimeout(timer); timer = null; }
-    // Re-read the identity: it can change during this page's life. If it is now
-    // somebody else (a second sign-in, or "view as", which switches and then
-    // navigates, so `pagehide` lands here), the map still holds the first person's
-    // answers: saving it under either name could show A's data to B. Save nothing
-    // and let the next page start clean.
-    const current = identityFingerprint();
-    if (!current || droppedOlderRelease || (owner && !samePerson(owner, current))) {
-      clearPersistedSWRCache();
+    const current = track();
+    if (!current || droppedOlderRelease) {
+      removeStored();
       return;
     }
-    owner = current;
-    save(map, current);
+    save(map, current, unowned);
   };
   const schedule = () => {
     if (timer) return;
@@ -317,9 +357,15 @@ export function persistedCacheProvider(): Cache<unknown> {
       if (prop === 'set' || prop === 'delete') {
         const fn = Reflect.get(target, prop, target) as (...a: unknown[]) => unknown;
         return (...args: unknown[]) => {
+          // Who this write belongs to, checked before it lands: a changed identity
+          // empties the map first, so the new answer is never mixed with the old.
+          const who = track();
+          const key = args[0];
+          if (prop === 'set' && !who) unowned.add(key);
+          else unowned.delete(key);
           // A write moves the key to the end: Map order is then recency order,
           // which is what `save` trims by when the budget is full.
-          if (prop === 'set') target.delete(args[0] as string);
+          if (prop === 'set') target.delete(key as string);
           const result = fn.apply(target, args);
           schedule();
           return result;
