@@ -40,6 +40,7 @@ import { WeekView } from '@/components/WeekView';
 import { QualityDayChip, QualityDaysCard, useQualityDays } from './QualityDays';
 import { PlanVerifyCard } from './PlanVerifyCard';
 import { PlanNamesCard } from './PlanNamesCard';
+import { ClubPlanTools } from './ClubPlanTools';
 import { useApi } from '@/lib/api';
 import { slotKey, watchSentCopy, workoutLine } from '@/lib/notifications/watch-push-copy';
 import { WorkoutEditorPanel } from '@/components/WorkoutEditor';
@@ -868,6 +869,37 @@ export default function WeeklyPlannerPage() {
     });
   };
 
+  // TP #8 (club_plan_tools): a week from "copy last week" or "from library" — both preview-only
+  // routes — saved the way every week is: PUT onto the week's plan, or POST a draft when the
+  // week has none yet. The routes write nothing themselves.
+  const applyClubWeek = async (next: GroupedWeeklyPlans) => {
+    setError(null);
+    setGroupedPlans(next);
+    setParsedPlan(mergeGroupsToUnified(next));
+    if (savedPlanId) {
+      persistPlan(next);
+      await persistQueue.current;
+      return;
+    }
+    try {
+      const res = await fetch('/api/plans', {
+        method: 'POST',
+        headers: await bearerHeaders(),
+        body: JSON.stringify({ coach_id: HARDCODED_COACH_ID, week_start_date: weekStartDate, parsed_workouts: next, status: 'draft' }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || t('errors.failedToSaveDraft'));
+      }
+      const saveData = await res.json();
+      setSavedPlanId(saveData.plan.id);
+      setLastSavedAt(new Date());
+      setWeekPlans((prev) => [saveData.plan, ...prev.filter((p) => p.id !== saveData.plan.id)]);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : t('errors.failedToSaveDraft'));
+    }
+  };
+
   const handleWorkoutsChange = (workouts: ParsedWorkout[]) => {
     if (!parsedPlan || !groupedPlans) return;
     const updatedUnified = { ...parsedPlan, workouts };
@@ -1582,6 +1614,7 @@ export default function WeeklyPlannerPage() {
               >
                 {t('importFromProgram')}
               </Button>
+              <ClubPlanTools weekStartDate={weekStartDate} grouped={null} hasPlan={false} onApply={applyClubWeek} />
             </div>
           </div>
         </div>
@@ -1923,6 +1956,8 @@ export default function WeeklyPlannerPage() {
             {error && <ErrorBanner message={error} className="mb-4" />}
 
             {superUser && <QualityDaysCard state={qualityDays} />}
+
+            <ClubPlanTools className="mb-4" weekStartDate={weekStartDate} grouped={groupedPlans} hasPlan={!!currentPlan} onApply={applyClubWeek} />
 
             <PlanVerifyCard week={weekStartDate} enabled={!!currentPlan} version={`${currentPlan?.id}:${lastSavedAt?.getTime()}`} />
 

@@ -13182,5 +13182,64 @@
       "Friday",
       "Saturday"
     ]
+  },
+  "clubPlanTools": {
+    "allPacks": "All packs",
+    "cancel": "Cancel",
+    "checking": "Checking…",
+    "copyButton": "Copy last week",
+    "copyLoad": "Load as a draft",
+    "copyNote": "Same days, same workouts. Edit before sending to the runners.",
+    "copyReplace": "Replace this week's plan",
+    "copySummary": "{count, plural, one {One workout from the week of {from}} other {# workouts from the week of {from}}}",
+    "copyTitle": "Copy last week",
+    "day": {
+      "0": "Sun",
+      "1": "Mon",
+      "2": "Tue",
+      "3": "Wed",
+      "4": "Thu",
+      "5": "Fri",
+      "6": "Sat"
+    },
+    "dayTaken": "This day already has a workout.",
+    "err": {
+      "failed": "That didn't work. Try again in a moment.",
+      "invalid": "Something in the details is off. Check the paces.",
+      "libraryOff": "The club workout library isn't open yet.",
+      "noSourceWeek": "Last week has no club plan to copy.",
+      "noThreshold": "A threshold pace is needed for at least one pack.",
+      "notFound": "This workout isn't in the library.",
+      "notSetUp": "The library isn't set up in the database yet.",
+      "off": "This tool isn't open yet.",
+      "staffOnly": "This tool is for club staff only."
+    },
+    "insertApply": "Add to the plan",
+    "insertPreview": "Preview",
+    "insertedTo": "Goes to: {packs}",
+    "kind": {
+      "easy": "Easy",
+      "hills": "Hills",
+      "intervals": "Intervals",
+      "long": "Long",
+      "tempo": "Tempo",
+      "test": "Test"
+    },
+    "km": "{km} km",
+    "libraryButton": "From library",
+    "libraryEmpty": "No workouts in this library.",
+    "libraryTitle": "Workout from the library",
+    "modeAdd": "Add to the day",
+    "modeReplace": "Replace the day",
+    "pack": "Pack {n}",
+    "pickDay": "Which day",
+    "pickWorkout": "Pick a workout",
+    "previewLine": "{name} on {day}",
+    "replaceDayWarning": "The workouts already on this day will be removed.",
+    "replaceWarning": "This week already has a club plan. Saving replaces it with a copy of last week.",
+    "skipped": "No threshold pace, left out of: {packs}",
+    "sourceAcademy": "Academy book",
+    "sourceClub": "Club library",
+    "thresholdsNote": "The academy book stores intensity, not pace. A threshold pace per pack (min:sec per km); a pack without one does not get the workout."
   }
 }
