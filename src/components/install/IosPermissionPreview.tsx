@@ -8,16 +8,21 @@
 // in: a Hebrew app on an English iPhone still gets "Allow", and a preview that
 // says "אפשר" points at a word that is not on the screen (Ofer's own phone,
 // 2026-10-06). iOS and Android draw it differently, so both are here.
+//
+// So the popup copy lives in messages/ under `iosPermissionPreview` with the SAME
+// text in he.json and en.json: it is picked by the phone's kind, never by the
+// app's locale. Only the hint line under it follows the app's language.
 
 import { useEffect, useState } from 'react';
+import { useTranslations } from 'next-intl';
 
 type Kind = 'ios-he' | 'ios-en' | 'android-he' | 'android-en';
 
-const COPY: Record<Kind, { title: string; body?: string; no: string; yes: string; dir: 'rtl' | 'ltr' }> = {
-  'ios-en': { title: '“Madregot” Would Like to Send You Notifications', body: 'Notifications may include alerts, sounds, and icon badges.', no: 'Don’t Allow', yes: 'Allow', dir: 'ltr' },
-  'ios-he': { title: '״מדרגות״ רוצה לשלוח לך הודעות', body: 'ההודעות עשויות לכלול התראות, צלילים וסמלים.', no: 'אל תאפשר', yes: 'אפשר', dir: 'rtl' },
-  'android-en': { title: 'Allow madregot.app to send notifications?', no: 'Don’t allow', yes: 'Allow', dir: 'ltr' },
-  'android-he': { title: 'לאפשר ל-madregot.app לשלוח התראות?', no: 'אין לאפשר', yes: 'אישור', dir: 'rtl' },
+const COPY: Record<Kind, { prefix: 'iosEn' | 'iosHe' | 'androidEn' | 'androidHe'; body: boolean; dir: 'rtl' | 'ltr' }> = {
+  'ios-en': { prefix: 'iosEn', body: true, dir: 'ltr' },
+  'ios-he': { prefix: 'iosHe', body: true, dir: 'rtl' },
+  'android-en': { prefix: 'androidEn', body: false, dir: 'ltr' },
+  'android-he': { prefix: 'androidHe', body: false, dir: 'rtl' },
 };
 
 /** Which popup this phone will show. Exported for the tests. */
@@ -28,12 +33,20 @@ export function permissionKind(ua: string, languages: readonly string[]): Kind {
 }
 
 export function IosPermissionPreview() {
+  const t = useTranslations('iosPermissionPreview');
   const [kind, setKind] = useState<Kind | null>(null);
   useEffect(() => {
     setKind(permissionKind(navigator.userAgent, navigator.languages?.length ? navigator.languages : [navigator.language]));
   }, []);
   if (!kind) return null;
-  const c = COPY[kind];
+  const { prefix, body, dir } = COPY[kind];
+  const c = {
+    dir,
+    title: t(`${prefix}Title`),
+    body: body ? t(`${prefix}Body` as 'iosEnBody' | 'iosHeBody') : undefined,
+    no: t(`${prefix}No`),
+    yes: t(`${prefix}Yes`),
+  };
   const ios = kind.startsWith('ios');
   return (
     <div className="mt-4" aria-hidden>
@@ -61,7 +74,7 @@ export function IosPermissionPreview() {
           </div>
         </div>
       )}
-      <p className="mt-2.5 text-center text-13 font-bold text-[#c2410c]">↑ בחלון שיופיע לוחצים ״{c.yes}״</p>
+      <p className="mt-2.5 text-center text-13 font-bold text-[#c2410c]">{t('hint', { button: c.yes })}</p>
     </div>
   );
 }

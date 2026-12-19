@@ -12569,6 +12569,23 @@
     "day_5": "Fri",
     "day_6": "Sat"
   },
+  "iosPermissionPreview": {
+    "androidEnNo": "Don’t allow",
+    "androidEnTitle": "Allow madregot.app to send notifications?",
+    "androidEnYes": "Allow",
+    "androidHeNo": "אין לאפשר",
+    "androidHeTitle": "לאפשר ל-madregot.app לשלוח התראות?",
+    "androidHeYes": "אישור",
+    "hint": "↑ In the window that appears, tap “{button}”",
+    "iosEnBody": "Notifications may include alerts, sounds, and icon badges.",
+    "iosEnNo": "Don’t Allow",
+    "iosEnTitle": "“Madregot” Would Like to Send You Notifications",
+    "iosEnYes": "Allow",
+    "iosHeBody": "ההודעות עשויות לכלול התראות, צלילים וסמלים.",
+    "iosHeNo": "אל תאפשר",
+    "iosHeTitle": "״מדרגות״ רוצה לשלוח לך הודעות",
+    "iosHeYes": "אפשר"
+  },
   "watchDispatch": {
     "state_send_failed": "Not sent",
     "state_unconfirmed": "Not confirmed",
