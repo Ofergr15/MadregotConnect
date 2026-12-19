@@ -427,4 +427,88 @@ describe('needsStravaEnrich', () => {
     expect(needsStravaEnrich({ source: 'strava', laps: [] }, false)).toBe(false);
     expect(needsStravaEnrich({ source: 'strava', laps: null }, false)).toBe(true);
   });
+
+  describe('source guard (#294)', () => {
+    // A row that looks completely unenriched on every other axis, so the only thing
+    // that can say no is the source check.
+    const unenriched = { laps: null, strava_gpx_url: null } as const;
+
+    it('refuses a garmin row whether or not the gpx column exists', () => {
+      expect(needsStravaEnrich({ ...unenriched, source: 'garmin' }, true)).toBe(false);
+      expect(needsStravaEnrich({ ...unenriched, source: 'garmin' }, false)).toBe(false);
+    });
+
+    it('refuses a garmin row that carries Garmin laps but no gpx', () => {
+      // An upgraded row has laps with wktStepIndex and no Strava GPX — the exact
+      // shape a "laps present, gpx missing" Strava row would be re-enriched for.
+      const garminLaps = [{ wktStepIndex: 0, distance: 2000 }];
+      expect(needsStravaEnrich({ source: 'garmin', laps: garminLaps, strava_gpx_url: null }, true)).toBe(false);
+    });
+
+    it.each(['Garmin', 'GARMIN', ' garmin', 'garmin ', '\tgarmin\n'])(
+      'refuses case/whitespace variant %j of garmin',
+      (source) => {
+        expect(needsStravaEnrich({ ...unenriched, source }, true)).toBe(false);
+      },
+    );
+
+    it.each(['manual', 'unknown', 'apple_health', 'coros', ''])(
+      'refuses a non-strava source %j',
+      (source) => {
+        // Anything that isn't literally 'strava' (or absent) is someone else's row.
+        // Note '' is not nullish, so it does NOT fall back to 'strava'.
+        expect(needsStravaEnrich({ ...unenriched, source }, true)).toBe(false);
+      },
+    );
+
+    it('treats a null or missing source as Strava\'s', () => {
+      expect(needsStravaEnrich({ ...unenriched, source: null }, true)).toBe(true);
+      expect(needsStravaEnrich({ ...unenriched, source: undefined }, true)).toBe(true);
+      expect(needsStravaEnrich({ laps: null }, true)).toBe(true);
+      // ...but a null-source row that is already enriched is still left alone.
+      expect(needsStravaEnrich({ source: null, laps: [], strava_gpx_url: 'https://x/y.gpx' }, true)).toBe(false);
+    });
+
+    it('enriches a strava row that needs it', () => {
+      expect(needsStravaEnrich({ source: 'strava', laps: null, strava_gpx_url: null }, true)).toBe(true);
+      expect(needsStravaEnrich({ source: 'strava', laps: [{ distance: 1000 }], strava_gpx_url: null }, true)).toBe(true);
+      // gpx present but laps never fetched still counts as unenriched.
+      expect(needsStravaEnrich({ source: 'strava', laps: null, strava_gpx_url: 'https://x/y.gpx' }, true)).toBe(true);
+      // Empty-string gpx url is falsy, so it reads as "no gpx yet".
+      expect(needsStravaEnrich({ source: 'strava', laps: [], strava_gpx_url: '' }, true)).toBe(true);
+    });
+
+    it('leaves an already-enriched strava row alone', () => {
+      expect(needsStravaEnrich({ source: 'strava', laps: [], strava_gpx_url: 'https://x/y.gpx' }, true)).toBe(false);
+      expect(
+        needsStravaEnrich({ source: 'strava', laps: [{ distance: 1000 }], strava_gpx_url: 'https://x/y.gpx' }, true),
+      ).toBe(false);
+      expect(needsStravaEnrich({ source: 'strava', laps: [{ distance: 1000 }] }, false)).toBe(false);
+    });
+
+    it('PINNED: case/whitespace variants of strava are refused too', () => {
+      // The check is an exact `!== 'strava'`. Every writer stores lowercase
+      // 'strava', so today this only errs on the safe side (skip, never clobber),
+      // but a row stored as 'Strava' would never be enriched.
+      for (const source of ['Strava', 'STRAVA', ' strava', 'strava ']) {
+        expect(needsStravaEnrich({ ...unenriched, source }, true)).toBe(false);
+      }
+    });
+
+    it('PINNED: garmin_activity_id is ignored — source alone decides', () => {
+      // The guard reads `source` only. Garmin's upgrade sets source='garmin' in the
+      // same write that sets garmin_activity_id, so the two agree in practice; but a
+      // row with a garmin_activity_id and source still 'strava' (a partial write or
+      // a hand edit) WOULD be enriched and have its Garmin laps overwritten.
+      const row = { source: 'strava', laps: null, strava_gpx_url: null, garmin_activity_id: 123456789 };
+      expect(needsStravaEnrich(row, true)).toBe(true);
+      const withGarminLaps = {
+        source: 'strava',
+        laps: [{ wktStepIndex: 0 }],
+        strava_gpx_url: null,
+        garmin_activity_id: 123456789,
+      };
+      expect(needsStravaEnrich(withGarminLaps, true)).toBe(true);
+    });
+  });
 });
