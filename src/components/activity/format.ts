@@ -22,12 +22,13 @@ export function formatDuration(seconds: number): string {
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
-export function getTimeLabel(startTime: string): string {
+/** The `activityFeed` message key naming the part of the day a run started in. */
+export function timeOfDayKey(startTime: string): 'nightRun' | 'morningRun' | 'afternoonRun' | 'eveningRun' {
   const hour = activityLocalHour(startTime);
-  if (hour < 6) return 'Night Run';
-  if (hour < 12) return 'Morning Run';
-  if (hour < 17) return 'Afternoon Run';
-  return 'Evening Run';
+  if (hour < 6) return 'nightRun';
+  if (hour < 12) return 'morningRun';
+  if (hour < 17) return 'afternoonRun';
+  return 'eveningRun';
 }
 
 export interface RunTypeBadge { type: string; label: string; color: string; bg: string }

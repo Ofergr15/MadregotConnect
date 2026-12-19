@@ -109,21 +109,24 @@ export function reminderPromise(
   return `תזכורת תישלח ${hoursPhrase(hoursBefore)} לפני, ועוד אחת אם הטסט לא בוצע ${daysPhrase(daysAfter)} אחרי.`;
 }
 
-/** `2026-09-17T07:00:00+03:00` → `יום ה׳ · 07:00`, in Israel wall-clock. */
-export function slotLabel(instant: string): string | null {
+/** A slot's weekday (0 = Sunday) and `07:00`, in Israel wall-clock, for a screen to word itself. */
+export function slotParts(instant: string): { weekday: number; time: string } | null {
   const t = Date.parse(instant);
   if (!Number.isFinite(t)) return null;
   const { weekday, hour, minute } = israelNow(new Date(t));
-  const hh = String(hour).padStart(2, '0');
-  const mm = String(minute).padStart(2, '0');
-  return `יום ${DAY_LABELS[weekday]} · ${hh}:${mm}`;
+  return { weekday, time: `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}` };
+}
+
+/** `2026-09-17T07:00:00+03:00` → `יום ה׳ · 07:00`, in Israel wall-clock. */
+export function slotLabel(instant: string): string | null {
+  const slot = slotParts(instant);
+  return slot && `יום ${DAY_LABELS[slot.weekday]} · ${slot.time}`;
 }
 
 /** Just the day name, for the confirm button and the "does Thursday not suit you?" line. */
 export function slotDayLabel(instant: string): string | null {
-  const t = Date.parse(instant);
-  if (!Number.isFinite(t)) return null;
-  return `יום ${DAY_LABELS[israelNow(new Date(t)).weekday]}`;
+  const slot = slotParts(instant);
+  return slot && `יום ${DAY_LABELS[slot.weekday]}`;
 }
 
 /**
@@ -227,25 +230,14 @@ export function followUpOwed(invite: TestInvitation, now: string): boolean {
   return t >= Date.parse(times.after);
 }
 
-/**
- * How to run the test, for the trainee who has never run one.
- *
- * On the screen and not in a coach's WhatsApp message, because getting this wrong wastes the
- * test in a way the trainee cannot see: going out too hard is the standard failure and it
- * produces a threshold that is too SLOW, which then prices every workout in the first block
- * too easy. The person then trains under their ability for two months on the strength of one
- * badly paced Thursday.
- */
-export function protocolInstructions(protocol: string): string {
-  if (protocol === '2000m') {
-    return 'חימום קל של 15 דקות, ואז 2000 מטר בכל הכוח — מסלול שטוח או מסלול אתלטיקה, בלי עצירות. סיום: 10 דקות שחרור.';
-  }
-  return 'חימום קל של 15 דקות, ואז 30 דקות ריצה רצופה בקצב הכי מהיר שאתה יכול להחזיק לכל האורך — לא לפתוח חזק. שטוח כמה שאפשר, בלי עצירות. סיום: 10 דקות שחרור.';
+/** `'30min'` → `'30'`; null for a protocol that is not a timed one. */
+export function protocolMinutes(protocol: string): string | null {
+  return /^(\d+)min$/.exec(protocol)?.[1] ?? null;
 }
 
-/** `'30min'` → `טסט 30 דקות`. The label the trainee sees for what they were asked to run. */
+/** `'30min'` → `טסט 30 דקות`. The staff sheets' and the reminders' label; the trainee's screen words its own. */
 export function protocolLabel(protocol: string): string {
   if (protocol === '2000m') return 'טסט 2000 מטר';
-  const minutes = /^(\d+)min$/.exec(protocol)?.[1];
+  const minutes = protocolMinutes(protocol);
   return minutes ? `טסט ${minutes} דקות` : `טסט ${protocol}`;
 }

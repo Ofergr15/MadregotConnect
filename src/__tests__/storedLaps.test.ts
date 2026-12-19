@@ -206,6 +206,60 @@ describe('normalizeStoredLaps', () => {
     expect(normalizeStoredLaps(null)).toEqual([]);
     expect(normalizeStoredLaps({ laps: [] })).toEqual([]);
   });
+
+  // Every writer's key for "how long was this lap", each alone on the row.
+  it.each(['duration', 'movingDuration', 'elapsedDuration', 'moving_time', 'elapsed_time'])(
+    'reads a lap timed only by %s, and derives its pace from it',
+    key => {
+      const laps = normalizeStoredLaps([{ distance: 400, [key]: 90 }]);
+      expect(laps).toHaveLength(1);
+      expect(laps[0]).toMatchObject({ distance: 400, duration: 90, averagePace: 225 });
+    },
+  );
+
+  // A row can carry several of the keys. Which one wins decides the lap's pace.
+  it.each([
+    ['duration over movingDuration', { duration: 300, movingDuration: 280 }, 300],
+    ['duration over moving_time', { duration: 300, moving_time: 280 }, 300],
+    ['movingDuration over elapsedDuration', { movingDuration: 280, elapsedDuration: 300 }, 280],
+    ['movingDuration over moving_time', { movingDuration: 280, moving_time: 290 }, 280],
+    ['moving_time over elapsed_time', { moving_time: 280, elapsed_time: 300 }, 280],
+  ])('prefers %s', (_name, keys, expected) => {
+    expect(normalizeStoredLaps([{ distance: 1000, ...keys }])[0])
+      .toMatchObject({ duration: expected, averagePace: expected });
+  });
+
+  it('falls through a null duration to the next key that has a value', () => {
+    expect(normalizeStoredLaps([
+      { distance: 1000, duration: null, movingDuration: 300 },
+      { distance: 1000, duration: null, movingDuration: null, moving_time: 310 },
+    ]).map(l => l.duration)).toEqual([300, 310]);
+  });
+
+  it('reads all three shapes in one array, in order, dropping only the untimed lap', () => {
+    expect(normalizeStoredLaps([
+      { distance: 1000, duration: 300 },
+      { distance: 1000, movingDuration: 290 },
+      { distance: 1000, moving_time: 0 },
+      { distance: 1000, moving_time: 280 },
+    ]).map(l => l.duration)).toEqual([300, 290, 280]);
+  });
+
+  it('keeps the moving time beside a longer lap duration', () => {
+    expect(normalizeStoredLaps([{ distance: 1000, duration: 300, movingDuration: 280 }])[0])
+      .toMatchObject({ duration: 300, movingDuration: 280 });
+    expect(normalizeStoredLaps([{ distance: 1000, duration: 300 }])[0].movingDuration)
+      .toBeUndefined();
+  });
+
+  // A standing recovery has time and no distance: a real lap, with no pace.
+  it.each(['duration', 'movingDuration', 'moving_time'])(
+    'keeps a lap with %s and no distance, without a pace',
+    key => {
+      expect(normalizeStoredLaps([{ distance: 0, [key]: 60 }])[0])
+        .toMatchObject({ distance: 0, duration: 60, averagePace: null });
+    },
+  );
 });
 
 describe('lapsWorthStoring', () => {

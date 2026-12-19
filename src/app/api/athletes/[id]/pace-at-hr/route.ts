@@ -7,13 +7,13 @@ import { addDaysToDateStr, israelToday } from '@/lib/utils';
 import { workoutPlanForGroup } from '@/lib/plans/match-athlete-activities';
 import { classifyWorkout } from '@/lib/plans/session-summary';
 import type { ParsedWorkout } from '@/lib/ai/types';
-import { paceAtHr, type PaceRunInput, type RunKind } from '@/lib/fitness/pace-at-hr';
+import { paceAtHr, paceAtHrPoints, type PaceRunInput, type RunKind } from '@/lib/fitness/pace-at-hr';
 
 export const dynamic = 'force-dynamic';
 
 const PERIODS: Record<string, number> = { '3m': 13, '2m': 9, '1y': 52 };
 
-// GET /api/athletes/[id]/pace-at-hr?period=2m|3m|1y
+// GET /api/athletes/[id]/pace-at-hr?period=2m|3m|1y, or ?weeks=4|12|26 (Profile v5, paceAtHrPoints)
 //   -> paceAtHr(...) — "pace at the same heart rate" for the profile (#105).
 //
 // The athlete themself and staff (mayActFor), not every member: heart rate is
@@ -24,8 +24,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   const { denied } = await requireCallerForAthlete(request, id);
   if (denied) return denied;
 
-  const period = new URL(request.url).searchParams.get('period') || '2m';
-  const weeks = PERIODS[period] ?? PERIODS['2m'];
+  const weeks = paceAtHrPoints(new URL(request.url).searchParams);
   const today = israelToday();
   // The window plus the 28 days the first point looks back over, and a day of slack.
   const since = addDaysToDateStr(today, -(7 * weeks + 29));

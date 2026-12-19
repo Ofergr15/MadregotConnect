@@ -5,7 +5,7 @@ import { NextIntlClientProvider } from 'next-intl';
 import he from '../../messages/he.json';
 import en from '../../messages/en.json';
 import { ScheduledTest } from '@/components/academy/ScheduledTest';
-import type { TestInvitation } from '@/lib/academy/testInvite';
+import { reminderPromise, type TestInvitation } from '@/lib/academy/testInvite';
 
 const NOW = '2026-12-16T06:00:00.000Z'; // Wed 08:00 Israel
 
@@ -109,17 +109,46 @@ describe('ScheduledTest copy', () => {
     expect(text).toContain('Your coach analyses the test');
   });
 
-  // Protocol text, slot labels and the reminder promise come from lib/academy/testInvite.ts
-  // (out of this file's scope), so check this namespace's Hebrew is gone rather than all Hebrew.
-  it('renders none of its Hebrew copy under en, in any state', () => {
+  it('names the slot in Israel time, for the chip and the confirm button', () => {
+    const text = show('he', CASES.awaiting).container.textContent ?? '';
+    expect(text).toContain('יום ו׳ · 07:00');
+    expect(text).toContain('אישרתי — יום ו׳');
+    cleanup();
+    const english = show('en', CASES.awaiting).container.textContent ?? '';
+    expect(english).toContain('Fri · 07:00');
+    expect(english).toContain('Confirmed — Fri');
+  });
+
+  it('names the protocol and how to run it', () => {
+    const timed = show('he', CASES.awaiting).container.textContent ?? '';
+    expect(timed).toContain('טסט 30 דקות');
+    // Going out too hard makes the test useless, and the trainee cannot see it happening.
+    expect(timed).toContain('לא לפתוח חזק');
+    cleanup();
+    const track = show('he', { ...BASE, protocol: '2000m' }).container.textContent ?? '';
+    expect(track).toContain('טסט 2000 מטר');
+    expect(track).toContain('2000 מטר בכל הכוח');
+    expect(track).not.toContain('30 דקות ריצה רצופה');
+    cleanup();
+    expect(show('he', { ...BASE, protocol: 'cooper' }).container.textContent).toContain('טסט cooper');
+    cleanup();
+    expect(show('en', { ...BASE, protocol: '2000m' }).container.textContent).toContain('2000 m test');
+  });
+
+  it('promises the two reminders with the dual, as the staff sheets word it', () => {
+    expect(show('he', CASES.confirmed).container.textContent).toContain(reminderPromise());
+    cleanup();
+    expect(show('en', CASES.confirmed).container.textContent)
+      .toContain("You'll get a reminder 12 hours before, and another if the test isn't done 2 days after.");
+  });
+
+  it('has no Hebrew left under en, in any state or protocol', () => {
     for (const invite of Object.values(CASES)) {
-      const { container } = show('en', invite, { watch: false });
-      const text = container.textContent ?? '';
-      for (const value of Object.values(he.scheduledTest)) {
-        const fixed = value.split(/\{[a-z]+\}|<\/?bdi>/i).filter((s) => s.trim().length > 3);
-        for (const part of fixed) expect(text).not.toContain(part);
+      for (const protocol of ['30min', '2000m', 'cooper']) {
+        const { container } = show('en', { ...invite, protocol }, { watch: false });
+        expect(container.textContent).not.toMatch(/[\u0590-\u05FF]/);
+        cleanup();
       }
-      cleanup();
     }
   });
 });

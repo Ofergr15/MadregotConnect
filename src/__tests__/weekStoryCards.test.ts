@@ -1,12 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createElement } from 'react';
+import { createTranslator } from 'next-intl';
+import he from '../../messages/he.json';
 import {
-  DEFAULT_COLLAGE, DEFAULT_SUMMARY, TILE_MAX, TILE_MIN, addTile, chipText, cleanCollage, cleanSummary, cleanText,
-  fillHeading, removeTile, setTile, shownCells, shownCollage, statValue, streakOf, tileColor, tileSpan, type CollageCard, type StoryFacts,
+  DEFAULT_COLLAGE, DEFAULT_SUMMARY, TILE_MAX, TILE_MIN, addTile, chipText as chipTextIn, cleanCollage, cleanSummary, cleanText,
+  fillHeading, removeTile, setTile, shownCells, shownCollage, statValue as statValueIn, streakOf, tileColor, tileSpan,
+  type ChipKey, type CollageCard, type StatKey, type StoryCopy, type StoryFacts,
 } from '@/lib/week-story/card';
 import { cleanLayout, memberChoices, withMemberChoice } from '@/lib/week-story/layout';
 import { settingsPatch } from '@/lib/stories/admin';
+
+// The items as a Hebrew reader gets them.
+const t = createTranslator({ locale: 'he', messages: he, namespace: 'weekStory' }) as unknown as StoryCopy;
+const statValue = (k: StatKey, f: StoryFacts) => statValueIn(k, f, t);
+const chipText = (k: ChipKey, f: StoryFacts) => chipTextIn(k, f, t);
 
 // Ofer's real week 18–24.10 as the cards read it.
 const F: StoryFacts = {
