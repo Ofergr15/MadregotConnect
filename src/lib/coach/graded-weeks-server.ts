@@ -64,8 +64,11 @@ interface ActivityRow {
 }
 interface MatchRow { athlete_id: string; weekly_plan_id: string; workout_key: string; activity_id: string }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped PostgREST builder
-const withStatuses = (q: any, statuses?: readonly string[]) => (statuses?.length ? q.in('status', statuses) : q);
+/** `.in('status', statuses)` when given (typed loosely: the builder's own generics recurse too deep). */
+function withStatuses<Q>(q: Q, statuses?: readonly string[]): Q {
+  if (!statuses?.length) return q;
+  return (q as unknown as { in: (column: string, values: readonly string[]) => Q }).in('status', statuses);
+}
 
 export interface GradedWeeksOptions {
   /** Plan weeks (Sundays), oldest first. */
@@ -76,7 +79,7 @@ export interface GradedWeeksOptions {
   scope: Set<string> | null;
   /** Only this pack (groups.id). */
   groupId?: string | null;
-  /** Only plans in these states (e.g. PLAN_STATUSES: a draft is the coach mid-edit). Default: any, as the roster. */
+  /** Only plans in these states (e.g. PLAN_STATUSES: a draft is the coach mid-edit). Unset = every state, as the roster. */
   statuses?: readonly string[];
 }
 
