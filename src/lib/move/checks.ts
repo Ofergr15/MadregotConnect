@@ -1,5 +1,7 @@
 import { createServerClient } from '@/lib/supabase/server';
 import { decrypt } from '@/lib/encryption';
+import { garminReachabilityFetch } from '@/lib/outbound/garmin-gateway';
+import { stravaApiFetch } from '@/lib/outbound/strava-gateway';
 import { readMaintenance } from '@/lib/maintenance';
 import {
   OLD_HOST, OLD_STORAGE_KEY, connectedHost, functionRegion, onNewProject,
@@ -265,8 +267,10 @@ export async function runMoveChecks(caller: { athleteId: string | null; tokenIss
       return { status: token ? 'pass' : 'fail', title: 'Chat (Stream) keys work', detail: 'server token minted' };
     }),
     timed('third-parties', 'services', async () => {
-      const targets: Array<[string, string]> = [['Strava', 'https://www.strava.com/api/v3/athlete'], ['Garmin', 'https://connect.garmin.com/'], ['Anthropic', 'https://api.anthropic.com/v1/models'], ['Stream', 'https://chat.stream-io-api.com/']];
-      const res = await pool(targets, 4, async ([name, u]) => { const t = Date.now(); const r = await fetch(u, { method: 'GET', cache: 'no-store', redirect: 'manual' }).catch(() => null); return `${name} ${r ? Date.now() - t + 'ms' : 'unreachable'}`; });
+      // Strava and Garmin through the outbound gateway (same request, counted and logged).
+      const plain = (u: string) => (init: RequestInit) => fetch(u, init);
+      const targets: Array<[string, (init: RequestInit) => Promise<Response>]> = [['Strava', (init) => stravaApiFetch('reachability', '/athlete', init)], ['Garmin', garminReachabilityFetch], ['Anthropic', plain('https://api.anthropic.com/v1/models')], ['Stream', plain('https://chat.stream-io-api.com/')]];
+      const res = await pool(targets, 4, async ([name, go]) => { const t = Date.now(); const r = await go({ method: 'GET', cache: 'no-store', redirect: 'manual' }).catch(() => null); return `${name} ${r ? Date.now() - t + 'ms' : 'unreachable'}`; });
       return { status: res.some((r) => r.endsWith('unreachable')) ? 'fail' : 'pass', title: 'Outside services reachable', detail: res.join(' · ') };
     }),
   ];

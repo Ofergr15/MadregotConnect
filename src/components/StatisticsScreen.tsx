@@ -1,6 +1,7 @@
 'use client';
 
 import { Flame } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { useApi } from '@/lib/api';
 import { BigStat, SkeletonCard } from '@/components/ui';
 import { ProfileBest } from '@/components/ProfileBest';
@@ -27,6 +28,7 @@ interface SummaryData {
  * component reused wholesale, not rebuilt.
  */
 export function StatisticsScreen({ athleteId, athleteName }: { athleteId: string; athleteName: string }) {
+  const t = useTranslations('statisticsScreen');
   const { data } = useApi<SummaryData>(
     athleteId ? `/api/athletes/summary?athleteId=${encodeURIComponent(athleteId)}` : null,
   );
@@ -42,9 +44,9 @@ export function StatisticsScreen({ athleteId, athleteName }: { athleteId: string
       ) : (
         <div className="rounded-card bg-card/80 border border-page/50 p-5">
           <div className="grid grid-cols-3 gap-2">
-            <BigStat value={data.totalKm.toLocaleString()} label="ק״מ סה״כ" />
-            <BigStat value={data.totalHours} label="שעות ריצה" />
-            <BigStat value={data.totalRuns} label="ריצות" />
+            <BigStat value={data.totalKm.toLocaleString()} label={t('totalKm')} />
+            <BigStat value={data.totalHours} label={t('totalHours')} />
+            <BigStat value={data.totalRuns} label={t('totalRuns')} />
           </div>
         </div>
       )}
@@ -54,20 +56,20 @@ export function StatisticsScreen({ athleteId, athleteName }: { athleteId: string
         <div className="rounded-card bg-card/80 border border-page/50 p-5">
           <div className="flex items-center gap-2 mb-4">
             <Flame className="h-4 w-4 text-band-3" />
-            <h2 className="text-sm font-semibold text-ink-700 uppercase tracking-wider">עקביות</h2>
+            <h2 className="text-sm font-semibold text-ink-700 uppercase tracking-wider">{t('consistency')}</h2>
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div className="bg-page/50 rounded-xl p-3">
-              <BigStat value={data.weekStreak} label="רצף נוכחי (שבועות)" valueClassName="text-2xl text-ink-700" />
+              <BigStat value={data.weekStreak} label={t('currentStreak')} valueClassName="text-2xl text-ink-700" />
             </div>
             <div className="bg-page/50 rounded-xl p-3">
-              <BigStat value={data.longestStreak} label="הרצף הארוך ביותר" valueClassName="text-2xl text-ink-700" />
+              <BigStat value={data.longestStreak} label={t('longestStreak')} valueClassName="text-2xl text-ink-700" />
             </div>
           </div>
           {ratio && (
             <div className="mt-3 bg-page/50 rounded-xl p-3">
               <div className="flex items-center justify-between text-xs text-ink-400 mb-1.5">
-                <span>שבועות פעילים (שנה אחרונה)</span>
+                <span>{t('activeWeeks')}</span>
                 <span className="font-bold text-ink-700 tabular-nums">{ratio.active}/{ratio.total}</span>
               </div>
               <div className="h-2 rounded-full bg-page overflow-hidden">

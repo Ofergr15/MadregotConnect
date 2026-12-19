@@ -1,8 +1,9 @@
+import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { POST as refresh } from '@/app/api/native/auth/refresh/route';
 import { GET as storage } from '@/app/api/native/storage/program-plans/[folder]/[file]/route';
 import { nativePdfUrl, programPlanKeyFromStored } from '@/lib/native/supabase-proxy';
-import { __resetRateLimit } from '@/lib/onboarding/signup-status';
+import { __resetRateLimit, rateLimited } from '@/lib/onboarding/signup-status';
 import { GET as programWeeks } from '@/app/api/program-weeks/route';
 
 // The program-weeks route is imported with the file, not inside its test: a
@@ -90,6 +91,44 @@ describe('POST /api/native/auth/refresh', () => {
       last = (await refresh(req({ refresh_token: RT }, '9.9.9.9'))).status;
     }
     expect(last).toBe(429);
+  });
+
+  describe('logs the numeric status, once, on every exit', () => {
+    const EMAIL = 'runner@example.com';
+    const USER_ID = 'user-id-SECRET';
+    const leaky = { access_token: 'at-new', refresh_token: 'rt-new', error: 'boom', error_description: `${EMAIL} ${RT}`, user: { id: USER_ID, email: EMAIL } };
+    const sent = { refresh_token: RT, email: EMAIL };
+    const notJson = (status: number) => fetchMock.mockResolvedValueOnce(new Response(`<p>${EMAIL}</p>`, { status }));
+    const exits: [name: string, status: number, body: unknown, arrange: () => void][] = [
+      ['success', 200, sent, () => { upstream(200, leaky); }],
+      ['rate limited', 429, sent, () => { for (let i = 0; i < 30; i++) rateLimited('native-refresh:1.2.3.4'); }],
+      ['missing refresh_token', 400, { email: EMAIL }, () => {}],
+      ['not configured', 503, sent, () => { vi.stubEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY', ''); }],
+      ['upstream unreachable', 502, sent, () => { fetchMock.mockRejectedValueOnce(new Error(`fetch failed ${RT} ${EMAIL}`)); }],
+      ['upstream 400', 400, sent, () => { upstream(400, leaky); }],
+      ['upstream 401', 401, sent, () => { upstream(401, leaky); }],
+      ['upstream 500', 500, sent, () => { upstream(500, leaky); }],
+      ['upstream error, not JSON', 503, sent, () => { notJson(503); }],
+      ['upstream 200, not JSON', 502, sent, () => { notJson(200); }],
+    ];
+
+    it.each(exits)('%s → %i', async (_name, status, body, arrange) => {
+      arrange();
+      const res = await refresh(req(body));
+      expect(res.status).toBe(status);
+      // Exact arguments: the prefix and the number, so nothing else can ride along.
+      expect(vi.mocked(console.info).mock.calls).toEqual([['[native/auth/refresh]', status]]);
+      // And no other console line (the 5xx `console.error`s) carries anything private.
+      const all = logs.join('\n');
+      for (const s of [RT, 'rt-new', 'at-new', EMAIL, USER_ID, '1.2.3.4']) expect(all).not.toContain(s);
+    });
+
+    it('has no exit that bypasses the logging helper', () => {
+      const src = readFileSync('src/app/api/native/auth/refresh/route.ts', 'utf8');
+      const returns = src.slice(src.indexOf('export async function POST')).match(/\breturn\b.*/g) ?? [];
+      expect(returns.length).toBeGreaterThan(0);
+      for (const r of returns) expect(r).toMatch(/^return json\(/);
+    });
   });
 });
 

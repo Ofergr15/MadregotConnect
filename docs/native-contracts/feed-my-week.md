@@ -11,7 +11,7 @@ club events.
 - **Auth:** `Authorization: Bearer <supabase jwt>`; any verified club member.
 - **Scope:** own pack only. The pack is read from the caller's athlete row; no query params are
   read (a `packId`/`athleteId` in the URL is ignored).
-- **Week:** plan week = Sunday (`weekStart`). Compare `date` strings, never `dayOfWeek`
+- **Week:** plan week = Sunday (`weekStart`); from Saturday 20:00 Israel it is next week's (`getDisplayWeekStart`, like השבוע; Q-208). Compare `date` strings, never `dayOfWeek`
   against the device's weekday — after Saturday evening the app may show next week elsewhere,
   but this route always answers the week containing Israel's `today`.
 

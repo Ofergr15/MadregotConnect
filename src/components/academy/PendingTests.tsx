@@ -1,6 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
+import { useTranslations } from 'next-intl';
 import { AlertTriangle, Check, X } from 'lucide-react';
 import { formatPace } from '@/components/activity/format';
 import { apiHeaders } from '@/lib/api';
@@ -61,6 +62,9 @@ export function metres(m: number): string {
   return Number.isInteger(m) ? String(m) : String(Number(m.toFixed(2)));
 }
 
+/** Keeps a number left-to-right inside a translated sentence (`<num>` in the messages). */
+const num = (chunks: ReactNode) => <bdi dir="ltr">{chunks}</bdi>;
+
 export function PendingTests({
   pending,
   onDecided,
@@ -68,6 +72,7 @@ export function PendingTests({
   pending: PendingSubmission[];
   onDecided: () => void;
 }) {
+  const t = useTranslations('academy.pendingTests');
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -83,12 +88,12 @@ export function PendingTests({
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        setError(data?.error ? String(data.error) : 'לא הצלחנו לעדכן את הטסט');
+        setError(data?.error ? String(data.error) : t('updateFailed'));
         return;
       }
       onDecided();
     } catch {
-      setError('לא הצלחנו לעדכן את הטסט');
+      setError(t('updateFailed'));
     } finally {
       setBusy(null);
     }
@@ -99,16 +104,13 @@ export function PendingTests({
   return (
     <div className="rounded-card bg-brand-600/10 p-3.5 space-y-2.5" dir="rtl">
       <h3 className="text-sm font-bold text-brand-700">
-        {pending.length === 1
-          ? 'טסט אחד ממתין לאישור'
-          : <><bdi dir="ltr">{pending.length}</bdi> טסטים ממתינים לאישור</>}
+        {t.rich('title', { count: pending.length, num })}
       </h3>
       {/* Said once, at the top: nothing here is affecting anybody's training yet. Without
           this line an unapproved submission looks like a recorded test that the registry
           below is inexplicably ignoring. */}
       <p className="text-xs leading-relaxed text-ink-500">
-        המתאמן הזין את המספר בעצמו. עד שתאשר, הטסט לא נכנס לגרף, לא מעדכן את קצב הסף ולא
-        מוריד את ההתראה על טסט לא עדכני.
+        {t('explain')}
       </p>
 
       {pending.map(item => (
@@ -122,8 +124,8 @@ export function PendingTests({
                 <bdi dir="ltr">{shortDate(item.date)}</bdi>
                 {' · '}
                 {/* The two halves, so the coach can check the pace rather than trust it. */}
-                <bdi dir="ltr">{metres(item.distanceM)}</bdi> מ׳
-                {item.avgHr !== null && <> · דופק <bdi dir="ltr">{item.avgHr}</bdi></>}
+                {t.rich('distance', { value: metres(item.distanceM), num })}
+                {item.avgHr !== null && <> · {t.rich('heartRate', { value: item.avgHr, num })}</>}
               </p>
             </div>
             <div className="shrink-0 text-end">
@@ -135,14 +137,14 @@ export function PendingTests({
               </div>
               {/* 11px, not 10: the audit flags 10px as unreadable, and `RecordTest` already
                   writes this same unit at 11 under its own computed pace. */}
-              <div className="text-[11px] text-ink-400">לק״מ</div>
+              <div className="text-[11px] text-ink-400">{t('perKm')}</div>
             </div>
           </div>
 
           {item.implausible && (
             <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-band-3-ink">
               <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
-              <span>הקצב הזה לא נראה סביר — כנראה מרחק בק״מ במקום במטרים. כדאי לשאול לפני אישור.</span>
+              <span>{t('implausible')}</span>
             </p>
           )}
 
@@ -156,7 +158,7 @@ export function PendingTests({
               className="flex h-11 flex-1 items-center justify-center gap-1.5 rounded-card bg-brand-600 text-sm font-bold text-white disabled:opacity-60"
             >
               <Check className="h-4 w-4" />
-              {busy === item.testId ? 'מעדכן…' : 'אישור'}
+              {busy === item.testId ? t('updating') : t('approve')}
             </button>
             <button
               type="button"
@@ -165,7 +167,7 @@ export function PendingTests({
               className="flex h-11 items-center justify-center gap-1.5 rounded-card bg-page px-4 text-sm font-semibold text-ink-500 disabled:opacity-60"
             >
               <X className="h-4 w-4" />
-              דחייה
+              {t('reject')}
             </button>
           </div>
         </div>

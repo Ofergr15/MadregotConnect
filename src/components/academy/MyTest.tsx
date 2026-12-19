@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { Clock3 } from 'lucide-react';
 import { formatPace } from '@/components/activity/format';
 import { apiHeaders } from '@/lib/api';
@@ -53,20 +54,20 @@ function shortDate(date: string): string {
  * moved reads as a broken app, not as a pending approval.
  */
 export function WaitingCard({ item }: { item: PendingSubmission }) {
+  const t = useTranslations('myTestCard');
   return (
     <div className="rounded-card bg-band-2/10 px-3.5 py-3">
       <p className="flex items-start gap-2 text-xs text-band-2-ink">
         <Clock3 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
         <span>
-          <span className="font-bold">הטסט שלך נשלח למאמן.</span>
+          <span className="font-bold">{t('sentToCoach')}</span>
           {' '}
           <bdi dir="ltr">{shortDate(item.date)}</bdi>
           {', '}
-          <bdi dir="ltr">{metres(item.distanceM)}</bdi> מ׳
-          {item.paceSec !== null && <> · <bdi dir="ltr">{formatPace(item.paceSec)}</bdi> לק״מ</>}
+          <bdi dir="ltr">{metres(item.distanceM)}</bdi> {t('metresUnit')}
+          {item.paceSec !== null && <> · <bdi dir="ltr">{formatPace(item.paceSec)}</bdi> {t('perKm')}</>}
           {' — '}
-          הוא יאשר אותו ואז הוא ייכנס לגרף ויעדכן את קצב הסף שלך. עד אז שום דבר
-          בתוכנית לא משתנה.
+          {t('pendingExplain')}
         </span>
       </p>
     </div>
@@ -102,6 +103,7 @@ export function MyTest({
    */
   onRecorded?: () => void;
 }) {
+  const t = useTranslations('myTestCard');
   const [data, setData] = useState<MyTestResponse | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
 
@@ -135,7 +137,7 @@ export function MyTest({
 
   return (
     <div className="space-y-3" dir="rtl">
-      {hasPoints && <ImprovementChart trend={trend!} heading="השיפור שלך" />}
+      {hasPoints && <ImprovementChart trend={trend!} heading={t('yourImprovement')} />}
 
       {waiting.length > 0 ? (
         waiting.map(item => <WaitingCard key={item.testId} item={item} />)
@@ -153,8 +155,7 @@ export function MyTest({
 
       {!hasPoints && waiting.length === 0 && !invitationShown && (
         <p className="px-1 text-xs leading-relaxed text-ink-400">
-          טסט סף הוא ריצה של 30 דקות בכל הכוח. המרחק שעברת קובע את קצב הסף שלפיו נכתבים
-          האימונים שלך, ואחרי שני טסטים יופיע כאן גרף שיפור.
+          {t('whatIsTest')}
         </p>
       )}
     </div>

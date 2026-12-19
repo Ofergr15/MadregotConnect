@@ -13,7 +13,8 @@
  *   - a round where every request failed doubles the wait (10, 20, 40, 60 min);
  *   - a row that is ours (matchOfficialRow) → race_splits finish with the staff-entry rank ('manual':
  *     the reconcile in results.ts puts it above Garmin/Strava), the finisher card follows, and the
- *     staff get one push per runner (notifyStaff, kind race_official_result). Members get nothing.
+ *     staff get one push per runner (notifyStaff, kind race_official_result). SC-4 (flag notif_official_result_self):
+ *     the runner gets their OWN result too (kind race_official_result_self) — nobody else does.
  *
  * It never blocks manual entry: it holds no lock, writes only the finish point of a runner it matched,
  * and every failure ends in the state row, not in a throw out of the tick.
@@ -22,10 +23,11 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { enablementRows } from '@/lib/features/server';
 import { resolveClubScope } from '@/lib/features/flags';
 import { notifyStaff } from '@/lib/notifications/staff';
+import { notifyAthlete } from '@/lib/push';
 import { cleanSplits, isPointKey, type Split } from './core';
 import {
   BIB_DELAY_MS, EMPTY_STATE, OFFICIAL_RESULTS_USER_AGENT, REQUEST_TIMEOUT_MS, ROUND_BUDGET_MS,
-  blockedReason, isValenciaMarathon, matchOfficialRow, officialBlockedCopy, officialResultCopy, orderForRound, parseResultsHtml,
+  blockedReason, isValenciaMarathon, matchOfficialRow, officialBlockedCopy, officialResultCopy, officialSelfCopy, orderForRound, parseResultsHtml,
   roundDue, searchBody, valenciaSearchUrl, type NotDue, type OurRunner, type RoundState, type SkipReason,
 } from './official-results';
 import { postFinisherCard, storeSplits } from './server';
@@ -38,6 +40,9 @@ export const OFFICIAL_STATE_KEY = 'race_official_results_state';
 /** scheduled_notifications ledger rows (url '#ledger:…', out of every badge): one per runner done, one per block alert. */
 export const OFFICIAL_LEDGER_KIND = 'race_official_ledger';
 export const OFFICIAL_PUSH_KIND = 'race_official_result';
+/** SC-4: the runner's own official result, to that runner only. Club scope, default off. */
+export const OFFICIAL_SELF_KIND = 'race_official_result_self';
+export const OFFICIAL_SELF_FEATURE = 'notif_official_result_self' as const;
 export const OFFICIAL_BLOCKED_HINT = 'results site refused — use manual chip entry';
 
 export const doneTag = (eventId: string, athleteId: string) => `race-official:${eventId}:${athleteId}`;
@@ -64,6 +69,8 @@ export interface OfficialDeps {
   sleep?: (ms: number) => Promise<void>;
   /** Injected in tests; the real one is notifyStaff (routing table, then the admins). */
   notify?: typeof notifyStaff;
+  /** SC-4, injected in tests; the real one is notifyAthlete (the runner's own result, flag notif_official_result_self). */
+  notifyRunner?: typeof notifyAthlete;
   /** Tests: the wall clock the round budget is measured on. */
   clock?: () => number;
 }
@@ -73,6 +80,16 @@ const realSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 async function flagOn(db: Db): Promise<boolean> {
   const rows = await enablementRows(OFFICIAL_FEATURE, db);
   return resolveClubScope(OFFICIAL_FEATURE, rows ?? []);
+}
+
+/** SC-4: club scope; a failed read is off. */
+async function selfFlagOn(db: Db): Promise<boolean> {
+  try {
+    const rows = await enablementRows(OFFICIAL_SELF_FEATURE, db);
+    return resolveClubScope(OFFICIAL_SELF_FEATURE, rows ?? []);
+  } catch {
+    return false;
+  }
 }
 
 export async function readOfficialState(db: Db): Promise<Record<string, RoundState>> {
@@ -121,15 +138,17 @@ function cardSplits(rows: Array<{ point: string; elapsed_sec: number }>, chipSec
  *   1. race_splits finish at the staff-entry rank ('manual': the reconcile puts it above Garmin/Strava);
  *   2. the finisher card (postFinisherCard) with the runner's splits below the chip time;
  *   3. the "once" ledger row doneTag(event, athlete) — after it the cron never looks this runner up again;
- *   4. one staff push per runner, only when the ledger row was written here AND `notify` is given.
- * `ledgerHas`: the caller already knows the ledger row exists (manual re-apply) → steps 3–4 are skipped.
+ *   4. one staff push per runner, only when the ledger row was written here AND `notify` is given;
+ *   5. SC-4: the runner's own result to that runner alone — same "once" (the ledger row written here), when
+ *      `notifyRunner` is given and notif_official_result_self is on. Best-effort: it never fails the write.
+ * `ledgerHas`: the caller already knows the ledger row exists (manual re-apply) → steps 3–5 are skipped.
  * Throws only when the race_splits write fails (storeSplits); the caller decides what that means.
  */
 export async function recordOfficialResult(
   db: Db,
   eventId: string,
   r: OfficialWrite & { name: string | null },
-  opts: { notify: typeof notifyStaff | null; ledgerHas?: boolean },
+  opts: { notify: typeof notifyStaff | null; ledgerHas?: boolean; notifyRunner?: typeof notifyAthlete | null },
 ): Promise<{ pushed: number; ledger: boolean }> {
   await storeSplits(db, eventId, new Map([[r.athleteId, [{ point: 'finish', elapsedSec: r.chipSec }]]]), 'manual');
   const { data: had } = await db.from('race_splits').select('point, elapsed_sec').eq('event_id', eventId).eq('athlete_id', r.athleteId);
@@ -137,6 +156,18 @@ export async function recordOfficialResult(
   if (opts.ledgerHas) return { pushed: 0, ledger: true };
   // The ledger row is the "once": no row written → no push (a missed push beats a repeated one).
   if (!(await writeLedger(db, doneTag(eventId, r.athleteId), r.athleteId))) return { pushed: 0, ledger: false };
+  if (opts.notifyRunner && (await selfFlagOn(db))) {
+    try {
+      await opts.notifyRunner({
+        athleteId: r.athleteId,
+        kind: OFFICIAL_SELF_KIND,
+        category: 'events',
+        url: `/events/${eventId}/live?runner=${r.athleteId}`,
+        tag: `race-official-self-${eventId}`,
+        copy: (locale) => officialSelfCopy(locale === 'en' ? 'en' : 'he', { chipSec: r.chipSec }),
+      });
+    } catch (e) { console.warn('[race-official] runner push failed', String((e as Error)?.message ?? e).slice(0, 120)); }
+  }
   if (!opts.notify) return { pushed: 0, ledger: true };
   const name = r.name ?? '';
   const sent = await opts.notify({
@@ -151,7 +182,7 @@ export async function recordOfficialResult(
 }
 
 /** One round for one event. Never throws: the outcome (and any error) is in the returned record + state. */
-async function runEvent(db: Db, cfg: { event_id: string; race_start_at?: string | null }, ev: { date: string | null }, state: RoundState, deps: Required<Pick<OfficialDeps, 'fetcher' | 'sleep' | 'notify' | 'clock'>> & { nowMs: number }): Promise<{ round: EventRound; state: RoundState }> {
+async function runEvent(db: Db, cfg: { event_id: string; race_start_at?: string | null }, ev: { date: string | null }, state: RoundState, deps: Required<Pick<OfficialDeps, 'fetcher' | 'sleep' | 'notify' | 'clock'>> & Pick<OfficialDeps, 'notifyRunner'> & { nowMs: number }): Promise<{ round: EventRound; state: RoundState }> {
   const round: EventRound = { eventId: cfg.event_id, ran: false, asked: 0, written: [], skippedRows: [], pushed: 0, error: null };
   const due = roundDue(deps.nowMs, cfg.race_start_at, state);
   if (!due.due) return { round: { ...round, skipped: due.reason }, state };
@@ -211,7 +242,7 @@ async function runEvent(db: Db, cfg: { event_id: string; race_start_at?: string 
         continue;
       }
       // Ours. The one write path (recordOfficialResult): the staff's manual paste goes through the same function.
-      const rec = await recordOfficialResult(db, cfg.event_id, { athleteId: r.athleteId, bib: r.bib, chipSec: m.chipSec, name: r.name }, { notify: deps.notify });
+      const rec = await recordOfficialResult(db, cfg.event_id, { athleteId: r.athleteId, bib: r.bib, chipSec: m.chipSec, name: r.name }, { notify: deps.notify, notifyRunner: deps.notifyRunner });
       round.written.push({ athleteId: r.athleteId, bib: r.bib, chipSec: m.chipSec });
       round.pushed += rec.pushed;
     }
@@ -249,7 +280,7 @@ export async function runOfficialResults(db: Db, deps: OfficialDeps = {}): Promi
   if (!(await flagOn(db))) return { flag: false, events: [] };
   const out: OfficialSummary = { flag: true, events: [] };
   const nowMs = deps.nowMs ?? Date.now();
-  const d = { nowMs, fetcher: deps.fetcher ?? fetch, sleep: deps.sleep ?? realSleep, notify: deps.notify ?? notifyStaff, clock: deps.clock ?? Date.now };
+  const d = { nowMs, fetcher: deps.fetcher ?? fetch, sleep: deps.sleep ?? realSleep, notify: deps.notify ?? notifyStaff, notifyRunner: deps.notifyRunner ?? ((o) => notifyAthlete(o)), clock: deps.clock ?? Date.now };
   try {
     const { data: cfgs, error } = await db.from('race_live_config').select('*');
     if (error) return out;

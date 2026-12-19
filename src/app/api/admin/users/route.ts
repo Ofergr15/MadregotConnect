@@ -1,3 +1,4 @@
+import { requireAdminCaller } from '@/lib/auth/require-admin';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { canGrantAdmin } from '@/lib/constants';
@@ -86,8 +87,8 @@ export async function GET(request: Request) {
     // applied by hand, so "091 isn't pasted in yet" is a state a reader can hit —
     // fall back to the base columns rather than 500ing the whole roster. The
     // legacy role value still reads as in, so the list stays correct either way.
-    // garmin_auth/strava_auth are read for PRESENCE only — see hasWatch below.
-    const CREDENTIALS = 'garmin_auth, strava_auth';
+    // PRESENCE only (migration 165's generated columns), never the credential — see hasWatch below.
+    const CREDENTIALS = 'garmin_auth:has_garmin, strava_auth:has_strava';
     const withFlag = await supabase
       .from('athletes')
       .select(`${BASE_COLUMNS}, ${CREDENTIALS}, is_core_runner, is_academy`)
@@ -132,7 +133,7 @@ export async function GET(request: Request) {
 
 export async function PUT(request: Request) {
   try {
-    const { denied, caller } = await requireStaff(request);
+    const { denied, caller } = await requireAdminCaller(request);   // Q-187: role change is admin-only
     if (denied) return denied;
 
     const supabase = createServerClient();
@@ -197,7 +198,7 @@ export async function PUT(request: Request) {
 
 export async function DELETE(request: Request) {
   try {
-    const { denied } = await requireStaff(request);
+    const { denied } = await requireAdminCaller(request);   // Q-187: delete is admin-only
     if (denied) return denied;
 
     const supabase = createServerClient();

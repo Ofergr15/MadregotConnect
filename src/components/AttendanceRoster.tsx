@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useTranslations } from 'next-intl';
 import { Users, Loader2 } from 'lucide-react';
 import { getPlanWeekStart } from '@/lib/utils';
+import { SizedImg } from '@/components/SizedImg';
 import { apiHeaders } from '@/lib/api';
 import { AthleteLink } from '@/components/AthleteLink';
 
@@ -93,7 +94,7 @@ export function AttendanceRoster({ weekStart: weekStartProp, day: dayProp }: { w
                     className="inline-flex items-center gap-1.5 bg-page/50 hover:bg-page rounded-full ps-1 pe-2.5 py-1 min-h-[44px] transition-colors"
                   >
                     {m.avatarUrl
-                      ? <img src={m.avatarUrl} alt="" className="w-5 h-5 rounded-full object-cover" referrerPolicy="no-referrer" />
+                      ? <SizedImg src={m.avatarUrl} px={20} alt="" className="w-5 h-5 rounded-full object-cover" referrerPolicy="no-referrer" />
                       : <span className="w-5 h-5 rounded-full bg-brand-600/30 flex items-center justify-center text-3xs font-bold text-brand-700">{(m.name[0] || '?').toUpperCase()}</span>}
                     <span className="text-xs text-ink-700" dir="auto">{m.name.split(' ')[0]}</span>
                   </AthleteLink>

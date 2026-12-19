@@ -106,6 +106,15 @@ export interface ProviderStatus {
   nextSyncAt: string | null;
   connectedAt: string | null;
   connectedVia: 'sso' | 'password' | 'oauth' | null;
+  /**
+   * Q-192: the provider refused the stored credential (e.g. Garmin's ClientAuthorization on the
+   * token refresh) and the athlete has to reconnect. Same verdict as `state === 'needs_reauth'`,
+   * spelled out so a client doesn't have to know the state names. Cleared by the next good sync
+   * or a reconnect (both null `*_auth_failed_at`).
+   */
+  needsReauth: boolean;
+  /** When the current refusal streak began (`*_auth_failed_at`); null unless `needsReauth`. */
+  reauthSince: string | null;
 }
 
 export interface HistoryProgress {
@@ -157,6 +166,8 @@ export function buildDataSourcesPayload(
     nextSyncAt: row.garmin_auth ? nextGarminSync(row.garmin_last_sync_at ?? null, now) : null,
     connectedAt: row.garmin_auth ? row.garmin_connected_at ?? null : null,
     connectedVia: row.garmin_auth && (via === 'sso' || via === 'password') ? via : null,
+    needsReauth: g === 'failed',
+    reauthSince: g === 'failed' ? row.garmin_auth_failed_at ?? null : null,
   };
   const strava: ProviderStatus = {
     state: nativeState(s),
@@ -164,6 +175,8 @@ export function buildDataSourcesPayload(
     nextSyncAt: null,
     connectedAt: row.strava_auth ? row.strava_connected_at ?? null : null,
     connectedVia: row.strava_auth ? 'oauth' : null,
+    needsReauth: s === 'failed',
+    reauthSince: s === 'failed' ? row.strava_auth_failed_at ?? null : null,
   };
   return {
     garmin,

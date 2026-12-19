@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
-import { requireStaffCaller } from '@/lib/auth/self-or-staff';
+import { isStaffRole, requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { notifyAthlete } from '@/lib/push';
+import { coachMessageUrl } from '@/lib/notifications/coach-message-link';
 import { coachMessageCopy } from '@/lib/notifications/copy';
 import { internalErrorBody } from '@/lib/api-error';
 
@@ -15,7 +16,9 @@ const MAX_LEN = 1000;
 // category `coach`, so the runner's own "מהמאמן" toggle governs it). Staff-only
 // from the verified session; the sender is the caller, never a body field. It is
 // a one-way note — there is no reply thread here; the runner answers through the
-// channels they already have. Recipient must be an athlete of this club.
+// channels they already have, so a tap opens their academy thread or the sender's
+// runner screen (lib/notifications/coach-message-link.ts). Recipient must be an
+// athlete of this club.
 export async function POST(request: Request) {
   const { denied, caller } = await requireStaffCaller(request);
   if (denied) return denied;
@@ -29,7 +32,7 @@ export async function POST(request: Request) {
 
     const db = createServerClient();
     const [{ data: target }, { data: sender }] = await Promise.all([
-      db.from('athletes').select('id').eq('id', athleteId).maybeSingle(),
+      db.from('athletes').select('id, role, is_academy').eq('id', athleteId).maybeSingle(),
       caller.athleteId
         ? db.from('athletes').select('name').eq('id', caller.athleteId).maybeSingle()
         : Promise.resolve({ data: null }),
@@ -40,7 +43,7 @@ export async function POST(request: Request) {
     const result = await notifyAthlete({
       athleteId,
       kind: 'coach_message',
-      url: '/dashboard/notifications',
+      url: coachMessageUrl({ isAcademy: !!target.is_academy, isStaff: isStaffRole(target.role) }, caller.athleteId),
       tag: `coach-message-${athleteId}-${Date.now()}`,
       category: 'coach',
       actorAthleteId: caller.athleteId,

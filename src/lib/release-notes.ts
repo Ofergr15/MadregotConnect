@@ -176,7 +176,10 @@ export function releaseEntries(releases: WhatsNewRelease[], appVersion: string):
  * never starred anything in the window).
  */
 export function unstarredForMembers(releases: WhatsNewRelease[]): { notes: ShownNote[]; since: string | null } {
-  const starredDays = releases.filter(r => r.notes.some(n => n.featured)).map(r => r.released_at).sort();
+  // A starred staff-only note told members nothing, so it doesn't move `since`.
+  const starredDays = releases
+    .filter(r => r.notes.some(n => n.featured && n.audience !== 'staff'))
+    .map(r => r.released_at).sort();
   const since = starredDays.at(-1) ?? null;
   const notes = releases
     .filter(r => !since || r.released_at > since)

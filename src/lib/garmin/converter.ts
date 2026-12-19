@@ -116,11 +116,18 @@ function convertStep(
   // A single pace becomes the range of spec §3.8 (lib/academy/watch-range.ts): ±1.5% on
   // a work step, ±5% on an easy one — the "טווח בשעון 4:01–4:09" screen 4 prints. A real
   // range the coach wrote is sent as written.
+  //
+  // A step that carries only the slow end (targetPaceMaxPerKm, no min) is that one
+  // pace, banded the same way: Garmin's pace.zone is a low/high pair and has no
+  // "no slower than" form, so the lone bound is the only pace there is to centre on.
+  // watchRange already reads it so; this branch used to key on the min alone and
+  // send the step with no target at all.
+  const singlePace = step.targetPaceMinPerKm || step.targetPaceMaxPerKm;
   if (opts.paceTarget && step.targetType === 'pace') {
-    if (step.targetPaceMinPerKm) {
+    if (singlePace && singlePace > 0) {
       const range = watchRange(step, watchRangeKind(step, inRepeat));
       garminStep.targetType = { workoutTargetTypeId: 6, workoutTargetTypeKey: 'pace.zone' };
-      garminStep.targetValueOne = paceToMetersPerSecond(range ? range.min : step.targetPaceMinPerKm);
+      garminStep.targetValueOne = paceToMetersPerSecond(range ? range.min : singlePace);
       if (range && range.max !== range.min) {
         garminStep.targetValueTwo = paceToMetersPerSecond(range.max);
       }
@@ -155,6 +162,8 @@ function buildPaceLabel(
     const max = step.targetPaceMaxPerKm;
     return max && max !== min ? `${formatPace(min)}-${formatPace(max)}` : formatPace(min);
   }
+  // Only the slow end set: print it, so the watch shows the pace it is banding.
+  if (step.targetPaceMaxPerKm && step.targetPaceMaxPerKm > 0) return formatPace(step.targetPaceMaxPerKm);
 
   if (step.targetZone) {
     const range = getPaceForZone(step.targetZone, paceProfile);

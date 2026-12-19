@@ -170,7 +170,7 @@ export async function pushOwner(m: OutMessage, id: number): Promise<void> {
       kind: 'patrick',
       title: m.priority === 'P0' ? 'Patrick · P0' : locale === 'en' ? 'Patrick' : 'פטריק',
       body: locale === 'en' ? PUSH_BODY_EN : PUSH_BODY_HE,
-      url: '/patrick',
+      url: `/patrick?m=${id}`, // deep link to that question; the id is not content
       tag: `patrick-${id}`,
     });
     // P0 has already passed Patrick's own night rule; 'exempt' skips the member quiet-hours layer.

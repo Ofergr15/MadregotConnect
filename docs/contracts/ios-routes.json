@@ -1165,6 +1165,16 @@
             "oauth",
             null
           ]
+        },
+        "needsReauth": {
+          "$comment": "Q-192: the provider refused the stored credential; the athlete must reconnect. Optional (absent on older servers).",
+          "type": "boolean"
+        },
+        "reauthSince": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
       }
     },
@@ -3955,6 +3965,24 @@
               },
               "longRunProgression": {
                 "type": "array"
+              },
+              "weekTarget": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "required": [
+                  "min",
+                  "max"
+                ],
+                "properties": {
+                  "min": {
+                    "type": "number"
+                  },
+                  "max": {
+                    "type": "number"
+                  }
+                }
               },
               "planCoach": {
                 "type": [

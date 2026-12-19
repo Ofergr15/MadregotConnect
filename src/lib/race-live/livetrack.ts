@@ -15,6 +15,7 @@
 // ═════════════════════════════════════════════════════════════════════════════
 
 import { POINT_KEYS, POINT_M, RACE_M, type Split } from './core';
+import { garminCall } from '@/lib/outbound/garmin-gateway';
 
 export const LT_HOST = 'livetrack.garmin.com';
 export const LIVETRACK_POLL_SEC = 120;
@@ -121,8 +122,16 @@ export function progressToSplits(p: Progress, opts: { ended: boolean }): Split[]
 type Fetch = typeof fetch;
 const UA = 'club-race-tracker/1.0';
 
+/**
+ * LiveTrack is Garmin's host: these reads go through the outbound gateway (log + count only).
+ * A personal link's name, a session id and its token are identity, so the logged path masks them.
+ */
+function ltEndpoint(url: string): string {
+  return url.replace(/\/(personal-url|user|sessions|session|token)\/[^/?#]+/g, '/$1/:id');
+}
+
 async function csrfSession(fetcher: Fetch, pageUrl: string): Promise<{ cookie: string; token: string }> {
-  const res = await fetcher(pageUrl, { headers: { 'user-agent': UA, accept: 'text/html' }, signal: AbortSignal.timeout(8000), cache: 'no-store' });
+  const res = await garminCall({ op: 'livetrack_page', endpoint: '/livetrack-page' }, () => fetcher(pageUrl, { headers: { 'user-agent': UA, accept: 'text/html' }, signal: AbortSignal.timeout(8000), cache: 'no-store' }));
   if (!res.ok) throw new LiveTrackError(res.status === 404 ? 'not_found' : res.status === 403 || res.status === 429 ? 'refused' : 'unreachable');
   const html = await res.text();
   const token = html.match(/<meta[^>]+name=["']csrf-token["'][^>]+content=["']([^"']+)/i)?.[1] ?? '';
@@ -136,11 +145,11 @@ export class LiveTrackError extends Error {
 }
 
 async function getJson(fetcher: Fetch, url: string, csrf: { cookie: string; token: string }): Promise<any> {
-  const res = await fetcher(url, {
+  const res = await garminCall({ op: 'livetrack_json', endpoint: ltEndpoint(url) }, () => fetcher(url, {
     headers: { 'user-agent': UA, accept: 'application/json', cookie: csrf.cookie, 'livetrack-csrf-token': csrf.token },
     signal: AbortSignal.timeout(8000),
     cache: 'no-store',
-  });
+  }));
   if (res.status === 404 || res.status === 410) throw new LiveTrackError('expired');
   if (res.status === 403 || res.status === 429) throw new LiveTrackError('refused');
   if (!res.ok) throw new LiveTrackError('unreachable');

@@ -128,6 +128,12 @@ describe('garmin sync-activities with the backoff', () => {
     expect(r.marked).toEqual([]);
   });
 
+  it("a refused credential is reported as authFailed, so the member's sync can say reconnect", async () => {
+    r.athletes = [athleteRow('me', 48 * H)];
+    const body = await runSync({ athleteId: 'me' });
+    expect(body.results).toEqual([expect.objectContaining({ athleteId: 'me', authFailed: true })]);
+  });
+
   it('a first refusal is marked', async () => {
     r.athletes = [athleteRow('new', null)];
     await runSync({ athleteId: 'new' });
@@ -140,5 +146,27 @@ describe('garmin sync-activities with the backoff', () => {
     await runSync({});
     expect(r.selects[1]).toContain('active_shoe_id');
     expect(r.listCalls).toEqual(['ok']);
+  });
+});
+
+describe('garmin sync-activities with the server-wide 429 brake (PR #933)', () => {
+  beforeEach(async () => {
+    r.listCalls = []; r.marked = []; r.selects = []; r.missingHealthCols = false;
+    (await import('@/lib/garmin/auth-guard')).resetGarminBrake();
+  });
+
+  it('while braked, the broadcast pass calls Garmin for nobody and says so', async () => {
+    (await import('@/lib/garmin/auth-guard')).tripGarminBrake();
+    r.athletes = [athleteRow('a', null), athleteRow('b', null)];
+    const body = await runSync({});
+    expect(r.listCalls).toEqual([]);
+    expect(body.rateBraked).toBe(2);
+  });
+
+  it("a member's own sync still tries while braked", async () => {
+    (await import('@/lib/garmin/auth-guard')).tripGarminBrake();
+    r.athletes = [athleteRow('me', null)];
+    await runSync({ athleteId: 'me' });
+    expect(r.listCalls).toEqual(['me']);
   });
 });

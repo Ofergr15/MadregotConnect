@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
+import { IMMUTABLE_CACHE_SECONDS } from '@/lib/images/variants';
 import { requireSession, authError } from '@/lib/auth-session';
 
 export const dynamic = 'force-dynamic';
@@ -47,7 +48,7 @@ export async function POST(request: Request) {
 
     const { error: uploadError } = await supabase.storage
       .from('badge-icons')
-      .upload(path, buffer, { contentType: file.type, upsert: false });
+      .upload(path, buffer, { contentType: file.type, upsert: false, cacheControl: IMMUTABLE_CACHE_SECONDS });
     if (uploadError) {
       console.error('[api/admin/badges/icon]', uploadError);
       return NextResponse.json({ error: 'Upload failed' }, { status: 500 });

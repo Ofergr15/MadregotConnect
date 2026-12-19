@@ -19,6 +19,12 @@ export function joinHebrewList(names: string[]): string {
   return `${list.slice(0, -1).join(', ')} ו־${list[list.length - 1]}`;
 }
 
+/** The same list in the reader's language: "Dana ו־Guy" in Hebrew, "Dana and Guy" in English. */
+export function joinNames(locale: string, names: string[]): string {
+  if (locale === 'he') return joinHebrewList(names);
+  return new Intl.ListFormat(locale, { type: 'conjunction' }).format(names.filter(Boolean));
+}
+
 /**
  * A member's coaches, tolerant of a payload from before `academyCoachIds` existed
  * (an old cached response, a fixture): then it is the one legacy coach, or none.

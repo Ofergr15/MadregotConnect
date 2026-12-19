@@ -510,20 +510,60 @@ export interface ResolvedGroup {
   colors: ReturnType<typeof getGroupColors>; // Tailwind class set
 }
 
-/** Map a raw group name (e.g. "Group A - SUB 2:30") to canonical group identity. */
-export function resolveGroup(name?: string | null): ResolvedGroup {
-  const n = (name || '').toLowerCase();
-  let index = -1;
-  if (n.includes('group a') || n.includes('group 1') || n.includes('sub 2:30')) index = 0;
-  else if (n.includes('group b') || n.includes('group 2') || n.includes('sub 2:35')) index = 1;
-  else if (n.includes('group c') || n.includes('group 3') || n.includes('sub 2:45')) index = 2;
+// Hex for a squad resolveGroup doesn't recognise: ink-300, the same neutral the
+// class set (defaultGroupColor.dot = bg-ink-300) already uses, so a dot drawn
+// from `hex` and a chip drawn from `colors` agree instead of the dot turning
+// group 2's blue.
+export const GROUP_NEUTRAL_HEX = '#BBBBBB';
 
+// Lowercase, strip accents and Hebrew niqqud, and fold any run of whitespace
+// (incl. NBSP), hyphens or underscores into one space.
+function normaliseGroupName(name: string): string {
+  return name
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f\u0591-\u05c7]/g, '')
+    .toLowerCase()
+    .replace(/[\s\u00a0_-]+/g, ' ')
+    .trim();
+}
+
+// A token only counts when it stands on its own: not glued to a letter or digit
+// on either side, so "Group 10", "Group Academy" and "Subgroup B" don't match.
+const NOT_WORD_BEFORE = '(?<![a-z0-9\u05d0-\u05ea])';
+const NOT_WORD_AFTER = '(?![a-z0-9\u05d0-\u05ea])';
+// group|דבוקה|קבוצה + 1-3 / a-c / א-ג, optional space between ("Group1" too).
+const GROUP_TOKEN = new RegExp(`${NOT_WORD_BEFORE}(?:group|\u05d3\u05d1\u05d5\u05e7\u05d4|\u05e7\u05d1\u05d5\u05e6\u05d4) ?([1-3a-c\u05d0-\u05d2])${NOT_WORD_AFTER}`, 'g');
+// SUB 2:30 / 2:35 / 2:45, with ':' or '.' or nothing, optional space after SUB.
+const SUB_TOKEN = new RegExp(`${NOT_WORD_BEFORE}sub ?2[:.]?(30|35|45)${NOT_WORD_AFTER}`, 'g');
+const GROUP_KEY: Record<string, number> = {
+  '1': 0, a: 0, '\u05d0': 0,
+  '2': 1, b: 1, '\u05d1': 1,
+  '3': 2, c: 2, '\u05d2': 2,
+  '30': 0, '35': 1, '45': 2,
+};
+
+/**
+ * Map a raw group name (e.g. "Group A - SUB 2:30", "דבוקה 2", "קבוצה ג") to
+ * canonical group identity. Matches whole tokens only, after normalising case,
+ * spacing and niqqud. When a name carries aliases for two different groups
+ * ("Group A - SUB 2:35") the lowest group wins, as it always has.
+ */
+export function resolveGroup(name?: string | null): ResolvedGroup {
+  const n = normaliseGroupName(name || '');
+  const found = new Set<number>();
+  for (const re of [GROUP_TOKEN, SUB_TOKEN]) {
+    for (const m of n.matchAll(re)) found.add(GROUP_KEY[m[1]]);
+  }
+  const index = found.size ? Math.min(...found) : -1;
+
+  // An unknown squad still reports level 'medium' (the type has no "none"), but
+  // its hex and classes are both the neutral ink.
   const level = index >= 0 ? GROUP_LEVELS[index] : 'medium';
   return {
     index,
-    displayName: index >= 0 ? `Group ${index + 1}` : (name || ''),
+    displayName: index >= 0 ? `Group ${index + 1}` : (name || '').trim(),
     level,
-    hex: index >= 0 ? GROUP_HEX[index] : '#159AFF',
+    hex: index >= 0 ? GROUP_HEX[index] : GROUP_NEUTRAL_HEX,
     colors: index >= 0 ? getGroupColors(level) : defaultGroupColor,
   };
 }

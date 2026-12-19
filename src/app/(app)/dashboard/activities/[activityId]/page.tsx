@@ -43,6 +43,7 @@ export default function ActivityDetailPage() {
   const t = useTranslations('activities');
   const tc = useTranslations('common');
   const tr = useTranslations('runPage');
+  const taf = useTranslations('activityFeed');
   const locale = useLocale();
 
   const [myAthleteId, setMyAthleteId] = useState<string | null>(null);
@@ -93,7 +94,7 @@ export default function ActivityDetailPage() {
   // Run-chat is the runner's thread with their coach: the runner and staff only —
   // the same rule the feed card applies. It used to show to every member here.
   const canRunChat = isMyActivity || isStaff;
-  const runChatLabel = isStaff && !isMyActivity ? 'שוחח עם הרץ' : 'שוחח עם המאמן';
+  const runChatLabel = isStaff && !isMyActivity ? taf('chatWithRunner') : taf('chatWithCoach');
   const runType = resolveRunTypeBadge(act.activity_type, act.distance / 1000, act.average_pace);
   const source = act.source === 'garmin' ? 'Garmin' : act.source === 'strava' ? 'Strava' : null;
   const floatBtn = 'grid h-11 w-11 place-items-center rounded-full bg-white/95 text-ink-700 shadow-md backdrop-blur';
@@ -101,7 +102,7 @@ export default function ActivityDetailPage() {
   const actions = (
     <>
       {isMyActivity && (
-        <button onClick={() => setShowShare(true)} className={floatBtn} aria-label="שיתוף בפיד" title="שיתוף בפיד">
+        <button onClick={() => setShowShare(true)} className={floatBtn} aria-label={taf('shareToFeed')} title={taf('shareToFeed')}>
           <Share2 className="h-[18px] w-[18px]" />
         </button>
       )}

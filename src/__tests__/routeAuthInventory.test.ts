@@ -64,6 +64,7 @@ const PUBLIC_ROUTES = new Map<string, string>([
   // string. None of them calls a session gate; each guards itself another way.
   ['strava/webhook', 'webhook'],
   ['webhooks/resend', 'webhook-signed'],
+  ['sentry/alert-hook', 'webhook-signed'],
   ['strava/callback', 'oauth-callback'],
   ['auth/resolve-role', 'login'],
   ['dev/test-signin', 'dev-only'],

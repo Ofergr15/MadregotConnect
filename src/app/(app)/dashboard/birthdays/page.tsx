@@ -2,6 +2,7 @@
 
 import type { CSSProperties, ReactNode } from 'react';
 import Link from 'next/link';
+import { useTranslations } from 'next-intl';
 import { ChevronLeft } from 'lucide-react';
 import { useApi } from '@/lib/api';
 import { FeedAvatar } from '@/components/FeedAvatar';
@@ -27,6 +28,7 @@ const VARS = { '--c': '#e0306e', '--c2': '#fde8ef', '--ci': '#a01d4c' } as CSSPr
 const when = (day: string, today: string) => { const w = dayWord(day, today); return w === 'היום' || w === 'מחר' ? w : shortDate(day); };
 
 export default function BirthdaysPage() {
+  const t = useTranslations('birthdaysPage');
   const { data: st, mutate: reSt } = useApi<StoriesHome>('/api/admin/stories');
   const { data: up, error } = useApi<{ today: string; rows: Up[] }>('/api/admin/stories/upcoming?feature=birthday');
   const { data: prep } = useApi<{ rows: Prep[] }>('/api/admin/birthdays');
@@ -57,39 +59,39 @@ export default function BirthdaysPage() {
   return (
     <div style={VARS} className="pb-8" dir="rtl">
       <div className="flex h-11 items-center">
-        <Link href="/dashboard/content" className="inline-flex min-h-[44px] items-center text-[17px] text-[#007aff]">‹ תוכן</Link>
+        <Link href="/dashboard/content" className="inline-flex min-h-[44px] items-center text-[17px] text-[#007aff]">‹ {t('back')}</Link>
       </div>
       <div className="flex items-center gap-3 pb-3">
         <span aria-hidden className="grid h-[46px] w-[46px] place-items-center rounded-[12px] text-[24px]" style={{ background: 'var(--c)' }}>🎂</span>
-        <h1 className="flex-1 text-[30px] font-extrabold tracking-[-0.4px] text-ink-900">יום הולדת</h1>
+        <h1 className="flex-1 text-[30px] font-extrabold tracking-[-0.4px] text-ink-900">{t('title')}</h1>
       </div>
 
       {st && <StateCard feature="birthday" home={st} onChanged={() => void reSt()} />}
 
       {!up && !error && <div className="mt-4"><SkeletonList count={3} /></div>}
-      {error && <p className="mt-4 text-sm font-bold text-accent-red-ink">לא הצלחנו לטעון</p>}
+      {error && <p className="mt-4 text-sm font-bold text-accent-red-ink">{t('loadError')}</p>}
 
       {waiting.length > 0 && (<>
-        <SectionHead trailing={<span className="rounded-full px-2 text-[11px] font-extrabold text-white" style={{ background: 'var(--c)' }}>{waiting.length}</span>}>מחכה לך</SectionHead>
-        <Group>{waiting.map((r) => row(r, <span className="text-[12.5px] font-extrabold" style={{ color: 'var(--c)' }}>להכין</span>, `${when(r.period, today)} · בלי תמונות ובלי מילה`))}</Group>
+        <SectionHead trailing={<span className="rounded-full px-2 text-[11px] font-extrabold text-white" style={{ background: 'var(--c)' }}>{waiting.length}</span>}>{t('waiting')}</SectionHead>
+        <Group>{waiting.map((r) => row(r, <span className="text-[12.5px] font-extrabold" style={{ color: 'var(--c)' }}>{t('prepare')}</span>, t('waitingSub', { when: when(r.period, today) })))}</Group>
       </>)}
 
       {week.length > 0 && (<>
-        <SectionHead gray>השבוע</SectionHead>
+        <SectionHead gray>{t('week')}</SectionHead>
         <Group>{week.map((r) => row(r,
-          skipped(r) ? <span className="rounded-full bg-page px-2 py-0.5 text-[11px] font-extrabold text-ink-400">דילוג</span>
-            : known ? <span className="text-[12.5px] font-extrabold text-[#15803d]">מוכן ✓</span> : null,
+          skipped(r) ? <span className="rounded-full bg-page px-2 py-0.5 text-[11px] font-extrabold text-ink-400">{t('skipped')}</span>
+            : known ? <span className="text-[12.5px] font-extrabold text-[#15803d]">{t('ready')}</span> : null,
           `${when(r.period, today)}${r.summary && r.summary !== 'ברירת מחדל' ? ` · ${r.summary}` : ''}`))}</Group>
       </>)}
 
       {later.length > 0 && (<>
-        <SectionHead gray>בהמשך</SectionHead>
+        <SectionHead gray>{t('later')}</SectionHead>
         <Group>{later.map((p) => row({ athleteId: p.athleteId, name: p.name, avatarUrl: p.avatarUrl, period: p.birthday },
           null, shortDate(p.birthday)))}</Group>
       </>)}
 
       {up && prep && waiting.length === 0 && week.length === 0 && later.length === 0 && (
-        <p className="mt-4 rounded-[20px] bg-card px-4 py-6 text-center text-[14px] font-bold text-ink-500">אין ימי הולדת קרובים</p>
+        <p className="mt-4 rounded-[20px] bg-card px-4 py-6 text-center text-[14px] font-bold text-ink-500">{t('none')}</p>
       )}
 
       {st && <FeatureSettings feature="birthday" home={st} onChanged={() => void reSt()} />}
