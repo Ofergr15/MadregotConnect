@@ -8,12 +8,12 @@ import { apiHeaders } from '@/lib/api';
 import { NumberRuns } from '@/components/trainee/ui';
 import { SizedImg } from '@/components/SizedImg';
 import type { WeekStory as Story } from '@/lib/week-story/server';
-import { fmtDuration, fmtPace, highlightOf, qualityVerdict, weekLabel } from '@/lib/week-story/model';
+import { fmtDuration, fmtPace, highlightOf, qualityVerdict, weekLabel, type Highlight, type WeekNumbers } from '@/lib/week-story/model';
 import { EXPORT_H, EXPORT_W, captureCard, captureSlide, shareImages } from '@/components/birthday/capture';
 import { SLIDE_MS, blobImage, canRecordVideo, recordStory, reportVideoFail, shareVideo, videoLength } from '@/components/birthday/video';
-import { CHIP_KEYS, CHIP_NAME, HEADING_MAX, LINE_MAX, NAME_MAX, NAME_TOKEN, STAT_KEYS, STAT_NAME, TILE_COLORS, TILE_MAX, TILE_MIN, addTile, chipText, fillHeading, removeTile, setTile, shownCells, shownCollage, statValue, streakOf, tileColor, tileSpan, type ChipKey, type Delta, type StatKey, type StoryFacts, type TileColor } from '@/lib/week-story/card';
+import { CHIP_KEYS, DEFAULT_SUMMARY, HEADING_MAX, LINE_MAX, NAME_MAX, NAME_TOKEN, STAT_KEYS, TILE_COLORS, TILE_MAX, TILE_MIN, addTile, chipText, fillHeading, removeTile, setTile, shownCells, shownCollage, statValue, streakOf, tileColor, tileSpan, type ChipKey, type Delta, type StatKey, type StoryCopy, type StoryFacts, type TileColor } from '@/lib/week-story/card';
 import { academyBoardUrl } from '@/lib/academy/deep-links';
-import { THEMES, THEME_KEYS, hexToHsl, hslToHex, isCustom, partShown, slideShown, themeAccent, themeStops, toggleSlide, togglePart, FIXED_SLIDES, cleanLayout, type StoryLayout, type Theme, type WorkoutPick } from '@/lib/week-story/layout';
+import { THEME_KEYS, hexToHsl, hslToHex, isCustom, partShown, slideShown, themeAccent, themeStops, toggleSlide, togglePart, FIXED_SLIDES, cleanLayout, type StoryLayout, type Theme, type WorkoutPick } from '@/lib/week-story/layout';
 import '@/components/birthday/year-story.css';
 import './week-story.css';
 
@@ -24,7 +24,8 @@ import './week-story.css';
 // week instead of the pack. Open Saturday 12:00 → Sunday 20:00 (lib/week-story/model.ts).
 
 // Copy lives in messages/{he,en}.json under `weekStory`: dayShort_N / weekday_N (0 = Sunday),
-// slide_<key>. Stat and chip names and their values come from lib/week-story (card.ts).
+// slide_<key>, stat_<StatKey>, chip_<ChipKey>, theme_<ThemeKey>. lib/week-story computes the
+// values and takes the translator for their words (card.ts, model.ts).
 const SLIDE_KEYS = ['intro', 'km', 'plan', 'record', 'workout', 'pack', 'coach', 'next', 'club', 'summary', 'collage'];
 /** A number isolated inside the sentence (`<bdi>`), and one forced LTR (`<ltr>`, a pace range). */
 const bdi = (chunks: React.ReactNode) => <bdi>{chunks}</bdi>;
@@ -140,10 +141,10 @@ export function WeekStory({ story, onClose, editable = false, own = true }: { st
       long: lg ? { km: lg.km, fastest: lg.kms.length ? Math.min(...lg.kms.map((k) => k.p)) : null } : null,
       set: q && q.reps.length ? q.label : null, fastestRep: q && q.reps.length ? Math.min(...q.reps) : null,
       rank: p && !hidePack ? { rank: p.rank, of: p.of } : null, clubKm: story.club?.km ?? null,
-      record: s.records[0]?.label ?? null, quality: q && qualityVerdict(q.vs).ok ? qualityVerdict(q.vs).text : null,
+      record: s.records[0]?.label ?? null, quality: q && qualityVerdict(q.vs, tw).ok ? qualityVerdict(q.vs, tw).text : null,
       now: story.more?.now ?? null, last: story.more?.last ?? null,
     };
-  }, [story, s, hidePack]);
+  }, [story, s, hidePack, tw]);
 
   const togglePack = useCallback(async () => {
     const next = !hidePack;
@@ -241,7 +242,7 @@ export function WeekStory({ story, onClose, editable = false, own = true }: { st
           <h2 className="rise d1"><NumberRuns text={q.label} /></h2></>)}
           {q.target.length > 0 && P('workout', 'pve', <p className="lead rise d1">{tw.rich('targetPace', { range: `${pace(Math.min(...q.target))}${Math.max(...q.target) !== Math.min(...q.target) ? `–${pace(Math.max(...q.target))}` : ''}`, ltr })}</p>)}
           {P('workout', 'chart', <div className="wk-reps rise d2">{q.reps.map((p, i) => <div key={i}><i><b style={{ height: `${h(p)}%` }} /></i><span>{pace(p)}</span></div>)}</div>)}
-          {P('workout', 'verdict', <span className="wk-pill rise d3">{qualityVerdict(q.vs).ok ? '✓ ' : ''}{qualityVerdict(q.vs).text}</span>)}
+          {P('workout', 'verdict', <span className="wk-pill rise d3">{qualityVerdict(q.vs, tw).ok ? '✓ ' : ''}{qualityVerdict(q.vs, tw).text}</span>)}
         </div>
         {swap}</>) });
     } else if (workout === 'long' && lg) {
@@ -315,12 +316,13 @@ export function WeekStory({ story, onClose, editable = false, own = true }: { st
     }
 
     const card = layout.summary;
-    const head = fillHeading(card.heading, (own && cardName) || story.name);
-    const sv = (k: StatKey) => statValue(k, facts);
+    // The default heading is the app's own copy, so it follows the language; one the admin typed stays as typed.
+    const head = fillHeading(card.heading === DEFAULT_SUMMARY.heading ? tw('defaultHeading', { name: NAME_TOKEN }) : card.heading, (own && cardName) || story.name);
+    const sv = (k: StatKey) => statValue(k, facts, tw);
     const heroV = sv(card.hero) ?? sv('km')!;
     // The pack rank is not a summary-card fact (Ofer 10-24), even on a layout saved with it.
     const cardChips = card.chips.filter((k) => k !== 'rank');
-    const chipTexts = cardChips.map((k) => chipText(k, facts)).filter((t): t is string => !!t);
+    const chipTexts = cardChips.map((k) => chipText(k, facts, tw)).filter((t): t is string => !!t);
     /**
      * A piece of the summary card that opens its item menu — the whole piece is the target
      * (Ofer 10-24: "tap ANY square and change what's in it"). The admin may tap it straight
@@ -364,17 +366,17 @@ export function WeekStory({ story, onClose, editable = false, own = true }: { st
           <div className="pg">
             {(editing ? card.cells : shownCells(card, facts)).map((k, i) => {
               const v = sv(k);
-              return <div key={i}>{E(() => setMenu({ kind: 'cell', i }), <><b><bdi>{v ? v.value : '—'}</bdi></b><small>{v ? v.label : STAT_NAME[k]}</small></>)}</div>;
+              return <div key={i}>{E(() => setMenu({ kind: 'cell', i }), <><b><bdi>{v ? v.value : '—'}</bdi></b><small>{v ? v.label : tw(`stat_${k}`)}</small></>)}</div>;
             })}
           </div>
           {card.line && <p className="pl2"><NumberRuns text={card.line} /></p>}
           <p className="hl">
             {chipTexts.length || editing ? <>
-              {card.chips.map((k, i) => ({ k, i, t: chipText(k, facts) })).filter((x) => x.k !== 'rank' && (x.t || editing)).map(({ k, i, t }, pos) => {
-                return <span key={k} className="hc">{pos > 0 && <i className="sep" aria-hidden>·</i>}{E(() => setMenu({ kind: 'chip', i }), <NumberRuns text={t ?? tw('chipNone', { name: CHIP_NAME[k] })} />, t ? '' : 'none')}</span>;
+              {card.chips.map((k, i) => ({ k, i, t: chipText(k, facts, tw) })).filter((x) => x.k !== 'rank' && (x.t || editing)).map(({ k, i, t }, pos) => {
+                return <span key={k} className="hc">{pos > 0 && <i className="sep" aria-hidden>·</i>}{E(() => setMenu({ kind: 'chip', i }), <NumberRuns text={t ?? tw('chipNone', { name: tw(`chip_${k}`) })} />, t ? '' : 'none')}</span>;
               })}
               {editing && card.chips.length < 4 && <button type="button" className="wk-add" onClick={(e) => { e.stopPropagation(); setMenu({ kind: 'chip', i: card.chips.length }); }}>＋</button>}
-            </> : <NumberRuns text={hl.text} />}
+            </> : <NumberRuns text={highlightText(hl, s, tw)} />}
           </p>
         </div>
         {!editing && summaryActs}
@@ -396,7 +398,7 @@ export function WeekStory({ story, onClose, editable = false, own = true }: { st
                 onClick={editing ? (e) => { e.stopPropagation(); setMenu({ kind: 'tile', i }); } : undefined}>
                 {route && <RouteThumb pts={route} />}
                 <b><bdi>{v ? v.value : '—'}</bdi>{v?.unit && <u>{v.unit}</u>}</b>
-                {(!v || v.label !== v.unit) && <small>{v ? v.label : STAT_NAME[t.stat]}</small>}
+                {(!v || v.label !== v.unit) && <small>{v ? v.label : tw(`stat_${t.stat}`)}</small>}
                 {v?.delta && <DeltaTag d={v.delta} />}
                 {editing && <span className="wk-ed-x" aria-hidden>✎</span>}
               </div>
@@ -632,8 +634,8 @@ export function WeekStory({ story, onClose, editable = false, own = true }: { st
           return (
             <Sheet title={cur ? tw('replaceOrRemove') : tw('addLine')} onClose={() => setMenu(null)}>
               <div className="wk-menu">{CHIP_KEYS.filter((k) => k !== 'rank').map((k) => {
-                const t = chipText(k, facts);
-                return <button key={k} type="button" className={k === cur ? 'on' : ''} disabled={!t} onClick={() => put(k)}><b>{CHIP_NAME[k]}</b><span>{t ? <NumberRuns text={t} /> : tw('noneThisWeek')}</span></button>;
+                const t = chipText(k, facts, tw);
+                return <button key={k} type="button" className={k === cur ? 'on' : ''} disabled={!t} onClick={() => put(k)}><b>{tw(`chip_${k}`)}</b><span>{t ? <NumberRuns text={t} /> : tw('noneThisWeek')}</span></button>;
               })}</div>
               {cur && <button type="button" className="wk-rm" onClick={() => { setLayout((l) => ({ ...l, summary: { ...l.summary, chips: l.summary.chips.filter((_, j) => j !== menu.i) } })); setMenu(null); }}>{tw('removeLine')}</button>}
             </Sheet>
@@ -643,8 +645,8 @@ export function WeekStory({ story, onClose, editable = false, own = true }: { st
         return (
           <Sheet title={menu.kind === 'tile' ? tw('theSquare') : tw('changeStat')} onClose={() => setMenu(null)}>
             <div className="wk-menu">{STAT_KEYS.filter((k) => menu.kind === 'tile' || !SUMMARY_HIDDEN.has(k)).map((k) => {
-              const v = statValue(k, facts);
-              return <button key={k} type="button" className={k === cur ? 'on' : ''} disabled={!v} onClick={() => pickStat(k)}><b>{STAT_NAME[k]}</b><span>{v ? <><bdi>{v.value}</bdi>{v.unit ? <> {v.unit}</> : null}</> : tw('noneThisWeek')}</span></button>;
+              const v = statValue(k, facts, tw);
+              return <button key={k} type="button" className={k === cur ? 'on' : ''} disabled={!v} onClick={() => pickStat(k)}><b>{tw(`stat_${k}`)}</b><span>{v ? <><bdi>{v.value}</bdi>{v.unit ? <> {v.unit}</> : null}</> : tw('noneThisWeek')}</span></button>;
             })}</div>
             {menu.kind === 'tile' && <>
               <div className="wk-tcol"><span>{tw('color')}</span>{TILE_COLORS.map((cl) => (
@@ -782,7 +784,7 @@ function ThemeGrid({ value, onPick }: { value: Theme; onPick: (t: Theme) => void
     <div className="wk-grid">
       {THEME_KEYS.map((k) => (
         <button key={k} type="button" aria-pressed={value === k} className={value === k ? 'on' : ''} onClick={() => onPick(k)}>
-          <span className="sw" style={themeVars(k)}><i /></span><small>{THEMES[k].label}</small>
+          <span className="sw" style={themeVars(k)}><i /></span><small>{tw(`theme_${k}`)}</small>
         </button>
       ))}
       <button type="button" aria-pressed={custom} className={custom ? 'on' : ''} onClick={() => setOwn(true)}>
@@ -795,6 +797,17 @@ function ThemeGrid({ value, onPick }: { value: Theme; onPick: (t: Theme) => void
 /** The summary's facts, one chip each with its numbers isolated, an explicit separator between. */
 export function SummaryChips({ tags }: { tags: string[] }) {
   return <>{tags.map((t, i) => <span key={i} className="hc">{i > 0 && <i className="sep" aria-hidden>·</i>}<NumberRuns text={t} /></span>)}</>;
+}
+
+/** The week's highlight in the reader's language (`Highlight.text` is the Hebrew the push and the app's API carry). */
+function highlightText(h: Highlight, s: WeekNumbers, t: StoryCopy): string {
+  switch (h.kind) {
+    case 'record': return t('highlight_record', { label: s.records[0].label });
+    case 'fullPlan': return t('highlight_fullPlan');
+    case 'bigWeek': return t('highlight_bigWeek', { weeks: h.biggestInWeeks });
+    case 'up': return t('highlight_up', { km: n(Math.round((s.km - (s.lastWeekKm ?? 0)) * 10) / 10) });
+    case 'easy': return t('highlight_easy');
+  }
 }
 
 /** Why a save failed, in words the admin can act on (Ofer 10-23: "it says it can't save"). */

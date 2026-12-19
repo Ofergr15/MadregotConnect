@@ -88,19 +88,21 @@ function clock(sec: number): string {
 function DoneToday({ done, title, divider = true }: {
   done: { km: number; sec: number; pace: number; runId: string | null }; title: string; divider?: boolean;
 }) {
+  const t = useTranslations('nextSession');
+  const tc = useTranslations('common');
   const body = (
     <>
       <span className="flex items-center gap-3">
         <span aria-hidden className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-gradient-to-br from-[#1FBF66] to-[#0E8A45] text-[19px] font-black text-white shadow-[0_4px_10px_-4px_rgba(18,161,80,0.6)]">✓</span>
         <span className="min-w-0 flex-1">
-          <span className="block text-xs font-extrabold text-[#12A150]">היום · בוצע</span>
+          <span className="block text-xs font-extrabold text-[#12A150]">{t('doneToday')}</span>
           <span className="block truncate text-[16px] font-black leading-tight text-ink-900">{title}</span>
         </span>
       </span>
       <span className="mt-2.5 grid grid-cols-3 gap-2 rounded-2xl bg-[#F1FBF5] px-3 py-2 text-center">
-        <span><b className="block font-[ui-rounded,system-ui] text-[17px] font-black tabular-nums text-ink-900" dir="ltr">{done.km.toFixed(1)}</b><small className="text-[11px] text-ink-500">ק״מ</small></span>
-        <span><b className="block font-[ui-rounded,system-ui] text-[17px] font-black tabular-nums text-ink-900" dir="ltr">{done.sec ? clock(done.sec) : '—'}</b><small className="text-[11px] text-ink-500">זמן</small></span>
-        <span><b className="block font-[ui-rounded,system-ui] text-[17px] font-black tabular-nums text-ink-900" dir="ltr">{done.pace ? clock(done.pace) : '—'}</b><small className="text-[11px] text-ink-500">לק״מ</small></span>
+        <span><b className="block font-[ui-rounded,system-ui] text-[17px] font-black tabular-nums text-ink-900" dir="ltr">{done.km.toFixed(1)}</b><small className="text-[11px] text-ink-500">{tc('km')}</small></span>
+        <span><b className="block font-[ui-rounded,system-ui] text-[17px] font-black tabular-nums text-ink-900" dir="ltr">{done.sec ? clock(done.sec) : '—'}</b><small className="text-[11px] text-ink-500">{t('time')}</small></span>
+        <span><b className="block font-[ui-rounded,system-ui] text-[17px] font-black tabular-nums text-ink-900" dir="ltr">{done.pace ? clock(done.pace) : '—'}</b><small className="text-[11px] text-ink-500">{t('perKm')}</small></span>
       </span>
     </>
   );
@@ -111,7 +113,7 @@ function DoneToday({ done, title, divider = true }: {
         : <div>{body}</div>}
       {divider && (
         <span className="my-3 flex items-center gap-2.5 text-[12px] font-extrabold text-ink-400">
-          <span className="h-px flex-1 bg-gradient-to-l from-transparent to-[#D9D9E3]" />האימון הבא<span className="h-px flex-1 bg-gradient-to-r from-transparent to-[#D9D9E3]" />
+          <span className="h-px flex-1 bg-gradient-to-l from-transparent to-[#D9D9E3]" />{t('nextWorkout')}<span className="h-px flex-1 bg-gradient-to-r from-transparent to-[#D9D9E3]" />
         </span>
       )}
     </>

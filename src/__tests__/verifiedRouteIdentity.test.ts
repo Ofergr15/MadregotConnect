@@ -44,6 +44,8 @@ const MIGRATED_ROUTES = [
   'app/api/packs/[id]/week-summary/route.ts',
   'app/api/academy/my-races/route.ts',
   'app/api/academy/race-plan/route.ts',
+  // 2026-12-18 (Q-210): club v2 — member-gated; pain reporter names staff-only.
+  'app/api/club/summary/route.ts',
 ];
 
 // Most of these files still discuss the old header in a comment explaining what
