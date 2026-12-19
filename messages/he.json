@@ -3292,6 +3292,13 @@
     "err_migration": "צריך להריץ קודם את המיגרציה."
   },
   "profile": {
+    "core": {
+      "eyebrow": "מדרגות · הגרעין",
+      "perksFallback": "הטבות לרצי הגרעין",
+      "perksSummary": "{total, plural, =1 {הטבה אחת} other {# הטבות}} · {now} זמינות עכשיו",
+      "perksTitle": "ההטבות שלי",
+      "runner": "{gender, select, female {רצת גרעין} other {רץ גרעין}}"
+    },
     "myWeek": "השבוע שלי",
     "theirWeek": "השבוע של <b>{name}</b>",
     "myWeekDay": "יום {n}",

@@ -115,7 +115,6 @@
   "components/home/NewsHome.tsx",
   "components/onboarding/FirstRunFlow.tsx",
   "components/podium/ReceivePanels.tsx",
-  "components/profile/ProfileOverview.tsx",
   "components/run-chat/PlanEditPrompt.tsx",
   "components/search/SearchExtras.tsx",
   "components/share/WeekShareEditor.tsx",
