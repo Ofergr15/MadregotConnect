@@ -697,6 +697,11 @@ export const FEATURES = {
   /** T120: "לא טופל" — ask-coach messages nobody answered: GET /api/academy/threads/unhandled (staff) and a reminder to
    *  the trainee's pack leader after ASK_COACH_LEADER_REMINDER_HOURS (cron/tick). Club scope only. lib/academy/ask-coach-unhandled.ts. */
   ask_coach_unhandled: { label: 'שאלות למאמן שלא טופלו + תזכורת למובילי הדבוקה', defaultEnabled: false },
+  /** Ori 17.12: after a Tuesday / Friday quality session or long run, the runners who took part give RPE 1-10 and a
+   *  note; on Saturday, everyone who ran that week reviews the week; admins may add their own questions; a runner may
+   *  answer without their name. Staff read the answers (lib/session-review, migration 453). Resolved per runner for
+   *  the push and the form; staff need it on for themselves to read the answers. */
+  session_review: { label: 'משוב אחרי אימוני האיכות והארוכות (שלישי ושישי) ועל השבוע (שבת)', defaultEnabled: false },
   /** T123 (Roi 12.12 #8): GET /api/packs/:id/leader-status — the pack's week, who did each day, who waits for the coach. Leader of that pack + staff. */
   pack_leader_status: { label: 'מוביל דבוקה: מי עשה את האימון ומי מחכה לתשובה', defaultEnabled: false },
   /** Roi 12.12 item 17 (native r-sub3-page): GET /api/pack-page?slug= — one pack's page (name, coach, this plan week,

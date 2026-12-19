@@ -1,8 +1,10 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import Link from 'next/link';
 import { ChevronLeft, ChevronRight, Users } from 'lucide-react';
 import { useApi } from '@/lib/api';
+import { useFeature } from '@/lib/features/use-feature';
 import { cn, israelToday } from '@/lib/utils';
 import { SizedImg } from '@/components/SizedImg';
 import { SkeletonList } from '@/components/ui';
@@ -37,6 +39,8 @@ export default function PracticeAttendancePage() {
   const pr = monthRange(ym.m === 0 ? ym.y - 1 : ym.y, ym.m === 0 ? 11 : ym.m - 1);
   const month = useApi<AttendanceData>(view.v === 'month' || view.v === 'numbers' || (view.v === 'day' && view.from === 'month') ? `/api/attendance/real?from=${mr.from}&to=${mr.to}` : null);
   const prev = useApi<AttendanceData>(view.v === 'numbers' ? `/api/attendance/real?from=${pr.from}&to=${pr.to}` : null);
+  // The session review (lib/session-review): what the runners said about Tuesday's and Friday's session and the week.
+  const reviewsOn = useFeature('session_review');
   const shift = (d: number) => setYm(({ y, m }) => { const t = y * 12 + m + d; return { y: Math.floor(t / 12), m: t % 12 }; });
 
   return (
@@ -45,6 +49,11 @@ export default function PracticeAttendancePage() {
         <>
           <h1 className="flex items-center gap-2 text-2xl font-black text-ink-900"><Users className="h-6 w-6 text-brand-600" /> נוכחות באימון</h1>
           <p className="mt-0.5 text-[13px] font-semibold text-ink-400">מי באמת רץ עם הקבוצה — לפי ה־GPS</p>
+          {reviewsOn && (
+            <Link href="/dashboard/session-reviews" className="mt-1 inline-flex min-h-[44px] items-center text-[14px] font-extrabold text-brand-600">
+              ⭐ משוב הרצים: אימוני איכות, ארוכות ושבועות
+            </Link>
+          )}
           <div className="mt-3 flex rounded-xl bg-ink-900/[0.07] p-[3px]" role="tablist">
             {(['week', 'month'] as const).map((v) => (
               <button key={v} type="button" role="tab" aria-selected={view.v === v} onClick={() => setView({ v })}
