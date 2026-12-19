@@ -13058,5 +13058,57 @@
     "unreachableBody": "{kinds} — no recipient has a registered device, or the recipient turned the management channel off.",
     "unreachableTitle": "{count, plural, one {# alert won't reach anyone} other {# alerts won't reach anyone}}",
     "whoGetsCaption": "Who receives each alert"
+  },
+  "planVerify": {
+    "title": "Check against the file",
+    "experimental": "Experimental · doesn't block publishing",
+    "intro": "Every number in the plan checked against the file itself, no AI involved. Green = identical to the file, nothing to review.",
+    "failed": "Couldn't check against the file right now.",
+    "checking": "Checking the plan against the file…",
+    "noTextLayer": "The file has no text layer — check by hand",
+    "dayNotInFile": "This day wasn't found in the file",
+    "matchedLine": "{matched} of {total} numbers · {pages}",
+    "pagesRange": "pages {range}",
+    "pageOne": "page {page}",
+    "pack": "Pack {n}",
+    "inFile": "In the file:",
+    "inPlan": "In the plan:",
+    "samePacks": "Same in all three packs",
+    "provenCount": "{n} proven",
+    "approxCount": "{n} approximate",
+    "differsCount": "{n} different",
+    "uncheckedCount": "{n} unchecked",
+    "level": {
+      "proven": "Proven",
+      "approx": "Approx.",
+      "differs": "Different",
+      "unchecked": "Unchecked"
+    },
+    "kind": {
+      "note": "Only in the note: the watch won't count or alert",
+      "approx": "A range in the file, one value in the plan",
+      "inferred": "The plan filled in a value the file doesn't state",
+      "missing": "In the file, not in the plan",
+      "extra": "In the plan, not in the file",
+      "changed": "Differs from the file"
+    },
+    "day": {
+      "0": "Sunday",
+      "1": "Monday",
+      "2": "Tuesday",
+      "3": "Wednesday",
+      "4": "Thursday",
+      "5": "Friday",
+      "6": "Saturday"
+    },
+    "short": {
+      "0": "Su",
+      "1": "Mo",
+      "2": "Tu",
+      "3": "We",
+      "4": "Th",
+      "5": "Fr",
+      "6": "Sa"
+    }
   }
 }
