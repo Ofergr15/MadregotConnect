@@ -3,6 +3,7 @@ import type { Db, MeetupRow } from './meetups-server';
 import { chatExpired, inSoonWindow, matchGroupActivities } from './together';
 
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
+import { readIn } from '@/lib/cron/tick-batch';
 import { swallow } from '@/lib/errors/swallowed';
 /**
  * The three Run-together jobs on cron/tick (every 5 min). Each is idempotent:
@@ -46,19 +47,29 @@ export async function purgeExpiredChats(db: Db, now: { date: string; minute: num
 export async function linkGroupRuns(db: Db, today: string): Promise<number> {
   const { data } = await db.from('run_meetups').select('*').gte('date', addDaysIso(today, -2)).lte('date', today).eq('status', 'open');
   const meetups = (data || []) as MeetupRow[];
+  // Who is going, then their runs: one read each for every meetup in the window, not two per
+  // meetup (Sentry WEB-6). matchGroupActivities keeps each meetup to its own people and day.
+  const reqs = await readIn<{ meetup_id: string; athlete_id: string }>('meetup requests', meetups.map((m) => m.id), (chunk, from, to) => db
+    .from('run_meetup_requests').select('meetup_id, athlete_id').in('meetup_id', chunk).eq('status', 'accepted')
+    .order('id').range(from, to));
+  const groups = meetups
+    .map((m) => ({ m, goingIds: [...new Set([m.host_athlete_id, ...reqs.filter((r) => r.meetup_id === m.id).map((r) => r.athlete_id)])] }))
+    .filter((g) => g.goingIds.length >= 2);
+  if (!groups.length) return 0;
+  const days = groups.map((g) => g.m.date).sort();
+  const acts = (await readIn<{ id: string; athlete_id: string; start_time: string; start_lat: number | null; start_lng: number | null }>(
+    'meetup runs', groups.flatMap((g) => g.goingIds), (chunk, from, to) => db
+      .from('athlete_activities').select('id, athlete_id, start_time, start_lat, start_lng').or(RUNS_ONLY_OR)
+      .in('athlete_id', chunk).gte('start_time', `${days[0]}T00:00:00`).lte('start_time', `${days[days.length - 1]}T23:59:59`)
+      .order('start_time').order('id').range(from, to),
+  )).map((a) => ({
+    id: a.id, athleteId: a.athlete_id, startTime: a.start_time,
+    startLat: a.start_lat == null ? null : Number(a.start_lat), startLng: a.start_lng == null ? null : Number(a.start_lng),
+  }));
   let linked = 0;
-  for (const m of meetups) {
-    const { data: reqs } = await db.from('run_meetup_requests').select('athlete_id').eq('meetup_id', m.id).eq('status', 'accepted');
-    const goingIds = [...new Set([m.host_athlete_id, ...((reqs || []) as Array<{ athlete_id: string }>).map((r) => r.athlete_id)])];
-    if (goingIds.length < 2) continue;
-    const { data: acts } = await db.from('athlete_activities').select('id, athlete_id, start_time, start_lat, start_lng').or(RUNS_ONLY_OR)
-      .in('athlete_id', goingIds).gte('start_time', `${m.date}T00:00:00`).lte('start_time', `${m.date}T23:59:59`);
+  for (const { m, goingIds } of groups) {
     const rows = matchGroupActivities(
-      { date: m.date, startTime: m.start_time, lat: m.lat ?? null, lng: m.lng ?? null, goingIds },
-      ((acts || []) as Array<{ id: string; athlete_id: string; start_time: string; start_lat: number | null; start_lng: number | null }>).map((a) => ({
-        id: a.id, athleteId: a.athlete_id, startTime: a.start_time,
-        startLat: a.start_lat == null ? null : Number(a.start_lat), startLng: a.start_lng == null ? null : Number(a.start_lng),
-      })),
+      { date: m.date, startTime: m.start_time, lat: m.lat ?? null, lng: m.lng ?? null, goingIds }, acts,
     );
     // A group run is two or more people who actually ran it together.
     if (rows.length < 2) continue;

@@ -504,3 +504,73 @@ describe('routing — injected db, empty reads and the kind catalogue', () => {
     }
   });
 });
+
+/**
+ * What is left once the module and the plain sends are pinned (issue #261): the
+ * `null` / `[]` / runner-row rules where `notifyStaff` adds its own people, and
+ * an owner lookup that throws after the admins were already found.
+ */
+describe('null vs [] vs runner row — extra recipients, inbox rows, a throwing owner lookup', () => {
+  const OFF: Array<[string, string, boolean]> = [
+    ['feedback_alert', 'admin', false],
+    ['feedback_alert', 'coach', false],
+    ['feedback_alert', 'academy_coach', false],
+  ];
+  const HOLDERS: Record<string, string> = { admin: 'admin-1', coach: 'coach-1', runner: 'runner-1' };
+  /** Answers each athletes query with the people who really hold the role asked for. */
+  const club = (triples: Array<[string, string, boolean]>) => {
+    answer = (q) => {
+      if (q.table === 'notification_routing') return { data: rows(triples), error: null };
+      if (q.column !== 'role') return { data: [], error: null };
+      const wanted = Array.isArray(q.values) ? (q.values as string[]) : [q.value as string];
+      return { data: wanted.filter((r) => HOLDERS[r]).map((r) => ({ id: HOLDERS[r] })), error: null };
+    };
+  };
+  const send = (extraRecipientIds?: string[]) => notifyStaff({
+    kind: 'feedback_alert',
+    url: '/dashboard',
+    tag: 'feedback_alert',
+    category: 'management',
+    copy: () => ({ title: 'x', body: 'y' }),
+    extraRecipientIds,
+  });
+  const inboxIds = () =>
+    (push.persistNotifications.mock.calls as unknown as Array<[Array<{ athleteId: string }>]>)
+      .flatMap(([inbox]) => inbox.map((r) => r.athleteId));
+
+  it('[]: the extra people still get it, and the admins are not added back', async () => {
+    club(OFF);
+    await expect(send(['manager-1'])).resolves.toEqual({ recipients: 1, sent: 0 });
+    expect(inboxIds()).toEqual(['manager-1']);
+    expect(athletesCalls()).toHaveLength(0);
+  });
+
+  it('null: the extra people are added to the admin fallback, each once', async () => {
+    club([]);
+    await expect(send(['manager-1', 'admin-1'])).resolves.toEqual({ recipients: 2, sent: 0 });
+    expect(inboxIds()).toEqual(['admin-1', 'manager-1']);
+  });
+
+  it('a runner row beside a coach row gives the runner no push and no inbox row', async () => {
+    club([['feedback_alert', 'runner', true], ['feedback_alert', 'coach', true]]);
+    await expect(send()).resolves.toEqual({ recipients: 1, sent: 0 });
+    expect(push.subscriptionsForAthletes).toHaveBeenCalledWith(['coach-1']);
+    expect(inboxIds()).toEqual(['coach-1']);
+  });
+
+  it('a runner row switched off is ignored too: null, not "configured to nobody"', async () => {
+    club([['feedback_alert', 'runner', false]]);
+    await expect(recipientsForKind('feedback_alert')).resolves.toBeNull();
+    await send();
+    expect(inboxIds()).toEqual(['admin-1']);
+  });
+
+  it('is null when the owner lookup throws, so the caller falls back', async () => {
+    answer = (q) => {
+      if (q.table === 'notification_routing') return { data: rows([['feedback_alert', 'admin', true]]), error: null };
+      if (q.column === 'email') throw new Error('connection refused');
+      return { data: [{ id: 'admin-1' }], error: null };
+    };
+    await expect(recipientsForKind('feedback_alert')).resolves.toBeNull();
+  });
+});

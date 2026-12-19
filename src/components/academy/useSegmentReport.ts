@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { apiHeaders } from '@/lib/api';
 import type { SegmentReport, SegmentVerdict } from '@/lib/academy/segments';
 import type { EffortReport } from '@/lib/academy/segments';
@@ -25,14 +26,25 @@ export interface SegmentReportState {
   reason: string | null;
 }
 
+/**
+ * The route's own reason, or the message key of ours. The key is translated on the way
+ * out and not inside the effect, so the effect doesn't depend on `t` and a new
+ * translator never refetches.
+ */
+type LoadState = Omit<SegmentReportState, 'reason'> & {
+  reason: string | null;
+  reasonKey: 'segmentsUnavailable' | 'segmentsLoadFailed' | null;
+};
+
 export function useSegmentReport(
   athleteId: string | null,
   date: string | null,
   /** False keeps it from firing for a row nobody has opened. */
   enabled = true,
 ): SegmentReportState {
-  const [state, setState] = useState<SegmentReportState>({
-    loading: false, segments: null, report: null, efforts: null, activityId: null, reason: null,
+  const t = useTranslations('academyCompliance');
+  const [state, setState] = useState<LoadState>({
+    loading: false, segments: null, report: null, efforts: null, activityId: null, reason: null, reasonKey: null,
   });
 
   useEffect(() => {
@@ -59,11 +71,12 @@ export function useSegmentReport(
           },
           efforts: data.efforts || null,
           activityId: data.activityId ?? null,
-          reason: data.aligned ? null : (data.reason || 'נתוני מקטעים לא זמינים'),
+          reason: data.aligned ? null : (data.reason || null),
+          reasonKey: data.aligned || data.reason ? null : 'segmentsUnavailable',
         });
       } catch {
         if (!cancelled) {
-          setState(s => ({ ...s, loading: false, reason: 'טעינת המקטעים נכשלה' }));
+          setState(s => ({ ...s, loading: false, reason: null, reasonKey: 'segmentsLoadFailed' }));
         }
       }
     })();
@@ -73,5 +86,6 @@ export function useSegmentReport(
     return () => { cancelled = true; };
   }, [athleteId, date, enabled]);
 
-  return state;
+  const { reasonKey, ...rest } = state;
+  return { ...rest, reason: reasonKey ? t(reasonKey) : rest.reason };
 }

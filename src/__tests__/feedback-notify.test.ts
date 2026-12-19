@@ -38,11 +38,13 @@ function fakeDb(opts: {
     scheduled_notifications: opts.ledger ?? [],
   };
   const feedbackSelects: string[] = [];
+  const ledgerReads = { n: 0 };
 
   const from = (table: string) => {
     const filters: ((r: Row) => boolean)[] = [];
     let columns: string[] = [];
     const run = () => {
+      if (table === 'scheduled_notifications') ledgerReads.n += 1;
       if (table === 'scheduled_notifications' && opts.ledgerReadError) {
         return { data: null, count: null, error: opts.ledgerReadError };
       }
@@ -67,6 +69,9 @@ function fakeDb(opts: {
         return query;
       },
       eq(col: string, v: unknown) { filters.push((r) => r[col] === v); return query; },
+      in(col: string, vs: unknown[]) { filters.push((r) => vs.includes(r[col])); return query; },
+      order() { return query; },
+      range() { return query; },
       not(col: string, _op: string, v: unknown) { filters.push((r) => (r[col] ?? null) !== v); return query; },
       gte(col: string, v: string) {
         filters.push((r) => typeof r[col] === 'string' && (r[col] as string) >= v);
@@ -80,7 +85,7 @@ function fakeDb(opts: {
     return query;
   };
 
-  return { db: { from } as unknown as Db, ledger: tables.scheduled_notifications, feedbackSelects };
+  return { db: { from } as unknown as Db, ledger: tables.scheduled_notifications, feedbackSelects, ledgerReads };
 }
 
 const report = (over: Partial<ResolvedReportRow> = {}): ResolvedReportRow => ({
@@ -238,6 +243,14 @@ describe('reconcileResolvedReports', () => {
     expect(await reconcileResolvedReports(db, NOW))
       .toEqual({ available: true, considered: 2, sent: 1, ids: ['r2'] });
     expect((await reconcileResolvedReports(db, NOW)).ids).toEqual(['r1']);
+  });
+
+  it('asks the ledger once for all the reports already told (Sentry WEB-6)', async () => {
+    const ids = Array.from({ length: 30 }, (_, i) => `r${i}`);
+    const { db, ledgerReads } = fakeDb({ feedback: ids.map((id) => closed(id)), ledger: ids.map((id) => ledgerRow(id)) });
+    expect(await reconcileResolvedReports(db, NOW))
+      .toEqual({ available: true, considered: 30, sent: 0, ids: [] });
+    expect(ledgerReads.n).toBe(1);
   });
 
   it('sends nothing while the ledger is unreadable', async () => {

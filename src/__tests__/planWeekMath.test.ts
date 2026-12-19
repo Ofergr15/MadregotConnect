@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
   planDayKey,
+  getDisplayWeekStart,
   formatPlanWeekRange,
   dedupeWorkoutsByDay,
   computeStepDistance,
@@ -32,6 +33,159 @@ describe('planDayKey', () => {
     // same on a UTC server and in any viewer's browser — a local-Date version of
     // this returned 2026-10-30 for the last day of that week.
     expect(planDayKey('2026-10-25', 6)).toBe('2026-10-31');
+  });
+
+  describe('week boundaries', () => {
+    it('Saturday (6) is the last day of the week; the next Sunday is the next weekStart', () => {
+      // Israel week: Sunday 0 … Saturday 6. Sat→Sun crosses into the next plan week.
+      expect(planDayKey('2026-12-13', 6)).toBe('2026-12-19');
+      expect(planDayKey('2026-12-20', 0)).toBe('2026-12-20');
+      expect(planDayKey('2026-12-13', 6)).not.toBe(planDayKey('2026-12-20', 0));
+    });
+
+    it('the seven days of a week are consecutive and distinct', () => {
+      const days = [0, 1, 2, 3, 4, 5, 6].map((n) => planDayKey('2026-12-13', n));
+      expect(days).toEqual([
+        '2026-12-13', '2026-12-14', '2026-12-15', '2026-12-16',
+        '2026-12-17', '2026-12-18', '2026-12-19',
+      ]);
+    });
+
+    it('does not validate dayOfWeek: 7 is the next Sunday, -1 the previous Saturday', () => {
+      // Pinned current behaviour: out-of-range days spill into the neighbouring week
+      // instead of throwing. dayOfWeek 7 of one week === dayOfWeek 0 of the next.
+      expect(planDayKey('2026-12-13', 7)).toBe('2026-12-20');
+      expect(planDayKey('2026-12-13', 7)).toBe(planDayKey('2026-12-20', 0));
+      expect(planDayKey('2026-12-13', -1)).toBe('2026-12-12');
+    });
+
+    it('does not require weekStart to be a Sunday (a Monday start just offsets from Monday)', () => {
+      // The function is week-start agnostic; the Sunday convention lives in
+      // getDisplayWeekStart. A Monday weekStart yields Monday + n.
+      expect(planDayKey('2026-12-14', 0)).toBe('2026-12-14');
+      expect(planDayKey('2026-12-14', 6)).toBe('2026-12-20');
+    });
+  });
+
+  describe('month and year boundaries', () => {
+    it('carries across the year end', () => {
+      // Week of Sun 27.12.2026 – Sat 02.01.2027.
+      expect([0, 1, 2, 3, 4, 5, 6].map((n) => planDayKey('2026-12-27', n))).toEqual([
+        '2026-12-27', '2026-12-28', '2026-12-29', '2026-12-30',
+        '2026-12-31', '2027-01-01', '2027-01-02',
+      ]);
+    });
+
+    it('carries across a month end, including February in leap and non-leap years', () => {
+      expect(planDayKey('2026-11-29', 2)).toBe('2026-12-01');
+      expect(planDayKey('2027-02-28', 1)).toBe('2027-03-01'); // 2027 is not a leap year
+      expect(planDayKey('2028-02-27', 2)).toBe('2028-02-29'); // 2028 is
+      expect(planDayKey('2028-02-27', 3)).toBe('2028-03-01');
+    });
+  });
+
+  describe('DST change days in Asia/Jerusalem', () => {
+    // 2026: IST→IDT on Fri 27.03 (02:00 → 03:00), IDT→IST on Sun 25.10 (02:00 → 01:00).
+    // 2027: IST→IDT on Fri 26.03, IDT→IST on Sun 31.10.
+    it('lands on the spring-forward Friday and the day after it', () => {
+      expect(planDayKey('2026-03-22', 5)).toBe('2026-03-27');
+      expect(planDayKey('2026-03-22', 6)).toBe('2026-03-28');
+      expect(planDayKey('2027-03-21', 5)).toBe('2027-03-26');
+    });
+
+    it('lands on the fall-back Sunday when it is the weekStart itself', () => {
+      expect(planDayKey('2026-10-25', 0)).toBe('2026-10-25');
+      expect(planDayKey('2026-10-25', 1)).toBe('2026-10-26');
+      expect(planDayKey('2027-10-31', 0)).toBe('2027-10-31');
+      expect(planDayKey('2027-10-31', 6)).toBe('2027-11-06');
+    });
+
+    it('a week spanning the fall-back starts the Sunday before it and ends on it +6', () => {
+      expect(planDayKey('2026-10-18', 6)).toBe('2026-10-24');
+      expect(planDayKey('2026-10-18', 7)).toBe('2026-10-25');
+    });
+  });
+
+  describe('viewer timezone', () => {
+    const originalTZ = process.env.TZ;
+    afterEach(() => {
+      if (originalTZ === undefined) delete process.env.TZ;
+      else process.env.TZ = originalTZ;
+    });
+
+    it.each(['Asia/Jerusalem', 'America/Los_Angeles', 'Pacific/Kiritimati', 'UTC'])(
+      'answers the same with TZ=%s',
+      (tz) => {
+        process.env.TZ = tz;
+        expect(planDayKey('2026-10-25', 6)).toBe('2026-10-31');
+        expect(planDayKey('2026-03-22', 5)).toBe('2026-03-27');
+        expect(planDayKey('2026-12-27', 5)).toBe('2027-01-01');
+      },
+    );
+  });
+
+  describe('with getDisplayWeekStart (Saturday 20:00 rollover)', () => {
+    // planDayKey takes no clock time; the 20:00 rollover lives in getDisplayWeekStart,
+    // whose output callers then feed to planDayKey. These pin the composed answer.
+    // December is IST (UTC+2): Israel 19:59 = 17:59Z.
+    const todayKey = (now: Date, dow: number) => planDayKey(getDisplayWeekStart(now), dow);
+
+    it('Saturday 19:59 Israel still shows this week: dayOfWeek 6 is today', () => {
+      const now = new Date('2026-12-19T17:59:00Z'); // Sat 19:59 IST
+      expect(getDisplayWeekStart(now)).toBe('2026-12-13');
+      expect(todayKey(now, 6)).toBe('2026-12-19');
+    });
+
+    it('Saturday 20:00 Israel rolls to next week: dayOfWeek 0 is tomorrow', () => {
+      const now = new Date('2026-12-19T18:00:00Z'); // Sat 20:00 IST
+      expect(getDisplayWeekStart(now)).toBe('2026-12-20');
+      expect(todayKey(now, 0)).toBe('2026-12-20');
+      expect(todayKey(now, 6)).toBe('2026-12-26');
+    });
+
+    it('Saturday 23:59 Israel is still rolled; Sunday 00:00 is the same week', () => {
+      expect(getDisplayWeekStart(new Date('2026-12-19T21:59:00Z'))).toBe('2026-12-20');
+      expect(getDisplayWeekStart(new Date('2026-12-19T22:00:00Z'))).toBe('2026-12-20');
+      expect(todayKey(new Date('2026-12-19T22:00:00Z'), 0)).toBe('2026-12-20');
+    });
+
+    it('late Saturday night UTC that is already Sunday in Israel uses Israel time', () => {
+      // 23:30Z Saturday = 01:30 Sunday IST. A UTC-clock reading would say Saturday.
+      expect(getDisplayWeekStart(new Date('2026-12-19T23:30:00Z'))).toBe('2026-12-20');
+    });
+
+    it('Friday 23:59 Israel does not roll', () => {
+      expect(getDisplayWeekStart(new Date('2026-12-18T21:59:00Z'))).toBe('2026-12-13');
+    });
+
+    it('rolls across the year end', () => {
+      // Sat 02.01.2027 20:00 IST → week of Sun 03.01.2027.
+      const now = new Date('2027-01-02T18:00:00Z');
+      expect(getDisplayWeekStart(now)).toBe('2027-01-03');
+      expect(todayKey(now, 0)).toBe('2027-01-03');
+      // And one minute earlier it is still the week that started in 2026.
+      expect(getDisplayWeekStart(new Date('2027-01-02T17:59:00Z'))).toBe('2026-12-27');
+    });
+
+    it('uses IDT (UTC+3) in summer: 20:00 Israel is 17:00Z', () => {
+      expect(getDisplayWeekStart(new Date('2026-08-29T16:59:00Z'))).toBe('2026-08-23');
+      expect(getDisplayWeekStart(new Date('2026-08-29T17:00:00Z'))).toBe('2026-08-30');
+    });
+
+    it('the fall-back Sunday itself, before and after 02:00 IDT → 01:00 IST', () => {
+      // Sun 25.10.2026 00:30 IDT (= Sat 21:30Z) and 01:30 IST (= Sat 23:30Z): both Sunday.
+      expect(getDisplayWeekStart(new Date('2026-10-24T21:30:00Z'))).toBe('2026-10-25');
+      expect(getDisplayWeekStart(new Date('2026-10-24T23:30:00Z'))).toBe('2026-10-25');
+      // The Saturday before: 20:00 IDT = 17:00Z rolls; 19:59 IDT does not.
+      expect(getDisplayWeekStart(new Date('2026-10-24T16:59:00Z'))).toBe('2026-10-18');
+      expect(getDisplayWeekStart(new Date('2026-10-24T17:00:00Z'))).toBe('2026-10-25');
+    });
+
+    it('the Saturday after spring-forward rolls at 20:00 IDT', () => {
+      // Sat 28.03.2026 is IDT (UTC+3).
+      expect(getDisplayWeekStart(new Date('2026-03-28T16:59:00Z'))).toBe('2026-03-22');
+      expect(getDisplayWeekStart(new Date('2026-03-28T17:00:00Z'))).toBe('2026-03-29');
+    });
   });
 });
 
