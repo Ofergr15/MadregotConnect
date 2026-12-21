@@ -63,18 +63,35 @@ interface Queued {
  * as a blank screen (feedback #107, /dashboard at 07:45 — a slow first load, not an
  * empty page). Loading is now re-checked later and reported as its own finding.
  */
-function screenState(): 'empty' | 'loading' | false {
-  const main = document.querySelector('main');
+export function screenState(doc: Document = document): 'empty' | 'loading' | false {
+  const main = doc.querySelector('main');
   if (!main) return false;
-  const hasText = (main.textContent || '').trim().length > 1;
-  const hasPicture = !!main.querySelector('img, svg, canvas, video');
-  if (hasText || hasPicture) return false;
+  if (hasContent(main)) return false;
   // A full-screen flow draws in a modal on <body>, outside <main> (the one-day session
   // editor's FlowOverlay): the page is that modal, so it is what gets measured. Read
   // as empty, it filed every open of /dashboard/day-session as a blank page (10-17..18).
-  const modal = document.querySelector('body > [role="dialog"][aria-modal="true"]');
-  if (modal && ((modal.textContent || '').trim().length > 1 || modal.querySelector('img, svg, canvas, video'))) return false;
+  // Every such layer is read, not only the first: an empty sheet left on <body> ahead of
+  // the screen's own overlay hid it again. `data-screen` is the same thing said by a
+  // screen that draws itself on <body> without a dialog (the release rehearsal: an
+  // iframe and its bar, R22 G3 #128).
+  const layers = doc.querySelectorAll('body > [role="dialog"][aria-modal="true"], body > [data-screen]');
+  for (const layer of Array.from(layers)) if (hasContent(layer)) return false;
   return main.querySelector('[role="status"], [aria-busy="true"]') ? 'loading' : 'empty';
+}
+
+/** Text, or a picture: a map or a photo with no text around it is a page that rendered. */
+function hasContent(el: Element): boolean {
+  return (el.textContent || '').trim().length > 1 || !!el.querySelector('img, svg, canvas, video, iframe');
+}
+
+/**
+ * Whether a measurement now says anything about the PAGE. A phone in the background
+ * or offline (opened from a push, then put away; a tunnel) leaves a screen waiting on
+ * data it cannot get, and that is the phone, not a bug: the same rule as the network
+ * drops in #126. The detector's own evidence said it could not tell these apart.
+ */
+export function probeMayReport(doc: Document = document, nav: Pick<Navigator, 'onLine'> = navigator): boolean {
+  return doc.visibilityState === 'visible' && nav.onLine !== false;
 }
 
 /** A page still on its spinner this long after the route settled is stuck, not slow. */
@@ -324,6 +341,7 @@ export function ClientEventReporter() {
     let again: ReturnType<typeof setTimeout> | null = null;
     const t = setTimeout(() => {
       try {
+        if (!probeMayReport()) return;
         const first = screenState();
         if (first === 'empty') fire('empty');
         // Still on its spinner: look again later, and say which it turned out to be.
@@ -331,7 +349,7 @@ export function ClientEventReporter() {
           again = setTimeout(() => {
             try {
               const later = screenState();
-              if (later) fire(later);
+              if (later && probeMayReport()) fire(later);
             } catch { /* never break the page */ }
           }, STILL_LOADING_MS - BLANK_AFTER_MS);
         }

@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { GraduationCap } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useApi } from '@/lib/api';
-import { EmptyState, Sheet, SkeletonList } from '@/components/ui';
+import { EmptyState, LoadError, Sheet, SkeletonList } from '@/components/ui';
 import { academyBoardUrl, type BoardView } from '@/lib/academy/deep-links';
 import { joinNames } from '@/lib/academy/members';
 import { weekStartOf } from '@/lib/academy/pmc';
@@ -49,7 +49,7 @@ export function TraineeBoard({ athleteId, view, openDate, openThread = false }: 
   const [viewingAs] = useState(isViewingPerson);
   useHideShellHeader(!viewingAs);
 
-  const { data, isLoading } = useApi<TraineeHome>(athleteId ? `/api/academy/me?athleteId=${encodeURIComponent(athleteId)}` : null);
+  const { data, isLoading, error, mutate } = useApi<TraineeHome>(athleteId ? `/api/academy/me?athleteId=${encodeURIComponent(athleteId)}` : null);
 
   const go = useCallback((next: { view?: BoardView; open?: string | null }) => {
     router.replace(academyBoardUrl({ view: next.view ?? view, open: next.open ?? null }), { scroll: false });
@@ -61,6 +61,9 @@ export function TraineeBoard({ athleteId, view, openDate, openThread = false }: 
   if (athleteId === null || (!!athleteId && isLoading && !data)) {
     return <div className="p-4"><SkeletonList count={6} /></div>;
   }
+  // A failed read is not "not a member" and not an empty week: it was drawn as the
+  // trainee's home with nothing in it (R22 G3 #141). Said, with a retry.
+  if (!data && error) return <LoadError onRetry={() => { void mutate(); }} />;
   if (!athleteId || (data && !data.isMember)) {
     return <EmptyState icon={GraduationCap} title={t('notMemberTitle')} description={t('notMemberDesc')} />;
   }

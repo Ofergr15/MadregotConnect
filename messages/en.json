@@ -8973,7 +8973,9 @@
   "staffOnly": {
     "title": "This screen is for the club's staff",
     "body": "If you need access, ask your coach.",
-    "back": "Back to the feed"
+    "back": "Back to the feed",
+    "adminTitle": "This screen is for the club's admins",
+    "adminBody": "If you need access, ask the club's admins."
   },
   "weekSetup": {
     "title": "Week setup",
