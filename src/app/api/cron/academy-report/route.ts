@@ -5,6 +5,7 @@ import { sendAcademyWeeklyReport } from '@/lib/email';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
 import { israelNow } from '@/lib/utils';
 import { cronPaused } from '@/lib/cron-pause';
+import { cronAuthDenied } from '@/lib/cron/auth';
 import { createServerClient } from '@/lib/supabase/server';
 import { allAcademyTraineeIds } from '@/lib/academy/book-server';
 import { sweepActivityLoads, type SweepResult } from '@/lib/academy/load-server';
@@ -29,13 +30,8 @@ export const maxDuration = 60;
  */
 async function run(request: Request) {
   if (await cronPaused()) return NextResponse.json({ paused: true });
-  const cronSecret = process.env.CRON_SECRET;
-  if (cronSecret) {
-    const authHeader = request.headers.get('authorization');
-    if (authHeader !== `Bearer ${cronSecret}`) {
-      return NextResponse.json({ error: 'Unauthorized', code: 'unauthenticated' }, { status: 401 });
-    }
-  }
+  const denied = cronAuthDenied(request);
+  if (denied) return denied;
 
   // A failed report must not cost the trainees their nightly loads, nor the reverse.
   let report: Record<string, unknown>;
