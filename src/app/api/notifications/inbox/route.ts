@@ -185,12 +185,11 @@ export async function GET(request: Request) {
     clubPostsRead.catch(() => {});
     // S2: group chat as its own channel (club switch, off = the old rule). Never rejects.
     const groupChatOpts = groupChatKindOptions(supabase);
-    // Who the caller may see, and the read-sync state (a flag, then its row): both depend only on
-    // the caller, so they start here with the rest instead of after the rows (R22 G2: they were
-    // four more sequential round trips at the end of every inbox open). Awaited where they were.
+    // Who the caller may see depends only on the caller, so it starts here with the rest instead
+    // of after the rows (R22 G2: two more sequential round trips on every inbox open). Awaited
+    // where it was.
     const visRead = callerVisibility(supabase, caller);
     visRead.catch(() => {});
-    const readStateRead = readStateIfOn(supabase, athleteId);
 
     // `role` for the mute rule below — see countsTowardBadge in push.ts. notifications_seen_at
     // is migration 213; before it is pasted, the select without it (old cutoff).
@@ -276,7 +275,7 @@ export async function GET(request: Request) {
 
     // notif_read_sync (owner 13.12 F3, off = no read, the answer as before): "mark all as read" from any
     // device — each inbox's last-seen (migration 417) turns the rows it covers read. Only unread → read.
-    const readState = await readStateRead;
+    const readState = await readStateIfOn(supabase, athleteId);
     if (readState) items = applyReadState(items, readState);
 
     return NextResponse.json({ items, unread: items.filter((i) => i.unread).length, ...(readState ? { unreadByInbox: unreadCounts(items) } : {}) });
