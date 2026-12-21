@@ -15,15 +15,14 @@
  *      does, and stamps seen_at there). This read stamps nothing.
  */
 
-import type { SupabaseClient } from '@supabase/supabase-js';
 import type { VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { isMissingTable } from '@/lib/supabase/schema-drift';
 import { PAIN_SELECT, runnersCallerSeesAsStaff, shapePain, type PainRow } from './pain-server';
 import { sortTriage, triageCounts, triageOf, type Triage, type TriageState } from './pain-triage';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Db = SupabaseClient<any, any, any>;
+/** The same client type the shared staff gate takes (keeps this file off the no-any ratchet). */
+type Db = Parameters<typeof runnersCallerSeesAsStaff>[0];
 
 export const TRIAGE_STATUSES = ['open', 'withdrawn'];
 
