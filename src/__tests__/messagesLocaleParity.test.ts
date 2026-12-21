@@ -70,6 +70,60 @@ describe('messages/he.json ↔ messages/en.json', () => {
     });
     expect(blank).toEqual([]);
   });
+
+  // Keys whose text is in the OTHER language on purpose. Anything else in the
+  // wrong script is a translation that was pasted and never translated.
+  const HEBREW_IN_EN: Record<string, string> = {
+    'locale.switchLabel': 'the switch names its target language in that language',
+    'locale.switchTitle': 'same',
+    'locale.switchTo': 'same',
+    'legalPages.privacy.switchTo': 'same',
+    'legalPages.support.switchTo': 'same',
+    'notificationPrefs.languageHeader': 'bilingual on purpose (see below)',
+    'notificationPrefs.languageActive': 'bilingual on purpose (see below)',
+    'workoutBook.quickHint': 'examples of the quick-text parser, whose keywords are Hebrew',
+    'emailCodeSheet.helpMessage': 'prefilled WhatsApp message to the club, which reads Hebrew',
+  };
+  const HEBREW_IN_EN_PREFIXES = ['install.permissionPreview.ios-he.', 'install.permissionPreview.android-he.'];
+  const LATIN_IN_HE: Record<string, string> = {
+    'athletes.whatsApp': 'brand', 'planner.garmin': 'brand', 'settings.google': 'brand',
+    'settings.garmin': 'brand', 'profile.garminConnect': 'brand', 'profile.strava': 'brand',
+    'onbFunnel.source.strava-login': 'brand', 'shareSheet.brandWordmark': 'brand',
+    'patrick.flow_github': 'dev tool', 'patrick.flow_testflight': 'dev tool',
+    'settings.fixBranchPlaceholder': 'git term', 'settings.fixCommitPlaceholder': 'git term',
+    'onboarding.garminEmailPlaceholder': 'an e-mail address', 'legalPages.contactEmail': 'an e-mail address',
+    'activities.vo2max': 'metric name', 'activities.hrZone5': 'metric name', 'runAnalysis.te_VO2MAX': 'metric name',
+    'locale.switchTitle': 'the switch names its target language in that language',
+    'locale.switchTo': 'same', 'legalPages.privacy.switchTo': 'same', 'legalPages.support.switchTo': 'same',
+  };
+  const LATIN_IN_HE_PREFIXES = ['install.permissionPreview.ios-en.', 'install.permissionPreview.android-en.'];
+  const HEBREW = /[֐-׿]/;
+  // Arrays may hold objects (legalPages.*.sections are [{ title, body }]).
+  const text = (v: string | string[]) =>
+    Array.isArray(v) ? v.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join(' ') : v;
+  // Strip ICU arguments and rich tags before looking for English words.
+  const prose = (v: string | string[]) => text(v).replace(/\{[^{}]*\}/g, '').replace(/<[^>]*>/g, '');
+
+  it('has no Hebrew in en.json outside the deliberate keys', () => {
+    const leaked = Object.keys(EN)
+      .filter((k) => HEBREW.test(text(EN[k])))
+      .filter((k) => !(k in HEBREW_IN_EN) && !HEBREW_IN_EN_PREFIXES.some((p) => k.startsWith(p)));
+    expect(leaked).toEqual([]);
+  });
+
+  it('has no untranslated English in he.json outside brands and the deliberate keys', () => {
+    const leaked = Object.keys(HE)
+      .filter((k) => !HEBREW.test(text(HE[k])) && /[A-Za-z]{3,}/.test(prose(HE[k])))
+      .filter((k) => !(k in LATIN_IN_HE) && !LATIN_IN_HE_PREFIXES.some((p) => k.startsWith(p)));
+    expect(leaked).toEqual([]);
+  });
+
+  it('lists no stale exception', () => {
+    // An exception for a key that no longer exists, or that is now in the right
+    // script, should be removed rather than kept as a silent pass.
+    expect(Object.keys(HEBREW_IN_EN).filter((k) => !(k in EN) || !HEBREW.test(text(EN[k])))).toEqual([]);
+    expect(Object.keys(LATIN_IN_HE).filter((k) => !(k in HE) || HEBREW.test(text(HE[k])))).toEqual([]);
+  });
 });
 
 describe('notificationPrefs', () => {
