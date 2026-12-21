@@ -40,7 +40,7 @@ planVerdict|null, qualityName|null }`.
 - `lapBands[].hr` is a lap's average heart rate and is visible to teammates unless the athlete hid heart rate.
 - `planVerdict` only appears on the viewer's own runs, or for staff. Treat it as optional. When present it is
   `{ activityId, status, score|null, direction, workoutName|null, plannedKm|null, plannedType|null,
-  mainBlock|null, partsNotReps?, matchedLane?, laneSource? }`. `plannedKm` (km, one decimal) and `plannedType` (`long_run` | `intervals` | `tempo` |
+  mainBlock|null, reps|null, blockPaceSec|null, targetPaceSec|null, partsNotReps?, matchedLane?, laneSource? }`. `plannedKm` (km, one decimal) and `plannedType` (`long_run` | `intervals` | `tempo` |
   `fartlek` | `progressive` | `easy` | `rest`, as `classifyWorkout` names it) describe the workout the run was graded
   against, so the card can cap a short run's ring even when the run isn't in the week the app has saved.
 - `planVerdict.mainBlock` is `{ plannedKm: number|null, ranKm: number|null } | null`: the session's main block, the
@@ -49,6 +49,13 @@ planVerdict|null, qualityName|null }`.
   is how much of it was run, one decimal; null when unknown. A 2 km warm-up + 10 km tempo reads `{ 10, 10 }`, not
   12; stopping 6 km into the tempo reads `ranKm: 6`. `mainBlock` is null when there is no main block (a one-step
   plan such as an easy run, where the block would be the whole run, or nothing could be located).
+- `planVerdict.reps` is `{ inBand: number, total: number } | null`: the main block's repeats. `total` is how many the
+  plan asked for, `inBand` how many of them were run inside the target pace band (the grading tolerance included).
+  From the watch's own step when the run was a structured workout, else the order-free rep count the run detail
+  and the coach table use. Null when the main block is not a repeat set (fewer than 2) or the laps cannot count it.
+- `planVerdict.blockPaceSec` is the main block's actual average pace and `planVerdict.targetPaceSec` the middle of
+  its planned band, both whole sec/km, each null when unknown. "4:14 מול 4:15" is `{ blockPaceSec: 254,
+  targetPaceSec: 255 }`. They are pace: when the athlete hid pace the whole `planVerdict` is null, these included.
 - This response never contains the raw `laps`, the `splits` or the full GPS track. For those, see `run-details.md`.
 
 ## `POST /api/feed/like { itemId, liked? }`

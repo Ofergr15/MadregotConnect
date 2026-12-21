@@ -190,6 +190,7 @@ describe('GET /api/feed — item shape', () => {
     const verdict = {
       activityId: 'act-1', status: 'graded', score: 64, direction: 'too_slow', workoutName: 'ריצה ארוכה',
       plannedKm: 22, plannedType: 'long_run', mainBlock: { plannedKm: 20, ranKm: 20 },
+      reps: null, blockPaceSec: 268, targetPaceSec: 265,
     };
     verdicts = new Map([['act-1', verdict]]);
     feedRows = [ROW()];
@@ -205,7 +206,7 @@ describe('GET /api/feed — item shape', () => {
     session = member({ athleteId: MATE });
     const base = {
       activityId: 'act-1', status: 'graded', score: 88, direction: 'on_target', workoutName: 'חימום + 10 ק״מ טמפו',
-      plannedKm: 12, plannedType: 'tempo',
+      plannedKm: 12, plannedType: 'tempo', reps: null, blockPaceSec: null, targetPaceSec: null,
     };
     for (const mainBlock of [
       { plannedKm: 10, ranKm: 10 },
@@ -226,7 +227,7 @@ describe('GET /api/feed — item shape', () => {
     const { validate } = await import('@/lib/contracts/json-schema');
     const { IOS_CONTRACT } = await import('./helpers/ios-contract');
     const schema = IOS_CONTRACT.$defs.FeedActivity.properties!.planVerdict;
-    const ok = { activityId: 'a', status: 'graded', score: 90, direction: 'on_target', workoutName: null, plannedKm: 10, plannedType: 'easy', mainBlock: null };
+    const ok = { activityId: 'a', status: 'graded', score: 90, direction: 'on_target', workoutName: null, plannedKm: 10, plannedType: 'easy', mainBlock: null, reps: null, blockPaceSec: null, targetPaceSec: null };
     expect(validate(schema, ok, IOS_CONTRACT.$defs)).toEqual([]);
     const { mainBlock: _mb, ...noMainBlock } = ok;
     expect(validate(schema, noMainBlock, IOS_CONTRACT.$defs)).not.toEqual([]);
@@ -236,6 +237,44 @@ describe('GET /api/feed — item shape', () => {
     const { plannedKm: _km, ...noKm } = ok;
     expect(validate(schema, noKm, IOS_CONTRACT.$defs)).not.toEqual([]);
     expect(validate(schema, { ...ok, plannedType: 'jog' }, IOS_CONTRACT.$defs)).not.toEqual([]);
+  });
+
+  it('planVerdict.reps / blockPaceSec / targetPaceSec: present, null, and pass through as built (native "8/8 · 4:14 מול 4:15")', async () => {
+    session = member({ athleteId: MATE });
+    const base = {
+      activityId: 'act-1', status: 'graded', score: 100, direction: 'on_target', workoutName: '8×1 ק״מ',
+      plannedKm: 12, plannedType: 'intervals', mainBlock: { plannedKm: 8, ranKm: 8 },
+    };
+    for (const extra of [
+      { reps: { inBand: 8, total: 8 }, blockPaceSec: 254, targetPaceSec: 255 },
+      { reps: { inBand: 0, total: 6 }, blockPaceSec: 270, targetPaceSec: 255 },
+      { reps: null, blockPaceSec: 282, targetPaceSec: 283 },
+      { reps: null, blockPaceSec: null, targetPaceSec: null },
+    ]) {
+      verdicts = new Map([['act-1', { ...base, ...extra }]]);
+      feedRows = [ROW()];
+      const body = await (await get()).json();
+      expect(body.items[0].activity.planVerdict).toMatchObject(extra);
+      expectIosContract('feed', body);
+    }
+  });
+
+  it('the iOS contract rejects a planVerdict missing reps/blockPaceSec/targetPaceSec, or a malformed reps', async () => {
+    const { validate } = await import('@/lib/contracts/json-schema');
+    const { IOS_CONTRACT } = await import('./helpers/ios-contract');
+    const schema = IOS_CONTRACT.$defs.FeedActivity.properties!.planVerdict;
+    const ok = {
+      activityId: 'a', status: 'graded', score: 90, direction: 'on_target', workoutName: null, plannedKm: 10,
+      plannedType: 'intervals', mainBlock: null, reps: { inBand: 7, total: 8 }, blockPaceSec: 254, targetPaceSec: 255,
+    };
+    expect(validate(schema, ok, IOS_CONTRACT.$defs)).toEqual([]);
+    for (const key of ['reps', 'blockPaceSec', 'targetPaceSec'] as const) {
+      const { [key]: _gone, ...rest } = ok;
+      expect(validate(schema, rest, IOS_CONTRACT.$defs)).not.toEqual([]);
+    }
+    expect(validate(schema, { ...ok, reps: { inBand: 7 } }, IOS_CONTRACT.$defs)).not.toEqual([]);
+    expect(validate(schema, { ...ok, reps: { inBand: '7', total: 8 } }, IOS_CONTRACT.$defs)).not.toEqual([]);
+    expect(validate(schema, { ...ok, blockPaceSec: '4:14' }, IOS_CONTRACT.$defs)).not.toEqual([]);
   });
 });
 
