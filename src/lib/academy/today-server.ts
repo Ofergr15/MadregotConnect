@@ -44,25 +44,36 @@ export interface TodayParts {
  * for the coverage check. `unread: false` skips the Stream unread count. `inMemoryLoads`
  * prices every run in memory (load-server `athleteLoads`), never pending, never stored.
  */
+/**
+ * The trainee's own row, the first read of `loadTraineeToday` (null when there is none or it
+ * failed). Its own export so GET /api/academy/today can ask it alongside the auth gate — the
+ * row is only used once the gate passed (`opts.me`), and nothing of it is answered otherwise.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function readTraineeRow(supabase: Db, athleteId: string): Promise<any> {
+  const primary = await supabase.from('athletes').select(ME_COLS).eq('id', athleteId).maybeSingle();
+  if (primary.error && isMissingColumn(primary.error)) {
+    const fallback = await supabase.from('athletes').select(ME_COLS_FALLBACK).eq('id', athleteId).maybeSingle();
+    return fallback.error ? null : fallback.data;
+  }
+  return primary.error ? null : primary.data;
+}
+
 export async function loadTraineeToday(
   supabase: Db,
   athleteId: string,
-  opts: { write: boolean; now?: Date; unread?: boolean; inMemoryLoads?: boolean },
+  opts: {
+    write: boolean; now?: Date; unread?: boolean; inMemoryLoads?: boolean;
+    /** `readTraineeRow(supabase, athleteId)` already started by the caller; read here when absent. */
+    me?: Promise<unknown>;
+  },
 ): Promise<{ payload: TraineeToday | { isMember: false }; parts: TodayParts | null }> {
   const now = opts.now ?? new Date();
   const today = israelToday(now);
   const evening = israelNow(now).hour >= EVENING_LOOKAHEAD_HOUR;
 
-  let me: any = null;
-  {
-    const primary = await supabase.from('athletes').select(ME_COLS).eq('id', athleteId).maybeSingle();
-    if (primary.error && isMissingColumn(primary.error)) {
-      const fallback = await supabase.from('athletes').select(ME_COLS_FALLBACK).eq('id', athleteId).maybeSingle();
-      me = fallback.error ? null : fallback.data;
-    } else {
-      me = primary.error ? null : primary.data;
-    }
-  }
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const me: any = await (opts.me ?? readTraineeRow(supabase, athleteId));
   if (!me || !me.is_academy) return { payload: { isMember: false }, parts: null };
 
   // Yesterday (1ג's row names its session) through the day after tomorrow (the evening's
