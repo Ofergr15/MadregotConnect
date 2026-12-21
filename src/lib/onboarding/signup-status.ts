@@ -85,3 +85,27 @@ export function rateLimited(key: string, now = Date.now()): boolean {
 export function __resetRateLimit() {
   hits.clear();
 }
+
+/**
+ * The one-time session on the status poll is for the account that approving THIS request
+ * created, never for one approval took over (an address that already had an account, or got
+ * one before the approval). Those people already have a way in and sign in by code.
+ * The approval stamps the grant as used when it takes a row over (registrations/approve);
+ * this is the second check, on the row itself: it must have been created by the approval
+ * (not before it, allowing for clock skew) and hold no staff role.
+ */
+const NEVER_GRANTED_ROLES = ['admin', 'coach', 'academy_coach', 'academy_manager'];
+const CREATED_SKEW_MS = 2 * 60_000;
+
+export function sessionGrantAllowed(
+  member: { created_at?: string | null; role?: string | null; extra_roles?: unknown },
+  approvedAt: string | null | undefined,
+): boolean {
+  if (member.role && NEVER_GRANTED_ROLES.includes(member.role)) return false;
+  const extra = Array.isArray(member.extra_roles) ? member.extra_roles : [];
+  if (extra.some((r) => typeof r === 'string' && NEVER_GRANTED_ROLES.includes(r))) return false;
+  const created = Date.parse(member.created_at ?? '');
+  const approved = Date.parse(approvedAt ?? '');
+  if (!Number.isFinite(created) || !Number.isFinite(approved)) return false;
+  return created >= approved - CREATED_SKEW_MS;
+}
