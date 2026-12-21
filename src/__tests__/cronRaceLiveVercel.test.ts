@@ -104,7 +104,7 @@ describe('cron/race-live — the Vercel cron (GET) gate', () => {
     flagOn(); openRace();
     const res = await GET(req('GET', `Bearer ${SECRET}`));
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ races: 1, polled: 1, changed: 0, pushed: 0, errors: [] });
+    expect(await res.json()).toEqual({ races: 1, polled: 1, changed: 0, pushed: 0, errors: [], resultsFeed: [] });
     expect(tick).toHaveBeenCalledTimes(1);
   });
 

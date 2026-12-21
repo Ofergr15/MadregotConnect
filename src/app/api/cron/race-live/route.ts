@@ -4,6 +4,7 @@ import { vercelCronGate } from '@/lib/race-live/vercel-cron-gate';
 import { cronPaused } from '@/lib/cron-pause';
 import { internalErrorBody } from '@/lib/api-error';
 import { createServerClient } from '@/lib/supabase/server';
+import { resultsFeedTick } from '@/lib/race-live/results-feed';
 import { withOutboundRun } from '@/lib/outbound/gateway';
 
 export const dynamic = 'force-dynamic';
@@ -24,14 +25,20 @@ async function run(request: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized', code: 'unauthenticated' }, { status: 401 });
   }
   try {
+    // Post-race results cards (task 243): every 10th minute between the freeze and the purge;
+    // a dry run (log only) unless RACE_RESULTS_FEED=on.
+    const withResults = async (tick: Awaited<ReturnType<typeof raceLiveTick>>) => {
+      const results = await resultsFeedTick(createServerClient());
+      return { ...tick, resultsFeed: results.map(({ eventId, dryRun, created, updated, unchanged, failed }) => ({ eventId, dryRun, created, updated, unchanged, failed })) };
+    };
     if (request.method === 'GET') {
       const gate = await vercelCronGate(createServerClient(), Date.now());
       if (!gate.open) return NextResponse.json({ skipped: gate.skipped });
-      const out = await raceLiveTick();
+      const out = await withResults(await raceLiveTick());
       if (out.errors.length) return NextResponse.json({ ...out, error: 'race-live tick reported errors', code: 'race_live_tick_errors' }, { status: 500 });
       return NextResponse.json(out);
     }
-    return NextResponse.json(await raceLiveTick());
+    return NextResponse.json(await withResults(await raceLiveTick()));
   } catch (error) {
     console.error('race-live tick failed', error);
     return NextResponse.json(internalErrorBody('tick failed'), { status: 500 });
