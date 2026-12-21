@@ -59,8 +59,9 @@ function stubGithub(byUrl: Record<string, 'hang' | (() => Response)>) {
     h.events.push(`gh:${url === MAIN_SHA_URL ? 'head' : 'notes'}`);
     const how = byUrl[url];
     if (how === 'hang') {
+      const signal = init?.signal;
       return new Promise<Response>((_ok, fail) => {
-        init?.signal?.addEventListener('abort', () => fail(init.signal?.reason ?? new Error('aborted')));
+        signal?.addEventListener('abort', () => fail(signal.reason ?? new Error('aborted')));
       });
     }
     return Promise.resolve(how ? how() : new Response('nope', { status: 404 }));
