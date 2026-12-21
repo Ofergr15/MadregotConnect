@@ -229,7 +229,7 @@ export async function GET(request: Request) {
     // is neither reads the flow without anybody's address: no member email, no notify address,
     // and an applicant who has no athlete row yet shows a name and a date — not their email or
     // the answers they gave the club. Same rule as redactLead on /api/admin/leads.
-    const seesContacts = caller.canApprove || caller.isSuperUser || hasRole(caller, 'admin');
+    const seesContacts = caller.canApprove || caller.isSuperUser || hasRole(caller, 'admin') || hasRole(caller, 'academy_manager');
 
     const members: EntryQueueMember[] = athletes.map((a) => {
       const id = a.id as string;
