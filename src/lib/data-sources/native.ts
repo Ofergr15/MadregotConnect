@@ -11,7 +11,7 @@
  * booleans and timestamps. (`/api/garmin/ticket-auth` and `/api/garmin/authenticate`
  * still hand the blob to the PWA — unchanged on purpose, a separate decision.)
  */
-import { connectionState, type ConnectionState } from '@/lib/providers/health';
+import { connectionState, garminSyncStopped, type ConnectionState } from '@/lib/providers/health';
 
 /** The custom URL scheme the iOS app registers (ios/Config/Info.plist). */
 export const NATIVE_SCHEME = 'madregot';
@@ -115,6 +115,12 @@ export interface ProviderStatus {
   needsReauth: boolean;
   /** When the current refusal streak began (`*_auth_failed_at`); null unless `needsReauth`. */
   reauthSince: string | null;
+  /**
+   * R22 G1 (feedback 197/155): why `needsReauth` is on. 'refused' = the provider refused the
+   * credential; 'stopped' = Garmin only: no refusal, but no good sync for
+   * GARMIN_STOPPED_AFTER_DAYS (then `reauthSince` is the last good sync). Null when not needed.
+   */
+  reauthReason: 'refused' | 'stopped' | null;
 }
 
 export interface HistoryProgress {
@@ -159,6 +165,7 @@ export function buildDataSourcesPayload(
 ): DataSourcesPayload {
   const g = connectionState({ hasAuth: !!row.garmin_auth, lastSyncAt: row.garmin_last_sync_at, authFailedAt: row.garmin_auth_failed_at }, now);
   const s = connectionState({ hasAuth: !!row.strava_auth, lastSyncAt: row.strava_last_sync_at, authFailedAt: row.strava_auth_failed_at }, now);
+  const gStopped = !!row.garmin_auth && g !== 'failed' && garminSyncStopped(row.garmin_last_sync_at, now);
   const via = row.garmin_connected_via;
   const garmin: ProviderStatus = {
     state: nativeState(g),
@@ -166,8 +173,10 @@ export function buildDataSourcesPayload(
     nextSyncAt: row.garmin_auth ? nextGarminSync(row.garmin_last_sync_at ?? null, now) : null,
     connectedAt: row.garmin_auth ? row.garmin_connected_at ?? null : null,
     connectedVia: row.garmin_auth && (via === 'sso' || via === 'password') ? via : null,
-    needsReauth: g === 'failed',
-    reauthSince: g === 'failed' ? row.garmin_auth_failed_at ?? null : null,
+    // R22 G1: a Garmin sync that stopped without a refusal asks for the same reconnect.
+    needsReauth: g === 'failed' || gStopped,
+    reauthSince: g === 'failed' ? row.garmin_auth_failed_at ?? null : gStopped ? row.garmin_last_sync_at ?? null : null,
+    reauthReason: g === 'failed' ? 'refused' : gStopped ? 'stopped' : null,
   };
   const strava: ProviderStatus = {
     state: nativeState(s),
@@ -177,6 +186,7 @@ export function buildDataSourcesPayload(
     connectedVia: row.strava_auth ? 'oauth' : null,
     needsReauth: s === 'failed',
     reauthSince: s === 'failed' ? row.strava_auth_failed_at ?? null : null,
+    reauthReason: s === 'failed' ? 'refused' : null,
   };
   return {
     garmin,

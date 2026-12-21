@@ -172,7 +172,10 @@ export async function runSyncRequest(request: Request) {
       // api/account/delete) is pulled, credentials or not, on either path.
       const filtered = athleteId
         ? base.eq('id', athleteId).neq('status', 'removed')
-        : base.eq('coach_id', COACH_ID).not('garmin_auth', 'is', null).neq('status', 'removed');
+        // R22 G1: a member whose row has no coach_id (auth/resolve-role writes one only when a
+        // coaches row is found) was never in this pass, so their Garmin synced only when they
+        // opened the app. Same OR as strava/sync-activities' broadcast.
+        : base.or(`coach_id.eq.${COACH_ID},coach_id.is.null`).not('garmin_auth', 'is', null).neq('status', 'removed');
       const ordered =
         !athleteId && stalestFirst
           ? filtered.order('garmin_last_sync_at', { ascending: true, nullsFirst: true })
