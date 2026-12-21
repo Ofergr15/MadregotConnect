@@ -482,10 +482,13 @@ const toDaily = (r: ActivityLoadRow): DailyRow => ({
  * Without migration 142: price the last `FALLBACK_DAYS` in memory, from the laps and
  * splits columns only (never activity_streams), and write nothing.
  */
-async function computeInMemory(supabase: Db, athleteIds: string[], since: string, today: string): Promise<ActivityLoadRow[]> {
+async function computeInMemory(
+  supabase: Db, athleteIds: string[], since: string, today: string,
+  testsOverride?: Record<string, TestPoint[]>,
+): Promise<ActivityLoadRow[]> {
   const from = since > shiftDate(today, -FALLBACK_DAYS) ? since : shiftDate(today, -FALLBACK_DAYS);
   const [testsBy, nightsBy, actsRes] = await Promise.all([
-    loadTestsFor(supabase, athleteIds),
+    testsOverride ? Promise.resolve(testsOverride) : loadTestsFor(supabase, athleteIds),
     readNights(supabase, athleteIds, shiftDate(from, -RHR_DAYS)),
     readAll<any>((a, b) => supabase
       .from('athlete_activities')
@@ -588,6 +591,37 @@ export async function athleteLoads(
   }
   const rows = (await computeInMemory(supabase, [athleteId], opts.since, today)).map(toDaily);
   return { rows, tests, stored: false, pending: 0 };
+}
+
+/** The date a lane threshold "stands from": before any real run, so it covers the whole history. */
+export const LANE_BASIS_DATE = '2000-01-01';
+
+/**
+ * A CLUB runner's loads for the staff runner card (TP §2 rank 7). Read-only: nothing is
+ * written, whatever the caller.
+ *
+ *  - With a usable test: exactly the academy read under view-as (`athleteLoads`, no write),
+ *    so a trainee's coach sees the numbers the trainee's own screen shows.
+ *  - Without one: every run priced in memory with the runner's pack lane reference
+ *    (senior-pick.ts `laneReferences`) as T, standing from LANE_BASIS_DATE. No lane →
+ *    no T, so the HR estimate prices what it can (the engine's own fallback).
+ */
+export async function clubRunnerLoads(
+  supabase: Db,
+  athleteId: string,
+  opts: { since: string; today?: string; laneThresholdSec: number | null },
+): Promise<{ rows: DailyRow[]; tests: TestPoint[]; basis: 'test' | 'lane' | 'none'; pending: number }> {
+  const today = opts.today ?? israelToday();
+  const real = (await loadTestsFor(supabase, [athleteId]))[athleteId] || [];
+  if (real.length) {
+    const r = await athleteLoads(supabase, athleteId, { since: opts.since, write: false, today });
+    return { rows: r.rows, tests: r.tests, basis: 'test', pending: r.pending };
+  }
+  const lane = opts.laneThresholdSec && opts.laneThresholdSec > 0
+    ? [{ date: LANE_BASIS_DATE, thresholdSec: Math.round(opts.laneThresholdSec) }]
+    : [];
+  const rows = (await computeInMemory(supabase, [athleteId], opts.since, today, { [athleteId]: lane })).map(toDaily);
+  return { rows, tests: lane, basis: lane.length ? 'lane' : 'none', pending: 0 };
 }
 
 export interface SweepResult {

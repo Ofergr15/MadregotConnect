@@ -694,6 +694,9 @@ export const FEATURES = {
   /** Roi 12.12 item 10: GET/POST /api/coach/packs/overview — every pack's week with the club pace notation, and a
    *  library workout (T122) pushed to one pack through POST /api/garmin/push-workouts. Club scope; off = 404. */
   coach_packs_overview: { label: 'ממשק מאמן: דבוקות ודחיפה מהספרייה', defaultEnabled: false },
+  /** TP §2 rank 7: GET /api/coach/athlete/[id]/fitness — fitness / fatigue / form for a club runner in the caller's staff
+   *  scope (academy PMC engine; T = the runner's test, else the pack lane reference). Read-only. Resolved for the CALLER; off = 404. */
+  coach_runner_fitness: { label: 'צוות: כושר, עייפות ומוכנות לרצי המועדון', defaultEnabled: false },
   /** T120: "לא טופל" — ask-coach messages nobody answered: GET /api/academy/threads/unhandled (staff) and a reminder to
    *  the trainee's pack leader after ASK_COACH_LEADER_REMINDER_HOURS (cron/tick). Club scope only. lib/academy/ask-coach-unhandled.ts. */
   ask_coach_unhandled: { label: 'שאלות למאמן שלא טופלו + תזכורת למובילי הדבוקה', defaultEnabled: false },
