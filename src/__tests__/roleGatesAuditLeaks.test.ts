@@ -53,8 +53,12 @@ const LEAKS: Array<[string, GateRow, RoleName, number, string]> = [
     'email_log recipients to any staff; proposed: require isAdminCaller (or mask `to`)'],
   ['S10', ['GET', 'admin/people', 'admin', 200], 'coach', 200,
     'the admin People list (roles, account and push health) to any staff; proposed: requireAdminCaller'],
-  ['S11', ['GET', 'store/orders', 'admin', 200, { query: `athleteId=${ID}` }], 'coach', 200,
-    "any member's purchase history to any staff; proposed: athleteId ≠ caller needs super or primary admin"],
+];
+
+// Fixed leaks: the KNOWN GAP turned into a plain test, the CURRENT pin dropped.
+const FIXED: Array<[string, GateRow, RoleName]> = [
+  // S11: another member's purchase history needs super or a primary admin (store/orders GET).
+  ['S11', ['GET', 'store/orders', 'admin', 200, { query: `athleteId=${ID}` }], 'coach'],
 ];
 
 describe('ROLE-AUDIT server leaks (status level)', () => {
@@ -67,6 +71,16 @@ describe('ROLE-AUDIT server leaks (status level)', () => {
     });
     it.fails(`KNOWN GAP ${label} → 403 (${fix})`, async () => {
       expect(await as(row, role)).toBe(403);
+    });
+  }
+});
+
+describe('ROLE-AUDIT server leaks, fixed (status level)', () => {
+  for (const [id, row, role] of FIXED) {
+    const label = `${id} ${row[0]} /api/${row[1]}${row[4]?.query ? `?${row[4].query}` : ''}`;
+    it(`${label}: ${role} and runner → 403`, async () => {
+      expect(await as(row, role)).toBe(403);
+      expect(await as(row, 'runner')).toBe(403);
     });
   }
 });
