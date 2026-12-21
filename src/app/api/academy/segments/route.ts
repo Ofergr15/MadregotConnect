@@ -230,6 +230,9 @@ async function handleGET(request: Request) {
     // teammate's view) on the same lane as the owner's verdict (Q27-3) — else their pack.
     let lane: Lane = (runMatch?.ranLane as Lane | null) ?? (runMatch?.resolvedLane as Lane | null) ?? assignedLane;
     let planBlob: unknown = null;
+    // ROLE-AUDIT S15: the day's plan came from the athlete's OWN weekly_plans row (a personal or 1:1
+    // trainee plan), not the club week everyone runs.
+    const fromOwnPlan = !indiv.error && !!indiv.data && indiv.data.length > 0;
     if (!indiv.error && indiv.data && indiv.data.length) {
       planBlob = indiv.data[0].parsed_workouts;
       workouts = laneWorkouts(planBlob, lane);
@@ -282,6 +285,10 @@ async function handleGET(request: Request) {
       })()
       : {};
     let bandsPayload = bandsFor();
+    // ROLE-AUDIT S15: bands are "club training content" only when they come from the club week. A
+    // personal plan is that person's own, so a teammate (anyone who may not read the verdict) gets
+    // no bands from it: `bands: null` is the no-paced-plan state the chart already draws.
+    if (!mayReadVerdict && fromOwnPlan && wantsBands) bandsPayload = { bands: null };
     // Everything below this line reads the athlete's activity and its laps, which
     // is work only a verdict needs. A bands-only request stops here — and so does a
     // request for a verdict this caller may not read, which is what keeps the
