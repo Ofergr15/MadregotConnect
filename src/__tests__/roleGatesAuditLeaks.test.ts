@@ -19,6 +19,9 @@ import { ID, callAs, routeModule, type GateRow, type RoleName } from './helpers/
  * an empty fake database cannot show a field: S1 (activities/analysis workout
  * targets + similar), S2 (feed `visibility='private'`), S3 (academy/segments for
  * a trainee), S4 (lib/pace-band/extras last runs), S7 (admin/entry-queue emails).
+ *
+ * Fixed and moved out: S6 (admin/users). The roster stays staff-wide on purpose (Coach Tools
+ * opens it) and the fix is field-level, email for admins only: adminUsersEmailAdminOnly.test.ts.
  */
 
 vi.mock('@/lib/maintenance', async (orig) => ({ ...(await orig<typeof import('@/lib/maintenance')>()), readMaintenance: async () => ({ on: false, allow: [] }) }));
@@ -45,8 +48,6 @@ const as = async (row: GateRow, role: RoleName) => callAs(await routeModule(row[
 const LEAKS: Array<[string, GateRow, RoleName, number, string]> = [
   ['S5', ['GET', 'academy/test-invitation', 'staff', 200, { query: `athleteId=${ID}` }], 'coach', 200,
     "a club coach reads another athlete's open test invitation; proposed: refuseUnlessTheirTrainee in GET"],
-  ['S6', ['GET', 'admin/users', 'admin', 200], 'coach', 200,
-    "every member's email, role and approval to any staff; proposed: GET → requireAdminCaller"],
   ['S8', ['GET', 'admin/core-runners', 'admin', 200], 'coach', 200,
     "every athlete's email and role to any staff; proposed: GET → requireAdminCaller (or drop email)"],
   ['S9', ['GET', 'admin/email-health', 'admin', 200], 'coach', 200,
