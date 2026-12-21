@@ -19,6 +19,10 @@ import { ID, callAs, routeModule, type GateRow, type RoleName } from './helpers/
  * an empty fake database cannot show a field: S1 (activities/analysis workout
  * targets + similar), S2 (feed `visibility='private'`), S3 (academy/segments for
  * a trainee), S4 (lib/pace-band/extras last runs), S7 (admin/entry-queue emails).
+ *
+ * Fixed and moved out: S10 (admin/people). The list stays staff-wide on purpose (the coach
+ * space, the People wall and the native management screens read it) and the fix is
+ * field-level, the support detail for admins only: peopleSupportDetailAdminOnly.test.ts.
  */
 
 vi.mock('@/lib/maintenance', async (orig) => ({ ...(await orig<typeof import('@/lib/maintenance')>()), readMaintenance: async () => ({ on: false, allow: [] }) }));
@@ -51,8 +55,6 @@ const LEAKS: Array<[string, GateRow, RoleName, number, string]> = [
     "every athlete's email and role to any staff; proposed: GET → requireAdminCaller (or drop email)"],
   ['S9', ['GET', 'admin/email-health', 'admin', 200], 'coach', 200,
     'email_log recipients to any staff; proposed: require isAdminCaller (or mask `to`)'],
-  ['S10', ['GET', 'admin/people', 'admin', 200], 'coach', 200,
-    'the admin People list (roles, account and push health) to any staff; proposed: requireAdminCaller'],
   ['S11', ['GET', 'store/orders', 'admin', 200, { query: `athleteId=${ID}` }], 'coach', 200,
     "any member's purchase history to any staff; proposed: athleteId ≠ caller needs super or primary admin"],
 ];
