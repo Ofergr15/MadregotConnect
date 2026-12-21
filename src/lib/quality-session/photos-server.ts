@@ -502,16 +502,23 @@ export interface FolderProposal {
  */
 export async function socialWeek(supabase: Db, now = new Date()) {
   const today = israelToday(now);
-  const ledger = await readFolderLedger(supabase);
   const last = addDaysToDateStr(today, 8);
-  const { data: races } = await supabase.from('events').select('name, date').eq('kind', 'race').gte('date', today).lte('date', last);
+  const dates = Array.from({ length: 9 }, (_, i) => addDaysToDateStr(today, i));
+  // The ledger, the races and the nine days' workouts are independent reads: one round trip
+  // together. The days used to be read one after another (R22 G2: 11 sequential trips in all
+  // behind the Content and photos screens). A day that already has a folder is read too and
+  // ignored, as before it was skipped.
+  const [ledger, { data: races }, workouts] = await Promise.all([
+    readFolderLedger(supabase),
+    supabase.from('events').select('name, date').eq('kind', 'race').gte('date', today).lte('date', last),
+    Promise.all(dates.map((d) => loadQualityWorkout(supabase, d).catch(() => null))),
+  ]);
   const raceOn = new Map(((races || []) as Array<{ name: string; date: string }>).map((r) => [r.date, r.name]));
   const upcoming: FolderProposal[] = [];
-  for (let i = 0; i <= 8; i++) {
-    const date = addDaysToDateStr(today, i);
+  for (const [i, date] of dates.entries()) {
     const e = ledger[date];
     if (e?.folderId) continue;
-    const w = await loadQualityWorkout(supabase, date).catch(() => null);
+    const w = workouts[i];
     const race = raceOn.get(date);
     const source: FolderProposal['source'] | null = w ? 'plan' : race ? 'race' : e?.manual ? 'manual' : null;
     if (!source) continue;

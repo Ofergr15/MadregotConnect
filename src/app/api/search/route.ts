@@ -79,7 +79,14 @@ export async function GET(request: Request) {
       .filter((f) => hasMedia(f) && textMatches(q, f.title, f.name))
       .slice(0, RESULT_LIMIT)));
     const runsP = searchRuns(supabase, q, caller);
-    const groupsP = supabase.from('groups').select('id, name');
+    // The pack names, the pending roster and the hidden events depend on nothing either: they go
+    // out with the batch below instead of one after another behind it (R22 G2: 4 sequential trips
+    // → 2). Promise.resolve starts the lazy query builder now; a bare builder only runs when awaited.
+    const groupsP = Promise.resolve(supabase.from('groups').select('id, name'));
+    groupsP.catch(() => {});
+    const pendingP = pendingAthleteIds(supabase as never).catch(() => new Set<string>());
+    const hiddenEventsP = hiddenEventIds(supabase);
+    hiddenEventsP.catch(() => {});
     const [membersRes, eventsRes, productsRes, perksRes] = await Promise.all([
       // The whole active roster (a few dozen rows), matched here: names are stored in
       // Latin letters, and a name typed in Hebrew has to meet them (lib/search/match.ts).
@@ -107,7 +114,7 @@ export async function GET(request: Request) {
 
     // Not the ones waiting to be let in (approved = false), the same reading as runs.ts and
     // the feed: a pending applicant is not a club member a teammate can find yet.
-    const pending = await pendingAthleteIds(supabase as never).catch(() => new Set<string>());
+    const pending = await pendingP;
     const hiddenTest = (await visRead).hidden;
     const matched = (membersRes.error ? [] : membersRes.data || [])
       .filter((a: { id: string; name: string | null }) => !pending.has(a.id) && !hiddenTest.has(a.id) && nameMatches(a.name, q))
@@ -132,7 +139,7 @@ export async function GET(request: Request) {
 
     // events (migration 055) may not be applied in every environment —
     // degrade to no event results rather than failing the whole search.
-    const hiddenEvents = await hiddenEventIds(supabase);
+    const hiddenEvents = await hiddenEventsP;
     const events = (eventsRes.error ? [] : eventsRes.data || []).filter((e: { id: string }) => !hiddenEvents.has(e.id)).map(
       (e: { id: string; name: string; kind: string; date: string; location: string }) => ({
         id: e.id,

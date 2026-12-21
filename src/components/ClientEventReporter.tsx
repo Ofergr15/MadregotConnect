@@ -7,6 +7,7 @@ import { APP_VERSION } from '@/lib/version';
 import { isStandalone } from '@/lib/pwa';
 import { MAX_BATCH, type ClientEventKind } from '@/lib/bugs/client-events';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
+import { watchVisibleWindow } from '@/lib/bugs/visible-window';
 
 /**
  * The half of the bug board that watches the browser.
@@ -350,9 +351,13 @@ export function ClientEventReporter() {
   useEffect(() => {
     setSlow(false);
     const fire = (detail: string) => window.dispatchEvent(new CustomEvent(BLANK_EVENT, { detail }));
-    const t5 = setTimeout(() => { try { if (slowState()) fire('slow:page:5s'); } catch { /* never break the page */ } }, SLOW_REPORT_MS);
+    // Filed only when the five seconds were spent on screen (lib/bugs/visible-window): time the
+    // app spent in the background is not the page being slow.
+    let visible: ReturnType<typeof watchVisibleWindow> | null = null;
+    try { visible = watchVisibleWindow(document); } catch { /* never break the page */ }
+    const t5 = setTimeout(() => { try { if (visible?.stayedVisible() !== false && slowState()) fire('slow:page:5s'); } catch { /* never break the page */ } }, SLOW_REPORT_MS);
     const t8 = setTimeout(() => { try { if (slowState()) setSlow(true); } catch { /* never break the page */ } }, SLOW_NOTICE_MS);
-    return () => { clearTimeout(t5); clearTimeout(t8); };
+    return () => { clearTimeout(t5); clearTimeout(t8); visible?.stop(); };
   }, [pathname]);
   // The notice goes as soon as the screen has something in it.
   useEffect(() => {
