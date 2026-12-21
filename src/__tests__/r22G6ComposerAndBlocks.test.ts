@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'fs';
 import path from 'path';
 import { shouldSendOnEnter } from '@/lib/chat/composer-enter';
