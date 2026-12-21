@@ -71,7 +71,8 @@ export async function POST(request: Request) {
         kind: 'custom', title_he: title, body_he: body, url: '/feed', image_url: imageUrl,
         audience_type: t.audience_type, audience_id: t.audience_id,
         schedule_type: scheduleAt ? 'once_at' : 'now', scheduled_at: scheduleAt,
-        next_run_at: scheduleAt ?? new Date().toISOString(), status: 'scheduled', created_by: email,
+        // Send-now: no next_run_at, so cron/notifications can't send it again while this request does.
+        next_run_at: scheduleAt ?? null, status: 'scheduled', created_by: email,
       };
       const { data: created, error } = await db.from('scheduled_notifications').insert(row).select().single();
       if (error) throw error;
