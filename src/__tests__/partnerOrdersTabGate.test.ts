@@ -28,13 +28,14 @@ vi.mock('@/lib/club-numbers/access', async (orig) => ({
 const { isClubAdmin, mayViewPartnerOrders } = await import('@/lib/club-numbers/access');
 const { GET } = await import('@/app/api/admin/club-numbers/route');
 
-const CALLERS = [
+type Caller = { isSuperUser: boolean; role: string | null; roles?: string[] };
+const CALLERS: Array<[string, Caller, boolean]> = [
   ['the super user', { isSuperUser: true, role: null }, true],
   ['the primary admin', { isSuperUser: false, role: 'admin' }, true],
   ['an extra-role admin', { isSuperUser: false, role: 'coach', roles: ['coach', 'admin'] }, false],
   ['a club manager', { isSuperUser: false, role: 'runner' }, false],
   ['a coach', { isSuperUser: false, role: 'coach' }, false],
-] as const;
+];
 
 beforeEach(() => {
   vi.clearAllMocks();
