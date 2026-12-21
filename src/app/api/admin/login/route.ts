@@ -4,32 +4,9 @@ import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
 import { createSyntheticSession } from '@/lib/auth/synthetic-session';
 import { DEVICE_COOKIE, DEVICE_COOKIE_OPTIONS, signDeviceToken } from '@/lib/auth/device-token';
+import { clearAttempts, isThrottled, recordFailedAttempt } from '@/lib/auth/password-login-throttle';
 
-// Best-effort throttle: this is a single shared password (compared in constant time on
-// equal-length digests, samePassword below), with no rate limiting at all before this. Module-scope state
-// resets on a cold start, so it's not a hard guarantee on Vercel's
-// serverless runtime — but a warm instance handles many consecutive
-// requests, which is exactly what a naive brute-force script would produce.
-const MAX_ATTEMPTS = 5;
-const WINDOW_MS = 15 * 60 * 1000;
-const attemptsByEmail = new Map<string, { count: number; windowStart: number }>();
-
-function isThrottled(email: string): boolean {
-  const now = Date.now();
-  const entry = attemptsByEmail.get(email);
-  if (!entry || now - entry.windowStart > WINDOW_MS) return false;
-  return entry.count >= MAX_ATTEMPTS;
-}
-
-function recordFailedAttempt(email: string): void {
-  const now = Date.now();
-  const entry = attemptsByEmail.get(email);
-  if (!entry || now - entry.windowStart > WINDOW_MS) {
-    attemptsByEmail.set(email, { count: 1, windowStart: now });
-  } else {
-    entry.count++;
-  }
-}
+// Throttle: lib/auth/password-login-throttle.ts (per email + global, ROLE-AUDIT S13).
 
 const digest = (v: string) => createHash('sha256').update(v, 'utf8').digest();
 /** Constant time on equal-length digests: the compare time says nothing about the password. */
@@ -59,7 +36,7 @@ export async function POST(req: NextRequest) {
       recordFailedAttempt(normalizedEmail);
       return NextResponse.json({ error: 'Invalid credentials' }, { status: 401 });
     }
-    attemptsByEmail.delete(normalizedEmail);
+    clearAttempts(normalizedEmail);
 
     // Verify user exists and has admin/coach role
     const supabase = createServerClient();
@@ -97,6 +74,9 @@ export async function POST(req: NextRequest) {
       console.error('admin login session mint failed:', authResult.error);
       return NextResponse.json({ error: 'Could not establish session' }, { status: 500 });
     }
+
+    // ROLE-AUDIT S13: who used the shared password, in the function log (no secret, no token).
+    console.warn('[admin-login] password login', { athleteId: athlete.id, role: athlete.role });
 
     const response = NextResponse.json({
       success: true,
