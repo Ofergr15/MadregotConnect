@@ -40,14 +40,13 @@ export interface TodayParts {
  * failed). Its own export so GET /api/academy/today can ask it alongside the auth gate — the
  * row is only used once the gate passed (`opts.me`), and nothing of it is answered otherwise.
  */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export async function readTraineeRow(supabase: Db, athleteId: string): Promise<any> {
+export async function readTraineeRow(supabase: Db, athleteId: string): Promise<Record<string, unknown> | null> {
   const primary = await supabase.from('athletes').select(ME_COLS).eq('id', athleteId).maybeSingle();
   if (primary.error && isMissingColumn(primary.error)) {
     const fallback = await supabase.from('athletes').select(ME_COLS_FALLBACK).eq('id', athleteId).maybeSingle();
-    return fallback.error ? null : fallback.data;
+    return fallback.error ? null : (fallback.data as Record<string, unknown> | null);
   }
-  return primary.error ? null : primary.data;
+  return primary.error ? null : (primary.data as Record<string, unknown> | null);
 }
 
 /**
