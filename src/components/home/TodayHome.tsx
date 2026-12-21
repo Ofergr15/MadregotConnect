@@ -23,6 +23,7 @@ import { WatchStatus } from '@/components/WatchStatus';
 import type { WorkoutDetailSession } from '@/components/WorkoutDetailModal';
 import { TomorrowCard } from './TomorrowCard';
 import { OpenPolls } from './OpenPolls';
+import { shownStartTime } from '@/lib/day-session/model';
 
 // Task 231: both open only on a tap (share button, session row), so neither is on the
 // home screen's first download. ShareSheet alone pulled the two share editors, their
@@ -160,7 +161,7 @@ export function TodayCards({ athleteId, rsvp, rsvpForToday }: {
     ? tomorrowSessions[0].daySession.quality
     : !!reminder?.config?.teamDays?.includes(tomorrowDow);
   const hour = reminder?.config?.workoutHour;
-  const tomorrowTime = tomorrowSessions[0]?.daySession?.startTime
+  const tomorrowTime = shownStartTime(tomorrowSessions[0]?.daySession)
     ?? (typeof hour === 'number' ? `${String(Math.floor(hour)).padStart(2, '0')}:${String(Math.round((hour % 1) * 60)).padStart(2, '0')}` : null);
 
   return (
@@ -174,7 +175,7 @@ export function TodayCards({ athleteId, rsvp, rsvpForToday }: {
         <SessionCard
           session={next.session}
           when={next.isToday ? td('today') : td('tomorrow')}
-          time={next.session.daySession?.startTime ?? null}
+          time={shownStartTime(next.session.daySession)}
           typeLabel={ta(`runType_${next.session.type}` as 'runType_easy')}
           headline={sessionHeadline(next.session.steps, units) || next.session.name}
           lane={week.lane ?? null}

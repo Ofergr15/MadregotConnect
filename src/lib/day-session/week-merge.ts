@@ -2,7 +2,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { extractWorkouts } from '@/lib/plans/workout-parsing';
 import { addDaysToDateStr } from '@/lib/utils';
-import { fromRow } from './model';
+import { fromRow, lateForClient } from './model';
 
 // A one-day session IN the week, so the screens that show a week show it the way they show
 // any planned session — the feed's next-session card (its watch pill, its RSVP, its detail
@@ -23,7 +23,7 @@ export async function daySessionWorkouts(weekStart: string): Promise<ParsedWorko
     name: s.title,
     workoutKey: `day:${s.date}`,
     steps: s.steps,
-    daySession: { date: s.date, quality: s.quality, startTime: s.startTime, place: s.place, hasNutrition: s.nutrition.length > 0, notes: s.description, late: s.late },
+    daySession: { date: s.date, quality: s.quality, startTime: s.startTime, place: s.place, hasNutrition: s.nutrition.length > 0, notes: s.description, late: s.late, startsAt: lateForClient(s)?.startsAt ?? s.startTime },
   }));
 }
 
