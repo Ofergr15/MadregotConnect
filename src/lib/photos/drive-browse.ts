@@ -74,10 +74,11 @@ async function listAll(drive: drive_v3.Drive, q: string, fields: string): Promis
  * photos are. In capture order. ONE Drive query per folder either way: the videos ride on
  * the listing the photos already pay for (5,045 of them, 2026-10-23).
  */
-async function folderMedia(drive: drive_v3.Drive, folderId: string, withVideos: boolean, depth = 0, times?: Record<string, string>): Promise<{ photos: FolderPhoto[]; videos: FolderVideo[] }> {
+async function folderMedia(drive: drive_v3.Drive, folderId: string, withVideos: boolean, depth = 0, times?: Record<string, string>, links?: Map<string, string>): Promise<{ photos: FolderPhoto[]; videos: FolderVideo[] }> {
   const mimes = withVideos ? `mimeType contains 'image/' or mimeType contains 'video/'` : `mimeType contains 'image/'`;
   const files = await listAll(drive, `'${folderId}' in parents and trashed = false and (${mimes} or mimeType = '${FOLDER_MIME}')`,
-    `id,mimeType,createdTime,imageMediaMetadata(width,height,time)${withVideos ? ',name,videoMediaMetadata(width,height,durationMillis)' : ''}`).catch(() => []);
+    `id,mimeType,createdTime${links ? ',thumbnailLink' : ''},imageMediaMetadata(width,height,time)${withVideos ? ',name,videoMediaMetadata(width,height,durationMillis)' : ''}`).catch(() => []);
+  if (links) for (const f of files) if (f.thumbnailLink && /^(image|video)\//.test(f.mimeType || '')) links.set(f.id!, f.thumbnailLink);
   const photos: FolderPhoto[] = files.filter((f) => f.mimeType?.startsWith('image/')).map((f) => ({
     id: f.id!,
     w: f.imageMediaMetadata?.width ?? null,
@@ -96,7 +97,7 @@ async function folderMedia(drive: drive_v3.Drive, folderId: string, withVideos: 
   })) : [];
   if (depth < MAX_DEPTH) {
     for (const sub of files.filter((f) => f.mimeType === FOLDER_MIME)) {
-      const inner = await folderMedia(drive, sub.id!, withVideos, depth + 1, times);
+      const inner = await folderMedia(drive, sub.id!, withVideos, depth + 1, times, links);
       photos.push(...inner.photos); videos.push(...inner.videos);
     }
   }
@@ -154,6 +155,14 @@ function assemble(top: DriveFolder[], media: (f: DriveFolder) => { photos: Folde
   return { folders: shown, photos: Object.fromEntries(shown.map((f) => [f.id, photos[f.id]])), videos: Object.fromEntries(shown.map((f) => [f.id, videos[f.id]])) };
 }
 
+/**
+ * The thumbnail links the last walk was given, up to 1000 files a call: the copy job runs right
+ * after it and needs no `files.get` per photo (#331, Sentry MADREGOT-WEB-A). In memory only,
+ * never stored or sent to a client, and briefly: Drive's links expire within hours.
+ */
+let listedLinks: { at: number; links: Map<string, string> } | null = null;
+const LISTED_LINKS_MS = 15 * 60_000;
+
 /** The whole listing, from Drive: every folder walked (~20–35 s for the club's library). */
 async function loadLibrary(): Promise<Library | null> {
   const drive = driveReader();
@@ -163,7 +172,9 @@ async function loadLibrary(): Promise<Library | null> {
   // The shot times read from the videos' headers so far (the copy job fills it).
   const times = await readVideoTimes().catch(() => ({} as Record<string, string>));
   const media = new Map<string, { photos: FolderPhoto[]; videos: FolderVideo[] }>();
-  await pool(top, CONCURRENCY, async (f) => { media.set(f.id!, await folderMedia(drive, f.id!, true, 0, times)); }, RAMP_MS);
+  const links = new Map<string, string>();
+  await pool(top, CONCURRENCY, async (f) => { media.set(f.id!, await folderMedia(drive, f.id!, true, 0, times, links)); }, RAMP_MS);
+  listedLinks = { at: Date.now(), links };
   return assemble(top, (f) => media.get(f.id!) ?? null);
 }
 
@@ -292,10 +303,11 @@ export async function fetchDriveThumbnail(fileId: string, size: number): Promise
  * One file's renditions at any number of sizes for ONE Drive metadata read (Q-102): the
  * copy job wants three sizes of each photo (grid, blurred preview, viewer) and used to
  * ask Drive for the same file's thumbnail link three times. The link is read on the first
- * valid size and reused; each size is still its own image fetch. Drive has no multi-file
- * get, so the per-file read stays, once per file.
+ * valid size and reused; each size is still its own image fetch. `listed` (the
+ * copy job, #331): the link the folder walk just returned is used and the file isn't read at
+ * all, unless the walk had none or the link no longer answers.
  */
-export function driveThumbnails(fileId: string): (size: number) => Promise<{ body: ReadableStream<Uint8Array>; type: string } | null> {
+export function driveThumbnails(fileId: string, { listed = false }: { listed?: boolean } = {}): (size: number) => Promise<{ body: ReadableStream<Uint8Array>; type: string } | null> {
   let link: Promise<string | null> | null = null;
   const readLink = async (drive: drive_v3.Drive): Promise<string | null> => {
     const meta = await drive.files.get({ fileId, fields: 'thumbnailLink,mimeType', supportsAllDrives: true }).then((r) => r.data).catch(() => null);
@@ -306,6 +318,11 @@ export function driveThumbnails(fileId: string): (size: number) => Promise<{ bod
   return async (size) => {
     const drive = driveReader();
     if (!drive || !Number.isInteger(size) || size < 16 || size > 2048 || !/^[A-Za-z0-9_-]{10,}$/.test(fileId)) return null;
+    const known = listed && !link && listedLinks && Date.now() - listedLinks.at < LISTED_LINKS_MS ? listedLinks.links.get(fileId) : null;
+    if (known) {
+      const img = await fetchThumbnailAt(known, size);
+      if (img) return img;
+    }
     const thumbnailLink = await (link ??= readLink(drive));
     if (!thumbnailLink) return null;
     return fetchThumbnailAt(thumbnailLink, size);
