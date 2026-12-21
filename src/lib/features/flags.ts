@@ -787,6 +787,12 @@ export const FEATURES = {
    *  trainee > pack > club > default 2 s/km (lib/pace-band, migration 416), and GET/PUT /api/pace-band*. Club scope.
    *  Off = every scorer grades with academy_settings' paceSec (±10) exactly as before, and the routes answer 404. */
   pace_band_setting: { label: 'טווח קצב כהגדרה: מתאמן > דבוקה > מועדון (ברירת מחדל ±2)', defaultEnabled: false },
+  /** 19.12 (owner: approved screens ship ON): the profile v5 screens in the app (design/screens-19-12/5-profile).
+   *  Client-only switch; its server-backed blocks hide until their route answers. Migration 456 seeds the club row ON. */
+  profile_v5: { label: 'פרופיל v5: חמש לשוניות (אפליקציה)', defaultEnabled: false },
+  /** Q-222 part 3 (19.12 decision: ON for everyone): an error card's report carries a masked screenshot of the card.
+   *  Client-only switch; off = the report goes without it. Migration 456 seeds the club row ON. */
+  native_error_card_screenshot: { label: 'דיווח תקלה: צילום מסך מוסתר של כרטיס השגיאה (אפליקציה)', defaultEnabled: false },
   /** Native (Messages): tapping a club update or pinned post opens it (native). Client-only switch: the server
    *  never reads it; off = the row is not tappable, as before. */
   native_msg_open_post: { label: 'הודעות: הקשה על עדכון מועדון או פוסט נעוץ פותחת אותו (אפליקציה)', defaultEnabled: false },
