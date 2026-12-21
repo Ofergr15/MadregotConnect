@@ -121,6 +121,8 @@ describe('GET /api/me/data-sources payload exposes the flag', () => {
     const healed = buildDataSourcesPayload(
       { garmin_auth: 'G', garmin_last_sync_at: '2026-12-12T00:00:00Z', garmin_auth_failed_at: null },
       [], { state: 'none', imported: 0, reachedMonth: null },
+      // R22 G1: "now" pinned next to the sync; nine days later a Garmin with no good sync asks for a reconnect.
+      Date.parse('2026-12-12T01:00:00Z'),
     );
     expect(healed.garmin).toMatchObject({ state: 'connected', needsReauth: false, reauthSince: null });
   });
