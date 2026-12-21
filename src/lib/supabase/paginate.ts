@@ -52,6 +52,18 @@
 interface PageResult<T> {
   data: T[] | null;
   error: unknown;
+  /** The whole result's row count, when the select asked for it (see `countOnFirstPage`). */
+  count?: number | null;
+}
+
+/**
+ * Select options that ask for the total on the first page only:
+ * `.select('id', countOnFirstPage(from))`. With the total known, fetchAllRows sends only
+ * the pages that exist. Without it, a history one row over a page costs eight further
+ * requests, seven of them empty (Sentry MADREGOT-WEB-6).
+ */
+export function countOnFirstPage(from: number): { count: 'exact' } | undefined {
+  return from === 0 ? { count: 'exact' } : undefined;
 }
 
 /** Matches PostgREST's `db-max-rows` on this project. A larger value is silently clamped by the server, which would end the walk early. */
@@ -78,7 +90,11 @@ export async function fetchAllRows<T>(
   if (first.error) throw first.error;
   const rows = first.data || [];
   if (rows.length < PAGE_SIZE) return rows;
-  const rest = await fetchFrom(page, PAGE_SIZE, 8);
+  // The total, if the caller asked for one, says how many pages are left. fetchFrom still
+  // ends only on a short page, so rows added mid-walk are read, not dropped.
+  const pagesLeft = typeof first.count === 'number' ? Math.ceil((first.count - PAGE_SIZE) / PAGE_SIZE) : 8;
+  if (pagesLeft <= 0) return rows;
+  const rest = await fetchFrom(page, PAGE_SIZE, Math.min(pagesLeft, 8));
   return rest === null ? rows : rows.concat(rest);
 }
 
