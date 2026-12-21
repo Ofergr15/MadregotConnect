@@ -51,7 +51,12 @@ vi.mock('@/lib/athletes/test-accounts', () => ({ testAccountIds: async () => new
 vi.mock('@/lib/athletes/test-caller-scope', () => ({ callerVisibility: async () => ({ scope: null, hidden: new Set<string>() }) }));
 vi.mock('@/lib/feed/context', () => ({ loadFeedContext: async () => ({}) }));
 vi.mock('@/lib/feed/project', () => ({ FEED_SELECT: '*', projectFeedItem: (row: Row) => ({ id: row.id }) }));
-vi.mock('@/lib/activities/strength-feed', () => ({ strengthForFeed: async (_db: unknown, items: unknown[]) => items }));
+vi.mock('@/lib/activities/strength-feed', () => ({
+  strengthForFeed: async (_db: unknown, items: unknown[]) => items,
+  strengthActivityIds: () => [],
+  loadStrength: async () => ({ viewerHasFlag: false, setsById: new Map(), extrasById: new Map() }),
+  applyStrength: (items: unknown[]) => items,
+}));
 
 const { GET, MAX_EXTRA_FEED_READS } = await import('@/app/api/feed/route');
 
