@@ -8354,6 +8354,7 @@
   "garminReauth": {
     "title": "Reconnect Garmin",
     "body": "Garmin stopped accepting the connection, so your runs aren't arriving. Reconnecting takes a minute.",
+    "bodyStopped": "Your Garmin runs haven't arrived for a few days. Reconnecting usually fixes it and takes a minute.",
     "reconnect": "Reconnect",
     "dismiss": "Dismiss"
   },

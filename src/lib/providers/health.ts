@@ -36,6 +36,26 @@ export const PROVIDER_HEALTH_COLUMNS_101 =
  */
 export const STALE_AFTER_DAYS = 14;
 
+/**
+ * R22 G1 (feedback 197, 155): Garmin is NOT Strava. The 5-minute cron stamps
+ * `garmin_last_sync_at` every time Garmin answers the activity list, runs or no runs
+ * (garmin/sync-activities, markProviderSynced right after the list call), so a stamp
+ * three days old is not a member who took days off: it is hundreds of attempts in a row
+ * (every 5 minutes, 02-21 UTC) that all failed without Garmin ever saying "refused" (a token refresh that times out or
+ * 5xxs, a hung list call). Those never wrote `garmin_auth_failed_at`, so the member was
+ * never told, and the profile only turned `stale` after 14 days: exactly the
+ * "connected, nothing synced for 10/14 days" reports. Same number as the academy feed
+ * (lib/academy/data-feed GARMIN_STALE_DAYS).
+ */
+export const GARMIN_STOPPED_AFTER_DAYS = 3;
+
+/** True when Garmin's last good answer is older than GARMIN_STOPPED_AFTER_DAYS (never stamped = unknown, not stopped). */
+export function garminSyncStopped(lastSyncAt: string | null | undefined, now: number = Date.now()): boolean {
+  const s = lastSyncAt ? Date.parse(lastSyncAt) : NaN;
+  if (Number.isNaN(s)) return false;
+  return now - s > GARMIN_STOPPED_AFTER_DAYS * 86_400_000;
+}
+
 export type ConnectionState =
   /** No credential stored — the "Connect" button. */
   | 'none'
@@ -60,6 +80,7 @@ export interface ProviderHealthInput {
 export function connectionState(
   { hasAuth, lastSyncAt, authFailedAt }: ProviderHealthInput,
   now: number = Date.now(),
+  staleAfterDays: number = STALE_AFTER_DAYS,
 ): ConnectionState {
   if (!hasAuth) return 'none';
 
@@ -73,7 +94,7 @@ export function connectionState(
   if (!Number.isNaN(failedAt) && (Number.isNaN(syncedAt) || failedAt > syncedAt)) return 'failed';
 
   if (Number.isNaN(syncedAt)) return 'unknown';
-  return now - syncedAt > STALE_AFTER_DAYS * 86_400_000 ? 'stale' : 'ok';
+  return now - syncedAt > staleAfterDays * 86_400_000 ? 'stale' : 'ok';
 }
 
 /**
