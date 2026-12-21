@@ -12826,7 +12826,21 @@
     "difficulty": "Difficulty <b>{n}</b>",
     "waiting": "<b>{n}</b> waiting for a reply",
     "fullProfile": "Full profile",
-    "feedback": "Feedback"
+    "feedback": "Feedback",
+    "message": "Message",
+    "messageTitle": "Message to {name}",
+    "messageHint": "Sent as a notification and kept in the runner's inbox.",
+    "messageLabel": "Message text",
+    "messagePlaceholder": "Write a message…",
+    "messagePrefillPain": "Hi {name}, I saw your pain report. ",
+    "messagePrefillQuiet": "Hi {name}, I haven't seen a run from you in a few days. ",
+    "messageSend": "Send",
+    "messageSending": "Sending…",
+    "messageCancel": "Cancel",
+    "messageSent": "Message sent",
+    "messageEmpty": "The message is empty.",
+    "messageTooLong": "Up to {max} characters.",
+    "messageFailed": "Couldn't send. Try again."
   },
   "coachSpaceShell": {
     "kicker": "Training · Coach",

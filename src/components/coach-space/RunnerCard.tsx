@@ -11,7 +11,8 @@ import { cn, israelToday } from '@/lib/utils';
 import { teammateHref } from '@/lib/athletes/profile-link';
 import { Columns } from '@/components/club-numbers/charts';
 import { packLabel, shortDay, waitingFeedback } from '@/lib/coach-space/model';
-import { Avatar, B, useFeedback, usePeople, useVolume } from './shared';
+import { Avatar, B, painIds, useFeedback, usePeople, useVolume } from './shared';
+import { RunnerMessage } from './RunnerMessage';
 
 function daysAgo(day: string | null, today: string): number | null {
   if (!day) return null;
@@ -108,6 +109,8 @@ export function RunnerCard({ athleteId }: { athleteId: string }) {
           <MessageSquare className="h-4 w-4" />{t('feedback')}
         </Link>
       </div>
+
+      <RunnerMessage athleteId={p.id} name={p.name} recentPain={painIds(feedback.data?.items, today).has(p.id)} daysSinceRun={run} />
     </div>
   );
 }

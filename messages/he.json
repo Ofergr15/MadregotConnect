@@ -12826,7 +12826,21 @@
     "difficulty": "קושי <b>{n}</b>",
     "waiting": "<b>{n}</b> מחכים לתשובה",
     "fullProfile": "הפרופיל המלא",
-    "feedback": "משובים"
+    "feedback": "משובים",
+    "message": "הודעה",
+    "messageTitle": "הודעה ל{name}",
+    "messageHint": "נשלחת כהתראה ונשמרת בתיבת ההודעות של הרץ.",
+    "messageLabel": "תוכן ההודעה",
+    "messagePlaceholder": "כתיבת הודעה…",
+    "messagePrefillPain": "היי {name}, ראיתי את הדיווח על הכאב. ",
+    "messagePrefillQuiet": "היי {name}, לא ראיתי ריצות שלך כבר כמה ימים. ",
+    "messageSend": "שליחה",
+    "messageSending": "בשליחה…",
+    "messageCancel": "ביטול",
+    "messageSent": "ההודעה נשלחה",
+    "messageEmpty": "ההודעה ריקה.",
+    "messageTooLong": "עד {max} תווים.",
+    "messageFailed": "השליחה לא הצליחה. אפשר לנסות שוב."
   },
   "coachSpaceShell": {
     "kicker": "אימונים · מאמן",
