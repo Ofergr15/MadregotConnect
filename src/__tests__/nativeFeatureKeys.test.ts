@@ -36,6 +36,8 @@ import { FEATURES } from '@/lib/features/flags';
  *        _photos_v2 / _app_badge, native_run_chat_scroll, native_chat_converge).
  * 15.12: + native_inbox_app_badge (IC-1 r-ic1-badge), native_offline_launch (IC-4 r-ic4-offline-launch).
  * 11.12 (T94b): + native_week_summary (weekly summary card, editor, share, club default, per-range push).
+ * 19.12 (46 item 19): + week_km_unified, week_hero_v2, club_v2, dark_mode_v1, mgmt_money_admin_without_flag,
+ *        native_feed_pencil_on_bar, native_feed_scope_pack_default, native_new_screen_states, native_roi_set.
  */
 const NATIVE_KEYS = [
   "academy_chat_send",
@@ -288,6 +290,16 @@ const NATIVE_KEYS = [
   "week_summary",
   "wellness_strip",
   "youth_u21",
+  // 19.12 (46 item 19)
+  "week_km_unified",
+  "week_hero_v2",
+  "club_v2",
+  "dark_mode_v1",
+  "mgmt_money_admin_without_flag",
+  "native_feed_pencil_on_bar",
+  "native_feed_scope_pack_default",
+  "native_new_screen_states",
+  "native_roi_set",
 ] as const;
 
 
