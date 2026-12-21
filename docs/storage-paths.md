@@ -31,6 +31,7 @@ served without any SELECT policy; private buckets use `createSignedUrl()` (servi
 | `api/events/images` | event-images | upload, getPublicUrl | service role |
 | `api/photos/process` | face-crops | upload (upsert), getPublicUrl | service role |
 | `api/photos/enroll-selfie`, `api/photos/selfie-url` | reference-faces (private) | upload (upsert), remove, list, createSignedUrl | service role |
+| `api/pro/white-papers`, `api/pro/white-papers/[id]` | content-files (private, migration 421) | upload, remove, createSignedUrl(s) (10 min) | service role |
 | `api/activities/gpx`, `lib/strava/gpx-store.ts`, `lib/strava/enrich.ts` | run-gpx (private) | upload (upsert), download, createSignedUrl | service role (passed in) |
 | `lib/youth/gps-purge.ts` (one-off `scripts/youth-gps-purge.mts`, owner-run) | run-gpx (private), run-chat (legacy public) | list, download (backup); remove only on `--execute` after backup + typed confirmation | service role (passed in) |
 | `lib/photos/drive-browse.ts`, `mux.ts`, `video-time.ts`, `mirror.ts` | photo mirror buckets | upload (upsert), download, list | service role (passed in, cron/route) |

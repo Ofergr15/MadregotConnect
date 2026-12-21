@@ -5,15 +5,15 @@ import { isAcademyManager } from '@/lib/academy/pairing-server';
 import { internalErrorBody } from '@/lib/api-error';
 import { COACH_ID } from '@/lib/constants';
 import { invalidateShared, SHARED_TAGS } from '@/lib/cache/shared';
-import { isMissingTable } from '@/lib/supabase/schema-drift';
+import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
 import {
-  CONTENT_AUDIENCES, CONTENT_ITEMS_TABLE, CONTENT_KINDS, contentItemsOn, eventRowFor, fromRow,
+  CONTENT_AUDIENCES, CONTENT_CATEGORIES, CONTENT_ITEMS_TABLE, CONTENT_KINDS, contentItemsOn, eventRowFor, fromRow,
   mayPublishTo, parseContentInput, toRow, type ContentAudience,
 } from '@/lib/content/items';
 
 export const dynamic = 'force-dynamic';
 
-// GET  /api/content/items?audience=academy&kind=zoom&limit=50 → { available: true, items } | { available: false, items: [] }
+// GET  /api/content/items?audience=academy&kind=zoom&category=white_paper&limit=50 → { available: true, items } | { available: false, items: [] }
 // POST /api/content/items { kind, title, body?, date?, startTime?, link?, audience, packId? } → { item }
 //
 // Roi 12.12 item 12, contract docs/native-contracts/content-items.md. Staff or the academy
@@ -43,9 +43,11 @@ export async function GET(request: Request) {
   const sp = new URL(request.url).searchParams;
   const audience = sp.get('audience');
   const kind = sp.get('kind');
+  const category = sp.get('category');
   const limitRaw = sp.get('limit');
   if (audience && !(CONTENT_AUDIENCES as readonly string[]).includes(audience)) return bad(`audience must be one of ${CONTENT_AUDIENCES.join(', ')}`);
   if (kind && !(CONTENT_KINDS as readonly string[]).includes(kind)) return bad(`kind must be one of ${CONTENT_KINDS.join(', ')}`);
+  if (category && !(CONTENT_CATEGORIES as readonly string[]).includes(category)) return bad(`category must be one of ${CONTENT_CATEGORIES.join(', ')}`);
   const limit = limitRaw ? Number(limitRaw) : 50;
   if (!Number.isInteger(limit) || limit < 1 || limit > 200) return bad('limit must be an integer 1–200');
   try {
@@ -53,9 +55,11 @@ export async function GET(request: Request) {
     if (!who.isStaff) q = q.eq('audience', 'academy');
     else if (audience) q = q.eq('audience', audience);
     if (kind) q = q.eq('kind', kind);
+    // Owner item 21: the white papers (migration 421). Before 421 the column is missing → nothing to list.
+    if (category) q = q.eq('category', category);
     const { data, error } = await q.order('created_at', { ascending: false }).limit(limit);
     if (error) {
-      if (isMissingTable(error)) return NextResponse.json({ available: false, items: [] });
+      if (isMissingTable(error) || (category && isMissingColumn(error))) return NextResponse.json({ available: false, items: [] });
       throw error;
     }
     return NextResponse.json({ available: true, items: ((data || []) as Array<Record<string, unknown>>).map(fromRow) });
