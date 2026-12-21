@@ -36,6 +36,8 @@ export interface RunAnalysisData {
   conditions: { tempC: number; dewC: number; humidity: number; feelsC: number | null; costSec: number; calc?: boolean } | null;
   trainingEffect: { aerobic?: number; anaerobic?: number; label?: string | null; load?: number | null; recoveryHours?: number | null } | null;
   hrVisible: boolean;
+  /** A teammate's run (ROLE-AUDIT S1): the workout comes without targets, on-target or a hit count — nothing to grade with. */
+  verdictHidden?: boolean;
 }
 
 export function useRunAnalysis(activityId: string | null) {
@@ -255,6 +257,7 @@ function PlanTable({ w, score, linked, blocks }: { w: Workout; score: number | n
 export function WorkoutCard({ a, score = null }: { a: RunAnalysisData; score?: number | null }) {
   const t = useTranslations('runAnalysis');
   const w = a.workout; if (!w) return null;
+  const graded = !a.verdictHidden;
   const total = w.segments.reduce((s, x) => s + x.seconds, 0) || 1;
   const segColor = (s: Seg) => (s.kind === 'rep' ? BLUE : s.kind === 'stride' ? '#8EA0FF' : s.kind === 'recovery' ? '#E3E6F2' : '#9AA3C7');
   const warm = w.segments.filter((s) => s.kind === 'warmup').reduce((s, x) => s + x.meters, 0);
@@ -277,7 +280,7 @@ export function WorkoutCard({ a, score = null }: { a: RunAnalysisData; score?: n
     <section className="rounded-card bg-card p-3.5">
       <div className="flex items-center gap-2"><span className="rounded-full bg-[#EEF0FF] px-2.5 py-[3px] text-[11.5px] font-extrabold text-brand-600">{t('intervals')}</span><span className="text-xs text-ink-400">{t('planVsExecution')}</span></div>
       <h3 className="mt-1.5 text-[28px] font-black tracking-tight text-ink-900"><B>{w.title}</B>{w.recoveryMeters && <span className="ms-1.5 text-[15px] font-bold text-ink-400">· {t('jog', { m: w.recoveryMeters })}</span>}</h3>
-      {blocks && (
+      {blocks && graded && (
         <p className="mt-1 text-[13px] font-extrabold text-ink-700"><span className="text-[#15803d]">✓ <B>{`${w.hit}/${w.reps.length}`}</B> {t('onTargetBlocks', { s: w.tolerance })}</span>{w.avgHr ? <> · {t('hr')} <B>{w.avgHr}</B></> : null}</p>
       )}
       {blocks ? (
@@ -293,7 +296,7 @@ export function WorkoutCard({ a, score = null }: { a: RunAnalysisData; score?: n
       ) : (
       <div className="mt-2.5 flex border-t border-[#F0F1F4] pt-2.5">
         {[
-          [<span key="a" className="text-[#15803d]"><B>{`${w.hit}/${w.reps.length}`}</B></span>, t(blocks ? 'onTargetBlocks' : 'onTarget', { s: w.tolerance })],
+          ...(graded ? [[<span key="a" className="text-[#15803d]"><B>{`${w.hit}/${w.reps.length}`}</B></span>, t(blocks ? 'onTargetBlocks' : 'onTarget', { s: w.tolerance })]] : []),
           [<B key="b">{formatPace(w.avgPace)}</B>, w.avgTarget ? t('avgRepTarget', { p: formatPace(w.avgTarget) }) : t('avgRep')],
           [<B key="c">{w.avgHr ?? '—'}</B>, t('repsHr')],
         ].map(([v, l], i) => (
@@ -322,7 +325,7 @@ export function WorkoutCard({ a, score = null }: { a: RunAnalysisData; score?: n
 
       <div className="mt-4 text-xs font-extrabold text-ink-400">{t(blocks ? 'blocksVsTarget' : 'repsVsTarget')}</div>
       <TargetCards reps={w.reps} labels={blocks} />
-      <Legend items={[{ label: t('band', { s: TOL }), color: '#DFF2E6' }, { label: t('target'), color: '#2e9e5b', line: true }, { label: t('onTargetShort'), color: '#1f8a4c' }, { label: t('offRange'), color: '#d9434a' }]} />
+      {graded && <Legend items={[{ label: t('band', { s: TOL }), color: '#DFF2E6' }, { label: t('target'), color: '#2e9e5b', line: true }, { label: t('onTargetShort'), color: '#1f8a4c' }, { label: t('offRange'), color: '#d9434a' }]} />}
       {blocks && w.reps.some((r) => r.kms.length > 1) && (
         <>
           <div className="mt-4 text-xs font-extrabold text-ink-400">{t('blockKms')}</div>
@@ -330,9 +333,9 @@ export function WorkoutCard({ a, score = null }: { a: RunAnalysisData; score?: n
           {leadIn && <Insight>{leadIn}</Insight>}
         </>
       )}
-      {spread != null && <Insight>{spread <= 2 ? t('steadyNote', { s: spread }) : t('repsNote', { n: w.hit, of: w.reps.length })}</Insight>}
+      {graded && spread != null && <Insight>{spread <= 2 ? t('steadyNote', { s: spread }) : t('repsNote', { n: w.hit, of: w.reps.length })}</Insight>}
 
-      {w.rows.length > 0 && <PlanTable w={w} score={score} linked={!!a.linked} blocks={blocks} />}
+      {graded && w.rows.length > 0 && <PlanTable w={w} score={score} linked={!!a.linked} blocks={blocks} />}
 
       {a.linked && (
         <div className="mt-3 rounded-[14px] bg-[#E8F6EE] px-3 py-2.5 text-[12.5px] leading-relaxed text-[#0B5A2B]">
