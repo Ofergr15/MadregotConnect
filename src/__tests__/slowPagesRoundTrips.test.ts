@@ -8,8 +8,9 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
  * of SEQUENTIAL round trips (waves) of the routes that had a waterfall:
  *
  *   GET /api/social/folders (Content, Content photos)   12 cold / 11 warm  ->  2 / 1
- *   GET /api/admin/onboarding-funnel                     8 / 7 (+1 push)    ->  2 / 1 (+1 push)
+ *   GET /api/admin/onboarding-funnel (cold)              9                  ->  3   (the load itself 8 -> 2)
  *   GET /api/search                                      5 / 4              ->  3 / 2
+ *   GET /api/notifications/inbox                         5 / 4              ->  3 / 2
  *
  * Same fake as launchPathRoundTrips: every query is held until the test releases the whole
  * wave at once, so the number of releases is the handler's critical path. Cold includes the
@@ -107,6 +108,7 @@ let folders: typeof import('@/app/api/social/folders/route');
 let funnel: typeof import('@/app/api/admin/onboarding-funnel/route');
 let search: typeof import('@/app/api/search/route');
 let journey: typeof import('@/lib/onboarding/journey-load');
+let inbox: typeof import('@/app/api/notifications/inbox/route');
 
 beforeAll(async () => {
   vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'http://supabase.test');
@@ -118,8 +120,9 @@ beforeAll(async () => {
   funnel = await import('@/app/api/admin/onboarding-funnel/route');
   search = await import('@/app/api/search/route');
   journey = await import('@/lib/onboarding/journey-load');
+  inbox = await import('@/app/api/notifications/inbox/route');
   // One warm-up pass, so first-call module loading inside the handlers is never counted as a trip.
-  for (const run of [() => folders.GET(req('/api/social/folders')), () => funnel.GET(req('/api/admin/onboarding-funnel')), () => search.GET(req('/api/search?q=admin'))]) {
+  for (const run of [() => folders.GET(req('/api/social/folders')), () => funnel.GET(req('/api/admin/onboarding-funnel')), () => search.GET(req('/api/search?q=admin')), () => inbox.GET(req(`/api/notifications/inbox?athleteId=${ADMIN}`))]) {
     clearSessionCache();
     await measure(run);
   }
@@ -161,6 +164,18 @@ describe('R22 G2: sequential round trips behind the slow pages', () => {
     expect(cold.roundTrips).toBeLessThanOrEqual(3);
     const warm = await measure(() => search.GET(req('/api/search?q=admin')));
     // The roster batch, then the top match's last runs: nothing else waits.
+    expect(warm.roundTrips).toBeLessThanOrEqual(2);
+  });
+});
+
+describe('R22 G2: the inbox', () => {
+  it('GET /api/notifications/inbox: caller visibility and the read-sync state start with the row reads', async () => {
+    const path = `/api/notifications/inbox?athleteId=${ADMIN}`;
+    const cold = await measure(() => inbox.GET(req(path)));
+    expect(cold.thrown).toBeNull();
+    expect((cold.out as Response).status).toBe(200);
+    expect(cold.roundTrips).toBeLessThanOrEqual(3);
+    const warm = await measure(() => inbox.GET(req(path)));
     expect(warm.roundTrips).toBeLessThanOrEqual(2);
   });
 });
