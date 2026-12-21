@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { summarize, toCsv, type PartnerOrderRow } from '@/lib/partner-orders/summary';
+import { mayViewPartnerOrders } from '@/lib/club-numbers/access';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,7 +13,7 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: Request) {
   const { denied, caller } = await resolveVerifiedCaller(request);
   if (denied) return denied;
-  if (!(caller.isSuperUser || caller.role === 'admin')) return NextResponse.json({ error: 'Not allowed' }, { status: 403 });
+  if (!mayViewPartnerOrders(caller)) return NextResponse.json({ error: 'Not allowed' }, { status: 403 });
   const supabase = createServerClient();
   const { data, error } = await supabase.from('partner_orders').select('partner, via, order_number, amount, ordered_at').order('ordered_at', { ascending: false });
   if (error) { console.error('[partner-orders] read failed:', error); return NextResponse.json({ error: 'Failed to load' }, { status: 500 }); }

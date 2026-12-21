@@ -12,6 +12,15 @@ export const MANAGERS_KEY = 'club_managers';
 export const isClubAdmin = (c: { isSuperUser: boolean; role?: string | null; roles?: string[] }) =>
   c.isSuperUser || (c.roles ?? [c.role]).includes('admin');
 
+/**
+ * Who sees "שותפויות" (partner order amounts): the super user or the primary admin only, the
+ * same line as /api/admin/finance (ROLE-AUDIT S12). Narrower than `isClubAdmin` on purpose: an
+ * extra-role admin and a club manager see the rest of the screen, not these amounts. The route
+ * (/api/admin/partner-orders) and the tab (`access.partners`) both ask this, so they can't drift.
+ */
+export const mayViewPartnerOrders = (c: { isSuperUser: boolean; role?: string | null }) =>
+  c.isSuperUser || c.role === 'admin';
+
 let managers: { at: number; ids: string[] } | null = null;
 export async function clubManagers(supabase: Db): Promise<string[]> {
   if (managers && Date.now() - managers.at < 60_000) return managers.ids;
