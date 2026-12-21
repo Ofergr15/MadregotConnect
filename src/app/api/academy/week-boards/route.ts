@@ -16,7 +16,7 @@ export const dynamic = 'force-dynamic';
  *
  * 200 `{ boards: { [athleteId]: WeekBoard }, failed: { [athleteId]: status } }`. A trainee
  * the caller may not coach is in `failed` (403); one board failing never fails the rest.
- * WHO: any verified caller; each board is gated by the single route.
+ * WHO: a verified caller; each board is gated by the single route.
  */
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);

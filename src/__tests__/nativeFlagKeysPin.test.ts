@@ -19,6 +19,7 @@ import { FEATURES, FEATURE_KEYS } from '@/lib/features/flags';
 // 17.12: + native_academy_hub.
 // 19.12 (46 item 19): + native_feed_pencil_on_bar, native_feed_scope_pack_default, native_new_screen_states, native_roi_set.
 // 19.12: + native_error_card_screenshot (Q-222 part 3, migration 456).
+// 21.12 (D-04): + native_week_boards_batch (screen 7's grid in one GET /api/academy/week-boards).
 const NATIVE_KEYS = [
   'native_academy_action_cards',
   'native_academy_bulk_band',
@@ -253,6 +254,7 @@ const NATIVE_KEYS = [
   'native_feed_scope_pack_default',
   'native_new_screen_states',
   'native_roi_set',
+  'native_week_boards_batch',
 ] as const;
 
 describe('native_* feature keys', () => {
