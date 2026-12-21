@@ -18,11 +18,10 @@ import { ID, callAs, routeModule, type GateRow, type RoleName } from './helpers/
  * Not here, because the leak is in which FIELDS go out, not in the status, and
  * an empty fake database cannot show a field: S1 (activities/analysis workout
  * targets + similar), S2 (feed `visibility='private'`), S3 (academy/segments for
- * a trainee), S4 (lib/pace-band/extras last runs), S7 (admin/entry-queue emails).
+ * a trainee), S4 (lib/pace-band/extras last runs). S7 (admin/entry-queue emails) is fixed and
+ * tested field by field in entryQueueContacts.test.ts.
  *
- * Fixed and moved out: S9 (admin/email-health). The route stays staff-wide on purpose (the
- * entry-queue banner and the native ops row read it) and the fix is field-level, recipients for
- * admins only: emailHealthRecipientsAdminOnly.test.ts.
+ * Fixed and moved out: S9 (admin/email-health), field-level, recipients for admins only; the route stays staff-wide (entry-queue banner, native ops row): emailHealthRecipientsAdminOnly.test.ts.
  */
 
 vi.mock('@/lib/maintenance', async (orig) => ({ ...(await orig<typeof import('@/lib/maintenance')>()), readMaintenance: async () => ({ on: false, allow: [] }) }));

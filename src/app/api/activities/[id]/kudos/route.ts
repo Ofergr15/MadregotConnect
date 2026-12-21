@@ -9,6 +9,7 @@ import { ACTION_TOKEN_HEADER, kudosScope, verifyActionToken } from '@/lib/auth/a
 import { hiddenInteractorsFor, withoutHiddenInteractors } from '@/lib/feed/test-account-filter';
 import { likedByViewer, visibleInteractionCounts } from '@/lib/feed/interaction-counts';
 import { internalErrorBody } from '@/lib/api-error';
+import { runPrivateFromCaller } from '@/lib/feed/private-run';
 
 export const dynamic = 'force-dynamic';
 
@@ -45,6 +46,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     // to it. Same answer the old table gave for a run with no kudos rows.
     const item = await feedItemForActivity(supabase, id);
     if (!item) return NextResponse.json(EMPTY);
+    // ROLE-AUDIT S2: a run marked "רק אני" has no kudos row for anyone but its author and staff
+    // (lib/feed/private-run). Without a session nobody is the author.
+    const asCaller = denied || !caller ? { isSuperUser: false, isStaff: false, athleteId: null } : caller;
+    if (await runPrivateFromCaller(supabase, asCaller, id, item.authorAthleteId)) return NextResponse.json(EMPTY);
 
     // The same numbers the feed card shows for this run: one source, lib/feed/interaction-counts
     // (task 257) — the trigger's total minus a test account's kudos this viewer can't see, and an
@@ -103,17 +108,22 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     // the service worker and can't reach a session — that one carries a token
     // scoped to this athlete and this activity.
     const token = request.headers.get(ACTION_TOKEN_HEADER);
+    // Who is giving: the verified session, or (push 👍) the athlete the token was signed for.
+    let giver: { isSuperUser: boolean; isStaff: boolean; athleteId: string | null } = { isSuperUser: false, isStaff: false, athleteId };
     if (!verifyActionToken(token, athleteId, kudosScope(id))) {
       const { denied, caller } = await resolveVerifiedCaller(request);
       if (denied) return denied;
       if (!mayActFor(caller, athleteId)) {
         return NextResponse.json({ error: 'forbidden' }, { status: 403 });
       }
+      giver = caller;
     }
 
     const supabase = createServerClient();
     const item = await feedItemForActivity(supabase, id);
-    if (!item) {
+    // ROLE-AUDIT S2: a run marked "רק אני" reads as not in the feed to anyone but its author and
+    // staff — no kudos, and no push to the author naming who found it.
+    if (!item || (await runPrivateFromCaller(supabase, giver, id, item.authorAthleteId))) {
       return NextResponse.json({ error: 'This run is not in the feed, so it cannot take kudos' }, { status: 404 });
     }
 
