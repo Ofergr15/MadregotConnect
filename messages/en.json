@@ -8578,6 +8578,27 @@
     "watchSendMore": "⌚ Send to more people",
     "foodForThis": "Nutrition for this session"
   },
+  "coachLate": {
+    "open": "Running late",
+    "howLate": "How late?",
+    "chip": "<b>{n}</b> min",
+    "chipLabel": "{n} minutes",
+    "preview": "The session will start at <b>{to}</b> instead of <b>{from}</b>",
+    "noteLabel": "Note",
+    "notePlaceholder": "Note (optional)",
+    "next": "Next",
+    "back": "Back",
+    "cancel": "Cancel",
+    "confirm": "Tell everyone signed up that the session starts at <b>{time}</b>?",
+    "send": "Send",
+    "sending": "Sending…",
+    "sent": "<b>{minutes}</b> minutes late · starts at <b>{time}</b>",
+    "recipients": "{n, plural, =0 {nobody signed up yet} other {<b>{n}</b> notified}}",
+    "arrived": "I'm here",
+    "update": "Change the time",
+    "failed": "Didn't work. Try again.",
+    "banner": "Today's session is running <b>{minutes}</b> minutes late · starts at <b>{time}</b>"
+  },
   "runChatWorkoutCard": {
     "distanceKm": "{km} km",
     "distanceM": "{m} m",

@@ -9,6 +9,8 @@ import { Sheet } from '@/components/ui';
 import { CARD, SectionLabel } from '@/components/academy/book/ui';
 import { numberRuns, type DaySession } from '@/lib/day-session/model';
 import { workoutSummary } from '@/lib/day-session/workout';
+import { lateControlFor } from '@/lib/day-session/late-view';
+import { CoachLateControl } from './CoachLateControl';
 
 /**
  * THE COACH'S ONE-DAY SESSIONS, EACH IN ITS OWN BOX (Ofer, 2026-10-18,
@@ -76,6 +78,7 @@ export function SessionList({ today, tomorrow, dateLabel, onEdit, onNew }: {
                 </div>
               </div>
             </div>
+            {lateControlFor(s, today) && <CoachLateControl session={s} onChange={() => { void mutate(); }} />}
             <div className="grid grid-cols-2 border-t border-[#EFEFF4]">
               <button type="button" onClick={() => onEdit(s.date)} className="min-h-[48px] border-e border-[#EFEFF4] text-[15px] font-extrabold text-brand-600">
                 ✎ {t('cardEdit')}
