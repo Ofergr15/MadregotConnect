@@ -495,7 +495,8 @@ describe('loadFeedPlanVerdicts', () => {
     expect(plans).toHaveLength(2);
     for (const op of plans) {
       const statuses = op.calls.find(([m, a]) => m === 'in' && a[0] === 'status')?.[1][1];
-      expect(statuses).toEqual(['pushed', 'partial']);
+      expect(statuses).toEqual(['pushed', 'partial', 'published']);
+      expect(statuses).not.toContain('draft');
     }
   });
 
@@ -648,5 +649,198 @@ describe('planVerdict.mainBlock (native main-block length)', () => {
   it('mainBlockFacts never throws on malformed input', () => {
     expect(() => mainBlockFacts({} as never, {} as never, {} as never, {} as never)).not.toThrow();
     expect(mainBlockFacts({} as never, {} as never, {} as never, {} as never)).toBeNull();
+  });
+
+  it('mainBlockFacts is null when neither the watch nor the laps could place a block', () => {
+    expect(mainBlockFacts(warmupThenBlock(3) as never, {} as never, null, null)).toBeNull();
+  });
+});
+
+describe('which lane, which slot, which runs', () => {
+  type Answer = ReturnType<typeof respond>;
+  /** stubClub, with some tables answered differently. A handler may throw: a failed read. */
+  const stubWith = (
+    over: Record<string, (op: Op) => Answer>,
+    club: Parameters<typeof stubClub>[0] = {},
+  ) => {
+    stubClub(club);
+    const base = respond;
+    respond = (op) => (over[op.table] ?? base)(op);
+  };
+  const rowsOf = (...data: unknown[]) => (): Answer => ({ data, error: null });
+  const boom = (): Answer => { throw new Error('network down'); };
+  const match = (over: Record<string, unknown> = {}) => ({
+    activity_id: 'act', workout_key: 'day-3-part-1', group_number: 1,
+    ran_lane: null, resolved_lane: null, lane_source: null, ...over,
+  });
+  const laneWrites = () => ops
+    .filter(o => o.table === 'activity_plan_matches' && argOf(o, 'update'))
+    .map(o => ({ set: argOf(o, 'update')![0], id: argOf(o, 'eq')![1] }));
+  const sharedWeek = (parsedWorkouts: unknown) => ({
+    shared: [{ week_start_date: '2026-09-06', parsed_workouts: parsedWorkouts, created_at: '2026-09-05T00:00:00Z' }],
+  });
+
+  it('grades a row with no activity type as a run', async () => {
+    stubClub();
+    const out = await load([run('act', FAST, 282, { activity_type: null })]);
+    expect(out.get('act')).toMatchObject({ status: 'graded', score: 100 });
+  });
+
+  it('grades the assigned pack when nothing else is known, and writes nothing', async () => {
+    stubClub();
+    const out = await load([run('act', FAST, 282)]);
+    expect(out.get('act')).toMatchObject({ matchedLane: 1, laneSource: 'assigned' });
+    expect(laneWrites()).toEqual([]);
+  });
+
+  it('grades the pack the runner said they ran with, and saves that lane on the match', async () => {
+    stubWith({ activity_plan_matches: rowsOf(match({ ran_lane: 3 })) });
+    // 5:22 is pack 3's pace; FAST is assigned to pack 1.
+    const out = await load([run('act', FAST, 322)]);
+    expect(out.get('act')).toMatchObject({
+      score: 100, direction: 'on_target', matchedLane: 3, laneSource: 'manual',
+    });
+    expect(laneWrites()).toEqual([{ set: { resolved_lane: 3, lane_source: 'manual' }, id: 'act' }]);
+  });
+
+  it('reuses a lane another surface resolved from evidence, without writing it again', async () => {
+    stubWith({ activity_plan_matches: rowsOf(match({ resolved_lane: 3, lane_source: 'watch' })) });
+    const out = await load([run('act', FAST, 322)]);
+    expect(out.get('act')).toMatchObject({ direction: 'on_target', matchedLane: 3, laneSource: 'watch' });
+    expect(laneWrites()).toEqual([]);
+  });
+
+  it('grades the pack a leader marked the runner present with that day', async () => {
+    stubWith({ pack_attendance: rowsOf({ athlete_id: FAST, session_date: '2026-09-09', pack_id: 'g3' }) });
+    const out = await load([run('act', FAST, 322)]);
+    expect(out.get('act')).toMatchObject({ direction: 'on_target', matchedLane: 3, laneSource: 'attendance' });
+  });
+
+  it('falls back to the assigned pack when the ran-with pack has no workout in the plan', async () => {
+    stubWith(
+      { activity_plan_matches: rowsOf(match({ ran_lane: 3 })) },
+      sharedWeek({ group1: { workouts: [steadyRun(3)] } }),
+    );
+    const out = await load([run('act', FAST, 282)]);
+    // The source must not stay "manual": pack 3 is not what this was graded on.
+    expect(out.get('act')).toMatchObject({ score: 100, matchedLane: 1, laneSource: 'assigned' });
+  });
+
+  it('grades a session run a day early against the slot it was matched to', async () => {
+    stubWith(
+      { activity_plan_matches: rowsOf(match({ workout_key: 'day-4-part-1' })) },
+      sharedWeek({ workouts: [
+        { ...steadyRun(3), name: 'Wednesday' },
+        { ...steadyRun(4), name: 'Thursday' },
+      ] }),
+    );
+    const out = await load([run('act', FAST, 282)]);
+    expect(out.get('act')).toMatchObject({ workoutName: 'Thursday', score: 100 });
+  });
+
+  it('a failed match read still grades the run on its own day', async () => {
+    stubWith({ activity_plan_matches: boom });
+    const out = await load([run('act', FAST, 282)]);
+    expect(out.get('act')).toMatchObject({ score: 100, laneSource: 'assigned' });
+  });
+
+  describe('a cool-down saved as its own run', () => {
+    const session = run('session', FAST, 282);
+    // 3 km starting 20 minutes after the 47-minute session ended.
+    const cooldown = run('cooldown', FAST, 282, {
+      start_time: '2026-09-09T07:07:00Z', distance: 3000, duration: 846, moving_duration: 846,
+    });
+
+    it('is not graded, and the session beside it is', async () => {
+      // Only the satellite read filters with `or`; the other one is the step lists.
+      stubWith({ athlete_activities: op => ({ data: argOf(op, 'or') ? [session, cooldown] : [], error: null }) });
+      const out = await load([session, cooldown]);
+      expect([...out.keys()]).toEqual(['session']);
+    });
+
+    it('is graded like any run when the satellite read fails, and the page keeps its rings', async () => {
+      stubWith({ athlete_activities: op => (argOf(op, 'or') ? boom() : { data: [], error: null }) });
+      const out = await load([session, cooldown]);
+      expect(out.get('session')).toMatchObject({ score: 100 });
+      expect(out.get('cooldown')).toMatchObject({ direction: 'too_short' });
+    });
+  });
+
+  it('skips a run in a week with no plan and still grades the rest of the page', async () => {
+    stubClub();
+    const out = await load([
+      run('no-plan', FAST, 282, { start_time: '2026-09-16T06:00:00Z' }),
+      run('act', FAST, 282),
+    ]);
+    expect([...out.keys()]).toEqual(['act']);
+  });
+
+  it('skips a day the plan does not cover and still grades the rest of the page', async () => {
+    stubClub();
+    const out = await load([
+      run('thursday', FAST, 282, { start_time: '2026-09-10T06:00:00Z' }),
+      run('act', FAST, 282),
+    ]);
+    expect([...out.keys()]).toEqual(['act']);
+  });
+
+  it('grades with the pace band setting only while `pace_band_setting` is on', async () => {
+    // 4:50 against 4:40–4:45: 5 s/km out, inside the club's ±10 and outside the default ±2.
+    stubClub();
+    expect((await load([run('act', FAST, 290)])).get('act')).toMatchObject({ direction: 'on_target' });
+
+    stubWith({ feature_enablements: rowsOf({
+      feature: 'pace_band_setting', scope_type: 'club', scope_id: '*', enabled: true,
+    }) });
+    expect((await load([run('act', FAST, 290)])).get('act')).toMatchObject({ direction: 'too_slow' });
+  });
+
+  it('treats a stored step list with no steps as a run with no workout', async () => {
+    const row = run('act', FAST, 293, {
+      distance: 12000, duration: 3510, moving_duration: 3510, laps: warmupThenBlockLaps,
+    });
+    const week = sharedWeek({ workouts: [warmupThenBlock(3)] });
+    stubWith({ athlete_activities: rowsOf({ id: 'act', executed_workout: { name: 'x', steps: [] } }) }, week);
+    const out = await load([row]);
+    expect(out.get('act')).toMatchObject({ score: 100, mainBlock: { plannedKm: 10, ranKm: 10 } });
+  });
+
+  it('a main step the watch held in time has no planned km, only the km run', async () => {
+    const workout = {
+      name: 'tempo',
+      createdAt: '2026-09-08T19:00:00.0',
+      steps: [
+        { stepIndex: 0, intensity: 'WARMUP', durationType: 'DISTANCE', distanceM: 2000, paceMin: 330, paceMax: 360 },
+        { stepIndex: 1, intensity: 'ACTIVE', durationType: 'TIME', durationSec: 2820, paceMin: 280, paceMax: 285 },
+      ],
+    };
+    stubWith(
+      { athlete_activities: rowsOf({ id: 'act', executed_workout: workout }) },
+      sharedWeek({ workouts: [warmupThenBlock(3)] }),
+    );
+    const laps = warmupThenBlockLaps.map((l, i) => ({ ...l, averagePace: l.duration, wktStepIndex: i < 2 ? 0 : 1 }));
+    const out = await load([run('act', FAST, 293, { distance: 12000, duration: 3510, moving_duration: 3510, laps })]);
+    expect(out.get('act')?.mainBlock).toEqual({ plannedKm: null, ranKm: 10 });
+  });
+
+  it('a row with no totals never throws and never earns a passing ring', async () => {
+    stubClub();
+    const out = await load([
+      run('empty', FAST, 282, { distance: null, duration: null, moving_duration: null, average_pace: null }),
+      run('act', FAST, 282),
+    ]);
+    expect(out.get('empty')?.score ?? 0).toBe(0);
+    expect(out.get('act')).toMatchObject({ score: 100 });
+  });
+
+  it('a read that throws costs the page its rings, logged, and nothing else', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      stubWith({ weekly_plans: boom });
+      await expect(load([run('act', FAST, 282)])).resolves.toEqual(new Map());
+      expect(log).toHaveBeenCalledWith(expect.stringContaining('badge omitted'), expect.any(Error));
+    } finally {
+      log.mockRestore();
+    }
   });
 });

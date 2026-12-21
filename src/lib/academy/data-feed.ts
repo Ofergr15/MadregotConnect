@@ -37,10 +37,12 @@ export type DataFeed =
 export const GARMIN_STALE_DAYS = 3;
 export const STRAVA_STALE_DAYS = 14;
 
+// `has_garmin` / `has_strava` (migration 165) under the credentials' names: every reader only
+// asks "is it set?", so the encrypted blobs never have to travel.
 export const DATA_FEED_COLUMNS =
-  'garmin_auth, strava_auth, garmin_last_sync_at, garmin_auth_failed_at, strava_last_sync_at, strava_auth_failed_at';
+  'garmin_auth:has_garmin, strava_auth:has_strava, garmin_last_sync_at, garmin_auth_failed_at, strava_last_sync_at, strava_auth_failed_at';
 /** Before migration 101: only whether a credential is stored. */
-export const DATA_FEED_COLUMNS_FALLBACK = 'garmin_auth, strava_auth';
+export const DATA_FEED_COLUMNS_FALLBACK = 'garmin_auth:has_garmin, strava_auth:has_strava';
 
 export interface FeedRow {
   garmin_auth?: unknown;

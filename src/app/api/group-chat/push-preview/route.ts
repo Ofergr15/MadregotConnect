@@ -6,6 +6,7 @@ import { groupChatMembers } from '@/lib/group-chat/server';
 import { cleanText } from '@/lib/group-chat/logic';
 import { chatExclusions } from '@/lib/group-chat/mutes';
 import { chatPushCopy, loadGroupChatPushPlan } from '@/lib/group-chat/push-server';
+import { groupChatKindOn, groupChatPushCategory } from '@/lib/group-chat/notif-kind';
 import { internalErrorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
@@ -19,7 +20,8 @@ export const dynamic = 'force-dynamic';
  *
  * Counts only, never ids: who muted a chat, who blocked whom and whose prefs are off are each
  * member's own business. `skipped` = muted + blocked-the-author, one number so neither can be
- * told apart; `prefsMuted` = planned pushes the recipient's own `teammates` setting will drop.
+ * told apart; `prefsMuted` = planned pushes the recipient's own setting will drop: `teammates`,
+ * or the chat's own `group_chat` switch while group_chat_notif_kind is on, exactly as in a real send.
  * `payloads` = one sample per kind. A mention's own banner tag ends in the recipient's id, so the
  * sample shows it as `…-mention-<recipient>` — no id leaks.
  */
@@ -40,7 +42,8 @@ export async function POST(request: Request) {
     const all = roster.ids;
     const { left, muted } = await chatExclusions(db, groupId, all);
     const members = all.filter((id) => !left.has(id));
-    const plan = await loadGroupChatPushPlan(db, { groupId, authorId: caller.athleteId, members, text, muted });
+    const category = groupChatPushCategory(await groupChatKindOn(db));
+    const plan = await loadGroupChatPushPlan(db, { groupId, authorId: caller.athleteId, members, text, muted, category });
 
     const ids = plan.send.map((e) => e.athleteId);
     const [{ data: author }, { data: group }, { data: prefs }] = await Promise.all([
@@ -48,7 +51,7 @@ export async function POST(request: Request) {
       db.from('groups').select('name').eq('id', groupId).maybeSingle(),
       ids.length ? db.from('athletes').select('id, role, notification_prefs').in('id', ids) : Promise.resolve({ data: [] }),
     ]);
-    const prefsOff = computeMutedAthleteIds((prefs || []) as Parameters<typeof computeMutedAthleteIds>[0], 'teammates');
+    const prefsOff = computeMutedAthleteIds((prefs || []) as Parameters<typeof computeMutedAthleteIds>[0], category);
     const ctx = { authorName: (author as { name?: string } | null)?.name ?? null, groupName: (group as { name?: string } | null)?.name || '', preview: plan.preview };
 
     const payloads = (['group_chat_message', 'group_chat_mention'] as const).flatMap((kind) => {

@@ -13,7 +13,7 @@ Tests: `src/__tests__/weeklyPlanContract.test.ts`. All reads need a session (`Au
   - `publishedAt` = `created_at` only when status is `pushed`. For `partial` (sent, some pushes failed) it is `null`.
   - `ownPlan: true` = the caller's personal academy week (`athlete_id` = me), not the club plan (`athlete_id` NULL).
 - `lane=mine` → the caller's pace lane of the club week (`lane` 1–3). An own academy plan is returned as is.
-- Day-only sessions can produce `hasPlan:true, hasClubPlan:false`.
+- Day-only sessions can produce `hasPlan:true, hasClubPlan:false`. With `lane=mine` that answer still names the caller's `lane`: a one-day session carries every pack's pace, and the lane picks which one is theirs.
 
 ### Which row wins for a week
 1. Your own personal row beats the club row, whatever the status. It stops counting once you leave the academy (`is_academy:false`), unless it is a manual week.

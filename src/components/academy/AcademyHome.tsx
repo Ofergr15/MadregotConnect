@@ -6,11 +6,12 @@ import { BandPaces } from './BandPaces';
 import {
   ArrowLeftRight, CalendarX, ChevronLeft, ClipboardList, Copy, Gauge, MessageSquare, PauseCircle, Plus, Sparkles, Timer, Trophy, TrendingUp, UserPlus, Users, Watch, HeartPulse,
 } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { COMPLIANCE_HEX } from '@/lib/academy/compliance';
 import type { TraineeStrip } from '@/lib/academy/coach-tools-payload';
 import type { ReadinessAlert } from '@/lib/academy/readiness-board';
 import { cn } from '@/lib/utils';
+import { SizedImg } from '@/components/SizedImg';
 import { EmptyState, SkeletonList } from '@/components/ui';
 import {
   ageLabel, initialsLine, weekSquares,
@@ -45,6 +46,9 @@ export type SquareKey = 'onPlan' | 'behind' | 'notRun';
 export type QuickKey = 'add' | 'move' | 'coach';
 
 const VIOLET = '#5B21D6';
+
+/** `<m>` in the messages: a number kept left to right inside the Hebrew line. */
+const m = (c: React.ReactNode) => <bdi dir="ltr">{c}</bdi>;
 
 export function AcademyHome({
   data, isLoading, prev, home, waiting, suggestion, suggestionBusy, capacity, isManager,
@@ -96,12 +100,13 @@ export function AcademyHome({
   const [allWaiting, setAllWaiting] = useState(false);
   const [listOpen, setListOpen] = useState(false);
   const tc = useTranslations('actionCards');
+  const th = useTranslations('academyHome');
   const members = useMemo(() => data?.members ?? [], [data]);
   const squares = useMemo(() => weekSquares(members), [members]);
 
   if (isLoading && !data) return <SkeletonList count={5} />;
   if (!data || data.team.members === 0) {
-    return <EmptyState icon={Users} title="עוד אין מתאמנים באקדמיה" description="מוסיפים מתאמן מהמועדון או שולחים טופס הרשמה" />;
+    return <EmptyState icon={Users} title={th('emptyTitle')} description={th('emptyBody')} />;
   }
 
   const approved = members.filter((m) => m.approved);
@@ -134,7 +139,7 @@ export function AcademyHome({
       )}
       {otherRows.length > 3 && (
         <button type="button" onClick={() => setAllWaiting((v) => !v)} className="mx-1 -my-1 min-h-[44px] text-xs font-extrabold text-brand-600">
-          {allWaiting ? 'פחות' : 'הכל'}
+          {allWaiting ? th('less') : th('all')}
         </button>
       )}
       {(cards.length > 0 || coveredRows.length > 0) && (
@@ -159,55 +164,55 @@ export function AcademyHome({
       )}
 
       {/* 1 · Growth */}
-      <section className="rounded-card bg-card px-3 pb-2.5 pt-3" aria-label="מתאמנים באקדמיה">
+      <section className="rounded-card bg-card px-3 pb-2.5 pt-3" aria-label={th('academyTrainees')}>
         <div className="flex items-end justify-between gap-2">
           <div className="flex items-baseline gap-2">
             <b className="text-[32px] font-black leading-none tracking-tight tabular-nums text-ink-700">{approved.length}</b>
-            <span className="text-[13px] font-extrabold text-ink-500">{isManager ? 'מתאמנים באקדמיה' : 'המתאמנים שלי'}</span>
+            <span className="text-[13px] font-extrabold text-ink-500">{isManager ? th('academyTrainees') : th('myTrainees')}</span>
           </div>
           <div className="flex shrink-0 gap-1.5">
             {!!home?.month.joined && (
               <span className="rounded-pill bg-accent-600/15 px-2 py-0.5 text-2xs font-black text-accent-900">
-                ▲ <bdi dir="ltr">{home.month.joined}</bdi> החודש
+                {th.rich('joinedMonth', { count: home.month.joined, m })}
               </span>
             )}
             {!!home?.month.left && (
               <span className="rounded-pill bg-accent-red/10 px-2 py-0.5 text-2xs font-black text-accent-red-ink">
-                <bdi dir="ltr">{home.month.left}</bdi> {home.month.left === 1 ? 'עזב' : 'עזבו'}
+                {th.rich('leftMonth', { count: home.month.left, m })}
               </span>
             )}
           </div>
         </div>
         <GrowthChart weeks={home ? home.weeks ?? [] : undefined} />
         <div className="mt-0.5 flex gap-3 text-3xs font-bold text-ink-400">
-          <span><i className="me-1 inline-block h-[9px] w-[9px] rounded-[3px] bg-brand-600 align-[-1px]" />היו כבר</span>
-          <span><i className="me-1 inline-block h-[9px] w-[9px] rounded-[3px] bg-[#9FA8FF] align-[-1px]" />הצטרפו באותו שבוע</span>
-          <span><i className="me-1 inline-block h-[9px] w-[9px] rounded-full bg-[#E5484D] align-[-1px]" />מישהו עזב</span>
+          <span><i className="me-1 inline-block h-[9px] w-[9px] rounded-[3px] bg-brand-600 align-[-1px]" />{th('legendExisting')}</span>
+          <span><i className="me-1 inline-block h-[9px] w-[9px] rounded-[3px] bg-[#9FA8FF] align-[-1px]" />{th('legendJoined')}</span>
+          <span><i className="me-1 inline-block h-[9px] w-[9px] rounded-full bg-[#E5484D] align-[-1px]" />{th('legendLeft')}</span>
         </div>
         <div className="mt-2 grid grid-cols-3 gap-1.5">
           {isManager ? (
             <>
-              <Mini value={coachRows.length} label="מאמנים" />
-              <Mini value={unpaired} label="בלי מאמן" tone={unpaired ? 'slow' : undefined} />
-              <Mini value={home?.funnel?.live ?? '—'} label="בדרך פנימה" tone="violet" />
+              <Mini value={coachRows.length} label={th('coaches')} />
+              <Mini value={unpaired} label={th('noCoach')} tone={unpaired ? 'slow' : undefined} />
+              <Mini value={home?.funnel?.live ?? '—'} label={th('onTheWayIn')} tone="violet" />
             </>
           ) : (
             <>
-              <Mini value={<bdi dir="ltr">{data.team.activeThisWeek}/{approved.length}</bdi>} label="רצו השבוע" />
-              <Mini value={Math.round(data.team.weekKm)} label="ק״מ השבוע" />
-              <Mini value={Math.max(0, capacity - approved.length)} label="מקומות פנויים" tone="violet" />
+              <Mini value={<bdi dir="ltr">{data.team.activeThisWeek}/{approved.length}</bdi>} label={th('ranThisWeek')} />
+              <Mini value={Math.round(data.team.weekKm)} label={th('kmThisWeek')} />
+              <Mini value={Math.max(0, capacity - approved.length)} label={th('freeSpots')} tone="violet" />
             </>
           )}
         </div>
       </section>
 
       {/* 2 · This week, three squares */}
-      <section className="rounded-card bg-card p-3" aria-label="השבוע באקדמיה">
+      <section className="rounded-card bg-card p-3" aria-label={th('weekTitle')}>
         <div className="mb-2 flex items-baseline justify-between px-0.5">
-          <b className="text-[15px] font-black text-ink-700">השבוע באקדמיה</b>
+          <b className="text-[15px] font-black text-ink-700">{th('weekTitle')}</b>
           {rate !== null && (
             <span className="text-xs font-bold text-ink-400">
-              <bdi dir="ltr">{Math.round(rate * 100)}%</bdi> מהתוכנית
+              {th.rich('ofPlan', { percent: Math.round(rate * 100), m })}
               {rateDiff !== null && rateDiff !== 0 && (
                 <> · <span className={rateDiff > 0 ? 'text-accent-900' : 'text-accent-red-ink'}>{rateDiff > 0 ? '▲' : '▼'} <bdi dir="ltr">{Math.abs(rateDiff)}%</bdi></span></>
               )}
@@ -215,15 +220,15 @@ export function AcademyHome({
           )}
         </div>
         <div className="grid grid-cols-3 gap-[7px]">
-          <Square tone="good" n={squares.onPlan.length} label="עומדים בקצב" names={squares.onPlan.map((m) => m.name)} onClick={() => onSquare('onPlan')} />
-          <Square tone="slow" n={squares.behind.length} label="מאחור" names={squares.behind.map((m) => m.name)} onClick={() => onSquare('behind')} />
-          <Square tone="bad" n={squares.notRun.length} label="לא רצו" names={squares.notRun.map((m) => m.name)} onClick={() => onSquare('notRun')} />
+          <Square tone="good" n={squares.onPlan.length} label={th('onPlan')} names={squares.onPlan.map((m) => m.name)} onClick={() => onSquare('onPlan')} />
+          <Square tone="slow" n={squares.behind.length} label={th('behind')} names={squares.behind.map((m) => m.name)} onClick={() => onSquare('behind')} />
+          <Square tone="bad" n={squares.notRun.length} label={th('notRun')} names={squares.notRun.map((m) => m.name)} onClick={() => onSquare('notRun')} />
         </div>
       </section>
 
       {/* 3 · The smart suggestion */}
       {suggestion && (
-        <section className="flex items-center gap-2.5 rounded-card border-[1.5px] border-[#D9D2FF] bg-gradient-to-br from-[#F2EDFF] to-[#E9ECFF] py-2 pe-2 ps-3" aria-label="הצעה">
+        <section className="flex items-center gap-2.5 rounded-card border-[1.5px] border-[#D9D2FF] bg-gradient-to-br from-[#F2EDFF] to-[#E9ECFF] py-2 pe-2 ps-3" aria-label={th('suggestion')}>
           <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-card" style={{ color: VIOLET }}>
             <Sparkles className="h-[18px] w-[18px]" />
           </span>
@@ -243,7 +248,7 @@ export function AcademyHome({
           <button
             type="button"
             onClick={() => onSuggestionMore(suggestion)}
-            aria-label="עוד אפשרויות להצעה"
+            aria-label={th('suggestionMore')}
             className="grid h-11 w-9 shrink-0 place-items-center rounded-xl bg-card text-lg font-black leading-none"
             style={{ color: VIOLET }}
           >
@@ -256,9 +261,9 @@ export function AcademyHome({
       {/* The roster is the manager's to change; a coach's home has no such row. */}
       {isManager && (
         <div className="flex gap-1.5">
-          <QuickButton icon={Plus} bg="bg-brand-600" label="מתאמן" onClick={() => onQuick('add')} />
-          <QuickButton icon={ArrowLeftRight} bg="bg-accent-700" label="שיבוץ מאמנים" onClick={() => onQuick('move')} />
-          <QuickButton icon={UserPlus} bgStyle={VIOLET} label="מאמן" onClick={() => onQuick('coach')} />
+          <QuickButton icon={Plus} bg="bg-brand-600" label={th('quickTrainee')} onClick={() => onQuick('add')} />
+          <QuickButton icon={ArrowLeftRight} bg="bg-accent-700" label={th('quickAssign')} onClick={() => onQuick('move')} />
+          <QuickButton icon={UserPlus} bgStyle={VIOLET} label={th('quickCoach')} onClick={() => onQuick('coach')} />
         </div>
       )}
 
@@ -273,8 +278,8 @@ export function AcademyHome({
         <button type="button" onClick={onThreads} className="flex min-h-[56px] w-full items-center gap-3 rounded-card bg-card px-3 text-start active:bg-page/60">
           <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[#F1EAFE] text-[#7C3AED]"><MessageSquare className="h-[18px] w-[18px]" /></span>
           <span className="min-w-0 flex-1">
-            <b className="block text-sm font-extrabold text-ink-700">שיחות · <bdi dir="ltr">{threadsCount}</bdi></b>
-            <small className="block text-2xs text-ink-500">{isManager ? 'כל השיחות של המאמנים והמתאמנים' : 'השיחות עם המתאמנים שלך'}</small>
+            <b className="block text-sm font-extrabold text-ink-700">{th.rich('threads', { count: threadsCount ?? 0, m })}</b>
+            <small className="block text-2xs text-ink-500">{isManager ? th('threadsManager') : th('threadsCoach')}</small>
           </span>
           {!!threadsUnread && <bdi dir="ltr" className="rounded-pill bg-accent-red px-2 text-2xs font-black leading-5 text-white">{threadsUnread}</bdi>}
           <ChevronLeft className="h-4 w-4 shrink-0 text-ink-300" />
@@ -300,9 +305,10 @@ const STRIPS_SHOWN = 4;
 function TraineeRows({ members, showCoach, onOpen }: {
   members: AcademyMembersResponse['members']; showCoach: boolean; onOpen: (athleteId: string) => void;
 }) {
+  const th = useTranslations('academyHome');
   return (
-    <section aria-label="המתאמנים" data-tour="coach-trainees">
-      <b className="mx-1 mb-1.5 block text-[15px] font-black text-ink-700">המתאמנים · <bdi dir="ltr">{members.length}</bdi></b>
+    <section aria-label={th('trainees')} data-tour="coach-trainees">
+      <b className="mx-1 mb-1.5 block text-[15px] font-black text-ink-700">{th.rich('traineesCount', { count: members.length, m })}</b>
       <div className="overflow-hidden rounded-card bg-card">
         {members.map((m) => {
           const coach = (m.academyCoachNames ?? []).filter(Boolean).map((n) => n.split(' ')[0]).join(' · ');
@@ -311,8 +317,7 @@ function TraineeRows({ members, showCoach, onOpen }: {
               className="flex min-h-[58px] w-full items-center gap-3 border-b border-page px-3 py-2 text-start last:border-b-0 active:bg-page/60">
               <span className="grid h-9 w-9 shrink-0 place-items-center overflow-hidden rounded-full bg-[#F1EAFE] text-[11px] font-black text-[#7C3AED]">
                 {m.avatarUrl
-                  // eslint-disable-next-line @next/next/no-img-element
-                  ? <img src={m.avatarUrl} alt="" className="h-full w-full object-cover" referrerPolicy="no-referrer" />
+                  ? <SizedImg src={m.avatarUrl} px={48} alt="" className="h-full w-full object-cover" referrerPolicy="no-referrer" />
                   : m.name.split(/\s+/).slice(0, 2).map((w) => w[0]).join('')}
               </span>
               <span className="min-w-0 flex-1">
@@ -321,11 +326,11 @@ function TraineeRows({ members, showCoach, onOpen }: {
                   <small className="block truncate text-2xs text-ink-400">{m.band.name}{bandMeaning(m.band) ? ` · ${bandMeaning(m.band)}` : ''}</small>
                 )}
                 <small className="block truncate text-2xs text-ink-500">
-                  {showCoach && (coach ? <><bdi>{coach}</bdi> · </> : <span className="text-band-3-ink">בלי מאמן · </span>)}
-                  {m.hasPersonalPlan === false ? <span className="font-bold text-band-3-ink">אין תוכנית</span>
-                    : m.hasPersonalPlan ? <span className="font-bold text-accent-900">יש תוכנית</span> : null}
+                  {showCoach && (coach ? <><bdi>{coach}</bdi> · </> : <span className="text-band-3-ink">{th('noCoach')} · </span>)}
+                  {m.hasPersonalPlan === false ? <span className="font-bold text-band-3-ink">{th('noPlan')}</span>
+                    : m.hasPersonalPlan ? <span className="font-bold text-accent-900">{th('hasPlan')}</span> : null}
                   {m.hasPersonalPlan !== undefined && ' · '}
-                  {m.hasGarmin ? '⌚ מחובר' : <span className="text-[#0B6BCB]">⌚ לא מחובר</span>}
+                  {m.hasGarmin ? th('watchConnected') : <span className="text-[#0B6BCB]">{th('watchNotConnected')}</span>}
                 </small>
               </span>
               <ChevronLeft className="h-4 w-4 shrink-0 text-ink-300" />
@@ -341,14 +346,15 @@ function TraineeRows({ members, showCoach, onOpen }: {
 function CoachPlansRow({ members, coaches }: {
   members: AcademyMembersResponse['members']; coaches: AcademyMembersResponse['coaches'];
 }) {
+  const th = useTranslations('academyHome');
   const rows = coaches.map((c) => {
     const mine = members.filter((m) => (m.academyCoachIds ?? []).includes(c.coachId as string));
     return { id: c.coachId as string, name: (c.coachName ?? '').split(' ')[0], total: mine.length, written: mine.filter((m) => m.hasPersonalPlan).length };
   }).filter((r) => r.total > 0);
   if (!rows.length) return null;
   return (
-    <section className="rounded-card bg-card px-3 py-2.5" aria-label="מאמנים">
-      <b className="block text-[13px] font-black text-ink-500">תוכנית השבוע לפי מאמן</b>
+    <section className="rounded-card bg-card px-3 py-2.5" aria-label={th('coaches')}>
+      <b className="block text-[13px] font-black text-ink-500">{th('plansByCoach')}</b>
       <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1">
         {rows.map((r) => (
           <span key={r.id} className="text-sm font-bold text-ink-700">
@@ -513,7 +519,6 @@ function WaitingRow({ item, onClick }: { item: WaitingItem; onClick: () => void 
 
 // ── The growth chart ────────────────────────────────────────────────────────
 
-const MONTH = new Intl.DateTimeFormat('he', { month: 'short', timeZone: 'UTC' });
 const fmtDay = (iso: string) => { const [, m, d] = iso.split('-').map(Number); return `${d}.${m}`; };
 
 /**
@@ -521,6 +526,9 @@ const fmtDay = (iso: string) => { const [, m, d] = iso.split('-').map(Number); r
  * the app (so the SVG is LTR even in an RTL page). A tap on a bar names that week.
  */
 export function GrowthChart({ weeks }: { weeks?: GrowthWeek[] }) {
+  const th = useTranslations('academyHome');
+  const locale = useLocale();
+  const month = useMemo(() => new Intl.DateTimeFormat(locale, { month: 'short', timeZone: 'UTC' }), [locale]);
   const [picked, setPicked] = useState<number | null>(null);
   const W = 334, H = 96, TOP = 14, BASE = 78;
   // Loading → a placeholder; loaded with no weeks (a read failed, or a brand-new academy)
@@ -541,7 +549,7 @@ export function GrowthChart({ weeks }: { weeks?: GrowthWeek[] }) {
   return (
     <div className="relative">
       <svg viewBox={`0 0 ${W} ${H}`} className="mt-2 block w-full overflow-visible" style={{ direction: 'ltr' }} role="img"
-        aria-label={`מתאמנים לפי שבוע, ${weeks[0].trainees} לפני ${n} שבועות ו־${weeks[n - 1].trainees} השבוע`}>
+        aria-label={th('chartLabel', { first: weeks[0].trainees, weeks: n, last: weeks[n - 1].trainees })}>
         {[BASE, (BASE + TOP) / 2, TOP].map((y) => <line key={y} x1={0} x2={W} y1={y} y2={y} stroke="#EEEEF3" />)}
         {weeks.map((w, i) => {
           const x = i * slot + (slot - bw) / 2;
@@ -559,7 +567,7 @@ export function GrowthChart({ weeks }: { weeks?: GrowthWeek[] }) {
               )}
               {labels.has(i) && (
                 <text x={x + bw / 2} y={95} textAnchor="middle" style={{ fontSize: 9.5, fill: '#5F5F5F' }}>
-                  {i === n - 1 ? 'השבוע' : MONTH.format(new Date(`${w.weekStart}T12:00:00Z`))}
+                  {i === n - 1 ? th('thisWeek') : month.format(new Date(`${w.weekStart}T12:00:00Z`))}
                 </text>
               )}
             </g>
@@ -568,9 +576,9 @@ export function GrowthChart({ weeks }: { weeks?: GrowthWeek[] }) {
       </svg>
       {p && (
         <div className="pointer-events-none absolute inset-x-0 top-0 mx-auto w-fit rounded-pill bg-ink-700 px-2.5 py-1 text-2xs font-bold text-white">
-          שבוע <bdi dir="ltr">{fmtDay(p.weekStart)}</bdi> · <bdi dir="ltr">{p.trainees}</bdi> מתאמנים
+          {th.rich('pickedWeek', { day: fmtDay(p.weekStart), count: p.trainees, m })}
           {p.joined > 0 && <> · <bdi dir="ltr">+{p.joined}</bdi></>}
-          {p.left > 0 && <> · <bdi dir="ltr">{p.left}</bdi> עזב</>}
+          {p.left > 0 && <> · {th.rich('pickedLeft', { count: p.left, m })}</>}
         </div>
       )}
     </div>

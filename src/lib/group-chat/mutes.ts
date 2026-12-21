@@ -84,6 +84,8 @@ async function readRows(
   try {
     let { data, error } = await filter(db.from(TABLE).select(FULL));
     if (error && isMissingColumn(error)) ({ data, error } = await filter(db.from(TABLE).select(BASIC)));
+    // Unmigrated table = nobody muted or left yet (a real answer, not a failure).
+    if (error && isMissingTable(error)) return [];
     if (error) return null;
     return (data || []) as Row[];
   } catch {
@@ -115,18 +117,24 @@ export async function settingsForMember(
   return new Map((rows ?? []).map((r) => [r.group_id, toSetting(r)]));
 }
 
-/** Who in `members` is muted right now and who has left. Fails open: both empty. */
+/**
+ * Who in `members` is muted right now and who has left. On a read failure both sets are empty and
+ * `readFailed` is true: fine for push (fails open), but a READ gate must deny on it (Q-097).
+ */
 export async function chatExclusions(
   db: SupabaseClient, groupId: string, members: readonly string[], now = new Date(),
-): Promise<{ muted: Set<string>; left: Set<string> }> {
-  const map = await readChatSettings(db, groupId, members);
+): Promise<{ muted: Set<string>; left: Set<string>; readFailed: boolean }> {
   const muted = new Set<string>();
   const left = new Set<string>();
+  if (members.length === 0) return { muted, left, readFailed: false };
+  const rows = await readRows(db, (q) => q.eq('group_id', groupId).in('athlete_id', [...members]));
+  if (!rows) return { muted, left, readFailed: true };
+  const map = new Map(rows.map((r) => [r.athlete_id, toSetting(r)]));
   for (const [id, s] of map) {
     if (s.leftAt) left.add(id);
     else if (isMutedAt(s, now)) muted.add(id);
   }
-  return { muted, left };
+  return { muted, left, readFailed: false };
 }
 
 /** Of these recipients, who muted this group right now. Empty on any failure. */

@@ -1,6 +1,7 @@
 import { GarminClient } from '@/lib/garmin/client';
 import { convertToGarminWorkout } from '@/lib/garmin/converter';
 import { createServerClient } from '@/lib/supabase/server';
+import { persistRefreshedGarminTokens } from '@/lib/garmin/persist-tokens';
 import { ParsedWorkout } from '@/lib/ai/types';
 import { StoredPaceProfile } from '@/lib/garmin/types';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
@@ -98,6 +99,8 @@ export async function pushWeekToAthlete({
   // fails they are marked failed: they'd otherwise stay 'success', and the
   // athlete's card would say a session is on the watch that this push removed.
   const replacedRowIds: string[] = [];
+  // Q-188 PR 2: a token refreshed during the push is written back (finally), success or not.
+  let usedGarmin: GarminClient | null = null;
   try {
     if (!athlete.garmin_auth) {
       return {
@@ -109,6 +112,7 @@ export async function pushWeekToAthlete({
     }
 
     const garmin = new GarminClient(athlete.garmin_auth as any);
+    usedGarmin = garmin;
     // StoredPaceProfile, not PaceProfile: what comes back here is the club
     // group's `{ marathonGoal, offsetSeconds }`, and calling it a zone table
     // is what used to make the converter throw on a zone-only pace step.
@@ -392,6 +396,8 @@ export async function pushWeekToAthlete({
       status: 'failed',
       error: error.message || 'Unknown error',
     };
+  } finally {
+    if (usedGarmin) await persistRefreshedGarminTokens(supabase, athlete.id, usedGarmin);
   }
 }
 

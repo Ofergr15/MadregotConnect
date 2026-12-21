@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { createTranslator } from 'next-intl';
+import he from '../../messages/he.json';
+import type { StoryCopy } from '@/lib/week-story/card';
 import { clubWeekBody, highlightOf, qualityVerdict, storyPushCopy, storyWindow, toClubWeek, weekLabel, type WeekNumbers } from '@/lib/week-story/model';
+
+const t = createTranslator({ locale: 'he', messages: he, namespace: 'weekStory' }) as unknown as StoryCopy;
 
 /** "השבוע שלך": open Saturday 12:00 → Sunday 20:00 (Israel), about the Sunday–Saturday week. */
 describe('the weekly story window', () => {
@@ -58,9 +63,9 @@ describe('the club week post', () => {
 
 describe('the quality set verdict', () => {
   it('is the quality screen\'s: within 1″ or up to 3″ slow is on target', () => {
-    expect(qualityVerdict(0).text).toBe('ביעד');
-    expect(qualityVerdict(3).text).toBe('ביעד');
-    expect(qualityVerdict(4)).toEqual({ text: '4″ לאט מהיעד', ok: false });
-    expect(qualityVerdict(-6)).toEqual({ text: '6″ מהר מהיעד', ok: true });
+    expect(qualityVerdict(0, t).text).toBe('ביעד');
+    expect(qualityVerdict(3, t).text).toBe('ביעד');
+    expect(qualityVerdict(4, t)).toEqual({ text: '4″ לאט מהיעד', ok: false });
+    expect(qualityVerdict(-6, t)).toEqual({ text: '6″ מהר מהיעד', ok: true });
   });
 });

@@ -4,6 +4,7 @@ import { planGroupChatPush, type ChatPushEntry, type ChatPushPlan } from './push
 import { groupChatMentionCopy, groupChatMessageCopy } from '@/lib/notifications/copy';
 import type { NotificationLocale } from '@/lib/notifications/locale';
 import { notifyAthlete } from '@/lib/push';
+import type { PushCategory } from '@/lib/notifications/prefs';
 import { groupChatKindOn, groupChatPushCategory } from './notif-kind';
 
 /**
@@ -27,7 +28,7 @@ export async function recipientsWhoBlockedAuthor(
 
 /** Reads mutes + blocks and plans the pushes for one message. `members` = the room (left members already out). */
 export async function loadGroupChatPushPlan(
-  db: SupabaseClient, p: { groupId: string; authorId: string; members: readonly string[]; text: string; muted?: ReadonlySet<string> },
+  db: SupabaseClient, p: { groupId: string; authorId: string; members: readonly string[]; text: string; muted?: ReadonlySet<string>; category?: PushCategory },
 ): Promise<ChatPushPlan> {
   const others = p.members.filter((id) => id !== p.authorId);
   // Mutes: one read of group_chat_mutes (#305's endless b27 mutes + task 220's timed ones, fails open),
@@ -66,8 +67,7 @@ export async function pushGroupChatMessage(
       db.from('groups').select('name').eq('id', p.groupId).maybeSingle(),
       groupChatKindOn(db),
     ]);
-    const category = groupChatPushCategory(ownChannel);
-    const plan = await loadGroupChatPushPlan(db, p);
+    const plan = await loadGroupChatPushPlan(db, { ...p, category: groupChatPushCategory(ownChannel) });
     const ctx = {
       authorName: (author as { name?: string | null } | null)?.name ?? null,
       groupName: (group as { name?: string | null } | null)?.name || '',
@@ -82,7 +82,7 @@ export async function pushGroupChatMessage(
           copy: (locale) => chatPushCopy(entry, locale, ctx),
           url: entry.url,
           tag: entry.tag,
-          category,
+          category: entry.category,
         });
       } catch (e) {
         console.error('group chat notification failed:', e);

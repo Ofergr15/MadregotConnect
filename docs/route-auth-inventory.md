@@ -1,6 +1,6 @@
 # API route auth inventory
 
-Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-16 (620 routes). Pinned by
+Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-21 (625 routes). Pinned by
 `src/__tests__/routeAuthInventory.test.ts`: a new route must either gate on a verified
 session (or CRON_SECRET / a device token / a signed URL) or be added to the public allowlist
 there with a reason — so this file and the code cannot silently drift apart. The test reads the
@@ -20,7 +20,7 @@ the counts in this file are current.
   queries, not as caller identity.
 - Cron routes authenticate with `Bearer CRON_SECRET`; the Watch/device routes with a device token
   (`requireDevice`); photo routes with `verifyRequest` (same JWT check).
-- 44 routes are intentionally reachable without a session; each is listed below with why.
+- 45 routes are intentionally reachable without a session; each is listed below with why.
 
 Who should be allowed, by prefix: `/api/admin/**`, `/api/plan-builder/**` → staff/admin;
 `/api/academy/**` → academy manager / paired coach / the trainee (self-or-staff);
@@ -73,6 +73,7 @@ Who should be allowed, by prefix: `/api/admin/**`, `/api/plan-builder/**` → st
 | `/api/u21/register` | public-form | U21 application, default OFF behind a feature switch, honeypot + rate limit, stores pending_review only |
 | `/api/strava/webhook` | webhook | Strava push target; Strava signs nothing, so there is no session or signature. GET echoes the challenge only for our `STRAVA_WEBHOOK_VERIFY_TOKEN`. **POST is open today**: it answers differently for a member's `owner_id` (a membership oracle) and can start a sync. Fix in open PRs #386 (identical response) and #284 (subscription_id check + dedupe) |
 | `/api/webhooks/resend` | webhook-signed | Resend delivery events; svix HMAC signature checked against `RESEND_WEBHOOK_SECRET` (401 on mismatch, 503 when unset) |
+| `/api/sentry/alert-hook` | webhook-signed | Sentry alert webhook (Q-108); `Sentry-Hook-Signature` HMAC-SHA256 of the raw body checked against `SENTRY_WEBHOOK_SECRET` in constant time (401 on mismatch or when unset). Pushes ONLY to the owner (recipient fixed server-side via `pushToOwner`), generic text with the issue short id, max 1 per issue per 10 min |
 | `/api/strava/callback` | oauth-callback | Strava OAuth redirect target; link mode accepts only a server-signed, one-use link state (`verifyLinkState` + reservation) before the code exchange; login/join mode identity comes from Strava's token exchange |
 | `/api/auth/resolve-role` | login | verifies the bearer JWT itself (`auth.getUser`), not via requireSession, because it creates the athletes row a new session lacks; the body's email is ignored |
 | `/api/dev/test-signin` | dev-only | 403 when `NODE_ENV === 'production'` |
@@ -301,11 +302,14 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/admin/users` | DELETE,GET,PUT | requireStaff, resolveVerifiedCaller | verified |
 | `/api/admin/view-as` | GET | requireSession | verified |
 | `/api/admin/week-summary-default` | GET,PUT | requireStaffCaller | verified |
+| `/api/ai-coach/consent` | POST | aiCoachGate | verified |
+| `/api/ai-coach` | DELETE,GET,POST | aiCoachGate | verified |
 | `/api/athletes` | DELETE,GET,POST,PUT | afterPackMove, notifyPackScheduled, requireSession, requireStaff | verified |
 | `/api/athletes/[id]/availability` | PUT | notifyStaff, resolveVerifiedCaller, staff | verified |
 | `/api/athletes/[id]/connections` | GET | resolveVerifiedCaller | verified |
 | `/api/athletes/[id]/pace-at-hr` | GET | requireCallerForAthlete, staff | verified |
 | `/api/athletes/[id]/public` | GET | resolveVerifiedCaller | verified |
+| `/api/athletes/[id]/race-forecast` | GET | requireCallerForAthlete, staff | verified |
 | `/api/athletes/[id]/records/run/[activityId]` | GET | resolveVerifiedCaller | verified |
 | `/api/athletes/[id]/runs` | GET | resolveVerifiedCaller | verified |
 | `/api/athletes/[id]/stats` | GET | resolveVerifiedCaller | verified |
@@ -362,6 +366,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/club/champions` | GET | resolveVerifiedCaller | verified |
 | `/api/club/records/podium` | GET | resolveVerifiedCaller | verified |
 | `/api/club/records` | GET | resolveVerifiedCaller | verified |
+| `/api/club/summary` | GET | resolveVerifiedCaller | verified |
 | `/api/club/today` | GET | resolveVerifiedCaller | verified |
 | `/api/club/upcoming` | GET | requireMember | verified |
 | `/api/coach-space/switch` | GET,PUT | requireSession | verified |
@@ -664,6 +669,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/search` | GET | resolveVerifiedCaller | verified |
 | `/api/season/next/answer` | POST | resolveVerifiedCaller | verified |
 | `/api/season/next` | GET | resolveVerifiedCaller | verified |
+| `/api/sentry/alert-hook` | POST | - | allowlisted |
 | `/api/setup` | GET,PATCH | resolveVerifiedCaller | verified |
 | `/api/shoes` | DELETE,GET,PATCH,POST | checkShoeAlert, requireCallerForAthlete | verified |
 | `/api/social/folders` | GET,PATCH,POST | createFolderNow, gate, requireSession | verified |

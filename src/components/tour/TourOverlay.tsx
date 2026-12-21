@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
+import { useTranslations } from 'next-intl';
 import { currentStep, targetsOf, type TourDef } from '@/lib/tour/engine';
 import { TOURS } from '@/lib/tour/coach-tour';
 import { dispatchTour, TOUR_FILL_EVENT, TOUR_REPLAY_EVENT, useTour } from '@/lib/tour/store';
@@ -41,6 +42,7 @@ function viewport() {
 
 export function TourOverlay() {
   const s = useTour();
+  const t = useTranslations('tourOverlay');
   const router = useRouter();
   const def: TourDef | null = s.tour ? TOURS[s.tour] ?? null : null;
   const step = currentStep(s, def);
@@ -227,24 +229,24 @@ export function TourOverlay() {
           <span className="block h-full rounded-full" style={{ width: `${((s.index + 1) / total) * 100}%`, background: BLUE }} />
         </span>
         <span className="whitespace-nowrap text-[12.5px] font-extrabold text-ink-700">{def.name} · <bdi dir="ltr">{s.index + 1}/{total}</bdi></span>
-        <button type="button" onClick={() => dispatchTour({ type: 'SKIP' })} className="-my-2 min-h-[40px] px-1 text-[12.5px] font-bold text-ink-500">דילוג</button>
+        <button type="button" onClick={() => dispatchTour({ type: 'SKIP' })} className="-my-2 min-h-[40px] px-1 text-[12.5px] font-bold text-ink-500">{t('skip')}</button>
       </div>
       {/* The bubble. */}
       <div ref={bubbleRef} className="fixed rounded-[20px] bg-white px-4 pb-3 pt-3.5 shadow-[0_18px_40px_rgba(0,0,0,.4)]"
         style={{ zIndex: Z + 3, top: bTop, left: bLeft, width: bw, transition: 'top .25s ease, left .25s ease' }}>
         {hole && <i aria-hidden className="absolute h-[18px] w-[18px] rotate-45 bg-white" style={{ [arrowUp ? 'top' : 'bottom']: -8, left: arrowX - 9 }} />}
         <b className="relative block text-[17.5px] font-black text-ink-900">{step.title}</b>
-        <p className="relative mb-3 mt-1.5 text-[14.5px] leading-relaxed text-ink-700">{hole ? step.body : 'רגע, המסך נטען…'}</p>
+        <p className="relative mb-3 mt-1.5 text-[14.5px] leading-relaxed text-ink-700">{hole ? step.body : t('loading')}</p>
         <div className="relative flex flex-wrap items-center justify-end gap-2">
           {step.id === 'text' && (
             <button type="button" onClick={() => window.dispatchEvent(new Event(TOUR_FILL_EVENT))}
               className="min-h-[40px] rounded-xl px-3 text-[13.5px] font-black text-white" style={{ background: `linear-gradient(90deg,#7C3AED,${BLUE})` }}>
-              ✨ להקליד בשבילי דוגמה
+              {t('typeExample')}
             </button>
           )}
           {doing
-            ? <span className="rounded-xl bg-[#EEF0FF] px-3.5 py-2.5 text-[14px] font-black" style={{ color: BLUE }}>👆 לחצו על המקום המואר</span>
-            : <button type="button" onClick={next} disabled={!hole} className="min-h-[40px] rounded-xl px-4 text-[14.5px] font-black text-white disabled:opacity-50" style={{ background: BLUE }}>{step.next ?? 'הבא'}</button>}
+            ? <span className="rounded-xl bg-[#EEF0FF] px-3.5 py-2.5 text-[14px] font-black" style={{ color: BLUE }}>{t('tapHighlighted')}</span>
+            : <button type="button" onClick={next} disabled={!hole} className="min-h-[40px] rounded-xl px-4 text-[14.5px] font-black text-white disabled:opacity-50" style={{ background: BLUE }}>{step.next ?? t('next')}</button>}
         </div>
       </div>
       {doing && hole && (

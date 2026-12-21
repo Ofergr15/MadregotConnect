@@ -53,6 +53,7 @@ function q(table: string) {
     },
     order: () => b,
     limit: (n: number) => { lim = n; return Promise.resolve(run()); },
+    range: async (from: number, to: number) => { const r = run(); return { ...r, data: r.data?.slice(from, to + 1) ?? null }; },
     maybeSingle: async () => { const r = run(); return { data: r.data?.[0] ?? null, error: r.error }; },
     then: (res: (v: unknown) => unknown, rej: (e: unknown) => unknown) => Promise.resolve(run()).then(res, rej),
   };

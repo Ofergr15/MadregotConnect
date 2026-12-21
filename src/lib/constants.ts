@@ -24,7 +24,7 @@ export const PROTECTED_EMAILS = ['madregot.club@gmail.com'];
 
 export function isProtectedEmail(email: string | null | undefined): boolean {
   if (!email) return false;
-  return PROTECTED_EMAILS.includes(email.toLowerCase());
+  return PROTECTED_EMAILS.includes(email.toLowerCase().trim());
 }
 
 /**

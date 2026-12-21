@@ -4,26 +4,32 @@
 // who has not yet, the feedback waiting for an answer (answered here through the existing
 // /api/workout-feedback/reply), and tomorrow — published? who confirmed?
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
+import { useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { ChevronLeft } from 'lucide-react';
 import { addDaysToDateStr, cn, israelToday, planWeekStartOf } from '@/lib/utils';
 import { useApi } from '@/lib/api';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import {
-  HE_DAY_NAMES, QUICK_REPLIES, askCount, dayPublish, shortDay, todaySplit, waitingFeedback, watchCountsByDay,
+  QUICK_REPLIES, askCount, dayPublish, shortDay, todaySplit, waitingFeedback, watchCountsByDay,
   type FeedbackItem,
 } from '@/lib/coach-space/model';
 import { Avatar, B, Card, CardHead, Loading, ScreenHeader, SessionText, useFeedback, useOpenRunner, usePeople, useWeek } from './shared';
 
 const NOT_YET_SHOWN = 6;
 
-function sessionText(sessions: Array<{ name: string; km: number }> | undefined): string | null {
+type T = ReturnType<typeof useTranslations<'coachSpaceToday'>>;
+const b = (chunks: ReactNode) => <B>{chunks}</B>;
+const DAY_KEYS = ['day0', 'day1', 'day2', 'day3', 'day4', 'day5', 'day6'] as const;
+
+function sessionText(t: T, sessions: Array<{ name: string; km: number }> | undefined): string | null {
   if (!sessions?.length) return null;
-  return sessions.map((s) => s.name || (s.km ? `${s.km} ק״מ` : '')).filter(Boolean).join(' + ');
+  return sessions.map((s) => s.name || (s.km ? t('km', { km: s.km }) : '')).filter(Boolean).join(' + ');
 }
 
 function FeedbackReply({ item, asks, onSent }: { item: FeedbackItem; asks: number; onSent: () => void }) {
+  const t = useTranslations('coachSpaceToday');
   const openRunner = useOpenRunner();
   const [text, setText] = useState('');
   const [state, setState] = useState<'idle' | 'busy' | 'ok' | 'fail'>('idle');
@@ -44,17 +50,17 @@ function FeedbackReply({ item, asks, onSent }: { item: FeedbackItem; asks: numbe
           <b className="block text-[15.5px] font-extrabold text-ink-900" dir="auto">{item.name}</b>
           <span className="text-[12.5px] text-ink-400">
             <B>{shortDay(item.createdAt)}</B>
-            {item.difficulty != null && <> · קושי <B>{item.difficulty}</B></>}
-            {item.pain && <span className="font-bold text-accent-red"> · כאב</span>}
-            {asks > 1 && <> · ביקש משוב <B>{asks}</B> פעמים</>}
+            {item.difficulty != null && <> · {t.rich('difficulty', { value: item.difficulty, b })}</>}
+            {item.pain && <span className="font-bold text-accent-red"> · {t('pain')}</span>}
+            {asks > 1 && <> · {t.rich('asks', { count: asks, b })}</>}
           </span>
         </span>
       </button>
       {(item.comment || item.painDetail) && (
-        <p className="mt-2 rounded-[14px] bg-page px-3 py-2 text-[14.5px] text-ink-700" dir="auto">״{item.comment || item.painDetail}״</p>
+        <p className="mt-2 rounded-[14px] bg-page px-3 py-2 text-[14.5px] text-ink-700" dir="auto">{t('quote', { text: item.comment || item.painDetail || '' })}</p>
       )}
       {state === 'ok' ? (
-        <p className="mt-3 rounded-[14px] bg-[#E8F6EE] px-3 py-2.5 text-[14px] font-bold text-[#15803d]">✓ התשובה נשלחה ל{item.name.split(' ')[0]}</p>
+        <p className="mt-3 rounded-[14px] bg-[#E8F6EE] px-3 py-2.5 text-[14px] font-bold text-[#15803d]">{t('replySent', { name: item.name.split(' ')[0] })}</p>
       ) : (
         <>
           <div className="mt-3 flex flex-wrap gap-2">
@@ -66,14 +72,14 @@ function FeedbackReply({ item, asks, onSent }: { item: FeedbackItem; asks: numbe
             ))}
           </div>
           <div className="mt-2.5 flex items-end gap-2">
-            <textarea value={text} onChange={(e) => setText(e.target.value)} rows={1} placeholder="לכתוב תשובה…" aria-label="תשובה"
+            <textarea value={text} onChange={(e) => setText(e.target.value)} rows={1} placeholder={t('replyPlaceholder')} aria-label={t('replyLabel')}
               className="min-h-[44px] flex-1 resize-none rounded-[14px] bg-page px-3 py-2.5 text-[16px] text-ink-900 placeholder:text-ink-400" dir="auto" />
             <button type="button" onClick={() => send(text)} disabled={!text.trim() || state === 'busy'}
               className="min-h-[44px] rounded-[14px] bg-brand-600 px-4 text-[14.5px] font-bold text-white disabled:opacity-40">
-              {state === 'busy' ? 'שולח…' : 'שליחה'}
+              {state === 'busy' ? t('sending') : t('send')}
             </button>
           </div>
-          {state === 'fail' && <p className="mt-1.5 text-xs font-semibold text-accent-red">לא נשלח, אפשר לנסות שוב</p>}
+          {state === 'fail' && <p className="mt-1.5 text-xs font-semibold text-accent-red">{t('sendFailed')}</p>}
         </>
       )}
     </div>
@@ -81,6 +87,7 @@ function FeedbackReply({ item, asks, onSent }: { item: FeedbackItem; asks: numbe
 }
 
 export function CoachToday() {
+  const t = useTranslations('coachSpaceToday');
   const openRunner = useOpenRunner();
   const people = usePeople();
   const feedback = useFeedback();
@@ -94,7 +101,7 @@ export function CoachToday() {
   );
   const [showAll, setShowAll] = useState(false);
 
-  if (!people.data) return <><ScreenHeader title="היום" /><Loading /></>;
+  if (!people.data) return <><ScreenHeader title={t('title')} /><Loading /></>;
 
   const { ran, notYet } = todaySplit(people.data.people, today);
   const total = ran.length + notYet.length;
@@ -120,25 +127,25 @@ export function CoachToday() {
 
   return (
     <>
-      <ScreenHeader title="היום" />
+      <ScreenHeader title={t('title')} />
 
       <Card>
         <div className="flex items-baseline gap-2">
           <b className="text-[34px] font-black leading-none text-ink-900"><B>{`${ran.length}/${total}`}</B></b>
-          <span className="text-[15px] font-bold text-ink-500">רצו היום</span>
+          <span className="text-[15px] font-bold text-ink-500">{t('ranToday')}</span>
         </div>
         <div className="mt-3 rounded-[16px] bg-page px-3 py-2.5">
           <p className="text-[12.5px] font-bold text-ink-400">
-            {todayState === 'published' ? <>פורסם · נשלח ל־<B>{counts[dow] ?? 0}</B> שעונים</> : todayState === 'draft' ? 'טיוטה · עוד לא פורסם' : todayState === 'rest' ? 'יום מנוחה' : 'אין אימון בתוכנית'}
+            {todayState === 'published' ? t.rich('todayPublished', { count: counts[dow] ?? 0, b }) : todayState === 'draft' ? t('todayDraft') : todayState === 'rest' ? t('restDay') : t('noSession')}
           </p>
-          {sessionText(todayDay?.sessions) && <p className="mt-0.5 text-[16px] font-extrabold text-ink-900" ><SessionText text={sessionText(todayDay?.sessions)!} /></p>}
-          {todayState === 'published' && <p className="mt-0.5 text-[12.5px] text-ink-500"><B>{ranWithWatch}</B> רצו עם האימון מהשעון</p>}
+          {sessionText(t, todayDay?.sessions) && <p className="mt-0.5 text-[16px] font-extrabold text-ink-900" ><SessionText text={sessionText(t, todayDay?.sessions)!} /></p>}
+          {todayState === 'published' && <p className="mt-0.5 text-[12.5px] text-ink-500">{t.rich('ranWithWatch', { count: ranWithWatch, b })}</p>}
         </div>
       </Card>
 
       {notYet.length > 0 && (
         <Card>
-          <CardHead title={<>עוד לא רצו · <B>{notYet.length}</B></>} />
+          <CardHead title={t.rich('notYetTitle', { count: notYet.length, b })} />
           <div className="flex flex-wrap gap-2">
             {shownNotYet.map((p) => (
               <button key={p.id} type="button" onClick={() => openRunner(p.id)} className="flex min-h-[44px] items-center gap-2 rounded-full bg-page py-1 pe-3.5 ps-1">
@@ -156,22 +163,22 @@ export function CoachToday() {
               reminder (/api/admin/entry-queue/nudge) is about finishing setup, and
               /api/admin/publish/message also posts on the club feed — neither is this. */}
           <button type="button" disabled aria-disabled className="mt-3 min-h-[44px] w-full rounded-[14px] bg-[#EEF0FF] text-[14.5px] font-bold text-brand-600 opacity-50">
-            לשלוח תזכורת עדינה
+            {t('nudge')}
           </button>
-          <p className="mt-1.5 text-center text-[11.5px] text-ink-400">עוד לא מחובר — אין עדיין שליחה של תזכורת ריצה</p>
+          <p className="mt-1.5 text-center text-[11.5px] text-ink-400">{t('nudgeUnavailable')}</p>
         </Card>
       )}
 
       <Card>
-        <CardHead title="משוב שמחכה לתשובה" side={waiting.length > 0 ? <B>{waiting.length}</B> : undefined} />
+        <CardHead title={t('waitingTitle')} side={waiting.length > 0 ? <B>{waiting.length}</B> : undefined} />
         {!feedback.data ? <div className="h-20 animate-pulse rounded-[14px] bg-page" />
-          : waiting.length === 0 ? <p className="py-2 text-[14px] text-ink-400">אין משוב שמחכה. הכול נענה.</p>
+          : waiting.length === 0 ? <p className="py-2 text-[14px] text-ink-400">{t('waitingEmpty')}</p>
             : (
               <>
                 <FeedbackReply key={waiting[0].id} item={waiting[0]} asks={askCount(items, waiting[0].athleteId)} onSent={() => feedback.mutate()} />
                 {waiting.length > 1 && (
                   <Link href="/dashboard/workout-feedback" className="mt-3 flex min-h-[44px] items-center justify-between rounded-[14px] bg-page px-3 text-[14px] font-bold text-brand-600">
-                    <span>ועוד <B>{waiting.length - 1}</B> משובים שמחכים</span><ChevronLeft className="h-4 w-4" />
+                    <span>{t.rich('waitingMore', { count: waiting.length - 1, b })}</span><ChevronLeft className="h-4 w-4" />
                   </Link>
                 )}
               </>
@@ -179,18 +186,18 @@ export function CoachToday() {
       </Card>
 
       <Card tone={tState === 'published' ? undefined : 'warn'}>
-        <CardHead title={<>מחר · {HE_DAY_NAMES[tomorrowDow]}{tTeam ? ' · קבוצתי' : ''}</>} side={<B>{shortDay(tomorrow)}</B>} />
-        {sessionText(tDay?.sessions) && <p className="text-[15px] font-extrabold text-ink-900" ><SessionText text={sessionText(tDay?.sessions)!} /></p>}
+        <CardHead title={<>{t('tomorrowTitle', { day: t(DAY_KEYS[tomorrowDow]) })}{tTeam ? ` · ${t('team')}` : ''}</>} side={<B>{shortDay(tomorrow)}</B>} />
+        {sessionText(t, tDay?.sessions) && <p className="text-[15px] font-extrabold text-ink-900" ><SessionText text={sessionText(t, tDay?.sessions)!} /></p>}
         <p className={cn('mt-1 text-[13.5px] font-semibold', tState === 'published' ? 'text-[#15803d]' : 'text-[#7A3E06]')}>
-          {tState === 'published' ? <>פורסם · <B>{counts[tomorrowDow] ?? 0}</B> בשעונים</> : tState === 'rest' ? 'יום מנוחה' : 'האימון עוד לא פורסם'}
+          {tState === 'published' ? t.rich('tomorrowPublished', { count: counts[tomorrowDow] ?? 0, b }) : tState === 'rest' ? t('restDay') : t('tomorrowNotPublished')}
         </p>
         {tTeam && (
           <p className="mt-0.5 text-[13.5px] text-ink-600">
-            {going > 0 ? <><B>{going}</B> אישרו הגעה</> : 'אף אחד לא אישר הגעה'}
+            {going > 0 ? t.rich('going', { count: going, b }) : t('noneGoing')}
           </p>
         )}
         {tState !== 'published' && tState !== 'rest' && (
-          <Link href="/dashboard/week" className="mt-3 flex min-h-[44px] items-center justify-center rounded-[14px] bg-brand-600 text-[14.5px] font-bold text-white">לפרסם</Link>
+          <Link href="/dashboard/week" className="mt-3 flex min-h-[44px] items-center justify-center rounded-[14px] bg-brand-600 text-[14.5px] font-bold text-white">{t('publish')}</Link>
         )}
       </Card>
     </>

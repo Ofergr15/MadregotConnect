@@ -3,6 +3,7 @@
 import { useState, useRef, useCallback } from 'react';
 import { X, ImagePlus, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { SizedImg } from '@/components/SizedImg';
 import { useTranslations } from 'next-intl';
 import { createPost, uploadMedia } from '@/lib/feed-client';
 import { Sheet } from '@/components/ui/Sheet';
@@ -149,9 +150,9 @@ export function FeedComposer({ onClose, onPost, myAthleteId }: Props) {
                     media.length === 3 && i === 0 && 'col-span-2',
                   )}
                 >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
+                  <SizedImg
                     src={m.url}
+                    px={media.length === 1 ? 390 : 200}
                     alt=""
                     className="w-full object-cover"
                     style={{

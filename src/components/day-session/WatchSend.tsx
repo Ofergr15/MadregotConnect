@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Check, Search, X } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { useApi } from '@/lib/api';
 import { COACH_ID } from '@/lib/constants';
 import { cn, GROUP_HEX } from '@/lib/utils';
@@ -11,7 +12,13 @@ import { countsOf, reasonText, type WatchState } from '@/lib/day-session/watch-s
 import { personMatches } from '@/lib/search/match';
 
 // "לשלוח לשעונים" (mockup watch-send-v3): who it goes to — everyone, a pack, or by name —
-// and then where it stands, runner by runner. Hebrew only, like the rest of the form.
+// and then where it stands, runner by runner. Copy lives in messages/{he,en}.json under
+// `watchSend`; a runner's state tag reads `tag_<state>`. The failure reasons still come in
+// Hebrew from lib/day-session/watch-status (reasonText).
+
+type T = ReturnType<typeof useTranslations<'watchSend'>>;
+/** A number, a pace or a time kept left-to-right inside the sentence — `<bdi>` in the messages. */
+const bdi = (chunks: ReactNode) => <bdi dir="ltr">{chunks}</bdi>;
 
 interface Athlete { id: string; name: string; group_id?: string; status: string; hasGarmin?: boolean }
 interface Group { id: string; name: string; marathonGoal?: string }
@@ -89,10 +96,10 @@ export function recipientIds(roster: RosterPerson[], v: Recipients): string[] {
 }
 
 /** The button's words for a choice: "לשלוח לכולם · 12", "לשלוח לדבוקה 2 · 5", "לשלוח ל־3". */
-export function recipientsLabel(v: Recipients, n: number): string {
-  return v.mode === 'all' ? `לשלוח לכולם · ${n}`
-    : v.mode === 'pack' && v.packs.length === 1 ? `לשלוח לדבוקה ${v.packs[0] + 1} · ${n}`
-      : `לשלוח ל־${n}`;
+export function recipientsLabel(v: Recipients, n: number, t: T): string {
+  return v.mode === 'all' ? t('send_all', { count: n })
+    : v.mode === 'pack' && v.packs.length === 1 ? t('send_pack', { pack: v.packs[0] + 1, count: n })
+      : t('send_some', { count: n });
 }
 
 /**
@@ -106,6 +113,7 @@ export function RecipientPicker({ roster, paces, value: v, onChange }: {
   value: Recipients;
   onChange: (next: Recipients) => void;
 }) {
+  const t = useTranslations('watchSend');
   const [q, setQ] = useState('');
   const set = (patch: Partial<Recipients>) => onChange({ ...v, ...patch });
   const withWatch = roster.filter((p) => p.hasWatch && !p.outOfPack);
@@ -116,10 +124,10 @@ export function RecipientPicker({ roster, paces, value: v, onChange }: {
   return (
     <div className="space-y-3">
         <div className="flex rounded-[13px] bg-[#E3E3E9] p-[3px]" role="tablist">
-          {([['all', '👥', 'כולם'], ['pack', '🎽', 'דבוקה'], ['one', '👤', 'יחידים']] as const).map(([m, e, t]) => (
+          {([['all', '👥', t('mode_all')], ['pack', '🎽', t('mode_pack')], ['one', '👤', t('mode_one')]] as const).map(([m, e, label]) => (
             <button key={m} type="button" role="tab" aria-selected={v.mode === m} onClick={() => set({ mode: m })}
               className={cn('flex min-h-[52px] flex-1 flex-col items-center justify-center rounded-[11px] text-[15px] font-bold', v.mode === m ? 'bg-white text-ink-900 shadow-[0_2px_8px_rgba(0,0,0,0.08)]' : 'text-ink-500')}>
-              <span aria-hidden className="text-[17px] leading-none">{e}</span>{t}
+              <span aria-hidden className="text-[17px] leading-none">{e}</span>{label}
             </button>
           ))}
         </div>
@@ -127,15 +135,15 @@ export function RecipientPicker({ roster, paces, value: v, onChange }: {
         {v.mode === 'all' && (
           <>
             <div className={cn(CARD, 'px-4 pb-4 pt-5 text-center')}>
-              <p className="text-[15px] font-semibold text-ink-500">יגיע לשעון אצל</p>
+              <p className="text-[15px] font-semibold text-ink-500">{t('all_reaches')}</p>
               <p className="text-[64px] font-extrabold leading-none tracking-tight text-ink-900"><bdi dir="ltr">{withWatch.length}</bdi></p>
-              <p className="mt-1 text-[15px] font-semibold text-ink-500">רצים, כל אחד בקצב של הדבוקה שלו</p>
+              <p className="mt-1 text-[15px] font-semibold text-ink-500">{t('all_runners')}</p>
               <div className="mt-3"><Stack people={withWatch} /></div>
               <div className="mt-4 flex border-t border-[#E5E5EB] pt-3.5">
                 {[0, 1, 2].map((k) => (
                   <div key={k} className="flex-1">
                     <p className="text-[22px] font-extrabold" style={{ color: GROUP_HEX[k] }}><bdi dir="ltr">{withWatch.filter((p) => p.pack === k).length}</bdi></p>
-                    <p className="text-xs font-bold text-ink-500">דבוקה {k + 1}{paces[k] && <> · <bdi dir="ltr">{paces[k]}</bdi></>}</p>
+                    <p className="text-xs font-bold text-ink-500">{t('pack', { n: k + 1 })}{paces[k] && <> · <bdi dir="ltr">{paces[k]}</bdi></>}</p>
                   </div>
                 ))}
               </div>
@@ -144,20 +152,20 @@ export function RecipientPicker({ roster, paces, value: v, onChange }: {
               <div className={cn(CARD, 'flex items-center gap-3 px-4 py-3')}>
                 <span aria-hidden className="text-xl">🔌</span>
                 <span className="min-w-0 flex-1">
-                  <b className="block text-[15px] text-ink-900"><bdi dir="ltr">{noWatch.length}</bdi> בלי שעון מחובר</b>
+                  <b className="block text-[15px] text-ink-900">{t.rich('noWatch_count', { count: noWatch.length, bdi })}</b>
                   <small className="block truncate text-13 text-ink-400">{noWatch.map((p) => p.name).join(', ')}</small>
                 </span>
-                <span className="rounded-lg bg-[#EFEFF4] px-2 py-1 text-xs font-bold text-ink-500">לא יקבלו</span>
+                <span className="rounded-lg bg-[#EFEFF4] px-2 py-1 text-xs font-bold text-ink-500">{t('wontGet')}</span>
               </div>
             )}
             {outside.length > 0 && (
               <div className={cn(CARD, 'flex items-center gap-3 px-4 py-3')} data-testid="out-of-pack">
                 <span aria-hidden className="text-xl">🚫</span>
                 <span className="min-w-0 flex-1">
-                  <b className="block text-[15px] text-ink-900"><bdi dir="ltr">{outside.length}</bdi> לא בדבוקה 1–3</b>
+                  <b className="block text-[15px] text-ink-900">{t.rich('outOfPack_count', { count: outside.length, bdi })}</b>
                   <small className="block truncate text-13 text-ink-400">{outside.map((p) => p.name).join(', ')}</small>
                 </span>
-                <span className="rounded-lg bg-[#EFEFF4] px-2 py-1 text-xs font-bold text-ink-500">לא יקבלו</span>
+                <span className="rounded-lg bg-[#EFEFF4] px-2 py-1 text-xs font-bold text-ink-500">{t('wontGet')}</span>
               </div>
             )}
           </>
@@ -165,7 +173,7 @@ export function RecipientPicker({ roster, paces, value: v, onChange }: {
 
         {v.mode === 'pack' && (
           <>
-            <p className="px-1.5 text-13 font-bold text-ink-400">לבחור דבוקה אחת או יותר</p>
+            <p className="px-1.5 text-13 font-bold text-ink-400">{t('pack_pick')}</p>
             <div className={cn(CARD, 'overflow-hidden')}>
               {[0, 1, 2].map((k) => {
                 const members = roster.filter((p) => p.pack === k && !p.outOfPack);
@@ -176,10 +184,10 @@ export function RecipientPicker({ roster, paces, value: v, onChange }: {
                     className="flex w-full items-center gap-3 border-b border-[#EFEFF4] px-4 py-3.5 text-start last:border-0">
                     <span className="grid h-[46px] w-[46px] shrink-0 place-items-center rounded-[15px] text-xl font-extrabold text-white" style={{ background: GROUP_HEX[k] }}>{k + 1}</span>
                     <span className="min-w-0 flex-1">
-                      <b className="block text-[17px] text-ink-900">דבוקה {k + 1}</b>
+                      <b className="block text-[17px] text-ink-900">{t('pack', { n: k + 1 })}</b>
                       <small className="block text-13 text-ink-500">
-                        {paces[k] && <>חזרות ב־<b style={{ color: GROUP_HEX[k] }}><bdi dir="ltr">{paces[k]}</bdi></b> · </>}
-                        <bdi dir="ltr">{ready.length}</bdi> מתוך <bdi dir="ltr">{members.length}</bdi> עם שעון
+                        {paces[k] && <>{t.rich('pack_reps', { pace: paces[k], b: (c) => <b style={{ color: GROUP_HEX[k] }}><bdi dir="ltr">{c}</bdi></b> })} · </>}
+                        {t.rich('pack_ready', { ready: ready.length, total: members.length, bdi })}
                       </small>
                       <span className="mt-1.5 block"><Stack people={members} max={6} size={26} /></span>
                     </span>
@@ -195,11 +203,11 @@ export function RecipientPicker({ roster, paces, value: v, onChange }: {
           <>
             <label className="flex h-11 items-center gap-2 rounded-xl bg-[#E3E3E9] px-3 text-ink-400">
               <Search className="h-4 w-4" />
-              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="חיפוש לפי שם" className="min-w-0 flex-1 bg-transparent text-base text-ink-900 outline-none placeholder:text-ink-400" />
+              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('searchByName')} className="min-w-0 flex-1 bg-transparent text-base text-ink-900 outline-none placeholder:text-ink-400" />
             </label>
             {v.picked.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-13 font-bold text-ink-500">נבחרו:</span>
+                <span className="text-13 font-bold text-ink-500">{t('picked')}</span>
                 {v.picked.map((id) => {
                   const p = roster.find((x) => x.id === id);
                   return (
@@ -216,7 +224,7 @@ export function RecipientPicker({ roster, paces, value: v, onChange }: {
               if (!list.length) return null;
               return (
                 <div key={k} className="space-y-1.5">
-                  <p className="px-1.5 text-13 font-extrabold" style={{ color: GROUP_HEX[k] }}>● דבוקה {k + 1}</p>
+                  <p className="px-1.5 text-13 font-extrabold" style={{ color: GROUP_HEX[k] }}>● {t('pack', { n: k + 1 })}</p>
                   <div className={cn(CARD, 'overflow-hidden')}>
                     {list.map((p) => {
                       const on = v.picked.includes(p.id);
@@ -226,7 +234,7 @@ export function RecipientPicker({ roster, paces, value: v, onChange }: {
                           <Avatar name={p.name} pack={p.pack} dim={!p.hasWatch} />
                           <span className="min-w-0 flex-1">
                             <b className={cn('block truncate text-base font-semibold', p.hasWatch ? 'text-ink-900' : 'text-ink-400')}>{p.name}</b>
-                            <small className="block text-13 text-ink-400">{p.hasWatch ? 'גרמין' : 'אין שעון מחובר'}</small>
+                            <small className="block text-13 text-ink-400">{p.hasWatch ? t('garmin') : t('noWatchConnected')}</small>
                           </span>
                           <Tick on={on} disabled={!p.hasWatch} />
                         </button>
@@ -238,7 +246,7 @@ export function RecipientPicker({ roster, paces, value: v, onChange }: {
             })}
             {shown.some((p) => p.outOfPack) && (
               <div className="space-y-1.5">
-                <p className="px-1.5 text-13 font-extrabold text-ink-400">● לא בדבוקה 1–3</p>
+                <p className="px-1.5 text-13 font-extrabold text-ink-400">● {t('outOfPack')}</p>
                 <div className={cn(CARD, 'overflow-hidden')}>
                   {shown.filter((p) => p.outOfPack).map((p) => (
                     <button key={p.id} type="button" disabled aria-pressed={false} aria-disabled
@@ -246,7 +254,7 @@ export function RecipientPicker({ roster, paces, value: v, onChange }: {
                       <Avatar name={p.name} pack={p.pack} dim />
                       <span className="min-w-0 flex-1">
                         <b className="block truncate text-base font-semibold text-ink-400">{p.name}</b>
-                        <small className="block text-13 text-ink-400">לא בדבוקה 1–3 — לא יקבל</small>
+                        <small className="block text-13 text-ink-400">{t('outOfPack_wontGet')}</small>
                       </span>
                       <Tick on={false} disabled />
                     </button>
@@ -268,6 +276,7 @@ export function WatchChoose({ roster, paces, session, busy, onSend }: {
   busy: boolean;
   onSend: (ids: string[]) => void;
 }) {
+  const t = useTranslations('watchSend');
   const [value, setValue] = useState<Recipients>(EVERYONE);
   const ids = recipientIds(roster, value);
   return (
@@ -279,7 +288,7 @@ export function WatchChoose({ roster, paces, session, busy, onSend }: {
       <div className="shrink-0 border-t border-[#E6E6EC] bg-page/95 px-4 pb-7 pt-3">
         <button type="button" disabled={!ids.length || busy} onClick={() => onSend(ids)}
           className="flex h-14 w-full items-center justify-center gap-2 rounded-[17px] bg-brand-600 text-[17px] font-extrabold text-white shadow-[0_10px_24px_-10px_rgba(21,37,255,0.6)] disabled:opacity-40">
-          <span aria-hidden>⌚</span>{busy ? 'שולח…' : recipientsLabel(value, ids.length)}
+          <span aria-hidden>⌚</span>{busy ? t('sending') : recipientsLabel(value, ids.length, t)}
         </button>
       </div>
     </div>
@@ -295,12 +304,12 @@ const clock = (iso: string | null) => (iso
   ? new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jerusalem', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso))
   : '');
 
-const STATE_TAG: Record<WatchState, { text: string; cls: string }> = {
-  ok: { text: '✓ בשעון', cls: 'bg-[#E3F6EA] text-[#12A150]' },
-  waiting: { text: 'ממתין לאייפון', cls: 'bg-[#FFF4DB] text-[#C27803]' },
-  failed: { text: '✕ לא הגיע', cls: 'bg-[#FDEBEB] text-[#E5383B]' },
-  sending: { text: 'שולח…', cls: 'bg-brand-600/10 text-brand-600' },
-  queued: { text: 'בתור', cls: 'bg-[#EFEFF4] text-ink-500' },
+const STATE_TAG: Record<WatchState, string> = {
+  ok: 'bg-[#E3F6EA] text-[#12A150]',
+  waiting: 'bg-[#FFF4DB] text-[#C27803]',
+  failed: 'bg-[#FDEBEB] text-[#E5383B]',
+  sending: 'bg-brand-600/10 text-brand-600',
+  queued: 'bg-[#EFEFF4] text-ink-500',
 };
 
 type Filter = 'all' | 'ok' | 'failed' | 'way';
@@ -315,6 +324,7 @@ export function useWatchTrack(date: string | null) {
 }
 
 export function WatchTrack({ data, onResend, busy }: { data: TrackAnswer; onResend: (ids: string[]) => void; busy: boolean }) {
+  const t = useTranslations('watchSend');
   const [filter, setFilter] = useState<Filter>('all');
   const c = countsOf(data.runners);
   const way = c.onTheWay > 0;
@@ -327,8 +337,8 @@ export function WatchTrack({ data, onResend, busy }: { data: TrackAnswer; onRese
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 pb-4">
         <div className={cn(CARD, 'px-4 py-3.5')}>
           <div className="flex items-baseline justify-between gap-2">
-            <b className="text-[19px] text-ink-900">נשלח ל־Garmin אצל <bdi dir="ltr">{c.ok}</bdi> מתוך <bdi dir="ltr">{c.total}</bdi></b>
-            <span className="text-13 text-ink-400">{way ? 'שולח…' : data.sentAt ? `נשלח ${clock(data.sentAt)}` : ''}</span>
+            <b className="text-[19px] text-ink-900">{t.rich('track_title', { ok: c.ok, total: c.total, bdi })}</b>
+            <span className="text-13 text-ink-400">{way ? t('sending') : data.sentAt ? t('track_sentAt', { time: clock(data.sentAt) }) : ''}</span>
           </div>
           <div className="mt-2.5 flex h-2.5 overflow-hidden rounded-full bg-[#E7E7EE]" aria-hidden>
             <span style={{ width: pct(c.ok), background: '#12A150' }} />
@@ -337,10 +347,10 @@ export function WatchTrack({ data, onResend, busy }: { data: TrackAnswer; onRese
           </div>
           {!way && (
             <div className="mt-3 grid grid-cols-4 gap-2 text-center">
-              {[[c.ok, 'בשעון', '#12A150'], [c.waiting, 'ממתין', '#C27803'], [c.failed, 'נכשל', '#E5383B'], [data.noWatch.length, 'בלי שעון', '#8A8B96']].map(([n, t, col]) => (
-                <div key={t as string} className="rounded-2xl bg-page py-2">
+              {[[c.ok, t('stat_ok'), '#12A150'], [c.waiting, t('stat_waiting'), '#C27803'], [c.failed, t('stat_failed'), '#E5383B'], [data.noWatch.length, t('stat_noWatch'), '#8A8B96']].map(([n, label, col]) => (
+                <div key={label as string} className="rounded-2xl bg-page py-2">
                   <b className="block text-[22px] font-extrabold" style={{ color: col as string }}><bdi dir="ltr">{n}</bdi></b>
-                  <small className="text-xs font-bold text-ink-500">{t}</small>
+                  <small className="text-xs font-bold text-ink-500">{label}</small>
                 </div>
               ))}
             </div>
@@ -349,56 +359,56 @@ export function WatchTrack({ data, onResend, busy }: { data: TrackAnswer; onRese
 
         {!way && failed.length > 0 && (
           <div className={cn(CARD, 'overflow-hidden')}>
-            <p className="px-4 pt-3 text-13 font-extrabold text-[#E5383B]">צריך טיפול</p>
+            <p className="px-4 pt-3 text-13 font-extrabold text-[#E5383B]">{t('needsAction')}</p>
             {failed.map((r) => (
               <div key={r.athleteId} className="flex items-center gap-3 border-b border-[#EFEFF4] px-4 py-3 last:border-0">
                 <span aria-hidden className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#FDEBEB] text-lg">⚠️</span>
                 <span className="min-w-0 flex-1">
-                  <b className="block text-[15px] text-ink-900">{r.name} · דבוקה {r.pack + 1}</b>
+                  <b className="block text-[15px] text-ink-900">{r.name} · {t('pack', { n: r.pack + 1 })}</b>
                   <small className="block text-13 leading-snug text-ink-500">{reasonText(r.error)}</small>
                   {r.reminder && (
                     <span className="mt-1 inline-block rounded-lg bg-[#FFF4DB] px-2 py-0.5 text-xs font-bold text-[#C27803]">
-                      {r.reminder === 'tonight' ? '🌙 תזכורת ב־20:00, ואחרי שיתחבר יישלח לבד' : <>🌙 הוזכר <bdi dir="ltr">{clock(r.reminder)}</bdi></>}
+                      {r.reminder === 'tonight' ? t('reminder_tonight') : t.rich('reminder_at', { time: clock(r.reminder), bdi })}
                     </span>
                   )}
                 </span>
-                <button type="button" disabled={busy} onClick={() => onResend([r.athleteId])} className="min-h-[44px] px-1 text-[15px] font-bold text-brand-600">שוב</button>
+                <button type="button" disabled={busy} onClick={() => onResend([r.athleteId])} className="min-h-[44px] px-1 text-[15px] font-bold text-brand-600">{t('resendOne')}</button>
               </div>
             ))}
           </div>
         )}
 
         <div className="flex gap-1.5 overflow-x-auto" role="tablist">
-          {([['all', 'הכל', c.total], ['ok', '✓ הצליחו', c.ok], ['failed', '✕ נכשלו', c.failed], ['way', 'בדרך', c.onTheWay + c.waiting]] as const).map(([f, t, n]) => (
+          {([['all', t('filter_all'), c.total], ['ok', t('filter_ok'), c.ok], ['failed', t('filter_failed'), c.failed], ['way', t('filter_way'), c.onTheWay + c.waiting]] as const).map(([f, label, n]) => (
             <button key={f} type="button" role="tab" aria-selected={filter === f} onClick={() => setFilter(f)}
               className={cn('inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-full px-3 text-sm font-bold', filter === f ? 'bg-ink-900 text-white' : 'bg-white text-ink-500')}>
-              {t}<span className="text-xs opacity-75"><bdi dir="ltr">{n}</bdi></span>
+              {label}<span className="text-xs opacity-75"><bdi dir="ltr">{n}</bdi></span>
             </button>
           ))}
         </div>
         <div className={cn(CARD, 'overflow-hidden')}>
-          {rows.length === 0 && <p className="px-4 py-4 text-center text-sm text-ink-400">אין כאן אף אחד</p>}
+          {rows.length === 0 && <p className="px-4 py-4 text-center text-sm text-ink-400">{t('filter_empty')}</p>}
           {rows.map((r) => (
             <div key={r.athleteId} className="flex min-h-[58px] items-center gap-3 border-b border-[#EFEFF4] px-4 last:border-0">
               <Avatar name={r.name} pack={r.pack} />
               <span className="min-w-0 flex-1">
                 <b className="block truncate text-base font-semibold text-ink-900">{r.name}</b>
-                <small className="block text-13 font-bold" style={{ color: GROUP_HEX[r.pack] }}>דבוקה {r.pack + 1}</small>
+                <small className="block text-13 font-bold" style={{ color: GROUP_HEX[r.pack] }}>{t('pack', { n: r.pack + 1 })}</small>
               </span>
               {r.state === 'ok' && r.at && <span className="text-xs text-ink-400"><bdi dir="ltr">{clock(r.at)}</bdi></span>}
-              <span className={cn('whitespace-nowrap rounded-lg px-2 py-1 text-xs font-bold', STATE_TAG[r.state].cls)}>{STATE_TAG[r.state].text}</span>
+              <span className={cn('whitespace-nowrap rounded-lg px-2 py-1 text-xs font-bold', STATE_TAG[r.state])}>{t(`tag_${r.state}`)}</span>
             </div>
           ))}
         </div>
         {!way && data.noWatch.length > 0 && (
-          <p className="px-1.5 text-13 leading-normal text-ink-400">בלי שעון מחובר: {data.noWatch.map((p) => p.name).join(', ')}</p>
+          <p className="px-1.5 text-13 leading-normal text-ink-400">{t('noWatch_list', { names: data.noWatch.map((p) => p.name).join(', ') })}</p>
         )}
       </div>
       {!way && failed.length > 0 && (
         <div className="shrink-0 border-t border-[#E6E6EC] bg-page/95 px-4 pb-7 pt-3">
           <button type="button" disabled={busy} onClick={() => onResend(failed.map((r) => r.athleteId))}
             className="flex h-14 w-full items-center justify-center gap-2 rounded-[17px] bg-white text-[17px] font-extrabold text-ink-900">
-            <span aria-hidden>⌚</span>לשלוח שוב רק למי שלא קיבל · <bdi dir="ltr">{failed.length}</bdi>
+            <span aria-hidden>⌚</span>{t.rich('resendFailed', { count: failed.length, bdi })}
           </button>
         </div>
       )}

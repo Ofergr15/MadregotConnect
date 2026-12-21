@@ -1,12 +1,10 @@
 import { fetchWithTimeout } from '@/lib/http/timeout';
 import { classifyResponse, logRetry, withRetry } from '@/lib/http/retry';
+import { STRAVA_API_BASE, stravaCall, stravaOAuthUrl } from '@/lib/outbound/strava-gateway';
 /**
  * Strava API client — ported/adapted from RunGPT `lib/strava.ts`,
  * plus streams → GPX / gps_points for run-chat actuals.
  */
-import { formatPace as formatMmSs } from '@/lib/pace/format';
-
-const STRAVA_API_BASE = 'https://www.strava.com/api/v3';
 
 export interface StravaTokens {
   access_token: string;
@@ -129,7 +127,9 @@ export async function refreshStravaToken(refreshToken: string): Promise<StravaTo
 
   try {
     // Not idempotent as far as the retry policy is concerned: only a refused connection or a 503 is retried.
-    const response = await withRetry('strava', () => fetchWithTimeout('strava', 'https://www.strava.com/oauth/token', {
+    // The gateway sits inside the retry: one logged call per attempt (lib/outbound/gateway.ts).
+    const tokenUrl = stravaOAuthUrl('token');
+    const response = await withRetry('strava', () => stravaCall({ op: 'oauth_refresh', endpoint: tokenUrl }, () => fetchWithTimeout('strava', tokenUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -138,7 +138,7 @@ export async function refreshStravaToken(refreshToken: string): Promise<StravaTo
         grant_type: 'refresh_token',
         refresh_token: refreshToken,
       }),
-    }), { idempotent: false, classify: classifyResponse, noRetryStatuses: [429], onRetry: logRetry });
+    })), { idempotent: false, classify: classifyResponse, noRetryStatuses: [429], onRetry: logRetry });
     if (!response.ok) {
       console.error('Failed to refresh Strava token:', await response.text());
       return null;
@@ -186,9 +186,10 @@ export function stravaErrorStatus(error: unknown): number | null {
 }
 
 export class StravaClient {
-  constructor(private accessToken: string) {}
+  /** `account`: optional athlete reference, logged only as a hash by the outbound gateway. */
+  constructor(private accessToken: string, private account?: string | null) {}
 
-  private async fetchJson<T>(endpoint: string, params?: Record<string, string | number>): Promise<T> {
+  private async fetchJson<T>(op: string, endpoint: string, params?: Record<string, string | number>): Promise<T> {
     const url = new URL(`${STRAVA_API_BASE}${endpoint}`);
     if (params) {
       for (const [key, value] of Object.entries(params)) {
@@ -197,9 +198,10 @@ export class StravaClient {
     }
     // GETs: retried on network errors, timeouts and 5xx (lib/http/retry.ts). Never on 429 —
     // Strava's limit is a 15-minute window, and asking again inside it only burns quota.
-    const response = await withRetry('strava', () => fetchWithTimeout('strava', url.toString(), {
+    // The gateway sits inside the retry: one logged call per attempt (lib/outbound/gateway.ts).
+    const response = await withRetry('strava', () => stravaCall({ op, endpoint: url.pathname, account: this.account }, () => fetchWithTimeout('strava', url.toString(), {
       headers: { Authorization: `Bearer ${this.accessToken}` },
-    }), { idempotent: true, classify: classifyResponse, noRetryStatuses: [429], onRetry: logRetry });
+    })), { idempotent: true, classify: classifyResponse, noRetryStatuses: [429], onRetry: logRetry });
     if (!response.ok) {
       // Message kept byte-identical to the string this used to throw, so any log
       // grep or test matching on it still matches.
@@ -209,7 +211,7 @@ export class StravaClient {
   }
 
   getAthlete(): Promise<StravaAthlete> {
-    return this.fetchJson<StravaAthlete>('/athlete');
+    return this.fetchJson<StravaAthlete>('athlete', '/athlete');
   }
 
   getActivities(params?: {
@@ -218,7 +220,7 @@ export class StravaClient {
     page?: number;
     per_page?: number;
   }): Promise<StravaActivity[]> {
-    return this.fetchJson<StravaActivity[]>('/athlete/activities', params as Record<string, string | number>);
+    return this.fetchJson<StravaActivity[]>('activities_list', '/athlete/activities', params as Record<string, string | number>);
   }
 
   async getAllActivities(options?: {
@@ -248,13 +250,13 @@ export class StravaClient {
   }
 
   getActivity(activityId: number): Promise<StravaActivity> {
-    return this.fetchJson<StravaActivity>(`/activities/${activityId}`, {
+    return this.fetchJson<StravaActivity>('activity_detail', `/activities/${activityId}`, {
       include_all_efforts: 'true',
     });
   }
 
   getActivityLaps(activityId: number): Promise<StravaLap[]> {
-    return this.fetchJson<StravaLap[]>(`/activities/${activityId}/laps`);
+    return this.fetchJson<StravaLap[]>('activity_laps', `/activities/${activityId}/laps`);
   }
 
   /**
@@ -264,7 +266,7 @@ export class StravaClient {
     activityId: number,
     keys = 'latlng,time,altitude,heartrate,velocity_smooth,cadence',
   ): Promise<StravaStreams> {
-    return this.fetchJson<StravaStreams>(`/activities/${activityId}/streams`, {
+    return this.fetchJson<StravaStreams>('activity_streams', `/activities/${activityId}/streams`, {
       keys,
       key_by_type: 'true',
     });
@@ -313,25 +315,9 @@ export function stravaAuthEmail(stravaAthleteId: number): string {
   return `strava_${stravaAthleteId}@strava.madregot.local`;
 }
 
-export function formatPace(metersPerSecond: number): string {
-  if (!metersPerSecond) return '—';
-  return formatMmSs(1000 / metersPerSecond);
-}
-
-export function formatDistance(meters: number): string {
-  if (meters >= 1000) return `${(meters / 1000).toFixed(2)} km`;
-  return `${Math.round(meters)} m`;
-}
-
-export function formatDuration(seconds: number): string {
-  // null when the runner hid pace (GET /api/run-chat/laps): a dash, not "0:00".
-  if (!Number.isFinite(seconds)) return '—';
-  const hours = Math.floor(seconds / 3600);
-  const minutes = Math.floor((seconds % 3600) / 60);
-  const secs = Math.round(seconds % 60);
-  if (hours > 0) return `${hours}:${minutes.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
-  return `${minutes}:${secs.toString().padStart(2, '0')}`;
-}
+// Formatters moved to ./format (no server imports) so client components can use them without
+// pulling the outbound gateway into the browser bundle. Re-exported for existing importers.
+export { formatPace, formatDistance, formatDuration } from './format';
 
 export function streamsToGpsPoints(streams: StravaStreams): Array<{ lat: number; lng: number }> {
   const latlng = streams.latlng?.data;

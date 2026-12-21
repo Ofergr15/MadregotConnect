@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
+import { fetchAllRows } from '@/lib/supabase/paginate';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { visibleTraineeIds } from '@/lib/academy/pairing-server';
 import { computeAcademyWeekAdherence, sundayOf, addDaysStr } from '@/lib/academy/report';
@@ -81,12 +82,15 @@ async function flaggedSessions(
   const out = new Set<string>();
   if (!athleteIds.length) return out;
   try {
-    const { data: fb } = await supabase
+    // Paged: an old `weekStart` reads every report since, not one week of them.
+    const fb = await fetchAllRows<{ athlete_id: string; garmin_activity_id: number | null; pain: boolean | null; comment: string | null; wants_feedback: boolean | null }>((from, to) => supabase
       .from('workout_feedback')
       .select('athlete_id, garmin_activity_id, pain, comment, wants_feedback')
       .in('athlete_id', athleteIds)
-      .gte('created_at', `${weekStart}T00:00:00Z`);
-    const rows = ((fb || []) as Array<{ athlete_id: string; garmin_activity_id: number | null; pain: boolean | null; comment: string | null; wants_feedback: boolean | null }>)
+      .gte('created_at', `${weekStart}T00:00:00Z`)
+      .order('id')
+      .range(from, to));
+    const rows = fb
       .filter((r) => r.garmin_activity_id && (r.pain || r.wants_feedback || (r.comment || '').trim()));
     if (!rows.length) return out;
     const { data: acts } = await supabase

@@ -47,8 +47,11 @@ export async function callerPack(db: SupabaseClient, athleteId: string): Promise
   return { id: g.id, name: g.name, groupIndex: idx >= 0 ? idx + 1 : 0 };
 }
 
-export async function packWeek(db: SupabaseClient, today: string, groupIndex: number): Promise<{ weekStart: string; workouts: ParsedWorkout[] }> {
-  const weekStart = planWeekStartOf(today);
+/**
+ * `weekStart`: the plan week to read. The route passes `getDisplayWeekStart(now)` (Q-208/Q-220),
+ * so from Saturday 20:00 Israel the card is next week's, together with השבוע and the profile.
+ */
+export async function packWeek(db: SupabaseClient, today: string, groupIndex: number, weekStart: string = planWeekStartOf(today)): Promise<{ weekStart: string; workouts: ParsedWorkout[] }> {
   const { data } = await db.from('weekly_plans').select('parsed_workouts, created_at')
     .is('athlete_id', null).eq('week_start_date', weekStart).in('status', [...PLAN_STATUSES])
     .order('created_at', { ascending: false }).limit(1);

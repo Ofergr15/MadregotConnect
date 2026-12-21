@@ -36,7 +36,8 @@ export function dayMonth(date: string): string {
   return `${Number(d)}.${Number(m)}`;
 }
 
-const HEBREW = /[֐-׿]/;
+/** Hebrew letters and points (U+0590–U+05FF), written as escapes. */
+const HEBREW = /[\u0590-\u05FF]/;
 
 /**
  * Text that mixes Hebrew with numbers — a structure name like `7 × 800 מ׳` or `17 ק״מ
@@ -51,6 +52,9 @@ export function Nums({ text }: { text: string }) {
     </bdi>
   );
 }
+
+/** The geresh (U+05F3) after a Hebrew day letter: the squares show the letter alone. */
+const GERESH = '\u05F3';
 
 export interface Square {
   dayOfWeek: number;
@@ -75,7 +79,7 @@ export function WeekSquares({ squares, label }: { squares: Square[]; label?: str
         return (
           <div key={key} role="listitem" className="overflow-hidden rounded-xl bg-white text-center shadow-[0_1px_2px_rgba(20,22,40,.04),0_4px_12px_rgba(20,22,40,.05)]">
             <i aria-hidden className="block h-[4px]" style={{ background: top }} />
-            <small className="mt-1 block text-[11px] font-bold leading-none text-ink-400">{t(`dayShort.${key}`).replace('׳', '')}</small>
+            <small className="mt-1 block text-[11px] font-bold leading-none text-ink-400">{t(`dayShort.${key}`).replace(GERESH, '')}</small>
             <b className="mb-1.5 mt-1 block truncate px-0.5 text-[12.5px] font-black leading-tight text-ink-900">
               {text ? <bdi dir={HEBREW.test(text) ? 'rtl' : 'ltr'}>{text}</bdi> : '–'}
             </b>

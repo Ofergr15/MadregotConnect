@@ -1,5 +1,6 @@
 import {
   computeMutedAthleteIds,
+  localesForAthletes,
   notifyAthlete,
   persistNotifications,
   resolveAudience,
@@ -17,6 +18,22 @@ import { quietDecision, readQuietHours } from '@/lib/notifications/quiet-hours';
 import { alreadySentKeys, dedupKey, dedupWindowFor } from '@/lib/notifications/dedup';
 import { DEFAULT_NOTIFICATION_LOCALE, type NotificationLocale } from '@/lib/notifications/locale';
 import { noteSwallowed } from '@/lib/errors/swallowed';
+import { readEnablementRows } from '@/lib/features/server';
+import { resolveClubScope } from '@/lib/features/flags';
+
+/** SC-3: a club / group / academy broadcast also writes an inbox row per recipient. Club scope, default off. */
+export const BROADCAST_INBOX_FEATURE = 'notif_broadcast_inbox' as const;
+
+/** Club-scope read of BROADCAST_INBOX_FEATURE; a failed read is OFF (push-only, the old behaviour). */
+export async function broadcastInboxOn(): Promise<boolean> {
+  try {
+    const { rows, failed } = await readEnablementRows([BROADCAST_INBOX_FEATURE]);
+    if (failed) return false;
+    return resolveClubScope(BROADCAST_INBOX_FEATURE, rows ?? []);
+  } catch {
+    return false;
+  }
+}
 
 /**
  * sendNotification — the ONE front door for a notification (d0112, notifications module).
@@ -27,8 +44,9 @@ import { noteSwallowed } from '@/lib/errors/swallowed';
  *   - members (an id list)  → lib/push.ts notifyAthlete per recipient: the inbox row + the push;
  *   - `{ routed: true }`    → lib/notifications/staff.ts notifyStaff: management kinds, recipients from
  *                             `notification_routing` (migration 099), the admin fallback when it has no rows;
- *   - `{ audience }`        → a club / group / academy broadcast, push-only (no inbox row), the shape the
- *                             broadcast routes always had.
+ *   - `{ audience }`        → a club / group / academy broadcast: the push, plus (SC-3, flag notif_broadcast_inbox)
+ *                             one inbox row per member the push was addressed to, same kind → same category.
+ *                             Flag off: push-only (no inbox row), the shape the broadcast routes always had.
  *
  * The rules, each in one place and each unit-tested (src/__tests__/sendNotification.test.ts):
  *   1. Category from the KIND (prefs.ts KIND_CATEGORY), never from the caller — one map decides what a
@@ -68,7 +86,7 @@ export type NotificationPayload = {
   objectId?: string | null;
   /** Override the kind's dedup window (dedup.ts DEDUP_WINDOW_BY_KIND / 15 min). */
   dedupWindowMs?: number;
-  /** The push only — no inbox row. Broadcasts are always push-only. */
+  /** The push only — no inbox row. Broadcasts are push-only unless notif_broadcast_inbox is on (SC-3). */
   pushOnly?: boolean;
 } & (
   | { title: string; body: string; copy?: never }
@@ -141,6 +159,8 @@ export interface SendDeps {
   suppressedForTestActor: typeof suppressedForTestActor;
   recipientsForKind: typeof recipientsForKind;
   alreadySentKeys: typeof alreadySentKeys;
+  localesForAthletes: typeof localesForAthletes;
+  broadcastInboxOn: () => Promise<boolean>;
   now: () => number;
 }
 
@@ -157,6 +177,8 @@ const LIVE: SendDeps = {
   suppressedForTestActor: (...a) => suppressedForTestActor(...a),
   recipientsForKind: (...a) => recipientsForKind(...a),
   alreadySentKeys: (...a) => alreadySentKeys(...a),
+  localesForAthletes: (...a) => localesForAthletes(...a),
+  broadcastInboxOn: () => broadcastInboxOn(),
   now: () => Date.now(),
 };
 
@@ -321,7 +343,7 @@ async function sendRouted(
   const copy = copyOf(payload);
   const keyed = !!(payload.objectId && String(payload.objectId).trim());
 
-  // ── club / group / academy broadcast: push-only, as the broadcast routes always were ──
+  // ── club / group / academy broadcast: the push as the broadcast routes always sent it; SC-3 adds the inbox ──
   if (!Array.isArray(recipients) && 'audience' in recipients) {
     const out = empty('broadcast');
     try {
@@ -329,6 +351,18 @@ async function sendRouted(
       const r = await d.sendPushLocalized(subs, (locale) => pushFor(kind, payload, copy(locale)));
       out.recipients = Object.keys(r.byAthlete).length;
       out.sent = r.sent;
+      // SC-3: one inbox row per member the push was addressed to — exactly the resolved audience's devices'
+      // owners, never anyone else — under the same kind, so the inbox reads the push's category.
+      if (!payload.pushOnly && (await d.broadcastInboxOn())) {
+        const ids = [...new Set(subs.map((s) => s.athlete_id).filter((id): id is string => !!id))];
+        if (ids.length > 0) {
+          const locales = await d.localesForAthletes(ids);
+          await d.persistNotifications(ids.map((athleteId) => {
+            const c = copy(locales.get(athleteId) ?? DEFAULT_NOTIFICATION_LOCALE);
+            return { athleteId, kind, actorAthleteId: payload.actorAthleteId ?? null, title: c.title, body: c.body, url: payload.url };
+          }), r.byAthlete);
+        }
+      }
     } catch (err) { noteSwallowed('notifications.send.broadcast', err); }
     out.dedupUnrecorded = keyed;
     return out;

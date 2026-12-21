@@ -44,7 +44,7 @@ type R = { data: unknown; error: unknown };
 let tables: Record<string, R> = {};
 class Q implements PromiseLike<R> {
   constructor(private t: string) {}
-  select() { return this; } eq() { return this; } in() { return this; } is() { return this; } order() { return this; } limit() { return this; } maybeSingle() { return this; }
+  select() { return this; } eq() { return this; } in() { return this; } is() { return this; } order() { return this; } limit() { return this; } range() { return this; } maybeSingle() { return this; }
   then<A = R, B = never>(ok?: ((v: R) => A | PromiseLike<A>) | null, bad?: ((e: unknown) => B | PromiseLike<B>) | null): PromiseLike<A | B> {
     return Promise.resolve(tables[this.t] ?? { data: [], error: null }).then(ok, bad);
   }

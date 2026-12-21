@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import { useTranslations } from 'next-intl';
 import { Check, ChevronDown, Footprints, Plus, Trash2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { InsetSection, InsetRow } from '@/components/ui/InsetList';
@@ -31,6 +32,7 @@ interface Shoe {
  * distance limit → a push, handled server-side (src/lib/shoes.ts).
  */
 export function ShoeManager({ athleteId }: { athleteId: string }) {
+  const t = useTranslations('shoeManager');
   const [shoes, setShoes] = useState<Shoe[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -110,7 +112,7 @@ export function ShoeManager({ athleteId }: { athleteId: string }) {
   const selectedModel = findCatalogShoe(name);
 
   const save = async () => {
-    if (!name.trim()) { setError('שם הנעליים נדרש'); return; }
+    if (!name.trim()) { setError(t('nameRequired')); return; }
     setSaving(true);
     setError(null);
     try {
@@ -128,7 +130,7 @@ export function ShoeManager({ athleteId }: { athleteId: string }) {
           }),
         });
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.message || data.error || 'שגיאה בשמירה');
+        if (!res.ok) throw new Error(data.message || data.error || t('saveFailed'));
         if (active && shoes.length > 0) {
           await fetch('/api/shoes', {
             method: 'PATCH',
@@ -152,12 +154,12 @@ export function ShoeManager({ athleteId }: { athleteId: string }) {
           }),
         });
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.message || data.error || 'שגיאה בשמירה');
+        if (!res.ok) throw new Error(data.message || data.error || t('saveFailed'));
       }
       setSheetOpen(false);
       load();
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'שגיאה בשמירה');
+      setError(err instanceof Error ? err.message : t('saveFailed'));
     } finally {
       setSaving(false);
     }
@@ -179,7 +181,7 @@ export function ShoeManager({ athleteId }: { athleteId: string }) {
 
   return (
     <>
-      <InsetSection header="נעלי ריצה">
+      <InsetSection header={t('header')}>
         {shoes.map(s => {
           const nearLimit = !!s.distanceLimitKm && s.kmUsed >= s.distanceLimitKm - s.alertBeforeKm;
           return (
@@ -188,7 +190,7 @@ export function ShoeManager({ athleteId }: { athleteId: string }) {
               icon={Footprints}
               iconBg={s.retired ? 'bg-ink-300' : 'bg-brand-600'}
               label={s.name}
-              sublabel={s.isActive && !s.retired ? 'פעיל כרגע' : s.retired ? 'בדימוס' : undefined}
+              sublabel={s.isActive && !s.retired ? t('activeNow') : s.retired ? t('retired') : undefined}
               // NO SPACES around the slash. `InsetRow`'s value is `dir="auto"`,
               // which reads the first STRONG character — digits are weak, so the
               // "ק״מ" at the end resolved the whole run to RTL, the spaces made
@@ -196,20 +198,20 @@ export function ShoeManager({ athleteId }: { athleteId: string }) {
               // numbers swapped: a pair with 214.6 km on it read "800 / 214.6",
               // i.e. the limit as the mileage. Closing the spaces makes the
               // fraction one numeric token, which bidi never reorders.
-              value={s.distanceLimitKm ? `${s.kmUsed}/${s.distanceLimitKm} ק״מ` : `${s.kmUsed} ק״מ`}
+              value={s.distanceLimitKm ? t('kmOfLimit', { used: s.kmUsed, limit: s.distanceLimitKm }) : t('km', { used: s.kmUsed })}
               valueSuccess={!!s.distanceLimitKm && !nearLimit}
               valueMuted={!s.distanceLimitKm}
               onClick={() => openEdit(s)}
             />
           );
         })}
-        <InsetRow icon={Plus} iconBg="bg-ink-300" label="הוספת נעליים" onClick={openAdd} />
+        <InsetRow icon={Plus} iconBg="bg-ink-300" label={t('add')} onClick={openAdd} />
       </InsetSection>
 
       <Sheet
         open={sheetOpen}
         onOpenChange={(open) => { if (!open) setSheetOpen(false); }}
-        title={adding ? 'נעליים חדשות' : 'עריכת נעליים'}
+        title={adding ? t('newTitle') : t('editTitle')}
       >
         <div dir="rtl" className="space-y-4">
           {/* The model list and the text field are both always reachable: the
@@ -223,9 +225,9 @@ export function ShoeManager({ athleteId }: { athleteId: string }) {
               className="w-full flex items-center justify-between gap-2 bg-page/50 border border-page rounded-lg px-3 py-2.5 text-start"
             >
               <span className="min-w-0">
-                <span className="block text-xs font-semibold text-ink-400">דגם</span>
+                <span className="block text-xs font-semibold text-ink-400">{t('model')}</span>
                 <span className={cn('block text-base truncate', selectedModel ? 'text-ink-700' : 'text-ink-400')}>
-                  {selectedModel ? catalogShoeName(selectedModel) : 'בחירה מתוך דגמי HOKA'}
+                  {selectedModel ? catalogShoeName(selectedModel) : t('pickModel')}
                 </span>
               </span>
               <ChevronDown
@@ -256,11 +258,11 @@ export function ShoeManager({ athleteId }: { athleteId: string }) {
           </div>
 
           <div>
-            <p className="text-xs font-semibold text-ink-400 mb-1.5">שם</p>
+            <p className="text-xs font-semibold text-ink-400 mb-1.5">{t('name')}</p>
             <input
               value={name}
               onChange={e => setName(e.target.value)}
-              placeholder="לדוגמה: Pegasus 41"
+              placeholder={t('namePlaceholder')}
               maxLength={60}
               className="w-full bg-page/50 border border-page rounded-lg px-3 py-2.5 text-base text-ink-700 placeholder-ink-400 focus:outline-none focus:ring-2 focus:ring-brand-600"
             />
@@ -268,7 +270,7 @@ export function ShoeManager({ athleteId }: { athleteId: string }) {
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <p className="text-xs font-semibold text-ink-400 mb-1.5">מגבלת ק״מ (אופציונלי)</p>
+              <p className="text-xs font-semibold text-ink-400 mb-1.5">{t('limit')}</p>
               <input
                 type="number"
                 inputMode="numeric"
@@ -279,7 +281,7 @@ export function ShoeManager({ athleteId }: { athleteId: string }) {
               />
             </div>
             <div>
-              <p className="text-xs font-semibold text-ink-400 mb-1.5">התראה כמה ק״מ לפני</p>
+              <p className="text-xs font-semibold text-ink-400 mb-1.5">{t('alertBefore')}</p>
               <input
                 type="number"
                 inputMode="numeric"
@@ -292,13 +294,13 @@ export function ShoeManager({ athleteId }: { athleteId: string }) {
           </div>
 
           <div className="flex items-center justify-between py-1">
-            <span className="text-sm font-medium text-ink-700">נעליים פעילות כרגע</span>
-            <Switch checked={active} onChange={setActive} ariaLabel="נעליים פעילות" />
+            <span className="text-sm font-medium text-ink-700">{t('activeLabel')}</span>
+            <Switch checked={active} onChange={setActive} ariaLabel={t('activeAria')} />
           </div>
           {!adding && (
             <div className="flex items-center justify-between py-1">
-              <span className="text-sm font-medium text-ink-700">בדימוס</span>
-              <Switch checked={retired} onChange={setRetired} ariaLabel="בדימוס" />
+              <span className="text-sm font-medium text-ink-700">{t('retired')}</span>
+              <Switch checked={retired} onChange={setRetired} ariaLabel={t('retired')} />
             </div>
           )}
 
@@ -312,7 +314,7 @@ export function ShoeManager({ athleteId }: { athleteId: string }) {
               !saving ? 'bg-brand-600 hover:bg-brand-700 text-white' : 'bg-page text-ink-400',
             )}
           >
-            {saving ? '...' : 'שמירה'}
+            {saving ? '...' : t('save')}
           </button>
 
           {!adding && editingId && (
@@ -320,7 +322,7 @@ export function ShoeManager({ athleteId }: { athleteId: string }) {
               onClick={() => setConfirmDeleteId(editingId)}
               className="w-full flex items-center justify-center gap-1.5 min-h-[44px] rounded-xl text-sm font-semibold text-accent-red hover:text-accent-red active:text-accent-red transition-colors"
             >
-              <Trash2 className="h-4 w-4" /> מחיקת נעליים
+              <Trash2 className="h-4 w-4" /> {t('delete')}
             </button>
           )}
         </div>
@@ -329,10 +331,10 @@ export function ShoeManager({ athleteId }: { athleteId: string }) {
       <ConfirmSheet
         open={!!confirmDeleteId}
         onOpenChange={(open) => { if (!open) setConfirmDeleteId(null); }}
-        title="למחוק את הנעליים?"
-        description="הריצות עצמן לא יימחקו, רק החיבור לזוג הזה."
-        confirmLabel="מחיקה"
-        cancelLabel="ביטול"
+        title={t('deleteTitle')}
+        description={t('deleteDescription')}
+        confirmLabel={t('deleteConfirm')}
+        cancelLabel={t('cancel')}
         onConfirm={() => { if (confirmDeleteId) remove(confirmDeleteId); setConfirmDeleteId(null); }}
       />
     </>

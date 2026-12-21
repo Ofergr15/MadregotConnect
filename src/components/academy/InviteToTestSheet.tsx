@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { MessageSquareQuote } from 'lucide-react';
 import { Sheet } from '@/components/ui';
 import { protocolLabel, reminderPromise } from '@/lib/academy/testInvite';
@@ -69,6 +70,7 @@ export function InviteToTestSheet({
   /** Already-Hebrew failure text from the caller, shown above the button that caused it. */
   error?: string | null;
 }) {
+  const t = useTranslations('inviteToTestSheet');
   const reOffer = !!target?.invitationId;
 
   const [protocol, setProtocol] = useState('30min');
@@ -91,12 +93,12 @@ export function InviteToTestSheet({
 
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange} title={reOffer ? 'הצעת זמנים חדשים' : 'הזמנה לטסט'}>
+    <Sheet open={open} onOpenChange={onOpenChange} title={reOffer ? t('titleReOffer') : t('titleNew')}>
       <div className="space-y-3 px-4 pb-4" dir="rtl">
         <p className="text-xs text-ink-700">
           <bdi dir="ltr" className="font-bold">{target?.name ?? ''}</bdi>
           {' — '}
-          {reOffer ? 'הזמנים שהוצעו לא התאימו.' : protocolLabel(protocol)}
+          {reOffer ? t('reOfferIntro') : protocolLabel(protocol)}
         </p>
 
         {/* Their own words, here and not only on the board behind the sheet. See the header. */}
@@ -110,7 +112,7 @@ export function InviteToTestSheet({
         {/* Only when creating. A re-offer keeps the protocol it was sent with: changing it is
             changing the measurement, and the route's `offer` deliberately cannot. */}
         {!reOffer && (
-          <Field label="איזה טסט">
+          <Field label={t('testKindLabel')}>
             <div className="flex gap-1.5">
               {PROTOCOLS.map(p => (
                 <Chip key={p} selected={protocol === p} onClick={() => setProtocol(p)}>
@@ -134,7 +136,7 @@ export function InviteToTestSheet({
             weekday and this is the only place the offer appears as appointments. */}
         <p className="rounded-card bg-page px-2.5 py-2 text-[11px] leading-relaxed text-ink-700" dir="auto">
           {slots.length === 0
-            ? 'יש לבחור יום אחד לפחות.'
+            ? t('pickDayHint')
             : `${protocolLabel(protocol)} · ${offerSummary(slots)}`}
         </p>
         <p className="px-1 text-[11px] leading-relaxed text-ink-400">{reminderPromise()}</p>
@@ -149,7 +151,7 @@ export function InviteToTestSheet({
           disabled={busy || slots.length === 0 || !target}
           className="min-h-[48px] w-full rounded-card bg-brand-600 text-sm font-bold text-white disabled:opacity-50"
         >
-          {busy ? 'שולח…' : reOffer ? 'שליחת זמנים חדשים' : 'שליחת הזמנה'}
+          {busy ? t('sending') : reOffer ? t('sendReOffer') : t('sendNew')}
         </button>
       </div>
     </Sheet>

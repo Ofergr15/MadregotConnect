@@ -5,7 +5,7 @@ import { useTranslations } from 'next-intl';
 import { BookOpen, Copy, Download, Heart, Layers, Pencil, Plus, Search } from 'lucide-react';
 import { apiHeaders } from '@/lib/api';
 import { cn } from '@/lib/utils';
-import { KIND_LABEL, ZONE_LABEL } from './libraryText';
+import { useBookVocab, type BookVocab } from './libraryText';
 import { WorkoutEditor, type WorkoutDraftPayload } from './WorkoutEditor';
 import { BookImport } from './book/BookImport';
 import { BookClassify, BookFill, unclassifiedOf } from './book/BookFill';
@@ -41,19 +41,28 @@ import {
 // omission. An entry holds `102% מהסף`, and the number a trainee runs does not exist until
 // one is chosen — see the explainer box at the bottom, which is on the screen precisely
 // because a coach looking for a pace and not finding one would otherwise assume it broke.
+//
+// Copy lives in messages/{he,en}.json under `academyBookList` (read here as `tb`, so the
+// `workoutBook` key check in academyBookMessages.test.ts keeps reading `t` as that namespace).
+// Kind and effort names come from ./libraryText's `useBookVocab`.
 
-function effortLabel(steps: LibraryEntry['steps']): React.ReactNode {
+type ListT = ReturnType<typeof useTranslations<'academyBookList'>>;
+const bdi = (chunks: React.ReactNode) => <bdi dir="ltr">{chunks}</bdi>;
+
+function effortLabel(steps: LibraryEntry['steps'], tb: ListT, vocab: BookVocab): React.ReactNode {
   const headline = entryHeadline(steps);
   if (!headline) return null;
   if (headline.kind === 'hr') {
     // As percentages of max heart rate, for the same reason the paces are percentages of
     // threshold: one entry is read by every trainee, so it cannot hold anyone's bpm.
     const { minPct, maxPct } = headline;
-    if (minPct === null && maxPct === null) return 'דופק';
-    return <>דופק <bdi dir="ltr">{minPct ?? maxPct}{maxPct !== null && minPct !== null ? `–${maxPct}` : ''}%</bdi></>;
+    if (minPct === null && maxPct === null) return tb('hr');
+    const range = `${minPct ?? maxPct}${maxPct !== null && minPct !== null ? `–${maxPct}` : ''}`;
+    return tb.rich('hrRange', { range, bdi });
   }
-  if (headline.zone && ZONE_LABEL[headline.zone]) return ZONE_LABEL[headline.zone];
-  return <><bdi dir="ltr">{headline.fastPct}%</bdi> מהסף</>;
+  const named = vocab.zone(headline.zone);
+  if (named) return named;
+  return tb.rich('pctOfThreshold', { pct: String(headline.fastPct), bdi });
 }
 
 /** `8300` → `8.3`, `12000` → `12`. Kilometres, because nobody scans a book in metres. */
@@ -73,10 +82,9 @@ function km(metres: number): string {
  * was the wording that pushed the heart-rate row past its own width in the audit, and this
  * line truncates from the end, so the longer phrasing cost the count itself.
  */
-function useCountLabel(count: number): React.ReactNode {
-  if (count === 0) return 'טרם הורץ';
-  if (count === 1) return 'הרצה אחת';
-  return <><bdi dir="ltr">{count}</bdi> הרצות</>;
+function countLabel(count: number, tb: ListT): React.ReactNode {
+  if (count === 0) return tb('neverRun');
+  return tb.rich('runs', { n: count, bdi });
 }
 
 /** The pure view. Split out so the audit harness mounts exactly what ships. */
@@ -100,6 +108,8 @@ export function BookList({
   canEdit?: (entry: LibraryEntry) => boolean;
   busyId?: string | null;
 }) {
+  const tb = useTranslations('academyBookList');
+  const vocab = useBookVocab();
   const [query, setQuery] = useState('');
   const [kind, setKind] = useState<LibraryKind | null>(null);
 
@@ -118,7 +128,7 @@ export function BookList({
     <div className="space-y-3" dir="rtl">
       <div className="flex items-center justify-between gap-2">
         <p className="text-[11px] text-ink-500">
-          <bdi dir="ltr">{shelfSize}</bdi> אימונים שמורים
+          {tb.rich('saved', { n: shelfSize, bdi })}
         </p>
         {/* שלי / אקדמיה. Two shelves rather than one, which is the structural answer to
             "is the book yours or the academy's": a mentor writes on their own shelf and
@@ -136,7 +146,7 @@ export function BookList({
                 scope === value ? 'bg-card text-ink-900 shadow-sm' : 'text-ink-500',
               )}
             >
-              {value === 'mine' ? 'שלי' : 'אקדמיה'}
+              {value === 'mine' ? tb('scopeMine') : tb('scopeAcademy')}
             </button>
           ))}
         </div>
@@ -151,12 +161,12 @@ export function BookList({
           value={query}
           onChange={e => setQuery(e.target.value)}
           // The field has no visible label — the magnifier is the label — so the name is here.
-          aria-label="חיפוש בספר האימונים"
+          aria-label={tb('searchLabel')}
           // Not "או מרחק" as the mockup's placeholder has it: the search deliberately does
           // not match step distances, because '2000' is the warmup of nearly every entry and
           // a box that answers every query with "everything" is not a search box. Promising
           // it in the placeholder would make that a bug report instead of a decision.
-          placeholder="חיפוש לפי שם או הערה…"
+          placeholder={tb('searchPlaceholder')}
           // `text-[16px]`, not `text-sm`: iOS Safari zooms the whole page in when a field under
           // 16px takes focus, and the layout then jumps while the coach is typing.
           // `self-stretch`, so the tappable box is the whole 44px row and not the 22px of text
@@ -184,7 +194,7 @@ export function BookList({
               kind === value ? 'bg-brand-600 text-white' : 'bg-card text-ink-700',
             )}
           >
-            {KIND_LABEL[value]}
+            {vocab.kind(value)}
           </button>
         ))}
       </div>
@@ -193,8 +203,8 @@ export function BookList({
       {shown.length === 0 ? (
         <p className="py-6 text-center text-xs text-ink-400">
           {shelfSize === 0
-            ? (scope === 'mine' ? 'אין לך עדיין אימונים בספר.' : 'ספר האקדמיה עדיין ריק.')
-            : 'אין אימון שמתאים לחיפוש.'}
+            ? (scope === 'mine' ? tb('emptyMine') : tb('emptyAcademy'))
+            : tb('noMatch')}
         </p>
       ) : (
         <div className="space-y-1.5">
@@ -220,7 +230,7 @@ export function BookList({
           className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-card bg-brand-600 text-sm font-bold text-white"
         >
           <Plus className="h-4 w-4" />
-          אימון חדש
+          {tb('newWorkout')}
         </button>
       )}
 
@@ -232,10 +242,7 @@ export function BookList({
         <p className="flex items-start gap-2 text-xs text-brand-600">
           <Layers className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           <span>
-            אימון בספר נשמר <span className="font-bold">בלי קצבים מוחלטים</span> — הוא נשמר
-            כ״קצב סף״ או כ״<bdi dir="ltr">92%</bdi> מהסף״, והקצב האמיתי נגזר לכל מתאמן מהטסט
-            שלו. לכן אותו אימון מתאים לדבוקה <bdi dir="ltr">4</bdi> ולדבוקה{' '}
-            <bdi dir="ltr">9</bdi>.
+            {tb.rich('explainer', { bold: (chunks) => <span className="font-bold">{chunks}</span>, bdi })}
           </span>
         </p>
       </div>
@@ -243,7 +250,7 @@ export function BookList({
       {/* Only when there is an order to explain. Over an empty shelf it reads as a caption for
           a list that failed to load. */}
       {shown.length > 0 && (
-        <p className="text-center text-[11px] text-ink-400">מסודר לפי תכיפות שימוש</p>
+        <p className="text-center text-[11px] text-ink-400">{tb('orderNote')}</p>
       )}
     </div>
   );
@@ -260,12 +267,14 @@ function Row({
   onEdit?: (entry: LibraryEntry) => void;
   busy?: boolean;
 }) {
+  const tb = useTranslations('academyBookList');
+  const vocab = useBookVocab();
   const shape = entryShape(entry.steps);
   // The workout's drawing, as on the day's plan and the classify review — the book showed
   // only names (Ofer 10-24). classifyShape always has bars (the name when steps can't be read).
   const bars = useMemo(() => classifyShape(fromLibrarySteps(entry.steps), entry.name, entry.kind), [entry.steps, entry.name, entry.kind]);
   const { distanceM, durationSec } = entryVolume(entry.steps);
-  const effort = effortLabel(entry.steps);
+  const effort = effortLabel(entry.steps, tb, vocab);
 
   return (
     <div className={cn('flex items-center gap-3 rounded-card bg-card px-3 py-3 text-right', busy && 'opacity-50')}>
@@ -286,7 +295,7 @@ function Row({
           )}
         >
           {shape.kind === 'hr'
-            ? <><Heart className="h-3 w-3" />דופק</>
+            ? <><Heart className="h-3 w-3" />{tb('hr')}</>
             : <><BookOpen className="h-3 w-3" /><bdi dir="ltr">{shape.count}×{shape.distanceM}</bdi></>}
         </span>
       )}
@@ -309,7 +318,7 @@ function Row({
           onKeyDown: (e: React.KeyboardEvent) => {
             if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onEdit(entry); }
           },
-          'aria-label': `עריכת ${entry.name}`,
+          'aria-label': tb('editAria', { name: entry.name }),
         } : {})}
       >
         {/* The name gets the whole line. The author used to sit beside it and cost it 50px of
@@ -334,11 +343,11 @@ function Row({
             reason: it was the item this line lost first. */}
         <p className="mt-0.5 truncate text-[11px] leading-relaxed text-ink-500">
           {durationSec > 0
-            ? <><bdi dir="ltr">{Math.round(durationSec / 60)}</bdi> דק׳ · </>
-            : distanceM > 0 ? <><bdi dir="ltr">{km(distanceM)}</bdi> ק״מ · </> : null}
+            ? <>{tb.rich('minutes', { n: Math.round(durationSec / 60), bdi })} · </>
+            : distanceM > 0 ? <>{tb.rich('km', { km: km(distanceM), bdi })} · </> : null}
           {effort && <>{effort} · </>}
-          {entry.kindConfirmed === false && <span className="font-bold text-[#8A4308]">לסיווג · </span>}
-          {useCountLabel(entry.useCount)}
+          {entry.kindConfirmed === false && <span className="font-bold text-[#8A4308]">{tb('unclassified')} · </span>}
+          {countLabel(entry.useCount, tb)}
         </p>
         {bars.length > 0 && <div className="mt-1.5"><Shape bars={bars} /></div>}
       </div>
@@ -350,7 +359,7 @@ function Row({
           // 44px of tappable height, laid out so the icon still reads as a small control:
           // the audit measures the TAP TARGET, and an icon button sized to its glyph is the
           // finding it raises most often.
-          aria-label={`שכפול ${entry.name}`}
+          aria-label={tb('duplicateAria', { name: entry.name })}
           className="flex h-11 w-11 shrink-0 items-center justify-center rounded-pill text-ink-400 active:bg-page"
         >
           <Copy className="h-4 w-4" />
@@ -383,20 +392,21 @@ export function WorkoutBook() {
   const [classifying, setClassifying] = useState(false);
   const [resetting, setResetting] = useState(false);
   const t = useTranslations('workoutBook');
+  const tb = useTranslations('academyBookList');
 
   const reload = useCallback(async (isCancelled: () => boolean = () => false) => {
     try {
       const res = await fetch('/api/academy/library', { headers: await apiHeaders() });
       const data = await res.json();
       if (isCancelled()) return;
-      if (!res.ok) { setError(data?.error || 'לא הצלחנו לטעון את ספר האימונים'); return; }
+      if (!res.ok) { setError(data?.error || tb('loadFailed')); return; }
       setNotSetUp(!!data.tableMissing);
       setEntries((data.entries || []) as LibraryEntry[]);
       if (data.viewer) setViewer(data.viewer as Viewer);
     } catch {
-      if (!isCancelled()) setError('לא הצלחנו לטעון את ספר האימונים');
+      if (!isCancelled()) setError(tb('loadFailed'));
     }
-  }, []);
+  }, [tb]);
 
   useEffect(() => {
     let cancelled = false;
@@ -426,7 +436,7 @@ export function WorkoutBook() {
         body: JSON.stringify(editingId ? { id: editingId, action: 'edit', ...payload } : payload),
       });
       const data = await res.json();
-      if (!res.ok) { setSaveError(data?.error || 'לא הצלחנו לשמור את האימון'); return; }
+      if (!res.ok) { setSaveError(data?.error || tb('saveFailed')); return; }
       const saved = data.entry as LibraryEntry;
       setEntries(list => {
         const rest = (list || []).filter(e => e.id !== saved.id);
@@ -438,7 +448,7 @@ export function WorkoutBook() {
       setScope(saved.scope);
       setEditing(null);
     } catch {
-      setSaveError('לא הצלחנו לשמור את האימון');
+      setSaveError(tb('saveFailed'));
     } finally {
       setSaving(false);
     }
@@ -454,11 +464,11 @@ export function WorkoutBook() {
         body: JSON.stringify({ id: entry.id, action: 'archive' }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) { setSaveError(data?.error || 'לא הצלחנו להוציא את האימון מהספר'); return; }
+      if (!res.ok) { setSaveError(data?.error || tb('archiveFailed')); return; }
       setEntries(list => (list || []).filter(e => e.id !== entry.id));
       setEditing(null);
     } catch {
-      setSaveError('לא הצלחנו להוציא את האימון מהספר');
+      setSaveError(tb('archiveFailed'));
     } finally {
       setSaving(false);
     }
@@ -487,9 +497,9 @@ export function WorkoutBook() {
   // Said plainly rather than as an empty book: migration 109 is pasted in by hand, and a
   // screen that looks merely empty is one nobody thinks to go and apply a migration for.
   if (notSetUp) {
-    return <p className="py-6 text-center text-xs text-ink-400">ספר האימונים עדיין לא הוגדר במסד הנתונים.</p>;
+    return <p className="py-6 text-center text-xs text-ink-400">{tb('notSetUp')}</p>;
   }
-  if (!entries) return <p className="py-6 text-center text-xs text-ink-400">טוען…</p>;
+  if (!entries) return <p className="py-6 text-center text-xs text-ink-400">{tb('loading')}</p>;
 
   if (editing) {
     const entry = editing.mode === 'edit' ? editing.entry : editing.from;
@@ -542,7 +552,7 @@ export function WorkoutBook() {
               type="button"
               disabled={resetting}
               onClick={async () => {
-                if (!window.confirm('לסווג את כל הספר מחדש? כל הסוגים שאישרת יחזרו לאישור, עם הזיהוי החדש.')) return;
+                if (!window.confirm(tb('resetConfirm'))) return;
                 setResetting(true);
                 try {
                   const res = await fetch('/api/academy/library/classify', { method: 'POST', headers: await apiHeaders(true), body: JSON.stringify({ action: 'reset' }) });
@@ -551,7 +561,7 @@ export function WorkoutBook() {
               }}
               className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-card bg-card text-sm font-bold text-ink-700 disabled:opacity-50"
             >
-              {resetting ? '…' : '↺ לסווג את כל הספר מחדש'}
+              {resetting ? '…' : tb('reset')}
             </button>
           )}
           <button

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
+import { fetchAllRows } from '@/lib/supabase/paginate';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { getStreamServerClient } from '@/lib/stream/server';
 import { moderationUnmigrated, unmigratedResponse } from '@/lib/moderation/blocks';
@@ -51,8 +52,9 @@ export async function GET(request: Request) {
     const targets = [...new Set(page.map((r) => r.target_id))];
     const counts = new Map<string, number>();
     if (targets.length) {
-      const { data: all } = await db.from('content_reports').select('target_type, target_id').in('target_id', targets).limit(5000);
-      for (const r of (all || []) as Array<{ target_type: string; target_id: string }>) {
+      const all = await fetchAllRows<{ target_type: string; target_id: string }>((from, to) => db.from('content_reports')
+        .select('target_type, target_id').in('target_id', targets).order('id').range(from, to)).catch(() => []);
+      for (const r of all) {
         const k = `${r.target_type}:${r.target_id}`;
         counts.set(k, (counts.get(k) || 0) + 1);
       }

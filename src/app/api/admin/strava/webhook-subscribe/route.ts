@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireSession, authError } from '@/lib/auth-session';
 import { APP_URL } from '@/lib/constants';
+import { stravaApiFetch } from '@/lib/outbound/strava-gateway';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,8 +14,9 @@ const expectedCallback = () => `${APP_URL}/api/strava/webhook`;
  * already registered before it can say anything useful.
  */
 async function listSubscriptions(clientId: string, clientSecret: string) {
-  const res = await fetch(
-    `https://www.strava.com/api/v3/push_subscriptions?client_id=${clientId}&client_secret=${clientSecret}`,
+  const res = await stravaApiFetch(
+    'webhook_list',
+    `/push_subscriptions?client_id=${clientId}&client_secret=${clientSecret}`,
   );
   const data = await res.json().catch(() => ([]));
   return Array.isArray(data) ? (data as Array<{ id: number; callback_url?: string }>) : [];
@@ -22,8 +24,9 @@ async function listSubscriptions(clientId: string, clientSecret: string) {
 
 /** Drop one subscription. Returns whether Strava accepted it. */
 async function deleteSubscription(clientId: string, clientSecret: string, id: number) {
-  const res = await fetch(
-    `https://www.strava.com/api/v3/push_subscriptions/${id}?client_id=${clientId}&client_secret=${clientSecret}`,
+  const res = await stravaApiFetch(
+    'webhook_delete',
+    `/push_subscriptions/${id}?client_id=${clientId}&client_secret=${clientSecret}`,
     { method: 'DELETE' },
   );
   return res.ok;
@@ -76,7 +79,7 @@ export async function POST(request: Request) {
       removed.push(stale.id);
     }
 
-    const res = await fetch('https://www.strava.com/api/v3/push_subscriptions', {
+    const res = await stravaApiFetch('webhook_create', '/push_subscriptions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({

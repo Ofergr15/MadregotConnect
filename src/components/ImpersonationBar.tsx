@@ -18,7 +18,7 @@ import { getViewedPerson, stopViewingAs, clearViewedPerson } from '@/lib/view-as
 import { ViewAsPersonPicker } from '@/components/ViewAsPersonPicker';
 
 // Super-user "view as" control. Always mounted in the root layout (a sibling of
-// MaintenanceGate, outside the intl provider) so it can overlay the maintenance
+// MaintenanceGate, inside the intl provider) so it can overlay the maintenance
 // screen and stay reachable everywhere. Renders only a scenario chooser (roles +
 // maintenance screen), opened from the Header eye button / "צפייה כמשתמש" row
 // ('open-view-as' event), MaintenanceGate's own button when the gate is up, or a
@@ -121,7 +121,7 @@ export function ImpersonationBar() {
           // blue so it still reads as admin chrome, not part of the app.
           className="fixed top-3 end-3 z-[300] flex items-center gap-1.5 px-3 py-2 rounded-full bg-band-3 text-white text-xs font-bold shadow-lg safe-top"
         >
-          <Eye className="h-4 w-4" /> תצוגת משתמש
+          <Eye className="h-4 w-4" /> {t('chooserButton')}
         </button>
       )}
 
@@ -196,13 +196,13 @@ export function ImpersonationBar() {
               onClick={() => stopViewAs()}
               className="w-full flex items-center justify-center gap-2 mt-3 px-4 py-3 border-t border-page text-sm font-bold text-ink-500 hover:text-ink-900 hover:bg-page/50 transition-colors"
             >
-              <LogOut className="h-4 w-4" /> חזרה לתצוגה שלי
+              <LogOut className="h-4 w-4" /> {t('backToMine')}
             </button>
           )}
 
           {shownTab === 'role' && (
             <div className="mt-3 px-4 py-2.5 border-t border-page text-[11px] text-ink-400 text-center leading-relaxed">
-              תצוגה בלבד — שמירת נתונים מושבתת במצב זה.
+              {t('roleReadOnlyNote')}
             </div>
           )}
         </div>

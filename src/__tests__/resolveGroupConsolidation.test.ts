@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { GROUP_HEX, resolveGroup } from '@/lib/utils';
+import { GROUP_HEX, GROUP_NEUTRAL_HEX, memberGroupName, memberPackName, resolveGroup } from '@/lib/utils';
 import { packOf as clubPackOf } from '@/lib/club-numbers/compute';
 import { LANE_HEX } from '@/components/attendance/model';
 import { PACK_COLORS } from '@/components/coach-space/Insights';
@@ -64,5 +64,85 @@ describe('ratchet: group colour/name derivation lives in resolveGroup', () => {
   });
   it('no inline group-name matcher', () => {
     expect(files.filter((f) => nameMatcher.test(readFileSync(f, 'utf8')))).toEqual([]);
+  });
+});
+
+// Behaviour of resolveGroup itself (issue #275). The quirks #1169 pinned are fixed
+// here (Ofergr15/MadregotConnect-native#313).
+describe('resolveGroup: name → group identity', () => {
+  const at = (n?: string | null) => resolveGroup(n).index;
+
+  it('resolves every English alias to its group', () => {
+    expect(['Group 1', 'Group A', 'SUB 2:30', 'Group A - SUB 2:30'].map(at)).toEqual([0, 0, 0, 0]);
+    expect(['Group 2', 'Group B', 'SUB 2:35', 'Group B - SUB 2:35'].map(at)).toEqual([1, 1, 1, 1]);
+    expect(['Group 3', 'Group C', 'SUB 2:45', 'Group C - SUB 2:45'].map(at)).toEqual([2, 2, 2, 2]);
+  });
+
+  it('is case-insensitive and tolerates surrounding whitespace', () => {
+    expect(['GROUP 1', 'group a', 'gRoUp B', 'sub 2:45', '  Group 2  ', '\tGroup 3\n'].map(at)).toEqual([0, 0, 1, 2, 1, 2]);
+  });
+
+  it('gives a known group its canonical name, level, hex and colour set', () => {
+    const g = resolveGroup('Group B - SUB 2:35');
+    expect(g).toMatchObject({ index: 1, displayName: 'Group 2', level: 'medium', hex: GROUP_HEX[1] });
+    expect(g.colors.chip).toEqual({ bg: 'bg-band-2/15', text: 'text-band-2-ink', border: 'border-band-2/20' });
+    expect(resolveGroup('Group 1')).toMatchObject({ level: 'fast', hex: GROUP_HEX[0] });
+    expect(resolveGroup('Group 3')).toMatchObject({ level: 'slow', hex: GROUP_HEX[2] });
+  });
+
+  it('null, undefined and empty are unknown with an empty display name', () => {
+    for (const n of [null, undefined, '', '   ']) {
+      const g = resolveGroup(n);
+      expect(g.index).toBe(-1);
+      expect(g.colors.chip).toEqual({ bg: 'bg-ink-300/20', text: 'text-ink-500', border: 'border-ink-300/40' });
+    }
+    expect(resolveGroup(null).displayName).toBe('');
+    expect(resolveGroup(undefined).displayName).toBe('');
+    expect(resolveGroup('').displayName).toBe('');
+  });
+
+  it('an unknown name keeps its (trimmed) text and gets neutral colours and hex', () => {
+    const g = resolveGroup('Sprinters');
+    expect(g.index).toBe(-1);
+    expect(g.displayName).toBe('Sprinters');
+    expect(g.colors.chip.bg).toBe('bg-ink-300/20');
+    expect(resolveGroup('  Sprinters ').displayName).toBe('Sprinters');
+    // The dot (hex) and the chip (classes) agree: both neutral, never group 2's blue.
+    expect(g.hex).toBe(GROUP_NEUTRAL_HEX);
+    expect(GROUP_HEX).not.toContain(GROUP_NEUTRAL_HEX);
+    expect(resolveGroup(null).hex).toBe(GROUP_NEUTRAL_HEX);
+    // level has no "none" value; it stays 'medium' for unknown names.
+    expect(g.level).toBe('medium');
+  });
+
+  it('recognises Hebrew names, including the app\'s own labels', () => {
+    expect(['דבוקה 1', 'דבוקה 2', 'קבוצה 3', 'קבוצה א', 'קבוצה ב', 'דבוקה ג', 'דְּבוּקָה 1', 'דבוקה1'].map(at)).toEqual([0, 1, 2, 0, 1, 2, 0, 0]);
+    expect(at('דבוקה 1 - SUB 2:30')).toBe(0);
+    // memberPackName / memberGroupName output round-trips.
+    for (const n of ['Group 1', 'SUB 2:35', 'Group C']) {
+      expect(at(memberPackName(n))).toBe(at(n));
+      expect(at(memberGroupName(n))).toBe(at(n));
+    }
+    // Not a group: other numbers, or the word on its own.
+    expect(['דבוקה 4', 'דבוקה 12', 'קבוצה', 'קבוצת ריצה'].map(at)).toEqual([-1, -1, -1, -1]);
+  });
+
+  it('normalises spacing, separators and case', () => {
+    expect(['Group1', 'GroupA', 'Group  1', 'Group\u00a01', 'Group-1', 'group_2', 'SUB 2.30', 'sub2:30', 'SUB  2:45', 'sub 245'].map(at))
+      .toEqual([0, 0, 0, 0, 0, 1, 0, 0, 2, 2]);
+  });
+
+  it('matches whole tokens only (no substring false positives)', () => {
+    expect(['Group 10', 'Group 12', 'Group 4', 'Group Academy', 'Subgroup B', 'Group Cats', 'Group D', 'SUB 2:300', 'sub 2:351'].map(at))
+      .toEqual([-1, -1, -1, -1, -1, -1, -1, -1, -1]);
+    expect(resolveGroup('Group 10').hex).toBe(GROUP_NEUTRAL_HEX);
+    expect(at('Group 1 (Sunday)')).toBe(0);
+    expect(at('Morning - Group B')).toBe(1);
+  });
+
+  it('conflicting aliases: the lowest group wins, as before', () => {
+    expect(at('Group A - SUB 2:35')).toBe(0);
+    expect(at('Group C - SUB 2:30')).toBe(0);
+    expect(at('Group 3 - SUB 2:35')).toBe(1);
   });
 });

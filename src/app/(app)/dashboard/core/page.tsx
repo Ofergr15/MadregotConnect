@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
+import { useTranslations } from 'next-intl';
 import { ChevronLeft, MapPin } from 'lucide-react';
 import { useApi } from '@/lib/api';
 import { Sheet, SkeletonList } from '@/components/ui';
@@ -55,6 +56,7 @@ function Logo({ p, size }: { p: CorePerk; size: number }) {
 }
 
 function CoreScreen() {
+  const t = useTranslations('corePerksPage');
   const { data, error } = useApi<Data>('/api/perks/core');
   const welcome = useSearchParams().get('welcome') === '1';
   const [hello, setHello] = useState(false);
@@ -62,18 +64,18 @@ function CoreScreen() {
   useEffect(() => { if (welcome) setHello(true); }, [welcome]);
   const perks = data?.perks ?? [];
   const groups: Array<[string, string, CorePerk[]]> = [
-    ['זמין עכשיו', '#15803d', perks.filter((p) => p.tone === 'now')],
-    ['בקרוב', '#1f6feb', perks.filter((p) => p.tone === 'soon')],
-    ['עוד', '#8e8e93', perks.filter((p) => p.tone !== 'now' && p.tone !== 'soon')],
+    [t('groupNow'), '#15803d', perks.filter((p) => p.tone === 'now')],
+    [t('groupSoon'), '#1f6feb', perks.filter((p) => p.tone === 'soon')],
+    [t('groupMore'), '#8e8e93', perks.filter((p) => p.tone !== 'now' && p.tone !== 'soon')],
   ];
   const first = (data?.name || '').trim().split(/\s+/)[0];
 
   return (
     <div className="pb-10" dir="rtl">
       <div className="flex h-11 items-center">
-        <Link href="/dashboard/profile" className="inline-flex min-h-[44px] items-center text-[17px] text-[#007aff]">‹ פרופיל</Link>
+        <Link href="/dashboard/profile" className="inline-flex min-h-[44px] items-center text-[17px] text-[#007aff]">{t('back')}</Link>
       </div>
-      {error && <p className="rounded-[16px] bg-card px-4 py-3 text-sm text-ink-500">ההטבות כאן הן לרצי הגרעין.</p>}
+      {error && <p className="rounded-[16px] bg-card px-4 py-3 text-sm text-ink-500">{t('coreOnly')}</p>}
       {!data && !error && <SkeletonList count={4} />}
       {data && (
         <>
@@ -108,7 +110,7 @@ function CoreScreen() {
           {data.clubCount > 0 && (
             <Link href="/dashboard/benefits" className="mt-5 flex min-h-[56px] items-center gap-3 rounded-[18px] bg-card px-4">
               <span className="text-[20px]">🎁</span>
-              <span className="min-w-0 flex-1"><b className="block text-[15px] text-ink-900">והטבות המועדון</b><small className="text-12 text-ink-400">{data.clubCount} הטבות לכל חברי המדרגות</small></span>
+              <span className="min-w-0 flex-1"><b className="block text-[15px] text-ink-900">{t('clubPerks')}</b><small className="text-12 text-ink-400">{t('clubPerksCount', { count: data.clubCount })}</small></span>
               <ChevronLeft className="h-5 w-5 text-[#c4c4c9]" />
             </Link>
           )}
@@ -122,7 +124,7 @@ function CoreScreen() {
       <Sheet open={hello && !!data} onOpenChange={setHello} title="">
         <div className="space-y-3 px-4 pb-6" dir="rtl">
           <MemberCard name={data?.name ?? null} preview={false} perks={perks} welcome={first} />
-          <button type="button" onClick={() => setHello(false)} className="min-h-[52px] w-full rounded-[16px] bg-ink-900 text-[16px] font-extrabold text-white">לראות את ההטבות שלי</button>
+          <button type="button" onClick={() => setHello(false)} className="min-h-[52px] w-full rounded-[16px] bg-ink-900 text-[16px] font-extrabold text-white">{t('seeMine')}</button>
         </div>
       </Sheet>
     </div>
@@ -136,6 +138,7 @@ function CoreScreen() {
  * MADREGOT / CORE in foil at the top, the name in English at the bottom.
  */
 function MemberCard({ name, preview, perks, welcome }: { name: string | null; preview: boolean; perks: CorePerk[]; welcome?: string }) {
+  const t = useTranslations('corePerksPage');
   const now = perks.filter((p) => p.tone === 'now').length;
   const soon = perks.filter((p) => p.tone === 'soon').length;
   const foil = 'bg-[linear-gradient(100deg,#9b7826,#f6dd8d_30%,#fff3cc_50%,#d6ab48_70%,#8c6a1c)] bg-clip-text text-transparent';
@@ -159,12 +162,12 @@ function MemberCard({ name, preview, perks, welcome }: { name: string | null; pr
       </section>
       {welcome && (
         <div className="px-1 text-center">
-          <h2 className="text-[22px] font-black text-ink-900">{welcome}, ברוכים הבאים לגרעין 🌟</h2>
-          <p className="text-[13.5px] text-ink-500">הצוות בחר בך. הנה מה שמגיע לך מעכשיו.</p>
+          <h2 className="text-[22px] font-black text-ink-900">{t('welcome', { name: welcome })}</h2>
+          <p className="text-[13.5px] text-ink-500">{t('welcomeSub')}</p>
         </div>
       )}
       <div className="flex rounded-[16px] bg-card py-2.5 text-center">
-        {[[perks.length, 'הטבות'], [now, 'זמינות עכשיו'], [soon, 'בקרוב']].map(([n, l]) => (
+        {[[perks.length, t('statPerks')], [now, t('statNow')], [soon, t('statSoon')]].map(([n, l]) => (
           <div key={String(l)} className="flex-1"><b className="block text-[18px] font-black text-ink-900">{n}</b><span className="text-[11px] text-ink-400">{l}</span></div>
         ))}
       </div>
@@ -173,12 +176,13 @@ function MemberCard({ name, preview, perks, welcome }: { name: string | null; pr
 }
 
 function PerkSheet({ p }: { p: CorePerk }) {
+  const t = useTranslations('corePerksPage');
   const hl = p.highlights ?? [];
   const how = p.how ?? [];
   const primary = p.whatsapp
-    ? { href: `https://wa.me/${p.whatsapp}`, label: '💬 לקבוע בוואטסאפ', cls: 'bg-[#25D366] text-white' }
+    ? { href: `https://wa.me/${p.whatsapp}`, label: t('bookWhatsapp'), cls: 'bg-[#25D366] text-white' }
     : p.website || p.redeemUrl
-      ? { href: (p.website || p.redeemUrl)!, label: 'לאתר', cls: 'bg-ink-900 text-white' }
+      ? { href: (p.website || p.redeemUrl)!, label: t('website'), cls: 'bg-ink-900 text-white' }
       : null;
   return (
     <div className="pb-6" dir="rtl">
@@ -189,7 +193,7 @@ function PerkSheet({ p }: { p: CorePerk }) {
       </div>
       <div className="space-y-2.5 bg-page px-3 pb-2 pt-3">
         {hl.length > 0 && (
-          <Block title={p.sponsorName === 'HOKA' ? 'מה מגיע לך השנה' : 'מה מגיע לך'}>
+          <Block title={p.sponsorName === 'HOKA' ? t('whatYouGetYear') : t('whatYouGet')}>
             <div className="flex gap-2">
               {hl.map((h) => (
                 <div key={h.label} className="flex-1 rounded-[12px] bg-[#f7f7fa] px-1.5 py-2.5 text-center">
@@ -199,9 +203,9 @@ function PerkSheet({ p }: { p: CorePerk }) {
             </div>
           </Block>
         )}
-        {!hl.length && p.description && <Block title="מה זה"><p dir="auto" className="text-[14px] leading-relaxed text-ink-700">{p.description}</p></Block>}
+        {!hl.length && p.description && <Block title={t('whatIsIt')}><p dir="auto" className="text-[14px] leading-relaxed text-ink-700">{p.description}</p></Block>}
         {p.locations.length > 0 && (
-          <Block title={p.locations.length > 1 ? 'איפה מממשים' : 'הסניף'}>
+          <Block title={p.locations.length > 1 ? t('whereRedeem') : t('branch')}>
             {p.locations.map((l, i) => (
               <div key={l.name} className={cn('flex items-center gap-3 py-2', i > 0 && 'border-t border-[#f0f0f3]')}>
                 <span className="relative grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-[14px] bg-[#e8eee2]">
@@ -212,22 +216,22 @@ function PerkSheet({ p }: { p: CorePerk }) {
                 </span>
                 <span className="min-w-0 flex-1">
                   <b dir="auto" className="block truncate text-[15px] text-ink-900">{l.name}</b>
-                  <small className="block truncate text-12 text-ink-400">{p.where && p.locations.length === 1 ? p.where.replace(/^הסניף\s*/, '') : 'לחיצה לניווט'}</small>
+                  <small className="block truncate text-12 text-ink-400">{p.where && p.locations.length === 1 ? p.where.replace(/^הסניף\s*/, '') : t('tapToNavigate')}</small>
                 </span>
                 <a href={waze(l.query)} target="_blank" rel="noreferrer" className="min-h-[34px] rounded-full bg-[#33CCFF] px-3 py-2 text-[12.5px] font-extrabold text-[#063041]">Waze</a>
-                <a href={maps(l.query)} target="_blank" rel="noreferrer" className="min-h-[34px] rounded-full bg-page px-3 py-2 text-[12.5px] font-extrabold text-ink-900">מפות</a>
+                <a href={maps(l.query)} target="_blank" rel="noreferrer" className="min-h-[34px] rounded-full bg-page px-3 py-2 text-[12.5px] font-extrabold text-ink-900">{t('maps')}</a>
               </div>
             ))}
           </Block>
         )}
         {how.length > 0 && (
-          <Block title={p.whatsapp ? 'איך קובעים' : 'איך זה עובד'}>
+          <Block title={p.whatsapp ? t('howBook') : t('howItWorks')}>
             <ol className="space-y-1 text-[14px] leading-relaxed text-ink-700">
               {how.map((h, i) => <li key={i} className="flex gap-2"><b className="text-ink-400">{i + 1}.</b>{h}</li>)}
             </ol>
           </Block>
         )}
-        {p.discountCode && <Block title="קוד"><p dir="ltr" className="text-center text-[18px] font-black tracking-[1px] text-ink-900">{p.discountCode}</p></Block>}
+        {p.discountCode && <Block title={t('code')}><p dir="ltr" className="text-center text-[18px] font-black tracking-[1px] text-ink-900">{p.discountCode}</p></Block>}
       </div>
       {primary && (
         <div className="px-3 pt-3">

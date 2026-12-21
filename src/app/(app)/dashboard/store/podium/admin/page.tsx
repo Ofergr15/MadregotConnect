@@ -16,6 +16,7 @@ import { ProductImage, ProductLine, shekelRound, whenIL } from '@/components/pod
 import { DistributePanel, ReceivePanel } from '@/components/podium/ReceivePanels';
 import { CsvDownload } from '@/components/podium/CsvDownload';
 import { usableAvatarUrl } from '@/lib/avatar-url';
+import { SizedImg } from '@/components/SizedImg';
 import { useConfirm } from '@/components/ui/ConfirmStrip';
 
 type Round = PodiumRound & { state: RoundState };
@@ -526,8 +527,7 @@ function Kpi({ n, l, warn }: { n: string; l: string; warn?: boolean }) {
 
 function Avatar({ url, name }: { url?: string | null; name: string }) {
   const src = usableAvatarUrl(url);
-  // eslint-disable-next-line @next/next/no-img-element
-  return src ? <img src={src} alt="" className="h-9 w-9 shrink-0 rounded-full object-cover" /> : <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-brand-600/10 text-sm font-extrabold text-brand-600">{name.slice(0, 1)}</span>;
+  return src ? <SizedImg src={src} px={36} alt="" className="h-9 w-9 shrink-0 rounded-full object-cover" /> : <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-brand-600/10 text-sm font-extrabold text-brand-600">{name.slice(0, 1)}</span>;
 }
 
 function Chip({ o, over }: { o: Order; over?: number }) {

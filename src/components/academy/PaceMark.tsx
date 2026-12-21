@@ -87,5 +87,6 @@ export function DeltaPill({
 
 /** A pace verdict as a pill. */
 export function PacePill({ verdict, short, className }: { verdict: PaceVerdict; short?: boolean; className?: string }) {
-  return <DeltaPill look={verdict.kind} text={pacePillText(verdict, short)} className={className} />;
+  const t = useTranslations('paceMark');
+  return <DeltaPill look={verdict.kind} text={pacePillText(t, verdict, short)} className={className} />;
 }
