@@ -8,7 +8,9 @@
  * Open an album with /api/photos/albums/photos?key=<key>.
  */
 import { NextResponse } from 'next/server';
-import { requireMember } from '@/lib/auth/self-or-staff';
+import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { isTestCaller } from '@/lib/athletes/test-caller-scope';
+import { youthTaggedPhotoIds, withoutYouthTagged } from '@/lib/photos/youth-guard';
 import { createServerClient } from '@/lib/supabase/server';
 import { THUMB, listPhotoFolders, signedImageUrl } from '@/lib/photos/drive-browse';
 import { mirroredUrls } from '@/lib/photos/mirror';
@@ -22,13 +24,17 @@ export const maxDuration = 60;
 const PRIVATE = { 'Cache-Control': 'private, no-store' };
 
 export async function GET(request: Request) {
-  const denied = await requireMember(request);
+  const { denied, caller } = await resolveVerifiedCaller(request);
   if (denied) return denied;
   const { searchParams } = new URL(request.url);
   const by = searchParams.get('by') || 'week';
   if (by !== 'week' && by !== 'event') return NextResponse.json({ error: 'by must be week or event', code: 'bad_request' }, { status: 400 });
   const limit = clampLimit(searchParams.get('limit'), ALBUMS_PAGE_DEFAULT, ALBUMS_PAGE_MAX);
   try {
+    // R22 (narrowing only): club albums are real members' faces. A test-account or U21 youth
+    // caller gets none, the same as photos/browse (isTestCaller): "no albums yet", same shape.
+    const db = createServerClient();
+    if (await isTestCaller(db, caller)) return NextResponse.json({ configured: true, by, albums: [], nextCursor: null }, { headers: PRIVATE });
     const folders = await listPhotoFolders();
     if (!folders) return NextResponse.json({ configured: false, by, albums: [], nextCursor: null }, { headers: PRIVATE });
 
@@ -39,7 +45,7 @@ export async function GET(request: Request) {
       const dates = folders.map((f) => f.date).filter(Boolean).sort();
       let events: ClubEvent[] = [];
       if (dates.length) {
-        const { data, error } = await createServerClient().from('events').select('id, name, date, end_date')
+        const { data, error } = await db.from('events').select('id, name, date, end_date')
           .lte('date', dates[dates.length - 1]).or(`end_date.gte.${dates[0]},and(end_date.is.null,date.gte.${dates[0]})`)
           .order('date', { ascending: false }).limit(1000);
         if (error) throw new Error(error.message);
@@ -48,7 +54,10 @@ export async function GET(request: Request) {
       albums = eventAlbums(folders, events);
     }
 
-    const page = pageAlbums(albums, searchParams.get('cursor'), limit);
+    const paged = pageAlbums(albums, searchParams.get('cursor'), limit);
+    // R22: no cover a youth runner is tagged in, for a non-staff adult (lib/photos/youth-guard).
+    const hidden = await youthTaggedPhotoIds(db, caller, paged.albums.flatMap((a) => a.coverIds));
+    const page = { ...paged, albums: paged.albums.map((a) => ({ ...a, coverIds: withoutYouthTagged(a.coverIds, (id) => id, hidden) })) };
     const m = await mirroredUrls(page.albums.flatMap((a) => a.coverIds));
     return NextResponse.json({
       configured: true,

@@ -6,7 +6,18 @@ import {
 } from '@/lib/photos/albums';
 
 const requireMember = vi.fn();
-vi.mock('@/lib/auth/self-or-staff', async (o) => ({ ...(await o<object>()), requireMember: (r: Request) => requireMember(r) }));
+// R22: the album routes take the caller (resolveVerifiedCaller) for the test/youth gate; same deny path.
+vi.mock('@/lib/auth/self-or-staff', async (o) => ({
+  ...(await o<object>()),
+  requireMember: (r: Request) => requireMember(r),
+  resolveVerifiedCaller: async (r: Request) => {
+    const denied = await requireMember(r);
+    return denied ? { denied, caller: null } : { denied: null, caller: { athleteId: 'm1', isStaff: false, isSuperUser: false } };
+  },
+}));
+// The test/youth gate and the youth-tag guard are pinned in r22PhotosYouthGuard.test.ts.
+vi.mock('@/lib/athletes/test-caller-scope', async (o) => ({ ...(await o<object>()), isTestCaller: async () => false }));
+vi.mock('@/lib/photos/youth-guard', async (o) => ({ ...(await o<object>()), youthTaggedPhotoIds: async () => new Set<string>() }));
 
 const f = (id: string, date: string, count = 2): AlbumFolder => ({ id, date, title: null, name: id, count, covers: [`${id}-c1`, `${id}-c2`] });
 // 2026-11-22 and 2026-11-29 are Sundays.

@@ -51,6 +51,11 @@ export async function POST(request: Request) {
     const db = createServerClient();
     const { data: who } = await db.from('athletes').select('id, status').eq('id', athleteId).maybeSingle<{ id: string; status: string | null }>();
     if (!who || who.status === 'removed') return NextResponse.json({ error: 'athlete not found' }, { status: 404 });
+    // R22 (narrowing only): nobody the caller may not see can be tagged by them: a youth runner for
+    // a non-staff adult, a real member for a test account. Same 404 as a missing athlete.
+    if (athleteId !== g.actor.athleteId && (await callerVisibility(db, g.actor)).hidden.has(athleteId)) {
+      return NextResponse.json({ error: 'athlete not found' }, { status: 404 });
+    }
     const status = initialStatus(g.actor, athleteId);
     const row = {
       photo_id: photoId, folder_id: folderId, athlete_id: athleteId, tagged_by: g.actor.athleteId, status,
