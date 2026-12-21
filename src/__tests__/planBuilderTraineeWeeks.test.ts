@@ -224,7 +224,7 @@ describe('publishVersion', () => {
     tables.weekly_plan_versions.push(draft);
     const r = await S.publishVersion(db, draft, S.defaultOpts({ notify: true, push: true, overwriteWatch: true }), 'c1');
     expect(plans(MAYA)).toHaveLength(1);
-    expect(plans(MAYA)[0]).toMatchObject({ id: r.planId, status: 'published', week_start_date: W });
+    expect(plans(MAYA)[0]).toMatchObject({ id: r.planId, status: 'pushed', week_start_date: W });
     expect(plans(null)[0]).toMatchObject({ id: 'gp', status: 'published', parsed_workouts: body('club') });
     expect(tables.weekly_plan_versions.find((v) => v.id === 'g1')!.state).toBe('published');
     expect(tables.weekly_plan_versions.find((v) => v.id === 'm1')!.state).toBe('superseded');
@@ -500,7 +500,7 @@ describe('legacy group row + stale-lock takeover', () => {
     tables.weekly_plan_versions.push(v);
     await S.publishVersion(db, v as any, { notify: false } as any, 'c1');
     expect(plans(null)).toHaveLength(3);                                   // nothing inserted
-    expect(tables.weekly_plans.find((p) => p.id === 'new')?.status).toBe('published');
+    expect(tables.weekly_plans.find((p) => p.id === 'new')?.status).toBe('pushed');
     expect(tables.weekly_plans.find((p) => p.id === 'other-coach')?.status).toBeUndefined();
   });
 

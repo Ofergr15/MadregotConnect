@@ -71,8 +71,8 @@ describe('GET /api/me/data-sources — native contract', () => {
     expect(r.status).toBe(200);
     expectIosContract('me.data-sources', r.body);
     expect(r.body).toEqual({
-      garmin: { state: 'not_connected', lastSyncAt: null, nextSyncAt: null, connectedAt: null, connectedVia: null, needsReauth: false, reauthSince: null },
-      strava: { state: 'not_connected', lastSyncAt: null, nextSyncAt: null, connectedAt: null, connectedVia: null, needsReauth: false, reauthSince: null },
+      garmin: { state: 'not_connected', lastSyncAt: null, nextSyncAt: null, connectedAt: null, connectedVia: null, needsReauth: false, reauthSince: null, reauthReason: null },
+      strava: { state: 'not_connected', lastSyncAt: null, nextSyncAt: null, connectedAt: null, connectedVia: null, needsReauth: false, reauthSince: null, reauthReason: null },
       primary: null,
       lastRunAt: null,
       recentRuns: [],

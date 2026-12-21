@@ -88,7 +88,7 @@ vi.mock('@/lib/supabase/server', () => ({
     from: () => {
       let cols = '';
       const q: any = {};
-      for (const m of ['eq', 'not', 'neq', 'order']) q[m] = () => q;
+      for (const m of ['eq', 'or', 'not', 'neq', 'order']) q[m] = () => q;
       q.select = (c: string) => { cols = c; r.selects.push(c); return q; };
       q.returns = async () => (r.missingHealthCols && cols.includes('garmin_auth_failed_at')
         ? { data: null, error: { code: '42703' } } : { data: r.athletes, error: null });
