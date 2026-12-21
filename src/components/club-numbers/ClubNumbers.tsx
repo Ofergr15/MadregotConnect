@@ -128,7 +128,8 @@ export function ClubNumbers() {
         )}
       </div>
       <div className="mt-2 flex gap-1.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none]">
-        {TABS.map((k) => (
+        {/* Partner order amounts are the primary admin's (ROLE-AUDIT S12): no tab for a club manager. */}
+        {TABS.filter((k) => k !== 'partners' || data?.access?.admin).map((k) => (
           <button key={k} type="button" onClick={() => go(k)} className={cn('min-h-[34px] flex-none rounded-full px-3 text-[12.5px] font-bold', tab === k ? 'bg-ink-900 text-white' : 'bg-card text-ink-500')}>{tn(`tab_${k}`)}</button>
         ))}
       </div>
@@ -149,7 +150,7 @@ export function ClubNumbers() {
               {tab === 'insights' && <Insights d={data} />}
               {tab === 'stability' && <Stability d={data} />}
               {tab === 'attention' && <Attention d={data} />}
-              {tab === 'partners' && <Partners />}
+              {tab === 'partners' && data.access?.admin && <Partners />}
             </>
           )}
     </div>
