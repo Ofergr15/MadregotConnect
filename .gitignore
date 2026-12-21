@@ -55,3 +55,6 @@ heb.traineddata
 # eslint --cache (CI, task 228)
 .eslintcache
 .env*
+
+# CI plan output (scripts/ci-plan.mjs)
+/.ci-tests.txt

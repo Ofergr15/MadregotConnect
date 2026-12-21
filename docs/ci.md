@@ -1,37 +1,51 @@
 # CI (`.github/workflows/ci.yml`)
 
-Same checks as `npm run check`, run as parallel jobs (task 228):
+Same checks as `npm run check`. R17 (21.12, design/rel-45.4/ACTIONS-COST.md on ops-plan) cut the
+billed Linux minutes: CI ran ~220 times a day (every PR push + every merge to main), and each of
+six jobs was billed rounded up to a whole minute, so one run cost ~10 minutes for ~6.7 minutes of work.
 
-| Job | What | Cache |
+| Job | When | What |
 |---|---|---|
-| `typecheck` | `npx next typegen` (route types), then `npm run typecheck` | `tsconfig.tsbuildinfo` (tsc incremental) |
-| `test` ×2 | `npx vitest run --shard=N/2` — the whole suite, split by file | — |
-| `lint` | `eslint . --cache` | `.eslintcache` |
-| `build` | `npm run build` with placeholder env and `NEXT_BUILD_SKIP_TYPECHECK=1` | `.next/cache` |
-| `check` | waits for all of the above; green only if every one is green | — |
+| `verify` | every PR push, every merge to main, manual | `scripts/ci-plan.mjs`, `next typegen` + `npm run typecheck`, `eslint --cache`; on a PR the selected tests; the build when the plan says so (always on main) |
+| `gate` | hourly (`7 * * * *`) | finds whether main's head already had a finished scheduled/manual full run; if not, `test` runs |
+| `test` ×2 | hourly when main moved, manual runs, every merge with `CI_MAIN=push` | `npx vitest run --shard=N/2`, the whole suite split by file |
+| `check` | only when a job failed or was cancelled | fails. Skipped = green (also for a required check). |
 
-Every job restores `node_modules` from the Actions cache, keyed on `package-lock.json` and
-`.nvmrc`; `npm ci` runs only on a miss (first run after a dependency change). A newer push to
-the same PR cancels the older run.
+**The plan (`scripts/ci-plan.mjs`, tested by `ciPlan.test.ts`).** Outside a PR: build + full suite,
+always. On a PR it diffs the merge commit against its base (`HEAD^1`):
+- **build** only when the PR touches something `next build` sees and tsc doesn't: `src/app/`,
+  `src/middleware.*`, `src/i18n/`, `messages/`, `public/`, `next.config.*`, `package*.json`,
+  `tsconfig*.json`, `vercel.json`, `.nvmrc`, ci.yml or the plan script. Vercel builds every PR anyway
+  (the `Vercel` status), so a lib- or test-only PR loses nothing.
+- **tests**: the tests the changed files reach through imports (`vitest list --changed`), plus every
+  test that reads the repo itself (fs, child_process, `import.meta.glob`, dynamic `import(x)`;
+  ~330 files: they see files outside the import graph), plus the changed test files. A PR touching
+  the toolchain (`package*.json`, `vitest.*`, `tsconfig*`, `.nvmrc`, ci.yml, the plan script) runs
+  the full suite. Set the repo variable **`CI_PR_TESTS=full`** to turn the selection off.
+- Anything the plan can't work out falls back to build + full suite.
 
-**Why `check` stays:** it is the status name the branch rules know. Keeping it as the final
-job means nothing has to change in the repo settings.
+**Main.** Every merge gets typecheck + lint + build. The full suite runs on main once an hour,
+only when main moved since the last full run, so anything a PR's selection missed shows up within
+the hour (the release is once a day, after the owner's approval). Set the repo variable
+**`CI_MAIN=push`** to run the full suite on every merge again (and the hourly run stops).
 
-**Timing.** Before: one job, ~10 min (14:57 run on 28.11: npm ci 1:08, typecheck 1:42, tests
-2:24, lint 1:46, build 2:54). After (expected, not yet measured on GitHub): the slowest job
-sets the wall time — the build, ~3 min plus ~20 s setup on a cache hit, so under 4 min. The
-tests shard in half (~1:15 each). The first run after a lockfile change pays `npm ci` once per job.
+**Cancel + docs.** A newer push to a PR cancels its older run. On main the running run finishes
+and only the newest waiting one is kept (it covers every merge before it); the hourly run has its
+own concurrency group, so merges never cancel it. Changes only to `docs/`, `design/`, `ops/` or
+`*.md` don't start CI.
 
-**Why the CI build skips types (21.12):** `next build` ran its own full TypeScript pass after
-compiling, 1.5–2.6 min of the build job's 3–4.5 min, repeating the `typecheck` job. In CI the
-build sets `NEXT_BUILD_SKIP_TYPECHECK=1` (next.config.mjs → `typescript.ignoreBuildErrors`) and
-the `typecheck` job runs `next typegen` first, so the route types the build used to check
-(`.next/types/validator.ts`) are still checked, once. Vercel and local builds don't set it and
-still type-check.
+`node_modules` is restored from the Actions cache keyed on `package-lock.json` + `.nvmrc`;
+`npm ci` runs only on a miss. tsc (`tsconfig.tsbuildinfo`), eslint and `.next/cache` have their
+own caches.
 
-**Duplicate JSON keys:** `src/__tests__/jsonDuplicateKeys.test.ts` (in the test shards) fails on
-a key repeated inside one object in any repo JSON file. `JSON.parse` keeps the last one silently,
-and both message catalogs can lose the same key without the en/he parity tests noticing.
+**Why the CI build skips types (21.12, #1303):** `next build` ran its own full TypeScript pass,
+repeating `typecheck`. In CI the build sets `NEXT_BUILD_SKIP_TYPECHECK=1` (next.config.mjs →
+`typescript.ignoreBuildErrors`) and `verify` runs `next typegen` first, so the route types the
+build used to check (`.next/types/validator.ts`) are still checked, once. Vercel and local builds
+don't set it and still type-check.
 
-**Adding a step to `npm run check`:** add a job here too and add it to `check`'s `needs` and
-its result test. `src/__tests__/ciWorkflow.test.ts` fails until you do.
+**Duplicate JSON keys:** `src/__tests__/jsonDuplicateKeys.test.ts` fails on a key repeated inside
+one object in any repo JSON file (it reads the repo, so it is in every PR's selection).
+
+**Adding a step to `npm run check`:** add it to `verify` (or a job in `check`'s `needs`).
+`src/__tests__/ciWorkflow.test.ts` fails until every `npm run check` step runs in CI.
