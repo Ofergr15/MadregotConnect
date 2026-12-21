@@ -142,13 +142,16 @@ let droppedOlderRelease = false;
 
 /**
  * Called by the app's error boundary: if what crashed may have been an older release's
- * answer, drop the saved cache and say so (once per tab, so a real bug cannot loop).
+ * answer, drop the saved cache and say so (once per tab and release, so a real bug
+ * cannot loop). Per release, not per tab only (Sentry MADREGOT-WEB-J/E): the installed
+ * app keeps one tab open across many deploys, and after the first drop every later
+ * deploy's older answer reached the crash screen instead of a fresh redraw.
  */
 export function dropOlderReleaseCache(): boolean {
   if (typeof window === 'undefined' || !restoredOlderRelease) return false;
   try {
-    if (sessionStorage.getItem('mc_swr_dropped')) return false;
-    sessionStorage.setItem('mc_swr_dropped', '1');
+    if (sessionStorage.getItem('mc_swr_dropped') === APP_VERSION) return false;
+    sessionStorage.setItem('mc_swr_dropped', APP_VERSION);
   } catch { return false; }
   restoredOlderRelease = false;
   droppedOlderRelease = true;
