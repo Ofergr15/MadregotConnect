@@ -119,7 +119,7 @@ describe('packWeek', () => {
     expect(s.from).toHaveBeenCalledWith('weekly_plans');
     expect(s.args('is')).toEqual([['athlete_id', null]]);
     expect(s.args('eq')).toEqual([['week_start_date', '2026-12-13']]);
-    expect(s.args('in')).toEqual([['status', ['pushed', 'partial', 'published']]]);
+    expect(s.args('in')).toEqual([['status', ['pushed', 'partial']]]);
     expect(s.args('order')).toEqual([['created_at', { ascending: false }]]);
     expect(s.args('limit')).toEqual([[1]]);
   });
