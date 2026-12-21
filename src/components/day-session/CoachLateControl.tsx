@@ -115,7 +115,7 @@ export function CoachLateControl({ session, onChange }: { session: Pick<DaySessi
           <div className="mt-2 grid grid-cols-5 gap-1.5" role="radiogroup" aria-label={t('howLate')}>
             {LATE_CHIPS.map((m) => (
               <button key={m} type="button" role="radio" aria-checked={minutes === m} aria-label={t('chipLabel', { n: m })} onClick={() => setMinutes(m)}
-                className={cn('min-h-[44px] rounded-xl text-[15px] font-bold', minutes === m ? 'bg-ink-900 text-white' : 'bg-page text-ink-900')}>
+                className={cn('min-h-[44px] rounded-xl text-[15px] font-bold', minutes === m ? 'border border-brand-600 bg-brand-600 text-white' : 'border border-ink-300 bg-card text-ink-900')}>
                 {t.rich('chip', { b, n: m })}
               </button>
             ))}
@@ -128,7 +128,7 @@ export function CoachLateControl({ session, onChange }: { session: Pick<DaySessi
             <button type="button" onClick={() => setStep('idle')}
               className="min-h-[44px] rounded-xl bg-page text-[14px] font-semibold text-ink-700">{t('cancel')}</button>
             <button type="button" onClick={() => setStep('confirm')}
-              className="min-h-[44px] rounded-xl bg-ink-900 text-[14px] font-bold text-white">{t('next')}</button>
+              className="min-h-[44px] rounded-xl bg-brand-600 text-[14px] font-bold text-white">{t('next')}</button>
           </div>
         </>
       )}
@@ -138,7 +138,7 @@ export function CoachLateControl({ session, onChange }: { session: Pick<DaySessi
           <p className="text-[14.5px] font-bold text-ink-900">{t.rich('confirm', { b, time: startsAt })}</p>
           <div className="mt-2 grid grid-cols-2 gap-2">
             <button type="button" disabled={busy} onClick={() => setStep('pick')}
-              className="min-h-[44px] rounded-xl bg-page text-[14px] font-semibold text-ink-700">{t('back')}</button>
+              className="min-h-[44px] rounded-xl bg-page text-[14px] font-semibold text-ink-700 disabled:opacity-60">{t('back')}</button>
             <button type="button" disabled={busy} onClick={send}
               className="min-h-[44px] rounded-xl bg-brand-600 text-[14px] font-bold text-white disabled:opacity-60">{busy ? t('sending') : t('send')}</button>
           </div>
