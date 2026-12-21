@@ -90,12 +90,14 @@ describe('POST /api/academy/reminders — who and what', () => {
   });
 
   it('keys each send on (kind, plan week) with a 7-day window, so a second press that week is deduplicated', async () => {
-    await POST(post({ kind: 'reply' }));
+    // 'contact': only t3 (coach C3) is late, so exactly one send. ('reply' is t2, shared by C1 and
+    // C2, and a shared trainee counts for each coach, so it sends twice by design.)
+    await POST(post({ kind: 'contact' }));
     expect(sendNotification).toHaveBeenCalledTimes(1);
     const [kind, to, payload] = sendNotification.mock.calls[0];
     expect(kind).toBe('academy_service_reminder');
-    expect(to).toEqual([C1]);
-    expect(payload).toMatchObject({ objectId: 'reply:2026-12-13', dedupWindowMs: 7 * 24 * 60 * 60 * 1000, actorAthleteId: MANAGER });
+    expect(to).toEqual([C3]);
+    expect(payload).toMatchObject({ objectId: 'contact:2026-12-13', dedupWindowMs: 7 * 24 * 60 * 60 * 1000, actorAthleteId: MANAGER });
   });
 
   it('reports a deduplicated coach as not sent', async () => {
