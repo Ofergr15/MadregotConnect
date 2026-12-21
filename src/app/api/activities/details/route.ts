@@ -39,6 +39,7 @@ import { internalErrorBody } from '@/lib/api-error';
 import { createServerClient } from '@/lib/supabase/server';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { hiddenFromCaller } from '@/lib/athletes/test-accounts';
+import { runPrivateFromCaller } from '@/lib/feed/private-run';
 import { readHiddenStats } from '@/lib/activities/hidden-stats';
 import { isPendingAthlete, seesPending } from '@/lib/auth/pending-athletes';
 import { displaySplits } from '@/lib/activities/km-splits';
@@ -126,15 +127,17 @@ async function handleGET(request: Request) {
     // A pending runner's activity reads as not there to the rest of the club (#77).
     // A QA test account's runs read as not there to everyone but itself and staff (migration 201).
     // Both checks are asked at once (they were two round trips in a row); either one hides it.
-    const [pendingHidden, testHidden] = await Promise.all([
+    const [pendingHidden, testHidden, privateHidden] = await Promise.all([
       r.athlete_id && !seesPending(caller, r.athlete_id) ? isPendingAthlete(supabase, r.athlete_id) : false,
       // A test account's runs read as not there to members; a test-account caller sees only its demo group.
       r.athlete_id ? hiddenFromCaller(supabase, caller, r.athlete_id) : false,
+      // ROLE-AUDIT S2: a run marked "רק אני" — its author and staff only (lib/feed/private-run).
+      runPrivateFromCaller(supabase, caller, r.id, r.athlete_id),
     ]);
     if (pendingHidden) {
       return NextResponse.json({ error: 'Activity not found', code: 'not_found' }, { status: 404 });
     }
-    if (testHidden) {
+    if (testHidden || privateHidden) {
       return NextResponse.json({ error: 'Activity not found', code: 'not_found' }, { status: 404 });
     }
     // The splits the UI draws, on the kilometre grid it labels them with — from
