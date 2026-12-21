@@ -7,6 +7,12 @@
  *
  * Inside the window a push is not sent, except:
  *  - `coach_message` — a coach writing to this one runner directly always breaks through.
+ *  - A reminder the member set up themselves breaks through too, because its whole point
+ *    is its time: `academy_morning` (the time they picked; the default 06:00 is inside the
+ *    default window), `meetup_soon` (a run they agreed to join, often before 07:00) and
+ *    `workout_detected` (the "how was it?" for the run they just finished; the watch starts
+ *    at 06:30). These used to be dropped while their senders marked them sent, so an early
+ *    session never got its reminder at all.
  *  - DEFERRED_KINDS (a pain report to staff) — not dropped: re-sent at the end of THAT
  *    staff member's own window (`quiet_deferred` row in scheduled_notifications).
  *  - HELD_KINDS (SC-2: a member's own plan_ready / training_before), while the club flag
@@ -20,7 +26,7 @@ export const QUIET_DEFERRED_KIND = 'quiet_deferred';
 export interface QuietHours { enabled: boolean; from: string; to: string }
 
 export const QUIET_DEFAULT: QuietHours = { enabled: true, from: '22:00', to: '07:00' };
-export const BREAKS_THROUGH_KINDS: readonly string[] = ['coach_message'];
+export const BREAKS_THROUGH_KINDS: readonly string[] = ['coach_message', 'academy_morning', 'meetup_soon', 'workout_detected'];
 export const DEFERRED_KINDS: readonly string[] = ['pain_report', 'pain_no_checkin'];
 /** SC-2: held over quiet hours (not dropped) when the caller says the hold is on (flag notif_quiet_hold). */
 export const HELD_KINDS: readonly string[] = ['plan_ready', 'training_before'];

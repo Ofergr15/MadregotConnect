@@ -24,6 +24,12 @@ describe('quiet hours', () => {
   it('a direct coach message breaks through', () => {
     expect(quietDecision('coach_message', QUIET_DEFAULT, israel(23, 30))).toBe('send');
   });
+  it.each(['academy_morning', 'meetup_soon', 'workout_detected'])('a reminder the member set up (%s) breaks through at 06:05', (kind) => {
+    expect(quietDecision(kind, QUIET_DEFAULT, israel(6, 5))).toBe('send');
+  });
+  it('an unnamed push in the same minute is still dropped', () => {
+    expect(quietDecision(undefined, QUIET_DEFAULT, israel(6, 5))).toBe('drop');
+  });
   it('a staff pain alert waits for the end of THAT staff member\'s window', () => {
     expect(quietDecision('pain_report', QUIET_DEFAULT, israel(23))).toBe('defer');
     expect(msUntilQuietEnds(QUIET_DEFAULT, israel(23))).toBe(8 * 3600_000);
