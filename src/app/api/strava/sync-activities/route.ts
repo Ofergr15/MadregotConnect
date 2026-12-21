@@ -181,19 +181,26 @@ export async function runStravaSyncRequest(request: Request) {
       if (!athlete.strava_auth) continue;
       try {
         const auth = decrypt(athlete.strava_auth as string) as StravaTokens;
-        const token = await getValidStravaToken(supabase, athlete.id, auth);
+        // Unknown reason (no callback fired) keeps the old reading: refused.
+        let refreshRefused = true;
+        const token = await getValidStravaToken(supabase, athlete.id, auth, (f) => { refreshRefused = f.refused; });
         if (!token) {
           // A refresh token Strava won't exchange is dead for good — the athlete
           // deauthorised the app, or revoked it from their Strava settings. This
           // branch has always existed and has always been silent, so the profile
           // screen kept saying "Connected" while nothing could ever sync again.
-          await markProviderAuthFailed(supabase, athlete.id, 'strava');
+          //
+          // R12: only a refusal says that. A 429 / 5xx / timeout on the token call
+          // used to land here too and tell the member to reconnect a working account;
+          // that one is logged and left for the next sync.
+          if (refreshRefused) await markProviderAuthFailed(supabase, athlete.id, 'strava');
+          else console.warn('Strava token refresh failed (temporary), athlete', athlete.id);
           results.push({
             athleteId: athlete.id,
             name: athlete.name,
             synced: 0,
-            authFailed: true,
-            error: 'Token refresh failed',
+            ...(refreshRefused ? { authFailed: true } : {}),
+            error: refreshRefused ? 'Token refresh failed' : 'Token refresh failed (temporary)',
           });
           continue;
         }
@@ -584,8 +591,12 @@ export async function runStravaSyncRequest(request: Request) {
         const message = e instanceof Error ? e.message : String(e);
         // StravaApiError carries `status`, so a 401 on the activity list — an
         // access token revoked between refresh and use — is recognised here too.
-        if (looksLikeAuthFailure(e)) await markProviderAuthFailed(supabase, athlete.id, 'strava');
-        results.push({ athleteId: athlete.id, name: athlete.name, synced: 0, error: message });
+        const authFailed = looksLikeAuthFailure(e);
+        if (authFailed) await markProviderAuthFailed(supabase, athlete.id, 'strava');
+        // R12: this was the only record of the failure, and the webhook and the poll
+        // discard the response body — a 429 or a 5xx here left no trace anywhere.
+        console.error('Strava sync failed for athlete', athlete.id, { status: (e as { status?: unknown } | null)?.status ?? null, authFailed }, message);
+        results.push({ athleteId: athlete.id, name: athlete.name, synced: 0, ...(authFailed ? { authFailed: true } : {}), error: message });
       }
     }
 

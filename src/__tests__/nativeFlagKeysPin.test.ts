@@ -17,6 +17,8 @@ import { FEATURES, FEATURE_KEYS } from '@/lib/features/flags';
 //        run chat scroll, converge).
 // 15.12: + native_inbox_app_badge (IC-1, app-icon badge = inbox unread), native_offline_launch (IC-4, saved copy offline).
 // 17.12: + native_academy_hub.
+// 19.12 (46 item 19): + native_feed_pencil_on_bar, native_feed_scope_pack_default, native_new_screen_states, native_roi_set.
+// 19.12: + native_error_card_screenshot (Q-222 part 3, migration 456).
 const NATIVE_KEYS = [
   'native_academy_action_cards',
   'native_academy_bulk_band',
@@ -64,6 +66,7 @@ const NATIVE_KEYS = [
   'native_dark_mode',
   'native_design_n0312',
   'native_entry_queue_search',
+  'native_error_card_screenshot',
   'native_feed_comment_preview',
   'native_feed_composer',
   'native_feed_delete_own_post',
@@ -246,6 +249,10 @@ const NATIVE_KEYS = [
   'native_week_where',
   'native_whats_new_unseen',
   'native_workout_share',
+  'native_feed_pencil_on_bar',
+  'native_feed_scope_pack_default',
+  'native_new_screen_states',
+  'native_roi_set',
 ] as const;
 
 describe('native_* feature keys', () => {
