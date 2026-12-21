@@ -13182,5 +13182,19 @@
       "Friday",
       "Saturday"
     ]
+  },
+  "coachSpaceRunnerAvailability": {
+    "title": "Availability",
+    "active": "Training",
+    "injured": "Injured",
+    "paused": "On a break",
+    "bySelf": "self-reported",
+    "byStaff": "set by staff",
+    "markInjured": "Mark injured",
+    "clearInjured": "Clear injury",
+    "markPaused": "Mark paused",
+    "clearPaused": "End break",
+    "saved": "Saved",
+    "failed": "Couldn't save. Try again."
   }
 }

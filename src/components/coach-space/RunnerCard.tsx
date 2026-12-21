@@ -7,6 +7,7 @@
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { Watch, Smartphone, Footprints, MessageSquare, UserRound } from 'lucide-react';
+import { RunnerAvailability } from './RunnerAvailability';
 import { cn, israelToday } from '@/lib/utils';
 import { teammateHref } from '@/lib/athletes/profile-link';
 import { Columns } from '@/components/club-numbers/charts';
@@ -62,6 +63,8 @@ export function RunnerCard({ athleteId }: { athleteId: string }) {
         <p className="mt-2 text-[23px] font-black text-ink-900" dir="auto">{p.name}</p>
         {tags && <p className="text-sm text-ink-400" dir="auto">{tags}</p>}
       </div>
+
+      <RunnerAvailability athleteId={p.id} />
 
       <div className="mt-4 divide-y divide-page overflow-hidden rounded-2xl bg-card">
         <Line icon={<Watch className="h-4 w-4" />} tint="bg-accent-900" label={t('watch')}
