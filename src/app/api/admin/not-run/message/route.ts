@@ -7,6 +7,7 @@ import {
   BULK_DRY_RUNS_PER_HOUR, BULK_TEXT_MAX, MIGRATION_325, MIGRATION_325_TEXT, isMissingTable, planBulkMessage, readGroupFilter,
 } from '@/lib/admin/not-run';
 import { loadNotRun } from '@/lib/admin/not-run-server';
+import { nameOr } from '@/lib/notifications/catalog';
 
 export const dynamic = 'force-dynamic';
 
@@ -69,7 +70,7 @@ export async function POST(request: Request) {
     ]);
     const muted = computeMutedAthleteIds((prefs.data ?? []) as Array<{ id: string; role?: string | null; notification_prefs?: Record<string, boolean> | null }>, 'coach');
     const plan = planBulkMessage(ids, withDevice, muted);
-    const coachName = ((sender.data as { name?: string | null } | null)?.name || 'המאמן').trim();
+    const senderName = (sender.data as { name?: string | null } | null)?.name ?? null;
 
     const { error: auditError } = await db.from('staff_bulk_message_log').insert({
       actor_athlete_id: caller.athleteId, actor_email: caller.email, action: 'not_run_dry_run', dry_run: true,
@@ -86,7 +87,7 @@ export async function POST(request: Request) {
       sent: 0,
       weekStart: list.weekStart,
       filter,
-      preview: { he: coachMessageCopy('he', { coachName, text }), en: coachMessageCopy('en', { coachName, text }) },
+      preview: { he: coachMessageCopy('he', { coachName: nameOr('he', senderName, 'fallback.coach'), text }), en: coachMessageCopy('en', { coachName: nameOr('en', senderName, 'fallback.coach'), text }) },
       recipients: plan.recipients,
       push: named(plan.push),
       inboxOnly: named(plan.inboxOnly),

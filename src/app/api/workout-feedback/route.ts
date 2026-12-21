@@ -12,6 +12,7 @@ import { academyThreadUrl } from '@/lib/academy/deep-links';
 import { requireCallerForAthlete, requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { parseFeedbackInput } from '@/lib/feedback-scales';
 import { fetchAllRows } from '@/lib/supabase/paginate';
+import { feedbackReason, nameOr, type FeedbackAlertReason } from '@/lib/notifications/catalog';
 
 /** A `workout_feedback` row as baseCols() reads it, with the athlete embed. */
 interface FeedbackDbRow {
@@ -518,11 +519,11 @@ export async function POST(request: Request) {
         .select('name, avatar_url')
         .eq('id', athleteId)
         .maybeSingle();
-      const name = athlete?.name || 'מישהו מהמועדון';
+      const rowName = athlete?.name;
       // The trigger that FIRED this alert, not the current answers: a pain reported on an
       // earlier save is still `pain: true`, and named every later hard/ask alert "pain".
       // Pain first when one save brings two.
-      const reason = painNew ? 'דיווח על כאב' : hardNew ? 'קושי גבוה מאוד' : 'בקשת משוב';
+      const reason: FeedbackAlertReason = painNew ? 'pain' : hardNew ? 'hard' : 'ask';
       // Was a hand-rolled fan-out over APPROVER_EMAILS that sent a push and
       // persisted NOTHING — so a coach whose phone was off never found out an
       // athlete had reported pain, and the club's own admin (synthetic Strava
@@ -537,7 +538,7 @@ export async function POST(request: Request) {
         category: 'management',
         actorAthleteId: athleteId,
         icon: athlete?.avatar_url?.trim() || undefined,
-        copy: (locale) => feedbackAlertCopy(locale, { athleteName: name, reason }),
+        copy: (locale) => feedbackAlertCopy(locale, { athleteName: nameOr(locale, rowName, 'fallback.clubMember'), reason: feedbackReason(locale, reason) }),
         // The club's head coach is a `runner` by role, so the role routing never reached
         // him: all 16 alerts of 09-07..10-19 went to the club account alone (Ofer, 10-19).
         extraRecipientIds: await headCoachIds(supabase),
@@ -558,7 +559,7 @@ export async function POST(request: Request) {
           category: 'coach',
           actorAthleteId: athleteId,
           icon: athlete?.avatar_url?.trim() || undefined,
-          copy: (locale) => feedbackAlertCopy(locale, { athleteName: name, reason }),
+          copy: (locale) => feedbackAlertCopy(locale, { athleteName: nameOr(locale, rowName, 'fallback.clubMember'), reason: feedbackReason(locale, reason) }),
         }).catch(() => {})));
       } catch { /* best-effort */ }
     }
