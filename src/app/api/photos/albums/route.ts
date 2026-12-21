@@ -2,13 +2,15 @@
  * GET /api/photos/albums?by=week|event&cursor=&limit= — the photo gallery's albums (task 183):
  * the club's Drive photo folders grouped per club week (plan week, Sunday) or per event, newest
  * first, keyset-paged. Each album carries up to three signed thumbnail covers (our mirrored copy
- * where there is one, else a signed Drive link — both expire). Any verified member.
+ * where there is one, else a signed Drive link — both expire). Any verified member;
+ * a test-account caller (App Review) gets no albums.
  *
  * → { configured, by, albums: [{ key, kind, title, from, to, count, folderIds, covers, eventId? }], nextCursor }
  * Open an album with /api/photos/albums/photos?key=<key>.
  */
 import { NextResponse } from 'next/server';
-import { requireMember } from '@/lib/auth/self-or-staff';
+import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { isTestAccountCaller } from '@/lib/athletes/test-caller-scope';
 import { createServerClient } from '@/lib/supabase/server';
 import { THUMB, listPhotoFolders, signedImageUrl } from '@/lib/photos/drive-browse';
 import { mirroredUrls } from '@/lib/photos/mirror';
@@ -22,13 +24,20 @@ export const maxDuration = 60;
 const PRIVATE = { 'Cache-Control': 'private, no-store' };
 
 export async function GET(request: Request) {
-  const denied = await requireMember(request);
+  const { denied, caller } = await resolveVerifiedCaller(request);
   if (denied) return denied;
   const { searchParams } = new URL(request.url);
   const by = searchParams.get('by') || 'week';
   if (by !== 'week' && by !== 'event') return NextResponse.json({ error: 'by must be week or event', code: 'bad_request' }, { status: 400 });
   const limit = clampLimit(searchParams.get('limit'), ALBUMS_PAGE_DEFAULT, ALBUMS_PAGE_MAX);
   try {
+    // App Review: club albums are real members' faces, so a test-account caller (the reviewer) gets
+    // none — reads as "no albums yet", like /api/photos/browse.
+    // Test accounts only, not youth. Open question: should youth also get no albums here, as
+    // photos/browse answers them (via isTestCaller)? Owner decides.
+    if (await isTestAccountCaller(createServerClient(), { athleteId: caller.athleteId, isStaff: caller.isStaff || caller.isSuperUser })) {
+      return NextResponse.json({ configured: true, by, albums: [], nextCursor: null }, { headers: PRIVATE });
+    }
     const folders = await listPhotoFolders();
     if (!folders) return NextResponse.json({ configured: false, by, albums: [], nextCursor: null }, { headers: PRIVATE });
 

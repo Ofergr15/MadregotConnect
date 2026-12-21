@@ -5,8 +5,17 @@ import {
   eventAlbums, pageAlbums, pageOffset, parseAlbumKey, weekAlbums, type AlbumFolder,
 } from '@/lib/photos/albums';
 
+// The gate: `requireMember` stands for the session/member check's answer; `who` is the caller.
 const requireMember = vi.fn();
-vi.mock('@/lib/auth/self-or-staff', async (o) => ({ ...(await o<object>()), requireMember: (r: Request) => requireMember(r) }));
+const who = vi.hoisted(() => ({ caller: { athleteId: 'me' as string | null, isStaff: false, isSuperUser: false }, testIds: [] as string[] }));
+vi.mock('@/lib/auth/self-or-staff', async (o) => ({
+  ...(await o<object>()),
+  resolveVerifiedCaller: async (r: Request) => ({ denied: await requireMember(r), caller: who.caller }),
+}));
+// App Review: 'rev' is the test account. 'kid' is a U21 youth member — not a test account, so the
+// albums stay open to them (isTestCaller would close them; owner decides on youth).
+vi.mock('@/lib/athletes/test-accounts', async (o) => ({ ...(await o<object>()), testAccountIds: async () => new Set(who.testIds) }));
+vi.mock('@/lib/youth/world', async (o) => ({ ...(await o<object>()), youthAthleteIds: async () => ({ ids: new Set(['kid']), failed: false }) }));
 
 const f = (id: string, date: string, count = 2): AlbumFolder => ({ id, date, title: null, name: id, count, covers: [`${id}-c1`, `${id}-c2`] });
 // 2026-11-22 and 2026-11-29 are Sundays.
@@ -43,6 +52,8 @@ const getOne = (q: string) => one.GET(new Request(`http://x/api/photos/albums/ph
 
 beforeEach(() => {
   requireMember.mockResolvedValue(null);
+  who.caller = { athleteId: 'me', isStaff: false, isSuperUser: false };
+  who.testIds = ['rev'];
   folders = [f('a', '2026-11-22'), f('b', '2026-11-25'), f('c', '2026-11-29'), f('d', '2026-11-08')];
   events = [{ id: 'e1', name: 'Camp', date: '2026-11-24', end_date: '2026-11-26' }, { id: 'e2', name: 'Race', date: '2026-11-29', end_date: null }];
 });
@@ -121,5 +132,32 @@ describe('GET /api/photos/albums/photos', () => {
     expect((await getOne('key=../x')).status).toBe(400);
     requireMember.mockResolvedValue(new Response(null, { status: 403 }));
     expect((await getOne('key=event:e1')).status).toBe(403);
+  });
+});
+
+describe('photo albums — App Review test-account caller', () => {
+  const asCaller = (athleteId: string | null, isStaff = false) => { who.caller = { athleteId, isStaff, isSuperUser: false }; };
+
+  it('a test-account caller gets no albums (same shape) and 404 for any album', async () => {
+    asCaller('rev');
+    for (const by of ['week', 'event']) {
+      const res = await getList(`by=${by}`);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ configured: true, by, albums: [], nextCursor: null });
+      expect(res.headers.get('cache-control')).toContain('no-store');
+    }
+    expect((await getOne('key=week:2026-11-22')).status).toBe(404);
+    expect(await (await getOne('key=event:e1')).json()).toMatchObject({ code: 'not_found' });
+    // The gate and the input checks still answer first.
+    expect((await getList('by=year')).status).toBe(400);
+    expect((await getOne('key=../x')).status).toBe(400);
+  });
+
+  it('a normal member, staff (even on a test account) and a youth member are unchanged', async () => {
+    for (const [id, staff] of [['me', false], [null, true], ['rev', true], ['kid', false]] as const) {
+      asCaller(id, staff);
+      expect((await (await getList()).json()).albums.map((a: { key: string }) => a.key)).toEqual(['week:2026-11-29', 'week:2026-11-22', 'week:2026-11-08']);
+      expect((await (await getOne('key=week:2026-11-22')).json()).photos.map((p: { id: string }) => p.id)).toEqual(['a1', 'a2', 'b0', 'b1']);
+    }
   });
 });

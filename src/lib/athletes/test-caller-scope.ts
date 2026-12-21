@@ -55,3 +55,17 @@ export async function isTestCaller(db: SupabaseClient, viewer: Viewer, testIds?:
   const [ids, y] = await Promise.all([testIds ?? testAccountIds(db), youth ?? youthAthleteIds(db)]);
   return ids.has(viewer.athleteId) || y.failed || y.ids.has(viewer.athleteId);
 }
+
+/**
+ * Whether this caller is a (non-staff) TEST ACCOUNT — the App Review account. Unlike
+ * `isTestCaller` it does NOT count youth members, so a route can close a list to the reviewer
+ * without changing what a real U21 member sees. One test-id read (none when `testIds` is passed).
+ *
+ * Open question for the owner: youth — should members/search and photos/albums also be empty for
+ * youth like photos/browse is (via isTestCaller)? Owner decides; until then those routes use this
+ * test-account-only check.
+ */
+export async function isTestAccountCaller(db: SupabaseClient, viewer: Viewer, testIds?: Set<string>): Promise<boolean> {
+  if (viewer.isStaff || !viewer.athleteId) return false;
+  return (testIds ?? (await testAccountIds(db))).has(viewer.athleteId);
+}

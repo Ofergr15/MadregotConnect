@@ -2,12 +2,14 @@
  * GET /api/photos/albums/photos?key=week:YYYY-MM-DD|event:<id>&offset=&limit= — one album's
  * photos (task 183), across all its Drive folders, in the order they were shot, offset-paged.
  * Each photo: signed thumbnail + full-size link (mirrored copy first, else signed Drive link),
- * its blurred stand-in, its size. Any verified member.
+ * its blurred stand-in, its size. Any verified member;
+ * a test-account caller (App Review) gets 404 for every album, as it lists none.
  *
  * → { album: { key, kind, title, from, to, count }, photos: [{ id, folderId, w, h, t, thumb, full, blur }], nextOffset }
  */
 import { NextResponse } from 'next/server';
-import { requireMember } from '@/lib/auth/self-or-staff';
+import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { isTestAccountCaller } from '@/lib/athletes/test-caller-scope';
 import { createServerClient } from '@/lib/supabase/server';
 import { FULL, THUMB, listFolderPhotos, listPhotoFolders, signedImageUrl } from '@/lib/photos/drive-browse';
 import { mirroredUrls } from '@/lib/photos/mirror';
@@ -23,13 +25,20 @@ export const maxDuration = 60;
 const PRIVATE = { 'Cache-Control': 'private, no-store' };
 
 export async function GET(request: Request) {
-  const denied = await requireMember(request);
+  const { denied, caller } = await resolveVerifiedCaller(request);
   if (denied) return denied;
   const { searchParams } = new URL(request.url);
   const key = parseAlbumKey(searchParams.get('key'));
   if (!key) return NextResponse.json({ error: 'invalid album key', code: 'bad_request' }, { status: 400 });
   const limit = clampLimit(searchParams.get('limit'), ALBUM_PHOTOS_PAGE_DEFAULT, ALBUM_PHOTOS_PAGE_MAX);
   try {
+    // App Review: club albums are real members' faces, so a test-account caller (the reviewer) gets
+    // none — every album key reads as an unknown album (404), as its album list is empty.
+    // Test accounts only, not youth. Open question: should youth also get no albums here, as
+    // photos/browse answers them (via isTestCaller)? Owner decides.
+    if (await isTestAccountCaller(createServerClient(), { athleteId: caller.athleteId, isStaff: caller.isStaff || caller.isSuperUser })) {
+      return NextResponse.json({ error: 'Not found', code: 'not_found' }, { status: 404 });
+    }
     const folders = await listPhotoFolders();
     if (!folders) return NextResponse.json({ error: 'Not found', code: 'not_found' }, { status: 404 });
 
