@@ -151,7 +151,7 @@ async function groupSeed(db: Db, week: string): Promise<ParsedWeeklyPlan | null>
   const vs = await versionsFor(db, week, null);
   const v = live(vs) || draftOf(vs);
   if (v) return v.body;
-  const { data } = await db.from('weekly_plans').select('parsed_workouts').eq('week_start_date', week).is('athlete_id', null).eq('status', 'published').maybeSingle();
+  const { data } = await db.from('weekly_plans').select('parsed_workouts').eq('week_start_date', week).is('athlete_id', null).eq('status', 'pushed').maybeSingle();
   return legacyBody(data?.parsed_workouts);
 }
 function legacyBody(pw: any): ParsedWeeklyPlan | null {
@@ -212,7 +212,7 @@ export async function copyLastWeek(db: Db, week: string, by: string, who: Who = 
   if (!body && who) body = live(await versionsFor(db, prevWeek, null))?.body;
   if (!body) {
     // Fallback to the legacy table: a week published before the builder existed.
-    const { data } = await db.from('weekly_plans').select('parsed_workouts').eq('week_start_date', prevWeek).is('athlete_id', null).eq('status', 'published').maybeSingle();
+    const { data } = await db.from('weekly_plans').select('parsed_workouts').eq('week_start_date', prevWeek).is('athlete_id', null).eq('status', 'pushed').maybeSingle();
     body = legacyBody(data?.parsed_workouts) ?? undefined;
   }
   if (!body) return null;
