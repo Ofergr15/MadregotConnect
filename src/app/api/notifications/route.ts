@@ -98,7 +98,9 @@ export async function POST(request: Request) {
       scheduled_at: body.scheduled_at || null,
       recur_interval: body.schedule_type === 'recurring' ? body.recur_interval : null,
       recur_unit: body.schedule_type === 'recurring' ? (body.recur_unit || null) : null,
-      next_run_at: computeNextRun(body),
+      // Send-now: no next_run_at. This request sends it below; a due one would let the
+      // every-minute scanner (cron/notifications) pick the row up mid-send and push it twice.
+      next_run_at: (body.schedule_type || 'now') === 'now' ? null : computeNextRun(body),
       status: 'scheduled',
       created_by: actorEmail,
       // "נשלח בשם" (תחילת שבוע): no actor = the club; `as: 'me'` = the sender, by their own row.
