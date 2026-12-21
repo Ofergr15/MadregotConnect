@@ -76,12 +76,15 @@ let listed: Listed[];
 let gpsPoints: Array<{ lat: number; lng: number }>;
 /** Garmin calls made per activity id, so a case can assert what was NOT fetched. */
 let fetched: string[];
+/** Runs once inside the Garmin build loop: a Strava sync writing the same run meanwhile. */
+let duringBuild: (() => void) | null = null;
 
 vi.mock('@/lib/garmin/client', () => ({
   GarminClient: class {
     async getActivities() { return listed; }
     async getActivityFull(id: number) {
       fetched.push(`full:${id}`);
+      const during = duringBuild; duringBuild = null; during?.();
       return { summaryDTO: { averageRunCadence: 178, lapCount: 3 }, locationName: 'Tel Aviv' };
     }
     async getActivityTrace(id: number) {
@@ -222,6 +225,7 @@ beforeEach(() => {
   listed = [listRow(555)];
   gpsPoints = [{ lat: 32.1, lng: 34.8 }, { lat: 32.2, lng: 34.9 }];
   fetched = [];
+  duringBuild = null;
   duplicates = new Map();
   updates = [];
   upserts = [];
@@ -386,6 +390,28 @@ describe('garmin sync — upgrading a Strava row', () => {
     expect(notifyTeammates).toHaveBeenCalledTimes(1);
     expect(notifyFeedback).toHaveBeenCalledTimes(1);
     expect(savedStreams).toHaveLength(1);
+  });
+
+  it('leaves out a run Strava stored while this sync was fetching it from Garmin', async () => {
+    // The app's sync button runs both providers at once. The twin check ran before the
+    // Garmin calls; Strava's own snapshot predates this insert, so both copies landed.
+    duringBuild = () => { duplicates.set(555, { id: 'row-strava-late', source: 'strava' }); };
+    const body = await sync();
+
+    expect(upserts).toEqual([]);
+    expect(body.synced).toBe(0);
+    expect(notifyTeammates).not.toHaveBeenCalled();
+    expect(notifyFeedback).not.toHaveBeenCalled();
+  });
+
+  it('keeps the other new runs of the batch when one of them gained a twin', async () => {
+    listed = [listRow(555), listRow(556, { startTimeLocal: '2026-09-09 06:00:00' })];
+    duringBuild = () => { duplicates.set(555, { id: 'row-strava-late', source: 'strava' }); };
+    const body = await sync();
+
+    expect(upserts[0].map((r) => r.garmin_activity_id)).toEqual([556]);
+    expect(body.synced).toBe(1);
+    expect(notifyTeammates).toHaveBeenCalledTimes(1);
   });
 
   it('asks "how was your workout?" for the run\'s day, in Garmin\'s own time format', async () => {
