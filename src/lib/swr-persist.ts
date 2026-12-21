@@ -103,7 +103,7 @@ interface Persisted {
  * state: there is no one to scope it to, and a public visitor's landing page has
  * nothing worth restoring.
  */
-function identityFingerprint(): string {
+export function identityFingerprint(): string {
   try {
     const id = localStorage.getItem('athlete_id') || '';
     const email = localStorage.getItem('coach_email') || '';
@@ -129,6 +129,16 @@ function sameOrFuller(owner: string, current: string): boolean {
   if (asA !== asB) return false;
   if ((idA && idA !== idB) || (emailA && emailA !== emailB)) return false;
   return !!(idB || emailB);
+}
+
+/**
+ * D-09: whether answers read for `owner` may still be shown to `current` — the same
+ * person, at most with a key filled in (sameOrFuller). '' on either side is nobody, so
+ * an answer read signed out is never kept for a sign-in, nor the other way round.
+ */
+export function samePerson(owner: string, current: string): boolean {
+  if (!owner || !current) return owner === current;
+  return owner === current || sameOrFuller(owner, current);
 }
 
 /** Every live provider's "the person signed out" hook (see clearPersistedSWRCache). */

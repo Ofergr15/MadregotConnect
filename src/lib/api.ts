@@ -8,6 +8,7 @@ import { trySilentReauth } from '@/lib/auth/silent-reauth';
 import { getSupabase } from '@/lib/supabase/client';
 import { withTimeout } from '@/lib/with-timeout';
 import { reportClientFetchError } from '@/lib/sentry/report-client-fetch';
+import { identityFingerprint, samePerson } from '@/lib/swr-persist';
 
 // The app's OLD auth convention was an `x-user-email` header, read from the
 // coach/athlete email in localStorage. It was forgeable — just a string the
@@ -243,7 +244,21 @@ export function useApi<T = unknown>(key: string | null, config?: SWRConfiguratio
         },
       }
     : config;
-  const swr = useSWR<T>(key, apiFetcher, swrConfig);
+  // D-09: `keepPreviousData` keeps a mounted screen's last answer on screen while its
+  // key re-reads. When the person changes under a mounted screen (an account switch
+  // without a reload, "view as"), the provider's cache is emptied (lib/swr-persist), but
+  // SWR's own kept copy is the previous person's. So until an answer lands for the person
+  // signed in now, this hook keeps nothing: the screen shows its loading state, not them.
+  // Same person (or the same one with a key filled in): exactly as before.
+  const who = identityFingerprint();
+  const [readFor, setReadFor] = useState(who);
+  const keepsForWho = samePerson(readFor, who);
+  const swr = useSWR<T>(key, apiFetcher, keepsForWho ? swrConfig : { ...swrConfig, keepPreviousData: false });
+  useEffect(() => {
+    // An answer on screen while the hook keeps nothing came from the cache, which holds
+    // only the current person's: from here on it may be kept again.
+    if (swr.data !== undefined && !samePerson(readFor, who)) setReadFor(who);
+  }, [swr.data, readFor, who]);
   const hold = graceMs > 0 && holdFirstLoadError({
     hasData: swr.data !== undefined,
     hasError: !!swr.error,
