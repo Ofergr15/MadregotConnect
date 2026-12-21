@@ -36,15 +36,6 @@ export interface TodayParts {
 }
 
 /**
- * The academy trainee's home, read and decided: GET /api/academy/today's whole body after
- * its auth gate, and GET /api/admin/trainee-data-coverage's "what will they see on 1", so
- * the check reads exactly what the screen reads and can never drift from it.
- *
- * `write`: price runs that have no stored load yet (migration 142); off under view-as and
- * for the coverage check. `unread: false` skips the Stream unread count. `inMemoryLoads`
- * prices every run in memory (load-server `athleteLoads`), never pending, never stored.
- */
-/**
  * The trainee's own row, the first read of `loadTraineeToday` (null when there is none or it
  * failed). Its own export so GET /api/academy/today can ask it alongside the auth gate — the
  * row is only used once the gate passed (`opts.me`), and nothing of it is answered otherwise.
@@ -59,6 +50,15 @@ export async function readTraineeRow(supabase: Db, athleteId: string): Promise<a
   return primary.error ? null : primary.data;
 }
 
+/**
+ * The academy trainee's home, read and decided: GET /api/academy/today's whole body after
+ * its auth gate, and GET /api/admin/trainee-data-coverage's "what will they see on 1", so
+ * the check reads exactly what the screen reads and can never drift from it.
+ *
+ * `write`: price runs that have no stored load yet (migration 142); off under view-as and
+ * for the coverage check. `unread: false` skips the Stream unread count. `inMemoryLoads`
+ * prices every run in memory (load-server `athleteLoads`), never pending, never stored.
+ */
 export async function loadTraineeToday(
   supabase: Db,
   athleteId: string,

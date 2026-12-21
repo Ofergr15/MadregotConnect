@@ -18,8 +18,9 @@ export const dynamic = 'force-dynamic';
  * WHOSE PLAN: the trainee's OWN weekly_plans row for the week, else the club's group plan
  * in their group's variant — never another trainee's (lib/plans/scope.ts `pickPlan`).
  *
- * ONE ROUND of reads, side by side (the trainee's own row even beside the auth gate): the cost of this screen on production is the number
- * of round trips (~225 ms each until the Frankfurt move), not the size of any answer. The
+ * ONE ROUND of reads, side by side (the trainee's own row even beside the auth gate): the
+ * cost of this screen on production is the number of round trips (~225 ms each until the
+ * Frankfurt move), not the size of any answer. The
  * coach header, unread count, pace update and goal are the /api/academy/me helpers.
  *
  * WHO: the trainee, their coaches, the manager (`mayCoach`). SIDE EFFECT: pricing runs

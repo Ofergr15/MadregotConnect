@@ -18,6 +18,13 @@ import { loadGoal } from '@/lib/academy/goal-server';
 const stream = vi.fn(() => { throw new Error('no Stream in tests'); });
 vi.mock('@/lib/stream/server', () => ({ getStreamServerClient: () => stream() }));
 
+// The route's gate, for the last block: who is asking is set per test.
+let gate: { denied: Response | null; caller: Record<string, unknown> } = { denied: null, caller: {} };
+vi.mock('@/lib/auth/self-or-staff', () => ({ requireCallerForAthlete: async () => gate }));
+vi.mock('@/lib/academy/pairing-server', () => ({ mayCoach: async (c: { athleteId?: string }, who: string) => c.athleteId === who }));
+let routeDb: ReturnType<typeof createMemoryDb> | null = null;
+vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => routeDb!.client }));
+
 const { loadGoalCharacterization } = await import('@/lib/academy/me-reads');
 const { loadTraineeToday, readTraineeRow } = await import('@/lib/academy/today-server');
 
@@ -243,5 +250,53 @@ describe('loadTraineeToday: the trainee row started by the caller = read inside'
     const [a] = twin({ athletes: [{ id: ME, name: 'x', is_academy: false }] });
     expect(await loadTraineeToday(a.client as never, ME, { write: true, unread: false, me: readTraineeRow(a.client as never, ME) }))
       .toEqual({ payload: { isMember: false }, parts: null });
+  });
+});
+
+describe('GET /api/academy/today: the row asked beside the gate', () => {
+  const seed = () => {
+    const [db] = twin({ athletes: [{ id: ME, coach_id: COACH_ID, name: 'Shahar', gender: 'male', group_id: null, is_academy: true, academy_coach_id: null, academy_band_id: null, avatar_url: null }] });
+    routeDb = db;
+    return db;
+  };
+  const GET = async (headers: Record<string, string>) =>
+    (await import('@/app/api/academy/today/route')).GET(new Request(`http://x/api/academy/today?athleteId=${ME}`, { headers }));
+
+  it('the same body with a credential (row asked early) as without (row asked after the gate)', async () => {
+    const now = new Date('2026-10-13T06:42:00+03:00');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(now);
+    try {
+      gate = { denied: null, caller: { athleteId: ME, isStaff: false } };
+      seed();
+      const early = await (await GET({ authorization: 'Bearer t' })).json();
+      seed();
+      const late = await (await GET({})).json();
+      expect(early.isMember).toBe(true);
+      expect(early).toEqual(late);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('a denied caller gets the denial and nothing of the row', async () => {
+    gate = { denied: new Response(JSON.stringify({ error: 'forbidden' }), { status: 403 }), caller: {} };
+    seed();
+    const r = await GET({ authorization: 'Bearer t' });
+    expect(r.status).toBe(403);
+    expect(await r.json()).toEqual({ error: 'forbidden' });
+  });
+
+  it('a caller who may not coach this trainee gets 403 and nothing of the row', async () => {
+    gate = { denied: null, caller: { athleteId: 'someone-else', isStaff: true } };
+    seed();
+    const r = await GET({ authorization: 'Bearer t' });
+    expect(r.status).toBe(403);
+    expect(await r.json()).toEqual({ error: 'forbidden' });
+  });
+
+  it('an anonymous request costs no query', async () => {
+    gate = { denied: new Response('{}', { status: 401 }), caller: {} };
+    const db = seed();
+    expect((await GET({})).status).toBe(401);
+    expect(db.log).toEqual([]);
   });
 });
