@@ -12829,7 +12829,7 @@
     "feedback": "משובים",
     "message": "הודעה",
     "messageTitle": "הודעה ל{name}",
-    "messageHint": "נשלחת כהתראה ונשמרת בתיבת ההודעות של הרץ.",
+    "messageHint": "נשלחת כהתראה ונשמרת בתיבת ההודעות.",
     "messageLabel": "תוכן ההודעה",
     "messagePlaceholder": "כתיבת הודעה…",
     "messagePrefillPain": "היי {name}, ראיתי את הדיווח על הכאב. ",

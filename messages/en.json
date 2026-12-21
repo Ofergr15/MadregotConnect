@@ -12829,7 +12829,7 @@
     "feedback": "Feedback",
     "message": "Message",
     "messageTitle": "Message to {name}",
-    "messageHint": "Sent as a notification and kept in the runner's inbox.",
+    "messageHint": "Sent as a notification and kept in their inbox.",
     "messageLabel": "Message text",
     "messagePlaceholder": "Write a message…",
     "messagePrefillPain": "Hi {name}, I saw your pain report. ",

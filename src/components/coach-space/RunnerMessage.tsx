@@ -69,7 +69,7 @@ export function RunnerMessage({ athleteId, name, recentPain, daysSinceRun }: {
     return (
       <button type="button" onClick={openComposer}
         className="mt-3 flex min-h-[48px] w-full items-center justify-center gap-1.5 rounded-2xl bg-card text-[14px] font-semibold text-brand-600">
-        <Send className="h-4 w-4" />{t('message')}
+        <Send className="h-4 w-4 rtl:-scale-x-100" />{t('message')}
       </button>
     );
   }
@@ -91,7 +91,7 @@ export function RunnerMessage({ athleteId, name, recentPain, daysSinceRun }: {
       {error && <p role="alert" className="mt-1 text-[12.5px] font-semibold text-accent-red">{error}</p>}
       <div className="mt-2 grid grid-cols-2 gap-2">
         <button type="button" onClick={() => setState('closed')} disabled={state === 'sending'}
-          className="min-h-[44px] rounded-xl bg-page text-[14px] font-semibold text-ink-700">
+          className="min-h-[44px] rounded-xl bg-page text-[14px] font-semibold text-ink-700 disabled:opacity-60">
           {t('messageCancel')}
         </button>
         <button type="button" onClick={send} disabled={state === 'sending'}
