@@ -141,6 +141,16 @@ describe('GET /api/dashboard/weekly — what HTTPWeekPlanClient.parse needs', ()
     expect(b.sessions).toEqual([]);
     for (const k of ['weekTarget', 'planCoach', 'publishedAt']) expect(b, k).toHaveProperty(k, null);
   });
+  it('a failed plan read → 500, never a "no plan this week" the app would cache as the offline answer', async () => {
+    at('2026-12-16T09:00:00Z');
+    plans = [plan('2026-12-13', [run(1, 5000)])];
+    answer = (q) => (q.table === 'weekly_plans' ? { data: null, error: { message: 'canceling statement due to statement timeout' } } : dbFor(q));
+    const res = await weekly.GET(req());
+    expect(res.status).toBe(500);
+    const b = await res.json();
+    expect(b).toEqual({ error: 'Failed to fetch weekly data' });
+    expect(JSON.stringify(b)).not.toMatch(/statement timeout/);
+  });
 });
 
 describe('GET /api/dashboard/weekly — calendar boundaries in Israel time', () => {
