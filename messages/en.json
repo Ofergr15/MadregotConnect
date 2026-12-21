@@ -13193,7 +13193,7 @@
     "markInjured": "Mark injured",
     "clearInjured": "Clear injury",
     "markPaused": "Mark paused",
-    "clearPaused": "End break",
+    "clearPaused": "Clear break",
     "saved": "Saved",
     "failed": "Couldn't save. Try again."
   }

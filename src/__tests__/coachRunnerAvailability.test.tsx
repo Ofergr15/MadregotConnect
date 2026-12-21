@@ -142,7 +142,7 @@ describe('the toggles (native RunnerView setAvailability)', () => {
     roster = rosterWith('paused', 'self');
     mount();
     expect(status()).toBe('בהפסקה · דיווח עצמי');
-    await click('ביטול הפסקה');
+    await click('ביטול סימון הפסקה');
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ availability: 'active' });
     expect(status()).toBe('פעילות רגילה');
   });

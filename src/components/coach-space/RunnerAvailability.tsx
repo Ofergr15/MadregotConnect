@@ -26,6 +26,11 @@ interface RosterAnswer {
   runners?: Array<{ id: string; availability?: unknown; availabilitySetBy?: AvailabilitySetBy | null }>;
 }
 
+// The toggle that is ON reads as pressed: a brand hairline on card, never a black fill.
+const TOGGLE = 'flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border text-[14px] font-semibold text-brand-600 disabled:opacity-60';
+const PRESSED = 'border-brand-600 bg-card';
+const UNPRESSED = 'border-transparent bg-page';
+
 export function RunnerAvailability({ athleteId }: { athleteId: string }) {
   const t = useTranslations('coachSpaceRunnerAvailability');
   const on = useFeature('web_runner_availability');
@@ -69,17 +74,20 @@ export function RunnerAvailability({ athleteId }: { athleteId: string }) {
     <div className="mt-3 rounded-2xl bg-card p-3.5">
       <div className="flex items-baseline justify-between gap-2">
         <b className="text-[14px] font-extrabold text-ink-900">{t('title')}</b>
-        <span className={cn('text-[13.5px]', current === 'active' ? 'text-ink-500' : 'font-semibold text-accent-red')} data-testid="availability-status">
+        {/* A status, not a failure: ink + the state's icon, so it never reads like the red error line. */}
+        <span className={cn('inline-flex items-center gap-1 text-[13.5px]', current === 'active' ? 'text-ink-500' : 'font-semibold text-ink-700')} data-testid="availability-status">
+          {current === 'injured' && <HeartPulse className="h-3.5 w-3.5 shrink-0 self-center" aria-hidden />}
+          {current === 'paused' && <PauseCircle className="h-3.5 w-3.5 shrink-0 self-center" aria-hidden />}
           {status}{who ? ` · ${who}` : ''}
         </span>
       </div>
       <div className="mt-2 grid grid-cols-2 gap-2">
         <button type="button" disabled={busy} onClick={() => save('injured')} aria-pressed={current === 'injured'}
-          className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-page text-[14px] font-semibold text-brand-600 disabled:opacity-60">
+          className={cn(TOGGLE, current === 'injured' ? PRESSED : UNPRESSED)}>
           <HeartPulse className="h-4 w-4" />{current === 'injured' ? t('clearInjured') : t('markInjured')}
         </button>
         <button type="button" disabled={busy} onClick={() => save('paused')} aria-pressed={current === 'paused'}
-          className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-page text-[14px] font-semibold text-brand-600 disabled:opacity-60">
+          className={cn(TOGGLE, current === 'paused' ? PRESSED : UNPRESSED)}>
           <PauseCircle className="h-4 w-4" />{current === 'paused' ? t('clearPaused') : t('markPaused')}
         </button>
       </div>
