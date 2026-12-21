@@ -209,10 +209,12 @@ async function handleGET(request: Request) {
     // Likes, comment previews and plan verdicts for the whole page — see
     // lib/feed/context.ts, which the single-item route uses too so a card opened
     // from a notification carries the same state as the same card in the feed.
+    // The hidden interactors are this request's own gate (`vis`, same function and viewer as
+    // hiddenInteractorsFor; empty for staff either way): passed in rather than read again.
     const ctx = await loadFeedContext(supabase, page, {
       athleteId: auth.user.athleteId,
       isStaff: auth.user.isStaff,
-    });
+    }, { hidden: auth.user.isStaff ? new Set<string>() : vis.hidden });
 
     // Strength cards (flag strength_training): dropped for a viewer without it, counts only for one with it.
     const items: FeedItem[] = await strengthForFeed(supabase, page.map((row) => projectFeedItem(row, ctx)), auth.user.athleteId ?? null);

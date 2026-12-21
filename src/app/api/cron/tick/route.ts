@@ -9,7 +9,7 @@ import { sendMeetupReminders } from '@/lib/runs/meetups-server';
 import { publishBirthdayPosts } from '@/lib/feed/birthday-publish';
 import { runAnnualStoryPushes, runBirthdayStoryPushes } from '@/lib/stories/runners';
 import { createServerClient } from '@/lib/supabase/server';
-import { resolveAudience, subscriptionsForAthletes, allAthleteIds, localesForAthletes, notifyAthlete } from '@/lib/push';
+import { resolveAudience, subscriptionsForAthletes, allAthleteIds, localesForAthletes, notifyAthlete, notifyAthletes } from '@/lib/push';
 import { legacyPush } from '@/lib/notifications/legacy-transport';
 import { sendNotification } from '@/lib/notifications/send';
 import { unifiedSendersOn } from '@/lib/notifications/unified-flag';
@@ -915,15 +915,18 @@ async function run(request: Request) {
         const push = await qualityPush(supabase, today);
         if (push) {
           const ids = await qualitySessionRecipientIds(supabase, SUPER_USER_EMAIL);
-          for (const athleteId of ids) {
-            await notifyAthlete({
-              athleteId,
-              kind: 'quality_session',
-              url: `/dashboard/quality-session?date=${today}`,
-              tag,
-              ...push,
-            });
-          }
+          // The same push per recipient, through the fan-out (lib/push notifyAthletes): their
+          // languages in one read, up to 10 in flight, instead of one recipient after another.
+          const sent = await notifyAthletes(ids.map((athleteId) => ({
+            athleteId,
+            kind: 'quality_session',
+            url: `/dashboard/quality-session?date=${today}`,
+            tag,
+            ...push,
+          })));
+          // As the loop did: a send that throws fails the stage, and the ledger is not written.
+          const failedSend = sent.find((r) => r.status === 'rejected');
+          if (failedSend) throw failedSend.reason;
           await markFired(tag, ids.length);
           fired.push(`${tag} → ${ids.length}`);
         }
@@ -941,8 +944,9 @@ async function run(request: Request) {
   //  3. nothing shown at all in the last 30 minutes of 20+ — by mail too, since a push won't come.
   // To the club owner (SUPER_USER_EMAIL), never about these alerts themselves.
   try {
-    const { readDeliveries, groupByPush, silentPeople, tally, IMPORTANT_KINDS, SELF_KIND, CONFIRM_MS, stateOf } = await import('@/lib/push-deliveries');
-    const rows = await readDeliveries(supabase, new Date(now.getTime() - 48 * 3600_000).toISOString());
+    const { readDeliveries, groupByPush, silentPeople, tally, SELF_KIND, stateOf, pushHealthSince, importantToConfirm, lastHalfHour } = await import('@/lib/push-deliveries');
+    // Two days back only when rule 2 runs (09:00); rules 1 and 3 look at under an hour (pushHealthSince).
+    const rows = await readDeliveries(supabase, pushHealthSince(now, hour));
     const { data: ownerRow } = rows ? await supabase.from('athletes').select('id').eq('email', SUPER_USER_EMAIL).maybeSingle() : { data: null };
     const owner = (ownerRow as { id?: string } | null)?.id;
     if (rows && owner) {
@@ -953,7 +957,7 @@ async function run(request: Request) {
       };
       // 1 — important pushes, 10 to 60 minutes old, with someone who did not see them.
       const nowMs = now.getTime();
-      const fresh = judged.filter((r) => IMPORTANT_KINDS.includes(r.kind ?? '') && nowMs - Date.parse(r.sent_at) >= CONFIRM_MS && nowMs - Date.parse(r.sent_at) < 60 * 60_000);
+      const fresh = importantToConfirm(judged, nowMs);
       const unseen = groupByPush(fresh).filter((g) => g.tally.notShown);
       const told = await firedTags(supabase, unseen.map((g) => `pushHealth:${g.nid}`));
       const toTell = unseen.filter((g) => !told.has(`pushHealth:${g.nid}`)).map((g) => ({
@@ -983,7 +987,7 @@ async function run(request: Request) {
         }
       }
       // 3 — nothing shown at all.
-      const half = judged.filter((r) => nowMs - Date.parse(r.sent_at) >= CONFIRM_MS && nowMs - Date.parse(r.sent_at) < 40 * 60_000);
+      const half = lastHalfHour(judged, nowMs);
       const t = tally(half, nowMs);
       if (t.accepted >= 20 && t.shown === 0) {
         const tag = `pushHealthDown:${israelToday(now)}`;
