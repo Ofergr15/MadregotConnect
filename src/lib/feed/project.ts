@@ -623,7 +623,7 @@ export function projectLike(value: unknown): { itemId: string; liker: FeedLiker 
  * lapped by something other than the kilometre.
  */
 export const FEED_SELECT = `
-  id, type, author_athlete_id, body, media, payload, occurred_at,
+  id, type, author_athlete_id, body, media, payload, occurred_at, visibility,
   like_count, comment_count,
   athletes ( id, name, avatar_url, role, extra_roles, groups!group_id(name ) ),
   athlete_activities (

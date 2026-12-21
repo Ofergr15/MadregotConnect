@@ -37,7 +37,8 @@ export async function POST(request: Request) {
     const meta = await loadFeedItemMeta(itemId);
     if (!meta) return NextResponse.json({ error: 'Feed item not found' }, { status: 404 });
     // T121: another pack's post reads as not there — no like/comment on what the feed never showed.
-    if (!visibleToViewer({ payload: { audienceGroupId: meta.audienceGroupId } }, auth.user)) {
+    // ROLE-AUDIT S2: the same for someone else's run marked "רק אני".
+    if (!visibleToViewer({ payload: { audienceGroupId: meta.audienceGroupId }, author_athlete_id: meta.authorAthleteId, visibility: meta.visibility }, auth.user)) {
       return NextResponse.json(errorBody(404, 'Feed item not found'), { status: 404 });
     }
 
