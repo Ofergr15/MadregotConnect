@@ -674,6 +674,8 @@ export const FEATURES = {
   native_academy_undo_move: { label: 'אקדמיה: ביטול העברה של חבר מועדון (אפליקציה)', defaultEnabled: false },
   /** r18 academy: the conversation about one workout (threads/messages?workoutDate); sending also needs academy_chat_send. */
   native_academy_workout_talk: { label: 'אקדמיה: השיחה על האימון (אפליקציה)', defaultEnabled: false },
+  /** R20 academy 1.1: ניהול האקדמיה › "דוח שבועי" — GET /api/academy/weekly-report/preview (dry run, scope from the JWT). */
+  native_academy_weekly_report: { label: 'אקדמיה: הדוח השבועי באפליקציה (תצוגה בלבד)', defaultEnabled: false },
   /** T92: survey management as its own ניהול row (before: only inside תוכן). Admin-only (native_mgmt_*). */
   native_mgmt_surveys: { label: 'ניהול: סקרים (אפליקציה)', defaultEnabled: false },
   /** T75: the RSVP answers in the colour hybrid, one component for week, day, calendar and inbox. No request changes. */

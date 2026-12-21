@@ -19,6 +19,7 @@ import { FEATURES, FEATURE_KEYS } from '@/lib/features/flags';
 // 17.12: + native_academy_hub.
 // 19.12 (46 item 19): + native_feed_pencil_on_bar, native_feed_scope_pack_default, native_new_screen_states, native_roi_set.
 // 19.12: + native_error_card_screenshot (Q-222 part 3, migration 456).
+// 21.12 (R20): + native_academy_weekly_report (academy weekly report preview on the phone).
 const NATIVE_KEYS = [
   'native_academy_action_cards',
   'native_academy_bulk_band',
@@ -30,6 +31,7 @@ const NATIVE_KEYS = [
   'native_academy_next_workout',
   'native_academy_pack_capacity',
   'native_academy_undo_move',
+  'native_academy_weekly_report',
   'native_academy_workout_talk',
   'native_account_delete',
   'native_ai_consent',
