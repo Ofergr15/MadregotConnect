@@ -19,6 +19,7 @@ import { FEATURES, FEATURE_KEYS } from '@/lib/features/flags';
 // 17.12: + native_academy_hub.
 // 19.12 (46 item 19): + native_feed_pencil_on_bar, native_feed_scope_pack_default, native_new_screen_states, native_roi_set.
 // 19.12: + native_error_card_screenshot (Q-222 part 3, migration 456).
+// 21.12 (feed v5): + native_feed_v5 (the approved 4-feed: פיד header + segments, date headers, the v9 run card).
 const NATIVE_KEYS = [
   'native_academy_action_cards',
   'native_academy_bulk_band',
@@ -77,6 +78,7 @@ const NATIVE_KEYS = [
   'native_feed_pr_badge',
   'native_feed_run_chat',
   'native_feed_scope',
+  'native_feed_v5',
   'native_flag_catalog',
   'native_owner_flags',
   'native_foreground_refresh',
