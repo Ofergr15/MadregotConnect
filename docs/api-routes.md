@@ -97,6 +97,7 @@ Who may call each route, and why the public ones are safe, is in `docs/route-aut
 | `/api/academy/trends` | GET | requireStaffCaller | dyn | GET /api/academy/trends?weeks=12 — the academy home's chart: trainees, plan completion and km for each of the last N plan weeks (lib/acad… |
 | `/api/academy/viewer` | GET |  | dyn | GET /api/academy/viewer — who the academy screen is drawn for. |
 | `/api/academy/week-board` | GET | resolveVerifiedCaller | dyn | The reps' pace, but only when it was read off the WORK. |
+| `/api/academy/week-boards` | GET | resolveVerifiedCaller | dyn | GET /api/academy/week-boards?athleteIds=a,b,…&weekStart=YYYY-MM-DD — D-04. |
 | `/api/academy/week-moments/board` | GET | requireAcademyManager | dyn | GET ?weekStart → on time per coach × moment: { coaches[{ id, name, cells[4] }], onTime, total }. |
 | `/api/academy/week-moments/mine` | GET | resolveVerifiedCaller | dyn | GET ?weekStart → the moments SENT to the caller this plan week, with their own personal line only. |
 | `/api/academy/week-moments/read` | POST | resolveVerifiedCaller | dyn | POST { momentId } — the caller read it (SELF ONLY: only their own receipt row; the first read wins). |
