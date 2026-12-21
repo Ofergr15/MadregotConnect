@@ -14,6 +14,7 @@ import { NextResponse } from 'next/server';
 import type { createServerClient } from '@/lib/supabase/server';
 import type { VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
+import { academyTraineesNotYours } from '@/lib/academy/pairing-server';
 import { COACH_ID } from '@/lib/constants';
 import { ACTIVITY_SELECT, type ActivityRow, type StoredPlanMatch } from '@/lib/plan-execution/resolve';
 import { isMissingTable } from '@/lib/supabase/schema-drift';
@@ -136,6 +137,11 @@ export async function traineeLastRuns(db: Db, caller: VerifiedCaller, athleteId:
     .eq('id', athleteId).eq('coach_id', COACH_ID).maybeSingle();
   if (error) throw new Error(error.message);
   if (!athlete) return bandErr(404, 'not_found');
+  // ROLE-AUDIT S4: a trainee's graded runs are their coaches' and the manager's, not any staff's.
+  // Club athletes keep the any-staff read.
+  if (caller.athleteId !== athleteId && (await academyTraineesNotYours(caller, [athleteId])).length) {
+    return bandErr(403, 'not_your_trainee');
+  }
   const a = athlete as AthleteRow;
   const packId = a.group_id ? String(a.group_id) : null;
 
