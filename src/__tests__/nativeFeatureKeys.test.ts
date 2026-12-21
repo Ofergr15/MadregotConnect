@@ -38,6 +38,7 @@ import { FEATURES } from '@/lib/features/flags';
  * 11.12 (T94b): + native_week_summary (weekly summary card, editor, share, club default, per-range push).
  * 19.12 (46 item 19): + week_km_unified, week_hero_v2, club_v2, dark_mode_v1, mgmt_money_admin_without_flag,
  *        native_feed_pencil_on_bar, native_feed_scope_pack_default, native_new_screen_states, native_roi_set.
+ * 21.12 (R21): + native_profile_v5_more (profile v5 parity: week strip, joined line, the "עוד" block).
  */
 const NATIVE_KEYS = [
   "academy_chat_send",
@@ -199,6 +200,7 @@ const NATIVE_KEYS = [
   "native_profile_pr_new_7d",
   "native_profile_record_ranks",
   "native_profile_setup_card",
+  "native_profile_v5_more",
   "native_profile_week_ring",
   "native_profile_year_card",
   "native_push_links",

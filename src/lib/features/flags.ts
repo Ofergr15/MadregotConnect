@@ -520,6 +520,10 @@ export const FEATURES = {
   /** 04.12 (native, K11): a ring around the profile's week-km number — progress to this week's plan target (GET
    *  api/dashboard/weekly), in the member's group colour; no target = the plain number. Off = no ring. */
   native_profile_week_ring: { label: 'פרופיל: טבעת התקדמות ליעד השבועי (אפליקציה)', defaultEnabled: false },
+  /** R21 profile v5 parity (native-private c2/profile-1-1): the live "השבוע" strip, the "במדרגות מ-" line from /public
+   *  memberSince and the "עוד" block (the old profile's sections) at the end of סקירה. Client-only switch, no route change;
+   *  each section in the block keeps its own flag. Off = profile v5 exactly as before. */
+  native_profile_v5_more: { label: 'פרופיל v5: השבוע, תאריך הצטרפות ובלוק "עוד" (אפליקציה)', defaultEnabled: false },
   /** 04.12 (native, K12): ניהול › דבוקות ורצים — a weekly-km sparkline on every pack card (GET api/coach/volume?weeks=8)
    *  and a "הכי הרבה זמן בלי ריצה" hero over the quiet list (GET api/coach/quiet). Off = cards without a trend. */
   native_packs_sparkline: { label: 'ניהול: מגמת ק"מ לדבוקה והרץ השקט ביותר (אפליקציה)', defaultEnabled: false },

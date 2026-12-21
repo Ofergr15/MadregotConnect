@@ -19,6 +19,7 @@ import { FEATURES, FEATURE_KEYS } from '@/lib/features/flags';
 // 17.12: + native_academy_hub.
 // 19.12 (46 item 19): + native_feed_pencil_on_bar, native_feed_scope_pack_default, native_new_screen_states, native_roi_set.
 // 19.12: + native_error_card_screenshot (Q-222 part 3, migration 456).
+// 21.12 (R21): + native_profile_v5_more (profile v5 parity: week strip, joined line, the "עוד" block).
 const NATIVE_KEYS = [
   'native_academy_action_cards',
   'native_academy_bulk_band',
@@ -174,6 +175,7 @@ const NATIVE_KEYS = [
   'native_profile_pr_new_7d',
   'native_profile_record_ranks',
   'native_profile_setup_card',
+  'native_profile_v5_more',
   'native_profile_week_ring',
   'native_profile_year_card',
   'native_push_links',
