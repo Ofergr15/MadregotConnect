@@ -14,7 +14,7 @@ const page = read('src/app/(app)/dashboard/activities/page.tsx');
 
 describe('activities sync on a dead credential', () => {
   it('both sync routes report a refused credential as authFailed', () => {
-    expect(read('src/app/api/strava/sync-activities/route.ts')).toMatch(/authFailed: true,\s*error: 'Token refresh failed'/);
+    expect(read('src/app/api/strava/sync-activities/route.ts')).toMatch(/refreshRefused \? \{ authFailed: true \} : \{\}\),\s*error: refreshRefused \? 'Token refresh failed'/);
     expect(read('src/app/api/garmin/sync-activities/route.ts')).toMatch(/authFailed \? \{ authFailed: true \}/);
   });
 

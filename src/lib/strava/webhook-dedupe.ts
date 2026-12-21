@@ -50,7 +50,13 @@ export function webhookDecision(
   e: StravaEvent,
   facts: { firstTime: boolean; alreadyStored: boolean; inflight: boolean },
 ): WebhookDecision {
-  if (e.object_type !== 'activity' || e.aspect_type === 'delete' || !e.owner_id) return 'ignore';
+  // R12: an `athlete` `update` is how Strava reports a deauthorization (updates.authorized
+  // = "false"; it sends no other athlete event). It used to be ignored, so the profile said
+  // "Connected" until the member happened to open the app. It now runs that athlete's sync,
+  // which hits the revoked token and marks the connection failed: Strava's own 401 decides,
+  // never this unsigned POST, so a forged event can cost one sync and nothing else.
+  const deauth = e.object_type === 'athlete' && e.aspect_type === 'update';
+  if ((e.object_type !== 'activity' && !deauth) || e.aspect_type === 'delete' || !e.owner_id) return 'ignore';
   if (!facts.firstTime) return 'skip_retry';
   if (e.aspect_type === 'create' && facts.alreadyStored) return 'skip_stored';
   // Q29-5: a `create` during a running sync may be a run that sync's list call already missed

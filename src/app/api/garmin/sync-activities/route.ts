@@ -716,8 +716,13 @@ export async function runSyncRequest(request: Request) {
           ...(filledProfile.length ? { profileFilled: filledProfile } : {}),
         });
       } catch (e: any) {
-        if (looksLikeAuthFailure(e)) await markFailed(athlete);
-        results.push({ athleteId: athlete.id, name: athlete.name, synced: 0, error: 'Internal error' });
+        const authFailed = looksLikeAuthFailure(e);
+        if (authFailed) await markFailed(athlete);
+        // R12: the body says only 'Internal error' (no internals to the client), so this line is
+        // the one record of what broke — it used to be none, and the athlete's runs just stopped.
+        // Name + message only: a garmin-connect (axios) error carries the request config, headers and all.
+        console.error('Garmin sync failed for athlete', athlete.id, { status: errorStatus(e) ?? null, authFailed, error: e?.name ?? null }, String(e?.message ?? e).slice(0, 300));
+        results.push({ athleteId: athlete.id, name: athlete.name, synced: 0, ...(authFailed ? { authFailed: true } : {}), error: 'Internal error' });
       } finally {
         if (usedClient) await persistRefreshedGarminTokens(supabase, athlete.id, usedClient);
       }
