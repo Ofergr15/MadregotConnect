@@ -76,7 +76,7 @@ const ADDRESSES = ['member@example.com', 'nameless@example.com', 'shell-notify@e
 beforeEach(() => as({ role: 'coach' }));
 
 describe('S7: a staff member who may not approve reads the queue without contacts', () => {
-  for (const role of ['coach', 'academy_coach', 'academy_manager']) {
+  for (const role of ['coach', 'academy_coach']) {
     it(`${role}: no email, no notify address, no applicant email or intake anywhere in the answer`, async () => {
       as({ role });
       const { status, text, body } = await read();
@@ -102,6 +102,7 @@ describe('S7: whoever may act keeps every contact', () => {
     ['an approving coach', { role: 'coach', canApprove: true }],
     ['the primary admin', { role: 'admin' }],
     ['an extra-role admin', { role: 'coach', roles: ['coach', 'admin'] }],
+    ['the academy manager (owner 21.12)', { role: 'coach', roles: ['coach', 'academy_manager'] }],
     ['the super user', { role: 'runner', isStaff: false, isSuperUser: true }],
   ] as const) {
     it(`${who}`, async () => {
