@@ -45,8 +45,8 @@ describe('Q-108 Sentry hook helpers', () => {
   });
   it('reads only the issue id and a shape-checked short id', () => {
     expect(issueFromPayload({ data: { issue: { id: '123', shortId: 'MADREGOT-4F', title: 'secret stack' } } })).toEqual({ key: '123', shortId: 'MADREGOT-4F' });
-    expect(issueFromPayload({ data: { event: { issue_id: 99, user: { email: 'x@y' } } } })).toEqual({ key: '99', shortId: '#99' });
-    expect(issueFromPayload({ data: { issue: { id: '1', shortId: 'a b <script>' } } })).toEqual({ key: '1', shortId: '#1' });
+    expect(issueFromPayload({ data: { event: { issue_id: 99, user: { email: 'x@y' } } } })).toEqual({ key: '99', shortId: null });
+    expect(issueFromPayload({ data: { issue: { id: '1', shortId: 'a b <script>' } } })).toEqual({ key: '1', shortId: null });
     expect(issueFromPayload({ data: {} })).toBeNull();
     expect(issueFromPayload('nope')).toBeNull();
   });
