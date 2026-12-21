@@ -704,3 +704,141 @@ describe('feed projection — hidden heart_rate blanks avg and max', () => {
     expect(projectAs(hidden).activity).toMatchObject({ averageHr: AVG_HR, maxHr: MAX_HR });
   });
 });
+
+// Hidden 'calories': the one number goes, for every viewer, and nothing else does.
+// The pace and heart-rate masks above have leak probes; calories had a single case.
+describe('feed projection — hidden calories', () => {
+  const CALORIES = 731; // distinctive, so the probe can't match an unrelated field
+  const activityRow = {
+    id: 'act-kcal',
+    athlete_id: 'athlete-1',
+    garmin_activity_id: 7310,
+    activity_name: 'Easy',
+    activity_type: 'running',
+    start_time: '2026-08-09T06:00:00.000Z',
+    distance: 2600,
+    duration: 762,
+    moving_duration: null,
+    average_pace: 293,
+    average_hr: 151,
+    max_hr: 177,
+    calories: CALORIES as number | string | null,
+    elevation_gain: 12,
+    location_name: null,
+    perceived_rpe: null,
+    perceived_feel: null,
+    route_preview: null,
+    has_polyline: false,
+    splits: null,
+    laps: [
+      { distance: 2000, duration: 614, averageHR: 139, wktStepIndex: 0, intensityType: 'WARMUP' },
+      { distance: 400, duration: 77, averageHR: 168, wktStepIndex: 1, intensityType: 'ACTIVE' },
+      { distance: 200, duration: 71, averageHR: 143, wktStepIndex: 2, intensityType: 'RECOVERY' },
+    ],
+  };
+  const verdict = {
+    activityId: 'act-kcal', status: 'graded' as const, score: 68, direction: 'too_slow' as const,
+    workoutName: '1x400', plannedKm: 2.6, plannedType: 'intervals' as const, mainBlock: { plannedKm: 0.4, ranKm: 0.4 },
+  };
+  type Viewer = { viewerAthleteId: string | null; viewerIsStaff: boolean };
+  const viewers: Array<[string, Viewer]> = [
+    ['the runner themselves', { viewerAthleteId: 'athlete-1', viewerIsStaff: false }],
+    ['another member', { viewerAthleteId: 'athlete-2', viewerIsStaff: false }],
+    ['staff', { viewerAthleteId: null, viewerIsStaff: true }],
+  ];
+  const projectAs = (hiddenFields: unknown, viewer: Viewer = viewers[1][1], over: Partial<typeof activityRow> = {}) =>
+    projectFeedItem(
+      { ...baseRow, type: 'activity', payload: { hiddenFields }, athlete_activities: { ...activityRow, ...over } },
+      { ...viewer, likedItemIds: new Set(), planVerdictsByActivity: new Map([['act-kcal', verdict]]) },
+    );
+  const numbersIn = (value: unknown): number[] => {
+    if (typeof value === 'number') return [value];
+    if (Array.isArray(value)) return value.flatMap(numbersIn);
+    if (value && typeof value === 'object') return Object.values(value).flatMap(numbersIn);
+    return [];
+  };
+
+  it.each(viewers)('leak probe, %s: the calories are nowhere in the item', (_who, viewer) => {
+    expect(numbersIn(projectAs([], viewer))).toContain(CALORIES);
+    const item = projectAs(['calories'], viewer);
+    expect(item.activity!.calories).toBeNull();
+    expect(numbersIn(item)).not.toContain(CALORIES);
+  });
+
+  it('blanks numeric-string calories from the database too', () => {
+    expect(projectAs([], viewers[1][1], { calories: '731' }).activity!.calories).toBe(CALORIES);
+    expect(projectAs(['calories'], viewers[1][1], { calories: '731' }).activity!.calories).toBeNull();
+  });
+
+  it('takes nothing else with it: pace, heart rate, the bands and the ring all ship', () => {
+    const shown = projectAs([]).activity!;
+    const item = projectAs(['calories']);
+    const a = item.activity!;
+    expect(item.paceHidden).toBe(false);
+    expect(a).toMatchObject({ averagePace: 293, averageHr: 151, maxHr: 177, distance: 2600, duration: 762 });
+    expect(a.lapBands).toEqual(shown.lapBands);
+    expect(a.stepBands).toEqual(shown.stepBands);
+    expect(a.stepBands!.map((b) => b.hr)).toEqual([139, 168, 143]);
+    expect(a.planVerdict).toEqual(verdict);
+  });
+
+  it('withoutHeartRate (pack story) keeps a calorie mask in place', () => {
+    const a = withoutHeartRate(projectAs(['calories'])).activity!;
+    expect(a.calories).toBeNull();
+    expect(a.averageHr).toBeNull();
+    expect(a.hrTrace).toBeNull();
+  });
+});
+
+// The club's own card: a "new club record" achievement (lib/records/club-record-card.ts)
+// carries the record times in its payload, and a hidden `pace` on the card takes both
+// times out through the same chokepoint — for every viewer, the record holder included.
+describe('feed projection — club record card with hidden pace', () => {
+  const recordPayload = (hiddenFields?: unknown) => ({
+    kind: 'club_record',
+    bucketKey: '5k',
+    athleteId: 'athlete-1',
+    name: 'Tal Boren',
+    seconds: 1093,
+    activityId: 'act-rec',
+    date: '2026-11-13',
+    previous: { name: 'Noa', seconds: 1101, date: '2026-10-02' },
+    ...(hiddenFields === undefined ? {} : { hiddenFields }),
+  });
+  const viewers = [
+    { viewerAthleteId: 'athlete-1', viewerIsStaff: false },
+    { viewerAthleteId: 'athlete-2', viewerIsStaff: false },
+    { viewerAthleteId: null, viewerIsStaff: true },
+  ];
+  const projectAs = (payload: unknown, viewer = viewers[1]) =>
+    projectFeedItem({ ...baseRow, type: 'achievement', payload }, { ...viewer, likedItemIds: new Set() });
+
+  it.each(viewers)('pace hidden (%j): no time on the card, the record itself still news', (viewer) => {
+    const item = projectAs(recordPayload(['pace']), viewer);
+    const p = item.payload as unknown as ReturnType<typeof recordPayload>;
+    expect(item.paceHidden).toBe(true);
+    expect(p.seconds).toBeNull();
+    expect(p.previous).toMatchObject({ name: 'Noa', seconds: null });
+    expect(p).toMatchObject({ kind: 'club_record', bucketKey: '5k', name: 'Tal Boren' });
+    expect(JSON.stringify(item)).not.toMatch(/1093|1101/);
+  });
+
+  it('pace visible: both times ship', () => {
+    for (const hidden of [undefined, [], ['calories', 'heart_rate']]) {
+      const p = projectAs(recordPayload(hidden)).payload as unknown as ReturnType<typeof recordPayload>;
+      expect(p.seconds).toBe(1093);
+      expect(p.previous?.seconds).toBe(1101);
+    }
+  });
+
+  it('a first record with no previous holder masks cleanly', () => {
+    const p = projectAs({ ...recordPayload(['pace']), previous: null }).payload as unknown as ReturnType<typeof recordPayload>;
+    expect(p.seconds).toBeNull();
+    expect(p.previous).toBeNull();
+  });
+
+  it('leaves a payload that is not a club record untouched, hidden pace or not', () => {
+    const other = { kind: 'pr', distance: '5k', seconds: 1093, hiddenFields: ['pace'] };
+    expect(projectAs(other).payload).toEqual(other);
+  });
+});

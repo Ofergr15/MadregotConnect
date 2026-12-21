@@ -28,3 +28,37 @@ describe('activity detail honours hiddenFields for other viewers', () => {
     expect(maskDetailForViewer(row, splits, readHiddenFields(null)).splits).toBe(splits);
   });
 });
+
+describe('activity detail mask — one field at a time', () => {
+  it('calories only: the row loses calories, the splits are handed back untouched', () => {
+    const out = maskDetailForViewer(row, splits, readHiddenFields({ hiddenFields: ['calories'] }));
+    expect(out.row).toMatchObject({ calories: null, average_hr: 151, max_hr: 172, average_pace: 275 });
+    expect(out.splits).toBe(splits);
+  });
+
+  it('pace only: per-km splits go (they are pace at a finer grain), heart rate on the row stays', () => {
+    const out = maskDetailForViewer(row, splits, readHiddenFields({ hiddenFields: ['pace'] }));
+    expect(out.row).toMatchObject({ average_pace: null, average_hr: 151, max_hr: 172, calories: 640 });
+    expect(out.splits).toEqual([]);
+  });
+
+  it('pace and heart rate: no splits at all, rather than splits with HR blanked', () => {
+    const out = maskDetailForViewer(row, splits, readHiddenFields({ hiddenFields: ['pace', 'heart_rate'] }));
+    expect(out.splits).toEqual([]);
+    expect(out.row).toMatchObject({ average_pace: null, average_hr: null, max_hr: null });
+  });
+
+  it('never writes into the row or the splits it was given', () => {
+    const r = { ...row };
+    const s = splits.map((x) => ({ ...x }));
+    maskDetailForViewer(r, s, readHiddenFields({ hiddenFields: ['calories', 'heart_rate', 'pace'] }));
+    expect(r).toEqual(row);
+    expect(s).toEqual(splits);
+  });
+
+  it('power and weights have no detail column to blank: the row is unchanged', () => {
+    const out = maskDetailForViewer(row, splits, readHiddenFields({ hiddenFields: ['power', 'weights'] }));
+    expect(out.row).toEqual(row);
+    expect(out.splits).toBe(splits);
+  });
+});

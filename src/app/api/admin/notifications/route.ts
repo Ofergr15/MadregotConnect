@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
-import { isStaffRole } from '@/lib/constants';
+import { isStaffRole, SUPER_USER_EMAIL } from '@/lib/constants';
 import { CATEGORIES, mergeWithDefaults, isKindMuted, type SavedPrefs } from '@/lib/notifications/prefs';
 import {
   ROUTABLE_ROLES,
@@ -98,8 +98,12 @@ export async function GET(request: Request) {
       const roles = Object.fromEntries(
         ROUTABLE_ROLES.map((r) => [r, row[r] === true]),
       ) as Record<RoutableRole, boolean>;
-      const recipients = ROUTABLE_ROLES.filter((r) => roles[r])
-        .flatMap((r) => byRole.get(r) || [])
+      const routed = ROUTABLE_ROLES.filter((r) => roles[r]).flatMap((r) => byRole.get(r) || []);
+      // The owner's own account, as recipientsForKind adds it to every admin-routed
+      // kind (he runs with the club as role 'runner'). Without this the preview said
+      // "the admins" while his phone got the alert too.
+      if (roles.admin) routed.push(...athletes.filter((a) => a.email === SUPER_USER_EMAIL));
+      const recipients = [...new Map(routed.map((a) => [a.id, a])).values()]
         .map((a) => ({
           id: a.id,
           name: a.name || a.email || '',

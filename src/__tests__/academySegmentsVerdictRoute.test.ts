@@ -420,3 +420,88 @@ describe('GET /api/academy/segments — hidden pace on the named run', () => {
     expect(ops.some(o => o.table === 'feed_items')).toBe(false);
   });
 });
+
+/**
+ * The gate when the run names its runner. The feed's run detail knows only the
+ * activity id, so the route reads the athlete and the day off the run itself — and
+ * every check (self-or-staff, hidden pace, youth) must then be about THAT athlete,
+ * never about the caller. And a caller who names themselves cannot reach someone
+ * else's run by its id: the day's activities are read for the named athlete only.
+ */
+describe('GET /api/academy/segments?verdict=1 — the gate on a run named only by its id', () => {
+  const RUN_ID = 'cccccccc-0000-0000-0000-000000000003';
+  const TEAMMATE = { athleteId: 'bbbbbbbb-0000-0000-0000-000000000002', isStaff: false };
+  const owned = { ...theRun, id: RUN_ID, athlete_id: ATHLETE };
+  const authed = (query: string) =>
+    GET(new Request(`https://x/api/academy/segments?${query}`, { headers: { authorization: 'Bearer t' } }));
+
+  beforeEach(() => {
+    resolveVerifiedCaller.mockClear();
+    mayActFor.mockClear();
+    mayActFor.mockImplementation((c: { athleteId: string; isStaff: boolean }, id: string) =>
+      c.isStaff || c.athleteId === id);
+    stub([owned]);
+    // Honour the athlete filter, as Postgres would: a run belongs to one athlete.
+    const base = respond;
+    respond = (op) => {
+      const res = base(op);
+      const byAthlete = op.calls.find(([m, a]) => m === 'eq' && a[0] === 'athlete_id')?.[1][1];
+      if (op.table !== 'athlete_activities' || byAthlete === undefined) return res;
+      return { ...res, data: (res.data || []).filter((r) => (r as { athlete_id?: string }).athlete_id === byAthlete) };
+    };
+  });
+
+  it('a teammate opening the run gets { verdict: null }, judged on the runner the run names', async () => {
+    resolveVerifiedCaller.mockResolvedValue({ denied: null, caller: TEAMMATE });
+    const res = await authed(`activityId=${RUN_ID}&verdict=1`);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ verdict: null });
+    expect(mayActFor).toHaveBeenCalledWith(TEAMMATE, ATHLETE);
+    // One read of the run to name its runner — and none of the day's activities.
+    const acts = ops.filter((o) => o.table === 'athlete_activities');
+    expect(acts).toHaveLength(1);
+    expect(acts[0].calls).toContainEqual(['eq', ['id', RUN_ID]]);
+  });
+
+  it('the runner opening their own run by id gets the graded verdict', async () => {
+    resolveVerifiedCaller.mockResolvedValue({ denied: null, caller: { athleteId: ATHLETE, isStaff: false } });
+    const body = await (await authed(`activityId=${RUN_ID}&verdict=1`)).json();
+    expect(body.verdict).toMatchObject({ activityId: RUN_ID, status: 'graded' });
+  });
+
+  it('staff opening it by id get the verdict too', async () => {
+    resolveVerifiedCaller.mockResolvedValue({ denied: null, caller: { ...TEAMMATE, isStaff: true } });
+    const body = await (await authed(`activityId=${RUN_ID}&verdict=1`)).json();
+    expect(body.verdict).toMatchObject({ activityId: RUN_ID, status: 'graded' });
+  });
+
+  it('the per-segment mode by id is still a 403 to a teammate', async () => {
+    resolveVerifiedCaller.mockResolvedValue({ denied: null, caller: TEAMMATE });
+    expect((await authed(`activityId=${RUN_ID}`)).status).toBe(403);
+  });
+
+  it('naming yourself does not grade a teammate\'s run: the day is read for you, and their run is not in it', async () => {
+    resolveVerifiedCaller.mockResolvedValue({ denied: null, caller: TEAMMATE });
+    const body = await (await authed(`athleteId=${TEAMMATE.athleteId}&date=${DATE}&verdict=1&activityId=${RUN_ID}`)).json();
+    expect(body.verdict).toBeNull();
+    expect(body.reason).toBe('no completed activity on this day');
+    expect(body.efforts).toBeUndefined();
+    const day = ops.filter((o) => o.table === 'athlete_activities');
+    expect(day.length).toBeGreaterThan(0);
+    for (const op of day) expect(op.calls).toContainEqual(['eq', ['athlete_id', TEAMMATE.athleteId]]);
+  });
+
+  it('without a credential the run is not even read: 400 before the session check', async () => {
+    const res = await call(`activityId=${RUN_ID}&verdict=1`);
+    expect(res.status).toBe(400);
+    expect(ops).toHaveLength(0);
+    expect(resolveVerifiedCaller).not.toHaveBeenCalled();
+  });
+
+  it('a run id that is not a uuid is never looked up', async () => {
+    resolveVerifiedCaller.mockResolvedValue({ denied: null, caller: TEAMMATE });
+    const res = await authed(`activityId=act-session&verdict=1`);
+    expect(res.status).toBe(400);
+    expect(ops.some((o) => o.table === 'athlete_activities')).toBe(false);
+  });
+});
