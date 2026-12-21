@@ -11,7 +11,7 @@ import { youthGpsStoreWithheld } from '@/lib/youth/no-gps-store';
 import {
   StravaClient,
   hasUsefulLaps,
-  refreshStravaToken,
+  refreshStravaTokenResult,
   splitsToLaps,
   streamsToGpsPoints,
   streamsToGpx,
@@ -34,23 +34,74 @@ export function isMissingColumnError(
   );
 }
 
-/** Access token for an athlete, refreshing (and persisting) when close to expiry. */
+/** Why getValidStravaToken came back empty; see StravaRefreshResult. */
+export interface StravaTokenFailure {
+  /** Strava refused the refresh token: the member has to reconnect. False = try again later. */
+  refused: boolean;
+  status: number | null;
+}
+
+/**
+ * Access token for an athlete, refreshing (and persisting) when close to expiry.
+ *
+ * `onFailure` (optional) learns why it returned null, so a caller can tell a dead
+ * credential from a Strava blip instead of telling the member to reconnect after a 503.
+ *
+ * Refresh race: the webhook, the poll and the app-open sync can refresh the same
+ * athlete at once. Strava rotates the refresh token, so the loser's exchange is
+ * refused with a token the winner has already replaced and stored. Before
+ * reporting a refusal, the row is read once more: a different, unexpired
+ * credential there is the winner's, and is used instead.
+ */
 export async function getValidStravaToken(
   supabase: SupabaseClient,
   athleteId: string,
   auth: StravaTokens,
+  onFailure?: (failure: StravaTokenFailure) => void,
 ): Promise<string | null> {
   if (!tokenNeedsRefresh(auth.expires_at)) return auth.access_token;
 
-  const refreshed = await refreshStravaToken(auth.refresh_token);
-  if (!refreshed) return null;
+  const result = await refreshStravaTokenResult(auth.refresh_token);
+  if (!result.ok) {
+    if (result.refused) {
+      const winner = await rereadRotatedStravaToken(supabase, athleteId, auth);
+      if (winner) return winner;
+    }
+    onFailure?.({ refused: result.refused, status: result.status });
+    return null;
+  }
+  const refreshed = result.tokens;
 
   const next: StravaTokens = {
     ...refreshed,
     athlete_id: auth.athlete_id || refreshed.athlete_id,
   };
-  await supabase.from('athletes').update({ strava_auth: encrypt(next) }).eq('id', athleteId);
+  const written = await supabase.from('athletes').update({ strava_auth: encrypt(next) }).eq('id', athleteId);
+  const writeError = (written as { error?: { code?: string } | null } | null | undefined)?.error;
+  if (writeError) {
+    // Strava has rotated the refresh token; if this write is lost, the next refresh
+    // sends the old one and the member is told to reconnect. Never the token itself.
+    console.error('[strava-tokens] refreshed token not stored', { athleteId, code: writeError.code ?? null });
+  }
   return next.access_token;
+}
+
+/** Another request's freshly stored token, when the row moved on since `auth` was read. */
+async function rereadRotatedStravaToken(
+  supabase: SupabaseClient,
+  athleteId: string,
+  auth: StravaTokens,
+): Promise<string | null> {
+  try {
+    const { data } = await supabase.from('athletes').select('strava_auth').eq('id', athleteId).maybeSingle();
+    const raw = (data as { strava_auth?: unknown } | null)?.strava_auth;
+    if (typeof raw !== 'string' || !raw) return null;
+    const stored = decrypt(raw) as StravaTokens | null;
+    if (!stored?.access_token || stored.refresh_token === auth.refresh_token) return null;
+    return tokenNeedsRefresh(stored.expires_at) ? null : stored.access_token;
+  } catch {
+    return null;
+  }
 }
 
 export interface EnrichTarget {

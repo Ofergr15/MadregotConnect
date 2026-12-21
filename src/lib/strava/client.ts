@@ -120,10 +120,23 @@ export function resolveStravaRedirectUri(request: Request): string {
   );
 }
 
-export async function refreshStravaToken(refreshToken: string): Promise<StravaTokens | null> {
+/**
+ * Why a refresh produced no token. `refused` is Strava saying no to the refresh
+ * token itself (400/401/403: the athlete revoked the app, or the token was already
+ * rotated) — the one answer that means "reconnect". Everything else (429, 5xx, a
+ * timeout, a non-JSON body, missing app credentials) says nothing about the
+ * athlete's credential, and the next sync will simply try again.
+ */
+export type StravaRefreshResult =
+  | { ok: true; tokens: StravaTokens }
+  | { ok: false; refused: boolean; status: number | null };
+
+const REFUSED_REFRESH_STATUSES = new Set([400, 401, 403]);
+
+export async function refreshStravaTokenResult(refreshToken: string): Promise<StravaRefreshResult> {
   const clientId = process.env.STRAVA_CLIENT_ID;
   const clientSecret = process.env.STRAVA_CLIENT_SECRET;
-  if (!clientId || !clientSecret) return null;
+  if (!clientId || !clientSecret) return { ok: false, refused: false, status: null };
 
   try {
     // Not idempotent as far as the retry policy is concerned: only a refused connection or a 503 is retried.
@@ -141,19 +154,27 @@ export async function refreshStravaToken(refreshToken: string): Promise<StravaTo
     })), { idempotent: false, classify: classifyResponse, noRetryStatuses: [429], onRetry: logRetry });
     if (!response.ok) {
       console.error('Failed to refresh Strava token:', await response.text());
-      return null;
+      return { ok: false, refused: REFUSED_REFRESH_STATUSES.has(response.status), status: response.status };
     }
     const data = await response.json();
     return {
-      access_token: data.access_token,
-      refresh_token: data.refresh_token,
-      expires_at: data.expires_at,
-      athlete_id: data.athlete?.id ?? 0,
+      ok: true,
+      tokens: {
+        access_token: data.access_token,
+        refresh_token: data.refresh_token,
+        expires_at: data.expires_at,
+        athlete_id: data.athlete?.id ?? 0,
+      },
     };
   } catch (error) {
     console.error('Error refreshing Strava token:', error);
-    return null;
+    return { ok: false, refused: false, status: null };
   }
+}
+
+export async function refreshStravaToken(refreshToken: string): Promise<StravaTokens | null> {
+  const result = await refreshStravaTokenResult(refreshToken);
+  return result.ok ? result.tokens : null;
 }
 
 export function tokenNeedsRefresh(expiresAt: number): boolean {
