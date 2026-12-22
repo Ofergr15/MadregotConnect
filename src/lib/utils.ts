@@ -294,7 +294,7 @@ export function israelNow(date: Date = new Date()): { weekday: number; hour: num
  * then reports as the athlete's "local" time. Since both forms flow through the
  * app (the sync writes the raw Garmin string), normalise before reading parts.
  */
-function parseActivityInstant(startTime: string): Date {
+export function parseActivityInstant(startTime: string): Date {
   const s = startTime.trim().replace(' ', 'T');
   return new Date(/(Z|[+-]\d{2}:?\d{2})$/.test(s) ? s : `${s}Z`);
 }

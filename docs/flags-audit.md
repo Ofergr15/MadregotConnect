@@ -225,6 +225,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `native_club_today` | היום במועדון ואירועים קרובים (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_pack_standings` | טבלת הדבוקות (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_pack_week_aggregate` | הדבוקה שלי: תוכנית מול ביצוע בק״מ (אפליקציה) | off |  | `app/api/packs/[id]/week-aggregate/route.ts`, `lib/club/pack-week.ts` | — | — | — | server-gated |
+| `feed_v5_pack` | פיד: סיכום הדבוקה (שרת) | on |  | `app/api/packs/[id]/feed-summary/route.ts` | — | — | — | server-gated |
 | `native_race_history` | היסטוריית מרוצים בפרופיל (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_plan_story` | סיפור המאמן ליום האימון (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_mentions` | תיוג חברים עם @ (אפליקציה) | off |  | — | — | — | — | catalog-only |

@@ -308,6 +308,10 @@ export const FEATURES = {
    *  pack-level numbers only (sessions + km planned/done, ran this week / today, 6-week km trend); null under 4 members.
    *  Members of that pack + staff; others 403. Resolved for the caller; off = 404 feature_off. */
   native_pack_week_aggregate: { label: 'הדבוקה שלי: תוכנית מול ביצוע בק״מ (אפליקציה)', defaultEnabled: false },
+  /** Feed v5, pack first (22.12): GET /api/packs/:id/feed-summary — the pack card and its sheet in one answer, totals only
+   *  (contract docs/contracts/feed-v5-pack.md). On by default for the ROUTE only; the app's screens wait for the owner's yes.
+   *  Resolved for the caller; off = 404 feature_off. */
+  feed_v5_pack: { label: 'פיד: סיכום הדבוקה (שרת)', defaultEnabled: true },
   native_race_history: { label: 'היסטוריית מרוצים בפרופיל (אפליקציה)', defaultEnabled: false },
   native_plan_story: { label: 'סיפור המאמן ליום האימון (אפליקציה)', defaultEnabled: false },
   native_mentions: { label: 'תיוג חברים עם @ (אפליקציה)', defaultEnabled: false },
