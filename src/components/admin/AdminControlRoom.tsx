@@ -128,10 +128,11 @@ export function AdminControlRoom({
               <span
                 className={cn(
                   'rounded-pill px-2.5 py-0.5 text-2xs font-bold',
-                  data?.system.maintenance ? 'bg-band-3/15 text-band-3-ink' : 'bg-accent-600/10 text-accent-900',
+                  data?.system.maintenanceKnown === false ? 'bg-ink-100 text-ink-500'
+                    : data?.system.maintenance ? 'bg-band-3/15 text-band-3-ink' : 'bg-accent-600/10 text-accent-900',
                 )}
               >
-                {data?.system.maintenance ? t('on') : t('off')}
+                {data?.system.maintenanceKnown === false ? '—' : data?.system.maintenance ? t('on') : t('off')}
               </span>
               <ChevronLeft className="h-4 w-4 text-ink-300" />
             </span>
@@ -144,7 +145,7 @@ export function AdminControlRoom({
           // Zero on a weekday means Garmin/Strava stopped delivering, which is
           // invisible from anywhere else in the app.
           sublabel={data && data.system.syncedLast24h === 0 ? t('syncedNone') : undefined}
-          value={data ? t('syncedValue', { n: data.system.syncedLast24h }) : '—'}
+          value={data?.system.syncedLast24h != null ? t('syncedValue', { n: data.system.syncedLast24h }) : '—'}
         />
       </InsetSection>
     </div>

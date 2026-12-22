@@ -46,7 +46,7 @@ export interface AdminOverview {
   club: { athleteCount: number; groupCount: number; deliverySuccessRate: number | null };
   /** The number tiles on the admin home; absent from a server older than 2.41.4. */
   week?: ClubWeek;
-  system: { maintenance: boolean; syncedLast24h: number };
+  system: { maintenance: boolean; maintenanceKnown?: boolean; syncedLast24h: number | null };
 }
 
 /** A loud count on the right of a row, still followed by the chevron that says it opens. */
