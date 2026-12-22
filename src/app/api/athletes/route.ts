@@ -1,6 +1,7 @@
 import { NextResponse, after } from 'next/server';
 import { randomBytes } from 'crypto';
 import { createServerClient } from '@/lib/supabase/server';
+import { readAppleSub, releaseDeletedAppleAccount } from '@/lib/auth/apple-tokens';
 import { APP_URL, COACH_ID, isProtectedEmail } from '@/lib/constants';
 import { groupDisplayName, israelToday } from '@/lib/utils';
 import { syncClubFollows } from '@/lib/follows/club-sync';
@@ -430,6 +431,7 @@ export async function DELETE(request: Request) {
         .is('archived_at', null);
     } catch { /* no funnel */ }
 
+    const appleSub = await readAppleSub(supabase, id);
     const { error } = await supabase
       .from('athletes')
       .delete()
@@ -437,6 +439,7 @@ export async function DELETE(request: Request) {
       .eq('coach_id', DEMO_COACH_ID);
 
     if (error) throw error;
+    await releaseDeletedAppleAccount(supabase, appleSub);
 
     return NextResponse.json({ success: true });
   } catch (error) {

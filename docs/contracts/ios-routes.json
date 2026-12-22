@@ -6806,7 +6806,7 @@
     "account.delete": {
       "method": "POST",
       "path": "/api/account/delete",
-      "note": "n0112 App Review 5.1.1(v). Body { confirm: \"DELETE\" }. Self only (session), refused in view-as and for staff (403 staff_account), 400 confirm_required, 404 not_enabled while native_account_delete is off, 503 migration_pending without 193. Idempotent.",
+      "note": "n0112 App Review 5.1.1(v). Body { confirm: \"DELETE\" }. Self only (session), refused in view-as and for staff (403 staff_account), 400 confirm_required, 404 not_enabled while native_account_delete is off, 503 migration_pending without 193. Idempotent. appleManualRevoke: true only when the account used Sign in with Apple and no token was stored: show how to remove the app in Apple Account settings.",
       "response": {
         "type": "object",
         "required": [
@@ -6827,6 +6827,9 @@
             ]
           },
           "signedOut": {
+            "type": "boolean"
+          },
+          "appleManualRevoke": {
             "type": "boolean"
           }
         }

@@ -1,3 +1,4 @@
+import { processAppleRevocations } from '@/lib/auth/apple-tokens';
 import { monitorCron } from '@/lib/sentry/cron';
 import { startCronRun } from '@/lib/observability/cron-run';
 import { requestIdOf } from '@/lib/observability/request-id';
@@ -1108,6 +1109,11 @@ async function run(request: Request) {
       cron.fail('run-together jobs', err);
     }
   }
+
+  // Sign in with Apple revocations that did not go through when the account was deleted, and tokens held for
+  // people who never joined. No query and no call without the Apple key env. Never throws (lib/auth/apple-tokens.ts).
+  const apple = await processAppleRevocations(supabase);
+  if (apple.revoked || apple.retry || apple.gaveUp) fired.push(`appleRevocations → ${apple.revoked} done, ${apple.retry} retry, ${apple.gaveUp} given up`);
 
   const testReminders = await dispatchDueTestReminders(supabase, now.toISOString());
   if (testReminders.sent) fired.push(`academyTestReminders → ${testReminders.sent}`);

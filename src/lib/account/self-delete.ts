@@ -4,6 +4,7 @@ import { isProtectedEmail } from '@/lib/constants';
 import { decrypt } from '@/lib/encryption';
 import { getValidStravaToken } from '@/lib/strava/enrich';
 import { stravaOAuthFetch } from '@/lib/outbound/strava-gateway';
+import { readAppleSub, releaseAppleIdentity } from '@/lib/auth/apple-tokens';
 import { WATCH_TABLES } from '@/lib/watch/schema';
 import { dropHistoryCursor } from '@/lib/garmin/history-schedule';
 import { deleteAuthUsersByEmail, softRemove, stravaLoginEmail } from '@/lib/admin/purge-athlete';
@@ -18,6 +19,9 @@ import { deleteAuthUsersByEmail, softRemove, stravaLoginEmail } from '@/lib/admi
  *  2. `anonymise_athlete(self)` (migration 193): name, contact, avatar, provider tokens,
  *     GPS traces, feed presence and web-push subscriptions go; the run numbers stay in
  *     coach and club stats under an anonymous name. It also marks a pending request done.
+ *  2b. Sign in with Apple: the stored token is queued for revocation and apple_sub erased, so the
+ *     same person can join again. The route asks Apple after it has answered; Apple being down
+ *     never fails a deletion (lib/auth/apple-tokens retries from the cron).
  *  3. `softRemove` (lib/admin/purge-athlete): status 'removed', so every club-facing read
  *     drops them; tokens and push subscriptions again (idempotent).
  *  4. Face-recognition rows (athlete_faces / detected_faces) deleted.
@@ -94,6 +98,8 @@ export interface SelfDeleteResult {
   garminRetriesCancelled?: number;
   /** The audit row in account_deletion_requests: an existing request closed, or a new one. */
   audit?: 'request_closed' | 'inserted' | 'failed';
+  /** Sign in with Apple: null = none on the account; 'queued' = we revoke it; 'manual' = no token stored, only the member can. */
+  apple?: 'queued' | 'manual' | null;
   failed: string[];
 }
 
@@ -254,9 +260,17 @@ export async function selfDeleteAccount(db: SupabaseClient, row: SelfRow, sessio
 
   failed.push(...(await eraseYouthData(db, row.id, [sessionEmail, row.email])));
 
+  const appleSub = await readAppleSub(db, row.id); // before anonymise: from migration 460 it erases this too
   if (!opts.resume) {
     const { error: rpcError } = await db.rpc('anonymise_athlete', { target: row.id, admin_id: null });
     if (rpcError) return { ok: false, error: `anonymise: ${rpcError.message}`, stravaDeauthorized, devicesRevoked: 0, authUsers: 0, failed };
+  }
+
+  let apple: SelfDeleteResult['apple'] = null;
+  if (appleSub) {
+    const released = await releaseAppleIdentity(db, appleSub);
+    apple = released.queued ? 'queued' : 'manual';
+    failed.push(...released.failed);
   }
 
   const soft = await softRemove(db, row.id);
@@ -285,5 +299,5 @@ export async function selfDeleteAccount(db: SupabaseClient, row: SelfRow, sessio
   if (audit === 'failed') failed.push('audit');
 
   const ok = failed.length === 0;
-  return { ok, ...(ok ? {} : { error: failed.join('; ') }), stravaDeauthorized, devicesRevoked, authUsers: auth.deleted, garminRetriesCancelled, audit, failed };
+  return { ok, ...(ok ? {} : { error: failed.join('; ') }), stravaDeauthorized, devicesRevoked, authUsers: auth.deleted, garminRetriesCancelled, audit, apple, failed };
 }

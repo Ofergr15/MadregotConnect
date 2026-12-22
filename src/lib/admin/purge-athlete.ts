@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { readAppleSub, releaseDeletedAppleAccount } from '@/lib/auth/apple-tokens';
 
 // Removing a member, the two ways (Ofer 10-21: "soft, and a sweeping delete so they're
 // in nothing — with a confirmation first"). Pure lists and the two operations; the route
@@ -7,7 +8,9 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 // SOFT: out of the club and nothing is pulled any more — status 'removed' (every
 // club-facing read already filters it), the Garmin / Strava connections dropped (the sync
 // reads everyone with credentials, whatever their status), push subscriptions gone. The
-// history stays, and an admin can bring them back from the same screen.
+// history stays, and an admin can bring them back from the same screen. Sign in with Apple is
+// left exactly as it is (apple_sub and its token): the account still exists, and a revoked
+// token can't be brought back. Only FULL and the member's own deletion revoke it.
 //
 // FULL: every row about them, in every table that has one, then the athlete row, then the
 // login. Measured against prod 10-21: these are the tables with a column that IS the
@@ -63,6 +66,7 @@ export async function softRemove(db: SupabaseClient, athleteId: string): Promise
 export async function purgeAthlete(db: SupabaseClient, a: { id: string; email: string | null; strava_athlete_id: number | null }): Promise<PurgeReport & { ok: boolean; error?: string }> {
   const removed: Record<string, number> = {};
   const failed: string[] = [];
+  const appleSub = await readAppleSub(db, a.id); // before the row goes
   for (const key of ABOUT_THEM_PAYLOAD_KEYS) {
     const { data, error } = await db.from('feed_items').delete().eq(`payload->>${key}`, a.id).select('id');
     if (error && !missing(error)) failed.push(`feed_items.payload.${key}`);
@@ -75,6 +79,7 @@ export async function purgeAthlete(db: SupabaseClient, a: { id: string; email: s
   }
   const { error } = await db.from('athletes').delete().eq('id', a.id);
   if (error) return { ok: false, error: error.message, removed, failed, authUsers: 0 };
+  await releaseDeletedAppleAccount(db, appleSub);
   // Their login: the real address, and the synthetic one a Strava sign-in made.
   const { deleted: authUsers, error: authError } = await deleteAuthUsersByEmail(db, [a.email, stravaLoginEmail(a.strava_athlete_id)]);
   if (authError) failed.push(`auth: ${authError}`);

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { invalidateToken } from '@/lib/auth-session';
+import { afterResponse, processAppleRevocations } from '@/lib/auth/apple-tokens';
 import { isFeatureEnabled } from '@/lib/features/server';
 import { notifyStaff } from '@/lib/notifications/staff';
 import { DELETED_EMAIL, anonymiseAvailable, selfDeleteAccount, selfDeleteRefusal, type SelfRow } from '@/lib/account/self-delete';
@@ -23,7 +24,9 @@ export const maxDuration = 60;
  *  - Migration 193 missing → 503 before anything is touched.
  *  - Idempotent: an already-anonymised row answers 200 { deleted: true, alreadyDeleted: true }.
  *
- * 200 → { deleted: true, alreadyDeleted?, stravaDeauthorized: boolean | null, signedOut: true }
+ * 200 → { deleted: true, alreadyDeleted?, stravaDeauthorized: boolean | null, signedOut: true, appleManualRevoke?: true }
+ * `appleManualRevoke` only when the account used Sign in with Apple and we hold no token to revoke: the
+ * app then points the member to their Apple Account settings (Apple TN3194).
  */
 export async function POST(request: Request) {
   const { denied, caller } = await resolveVerifiedCaller(request);
@@ -50,6 +53,7 @@ export async function POST(request: Request) {
     // Already anonymised. Redo the idempotent steps, so a call that failed half-way (login or
     // traces left) is finished by the retry instead of being answered "deleted".
     const again = await selfDeleteAccount(db, self, caller.email || null, { resume: true });
+    if (again.apple === 'queued') afterResponse(() => processAppleRevocations(db));
     if (!again.ok) {
       console.error('[account/delete] resume failed:', again.error);
       return NextResponse.json({ error: 'failed to delete', code: 'failed' }, { status: 500 });
@@ -62,13 +66,14 @@ export async function POST(request: Request) {
   }
 
   const r = await selfDeleteAccount(db, self, caller.email || null);
+  if (r.apple === 'queued') afterResponse(() => processAppleRevocations(db));
   if (!r.ok) {
     console.error('[account/delete] failed:', r.error);
     return NextResponse.json({ error: 'failed to delete', code: 'failed' }, { status: 500 });
   }
   if (token) invalidateToken(token);
   // Ids and counts only — never the name or the address.
-  console.log(`[account/delete] self-deleted ${self.id}:`, JSON.stringify({ devices: r.devicesRevoked, auth: r.authUsers, strava: r.stravaDeauthorized, garminRetries: r.garminRetriesCancelled, audit: r.audit, failed: r.failed }));
+  console.log(`[account/delete] self-deleted ${self.id}:`, JSON.stringify({ devices: r.devicesRevoked, auth: r.authUsers, strava: r.stravaDeauthorized, garminRetries: r.garminRetriesCancelled, audit: r.audit, apple: r.apple, failed: r.failed }));
 
   try {
     await notifyStaff({
@@ -82,5 +87,5 @@ export async function POST(request: Request) {
     });
   } catch { /* informational only */ }
 
-  return NextResponse.json({ deleted: true, stravaDeauthorized: r.stravaDeauthorized, signedOut: true });
+  return NextResponse.json({ deleted: true, stravaDeauthorized: r.stravaDeauthorized, signedOut: true, ...(r.apple === 'manual' ? { appleManualRevoke: true } : {}) });
 }

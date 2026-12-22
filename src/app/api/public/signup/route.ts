@@ -20,6 +20,8 @@ const allowFromIp = createRateLimiter(40, 60_000);
 import { hashStatusSecret, newStatusSecret } from '@/lib/onboarding/signup-status';
 import { testOnlyGroupIds } from '@/lib/athletes/test-accounts';
 import { stampSignupAppleSub, verifiedSignupAppleSub } from '@/lib/auth/apple-signup';
+import { appleAudiences } from '@/lib/auth/apple-identity';
+import { afterResponse, identityTokenClientId, rememberAppleAuthorization } from '@/lib/auth/apple-tokens';
 
 export const dynamic = 'force-dynamic';
 
@@ -92,7 +94,7 @@ async function recordMemberSubmission(
 
 export async function POST(request: Request) {
   try {
-    const body = (await request.json().catch(() => ({}))) as { email?: string; groupId?: string; fullName?: string; phone?: string; onb?: string; intake?: unknown; channel?: unknown; appleIdentityToken?: unknown; appleNonce?: unknown };
+    const body = (await request.json().catch(() => ({}))) as { email?: string; groupId?: string; fullName?: string; phone?: string; onb?: string; intake?: unknown; channel?: unknown; appleIdentityToken?: unknown; appleNonce?: unknown; appleAuthorizationCode?: unknown };
     const email = normaliseEmail(body.email || '');
     const ip = clientIp(request.headers);
     if (!allowFromIp(ip) || !allowSubmit(`${ip}|${email}`)) {
@@ -259,7 +261,12 @@ export async function POST(request: Request) {
     // pre-migration-422 → nothing stored, the signup is exactly as before.
     if (!insertError && created?.id && body.appleIdentityToken) {
       const appleSub = await verifiedSignupAppleSub(body);
-      if (appleSub) await stampSignupAppleSub(supabase, created.id, appleSub);
+      if (appleSub) {
+        await stampSignupAppleSub(supabase, created.id, appleSub);
+        // …and keep the means to revoke it if the account is one day deleted (lib/auth/apple-tokens).
+        const clientId = identityTokenClientId(body.appleIdentityToken, appleAudiences());
+        afterResponse(() => rememberAppleAuthorization(supabase, { sub: appleSub, clientId, code: body.appleAuthorizationCode, from: 'signup' }));
+      }
     }
 
     if (!insertError) {
