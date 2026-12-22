@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { hardReload, isStaleBundleError } from '@/lib/recover';
+import { hardReload, isStaleBundleError, reloadForStaleBundle } from '@/lib/recover';
 
 /**
  * The screen a user sees when something in the app threw.
@@ -88,7 +88,10 @@ export function CrashScreen({
   useEffect(() => {
     if (!stale) return;
     setWorking(true);
-    void hardReload();
+    // Guarded (lib/recover reloadForStaleBundle): a chunk still missing after the
+    // reload would otherwise reload this screen forever. Inside the guard the button
+    // comes back, and the button itself is not guarded.
+    void reloadForStaleBundle().then((reloading) => { if (!reloading) setWorking(false); });
   }, [stale]);
 
   return (

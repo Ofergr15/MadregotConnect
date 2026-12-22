@@ -8,6 +8,7 @@ import { isStandalone } from '@/lib/pwa';
 import { MAX_BATCH, type ClientEventKind } from '@/lib/bugs/client-events';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { watchVisibleWindow } from '@/lib/bugs/visible-window';
+import { isStaleBundleError, reloadForStaleBundle } from '@/lib/recover';
 
 /**
  * The half of the bug board that watches the browser.
@@ -120,8 +121,16 @@ const BLANK_EVENT = 'mc:blank';
 const CRASH_EVENT = 'mc:crash';
 
 const NETWORK_DROP = /^(Load failed|Failed to fetch|NetworkError when attempting to fetch resource\.?|The network connection was lost\.?)$/i;
+/**
+ * Safari's wording for a fetch the SERVICE WORKER could not answer: "FetchEvent.respondWith
+ * received an error: no-response: no-response :: [...]" (Serwist's NetworkOnly on /api and
+ * Supabase found no network) or "...: TypeError: Load failed". The same dropped request as
+ * NETWORK_DROP, wrapped once by the worker (R22 tickets 137, 147). sw.ts now answers those
+ * with a plain network error; this keeps workers still installed from older builds quiet.
+ */
+const SW_NETWORK_DROP = /^FetchEvent\.respondWith received an error\b/i;
 /** A fetch the network gave up on — not an exception in our code. */
-export const isNetworkDrop = (message: string) => NETWORK_DROP.test(message.trim());
+export const isNetworkDrop = (message: string) => NETWORK_DROP.test(message.trim()) || SW_NETWORK_DROP.test(message.trim());
 /** The first stack line that is ours ("/_next/…chunk.js:1:2345"), or "?" when the browser gave none. */
 export function firstFrame(r: unknown): string {
   const stack = r instanceof Error && typeof r.stack === 'string' ? r.stack : '';
@@ -216,11 +225,19 @@ export function ClientEventReporter() {
     };
 
     /* ── error ── an uncaught exception, or a promise nobody caught ───────── */
+    // A stale chunk that reaches window (a dynamic import outside any error boundary)
+    // left the page half-dead with nothing to recover it: CrashScreen only sees render
+    // errors (R22 ticket 156). Still recorded first; the reload's pagehide flushes it.
+    const recoverStale = (err: unknown) => {
+      if (isStaleBundleError(err)) void reloadForStaleBundle();
+    };
     const onError = (e: ErrorEvent) => {
       record('error', e.message || 'error');
+      recoverStale(e.error);
     };
     const onRejection = (e: PromiseRejectionEvent) => {
       const r = e.reason as unknown;
+      recoverStale(r);
       const message = r instanceof Error ? r.message : typeof r === 'string' ? r : 'unhandled rejection';
       // #126: Safari's "Load failed" (Chrome's "Failed to fetch") is a request the
       // network dropped. With the app in the background or the phone offline that is
