@@ -191,6 +191,8 @@ export const KIND_CATEGORY: Record<string, Category> = {
   content_report: 'management',
   group_change_request: 'management',
   academy_applicant: 'management',
+  // The manager's "תזכורת" to a coach with broken service promises (app/api/academy/reminders, Q-167 B4).
+  academy_service_reminder: 'management',
   // A trainee signed in with neither a coach nor a band (loop-notify notifyTraineeJoined).
   academy_band_missing_no_coach: 'management',
   problem_report: 'management',
