@@ -11,6 +11,7 @@ import { academyTraineesNotYours } from '@/lib/academy/pairing-server';
 import { COACH_ID } from '@/lib/constants';
 import { recordLegacyPlanWrite } from '@/lib/plan-builder/server';
 import { saveWorkoutsToLibrary } from '@/lib/workouts/library';
+import { normalizePlanStatus } from '@/lib/plans/plan-status';
 
 export const dynamic = 'force-dynamic';
 
@@ -45,6 +46,14 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Unknown coach_id' }, { status: 400 });
     }
 
+    // weekly_plans.status is the Postgres enum plan_status: an old client's 'published' is 'pushed',
+    // anything else outside the enum is a 400 here instead of a 22P02 → 500 from the write (R16).
+    // An explicit null is the default too, as an omitted status always was.
+    const checked = normalizePlanStatus(status ?? 'draft');
+    if (!checked.ok) {
+      return NextResponse.json({ error: checked.error, code: 'invalid_plan_status' }, { status: 400 });
+    }
+
     // A personal week for an academy trainee is their coaches' and the manager's
     // to write, not any staff account's (pairing-server.ts academyTraineesNotYours).
     if (athlete_id && (await academyTraineesNotYours(auth.user, [String(athlete_id)])).length) {
@@ -58,7 +67,7 @@ export async function POST(req: NextRequest) {
     const { data, error, existed } = await saveWeekPlanRow(supabase, {
       weekStart: String(week_start_date),
       parsed: parsed_workouts,
-      status,
+      status: checked.status,
       athleteId: athlete_id ? String(athlete_id) : null,
       originalInput: original_input || null,
       by: auth.user.athleteId ?? null,
@@ -276,6 +285,12 @@ export async function PUT(req: NextRequest) {
       );
     }
 
+    // Same enum check as POST (R16), before any read: 'published' → 'pushed', anything else → 400.
+    const checked = status ? normalizePlanStatus(status) : null;
+    if (checked && !checked.ok) {
+      return NextResponse.json({ error: checked.error, code: 'invalid_plan_status' }, { status: 400 });
+    }
+
     const supabase = createServerClient();
 
     // A trainee's personal row is their coaches' and the manager's, exactly as POST gates
@@ -292,7 +307,7 @@ export async function PUT(req: NextRequest) {
     }
 
     const updates: Record<string, unknown> = {};
-    if (status) updates.status = status;
+    if (checked?.ok) updates.status = checked.status;
     // Same normalization as POST — an edit must not strip the matcher hints.
     if (parsed_workouts) updates.parsed_workouts = normalizeParsedWorkouts(parsed_workouts);
 
