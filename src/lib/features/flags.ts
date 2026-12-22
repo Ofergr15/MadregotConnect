@@ -281,6 +281,10 @@ export const FEATURES = {
   coach_late: { label: 'מאמן מאחר: הזזת שעת האימון (אפליקציה)', defaultEnabled: false },
   /** Native per-runner data check for staff (watch/sync/data health + one fix action). */
   data_check: { label: 'בדיקת נתונים לרץ (אפליקציה)', defaultEnabled: false },
+  /** WEB-GAPS #6 (21.12): mark a runner injured or paused (or clear it) from the web coach-space runner card, through
+   *  PUT /api/athletes/[id]/availability; the state is read off GET /api/coach/roster. Staff only on the card (the route
+   *  also lets a runner mark themself; that is not this control). Native: Coach/RunnerView setAvailability. */
+  web_runner_availability: { label: 'סימון פציעה או הפסקה מכרטיס הרץ (אתר)', defaultEnabled: false },
   /** Native email sign-in polish: "הדבקת קוד" and the mailed magic link. Public (signed out). */
   signin_magic: { label: 'כניסה במייל: הדבקת קוד וקישור קסם (אפליקציה)', defaultEnabled: false },
   /** Native "כניסה עם Strava" on the sign-in screen. Public (signed out). */

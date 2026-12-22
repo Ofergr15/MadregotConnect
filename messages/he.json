@@ -13183,5 +13183,19 @@
       "שישי",
       "שבת"
     ]
+  },
+  "coachSpaceRunnerAvailability": {
+    "title": "זמינות",
+    "active": "פעילות רגילה",
+    "injured": "פציעה",
+    "paused": "בהפסקה",
+    "bySelf": "דיווח עצמי",
+    "byStaff": "סימון של הצוות",
+    "markInjured": "סימון פציעה",
+    "clearInjured": "ביטול סימון פציעה",
+    "markPaused": "סימון הפסקה",
+    "clearPaused": "ביטול סימון הפסקה",
+    "saved": "נשמר",
+    "failed": "השמירה לא הצליחה. אפשר לנסות שוב."
   }
 }
