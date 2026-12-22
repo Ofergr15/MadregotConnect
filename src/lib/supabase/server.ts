@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { cookies } from 'next/headers';
+import { DEFAULT_DB_TIMEOUT_MS, observedFetch } from '@/lib/supabase/observe';
 
 /**
  * Server-side Supabase client for use in Server Components and API routes.
@@ -51,6 +52,20 @@ export interface ServerClientOptions {
    * for the whole `revalidateSeconds` window. Only meaningful alongside it.
    */
   cacheTags?: string[];
+  /**
+   * Per-call timeout for database calls, in ms (lib/supabase/observe.ts). Default
+   * DEFAULT_DB_TIMEOUT_MS, or SUPABASE_DB_TIMEOUT_MS when set; 0 turns it off. Not
+   * applied with `revalidateSeconds`, so a Data Cache read is never given an abort signal.
+   */
+  timeoutMs?: number;
+}
+
+function dbTimeoutMs(options?: ServerClientOptions): number {
+  if (options?.revalidateSeconds !== undefined) return 0;
+  if (options?.timeoutMs !== undefined) return options.timeoutMs;
+  const raw = process.env.SUPABASE_DB_TIMEOUT_MS;
+  const env = raw ? Number(raw) : NaN;
+  return Number.isFinite(env) && env >= 0 ? env : DEFAULT_DB_TIMEOUT_MS;
 }
 
 export function createServerClient(options?: ServerClientOptions) {
@@ -63,7 +78,9 @@ export function createServerClient(options?: ServerClientOptions) {
         autoRefreshToken: false,
       },
       global: {
-        fetch: (url, fetchOptions = {}) => {
+        // Every database call is watched (failed reads, the silent 1000-row cap) and
+        // timed out — lib/supabase/observe.ts. The answer each call returns is unchanged.
+        fetch: observedFetch((url, fetchOptions = {}) => {
           if (options?.revalidateSeconds !== undefined) {
             return fetch(url, {
               ...fetchOptions,
@@ -74,7 +91,7 @@ export function createServerClient(options?: ServerClientOptions) {
             });
           }
           return fetch(url, { ...fetchOptions, cache: 'no-store' });
-        },
+        }, { timeoutMs: dbTimeoutMs(options) }),
       },
     }
   );
