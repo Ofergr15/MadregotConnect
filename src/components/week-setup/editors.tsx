@@ -20,7 +20,7 @@ import { Btn, Field, dm, dowOf, hh, inputCls, useDayNames } from './parts';
 
 type T = ReturnType<typeof useTranslations>;
 type Lang = 'he' | 'en';
-type Run = (p: Promise<boolean>) => Promise<boolean>;
+type Run = (p: Promise<boolean | string>) => Promise<boolean>;
 
 /** false = failed; a string = it went, and this is what the sender must know (who can see the post). */
 async function call(url: string, method: string, body: unknown): Promise<boolean | string> {

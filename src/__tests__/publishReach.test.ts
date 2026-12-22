@@ -90,7 +90,7 @@ describe('people', () => {
     mem.tables.app_settings.push({ key: 'content_drafts', updated_at: null, value: JSON.stringify([{
       id: 'd1', kind: 'messages', path: '/api/admin/publish/message', body: { text: 'אישי', audience: PEOPLE, push: false }, byId: null, byName: null, at: '2026-12-20', title: 'x',
     }]) });
-    const r = await decide(req('/api/admin/content/drafts', { id: 'd1', action: 'approve' }));
+    const r = (await decide(req('/api/admin/content/drafts', { id: 'd1', action: 'approve' }))) as Response;
     expect(r.status).toBe(400);
     expect(await r.json()).toMatchObject({ ...PEOPLE_NEED_PUSH });
     expect(drafts()).toHaveLength(1);
@@ -124,7 +124,7 @@ describe('packs', () => {
     mem.tables.app_settings.push({ key: 'content_drafts', updated_at: null, value: JSON.stringify([{
       id: 'd1', kind: 'messages', path: '/api/admin/publish/message', body: { text: 'לדבוקה', audience: PACKS, push: false }, byId: null, byName: null, at: '2026-12-20', title: 'x',
     }]) });
-    const r = await decide(req('/api/admin/content/drafts', { id: 'd1', action: 'approve' }));
+    const r = (await decide(req('/api/admin/content/drafts', { id: 'd1', action: 'approve' }))) as Response;
     expect(await r.json()).toMatchObject({ ok: true, result: { notice: CLUB_WIDE_NOTICE } });
   });
 });
