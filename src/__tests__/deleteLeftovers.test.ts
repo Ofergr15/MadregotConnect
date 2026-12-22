@@ -110,6 +110,8 @@ describe('self-delete', () => {
     expect(t().academy_candidates[0]).toMatchObject({ name: FORMER_MEMBER, goal: '10k', source: 'form', intake: null });
     expect(t().benchmark_results[0]).toMatchObject({ athlete_name: FORMER_MEMBER, time_seconds: 420 });
     expect(t().feedback[0]).toMatchObject({ athlete_email: null, message: 'bug' });
+    expect(row()!.strava_athlete_id).toBeNull(); // unique: kept, it would lock its owner out of Strava on coming back
+    expect(logins()).toEqual(['u-gil']);           // …and it was read for the login before it went
     expect(mails).toEqual([{ id: 'e1', athlete_id: ME, recipients: ['dana@example.test'] }]); // retention is the owner's call
     expect(othersOf()).toBe(others); // the same phone, and a notify_email that is Dana's, on somebody else's rows
   });
@@ -415,5 +417,37 @@ describe('self-delete and shared logins', () => {
     expect(r.ok).toBe(false);
     expect(logins()).toHaveLength(3);
     expect(t().athletes[0].name).toBe('Dana Levi');
+  });
+});
+
+describe('POST /api/admin/people/delete refuses an admin by an extra role too', () => {
+  const post = async (mode: string, id = ME) => {
+    const { POST } = await import('@/app/api/admin/people/delete/route');
+    const r = await POST(new Request('http://x', { method: 'POST', body: JSON.stringify({ athleteId: id, mode, confirmName: 'Dana Levi' }) }));
+    return [r.status, (await r.json()).error];
+  };
+  it.each(['soft', 'full'])('%s: refused to an admin, nothing changed; a super user may', async (mode) => {
+    admin.isSuperUser = false;
+    row()!.extra_roles = ['admin'];
+    const before = JSON.stringify(t());
+    expect(await post(mode)).toEqual([400, 'protected']);
+    expect(JSON.stringify(t())).toBe(before);
+    expect(logins()).toHaveLength(3);
+    admin.isSuperUser = true;
+    expect((await post(mode))[0]).toBe(200);
+  });
+  it('a primary-role admin and a super user stay refused even to a super user, and so does yourself', async () => {
+    row()!.role = 'admin';
+    expect(await post('full')).toEqual([400, 'protected']);
+    Object.assign(row()!, { role: 'runner', is_super_user: true });
+    expect(await post('full')).toEqual([400, 'protected']);
+    row()!.is_super_user = false; admin.athleteId = ME;
+    expect(await post('soft')).toEqual([400, 'yourself']);
+  });
+  it('an ordinary member is still removed and deleted', async () => {
+    admin.isSuperUser = false;
+    expect((await post('soft'))[0]).toBe(200);
+    expect((await post('full'))[0]).toBe(200);
+    expect(row()).toBeUndefined();
   });
 });

@@ -28,6 +28,8 @@ import {
 } from '@/lib/names/latin';
 import { mergeAthleteRows } from '@/lib/auth/merge-athletes';
 import { HANDOFF_TTL_MS, parseLoginState } from '@/lib/auth/login-handoff';
+import { releaseStravaFromDeleted } from '@/lib/account/release-strava';
+import { hasDeletedAddress } from '@/lib/account/deleted-proof';
 import { queuePendingStravaSignup } from '@/lib/signup-queue';
 import { deviceFromUa, recordOnbEvent } from '@/lib/onboarding/events';
 
@@ -291,7 +293,9 @@ export async function GET(request: Request) {
         .eq('strava_athlete_id', stravaId)
         .neq('id', invited.id)
         .maybeSingle();
-      if (clash) {
+      // Held by the row of an account that was deleted: free it, and there is no clash.
+      const freed = clash && hasDeletedAddress(clash) ? await releaseStravaFromDeleted(admin, stravaId) : 'none';
+      if (clash && freed !== 'released') {
         // The likely cause is known and now repairable on the spot: they pressed
         // "sign in with Strava" on the landing page before opening this link, and
         // login mode created a shell for them. The invite token names the real row
@@ -400,7 +404,7 @@ export async function GET(request: Request) {
         .select('garmin_auth')
         .eq('id', linkAthleteId)
         .maybeSingle();
-      const { error } = await supabase
+      const link = () => supabase
         .from('athletes')
         .update({
           strava_auth: encrypted,
@@ -416,6 +420,9 @@ export async function GET(request: Request) {
           ...(avatar ? { avatar_url: avatar } : {}),
         })
         .eq('id', linkAthleteId);
+      let { error } = await link();
+      // The unique Strava id is on another row. Only when that is a deleted member's row is it freed, once.
+      if (error?.code === '23505' && (await releaseStravaFromDeleted(supabase, stravaId)) === 'released') ({ error } = await link());
       if (error) {
         console.error('Failed to save Strava auth:', error);
         if (fromApp) return NextResponse.redirect(`${NATIVE_STRAVA_RETURN}?result=error`);
@@ -454,7 +461,21 @@ export async function GET(request: Request) {
       console.error('Strava login athlete lookup failed:', existingError);
       return NextResponse.redirect(new URL('/?strava=error&reason=lookup_failed', origin));
     }
-    const roster = (rosterRows || []) as unknown as IdentityRow[];
+    let roster = (rosterRows || []) as unknown as IdentityRow[];
+
+    // They deleted their account and came back: the old row still holds this Strava id. Free it and forget
+    // the row, so this is an ordinary sign-in by somebody the club does not know: a new row, waiting for
+    // approval. Somebody staff removed has their own address, and goes on exactly as before.
+    const dead = roster.find((r) => Number(r.strava_athlete_id) === Number(stravaId) && hasDeletedAddress(r));
+    if (dead) {
+      const freed = await releaseStravaFromDeleted(admin, stravaId);
+      if (freed === 'error') {
+        // Going on would sign them into the dead row.
+        console.error(`[auth-debug:${debugId}] callback:deleted_row_not_freed`);
+        return NextResponse.redirect(new URL('/?strava=error&reason=lookup_failed', origin));
+      }
+      if (freed === 'released') roster = roster.filter((r) => r.id !== dead.id);
+    }
 
     // Rows that claim THIS Strava identity: the id itself, or the synthetic
     // address derived from it. Both are certain; a duplicate is normally in here
