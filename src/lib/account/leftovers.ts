@@ -42,7 +42,8 @@ export const COPIES: readonly Copy[] = [
     also: (r) => (r.status === 'pending' ? { rejected_at: new Date().toISOString(), rejected_by: 'account-deleted' } : {}),
   },
   // The form's answers hold the first and last name, and health answers.
-  { table: 'athletes', key: 'id', blank: { academy_intake: null } },
+  // The Strava id: it is unique, so keeping it locks its owner out of Strava if they join again.
+  { table: 'athletes', key: 'id', blank: { academy_intake: null, strava_athlete_id: null } },
   { table: 'academy_candidates', key: 'athlete_id', blank: { name: FORMER_MEMBER, email: null, phone: null, intake: null } },
   { table: 'feedback', key: 'athlete_id', blank: { athlete_name: FORMER_MEMBER, athlete_email: null } },
   { table: 'benchmark_results', key: 'athlete_id', blank: { athlete_name: FORMER_MEMBER } },
