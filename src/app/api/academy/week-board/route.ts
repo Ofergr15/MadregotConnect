@@ -28,6 +28,9 @@ import { planRowsFilter } from '@/lib/plans/scope';
 import { watchDates } from '@/lib/academy/day-cards';
 import { isCalendarDate } from '@/lib/calendar-date';
 import { strengthRowFields, strengthVerdictsByDate } from '@/lib/academy/strength-rows-server';
+import { isFeatureEnabled } from '@/lib/features/server';
+import { callerMaySeePain } from '@/lib/feedback/pain-server';
+import { loadWeekMonitoring } from '@/lib/academy/monitoring-server';
 
 export const dynamic = 'force-dynamic';
 
@@ -90,6 +93,16 @@ export async function GET(request: Request) {
       .catch((err) => {
         console.error('week-board loads failed (the week still answers):', err);
         return null;
+      });
+    // Monitoring (flag academy_monitoring_v1, resolved for the caller): the trainee's RPE and pain
+    // per day. Only to the trainee and to staff inside this trainee's pain scope (staffMaySeePain:
+    // their coach, the academy manager, admin) — `mayCoach` lets an academy manager open a club
+    // runner's board, and pain is not theirs to read there. Any doubt is "off".
+    const monitoringOnP = isFeatureEnabled('academy_monitoring_v1', caller.athleteId)
+      .then(async on => on && (await callerMaySeePain(supabase, caller, athleteId)) !== null)
+      .catch((err) => {
+        console.error('week-board monitoring gate failed (off):', err);
+        return false;
       });
     const [report, deliveries, me, thresholds, loads, feeds, test, planRows] = await Promise.all([
       computeAcademyWeekAdherence({ weekStart, onlyAthleteId: athleteId, keepDetail: true }),
@@ -159,6 +172,19 @@ export async function GET(request: Request) {
       console.error('week-board marks failed (the week still answers):', err);
       return null;
     });
+    const unmatchedRuns = report.athletes[0]?.week.unmatched ?? [];
+    const monitoringP = monitoringOnP.then(on => (on
+      ? loadWeekMonitoring(supabase, {
+        athleteId, weekStart, weekEnd,
+        activityIds: [
+          ...rows.filter(r => r.completed && r.actual?.id).map(r => String(r.actual!.id)),
+          ...unmatchedRuns.map(a => String(a.id)),
+        ],
+      }).catch((err) => {
+        console.error('week-board monitoring failed (the week still answers):', err);
+        return null;
+      })
+      : null));
 
     // FX-1: a done strength row carries the logged session that closed it (the trainee home's rule,
     // lib/academy/strength-rows-server.ts), gated on the caller's strength_training flag. Read beside the
@@ -187,7 +213,7 @@ export async function GET(request: Request) {
     const loadT = loads ? thresholdOn(today, loads.tests)?.thresholdSec ?? null : null;
     const parsed = rows.map(r => r.detail?.workout).filter(Boolean) as ParsedWorkout[];
     const estimate = restateOptions(planEstimateOptions(parsed), scale);
-    const [marks, strengthByDate] = await Promise.all([marksP, strengthP]);
+    const [marks, strengthByDate, monitoring] = await Promise.all([marksP, strengthP, monitoringP]);
     /** Each row's planned ⚡ unrounded, for the week's sum. */
     const planRaw: number[] = [];
 
@@ -241,12 +267,14 @@ export async function GET(request: Request) {
         ...(optional ? { optional: true } : {}),
         ...(graded.excuse ? { excuse: graded.excuse } : {}),
         ...strengthRowFields(row, strengthByDate),
+        // Absent unless the monitoring flag is on for the caller (older clients read no new key).
+        ...(monitoring ? monitoring.forDay(row.date, row.completed && activityId ? [activityId] : []) : {}),
       };
     });
 
     // The week's runs no session claimed — a run on a rest day, the second run of a day:
     // their own rows ("ריצה לא מתוכננת"), in the done km, time and ⚡ (issue 25).
-    const unplanned = (report.athletes[0]?.week.unmatched ?? []).map(a => ({
+    const unplanned = unmatchedRuns.map(a => ({
       activityId: String(a.id),
       date: a.date,
       distanceM: a.distance || null,
@@ -291,7 +319,10 @@ export async function GET(request: Request) {
         doneLoad: loads ? Math.round(doneLoadSum) : null,
       },
       workouts,
-      restDays: restDaysOf(weekStart, workouts.map(w => w.date)),
+      restDays: restDaysOf(weekStart, workouts.map(w => w.date)).map(d => (monitoring
+        // A rest day's RPE / pain: its self-report, a pain report, or a run no session claimed.
+        ? { ...d, ...monitoring.forDay(d.date, unplanned.filter(u => u.date === d.date).map(u => u.activityId)) }
+        : d)),
       unplanned,
       // The ⚡ tile only on numbers that mean something: not on a broken feed, not while
       // runs are still being priced.

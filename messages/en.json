@@ -8693,6 +8693,8 @@
     "reasonMissed": "✕ Not done — {n} workouts in a row",
     "reasonPain": "🩹 Pain reported",
     "reasonPainDetail": "🩹 Pain reported · {detail}",
+    "reasonRpeHigh": "⚠ High RPE — {n} days above 8 in the last week",
+    "reasonNewPain": "🩹 New pain report · severity {severity}/10",
     "reasonReply": "💬 Asked for a reply",
     "reasonReplyQuote": "💬 Asked for a reply · \"{quote}\"",
     "reasonFast": "⚠️ Faster than the plan",

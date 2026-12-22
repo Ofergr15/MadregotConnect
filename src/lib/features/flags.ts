@@ -911,6 +911,11 @@ export const FEATURES = {
   /** social-v1 T7: admin photo editing polish: undo toast, optimistic cover, tile cover, pin menu (same photo routes and
    *  their admin checks). Off = photo editing as before. */
   native_photo_admin: { label: 'תמונות: עריכת מנהלים — ביטול, תמונת שער והצמדה (אפליקציה)', defaultEnabled: false },
+  /** Monitoring step 1 (MONITORING-SPEC §5 #1): GET /api/academy/week-board rows carry the trainee's reported RPE
+   *  (`rpe`: self-report wins, else the run questionnaire) and the day's pain (`pain`: self-report + pain_reports opened
+   *  that day); GET /api/academy/coach-today adds the `rpeHigh` (RPE > 8 on 2+ days in 7) and `newPain` (an open, unseen
+   *  pain report) reasons. Resolved for the CALLER; self or pain-scoped staff only. Off = none of these fields exist. */
+  academy_monitoring_v1: { label: 'אקדמיה: מעקב RPE וכאב בלוח השבוע ובהיום של המאמן', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;

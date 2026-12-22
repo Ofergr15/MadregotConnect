@@ -86,6 +86,19 @@ vi.mock('@/lib/stream/server', () => ({
 let db: ReturnType<typeof createMemoryDb>;
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
 
+// academy_monitoring_v1 (lib/academy/monitoring.ts): off unless a test turns it on; the pain scope
+// (lib/feedback/pain.ts staffMaySeePain) is the trainee and their coach here.
+let monitoringOn = false;
+vi.mock('@/lib/features/server', async (orig) => ({
+  ...(await orig<typeof import('@/lib/features/server')>()),
+  isFeatureEnabled: async (key: string) => key === 'academy_monitoring_v1' && monitoringOn,
+}));
+let painScope = (c: { athleteId: string | null }) => (c.athleteId === TRAINEE ? 'owner' : c.athleteId === COACH ? 'staff' : null);
+vi.mock('@/lib/feedback/pain-server', async (orig) => ({
+  ...(await orig<typeof import('@/lib/feedback/pain-server')>()),
+  callerMaySeePain: async (_db: unknown, c: { athleteId: string | null }) => painScope(c),
+}));
+
 const { GET } = await import('@/app/api/academy/week-board/route');
 const get = () => GET(new Request(`http://x/api/academy/week-board?athleteId=${TRAINEE}&weekStart=${SUN}`));
 
@@ -96,7 +109,9 @@ const SCHEMA: Record<string, string[]> = {
   athletes: ['id', 'group_id', 'name', 'academy_coach_id', 'gender'],
   workout_deliveries: ['athlete_id', 'workout_date', 'status', 'plan_id', 'workout_key'],
   weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'status'],
-  workout_feedback: ['athlete_id', 'garmin_activity_id', 'feel', 'comment'],
+  workout_feedback: ['athlete_id', 'garmin_activity_id', 'feel', 'comment', 'difficulty', 'pain', 'pain_detail'],
+  academy_trainee_reports: ['athlete_id', 'workout_date', 'rpe', 'pain', 'pain_area', 'pain_level'],
+  pain_reports: ['id', 'athlete_id', 'created_at', 'area', 'side', 'severity', 'effect', 'status', 'seen_at'],
   academy_workout_feedback: ['athlete_id', 'workout_date'],
   activity_loads: ['activity_id', 'athlete_id', 'activity_date', 'load', 'source', 'threshold_sec', 'basis_test_date', 'formula_version', 'computed_at'],
 };
@@ -132,6 +147,7 @@ const as = (athleteId: string, extra: Record<string, unknown> = {}) =>
   caller.mockResolvedValue({ denied: null, caller: { athleteId, isStaff: athleteId !== TRAINEE, isSuperUser: false, role: 'runner', ...extra } });
 
 beforeEach(() => {
+  monitoringOn = false;
   seed();
   as(TRAINEE);
   thread = async () => [
@@ -274,5 +290,94 @@ describe('the v2 week', () => {
     const body = await (await get()).json();
     expect(body.workouts[0].load).toBeGreaterThan(0);
     expect(db.log.some(l => l.op !== 'select')).toBe(false);
+  });
+});
+
+describe('monitoring: RPE and pain on the rows (academy_monitoring_v1)', () => {
+  const seedMonitoring = () => {
+    // Sunday: the self-report says 7, the questionnaire 9 — the self-report wins.
+    db.tables.workout_feedback.find(f => f.garmin_activity_id === 111)!.difficulty = 9;
+    // Monday: no self-report; the questionnaire's 6, and its pain.
+    Object.assign(db.tables.workout_feedback.find(f => f.garmin_activity_id === 222)!, { difficulty: 6, pain: true, pain_detail: 'ברך' });
+    db.tables.academy_trainee_reports.push(
+      { athlete_id: TRAINEE, workout_date: SUN, rpe: 7, pain: false, pain_area: null, pain_level: null },
+      // Wednesday is a rest day: a self-report with pain still shows.
+      { athlete_id: TRAINEE, workout_date: addDays(SUN, 3), rpe: 3, pain: true, pain_area: 'shin', pain_level: 4 },
+    );
+    db.tables.pain_reports.push(
+      { id: 'pr-tue', athlete_id: TRAINEE, created_at: `${TUE}T09:00:00Z`, area: 'knee', side: 'left', severity: 6, effect: 'stopped', status: 'open', seen_at: null },
+      { id: 'pr-gone', athlete_id: TRAINEE, created_at: `${TUE}T10:00:00Z`, area: 'hip', side: null, severity: 3, effect: 'none', status: 'withdrawn', seen_at: null },
+    );
+  };
+
+  it('flag off: no rpe or pain key anywhere, and no monitoring read', async () => {
+    seedMonitoring();
+    const body = await (await get()).json();
+    for (const w of body.workouts) {
+      expect(w).not.toHaveProperty('rpe');
+      expect(w).not.toHaveProperty('pain');
+    }
+    for (const d of body.restDays) expect(d).toEqual({ date: d.date, rest: true });
+    expect(db.log.some(l => l.table === 'academy_trainee_reports' || l.table === 'pain_reports')).toBe(false);
+  });
+
+  it('flag on, for the coach: each day its RPE (self-report first) and pain', async () => {
+    monitoringOn = true;
+    seedMonitoring();
+    as(COACH);
+    const body = await (await get()).json();
+    const [sun, mon, tue, thu] = body.workouts;
+    expect(sun.rpe).toEqual({ value: 7, source: 'report' });
+    expect(sun.pain).toBeNull();
+    expect(mon.rpe).toEqual({ value: 6, source: 'feedback' });
+    expect(mon.pain).toEqual({ reported: true, level: null, area: 'ברך', reports: [] });
+    expect(tue.rpe).toBeNull();
+    expect(tue.pain).toEqual({ reported: false, level: null, area: null, reports: [{ id: 'pr-tue', area: 'knee', side: 'left', severity: 6, effect: 'stopped', status: 'open' }] });
+    expect(thu.rpe).toBeNull();
+    const wed = body.restDays.find((d: { date: string }) => d.date === addDays(SUN, 3));
+    expect(wed).toEqual({ date: addDays(SUN, 3), rest: true, rpe: { value: 3, source: 'report' }, pain: { reported: true, level: 4, area: 'shin', reports: [] } });
+    // Reading is not seeing: nothing is stamped.
+    expect(db.log.some(l => l.op !== 'select' && (l.table === 'pain_reports' || l.table === 'academy_trainee_reports'))).toBe(false);
+  });
+
+  it('flag on, for the trainee: their own', async () => {
+    monitoringOn = true;
+    seedMonitoring();
+    const body = await (await get()).json();
+    expect(body.workouts[0].rpe).toEqual({ value: 7, source: 'report' });
+  });
+
+  it('flag on, but outside the pain scope (an academy manager on a club runner): no new keys', async () => {
+    monitoringOn = true;
+    seedMonitoring();
+    as(COACH);
+    painScope = () => null;
+    try {
+      const body = await (await get()).json();
+      expect(body.workouts[0]).not.toHaveProperty('rpe');
+      expect(body.workouts[0]).not.toHaveProperty('pain');
+    } finally {
+      painScope = (c) => (c.athleteId === TRAINEE ? 'owner' : c.athleteId === COACH ? 'staff' : null);
+    }
+  });
+
+  it('flag on, a stranger is still 403', async () => {
+    monitoringOn = true;
+    as(STRANGER);
+    expect((await get()).status).toBe(403);
+  });
+
+  it('without migrations 188 / 191 the week answers, with nothing reported', async () => {
+    monitoringOn = true;
+    const { academy_trainee_reports: _a, pain_reports: _p, ...rest } = SCHEMA;
+    const rows = db.tables;
+    db = createMemoryDb({ schema: rest });
+    for (const t of Object.keys(rest)) db.tables[t].push(...rows[t]);
+    as(COACH);
+    const res = await get();
+    expect(res.status).toBe(200);
+    const [sun] = (await res.json()).workouts;
+    expect(sun.rpe).toBeNull();
+    expect(sun.pain).toBeNull();
   });
 });
