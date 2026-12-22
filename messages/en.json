@@ -1451,6 +1451,7 @@
     "switchToGarmin": "Switch to Garmin",
     "deleteAthlete": "Delete Athlete",
     "deleteConfirm": "Are you sure you want to remove {name}? This action cannot be undone.",
+    "deleteFailed": "The delete did not go through. You can try again.",
     "noAthletes": "No athletes found",
     "noAthletesStatus": "No athletes with this status",
     "inviteFirst": "Invite your first athlete to get started",

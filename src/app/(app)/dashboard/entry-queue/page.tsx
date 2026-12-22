@@ -164,6 +164,7 @@ export default function EntryQueuePage() {
   // buttons are 44px apart, and the second tap has to be a different-looking button
   // in a different place — not the same spot the first tap was in.
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
+  const [removeRefusal, setRemoveRefusal] = useState<Record<string, string>>({});
   const [removeResult, setRemoveResult] = useState<Record<string, 'removed' | 'restored' | 'failed' | null>>({});
 
   const allMembers = useMemo(() => data?.members || [], [data]);
@@ -390,6 +391,8 @@ export default function EntryQueuePage() {
         mutate();
         mutateMaintenance();
       } else {
+        const answer = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
+        setRemoveRefusal((prev) => ({ ...prev, [member.id]: answer.code && answer.error ? answer.error : '' }));
         setRemoveResult((prev) => ({ ...prev, [member.id]: 'failed' }));
       }
     } catch {
@@ -1158,7 +1161,7 @@ export default function EntryQueuePage() {
                       ? t('removeDone')
                       : removeResult[m.id] === 'restored'
                         ? t('restoreDone')
-                        : t('resultFailed')}
+                        : removeRefusal[m.id] || t('resultFailed')}
                   </p>
                 )}
 

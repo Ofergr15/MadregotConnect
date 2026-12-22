@@ -1,6 +1,10 @@
 import { NextResponse, after } from 'next/server';
 import { randomBytes } from 'crypto';
 import { createServerClient } from '@/lib/supabase/server';
+import { removeOwnLogins } from '@/lib/admin/logins';
+import { athleteDeleteBlock, deleteTargetRefusal, isReferenceError, UNKNOWN_BLOCK } from '@/lib/admin/delete-guard';
+import { hasDeletedAddress } from '@/lib/account/deleted-proof';
+import { DELETED_NO_RESTORE } from '@/lib/admin/entry-queue';
 import { APP_URL, COACH_ID, isProtectedEmail } from '@/lib/constants';
 import { groupDisplayName, israelToday } from '@/lib/utils';
 import { syncClubFollows } from '@/lib/follows/club-sync';
@@ -315,6 +319,13 @@ export async function PUT(request: Request) {
       return NextResponse.json({ error }, { status: code });
     }
 
+    // The other way back into the club: same rule as the restore button (entry-queue/remove).
+    if (status && status !== 'removed') {
+      const { data: row, error: rowError } = await supabase.from('athletes').select('id, email').eq('id', id).maybeSingle();
+      if (rowError) throw rowError;
+      if (row && hasDeletedAddress(row)) return NextResponse.json({ error: DELETED_NO_RESTORE, code: 'deleted_account' }, { status: 409 });
+    }
+
     const updates: Record<string, unknown> = {};
     if (groupId !== undefined) {
       updates.group_id = groupId;
@@ -398,13 +409,15 @@ export async function DELETE(request: Request) {
     // Never allow deleting a protected account (e.g. the club/admin account).
     let { data: target, error: targetError } = await supabase
       .from('athletes')
-      .select('email, approved, onboarding_status')
+      .select('email, approved, onboarding_status, strava_athlete_id, role, extra_roles, is_super_user')
       .eq('id', id)
       .eq('coach_id', DEMO_COACH_ID)
       .maybeSingle();
     if (targetError) {
       // A schema without onboarding_status: the target reads as an ordinary member.
-      ({ data: target } = (await supabase.from('athletes').select('email, approved').eq('id', id).eq('coach_id', DEMO_COACH_ID).maybeSingle()) as unknown as { data: typeof target });
+      ({ data: target, error: targetError } = (await supabase.from('athletes').select('email, approved, strava_athlete_id, role, extra_roles, is_super_user').eq('id', id).eq('coach_id', DEMO_COACH_ID).maybeSingle()) as unknown as { data: typeof target; error: typeof targetError });
+      // Not knowing who this is means not knowing their login: stop, rather than delete around it.
+      if (targetError) throw targetError;
     }
 
     // Deleting a person is a club decision, not any staff session's (launch BL9 / N8a).
@@ -417,6 +430,24 @@ export async function DELETE(request: Request) {
         { error: 'This account is protected and cannot be deleted.' },
         { status: 403 }
       );
+    }
+
+    // An admin is deleted only by a super user, and nobody deletes themselves here (POST /api/account/delete).
+    const refusal = deleteTargetRefusal(user, id, target ?? null);
+    if (refusal) return NextResponse.json(refusal, { status: 403 });
+
+    // Would the database refuse? Asked before the login goes, or the member would be left without one.
+    if (target) {
+      const block = await athleteDeleteBlock(supabase, id);
+      if (block.error) throw new Error(`references not read: ${block.error}`);
+      if (block.blocked) return NextResponse.json({ error: block.blocked, code: 'blocked' }, { status: 409 });
+    }
+
+    // Their login before anything else (lib/admin/logins says why): it fails → nothing was deleted, try
+    // again. No target (wrong id, another coach's row) → the delete below matches nothing, so no login goes.
+    if (target) {
+      const loginError = await removeOwnLogins(supabase, { id, email: target.email, strava_athlete_id: target.strava_athlete_id });
+      if (loginError) throw new Error(`login not removed: ${loginError}`);
     }
 
     // The funnel card that pointed at this person is archived first (launch N16): deleting
@@ -441,6 +472,7 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ success: true });
   } catch (error) {
     console.error('Failed to delete athlete:', error);
+    if (isReferenceError(error)) return NextResponse.json({ error: UNKNOWN_BLOCK, code: 'blocked' }, { status: 409 });
     return NextResponse.json(
       { error: 'Failed to delete athlete' },
       { status: 500 }
