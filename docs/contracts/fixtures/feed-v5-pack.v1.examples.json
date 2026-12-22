@@ -1,0 +1,1098 @@
+{
+ "normal": {
+  "packId": "22222222-2222-4222-8222-222222222222",
+  "name": "SUB 2:35",
+  "packNumber": 2,
+  "week": "2026-12-20",
+  "today": "2026-12-22",
+  "members": 11,
+  "planReason": null,
+  "days": [
+   {
+    "date": "2026-12-20",
+    "dayOfWeek": 0,
+    "status": "past",
+    "workout": {
+     "title": "קלה 8 ק״מ",
+     "type": "easy",
+     "optional": false,
+     "plannedKm": 8,
+     "paceSec": 295
+    },
+    "ran": {
+     "reason": null,
+     "value": {
+      "count": 9,
+      "of": 11
+     }
+    }
+   },
+   {
+    "date": "2026-12-21",
+    "dayOfWeek": 1,
+    "status": "past",
+    "workout": null,
+    "ran": {
+     "reason": null,
+     "value": {
+      "count": 2,
+      "of": 11
+     }
+    }
+   },
+   {
+    "date": "2026-12-22",
+    "dayOfWeek": 2,
+    "status": "today",
+    "workout": {
+     "title": "טמפו 2+8+2",
+     "type": "tempo",
+     "optional": false,
+     "plannedKm": 12,
+     "paceSec": 255
+    },
+    "ran": {
+     "reason": null,
+     "value": {
+      "count": 8,
+      "of": 11
+     }
+    }
+   },
+   {
+    "date": "2026-12-23",
+    "dayOfWeek": 3,
+    "status": "future",
+    "workout": {
+     "title": "מהירות 6×1000",
+     "type": "intervals",
+     "optional": false,
+     "plannedKm": 10,
+     "paceSec": 235
+    },
+    "ran": null
+   },
+   {
+    "date": "2026-12-24",
+    "dayOfWeek": 4,
+    "status": "future",
+    "workout": null,
+    "ran": null
+   },
+   {
+    "date": "2026-12-25",
+    "dayOfWeek": 5,
+    "status": "future",
+    "workout": {
+     "title": "ארוכה 22 ק״מ",
+     "type": "long_run",
+     "optional": false,
+     "plannedKm": 22,
+     "paceSec": 290
+    },
+    "ran": null
+   },
+   {
+    "date": "2026-12-26",
+    "dayOfWeek": 6,
+    "status": "future",
+    "workout": null,
+    "ran": null
+   }
+  ],
+  "attendance": {
+   "reason": null,
+   "value": {
+    "ran": 17,
+    "due": 22,
+    "pct": 77,
+    "change": {
+     "reason": null,
+     "value": {
+      "ran": 1,
+      "points": 4
+     }
+    }
+   }
+  },
+  "accuracy": {
+   "reason": null,
+   "value": {
+    "pct": 86,
+    "through": "2026-12-20",
+    "change": {
+     "reason": null,
+     "value": {
+      "points": 1,
+      "through": "2026-12-20"
+     }
+    }
+   }
+  },
+  "trend": {
+   "reason": null,
+   "value": {
+    "points": [
+     {
+      "weekStart": "2026-11-15",
+      "pct": 79,
+      "reason": null
+     },
+     {
+      "weekStart": "2026-11-22",
+      "pct": 82,
+      "reason": null
+     },
+     {
+      "weekStart": "2026-11-29",
+      "pct": 81,
+      "reason": null
+     },
+     {
+      "weekStart": "2026-12-06",
+      "pct": 84,
+      "reason": null
+     },
+     {
+      "weekStart": "2026-12-13",
+      "pct": 85,
+      "reason": null
+     },
+     {
+      "weekStart": "2026-12-20",
+      "pct": 86,
+      "reason": null
+     }
+    ]
+   }
+  },
+  "volume": {
+   "reason": null,
+   "value": {
+    "km": 76,
+    "runs": 9,
+    "through": "2026-12-20",
+    "change": {
+     "reason": null,
+     "value": {
+      "km": 5,
+      "runs": 1,
+      "through": "2026-12-20"
+     }
+    }
+   }
+  },
+  "histogram": {
+   "reason": null,
+   "value": {
+    "through": "2026-12-20",
+    "bands": [
+     {
+      "from": 0,
+      "to": 60,
+      "count": 0
+     },
+     {
+      "from": 60,
+      "to": 70,
+      "count": 1
+     },
+     {
+      "from": 70,
+      "to": 80,
+      "count": 1
+     },
+     {
+      "from": 80,
+      "to": 90,
+      "count": 4
+     },
+     {
+      "from": 90,
+      "to": 100,
+      "count": 3
+     }
+    ]
+   }
+  },
+  "mine": {
+   "reason": null,
+   "value": {
+    "pct": 91,
+    "sessions": 2
+   }
+  }
+ },
+ "week": {
+  "packId": "22222222-2222-4222-8222-222222222222",
+  "name": "SUB 2:35",
+  "packNumber": 2,
+  "week": "2026-12-13",
+  "today": "2026-12-22",
+  "members": 11,
+  "planReason": null,
+  "days": [
+   {
+    "date": "2026-12-13",
+    "dayOfWeek": 0,
+    "status": "past",
+    "workout": {
+     "title": "קלה 8 ק״מ",
+     "type": "easy",
+     "optional": false,
+     "plannedKm": 8,
+     "paceSec": 295
+    },
+    "ran": {
+     "reason": null,
+     "value": {
+      "count": 8,
+      "of": 11
+     }
+    }
+   },
+   {
+    "date": "2026-12-14",
+    "dayOfWeek": 1,
+    "status": "past",
+    "workout": null,
+    "ran": {
+     "reason": null,
+     "value": {
+      "count": 1,
+      "of": 11
+     }
+    }
+   },
+   {
+    "date": "2026-12-15",
+    "dayOfWeek": 2,
+    "status": "past",
+    "workout": {
+     "title": "טמפו 2+8+2",
+     "type": "tempo",
+     "optional": false,
+     "plannedKm": 12,
+     "paceSec": 255
+    },
+    "ran": {
+     "reason": null,
+     "value": {
+      "count": 8,
+      "of": 11
+     }
+    }
+   },
+   {
+    "date": "2026-12-16",
+    "dayOfWeek": 3,
+    "status": "past",
+    "workout": {
+     "title": "מהירות 6×1000",
+     "type": "intervals",
+     "optional": false,
+     "plannedKm": 10,
+     "paceSec": 235
+    },
+    "ran": {
+     "reason": null,
+     "value": {
+      "count": 9,
+      "of": 11
+     }
+    }
+   },
+   {
+    "date": "2026-12-17",
+    "dayOfWeek": 4,
+    "status": "past",
+    "workout": null,
+    "ran": {
+     "reason": null,
+     "value": {
+      "count": 2,
+      "of": 11
+     }
+    }
+   },
+   {
+    "date": "2026-12-18",
+    "dayOfWeek": 5,
+    "status": "past",
+    "workout": {
+     "title": "ארוכה 22 ק״מ",
+     "type": "long_run",
+     "optional": false,
+     "plannedKm": 22,
+     "paceSec": 290
+    },
+    "ran": {
+     "reason": null,
+     "value": {
+      "count": 10,
+      "of": 11
+     }
+    }
+   },
+   {
+    "date": "2026-12-19",
+    "dayOfWeek": 6,
+    "status": "past",
+    "workout": null,
+    "ran": {
+     "reason": null,
+     "value": {
+      "count": 3,
+      "of": 11
+     }
+    }
+   }
+  ],
+  "attendance": {
+   "reason": null,
+   "value": {
+    "ran": 35,
+    "due": 44,
+    "pct": 80,
+    "change": {
+     "reason": null,
+     "value": {
+      "ran": 2,
+      "points": 5
+     }
+    }
+   }
+  },
+  "accuracy": {
+   "reason": null,
+   "value": {
+    "pct": 85,
+    "through": "2026-12-19",
+    "change": {
+     "reason": null,
+     "value": {
+      "points": 1,
+      "through": "2026-12-19"
+     }
+    }
+   }
+  },
+  "trend": {
+   "reason": null,
+   "value": {
+    "points": [
+     {
+      "weekStart": "2026-11-08",
+      "pct": null,
+      "reason": "too_few"
+     },
+     {
+      "weekStart": "2026-11-15",
+      "pct": 79,
+      "reason": null
+     },
+     {
+      "weekStart": "2026-11-22",
+      "pct": 82,
+      "reason": null
+     },
+     {
+      "weekStart": "2026-11-29",
+      "pct": 81,
+      "reason": null
+     },
+     {
+      "weekStart": "2026-12-06",
+      "pct": 84,
+      "reason": null
+     },
+     {
+      "weekStart": "2026-12-13",
+      "pct": 85,
+      "reason": null
+     }
+    ]
+   }
+  },
+  "volume": {
+   "reason": null,
+   "value": {
+    "km": 489,
+    "runs": 38,
+    "through": "2026-12-18",
+    "change": {
+     "reason": "too_few",
+     "value": null
+    }
+   }
+  },
+  "histogram": {
+   "reason": null,
+   "value": {
+    "through": "2026-12-19",
+    "bands": [
+     {
+      "from": 0,
+      "to": 60,
+      "count": 0
+     },
+     {
+      "from": 60,
+      "to": 70,
+      "count": 1
+     },
+     {
+      "from": 70,
+      "to": 80,
+      "count": 2
+     },
+     {
+      "from": 80,
+      "to": 90,
+      "count": 5
+     },
+     {
+      "from": 90,
+      "to": 100,
+      "count": 3
+     }
+    ]
+   }
+  },
+  "mine": {
+   "reason": null,
+   "value": {
+    "pct": 88,
+    "sessions": 4
+   }
+  }
+ },
+ "small": {
+  "packId": "33333333-3333-4333-8333-333333333333",
+  "name": "SUB 2:45",
+  "packNumber": 3,
+  "week": "2026-12-20",
+  "today": "2026-12-22",
+  "members": 3,
+  "planReason": null,
+  "days": [
+   {
+    "date": "2026-12-20",
+    "dayOfWeek": 0,
+    "status": "past",
+    "workout": {
+     "title": "קלה 8 ק״מ",
+     "type": "easy",
+     "optional": false,
+     "plannedKm": 8,
+     "paceSec": 295
+    },
+    "ran": {
+     "reason": null,
+     "value": {
+      "count": 2,
+      "of": 3
+     }
+    }
+   },
+   {
+    "date": "2026-12-21",
+    "dayOfWeek": 1,
+    "status": "past",
+    "workout": null,
+    "ran": {
+     "reason": null,
+     "value": {
+      "count": 0,
+      "of": 3
+     }
+    }
+   },
+   {
+    "date": "2026-12-22",
+    "dayOfWeek": 2,
+    "status": "today",
+    "workout": {
+     "title": "טמפו 2+8+2",
+     "type": "tempo",
+     "optional": false,
+     "plannedKm": 12,
+     "paceSec": 255
+    },
+    "ran": {
+     "reason": null,
+     "value": {
+      "count": 1,
+      "of": 3
+     }
+    }
+   },
+   {
+    "date": "2026-12-23",
+    "dayOfWeek": 3,
+    "status": "future",
+    "workout": {
+     "title": "מהירות 6×1000",
+     "type": "intervals",
+     "optional": false,
+     "plannedKm": 10,
+     "paceSec": 235
+    },
+    "ran": null
+   },
+   {
+    "date": "2026-12-24",
+    "dayOfWeek": 4,
+    "status": "future",
+    "workout": null,
+    "ran": null
+   },
+   {
+    "date": "2026-12-25",
+    "dayOfWeek": 5,
+    "status": "future",
+    "workout": {
+     "title": "ארוכה 22 ק״מ",
+     "type": "long_run",
+     "optional": false,
+     "plannedKm": 22,
+     "paceSec": 290
+    },
+    "ran": null
+   },
+   {
+    "date": "2026-12-26",
+    "dayOfWeek": 6,
+    "status": "future",
+    "workout": null,
+    "ran": null
+   }
+  ],
+  "attendance": {
+   "reason": null,
+   "value": {
+    "ran": 3,
+    "due": 6,
+    "pct": 50,
+    "change": {
+     "reason": null,
+     "value": {
+      "ran": -1,
+      "points": -17
+     }
+    }
+   }
+  },
+  "accuracy": {
+   "reason": "too_few",
+   "value": null
+  },
+  "trend": {
+   "reason": "too_few",
+   "value": null
+  },
+  "volume": {
+   "reason": "too_few",
+   "value": null
+  },
+  "histogram": {
+   "reason": "too_few",
+   "value": null
+  },
+  "mine": {
+   "reason": null,
+   "value": {
+    "pct": 91,
+    "sessions": 2
+   }
+  }
+ },
+ "noPlan": {
+  "packId": "22222222-2222-4222-8222-222222222222",
+  "name": "SUB 2:35",
+  "packNumber": 2,
+  "week": "2026-12-20",
+  "today": "2026-12-22",
+  "members": 11,
+  "planReason": "no_plan",
+  "days": [
+   {
+    "date": "2026-12-20",
+    "dayOfWeek": 0,
+    "status": "past",
+    "workout": null,
+    "ran": {
+     "reason": null,
+     "value": {
+      "count": 7,
+      "of": 11
+     }
+    }
+   },
+   {
+    "date": "2026-12-21",
+    "dayOfWeek": 1,
+    "status": "past",
+    "workout": null,
+    "ran": {
+     "reason": null,
+     "value": {
+      "count": 2,
+      "of": 11
+     }
+    }
+   },
+   {
+    "date": "2026-12-22",
+    "dayOfWeek": 2,
+    "status": "today",
+    "workout": null,
+    "ran": {
+     "reason": null,
+     "value": {
+      "count": 6,
+      "of": 11
+     }
+    }
+   },
+   {
+    "date": "2026-12-23",
+    "dayOfWeek": 3,
+    "status": "future",
+    "workout": null,
+    "ran": null
+   },
+   {
+    "date": "2026-12-24",
+    "dayOfWeek": 4,
+    "status": "future",
+    "workout": null,
+    "ran": null
+   },
+   {
+    "date": "2026-12-25",
+    "dayOfWeek": 5,
+    "status": "future",
+    "workout": null,
+    "ran": null
+   },
+   {
+    "date": "2026-12-26",
+    "dayOfWeek": 6,
+    "status": "future",
+    "workout": null,
+    "ran": null
+   }
+  ],
+  "attendance": {
+   "reason": "no_plan",
+   "value": null
+  },
+  "accuracy": {
+   "reason": "no_plan",
+   "value": null
+  },
+  "trend": {
+   "reason": null,
+   "value": {
+    "points": [
+     {
+      "weekStart": "2026-11-15",
+      "pct": 79,
+      "reason": null
+     },
+     {
+      "weekStart": "2026-11-22",
+      "pct": 82,
+      "reason": null
+     },
+     {
+      "weekStart": "2026-11-29",
+      "pct": 81,
+      "reason": null
+     },
+     {
+      "weekStart": "2026-12-06",
+      "pct": 84,
+      "reason": null
+     },
+     {
+      "weekStart": "2026-12-13",
+      "pct": 85,
+      "reason": null
+     },
+     {
+      "weekStart": "2026-12-20",
+      "pct": null,
+      "reason": "no_plan"
+     }
+    ]
+   }
+  },
+  "volume": {
+   "reason": null,
+   "value": {
+    "km": 71,
+    "runs": 7,
+    "through": "2026-12-20",
+    "change": {
+     "reason": null,
+     "value": {
+      "km": 0,
+      "runs": -1,
+      "through": "2026-12-20"
+     }
+    }
+   }
+  },
+  "histogram": {
+   "reason": "no_plan",
+   "value": null
+  },
+  "mine": {
+   "reason": "no_plan",
+   "value": null
+  }
+ },
+ "hidden": {
+  "packId": "22222222-2222-4222-8222-222222222222",
+  "name": "SUB 2:35",
+  "packNumber": 2,
+  "week": "2026-12-20",
+  "today": "2026-12-22",
+  "members": 11,
+  "planReason": null,
+  "days": [
+   {
+    "date": "2026-12-20",
+    "dayOfWeek": 0,
+    "status": "past",
+    "workout": {
+     "title": "קלה 8 ק״מ",
+     "type": "easy",
+     "optional": false,
+     "plannedKm": 8,
+     "paceSec": 295
+    },
+    "ran": {
+     "reason": null,
+     "value": {
+      "count": 9,
+      "of": 11
+     }
+    }
+   },
+   {
+    "date": "2026-12-21",
+    "dayOfWeek": 1,
+    "status": "past",
+    "workout": null,
+    "ran": {
+     "reason": null,
+     "value": {
+      "count": 2,
+      "of": 11
+     }
+    }
+   },
+   {
+    "date": "2026-12-22",
+    "dayOfWeek": 2,
+    "status": "today",
+    "workout": {
+     "title": "טמפו 2+8+2",
+     "type": "tempo",
+     "optional": false,
+     "plannedKm": 12,
+     "paceSec": 255
+    },
+    "ran": {
+     "reason": null,
+     "value": {
+      "count": 8,
+      "of": 11
+     }
+    }
+   },
+   {
+    "date": "2026-12-23",
+    "dayOfWeek": 3,
+    "status": "future",
+    "workout": {
+     "title": "מהירות 6×1000",
+     "type": "intervals",
+     "optional": false,
+     "plannedKm": 10,
+     "paceSec": 235
+    },
+    "ran": null
+   },
+   {
+    "date": "2026-12-24",
+    "dayOfWeek": 4,
+    "status": "future",
+    "workout": null,
+    "ran": null
+   },
+   {
+    "date": "2026-12-25",
+    "dayOfWeek": 5,
+    "status": "future",
+    "workout": {
+     "title": "ארוכה 22 ק״מ",
+     "type": "long_run",
+     "optional": false,
+     "plannedKm": 22,
+     "paceSec": 290
+    },
+    "ran": null
+   },
+   {
+    "date": "2026-12-26",
+    "dayOfWeek": 6,
+    "status": "future",
+    "workout": null,
+    "ran": null
+   }
+  ],
+  "attendance": {
+   "reason": null,
+   "value": {
+    "ran": 17,
+    "due": 22,
+    "pct": 77,
+    "change": {
+     "reason": null,
+     "value": {
+      "ran": 1,
+      "points": 4
+     }
+    }
+   }
+  },
+  "accuracy": {
+   "reason": null,
+   "value": {
+    "pct": 86,
+    "through": "2026-12-20",
+    "change": {
+     "reason": null,
+     "value": {
+      "points": 1,
+      "through": "2026-12-20"
+     }
+    }
+   }
+  },
+  "trend": {
+   "reason": null,
+   "value": {
+    "points": [
+     {
+      "weekStart": "2026-11-15",
+      "pct": 79,
+      "reason": null
+     },
+     {
+      "weekStart": "2026-11-22",
+      "pct": 82,
+      "reason": null
+     },
+     {
+      "weekStart": "2026-11-29",
+      "pct": 81,
+      "reason": null
+     },
+     {
+      "weekStart": "2026-12-06",
+      "pct": 84,
+      "reason": null
+     },
+     {
+      "weekStart": "2026-12-13",
+      "pct": 85,
+      "reason": null
+     },
+     {
+      "weekStart": "2026-12-20",
+      "pct": 86,
+      "reason": null
+     }
+    ]
+   }
+  },
+  "volume": {
+   "reason": null,
+   "value": {
+    "km": 76,
+    "runs": 9,
+    "through": "2026-12-20",
+    "change": {
+     "reason": null,
+     "value": {
+      "km": 5,
+      "runs": 1,
+      "through": "2026-12-20"
+     }
+    }
+   }
+  },
+  "histogram": {
+   "reason": "too_few",
+   "value": null
+  },
+  "mine": {
+   "reason": "hidden",
+   "value": null
+  }
+ },
+ "partial": {
+  "packId": "22222222-2222-4222-8222-222222222222",
+  "name": "SUB 2:35",
+  "packNumber": 2,
+  "week": "2026-12-20",
+  "today": "2026-12-22",
+  "members": 11,
+  "planReason": null,
+  "days": [
+   {
+    "date": "2026-12-20",
+    "dayOfWeek": 0,
+    "status": "past",
+    "workout": {
+     "title": "קלה 8 ק״מ",
+     "type": "easy",
+     "optional": false,
+     "plannedKm": 8,
+     "paceSec": 295
+    },
+    "ran": {
+     "reason": null,
+     "value": {
+      "count": 9,
+      "of": 11
+     }
+    }
+   },
+   {
+    "date": "2026-12-21",
+    "dayOfWeek": 1,
+    "status": "past",
+    "workout": null,
+    "ran": {
+     "reason": null,
+     "value": {
+      "count": 2,
+      "of": 11
+     }
+    }
+   },
+   {
+    "date": "2026-12-22",
+    "dayOfWeek": 2,
+    "status": "today",
+    "workout": {
+     "title": "טמפו 2+8+2",
+     "type": "tempo",
+     "optional": false,
+     "plannedKm": 12,
+     "paceSec": 255
+    },
+    "ran": {
+     "reason": null,
+     "value": {
+      "count": 8,
+      "of": 11
+     }
+    }
+   },
+   {
+    "date": "2026-12-23",
+    "dayOfWeek": 3,
+    "status": "future",
+    "workout": {
+     "title": "מהירות 6×1000",
+     "type": "intervals",
+     "optional": false,
+     "plannedKm": 10,
+     "paceSec": 235
+    },
+    "ran": null
+   },
+   {
+    "date": "2026-12-24",
+    "dayOfWeek": 4,
+    "status": "future",
+    "workout": null,
+    "ran": null
+   },
+   {
+    "date": "2026-12-25",
+    "dayOfWeek": 5,
+    "status": "future",
+    "workout": {
+     "title": "ארוכה 22 ק״מ",
+     "type": "long_run",
+     "optional": false,
+     "plannedKm": 22,
+     "paceSec": 290
+    },
+    "ran": null
+   },
+   {
+    "date": "2026-12-26",
+    "dayOfWeek": 6,
+    "status": "future",
+    "workout": null,
+    "ran": null
+   }
+  ],
+  "attendance": {
+   "reason": null,
+   "value": {
+    "ran": 17,
+    "due": 22,
+    "pct": 77,
+    "change": {
+     "reason": null,
+     "value": {
+      "ran": 1,
+      "points": 4
+     }
+    }
+   }
+  },
+  "accuracy": {
+   "reason": "not_read",
+   "value": null
+  },
+  "trend": {
+   "reason": "not_read",
+   "value": null
+  },
+  "volume": {
+   "reason": null,
+   "value": {
+    "km": 76,
+    "runs": 9,
+    "through": "2026-12-20",
+    "change": {
+     "reason": null,
+     "value": {
+      "km": 5,
+      "runs": 1,
+      "through": "2026-12-20"
+     }
+    }
+   }
+  },
+  "histogram": {
+   "reason": "not_read",
+   "value": null
+  },
+  "mine": {
+   "reason": "not_read",
+   "value": null
+  }
+ }
+}
