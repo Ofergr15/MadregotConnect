@@ -2,6 +2,7 @@ import createNextIntlPlugin from 'next-intl/plugin';
 import { withSerwist } from '@serwist/turbopack';
 import { withSentryConfig } from '@sentry/nextjs/config';
 import { securityHeaders } from './src/lib/security-headers.mjs';
+import { SUPABASE_IMAGE_HOSTS } from './src/lib/images/supabase-hosts.mjs';
 
 const withNextIntl = createNextIntlPlugin('./src/i18n/request.ts');
 
@@ -41,14 +42,21 @@ const nextConfig = {
     // PUBLIC buckets only. The optimizer answers anyone and keeps its own copy, so a
     // signed link (`/object/sign/…`, the gallery and chat photos) must never pass
     // through it: the copy would outlive the link.
-    remotePatterns: [
-      { protocol: 'https', hostname: '**.supabase.co', pathname: '/storage/v1/object/public/**' },
-    ],
-    // How long a phone (and the optimizer) keeps a resized image; the default is 4 hours.
-    // Safe because a changed photo is always a new URL (random path, or `?v=` on avatars).
-    // 31 days rather than a year: the optimizer's cache can't be cleared, so this is also
-    // the longest a deleted photo's thumbnail can linger there.
-    minimumCacheTTL: 2678400,
+    // Q-190: only our two projects (src/lib/images/supabase-hosts.mjs), never `**.supabase.co`.
+    remotePatterns: SUPABASE_IMAGE_HOSTS.map((hostname) => ({
+      protocol: 'https',
+      hostname,
+      pathname: '/storage/v1/object/public/**',
+    })),
+    // Q-190: 5 minutes (was 31 days). The optimizer's cache can't be cleared, so this is the
+    // floor on how long a resized copy of a deleted or replaced feed photo / avatar keeps
+    // being served by `/_next/image` (and kept by a phone) after the original is gone. 300 s
+    // still covers a feed session (scrolling back, reopening a post) with no refetch; after
+    // that a revalidation is one conditional request. Only `/_next/image` reads this: the
+    // `/_next/static` and `/images/*` caching below is untouched, and new uploads skip the
+    // optimizer anyway (stored WebP variants, lib/images/variants.ts).
+    // Next takes the LARGER of this and the upstream object's own max-age.
+    minimumCacheTTL: 300,
   },
   // Anything Next builds (`/_next/static/*`) is content-hashed and already served
   // `immutable`. Files in `public/` are not: Next answers them

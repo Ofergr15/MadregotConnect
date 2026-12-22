@@ -961,6 +961,19 @@ text** ("פטריק שואל — פתח את הקונסולה"), never message c
 ids/titles, agent heartbeats and reports — no member PII. Pinned by
 `src/__tests__/patrickConsole.test.ts`.
 
+Recorded exposure change, **2026-12-18** (Q-190 / Q-162, a narrowing; no migration, bucket
+policies unchanged): **a replaced profile photo stops being reachable.** Each upload to
+`/api/athletes/avatar` is a new object `${athleteId}/${uuid}.${ext}` (`src/lib/images/avatar-paths.ts`),
+and after the new URL is saved the previous upload and its variants are deleted (best effort,
+only that athlete's own object in our bucket). Before, the path was a stable `${athleteId}.${ext}`
+upsert, so every old link served the newest photo and a replaced one was never gone. The image
+optimizer only fetches our two Supabase projects (`src/lib/images/supabase-hosts.mjs`, was
+`**.supabase.co`) and keeps a resized copy 5 minutes (`minimumCacheTTL: 300`, was 31 days).
+Account self-delete also removes both avatar layouts and the `sized/` variants of avatars and
+feed photos. Pinned by `src/__tests__/avatarUniquePath.test.ts`, `avatarPathsReaders.test.tsx`,
+`sizedImages.test.tsx`, `accountDeleteRoute.test.ts`. Never build an avatar URL from the athlete
+id: read `athletes.avatar_url`.
+
 ## The AI parser — the accuracy-critical path
 
 `src/lib/ai/parser.ts` + `prompt.ts`. Two tiers:
