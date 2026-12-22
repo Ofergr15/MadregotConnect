@@ -821,6 +821,9 @@
     "continueHere": "המשיכו בלשונית הזו"
   },
   "personalRecords": {
+    "badgeHalf": "חצי",
+    "badgeLongest": "מקס׳",
+    "badgeMarathon": "מרתון",
     "badgeVolume": "נפח",
     "bestMonth": "החודש הכי נפחי",
     "bestMonthDate": "{month} {year}",
