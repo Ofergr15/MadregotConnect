@@ -241,6 +241,7 @@ Who may call each route, and why the public ones are safe, is in `docs/route-aut
 | `/api/admin/trainee-data-coverage` | GET | resolveVerifiedCaller | dyn cached 60s | Trainees built side by side: each is ~15 reads, and production pays ~225 ms per round trip. |
 | `/api/admin/users` | DELETE,GET,PUT | requireAdminCaller, requireStaff, resolveVerifiedCaller | dyn cached | Postgres "column does not exist" — migration 091 not pasted in yet. |
 | `/api/admin/view-as` | GET |  | dyn cached | Postgres "column does not exist" — migration 127 not pasted in yet. |
+| `/api/admin/web-admin/access` | GET | requireStaffCaller | dyn | GET /api/admin/web-admin/access → { ok: true, role, isSuperUser } The desktop admin panel (/madregot-admin) asks this before it renders a… |
 | `/api/admin/week-summary-default` | GET,PUT | requireStaffCaller | dyn | The club default of the weekly summary (T94b, ניהול › הסיכום השבועי). |
 
 ## ai-coach

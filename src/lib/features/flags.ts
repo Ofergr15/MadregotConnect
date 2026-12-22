@@ -916,6 +916,10 @@ export const FEATURES = {
    *  that day); GET /api/academy/coach-today adds the `rpeHigh` (RPE > 8 on 2+ days in 7) and `newPain` (an open, unseen
    *  pain report) reasons. Resolved for the CALLER; self or pain-scoped staff only. Off = none of these fields exist. */
   academy_monitoring_v1: { label: 'אקדמיה: מעקב RPE וכאב בלוח השבוע ובהיום של המאמן', defaultEnabled: false },
+  /** מדרגות web step 1 (Patrick 22.12): the desktop admin panel at /madregot-admin (workout table editor on the plan-builder
+   *  routes). Resolved for the CALLER and only for staff (lib/web-admin/gate.ts; GET /api/admin/web-admin/access answers 404
+   *  while off). Off = the panel does not open; every existing screen and route as before. */
+  web_admin: { label: 'מדרגות web: פאנל ניהול למחשב (צוות בלבד)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;
