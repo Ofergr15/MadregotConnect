@@ -1,4 +1,4 @@
-import { requireAdminCaller } from '@/lib/auth/require-admin';
+import { isAdminCaller, requireAdminCaller } from '@/lib/auth/require-admin';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { removeOwnLogins } from '@/lib/admin/logins';
@@ -38,7 +38,8 @@ async function requireStaff(request: Request) {
 
 interface User {
   id: string;
-  email: string;
+  /** Null for a caller who is not an admin (ROLE-AUDIT S6): see GET. */
+  email: string | null;
   name: string;
   role: UserRole;
   groupId?: string | null;
@@ -79,8 +80,14 @@ const BASE_COLUMNS =
 
 export async function GET(request: Request) {
   try {
-    const { denied } = await requireStaff(request);
+    const { denied, caller } = await requireStaff(request);
     if (denied) return denied;
+    // ROLE-AUDIT S6: every member's address is the admin's, not every staff account's. A club
+    // coach still opens the roster here (Coach Tools: User Manager, the Garmin history repair,
+    // the notification picker), all of which work by id and name; editing a member (PUT,
+    // DELETE) was already admin-only. So the roster stays staff-wide and the email goes only
+    // to the primary admin, an extra-role admin and the super user.
+    const seesEmail = isAdminCaller(caller);
 
     const supabase = createServerClient();
 
@@ -108,7 +115,7 @@ export async function GET(request: Request) {
 
     const users: User[] = ((athletes || []) as any[]).map((a: any) => ({
       id: a.id,
-      email: a.email,
+      email: seesEmail ? a.email : null,
       name: a.name,
       role: (a.role || 'runner') as UserRole,
       groupId: a.group_id,

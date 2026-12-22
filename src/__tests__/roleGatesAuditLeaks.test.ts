@@ -23,6 +23,9 @@ import { ID, callAs, routeModule, type GateRow, type RoleName } from './helpers/
  * activityRunPageRoutesS5.test.ts. S3, S4 and S5 are fixed and tested in roleAuditTraineeReads.test.ts,
  * paceBand*.test.ts and academyTestInvitationRoute.test.ts (an empty fake DB has no trainee to
  * refuse, so S5 answers 404 here, not 403).
+ *
+ * Fixed and moved out: S6 (admin/users). The roster stays staff-wide on purpose (Coach Tools
+ * opens it) and the fix is field-level, email for admins only: adminUsersEmailAdminOnly.test.ts.
  */
 
 vi.mock('@/lib/maintenance', async (orig) => ({ ...(await orig<typeof import('@/lib/maintenance')>()), readMaintenance: async () => ({ on: false, allow: [] }) }));
@@ -47,8 +50,6 @@ const as = async (row: GateRow, role: RoleName) => callAs(await routeModule(row[
 
 // [audit id, row, the role that should be refused, what that role gets today, the audit's proposed fix]
 const LEAKS: Array<[string, GateRow, RoleName, number, string]> = [
-  ['S6', ['GET', 'admin/users', 'admin', 200], 'coach', 200,
-    "every member's email, role and approval to any staff; proposed: GET → requireAdminCaller"],
   ['S8', ['GET', 'admin/core-runners', 'admin', 200], 'coach', 200,
     "every athlete's email and role to any staff; proposed: GET → requireAdminCaller (or drop email)"],
   ['S9', ['GET', 'admin/email-health', 'admin', 200], 'coach', 200,
