@@ -214,7 +214,7 @@ export function WeekEditor() {
         {athleteId && <span className="rounded-pill bg-orange/10 px-3 py-1 text-xs text-ink-900">{t('trainee')}</span>}
         <div className="ms-auto flex items-center gap-2">
           <Button variant="secondary" size="sm" onClick={() => goWeek(-1)}>{t('prev')}</Button>
-          <span className="min-w-36 text-center font-bold text-ink-900" dir="ltr">{t('range', { range: formatPlanWeekRange(week) })}</span>
+          <span className="min-w-36 text-center font-bold text-ink-900">{t('range', { range: `\u2066${formatPlanWeekRange(week)}\u2069` })}</span>
           <Button variant="secondary" size="sm" onClick={() => goWeek(1)}>{t('next')}</Button>
         </div>
       </header>

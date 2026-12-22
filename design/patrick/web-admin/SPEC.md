@@ -94,3 +94,7 @@ and the workout-entry screen end to end on the plan-builder routes. Unit tests: 
 gate. NOT built: jobs 2-5 screens, trainee picker, AI parse upload in the panel, per-row drag reorder, nested
 repeat blocks in the table (a session with a nested tree shows read-only rows and is kept as it was unless
 retyped), English polish of the copy.
+
+## Screenshots (computer 2, synthetic)
+
+`workouts-demo.png`, `workouts-after-paste.png`: `next dev` with a fake local Supabase URL (nothing reachable, no env pulled) and the API answers mocked in the browser by Playwright (demo week, no real people). Real-data shots on the main Mac.
