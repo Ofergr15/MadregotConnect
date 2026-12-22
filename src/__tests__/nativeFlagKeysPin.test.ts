@@ -21,6 +21,7 @@ import { FEATURES, FEATURE_KEYS } from '@/lib/features/flags';
 // 19.12: + native_error_card_screenshot (Q-222 part 3, migration 456).
 // 22.12: + the 9 pending native keys of c2/n3-lifecycle (in-app video, chat kit, ניהול v4 parity, lifecycle, week shift,
 //        pace alerts choice, after workout, coach publish, photo admin).
+// 21.12 (D-04): + native_week_boards_batch (screen 7's grid in one GET /api/academy/week-boards).
 const NATIVE_KEYS = [
   'native_academy_action_cards',
   'native_academy_bulk_band',
@@ -266,6 +267,7 @@ const NATIVE_KEYS = [
   'native_photo_admin',
   'native_pack_requests',
   'native_registrations_v2',
+  'native_week_boards_batch',
 ] as const;
 
 /** Owner 22.12: staff screens the app shows by default; the row is their kill switch. Everything else defaults off. */

@@ -269,6 +269,9 @@ export const FEATURES = {
   /** b24 UNR: "hasn't read" nudge — the moment's coach / the pack's leader pushes a reminder to who hasn't
    *  read, one per person per Israel day (migration 219). Off → POST /api/academy/read-nudge answers 404. */
   academy_read_nudge: { label: 'תזכורת למי שלא קרא (אפליקציה)', defaultEnabled: false },
+  /** D-04 native: screen 7's week grid reads every trainee's board in one GET /api/academy/week-boards instead of
+   *  one api/academy/week-board per trainee (up to 40). Same boards, same gate; off → the per-trainee reads. */
+  native_week_boards_batch: { label: 'לוח שבוע אקדמיה בבקשה אחת (אפליקציה)', defaultEnabled: false },
   /** Native: staff edit a group chat's name / description / image (PATCH /api/chat/group). */
   native_chat_group_edit: { label: 'עריכת קבוצת צ׳אט (אפליקציה)', defaultEnabled: false },
   /** Native ניהול V3 (owner approved 28.11): staff get one ניהול tab in place of סקירה — what waits (inline
