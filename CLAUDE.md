@@ -728,6 +728,14 @@ Recorded exposure changes, **2026-12-03** (owner approved both):
   "you're in" push can never reach an iPhone. They act only on the caller's own device
   and watch; `/api/device/activities`, `/pending-workouts` and `/deliveries` stay gated.
 
+Recorded staff read, **2026-12-22** (gap 7, flag `survey_by_pack`, club scope, default off; no migration):
+`GET /api/surveys/:id/by-pack` (`requireStaff`; members 403, flag off 404) gives a poll's results per pack:
+members asked, answered and the count per option — **counts only**, no name and no athlete id. Not a widening:
+staff already get the same numbers (and names) from `/api/admin/content/surveys/[id]` `byGroup`. Narrower on
+purpose: a pack with fewer than 4 members in the audience is folded with "no pack" into one `other` bucket, and
+that bucket's answered/counts are null when it is itself under 4 (`lib/survey-by-pack.ts`). `totals.seen` is
+null: there is no per-survey read signal. Pinned by `src/__tests__/surveyByPack.test.ts`.
+
 Recorded exposure change, **2026-12-12** (T122, flag `workout_library`, off; migration 406
 unapplied): a new staff-only route `GET /api/workouts/library` (requireStaff) lists every
 workout saved into `weekly_plans` — including academy trainees' personal weeks — once per pack
