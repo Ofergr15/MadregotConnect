@@ -58,6 +58,9 @@ export const FEATURES = {
   race_live_phone: { label: 'שיתוף מיקום מהטלפון במרוץ', defaultEnabled: false },
   /** Native היסטוריית אימונים: every own run, paged, month/type/plan filters (ios Features/History). */
   history: { label: 'היסטוריית אימונים', defaultEnabled: false },
+  /** TP §2 rank 2: GET /api/coach/workouts — every run of the runners in the caller's staff scope in a date range
+   *  (≤ 31 days), sortable, pack filter, paged; plan % is the feed ring's score. Resolved for the CALLER; off = 404. */
+  coach_workouts_table: { label: 'צוות: טבלת כל האימונים בטווח תאריכים', defaultEnabled: false },
   /** Q-192: the PWA feed's "reconnect Garmin" banner (components/GarminReauthBanner) for a member whose Garmin credential
    *  is flagged needs-reauth (`garmin_auth_failed_at`, set by the sync / wellness / history passes). Off = the flag is still
    *  set and exposed (GET /api/me/data-sources `needsReauth`, /api/athletes/me `garminReconnect`), only the banner hides.

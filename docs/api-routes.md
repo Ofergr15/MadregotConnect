@@ -398,6 +398,7 @@ Who may call each route, and why the public ones are safe, is in `docs/route-aut
 | `/api/coach/week-suggestion/[id]/approve` | POST |  | dyn |  |
 | `/api/coach/week-suggestion/[id]` | PUT |  | dyn |  |
 | `/api/coach/week-suggestion` | GET | requireStaffCaller | dyn |  |
+| `/api/coach/workouts` | GET | requireStaffCaller | dyn 60s |  |
 
 ## config
 
