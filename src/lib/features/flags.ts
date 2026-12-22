@@ -30,7 +30,7 @@ export const FEATURES = {
   records_tab: { label: 'לשונית שיאים', defaultEnabled: false },
   /** TP §2 rank 8: GET /api/coach/week-km — per runner in the caller's staff scope, planned vs done km per plan week
    *  (Sun–Sat, the roster's weekTarget / planKm rule). Resolved for the CALLER; off = 404. */
-  coach_week_km: { label: 'צוות: ק״מ מתוכנן מול ק״מ בפועל לכל רץ', defaultEnabled: false },
+  coach_week_km: { label: 'צוות: ק״מ מתוכנן מול ק״מ בפועל לכל רץ', defaultEnabled: true },
   /** A feed card ("🏆 שיא אישי חדש ב־5 ק״מ") when a sync breaks a PR — no time on it (lib/prs/new-record-alert.ts). */
   personal_record_feed: { label: 'כרטיס שיא אישי בפיד', defaultEnabled: false },
   /** Native השבוע in the בריאות grammar: structure bar, squad switch, week chart (design/week-health). */
@@ -63,7 +63,7 @@ export const FEATURES = {
   history: { label: 'היסטוריית אימונים', defaultEnabled: false },
   /** TP §2 rank 2: GET /api/coach/workouts — every run of the runners in the caller's staff scope in a date range
    *  (≤ 31 days), sortable, pack filter, paged; plan % is the feed ring's score. Resolved for the CALLER; off = 404. */
-  coach_workouts_table: { label: 'צוות: טבלת כל האימונים בטווח תאריכים', defaultEnabled: false },
+  coach_workouts_table: { label: 'צוות: טבלת כל האימונים בטווח תאריכים', defaultEnabled: true },
   /** Q-192: the PWA feed's "reconnect Garmin" banner (components/GarminReauthBanner) for a member whose Garmin credential
    *  is flagged needs-reauth (`garmin_auth_failed_at`, set by the sync / wellness / history passes). Off = the flag is still
    *  set and exposed (GET /api/me/data-sources `needsReauth`, /api/athletes/me `garminReconnect`), only the banner hides.
@@ -73,13 +73,13 @@ export const FEATURES = {
   native_coach: { label: 'מסכי מאמן באפליקציה', defaultEnabled: false },
   /** TP §2 rank 1: GET /api/coach/compliance-grid — runners in the caller's staff scope × the last 7 and next 7 days,
    *  each session coloured like the trainee board (complianceOf), grouped by pack. Resolved for the CALLER; off = 404. */
-  coach_compliance_grid: { label: 'צוות: טבלת עמידה בתוכנית לכל הקבוצות', defaultEnabled: false },
+  coach_compliance_grid: { label: 'צוות: טבלת עמידה בתוכנית לכל הקבוצות', defaultEnabled: true },
   // ── Native build 16: build-15 surfaces no Release user could reach (review-2026-11-20 gap audit).
   /** אירועים: the entry row on השבוע → events list / RSVP. */
   events: { label: 'אירועים', defaultEnabled: false },
   /** TP §2 rank 6: GET /api/coach/alerts — no run in N days, next session not on the Garmin, sleep / resting HR out of
    *  the runner's normal range (health only under /api/academy/body's rule). Staff scope, resolved for the CALLER; off = 404. */
-  coach_alerts: { label: 'צוות: התראות — בלי ריצה, לא בשעון, שינה ודופק במנוחה', defaultEnabled: false },
+  coach_alerts: { label: 'צוות: התראות — בלי ריצה, לא בשעון, שינה ודופק במנוחה', defaultEnabled: true },
   /** ריצות משותפות: the השבוע chip and the feed strip. */
   run_together: { label: 'ריצות משותפות', defaultEnabled: false },
   /** "קובץ התוכנית" opens the list of every week's files (off: this week's files only). */
@@ -124,13 +124,13 @@ export const FEATURES = {
   academy_trainee: { label: 'בית מתאמן אקדמיה (אפליקציה)', defaultEnabled: false },
   // ── Native admin ops (coach shell).
   native_mgmt_entry_queue: { label: 'תור כניסה (אפליקציה)', defaultEnabled: false },
-  native_mgmt_onboarding_funnel: { label: 'משפך הצטרפות (אפליקציה)', defaultEnabled: false },
+  native_mgmt_onboarding_funnel: { label: 'משפך הצטרפות (אפליקציה)', defaultEnabled: true },
   /** Includes the maintenance toggle (PUT /api/maintenance, canApprove): changes the app for everyone. */
-  native_mgmt_control_room: { label: 'חדר בקרה (אפליקציה)', defaultEnabled: false },
+  native_mgmt_control_room: { label: 'חדר בקרה (אפליקציה)', defaultEnabled: true },
   native_mgmt_push_health: { label: 'בריאות התראות (אפליקציה)', defaultEnabled: false },
   native_mgmt_data_check: { label: 'בדיקת נתונים (אפליקציה)', defaultEnabled: false },
   /** Staff numbers: מדרגות במספרים + נפח הצוות (club-numbers, coach/volume). */
-  native_mgmt_numbers: { label: 'מדרגות במספרים (אפליקציה)', defaultEnabled: false },
+  native_mgmt_numbers: { label: 'מדרגות במספרים (אפליקציה)', defaultEnabled: true },
   /** Native coach insights screen (staff). */
   native_mgmt_coach_insights: { label: 'תובנות מאמן (אפליקציה)', defaultEnabled: false },
   /** Native plan history screen (staff). */
@@ -185,7 +185,7 @@ export const FEATURES = {
   /** Native day / quality session for coaches. */
   native_mgmt_day_session: { label: 'אימון איכות ויום אימון (אפליקציה)', defaultEnabled: false },
   // ── Native management screens (coach shell, read-only), iOS native-mgmt-readonly.
-  native_mgmt_registrations: { label: 'אישורי הרשמה (אפליקציה)', defaultEnabled: false },
+  native_mgmt_registrations: { label: 'אישורי הרשמה (אפליקציה)', defaultEnabled: true },
   native_mgmt_groups: { label: 'קבוצות וחברים (אפליקציה)', defaultEnabled: false },
   native_mgmt_roles: { label: 'תפקידים וניתוב התראות (אפליקציה)', defaultEnabled: false },
   native_mgmt_scheduled: { label: 'התראות מתוזמנות (אפליקציה)', defaultEnabled: false },
@@ -922,7 +922,7 @@ export const FEATURES = {
   native_chat_kit: { label: 'צ׳אט דבוקה: בועות, רשימה ושורת כתיבה אחידות (אפליקציה)', defaultEnabled: false },
   /** Screen 6 ניהול v4 parity: title row, root titles, unassigned card, pack disc, members search. Reads only what ניהול
    *  already reads. Off = ניהול as before. */
-  native_mgmt_v4_parity: { label: 'ניהול v4: כותרות, כרטיס לא משובצים, דיסקית דבוקה וחיפוש חברים (אפליקציה)', defaultEnabled: false },
+  native_mgmt_v4_parity: { label: 'ניהול v4: כותרות, כרטיס לא משובצים, דיסקית דבוקה וחיפוש חברים (אפליקציה)', defaultEnabled: true },
   /** Lifecycle slice 1: the app side of the member lifecycle screens (left / paused / returned). The server routes gate on
    *  their own flag, member_lifecycle (server PR #1366); this row only lets the app show its entry. Off = no entry. */
   native_mgmt_lifecycle: { label: 'ניהול: מחזור חיי חבר — עזיבה, הפסקה וחזרה (אפליקציה)', defaultEnabled: true },
@@ -959,6 +959,43 @@ export const FEATURES = {
 
 export type FeatureKey = keyof typeof FEATURES;
 export const FEATURE_KEYS = Object.keys(FEATURES) as FeatureKey[];
+
+/**
+ * T-13 (approved management and academy screens): who a default-ON staff switch reaches in GET /api/features/me.
+ * `defaultEnabled` alone answers `true` to every signed-in account, a runner included, and an app build from before the
+ * 22.12 role sweep takes that as a door (הרשמות in search and the inbox, for anybody). So for these keys the DEFAULT
+ * counts only for the people the screen's own route answers. A row in `feature_enablements` is not touched by this:
+ * on or off, it wins as always. The routes keep their own checks; this only decides who is told "on".
+ */
+export type DefaultAudience = 'staff' | 'approver' | 'admin';
+export const DEFAULT_AUDIENCE: Partial<Record<FeatureKey, DefaultAudience>> = {
+  coach_compliance_grid: 'staff',
+  coach_workouts_table: 'staff',
+  coach_alerts: 'staff',
+  coach_week_km: 'staff',
+  native_mgmt_v4_parity: 'staff',
+  native_mgmt_registrations: 'approver',
+  native_mgmt_onboarding_funnel: 'approver',
+  native_mgmt_numbers: 'admin',
+  native_mgmt_control_room: 'admin',
+};
+
+export interface AudienceCaller {
+  isStaff: boolean;
+  isSuperUser: boolean;
+  canApprove?: boolean;
+  role?: string | null;
+  roles?: string[] | null;
+}
+
+/** Does this key's default reach the caller? A key with no audience reaches everyone, as before. */
+export function defaultReaches(feature: FeatureKey, c: AudienceCaller): boolean {
+  const audience = DEFAULT_AUDIENCE[feature];
+  if (!audience || c.isSuperUser) return true;
+  if (audience === 'staff') return c.isStaff;
+  if (audience === 'approver') return !!c.canApprove;
+  return c.role === 'admin' || !!c.roles?.includes('admin');
+}
 
 export function isFeatureKey(v: unknown): v is FeatureKey {
   return typeof v === 'string' && (FEATURE_KEYS as string[]).includes(v);

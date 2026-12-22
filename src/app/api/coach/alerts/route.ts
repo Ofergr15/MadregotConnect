@@ -23,7 +23,7 @@ export const maxDuration = 60;
 // manager / admin / the owner read them for everyone in scope, an academy coach for their own
 // trainees, anyone else not at all. The run and watch facts are ones staff already read
 // (/api/coach/quiet, the send sheet's deliveries). `Cache-Control: private, no-store`.
-// Behind `coach_alerts` (off by default): 404 while it is off for the caller.
+// Behind `coach_alerts` (on by default, a row can switch it off): 404 while it is off for the caller.
 export async function GET(request: Request) {
   const { denied, caller } = await requireStaffCaller(request);
   if (denied) return denied;

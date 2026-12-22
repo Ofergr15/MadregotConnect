@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
-import { FEATURES, FEATURE_KEYS, isAdminOnlyFeature } from '@/lib/features/flags';
+import { defaultReaches, FEATURES, FEATURE_KEYS, isAdminOnlyFeature } from '@/lib/features/flags';
 import { featureResolutions } from '@/lib/features/server';
 import { allowedScopeTypes } from '@/lib/features/flags';
 
@@ -33,7 +33,11 @@ export async function GET(request: Request) {
   const resolved = caller.athleteId ? await featureResolutions(FEATURE_KEYS, caller.athleteId, db) : null;
   const dbMs = performance.now() - t0;
   const features: Record<string, boolean> = {};
-  for (const f of FEATURE_KEYS) features[f] = resolved ? resolved[f].enabled : false;
+  // A staff switch that is on by DEFAULT is on only for the people its screen is for (DEFAULT_AUDIENCE); a row decides as is.
+  for (const f of FEATURE_KEYS) {
+    const r = resolved?.[f];
+    features[f] = !!r?.enabled && (!!r.source || defaultReaches(f, caller));
+  }
   const manage = caller.isStaff || caller.isSuperUser
     ? allowedScopeTypes({ athleteId: caller.athleteId, role: caller.role, roles: caller.roles, isSuperUser: caller.isSuperUser })
     : [];
