@@ -13372,5 +13372,18 @@
       "5": "Fr",
       "6": "Sa"
     }
+  },
+  "contentCheers": {
+    "add": "Cheer",
+    "suggested": "Waiting for you · suggested cheers",
+    "approve": "Approve",
+    "manage": "Manage ›",
+    "onAir": "On air · in the circles",
+    "auto": "automatic",
+    "until": "until {date}",
+    "today": "today",
+    "published": "Published · each one’s results",
+    "loading": "Loading…",
+    "none": "No cheer has been published yet."
   }
 }
