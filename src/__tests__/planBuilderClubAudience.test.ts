@@ -107,6 +107,8 @@ describe('who the club week reaches', () => {
     await expect(S.publishVersion(db.client, d, S.defaultOpts(), 'coach')).rejects.toThrow();
     expect(sent).toEqual([]);
     expect(told).toEqual([]);
+    expect(db.tables.weekly_plans).toEqual([]);
+    expect(db.tables.weekly_plan_versions[0].state).toBe('draft');
   });
 
   it('a retry by hand or on the tick does not reach them either, and stops being due', async () => {

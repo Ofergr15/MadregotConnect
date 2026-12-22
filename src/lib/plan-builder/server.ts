@@ -250,7 +250,7 @@ export async function copyLastWeek(db: Db, week: string, by: string, who: Who = 
   }
   if (!body && who) {
     const club = live(await storedVersions(db, prevWeek, null));
-    body = club && (recordedFrom(club) ? splitIntoGroups(club.body).group1 : club.body);
+    if (club) body = recordedFrom(club) ? splitIntoGroups(club.body).group1 : club.body;
   }
   if (!who) await assertOneWeek(db, prevWeek);
   if (!body) {
@@ -374,7 +374,11 @@ async function legacyRowOf(db: Db, week: string, who: Who): Promise<string | nul
 }
 
 async function writeLegacyPlan(db: Db, week: string, body: ParsedWeeklyPlan, status: string, who: Who = null) {
-  if (!who) await assertOneWeek(db, week);
+  if (!who) {
+    await assertOneWeek(db, week);
+    // Before anything is written: without the groups there is no saying who the week goes to.
+    await clubPackOf(db);
+  }
   const row: { coach_id: string; week_start_date: string; parsed_workouts: any; status: string; athlete_id?: string; original_input?: string } =
     { coach_id: COACH_ID, week_start_date: week, parsed_workouts: normalizeParsedWorkouts(body), status };
   const existing = await legacyRowOf(db, week, who);
