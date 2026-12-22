@@ -35,7 +35,7 @@ import { recipientsForKind } from '@/lib/notifications/routing';
 import { CLUB_ACCOUNT_ROLE } from '@/lib/notifications/prefs';
 import { DEFAULT_NOTIFICATION_LOCALE, type NotificationLocale } from '@/lib/notifications/locale';
 import type { PushCopy } from '@/lib/notifications/copy';
-import { championsPendingCopy } from '@/lib/notifications/catalog';
+import { championsPendingCopy, eventTimeLabel } from '@/lib/notifications/catalog';
 import { claimJoinedPolls } from '@/lib/surveys';
 import { runPainFollowups } from '@/lib/feedback/followups-server';
 import { israelNow, israelToday, getPlanWeekStart, addDaysToDateStr, shiftWeekStart } from '@/lib/utils';
@@ -494,9 +494,8 @@ async function run(request: Request) {
       if (athleteIds.size === 0) { await markFired(tag, 0); continue; }
 
       const subs = devices.filter((s) => athleteIds.has(s.athlete_id));
-      const timeLabel = ev.start_time ? ` בשעה ${String(ev.start_time).slice(0, 5)}` : '';
       const push = (locale: NotificationLocale) => ({
-        ...eventTomorrowCopy(locale, { name: ev.name, timeLabel, location: ev.location }),
+        ...eventTomorrowCopy(locale, { name: ev.name, timeLabel: eventTimeLabel(locale, ev.start_time), location: ev.location }),
         url: `/dashboard/calendar/${ev.id}`,
         tag,
         category: 'events' as const,

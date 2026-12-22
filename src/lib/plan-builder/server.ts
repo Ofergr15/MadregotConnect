@@ -8,7 +8,7 @@ import { pushWeekToAthlete } from '@/lib/garmin/push-week';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
 import { notifyAthlete, notifyAthletes, type NotifyAthleteOptions } from '@/lib/push';
 import { recipientsForKind } from '@/lib/notifications/routing';
-import { planChangedStaffCopy, planParsedCopy, planPublishedCopy, planReadyCopy } from '@/lib/notifications/catalog';
+import { planChangedStaffCopy, planLockReleaseCopy, planParsedCopy, planPublishedCopy, planReadyCopy } from '@/lib/notifications/catalog';
 import { COACH_ID } from '@/lib/constants';
 import { resolveGroup, addDaysToDateStr } from '@/lib/utils';
 import { annotatePlan, stripAnnotations } from './provenance';
@@ -279,7 +279,7 @@ export async function requestRelease(db: Db, week: string, me: string, myName: s
     const q = db.from('plan_edit_locks').update({ release_requested_by: myName, release_requested_at: new Date().toISOString() }).eq('week_start', week);
     return sc ? scopeTo(q as any, who) : q;
   });
-  await notifyAthlete({ athleteId: row.editor_id, kind: 'plan_lock_release', category: 'management', url: PLAN_STAFF_URL, title: 'בקשה לסיים עריכה', body: `בקשה מ־${myName} לערוך את תוכנית השבוע` }).catch(() => {});
+  await notifyAthlete({ athleteId: row.editor_id, kind: 'plan_lock_release', category: 'management', url: PLAN_STAFF_URL, copy: (locale) => planLockReleaseCopy(locale, { name: myName }) }).catch(() => {});
   return true;
 }
 

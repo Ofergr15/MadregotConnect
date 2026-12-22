@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { notifyAthlete } from '@/lib/push';
 import { painReplyCopy } from '@/lib/notifications/copy';
 import { loadPain } from '../load';
+import { nameOr } from '@/lib/notifications/catalog';
 
 export const dynamic = 'force-dynamic';
 
@@ -27,7 +28,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   await notifyAthlete({
     athleteId: l.row.athlete_id, kind: 'pain_reply', url: `/me/pain/${id}`, tag: `pain-reply-${id}`,
     category: 'coach', actorAthleteId: l.caller.athleteId,
-    copy: (locale) => painReplyCopy(locale, { coachName: me?.name || 'המאמן', text }),
+    copy: (locale) => painReplyCopy(locale, { coachName: nameOr(locale, me?.name, 'fallback.coach'), text }),
   }).catch(() => null);
   return NextResponse.json({ message: { id: data.id, createdAt: data.created_at, body: text, fromStaff: true } });
 }

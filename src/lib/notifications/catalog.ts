@@ -172,6 +172,19 @@ export const PUSH_CATALOG = {
   'core.welcome.other': { he: '🌟 ברוך הבא לגרעין!', en: '🌟 Welcome to the core runners!' },
   'core.welcome.otherNamed': { he: '🌟 ברוך הבא לגרעין, {first}!', en: '🌟 Welcome to the core runners, {first}!' },
   'core.welcome.body': { he: '{count} הטבות מחכות לך: נעליים, פיזיו, LIFT ועוד', en: '{count} perks are waiting for you: shoes, physio, LIFT and more' },
+
+  // ── Q-016: Hebrew pieces a bilingual push still got from its call site ───
+  'fallback.clubMember': { he: 'מישהו מהמועדון', en: 'Someone from the club' },
+  'fallback.coach': { he: 'המאמן', en: 'Your coach' },
+  'fallback.someone': { he: 'מישהו', en: 'Someone' },
+  'feedback.reason.pain': { he: 'דיווח על כאב', en: 'Pain report' },
+  'feedback.reason.hard': { he: 'קושי גבוה מאוד', en: 'Very hard effort' },
+  'feedback.reason.ask': { he: 'בקשת משוב', en: 'Asked for feedback' },
+  'event.atTime': { he: ' בשעה {time}', en: ' at {time}' },
+
+  // ── Weekly plan edit lock (lib/plan-builder/server.ts requestRelease) ─────
+  'planLock.release.title': { he: 'בקשה לסיים עריכה', en: 'Request to finish editing' },
+  'planLock.release.body': { he: 'בקשה מ־{name} לערוך את תוכנית השבוע', en: '{name} asks to edit the week plan' },
 } as const satisfies Record<string, Entry>;
 
 export type CatalogKey = keyof typeof PUSH_CATALOG;
@@ -391,4 +404,24 @@ export function coreWelcomeCopy(locale: unknown, p: { name: string | null | unde
   const she = p.gender === 'female';
   const key: CatalogKey = she ? (first ? 'core.welcome.femaleNamed' : 'core.welcome.female') : (first ? 'core.welcome.otherNamed' : 'core.welcome.other');
   return { title: msg(locale, key, { first }), body: msg(locale, 'core.welcome.body', { count: p.perks }) };
+}
+
+/** Q-016: a name the row did not have, in the recipient's language (was a Hebrew literal at each call site). */
+export const nameOr = (locale: unknown, name: string | null | undefined, fallback: 'fallback.clubMember' | 'fallback.coach' | 'fallback.someone') =>
+  String(name || '').trim() || msg(locale, fallback);
+
+export type FeedbackAlertReason = 'pain' | 'hard' | 'ask';
+/** feedback_alert — the trigger that fired it, in the recipient's language. */
+export function feedbackReason(locale: unknown, reason: FeedbackAlertReason): string {
+  return msg(locale, `feedback.reason.${reason}`);
+}
+
+/** event_tomorrow — " בשעה 07:00" / " at 07:00"; empty when the event has no start time. */
+export function eventTimeLabel(locale: unknown, startTime: string | null | undefined): string {
+  return startTime ? msg(locale, 'event.atTime', { time: String(startTime).slice(0, 5) }) : '';
+}
+
+/** plan_lock_release — another editor asks the one holding the week plan to let go. */
+export function planLockReleaseCopy(locale: unknown, p: { name: string }): PushCopy {
+  return { title: msg(locale, 'planLock.release.title'), body: msg(locale, 'planLock.release.body', p) };
 }
