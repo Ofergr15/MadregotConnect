@@ -848,6 +848,12 @@ export const FEATURES = {
   /** H1: the owner-only "סט רועי" switch on ניהול › הפיצ׳רים שלי (writes role rows for the flags agreed with Roi, behind a
    *  confirm; youth_u21 never). The writes go through the existing enablement route and its scope rules. Off = no switch. */
   native_roi_set: { label: 'הפיצ׳רים שלי: מתג "סט רועי" (אפליקציה, בעלים בלבד)', defaultEnabled: false },
+  /** Lifecycle slice 1 (LIFECYCLE-SPEC §7, migration 458): POST/GET /api/admin/members/[id]/lifecycle (mark left /
+   *  paused / injured / returned, with a reason and an append-only history), the additive sla / channel / decidedBy /
+   *  lifecycle fields on GET /api/admin/onboarding-funnel, tenure on GET /api/admin/people, and the history row the
+   *  availability and entry-queue/remove routes add. Staff only; resolved per caller. Off = 404 on the new route and
+   *  every other answer exactly as before. lib/lifecycle/*, docs/native-contracts/member-lifecycle.md. */
+  member_lifecycle: { label: 'מחזור חיי חבר: עזיבה, הפסקה וחזרה עם היסטוריה; SLA במשפך; ותק', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;

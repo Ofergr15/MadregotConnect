@@ -5,6 +5,7 @@ import { notifyStaff } from '@/lib/notifications/staff';
 import { availabilityChangeCopy } from '@/lib/notifications/copy';
 import { setByForCaller, type Availability } from '@/lib/coach/attention';
 import { internalErrorBody } from '@/lib/api-error';
+import { recordIfLifecycleOn } from '@/lib/lifecycle/server';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,6 +19,8 @@ const VALUES: Availability[] = ['active', 'injured', 'paused'];
 // staff through the routed kind `availability_change` (notifyStaff →
 // recipientsForKind, falling back to the admins before migration 186's seed).
 // 503 `migration_pending` until migration 186 adds the column.
+// member_lifecycle (flag, per caller): also appends one member_lifecycle_events row (migration 458) — best effort,
+// never changes this answer. A reason is captured only through POST /api/admin/members/[id]/lifecycle.
 export async function PUT(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { denied, caller } = await resolveVerifiedCaller(request);
@@ -49,6 +52,13 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
       return NextResponse.json({ error: 'Failed to update' }, { status: 500 });
     }
     if (!data) return NextResponse.json({ error: 'Athlete not found' }, { status: 404 });
+    await recordIfLifecycleOn(db, caller.athleteId, {
+      athleteId: id,
+      kind: availability === 'active' ? 'returned' : availability,
+      byAthleteId: caller.athleteId,
+      actorEmail: caller.email,
+      meta: { via: 'availability', setBy },
+    });
 
     if (setBy === 'self') {
       await notifyStaff({

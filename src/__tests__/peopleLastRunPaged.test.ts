@@ -12,7 +12,7 @@ const RUNS = [
   { athlete_id: 'quiet', start_time: '2026-09-20T06:00:00+00:00' },
 ];
 
-vi.mock('@/lib/auth/self-or-staff', () => ({ requireStaff: async () => null }));
+vi.mock('@/lib/auth/self-or-staff', () => ({ requireStaff: async () => null, requireStaffCaller: async () => ({ denied: null, caller: { athleteId: null } }) }));
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({
     from: (table: string) => {

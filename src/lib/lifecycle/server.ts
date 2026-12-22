@@ -1,0 +1,208 @@
+import type { createServerClient } from '@/lib/supabase/server';
+import { enablementRows, isFeatureEnabled } from '@/lib/features/server';
+import { resolveClubScope } from '@/lib/features/flags';
+import { isSchemaMissing } from '@/lib/supabase/schema-drift';
+import type { JourneyPerson } from '@/lib/onboarding/journey';
+import { LIFECYCLE_FEATURE, SLA_HOURS, slaFor, type LifecycleEventKind, type ReasonCode, type Sla } from './reasons';
+
+// ═════════════════════════════════════════════════════════════════════════════
+// MEMBER LIFECYCLE — the DB side (LIFECYCLE-SPEC §7, migration 458).
+//
+//  - lifecycleOn: the `member_lifecycle` flag for the caller (club scope for a staff
+//    account with no athlete row), as joinersGate reads its flag.
+//  - recordLifecycleEvent: one append-only history row. Best effort and never throws:
+//    before 458 is pasted the table is missing and the write is skipped quietly.
+//  - funnelLifecycleExtras: the additive fields on GET /api/admin/onboarding-funnel.
+//    Every read here degrades to "field null" on a missing column, so the board an
+//    older database answers is exactly the board it answered before.
+// Staff-only data, all of it: the caller gates; nothing here reaches a member.
+// ═════════════════════════════════════════════════════════════════════════════
+
+type Db = ReturnType<typeof createServerClient>;
+
+export const EVENTS_TABLE = 'member_lifecycle_events';
+
+export async function lifecycleOn(db: Db, athleteId: string | null | undefined): Promise<boolean> {
+  try {
+    return athleteId
+      ? await isFeatureEnabled(LIFECYCLE_FEATURE, athleteId, db)
+      : resolveClubScope(LIFECYCLE_FEATURE, (await enablementRows(LIFECYCLE_FEATURE, db)) ?? []);
+  } catch {
+    return false;
+  }
+}
+
+export interface LifecycleEventInput {
+  athleteId: string;
+  kind: LifecycleEventKind;
+  reason?: ReasonCode | null;
+  note?: string | null;
+  effectiveOn?: string | null;
+  byAthleteId?: string | null;
+  actorEmail?: string | null;
+  meta?: Record<string, unknown>;
+}
+
+export interface LifecycleEventRow {
+  id: string;
+  athlete_id: string;
+  kind: LifecycleEventKind;
+  reason: ReasonCode | null;
+  note: string | null;
+  effective_on: string;
+  by_athlete_id: string | null;
+  actor_email: string | null;
+  meta: Record<string, unknown> | null;
+  at: string;
+}
+
+export const EVENT_COLS = 'id, athlete_id, kind, reason, note, effective_on, by_athlete_id, actor_email, meta, at';
+
+/** One history row. Returns it, `null` when the table is not there yet, or `null` on any other failure (logged). */
+export async function recordLifecycleEvent(db: Db, e: LifecycleEventInput): Promise<LifecycleEventRow | null> {
+  try {
+    const row: Record<string, unknown> = {
+      athlete_id: e.athleteId,
+      kind: e.kind,
+      reason: e.reason ?? null,
+      note: e.note ?? null,
+      by_athlete_id: e.byAthleteId ?? null,
+      actor_email: e.actorEmail ?? null,
+      meta: e.meta ?? {},
+    };
+    if (e.effectiveOn) row.effective_on = e.effectiveOn;
+    const { data, error } = await db.from(EVENTS_TABLE).insert(row).select(EVENT_COLS).maybeSingle();
+    if (error) {
+      if (!isSchemaMissing(error)) console.error('[lifecycle] event write failed:', error);
+      return null;
+    }
+    return (data as LifecycleEventRow | null) ?? null;
+  } catch (err) {
+    console.error('[lifecycle] event write threw:', err);
+    return null;
+  }
+}
+
+/** Probe: is migration 458's history table there? `false` only when it is definitely missing. */
+export async function eventsTableReady(db: Db): Promise<boolean> {
+  const { error } = await db.from(EVENTS_TABLE).select('id').limit(1);
+  return !(error && isSchemaMissing(error));
+}
+
+/**
+ * The history write the two older routes (PUT /api/athletes/[id]/availability, POST /api/admin/entry-queue/remove)
+ * add, only when the flag is on for the caller. Never throws, never changes their answer.
+ */
+export async function recordIfLifecycleOn(db: Db, callerAthleteId: string | null, e: LifecycleEventInput): Promise<void> {
+  try {
+    if (!(await lifecycleOn(db, callerAthleteId))) return;
+    await recordLifecycleEvent(db, e);
+  } catch (err) {
+    console.error('[lifecycle] recordIfLifecycleOn failed:', err);
+  }
+}
+
+// ── onboarding-funnel extras ───────────────────────────────────────────────────
+
+export interface FunnelLifecycle { availability: string | null; leftAt: string | null; reason: string | null }
+export interface FunnelExtras {
+  /** Only while the request waits for a staff decision; null at every later step (the `stuck` flag covers those). */
+  sla: Sla | null;
+  channel: string | null;
+  decidedBy: { name: string | null; at: string } | null;
+  lifecycle: FunnelLifecycle | null;
+}
+
+type ReqExtra = { id: string; channel?: string | null; decided_by_id?: string | null; approved_at?: string | null; rejected_at?: string | null };
+type AthExtra = { id: string; name?: string | null; availability?: string | null; availability_reason?: string | null; left_reason?: string | null; removed_at?: string | null };
+
+/** Read `cols`, falling back through `fallbacks` while the DB says a column is missing; [] if all fail. Paged. */
+async function readWithFallback<T>(read: (cols: string, from: number, to: number) => PromiseLike<{ data: unknown; error: unknown }>, cols: string[]): Promise<T[]> {
+  for (const c of cols) {
+    const rows: T[] = [];
+    let failed = false;
+    for (let from = 0; from < 50_000; from += 1000) {
+      const { data, error } = await read(c, from, from + 999);
+      if (error) { failed = true; break; }
+      const got = (data ?? []) as T[];
+      rows.push(...got);
+      if (got.length < 1000) break;
+    }
+    if (!failed) return rows;
+  }
+  return [];
+}
+
+/** True when this person is waiting for staff to decide on their request. */
+export const awaitingDecision = (p: JourneyPerson) => p.lane === 'club' && (p.at === 'requested' || (p.at === 'approved' && p.owner === 'staff'));
+
+export function slaOf(p: JourneyPerson): Sla | null {
+  return awaitingDecision(p) ? slaFor(p.waitingHours) : null;
+}
+
+/** The additive per-person fields for the club lane, keyed by JourneyPerson.key. */
+export async function funnelLifecycleExtras(db: Db, people: JourneyPerson[]): Promise<Map<string, FunnelExtras>> {
+  const club = people.filter((p) => p.lane === 'club');
+  const reqIds = new Set(club.map((p) => p.requestId).filter((x): x is string => !!x));
+  const athIds = new Set(club.map((p) => p.athleteId).filter((x): x is string => !!x));
+
+  const [reqs, aths] = await Promise.all([
+    reqIds.size
+      ? readWithFallback<ReqExtra>((cols, from, to) => db.from('signup_requests').select(cols).neq('source', 'club-backfill').order('id').range(from, to),
+        ['id, channel, decided_by_id, approved_at, rejected_at', 'id, channel, approved_at, rejected_at', 'id, approved_at'])
+      : Promise.resolve([] as ReqExtra[]),
+    athIds.size
+      ? readWithFallback<AthExtra>((cols, from, to) => db.from('athletes').select(cols).order('id').range(from, to),
+        ['id, name, availability, availability_reason, left_reason, removed_at', 'id, name, availability, removed_at', 'id, name'])
+      : Promise.resolve([] as AthExtra[]),
+  ]);
+  const reqBy = new Map(reqs.filter((r) => reqIds.has(r.id)).map((r) => [r.id, r]));
+  const nameBy = new Map(aths.map((a) => [a.id, a.name ?? null]));
+  const athBy = new Map(aths.filter((a) => athIds.has(a.id)).map((a) => [a.id, a]));
+
+  const out = new Map<string, FunnelExtras>();
+  for (const p of club) {
+    const r = p.requestId ? reqBy.get(p.requestId) : undefined;
+    const a = p.athleteId ? athBy.get(p.athleteId) : undefined;
+    const decidedAt = r?.approved_at ?? r?.rejected_at ?? null;
+    out.set(p.key, {
+      sla: slaOf(p),
+      channel: r?.channel ?? null,
+      decidedBy: decidedAt ? { name: (r?.decided_by_id && nameBy.get(r.decided_by_id)) || null, at: decidedAt } : null,
+      lifecycle: a && 'availability' in a
+        ? {
+          availability: a.availability ?? null,
+          leftAt: a.removed_at ?? null,
+          reason: (a.removed_at ? a.left_reason : a.availability_reason) ?? null,
+        }
+        : null,
+    });
+  }
+  return out;
+}
+
+/** The journey answer with the extras merged into each club person, plus `slaHours` at the top. */
+export async function withLifecycleExtras<J extends { journey: { club: { people: JourneyPerson[] } } }>(db: Db, answer: J): Promise<J & { slaHours?: { warn: number; late: number } }> {
+  let extras: Map<string, FunnelExtras>;
+  try {
+    extras = await funnelLifecycleExtras(db, answer.journey.club.people);
+  } catch (err) {
+    console.error('[lifecycle] funnel extras failed:', err);
+    return answer;
+  }
+  return {
+    ...answer,
+    slaHours: { ...SLA_HOURS },
+    journey: {
+      ...answer.journey,
+      club: {
+        ...answer.journey.club,
+        people: answer.journey.club.people.map((p) => ({
+          ...p,
+          ...(extras.get(p.key) ?? { sla: slaOf(p), channel: null, decidedBy: null, lifecycle: null }),
+        })),
+      },
+    },
+  };
+}
+

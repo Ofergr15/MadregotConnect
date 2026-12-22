@@ -1,6 +1,6 @@
 # API route auth inventory
 
-Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-15 (623 routes). Pinned by
+Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-22 (624 routes). Pinned by
 `src/__tests__/routeAuthInventory.test.ts`: a new route must either gate on a verified
 session (or CRON_SECRET / a device token / a signed URL) or be added to the public allowlist
 there with a reason — so this file and the code cannot silently drift apart. The test reads the
@@ -240,6 +240,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/admin/leads` | GET | requireStaffCaller | verified |
 | `/api/admin/login` | POST | - | allowlisted |
 | `/api/admin/manager-home` | GET | resolveVerifiedCaller | verified |
+| `/api/admin/members/[id]/lifecycle` | GET,POST | requireStaffCaller | verified |
 | `/api/admin/mobile-tab-permissions` | GET,PUT | requireSession, requireStaff | verified |
 | `/api/admin/move/checks` | POST | requireSession | verified |
 | `/api/admin/move` | GET,POST | gate, requireSession, sendPushDetailed | verified |
@@ -255,7 +256,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/admin/pack-move` | POST | requireStaffCaller | verified |
 | `/api/admin/partner-orders` | GET | resolveVerifiedCaller | verified |
 | `/api/admin/people/delete` | POST | requireStaffCaller | verified |
-| `/api/admin/people` | GET | requireStaff | verified |
+| `/api/admin/people` | GET | requireStaffCaller | verified |
 | `/api/admin/perks/[id]` | DELETE,PATCH | requireSession | verified |
 | `/api/admin/perks/image` | POST | requireSession | verified |
 | `/api/admin/perks` | GET,POST | requireSession, sendPushLocalized | verified |
