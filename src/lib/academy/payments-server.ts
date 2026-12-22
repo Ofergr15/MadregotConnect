@@ -4,6 +4,7 @@
  */
 import type { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
+import { isMissingTable } from '@/lib/supabase/schema-drift';
 import type { BillingRecord, BillingStatus, TraineeBillingInput } from '@/lib/academy/payments';
 
 export const BILLING_COLUMNS =
@@ -23,12 +24,21 @@ export function toBilling(row: Record<string, unknown>): BillingRecord {
   };
 }
 
+/** The trainees could not be read. Thrown, so no caller can take it for an academy of nobody. */
+export class RosterReadError extends Error {
+  constructor(cause: unknown) {
+    super(`academy roster read failed: ${(cause as { message?: string } | null)?.message ?? 'unknown'}`);
+    this.name = 'RosterReadError';
+  }
+}
+
 export async function loadRoster(supabase: ReturnType<typeof createServerClient>) {
-  const { data: athletes } = await supabase
+  const { data: athletes, error } = await supabase
     .from('athletes')
     .select('id, name, academy_coach_id, academy_band_id, academy_joined_on')
     .eq('coach_id', COACH_ID)
     .eq('is_academy', true);
+  if (error && !isMissingTable(error)) throw new RosterReadError(error);
   const rows = (athletes || []) as Array<Record<string, unknown>>;
 
   const { data: bandRows } = await supabase.from('academy_bands').select('id, band_number');

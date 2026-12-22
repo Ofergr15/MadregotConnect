@@ -27,7 +27,12 @@ export async function GET(request: Request) {
     const month = asked && /^\d{4}-(0[1-9]|1[0-2])$/.test(asked) ? asked : monthKey(now);
     const input = await loadFinanceInput(createServerClient(), month, now);
     const rows = unpaidRows(input);
+    const unread = input.unread ?? [];
     if (url.searchParams.get('format') === 'csv') {
+      // A file can't say "this part was not read", and with the payments unread it would name people who paid.
+      if (unread.length) {
+        return NextResponse.json({ error: 'Not everything could be read', code: 'unread', unread }, { status: 503, headers: { 'Cache-Control': 'no-store' } });
+      }
       return new NextResponse(unpaidCsv(rows), {
         headers: {
           'Content-Type': 'text/csv; charset=utf-8',
@@ -42,7 +47,9 @@ export async function GET(request: Request) {
       count: rows.length,
       amountIls: Math.round(rows.reduce((t, r) => t + (r.amountIls ?? 0), 0)),
       rows,
-    });
+      unread,
+      expectedKnown: month === monthKey(now),
+    }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (err) {
     console.error('GET /api/admin/finance/unpaid failed:', err);
     return NextResponse.json({ error: 'Internal error', code: 'internal' }, { status: 500 });

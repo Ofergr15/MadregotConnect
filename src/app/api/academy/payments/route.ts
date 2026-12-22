@@ -34,6 +34,9 @@ export const dynamic = 'force-dynamic';
  * money, because whether it ever should is an open question and not a default to infer.
  */
 
+/** Nothing on this route may be kept by a browser, a phone or a proxy. */
+const NO_STORE = { headers: { 'Cache-Control': 'no-store' } };
+
 /** The action → stored status map, and the timestamp each one owns. */
 const STATUS_ACTIONS: Record<string, { status: BillingStatus; stamp?: string }> = {
   link_sent: { status: 'link_sent', stamp: 'link_sent_at' },
@@ -96,8 +99,10 @@ export async function GET(request: Request) {
     // the payment state is not — and the board must not be computed from that, because "nobody has
     // a standing order" would render as eighteen people being coached for free.
     if (billing.error && isMissingTable(billing.error)) {
-      return NextResponse.json({ period, tableMissing: true, trainees: roster.length, board: null });
+      return NextResponse.json({ period, tableMissing: true, trainees: roster.length, board: null }, NO_STORE);
     }
+    // Any other failed read is a failed answer: no fees read is not "nobody has a fee".
+    if (billing.error) return NextResponse.json({ error: 'Failed to read billing', code: 'server-error' }, { status: 500 });
     const billingFor = new Map((billing.data || []).map(r => {
       const rec = toBilling(r as Record<string, unknown>);
       return [rec.athleteId, rec];
@@ -156,7 +161,7 @@ export async function GET(request: Request) {
       // rather than presenting an average as a price.
       economicsBasis: { feesRecorded: fees.length, trainees: board.rows.length, mentorTotalIls: mentorTotal },
       ratesMissing: payouts.some(p => p.rateMissing),
-    });
+    }, NO_STORE);
   } catch (err) {
     console.error('GET /api/academy/payments failed:', err);
     return NextResponse.json({ error: 'Internal error' }, { status: 500 });
@@ -236,13 +241,31 @@ export async function POST(request: Request) {
 
       // The amount falls back to the agreed monthly fee, and is COPIED rather than joined: the
       // fee changes, and what September was paid must keep saying what September was paid.
-      let amount = money(body.amountIls);
-      if (amount === null) {
-        const { data: row } = await supabase.from('academy_billing')
-          .select('monthly_amount_ils').eq('athlete_id', athleteId).maybeSingle();
-        amount = money(row?.monthly_amount_ils);
+      //
+      // `expectedAmountIls` (optional) is the fee the manager saw when they tapped; null = "no fee was shown". With it
+      // the marking is exact or refused: the fee must still be that one, and a month already marked is left alone.
+      // Without it (an older app, the web) everything is as it was.
+      const guarded = body.expectedAmountIls !== undefined;
+      const expected = money(body.expectedAmountIls);
+      if (guarded && expected === null && body.expectedAmountIls !== null) {
+        return NextResponse.json({ error: 'expectedAmountIls is not an amount', code: 'bad_amount' }, { status: 400 });
       }
-      const { error } = await supabase.from('academy_payments').upsert({
+      let amount = money(body.amountIls);
+      if (guarded || amount === null) {
+        const { data: row, error: feeError } = await supabase.from('academy_billing')
+          .select('monthly_amount_ils').eq('athlete_id', athleteId).maybeSingle();
+        if (guarded && feeError) {
+          if (isMissingTable(feeError)) return NextResponse.json({ error: 'Migration 115 has not run', code: 'table_missing' }, { status: 503 });
+          console.error('mark_paid: fee read failed:', feeError.message);
+          return NextResponse.json({ error: 'The fee could not be read', code: 'fee_unknown' }, { status: 409 });
+        }
+        const fee = money(row?.monthly_amount_ils);
+        if (guarded && fee !== expected) {
+          return NextResponse.json({ error: 'The fee is different now', code: 'fee_changed', feeIls: fee }, { status: 409, ...NO_STORE });
+        }
+        amount = amount ?? fee;
+      }
+      const payment = {
         athlete_id: athleteId,
         period,
         amount_ils: amount,
@@ -252,13 +275,22 @@ export async function POST(request: Request) {
         marked_at: now,
         marked_by: caller.athleteId,
         note: typeof body.note === 'string' ? body.note : null,
-      }, { onConflict: 'athlete_id,period' });
+      };
+      // The table's own UNIQUE (athlete_id, period) decides, so two taps at once can't both win.
+      const { error } = guarded
+        ? await supabase.from('academy_payments').insert(payment)
+        : await supabase.from('academy_payments').upsert(payment, { onConflict: 'athlete_id,period' });
+      if (guarded && error?.code === '23505') {
+        const { data: kept } = await supabase.from('academy_payments')
+          .select('amount_ils').eq('athlete_id', athleteId).eq('period', period).maybeSingle();
+        return NextResponse.json({ error: 'Already marked paid', code: 'already_paid', period, amountIls: money(kept?.amount_ils) }, { status: 409, ...NO_STORE });
+      }
       if (error) {
         if (isMissingTable(error)) return NextResponse.json({ error: 'Migration 115 has not run', code: 'table_missing' }, { status: 503 });
         console.error('mark_paid failed:', error);
         return NextResponse.json({ error: 'Could not mark it paid' }, { status: 500 });
       }
-      return NextResponse.json({ ok: true, period, amountIls: amount });
+      return NextResponse.json({ ok: true, period, amountIls: amount }, NO_STORE);
     }
 
     // ── The standing order behind the coaching. ─────────────────────────────────────────────
