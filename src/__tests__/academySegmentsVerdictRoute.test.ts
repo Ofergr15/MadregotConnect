@@ -199,6 +199,42 @@ describe('GET /api/academy/segments?verdict=1', () => {
     expect(notYours).not.toHaveBeenCalled();
   });
 
+  // ROLE-AUDIT S15: a personal plan (the athlete's own weekly_plans row, e.g. a 1:1 trainee plan) is
+  // that person's own; only the club week is "club training content" a teammate may see as bands.
+  describe('bands from a personal plan', () => {
+    const personal = () => {
+      const base = respond;
+      respond = (op) => {
+        if (op.table === 'weekly_plans' && op.calls.some(([m, a]) => m === 'eq' && a[0] === 'athlete_id')) {
+          return { data: [{ week_start_date: '2026-09-06', parsed_workouts: { workouts: [intervals] }, created_at: '2026-09-05T00:00:00Z' }], error: null };
+        }
+        return base(op);
+      };
+    };
+
+    it('a teammate gets bands: null and no workout name', async () => {
+      personal();
+      mayActFor.mockReturnValue(false);
+      const body = await (await call(`athleteId=${ATHLETE}&date=${DATE}&bands=1&verdict=1&activityId=act-session`)).json();
+      expect(body.bands).toBeNull();
+      expect(body.workoutName).toBeUndefined();
+      expect(body.verdict).toBeNull();
+    });
+
+    it('the runner (and staff) still get the bands of their own plan', async () => {
+      personal();
+      const body = await (await call(`athleteId=${ATHLETE}&date=${DATE}&bands=1&activityId=act-session`)).json();
+      expect(Array.isArray(body.bands)).toBe(true);
+      expect(body.workoutName).toBe('6x400');
+    });
+
+    it('the club week stays club content: a teammate keeps those bands', async () => {
+      mayActFor.mockReturnValue(false);
+      const body = await (await call(`athleteId=${ATHLETE}&date=${DATE}&bands=1&activityId=act-session`)).json();
+      expect(Array.isArray(body.bands)).toBe(true);
+    });
+  });
+
   // Enforced by omission, not by doing the work and dropping it: a score nobody
   // may read should not cost an activity read and a lap match either.
   it("does not touch the run when the verdict is not the caller's to read", async () => {
