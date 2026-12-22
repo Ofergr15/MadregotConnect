@@ -7,6 +7,7 @@ import { notifyAthlete } from '@/lib/push';
 import { coachReplyCopy } from '@/lib/notifications/copy';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { feedbackReplyUrl } from '@/lib/academy/member-links';
+import { notifyCoachOfAnswer } from '@/lib/feedback/answer-notify';
 import { requireTraineeAccess } from '@/lib/academy/pairing-server';
 import { coachReplyName } from '@/lib/feedback/coach-reply-name';
 
@@ -134,8 +135,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 // POST /api/workout-feedback/[id]/messages { body }
 // Either side may post — the owning athlete, or staff (an academy coach only
 // on their own trainee's thread, see resolveSide). Pushes the
-// OTHER side (category 'coach' either direction, matching the existing
-// single-reply push's category so notification prefs already cover it).
+// OTHER side: the runner under 'coach', the coach under 'management'.
 //
 // The sender is the session holder; the `senderEmail` this used to take from
 // the body would have let anyone post as the coach.
@@ -177,11 +177,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const myCol = side.side === 'athlete' ? 'athlete_last_read_at' : 'coach_last_read_at';
     await supabase.from('workout_feedback').update({ [myCol]: message.created_at }).eq('id', id);
 
-    // Push the OTHER side. Athlete → any staff subscribed near this feedback
-    // isn't tracked per-thread, so (matching the old single-reply flow's own
-    // scope) this only pushes staff→athlete; an athlete's new message just
-    // surfaces next time staff open Workout Feedback, same as a fresh
-    // submission already does.
+    // Push the OTHER side: a coach's message goes to the runner, a runner's answer to the
+    // one coach who wrote in this thread last (lib/feedback/answer-notify.ts says who else,
+    // and when nobody). It never fails the send: the message is already saved.
+    if (side.side === 'athlete') await notifyCoachOfAnswer(supabase, { feedbackId: id, runnerId: fb.athlete_id });
     if (side.side === 'coach') {
       try {
         // notifyAthlete, not a bare push: it also writes the in-app notification row,

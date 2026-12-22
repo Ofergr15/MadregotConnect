@@ -211,6 +211,8 @@ export const KIND_CATEGORY: Record<string, Category> = {
   podium_locked: 'management',
   podium_update: 'news',
   feedback_alert: 'management',
+  // A runner answered in their feedback thread, to the coach who wrote there last (lib/feedback/answer-notify.ts).
+  feedback_answer: 'management',
   // A runner marked themself injured / paused (PUT /api/athletes/[id]/availability).
   availability_change: 'management',
   // A pain report (POST /api/pain-reports) to the runner's own coaches, and the 14-day
