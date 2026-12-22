@@ -1,4 +1,4 @@
-type Db = { from: (table: string) => any };
+import type { SupabaseClient } from '@supabase/supabase-js';
 
 /**
  * The display name of the coach who signed a feedback row's `coach_reply`, or null: no reply
@@ -6,7 +6,7 @@ type Db = { from: (table: string) => any };
  * `coach_reply_by` is that coach's email — callers return this name and never the address.
  */
 export async function coachReplyName(
-  supabase: Db,
+  supabase: SupabaseClient,
   row: { coach_reply?: unknown; coach_reply_by?: unknown } | null | undefined,
 ): Promise<string | null> {
   if (!row?.coach_reply || typeof row.coach_reply_by !== 'string' || !row.coach_reply_by) return null;
