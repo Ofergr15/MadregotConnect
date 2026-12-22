@@ -53,7 +53,7 @@ describe('computeClubNumbers weekStartsOn', () => {
     expect(mon.insights.teamDays).toEqual([2, 5]);
     expect(mon.insights.teamOffsets).toEqual([1, 4]);
   });
-  it('the flag exists and is default-off', () => {
-    expect(FEATURES.club_numbers_activity_week.defaultEnabled).toBe(false);
+  it('the flag exists and is on by default since 23.12', () => {
+    expect(FEATURES.club_numbers_activity_week.defaultEnabled).toBe(true);
   });
 });
