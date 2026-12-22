@@ -13,6 +13,7 @@ import { coachIdsOf } from '@/lib/academy/trainee-coaches';
 import { academyManagerAthleteIds } from '@/lib/academy/thread-server';
 import { internalErrorBody } from '@/lib/api-error';
 import { isCalendarDate } from '@/lib/calendar-date';
+import { teammateHref } from '@/lib/athletes/profile-link';
 
 export const dynamic = 'force-dynamic';
 
@@ -240,7 +241,8 @@ export async function POST(request: Request) {
             kind: ASK_COACH_LEADER_KIND,
             actorAthleteId: caller.athleteId,
             copy: (locale) => askCoachLeaderCopy(locale, { name: author?.name ?? null }),
-            url: '/dashboard',
+            // Who asked; the leader is a runner and has no door into the thread.
+            url: teammateHref(trainee.id) ?? '/dashboard',
             tag: `ask-coach-leader-${trainee.id}`,
             category: 'coach',
           });

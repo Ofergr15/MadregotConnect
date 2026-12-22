@@ -24,6 +24,15 @@ describe('notification links open the exact place', () => {
     expect(src('src/app/api/photos/notify-import/route.ts')).toContain("url: '/dashboard/photos'");
     expect(src('src/app/api/photos/enroll-selfie/route.ts')).toContain("url: '/dashboard/photos'");
   });
+  it('a push about a member names that member (22.12: these opened the bare home screen)', () => {
+    expect(src('src/app/api/athletes/[id]/availability/route.ts')).toContain("url: teammateHref(id) ?? '/dashboard'");
+    expect(src('src/app/api/pain-reports/route.ts')).toContain("url: teammateHref(caller.athleteId) ?? '/dashboard'");
+    expect(src('src/app/api/academy/threads/messages/route.ts')).toContain("url: teammateHref(trainee.id) ?? '/dashboard'");
+    expect(src('src/lib/academy/ask-coach-unhandled-server.ts')).toContain("url: teammateHref(u.athleteId) ?? '/dashboard'");
+  });
+  it('a youth gets the bare home url (their own thread); only staff get the thread id', () => {
+    expect(src('src/lib/youth/messages-server.ts')).toContain("url: toStaff ? `/dashboard?youth=${encodeURIComponent(p.youthId)}` : '/dashboard'");
+  });
   it('a coach message is written to the inbox too, not only pushed', () => {
     const s = src('src/app/api/workout-feedback/[id]/messages/route.ts');
     expect(s).toContain('notifyAthlete(');

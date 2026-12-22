@@ -156,6 +156,7 @@ export const KIND_CATEGORY: Record<string, Category> = {
   race_official_result: 'management',
   // SC-4: the runner's OWN official result, to that runner only. 'events' — where race_live sits (no 'races' category).
   race_official_result_self: 'events',
+  program_week_missing: 'program',   // push-only, to the routed staff (cron/tick): same switch as before, now by kind
   plan_pushed: 'program',
   plan_ready: 'plan_ready',
   // "אימון ליום אחד" published (lib/day-session): a session the coach wrote without a week.

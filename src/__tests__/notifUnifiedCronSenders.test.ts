@@ -142,7 +142,7 @@ describe('cron/tick', () => {
     const push = withTag(off, /^rollover:/);
     expect(push).toHaveLength(1);
     expect(push[0][1]).toEqual([dev('c1')]);
-    expect(push[0][2]).toMatchObject({ url: '/dashboard/week?week=2026-12-06', tag: 'rollover:2026-12-06', category: 'program' });
+    expect(push[0][2]).toMatchObject({ url: '/dashboard/week?week=2026-12-06', tag: 'rollover:2026-12-06', category: 'program', kind: 'program_week_missing' });
     expect(call?.slice(0, 2)).toEqual(['program_week_missing', { devices: [dev('c1')] }]);
     expect(on).toEqual(off);
   }, 30_000);

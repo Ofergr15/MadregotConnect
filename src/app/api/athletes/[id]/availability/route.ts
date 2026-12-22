@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { notifyStaff } from '@/lib/notifications/staff';
 import { availabilityChangeCopy } from '@/lib/notifications/copy';
+import { teammateHref } from '@/lib/athletes/profile-link';
 import { setByForCaller, type Availability } from '@/lib/coach/attention';
 import { internalErrorBody } from '@/lib/api-error';
 
@@ -53,7 +54,8 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
     if (setBy === 'self') {
       await notifyStaff({
         kind: 'availability_change',
-        url: '/dashboard',
+        // The runner it is about (was /dashboard, which names nobody).
+        url: teammateHref(id) ?? '/dashboard',
         tag: `availability-${id}`,
         category: 'management',
         actorAthleteId: id,
