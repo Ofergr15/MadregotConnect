@@ -1,0 +1,2863 @@
+{
+ "tables": {
+  "academy_bands": {
+   "from": "077_academy_pairing.sql",
+   "columns": {
+    "active": "077_academy_pairing.sql",
+    "band_number": "077_academy_pairing.sql",
+    "created_at": "077_academy_pairing.sql",
+    "goal": "077_academy_pairing.sql",
+    "id": "077_academy_pairing.sql",
+    "name": "077_academy_pairing.sql",
+    "pace_profile": "077_academy_pairing.sql",
+    "sort_order": "077_academy_pairing.sql",
+    "updated_at": "077_academy_pairing.sql"
+   }
+  },
+  "academy_billing": {
+   "from": "115_academy_billing.sql",
+   "columns": {
+    "activated_at": "115_academy_billing.sql",
+    "athlete_id": "115_academy_billing.sql",
+    "cancelled_at": "115_academy_billing.sql",
+    "created_at": "115_academy_billing.sql",
+    "failed_at": "115_academy_billing.sql",
+    "link_sent_at": "115_academy_billing.sql",
+    "monthly_amount_ils": "115_academy_billing.sql",
+    "note": "115_academy_billing.sql",
+    "status": "115_academy_billing.sql",
+    "updated_at": "115_academy_billing.sql",
+    "updated_by": "115_academy_billing.sql"
+   }
+  },
+  "academy_candidate_events": {
+   "from": "110_academy_candidates.sql",
+   "columns": {
+    "candidate_id": "110_academy_candidates.sql",
+    "created_at": "110_academy_candidates.sql",
+    "id": "110_academy_candidates.sql",
+    "note": "110_academy_candidates.sql",
+    "occurred_at": "110_academy_candidates.sql",
+    "recorded_by": "110_academy_candidates.sql",
+    "stage": "110_academy_candidates.sql"
+   }
+  },
+  "academy_candidates": {
+   "from": "110_academy_candidates.sql",
+   "columns": {
+    "accepted_at": "126_academy_invites.sql",
+    "archived_at": "110_academy_candidates.sql",
+    "archived_reason": "110_academy_candidates.sql",
+    "athlete_id": "110_academy_candidates.sql",
+    "created_at": "110_academy_candidates.sql",
+    "email": "110_academy_candidates.sql",
+    "form_mail_claimed_at": "178_academy_form_mail_claim.sql",
+    "goal": "110_academy_candidates.sql",
+    "id": "110_academy_candidates.sql",
+    "intake": "128_academy_candidate_intake.sql",
+    "invite_token": "126_academy_invites.sql",
+    "invited_at": "126_academy_invites.sql",
+    "name": "110_academy_candidates.sql",
+    "phone": "110_academy_candidates.sql",
+    "source": "110_academy_candidates.sql",
+    "updated_at": "110_academy_candidates.sql"
+   }
+  },
+  "academy_characterizations": {
+   "from": "111_academy_characterizations.sql",
+   "columns": {
+    "available_days": "111_academy_characterizations.sql",
+    "candidate_id": "111_academy_characterizations.sql",
+    "created_at": "111_academy_characterizations.sql",
+    "fit": "111_academy_characterizations.sql",
+    "goal_type": "111_academy_characterizations.sql",
+    "id": "111_academy_characterizations.sql",
+    "limitations": "111_academy_characterizations.sql",
+    "pr_distance_m": "111_academy_characterizations.sql",
+    "pr_time_sec": "111_academy_characterizations.sql",
+    "recorded_by": "111_academy_characterizations.sql",
+    "target_race": "111_academy_characterizations.sql",
+    "target_race_date": "111_academy_characterizations.sql",
+    "updated_at": "111_academy_characterizations.sql",
+    "watch": "111_academy_characterizations.sql",
+    "weekly_km": "111_academy_characterizations.sql",
+    "years_running": "111_academy_characterizations.sql"
+   }
+  },
+  "academy_coach_decisions": {
+   "from": "141_academy_coach_decisions.sql",
+   "columns": {
+    "action": "141_academy_coach_decisions.sql",
+    "athlete_id": "141_academy_coach_decisions.sql",
+    "basis_test_date": "141_academy_coach_decisions.sql",
+    "changes": "141_academy_coach_decisions.sql",
+    "coach_id": "141_academy_coach_decisions.sql",
+    "created_at": "141_academy_coach_decisions.sql",
+    "evidence": "141_academy_coach_decisions.sql",
+    "id": "141_academy_coach_decisions.sql",
+    "kind": "141_academy_coach_decisions.sql",
+    "reason": "141_academy_coach_decisions.sql",
+    "week_start": "141_academy_coach_decisions.sql"
+   }
+  },
+  "academy_coach_history": {
+   "from": "077_academy_pairing.sql",
+   "columns": {
+    "athlete_id": "077_academy_pairing.sql",
+    "coach_id": "077_academy_pairing.sql",
+    "created_at": "077_academy_pairing.sql",
+    "ended_on": "077_academy_pairing.sql",
+    "id": "077_academy_pairing.sql",
+    "reason": "077_academy_pairing.sql",
+    "started_on": "077_academy_pairing.sql"
+   }
+  },
+  "academy_coach_pay": {
+   "from": "115_academy_billing.sql",
+   "columns": {
+    "active": "115_academy_billing.sql",
+    "coach_id": "115_academy_billing.sql",
+    "created_at": "115_academy_billing.sql",
+    "monthly_flat_ils": "115_academy_billing.sql",
+    "note": "115_academy_billing.sql",
+    "per_trainee_ils": "115_academy_billing.sql",
+    "updated_at": "115_academy_billing.sql",
+    "updated_by": "115_academy_billing.sql"
+   }
+  },
+  "academy_goals": {
+   "from": "144_academy_goals.sql",
+   "columns": {
+    "athlete_id": "144_academy_goals.sql",
+    "date_is_estimate": "148_academy_goal_race.sql",
+    "distance_km": "148_academy_goal_race.sql",
+    "event_id": "148_academy_goal_race.sql",
+    "goal_time_sec": "144_academy_goals.sql",
+    "goal_type": "144_academy_goals.sql",
+    "location": "148_academy_goal_race.sql",
+    "result_activity_id": "148_academy_goal_race.sql",
+    "result_at": "148_academy_goal_race.sql",
+    "result_sec": "148_academy_goal_race.sql",
+    "target_race": "144_academy_goals.sql",
+    "target_race_date": "144_academy_goals.sql",
+    "updated_at": "144_academy_goals.sql",
+    "updated_by": "144_academy_goals.sql"
+   }
+  },
+  "academy_library_favourites": {
+   "from": "137_academy_library_favourites.sql",
+   "columns": {
+    "athlete_id": "137_academy_library_favourites.sql",
+    "created_at": "137_academy_library_favourites.sql",
+    "entry_id": "137_academy_library_favourites.sql"
+   }
+  },
+  "academy_online_cohorts": {
+   "from": "420_academy_online_track.sql",
+   "columns": {
+    "archived_at": "420_academy_online_track.sql",
+    "created_at": "420_academy_online_track.sql",
+    "created_by": "420_academy_online_track.sql",
+    "every_days": "420_academy_online_track.sql",
+    "first_date": "420_academy_online_track.sql",
+    "id": "420_academy_online_track.sql",
+    "meet_time": "420_academy_online_track.sql",
+    "name": "420_academy_online_track.sql",
+    "updated_at": "420_academy_online_track.sql",
+    "zoom_link": "420_academy_online_track.sql"
+   }
+  },
+  "academy_online_goals": {
+   "from": "411_academy_online.sql",
+   "columns": {
+    "athlete_id": "411_academy_online.sql",
+    "created_at": "411_academy_online.sql",
+    "done": "411_academy_online.sql",
+    "done_at": "411_academy_online.sql",
+    "id": "411_academy_online.sql",
+    "set_by": "411_academy_online.sql",
+    "text": "411_academy_online.sql",
+    "updated_at": "420_academy_online_track.sql",
+    "updated_by": "420_academy_online_track.sql"
+   }
+  },
+  "academy_payments": {
+   "from": "115_academy_billing.sql",
+   "columns": {
+    "amount_ils": "115_academy_billing.sql",
+    "athlete_id": "115_academy_billing.sql",
+    "id": "115_academy_billing.sql",
+    "marked_at": "115_academy_billing.sql",
+    "marked_by": "115_academy_billing.sql",
+    "note": "115_academy_billing.sql",
+    "period": "115_academy_billing.sql",
+    "source": "115_academy_billing.sql"
+   }
+  },
+  "academy_settings": {
+   "from": "022_academy_results_roles_settings.sql",
+   "columns": {
+    "coach_id": "022_academy_results_roles_settings.sql",
+    "settings": "022_academy_results_roles_settings.sql",
+    "updated_at": "022_academy_results_roles_settings.sql"
+   }
+  },
+  "academy_test_analyses": {
+   "from": "113_academy_test_analyses.sql",
+   "columns": {
+    "approved": "113_academy_test_analyses.sql",
+    "approved_at": "113_academy_test_analyses.sql",
+    "approved_by": "113_academy_test_analyses.sql",
+    "athlete_id": "113_academy_test_analyses.sql",
+    "author_id": "113_academy_test_analyses.sql",
+    "band_id": "113_academy_test_analyses.sql",
+    "created_at": "113_academy_test_analyses.sql",
+    "derived": "113_academy_test_analyses.sql",
+    "id": "113_academy_test_analyses.sql",
+    "recommended_band_id": "113_academy_test_analyses.sql",
+    "sent_at": "114_academy_test_analysis_delivery.sql",
+    "sent_by": "114_academy_test_analysis_delivery.sql",
+    "sent_summary": "114_academy_test_analysis_delivery.sql",
+    "status": "113_academy_test_analyses.sql",
+    "summary": "113_academy_test_analyses.sql",
+    "test_id": "113_academy_test_analyses.sql",
+    "updated_at": "113_academy_test_analyses.sql"
+   }
+  },
+  "academy_test_invitations": {
+   "from": "112_academy_test_invitations.sql",
+   "columns": {
+    "athlete_id": "112_academy_test_invitations.sql",
+    "confirmed_at": "112_academy_test_invitations.sql",
+    "confirmed_slot": "112_academy_test_invitations.sql",
+    "created_at": "112_academy_test_invitations.sql",
+    "created_by": "112_academy_test_invitations.sql",
+    "id": "112_academy_test_invitations.sql",
+    "proposed_slots": "112_academy_test_invitations.sql",
+    "protocol": "112_academy_test_invitations.sql",
+    "reminder_after_id": "112_academy_test_invitations.sql",
+    "reminder_before_id": "112_academy_test_invitations.sql",
+    "requested_note": "112_academy_test_invitations.sql",
+    "status": "112_academy_test_invitations.sql",
+    "test_id": "112_academy_test_invitations.sql",
+    "updated_at": "112_academy_test_invitations.sql"
+   }
+  },
+  "academy_tests": {
+   "from": "105_academy_tests.sql",
+   "columns": {
+    "activity_id": "105_academy_tests.sql",
+    "approved_at": "108_academy_test_submissions.sql",
+    "approved_by": "108_academy_test_submissions.sql",
+    "athlete_id": "105_academy_tests.sql",
+    "author_id": "105_academy_tests.sql",
+    "avg_hr": "105_academy_tests.sql",
+    "created_at": "105_academy_tests.sql",
+    "distance_m": "105_academy_tests.sql",
+    "duration_sec": "105_academy_tests.sql",
+    "excluded_reason": "105_academy_tests.sql",
+    "id": "105_academy_tests.sql",
+    "notes": "105_academy_tests.sql",
+    "protocol": "105_academy_tests.sql",
+    "status": "108_academy_test_submissions.sql",
+    "submitted_at": "108_academy_test_submissions.sql",
+    "submitted_by": "108_academy_test_submissions.sql",
+    "test_date": "105_academy_tests.sql",
+    "updated_at": "105_academy_tests.sql"
+   }
+  },
+  "academy_trainee_coaches": {
+   "from": "135_academy_trainee_coaches.sql",
+   "columns": {
+    "athlete_id": "135_academy_trainee_coaches.sql",
+    "coach_id": "135_academy_trainee_coaches.sql",
+    "created_at": "135_academy_trainee_coaches.sql",
+    "since": "135_academy_trainee_coaches.sql"
+   }
+  },
+  "academy_trainee_reports": {
+   "from": "188_academy_hub.sql",
+   "columns": {
+    "activity_id": "188_academy_hub.sql",
+    "athlete_id": "188_academy_hub.sql",
+    "created_at": "188_academy_hub.sql",
+    "effort": "188_academy_hub.sql",
+    "id": "188_academy_hub.sql",
+    "note": "188_academy_hub.sql",
+    "pain": "188_academy_hub.sql",
+    "pain_area": "188_academy_hub.sql",
+    "pain_level": "188_academy_hub.sql",
+    "read_at": "188_academy_hub.sql",
+    "rpe": "188_academy_hub.sql",
+    "workout_date": "188_academy_hub.sql"
+   }
+  },
+  "academy_week_moment_receipts": {
+   "from": "212_academy_week_moments.sql",
+   "columns": {
+    "athlete_id": "212_academy_week_moments.sql",
+    "delivered_at": "212_academy_week_moments.sql",
+    "moment_id": "212_academy_week_moments.sql",
+    "read_at": "212_academy_week_moments.sql"
+   }
+  },
+  "academy_week_moments": {
+   "from": "212_academy_week_moments.sql",
+   "columns": {
+    "author_id": "212_academy_week_moments.sql",
+    "body": "212_academy_week_moments.sql",
+    "created_at": "212_academy_week_moments.sql",
+    "goals": "212_academy_week_moments.sql",
+    "id": "212_academy_week_moments.sql",
+    "kind": "212_academy_week_moments.sql",
+    "notes": "212_academy_week_moments.sql",
+    "scheduled_at": "212_academy_week_moments.sql",
+    "sent_at": "212_academy_week_moments.sql",
+    "updated_at": "212_academy_week_moments.sql",
+    "week_start": "212_academy_week_moments.sql"
+   }
+  },
+  "academy_workout_feedback": {
+   "from": "103_academy_workout_feedback.sql",
+   "columns": {
+    "action": "103_academy_workout_feedback.sql",
+    "activity_id": "103_academy_workout_feedback.sql",
+    "athlete_id": "103_academy_workout_feedback.sql",
+    "author_id": "103_academy_workout_feedback.sql",
+    "created_at": "103_academy_workout_feedback.sql",
+    "effort": "103_academy_workout_feedback.sql",
+    "execution": "103_academy_workout_feedback.sql",
+    "id": "103_academy_workout_feedback.sql",
+    "lap_comments": "103_academy_workout_feedback.sql",
+    "metric": "103_academy_workout_feedback.sql",
+    "note": "103_academy_workout_feedback.sql",
+    "rendered": "103_academy_workout_feedback.sql",
+    "sent_at": "103_academy_workout_feedback.sql",
+    "updated_at": "103_academy_workout_feedback.sql",
+    "workout_date": "103_academy_workout_feedback.sql"
+   }
+  },
+  "academy_workout_library": {
+   "from": "109_academy_workout_library.sql",
+   "columns": {
+    "archived_at": "109_academy_workout_library.sql",
+    "created_at": "109_academy_workout_library.sql",
+    "id": "109_academy_workout_library.sql",
+    "import_key": "159_library_kind_confirmed.sql",
+    "kind": "109_academy_workout_library.sql",
+    "kind_confirmed": "159_library_kind_confirmed.sql",
+    "last_used_at": "109_academy_workout_library.sql",
+    "name": "109_academy_workout_library.sql",
+    "notes": "109_academy_workout_library.sql",
+    "owner_id": "109_academy_workout_library.sql",
+    "scope": "109_academy_workout_library.sql",
+    "steps": "109_academy_workout_library.sql",
+    "updated_at": "109_academy_workout_library.sql",
+    "use_count": "109_academy_workout_library.sql"
+   }
+  },
+  "academy_workouts": {
+   "from": "020_academy_workouts.sql",
+   "columns": {
+    "coach_id": "020_academy_workouts.sql",
+    "created_at": "020_academy_workouts.sql",
+    "id": "020_academy_workouts.sql",
+    "name": "020_academy_workouts.sql",
+    "workout": "020_academy_workouts.sql"
+   }
+  },
+  "account_deletion_requests": {
+   "from": "193_settings_profile.sql",
+   "columns": {
+    "athlete_id": "193_settings_profile.sql",
+    "created_at": "193_settings_profile.sql",
+    "handled_at": "193_settings_profile.sql",
+    "handled_by": "193_settings_profile.sql",
+    "id": "193_settings_profile.sql",
+    "reason": "193_settings_profile.sql",
+    "status": "193_settings_profile.sql"
+   }
+  },
+  "activity_kudos": {
+   "from": "072_activity_kudos.sql",
+   "columns": {
+    "activity_id": "072_activity_kudos.sql",
+    "athlete_id": "072_activity_kudos.sql",
+    "created_at": "072_activity_kudos.sql",
+    "id": "072_activity_kudos.sql"
+   }
+  },
+  "activity_loads": {
+   "from": "142_activity_loads.sql",
+   "columns": {
+    "activity_date": "142_activity_loads.sql",
+    "activity_id": "142_activity_loads.sql",
+    "athlete_id": "142_activity_loads.sql",
+    "basis_test_date": "142_activity_loads.sql",
+    "computed_at": "142_activity_loads.sql",
+    "formula_version": "142_activity_loads.sql",
+    "load": "142_activity_loads.sql",
+    "source": "142_activity_loads.sql",
+    "threshold_sec": "142_activity_loads.sql"
+   }
+  },
+  "activity_plan_matches": {
+   "from": "054_activity_plan_matches.sql",
+   "columns": {
+    "activity_id": "054_activity_plan_matches.sql",
+    "athlete_id": "054_activity_plan_matches.sql",
+    "created_at": "054_activity_plan_matches.sql",
+    "evidence": "054_activity_plan_matches.sql",
+    "group_number": "054_activity_plan_matches.sql",
+    "id": "054_activity_plan_matches.sql",
+    "lane_source": "227_activity_resolved_lane.sql",
+    "match_method": "054_activity_plan_matches.sql",
+    "overridden_by": "054_activity_plan_matches.sql",
+    "ran_lane": "221_activity_ran_lane.sql",
+    "resolved_lane": "227_activity_resolved_lane.sql",
+    "score": "054_activity_plan_matches.sql",
+    "updated_at": "054_activity_plan_matches.sql",
+    "weekly_plan_id": "054_activity_plan_matches.sql",
+    "workout_key": "054_activity_plan_matches.sql"
+   }
+  },
+  "activity_streams": {
+   "from": "094_activity_streams.sql",
+   "columns": {
+    "activity_id": "094_activity_streams.sql",
+    "fetched_at": "094_activity_streams.sql",
+    "garmin_activity_id": "094_activity_streams.sql",
+    "interval_sec": "094_activity_streams.sql",
+    "laps": "094_activity_streams.sql",
+    "metrics": "094_activity_streams.sql",
+    "sample_count": "094_activity_streams.sql",
+    "series": "094_activity_streams.sql",
+    "source": "094_activity_streams.sql",
+    "unit_correction": "094_activity_streams.sql"
+   }
+  },
+  "ai_coach_consent": {
+   "from": "423_ai_coach_chat.sql",
+   "columns": {
+    "athlete_id": "423_ai_coach_chat.sql",
+    "consented_at": "423_ai_coach_chat.sql",
+    "notice_version": "423_ai_coach_chat.sql"
+   }
+  },
+  "ai_coach_messages": {
+   "from": "423_ai_coach_chat.sql",
+   "columns": {
+    "athlete_id": "423_ai_coach_chat.sql",
+    "cleared_at": "423_ai_coach_chat.sql",
+    "content": "423_ai_coach_chat.sql",
+    "created_at": "423_ai_coach_chat.sql",
+    "day": "423_ai_coach_chat.sql",
+    "id": "423_ai_coach_chat.sql",
+    "input_tokens": "423_ai_coach_chat.sql",
+    "model": "423_ai_coach_chat.sql",
+    "output_tokens": "423_ai_coach_chat.sql",
+    "provider": "423_ai_coach_chat.sql",
+    "refusal_reason": "423_ai_coach_chat.sql",
+    "role": "423_ai_coach_chat.sql",
+    "status": "423_ai_coach_chat.sql",
+    "tool_calls": "423_ai_coach_chat.sql"
+   }
+  },
+  "app_settings": {
+   "from": "032_app_settings.sql",
+   "columns": {
+    "key": "032_app_settings.sql",
+    "updated_at": "032_app_settings.sql",
+    "value": "032_app_settings.sql"
+   }
+  },
+  "athlete_activities": {
+   "from": "schema.sql",
+   "columns": {
+    "activity_name": "schema.sql",
+    "activity_type": "schema.sql",
+    "apple_workout_uuid": "138_watch_devices.sql",
+    "athlete_id": "schema.sql",
+    "average_hr": "schema.sql",
+    "average_pace": "schema.sql",
+    "avg_cadence": "005_activity_extra_fields.sql",
+    "avg_stride_length": "005_activity_extra_fields.sql",
+    "calories": "schema.sql",
+    "created_at": "schema.sql",
+    "distance": "schema.sql",
+    "duration": "schema.sql",
+    "elapsed_duration": "166_activity_elapsed.sql",
+    "elevation_gain": "schema.sql",
+    "end_lat": "005_activity_extra_fields.sql",
+    "end_lng": "005_activity_extra_fields.sql",
+    "executed_workout": "095_executed_workout.sql",
+    "exercise_sets": "210_activity_exercise_sets.sql",
+    "garmin_activity_id": "schema.sql",
+    "garmin_workout_id": "092_garmin_workout_attribution.sql",
+    "gps_points": "018_activity_gps_points.sql",
+    "has_polyline": "005_activity_extra_fields.sql",
+    "id": "schema.sql",
+    "lap_count": "005_activity_extra_fields.sql",
+    "laps": "024_activity_laps.sql",
+    "location_name": "005_activity_extra_fields.sql",
+    "max_hr": "schema.sql",
+    "moving_duration": "005_activity_extra_fields.sql",
+    "perceived_feel": "026_activity_perceived_effort.sql",
+    "perceived_rpe": "026_activity_perceived_effort.sql",
+    "provider_plan_id": "138_watch_devices.sql",
+    "route_preview": "047_social_feed.sql",
+    "route_preview_hd": "130_route_preview_hd.sql",
+    "shoe_id": "075_shoes.sql",
+    "source": "013_strava_integration.sql",
+    "splits": "005_activity_extra_fields.sql",
+    "start_lat": "005_activity_extra_fields.sql",
+    "start_lng": "005_activity_extra_fields.sql",
+    "start_time": "schema.sql",
+    "strava_activity_id": "013_strava_integration.sql",
+    "strava_gpx_url": "051_activity_strava_raw.sql",
+    "strava_streams": "051_activity_strava_raw.sql",
+    "strength_hr": "210_activity_exercise_sets.sql",
+    "suffer_score": "210_activity_exercise_sets.sql",
+    "training_effect": "160_activity_training_effect.sql",
+    "vo2max": "005_activity_extra_fields.sql",
+    "workout_title": "165_activity_workout_title.sql"
+   }
+  },
+  "athlete_badges": {
+   "from": "059_badges.sql",
+   "columns": {
+    "athlete_id": "059_badges.sql",
+    "awarded_at": "059_badges.sql",
+    "badge_id": "059_badges.sql",
+    "context": "059_badges.sql",
+    "id": "059_badges.sql"
+   }
+  },
+  "athlete_blocks": {
+   "from": "203_moderation.sql",
+   "columns": {
+    "blocked_athlete_id": "203_moderation.sql",
+    "blocker_athlete_id": "203_moderation.sql",
+    "created_at": "203_moderation.sql"
+   }
+  },
+  "athlete_claims": {
+   "from": "098_athlete_claims.sql",
+   "columns": {
+    "claimed_at": "098_athlete_claims.sql",
+    "created_at": "098_athlete_claims.sql",
+    "expires_at": "098_athlete_claims.sql",
+    "id": "098_athlete_claims.sql",
+    "sent_to": "098_athlete_claims.sql",
+    "shell_athlete_id": "098_athlete_claims.sql",
+    "target_athlete_id": "098_athlete_claims.sql",
+    "token": "098_athlete_claims.sql"
+   }
+  },
+  "athlete_coach_notes": {
+   "from": "353_athlete_coach_notes.sql",
+   "columns": {
+    "athlete_id": "353_athlete_coach_notes.sql",
+    "author_id": "353_athlete_coach_notes.sql",
+    "body": "353_athlete_coach_notes.sql",
+    "created_at": "353_athlete_coach_notes.sql",
+    "deleted_at": "353_athlete_coach_notes.sql",
+    "edited_at": "353_athlete_coach_notes.sql",
+    "id": "353_athlete_coach_notes.sql"
+   }
+  },
+  "athlete_devices": {
+   "from": "138_watch_devices.sql",
+   "columns": {
+    "apns_token": "138_watch_devices.sql",
+    "app_version": "138_watch_devices.sql",
+    "athlete_id": "138_watch_devices.sql",
+    "created_at": "138_watch_devices.sql",
+    "device_name": "138_watch_devices.sql",
+    "health_authorized": "138_watch_devices.sql",
+    "id": "138_watch_devices.sql",
+    "installation_id": "138_watch_devices.sql",
+    "last_seen_at": "138_watch_devices.sql",
+    "os_version": "138_watch_devices.sql",
+    "platform": "138_watch_devices.sql",
+    "revoked_at": "138_watch_devices.sql",
+    "scheduler_authorized": "138_watch_devices.sql"
+   }
+  },
+  "athlete_faces": {
+   "from": "044_photos_face_recognition.sql",
+   "columns": {
+    "athlete_id": "044_photos_face_recognition.sql",
+    "created_at": "044_photos_face_recognition.sql",
+    "id": "044_photos_face_recognition.sql",
+    "origin": "044_photos_face_recognition.sql",
+    "rekognition_face_id": "044_photos_face_recognition.sql",
+    "source_face_id": "044_photos_face_recognition.sql"
+   }
+  },
+  "athlete_favorites": {
+   "from": "106_athlete_favorites.sql",
+   "columns": {
+    "athlete_id": "106_athlete_favorites.sql",
+    "created_at": "106_athlete_favorites.sql",
+    "favorite_athlete_id": "106_athlete_favorites.sql",
+    "id": "106_athlete_favorites.sql"
+   }
+  },
+  "athlete_follows": {
+   "from": "060_athlete_follows.sql",
+   "columns": {
+    "created_at": "060_athlete_follows.sql",
+    "followee_id": "060_athlete_follows.sql",
+    "follower_id": "060_athlete_follows.sql",
+    "id": "060_athlete_follows.sql"
+   }
+  },
+  "athlete_group_moves": {
+   "from": "326_athlete_group_moves.sql",
+   "columns": {
+    "athlete_id": "326_athlete_group_moves.sql",
+    "cancelled_pending_group_id": "326_athlete_group_moves.sql",
+    "created_at": "326_athlete_group_moves.sql",
+    "from_date": "326_athlete_group_moves.sql",
+    "from_group_id": "326_athlete_group_moves.sql",
+    "id": "326_athlete_group_moves.sql",
+    "moved_by_athlete_id": "326_athlete_group_moves.sql",
+    "moved_by_email": "326_athlete_group_moves.sql",
+    "reason": "326_athlete_group_moves.sql",
+    "to_group_id": "326_athlete_group_moves.sql"
+   }
+  },
+  "athlete_list_members": {
+   "from": "186_coach_roster.sql",
+   "columns": {
+    "added_at": "186_coach_roster.sql",
+    "athlete_id": "186_coach_roster.sql",
+    "list_id": "186_coach_roster.sql"
+   }
+  },
+  "athlete_lists": {
+   "from": "186_coach_roster.sql",
+   "columns": {
+    "created_at": "186_coach_roster.sql",
+    "created_by": "186_coach_roster.sql",
+    "id": "186_coach_roster.sql",
+    "name": "186_coach_roster.sql",
+    "note": "186_coach_roster.sql"
+   }
+  },
+  "athlete_merge_discarded": {
+   "from": "097_merge_athlete_rows_function.sql",
+   "columns": {
+    "duplicate_id": "097_merge_athlete_rows_function.sql",
+    "id": "097_merge_athlete_rows_function.sql",
+    "ran_at": "097_merge_athlete_rows_function.sql",
+    "real_id": "097_merge_athlete_rows_function.sql",
+    "row_data": "097_merge_athlete_rows_function.sql",
+    "table_name": "097_merge_athlete_rows_function.sql"
+   }
+  },
+  "athlete_merge_log": {
+   "from": "097_merge_athlete_rows_function.sql",
+   "columns": {
+    "discarded": "097_merge_athlete_rows_function.sql",
+    "duplicate_id": "097_merge_athlete_rows_function.sql",
+    "duplicate_name": "097_merge_athlete_rows_function.sql",
+    "id": "097_merge_athlete_rows_function.sql",
+    "moved": "097_merge_athlete_rows_function.sql",
+    "ran_at": "097_merge_athlete_rows_function.sql",
+    "real_id": "097_merge_athlete_rows_function.sql",
+    "reason": "097_merge_athlete_rows_function.sql",
+    "table_name": "097_merge_athlete_rows_function.sql"
+   }
+  },
+  "athlete_pack_history": {
+   "from": "145_athlete_pack_history.sql",
+   "columns": {
+    "athlete_id": "145_athlete_pack_history.sql",
+    "changed_by": "145_athlete_pack_history.sql",
+    "created_at": "145_athlete_pack_history.sql",
+    "from_date": "145_athlete_pack_history.sql",
+    "group_id": "145_athlete_pack_history.sql",
+    "id": "145_athlete_pack_history.sql"
+   }
+  },
+  "athlete_pr_exclusions": {
+   "from": "146_athlete_pr_exclusions.sql",
+   "columns": {
+    "activity_id": "146_athlete_pr_exclusions.sql",
+    "athlete_id": "146_athlete_pr_exclusions.sql",
+    "bucket_key": "146_athlete_pr_exclusions.sql",
+    "created_at": "146_athlete_pr_exclusions.sql"
+   }
+  },
+  "athlete_pr_override_events": {
+   "from": "232_pr_override_audit.sql",
+   "columns": {
+    "achieved_on": "232_pr_override_audit.sql",
+    "action": "232_pr_override_audit.sql",
+    "athlete_id": "232_pr_override_audit.sql",
+    "bucket_key": "232_pr_override_audit.sql",
+    "changed_at": "232_pr_override_audit.sql",
+    "changed_by": "232_pr_override_audit.sql",
+    "id": "232_pr_override_audit.sql",
+    "previous_seconds": "232_pr_override_audit.sql",
+    "seconds": "232_pr_override_audit.sql"
+   }
+  },
+  "athlete_pr_overrides": {
+   "from": "104_athlete_pr_overrides.sql",
+   "columns": {
+    "achieved_on": "104_athlete_pr_overrides.sql",
+    "athlete_id": "104_athlete_pr_overrides.sql",
+    "bucket_key": "104_athlete_pr_overrides.sql",
+    "created_at": "104_athlete_pr_overrides.sql",
+    "hidden": "104_athlete_pr_overrides.sql",
+    "note": "104_athlete_pr_overrides.sql",
+    "seconds": "104_athlete_pr_overrides.sql",
+    "updated_at": "104_athlete_pr_overrides.sql"
+   }
+  },
+  "athlete_races": {
+   "from": "217_athlete_races.sql",
+   "columns": {
+    "athlete_id": "217_athlete_races.sql",
+    "coach_seen_at": "217_athlete_races.sql",
+    "created_at": "217_athlete_races.sql",
+    "created_by": "217_athlete_races.sql",
+    "distance_m": "217_athlete_races.sql",
+    "goal_sec": "217_athlete_races.sql",
+    "id": "217_athlete_races.sql",
+    "name": "217_athlete_races.sql",
+    "race_date": "217_athlete_races.sql",
+    "updated_at": "217_athlete_races.sql"
+   }
+  },
+  "athlete_wellness": {
+   "from": "123_athlete_wellness.sql",
+   "columns": {
+    "athlete_id": "123_athlete_wellness.sql",
+    "calories_total": "405_athlete_wellness_daily_scores.sql",
+    "date": "123_athlete_wellness.sql",
+    "fetched_at": "123_athlete_wellness.sql",
+    "resting_hr": "123_athlete_wellness.sql",
+    "sleep_score": "405_athlete_wellness_daily_scores.sql",
+    "sleep_seconds": "123_athlete_wellness.sql",
+    "source": "123_athlete_wellness.sql",
+    "steps": "405_athlete_wellness_daily_scores.sql",
+    "stress_avg": "405_athlete_wellness_daily_scores.sql"
+   }
+  },
+  "athletes": {
+   "from": "schema.sql",
+   "columns": {
+    "academy_band_id": "077_academy_pairing.sql",
+    "academy_capacity": "188_academy_hub.sql",
+    "academy_coach_id": "077_academy_pairing.sql",
+    "academy_intake": "023_athlete_phone.sql",
+    "academy_joined_on": "077_academy_pairing.sql",
+    "academy_online_cohort_id": "420_academy_online_track.sql",
+    "academy_pace_offset_sec": "077_academy_pairing.sql",
+    "academy_pause_reason": "188_academy_hub.sql",
+    "academy_track": "411_academy_online.sql",
+    "academy_track_source": "420_academy_online_track.sql",
+    "academy_training_since": "149_academy_training_since.sql",
+    "active_shoe_id": "075_shoes.sql",
+    "activities_changed_at": "270_athlete_activities_changed_at.sql",
+    "apple_sub": "398_athletes_apple_sub.sql",
+    "approved": "009_onboarding_approval.sql",
+    "approved_at": "009_onboarding_approval.sql",
+    "approved_by": "009_onboarding_approval.sql",
+    "availability": "186_coach_roster.sql",
+    "availability_set_by": "186_coach_roster.sql",
+    "availability_since": "186_coach_roster.sql",
+    "avatar_url": "028_athlete_avatar.sql",
+    "birth_date": "057_athlete_personal_info.sql",
+    "coach_id": "schema.sql",
+    "created_at": "schema.sql",
+    "data_source": "013_strava_integration.sql",
+    "default_hidden_fields": "193_settings_profile.sql",
+    "discoverable": "069_athlete_discoverable.sql",
+    "email": "schema.sql",
+    "extra_roles": "127_athlete_extra_roles.sql",
+    "first_seen_at": "102_first_seen.sql",
+    "garmin_auth": "schema.sql",
+    "garmin_auth_failed_at": "101_provider_connection_health.sql",
+    "garmin_authed_at": "009_onboarding_approval.sql",
+    "garmin_connected_at": "192_data_source_connected_at.sql",
+    "garmin_connected_via": "192_data_source_connected_at.sql",
+    "garmin_last_sync_at": "101_provider_connection_health.sql",
+    "gender": "057_athlete_personal_info.sql",
+    "google_authed_at": "009_onboarding_approval.sql",
+    "group_id": "schema.sql",
+    "has_garmin": "165_athlete_auth_presence.sql",
+    "has_strava": "165_athlete_auth_presence.sql",
+    "height_cm": "155_athlete_height_weight.sql",
+    "hr_trace_public": "147_athlete_hr_trace_public.sql",
+    "id": "schema.sql",
+    "invite_token": "schema.sql",
+    "is_academy": "019_academy.sql",
+    "is_approver": "084_athlete_privilege_flags.sql",
+    "is_core_runner": "091_athlete_core_runner_flag.sql",
+    "is_story_editor": "129_story_editor.sql",
+    "is_super_user": "084_athlete_privilege_flags.sql",
+    "is_test_account": "201_athletes_is_test_account.sql",
+    "is_youth": "414_youth_closed_world.sql",
+    "last_seen_at": "010_last_seen.sql",
+    "leaderboard_opt_out": "195_records_privacy.sql",
+    "max_hr_bpm": "103_academy_workout_feedback.sql",
+    "name": "schema.sql",
+    "notification_prefs": "038_notification_prefs.sql",
+    "notifications_seen_at": "213_notifications_seen_at.sql",
+    "onboarding_completed_at": "078_onboarding_state.sql",
+    "onboarding_status": "009_onboarding_approval.sql",
+    "onboarding_tour_seen_at": "078_onboarding_state.sql",
+    "pants_size": "100_athlete_kit_sizes.sql",
+    "pending_group_from": "125_pending_group_change.sql",
+    "pending_group_id": "125_pending_group_change.sql",
+    "phone": "023_athlete_phone.sql",
+    "phone_app_opened_at": "136_phone_app_opened.sql",
+    "removed_at": "209_athletes_removed_at.sql",
+    "role": "004_athlete_role.sql",
+    "setup_progress": "189_onboarding_native.sql",
+    "shirt_size": "061_athlete_shirt_size.sql",
+    "shoe_size": "057_athlete_personal_info.sql",
+    "socks_size": "100_athlete_kit_sizes.sql",
+    "squad_compare": "195_records_privacy.sql",
+    "status": "schema.sql",
+    "story_prefs": "157_story_instances.sql",
+    "strava_athlete_id": "013_strava_integration.sql",
+    "strava_auth": "013_strava_integration.sql",
+    "strava_auth_failed_at": "101_provider_connection_health.sql",
+    "strava_connected_at": "192_data_source_connected_at.sql",
+    "strava_enabled": "013_strava_integration.sql",
+    "strava_last_sync_at": "101_provider_connection_health.sql",
+    "tights_size": "100_athlete_kit_sizes.sql",
+    "week_start_day": "119_athlete_week_start.sql",
+    "weight_kg": "155_athlete_height_weight.sql"
+   }
+  },
+  "badges": {
+   "from": "059_badges.sql",
+   "columns": {
+    "active": "059_badges.sql",
+    "code": "059_badges.sql",
+    "created_at": "059_badges.sql",
+    "created_by": "059_badges.sql",
+    "description_en": "059_badges.sql",
+    "description_he": "059_badges.sql",
+    "icon": "059_badges.sql",
+    "icon_url": "059_badges.sql",
+    "id": "059_badges.sql",
+    "name_en": "059_badges.sql",
+    "name_he": "059_badges.sql",
+    "rule_params": "059_badges.sql",
+    "rule_type": "059_badges.sql"
+   }
+  },
+  "benchmark_results": {
+   "from": "021_benchmark_results.sql",
+   "columns": {
+    "athlete_id": "021_benchmark_results.sql",
+    "athlete_name": "021_benchmark_results.sql",
+    "coach_id": "021_benchmark_results.sql",
+    "created_at": "021_benchmark_results.sql",
+    "id": "021_benchmark_results.sql",
+    "notes": "021_benchmark_results.sql",
+    "recorded_on": "021_benchmark_results.sql",
+    "status": "022_academy_results_roles_settings.sql",
+    "submitted_at": "022_academy_results_roles_settings.sql",
+    "submitted_by": "022_academy_results_roles_settings.sql",
+    "test_name": "021_benchmark_results.sql",
+    "time_seconds": "021_benchmark_results.sql"
+   }
+  },
+  "bug_detectors": {
+   "from": "117_bug_detectors.sql",
+   "columns": {
+    "created_at": "117_bug_detectors.sql",
+    "false_positive_count": "117_bug_detectors.sql",
+    "finding_count": "117_bug_detectors.sql",
+    "key": "117_bug_detectors.sql",
+    "last_found_count": "117_bug_detectors.sql",
+    "last_run_at": "117_bug_detectors.sql",
+    "mute_reason": "117_bug_detectors.sql",
+    "muted_at": "117_bug_detectors.sql"
+   }
+  },
+  "challenges": {
+   "from": "062_challenges.sql",
+   "columns": {
+    "active": "062_challenges.sql",
+    "badge_id": "062_challenges.sql",
+    "created_at": "062_challenges.sql",
+    "created_by": "062_challenges.sql",
+    "description_en": "062_challenges.sql",
+    "description_he": "062_challenges.sql",
+    "end_date": "062_challenges.sql",
+    "id": "062_challenges.sql",
+    "metric": "062_challenges.sql",
+    "name_en": "062_challenges.sql",
+    "name_he": "062_challenges.sql",
+    "scope": "062_challenges.sql",
+    "start_date": "062_challenges.sql",
+    "target_value": "062_challenges.sql"
+   }
+  },
+  "client_diagnostics": {
+   "from": "402_client_diagnostics.sql",
+   "columns": {
+    "app_version": "402_client_diagnostics.sql",
+    "athlete_id": "402_client_diagnostics.sql",
+    "binary_uuid": "402_client_diagnostics.sql",
+    "build": "402_client_diagnostics.sql",
+    "day": "402_client_diagnostics.sql",
+    "device": "402_client_diagnostics.sql",
+    "exception": "402_client_diagnostics.sql",
+    "frames": "402_client_diagnostics.sql",
+    "id": "402_client_diagnostics.sql",
+    "os": "402_client_diagnostics.sql",
+    "received_at": "402_client_diagnostics.sql",
+    "signal": "402_client_diagnostics.sql",
+    "termination_reason": "402_client_diagnostics.sql",
+    "type": "402_client_diagnostics.sql"
+   }
+  },
+  "client_events": {
+   "from": "118_client_events.sql",
+   "columns": {
+    "app_version": "118_client_events.sql",
+    "athlete_id": "118_client_events.sql",
+    "created_at": "118_client_events.sql",
+    "id": "118_client_events.sql",
+    "kind": "118_client_events.sql",
+    "message": "118_client_events.sql",
+    "route": "118_client_events.sql"
+   }
+  },
+  "club_perks": {
+   "from": "066_club_perks.sql",
+   "columns": {
+    "active": "066_club_perks.sql",
+    "created_at": "066_club_perks.sql",
+    "created_by": "066_club_perks.sql",
+    "description_en": "066_club_perks.sql",
+    "description_he": "066_club_perks.sql",
+    "discount_code": "066_club_perks.sql",
+    "highlights": "168_core_perk_highlights.sql",
+    "how_he": "168_core_perk_highlights.sql",
+    "id": "066_club_perks.sql",
+    "image_url": "066_club_perks.sql",
+    "locations": "167_core_perk_details.sql",
+    "redeem_url": "066_club_perks.sql",
+    "sort_order": "066_club_perks.sql",
+    "sponsor_name": "066_club_perks.sql",
+    "status_he": "167_core_perk_details.sql",
+    "status_tone": "167_core_perk_details.sql",
+    "tier": "070_perk_tiers.sql",
+    "title_en": "066_club_perks.sql",
+    "title_he": "066_club_perks.sql",
+    "website": "167_core_perk_details.sql",
+    "whatsapp": "167_core_perk_details.sql",
+    "where_he": "167_core_perk_details.sql"
+   }
+  },
+  "club_update_reactions": {
+   "from": "154_club_updates.sql",
+   "columns": {
+    "athlete_id": "154_club_updates.sql",
+    "created_at": "154_club_updates.sql",
+    "emoji": "154_club_updates.sql",
+    "update_id": "154_club_updates.sql"
+   }
+  },
+  "club_update_topics": {
+   "from": "154_club_updates.sql",
+   "columns": {
+    "closes_at": "154_club_updates.sql",
+    "created_at": "154_club_updates.sql",
+    "created_by": "154_club_updates.sql",
+    "event_id": "154_club_updates.sql",
+    "id": "154_club_updates.sql",
+    "name": "154_club_updates.sql",
+    "opens_at": "154_club_updates.sql",
+    "pinned_text": "154_club_updates.sql"
+   }
+  },
+  "club_updates": {
+   "from": "154_club_updates.sql",
+   "columns": {
+    "author_athlete_id": "154_club_updates.sql",
+    "body": "154_club_updates.sql",
+    "breaking": "154_club_updates.sql",
+    "created_at": "154_club_updates.sql",
+    "deleted_at": "154_club_updates.sql",
+    "edited_at": "154_club_updates.sql",
+    "id": "154_club_updates.sql",
+    "image_url": "154_club_updates.sql",
+    "notified_at": "154_club_updates.sql",
+    "notify_at": "154_club_updates.sql",
+    "pinned": "154_club_updates.sql",
+    "topic_id": "154_club_updates.sql"
+   }
+  },
+  "coaches": {
+   "from": "schema.sql",
+   "columns": {
+    "created_at": "schema.sql",
+    "email": "schema.sql",
+    "id": "schema.sql",
+    "name": "schema.sql",
+    "role": "002_coaches_role.sql"
+   }
+  },
+  "content_items": {
+   "from": "407_content_items.sql",
+   "columns": {
+    "audience": "407_content_items.sql",
+    "body": "407_content_items.sql",
+    "category": "421_content_white_papers.sql",
+    "created_at": "407_content_items.sql",
+    "created_by": "407_content_items.sql",
+    "date": "407_content_items.sql",
+    "event_id": "407_content_items.sql",
+    "file_bytes": "421_content_white_papers.sql",
+    "file_mime": "421_content_white_papers.sql",
+    "file_path": "421_content_white_papers.sql",
+    "id": "407_content_items.sql",
+    "kind": "407_content_items.sql",
+    "link": "407_content_items.sql",
+    "pack_id": "407_content_items.sql",
+    "start_time": "407_content_items.sql",
+    "title": "407_content_items.sql"
+   }
+  },
+  "content_reports": {
+   "from": "203_moderation.sql",
+   "columns": {
+    "author_athlete_id": "203_moderation.sql",
+    "author_verified": "220_content_reports_author_verified.sql",
+    "created_at": "203_moderation.sql",
+    "handled_at": "203_moderation.sql",
+    "handled_by": "203_moderation.sql",
+    "id": "203_moderation.sql",
+    "note": "203_moderation.sql",
+    "reason": "203_moderation.sql",
+    "reporter_athlete_id": "203_moderation.sql",
+    "status": "203_moderation.sql",
+    "target_id": "203_moderation.sql",
+    "target_type": "203_moderation.sql"
+   }
+  },
+  "cron_locks": {
+   "from": "355_cron_locks.sql",
+   "columns": {
+    "acquired_at": "355_cron_locks.sql",
+    "expires_at": "355_cron_locks.sql",
+    "holder": "355_cron_locks.sql",
+    "name": "355_cron_locks.sql"
+   }
+  },
+  "cron_tick_locks": {
+   "from": "074_cron_tick_lock.sql",
+   "columns": {
+    "created_at": "074_cron_tick_lock.sql",
+    "duration_ms": "085_cron_tick_timings.sql",
+    "fired_count": "085_cron_tick_timings.sql",
+    "tick_at": "074_cron_tick_lock.sql"
+   }
+  },
+  "day_sessions": {
+   "from": "150_day_sessions.sql",
+   "columns": {
+    "created_at": "150_day_sessions.sql",
+    "created_by": "150_day_sessions.sql",
+    "description": "151_day_session_description.sql",
+    "id": "150_day_sessions.sql",
+    "late_at": "213_day_session_late.sql",
+    "late_minutes": "213_day_session_late.sql",
+    "late_note": "213_day_session_late.sql",
+    "notified_at": "150_day_sessions.sql",
+    "notify": "150_day_sessions.sql",
+    "nutrition": "150_day_sessions.sql",
+    "pack_paces": "150_day_sessions.sql",
+    "place": "150_day_sessions.sql",
+    "published_at": "150_day_sessions.sql",
+    "quality": "153_day_session_quality.sql",
+    "quick_text": "150_day_sessions.sql",
+    "session_date": "150_day_sessions.sql",
+    "start_time": "150_day_sessions.sql",
+    "steps": "150_day_sessions.sql",
+    "title": "150_day_sessions.sql",
+    "updated_at": "150_day_sessions.sql",
+    "updated_by": "150_day_sessions.sql",
+    "watch_deliveries": "152_day_session_watch.sql"
+   }
+  },
+  "detected_faces": {
+   "from": "044_photos_face_recognition.sql",
+   "columns": {
+    "athlete_id": "044_photos_face_recognition.sql",
+    "bounding_box": "044_photos_face_recognition.sql",
+    "cluster_id": "046_face_clustering.sql",
+    "confidence": "044_photos_face_recognition.sql",
+    "created_at": "044_photos_face_recognition.sql",
+    "crop_url": "044_photos_face_recognition.sql",
+    "id": "044_photos_face_recognition.sql",
+    "person_name": "046_face_clustering.sql",
+    "photo_id": "044_photos_face_recognition.sql",
+    "rekognition_face_id": "044_photos_face_recognition.sql",
+    "source": "044_photos_face_recognition.sql"
+   }
+  },
+  "device_tokens": {
+   "from": "138_watch_devices.sql",
+   "columns": {
+    "created_at": "138_watch_devices.sql",
+    "device_id": "138_watch_devices.sql",
+    "expires_at": "138_watch_devices.sql",
+    "id": "138_watch_devices.sql",
+    "replaced_by": "138_watch_devices.sql",
+    "revoked_at": "138_watch_devices.sql",
+    "token_hash": "138_watch_devices.sql",
+    "used_at": "138_watch_devices.sql"
+   }
+  },
+  "email_log": {
+   "from": "096_email_log.sql",
+   "columns": {
+    "athlete_id": "096_email_log.sql",
+    "candidate_id": "126_academy_invites.sql",
+    "created_at": "096_email_log.sql",
+    "error_code": "096_email_log.sql",
+    "error_message": "096_email_log.sql",
+    "from_address": "096_email_log.sql",
+    "id": "096_email_log.sql",
+    "provider_id": "096_email_log.sql",
+    "recipients": "096_email_log.sql",
+    "signup_request_id": "096_email_log.sql",
+    "status": "096_email_log.sql",
+    "subject": "096_email_log.sql",
+    "template": "096_email_log.sql",
+    "updated_at": "096_email_log.sql"
+   }
+  },
+  "event_answers": {
+   "from": "184_events_v2.sql",
+   "columns": {
+    "answers": "184_events_v2.sql",
+    "athlete_id": "184_events_v2.sql",
+    "created_at": "184_events_v2.sql",
+    "event_id": "184_events_v2.sql",
+    "id": "184_events_v2.sql",
+    "updated_at": "184_events_v2.sql"
+   }
+  },
+  "event_blocks": {
+   "from": "184_events_v2.sql",
+   "columns": {
+    "config": "184_events_v2.sql",
+    "created_at": "184_events_v2.sql",
+    "enabled": "184_events_v2.sql",
+    "event_id": "184_events_v2.sql",
+    "id": "184_events_v2.sql",
+    "kind": "184_events_v2.sql",
+    "position": "184_events_v2.sql",
+    "updated_at": "184_events_v2.sql"
+   }
+  },
+  "event_group_assignments": {
+   "from": "184_events_v2.sql",
+   "columns": {
+    "approved": "184_events_v2.sql",
+    "athlete_id": "184_events_v2.sql",
+    "event_id": "184_events_v2.sql",
+    "group_id": "184_events_v2.sql",
+    "id": "184_events_v2.sql",
+    "source": "184_events_v2.sql",
+    "updated_at": "184_events_v2.sql"
+   }
+  },
+  "event_pace_groups": {
+   "from": "184_events_v2.sql",
+   "columns": {
+    "created_at": "184_events_v2.sql",
+    "event_id": "184_events_v2.sql",
+    "id": "184_events_v2.sql",
+    "label": "184_events_v2.sql",
+    "position": "184_events_v2.sql",
+    "target_pace_sec_per_km": "184_events_v2.sql"
+   }
+  },
+  "event_registrations": {
+   "from": "055_events.sql",
+   "columns": {
+    "athlete_id": "055_events.sql",
+    "created_at": "055_events.sql",
+    "event_id": "055_events.sql",
+    "id": "055_events.sql",
+    "status": "055_events.sql"
+   }
+  },
+  "events": {
+   "from": "055_events.sql",
+   "columns": {
+    "agenda": "055_events.sql",
+    "capacity": "055_events.sql",
+    "course_gpx_url": "200_event_course_gpx.sql",
+    "cover_image_url": "184_events_v2.sql",
+    "created_at": "055_events.sql",
+    "created_by": "055_events.sql",
+    "date": "055_events.sql",
+    "description": "055_events.sql",
+    "distances": "055_events.sql",
+    "end_date": "055_events.sql",
+    "faqs": "055_events.sql",
+    "gear": "055_events.sql",
+    "id": "055_events.sql",
+    "kind": "055_events.sql",
+    "lat": "055_events.sql",
+    "lng": "055_events.sql",
+    "location": "055_events.sql",
+    "logo_url": "184_events_v2.sql",
+    "name": "055_events.sql",
+    "pending": "184_events_v2.sql",
+    "publish_at": "184_events_v2.sql",
+    "race_class": "055_events.sql",
+    "registration_deadline": "067_event_registration_deadline.sql",
+    "start_time": "055_events.sql",
+    "status": "184_events_v2.sql",
+    "updated_at": "055_events.sql",
+    "version": "184_events_v2.sql",
+    "waze_url": "055_events.sql",
+    "website": "055_events.sql"
+   }
+  },
+  "feature_enablement_audit": {
+   "from": "191_feedback_pain_feature_flags.sql",
+   "columns": {
+    "enabled": "191_feedback_pain_feature_flags.sql",
+    "feature": "191_feedback_pain_feature_flags.sql",
+    "id": "191_feedback_pain_feature_flags.sql",
+    "previous": "191_feedback_pain_feature_flags.sql",
+    "scope_id": "191_feedback_pain_feature_flags.sql",
+    "scope_type": "191_feedback_pain_feature_flags.sql",
+    "set_at": "191_feedback_pain_feature_flags.sql",
+    "set_by": "191_feedback_pain_feature_flags.sql",
+    "set_by_name": "191_feedback_pain_feature_flags.sql"
+   }
+  },
+  "feature_enablements": {
+   "from": "191_feedback_pain_feature_flags.sql",
+   "columns": {
+    "enabled": "191_feedback_pain_feature_flags.sql",
+    "feature": "191_feedback_pain_feature_flags.sql",
+    "id": "191_feedback_pain_feature_flags.sql",
+    "scope_id": "191_feedback_pain_feature_flags.sql",
+    "scope_type": "191_feedback_pain_feature_flags.sql",
+    "set_at": "191_feedback_pain_feature_flags.sql",
+    "set_by": "191_feedback_pain_feature_flags.sql"
+   }
+  },
+  "feed_comments": {
+   "from": "047_social_feed.sql",
+   "columns": {
+    "athlete_id": "047_social_feed.sql",
+    "body": "047_social_feed.sql",
+    "created_at": "047_social_feed.sql",
+    "deleted_at": "047_social_feed.sql",
+    "feed_item_id": "047_social_feed.sql",
+    "id": "047_social_feed.sql"
+   }
+  },
+  "feed_items": {
+   "from": "047_social_feed.sql",
+   "columns": {
+    "activity_id": "047_social_feed.sql",
+    "author_athlete_id": "047_social_feed.sql",
+    "body": "047_social_feed.sql",
+    "comment_count": "047_social_feed.sql",
+    "created_at": "047_social_feed.sql",
+    "deleted_at": "047_social_feed.sql",
+    "group_id": "047_social_feed.sql",
+    "id": "047_social_feed.sql",
+    "like_count": "047_social_feed.sql",
+    "media": "047_social_feed.sql",
+    "occurred_at": "047_social_feed.sql",
+    "payload": "047_social_feed.sql",
+    "pinned_until": "161_pin_and_multi_answer.sql",
+    "type": "047_social_feed.sql",
+    "visibility": "047_social_feed.sql"
+   }
+  },
+  "feed_likes": {
+   "from": "047_social_feed.sql",
+   "columns": {
+    "athlete_id": "047_social_feed.sql",
+    "created_at": "047_social_feed.sql",
+    "feed_item_id": "047_social_feed.sql",
+    "id": "047_social_feed.sql"
+   }
+  },
+  "feedback": {
+   "from": "011_feedback.sql",
+   "columns": {
+    "admin_notes": "012_feedback_enhancements.sql",
+    "affected_count": "117_bug_detectors.sql",
+    "archived_at": "116_feedback_lifecycle.sql",
+    "athlete_email": "011_feedback.sql",
+    "athlete_id": "011_feedback.sql",
+    "athlete_name": "011_feedback.sql",
+    "category": "011_feedback.sql",
+    "context": "093_feedback_context.sql",
+    "created_at": "011_feedback.sql",
+    "detector": "117_bug_detectors.sql",
+    "duplicate_of": "116_feedback_lifecycle.sql",
+    "evidence": "117_bug_detectors.sql",
+    "finding_key": "117_bug_detectors.sql",
+    "first_seen_version": "117_bug_detectors.sql",
+    "fix_branch": "116_feedback_lifecycle.sql",
+    "fix_commit": "116_feedback_lifecycle.sql",
+    "fixed_in_version": "116_feedback_lifecycle.sql",
+    "group_name": "011_feedback.sql",
+    "id": "011_feedback.sql",
+    "image_url": "012_feedback_enhancements.sql",
+    "message": "011_feedback.sql",
+    "priority": "011_feedback.sql",
+    "resolved_at": "105_feedback_resolved_at.sql",
+    "signal_strength": "117_bug_detectors.sql",
+    "sort_order": "012_feedback_enhancements.sql",
+    "source": "117_bug_detectors.sql",
+    "status": "011_feedback.sql",
+    "ticket_no": "120_feedback_ticket_no.sql",
+    "triage_note": "116_feedback_lifecycle.sql",
+    "triaged_at": "116_feedback_lifecycle.sql",
+    "triaged_by": "116_feedback_lifecycle.sql",
+    "verified_at": "116_feedback_lifecycle.sql"
+   }
+  },
+  "feedback_prompts": {
+   "from": "191_feedback_pain_feature_flags.sql",
+   "columns": {
+    "activity_id": "191_feedback_pain_feature_flags.sql",
+    "answered_at": "191_feedback_pain_feature_flags.sql",
+    "athlete_id": "191_feedback_pain_feature_flags.sql",
+    "created_at": "191_feedback_pain_feature_flags.sql",
+    "dismissed_at": "191_feedback_pain_feature_flags.sql",
+    "held": "191_feedback_pain_feature_flags.sql",
+    "id": "191_feedback_pain_feature_flags.sql",
+    "mode": "191_feedback_pain_feature_flags.sql",
+    "planned_kind": "191_feedback_pain_feature_flags.sql",
+    "pushed": "191_feedback_pain_feature_flags.sql",
+    "pushed_on": "191_feedback_pain_feature_flags.sql"
+   }
+  },
+  "gallery_photos": {
+   "from": "371_gallery_uploads.sql",
+   "columns": {
+    "album_key": "371_gallery_uploads.sql",
+    "created_at": "371_gallery_uploads.sql",
+    "deleted_at": "371_gallery_uploads.sql",
+    "height": "371_gallery_uploads.sql",
+    "id": "371_gallery_uploads.sql",
+    "path_1080": "371_gallery_uploads.sql",
+    "path_640": "371_gallery_uploads.sql",
+    "uploaded_by": "371_gallery_uploads.sql",
+    "width": "371_gallery_uploads.sql"
+   }
+  },
+  "group_change_requests": {
+   "from": "189_onboarding_native.sql",
+   "columns": {
+    "athlete_id": "189_onboarding_native.sql",
+    "created_at": "189_onboarding_native.sql",
+    "decided_at": "189_onboarding_native.sql",
+    "decided_by": "189_onboarding_native.sql",
+    "from_group_id": "189_onboarding_native.sql",
+    "id": "189_onboarding_native.sql",
+    "note": "189_onboarding_native.sql",
+    "status": "189_onboarding_native.sql",
+    "to_group_id": "189_onboarding_native.sql"
+   }
+  },
+  "group_chat_message_audit": {
+   "from": "346_group_chat_message_audit.sql",
+   "columns": {
+    "action": "346_group_chat_message_audit.sql",
+    "actor_as": "346_group_chat_message_audit.sql",
+    "actor_athlete_id": "346_group_chat_message_audit.sql",
+    "author_athlete_id": "346_group_chat_message_audit.sql",
+    "created_at": "346_group_chat_message_audit.sql",
+    "group_id": "346_group_chat_message_audit.sql",
+    "id": "346_group_chat_message_audit.sql",
+    "message_id": "346_group_chat_message_audit.sql",
+    "new_text": "346_group_chat_message_audit.sql",
+    "old_text": "346_group_chat_message_audit.sql"
+   }
+  },
+  "group_chat_mutes": {
+   "from": "370_group_chat_mutes.sql",
+   "columns": {
+    "athlete_id": "370_group_chat_mutes.sql",
+    "created_at": "370_group_chat_mutes.sql",
+    "group_id": "370_group_chat_mutes.sql",
+    "left_at": "385_group_chat_mutes_timed_and_leave.sql",
+    "muted": "385_group_chat_mutes_timed_and_leave.sql",
+    "muted_until": "385_group_chat_mutes_timed_and_leave.sql",
+    "updated_at": "385_group_chat_mutes_timed_and_leave.sql"
+   }
+  },
+  "groups": {
+   "from": "schema.sql",
+   "columns": {
+    "coach_id": "schema.sql",
+    "created_at": "schema.sql",
+    "id": "schema.sql",
+    "name": "schema.sql",
+    "pace_profile": "schema.sql"
+   }
+  },
+  "join_request_audit": {
+   "from": "350_join_request_audit.sql",
+   "columns": {
+    "action": "350_join_request_audit.sql",
+    "actor_athlete_id": "350_join_request_audit.sql",
+    "actor_email": "350_join_request_audit.sql",
+    "created_at": "350_join_request_audit.sql",
+    "group_id": "350_join_request_audit.sql",
+    "group_source": "350_join_request_audit.sql",
+    "id": "350_join_request_audit.sql",
+    "reason": "350_join_request_audit.sql",
+    "request_id": "350_join_request_audit.sql",
+    "suggested_group_id": "350_join_request_audit.sql",
+    "suggestion_kind": "350_join_request_audit.sql"
+   }
+  },
+  "lead_touches": {
+   "from": "208_leads.sql",
+   "columns": {
+    "at": "208_leads.sql",
+    "by_id": "208_leads.sql",
+    "id": "208_leads.sql",
+    "kind": "208_leads.sql",
+    "lead_ref": "208_leads.sql",
+    "note": "208_leads.sql"
+   }
+  },
+  "login_codes": {
+   "from": "132_login_codes.sql",
+   "columns": {
+    "attempts": "132_login_codes.sql",
+    "code_hash": "132_login_codes.sql",
+    "created_at": "132_login_codes.sql",
+    "email": "132_login_codes.sql",
+    "expires_at": "132_login_codes.sql",
+    "id": "132_login_codes.sql"
+   }
+  },
+  "login_handoffs": {
+   "from": "082_login_handoffs.sql",
+   "columns": {
+    "auth_email": "082_login_handoffs.sql",
+    "challenge": "082_login_handoffs.sql",
+    "claimed_at": "082_login_handoffs.sql",
+    "created_at": "082_login_handoffs.sql",
+    "expires_at": "082_login_handoffs.sql"
+   }
+  },
+  "migration_080_discarded": {
+   "from": "080_merge_duplicate_strava_athletes.sql",
+   "columns": {
+    "duplicate_id": "080_merge_duplicate_strava_athletes.sql",
+    "id": "080_merge_duplicate_strava_athletes.sql",
+    "ran_at": "080_merge_duplicate_strava_athletes.sql",
+    "real_id": "080_merge_duplicate_strava_athletes.sql",
+    "row_data": "080_merge_duplicate_strava_athletes.sql",
+    "table_name": "080_merge_duplicate_strava_athletes.sql"
+   }
+  },
+  "migration_080_log": {
+   "from": "080_merge_duplicate_strava_athletes.sql",
+   "columns": {
+    "discarded": "080_merge_duplicate_strava_athletes.sql",
+    "duplicate_name": "080_merge_duplicate_strava_athletes.sql",
+    "id": "080_merge_duplicate_strava_athletes.sql",
+    "moved": "080_merge_duplicate_strava_athletes.sql",
+    "ran_at": "080_merge_duplicate_strava_athletes.sql",
+    "table_name": "080_merge_duplicate_strava_athletes.sql"
+   }
+  },
+  "moderation_actions": {
+   "from": "348_moderation_actions.sql",
+   "columns": {
+    "action": "348_moderation_actions.sql",
+    "actor_athlete_id": "348_moderation_actions.sql",
+    "created_at": "348_moderation_actions.sql",
+    "id": "348_moderation_actions.sql",
+    "note": "348_moderation_actions.sql",
+    "outcome": "348_moderation_actions.sql",
+    "report_id": "348_moderation_actions.sql",
+    "reports_closed": "348_moderation_actions.sql",
+    "target_id": "348_moderation_actions.sql",
+    "target_type": "348_moderation_actions.sql"
+   }
+  },
+  "notification_read_state": {
+   "from": "417_notification_read_state.sql",
+   "columns": {
+    "athlete_id": "417_notification_read_state.sql",
+    "inbox": "417_notification_read_state.sql",
+    "last_seen_at": "417_notification_read_state.sql",
+    "last_seen_id": "417_notification_read_state.sql",
+    "updated_at": "417_notification_read_state.sql"
+   }
+  },
+  "notification_routing": {
+   "from": "099_notification_routing.sql",
+   "columns": {
+    "enabled": "099_notification_routing.sql",
+    "kind": "099_notification_routing.sql",
+    "role": "099_notification_routing.sql",
+    "updated_at": "099_notification_routing.sql"
+   }
+  },
+  "onboarding_events": {
+   "from": "139_onboarding_events.sql",
+   "columns": {
+    "app_version": "139_onboarding_events.sql",
+    "athlete_id": "139_onboarding_events.sql",
+    "channel": "207_signup_channel.sql",
+    "created_at": "139_onboarding_events.sql",
+    "device": "139_onboarding_events.sql",
+    "id": "139_onboarding_events.sql",
+    "meta": "139_onboarding_events.sql",
+    "platform": "139_onboarding_events.sql",
+    "signup_request_id": "139_onboarding_events.sql",
+    "standalone": "139_onboarding_events.sql",
+    "step": "139_onboarding_events.sql"
+   }
+  },
+  "pace_band_settings": {
+   "from": "416_pace_band_settings.sql",
+   "columns": {
+    "scope": "416_pace_band_settings.sql",
+    "scope_key": "416_pace_band_settings.sql",
+    "sec_per_km": "416_pace_band_settings.sql",
+    "updated_at": "416_pace_band_settings.sql",
+    "updated_by": "416_pace_band_settings.sql"
+   }
+  },
+  "pack_attendance": {
+   "from": "216_pack_attendance.sql",
+   "columns": {
+    "athlete_id": "216_pack_attendance.sql",
+    "id": "216_pack_attendance.sql",
+    "marked_at": "216_pack_attendance.sql",
+    "marked_by": "216_pack_attendance.sql",
+    "pack_id": "216_pack_attendance.sql",
+    "session_date": "216_pack_attendance.sql",
+    "source": "216_pack_attendance.sql",
+    "status": "216_pack_attendance.sql",
+    "watch_note": "216_pack_attendance.sql"
+   }
+  },
+  "pack_leaders": {
+   "from": "215_pack_leaders_and_moments.sql",
+   "columns": {
+    "athlete_id": "215_pack_leaders_and_moments.sql",
+    "created_at": "215_pack_leaders_and_moments.sql",
+    "created_by": "215_pack_leaders_and_moments.sql",
+    "pack_id": "215_pack_leaders_and_moments.sql"
+   }
+  },
+  "pack_moments": {
+   "from": "215_pack_leaders_and_moments.sql",
+   "columns": {
+    "body": "215_pack_leaders_and_moments.sql",
+    "created_at": "215_pack_leaders_and_moments.sql",
+    "created_by": "215_pack_leaders_and_moments.sql",
+    "id": "215_pack_leaders_and_moments.sql",
+    "kind": "215_pack_leaders_and_moments.sql",
+    "pack_id": "215_pack_leaders_and_moments.sql",
+    "ready_by": "215_pack_leaders_and_moments.sql",
+    "send_at": "215_pack_leaders_and_moments.sql",
+    "sent_at": "215_pack_leaders_and_moments.sql",
+    "sent_by": "215_pack_leaders_and_moments.sql"
+   }
+  },
+  "pack_week_summaries": {
+   "from": "218_pack_week_summaries.sql",
+   "columns": {
+    "attendance": "218_pack_week_summaries.sql",
+    "created_at": "218_pack_week_summaries.sql",
+    "items": "218_pack_week_summaries.sql",
+    "msg_by_day": "218_pack_week_summaries.sql",
+    "pack_id": "218_pack_week_summaries.sql",
+    "week_start": "218_pack_week_summaries.sql"
+   }
+  },
+  "pain_checkins": {
+   "from": "191_feedback_pain_feature_flags.sql",
+   "columns": {
+    "created_at": "191_feedback_pain_feature_flags.sql",
+    "id": "191_feedback_pain_feature_flags.sql",
+    "report_id": "191_feedback_pain_feature_flags.sql",
+    "severity": "191_feedback_pain_feature_flags.sql",
+    "trend": "191_feedback_pain_feature_flags.sql"
+   }
+  },
+  "pain_report_followups": {
+   "from": "351_pain_followup.sql",
+   "columns": {
+    "author_id": "351_pain_followup.sql",
+    "created_at": "351_pain_followup.sql",
+    "id": "351_pain_followup.sql",
+    "note": "351_pain_followup.sql",
+    "report_id": "351_pain_followup.sql",
+    "status_from": "351_pain_followup.sql",
+    "status_to": "351_pain_followup.sql"
+   }
+  },
+  "pain_report_messages": {
+   "from": "191_feedback_pain_feature_flags.sql",
+   "columns": {
+    "body": "191_feedback_pain_feature_flags.sql",
+    "created_at": "191_feedback_pain_feature_flags.sql",
+    "from_staff": "191_feedback_pain_feature_flags.sql",
+    "id": "191_feedback_pain_feature_flags.sql",
+    "report_id": "191_feedback_pain_feature_flags.sql",
+    "sender_id": "191_feedback_pain_feature_flags.sql"
+   }
+  },
+  "pain_reports": {
+   "from": "191_feedback_pain_feature_flags.sql",
+   "columns": {
+    "activity_id": "191_feedback_pain_feature_flags.sql",
+    "area": "191_feedback_pain_feature_flags.sql",
+    "athlete_id": "191_feedback_pain_feature_flags.sql",
+    "created_at": "191_feedback_pain_feature_flags.sql",
+    "edited_at": "191_feedback_pain_feature_flags.sql",
+    "effect": "191_feedback_pain_feature_flags.sql",
+    "escalated_at": "191_feedback_pain_feature_flags.sql",
+    "followup_status": "351_pain_followup.sql",
+    "followup_updated_at": "351_pain_followup.sql",
+    "followup_updated_by": "351_pain_followup.sql",
+    "id": "191_feedback_pain_feature_flags.sql",
+    "last_followup_on": "191_feedback_pain_feature_flags.sql",
+    "note": "191_feedback_pain_feature_flags.sql",
+    "resolved_at": "191_feedback_pain_feature_flags.sql",
+    "resolved_by": "191_feedback_pain_feature_flags.sql",
+    "seen_at": "191_feedback_pain_feature_flags.sql",
+    "seen_by": "191_feedback_pain_feature_flags.sql",
+    "severity": "191_feedback_pain_feature_flags.sql",
+    "side": "191_feedback_pain_feature_flags.sql",
+    "since": "191_feedback_pain_feature_flags.sql",
+    "status": "191_feedback_pain_feature_flags.sql",
+    "withdrawn_at": "191_feedback_pain_feature_flags.sql"
+   }
+  },
+  "partner_orders": {
+   "from": "169_partner_orders.sql",
+   "columns": {
+    "amount": "169_partner_orders.sql",
+    "commission": "169_partner_orders.sql",
+    "created_at": "169_partner_orders.sql",
+    "id": "169_partner_orders.sql",
+    "message_id": "169_partner_orders.sql",
+    "order_number": "169_partner_orders.sql",
+    "ordered_at": "169_partner_orders.sql",
+    "partner": "169_partner_orders.sql",
+    "source": "169_partner_orders.sql",
+    "via": "169_partner_orders.sql"
+   }
+  },
+  "patrick_messages": {
+   "from": "450_patrick_console.sql",
+   "columns": {
+    "answer": "450_patrick_console.sql",
+    "answered_at": "450_patrick_console.sql",
+    "body": "450_patrick_console.sql",
+    "created_by": "450_patrick_console.sql",
+    "deadline": "450_patrick_console.sql",
+    "def": "450_patrick_console.sql",
+    "dir": "450_patrick_console.sql",
+    "id": "450_patrick_console.sql",
+    "kind": "450_patrick_console.sql",
+    "options": "450_patrick_console.sql",
+    "status": "450_patrick_console.sql",
+    "ts": "450_patrick_console.sql"
+   }
+  },
+  "patrick_snapshots": {
+   "from": "450_patrick_console.sql",
+   "columns": {
+    "id": "450_patrick_console.sql",
+    "kind": "450_patrick_console.sql",
+    "payload": "450_patrick_console.sql",
+    "ts": "450_patrick_console.sql"
+   }
+  },
+  "patrick_worker_keys": {
+   "from": "450_patrick_console.sql",
+   "columns": {
+    "created_at": "450_patrick_console.sql",
+    "id": "450_patrick_console.sql",
+    "key_sha256": "450_patrick_console.sql",
+    "revoked_at": "450_patrick_console.sql"
+   }
+  },
+  "photo_likes": {
+   "from": "214_photo_tags_likes.sql",
+   "columns": {
+    "athlete_id": "214_photo_tags_likes.sql",
+    "created_at": "214_photo_tags_likes.sql",
+    "folder_id": "214_photo_tags_likes.sql",
+    "kind": "214_photo_tags_likes.sql",
+    "media_id": "214_photo_tags_likes.sql"
+   }
+  },
+  "photo_tags": {
+   "from": "214_photo_tags_likes.sql",
+   "columns": {
+    "approved_at": "214_photo_tags_likes.sql",
+    "athlete_id": "214_photo_tags_likes.sql",
+    "created_at": "214_photo_tags_likes.sql",
+    "folder_id": "214_photo_tags_likes.sql",
+    "id": "214_photo_tags_likes.sql",
+    "photo_id": "214_photo_tags_likes.sql",
+    "status": "214_photo_tags_likes.sql",
+    "tagged_by": "214_photo_tags_likes.sql"
+   }
+  },
+  "plan_edit_locks": {
+   "from": "187_plan_builder.sql",
+   "columns": {
+    "athlete_id": "198_plan_builder_trainee_weeks.sql",
+    "editor_id": "187_plan_builder.sql",
+    "editor_name": "187_plan_builder.sql",
+    "heartbeat_at": "187_plan_builder.sql",
+    "id": "198_plan_builder_trainee_weeks.sql",
+    "release_requested_at": "187_plan_builder.sql",
+    "release_requested_by": "187_plan_builder.sql",
+    "week_start": "187_plan_builder.sql"
+   }
+  },
+  "plan_parse_jobs": {
+   "from": "187_plan_builder.sql",
+   "columns": {
+    "created_at": "187_plan_builder.sql",
+    "created_by": "187_plan_builder.sql",
+    "error": "187_plan_builder.sql",
+    "error_code": "187_plan_builder.sql",
+    "finished_at": "187_plan_builder.sql",
+    "id": "187_plan_builder.sql",
+    "input_kind": "187_plan_builder.sql",
+    "result": "187_plan_builder.sql",
+    "stage": "187_plan_builder.sql",
+    "started_at": "187_plan_builder.sql",
+    "status": "187_plan_builder.sql",
+    "week_start": "187_plan_builder.sql"
+   }
+  },
+  "plan_push_status": {
+   "from": "187_plan_builder.sql",
+   "columns": {
+    "athlete_id": "187_plan_builder.sql",
+    "attempts": "187_plan_builder.sql",
+    "error": "187_plan_builder.sql",
+    "error_code": "187_plan_builder.sql",
+    "retry_at": "187_plan_builder.sql",
+    "state": "187_plan_builder.sql",
+    "updated_at": "187_plan_builder.sql",
+    "version_id": "187_plan_builder.sql"
+   }
+  },
+  "podium_order_items": {
+   "from": "172_podium_orders.sql",
+   "columns": {
+    "order_id": "172_podium_orders.sql",
+    "product_id": "172_podium_orders.sql",
+    "quantity": "172_podium_orders.sql"
+   }
+  },
+  "podium_orders": {
+   "from": "172_podium_orders.sql",
+   "columns": {
+    "allocation": "173_podium_receive.sql",
+    "approval": "172_podium_orders.sql",
+    "approved_at": "172_podium_orders.sql",
+    "approved_by": "172_podium_orders.sql",
+    "approved_total": "172_podium_orders.sql",
+    "athlete_id": "172_podium_orders.sql",
+    "budget": "175_podium_group_orders_budgets.sql",
+    "created_at": "172_podium_orders.sql",
+    "delivered_at": "173_podium_receive.sql",
+    "delivered_by": "173_podium_receive.sql",
+    "id": "172_podium_orders.sql",
+    "label": "175_podium_group_orders_budgets.sql",
+    "round_id": "172_podium_orders.sql",
+    "submitted_at": "172_podium_orders.sql",
+    "updated_at": "172_podium_orders.sql",
+    "updated_by": "172_podium_orders.sql"
+   }
+  },
+  "podium_products": {
+   "from": "172_podium_orders.sql",
+   "columns": {
+    "barcode": "172_podium_orders.sql",
+    "checked_at": "172_podium_orders.sql",
+    "created_at": "172_podium_orders.sql",
+    "deal": "172_podium_orders.sql",
+    "dept": "172_podium_orders.sql",
+    "hidden": "172_podium_orders.sql",
+    "id": "172_podium_orders.sql",
+    "image_url": "172_podium_orders.sql",
+    "name": "172_podium_orders.sql",
+    "price": "172_podium_orders.sql",
+    "regular_price": "172_podium_orders.sql",
+    "sku": "172_podium_orders.sql",
+    "sort": "172_podium_orders.sql",
+    "unavailable": "177_podium_product_unavailable.sql",
+    "url": "172_podium_orders.sql"
+   }
+  },
+  "podium_received": {
+   "from": "173_podium_receive.sql",
+   "columns": {
+    "product_id": "173_podium_receive.sql",
+    "quantity": "173_podium_receive.sql",
+    "round_id": "173_podium_receive.sql"
+   }
+  },
+  "podium_rounds": {
+   "from": "172_podium_orders.sql",
+   "columns": {
+    "audience": "172_podium_orders.sql",
+    "audience_ids": "172_podium_orders.sql",
+    "auto_notify": "174_podium_notify_control.sql",
+    "budget": "172_podium_orders.sql",
+    "budgets": "175_podium_group_orders_budgets.sql",
+    "created_at": "172_podium_orders.sql",
+    "created_by": "172_podium_orders.sql",
+    "expected_count": "175_podium_group_orders_budgets.sql",
+    "id": "172_podium_orders.sql",
+    "locks_at": "172_podium_orders.sql",
+    "notified_lock_at": "172_podium_orders.sql",
+    "notified_open_ids": "172_podium_orders.sql",
+    "notified_remind_at": "172_podium_orders.sql",
+    "notify_body": "174_podium_notify_control.sql",
+    "notify_title": "174_podium_notify_control.sql",
+    "opens_at": "172_podium_orders.sql",
+    "received_at": "173_podium_receive.sql",
+    "sent_at": "172_podium_orders.sql",
+    "title": "172_podium_orders.sql"
+   }
+  },
+  "practice_checkins": {
+   "from": "352_practice_checkins.sql",
+   "columns": {
+    "athlete_id": "352_practice_checkins.sql",
+    "checked_in_at": "352_practice_checkins.sql",
+    "group_id": "352_practice_checkins.sql",
+    "id": "352_practice_checkins.sql",
+    "session_date": "352_practice_checkins.sql"
+   }
+  },
+  "practice_presence": {
+   "from": "197_practice_presence.sql",
+   "columns": {
+    "athlete_id": "197_practice_presence.sql",
+    "day": "197_practice_presence.sql",
+    "group_label": "197_practice_presence.sql",
+    "id": "197_practice_presence.sql",
+    "marked_at": "197_practice_presence.sql",
+    "marked_by": "197_practice_presence.sql",
+    "present": "197_practice_presence.sql",
+    "week_start": "197_practice_presence.sql"
+   }
+  },
+  "pro_weeks": {
+   "from": "410_pro_weeks.sql",
+   "columns": {
+    "author_id": "410_pro_weeks.sql",
+    "created_at": "410_pro_weeks.sql",
+    "focus": "410_pro_weeks.sql",
+    "nutrition": "410_pro_weeks.sql",
+    "strength": "410_pro_weeks.sql",
+    "updated_at": "410_pro_weeks.sql",
+    "week_start_date": "410_pro_weeks.sql"
+   }
+  },
+  "program_weeks": {
+   "from": "015_program_weeks.sql",
+   "columns": {
+    "archived": "034_program_week_archive.sql",
+    "created_at": "015_program_weeks.sql",
+    "date_range": "015_program_weeks.sql",
+    "id": "015_program_weeks.sql",
+    "nutrition_pdf_url": "015_program_weeks.sql",
+    "training_pdf_url": "015_program_weeks.sql",
+    "week_number": "015_program_weeks.sql",
+    "week_start_date": "015_program_weeks.sql"
+   }
+  },
+  "push_deliveries": {
+   "from": "171_push_deliveries.sql",
+   "columns": {
+    "accepted": "171_push_deliveries.sql",
+    "athlete_id": "171_push_deliveries.sql",
+    "error": "171_push_deliveries.sql",
+    "id": "171_push_deliveries.sql",
+    "kind": "171_push_deliveries.sql",
+    "nid": "171_push_deliveries.sql",
+    "sent_at": "171_push_deliveries.sql",
+    "shown_at": "171_push_deliveries.sql",
+    "subscription_id": "171_push_deliveries.sql",
+    "title": "171_push_deliveries.sql"
+   }
+  },
+  "push_subscriptions": {
+   "from": "027_notifications.sql",
+   "columns": {
+    "athlete_id": "027_notifications.sql",
+    "auth": "027_notifications.sql",
+    "created_at": "027_notifications.sql",
+    "endpoint": "027_notifications.sql",
+    "id": "027_notifications.sql",
+    "last_success_at": "027_notifications.sql",
+    "p256dh": "027_notifications.sql",
+    "user_agent": "027_notifications.sql"
+   }
+  },
+  "race_entries": {
+   "from": "196_race_live.sql",
+   "columns": {
+    "athlete_id": "196_race_live.sql",
+    "bib": "196_race_live.sql",
+    "event_id": "196_race_live.sql",
+    "goal_sec": "196_race_live.sql",
+    "live_opt_out": "196_race_live.sql",
+    "livetrack_polled_at": "196_race_live.sql",
+    "livetrack_state": "196_race_live.sql",
+    "livetrack_url": "196_race_live.sql",
+    "sharing_stopped_at": "380_race_position_sharing_stopped.sql",
+    "updated_at": "196_race_live.sql"
+   }
+  },
+  "race_live_config": {
+   "from": "196_race_live.sql",
+   "columns": {
+    "active": "196_race_live.sql",
+    "event_id": "196_race_live.sql",
+    "fail_count": "196_race_live.sql",
+    "feed_url": "196_race_live.sql",
+    "last_error": "196_race_live.sql",
+    "last_polled_at": "196_race_live.sql",
+    "poll_every_sec": "196_race_live.sql",
+    "poll_from": "196_race_live.sql",
+    "poll_to": "196_race_live.sql",
+    "push_enabled": "196_race_live.sql",
+    "race_start_at": "320_race_live_start_at.sql",
+    "race_time_zone": "404_race_result_links.sql",
+    "replay_speed": "196_race_live.sql",
+    "replay_started_at": "196_race_live.sql",
+    "source": "196_race_live.sql",
+    "updated_at": "196_race_live.sql"
+   }
+  },
+  "race_map_viewers": {
+   "from": "196_race_live.sql",
+   "columns": {
+    "athlete_id": "196_race_live.sql",
+    "created_at": "196_race_live.sql",
+    "event_id": "196_race_live.sql"
+   }
+  },
+  "race_matches": {
+   "from": "058_race_matches.sql",
+   "columns": {
+    "activity_id": "058_race_matches.sql",
+    "athlete_id": "058_race_matches.sql",
+    "created_at": "058_race_matches.sql",
+    "event_id": "058_race_matches.sql",
+    "evidence": "058_race_matches.sql",
+    "id": "058_race_matches.sql",
+    "is_race": "058_race_matches.sql",
+    "match_method": "058_race_matches.sql",
+    "overridden_by": "058_race_matches.sql",
+    "updated_at": "058_race_matches.sql"
+   }
+  },
+  "race_milestones": {
+   "from": "196_race_live.sql",
+   "columns": {
+    "athlete_id": "196_race_live.sql",
+    "claimed_at": "196_race_live.sql",
+    "event_id": "196_race_live.sql",
+    "milestone": "196_race_live.sql",
+    "sent": "196_race_live.sql"
+   }
+  },
+  "race_official_audit": {
+   "from": "399_race_official_audit.sql",
+   "columns": {
+    "athlete_id": "399_race_official_audit.sql",
+    "bib": "399_race_official_audit.sql",
+    "changed_at": "399_race_official_audit.sql",
+    "changed_by": "399_race_official_audit.sql",
+    "event_id": "399_race_official_audit.sql",
+    "id": "399_race_official_audit.sql",
+    "kind": "399_race_official_audit.sql",
+    "previous_seconds": "399_race_official_audit.sql",
+    "previous_source": "399_race_official_audit.sql",
+    "previous_start_at": "399_race_official_audit.sql",
+    "seconds": "399_race_official_audit.sql",
+    "start_at": "399_race_official_audit.sql"
+   }
+  },
+  "race_plans": {
+   "from": "217_athlete_races.sql",
+   "columns": {
+    "author_id": "217_athlete_races.sql",
+    "fuel": "217_athlete_races.sql",
+    "goal_sec": "217_athlete_races.sql",
+    "note": "217_athlete_races.sql",
+    "race_id": "217_athlete_races.sql",
+    "segments": "217_athlete_races.sql",
+    "sent_at": "217_athlete_races.sql",
+    "updated_at": "217_athlete_races.sql"
+   }
+  },
+  "race_positions": {
+   "from": "196_race_live.sql",
+   "columns": {
+    "at": "196_race_live.sql",
+    "athlete_id": "196_race_live.sql",
+    "distance_m": "196_race_live.sql",
+    "elapsed_sec": "196_race_live.sql",
+    "event_id": "196_race_live.sql",
+    "gap_fill_m": "365_race_positions_gap_fill.sql",
+    "gap_fill_sec": "384_race_positions_gap_fill_sec.sql",
+    "lat": "196_race_live.sql",
+    "lon": "196_race_live.sql",
+    "source": "380_race_position_sharing_stopped.sql"
+   }
+  },
+  "race_result_links": {
+   "from": "404_race_result_links.sql",
+   "columns": {
+    "activity_id": "404_race_result_links.sql",
+    "athlete_id": "404_race_result_links.sql",
+    "decided_at": "404_race_result_links.sql",
+    "decided_by": "404_race_result_links.sql",
+    "decision": "404_race_result_links.sql",
+    "event_id": "404_race_result_links.sql"
+   }
+  },
+  "race_results": {
+   "from": "163_race_results.sql",
+   "columns": {
+    "activity_id": "163_race_results.sql",
+    "athlete_id": "163_race_results.sql",
+    "created_at": "163_race_results.sql",
+    "created_by": "163_race_results.sql",
+    "deleted_at": "163_race_results.sql",
+    "distance": "163_race_results.sql",
+    "id": "163_race_results.sql",
+    "race_date": "163_race_results.sql",
+    "race_name": "163_race_results.sql",
+    "runner_gender": "408_race_results_external.sql",
+    "runner_name": "408_race_results_external.sql",
+    "seconds": "163_race_results.sql"
+   }
+  },
+  "race_splits": {
+   "from": "196_race_live.sql",
+   "columns": {
+    "athlete_id": "196_race_live.sql",
+    "elapsed_sec": "196_race_live.sql",
+    "event_id": "196_race_live.sql",
+    "point": "196_race_live.sql",
+    "recorded_at": "196_race_live.sql",
+    "source": "196_race_live.sql"
+   }
+  },
+  "races": {
+   "from": "007_races_table.sql",
+   "columns": {
+    "created_at": "007_races_table.sql",
+    "date": "007_races_table.sql",
+    "distances": "007_races_table.sql",
+    "id": "007_races_table.sql",
+    "lat": "007_races_table.sql",
+    "lng": "007_races_table.sql",
+    "location": "007_races_table.sql",
+    "name": "007_races_table.sql",
+    "type": "007_races_table.sql",
+    "website": "007_races_table.sql"
+   }
+  },
+  "read_nudges": {
+   "from": "219_read_nudges.sql",
+   "columns": {
+    "athlete_id": "219_read_nudges.sql",
+    "context": "219_read_nudges.sql",
+    "context_id": "219_read_nudges.sql",
+    "created_at": "219_read_nudges.sql",
+    "nudged_by": "219_read_nudges.sql",
+    "nudged_on": "219_read_nudges.sql"
+   }
+  },
+  "recurring_survey_templates": {
+   "from": "073_recurring_survey_templates.sql",
+   "columns": {
+    "active": "073_recurring_survey_templates.sql",
+    "day_of_week": "073_recurring_survey_templates.sql",
+    "id": "073_recurring_survey_templates.sql",
+    "options_en": "073_recurring_survey_templates.sql",
+    "options_he": "073_recurring_survey_templates.sql",
+    "question_en": "073_recurring_survey_templates.sql",
+    "question_he": "073_recurring_survey_templates.sql",
+    "updated_at": "073_recurring_survey_templates.sql"
+   }
+  },
+  "release_approvals": {
+   "from": "122_release_approvals.sql",
+   "columns": {
+    "approved_at": "122_release_approvals.sql",
+    "approved_by": "122_release_approvals.sql",
+    "id": "122_release_approvals.sql",
+    "note_ids": "122_release_approvals.sql",
+    "sha": "122_release_approvals.sql",
+    "shipped_at": "122_release_approvals.sql"
+   }
+  },
+  "release_note_picks": {
+   "from": "121_release_notes.sql",
+   "columns": {
+    "body": "121_release_notes.sql",
+    "featured": "121_release_notes.sql",
+    "note_id": "121_release_notes.sql",
+    "title": "121_release_notes.sql",
+    "updated_at": "121_release_notes.sql",
+    "updated_by": "121_release_notes.sql"
+   }
+  },
+  "releases": {
+   "from": "121_release_notes.sql",
+   "columns": {
+    "app_version": "121_release_notes.sql",
+    "id": "121_release_notes.sql",
+    "note_ids": "121_release_notes.sql",
+    "released_at": "121_release_notes.sql"
+   }
+  },
+  "role_mobile_tab_permissions": {
+   "from": "014_mobile_tab_permissions.sql",
+   "columns": {
+    "created_at": "014_mobile_tab_permissions.sql",
+    "enabled": "014_mobile_tab_permissions.sql",
+    "id": "014_mobile_tab_permissions.sql",
+    "role": "014_mobile_tab_permissions.sql",
+    "tab": "014_mobile_tab_permissions.sql"
+   }
+  },
+  "role_tab_permissions": {
+   "from": "003_role_tab_permissions.sql",
+   "columns": {
+    "created_at": "003_role_tab_permissions.sql",
+    "enabled": "003_role_tab_permissions.sql",
+    "id": "003_role_tab_permissions.sql",
+    "role": "003_role_tab_permissions.sql",
+    "tab": "003_role_tab_permissions.sql"
+   }
+  },
+  "run_chats": {
+   "from": "049_run_chat.sql",
+   "columns": {
+    "activity_id": "049_run_chat.sql",
+    "athlete_id": "049_run_chat.sql",
+    "clipboard_image_url": "050_run_chat_clipboard.sql",
+    "coach_id": "049_run_chat.sql",
+    "created_at": "049_run_chat.sql",
+    "id": "049_run_chat.sql",
+    "planned_text": "049_run_chat.sql",
+    "planned_workout": "049_run_chat.sql",
+    "stream_channel_id": "049_run_chat.sql"
+   }
+  },
+  "run_meetup_activities": {
+   "from": "190_run_together_v3.sql",
+   "columns": {
+    "activity_id": "190_run_together_v3.sql",
+    "athlete_id": "190_run_together_v3.sql",
+    "created_at": "190_run_together_v3.sql",
+    "meetup_id": "190_run_together_v3.sql"
+   }
+  },
+  "run_meetup_invites": {
+   "from": "190_run_together_v3.sql",
+   "columns": {
+    "athlete_id": "190_run_together_v3.sql",
+    "created_at": "190_run_together_v3.sql",
+    "meetup_id": "190_run_together_v3.sql"
+   }
+  },
+  "run_meetup_messages": {
+   "from": "157_run_meetups_v2.sql",
+   "columns": {
+    "athlete_id": "157_run_meetups_v2.sql",
+    "body": "157_run_meetups_v2.sql",
+    "created_at": "157_run_meetups_v2.sql",
+    "id": "157_run_meetups_v2.sql",
+    "kind": "190_run_together_v3.sql",
+    "meetup_id": "157_run_meetups_v2.sql"
+   }
+  },
+  "run_meetup_requests": {
+   "from": "107_run_meetups.sql",
+   "columns": {
+    "athlete_id": "107_run_meetups.sql",
+    "created_at": "107_run_meetups.sql",
+    "id": "107_run_meetups.sql",
+    "meetup_id": "107_run_meetups.sql",
+    "status": "107_run_meetups.sql"
+   }
+  },
+  "run_meetups": {
+   "from": "107_run_meetups.sql",
+   "columns": {
+    "area_label": "190_run_together_v3.sql",
+    "area_lat": "190_run_together_v3.sql",
+    "area_lng": "190_run_together_v3.sql",
+    "audience": "157_run_meetups_v2.sql",
+    "cancel_note": "190_run_together_v3.sql",
+    "capacity": "190_run_together_v3.sql",
+    "created_at": "107_run_meetups.sql",
+    "date": "107_run_meetups.sql",
+    "distance_km": "107_run_meetups.sql",
+    "host_athlete_id": "107_run_meetups.sql",
+    "id": "107_run_meetups.sql",
+    "kind": "157_run_meetups_v2.sql",
+    "lat": "157_run_meetups_v2.sql",
+    "lng": "157_run_meetups_v2.sql",
+    "location": "107_run_meetups.sql",
+    "notes": "107_run_meetups.sql",
+    "plan_day": "190_run_together_v3.sql",
+    "plan_id": "190_run_together_v3.sql",
+    "planned_pace": "107_run_meetups.sql",
+    "planned_pace_to": "190_run_together_v3.sql",
+    "previous_start_time": "190_run_together_v3.sql",
+    "soon_notified_at": "190_run_together_v3.sql",
+    "spot_id": "190_run_together_v3.sql",
+    "squad_id": "190_run_together_v3.sql",
+    "start_time": "107_run_meetups.sql",
+    "status": "107_run_meetups.sql",
+    "updated_time_at": "190_run_together_v3.sql",
+    "visibility": "190_run_together_v3.sql"
+   }
+  },
+  "run_photos": {
+   "from": "044_photos_face_recognition.sql",
+   "columns": {
+    "coach_id": "044_photos_face_recognition.sql",
+    "created_at": "044_photos_face_recognition.sql",
+    "drive_file_id": "044_photos_face_recognition.sql",
+    "drive_folder_id": "045_run_photos_folder_id.sql",
+    "drive_url": "044_photos_face_recognition.sql",
+    "faces_detected": "044_photos_face_recognition.sql",
+    "filename": "044_photos_face_recognition.sql",
+    "height": "044_photos_face_recognition.sql",
+    "id": "044_photos_face_recognition.sql",
+    "processed_at": "044_photos_face_recognition.sql",
+    "run_date": "044_photos_face_recognition.sql",
+    "taken_at": "044_photos_face_recognition.sql",
+    "thumbnail_url": "044_photos_face_recognition.sql",
+    "width": "044_photos_face_recognition.sql"
+   }
+  },
+  "run_spots": {
+   "from": "190_run_together_v3.sql",
+   "columns": {
+    "active": "190_run_together_v3.sql",
+    "area_label": "190_run_together_v3.sql",
+    "area_lat": "190_run_together_v3.sql",
+    "area_lng": "190_run_together_v3.sql",
+    "created_at": "190_run_together_v3.sql",
+    "id": "190_run_together_v3.sql",
+    "lat": "190_run_together_v3.sql",
+    "lng": "190_run_together_v3.sql",
+    "name": "190_run_together_v3.sql",
+    "sort": "190_run_together_v3.sql"
+   }
+  },
+  "scheduled_composer_dry_runs": {
+   "from": "327_scheduled_composer.sql",
+   "columns": {
+    "audience_count": "327_scheduled_composer.sql",
+    "created_at": "327_scheduled_composer.sql",
+    "id": "327_scheduled_composer.sql",
+    "item_id": "327_scheduled_composer.sql",
+    "occurrence_at": "327_scheduled_composer.sql",
+    "push_device_count": "327_scheduled_composer.sql"
+   }
+  },
+  "scheduled_composer_items": {
+   "from": "327_scheduled_composer.sql",
+   "columns": {
+    "audience_id": "327_scheduled_composer.sql",
+    "audience_type": "327_scheduled_composer.sql",
+    "body_he": "327_scheduled_composer.sql",
+    "created_at": "327_scheduled_composer.sql",
+    "created_by_athlete_id": "327_scheduled_composer.sql",
+    "created_by_email": "327_scheduled_composer.sql",
+    "enabled": "327_scheduled_composer.sql",
+    "id": "327_scheduled_composer.sql",
+    "importance": "327_scheduled_composer.sql",
+    "kind": "327_scheduled_composer.sql",
+    "last_dry_run_at": "327_scheduled_composer.sql",
+    "next_run_at": "327_scheduled_composer.sql",
+    "once_date": "327_scheduled_composer.sql",
+    "poll_options_he": "327_scheduled_composer.sql",
+    "push": "327_scheduled_composer.sql",
+    "repeat_days": "327_scheduled_composer.sql",
+    "send_time": "327_scheduled_composer.sql",
+    "title_he": "327_scheduled_composer.sql",
+    "updated_at": "327_scheduled_composer.sql"
+   }
+  },
+  "scheduled_notifications": {
+   "from": "027_notifications.sql",
+   "columns": {
+    "actor_athlete_id": "071_notification_actor.sql",
+    "audience_id": "027_notifications.sql",
+    "audience_type": "027_notifications.sql",
+    "body_en": "027_notifications.sql",
+    "body_he": "027_notifications.sql",
+    "created_at": "027_notifications.sql",
+    "created_by": "027_notifications.sql",
+    "dedup_key": "400_notifications_object_dedup_read.sql",
+    "id": "027_notifications.sql",
+    "image_url": "076_notification_image.sql",
+    "kind": "027_notifications.sql",
+    "last_sent_at": "027_notifications.sql",
+    "next_run_at": "027_notifications.sql",
+    "object_id": "400_notifications_object_dedup_read.sql",
+    "read_at": "400_notifications_object_dedup_read.sql",
+    "recur_interval": "027_notifications.sql",
+    "recur_unit": "027_notifications.sql",
+    "schedule_type": "027_notifications.sql",
+    "scheduled_at": "027_notifications.sql",
+    "sent_count": "027_notifications.sql",
+    "status": "027_notifications.sql",
+    "survey_id": "068_surveys.sql",
+    "title_en": "027_notifications.sql",
+    "title_he": "027_notifications.sql",
+    "updated_at": "027_notifications.sql",
+    "url": "027_notifications.sql"
+   }
+  },
+  "season_answers": {
+   "from": "413_season_change.sql",
+   "columns": {
+    "answer": "413_season_change.sql",
+    "answered_at": "413_season_change.sql",
+    "athlete_id": "413_season_change.sql",
+    "season_id": "413_season_change.sql"
+   }
+  },
+  "seasons": {
+   "from": "413_season_change.sql",
+   "columns": {
+    "archived_at": "413_season_change.sql",
+    "created_at": "413_season_change.sql",
+    "created_by": "413_season_change.sql",
+    "ends_on": "413_season_change.sql",
+    "id": "413_season_change.sql",
+    "name": "413_season_change.sql",
+    "opened_at": "413_season_change.sql",
+    "opened_by": "413_season_change.sql",
+    "starts_on": "413_season_change.sql",
+    "status": "413_season_change.sql",
+    "updated_at": "413_season_change.sql"
+   }
+  },
+  "server_error_groups": {
+   "from": "397_server_error_groups.sql",
+   "columns": {
+    "count": "397_server_error_groups.sql",
+    "day": "397_server_error_groups.sql",
+    "error_name": "397_server_error_groups.sql",
+    "fingerprint": "397_server_error_groups.sql",
+    "first_seen": "397_server_error_groups.sql",
+    "last_seen": "397_server_error_groups.sql",
+    "message": "397_server_error_groups.sql",
+    "sample_request_id": "397_server_error_groups.sql",
+    "source": "397_server_error_groups.sql"
+   }
+  },
+  "shoes": {
+   "from": "075_shoes.sql",
+   "columns": {
+    "alert_before_km": "075_shoes.sql",
+    "alerted_near_at": "075_shoes.sql",
+    "alerted_over_at": "075_shoes.sql",
+    "athlete_id": "075_shoes.sql",
+    "created_at": "075_shoes.sql",
+    "distance_limit_km": "075_shoes.sql",
+    "id": "075_shoes.sql",
+    "name": "075_shoes.sql",
+    "retired": "075_shoes.sql"
+   }
+  },
+  "signup_requests": {
+   "from": "083_signup_requests.sql",
+   "columns": {
+    "apple_sub": "422_signup_requests_apple_sub.sql",
+    "approved_at": "083_signup_requests.sql",
+    "approved_by": "083_signup_requests.sql",
+    "athlete_id": "083_signup_requests.sql",
+    "channel": "207_signup_channel.sql",
+    "created_at": "083_signup_requests.sql",
+    "decided_by_id": "208_leads.sql",
+    "decision_note": "208_leads.sql",
+    "decision_reason": "240_signup_decision_reason.sql",
+    "email": "083_signup_requests.sql",
+    "full_name": "131_signup_request_contact.sql",
+    "group_id": "083_signup_requests.sql",
+    "id": "083_signup_requests.sql",
+    "intake": "158_signup_intake.sql",
+    "invite_token": "083_signup_requests.sql",
+    "notify_email": "140_signup_notify_email.sql",
+    "notify_opt_in_at": "189_onboarding_native.sql",
+    "phone": "131_signup_request_contact.sql",
+    "rejected_at": "083_signup_requests.sql",
+    "rejected_by": "083_signup_requests.sql",
+    "source": "083_signup_requests.sql",
+    "status": "083_signup_requests.sql",
+    "status_grant_used_at": "189_onboarding_native.sql",
+    "status_secret_hash": "189_onboarding_native.sql"
+   }
+  },
+  "sponsors": {
+   "from": "412_sponsors.sql",
+   "columns": {
+    "active_from": "412_sponsors.sql",
+    "active_until": "412_sponsors.sql",
+    "created_at": "412_sponsors.sql",
+    "created_by": "412_sponsors.sql",
+    "event_id": "412_sponsors.sql",
+    "id": "412_sponsors.sql",
+    "link": "412_sponsors.sql",
+    "logo_url": "412_sponsors.sql",
+    "name": "412_sponsors.sql",
+    "placement": "412_sponsors.sql",
+    "sort_order": "412_sponsors.sql",
+    "tagline": "412_sponsors.sql",
+    "updated_at": "412_sponsors.sql"
+   }
+  },
+  "staff_bulk_message_log": {
+   "from": "325_staff_bulk_message_log.sql",
+   "columns": {
+    "action": "325_staff_bulk_message_log.sql",
+    "actor_athlete_id": "325_staff_bulk_message_log.sql",
+    "actor_email": "325_staff_bulk_message_log.sql",
+    "created_at": "325_staff_bulk_message_log.sql",
+    "dry_run": "325_staff_bulk_message_log.sql",
+    "group_id": "325_staff_bulk_message_log.sql",
+    "id": "325_staff_bulk_message_log.sql",
+    "inbox_only_count": "325_staff_bulk_message_log.sql",
+    "muted_count": "325_staff_bulk_message_log.sql",
+    "no_group": "325_staff_bulk_message_log.sql",
+    "push_count": "325_staff_bulk_message_log.sql",
+    "recipient_count": "325_staff_bulk_message_log.sql",
+    "text": "325_staff_bulk_message_log.sql"
+   }
+  },
+  "store_order_items": {
+   "from": "064_store.sql",
+   "columns": {
+    "color": "064_store.sql",
+    "id": "064_store.sql",
+    "order_id": "064_store.sql",
+    "product_id": "064_store.sql",
+    "product_name_en": "064_store.sql",
+    "product_name_he": "064_store.sql",
+    "quantity": "064_store.sql",
+    "size": "064_store.sql",
+    "unit_price": "064_store.sql"
+   }
+  },
+  "store_order_status_events": {
+   "from": "231_store_order_status_history.sql",
+   "columns": {
+    "changed_at": "231_store_order_status_history.sql",
+    "changed_by": "231_store_order_status_history.sql",
+    "changed_by_name": "231_store_order_status_history.sql",
+    "from_status": "231_store_order_status_history.sql",
+    "id": "231_store_order_status_history.sql",
+    "order_id": "231_store_order_status_history.sql",
+    "to_status": "231_store_order_status_history.sql"
+   }
+  },
+  "store_orders": {
+   "from": "064_store.sql",
+   "columns": {
+    "athlete_id": "064_store.sql",
+    "contact_phone": "064_store.sql",
+    "created_at": "064_store.sql",
+    "id": "064_store.sql",
+    "notes": "064_store.sql",
+    "status": "064_store.sql",
+    "total": "064_store.sql"
+   }
+  },
+  "store_products": {
+   "from": "064_store.sql",
+   "columns": {
+    "active": "064_store.sql",
+    "colors": "064_store.sql",
+    "created_at": "064_store.sql",
+    "created_by": "064_store.sql",
+    "description_en": "064_store.sql",
+    "description_he": "064_store.sql",
+    "id": "064_store.sql",
+    "image_url": "064_store.sql",
+    "name_en": "064_store.sql",
+    "name_he": "064_store.sql",
+    "price": "064_store.sql",
+    "sizes": "064_store.sql",
+    "stock": "064_store.sql"
+   }
+  },
+  "story_feature_settings": {
+   "from": "156_story_gate.sql",
+   "columns": {
+    "annual_date": "156_story_gate.sql",
+    "display_days": "156_story_gate.sql",
+    "feature": "156_story_gate.sql",
+    "feed_post": "156_story_gate.sql",
+    "generate_at": "156_story_gate.sql",
+    "layout": "170_story_layout.sql",
+    "min_runs": "156_story_gate.sql",
+    "send_push": "156_story_gate.sql",
+    "state": "156_story_gate.sql",
+    "updated_at": "156_story_gate.sql",
+    "updated_by": "156_story_gate.sql",
+    "weekday": "156_story_gate.sql"
+   }
+  },
+  "story_instances": {
+   "from": "157_story_instances.sql",
+   "columns": {
+    "athlete_id": "157_story_instances.sql",
+    "created_at": "157_story_instances.sql",
+    "custom_text": "157_story_instances.sql",
+    "display_days": "157_story_instances.sql",
+    "enabled": "157_story_instances.sql",
+    "feature": "157_story_instances.sql",
+    "feed_post": "157_story_instances.sql",
+    "id": "157_story_instances.sql",
+    "period": "157_story_instances.sql",
+    "placement": "162_story_placement.sql",
+    "publish_at": "157_story_instances.sql",
+    "pushed_at": "157_story_instances.sql",
+    "send_push": "162_story_placement.sql",
+    "shared_at": "157_story_instances.sql",
+    "skipped": "157_story_instances.sql",
+    "slide_order": "157_story_instances.sql",
+    "until_at": "162_story_placement.sql",
+    "updated_at": "157_story_instances.sql",
+    "updated_by": "157_story_instances.sql",
+    "viewed_at": "157_story_instances.sql"
+   }
+  },
+  "story_testers": {
+   "from": "156_story_gate.sql",
+   "columns": {
+    "added_at": "156_story_gate.sql",
+    "added_by": "156_story_gate.sql",
+    "athlete_id": "156_story_gate.sql",
+    "invited_at": "156_story_gate.sql"
+   }
+  },
+  "strava_webhook_events": {
+   "from": "386_strava_webhook_events.sql",
+   "columns": {
+    "event_key": "386_strava_webhook_events.sql",
+    "received_at": "386_strava_webhook_events.sql"
+   }
+  },
+  "survey_responses": {
+   "from": "068_surveys.sql",
+   "columns": {
+    "athlete_id": "068_surveys.sql",
+    "created_at": "068_surveys.sql",
+    "id": "068_surveys.sql",
+    "option_index": "068_surveys.sql",
+    "survey_id": "068_surveys.sql"
+   }
+  },
+  "surveys": {
+   "from": "068_surveys.sql",
+   "columns": {
+    "anonymous": "164_survey_anonymous.sql",
+    "audience_id": "068_surveys.sql",
+    "audience_type": "068_surveys.sql",
+    "closes_at": "068_surveys.sql",
+    "created_at": "068_surveys.sql",
+    "created_by": "068_surveys.sql",
+    "id": "068_surveys.sql",
+    "multi_answer": "161_pin_and_multi_answer.sql",
+    "options_en": "068_surveys.sql",
+    "options_he": "068_surveys.sql",
+    "question_en": "068_surveys.sql",
+    "question_he": "068_surveys.sql"
+   }
+  },
+  "u21_registrations": {
+   "from": "199_u21_registrations.sql",
+   "columns": {
+    "age_band": "199_u21_registrations.sql",
+    "birth_date": "199_u21_registrations.sql",
+    "created_at": "199_u21_registrations.sql",
+    "dedupe_key": "202_u21_registrations_dedupe_key.sql",
+    "email": "199_u21_registrations.sql",
+    "first_name": "199_u21_registrations.sql",
+    "flag_acute_injury": "199_u21_registrations.sql",
+    "flag_bone_pain": "199_u21_registrations.sql",
+    "flag_chest_pain": "199_u21_registrations.sql",
+    "flag_fainting": "199_u21_registrations.sql",
+    "framework": "199_u21_registrations.sql",
+    "guardian_consent": "199_u21_registrations.sql",
+    "guardian_name": "199_u21_registrations.sql",
+    "guardian_phone": "199_u21_registrations.sql",
+    "id": "199_u21_registrations.sql",
+    "intake": "199_u21_registrations.sql",
+    "last_name": "199_u21_registrations.sql",
+    "phone": "199_u21_registrations.sql",
+    "red_flag": "199_u21_registrations.sql",
+    "status": "199_u21_registrations.sql",
+    "track": "199_u21_registrations.sql",
+    "updated_at": "199_u21_registrations.sql"
+   }
+  },
+  "week_suggestions": {
+   "from": "409_week_suggestions.sql",
+   "columns": {
+    "approved_at": "409_week_suggestions.sql",
+    "approved_by": "409_week_suggestions.sql",
+    "basis": "409_week_suggestions.sql",
+    "created_at": "409_week_suggestions.sql",
+    "created_by": "409_week_suggestions.sql",
+    "group_number": "409_week_suggestions.sql",
+    "id": "409_week_suggestions.sql",
+    "plan_id": "409_week_suggestions.sql",
+    "status": "409_week_suggestions.sql",
+    "updated_at": "409_week_suggestions.sql",
+    "updated_by": "409_week_suggestions.sql",
+    "week_start": "409_week_suggestions.sql",
+    "workouts": "409_week_suggestions.sql"
+   }
+  },
+  "weekly_km_snapshots": {
+   "from": "017_weekly_km_snapshots.sql",
+   "columns": {
+    "athlete_id": "017_weekly_km_snapshots.sql",
+    "distance_m": "017_weekly_km_snapshots.sql",
+    "duration_s": "017_weekly_km_snapshots.sql",
+    "group_id": "017_weekly_km_snapshots.sql",
+    "id": "017_weekly_km_snapshots.sql",
+    "runs": "017_weekly_km_snapshots.sql",
+    "updated_at": "017_weekly_km_snapshots.sql",
+    "week_start": "017_weekly_km_snapshots.sql"
+   }
+  },
+  "weekly_plan_versions": {
+   "from": "187_plan_builder.sql",
+   "columns": {
+    "athlete_id": "198_plan_builder_trainee_weeks.sql",
+    "body": "187_plan_builder.sql",
+    "created_at": "187_plan_builder.sql",
+    "created_by": "187_plan_builder.sql",
+    "id": "187_plan_builder.sql",
+    "plan_id": "187_plan_builder.sql",
+    "publish_at": "187_plan_builder.sql",
+    "publish_opts": "187_plan_builder.sql",
+    "published_at": "187_plan_builder.sql",
+    "published_by": "187_plan_builder.sql",
+    "source": "187_plan_builder.sql",
+    "state": "187_plan_builder.sql",
+    "version": "187_plan_builder.sql",
+    "week_start": "187_plan_builder.sql"
+   }
+  },
+  "weekly_plans": {
+   "from": "schema.sql",
+   "columns": {
+    "athlete_id": "019_academy.sql",
+    "coach_id": "schema.sql",
+    "created_at": "schema.sql",
+    "id": "schema.sql",
+    "original_input": "schema.sql",
+    "parsed_workouts": "schema.sql",
+    "status": "schema.sql",
+    "week_start_date": "schema.sql"
+   }
+  },
+  "workout_attendance": {
+   "from": "029_workout_attendance.sql",
+   "columns": {
+    "athlete_id": "029_workout_attendance.sql",
+    "attending": "029_workout_attendance.sql",
+    "created_at": "029_workout_attendance.sql",
+    "day_of_week": "029_workout_attendance.sql",
+    "group_label": "029_workout_attendance.sql",
+    "id": "029_workout_attendance.sql",
+    "updated_at": "029_workout_attendance.sql",
+    "week_start_date": "029_workout_attendance.sql"
+   }
+  },
+  "workout_deliveries": {
+   "from": "schema.sql",
+   "columns": {
+    "athlete_id": "schema.sql",
+    "created_at": "schema.sql",
+    "device_confirmed_at": "092_garmin_workout_attribution.sql",
+    "error_message": "schema.sql",
+    "garmin_workout_id": "schema.sql",
+    "id": "schema.sql",
+    "plan_id": "schema.sql",
+    "provider": "138_watch_devices.sql",
+    "provider_plan_id": "138_watch_devices.sql",
+    "removed_at": "138_watch_devices.sql",
+    "status": "schema.sql",
+    "superseded_at": "138_watch_devices.sql",
+    "workout_data": "schema.sql",
+    "workout_date": "schema.sql",
+    "workout_key": "092_garmin_workout_attribution.sql"
+   }
+  },
+  "workout_feedback": {
+   "from": "030_workout_feedback.sql",
+   "columns": {
+    "athlete_id": "030_workout_feedback.sql",
+    "athlete_last_read_at": "063_workout_feedback_thread.sql",
+    "coach_last_read_at": "063_workout_feedback_thread.sql",
+    "coach_reply": "036_workout_feedback_coach_reply.sql",
+    "coach_reply_at": "036_workout_feedback_coach_reply.sql",
+    "coach_reply_by": "036_workout_feedback_coach_reply.sql",
+    "comment": "031_feedback_comment.sql",
+    "created_at": "030_workout_feedback.sql",
+    "difficulty": "030_workout_feedback.sql",
+    "edited_at": "191_feedback_pain_feature_flags.sql",
+    "feel": "030_workout_feedback.sql",
+    "garmin_activity_id": "030_workout_feedback.sql",
+    "id": "030_workout_feedback.sql",
+    "pain": "030_workout_feedback.sql",
+    "pain_detail": "030_workout_feedback.sql",
+    "reply_seen_at": "036_workout_feedback_coach_reply.sql",
+    "seen_at": "191_feedback_pain_feature_flags.sql",
+    "vs_plan": "191_feedback_pain_feature_flags.sql",
+    "wants_feedback": "030_workout_feedback.sql",
+    "withdrawn_at": "191_feedback_pain_feature_flags.sql"
+   }
+  },
+  "workout_feedback_messages": {
+   "from": "063_workout_feedback_thread.sql",
+   "columns": {
+    "body": "063_workout_feedback_thread.sql",
+    "created_at": "063_workout_feedback_thread.sql",
+    "feedback_id": "063_workout_feedback_thread.sql",
+    "id": "063_workout_feedback_thread.sql",
+    "sender_athlete_id": "063_workout_feedback_thread.sql"
+   }
+  },
+  "workout_library": {
+   "from": "406_workout_library.sql",
+   "columns": {
+    "distance_km": "406_workout_library.sql",
+    "duration_sec": "406_workout_library.sql",
+    "fingerprint": "406_workout_library.sql",
+    "first_seen_at": "406_workout_library.sql",
+    "group_number": "406_workout_library.sql",
+    "id": "406_workout_library.sql",
+    "last_seen_at": "406_workout_library.sql",
+    "name": "406_workout_library.sql",
+    "source_plan_id": "406_workout_library.sql",
+    "workout": "406_workout_library.sql",
+    "workout_type": "406_workout_library.sql"
+   }
+  },
+  "workout_share_responses": {
+   "from": "401_workout_shares.sql",
+   "columns": {
+    "athlete_id": "401_workout_shares.sql",
+    "share_id": "401_workout_shares.sql",
+    "status": "401_workout_shares.sql",
+    "updated_at": "401_workout_shares.sql"
+   }
+  },
+  "workout_shares": {
+   "from": "401_workout_shares.sql",
+   "columns": {
+    "activity_id": "401_workout_shares.sql",
+    "created_at": "401_workout_shares.sql",
+    "from_athlete": "401_workout_shares.sql",
+    "group_id": "401_workout_shares.sql",
+    "id": "401_workout_shares.sql",
+    "message": "401_workout_shares.sql",
+    "plan_day": "401_workout_shares.sql",
+    "plan_week_start": "401_workout_shares.sql",
+    "status": "401_workout_shares.sql",
+    "to_athlete": "401_workout_shares.sql",
+    "updated_at": "401_workout_shares.sql"
+   }
+  },
+  "youth_guardian_consent": {
+   "from": "414_youth_closed_world.sql",
+   "columns": {
+    "athlete_id": "414_youth_closed_world.sql",
+    "consent_version": "414_youth_closed_world.sql",
+    "consented_at": "414_youth_closed_world.sql",
+    "created_at": "414_youth_closed_world.sql",
+    "guardian_email": "414_youth_closed_world.sql",
+    "guardian_name": "414_youth_closed_world.sql",
+    "guardian_phone": "414_youth_closed_world.sql",
+    "guardian_relation": "414_youth_closed_world.sql",
+    "id": "414_youth_closed_world.sql",
+    "method": "414_youth_closed_world.sql",
+    "recorded_by": "414_youth_closed_world.sql",
+    "revoked_at": "414_youth_closed_world.sql"
+   }
+  },
+  "youth_health": {
+   "from": "414_youth_closed_world.sql",
+   "columns": {
+    "athlete_id": "414_youth_closed_world.sql",
+    "cleared_at": "414_youth_closed_world.sql",
+    "cleared_by": "414_youth_closed_world.sql",
+    "created_at": "414_youth_closed_world.sql",
+    "declaration_signed_at": "414_youth_closed_world.sql",
+    "declaration_version": "414_youth_closed_world.sql",
+    "emergency_contact_name": "414_youth_closed_world.sql",
+    "emergency_contact_phone": "414_youth_closed_world.sql",
+    "notes": "414_youth_closed_world.sql",
+    "red_flags": "414_youth_closed_world.sql",
+    "updated_at": "414_youth_closed_world.sql"
+   }
+  },
+  "youth_messages": {
+   "from": "415_youth_messages.sql",
+   "columns": {
+    "athlete_id": "415_youth_messages.sql",
+    "body": "415_youth_messages.sql",
+    "created_at": "415_youth_messages.sql",
+    "id": "415_youth_messages.sql",
+    "sender_id": "415_youth_messages.sql",
+    "sender_seat": "415_youth_messages.sql"
+   }
+  }
+ }
+}

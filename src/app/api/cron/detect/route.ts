@@ -1,10 +1,11 @@
 import { monitorCron } from '@/lib/sentry/cron';
-import { NextResponse } from 'next/server';
+import { NextResponse, after } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { runDetectors } from '@/lib/bugs/run';
 import { cronPaused } from '@/lib/cron-pause';
 import { cronAuthDenied } from '@/lib/cron/auth';
 import { sweepSilentEndpoints } from '@/lib/push-ghosts';
+import { runSchemaCheck } from '@/lib/supabase/live-schema';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -35,6 +36,15 @@ async function run(request: Request) {
     let pushSweep: Awaited<ReturnType<typeof sweepSilentEndpoints>> | { error: string };
     try { pushSweep = await sweepSilentEndpoints(supabase); } catch (e) { pushSweep = { error: e instanceof Error ? e.message : 'sweep-failed' }; }
     const result = await runDetectors(supabase);
+    // The daily schema check (lib/supabase/live-schema.ts): which migrations main expects that
+    // production doesn't have, and whether the public key can read any rows. After the reply,
+    // on its own budget, so the detector pass never waits on it; its result goes to the log,
+    // Sentry and app_settings `schema_check_last`.
+    try {
+      after(async () => {
+        try { await runSchemaCheck(supabase); } catch (e) { console.error('[schema-check] failed', e); }
+      });
+    } catch { /* outside a request scope (a test or a script): nothing to schedule after */ }
     return NextResponse.json({
       ok: true,
       // Summarised, not dumped: the findings themselves are on the board, and a
