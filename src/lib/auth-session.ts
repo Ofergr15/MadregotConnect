@@ -154,7 +154,7 @@ async function fetchAthleteRows(
   email: string,
   /** Look one row up by id instead (view-as, lib/auth/view-as.ts). */
   byId?: string,
-): Promise<{ rows: AthleteRow[]; approvalKnown: boolean }> {
+): Promise<AthleteRead> {
   // Cast rather than `.returns<AthleteRow[]>()`: the column list is a runtime
   // string, so Supabase's generic can't infer the row shape from it anyway, and
   // `.returns` is one more method every test fake of this chain would have to
@@ -170,8 +170,13 @@ async function fetchAthleteRows(
       : stravaId
         ? base.or(`email.eq.${email},strava_athlete_id.eq.${stravaId}`)
         : base.eq('email', email);
-    const { data, error } = await filtered.order('created_at', { ascending: false });
-    return { rows: (data || []) as unknown as AthleteRow[], error };
+    try {
+      const { data, error } = await filtered.order('created_at', { ascending: false });
+      return { rows: (data || []) as unknown as AthleteRow[], error };
+    } catch (err) {
+      // A thrown fetch (network, aborted) is a failed read, never "no rows".
+      return { rows: [] as AthleteRow[], error: { code: 'fetch_threw', message: err instanceof Error ? err.message : String(err) } };
+    }
   };
 
   // Widest first, then drop one optional group at a time. Order matters: `approved`
@@ -209,11 +214,28 @@ async function fetchAthleteRows(
       return { rows: result.rows, approvalKnown: attempt.approvalKnown };
     }
     // Anything other than a missing column is a real failure — retrying with fewer
-    // columns would not fix it, and it must not read as "no such member".
-    if (result.error.code !== UNDEFINED_COLUMN) return { rows: [], approvalKnown: false };
+    // columns would not fix it, and it must not read as "no such member". `failed`
+    // says so to every caller: a timeout (57014), a PostgREST 5xx or a thrown fetch is
+    // a 503 upstream, never the 403 "No membership found" (which the native app's
+    // session gate turns into a sign-out via auth/me's `account_inactive`).
+    if (result.error.code !== UNDEFINED_COLUMN) {
+      console.warn('[auth] athletes read failed', { code: result.error.code });
+      return { rows: [], approvalKnown: false, failed: true };
+    }
   }
-  return { rows: [], approvalKnown: false };
+  // Even the base columns are missing: nothing was read, so nothing is proven.
+  return { rows: [], approvalKnown: false, failed: true };
 }
+
+/**
+ * An athletes read. `failed` = the read did not succeed (an error other than a missing
+ * column, or a thrown fetch): `rows` is then empty but proves NOTHING — callers answer
+ * 503, never "no such member".
+ */
+type AthleteRead = { rows: AthleteRow[]; approvalKnown: boolean; failed?: boolean };
+
+/** What resolveSession answers when a membership read failed (retryable, never cached: not ok). */
+const READ_FAILED: AuthResult = { ok: false, status: 503, error: 'Could not verify session, try again' };
 
 function bearerToken(request: Request): string {
   const header = request.headers.get('authorization') || '';
@@ -322,7 +344,9 @@ async function viewAsSession(request: Request, real: SessionUser): Promise<AuthR
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     return { ok: false, status: 403, error: 'view_as_read_only' };
   }
-  const { rows, approvalKnown } = await fetchAthleteRows(createServerClient(), '', asId);
+  const read = await fetchAthleteRows(createServerClient(), '', asId);
+  if (read.failed) return READ_FAILED;
+  const { rows, approvalKnown } = read;
   const athlete = rows[0];
   if (!athlete) return { ok: false, status: 404, error: 'Viewed athlete not found' };
   // Their own address, so nothing keyed on the email (the super-user list, the
@@ -419,7 +443,9 @@ async function resolveSession(token: string, url: string, anonKey: string): Prom
   // picks among duplicates too — so the athleteId in the session matches the one
   // sign-in handed the client.
   const pre = claimed === email && early ? await early : null;
-  const { rows, approvalKnown } = pre ?? await fetchAthleteRows(supabase, email);
+  const read = pre ?? await fetchAthleteRows(supabase, email);
+  if (read.failed) return READ_FAILED;
+  const { rows, approvalKnown } = read;
   const stravaId = stravaIdFromAuthEmail(email);
   // For a Strava login the ranker decides, because it is the one that knows the
   // Strava id IS the identity — and it is what the OAuth callback itself uses, so
@@ -434,11 +460,22 @@ async function resolveSession(token: string, url: string, anonKey: string): Prom
   // Fallback for legacy staff that live only in `coaches` (same fallback order as
   // /api/auth/me). Same reason as above for taking the first row rather than
   // .maybeSingle(): a duplicate must not read as "no such coach".
-  const { data: coachRows } = await supabase
-    .from('coaches')
-    .select('id, name, role')
-    .eq('email', email)
-    .limit(1);
+  // A failed coaches read proves nothing either: 503, never "No membership found".
+  let coachRows: Array<{ id: string; name: string | null; role: string | null }> | null = null;
+  try {
+    const { data, error } = await supabase
+      .from('coaches')
+      .select('id, name, role')
+      .eq('email', email)
+      .limit(1);
+    if (error) {
+      console.warn('[auth] coaches read failed', { code: error.code });
+      return READ_FAILED;
+    }
+    coachRows = data as unknown as typeof coachRows;
+  } catch {
+    return READ_FAILED;
+  }
 
   const coach = (coachRows || [])[0];
 
@@ -474,6 +511,8 @@ async function resolveSession(token: string, url: string, anonKey: string): Prom
     };
   }
 
+  // Reached only when BOTH reads succeeded and found nothing: the proof auth/me's
+  // `account_inactive` (lib/auth/account-inactive) relies on.
   return { ok: false, status: 403, error: 'No membership found for this account' };
 }
 

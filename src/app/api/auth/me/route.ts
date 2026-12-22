@@ -25,11 +25,16 @@ async function handleGET(request: Request) {
     // dead end. Everyone else (the web) gets exactly the answers below, unchanged.
     const gate = wantsSessionGate(request);
     if (!auth.ok) {
-      if (gate && auth.status === 403 && auth.error === NO_MEMBERSHIP_ERROR) return accountInactiveResponse();
+      // 'No membership found' is PROOF, not a guess: requireSession answers it only when
+      // the athletes AND coaches reads both succeeded and found nothing (a failed read is
+      // a 503 there). The app's sign-out trusts account_inactive completely, so it is
+      // sent only on that proof, and the 200 'none' below needs the same proof.
+      const noMembership = auth.status === 403 && auth.error === NO_MEMBERSHIP_ERROR;
+      if (gate && noMembership) return accountInactiveResponse();
       // A verified account with no membership row is an answer, not a failure —
       // it's the 'viewer' this route already fell through to. Only a missing or
       // invalid token is a real 401.
-      if (auth.status === 403) return NextResponse.json({ role: 'viewer', membership: 'none', appleLinked: false });
+      if (noMembership) return NextResponse.json({ role: 'viewer', membership: 'none', appleLinked: false });
       return authError(auth);
     }
     // Viewing as somebody is the real caller's session: never answered for the viewed row.
