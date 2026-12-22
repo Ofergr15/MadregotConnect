@@ -641,7 +641,8 @@ another member — that is `api/admin/people/delete`.
 **Sign in with Apple on deletion** (22.12, migration 460 unapplied, off without the `APPLE_*` key env): a real deletion
 queues Apple's `/auth/revoke` and erases `apple_sub`, so the person can join again; a soft remove touches neither
 (reversible). Any new code path that DELETES an athlete row must `readAppleSub` before and
-`releaseDeletedAppleAccount` after (`lib/auth/apple-tokens.ts`). Failure table: `docs/apple-sign-in.md`. Pinned by
+`releaseDeletedAppleAccount` after (`lib/auth/apple-tokens.ts`). Revoke only on proof that no account and no waiting
+request uses the Apple ID, never because a read failed. Failure table: `docs/apple-sign-in.md`. Pinned by
 `src/__tests__/appleTokenRevoke.test.ts`.
 
 Recorded exposure change, **2026-12-01** (owner decision 01.12, App Review): a **production

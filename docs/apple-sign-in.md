@@ -86,7 +86,9 @@ what the app sends: `docs/native-contracts/apple-token-revoke.md`. **Off until e
    Configure → primary App ID `app.madregot.ios` → Save → Continue → Register.
 2. **Download** the `.p8` (possible once only) and keep it in the password manager. Note the 10-character **Key ID**.
    The **Team ID** is under Membership details.
-3. Supabase SQL editor → paste `supabase/migrations/460_apple_auth_tokens.sql`.
+3. Supabase SQL editor → paste `supabase/migrations/460_apple_auth_tokens.sql`, whole, at a quiet hour. It waits at most
+   5 s for a lock; on "lock timeout" nothing was applied, run it again. Rollback order is in the file's header.
+   This step alone also unlocks people who deleted their account before it.
 4. Vercel → Settings → Environment Variables (production; mark the key Sensitive), then redeploy:
 
 | var | value |
@@ -104,10 +106,11 @@ tokens keep working (they belong to the team and app, not to the key).
 
 | event | Apple token | `apple_sub` |
 |---|---|---|
-| member deletes their account; admin runs `anonymise_athlete`; admin full delete; `DELETE /api/admin/users`, `DELETE /api/athletes` | revoked | erased, the person can join again |
+| member deletes their account; admin runs `anonymise_athlete`; admin full delete; `DELETE /api/admin/users`, `DELETE /api/athletes` | revoked | erased, the person can join again. A join request they already have waiting keeps it, and the token is held for that request |
 | admin removes a member (soft) | kept | kept: it is reversible, and a revoked token cannot be brought back. Sign-in answers `account-closed` meanwhile |
+| two rows of one person merged (`merge_athlete_rows`) | kept, or revoked if the surviving row has another Apple ID | moves to the surviving row if that has none |
 | tapped Apple, never asked to join | revoked after 2 days | never stored |
-| asked to join, not approved | revoked after 90 days | stays on the request |
+| asked to join, rejected | revoked after 90 days. Still waiting then: held another 90 | stays on the request |
 
 Members who signed in with Apple before this shipped have no stored token, and Apple gives none without a new Apple
 sheet. The app can show the sheet when they delete (contract step 1). Otherwise we delete the account, answer
@@ -125,14 +128,19 @@ Nothing here can fail a sign-in, a signup or a deletion.
 | `invalid_grant` at the exchange (used / older than 5 minutes) | no token this time; an older one is kept |
 | the code belongs to another Apple ID | dropped, never stored under this one |
 | `ENCRYPTION_KEY` broken | nothing stored; at revocation: retried |
-| Apple down at the revocation | retried by `cron/tick` after 5, 10, 20 min … daily |
+| Apple down at the revocation | retried by `cron/tick` (its last job, 5 s at most) after 5, 10, 20 min … daily |
 | already revoked (`200`) or dead token (`invalid_grant`) | done, row deleted |
 | `invalid_client` at the revocation (wrong key / team / bundle) | kept and retried; the run stops at the first one |
-| still failing 30 days after the deletion | token dropped, `gave up` in the error log |
+| still failing 30 days after the deletion, after at least 5 tries | token dropped, `gave up` in the error log |
 | deleted twice, or two runs at once | revoked once |
 | the person came back before the retry | request cancelled, the token serves the new account |
 | deleted while the sign-in exchange was running | the late token is queued for revocation |
-| the queue write itself fails | tried twice, then logged `NOT queued`; not revoked. After 460, `anonymise_athlete` queues in its own transaction, so this is left only for a hard delete |
+| nobody can say whether an account uses the Apple ID (read failed, value undecryptable) | **not** revoked, asked again later. A revocation needs proof that nobody uses it |
+| approval did not manage to mark the token `live` | the day-90 look finds the account and marks it; nothing is revoked |
+| `anonymise_athlete` cannot write the token table (dropped, no rights) | a warning; the member is anonymised all the same |
+| erasing `apple_sub` or queueing fails | tried twice, then logged (`NOT erased` / `NOT queued`), never a failed deletion. A queued revocation also clears a leftover `apple_sub` |
+| reading the Apple ID before a deletion fails | tried twice, then logged; that token may stay unrevoked |
+| a deletion that failed half-way is retried | the retry still answers `appleManualRevoke` (noted in the deletion ledger) |
 
 Queue at a glance (no personal data):
 `SELECT state, count(*), max(attempts), max(last_error) FROM apple_auth_tokens GROUP BY state;`

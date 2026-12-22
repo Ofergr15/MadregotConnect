@@ -21,9 +21,9 @@ export const sentryBase = {
 
 const EMAIL_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
 const SENSITIVE_HEADER = /^(authorization|cookie|set-cookie|x-forwarded-for|x-real-ip|x-.*token.*|x-api-key|proxy-authorization)$/i;
-const SENSITIVE_KEY = /^(email|e-?mail|name|full_?name|first_?name|last_?name|display_?name|password|token|access_?token|refresh_?token|garmin_?auth|code|ticket)$/i;
+const SENSITIVE_KEY = /^(email|e-?mail|name|full_?name|first_?name|last_?name|display_?name|password|token|access_?token|refresh_?token|garmin_?auth|code|ticket|(apple_?)?(identity_?token|authorization_?code|nonce|sub)|client_?secret)$/i;
 // Bodies of these paths are never sent, whatever they contain.
-const AUTH_PATH = /\/api\/(auth|admin\/login|garmin\/(authenticate|ticket-auth)|athletes\/connect|join|account)\b/;
+const AUTH_PATH = /\/api\/(auth|admin\/login|garmin\/(authenticate|ticket-auth)|athletes\/connect|join|account|public\/signup)\b/;
 
 export function scrubString(s: string): string {
   return s.replace(EMAIL_RE, '[email]');

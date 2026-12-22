@@ -1110,11 +1110,6 @@ async function run(request: Request) {
     }
   }
 
-  // Sign in with Apple revocations that did not go through when the account was deleted, and tokens held for
-  // people who never joined. No query and no call without the Apple key env. Never throws (lib/auth/apple-tokens.ts).
-  const apple = await processAppleRevocations(supabase);
-  if (apple.revoked || apple.retry || apple.gaveUp) fired.push(`appleRevocations → ${apple.revoked} done, ${apple.retry} retry, ${apple.gaveUp} given up`);
-
   const testReminders = await dispatchDueTestReminders(supabase, now.toISOString());
   if (testReminders.sent) fired.push(`academyTestReminders → ${testReminders.sent}`);
   if (testReminders.withheld) fired.push(`academyTestRemindersWithheld → ${testReminders.withheld}`);
@@ -1148,6 +1143,14 @@ async function run(request: Request) {
     } catch (err) {
       cron.fail('week summary', err);
     }
+  }
+
+  // LAST of the jobs, 5 s at most, and not at all on a tick that is already slow: Sign in with Apple revocations
+  // that did not go through when the account was deleted, and tokens held for people who never joined. No query
+  // and no call without the Apple key env. Never throws (lib/auth/apple-tokens.ts).
+  if (Date.now() - startedAt < 45_000) {
+    const apple = await processAppleRevocations(supabase, { budgetMs: 5_000 });
+    if (apple.revoked || apple.retry || apple.gaveUp) fired.push(`appleRevocations → ${apple.revoked} done, ${apple.retry} retry, ${apple.gaveUp} given up`);
   }
 
   // Admin scheduled/recurring notifications are NOT sent from here any more: their own

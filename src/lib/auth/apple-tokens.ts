@@ -1,6 +1,7 @@
 import { createPrivateKey, sign, type KeyObject } from 'crypto';
 import { after } from 'next/server';
 import { APPLE_ISSUER, sha256Hex } from '@/lib/auth/apple-identity';
+import { DELETED_EMAIL, DELETED_EMAIL_LIKE } from '@/lib/account/deleted-email';
 import { decrypt, encrypt } from '@/lib/encryption';
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
 
@@ -18,10 +19,12 @@ import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
 // calls Apple or reads the table. Nothing here ever throws into its caller, and nothing
 // here can refuse a sign-in, a signup or a deletion.
 //
-// One row per Apple ID, keyed by a hash of the `sub` (the sub itself is not stored):
+// One row per Apple ID, keyed by a hash of the `sub`. The sub itself is only inside the encrypted
+// value, beside the token: before ANY revocation the run asks the database whether an account or a
+// waiting join request uses that Apple ID now, and an unanswered question is never a yes to revoking.
 //   live    an account holds this Apple ID.
 //   held    exchanged for somebody with no account yet (not-linked, or a join request
-//           waiting). Becomes `revoke` by itself when `next_attempt_at` passes.
+//           waiting). Looked at again at `next_attempt_at`, and revoked if still nobody's.
 //   revoke  the account was deleted; due at `next_attempt_at`, retried with a backoff.
 // A row is deleted as soon as Apple confirms. The token is never logged or returned.
 // docs/apple-sign-in.md has the owner steps and the failure table.
@@ -40,6 +43,8 @@ export const HOLD_SIGNIN_MS = 2 * DAY;
 export const HOLD_SIGNUP_MS = 90 * DAY;
 /** A revocation that still fails after this is dropped with an error log, so a deleted person's token does not stay. */
 export const GIVE_UP_MS = 30 * DAY;
+/** …and never before a few real tries: the key may have been missing for all of those 30 days. */
+const MIN_ATTEMPTS = 5;
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = { from: (table: string) => any };
@@ -106,14 +111,14 @@ export function identityTokenClientId(verifiedToken: unknown, audiences: string[
 /** `down` = no usable answer (network, timeout, 429, 5xx). Otherwise Apple's own `error` value. */
 type AppleAnswer = { ok: true; body: Record<string, unknown> } | { ok: false; error: string; down: boolean };
 
-async function askApple(url: string, form: Record<string, string>): Promise<AppleAnswer> {
+async function askApple(url: string, form: Record<string, string>, timeoutMs: number = TIMEOUT_MS): Promise<AppleAnswer> {
   try {
     const res = await fetch(url, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams(form).toString(),
       cache: 'no-store',
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     const body = (await res.json().catch(() => ({}))) as Record<string, unknown> | null;
     if (res.ok) return { ok: true, body: body ?? {} };
@@ -140,6 +145,33 @@ export async function exchangeAppleCode(cfg: AppleTokenConfig, input: { code: st
   if (jwtPayload(r.body.id_token)?.sub !== input.sub) return { ok: false, error: 'sub_mismatch' };
   const refreshToken = r.body.refresh_token;
   return typeof refreshToken === 'string' && refreshToken ? { ok: true, refreshToken } : { ok: false, error: 'no_refresh_token' };
+}
+
+// ── Whose is it now ──────────────────────────────────────────────────────────
+
+const failure = (err: unknown): NonNullable<DbError> => ({ message: (err as Error)?.message || 'failed' });
+
+/** One database call, asked again once when it fails for any reason but "not migrated". Never throws. */
+async function twice(what: () => PromiseLike<{ data?: unknown; error: DbError }>): Promise<{ data?: unknown; error: DbError }> {
+  const once = async () => { try { return await what(); } catch (err) { return { error: failure(err) }; } };
+  const first = await once();
+  return first.error && !notMigrated(first.error) ? once() : first;
+}
+
+export type AppleHolder = 'account' | 'request' | 'nobody' | 'unknown';
+
+/**
+ * Who uses this Apple ID now: an account (removed ones too, they can be restored; a row already
+ * anonymised does not count), else a join request still waiting, else nobody. `unknown` = a read
+ * failed; callers must never revoke or erase on it.
+ */
+export async function appleHolder(db: Db, sub: string): Promise<AppleHolder> {
+  const a = await twice(() => db.from('athletes').select('id, email').eq('apple_sub', sub).limit(5));
+  if (a.error) return 'unknown';
+  if (((a.data ?? []) as Array<{ email?: string | null }>).some((r) => !DELETED_EMAIL.test(r.email ?? ''))) return 'account';
+  const r = await twice(() => db.from('signup_requests').select('id').eq('apple_sub', sub).eq('status', 'pending').limit(1));
+  if (r.error) return notMigrated(r.error) ? 'nobody' : 'unknown';
+  return ((r.data ?? []) as unknown[]).length > 0 ? 'request' : 'nobody';
 }
 
 // ── Storing ──────────────────────────────────────────────────────────────────
@@ -180,24 +212,26 @@ export async function rememberAppleAuthorization(db: Db, a: AppleAuthorization):
     let fresh: { token_enc: string; client_id: string } | null = null;
     if (typeof a.code === 'string' && a.code && a.code.length <= MAX_CODE_CHARS && a.clientId) {
       const r = await exchangeAppleCode(cfg, { code: a.code, clientId: a.clientId, sub: a.sub });
-      if (r.ok) fresh = { token_enc: encrypt({ refresh_token: r.refreshToken }), client_id: a.clientId };
+      if (r.ok) fresh = { token_enc: encrypt({ refresh_token: r.refreshToken, sub: a.sub }), client_id: a.clientId };
       else console.warn('[apple-tokens] code exchange failed:', r.error);
     }
     if (!fresh && !existing) return 'nothing';
 
     // Asked AFTER the exchange: an account deleted meanwhile no longer holds the Apple ID.
-    const holder = await db.from('athletes').select('id').eq('apple_sub', a.sub).limit(1);
-    const held = holder.error ? a.from === 'account' : (holder.data || []).length > 0;
+    // An approval landing between this read and the write leaves a `held` row for a member; the run
+    // that would revoke it asks again and makes it live.
+    const holder = await appleHolder(db, a.sub);
+    const owned = holder === 'account' || (holder === 'unknown' && a.from === 'account');
 
     const now = Date.now();
     const iso = (ms: number) => new Date(ms).toISOString();
     let next: Record<string, unknown>;
-    if (held) next = { state: 'live', next_attempt_at: null, revoke_requested_at: null };
-    else if (a.from === 'account') next = { state: 'revoke', next_attempt_at: iso(now), revoke_requested_at: iso(now) };
+    if (owned) next = { state: 'live', next_attempt_at: null, revoke_requested_at: null };
+    else if (a.from === 'account' && holder === 'nobody') next = { state: 'revoke', next_attempt_at: iso(now), revoke_requested_at: iso(now) };
     // A second tap by somebody with no account changes nothing unless it brought a new token.
     else if (!fresh && a.from === 'signin') return 'nothing';
     else {
-      const until = now + (a.from === 'signup' ? HOLD_SIGNUP_MS : HOLD_SIGNIN_MS);
+      const until = now + (a.from !== 'signin' ? HOLD_SIGNUP_MS : HOLD_SIGNIN_MS);
       const before = existing?.state === 'held' && existing.next_attempt_at ? Date.parse(existing.next_attempt_at) : 0;
       next = { state: 'held', next_attempt_at: iso(Math.max(until, before)), revoke_requested_at: null };
     }
@@ -217,46 +251,57 @@ export async function rememberAppleAuthorization(db: Db, a: AppleAuthorization):
 
 /** The Apple ID on a row, read BEFORE the row is anonymised or deleted. null when none / no column. */
 export async function readAppleSub(db: Db, athleteId: string): Promise<string | null> {
-  try {
-    const { data, error } = await db.from('athletes').select('apple_sub').eq('id', athleteId).maybeSingle();
-    const sub = error ? null : (data as { apple_sub?: unknown } | null)?.apple_sub;
-    return typeof sub === 'string' && sub ? sub : null;
-  } catch {
+  const { data, error } = await twice(() => db.from('athletes').select('apple_sub').eq('id', athleteId).maybeSingle());
+  if (error) {
+    if (!notMigrated(error)) console.error('[apple-tokens] could not read the Apple ID before a deletion; it may stay unrevoked:', error.message);
     return null;
+  }
+  const sub = (data as { apple_sub?: unknown } | null)?.apple_sub;
+  return typeof sub === 'string' && sub ? sub : null;
+}
+
+/** Forget the Apple ID of a deleted account. Never touches a living row or a request still waiting. */
+async function eraseAppleSub(db: Db, sub: string): Promise<void> {
+  for (const [table, erase] of [
+    ['athletes', () => db.from('athletes').update({ apple_sub: null }).eq('apple_sub', sub).like('email', DELETED_EMAIL_LIKE)],
+    ['signup_requests', () => db.from('signup_requests').update({ apple_sub: null }).eq('apple_sub', sub).neq('status', 'pending')],
+  ] as const) {
+    const { error } = await twice(erase);
+    if (error && !notMigrated(error)) console.error(`[apple-tokens] Apple ID NOT erased from ${table}:`, error.message);
   }
 }
 
-export interface AppleReleaseResult {
-  /** A stored token is now waiting to be revoked. false = none stored: only the person can cut it, in their Apple settings. */
-  queued: boolean;
-  /** Places the Apple ID could not be erased from. */
-  failed: string[];
+/** Is a token stored, and is it now waiting to be revoked (or kept for a waiting join request)? */
+async function queueRevocation(db: Db, sub: string, state: 'revoke' | 'held'): Promise<boolean> {
+  const at = new Date();
+  const { data, error } = await twice(() => db.from(TABLE).update({
+    state, attempts: 0, last_error: null, updated_at: at.toISOString(),
+    revoke_requested_at: state === 'revoke' ? at.toISOString() : null,
+    next_attempt_at: new Date(at.getTime() + (state === 'revoke' ? 0 : HOLD_SIGNUP_MS)).toISOString(),
+  }).eq('sub_hash', sha256Hex(sub)).select('sub_hash'));
+  if (error && !notMigrated(error)) console.error('[apple-tokens] revocation NOT queued:', error.message);
+  return !error && ((data ?? []) as unknown[]).length > 0;
 }
 
 /**
  * The account behind `sub` is GONE (anonymised or deleted, not merely removed): queue the revocation
- * and erase the Apple ID, so the same person can join again. Call it after the point of no return.
- * Talks to the database only. Idempotent, never throws.
+ * and erase the Apple ID, so the same person can join again. If they already have a new join request
+ * waiting with this Apple ID, that request keeps it and the token is held for it instead.
+ * Call it after the point of no return. Database only, idempotent, never throws, never fails the deletion.
+ *
+ * `queued: false` = no token was stored: only the person can cut it, in their Apple settings.
  */
-export async function releaseAppleIdentity(db: Db, sub: string): Promise<AppleReleaseResult> {
-  const failed: string[] = [];
-  const at = new Date().toISOString();
-  const attempt = async (what: () => PromiseLike<{ data?: unknown; error: DbError }>): Promise<{ data?: unknown; error: DbError }> => {
-    try { return await what(); } catch (err) { return { error: { message: (err as Error)?.message || 'failed' } }; }
-  };
-
-  const queue = () => attempt(() => db.from(TABLE)
-    .update({ state: 'revoke', revoke_requested_at: at, next_attempt_at: at, attempts: 0, last_error: null, updated_at: at })
-    .eq('sub_hash', sha256Hex(sub)).select('sub_hash'));
-  let q = await queue();
-  if (q.error && !notMigrated(q.error)) q = await queue();
-  if (q.error && !notMigrated(q.error)) console.error('[apple-tokens] revocation NOT queued:', q.error.message);
-
-  for (const table of ['athletes', 'signup_requests']) {
-    const { error } = await attempt(() => db.from(table).update({ apple_sub: null }).eq('apple_sub', sub));
-    if (error && !notMigrated(error)) failed.push(`${table}.apple_sub: ${error.message}`);
+export async function releaseAppleIdentity(db: Db, sub: string): Promise<{ queued: boolean }> {
+  const holder = await appleHolder(db, sub);
+  // A living account has it (a delete that matched no row, or they are back already): nothing to release.
+  if (holder === 'account') {
+    console.error('[apple-tokens] a living account holds this Apple ID; left as it is');
+    return { queued: true };
   }
-  return { queued: !q.error && ((q.data ?? []) as unknown[]).length > 0, failed };
+  // On `unknown` it is still queued: the run proves nobody holds it before it asks Apple.
+  const queued = await queueRevocation(db, sub, holder === 'request' ? 'held' : 'revoke');
+  await eraseAppleSub(db, sub);
+  return { queued };
 }
 
 /** 5 min, 10, 20 … at most a day. */
@@ -269,7 +314,9 @@ export interface RevocationReport { revoked: number; retry: number; gaveUp: numb
 interface DueRow { sub_hash: string; client_id: string; token_enc: string; state: string; attempts: number; revoke_requested_at: string | null }
 
 /**
- * Revoke what is due. Runs right after a deletion and on every cron tick. Never throws.
+ * Work through what is due. Runs right after a deletion and at the end of every cron tick. Never throws.
+ * Each row is revoked only once a read has PROVED nobody uses the Apple ID: an account → live, a waiting
+ * request → held again, a failed read → asked again later.
  * Apple answers 200 both for "revoked" and for "was already invalid"; `invalid_grant` means the token
  * is dead. Either way there is nothing left to revoke and the row goes.
  */
@@ -278,47 +325,64 @@ export async function processAppleRevocations(db: Db, opts: { limit?: number; bu
   try {
     const cfg = appleTokenConfig();
     if (!cfg) return report;
-    const started = Date.now();
+    const deadline = Date.now() + (opts.budgetMs ?? TIMEOUT_MS);
     const { data, error } = await db.from(TABLE)
       .select('sub_hash, client_id, token_enc, state, attempts, revoke_requested_at')
-      .in('state', ['revoke', 'held']).lte('next_attempt_at', new Date(started).toISOString())
+      .in('state', ['revoke', 'held']).lte('next_attempt_at', new Date().toISOString())
       .order('next_attempt_at', { ascending: true }).limit(opts.limit ?? 10);
     if (error) {
       if (!notMigrated(error)) console.error('[apple-tokens] queue read failed:', error.message);
       return report;
     }
     for (const row of (data || []) as DueRow[]) {
-      if (Date.now() - started > (opts.budgetMs ?? 10_000)) break;
+      if (deadline - Date.now() < 500) break;
       const now = Date.now();
-      const requestedAt = row.revoke_requested_at ?? new Date(now).toISOString();
+      const iso = (ms: number) => new Date(ms).toISOString();
       const attempts = row.attempts + 1;
-      // Take it first, on the exact state read: a second run, or a person who just came back, wins.
+      // Take it first, on the exact state read, so two runs never do the same row. Every write below
+      // names this attempt too: a person who came back meanwhile reset it, and wins.
       const taken = await db.from(TABLE)
-        .update({ state: 'revoke', attempts, revoke_requested_at: requestedAt, next_attempt_at: new Date(now + revokeBackoffMs(attempts)).toISOString(), updated_at: new Date(now).toISOString() })
+        .update({ attempts, next_attempt_at: iso(now + revokeBackoffMs(attempts)), updated_at: iso(now) })
         .eq('sub_hash', row.sub_hash).eq('state', row.state).eq('attempts', row.attempts).select('sub_hash');
       if (taken.error || !(taken.data || []).length) continue;
+      const write = async (patch: Record<string, unknown>) => {
+        await db.from(TABLE).update(patch).eq('sub_hash', row.sub_hash).eq('state', row.state).eq('attempts', attempts);
+      };
+
+      let secret: { refresh_token?: string; sub?: string } = {};
+      try { secret = decrypt(row.token_enc) as typeof secret; } catch { /* handled as undecryptable */ }
+      const holder = secret.sub ? await appleHolder(db, secret.sub) : 'unknown';
+      if (holder === 'account') {
+        await write({ state: 'live', attempts: 0, next_attempt_at: null, revoke_requested_at: null, last_error: null });
+        continue;
+      }
+      if (holder === 'request') {
+        await write({ state: 'held', attempts: 0, next_attempt_at: iso(now + HOLD_SIGNUP_MS), revoke_requested_at: null, last_error: null });
+        continue;
+      }
 
       let answer: AppleAnswer;
-      try {
-        const { refresh_token: token } = decrypt(row.token_enc) as { refresh_token: string };
+      if (holder === 'unknown') answer = { ok: false, error: secret.sub ? 'holder_unknown' : 'undecryptable', down: true };
+      else {
         answer = await askApple(APPLE_REVOKE_URL, {
-          client_id: row.client_id, client_secret: appleClientSecret(cfg, row.client_id), token, token_type_hint: 'refresh_token',
-        });
-      } catch {
-        answer = { ok: false, error: 'undecryptable', down: false };
+          client_id: row.client_id, client_secret: appleClientSecret(cfg, row.client_id), token: secret.refresh_token ?? '', token_type_hint: 'refresh_token',
+        }, Math.max(500, Math.min(TIMEOUT_MS, deadline - Date.now())));
       }
 
       const done = answer.ok || answer.error === 'invalid_grant';
-      const giveUp = !done && now - Date.parse(requestedAt) > GIVE_UP_MS;
+      const requestedAt = row.revoke_requested_at ?? (holder === 'nobody' ? iso(now) : null);
+      const giveUp = !done && attempts >= MIN_ATTEMPTS && !!requestedAt && now - Date.parse(requestedAt) > GIVE_UP_MS;
       if (done || giveUp) {
-        await db.from(TABLE).delete().eq('sub_hash', row.sub_hash).eq('state', 'revoke');
+        await db.from(TABLE).delete().eq('sub_hash', row.sub_hash).eq('state', row.state).eq('attempts', attempts);
+        // Normally long gone; this catches a deletion whose own erase failed.
+        if (secret.sub && holder === 'nobody') await eraseAppleSub(db, secret.sub);
         if (done) report.revoked++;
         else { report.gaveUp++; console.error('[apple-tokens] gave up on a revocation after 30 days:', (answer as { error: string }).error); }
         continue;
       }
       const code = (answer as { error: string }).error;
       report.retry++;
-      await db.from(TABLE).update({ last_error: code }).eq('sub_hash', row.sub_hash).eq('state', 'revoke');
+      await write({ last_error: code, revoke_requested_at: requestedAt });
       console.error('[apple-tokens] revocation failed, will retry:', code);
       // Our own key or client id is wrong: the rest of the queue would get the same answer.
       if (code === 'invalid_client' || code === 'unauthorized_client') break;
@@ -335,16 +399,24 @@ export function afterResponse(job: () => Promise<unknown>): void {
   try { after(safe); } catch { void safe(); }
 }
 
-/** For the hard-delete routes: the row is gone; queue, erase, and try Apple once the answer is out. */
+/** For the hard-delete paths: the row is gone; queue, erase, and try Apple once the answer is out. */
 export async function releaseDeletedAppleAccount(db: Db, sub: string | null): Promise<void> {
   if (!sub) return;
-  // A delete that matched nothing (`DELETE /api/athletes` also filters on the coach) is no error, and the
-  // member is still here. Never cut a living account.
-  try {
-    const { data, error } = await db.from('athletes').select('id').eq('apple_sub', sub).limit(1);
-    if (error || (data || []).length > 0) { console.error('[apple-tokens] account not confirmed deleted; apple left as is'); return; }
-  } catch { return; }
-  const r = await releaseAppleIdentity(db, sub);
-  if (r.failed.length) console.error('[apple-tokens] apple id not fully erased:', r.failed.join('; '));
-  if (r.queued) afterResponse(() => processAppleRevocations(db));
+  const { queued } = await releaseAppleIdentity(db, sub);
+  if (queued) afterResponse(() => processAppleRevocations(db));
+}
+
+/**
+ * Two rows of ONE person became one (merge_athlete_rows, 097) and the row that held `sub` is gone. The
+ * token belongs to the Apple ID, not to a row, so the Apple ID moves to the surviving row and the token
+ * stays live. If the survivor already has another Apple ID, this one opens nothing any more: released.
+ */
+export async function moveAppleSubAfterMerge(db: Db, sub: string | null, survivorId: string): Promise<void> {
+  if (!sub) return;
+  const moved = await twice(() => db.from('athletes').update({ apple_sub: sub }).eq('id', survivorId).is('apple_sub', null).select('id'));
+  if (moved.error) {
+    console.error('[apple-tokens] Apple ID not moved to the merged account; they can link it again:', moved.error.message);
+    return;
+  }
+  if (((moved.data ?? []) as unknown[]).length === 0) await releaseDeletedAppleAccount(db, sub);
 }

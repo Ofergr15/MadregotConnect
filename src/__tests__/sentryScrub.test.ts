@@ -69,6 +69,14 @@ describe('scrubEvent', () => {
     expect(out.contexts).toEqual({ app: { code: '[scrubbed]', build: 5 } });
   });
 
+  it('never sends a Sign in with Apple code, token or nonce, nor any body of the public join form', () => {
+    const secret = { appleAuthorizationCode: 's1', appleIdentityToken: 's2', appleNonce: 's3', authorizationCode: 's4', identityToken: 's5', nonce: 's6', client_secret: 's7', apple_sub: 's8', groupId: 'g' };
+    const out = scrubEvent(ev({ extra: { body: secret }, request: { url: 'https://x.org/api/other', data: { ...secret } } }));
+    expect(JSON.stringify(out)).not.toMatch(/s[1-8]"/);
+    expect(JSON.stringify(out)).toContain('"groupId":"g"');
+    expect(scrubEvent(ev({ request: { url: 'https://x.org/api/public/signup', data: { phone: '1' } } })).request?.data).toBeUndefined();
+  });
+
   it('tolerates an event with nothing to scrub', () => {
     expect(scrubEvent(ev({}))).toEqual({});
   });

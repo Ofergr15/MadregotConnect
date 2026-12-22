@@ -1,8 +1,18 @@
 -- 460: revoke Sign in with Apple when an account is deleted (App Store 5.1.1(v), Apple TN3194).
--- Needs 193. (The two apple_sub columns of 398 and 422 are ensured below, because the function reads
--- them; paste those files too for their indexes.) Idempotent: safe to paste twice. NOT RUN by the PR.
--- Until it is applied nothing changes: the server finds no table, asks Apple for nothing, and
--- deletion works as before (it already frees apple_sub on its own).
+-- Needs 193 and 083. Works with or without 398 and 422: what they add is ensured below. Idempotent.
+-- NOT RUN by the PR. Until it is applied the server finds no table and asks Apple for nothing; deletion
+-- works, and frees the Apple ID of whoever is deleted from then on. People deleted BEFORE it is applied
+-- stay locked out of Sign in with Apple until step 3 below runs.
+--
+-- HOW TO RUN: paste the whole file, once, at a quiet hour. It is one transaction and waits at most 5 s
+-- for a lock (it touches `athletes`, which every request reads). "canceling statement due to lock
+-- timeout" = nothing was applied; run the same file again. "could not create unique index" = two
+-- accounts hold one Apple ID (possible only if 398 was never applied); nothing was applied; tell Claude.
+--
+-- ROLLBACK, in this order (dropping the table first is safe too, but every deletion then logs a warning):
+--   1. paste section 4 of 193_settings_profile.sql: the anonymise_athlete function as it was;
+--   2. DROP TABLE apple_auth_tokens;   -- the stored tokens can then no longer be revoked by us
+--   Leave the apple_sub columns and indexes: 398 and 422 own them.
 --
 -- 1. apple_auth_tokens: one row per Apple ID, keyed by sha256(sub). Holds Apple's refresh token,
 --    encrypted by the app (lib/encryption, AES-256-GCM), and doubles as the retry queue:
@@ -11,9 +21,13 @@
 --    The row is deleted when Apple confirms. No FK to athletes on purpose: the row has to outlive
 --    the athlete row until then (and a second FK would make embeds ambiguous, see CLAUDE.md).
 -- 2. anonymise_athlete (193), same body plus one step: queue the revocation, erase apple_sub. This
---    is what an admin runs by hand for a deletion request, so it has to live in the function.
+--    is what an admin runs by hand for a deletion request, so it has to live in the function. The new
+--    step can only warn, never fail: the member's login is already gone when the app calls this.
 -- 3. One-off: rows anonymised before this still hold an apple_sub. Freed here (no token exists for
 --    them, so there is nothing to revoke).
+
+BEGIN;
+SET LOCAL lock_timeout = '5s';
 
 -- 1 ─────────────────────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS public.apple_auth_tokens (
@@ -31,6 +45,7 @@ CREATE TABLE IF NOT EXISTS public.apple_auth_tokens (
 CREATE INDEX IF NOT EXISTS apple_auth_tokens_due_idx
   ON public.apple_auth_tokens (next_attempt_at) WHERE state <> 'live';
 ALTER TABLE public.apple_auth_tokens ENABLE ROW LEVEL SECURITY;  -- no policies: service role only
+GRANT ALL ON TABLE public.apple_auth_tokens TO service_role;
 DO $$ BEGIN
   REVOKE ALL ON public.apple_auth_tokens FROM anon, authenticated;
 EXCEPTION WHEN undefined_object THEN NULL; END $$;
@@ -39,13 +54,16 @@ COMMENT ON TABLE public.apple_auth_tokens IS
   'Sign in with Apple refresh tokens (encrypted), kept only to revoke them when the account is deleted. Server only.';
 
 ALTER TABLE public.athletes ADD COLUMN IF NOT EXISTS apple_sub text;
+CREATE UNIQUE INDEX IF NOT EXISTS athletes_apple_sub_key ON public.athletes (apple_sub) WHERE apple_sub IS NOT NULL;
 ALTER TABLE public.signup_requests ADD COLUMN IF NOT EXISTS apple_sub text;
+CREATE INDEX IF NOT EXISTS signup_requests_apple_sub_idx ON public.signup_requests (apple_sub) WHERE apple_sub IS NOT NULL;
 
 -- 2 ─────────────────────────────────────────────────────────────────────────────
 CREATE OR REPLACE FUNCTION anonymise_athlete(target uuid, admin_id uuid DEFAULT NULL) RETURNS void AS $$
 DECLARE
   col text;
   sub text;
+  waiting boolean;
 BEGIN
   UPDATE athletes SET name = 'חבר/ה לשעבר', avatar_url = NULL WHERE id = target;
   UPDATE athletes SET email = 'deleted+' || target::text || '@invalid' WHERE id = target;
@@ -70,15 +88,30 @@ BEGIN
   DELETE FROM push_subscriptions WHERE athlete_id = target;
 
   -- New in 460. The person is gone from here, so Apple has to be told and the Apple ID freed: it
-  -- used to stay on this row and answer "account closed" to the same person for ever.
-  SELECT a.apple_sub INTO sub FROM athletes a WHERE a.id = target;
-  IF sub IS NOT NULL THEN
-    UPDATE apple_auth_tokens
-       SET state = 'revoke', revoke_requested_at = now(), next_attempt_at = now(), attempts = 0, last_error = NULL, updated_at = now()
-     WHERE sub_hash = encode(sha256(convert_to(sub, 'UTF8')), 'hex');
-    UPDATE signup_requests SET apple_sub = NULL WHERE apple_sub = sub;
-    UPDATE athletes SET apple_sub = NULL WHERE id = target;
-  END IF;
+  -- used to stay on this row and answer "account closed" to the same person for ever. A join request
+  -- they already have waiting keeps the Apple ID, and the token is held for it instead.
+  -- Each part on its own, and neither can undo the anonymisation above.
+  BEGIN
+    SELECT a.apple_sub INTO sub FROM athletes a WHERE a.id = target;
+    IF sub IS NOT NULL THEN
+      waiting := EXISTS (SELECT 1 FROM signup_requests r WHERE r.apple_sub = sub AND r.status = 'pending');
+      UPDATE apple_auth_tokens
+         SET state = CASE WHEN waiting THEN 'held' ELSE 'revoke' END,
+             revoke_requested_at = CASE WHEN waiting THEN NULL ELSE now() END,
+             next_attempt_at = CASE WHEN waiting THEN now() + interval '90 days' ELSE now() END,
+             attempts = 0, last_error = NULL, updated_at = now()
+       WHERE sub_hash = encode(sha256(convert_to(sub, 'UTF8')), 'hex');
+    END IF;
+  EXCEPTION WHEN OTHERS THEN
+    RAISE WARNING 'anonymise_athlete: Apple token not queued for revocation: %', SQLERRM;
+  END;
+  BEGIN
+    UPDATE signup_requests r SET apple_sub = NULL
+     WHERE r.apple_sub = (SELECT a.apple_sub FROM athletes a WHERE a.id = target) AND r.status <> 'pending';
+    UPDATE athletes SET apple_sub = NULL WHERE id = target AND apple_sub IS NOT NULL;
+  EXCEPTION WHEN OTHERS THEN
+    RAISE WARNING 'anonymise_athlete: Apple ID not erased: %', SQLERRM;
+  END;
 
   UPDATE account_deletion_requests
      SET status = 'done', handled_at = now(), handled_by = admin_id
@@ -97,6 +130,9 @@ EXCEPTION WHEN undefined_object THEN NULL; END $$;
 UPDATE athletes SET apple_sub = NULL
  WHERE apple_sub IS NOT NULL AND email = 'deleted+' || id::text || '@invalid';
 
+COMMIT;
+
 -- VERIFY (read-only):
 --   SELECT relrowsecurity FROM pg_class WHERE relname = 'apple_auth_tokens';                          → true
+--   SELECT has_table_privilege('service_role', 'apple_auth_tokens', 'UPDATE');                          → true
 --   SELECT count(*) FROM athletes WHERE apple_sub IS NOT NULL AND email LIKE 'deleted+%@invalid';     → 0

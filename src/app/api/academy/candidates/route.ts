@@ -1,3 +1,4 @@
+import { readAppleSub, releaseDeletedAppleAccount } from '@/lib/auth/apple-tokens';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
@@ -604,8 +605,9 @@ export async function PATCH(request: Request) {
       // Falls back to marking it removed when something still references it.
       let removedDuplicate = false;
       if (previous && previous.approved !== true && previous.onboarding_status === 'academy_pending') {
+        const appleSub = await readAppleSub(supabase, String(previousId));
         const { error: deleteError } = await supabase.from('athletes').delete().eq('id', previousId);
-        if (!deleteError) removedDuplicate = true;
+        if (!deleteError) { removedDuplicate = true; await releaseDeletedAppleAccount(supabase, appleSub); }
         else {
           const { error: removeError } = await supabase.from('athletes').update({ status: 'removed' }).eq('id', previousId);
           removedDuplicate = !removeError;

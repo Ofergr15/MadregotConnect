@@ -59,7 +59,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'failed to delete', code: 'failed' }, { status: 500 });
     }
     if (token) invalidateToken(token);
-    return NextResponse.json({ deleted: true, alreadyDeleted: true, stravaDeauthorized: null, signedOut: true });
+    return NextResponse.json({ deleted: true, alreadyDeleted: true, stravaDeauthorized: null, signedOut: true, ...(again.apple === 'manual' ? { appleManualRevoke: true } : {}) });
   }
   if (!(await anonymiseAvailable(db))) {
     return NextResponse.json({ error: 'account deletion not migrated yet (193)', code: 'migration_pending' }, { status: 503 });

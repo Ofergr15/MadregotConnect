@@ -3,6 +3,7 @@
 // signing key is generated here. FIXTURE only, nothing leaves the test.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createSign, generateKeyPairSync, verify } from 'crypto';
+import { readFileSync } from 'fs';
 import { createMemoryDb } from './helpers/memory-db';
 
 const BUNDLE = 'app.example.ios';
@@ -19,6 +20,7 @@ const ATHLETES = ['id', 'name', 'email', 'avatar_url', 'role', 'is_super_user', 
 const SCHEMA: Record<string, string[]> = {
   athletes: ATHLETES,
   signup_requests: ['id', 'athlete_id', 'email', 'status', 'apple_sub', 'created_at'],
+  athlete_merge_log: ['id'],
   apple_auth_tokens: ['sub_hash', 'client_id', 'token_enc', 'state', 'next_attempt_at', 'revoke_requested_at', 'attempts', 'last_error', 'created_at', 'updated_at'],
   account_deletion_requests: ['id', 'athlete_id', 'reason', 'status', 'created_at', 'handled_at', 'handled_by'],
   push_subscriptions: ['id', 'athlete_id'],
@@ -60,7 +62,7 @@ const T = await import('@/lib/auth/apple-tokens');
 const { sha256Hex } = await import('@/lib/auth/apple-identity');
 const { softRemove, purgeAthlete } = await import('@/lib/admin/purge-athlete');
 const { carryAppleSubToAthlete } = await import('@/lib/auth/apple-signup');
-const { decrypt } = await import('@/lib/encryption');
+const { decrypt, encrypt } = await import('@/lib/encryption');
 const { POST: appleRoute } = await import('@/app/api/auth/apple/route');
 const { POST: deleteRoute } = await import('@/app/api/account/delete/route');
 
@@ -77,6 +79,25 @@ const me = () => db.tables.athletes.find((a) => a.id === ME)!;
 const revokes = () => calls.filter((x) => x.url === T.APPLE_REVOKE_URL);
 const remember = (over: object = {}) => T.rememberAppleAuthorization(c(), { sub: SUB, clientId: BUNDLE, code: 'code-1', from: 'account', ...over });
 const makeDue = (extra: object = {}) => Object.assign(tokens()[0], { next_attempt_at: '2020-01-01T00:00:00.000Z' }, extra);
+
+/** Make the next `times` calls of one kind on one table fail, the way PostgREST reports it. */
+function failing(table: string, op: 'select' | 'update' | 'upsert', times = Infinity, onlyIf: (arg: any) => boolean = () => true) {
+  const from = db.client.from.bind(db.client);
+  let left = times;
+  (db.client as any).from = (t: string) => {
+    const q = from(t) as any;
+    if (t !== table) return q;
+    const real = q[op].bind(q);
+    q[op] = (arg: any, o: any) => {
+      const built = real(arg, o);
+      if (left <= 0 || !onlyIf(arg)) return built;
+      left--;
+      const dead: any = new Proxy({}, { get: (_x, k) => (k === 'then' ? (ok: any) => Promise.resolve({ data: null, error: { code: '57014', message: 'db timeout' } }).then(ok) : () => dead) });
+      return dead;
+    };
+    return q;
+  };
+}
 
 let ip = 0;
 function identityToken(sub = SUB) {
@@ -158,7 +179,7 @@ describe('the code exchange', () => {
     expect(tokens()).toHaveLength(1);
     expect(tokens()[0]).toMatchObject({ sub_hash: sha256Hex(SUB), state: 'live', client_id: BUNDLE });
     expect(JSON.stringify(tokens())).not.toMatch(/rt-1|000123/);
-    expect(decrypt(tokens()[0].token_enc)).toEqual({ refresh_token: 'rt-1' });
+    expect(decrypt(tokens()[0].token_enc)).toEqual({ refresh_token: 'rt-1', sub: SUB });
   });
 
   it('an app that sends no code signs in exactly as today', async () => {
@@ -187,7 +208,7 @@ describe('the code exchange', () => {
     expect((await apple({ authorizationCode: 'code-2' })).status).toBe(200);
     await flush();
     expect(calls).toHaveLength(asks);
-    expect(decrypt(tokens()[0].token_enc)).toEqual({ refresh_token: 'rt-1' });
+    expect(decrypt(tokens()[0].token_enc)).toEqual({ refresh_token: 'rt-1', sub: SUB });
   });
 
   it('a junk code is not sent to Apple', async () => {
@@ -242,7 +263,7 @@ describe('people with no account yet', () => {
 });
 
 describe('deleting the account', () => {
-  beforeEach(async () => { await remember(); calls = []; db.tables.signup_requests.push({ id: 'r1', athlete_id: ME, apple_sub: SUB }); });
+  beforeEach(async () => { await remember(); calls = []; db.tables.signup_requests.push({ id: 'r1', athlete_id: ME, status: 'approved', apple_sub: SUB }); });
 
   it('answers first, then revokes; the token row goes and the Apple ID is free', async () => {
     const r = await del();
@@ -281,7 +302,7 @@ describe('deleting the account', () => {
   });
 
   it('a wrong key keeps the request and stops the run instead of hammering Apple', async () => {
-    tokens().push({ ...tokens()[0], sub_hash: 'second', state: 'revoke', next_attempt_at: '2020-01-01T00:00:00.000Z' });
+    tokens().push({ ...tokens()[0], sub_hash: 'second', token_enc: encrypt({ refresh_token: 'rt-9', sub: 'other-sub' }), state: 'revoke', next_attempt_at: '2020-01-01T00:00:00.000Z' });
     revokeReply = () => ({ status: 400, body: { error: 'invalid_client' } });
     await del(); await flush();
     expect(revokes()).toHaveLength(1);
@@ -303,6 +324,8 @@ describe('deleting the account', () => {
     await del();
     later = [];
     makeDue({ revoke_requested_at: '2020-01-01T00:00:00.000Z' });
+    expect((await T.processAppleRevocations(c())).retry).toBe(1); // the first real try is never the last
+    makeDue({ attempts: 9 });
     expect((await T.processAppleRevocations(c())).gaveUp).toBe(1);
     expect(tokens()).toEqual([]);
     expect(console.error).toHaveBeenCalledWith(expect.stringContaining('gave up'), 'unreachable');
@@ -402,5 +425,210 @@ describe('an admin', () => {
     await flush();
     expect(tokens()[0].state).toBe('live');
     expect(me().apple_sub).toBe(SUB);
+  });
+});
+
+describe('revoke only on proof (review B3)', () => {
+  const request = (over: object = {}) => db.tables.signup_requests.push({ id: 'r1', email: 'new@example.test', status: 'approved', apple_sub: SUB, ...over });
+  const day90 = () => makeDue();
+
+  it('an approved member whose held → live write failed survives day 90', async () => {
+    me().apple_sub = null; request();
+    await remember({ from: 'signup' });
+    failing('apple_auth_tokens', 'update', 1);
+    expect(await carryAppleSubToAthlete(c(), 'r1', ME)).toBe('linked');
+    expect(tokens()[0].state).toBe('held');
+    day90(); calls = [];
+    expect(await T.processAppleRevocations(c())).toEqual({ revoked: 0, retry: 0, gaveUp: 0 });
+    expect(calls).toEqual([]);
+    expect(tokens()[0]).toMatchObject({ state: 'live', next_attempt_at: null });
+  });
+
+  it('so does one whose token was stored just after the approval', async () => {
+    me().apple_sub = null;
+    const from = db.client.from.bind(db.client);
+    (db.client as any).from = (t: string) => { // the approval lands between the holder read and the write
+      const q = from(t) as any;
+      if (t === 'apple_auth_tokens') { const up = q.upsert.bind(q); q.upsert = (...a: unknown[]) => { me().apple_sub = SUB; return up(...a); }; }
+      return q;
+    };
+    expect(await remember({ from: 'signup' })).toBe('held');
+    day90(); calls = [];
+    await T.processAppleRevocations(c());
+    expect(calls).toEqual([]);
+    expect(tokens()[0].state).toBe('live');
+  });
+
+  it.each(['held', 'revoke'])('a %s row is left alone while the holder cannot be read, and done when it can', async (state) => {
+    await remember();
+    me().apple_sub = null;
+    makeDue({ state });
+    calls = [];
+    failing('athletes', 'select', 2);
+    expect((await T.processAppleRevocations(c())).retry).toBe(1);
+    expect(calls).toEqual([]);
+    expect(tokens()[0]).toMatchObject({ state, last_error: 'holder_unknown' });
+    makeDue();
+    expect((await T.processAppleRevocations(c())).revoked).toBe(1);
+  });
+
+  it('a queued revocation is dropped when the person has an account again, even if nobody told the queue', async () => {
+    await remember();
+    makeDue({ state: 'revoke', revoke_requested_at: '2026-01-01T00:00:00.000Z' });
+    calls = [];
+    await T.processAppleRevocations(c());
+    expect(calls).toEqual([]);
+    expect(tokens()[0]).toMatchObject({ state: 'live', revoke_requested_at: null });
+  });
+
+  it('a request still waiting on day 90 keeps its token', async () => {
+    me().apple_sub = null; request({ status: 'pending' });
+    await remember({ from: 'signup' });
+    day90(); calls = [];
+    await T.processAppleRevocations(c());
+    expect(calls).toEqual([]);
+    expect(tokens()[0].state).toBe('held');
+    expect(Date.parse(tokens()[0].next_attempt_at)).toBeGreaterThan(Date.now() + 80 * 86_400_000);
+  });
+});
+
+describe('deletion never pays for Apple (review B1, S1, S2, S3, S6)', () => {
+  it('S1: a second request waiting under the same Apple ID keeps it, and its token is held, not revoked', async () => {
+    await remember(); calls = [];
+    db.tables.signup_requests.push({ id: 'old', status: 'approved', apple_sub: SUB }, { id: 'new', status: 'pending', email: 'n@example.test', apple_sub: SUB });
+    expect((await del()).status).toBe(200);
+    await flush();
+    expect(calls).toEqual([]);
+    expect(tokens()[0].state).toBe('held');
+    expect(db.tables.signup_requests.map((r) => r.apple_sub)).toEqual([null, SUB]);
+    db.tables.athletes.push({ id: 'again', email: 'n@example.test', status: 'active', approved: true, apple_sub: null });
+    expect(await carryAppleSubToAthlete(c(), 'new', 'again')).toBe('linked');
+    expect(tokens()[0].state).toBe('live');
+  });
+
+  it('S1 holds with no configuration at all', async () => {
+    configure(false);
+    db.tables.signup_requests.push({ id: 'new', status: 'pending', apple_sub: SUB });
+    await del();
+    expect(me().apple_sub).toBeNull();
+    expect(db.tables.signup_requests[0].apple_sub).toBe(SUB);
+  });
+
+  it('S2: erasing apple_sub is tried twice, and a failure is logged, never a 500', async () => {
+    failing('athletes', 'update', 1, (p) => 'apple_sub' in p);
+    expect((await del()).status).toBe(200);
+    expect(me().apple_sub).toBeNull();
+
+    wire(); await remember();
+    failing('athletes', 'update', 2, (p) => 'apple_sub' in p);
+    expect((await del()).status).toBe(200);
+    expect(me().apple_sub).toBe(SUB);
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining('NOT erased from athletes'), 'db timeout');
+    // The anonymised row is not an account: the revocation goes through and clears what was left.
+    await flush();
+    expect(tokens()).toEqual([]);
+    expect(me().apple_sub).toBeNull();
+  });
+
+  it('S3: a failed read of the Apple ID is asked again, then logged', async () => {
+    failing('athletes', 'select', 1, (cols) => cols === 'apple_sub');
+    expect(await T.readAppleSub(c(), ME)).toBe(SUB);
+    wire();
+    failing('athletes', 'select', 2, (cols) => cols === 'apple_sub');
+    expect(await T.readAppleSub(c(), ME)).toBeNull();
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining('could not read the Apple ID'), 'db timeout');
+  });
+
+  it.each([['no request', false], ['a request filed before', true]])('S6: a deletion that failed half-way still says appleManualRevoke on the retry (%s)', async (_n, filed) => {
+    if (filed) db.tables.account_deletion_requests.push({ id: 'q', athlete_id: ME, status: 'pending', reason: 'moving away' });
+    const storage = (db.client as any).storage;
+    (db.client as any).storage = { from: () => ({ list: async () => ({ data: null, error: { message: 'down' } }) }) };
+    expect((await del()).status).toBe(500);
+    (db.client as any).storage = storage;
+    expect(await del()).toMatchObject({ status: 200, body: { deleted: true, alreadyDeleted: true, appleManualRevoke: true } });
+    if (filed) expect(db.tables.account_deletion_requests.find((r) => r.id === 'q')!.reason).toMatch(/^moving away/);
+    else expect(db.tables.account_deletion_requests).toHaveLength(1);
+  });
+
+  it('B1/B2/S7: the pasted SQL cannot fail an anonymise, grants the table, and brings the unique index', () => {
+    const sql = readFileSync('supabase/migrations/460_apple_auth_tokens.sql', 'utf8');
+    const fn = sql.slice(sql.indexOf('CREATE OR REPLACE FUNCTION anonymise_athlete'), sql.indexOf('$$ LANGUAGE plpgsql;'));
+    expect(fn.match(/EXCEPTION WHEN OTHERS THEN\s+RAISE WARNING/g)).toHaveLength(2);
+    expect(fn.indexOf('UPDATE apple_auth_tokens')).toBeLessThan(fn.indexOf('EXCEPTION WHEN OTHERS'));
+    expect(sql).toMatch(/GRANT ALL ON TABLE public\.apple_auth_tokens TO service_role;/);
+    expect(sql).toMatch(/CREATE UNIQUE INDEX IF NOT EXISTS athletes_apple_sub_key/);
+    expect(sql).toMatch(/BEGIN;\nSET LOCAL lock_timeout/);
+    expect(sql).toMatch(/ROLLBACK, in this order/);
+  });
+});
+
+describe('the other ways a row goes (review S4)', () => {
+  const OTHER = '22222222-2222-4222-8222-222222222222';
+  const mergeOk = () => { (db.client as any).rpc = async (_f: string, a: { p_dup: string }) => { db.tables.athletes = db.tables.athletes.filter((r) => r.id !== a.p_dup); return { data: { merged: true }, error: null }; }; };
+  const merge = async () => (await import('@/lib/auth/merge-athletes')).mergeAthleteRows(c(), { duplicateId: ME, realId: OTHER, reason: 't' });
+  beforeEach(async () => { await remember(); calls = []; vi.spyOn(console, 'info').mockImplementation(() => {}); });
+
+  it('merge: the Apple ID and its live token follow the person to the surviving row', async () => {
+    db.tables.athletes.push({ id: OTHER, email: 'real@example.test', status: 'active', approved: true, apple_sub: null });
+    mergeOk();
+    expect(await merge()).toEqual({ merged: true });
+    await flush();
+    expect(db.tables.athletes).toMatchObject([{ id: OTHER, apple_sub: SUB }]);
+    expect(tokens()[0].state).toBe('live');
+    expect(calls).toEqual([]);
+    expect((await apple()).body).toMatchObject({ athleteId: OTHER });
+  });
+
+  it('merge: a survivor with another Apple ID keeps it; the one that opens nothing now is revoked', async () => {
+    db.tables.athletes.push({ id: OTHER, email: 'real@example.test', status: 'active', approved: true, apple_sub: 'their-own' });
+    mergeOk();
+    await merge(); await flush();
+    expect(db.tables.athletes[0].apple_sub).toBe('their-own');
+    expect(revokes()).toHaveLength(1);
+  });
+
+  it('merge: refused → nothing moves', async () => {
+    db.tables.athletes.push({ id: OTHER, email: 'real@example.test', status: 'active', approved: true, apple_sub: null });
+    (db.client as any).rpc = async () => ({ data: null, error: { code: 'P0001', message: 'refusing' } });
+    expect((await merge()).merged).toBe(false);
+    expect(me().apple_sub).toBe(SUB);
+    expect(tokens()[0].state).toBe('live');
+  });
+
+  it('test-account cleanup: the deleted test athlete\'s token is revoked, a real member\'s is not', async () => {
+    const { cleanupTestAccounts } = await import('@/lib/testing/actions');
+    const { TEST_EMAIL_LIST } = await import('@/lib/testing/flows');
+    await cleanupTestAccounts(c()); await flush();
+    expect(calls).toEqual([]);
+    me().email = TEST_EMAIL_LIST[0];
+    await cleanupTestAccounts(c()); await flush();
+    expect(db.tables.athletes).toEqual([]);
+    expect(revokes()).toHaveLength(1);
+  });
+
+  it('every file that deletes an athletes row releases the Apple ID', () => {
+    for (const f of ['src/app/api/academy/candidates/route.ts', 'src/lib/testing/actions.ts', 'src/app/api/athletes/route.ts', 'src/app/api/admin/users/route.ts', 'src/lib/admin/purge-athlete.ts']) {
+      const src = readFileSync(f, 'utf8');
+      const read = src.lastIndexOf('readAppleSub('); const release = src.lastIndexOf('releaseDeletedAppleAccount(');
+      expect([f, read > 0 && release > read]).toEqual([f, true]);
+    }
+  });
+});
+
+describe('the cron (review S5)', () => {
+  it('is the last job of the tick, with 5 s and a guard on a slow tick', () => {
+    const src = readFileSync('src/app/api/cron/tick/route.ts', 'utf8');
+    const at = src.indexOf('await processAppleRevocations(supabase, { budgetMs: 5_000 })');
+    expect(at).toBeGreaterThan(src.indexOf('await runWeekSummaryPushes('));
+    expect(at).toBeLessThan(src.indexOf('const durationMs = Date.now() - startedAt'));
+    expect(src.slice(at - 200, at)).toContain('< 45_000');
+  });
+
+  it('starts nothing when the budget is spent', async () => {
+    await remember(); me().apple_sub = null;
+    makeDue({ state: 'revoke' }); calls = [];
+    await T.processAppleRevocations(c(), { budgetMs: 100 });
+    expect(calls).toEqual([]);
+    expect(tokens()[0].attempts).toBe(0);
   });
 });

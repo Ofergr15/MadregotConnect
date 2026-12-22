@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { moveAppleSubAfterMerge, readAppleSub } from '@/lib/auth/apple-tokens';
 
 /**
  * Fold a duplicate athlete row into the real one, at runtime.
@@ -42,6 +43,7 @@ export async function mergeAthleteRows(
     return { merged: false, error: 'two different athlete ids are required' };
   }
   try {
+    const appleSub = await readAppleSub(admin, input.duplicateId); // 097 does not carry it over
     const { data, error } = await admin.rpc('merge_athlete_rows', {
       p_dup: input.duplicateId,
       p_real: input.realId,
@@ -63,7 +65,10 @@ export async function mergeAthleteRows(
     // jsonb: {merged:true, moved, discarded, …} or {skipped:'no_duplicate'} when
     // another request got there first.
     const merged = !!(data as { merged?: boolean } | null)?.merged;
-    if (merged) console.info('merge_athlete_rows:', data);
+    if (merged) {
+      console.info('merge_athlete_rows:', data);
+      await moveAppleSubAfterMerge(admin, appleSub, input.realId);
+    }
     return { merged };
   } catch (err: any) {
     console.error('merge_athlete_rows threw:', err);
