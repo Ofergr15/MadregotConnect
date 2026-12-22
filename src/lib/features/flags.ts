@@ -849,8 +849,9 @@ export const FEATURES = {
    *  confirm; youth_u21 never). The writes go through the existing enablement route and its scope rules. Off = no switch. */
   native_roi_set: { label: 'הפיצ׳רים שלי: מתג "סט רועי" (אפליקציה, בעלים בלבד)', defaultEnabled: false },
   // ── 22.12 (computer 2): the native keys still in FeatureKeyParityTests.pendingServer on native-private
-  //    c2/n3-lifecycle with no row here and none in an open server PR. All client-only switches, all off: no route
-  //    reads them, nothing changes until someone turns one on. Keys an open PR already adds (native_feed_v5 #1350,
+  //    c2/n3-lifecycle with no row here and none in an open server PR. All client-only switches: no route reads
+  //    them. Off until someone turns one on, except the three the app shows by default (owner 22.12): join requests v2,
+  //    pack requests and member lifecycle, where the row is the kill switch. Keys an open PR already adds (native_feed_v5 #1350,
   //    native_academy_weekly_report #1321, native_pack_week_aggregate #1363, native_multi_role / native_ai_summaries /
   //    native_white_papers #629) are left to those PRs.
   /** Coherence map C: a strength exercise's video plays inside the app instead of opening the browser. Off = as before. */
@@ -863,7 +864,13 @@ export const FEATURES = {
   native_mgmt_v4_parity: { label: 'ניהול v4: כותרות, כרטיס לא משובצים, דיסקית דבוקה וחיפוש חברים (אפליקציה)', defaultEnabled: false },
   /** Lifecycle slice 1: the app side of the member lifecycle screens (left / paused / returned). The server routes gate on
    *  their own flag, member_lifecycle (server PR #1366); this row only lets the app show its entry. Off = no entry. */
-  native_mgmt_lifecycle: { label: 'ניהול: מחזור חיי חבר — עזיבה, הפסקה וחזרה (אפליקציה)', defaultEnabled: false },
+  native_mgmt_lifecycle: { label: 'ניהול: מחזור חיי חבר — עזיבה, הפסקה וחזרה (אפליקציה)', defaultEnabled: true },
+  /** Staff only: members' own asks to change pack, approve / decline (GET/POST api/admin/group-change-requests, which
+   *  check staff themselves). On in the app by default (owner 22.12); false = the screen and its door are gone. */
+  native_pack_requests: { label: 'ניהול: בקשות מעבר דבוקה (אפליקציה)', defaultEnabled: true },
+  /** Staff only: the redesigned join-requests list (same people, reads and writes as the old one). On in the app by
+   *  default (owner 22.12); false = the old list. */
+  native_registrations_v2: { label: 'ניהול: בקשות הצטרפות — רשימה חדשה (אפליקציה)', defaultEnabled: true },
   /** ACADEMY-FULL B5: screen 7 הזזת שבוע, the day-shift row (no route yet, Q-A3). Off = no row. */
   native_academy_week_shift: { label: 'אקדמיה: הזזת שבוע — שורת הזזת ימים (אפליקציה)', defaultEnabled: false },
   /** 22.12 owner: the trainee's own pace-alert choice (beep on pace) on the workout (server PR #1364 carries the data).

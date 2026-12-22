@@ -311,17 +311,22 @@ const NATIVE_KEYS = [
   "native_after_workout",
   "native_coach_publish",
   "native_photo_admin",
+  "native_pack_requests",
+  "native_registrations_v2",
 ] as const;
 
+
+/** Owner 22.12: staff screens the app shows by default; the row is their kill switch. Everything else defaults off. */
+const DEFAULT_ON: readonly string[] = ['native_mgmt_lifecycle', 'native_pack_requests', 'native_registrations_v2'];
 
 describe('native feature keys are all known to the server', () => {
   it('every native key is in FEATURES', () => {
     const missing = NATIVE_KEYS.filter((k) => !(k in FEATURES));
     expect(missing).toEqual([]);
   });
-  it('every native key is off by default', () => {
+  it('every native key is off by default, but the three default-on staff screens', () => {
     const on = NATIVE_KEYS.filter((k) => (FEATURES as Record<string, { defaultEnabled: boolean }>)[k]?.defaultEnabled);
-    expect(on).toEqual([]);
+    expect([...on].sort()).toEqual([...DEFAULT_ON].sort());
   });
 });
 
