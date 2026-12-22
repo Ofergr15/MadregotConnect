@@ -2943,6 +2943,12 @@
                   "null"
                 ]
               },
+              "coach_reply_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "reply_seen_at": {
                 "type": [
                   "string",

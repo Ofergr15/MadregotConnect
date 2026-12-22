@@ -76,7 +76,7 @@ export async function POST(request: Request) {
     // Notify the athlete their coach replied. Best-effort — never fail the save.
     try {
       // An academy member lands on their board's day, not the club page (launch N22).
-      const url = await feedbackReplyUrl(supabase, fb.athlete_id, fb.garmin_activity_id);
+      const url = await feedbackReplyUrl(supabase, fb.athlete_id, fb.garmin_activity_id, fb.id);
       // Personalize with the coach's actual name/id when we can resolve it (there
       // can be more than one coach/admin account) — falls back to the generic
       // "המאמן" title. Best-effort, separate from the auth check above so it

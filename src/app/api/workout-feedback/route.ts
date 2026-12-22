@@ -12,6 +12,7 @@ import { academyThreadUrl } from '@/lib/academy/deep-links';
 import { requireCallerForAthlete, requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { parseFeedbackInput } from '@/lib/feedback-scales';
 import { fetchAllRows } from '@/lib/supabase/paginate';
+import { coachReplyName } from '@/lib/feedback/coach-reply-name';
 
 /** A `workout_feedback` row as baseCols() reads it, with the athlete embed. */
 interface FeedbackDbRow {
@@ -374,12 +375,14 @@ export async function GET(request: Request) {
     {
       const withReply = await supabase
         .from('workout_feedback')
-        .select('id, difficulty, feel, pain, pain_detail, wants_feedback, comment, coach_reply, coach_reply_at, reply_seen_at')
+        .select('id, difficulty, feel, pain, pain_detail, wants_feedback, comment, coach_reply, coach_reply_at, coach_reply_by, reply_seen_at')
         .eq('athlete_id', athleteId)
         .eq('garmin_activity_id', Number(activityId))
         .maybeSingle();
       if (withReply.data) {
-        existing = withReply.data as Record<string, unknown>;
+        // The coach's name, never the address the row is signed with.
+        const { coach_reply_by, ...row } = withReply.data as Record<string, unknown>;
+        existing = { ...row, coach_reply_name: await coachReplyName(supabase, { coach_reply: row.coach_reply, coach_reply_by }) };
       } else {
         // maybeSingle swallows column errors as null; retry without reply cols so
         // a pre-migration DB still returns the athlete's own feedback.
