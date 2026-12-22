@@ -13,7 +13,7 @@ describe('apple-app-site-association', () => {
     expect(body.applinks.details).toHaveLength(1);
     expect(d.appIDs).toEqual(['V7D6R3AB64.app.madregot.ios']);
     expect(d.components.map((c: any) => c['/'])).toEqual([
-      '/join/*', '/academy-register*', '/feed', '/feed', '/dashboard/activities/?*',
+      '/join/*', '/academy-register*', '/feed', '/feed', '/dashboard/activities/?*', '/open',
     ]);
   });
 
@@ -27,6 +27,13 @@ describe('apple-app-site-association', () => {
       expect(c['/']).not.toBe('/*');
       expect(c.exclude).toBeUndefined();
     }
+  });
+
+  it('opens the staff-mail door /open only with its ?to= target', async () => {
+    const body = JSON.parse(await GET().text());
+    const open = body.applinks.details[0].components.filter((c: any) => c['/'] === '/open');
+    expect(open).toHaveLength(1);
+    expect(open[0]['?']).toEqual({ to: '?*' });
   });
 
   it('is served without a redirect and cached for an hour', () => {
