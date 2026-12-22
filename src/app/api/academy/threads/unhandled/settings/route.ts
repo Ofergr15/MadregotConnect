@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
+import { requireAcademyManager } from '@/lib/academy/pairing-server';
 import { createServerClient } from '@/lib/supabase/server';
 import { readReminderHours, unhandledEnabled } from '@/lib/academy/ask-coach-unhandled-server';
 import {
@@ -16,8 +17,9 @@ export const dynamic = 'force-dynamic';
  *
  * G8: how long an ask-coach message may wait ("לא טופל") before the trainee's pack leader is reminded.
  * One club-wide value in app_settings `ask_coach_unhandled_hours` (no migration); the cron reminder and
- * GET /api/academy/threads/unhandled read it with a fallback of 12. STAFF ONLY (requireStaffCaller);
- * PUT refused while viewing-as. 404 while `ask_coach_unhandled` is off (club scope).
+ * GET /api/academy/threads/unhandled read it with a fallback of 12. GET is any staff (requireStaffCaller);
+ * PUT is the academy manager or an admin only (requireAcademyManager, role sweep M7: iOS shows the editor
+ * to managers only, AMScreens.swift:561), and is refused while viewing-as. 404 while `ask_coach_unhandled` is off (club scope).
  * Contract: docs/native-contracts/academy-threads-unhandled.md.
  */
 
@@ -49,7 +51,7 @@ export async function GET(request: Request) {
 
 export async function PUT(request: Request) {
   try {
-    const { denied, caller } = await requireStaffCaller(request);
+    const { denied, caller } = await requireAcademyManager(request);
     if (denied) return denied;
     if (caller.viewingAsBy) {
       return NextResponse.json({ error: 'Read-only while viewing as someone else', code: 'view_as' }, { status: 403 });

@@ -81,8 +81,9 @@ Server: `src/app/api/academy/threads/unhandled/settings/route.ts`.
 **מה המשתמש רואה:** בהגדרות "לא טופל" אפשר לקבוע אחרי כמה שעות בלי תשובה תישלח תזכורת למוביל הדבוקה (ברירת מחדל 12).
 
 - **Flag:** `ask_coach_unhandled`. Off → `404 { code: "not_found" }` on both verbs.
-- **Who:** staff only (`requireStaffCaller`), both verbs. PUT is refused while viewing-as
-  (`403 { code: "view_as" }`).
+- **Who:** GET is staff (`requireStaffCaller`). PUT is the academy manager, an admin or the super
+  user only (`requireAcademyManager`, role sweep M7; iOS shows the editor to managers only), else
+  `403`. PUT is refused while viewing-as (`403 { code: "view_as" }`).
 - **Stored:** one club-wide value, `app_settings` key `ask_coach_unhandled_hours` (no migration).
 - **Read by:** the cron reminder (`runAskCoachLeaderReminders`) and `GET /api/academy/threads/unhandled`
   (`reminderHours`, `reminderDue`). Missing / unreadable / bad value → 12.
@@ -111,6 +112,7 @@ A JSON integer 1–168. A string (`"24"`), a fraction, `null` or out of range �
 |---|---|---|
 | 401 | — | no / bad session |
 | 403 | `staff_required` | not staff |
+| 403 | (no code) | PUT by staff that is not the academy manager / admin |
 | 403 | `view_as` | PUT while viewing as someone else |
 | 400 | `bad_request` | PUT with a bad `reminderHours` |
 | 404 | `not_found` | flag off |
