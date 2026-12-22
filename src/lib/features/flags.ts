@@ -169,9 +169,9 @@ export const FEATURES = {
   /** Native weekly moments: trainee week card + coach queue/compose/receipts + manager on-time board (academy doc p.2–3). */
   academy_week_moments: { label: 'רגעי השבוע באקדמיה (אפליקציה)', defaultEnabled: false },
   /** Native notification preferences screen (own categories). */
-  notif_prefs: { label: 'העדפות התראות (אפליקציה)', defaultEnabled: false },
+  notif_prefs: { label: 'העדפות התראות (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   // 12.12: the redesigned iPhone notifications screen — test push, quiet hours, picked runners' runs (teammateRuns), reminder time.
-  notif_settings_v2: { label: 'מסך התראות חדש (אפליקציה)', defaultEnabled: false },
+  notif_settings_v2: { label: 'מסך התראות חדש (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   /** Native packs management (staff): group edit + move runners, PUT /api/athletes, /api/groups. */
   native_mgmt_packs: { label: 'ניהול דבוקות (אפליקציה)', defaultEnabled: false },
   /** Native watch connections (Garmin/Strava connect from the app, /api/me/data-sources/**). */
@@ -179,7 +179,7 @@ export const FEATURES = {
   /** Native season program (read-only, member routes). */
   season_program: { label: 'תוכנית העונה (אפליקציה)', defaultEnabled: false },
   /** Native profile editing (own profile). */
-  profile_edit: { label: 'עריכת פרופיל (אפליקציה)', defaultEnabled: false },
+  profile_edit: { label: 'עריכת פרופיל (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   /** Native club updates: publish from the phone (club-updates routes, resolveVerifiedCaller). */
   native_club_updates: { label: 'עדכוני מועדון (אפליקציה)', defaultEnabled: false },
   /** Native day / quality session for coaches. */
@@ -194,7 +194,7 @@ export const FEATURES = {
   native_mgmt_staff_week: { label: 'תוכנית שבוע לצוות (אפליקציה) — לא להפעיל עדיין', defaultEnabled: false },
   // ── iOS: screens that replace hand-offs to the PWA (native-no-pwa).
   /** עזרה ואודות: native bug report (POST /api/feedback) + What's New (GET /api/whats-new). */
-  native_help: { label: 'עזרה ומה חדש (אפליקציה)', defaultEnabled: false },
+  native_help: { label: 'עזרה ומה חדש (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   /** Viewer accounts see the club feed inside the app instead of a link to the website. */
   native_viewer_feed: { label: 'פיד לחשבון צפייה (אפליקציה)', defaultEnabled: false },
   // ── Native build 21.
@@ -441,7 +441,7 @@ export const FEATURES = {
   native_approve_handoff: { label: 'אישור הרשמה: שליחת קישור ההצטרפות (אפליקציה)', defaultEnabled: false },
   /** 03.12 (native, F2 gap 5): Settings › notifications › stories — the member's own story opt-outs
    *  (GET/PUT api/me/story-prefs). Off = no stories card. */
-  native_story_prefs: { label: 'הגדרות: העדפות סיפורים (אפליקציה)', defaultEnabled: false },
+  native_story_prefs: { label: 'הגדרות: העדפות סיפורים (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   /** 03.12 (native, H1, PWA gap 12): the ניהול home's "סידור השבוע" card — a ring of the week's steps done, the next
    *  step and the last two "who did what" lines (GET api/week-setup). Off = no card. */
   native_week_setup_progress: { label: 'ניהול: כרטיס התקדמות סידור השבוע (אפליקציה)', defaultEnabled: false },
@@ -602,7 +602,7 @@ export const FEATURES = {
   native_dark_mode: { label: 'מצב כהה (אפליקציה)', defaultEnabled: false },
   /** 05.12 (native, O8): shoes on my profile, as the PWA's ShoeManager — pairs in use with their km, tap to make one
    *  active, retired ones collapsed (GET / PATCH api/shoes). Off = no shoes card. */
-  native_shoes: { label: 'נעליים בפרופיל (אפליקציה)', defaultEnabled: false },
+  native_shoes: { label: 'נעליים בפרופיל (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   /** 05.12 (native, O9): "דף הרץ לצוות" from the staff runner card — header, last 8 weeks of km (api/athletes/volume-history),
    *  private coach notes (needs server PR #302) and pain follow-ups (needs #283; until then read-only). Off = no page. */
   native_staff_athlete: { label: 'דף הרץ לצוות (אפליקציה)', defaultEnabled: false },
@@ -674,23 +674,23 @@ export const FEATURES = {
   native_pack_home: { label: 'דף הדבוקה (אפליקציה)', defaultEnabled: false },
   native_mgmt_clipboards: { label: 'ניהול: לוחות אימון לדבוקות (אפליקציה)', defaultEnabled: false },
   native_rt_strip_hide: { label: 'ריצות משותפות: הסתרה מהפס (אפליקציה)', defaultEnabled: false },
-  native_settings_map_prefs: { label: 'הגדרות: צבע מפה לפי קצב (אפליקציה)', defaultEnabled: false },
+  native_settings_map_prefs: { label: 'הגדרות: צבע מפה לפי קצב (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   // ── T96 (11.12): keys the native app (native-private o-integration-11 + t75–t79 + t92) reads that the server did
   //    not know, so /api/features/me never returned them and the app kept them dark. All app-only, default off.
   /** 03.12 n0312 night designs: reps card, inbox feel prompt, management home, pack board, settings hub. Old body when off. */
   native_design_n0312: { label: 'עיצובי n0312: כרטיס חזרות, בית הניהול, לוח דבוקות והגדרות (אפליקציה)', defaultEnabled: false },
   /** T53: back after 10+ minutes away, renew the token then re-read feed / השבוע / profile / club in place. Client only. */
-  native_foreground_refresh: { label: 'רענון המסכים בחזרה לאפליקציה (אפליקציה)', defaultEnabled: false },
+  native_foreground_refresh: { label: 'רענון המסכים בחזרה לאפליקציה (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   /** T57: one keyboard behaviour in every form (הבא / סיום, focused field above the keyboard). Public: sign-in, join and the pending-email step are signed out. */
   native_keyboard_forms: { label: 'מקלדת בטפסים: הבא / סיום וגלילה לשדה (אפליקציה)', defaultEnabled: false },
   /** T48: what looked empty or broken for the App Review account (help links, pack chip, empty sections, 404 profile). Client only. */
-  native_reviewer_polish: { label: 'תיקוני תצוגה לחשבון הבדיקה של App Review (אפליקציה)', defaultEnabled: false },
+  native_reviewer_polish: { label: 'תיקוני תצוגה לחשבון הבדיקה של App Review (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   /** T61: unread counters on every way into a run chat, failed send kept with "שוב". Stream read state, no server route. */
   native_run_chat_polish: { label: 'צ׳אט ריצה: מונה לא נקראו ושליחה חוזרת (אפליקציה)', defaultEnabled: false },
   /** T59: one route to a run from every entry point; deep links held through sign-in. Client only. */
   native_run_route: { label: 'ניווט לריצה וקישורים עמוקים (אפליקציה)', defaultEnabled: false },
   /** T58: one number everywhere — the week km, the run score and today's planned km formatted the same on every screen. */
-  native_same_number: { label: 'אותו מספר בכל המסכים: ק״מ שבועי, ציון ותכנון היום (אפליקציה)', defaultEnabled: false },
+  native_same_number: { label: 'אותו מספר בכל המסכים: ק״מ שבועי, ציון ותכנון היום (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   /** T63: tap the score in run detail → what counted, what did not, the tolerance. Wording only. */
   native_score_explain: { label: 'פירוט ריצה: הסבר הציון (אפליקציה)', defaultEnabled: false },
   /** T60: under today's workout, whether it reached the watch + retry (GET / POST /api/my-watch). */
