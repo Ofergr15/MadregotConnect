@@ -924,6 +924,16 @@ before health, `healthCleared` does not override it) unless that sign-off is com
 migration) or an admin; another coach is 403. Only an admin changes a youth group's leaders (403 `admin_only`) and only
 a staff account can lead one (400 `youth_group_staff_only`).
 
+Recorded exposure change, **2026-12-14** (S5, item 16, a new write of minors' data; no migration; flag `youth_admin_mark`
+club scope, **default off**): **an admin marks a youth.** `POST /api/youth/registrations/[id]/mark { athleteId }`
+(`src/lib/youth/mark.ts`) is the only path in the app that sets `athletes.is_youth` (+ role `u21`). **Admins and the super
+user only** (the youth coach is 403 `admin_only`), no view-as, no-store. Only from an `accepted` registration (the youth
+coach's approve, Y4/Y7), with the parent sign-off and the 16–21 age re-checked on the row; the athlete must be the
+registrant (same email), active, not staff, with no extra roles (409 each, nothing written). It writes `youth_health`
+(red flags + clearance time), `youth_guardian_consent` under 18 (placeholder wording version), then the athlete row.
+Marking moves the athlete into the closed world at once (the 60 s youth cache is cleared on this instance). No un-mark
+route. Contract `docs/native-contracts/youth-mark.md`; pinned by `src/__tests__/youthAdminMark.test.ts`.
+
 Recorded change, **2026-12-11** (T94b, draft — `native_week_summary`, default off): the native
 weekly summary. `GET /api/week-summary` returns the CALLER's own runs, km, run time, Garmin run
 calories, average sleep and resting HR for one week of their chosen range — self only, no
