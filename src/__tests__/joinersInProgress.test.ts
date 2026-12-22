@@ -182,8 +182,8 @@ describe('flag off: unchanged', () => {
     expect(resent).toEqual([]);
   });
 
-  it('the catalog row is default off', () => {
-    expect(FEATURES.joiners_in_progress.defaultEnabled).toBe(false);
+  it('the catalog row is on by default since 23.12', () => {
+    expect(FEATURES.joiners_in_progress.defaultEnabled).toBe(true);
   });
 
   it('the page asks for the list only with the flag on, and the funnel route never reads it', () => {
