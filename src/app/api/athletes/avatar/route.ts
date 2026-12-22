@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { AVATAR_VARIANT_SIZES, IMMUTABLE_CACHE_SECONDS, withVariantMarker } from '@/lib/images/variants';
 import { storeVariants } from '@/lib/images/variants-server';
 import { avatarObjectPaths, newAvatarPath } from '@/lib/images/avatar-paths';
+import { invalidateRoster } from '@/lib/coach/roster-cache';
 
 export const dynamic = 'force-dynamic';
 
@@ -82,6 +83,7 @@ export async function POST(request: Request) {
       .from('athletes')
       .update({ avatar_url: storedUrl })
       .eq('id', athleteId);
+    invalidateRoster();
     if (updateError) throw updateError;
 
     await removePrevious(supabase, athleteId, previousUrl, urlData.publicUrl, path);

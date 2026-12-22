@@ -6,6 +6,7 @@ import { isSyntheticAuthEmail } from '@/lib/auth/athlete-identity';
 import { announceSignupRequest } from '@/lib/signup-queue';
 import { notifyRegistrationReceived } from '@/lib/email';
 import { COACH_ID } from '@/lib/constants';
+import { invalidateRoster } from '@/lib/coach/roster-cache';
 
 export const dynamic = 'force-dynamic';
 
@@ -97,6 +98,7 @@ export async function POST(request: Request) {
     const { data: g } = await db.from('groups').select('id, name').eq('id', groupId).eq('coach_id', COACH_ID).maybeSingle();
     if (g) {
       await db.from('athletes').update({ group_id: (g as { id: string }).id }).eq('id', athleteId);
+      invalidateRoster();
       groupName = (g as { name: string }).name;
     }
   }

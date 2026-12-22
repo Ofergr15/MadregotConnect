@@ -6,6 +6,7 @@ import { COACH_ID } from '@/lib/constants';
 import { getPlanWeekStart, israelDateAnchor, israelToday, toISODate, weekStartOn } from '@/lib/utils';
 import { REPORT_RUN_TYPES, runDateOf } from '@/lib/reports/last-7-days';
 import { summariseClubWeek } from '@/lib/admin/club-week';
+import { countWaiting } from '@/lib/admin/waiting-requests';
 import { fetchAppOpens } from '@/lib/analytics/posthog-server';
 
 export const dynamic = 'force-dynamic';
@@ -30,10 +31,10 @@ export const revalidate = 0;
 // COUNT (`head: true`) — no rows travel over the wire, so the payload is a few
 // hundred bytes however big the club gets.
 //
-// Every count that depends on a hand-applied migration degrades to `null`
-// instead of failing the request: migrations here are pasted into the Supabase
-// SQL editor by hand, so "the table isn't there yet" is a normal state, and one
-// missing column must not blank the whole screen. The UI hides a null row.
+// Every number whose read failed — a migration not pasted yet, a timeout — is `null`
+// instead of failing the request, and never a 0: a 0 here reads as "nobody is
+// waiting" or "nothing synced". One missing column must not blank the whole
+// screen. The UI hides a null row.
 // ═════════════════════════════════════════════════════════════════════════════
 
 /**
@@ -42,11 +43,6 @@ export const revalidate = 0;
  * not `.neq`, because `neq` drops rows whose role is NULL.
  */
 const NOT_ADMIN = 'role.is.null,role.neq.admin';
-
-/** '42P01' = undefined_table, '42703' = undefined_column. Both mean "not migrated yet". */
-function notMigrated(code?: string) {
-  return code === '42P01' || code === '42703' || code === 'PGRST204';
-}
 
 export async function GET(request: Request) {
   try {
@@ -91,7 +87,11 @@ export async function GET(request: Request) {
       appOpens,
     ] = await Promise.all([
       // Migration 083. Oldest-first ordering doesn't matter for a count.
-      supabase.from('signup_requests').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
+      // The rule the queue and the badge use, not a bare count of pending rows.
+      countWaiting(supabase).then((w) => w.join, (err: unknown) => {
+        console.error('[admin/overview] join requests read failed:', err);
+        return null;
+      }),
 
       // Every report in production is still `status = 'new'`, and rows written
       // before the status column existed carry NULL — which is the same thing
@@ -148,7 +148,7 @@ export async function GET(request: Request) {
         .gte('created_at', dayAgo),
 
       // Paged: `.limit(5000)` was still cut at PostgREST's 1000 rows without a word. A
-      // failed read leaves the week tiles at zero, as before, rather than failing the screen.
+      // failed read drops the week tiles (`week: null`) rather than failing the screen.
       fetchAllRows<{ athlete_id: string; start_time: string; distance: number | null }>((from, to) => supabase
         .from('athlete_activities')
         .select('athlete_id, start_time, distance')
@@ -156,19 +156,17 @@ export async function GET(request: Request) {
         .gte('start_time', fifteenDaysAgo)
         .order('id')
         .range(from, to))
-        .catch((err: unknown) => { console.error('[admin/overview] runs read failed:', err); return []; }),
+        .catch((err: unknown) => { console.error('[admin/overview] runs read failed:', err); return null; }),
 
       fetchAppOpens(15),
     ]);
 
-    const count = (r: { count: number | null; error: { code?: string } | null }) =>
-      r.error ? (notMigrated(r.error.code) ? null : 0) : (r.count ?? 0);
-
-    // For the system statuses a failed count is "not known" (null), never a 0 that reads as an answer.
+    // A failed count is "not known" (null), never a 0 that reads as an answer.
     const known = (r: { count: number | null; error: unknown }) => (r.error ? null : r.count);
 
     const memberIds = ((athletes.data || []) as { id: string }[]).map(r => r.id);
-    const week = summariseClubWeek({
+    // Whole block or nothing: a tile of zeros would say the club stopped running.
+    const week = athletes.error || !recentRuns ? null : summariseClubWeek({
       weekStart: clubWeekStart,
       today,
       memberIds,
@@ -178,8 +176,9 @@ export async function GET(request: Request) {
       opens: appOpens,
     });
 
-    const total = count(deliveriesTotal) ?? 0;
-    const ok = count(deliveriesOk) ?? 0;
+    const total = known(deliveriesTotal);
+    const ok = known(deliveriesOk);
+    const nextPlans = known(nextPlan);
     const dayTotal = known(deliveriesDay);
     const dayOk = known(deliveriesDayOk);
 
@@ -188,16 +187,16 @@ export async function GET(request: Request) {
       // renders them in: whoever is waiting on a human comes before anything
       // that is merely worth knowing.
       attention: {
-        pendingRegistrations: count(registrations),
-        openReports: count(reports),
-        unfinishedOnboarding: count(unfinished),
+        pendingRegistrations: registrations,
+        openReports: known(reports),
+        unfinishedOnboarding: known(unfinished),
         nextWeekStart,
-        nextWeekPublished: (count(nextPlan) ?? 0) > 0,
+        nextWeekPublished: nextPlans == null ? null : nextPlans > 0,
       },
       club: {
-        athleteCount: memberIds.length,
-        groupCount: count(groups) ?? 0,
-        deliverySuccessRate: total > 0 ? Math.round((ok / total) * 100) : null,
+        athleteCount: athletes.error ? null : memberIds.length,
+        groupCount: known(groups),
+        deliverySuccessRate: total && ok != null ? Math.round((ok / total) * 100) : null,
         // Null = nothing sent in the last 24 hours (deliveryCount24h 0) or not known (deliveryCount24h null).
         deliverySuccessRate24h: dayTotal && dayOk != null ? Math.round((dayOk / dayTotal) * 100) : null,
         deliveryCount24h: dayOk == null ? null : dayTotal,

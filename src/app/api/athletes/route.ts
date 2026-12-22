@@ -17,6 +17,7 @@ import { writePackMove } from '@/lib/groups/write-pack-move';
 import { applyAcademyMembership } from '@/lib/academy/membership-server';
 import { mayDeleteAthlete } from '@/lib/auth/delete-athlete-policy';
 import { syncApprovedJoiner } from '@/lib/onboarding/approval-sync';
+import { invalidateRoster } from '@/lib/coach/roster-cache';
 
 /** One roster row, as whichever of the three selects below succeeded read it. */
 interface RosterDbRow {
@@ -190,6 +191,7 @@ export async function POST(request: Request) {
           status: 'invited',
           invite_token: inviteToken,
         });
+      invalidateRoster();
 
       if (error) throw error;
 
@@ -227,6 +229,12 @@ export async function POST(request: Request) {
       .select(WRITTEN_COLUMNS)
       .single();
 
+    invalidateRoster();
+    // athletes.email is UNIQUE: this address already has a row here. A clear refusal, not a crash.
+    // Who it is stays out of the answer.
+    if (error?.code === '23505') {
+      return NextResponse.json({ error: 'This email is already in the club', code: 'email_exists' }, { status: 409 });
+    }
     if (error) throw error;
 
     // Generate invite link
@@ -344,6 +352,7 @@ export async function PUT(request: Request) {
           .select(WRITTEN_COLUMNS)
           .maybeSingle()
           .then(({ data, error }) => ({ row: data, error }));
+    invalidateRoster();
 
     if (error) throw error;
     // No row matched: the id is not an athlete of this club. A refusal, not a crash.
@@ -443,6 +452,7 @@ export async function DELETE(request: Request) {
       .delete()
       .eq('id', id)
       .eq('coach_id', DEMO_COACH_ID);
+    invalidateRoster();
 
     if (error) throw error;
 

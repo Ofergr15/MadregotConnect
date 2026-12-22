@@ -1,4 +1,5 @@
 import { hasDeletedAddress } from '@/lib/account/deleted-proof';
+import { invalidateRoster } from '@/lib/coach/roster-cache';
 
 /**
  * Free a Strava account from the row of a DELETED member, so its owner can use it again.
@@ -42,6 +43,7 @@ export async function releaseStravaFromDeleted(db: Db, stravaId: number): Promis
       .update({ strava_athlete_id: null, strava_auth: null, strava_enabled: false, name: DEAD_ROW_NAME, avatar_url: null })
       .eq('id', dead.id).eq('email', dead.email).eq('status', 'removed').eq('strava_athlete_id', stravaId).is('garmin_auth', null)
       .select('id');
+    invalidateRoster();
     if (freed.error) return 'error';
     if (!(freed.data ?? []).length) return 'none';
     console.info('[strava] freed a Strava account from a deleted member row', { athleteId: dead.id });

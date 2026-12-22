@@ -22,6 +22,7 @@ import {
 } from '@/lib/auth/athlete-identity';
 import { KIT_SIZE_COLUMNS_100, kitSizeSetupInput } from '@/lib/kit-sizes';
 import { hasRole } from '@/lib/auth/roles';
+import { BACKFILL_SOURCE } from '@/lib/admin/waiting-requests';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -86,7 +87,7 @@ async function readOrphanRequests(
   if (error || !data) return [];
 
   const orphans = (data as unknown as Array<Record<string, unknown>>)
-    .filter((r) => !r.athlete_id && !athleteEmails.has(String(r.email || '').toLowerCase().trim()));
+    .filter((r) => r.source !== BACKFILL_SOURCE && !r.athlete_id && !athleteEmails.has(String(r.email || '').toLowerCase().trim()));
   // The form's name (131), read on its own so a missing column costs only the names.
   // The sign-up's answers (158) with it: who the person is, before the approver decides.
   const fullNames = new Map<string, string>();

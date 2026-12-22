@@ -12,6 +12,7 @@ import {
   withoutReasonColumns,
   type SignupRow,
 } from '@/lib/signup-decisions';
+import { onlyWaiting, type RequestRow } from '@/lib/admin/waiting-requests';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -58,7 +59,7 @@ export async function GET(request: Request) {
 
     const read = (select: string) =>
       Promise.all([
-        supabase.from('signup_requests').select(select).eq('status', 'pending').order('created_at', { ascending: true }),
+        supabase.from('signup_requests').select(`${select}, athlete_id, source`).eq('status', 'pending').order('created_at', { ascending: true }),
         supabase.from('signup_requests').select(select).eq('status', 'rejected').gte('rejected_at', since)
           .order('rejected_at', { ascending: false }),
       ]);
@@ -79,8 +80,11 @@ export async function GET(request: Request) {
       .filter((r) => canUndo(r, now))
       .map((r) => ({ ...r, undoUntil: undoDeadline(r)?.toISOString() ?? null }));
 
+    // The same people the badge counts; the two columns the rule needs stay here.
+    const waiting = await onlyWaiting(supabase, (pending.data || []) as unknown as Array<RequestRow & Record<string, unknown>>);
+
     return NextResponse.json({
-      pending: pending.data || [],
+      pending: waiting.map(({ athlete_id: _a, source: _s, ...r }) => r),
       undoable,
       reasons: REJECT_REASONS.map((code) => ({ code, label: REJECT_REASON_LABELS_HE[code] })),
       undoWindowMs: UNDO_WINDOW_MS,

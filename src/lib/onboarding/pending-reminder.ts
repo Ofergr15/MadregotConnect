@@ -4,6 +4,7 @@ import { pendingReminderCopy } from '@/lib/notifications/copy';
 import { israelToday } from '@/lib/utils';
 import { notifyAdminPendingDigest } from '@/lib/email';
 import { swallowAs } from '@/lib/errors/swallowed';
+import { isWaitingRequest } from '@/lib/admin/waiting-requests';
 
 type Db = ReturnType<typeof createServerClient>;
 
@@ -36,12 +37,12 @@ export async function runPendingReminders(
   if (await ledger.already(tag)) return 0;
   const { data, error } = await supabase
     .from('signup_requests')
-    .select('id, full_name, created_at, athlete_id')
+    .select('id, full_name, created_at, athlete_id, source')
     .eq('status', 'pending')
     .lte('created_at', new Date(now.getTime() - (slot === 'evening' ? ESCALATE_MS : WAIT_MS)).toISOString())
     .order('created_at', { ascending: true });
   if (error || !data?.length) { await ledger.markFired(tag, 0); return 0; }
-  const all = data as Array<{ id: string; full_name: string | null; created_at: string; athlete_id: string | null }>;
+  const all = data as Array<{ id: string; full_name: string | null; created_at: string; athlete_id: string | null; source?: string | null }>;
   const ids = all.map((r) => r.athlete_id).filter((x): x is string => !!x);
   const { data: ath } = ids.length ? await supabase.from('athletes').select('id, name, approved').in('id', ids) : { data: [] };
   const athRows = (ath ?? []) as Array<{ id: string; name: string | null; approved: boolean | null }>;
@@ -49,7 +50,7 @@ export async function runPendingReminders(
   // A request whose person is already approved is bookkeeping, not somebody at the
   // door (approval-sync closes it on the next approve); it does not ring anybody.
   const approved = new Set(athRows.filter((a) => a.approved === true).map((a) => a.id));
-  const rows = all.filter((r) => !r.athlete_id || !approved.has(r.athlete_id));
+  const rows = all.filter((r) => isWaitingRequest(r, approved));
   if (!rows.length) { await ledger.markFired(tag, 0); return 0; }
   const names = rows.map((r) => r.full_name || (r.athlete_id ? nameBy.get(r.athlete_id) : null));
   const oldestDays = Math.floor((now.getTime() - new Date(rows[0].created_at).getTime()) / (24 * 3600 * 1000));

@@ -3,6 +3,7 @@ import type { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { israelToday } from '@/lib/utils';
 import { afterPackMove } from './pack-move';
+import { invalidateRoster } from '@/lib/coach/roster-cache';
 
 /**
  * A move to another pack, from today: the write and everything that follows it. Shared by
@@ -50,6 +51,7 @@ export async function writePackMove(
   if (p.onlyFrom === null) write = write.is('group_id', null);
   else if (p.onlyFrom !== undefined) write = write.eq('group_id', p.onlyFrom);
   const { data, error } = await write.select(p.columns).maybeSingle();
+  invalidateRoster();
   const row = data as unknown as Record<string, unknown> | null;
   if (error || !row) return { row: null, error, moved: false };
 

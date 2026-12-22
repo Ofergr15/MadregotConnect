@@ -17,6 +17,9 @@ export const dynamic = 'force-dynamic';
  *
  * MANAGER ONLY. The athlete must be on this month's board and actually owe something — the server
  * decides that from the same rows, so a stale screen can't chase a month that was paid since.
+ *
+ * 409 `code` says which of the two it is: `nothing_owed` (paid, or nothing due) or `already_reminded` (this
+ * calendar month; `sentAt` = when).
  */
 export async function POST(request: Request) {
   try {
@@ -57,7 +60,7 @@ export async function POST(request: Request) {
       trainees: [{ ...roster[0], billing: b ? toBilling(b as Record<string, unknown>) : null }], payments, period, today: now,
     });
     const row = board.rows[0];
-    if (!row || !REMINDABLE.has(row.state)) return NextResponse.json({ error: 'nothing to remind', state: row?.state ?? null }, { status: 409 });
+    if (!row || !REMINDABLE.has(row.state)) return NextResponse.json({ error: 'nothing to remind', code: 'nothing_owed', state: row?.state ?? null }, { status: 409 });
 
     // One reminder per athlete per calendar month. The in-app inbox row notifyAthlete writes
     // (scheduled_notifications, kind payment_reminder) is the record — no new table needed.
@@ -69,7 +72,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'reminders unavailable' }, { status: 503 });
     }
     if (prior.data?.length) {
-      return NextResponse.json({ error: 'already reminded this month', state: row.state, sentAt: prior.data[0].last_sent_at ?? null }, { status: 409 });
+      return NextResponse.json({ error: 'already reminded this month', code: 'already_reminded', state: row.state, sentAt: prior.data[0].last_sent_at ?? null }, { status: 409 });
     }
 
     const monthHe = new Intl.DateTimeFormat('he-IL', { month: 'long', timeZone: 'UTC' }).format(new Date(`${period}T00:00:00Z`));

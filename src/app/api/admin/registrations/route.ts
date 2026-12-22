@@ -3,6 +3,7 @@ import { reportRouteError } from '@/lib/sentry/report-route-error';
 import { createServerClient } from '@/lib/supabase/server';
 import { authError, requireSession } from '@/lib/auth-session';
 import { groupDisplayName } from '@/lib/utils';
+import { isWaitingRequest } from '@/lib/admin/waiting-requests';
 import {
   isSyntheticAuthEmail,
   rankAthleteCandidates,
@@ -15,7 +16,8 @@ export const revalidate = 0;
 
 /**
  * GET /api/admin/registrations — the approval queue behind /dashboard/registrations.
- * `?status=pending|approved|rejected|member|all` (default: pending).
+ * `?status=pending|approved|rejected|member|all` (default: pending). A pending row is listed only
+ * when somebody is really waiting (lib/admin/waiting-requests), so the rows and the badge agree.
  *
  * 'member' is a submission from somebody who already had an account (migration 089).
  * It is a record, not a task: it never has approved_by/rejected_by set and there is
@@ -42,7 +44,7 @@ export async function GET(request: Request) {
 
     let query = supabase
       .from('signup_requests')
-      .select('id, email, group_id, status, created_at, approved_at, approved_by, rejected_at, rejected_by, athlete_id, invite_token')
+      .select('id, email, group_id, status, created_at, approved_at, approved_by, rejected_at, rejected_by, athlete_id, invite_token, source')
       // Oldest first for the queue: whoever has been waiting longest is the one
       // to deal with. (An approved/rejected list is nicer newest-first, so it is
       // reversed below rather than ordered twice in SQL.)
@@ -50,7 +52,7 @@ export async function GET(request: Request) {
 
     if (status !== 'all') query = query.eq('status', status);
 
-    const { data: rows, error } = await query;
+    const { data: found, error } = await query;
     if (error) {
       // The table only exists once 083 has been pasted into the SQL editor —
       // migrations here are applied by hand. Say so plainly instead of 500ing,
@@ -63,6 +65,7 @@ export async function GET(request: Request) {
       }
       throw error;
     }
+    let rows = found || [];
 
     // One read for the group names rather than a nested select: the FK alias for
     // `groups` differs between environments here, and a bad embed fails the whole
@@ -112,10 +115,14 @@ export async function GET(request: Request) {
       const filters: string[] = [];
       if (athleteIds.length) filters.push(`id.in.(${athleteIds.join(',')})`);
       if (emails.length) filters.push(`email.in.(${emails.map(e => `"${e}"`).join(',')})`);
-      const { data: athletes } = await supabase
+      const { data: athletes, error: athletesError } = await supabase
         .from('athletes')
-        .select('id, email, name, status, strava_athlete_id, strava_auth:has_strava, garmin_auth:has_garmin, onboarding_status, last_seen_at')
+        .select('id, email, name, status, approved, strava_athlete_id, strava_auth:has_strava, garmin_auth:has_garmin, onboarding_status, last_seen_at')
         .or(filters.join(','));
+      // Without it nobody can say who is waiting: an error, not a list that is too long.
+      if (athletesError) throw athletesError;
+      const approvedIds = new Set((athletes || []).filter(a => a.approved === true).map(a => a.id as string));
+      rows = rows.filter(r => r.status !== 'pending' || isWaitingRequest(r, approvedIds));
       for (const a of athletes || []) {
         const state: AthleteState = {
           id: a.id,

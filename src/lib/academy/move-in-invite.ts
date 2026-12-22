@@ -7,6 +7,7 @@ import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { notifyAcademyExistingForm } from '@/lib/email';
 import { inviteUrl } from './intake';
 import type { VerifiedCaller } from '@/lib/auth/self-or-staff';
+import { invalidateRoster } from '@/lib/coach/roster-cache';
 
 /**
  * The move-in invitation (somebody who ALREADY trains in the academy and is not in the app):
@@ -77,6 +78,7 @@ export async function createMoveInInvite(caller: VerifiedCaller, input: MoveInIn
     for (const k of Object.keys(extras)) if (k !== 'academy_intake') delete row[k];
     ins = await supabase.from('athletes').insert(row).select('id').single();
   }
+  invalidateRoster();
   if (ins.error || !ins.data) {
     console.error('academy invite: insert failed:', ins.error);
     return { status: 500, body: { error: 'Failed to create the invitation' } };

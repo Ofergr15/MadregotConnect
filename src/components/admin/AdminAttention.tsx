@@ -36,16 +36,16 @@ import type { ClubWeek } from '@/lib/admin/club-week';
 
 export interface AdminOverview {
   attention: {
-    /** null = the migration behind this count hasn't been applied yet; the row hides. */
+    /** null = the count could not be read (failed, or its migration isn't applied); the row hides. */
     pendingRegistrations: number | null;
     openReports: number | null;
     unfinishedOnboarding: number | null;
     nextWeekStart: string;
-    nextWeekPublished: boolean;
+    nextWeekPublished: boolean | null;
   };
-  club: { athleteCount: number; groupCount: number; deliverySuccessRate: number | null };
-  /** The number tiles on the admin home; absent from a server older than 2.41.4. */
-  week?: ClubWeek;
+  club: { athleteCount: number | null; groupCount: number | null; deliverySuccessRate: number | null };
+  /** The number tiles on the admin home; absent from a server older than 2.41.4, null when a read failed. */
+  week?: ClubWeek | null;
   system: { maintenance: boolean; maintenanceKnown?: boolean; syncedLast24h: number | null };
 }
 
@@ -127,7 +127,7 @@ export function AdminAttention({ compact = false }: { compact?: boolean }) {
         />,
       );
     }
-    if (!a.nextWeekPublished) {
+    if (a.nextWeekPublished === false) {
       rows.push(
         <InsetRow
           key="plan"
@@ -144,6 +144,9 @@ export function AdminAttention({ compact = false }: { compact?: boolean }) {
     }
   }
 
+  // "All clear" needs every answer: a count that failed is not a clear.
+  const unknown = !!a && [a.pendingRegistrations, a.openReports, a.unfinishedOnboarding, a.nextWeekPublished].some((v) => v == null);
+
   // Nothing to say on a training home — see the docblock.
   if (compact && (rows.length === 0 || (isLoading && !data))) return null;
 
@@ -153,6 +156,8 @@ export function AdminAttention({ compact = false }: { compact?: boolean }) {
     <InsetSection header={t('needsAttention')}>
       {rows.length > 0 ? (
         rows
+      ) : unknown ? (
+        <InsetRow icon={CheckCircle2} iconBg="bg-ink-400" label="—" />
       ) : (
         <InsetRow
           icon={CheckCircle2}

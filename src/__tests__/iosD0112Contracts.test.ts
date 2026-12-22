@@ -159,7 +159,7 @@ describe('d0112 PWA gaps: real handlers fit the iOS contract', () => {
     const { GET } = await import('@/app/api/admin/overview/route');
     caller = coach;
     const counts = (q: Q): A => {
-      if (q.table === 'signup_requests') return { count: 2 };
+      if (q.table === 'signup_requests') return { data: [{ id: 's1', created_at: '2026-11-20T10:00:00Z', athlete_id: null, source: 'public-form' }, { id: 's2', created_at: '2026-11-21T10:00:00Z', athlete_id: null, source: 'public-form' }] };
       if (q.table === 'feedback') return { count: 1 };
       if (q.table === 'athletes') return q.head ? { count: 3 } : { data: [{ id: ME }, { id: MATE }] };
       if (q.table === 'weekly_plans') return { count: 1 };
@@ -188,6 +188,12 @@ describe('d0112 PWA gaps: real handlers fit the iOS contract', () => {
     expect(partial.club.deliverySuccessRate).toBeNull();
     expect(partial.week.appOpeners).toEqual(expect.objectContaining({ now: expect.any(Number), prev: expect.any(Number) }));
     expectIosContract('admin.overview', partial);
+
+    // Every read failing: all null, still what the app decodes.
+    answer = () => ({ error: { code: '57014' } });
+    const down = await ok(await GET(req('/api/admin/overview')));
+    expect(down).toMatchObject({ week: null, club: { athleteCount: null, groupCount: null }, attention: { openReports: null, nextWeekPublished: null } });
+    expectIosContract('admin.overview', down);
   });
 
   describe('GET /api/activities/analysis → linked', () => {

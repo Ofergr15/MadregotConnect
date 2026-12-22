@@ -216,3 +216,19 @@ describe('POST /api/admin/entry-queue/nudge', () => {
     expect(notified).toBeNull();
   });
 });
+
+describe('POST /api/admin/entry-queue/nudge — bulk past the cap', () => {
+  const bulk = async (athleteIds: string[]) => (await POST(new Request('https://madregot.app/api/admin/entry-queue/nudge', {
+    method: 'POST', body: JSON.stringify({ athleteIds }),
+  }) as never)).json();
+
+  it('says who was left out instead of reporting success for everybody', async () => {
+    const ids = Array.from({ length: 73 }, (_, i) => `p${i}`);
+    const body = await bulk([...ids, 'p0']);
+    expect(Object.keys(body.results)).toHaveLength(60);
+    expect(body).toMatchObject({ ok: true, asked: 73, leftOut: 13, leftOutIds: ids.slice(60) });
+  });
+  it('nobody left out → 0 and an empty list', async () => {
+    expect(await bulk(['p1', 'p2'])).toMatchObject({ asked: 2, leftOut: 0, leftOutIds: [] });
+  });
+});
