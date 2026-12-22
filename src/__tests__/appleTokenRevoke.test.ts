@@ -119,7 +119,7 @@ function wire(schema = SCHEMA) {
   db = createMemoryDb({ schema, unique: { apple_auth_tokens: [['sub_hash']], athletes: [['apple_sub']] } });
   const client = db.client as unknown as Record<string, unknown>;
   // anonymise_athlete as in 193, i.e. BEFORE migration 460 taught it about Apple: the TypeScript side must be enough.
-  client.rpc = async (_fn: string, a: { target: string }) => { Object.assign(db.tables.athletes.find((r) => r.id === a.target)!, { name: 'x', email: `deleted+${a.target}@invalid` }); return { error: null }; };
+  client.rpc = async (_fn: string, a: { target: string }) => { Object.assign(db.tables.athletes.find((r) => r.id === a.target)!, { name: 'חבר/ה לשעבר', strava_auth: null, garmin_auth: null, email: `deleted+${a.target}@invalid` }); return { error: null }; };
   client.auth = { admin: { listUsers: async () => ({ data: { users: [] }, error: null }), deleteUser: async () => ({ error: null }) } };
   client.storage = { from: () => ({ list: async () => ({ data: [], error: null }), remove: async () => ({ error: null }) }) };
   db.tables.athletes.push({ id: ME, name: 'Dana', email: 'dana@example.test', role: 'runner', is_super_user: false, status: 'active', approved: true, apple_sub: SUB });
@@ -489,6 +489,42 @@ describe('revoke only on proof (review B3)', () => {
     expect(calls).toEqual([]);
     expect(tokens()[0].state).toBe('held');
     expect(Date.parse(tokens()[0].next_attempt_at)).toBeGreaterThan(Date.now() + 80 * 86_400_000);
+  });
+});
+
+describe('a deleted+ address is not proof (review, second round)', () => {
+  // Self-deleted, came back through Strava (the old row is adopted, the address stays), was made active
+  // again and linked Apple. Alive, whatever the address says.
+  const back = () => Object.assign(me(), { email: `deleted+${ME}@invalid`, name: 'Dana Strava', strava_auth: 'enc', status: 'active' });
+
+  it.each(['held', 'revoke'])('a due %s row of such a person goes live, and their Apple ID is not erased', async (state) => {
+    await remember(); back(); makeDue({ state }); calls = [];
+    expect(await T.processAppleRevocations(c())).toEqual({ revoked: 0, retry: 0, gaveUp: 0 });
+    expect(calls).toEqual([]);
+    expect(tokens()[0].state).toBe('live');
+    expect(me().apple_sub).toBe(SUB);
+  });
+
+  it.each([['active', { status: 'active' }], ['a Strava token', { strava_auth: 'x' }], ['a Garmin token', { garmin_auth: 'x' }], ['a real name', { name: 'Dana' }]])('one missing proof is enough: %s', async (_n, over) => {
+    await remember();
+    Object.assign(me(), { email: `deleted+${ME}@invalid`, name: 'חבר/ה לשעבר', status: 'removed', strava_auth: null, garmin_auth: null });
+    expect(await T.appleHolder(c(), SUB)).toBe('nobody');
+    Object.assign(me(), over);
+    expect(await T.appleHolder(c(), SUB)).toBe('account');
+  });
+
+  it('their approved request counts as in use too', async () => {
+    await remember(); back(); me().apple_sub = null;
+    db.tables.signup_requests.push({ id: 'r', status: 'approved', athlete_id: ME, apple_sub: SUB });
+    expect(await T.appleHolder(c(), SUB)).toBe('request');
+  });
+
+  it('the member deleting themselves now is still revoked at once, before their status is written', async () => {
+    await remember(); calls = [];
+    expect((await del()).status).toBe(200);
+    await flush();
+    expect(revokes()).toHaveLength(1);
+    expect(me().apple_sub).toBeNull();
   });
 });
 

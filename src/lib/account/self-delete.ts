@@ -1,7 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { STAFF_ROLES, type VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isProtectedEmail } from '@/lib/constants';
-import { DELETED_EMAIL } from '@/lib/account/deleted-email';
 import { decrypt } from '@/lib/encryption';
 import { getValidStravaToken } from '@/lib/strava/enrich';
 import { stravaOAuthFetch } from '@/lib/outbound/strava-gateway';
@@ -51,7 +50,7 @@ export interface SelfRow {
 }
 
 export const CONFIRM_WORD = 'DELETE';
-export { DELETED_EMAIL };
+export const DELETED_EMAIL = /^deleted\+[0-9a-f-]+@invalid$/i;
 
 /** Pure: may this caller delete this row (their own) now? null = yes. */
 export function selfDeleteRefusal(
@@ -283,7 +282,7 @@ export async function selfDeleteAccount(db: SupabaseClient, row: SelfRow, sessio
 
   let apple: SelfDeleteResult['apple'] = null;
   if (appleSub) {
-    apple = (await releaseAppleIdentity(db, appleSub)).queued ? 'queued' : 'manual';
+    apple = (await releaseAppleIdentity(db, appleSub, row.id)).queued ? 'queued' : 'manual';
   } else if (opts.resume && await appleManualNoted(db, row.id)) {
     apple = 'manual'; // the Apple ID is erased by now; the ledger remembers that the member has to be told
   }

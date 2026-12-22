@@ -89,7 +89,8 @@ what the app sends: `docs/native-contracts/apple-token-revoke.md`. **Off until e
 3. Supabase SQL editor → paste `supabase/migrations/460_apple_auth_tokens.sql`, whole, at a quiet hour. It waits at most
    5 s for a lock; on "lock timeout" nothing was applied. If the editor says the transaction is aborted, run `ROLLBACK;`
    on its own, then paste the whole file again. Rollback order is in the file's header.
-   This step alone also unlocks people who deleted their account before it.
+   This step alone also unlocks people who deleted their account before it (rows proven deleted; the file's
+   VERIFY query counts any left).
 4. Vercel → Settings → Environment Variables (production; mark the key Sensitive), then redeploy:
 
 | var | value |

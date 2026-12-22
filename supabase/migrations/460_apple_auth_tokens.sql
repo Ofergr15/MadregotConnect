@@ -25,7 +25,9 @@
 --    is what an admin runs by hand for a deletion request, so it has to live in the function. The new
 --    step can only warn, never fail: the member's login is already gone when the app calls this.
 -- 3. One-off: rows anonymised before this still hold an apple_sub. Freed here (no token exists for
---    them, so there is nothing to revoke).
+--    them, so there is nothing to revoke), only where the row is PROVEN deleted: that address, status
+--    'removed', the placeholder name, no Strava or Garmin token. Somebody anonymised by hand and never
+--    removed from the club is not: remove them, then run step 3 again. VERIFY below counts them.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -91,12 +93,13 @@ BEGIN
   -- New in 460. The person is gone from here, so Apple has to be told and the Apple ID freed: it
   -- used to stay on this row and answer "account closed" to the same person for ever. A join request
   -- still waiting, or approved for another living account, keeps the Apple ID, and the token is held for it.
+  -- ("Living" = not PROVEN deleted: a Strava sign-in adopts a deleted+ row and leaves the address.)
   -- Each part on its own, and neither can undo the anonymisation above.
   BEGIN
     SELECT a.apple_sub INTO sub FROM athletes a WHERE a.id = target;
     IF sub IS NOT NULL THEN
       waiting := EXISTS (SELECT 1 FROM signup_requests r WHERE r.apple_sub = sub AND (r.status = 'pending'
-        OR (r.status = 'approved' AND EXISTS (SELECT 1 FROM athletes x WHERE x.id = r.athlete_id AND x.id <> target AND x.email NOT LIKE 'deleted+%@invalid'))));
+        OR (r.status = 'approved' AND EXISTS (SELECT 1 FROM athletes x WHERE x.id = r.athlete_id AND x.id <> target AND NOT COALESCE(x.email = 'deleted+' || x.id::text || '@invalid' AND x.status = 'removed' AND x.name LIKE '%לשעבר' AND x.strava_auth IS NULL AND x.garmin_auth IS NULL, false)))));
       UPDATE apple_auth_tokens
          SET state = CASE WHEN waiting THEN 'held' ELSE 'revoke' END,
              revoke_requested_at = CASE WHEN waiting THEN NULL ELSE now() END,
@@ -110,7 +113,7 @@ BEGIN
   BEGIN
     UPDATE signup_requests r SET apple_sub = NULL
      WHERE r.apple_sub = (SELECT a.apple_sub FROM athletes a WHERE a.id = target) AND r.status <> 'pending'
-       AND NOT (r.status = 'approved' AND EXISTS (SELECT 1 FROM athletes x WHERE x.id = r.athlete_id AND x.id <> target AND x.email NOT LIKE 'deleted+%@invalid'));
+       AND NOT (r.status = 'approved' AND EXISTS (SELECT 1 FROM athletes x WHERE x.id = r.athlete_id AND x.id <> target AND NOT COALESCE(x.email = 'deleted+' || x.id::text || '@invalid' AND x.status = 'removed' AND x.name LIKE '%לשעבר' AND x.strava_auth IS NULL AND x.garmin_auth IS NULL, false)));
     UPDATE athletes SET apple_sub = NULL WHERE id = target AND apple_sub IS NOT NULL;
   EXCEPTION WHEN OTHERS THEN
     RAISE WARNING 'anonymise_athlete: Apple ID not erased: %', SQLERRM;
@@ -131,11 +134,12 @@ EXCEPTION WHEN undefined_object THEN NULL; END $$;
 
 -- 3 ─────────────────────────────────────────────────────────────────────────────
 UPDATE athletes SET apple_sub = NULL
- WHERE apple_sub IS NOT NULL AND email = 'deleted+' || id::text || '@invalid';
+ WHERE apple_sub IS NOT NULL
+   AND COALESCE(email = 'deleted+' || id::text || '@invalid' AND status = 'removed' AND name LIKE '%לשעבר' AND strava_auth IS NULL AND garmin_auth IS NULL, false);
 
 COMMIT;
 
 -- VERIFY (read-only):
 --   SELECT relrowsecurity FROM pg_class WHERE relname = 'apple_auth_tokens';                          → true
 --   SELECT has_table_privilege('service_role', 'apple_auth_tokens', 'UPDATE');                          → true
---   SELECT count(*) FROM athletes WHERE apple_sub IS NOT NULL AND email LIKE 'deleted+%@invalid';     → 0
+--   SELECT count(*) FROM athletes WHERE apple_sub IS NOT NULL AND email LIKE 'deleted+%@invalid';     → 0, or people to look at (step 3)

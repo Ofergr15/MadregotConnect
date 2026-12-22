@@ -1,7 +1,7 @@
 import { createPrivateKey, sign, type KeyObject } from 'crypto';
 import { after } from 'next/server';
 import { APPLE_ISSUER, sha256Hex } from '@/lib/auth/apple-identity';
-import { DELETED_EMAIL, DELETED_EMAIL_LIKE } from '@/lib/account/deleted-email';
+import { DELETED_PROOF_COLUMNS, isProvenDeleted, type DeletedProofRow } from '@/lib/account/deleted-proof';
 import { decrypt, encrypt } from '@/lib/encryption';
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
 
@@ -160,38 +160,43 @@ async function twice(what: () => PromiseLike<{ data?: unknown; error: DbError }>
 
 export type AppleHolder = 'account' | 'request' | 'nobody' | 'unknown';
 
-const isLiving = (r: { email?: string | null }) => !DELETED_EMAIL.test(r.email ?? '');
+/**
+ * Living unless PROVEN deleted (lib/account/deleted-proof): the `deleted+` address alone is not proof, a
+ * Strava sign-in adopts such a row. `gone` = the row the caller has just deleted, whose status is not
+ * written yet: the caller is the proof.
+ */
+const isLiving = (gone?: string) => (r: DeletedProofRow) => r.id !== gone && !isProvenDeleted(r);
 
 /**
  * The join requests carrying this Apple ID, split: `inUse` = still waiting, or approved for an athlete who
  * is still here (approved while the old account held the Apple ID, so it was never copied over); `spent` =
  * everything else. null = a read failed.
  */
-async function requestsOf(db: Db, sub: string): Promise<{ inUse: string[]; spent: string[] } | null> {
+async function requestsOf(db: Db, sub: string, gone?: string): Promise<{ inUse: string[]; spent: string[] } | null> {
   const r = await twice(() => db.from('signup_requests').select('id, status, athlete_id').eq('apple_sub', sub));
   if (r.error) return notMigrated(r.error) ? { inUse: [], spent: [] } : null;
   const rows = (r.data ?? []) as Array<{ id: string; status: string; athlete_id: string | null }>;
   const approvedFor = rows.filter((x) => x.status === 'approved' && x.athlete_id).map((x) => x.athlete_id as string);
   let living = new Set<string>();
   if (approvedFor.length) {
-    const a = await twice(() => db.from('athletes').select('id, email').in('id', approvedFor));
+    const a = await twice(() => db.from('athletes').select(DELETED_PROOF_COLUMNS).in('id', approvedFor));
     if (a.error) return null;
-    living = new Set(((a.data ?? []) as Array<{ id: string; email?: string | null }>).filter(isLiving).map((x) => x.id));
+    living = new Set(((a.data ?? []) as DeletedProofRow[]).filter(isLiving(gone)).map((x) => x.id));
   }
   const used = (x: (typeof rows)[number]) => x.status === 'pending' || (x.status === 'approved' && !!x.athlete_id && living.has(x.athlete_id));
   return { inUse: rows.filter(used).map((x) => x.id), spent: rows.filter((x) => !used(x)).map((x) => x.id) };
 }
 
 /**
- * Who uses this Apple ID now: an account (removed ones too, they can be restored; a row already
- * anonymised does not count), else a join request in use (`requestsOf`), else nobody. `unknown` = a read
+ * Who uses this Apple ID now: an account (removed ones too, they can be restored; a row proven
+ * deleted does not count), else a join request in use (`requestsOf`), else nobody. `unknown` = a read
  * failed; callers must never revoke or erase on it.
  */
-export async function appleHolder(db: Db, sub: string): Promise<AppleHolder> {
-  const a = await twice(() => db.from('athletes').select('id, email').eq('apple_sub', sub).limit(5));
+export async function appleHolder(db: Db, sub: string, gone?: string): Promise<AppleHolder> {
+  const a = await twice(() => db.from('athletes').select(DELETED_PROOF_COLUMNS).eq('apple_sub', sub).limit(5));
   if (a.error) return 'unknown';
-  if (((a.data ?? []) as Array<{ email?: string | null }>).some(isLiving)) return 'account';
-  const requests = await requestsOf(db, sub);
+  if (((a.data ?? []) as DeletedProofRow[]).some(isLiving(gone))) return 'account';
+  const requests = await requestsOf(db, sub, gone);
   if (!requests) return 'unknown';
   return requests.inUse.length > 0 ? 'request' : 'nobody';
 }
@@ -283,12 +288,16 @@ export async function readAppleSub(db: Db, athleteId: string): Promise<string | 
 }
 
 /** Forget the Apple ID of a deleted account. Never touches a living row or a request still in use. */
-async function eraseAppleSub(db: Db, sub: string): Promise<void> {
+async function eraseAppleSub(db: Db, sub: string, gone?: string): Promise<void> {
   const report = (table: string, error: DbError) => {
     if (error && !notMigrated(error)) console.error(`[apple-tokens] Apple ID NOT erased from ${table}:`, error.message);
   };
-  report('athletes', (await twice(() => db.from('athletes').update({ apple_sub: null }).eq('apple_sub', sub).like('email', DELETED_EMAIL_LIKE))).error);
-  const requests = await requestsOf(db, sub);
+  const rows = await twice(() => db.from('athletes').select(DELETED_PROOF_COLUMNS).eq('apple_sub', sub));
+  const living = isLiving(gone);
+  const dead = gone ? [gone] : ((rows.data ?? []) as DeletedProofRow[]).filter((r) => !living(r)).map((r) => r.id);
+  if (rows.error && !gone) report('athletes', rows.error);
+  else if (dead.length) report('athletes', (await twice(() => db.from('athletes').update({ apple_sub: null }).in('id', dead).eq('apple_sub', sub))).error);
+  const requests = await requestsOf(db, sub, gone);
   if (!requests) report('signup_requests', { message: 'could not read them' });
   else if (requests.spent.length) {
     report('signup_requests', (await twice(() => db.from('signup_requests').update({ apple_sub: null }).in('id', requests.spent))).error);
@@ -313,10 +322,11 @@ async function queueRevocation(db: Db, sub: string, state: 'revoke' | 'held'): P
  * waiting, or was approved for another living account, that request keeps it and the token is held for it instead.
  * Call it after the point of no return. Database only, idempotent, never throws, never fails the deletion.
  *
+ * `gone` = the id of a row that was anonymised, not deleted, by the caller just now.
  * `queued: false` = no token was stored: only the person can cut it, in their Apple settings.
  */
-export async function releaseAppleIdentity(db: Db, sub: string): Promise<{ queued: boolean }> {
-  const holder = await appleHolder(db, sub);
+export async function releaseAppleIdentity(db: Db, sub: string, gone?: string): Promise<{ queued: boolean }> {
+  const holder = await appleHolder(db, sub, gone);
   // A living account has it (a delete that matched no row, or they are back already): nothing to release.
   if (holder === 'account') {
     console.error('[apple-tokens] a living account holds this Apple ID; left as it is');
@@ -324,7 +334,7 @@ export async function releaseAppleIdentity(db: Db, sub: string): Promise<{ queue
   }
   // On `unknown` it is still queued: the run proves nobody holds it before it asks Apple.
   const queued = await queueRevocation(db, sub, holder === 'request' ? 'held' : 'revoke');
-  await eraseAppleSub(db, sub);
+  await eraseAppleSub(db, sub, gone);
   return { queued };
 }
 
