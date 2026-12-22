@@ -1,6 +1,6 @@
 # API route auth inventory
 
-Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-22 (632 routes). Pinned by
+Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-22 (633 routes). Pinned by
 `src/__tests__/routeAuthInventory.test.ts`: a new route must either gate on a verified
 session (or CRON_SECRET / a device token / a signed URL) or be added to the public allowlist
 there with a reason — so this file and the code cannot silently drift apart. The test reads the
@@ -697,6 +697,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/strava/sync-activities` | PATCH,POST | checkAndAwardBadges, checkAndAwardChallenges, checkShoeAlert, notifyMainWorkoutFeedback, notifyNewRecords, notifyTeammatesOfActivity, requireCallerForAthlete, resolveVerifiedCaller | verified |
 | `/api/strava/webhook` | GET,POST | - | allowlisted |
 | `/api/strava` | GET | requireCallerForAthlete | verified |
+| `/api/surveys/[id]/by-pack` | GET | requireStaff | verified |
 | `/api/surveys/[id]/respond` | POST | resolveVerifiedCaller | verified |
 | `/api/surveys/[id]` | GET | resolveVerifiedCaller | verified |
 | `/api/surveys/open` | GET | resolveVerifiedCaller | verified |

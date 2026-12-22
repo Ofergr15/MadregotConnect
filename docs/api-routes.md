@@ -1010,6 +1010,7 @@ Who may call each route, and why the public ones are safe, is in `docs/route-aut
 
 | route | methods | gate | flags | purpose |
 |---|---|---|---|---|
+| `/api/surveys/[id]/by-pack` | GET | requireStaff | dyn |  |
 | `/api/surveys/[id]/respond` | POST | mayActFor, resolveVerifiedCaller | dyn |  |
 | `/api/surveys/[id]` | GET | mayActFor, resolveVerifiedCaller | dyn | In the order they answered. |
 | `/api/surveys/open` | GET | resolveVerifiedCaller | dyn |  |
