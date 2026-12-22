@@ -196,6 +196,8 @@ const PARALLEL = 6;
  * old photo opened full screen can wait for Drive once.
  */
 export const FULL_FOR_NEWEST = 1500;
+/** How often a long copy run saves the record mid-run (see mirrorBatch). */
+export const CHECKPOINT_MS = 20_000;
 
 /**
  * The background copy, until `deadline`. Two passes, both newest folders first: first the
@@ -244,19 +246,24 @@ export async function mirrorBatch(deadline: number): Promise<{ copied: number; f
     m.files[id] = e;
   };
 
-  let copied = 0, failed = 0, dirty = 0, i = 0;
+  let copied = 0, failed = 0, i = 0;
   const changed = new Set<string>();
   // The first run after the rework: write the new record at once, even with nothing to copy.
   if (m.legacy) { await writeManifest(m); revalidateTag('photos-mirror', { expire: 0 }); }
+  let savedAt = Date.now();
   while (i < todo.length && Date.now() < deadline) {
     const chunk = todo.slice(i, i + PARALLEL);
     i += chunk.length;
     const done = await Promise.allSettled(chunk.map(one));
-    done.forEach((d, k) => { if (d.status === 'fulfilled') { copied++; dirty++; changed.add(chunk[k]); } else failed++; });
-    // Saved as it goes, so a run cut short by its deadline keeps what it did.
-    if (dirty >= 30) { await writeManifest(m, changed); dirty = 0; changed.clear(); }
+    done.forEach((d, k) => { if (d.status === 'fulfilled') { copied++; changed.add(chunk[k]); } else failed++; });
+    // Saved as it goes, so a run killed before its last write keeps what it did — on a
+    // clock, not every 30 photos (Sentry MADREGOT-WEB-A): each save rewrites the flags and
+    // every touched shard, so a count-based save made the record's writes grow with the
+    // number of photos copied (600 photos: 20 saves, ~920 writes). Now a run makes the same
+    // writes however many photos it copies, and a kill loses at most CHECKPOINT_MS of work.
+    if (changed.size && Date.now() - savedAt >= CHECKPOINT_MS) { await writeManifest(m, changed); changed.clear(); savedAt = Date.now(); }
   }
-  if (dirty) await writeManifest(m, changed);
+  if (changed.size) await writeManifest(m, changed);
   // The listings pick the new copies up now, not after their cache runs out.
   if (copied) revalidateTag('photos-mirror', { expire: 0 });
   const left = ids.filter((id) => needsGrid(id) || needsFull(id)).length;
