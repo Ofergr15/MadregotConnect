@@ -32,29 +32,28 @@ beforeEach(() => {
 });
 
 describe('the ticket exchange', () => {
-  it('works on the first login URL, or on the second', async () => {
+  it("asks with Garmin's own address, the one the ticket was issued for", async () => {
     h.exchange.mockResolvedValueOnce({ t: 1 });
     expect((await connect()).status).toBe(200);
-    h.exchange.mockRejectedValueOnce(http(401)).mockResolvedValueOnce({ t: 1 });
+    expect(h.exchange.mock.calls).toEqual([[TICKET, 'https://sso.garmin.com/sso/embed']]);
+  });
+  it('no answer is tried once more', async () => {
+    h.exchange.mockRejectedValueOnce(http()).mockResolvedValueOnce({ t: 1 });
     expect((await connect()).status).toBe(200);
   });
   it.each([
-    ['Garmin refuses the ticket', 401, 401, 401, 'garmin_rejected'],
-    ['no answer, then a refusal', undefined, 403, 401, 'garmin_rejected'],
-    ['no answer at all', undefined, undefined, 502, 'garmin_unreachable'],
-    ['Garmin is down', 503, 500, 502, 'garmin_unreachable'],
-    ['limited on the second try', 401, 429, 429, 'garmin_busy'],
-  ])('%s', async (_n, first, second, status, code) => {
-    h.exchange.mockRejectedValueOnce(http(first)).mockRejectedValueOnce(http(second));
+    ['Garmin refuses the ticket', [401], 401, 'garmin_rejected'],
+    ['Garmin limits us', [429], 429, 'garmin_busy'],
+    ['no answer, then a refusal', [undefined, 403], 401, 'garmin_rejected'],
+    ['no answer twice', [undefined, undefined], 502, 'garmin_unreachable'],
+    ['Garmin is down', [503, 500], 502, 'garmin_unreachable'],
+    ['down, then limited', [503, 429], 429, 'garmin_busy'],
+  ] as Array<[string, Array<number | undefined>, number, string]>)('%s', async (_n, answers, status, code) => {
+    for (const a of answers) h.exchange.mockRejectedValueOnce(http(a));
     const r = await connect();
     expect(r.status).toBe(status);
-    expect(r.body).toMatchObject({ error: code, code });
-  });
-  it('limited on the first try: no second call, and the app is told how long to wait', async () => {
-    h.exchange.mockRejectedValueOnce(http(429));
-    const r = await connect();
-    expect(r).toMatchObject({ status: 429, body: { code: 'garmin_busy', retryAfter: 60 } });
-    expect(h.exchange).toHaveBeenCalledTimes(1);
+    expect(r.body).toMatchObject({ error: code, code, ...(status === 429 ? { retryAfter: 60 } : {}) });
+    expect(h.exchange).toHaveBeenCalledTimes(answers.length);   // a refusal is never sent again
   });
   it('a credential that could not be saved is ours, and is reported with the athlete id', async () => {
     h.exchange.mockResolvedValueOnce({ t: 1 });
@@ -65,6 +64,19 @@ describe('the ticket exchange', () => {
 });
 
 describe('before and after Garmin', () => {
+  it("the page comes back to Garmin's own address: its token service refuses a ticket for any other", async () => {
+    const res = await sso(new Request('https://x/s?return=garmin'));
+    expect(res.status).toBe(200);
+    const page = new URL((await res.json()).signInUrl);
+    expect(page.origin + page.pathname).toBe('https://sso.garmin.com/sso/signin');
+    expect(page.searchParams.get('service')).toBe('https://sso.garmin.com/sso/embed');
+  });
+  it('an app from before 23.12 is told to update, in words it shows', async () => {
+    const res = await sso(new Request('https://x/s'));
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ error: 'כדי לחבר את Garmin צריך לעדכן את האפליקציה לגרסה החדשה.', code: 'update_app' });
+    expect(h.sent).toEqual([]);
+  });
   it('a caller who is refused is reported with the reason; an expired session is not', async () => {
     h.gate = { ok: false, status: 403, error: 'Account is not active', code: 'account_not_active' };
     expect((await sso(new Request('https://x/s'))).status).toBe(403);
@@ -83,7 +95,7 @@ describe('before and after Garmin', () => {
 });
 
 it('the ticket is in no log and no report', async () => {
-  h.exchange.mockRejectedValueOnce(http(401)).mockRejectedValueOnce(http(401));
+  h.exchange.mockRejectedValueOnce(http(401));
   await connect();
   expect([...logs, JSON.stringify(h.sent)].join(' ')).not.toContain('secretticket');
 });

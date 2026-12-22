@@ -34,7 +34,7 @@ vi.mock('@/lib/garmin/auth-mfa', () => ({
   garminVerifyMfa: h.verify,
 }));
 vi.mock('@/lib/data-sources/native', () => ({
-  garminNativeServiceUrl: () => 'https://x/svc',
+  GARMIN_RETURN: 'https://sso.garmin.com/sso/embed',
   isPlausibleGarminTicket: (t: unknown) => typeof t === 'string' && t.length > 3,
 }));
 vi.mock('@/lib/watch/reconnect', async (orig) => ({ ...(await orig<any>()), sendWaitingAfterReconnect: h.send }));
