@@ -3,8 +3,8 @@ import { readFileSync } from 'node:fs';
 import { FEATURES } from '@/lib/features/flags';
 
 describe('web_week_today_first', () => {
-  it('is a default-off flag', () => {
-    expect(FEATURES.web_week_today_first.defaultEnabled).toBe(false);
+  it('is on by default since 23.12 (an off row switches it off)', () => {
+    expect(FEATURES.web_week_today_first.defaultEnabled).toBe(true);
   });
   it('the dashboard renders today first only behind the flag, and TodayCards keys days by planDayKey', () => {
     const page = readFileSync('src/app/(app)/dashboard/page.tsx', 'utf8');
