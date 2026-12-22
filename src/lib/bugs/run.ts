@@ -9,7 +9,7 @@ import {
   type ActivityRow, type AthleteNameRow, type DetectorKey, type Finding, type PlanRow,
   type ProviderAthlete, type PushSubscriptionRow,
 } from './detectors';
-import { normaliseClientEvents, type ClientEventRow } from './client-events';
+import { CLIENT_EVENT_KINDS, normaliseClientEvents, type ClientEventRow } from './client-events';
 import { TEST_ACCOUNT_IDS } from '@/lib/auth/test-accounts';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 
@@ -153,6 +153,9 @@ async function gather(supabase: SupabaseClient) {
       supabase
         .from('client_events')
         .select('id, athlete_id, kind, route, message, app_version, created_at')
+        // Detector kinds only: the tester trace kinds (migration 459, up to 5,000 rows
+        // a day per tester) are for the staff session-trace route, never a finding.
+        .in('kind', [...CLIENT_EVENT_KINDS])
         .gte('created_at', eventsSince)
         .order('created_at', { ascending: false })
         .order('id')

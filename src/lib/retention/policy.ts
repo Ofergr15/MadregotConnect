@@ -1,6 +1,12 @@
+import { TRACE_EVENT_KINDS } from '@/lib/bugs/client-events';
+
 /**
  * Data retention windows (task 168). One table per rule; docs/data-retention.md is
  * the human copy and src/__tests__/retention.test.ts pins the two together.
+ *
+ * Two rules may share a table when a `variant` tells them apart (client_events:
+ * detector kinds 90 days, tester trace kinds 14 days); the doc writes such a row as
+ * `` `table` (variant) ``.
  *
  * Every rule is conservative on purpose:
  *  - a window is several times longer than the longest read of that table in the app,
@@ -28,6 +34,13 @@ export interface RetentionRule {
   extra: FilterStep[];
   /** One line: why this window, and what is kept. */
   why: string;
+  /** Set when a second rule shares the table; names this rule's slice of it in the doc. */
+  variant?: string;
+}
+
+/** The doc key of a rule: its table, plus ` (variant)` when it has one. */
+export function ruleDocKey(rule: Pick<RetentionRule, 'table' | 'variant'>): string {
+  return rule.variant ? `${rule.table} (${rule.variant})` : rule.table;
 }
 
 export const DAY_MS = 86_400_000;
@@ -70,6 +83,15 @@ export const RETENTION_RULES: readonly RetentionRule[] = [
     days: 90,
     extra: [],
     why: 'Client logs/boots: the bug detector reads 7 days, the people screen 30. 90 days keeps a margin for investigations.',
+  },
+  {
+    id: 'client_events_trace',
+    table: 'client_events',
+    variant: 'trace kinds',
+    column: 'created_at',
+    days: 14,
+    extra: [{ op: 'in', column: 'kind', values: [...TRACE_EVENT_KINDS] }],
+    why: 'Tester session trace (native_trace): read only by the staff session-trace route; 14 days covers a test round.',
   },
   {
     id: 'email_log',

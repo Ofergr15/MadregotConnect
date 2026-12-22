@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'fs';
-import { RETENTION_RULES, cutoffFor, filtersFor, DAY_MS, type RetentionRule } from '@/lib/retention/policy';
+import { RETENTION_RULES, cutoffFor, filtersFor, ruleDocKey, DAY_MS, type RetentionRule } from '@/lib/retention/policy';
+import { TRACE_EVENT_KINDS } from '@/lib/bugs/client-events';
 import { runRetention, retentionModeFromEnv, type RetentionDb } from '@/lib/retention/run';
 
 /** Records every builder call; answers per table. */
@@ -34,9 +35,13 @@ describe('policy', () => {
     expect(cutoffFor(rule('race_positions'), NOW)).toBe(new Date(NOW - 2 * DAY_MS).toISOString());
     expect(cutoffFor(rule('notifications'), NOW)).toBe(new Date(NOW - 400 * DAY_MS).toISOString());
   });
-  it('rule ids and tables are unique; every window is positive', () => {
+  it('rule ids and doc keys (table, or table + variant) are unique; every window is positive', () => {
     expect(new Set(RETENTION_RULES.map((r) => r.id)).size).toBe(RETENTION_RULES.length);
-    expect(new Set(RETENTION_RULES.map((r) => r.table)).size).toBe(RETENTION_RULES.length);
+    expect(new Set(RETENTION_RULES.map(ruleDocKey)).size).toBe(RETENTION_RULES.length);
+    // A shared table is the exception, and only with a variant on the second rule.
+    for (const r of RETENTION_RULES) if (RETENTION_RULES.filter((o) => o.table === r.table).length > 1) {
+      expect(RETENTION_RULES.filter((o) => o.table === r.table && !o.variant).length, r.table).toBe(1);
+    }
     for (const r of RETENTION_RULES) expect(r.days).toBeGreaterThan(0);
   });
   it('notifications: only sent/cancelled, never recurring, never an idempotency ledger row', () => {
@@ -44,6 +49,14 @@ describe('policy', () => {
     expect(f).toContainEqual({ op: 'in', column: 'status', values: ['sent', 'cancelled'] });
     expect(f).toContainEqual({ op: 'neq', column: 'schedule_type', value: 'recurring' });
     expect(f).toContainEqual({ op: 'or', expr: 'url.is.null,url.not.like."#ledger:*"' });
+  });
+  it('client_events trace kinds go after 14 days, and only the trace kinds', () => {
+    const r = rule('client_events_trace');
+    expect(r.table).toBe('client_events');
+    expect(r.days).toBe(14);
+    expect(filtersFor(r, NOW)).toContainEqual({ op: 'in', column: 'kind', values: [...TRACE_EVENT_KINDS] });
+    expect(rule('client_events').extra).toEqual([]);
+    expect(rule('client_events').days).toBe(90);
   });
   it('email_log keeps bounces and complaints', () => {
     expect(filtersFor(rule('email_log'), NOW)).toContainEqual({ op: 'notIn', column: 'status', values: ['bounced', 'complained'] });
@@ -66,6 +79,8 @@ interface DocRow { table: string; column: string; days: number | null; window: s
 const cells = (line: string) => line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
 /** `` `foo` `` → foo; anything else is returned as-is so a bad cell shows up in the diff. */
 const unticked = (c: string) => /^`([^`]+)`$/.exec(c)?.[1] ?? c;
+/** `` `foo` (bar) `` → "foo (bar)", the same key as ruleDocKey; a plain `` `foo` `` → foo. */
+const docKey = (c: string) => { const m = /^`([^`]+)`\s+\(([^)]+)\)$/.exec(c); return m ? `${m[1]} (${m[2]})` : unticked(c); };
 
 /** Finds the table whose header starts `| table | measured on | window |` and returns its rows. */
 function parseDocTable(doc: string): DocRow[] {
@@ -83,7 +98,7 @@ function parseDocTable(doc: string): DocRow[] {
   for (let i = head + 2; i < lines.length && lines[i].trim().startsWith('|'); i++) {
     const c = cells(lines[i]);
     const m = /^(\d+) days?$/.exec(c[iWin] ?? '');
-    rows.push({ table: unticked(c[iTable] ?? ''), column: unticked(c[iOn] ?? ''), days: m ? Number(m[1]) : null, window: c[iWin] ?? '', alsoRequired: c[iAlso] ?? '', line: i + 1 });
+    rows.push({ table: docKey(c[iTable] ?? ''), column: unticked(c[iOn] ?? ''), days: m ? Number(m[1]) : null, window: c[iWin] ?? '', alsoRequired: c[iAlso] ?? '', line: i + 1 });
   }
   return rows;
 }
@@ -97,14 +112,15 @@ function retentionDocMismatches(rules: readonly RetentionRule[], rows: DocRow[])
     else byTable.set(r.table, r);
     if (r.days === null) out.push(`${r.table}: doc window "${r.window}" (line ${r.line}) is not "<N> days"`);
   }
-  const codeTables = new Set(rules.map((r) => r.table));
+  const codeTables = new Set(rules.map(ruleDocKey));
   for (const rule of rules) {
-    const row = byTable.get(rule.table);
-    if (!row) { out.push(`${rule.table}: rule '${rule.id}' (${rule.days} days on ${rule.column}) is in policy.ts but missing from the doc table`); continue; }
-    if (row.column !== rule.column) out.push(`${rule.table}: measured on — doc says "${row.column}", policy.ts says "${rule.column}"`);
-    if (row.days !== null && row.days !== rule.days) out.push(`${rule.table}: window — doc says ${row.days} days, policy.ts says ${rule.days} days`);
+    const key = ruleDocKey(rule);
+    const row = byTable.get(key);
+    if (!row) { out.push(`${key}: rule '${rule.id}' (${rule.days} days on ${rule.column}) is in policy.ts but missing from the doc table`); continue; }
+    if (row.column !== rule.column) out.push(`${key}: measured on — doc says "${row.column}", policy.ts says "${rule.column}"`);
+    if (row.days !== null && row.days !== rule.days) out.push(`${key}: window — doc says ${row.days} days, policy.ts says ${rule.days} days`);
     const docHasExtras = row.alsoRequired !== NONE && row.alsoRequired !== '';
-    if (docHasExtras !== rule.extra.length > 0) out.push(`${rule.table}: "also required to delete" is "${row.alsoRequired}" but policy.ts has ${rule.extra.length} extra condition(s)`);
+    if (docHasExtras !== rule.extra.length > 0) out.push(`${key}: "also required to delete" is "${row.alsoRequired}" but policy.ts has ${rule.extra.length} extra condition(s)`);
   }
   for (const row of rows) if (!codeTables.has(row.table)) out.push(`${row.table}: in the doc table (line ${row.line}) but no rule in policy.ts`);
   return out;
@@ -129,7 +145,7 @@ describe('docs/data-retention.md parity with RETENTION_RULES', () => {
   });
 
   it('parses one row per rule (guards the parser itself)', () => {
-    expect(parseDocTable(doc).map((r) => r.table).sort()).toEqual(RETENTION_RULES.map((r) => r.table).sort());
+    expect(parseDocTable(doc).map((r) => r.table).sort()).toEqual(RETENTION_RULES.map(ruleDocKey).sort());
   });
 
   describe('fails with a clear message when the two drift (mutated copies of the real doc)', () => {
@@ -176,6 +192,12 @@ describe('docs/data-retention.md parity with RETENTION_RULES', () => {
       const rules = RETENTION_RULES.map((r) => (r.id === 'client_events' ? { ...r, days: 30 } : r));
       expect(retentionDocMismatches(rules, parseDocTable(doc))).toEqual(['client_events: window — doc says 90 days, policy.ts says 30 days']);
     });
+    it('the trace-kinds row of a shared table, with a different window', () => {
+      const line = doc.split('\n').find((l) => l.startsWith('| `client_events` (trace kinds) |'))!;
+      expect(diff(doc.replace(line, line.replace('14 days', '30 days')))).toEqual([
+        'client_events (trace kinds): window — doc says 30 days, policy.ts says 14 days',
+      ]);
+    });
     it('the table header is renamed', () => {
       expect(() => parseDocTable(doc.replace('| table | measured on | window |', '| data | measured on | window |'))).toThrow(/rules table .* not found/);
     });
@@ -221,7 +243,8 @@ describe('runRetention', () => {
     const report = await runRetention(db, { nowMs: NOW });
     expect(report.rules.find((r) => r.id === 'login_handoffs')).toMatchObject({ rows: null, error: 'table missing' });
     expect(report.rules.find((r) => r.id === 'client_events')).toMatchObject({ rows: null, error: 'timeout' });
-    expect(report.total).toBe(3 * (RETENTION_RULES.length - 2));
+    // Both client_events rules (detector + trace kinds) share the failing table.
+    expect(report.total).toBe(3 * RETENTION_RULES.filter((r) => r.table !== 'login_handoffs' && r.table !== 'client_events').length);
   });
 });
 

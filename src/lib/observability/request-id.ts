@@ -6,7 +6,8 @@
  */
 export const REQUEST_ID_HEADER = 'x-request-id';
 
-const SAFE_ID = /^[A-Za-z0-9:_.-]{6,128}$/;
+/** A plain request-id token. Exported for lib/bugs/client-events.ts (trace `rid`). */
+export const SAFE_ID = /^[A-Za-z0-9:_.-]{6,128}$/;
 
 export function newRequestId(): string {
   return globalThis.crypto.randomUUID();
