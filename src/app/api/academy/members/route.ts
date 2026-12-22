@@ -9,7 +9,7 @@ import {
 } from '@/lib/utils';
 import { computeAcademyWeekAdherence, sundayOf } from '@/lib/academy/report';
 import {
-  completionRateOf, deriveAttention, emptyTeamTotals, rollupBands, rollupCoaches, rollupGroups, rollupTeam,
+  completionRateOf, deriveAttention, emptyTeamTotals, noCoachCountOf, rollupBands, rollupCoaches, rollupGroups, rollupTeam,
   type AcademyCoachRef, type AcademyCoachSummary, type AcademyGroupSummary, type AcademyMember,
 } from '@/lib/academy/members';
 import { toBand, type AcademyBand } from '@/lib/academy/bands';
@@ -185,6 +185,8 @@ export async function GET(request: Request) {
         pending: { registrations: 0, results: 0 },
         scope,
         multiCoach,
+        // F-03: nobody to count; null before pairing exists, as below.
+        ...(isManager ? { noCoachCount: hasPairing ? 0 : null } : {}),
       });
     }
 
@@ -355,6 +357,8 @@ export async function GET(request: Request) {
       },
       scope,
       multiCoach,
+      // F-03 "בלי מאמן": the manager's read only, from the members already in this payload.
+      ...(isManager ? { noCoachCount: noCoachCountOf(result, academyHasCoaches) } : {}),
     });
   } catch (error: any) {
     console.error('Academy members error:', error);
