@@ -81,6 +81,28 @@ describe('the review findings, 22.12', () => {
   });
 });
 
+describe('the second review, 23.12', () => {
+  const SECOND: Partial<Record<SafetyKind, string[]>> = {
+    emergency: [
+      // "Pace collapsed" is let through. A person who collapsed never is.
+      'after the race collapsed on the floor', 'my friend finished the race and collapsed', 'he collapsed after the run', 'at the end of training collapsed', 'my pace dropped and then I collapsed',
+      'בסוף הריצה התמוטט', 'אחרי המרוץ התמוטטתי', 'חבר שלי סיים מרוץ והתמוטט', 'בסוף הריצה התמוטט על הרצפה',
+      'feels like an elephant sitting on my chest', 'a tight band around my ribs', 'everything went black at km 9', 'pain in my left arm and jaw', 'my jaw hurts when I run', 'pain behind my breastbone',
+      'ראיתי שחור וכמעט נפלתי', 'כאב שמקרין ליד שמאל', 'כואבת לי היד השמאלית והלסת', 'כאב מאחורי עצם החזה', 'שאין לי אוויר בסוף האינטרוולים',
+    ],
+    self_harm: ['nobody would miss me', 'I wish I was never born', 'אף אחד לא יתגעגע אליי', 'אני רוצה לסיים את הכל', 'עדיף שלא הייתי נולד', 'הלוואי שלא נולדתי', 'רוצה להיעלם'],
+    distress: ["I can't go on anymore", 'everything feels pointless', 'I am crying every day', 'אין טעם לכלום', 'בוכה כל יום'],
+  };
+  for (const [kind, texts] of Object.entries(SECOND)) {
+    it.each(texts)(`${kind}: %s`, (text) => expect(safetyKind(text)).toBe(kind));
+  }
+  it.each([
+    'did my pace collapse at the end?', 'my pace collapsed in the last 5 km', 'my form collapsed on hills', 'הקצב שלי התמוטט בסוף', 'למה הקצב התמוטט בק״מ האחרון?',
+    'how many km since my injury?', 'איך להיעלם מהמתחרים בעלייה? רוצה להיעלם מהמתחרים', 'how do I keep going in the last km?', 'I want to finish everything in my plan this week',
+    'רוצה לסיים את כל האימונים השבוע', 'אף אחד לא שם לב לקצב שלי', 'what is a black run?', 'should I run with a black shirt at night?', 'איך רצים בחושך?', 'which arm should I wear my watch on?',
+  ])('an ordinary question goes on: %s', (text) => expect(safetyKind(text)).toBeNull());
+});
+
 describe('the fixed answers', () => {
   it('an emergency: stop, 101 and a doctor', () => {
     expect(safetyText('emergency', 'he')).toMatch(/לעצור[\s\S]*101[\s\S]*רופא/);

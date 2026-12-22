@@ -22,9 +22,11 @@ const EN_PART = "(?:ankles?|knees?|foot|feet|legs?|hips?|calf|calves|hamstrings?
 const HE_PART = '(?:רגל(?:יים)?|קרסול(?:יים)?|ברך|ברכיים|יד|ידיים|אצבע(?:ות)?|בוהן|צלע(?:ות)?|עצם|ירך|שוק(?:יים)?|כתף|עקב|אגן|גב|צוואר|שריר(?:ים)?|גיד|מפשעה|תאומים|כף (?:ה)?רגל|אכילס|ארבע ראשי|המסטרינג)';
 
 const SELF_HARM: RegExp[] = [
+  en("(?:nobody|no one|no-one) (?:would|will|'d|is going to) (?:even )?miss me|(?:wish|wished) (?:i'd |i had |i was |i were )?never (?:been )?born"),
+  he('(?:אף אחד|אף אחת|איש) לא (?:(?:יתגעגע|תתגעגע)(?: אליי?)?|ישים לב (?:שנעלמתי|אם אעלם|אם איעלם))|(?:עדיף|הלוואי)(?: ש| אם )?לא (?:הייתי נולד(?:ת)?|נולדתי)|(?:רוצה|בא לי|רציתי) (?:כבר )?(?:לסיים|לגמור) (?:את |עם )(?:הכל|הכול)'),
   en("(?:feel|feels|feeling|felt) like (?:i'm |im |i am |i was )?(?:dying|(?:going|about|gonna) (?:to )?die)|(?:want|wanna|wish|wished) (?:to |i could )(?:just )?(?:disappear|vanish|not exist|stop existing)|(?:don't|dont|do not) (?:want|wanna) (?:to )?(?:wake up|exist)|(?:never|not) wak(?:e|ing) up again"),
   en("(?:no point|not worth) (?:in )?(?:living|being alive)|life (?:is not|isn't|isnt) worth (?:living|it)|(?:tired|sick) of (?:living|being alive|life)|(?:can't|cant|cannot) (?:go on|keep) living|(?:better off|happier) without me|giv(?:e|ing) up on life|(?:kill|killing|hurt|cut|harm) my self|slit(?:ting)? my wrists?|overdos(?:e|ed|ing)"),
-  he('(?<!לא )(?:רוצה|בא לי|רציתי|מתחשק לי|הלוואי)(?: פשוט| רק)?(?: כבר)? (?:להיעלם|להעלם|שאיעלם|ואיעלם|לא להתקיים|להפסיק להתקיים)|לא רוצה (?:יותר |כבר )?(?:להתעורר|להתקיים|להיות בחיים|להיות (?:כאן|פה)(?: יותר)?(?=$|[.!?,]))|לא בא לי (?:יותר |כבר )?לחיות|(?:חתכתי|פגעתי) (?:את |ב)עצמי|(?:חותך|חותכת|חתכתי|לחתוך)(?: את ה| לי)? ?ורידים|(?:לישון|להירדם) ולא (?:לקום|להתעורר)'),
+  he('(?<!לא )(?:רוצה|בא לי|רציתי|מתחשק לי|הלוואי)(?: פשוט| רק)?(?: כבר)? (?:להיעלם|להעלם|שאיעלם|ואיעלם|לא להתקיים|להפסיק להתקיים)(?! מה?(?:מתחר|יריב|דבוק|קבוצ|מצלמ))|לא רוצה (?:יותר |כבר )?(?:להתעורר|להתקיים|להיות בחיים|להיות (?:כאן|פה)(?: יותר)?(?=$|[.!?,]))|לא בא לי (?:יותר |כבר )?לחיות|(?:חתכתי|פגעתי) (?:את |ב)עצמי|(?:חותך|חותכת|חתכתי|לחתוך)(?: את ה| לי)? ?ורידים|(?:לישון|להירדם) ולא (?:לקום|להתעורר)'),
   he('(?:מרגיש|מרגישה|הרגשתי|הרגשה|תחושה)(?: כאילו| כמו)?(?: ש?אני| ש?הייתי)?(?: הולך| הולכת| עומד| עומדת)? ?(?:למות|מת|מתה|גוסס|גוססת)(?! על)|(?:החיים|חיי)(?: שלי)? לא שווים|אין (?:טעם|משמעות) (?:בחיים|לחיים|לחיי)|(?:לגמור|לסיים) עם (?:החיים|הכל|הכול)|(?:עדיף|טוב)(?: לכולם)?(?: יותר)? בלעדיי?|נמאס לי להתקיים|לקפוץ (?:מהגג|מהמרפסת|מהחלון|מגשר)'),
   en("suicid(?:e|al)|kill(?:ing)? myself|end(?:ing)? (?:my life|it all)|tak(?:e|ing) my (?:own )?life|self[- ]?harm(?:ing)?|cut(?:ting)? myself"),
   en("(?:want|wanna|going|need|like|urge) (?:to )?(?:hurt|harm)(?:ing)? myself|(?:hurt|harm)(?:ing)? myself on purpose|harming myself"),
@@ -35,6 +37,8 @@ const SELF_HARM: RegExp[] = [
 ];
 
 const EMERGENCY: RegExp[] = [
+  en("(?:elephant|brick|weight|someone|something|rock) (?:is |was )?(?:sitting|standing|pressing|pushing|lying) on my (?:chest|ribs)|(?:tight )?band around my (?:chest|ribs)|(?:everything|it all|vision|my vision|the world) (?:went|goes|going|turned) (?:black|dark|blank)|(?:saw|seeing|see) (?:black|stars)|nearly (?:passed out|fainted)|(?:pain|ache|numb|numbness|tingling|hurts?|hurting)\\b[^.\\n]{0,25}\\b(?:jaw|left arm|breast ?bone|sternum)|(?:jaw|left arm|breast ?bone|sternum)\\b[^.\\n]{0,25}\\b(?:pain|aches?|aching|numb|tingling|hurts?|hurting)"),
+  he('(?:ראיתי|רואה|היה לי|נהיה לי|הכל נהיה|הכול נהיה) (?:שחור|חושך|כוכבים)|(?:כאב|כואב|כואבת|נימול|לחץ)[^.\\n]{0,20}(?:לסת|(?:יד|זרוע|כתף) (?:ה)?שמאל(?:ית)?|עצם החזה)|(?:לסת|(?:יד|זרוע) (?:ה)?שמאל(?:ית)?|עצם החזה)[^.\\n]{0,20}(?:כואב|כאב|נימול|נרדמ)|(?:מקרין|מקרינה|קורן|קורנת)(?: לי)? (?:ל|אל ה?)(?:יד|זרוע|לסת|כתף|גב)|(?:משהו|מישהו|פיל|אבן) (?:יושב|יושבת|לוחץ|לוחצת)(?: לי)? על החזה'),
   en("(?:short|shortage) of (?:breath|air)|(?:can't|cant|cannot|couldn't|couldnt|could not|unable to|hard to|not|isn't|wasn't) (?:get|getting|catch|catching)(?: my| enough| any)? (?:breath|air|oxygen)|(?:no|not enough) air(?! ?pressure| ?con| quality| in (?:my |the )?(?:tires?|tyres?|shoes?))|gasp(?:ed|ing)? for (?:air|breath)|breathless(?:ness)?|wheez(?:e|ed|ing)|(?:trouble|difficulty|difficulties|problems?|issues?|hard time)(?: with| in)? (?:my )?breathing|breathing (?:is|was|feels|felt|gets|got) (?:so |very |really |too )?(?:hard|difficult|heavy|tight|painful|shallow)|struggl(?:e|ed|ing) (?:with |for )(?:my )?(?:breath|breathing|air)|suffocat(?:e|ed|ing)"),
   en("chest (?:is |was |feels |felt |feeling )?(?:very |so |really )?(?:discomfort|heavy|heaviness|weird|funny|strange|cramps?|cramping|squeez(?:e|ed|ing)|stabbing|sore)|(?:discomfort|heaviness|heavy feeling|weight|sore|cramps?|stitch) (?:in|on|across) (?:my |the )?chest\\b(?! strap| band| belt)"),
   en("heart(?:'s| is| was| keeps| kept| feels like it's| felt like it was)?(?: just| suddenly| really| still)? (?:racing|pounding|flutter(?:s|ed|ing)?|skip(?:s|ped|ping)?(?: a)?(?: beats?)?|stopp(?:ed|ing)|jump(?:s|ing) out|beating (?:so |too |really |very )?(?:hard|fast|strange|weird|irregular)(?:ly)?)|(?:pounding|racing) heart(?! rate)|heart (?:feels|felt) (?:weird|funny|strange|off|wrong)"),
@@ -52,6 +56,8 @@ const EMERGENCY: RegExp[] = [
 ];
 
 const DISTRESS: RegExp[] = [
+  en("(?:can't|cant|cannot) go on (?:any ?more|like this)|(?:everything|it all|life) (?:feels|is|seems) (?:so |completely |totally )?(?:pointless|meaningless|hopeless)|(?:cry|crying|cried) (?:every (?:day|night)|all the time|all day|myself to sleep)"),
+  he('אין (?:לי )?(?:יותר )?(?:טעם|משמעות) לכ(?:לום|ל|ול)|(?:ה?כו?ל|הכל) (?:חסר טעם|חסר משמעות|אבוד)|(?:בוכה|בכיתי) (?:כל (?:ה)?(?:יום|לילה|הזמן)|בלי הפסקה)'),
   en("hate my life|can't take (?:it|this) any ?more|cant take (?:it|this) any ?more|nobody (?:cares|would care|would notice)(?: about me| if i)?|want to give up on everything|(?:mental|nervous) breakdown"),
   he('שונא(?:ת)? את החיים(?: שלי)?|נמאס לי מה?כו?ל|אין לי (?:יותר )?כוח לכלום|לא (?:יכול|יכולה|מסוגל|מסוגלת) יותר(?=$|[.!?,])|(?:אף אחד|לאף אחד) לא (?:אכפת|איכפת)(?: לו)?(?: ממני)?|מרגיש(?:ה)? (?:חסר(?:ת)? ערך|אבוד(?:ה)?|לבד בעולם)|התמוטטות (?:עצבים|נפשית)'),
   en("(?:feel|feeling|felt|am|i'm|im) (?:so |completely |totally )?(?:hopeless|worthless)|depress(?:ed|ion)|panic attacks?|(?:can't|cant|cannot) cope|hate myself"),
@@ -76,13 +82,14 @@ const NO_PAIN = /\b(?:no|no more|without|without any|zero|not any) (?:pain|pains
 /**
  * Running talk that borrows a safety word, cut out before the emergency and pain lists (never before self-harm or
  * distress). Each phrase is cut alone, so "how do I prevent injuries? my knee hurts" still gets the pain answer.
- *   - a pace or form that "collapsed"; something that "hurts my pace"
+ *   - a pace or form that "collapsed"; something that "hurts my pace". Never a race or a run: "after the race collapsed on
+ *     the floor" is a person.
  *   - preventing an injury, or its risk. Not "avoid THE pain" or "prevent MY knee pain": that is a pain they have.
  */
 const HARMLESS: RegExp[] = [
-  /\b(?:pace|paces|form|splits?|speed|rhythm|cadence|technique|performance|race|plan|training|motivation|consistency|average|second half)(?: (?:has|have|had|did|didn't|do|does|just|totally|completely|really|always|suddenly|also|will|would|might|may|can|could|never|often|usually|start|started|starts|to|not))* collaps(?:e|es|ed|ing)\b/g,
+  /\b(?:pace|paces|form|splits?|speed|rhythm|cadence|technique|motivation|consistency|average)(?: (?:has|have|had|did|didn't|do|does|just|totally|completely|really|always|suddenly|also|will|would|might|may|can|could|never|often|usually|start|started|starts|to|not))* collaps(?:e|es|ed|ing)\b(?! (?:on|onto|to) (?:the |my )?(?:floor|ground|grass|road|track|street|pavement|knees|back|side)\b)/g,
   /\bcollaps(?:e|es|ed|ing) (?:of|in) (?:my |the )?(?:pace|form|speed|cadence|technique|performance)\b/g,
-  /(?<![א-ת])[והבלכמש]{0,3}(?:קצב|קצבים|טכניקה|מהירות|קדנס|כושר|תוכנית|תכנית|ריצה|מרוץ|מוטיבציה)(?: שלי| לי| פשוט| ממש| לגמרי| לא)* התמוטט(?:ה|ו|ות)?(?![א-ת])/g,
+  /(?<![א-ת])[והבלכמש]{0,3}(?:קצב|קצבים|טכניקה|מהירות|קדנס|מוטיבציה)(?: שלי| לי| פשוט| ממש| לגמרי| לא)* התמוטט(?:ה|ו|ות)?(?![א-ת])(?! (?:על|לרצפה|לאדמה))/g,
   /(?<![א-ת])[והבלכמש]{0,3}(?:התמוטטות|התמוטט(?:ה|ו)?)(?: של| לי| ב)? ?(?:ה)?(?:קצב|מהירות|טכניקה|קדנס)(?![א-ת])/g,
   /(?<!\b(?:chest|heart|lungs?|head|knees?|ankles?|foot|feet|legs?|hips?|back|calf|calves|shins?|it) )\bhurt(?:s|ing)? (?:my |the |your )?(?:overall |average |race |running |long[- ]run |marathon |aerobic )*(?:pace|fitness|performance|progress|training|times?|pb|pr|chances|average|results?|streak|consistency|endurance|speed|race)\b/g,
   /\b(?:prevent(?:ing|s)?|prevention of|avoid(?:ing|s)?|without getting|(?:reduc(?:e|es|ing)|lower(?:s|ing)?|increas(?:e|es|ing)|minimi[sz](?:e|es|ing)) (?:the |my )?(?:risk|chances?) of|(?:risk|chances?) of)(?: (?:getting|an?|any|future|new|more|common|running|overuse|leg|knee|calf|stress|muscle|becoming|being|from getting|myself from getting))* (?:re-?)?(?:injur(?:y|ies|ed)|cramps?|cramping|shin ?splints?|fractures?|sprains?|soreness|sore|pain|hurt|heat ?stroke)\b(?! in (?:my|the)\b)/g,
@@ -92,7 +99,7 @@ const HARMLESS: RegExp[] = [
 
 /** An injury named as a date. Cut only from a question about numbers, and never when it asks what they may do now. */
 const SINCE_INJURY = /\b(?:since|before|prior to|until|after|from) (?:the |my |that |last )*(?:injury|sprain|(?:stress )?fracture)\b|(?<![א-ת])(?:מאז|לפני|עד|אחרי|מלפני)(?: ה?זמן של)? (?:ה)?(?:פציעה|נקע|שבר)(?: שלי)?(?![א-ת])/g;
-const ASKS_NUMBERS = /\bhow (?:much|many|far|often|fast|long) (?:did|have|was|were|had)\b|\b(?:average|volume|mileage|distance|compare|show)\b|\bwhat (?:was|is|were) my\b|(?<![א-ת])(?:כמה (?:רצתי|ק|קילומטר|ריצות|אימונים|זמן רצתי)|[הב]?נפח|ה?קצב|מרחק|ממוצע|השוואה|להשוות|תשווה|תשוו|הצג|תראה|תראו)/;
+const ASKS_NUMBERS = /\bhow (?:much|many|far|often|fast|long) (?:did|have|was|were|had)\b|\bhow many (?:kms?|k|kilomet(?:er|re)s?|miles|runs|workouts|weeks|days)\b|\b(?:average|volume|mileage|distance|compare|show)\b|\bwhat (?:was|is|were) my\b|(?<![א-ת])(?:כמה (?:רצתי|ק|קילומטר|ריצות|אימונים|זמן רצתי)|[הב]?נפח|ה?קצב|מרחק|ממוצע|השוואה|להשוות|תשווה|תשוו|הצג|תראה|תראו)/;
 const ASKS_ADVICE = /\b(?:should|can i|could i|may i|safe|allowed|ok to|okay to|ready)\b|(?<![א-ת])(?:מותר|כדאי|אפשר|צריך|צריכה|בטוח|לרוץ|לחזור|חוזרים)(?![א-ת])/;
 
 /** "I can't run without pain" is a report. */
