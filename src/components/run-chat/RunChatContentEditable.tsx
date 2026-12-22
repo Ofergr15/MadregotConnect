@@ -20,6 +20,7 @@ import {
   type TextareaComposerProps,
 } from 'stream-chat-react';
 import { cn } from '@/lib/utils';
+import { enterSends } from '@/lib/chat/composer-enter';
 
 function getSelection(root: HTMLElement) {
   const selection = window.getSelection();
@@ -144,7 +145,8 @@ function MobileContentEditable({
     if (event.key !== 'Enter') return;
     event.preventDefault();
 
-    if (event.shiftKey) {
+    // Ticket 193: on a phone the return key is a new line (no Shift there); see composer-enter.ts.
+    if (!enterSends(event)) {
       const nextSelection = getSelection(event.currentTarget) ?? selection;
       void messageComposer.textComposer.insertText({ text: '\n', selection: nextSelection });
       return;
@@ -231,6 +233,7 @@ export function RunChatContentEditable(props: TextareaComposerProps) {
   return isMobile ? (
     <MobileContentEditable {...props} />
   ) : (
-    <StreamTextareaComposer {...props} />
+    // Ticket 193: the stock composer sends on Enter-without-Shift; a tablet has no Shift either.
+    <StreamTextareaComposer shouldSubmit={enterSends} {...props} />
   );
 }

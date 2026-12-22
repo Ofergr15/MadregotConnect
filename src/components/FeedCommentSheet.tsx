@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { X, Send, Trash2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { enterSends } from '@/lib/chat/composer-enter';
 import { useTranslations, useFormatter, useNow } from 'next-intl';
 import { fetchComments, addComment, deleteComment } from '@/lib/feed-client';
 import { FeedAvatar } from '@/components/FeedAvatar';
@@ -94,7 +95,7 @@ export function FeedCommentSheet({ item, myAthleteId, onClose }: Props) {
   }, [t]);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (enterSends(e)) {
       e.preventDefault();
       handleSend();
     }

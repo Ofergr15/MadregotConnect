@@ -2,6 +2,7 @@
 
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
+import { enterSends } from '@/lib/chat/composer-enter';
 import { chipFades } from '@/lib/academy/chip-row';
 import { MessageCircle, Send, ShieldCheck } from 'lucide-react';
 import { cn, israelToday } from '@/lib/utils';
@@ -237,7 +238,7 @@ export function ThreadTranscript({
             value={draft}
             onChange={e => setDraft(e.target.value)}
             onKeyDown={e => {
-              if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(); }
+              if (enterSends(e)) { e.preventDefault(); void send(); }
             }}
             rows={1}
             placeholder={t('messagePlaceholder')}
