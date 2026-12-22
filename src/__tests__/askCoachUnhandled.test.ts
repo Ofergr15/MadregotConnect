@@ -19,7 +19,16 @@ vi.mock('@/lib/auth/self-or-staff', () => ({
   },
 }));
 const manager = vi.fn(() => true);
-vi.mock('@/lib/academy/pairing-server', () => ({ isAcademyManager: () => manager() }));
+vi.mock('@/lib/academy/pairing-server', () => ({
+  isAcademyManager: () => manager(),
+  requireAcademyManager: async () => {
+    const c = caller();
+    // Same rule as the real gate: super user, admin or academy_manager (pairing-server.ts isAcademyManager).
+    return c.isSuperUser || ['admin', 'academy_manager'].includes(c.role)
+      ? { denied: null, caller: c }
+      : { denied: new Response(JSON.stringify({ error: 'Academy manager access required' }), { status: 403 }), caller: c };
+  },
+}));
 vi.mock('@/lib/academy/trainee-coaches', () => ({ traineeIdsOfCoach: async () => ['t-old'] }));
 
 const flagOn = vi.fn(() => true);
@@ -232,6 +241,21 @@ describe('G8: staff-set reminder hours (GET/PUT /api/academy/threads/unhandled/s
     expect(res.status).toBe(403);
     expect((await res.json()).code).toBe('view_as');
     expect(TABLES.app_settings).toEqual([]);
+  });
+
+  it('M7: an academy coach / club coach may read the hours but not change them; the manager and admin may', async () => {
+    for (const role of ['academy_coach', 'coach']) {
+      caller.mockReturnValue({ athleteId: 'c-1', isStaff: true, isSuperUser: false, role });
+      expect((await getS()).status).toBe(200);
+      const res = await put({ reminderHours: 5 });
+      expect(res.status).toBe(403);
+      expect(TABLES.app_settings).toEqual([]);
+    }
+    for (const role of ['academy_manager', 'admin']) {
+      caller.mockReturnValue({ athleteId: 'm-1', isStaff: true, isSuperUser: false, role });
+      expect((await put({ reminderHours: 6 })).status).toBe(200);
+    }
+    expect(TABLES.app_settings).toEqual([expect.objectContaining({ value: '6' })]);
   });
 
   it('404 on both verbs while the flag is off', async () => {

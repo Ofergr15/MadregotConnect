@@ -162,6 +162,26 @@ describe('POST /api/admin/pack-move', () => {
     expect(rpcCalls).toHaveLength(0);
   });
 
+  it('M8: admin or club coach only — an academy coach / academy manager / member gets 403, nothing written', async () => {
+    for (const c of [
+      { role: 'academy_coach', roles: ['academy_coach'], isStaff: true },
+      { role: 'runner', roles: ['runner', 'academy_manager'], isStaff: true },
+      { role: 'runner', roles: ['runner'], isStaff: false },
+    ]) {
+      requireStaffCaller.mockResolvedValue({ denied: null, caller: { ...coach.caller, ...c, isSuperUser: false } });
+      expect((await post({ athleteId: A, toGroupId: G2 })).status).toBe(403);
+    }
+    expect(rpcCalls).toHaveLength(0);
+    for (const c of [
+      { role: 'admin', roles: ['admin'] },
+      { role: 'runner', roles: ['runner', 'coach'] },
+      { role: 'runner', roles: ['runner'], isSuperUser: true },
+    ]) {
+      requireStaffCaller.mockResolvedValue({ denied: null, caller: { ...coach.caller, isSuperUser: false, ...c } });
+      expect((await post({ athleteId: A, toGroupId: G2, dryRun: true })).status).toBe(200);
+    }
+  });
+
   it('staff gate', async () => {
     requireStaffCaller.mockResolvedValue({ denied: new Response('no', { status: 403 }), caller: {} });
     expect((await post({ athleteId: A, toGroupId: G2 })).status).toBe(403);
