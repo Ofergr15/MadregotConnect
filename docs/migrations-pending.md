@@ -93,3 +93,9 @@ Already on main and needed by the board: `320_race_live_start_at.sql` (gun time,
 | # | File | From PR | Adds | Notes |
 |---|------|---------|------|-------|
 | 421 | `supabase/migrations/421_content_white_papers.sql` | pro white papers | `content_items.category` (NULL / `white_paper`), `file_path`, `file_mime` (`application/pdf` / `image/webp`), `file_bytes` (≤ 15 MB), index `(category, created_at DESC)`, **private** bucket `content-files` | **Run after merge; not applied.** After 407. Before it: `GET /api/pro/white-papers` answers `{ available: false, items: [] }`, POST 503 `unavailable`. Existing rows keep `category` NULL. No storage.objects policy (service role + signed links only). Verify: `SELECT column_name FROM information_schema.columns WHERE table_name = 'content_items' AND column_name IN ('category','file_path','file_mime','file_bytes');` (4) and `SELECT id, public FROM storage.buckets WHERE id = 'content-files';` (public = false). |
+
+## Item 20 — AI summaries (flag `ai_week_summaries`, default off)
+
+| # | File | From PR | Adds | Notes |
+|---|------|---------|------|-------|
+| 418 | `supabase/migrations/418_ai_summaries.sql` | MIGRATION 418 PR (feature PR stacked on #516) | `ai_summaries` (personal/pack × week/month; stats, AI text, coach edit, publish trail) | Not applied. Before it every `/api/ai-summaries*` route answers 503 `unavailable`. Service role only. |

@@ -821,6 +821,17 @@ table (`weekSuggestionIsolation.test.ts`). The approve writes `weekly_plans` thr
 sends it. **No youth data enters a pack's basis** (Y1): `loadBasis` drops youth members and youth
 `activity_plan_matches` rows, and throws on a failed youth read (no draft stored). Contract `docs/native-contracts/coach-week-suggestion.md`.
 
+Recorded exposure change, **2026-12-14** (item 20, flag `ai_week_summaries` + settings `ai_summaries_story` /
+`ai_summaries_monthly`, all default off; migration 418 unapplied): **AI summaries** in `ai_summaries`, read and written only
+by `lib/ai-summaries/server.ts`. Generation is staff-only (`POST /api/admin/ai-summaries/generate`) or a dry-run cron that
+writes nothing. A draft is **staff only**; a coach edits it (the AI original is kept beside the edit, with who/when) and
+publishes it; nothing publishes by itself. Once published, a **personal** summary is read by that athlete or staff, and a
+**pack** summary by **members of that pack** (`athletes.group_id`) or staff — the first member-facing per-pack weekly read
+(aggregates of adult members only: km, runs, runners, attendance; no names, no per-member numbers). A youth caller never
+reads a pack summary, a youth's runs never enter one, and a youth's personal summary never reaches the model. The model
+(`claude-haiku-4-5`) gets labelled numbers only — no name, id, email or health data — and writes no digits; every number is
+the server's. Pinned by `src/__tests__/aiSummaries.test.ts`; contract `docs/native-contracts/ai-summaries.md`.
+
 Recorded exposure change, **2026-12-13** (F1, owner decision 13.12, flag `pace_band_setting` club scope, default off;
 migration 416 unapplied): the **pace band** (how far from the target pace still counts as on target) becomes a
 setting — trainee > pack > club > default **±2** s/km (`lib/pace-band/resolve.ts`), stored in `pace_band_settings`
