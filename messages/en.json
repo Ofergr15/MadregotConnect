@@ -995,7 +995,8 @@
     "weekHeader": "This week by pack · who ran and who hasn't yet",
     "ran": "{count} ran",
     "notYet": "{count} not yet",
-    "noGroups": "No packs yet."
+    "noGroups": "No packs yet.",
+    "triageLink": "Pain reports — by state"
   },
   "home": {
     "redefining": "Redefining",
@@ -13183,5 +13184,70 @@
       "Friday",
       "Saturday"
     ]
+  },
+  "staffPainTriage": {
+    "ageDays": "{days, plural, one {# day ago} other {# days ago}}",
+    "ageToday": "today",
+    "area": {
+      "achilles": "Achilles",
+      "ankle": "Ankle",
+      "calf": "Calf",
+      "foot": "Foot",
+      "glute": "Glute",
+      "groin": "Groin",
+      "hamstring": "Hamstring",
+      "hip": "Hip",
+      "knee": "Knee",
+      "lower_back": "Lower back",
+      "other": "Other",
+      "quad": "Quad",
+      "shin": "Shin",
+      "shoulder": "Shoulder",
+      "upper_back": "Upper back"
+    },
+    "badge": {
+      "escalated": "Escalated",
+      "severe": "Severe",
+      "worsening": "Worsening"
+    },
+    "chip": {
+      "all": "All",
+      "answered": "Answered",
+      "needsReply": "Waiting on staff",
+      "new": "New",
+      "runner_waiting": "New reply",
+      "seen": "Opened",
+      "withdrawn": "Withdrawn"
+    },
+    "effect": {
+      "altered": "Running changed",
+      "cannot_run": "Can't run",
+      "none": "No effect on running",
+      "stopped": "Stopped mid-run"
+    },
+    "empty": "No reports in this state.",
+    "filter": "Filter by state",
+    "headline": "{count, plural, one {One report waiting on staff} other {# reports waiting on staff}}",
+    "noName": "No name",
+    "noneWaiting": "No reports waiting on staff.",
+    "off": "This screen isn't open yet.",
+    "pending": "Pain reports aren't set up in the database yet.",
+    "privacy": "Health data: shown to staff only and never stored on the device.",
+    "restHeader": "The rest",
+    "severity": "Severity {n} of 10",
+    "side": {
+      "both": "Both sides",
+      "left": "Left",
+      "right": "Right"
+    },
+    "state": {
+      "answered": "Answered",
+      "new": "New",
+      "runner_waiting": "New reply",
+      "seen": "Opened, no reply",
+      "withdrawn": "Withdrawn"
+    },
+    "title": "Pain reports",
+    "waitingHeader": "Waiting on staff"
   }
 }
