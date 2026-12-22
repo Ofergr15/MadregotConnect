@@ -8,6 +8,7 @@ import { coachReplyCopy } from '@/lib/notifications/copy';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { feedbackReplyUrl } from '@/lib/academy/member-links';
 import { requireTraineeAccess } from '@/lib/academy/pairing-server';
+import { coachReplyName } from '@/lib/feedback/coach-reply-name';
 
 export const dynamic = 'force-dynamic';
 
@@ -102,6 +103,19 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       };
     });
 
+    // The staff tool's one-line answer (POST /api/workout-feedback/reply) lives on the feedback
+    // row, not in the thread. A reader who has only the feedback id (a report about no run) gets
+    // it here, signed. Its own read: a database without migration 036 still answers the thread.
+    const { data: replyRow } = await supabase
+      .from('workout_feedback')
+      .select('coach_reply, coach_reply_at, coach_reply_by')
+      .eq('id', id)
+      .maybeSingle();
+    const reply = replyRow as { coach_reply?: string | null; coach_reply_at?: string | null; coach_reply_by?: string | null } | null;
+    const coachReply = reply?.coach_reply
+      ? { body: reply.coach_reply, createdAt: reply.coach_reply_at ?? null, senderName: await coachReplyName(supabase, reply) }
+      : null;
+
     // Mark this side caught-up. Best-effort — a failed stamp shouldn't hide
     // the thread the viewer just successfully loaded. Never while an admin views
     // the app as this person (lib/auth/view-as.ts): it would mark THEIR thread read.
@@ -110,7 +124,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       await supabase.from('workout_feedback').update({ [col]: new Date().toISOString() }).eq('id', id);
     } catch { /* best-effort */ }
 
-    return NextResponse.json({ messages, viewerSide: side.side });
+    return NextResponse.json({ messages, coachReply, viewerSide: side.side });
   } catch (err) {
     console.error('Failed to fetch feedback thread:', err);
     return NextResponse.json({ error: 'Failed to fetch thread' }, { status: 500 });
@@ -177,7 +191,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         const senderName = (senderRow as { name?: string } | null)?.name?.trim() || '';
         const senderAvatarUrl = (senderRow as { avatar_url?: string } | null)?.avatar_url?.trim() || '';
         // An academy member lands on their board's day, not the club page (launch N22).
-        const url = await feedbackReplyUrl(supabase, fb.athlete_id, fb.garmin_activity_id);
+        const url = await feedbackReplyUrl(supabase, fb.athlete_id, fb.garmin_activity_id, fb.id);
         await notifyAthlete({
           athleteId: fb.athlete_id,
           kind: 'feedback_reply',
