@@ -8807,6 +8807,7 @@
     "toWhom": "To whom",
     "pushLabel": "Phone notification",
     "pushSub": "It goes on the feed either way",
+    "pushSubPeople": "Only the people you picked get it. It does not go on the feed",
     "when": "When",
     "now": "Now",
     "later": "Schedule",
