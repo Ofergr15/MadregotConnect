@@ -14,6 +14,8 @@ const h = vi.hoisted(() => ({
   db: null as unknown as { from: (t: string) => unknown },
   activities: [] as Row[],
   notify: vi.fn(async () => 0),
+  /** Rows another sync writes after this one read its snapshot (landed before the live re-check). */
+  lateRows: [] as Row[],
 }));
 
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => h.db }));
@@ -66,7 +68,10 @@ function fakeDb(tables: Record<string, Row[]>) {
           rows().push(stored);
           return { data: [{ id: stored.id }], error: null };
         }
-        if (table === 'athlete_activities' && windowed) windowReads.push(1);
+        if (table === 'athlete_activities' && windowed) {
+          windowReads.push(1);
+          rows().push(...h.lateRows.splice(0));
+        }
         let hit = rows().filter((r) => preds.every((p) => p(r)));
         if (patch) for (const r of hit) Object.assign(r, patch);
         hit = [...hit].sort((a, b) => String(a.id).localeCompare(String(b.id)));
@@ -128,7 +133,7 @@ async function sync(stored: Row[]) {
   return { db, body };
 }
 
-beforeEach(() => { h.notify.mockClear(); });
+beforeEach(() => { h.notify.mockClear(); h.lateRows = []; });
 
 describe('strava sync: cross-source twin check is not a query per run (WEB-6)', () => {
   it('40 runs, every other one with a Garmin twin: no per-run window read, same rows stored', async () => {
@@ -155,5 +160,24 @@ describe('strava sync: cross-source twin check is not a query per run (WEB-6)', 
     // Before: 21 — the 20 Garmin-twinned runs and the dropped band copy are never stored,
     // so they were re-checked with a query each on every sync, forever.
     expect(second.db.windowReads.length).toBe(0);
+  });
+
+  it('a run from today that Garmin stored after the snapshot is not inserted a second time', async () => {
+    const start = new Date(Date.now() - 2 * 3600_000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+    h.activities = [{ id: 7001, type: 'Run', name: 'today', start_date_local: start, distance: 10000, moving_time: 3000, elapsed_time: 3050, map: {} }];
+    h.lateRows = [{ id: 'g-late', athlete_id: ATHLETE, source: 'garmin', garmin_activity_id: 99, strava_activity_id: null, start_time: start, distance: 10010, duration: 3040, laps: [] }];
+    const { db, body } = await sync([]);
+    expect(body.results[0].synced).toBe(0);
+    expect(db.tables.athlete_activities.filter((r) => r.source === 'strava')).toHaveLength(0);
+    expect(h.notify).not.toHaveBeenCalled();
+    // One live read, for the one recent candidate.
+    expect(db.windowReads.length).toBe(1);
+  });
+
+  it('a run from today with no twin is still stored', async () => {
+    const start = new Date(Date.now() - 2 * 3600_000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+    h.activities = [{ id: 7002, type: 'Run', name: 'today', start_date_local: start, distance: 10000, moving_time: 3000, elapsed_time: 3050, map: {} }];
+    const { body } = await sync([]);
+    expect(body.results[0].synced).toBe(1);
   });
 });
