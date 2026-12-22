@@ -3,6 +3,10 @@ import { saveWorkoutsToLibrary } from '@/lib/workouts/library';
 import { parseWorkoutPlan, EmptyParseError, ParseTimeoutError } from '@/lib/ai/parser';
 import type { ParsedWeeklyPlan } from '@/lib/ai/types';
 import { normalizeParsedWorkouts, normalizeWorkoutParts } from '@/lib/plans/normalize-plan';
+import { splitIntoGroups } from '@/lib/ai/splitGroups';
+import { withGroupPaces } from '@/lib/plans/watch-paces';
+import { NOT_IN_PACE_GROUP, clubPaceGroupOf, type PaceGroupKey, type PaceGroupSource } from '@/lib/plans/pace-group';
+import { PacksDiffer, sameWeek, unifyPacks } from './from-packs';
 import { revalidateWeeklyPlans } from '@/lib/plans/cache';
 import { pushWeekToAthlete } from '@/lib/garmin/push-week';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
@@ -128,10 +132,37 @@ async function scoped<T>(who: Who, make: (scope: boolean) => PromiseLike<{ data:
 // ── Versions ────────────────────────────────────────────────────────────────
 
 export async function versionsFor(db: Db, week: string, who: Who = null): Promise<VersionRow[]> {
+  const vs = await storedVersions(db, week, who);
+  if (who) return vs;
+  return Promise.all(vs.map((v) => (v.state === 'published' ? everyPack(db, v) : v)));
+}
+/** The rows as stored. */
+async function storedVersions(db: Db, week: string, who: Who): Promise<VersionRow[]> {
   return (await scoped<VersionRow[]>(who, (sc) => {
     const q = db.from('weekly_plan_versions').select('*').eq('week_start', week);
     return (sc ? scopeTo(q as any, who) : q).order('version', { ascending: false });
   })) || [];
+}
+/** Set on versions recorded for a save made outside the builder (recordPublishedVersion). */
+const recordedFrom = (v: VersionRow) => (v as { source?: { kind?: string } | null }).source?.kind;
+/**
+ * A web-planner week used to be recorded with pack 1's list only. Read together with its plan row,
+ * which still has all three, so the builder shows (and an edit starts from) every pack's paces.
+ * Packs that one list can't hold stay as recorded: the save is what refuses (assertOneWeek).
+ */
+async function everyPack(db: Db, v: VersionRow): Promise<VersionRow> {
+  if (!recordedFrom(v) || !v.plan_id || v.athlete_id) return v;
+  const row = check(await db.from('weekly_plans').select('parsed_workouts').eq('id', v.plan_id).maybeSingle()) as { parsed_workouts?: any } | null;
+  const first = row?.parsed_workouts?.group1?.workouts;
+  if (!Array.isArray(first) || !sameWeek(first, v.body?.workouts ?? [])) return v;
+  const one = unifyPacks(row!.parsed_workouts);
+  return one && one !== 'differ' ? { ...v, body: one } : v;
+}
+/** Refuses a club week already sent whose packs one list can't hold (./from-packs). */
+async function assertOneWeek(db: Db, week: string) {
+  const rows = check(await db.from('weekly_plans').select('parsed_workouts, status, created_at').eq('coach_id', COACH_ID).eq('week_start_date', week).is('athlete_id', null).order('created_at', { ascending: false }).limit(1)) as any[];
+  const row = rows?.[0];
+  if (row && SENT_STATUSES.has(row.status) && unifyPacks(row.parsed_workouts) === 'differ') throw new PacksDiffer();
 }
 const live = (vs: VersionRow[]) => vs.find((v) => v.state === 'published') || null;
 const draftOf = (vs: VersionRow[]) => vs.find((v) => v.state === 'draft' || v.state === 'scheduled') || null;
@@ -148,11 +179,18 @@ export async function readLock(db: Db, week: string, who: Who = null): Promise<L
 
 /** The group week's live body, for a trainee week with no version of its own (`fromClub`). */
 async function groupSeed(db: Db, week: string): Promise<ParsedWeeklyPlan | null> {
-  const vs = await versionsFor(db, week, null);
+  // One trainee follows one pace: a recorded web-planner week seeds them with pack 1's, as before.
+  const vs = await storedVersions(db, week, null);
   const v = live(vs) || draftOf(vs);
-  if (v) return v.body;
+  if (v) return recordedFrom(v) ? splitIntoGroups(v.body).group1 : v.body;
   const { data } = await db.from('weekly_plans').select('parsed_workouts').eq('week_start_date', week).is('athlete_id', null).eq('status', 'pushed').maybeSingle();
   return legacyBody(data?.parsed_workouts);
+}
+/** A stored week as the builder's one list: the club's with every pack's pace, a trainee's seed with pack 1's. */
+function clubBody(pw: any): ParsedWeeklyPlan | null {
+  const one = unifyPacks(pw);
+  if (one === 'differ') throw new PacksDiffer();
+  return one;
 }
 function legacyBody(pw: any): ParsedWeeklyPlan | null {
   return pw?.workouts ? pw : pw?.group1 ? pw.group1 : null;
@@ -186,6 +224,7 @@ export async function weekState(db: Db, week: string, me: string, who: Who = nul
 }
 
 export async function saveDraft(db: Db, week: string, body: ParsedWeeklyPlan, by: string, who: Who = null) {
+  if (!who) await assertOneWeek(db, week);
   const vs = await versionsFor(db, week, who);
   const clean = stripAnnotations(body as any);
   const draft = draftOf(vs);
@@ -209,22 +248,29 @@ export async function copyLastWeek(db: Db, week: string, by: string, who: Who = 
     const { data } = await db.from('weekly_plans').select('parsed_workouts, created_at').eq('week_start_date', prevWeek).eq('athlete_id', who).order('created_at', { ascending: false }).limit(1);
     body = legacyBody((data as any[])?.[0]?.parsed_workouts) ?? undefined;
   }
-  if (!body && who) body = live(await versionsFor(db, prevWeek, null))?.body;
+  if (!body && who) {
+    const club = live(await storedVersions(db, prevWeek, null));
+    body = club && (recordedFrom(club) ? splitIntoGroups(club.body).group1 : club.body);
+  }
+  if (!who) await assertOneWeek(db, prevWeek);
   if (!body) {
     // Fallback to the legacy table: a week published before the builder existed.
     const { data } = await db.from('weekly_plans').select('parsed_workouts').eq('week_start_date', prevWeek).is('athlete_id', null).eq('status', 'pushed').maybeSingle();
-    body = legacyBody(data?.parsed_workouts) ?? undefined;
+    body = (who ? legacyBody : clubBody)(data?.parsed_workouts) ?? undefined;
   }
   if (!body) return null;
   return saveDraft(db, week, shiftPaces(body, COPY_LAST_WEEK_PACE_SHIFT_SEC), by, who);
 }
 
-/** Who a publish reaches: the sentence above the publish button. Counts only — never the credential. */
+/**
+ * Who a publish reaches: the sentence above the publish button. Counts only — never the credential.
+ * The club week's counts are of the runners it goes to (clubPackOf), the same filter as the send.
+ */
 export async function audience(db: Db, who: Who = null) {
-  let q = db.from('athletes').select('garmin_auth:has_garmin, is_academy');
+  let q = db.from('athletes').select('garmin_auth:has_garmin, is_academy, group_id');
   q = who ? q.eq('id', who) : q.eq('status', 'active');
-  const { data } = await q;
-  const rows = (data as any[]) || [];
+  const [{ data }, packOf] = await Promise.all([q, who ? null : clubPackOf(db)]);
+  const rows = ((data as any[]) || []).filter((r) => !packOf || packOf(r.group_id) !== null);
   return { runners: rows.length, garmin: rows.filter((r) => !!r.garmin_auth).length, academy: rows.filter((r) => r.is_academy).length };
 }
 
@@ -285,6 +331,21 @@ export async function requestRelease(db: Db, week: string, me: string, myName: s
 
 // ── Publish ─────────────────────────────────────────────────────────────────
 
+/**
+ * ONLY runners in pace group 1, 2 or 3 receive the club week (Ofer, 2026-12-01,
+ * docs/contracts/club-week-pace-groups.md): the planner's and push-workouts' resolver, not another
+ * one. Null = not theirs: no watch, no push message, not counted. A club runner who is also a trainee
+ * is in their pack, and gets it. Throws when the groups can't be read: not sent, rather than sent to
+ * people it shouldn't reach.
+ */
+async function clubPackOf(db: Db): Promise<(groupId: string | null | undefined) => PaceGroupKey | null> {
+  const rows = (check(await db.from('groups').select('id, pace_profile, created_at').eq('coach_id', COACH_ID)) as any[]) || [];
+  const sources: PaceGroupSource[] = [...rows]
+    .sort((a, b) => String(a.created_at ?? '').localeCompare(String(b.created_at ?? '')))
+    .map((g) => ({ id: g.id, marathonGoal: g.pace_profile?.marathonGoal ?? null }));
+  return (groupId) => clubPaceGroupOf(sources, groupId);
+}
+
 async function athletesForPush(db: Db, groups: GroupNo[] | null, who: Who = null) {
   let q = db.from('athletes').select('id, name, garmin_auth, is_academy, group_id, groups!group_id(name, pace_profile)');
   // A trainee week reaches that trainee only — and only while active: a removed trainee is
@@ -292,8 +353,10 @@ async function athletesForPush(db: Db, groups: GroupNo[] | null, who: Who = null
   q = who ? q.eq('id', who).eq('status', 'active') : q.eq('status', 'active');
   const rows = (check(await q) as any[]) || [];
   if (who) return rows;
+  const packOf = await clubPackOf(db);
   return rows
-    .map((a) => ({ ...a, groupNo: (resolveGroup(a.groups?.name).index + 1) as GroupNo | 0 }))
+    .map((a) => ({ ...a, pack: packOf(a.group_id), groupNo: (resolveGroup(a.groups?.name).index + 1) as GroupNo | 0 }))
+    .filter((a) => a.pack !== null)
     .filter((a) => !groups || (a.groupNo && groups.includes(a.groupNo)));
 }
 
@@ -311,6 +374,7 @@ async function legacyRowOf(db: Db, week: string, who: Who): Promise<string | nul
 }
 
 async function writeLegacyPlan(db: Db, week: string, body: ParsedWeeklyPlan, status: string, who: Who = null) {
+  if (!who) await assertOneWeek(db, week);
   const row: { coach_id: string; week_start_date: string; parsed_workouts: any; status: string; athlete_id?: string; original_input?: string } =
     { coach_id: COACH_ID, week_start_date: week, parsed_workouts: normalizeParsedWorkouts(body), status };
   const existing = await legacyRowOf(db, week, who);
@@ -367,6 +431,10 @@ export async function publishVersion(db: Db, v: VersionRow, opts: PublishOpts, b
 export async function pushToAthletes(db: Db, v: VersionRow, athletes: any[]) {
   const { paceAlerts } = await loadAcademySettings();
   const workouts = normalizeWorkoutParts(v.body).workouts;
+  // The club week: each runner their own pack's paces, all three in the step's text, as every other
+  // sender of it (lib/plans/watch-paces). A trainee's week is one person's and goes as written.
+  const packs = v.athlete_id ? null : splitIntoGroups({ workouts });
+  const weekOf = (a: any) => (packs ? withGroupPaces(packs[(a.pack ?? 'group2') as PaceGroupKey].workouts, packs) : workouts);
   const queue = [...athletes];
   const work = async () => {
     for (let a = queue.shift(); a; a = queue.shift()) {
@@ -378,8 +446,8 @@ export async function pushToAthletes(db: Db, v: VersionRow, athletes: any[]) {
       }
       let state = 'sent', code: string | null = null, error: string | null = null, retry: string | null = null;
       try {
-        // paceTarget stays driven by is_academy (CLAUDE.md "Garmin integration").
-        const r = await pushWeekToAthlete({ supabase: db, athlete: a, plannedWorkouts: workouts, weekStartDate: v.week_start, planId: v.plan_id, paceTarget: !!a.is_academy && paceAlerts, cleanDayOnce: true });
+        // Pace alarms are for a trainee's own week, never the club's (Ofer, 2026-10-11; push-workouts).
+        const r = await pushWeekToAthlete({ supabase: db, athlete: a, plannedWorkouts: weekOf(a), weekStartDate: v.week_start, planId: v.plan_id, paceTarget: !!v.athlete_id && !!a.is_academy && paceAlerts, cleanDayOnce: true });
         if (r.status !== 'success') ({ state, code } = classifyPushError(r.error)), (error = r.error ?? null);
       } catch (e: any) { ({ state, code } = classifyPushError(e?.message)); error = String(e?.message || e); }
       if (state === 'backoff') retry = nextRetryAt(attempts);
@@ -397,10 +465,16 @@ export async function pushSummary(db: Db, versionId: string) {
 }
 
 export async function retryPush(db: Db, versionId: string, athleteIds: string[] | null) {
-  const v = check(await db.from('weekly_plan_versions').select('*').eq('id', versionId).single()) as VersionRow;
+  const v = await everyPack(db, check(await db.from('weekly_plan_versions').select('*').eq('id', versionId).single()) as VersionRow);
   let targets = await athletesForPush(db, null, v.athlete_id ?? null);
   const ids = athleteIds ?? ((check(await db.from('plan_push_status').select('athlete_id').eq('version_id', versionId).not('state', 'in', '(sent,skipped)')) as any[]) || []).map((r) => r.athlete_id);
   targets = targets.filter((a) => ids.includes(a.id));
+  // A retry waiting for someone the week no longer goes to is closed, or it stays due on every tick.
+  const out = v.athlete_id ? [] : ids.filter((id) => !targets.some((a) => a.id === id));
+  if (out.length) {
+    await db.from('plan_push_status').update({ state: 'skipped', error_code: NOT_IN_PACE_GROUP, retry_at: null, updated_at: new Date().toISOString() })
+      .eq('version_id', versionId).in('athlete_id', out).eq('state', 'backoff');
+  }
   await pushToAthletes(db, v, targets);
   return pushSummary(db, versionId);
 }
@@ -409,7 +483,13 @@ export async function unpublish(db: Db, week: string, who: Who = null) {
   const vs = await versionsFor(db, week, who);
   const p = live(vs);
   if (!p) return false;
-  await writeLegacyPlan(db, week, p.body, 'draft', who);
+  // Only the status: rewriting the workouts from the version would drop what only the row has
+  // (a web-planner week's three lists and boards).
+  const row = await legacyRowOf(db, week, who);
+  if (row) {
+    check(await db.from('weekly_plans').update({ status: 'draft' }).eq('id', row).select('id').single());
+    revalidateWeeklyPlans();
+  } else await writeLegacyPlan(db, week, p.body, 'draft', who);
   await db.from('weekly_plan_versions').update({ state: 'unpublished' }).eq('id', p.id);
   return true;
 }
@@ -568,9 +648,10 @@ const SENT_STATUSES = new Set(['published', 'pushed', 'partial']);
 export async function recordLegacyPlanWrite(db: Db, w: { weekStart: string; athleteId?: string | null; parsed: any; status: string | null | undefined; planId: string; by?: string | null; kind: string }) {
   try {
     if (!w.status || !SENT_STATUSES.has(w.status)) return;
-    // The builder's body is one { workouts } (lane paces in the notation); a grouped row's
-    // group1 carries that notation — the same reading copyLastWeek's legacy fallback uses.
-    const body = legacyBody(w.parsed);
+    // The builder's body is one { workouts } with every pack's pace on its steps. Packs one list
+    // can't hold are recorded as pack 1's, for the history only: the builder refuses to save over them.
+    const one = unifyPacks(w.parsed);
+    const body = one === 'differ' ? legacyBody(w.parsed) : one;
     if (!body || !Array.isArray(body.workouts)) return;
     await recordPublishedVersion(db, w.athleteId || null, String(w.weekStart).slice(0, 10), body, w.planId, w.by ?? null, w.kind);
   } catch (e) { console.error('[plan-builder] legacy record failed', e); }

@@ -242,7 +242,8 @@ describe('publishVersion', () => {
     expect(plans(MAYA)[0]).toMatchObject({ id: 'mp', parsed_workouts: body('maya') });
     expect(plans(null)).toHaveLength(1);
     expect(tables.weekly_plan_versions.find((v) => v.id === 'm1')!.state).toBe('published');
-    expect(pushed.sort()).toEqual([`${MAYA}:true`, `${NOA}:false`].sort());
+    // No pace alarms on the club's week, a trainee included (Ofer, 2026-10-11; push-workouts).
+    expect(pushed.sort()).toEqual([`${MAYA}:false`, `${NOA}:false`].sort());
   });
 });
 

@@ -1,0 +1,195 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createMemoryDb, uid } from './helpers/memory-db';
+import { COACH_ID } from '@/lib/constants';
+import { splitIntoGroups } from '@/lib/ai/splitGroups';
+
+/**
+ * The plan builder's club week follows the owner's rule (2026-12-01): only runners in pace groups
+ * 1–3 get it, on the watch, as a push message, and in the numbers the coach confirms. And a week
+ * written in the web planner keeps every pack's paces when the builder edits or unpublishes it.
+ */
+
+type Sent = { who: string; paceTarget: boolean; steps: Array<{ targetPaceMinPerKm?: number; notes?: string; groupPaces?: unknown }> };
+const sent: Sent[] = [];
+const told: string[] = [];
+let db: ReturnType<typeof createMemoryDb>;
+vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
+vi.mock('@/lib/garmin/push-week', () => ({ pushWeekToAthlete: async (o: { athlete: { id: string }; paceTarget: boolean; plannedWorkouts: Array<{ steps: Sent['steps'] }> }) => { sent.push({ who: o.athlete.id, paceTarget: o.paceTarget, steps: o.plannedWorkouts.flatMap((w) => w.steps) }); return { status: 'success' }; } }));
+vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: async () => ({ paceAlerts: true }) }));
+vi.mock('@/lib/push', () => ({ notifyAthlete: async () => ({}), notifyAthletes: async (l: Array<{ athleteId: string }>) => { told.push(...l.map((x) => x.athleteId)); } }));
+vi.mock('@/lib/notifications/routing', () => ({ recipientsForKind: async () => [] }));
+vi.mock('@/lib/plans/cache', () => ({ revalidateWeeklyPlans: () => undefined }));
+vi.mock('@/lib/workouts/library', () => ({ saveWorkoutsToLibrary: async () => undefined }));
+vi.mock('@/lib/ai/parser', () => ({ parseWorkoutPlan: vi.fn(), EmptyParseError: class extends Error {}, ParseTimeoutError: class extends Error {} }));
+vi.mock('@/lib/auth/self-or-staff', () => ({ requireStaffCaller: async () => ({ denied: null, caller: { athleteId: 'coach', isStaff: true } }) }));
+
+const S = await import('@/lib/plan-builder/server');
+const { foldNotes, unifyPacks } = await import('@/lib/plan-builder/from-packs');
+const weekRoute = await import('@/app/api/plan-builder/weeks/[week]/route');
+
+const W = '2026-12-27', NEXT = '2027-01-03';
+const step = (o: Record<string, unknown> = {}) => ({ order: 1, type: 'active', durationType: 'time', durationValue: 600, targetType: 'pace', ...o });
+const lanes = (p: number, notes?: string) => step({ targetPaceMinPerKm: p, targetPaceMaxPerKm: p, group2Pace: { min: p + 10, max: p + 10 }, group3Pace: { min: p + 20, max: p + 20 }, ...(notes ? { notes } : {}) });
+const FLAT = { workouts: [
+  { dayOfWeek: 0, name: 'ראשון', steps: [lanes(255, '4:15 (4:25) ((4:35)) ג׳ל')] },
+  { dayOfWeek: 2, name: 'שלישי', steps: [step({ notes: 'חימום', targetType: 'no_target' }), step({ type: 'interval', repeatCount: 4, repeatSteps: [lanes(200, 'חזק'), step({ type: 'rest', targetType: 'no_target' })] })] },
+  { dayOfWeek: 4, name: 'חמישי', steps: [step({ targetPaceMinPerKm: 300, targetPaceMaxPerKm: 330, notes: '5:00-5:30 קל' })] },
+] } as never;
+const GROUPED = splitIntoGroups(FLAT);
+const DIFFER = { ...GROUPED, group3: { workouts: GROUPED.group3.workouts.slice(0, 2) } };
+
+const P1 = 'p1', P2 = 'p2-also-trainee', P3 = 'p3', ACAD = 'academy-only', NOGROUP = 'no-group', NOWATCH = 'pack-no-watch';
+
+beforeEach(() => {
+  sent.length = 0; told.length = 0;
+  db = createMemoryDb({
+    schema: {
+      weekly_plan_versions: ['id', 'week_start', 'athlete_id', 'plan_id', 'version', 'body', 'source', 'state', 'publish_at', 'publish_opts', 'published_at', 'published_by', 'created_by', 'created_at'],
+      weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'parsed_workouts', 'status', 'created_at', 'original_input'],
+      plan_edit_locks: ['week_start', 'athlete_id', 'editor_id', 'editor_name', 'heartbeat_at'],
+      plan_push_status: ['athlete_id', 'version_id', 'state', 'error_code', 'error', 'attempts', 'retry_at', 'updated_at'],
+      athletes: ['id', 'name', 'status', 'garmin_auth', 'has_garmin', 'is_academy', 'group_id', 'notification_prefs'],
+      groups: ['id', 'coach_id', 'name', 'pace_profile', 'created_at'],
+    },
+  });
+  const g = (id: string, n: number, goal: string) => db.tables.groups.push({ id, coach_id: COACH_ID, name: `קבוצה ${n}`, pace_profile: { marathonGoal: goal }, created_at: `2026-01-0${n}` });
+  g('g1', 1, 'SUB 2:30'); g('g2', 2, 'SUB 2:35'); g('g3', 3, 'SUB 2:45');
+  const a = (id: string, group_id: string | null, o: Record<string, unknown> = {}) => db.tables.athletes.push({ id, name: id, status: 'active', garmin_auth: {}, is_academy: false, group_id, notification_prefs: { plan_ready: true }, ...o });
+  a(P1, 'g1'); a(P2, 'g2', { is_academy: true }); a(P3, 'g3'); a(ACAD, null, { is_academy: true }); a(NOGROUP, null); a(NOWATCH, 'g1', { garmin_auth: null });
+});
+
+const publish = async (body: unknown = FLAT, week = W) => S.publishVersion(db.client, await S.saveDraft(db.client, week, body as never, 'coach'), S.defaultOpts({ overwriteWatch: true }), 'coach');
+const club = () => db.tables.weekly_plans.find((p) => !p.athlete_id)!;
+/** The web planner's save of a sent week (POST /api/plans): the row, then its recorded version. */
+async function webPlanner(parsed: unknown, week = W) {
+  const id = uid();
+  db.tables.weekly_plans.push({ id, coach_id: COACH_ID, athlete_id: null, week_start_date: week, parsed_workouts: parsed, status: 'pushed', created_at: '2026-12-20' });
+  await S.recordLegacyPlanWrite(db.client, { weekStart: week, parsed, status: 'pushed', planId: id, kind: 'pwa' });
+}
+const paces = (body: unknown) => ([1, 2, 3] as const).map((n) => splitIntoGroups(body as never)[`group${n}`].workouts[0].steps[0].targetPaceMinPerKm);
+
+describe('who the club week reaches', () => {
+  it('watches, push messages and counts are of pace groups 1–3 only', async () => {
+    const r = await publish();
+    expect(sent.map((x) => x.who).sort()).toEqual([P1, P2, P3].sort());
+    expect([...new Set(told)].sort()).toEqual([P1, P2, P3, NOWATCH].sort());
+    expect(r).toMatchObject({ notified: 4, pushed: 4 });
+    expect(db.tables.plan_push_status.map((x) => x.athlete_id)).not.toContain(ACAD);
+  });
+
+  it('the confirm shows the same numbers', async () => {
+    const { audience } = await (await weekRoute.GET(new Request('http://x/w') as never, { params: Promise.resolve({ week: W }) })).json();
+    expect(audience).toEqual({ runners: 4, garmin: 3, academy: 1 });
+  });
+
+  it("each on their own pack's paces, and no pace alarms on the club's week, the trainee in a pack included", async () => {
+    await publish();
+    const first = Object.fromEntries(sent.map((x) => [x.who, x.steps[0].targetPaceMinPerKm]));
+    expect(first).toEqual({ [P1]: 255, [P2]: 265, [P3]: 275 });
+    expect(sent.every((x) => !x.paceTarget && x.steps[0].groupPaces)).toBe(true);
+  });
+
+  it("a trainee's own week still reaches them, as written, with alarms", async () => {
+    const d = await S.saveDraft(db.client, W, FLAT, 'coach', ACAD);
+    await S.publishVersion(db.client, d, S.defaultOpts(), 'coach');
+    expect(sent).toMatchObject([{ who: ACAD, paceTarget: true, steps: [{ targetPaceMinPerKm: 255 }, {}, {}, {}] }]);
+    expect((await S.audience(db.client, ACAD)).runners).toBe(1);
+  });
+
+  it('pace groups unclear: nobody is dropped on a guess, as in every other sender', async () => {
+    db.tables.groups.pop();
+    expect((await S.audience(db.client)).runners).toBe(6);
+  });
+
+  it("groups that can't be read: not sent, rather than sent to everyone", async () => {
+    const d = await S.saveDraft(db.client, W, FLAT, 'coach');
+    delete (db.tables as Record<string, unknown>).groups;
+    await expect(S.publishVersion(db.client, d, S.defaultOpts(), 'coach')).rejects.toThrow();
+    expect(sent).toEqual([]);
+    expect(told).toEqual([]);
+  });
+
+  it('a retry by hand or on the tick does not reach them either, and stops being due', async () => {
+    await publish();
+    const v = db.tables.weekly_plan_versions[0].id;
+    sent.length = 0;
+    db.tables.plan_push_status.push({ athlete_id: ACAD, version_id: v, state: 'backoff', retry_at: '2026-01-01T00:00:00Z', attempts: 1 });
+    await S.runScheduledPlanPublishes(db.client);
+    expect(sent).toEqual([]);
+    expect(db.tables.plan_push_status.find((x) => x.athlete_id === ACAD)).toMatchObject({ state: 'skipped', error_code: 'not-in-pace-group', retry_at: null });
+  });
+});
+
+describe('a web-planner week in the builder', () => {
+  it('opens with every pack, and an edit published from it keeps them', async () => {
+    await webPlanner(GROUPED);
+    const { published } = await S.weekState(db.client, W, 'coach');
+    expect(paces(published!.body)).toEqual([255, 265, 275]);
+    const edited = structuredClone(published!.body);
+    edited.workouts[2].steps[0].durationValue = 1800;
+    await publish(edited);
+    const now = splitIntoGroups(club().parsed_workouts);
+    for (const k of ['group1', 'group2', 'group3'] as const) {
+      expect(now[k].workouts[0].steps).toEqual(GROUPED[k].workouts[0].steps);
+      expect(now[k].workouts[1].steps).toEqual(GROUPED[k].workouts[1].steps);
+      expect(now[k].workouts[2].steps[0].durationValue).toBe(1800);
+    }
+  });
+
+  it('one recorded before this (pack 1 only) is read with its plan row', async () => {
+    await webPlanner(GROUPED);
+    db.tables.weekly_plan_versions[0].body = GROUPED.group1;
+    expect(paces((await S.publishedFor(db.client, W))!.body)).toEqual([255, 265, 275]);
+    await S.retryPush(db.client, db.tables.weekly_plan_versions[0].id, [P3]);
+    expect(sent).toMatchObject([{ who: P3, steps: [{ targetPaceMinPerKm: 275 }, {}, {}, {}] }]);
+  });
+
+  it('unpublishing changes the status only', async () => {
+    await webPlanner(GROUPED);
+    expect(await S.unpublish(db.client, W)).toBe(true);
+    expect(club()).toMatchObject({ status: 'draft', parsed_workouts: GROUPED });
+  });
+
+  it('copied to next week with every pack; as a trainee\'s seed, pack 1\'s as before', async () => {
+    await webPlanner(GROUPED);
+    expect(paces((await S.copyLastWeek(db.client, NEXT, 'coach'))!.body)).toEqual([255, 265, 275]);
+    const seed = (await S.weekState(db.client, W, 'coach', ACAD)).draft!;
+    expect(seed.body.workouts[0].steps[0]).toMatchObject({ targetPaceMinPerKm: 255, notes: '4:15 ג׳ל' });
+    expect(seed.body.workouts[0].steps[0].group2Pace).toBeUndefined();
+  });
+
+  it('packs that are not one week: refused with a reason, nothing lost', async () => {
+    await webPlanner(DIFFER);
+    const put = await weekRoute.PUT(new Request('http://x/w', { method: 'PUT', body: JSON.stringify({ body: FLAT }) }) as never, { params: Promise.resolve({ week: W }) });
+    expect(put.status).toBe(422);
+    expect(await put.json()).toMatchObject({ code: 'packs_differ', error: expect.stringMatching(/[א-ת]/) });
+    await expect(S.copyLastWeek(db.client, NEXT, 'coach')).rejects.toMatchObject({ code: 'packs_differ' });
+    const draft = { id: uid(), week_start: W, version: 9, state: 'draft', body: FLAT, plan_id: null, athlete_id: null };
+    db.tables.weekly_plan_versions.push(draft);
+    await expect(S.publishVersion(db.client, draft as never, S.defaultOpts(), 'coach')).rejects.toMatchObject({ code: 'packs_differ' });
+    expect(club().parsed_workouts).toEqual(DIFFER);
+    expect(sent).toEqual([]);
+  });
+
+  it('a week not sent yet can still be replaced from the builder', async () => {
+    db.tables.weekly_plans.push({ id: uid(), coach_id: COACH_ID, athlete_id: null, week_start_date: W, parsed_workouts: DIFFER, status: 'draft', created_at: 'x' });
+    await expect(publish()).resolves.toMatchObject({ pushed: 4 });
+  });
+});
+
+describe('folding three packs into one list', () => {
+  it('gives every pack back exactly what it had', () => {
+    const one = unifyPacks(GROUPED);
+    expect(splitIntoGroups(one as never)).toEqual(GROUPED);
+  });
+  it('one list, a pack 1 only week, and nothing', () => {
+    expect(unifyPacks(FLAT)).toBe(FLAT);
+    expect(paces(unifyPacks({ group1: GROUPED.group1 }))).toEqual([255, 255, 255]);
+    expect(unifyPacks({ ...GROUPED, group2: { workouts: [] } })).toBe('differ');
+    for (const v of [null, {}, 'x']) expect(unifyPacks(v)).toBeNull();
+  });
+  it('notes: only the paces may differ', () => {
+    expect(foldNotes('4:15-4:20 קל', '4:25-4:30 קל', '4:35-4:40 קל')).toBe('4:15-4:20 (4:25-4:30) ((4:35-4:40)) קל');
+    expect(foldNotes('4:15 קל', '4:25 חזק', '4:35 קל')).toBeNull();
+  });
+});
