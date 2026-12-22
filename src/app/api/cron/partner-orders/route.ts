@@ -2,6 +2,7 @@ import { monitorCron } from '@/lib/sentry/cron';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { cronPaused } from '@/lib/cron-pause';
+import { cronAuthDenied } from '@/lib/cron/auth';
 import { syncPartnerOrders } from '@/lib/partner-orders/sync';
 
 export const dynamic = 'force-dynamic';
@@ -14,10 +15,8 @@ export const maxDuration = 120;
  */
 async function run(request: Request) {
   if (await cronPaused()) return NextResponse.json({ paused: true });
-  const cronSecret = process.env.CRON_SECRET;
-  if (cronSecret && request.headers.get('authorization') !== `Bearer ${cronSecret}`) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
+  const denied = cronAuthDenied(request);
+  if (denied) return denied;
   try {
     const all = new URL(request.url).searchParams.get('all') === '1';
     const result = await syncPartnerOrders(createServerClient(), all ? null : 45);
