@@ -19,8 +19,7 @@ import { sendNotification } from '@/lib/notifications/send';
 //
 // The triage list and its waiting count read the thread itself, so they do not depend on this.
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Db = SupabaseClient<any, any, any>;
+type Db = SupabaseClient;
 
 /** Several answers inside this are one notification. */
 export const ANSWER_BURST_MS = 10 * 60 * 1000;
