@@ -1,3 +1,4 @@
+import { processAppleRevocations } from '@/lib/auth/apple-tokens';
 import { monitorCron } from '@/lib/sentry/cron';
 import { startCronRun } from '@/lib/observability/cron-run';
 import { requestIdOf } from '@/lib/observability/request-id';
@@ -1142,6 +1143,14 @@ async function run(request: Request) {
     } catch (err) {
       cron.fail('week summary', err);
     }
+  }
+
+  // LAST of the jobs, 5 s at most, and not at all on a tick that is already slow: Sign in with Apple revocations
+  // that did not go through when the account was deleted, and tokens held for people who never joined. No query
+  // and no call without the Apple key env. Never throws (lib/auth/apple-tokens.ts).
+  if (Date.now() - startedAt < 45_000) {
+    const apple = await processAppleRevocations(supabase, { budgetMs: 5_000 });
+    if (apple.revoked || apple.retry || apple.gaveUp) fired.push(`appleRevocations → ${apple.revoked} done, ${apple.retry} retry, ${apple.gaveUp} given up`);
   }
 
   // Admin scheduled/recurring notifications are NOT sent from here any more: their own

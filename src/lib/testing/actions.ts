@@ -7,6 +7,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { TEST_EMAILS, TEST_EMAIL_LIST, editDistance, isTestEmail } from './flows';
+import { readAppleSub, releaseDeletedAppleAccount } from '@/lib/auth/apple-tokens';
 import { noteSwallowed } from '@/lib/errors/swallowed';
 
 export async function cleanupTestAccounts(db: SupabaseClient): Promise<{ deleted: Record<string, number>; blocked: string | null }> {
@@ -32,7 +33,9 @@ export async function cleanupTestAccounts(db: SupabaseClient): Promise<{ deleted
   await del('academy_candidate_events', 'candidate_id', cardIds);
   await del('academy_candidates', 'id', cardIds);
   await del('signup_requests', 'email', TEST_EMAIL_LIST);
+  const appleSubs = await Promise.all(ids.map((id) => readAppleSub(db, id)));
   await del('athletes', 'id', ids);
+  if (!blocked) for (const sub of appleSubs) await releaseDeletedAppleAccount(db, sub);
   // The sign-in accounts behind them.
   try {
     const { data } = await db.auth.admin.listUsers({ perPage: 1000 });

@@ -1,6 +1,7 @@
 import { requireAdminCaller } from '@/lib/auth/require-admin';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
+import { readAppleSub, releaseDeletedAppleAccount } from '@/lib/auth/apple-tokens';
 import { canGrantAdmin } from '@/lib/constants';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isCoreRunner } from '@/lib/core-runner';
@@ -242,9 +243,12 @@ export async function DELETE(request: Request) {
       await supabase.from('coaches').delete().eq('id', coachRecord.id);
     }
 
+    const appleSub = await readAppleSub(supabase, id);
+
     // Delete the athlete record
     const { error } = await supabase.from('athletes').delete().eq('id', id);
     if (error) throw error;
+    await releaseDeletedAppleAccount(supabase, appleSub);
 
     return NextResponse.json({ success: true });
   } catch (error) {

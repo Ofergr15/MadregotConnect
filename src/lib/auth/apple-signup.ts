@@ -1,4 +1,5 @@
 import { appleAudiences, verifyAppleIdentityToken, type VerifyOptions } from '@/lib/auth/apple-identity';
+import { rememberAppleAuthorization } from '@/lib/auth/apple-tokens';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
 
 /**
@@ -97,6 +98,8 @@ export async function carryAppleSubToAthlete(db: Db, requestId: string, athleteI
       console.warn('[approve] athlete already holds a different apple sub; not linked', { requestId, athleteId });
       return 'clash';
     }
+    // A token held since the join form now belongs to an account (no code here, so Apple is not called).
+    await rememberAppleAuthorization(db, { sub, clientId: null, from: 'account' });
     return 'linked';
   } catch (err) {
     console.error('[approve] failed to carry apple sub:', err);
