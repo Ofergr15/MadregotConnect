@@ -79,9 +79,10 @@ A pack leader is a runner: setting the band tells them nothing about how a teamm
 
 ## PUT /api/pace-band/trainee/:id
 
-That trainee's own coach, or staff above a single coach (owner, admin, academy manager, club
-`coach`). An academy coach of other trainees 403 `not_your_trainee`; a runner, a pack leader or the
-trainee themself 403 `staff_required`. Read the result back with `GET /api/pace-band?athleteId=`.
+The owner, an admin (primary or extra role), an academy manager, or one of that trainee's own
+paired coaches who holds the `academy_coach` role (ROLE-AUDIT S4, 22.12). A club `coach` and an
+academy coach of other trainees 403 `not_your_trainee`; a runner, a pack leader or the trainee
+themself 403 `staff_required`. Read the result back with `GET /api/pace-band?athleteId=`.
 
 - body `{ "secPerKm": 1 }` / `{ "secPerKm": null }` → `{ "scope": "trainee", "id": "…", "secPerKm": 1, … }`
 

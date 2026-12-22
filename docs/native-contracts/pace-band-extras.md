@@ -13,6 +13,8 @@ Common to all three:
 
 - `Authorization: Bearer` (JWT). Error body `{ error, code }`.
 - **Who:** staff (`isStaff`) or the super user. Anyone else — a pack leader included — 403 `staff_required`.
+  `trainee/:id/last-runs` is narrower (ROLE-AUDIT S4, 22.12): the owner, an admin, an academy manager, or
+  that trainee's own `academy_coach`; any other staff (a club coach included) 403 `not_your_trainee`.
 - `secPerKm` is whole seconds per km, 0..30. `source` is `"trainee" | "pack" | "club" | "default"`.
 - `available: false` = migration 416 not applied: no stored layers, everyone resolves to the default.
 - Every response also carries `defaultSecPerKm: 2, maxSecPerKm: 30`.
@@ -22,6 +24,7 @@ Common to all three:
 |---|---|---|
 | 401 | — | no / bad session |
 | 403 | `staff_required` | not staff |
+| 403 | `not_your_trainee` | last-runs only: staff, but not the manager line or this trainee's academy coach |
 | 400 | `invalid_pack` / `invalid_athlete` | the `:id` is not a UUID |
 | 404 | `feature_off` | flag off (checked first) |
 | 404 | `not_found` | no such pack / no such athlete in the club |

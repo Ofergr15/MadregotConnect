@@ -4,7 +4,7 @@ import { createMemoryDb, uid } from './helpers/memory-db';
 import { COACH_ID } from '@/lib/constants';
 import { DEFAULT_TOLERANCES } from '@/lib/academy/adherence';
 import {
-  DEFAULT_PACE_BAND_SEC, mayWriteClubBand, mayWritePackBand, mayWriteTraineeBand, parseBandBody, resolvePaceBand,
+  DEFAULT_PACE_BAND_SEC, isTraineeBandManager, mayWriteClubBand, mayWritePackBand, mayWriteTraineeBand, parseBandBody, resolvePaceBand,
 } from '@/lib/pace-band/resolve';
 import { replayPaceBand, type ReplayInput } from '@/lib/pace-band/replay';
 import { summariesFromRows } from '@/lib/plan-execution/resolve';
@@ -125,12 +125,28 @@ describe('who may write which layer (pure)', () => {
     expect(mayWritePackBand(c({ athleteId: OTHER_LEADER }), [LEADER])).toBe(false);
     expect(mayWritePackBand(c({ isStaff: true, role: 'academy_coach' }), [])).toBe(true);
   });
-  it('trainee: their coach or staff above a single coach; another academy coach no', () => {
+  it('trainee: their academy coach or the manager line; another academy coach no, a club coach no (ROLE-AUDIT S4)', () => {
     expect(mayWriteTraineeBand(c({ athleteId: COACH, isStaff: true, role: 'academy_coach' }), [COACH])).toBe(true);
     expect(mayWriteTraineeBand(c({ athleteId: OTHER_COACH, isStaff: true, role: 'academy_coach' }), [COACH])).toBe(false);
-    expect(mayWriteTraineeBand(c({ isStaff: true, role: 'coach' }), [])).toBe(true);
+    // 22.12: a club coach is staff but the academy is not theirs (was true until ROLE-AUDIT S4).
+    expect(mayWriteTraineeBand(c({ isStaff: true, role: 'coach' }), [])).toBe(false);
     expect(mayWriteTraineeBand(c({ roles: ['runner', 'academy_manager'] }), [])).toBe(true);
     expect(mayWriteTraineeBand(c({ athleteId: LEADER }), [])).toBe(false);
+  });
+  it('trainee (ROLE-AUDIT S4): allowed and denied roles', () => {
+    // allowed
+    expect(mayWriteTraineeBand(c({ isSuperUser: true }), [])).toBe(true);
+    expect(mayWriteTraineeBand(c({ isStaff: true, role: 'admin' }), [])).toBe(true);
+    expect(mayWriteTraineeBand(c({ isStaff: true, role: 'coach', roles: ['coach', 'admin'] }), [])).toBe(true);
+    expect(mayWriteTraineeBand(c({ isStaff: true, role: 'coach', roles: ['coach', 'academy_coach'], athleteId: COACH }), [COACH])).toBe(true);
+    // denied: a club coach even when paired (the pairing alone is not the academy role), even with every other id
+    expect(mayWriteTraineeBand(c({ athleteId: HEAD_COACH, isStaff: true, role: 'coach' }), [HEAD_COACH])).toBe(false);
+    expect(mayWriteTraineeBand(c({ athleteId: HEAD_COACH, isStaff: true, role: 'coach', roles: ['coach'] }), [COACH, HEAD_COACH])).toBe(false);
+    // denied: an academy coach with no athlete row, and a self-pair (bad data) never lets the trainee write their own
+    expect(mayWriteTraineeBand(c({ athleteId: null, isStaff: true, role: 'academy_coach' }), [COACH])).toBe(false);
+    expect(mayWriteTraineeBand(c({ athleteId: RUNNER, isStaff: true, role: 'academy_coach' }), [RUNNER], RUNNER)).toBe(false);
+    expect(isTraineeBandManager(c({ isStaff: true, role: 'coach' }))).toBe(false);
+    expect(isTraineeBandManager(c({ roles: ['academy_manager'] }))).toBe(true);
   });
 });
 
@@ -256,7 +272,7 @@ describe('PUT /api/pace-band/trainee/:id — their coach or staff', () => {
     as({ athleteId: RUNNER });
     expect((await get()).body).toMatchObject({ secPerKm: 1, source: 'trainee', layers: { trainee: 1, pack: 5 } });
   });
-  it('another academy coach 403, a pack leader 403, the trainee themself 403, a club coach yes', async () => {
+  it('another academy coach 403, a pack leader 403, the trainee themself 403, a club coach 403 (ROLE-AUDIT S4)', async () => {
     as({ athleteId: OTHER_COACH, isStaff: true, role: 'academy_coach' });
     expect((await putTrainee(RUNNER, { secPerKm: 1 })).body.code).toBe('not_your_trainee');
     as({ athleteId: LEADER });
@@ -264,6 +280,9 @@ describe('PUT /api/pace-band/trainee/:id — their coach or staff', () => {
     as({ athleteId: RUNNER });
     expect((await putTrainee(RUNNER, { secPerKm: 1 })).status).toBe(403);
     as({ athleteId: HEAD_COACH, isStaff: true, role: 'coach' });
+    expect((await putTrainee(RUNNER, { secPerKm: 1 })).body.code).toBe('not_your_trainee');
+    expect(db.tables.pace_band_settings).toHaveLength(0);
+    as({ athleteId: ADMIN, isStaff: true, role: 'admin' });
     expect((await putTrainee(RUNNER, { secPerKm: 1 })).status).toBe(200);
     expect((await putTrainee(RUNNER, { secPerKm: 99 })).status).toBe(400);
     expect((await putTrainee(uid(), { secPerKm: 1 })).status).toBe(404);

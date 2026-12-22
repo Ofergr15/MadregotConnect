@@ -19,9 +19,10 @@ import { ID, callAs, routeModule, type GateRow, type RoleName } from './helpers/
  * an empty fake database cannot show a field: S1 (activities/analysis workout
  * targets + similar), S2 (feed `visibility='private'`), S3 (academy/segments for
  * a trainee), S4 (lib/pace-band/extras last runs). S7 (admin/entry-queue emails) is fixed and
- * tested field by field in entryQueueContacts.test.ts. S3, S4 and S5 are fixed and tested in
- * roleAuditTraineeReads.test.ts and academyTestInvitationRoute.test.ts (an empty fake DB has no
- * trainee to refuse, so S5 answers 404 here, not 403).
+ * tested field by field in entryQueueContacts.test.ts. S1 is fixed in analysisTeammateVerdict.test.ts and
+ * activityRunPageRoutesS5.test.ts. S3, S4 and S5 are fixed and tested in roleAuditTraineeReads.test.ts,
+ * paceBand*.test.ts and academyTestInvitationRoute.test.ts (an empty fake DB has no trainee to
+ * refuse, so S5 answers 404 here, not 403).
  */
 
 vi.mock('@/lib/maintenance', async (orig) => ({ ...(await orig<typeof import('@/lib/maintenance')>()), readMaintenance: async () => ({ on: false, allow: [] }) }));

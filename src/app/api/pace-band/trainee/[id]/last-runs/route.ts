@@ -11,7 +11,8 @@ export const dynamic = 'force-dynamic';
  * runs: [{ activityId, date, workoutName, before, after, verdictChanged }], available, defaultSecPerKm, maxSecPerKm }
  *
  * A trainee's last 3 planned runs scored twice (G11c): `before` with the old club rule (academy_settings
- * paceSec, ±10 by default), `after` with their current effective band. Staff only, read-only, writes no
+ * paceSec, ±10 by default), `after` with their current effective band. Owner, admin, academy manager or the trainee's own
+ * academy coach (403 not_your_trainee otherwise; ROLE-AUDIT S4), read-only, writes no
  * match or cache. Flag `pace_band_setting` (off → 404 feature_off). Contract: docs/native-contracts/pace-band-extras.md.
  */
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {

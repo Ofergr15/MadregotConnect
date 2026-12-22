@@ -4,7 +4,8 @@
 //   GET /api/pace-band/pack/:id/members          a pack's members, each with their effective band + source
 //   GET /api/pace-band/trainee/:id/last-runs     a trainee's last 3 planned runs: old ±10 rule → current band
 //
-// Flag `pace_band_setting` (off → 404 feature_off), staff only (403 staff_required), no writes.
+// Flag `pace_band_setting` (off → 404 feature_off), staff only (403 staff_required), no writes. The
+// last-runs view also needs the trainee-band line (403 not_your_trainee; ROLE-AUDIT S4, 22.12).
 // The route files do the session gate (resolveVerifiedCaller); everything after it is here.
 // Scoring reuses the replay's gradeTwice (lib/pace-band/replay.ts) — the same pure path
 // GET /api/plan-execution and scripts/replay-pace-band.mts grade with.
@@ -14,11 +15,13 @@ import { NextResponse } from 'next/server';
 import type { createServerClient } from '@/lib/supabase/server';
 import type { VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
-import { academyTraineesNotYours } from '@/lib/academy/pairing-server';
 import { COACH_ID } from '@/lib/constants';
 import { ACTIVITY_SELECT, type ActivityRow, type StoredPlanMatch } from '@/lib/plan-execution/resolve';
 import { isMissingTable } from '@/lib/supabase/schema-drift';
-import { DEFAULT_PACE_BAND_SEC, MAX_PACE_BAND_SEC, PACE_BAND_TABLE, bandFrom, type PaceBandScope } from './resolve';
+import { coachIdsOf } from '@/lib/academy/trainee-coaches';
+import {
+  DEFAULT_PACE_BAND_SEC, MAX_PACE_BAND_SEC, PACE_BAND_TABLE, bandFrom, isTraineeBandManager, mayWriteTraineeBand, type PaceBandScope,
+} from './resolve';
 import { gradeTwice, layersFromRows } from './replay';
 import { paceBandOn } from './server';
 import { bandErr } from './routes';
@@ -137,11 +140,10 @@ export async function traineeLastRuns(db: Db, caller: VerifiedCaller, athleteId:
     .eq('id', athleteId).eq('coach_id', COACH_ID).maybeSingle();
   if (error) throw new Error(error.message);
   if (!athlete) return bandErr(404, 'not_found');
-  // ROLE-AUDIT S4: a trainee's graded runs are their coaches' and the manager's, not any staff's.
-  // Club athletes keep the any-staff read.
-  if (caller.athleteId !== athleteId && (await academyTraineesNotYours(caller, [athleteId])).length) {
-    return bandErr(403, 'not_your_trainee');
-  }
+  // ROLE-AUDIT S4: the graded runs are the trainee's coaching record — the same line as writing
+  // their band (resolve.ts mayWriteTraineeBand). A club coach or another trainee's coach → 403.
+  const coachIds = isTraineeBandManager(caller) ? [] : await coachIdsOf(db, athleteId).catch(() => [] as string[]);
+  if (!mayWriteTraineeBand(caller, coachIds, athleteId)) return bandErr(403, 'not_your_trainee', 'Not your trainee');
   const a = athlete as AthleteRow;
   const packId = a.group_id ? String(a.group_id) : null;
 

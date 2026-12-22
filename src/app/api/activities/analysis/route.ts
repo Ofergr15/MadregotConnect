@@ -11,6 +11,7 @@ import { withServerTiming } from '@/lib/perf/server-timing';
  *
  * Same visibility as /api/activities/stream: any verified member; the heart-rate pieces only
  * for whoever may see this runner's heart-rate line.
+ * The similar sessions (the runner's comparable workouts) only for the runner and staff (ROLE-AUDIT S1).
  */
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
@@ -226,7 +227,7 @@ async function handleGET(request: Request) {
     return NextResponse.json({
       workout: shownWorkout,
       linked: extra,
-      similar: hidePace ? [] : similar,
+      similar: hidePace || !selfOrStaff ? [] : similar,
       efforts: hidePace ? [] : efforts, prs: hidePace || recordsHidden ? {} : prs,
       ...(recordsHidden && !hidePace ? { prsPaceHidden: true } : {}),
       recovery: tr && workout ? recoveries(tr, workout) : [],
