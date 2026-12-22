@@ -388,6 +388,27 @@ it('a coach whose legacy row owns a roster or run photos is not deleted with the
   expect(t().coaches).toEqual([]);
 });
 
+// The live hotfix of 22.12 (c2/hotfix-coach-delete) covers the same case on production.
+it('a coach with athletes linked, or a coach lookup that fails: nothing at all is deleted', async () => {
+  const { DELETE } = await import('@/app/api/admin/users/route');
+  const del = async () => (await DELETE(new Request(`http://x/api?id=${ME}`, { method: 'DELETE' }))).status;
+  t().coaches.push({ id: 'co', email: 'dana@example.test' });
+  row(OTHER)!.coach_id = 'co';
+  const before = JSON.stringify(t());
+  expect(await del()).toBe(409);
+  expect(JSON.stringify(t())).toBe(before);
+
+  const from = db.client.from.bind(db.client);
+  const down = { data: null, error: { code: '57014', message: 'timeout' } };
+  const spy = vi.spyOn(db.client, 'from').mockImplementation(((table: string) => (table === 'coaches'
+    ? { select: () => ({ eq: () => ({ maybeSingle: async () => down }) }) }
+    : from(table))) as never);
+  expect(await del()).toBe(500);
+  spy.mockRestore();
+  expect(JSON.stringify(t())).toBe(before);
+  expect(logins()).toHaveLength(3);
+});
+
 it('a foreign key nobody knew about: 409 in words, not a crash', async () => {
   const from = db.client.from.bind(db.client);
   (db.client as any).from = (n: string) => { const q = from(n) as any; if (n === 'athletes') q.delete = () => ({ eq: () => ({ eq: async () => ({ error: { code: '23503', message: 'violates foreign key' } }) }) }); return q; };
