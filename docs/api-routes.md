@@ -396,6 +396,7 @@ Who may call each route, and why the public ones are safe, is in `docs/route-aut
 | `/api/coach/quiet` | GET | requireStaff | dyn |  |
 | `/api/coach/roster` | GET | requireStaff | dyn 60s |  |
 | `/api/coach/volume` | GET | requireStaff | dyn |  |
+| `/api/coach/week-km` | GET | requireStaffCaller | dyn 60s |  |
 | `/api/coach/week-suggestion/[id]/approve` | POST |  | dyn |  |
 | `/api/coach/week-suggestion/[id]` | PUT |  | dyn |  |
 | `/api/coach/week-suggestion` | GET | requireStaffCaller | dyn |  |
