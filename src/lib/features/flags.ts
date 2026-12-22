@@ -65,6 +65,9 @@ export const FEATURES = {
   garmin_reauth_banner: { label: 'באנר: לחבר מחדש את גרמין', defaultEnabled: true },
   /** Native app: staff get the coach shell (CoachTabView) instead of the runner tabs. iOS build 15+. */
   native_coach: { label: 'מסכי מאמן באפליקציה', defaultEnabled: false },
+  /** TP §2 rank 1: GET /api/coach/compliance-grid — runners in the caller's staff scope × the last 7 and next 7 days,
+   *  each session coloured like the trainee board (complianceOf), grouped by pack. Resolved for the CALLER; off = 404. */
+  coach_compliance_grid: { label: 'צוות: טבלת עמידה בתוכנית לכל הקבוצות', defaultEnabled: false },
   // ── Native build 16: build-15 surfaces no Release user could reach (review-2026-11-20 gap audit).
   /** אירועים: the entry row on השבוע → events list / RSVP. */
   events: { label: 'אירועים', defaultEnabled: false },
