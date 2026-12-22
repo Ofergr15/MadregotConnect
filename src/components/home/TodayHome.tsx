@@ -16,7 +16,7 @@ import { clockPace, paceRangeText } from '@/lib/plans/session-profile';
 import { formatDurationClock } from '@/lib/workout-duration';
 import { feelPrefillOf } from '@/lib/academy/workout-extras';
 import { fetchFeedItemByActivity } from '@/lib/feed-client';
-import { packPaces, rangeBar, runClock, runVerdict, steadyTarget, type SteadyTarget } from '@/lib/home/today';
+import { packPaces, rangeBar, runClock, runVerdict, steadyTarget, todayRunCards, type SteadyTarget } from '@/lib/home/today';
 import type { PlanWeekStats } from '@/lib/athletes/plan-week';
 import type { ShareSubject } from '@/lib/share/sheet-model';
 import { WatchStatus } from '@/components/WatchStatus';
@@ -132,9 +132,10 @@ export function TodayCards({ athleteId, rsvp, rsvpForToday }: {
     runsKmByDate: { [today]: todayRuns.map((a) => (a.distance ?? 0) / 1000) },
   });
   const todaySessions = sessionsFor(today);
-  const lastRun = todayRuns[todayRuns.length - 1];
-  // The session the latest run was: the n-th run of a double is its n-th session.
-  const ranSession = lastRun ? todaySessions[Math.min(todayRuns.length, todaySessions.length) - 1] ?? null : null;
+  // Ticket 153: every run of the day, each against its own session (it used to be the last run only).
+  const runCards = todayRunCards(todayRuns, todaySessions);
+  const lastRun = runCards[runCards.length - 1]?.run;
+  const ranSession = runCards[runCards.length - 1]?.session ?? null;
   const notes = (next?.session ?? ranSession)?.daySession?.notes?.trim();
 
   const detailFor = (x: WeekSession): WorkoutDetailSession => {
@@ -167,9 +168,9 @@ export function TodayCards({ athleteId, rsvp, rsvpForToday }: {
   return (
     <div className="space-y-3">
       <OpenPolls />
-      {lastRun && (
-        <RunResult run={lastRun} session={ranSession} lane={week.lane ?? null} packIndex={packIndex} onShare={() => openShare(lastRun.id)} />
-      )}
+      {runCards.map(({ run, session }) => (
+        <RunResult key={run.id} run={run} session={session} lane={week.lane ?? null} packIndex={packIndex} onShare={() => openShare(run.id)} />
+      ))}
 
       {next && (!lastRun || next.date !== today || (next.index > 1 && !next.session.optional)) && !(teamTomorrow && next.date === tomorrow) && (
         <SessionCard
