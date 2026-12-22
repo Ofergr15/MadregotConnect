@@ -87,3 +87,15 @@ A row is deleted only after Garmin deleted the workout or answered 404; one call
 400 ms apart, 40 per run, the rest `deferred`. Dry run: no Garmin call, no row change, no audit.
 Audit: `app_settings` key `club_week_cleanup_audit` (newest 100: when, who, source
 admin/cron, counts). Every admin run is audited; a cron run only when it did something; a push never (dry run only).
+
+## Publishing from the plan builder (`/api/plan-builder/*`)
+
+The same rule, through the same `clubPaceGroupOf`: the club week's watches, push messages, `notified` /
+`pushed`, and the week's `audience` counts are of runners in pace groups 1–3 only. A club runner who is
+also a trainee is in their pack and gets it, without pace alarms; a day their coach made personal stays
+theirs. A trainee's own week is unchanged.
+
+A week written in the web planner opens in the builder with every pack's paces. If the packs' weeks are
+not one week at three paces, saving or publishing over it is
+`422 { "error": "<Hebrew>", "code": "packs_differ" }` and nothing changes. Unpublishing changes only the
+week's status. Tests: `src/__tests__/planBuilderClubAudience.test.ts`.
