@@ -225,21 +225,24 @@ export async function DELETE(request: Request) {
       return NextResponse.json({ error: 'Cannot delete admin users' }, { status: 403 });
     }
 
-    // Delete all related data
-    await supabase.from('athlete_activities').delete().eq('athlete_id', id);
-    await supabase.from('workout_deliveries').delete().eq('athlete_id', id);
-
-    // If user was a coach, delete their weekly plans too
-    const { data: coachRecord } = await supabase
+    // athletes.coach_id is ON DELETE CASCADE: deleting this person's `coaches` row would delete EVERY athlete linked to it.
+    // Refused before anything is removed, also when the lookup itself fails.
+    const { data: coachRecord, error: coachError } = await supabase
       .from('coaches')
       .select('id')
       .eq('email', athlete.email)
       .maybeSingle();
-
+    if (coachError) throw coachError;
     if (coachRecord) {
-      await supabase.from('weekly_plans').delete().eq('coach_id', coachRecord.id);
-      await supabase.from('coaches').delete().eq('id', coachRecord.id);
+      return NextResponse.json(
+        { error: 'לא ניתן למחוק חשבון שמקושר לרשומת מאמן: המחיקה הייתה מוחקת גם את כל הספורטאים שמקושרים אליה.' },
+        { status: 409 },
+      );
     }
+
+    // Delete all related data
+    await supabase.from('athlete_activities').delete().eq('athlete_id', id);
+    await supabase.from('workout_deliveries').delete().eq('athlete_id', id);
 
     // Delete the athlete record
     const { error } = await supabase.from('athletes').delete().eq('id', id);
