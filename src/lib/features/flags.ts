@@ -123,7 +123,7 @@ export const FEATURES = {
   /** Native academy trainee home + coach chat send. */
   academy_trainee: { label: 'בית מתאמן אקדמיה (אפליקציה)', defaultEnabled: false },
   // ── Native admin ops (coach shell).
-  native_mgmt_entry_queue: { label: 'תור כניסה (אפליקציה)', defaultEnabled: false },
+  native_mgmt_entry_queue: { label: 'תור כניסה (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   native_mgmt_onboarding_funnel: { label: 'משפך הצטרפות (אפליקציה)', defaultEnabled: true },
   /** Includes the maintenance toggle (PUT /api/maintenance, canApprove): changes the app for everyone. */
   native_mgmt_control_room: { label: 'חדר בקרה (אפליקציה)', defaultEnabled: true },
@@ -186,9 +186,9 @@ export const FEATURES = {
   native_mgmt_day_session: { label: 'אימון איכות ויום אימון (אפליקציה)', defaultEnabled: false },
   // ── Native management screens (coach shell, read-only), iOS native-mgmt-readonly.
   native_mgmt_registrations: { label: 'אישורי הרשמה (אפליקציה)', defaultEnabled: true },
-  native_mgmt_groups: { label: 'קבוצות וחברים (אפליקציה)', defaultEnabled: false },
-  native_mgmt_roles: { label: 'תפקידים וניתוב התראות (אפליקציה)', defaultEnabled: false },
-  native_mgmt_scheduled: { label: 'התראות מתוזמנות (אפליקציה)', defaultEnabled: false },
+  native_mgmt_groups: { label: 'קבוצות וחברים (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
+  native_mgmt_roles: { label: 'תפקידים וניתוב התראות (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
+  native_mgmt_scheduled: { label: 'התראות מתוזמנות (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   // Gates the native PlanEdit, which writes PUT /api/plans and bypasses weekly_plan_versions.
   // Keep OFF until PlanEdit moves onto /api/plan-builder/* (the single writer) or is removed.
   native_mgmt_staff_week: { label: 'תוכנית שבוע לצוות (אפליקציה) — לא להפעיל עדיין', defaultEnabled: false },
@@ -213,12 +213,12 @@ export const FEATURES = {
   native_benefits: { label: 'הטבות (אפליקציה)', defaultEnabled: false },
   native_club_stories: { label: 'סטוריז מועדון (אפליקציה)', defaultEnabled: false },
   native_core_perks: { label: 'הטבות ליבה (אפליקציה)', defaultEnabled: false },
-  native_mgmt_access: { label: 'ניהול גישה (אפליקציה)', defaultEnabled: false },
-  native_mgmt_birthdays: { label: 'ימי הולדת (אפליקציה)', defaultEnabled: false },
+  native_mgmt_access: { label: 'ניהול גישה (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
+  native_mgmt_birthdays: { label: 'ימי הולדת (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   // כספים (b22, native Features/Finance): manager-only finance screen — GET /api/admin/finance, POST /api/admin/finance/remind.
   native_mgmt_finance: { label: 'כספים (אפליקציה)', defaultEnabled: false },
   native_mgmt_content: { label: 'ניהול תוכן (אפליקציה)', defaultEnabled: false },
-  native_mgmt_pack_moves: { label: 'העברות בין דבוקות (אפליקציה)', defaultEnabled: false },
+  native_mgmt_pack_moves: { label: 'העברות בין דבוקות (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   native_mgmt_pain: { label: 'דיווחי כאב (אפליקציה)', defaultEnabled: false },
   native_mgmt_people: { label: 'אנשים (אפליקציה)', defaultEnabled: false },
   native_mgmt_plan_builder: { label: 'בונה תוכניות (אפליקציה)', defaultEnabled: false },
@@ -456,10 +456,10 @@ export const FEATURES = {
   native_release_approval: { label: 'מה חדש: אישור הגרסה הבאה (אפליקציה)', defaultEnabled: false },
   /** 03.12 (native, H5, PWA gap 30): ניהול › the entry queue searches by name or email, and the journey's
    *  "choose group and approve" opens it pre-searched. Local over GET api/admin/entry-queue. Off = no search. */
-  native_entry_queue_search: { label: 'תור הכניסה: חיפוש לפי שם או מייל (אפליקציה)', defaultEnabled: false },
+  native_entry_queue_search: { label: 'תור הכניסה: חיפוש לפי שם או מייל (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   /** 03.12 (native, H6, PWA gap 25): ניהול › roles › a role holder → "send the notification again" and when it last
    *  went out (POST api/admin/roles action "notify", lastNotifiedAt). Off = no resend. */
-  native_roles_resend_push: { label: 'תפקידים: שליחת התראת התפקיד שוב (אפליקציה)', defaultEnabled: false },
+  native_roles_resend_push: { label: 'תפקידים: שליחת התראת התפקיד שוב (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   /** 03.12 (native, H7, PWA gap 7): who clapped — the feed card's faces + names line from `likePreview`, and the full
    *  list sheet (GET api/feed/likes). Off = count only. */
   native_feed_likers: { label: 'פיד: מי מחא כפיים (אפליקציה)', defaultEnabled: false },
@@ -766,7 +766,7 @@ export const FEATURES = {
   /** Native (with #459): quiet management home — fewer nudges for staff. */
   native_mgmt_quiet: { label: 'ניהול: מסך בית שקט', defaultEnabled: false },
   /** Native (build 41): join requests show applicants still in progress. */
-  native_joiners_in_progress: { label: 'בקשות הצטרפות: גם מי שבתהליך', defaultEnabled: false },
+  native_joiners_in_progress: { label: 'בקשות הצטרפות: גם מי שבתהליך', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   /** 13.12 (native r-club-day-bars): the club tab's stacked per-pack day bars + the Monday "new week" line, drawn
    *  from `groupDayKm` / `lastWeek` on GET /api/groups/leaderboard (#562, additive, no gate). Client-only switch: the
    *  server never reads it; off = the board as before. docs/native-contracts/club-board-days.md. */
@@ -796,7 +796,7 @@ export const FEATURES = {
    *  separate lists) + POST /api/admin/joiners/remind (the stage's existing reminder, once per person per Israel
    *  day). Approvers / super user only; per caller; off = 404 on both, and /dashboard/onboarding-funnel as before.
    *  lib/onboarding/in-progress.ts, docs/native-contracts/joiners-in-progress.md. */
-  joiners_in_progress: { label: 'מצטרפים: רשימת "בדרך" ותזכורת לכל מי שנספר למעלה', defaultEnabled: false },
+  joiners_in_progress: { label: 'מצטרפים: רשימת "בדרך" ותזכורת לכל מי שנספר למעלה', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   /** SC-4 (15.12 gaps): a runner gets their OWN official race result (kind race_official_result_self, category `events`
    *  — there is no `races` category) once, when the chip time is first recorded (cron job or staff paste,
    *  lib/race-live/official-results-server.ts recordOfficialResult). Only that runner; the staff push is unchanged.
@@ -968,8 +968,12 @@ export const FEATURE_KEYS = Object.keys(FEATURES) as FeatureKey[];
  * 22.12 role sweep takes that as a door (הרשמות in search and the inbox, for anybody). So for these keys the DEFAULT
  * counts only for the people the screen's own route answers. A row in `feature_enablements` is not touched by this:
  * on or off, it wins as always. The routes keep their own checks; this only decides who is told "on".
+ *
+ * 23.12 (finished work is on by default): the narrower audiences. `member` = anyone but a viewer or U21 account;
+ * `coach` = club coach or admin, not an academy-only coach; `admin_approver` = an admin who may also approve (the route
+ * asks for both); `academy_manager` = academy manager or admin.
  */
-export type DefaultAudience = 'staff' | 'academy' | 'approver' | 'admin';
+export type DefaultAudience = 'staff' | 'academy' | 'approver' | 'admin' | 'member' | 'coach' | 'admin_approver' | 'academy_manager';
 export const DEFAULT_AUDIENCE: Partial<Record<FeatureKey, DefaultAudience>> = {
   coach_compliance_grid: 'staff',
   coach_workouts_table: 'staff',
@@ -978,6 +982,17 @@ export const DEFAULT_AUDIENCE: Partial<Record<FeatureKey, DefaultAudience>> = {
   academy_monitoring_v1: 'academy',
   native_mgmt_v4_parity: 'staff',
   native_mgmt_registrations: 'approver',
+  native_mgmt_entry_queue: 'approver',
+  native_entry_queue_search: 'approver',
+  native_joiners_in_progress: 'approver',
+  joiners_in_progress: 'approver',
+  native_mgmt_pack_moves: 'coach',
+  native_mgmt_groups: 'coach',
+  native_mgmt_roles: 'admin',
+  native_roles_resend_push: 'admin',
+  native_mgmt_access: 'admin',
+  native_mgmt_birthdays: 'admin',
+  native_mgmt_scheduled: 'admin_approver',
   native_mgmt_onboarding_funnel: 'approver',
   native_mgmt_numbers: 'admin',
   native_mgmt_control_room: 'admin',
@@ -998,6 +1013,10 @@ export function defaultReaches(feature: FeatureKey, c: AudienceCaller): boolean 
   if (audience === 'staff') return c.isStaff;
   if (audience === 'approver') return !!c.canApprove;
   const holds = (role: string) => c.role === role || !!c.roles?.includes(role);
+  if (audience === 'member') return c.isStaff || !(holds('viewer') || holds('u21'));
+  if (audience === 'coach') return holds('coach') || holds('admin');
+  if (audience === 'admin_approver') return holds('admin') && !!c.canApprove;
+  if (audience === 'academy_manager') return holds('academy_manager') || holds('admin');
   if (audience === 'academy') return holds('academy_coach') || holds('academy_manager') || holds('admin');
   return holds('admin');
 }

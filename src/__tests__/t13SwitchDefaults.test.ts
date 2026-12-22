@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb } from './helpers/memory-db';
+import { flagsOn } from './helpers/flags-on';
 import { COACH_ID } from '@/lib/constants';
 import { DEFAULT_AUDIENCE, FEATURES, defaultReaches, type EnablementRow, type FeatureKey } from '@/lib/features/flags';
 
@@ -91,7 +92,7 @@ async function onFor(u: User): Promise<FeatureKey[]> {
 describe('T-13 defaults', () => {
   it('the ten approved switches are on, and each has an audience', () => {
     for (const k of ON) expect(FEATURES[k].defaultEnabled, k).toBe(true);
-    expect(Object.keys(DEFAULT_AUDIENCE).sort()).toEqual([...ON].sort());
+    expect(Object.keys(DEFAULT_AUDIENCE).sort()).toEqual([...ON, ...Object.entries(flagsOn()).filter(([, a]) => a !== 'everyone').map(([k]) => k)].sort());
   });
 
   it('money, the pain pages and the people page stay off', () => {

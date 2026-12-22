@@ -1,0 +1,13 @@
+{
+  "native_mgmt_entry_queue": "approver",
+  "native_entry_queue_search": "approver",
+  "native_joiners_in_progress": "approver",
+  "joiners_in_progress": "approver",
+  "native_mgmt_pack_moves": "coach",
+  "native_mgmt_groups": "coach",
+  "native_mgmt_roles": "admin",
+  "native_roles_resend_push": "admin",
+  "native_mgmt_access": "admin",
+  "native_mgmt_birthdays": "admin",
+  "native_mgmt_scheduled": "admin_approver"
+}
