@@ -20,6 +20,8 @@ import { WATCH_RESULTS_KEY, statusOf, summarize, withResults, type PushOutcome, 
 import { pushWeekToAthlete, type PushResult } from '@/lib/garmin/push-week';
 import { appleCandidates, deliverWeek, resolveWatchProvider } from '@/lib/watch';
 import { academyTraineesNotYours } from '@/lib/academy/pairing-server';
+import { membershipFor } from '@/lib/auth/membership';
+import { heldRoles, holdsStaffRole } from '@/lib/auth/roles';
 
 // One request carries a whole pace group — every athlete in it, up to 7 workouts
 // each — and each workout costs two serial Garmin calls plus a read-back per
@@ -28,6 +30,12 @@ export const maxDuration = 300;
 
 /** Athletes delivered at once on the whole-week path. Each has their own Garmin account. */
 const AT_ONCE = 3;
+
+/** Why somebody still waiting for approval is left out — the `skipped` value in the results. */
+const NOT_APPROVED = 'not-approved' as const;
+/** Not let into the club yet: nothing goes to their watch, as on the Saturday screen (lib/week-setup/watch-batches). */
+const isWaiting = (a: { status?: string | null; approved?: boolean | null; role?: string | null; extra_roles?: string[] | null; is_super_user?: boolean | null }) =>
+  membershipFor(a, a.is_super_user === true || holdsStaffRole(heldRoles(a.role, a.extra_roles))) === 'pending';
 
 interface Batch { workouts: ParsedWorkout[]; athleteIds: string[]; removedKeys?: string[] }
 type GroupRow = { id: string; pace_profile: { marathonGoal?: string | number | null } | null; created_at?: string | null };
@@ -78,7 +86,7 @@ export async function POST(req: NextRequest) {
 
     const primary = await supabase
       .from('athletes')
-      .select('id, name, email, garmin_auth, is_academy, group_id, groups!group_id(pace_profile)')
+      .select('id, name, email, garmin_auth, is_academy, group_id, status, approved, role, extra_roles, is_super_user, groups!group_id(pace_profile)')
       .in('id', jobs.flatMap((b) => b.athleteIds))
       .eq('status', 'active');
 
@@ -109,7 +117,9 @@ export async function POST(req: NextRequest) {
     // a plan saved before the write paths normalized, that's no key at all. The
     // keys are deterministic, so normalizing again is a no-op on anything that
     // already has them. See lib/plans/normalize-plan.ts.
-    const found = athletes;
+    // Staff pick people who are in; a request that names somebody still waiting is not obeyed for them.
+    const waiting = athletes.filter(isWaiting);
+    const found = athletes.filter((a) => !waiting.includes(a));
     // A club week goes to the watch with every pack's pace on each step, not only the
     // runner's own (lib/plans/watch-paces.ts). The packs' copies are the saved plan's.
     // Best effort: without it the watch shows the runner's own pace, as before —
@@ -163,7 +173,8 @@ export async function POST(req: NextRequest) {
       }));
       return groupSources;
     };
-    const skipped: Array<{ athleteId: string; athleteName: string; status: 'skipped'; skipped: typeof NOT_IN_PACE_GROUP }> = [];
+    const skipped: Array<{ athleteId: string; athleteName: string; status: 'skipped'; skipped: typeof NOT_IN_PACE_GROUP | typeof NOT_APPROVED }> =
+      waiting.map((a) => ({ athleteId: a.id, athleteName: a.name, status: 'skipped', skipped: NOT_APPROVED }));
     let eligible = found;
     if (clubWeek) {
       let sources: PaceGroupSource[];
