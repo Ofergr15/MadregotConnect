@@ -6,7 +6,7 @@ import { REASON_CODES, type LifecycleAction, type LifecycleEventKind, type Reaso
 //  - the shapes the PWA reads from GET/POST /api/admin/members/[id]/lifecycle and the
 //    additive fields on GET /api/admin/onboarding-funnel (all optional: flag off = absent);
 //  - which actions a staff member is offered (left / returned-from-left: admin only,
-//    the same gate as the soft remove; paused / injured / returned-from-pause: any staff);
+//    the same gate as the soft remove; paused / injured / returned-from-pause: every staff role);
 //  - when the section hides (404 flag off, 503 migration_pending), error code → message key.
 // ═════════════════════════════════════════════════════════════════════════════
 

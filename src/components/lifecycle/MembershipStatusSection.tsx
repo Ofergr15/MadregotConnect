@@ -70,7 +70,7 @@ export function MembershipStatusSection({ athleteId, name, onChanged }: { athlet
   };
 
   const confirmText = (a: LifecycleAction) =>
-    t(`confirm.${a === 'returned' && stand === 'left' ? 'returnedFromLeft' : a}` as never, { name: name || '—' });
+    t(`confirm.${a === 'returned' && stand === 'left' ? 'returnedFromLeft' : a}` as 'confirm.left', { name: name || '—' });
 
   return (
     <section className="mt-5" dir="rtl" data-testid="membership-status" aria-labelledby={`lc-title-${athleteId}`}>
