@@ -59,7 +59,7 @@ beforeEach(() => {
       plan_edit_locks: ['week_start', 'athlete_id', 'editor_id', 'editor_name', 'heartbeat_at'],
       plan_push_status: ['athlete_id', 'version_id', 'state', 'error_code', 'error', 'attempts', 'retry_at', 'updated_at'],
       athletes: ['id', 'name', 'status', 'garmin_auth', 'has_garmin', 'is_academy', 'group_id', 'notification_prefs'],
-      groups: ['id', 'name', 'pace_profile'],
+      groups: ['id', 'coach_id', 'name', 'pace_profile', 'created_at'],
     },
   });
   db.tables.athletes.push({ id: 'runner', name: 'R', status: 'active', garmin_auth: {}, is_academy: false, group_id: null });
