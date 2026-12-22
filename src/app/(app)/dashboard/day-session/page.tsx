@@ -6,7 +6,7 @@ import { useTranslations } from 'next-intl';
 import { Plus, X } from 'lucide-react';
 import { apiHeaders, useApi } from '@/lib/api';
 import { addDaysToDateStr, cn, israelNow, israelToday } from '@/lib/utils';
-import { Switch } from '@/components/ui';
+import { LoadError, Switch } from '@/components/ui';
 import type { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 import {
   BarButton, CARD, FlowOverlay, FlowScreen, PrimaryButton, RICH, SectionLabel, kmText,
@@ -171,6 +171,10 @@ export default function DaySessionPage() {
   };
 
   const forbidden = (loadError as { status?: number } | undefined)?.status === 403;
+  // Any other failure for the chosen date (500, network, timeout) is not "no session that
+  // day": opening the empty form would let the coach write over a session we could not read
+  // (ticket 123). Say it failed and offer a retry until the date has really loaded.
+  const loadFailed = !!loadError && !forbidden && loaded === undefined;
   const notSetUp = loaded?.setup === false;
   const alreadySent = !!existing?.notifiedAt;
 
@@ -335,6 +339,16 @@ export default function DaySessionPage() {
       {confirmUi}
         <FlowScreen title={t('formTitle')} leading={<BarButton onClick={close}>{t('cancel')}</BarButton>} trailing={exitButton}>
           <p className={cn(CARD, 'p-4 text-sm font-bold text-ink-700')}>{t('noAccess')}</p>
+        </FlowScreen>
+      </FlowOverlay>
+    );
+  }
+
+  if (loadFailed && (step === 1 || step === 2)) {
+    return (
+      <FlowOverlay label={t('formTitle')}>
+        <FlowScreen title={t('formTitle')} leading={<BarButton onClick={() => setStep('list')}>‹ {t('listBack')}</BarButton>} trailing={exitButton}>
+          <LoadError onRetry={() => { void mutate(); }} />
         </FlowScreen>
       </FlowOverlay>
     );
