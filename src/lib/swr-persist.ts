@@ -131,6 +131,16 @@ function sameOrFuller(owner: string, current: string): boolean {
   return !!(idB || emailB);
 }
 
+/**
+ * D-09: whether answers read for `owner` may still be shown to `current` — the same
+ * person, at most with a key filled in (sameOrFuller). '' on either side is nobody, so
+ * an answer read signed out is never kept for a sign-in, nor the other way round.
+ */
+export function samePerson(owner: string, current: string): boolean {
+  if (!owner || !current) return owner === current;
+  return owner === current || sameOrFuller(owner, current);
+}
+
 /** Every live provider's "the person signed out" hook (see clearPersistedSWRCache). */
 const liveProviders = new Set<() => void>();
 
