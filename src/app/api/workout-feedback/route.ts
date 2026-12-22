@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { parseJsonBody } from '@/lib/api/parse-body';
 import { createServerClient } from '@/lib/supabase/server';
+import { coachReplyName } from '@/lib/feedback/coach-reply-name';
 import { feedbackAlertCopy } from '@/lib/notifications/copy';
 import { notifyStaff } from '@/lib/notifications/staff';
 import { feedbackRecipients } from '@/lib/notifications/feedback-recipients';
@@ -12,7 +13,6 @@ import { academyThreadUrl } from '@/lib/academy/deep-links';
 import { requireCallerForAthlete, requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { parseFeedbackInput } from '@/lib/feedback-scales';
 import { fetchAllRows } from '@/lib/supabase/paginate';
-import { coachReplyName } from '@/lib/feedback/coach-reply-name';
 
 /** A `workout_feedback` row as baseCols() reads it, with the athlete embed. */
 interface FeedbackDbRow {

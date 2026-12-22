@@ -55,7 +55,7 @@ const handled = async (ids: string[]) => (await import('@/app/api/workout-feedba
 describe('the answer says which coach wrote it', () => {
   it('the runner and staff read the name; the email is never in the answer', async () => {
     for (const who of [['run', 'runner'], ['c2', 'coach']] as const) {
-      as(...who);
+      as(who[0], who[1]);
       for (const res of [await readOne(), await thread('fbRun')]) {
         expect(res.status).toBe(200);
         const text = await res.text();
