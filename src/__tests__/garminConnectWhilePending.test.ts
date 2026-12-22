@@ -80,7 +80,7 @@ function request(path: string, init: { method?: string; body?: unknown; viewAs?:
     ...(init.body ? { body: JSON.stringify(init.body) } : {}),
   });
 }
-const callSso = (viewAs?: string) => sso(request('garmin/sso', { viewAs }));
+const callSso = (viewAs?: string) => sso(request('garmin/sso?return=garmin', { viewAs }));
 const callTicket = () => ticket(request('garmin/ticket', { method: 'POST', body: { ticket: 'ST-12345678-abc' } }));
 
 const PENDING = { status: 'invited', approved: false };

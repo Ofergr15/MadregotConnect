@@ -4,7 +4,7 @@ import { join } from 'path';
 import {
   buildDataSourcesPayload,
   disconnectPatch,
-  garminNativeServiceUrl,
+  GARMIN_RETURN,
   garminSsoSignInUrl,
   isPlausibleGarminTicket,
   nativeState,
@@ -70,10 +70,11 @@ describe('native data sources — disconnect', () => {
 });
 
 describe('native data sources — SSO and Strava handoff', () => {
-  it('service URL is server-fixed and embedded in the sign-in URL', () => {
-    const svc = garminNativeServiceUrl('https://www.madregot.app/');
-    expect(svc).toBe('https://www.madregot.app/api/garmin/sso-callback/app');
-    expect(new URL(garminSsoSignInUrl(svc)).searchParams.get('service')).toBe(svc);
+  // Changed on purpose 23.12: it used to be our own callback, and Garmin's token service refuses every
+  // ticket issued for an address that is not Garmin's.
+  it("the sign-in page comes back to Garmin's own address, fixed by the server", () => {
+    expect(new URL(GARMIN_RETURN).host).toBe('sso.garmin.com');
+    expect(new URL(garminSsoSignInUrl()).searchParams.get('service')).toBe(GARMIN_RETURN);
   });
   it('shape-checks tickets', () => {
     expect(isPlausibleGarminTicket('ST-0123456-abcdefGHIJ-cas')).toBe(true);
