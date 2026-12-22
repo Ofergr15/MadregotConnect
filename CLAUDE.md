@@ -1119,6 +1119,8 @@ already working in there.
 
 **Docs:** `docs/academy-feature.md` is a genuinely useful design doc with a
 file-by-file seam map. `GROUPS_REDESIGN_SUMMARY.md` covers the pace-offset group model.
+**Face recognition:** read `docs/face-recognition-legal-requirements.md` (legal and App Store checklist,
+not legal advice) and the design `docs/reviews/face-recognition-2026-12-15.md` before any face work.
 
 <!-- BEGIN:nextjs-agent-rules -->
 
