@@ -7,6 +7,8 @@ import { normalizeWorkoutParts } from '@/lib/plans/normalize-plan';
 import { withGroupPaces } from '@/lib/plans/watch-paces';
 import { paceGroupKeyFor } from '@/lib/plans/pace-group';
 import { pushWeekToAthlete } from '@/lib/garmin/push-week';
+import { loadAcademySettings } from '@/lib/academy/settings-server';
+import { decidePaceTarget, loadPaceAlertsPrefs } from '@/lib/academy/pace-alerts';
 import { planWeekStartOf } from '@/lib/utils';
 import type { ParsedWorkout } from '@/lib/ai/types';
 
@@ -67,9 +69,12 @@ export async function resendOwnDay(athleteId: string, date: string, supabase: Db
   if (!day.length) return { status: 'no-workout' };
 
   const individualWeek = plan === individual;
+  // The one decision (lib/academy/pace-alerts.ts): the trainee's own answer, else the
+  // academy setting; never on the club's week.
+  const [{ paceAlerts }, prefs] = await Promise.all([loadAcademySettings(), loadPaceAlertsPrefs(supabase, [athleteId])]);
   const result = await pushWeekToAthlete({
     supabase, athlete: athlete as never, plannedWorkouts: day, weekStartDate, planId: plan.id,
-    paceTarget: individualWeek && !!athlete.is_academy,
+    paceTarget: decidePaceTarget({ isAcademy: athlete.is_academy, pref: prefs.get(athleteId), academyPaceAlerts: paceAlerts, veto: !individualWeek }),
     notify: false, // they are holding the phone that just did it
     cleanDayOnce: true,
   });

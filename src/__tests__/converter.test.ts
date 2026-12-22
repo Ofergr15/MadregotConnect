@@ -350,7 +350,9 @@ describe('convertToGarminWorkout — paceTarget on/off over a full workout', () 
 
   it('on: every pace.zone step has targetValueOne (faster, higher m/s) above targetValueTwo (slower)', () => {
     const zoned = flatten(on).filter((s) => s.targetType.workoutTargetTypeKey === 'pace.zone');
-    expect(zoned).toHaveLength(5); // warm-up, interval, recovery jog, stride, cool-down
+    // warm-up, interval, stride, cool-down. The recovery jog prints its pace but never
+    // beeps (owner, 2026-12-22: recovery/rest steps carry no target).
+    expect(zoned).toHaveLength(4);
     for (const s of zoned) {
       expect(s.targetType.workoutTargetTypeId).toBe(6);
       expect(s.targetValueOne).toBeGreaterThan(s.targetValueTwo!);
@@ -369,10 +371,12 @@ describe('convertToGarminWorkout — paceTarget on/off over a full workout', () 
     expect(interval.targetValueOne).toBeCloseTo(1000 / 241, 6); // m/s, not s/km
   });
 
-  it('on: a paced recovery jog inside a repeat is easy (±5%), not work', () => {
+  it('on: a paced recovery jog inside a repeat carries NO zone (no beep between reps), pace kept as text', () => {
     const jog = on[1].workoutSteps![1];
-    expect(jog.targetValueOne).toBeCloseTo(paceToMetersPerSecond(342));
-    expect(jog.targetValueTwo).toBeCloseTo(paceToMetersPerSecond(378));
+    expect(jog.targetType.workoutTargetTypeKey).toBe('no.target');
+    expect(jog.targetValueOne).toBeUndefined();
+    expect(jog.targetValueTwo).toBeUndefined();
+    expect(jog.description).toBe('6:00');
   });
 
   it('on: the unpaced walk inside the repeat stays no.target', () => {

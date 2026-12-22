@@ -16,6 +16,7 @@ import { toBand, bandMeaning } from '@/lib/academy/bands';
 import { thresholdPaceSec } from '@/lib/academy/tests';
 import { loadPaceUpdateCard } from '@/lib/academy/coach-tools-server';
 import { traineePlanRow } from '@/lib/academy/me-plan-row';
+import { loadPaceAlertsPref } from '@/lib/academy/pace-alerts';
 import { loadCoachRows, loadGoalCharacterization, loadJourneyActivities, loadTraineeUnread, type GoalCharacterization } from '@/lib/academy/me-reads';
 import { RACE_RESULT_WINDOW_DAYS, distanceForKind, pickRaceRun } from '@/lib/academy/goal';
 import {
@@ -240,13 +241,15 @@ export async function GET(request: Request) {
     // The three reads left after the batch above don't depend on each other, so they
     // overlap too: the plan basis (needs the test), the coach's phone (a coach only), and
     // the race-result prompt (needs the characterization). Each was its own round trip.
-    const [basis, phone, raceResult] = await Promise.all([
+    const [basis, phone, raceResult, paceAlerts] = await Promise.all([
       rows.length ? loadPlanBasis(supabase, athleteId, weekStart, sizeT).catch(() => null) : Promise.resolve(null),
       viewerIsOther
         ? supabase.from('athletes').select('phone').eq('id', athleteId).maybeSingle<{ phone: string | null }>()
           .then((res) => res.data?.phone ?? null)
         : Promise.resolve(undefined),
       raceResultPrompt(supabase, athleteId, characterization, today),
+      // "Beep on pace" (migration 457): the trainee's own answer; read-only for their coach.
+      loadPaceAlertsPref(supabase, athleteId),
     ]);
     const referenceSec = basis?.referenceSec ?? sizeT ?? DISPLAY_REFERENCE;
     const sized = rows.map(w => boardRow(w, today, sessionSize(w.detail?.workout.steps, referenceSec, basis?.drawAtSec ?? referenceSec), {
@@ -334,6 +337,7 @@ export async function GET(request: Request) {
         testThresholdSec: testThreshold,
       }), paceUpdate.adjust),
       paceUpdate: paceUpdate.card,
+      paceAlertsPref: paceAlerts.pref,
       bandMeaning: bandMeaning(band),
       km: { weeks: chartWeeks, plannedKm, avgKm: kmAverage(chartWeeks) },
       week: {

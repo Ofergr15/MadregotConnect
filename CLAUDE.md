@@ -999,7 +999,11 @@ matters: `ConvertOptions.paceTarget`.
 - **On (academy athletes):** emits a Garmin `pace.zone` target — the watch beeps when
   the runner drifts off pace.
 
-Set per-athlete from `is_academy` in `POST /api/garmin/push-workouts`.
+Set per-athlete by ONE function, `decidePaceTarget` (`src/lib/academy/pace-alerts.ts`), on
+every push path: `is_academy` AND the trainee's own answer `athletes.pace_alerts_pref`
+(migration 457; false = info-only, null = the academy setting `paceAlerts`), with each
+path's safety veto (club week, unpriced paces) winning over a yes. On, every rep inside a
+repeat group carries its own range; rest/recovery steps never get a zone.
 
 ## Monitoring
 

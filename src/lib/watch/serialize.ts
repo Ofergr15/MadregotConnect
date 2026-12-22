@@ -170,7 +170,9 @@ function buildStep(
     const lo = Math.min(pace.min, pace.max);
     const hi = Math.max(pace.min, pace.max);
     target.pace = { minSecPerKm: lo, maxSecPerKm: hi };
-    if (opts.alerts) {
+    // No alarm on a rest or recovery step, the same rule as the Garmin converter: the
+    // pace stays the step's target text, the beep is for the reps (owner, 2026-12-22).
+    if (opts.alerts && step.type !== 'rest' && step.type !== 'recovery') {
       let fast = lo;
       let slow = hi;
       if (fast === slow) {

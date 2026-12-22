@@ -106,6 +106,12 @@ export interface HomeRaceResult {
 export interface TraineeHome {
   isMember: boolean;
   weekStart: string;
+  /**
+   * "Beep on pace" (athletes.pace_alerts_pref, migration 457): true = pace range per rep with
+   * alarms, false = info-only pace, null = not answered (the academy setting decides). The
+   * trainee changes it with POST /api/academy/me/pace-alerts; a coach only reads it here.
+   */
+  paceAlertsPref?: boolean | null;
   /** What the tests allow (test-state.ts): 7ג's "ממתין לאישור", "צריך טסט של 30 דקות", "טסט ישן". */
   test?: TestState;
   athlete?: {

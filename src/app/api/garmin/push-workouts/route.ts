@@ -1,3 +1,4 @@
+import { decidePaceTarget, loadPaceAlertsPrefs } from '@/lib/academy/pace-alerts';
 import { loadQualityWorkout } from '@/lib/quality-session/server';
 import { NextRequest, NextResponse, after } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
@@ -202,6 +203,8 @@ export async function POST(req: NextRequest) {
 
     // Academy pace-zone alerts are on by default but coach-toggleable in settings.
     const { paceAlerts } = await loadAcademySettings();
+    // Each academy trainee's own "beep on pace" answer (lib/academy/pace-alerts.ts).
+    const prefs = await loadPaceAlertsPrefs(supabase, tasks.map((t) => t.athlete.id));
 
     // Which watch each athlete's week goes to (lib/watch). An athlete with a Garmin
     // link is decided off their row alone and goes down the exact path below; only
@@ -247,7 +250,12 @@ export async function POST(req: NextRequest) {
       // pack's pace as a pace-zone TARGET on every step, so the watch showed "4:35"
       // as the step's number and the three-pack text "4:15 (4:25) ((4:35))" only as
       // a note (Ofer, 2026-10-11). Alarms belong to a trainee's own academy week.
-      const paceTarget = !clubWeek && !!(athlete as any).is_academy && paceAlerts && paceAlertsAllowed !== false;
+      const paceTarget = decidePaceTarget({
+        isAcademy: (athlete as any).is_academy,
+        pref: prefs.get(athlete.id),
+        academyPaceAlerts: paceAlerts,
+        veto: clubWeek || paceAlertsAllowed === false,
+      });
       // The delivery itself lives in lib/garmin/push-week.ts — the athlete's own
       // one-tap push (POST /api/my-watch) calls the same function, so there is one
       // set of rules about when a delivery may be called a success.
