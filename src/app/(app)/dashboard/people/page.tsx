@@ -13,6 +13,7 @@ import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { EmptyState, Sheet, Skeleton } from '@/components/ui';
 import { teammateHref } from '@/lib/athletes/profile-link';
 import { israelDateOf } from '@/lib/reports/last-7-days';
+import { MembershipStatusSection } from '@/components/lifecycle/MembershipStatusSection';
 import { PackMoveToast, PackSwitchSheet, laneOf, usePackMove, type PackGroup } from '@/components/packs/PackSwitch';
 import { personMatches } from '@/lib/search/match';
 import {
@@ -321,6 +322,9 @@ function FaceCard({ person: p, today, packLabel, onPack, onDone }: {
         )}
       </div>
       {sent === 'fail' && <p className="mt-2 text-center text-xs font-semibold text-accent-red">{t('actFailed')}</p>}
+
+      {/* סטטוס חברות (member_lifecycle; hidden while the flag is off): tenure, history, left / paused / returned. */}
+      {!waiting && <MembershipStatusSection athleteId={p.id} name={p.name} onChanged={onDone} />}
 
       {/* Managing the account — what the old roster (ספורטאים) held (2026-10-20). */}
       {!waiting && <AccountSection person={p} onDone={onDone} />}

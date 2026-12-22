@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl';
 import { apiHeaders, useApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { useConfirm } from '@/components/ui/ConfirmStrip';
+import { MembershipStatusSection } from '@/components/lifecycle/MembershipStatusSection';
 import { FOLLOWUP_STATUSES, type FollowupStatus } from '@/lib/feedback/pain-followup';
 import { NOTE_MAX, errorKey, followupsFor, shortDate, showStaffPanel, type FollowupItem, type MeLite } from '@/lib/coach/staff-athlete-view';
 
@@ -25,7 +26,7 @@ async function send(url: string, method: string, body?: unknown): Promise<{ ok: 
 }
 const failed = { ok: false, status: 0 };
 
-export function StaffAthletePanel({ athleteId, viewerId }: { athleteId: string; viewerId: string | null | undefined }) {
+export function StaffAthletePanel({ athleteId, viewerId, athleteName }: { athleteId: string; viewerId: string | null | undefined; athleteName?: string | null }) {
   const t = useTranslations('staffAthlete');
   const { data: me } = useApi<MeLite>('/api/auth/me');
   if (!showStaffPanel(me, viewerId, athleteId)) return null;
@@ -38,6 +39,8 @@ export function StaffAthletePanel({ athleteId, viewerId }: { athleteId: string; 
       </div>
       <CoachNotes athleteId={athleteId} />
       <PainFollowups athleteId={athleteId} />
+      {/* סטטוס חברות (member_lifecycle; renders nothing while the flag is off). */}
+      <MembershipStatusSection athleteId={athleteId} name={athleteName ?? ''} />
     </section>
   );
 }
