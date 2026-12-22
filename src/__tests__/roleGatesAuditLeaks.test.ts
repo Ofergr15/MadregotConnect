@@ -26,6 +26,8 @@ import { ID, callAs, routeModule, type GateRow, type RoleName } from './helpers/
  *
  * Fixed and moved out: S6 (admin/users). The roster stays staff-wide on purpose (Coach Tools
  * opens it) and the fix is field-level, email for admins only: adminUsersEmailAdminOnly.test.ts.
+ *
+ * Fixed and moved out: S8 (admin/core-runners), field-level, email for admins only; the list stays staff-wide (Coach Tools opens הגרעין): coreRunnersEmailAdminOnly.test.ts.
  */
 
 vi.mock('@/lib/maintenance', async (orig) => ({ ...(await orig<typeof import('@/lib/maintenance')>()), readMaintenance: async () => ({ on: false, allow: [] }) }));
@@ -50,8 +52,6 @@ const as = async (row: GateRow, role: RoleName) => callAs(await routeModule(row[
 
 // [audit id, row, the role that should be refused, what that role gets today, the audit's proposed fix]
 const LEAKS: Array<[string, GateRow, RoleName, number, string]> = [
-  ['S8', ['GET', 'admin/core-runners', 'admin', 200], 'coach', 200,
-    "every athlete's email and role to any staff; proposed: GET → requireAdminCaller (or drop email)"],
   ['S9', ['GET', 'admin/email-health', 'admin', 200], 'coach', 200,
     'email_log recipients to any staff; proposed: require isAdminCaller (or mask `to`)'],
   ['S10', ['GET', 'admin/people', 'admin', 200], 'coach', 200,
@@ -61,7 +61,6 @@ const LEAKS: Array<[string, GateRow, RoleName, number, string]> = [
 // Fixed leaks: the KNOWN GAP turned into a plain test, the CURRENT pin dropped.
 const FIXED: Array<[string, GateRow, RoleName]> = [
   // S11: another member's purchase history needs super or a primary admin (store/orders GET).
-  ['S11', ['GET', 'store/orders', 'admin', 200, { query: `athleteId=${ID}` }], 'coach'],
 ];
 
 describe('ROLE-AUDIT server leaks (status level)', () => {
