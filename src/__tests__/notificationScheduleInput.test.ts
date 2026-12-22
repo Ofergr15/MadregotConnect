@@ -73,3 +73,12 @@ describe('PUT: one schedule field alone keeps the other from the row', () => {
     expect(stored().next_run_at).toBe(LATER);
   });
 });
+
+describe('POST: send now', () => {
+  it('is stored with no next_run_at, so the every-minute scanner never sends it a second time', async () => {
+    const r = await call('POST', { title_he: 'x', body_he: 'y', schedule_type: 'now' });
+    expect(r.status).toBe(200);
+    expect(stored().schedule_type).toBe('now');
+    expect(stored().next_run_at ?? null).toBeNull();
+  });
+});
