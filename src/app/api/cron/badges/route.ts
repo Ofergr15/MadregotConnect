@@ -7,6 +7,7 @@ import { reconcileClubFollows } from '@/lib/follows/club-sync';
 import { cronPaused } from '@/lib/cron-pause';
 import { inBatches } from '@/lib/badges/batches';
 import { deadlineFrom, readCursor, rotateAfter, saveCursor } from '@/lib/cron/budget';
+import { isAuthorizedCron } from '@/lib/cron/auth';
 
 export const dynamic = 'force-dynamic';
 // Was 60, and the serial roster pass hit it two days running (QA 24.11 Q24-4).
@@ -29,12 +30,8 @@ const BADGES_CURSOR_KEY = 'badges_sweep_cursor';
 async function run(request: Request) {
   if (await cronPaused()) return NextResponse.json({ paused: true });
   const outOfTime = deadlineFrom();
-  const cronSecret = process.env.CRON_SECRET;
-  if (cronSecret) {
-    const auth = request.headers.get('authorization');
-    if (auth !== `Bearer ${cronSecret}`) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+  if (!isAuthorizedCron(request)) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
   const supabase = createServerClient();

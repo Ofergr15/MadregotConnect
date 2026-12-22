@@ -42,6 +42,7 @@ function table() {
   return q;
 }
 
+vi.mock('@/lib/cron/auth', async () => (await import('./helpers/legacyCronAuth')).legacyCronAuth);
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({ from: () => table() }) }));
 vi.mock('@/lib/push', () => ({ resolveAudience: async () => [{}], sendPushLocalized: (...a: unknown[]) => send(...(a as [])) }));
 vi.mock('@/lib/feed/announce', () => ({ publishAnnouncement: async () => {} }));

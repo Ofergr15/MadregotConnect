@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
 
 // The mailer's only way out. Every test asserts on it: the preview must never call it.
 const sendEmail = vi.fn(async (_p: unknown) => ({ ok: true, status: 'sent', logId: 'l1' }));
+vi.mock('@/lib/cron/auth', async () => (await import('./helpers/legacyCronAuth')).legacyCronAuth);
 vi.mock('@/lib/email/send', () => ({ sendEmail: (p: unknown) => sendEmail(p) }));
 
 const compute = vi.fn();

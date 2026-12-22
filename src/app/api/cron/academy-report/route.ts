@@ -8,6 +8,7 @@ import { cronPaused } from '@/lib/cron-pause';
 import { createServerClient } from '@/lib/supabase/server';
 import { allAcademyTraineeIds } from '@/lib/academy/book-server';
 import { sweepActivityLoads, type SweepResult } from '@/lib/academy/load-server';
+import { isAuthorizedCron } from '@/lib/cron/auth';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -29,12 +30,8 @@ export const maxDuration = 60;
  */
 async function run(request: Request) {
   if (await cronPaused()) return NextResponse.json({ paused: true });
-  const cronSecret = process.env.CRON_SECRET;
-  if (cronSecret) {
-    const authHeader = request.headers.get('authorization');
-    if (authHeader !== `Bearer ${cronSecret}`) {
-      return NextResponse.json({ error: 'Unauthorized', code: 'unauthenticated' }, { status: 401 });
-    }
+  if (!isAuthorizedCron(request)) {
+    return NextResponse.json({ error: 'Unauthorized', code: 'unauthenticated' }, { status: 401 });
   }
 
   // A failed report must not cost the trainees their nightly loads, nor the reverse.

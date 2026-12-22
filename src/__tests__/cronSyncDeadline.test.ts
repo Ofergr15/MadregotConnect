@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({ t: 1_000_000, budgets: [] as number[], ran: [] as string[] }));
 
+vi.mock('@/lib/cron/auth', async () => (await import('./helpers/legacyCronAuth')).legacyCronAuth);
 vi.mock('@/lib/cron-pause', () => ({ cronPaused: async () => false }));
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({

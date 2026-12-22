@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  * other.
  */
 
+vi.mock('@/lib/cron/auth', async () => (await import('./helpers/legacyCronAuth')).legacyCronAuth);
 vi.mock('@/lib/cron-pause', () => ({ cronPaused: async () => false }));
 const loadAcademySettings = vi.fn();
 vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: () => loadAcademySettings() }));

@@ -11,6 +11,7 @@ const NOW = Date.now();
 const ago = (days: number) => new Date(NOW - days * DAY).toISOString();
 
 const h = vi.hoisted(() => ({ db: null as null | { client: unknown }, listCalls: [] as string[] }));
+vi.mock('@/lib/cron/auth', async () => (await import('./helpers/legacyCronAuth')).legacyCronAuth);
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => h.db!.client }));
 vi.mock('@/lib/auth/self-or-staff', async (orig) => ({
   ...(await orig<typeof import('@/lib/auth/self-or-staff')>()),

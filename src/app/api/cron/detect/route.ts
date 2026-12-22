@@ -4,6 +4,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { runDetectors } from '@/lib/bugs/run';
 import { cronPaused } from '@/lib/cron-pause';
 import { sweepSilentEndpoints } from '@/lib/push-ghosts';
+import { isAuthorizedCron } from '@/lib/cron/auth';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -23,12 +24,8 @@ export const maxDuration = 60;
  */
 async function run(request: Request) {
   if (await cronPaused()) return NextResponse.json({ paused: true });
-  const cronSecret = process.env.CRON_SECRET;
-  if (cronSecret) {
-    const auth = request.headers.get('authorization');
-    if (auth !== `Bearer ${cronSecret}`) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+  if (!isAuthorizedCron(request)) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
   const supabase = createServerClient();
