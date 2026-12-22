@@ -21,11 +21,11 @@ import { deleteAuthUsersByEmail, softRemove, stravaLoginEmail } from '@/lib/admi
  *  2. `anonymise_athlete(self)` (migration 193): name, contact, avatar, provider tokens,
  *     GPS traces, feed presence and web-push subscriptions go; the run numbers stay in
  *     coach and club stats under an anonymous name. It also marks a pending request done.
- *  3. `softRemove` (lib/admin/purge-athlete): status 'removed', so every club-facing read
- *     drops them; tokens and push subscriptions again (idempotent).
- *  3b. The copies of their name, email and phone in other tables are blanked (lib/account/leftovers).
+ *  2a. The copies of their name, email and phone in other tables are blanked (lib/account/leftovers).
  *     Fails → tried twice, logged, and NOT a failed deletion: the login is gone by now, and the
  *     nightly job finds the same rows again.
+ *  3. `softRemove` (lib/admin/purge-athlete): status 'removed', so every club-facing read
+ *     drops them; tokens and push subscriptions again (idempotent).
  *  4. Face-recognition rows (athlete_faces / detected_faces) deleted.
  *  5. Native devices revoked (athlete_devices + device_tokens): no more APNs pushes and the
  *     phone's device credentials stop working.
@@ -268,11 +268,12 @@ export async function selfDeleteAccount(db: SupabaseClient, row: SelfRow, sessio
     if (rpcError) return { ok: false, error: `anonymise: ${rpcError.message}`, stravaDeauthorized, devicesRevoked: 0, authUsers: 0, failed };
   }
 
-  const soft = await softRemove(db, row.id);
-  if (!soft.ok) failed.push(`softRemove: ${soft.error}`);
-
+  // Right after the anonymise, before anything that asks whether they still have a join request waiting.
   const leftovers = [...(await eraseIdentityCopies(db, row.id)).failed, ...(await eraseSignInTraces(db, [sessionEmail, row.email]))];
   if (leftovers.length) console.error(`[account/delete] ${row.id}: copies left for the nightly job:`, leftovers.join('; '));
+
+  const soft = await softRemove(db, row.id);
+  if (!soft.ok) failed.push(`softRemove: ${soft.error}`);
 
   failed.push(...(await eraseMemberContent(db, row.id)));
 
