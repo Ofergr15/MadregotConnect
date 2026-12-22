@@ -20,6 +20,7 @@ import { hasRole } from '@/lib/auth/roles';
 import { readAcademyDeepLink, traineeTestRedirect } from '@/lib/academy/deep-links';
 import { useTraineeV2 } from '@/lib/trainee/v2';
 import { TraineeBoard } from '@/components/trainee/TraineeBoard';
+import { useWarmScreen } from '@/components/ScreenPrefetch';
 
 // The academy centre. Three audiences, three lenses off the same route:
 //
@@ -75,6 +76,16 @@ export default function AcademyPage() {
       .catch(() => setIdentityFailed(true));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [attempt]);
+
+  // Tickets 162/161: this screen's own reads used to start only once /api/auth/me had
+  // answered and the lens below was picked. The keys it asked last time (lib/screen-keys,
+  // per identity) now go out at once, beside /api/auth/me, into the SWR cache only. That
+  // is safe because nothing below reads them before `resolving` is false and the lens is
+  // known (the skeleton or the error card is all that renders until then), the server
+  // gates every one of them by the caller's own token, and a lens that changed since
+  // last time just never reads the keys it no longer asks. Not in a preview (the token
+  // is the admin's, the lens is not) and not while viewing as somebody.
+  useWarmScreen('/dashboard/academy', !previewRole);
 
   const { data: meData, isLoading: roleLoading, error: meError, mutate: retryMe } = useApi<{ role?: string; roles?: string[]; isAcademy?: boolean; academyOnly?: boolean }>(
     !previewRole && email ? '/api/auth/me' : null,
