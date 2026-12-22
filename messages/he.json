@@ -8807,6 +8807,7 @@
     "toWhom": "למי",
     "pushLabel": "התראה לטלפון",
     "pushSub": "גם בלי התראה זה עולה לפיד",
+    "pushSubPeople": "רק מי שנבחר יקבל אותה. היא לא עולה לפיד",
     "when": "מתי",
     "now": "עכשיו",
     "later": "לתזמן",
@@ -9162,6 +9163,7 @@
     "watchesResend": "לשלוח שוב רק ל־{n}",
     "watchesAgain": "לשלוח שוב לכולם",
     "watchesNoPlan": "קודם להעלות את התכנית",
+    "watchesNothing": "אין מה לשלוח: אין בתוכנית אימונים לרצים האלה",
     "pollNew": "סקר חדש",
     "pollEdit": "עריכת סקר",
     "pollQuestion": "שאלה",
@@ -13251,6 +13253,7 @@
       "statusPublished": "פורסם",
       "statusPublishedWithDraft": "פורסם, ויש טיוטה עם שינויים",
       "statusScheduled": "מתוזמן לפרסום {at}",
+      "statusLate": "היה מתוזמן ל-{at} ולא פורסם. אפשר לפרסם עכשיו או לקבוע מועד חדש.",
       "cols": {
         "day": "יום",
         "name": "אימון",

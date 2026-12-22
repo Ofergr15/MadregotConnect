@@ -242,7 +242,8 @@ describe('publishVersion', () => {
     expect(plans(MAYA)[0]).toMatchObject({ id: 'mp', parsed_workouts: body('maya') });
     expect(plans(null)).toHaveLength(1);
     expect(tables.weekly_plan_versions.find((v) => v.id === 'm1')!.state).toBe('published');
-    expect(pushed.sort()).toEqual([`${MAYA}:true`, `${NOA}:false`].sort());
+    // No pace alarms on the club's week, a trainee included (Ofer, 2026-10-11; push-workouts).
+    expect(pushed.sort()).toEqual([`${MAYA}:false`, `${NOA}:false`].sort());
   });
 });
 
@@ -267,14 +268,47 @@ describe('unpublish', () => {
 describe('runScheduledPlanPublishes', () => {
   it('a due trainee version publishes into the trainee stream, next to a due group version', async () => {
     tables.weekly_plan_versions.push(
-      ver({ id: 'g1', state: 'scheduled', publish_at: '2026-11-21T00:00:00Z', publish_opts: { notify: false, push: false, overwriteWatch: false } }),
-      ver({ id: 'm1', state: 'scheduled', athlete_id: MAYA, publish_at: '2026-11-21T00:00:00Z', publish_opts: { notify: false, push: false, overwriteWatch: false } }),
+      ver({ id: 'g1', state: 'scheduled', publish_at: '2026-11-21T23:55:00Z', publish_opts: { notify: false, push: false, overwriteWatch: false } }),
+      ver({ id: 'm1', state: 'scheduled', athlete_id: MAYA, publish_at: '2026-11-21T23:55:00Z', publish_opts: { notify: false, push: false, overwriteWatch: false } }),
     );
     const fired = await S.runScheduledPlanPublishes(db, new Date('2026-11-22T00:00:00Z'));
     expect(fired).toHaveLength(2);
     expect(plans(null)).toHaveLength(1);
     expect(plans(MAYA)).toHaveLength(1);
     expect(tables.weekly_plan_versions.every((v) => v.state === 'published')).toBe(true);
+  });
+
+  it('a plan over 12 h late is left alone: no plan, no message, no watch; a few hours late still goes out', async () => {
+    const opts = { notify: true, push: true, overwriteWatch: false };
+    const now = new Date('2026-11-22T00:00:00Z');
+    tables.weekly_plan_versions.push(
+      ver({ id: 'old', state: 'scheduled', publish_at: '2026-11-21T11:59:00Z', publish_opts: opts }),
+      ver({ id: 'm1', state: 'scheduled', athlete_id: MAYA, publish_at: '2026-10-01T18:00:00Z', publish_opts: opts }),
+    );
+    const before = JSON.stringify(tables);
+    const late: string[] = [];
+    notified.length = 0; pushed.length = 0;
+    expect(await S.runScheduledPlanPublishes(db, now, async (v) => { late.push(v.id); })).toEqual([]);
+    expect(late).toEqual(['old', 'm1']);
+    expect([notified, pushed]).toEqual([[], []]);
+    expect(JSON.stringify(tables)).toBe(before);
+
+    // Exactly 12 hours is still on time.
+    tables.weekly_plan_versions[0].publish_at = '2026-11-21T12:00:00Z';
+    expect(await S.runScheduledPlanPublishes(db, now)).toHaveLength(1);
+    expect(notified.length).toBeGreaterThan(0);
+    expect(tables.weekly_plan_versions.map((v) => v.state)).toEqual(['published', 'scheduled']);
+  });
+
+  it('the staff see it as late, and can still publish it by hand', async () => {
+    tables.weekly_plan_versions.push(ver({ id: 'old', state: 'scheduled', publish_at: '2026-10-01T18:00:00Z' }));
+    expect((await S.weekState(db, W, 'c1')).draft).toMatchObject({ id: 'old', state: 'scheduled', late: true });
+    await S.publishVersion(db, (await S.draftFor(db, W))!, S.defaultOpts({ notify: false, push: false }), 'c1');
+    expect(plans(null)).toHaveLength(1);
+    expect(tables.weekly_plan_versions[0].state).toBe('published');
+    // On time: no `late` key at all.
+    tables.weekly_plan_versions = [ver({ id: 'n', state: 'scheduled', publish_at: '2999-01-01T00:00:00Z' })];
+    expect((await S.weekState(db, W, 'c1')).draft).not.toHaveProperty('late');
   });
 
   it('the retry guard compares a trainee version against the trainee stream, not the group\'s', async () => {

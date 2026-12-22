@@ -1,4 +1,6 @@
+import * as Sentry from '@sentry/nextjs';
 import { monitorCron } from '@/lib/sentry/cron';
+import { LATE_PUBLISH_HOURS } from '@/lib/plan-builder/constants';
 import { startCronRun } from '@/lib/observability/cron-run';
 import { requestIdOf } from '@/lib/observability/request-id';
 import { invalidateShared, SHARED_TAGS } from '@/lib/cache/shared';
@@ -795,7 +797,17 @@ async function run(request: Request) {
   // ── Plan builder: scheduled publishes + Garmin backoff retries (lib/plan-builder) ──
   try {
     const { runScheduledPlanPublishes } = await import('@/lib/plan-builder/server');
-    fired.push(...(await runScheduledPlanPublishes(supabase, now)));
+    fired.push(...(await runScheduledPlanPublishes(supabase, now, async (v) => {
+      // Too late to send by itself: reported once per version and time, never published here.
+      const tag = `planPublishLate:${v.id}:${v.publish_at}`;
+      if (await already(tag)) return;
+      await markFired(tag, 0);
+      cron.fail('plan publish late', new Error(`Scheduled plan for week ${v.week_start} is over ${LATE_PUBLISH_HOURS} h late and was not published`));
+      Sentry.captureMessage('A scheduled plan is late and was not published', {
+        level: 'warning', fingerprint: ['plan-publish-late', v.id], extra: { week: v.week_start, publishAt: v.publish_at, trainee: !!v.athlete_id },
+      });
+      fired.push(`planPublishLate ${v.week_start}`);
+    })));
   } catch (err) {
     cron.fail('plan publishes', err);
   }

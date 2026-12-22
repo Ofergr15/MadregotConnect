@@ -4,7 +4,7 @@ import { isAcademyOnly } from '@/lib/plans/scope';
 import { isManualPlan, youthPlanReader } from '@/lib/plans/scope-server';
 import { planDayKey } from '@/lib/plans/workout-parsing';
 import { normalizeWorkoutParts } from '@/lib/plans/normalize-plan';
-import { withGroupPaces } from '@/lib/plans/watch-paces';
+import { packCopies, packWeekForWatch } from '@/lib/plans/pack-copies';
 import { paceGroupKeyFor } from '@/lib/plans/pace-group';
 import { pushWeekToAthlete } from '@/lib/garmin/push-week';
 import { planWeekStartOf } from '@/lib/utils';
@@ -59,9 +59,11 @@ export async function resendOwnDay(athleteId: string, date: string, supabase: Db
     })),
     (athlete as { group_id?: string | null }).group_id,
   );
-  const parsed = plan.parsed_workouts as Record<string, { workouts?: ParsedWorkout[] }> & { workouts?: ParsedWorkout[] };
-  const variant = parsed[groupKey]?.workouts || parsed.workouts || [];
-  const week = withGroupPaces(normalizeWorkoutParts({ workouts: variant }).workouts, plan.parsed_workouts);
+  // The club's week: this runner's pack's copy, from either stored shape (lib/plans/pack-copies).
+  // A week written for them (academy, by hand) goes as written.
+  const written = plan.parsed_workouts as { workouts?: ParsedWorkout[] };
+  const copies = plan !== club && Array.isArray(written.workouts) ? null : packCopies(plan.parsed_workouts);
+  const week = copies ? packWeekForWatch(copies, groupKey) : normalizeWorkoutParts({ workouts: written.workouts ?? [] }).workouts;
   // A plan day is a dayOfWeek: turn it into a date and compare dates (CLAUDE.md, week anchors).
   const day = week.filter((w) => typeof w.dayOfWeek === 'number' && planDayKey(weekStartDate, w.dayOfWeek) === date);
   if (!day.length) return { status: 'no-workout' };

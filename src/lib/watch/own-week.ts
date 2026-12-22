@@ -3,7 +3,7 @@ import { isAcademyOnly } from '@/lib/plans/scope';
 import { COACH_ID } from '@/lib/constants';
 import { getDisplayWeekStart } from '@/lib/plans/workout-parsing';
 import { normalizeWorkoutParts } from '@/lib/plans/normalize-plan';
-import { withGroupPaces } from '@/lib/plans/watch-paces';
+import { packCopies, packWeekForWatch } from '@/lib/plans/pack-copies';
 import { paceGroupKeyFor } from '@/lib/plans/pace-group';
 import { pushWeekToAthlete } from '@/lib/garmin/push-week';
 import { isManualPlan, youthPlanReader } from '@/lib/plans/scope-server';
@@ -84,12 +84,12 @@ export async function pushOwnWeek(athleteId: string, weekStartDate?: string): Pr
     })),
     (athlete as { group_id?: string | null }).group_id,
   );
-  const parsed = plan.parsed_workouts as Record<string, { workouts?: ParsedWorkout[] }> & { workouts?: ParsedWorkout[] };
-  // A flat plan (one pace for everyone) has no variants to choose between.
-  const variant = parsed[groupKey]?.workouts || parsed.workouts || [];
-  if (variant.length === 0) return { status: 'no-workouts' };
-  // Every pack's pace on the watch, not only this runner's (lib/plans/watch-paces.ts).
-  const plannedWorkouts = withGroupPaces(normalizeWorkoutParts({ workouts: variant }).workouts, plan.parsed_workouts);
+  // Every pack's pace on the watch, not only this runner's, from either stored shape
+  // (lib/plans/pack-copies). A week written by hand for this runner is theirs as written.
+  const own = plan.parsed_workouts as { workouts?: ParsedWorkout[] };
+  const copies = isManualPlan(plan) && Array.isArray(own.workouts) ? null : packCopies(plan.parsed_workouts);
+  const plannedWorkouts = copies ? packWeekForWatch(copies, groupKey) : normalizeWorkoutParts({ workouts: own.workouts ?? [] }).workouts;
+  if (plannedWorkouts.length === 0) return { status: 'no-workouts' };
 
   // Always the club's week, and a club week never carries pace-zone alarms, even for an
   // academy athlete: alarms are for a trainee's own week, sent from the academy screens.

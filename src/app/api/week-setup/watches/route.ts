@@ -4,6 +4,7 @@ import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { canEdit } from '@/lib/week-setup/model';
 import { loadOwners } from '@/lib/week-setup/server';
 import { watchBatches } from '@/lib/week-setup/watch-batches';
+import { NOTHING_TO_SEND } from '@/lib/plans/pack-copies';
 import { isCalendarDate } from '@/lib/calendar-date';
 
 export const dynamic = 'force-dynamic';
@@ -13,6 +14,8 @@ const UUID = /^[0-9a-f-]{36}$/i;
 // GET /api/week-setup/watches?week=YYYY-MM-DD[&only=id,id] → { planId, batches, runners } — the
 // week's send to the watches, prepared (lib/week-setup/watch-batches). The screen posts it to
 // /api/garmin/push-workouts as the planner does. The workouts' owner (or an admin).
+// Prepares only: a GET never sends. 409 `nothing_to_send` when no runner would get anything, so the
+// screens show a failure instead of going on to an empty send.
 export async function GET(request: Request) {
   const { denied, caller } = await requireStaffCaller(request);
   if (denied) return denied;
@@ -27,5 +30,6 @@ export async function GET(request: Request) {
   }
   const prepared = await watchBatches(supabase, week, only.length ? only : null);
   if (!prepared) return NextResponse.json({ error: 'no plan for the week' }, { status: 404 });
+  if (!prepared.batches.length) return NextResponse.json(NOTHING_TO_SEND, { status: 409 });
   return NextResponse.json(prepared);
 }

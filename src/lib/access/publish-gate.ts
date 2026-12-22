@@ -14,7 +14,9 @@ import { noteSwallowed } from '@/lib/errors/swallowed';
  * too; level 2 keeps the request as a draft for an admin (answered here: { draft: true })
  * and tells the club owner; anything else is refused.
  */
-export async function publishGate(request: Request, kind: ContentKind, path: DraftPath, legacy: (u: SessionUser) => boolean): Promise<
+export async function publishGate(request: Request, kind: ContentKind, path: DraftPath, legacy: (u: SessionUser) => boolean,
+  /** A request that could never be published: told now, instead of being kept as a draft an admin then can't approve. */
+  refuse?: (body: unknown) => Response | null): Promise<
   { denied: Response; user?: undefined } | { denied: null; user: SessionUser }
 > {
   const auth = await requireSession(request);
@@ -28,6 +30,8 @@ export async function publishGate(request: Request, kind: ContentKind, path: Dra
   if (level !== 2) return { denied: NextResponse.json({ error: 'Not authorized.' }, { status: 403 }) };
 
   const body = await request.clone().json().catch(() => null);
+  const refused = refuse?.(body);
+  if (refused) return { denied: refused };
   const { data: me } = user.athleteId ? await db.from('athletes').select('name').eq('id', user.athleteId).maybeSingle() : { data: null };
   const byName = (me as { name?: string } | null)?.name ?? user.email ?? null;
   const draft = await addDraft(db, { kind, path, body, byId: user.athleteId ?? null, byName });

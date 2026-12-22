@@ -2,7 +2,7 @@ import { isAdminCaller, requireAdminCaller } from '@/lib/auth/require-admin';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { removeOwnLogins } from '@/lib/admin/logins';
-import { ADMIN_TARGET, athleteDeleteBlock, coachDeleteBlock, deleteTargetRefusal, isReferenceError, UNKNOWN_BLOCK } from '@/lib/admin/delete-guard';
+import { ADMIN_TARGET, athleteDeleteBlock, COACH_RECORD, coachDeleteBlock, deleteTargetRefusal, isReferenceError, UNKNOWN_BLOCK } from '@/lib/admin/delete-guard';
 import { canGrantAdmin } from '@/lib/constants';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isCoreRunner } from '@/lib/core-runner';
@@ -238,7 +238,7 @@ export async function DELETE(request: Request) {
     const refusal = deleteTargetRefusal(caller, id, athlete);
     if (refusal) return NextResponse.json(refusal, { status: 403 });
 
-    // The legacy coaches row deleted below, and what would stop either delete. All before the login goes.
+    // A legacy coaches row, and what would stop the delete. All before the login goes.
     const { data: coachRecord, error: coachError } = await supabase
       .from('coaches')
       .select('id')
@@ -249,21 +249,17 @@ export async function DELETE(request: Request) {
       if (block?.error) throw new Error(`references not read: ${block.error}`);
       if (block?.blocked) return NextResponse.json({ error: block.blocked, code: 'blocked' }, { status: 409 });
     }
+    // Any coaches row refuses, also one that owns no athlete (the rule live since the 22.12 hotfix): its plans,
+    // packs and academy rows are ON DELETE CASCADE too, so it is never deleted from this screen.
+    if (coachRecord) return NextResponse.json({ error: COACH_RECORD, code: 'blocked' }, { status: 409 });
 
     // Their login first (lib/admin/logins says why): it fails → nothing was deleted, try again.
-    // The coaches row with this address is deleted below, so it does not keep the login.
-    const loginError = await removeOwnLogins(supabase, { id, email: athlete.email, strava_athlete_id: athlete.strava_athlete_id }, { coachRowGoes: true });
+    const loginError = await removeOwnLogins(supabase, { id, email: athlete.email, strava_athlete_id: athlete.strava_athlete_id });
     if (loginError) throw new Error(`login not removed: ${loginError}`);
 
     // Delete all related data
     await supabase.from('athlete_activities').delete().eq('athlete_id', id);
     await supabase.from('workout_deliveries').delete().eq('athlete_id', id);
-
-    // If user was a coach, delete their weekly plans too
-    if (coachRecord) {
-      await supabase.from('weekly_plans').delete().eq('coach_id', coachRecord.id);
-      await supabase.from('coaches').delete().eq('id', coachRecord.id);
-    }
 
     // Delete the athlete record
     const { error } = await supabase.from('athletes').delete().eq('id', id);

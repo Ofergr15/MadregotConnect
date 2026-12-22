@@ -19,7 +19,7 @@ import { ADMIN_BASE } from './nav';
 // versioned draft → publish → Garmin push path the native ניהול plan builder uses. Nothing new is
 // written here; the table only reshapes the week body (lib/web-admin/plan-table.ts).
 
-interface Version { id: string | null; version: number; state: string; publish_at: string | null; body: { workouts: ParsedWorkout[] } }
+interface Version { id: string | null; version: number; state: string; publish_at: string | null; late?: boolean; body: { workouts: ParsedWorkout[] } }
 interface Push { sent: number; failed: number; reconnect: number; backoff: number; pending: number }
 interface WeekState {
   week: string;
@@ -197,7 +197,7 @@ export function WeekEditor() {
   const status = useMemo(() => {
     if (!data) return '';
     const d = data.draft;
-    if (d?.state === 'scheduled' && d.publish_at) return t('statusScheduled', { at: ilTime(d.publish_at) });
+    if (d?.state === 'scheduled' && d.publish_at) return t(d.late ? 'statusLate' : 'statusScheduled', { at: ilTime(d.publish_at) });
     if (d && data.published) return t('statusPublishedWithDraft');
     if (d) return t('statusDraft', { version: d.version });
     if (data.published) return t('statusPublished');

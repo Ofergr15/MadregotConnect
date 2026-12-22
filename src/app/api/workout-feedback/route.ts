@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { parseJsonBody } from '@/lib/api/parse-body';
 import { createServerClient } from '@/lib/supabase/server';
+import { coachReplyName } from '@/lib/feedback/coach-reply-name';
 import { feedbackAlertCopy } from '@/lib/notifications/copy';
 import { notifyStaff } from '@/lib/notifications/staff';
 import { feedbackRecipients } from '@/lib/notifications/feedback-recipients';
@@ -375,12 +376,14 @@ export async function GET(request: Request) {
     {
       const withReply = await supabase
         .from('workout_feedback')
-        .select('id, difficulty, feel, pain, pain_detail, wants_feedback, comment, coach_reply, coach_reply_at, reply_seen_at')
+        .select('id, difficulty, feel, pain, pain_detail, wants_feedback, comment, coach_reply, coach_reply_at, coach_reply_by, reply_seen_at')
         .eq('athlete_id', athleteId)
         .eq('garmin_activity_id', Number(activityId))
         .maybeSingle();
       if (withReply.data) {
-        existing = withReply.data as Record<string, unknown>;
+        // The coach's name, never the address the row is signed with.
+        const { coach_reply_by, ...row } = withReply.data as Record<string, unknown>;
+        existing = { ...row, coach_reply_name: await coachReplyName(supabase, { coach_reply: row.coach_reply, coach_reply_by }) };
       } else {
         // maybeSingle swallows column errors as null; retry without reply cols so
         // a pre-migration DB still returns the athlete's own feedback.

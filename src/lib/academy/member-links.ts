@@ -8,13 +8,19 @@ type Db = { from: (table: string) => any };
  * (`/dashboard/feedback?activity=`) carries club RSVP and nutrition and is not in an
  * academy trainee's nav; an academy member lands on their board, on that run's day.
  * Best-effort: any failed read keeps the club link.
+ *
+ * `feedback=<workout_feedback.id>` rides on every shape: a report about no run had nothing
+ * in its url that named it, so the app could not open its thread. An extra parameter only —
+ * the web pages and the released apps read `activity` / `open` and ignore it.
  */
 export async function feedbackReplyUrl(
   supabase: Db,
   athleteId: string,
   garminActivityId: number | string | null | undefined,
+  feedbackId: string,
 ): Promise<string> {
-  const club = garminActivityId ? `/dashboard/feedback?activity=${garminActivityId}` : '/dashboard';
+  const named = (url: string) => `${url}${url.includes('?') ? '&' : '?'}feedback=${encodeURIComponent(feedbackId)}`;
+  const club = named(garminActivityId ? `/dashboard/feedback?activity=${garminActivityId}` : '/dashboard');
   try {
     const { data: me } = await supabase.from('athletes').select('is_academy').eq('id', athleteId).maybeSingle();
     if (!(me as { is_academy?: boolean } | null)?.is_academy) return club;
@@ -29,7 +35,7 @@ export async function feedbackReplyUrl(
       const start = (act as { start_time?: string } | null)?.start_time;
       if (start) open = activityLocalDateStr(start);
     }
-    return academyBoardUrl({ open });
+    return named(academyBoardUrl({ open }));
   } catch {
     return club;
   }

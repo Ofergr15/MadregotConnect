@@ -12,6 +12,7 @@ import { cancelSurveyReminders, createAndSendSurvey, dayBeforePushSoon, hasMigra
 import { planReminders, readReminders } from '@/lib/survey-reminders';
 import { closesAt } from '@/lib/publish/model';
 import { MIGRATION_161, pinUntil, readPinChoice } from '@/lib/publish/pin';
+import { reachAnswer } from '@/lib/publish/reach';
 import { hasMigration161, pinPost, publishClubPost } from '@/lib/publish/server';
 
 export const dynamic = 'force-dynamic';
@@ -147,7 +148,9 @@ export async function POST(request: Request) {
 
     // In the week's log — a Saturday's poll is for the coming week (lib/week-setup, 10-24).
     await logWeek(createServerClient(), weekOfAction(israelToday()), { athleteId: g.user.athleteId ?? null, name: g.user.name ?? '' }, 'polls', 'poll_created', String(question_he || '').slice(0, 60));
-    return NextResponse.json({ survey, sent, feedItemId, reminders, joinedAt: joinAt });
+    return NextResponse.json({ survey, sent, feedItemId, reminders, joinedAt: joinAt,
+      // The survey's card on the feed is the whole club's, also for one pack or the academy: said, not assumed.
+      ...(feedItemId ? reachAnswer(audienceType, false) : { visibleTo: 'none' }) });
   } catch (err: unknown) {
     console.error('Failed to create survey:', err);
     console.error('[api/admin/surveys]', err);
