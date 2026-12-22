@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireAthleteOrPending, requireAthleteOrPendingError } from '@/lib/auth/garmin-connect-gate';
 import { APP_URL } from '@/lib/constants';
+import { reportGarminAuthFailure } from '@/lib/garmin/auth-guard';
 import { NATIVE_SCHEME, garminNativeServiceUrl, garminSsoSignInUrl } from '@/lib/data-sources/native';
 
 export const dynamic = 'force-dynamic';
@@ -15,7 +16,10 @@ export const dynamic = 'force-dynamic';
  */
 export async function GET(request: Request) {
   const auth = await requireAthleteOrPending(request);
-  if (!auth.ok) return requireAthleteOrPendingError(auth);
+  if (!auth.ok) {
+    if (auth.status !== 401) reportGarminAuthFailure('connect_refused', auth.status, auth.code ?? auth.error);
+    return requireAthleteOrPendingError(auth);
+  }
   return NextResponse.json({
     signInUrl: garminSsoSignInUrl(garminNativeServiceUrl(APP_URL)),
     callbackScheme: NATIVE_SCHEME,
