@@ -8,6 +8,8 @@ import { FEATURES, FEATURE_KEYS } from '@/lib/features/flags';
 // 11.12 (T96): + the 22 app keys FEATURES lacked (see nativeFeatureKeys.test.ts), and the 10 d0112 keys #464
 // added without pinning them here (main CI red since #464).
 // 11.12 (T108): + native_flag_catalog.
+// 21.12 (rel-46): + native_offline_reconnect, native_race_day_staff, native_stories_admin, native_server_errors,
+//        native_plan_execution_server, native_signups_pipeline, native_teammate_profile_v2, native_social_notifications.
 // 13.12: + native_pack_page (GET /api/pack-page).
 // 13.12 (Roi item 18): + native_sponsors.
 // 13.12 (native r-club-day-bars): + native_club_day_bars.
@@ -82,6 +84,7 @@ const NATIVE_KEYS = [
   'native_feed_run_chat',
   'native_feed_scope',
   'native_flag_catalog',
+  'native_offline_reconnect',
   'native_owner_flags',
   'native_foreground_refresh',
   'native_help',
@@ -100,6 +103,13 @@ const NATIVE_KEYS = [
   'native_metrickit',
   'native_msg_open_post',
   'native_club_records_partial',
+  'native_plan_execution_server',
+  'native_race_day_staff',
+  'native_server_errors',
+  'native_signups_pipeline',
+  'native_social_notifications',
+  'native_stories_admin',
+  'native_teammate_profile_v2',
   'native_week_rings_own_feed',
   'native_mgmt_quiet',
   'native_joiners_in_progress',

@@ -27,6 +27,8 @@ import { FEATURES } from '@/lib/features/flags';
  *        lacked (r18 academy x5, T48/T53/T57–T63, n0312, official results, workout share, mgmt surveys, rsvp ink,
  *        settings design, run status tone, inbox runs today, week type match). valencia_v4 / _v4_extras skipped (Valencia is over).
  * 11.12 (T108): + native_flag_catalog (the staged-rollout screen fed by the /api/features/me catalog).
+ * 21.12 (rel-46): + native_offline_reconnect, native_race_day_staff, native_stories_admin, native_server_errors,
+ *        native_plan_execution_server, native_signups_pipeline, native_teammate_profile_v2, native_social_notifications.
  * 13.12: + native_academy_online (native r-academy-online, the online academy track).
  * 13.12: + ai_week_suggest (native r-ai-suggest, the coach week-suggestion screen).
  * 13.12: + youth_u21 (native C11 r-u21-app, the youth shell for a u21 caller; owner: stays off).
@@ -185,6 +187,7 @@ const NATIVE_KEYS = [
   "native_notif_categories_v2",
   "native_official_results",
   "native_offline_launch",
+  "native_offline_reconnect",
   "native_onboarding_setup",
   "native_pack_chat",
   "native_pack_runs",
@@ -194,6 +197,7 @@ const NATIVE_KEYS = [
   "native_past_week_summary",
   "native_photos",
   "native_pinned_social",
+  "native_plan_execution_server",
   "native_plan_story",
   "native_podium_real_heights",
   "native_practice",
@@ -205,6 +209,7 @@ const NATIVE_KEYS = [
   "native_profile_week_ring",
   "native_profile_year_card",
   "native_push_links",
+  "native_race_day_staff",
   "native_race_history",
   "native_race_hub",
   "native_release_approval",
@@ -230,17 +235,22 @@ const NATIVE_KEYS = [
   "native_scheduled_composer",
   "native_score_explain",
   "native_self_group_change",
+  "native_server_errors",
   "native_settings_design",
   "native_share_v2",
   "native_shoes",
+  "native_signups_pipeline",
+  "native_social_notifications",
   "native_staff_athlete",
   "native_staff_pin",
   "native_store",
   "native_store_orders",
+  "native_stories_admin",
   "native_story_prefs",
   "native_strava_signin",
   "native_surveys",
   "native_team_volume_profile",
+  "native_teammate_profile_v2",
   "native_teammate_week_plan",
   "native_update_gate",
   "native_waiting_close",

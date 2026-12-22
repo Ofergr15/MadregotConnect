@@ -830,6 +830,30 @@ export const FEATURES = {
    *  per-runner push on the runner's own week range (GET /api/week-summary, /api/week-summary/settings,
    *  /api/admin/week-summary-default, cron/tick). Off = 404 on those routes and no push. */
   native_week_summary: { label: 'השבוע: סיכום שבועי, עריכה ושיתוף (אפליקציה)', defaultEnabled: false },
+  // ── rel-46 (21.12): native keys from native-private c2/46-offline-pass, c2/46-staff-data-plan-exec and
+  //    c2/46-screens-8-12-core that had no row here (FeatureKeyParityTests.pendingServer). Client-only switches: no
+  //    route reads them; each screen uses routes that already exist with their own access rules. Off = as today.
+  /** 46 item 23: the feed, השבוע and the profile reload by themselves when the network comes back, and a refresh that
+   *  fails with an HTTP error keeps the saved content under the banner. Off = as before. */
+  native_offline_reconnect: { label: 'בלי רשת: רענון אוטומטי כשהרשת חוזרת (אפליקציה)', defaultEnabled: false },
+  /** rel-46, staff only: the race-day staff status (GET /api/race-live/{id}/preflight + /status). The event still needs
+   *  `race_live` on to have data. Off = no screen. */
+  native_race_day_staff: { label: 'יום מרוץ: מצב הצוות (אפליקציה)', defaultEnabled: false },
+  /** rel-46, admin only: the three club stories, their states and "pause all" (GET/PUT /api/admin/stories, which keeps
+   *  its own admin check). Off = no screen. */
+  native_stories_admin: { label: 'סיפורים: ניהול (אפליקציה)', defaultEnabled: false },
+  /** rel-46, admin only: the server's top error groups of the last 7 days (GET /api/admin/errors?days=7, its own admin
+   *  check). Off = no screen. */
+  native_server_errors: { label: 'שגיאות השרת (אפליקציה)', defaultEnabled: false },
+  /** rel-46: השבוע's run scores come from GET /api/plan-execution?ids= (the web's execution context); a run the server
+   *  does not name, and any failed read, keeps the on-device value. Off = no request, השבוע as before. */
+  native_plan_execution_server: { label: 'ביצוע מול תוכנית מהשרת (אפליקציה)', defaultEnabled: false },
+  /** Screen 8 · הצטרפות (not approved yet): the staff sign-ups pipeline over the existing approve routes. Off = as before. */
+  native_signups_pipeline: { label: 'הצטרפות: מסלול ההרשמות לצוות (אפליקציה)', defaultEnabled: false },
+  /** Screen 10 (not approved yet): teammate profile v2 — only what the server already sends a member. Off = as before. */
+  native_teammate_profile_v2: { label: 'פרופיל חבר v2 (אפליקציה)', defaultEnabled: false },
+  /** Screen 11 (not approved yet): social notifications built from the existing inbox items, no second read. Off = as before. */
+  native_social_notifications: { label: 'התראות חברתיות (אפליקציה)', defaultEnabled: false },
   /** T-17 (owner 14.12, N-6): the WCAG 2.1 contrast check on the staff colour pickers — today the pack-share card's
    *  background and line colours (quality session › "להחיל על N הדבוקות", components/share/PackShareFlow). Ratio
    *  against the text the colour carries and the colour it sits on, AA pass / fail (4.5:1 text, 3:1 large text + UI);
