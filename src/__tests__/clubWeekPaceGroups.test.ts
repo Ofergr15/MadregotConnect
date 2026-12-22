@@ -140,7 +140,7 @@ beforeEach(() => {
   h.pushed = []; h.deleted = []; h.goneIds = new Set(); h.after = [];
   db = createMemoryDb({
     schema: {
-      athletes: ['id', 'coach_id', 'name', 'email', 'garmin_auth', 'is_academy', 'status', 'group_id', 'academy_coach_id', 'role', 'has_garmin'],
+      athletes: ['id', 'coach_id', 'name', 'email', 'garmin_auth', 'is_academy', 'status', 'group_id', 'academy_coach_id', 'role', 'has_garmin', 'approved', 'extra_roles', 'is_super_user'],
       academy_trainee_coaches: ['athlete_id', 'coach_id', 'since'],
       weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'parsed_workouts', 'status', 'created_at'],
       groups: ['id', 'coach_id', 'pace_profile', 'created_at'],

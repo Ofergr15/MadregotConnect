@@ -5,7 +5,8 @@ import type { ParsedWorkout } from '@/lib/ai/types';
 import { splitIntoGroups } from '@/lib/ai/splitGroups';
 import { normalizeWorkoutParts } from '@/lib/plans/normalize-plan';
 import { withGroupPaces } from '@/lib/plans/watch-paces';
-import { paceGroupKeyFor, type PaceGroupKey } from '@/lib/plans/pace-group';
+import { packCopies, packWeekForWatch } from '@/lib/plans/pack-copies';
+import { paceGroupKeyFor } from '@/lib/plans/pace-group';
 import { convertToGarminWorkout } from '@/lib/garmin/converter';
 import { addDaysToDateStr, israelToday } from '@/lib/utils';
 import { readDaySession } from '@/lib/day-session/server';
@@ -93,6 +94,8 @@ async function lastDelivered(db: Db, filter: { planId?: string; key?: string }, 
 function compare(
   latest: Map<string, Row>, people: Athlete[],
   workoutsFor: (a: Athlete) => ParsedWorkout[], dateOf: (w: ParsedWorkout) => string,
+  /** The same session as another sender writes it: a watch holding this one is up to date too. */
+  alsoCurrent: Map<string, ParsedWorkout> = new Map(),
 ): WatchChanges {
   const byKey = new Map<string, WatchChangeDay>();
   for (const a of people) {
@@ -104,6 +107,8 @@ function compare(
       if (!row || (row.workout_data as { queued?: boolean } | null)?.queued) continue;
       const now = convertToGarminWorkout(w, profile, { paceTarget: false });
       if (sameOnWatch(now, row.workout_data)) continue;
+      const other = alsoCurrent.get(key);
+      if (other && sameOnWatch(convertToGarminWorkout(other, profile, { paceTarget: false }), row.workout_data)) continue;
       const day = byKey.get(key) ?? { key, dayOfWeek: w.dayOfWeek, date: dateOf(w), stale: [] };
       day.stale.push(a.id);
       byKey.set(key, day);
@@ -117,19 +122,20 @@ function compare(
 export async function planWatchChanges(planId: string, db: Db = createServerClient(), from?: string): Promise<WatchChanges> {
   const { data: plan } = await db.from('weekly_plans').select('parsed_workouts, week_start_date, athlete_id').eq('id', planId).maybeSingle();
   if (!plan || plan.athlete_id) return { days: [], staleAthletes: [] };
-  const stored = plan.parsed_workouts as Record<string, { workouts?: ParsedWorkout[] }> & { workouts?: ParsedWorkout[] };
+  const copies = packCopies(plan.parsed_workouts);
+  if (!copies) return { days: [], staleAthletes: [] };
   // `from`: only for checking the comparison against past sends; the screens never pass it.
   const today = from ?? israelToday();
   const { latest, people } = await lastDelivered(db, { planId }, today);
   if (!people.length) return { days: [], staleAthletes: [] };
   const packOf = await packs(db);
-  const grouped = stored && 'group1' in stored;
-  const base = normalizeWorkoutParts({ workouts: (grouped ? stored.group1?.workouts : stored?.workouts) ?? [] }).workouts as ParsedWorkout[];
+  // A week stored flat has two senders today: the plan builder's publish writes the list as it
+  // is, every other sender the runner's own pack's copy. Holding either is holding this version.
+  const flat = (plan.parsed_workouts as { workouts?: ParsedWorkout[] }).workouts;
+  const asBuilt = new Map((Array.isArray(flat) ? normalizeWorkoutParts({ workouts: flat }).workouts : []).map((w) => [w.workoutKey as string, w]));
   const weekStart = String(plan.week_start_date);
-  const r = compare(latest, people, (a) => {
-    const own = grouped ? stored[packOf(a.group_id) as PaceGroupKey]?.workouts : null;
-    return withGroupPaces(normalizeWorkoutParts({ workouts: own?.length ? own : base }).workouts, stored) as ParsedWorkout[];
-  }, (w) => addDaysToDateStr(weekStart, w.dayOfWeek));
+  const r = compare(latest, people, (a) => packWeekForWatch(copies, packOf(a.group_id)),
+    (w) => addDaysToDateStr(weekStart, w.dayOfWeek), asBuilt);
   const days = r.days.filter((d) => d.date >= today);
   return { days, staleAthletes: [...new Set(days.flatMap((d) => d.stale))] };
 }
