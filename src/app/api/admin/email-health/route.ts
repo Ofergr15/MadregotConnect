@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
-import { requireStaff } from '@/lib/auth/self-or-staff';
+import { requireStaffCaller } from '@/lib/auth/self-or-staff';
+import { isAdminCaller } from '@/lib/auth/require-admin';
 import { diagnoseEmail } from '@/lib/email';
 
 export const dynamic = 'force-dynamic';
@@ -16,13 +17,27 @@ export const revalidate = 0;
  * club member was refused. Nobody would ever have thought to look, so the screen has
  * to say it unprompted.
  *
- * ⚠️ Staff-gated. It returns recipient addresses out of email_log — including people
- * who applied and were turned down — and the config's FROM address. Never widen this
- * to members.
+ * ⚠️ Staff-gated. For an admin it returns recipient addresses out of email_log —
+ * including people who applied and were turned down — and the config's FROM address.
+ * Never widen this to members.
+ *
+ * ROLE-AUDIT S9: the recipients are the admin's, not every staff account's. A club coach
+ * still reads this (the banner above the entry queue, the native ops row) to learn that
+ * mail is broken and how many sends failed, so the route stays staff-wide; for a caller who
+ * is not an admin each failure's `to` is empty and any address inside the provider's
+ * message is masked. The primary admin, an extra-role admin and the super user see all.
  */
+
+const EMAIL_IN_TEXT = /[^\s@<>()"',;:]+@[^\s@<>()"',;:]+\.[^\s@<>()"',;:]+/g;
+/** A provider message with every address in it replaced, for a caller who may not see them. */
+function maskAddresses(text: string | null | undefined): string | null {
+  if (typeof text !== 'string') return null;
+  return text.replace(EMAIL_IN_TEXT, '…');
+}
 export async function GET(request: Request) {
-  const denied = await requireStaff(request);
+  const { denied, caller } = await requireStaffCaller(request);
   if (denied) return denied;
+  const seesRecipients = isAdminCaller(caller);
 
   // The config half needs no database and must answer even when the log table is
   // missing — it is the half that diagnoses the failure we actually hit.
@@ -61,10 +76,10 @@ export async function GET(request: Request) {
           id: r.id,
           at: r.created_at,
           template: r.template,
-          to: r.recipients,
+          to: seesRecipients ? r.recipients : [],
           status: r.status,
           code: r.error_code,
-          message: r.error_message,
+          message: seesRecipients ? r.error_message : maskAddresses(r.error_message as string | null),
         }));
     }
   } catch (err) {
