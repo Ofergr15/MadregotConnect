@@ -1,6 +1,7 @@
 import { NextResponse, after } from 'next/server';
 import { randomBytes } from 'crypto';
 import { createServerClient } from '@/lib/supabase/server';
+import { removeOwnLogins } from '@/lib/admin/logins';
 import { APP_URL, COACH_ID, isProtectedEmail } from '@/lib/constants';
 import { groupDisplayName, israelToday } from '@/lib/utils';
 import { syncClubFollows } from '@/lib/follows/club-sync';
@@ -398,13 +399,15 @@ export async function DELETE(request: Request) {
     // Never allow deleting a protected account (e.g. the club/admin account).
     let { data: target, error: targetError } = await supabase
       .from('athletes')
-      .select('email, approved, onboarding_status')
+      .select('email, approved, onboarding_status, strava_athlete_id')
       .eq('id', id)
       .eq('coach_id', DEMO_COACH_ID)
       .maybeSingle();
     if (targetError) {
       // A schema without onboarding_status: the target reads as an ordinary member.
-      ({ data: target } = (await supabase.from('athletes').select('email, approved').eq('id', id).eq('coach_id', DEMO_COACH_ID).maybeSingle()) as unknown as { data: typeof target });
+      ({ data: target, error: targetError } = (await supabase.from('athletes').select('email, approved, strava_athlete_id').eq('id', id).eq('coach_id', DEMO_COACH_ID).maybeSingle()) as unknown as { data: typeof target; error: typeof targetError });
+      // Not knowing who this is means not knowing their login: stop, rather than delete around it.
+      if (targetError) throw targetError;
     }
 
     // Deleting a person is a club decision, not any staff session's (launch BL9 / N8a).
@@ -417,6 +420,13 @@ export async function DELETE(request: Request) {
         { error: 'This account is protected and cannot be deleted.' },
         { status: 403 }
       );
+    }
+
+    // Their login before anything else (lib/admin/logins says why): it fails → nothing was deleted, try
+    // again. No target (wrong id, another coach's row) → the delete below matches nothing, so no login goes.
+    if (target) {
+      const loginError = await removeOwnLogins(supabase, { id, email: target.email, strava_athlete_id: target.strava_athlete_id });
+      if (loginError) throw new Error(`login not removed: ${loginError}`);
     }
 
     // The funnel card that pointed at this person is archived first (launch N16): deleting

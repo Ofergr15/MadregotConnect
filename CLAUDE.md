@@ -638,6 +638,10 @@ is the session only (no id in the body is read); refused in view-as, for staff /
 request flow). Pinned by `src/__tests__/accountDeleteRoute.test.ts`. Never widen it to act on
 another member — that is `api/admin/people/delete`.
 
+**What a deletion leaves** (22.12): copies of the name, email and phone live in other tables. A new table that stores
+one for a member goes into `COPIES` (`lib/account/leftovers.ts`) and the table in `docs/data-retention.md`. A login is
+deleted only through `lib/admin/logins.ts`, which never removes one another row still signs in with.
+
 Recorded exposure change, **2026-12-01** (owner decision 01.12, App Review): a **production
 password door for exactly one account**. `POST /api/auth/reviewer` (`lib/auth/reviewer-login.ts`)
 is 404 unless `REVIEWER_LOGIN_EMAIL` names one address (and, if set, before

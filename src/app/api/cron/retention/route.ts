@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { apiError } from '@/lib/api-error';
 import { cronPaused } from '@/lib/cron-pause';
+import { sweepDeletedLeftovers } from '@/lib/account/leftovers';
 import { runRetention, retentionModeFromEnv, type RetentionDb } from '@/lib/retention/run';
 
 export const dynamic = 'force-dynamic';
@@ -10,15 +11,21 @@ export const maxDuration = 60;
 // GET|POST /api/cron/retention — daily data-retention pass (task 168, docs/data-retention.md).
 // DRY RUN unless the env var RETENTION_PURGE is exactly "on": it counts what each rule would
 // delete and logs one line, deleting nothing. Gated by CRON_SECRET, fail-closed like race-live.
+//
+// The second pass, copies of a deleted member's name, email and phone (lib/account/leftovers), has its own
+// switch, DELETED_LEFTOVERS_PURGE=on, for the same reason: until then it only counts.
 async function run(request: NextRequest) {
   if (await cronPaused()) return NextResponse.json({ paused: true });
   const secret = process.env.CRON_SECRET;
   if (!secret || request.headers.get('authorization') !== `Bearer ${secret}`) {
     return apiError(401, 'Unauthorized');
   }
-  const report = await runRetention(createServerClient() as unknown as RetentionDb, { mode: retentionModeFromEnv(process.env) });
+  const db = createServerClient();
+  const report = await runRetention(db as unknown as RetentionDb, { mode: retentionModeFromEnv(process.env) });
   console.log(`[retention] ${report.mode}: ${report.rules.map((r) => `${r.id}=${r.rows ?? `err(${r.error})`}`).join(' ')}`);
-  return NextResponse.json(report);
+  const leftovers = await sweepDeletedLeftovers(db, { write: process.env.DELETED_LEFTOVERS_PURGE === 'on' });
+  console.log(`[retention] deleted-member copies ${leftovers.mode}: accounts=${leftovers.accounts} rows=${leftovers.found} failed=${leftovers.failed.length}`);
+  return NextResponse.json({ ...report, leftovers });
 }
 export const POST = run;
 export const GET = run;

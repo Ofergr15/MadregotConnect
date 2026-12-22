@@ -50,3 +50,40 @@ the counts in the logs (or call the route with the cron bearer), then switch it 
 
 Edit `RETENTION_RULES`, then this table. The test pins both. A shorter window takes effect on the
 next run. There is no undo, so run it dry first.
+
+## After an account is deleted
+
+A row keeps its numbers; the person comes out of it. `src/lib/account/leftovers.ts` blanks the copies of the
+name, email and phone, found only by `athlete_id` (join requests also by the member's own address), never by a
+phone or a name. A member who deletes in the app gets this at once.
+
+**`anonymise_athlete` run by hand knows only the athletes row.** The nightly job then finds the rest, but it only
+counts (`[retention] deleted-member copies dry-run: accounts=… rows=…`) until `DELETED_LEFTOVERS_PURGE` is exactly
+`on` in Vercel. The same switch cleans up people deleted before this existed. A join request that never got an
+`athlete_id` can be found only by the address, so run this just before the function:
+
+```sql
+UPDATE signup_requests s SET athlete_id = a.id FROM athletes a
+ WHERE a.id = '<id>' AND s.athlete_id IS NULL AND lower(s.email) = lower(a.email);
+```
+
+| where the name, email or phone is | self-delete | `anonymise_athlete` by hand | full purge | `DELETE /api/admin/users`, `/api/athletes` | soft remove |
+|---|---|---|---|---|---|
+| `athletes` name, email, phone | blanked | blanked | row deleted | row deleted | kept (reversible) |
+| `athletes.academy_intake`, `academy_candidates` (name, email, phone, form answers) | blanked | nightly | deleted | **card kept**, archived by `/api/athletes` | kept |
+| `signup_requests` (email, name, phone, notify_email) | blanked, a waiting one closed | nightly | deleted if it has the `athlete_id` | **kept** | kept |
+| `feedback`, `store_orders.contact_phone` | blanked | nightly | deleted | deleted (cascade) | kept |
+| `benchmark_results.athlete_name` | blanked | nightly | deleted | **kept** | kept |
+| `athlete_claims` | deleted | nightly | deleted (cascade) | deleted (cascade) | kept |
+| `athlete_merge_log.duplicate_name` | blanked | nightly | kept | kept | kept |
+| `login_codes`, `login_handoffs` | deleted | expire, 7-day rule | same | same | same |
+| Supabase login | deleted | **stays: delete it by hand** | deleted | deleted | kept |
+| `email_log.recipients` | **kept up to 365 days, bounces and complaints for good** | same | deleted if it has the `athlete_id` | same as self-delete | kept |
+
+A login another row still signs in with is never deleted (`src/lib/admin/logins.ts`).
+
+**Kept everywhere, on purpose or for lack of a decision:** `email_log` (owner decision); `athlete_merge_discarded`
+and `migration_080_*` (whole old rows, kept so a merge can be undone); `athletes.strava_athlete_id` on an
+anonymised row (it stops a Strava sign-in from opening a second account); free text somebody else wrote that may
+name the person (coach notes, `lead_touches.note`, `academy_candidate_events.note`, club posts, sent notifications,
+`feedback.message`); the answers in `signup_requests.intake` (best time, how they heard of us).

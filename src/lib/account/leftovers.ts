@@ -1,0 +1,163 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
+
+// ═════════════════════════════════════════════════════════════════════════════
+// The other places a deleted member's name, email and phone are written.
+//
+// `anonymise_athlete` (193) blanks the athletes row. These tables hold their own COPY of
+// who the person is, and kept it: the join request, the academy card, the feedback form,
+// a test result (shown on the public site by name) and so on. The rows stay, because the
+// club counts them; the person comes out of them.
+//
+// Everything is found by `athlete_id`, never by a phone or a name, so nobody else's row can
+// match. A join request may have no athlete_id, so `claimOwnRequests` first puts it on the
+// rows with the member's own address, while that address is still known. From then on the
+// work can be repeated at any time, also from the nightly job (`sweepDeletedLeftovers`).
+// docs/data-retention.md lists what remains after each kind of deletion.
+// ═════════════════════════════════════════════════════════════════════════════
+
+export const FORMER_MEMBER = 'חבר/ה לשעבר';
+/** The address `anonymise_athlete` leaves, as a LIKE pattern. */
+const DELETED_EMAIL_LIKE = 'deleted+%@invalid';
+
+type Row = Record<string, unknown> & { id: string };
+interface Copy {
+  table: string;
+  /** The column that IS the person. */
+  key: string;
+  /** Columns to blank, and with what. */
+  blank: Record<string, null | string | ((row: Row) => unknown)>;
+  /** Written along, when the row is changed anyway. */
+  also?: (row: Row) => Record<string, unknown>;
+}
+
+export const COPIES: readonly Copy[] = [
+  {
+    table: 'signup_requests', key: 'athlete_id',
+    // NOT NULL, and unique among waiting requests: a placeholder per row.
+    blank: { email: (r) => `deleted+${r.id}@invalid`, full_name: null, phone: null, notify_email: null, status: (r) => (r.status === 'pending' ? 'rejected' : r.status) },
+    // A request still waiting for a deleted account must not sit in the approval queue.
+    also: (r) => (r.status === 'pending' ? { rejected_at: new Date().toISOString(), rejected_by: 'account-deleted' } : {}),
+  },
+  // The form's answers hold the first and last name, and health answers.
+  { table: 'athletes', key: 'id', blank: { academy_intake: null } },
+  { table: 'academy_candidates', key: 'athlete_id', blank: { name: FORMER_MEMBER, email: null, phone: null, intake: null } },
+  { table: 'feedback', key: 'athlete_id', blank: { athlete_name: FORMER_MEMBER, athlete_email: null } },
+  { table: 'benchmark_results', key: 'athlete_id', blank: { athlete_name: FORMER_MEMBER } },
+  { table: 'store_orders', key: 'athlete_id', blank: { contact_phone: null } },
+  { table: 'athlete_merge_log', key: 'real_id', blank: { duplicate_name: null } },
+];
+
+const missingTable = (e: { code?: string } | null) => !!e && (e.code === '42P01' || e.code === 'PGRST205');
+const missingColumn = (e: { code?: string } | null) => !!e && (e.code === '42703' || e.code === 'PGRST204');
+type Answer = { data?: unknown; error: { code?: string; message?: string } | null };
+
+/** One call, asked again once if it fails for anything but a migration not applied. Never throws. */
+async function twice(what: () => PromiseLike<unknown>): Promise<Answer> {
+  const once = async (): Promise<Answer> => {
+    try { return (await what()) as Answer; } catch (err) { return { error: { message: (err as Error)?.message || 'failed' } }; }
+  };
+  const first = await once();
+  return first.error && !missingTable(first.error) && !missingColumn(first.error) ? once() : first;
+}
+
+/** Escape LIKE wildcards so an address is matched literally (case-insensitively) by ilike. */
+const likeLiteral = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
+const realAddresses = (emails: Array<string | null | undefined>) =>
+  [...new Set(emails.filter((e): e is string => !!e && !/@invalid$/i.test(e)).map((e) => e.trim().toLowerCase()))];
+
+/**
+ * Put `athlete_id` on the member's own join requests that lack it, by their own address. Harmless on a
+ * living account, and the only step that needs the address, so it runs before anything is deleted: when
+ * it fails the deletion stops with nothing changed. Returns an error string, or null.
+ */
+export async function claimOwnRequests(db: SupabaseClient, athleteId: string, emails: Array<string | null | undefined>): Promise<string | null> {
+  for (const email of realAddresses(emails)) {
+    const { error } = await twice(() => db.from('signup_requests').update({ athlete_id: athleteId }).ilike('email', likeLiteral(email)).is('athlete_id', null));
+    if (error && !missingTable(error) && !missingColumn(error)) return `signup_requests: ${error.message}`;
+  }
+  return null;
+}
+
+/** The rows of one table that still name the person, with only the columns this database has. */
+async function readCopy(db: SupabaseClient, copy: Copy, athleteId: string): Promise<{ rows: Row[]; columns: string[]; error?: string }> {
+  const read = (cols: string[]) => twice(() => db.from(copy.table).select(['id', ...cols].join(', ')).eq(copy.key, athleteId));
+  let columns = Object.keys(copy.blank);
+  let r = await read(columns);
+  if (missingColumn(r.error)) {
+    const known = await Promise.all(columns.map(async (c) => !missingColumn((await read([c])).error)));
+    columns = columns.filter((_, i) => known[i]);
+    if (columns.length === 0) return { rows: [], columns };
+    r = await read(columns);
+  }
+  if (missingTable(r.error)) return { rows: [], columns };
+  if (r.error) return { rows: [], columns, error: `${copy.table}: ${r.error.message}` };
+  return { rows: (r.data ?? []) as Row[], columns };
+}
+
+export interface LeftoverReport { found: number; failed: string[] }
+
+/**
+ * Take the person out of every copy. Idempotent (a clean row is not written), repeatable, never throws.
+ * `write: false` only counts.
+ */
+export async function eraseIdentityCopies(db: SupabaseClient, athleteId: string, opts: { write?: boolean } = {}): Promise<LeftoverReport> {
+  const write = opts.write ?? true;
+  const report: LeftoverReport = { found: 0, failed: [] };
+  for (const copy of COPIES) {
+    const { rows, columns, error } = await readCopy(db, copy, athleteId);
+    if (error) { report.failed.push(error); continue; }
+    for (const row of rows) {
+      const patch: Record<string, unknown> = {};
+      for (const c of columns) {
+        const to = copy.blank[c];
+        const value = typeof to === 'function' ? to(row) : to;
+        if ((row[c] ?? null) !== value) patch[c] = value;
+      }
+      if (Object.keys(patch).length === 0) continue;
+      report.found++;
+      if (!write) continue;
+      const { error: e } = await twice(() => db.from(copy.table).update({ ...patch, ...(copy.also?.(row) ?? {}) }).eq('id', row.id).eq(copy.key, athleteId));
+      if (e) report.failed.push(`${copy.table}: ${e.message}`);
+    }
+  }
+  // Account-claim mails: the row is nothing but an address and a token.
+  for (const key of ['target_athlete_id', 'shell_athlete_id']) {
+    const { data, error } = await twice(() => (write
+      ? db.from('athlete_claims').delete().eq(key, athleteId).select('id')
+      : db.from('athlete_claims').select('id').eq(key, athleteId)));
+    if (error && !missingTable(error)) report.failed.push(`athlete_claims: ${error.message}`);
+    else report.found += ((data ?? []) as unknown[]).length;
+  }
+  return report;
+}
+
+/** One-time sign-in codes and handoffs sent to the member's own address. They also expire on their own. */
+export async function eraseSignInTraces(db: SupabaseClient, emails: Array<string | null | undefined>): Promise<string[]> {
+  const failed: string[] = [];
+  for (const email of realAddresses(emails)) {
+    for (const [table, column] of [['login_codes', 'email'], ['login_handoffs', 'auth_email']] as const) {
+      const { error } = await twice(() => db.from(table).delete().ilike(column, likeLiteral(email)));
+      if (error && !missingTable(error)) failed.push(`${table}: ${error.message}`);
+    }
+  }
+  return failed;
+}
+
+/**
+ * Nightly: accounts already anonymised (by the member, or by an admin running `anonymise_athlete` by
+ * hand, which knows nothing about these tables) whose copies still name them. Counts only, unless `write`.
+ */
+export async function sweepDeletedLeftovers(db: SupabaseClient, opts: { write: boolean }): Promise<LeftoverReport & { accounts: number; mode: 'dry-run' | 'purge' }> {
+  const out = { accounts: 0, found: 0, failed: [] as string[], mode: opts.write ? 'purge' as const : 'dry-run' as const };
+  const { data, error } = await twice(() => db.from('athletes').select('id, email').like('email', DELETED_EMAIL_LIKE).order('id').limit(1000));
+  if (error) return { ...out, failed: [`athletes: ${error.message}`] };
+  for (const a of (data ?? []) as Array<{ id: string; email: string }>) {
+    // Exactly the address 193 writes for THIS row, not merely something that looks like it.
+    if (a.email !== `deleted+${a.id}@invalid`) continue;
+    out.accounts++;
+    const r = await eraseIdentityCopies(db, a.id, opts);
+    out.found += r.found;
+    out.failed.push(...r.failed);
+  }
+  return out;
+}

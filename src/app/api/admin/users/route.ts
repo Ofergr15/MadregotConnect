@@ -1,6 +1,7 @@
 import { requireAdminCaller } from '@/lib/auth/require-admin';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
+import { removeOwnLogins } from '@/lib/admin/logins';
 import { canGrantAdmin } from '@/lib/constants';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isCoreRunner } from '@/lib/core-runner';
@@ -213,7 +214,7 @@ export async function DELETE(request: Request) {
     // Get the athlete before deleting
     const { data: athlete } = await supabase
       .from('athletes')
-      .select('email, role')
+      .select('email, role, strava_athlete_id')
       .eq('id', id)
       .single();
 
@@ -225,6 +226,11 @@ export async function DELETE(request: Request) {
     if (athlete.role === 'admin') {
       return NextResponse.json({ error: 'Cannot delete admin users' }, { status: 403 });
     }
+
+    // Their login first (lib/admin/logins says why): it fails → nothing was deleted, try again.
+    // The coaches row with this address is deleted below, so it does not keep the login.
+    const loginError = await removeOwnLogins(supabase, { id, email: athlete.email, strava_athlete_id: athlete.strava_athlete_id }, { coachRowGoes: true });
+    if (loginError) throw new Error(`login not removed: ${loginError}`);
 
     // Delete all related data
     await supabase.from('athlete_activities').delete().eq('athlete_id', id);

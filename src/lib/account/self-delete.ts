@@ -4,6 +4,7 @@ import { isProtectedEmail } from '@/lib/constants';
 import { decrypt } from '@/lib/encryption';
 import { getValidStravaToken } from '@/lib/strava/enrich';
 import { stravaOAuthFetch } from '@/lib/outbound/strava-gateway';
+import { claimOwnRequests, eraseIdentityCopies, eraseSignInTraces } from '@/lib/account/leftovers';
 import { WATCH_TABLES } from '@/lib/watch/schema';
 import { dropHistoryCursor } from '@/lib/garmin/history-schedule';
 import { deleteAuthUsersByEmail, softRemove, stravaLoginEmail } from '@/lib/admin/purge-athlete';
@@ -14,12 +15,17 @@ import { deleteAuthUsersByEmail, softRemove, stravaLoginEmail } from '@/lib/admi
  * `anonymise_athlete()` by hand (review-2026-11-20/APPSTORE-SERVER-PLAN.md §2).
  *
  * What it does, in order — the same building blocks the admin paths already use:
+ *  00. Their own join requests get their athlete_id (lib/account/leftovers), while the address is known.
+ *     Fails → stop, nothing changed, the login still works.
  *  1. Strava is told (`oauth/deauthorize`), best effort, BEFORE the token is erased.
  *  2. `anonymise_athlete(self)` (migration 193): name, contact, avatar, provider tokens,
  *     GPS traces, feed presence and web-push subscriptions go; the run numbers stay in
  *     coach and club stats under an anonymous name. It also marks a pending request done.
  *  3. `softRemove` (lib/admin/purge-athlete): status 'removed', so every club-facing read
  *     drops them; tokens and push subscriptions again (idempotent).
+ *  3b. The copies of their name, email and phone in other tables are blanked (lib/account/leftovers).
+ *     Fails → tried twice, logged, and NOT a failed deletion: the login is gone by now, and the
+ *     nightly job finds the same rows again.
  *  4. Face-recognition rows (athlete_faces / detected_faces) deleted.
  *  5. Native devices revoked (athlete_devices + device_tokens): no more APNs pushes and the
  *     phone's device credentials stop working.
@@ -245,6 +251,9 @@ export async function selfDeleteAccount(db: SupabaseClient, row: SelfRow, sessio
   const failed: string[] = [];
   const startedAt = new Date().toISOString();
   const requestIds = await pendingRequestIds(db, row.id);
+  // Not on a resume: this already succeeded, and a request with the same address may by now be a new one.
+  const claimError = opts.resume ? null : await claimOwnRequests(db, row.id, [sessionEmail, row.email]);
+  if (claimError) return { ok: false, error: claimError, stravaDeauthorized: null, devicesRevoked: 0, authUsers: 0, failed: [claimError] };
   const stravaDeauthorized = opts.resume ? null : await deauthorizeStrava(db, row);
 
   // Logins go FIRST, while row.email is still the real address: anonymise rewrites it, and a retry
@@ -261,6 +270,9 @@ export async function selfDeleteAccount(db: SupabaseClient, row: SelfRow, sessio
 
   const soft = await softRemove(db, row.id);
   if (!soft.ok) failed.push(`softRemove: ${soft.error}`);
+
+  const leftovers = [...(await eraseIdentityCopies(db, row.id)).failed, ...(await eraseSignInTraces(db, [sessionEmail, row.email]))];
+  if (leftovers.length) console.error(`[account/delete] ${row.id}: copies left for the nightly job:`, leftovers.join('; '));
 
   failed.push(...(await eraseMemberContent(db, row.id)));
 
