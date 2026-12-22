@@ -52,6 +52,19 @@ export interface HomeWorkout {
   hasFeedback: boolean;
   /** Up to three tiles; only sent for today's row. */
   steps?: StepTile[];
+  /**
+   * FX-1: the planned session's type (session-summary classifyWorkout: easy, tempo, intervals…),
+   * or 'strength' for a strength session (strength-adherence isStrengthSession). Optional: an older
+   * app ignores it.
+   */
+  kind?: string;
+  /**
+   * FX-1: a strength row closed by a logged strength session — that session's activity id and length,
+   * by the planned-day-or-next rule (strength-adherence strengthVerdicts, the week's MyWeek rule).
+   * Absent when not a strength row, not done, or the strength_training feature is off for the caller.
+   */
+  strengthActivityId?: string;
+  strengthDurationSec?: number;
 }
 
 export interface HomePaces {
