@@ -373,7 +373,7 @@ it('a primary-role admin is refused on /api/admin/users even to a super user, as
   expect((await roster.DELETE(new Request(`http://x/api?id=${ME}`, { method: 'DELETE' }))).status).toBe(200);
 });
 
-it('a coach whose legacy row owns a roster or run photos is not deleted with them', async () => {
+it('a person with a coach record is never deleted: with a roster, with run photos, or with nothing', async () => {
   const { DELETE } = await import('@/app/api/admin/users/route');
   const del = async () => { const r = await DELETE(new Request(`http://x/api?id=${ME}`, { method: 'DELETE' })); return [r.status, (await r.json()).error]; };
   t().coaches.push({ id: 'co', email: 'dana@example.test' });
@@ -384,8 +384,14 @@ it('a coach whose legacy row owns a roster or run photos is not deleted with the
   expect(await del()).toEqual([409, expect.stringContaining('תמונות')]);
   expect(logins()).toHaveLength(3);
   t().run_photos.length = 0;
+  t().weekly_plans.push({ id: 'wp', coach_id: 'co', athlete_id: null });
+  const before = JSON.stringify(t());
+  expect(await del()).toEqual([409, expect.stringContaining('רשומת מאמן')]);
+  expect(JSON.stringify(t())).toBe(before);
+  expect(logins()).toHaveLength(3);
+  t().coaches.length = 0;
   expect((await del())[0]).toBe(200);
-  expect(t().coaches).toEqual([]);
+  expect(t().weekly_plans).toEqual([expect.objectContaining({ id: 'wp' })]);
 });
 
 // The live hotfix of 22.12 (c2/hotfix-coach-delete) covers the same case on production.

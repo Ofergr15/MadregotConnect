@@ -28,6 +28,7 @@ export const BLOCKING_REFS = {
 } as const;
 
 const INSTEAD = 'אפשר להסיר מהמועדון (הסרה רכה) במקום.';
+export const COACH_RECORD = `אי אפשר למחוק חשבון שמקושר לרשומת מאמן. ${INSTEAD}`;
 export const blockedMessage = (what: string, n?: number | null) => `אי אפשר למחוק: יש ${what}${n ? ` (${n})` : ''}. ${INSTEAD}`;
 
 export type BlockCheck = { blocked: string | null; error?: undefined } | { blocked: null; error: string };
