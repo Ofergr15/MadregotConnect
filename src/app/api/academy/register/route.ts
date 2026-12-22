@@ -16,6 +16,7 @@ import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { isImportedIntake, mergeIntake } from '@/lib/academy/sheet-import';
 import { acceptImported } from '@/lib/academy/sheet-import-server';
 import { importProfileColumns } from '@/lib/academy/import-form';
+import { invalidateRoster } from '@/lib/coach/roster-cache';
 
 export const dynamic = 'force-dynamic';
 
@@ -250,6 +251,7 @@ export async function POST(request: Request) {
       if (intakeObj) details.academy_intake = mergeIntake(existing.academy_intake, intakeObj);
       if (imported) Object.assign(details, importProfileColumns(intakeObj));
       const { error: detailsError } = await supabase.from('athletes').update(details).eq('id', existing.id);
+      invalidateRoster();
       if (detailsError) console.error('Academy register: details refresh failed:', detailsError.message);
       return NextResponse.json({ success: true, ...(imported ? { letIn } : {}) });
     }
@@ -292,6 +294,7 @@ export async function POST(request: Request) {
       }
       if (error) throw error;
     }
+    invalidateRoster();
 
     await afterSave(athleteId, false, await likelyClubMember(supabase as unknown as SupabaseClient, { name: fullName, email: normEmail, phone: phoneValue, athleteId }));
 

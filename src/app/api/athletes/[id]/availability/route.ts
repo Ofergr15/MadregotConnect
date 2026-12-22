@@ -6,6 +6,7 @@ import { availabilityChangeCopy } from '@/lib/notifications/copy';
 import { teammateHref } from '@/lib/athletes/profile-link';
 import { setByForCaller, type Availability } from '@/lib/coach/attention';
 import { internalErrorBody } from '@/lib/api-error';
+import { invalidateRoster } from '@/lib/coach/roster-cache';
 
 export const dynamic = 'force-dynamic';
 
@@ -43,6 +44,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
       .eq('id', id)
       .select('id, name, avatar_url, availability, availability_set_by')
       .maybeSingle();
+    invalidateRoster();
     if (error) {
       if (/availability/.test(error.message || '')) {
         return NextResponse.json({ error: 'migration_pending', details: 'migration 186 not applied' }, { status: 503 });

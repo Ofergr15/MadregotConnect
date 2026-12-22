@@ -134,7 +134,7 @@ export function AcademyOverview({
     <div className="space-y-2.5" dir="rtl">
       {isLoading && !data ? (
         <SkeletonList count={5} />
-      ) : !team || team.members === 0 ? (
+      ) : !team || members.length === 0 ? (
         <EmptyState icon={Users} title={t('noAthletesYet')} description={t('noAthletesDesc')} />
       ) : (
         <>

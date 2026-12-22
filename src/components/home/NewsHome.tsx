@@ -18,7 +18,8 @@ import type { ClubNumbers } from '@/lib/club-numbers/compute';
 // /dashboard/numbers, one tap away.
 // ═════════════════════════════════════════════════════════════════════════════
 
-interface NeedsYou { join: number; joinOldestDays: number; reports: number }
+/** null = that read failed: not known, so nothing is shown rather than a 0. */
+interface NeedsYou { join: number | null; joinOldestDays: number | null; reports: number | null }
 interface Attention { pain: number; wantsReply: number; people: number; total: number }
 
 const n = (v: number) => Math.round(v).toLocaleString('en-US');
@@ -71,7 +72,7 @@ export function NewsHome() {
   const packs = g ? Object.entries(g.packsByWeek).map(([name, series]) => ({ name, now: (series as number[]).at(-1) ?? 0 })).filter((p) => p.now > 0) : [];
   const packMax = Math.max(1, ...packs.map((p) => p.now));
   const painOrReply = att ? att.pain + att.wantsReply : 0;
-  const anyNeed = !!needs && (needs.join > 0 || needs.reports > 0) || painOrReply > 0;
+  const anyNeed = !!needs && (!!needs.join || !!needs.reports) || painOrReply > 0;
 
   return (
     <div className="pb-8" dir="rtl">
@@ -110,15 +111,15 @@ export function NewsHome() {
         <>
           <p className="px-4 pb-1.5 pt-5 text-[13px] font-semibold text-ink-400">{t('needsYou')}</p>
           <div className="divide-y divide-page overflow-hidden rounded-2xl bg-card">
-            {needs && needs.join > 0 && (
+            {needs && !!needs.join && (
               <NeedRow href="/dashboard/onboarding-funnel?stage=approved" icon={Route} bg="bg-[#5856d6]" n={needs.join} title={t('joinRequests')}
-                sub={needs.joinOldestDays > 1 ? t('oldestWaits', { days: needs.joinOldestDays }) : t('waitingApproval')} />
+                sub={needs.joinOldestDays != null && needs.joinOldestDays > 1 ? t('oldestWaits', { days: needs.joinOldestDays }) : t('waitingApproval')} />
             )}
             {painOrReply > 0 && att && (
               <NeedRow href="/dashboard/workout-feedback" icon={MessageCircle} bg="bg-accent-red" n={painOrReply} title={att.pain ? t('feedbackPain') : t('feedbackReply')}
                 sub={att.pain ? (att.wantsReply ? t('painWithReply', { count: att.pain, reply: att.wantsReply }) : t('painCount', { count: att.pain })) : t('runnersCount', { count: att.people })} />
             )}
-            {needs && needs.reports > 0 && (
+            {needs && !!needs.reports && (
               <NeedRow href="/dashboard/review/all" icon={Bug} bg="bg-[#ff9500]" n={needs.reports} title={t('newReports')} sub={t('reportsSub')} />
             )}
           </div>

@@ -14,6 +14,7 @@ import { isMissingSchema, normaliseBlocks, projectEvents } from '@/lib/events/li
 import { callerIsStaff, optionalCaller, replaceBlocks } from '@/lib/events/server';
 import { withSchedule } from '@/lib/events/schedule';
 import { isCalendarDate } from '@/lib/calendar-date';
+import { eventIdForClientKey, isClientKey } from '@/lib/events/client-key';
 
 export const dynamic = 'force-dynamic';
 
@@ -75,6 +76,11 @@ export async function GET(request: Request) {
 // POST /api/events — staff-only (admin/coach/academy_coach) create.
 // Body: { kind, name, date, location, ...optional fields }.
 //
+// `clientKey` (optional): one id the app makes per composed event and sends again on a retry. The
+// same creator + the same key is the same event: the second POST answers the event that is already
+// there with `duplicate: true, notified: false`, and creates and pushes nothing. The key IS the row's
+// primary key (lib/events/client-key.ts), so two at once cannot both get in. Absent = as before.
+//
 // Note: /api/races' POST (the single-purpose table this genericizes) has no
 // auth gate at all — a pre-existing gap there. That insecure pattern is
 // deliberately NOT copied forward here; this route is properly staff-gated.
@@ -117,6 +123,11 @@ export async function POST(request: Request) {
     if (notify !== undefined && typeof notify !== 'boolean') {
       return NextResponse.json({ error: 'notify must be a boolean' }, { status: 400 });
     }
+    const clientKey: unknown = body?.clientKey ?? null;
+    if (clientKey !== null && (!isClientKey(clientKey) || !auth.user.athleteId)) {
+      return NextResponse.json({ error: 'clientKey must be 8-128 letters, digits, "-" or "_"' }, { status: 400 });
+    }
+    const keyedId = clientKey === null ? null : eventIdForClientKey(auth.user.athleteId!, clientKey as string);
     // v2: a new event may start as a draft (native editor). The PWA form sends no
     // status, so it keeps creating published events that push immediately.
     const status = body?.status === 'draft' ? 'draft' : 'published';
@@ -146,6 +157,7 @@ export async function POST(request: Request) {
       ...(status === 'draft' ? { status } : {}),
     };
     const base = {
+        ...(keyedId ? { id: keyedId } : {}),
         kind,
         name,
         date,
@@ -178,6 +190,12 @@ export async function POST(request: Request) {
       ({ data, error } = await supabase.from('events').insert(base).select().single());
     }
     invalidateShared(SHARED_TAGS.events);
+    if (keyedId && error?.code === '23505') {
+      // The first attempt got in (its answer was lost, or it is still running): it did the push.
+      const { data: first, error: readError } = await supabase.from('events').select('*').eq('id', keyedId).maybeSingle();
+      if (readError || !first) throw readError ?? error;
+      return NextResponse.json({ event: first, notified: false, duplicate: true });
+    }
     if (error) throw error;
     if (blocks && blocks.length > 0) {
       try { await replaceBlocks(supabase, data.id, blocks); } catch (e) { console.error('event blocks insert failed', e); }

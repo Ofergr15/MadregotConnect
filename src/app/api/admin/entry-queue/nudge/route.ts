@@ -31,8 +31,9 @@ export const dynamic = 'force-dynamic';
 // may prod them.
 // ═════════════════════════════════════════════════════════════════════════════
 
-// A bulk call is the same reminder N times, so it is capped: the club is 28 people
-// and anything past this is a mistake, not a bigger club.
+// A bulk call is the same reminder N times, sent one after another, so it is capped.
+// Who did not fit is in the answer (`leftOut`, `leftOutIds`), so the screen can say so
+// and send the rest; it used to cover 60 and report success for everybody.
 const MAX_BULK = 60;
 
 export async function POST(request: Request) {
@@ -53,7 +54,9 @@ export async function POST(request: Request) {
     // on the touchline. Sequential on purpose — these are push sends to a shared
     // provider, and 23 at once buys nothing but rate limits.
     if (Array.isArray(athleteIds)) {
-      const ids = [...new Set(athleteIds.filter(Boolean))].slice(0, MAX_BULK);
+      const asked = [...new Set(athleteIds.filter(Boolean))];
+      const ids = asked.slice(0, MAX_BULK);
+      const leftOutIds = asked.slice(MAX_BULK);
       if (!ids.length) return NextResponse.json({ error: 'athleteIds is empty' }, { status: 400 });
 
       const supabase = createServerClient();
@@ -83,6 +86,9 @@ export async function POST(request: Request) {
         emailed: tally('emailed'),
         unreachable: tally('unreachable'),
         failed: tally('failed'),
+        asked: asked.length,
+        leftOut: leftOutIds.length,
+        leftOutIds,
       });
     }
 

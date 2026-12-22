@@ -62,10 +62,13 @@ vi.mock('@/lib/supabase/server', () => ({
     from(table: string) {
       dbCalls += 1;
       const filters: Array<[string, unknown]> = [];
-      const list = () => (rows[table] || []).filter((r) => filters.every(([c, v]) => r[c] === v));
+      const without: Array<[string, unknown]> = [];
+      const list = () => (rows[table] || []).filter((r) => filters.every(([c, v]) => r[c] === v) && without.every(([c, v]) => r[c] !== v));
       const chain: Record<string, unknown> = {
         select: () => chain,
         eq: (c: string, v: unknown) => { filters.push([c, v]); return chain; },
+        neq: (c: string, v: unknown) => { without.push([c, v]); return chain; },
+        in: () => chain,
         order: () => chain,
         limit: () => Promise.resolve({ data: list(), error: null }),
         maybeSingle: () => Promise.resolve({ data: list()[0] ?? null, error: null }),

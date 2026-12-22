@@ -13,6 +13,7 @@ import { applyAcademyMembership } from '@/lib/academy/membership-server';
 import { isCoreRunner } from '@/lib/core-runner';
 import { clubManagers, setClubManagers } from '@/lib/club-numbers/access';
 import { newlyGranted, welcomeRoleOf, WELCOME_PARAM } from '@/lib/role-views';
+import { invalidateRoster } from '@/lib/coach/roster-cache';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -312,6 +313,7 @@ export async function PUT(request: Request) {
     // הגרעין: the flag (the legacy role value, if any, was already replaced by `rolesToColumns`).
     if (typeof body.coreRunner === 'boolean') update.is_core_runner = body.coreRunner;
     const { error } = await supabase.from('athletes').update(update).eq('id', athlete.id);
+    invalidateRoster();
     if (error) throw error;
     if (academy !== wasAcademy) await applyAcademyMembership(supabase, athlete.id, academy);
     let managerBefore = false;

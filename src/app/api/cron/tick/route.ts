@@ -74,6 +74,7 @@ import { loadOverrides } from '@/lib/week-setup/server';
 import { sendDuePolls } from '@/lib/week-setup/planned-polls-server';
 import { isSummaryTick, writePackWeekSummaries } from '@/lib/packs/week-summary-server';
 import { isSendDay as isWeekSummarySendDay, runWeekSummaryPushes, type WeekSummaryRun } from '@/lib/week-summary/sender';
+import { invalidateRoster } from '@/lib/coach/roster-cache';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -165,6 +166,7 @@ async function run(request: Request) {
         .from('athletes')
         .update({ group_id: a.pending_group_id, pending_group_id: null, pending_group_from: null })
         .eq('id', a.id);
+      invalidateRoster();
       if (error) continue;
       fired.push(`groupChange:${a.id}`);
       // From the Saturday it was asked for, even if this tick is late; the member

@@ -10,6 +10,7 @@ import { internalErrorBody } from '@/lib/api-error';
 import { notifyStaff } from '@/lib/notifications/staff';
 import { availabilityChangeCopy } from '@/lib/notifications/copy';
 import { teammateHref } from '@/lib/athletes/profile-link';
+import { invalidateRoster } from '@/lib/coach/roster-cache';
 
 export const dynamic = 'force-dynamic';
 
@@ -120,6 +121,7 @@ export async function POST(request: Request) {
       const { data: a, error: aErr } = await db.from('athletes')
         .update({ availability: 'injured', availability_set_by: 'self', availability_since: new Date().toISOString() })
         .eq('id', caller.athleteId).select('name, avatar_url, availability').maybeSingle();
+      invalidateRoster();
       if (!aErr && a) {
         availability = a.availability;
         await notifyStaff({

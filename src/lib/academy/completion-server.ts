@@ -14,6 +14,7 @@ import { loadGoals } from './goal-server';
 import type { Goal } from './goal';
 import type { TestRow as StateRow } from './test-state';
 import { coachIdsByTrainee } from './trainee-coaches';
+import { isAcademyTrainee } from '@/lib/academy/trainee-rule';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = SupabaseClient<any, any, any>;
@@ -77,7 +78,7 @@ async function readRoster(db: Db, visible: Set<string> | null) {
     .eq('coach_id', COACH_ID);
   if (error) return { error };
   const rows = ((data || []) as any[])
-    .filter(a => a.is_academy && a.approved !== false && a.status !== 'removed' && (!visible || visible.has(a.id)));
+    .filter(a => isAcademyTrainee(a) && (!visible || visible.has(a.id)));
   return { rows };
 }
 

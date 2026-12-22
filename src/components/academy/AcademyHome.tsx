@@ -105,7 +105,7 @@ export function AcademyHome({
   const squares = useMemo(() => weekSquares(members), [members]);
 
   if (isLoading && !data) return <SkeletonList count={5} />;
-  if (!data || data.team.members === 0) {
+  if (!data || members.length === 0) {
     return <EmptyState icon={Users} title={th('emptyTitle')} description={th('emptyBody')} />;
   }
 

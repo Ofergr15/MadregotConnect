@@ -9,6 +9,7 @@ import { isSynthetic } from '@/lib/onboarding/join-reminder';
 import { approvalCopy } from '@/lib/notifications/copy';
 import { deviceFromUa, recordOnbEvent } from '@/lib/onboarding/events';
 import { syncApprovedJoiner } from '@/lib/onboarding/approval-sync';
+import { invalidateRoster } from '@/lib/coach/roster-cache';
 
 export const dynamic = 'force-dynamic';
 
@@ -123,6 +124,7 @@ export async function POST(req: NextRequest) {
       .eq('id', athleteId)
       .or('approved.is.null,approved.eq.false')
       .select('id');
+    invalidateRoster();
 
     if (updateError) throw updateError;
     if (!flipped || flipped.length === 0) {

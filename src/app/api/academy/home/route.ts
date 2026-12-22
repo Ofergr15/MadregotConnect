@@ -13,6 +13,7 @@ import { buildGrowth, monthMoves, todayTests, type AcademyHomeResponse, type App
 import { bandCheck, type CheckBand } from '@/lib/academy/completion';
 import { toBand } from '@/lib/academy/bands';
 import { paceLooksImplausible, thresholdPaceSec } from '@/lib/academy/tests';
+import { isAcademyTrainee } from '@/lib/academy/trainee-rule';
 
 export type { AcademyHomeResponse } from '@/lib/academy/home';
 
@@ -125,7 +126,7 @@ export async function GET(request: Request) {
     const names = new Map<string, string>(rows.map((r) => [r.id, r.name]));
 
     const bandOf = new Map<string, string | null>(rows.map((r) => [r.id, r.academy_band_id ?? null]));
-    const current = rows.filter((a) => a.is_academy && a.approved !== false && a.status !== 'removed' && (!visible || visible.has(a.id)));
+    const current = rows.filter((a) => isAcademyTrainee(a) && (!visible || visible.has(a.id)));
     const currentIds = new Set(current.map((a) => a.id as string));
     const left = deriveLeft(rows, history, names, today)
       // A coach sees the leavers they coached last; the manager sees them all.

@@ -32,6 +32,7 @@ import { releaseStravaFromDeleted } from '@/lib/account/release-strava';
 import { hasDeletedAddress } from '@/lib/account/deleted-proof';
 import { queuePendingStravaSignup } from '@/lib/signup-queue';
 import { deviceFromUa, recordOnbEvent } from '@/lib/onboarding/events';
+import { invalidateRoster } from '@/lib/coach/roster-cache';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -352,6 +353,7 @@ export async function GET(request: Request) {
           onboarding_status: 'strava_authed',
         })
         .eq('id', invited.id);
+      invalidateRoster();
       if (linkErr) {
         console.error(`[auth-debug:${debugId}] callback:invite_link_failed`, linkErr);
         return NextResponse.redirect(new URL(`/join/${joinToken}?strava=error`, origin));
@@ -423,6 +425,7 @@ export async function GET(request: Request) {
       let { error } = await link();
       // The unique Strava id is on another row. Only when that is a deleted member's row is it freed, once.
       if (error?.code === '23505' && (await releaseStravaFromDeleted(supabase, stravaId)) === 'released') ({ error } = await link());
+      invalidateRoster();
       if (error) {
         console.error('Failed to save Strava auth:', error);
         if (fromApp) return NextResponse.redirect(`${NATIVE_STRAVA_RETURN}?result=error`);
@@ -617,6 +620,7 @@ export async function GET(request: Request) {
           ...(avatar ? { avatar_url: avatar } : {}),
         })
         .eq('id', athleteId);
+      invalidateRoster();
       if (updateErr) {
         // Never silent again: this is the failure that let a broken login look
         // like a successful one all the way through to the feed.
@@ -663,6 +667,7 @@ export async function GET(request: Request) {
         })
         .select('id')
         .single();
+      invalidateRoster();
       if (insertErr || !created) {
         console.error('Strava login athlete insert failed:', insertErr);
         return NextResponse.redirect(new URL('/?strava=error&reason=save_failed', origin));

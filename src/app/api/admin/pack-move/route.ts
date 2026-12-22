@@ -7,6 +7,7 @@ import { COACH_ID } from '@/lib/constants';
 import { israelToday } from '@/lib/utils';
 import { afterPackMove, previewWatchEffect } from '@/lib/groups/pack-move';
 import { MIGRATION_326, MIGRATION_326_TEXT, isMissingMoveFunction, readMoveBody, summariseMove, type MoveRpcResult } from '@/lib/groups/pack-move-api';
+import { invalidateRoster } from '@/lib/coach/roster-cache';
 
 export const dynamic = 'force-dynamic';
 
@@ -59,6 +60,7 @@ export async function POST(request: Request) {
       p_athlete_id: body.athleteId, p_to_group_id: body.toGroupId, p_coach_id: COACH_ID, p_from_date: fromDate,
       p_by_athlete_id: caller.athleteId, p_by_email: caller.email || null, p_reason: body.reason,
     });
+    invalidateRoster();
     if (isMissingMoveFunction(error)) return NextResponse.json({ error: MIGRATION_326, message: MIGRATION_326_TEXT, code: 'conflict' }, { status: 409 });
     if (error) throw error;
     const result = data as MoveRpcResult | null;

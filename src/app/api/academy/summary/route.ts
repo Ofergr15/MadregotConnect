@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { requireAcademyManager } from '@/lib/academy/pairing-server';
+import { isAcademyTrainee } from '@/lib/academy/trainee-rule';
 import { academyCoachIds } from '@/lib/academy/coaches';
 import { coachIdsByTrainee, coachesOf } from '@/lib/academy/trainee-coaches';
 import { buildFunnel, type CandidateEvent, type CandidateRow } from '@/lib/academy/funnel';
@@ -24,7 +25,7 @@ export interface AcademySummary {
  * manager only. Light on purpose: /api/academy/members grades the whole week,
  * which is the academy screen's job and too much for a card on the admin home.
  * The same definitions as that screen, so the card and the overview agree:
- * trainees are approved academy members, coaches as in lib/academy/coaches.ts,
+ * trainees as in lib/academy/trainee-rule.ts, coaches as in lib/academy/coaches.ts,
  * the funnel's live count from buildFunnel.
  */
 export async function GET(request: Request) {
@@ -34,15 +35,15 @@ export async function GET(request: Request) {
     const supabase = createServerClient();
 
     const [athletesRes, candidatesRes, eventsRes, registrationOpen] = await Promise.all([
-      Promise.resolve(supabase.from('athletes').select('id, role, extra_roles, is_academy, approved, academy_coach_id').eq('coach_id', COACH_ID)),
+      Promise.resolve(supabase.from('athletes').select('id, role, extra_roles, is_academy, approved, status, academy_coach_id').eq('coach_id', COACH_ID)),
       Promise.resolve(supabase.from('academy_candidates').select('id, name, source, athlete_id, archived_at, created_at')),
       Promise.resolve(supabase.from('academy_candidate_events').select('candidate_id, stage, occurred_at')),
       isRegistrationOpen(supabase),
     ]);
 
-    type Row = { id: string; role: string | null; extra_roles: string[] | null; is_academy: boolean | null; approved: boolean | null; academy_coach_id: string | null };
+    type Row = { id: string; role: string | null; extra_roles: string[] | null; is_academy: boolean | null; approved: boolean | null; status: string | null; academy_coach_id: string | null };
     const rows = (athletesRes.error ? [] : athletesRes.data || []) as Row[];
-    const academy = rows.filter((a) => a.is_academy && a.approved !== false);
+    const academy = rows.filter(isAcademyTrainee);
     // Every coach of a shared trainee; "unpaired" = no coach at all.
     const coachMap = await coachIdsByTrainee(supabase, undefined, academy);
     const trainees = academy.map((a) => ({ ...a, academy_coach_ids: coachesOf(coachMap, a.id) }));

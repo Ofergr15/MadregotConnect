@@ -54,9 +54,21 @@ describe('finance remind guards', () => {
   it('already reminded this month → 409, nothing sent; dedupe read error → 503', async () => {
     const { POST } = await import('@/app/api/admin/finance/remind/route');
     tables.scheduled_notifications = { data: [{ id: 'n1', last_sent_at: new Date().toISOString() }], error: null };
-    expect((await POST(post())).status).toBe(409);
+    const again = await POST(post());
+    expect(again.status).toBe(409);
+    expect(await again.json()).toMatchObject({ code: 'already_reminded', error: 'already reminded this month' });
     tables.scheduled_notifications = { data: null, error: boom };
     expect((await POST(post())).status).toBe(503);
+    expect(notifyAthlete).not.toHaveBeenCalled();
+  });
+
+  it('paid this month → 409 with the other code', async () => {
+    const { POST } = await import('@/app/api/admin/finance/remind/route');
+    const period = `${new Date().toISOString().slice(0, 7)}-01`;
+    tables.academy_payments = { data: [{ athlete_id: 'a1', period, amount_ils: 450, source: 'manual' }], error: null };
+    const res = await POST(post());
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: 'nothing_owed', error: 'nothing to remind' });
     expect(notifyAthlete).not.toHaveBeenCalled();
   });
 });

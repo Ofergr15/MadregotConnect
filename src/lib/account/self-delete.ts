@@ -9,6 +9,7 @@ import { WATCH_TABLES } from '@/lib/watch/schema';
 import { dropHistoryCursor } from '@/lib/garmin/history-schedule';
 import { ownLogins } from '@/lib/admin/logins';
 import { deleteAuthUsersByEmail, softRemove } from '@/lib/admin/purge-athlete';
+import { invalidateRoster } from '@/lib/coach/roster-cache';
 
 /**
  * A member deletes their own account, in the app, at once (App Store guideline 5.1.1(v)).
@@ -293,6 +294,7 @@ export async function selfDeleteAccount(db: SupabaseClient, row: SelfRow, sessio
 
   if (!opts.resume) {
     const { error: rpcError } = await db.rpc('anonymise_athlete', { target: row.id, admin_id: null });
+    invalidateRoster();
     if (rpcError) return { ok: false, error: `anonymise: ${rpcError.message}`, stravaDeauthorized, devicesRevoked: 0, authUsers: 0, failed };
   }
 
