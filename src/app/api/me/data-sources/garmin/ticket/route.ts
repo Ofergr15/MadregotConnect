@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
-import { authError, requireAthlete } from '@/lib/auth-session';
+import { requireAthleteOrPending, requireAthleteOrPendingError } from '@/lib/auth/garmin-connect-gate';
 import { APP_URL } from '@/lib/constants';
 import { exchangeTicketForTokens } from '@/lib/garmin/auth-mfa';
 import { garminNativeServiceUrl, isPlausibleGarminTicket } from '@/lib/data-sources/native';
@@ -13,7 +13,8 @@ export const dynamic = 'force-dynamic';
  * POST /api/me/data-sources/garmin/ticket  { ticket }
  *
  * Exchanges a Garmin SSO ticket and writes `athletes.garmin_auth` server-side.
- * Self-only (JWT). Unlike /api/garmin/ticket-auth, the encrypted blob is NOT
+ * Self-only (JWT), a caller whose own join request is waiting included
+ * (lib/auth/garmin-connect-gate.ts; 403 code 'account_not_active' otherwise). Unlike /api/garmin/ticket-auth, the encrypted blob is NOT
  * returned — the response is the same status GET serves.
  *
  * SSO tickets are bound to the service they were issued for, so the exchange is
@@ -22,8 +23,8 @@ export const dynamic = 'force-dynamic';
  * spike's open question — logged by kind, never with the ticket.
  */
 export async function POST(request: Request) {
-  const auth = await requireAthlete(request);
-  if (!auth.ok) return authError(auth);
+  const auth = await requireAthleteOrPending(request);
+  if (!auth.ok) return requireAthleteOrPendingError(auth);
   const body = await request.json().catch(() => ({}));
   const ticket = body?.ticket;
   if (!isPlausibleGarminTicket(ticket)) {

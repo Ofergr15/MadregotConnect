@@ -18,7 +18,10 @@ import { pushWeekToAthlete } from '@/lib/garmin/push-week';
 type Row = Record<string, unknown> & { id: string };
 function fakeDb(rows: Row[]) {
   let n = 0;
-  const from = () => {
+  // The runner is in the club: a push asks that first (lib/watch/approved.ts).
+  const athletes = { select: () => ({ in: async (_k: string, ids: string[]) => ({ data: ids.map((id) => ({ id, approved: true, status: 'active', role: 'runner' })), error: null }) }) };
+  const from = (table?: string) => {
+    if (table === 'athletes') return athletes;
     const f: Array<(r: Row) => boolean> = [];
     let op: 'select' | 'update' | 'delete' = 'select';
     let patch: Record<string, unknown> = {};

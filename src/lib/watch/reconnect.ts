@@ -5,6 +5,7 @@ import { readDaySession } from '@/lib/day-session/server';
 import { startDaySessionSend } from '@/lib/day-session/watch';
 import { missingForAthletes } from './missing';
 import { pushOwnWeek } from './own-week';
+import { mayReceiveWorkouts } from './approved';
 
 // A runner reconnects Garmin → what was waiting for them goes to the watch by itself
 // (mockup watch-send-next, A3): the one-day sessions they were sent, and the club week the
@@ -15,6 +16,8 @@ export async function sendWaitingAfterReconnect(athleteId: string): Promise<numb
   const db = createServerClient();
   const { data: athlete } = await db.from('athletes').select('id, garmin_auth').eq('id', athleteId).maybeSingle();
   if (!athlete?.garmin_auth) return 0;
+  // A pending runner may connect their watch; the club's workouts wait for the approval.
+  if (!(await mayReceiveWorkouts(db, athleteId))) return 0;
   const weekStart = getDisplayWeekStart(new Date());
   const m = (await missingForAthletes([athlete], weekStart, israelToday(), db)).get(athleteId);
   if (!m?.missing.length) return 0;
