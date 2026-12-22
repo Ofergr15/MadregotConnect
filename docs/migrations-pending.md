@@ -93,3 +93,9 @@ Already on main and needed by the board: `320_race_live_start_at.sql` (gun time,
 | # | File | From PR | Adds | Notes |
 |---|------|---------|------|-------|
 | 421 | `supabase/migrations/421_content_white_papers.sql` | pro white papers | `content_items.category` (NULL / `white_paper`), `file_path`, `file_mime` (`application/pdf` / `image/webp`), `file_bytes` (≤ 15 MB), index `(category, created_at DESC)`, **private** bucket `content-files` | **Run after merge; not applied.** After 407. Before it: `GET /api/pro/white-papers` answers `{ available: false, items: [] }`, POST 503 `unavailable`. Existing rows keep `category` NULL. No storage.objects policy (service role + signed links only). Verify: `SELECT column_name FROM information_schema.columns WHERE table_name = 'content_items' AND column_name IN ('category','file_path','file_mime','file_bytes');` (4) and `SELECT id, public FROM storage.buckets WHERE id = 'content-files';` (public = false). |
+
+## Owner item 15 — AI week suggestions (flag `ai_week_suggest_llm`, default off)
+
+| # | File | From PR | Adds | Notes |
+|---|------|---------|------|-------|
+| 419 | `supabase/migrations/419_week_suggestion_items.sql` | MIGRATION 419 | `week_suggestion_items` (one AI-suggested workout per row; draft / approved / rejected / superseded) | **Run after merge; not applied.** Before it every `/api/coach/week-suggestion/ai*` route answers 503 `unavailable` and no model call is made. Service role only (RLS on, no policies). Verify: `SELECT to_regclass('public.week_suggestion_items');` |
