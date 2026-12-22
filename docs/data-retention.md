@@ -64,7 +64,9 @@ counts (`[retention] deleted-member copies dry-run: accounts=… skipped=… row
 It acts only on **proof** that a row is a deleted person (`src/lib/account/deleted-proof.ts`): the `deleted+<id>`
 address, status `removed`, the placeholder name, no Strava or Garmin token, and no login left. The address alone is
 not proof: a Strava sign-in adopts the old row and leaves the address. Rows that fail any of it are counted as
-`skipped` and never changed. So after running the function by hand, also remove the person from the club (soft
+`skipped` and never changed. (Since 22.12 a self-delete also clears the unique
+Strava id, and the Strava callback frees it from an older deleted row when its owner signs in again:
+`src/lib/account/release-strava.ts`. They come back as a new sign-up, waiting for approval.) So after running the function by hand, also remove the person from the club (soft
 remove) and delete their login, or the job will keep skipping them. A deleted account cannot be restored: the
 restore button and `PUT /api/athletes` refuse it.
 
@@ -97,7 +99,6 @@ database would refuse (somebody whose attendance marks on others exist: `practic
 legacy coach row still owns athletes or run photos. Use the soft remove for them.
 
 **Kept everywhere, on purpose or for lack of a decision:** `email_log` (owner decision); `athlete_merge_discarded`
-and `migration_080_*` (whole old rows, kept so a merge can be undone); `athletes.strava_athlete_id` on an
-anonymised row (it stops a Strava sign-in from opening a second account); free text somebody else wrote that may
+and `migration_080_*` (whole old rows, kept so a merge can be undone); free text somebody else wrote that may
 name the person (coach notes, `lead_touches.note`, `academy_candidate_events.note`, club posts, sent notifications,
 `feedback.message`); the answers in `signup_requests.intake` (best time, how they heard of us).
