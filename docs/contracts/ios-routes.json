@@ -503,7 +503,7 @@
           "type": "boolean"
         },
         "planVerdict": {
-          "$comment": "Only on the viewer's own runs (or for staff); null when absent. plannedKm/plannedType describe the workout the run was graded against, so the card can cap a short run without a copy of the plan. mainBlock is the session's main block (warm-up/cool-down excluded, the stretch the pace was graded over): plannedKm = the whole block in km, all repeats, one decimal, null when written in time or unknown; ranKm = how much of it was run, one decimal, null when unknown; mainBlock itself null when there is no main block (a one-step plan such as an easy run, or nothing located).",
+          "$comment": "Only on the viewer's own runs (or for staff); null when absent. plannedKm/plannedType describe the workout the run was graded against, so the card can cap a short run without a copy of the plan. mainBlock is the session's main block (warm-up/cool-down excluded, the stretch the pace was graded over): plannedKm = the whole block in km, all repeats, one decimal, null when written in time or unknown; ranKm = how much of it was run, one decimal, null when unknown; mainBlock itself null when there is no main block (a one-step plan such as an easy run, or nothing located). reps = {inBand, total}: the main block's repeats, total asked for and inBand of them inside the target pace band (tolerance included); null when the main block is not a repeat set or its reps could not be counted. blockPaceSec = the main block's actual average pace and targetPaceSec = the middle of its planned band, both integer sec/km, null when unknown. All of planVerdict (these included) is null when the athlete hid pace.",
           "type": [
             "object",
             "null"
@@ -516,7 +516,10 @@
             "workoutName",
             "plannedKm",
             "plannedType",
-            "mainBlock"
+            "mainBlock",
+            "reps",
+            "blockPaceSec",
+            "targetPaceSec"
           ],
           "properties": {
             "activityId": {
@@ -588,6 +591,36 @@
                   ]
                 }
               }
+            },
+            "reps": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "required": [
+                "inBand",
+                "total"
+              ],
+              "properties": {
+                "inBand": {
+                  "type": "number"
+                },
+                "total": {
+                  "type": "number"
+                }
+              }
+            },
+            "blockPaceSec": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "targetPaceSec": {
+              "type": [
+                "number",
+                "null"
+              ]
             }
           }
         }
