@@ -981,6 +981,7 @@ Account self-delete also removes both avatar layouts and the `sized/` variants o
 feed photos. Pinned by `src/__tests__/avatarUniquePath.test.ts`, `avatarPathsReaders.test.tsx`,
 `sizedImages.test.tsx`, `accountDeleteRoute.test.ts`. Never build an avatar URL from the athlete
 id: read `athletes.avatar_url`.
+
 Recorded exposure change, **2026-12-18** (Club v2, Q-210, owner decision; no migration, no server flag):
 `GET /api/club/summary` gives **any verified club member** the club's week pack by pack: adherence %, km, attendance
 counts, pain-report counts (per pack, per body area, 8 weeks of history, recurring) and member counts. **Names are

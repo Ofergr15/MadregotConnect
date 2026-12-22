@@ -57,7 +57,7 @@ beforeEach(() => {
   mem.tables.groups.push({ id: 'g1', name: 'Group 1' });
   mem.tables.weekly_plans.push({
     id: 'p1', coach_id: COACH_ID, athlete_id: null, week_start_date: '2026-12-13',
-    parsed_workouts: { workouts: [easy(0, 'Sun'), easy(1, 'Mon'), easy(3, 'Wed easy'), easy(4, 'Thu tempo')] }, created_at: '2026-12-01T00:00:00Z', status: 'published',
+    parsed_workouts: { workouts: [easy(0, 'Sun'), easy(1, 'Mon'), easy(3, 'Wed easy'), easy(4, 'Thu tempo')] }, created_at: '2026-12-01T00:00:00Z', status: 'pushed',
   });
 });
 

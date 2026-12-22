@@ -96,7 +96,8 @@ describe('GET /api/athletes/[id]/stats: reads do not grow with weeks or runs', (
         feed.add(count(r.reads, 'feed_items'));
       }
     }
-    expect([...feed]).toEqual([1]);
+    // One for the hidden stats, one for the "רק אני" runs (#1322); neither grows with the request.
+    expect([...feed]).toEqual([2]);
     expect(totals.size).toBe(1);
   });
 
@@ -115,7 +116,7 @@ describe('GET /api/athletes/[id]/stats: reads do not grow with weeks or runs', (
     expect(r.status).toBe(200);
     // The activities walk plus the laps walk (attach-laps), each sized by its own count.
     expect(count(r.reads, 'athlete_activities')).toBe(pages + Math.ceil(lapRows / 1000));
-    expect(count(r.reads, 'feed_items')).toBe(1);
+    expect(count(r.reads, 'feed_items')).toBe(2);
   });
 });
 
