@@ -6,6 +6,8 @@
  */
 
 import type { createServerClient } from '@/lib/supabase/server';
+import type { VerifiedCaller } from '@/lib/auth/self-or-staff';
+import { runnersCallerSeesAsStaff } from '@/lib/feedback/pain-server';
 import { feedbackKeysOf } from './board-server';
 import { addDaysToDateStr } from '@/lib/utils';
 import {
@@ -14,6 +16,19 @@ import {
 } from './monitoring';
 
 type Db = ReturnType<typeof createServerClient>;
+
+/**
+ * Whose reported effort and pain a STAFF caller may read (owner, 22.12): academy trainees only, and of those the ones in
+ * the caller's pain scope (staffMaySeePain) — a coach their own, the academy manager and an admin all of them. `ids` is
+ * what the route already lets the caller see. The caller's own id, a club runner and a non-staff caller are never in it.
+ */
+export async function monitoredTrainees(supabase: Db, caller: VerifiedCaller, ids: string[]): Promise<string[]> {
+  const scoped = [...(await runnersCallerSeesAsStaff(supabase, caller, ids))];
+  if (!scoped.length) return [];
+  const { data, error } = await supabase.from('athletes').select('id').in('id', scoped).eq('is_academy', true);
+  if (error) throw error;
+  return ((data ?? []) as Array<{ id: string }>).map((r) => r.id);
+}
 
 export interface WeekMonitoring {
   /** A day's RPE and pain, given the runs (athlete_activities ids) that belong to the row. */

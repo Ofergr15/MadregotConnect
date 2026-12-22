@@ -949,8 +949,10 @@ export const FEATURES = {
   /** Monitoring step 1 (MONITORING-SPEC §5 #1): GET /api/academy/week-board rows carry the trainee's reported RPE
    *  (`rpe`: self-report wins, else the run questionnaire) and the day's pain (`pain`: self-report + pain_reports opened
    *  that day); GET /api/academy/coach-today adds the `rpeHigh` (RPE > 8 on 2+ days in 7) and `newPain` (an open, unseen
-   *  pain report) reasons. Resolved for the CALLER; self or pain-scoped staff only. Off = none of these fields exist. */
-  academy_monitoring_v1: { label: 'אקדמיה: מעקב RPE וכאב בלוח השבוע ובהיום של המאמן', defaultEnabled: false },
+   *  pain report) reasons. Resolved for the CALLER; on by default (owner 22.12) and only for the staff
+   *  of an academy trainee: their own coaches, the academy manager, an admin (monitoring-server.ts `monitoredTrainees`).
+   *  A club-only coach, a pack leader and a runner, the trainee included, get none of it. Off = none of these fields exist. */
+  academy_monitoring_v1: { label: 'אקדמיה: מעקב RPE וכאב בלוח השבוע ובהיום של המאמן', defaultEnabled: true },
   /** מדרגות web step 1 (Patrick 22.12): the desktop admin panel at /madregot-admin (workout table editor on the plan-builder
    *  routes). Resolved for the CALLER and only for staff (lib/web-admin/gate.ts; GET /api/admin/web-admin/access answers 404
    *  while off). Off = the panel does not open; every existing screen and route as before. */
@@ -967,12 +969,13 @@ export const FEATURE_KEYS = Object.keys(FEATURES) as FeatureKey[];
  * counts only for the people the screen's own route answers. A row in `feature_enablements` is not touched by this:
  * on or off, it wins as always. The routes keep their own checks; this only decides who is told "on".
  */
-export type DefaultAudience = 'staff' | 'approver' | 'admin';
+export type DefaultAudience = 'staff' | 'academy' | 'approver' | 'admin';
 export const DEFAULT_AUDIENCE: Partial<Record<FeatureKey, DefaultAudience>> = {
   coach_compliance_grid: 'staff',
   coach_workouts_table: 'staff',
   coach_alerts: 'staff',
   coach_week_km: 'staff',
+  academy_monitoring_v1: 'academy',
   native_mgmt_v4_parity: 'staff',
   native_mgmt_registrations: 'approver',
   native_mgmt_onboarding_funnel: 'approver',
@@ -994,7 +997,9 @@ export function defaultReaches(feature: FeatureKey, c: AudienceCaller): boolean 
   if (!audience || c.isSuperUser) return true;
   if (audience === 'staff') return c.isStaff;
   if (audience === 'approver') return !!c.canApprove;
-  return c.role === 'admin' || !!c.roles?.includes('admin');
+  const holds = (role: string) => c.role === role || !!c.roles?.includes(role);
+  if (audience === 'academy') return holds('academy_coach') || holds('academy_manager') || holds('admin');
+  return holds('admin');
 }
 
 export function isFeatureKey(v: unknown): v is FeatureKey {

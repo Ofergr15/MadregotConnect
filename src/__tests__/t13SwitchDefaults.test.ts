@@ -72,10 +72,12 @@ beforeEach(() => {
 });
 
 const ON: FeatureKey[] = [
-  'coach_compliance_grid', 'coach_workouts_table', 'coach_alerts', 'coach_week_km', 'native_mgmt_v4_parity',
+  'coach_compliance_grid', 'coach_workouts_table', 'coach_alerts', 'coach_week_km', 'native_mgmt_v4_parity', 'academy_monitoring_v1',
   'native_mgmt_registrations', 'native_mgmt_onboarding_funnel', 'native_mgmt_numbers', 'native_mgmt_control_room',
 ];
 const STAFF = ON.slice(0, 5);
+/** Reported effort and pain: academy staff and admins (per role on its routes: academyMonitoringRoles.test.ts). */
+const ACADEMY = ON.slice(0, 6);
 const row = (feature: FeatureKey, scope_type: EnablementRow['scope_type'], scope_id: string, enabled: boolean) => {
   mem.tables.feature_enablements.push({ feature, scope_type, scope_id, enabled, set_by: null, set_at: null });
 };
@@ -87,13 +89,13 @@ async function onFor(u: User): Promise<FeatureKey[]> {
 }
 
 describe('T-13 defaults', () => {
-  it('the nine approved switches are on, and each has an audience', () => {
+  it('the ten approved switches are on, and each has an audience', () => {
     for (const k of ON) expect(FEATURES[k].defaultEnabled, k).toBe(true);
     expect(Object.keys(DEFAULT_AUDIENCE).sort()).toEqual([...ON].sort());
   });
 
-  it('money, the pain pages, the people page and the trainee self-report on the coach board stay off', () => {
-    const off: FeatureKey[] = ['native_mgmt_finance', 'mgmt_money_admin_without_flag', 'native_mgmt_pain', 'native_mgmt_pain_list', 'native_mgmt_people', 'academy_monitoring_v1'];
+  it('money, the pain pages and the people page stay off', () => {
+    const off: FeatureKey[] = ['native_mgmt_finance', 'mgmt_money_admin_without_flag', 'native_mgmt_pain', 'native_mgmt_pain_list', 'native_mgmt_people'];
     for (const k of off) expect(FEATURES[k].defaultEnabled, k).toBe(false);
   });
 
@@ -103,17 +105,18 @@ describe('T-13 defaults', () => {
 });
 
 describe('GET /api/features/me: who a default reaches', () => {
-  it('a runner and a pack leader hear "off" on all nine', async () => {
+  it('a runner and a pack leader hear "off" on all ten', async () => {
     expect(await onFor(runner())).toEqual([]);
     expect(await onFor(leader())).toEqual([]);
   });
-  it('a club coach and an academy coach: the staff ones only', async () => {
+  it('a club coach: the staff ones; an academy coach and the academy manager: also the reported effort and pain', async () => {
     expect(await onFor(clubCoach())).toEqual(STAFF);
-    expect(await onFor(academyCoach())).toEqual(STAFF);
+    expect(await onFor(academyCoach())).toEqual(ACADEMY);
+    expect(await onFor(as(AC1, 'runner', { isStaff: true, roles: ['runner', 'academy_manager'] }))).toEqual(ACADEMY);
   });
   it('an approver also gets הרשמות and הדרך פנימה; an admin also מספרים and מערכת; the owner all', async () => {
     expect(await onFor(as(COACH, 'coach', { canApprove: true }))).toEqual([...STAFF, 'native_mgmt_registrations', 'native_mgmt_onboarding_funnel']);
-    expect(await onFor(admin())).toEqual([...STAFF, 'native_mgmt_numbers', 'native_mgmt_control_room']);
+    expect(await onFor(admin())).toEqual([...ACADEMY, 'native_mgmt_numbers', 'native_mgmt_control_room']);
     expect(await onFor(as(COACH, 'coach', { roles: ['coach', 'admin'], canApprove: true }))).toEqual(ON);
     expect(await onFor(as(ADMIN, 'admin', { isSuperUser: true }))).toEqual(ON);
   });

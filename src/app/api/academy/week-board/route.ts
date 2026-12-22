@@ -29,8 +29,7 @@ import { watchDates } from '@/lib/academy/day-cards';
 import { isCalendarDate } from '@/lib/calendar-date';
 import { strengthRowFields, strengthVerdictsByDate } from '@/lib/academy/strength-rows-server';
 import { isFeatureEnabled } from '@/lib/features/server';
-import { callerMaySeePain } from '@/lib/feedback/pain-server';
-import { loadWeekMonitoring } from '@/lib/academy/monitoring-server';
+import { loadWeekMonitoring, monitoredTrainees } from '@/lib/academy/monitoring-server';
 
 export const dynamic = 'force-dynamic';
 
@@ -94,12 +93,11 @@ export async function GET(request: Request) {
         console.error('week-board loads failed (the week still answers):', err);
         return null;
       });
-    // Monitoring (flag academy_monitoring_v1, resolved for the caller): the trainee's RPE and pain
-    // per day. Only to the trainee and to staff inside this trainee's pain scope (staffMaySeePain:
-    // their coach, the academy manager, admin) — `mayCoach` lets an academy manager open a club
-    // runner's board, and pain is not theirs to read there. Any doubt is "off".
+    // Monitoring (flag academy_monitoring_v1, on by default, resolved for the caller): the trainee's RPE and pain per
+    // day, for the staff of this academy trainee only (monitoredTrainees: their coach, the academy manager, admin). Not
+    // for the trainee's own read, and not on a club runner's board, which `mayCoach` lets a manager open. Any doubt is "off".
     const monitoringOnP = isFeatureEnabled('academy_monitoring_v1', caller.athleteId)
-      .then(async on => on && (await callerMaySeePain(supabase, caller, athleteId)) !== null)
+      .then(async on => on && caller.athleteId !== athleteId && (await monitoredTrainees(supabase, caller, [athleteId])).length > 0)
       .catch((err) => {
         console.error('week-board monitoring gate failed (off):', err);
         return false;
