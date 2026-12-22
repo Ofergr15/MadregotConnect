@@ -7117,7 +7117,26 @@
         "academy_trainee_assigned": "Push: coach assigned"
       },
       "actApproveNow": "Approve",
-      "actApproved": "Approved — link sent"
+      "actApproved": "Approved — link sent",
+      "sla": {
+        "ok": "On time · {wait}",
+        "warn": "Delayed · {wait}",
+        "late": "Late · {wait}"
+      },
+      "slaTitle": "Waiting for a decision: on time under {warn}h, late from {late}h",
+      "channel": {
+        "web": "Website",
+        "app_ios": "App",
+        "invite": "Invite"
+      },
+      "from": "via {what}",
+      "decided": "Approved by {name} · {date}",
+      "decidedNoName": "Approved · {date}",
+      "lc": {
+        "left": "Left · {date}",
+        "paused": "On a break",
+        "injured": "Injured"
+      }
     },
     "ip": {
       "kpi": "On the way in",
@@ -13183,5 +13202,82 @@
       "Friday",
       "Saturday"
     ]
+  },
+  "lifecycle": {
+    "title": "Membership status",
+    "tenure": "{n, plural, =0 {With us under a month} =1 {With us 1 month} =2 {With us 2 months} other {With us # months}}",
+    "tenureEnded": "{n, plural, =0 {Was with us under a month} =1 {Was with us 1 month} =2 {Was with us 2 months} other {Was with us # months}}",
+    "since": "Since {date}",
+    "endedOn": "Left on {date}",
+    "stateLine": "Status: {stand}",
+    "stand": {
+      "active": "Active member",
+      "paused": "On a break",
+      "injured": "Injured",
+      "left": "Left"
+    },
+    "act": {
+      "paused": "Mark a break",
+      "injured": "Mark injured",
+      "returned": "Mark returned",
+      "left": "Mark as left"
+    },
+    "reasonLabel": "Reason (optional)",
+    "noteLabel": "Note for staff (optional)",
+    "notePlaceholder": "A few words for the staff…",
+    "noteCount": "{n}/{max}",
+    "continue": "Continue",
+    "cancel": "Cancel",
+    "saving": "Saving…",
+    "confirm": {
+      "paused": "Mark a break for {name}?",
+      "injured": "Mark {name} as injured?",
+      "returned": "Mark {name} as returned?",
+      "returnedFromLeft": "Bring {name} back to the club? The watch will need reconnecting.",
+      "left": "Mark {name} as left? The watch connection and notifications are dropped; the history is kept."
+    },
+    "confirmYes": "Yes, mark it",
+    "done": "✓ Saved",
+    "reconnect": "Garmin / Strava needs reconnecting: the connection was dropped on leaving.",
+    "adminOnly": "Marking someone as left, or back from leaving, is for admins.",
+    "historyTitle": "History",
+    "historyEmpty": "Nothing recorded yet.",
+    "historyPending": "The history shows after the server update.",
+    "kind": {
+      "left": "Left",
+      "paused": "Break",
+      "injured": "Injury",
+      "returned": "Returned",
+      "removed": "Removed from the club",
+      "restored": "Back in the club"
+    },
+    "by": "by {name}",
+    "backfilled": "recorded later",
+    "reason": {
+      "moved": "Moved home",
+      "time": "No time",
+      "injury": "Injury",
+      "cost": "Cost",
+      "other_club": "Moved to another club",
+      "not_a_fit": "Not a fit",
+      "unknown": "Unknown",
+      "other": "Other"
+    },
+    "loadError": "Could not load the membership status.",
+    "err": {
+      "admin_required": "Marking someone as left, or back from leaving, is for admins.",
+      "staff_required": "Staff only.",
+      "self": "You cannot mark yourself.",
+      "protected": "An admin or protected account cannot be marked.",
+      "view_as": "Not available while viewing as someone else.",
+      "already_left": "Already marked as left.",
+      "is_left": "Mark them back in the club first.",
+      "no_change": "That is already the status.",
+      "already_active": "The membership is already active.",
+      "migration_pending": "Not available yet: the server is being updated.",
+      "bad_reason": "Unknown reason.",
+      "bad_note": "The note is too long.",
+      "failed": "Saving failed, try again."
+    }
   }
 }

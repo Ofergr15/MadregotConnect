@@ -281,7 +281,7 @@ export default function TeammateProfilePage() {
 
       <AthleteProfileBody athleteId={id} viewerId={viewerId} variant="peer" />
       {/* Staff only: private coach notes + pain follow-ups (task 254). Renders nothing for anyone else. */}
-      <StaffAthletePanel athleteId={id} viewerId={viewerId} />
+      <StaffAthletePanel athleteId={id} viewerId={viewerId} athleteName={profile.name} />
     </div>
   );
 }

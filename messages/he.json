@@ -7117,7 +7117,26 @@
         "academy_trainee_assigned": "פוש: שובץ מאמן"
       },
       "actApproveNow": "אשר כניסה",
-      "actApproved": "אושר — הקישור נשלח"
+      "actApproved": "אושר — הקישור נשלח",
+      "sla": {
+        "ok": "בזמן · {wait}",
+        "warn": "עיכוב · {wait}",
+        "late": "באיחור · {wait}"
+      },
+      "slaTitle": "זמן ההמתנה להחלטה: עד {warn} ש׳ בזמן, מ־{late} ש׳ באיחור",
+      "channel": {
+        "web": "אתר",
+        "app_ios": "אפליקציה",
+        "invite": "הזמנה"
+      },
+      "from": "דרך {what}",
+      "decided": "אושר ע״י {name} · {date}",
+      "decidedNoName": "אושר · {date}",
+      "lc": {
+        "left": "עזיבה · {date}",
+        "paused": "בהפסקה",
+        "injured": "בפציעה"
+      }
     },
     "ip": {
       "kpi": "בדרך פנימה",
@@ -13183,5 +13202,82 @@
       "שישי",
       "שבת"
     ]
+  },
+  "lifecycle": {
+    "title": "סטטוס חברות",
+    "tenure": "{n, plural, =0 {איתנו פחות מחודש} =1 {איתנו חודש} =2 {איתנו חודשיים} other {איתנו # חודשים}}",
+    "tenureEnded": "{n, plural, =0 {היו איתנו פחות מחודש} =1 {היו איתנו חודש} =2 {היו איתנו חודשיים} other {היו איתנו # חודשים}}",
+    "since": "מאז {date}",
+    "endedOn": "עזיבה ב־{date}",
+    "stateLine": "מצב: {stand}",
+    "stand": {
+      "active": "חברות פעילה",
+      "paused": "הפסקה",
+      "injured": "פציעה",
+      "left": "עזיבה"
+    },
+    "act": {
+      "paused": "סימון הפסקה",
+      "injured": "סימון פציעה",
+      "returned": "סימון חזרה",
+      "left": "סימון עזיבה"
+    },
+    "reasonLabel": "סיבה (רשות)",
+    "noteLabel": "הערה לצוות (רשות)",
+    "notePlaceholder": "כמה מילים לצוות…",
+    "noteCount": "{n}/{max}",
+    "continue": "המשך",
+    "cancel": "ביטול",
+    "saving": "שומרים…",
+    "confirm": {
+      "paused": "לסמן הפסקה ל־{name}?",
+      "injured": "לסמן פציעה ל־{name}?",
+      "returned": "לסמן חזרה של {name}?",
+      "returnedFromLeft": "להחזיר את {name} למועדון? יהיה צריך לחבר מחדש את השעון.",
+      "left": "לסמן עזיבה של {name}? החיבור לשעון וההתראות ינותקו, וההיסטוריה נשמרת."
+    },
+    "confirmYes": "כן, לסמן",
+    "done": "✓ נשמר",
+    "reconnect": "צריך לחבר מחדש את Garmin / Strava: החיבור נותק בעזיבה.",
+    "adminOnly": "סימון עזיבה וחזרה מעזיבה שמור לאדמין.",
+    "historyTitle": "היסטוריה",
+    "historyEmpty": "אין עדיין רישומים.",
+    "historyPending": "ההיסטוריה תופיע אחרי עדכון השרת.",
+    "kind": {
+      "left": "עזיבה",
+      "paused": "הפסקה",
+      "injured": "פציעה",
+      "returned": "חזרה",
+      "removed": "הסרה מהמועדון",
+      "restored": "החזרה למועדון"
+    },
+    "by": "ע״י {name}",
+    "backfilled": "רישום מאוחר",
+    "reason": {
+      "moved": "מעבר דירה",
+      "time": "חוסר זמן",
+      "injury": "פציעה",
+      "cost": "עלות",
+      "other_club": "מעבר למועדון אחר",
+      "not_a_fit": "לא התאים",
+      "unknown": "לא ידוע",
+      "other": "אחר"
+    },
+    "loadError": "לא הצלחנו לטעון את סטטוס החברות.",
+    "err": {
+      "admin_required": "סימון עזיבה וחזרה מעזיבה שמור לאדמין.",
+      "staff_required": "לצוות בלבד.",
+      "self": "אי אפשר לסמן את עצמך.",
+      "protected": "אי אפשר לסמן אדמין או חשבון מוגן.",
+      "view_as": "לא זמין בזמן צפייה כמשתמש אחר.",
+      "already_left": "העזיבה כבר מסומנת.",
+      "is_left": "קודם צריך לסמן חזרה למועדון.",
+      "no_change": "זה כבר המצב.",
+      "already_active": "החברות כבר פעילה.",
+      "migration_pending": "עוד לא זמין: השרת מתעדכן.",
+      "bad_reason": "הסיבה לא מוכרת.",
+      "bad_note": "ההערה ארוכה מדי.",
+      "failed": "השמירה נכשלה, אפשר לנסות שוב."
+    }
   }
 }

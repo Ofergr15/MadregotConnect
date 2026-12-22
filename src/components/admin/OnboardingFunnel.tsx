@@ -12,6 +12,7 @@ import { AthleteLink } from '@/components/AthleteLink';
 import { laneStages, type JourneyPerson, type LaneStage } from '@/lib/onboarding/journey';
 import { useFeature } from '@/lib/features/use-feature';
 import { JoinersInProgressList, useInProgressBoard } from '@/components/admin/JoinersInProgress';
+import { SLA_CLS, SLA_ICON, dayLabel, sourceKeys, type FunnelLifecycleFields } from '@/lib/lifecycle/ui';
 
 // ═════════════════════════════════════════════════════════════════════════════
 // /dashboard/onboarding-funnel — the joining journey, both lanes (2026-10-19).
@@ -23,8 +24,11 @@ import { JoinersInProgressList, useInProgressBoard } from '@/components/admin/Jo
 // live in lib/onboarding/journey.ts.
 // ═════════════════════════════════════════════════════════════════════════════
 
-interface Lane { stages: LaneStage[]; people: JourneyPerson[] }
-interface Data { journey: { club: Lane; academy: Lane }; eventsRecording: boolean }
+/** A club person carries the member_lifecycle fields (sla / channel / decidedBy / lifecycle) only while that flag is on. */
+type FunnelPerson = JourneyPerson & FunnelLifecycleFields;
+interface Lane { stages: LaneStage[]; people: FunnelPerson[] }
+interface SlaHours { warn: number; late: number }
+interface Data { journey: { club: Lane; academy: Lane }; eventsRecording: boolean; slaHours?: SlaHours }
 
 type Range = '7' | '30' | 'all';
 type LaneKey = 'all' | 'club' | 'academy';
@@ -170,7 +174,7 @@ export function OnboardingFunnel() {
         <p className="mb-1 text-xs text-ink-500">{picked ? t('j.listAtHint') : t('j.listHint')}</p>
         {listed.length === 0 && <p className="py-6 text-center text-sm text-ink-500">{picked ? t('j.emptyAt') : t('j.emptyStuck')}</p>}
         {[...listed].sort((a, b) => Number(b.stuck) - Number(a.stuck) || b.waitingHours - a.waitingHours).map((p) => (
-          <PersonRow key={p.key} p={p} stageName={(k) => stageName(p.lane, k)} dur={(h) => dur(h, t)} />
+          <PersonRow key={p.key} p={p} slaHours={data.slaHours ?? null} stageName={(k) => stageName(p.lane, k)} dur={(h) => dur(h, t)} />
         ))}
       </Card>
     </div>
@@ -226,7 +230,7 @@ function LaneFunnel({ stages, name, picked, onPick, dur, t }: {
 
 const OWNER_TONE: Record<string, string> = { staff: 'bg-accent-red/10 text-accent-red-ink', manager: 'bg-accent-red/10 text-accent-red-ink', coach: 'bg-accent-red/10 text-accent-red-ink' };
 
-function PersonRow({ p, stageName, dur }: { p: JourneyPerson; stageName: (k: string) => string; dur: (h: number | null) => string }) {
+function PersonRow({ p, slaHours, stageName, dur }: { p: FunnelPerson; slaHours: SlaHours | null; stageName: (k: string) => string; dur: (h: number | null) => string }) {
   const t = useTranslations('onbFunnel');
   const [result, setResult] = useState<'busy' | 'ok' | 'fail' | null>(null);
   const initials = p.name.split(/\s+/).map((n) => n[0]).join('').toUpperCase().slice(0, 2);
@@ -287,11 +291,22 @@ function PersonRow({ p, stageName, dur }: { p: JourneyPerson; stageName: (k: str
               {p.notifyEmail ? t('j.reachEmail') : t('j.reachNone')}
             </span>
           )}
+          {/* member_lifecycle (slaHours present = flag on): the SLA chip, where they came from, where they stand. */}
+          {slaHours && p.sla && <SlaChip sla={p.sla} wait={dur(p.waitingHours)} hours={slaHours} />}
+          {slaHours && <SourceChip source={p.source} channel={p.channel ?? null} />}
+          {slaHours && p.lifecycle && <LifecycleChip lc={p.lifecycle} />}
         </div>
         {p.at && (
           <p className="text-13 text-ink-500">
             {t('j.atLine', { stage: stageName(p.at), wait: dur(p.waitingHours) })}
             <span className="text-ink-400"> · {t('j.startedOn', { date: shortDate(p.startedAt) })}</span>
+          </p>
+        )}
+        {slaHours && p.decidedBy && (
+          <p className="text-2xs text-ink-500" data-testid="funnel-decided-by">
+            {p.decidedBy.name
+              ? t('j.decided', { name: p.decidedBy.name, date: dayLabel(p.decidedBy.at) })
+              : t('j.decidedNoName', { date: dayLabel(p.decidedBy.at) })}
           </p>
         )}
         {p.sent.length > 0 ? (
@@ -312,6 +327,35 @@ function PersonRow({ p, stageName, dur }: { p: JourneyPerson; stageName: (k: str
       {action && <div className="basis-full ps-12 sm:basis-auto sm:ps-0">{action}</div>}
     </div>
   );
+}
+
+/** Green / amber / red with a word and an icon, so it never rests on colour alone. */
+export function SlaChip({ sla, wait, hours }: { sla: 'ok' | 'warn' | 'late'; wait: string; hours: SlaHours }) {
+  const t = useTranslations('onbFunnel');
+  const title = t('j.slaTitle', { warn: hours.warn, late: hours.late });
+  return (
+    <span data-testid="funnel-sla" data-sla={sla} title={title} aria-label={`${t(`j.sla.${sla}`, { wait })}. ${title}`}
+      className={cn('rounded-pill px-2 py-0.5 text-2xs font-bold', SLA_CLS[sla])}>
+      <span aria-hidden>{SLA_ICON[sla]} </span>{t(`j.sla.${sla}`, { wait })}
+    </span>
+  );
+}
+
+/** "דרך אפליקציה · Strava": the door (channel) and the kind of request (source); nothing when both are unknown. */
+export function SourceChip({ source, channel }: { source: string | null; channel: string | null }) {
+  const t = useTranslations('onbFunnel');
+  const k = sourceKeys(source, channel);
+  const parts = [k.channel && t(`j.channel.${k.channel}` as never), k.source && t(`source.${k.source}` as never)].filter(Boolean);
+  if (!parts.length) return null;
+  return <span data-testid="funnel-source" className="rounded-pill bg-page px-2 py-0.5 text-2xs font-bold text-ink-500">{t('j.from', { what: parts.join(' · ') })}</span>;
+}
+
+function LifecycleChip({ lc }: { lc: NonNullable<FunnelLifecycleFields['lifecycle']> }) {
+  const t = useTranslations('onbFunnel');
+  const label = lc.leftAt ? t('j.lc.left', { date: dayLabel(lc.leftAt, false) })
+    : lc.availability === 'paused' || lc.availability === 'injured' ? t(`j.lc.${lc.availability}`) : null;
+  if (!label) return null;
+  return <span data-testid="funnel-lifecycle" className="rounded-pill bg-amber-100 px-2 py-0.5 text-2xs font-bold text-amber-800">{label}</span>;
 }
 
 function Seg({ options, value, onChange }: { options: Array<[string, string]>; value: string; onChange: (v: string) => void }) {
