@@ -72,7 +72,13 @@ vi.mock('@/lib/feed/project', () => ({
   projectFeedItem: (row: Row) => ({ id: row.id, body: row.body }),
   projectLike: () => null,
 }));
-vi.mock('@/lib/activities/strength-feed', () => ({ strengthForFeed: async (_db: unknown, items: unknown[]) => items }));
+vi.mock('@/lib/activities/strength-feed', () => ({
+  strengthForFeed: async (_db: unknown, items: unknown[]) => items,
+  // #1306: the list route reads the strength columns beside the context and applies them itself.
+  strengthActivityIds: () => [],
+  loadStrength: async () => ({ viewerHasFlag: false, setsById: new Map(), extrasById: new Map() }),
+  applyStrength: (items: unknown[]) => items,
+}));
 vi.mock('@/lib/features/server', () => ({ readEnablementRows: async () => ({ rows: [], failed: false }) }));
 
 const feed = await import('@/app/api/feed/route');
