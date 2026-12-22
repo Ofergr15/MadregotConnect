@@ -15,7 +15,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 // docs/data-retention.md lists what remains after each kind of deletion.
 // ═════════════════════════════════════════════════════════════════════════════
 
-export const FORMER_MEMBER = 'חבר/ה לשעבר';
+/** "Deleted account": gender-neutral, unlike the name 193 writes on the athletes row. */
+export const FORMER_MEMBER = 'חשבון שנמחק';
 /** The address `anonymise_athlete` leaves, as a LIKE pattern. */
 const DELETED_EMAIL_LIKE = 'deleted+%@invalid';
 
