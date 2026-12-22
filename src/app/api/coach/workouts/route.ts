@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { staffAthleteScope } from '@/lib/academy/staff-scope';
+import { isAcademyManager } from '@/lib/academy/pairing-server';
+import { traineeIdsOfCoach } from '@/lib/academy/trainee-coaches';
 import { isFeatureEnabled } from '@/lib/features/server';
 import { computeWorkoutsTable, parseWorkoutsQuery } from '@/lib/coach/workouts-table';
 import { israelToday } from '@/lib/utils';
@@ -31,7 +33,14 @@ export async function GET(request: Request) {
   try {
     const db = createServerClient();
     const scope = await staffAthleteScope(db, caller);
-    const body = await computeWorkoutsTable(db, q, { scope, viewerId: caller.athleteId });
+    // `load` keeps GET /api/academy/load's line (`mayCoach`): an academy manager / admin / the owner for everyone in
+    // scope, a coach for their own trainees (and themselves), a club coach for nobody else: those rows say null.
+    let loadIds: Set<string> | null = null;
+    if (!isAcademyManager(caller)) {
+      const mine = caller.athleteId ? await traineeIdsOfCoach(db as never, caller.athleteId).catch(() => [] as string[]) : [];
+      loadIds = new Set([...mine, ...(caller.athleteId ? [caller.athleteId] : [])]);
+    }
+    const body = await computeWorkoutsTable(db, q, { scope, viewerId: caller.athleteId, loadIds });
     return NextResponse.json(body, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) {
     console.error('[coach/workouts] failed:', error);

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb } from './helpers/memory-db';
 import { COACH_ID } from '@/lib/constants';
+import { LOAD_VERSION } from '@/lib/academy/load';
 
 /**
  * TP §2 rank 2 — lib/coach/workouts-table (against the in-memory PostgREST stand-in with
@@ -12,8 +13,10 @@ import { COACH_ID } from '@/lib/constants';
 const SCHEMA = {
   athletes: ['id', 'coach_id', 'name', 'avatar_url', 'group_id', 'is_academy', 'created_at', 'status', 'approved', 'role', 'availability', 'availability_set_by'],
   groups: ['id', 'name'],
-  athlete_activities: ['id', 'athlete_id', 'start_time', 'distance', 'duration', 'moving_duration', 'average_pace', 'average_hr', 'activity_type', 'source', 'laps'],
+  athlete_activities: ['id', 'athlete_id', 'start_time', 'distance', 'duration', 'moving_duration', 'average_pace', 'average_hr', 'activity_type', 'source', 'laps', 'splits'],
   feed_items: ['activity_id', 'payload'],
+  activity_loads: ['activity_id', 'athlete_id', 'activity_date', 'load', 'source', 'threshold_sec', 'basis_test_date', 'formula_version', 'computed_at'],
+  academy_tests: ['id', 'athlete_id', 'test_date', 'protocol', 'duration_sec', 'distance_m', 'excluded_reason', 'status'],
 };
 
 let mem = createMemoryDb({ schema: SCHEMA, maxRows: 1000 });
@@ -162,10 +165,64 @@ describe('computeWorkoutsTable', () => {
   });
 });
 
+describe('load (עומס)', () => {
+  const stored = (id: string, load: number | null, over: Record<string, unknown> = {}) => ({
+    activity_id: id, athlete_id: A, activity_date: '2026-12-11', load, source: 'hr', threshold_sec: null, basis_test_date: null, formula_version: LOAD_VERSION, ...over,
+  });
+  const loadsOf = async (opts: { loadIds?: Set<string> | null }) => {
+    const out = await computeWorkoutsTable(mem.client, query(), { scope: null, viewerId: 'c1', ...opts });
+    return Object.fromEntries(out.rows.map((r) => [r.activityId, r.load]));
+  };
+  beforeEach(() => {
+    mem.tables.athletes.push(athlete(A), athlete(B));
+    mem.tables.athlete_activities.push(run('r1', A, '2026-12-11T05:00:00Z', 8000), run('r2', B, '2026-12-11T05:00:00Z', 9000), run('r3', A, '2026-12-12T05:00:00Z', 5000));
+    mem.tables.activity_loads.push(stored('r1', 61), stored('r2', 72, { athlete_id: B }));
+  });
+
+  it('the stored number, for the runners the caller may read; an unpriced run is null and is not priced', async () => {
+    expect(await loadsOf({ loadIds: null })).toEqual({ r1: 61, r2: 72, r3: null });
+    expect(await loadsOf({ loadIds: new Set([A]) })).toEqual({ r1: 61, r2: null, r3: null });
+    expect(mem.log.every((q) => q.op === 'select')).toBe(true);
+  });
+
+  it('NEGATIVE: nobody\'s load when none is allowed, and the table is not even read', async () => {
+    expect(await loadsOf({ loadIds: new Set() })).toEqual({ r1: null, r2: null, r3: null });
+    expect(await loadsOf({})).toEqual({ r1: null, r2: null, r3: null });
+    expect(mem.log.some((q) => q.table === 'activity_loads')).toBe(false);
+  });
+
+  it('a hidden pace or heart rate hides the load made of it', async () => {
+    mem.tables.feed_items.push({ activity_id: 'r1', payload: { hiddenFields: ['heart_rate'] } }, { activity_id: 'r2', payload: { hiddenFields: ['pace'] } });
+    expect(await loadsOf({ loadIds: null })).toEqual({ r1: null, r2: null, r3: null });
+  });
+
+  it('a row the academy screens would price again is left out: old formula, a newer or corrected test, late laps', async () => {
+    const test = { id: 't1', athlete_id: A, test_date: '2026-12-01', protocol: '30min', duration_sec: 1800, distance_m: 7143, excluded_reason: null, status: 'approved' };
+    mem.tables.activity_loads.length = 0;
+    mem.tables.activity_loads.push(stored('r1', 61, { formula_version: LOAD_VERSION - 1 }), stored('r2', 72, { athlete_id: B }));
+    expect(await loadsOf({ loadIds: null })).toMatchObject({ r1: null, r2: 72 });
+    mem.tables.activity_loads[0] = stored('r1', 61);
+    mem.tables.academy_tests.push(test); // r1 was priced with no test; now one is valid that day
+    expect(await loadsOf({ loadIds: null })).toMatchObject({ r1: null, r2: 72 });
+    mem.tables.activity_loads[0] = stored('r1', 61, { source: 'pace', basis_test_date: '2026-12-01', threshold_sec: 252 });
+    expect(await loadsOf({ loadIds: null })).toMatchObject({ r1: 61 });
+    mem.tables.activity_loads[0] = stored('r1', 61, { source: 'pace', basis_test_date: '2026-12-01', threshold_sec: 260 });
+    expect(await loadsOf({ loadIds: null })).toMatchObject({ r1: null });
+  });
+
+  it('before migration 142 the table answers, with no load', async () => {
+    const { activity_loads: _drop, ...noLoads } = SCHEMA;
+    const rows = mem.tables;
+    mem = createMemoryDb({ schema: noLoads, maxRows: 1000 });
+    for (const t of ['athletes', 'groups', 'athlete_activities'] as const) mem.tables[t].push(...rows[t]);
+    expect(await loadsOf({ loadIds: null })).toEqual({ r1: null, r2: null, r3: null });
+  });
+});
+
 describe('sortWorkouts (pure)', () => {
   const row = (id: string, over: Record<string, unknown>) => ({
     activityId: id, date: '2026-12-11', startTime: '2026-12-11T05:00:00Z', athleteId: A, name: 'n', pack: null, squad: null,
-    groupId: null, km: 5, timeSec: 1500, paceSec: 300, hr: 140, planPct: null, source: 'garmin', ...over,
+    groupId: null, km: 5, timeSec: 1500, paceSec: 300, hr: 140, planPct: null, source: 'garmin', load: null, ...over,
   });
   it('nulls last in both directions, ties newest first then by id', () => {
     const rows = [row('a', { hr: null }), row('b', { hr: 150 }), row('c', { hr: 130 }), row('d', { hr: 150, startTime: '2026-12-12T05:00:00Z' })];
@@ -179,14 +236,15 @@ describe('sortWorkouts (pure)', () => {
 describe('GET /api/coach/workouts', () => {
   it('gates, flags, validates and scopes', async () => {
     vi.resetModules();
-    const state = { denied: null as Response | null, flag: true };
+    const state = { denied: null as Response | null, flag: true, role: 'academy_coach' };
     const scope = new Set([A]);
     const compute = vi.fn(async () => ({ meta: {}, rows: [] }));
     vi.doMock('@/lib/auth/self-or-staff', () => ({
-      requireStaffCaller: async () => ({ denied: state.denied, caller: { athleteId: 'coach-1', isStaff: true, isSuperUser: false, role: 'academy_coach', roles: [] } }),
+      requireStaffCaller: async () => ({ denied: state.denied, caller: { athleteId: 'coach-1', isStaff: true, isSuperUser: false, role: state.role, roles: [] } }),
     }));
     vi.doMock('@/lib/features/server', () => ({ isFeatureEnabled: async (k: string) => k === 'coach_workouts_table' && state.flag }));
     vi.doMock('@/lib/academy/staff-scope', () => ({ staffAthleteScope: async () => scope }));
+    vi.doMock('@/lib/academy/trainee-coaches', async (orig) => ({ ...(await orig<object>()), traineeIdsOfCoach: async () => (state.role === 'academy_coach' ? [A] : []) }));
     vi.doMock('@/lib/coach/workouts-table', async (orig) => ({ ...(await orig<object>()), computeWorkoutsTable: compute }));
     const { GET } = await import('@/app/api/coach/workouts/route');
     const req = (q = '') => new Request(`https://x.test/api/coach/workouts${q}`);
@@ -205,6 +263,14 @@ describe('GET /api/coach/workouts', () => {
     expect(ok.headers.get('cache-control')).toBe('private, no-store');
     expect(compute).toHaveBeenCalledWith(expect.anything(),
       expect.objectContaining({ from: '2026-12-01', to: '2026-12-07', sort: 'km', dir: 'desc', groupId: 'g1' }),
-      { scope, viewerId: 'coach-1' });
+      { scope, viewerId: 'coach-1', loadIds: new Set([A, 'coach-1']) });
+
+    // Whose load: a club coach nobody's but their own, a manager everyone's in scope.
+    state.role = 'coach';
+    await GET(req());
+    expect(compute).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), { scope, viewerId: 'coach-1', loadIds: new Set(['coach-1']) });
+    state.role = 'admin';
+    await GET(req());
+    expect(compute).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), { scope, viewerId: 'coach-1', loadIds: null });
   });
 });
