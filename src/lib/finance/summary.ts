@@ -44,6 +44,9 @@ export interface PodiumOrderIn {
 }
 export interface AcademyMonthIn { month: string; collectedIls: number }
 
+/** What a money answer is made of. A source here was asked for and did not answer: its numbers are not known, not 0. */
+export type FinanceReadSource = 'billing' | 'payments' | 'roster' | 'store' | 'podium' | 'names';
+
 export interface FinanceInput {
   month: string;                         // 'YYYY-MM'
   now: Date;
@@ -53,6 +56,8 @@ export interface FinanceInput {
   academyByMonth: AcademyMonthIn[];
   storeOrders: StoreOrderIn[];           // every non-cancelled order of the trend window + every open one
   podiumOrders: PodiumOrderIn[];         // submitted orders of rounds locking inside the trend window
+  /** Sources whose read failed (a table that isn't there yet is not a failure). */
+  unread?: FinanceReadSource[];
 }
 
 export type TodoKind = 'go_links' | 'go_failed' | 'store_unpaid' | 'store_undelivered' | 'podium_pending';
@@ -99,6 +104,13 @@ export interface FinanceSummary {
   todoCount: number;
   todoAmountIls: number;
   allClosed: boolean;
+  /** Sources that were not read. Their part of every number above is missing, not 0. [] = everything was read. */
+  unread: FinanceReadSource[];
+  /**
+   * False for any month but this one: the roster and the fees are today's (no history of either is kept), so who owed
+   * what then is not known. `expectedIls`, `missingIls` and the academy `todo` groups are then only today's picture.
+   */
+  expectedKnown: boolean;
 }
 
 const firstName = (n: string) => n.trim().split(/\s+/)[0] || n;
@@ -208,6 +220,7 @@ export function buildFinance(input: FinanceInput): FinanceSummary {
   // name is all the row needs and all a shoulder-surfer gets.
   void firstName;
 
+  const unread = input.unread ?? [];
   const todoCount = todo.reduce((t, g) => t + g.count, 0);
   const todoAmount = todo.reduce((t, g) => t + g.amountIls, 0);
   return {
@@ -218,6 +231,7 @@ export function buildFinance(input: FinanceInput): FinanceSummary {
       store: { collectedIls: r0(s.ils), paidOrders: s.n },
       podium: { collectedIls: r0(p.ils), exceptions: p.exceptions, clubFundsIls: r0(p.club) },
     },
-    todo, todoCount, todoAmountIls: r0(todoAmount), allClosed: todoCount === 0,
+    todo, todoCount, todoAmountIls: r0(todoAmount), allClosed: todoCount === 0 && !unread.length,
+    unread, expectedKnown: month === monthKey(now),
   };
 }

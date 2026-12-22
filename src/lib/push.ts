@@ -1241,6 +1241,12 @@ interface NotifyAthleteBase {
   /** d0112: what this is about + its dedup key, written on the inbox row (migration 400). Set by sendNotification. */
   objectId?: string | null;
   dedupKey?: string | null;
+  /**
+   * Send this at most once: the id (a UUID the caller derives from who and what) the inbox row is saved under BEFORE
+   * the push goes out. The table's primary key refuses the second one. Omitted (every sender but the payment
+   * reminder): send, then save, as always.
+   */
+  onceId?: string;
 }
 
 /**
@@ -1266,6 +1272,12 @@ export type NotifyAthleteOptions = NotifyAthleteBase &
 export interface NotifyResult {
   subscriptions: number;
   delivered: number | null;
+  /**
+   * Only for a send with `onceId`. 'sent' = it went out and is saved (delivered may still be 0) · 'duplicate' = it was
+   * already claimed, nothing sent · 'unavailable' = the claim could not be saved, nothing sent · 'failed' = the send
+   * broke and the claim was let go, so it can be tried again.
+   */
+  once?: 'sent' | 'duplicate' | 'unavailable' | 'failed';
 }
 
 /** How many notifyAthlete calls one fan-out runs at once (same cap as feed/notify.ts). */
@@ -1308,6 +1320,11 @@ export async function notifyAthlete(opts: NotifyAthleteOptions): Promise<NotifyR
     ? opts.copy(opts.locale ?? await notificationLocaleFor(opts.athleteId))
     : { title: opts.title, body: opts.body };
 
+  if (opts.onceId) {
+    const claim = await claimOnce(opts.onceId, opts, title, body);
+    if (claim !== 'claimed') return { subscriptions: 0, delivered: 0, once: claim };
+  }
+
   // Send BEFORE persisting: computeUnreadCounts (inside sendPushToSubscriptions)
   // counts already-'sent' rows since last_seen_at and adds +1 for "the one being
   // delivered right now" — that +1 assumes this row isn't in the DB yet. Persisting
@@ -1337,6 +1354,11 @@ export async function notifyAthlete(opts: NotifyAthleteOptions): Promise<NotifyR
     }
   } catch (err) { noteSwallowed('push.notifyAthlete', err); /* push is best-effort — leave byAthlete undefined (unknown) */ }
 
+  if (opts.onceId) {
+    const once = await settleOnce(opts.onceId, byAthlete ? byAthlete[opts.athleteId] ?? 0 : null);
+    return { subscriptions, delivered: byAthlete ? byAthlete[opts.athleteId] ?? 0 : null, once };
+  }
+
   await persistNotifications([{
     athleteId: opts.athleteId,
     kind: opts.kind,
@@ -1348,6 +1370,50 @@ export async function notifyAthlete(opts: NotifyAthleteOptions): Promise<NotifyR
     dedupKey: opts.dedupKey ?? null,
   }], byAthlete);
   return { subscriptions, delivered: byAthlete ? byAthlete[opts.athleteId] ?? 0 : null };
+}
+
+/**
+ * The claim of a send-once notification: its inbox row, saved first. 'draft' until the push is out, so the inbox and
+ * the badge don't count it yet, and no cron picks it up (they read 'scheduled'). `last_sent_at` is set already: that
+ * is what the reminder's own "this month?" check reads.
+ */
+async function claimOnce(id: string, opts: NotifyAthleteOptions, title: string, body: string): Promise<'claimed' | 'duplicate' | 'unavailable'> {
+  try {
+    const { error } = await createServerClient().from('scheduled_notifications').insert({
+      id,
+      kind: opts.kind,
+      title_he: title,
+      body_he: body,
+      url: opts.url,
+      audience_type: 'athlete',
+      audience_id: opts.athleteId,
+      actor_athlete_id: opts.actorAthleteId || null,
+      schedule_type: 'now',
+      status: 'draft',
+      last_sent_at: new Date().toISOString(),
+      sent_count: 0,
+    });
+    if (!error) return 'claimed';
+    if (error.code === '23505') return 'duplicate';
+    noteSwallowed('push.claimOnce', error);
+  } catch (err) { noteSwallowed('push.claimOnce', err); }
+  return 'unavailable';
+}
+
+/** After the push: the claim becomes the inbox row, or (delivered null = the send broke) goes, so a retry may send. */
+async function settleOnce(id: string, delivered: number | null): Promise<'sent' | 'failed'> {
+  const table = () => createServerClient().from('scheduled_notifications');
+  // Tried twice: a claim left behind means no inbox row (sent) or no second try (failed), never a second push.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const { error } = delivered === null
+        ? await table().delete().eq('id', id)
+        : await table().update({ status: 'sent', last_sent_at: new Date().toISOString(), sent_count: delivered }).eq('id', id);
+      if (!error) break;
+      noteSwallowed('push.settleOnce', error);
+    } catch (err) { noteSwallowed('push.settleOnce', err); }
+  }
+  return delivered === null ? 'failed' : 'sent';
 }
 
 /**
