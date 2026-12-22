@@ -1,0 +1,13 @@
+{
+  "native_week_setup_progress": "coach",
+  "native_mgmt_tool_search": "coach",
+  "native_mgmt_quick_actions": "coach",
+  "native_mgmt_messages": "coach",
+  "native_messages_results": "coach",
+  "native_msg_open_post": "coach",
+  "native_staff_pin": "coach",
+  "native_mgmt_pack_board": "coach",
+  "native_mgmt_quiet": "coach",
+  "native_pack_runs": "coach",
+  "native_approve_handoff": "approver"
+}

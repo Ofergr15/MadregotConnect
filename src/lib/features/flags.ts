@@ -347,7 +347,7 @@ export const FEATURES = {
   /** Native redesigned share sheet (swipeable card, "what's on the card" switches). */
   native_share_v2: { label: 'שיתוף ריצה — עיצוב חדש (אפליקציה)', defaultEnabled: false },
   /** Native: staff pin / unpin a club post on the feed after publishing (PATCH /api/feed/items/[id]/pin, #429). */
-  native_staff_pin: { label: 'הצמדת פוסט בפיד לצוות (אפליקציה)', defaultEnabled: false },
+  native_staff_pin: { label: 'הצמדת פוסט בפיד לצוות (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   /** Native: kudos toggle on a teammate's run row in the inbox (POST / DELETE /api/activities/[id]/kudos). */
   native_inbox_kudos: { label: 'תיבת התראות: מחיאת כפיים מהשורה (אפליקציה)', defaultEnabled: false },
   /** Native: management "מחכה לך" list — approve / reply / publish from the row (existing staff routes). */
@@ -378,10 +378,10 @@ export const FEATURES = {
   native_mgmt_users: { label: 'משתמשים (אפליקציה)', defaultEnabled: false },
   /** Native ניהול › דבוקות ורצים (round 16): pack cards with plan completion, the "שקטים 3+ ימים" list, a runner
    *  row → the athlete page. Reads GET /api/coach/roster only (requireStaff). */
-  native_mgmt_pack_board: { label: 'דבוקות ורצים: מי בכל דבוקה ומי שקט (אפליקציה)', defaultEnabled: false },
+  native_mgmt_pack_board: { label: 'דבוקות ורצים: מי בכל דבוקה ומי שקט (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   /** Native ניהול › הודעות ועדכונים (round 16): the club updates stream with pin / unpin, the posts pinned on the feed
    *  (unpin via PATCH /api/feed/items/[id]/pin, #429) and the existing update composer. */
-  native_mgmt_messages: { label: 'הודעות ועדכוני מועדון לצוות (אפליקציה)', defaultEnabled: false },
+  native_mgmt_messages: { label: 'הודעות ועדכוני מועדון לצוות (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   /** Round 17: Settings → "דיווח על תקלה" — a sheet (type, screen, text, optional screenshot) over POST /api/feedback,
    *  queued on the phone while offline and deduped by client_id. Off = no row. */
   native_bug_report: { label: 'דיווח על תקלה מההגדרות (אפליקציה)', defaultEnabled: false },
@@ -407,7 +407,7 @@ export const FEATURES = {
   native_week_share: { label: 'השבוע: שיתוף השבוע (אפליקציה)', defaultEnabled: false },
   /** Native ניהול › הודעות ועדכונים (PWA gaps 01.12): scheduled messages (GET /api/admin/celebrations) and published
    *  posts with likes / comments / delivered (GET /api/admin/content recent). */
-  native_messages_results: { label: 'הודעות ועדכונים: מתוזמנות ופורסמו עם תוצאות (אפליקציה)', defaultEnabled: false },
+  native_messages_results: { label: 'הודעות ועדכונים: מתוזמנות ופורסמו עם תוצאות (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   /** Native profile records (PWA gaps 01.12): club rank per distance, this year's best (athletes.stats.year-bests)
    *  and the "לטבלת המועדון" link. Rank on the owner's own profile only, as on the web. */
   native_profile_record_ranks: { label: 'פרופיל: דירוג במועדון ושיא השנה לכל מרחק (אפליקציה)', defaultEnabled: false },
@@ -438,19 +438,19 @@ export const FEATURES = {
   native_week_open_run: { label: 'השבוע: ריצות היום נפתחות לפירוט (אפליקציה)', defaultEnabled: false },
   /** 03.12 (native, F2 gap 4): after approving a registration, a hand-off sheet (WhatsApp / copy / share of the join
    *  link) and whether the approval mail went out — from POST api/admin/registrations/approve. Off = the old line. */
-  native_approve_handoff: { label: 'אישור הרשמה: שליחת קישור ההצטרפות (אפליקציה)', defaultEnabled: false },
+  native_approve_handoff: { label: 'אישור הרשמה: שליחת קישור ההצטרפות (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   /** 03.12 (native, F2 gap 5): Settings › notifications › stories — the member's own story opt-outs
    *  (GET/PUT api/me/story-prefs). Off = no stories card. */
   native_story_prefs: { label: 'הגדרות: העדפות סיפורים (אפליקציה)', defaultEnabled: false },
   /** 03.12 (native, H1, PWA gap 12): the ניהול home's "סידור השבוע" card — a ring of the week's steps done, the next
    *  step and the last two "who did what" lines (GET api/week-setup). Off = no card. */
-  native_week_setup_progress: { label: 'ניהול: כרטיס התקדמות סידור השבוע (אפליקציה)', defaultEnabled: false },
+  native_week_setup_progress: { label: 'ניהול: כרטיס התקדמות סידור השבוע (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   /** 03.12 (native, H2, PWA gap 18): a search field on the ניהול home — the caller's own tools by name or common words,
    *  then "search X in people". No new read. Off = no search field. */
-  native_mgmt_tool_search: { label: 'ניהול: חיפוש כלים ואנשים (אפליקציה)', defaultEnabled: false },
+  native_mgmt_tool_search: { label: 'ניהול: חיפוש כלים ואנשים (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   /** 03.12 (native, H3, PWA gap 19): three more quick jobs on the ניהול home — invite a runner, tomorrow's session text,
    *  session photos — each only when its screen is offered. Off = the old quick jobs. */
-  native_mgmt_quick_actions: { label: 'ניהול: פעולות מהירות נוספות (אפליקציה)', defaultEnabled: false },
+  native_mgmt_quick_actions: { label: 'ניהול: פעולות מהירות נוספות (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   /** 03.12 (native, H4, PWA gap 13): Settings › what's new › "the next version" — staff approve / withdraw tonight's
    *  release, star and reword its notes (GET/POST/DELETE/PATCH api/whats-new). Off = no approval screen. */
   native_release_approval: { label: 'מה חדש: אישור הגרסה הבאה (אפליקציה)', defaultEnabled: false },
@@ -655,7 +655,7 @@ export const FEATURES = {
   native_profile_setup_card: { label: 'פרופיל: כרטיס התקדמות ההגדרה (אפליקציה)', defaultEnabled: false },
   /** Native ניהול › דבוקות ורצים (d0112): run count per pack this activity week, summed from
    *  GET /api/groups/leaderboard groupLeaderboards (groups.leaderboard). */
-  native_pack_runs: { label: 'דבוקות ורצים: מספר ריצות לכל דבוקה השבוע (אפליקציה)', defaultEnabled: false },
+  native_pack_runs: { label: 'דבוקות ורצים: מספר ריצות לכל דבוקה השבוע (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   /** n0112 App Review 5.1.1(v): Settings → "מחיקת חשבון" deletes the member's own account at once
    *  (POST /api/account/delete — anonymise + sign-out + tokens revoked). Off = 404 there and the app
    *  keeps the request-to-admin flow (POST /api/account/delete-request). MUST be on for App Review. */
@@ -764,7 +764,7 @@ export const FEATURES = {
   /** Native (build 41): week rings read from the athlete's own feed. */
   native_week_rings_own_feed: { label: 'טבעות השבוע מהפיד שלי', defaultEnabled: false },
   /** Native (with #459): quiet management home — fewer nudges for staff. */
-  native_mgmt_quiet: { label: 'ניהול: מסך בית שקט', defaultEnabled: false },
+  native_mgmt_quiet: { label: 'ניהול: מסך בית שקט', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   /** Native (build 41): join requests show applicants still in progress. */
   native_joiners_in_progress: { label: 'בקשות הצטרפות: גם מי שבתהליך', defaultEnabled: false },
   /** 13.12 (native r-club-day-bars): the club tab's stacked per-pack day bars + the Monday "new week" line, drawn
@@ -833,7 +833,7 @@ export const FEATURES = {
   native_error_card_screenshot: { label: 'דיווח תקלה: צילום מסך מוסתר של כרטיס השגיאה (אפליקציה)', defaultEnabled: false },
   /** Native (Messages): tapping a club update or pinned post opens it (native). Client-only switch: the server
    *  never reads it; off = the row is not tappable, as before. */
-  native_msg_open_post: { label: 'הודעות: הקשה על עדכון מועדון או פוסט נעוץ פותחת אותו (אפליקציה)', defaultEnabled: false },
+  native_msg_open_post: { label: 'הודעות: הקשה על עדכון מועדון או פוסט נעוץ פותחת אותו (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   /** Native: how many hours until an ask-coach message counts as "לא טופל" on the app's staff screens (native).
    *  Client-only switch: the server never reads it; off = the app keeps its built-in threshold, as before. */
   native_unhandled_hours: { label: 'שעות עד "לא טופל" (אפליקציה)', defaultEnabled: false },
@@ -968,14 +968,29 @@ export const FEATURE_KEYS = Object.keys(FEATURES) as FeatureKey[];
  * 22.12 role sweep takes that as a door (הרשמות in search and the inbox, for anybody). So for these keys the DEFAULT
  * counts only for the people the screen's own route answers. A row in `feature_enablements` is not touched by this:
  * on or off, it wins as always. The routes keep their own checks; this only decides who is told "on".
+ *
+ * 23.12 (finished work is on by default): the narrower audiences. `member` = anyone but a viewer or U21 account;
+ * `coach` = club coach or admin, not an academy-only coach; `admin_approver` = an admin who may also approve (the route
+ * asks for both); `academy_manager` = academy manager or admin.
  */
-export type DefaultAudience = 'staff' | 'academy' | 'approver' | 'admin';
+export type DefaultAudience = 'staff' | 'academy' | 'approver' | 'admin' | 'member' | 'coach' | 'admin_approver' | 'academy_manager';
 export const DEFAULT_AUDIENCE: Partial<Record<FeatureKey, DefaultAudience>> = {
   coach_compliance_grid: 'staff',
   coach_workouts_table: 'staff',
   coach_alerts: 'staff',
   coach_week_km: 'staff',
   academy_monitoring_v1: 'academy',
+  native_week_setup_progress: 'coach',
+  native_mgmt_tool_search: 'coach',
+  native_mgmt_quick_actions: 'coach',
+  native_mgmt_messages: 'coach',
+  native_messages_results: 'coach',
+  native_msg_open_post: 'coach',
+  native_staff_pin: 'coach',
+  native_mgmt_pack_board: 'coach',
+  native_mgmt_quiet: 'coach',
+  native_pack_runs: 'coach',
+  native_approve_handoff: 'approver',
   native_mgmt_v4_parity: 'staff',
   native_mgmt_registrations: 'approver',
   native_mgmt_onboarding_funnel: 'approver',
@@ -998,6 +1013,10 @@ export function defaultReaches(feature: FeatureKey, c: AudienceCaller): boolean 
   if (audience === 'staff') return c.isStaff;
   if (audience === 'approver') return !!c.canApprove;
   const holds = (role: string) => c.role === role || !!c.roles?.includes(role);
+  if (audience === 'member') return c.isStaff || !(holds('viewer') || holds('u21'));
+  if (audience === 'coach') return holds('coach') || holds('admin');
+  if (audience === 'admin_approver') return holds('admin') && !!c.canApprove;
+  if (audience === 'academy_manager') return holds('academy_manager') || holds('admin');
   if (audience === 'academy') return holds('academy_coach') || holds('academy_manager') || holds('admin');
   return holds('admin');
 }
