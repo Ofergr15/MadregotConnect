@@ -288,11 +288,16 @@ const NATIVE_KEYS = [
   'native_week_boards_batch',
 ] as const;
 
-/** Owner 22.12: staff screens the app shows by default; the row is their kill switch. Everything else defaults off. */
-const DEFAULT_ON: readonly string[] = ['native_mgmt_lifecycle', 'native_pack_requests', 'native_registrations_v2'];
+/** Owner 22.12: staff screens the app shows by default; the row is their kill switch. Everything else defaults off.
+ *  T-13: + screen 6's title row and the הרשמות / הדרך פנימה / מספרים / מערכת segments (who they reach: DEFAULT_AUDIENCE,
+ *  pinned by t13SwitchDefaults.test.ts). */
+const DEFAULT_ON: readonly string[] = [
+  'native_mgmt_lifecycle', 'native_pack_requests', 'native_registrations_v2',
+  'native_mgmt_v4_parity', 'native_mgmt_registrations', 'native_mgmt_onboarding_funnel', 'native_mgmt_numbers', 'native_mgmt_control_room',
+];
 
 describe('native_* feature keys', () => {
-  it('every pinned key still exists and defaults off (but the three default-on staff screens)', () => {
+  it('every pinned key still exists and defaults off (but the default-on staff screens)', () => {
     for (const k of NATIVE_KEYS) {
       expect(FEATURE_KEYS, k).toContain(k);
       expect(FEATURES[k].defaultEnabled, k).toBe(DEFAULT_ON.includes(k));

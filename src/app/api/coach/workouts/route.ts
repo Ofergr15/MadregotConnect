@@ -21,7 +21,7 @@ export const maxDuration = 60;
 // Staff only (requireStaffCaller), and only the runners the caller may already read in a
 // club-wide list (`staffAthleteScope`). Plan % is the feed ring's score, which staff already
 // get on every club run; what a runner hid on a run (pace, HR) stays hidden here as on the feed.
-// Behind `coach_workouts_table` (off by default): 404 while it is off for the caller.
+// Behind `coach_workouts_table` (on by default, a row can switch it off): 404 while it is off for the caller.
 export async function GET(request: Request) {
   const { denied, caller } = await requireStaffCaller(request);
   if (denied) return denied;

@@ -5,7 +5,7 @@ import { staffAthleteScope } from '@/lib/academy/staff-scope';
 import { isAcademyManager } from '@/lib/academy/pairing-server';
 import { traineeIdsOfCoach } from '@/lib/academy/trainee-coaches';
 import { isFeatureEnabled } from '@/lib/features/server';
-import { computeCoachAlerts, NO_RUN_DEFAULT_DAYS, NO_RUN_MAX_DAYS } from '@/lib/coach/alerts';
+import { computeCoachAlerts, HEALTH_ALERTS_ON, NO_RUN_DEFAULT_DAYS, NO_RUN_MAX_DAYS } from '@/lib/coach/alerts';
 import { internalErrorBody } from '@/lib/api-error';
 import { reportRouteError } from '@/lib/sentry/report-route-error';
 
@@ -18,12 +18,13 @@ export const maxDuration = 60;
 // days, the next session not confirmed on a connected Garmin, last night's sleep or this
 // morning's resting HR outside the runner's own normal range.
 //
-// Staff only (requireStaffCaller), runners in the caller's `staffAthleteScope`. Sleep and
+// Sleep and resting HR alerts are OFF for every role (HEALTH_ALERTS_ON in lib/coach/alerts.ts): not read, not sent.
+// Staff only (requireStaffCaller), runners in the caller's `staffAthleteScope`. If turned on, sleep and
 // resting HR are health data and follow GET /api/academy/body (`mayCoach`): an academy
 // manager / admin / the owner read them for everyone in scope, an academy coach for their own
 // trainees, anyone else not at all. The run and watch facts are ones staff already read
 // (/api/coach/quiet, the send sheet's deliveries). `Cache-Control: private, no-store`.
-// Behind `coach_alerts` (off by default): 404 while it is off for the caller.
+// Behind `coach_alerts` (on by default, a row can switch it off): 404 while it is off for the caller.
 export async function GET(request: Request) {
   const { denied, caller } = await requireStaffCaller(request);
   if (denied) return denied;
@@ -40,7 +41,10 @@ export async function GET(request: Request) {
     const scope = await staffAthleteScope(db, caller);
     let health: 'all' | 'trainees' | 'none' = 'none';
     let healthIds: Set<string> | null = new Set();
-    if (isAcademyManager(caller)) {
+    // Off for everybody (HEALTH_ALERTS_ON): then nobody's sleep or resting HR is read or sent.
+    if (!HEALTH_ALERTS_ON) {
+      health = 'none';
+    } else if (isAcademyManager(caller)) {
       health = 'all';
       healthIds = null;
     } else if (caller.athleteId) {
