@@ -57,8 +57,10 @@ A row keeps its numbers; the person comes out of it. `src/lib/account/leftovers.
 name, email and phone, found only by `athlete_id` (join requests also by the member's own address), never by a
 phone or a name. A member who deletes in the app gets this at once.
 
-Their AI coach chat and consent (`ai_coach_messages`, `ai_coach_consent`) are deleted at once, by the self-delete, the soft
-remove and the full purge alike (`src/lib/ai-coach/erase.ts`). They don't wait for the retention pass.
+Their AI coach chat and consent (`ai_coach_messages`, `ai_coach_consent`) are deleted at once by the self-delete and by both
+deletions in the people screen, soft and full (`POST /api/admin/people/delete`, `src/lib/ai-coach/erase.ts`), and by the hard
+delete of the athlete row elsewhere (cascade). They don't wait for the retention pass. **Removing a member from the entry queue (`POST /api/admin/entry-queue/remove`) keeps both**: it only sets
+the status to `removed`, so that the member can be restored with everything they had.
 
 **`anonymise_athlete` run by hand knows only the athletes row.** The nightly job then finds the rest, but it only
 counts (`[retention] deleted-member copies dry-run: accounts=… skipped=… rows=…`) until `DELETED_LEFTOVERS_PURGE` is exactly

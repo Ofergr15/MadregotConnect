@@ -4,7 +4,10 @@
 // server (lib/ai-coach). This page only shows the thread, the one-time consent notice and the day's remaining
 // questions. `ph-no-capture` on every root keeps the page out of PostHog: session recordings (posthog.ts masks only what
 // is typed, not the text shown) and autocapture both skip it.
-// With the flag off the API answers 404 and the page says the coach isn't available.
+// With the flag off the API answers 404 and the page says the coach isn't available. Whoever still has a consent or a chat
+// here can take them back on that page too.
+// The day's limit never closes the text box: only the server knows whether a message is about safety, and it answers those
+// past every limit.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
@@ -16,7 +19,9 @@ import { TEXT_MAX } from '@/lib/ai-coach/limits';
 import { useConfirm } from '@/components/ui/ConfirmStrip';
 
 interface Msg { id: string; role: 'user' | 'assistant'; content: string; status: string; createdAt: string }
-type Phase = 'loading' | 'off' | 'not_set_up' | 'consent' | 'ready';
+type Phase = 'loading' | 'off' | 'not_set_up' | 'failed' | 'consent' | 'ready';
+/** What the member still has on a closed page. */
+interface Kept { consent: boolean; chat: boolean }
 
 function AiAvatar() {
   return (
@@ -35,51 +40,82 @@ export default function CoachChatPage() {
   const [messages, setMessages] = useState<Msg[]>([]);
   const [left, setLeft] = useState<number | null>(null);
   const [text, setText] = useState('');
-  const [sending, setSending] = useState(false);
+  // How many are on their way: a second message may go out while the first is being answered.
+  const [pending, setPending] = useState(0);
+  const sending = pending > 0;
   const [notice, setNotice] = useState<string | null>(null);
   const [adult, setAdult] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
+  const [kept, setKept] = useState<Kept | null>(null);
+  const [done, setDone] = useState<'withdrawn' | 'deleted' | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
 
-  const load = useCallback(async () => {
-    const res = await fetch('/api/ai-coach', { headers: await bearerHeaders(false), cache: 'no-store' });
-    if (res.status === 404 || res.status === 403) return setPhase('off');
-    if (res.status === 503) return setPhase('not_set_up');
-    if (!res.ok) return setPhase('off');
-    const body = (await res.json()) as { consent: boolean; messages: Msg[]; questionsLeft: number };
-    setMessages(body.messages);
-    setLeft(body.questionsLeft);
-    setPhase(body.consent ? 'ready' : 'consent');
+  // The chat is closed: is there anything of theirs to take back? When that can't be read, offer it anyway.
+  const close = useCallback(async (to: 'off' | 'not_set_up' | 'failed') => {
+    let left: Kept | null = { consent: true, chat: true };
+    try {
+      const res = await fetch('/api/ai-coach/consent', { headers: await bearerHeaders(false), cache: 'no-store' });
+      if (res.ok) left = (await res.json()) as Kept;
+      else if ([401, 403, 503].includes(res.status)) left = null;
+    } catch { /* offered anyway */ }
+    setKept(left);
+    setPhase(to);
   }, []);
+
+  const load = useCallback(async () => {
+    try {
+      const res = await fetch('/api/ai-coach', { headers: await bearerHeaders(false), cache: 'no-store' });
+      if ([401, 403, 404].includes(res.status)) return await close('off');
+      if (res.status === 503) return await close('not_set_up');
+      if (!res.ok) return await close('failed');
+      const body = (await res.json()) as { consent: boolean; messages: Msg[]; questionsLeft: number };
+      setMessages(body.messages);
+      setLeft(body.questionsLeft);
+      setPhase(body.consent ? 'ready' : 'consent');
+    } catch {
+      await close('failed');
+    }
+  }, [close]);
 
   useEffect(() => { void load(); }, [load]);
   useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }); }, [messages, sending, notice]);
 
+  /** True only when the server said yes: no connection is a failure like any other. */
+  const call = async (method: 'POST' | 'DELETE', url: string, body?: string): Promise<boolean> => {
+    try {
+      return (await fetch(url, { method, headers: await bearerHeaders(body !== undefined), body })).ok;
+    } catch {
+      return false;
+    }
+  };
+
   const accept = async () => {
     if (!adult) return;
     setNotice(null);
-    const res = await fetch('/api/ai-coach/consent', { method: 'POST', headers: await bearerHeaders(), body: JSON.stringify({ adult: true }) });
-    if (res.ok) setPhase('ready');
+    if (await call('POST', '/api/ai-coach/consent', JSON.stringify({ adult: true }))) setPhase('ready');
     else setNotice(t('errGeneric'));
   };
 
   const withdraw = async (deleteChat: boolean) => {
     setWithdrawing(false);
-    const res = await fetch(`/api/ai-coach/consent${deleteChat ? '?deleteChat=1' : ''}`, { method: 'DELETE', headers: await bearerHeaders(false) });
-    if (!res.ok) return setNotice(t('errGeneric'));
+    setNotice(null);
+    setDone(null);
+    if (!(await call('DELETE', `/api/ai-coach/consent${deleteChat ? '?deleteChat=1' : ''}`))) return setNotice(kept && !kept.consent ? t('errClear') : t('errWithdraw'));
     if (deleteChat) setMessages([]);
     setAdult(false);
-    setNotice(null);
-    setPhase('consent');
+    if (kept) {
+      setKept({ consent: false, chat: kept.chat && !deleteChat });
+      setDone(deleteChat ? 'deleted' : 'withdrawn');
+    } else setPhase('consent');
   };
 
   const send = async (question: string) => {
     const q = question.trim();
-    if (!q || sending) return;
+    if (!q) return;
     if (q.length > TEXT_MAX) return setNotice(t('errTooLong', { max: TEXT_MAX }));
     setNotice(null);
-    setSending(true);
-    const mine: Msg = { id: `local-${Date.now()}`, role: 'user', content: q, status: 'pending', createdAt: new Date().toISOString() };
+    setPending((n) => n + 1);
+    const mine: Msg = { id: `local-${crypto.randomUUID()}`, role: 'user', content: q, status: 'pending', createdAt: new Date().toISOString() };
     setMessages((m) => [...m, mine]);
     setText('');
     try {
@@ -106,14 +142,14 @@ export default function CoachChatPage() {
       setText(q);
       setNotice(t('errGeneric'));
     } finally {
-      setSending(false);
+      setPending((n) => n - 1);
     }
   };
 
   const clear = async () => {
-    const res = await fetch('/api/ai-coach', { method: 'DELETE', headers: await bearerHeaders(false) });
-    if (res.ok) setMessages([]);
-    else setNotice(t('errGeneric'));
+    setNotice(null);
+    if (await call('DELETE', '/api/ai-coach')) setMessages([]);
+    else setNotice(t('errClear'));
   };
 
   const header = (
@@ -131,14 +167,46 @@ export default function CoachChatPage() {
     </>
   );
 
+  const withdrawPanel = withdrawing ? (
+    <div role="group" aria-label={t('withdraw')} className="mt-3 rounded-2xl bg-card p-4">
+      <p className="text-[15px] leading-snug text-ink-900">{t('withdrawAsk')}</p>
+      <div className="mt-3 flex flex-col gap-2">
+        <button type="button" onClick={() => void withdraw(true)} className="min-h-[44px] rounded-xl bg-brand px-4 text-[15px] font-bold text-white">{t('withdrawDelete')}</button>
+        <button type="button" onClick={() => void withdraw(false)} className="min-h-[44px] rounded-xl bg-page px-4 text-[15px] font-bold text-ink-900">{t('withdrawKeep')}</button>
+        <button type="button" onClick={() => setWithdrawing(false)} className="min-h-[44px] px-4 text-[15px] text-ink-500">{t('withdrawCancel')}</button>
+      </div>
+    </div>
+  ) : (
+    <button type="button" onClick={() => setWithdrawing(true)} className="mx-auto mt-1 block min-h-[44px] px-3 text-[13px] text-ink-500 underline">
+      {t('withdraw')}
+    </button>
+  );
+
   if (phase === 'loading') {
     return <div className="ph-no-capture mx-auto max-w-xl pb-4" dir="rtl">{header}<p className="py-6 text-[15px] text-ink-500">{t('loading')}</p></div>;
   }
-  if (phase === 'off' || phase === 'not_set_up') {
+  if (phase === 'off' || phase === 'not_set_up' || phase === 'failed') {
     return (
       <div className="ph-no-capture mx-auto max-w-xl pb-4" dir="rtl">
         {header}
-        <p className="rounded-2xl bg-card p-4 text-[15px] text-ink-700">{phase === 'off' ? t('unavailable') : t('notSetUp')}</p>
+        <p className="rounded-2xl bg-card p-4 text-[15px] text-ink-700">{phase === 'off' ? t('unavailable') : phase === 'failed' ? t('errGeneric') : t('notSetUp')}</p>
+        {kept?.consent && (
+          <>
+            <p className="mt-3 px-1 text-[15px] leading-snug text-ink-700">{t('closedKept')}</p>
+            {withdrawPanel}
+          </>
+        )}
+        {kept && !kept.consent && kept.chat && (
+          <div className="mt-3 rounded-2xl bg-card p-4">
+            <p className="text-[15px] leading-snug text-ink-700">{t('keptChat')}</p>
+            <button type="button" onClick={() => ask(t('clearConfirm'), () => void withdraw(true), t('clear'))} className="mt-2 min-h-[44px] text-[15px] font-bold text-brand">
+              {t('clear')}
+            </button>
+          </div>
+        )}
+        {done && !notice && <p role="status" className="mt-3 px-1 text-[15px] text-ink-700">{done === 'deleted' ? t('deleteDone') : t('withdrawDone')}</p>}
+        {notice && <p role="alert" className="mt-3 rounded-xl bg-orange/10 px-3 py-2 text-[13px] text-ink-900">{notice}</p>}
+        {confirmUi}
       </div>
     );
   }
@@ -217,7 +285,7 @@ export default function CoachChatPage() {
       {left !== 0 && (
         <div className="mt-3 flex flex-wrap gap-2">
           {suggestions.map((s) => (
-            <button key={s} type="button" onClick={() => send(s)} className="min-h-[36px] rounded-full border border-brand/30 bg-card px-3 text-[13px] font-bold text-brand">
+            <button key={s} type="button" onClick={() => send(s)} disabled={sending} className="min-h-[36px] rounded-full border border-brand/30 bg-card px-3 text-[13px] font-bold text-brand">
               {s}
             </button>
           ))}
@@ -233,10 +301,9 @@ export default function CoachChatPage() {
           maxLength={TEXT_MAX}
           onChange={(e) => setText(e.target.value)}
           placeholder={t('placeholder')}
-          disabled={left === 0}
           className="min-h-[44px] flex-1 resize-none rounded-xl bg-page px-3 py-2.5 text-[15px] text-ink-900 outline-none"
         />
-        <button type="submit" disabled={sending || !text.trim() || left === 0} aria-label={t('send')} className="grid h-11 w-11 place-items-center rounded-full bg-brand text-white disabled:opacity-50">
+        <button type="submit" disabled={!text.trim()} aria-label={t('send')} className="grid h-11 w-11 place-items-center rounded-full bg-brand text-white disabled:opacity-50">
           <Send className="h-5 w-5 -scale-x-100" aria-hidden />
         </button>
       </form>
@@ -245,20 +312,7 @@ export default function CoachChatPage() {
         <span dir="ltr">{t('chars', { count: text.length, max: TEXT_MAX })}</span>
       </div>
       <p className="mt-2 text-center text-[11px] text-ink-400">{t('footer')}</p>
-      {withdrawing ? (
-        <div role="group" aria-label={t('withdraw')} className="mt-3 rounded-2xl bg-card p-4">
-          <p className="text-[15px] leading-snug text-ink-900">{t('withdrawAsk')}</p>
-          <div className="mt-3 flex flex-col gap-2">
-            <button type="button" onClick={() => void withdraw(true)} className="min-h-[44px] rounded-xl bg-brand px-4 text-[15px] font-bold text-white">{t('withdrawDelete')}</button>
-            <button type="button" onClick={() => void withdraw(false)} className="min-h-[44px] rounded-xl bg-page px-4 text-[15px] font-bold text-ink-900">{t('withdrawKeep')}</button>
-            <button type="button" onClick={() => setWithdrawing(false)} className="min-h-[44px] px-4 text-[15px] text-ink-500">{t('withdrawCancel')}</button>
-          </div>
-        </div>
-      ) : (
-        <button type="button" onClick={() => setWithdrawing(true)} disabled={sending} className="mx-auto mt-1 min-h-[44px] px-3 text-[13px] text-ink-500 underline disabled:opacity-50">
-          {t('withdraw')}
-        </button>
-      )}
+      {withdrawPanel}
       <div ref={endRef} />
       {confirmUi}
     </div>

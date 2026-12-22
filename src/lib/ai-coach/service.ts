@@ -151,6 +151,17 @@ export function usageOf(rows: Row[], now: Date): UsageToday {
   };
 }
 
+/** What the member still has here, whatever notice version they accepted: decides whether a closed page offers to withdraw. */
+export async function ownRecord(db: Db, athleteId: string): Promise<{ consent: boolean; chat: boolean }> {
+  const [consent, chat] = await Promise.all([
+    db.from(AI_COACH_CONSENT_TABLE).select('athlete_id').eq('athlete_id', athleteId).maybeSingle(),
+    db.from(AI_COACH_MESSAGES_TABLE).select('id').eq('athlete_id', athleteId).is('cleared_at', null).limit(1),
+  ]);
+  if (consent.error) throw consent.error;
+  if (chat.error) throw chat.error;
+  return { consent: !!consent.data, chat: !!(chat.data as unknown[] | null)?.length };
+}
+
 export async function readThread(db: Db, athleteId: string, now: Date) {
   const { data, error } = await db.from(AI_COACH_MESSAGES_TABLE)
     .select('id, role, content, status, created_at')
@@ -204,8 +215,14 @@ export async function withdrawConsent(db: Db, athleteId: string, opts: { deleteC
 }
 
 /**
+ * What a cleared row keeps: that a question was asked, when, and its tokens. The text goes, and so does the reason it was
+ * refused (`safety_self_harm` says as much as the text) with the model fields, whose absence marks a safety answer.
+ */
+const CLEARED = { content: '-', refusal_reason: null, provider: null, model: null };
+
+/**
  * "Clear chat". The member clears their own rows only (`.eq('athlete_id', <caller>)`); consent stays. Rows from earlier
- * months are deleted. This month's rows lose their text but stay, with their tokens, as the usage record: deleting
+ * months are deleted. This month's rows lose their text and labels but stay, with their tokens, as the usage record: deleting
  * them would hand the member a fresh daily allowance (ask 25, clear, ask 25 more) and lower the club's monthly count
  * (club-budget.ts). The retention job deletes them after 90 days.
  */
@@ -214,7 +231,7 @@ export async function clearThread(db: Db, athleteId: string, now: Date = new Dat
   const old = await db.from(AI_COACH_MESSAGES_TABLE).delete().eq('athlete_id', athleteId).lt('day', monthStart);
   if (old.error) throw old.error;
   const kept = await db.from(AI_COACH_MESSAGES_TABLE)
-    .update({ content: '-', cleared_at: now.toISOString() })
+    .update({ ...CLEARED, cleared_at: now.toISOString() })
     .eq('athlete_id', athleteId).gte('day', monthStart).is('cleared_at', null);
   if (kept.error) throw kept.error;
 }
@@ -225,18 +242,21 @@ const inFlight = new Set<string>();
 /**
  * Pain, an emergency or distress: the fixed answer (./safety.ts). Nothing is sent to the model, so the club's pause, the
  * budget, a missing key and the daily limit don't hold it back. Stored as `refused`, which keeps it out of the history
- * later questions send. Past the member's daily or per-minute limit it is answered but not stored.
+ * later questions send. There is no limit on the answer: it costs no model call. The limit is on what is stored: past the
+ * member's daily or per-minute limit it is answered but not stored, so repeating it can't fill the table.
  */
 async function answerSafely(db: Db, athleteId: string, text: string, kind: SafetyKind, now: Date): Promise<AskResult> {
   const day = israelToday(now);
   const at = new Date(now.getTime() + 1).toISOString();
   const reply: CoachMessage = { id: crypto.randomUUID(), role: 'assistant', content: safetyText(kind, detectLang(text)), status: 'refused', createdAt: at };
-  let questionsLeft = 0;
+  let questionsLeft: number | undefined;
   // Whatever happens to the record, the member gets the answer.
   try {
-    const cap = capDecision(usageOf(await todaysRows(db, athleteId, day), now), secondsToIsraelMidnight(now));
+    const usage = usageOf(await todaysRows(db, athleteId, day), now);
+    const cap = capDecision(usage, secondsToIsraelMidnight(now));
+    // The day's real count: a full minute is not a full day.
+    questionsLeft = Math.max(0, PER_DAY - usage.questionsToday - (cap.ok ? 1 : 0));
     if (cap.ok) {
-      questionsLeft = cap.questionsLeft - 1;
       const base = { athlete_id: athleteId, status: 'refused', refusal_reason: `safety_${kind}`, day };
       const { error } = await db.from(AI_COACH_MESSAGES_TABLE).insert([
         { ...base, id: crypto.randomUUID(), role: 'user', content: text, created_at: now.toISOString() },
@@ -247,7 +267,7 @@ async function answerSafely(db: Db, athleteId: string, text: string, kind: Safet
   } catch (err) {
     console.error('[ai-coach] safety answer not stored', { athleteId, error: err instanceof Error ? err.name : 'unknown' });
   }
-  return { status: 200, body: { reply, questionsLeft } };
+  return { status: 200, body: { reply, ...(questionsLeft === undefined ? {} : { questionsLeft }) } };
 }
 
 export interface AskResult { status: number; body: Record<string, unknown>; headers?: Record<string, string> }
@@ -317,12 +337,17 @@ export async function askCoach(opts: {
       const question = ((asked ?? []) as Array<{ cleared_at: string | null }>)[0];
       // The account (and with it the chat) was deleted while the model was answering: write nothing back.
       if (!askedErr && !question) return { status: 403, body: { code: 'no_identity', error: 'No athlete profile' } };
-      // Cleared meanwhile: keep the tokens for the count, not the words.
+      // Cleared meanwhile: keep the tokens for the count, not the words or the reason.
       const cleared = question?.cleared_at ?? null;
+      if (cleared && extra.reason) {
+        const { error } = await db.from(AI_COACH_MESSAGES_TABLE).update(CLEARED).eq('id', questionId).eq('athlete_id', athleteId);
+        if (error) throw error;
+      }
       const { data: a, error: aErr } = await db.from(AI_COACH_MESSAGES_TABLE).insert({
-        athlete_id: athleteId, role: 'assistant', content: cleared ? '-' : content, cleared_at: cleared, status, refusal_reason: extra.reason ?? null,
+        athlete_id: athleteId, role: 'assistant', content, cleared_at: cleared, status, refusal_reason: extra.reason ?? null,
         provider: model.provider, model: model.model, input_tokens: usage.input, output_tokens: usage.output,
         tool_calls: extra.toolCalls ?? [], day, created_at: new Date(now.getTime() + 1).toISOString(),
+        ...(cleared ? CLEARED : {}),
       }).select('id, role, content, status, created_at').single();
       if (aErr) throw aErr;
       // The log line every answer leaves: who (id only), what happened, what it cost. Never the text.
@@ -336,12 +361,20 @@ export async function askCoach(opts: {
       };
     };
 
+    // Asked again before every model call and before an answer is stored: withdrawing takes effect at once.
+    const consented = () => hasConsent(db, athleteId);
+    const withdrawn = async (toolCalls?: string[]): Promise<AskResult> => {
+      await finish('refused', refusalText(lang), { reason: 'consent_withdrawn', toolCalls });
+      return { status: 409, body: { code: 'consent_required', error: 'Consent required' } };
+    };
+
     // 3. Free pattern screen.
     const screen = screenQuestion(text);
     if (screen.verdict === 'refuse') return await finish('refused', refusalText(lang), { reason: screen.reason });
 
     try {
       // 4. Topic check: the question alone, no tools, no history, no data.
+      if (!(await consented())) return await withdrawn();
       const topic = await model.classify(text);
       usage.input += topic.usage.input; usage.output += topic.usage.output;
       const label = parseTopicLabel(topic.label);
@@ -350,13 +383,8 @@ export async function askCoach(opts: {
       const off = topicRefusal(label);
       if (off) return await finish('refused', refusalText(lang), { reason: off });
 
-      // Withdrawn since the question arrived: nothing more is sent.
-      if (!(await hasConsent(db, athleteId))) {
-        await finish('refused', refusalText(lang), { reason: 'consent_withdrawn' });
-        return { status: 409, body: { code: 'consent_required', error: 'Consent required' } };
-      }
-
-      // 5. Main call, tools bound to this member.
+      // 5. Main call, tools bound to this member. The model asks `mayCall` before each of its rounds.
+      if (!(await consented())) return await withdrawn();
       const tools = buildCoachTools(db, athleteId, day);
       const canary = newCanary();
       const weekday = now.toLocaleDateString('en-US', { weekday: 'long', timeZone: 'Asia/Jerusalem' });
@@ -366,8 +394,10 @@ export async function askCoach(opts: {
         messages: turns,
         tools,
         callTool: (name, args) => runCoachTool(tools, name, args),
+        mayCall: consented,
       });
       usage.input += res.usage.input; usage.output += res.usage.output;
+      if (res.stopped || !(await consented())) return await withdrawn(res.toolCalls);
 
       // 6. Answer check.
       const checked = checkAnswer(res.text, canary);

@@ -36,8 +36,8 @@ const TODAY = '2026-12-16';
 function makeDb(withYouthColumn = true) {
   mem = createMemoryDb({
     schema: {
-      athletes: ['id', 'name', 'email', 'role', 'extra_roles', 'status', 'birth_date', ...(withYouthColumn ? ['is_youth'] : [])],
-      u21_registrations: ['id', 'email', 'birth_date', 'status'],
+      athletes: ['id', 'name', 'phone', 'email', 'role', 'extra_roles', 'status', 'birth_date', ...(withYouthColumn ? ['is_youth'] : [])],
+      u21_registrations: ['id', 'first_name', 'last_name', 'phone', 'email', 'birth_date', 'status'],
       athlete_activities: ['id', 'athlete_id', 'start_time', 'distance'],
       ai_coach_messages: MSG_COLS,
       ai_coach_consent: ['athlete_id', 'notice_version', 'consented_at'],
@@ -53,7 +53,7 @@ const msg = (over: Record<string, unknown>) => ({
 });
 const consent = (version = AI_COACH_NOTICE_VERSION) => mem.tables.ai_coach_consent.push({ athlete_id: ME, notice_version: version, consented_at: NOW.toISOString() });
 
-type Script = { label?: string; answer?: string; throws?: boolean; gate?: Promise<void> };
+type Script = { label?: string; answer?: string; throws?: boolean; gate?: Promise<void>; answerGate?: Promise<void> };
 let script: Script = {};
 const seen: { classify: string[]; turns: Array<Array<{ role: string; content: string }>>; system: string[] } = { classify: [], turns: [], system: [] };
 const model: CoachModel = {
@@ -67,6 +67,7 @@ const model: CoachModel = {
     if (script.throws) throw new Error('provider down');
     seen.system.push(system);
     seen.turns.push(messages.map((m) => ({ ...m })));
+    if (script.answerGate) await script.answerGate;
     return { text: script.answer ?? 'Good week.', usage: { input: 1000, output: 50 }, toolCalls: ['get_recent_runs'] };
   },
 };
@@ -410,6 +411,43 @@ describe('adults only (eligibility), whatever opens the chat', () => {
     mem.tables.u21_registrations.push({ id: uid(), email: 'Kid_1@Example.test', birth_date: years(17), status: 'accepted' });
     expect(await code()).toEqual([403, 'youth_no_ai']);
   });
+  describe('a U21 registration under another address', () => {
+    const reg = (over: Record<string, unknown> = {}) => mem.tables.u21_registrations.push({
+      id: uid(), first_name: 'נועה', last_name: 'לוינסון', email: 'other@example.test', phone: '050-123-4567', birth_date: years(17), status: 'accepted', ...over,
+    });
+    it.each<[string, Record<string, unknown>, unknown]>([
+      ['phone (written another way) + name', { name: 'נועה לוינסון', phone: '+972 50 123 4567' }, [403, 'youth_no_ai']],
+      ['phone + name in Latin letters', { name: 'Noa Levinson', phone: '0501234567' }, [403, 'youth_no_ai']],
+      ['name in the other order + birth date', { name: 'לוינסון נועה', birth_date: years(20) }, [403, 'youth_no_ai']],
+      ['phone + birth date, under another name', { name: 'נונו', phone: '0501234567', birth_date: years(20) }, [403, 'youth_no_ai']],
+      // Adults who share one detail with a young member.
+      ['a parent with the same phone', { name: 'רונית לוינסון', phone: '0501234567' }, 'in'],
+      ['a parent with the same phone and a birth date', { name: 'רונית לוינסון', phone: '0501234567', birth_date: years(45) }, 'in'],
+      ['a namesake', { name: 'נועה לוינסון', phone: '0529999999', birth_date: years(40) }, 'in'],
+      ['a namesake with no birth date: the 18+ tick decides', { name: 'נועה לוינסון' }, 'in'],
+      ['the same birthday only', { name: 'דן כהן', birth_date: years(20) }, 'in'],
+    ])('%s', async (_n, me, want) => {
+      flag.on = true;
+      reg({ birth_date: years(20) });
+      Object.assign(row(), me);
+      expect(await code()).toEqual(want);
+    });
+    it('a registration with no phone never matches a member with none', async () => {
+      flag.on = true;
+      reg({ phone: null });
+      Object.assign(row(), { name: 'נועה לוינסון', phone: null });
+      expect(await code()).toBe('in');
+    });
+    it('a failed read closes the chat', async () => {
+      flag.on = true;
+      Object.assign(row(), { phone: '0501234567' });
+      const from = mem.client.from.bind(mem.client);
+      vi.spyOn(mem.client, 'from').mockImplementation(((t: string) => (t === 'u21_registrations'
+        ? { select: () => ({ ilike: async () => ({ data: null, error: { code: '57014', message: 'timeout' } }) }) }
+        : from(t))) as never);
+      expect(await code()).toEqual([503, 'age_check_failed']);
+    });
+  });
   it('fails closed: a missing youth column, an unreadable birth date, a failed registration read', async () => {
     flag.on = true;
     makeDb(false);
@@ -470,6 +508,28 @@ describe('pain, emergency and distress', () => {
     expect(await ask('I fainted')).toMatchObject({ status: 200, body: { reply: { content: safetyText('emergency', 'en') }, questionsLeft: 0 } });
     expect(mine()).toHaveLength(before);
   });
+  it('over the minute limit: still answered, and the day\'s real count comes back, not 0', async () => {
+    consent();
+    for (let i = 0; i < PER_MINUTE; i++) await ask('כואב לי בחזה');
+    const stored = mine().length;
+    // Again and again: always the answer, never one more row.
+    for (let i = 0; i < 3; i++) {
+      expect(await ask('כואב לי בחזה')).toMatchObject({ status: 200, body: { reply: { content: safetyText('emergency', 'he') }, questionsLeft: PER_DAY - PER_MINUTE } });
+    }
+    expect(mine()).toHaveLength(stored);
+    expect((await ask('How was my week?')).body).toMatchObject({ code: 'rate_limited' });
+    expect(seen.classify).toEqual([]);
+  });
+  it('deleting the chat drops what kind of answer it was, and keeps the count', async () => {
+    consent();
+    await ask('I want to die');
+    expect(mine().map((m) => m.refusal_reason)).toEqual(['safety_self_harm', 'safety_self_harm']);
+    await svc.clearThread(mem.client, ME, NOW);
+    expect(mine()).toHaveLength(2);
+    expect(JSON.stringify(mine())).not.toMatch(/safety|self_harm|die/);
+    for (const m of mine()) expect(m).toMatchObject({ content: '-', refusal_reason: null, provider: null, model: null });
+    expect((await svc.readThread(mem.client, ME, NOW)).questionsLeft).toBe(PER_DAY - 1);
+  });
   it('what the words miss: the topic check\'s HEALTH and DISTRESS get the same fixed answers, never "off topic"', async () => {
     consent();
     script.label = 'HEALTH';
@@ -505,6 +565,38 @@ describe('withdrawing, clearing and deleting while an answer is on its way', () 
     expect(r).toMatchObject({ status: 409, body: { code: 'consent_required' } });
     expect(seen.turns).toEqual([]);
     expect(await ask('And now?')).toMatchObject({ status: 409 });
+  });
+  it('withdrawn while the answer is being written: it is not stored and not returned', async () => {
+    consent();
+    let release!: () => void;
+    script.answerGate = new Promise<void>((r) => { release = r; });
+    const asked = ask('How was my week?');
+    await vi.waitFor(() => expect(seen.turns).toHaveLength(1));
+    await svc.withdrawConsent(mem.client, ME, { deleteChat: false });
+    release();
+    expect(await asked).toMatchObject({ status: 409, body: { code: 'consent_required' } });
+    expect(JSON.stringify(mine())).not.toContain('Good week.');
+    // What was already spent still counts.
+    expect(mine()[1]).toMatchObject({ refusal_reason: 'consent_withdrawn', input_tokens: 1100 });
+  });
+  it('withdrawn before the topic check: not even the question is sent', async () => {
+    consent();
+    const from = mem.client.from.bind(mem.client);
+    vi.spyOn(mem.client, 'from').mockImplementation(((t: string) => {
+      const b = from(t) as { insert: (p: unknown) => unknown };
+      const insert = b.insert.bind(b);
+      b.insert = (p) => { mem.tables.ai_coach_consent.length = 0; return insert(p); };
+      return b;
+    }) as never);
+    expect(await ask('How was my week?')).toMatchObject({ status: 409 });
+    expect(seen.classify).toEqual([]);
+  });
+  it('cleared while the topic check labels it as distress: no label is written back', async () => {
+    script.label = 'DISTRESS';
+    await inFlight(() => svc.clearThread(mem.client, ME, NOW));
+    expect(mine()).toHaveLength(2);
+    expect(JSON.stringify(mine())).not.toMatch(/distress|1201/);
+    expect(mine()[1].input_tokens).toBe(100);
   });
   it('cleared: the answer is not written back as text, its tokens are', async () => {
     await inFlight(() => svc.clearThread(mem.client, ME, NOW));

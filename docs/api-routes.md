@@ -248,7 +248,7 @@ Who may call each route, and why the public ones are safe, is in `docs/route-aut
 
 | route | methods | gate | flags | purpose |
 |---|---|---|---|---|
-| `/api/ai-coach/consent` | DELETE,POST |  | dyn |  |
+| `/api/ai-coach/consent` | DELETE,GET,POST |  | dyn |  |
 | `/api/ai-coach` | DELETE,GET,POST |  | dyn 120s |  |
 
 ## athletes

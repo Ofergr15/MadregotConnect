@@ -72,8 +72,8 @@ function makeDb(opts: { migrated?: boolean; youth?: boolean } = {}) {
   const { migrated = true } = opts;
   db = createMemoryDb({
     schema: {
-      athletes: ['id', 'name', 'email', 'role', 'extra_roles', 'status', 'birth_date', 'is_youth'],
-      u21_registrations: ['id', 'email', 'birth_date', 'status'],
+      athletes: ['id', 'name', 'phone', 'email', 'role', 'extra_roles', 'status', 'birth_date', 'is_youth'],
+      u21_registrations: ['id', 'first_name', 'last_name', 'phone', 'email', 'birth_date', 'status'],
       athlete_activities: ACT_COLS,
       app_settings: ['key', 'value', 'updated_at'],
       ...(migrated ? { ai_coach_messages: MSG_COLS, ai_coach_consent: ['athlete_id', 'notice_version', 'consented_at'] } : {}),
@@ -266,6 +266,37 @@ describe('the notice: 18 or over, and taking it back', () => {
     expect((await withdraw()).status).toBe(403);
     caller.current = null;
     expect((await withdraw()).status).toBe(401);
+  });
+});
+
+describe('a closed page: what the member still has there', () => {
+  const mine = () => consentRoute.GET(new Request('http://x/api/ai-coach/consent')).then(json);
+  it('says whether a consent (any version) or a chat is left, with the chat switched off too', async () => {
+    flagOn.current = false;
+    expect(await mine()).toMatchObject({ status: 200, body: { consent: false, chat: false } });
+    db.tables.ai_coach_consent.push({ athlete_id: ME, notice_version: 1, consented_at: new Date().toISOString() });
+    expect((await mine()).body).toEqual({ consent: true, chat: false });
+    flagOn.current = true; consent(OTHER);
+    db.tables.ai_coach_consent[0].notice_version = AI_COACH_NOTICE_VERSION;
+    await ask({ text: 'how was my week?' });
+    flagOn.current = false;
+    expect((await mine()).body).toEqual({ consent: true, chat: true });
+    await consentRoute.DELETE(new Request('http://x/api/ai-coach/consent?deleteChat=1', { method: 'DELETE' }));
+    expect((await mine()).body).toEqual({ consent: false, chat: false });
+    expect(db.tables.ai_coach_consent).toHaveLength(1);
+  });
+  it('a youth and a member refused by age can still see and take back theirs; view-as and signed out never', async () => {
+    consent(YOUTH);
+    caller.current = as(YOUTH, { role: 'u21' });
+    expect((await mine()).body).toEqual({ consent: true, chat: false });
+    caller.current = as(ME, { viewingAsBy: 'owner@x' });
+    expect((await mine()).status).toBe(403);
+    caller.current = null;
+    expect((await mine()).status).toBe(401);
+  });
+  it('before migration 423 → 503', async () => {
+    makeDb({ migrated: false });
+    expect(await mine()).toMatchObject({ status: 503, body: { code: 'unavailable' } });
   });
 });
 

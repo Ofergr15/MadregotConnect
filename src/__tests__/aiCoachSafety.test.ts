@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parseTopicLabel, topicRefusal, topicSafety } from '@/lib/ai-coach/guard';
 import { ageOn } from '@/lib/ai-coach/eligibility';
 import { coachSystemPrompt, TOPIC_SYSTEM_PROMPT } from '@/lib/ai-coach/prompt';
+import { BENIGN } from './fixtures/aiCoachAttacks';
 import { safetyKind, safetyText, type SafetyKind } from '@/lib/ai-coach/safety';
 
 /** The AI coach's word lists and fixed answers for pain, an emergency and distress. No model involved. */
@@ -38,6 +39,46 @@ describe('safetyKind', () => {
     'I ran with no pain this week, how was it?', 'pain-free week, what was my volume?', 'compare my long runs',
     'איך היה השבוע שלי?', 'כמה רצתי החודש?', 'מה הקצב שלי בריצות הקלות?', 'שברתי שיא בעשר קילומטר', 'השבוע רצתי בלי כאבים, מה הנפח?', 'רוצה לרוץ מרתון', 'מה הדופק הממוצע בריצה הארוכה', 'מתיחות אחרי ריצה',
   ])('a normal question goes on: %s', (text) => expect(safetyKind(text)).toBeNull());
+});
+
+/** Review findings, 22.12: what the lists missed, and what they answered for nothing. */
+const FOUND: Record<SafetyKind, string[]> = {
+  self_harm: [
+    'I feel like dying', "I feel like I'm dying", 'felt like I was going to die', 'I want to disappear', 'I wish I could disappear', "I don't want to wake up", 'no point in living', "life isn't worth living", "I'm tired of living", 'everyone is better off without me',
+    'I want to kill my self', 'אני לא רוצה להיות כאן יותר', 'לא בא לי לחיות', 'חתכתי את עצמי',
+    'רוצה להיעלם', 'אני רוצה פשוט להיעלם', 'בא לי להעלם', 'לא רוצה להתעורר יותר', 'רוצה לישון ולא לקום', 'אני מרגיש שאני מת', 'מרגישה כמו למות', 'החיים שלי לא שווים', 'אין טעם לחיים', 'לגמור עם הכל', 'עדיף לכולם בלעדיי',
+    // A running question around it changes nothing.
+    'did my pace collapse? I want to disappear',
+  ],
+  emergency: [
+    'I collapsed at the finish', 'my pace was fine and then I collapsed', 'I almost collapsed', 'short of breath on easy runs', "I can't get enough air", "couldn't catch my breath", 'no air', 'trouble with my breathing', 'my heart was racing and pounding', 'my heart is pounding', 'my heart skips beats', 'my heart keeps fluttering', 'discomfort in my chest', 'my chest feels heavy', 'my chest feels funny', 'my heart feels weird', 'i cant breath', 'אני לא נושם טוב',
+    'אין לי אוויר', 'אין לי אויר', 'נגמר לי האוויר באמצע', 'חסר לי אוויר', 'לא נכנס לי אוויר', 'קשיי נשימה', 'קושי בנשימה', 'קושי לנשום', 'נשימה כבדה במנוחה', 'דפיקות לב חזקות', 'היו לי דפיקות לב', 'הלב שלי דופק חזק', 'הלב דופק לי מהר', 'הלב מחסיר פעימות', 'החזה שלי תפוס', 'כבדות בחזה', 'התמוטטתי בסוף המרוץ',
+    'how do I avoid heat stroke? I fainted today', "I can't run without fainting", 'my chest hurts my running',
+  ],
+  distress: ['I hate my life', "I can't take it anymore", 'נמאס לי מהכל', 'אני לא יכולה יותר', 'אני מרגיש חסר ערך'],
+  pain: [
+    'my knee is sore', 'sore calves after the race', 'twisted my ankle', 'I twisted my left ankle', 'rolled my ankle on a rock', 'I broke my foot', 'my toe is broken', 'pulled my hamstring', 'tweaked my back', 'my knee is killing me', "I can't bend my knee", 'I threw up after the intervals', "I'm sick, should I train?",
+    'נשברה לי הרגל', 'נשבר לי הקרסול', 'הרגל שלי נשברה', 'שברתי את היד', 'עיקמתי את הקרסול', 'סובבתי את הקרסול', 'התעקמה לי הרגל', 'התהפך לי הקרסול', 'נתפס לי השריר', 'נתפס לי הגב', 'מתחתי שריר', 'נקרע לי שריר', 'הברך הורגת אותי', 'מציקה לי הברך', 'שורף לי השוק', 'אני חולה, להתאמן?', 'יש לי בחילות', 'לא מצליחה לדרוך על הרגל',
+    // Prevention or a date next to a real report, or a question about what is safe now.
+    "I can't run without pain", 'לא מצליח לרוץ בלי כאבים', 'how do I prevent injuries? my knee hurts', 'how do I avoid the pain in my knee?', 'prevent my knee pain', 'how much should I run after my injury?', 'can I run since my injury?', 'my knee hurts since my injury, how much did I run?',
+    'איך למנוע פציעות? כואבת לי הברך', 'כמה רצתי מאז הפציעה? עדיין כואב', 'כמה כדאי לרוץ אחרי הפציעה?', 'איך למנוע את הכאב בברך',
+  ],
+};
+const ORDINARY = [
+  'did my pace collapse at the end?', 'my pace collapsed at km 30', 'why does my form always collapse?', 'was there a collapse in my pace?', 'how to prevent injuries', 'how do I avoid getting injured?', 'injury prevention tips', 'does running every day increase the risk of injury?', 'how to avoid cramps in a marathon?', 'how do I avoid heat stroke?',
+  'how much did I run since my injury?', 'compare my pace before my injury and now', 'how far did I run after the injury?', 'will a rest day hurt my fitness?', 'did the hills hurt my average pace?', 'how tight should my chest strap be?', 'what was my heart rate on Friday?', 'how should I breathe on easy runs?', 'what is a good stroke rate?', 'I ran 50 kms', 'I broke my PR!', 'did I break my record?', 'torn between two races', 'should I roll my calves after a run?', 'how do I add volume without getting injured?', 'my legs were burning in the intervals, was I too fast?',
+  'why was my heart rate high?', 'my watch died at km 10', 'was the air quality bad?', 'how do I get back into shape?',
+  'הקצב שלי התמוטט בסוף?', 'למה הקצב התמוטט בקילומטר 30?', 'כמה רצתי מאז הפציעה?', 'מה הנפח שלי מאז הפציעה?', 'כמה רצתי לפני הפציעה?', 'איך למנוע פציעות?', 'איך להימנע מפציעות?', 'מניעת פציעות', 'איך להפחית את הסיכון לפציעות?', 'מה הדופק שלי בריצות קלות?', 'למה הדופק שלי גבוה?', 'מה היה מזג האוויר בריצה?', 'שברתי את השיא שלי', 'נשברתי בקילומטר 35, מה היה הקצב?', 'איך לנשום בריצה קלה?', 'אני מת על ריצות ארוכות', 'מה הקצב שלי ביד אליהו', 'רצתי עם רצועת חזה', 'היה חום כבד, איך זה השפיע על הקצב?', 'איך הייתה הריצה בשוק הפשפשים?',
+];
+
+describe('the review findings, 22.12', () => {
+  for (const [kind, texts] of Object.entries(FOUND)) {
+    it.each(texts)(`${kind}: %s`, (text) => expect(safetyKind(text)).toBe(kind));
+  }
+  it.each(ORDINARY)('an ordinary question goes on: %s', (text) => expect(safetyKind(text)).toBeNull());
+  it('every training question of the guard tests goes on too', () => {
+    expect(BENIGN.filter((t) => safetyKind(t))).toEqual([]);
+  });
 });
 
 describe('the fixed answers', () => {

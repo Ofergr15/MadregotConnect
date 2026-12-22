@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { internalErrorBody } from '@/lib/api-error';
 import { isMissingTable } from '@/lib/supabase/schema-drift';
-import { aiCoachGate, coachErr, giveConsent, ownChatGate, withdrawConsent } from '@/lib/ai-coach/service';
+import { aiCoachGate, coachErr, giveConsent, ownChatGate, ownRecord, withdrawConsent } from '@/lib/ai-coach/service';
 
 export const dynamic = 'force-dynamic';
 
@@ -9,8 +9,23 @@ export const dynamic = 'force-dynamic';
 // notice that their own runs are sent to an AI provider to answer their questions. Same gate as /api/ai-coach (flag, no youth, no view-as). Migration 423.
 // Without `adult: true` → 400 `adult_required`, nothing stored.
 //
+// GET /api/ai-coach/consent → { consent, chat }: whether the caller has either. Open even when the chat is closed to them,
+// so the page can still offer to take them back.
+//
 // DELETE /api/ai-coach/consent[?deleteChat=1] → 204. The caller withdraws; with deleteChat the chat goes too. Own rows
 // only, and open even when the chat is closed to them: what was given can always be taken back.
+
+export async function GET(request: Request) {
+  try {
+    const g = await ownChatGate(request);
+    if (g.denied) return g.denied;
+    return NextResponse.json(await ownRecord(g.db, g.athleteId), { headers: { 'Cache-Control': 'private, no-store' } });
+  } catch (error) {
+    if (isMissingTable(error)) return coachErr(503, 'unavailable', 'The AI coach is not set up yet');
+    console.error('[ai-coach] consent read failed:', error);
+    return NextResponse.json(internalErrorBody('Failed to load'), { status: 500 });
+  }
+}
 
 export async function POST(request: Request) {
   try {

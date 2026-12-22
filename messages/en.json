@@ -9819,7 +9819,12 @@
     "withdrawDelete": "Withdraw and delete the chat",
     "withdrawKeep": "Withdraw and keep the chat",
     "withdrawCancel": "Back",
-    "keptChat": "Your earlier chat is still saved."
+    "keptChat": "Your earlier chat is still saved.",
+    "errWithdraw": "Withdrawing your consent didn't finish. Check your connection and try again.",
+    "errClear": "Deleting the chat didn't finish. Check your connection and try again.",
+    "closedKept": "You can withdraw your consent and delete the chat here, even while the coach isn't available.",
+    "withdrawDone": "Your consent was withdrawn.",
+    "deleteDone": "Your consent and chat were deleted."
   },
   "patrick": {
     "title": "Patrick",
