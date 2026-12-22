@@ -4,9 +4,10 @@
  * follow-ups (#283). The headline guarantee: a member can never see them.
  *   1. The panel renders nothing — and requests nothing but /api/auth/me — unless the
  *      viewer's own /api/auth/me says staff, and never on the viewer's own page.
- *   2. Every API behind it refuses a plain member AND the runner themselves, through the
- *      real gates (requireSession mocked to a member session), before the notes or
- *      follow-up tables are read.
+ *   2. Every API behind it refuses a plain member, through the real gates (requireSession
+ *      mocked to a member session), before the notes or follow-up tables are read. The
+ *      runner themselves may READ the notes about them (owner decision E1, 19.12) and
+ *      nothing else: every write, other athletes' notes and the follow-ups stay 403.
  * Plus the staff flows: list, add, edit only your own, status change, the runner filter.
  */
 import { cleanup, fireEvent, render as rtlRender, waitFor } from '@testing-library/react';
@@ -141,11 +142,13 @@ describe('the panel for staff', () => {
 
 // ── The APIs, through the real gates ─────────────────────────────────────────────
 const reads: string[] = [];
+const dbWrites: string[] = [];
 const fakeDb = () => ({
   from: (t: string) => {
     reads.push(t);
     const q: Record<string, unknown> = {};
-    for (const m of ['select', 'eq', 'neq', 'is', 'in', 'order', 'limit', 'insert', 'update']) q[m] = () => q;
+    for (const m of ['select', 'eq', 'neq', 'is', 'in', 'order', 'limit']) q[m] = () => q;
+    for (const m of ['insert', 'update']) q[m] = () => { dbWrites.push(t); return q; };
     const row = t === 'pain_reports' ? { id: 'p1', athlete_id: RUNNER } : t === 'athletes' ? { is_academy: false } : null;
     q.maybeSingle = async () => ({ data: row, error: null });
     q.single = async () => ({ data: row, error: null });
@@ -165,24 +168,53 @@ const req = (url: string, method = 'GET', body?: unknown) => new Request(`http:/
 const P = (id: string) => ({ params: Promise.resolve({ id }) });
 
 describe('members can never read or write them (real gates)', () => {
-  afterEach(() => { vi.doUnmock('@/lib/auth-session'); vi.doUnmock('@/lib/maintenance'); vi.doUnmock('@/lib/supabase/server'); reads.length = 0; });
+  afterEach(() => { vi.doUnmock('@/lib/auth-session'); vi.doUnmock('@/lib/maintenance'); vi.doUnmock('@/lib/supabase/server'); reads.length = 0; dbWrites.length = 0; });
 
-  it.each([['a plain member', 'member-9'], ['the runner themselves', RUNNER]])('%s: every route answers 403, and no notes / follow-up table is touched', async (_l, who) => {
-    vi.resetModules(); as(who);
+  const NP = (id: string) => ({ params: Promise.resolve({ id, noteId: 'n1' }) });
+  it('a plain member: every route answers 403, and no notes / follow-up table is touched', async () => {
+    vi.resetModules(); as('member-9');
     const notes = await import('@/app/api/coach/athlete/[id]/notes/route');
     const note = await import('@/app/api/coach/athlete/[id]/notes/[noteId]/route');
     const queue = await import('@/app/api/pain-reports/followups/route');
     const one = await import('@/app/api/pain-reports/[id]/followup/route');
     const statuses = [
       (await notes.GET(req(notesKey), P(RUNNER))).status,
+      (await note.GET(req(`${notesKey}/n1`), NP(RUNNER))).status,
       (await notes.POST(req(notesKey, 'POST', { body: 'x' }), P(RUNNER))).status,
-      (await note.PATCH(req(`${notesKey}/n1`, 'PATCH', { body: 'x' }), { params: Promise.resolve({ id: RUNNER, noteId: 'n1' }) })).status,
-      (await note.DELETE(req(`${notesKey}/n1`, 'DELETE'), { params: Promise.resolve({ id: RUNNER, noteId: 'n1' }) })).status,
+      (await note.PATCH(req(`${notesKey}/n1`, 'PATCH', { body: 'x' }), NP(RUNNER))).status,
+      (await note.DELETE(req(`${notesKey}/n1`, 'DELETE'), NP(RUNNER))).status,
       (await queue.GET(req('/api/pain-reports/followups'))).status,
       (await one.GET(req('/api/pain-reports/p1/followup'), P('p1'))).status,
       (await one.POST(req('/api/pain-reports/p1/followup', 'POST', { note: 'x' }), P('p1'))).status,
     ];
-    expect(statuses).toEqual([403, 403, 403, 403, 403, 403, 403]);
+    expect(statuses).toEqual([403, 403, 403, 403, 403, 403, 403, 403]);
     expect(reads.filter((t) => t === 'athlete_coach_notes' || t === 'pain_report_followups')).toEqual([]);
+    expect(dbWrites).toEqual([]);
   }, 120_000);   // imports the real route modules; slow on a loaded machine
+
+  it('the runner themselves (E1 19.12): may GET their own notes; writes, another athlete\'s notes and the follow-ups stay 403', async () => {
+    vi.resetModules(); as(RUNNER);
+    const notes = await import('@/app/api/coach/athlete/[id]/notes/route');
+    const note = await import('@/app/api/coach/athlete/[id]/notes/[noteId]/route');
+    const queue = await import('@/app/api/pain-reports/followups/route');
+    const one = await import('@/app/api/pain-reports/[id]/followup/route');
+    const own = await notes.GET(req(notesKey), P(RUNNER));
+    expect(own.status).toBe(200);
+    expect(await own.json()).toMatchObject({ notes: [], readOnly: true });
+    const otherKey = '/api/coach/athlete/member-9/notes';
+    reads.length = 0;
+    const statuses = [
+      (await notes.GET(req(otherKey), P('member-9'))).status,
+      (await note.GET(req(`${otherKey}/n1`), NP('member-9'))).status,
+      (await notes.POST(req(notesKey, 'POST', { body: 'x' }), P(RUNNER))).status,
+      (await note.PATCH(req(`${notesKey}/n1`, 'PATCH', { body: 'x' }), NP(RUNNER))).status,
+      (await note.DELETE(req(`${notesKey}/n1`, 'DELETE'), NP(RUNNER))).status,
+      (await queue.GET(req('/api/pain-reports/followups'))).status,
+      (await one.GET(req('/api/pain-reports/p1/followup'), P('p1'))).status,
+      (await one.POST(req('/api/pain-reports/p1/followup', 'POST', { note: 'x' }), P('p1'))).status,
+    ];
+    expect(statuses).toEqual([403, 403, 403, 403, 403, 403, 403, 403]);
+    expect(reads.filter((t) => t === 'athlete_coach_notes' || t === 'pain_report_followups')).toEqual([]);
+    expect(dbWrites).toEqual([]);
+  }, 120_000);
 });

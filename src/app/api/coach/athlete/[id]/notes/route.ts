@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
-import { requireStaffCaller } from '@/lib/auth/self-or-staff';
+import { requireStaffCaller, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isMissingTable } from '@/lib/supabase/schema-drift';
-import { NOTE_COLUMNS, cleanNoteBody, mayUseNotes, shapeNote, type NoteRow } from '@/lib/coach/notes';
+import { NOTE_COLUMNS, cleanNoteBody, mayUseNotes, noteReadScope, shapeNote, type NoteRow } from '@/lib/coach/notes';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,18 +14,22 @@ const LIMIT = 200;
  * GET  → { notes[] } newest first
  * POST { body } → the new note, authored by the verified caller
  *
- * Scoped staff only (lib/coach/notes mayUseNotes); the runner — and any member — gets 403
- * before anything is read. Edit / delete: ./[noteId]. Before 353: GET `migrationPending`,
- * POST 503.
+ * GET (E1, 19.12, lib/coach/notes noteReadScope): the athlete themselves (every note,
+ * read-only), a manager (admin / super user: every note), other scoped staff (only the notes
+ * they authored). Anyone else — a teammate, out-of-scope staff — 403 before anything is read.
+ * POST: scoped staff only (mayUseNotes), never the runner. Edit / delete: ./[noteId].
+ * Before 353: GET `migrationPending`, POST 503.
  */
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const { denied, caller } = await requireStaffCaller(request);
+  const { denied, caller } = await resolveVerifiedCaller(request);
   if (denied) return denied;
   const { id } = await params;
   const db = createServerClient();
-  if (!(await mayUseNotes(db, caller, id))) return NextResponse.json({ error: 'forbidden', code: 'forbidden' }, { status: 403 });
-  const { data, error } = await db.from('athlete_coach_notes').select(NOTE_COLUMNS)
-    .eq('athlete_id', id).is('deleted_at', null).order('created_at', { ascending: false }).limit(LIMIT);
+  const scope = await noteReadScope(db, caller, id);
+  if (!scope) return NextResponse.json({ error: 'forbidden', code: 'forbidden' }, { status: 403 });
+  let q = db.from('athlete_coach_notes').select(NOTE_COLUMNS).eq('athlete_id', id).is('deleted_at', null);
+  if (scope === 'own') q = q.eq('author_id', caller.athleteId as string);
+  const { data, error } = await q.order('created_at', { ascending: false }).limit(LIMIT);
   if (error) {
     if (isMissingTable(error)) return NextResponse.json({ notes: [], migrationPending: true });
     return NextResponse.json({ error: 'Failed to load notes', code: 'internal' }, { status: 500 });
@@ -37,7 +41,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const { data: ppl } = await db.from('athletes').select('id, name').in('id', authorIds);
     for (const a of (ppl || []) as Array<{ id: string; name: string | null }>) names.set(a.id, a.name || '');
   }
-  return NextResponse.json({ notes: rows.map((r) => shapeNote(r, names, caller)), truncated: rows.length === LIMIT });
+  const readOnly = scope === 'athlete';
+  return NextResponse.json({ notes: rows.map((r) => shapeNote(r, names, caller, readOnly)), truncated: rows.length === LIMIT, readOnly });
 }
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
