@@ -21,7 +21,7 @@ export const maxDuration = 60;
 // club-wide list (`staffAthleteScope`: club staff everyone, an academy manager the
 // academy, an academy coach their own trainees). The fields are the ones the roster and
 // the trainee board already give staff: names, pack, planned and done km, the colour.
-// Behind `coach_compliance_grid` (off by default): 404 while it is off for the caller.
+// Behind `coach_compliance_grid` (on by default, a row can switch it off): 404 while it is off for the caller.
 export async function GET(request: Request) {
   const { denied, caller } = await requireStaffCaller(request);
   if (denied) return denied;

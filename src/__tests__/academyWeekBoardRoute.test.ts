@@ -96,7 +96,7 @@ vi.mock('@/lib/features/server', async (orig) => ({
 let painScope = (c: { athleteId: string | null }) => (c.athleteId === TRAINEE ? 'owner' : c.athleteId === COACH ? 'staff' : null);
 vi.mock('@/lib/feedback/pain-server', async (orig) => ({
   ...(await orig<typeof import('@/lib/feedback/pain-server')>()),
-  callerMaySeePain: async (_db: unknown, c: { athleteId: string | null }) => painScope(c),
+  runnersCallerSeesAsStaff: async (_db: unknown, c: { athleteId: string | null }, ids: string[]) => new Set(painScope(c) === 'staff' ? ids : []),
 }));
 
 const { GET } = await import('@/app/api/academy/week-board/route');
@@ -106,7 +106,7 @@ const SCHEMA: Record<string, string[]> = {
   athlete_activities: ['id', 'athlete_id', 'garmin_activity_id', 'start_time', 'activity_type', 'distance', 'duration', 'moving_duration', 'average_hr', 'max_hr', 'laps', 'splits', 'source', 'strava_activity_id'],
   academy_tests: ['id', 'athlete_id', 'test_date', 'protocol', 'duration_sec', 'distance_m', 'excluded_reason', 'status'],
   athlete_wellness: ['athlete_id', 'date', 'resting_hr', 'sleep_seconds'],
-  athletes: ['id', 'group_id', 'name', 'academy_coach_id', 'gender'],
+  athletes: ['id', 'group_id', 'name', 'academy_coach_id', 'gender', 'is_academy'],
   workout_deliveries: ['athlete_id', 'workout_date', 'status', 'plan_id', 'workout_key'],
   weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'status'],
   workout_feedback: ['athlete_id', 'garmin_activity_id', 'feel', 'comment', 'difficulty', 'pain', 'pain_detail'],
@@ -126,7 +126,7 @@ function seed() {
   db = createMemoryDb({ schema: SCHEMA });
   // A club member who is also a trainee (as Shahar is): the club week is theirs until
   // the coach writes their own. The academy-only case is its own test below.
-  db.tables.athletes.push({ id: TRAINEE, group_id: 'club-c', name: 'Shahar', academy_coach_id: COACH }, { id: COACH, group_id: null, name: 'Sahar Ben Ami', academy_coach_id: null });
+  db.tables.athletes.push({ id: TRAINEE, group_id: 'club-c', name: 'Shahar', academy_coach_id: COACH, is_academy: true }, { id: COACH, group_id: null, name: 'Sahar Ben Ami', academy_coach_id: null });
   db.tables.academy_tests.push({ id: uid(), athlete_id: TRAINEE, test_date: israelDay(-200), protocol: '30min', duration_sec: 1800, distance_m: 7143, excluded_reason: null, status: 'approved' });
   // 60 days of history (so the load status is ok), every other day, never on the board's days.
   for (let i = 60; i >= 1; i -= 2) {
@@ -340,11 +340,12 @@ describe('monitoring: RPE and pain on the rows (academy_monitoring_v1)', () => {
     expect(db.log.some(l => l.op !== 'select' && (l.table === 'pain_reports' || l.table === 'academy_trainee_reports'))).toBe(false);
   });
 
-  it('flag on, for the trainee: their own', async () => {
+  it('flag on, for the trainee: none of it, their own read is as before (owner 22.12: staff only)', async () => {
     monitoringOn = true;
     seedMonitoring();
     const body = await (await get()).json();
-    expect(body.workouts[0].rpe).toEqual({ value: 7, source: 'report' });
+    for (const w of body.workouts) for (const k of ['rpe', 'pain']) expect(w).not.toHaveProperty(k);
+    expect(db.log.some(l => l.table === 'academy_trainee_reports' || l.table === 'pain_reports')).toBe(false);
   });
 
   it('flag on, but outside the pain scope (an academy manager on a club runner): no new keys', async () => {
@@ -359,6 +360,15 @@ describe('monitoring: RPE and pain on the rows (academy_monitoring_v1)', () => {
     } finally {
       painScope = (c) => (c.athleteId === TRAINEE ? 'owner' : c.athleteId === COACH ? 'staff' : null);
     }
+  });
+
+  it('flag on, not an academy trainee (an admin on a club runner): no new keys', async () => {
+    monitoringOn = true;
+    seedMonitoring();
+    db.tables.athletes.find(a => a.id === TRAINEE)!.is_academy = false;
+    as(COACH);
+    const body = await (await get()).json();
+    expect(body.workouts[0]).not.toHaveProperty('rpe');
   });
 
   it('flag on, a stranger is still 403', async () => {

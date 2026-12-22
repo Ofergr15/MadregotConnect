@@ -749,6 +749,16 @@ purpose: a pack with fewer than 4 members in the audience is folded with "no pac
 that bucket's answered/counts are null when it is itself under 4 (`lib/survey-by-pack.ts`). `totals.seen` is
 null: there is no per-survey read signal. Pinned by `src/__tests__/surveyByPack.test.ts`.
 
+Recorded exposure change, **2026-12-22** (owner's yes, relayed by Patrick 22.12 22:40; flag `academy_monitoring_v1`, on by
+default): the staff of an **academy trainee** read what the trainee reported about effort (RPE) and pain — the daily
+self-report (`academy_trainee_reports`, self-only until now), the run questionnaire and `pain_reports` — on
+`GET /api/academy/week-board` (`rpe`, `pain`) and as the `rpeHigh` / `newPain` reasons of `GET /api/academy/coach-today`.
+An academy coach: their **own** trainees; the academy manager and admins: every academy trainee (`monitoredTrainees`,
+`lib/academy/monitoring-server.ts`, inside `staffMaySeePain`). A club-only coach, a pack leader, a runner and the trainee's
+own read get none of it, and a club runner's board carries nothing. Read only: no push, nothing stamped as seen. The
+free-text note is not sent. Pinned by `src/__tests__/academyMonitoringRoles.test.ts`. Sleep and resting HR stay off the
+staff alerts for every role (`HEALTH_ALERTS_ON`, `lib/coach/alerts.ts`).
+
 Recorded exposure change, **2026-12-12** (T122, flag `workout_library`, off; migration 406
 unapplied): a new staff-only route `GET /api/workouts/library` (requireStaff) lists every
 workout saved into `weekly_plans` — including academy trainees' personal weeks — once per pack

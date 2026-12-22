@@ -17,8 +17,8 @@ const pain = (over: Partial<PainReportRow> = {}): PainReportRow => ({
 });
 
 describe('the flag', () => {
-  it('academy_monitoring_v1 exists and is off by default', () => {
-    expect(FEATURES.academy_monitoring_v1.defaultEnabled).toBe(false);
+  it('academy_monitoring_v1 is on by default (owner 22.12); who it reaches: t13SwitchDefaults.test.ts', () => {
+    expect(FEATURES.academy_monitoring_v1.defaultEnabled).toBe(true);
   });
   it('both routes read it', () => {
     const root = join(__dirname, '..');

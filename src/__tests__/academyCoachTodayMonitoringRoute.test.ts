@@ -43,7 +43,7 @@ const get = async () => (await GET(new Request('http://x/api/academy/coach-today
 
 const SCHEMA: Record<string, string[]> = {
   workout_feedback: ['athlete_id', 'created_at', 'feel', 'difficulty', 'pain', 'pain_detail', 'wants_feedback', 'comment', 'coach_reply'],
-  athletes: ['id', 'avatar_url', 'phone'],
+  athletes: ['id', 'avatar_url', 'phone', 'is_academy'],
   academy_trainee_reports: ['athlete_id', 'workout_date', 'rpe', 'pain', 'pain_area', 'pain_level', 'read_at'],
   pain_reports: ['id', 'athlete_id', 'created_at', 'area', 'side', 'severity', 'effect', 'status', 'seen_at'],
 };
@@ -52,7 +52,7 @@ beforeEach(() => {
   monitoringOn = false;
   caller.mockResolvedValue({ denied: null, caller: { athleteId: COACH, isStaff: true, isSuperUser: false, role: 'academy_coach', roles: ['academy_coach'] } });
   db = createMemoryDb({ schema: SCHEMA });
-  db.tables.athletes.push({ id: MINE, avatar_url: null, phone: null }, { id: OTHER, avatar_url: null, phone: null });
+  db.tables.athletes.push({ id: MINE, avatar_url: null, phone: null, is_academy: true }, { id: OTHER, avatar_url: null, phone: null, is_academy: true });
   for (const id of [MINE, OTHER]) {
     db.tables.academy_trainee_reports.push(
       { athlete_id: id, workout_date: israelDay(-1), rpe: 9, pain: false, pain_area: null, pain_level: null, read_at: null },

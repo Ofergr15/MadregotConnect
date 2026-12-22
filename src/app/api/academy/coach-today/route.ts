@@ -23,7 +23,7 @@ import { computeAcademyWeekAdherence } from '@/lib/academy/report';
 import { buildCoachBoard, type FeedbackRow } from '@/lib/academy/coach-today';
 import { addDaysToDateStr, israelToday, planWeekStartOf } from '@/lib/utils';
 import { isFeatureEnabled } from '@/lib/features/server';
-import { runnersCallerSeesAsStaff } from '@/lib/feedback/pain-server';
+import { monitoredTrainees } from '@/lib/academy/monitoring-server';
 import type { PainReportRow, TraineeReportRow } from '@/lib/academy/monitoring';
 
 export const dynamic = 'force-dynamic';
@@ -90,7 +90,7 @@ export async function GET(request: Request) {
 }
 
 /**
- * Flag academy_monitoring_v1 (resolved for the caller; off = null, no new reasons): the window's
+ * Flag academy_monitoring_v1 (on by default, resolved for the caller; off = null, no new reasons): the window's
  * self-reports and pain reports, for the `rpeHigh` and `newPain` reasons (lib/academy/monitoring.ts).
  * Only for the trainees inside the caller's pain scope (staffMaySeePain), which for academy
  * trainees is the same coach / manager line `visibleTraineeIds` already drew. Read-only: no
@@ -98,13 +98,13 @@ export async function GET(request: Request) {
  */
 async function loadMonitoring(
   supabase: ReturnType<typeof createServerClient>,
-  caller: Parameters<typeof runnersCallerSeesAsStaff>[1],
+  caller: Parameters<typeof monitoredTrainees>[1],
   ids: string[],
   today: string,
 ): Promise<{ reports: Array<TraineeReportRow & { athlete_id: string }>; painReports: Array<PainReportRow & { athlete_id: string }> } | null> {
   try {
     if (!(await isFeatureEnabled('academy_monitoring_v1', caller.athleteId))) return null;
-    const scoped = [...(await runnersCallerSeesAsStaff(supabase, caller, ids))];
+    const scoped = await monitoredTrainees(supabase, caller, ids);
     if (!scoped.length) return { reports: [], painReports: [] };
     const since = addDaysToDateStr(today, -7);
     const [reports, painReports] = await Promise.all([
