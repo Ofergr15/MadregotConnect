@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { apiHeaders, useApi } from '@/lib/api';
 import { CONTENT_TYPES, type ContentType } from '@/lib/content/hub';
 import type { Draft } from '@/lib/access/drafts';
+import { PEOPLE_NEED_PUSH } from '@/lib/publish/reach';
 
 // ═════════════════════════════════════════════════════════════════════════════
 // "מחכה לאישורך" at the top of Content (mockups/access-hub.html, stage 2): what a
@@ -32,7 +33,9 @@ export function DraftsWaiting() {
     setBusy(d.id); setMsg(null);
     try {
       const res = await fetch('/api/admin/content/drafts', { method: 'POST', headers: await apiHeaders(true), body: JSON.stringify({ id: d.id, action }) });
-      setMsg(res.ok ? (action === 'approve' ? `✓ פורסם · נשלחה התראה ל${d.byName ?? ''}` : 'לא פורסם · נשלחה התראה') : 'לא הצליח. אפשר לנסות שוב.');
+      const out = (await res.json().catch(() => null)) as { error?: string; code?: string } | null;
+      if (out?.code === PEOPLE_NEED_PUSH.code && out.error) setMsg(out.error);
+      else setMsg(res.ok ? (action === 'approve' ? `✓ פורסם · נשלחה התראה ל${d.byName ?? ''}` : 'לא פורסם · נשלחה התראה') : 'לא הצליח. אפשר לנסות שוב.');
       await mutate();
     } finally { setBusy(null); }
   };

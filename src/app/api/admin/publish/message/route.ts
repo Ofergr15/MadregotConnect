@@ -14,6 +14,7 @@ import { publishAnnouncement } from '@/lib/feed/announce';
 import { audienceTargets, readAudience, splitMessage } from '@/lib/publish/model';
 import { hasMigration161, pinPost, postIdsWithText, postWithText, publishClubPost } from '@/lib/publish/server';
 import { packFeedAudienceOn } from '@/lib/feed/audience';
+import { PEOPLE_NEED_PUSH, peopleNeedPush } from '@/lib/publish/reach';
 import { MIGRATION_161, pinUntil, readPinChoice } from '@/lib/publish/pin';
 
 export const dynamic = 'force-dynamic';
@@ -25,10 +26,12 @@ export const dynamic = 'force-dynamic';
 // "לפרסם › הודעה" (mockup publish, C1). With the push: one scheduled_notifications row per
 // audience target (everyone / each pack / each person), sent now or at `scheduleAt`, and the
 // one feed post publishAnnouncement leaves (it folds the same text into one post). Without
-// the push: the feed post alone, now.
+// the push: the feed post alone, now. To named people that post would be the whole club's, so
+// without the push it is refused (400 `people_need_push`) and nothing is published.
 export async function POST(request: Request) {
   // Approvers as before; a messages publisher too; "באישור" keeps it as a draft (lib/access/publish-gate).
-  const g = await publishGate(request, 'messages', '/api/admin/publish/message', (u) => !!u.canApprove);
+  const g = await publishGate(request, 'messages', '/api/admin/publish/message', (u) => !!u.canApprove,
+    (body) => (peopleNeedPush(body) ? NextResponse.json(PEOPLE_NEED_PUSH, { status: 400 }) : null));
   if (g.denied) return g.denied;
   const email = g.user.email ?? '';
   const b = (await request.json().catch(() => null)) as Record<string, unknown> | null;
@@ -36,6 +39,7 @@ export async function POST(request: Request) {
   if (!text) return NextResponse.json({ error: 'text required' }, { status: 400 });
   const audience = readAudience(b?.audience);
   if (!audience) return NextResponse.json({ error: 'bad audience' }, { status: 400 });
+  if (peopleNeedPush(b)) return NextResponse.json(PEOPLE_NEED_PUSH, { status: 400 });
   const imageUrl = typeof b?.imageUrl === 'string' && /^https:\/\//.test(b.imageUrl) ? b.imageUrl : null;
   const scheduleAt = typeof b?.scheduleAt === 'string' && !Number.isNaN(Date.parse(b.scheduleAt)) && Date.parse(b.scheduleAt) > Date.now() + 60000
     ? new Date(b.scheduleAt).toISOString() : null;
