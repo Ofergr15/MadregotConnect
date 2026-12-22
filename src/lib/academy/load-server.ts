@@ -564,23 +564,42 @@ export async function athleteLoads(
   },
 ): Promise<{ rows: DailyRow[]; tests: TestPoint[]; stored: boolean; pending: number }> {
   const today = opts.today ?? israelToday();
-  const tests = (await loadTestsFor(supabase, [athleteId]))[athleteId] || [];
-  if (!opts.inMemory && (await hasActivityLoadsTable(supabase))) {
+  // The tests and the migration-142 probe depend on nothing: asked together, one round trip
+  // instead of two (R16 launch path, launchPathRoundTrips.test.ts).
+  const [testsBy, hasTable] = await Promise.all([
+    loadTestsFor(supabase, [athleteId]),
+    opts.inMemory ? Promise.resolve(false) : hasActivityLoadsTable(supabase),
+  ]);
+  const tests = testsBy[athleteId] || [];
+  if (hasTable) {
+    // The stored day rows are read alongside the pricing, not after it: every row this call
+    // prices (and upserts) overrides its stored copy below by activity id, and the upsert
+    // touches no other row, so the merge is the same whether the read lands before the write
+    // or after it. Awaited only after the pricing, so a pricing error still wins.
+    const dailyP = loadDailyRows(supabase, [athleteId], opts.since, { today });
+    dailyP.catch(() => { /* awaited below */ });
     // A long history is priced in rounds (MAX_NEW each, oldest first) until nothing is
     // left, so the first open of a 380-run trainee is not read off its oldest 300 runs.
     // Under view-as nothing is stored, so one round prices the same rows each time:
     // the leftovers then stay `pending` and the screen says it is still computing.
     const priced: ActivityLoadRow[] = [];
+    // The ids whose stored row this call replaced: the upsert goes in order and stops at its
+    // first error, so they are the first `wrote` rows of each round.
+    const written = new Set<string>();
     let ensured = await ensureActivityLoads(supabase, athleteId, { write: opts.write, today, tests });
     priced.push(...ensured.rows);
+    for (const r of ensured.rows.slice(0, ensured.wrote)) written.add(r.activityId);
     for (let round = 1; opts.write && ensured.pending > 0 && ensured.wrote > 0 && round < SCREEN_ROUNDS; round += 1) {
       ensured = await ensureActivityLoads(supabase, athleteId, { write: true, today, tests });
       priced.push(...ensured.rows);
+      for (const r of ensured.rows.slice(0, ensured.wrote)) written.add(r.activityId);
     }
-    const { rows, stored } = await loadDailyRows(supabase, [athleteId], opts.since, { today });
+    const { rows, stored } = await dailyP;
     if (stored) {
       const fresh = new Map(priced.filter(r => r.date >= opts.since).map(r => [r.activityId, toDaily(r)]));
-      const merged = rows.filter(r => !fresh.has(r.activityId)).concat([...fresh.values()]);
+      // A written row is gone from what a read after the write returns unless it is fresh (its
+      // new date is before `since`), so the read made before the write drops it too.
+      const merged = rows.filter(r => !fresh.has(r.activityId) && !written.has(r.activityId)).concat([...fresh.values()]);
       merged.sort((a, b) => a.date.localeCompare(b.date));
       return { rows: merged, tests, stored: true, pending: ensured.pending };
     }
