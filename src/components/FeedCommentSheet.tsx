@@ -10,6 +10,7 @@ import { FeedBodyText } from '@/components/FeedBodyText';
 import { AthleteLink } from '@/components/AthleteLink';
 import { MentionTextarea } from '@/components/MentionTextarea';
 import { Sheet } from '@/components/ui/Sheet';
+import { HeroChip } from '@/components/profile/ProfileHero';
 import { COMMENT_PREVIEW_COUNT } from '@/lib/feed/comments';
 import type { FeedItem } from '@/lib/feed/project';
 import type { FeedComment } from '@/lib/feed-client';
@@ -200,7 +201,7 @@ export function FeedCommentSheet({ item, myAthleteId, onClose }: Props) {
             </AthleteLink>
             <div className="flex-1 min-w-0">
               <div className="bg-page rounded-2xl rounded-ss-sm px-3 py-2">
-                <p className="mb-0.5">
+                <p className="mb-0.5 flex flex-wrap items-center gap-1.5">
                   <AthleteLink
                     athleteId={c.author.athleteId}
                     name={c.author.name}
@@ -208,6 +209,9 @@ export function FeedCommentSheet({ item, myAthleteId, onClose }: Props) {
                   >
                     {c.author.name}
                   </AthleteLink>
+                  {/* Staff author (server isCoach, the same predicate as the feed's
+                      author.isStaff). The profile's brand chip: brand tint, no ink fill. */}
+                  {c.isCoach && <HeroChip brand>{t('commentStaffChip')}</HeroChip>}
                 </p>
                 <p className="text-sm text-ink-700 leading-snug whitespace-pre-line"><FeedBodyText body={c.body} /></p>
               </div>
