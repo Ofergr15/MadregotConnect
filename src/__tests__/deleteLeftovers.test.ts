@@ -12,7 +12,8 @@ const ME = '11111111-1111-4111-8111-111111111111';
 const OTHER = '22222222-2222-4222-8222-222222222222';
 const PHONE = '0501234567';
 const SCHEMA: Record<string, string[]> = {
-  athletes: ['id', 'name', 'email', 'phone', 'role', 'status', 'removed_at', 'approved', 'onboarding_status', 'coach_id', 'strava_athlete_id', 'strava_auth', 'garmin_auth', 'academy_intake', 'is_super_user'],
+  athletes: ['id', 'name', 'email', 'phone', 'role', 'status', 'removed_at', 'approved', 'onboarding_status', 'coach_id', 'strava_athlete_id', 'strava_auth', 'garmin_auth', 'academy_intake', 'is_super_user', 'extra_roles'],
+  practice_presence: ['id', 'athlete_id', 'marked_by'], run_photos: ['id', 'coach_id'],
   signup_requests: ['id', 'email', 'full_name', 'phone', 'notify_email', 'status', 'rejected_at', 'rejected_by', 'athlete_id', 'source', 'created_at'],
   academy_candidates: ['id', 'athlete_id', 'name', 'email', 'phone', 'intake', 'goal', 'source', 'archived_at', 'archived_reason'],
   feedback: ['id', 'athlete_id', 'athlete_name', 'athlete_email', 'message'],
@@ -65,8 +66,9 @@ function failing(table: string, op: 'select' | 'update' | 'delete', times = Infi
 function seed(schema = SCHEMA) {
   db = createMemoryDb({ schema });
   authDown = false;
+  Object.assign(admin, { athleteId: 'boss', isSuperUser: true });
   const client = db.client as any;
-  client.rpc = async (_f: string, a: { target: string }) => { Object.assign(row(a.target)!, { name: FORMER_MEMBER, email: `deleted+${a.target}@invalid`, phone: null }); return { error: null }; };
+  client.rpc = async (_f: string, a: { target: string }) => { Object.assign(row(a.target)!, { name: 'חבר/ה לשעבר', strava_auth: null, garmin_auth: null, email: `deleted+${a.target}@invalid`, phone: null }); return { error: null }; };
   client.auth = { admin: {
     listUsers: async () => ({ data: { users }, error: null }),
     deleteUser: async (id: string) => { if (authDown) return { error: { message: 'auth down' } }; users = users.filter((u) => u.id !== id); return { error: null }; },
@@ -146,7 +148,7 @@ describe('self-delete', () => {
 });
 
 describe('the nightly job', () => {
-  beforeEach(async () => { await claimOwnRequests(c(), ME, ['dana@example.test']); await (db.client as any).rpc('anonymise_athlete', { target: ME }); });
+  beforeEach(async () => { await claimOwnRequests(c(), ME, ['dana@example.test']); await (db.client as any).rpc('anonymise_athlete', { target: ME }); row()!.status = 'removed'; users = users.filter((u) => u.id === 'u-gil'); });
 
   it('counts by default and changes nothing; with write it cleans; then there is nothing left', async () => {
     const before = JSON.stringify(t());
@@ -162,6 +164,47 @@ describe('the nightly job', () => {
   it('never acts on a row whose address is not exactly the one this row was given', async () => {
     row()!.email = `deleted+${OTHER}@invalid`;
     expect(await sweepDeletedLeftovers(c(), { write: true })).toMatchObject({ accounts: 0, found: 0 });
+  });
+
+  // Self-deleted → signed in with Strava again (the callback adopts the row by strava_athlete_id: name and
+  // token, not the address) → put back by an admin. That is a living person with a `deleted+` address.
+  it('the whole Strava chain: every step after the deletion is left alone', async () => {
+    const sweep = () => sweepDeletedLeftovers(c(), { write: true });
+    const before = JSON.stringify([t().signup_requests, t().academy_candidates, t().benchmark_results]);
+    Object.assign(row()!, { name: 'Dana Strava', strava_auth: 'enc' });
+    users.push({ id: 'u-again', email: 'strava_42@strava.madregot.local' });
+    expect(await sweep()).toMatchObject({ accounts: 0, skipped: 1, found: 0 });
+    row()!.status = 'active';
+    expect(await sweep()).toMatchObject({ accounts: 0, skipped: 1, found: 0 });
+    // Removed again: the token is gone, but the name says somebody was here.
+    Object.assign(row()!, { status: 'removed', strava_auth: null }); users = [];
+    expect(await sweep()).toMatchObject({ accounts: 0, skipped: 1, found: 0 });
+    expect(JSON.stringify([t().signup_requests, t().academy_candidates, t().benchmark_results])).toBe(before);
+  });
+
+  it.each([
+    ['active', { status: 'active' }], ['no status read', { status: null }], ['a Strava token', { strava_auth: 'x' }],
+    ['a Garmin token', { garmin_auth: 'x' }], ['a real name', { name: 'Dana' }],
+  ])('one missing proof is enough to skip: %s', async (_n, over) => {
+    Object.assign(row()!, over);
+    expect(await sweepDeletedLeftovers(c(), { write: true })).toMatchObject({ accounts: 0, skipped: 1, found: 0 });
+  });
+
+  it('a live login skips the row, and an unreadable login list stops the pass', async () => {
+    users.push({ id: 'u-again', email: 'Strava_42@strava.madregot.local' });
+    expect(await sweepDeletedLeftovers(c(), { write: true })).toMatchObject({ accounts: 0, skipped: 1 });
+    (db.client as any).auth.admin.listUsers = async () => ({ data: null, error: { message: 'down' } });
+    expect(await sweepDeletedLeftovers(c(), { write: true })).toMatchObject({ accounts: 0, found: 0, failed: ['logins: could not be listed'] });
+  });
+
+  it.each(['entry-queue restore', 'PUT /api/athletes'])('%s refuses a deleted account, in words, and changes nothing', async (how) => {
+    Object.assign(row()!, { name: 'Dana Strava', strava_auth: 'enc' });
+    const res = how.startsWith('PUT')
+      ? await (await import('@/app/api/athletes/route')).PUT(new Request('http://x', { method: 'PUT', body: JSON.stringify({ id: ME, status: 'active' }) }))
+      : await (await import('@/app/api/admin/entry-queue/remove/route')).POST(new Request('http://x', { method: 'POST', body: JSON.stringify({ athleteId: ME, action: 'restore' }) }));
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ code: 'deleted_account', error: expect.stringContaining('החשבון הזה נמחק') });
+    expect(row()!.status).toBe('removed');
   });
 
   it('a living member is never swept', async () => {
@@ -249,6 +292,42 @@ describe.each([
     expect(await del()).toBe(200);
   });
 
+  const refused = async (code: number, id = ME) => {
+    const before = JSON.stringify(t());
+    expect(await del(id)).toBe(code);
+    expect(JSON.stringify(t())).toBe(before);
+    expect(logins()).toHaveLength(3);
+  };
+
+  it('marked somebody\'s attendance → 409 before the login is touched; their own marks do not block', async () => {
+    t().practice_presence.push({ id: 'own', athlete_id: ME, marked_by: ME });
+    t().practice_presence.push({ id: 'p1', athlete_id: OTHER, marked_by: ME });
+    await refused(409);
+    t().practice_presence.pop();
+    expect(await del()).toBe(200);
+  });
+
+  it('the references cannot be read → 500, nothing touched', async () => {
+    failing('practice_presence', 'select');
+    await refused(500);
+  });
+
+  it.each([['role', { role: 'admin' }], ['extra role', { extra_roles: ['admin'] }], ['super user', { is_super_user: true }]])('an admin (%s) is refused to an admin', async (_n2, over) => {
+    admin.isSuperUser = false;
+    Object.assign(row()!, over);
+    await refused(403);
+  });
+
+  it('a super user may still delete one who is admin by an extra role', async () => {
+    row()!.extra_roles = ['admin'];
+    expect(await del()).toBe(200);
+  });
+
+  it('nobody deletes themselves here, a super user included', async () => {
+    admin.athleteId = ME;
+    await refused(403);
+  });
+
   it('a login another row uses survives', async () => {
     Object.assign(row()!, { email: 'strava_77@strava.madregot.local', strava_athlete_id: null });
     row(OTHER)!.strava_athlete_id = 77;
@@ -282,4 +361,59 @@ it('the full purge keeps a login another row still uses, and says so when it cou
 
 it('eraseIdentityCopies on an id with nothing is a no-op', async () => {
   expect(await eraseIdentityCopies(c(), '99999999-9999-4999-8999-999999999999')).toEqual({ found: 0, failed: [] });
+});
+
+it('a primary-role admin is refused on /api/admin/users even to a super user, as before; /api/athletes allows it', async () => {
+  row()!.role = 'admin';
+  const users2 = await import('@/app/api/admin/users/route');
+  expect((await users2.DELETE(new Request(`http://x/api?id=${ME}`, { method: 'DELETE' }))).status).toBe(403);
+  const roster = await import('@/app/api/athletes/route');
+  expect((await roster.DELETE(new Request(`http://x/api?id=${ME}`, { method: 'DELETE' }))).status).toBe(200);
+});
+
+it('a coach whose legacy row owns a roster or run photos is not deleted with them', async () => {
+  const { DELETE } = await import('@/app/api/admin/users/route');
+  const del = async () => { const r = await DELETE(new Request(`http://x/api?id=${ME}`, { method: 'DELETE' })); return [r.status, (await r.json()).error]; };
+  t().coaches.push({ id: 'co', email: 'dana@example.test' });
+  row(OTHER)!.coach_id = 'co';
+  expect(await del()).toEqual([409, expect.stringContaining('ספורטאים')]);
+  row(OTHER)!.coach_id = COACH_ID;
+  t().run_photos.push({ id: 'ph', coach_id: 'co' });
+  expect(await del()).toEqual([409, expect.stringContaining('תמונות')]);
+  expect(logins()).toHaveLength(3);
+  t().run_photos.length = 0;
+  expect((await del())[0]).toBe(200);
+  expect(t().coaches).toEqual([]);
+});
+
+it('a foreign key nobody knew about: 409 in words, not a crash', async () => {
+  const from = db.client.from.bind(db.client);
+  (db.client as any).from = (n: string) => { const q = from(n) as any; if (n === 'athletes') q.delete = () => ({ eq: () => ({ eq: async () => ({ error: { code: '23503', message: 'violates foreign key' } }) }) }); return q; };
+  const { DELETE } = await import('@/app/api/athletes/route');
+  const res = await DELETE(new Request(`http://x/api?id=${ME}`, { method: 'DELETE' }));
+  expect([res.status, (await res.json()).code]).toEqual([409, 'blocked']);
+});
+
+it('the full purge route asks about blocking references before it empties anything', async () => {
+  t().practice_presence.push({ id: 'p1', athlete_id: OTHER, marked_by: ME });
+  const before = JSON.stringify(t());
+  const { POST } = await import('@/app/api/admin/people/delete/route');
+  const res = await POST(new Request('http://x', { method: 'POST', body: JSON.stringify({ athleteId: ME, mode: 'full', confirmName: 'Dana Levi' }) }));
+  expect([res.status, (await res.json()).error]).toEqual([409, expect.stringContaining('סימוני נוכחות')]);
+  expect(JSON.stringify(t())).toBe(before);
+});
+
+describe('self-delete and shared logins', () => {
+  it('an address another row signs in with stays; the member is deleted all the same', async () => {
+    t().athletes.push({ id: 'x', email: 'Dana@example.test', status: 'active' });
+    expect(await selfDelete()).toMatchObject({ ok: true, authUsers: 1 });
+    expect(logins()).toEqual(['u-dana', 'u-gil']);
+  });
+  it('who else uses it cannot be read → stops with the login and the profile in place', async () => {
+    failing('athletes', 'select');
+    const r = await selfDeleteAccount(c(), { id: ME, email: 'dana@example.test', strava_athlete_id: 42 } as SelfRow, 'dana@example.test');
+    expect(r.ok).toBe(false);
+    expect(logins()).toHaveLength(3);
+    expect(t().athletes[0].name).toBe('Dana Levi');
+  });
 });

@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { hasRole } from '@/lib/auth/roles';
 import { isProtectedEmail } from '@/lib/constants';
+import { athleteDeleteBlock } from '@/lib/admin/delete-guard';
 import { purgeAthlete, softRemove } from '@/lib/admin/purge-athlete';
 
 export const dynamic = 'force-dynamic';
@@ -34,6 +35,10 @@ export async function POST(request: Request) {
     return r.ok ? NextResponse.json({ ok: true, mode: 'soft' }) : NextResponse.json({ error: r.error }, { status: 500 });
   }
   if ((b.confirmName || '').trim() !== (row.name || '').trim()) return NextResponse.json({ error: 'confirm name' }, { status: 400 });
+  // The purge empties forty tables before it reaches the athletes row: ask first whether that row can go.
+  const block = await athleteDeleteBlock(db, row.id);
+  if (block.error) return NextResponse.json({ error: 'references not read' }, { status: 500 });
+  if (block.blocked) return NextResponse.json({ error: block.blocked, code: 'blocked' }, { status: 409 });
   const r = await purgeAthlete(db, row);
   console.log(`[people/delete] ${caller.email} PURGED ${row.id} (${row.name}):`, JSON.stringify({ removed: r.removed, failed: r.failed, auth: r.authUsers }));
   return r.ok

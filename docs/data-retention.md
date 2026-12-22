@@ -58,8 +58,17 @@ name, email and phone, found only by `athlete_id` (join requests also by the mem
 phone or a name. A member who deletes in the app gets this at once.
 
 **`anonymise_athlete` run by hand knows only the athletes row.** The nightly job then finds the rest, but it only
-counts (`[retention] deleted-member copies dry-run: accounts=… rows=…`) until `DELETED_LEFTOVERS_PURGE` is exactly
-`on` in Vercel. The same switch cleans up people deleted before this existed. A join request that never got an
+counts (`[retention] deleted-member copies dry-run: accounts=… skipped=… rows=…`) until `DELETED_LEFTOVERS_PURGE` is exactly
+`on` in Vercel. The same switch cleans up people deleted before this existed.
+
+It acts only on **proof** that a row is a deleted person (`src/lib/account/deleted-proof.ts`): the `deleted+<id>`
+address, status `removed`, the placeholder name, no Strava or Garmin token, and no login left. The address alone is
+not proof: a Strava sign-in adopts the old row and leaves the address. Rows that fail any of it are counted as
+`skipped` and never changed. So after running the function by hand, also remove the person from the club (soft
+remove) and delete their login, or the job will keep skipping them. A deleted account cannot be restored: the
+restore button and `PUT /api/athletes` refuse it.
+
+A join request that never got an
 `athlete_id` can be found only by the address, so run this just before the function:
 
 ```sql
@@ -81,6 +90,11 @@ UPDATE signup_requests s SET athlete_id = a.id FROM athletes a
 | `email_log.recipients` | **kept up to 365 days, bounces and complaints for good** | same | deleted if it has the `athlete_id` | same as self-delete | kept |
 
 A login another row still signs in with is never deleted (`src/lib/admin/logins.ts`).
+
+A hard delete is refused before anything is touched (`src/lib/admin/delete-guard.ts`): 403 for an admin (only a super
+user may, and `/api/admin/users` never deletes a primary-role admin) or for yourself; 409 with the reason when the
+database would refuse (somebody whose attendance marks on others exist: `practice_presence.marked_by`), or when a
+legacy coach row still owns athletes or run photos. Use the soft remove for them.
 
 **Kept everywhere, on purpose or for lack of a decision:** `email_log` (owner decision); `athlete_merge_discarded`
 and `migration_080_*` (whole old rows, kept so a merge can be undone); `athletes.strava_athlete_id` on an

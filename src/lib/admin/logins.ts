@@ -15,10 +15,11 @@ export interface LoginOwner { id: string; email: string | null; strava_athlete_i
  *    Strava sign-in keeps using the duplicate's address, see migration 097);
  *  - a legacy `coaches` row has it, unless that row goes too or is known to be this person (`coachRowGoes`);
  *  - it is a protected club address.
+ * `also`: further addresses to consider (the session's own, on a self-delete).
  * A read that fails is an error, never "nobody uses it".
  */
-export async function ownLogins(db: SupabaseClient, a: LoginOwner, opts: { coachRowGoes?: boolean } = {}): Promise<{ emails: string[]; error?: string }> {
-  const addresses = [...new Set([a.email, stravaLoginEmail(a.strava_athlete_id)].filter((e): e is string => !!e).map((e) => e.trim().toLowerCase()))];
+export async function ownLogins(db: SupabaseClient, a: LoginOwner, opts: { coachRowGoes?: boolean; also?: Array<string | null> } = {}): Promise<{ emails: string[]; error?: string }> {
+  const addresses = [...new Set([...(opts.also ?? []), a.email, stravaLoginEmail(a.strava_athlete_id)].filter((e): e is string => !!e).map((e) => e.trim().toLowerCase()))];
   const emails: string[] = [];
   try {
     for (const email of addresses) {

@@ -1,4 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { DELETED_PROOF_COLUMNS, hasDeletedAddress, isProvenDeleted, type DeletedProofRow } from '@/lib/account/deleted-proof';
+import { stravaLoginEmail } from '@/lib/admin/purge-athlete';
 
 // ═════════════════════════════════════════════════════════════════════════════
 // The other places a deleted member's name, email and phone are written.
@@ -144,17 +146,41 @@ export async function eraseSignInTraces(db: SupabaseClient, emails: Array<string
   return failed;
 }
 
+/** Every sign-in address there is, lowercased. null when the list could not be read to its end. */
+async function allLogins(db: SupabaseClient): Promise<Set<string> | null> {
+  const out = new Set<string>();
+  try {
+    for (let page = 1; page <= 20; page++) {
+      const { data, error } = await db.auth.admin.listUsers({ page, perPage: 1000 });
+      if (error) return null;
+      const users = data?.users ?? [];
+      for (const u of users) if (u.email) out.add(u.email.toLowerCase());
+      if (users.length < 1000) return out;
+    }
+  } catch { /* not known */ }
+  return null;
+}
+
 /**
- * Nightly: accounts already anonymised (by the member, or by an admin running `anonymise_athlete` by
- * hand, which knows nothing about these tables) whose copies still name them. Counts only, unless `write`.
+ * Nightly: accounts already deleted (by the member, or by an admin who ran `anonymise_athlete` by hand,
+ * which knows nothing about these tables, and then removed them from the club) whose copies still name
+ * them. Counts only, unless `write`.
+ *
+ * It acts only on PROOF that the row is a deleted person (lib/account/deleted-proof), and that no login
+ * is left for it. A row with the deleted address that fails any of it is counted in `skipped`: it may be
+ * somebody who came back through Strava.
  */
-export async function sweepDeletedLeftovers(db: SupabaseClient, opts: { write: boolean }): Promise<LeftoverReport & { accounts: number; mode: 'dry-run' | 'purge' }> {
-  const out = { accounts: 0, found: 0, failed: [] as string[], mode: opts.write ? 'purge' as const : 'dry-run' as const };
-  const { data, error } = await twice(() => db.from('athletes').select('id, email').like('email', DELETED_EMAIL_LIKE).order('id').limit(1000));
+export async function sweepDeletedLeftovers(db: SupabaseClient, opts: { write: boolean }): Promise<LeftoverReport & { accounts: number; skipped: number; mode: 'dry-run' | 'purge' }> {
+  const out = { accounts: 0, skipped: 0, found: 0, failed: [] as string[], mode: opts.write ? 'purge' as const : 'dry-run' as const };
+  const { data, error } = await twice(() => db.from('athletes').select(`${DELETED_PROOF_COLUMNS}, strava_athlete_id`).like('email', DELETED_EMAIL_LIKE).order('id').limit(1000));
   if (error) return { ...out, failed: [`athletes: ${error.message}`] };
-  for (const a of (data ?? []) as Array<{ id: string; email: string }>) {
-    // Exactly the address 193 writes for THIS row, not merely something that looks like it.
-    if (a.email !== `deleted+${a.id}@invalid`) continue;
+  const rows = ((data ?? []) as Array<DeletedProofRow & { strava_athlete_id?: number | null }>).filter(hasDeletedAddress);
+  if (rows.length === 0) return out;
+  const logins = await allLogins(db);
+  if (!logins) return { ...out, failed: ['logins: could not be listed'] };
+  for (const a of rows) {
+    const login = stravaLoginEmail(a.strava_athlete_id);
+    if (!isProvenDeleted(a) || logins.has(String(a.email).toLowerCase()) || (login && logins.has(login))) { out.skipped++; continue; }
     out.accounts++;
     const r = await eraseIdentityCopies(db, a.id, opts);
     out.found += r.found;

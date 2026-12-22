@@ -7,7 +7,8 @@ import { stravaOAuthFetch } from '@/lib/outbound/strava-gateway';
 import { claimOwnRequests, eraseIdentityCopies, eraseSignInTraces } from '@/lib/account/leftovers';
 import { WATCH_TABLES } from '@/lib/watch/schema';
 import { dropHistoryCursor } from '@/lib/garmin/history-schedule';
-import { deleteAuthUsersByEmail, softRemove, stravaLoginEmail } from '@/lib/admin/purge-athlete';
+import { ownLogins } from '@/lib/admin/logins';
+import { deleteAuthUsersByEmail, softRemove } from '@/lib/admin/purge-athlete';
 
 /**
  * A member deletes their own account, in the app, at once (App Store guideline 5.1.1(v)).
@@ -258,7 +259,10 @@ export async function selfDeleteAccount(db: SupabaseClient, row: SelfRow, sessio
 
   // Logins go FIRST, while row.email is still the real address: anonymise rewrites it, and a retry
   // after that could only find the session's address. A failure here stops before anything else changes.
-  const auth = await deleteAuthUsersByEmail(db, [sessionEmail, row.email, stravaLoginEmail(row.strava_athlete_id)]);
+  // Only addresses no OTHER row signs in with (lib/admin/logins). Their own are always theirs alone, so a
+  // member can always delete themselves; staff are refused before this, so a `coaches` row is not a reason.
+  const own = await ownLogins(db, row, { coachRowGoes: true, also: [sessionEmail] });
+  const auth = own.error ? { deleted: 0, error: own.error } : await deleteAuthUsersByEmail(db, own.emails);
   if (auth.error) return { ok: false, error: `auth: ${auth.error}`, stravaDeauthorized, devicesRevoked: 0, authUsers: auth.deleted, failed: [`auth: ${auth.error}`] };
 
   failed.push(...(await eraseYouthData(db, row.id, [sessionEmail, row.email])));

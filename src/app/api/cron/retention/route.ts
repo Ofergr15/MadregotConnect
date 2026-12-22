@@ -24,7 +24,7 @@ async function run(request: NextRequest) {
   const report = await runRetention(db as unknown as RetentionDb, { mode: retentionModeFromEnv(process.env) });
   console.log(`[retention] ${report.mode}: ${report.rules.map((r) => `${r.id}=${r.rows ?? `err(${r.error})`}`).join(' ')}`);
   const leftovers = await sweepDeletedLeftovers(db, { write: process.env.DELETED_LEFTOVERS_PURGE === 'on' });
-  console.log(`[retention] deleted-member copies ${leftovers.mode}: accounts=${leftovers.accounts} rows=${leftovers.found} failed=${leftovers.failed.length}`);
+  console.log(`[retention] deleted-member copies ${leftovers.mode}: accounts=${leftovers.accounts} skipped=${leftovers.skipped} rows=${leftovers.found} failed=${leftovers.failed.length}`);
   return NextResponse.json({ ...report, leftovers });
 }
 export const POST = run;

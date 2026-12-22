@@ -71,6 +71,7 @@ export default function AthletesPage() {
   const [moveModal, setMoveModal] = useState<{ athleteId: string; athleteName: string } | null>(null);
   const packMove = usePackMove(() => { void mutateAthletes(); });
   const [confirmDelete, setConfirmDelete] = useState<{ id: string; name: string } | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [filter, setFilter] = useState<'all' | 'active' | 'invited' | 'paused' | 'blocked'>('all');
   const [query, setQuery] = useState('');
 
@@ -211,12 +212,18 @@ export default function AthletesPage() {
 
   const deleteAthlete = async (athleteId: string) => {
     try {
-      await fetch(`/api/athletes?id=${athleteId}`, { method: 'DELETE', headers: await bearerHeaders(false) });
+      const res = await fetch(`/api/athletes?id=${athleteId}`, { method: 'DELETE', headers: await bearerHeaders(false) });
+      // A refusal used to look like nothing happening. With a `code` the server's text is for people.
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
+        setDeleteError(body.code && body.error ? body.error : t('deleteFailed'));
+      }
       mutateAthletes();
       setConfirmDelete(null);
       setActiveMenu(null);
     } catch (error) {
       console.error('Failed to delete athlete:', error);
+      setDeleteError(t('deleteFailed'));
     }
   };
 
@@ -753,6 +760,11 @@ ${inviteLink}`;
         onUndo={packMove.undo}
         onDismiss={packMove.dismissFailed}
       />
+
+      <Sheet open={!!deleteError} onOpenChange={(o) => { if (!o) setDeleteError(null); }} title={t('deleteAthlete')}>
+        <p role="alert" dir="auto" className="px-2 pb-4 text-center text-sm text-accent-red">{deleteError}</p>
+        <Button className="w-full" onClick={() => setDeleteError(null)}>{tc('close')}</Button>
+      </Sheet>
 
       {/* Delete Confirmation */}
       <ConfirmSheet
