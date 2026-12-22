@@ -13,6 +13,7 @@ import { COACH_ID } from '@/lib/constants';
 import { resolveGroup, addDaysToDateStr } from '@/lib/utils';
 import { annotatePlan, stripAnnotations } from './provenance';
 import { affectedGroups, changeMessage, diffPlans, type GroupNo } from './diff';
+import { DraftChanged, bodyRev, draftVersionOf } from './draft-version';
 import { lockView, mayTakeLock, type LockRow } from './lock';
 import { classifyPushError, nextRetryAt } from './push-status';
 import { CHANGE_NOTICE_SCOPE, LATE_PUBLISH_HOURS, COPY_LAST_WEEK_PACE_SHIFT_SEC, DEFAULT_OVERWRITE_WATCH } from './constants';
@@ -44,6 +45,8 @@ export interface VersionRow {
   publish_at: string | null; publish_opts: PublishOpts | null; published_at: string | null;
   /** null / absent = the group week. Set = one academy trainee's own week (migration 198). */
   athlete_id?: string | null;
+  /** `rev`: which save of the body this is (./draft-version). */
+  source?: { rev?: string; kind?: string } | null;
 }
 export interface PublishOpts { notify: boolean; push: boolean; overwriteWatch: boolean; message?: string | null; scope?: 'affected' | 'everyone' }
 
@@ -190,10 +193,14 @@ export async function saveDraft(db: Db, week: string, body: ParsedWeeklyPlan, by
   const clean = stripAnnotations(body as any);
   const draft = draftOf(vs);
   if (draft) {
-    return check(await db.from('weekly_plan_versions').update({ body: clean, state: 'draft', publish_at: null }).eq('id', draft.id).select('*').single()) as VersionRow;
+    // Only while it is still a draft: a save that lands just after a publish took this row must
+    // not turn the published version back into a draft. It becomes the next version, below.
+    const saved = check(await db.from('weekly_plan_versions').update({ body: clean, state: 'draft', publish_at: null, source: { ...draft.source, rev: bodyRev(clean) } })
+      .eq('id', draft.id).in('state', ['draft', 'scheduled']).select('*').maybeSingle()) as VersionRow | null;
+    if (saved) return saved;
   }
   return check(await db.from('weekly_plan_versions')
-    .insert({ week_start: week, version: (vs[0]?.version ?? 0) + 1, body: clean, state: 'draft', created_by: by, plan_id: live(vs)?.plan_id ?? null, ...(who ? { athlete_id: who } : {}) })
+    .insert({ week_start: week, version: (vs[0]?.version ?? 0) + 1, body: clean, state: 'draft', source: { rev: bodyRev(clean) }, created_by: by, plan_id: live(vs)?.plan_id ?? null, ...(who ? { athlete_id: who } : {}) })
     .select('*').single()) as VersionRow;
 }
 
@@ -323,16 +330,39 @@ async function writeLegacyPlan(db: Db, week: string, body: ParsedWeeklyPlan, sta
   return (saved as any).id as string;
 }
 
-export async function publishVersion(db: Db, v: VersionRow, opts: PublishOpts, by: string | null) {
+/**
+ * Takes the draft the coach was looking at, in one UPDATE that matches only while the row is
+ * still a draft holding that very save. Two coaches at once: one matches, the other matches
+ * nothing and gets DraftChanged. The row it returns is the body to publish.
+ */
+export async function claimDraft(db: Db, draft: VersionRow, draftVersion: string, patch: Partial<VersionRow>): Promise<VersionRow> {
+  if (draftVersionOf(draft) !== draftVersion) throw new DraftChanged();
+  const q = db.from('weekly_plan_versions').update(patch).eq('id', draft.id).in('state', ['draft', 'scheduled']);
+  const rev = draft.source?.rev;
+  const taken = check(await (rev ? q.eq('source->>rev', rev) : q.is('source->>rev', null)).select('*').maybeSingle()) as VersionRow | null;
+  if (!taken) throw new DraftChanged();
+  return taken;
+}
+
+/** `draftVersion` (optional): publish only that save of the draft, else DraftChanged and nothing goes out. */
+export async function publishVersion(db: Db, draft: VersionRow, opts: PublishOpts, by: string | null, draftVersion?: string | null) {
+  const v = draftVersion == null ? draft : await claimDraft(db, draft, draftVersion, { state: 'published' });
   const who: Who = v.athlete_id ?? null;
-  const vs = await versionsFor(db, v.week_start, who);
-  const prev = live(vs);
-  const changes = prev ? diffPlans(prev.body, v.body) : null;
+  const read = async () => {
+    const prev = live((await versionsFor(db, v.week_start, who)).filter((x) => x.id !== v.id));
+    return { prev, changes: prev ? diffPlans(prev.body, v.body) : null };
+  };
+  // Taken but not published: it goes back to being the draft it was.
+  const release = async (e: unknown): Promise<never> => {
+    if (draftVersion != null) await db.from('weekly_plan_versions').update({ state: draft.state }).eq('id', v.id).eq('state', 'published');
+    throw e;
+  };
+  const { prev, changes } = await read().catch(release);
   const scope = who ? null : changes ? affectedGroups(changes, opts.scope ?? CHANGE_NOTICE_SCOPE) : null; // null = first publish, everyone
 
   // 'pushed', not 'published': weekly_plans.status is the enum draft|pushed|partial, and
   // 'published' failed the write outright in Postgres (R16, lib/plans/plan-status.ts).
-  const planId = await writeLegacyPlan(db, v.week_start, v.body, 'pushed', who);
+  const planId = await writeLegacyPlan(db, v.week_start, v.body, 'pushed', who).catch(release);
   if (prev && prev.id !== v.id) await db.from('weekly_plan_versions').update({ state: 'superseded' }).eq('id', prev.id);
   await db.from('weekly_plan_versions').update({
     state: 'published', plan_id: planId, published_at: new Date().toISOString(), published_by: by, publish_opts: opts,
