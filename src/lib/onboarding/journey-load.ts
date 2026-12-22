@@ -36,12 +36,19 @@ async function readAll<T>(page: (from: number, to: number) => PromiseLike<{ data
   return { rows, error: false };
 }
 
+/** The academy lane's two reads, started with the club lane's (they depend on nothing). */
+function academyReads(db: Db) {
+  return Promise.all([
+    db.from('academy_candidates')
+      .select('id, name, email, goal, source, athlete_id, archived_at, archived_reason, created_at, invited_at, accepted_at'),
+    db.from('academy_candidate_events').select('candidate_id, stage, occurred_at'),
+  ]);
+}
+
 /** The academy lane: the intake board's own placement, minus archived and test rows. */
-async function academyLane(db: Db, sentFor: (ids: { athleteId?: string | null; candidateId?: string | null; emails: string[] }) => SentItem[], now: Date) {
-  const { data: cands, error } = await db.from('academy_candidates')
-    .select('id, name, email, goal, source, athlete_id, archived_at, archived_reason, created_at, invited_at, accepted_at');
+async function academyLane(reads: Awaited<ReturnType<typeof academyReads>>, sentFor: (ids: { athleteId?: string | null; candidateId?: string | null; emails: string[] }) => SentItem[], now: Date) {
+  const [{ data: cands, error }, { data: evs }] = reads;
   if (error) return { stages: laneStages(ACADEMY_LANE_STAGES, []), people: [] as JourneyPerson[] };
-  const { data: evs } = await db.from('academy_candidate_events').select('candidate_id, stage, occurred_at');
   const events: CandidateEvent[] = ((evs ?? []) as Array<{ candidate_id: string; stage: string; occurred_at: string }>)
     .map((e) => ({ candidateId: e.candidate_id, stage: e.stage, occurredAt: e.occurred_at }));
   const people: JourneyPerson[] = [];
@@ -69,18 +76,42 @@ type Ath = { id: string; name: string | null; email: string | null; status: stri
  */
 export async function loadOnboardingJourney(db: Db, now: Date = new Date()) {
 
+  // Every read below that depends on nothing goes out at once (R22 G2, "page > 5 s"): they
+  // used to run one after another, eight sequential round trips before the screen could draw.
+  // Only the push subscriptions wait, because they are read for the cohort these decide.
   const REQ_COLS = 'id, email, full_name, status, source, created_at, approved_at, athlete_id, group_id';
-  let reqRes = await db.from('signup_requests').select(`${REQ_COLS}, notify_email`).neq('source', 'club-backfill').order('created_at');
-  if (reqRes.error) reqRes = await db.from('signup_requests').select(REQ_COLS).neq('source', 'club-backfill').order('created_at') as typeof reqRes;
-  const reqs = (reqRes.data ?? []) as Req[];
-  const ev = await readAll<{ athlete_id: string | null; signup_request_id: string | null; step: string; device: string | null; created_at: string }>(
+  const reqRead = (async () => {
+    let reqRes = await db.from('signup_requests').select(`${REQ_COLS}, notify_email`).neq('source', 'club-backfill').order('created_at');
+    if (reqRes.error) reqRes = await db.from('signup_requests').select(REQ_COLS).neq('source', 'club-backfill').order('created_at') as typeof reqRes;
+    return reqRes;
+  })();
+  const evRead = readAll<{ athlete_id: string | null; signup_request_id: string | null; step: string; device: string | null; created_at: string }>(
     (from, to) => db.from('onboarding_events').select('athlete_id, signup_request_id, step, device, created_at').gte('created_at', COHORT_SINCE).order('created_at').range(from, to),
   );
-  const events = ev.rows;
-
   const COLS = 'id, name, email, status, group_id, created_at, approved_at, first_seen_at, last_seen_at, garmin_authed_at, garmin_auth:has_garmin, strava_auth:has_strava, onboarding_tour_seen_at, onboarding_completed_at';
-  let athRes = await db.from('athletes').select(`${COLS}, phone_app_opened_at`);
-  if (athRes.error) athRes = await db.from('athletes').select(COLS) as typeof athRes;
+  const athRead = (async () => {
+    let athRes = await db.from('athletes').select(`${COLS}, phone_app_opened_at`);
+    if (athRes.error) athRes = await db.from('athletes').select(COLS) as typeof athRes;
+    return athRes;
+  })();
+  // What the club already sent each of them: mails (by id, or by address — the older
+  // ones carry no id) and the joining pushes.
+  const mailsRead = readAll<{ template: string; recipients: unknown; status: string; athlete_id: string | null; signup_request_id: string | null; candidate_id: string | null; created_at: string }>(
+    (from, to) => db.from('email_log').select('template, recipients, status, athlete_id, signup_request_id, candidate_id, created_at')
+      .in('template', MEMBER_TEMPLATES).gte('created_at', COHORT_SINCE).order('created_at').range(from, to),
+  );
+  // Paged like the mails above — the cohort's pushes pass 1,000 rows too.
+  const pushesRead = (async () => {
+    const pushes = (await readAll<{ kind: string; audience_id: string | null; status: string; created_at: string }>(
+      (from, to) => db.from('scheduled_notifications').select('kind, audience_id, status, created_at')
+        .eq('audience_type', 'athlete').in('kind', MEMBER_PUSH_KINDS).gte('created_at', COHORT_SINCE)
+        .order('created_at').order('id').range(from, to),
+    )).rows;
+    return pushes;
+  })();
+  const [reqRes, ev, athRes, mails, pushes, academy] = await Promise.all([reqRead, evRead, athRead, mailsRead, pushesRead, academyReads(db)]);
+  const reqs = (reqRes.data ?? []) as Req[];
+  const events = ev.rows;
   const athletes = (athRes.data ?? []) as Ath[];
   const byEmail = new Map(athletes.map((a) => [(a.email || '').toLowerCase(), a]));
   const byId = new Map(athletes.map((a) => [a.id, a]));
@@ -105,18 +136,6 @@ export async function loadOnboardingJourney(db: Db, now: Date = new Date()) {
     pushBy.set(p.athlete_id, [...(pushBy.get(p.athlete_id) ?? []), { at: p.created_at, device: deviceFromUa(p.user_agent) }]);
   }
 
-  // What the club already sent each of them: mails (by id, or by address — the older
-  // ones carry no id) and the joining pushes.
-  const mails = await readAll<{ template: string; recipients: unknown; status: string; athlete_id: string | null; signup_request_id: string | null; candidate_id: string | null; created_at: string }>(
-    (from, to) => db.from('email_log').select('template, recipients, status, athlete_id, signup_request_id, candidate_id, created_at')
-      .in('template', MEMBER_TEMPLATES).gte('created_at', COHORT_SINCE).order('created_at').range(from, to),
-  );
-  // Paged like the mails above — the cohort's pushes pass 1,000 rows too.
-  const pushes = (await readAll<{ kind: string; audience_id: string | null; status: string; created_at: string }>(
-    (from, to) => db.from('scheduled_notifications').select('kind, audience_id, status, created_at')
-      .eq('audience_type', 'athlete').in('kind', MEMBER_PUSH_KINDS).gte('created_at', COHORT_SINCE)
-      .order('created_at').order('id').range(from, to),
-  )).rows;
   const sentFor = (who: { athleteId?: string | null; requestId?: string | null; candidateId?: string | null; emails: string[] }): SentItem[] => {
     const addrs = who.emails.map((e) => e.toLowerCase().trim()).filter((e) => e && !isSyntheticAuthEmail(e));
     const out: SentItem[] = mails.rows
@@ -176,7 +195,7 @@ export async function loadOnboardingJourney(db: Db, now: Date = new Date()) {
     members,
     journey: {
       club: { stages: laneStages(CLUB_STAGES, club), people: club },
-      academy: await academyLane(db, sentFor, now),
+      academy: await academyLane(academy, sentFor, now),
     },
     eventsRecording: !ev.error,
     at: now.toISOString(),
