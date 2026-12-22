@@ -542,6 +542,22 @@ describe('reading the invitation', () => {
     expect((await res.json()).invitation).toMatchObject({ athleteId: 'a1' });
   });
 
+  // ROLE-AUDIT S5: the read is held to the same line as the writes.
+  it('does not let a coach read another coach’s trainee’s invitation (slots, note)', async () => {
+    seedInvitation({ athlete_id: 'a2', requested_note: 'only evenings' });
+    const res = await get('?athleteId=a2');
+    expect(res.status).toBe(403);
+    expect(JSON.stringify(await res.json())).not.toContain('evenings');
+  });
+
+  it('lets the manager read anybody’s invitation', async () => {
+    seedInvitation({ athlete_id: 'a2' });
+    asManager();
+    const res = await get('?athleteId=a2');
+    expect(res.status).toBe(200);
+    expect((await res.json()).invitation).toMatchObject({ athleteId: 'a2' });
+  });
+
   it('says nothing is waiting when nothing is', async () => {
     seedInvitation();
     asTrainee();

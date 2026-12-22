@@ -191,3 +191,28 @@ describe('GET /api/pace-band/trainee/:id/last-runs', () => {
     expect((await getLastRuns(id('007'))).body).toMatchObject({ runs: [], band: { secPerKm: 4, source: 'trainee' } });
   });
 });
+
+// ROLE-AUDIT S4: an academy trainee's graded runs are their coaches' and the manager's only.
+describe('GET /api/pace-band/trainee/:id/last-runs — academy trainee scope (S4)', () => {
+  const T = id('007'), OWN = id('050');
+  beforeEach(() => {
+    seed({ ...SCHEMA, athletes: [...SCHEMA.athletes, 'is_academy', 'academy_coach_id', 'academy_band_id', 'academy_pace_offset_sec'] });
+    const t = db.tables.athletes.find((a) => a.id === T)!;
+    Object.assign(t, { is_academy: true, academy_coach_id: OWN });
+  });
+
+  it('a club coach (not paired with the trainee) is refused', async () => {
+    expect(await getLastRuns(T)).toMatchObject({ status: 403, body: { code: 'not_your_trainee' } });
+  });
+
+  it('the trainee’s own coach and the academy manager read it', async () => {
+    caller.current = { athleteId: OWN, isStaff: true, isSuperUser: false, role: 'academy_coach' };
+    expect((await getLastRuns(T)).status).toBe(200);
+    caller.current = { athleteId: id('051'), isStaff: true, isSuperUser: false, role: 'academy_manager' };
+    expect((await getLastRuns(T)).status).toBe(200);
+  });
+
+  it('a club athlete keeps the any-staff read', async () => {
+    expect((await getLastRuns(id('002'))).status).toBe(200);
+  });
+});

@@ -23,6 +23,12 @@ vi.mock('@/lib/auth/self-or-staff', () => ({
   mayActFor: (caller: unknown, id: string) => mayActFor(caller, id),
 }));
 
+// ROLE-AUDIT S3: which of the named athletes are academy trainees this caller does not coach.
+const notYours = vi.fn(async (_c: unknown, _ids: string[]) => [] as string[]);
+vi.mock('@/lib/academy/pairing-server', () => ({
+  academyTraineesNotYours: (c: unknown, ids: string[]) => notYours(c, ids),
+}));
+
 vi.mock('@/lib/academy/settings-server', () => ({
   loadAcademySettings: () => Promise.resolve(DEFAULT_ACADEMY_SETTINGS),
 }));
@@ -133,6 +139,8 @@ beforeEach(() => {
   ops = [];
   resolveVerifiedCaller.mockResolvedValue({ denied: null, caller: { athleteId: ATHLETE, isStaff: false } });
   mayActFor.mockReturnValue(true);
+  notYours.mockReset();
+  notYours.mockResolvedValue([]);
   stub();
 });
 
@@ -163,6 +171,32 @@ describe('GET /api/academy/segments?verdict=1', () => {
     expect(body.verdict).toBeNull();
     // And nothing about the run itself came back — not the reps, not the efforts.
     expect(body.efforts).toBeUndefined();
+  });
+
+  // ROLE-AUDIT S3: staff is not enough for an academy trainee. A club coach, or an academy
+  // coach the trainee is not paired with, gets what a teammate gets.
+  it('gives a coach who does not coach this trainee the bands but no verdict', async () => {
+    const COACH = 'cccccccc-0000-0000-0000-000000000009';
+    resolveVerifiedCaller.mockResolvedValue({ denied: null, caller: { athleteId: COACH, isStaff: true } });
+    notYours.mockResolvedValue([ATHLETE]);
+    const body = await (await call(`athleteId=${ATHLETE}&date=${DATE}&bands=1&verdict=1&activityId=act-session`)).json();
+    expect(notYours).toHaveBeenCalledWith(expect.objectContaining({ athleteId: COACH }), [ATHLETE]);
+    expect(Array.isArray(body.bands)).toBe(true);
+    expect(body.verdict).toBeNull();
+    expect(body.efforts).toBeUndefined();
+    expect(ops.some(o => o.table === 'athlete_activities')).toBe(false);
+  });
+
+  it('still gives the trainee’s own coach (or the manager) the verdict', async () => {
+    resolveVerifiedCaller.mockResolvedValue({ denied: null, caller: { athleteId: 'coach-own', isStaff: true } });
+    notYours.mockResolvedValue([]);
+    const body = await (await call(`athleteId=${ATHLETE}&date=${DATE}&verdict=1&activityId=act-session`)).json();
+    expect(body.verdict).toMatchObject({ activityId: 'act-session' });
+  });
+
+  it('asks no pairing question when the runner reads their own run', async () => {
+    await call(`athleteId=${ATHLETE}&date=${DATE}&verdict=1&activityId=act-session`);
+    expect(notYours).not.toHaveBeenCalled();
   });
 
   // Enforced by omission, not by doing the work and dropping it: a score nobody

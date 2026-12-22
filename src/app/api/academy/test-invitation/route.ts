@@ -176,6 +176,13 @@ export async function GET(request: Request) {
     if ('error' in target) return target.error;
 
     const supabase = createServerClient();
+    // ROLE-AUDIT S5: staff reading SOMEBODY ELSE's invitation (slots, note) is held to the same
+    // line as the writes: the manager or one of the trainee's coaches. A club coach or another
+    // academy coach used to read any trainee's open test.
+    if (target.athleteId !== caller.athleteId) {
+      const refused = await refuseUnlessTheirTrainee(supabase, caller, target.athleteId);
+      if (refused) return refused;
+    }
     const { data, error } = await supabase
       .from('academy_test_invitations')
       .select(COLUMNS)

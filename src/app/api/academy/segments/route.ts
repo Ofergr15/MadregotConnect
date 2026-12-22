@@ -11,6 +11,7 @@ import { ParsedWorkout } from '@/lib/ai/types';
 import { paceBandTolerancesFor } from '@/lib/pace-band/server';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { academyTraineesNotYours } from '@/lib/academy/pairing-server';
 import { isPendingAthlete, seesPending } from '@/lib/auth/pending-athletes';
 import { isTestAccount } from '@/lib/athletes/test-accounts';
 import { readHiddenStats } from '@/lib/activities/hidden-stats';
@@ -129,7 +130,11 @@ async function handleGET(request: Request) {
     if (pendingRead && !seesPending(caller, athleteId) && (await Promise.all([pendingRead, isTestAccount(createServerClient(), athleteId)])).some(Boolean)) {
       return NextResponse.json({ error: 'Activity not found' }, { status: 404 });
     }
-    const mayReadVerdict = mayActFor(caller, athleteId);
+    // ROLE-AUDIT S3: staff may read a club athlete's verdict, but an academy trainee's verdict and
+    // per-rep readout are their coaches' and the manager's only (lib/academy/pairing-server). Any
+    // other coach is treated like a teammate: bands only, by omission.
+    const mayReadVerdict = mayActFor(caller, athleteId)
+      && (caller.athleteId === athleteId || !(await academyTraineesNotYours(caller, [athleteId])).length);
     // Y6: a U21 youth's plan/run is not there for an adult (and another athlete's not there for a youth).
     if (!mayReadVerdict && (await youthHidesTarget(createServerClient(), caller, athleteId))) {
       return NextResponse.json({ error: 'Activity not found' }, { status: 404 });

@@ -19,7 +19,9 @@ import { ID, callAs, routeModule, type GateRow, type RoleName } from './helpers/
  * an empty fake database cannot show a field: S1 (activities/analysis workout
  * targets + similar), S2 (feed `visibility='private'`), S3 (academy/segments for
  * a trainee), S4 (lib/pace-band/extras last runs). S7 (admin/entry-queue emails) is fixed and
- * tested field by field in entryQueueContacts.test.ts.
+ * tested field by field in entryQueueContacts.test.ts. S3, S4 and S5 are fixed and tested in
+ * roleAuditTraineeReads.test.ts and academyTestInvitationRoute.test.ts (an empty fake DB has no
+ * trainee to refuse, so S5 answers 404 here, not 403).
  */
 
 vi.mock('@/lib/maintenance', async (orig) => ({ ...(await orig<typeof import('@/lib/maintenance')>()), readMaintenance: async () => ({ on: false, allow: [] }) }));
@@ -44,8 +46,6 @@ const as = async (row: GateRow, role: RoleName) => callAs(await routeModule(row[
 
 // [audit id, row, the role that should be refused, what that role gets today, the audit's proposed fix]
 const LEAKS: Array<[string, GateRow, RoleName, number, string]> = [
-  ['S5', ['GET', 'academy/test-invitation', 'staff', 200, { query: `athleteId=${ID}` }], 'coach', 200,
-    "a club coach reads another athlete's open test invitation; proposed: refuseUnlessTheirTrainee in GET"],
   ['S6', ['GET', 'admin/users', 'admin', 200], 'coach', 200,
     "every member's email, role and approval to any staff; proposed: GET → requireAdminCaller"],
   ['S8', ['GET', 'admin/core-runners', 'admin', 200], 'coach', 200,
