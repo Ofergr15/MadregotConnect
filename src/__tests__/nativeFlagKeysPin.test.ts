@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FEATURES, FEATURE_KEYS } from '@/lib/features/flags';
+import { flagsOn } from './helpers/flags-on';
 
 // The iOS app (native-private repo) reads its FeatureKey strings from GET /api/features. That list
 // is not in this repo, so this pins the server's native_* keys as of 2026-12-11: removing or renaming
@@ -294,6 +295,7 @@ const NATIVE_KEYS = [
 const DEFAULT_ON: readonly string[] = [
   'native_mgmt_lifecycle', 'native_pack_requests', 'native_registrations_v2',
   'native_mgmt_v4_parity', 'native_mgmt_registrations', 'native_mgmt_onboarding_funnel', 'native_mgmt_numbers', 'native_mgmt_control_room',
+  ...Object.keys(flagsOn()), // 23.12: finished work, one fixture per group
 ];
 
 describe('native_* feature keys', () => {

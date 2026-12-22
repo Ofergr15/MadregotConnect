@@ -1,0 +1,9 @@
+{
+  "native_mgmt_surveys": "admin_approver",
+  "native_mgmt_review": "coach",
+  "native_mgmt_push_health": "admin",
+  "pack_feed_audience": "staff",
+  "native_academy_bulk_band": "academy_manager",
+  "native_academy_pack_capacity": "academy_manager",
+  "native_academy_undo_move": "academy_manager"
+}
