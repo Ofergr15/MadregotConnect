@@ -21,6 +21,8 @@ import {
 import { notifyStaff } from '@/lib/notifications/staff';
 import { reconcileResolvedReports } from '@/lib/feedback-notify';
 import { runSessionPhotoFolders } from '@/lib/quality-session/photos-server';
+import { pool } from '@/lib/photos/pool';
+import { NOTIFY_FANOUT_CONCURRENCY } from '@/lib/push';
 import { computeSetupState } from '@/lib/onboarding/setup-tasks';
 import {
   SNAPSHOT_DELAY_MINUTES, SNAPSHOT_LATEST_MINUTES, snapshotChannel, snapshotDue,
@@ -652,8 +654,11 @@ async function run(request: Request) {
           arr.push(s);
           subsByAthlete.set(s.athlete_id, arr);
         }
-        const sentCounts = await Promise.all(
-          runnerIds.map(async (athleteId) => {
+        // Up to NOTIFY_FANOUT_CONCURRENCY runners at a time (the notifyAthletes cap), not every
+        // runner at once: each send repeats its locale, maintenance, category and quiet reads.
+        // pool() tries every runner even after one throws and rethrows the first, as Promise.all did.
+        const sentCounts = await pool(
+          runnerIds, NOTIFY_FANOUT_CONCURRENCY, async (athleteId) => {
             const { report, numbers } = per.get(athleteId)!;
             const subs = subsByAthlete.get(athleteId) || [];
             if (subs.length === 0) return 0;
@@ -669,7 +674,7 @@ async function run(request: Request) {
               ? await sendNotification('weekly_report', { devices: subs }, { push })
               : await legacyPush.localized(subs, push);
             return sent;
-          }),
+          },
         );
         totalSent = sentCounts.reduce((a, b) => a + b, 0);
       }

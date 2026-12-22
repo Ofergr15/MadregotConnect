@@ -73,17 +73,39 @@ type StrengthRow = {
   exercise_sets?: StrengthSet[] | null;
 };
 
-export async function strengthForFeed(db: Db, items: FeedItem[], viewerAthleteId: string | null): Promise<FeedItem[]> {
-  const ids = items.filter(i => i.activity && isStrengthType(i.activity.activityType)).map(i => i.activity!.id);
-  if (!ids.length) return items;
-  const viewerHasFlag = await isFeatureEnabled('strength_training', viewerAthleteId, db).catch(() => false);
+/** What applyStrength needs for a page: the viewer's flag and the strength cards' columns. */
+export interface StrengthReads {
+  viewerHasFlag: boolean;
+  setsById: Map<string, StrengthSet[] | null>;
+  extrasById: Map<string, StrengthExtras>;
+}
+
+/**
+ * The page's strength activity ids, from the raw feed rows (FEED_SELECT's embedded
+ * `athlete_activities`). projectFeedItem copies `id` and `activity_type` as they are, so this
+ * is the same list strengthForFeed takes from the projected items — known before the page's
+ * likes, comments and verdicts (loadFeedContext) are, so the reads below can run beside them.
+ */
+export function strengthActivityIds(rows: readonly unknown[]): string[] {
+  const ids: string[] = [];
+  for (const r of rows) {
+    const a = (r as { athlete_activities?: { id?: string; activity_type?: string | null } | null }).athlete_activities;
+    if (a?.id && isStrengthType(a.activity_type ?? null)) ids.push(a.id);
+  }
+  return ids;
+}
+
+/** strengthForFeed's reads for `ids`, without the items: the flag, then one athlete_activities read. */
+export async function loadStrength(db: Db, ids: readonly string[], viewerAthleteId: string | null): Promise<StrengthReads> {
   const setsById = new Map<string, StrengthSet[] | null>();
   const extrasById = new Map<string, StrengthExtras>();
+  if (!ids.length) return { viewerHasFlag: false, setsById, extrasById };
+  const viewerHasFlag = await isFeatureEnabled('strength_training', viewerAthleteId, db).catch(() => false);
   if (viewerHasFlag) {
     // One read in the normal case. Each column came from its own migration (pasted by hand), so
     // when the combined select fails on a missing column, fall back to one read per column —
     // in parallel — and let only the missing one come back empty.
-    const combined = await db.from('athlete_activities').select('id, training_effect, suffer_score, exercise_sets').in('id', ids);
+    const combined = await db.from('athlete_activities').select('id, training_effect, suffer_score, exercise_sets').in('id', [...ids]);
     let teRows: StrengthRow[] | null = null;
     let ssRows: StrengthRow[] | null = null;
     let setRows: StrengthRow[] | null = null;
@@ -92,9 +114,9 @@ export async function strengthForFeed(db: Db, items: FeedItem[], viewerAthleteId
       teRows = ssRows = setRows = (combined.data || []) as StrengthRow[];
     } else {
       const [te, ss, sets] = await Promise.all([
-        db.from('athlete_activities').select('id, training_effect').in('id', ids),
-        db.from('athlete_activities').select('id, suffer_score').in('id', ids),
-        db.from('athlete_activities').select('id, exercise_sets').in('id', ids),
+        db.from('athlete_activities').select('id, training_effect').in('id', [...ids]),
+        db.from('athlete_activities').select('id, suffer_score').in('id', [...ids]),
+        db.from('athlete_activities').select('id, exercise_sets').in('id', [...ids]),
       ]);
       teRows = (te.data || []) as StrengthRow[];
       ssRows = (ss.data || []) as StrengthRow[];
@@ -109,5 +131,12 @@ export async function strengthForFeed(db: Db, items: FeedItem[], viewerAthleteId
     if (setRows) for (const r of setRows) setsById.set(r.id, r.exercise_sets ?? null);
     else if (setsError && !isMissingExerciseSetsColumn(setsError)) console.error('strength feed sets read failed', setsError.message);
   }
+  return { viewerHasFlag, setsById, extrasById };
+}
+
+export async function strengthForFeed(db: Db, items: FeedItem[], viewerAthleteId: string | null): Promise<FeedItem[]> {
+  const ids = items.filter(i => i.activity && isStrengthType(i.activity.activityType)).map(i => i.activity!.id);
+  if (!ids.length) return items;
+  const { viewerHasFlag, setsById, extrasById } = await loadStrength(db, ids, viewerAthleteId);
   return applyStrength(items, viewerHasFlag, setsById, extrasById);
 }
