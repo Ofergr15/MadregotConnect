@@ -73,6 +73,20 @@ describe('club numbers around the new year', () => {
     expect(out.growth.weeklyKm.every((km) => km >= 30)).toBe(true);
   });
 
+  // The app's רצי גרעין tab (released builds): the load and its "קפיצה" flag, the averages, the bars, the long run.
+  it.each([...CLOCKS, ['22.1', '2027-01-22T10:00:00Z', '2027-01-22'] as [string, string, string]])('%s: a core runner with a steady routine reads steady, with no jump', async (_n, iso) => {
+    mem.tables.athletes.push(person('squad', { is_core_runner: true }));
+    for (const r of history.filter((x) => x.athlete_id === 'steady')) history.push({ ...r, id: `${r.id}s`, athlete_id: 'squad' });
+    const out = await at(iso);
+    expect(out.core.runners.map((r) => r.id)).toEqual(['squad']);
+    expect(out.core.runners[0]).toMatchObject({
+      load: { ratio: 1, state: 'normal' }, last7: 30, weekly28: 30, avg4: 30, km12: Array(12).fill(30), counts12: Array(12).fill(3),
+      runs8: 24, weeks3plus8: 8, weeksRun8: 8, rec2: 30, prev6: 30, change: 0, cv: 0, teamHit: 8, teamOf: 8, long: { km: 10 },
+    });
+    expect(out.core.suggested.map((r) => r.id)).toEqual(['steady']);
+    for (const id of ['squad', 'steady']) expect(out.attention.dropping.map((r) => r.id)).not.toContain(id);
+  });
+
   it('the figures of the calendar year keep their meaning: they start again on 1.1', async () => {
     const dec = await at('2026-12-31T10:00:00Z');
     expect(dec.packs.months).toHaveLength(12);
