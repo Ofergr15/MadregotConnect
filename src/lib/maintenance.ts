@@ -33,7 +33,8 @@ import { type MaintenanceState } from '@/lib/maintenance-rule';
 // where every caller already looks for it.
 export { maintenanceBlocks, type MaintenanceIdentity, type MaintenanceState } from '@/lib/maintenance-rule';
 
-const OFF: MaintenanceState = { on: false, allow: [] };
+/** The fail-open answer of a read that did not answer: off for the gate, `known: false` for a status screen. */
+const OFF: MaintenanceState = { on: false, allow: [], known: false };
 
 /**
  * Cached for a few seconds because this now runs on the hottest path in the app —

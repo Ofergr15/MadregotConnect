@@ -6426,6 +6426,18 @@
                   "number",
                   "null"
                 ]
+              },
+              "deliverySuccessRate24h": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "deliveryCount24h": {
+                "type": [
+                  "number",
+                  "null"
+                ]
               }
             }
           },
@@ -6481,8 +6493,14 @@
               "maintenance": {
                 "type": "boolean"
               },
+              "maintenanceKnown": {
+                "type": "boolean"
+              },
               "syncedLast24h": {
-                "type": "number"
+                "type": [
+                  "number",
+                  "null"
+                ]
               }
             }
           }
