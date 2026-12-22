@@ -12,10 +12,11 @@ vi.mock('@/lib/auth/self-or-staff', async (o) => ({
   ...(await o<object>()),
   resolveVerifiedCaller: async (r: Request) => ({ denied: await requireMember(r), caller: who.caller }),
 }));
-// App Review: 'rev' is the test account. 'kid' is a U21 youth member — not a test account, so the
-// albums stay open to them (isTestCaller would close them; owner decides on youth).
+// App Review: 'rev' is the test account. 'kid' is a U21 youth member: closed too since #1328.
 vi.mock('@/lib/athletes/test-accounts', async (o) => ({ ...(await o<object>()), testAccountIds: async () => new Set(who.testIds) }));
 vi.mock('@/lib/youth/world', async (o) => ({ ...(await o<object>()), youthAthleteIds: async () => ({ ids: new Set(['kid']), failed: false }) }));
+// The youth-tag guard is pinned in r22PhotosYouthGuard.test.ts.
+vi.mock('@/lib/photos/youth-guard', async (o) => ({ ...(await o<object>()), youthTaggedPhotoIds: async () => new Set<string>() }));
 
 const f = (id: string, date: string, count = 2): AlbumFolder => ({ id, date, title: null, name: id, count, covers: [`${id}-c1`, `${id}-c2`] });
 // 2026-11-22 and 2026-11-29 are Sundays.
@@ -138,8 +139,8 @@ describe('GET /api/photos/albums/photos', () => {
 describe('photo albums — App Review test-account caller', () => {
   const asCaller = (athleteId: string | null, isStaff = false) => { who.caller = { athleteId, isStaff, isSuperUser: false }; };
 
-  it('a test-account caller gets no albums (same shape) and 404 for any album', async () => {
-    asCaller('rev');
+  it.each(['rev', 'kid'])('a test-account or youth caller (%s) gets no albums (same shape) and 404 for any album', async (id) => {
+    asCaller(id);
     for (const by of ['week', 'event']) {
       const res = await getList(`by=${by}`);
       expect(res.status).toBe(200);
@@ -153,8 +154,8 @@ describe('photo albums — App Review test-account caller', () => {
     expect((await getOne('key=../x')).status).toBe(400);
   });
 
-  it('a normal member, staff (even on a test account) and a youth member are unchanged', async () => {
-    for (const [id, staff] of [['me', false], [null, true], ['rev', true], ['kid', false]] as const) {
+  it('a normal member and staff (even on a test account) are unchanged', async () => {
+    for (const [id, staff] of [['me', false], [null, true], ['rev', true]] as const) {
       asCaller(id, staff);
       expect((await (await getList()).json()).albums.map((a: { key: string }) => a.key)).toEqual(['week:2026-11-29', 'week:2026-11-22', 'week:2026-11-08']);
       expect((await (await getOne('key=week:2026-11-22')).json()).photos.map((p: { id: string }) => p.id)).toEqual(['a1', 'a2', 'b0', 'b1']);

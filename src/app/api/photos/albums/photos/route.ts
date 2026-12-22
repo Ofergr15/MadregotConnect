@@ -9,7 +9,8 @@
  */
 import { NextResponse } from 'next/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
-import { isTestAccountCaller } from '@/lib/athletes/test-caller-scope';
+import { isTestCaller } from '@/lib/athletes/test-caller-scope';
+import { youthTaggedPhotoIds, withoutYouthTagged } from '@/lib/photos/youth-guard';
 import { createServerClient } from '@/lib/supabase/server';
 import { FULL, THUMB, listFolderPhotos, listPhotoFolders, signedImageUrl } from '@/lib/photos/drive-browse';
 import { mirroredUrls } from '@/lib/photos/mirror';
@@ -32,13 +33,10 @@ export async function GET(request: Request) {
   if (!key) return NextResponse.json({ error: 'invalid album key', code: 'bad_request' }, { status: 400 });
   const limit = clampLimit(searchParams.get('limit'), ALBUM_PHOTOS_PAGE_DEFAULT, ALBUM_PHOTOS_PAGE_MAX);
   try {
-    // App Review: club albums are real members' faces, so a test-account caller (the reviewer) gets
-    // none — every album key reads as an unknown album (404), as its album list is empty.
-    // Test accounts only, not youth. Open question: should youth also get no albums here, as
-    // photos/browse answers them (via isTestCaller)? Owner decides.
-    if (await isTestAccountCaller(createServerClient(), { athleteId: caller.athleteId, isStaff: caller.isStaff || caller.isSuperUser })) {
-      return NextResponse.json({ error: 'Not found', code: 'not_found' }, { status: 404 });
-    }
+    // R22 (narrowing only): a test-account or U21 youth caller has no albums (photos/albums answers
+    // an empty list for them), so every key is not found, the way any unknown key is.
+    const db = createServerClient();
+    if (await isTestCaller(db, { athleteId: caller.athleteId, isStaff: caller.isStaff || caller.isSuperUser })) return NextResponse.json({ error: 'Not found', code: 'not_found' }, { status: 404 });
     const folders = await listPhotoFolders();
     if (!folders) return NextResponse.json({ error: 'Not found', code: 'not_found' }, { status: 404 });
 
@@ -46,16 +44,19 @@ export async function GET(request: Request) {
     if (key.kind === 'week') {
       album = weekAlbums(folders).find((a) => a.key === `week:${key.value}`);
     } else {
-      const { data, error } = await createServerClient().from('events').select('id, name, date, end_date').eq('id', key.value).maybeSingle();
+      const { data, error } = await db.from('events').select('id, name, date, end_date').eq('id', key.value).maybeSingle();
       if (error && !/invalid input syntax/i.test(error.message)) throw new Error(error.message);
       album = data ? eventAlbums(folders, [data as ClubEvent])[0] : undefined;
     }
     if (!album) return NextResponse.json({ error: 'Not found', code: 'not_found' }, { status: 404 });
 
     const listed = await Promise.all(album.folderIds.map(async (id) => [id, await listFolderPhotos(id)] as const));
-    const all = listed.flatMap(([folderId, res]) => (res?.photos ?? []).map((p) => ({ ...p, folderId, t: exifToIso(p.at) })))
+    const listedAll = listed.flatMap(([folderId, res]) => (res?.photos ?? []).map((p) => ({ ...p, folderId, t: exifToIso(p.at) })))
       // Shot order; a photo with no time goes after its folder's timed ones, by id for stability.
       .sort((a, b) => (a.t && b.t ? a.t.localeCompare(b.t) : a.t ? -1 : b.t ? 1 : 0) || a.id.localeCompare(b.id));
+    // R22: a photo a youth runner is tagged in is not in a non-staff adult's grid (filtered before
+    // paging, so offsets stay stable page to page).
+    const all = withoutYouthTagged(listedAll, (p) => p.id, await youthTaggedPhotoIds(db, caller, listedAll.map((p) => p.id)));
     const page = pageOffset(all, searchParams.get('offset'), limit);
     const m = await mirroredUrls(page.items.map((p) => p.id));
     const { coverIds: _c, folderIds: _f, ...meta } = album;
