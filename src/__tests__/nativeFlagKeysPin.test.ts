@@ -25,6 +25,7 @@ import { FEATURES, FEATURE_KEYS } from '@/lib/features/flags';
 //        pace alerts choice, after workout, coach publish, photo admin).
 // 21.12 (D-04): + native_week_boards_batch (screen 7's grid in one GET /api/academy/week-boards).
 // 22.12: + native_pack_week_aggregate (GET /api/packs/:id/week-aggregate, feed v5 pack section).
+// 21.12 (R20): + native_academy_weekly_report (academy weekly report preview on the phone).
 const NATIVE_KEYS = [
   'native_academy_action_cards',
   'native_academy_bulk_band',
@@ -36,6 +37,7 @@ const NATIVE_KEYS = [
   'native_academy_next_workout',
   'native_academy_pack_capacity',
   'native_academy_undo_move',
+  'native_academy_weekly_report',
   'native_academy_workout_talk',
   'native_account_delete',
   'native_ai_consent',

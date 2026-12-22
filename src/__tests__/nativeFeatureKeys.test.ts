@@ -80,6 +80,7 @@ const NATIVE_KEYS = [
   "native_academy_next_workout",
   "native_academy_pack_capacity",
   "native_academy_undo_move",
+  "native_academy_weekly_report",
   "native_academy_workout_talk",
   "native_account_delete",
   "native_annual_story",
