@@ -7,6 +7,7 @@ import { normalizeWorkoutParts } from '@/lib/plans/normalize-plan';
 import { withGroupPaces } from '@/lib/plans/watch-paces';
 import { NOTHING_TO_SEND, packCopies, packWeekForWatch } from '@/lib/plans/pack-copies';
 import { NOT_IN_PACE_GROUP, clubPaceGroupOf, paceGroupKeyFor, type PaceGroupSource } from '@/lib/plans/pace-group';
+import { testOnlyGroupIds } from '@/lib/athletes/test-accounts';
 import { cleanClubWeekStrays } from '@/lib/plans/club-week-cleanup';
 import { apiError } from '@/lib/api-error';
 import { COACH_ID } from '@/lib/constants';
@@ -156,8 +157,9 @@ export async function POST(req: NextRequest) {
       // ties between groups whose goal can't be read (lib/plans/pace-group).
       const { data: groups, error: groupsError } = await supabase.from('groups').select('id, pace_profile, created_at').eq('coach_id', COACH_ID);
       if (groupsError) throw new Error('Failed to read pace groups');
+      const testOnly = await testOnlyGroupIds(supabase);
       groupSources = byCreatedAt((groups || []) as GroupRow[]).map((g) => ({
-        id: g.id, marathonGoal: g.pace_profile?.marathonGoal ?? null,
+        id: g.id, marathonGoal: g.pace_profile?.marathonGoal ?? null, testOnly: testOnly.has(g.id),
       }));
       return groupSources;
     };

@@ -6,6 +6,7 @@ import { normalizeParsedWorkouts, normalizeWorkoutParts } from '@/lib/plans/norm
 import { splitIntoGroups } from '@/lib/ai/splitGroups';
 import { withGroupPaces } from '@/lib/plans/watch-paces';
 import { NOT_IN_PACE_GROUP, clubPaceGroupOf, type PaceGroupKey, type PaceGroupSource } from '@/lib/plans/pace-group';
+import { testOnlyGroupIds } from '@/lib/athletes/test-accounts';
 import { PacksDiffer, sameWeek, unifyPacks } from './from-packs';
 import { revalidateWeeklyPlans } from '@/lib/plans/cache';
 import { pushWeekToAthlete } from '@/lib/garmin/push-week';
@@ -347,9 +348,10 @@ export async function requestRelease(db: Db, week: string, me: string, myName: s
  */
 async function clubPackOf(db: Db): Promise<(groupId: string | null | undefined) => PaceGroupKey | null> {
   const rows = (check(await db.from('groups').select('id, pace_profile, created_at').eq('coach_id', COACH_ID)) as Array<{ id: string; pace_profile: { marathonGoal?: string | number } | null; created_at: string | null }> | null) || [];
+  const testOnly = await testOnlyGroupIds(db);
   const sources: PaceGroupSource[] = [...rows]
     .sort((a, b) => String(a.created_at ?? '').localeCompare(String(b.created_at ?? '')))
-    .map((g) => ({ id: g.id, marathonGoal: g.pace_profile?.marathonGoal ?? null }));
+    .map((g) => ({ id: g.id, marathonGoal: g.pace_profile?.marathonGoal ?? null, testOnly: testOnly.has(g.id) }));
   return (groupId) => clubPaceGroupOf(sources, groupId);
 }
 

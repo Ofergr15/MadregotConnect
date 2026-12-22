@@ -68,7 +68,18 @@ function forCaller<B extends { groups: Array<{ athletes: Array<{ id?: string; em
   caller: CallerView,
   testIds: Set<string> = new Set(),
 ): B {
-  if (caller.isStaff) return body;
+  // Staff see the demo group, marked, so the planner's "packs 1-3" rule can leave it out
+  // (lib/plans/pace-group `testOnly`). Same members rule as testOnlyGroupIds: removed don't count.
+  if (caller.isStaff) {
+    if (testIds.size === 0) return body;
+    return {
+      ...body,
+      groups: body.groups.map((g) => {
+        const members = (g.athletes as Array<{ id?: string; email: string | null; status?: string | null }>).filter((a) => a.status !== 'removed');
+        return members.length > 0 && members.every((a) => !!a.id && testIds.has(a.id)) ? { ...g, testOnly: true } : g;
+      }),
+    };
+  }
   const hidden = hiddenTestAccountsFor(testIds, caller);
   // A test-account caller (App Review, 01.12) sees only the demo group(s): groups whose every
   // member is a test account. No real group, no real member's name or avatar.

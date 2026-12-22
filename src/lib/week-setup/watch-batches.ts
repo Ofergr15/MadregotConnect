@@ -1,6 +1,7 @@
 import type { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { clubPaceGroupOf, type PaceGroupKey, type PaceGroupSource } from '@/lib/plans/pace-group';
+import { testOnlyGroupIds } from '@/lib/athletes/test-accounts';
 import { packCopies, packWeekForWatch } from '@/lib/plans/pack-copies';
 import { selectedSessions } from '@/lib/plans/push-selection';
 import { isAcademyOnly } from '@/lib/plans/scope';
@@ -47,8 +48,9 @@ export async function watchBatches(supabase: Db, weekStart: string, only?: strin
   if (failed) throw new Error(`watch batches: ${failed.message}`);
   const plan = (plansRead.data ?? [])[0] as { id: string; parsed_workouts: unknown } | undefined;
   if (!plan) return null;
+  const testOnly = await testOnlyGroupIds(supabase);
   const sources: PaceGroupSource[] = ((groupsRead.data ?? []) as Array<{ id: string; pace_profile: { marathonGoal?: string | number } | null }>)
-    .map((g) => ({ id: g.id, marathonGoal: g.pace_profile?.marathonGoal || '' }));
+    .map((g) => ({ id: g.id, marathonGoal: g.pace_profile?.marathonGoal || '', testOnly: testOnly.has(g.id) }));
   const people = ((athletesRead.data ?? []) as unknown as Person[])
     .filter((a) => !only || only.includes(a.id))
     .filter((a) => !isAcademyOnly(a) && !isWaiting(a));

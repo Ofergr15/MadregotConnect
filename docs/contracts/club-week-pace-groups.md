@@ -9,6 +9,9 @@ Tests: `src/__tests__/clubWeekPaceGroups.test.ts`.
 fastest goal first (`sortByPaceGroup`, ties in `created_at` order), the first three are
 `group1` / `group2` / `group3`. **No default** — no group or an unknown group is `null`.
 
+**The demo group doesn't count** (22.12) — a group only test accounts are in (App Review, `testOnlyGroupIds`)
+is left out before the check below. It is a 4th row in production, and counting it switched the rule off.
+
 **Safety refusal** — `clubPaceGroupsClear(groups)`: only when the club has EXACTLY 3 groups and
 every goal reads as a time (all different). Otherwise (2 groups, 4 groups, a goal like "TBD") the
 fastest-first order is a guess, so `clubPaceGroupOf` answers the old mapping (`paceGroupKeyFor`,

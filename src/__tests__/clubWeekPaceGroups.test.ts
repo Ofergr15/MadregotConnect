@@ -93,6 +93,12 @@ describe('clubPaceGroupOf — the club week has no default pack', () => {
       expect(clubPaceGroupOf(groups, null)).toBe('group2');
     },
   );
+  it('the App Review demo group is not a fourth pack: the rule stays on, and nobody is sent by it', () => {
+    const withDemo = [...GROUPS, { id: 'g-demo', marathonGoal: null, testOnly: true }];
+    expect(clubPaceGroupsClear(withDemo)).toBe(true);
+    expect(['g-fast', 'g-mid', 'g-slow', 'g-demo', null].map((id) => clubPaceGroupOf(withDemo, id))).toEqual(['group1', 'group2', 'group3', null, null]);
+    expect(clubPaceGroupsClear([...TWO, { id: 'g-demo', marathonGoal: 'SUB 3:00', testOnly: true }])).toBe(false);
+  });
   it('two equal goals are unclear too', () => {
     expect(clubPaceGroupsClear([GROUPS[0], GROUPS[1], { id: 'g-slow', marathonGoal: 'SUB 2:30' }])).toBe(false);
     expect(clubPaceGroupsClear(GROUPS)).toBe(true);
@@ -140,7 +146,7 @@ beforeEach(() => {
   h.pushed = []; h.deleted = []; h.goneIds = new Set(); h.after = [];
   db = createMemoryDb({
     schema: {
-      athletes: ['id', 'coach_id', 'name', 'email', 'garmin_auth', 'is_academy', 'status', 'group_id', 'academy_coach_id', 'role', 'has_garmin', 'approved', 'extra_roles', 'is_super_user'],
+      athletes: ['id', 'coach_id', 'name', 'email', 'garmin_auth', 'is_academy', 'status', 'group_id', 'academy_coach_id', 'role', 'has_garmin', 'approved', 'extra_roles', 'is_super_user', 'is_test_account'],
       academy_trainee_coaches: ['athlete_id', 'coach_id', 'since'],
       weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'parsed_workouts', 'status', 'created_at'],
       groups: ['id', 'coach_id', 'pace_profile', 'created_at'],
@@ -238,6 +244,38 @@ describe('the Saturday screen batches (watch-batches)', () => {
   it('leave out everyone outside pace groups 1–3', async () => {
     const out = await watchBatches(db.client as never, WEEK);
     expect(out?.batches.flatMap((b) => b.athleteIds).sort()).toEqual([P1, P2, P3, RUNNER].sort());
+  });
+});
+
+// Production, 22.12: the App Review demo group is a 4th row in `groups`, with no goal.
+describe('with the App Review demo group in the club', () => {
+  const REVIEWER = uid();
+  beforeEach(() => {
+    db.tables.groups.push({ id: 'g-demo', coach_id: COACH_ID, pace_profile: null, created_at: '2026-02-01' });
+    db.tables.athletes.push({ id: REVIEWER, name: 'reviewer', coach_id: COACH_ID, email: null, garmin_auth: { t: 'r' }, has_garmin: true, is_academy: false, status: 'active', group_id: 'g-demo', academy_coach_id: null, role: 'runner', is_test_account: true });
+    h.user = user(COACH, 'coach');
+  });
+  const everyone = [P1, P2, P3, ACAD, NOGROUP, ELSEWHERE, REVIEWER];
+
+  it('the send reaches packs 1–3 on their own paces and skips the rest', async () => {
+    await push({ planId: CLUB_PLAN, workouts: PLAN.group1.workouts, athleteIds: everyone, byAthleteGroup: true });
+    expect(Object.fromEntries(h.pushed.map((x) => [x.id, x.pace]))).toEqual({ [P1]: 255, [P2]: 265, [P3]: 275 });
+  });
+  it('the Saturday batches leave them out', async () => {
+    const out = await watchBatches(db.client as never, WEEK);
+    expect(out?.batches.flatMap((b) => b.athleteIds).sort()).toEqual([P1, P2, P3, RUNNER].sort());
+  });
+  it('the send only lists what a cleanup would take off, and deletes nothing', async () => {
+    deliver(NOGROUP, CLUB_PLAN, addDaysToDateStr(today, 1), 'w-demo-nogroup');
+    await push({ planId: CLUB_PLAN, workouts: PLAN.group1.workouts, athleteIds: everyone, byAthleteGroup: true });
+    await Promise.all(h.after);
+    expect(h.deleted).toEqual([]);
+    expect(db.tables.workout_deliveries).toHaveLength(1);
+  });
+  it('a real member inside makes it a real group: unclear, so nobody is dropped', async () => {
+    db.tables.athletes.find((x) => x.id === NOGROUP)!.group_id = 'g-demo';
+    await push({ planId: CLUB_PLAN, workouts: PLAN.group1.workouts, athleteIds: [P1, ACAD, NOGROUP], byAthleteGroup: true });
+    expect(h.pushed.map((x) => x.id).sort()).toEqual([P1, ACAD, NOGROUP].sort());
   });
 });
 

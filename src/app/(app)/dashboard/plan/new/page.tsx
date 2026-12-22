@@ -102,6 +102,8 @@ interface Group {
   paceOffsetSeconds?: number;
   athlete_count?: number;
   athleteCount?: number;
+  /** The App Review demo group: not one of packs 1-3 (lib/plans/pace-group). */
+  testOnly?: boolean;
 }
 
 interface PushResultItem {

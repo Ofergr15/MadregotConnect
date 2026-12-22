@@ -48,7 +48,7 @@ beforeEach(() => {
       weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'parsed_workouts', 'status', 'created_at', 'original_input'],
       plan_edit_locks: ['week_start', 'athlete_id', 'editor_id', 'editor_name', 'heartbeat_at'],
       plan_push_status: ['athlete_id', 'version_id', 'state', 'error_code', 'error', 'attempts', 'retry_at', 'updated_at'],
-      athletes: ['id', 'name', 'status', 'garmin_auth', 'has_garmin', 'is_academy', 'group_id', 'notification_prefs'],
+      athletes: ['id', 'name', 'status', 'garmin_auth', 'has_garmin', 'is_academy', 'group_id', 'notification_prefs', 'is_test_account'],
       groups: ['id', 'coach_id', 'name', 'pace_profile', 'created_at'],
     },
   });
@@ -94,6 +94,14 @@ describe('who the club week reaches', () => {
     await S.publishVersion(db.client, d, S.defaultOpts(), 'coach');
     expect(sent).toMatchObject([{ who: ACAD, paceTarget: true, steps: [{ targetPaceMinPerKm: 255 }, {}, {}, {}] }]);
     expect((await S.audience(db.client, ACAD)).runners).toBe(1);
+  });
+
+  it('the App Review demo group changes nobody: still packs 1–3 only', async () => {
+    db.tables.groups.push({ id: 'g-demo', coach_id: COACH_ID, name: 'Review Demo', pace_profile: null, created_at: '2026-02-01' });
+    db.tables.athletes.push({ id: 'reviewer', name: 'reviewer', status: 'active', garmin_auth: {}, is_academy: false, group_id: 'g-demo', notification_prefs: { plan_ready: true }, is_test_account: true });
+    await publish();
+    expect(sent.map((x) => x.who).sort()).toEqual([P1, P2, P3].sort());
+    expect([...new Set(told)].sort()).toEqual([P1, P2, P3, NOWATCH].sort());
   });
 
   it('pace groups unclear: nobody is dropped on a guess, as in every other sender', async () => {
