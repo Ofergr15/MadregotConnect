@@ -21,6 +21,7 @@ Every 4xx/5xx body is
 | `bad_request` | 400 | invalid input | fix the request; show a generic error |
 | `unauthenticated` | 401 | no bearer token | sign in |
 | `session_invalid` | 401 | expired / unknown session | refresh once, then sign in |
+| `account_inactive` | 401 | the session verifies, but its account was removed / anonymised (no athletes row). Sent by `GET /api/auth/me` only to callers that send `X-Session-Gate: 1` (the native app) | sign out, no refresh; neutral "account not active" on sign-in |
 | `forbidden` | 403 | signed in, not allowed | show "not allowed" |
 | `staff_required` | 403 | staff-only route | hide the staff entry point |
 | `pending` | 403 | membership awaiting approval | pending-approval screen |

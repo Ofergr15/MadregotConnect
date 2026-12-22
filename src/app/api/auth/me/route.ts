@@ -5,6 +5,7 @@ import { authError, requireSession } from '@/lib/auth-session';
 import { membershipFor } from '@/lib/auth/membership';
 import { roleLevels } from '@/lib/access/grants';
 import { deriveSetup, type SetupProgress } from '@/lib/onboarding/native-setup';
+import { NO_MEMBERSHIP_ERROR, accountInactiveResponse, isAccountGone, wantsSessionGate } from '@/lib/auth/account-inactive';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -19,12 +20,22 @@ export const revalidate = 0;
 async function handleGET(request: Request) {
   try {
     const auth = await requireSession(request);
+    // The native session gate (X-Session-Gate: 1, lib/auth/account-inactive): a session whose
+    // account is gone answers 401 `account_inactive`, so the app signs out instead of showing a
+    // dead end. Everyone else (the web) gets exactly the answers below, unchanged.
+    const gate = wantsSessionGate(request);
     if (!auth.ok) {
+      if (gate && auth.status === 403 && auth.error === NO_MEMBERSHIP_ERROR) return accountInactiveResponse();
       // A verified account with no membership row is an answer, not a failure —
       // it's the 'viewer' this route already fell through to. Only a missing or
       // invalid token is a real 401.
       if (auth.status === 403) return NextResponse.json({ role: 'viewer', membership: 'none', appleLinked: false });
       return authError(auth);
+    }
+    // Viewing as somebody is the real caller's session: never answered for the viewed row.
+    if (gate && !auth.user.viewingAsBy && auth.user.athleteId
+      && isAccountGone({ status: auth.user.athleteStatus, email: auth.user.email, athleteEmail: auth.user.athleteEmail })) {
+      return accountInactiveResponse();
     }
 
     // Staff that live only in `coaches` (legacy) have no athletes row to read
