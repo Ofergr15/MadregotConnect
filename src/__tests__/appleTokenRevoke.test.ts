@@ -506,6 +506,24 @@ describe('deletion never pays for Apple (review B1, S1, S2, S3, S6)', () => {
     expect(tokens()[0].state).toBe('live');
   });
 
+  it('S1: approved first, old account deleted second: the living member is not revoked, now or on day 90', async () => {
+    await remember(); calls = [];
+    const B = '33333333-3333-4333-8333-333333333333';
+    db.tables.athletes.push({ id: B, email: 'b@example.test', status: 'active', approved: true, apple_sub: null });
+    db.tables.signup_requests.push({ id: 'new', status: 'approved', email: 'b@example.test', athlete_id: B, apple_sub: SUB }, { id: 'old', status: 'approved', athlete_id: ME, apple_sub: SUB });
+    await del(); await flush();
+    expect(me().apple_sub).toBeNull();
+    expect(db.tables.signup_requests.map((r) => r.apple_sub)).toEqual([SUB, null]);
+    expect(tokens()[0].state).toBe('held');
+    makeDue(); await T.processAppleRevocations(c());
+    expect(calls).toEqual([]);
+    expect(tokens()[0].state).toBe('held');
+    // B goes too: now it is nobody's.
+    db.tables.athletes = db.tables.athletes.filter((a) => a.id !== B);
+    makeDue();
+    expect((await T.processAppleRevocations(c())).revoked).toBe(1);
+  });
+
   it('S1 holds with no configuration at all', async () => {
     configure(false);
     db.tables.signup_requests.push({ id: 'new', status: 'pending', apple_sub: SUB });
@@ -563,36 +581,24 @@ describe('deletion never pays for Apple (review B1, S1, S2, S3, S6)', () => {
 });
 
 describe('the other ways a row goes (review S4)', () => {
-  const OTHER = '22222222-2222-4222-8222-222222222222';
-  const mergeOk = () => { (db.client as any).rpc = async (_f: string, a: { p_dup: string }) => { db.tables.athletes = db.tables.athletes.filter((r) => r.id !== a.p_dup); return { data: { merged: true }, error: null }; }; };
-  const merge = async () => (await import('@/lib/auth/merge-athletes')).mergeAthleteRows(c(), { duplicateId: ME, realId: OTHER, reason: 't' });
   beforeEach(async () => { await remember(); calls = []; vi.spyOn(console, 'info').mockImplementation(() => {}); });
 
-  it('merge: the Apple ID and its live token follow the person to the surviving row', async () => {
-    db.tables.athletes.push({ id: OTHER, email: 'real@example.test', status: 'active', approved: true, apple_sub: null });
-    mergeOk();
-    expect(await merge()).toEqual({ merged: true });
+  // A stranger can link their own Apple ID to an unapproved row and be merged into a member by a wrong claim
+  // or approval. If the merge carried it, they could open that member's account with Apple for good.
+  it.each([null, 'their-own'])('a merge never moves an Apple ID, and touches no token (survivor has %s)', async (own) => {
+    const real = '22222222-2222-4222-8222-222222222222';
+    db.tables.athletes.push({ id: real, email: 'real@example.test', status: 'active', approved: true, apple_sub: own });
+    (db.client as any).rpc = async (_f: string, a: { p_dup: string }) => { db.tables.athletes = db.tables.athletes.filter((r) => r.id !== a.p_dup); return { data: { merged: true }, error: null }; };
+    const before = JSON.stringify(tokens());
+    db.log.length = 0;
+    const { mergeAthleteRows } = await import('@/lib/auth/merge-athletes');
+    expect(await mergeAthleteRows(c(), { duplicateId: ME, realId: real, reason: 't' })).toEqual({ merged: true });
     await flush();
-    expect(db.tables.athletes).toMatchObject([{ id: OTHER, apple_sub: SUB }]);
-    expect(tokens()[0].state).toBe('live');
+    expect(db.log).toEqual([]);
+    expect(db.tables.athletes).toMatchObject([{ id: real, apple_sub: own }]);
+    expect(JSON.stringify(tokens())).toBe(before);
     expect(calls).toEqual([]);
-    expect((await apple()).body).toMatchObject({ athleteId: OTHER });
-  });
-
-  it('merge: a survivor with another Apple ID keeps it; the one that opens nothing now is revoked', async () => {
-    db.tables.athletes.push({ id: OTHER, email: 'real@example.test', status: 'active', approved: true, apple_sub: 'their-own' });
-    mergeOk();
-    await merge(); await flush();
-    expect(db.tables.athletes[0].apple_sub).toBe('their-own');
-    expect(revokes()).toHaveLength(1);
-  });
-
-  it('merge: refused → nothing moves', async () => {
-    db.tables.athletes.push({ id: OTHER, email: 'real@example.test', status: 'active', approved: true, apple_sub: null });
-    (db.client as any).rpc = async () => ({ data: null, error: { code: 'P0001', message: 'refusing' } });
-    expect((await merge()).merged).toBe(false);
-    expect(me().apple_sub).toBe(SUB);
-    expect(tokens()[0].state).toBe('live');
+    expect((await apple()).body).toEqual({ error: 'not-linked' });
   });
 
   it('test-account cleanup: the deleted test athlete\'s token is revoked, a real member\'s is not', async () => {

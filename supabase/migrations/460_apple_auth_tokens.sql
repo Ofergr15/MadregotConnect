@@ -6,7 +6,8 @@
 --
 -- HOW TO RUN: paste the whole file, once, at a quiet hour. It is one transaction and waits at most 5 s
 -- for a lock (it touches `athletes`, which every request reads). "canceling statement due to lock
--- timeout" = nothing was applied; run the same file again. "could not create unique index" = two
+-- timeout" = nothing was applied. If the editor then answers "current transaction is aborted", run ROLLBACK;
+-- on its own, and paste the whole file again. "could not create unique index" = two
 -- accounts hold one Apple ID (possible only if 398 was never applied); nothing was applied; tell Claude.
 --
 -- ROLLBACK, in this order (dropping the table first is safe too, but every deletion then logs a warning):
@@ -89,12 +90,13 @@ BEGIN
 
   -- New in 460. The person is gone from here, so Apple has to be told and the Apple ID freed: it
   -- used to stay on this row and answer "account closed" to the same person for ever. A join request
-  -- they already have waiting keeps the Apple ID, and the token is held for it instead.
+  -- still waiting, or approved for another living account, keeps the Apple ID, and the token is held for it.
   -- Each part on its own, and neither can undo the anonymisation above.
   BEGIN
     SELECT a.apple_sub INTO sub FROM athletes a WHERE a.id = target;
     IF sub IS NOT NULL THEN
-      waiting := EXISTS (SELECT 1 FROM signup_requests r WHERE r.apple_sub = sub AND r.status = 'pending');
+      waiting := EXISTS (SELECT 1 FROM signup_requests r WHERE r.apple_sub = sub AND (r.status = 'pending'
+        OR (r.status = 'approved' AND EXISTS (SELECT 1 FROM athletes x WHERE x.id = r.athlete_id AND x.id <> target AND x.email NOT LIKE 'deleted+%@invalid'))));
       UPDATE apple_auth_tokens
          SET state = CASE WHEN waiting THEN 'held' ELSE 'revoke' END,
              revoke_requested_at = CASE WHEN waiting THEN NULL ELSE now() END,
@@ -107,7 +109,8 @@ BEGIN
   END;
   BEGIN
     UPDATE signup_requests r SET apple_sub = NULL
-     WHERE r.apple_sub = (SELECT a.apple_sub FROM athletes a WHERE a.id = target) AND r.status <> 'pending';
+     WHERE r.apple_sub = (SELECT a.apple_sub FROM athletes a WHERE a.id = target) AND r.status <> 'pending'
+       AND NOT (r.status = 'approved' AND EXISTS (SELECT 1 FROM athletes x WHERE x.id = r.athlete_id AND x.id <> target AND x.email NOT LIKE 'deleted+%@invalid'));
     UPDATE athletes SET apple_sub = NULL WHERE id = target AND apple_sub IS NOT NULL;
   EXCEPTION WHEN OTHERS THEN
     RAISE WARNING 'anonymise_athlete: Apple ID not erased: %', SQLERRM;

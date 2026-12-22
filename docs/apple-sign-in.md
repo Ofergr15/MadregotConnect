@@ -87,7 +87,8 @@ what the app sends: `docs/native-contracts/apple-token-revoke.md`. **Off until e
 2. **Download** the `.p8` (possible once only) and keep it in the password manager. Note the 10-character **Key ID**.
    The **Team ID** is under Membership details.
 3. Supabase SQL editor → paste `supabase/migrations/460_apple_auth_tokens.sql`, whole, at a quiet hour. It waits at most
-   5 s for a lock; on "lock timeout" nothing was applied, run it again. Rollback order is in the file's header.
+   5 s for a lock; on "lock timeout" nothing was applied. If the editor says the transaction is aborted, run `ROLLBACK;`
+   on its own, then paste the whole file again. Rollback order is in the file's header.
    This step alone also unlocks people who deleted their account before it.
 4. Vercel → Settings → Environment Variables (production; mark the key Sensitive), then redeploy:
 
@@ -99,6 +100,13 @@ what the app sends: `docs/native-contracts/apple-token-revoke.md`. **Off until e
 | `APPLE_BUNDLE_ID` | already set |
 
 The key goes only into Vercel and the password manager: never the repo, a chat, or the app.
+**Never change `ENCRYPTION_KEY` without a plan.** The stored Apple tokens (and every Garmin and Strava credential) are
+encrypted with it: after a change they can't be read, so they can't be revoked, and there is no re-encryption tool here.
+
+**Before going live**, with a test account and a test Apple ID: sign in once and check that one `live` row appears (query
+below); then delete that account in the app and check that the row is gone and that the app left Settings › Apple Account ›
+Sign in with Apple on the phone.
+
 To replace a key: create the new one, change both key vars, redeploy, then revoke the old one at Apple. Stored
 tokens keep working (they belong to the team and app, not to the key).
 
@@ -106,9 +114,8 @@ tokens keep working (they belong to the team and app, not to the key).
 
 | event | Apple token | `apple_sub` |
 |---|---|---|
-| member deletes their account; admin runs `anonymise_athlete`; admin full delete; `DELETE /api/admin/users`, `DELETE /api/athletes` | revoked | erased, the person can join again. A join request they already have waiting keeps it, and the token is held for that request |
+| member deletes their account; admin runs `anonymise_athlete`; admin full delete; `DELETE /api/admin/users`, `DELETE /api/athletes` | revoked | erased, the person can join again. A join request still waiting, or approved for another living account, keeps it, and the token is held for that request |
 | admin removes a member (soft) | kept | kept: it is reversible, and a revoked token cannot be brought back. Sign-in answers `account-closed` meanwhile |
-| two rows of one person merged (`merge_athlete_rows`) | kept, or revoked if the surviving row has another Apple ID | moves to the surviving row if that has none |
 | tapped Apple, never asked to join | revoked after 2 days | never stored |
 | asked to join, rejected | revoked after 90 days. Still waiting then: held another 90 | stays on the request |
 
