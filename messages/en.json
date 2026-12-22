@@ -9162,6 +9162,7 @@
     "watchesResend": "Resend to these {n} only",
     "watchesAgain": "Send to everyone again",
     "watchesNoPlan": "Upload the plan first",
+    "watchesNothing": "Nothing to send: the plan has no workouts for these runners",
     "pollNew": "New poll",
     "pollEdit": "Edit poll",
     "pollQuestion": "Question",

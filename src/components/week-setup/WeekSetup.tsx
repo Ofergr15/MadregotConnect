@@ -722,14 +722,14 @@ function WatchesCard({ d, m, t, owner, onSent }: { d: WeekSnapshot; m: Meta; t: 
     setBusy(true); setErr(null);
     try {
       const prep = await fetch(`/api/week-setup/watches?week=${d.weekStart}${only ? `&only=${only.join(',')}` : ''}`, { headers: await apiHeaders() });
-      if (!prep.ok) throw new Error(prep.status === 404 ? t('watchesNoPlan') : t('failed'));
+      if (!prep.ok) throw new Error(prep.status === 404 ? t('watchesNoPlan') : prep.status === 409 ? t('watchesNothing') : t('failed'));
       const { planId, batches } = await prep.json();
       const res = await fetch('/api/garmin/push-workouts', {
         method: 'POST', headers: await apiHeaders(true),
         body: JSON.stringify({ planId, weekStartDate: d.weekStart, batches, wholeWeek: true, notifyAthletes: true, ...(only ? { resend: true } : {}) }),
       }).catch(() => null);
       // A dropped connection is not a failure: the server finishes the send without us.
-      if (res && !res.ok) throw new Error(t('failed'));
+      if (res && !res.ok) throw new Error(t(res.status === 409 ? 'watchesNothing' : 'failed'));
     } catch (e) {
       setErr(e instanceof Error ? e.message : t('failed'));
     } finally {

@@ -18,6 +18,24 @@ lane. Every sender of the club week reads `clubPaceGroupOf`: the planner
 (`plan/new` `pushToAthletes`), the Saturday screen (`lib/week-setup/watch-batches.ts`) and
 `POST /api/garmin/push-workouts`.
 
+## Which workouts a pack gets
+
+`packCopies(parsed_workouts)` in `src/lib/plans/pack-copies.ts`, for every way a club week is stored.
+Tests: `src/__tests__/watchBatchesEveryShape.test.ts`.
+
+| stored | each pack gets |
+|---|---|
+| `{ group1, group2, group3 }` (web planner) | its own list |
+| `{ workouts }` (plan builder, PDF import) | the list split per pack by `splitIntoGroups` |
+| no list for the pack (pack 1 only) | the first list stored, which is what the runner's week shows |
+| an empty list for the pack | nothing: that pack's week was not written |
+
+`GET /api/week-setup/watches` and `POST /api/garmin/push-workouts` answer
+`409 { "error": "…", "code": "nothing_to_send" }` when no runner would get a workout. Nothing is sent
+or recorded. A runner whose batch is empty inside a send that has others comes back
+`status: "failed"`. The GET only prepares; it also leaves out academy-only trainees and people
+waiting for approval.
+
 ## `POST /api/garmin/push-workouts` (staff)
 
 For a club plan (`weekly_plans.athlete_id IS NULL`) athletes outside pace groups 1–3 are

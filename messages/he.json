@@ -9162,6 +9162,7 @@
     "watchesResend": "לשלוח שוב רק ל־{n}",
     "watchesAgain": "לשלוח שוב לכולם",
     "watchesNoPlan": "קודם להעלות את התכנית",
+    "watchesNothing": "אין מה לשלוח: אין בתוכנית אימונים לרצים האלה",
     "pollNew": "סקר חדש",
     "pollEdit": "עריכת סקר",
     "pollQuestion": "שאלה",
