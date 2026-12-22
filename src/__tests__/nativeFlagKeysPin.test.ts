@@ -26,6 +26,7 @@ import { FEATURES, FEATURE_KEYS } from '@/lib/features/flags';
 // 21.12 (D-04): + native_week_boards_batch (screen 7's grid in one GET /api/academy/week-boards).
 // 22.12: + native_pack_week_aggregate (GET /api/packs/:id/week-aggregate, feed v5 pack section).
 // 21.12 (R20): + native_academy_weekly_report (academy weekly report preview on the phone).
+// 21.12 (R21): + native_profile_v5_more (profile v5 parity: week strip, joined line, the "עוד" block).
 const NATIVE_KEYS = [
   'native_academy_action_cards',
   'native_academy_bulk_band',
@@ -191,6 +192,7 @@ const NATIVE_KEYS = [
   'native_profile_pr_new_7d',
   'native_profile_record_ranks',
   'native_profile_setup_card',
+  'native_profile_v5_more',
   'native_profile_week_ring',
   'native_profile_year_card',
   'native_push_links',

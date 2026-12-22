@@ -43,6 +43,7 @@ import { FEATURES } from '@/lib/features/flags';
  * 22.12: + 9 pending keys of native c2/n3-lifecycle (native_inapp_video, _chat_kit, _mgmt_v4_parity, _mgmt_lifecycle,
  *        _academy_week_shift, _pace_alerts_pref, _after_workout, _coach_publish, _photo_admin).
  * 21.12 (D-04): + native_week_boards_batch (screen 7's grid in one GET api/academy/week-boards).
+ * 21.12 (R21): + native_profile_v5_more (profile v5 parity: week strip, joined line, the "עוד" block).
  */
 const NATIVE_KEYS = [
   "academy_chat_send",
@@ -207,6 +208,7 @@ const NATIVE_KEYS = [
   "native_profile_pr_new_7d",
   "native_profile_record_ranks",
   "native_profile_setup_card",
+  "native_profile_v5_more",
   "native_profile_week_ring",
   "native_profile_year_card",
   "native_push_links",
