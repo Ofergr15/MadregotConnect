@@ -101,7 +101,6 @@
   "components/FeedCard.tsx",
   "components/WorkoutDetailModal.tsx",
   "components/academy/book/BookFill.tsx",
-  "components/activity/RunAnalysis.tsx",
   "components/content/PhotoFolders.tsx",
   "components/install/OpenInAppLink.tsx",
   "components/run-chat/PlanEditPrompt.tsx",

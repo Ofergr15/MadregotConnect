@@ -13,6 +13,7 @@ import { APP_VERSION } from '@/lib/version';
 import { useState } from 'react';
 import Link from 'next/link';
 import { ChevronDown } from 'lucide-react';
+import { blockDistances } from '@/lib/activities/block-distances';
 import { useTranslations } from 'next-intl';
 import { useApi } from '@/lib/api';
 import type { PlanRow, Seg, Workout } from '@/lib/run-analysis/workout';
@@ -265,7 +266,7 @@ export function WorkoutCard({ a, score = null }: { a: RunAnalysisData; score?: n
   const spread = same.length > 1 ? Math.max(...same.map((r) => r.pace ?? 0)) - Math.min(...same.map((r) => r.pace ?? 0)) : null;
   const te = a.trainingEffect;
   // A continuous run (14 + 7 + 7) names its bars by their blocks, not 1, 2, 3.
-  const blocks = /^[\d.]+( \+ [\d.]+)+ ק״מ$/.test(w.title) ? w.title.replace(/ ק״מ$/, '').split(' + ').map((k) => `${k} ק״מ`) : null;
+  const blocks = blockDistances(w.title)?.map((k) => `${k} ${t('km')}`) ?? null;
   // The running kilometre a stuck walk step kept (readWorkout): said once, under the chart.
   const first = w.segments.findIndex((x) => x.start === w.reps[0]?.start); // JSON: not the same objects
   const prev = first > 0 ? w.segments[first - 1] : null;
