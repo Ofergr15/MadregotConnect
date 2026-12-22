@@ -1118,6 +1118,21 @@ export function coachReplyCopy(
 }
 
 /**
+ * The other direction: a runner answered the coach in their feedback thread. Who and where,
+ * never what — the thread is about pain and how the run felt, and this shows on a lock screen.
+ * The name is in the title so two runners' answers are two inbox rows (history.ts folds by title).
+ */
+export function feedbackAnswerCopy(
+  locale: NotificationLocale,
+  p: { athleteName: string | null | undefined },
+): PushCopy {
+  const name = (p.athleteName || '').trim();
+  return locale === 'he'
+    ? { title: name ? `💬 תשובה חדשה מ-${name}` : '💬 תשובה חדשה', body: 'על המשוב לאימון' }
+    : { title: name ? `💬 New reply from ${name}` : '💬 New reply', body: 'On their workout feedback' };
+}
+
+/**
  * "The thing you reported is fixed."
  *
  * The reason this exists at all: reporting a bug is unpaid work the reporter

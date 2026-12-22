@@ -68,7 +68,7 @@ describe('workout-feedback thread contract', () => {
     await post('same');
     expect(db.tables.workout_feedback_messages.filter((m) => m.body === 'same')).toHaveLength(2);
   });
-  it('a coach reply notifies the athlete once per POST; an athlete message notifies nobody here', async () => {
+  it('a coach reply notifies the athlete once per POST; an athlete message before any coach reply notifies nobody', async () => {
     caller = as('ath@example.test');
     await post('from athlete');
     expect(pushes).toHaveLength(0);

@@ -29,7 +29,7 @@ native app's router (PushTap / NativeTarget), which must handle every row. The
 | `/dashboard/records` | `records` | Records tab |  |
 | `/dashboard/entry-queue` | `entryQueue` | Staff: entry queue |  |
 | `/dashboard/feedback` | `runnerFeedback` | Staff: runner feedback |  |
-| `/dashboard/workout-feedback` | `workoutFeedback` | Post-workout feedback |  |
+| `/dashboard/workout-feedback` | `workoutFeedback` | Post-workout feedback (optionally ?feedback=<id>) |  |
 | `/dashboard/quality-session` | `qualitySession` | Quality session |  |
 | `/dashboard/push-health` | `pushHealth` | Staff: push health |  |
 | `/dashboard/photos` | `photos` | Photos gallery |  |

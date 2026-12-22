@@ -1,7 +1,8 @@
 'use client';
 
 import { WidePage } from '@/components/WidePage';
-import { useState, useMemo } from 'react';
+import { Suspense, useState, useMemo } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { ChevronLeft, ChevronRight, Check, Send } from 'lucide-react';
 import { apiHeaders } from '@/lib/api';
 import { WAITING_DAYS, groupByRunner, isWaiting, type RunnerGroup } from '@/lib/feedback/waiting';
@@ -64,7 +65,14 @@ type View = 'waiting' | 'answered' | 'all';
  * is "הכל", as it was.
  */
 export default function WorkoutFeedbackPage() {
-  const [view, setView] = useState<View>('waiting');
+  return <Suspense fallback={<SkeletonList count={4} />}><WorkoutFeedback /></Suspense>;
+}
+
+function WorkoutFeedback() {
+  // `?feedback=<id>`: a runner answered in that thread (push kind feedback_answer). Only "הכל"
+  // shows threads, so it opens there with that card first.
+  const focusId = useSearchParams().get('feedback');
+  const [view, setView] = useState<View>(focusId ? 'all' : 'waiting');
   const { data, mutate } = useApi<{ items?: FeedbackItem[] }>(`/api/workout-feedback?list=1&days=${WAITING_DAYS}`);
   const items = useMemo(() => data?.items || [], [data]);
   const groups = useMemo(() => groupByRunner(items), [items]);
@@ -118,7 +126,7 @@ export default function WorkoutFeedbackPage() {
           <Check className="h-4 w-4" strokeWidth={3} /> {toast}
         </p>
       )}
-      {view === 'all' ? <AllFeedback /> : !data ? <SkeletonList count={4} /> : view === 'waiting' ? (
+      {view === 'all' ? <AllFeedback focusId={focusId} /> : !data ? <SkeletonList count={4} /> : view === 'waiting' ? (
         waiting.length === 0
           ? <EmptyState icon={Check} title="אף אחד לא מחכה לתשובה" />
           : <div className="space-y-2.5 md:grid md:grid-cols-2 md:gap-2.5 md:space-y-0">{waiting.map((g) => <RunnerCard key={g.athleteId} group={g} person={byId.get(g.athleteId)!} onOpen={() => setOpen(g.athleteId)} />)}</div>
@@ -290,8 +298,8 @@ function RunnerDetail({ group, person, onBack, onDone }: {
 }
 
 /** The full list, every feedback with its thread — the screen as it was before 2026-10-19. */
-function AllFeedback() {
-  const [days, setDays] = useState(30);
+function AllFeedback({ focusId }: { focusId: string | null }) {
+  const [days, setDays] = useState(focusId ? 90 : 30);
   const [filter, setFilter] = useState<Filter>('all');
 
   const { data } = useApi<{
@@ -312,13 +320,14 @@ function AllFeedback() {
     // Priority sort: pain first, then hardest (RPE desc), then wants-feedback,
     // then has-comment, newest as tiebreak.
     return [...list].sort((a, b) => {
+      if (focusId && (a.id === focusId) !== (b.id === focusId)) return a.id === focusId ? -1 : 1;
       const score = (i: FeedbackItem) =>
         (i.pain ? 1000 : 0) + (i.difficulty ?? 0) * 10 + (i.wantsFeedback ? 5 : 0) + (i.comment ? 1 : 0);
       const s = score(b) - score(a);
       if (s !== 0) return s;
       return (b.createdAt || '').localeCompare(a.createdAt || '');
     });
-  }, [items, filter]);
+  }, [items, filter, focusId]);
 
   return (
     <div>

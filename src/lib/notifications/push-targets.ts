@@ -53,7 +53,7 @@ export const PUSH_TARGETS: readonly PushTarget[] = [
   { pattern: '/dashboard/records', kind: 'records', screen: 'Records tab' },
   { pattern: '/dashboard/entry-queue', kind: 'entryQueue', screen: 'Staff: entry queue' },
   { pattern: '/dashboard/feedback', kind: 'runnerFeedback', screen: 'Staff: runner feedback' },
-  { pattern: '/dashboard/workout-feedback', kind: 'workoutFeedback', screen: 'Post-workout feedback' },
+  { pattern: '/dashboard/workout-feedback', kind: 'workoutFeedback', screen: 'Post-workout feedback (optionally ?feedback=<id>)' },
   { pattern: '/dashboard/quality-session', kind: 'qualitySession', screen: 'Quality session' },
   { pattern: '/dashboard/push-health', kind: 'pushHealth', screen: 'Staff: push health' },
   { pattern: '/dashboard/photos', kind: 'photos', screen: 'Photos gallery' },
