@@ -17,8 +17,9 @@ import {
   activityLocalDateStr, addDaysToDateStr, getActivityWeekStart, israelDateAnchor, israelToday,
   planWeekStartOf, resolveGroup, shiftWeekStart,
 } from '@/lib/utils';
-import { assessWeek, type ActualActivity } from '@/lib/academy/adherence';
-import { extractWorkouts, plannedForWeek } from '@/lib/academy/report';
+import type { ActualActivity } from '@/lib/academy/adherence';
+import { extractWorkouts } from '@/lib/academy/report';
+import { laneForPackIndex, tallyAthleteWeek } from '@/lib/club/pack-week';
 import { fetchWeeklyVolume } from '@/lib/athletes/weekly-volume';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 
@@ -117,7 +118,7 @@ export async function loadClubSummary(db: Db, viewer: ClubViewer, now: Date = ne
   const packOf = new Map(athletes.map((a) => [a.id, a.group_id]));
   const lane = (packId: string | null) => {
     const p = packs.find((x) => x.id === packId);
-    return p && p.index >= 0 ? p.index + 1 : 2;
+    return laneForPackIndex(p?.index);
   };
   const planByWeek = new Map<string, PlanRow>();
   for (const p of (plansRes.data || []) as PlanRow[]) if (!planByWeek.has(p.week_start_date)) planByWeek.set(p.week_start_date, p);
@@ -159,12 +160,11 @@ export async function loadClubSummary(db: Db, viewer: ClubViewer, now: Date = ne
     weeks.forEach((week, i) => {
       const plan = planByWeek.get(week);
       if (!plan) return;
-      const end = addDaysToDateStr(week, 6);
-      // Sessions before they joined aren't theirs to miss; today's and later aren't missed yet.
-      const planned = plannedForWeek(extractWorkouts(plan.parsed_workouts, lane(a.group_id)), week).planned
-        .filter((p) => (!joined || p.date >= joined) && p.date < today);
-      if (!planned.length) return;
-      const adh = assessWeek(planned, (actsBy.get(a.id) || []).filter((x) => x.date >= week && x.date <= end));
+      // One definition with the pack week aggregate (lib/club/pack-week): sessions before
+      // they joined aren't theirs to miss; today's and later aren't missed yet.
+      const adh = tallyAthleteWeek({
+        workouts: extractWorkouts(plan.parsed_workouts, lane(a.group_id)), week, today, joined, acts: actsBy.get(a.id) || [],
+      });
       t[i].planned += adh.plannedCount;
       t[i].done += adh.completedCount;
     });

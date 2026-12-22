@@ -93,6 +93,16 @@ export interface PlannedWorkout {
   durationEstimated: boolean;
 }
 
+/**
+ * Planned distance of a set of sessions, metres: the mid-point of each one's range.
+ * One rule for "km planned" wherever km are drawn against the plan: the trainee km
+ * chart (computeAthleteWeekHistory, api/academy/me) and the pack week aggregate
+ * (lib/club/pack-week). Callers choose WHICH sessions (optional / before-join out).
+ */
+export function plannedMidpointMetres(planned: PlannedWorkout[]): number {
+  return Math.round(planned.reduce((sum, p) => sum + (p.distanceMin + p.distanceMax) / 2, 0));
+}
+
 // A completed activity, already normalized to the athlete-local calendar day.
 export interface ActualActivity {
   id: string;

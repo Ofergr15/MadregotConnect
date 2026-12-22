@@ -304,6 +304,10 @@ export const FEATURES = {
   native_pack_chat: { label: 'צ׳אט קבוצה (אפליקציה)', defaultEnabled: false },
   native_club_today: { label: 'היום במועדון ואירועים קרובים (אפליקציה)', defaultEnabled: false },
   native_pack_standings: { label: 'טבלת הדבוקות (אפליקציה)', defaultEnabled: false },
+  /** Feed v5 pack section (gaps 4-6, 22.12): GET /api/packs/:id/week-aggregate?week= — the caller's OWN pack's plan week,
+   *  pack-level numbers only (sessions + km planned/done, ran this week / today, 6-week km trend); null under 4 members.
+   *  Members of that pack + staff; others 403. Resolved for the caller; off = 404 feature_off. */
+  native_pack_week_aggregate: { label: 'הדבוקה שלי: תוכנית מול ביצוע בק״מ (אפליקציה)', defaultEnabled: false },
   native_race_history: { label: 'היסטוריית מרוצים בפרופיל (אפליקציה)', defaultEnabled: false },
   native_plan_story: { label: 'סיפור המאמן ליום האימון (אפליקציה)', defaultEnabled: false },
   native_mentions: { label: 'תיוג חברים עם @ (אפליקציה)', defaultEnabled: false },
