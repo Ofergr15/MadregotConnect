@@ -12,6 +12,8 @@
  * A NULL type is a legacy run (rows from before the column was filled) and stays a run.
  */
 
+import { isRunType } from './sport';
+
 export const STRENGTH_TYPE = 'strength_training';
 
 /** Garmin typeKeys that are strength. Yoga/pilates/HIIT are out of b22 (plan.md). */
@@ -23,9 +25,9 @@ export function isStrengthType(type: string | null | undefined): boolean {
   return type === STRENGTH_TYPE;
 }
 
-/** Everything that is not strength counts as a run, as before (NULL included). */
+/** A run by the one shared rule (lib/activities/sport.ts): strength, rides, swims are not. */
 export function isRunActivity(a: { activity_type?: string | null }): boolean {
-  return !isStrengthType(a.activity_type ?? null);
+  return isRunType(a.activity_type ?? null);
 }
 
 export function isGarminStrength(typeKey: string | null | undefined): boolean {
@@ -36,14 +38,5 @@ export function isStravaStrength(a: { type?: string | null; sport_type?: string 
   return STRAVA_STRENGTH.has(a.sport_type || a.type || '');
 }
 
-/**
- * A PostgREST filter that keeps runs (and legacy NULL-typed rows) and drops strength:
- * `.or(RUNS_ONLY_OR)`. Not `.neq(...)` — in SQL `NULL <> 'x'` is NULL, so neq would
- * silently drop every legacy row.
- */
-export const RUNS_ONLY_OR = `activity_type.is.null,activity_type.neq.${STRENGTH_TYPE}`;
-
-/** Apply the runs-only filter to any PostgREST builder that supports `.or`. */
-export function runsOnly<Q extends { or: (filters: string) => Q }>(q: Q): Q {
-  return q.or(RUNS_ONLY_OR);
-}
+/** The runs-only PostgREST filter lives with the run rule now (lib/activities/sport.ts). */
+export { RUNS_ONLY_OR, runsOnly } from './sport';
