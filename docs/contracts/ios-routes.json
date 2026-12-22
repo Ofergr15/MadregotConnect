@@ -8648,6 +8648,609 @@
           }
         }
       }
+    },
+    "packs.feed-summary": {
+      "method": "GET",
+      "path": "/api/packs/[id]/feed-summary",
+      "note": "Feed v5, pack first (docs/contracts/feed-v5-pack.md). Totals only; every block is { reason, value } with exactly one of them null. mine = the caller's own, null on another pack. Flag feed_v5_pack.",
+      "response": {
+        "type": "object",
+        "required": [
+          "packId",
+          "name",
+          "packNumber",
+          "week",
+          "today",
+          "members",
+          "planReason",
+          "days",
+          "attendance",
+          "accuracy",
+          "trend",
+          "volume",
+          "histogram",
+          "mine"
+        ],
+        "properties": {
+          "packId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "packNumber": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "week": {
+            "type": "string"
+          },
+          "today": {
+            "type": "string"
+          },
+          "members": {
+            "type": "number"
+          },
+          "planReason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              null,
+              "no_plan",
+              "not_read"
+            ]
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "date",
+                "dayOfWeek",
+                "status",
+                "workout",
+                "ran"
+              ],
+              "properties": {
+                "date": {
+                  "type": "string"
+                },
+                "dayOfWeek": {
+                  "type": "number"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "past",
+                    "today",
+                    "future"
+                  ]
+                },
+                "workout": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "required": [
+                    "title",
+                    "type",
+                    "optional",
+                    "plannedKm",
+                    "paceSec"
+                  ],
+                  "properties": {
+                    "title": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "type": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "optional": {
+                      "type": "boolean"
+                    },
+                    "plannedKm": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "paceSec": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "ran": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "required": [
+                    "reason",
+                    "value"
+                  ],
+                  "properties": {
+                    "reason": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "enum": [
+                        null,
+                        "too_few",
+                        "no_plan",
+                        "hidden",
+                        "not_read"
+                      ]
+                    },
+                    "value": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "required": [
+                        "count",
+                        "of"
+                      ],
+                      "properties": {
+                        "count": {
+                          "type": "number"
+                        },
+                        "of": {
+                          "type": "number"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "attendance": {
+            "type": "object",
+            "required": [
+              "reason",
+              "value"
+            ],
+            "properties": {
+              "reason": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  null,
+                  "too_few",
+                  "no_plan",
+                  "hidden",
+                  "not_read"
+                ]
+              },
+              "value": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "required": [
+                  "ran",
+                  "due",
+                  "pct",
+                  "change"
+                ],
+                "properties": {
+                  "ran": {
+                    "type": "number"
+                  },
+                  "due": {
+                    "type": "number"
+                  },
+                  "pct": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "change": {
+                    "type": "object",
+                    "required": [
+                      "reason",
+                      "value"
+                    ],
+                    "properties": {
+                      "reason": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "enum": [
+                          null,
+                          "too_few",
+                          "no_plan",
+                          "hidden",
+                          "not_read"
+                        ]
+                      },
+                      "value": {
+                        "type": [
+                          "object",
+                          "null"
+                        ],
+                        "required": [
+                          "ran",
+                          "points"
+                        ],
+                        "properties": {
+                          "ran": {
+                            "type": "number"
+                          },
+                          "points": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "accuracy": {
+            "type": "object",
+            "required": [
+              "reason",
+              "value"
+            ],
+            "properties": {
+              "reason": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  null,
+                  "too_few",
+                  "no_plan",
+                  "hidden",
+                  "not_read"
+                ]
+              },
+              "value": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "required": [
+                  "pct",
+                  "through",
+                  "change"
+                ],
+                "properties": {
+                  "pct": {
+                    "type": "number"
+                  },
+                  "through": {
+                    "type": "string"
+                  },
+                  "change": {
+                    "type": "object",
+                    "required": [
+                      "reason",
+                      "value"
+                    ],
+                    "properties": {
+                      "reason": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "enum": [
+                          null,
+                          "too_few",
+                          "no_plan",
+                          "hidden",
+                          "not_read"
+                        ]
+                      },
+                      "value": {
+                        "type": [
+                          "object",
+                          "null"
+                        ],
+                        "required": [
+                          "points",
+                          "through"
+                        ],
+                        "properties": {
+                          "points": {
+                            "type": "number"
+                          },
+                          "through": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "trend": {
+            "type": "object",
+            "required": [
+              "reason",
+              "value"
+            ],
+            "properties": {
+              "reason": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  null,
+                  "too_few",
+                  "no_plan",
+                  "hidden",
+                  "not_read"
+                ]
+              },
+              "value": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "required": [
+                  "points"
+                ],
+                "properties": {
+                  "points": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "weekStart",
+                        "pct",
+                        "reason"
+                      ],
+                      "properties": {
+                        "weekStart": {
+                          "type": "string"
+                        },
+                        "pct": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "reason": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "enum": [
+                            null,
+                            "too_few",
+                            "no_plan",
+                            "hidden",
+                            "not_read"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "volume": {
+            "type": "object",
+            "required": [
+              "reason",
+              "value"
+            ],
+            "properties": {
+              "reason": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  null,
+                  "too_few",
+                  "no_plan",
+                  "hidden",
+                  "not_read"
+                ]
+              },
+              "value": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "required": [
+                  "km",
+                  "runs",
+                  "through",
+                  "change"
+                ],
+                "properties": {
+                  "km": {
+                    "type": "number"
+                  },
+                  "runs": {
+                    "type": "number"
+                  },
+                  "through": {
+                    "type": "string"
+                  },
+                  "change": {
+                    "type": "object",
+                    "required": [
+                      "reason",
+                      "value"
+                    ],
+                    "properties": {
+                      "reason": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "enum": [
+                          null,
+                          "too_few",
+                          "no_plan",
+                          "hidden",
+                          "not_read"
+                        ]
+                      },
+                      "value": {
+                        "type": [
+                          "object",
+                          "null"
+                        ],
+                        "required": [
+                          "km",
+                          "runs",
+                          "through"
+                        ],
+                        "properties": {
+                          "km": {
+                            "type": "number"
+                          },
+                          "runs": {
+                            "type": "number"
+                          },
+                          "through": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "histogram": {
+            "type": "object",
+            "required": [
+              "reason",
+              "value"
+            ],
+            "properties": {
+              "reason": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  null,
+                  "too_few",
+                  "no_plan",
+                  "hidden",
+                  "not_read"
+                ]
+              },
+              "value": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "required": [
+                  "through",
+                  "bands"
+                ],
+                "properties": {
+                  "through": {
+                    "type": "string"
+                  },
+                  "bands": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "from",
+                        "to",
+                        "count"
+                      ],
+                      "properties": {
+                        "from": {
+                          "type": "number"
+                        },
+                        "to": {
+                          "type": "number"
+                        },
+                        "count": {
+                          "type": "number"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "mine": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "reason",
+              "value"
+            ],
+            "properties": {
+              "reason": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  null,
+                  "too_few",
+                  "no_plan",
+                  "hidden",
+                  "not_read"
+                ]
+              },
+              "value": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "required": [
+                  "pct",
+                  "sessions"
+                ],
+                "properties": {
+                  "pct": {
+                    "type": "number"
+                  },
+                  "sessions": {
+                    "type": "number"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     }
   }
 }

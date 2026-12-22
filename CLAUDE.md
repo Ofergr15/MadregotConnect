@@ -761,6 +761,17 @@ purpose: a pack with fewer than 4 members in the audience is folded with "no pac
 that bucket's answered/counts are null when it is itself under 4 (`lib/survey-by-pack.ts`). `totals.seen` is
 null: there is no per-survey read signal. Pinned by `src/__tests__/surveyByPack.test.ts`.
 
+Recorded exposure change, **2026-12-22** (feed v5 pack first, flag `feed_v5_pack`, route on by default, the screens wait for the
+owner's yes; no migration): `GET /api/packs/:id/feed-summary` gives **any verified member** a pack's week as totals: who-ran
+counts, attendance, average accuracy, trend, km and accuracy bands. It is the first read that turns the self-or-staff score into
+a pack number for members, so: no name, id or value of anyone but the caller; nothing pace- or km-derived under **4** people
+(bands under **8**); hidden `pace` is out of accuracy and the answer never says somebody hides; youth and test accounts are never
+counted for staff either; "only me" runs are in no pack number. **Subtraction:** those numbers exclude today and step forward
+only when 4 (bands 8) different people are new since the last published one (`cutsOf`, `lib/packs/feed-summary.ts`), so never add
+a live or per-day average, and never ship the people-behind-the-number count beside it. Another pack is readable only through
+`OTHER_PACKS_VISIBLE_TO_MEMBERS` (pending the owner). Contract `docs/contracts/feed-v5-pack.md`; pinned by
+`src/__tests__/packFeedSummary.test.ts`.
+
 Recorded exposure change, **2026-12-22** (owner's yes, relayed by Patrick 22.12 22:40; flag `academy_monitoring_v1`, on by
 default): the staff of an **academy trainee** read what the trainee reported about effort (RPE) and pain — the daily
 self-report (`academy_trainee_reports`, self-only until now), the run questionnaire and `pain_reports` — on

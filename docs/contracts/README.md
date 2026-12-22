@@ -26,6 +26,7 @@ Each note is backed by tests that run the real route handlers against a fake dat
 | Weekly plan (drafts never reach a runner) | `weekly-plan.md` | `weeklyPlanContract` |
 | Feed, likes | `feed.md` | `feedContract` |
 | Feed top blocks in one call (countdown, next session, watch, highlight, last week, celebrations) | `feed-top.md` (fixture: `fixtures/feed-top.v1.example.json`) | `feedTopContract` |
+| Feed v5 pack summary (the pack card and its sheet, totals only) | `feed-v5-pack.md` (fixture: `fixtures/feed-v5-pack.v1.examples.json`) | `packFeedSummary` |
 | Run details (GPS, splits, owner-only HR trace) | `run-details.md` | `activityDetailsContract` |
 | Apple Watch device API (`/api/device/*`) | `watch-device.md` | `deviceApiContract` |
 | Abuse controls on public routes (u21 register, email-code) | `public-route-abuse.md` | `u21RegisterConcurrency`, `emailCodeMembershipOracle`, `emailCodeVerifyRace` |

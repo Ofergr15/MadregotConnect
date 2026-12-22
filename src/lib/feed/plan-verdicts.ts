@@ -7,10 +7,10 @@ import { loadAcademySettings } from '@/lib/academy/settings-server';
 import { laneWorkouts, type Lane } from '@/lib/academy/group-lane';
 import { loadAttendedLanes, loadPackLanes } from '@/lib/groups/pack-history';
 import { pickPlanned, resolveRanLane, retargetToLane } from '@/lib/plan-execution/ran-lane';
-import { readRunMatches, saveResolvedLane } from '@/lib/plan-execution/run-match';
+import { readRunMatches, saveResolvedLane, type RunMatch } from '@/lib/plan-execution/run-match';
 import { buildVerdict, toExecutionSummary, type ExecutionSummary } from '@/lib/plan-execution/verdict';
 import { resolveDominantPace } from '@/lib/plan-execution/dominant-pace';
-import { satelliteIds } from '@/lib/plan-execution/satellite';
+import { isSatellite, satelliteIds, type RunRow } from '@/lib/plan-execution/satellite';
 import { effortReportFor, segmentReportFor, stepLaps } from '@/lib/plan-execution/resolve';
 import { PLAN_STATUSES } from '@/lib/plans/plan-status';
 import { PR_RUN_TYPES } from '@/lib/prs/pr-buckets';
@@ -276,17 +276,53 @@ async function executedWorkoutsFor(
 ): Promise<Map<string, ExecutedWorkout>> {
   const out = new Map<string, ExecutedWorkout>();
   if (activityIds.length === 0) return out;
-  const { data, error } = await supabase
+  const pages = await Promise.all(idChunks(activityIds).map((ids) => supabase
     .from('athlete_activities')
     .select('id, executed_workout')
-    .in('id', activityIds)
-    .not('executed_workout', 'is', null);
-  if (error) return out;
-  for (const row of data || []) {
-    const workout = row.executed_workout as ExecutedWorkout | null;
-    if (workout?.steps?.length) out.set(row.id, workout);
+    .in('id', ids)
+    .not('executed_workout', 'is', null)));
+  for (const { data, error } of pages) {
+    if (error) continue;
+    for (const row of data || []) {
+      const workout = row.executed_workout as ExecutedWorkout | null;
+      if (workout?.steps?.length) out.set(row.id, workout);
+    }
   }
   return out;
+}
+
+/** Ids per `.in(...)`: a longer list outgrows the request URL. A feed page is one chunk. */
+const ID_CHUNK = 200;
+export function idChunks(ids: string[]): string[][] {
+  const out: string[][] = [];
+  for (let i = 0; i < ids.length; i += ID_CHUNK) out.push(ids.slice(i, i + ID_CHUNK));
+  return out;
+}
+
+/** The match rows for any number of runs, a chunk at a time. */
+async function runMatchesFor(supabase: SupabaseServer, ids: string[]): Promise<Map<string, RunMatch>> {
+  const maps = await Promise.all(idChunks(ids).map((c) => readRunMatches(supabase, c)));
+  return new Map(maps.flatMap((m) => [...m]));
+}
+
+/** For a caller that grades weeks of a pack's runs rather than a feed page (the grading is the same). */
+export interface VerdictLoadOptions {
+  /**
+   * Every run of these athletes on the days graded. Warm-ups and cool-downs saved apart are
+   * then found in it, instead of by one read per athlete per day.
+   */
+  siblings?: RunRow[];
+  /** Do not store the lane each run resolved to (one write per run). */
+  readOnly?: boolean;
+  /** Throw when the plans can't be read, instead of answering "nothing graded". */
+  strict?: boolean;
+}
+
+function satellitesAmong(runs: RunRow[], siblings: RunRow[]): Set<string> {
+  const day = (r: RunRow) => `${r.athlete_id}|${String(r.start_time).slice(0, 10)}`;
+  const byDay = new Map<string, RunRow[]>();
+  for (const r of siblings) byDay.set(day(r), [...(byDay.get(day(r)) ?? []), r]);
+  return new Set(runs.filter((r) => isSatellite(r, byDay.get(day(r)) ?? [])).map((r) => r.id));
 }
 
 /**
@@ -301,6 +337,7 @@ export async function loadFeedPlanVerdicts(
   supabase: SupabaseServer,
   rows: VerdictActivityRow[],
   viewer: VerdictViewer,
+  opts: VerdictLoadOptions = {},
 ): Promise<Map<string, FeedPlanVerdict>> {
   const out = new Map<string, FeedPlanVerdict>();
   // A running plan grades runs; a ride on a plan day isn't a failed workout.
@@ -346,13 +383,16 @@ export async function loadFeedPlanVerdicts(
       executedWorkoutsFor(supabase, runs.map(r => r.id)),
       // The plan slot each run was matched to (a session run a day or two early is
       // graded against its own day) and any "I ran with pack N" the runner gave.
-      readRunMatches(supabase, runs.map(r => r.id)).catch(() => new Map()),
+      runMatchesFor(supabase, runs.map(r => r.id)).catch(() => new Map<string, RunMatch>()),
       // Warm-ups and cool-downs saved on their own are part of a session, never a try at it.
       // Depends only on the runs, so it rides in this batch instead of a round trip after it.
-      satelliteIds(supabase, runs).catch(() => new Set<string>()),
+      opts.siblings
+        ? Promise.resolve(satellitesAmong(runs, opts.siblings))
+        : satelliteIds(supabase, runs).catch(() => new Set<string>()),
       // `pace_band_setting` — one fixed read, in this wave so it costs no round trip.
       paceBandOn(supabase),
     ]);
+    if (opts.strict && (indivRes.error || sharedRes.error)) throw indivRes.error || sharedRes.error;
     // The pace band per runner while `pace_band_setting` is on; the club's (±10) for all otherwise.
     const tolerancesFor = await paceBandTolerancesFor(supabase, settings.tolerances, athleteIds, paceBandIsOn);
 
@@ -418,7 +458,7 @@ export async function loadFeedPlanVerdicts(
       });
       const lane = plannedFor(ran.lane) ? ran.lane : assigned;
       const laneSource = lane === ran.lane ? ran.source : 'assigned';
-      laneWrites.push(saveResolvedLane(supabase, row.id, { lane, source: laneSource }, match));
+      if (!opts.readOnly) laneWrites.push(saveResolvedLane(supabase, row.id, { lane, source: laneSource }, match));
       const planned = plannedFor(lane);
       if (!planned) continue;
       const tolerances = tolerancesFor(row.athlete_id);
@@ -504,6 +544,7 @@ export async function loadFeedPlanVerdicts(
     }
     await Promise.allSettled(laneWrites);
   } catch (err) {
+    if (opts.strict) throw err;
     console.error('Feed plan verdicts failed (badge omitted):', err);
   }
   return out;

@@ -101,7 +101,7 @@ export async function POST(request: Request) {
       title: 'תזכורת תשלום · אקדמיה', body: text, url: '/dashboard/notifications', tag: `payment-reminder-${athleteId}-${month}`,
       onceId: reminderId(athleteId, month),
     });
-    if (result.once === 'duplicate') return NextResponse.json({ error: 'already reminded this month', state: row.state, sentAt: null }, { status: 409 });
+    if (result.once === 'duplicate') return NextResponse.json({ error: 'already reminded this month', code: 'already_reminded', state: row.state, sentAt: null }, { status: 409 });
     if (result.once === 'unavailable') return NextResponse.json({ error: 'reminders unavailable' }, { status: 503 });
     if (result.once === 'failed') return NextResponse.json({ error: 'send failed', code: 'send_failed' }, { status: 502 });
     return NextResponse.json({
