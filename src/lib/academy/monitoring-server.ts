@@ -5,7 +5,7 @@
  * costs the RPE and pain cells, never the board. Nothing here writes (no read/seen stamps).
  */
 
-import type { SupabaseClient } from '@supabase/supabase-js';
+import type { createServerClient } from '@/lib/supabase/server';
 import { feedbackKeysOf } from './board-server';
 import { addDaysToDateStr } from '@/lib/utils';
 import {
@@ -13,8 +13,7 @@ import {
   type DayPain, type DayRpe, type PainReportRow, type RunFeedback, type TraineeReportRow,
 } from './monitoring';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Db = SupabaseClient<any, any, any>;
+type Db = ReturnType<typeof createServerClient>;
 
 export interface WeekMonitoring {
   /** A day's RPE and pain, given the runs (athlete_activities ids) that belong to the row. */
