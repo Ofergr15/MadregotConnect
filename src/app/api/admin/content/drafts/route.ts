@@ -8,6 +8,7 @@ import { POST as publishMessage } from '@/app/api/admin/publish/message/route';
 import { POST as publishCheer } from '@/app/api/admin/cheers/route';
 import { POST as publishSurvey } from '@/app/api/admin/surveys/route';
 import { POST as publishStory } from '@/app/api/admin/club-stories/route';
+import { PEOPLE_NEED_PUSH } from '@/lib/publish/reach';
 
 export const dynamic = 'force-dynamic';
 
@@ -60,7 +61,12 @@ export async function POST(request: Request) {
     const res = await ROUTES[draft.path](new Request(new URL(draft.path, request.url), { method: 'POST', headers, body: JSON.stringify(draft.body ?? {}) }));
     ok = res.ok;
     result = await res.json().catch(() => null);
-    if (!ok) return NextResponse.json({ error: 'Publish failed', result }, { status: 502 });
+    if (!ok) {
+      // A draft that may not go out as it is (kept before 22.12): the reason, in words. It stays in the list.
+      const why = result as { code?: unknown; error?: unknown } | null;
+      if (why?.code === PEOPLE_NEED_PUSH.code) return NextResponse.json({ error: why.error, code: why.code, result }, { status: 400 });
+      return NextResponse.json({ error: 'Publish failed', result }, { status: 502 });
+    }
   }
   if (!(await takeDraft(db, id))) return NextResponse.json({ ok, result, note: 'handled twice' });
   if (draft.byId) {

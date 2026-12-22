@@ -22,9 +22,12 @@ type T = ReturnType<typeof useTranslations>;
 type Lang = 'he' | 'en';
 type Run = (p: Promise<boolean>) => Promise<boolean>;
 
-async function call(url: string, method: string, body: unknown): Promise<boolean> {
+/** false = failed; a string = it went, and this is what the sender must know (who can see the post). */
+async function call(url: string, method: string, body: unknown): Promise<boolean | string> {
   const res = await fetch(url, { method, headers: await apiHeaders(true), body: JSON.stringify(body) }).catch(() => null);
-  return !!res?.ok;
+  if (!res?.ok) return false;
+  const notice = ((await res.json().catch(() => null)) as { notice?: unknown } | null)?.notice;
+  return typeof notice === 'string' && notice ? notice : true;
 }
 
 const HOURS = Array.from({ length: 18 }, (_, i) => i + 5);

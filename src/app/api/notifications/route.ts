@@ -9,6 +9,8 @@ import { unifiedSendersOn } from '@/lib/notifications/unified-flag';
 import type { NotificationLocale } from '@/lib/notifications/locale';
 import { pickBilingual } from '@/lib/notifications/copy';
 import { publishAnnouncement } from '@/lib/feed/announce';
+import { packFeedAudienceOn } from '@/lib/feed/audience';
+import { reachAnswer } from '@/lib/publish/reach';
 import { requireApprover } from '@/lib/auth/require-approver';
 import { isPastSchedule } from '@/lib/notifications/scheduling';
 
@@ -127,6 +129,11 @@ export async function POST(request: Request) {
     if (error) throw error;
     if (!created) return NextResponse.json({ error: 'Failed to create notification' }, { status: 500 });
 
+    // Who can see the feed post it leaves (now, or when the cron sends it): told when wider than the audience picked.
+    const packOnly = row.audience_type === 'group' && (await packFeedAudienceOn(supabase));
+    // A recurring one leaves no post (lib/feed/announce).
+    const reach = row.schedule_type === 'recurring' ? { visibleTo: 'none' as const } : reachAnswer(row.audience_type, packOnly);
+
     // Send-now: deliver immediately and mark sent, rather than waiting for the
     // scanner cron's next tick.
     if (row.schedule_type === 'now') {
@@ -156,11 +163,11 @@ export async function POST(request: Request) {
         .eq('id', created.id);
       // Leave the broadcast in the feed too, so it outlives the notification
       // shade — see lib/feed/announce.ts for what it does and does not publish.
-      await publishAnnouncement(supabase, created);
-      return NextResponse.json({ notification: { ...created, status: 'sent', sent_count: sent }, sent });
+      await publishAnnouncement(supabase, { ...created, pack_only: packOnly });
+      return NextResponse.json({ notification: { ...created, status: 'sent', sent_count: sent }, sent, ...reach });
     }
 
-    return NextResponse.json({ notification: created });
+    return NextResponse.json({ notification: created, ...reach });
   } catch (err: unknown) {
     return NextResponse.json({ error: (err as Error).message }, { status: 500 });
   }

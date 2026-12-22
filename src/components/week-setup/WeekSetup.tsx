@@ -73,9 +73,10 @@ export function WeekSetup() {
   const [msgOpen, setMsgOpen] = useState(false);
   useEffect(() => { if (!toast) return; const id = setTimeout(() => setToast(null), 2600); return () => clearTimeout(id); }, [toast]);
 
-  const run = async (p: Promise<boolean>) => {
-    const ok = await p;
-    setToast({ ok, text: ok ? t('saved') : t('failed') });
+  const run = async (p: Promise<boolean | string>) => {
+    const out = await p;
+    const ok = !!out;
+    setToast({ ok, text: typeof out === 'string' ? `${t('saved')} · ${out}` : ok ? t('saved') : t('failed') });
     await mutate();
     return ok;
   };
@@ -428,7 +429,7 @@ function QualityCard({ d, m, t, lang, owner, onSave, onOpenFolder, onCreate }: {
   );
 }
 
-function FolderSheet({ date, d, t, lang, admin, onClose, run }: { date: string | null; d: WeekSnapshot; t: T; lang: Lang; admin: boolean; onClose: () => void; run: (p: Promise<boolean>) => Promise<boolean> }) {
+function FolderSheet({ date, d, t, lang, admin, onClose, run }: { date: string | null; d: WeekSnapshot; t: T; lang: Lang; admin: boolean; onClose: () => void; run: (p: Promise<boolean | string>) => Promise<boolean> }) {
   const dayNames = useDayNames();
   const day = date ? d.days.find((x) => x.date === date) : null;
   const f = date ? d.folders[date] : undefined;
@@ -538,7 +539,7 @@ function NotificationsCard({ d, m, t, lang, owner, onOpen, onToggle, onApproveAl
 const audKey = (a: string) => (a === 'all' || a === 'noAnswer' || a === 'ranThisWeek' ? a : a === 'group' ? 'group' : 'all');
 
 function NotifSheet({ row, d, t, lang, week, approver, onClose, run }: {
-  row: TimelineRow | 'new' | null; d: WeekSnapshot; t: T; lang: Lang; week: string; approver: boolean; onClose: () => void; run: (p: Promise<boolean>) => Promise<boolean>;
+  row: TimelineRow | 'new' | null; d: WeekSnapshot; t: T; lang: Lang; week: string; approver: boolean; onClose: () => void; run: (p: Promise<boolean | string>) => Promise<boolean>;
 }) {
   const dayNames = useDayNames();
   const isNew = row === 'new';

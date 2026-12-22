@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 import { apiHeaders, useApi } from '@/lib/api';
 import { CONTENT_TYPES, type ContentType } from '@/lib/content/hub';
 import type { Draft } from '@/lib/access/drafts';
+import { PEOPLE_NEED_PUSH } from '@/lib/publish/reach';
 
 // ═════════════════════════════════════════════════════════════════════════════
 // "מחכה לאישורך" at the top of Content (mockups/access-hub.html, stage 2): what a
@@ -34,7 +35,10 @@ export function DraftsWaiting() {
     setBusy(d.id); setMsg(null);
     try {
       const res = await fetch('/api/admin/content/drafts', { method: 'POST', headers: await apiHeaders(true), body: JSON.stringify({ id: d.id, action }) });
-      setMsg(res.ok ? (action === 'approve' ? t('published', { name: d.byName ?? '' }) : t('rejected')) : t('failed'));
+      const out = (await res.json().catch(() => null)) as { error?: string; code?: string; result?: { notice?: string } | null } | null;
+      const notice = out?.result?.notice ? ` ${out.result.notice}` : '';
+      setMsg(res.ok ? (action === 'approve' ? t('published', { name: d.byName ?? '' }) + notice : t('rejected'))
+        : out?.code === PEOPLE_NEED_PUSH.code && out.error ? out.error : t('failed'));
       await mutate();
     } finally { setBusy(null); }
   };
