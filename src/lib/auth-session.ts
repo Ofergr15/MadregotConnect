@@ -512,8 +512,9 @@ async function resolveSession(token: string, url: string, anonKey: string): Prom
     };
   }
 
-  // Reached only when BOTH reads succeeded and found nothing: the proof auth/me's
-  // `account_inactive` (lib/auth/account-inactive) relies on.
+  // Reached only when BOTH reads succeeded and nothing matches this EMAIL. Not proof the
+  // account is gone (a living row's email can change): auth/me's `account_inactive` reads the
+  // session's own athlete row by id before it says so (lib/auth/account-inactive).
   return { ok: false, status: 403, error: 'No membership found for this account' };
 }
 
