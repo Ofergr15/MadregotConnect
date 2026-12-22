@@ -870,6 +870,63 @@
               "$ref": "#/$defs/FeedActivity"
             }
           ]
+        },
+        "kudos": {
+          "type": "object",
+          "required": [
+            "givers",
+            "count"
+          ],
+          "properties": {
+            "givers": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Liker"
+              }
+            },
+            "count": {
+              "type": "number"
+            }
+          }
+        },
+        "latestComment": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/Comment"
+            }
+          ]
+        },
+        "ranTogether": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "athleteId",
+              "name",
+              "avatarUrl",
+              "itemId"
+            ],
+            "properties": {
+              "athleteId": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "avatarUrl": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "itemId": {
+                "type": "string"
+              }
+            }
+          }
         }
       }
     },
