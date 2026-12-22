@@ -152,7 +152,7 @@ const recordedFrom = (v: VersionRow) => (v as { source?: { kind?: string } | nul
  */
 async function everyPack(db: Db, v: VersionRow): Promise<VersionRow> {
   if (!recordedFrom(v) || !v.plan_id || v.athlete_id) return v;
-  const row = check(await db.from('weekly_plans').select('parsed_workouts').eq('id', v.plan_id).maybeSingle()) as { parsed_workouts?: any } | null;
+  const row = check(await db.from('weekly_plans').select('parsed_workouts').eq('id', v.plan_id).maybeSingle()) as { parsed_workouts?: { group1?: ParsedWeeklyPlan } } | null;
   const first = row?.parsed_workouts?.group1?.workouts;
   if (!Array.isArray(first) || !sameWeek(first, v.body?.workouts ?? [])) return v;
   const one = unifyPacks(row!.parsed_workouts);
@@ -160,7 +160,7 @@ async function everyPack(db: Db, v: VersionRow): Promise<VersionRow> {
 }
 /** Refuses a club week already sent whose packs one list can't hold (./from-packs). */
 async function assertOneWeek(db: Db, week: string) {
-  const rows = check(await db.from('weekly_plans').select('parsed_workouts, status, created_at').eq('coach_id', COACH_ID).eq('week_start_date', week).is('athlete_id', null).order('created_at', { ascending: false }).limit(1)) as any[];
+  const rows = check(await db.from('weekly_plans').select('parsed_workouts, status, created_at').eq('coach_id', COACH_ID).eq('week_start_date', week).is('athlete_id', null).order('created_at', { ascending: false }).limit(1)) as Array<{ parsed_workouts: unknown; status: string }> | null;
   const row = rows?.[0];
   if (row && SENT_STATUSES.has(row.status) && unifyPacks(row.parsed_workouts) === 'differ') throw new PacksDiffer();
 }
@@ -187,7 +187,7 @@ async function groupSeed(db: Db, week: string): Promise<ParsedWeeklyPlan | null>
   return legacyBody(data?.parsed_workouts);
 }
 /** A stored week as the builder's one list: the club's with every pack's pace, a trainee's seed with pack 1's. */
-function clubBody(pw: any): ParsedWeeklyPlan | null {
+function clubBody(pw: unknown): ParsedWeeklyPlan | null {
   const one = unifyPacks(pw);
   if (one === 'differ') throw new PacksDiffer();
   return one;
@@ -339,7 +339,7 @@ export async function requestRelease(db: Db, week: string, me: string, myName: s
  * people it shouldn't reach.
  */
 async function clubPackOf(db: Db): Promise<(groupId: string | null | undefined) => PaceGroupKey | null> {
-  const rows = (check(await db.from('groups').select('id, pace_profile, created_at').eq('coach_id', COACH_ID)) as any[]) || [];
+  const rows = (check(await db.from('groups').select('id, pace_profile, created_at').eq('coach_id', COACH_ID)) as Array<{ id: string; pace_profile: { marathonGoal?: string | number } | null; created_at: string | null }> | null) || [];
   const sources: PaceGroupSource[] = [...rows]
     .sort((a, b) => String(a.created_at ?? '').localeCompare(String(b.created_at ?? '')))
     .map((g) => ({ id: g.id, marathonGoal: g.pace_profile?.marathonGoal ?? null }));
@@ -438,7 +438,7 @@ export async function pushToAthletes(db: Db, v: VersionRow, athletes: any[]) {
   // The club week: each runner their own pack's paces, all three in the step's text, as every other
   // sender of it (lib/plans/watch-paces). A trainee's week is one person's and goes as written.
   const packs = v.athlete_id ? null : splitIntoGroups({ workouts });
-  const weekOf = (a: any) => (packs ? withGroupPaces(packs[(a.pack ?? 'group2') as PaceGroupKey].workouts, packs) : workouts);
+  const weekOf = (a: { pack?: PaceGroupKey | null }) => (packs ? withGroupPaces(packs[a.pack ?? 'group2'].workouts, packs) : workouts);
   const queue = [...athletes];
   const work = async () => {
     for (let a = queue.shift(); a; a = queue.shift()) {
