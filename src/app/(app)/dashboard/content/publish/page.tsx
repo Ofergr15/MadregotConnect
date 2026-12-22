@@ -21,6 +21,7 @@ import { closePreset, israelDateTime, israelLocalToIso } from '@/lib/survey-remi
 import { MIGRATION_164, MIGRATION_164_TEXT } from '@/lib/survey-messages';
 import { personMatches } from '@/lib/search/match';
 import { useContentLevels } from '@/components/content/use-hub';
+import { PEOPLE_NEED_PUSH, PEOPLE_NO_CIRCLE } from '@/lib/publish/reach';
 
 // ═════════════════════════════════════════════════════════════════════════════
 // לפרסם (mockup publish, C1–C3): a message, a cheer, a survey — each a post on the feed with
@@ -209,6 +210,7 @@ export default function PublishPage() {
         // Pin / more than one answer before 160 is in the database: said plainly, nothing was posted.
         if ((out as { error?: string }).error === MIGRATION_161) { setMsg({ ok: false, text: MIGRATION_TEXT }); return; }
         if ((out as { error?: string }).error === MIGRATION_164) { setMsg({ ok: false, text: MIGRATION_164_TEXT }); return; }
+        if ((out as { code?: string }).code === PEOPLE_NEED_PUSH.code) { setMsg({ ok: false, text: PEOPLE_NEED_PUSH.error }); return; }
         throw new Error();
       }
       const done = (await res.json().catch(() => ({}))) as { joinedAt?: string | null; draft?: boolean };
@@ -234,7 +236,10 @@ export default function PublishPage() {
   const surveyCloses = close.kind === 'none' ? null : israelLocalToIso(close.date, close.time);
   const closeOk = close.kind === 'none' || (!!surveyCloses && Date.parse(surveyCloses) > Date.now() + 5 * 60_000);
   const cleanOptions = options.map((o) => o.trim()).filter(Boolean);
-  const canSend = kind === 'message' ? !!text.trim() && (place === 'circle' || ((audience.mode === 'all' || (audience.mode === 'groups' ? audience.groupIds.length > 0 : audience.athleteIds.length > 0)) && (when === 'now' || !!at)))
+  // Named people: only the push reaches them alone. The feed post without it, and the circle, are the whole club's.
+  const peopleOnly = kind === 'message' && place !== 'circle' && audience.mode === 'people';
+  const tooWide = peopleOnly && place === 'both' ? PEOPLE_NO_CIRCLE.error : peopleOnly && !push ? PEOPLE_NEED_PUSH.error : null;
+  const canSend = kind === 'message' ? !tooWide && !!text.trim() && (place === 'circle' || ((audience.mode === 'all' || (audience.mode === 'groups' ? audience.groupIds.length > 0 : audience.athleteIds.length > 0)) && (when === 'now' || !!at)))
     : kind === 'cheer' ? !!who && !!(cheer ?? autoCheer).trim()
       : !!question.trim() && cleanOptions.length >= 2 && (sAudience.mode !== 'groups' || sAudience.groupIds.length === 1) && closeOk;
 
@@ -260,7 +265,7 @@ export default function PublishPage() {
       if (place === 'both') {
         // The circle first, quietly; the feed post (and its push, if on) is the send below.
         void (async () => {
-          await fetch('/api/admin/club-stories', { method: 'POST', headers: await bearerHeaders(), body: JSON.stringify({ ...toCircle, push: false }) }).catch(() => null);
+          await fetch('/api/admin/club-stories', { method: 'POST', headers: await bearerHeaders(), body: JSON.stringify({ ...toCircle, push: false, audience }) }).catch(() => null);
           void send('/api/admin/publish/message', { text, imageUrl, audience, push, scheduleAt: push && when === 'later' && at ? new Date(at).toISOString() : null, ...pinBody });
         })();
         return;
@@ -352,6 +357,7 @@ export default function PublishPage() {
               <Switch checked={push} onChange={setPush} activeColor="bg-[#1FA55B]" ariaLabel={t('pushLabel')} />
             </div>
           </div>
+          {tooWide && <p role="alert" className="px-1 text-13 font-bold leading-snug text-[#AD3838]">{tooWide}</p>}
           </>)}
           {canPin && <PinSetting on={pin} setOn={setPin} choice={pinChoice} setChoice={setPinChoice} date={pinDate} setDate={setPinDate} choices={['evening', 'day', '3d', 'week', 'date']} />}
           {place !== 'circle' && push && (
