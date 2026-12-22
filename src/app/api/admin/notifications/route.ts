@@ -12,6 +12,7 @@ import {
   type RoutableRole,
 } from '@/lib/notifications/routing';
 import { hasRole } from '@/lib/auth/roles';
+import { invalidateRoster } from '@/lib/coach/roster-cache';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -172,6 +173,7 @@ export async function PUT(request: Request) {
         { kind: body.kind, role: body.role, enabled: body.enabled, updated_at: new Date().toISOString() },
         { onConflict: 'kind,role' },
       );
+    invalidateRoster();
     if (error) {
       if (error.code === UNDEFINED_TABLE) {
         return NextResponse.json(

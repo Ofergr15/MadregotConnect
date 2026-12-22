@@ -11,6 +11,7 @@ import { nameProblem, normalizeDisplayName } from '@/lib/names/latin';
 import { historyImportStatus, readHistoryCursors, type HistoryImportStatus } from '@/lib/garmin/history-schedule';
 import { weekStartDayOf } from '@/lib/utils';
 import { cleanHiddenList, readDefaultHidden, writeDefaultHidden } from '@/lib/athletes/default-hidden';
+import { invalidateRoster } from '@/lib/coach/roster-cache';
 
 /** Columns the select string pulls that the client's inferred row type doesn't carry. */
 interface AthleteMeExtras {
@@ -354,6 +355,7 @@ export async function PUT(req: NextRequest) {
       }
     }
 
+    invalidateRoster(); // the name or picture the coach's roster shows
     if (error || !data) throw error || new Error('Update returned no row');
 
     // Height and weight (155) on their own write: a database without the columns keeps

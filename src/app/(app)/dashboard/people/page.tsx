@@ -69,7 +69,7 @@ function PeopleWall() {
   const params = useSearchParams();
   const [query, setQuery] = useState(() => params.get('q') ?? '');
   const [inviting, setInviting] = useState(() => params.get('invite') === '1');
-  const { data: needs } = useApi<{ join: number; joinOldestDays: number }>('/api/admin/needs-you');
+  const { data: needs } = useApi<{ join: number | null; joinOldestDays: number | null }>('/api/admin/needs-you');
   const [openId, setOpenId] = useState<string | null>(null);
 
   const today = data?.today ?? '';
@@ -107,7 +107,7 @@ function PeopleWall() {
         <Link href="/dashboard/onboarding-funnel?stage=approved" className="flex min-h-[54px] items-center gap-3 px-3.5 active:bg-page/60">
           <span className="grid h-[30px] w-[30px] place-items-center rounded-lg bg-[#5856d6] text-white"><Route className="h-4 w-4" /></span>
           <span className="min-w-0 flex-1"><span className="block text-[15.5px] font-medium text-ink-700">{t('rowApprove')}</span>
-            <span className="block text-[12.5px] text-ink-400">{needs?.join ? t('rowApproveSub', { n: needs.join, d: needs.joinOldestDays }) : t('rowApproveNone')}</span></span>
+            <span className="block text-[12.5px] text-ink-400">{needs?.join ? t('rowApproveSub', { n: needs.join, d: needs.joinOldestDays ?? 0 }) : needs && needs.join == null ? '—' : t('rowApproveNone')}</span></span>
           {!!needs?.join && <span className="rounded-full bg-accent-red px-2 text-[13px] font-bold leading-[20px] text-white tabular-nums">{needs.join}</span>}
           <ChevronLeft className="h-4 w-4 text-ink-300" />
         </Link>

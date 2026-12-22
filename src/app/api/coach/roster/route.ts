@@ -6,6 +6,7 @@ import { requireStaff } from '@/lib/auth/self-or-staff';
 import { computeRoster } from '@/lib/coach/roster-server';
 import { internalErrorBody } from '@/lib/api-error';
 import { isCalendarDate } from '@/lib/calendar-date';
+import { ROSTER_TAG } from '@/lib/coach/roster-cache';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -16,11 +17,12 @@ export const maxDuration = 60;
 // targets, Monday-week km, the attention flags (lib/coach/attention.ts) and the
 // club totals. Staff-only (requireStaff, from the verified session). The payload
 // is the whole club and the same for every staff member, so it is cached for two
-// minutes per week, like /api/coach/pulse.
+// minutes per week, like /api/coach/pulse. A staff save drops it at once: every writer
+// of what it shows calls invalidateRoster() (lib/coach/roster-cache.ts).
 const cached = unstable_cache(
   (week: string) => computeRoster(createServerClient(), { week: week || null }),
   ['coach-roster-v1'],
-  { revalidate: 120 },
+  { revalidate: 120, tags: [ROSTER_TAG] },
 );
 
 async function roster(week: string) {

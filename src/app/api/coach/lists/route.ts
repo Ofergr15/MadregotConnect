@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireStaff, requireStaffCaller } from '@/lib/auth/self-or-staff';
+import { invalidateRoster } from '@/lib/coach/roster-cache';
 
 export const dynamic = 'force-dynamic';
 
@@ -40,6 +41,7 @@ export async function POST(request: Request) {
     .insert({ name, note, created_by: caller.athleteId })
     .select('id, name, note')
     .single();
+  invalidateRoster();
   if (error) return NextResponse.json({ error: 'migration_pending' }, { status: 503 });
   return NextResponse.json({ list: data });
 }

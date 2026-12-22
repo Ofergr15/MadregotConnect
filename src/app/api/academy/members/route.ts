@@ -15,6 +15,7 @@ import {
 import { toBand, type AcademyBand } from '@/lib/academy/bands';
 import { isStaffRole, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isAcademyManager } from '@/lib/academy/pairing-server';
+import { isAcademyTrainee } from '@/lib/academy/trainee-rule';
 import { academyCoachIds } from '@/lib/academy/coaches';
 import { coachIdsByTrainee, coachesOf, coachesTrainee, hasTraineeCoachesTable } from '@/lib/academy/trainee-coaches';
 
@@ -150,7 +151,9 @@ export async function GET(request: Request) {
     }
     const coachNames = new Map<string, string>(rows.map((a) => [a.id, a.name]));
 
-    const academyRows = rows.filter((a) => a.is_academy);
+    // Everyone the screen lists: the trainees, and the applications still waiting for approval
+    // (`approved: false`), which this screen approves. Someone removed from the club is neither.
+    const academyRows = rows.filter((a) => a.is_academy && a.status !== 'removed');
     const members = isManager
       ? academyRows
       // Shared trainees included: every coach of a trainee sees them.
@@ -281,7 +284,7 @@ export async function GET(request: Request) {
       const hasGarmin = !!a.garmin_auth;
       const hasStrava = !!a.strava_auth;
       // `approved` predates the column guard above; absent means "not gated".
-      const approved = a.approved === undefined ? true : !!a.approved;
+      const approved = a.approved !== false;
       const planned = adh?.plannedCount ?? 0;
       const completed = adh?.completedCount ?? 0;
       const completionRate = completionRateOf(planned, completed);
@@ -343,14 +346,18 @@ export async function GET(request: Request) {
       };
     });
 
+    // Every NUMBER counts trainees only, by the rule stats, summary and trends use: a waiting
+    // application is counted once, in `pending.registrations`.
+    const trainees = result.filter((m) => m.approved);
+
     return NextResponse.json({
       weekStart,
       members: result.sort((x, y) => y.weekKm - x.weekKm || x.name.localeCompare(y.name)),
-      groups: rollupGroups(result),
-      coaches: rollupCoaches(result, coachRoster) as AcademyCoachSummary[],
+      groups: rollupGroups(trainees),
+      coaches: rollupCoaches(trainees, coachRoster) as AcademyCoachSummary[],
       // Doc p.2: a pack takes up to 20 (settings packCapacity) — the rollup says which is over.
-      bands: rollupBands(result, allBands, (await loadAcademySettings()).packCapacity),
-      team: rollupTeam(result),
+      bands: rollupBands(trainees, allBands, (await loadAcademySettings()).packCapacity),
+      team: rollupTeam(trainees),
       pending: {
         registrations: result.filter((m) => !m.approved).length,
         results: pendingResults,

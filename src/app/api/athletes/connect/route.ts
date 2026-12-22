@@ -4,6 +4,7 @@ import { isTestAccount } from '@/lib/athletes/test-accounts';
 import { COACH_ID } from '@/lib/constants';
 import { syncClubFollows } from '@/lib/follows/club-sync';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { invalidateRoster } from '@/lib/coach/roster-cache';
 
 /**
  * Public sign-up / invite redemption. Deliberately NOT session-gated as a
@@ -102,6 +103,7 @@ export async function POST(req: NextRequest) {
         .eq('id', athlete.id)
         .select('id, name, email, group_id')
         .single();
+      invalidateRoster();
 
       if (updateError) {
         return NextResponse.json({ error: 'Failed to save connection' }, { status: 500 });
@@ -180,6 +182,7 @@ export async function POST(req: NextRequest) {
         .eq('id', existing.id)
         .select('id, name, email, group_id')
         .single();
+      invalidateRoster();
 
       if (updateError) {
         return NextResponse.json({ error: 'Failed to save connection' }, { status: 500 });
@@ -224,6 +227,7 @@ export async function POST(req: NextRequest) {
       .insert(insertPayload)
       .select('id, name, email, group_id')
       .single();
+    invalidateRoster();
 
     if (createError) {
       return NextResponse.json({ error: 'Failed to create athlete' }, { status: 500 });

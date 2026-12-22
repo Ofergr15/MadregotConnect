@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { authError, requireSession } from '@/lib/auth-session';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { intakeLines } from '@/lib/join/intake';
+import { BACKFILL_SOURCE, onlyWaiting } from '@/lib/admin/waiting-requests';
 import { suggestGroup } from '@/lib/join/suggest-group';
 import { loadPackGoals } from './load';
 
@@ -23,15 +24,17 @@ export async function GET(request: Request) {
   if (!auth.user.canApprove) return NextResponse.json({ error: 'forbidden', code: 'forbidden' }, { status: 403 });
   try {
     const db = createServerClient();
-    const cols = 'id, email, full_name, group_id, created_at, intake';
+    const cols = 'id, email, full_name, group_id, created_at, intake, athlete_id';
     const pending = (select: string) =>
-      db.from('signup_requests').select(select).eq('status', 'pending').order('created_at', { ascending: true }).limit(PAGE_MAX);
+      db.from('signup_requests').select(select).eq('status', 'pending').neq('source', BACKFILL_SOURCE).order('created_at', { ascending: true }).limit(PAGE_MAX);
     let res = await pending(cols);
     // Before 131/158: no name, no intake — still a queue, just without suggestions.
-    if (res.error && isMissingColumn(res.error)) res = await pending('id, email, group_id, created_at');
+    if (res.error && isMissingColumn(res.error)) res = await pending('id, email, group_id, created_at, athlete_id');
     if (res.error) throw res.error;
     const groups = await loadPackGoals(db);
-    const rows = (res.data || []) as unknown as Array<{ id: string; email: string; full_name?: string | null; group_id: string | null; created_at: string; intake?: unknown }>;
+    const page = (res.data || []) as unknown as Array<{ id: string; email: string; athlete_id?: string | null; full_name?: string | null; group_id: string | null; created_at: string; intake?: unknown }>;
+    // The same people the badge counts (lib/admin/waiting-requests).
+    const rows = await onlyWaiting(db, page);
     return NextResponse.json({
       requests: rows.map((r) => ({
         id: r.id,
@@ -42,7 +45,7 @@ export async function GET(request: Request) {
         intake: intakeLines(r.intake),
         suggestion: suggestGroup(r.intake, groups),
       })),
-      truncated: rows.length === PAGE_MAX,
+      truncated: page.length === PAGE_MAX,
     });
   } catch (err) {
     console.error('GET /api/admin/join-requests failed:', err);

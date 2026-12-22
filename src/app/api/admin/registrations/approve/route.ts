@@ -6,6 +6,7 @@ import { APP_URL, COACH_ID } from '@/lib/constants';
 import { authError, requireSession } from '@/lib/auth-session';
 import { ONBOARDING_V2_FOR_ALL, joinLinkV2 } from '@/lib/install/flag';
 import { whatsappNumber } from '@/lib/email/academy-new-applicant';
+import { invalidateRoster } from '@/lib/coach/roster-cache';
 
 /**
  * The name and phone the v2 form asked for (migration 131), for the queue's
@@ -280,6 +281,8 @@ export async function POST(request: Request) {
       await unclaim();
       throw athleteWriteError;
     }
+
+    invalidateRoster();
 
     // The request was closed by the claim above; the athlete it now belongs to goes on it.
     // A row this approval took over (it existed already) is not this request's to sign in

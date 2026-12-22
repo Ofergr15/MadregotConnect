@@ -65,11 +65,13 @@ export function ClubWeekTiles({
   week,
   deliverySuccessRate,
 }: {
-  week: ClubWeek | undefined;
+  /** undefined = still loading; null = the server could not read it. */
+  week: ClubWeek | null | undefined;
   deliverySuccessRate: number | null | undefined;
 }) {
   const t = useTranslations('controlRoom');
 
+  if (week === null) return null;
   if (!week) {
     return (
       <section className="grid grid-cols-2 gap-2.5" aria-busy="true">

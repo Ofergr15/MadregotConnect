@@ -8,6 +8,7 @@ import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isCoreRunner } from '@/lib/core-runner';
 import { readMaintenance } from '@/lib/maintenance';
 import { isBlockedByMaintenance } from '@/lib/admin/entry-queue';
+import { invalidateRoster } from '@/lib/coach/roster-cache';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -263,6 +264,7 @@ export async function DELETE(request: Request) {
 
     // Delete the athlete record
     const { error } = await supabase.from('athletes').delete().eq('id', id);
+    invalidateRoster();
     if (error) throw error;
 
     return NextResponse.json({ success: true });

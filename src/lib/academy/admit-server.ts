@@ -20,6 +20,7 @@ import { coachIdsOf, hasTraineeCoachesTable, joinHebrewList } from './trainee-co
 import { academyThreadUrl, academySetupUrl } from './deep-links';
 import { applyAcademyMembership } from './membership-server';
 import { holdsAcademyCoachRole } from '@/lib/academy/coaches';
+import { invalidateRoster } from '@/lib/coach/roster-cache';
 
 /**
  * The funnel's two outward actions: send somebody the form, and let them in.
@@ -259,6 +260,7 @@ export async function acceptAction(id: string, caller: VerifiedCaller, body: any
     });
   }
   const { error: updateError } = await supabase.from('athletes').update(updates).eq('id', athlete.id);
+  invalidateRoster();
   if (updateError) {
     console.error('Accept: athlete update failed:', updateError);
     await unclaim();

@@ -4,6 +4,7 @@ import { israelToday } from '@/lib/utils';
 import { getValidStravaToken } from './enrich';
 import type { StravaTokens } from './client';
 import { stravaApiFetch } from '@/lib/outbound/strava-gateway';
+import { invalidateRoster } from '@/lib/coach/roster-cache';
 
 // A member's Strava photo, kept current. The avatar URL is written only when someone
 // signs in with Strava (api/strava/callback), and Strava's CDN serves a photo's URL
@@ -60,6 +61,7 @@ export async function refreshStaleStravaAvatars(supabase: SupabaseClient, now = 
       const photo = res.ok ? pickStravaPhoto(await res.json()) : null;
       // No photo any more: drop the dead URL, so the initials are the answer rather than a 403.
       await supabase.from('athletes').update({ avatar_url: photo }).eq('id', r.id);
+      invalidateRoster();
       updated += 1;
     } catch {
       failed += 1;

@@ -6,6 +6,7 @@ import { REMOVED_STATUS, entryHandles } from '@/lib/admin/entry-queue';
 import { hasRole } from '@/lib/auth/roles';
 import { hasDeletedAddress } from '@/lib/account/deleted-proof';
 import { DELETED_NO_RESTORE } from '@/lib/admin/entry-queue';
+import { invalidateRoster } from '@/lib/coach/roster-cache';
 
 export const dynamic = 'force-dynamic';
 
@@ -78,6 +79,7 @@ export async function POST(request: Request) {
       .from('athletes')
       .update({ status: restoring ? 'active' : REMOVED_STATUS })
       .eq('id', athleteId);
+    invalidateRoster();
     if (error) throw error;
 
     // Their exemption from an open maintenance window goes with them. Leaving it

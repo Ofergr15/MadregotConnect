@@ -10,6 +10,7 @@ import { acceptAction, inviteAction } from '@/lib/academy/admit-server';
 import { clubMatchesFor, readRosterForMatching } from '@/lib/academy/link-server';
 import { holdsAcademyCoachRole } from '@/lib/academy/coaches';
 import { coachIdsByTrainee, hasTraineeCoachesTable } from '@/lib/academy/trainee-coaches';
+import { invalidateRoster } from '@/lib/coach/roster-cache';
 
 export const dynamic = 'force-dynamic';
 
@@ -605,9 +606,11 @@ export async function PATCH(request: Request) {
       let removedDuplicate = false;
       if (previous && previous.approved !== true && previous.onboarding_status === 'academy_pending') {
         const { error: deleteError } = await supabase.from('athletes').delete().eq('id', previousId);
+        invalidateRoster();
         if (!deleteError) removedDuplicate = true;
         else {
           const { error: removeError } = await supabase.from('athletes').update({ status: 'removed' }).eq('id', previousId);
+          invalidateRoster();
           removedDuplicate = !removeError;
         }
       }

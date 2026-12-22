@@ -5434,7 +5434,7 @@
     "admin.needs-you": {
       "method": "GET",
       "path": "/api/admin/needs-you",
-      "note": "Staff only. \"מחכה לך\" counts: join requests waiting (and the oldest's age in days, 0 when none) and new app reports (feedback status new).",
+      "note": "Staff only. \"מחכה לך\" counts: join requests waiting (and the oldest's age in days, 0 when none) and new app reports (feedback status new). null = that read failed (not known), never a 0. Who counts as waiting is the rule GET /api/admin/registrations lists by (lib/admin/waiting-requests).",
       "response": {
         "type": "object",
         "required": [
@@ -5444,13 +5444,13 @@
         ],
         "properties": {
           "join": {
-            "type": "number"
+            "type": ["number", "null"]
           },
           "joinOldestDays": {
-            "type": "number"
+            "type": ["number", "null"]
           },
           "reports": {
-            "type": "number"
+            "type": ["number", "null"]
           }
         }
       }
@@ -6361,7 +6361,7 @@
     "admin.overview": {
       "method": "GET",
       "path": "/api/admin/overview",
-      "note": "d0112 \"מחכה לך\" setup row (attention.unfinishedOnboarding). Staff only. A count whose table/column is not migrated yet is null (the row hides); any other read error counts 0. nextWeekStart is the plan week after the current one (YYYY-MM-DD). week is the Sunday club week so far; appOpeners null when PostHog is not configured.",
+      "note": "d0112 \"מחכה לך\" setup row (attention.unfinishedOnboarding). Staff only. A number whose read failed, or whose table/column is not migrated yet, is null (the row hides), never 0; week is null as a whole. nextWeekStart is the plan week after the current one (YYYY-MM-DD). week is the Sunday club week so far; appOpeners null when PostHog is not configured.",
       "response": {
         "type": "object",
         "required": [
@@ -6403,7 +6403,7 @@
                 "type": "string"
               },
               "nextWeekPublished": {
-                "type": "boolean"
+                "type": ["boolean", "null"]
               }
             }
           },
@@ -6416,10 +6416,10 @@
             ],
             "properties": {
               "athleteCount": {
-                "type": "number"
+                "type": ["number", "null"]
               },
               "groupCount": {
-                "type": "number"
+                "type": ["number", "null"]
               },
               "deliverySuccessRate": {
                 "type": [
@@ -6442,7 +6442,7 @@
             }
           },
           "week": {
-            "type": "object",
+            "type": ["object", "null"],
             "required": [
               "weekStart",
               "members",

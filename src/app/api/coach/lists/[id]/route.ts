@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
+import { invalidateRoster } from '@/lib/coach/roster-cache';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,6 +23,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
   const res = body.member
     ? await db.from('athlete_list_members').upsert({ list_id: id, athlete_id: athleteId }, { onConflict: 'list_id,athlete_id' })
     : await db.from('athlete_list_members').delete().eq('list_id', id).eq('athlete_id', athleteId);
+  invalidateRoster();
   if (res.error) return NextResponse.json({ error: 'Failed to update list', details: res.error.message }, { status: 500 });
   return NextResponse.json({ ok: true });
 }
@@ -33,6 +35,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
   const { id } = await params;
   const db = createServerClient();
   const { error } = await db.from('athlete_lists').delete().eq('id', id);
+  invalidateRoster();
   if (error) return NextResponse.json({ error: 'Failed to delete list' }, { status: 500 });
   return NextResponse.json({ ok: true });
 }

@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { ownLogins } from '@/lib/admin/logins';
+import { invalidateRoster } from '@/lib/coach/roster-cache';
 
 // Removing a member, the two ways (Ofer 10-21: "soft, and a sweeping delete so they're
 // in nothing — with a confirmation first"). Pure lists and the two operations; the route
@@ -55,6 +56,7 @@ export async function softRemove(db: SupabaseClient, athleteId: string): Promise
   // removed_at (migration 209) dates the leave for the club's numbers; before it is pasted, without it.
   let { error } = await db.from('athletes').update({ ...patch, removed_at: new Date().toISOString() }).eq('id', athleteId);
   if (missing(error)) ({ error } = await db.from('athletes').update(patch).eq('id', athleteId));
+  invalidateRoster();
   if (error) return { ok: false, error: error.message };
   await db.from('push_subscriptions').delete().eq('athlete_id', athleteId);
   return { ok: true };
@@ -75,6 +77,7 @@ export async function purgeAthlete(db: SupabaseClient, a: { id: string; email: s
     if (data?.length) removed[table] = (removed[table] ?? 0) + data.length;
   }
   const { error } = await db.from('athletes').delete().eq('id', a.id);
+  invalidateRoster();
   if (error) return { ok: false, error: error.message, removed, failed, authUsers: 0 };
   // Their login: the real address, and the synthetic one a Strava sign-in made.
   // Never one another row still signs in with (lib/admin/logins).

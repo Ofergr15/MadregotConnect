@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
 import { pickAthleteRow, stravaIdFromAuthEmail } from '@/lib/auth/athlete-identity';
 import { isRemoved } from '@/lib/admin/entry-queue';
+import { invalidateRoster } from '@/lib/coach/roster-cache';
 
 // Every athlete field any branch below needs, so the table is read once.
 const ATHLETE_COLUMNS =
@@ -239,6 +240,7 @@ export async function POST(req: NextRequest) {
       }
       if (anyAthlete.status !== 'active') {
         await supabase.from('athletes').update({ status: 'active' }).eq('id', anyAthlete.id);
+        invalidateRoster();
       }
       return NextResponse.json({
         role: anyAthlete.role || 'runner',
@@ -288,6 +290,7 @@ export async function POST(req: NextRequest) {
         ...(avatarUrl ? { avatar_url: avatarUrl } : {}),
         ...(defaultCoach ? { coach_id: defaultCoach.id } : {}),
       }, { onConflict: 'email', ignoreDuplicates: true });
+    invalidateRoster();
 
     // Email notification moved to /api/athletes/connect — fires only after
     // Garmin auth completes or user presses "I'll connect later"

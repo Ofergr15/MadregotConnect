@@ -21,7 +21,8 @@ import { WeekSetupGlance } from '@/components/week-setup/WeekSetupGlance';
 // bottom. Coaches keep the classic Management page (coach-tools).
 // ═════════════════════════════════════════════════════════════════════════════
 
-interface NeedsYou { join: number; joinOldestDays: number; reports: number }
+/** null = that read failed: not known, so nothing is shown rather than a 0. */
+interface NeedsYou { join: number | null; joinOldestDays: number | null; reports: number | null }
 
 /**
  * Every place reachable from here, for the search. Copy lives in messages/{he,en}.json under

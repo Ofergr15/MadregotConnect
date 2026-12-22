@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { invalidateRoster } from '@/lib/coach/roster-cache';
 
 /**
  * Fold a duplicate athlete row into the real one, at runtime.
@@ -48,6 +49,7 @@ export async function mergeAthleteRows(
       p_reason: input.reason,
       p_require_synthetic_dup: !input.allowRealEmailDuplicate,
     });
+    invalidateRoster();
     if (error) {
       // 42883 = the function does not exist, i.e. migration 097 has not been
       // applied to this environment yet. Worth its own line in the log: the

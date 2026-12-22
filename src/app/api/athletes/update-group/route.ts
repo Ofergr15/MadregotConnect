@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { syncClubFollows } from '@/lib/follows/club-sync';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { invalidateRoster } from '@/lib/coach/roster-cache';
 
 /**
  * Sets an athlete's pace group during sign-up. Session-gated since 2026-11-22: its
@@ -97,6 +98,7 @@ export async function POST(req: NextRequest) {
       .eq('id', athlete.id)
       .select('id, name, email, group_id')
       .single();
+    invalidateRoster();
 
     if (updateError) {
       return NextResponse.json({ error: 'Failed to update' }, { status: 500 });

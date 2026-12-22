@@ -58,10 +58,11 @@ describe('POST /api/athletes contract', () => {
     await post({ name: 'N', email: 'N@example.test' });
     expect(mails).toHaveLength(1);
   });
-  it('FINDING: a duplicate email is 500 "Failed to create invitation" (unique violation), not 409', async () => {
+  it('a duplicate email is 409 email_exists, says nothing about who it is, and mails nobody', async () => {
     await post({ name: 'A', email: 'dup@example.test' });
-    const r = await post({ name: 'B', email: 'DUP@example.test' });
-    expect(r).toEqual({ status: 500, body: { error: 'Failed to create invitation' } });
+    const r = await post({ name: 'B', email: 'DUP@example.test', sendEmail: true });
+    expect(r).toEqual({ status: 409, body: { error: 'This email is already in the club', code: 'email_exists' } });
+    expect(mails).toHaveLength(0);
     expect(db.tables.athletes).toHaveLength(1);
   });
   it('publicLink:true makes a placeholder invited row and returns only {inviteLink}', async () => {

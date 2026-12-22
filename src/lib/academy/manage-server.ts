@@ -20,6 +20,7 @@ import {
   type AcademyPeopleResponse, type AddableMember, type ApplicantRow, type BulkRequest, type DeleteRefusal,
   type HistoryRow, type PendingApplicant,
 } from './manage';
+import { invalidateRoster } from '@/lib/coach/roster-cache';
 
 /**
  * The Israel calendar day of a stored timestamp ('' for none). The undo compared the UTC date
@@ -287,6 +288,7 @@ export async function runBulk(req: BulkRequest, caller: VerifiedCaller): Promise
       const today = israelToday();
       if (!row.is_academy || row.academy_joined_on !== today) { results.push({ athleteId: id, ok: false, error: 'not_undoable' }); continue; }
       const { error } = await supabase.from('athletes').update({ is_academy: false, academy_joined_on: null, academy_coach_id: null }).eq('id', id).eq('coach_id', COACH_ID);
+      invalidateRoster();
       if (error) { results.push({ athleteId: id, ok: false, error: 'write_failed' }); continue; }
       await supabase.from('academy_trainee_coaches').delete().eq('athlete_id', id);
       await supabase.from('academy_coach_history').delete().eq('athlete_id', id).eq('started_on', today);
@@ -353,6 +355,7 @@ export async function runBulk(req: BulkRequest, caller: VerifiedCaller): Promise
       // Their coaches BEFORE the pairing ends, so each is told (launch N13).
       const leaving = await coachIdsOf(supabase, id, row.academy_coach_id ?? null).catch(() => [] as string[]);
       const { error } = await supabase.from('athletes').update({ is_academy: false }).eq('id', id).eq('coach_id', COACH_ID);
+      invalidateRoster();
       if (error) { results.push({ athleteId: id, ok: false, error: 'write_failed' }); continue; }
       await applyAcademyMembership(supabase, id, false);
       for (const c of leaving) pushTo(fromCoaches, c, row.name);
@@ -374,6 +377,7 @@ export async function runBulk(req: BulkRequest, caller: VerifiedCaller): Promise
     const update: Record<string, unknown> = { is_academy: true };
     if (req.bandId) update.academy_band_id = req.bandId;
     const { error } = await supabase.from('athletes').update(update).eq('id', id).eq('coach_id', COACH_ID);
+    invalidateRoster();
     if (error) { results.push({ athleteId: id, ok: false, error: 'write_failed' }); continue; }
     await applyAcademyMembership(supabase, id, true);
     // 'add' with a set: every coach at once, the same write as "שיבוץ מאמנים".
@@ -592,6 +596,7 @@ export async function deleteApplication(p: { athleteId: string | null; candidate
       .eq('coach_id', COACH_ID)
       .eq('approved', false)
       .eq('onboarding_status', 'academy_pending');
+    invalidateRoster();
     if (error) return NextResponse.json({ error: 'Failed to delete the account' }, { status: 500 });
   }
   return NextResponse.json({ ok: true, athleteId, candidateId });
