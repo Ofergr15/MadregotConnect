@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { computeSetupState } from '@/lib/onboarding/setup-tasks';
 import { kitSizeSetupInput } from '@/lib/kit-sizes';
 import { createServerClient } from '@/lib/supabase/server';
-import { requireStaff } from '@/lib/auth/self-or-staff';
+import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { COACH_ID } from '@/lib/constants';
 import { israelToday } from '@/lib/utils';
 import { REPORT_RUN_TYPES, runDateOf } from '@/lib/reports/last-7-days';
@@ -10,6 +10,8 @@ import { optionalSetupLeft, type Person } from '@/lib/admin/people';
 import { REMOVED_STATUS } from '@/lib/admin/entry-queue';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { PUSH_DEAD_DAYS, pushLooksDead, type DeviceReceipt } from '@/lib/push-health';
+import { lifecycleOn } from '@/lib/lifecycle/server';
+import { tenureOf, type Tenure } from '@/lib/lifecycle/tenure';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -25,6 +27,10 @@ export const revalidate = 0;
 // Four reads, all in parallel. The runs read is bounded to 60 days and reduced to
 // "latest run day" here; somebody quiet for longer than that reads as "no run in
 // 60 days", which is the same answer for an admin.
+//
+// member_lifecycle (flag, off by default, per caller): each person also carries
+// `tenureMonths`, `tenureSince` (Israel date) and `tenureBasis` — additive, so an
+// older client reads the same list. Off = the answer as before.
 // ═════════════════════════════════════════════════════════════════════════════
 
 /** Same exclusion as /api/admin/overview: the admin account is not a member. */
@@ -80,12 +86,33 @@ function setupSummary(a: AthleteRow, pushCount: number) {
   return { setupLeft, setupDone: !!a.onboarding_completed_at || setupLeft.length === 0 };
 }
 
+/**
+ * Tenure ("איתנו X חודשים") per member, lib/lifecycle/tenure.ts. `null` when the read fails: the list then goes
+ * out without the fields rather than with wrong ones. Removed members are not on this list, so the end is today.
+ */
+async function readTenures(supabase: ReturnType<typeof createServerClient>): Promise<Map<string, Tenure | null> | null> {
+  const { data, error } = await supabase
+    .from('athletes')
+    .select('id, created_at, approved_at, is_academy, academy_joined_on')
+    .eq('coach_id', COACH_ID)
+    .or(NOT_ADMIN);
+  if (error) return null;
+  const now = new Date();
+  const out = new Map<string, Tenure | null>();
+  for (const a of (data || []) as Array<{ id: string; created_at: string | null; approved_at: string | null; is_academy: boolean | null; academy_joined_on: string | null }>) {
+    out.set(a.id, tenureOf({ createdAt: a.created_at, approvedAt: a.approved_at, isAcademy: a.is_academy, academyJoinedOn: a.academy_joined_on }, now));
+  }
+  return out;
+}
+
 export async function GET(request: Request) {
   try {
-    const denied = await requireStaff(request);
+    const { denied, caller } = await requireStaffCaller(request);
     if (denied) return denied;
 
     const supabase = createServerClient();
+    // member_lifecycle (flag, off by default): tenure per member, read on its own so the list above never depends on it.
+    const tenureRead = lifecycleOn(supabase, caller.athleteId).then((on) => (on ? readTenures(supabase) : null)).catch(() => null);
     const since = new Date(Date.now() - RUN_WINDOW_DAYS * 24 * 60 * 60 * 1000).toISOString();
 
     const [athletes, groups, runs, pushes, recentSends, boots] = await Promise.all([
@@ -217,7 +244,15 @@ export async function GET(request: Request) {
       extraRoles: a.extra_roles ?? [],
     }));
 
-    return NextResponse.json({ today: israelToday(), people });
+    const tenures = await tenureRead;
+    const withTenure = tenures
+      ? people.map((p) => {
+        const t = tenures.get(p.id) ?? null;
+        return { ...p, tenureMonths: t?.months ?? null, tenureSince: t?.since ?? null, tenureBasis: t?.basis ?? null };
+      })
+      : people;
+
+    return NextResponse.json({ today: israelToday(), people: withTenure });
   } catch (error) {
     console.error('Failed to build people list:', error);
     return NextResponse.json({ error: 'Failed to build people list' }, { status: 500 });

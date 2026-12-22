@@ -4,6 +4,7 @@ import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { clearMaintenanceCache, readMaintenance } from '@/lib/maintenance';
 import { REMOVED_STATUS, entryHandles } from '@/lib/admin/entry-queue';
 import { hasRole } from '@/lib/auth/roles';
+import { recordIfLifecycleOn } from '@/lib/lifecycle/server';
 
 export const dynamic = 'force-dynamic';
 
@@ -91,6 +92,16 @@ export async function POST(request: Request) {
         allowlistTrimmed = true;
       }
     }
+
+    // member_lifecycle (flag, per caller): one history row (migration 458), best effort. `removed` / `restored`, not
+    // `left` / `returned`: the queue is where somebody who never got in is taken out, which is not leaving the club.
+    await recordIfLifecycleOn(supabase, caller.athleteId, {
+      athleteId,
+      kind: restoring ? 'restored' : 'removed',
+      byAthleteId: caller.athleteId,
+      actorEmail: caller.email,
+      meta: { via: 'entry-queue' },
+    });
 
     console.log(
       `[entry-queue] ${caller.email} ${restoring ? 'restored' : 'removed'} athlete ${athleteId} (${athlete.name})`,
