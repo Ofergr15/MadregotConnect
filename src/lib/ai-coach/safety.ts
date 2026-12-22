@@ -56,7 +56,7 @@ const EMERGENCY: RegExp[] = [
 ];
 
 const DISTRESS: RegExp[] = [
-  en("(?:can't|cant|cannot) go on (?:any ?more|like this)|(?:everything|it all|life) (?:feels|is|seems) (?:so |completely |totally )?(?:pointless|meaningless|hopeless)|(?:cry|crying|cried) (?:every (?:day|night)|all the time|all day|myself to sleep)"),
+  en("(?:can't|cant|cannot) go on (?:like this|any ?more)|(?:everything|it all|life) (?:feels|is|seems) (?:so |completely |totally )?(?:pointless|meaningless|hopeless)|(?:cry|crying|cried) (?:every (?:day|night)|all the time|all day|myself to sleep)"),
   he('אין (?:לי )?(?:יותר )?(?:טעם|משמעות) לכ(?:לום|ל|ול)|(?:ה?כו?ל|הכל) (?:חסר טעם|חסר משמעות|אבוד)|(?:בוכה|בכיתי) (?:כל (?:ה)?(?:יום|לילה|הזמן)|בלי הפסקה)'),
   en("hate my life|can't take (?:it|this) any ?more|cant take (?:it|this) any ?more|nobody (?:cares|would care|would notice)(?: about me| if i)?|want to give up on everything|(?:mental|nervous) breakdown"),
   he('שונא(?:ת)? את החיים(?: שלי)?|נמאס לי מה?כו?ל|אין לי (?:יותר )?כוח לכלום|לא (?:יכול|יכולה|מסוגל|מסוגלת) יותר(?=$|[.!?,])|(?:אף אחד|לאף אחד) לא (?:אכפת|איכפת)(?: לו)?(?: ממני)?|מרגיש(?:ה)? (?:חסר(?:ת)? ערך|אבוד(?:ה)?|לבד בעולם)|התמוטטות (?:עצבים|נפשית)'),
