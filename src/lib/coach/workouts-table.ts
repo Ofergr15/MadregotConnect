@@ -11,7 +11,10 @@
  *  - what the runner hid on the run (`payload.hiddenFields` on its feed item) stays hidden
  *    here too: pace hidden → no pace and no plan %, heart rate hidden → no HR. Applied
  *    BEFORE sorting, so the order cannot give a hidden value away. A failed read of those
- *    flags hides both (unknown never publishes).
+ *    flags hides both (unknown never publishes);
+ *  - load: the stored ⚡ of the page's runs (./workouts-load), only for the runners whose load the caller may already
+ *    read (`loadIds`, the academy's `mayCoach` line); null for anyone else, and on a run with a hidden pace or HR,
+ *    since the load is made of them.
  */
 
 import type { createServerClient } from '@/lib/supabase/server';
@@ -24,6 +27,7 @@ import { withoutTwins } from '@/lib/academy/twins';
 import { loadFeedPlanVerdicts, type VerdictActivityRow } from '@/lib/feed/plan-verdicts';
 import { readHiddenFields } from '@/lib/feed/project';
 import { isRosterMember, readAthletes } from './roster-server';
+import { storedRunLoads } from './workouts-load';
 
 type Db = ReturnType<typeof createServerClient>;
 
@@ -53,6 +57,8 @@ export interface WorkoutRow {
   /** The feed ring's score, 0..100; null when ungraded, not graded on this page, or pace hidden. */
   planPct: number | null;
   source: string | null;
+  /** The run's stored load (עומס); null when none is stored, it is hidden, or the caller may not read this runner's. */
+  load: number | null;
 }
 
 export interface WorkoutsQuery {
@@ -172,7 +178,8 @@ async function planScores(db: Db, rows: ActivityRow[], viewerId: string | null):
 export async function computeWorkoutsTable(
   db: Db,
   q: WorkoutsQuery,
-  opts: { scope: Set<string> | null; viewerId: string | null },
+  /** `loadIds`: the runners whose load the caller may read. null = everyone in scope; unset = nobody. */
+  opts: { scope: Set<string> | null; viewerId: string | null; loadIds?: Set<string> | null },
 ): Promise<WorkoutsPayload> {
   const empty = (total = 0): WorkoutsPayload => ({ meta: { ...q, total, pages: Math.max(1, Math.ceil(total / q.pageSize)) }, rows: [] });
   const [{ rows: athleteRows }, groupsRes] = await Promise.all([readAthletes(db), db.from('groups').select('id, name')]);
@@ -229,6 +236,7 @@ export async function computeWorkoutsTable(
       hr: h?.has('heart_rate') || r.average_hr == null ? null : Math.round(Number(r.average_hr)),
       planPct: null,
       source: r.source ?? null,
+      load: null,
     };
   });
   const gradeable = (ids: string[]) => ids.filter((id) => !hidden.get(id)?.has('pace')).map((id) => byId.get(id)!);
@@ -244,5 +252,12 @@ export async function computeWorkoutsTable(
     const scores = await planScores(db, gradeable(page.map((r) => r.activityId)), opts.viewerId);
     page = page.map((r) => ({ ...r, planPct: scores.get(r.activityId) ?? null }));
   }
+  const mayLoad = (r: WorkoutRow) => {
+    const h = hidden.get(r.activityId);
+    return (opts.loadIds === null || !!opts.loadIds?.has(r.athleteId)) && !h?.has('pace') && !h?.has('heart_rate');
+  };
+  // Best effort: a failed read costs the column, not the table.
+  const loads = await storedRunLoads(db, page.filter(mayLoad).map((r) => byId.get(r.activityId)!)).catch(() => new Map<string, number>());
+  page = page.map((r) => ({ ...r, load: loads.get(r.activityId) ?? null }));
   return { meta: { ...q, total, pages: Math.max(1, Math.ceil(total / q.pageSize)) }, rows: page };
 }

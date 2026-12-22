@@ -246,7 +246,7 @@ interface LightAct {
  * Two or more entries, so a single whole-run lap still reads as the average. Only the
  * second element of each array is selected, never the laps themselves.
  */
-async function lapsArrived(supabase: Db, ids: string[]): Promise<Set<string>> {
+export async function lapsArrived(supabase: Db, ids: string[]): Promise<Set<string>> {
   const out = new Set<string>();
   for (let i = 0; i < ids.length; i += 200) {
     const { data, error } = await withRetry(() => supabase
@@ -300,7 +300,7 @@ function priceAll(
 }
 
 /** What the stale rule expects a row's basis to be: the test valid that day (none for a non-run). */
-function expectedBasis(act: { start_time: string; activity_type: string | null }, tests: TestPoint[]): ExpectedBasis {
+export function expectedBasis(act: { start_time: string; activity_type: string | null }, tests: TestPoint[]): ExpectedBasis {
   if (!isRunType(act.activity_type)) return null;
   const t = thresholdOn(activityLocalDateStr(act.start_time), tests);
   return t ? { date: t.date, thresholdSec: t.thresholdSec } : null;
