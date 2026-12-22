@@ -52,7 +52,7 @@ function fakeDb(answer: (q: Q) => Res) {
     const f = (name: string) => (...a: unknown[]) => { q.filters.push(`${name}:${a.map(String).join(',')}`); return b; };
     const b: Record<string, unknown> = {
       select: (cols: string) => { if (q.op === 'select') q.cols = cols; return b; },
-      eq: f('eq'), not: f('not'), like: f('like'), gte: f('gte'), order: f('order'), limit: f('limit'), range: f('range'),
+      eq: f('eq'), in: f('in'), not: f('not'), like: f('like'), gte: f('gte'), order: f('order'), limit: f('limit'), range: f('range'),
       insert: (p: unknown) => { q.op = 'insert'; q.payload = p; return b; },
       update: (p: unknown) => { q.op = 'update'; q.payload = p; return b; },
       upsert: (p: unknown) => { q.op = 'upsert'; q.payload = p; return b; },
@@ -169,6 +169,14 @@ describe('runDetectors: what the detectors are fed', () => {
     const events = fedWith.clientError[0] as Array<{ id: string }>;
     expect(events.map((e) => e.id)).toEqual(['e1']);
     expect(fedWith.stuck[1]).toBe('9.9.9');
+  });
+
+  it('reads detector kinds only: tester trace rows (native_trace) never reach the detectors', async () => {
+    const db = fakeDb(tables().answer);
+    await runDetectors(db.client);
+    const read = db.calls.find((c) => c.table === 'client_events' && c.op === 'select');
+    expect(read?.filters).toContain('in:kind,error,api_error,blank,form_abandon,boot');
+    expect(read?.filters.join(' ')).not.toMatch(/screen_view|api_result/);
   });
 });
 

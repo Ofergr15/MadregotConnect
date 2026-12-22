@@ -14,6 +14,7 @@ the counts in the logs (or call the route with the cron bearer), then switch it 
 | `scheduled_notifications` | `updated_at` | 400 days | status `sent` or `cancelled`, not `recurring` | idempotency ledger rows (`url` like `#ledger:%`), drafts, scheduled, recurring |
 | `push_deliveries` | `sent_at` | 90 days | — | — |
 | `client_events` | `created_at` | 90 days | — | — |
+| `client_events` (trace kinds) | `created_at` | 14 days | kind `screen_view` / `action` / `api_result` / `flag_snapshot` / `app_version` | — |
 | `ai_coach_messages` | `created_at` | 90 days | — | owner decision 17.12 (may hold health details) |
 | `email_log` | `created_at` | 365 days | status not `bounced` / `complained` | bounces and complaints |
 | `race_positions` | `at` | 2 days | — | — |
@@ -21,6 +22,10 @@ the counts in the logs (or call the route with the cron bearer), then switch it 
 | `login_handoffs` | `expires_at` | 7 days | — | — |
 
 ## Why these windows
+
+- **Client events, trace kinds, 14 days.** The tester session trace (flag `native_trace`, migration 459)
+  is read only by the staff session-trace route (owner + admin). Two weeks covers a test round; the
+  detector kinds keep their 90 days. Like every rule here it deletes nothing until `RETENTION_PURGE=on`.
 
 - **Notifications, 400 days.** The inbox reads the newest 150 sent rows; anything deduplicated per
   year (birthdays) must still see last year's row, hence a bit over a year. Ledger rows are *how* a
