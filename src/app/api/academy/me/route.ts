@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 import { pricingRows } from '@/lib/academy/coach-baseline';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
-import { activityLocalDateStr, addDaysToDateStr, israelToday, planWeekStartOf, shiftWeekStart } from '@/lib/utils';
+import { addDaysToDateStr, israelToday, planWeekStartOf, shiftWeekStart } from '@/lib/utils';
 import { computeAcademyWeekAdherence, computeAthleteWeekHistory, sundayOf } from '@/lib/academy/report';
 import { loadPlanBasis } from '@/lib/academy/book-server';
 import { sessionSize } from '@/lib/academy/book-steps';
@@ -33,10 +33,7 @@ import {
 } from '@/lib/academy/trainee-home';
 
 import { internalErrorBody } from '@/lib/api-error';
-import { isFeatureEnabled } from '@/lib/features/server';
-import { STRENGTH_TYPE } from '@/lib/activities/kinds';
-import { isStrengthSession, strengthVerdicts, type StrengthDay, type StrengthVerdict } from '@/lib/activities/strength-adherence';
-import { classifyWorkout } from '@/lib/plans/session-summary';
+import { strengthRowFields, strengthVerdictsByDate } from '@/lib/academy/strength-rows-server';
 export const dynamic = 'force-dynamic';
 
 /**
@@ -248,19 +245,15 @@ export async function GET(request: Request) {
     // week's strength verdict (GET api/activities/strength/week + strength-adherence strengthVerdicts,
     // gated on the caller's strength_training flag): the trainee's strength sessions from Sunday to the
     // Sunday after (a Saturday session done on Sunday still counts). Only when the week has one.
-    const strengthDates = rows.filter(isStrengthRow).map((w) => w.date);
-    const [basis, phone, raceResult, strengthSessions] = await Promise.all([
+    const [basis, phone, raceResult, strengthByDate] = await Promise.all([
       rows.length ? loadPlanBasis(supabase, athleteId, weekStart, sizeT).catch(() => null) : Promise.resolve(null),
       viewerIsOther
         ? supabase.from('athletes').select('phone').eq('id', athleteId).maybeSingle<{ phone: string | null }>()
           .then((res) => res.data?.phone ?? null)
         : Promise.resolve(undefined),
       raceResultPrompt(supabase, athleteId, characterization, today),
-      strengthDates.length ? loadStrengthDays(supabase, athleteId, weekStart, caller.athleteId) : Promise.resolve([] as StrengthDay[]),
+      strengthVerdictsByDate(supabase, athleteId, weekStart, rows, caller.athleteId),
     ]);
-    const strengthByDate = new Map<string, StrengthVerdict>(
-      strengthVerdicts(strengthDates, strengthSessions).map((v) => [v.plannedDate, v]),
-    );
     const referenceSec = basis?.referenceSec ?? sizeT ?? DISPLAY_REFERENCE;
     const sized = rows.map(w => boardRow(w, today, sessionSize(w.detail?.workout.steps, referenceSec, basis?.drawAtSec ?? referenceSec), {
       optional: !!w.detail?.workout.optional, joinedOn,
@@ -308,14 +301,7 @@ export async function GET(request: Request) {
         hasFeedback: feedbackDays.has(w.date),
       };
       if (w.date === today && mine.tiles) out.steps = mine.tiles;
-      const strength = isStrengthRow(w);
-      const kind = strength ? 'strength' : sessionType(w.detail?.workout);
-      if (kind) out.kind = kind;
-      const verdict = strength ? strengthByDate.get(w.date) : undefined;
-      if (verdict?.done && verdict.activityId) {
-        out.strengthActivityId = verdict.activityId;
-        if (verdict.durationSec != null) out.strengthDurationSec = verdict.durationSec;
-      }
+      Object.assign(out, strengthRowFields(w, strengthByDate));
       return out;
     });
     const plannedKm = round1(workouts.reduce((sum, w, i) => (sized[i].excuse === 'optional' || sized[i].excuse === 'beforeJoin' ? sum : sum + w.plannedM), 0));
@@ -379,38 +365,3 @@ export async function GET(request: Request) {
   }
 }
 
-/** A strength row: its name, or the plan's own name/description (what the week's session is called). */
-function isStrengthRow(w: { name: string; detail?: { workout: { name: string; description?: string } } }): boolean {
-  return isStrengthSession(w.name) || isStrengthSession(w.detail?.workout.name) || isStrengthSession(w.detail?.workout.description);
-}
-
-/** The planned session's type (classifyWorkout), null when there is no plan detail or it can't be read. */
-function sessionType(workout: Parameters<typeof classifyWorkout>[0] | undefined): string | null {
-  if (!workout) return null;
-  try { return classifyWorkout(workout); } catch { return null; }
-}
-
-/**
- * The trainee's strength sessions for the plan week and the Sunday after — the rows GET
- * api/activities/strength/week answers for them (dates, durations, ids; no sets). Empty when the
- * caller's strength_training flag is off, as that route; a read error is "none", never a failed home.
- */
-async function loadStrengthDays(
-  supabase: ReturnType<typeof createServerClient>,
-  athleteId: string,
-  weekStart: string,
-  callerId: string | null | undefined,
-): Promise<StrengthDay[]> {
-  try {
-    if (!(await isFeatureEnabled('strength_training', callerId, supabase))) return [];
-    const { data, error } = await supabase.from('athlete_activities')
-      .select('id, start_time, duration')
-      .eq('athlete_id', athleteId).eq('activity_type', STRENGTH_TYPE)
-      .gte('start_time', `${weekStart}T00:00:00`).lt('start_time', `${addDaysToDateStr(weekStart, 8)}T00:00:00`);
-    if (error) return [];
-    return ((data || []) as Array<{ id: string; start_time: string; duration: number | null }>)
-      .map((a) => ({ date: activityLocalDateStr(a.start_time), durationSec: a.duration ?? 0, activityId: a.id }));
-  } catch {
-    return [];
-  }
-}
