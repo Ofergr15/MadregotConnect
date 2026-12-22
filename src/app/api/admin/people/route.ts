@@ -2,7 +2,8 @@ import { NextResponse } from 'next/server';
 import { computeSetupState } from '@/lib/onboarding/setup-tasks';
 import { kitSizeSetupInput } from '@/lib/kit-sizes';
 import { createServerClient } from '@/lib/supabase/server';
-import { requireStaff } from '@/lib/auth/self-or-staff';
+import { requireStaffCaller } from '@/lib/auth/self-or-staff';
+import { isAdminCaller } from '@/lib/auth/require-admin';
 import { COACH_ID } from '@/lib/constants';
 import { israelToday } from '@/lib/utils';
 import { REPORT_RUN_TYPES, runDateOf } from '@/lib/reports/last-7-days';
@@ -26,6 +27,28 @@ export const revalidate = 0;
 // "latest run day" here; somebody quiet for longer than that reads as "no run in
 // 60 days", which is the same answer for an admin.
 // ═════════════════════════════════════════════════════════════════════════════
+
+/**
+ * ROLE-AUDIT S10: what a staff member who is not an admin does not get. The list stays
+ * staff-wide on purpose: the coach space (runners, week), the People wall, pack moves and the
+ * native management screens all read it, by name, pack, watch, last run and last seen. What
+ * goes only to the primary admin, an extra-role admin and the super user is the account
+ * support detail: how and when they last opened the app (`openedAs`, `openedAt`), when a push
+ * last reached them (`lastPushAt`), and which admin grants they hold (an `admin` entry in
+ * `extraRoles`). Kept for everyone, because a screen draws them and the native decoder needs
+ * them: `role` (the wall's staff area), `setupDone`/`setupLeft`, `pushDevices`/`pushDead` (the
+ * face's push signal).
+ */
+const ADMIN_ONLY_EXTRA_ROLES = new Set(['admin']);
+function forStaff(p: Person): Person {
+  return {
+    ...p,
+    openedAs: null,
+    openedAt: null,
+    lastPushAt: null,
+    extraRoles: (p.extraRoles ?? []).filter((r) => !ADMIN_ONLY_EXTRA_ROLES.has(r)),
+  };
+}
 
 /** Same exclusion as /api/admin/overview: the admin account is not a member. */
 const NOT_ADMIN = 'role.is.null,role.neq.admin';
@@ -82,8 +105,9 @@ function setupSummary(a: AthleteRow, pushCount: number) {
 
 export async function GET(request: Request) {
   try {
-    const denied = await requireStaff(request);
+    const { denied, caller } = await requireStaffCaller(request);
     if (denied) return denied;
+    const isAdmin = isAdminCaller(caller);
 
     const supabase = createServerClient();
     const since = new Date(Date.now() - RUN_WINDOW_DAYS * 24 * 60 * 60 * 1000).toISOString();
@@ -217,7 +241,7 @@ export async function GET(request: Request) {
       extraRoles: a.extra_roles ?? [],
     }));
 
-    return NextResponse.json({ today: israelToday(), people });
+    return NextResponse.json({ today: israelToday(), people: isAdmin ? people : people.map(forStaff) });
   } catch (error) {
     console.error('Failed to build people list:', error);
     return NextResponse.json({ error: 'Failed to build people list' }, { status: 500 });

@@ -30,6 +30,8 @@ import { ID, callAs, routeModule, type GateRow, type RoleName } from './helpers/
  * Fixed and moved out: S8 (admin/core-runners), field-level, email for admins only; the list stays staff-wide (Coach Tools opens הגרעין): coreRunnersEmailAdminOnly.test.ts.
  *
  * Fixed and moved out: S9 (admin/email-health), field-level, recipients for admins only; the route stays staff-wide (entry-queue banner, native ops row): emailHealthRecipientsAdminOnly.test.ts.
+ *
+ * Fixed and moved out: S10 (admin/people), field-level, the support detail for admins only; the list stays staff-wide (coach space, People wall, native management): peopleSupportDetailAdminOnly.test.ts.
  */
 
 vi.mock('@/lib/maintenance', async (orig) => ({ ...(await orig<typeof import('@/lib/maintenance')>()), readMaintenance: async () => ({ on: false, allow: [] }) }));
@@ -53,17 +55,20 @@ beforeAll(() => {
 const as = async (row: GateRow, role: RoleName) => callAs(await routeModule(row[1]), row, role);
 
 // [audit id, row, the role that should be refused, what that role gets today, the audit's proposed fix]
-const LEAKS: Array<[string, GateRow, RoleName, number, string]> = [
-  ['S10', ['GET', 'admin/people', 'admin', 200], 'coach', 200,
-    'the admin People list (roles, account and push health) to any staff; proposed: requireAdminCaller'],
-];
+const LEAKS: Array<[string, GateRow, RoleName, number, string]> = [];
 
 // Fixed leaks: the KNOWN GAP turned into a plain test, the CURRENT pin dropped.
 const FIXED: Array<[string, GateRow, RoleName]> = [
   // S11: another member's purchase history needs super or a primary admin (store/orders GET).
+  ['S11', ['GET', 'store/orders', 'admin', 200, { query: `athleteId=${ID}` }], 'coach'],
 ];
 
 describe('ROLE-AUDIT server leaks (status level)', () => {
+  // Empty since 22.12: S5, S6, S8, S9, S10 and S11 are all fixed.
+  it('no leak is listed both as open and as fixed', () => {
+    const fixed = new Set(FIXED.map(([id]) => id));
+    expect(LEAKS.filter(([id]) => fixed.has(id))).toEqual([]);
+  });
   for (const [id, row, role, today, fix] of LEAKS) {
     const label = `${id} ${row[0]} /api/${row[1]}${row[4]?.query ? `?${row[4].query}` : ''} as ${role}`;
     it(`CURRENT ${label} → ${today}`, async () => {
