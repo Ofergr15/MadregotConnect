@@ -65,6 +65,9 @@ export const FEATURES = {
   garmin_reauth_banner: { label: 'באנר: לחבר מחדש את גרמין', defaultEnabled: true },
   /** Native app: staff get the coach shell (CoachTabView) instead of the runner tabs. iOS build 15+. */
   native_coach: { label: 'מסכי מאמן באפליקציה', defaultEnabled: false },
+  /** TP #8 (F-12): /api/coach/club-week/insert ("insert from library" into a club plan day) and /copy (last week's
+   *  club week as next week's starting point). Both PREVIEW ONLY; the builder saves via /api/plans. Staff only. Off = 404. */
+  club_plan_tools: { label: 'צוות: הוספה מהספרייה והעתקת שבוע בתוכנית המועדון', defaultEnabled: false },
   // ── Native build 16: build-15 surfaces no Release user could reach (review-2026-11-20 gap audit).
   /** אירועים: the entry row on השבוע → events list / RSVP. */
   events: { label: 'אירועים', defaultEnabled: false },
