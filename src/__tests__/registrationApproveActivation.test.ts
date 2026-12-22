@@ -159,3 +159,22 @@ describe('approving somebody who filled in the form', () => {
     expect(pushes).toEqual([]);
   });
 });
+
+describe('the one-time session on the status poll', () => {
+  const linkPatch = () =>
+    updates.filter((u) => u.table === 'signup_requests').map((u) => u.patch).find((p) => 'athlete_id' in p);
+
+  it('is left for the applicant when the approval creates their account', async () => {
+    await approve();
+    expect(linkPatch()).toMatchObject({ athlete_id: 'new-athletes' });
+    expect(linkPatch()).not.toHaveProperty('status_grant_used_at');
+  });
+
+  it('is marked used when the approval takes over an account that already existed', async () => {
+    rows.athletes = [{ id: 'athlete-form', email: 'dana@gmail.com', name: null, strava_auth: null }];
+    rows.signup_requests[0].athlete_id = 'athlete-form';
+    await approve();
+    expect(linkPatch()).toMatchObject({ athlete_id: 'athlete-form' });
+    expect(typeof linkPatch()?.status_grant_used_at).toBe('string');
+  });
+});
