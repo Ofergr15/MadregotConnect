@@ -461,7 +461,8 @@ async function resolveSession(token: string, url: string, anonKey: string): Prom
   // /api/auth/me). Same reason as above for taking the first row rather than
   // .maybeSingle(): a duplicate must not read as "no such coach".
   // A failed coaches read proves nothing either: 503, never "No membership found".
-  let coachRows: Array<{ id: string; name: string | null; role: string | null }> | null = null;
+  type CoachRow = { id: string; name: string | null; role: string | null };
+  let coachRows = null as CoachRow[] | null;
   try {
     const { data, error } = await supabase
       .from('coaches')
@@ -472,7 +473,7 @@ async function resolveSession(token: string, url: string, anonKey: string): Prom
       console.warn('[auth] coaches read failed', { code: error.code });
       return READ_FAILED;
     }
-    coachRows = data as unknown as typeof coachRows;
+    coachRows = data as unknown as CoachRow[] | null;
   } catch {
     return READ_FAILED;
   }
