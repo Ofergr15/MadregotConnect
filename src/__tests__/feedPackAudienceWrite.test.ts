@@ -10,7 +10,7 @@ const PACK = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 let flagOn = false;
 vi.mock('@/lib/features/server', () => ({
   readEnablementRows: async () => ({
-    rows: flagOn ? [{ feature: 'pack_feed_audience', scope_type: 'club', scope_id: '*', enabled: true }] : [],
+    rows: [{ feature: 'pack_feed_audience', scope_type: 'club', scope_id: '*', enabled: flagOn }], // 23.12: on by default, so off is an off row
     failed: false,
   }),
 }));

@@ -46,6 +46,8 @@ const send = async (body: Record<string, unknown>) => {
 };
 const posts = () => mem.tables.feed_items;
 const packOn = () => mem.tables.feature_enablements.push({ feature: 'pack_feed_audience', scope_type: 'club', scope_id: '*', enabled: true, set_by: null, set_at: null });
+/** 23.12: the flag is on by default, so "off" is the off row. */
+const packOff = () => mem.tables.feature_enablements.push({ feature: 'pack_feed_audience', scope_type: 'club', scope_id: '*', enabled: false, set_by: null, set_at: null });
 const drafts = () => JSON.parse((mem.tables.app_settings.find((r) => r.key === 'content_drafts')?.value as string) ?? '[]') as Array<{ id: string }>;
 
 beforeEach(() => {
@@ -108,24 +110,36 @@ describe('packs', () => {
   });
 
   it.each([true, false])('flag off, push %s: the club post as before, and the answer says the whole club sees it', async (push) => {
+    packOff();
     const r = await send({ audience: PACKS, push });
     expect(r).toMatchObject({ status: 200, body: { visibleTo: 'club', notice: CLUB_WIDE_NOTICE } });
     expect(posts()).toHaveLength(1);
     expect(audienceGroupOf(posts()[0].payload)).toBeNull();
   });
 
-  it('a scheduled one says it too, before it goes out', async () => {
+  it('flag off: a scheduled one says it too, before it goes out', async () => {
+    packOff();
     const r = await send({ audience: PACKS, push: true, scheduleAt: new Date(Date.now() + 3_600_000).toISOString() });
     expect(r.body).toMatchObject({ scheduled: true, visibleTo: 'club', notice: CLUB_WIDE_NOTICE });
     expect(posts()).toEqual([]);
   });
 
-  it('an approved pack draft hands the notice to the approver', async () => {
+  it('flag off: an approved pack draft hands the notice to the approver', async () => {
+    packOff();
     mem.tables.app_settings.push({ key: 'content_drafts', updated_at: null, value: JSON.stringify([{
       id: 'd1', kind: 'messages', path: '/api/admin/publish/message', body: { text: 'לדבוקה', audience: PACKS, push: false }, byId: null, byName: null, at: '2026-12-20', title: 'x',
     }]) });
     const r = (await decide(req('/api/admin/content/drafts', { id: 'd1', action: 'approve' }))) as Response;
     expect(await r.json()).toMatchObject({ ok: true, result: { notice: CLUB_WIDE_NOTICE } });
+  });
+});
+
+describe('packs, with no row (on by default since 23.12)', () => {
+  it('each pack gets its own post, and nobody is told the whole club sees it', async () => {
+    const r = await send({ audience: PACKS, push: false });
+    expect(r.status).toBe(200);
+    expect(r.body).not.toHaveProperty('notice');
+    expect(posts().map((p) => audienceGroupOf(p.payload)).sort()).toEqual([...PACKS.groupIds].sort());
   });
 });
 
