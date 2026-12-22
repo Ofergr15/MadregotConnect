@@ -848,6 +848,10 @@ export const FEATURES = {
   /** H1: the owner-only "סט רועי" switch on ניהול › הפיצ׳רים שלי (writes role rows for the flags agreed with Roi, behind a
    *  confirm; youth_u21 never). The writes go through the existing enablement route and its scope rules. Off = no switch. */
   native_roi_set: { label: 'הפיצ׳רים שלי: מתג "סט רועי" (אפליקציה, בעלים בלבד)', defaultEnabled: false },
+  /** מדרגות web step 1 (Patrick 22.12): the desktop admin panel at /madregot-admin (workout table editor on the plan-builder
+   *  routes). Resolved for the CALLER and only for staff (lib/web-admin/gate.ts; GET /api/admin/web-admin/access answers 404
+   *  while off). Off = the panel does not open; every existing screen and route as before. */
+  web_admin: { label: 'מדרגות web: פאנל ניהול למחשב (צוות בלבד)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;
