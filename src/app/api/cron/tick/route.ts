@@ -451,6 +451,8 @@ async function run(request: Request) {
           url: `/dashboard/week?week=${upcomingWeek}`,
           tag,
           category: 'program' as const,
+          // Without it APNs carries the category as the kind and the app can't tell this from a runner's push.
+          kind: 'program_week_missing',
         });
         // notif_unified_senders (d0112): the routed coaches above stay the recipients (devices, not
         // `{ routed }` — the APPROVER_EMAILS fallback is this sender's own, notifyStaff doesn't have it).

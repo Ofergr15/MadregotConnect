@@ -13,7 +13,7 @@ native app's router (PushTap / NativeTarget), which must handle every row. The
 | Pattern | Native kind | Screen | Native only |
 |---|---|---|---|
 | `/feed` | `feed` | Feed (optionally ?item=, ?activity=, ?weekStory=1) |  |
-| `/dashboard` | `home` | Home |  |
+| `/dashboard` | `home` | Home (optionally ?youth= on a staff youth_message: whose thread) |  |
 | `/dashboard/profile` | `profile` | Own profile (optionally ?tab=badges) |  |
 | `/dashboard/teammate/:id` | `teammate` | Teammate's profile |  |
 | `/dashboard/teammate/:id/records/:bucket` | `recordHistory` | A runner's record history for one distance |  |
@@ -27,7 +27,7 @@ native app's router (PushTap / NativeTarget), which must handle every row. The
 | `/dashboard/notifications/approve` | `pushApprovals` | Staff: push approvals |  |
 | `/dashboard/store` | `store` | Store |  |
 | `/dashboard/records` | `records` | Records tab |  |
-| `/dashboard/entry-queue` | `entryQueue` | Staff: entry queue |  |
+| `/dashboard/entry-queue` | `entryQueue` | Staff: entry queue (optionally ?athlete= on a group_change_request: who asked) |  |
 | `/dashboard/feedback` | `runnerFeedback` | Staff: runner feedback |  |
 | `/dashboard/workout-feedback` | `workoutFeedback` | Post-workout feedback |  |
 | `/dashboard/quality-session` | `qualitySession` | Quality session |  |

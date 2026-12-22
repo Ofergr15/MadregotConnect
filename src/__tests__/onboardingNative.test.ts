@@ -213,6 +213,8 @@ describe('gap 4 — pack change is a request, never a switch', () => {
     const self = readFileSync(join(__dirname, '..', 'app/api/onboarding/group-change/route.ts'), 'utf8');
     expect(self).not.toMatch(/from\('athletes'\)\.update/);
     expect(self).toMatch(/kind: 'group_change_request'/);
+    // The push names who asked by id only, on the same web page.
+    expect(self).toContain('url: `/dashboard/entry-queue?at=mine&athlete=${encodeURIComponent(me.id)}`');
     const staff = readFileSync(join(__dirname, '..', 'app/api/admin/group-change-requests/route.ts'), 'utf8');
     expect(staff).toMatch(/requireStaffCaller/);
     expect(staff).toMatch(/\.eq\('status', 'pending'\)/);

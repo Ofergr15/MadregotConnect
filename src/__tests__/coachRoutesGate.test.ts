@@ -91,7 +91,7 @@ describe('availability: self-or-staff, set_by from the caller', () => {
     const res = await availability.PUT(req('/api/athletes/a1/availability', { availability: 'injured', setBy: 'coach' }, 'PUT'), params('a1'));
     expect(res.status).toBe(200);
     expect(updates[0]).toMatchObject({ availability: 'injured', availability_set_by: 'self' });
-    expect(notified[0]).toMatchObject({ kind: 'availability_change', category: 'management' });
+    expect(notified[0]).toMatchObject({ kind: 'availability_change', category: 'management', url: '/dashboard/teammate/a1' });
   });
   it('a coach sets it as coach, with no alert to staff', async () => {
     user = coach;

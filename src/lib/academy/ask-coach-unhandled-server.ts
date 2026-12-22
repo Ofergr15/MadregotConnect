@@ -11,6 +11,7 @@ import { notifyAthlete } from '@/lib/push';
 import { packLeaderIds } from '@/lib/packs/server';
 import { firedTags } from '@/lib/cron/tick-batch';
 import { askCoachUnhandledLeaderCopy } from '@/lib/notifications/copy';
+import { teammateHref } from '@/lib/athletes/profile-link';
 import { academyChannelId, snapshotFromMessages, type ThreadSnapshot } from './thread';
 import {
   ASK_COACH_LEADER_REMINDER_HOURS, ASK_COACH_REMINDER_HOURS_KEY, ASK_COACH_UNHANDLED_KIND, dueForLeaderReminder,
@@ -121,7 +122,7 @@ export async function runAskCoachLeaderReminders(
           kind: ASK_COACH_UNHANDLED_KIND,
           actorAthleteId: null,
           copy: (locale) => askCoachUnhandledLeaderCopy(locale, { name: u.name, hours: u.waitingHours }),
-          url: '/dashboard',
+          url: teammateHref(u.athleteId) ?? '/dashboard', // who asked; never the thread
           tag: `ask-coach-unhandled-${u.athleteId}`,
           category: 'coach',
         });

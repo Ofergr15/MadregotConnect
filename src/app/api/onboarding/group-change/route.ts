@@ -47,7 +47,8 @@ export async function POST(request: Request) {
     const to = groupDisplayName(group.name);
     await notifyStaff({
       kind: 'group_change_request',
-      url: '/dashboard/entry-queue?at=mine',
+      // `athlete` = who asked (an opaque id); the web page ignores it, the app opens that member.
+      url: `/dashboard/entry-queue?at=mine&athlete=${encodeURIComponent(me.id)}`,
       tag: `group-change-${me.id}`,
       category: 'management',
       actorAthleteId: me.id,

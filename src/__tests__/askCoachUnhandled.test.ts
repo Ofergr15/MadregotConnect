@@ -27,11 +27,11 @@ vi.mock('@/lib/features/server', () => ({
   enablementRows: async () => (flagOn() ? [{ feature: 'ask_coach_unhandled', scope_type: 'club', scope_id: '*', enabled: true }] : []),
 }));
 
-const pushes: Array<{ athleteId: string; kind: string; title: string; body: string }> = [];
+const pushes: Array<{ athleteId: string; kind: string; title: string; body: string; url: string }> = [];
 vi.mock('@/lib/push', () => ({
-  notifyAthlete: async (o: { athleteId: string; kind: string; copy: (l: 'he') => { title: string; body: string } }) => {
+  notifyAthlete: async (o: { athleteId: string; kind: string; url: string; copy: (l: 'he') => { title: string; body: string } }) => {
     const c = o.copy('he');
-    pushes.push({ athleteId: o.athleteId, kind: o.kind, title: c.title, body: c.body });
+    pushes.push({ athleteId: o.athleteId, kind: o.kind, title: c.title, body: c.body, url: o.url });
     return { subscriptions: 1, delivered: 1 };
   },
 }));
@@ -172,6 +172,7 @@ describe('runAskCoachLeaderReminders', () => {
     expect(await runAskCoachLeaderReminders(db as never, new Date(NOW), l)).toBe(1);
     expect(pushes.map((p) => p.athleteId)).toEqual(['leader-1']);
     expect(pushes[0].kind).toBe('ask_coach_unhandled');
+    expect(pushes[0].url).toBe('/dashboard/teammate/t-old');
     expect(pushes[0].title).toContain('Noa Levi');
     expect(`${pushes[0].title} ${pushes[0].body}`).not.toContain('ברך');
     expect(l.fired.has(leaderReminderTag({ athleteId: 't-old', askedAt: hAgo(13) }))).toBe(true);
