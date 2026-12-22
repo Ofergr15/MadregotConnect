@@ -848,6 +848,36 @@ export const FEATURES = {
   /** H1: the owner-only "סט רועי" switch on ניהול › הפיצ׳רים שלי (writes role rows for the flags agreed with Roi, behind a
    *  confirm; youth_u21 never). The writes go through the existing enablement route and its scope rules. Off = no switch. */
   native_roi_set: { label: 'הפיצ׳רים שלי: מתג "סט רועי" (אפליקציה, בעלים בלבד)', defaultEnabled: false },
+  // ── 22.12 (computer 2): the native keys still in FeatureKeyParityTests.pendingServer on native-private
+  //    c2/n3-lifecycle with no row here and none in an open server PR. All client-only switches, all off: no route
+  //    reads them, nothing changes until someone turns one on. Keys an open PR already adds (native_feed_v5 #1350,
+  //    native_academy_weekly_report #1321, native_pack_week_aggregate #1363, native_multi_role / native_ai_summaries /
+  //    native_white_papers #629) are left to those PRs.
+  /** Coherence map C: a strength exercise's video plays inside the app instead of opening the browser. Off = as before. */
+  native_inapp_video: { label: 'כוח: סרטוני תרגילים בתוך האפליקציה (אפליקציה)', defaultEnabled: false },
+  /** Chat kit lanes 1-2: the pack chat draws with the shared bubble / list / composer. Same reads and writes. Off = the
+   *  pack chat as before. */
+  native_chat_kit: { label: 'צ׳אט דבוקה: בועות, רשימה ושורת כתיבה אחידות (אפליקציה)', defaultEnabled: false },
+  /** Screen 6 ניהול v4 parity: title row, root titles, unassigned card, pack disc, members search. Reads only what ניהול
+   *  already reads. Off = ניהול as before. */
+  native_mgmt_v4_parity: { label: 'ניהול v4: כותרות, כרטיס לא משובצים, דיסקית דבוקה וחיפוש חברים (אפליקציה)', defaultEnabled: false },
+  /** Lifecycle slice 1: the app side of the member lifecycle screens (left / paused / returned). The server routes gate on
+   *  their own flag, member_lifecycle (server PR #1366); this row only lets the app show its entry. Off = no entry. */
+  native_mgmt_lifecycle: { label: 'ניהול: מחזור חיי חבר — עזיבה, הפסקה וחזרה (אפליקציה)', defaultEnabled: false },
+  /** ACADEMY-FULL B5: screen 7 הזזת שבוע, the day-shift row (no route yet, Q-A3). Off = no row. */
+  native_academy_week_shift: { label: 'אקדמיה: הזזת שבוע — שורת הזזת ימים (אפליקציה)', defaultEnabled: false },
+  /** 22.12 owner: the trainee's own pace-alert choice (beep on pace) on the workout (server PR #1364 carries the data).
+   *  Off = no choice shown, the watch as before. */
+  native_pace_alerts_pref: { label: 'אקדמיה: בחירת התראות קצב בשעון למתאמנים (אפליקציה)', defaultEnabled: false },
+  /** social-v1 T5: the after-workout sheet, who ran today by pack + a pack filter, from reads the feed already makes.
+   *  Off = no sheet. */
+  native_after_workout: { label: 'אחרי אימון: מי רץ היום לפי דבוקה (אפליקציה)', defaultEnabled: false },
+  /** social-v1 T8: the staff publish hub, doors into the existing composers (each keeps its own role check).
+   *  Off = the composers where they are. */
+  native_coach_publish: { label: 'צוות: מרכז פרסום — כניסה לעורכים הקיימים (אפליקציה)', defaultEnabled: false },
+  /** social-v1 T7: admin photo editing polish: undo toast, optimistic cover, tile cover, pin menu (same photo routes and
+   *  their admin checks). Off = photo editing as before. */
+  native_photo_admin: { label: 'תמונות: עריכת מנהלים — ביטול, תמונת שער והצמדה (אפליקציה)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;
