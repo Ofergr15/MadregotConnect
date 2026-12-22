@@ -79,7 +79,7 @@ export async function coachWeek(db: Db, coachId: string, weekStart: string, nowI
 async function draftContext(db: Db, trainees: string[], weekStart: string) {
   const out: { tue: string | null; fri: string | null; plannedKm: number | null; sessions: number | null } = { tue: null, fri: null, plannedKm: null, sessions: null };
   try {
-    const { data } = await db.from('weekly_plans').select('parsed_workouts').eq('week_start_date', weekStart).is('athlete_id', null).eq('status', 'published').maybeSingle();
+    const { data } = await db.from('weekly_plans').select('parsed_workouts').eq('week_start_date', weekStart).is('athlete_id', null).eq('status', 'pushed').maybeSingle();
     const ws = ((data as { parsed_workouts?: unknown } | null)?.parsed_workouts as Array<{ dayOfWeek?: number; name?: string; distanceKm?: number }> | undefined) || [];
     out.tue = ws.find((w) => w.dayOfWeek === 2)?.name ?? null;
     out.fri = ws.find((w) => w.dayOfWeek === 5)?.name ?? null;

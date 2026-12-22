@@ -178,6 +178,14 @@ describe('GET /api/academy/members — plannedThrough', () => {
     expect(JSON.stringify(body)).not.toContain('plannedThrough');
   });
 
+  it('NEGATIVE: an academy coach never gets another coach\'s trainee', async () => {
+    user = { athleteId: CLUB_COACH, role: 'academy_coach', roles: ['academy_coach'], isStaff: true }; // T1 is paired with ACADEMY_COACH
+    const { status, body } = await get();
+    expect(status).toBe(200);
+    expect(body.members).toEqual([]);
+    expect(JSON.stringify(body)).not.toContain('plannedThrough');
+  });
+
   it('NEGATIVE: a plain member is refused, as before', async () => {
     user = MEMBER_USER;
     const { status, body } = await get();

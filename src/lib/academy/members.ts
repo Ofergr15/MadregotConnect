@@ -237,6 +237,11 @@ export interface AcademyMembersResponse {
    */
   bands: AcademyBand[];
   team: AcademyTeamTotals;
+  /**
+   * KPI "מתוכננים קדימה": of the members sent, how many are planned past the current
+   * plan week. Present only with `plannedThrough` (flag `academy_planned_through`).
+   */
+  plannedAhead?: number;
   pending: { registrations: number; results: number };
   /**
    * What the caller was allowed to see. `'coach'` means the payload was filtered
@@ -252,11 +257,6 @@ export interface AcademyMembersResponse {
    * server still refuses a set it cannot store and says why.
    */
   multiCoach?: boolean;
-  /**
-   * KPI "מתוכננים קדימה": of the members sent, how many are planned past the current
-   * plan week. Present only with `plannedThrough` (flag `academy_planned_through`).
-   */
-  plannedAhead?: number;
 }
 
 /**

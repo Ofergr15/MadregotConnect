@@ -660,10 +660,13 @@ function ProfileContent() {
 
   /** A credential the provider has actually refused: the only state to act on. */
   const needsReconnect = (state: ConnectionState) => !connectionUnknown && state === 'failed';
+  // R22 G1 (feedback 197/155): Garmin is stamped by the cron runs or no runs, so /api/athletes/me
+  // says 'stale' after 3 days without one: a sync that stopped, and a reconnect is the remedy.
+  const garminNeedsReconnect = needsReconnect(garminState) || (!connectionUnknown && garminState === 'stale');
   // "Needs attention" on the landing (2026-10-17): a provider that refused the
   // credential, or no data source at all — the two states in which runs stop
   // arriving. Not while the connection state is still unknown.
-  const connectionBroken = !connectionUnknown && (needsReconnect(garminState) || needsReconnect(stravaState) || (!hasGarmin && !hasStrava));
+  const connectionBroken = !connectionUnknown && (garminNeedsReconnect || needsReconnect(stravaState) || (!hasGarmin && !hasStrava));
   const pushDead = pushHealth?.dead === true;
 
   const handleSignOut = async () => {
@@ -1096,16 +1099,16 @@ function ProfileContent() {
             {/* Garmin status */}
             <div className={cn(
               'rounded-xl border overflow-hidden',
-              needsReconnect(garminState) ? 'border-accent-red/30 bg-accent-red/5'
+              garminNeedsReconnect ? 'border-accent-red/30 bg-accent-red/5'
                 : hasGarmin ? 'border-accent-600/30 bg-accent-600/5' : 'border-page/50 bg-page/30'
             )}>
               <div className="flex items-center justify-between px-4 py-3">
                 <div className="flex items-center gap-3">
                   <Watch className={cn('h-5 w-5',
-                    needsReconnect(garminState) ? 'text-accent-red' : hasGarmin ? 'text-accent-600' : 'text-ink-400')} />
+                    garminNeedsReconnect ? 'text-accent-red' : hasGarmin ? 'text-accent-600' : 'text-ink-400')} />
                   <div>
                     <p className={cn('text-sm font-medium', hasGarmin ? 'text-ink-700' : 'text-ink-400')}>{t('garminConnect')}</p>
-                    <p className={cn('text-2xs', needsReconnect(garminState) ? 'text-accent-red-ink' : 'text-ink-400')}>
+                    <p className={cn('text-2xs', garminNeedsReconnect ? 'text-accent-red-ink' : 'text-ink-400')}>
                       {statusLine(garminState, garminSyncedAt)}
                     </p>
                     {historyLine() && (
@@ -1116,18 +1119,18 @@ function ProfileContent() {
                 {/* A refused credential offers the connect form rather than a green
                     badge — re-entering the password is the whole remedy, and the
                     form below already exists two lines down. */}
-                {hasGarmin && !needsReconnect(garminState) ? (
+                {hasGarmin && !garminNeedsReconnect ? (
                   <span className="text-3xs font-bold px-2 py-0.5 rounded-full bg-accent-600/15 text-accent-900">{t('connected')}</span>
                 ) : (
                   <button
                     onClick={() => setConnectingGarmin(!connectingGarmin)}
                     className="text-xs font-medium px-3 py-1.5 rounded-lg bg-brand-600/10 text-brand-600 hover:bg-brand-600/20 transition-colors"
                   >
-                    {needsReconnect(garminState) ? t('reconnect') : t('connect')}
+                    {garminNeedsReconnect ? t('reconnect') : t('connect')}
                   </button>
                 )}
               </div>
-              {connectingGarmin && (!hasGarmin || needsReconnect(garminState)) && (
+              {connectingGarmin && (!hasGarmin || garminNeedsReconnect) && (
                 <div className="px-4 pb-4 space-y-3 border-t border-page/30 pt-3">
                   <input
                     type="email"

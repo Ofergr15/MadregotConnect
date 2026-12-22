@@ -151,7 +151,7 @@ async function groupSeed(db: Db, week: string): Promise<ParsedWeeklyPlan | null>
   const vs = await versionsFor(db, week, null);
   const v = live(vs) || draftOf(vs);
   if (v) return v.body;
-  const { data } = await db.from('weekly_plans').select('parsed_workouts').eq('week_start_date', week).is('athlete_id', null).eq('status', 'published').maybeSingle();
+  const { data } = await db.from('weekly_plans').select('parsed_workouts').eq('week_start_date', week).is('athlete_id', null).eq('status', 'pushed').maybeSingle();
   return legacyBody(data?.parsed_workouts);
 }
 function legacyBody(pw: any): ParsedWeeklyPlan | null {
@@ -212,7 +212,7 @@ export async function copyLastWeek(db: Db, week: string, by: string, who: Who = 
   if (!body && who) body = live(await versionsFor(db, prevWeek, null))?.body;
   if (!body) {
     // Fallback to the legacy table: a week published before the builder existed.
-    const { data } = await db.from('weekly_plans').select('parsed_workouts').eq('week_start_date', prevWeek).is('athlete_id', null).eq('status', 'published').maybeSingle();
+    const { data } = await db.from('weekly_plans').select('parsed_workouts').eq('week_start_date', prevWeek).is('athlete_id', null).eq('status', 'pushed').maybeSingle();
     body = legacyBody(data?.parsed_workouts) ?? undefined;
   }
   if (!body) return null;
@@ -330,7 +330,9 @@ export async function publishVersion(db: Db, v: VersionRow, opts: PublishOpts, b
   const changes = prev ? diffPlans(prev.body, v.body) : null;
   const scope = who ? null : changes ? affectedGroups(changes, opts.scope ?? CHANGE_NOTICE_SCOPE) : null; // null = first publish, everyone
 
-  const planId = await writeLegacyPlan(db, v.week_start, v.body, 'published', who);
+  // 'pushed', not 'published': weekly_plans.status is the enum draft|pushed|partial, and
+  // 'published' failed the write outright in Postgres (R16, lib/plans/plan-status.ts).
+  const planId = await writeLegacyPlan(db, v.week_start, v.body, 'pushed', who);
   if (prev && prev.id !== v.id) await db.from('weekly_plan_versions').update({ state: 'superseded' }).eq('id', prev.id);
   await db.from('weekly_plan_versions').update({
     state: 'published', plan_id: planId, published_at: new Date().toISOString(), published_by: by, publish_opts: opts,

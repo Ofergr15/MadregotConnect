@@ -219,8 +219,6 @@ export async function GET(request: Request) {
       supabase.from('weekly_plans').select('athlete_id').in('athlete_id', memberIds).eq('week_start_date', weekStart),
       supabase.from('academy_tests').select('athlete_id, status').in('athlete_id', memberIds),
     ]);
-    // Ordered, and the shared pager (lib/supabase/paginate): the hand-rolled walk had
-    // no order, so a page boundary could repeat or skip a run, and went one page at a time.
     // Each member's latest personal plan week, for the same members only (memberIds is
     // already the caller's scope: the whole academy for a manager, own trainees for a
     // coach). Bounded to 26 weeks back from the CURRENT plan week, paged, and best effort:
@@ -237,6 +235,8 @@ export async function GET(request: Request) {
         .order('id')
         .range(from, to)).then(plannedThroughByAthlete).catch(() => null)
       : null));
+    // Ordered, and the shared pager (lib/supabase/paginate): the hand-rolled walk had
+    // no order, so a page boundary could repeat or skip a run, and went one page at a time.
     const acts = await fetchAllRows<any>((from, to) => supabase
       .from('athlete_activities')
       .select('athlete_id, distance, duration, start_time, activity_type').or(RUNS_ONLY_OR)
@@ -348,10 +348,10 @@ export async function GET(request: Request) {
         lastActivityAt: last,
         daysSinceActivity: daysSince,
         plannedCount: planned,
+        ...(plannedThrough ? { plannedThrough: plannedThrough.get(a.id) ?? null } : {}),
         hasPersonalPlan: personalKnown ? personal.has(a.id) : undefined,
         hasTest: testsKnown ? tested.has(a.id) : undefined,
         lastSeenAt: a.last_seen_at || null,
-        ...(plannedThrough ? { plannedThrough: plannedThrough.get(a.id) ?? null } : {}),
         completedCount: completed,
         completionRate,
         attention: deriveAttention({
@@ -376,13 +376,13 @@ export async function GET(request: Request) {
       // Doc p.2: a pack takes up to 20 (settings packCapacity) — the rollup says which is over.
       bands: rollupBands(result, allBands, (await loadAcademySettings()).packCapacity),
       team: rollupTeam(result),
+      ...(plannedThrough ? { plannedAhead: plannedAheadCount(result, currentPlanWeek) } : {}),
       pending: {
         registrations: result.filter((m) => !m.approved).length,
         results: pendingResults,
       },
       scope,
       multiCoach,
-      ...(plannedThrough ? { plannedAhead: plannedAheadCount(result, currentPlanWeek) } : {}),
     });
   } catch (error: any) {
     console.error('Academy members error:', error);

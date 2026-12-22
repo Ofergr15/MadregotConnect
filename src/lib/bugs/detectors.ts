@@ -255,6 +255,12 @@ export function detectGarminSilent(
  * There is no `sent_count` column, so this uses the half that does exist —
  * naming what it cannot see rather than inventing it.)
  */
+/** UTC day the most recent orphan in the set went silent: its last receipt, or its registration. */
+function newestSilentDay(orphaned: PushSubscriptionRow[]): string {
+  const at = Math.max(...orphaned.map(s => Date.parse(s.last_success_at ?? s.created_at)).filter(Number.isFinite));
+  return Number.isFinite(at) ? new Date(at).toISOString().slice(0, 10) : 'unknown';
+}
+
 export function detectPushOrphan(
   subs: PushSubscriptionRow[],
   now: number,
@@ -287,7 +293,12 @@ export function detectPushOrphan(
   ].filter(Boolean).join(', ');
   return {
     detector: 'push_orphan',
-    key: `push_orphan:${orphaned.map(s => s.id).sort().join(',')}`,
+    // R22 G1 (feedback 196,195,194,191,157,154,151): the key used to be every orphan id, so one
+    // endpoint joining or leaving the set opened a NEW row for the same standing problem: seven
+    // rows in a month. Now it is the day the most recent orphan went silent (last receipt, or
+    // registration if it never had one): a new silent endpoint opens one new row, the same set
+    // (or a shrinking one, as the nightly sweep removes the 30-day ones) refreshes the open row.
+    key: `push_orphan:${newestSilentDay(orphaned)}`,
     title: `${orphaned.length} רשומות פוש לא מגיעות לטלפון (${kinds}) — נשלח בלוח, כלום בטלפון`,
     affected: people.length,
     strength: 'finding',

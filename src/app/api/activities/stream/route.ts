@@ -19,6 +19,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { hiddenFromCaller } from '@/lib/athletes/test-accounts';
+import { runPrivateFromCaller } from '@/lib/feed/private-run';
 import { loadActivityStream } from '@/lib/garmin/stream-store';
 import { normalizeStoredLaps } from '@/lib/garmin/laps';
 import { streamHrZones, streamKmSplits, streamView } from '@/lib/activities/stream-view';
@@ -46,6 +47,10 @@ export async function GET(request: Request) {
     if (error) throw error;
     if (!row) return NextResponse.json({ error: 'Activity not found' }, { status: 404 });
     if (row.athlete_id && (await hiddenFromCaller(supabase, caller, row.athlete_id))) {
+      return NextResponse.json({ error: 'Activity not found' }, { status: 404 });
+    }
+    // ROLE-AUDIT S2: a run marked "רק אני" — its author and staff only (lib/feed/private-run).
+    if (await runPrivateFromCaller(supabase, caller, row.id, row.athlete_id)) {
       return NextResponse.json({ error: 'Activity not found' }, { status: 404 });
     }
 
