@@ -187,6 +187,8 @@ export async function afterPackMove(
     byAthleteId?: string | null;
     /** The history row is already written (the atomic move, migration 326). */
     historyWritten?: boolean;
+    /** Send nothing to the watch: the member is not approved. The push then does not claim otherwise. */
+    skipWatch?: boolean;
   },
 ): Promise<void> {
   if (p.fromGroupId === p.toGroupId) return;
@@ -195,7 +197,7 @@ export async function afterPackMove(
     const { syncGroupChats } = await import('@/lib/group-chat/server');
     await syncGroupChats(supabase as never, [p.fromGroupId, p.toGroupId]);
   } catch { /* best-effort: the next chat open re-syncs */ }
-  const resent = await resendIfShapeChanged(supabase, p);
+  const resent = p.skipWatch ? [] : await resendIfShapeChanged(supabase, p);
   if (p.by !== 'coach' || !p.toGroupId) return;
   try {
     const { data: group } = await supabase.from('groups').select('name').eq('id', p.toGroupId).maybeSingle();

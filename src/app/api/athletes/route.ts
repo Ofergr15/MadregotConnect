@@ -8,7 +8,8 @@ import { authError, requireSession, type SessionUser } from '@/lib/auth-session'
 import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { athleteWriteError, denyAthleteWrite } from '@/lib/auth/athlete-write-scope';
 import { groupChangeDate } from '@/lib/groups/pending-change';
-import { afterPackMove, notifyPackScheduled } from '@/lib/groups/pack-move';
+import { notifyPackScheduled } from '@/lib/groups/pack-move';
+import { writePackMove } from '@/lib/groups/write-pack-move';
 import { applyAcademyMembership } from '@/lib/academy/membership-server';
 import { mayDeleteAthlete } from '@/lib/auth/delete-athlete-policy';
 import { syncApprovedJoiner } from '@/lib/onboarding/approval-sync';
@@ -316,50 +317,26 @@ export async function PUT(request: Request) {
     }
 
     const updates: Record<string, unknown> = {};
-    if (groupId !== undefined) {
-      updates.group_id = groupId;
-      // A move made here is final: it cancels a change the member scheduled for
-      // Saturday (#96). Left in place, the tick applied the pending group on top
-      // of the coach's move and quietly undid it.
-      updates.pending_group_id = null;
-      updates.pending_group_from = null;
-    }
     if (status) updates.status = status;
     if (isAcademy !== undefined) updates.is_academy = isAcademy;
 
-    // The pack before the move, for its history row (lib/groups/pack-history.ts).
-    let previousGroupId: string | null | undefined;
-    if (groupId !== undefined) {
-      const { data: before } = await supabase.from('athletes').select('group_id').eq('id', id).maybeSingle();
-      previousGroupId = before?.group_id ?? null;
-    }
-
-    const { data: athlete, error } = await supabase
-      .from('athletes')
-      .update(updates)
-      .eq('id', id)
-      .eq('coach_id', DEMO_COACH_ID)
-      .select(WRITTEN_COLUMNS)
-      .maybeSingle();
+    // A new pack brings its history row, the watch check and the member's push with it.
+    const { row: athlete, error } = groupId !== undefined
+      ? await writePackMove(supabase, {
+          athleteId: id, toGroupId: groupId, byAthleteId: auth.user.athleteId, columns: WRITTEN_COLUMNS, alsoWrite: updates,
+        })
+      : await supabase
+          .from('athletes')
+          .update(updates)
+          .eq('id', id)
+          .eq('coach_id', DEMO_COACH_ID)
+          .select(WRITTEN_COLUMNS)
+          .maybeSingle()
+          .then(({ data, error }) => ({ row: data, error }));
 
     if (error) throw error;
     // No row matched: the id is not an athlete of this club. A refusal, not a crash.
     if (!athlete) return NextResponse.json({ error: 'Athlete not in this club' }, { status: 403 });
-
-    // A move lands today: runs before it keep the old pack, the watch is checked,
-    // and a member moved by someone else is told. After the response — none of it
-    // may hold up, or fail, the move itself.
-    if (groupId !== undefined && previousGroupId !== undefined && previousGroupId !== (groupId || null)) {
-      const move = {
-        athleteId: id,
-        fromGroupId: previousGroupId,
-        toGroupId: groupId || null,
-        fromDate: israelToday(),
-        by: auth.user.athleteId === id ? 'self' as const : 'coach' as const,
-        byAthleteId: auth.user.athleteId,
-      };
-      after(() => afterPackMove(supabase, move));
-    }
 
     // The joined-on stamp, or the end of the 1:1 pair (see membership-server.ts).
     if (isAcademy !== undefined) await applyAcademyMembership(supabase, id, !!isAcademy);
