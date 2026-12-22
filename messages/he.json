@@ -8691,6 +8691,8 @@
     "reasonMissed": "✕ לא בוצע — {n} אימונים ברצף",
     "reasonPain": "🩹 דיווח כאב",
     "reasonPainDetail": "🩹 דיווח כאב · {detail}",
+    "reasonRpeHigh": "⚠ RPE גבוה — {n} ימים מעל 8 בשבוע האחרון",
+    "reasonNewPain": "🩹 דיווח כאב חדש · עוצמה {severity}/10",
     "reasonReply": "💬 ביקש תשובה",
     "reasonReplyQuote": "💬 ביקש תשובה · \"{quote}\"",
     "reasonFast": "⚠️ מהר מהתוכנית",

@@ -848,6 +848,11 @@ export const FEATURES = {
   /** H1: the owner-only "סט רועי" switch on ניהול › הפיצ׳רים שלי (writes role rows for the flags agreed with Roi, behind a
    *  confirm; youth_u21 never). The writes go through the existing enablement route and its scope rules. Off = no switch. */
   native_roi_set: { label: 'הפיצ׳רים שלי: מתג "סט רועי" (אפליקציה, בעלים בלבד)', defaultEnabled: false },
+  /** Monitoring step 1 (MONITORING-SPEC §5 #1): GET /api/academy/week-board rows carry the trainee's reported RPE
+   *  (`rpe`: self-report wins, else the run questionnaire) and the day's pain (`pain`: self-report + pain_reports opened
+   *  that day); GET /api/academy/coach-today adds the `rpeHigh` (RPE > 8 on 2+ days in 7) and `newPain` (an open, unseen
+   *  pain report) reasons. Resolved for the CALLER; self or pain-scoped staff only. Off = none of these fields exist. */
+  academy_monitoring_v1: { label: 'אקדמיה: מעקב RPE וכאב בלוח השבוע ובהיום של המאמן', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;

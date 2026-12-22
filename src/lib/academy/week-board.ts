@@ -6,6 +6,7 @@ import type { OffLine, RowExcuse } from './board';
 import type { TestState } from './test-state';
 import type { RowMarks } from './board-server';
 import type { DataFeed } from './data-feed';
+import type { DayPain, DayRpe } from './monitoring';
 
 export interface WeekBoardWorkout {
   date: string;
@@ -43,6 +44,14 @@ export interface WeekBoardWorkout {
   optional?: boolean;
   /** Why a session not run is not "לא בוצע" (board.ts `RowExcuse`). */
   excuse?: RowExcuse;
+  /**
+   * Flag `academy_monitoring_v1` (lib/academy/monitoring.ts): the trainee's reported RPE for the day —
+   * the self-report (`source: 'report'`) wins over the run questionnaire (`'feedback'`). Null: nothing
+   * reported. ABSENT (not null) when the flag is off for the caller.
+   */
+  rpe?: DayRpe | null;
+  /** Same flag: the day's pain (self-report, run questionnaire, pain_reports opened that day). Null: none. */
+  pain?: DayPain | null;
 }
 
 /** A run no session claimed: its own row, counted in the done totals. */
@@ -58,6 +67,9 @@ export interface WeekBoardUnplanned {
 export interface WeekBoardRestDay {
   date: string;
   rest: true;
+  /** Flag `academy_monitoring_v1`, as on a workout row (a run on a rest day, a pain report). Absent when off. */
+  rpe?: DayRpe | null;
+  pain?: DayPain | null;
 }
 
 export interface WeekBoard {

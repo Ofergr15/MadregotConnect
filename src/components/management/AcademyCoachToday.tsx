@@ -125,6 +125,9 @@ export function AcademyCoachToday({ scope }: { scope?: 'coach' }) {
       case 'pain': return r.detail ? t('reasonPainDetail', { detail: r.detail }) : t('reasonPain');
       case 'wantsReply': return r.comment ? t('reasonReplyQuote', { quote: r.comment.slice(0, 60) }) : t('reasonReply');
       case 'offPlan': return t(r.direction === 'too_fast' ? 'reasonFast' : r.direction === 'too_slow' ? 'reasonSlow' : 'reasonMixed');
+      // academy_monitoring_v1 only (the route sends them only when the flag is on).
+      case 'rpeHigh': return t('reasonRpeHigh', { n: r.count });
+      case 'newPain': return t('reasonNewPain', { severity: r.severity });
     }
   };
 
