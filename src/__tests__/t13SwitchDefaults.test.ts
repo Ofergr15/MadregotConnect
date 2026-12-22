@@ -160,10 +160,23 @@ describe('the four coach routes on their default', () => {
     for (const other of [TRAINEE2, RUNNER, LEADER, COACH]) expect(text).not.toContain(other);
   });
 
-  it('alerts: a club coach\'s answer carries no sleep or resting HR, and none is read', async () => {
-    const r = await get('alerts', clubCoach());
-    expect(r.status).toBe(200);
-    expect(((await r.json()) as { health: string }).health).toBe('none');
+  it('alerts: no role is sent sleep or resting HR, not even a count, and none is read; the other alerts stay', async () => {
+    // A bad night after 20 ordinary ones, for a club runner and both trainees: it would alert if it were read.
+    const day = (back: number) => new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10);
+    for (const a of [RUNNER, TRAINEE1, TRAINEE2]) {
+      for (let i = 0; i <= 21; i++) mem.tables.athlete_wellness.push({ athlete_id: a, date: day(i), sleep_seconds: i < 2 ? 3 * 3600 : 7 * 3600, resting_hr: i < 2 ? 75 : 50 });
+    }
+    const manager = as(AC1, 'runner', { isStaff: true, roles: ['runner', 'academy_manager'] });
+    for (const u of [admin(), as(ADMIN, 'admin', { isSuperUser: true }), manager, academyCoach(), clubCoach()]) {
+      const r = await get('alerts', u);
+      expect(r.status).toBe(200);
+      const text = await r.text();
+      for (const word of ['sleep', 'rhr', 'bpm']) expect(text.toLowerCase(), u.roles.join()).not.toContain(word);
+      const body = JSON.parse(text) as { health: string; counts: Record<string, number> };
+      expect(body.health).toBe('none');
+      expect(Object.keys(body.counts).sort()).toEqual(['noRun', 'notOnWatch']);
+      expect(body.counts.noRun).toBeGreaterThan(0);
+    }
     expect(mem.log.some((q) => q.table === 'athlete_wellness')).toBe(false);
   });
 

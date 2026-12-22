@@ -28,7 +28,7 @@ vi.mock('@/lib/coach/quiet', () => ({
   computeQuiet: async (_db: unknown, o: { days: number }) => ({ today: '2026-12-16', days: o.days, availabilityAvailable: true, quiet }),
 }));
 
-const { computeCoachAlerts, healthAlerts, watchAlert } = await import('@/lib/coach/alerts');
+const { computeCoachAlerts, HEALTH_ALERTS_ON, healthAlerts, watchAlert } = await import('@/lib/coach/alerts');
 
 const NOW = new Date('2026-12-16T10:00:00Z');
 const TODAY = '2026-12-16';
@@ -141,14 +141,14 @@ describe('healthAlerts / watchAlert (pure)', () => {
 // ── The route ────────────────────────────────────────────────────────────────
 
 describe('GET /api/coach/alerts', () => {
-  async function load(caller: Record<string, unknown>, opts: { flag?: boolean; trainees?: string[] } = {}) {
+  async function load(caller: Record<string, unknown>, opts: { flag?: boolean; trainees?: string[]; healthOn?: boolean } = {}) {
     vi.resetModules();
     const compute = vi.fn(async () => ({ runners: [] }));
     vi.doMock('@/lib/auth/self-or-staff', () => ({ requireStaffCaller: async () => ({ denied: null, caller }) }));
     vi.doMock('@/lib/features/server', () => ({ isFeatureEnabled: async (k: string) => k === 'coach_alerts' && opts.flag !== false }));
     vi.doMock('@/lib/academy/staff-scope', () => ({ staffAthleteScope: async () => new Set(['s1']) }));
     vi.doMock('@/lib/academy/trainee-coaches', () => ({ traineeIdsOfCoach: async () => opts.trainees ?? [] }));
-    vi.doMock('@/lib/coach/alerts', async (orig) => ({ ...(await orig<object>()), computeCoachAlerts: compute }));
+    vi.doMock('@/lib/coach/alerts', async (orig) => ({ ...(await orig<object>()), computeCoachAlerts: compute, ...(opts.healthOn ? { HEALTH_ALERTS_ON: true } : {}) }));
     const { GET } = await import('@/app/api/coach/alerts/route');
     return { GET, compute };
   }
@@ -172,14 +172,27 @@ describe('GET /api/coach/alerts', () => {
     expect(compute).toHaveBeenCalledWith(expect.anything(), { scope: new Set(['s1']), health: 'none', healthIds: new Set(), noRunDays: 3 });
   });
 
-  it('an academy coach: their own trainees only', async () => {
-    const { GET, compute } = await load({ ...coach, role: 'academy_coach', roles: ['academy_coach'] }, { trainees: ['t1', 't2'] });
+  it('sleep and resting HR are off as shipped: asked for by no role, whoever calls', async () => {
+    expect(HEALTH_ALERTS_ON).toBe(false);
+    const off = { health: 'none', healthIds: new Set() };
+    for (const c of [
+      { ...coach, role: 'admin', roles: ['admin'] }, { ...coach, role: 'admin', roles: ['admin'], isSuperUser: true },
+      { ...coach, role: 'runner', roles: ['runner', 'academy_manager'] }, { ...coach, role: 'academy_coach', roles: ['academy_coach'] }, coach,
+    ]) {
+      const { GET, compute } = await load(c, { trainees: ['t1'] });
+      expect((await GET(req())).status).toBe(200);
+      expect(compute, JSON.stringify(c.roles)).toHaveBeenCalledWith(expect.anything(), expect.objectContaining(off));
+    }
+  });
+
+  it('turned on, an academy coach: their own trainees only', async () => {
+    const { GET, compute } = await load({ ...coach, role: 'academy_coach', roles: ['academy_coach'] }, { trainees: ['t1', 't2'], healthOn: true });
     await GET(req('?days=5'));
     expect(compute).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ health: 'trainees', healthIds: new Set(['t1', 't2']), noRunDays: 5 }));
   });
 
-  it('an admin or academy manager: everyone in scope', async () => {
-    const { GET, compute } = await load({ ...coach, role: 'admin', roles: ['admin'] });
+  it('turned on, an admin or academy manager: everyone in scope', async () => {
+    const { GET, compute } = await load({ ...coach, role: 'admin', roles: ['admin'] }, { healthOn: true });
     await GET(req());
     expect(compute).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ health: 'all', healthIds: null }));
   });
