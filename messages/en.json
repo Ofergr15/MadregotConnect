@@ -13251,6 +13251,7 @@
       "statusPublished": "Published",
       "statusPublishedWithDraft": "Published, with an unpublished draft",
       "statusScheduled": "Scheduled to publish {at}",
+      "statusLate": "Was scheduled for {at} and not published. Publish it now or set a new time.",
       "cols": {
         "day": "Day",
         "name": "Session",

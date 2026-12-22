@@ -15,7 +15,7 @@ import { annotatePlan, stripAnnotations } from './provenance';
 import { affectedGroups, changeMessage, diffPlans, type GroupNo } from './diff';
 import { lockView, mayTakeLock, type LockRow } from './lock';
 import { classifyPushError, nextRetryAt } from './push-status';
-import { CHANGE_NOTICE_SCOPE, COPY_LAST_WEEK_PACE_SHIFT_SEC, DEFAULT_OVERWRITE_WATCH } from './constants';
+import { CHANGE_NOTICE_SCOPE, LATE_PUBLISH_HOURS, COPY_LAST_WEEK_PACE_SHIFT_SEC, DEFAULT_OVERWRITE_WATCH } from './constants';
 import { shiftPaces } from './schedule';
 import { noteSwallowed, swallow } from '@/lib/errors/swallowed';
 
@@ -178,7 +178,7 @@ export async function weekState(db: Db, week: string, me: string, who: Who = nul
   const lastWeek = (await versionsFor(db, prev, who)).some((v) => v.state === 'published')
     || (!!who && (await versionsFor(db, prev, null)).some((v) => v.state === 'published'));
   return {
-    week, published, draft, audience: await audience(db, who),
+    week, published, draft: draft && isLatePublish(draft) ? { ...draft, late: true } : draft, audience: await audience(db, who),
     diff: { changes, groups: affectedGroups(changes), message: changeMessage(changes) },
     lock: lockView(lock, me), push, lastWeek,
     ...(who ? { athleteId: who, fromClub } : {}),
@@ -419,14 +419,27 @@ export function defaultOpts(o: Partial<PublishOpts> = {}): PublishOpts {
     scope: o.scope === 'everyone' || o.scope === 'affected' ? o.scope : CHANGE_NOTICE_SCOPE };
 }
 
-/** cron/tick: publish every scheduled version whose time has come. Never throws. */
-export async function runScheduledPlanPublishes(db: Db, now = new Date()): Promise<string[]> {
+/** A scheduled version whose time passed more than LATE_PUBLISH_HOURS ago: only a person publishes it now. */
+export function isLatePublish(v: Pick<VersionRow, 'state' | 'publish_at'>, now = new Date()): boolean {
+  const at = v.state === 'scheduled' ? Date.parse(v.publish_at ?? '') : NaN;
+  return Number.isFinite(at) && now.getTime() - at > LATE_PUBLISH_HOURS * 3_600_000;
+}
+
+/**
+ * cron/tick: publish every scheduled version whose time has come. Never throws. A late one
+ * (isLatePublish) is left exactly as it is and handed to `onLate` on every run; the caller reports it once.
+ */
+export async function runScheduledPlanPublishes(db: Db, now = new Date(), onLate?: (v: VersionRow) => Promise<void>): Promise<string[]> {
   // Group and trainee versions alike: each carries its own athlete_id into publishVersion,
   // which scopes the supersede and the weekly_plans write by it.
   const { data, error } = await db.from('weekly_plan_versions').select('*').eq('state', 'scheduled').lte('publish_at', now.toISOString());
   const fired: string[] = [];
   // No early return: a tick with nothing due to publish must still run the expired retries below.
   for (const v of (error ? [] : (data as VersionRow[] | null) ?? [])) {
+    if (isLatePublish(v, now)) {
+      try { await onLate?.(v); } catch (e) { console.error('[plan-builder] late publish not reported', v.id, e); }
+      continue;
+    }
     try { await publishVersion(db, v, defaultOpts(v.publish_opts ?? {}), null); fired.push(`planPublish ${v.week_start}${v.athlete_id ? ` athlete ${v.athlete_id}` : ''} v${v.version}`); }
     catch (e) { console.error('[plan-builder] scheduled publish failed', v.id, e); }
   }

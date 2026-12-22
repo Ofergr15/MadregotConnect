@@ -12,6 +12,11 @@ export const DEFAULT_PUBLISH_MODE: 'scheduled' | 'now' = 'scheduled';
 export const DEFAULT_PUBLISH_WEEKDAY = 5; // 0 = Sunday … 5 = Friday
 export const DEFAULT_PUBLISH_HOUR_IL = 20;
 
+/** A scheduled publish this late (hours) is not sent by the cron any more: no plan write, no message, no
+ *  watch. Someone on the staff publishes it by hand or sets a new time. 12 covers an outage of a whole evening
+ *  or night; a plan at the default Friday 20:00 stops by Saturday 08:00, before its week begins on Sunday. */
+export const LATE_PUBLISH_HOURS = 12;
+
 /** NOTES Q2 — low-confidence flags are counted and shown but never block publishing. */
 export const FLAGS_BLOCK_PUBLISH = false;
 

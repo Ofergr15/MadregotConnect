@@ -13251,6 +13251,7 @@
       "statusPublished": "פורסם",
       "statusPublishedWithDraft": "פורסם, ויש טיוטה עם שינויים",
       "statusScheduled": "מתוזמן לפרסום {at}",
+      "statusLate": "היה מתוזמן ל-{at} ולא פורסם. אפשר לפרסם עכשיו או לקבוע מועד חדש.",
       "cols": {
         "day": "יום",
         "name": "אימון",
