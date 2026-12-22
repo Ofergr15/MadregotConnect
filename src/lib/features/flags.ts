@@ -74,6 +74,9 @@ export const FEATURES = {
   // ── Native build 16: build-15 surfaces no Release user could reach (review-2026-11-20 gap audit).
   /** אירועים: the entry row on השבוע → events list / RSVP. */
   events: { label: 'אירועים', defaultEnabled: false },
+  /** TP §2 rank 6: GET /api/coach/alerts — no run in N days, next session not on the Garmin, sleep / resting HR out of
+   *  the runner's normal range (health only under /api/academy/body's rule). Staff scope, resolved for the CALLER; off = 404. */
+  coach_alerts: { label: 'צוות: התראות — בלי ריצה, לא בשעון, שינה ודופק במנוחה', defaultEnabled: false },
   /** ריצות משותפות: the השבוע chip and the feed strip. */
   run_together: { label: 'ריצות משותפות', defaultEnabled: false },
   /** "קובץ התוכנית" opens the list of every week's files (off: this week's files only). */

@@ -64,6 +64,12 @@ interface ActivityRow {
 }
 interface MatchRow { athlete_id: string; weekly_plan_id: string; workout_key: string; activity_id: string }
 
+/** `.in('status', statuses)` when given (typed loosely: the builder's own generics recurse too deep). */
+function withStatuses<Q>(q: Q, statuses?: readonly string[]): Q {
+  if (!statuses?.length) return q;
+  return (q as unknown as { in: (column: string, values: readonly string[]) => Q }).in('status', statuses);
+}
+
 export interface GradedWeeksOptions {
   /** Plan weeks (Sundays), oldest first. */
   weeks: string[];
@@ -73,6 +79,8 @@ export interface GradedWeeksOptions {
   scope: Set<string> | null;
   /** Only this pack (groups.id). */
   groupId?: string | null;
+  /** Only plans in these states (e.g. PLAN_STATUSES: a draft is the coach mid-edit). Unset = every state, as the roster. */
+  statuses?: readonly string[];
 }
 
 /**
@@ -89,12 +97,12 @@ export async function loadGradedWeeks(db: Db, opts: GradedWeeksOptions): Promise
   const [{ rows: athleteRows, availability: availabilityAvailable }, groupsRes, sharedRes, settings] = await Promise.all([
     readAthletes(db),
     db.from('groups').select('id, name'),
-    db
+    withStatuses(db
       .from('weekly_plans')
       .select('id, week_start_date, parsed_workouts, created_at')
       .eq('coach_id', COACH_ID)
       .in('week_start_date', weeks)
-      .is('athlete_id', null)
+      .is('athlete_id', null), opts.statuses)
       .order('created_at', { ascending: false }),
     loadAcademySettings(),
   ]);
@@ -110,11 +118,11 @@ export async function loadGradedWeeks(db: Db, opts: GradedWeeksOptions): Promise
   // start_time holds the athlete's local wall clock as UTC (activityLocalDateStr): read as written.
   const [tolerancesFor, indivRows, actRows] = await Promise.all([
     paceBandTolerancesFor(db, settings.tolerances, ids),
-    fetchAllRows<PlanRow>((a, b) => db
+    fetchAllRows<PlanRow>((a, b) => withStatuses(db
       .from('weekly_plans')
       .select('id, athlete_id, week_start_date, parsed_workouts, created_at')
       .in('athlete_id', ids)
-      .in('week_start_date', weeks)
+      .in('week_start_date', weeks), opts.statuses)
       .order('created_at', { ascending: false })
       .order('id')
       .range(a, b)).catch(() => [] as PlanRow[]),
