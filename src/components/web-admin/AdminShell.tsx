@@ -56,13 +56,13 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
   const item = (href: string, label: string, active: boolean, ready = true) => ready ? (
     <Link key={href} href={href} aria-current={active ? 'page' : undefined}
-      className={cn('block rounded-pill px-4 py-2 text-sm', active ? 'bg-brand text-white font-bold' : 'text-ink-700 hover:bg-page')}>
+      className={cn('block rounded-pill px-4 py-2 text-sm', active ? 'bg-ink-900 text-white font-bold' : 'text-ink-700 hover:bg-page')}>
       {label}
     </Link>
   ) : (
     <span key={href} aria-disabled="true" className="flex items-center justify-between gap-2 rounded-pill px-4 py-2 text-sm text-ink-400">
-      {label}
-      <span className="rounded-pill border border-ink-300 px-2 text-2xs">{t('soon')}</span>
+      <span className="min-w-0">{label}</span>
+      <span className="shrink-0 whitespace-nowrap rounded-pill border border-ink-300 px-2 text-2xs">{t('soon')}</span>
     </span>
   );
 

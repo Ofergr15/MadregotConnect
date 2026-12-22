@@ -16,10 +16,10 @@ export function AdminHome() {
           <div key={j.key} className="flex flex-col gap-2 rounded-card bg-card p-6">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-lg font-bold text-ink-900">{t(`nav.${j.key}`)}</h2>
-              {!j.ready && <span className="rounded-pill border border-ink-300 px-2 text-2xs text-ink-500">{t('soon')}</span>}
+              {!j.ready && <span className="shrink-0 whitespace-nowrap rounded-pill border border-ink-300 px-2 text-2xs text-ink-500">{t('soon')}</span>}
             </div>
             <p className="flex-1 text-sm text-ink-500">{t(`home.${j.key}`)}</p>
-            {j.ready && <Link href={j.href} className="self-start rounded-pill bg-brand px-4 py-2 text-sm font-bold text-white hover:bg-brand-700">{t('home.open')}</Link>}
+            {j.ready && <Link href={j.href} className="self-start rounded-2xl bg-brand-600 px-5 py-3 text-sm font-extrabold text-white hover:bg-brand-700">{t('home.open')}</Link>}
           </div>
         ))}
       </div>
