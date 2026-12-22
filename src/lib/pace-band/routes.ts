@@ -10,7 +10,7 @@ import { coachIdsOf } from '@/lib/academy/trainee-coaches';
 import { packLeaderIds } from '@/lib/packs/server';
 import { COACH_ID } from '@/lib/constants';
 import {
-  DEFAULT_PACE_BAND_SEC, MAX_PACE_BAND_SEC, mayWriteClubBand, mayWritePackBand, mayWriteTraineeBand,
+  DEFAULT_PACE_BAND_SEC, MAX_PACE_BAND_SEC, isTraineeBandManager, mayWriteClubBand, mayWritePackBand, mayWriteTraineeBand,
   parseBandBody, type PaceBandScope,
 } from './resolve';
 import { effectiveBand, paceBandOn, readBandLayers, writeBandLayer } from './server';
@@ -101,7 +101,7 @@ export async function packBand(db: Db, caller: VerifiedCaller, packId: string, m
   return put(db, caller, 'pack', packId, body);
 }
 
-// ── trainee (their coach, or staff) ──────────────────────────────────────────────────────────
+// ── trainee (their academy coach, or the academy manager line) ──────────────────────────────────────────────────────────
 
 export async function traineeBand(db: Db, caller: VerifiedCaller, athleteId: string, body: unknown): Promise<Response> {
   const pre = await preflight(db, caller, true);
@@ -111,8 +111,9 @@ export async function traineeBand(db: Db, caller: VerifiedCaller, athleteId: str
   if (!caller.isSuperUser && !caller.isStaff) return bandErr(403, 'staff_required');
   const { data: athlete } = await db.from('athletes').select('id').eq('id', athleteId).eq('coach_id', COACH_ID).maybeSingle();
   if (!athlete) return bandErr(404, 'not_found');
-  const coachIds = await coachIdsOf(db, athleteId).catch(() => [] as string[]);
-  if (!mayWriteTraineeBand(caller, coachIds)) return bandErr(403, 'not_your_trainee', 'Not your trainee');
+  // ROLE-AUDIT S4: a club coach is staff but not this trainee's coach → 403 (lib/pace-band/resolve.ts).
+  const coachIds = isTraineeBandManager(caller) ? [] : await coachIdsOf(db, athleteId).catch(() => [] as string[]);
+  if (!mayWriteTraineeBand(caller, coachIds, athleteId)) return bandErr(403, 'not_your_trainee', 'Not your trainee');
   return put(db, caller, 'trainee', athleteId, body);
 }
 

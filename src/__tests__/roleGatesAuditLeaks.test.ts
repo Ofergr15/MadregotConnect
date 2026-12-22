@@ -19,7 +19,8 @@ import { ID, callAs, routeModule, type GateRow, type RoleName } from './helpers/
  * an empty fake database cannot show a field: S1 (activities/analysis workout
  * targets + similar), S2 (feed `visibility='private'`), S3 (academy/segments for
  * a trainee), S4 (lib/pace-band/extras last runs). S7 (admin/entry-queue emails) is fixed and
- * tested field by field in entryQueueContacts.test.ts.
+ * tested field by field in entryQueueContacts.test.ts. S1 (`similar` only; 22.12) is fixed in
+ * activityRunPageRoutesS5.test.ts, S4 (trainee band write + last runs; 22.12) in paceBand*.test.ts.
  */
 
 vi.mock('@/lib/maintenance', async (orig) => ({ ...(await orig<typeof import('@/lib/maintenance')>()), readMaintenance: async () => ({ on: false, allow: [] }) }));
