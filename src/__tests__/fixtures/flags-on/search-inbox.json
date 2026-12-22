@@ -1,0 +1,14 @@
+{
+  "search": "member",
+  "native_search_start": "member",
+  "native_pack_home": "member",
+  "native_inbox_kudos": "member",
+  "native_push_links": "everyone",
+  "native_run_route": "everyone",
+  "native_inbox_fold_runs": "everyone",
+  "native_inbox_fold_likes": "everyone",
+  "native_inbox_prefs": "everyone",
+  "native_inbox_waiting": "everyone",
+  "new_record_sheet": "everyone",
+  "native_celebrations": "everyone"
+}
