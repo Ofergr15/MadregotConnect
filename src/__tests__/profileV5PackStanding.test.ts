@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb } from './helpers/memory-db';
 import { easyPaceOf, packEasyPace, packRank, packWindow, packWindowLabels, type PackMember, type PackRun } from '@/lib/profile/pack-standing';
 import { COACH_ID } from '@/lib/constants';
+import { clearYouthCache } from '@/lib/youth/world';
 import { addDaysToDateStr, israelToday } from '@/lib/utils';
 
 /**
@@ -116,9 +117,10 @@ describe('the routes', () => {
   const day = () => addDaysToDateStr(israelToday(), -1);
   beforeEach(() => {
     user = null;
+    clearYouthCache();
     db = createMemoryDb({
       schema: {
-        athletes: ['id', 'coach_id', 'group_id', 'name', 'status', 'approved', 'is_test_account', 'default_hidden_fields', 'leaderboard_opt_out'],
+        athletes: ['id', 'coach_id', 'group_id', 'name', 'status', 'approved', 'is_test_account', 'default_hidden_fields', 'leaderboard_opt_out', 'is_youth'],
         groups: ['id', 'name'],
         athlete_activities: ['id', 'athlete_id', 'start_time', 'activity_type', 'distance', 'duration'],
         feed_items: ['activity_id', 'payload'],
@@ -168,6 +170,21 @@ describe('the routes', () => {
     expect(db.log.length).toBe(before);
     user = null;
     expect((await get(rank, 'pack-rank')).status).toBe(401);
+  });
+  it('under 4 counted members: 404 on the ranking, nobody else\'s number in it', async () => {
+    user = SELF;
+    for (const id of ['d', 'e']) db.tables.athletes.find((x) => x.id === id)!.group_id = 'g1';
+    const res = await get(rank, 'pack-rank');   // a1, b, c and the hider, who is not counted
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: 'Too few members', code: 'not_found', reason: 'too_few' });
+  });
+  it('an under-21 member is in nobody\'s ranking or strip, and gets neither', async () => {
+    db.tables.athletes.find((x) => x.id === 'b')!.is_youth = true;
+    user = SELF;
+    expect(await (await get(rank, 'pack-rank')).json()).toMatchObject({ members: 4, leader: 16, me: { rank: 1 } });
+    user = member('b');
+    expect((await get(rank, 'pack-rank', 'b')).status).toBe(404);
+    expect((await get(strip, 'pack-easy-pace', 'b')).status).toBe(404);
   });
   it('no pack: 404', async () => {
     user = SELF;
