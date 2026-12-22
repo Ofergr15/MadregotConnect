@@ -7,6 +7,7 @@ import { COACH_ID } from '@/lib/constants';
 import { addDaysToDateStr, planWeekStartOf } from '@/lib/utils';
 import { requireTraineeAccess, visibleTraineeIds } from '@/lib/academy/pairing-server';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
+import { decidePaceTarget, loadPaceAlertsPrefs } from '@/lib/academy/pace-alerts';
 import { laneForBand, lanesDiffer, type Lane } from '@/lib/academy/group-lane';
 import { pickSeniorDay, seniorFromWorkout } from '@/lib/academy/senior-pick';
 import {
@@ -231,6 +232,7 @@ export async function POST(request: Request) {
       ? await supabase.from('athletes').select('id, name, garmin_auth, is_academy, group_id, groups!group_id(pace_profile)').in('id', sendIds)
       : { data: [] as any[] };
     const athleteRow = new Map(((tokens || []) as any[]).map(a => [String(a.id), a]));
+    const prefs = await loadPaceAlertsPrefs(supabase, sendIds);
 
     let assigned = 0;
     const told: Array<{ athleteId: string; onWatch: boolean }> = [];
@@ -298,7 +300,7 @@ export async function POST(request: Request) {
         planId,
         // Priced from the trainee's own test, so a pace alert is set to a number that is
         // theirs — the one case the planner's veto exists for does not arise here.
-        paceTarget: !!athlete.is_academy && settings.paceAlerts,
+        paceTarget: decidePaceTarget({ isAcademy: athlete.is_academy, pref: prefs.get(decision.id), academyPaceAlerts: settings.paceAlerts }),
         cleanDayOnce: true,
       });
       if (push.status === 'success') {

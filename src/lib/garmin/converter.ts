@@ -122,8 +122,22 @@ function convertStep(
   // "no slower than" form, so the lone bound is the only pace there is to centre on.
   // watchRange already reads it so; this branch used to key on the min alone and
   // send the step with no target at all.
+  //
+  // EVERY REP BEEPS ON ITS OWN RANGE (coach request, 2026-12-22: "set target times inside
+  // each repetition so the watch beeps within ranges"). The children of a repeat group are
+  // converted here like any step (inRepeat = true), so each rep carries its own pace.zone.
+  // Two holes closed:
+  //  - a step whose plan row HAS a pace but whose targetType is not 'pace' (a written week
+  //    whose editor defaulted the field to 'no_target', a book step resolved from an
+  //    intensity) used to ship with no zone, silently. A pace on the row is the target;
+  //    only a heart-rate step keeps its own target type.
+  //  - rest and recovery steps never get a zone, even when the plan prints a jog pace:
+  //    the recovery is the runner's to take, and a beep there is noise between reps.
+  //    The pace still shows as text (description above).
   const singlePace = step.targetPaceMinPerKm || step.targetPaceMaxPerKm;
-  if (opts.paceTarget && step.targetType === 'pace') {
+  const isRecovery = step.type === 'rest' || step.type === 'recovery';
+  const paced = step.targetType === 'pace' || (step.targetType !== 'heart_rate' && !!singlePace && singlePace > 0);
+  if (opts.paceTarget && paced && !isRecovery) {
     if (singlePace && singlePace > 0) {
       const range = watchRange(step, watchRangeKind(step, inRepeat));
       garminStep.targetType = { workoutTargetTypeId: 6, workoutTargetTypeKey: 'pace.zone' };

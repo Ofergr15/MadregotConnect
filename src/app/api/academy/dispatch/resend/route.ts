@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { requireTraineeAccess } from '@/lib/academy/pairing-server';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
+import { decidePaceTarget, loadPaceAlertsPrefs } from '@/lib/academy/pace-alerts';
 import { normalizeWorkoutParts } from '@/lib/plans/normalize-plan';
 import { pushWeekToAthlete } from '@/lib/garmin/push-week';
 import { classifyDeliveryFailure, shouldTellAthlete } from '@/lib/garmin/delivery-failure';
@@ -80,7 +81,13 @@ export async function POST(request: Request) {
 
     const { paceAlerts } = await loadAcademySettings();
     const priced = pair.academyBandId !== null || pair.academyPaceOffsetSec !== null;
-    const paceTarget = !!(athlete as { is_academy?: boolean }).is_academy && paceAlerts && priced;
+    const prefs = await loadPaceAlertsPrefs(supabase, [athleteId]);
+    const paceTarget = decidePaceTarget({
+      isAcademy: (athlete as { is_academy?: boolean }).is_academy,
+      pref: prefs.get(athleteId),
+      academyPaceAlerts: paceAlerts,
+      veto: !priced,
+    });
 
     const result = await pushWeekToAthlete({
       supabase,

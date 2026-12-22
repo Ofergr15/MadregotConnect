@@ -123,6 +123,19 @@ describe('pace alarms', () => {
     await post({ athleteId: 't1', weekStart: WEEK });
     expect(push.mock.calls[0][0].paceTarget).toBe(false);
   });
+
+  it('off when the trainee answered "no beep" (athletes.pace_alerts_pref = false, migration 457)', async () => {
+    db.athletes[0]!.pace_alerts_pref = false;
+    await post({ athleteId: 't1', weekStart: WEEK });
+    expect(push.mock.calls[0][0].paceTarget).toBe(false);
+  });
+
+  it('a "yes" never overrides the unpriced veto: paces not theirs = no alarm', async () => {
+    db.athletes[0]!.pace_alerts_pref = true;
+    allow(pair({ academyBandId: null, academyPaceOffsetSec: null }));
+    await post({ athleteId: 't1', weekStart: WEEK });
+    expect(push.mock.calls[0][0].paceTarget).toBe(false);
+  });
 });
 
 describe('a failed push', () => {

@@ -6,6 +6,7 @@ import { normalizeParsedWorkouts, normalizeWorkoutParts } from '@/lib/plans/norm
 import { revalidateWeeklyPlans } from '@/lib/plans/cache';
 import { pushWeekToAthlete } from '@/lib/garmin/push-week';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
+import { decidePaceTarget, loadPaceAlertsPrefs } from '@/lib/academy/pace-alerts';
 import { notifyAthlete, notifyAthletes, type NotifyAthleteOptions } from '@/lib/push';
 import { recipientsForKind } from '@/lib/notifications/routing';
 import { planChangedStaffCopy, planParsedCopy, planPublishedCopy, planReadyCopy } from '@/lib/notifications/catalog';
@@ -366,6 +367,7 @@ export async function publishVersion(db: Db, v: VersionRow, opts: PublishOpts, b
 
 export async function pushToAthletes(db: Db, v: VersionRow, athletes: any[]) {
   const { paceAlerts } = await loadAcademySettings();
+  const prefs = await loadPaceAlertsPrefs(db, athletes.map((a) => a.id));
   const workouts = normalizeWorkoutParts(v.body).workouts;
   const queue = [...athletes];
   const work = async () => {
@@ -378,8 +380,9 @@ export async function pushToAthletes(db: Db, v: VersionRow, athletes: any[]) {
       }
       let state = 'sent', code: string | null = null, error: string | null = null, retry: string | null = null;
       try {
-        // paceTarget stays driven by is_academy (CLAUDE.md "Garmin integration").
-        const r = await pushWeekToAthlete({ supabase: db, athlete: a, plannedWorkouts: workouts, weekStartDate: v.week_start, planId: v.plan_id, paceTarget: !!a.is_academy && paceAlerts, cleanDayOnce: true });
+        // paceTarget stays driven by is_academy (CLAUDE.md "Garmin integration"), then the trainee's own answer.
+        const paceTarget = decidePaceTarget({ isAcademy: a.is_academy, pref: prefs.get(a.id), academyPaceAlerts: paceAlerts });
+        const r = await pushWeekToAthlete({ supabase: db, athlete: a, plannedWorkouts: workouts, weekStartDate: v.week_start, planId: v.plan_id, paceTarget, cleanDayOnce: true });
         if (r.status !== 'success') ({ state, code } = classifyPushError(r.error)), (error = r.error ?? null);
       } catch (e: any) { ({ state, code } = classifyPushError(e?.message)); error = String(e?.message || e); }
       if (state === 'backoff') retry = nextRetryAt(attempts);

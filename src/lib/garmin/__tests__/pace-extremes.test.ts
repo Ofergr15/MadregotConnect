@@ -75,11 +75,17 @@ describe('converter: watch pace zone at the extremes', () => {
     expect(s.description).toBe('2:50');
   });
 
-  it('a 10:40 recovery gets ±5%: 10:08–11:12', () => {
-    const s = convert({ type: 'recovery', targetPaceMinPerKm: 640 });
+  // Owner 2026-12-22: recovery/rest steps never beep, so the slow extreme is checked on an
+  // easy step (same ±5% band) and the recovery keeps only its pace text.
+  it('a 10:40 easy step gets ±5%: 10:08–11:12; a 10:40 recovery gets no zone', () => {
+    const s = convert({ type: 'warmup', targetPaceMinPerKm: 640 });
     expect(s.targetValueOne).toBeCloseTo(1000 / 608, 6);
     expect(s.targetValueTwo).toBeCloseTo(1000 / 672, 6);
     expect(s.description).toBe('10:40');
+    const r = convert({ type: 'recovery', targetPaceMinPerKm: 640 });
+    expect(r.targetType.workoutTargetTypeKey).toBe('no.target');
+    expect(r.targetValueOne).toBeUndefined();
+    expect(r.description).toBe('10:40');
   });
 
   it('a pace of 0 is no target, never an infinite speed', () => {

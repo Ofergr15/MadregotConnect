@@ -23,6 +23,7 @@ import { thresholdPaceSec } from './tests';
 import { computeAcademyWeekAdherence, type WorkoutAdherenceRow } from './report';
 import { complianceOf } from './compliance';
 import { loadAcademySettings } from './settings-server';
+import { decidePaceTarget, loadPaceAlertsPrefs } from './pace-alerts';
 import type { PaceUpdateCard } from './coach-tools-payload';
 import {
   activeAdjust, applyPaceAdjust, isLongRun, paceKindOf, squareLabel,
@@ -332,13 +333,14 @@ export async function writeWeek(supabase: Db, write: WeekWrite, opts: { cleanDay
     .maybeSingle();
   if (!(athlete as any)?.garmin_auth) return { athleteId: write.athleteId, weekStart: write.weekStart, status: 'saved' };
   const settings = await loadAcademySettings();
+  const prefs = await loadPaceAlertsPrefs(supabase, [write.athleteId]);
   const push = await pushWeekToAthlete({
     supabase: supabase as any,
     athlete: athlete as any,
     plannedWorkouts: toSend,
     weekStartDate: write.weekStart,
     planId,
-    paceTarget: !!(athlete as any).is_academy && settings.paceAlerts,
+    paceTarget: decidePaceTarget({ isAcademy: (athlete as any).is_academy, pref: prefs.get(write.athleteId), academyPaceAlerts: settings.paceAlerts }),
     cleanDayOnce: !!opts.cleanDayOnce,
   });
   if (push.status === 'success') {
