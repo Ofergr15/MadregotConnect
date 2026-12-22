@@ -199,7 +199,11 @@ describe('requireSession — what the row grants', () => {
 
   it('a non-missing-column failure is not retried with fewer columns', async () => {
     athletesFailure = { code: '57014', message: 'statement timeout' };
-    expect((await requireSession(request())).ok).toBe(false);
+    const r = await requireSession(request());
+    expect(r.ok).toBe(false);
+    // A failed read proves nothing: a retryable 503, never the 403 "No membership found"
+    // (auth/me's account_inactive, which signs the native app out, is built on that 403).
+    expect(r).toMatchObject({ status: 503, error: 'Could not verify session, try again' });
     expect(reads.filter((r) => r.table === 'athletes')).toHaveLength(1);
   });
 

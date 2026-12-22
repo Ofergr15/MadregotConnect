@@ -15,6 +15,8 @@ export const ERROR_CODES = {
   bad_request: 400,
   unauthenticated: 401,
   session_invalid: 401,
+  // The session verifies but its account is gone (removed / anonymised / no athletes row): sign out, no refresh.
+  account_inactive: 401,
   forbidden: 403,
   staff_required: 403,
   pending: 403,
