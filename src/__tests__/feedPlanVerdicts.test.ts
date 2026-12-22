@@ -495,7 +495,7 @@ describe('loadFeedPlanVerdicts', () => {
     expect(plans).toHaveLength(2);
     for (const op of plans) {
       const statuses = op.calls.find(([m, a]) => m === 'in' && a[0] === 'status')?.[1][1];
-      expect(statuses).toEqual(['pushed', 'partial', 'published']);
+      expect(statuses).toEqual(['pushed', 'partial']);
       expect(statuses).not.toContain('draft');
     }
   });

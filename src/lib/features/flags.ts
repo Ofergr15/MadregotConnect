@@ -60,8 +60,9 @@ export const FEATURES = {
   history: { label: 'היסטוריית אימונים', defaultEnabled: false },
   /** Q-192: the PWA feed's "reconnect Garmin" banner (components/GarminReauthBanner) for a member whose Garmin credential
    *  is flagged needs-reauth (`garmin_auth_failed_at`, set by the sync / wellness / history passes). Off = the flag is still
-   *  set and exposed (GET /api/me/data-sources `needsReauth`, /api/athletes/me `garminReconnect`), only the banner hides. */
-  garmin_reauth_banner: { label: 'באנר: לחבר מחדש את גרמין', defaultEnabled: false },
+   *  set and exposed (GET /api/me/data-sources `needsReauth`, /api/athletes/me `garminReconnect`), only the banner hides.
+   *  R22 G1 (feedback 197/155): default ON. The banner was complete but never turned on, so members were not told. */
+  garmin_reauth_banner: { label: 'באנר: לחבר מחדש את גרמין', defaultEnabled: true },
   /** Native app: staff get the coach shell (CoachTabView) instead of the runner tabs. iOS build 15+. */
   native_coach: { label: 'מסכי מאמן באפליקציה', defaultEnabled: false },
   // ── Native build 16: build-15 surfaces no Release user could reach (review-2026-11-20 gap audit).
@@ -261,6 +262,11 @@ export const FEATURES = {
   academy_pack_leader: { label: 'מוביל/ת דבוקה (אפליקציה)', defaultEnabled: false },
   /** b23: a coach's race plan for a trainee's own race (migration 217). */
   academy_race_plan: { label: 'תוכנית מרוץ ממאמן (אפליקציה)', defaultEnabled: false },
+  /** Native screen 7 (אקדמיה) פרונטלית · אונליין pills + online pane: GET /api/academy/members adds per member
+   *  `academyTrack` (athletes.academy_track, migration 411) and top-level `tracks` counts, for the callers who already
+   *  get that member (manager: whole academy; coach: own trainees). Resolved for the CALLER. Off = the payload exactly
+   *  as before (lib/academy/members-track.ts). */
+  academy_members_track: { label: 'אקדמיה: מסלול פרונטלי / אונליין ברשימת המתאמנים (אפליקציה)', defaultEnabled: false },
   /** b23: a runner's own races list (migration 217). */
   athlete_races: { label: 'המרוצים שלי (אפליקציה)', defaultEnabled: false },
   /** b23: pack chat + the staff-only weekly digest (migration 218). */
@@ -787,6 +793,12 @@ export const FEATURES = {
    *  trainee > pack > club > default 2 s/km (lib/pace-band, migration 416), and GET/PUT /api/pace-band*. Club scope.
    *  Off = every scorer grades with academy_settings' paceSec (±10) exactly as before, and the routes answer 404. */
   pace_band_setting: { label: 'טווח קצב כהגדרה: מתאמן > דבוקה > מועדון (ברירת מחדל ±2)', defaultEnabled: false },
+  /** 19.12 (owner: approved screens ship ON): the profile v5 screens in the app (design/screens-19-12/5-profile).
+   *  Client-only switch; its server-backed blocks hide until their route answers. Migration 456 seeds the club row ON. */
+  profile_v5: { label: 'פרופיל v5: חמש לשוניות (אפליקציה)', defaultEnabled: false },
+  /** Q-222 part 3 (19.12 decision: ON for everyone): an error card's report carries a masked screenshot of the card.
+   *  Client-only switch; off = the report goes without it. Migration 456 seeds the club row ON. */
+  native_error_card_screenshot: { label: 'דיווח תקלה: צילום מסך מוסתר של כרטיס השגיאה (אפליקציה)', defaultEnabled: false },
   /** Native (Messages): tapping a club update or pinned post opens it (native). Client-only switch: the server
    *  never reads it; off = the row is not tappable, as before. */
   native_msg_open_post: { label: 'הודעות: הקשה על עדכון מועדון או פוסט נעוץ פותחת אותו (אפליקציה)', defaultEnabled: false },
@@ -812,11 +824,35 @@ export const FEATURES = {
    *  it to all; this flag adds people on top, per caller (athlete > squad > … > club). Nobody else → 404. Never for youth
    *  (403 `youth_no_ai` whatever this says), never in view-as. Guardrails: lib/ai-coach (docs/ai-coach-chat.md). */
   ai_personal_chat: { label: 'מאמן AI אישי (צ׳אט פרטי על האימונים שלי)', defaultEnabled: false },
-  /** Native screen 7 (אקדמיה) פרונטלית · אונליין pills + online pane: GET /api/academy/members adds per member
-   *  `academyTrack` (athletes.academy_track, migration 411) and top-level `tracks` counts, for the callers who already
-   *  get that member (manager: whole academy; coach: own trainees). Resolved for the CALLER. Off = the payload exactly
-   *  as before (lib/academy/members-track.ts). */
-  academy_members_track: { label: 'אקדמיה: מסלול פרונטלי / אונליין ברשימת המתאמנים (אפליקציה)', defaultEnabled: false },
+  // ── 46 item 19 (19.12): native keys the app already reads that had no row here (FeatureKeyParityTests.pendingServer
+  //    on native-private c2/46-prep). All client-only switches: no route reads them, nothing changes until someone turns
+  //    one on. Keys already carried by an open server PR (profile_v5, ai_summaries_*, native_multi_role, …) are left to it.
+  /** Q-208/Q-220: one plan-km number for the week on השבוע and the profile hero ("16" / "16–18"), from the weekly
+   *  route's `weekTarget` and /stats `week=plan` + `planKmMax` (server #1238, merged). Off = every number as before. */
+  week_km_unified: { label: 'השבוע ופרופיל: מספר ק״מ מתוכנן אחד לשבוע (אפליקציה)', defaultEnabled: false },
+  /** Q-214: the מקצועי › השבוע hero card — km and runs rings, 7-day strip, pack rank row (design/screens-19-12/1-miktzoi).
+   *  Reads only what השבוע already reads. Off = השבוע exactly as before. */
+  week_hero_v2: { label: 'השבוע: כרטיס טבעות, רצועת ימים ודירוג דבוקה (אפליקציה)', defaultEnabled: false },
+  /** Club v2 at the top of the מועדון tab: ביצוע · בריאות · אנשים from GET /api/club/summary (#1121, merged; names stay
+   *  staff-only by that route's own rule). Off = the מועדון tab exactly as before. */
+  club_v2: { label: 'מועדון v2: ביצוע · בריאות · אנשים (אפליקציה)', defaultEnabled: false },
+  /** 46 task 6: the three dark-mode proof screens (בדיקת נתונים, דיווח על תקלה / שאלה למאמן, מה חדש) follow the device's
+   *  light / dark setting; the rest of the app stays light. Off = light only, as today. */
+  dark_mode_v1: { label: 'מצב כהה: שלושה מסכי ניסיון (אפליקציה)', defaultEnabled: false },
+  /** 46 item 3b (owner decides Mon 21.12): ניהול › כסף opens for an admin without `native_mgmt_finance`. Off = כסף needs
+   *  admin AND native_mgmt_finance. The finance routes keep their own admin check either way. */
+  mgmt_money_admin_without_flag: { label: 'כסף: נפתח למנהלים גם בלי דגל הכספים (אפליקציה) — החלטת בעלים', defaultEnabled: false },
+  /** T-33 (Q-169 a): the feed's compose pencil sits just above the tab bar. Off = the pencil where it is. */
+  native_feed_pencil_on_bar: { label: 'פיד: עיפרון הכתיבה צמוד מעל סרגל הלשוניות (אפליקציה)', defaultEnabled: false },
+  /** G6: with the scope chip on (native_feed_scope), a runner in a pack starts the feed on "הדבוקה שלי"; a stored choice
+   *  wins; no new request. Off = the feed starts on the club, as before. */
+  native_feed_scope_pack_default: { label: 'פיד: פתיחה על "הדבוקה שלי" לרצים בדבוקה (אפליקציה)', defaultEnabled: false },
+  /** H2: the 13.12 / 14.12 screens never paint blank — 404 hides, 503 / offline is a quiet line with "נסו שוב", an empty
+   *  list says so. Off = each screen as before. */
+  native_new_screen_states: { label: 'מסכים חדשים: מצבי ריק ושגיאה בלי מסך לבן (אפליקציה)', defaultEnabled: false },
+  /** H1: the owner-only "סט רועי" switch on ניהול › הפיצ׳רים שלי (writes role rows for the flags agreed with Roi, behind a
+   *  confirm; youth_u21 never). The writes go through the existing enablement route and its scope rules. Off = no switch. */
+  native_roi_set: { label: 'הפיצ׳רים שלי: מתג "סט רועי" (אפליקציה, בעלים בלבד)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;

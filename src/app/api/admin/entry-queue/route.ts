@@ -224,6 +224,13 @@ export async function GET(request: Request) {
     // 25 members against 25 members is nothing; do not let this grow a round trip.
     const roster = athletes as unknown as IdentityRow[];
 
+    // ROLE-AUDIT S7: contact details are for whoever may act on them. Every action on this
+    // screen needs approver rights (and removing, admin), so a coach or academy staff member who
+    // is neither reads the flow without anybody's address: no member email, no notify address,
+    // and an applicant who has no athlete row yet shows a name and a date — not their email or
+    // the answers they gave the club. Same rule as redactLead on /api/admin/leads.
+    const seesContacts = caller.canApprove || caller.isSuperUser || hasRole(caller, 'admin') || hasRole(caller, 'academy_manager');
+
     const members: EntryQueueMember[] = athletes.map((a) => {
       const id = a.id as string;
       const email = (a.email as string) || null;
@@ -261,10 +268,10 @@ export async function GET(request: Request) {
       const unplaced = !approved && isSyntheticAuthEmail(email);
       return {
         id,
-        name: (a.name as string) || realEmail(email) || '—',
+        name: (a.name as string) || (seesContacts ? realEmail(email) : null) || '—',
         // Stripped, not shown: the synthetic address is not one anybody can be
         // reached at, and printing it invites an admin to type it somewhere.
-        email: realEmail(email),
+        email: seesContacts ? realEmail(email) : null,
         groupName: group,
         approved,
         approvedAt: (a.approved_at as string) || null,
@@ -289,7 +296,7 @@ export async function GET(request: Request) {
         // soft. A removal nobody can find again is a delete with extra steps.
         removed: isRemoved(a as { status?: string | null }),
         unplaced,
-        ...(!approved && isSyntheticAuthEmail(email) ? { notifyEmail: notifyEmails.get(id) ?? null } : {}),
+        ...(!approved && isSyntheticAuthEmail(email) ? { notifyEmail: seesContacts ? notifyEmails.get(id) ?? null : null } : {}),
         // Excludes the shell itself, or it suggests the person to themselves.
         matchCandidates: unplaced
           ? rankAthleteCandidates(roster.filter((r) => r.id !== id), (a.name as string) || null).map((c) => ({
@@ -313,7 +320,7 @@ export async function GET(request: Request) {
       // For the group picker on an orphan's card: approving one writes a דבוקה, and
       // the names have to come from somewhere the browser is allowed to read.
       groups: (groups || []).map((g: { id: string; name: string }) => ({ id: g.id, name: g.name })),
-      orphanRequests,
+      orphanRequests: seesContacts ? orphanRequests : orphanRequests.map((r) => ({ ...r, email: '', intake: [] })),
       // The panel's actions all need approver rights. `canApprove` off the verified
       // session, never an email literal — login is Strava-only, so a check against
       // APPROVER_EMAILS can never match anybody.

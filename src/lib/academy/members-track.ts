@@ -6,7 +6,7 @@ import { trackOf, type AcademyTrack } from './online';
  * `athletes.academy_track` (migration 411), set by the manager (PUT /api/academy/online/track)
  * or the sign-up questionnaire. NULL = frontal, as everywhere (`trackOf`).
  *
- * Pure. The read lives in the members route, behind `academy_members_track` (off).
+ * Pure. The read lives in ./members-track-server.ts, behind `academy_members_track` (off).
  */
 
 export const MEMBERS_TRACK_FEATURE = 'academy_members_track' as const;

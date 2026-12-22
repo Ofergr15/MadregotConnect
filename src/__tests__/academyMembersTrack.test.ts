@@ -133,6 +133,14 @@ describe('GET /api/academy/members — academyTrack', () => {
     expect(body.tracks).toEqual({ frontal: 0, online: 1 });
   });
 
+  it('NEGATIVE: an academy coach never gets another coach\'s trainee', async () => {
+    user = { athleteId: CLUB_COACH, role: 'academy_coach', roles: ['academy_coach'], isStaff: true }; // T1 is paired with ACADEMY_COACH
+    const { status, body } = await get();
+    expect(status).toBe(200);
+    expect(body.members).toEqual([]);
+    expect(JSON.stringify(body)).not.toContain('academyTrack');
+  });
+
   it('NEGATIVE: a club coach with no academy trainees gets nothing new', async () => {
     user = CLUB_COACH_USER;
     const { status, body } = await get();

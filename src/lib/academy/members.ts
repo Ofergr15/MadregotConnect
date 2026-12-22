@@ -141,6 +141,11 @@ export interface AcademyMember {
    * month into the academy, and the two dates answer different questions.
    */
   academyJoinedOn: string | null;
+  /**
+   * פרונטלית / אונליין (athletes.academy_track, migration 411; NULL = frontal). Absent =
+   * flag `academy_members_track` off for the caller, or the column / read is unavailable.
+   */
+  academyTrack?: 'frontal' | 'online';
   weekKm: number;
   weekRuns: number;
   weekDurationMin: number;
@@ -155,11 +160,6 @@ export interface AcademyMember {
   hasTest?: boolean;
   /** Last time the app was open (athletes.last_seen_at). */
   lastSeenAt?: string | null;
-  /**
-   * פרונטלית / אונליין (athletes.academy_track, migration 411; NULL = frontal). Absent =
-   * flag `academy_members_track` off for the caller, or the column / read is unavailable.
-   */
-  academyTrack?: 'frontal' | 'online';
   completedCount: number;
   /** null when nothing was planned — distinct from a real 0%. */
   completionRate: number | null;
@@ -227,6 +227,8 @@ export interface AcademyMembersResponse {
   weekStart: string;
   members: AcademyMember[];
   groups: AcademyGroupSummary[];
+  /** Pill counts over the members sent. Present only with `academyTrack` (flag `academy_members_track`). */
+  tracks?: { frontal: number; online: number };
   /** Empty before migration 077 is applied, and for a coach seeing only their own. */
   coaches: AcademyCoachSummary[];
   /**
@@ -251,8 +253,6 @@ export interface AcademyMembersResponse {
    * server still refuses a set it cannot store and says why.
    */
   multiCoach?: boolean;
-  /** Pill counts over the members sent. Present only with `academyTrack` (flag `academy_members_track`). */
-  tracks?: { frontal: number; online: number };
 }
 
 /**
