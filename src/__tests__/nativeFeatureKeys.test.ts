@@ -38,6 +38,8 @@ import { FEATURES } from '@/lib/features/flags';
  * 11.12 (T94b): + native_week_summary (weekly summary card, editor, share, club default, per-range push).
  * 19.12 (46 item 19): + week_km_unified, week_hero_v2, club_v2, dark_mode_v1, mgmt_money_admin_without_flag,
  *        native_feed_pencil_on_bar, native_feed_scope_pack_default, native_new_screen_states, native_roi_set.
+ * 22.12: + 9 pending keys of native c2/n3-lifecycle (native_inapp_video, _chat_kit, _mgmt_v4_parity, _mgmt_lifecycle,
+ *        _academy_week_shift, _pace_alerts_pref, _after_workout, _coach_publish, _photo_admin).
  */
 const NATIVE_KEYS = [
   "academy_chat_send",
@@ -300,17 +302,31 @@ const NATIVE_KEYS = [
   "native_feed_scope_pack_default",
   "native_new_screen_states",
   "native_roi_set",
+  "native_inapp_video",
+  "native_chat_kit",
+  "native_mgmt_v4_parity",
+  "native_mgmt_lifecycle",
+  "native_academy_week_shift",
+  "native_pace_alerts_pref",
+  "native_after_workout",
+  "native_coach_publish",
+  "native_photo_admin",
+  "native_pack_requests",
+  "native_registrations_v2",
 ] as const;
 
+
+/** Owner 22.12: staff screens the app shows by default; the row is their kill switch. Everything else defaults off. */
+const DEFAULT_ON: readonly string[] = ['native_mgmt_lifecycle', 'native_pack_requests', 'native_registrations_v2'];
 
 describe('native feature keys are all known to the server', () => {
   it('every native key is in FEATURES', () => {
     const missing = NATIVE_KEYS.filter((k) => !(k in FEATURES));
     expect(missing).toEqual([]);
   });
-  it('every native key is off by default', () => {
+  it('every native key is off by default, but the three default-on staff screens', () => {
     const on = NATIVE_KEYS.filter((k) => (FEATURES as Record<string, { defaultEnabled: boolean }>)[k]?.defaultEnabled);
-    expect(on).toEqual([]);
+    expect([...on].sort()).toEqual([...DEFAULT_ON].sort());
   });
 });
 

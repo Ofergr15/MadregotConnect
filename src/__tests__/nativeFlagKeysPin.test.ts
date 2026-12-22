@@ -19,6 +19,8 @@ import { FEATURES, FEATURE_KEYS } from '@/lib/features/flags';
 // 17.12: + native_academy_hub.
 // 19.12 (46 item 19): + native_feed_pencil_on_bar, native_feed_scope_pack_default, native_new_screen_states, native_roi_set.
 // 19.12: + native_error_card_screenshot (Q-222 part 3, migration 456).
+// 22.12: + the 9 pending native keys of c2/n3-lifecycle (in-app video, chat kit, ניהול v4 parity, lifecycle, week shift,
+//        pace alerts choice, after workout, coach publish, photo admin).
 const NATIVE_KEYS = [
   'native_academy_action_cards',
   'native_academy_bulk_band',
@@ -253,13 +255,27 @@ const NATIVE_KEYS = [
   'native_feed_scope_pack_default',
   'native_new_screen_states',
   'native_roi_set',
+  'native_inapp_video',
+  'native_chat_kit',
+  'native_mgmt_v4_parity',
+  'native_mgmt_lifecycle',
+  'native_academy_week_shift',
+  'native_pace_alerts_pref',
+  'native_after_workout',
+  'native_coach_publish',
+  'native_photo_admin',
+  'native_pack_requests',
+  'native_registrations_v2',
 ] as const;
 
+/** Owner 22.12: staff screens the app shows by default; the row is their kill switch. Everything else defaults off. */
+const DEFAULT_ON: readonly string[] = ['native_mgmt_lifecycle', 'native_pack_requests', 'native_registrations_v2'];
+
 describe('native_* feature keys', () => {
-  it('every pinned key still exists and defaults off', () => {
+  it('every pinned key still exists and defaults off (but the three default-on staff screens)', () => {
     for (const k of NATIVE_KEYS) {
       expect(FEATURE_KEYS, k).toContain(k);
-      expect(FEATURES[k].defaultEnabled, k).toBe(false);
+      expect(FEATURES[k].defaultEnabled, k).toBe(DEFAULT_ON.includes(k));
     }
   });
 
