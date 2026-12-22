@@ -219,6 +219,31 @@ describe('POST /api/garmin/push-workouts — a club week', () => {
   });
 });
 
+describe('POST /api/garmin/push-workouts — somebody still waiting for approval', () => {
+  const wait = (id: string, o: Record<string, unknown> = {}) => Object.assign(db.tables.athletes.find((a) => a.id === id)!, { approved: false, ...o });
+  it('gets nothing even when a request names them; everyone else still does', async () => {
+    h.user = user(COACH, 'coach');
+    wait(P2);
+    const res = await push({ planId: CLUB_PLAN, workouts: PLAN.group1.workouts, athleteIds: [P1, P2], byAthleteGroup: true });
+    expect(res.status).toBe(200);
+    expect(h.pushed.map((p) => p.id)).toEqual([P1]);
+    expect((await res.json()).results).toContainEqual(expect.objectContaining({ athleteId: P2, status: 'skipped', skipped: 'not-approved' }));
+  });
+  it('nor with no plan named, nor their own week', async () => {
+    h.user = user(COACH, 'coach');
+    wait(P2); wait(ACAD);
+    await push({ workouts: PLAN.group1.workouts, athleteIds: [P2] });
+    await push({ planId: PERSONAL_PLAN, workouts: [run(300)], athleteIds: [ACAD] });
+    expect(h.pushed).toEqual([]);
+  });
+  it('a coach whose own row was never marked approved still gets it', async () => {
+    h.user = user(ADMIN, 'admin');
+    wait(COACH, { group_id: 'g-fast' });
+    await push({ planId: CLUB_PLAN, workouts: PLAN.group1.workouts, athleteIds: [COACH], byAthleteGroup: true });
+    expect(h.pushed.map((p) => p.id)).toEqual([COACH]);
+  });
+});
+
 // The club's groups made unclear three ways: the push must send exactly as before.
 const makeUnclear = {
   '2 groups': () => { db.tables.groups.splice(db.tables.groups.findIndex((g) => g.id === 'g-slow'), 1); },

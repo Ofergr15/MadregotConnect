@@ -37,7 +37,12 @@ export type GarminAuthStep =
   | 'oauth_consumer'
   | 'oauth_preauthorized'
   | 'oauth_exchange'
-  | 'sync_list';
+  | 'sync_list'
+  /** The app's connect, outside Garmin's own calls: who was refused before Garmin opened, Garmin
+   *  sending nobody back with a ticket, and a credential that could not be saved. */
+  | 'connect_refused'
+  | 'sso_no_ticket'
+  | 'connect_save';
 
 export function errorStatus(err: unknown): number | undefined {
   const e = err as { response?: { status?: number }; status?: number; statusCode?: number } | null;
@@ -55,14 +60,14 @@ export function safePath(url: unknown): string {
 }
 
 /** A Garmin auth step failed: Sentry message + console line, and a 429 trips the brake. */
-export function reportGarminAuthFailure(step: GarminAuthStep, status: number | undefined, path: string): void {
+export function reportGarminAuthFailure(step: GarminAuthStep, status: number | undefined, path: string, athleteId?: string | null): void {
   if (status === 429) tripGarminBrake();
   const statusTag = status == null ? 'network' : String(status);
-  console.error('Garmin auth failure:', step, statusTag, path);
+  console.error('Garmin auth failure:', step, statusTag, path, ...(athleteId ? [`athlete=${athleteId}`] : []));
   try {
     Sentry.captureMessage(`Garmin auth ${step} ${statusTag}`, {
       level: status === 429 || (status != null && status >= 500) ? 'error' : 'warning',
-      tags: { garmin_step: step, garmin_status: statusTag, garmin_path: path },
+      tags: { garmin_step: step, garmin_status: statusTag, garmin_path: path, ...(athleteId ? { garmin_athlete: athleteId } : {}) },
       fingerprint: ['garmin-auth', step, statusTag],
     });
   } catch {
