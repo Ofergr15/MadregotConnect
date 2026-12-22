@@ -397,6 +397,10 @@ export const FEATURES = {
    *  /dashboard/move open their screens, and universal links (/feed?item=, /feed?activity=, /dashboard/activities/:id)
    *  route like a tap. Off = the app routes exactly as before. */
   native_push_links: { label: 'התראות וקישורים פותחים את המסך (אפליקציה)', defaultEnabled: false },
+  /** n3 (22.12): on an iPhone, the mail-link pages (/open and /join/<token>) also offer "פתיחה באפליקציה" (madregot://),
+   *  for members who have the native app (TestFlight) when the universal link did not open it (Gmail's own browser,
+   *  or no associated domains in the build yet). Club scope, public (signed-out pages). Off = the pages as before. */
+  open_in_app_link: { label: 'קישורי מייל: כפתור פתיחה באפליקציה (אייפון)', defaultEnabled: false },
   /** Night 02.12 (native academy): action cards on the trainee's academy home — what to do next. Off = as before. */
   native_academy_action_cards: { label: 'אקדמיה: כרטיסי פעולה בבית (אפליקציה)', defaultEnabled: false },
   /** Night 02.12 (native academy): the "today" block on the trainee's academy home. Off = as before. */
@@ -899,7 +903,7 @@ export function isFeatureKey(v: unknown): v is FeatureKey {
  * on the signed-out gateway, where there is no caller to resolve. Only a club-wide switch is ever
  * disclosed — never a per-athlete/squad/role row.
  */
-export const PUBLIC_FEATURE_KEYS: readonly FeatureKey[] = ['academy_register', 'u21_entry', 'native_onboarding_setup', 'gateway_v4', 'apple_signin', 'native_apple_signin', 'native_update_gate', 'native_pending_email_step', 'signin_magic', 'native_strava_signin', 'native_keyboard_forms'];
+export const PUBLIC_FEATURE_KEYS: readonly FeatureKey[] = ['academy_register', 'u21_entry', 'native_onboarding_setup', 'gateway_v4', 'apple_signin', 'native_apple_signin', 'native_update_gate', 'native_pending_email_step', 'signin_magic', 'native_strava_signin', 'native_keyboard_forms', 'open_in_app_link'];
 
 /** The club-wide answer alone: only a `club` row counts; no row = the default (off). */
 export function resolveClubScope(feature: FeatureKey, rows: EnablementRow[]): boolean {
