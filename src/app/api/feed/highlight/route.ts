@@ -214,6 +214,9 @@ async function resolveWeekTarget(
   };
 
   try {
+    // The pace lane is needed whenever there is no own plan (the common case: a club member),
+    // so it goes out with the plan reads instead of after them; used only then. Never rejects.
+    const laneRead = groupNumberForAthlete(supabase, athleteId, weekStart).catch(() => 1);
     // Both asked at once; the athlete's own week still wins over the club's.
     const [own, club, who, youth] = await Promise.all([
       pick(true), pick(false),
@@ -226,7 +229,7 @@ async function resolveWeekTarget(
     const plan = youth ? own : own ?? (isAcademyOnly(who.data as never) ? null : club);
     if (!plan) return none;
     // The club week is read in the member's own pace lane, like the profile ring.
-    const lane = own ? null : ((await groupNumberForAthlete(supabase, athleteId, weekStart).catch(() => 1)) as Lane);
+    const lane = own ? null : ((await laneRead) as Lane);
     return planWeekTarget(plan.parsed_workouts, lane);
   } catch {
     // A plan that fails to parse must not take the whole card down with it.

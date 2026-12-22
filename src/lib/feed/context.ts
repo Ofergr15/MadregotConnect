@@ -49,6 +49,13 @@ export async function loadFeedContext(
   supabase: SupabaseServer,
   rows: unknown[],
   viewer: FeedContextViewer,
+  /**
+   * `hidden`: the viewer's hidden interactors when the route already holds them — exactly
+   * `hiddenInteractorsFor(viewer)`: `callerVisibility(viewer).hidden`, or an empty set for staff.
+   * /api/feed has that visibility from its own gate, so passing it saves the 2-3 reads of
+   * rebuilding it (EFFICIENCY Q7 item 1). Omitted: read here, as before.
+   */
+  opts: { hidden?: Set<string> } = {},
 ): Promise<ProjectContext> {
   const base: ProjectContext = {
     viewerAthleteId: viewer.athleteId,
@@ -76,7 +83,7 @@ export async function loadFeedContext(
   // the feed is the app's landing page and this is on its critical path.
   // Test accounts' likes/comments are hidden from other non-staff viewers, and the
   // counts drop them too (lib/feed/test-account-filter.ts). Fails open.
-  const hiddenRead = hiddenInteractorsFor(supabase as never, viewer);
+  const hiddenRead = opts.hidden ? Promise.resolve(opts.hidden) : hiddenInteractorsFor(supabase as never, viewer);
   // The hidden counts need only the hidden set and the item ids, so they chain off
   // hiddenRead instead of waiting for the likes/comments round as well (task 309: one
   // round trip off the feed's critical path).
