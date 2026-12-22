@@ -28,6 +28,7 @@ import { readWeekStartDay } from '@/lib/athletes/week-pref';
 import { buildLast7Report, withWellness } from '@/lib/reports/last-7-days';
 import { buildPlanWeek, israelWallNow } from '@/lib/athletes/plan-week';
 import { readWellnessNights } from '@/lib/wellness/read';
+import { privateActivityIds } from '@/lib/feed/private-run';
 
 export const dynamic = 'force-dynamic';
 
@@ -150,7 +151,7 @@ export async function GET(
     const planTarget = planBreakdown ? weekTargetRange({ ...planBreakdown, hasPlan: true }) : null;
 
     const weekTable = buildKmTable(acts, { limit: weeks, currentWeekStart, startDay });
-    const planWeekRaw = buildPlanWeek(acts, israelWallNow());
+    const planWeekBuilt = buildPlanWeek(acts, israelWallNow());
 
     // Laps are pulled separately and only for the runs long enough to hold a PR
     // segment — see attach-laps.ts for why they don't ride along with the select
@@ -176,8 +177,42 @@ export async function GET(
     // runs this payload exposes per-run: the recent-runs list and the seven-day window.
     // A failed read hides every masked stat on all of them: "could not tell" never publishes.
     const masked = maskedEarly;
-    const recentRaw = buildRecentRuns(acts, runLimit);
-    const last7Raw = buildLast7Report(acts, israelToday());
+    // ROLE-AUDIT S2 on the profile (R21): a run its author marked "רק אני" is not LISTED to a
+    // teammate (nor in the owner's own ?as=member preview): out of the recent runs, the plan
+    // week's and the seven days' run rows, and the record history; a record it holds keeps its
+    // time but loses the run's id and name. Rows only: every km / run / time total is unchanged
+    // (owner decision pending, R21 PROFILE-PACK P1). A failed read lists the runs as before
+    // (lib/feed/private-run: a feed_items hiccup must not empty a profile); the hidden stats
+    // keep their own fail-closed mask below.
+    const recentWide = buildRecentRuns(acts, runLimit + 10);
+    const planWeekAll = planWeekBuilt;
+    const last7All = buildLast7Report(acts, israelToday());
+    const historyAll = computeRecordHistory(prRuns, prExclusions);
+    let privateIds = new Set<string>();
+    if (masked) {
+      const ids = [...new Set([
+        ...recentWide.map((r) => r.id),
+        ...last7All.days.flatMap((d) => d.activities.map((a) => a.id)),
+        ...[...planWeekAll.dayRuns, ...planWeekAll.lastDayRuns].flat().map((r) => r.id),
+        ...prs.map((p) => p.activityId),
+        ...Object.values(historyAll).flat().map((h) => h.activityId),
+      ].filter((x): x is string => !!x))];
+      const chunks: string[][] = [];
+      for (let i = 0; i < ids.length; i += 150) chunks.push(ids.slice(i, i + 150));
+      const sets = await Promise.all(chunks.map((c) => privateActivityIds(supabase, c)));
+      privateIds = new Set(sets.flatMap((x) => [...x]));
+    }
+    const isPrivate = (rid: string | null | undefined) => !!rid && privateIds.has(rid);
+    const recentRaw = recentWide.filter((r) => !isPrivate(r.id)).slice(0, runLimit);
+    const last7Raw = privateIds.size
+      ? { ...last7All, days: last7All.days.map((d) => ({ ...d, activities: d.activities.filter((a) => !isPrivate(a.id)) })) }
+      : last7All;
+    const planWeekRaw = privateIds.size
+      ? (() => {
+          const drop = (list: typeof planWeekAll.dayRuns) => list.map((day) => day.filter((r) => !isPrivate(r.id)));
+          return { ...planWeekAll, dayRuns: drop(planWeekAll.dayRuns), lastDayRuns: drop(planWeekAll.lastDayRuns) };
+        })()
+      : planWeekAll;
     const hiddenById = new Map<string, Set<MaskedStat>>();
     if (masked) {
       // Every run whose time reaches this payload in any form: the recent list, the seven
@@ -253,13 +288,17 @@ export async function GET(
     }
     const last7Out = {
       ...last7Base,
+      // Rebuilt above for a masked stat, so the private run rows come out here too (S2, R21).
+      ...(privateIds.size ? { days: last7Base.days.map((d) => ({ ...d, activities: d.activities.filter((a) => !isPrivate(a.id)) })) } : {}),
       ...(caloriesHidden ? { caloriesHidden: true } : {}),
       ...(anyPaceHidden ? { paceHidden: true } : {}),
     };
-    const history = computeRecordHistory(prRuns, prExclusions);
     const prHistory = Object.fromEntries(
-      prs.map((p) => [p.key, p.seconds == null ? [] : history[p.key] || []]),
+      prs.map((p) => [p.key, p.seconds == null ? [] : (historyAll[p.key] || []).filter((h) => !isPrivate(h.activityId))]),
     );
+    const prsListed = privateIds.size
+      ? prs.map((p) => (isPrivate(p.activityId) ? { ...p, activityId: null, activityName: null } : p))
+      : prs;
     // A runner who hides pace (default_hidden_fields ∋ 'pace') hides their record times
     // from teammates and from their own `?as=member` preview: a record is pace at a
     // coarser grain (2026-11-23). Fails closed — lib/records/pace-privacy.ts.
@@ -311,7 +350,7 @@ export async function GET(
       recentRuns,
       // Same bucket math as /api/athletes/prs and the badge award engine, so a
       // PR shown here is the one a "first 10K" badge fired on.
-      prs: recordsHidden ? prs.map(maskRecordTime) : prs,
+      prs: recordsHidden ? prsListed.map(maskRecordTime) : prsListed,
       prHistory: recordsHidden ? Object.fromEntries(prs.map((p) => [p.key, []])) : prHistory,
       ...(recordsHidden ? { prsPaceHidden: true } : {}),
       // "This year: 37:55" beside an older record, cut on Israel's calendar year.
