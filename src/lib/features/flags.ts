@@ -475,6 +475,11 @@ export const FEATURES = {
   /** 03.12 (native, H11, PWA gap 26): the run-chat button on the feed card for the run's athlete or staff (opens the
    *  existing run chat, so `run_chat` must be on too). No new read. Off = no button. */
   native_feed_run_chat: { label: 'פיד: כפתור צ׳אט ריצה (אפליקציה)', defaultEnabled: false },
+  /** 21.12 feed v5 (native-private c2/feed-v5; Ofer approved 4-feed 21.12): the "פיד" header with the three segments
+   *  כולם / הדבוקה שלי / שלי, small date headers and the v9 run card (who, title, map, 3 stats, the plan verdict on the
+   *  viewer's own run only, masked under pace), no modules above the runs. Client-only switch over the reads the feed
+   *  already makes; no route change. Off = the feed exactly as before. */
+  native_feed_v5: { label: 'פיד v5: כותרת, פילוח וכרטיס ריצה חדש (אפליקציה)', defaultEnabled: false },
   /** 03.12 (native, H12, F2 gap 6): השבוע's default layout also shows tomorrow's team-day RSVP in the today / done /
    *  evening moments (GET/POST api/attendance). Off = only in the rest moment. */
   native_week_tomorrow_rsvp: { label: 'השבוע: אישור הגעה למחר בכל שעות היום (אפליקציה)', defaultEnabled: false },

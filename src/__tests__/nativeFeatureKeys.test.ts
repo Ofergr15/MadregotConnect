@@ -44,6 +44,7 @@ import { FEATURES } from '@/lib/features/flags';
  *        _academy_week_shift, _pace_alerts_pref, _after_workout, _coach_publish, _photo_admin).
  * 21.12 (D-04): + native_week_boards_batch (screen 7's grid in one GET api/academy/week-boards).
  * 21.12 (R21): + native_profile_v5_more (profile v5 parity: week strip, joined line, the "עוד" block).
+ * 21.12 (feed v5): + native_feed_v5 (the approved 4-feed: פיד header + segments, date headers, the v9 run card).
  */
 const NATIVE_KEYS = [
   "academy_chat_send",
@@ -125,6 +126,7 @@ const NATIVE_KEYS = [
   "native_feed_pr_badge",
   "native_feed_run_chat",
   "native_feed_scope",
+  "native_feed_v5",
   "native_flag_catalog",
   "native_foreground_refresh",
   "native_inbox_app_badge",

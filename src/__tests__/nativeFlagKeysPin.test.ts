@@ -27,6 +27,7 @@ import { FEATURES, FEATURE_KEYS } from '@/lib/features/flags';
 // 22.12: + native_pack_week_aggregate (GET /api/packs/:id/week-aggregate, feed v5 pack section).
 // 21.12 (R20): + native_academy_weekly_report (academy weekly report preview on the phone).
 // 21.12 (R21): + native_profile_v5_more (profile v5 parity: week strip, joined line, the "עוד" block).
+// 21.12 (feed v5): + native_feed_v5 (the approved 4-feed: פיד header + segments, date headers, the v9 run card).
 const NATIVE_KEYS = [
   'native_academy_action_cards',
   'native_academy_bulk_band',
@@ -86,6 +87,7 @@ const NATIVE_KEYS = [
   'native_feed_pr_badge',
   'native_feed_run_chat',
   'native_feed_scope',
+  'native_feed_v5',
   'native_flag_catalog',
   'native_offline_reconnect',
   'native_owner_flags',
