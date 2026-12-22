@@ -183,6 +183,22 @@ describe('real handlers fit the iOS contract', () => {
     expectIosContract('feed.comments', body);
   });
 
+  it('GET /api/feed/comments: isCoach per comment, the feed author.isStaff predicate, for a member viewer', async () => {
+    tableRows.feed_comments = [
+      { id: 'c1', feed_item_id: 'fi', athlete_id: 'coach-1', body: 'כל הכבוד', created_at: '2026-11-20T10:00:00Z', athletes: { id: 'coach-1', name: 'מאמן', avatar_url: null, role: 'coach', extra_roles: null } },
+      { id: 'c2', feed_item_id: 'fi', athlete_id: 'mgr-1', body: 'יפה', created_at: '2026-11-20T10:01:00Z', athletes: { id: 'mgr-1', name: 'מנהלת', avatar_url: null, role: 'runner', extra_roles: ['academy_manager'] } },
+      { id: 'c3', feed_item_id: 'fi', athlete_id: ME, body: 'תודה', created_at: '2026-11-20T10:02:00Z', athletes: { id: ME, name: 'אני', avatar_url: null, role: 'runner', extra_roles: ['core_runner'] } },
+      { id: 'c4', feed_item_id: 'fi', athlete_id: 'gone', body: '?', created_at: '2026-11-20T10:03:00Z', athletes: null },
+    ];
+    const { GET } = await import('@/app/api/feed/comments/route');
+    const body = await bodyOf(await GET(get('/api/feed/comments?itemId=fi')));
+    // camelCase top-level key on each comment: what CommentsLogic.parse reads (c["isCoach"]).
+    expect(body.comments.map((c: { id: string; isCoach: unknown }) => [c.id, c.isCoach])).toEqual([
+      ['c1', true], ['c2', true], ['c3', false], ['c4', false],
+    ]);
+    expectIosContract('feed.comments', body);
+  });
+
   it('GET /api/plans/weeks', async () => {
     tableRows.weekly_plans = [{ week_start_date: '2026-11-22' }, { week_start_date: '2026-11-22' }, { week_start_date: '2026-11-15' }];
     const { GET } = await import('@/app/api/plans/weeks/route');

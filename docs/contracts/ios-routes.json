@@ -429,6 +429,9 @@
         },
         "canDelete": {
           "type": "boolean"
+        },
+        "isCoach": {
+          "type": "boolean"
         }
       }
     },
