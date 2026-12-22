@@ -12,7 +12,7 @@ import { garminProvider } from '@/lib/watch/providers/garmin';
 
 const DELIVERY_COLS = ['id', 'plan_id', 'athlete_id', 'workout_date', 'workout_data', 'garmin_workout_id', 'status', 'error_message', 'created_at', 'workout_key', 'device_confirmed_at'];
 const SCHEMA = {
-  athletes: ['id', 'max_hr_bpm'],
+  athletes: ['id', 'max_hr_bpm', 'approved', 'status', 'role', 'email', 'extra_roles', 'is_super_user'],
   athlete_devices: ['id', 'athlete_id', 'revoked_at', 'scheduler_authorized'],
   workout_deliveries: [...DELIVERY_COLS, 'provider', 'provider_plan_id', 'superseded_at', 'removed_at'],
 };
@@ -22,7 +22,7 @@ const athlete = { id: 'ath-1', name: 'R', garmin_auth: null, groups: { pace_prof
 
 function db(schema: Record<string, string[]> = SCHEMA) {
   const d = createMemoryDb({ schema, defaults: { workout_deliveries: () => ({ provider: 'garmin' }) } });
-  d.tables.athletes.push({ id: 'ath-1', max_hr_bpm: 185 });
+  d.tables.athletes.push({ id: 'ath-1', max_hr_bpm: 185, ...(schema === SCHEMA ? { approved: true, status: 'active', role: 'runner' } : {}) });
   return d;
 }
 const input = (d: ReturnType<typeof db>, workouts = [intervals], over: Record<string, unknown> = {}) => ({

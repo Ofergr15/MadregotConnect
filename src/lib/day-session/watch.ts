@@ -9,6 +9,7 @@ import { GarminClient } from '@/lib/garmin/client';
 import { pushWeekToAthlete, type PushResult } from '@/lib/garmin/push-week';
 import { notifyAthlete } from '@/lib/push';
 import { appleCandidates, deliverWeek, resolveWatchProvider } from '@/lib/watch';
+import { approvedForWatch } from '@/lib/watch/approved';
 import { addDaysToDateStr, getPlanWeekStart, israelNow, israelToday } from '@/lib/utils';
 import { shouldTellAthlete } from '@/lib/garmin/delivery-failure';
 import { EVENING_KIND } from '@/lib/watch/evening-reminder';
@@ -83,7 +84,10 @@ export async function startDaySessionSend(s: DaySession, athleteIds: string[], s
     .select('id, name, garmin_auth, group_id, groups!group_id(pace_profile)')
     .in('id', athleteIds.length ? athleteIds : ['00000000-0000-0000-0000-000000000000'])
     .eq('status', 'active');
-  const found = (rows || []) as Athlete[];
+  // Asked here as well as at the delivery itself: `deliver` takes the earlier copy off the
+  // watch first, so a refusal (or an approval read that failed) must come before that.
+  const approved = await approvedForWatch(db, ((rows || []) as Athlete[]).map((a) => a.id));
+  const found = ((rows || []) as Athlete[]).filter((a) => approved.has(a.id));
   const appleIds = await appleCandidates(db, found as never);
   const athletes = found.filter((a) => !!a.garmin_auth || appleIds.has(a.id));
   const skipped = athleteIds.length - athletes.length;
