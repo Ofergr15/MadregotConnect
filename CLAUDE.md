@@ -519,6 +519,10 @@ named in the consent notice (`defaultCoachModel`; key `AI_COACH_ANTHROPIC_API_KE
 `ANTHROPIC_API_KEY`). Never add a fallback to another provider without changing the notice and bumping
 `AI_COACH_NOTICE_VERSION`. Load-bearing rules:
 - **Consent first:** no model call before a stored, versioned consent row (409 otherwise).
+- **Adults only, from data:** `eligibility.ts` refuses `is_youth`, `u21`, a birth date under 18 and a U21 registration,
+  and fails closed. Everyone confirms 18+ with the notice; a consent row at version 3+ IS that record. No flag or env opens it.
+- **Pain, emergency, distress:** fixed answers from `safety.ts` before any limit or model call. Never let the model answer them.
+- **Leaves with the account:** `eraseCoachChat` runs in `softRemove` (self-delete too) and the purge. The page is `ph-no-capture`.
 - **Tools are bound to the caller:** the athlete id lives in a closure, every query is
   `.eq('athlete_id', …)`, the schemas are `.strict()`, and **no tool may ever take an athlete id**.
 - **`RUN_COLUMNS` carries no GPS/route and no free text** (run and lap names are dropped). Keep it that way.

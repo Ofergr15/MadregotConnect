@@ -24,13 +24,17 @@ export interface CoachModel {
   model: string;
   /** One label for one question. Sees nothing but the question. */
   classify(question: string): Promise<{ label: string; usage: Usage }>;
-  /** The answer, calling `callTool` for each tool use, at most MAX_TOOL_ROUNDS rounds. */
+  /**
+   * The answer, calling `callTool` for each tool use, at most MAX_TOOL_ROUNDS rounds. `mayCall` is asked before EVERY
+   * round: once it says no (the member withdrew), nothing more is sent and `stopped` comes back true.
+   */
   respond(opts: {
     system: string;
     messages: ChatTurn[];
     tools: CoachTool[];
     callTool: (name: string, args: unknown) => Promise<string>;
-  }): Promise<{ text: string; usage: Usage; toolCalls: string[] }>;
+    mayCall: () => Promise<boolean>;
+  }): Promise<{ text: string; usage: Usage; toolCalls: string[]; stopped?: boolean }>;
 }
 
 const ANTHROPIC_MODEL = 'claude-haiku-4-5-20251001';
@@ -58,7 +62,7 @@ function anthropicModel(apiKey: string): CoachModel {
       });
       return { label: textOf(res.content), usage: { input: res.usage.input_tokens, output: res.usage.output_tokens } };
     },
-    async respond({ system, messages, tools, callTool }) {
+    async respond({ system, messages, tools, callTool, mayCall }) {
       const api = client();
       const usage: Usage = { input: 0, output: 0 };
       const toolCalls: string[] = [];
@@ -67,6 +71,7 @@ function anthropicModel(apiKey: string): CoachModel {
         name: t.name, description: t.description, input_schema: toolJsonSchema(t.schema) as Anthropic.Tool.InputSchema,
       }));
       for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
+        if (!(await mayCall())) return { text: '', usage, toolCalls, stopped: true };
         const last = round === MAX_TOOL_ROUNDS - 1;
         const res = await api.messages.create({
           model: ANTHROPIC_MODEL, max_tokens: MAX_OUTPUT_TOKENS, system, messages: convo,

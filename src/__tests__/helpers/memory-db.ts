@@ -167,7 +167,9 @@ export function createMemoryDb(opts: MemoryDbOptions) {
       return this.add(`${c}=like.${pattern}`, (r) => typeof r[c] === 'string' && re.test(r[c]));
     }
     ilike(c: string, pattern: string) {
-      const re = new RegExp('^' + pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/%/g, '.*').replace(/_/g, '.') + '$', 'i');
+      // `\%`, `\_` and `\\` are the literal characters, as in Postgres.
+      const re = new RegExp('^' + pattern.replace(/\\([\\%_])|%|_|[.*+?^${}()|[\]\\]/g,
+        (m, lit?: string) => (lit ? (lit === '\\' ? '\\\\' : lit) : m === '%' ? '.*' : m === '_' ? '.' : `\\${m}`)) + '$', 'i');
       return this.add(`${c}=ilike.${pattern}`, (r) => typeof r[c] === 'string' && re.test(r[c]));
     }
     in(c: string, vs: unknown[]) { return this.add(`${c}=in.(${vs.join(',')})`, (r) => vs.includes(r[c])); }

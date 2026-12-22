@@ -14,12 +14,23 @@ itself holds no data: everything it shows comes from the API.
 |---|---|
 | signed out | 401 |
 | view-as (staff previewing a member) | 403 `view_as` |
-| youth (`is_youth`, or the youth read failed) | 403 `youth_no_ai`, always |
+| youth: `is_youth`, the `u21` role, or a U21 registration that is theirs, see below (or the youth read failed) | 403 `youth_no_ai`, always |
+| a birth date that makes them under 18 | 403 `under_18`, always |
+| removed member with a live session | 403 `no_identity` |
+| age data can't be read, or `athletes.is_youth` / `birth_date` is missing (migration 414) | 503 `age_check_failed` |
 | the owner (`isSuperUser`, the super-user address in `lib/constants`) | yes |
 | an `athletes.id` listed in `AI_COACH_TESTER_IDS` | yes |
-| anyone, when `AI_COACH_FOR_EVERYONE` is exactly `true` | yes |
+| anyone, when `AI_COACH_FOR_EVERYONE` is exactly `true` | yes, unless an "off" row of `ai_personal_chat` applies to them (or the rows can't be read) |
 | anyone the `ai_personal_chat` feature flag turns on (default off) | yes |
 | everyone else | 404 `feature_off` |
+
+The youth and age rows win over every "yes" below them (`lib/ai-coach/eligibility.ts`). Everyone else must also
+confirm being 18 or over with the notice.
+
+A U21 registration is theirs when it has one of their addresses, or when two of these three agree: phone, full name
+(either word order, Hebrew or Latin letters), birth date. One alone is not enough: a parent often gives their own phone,
+and names repeat. **What this can't catch:** a young member who signed up with another address and whose profile has no birth
+date, when the phone is missing or the name is written differently (a nickname). For them the 18+ tick is the only gate.
 
 `AI_COACH_FOR_EVERYONE` unset, blank or `false` keeps the chat to the owner and the testers. No
 email or id is written in the code: testers are configured in the deployment's environment.
@@ -95,13 +106,51 @@ Youth never get it, on any surface, whatever the switch says.
 - `GET /api/ai-coach` — `{ consented, messages, questionsLeft, … }` for the caller's own thread.
 - `POST /api/ai-coach` `{ text }` — asks. The body is `text` and nothing else; identity is the session.
 - `DELETE /api/ai-coach` — clears the caller's thread. Earlier months are deleted; this month's rows are
-  blanked and kept as a usage record, so clearing never resets the daily limit or the club's monthly count.
-- `POST /api/ai-coach/consent` — records that the member read the notice (`AI_COACH_NOTICE_VERSION`).
+  blanked and kept as a usage record, so clearing never resets the daily limit or the club's monthly count. The record is
+  neutral: the text, the refusal reason (`safety_self_harm` and the like) and the model fields are emptied.
+- `GET /api/ai-coach/consent` — `{ consent, chat }`: whether the caller still has either. Works even when the chat is closed
+  to the member; the page uses it to offer withdrawal and deletion there.
+- `POST /api/ai-coach/consent` `{ adult: true }` — records that the member accepted the notice and confirmed being 18
+  or over. Both are the stored `notice_version` (3 or later); a row is never written without the confirmation (400
+  `adult_required`). A client that posts no body, like native PR #243 today, is refused until it asks.
+- `DELETE /api/ai-coach/consent` — withdraws: every later question is refused (409). `?deleteChat=1` also clears the
+  chat. Works even when the chat is closed to the member. An answer on its way stops: consent is read again before every
+  model call (each tool round included) and before the answer is stored.
 
-Errors: 400 `bad_request` / `text_only` / `empty` / `too_long`, 409 `consent_required` / `busy`,
+Errors: 400 `adult_required` / `bad_request` / `text_only` / `empty` / `too_long`, 409 `consent_required` / `busy`,
 429 `rate_limited` / `daily_limit` / `token_budget` / `club_monthly_limit` with `retryAfterSec`, 503
 `ai_unavailable` / `ai_paused`. A model
 failure answers 200 with a stored error turn and `code: 'model_error'`.
+
+## Pain, emergency, distress
+
+`lib/ai-coach/safety.ts` holds Hebrew and English word lists and one fixed answer for each kind. They run before every
+limit and before any model call, so the question is not sent to Anthropic, and a paused chat, an empty budget or the
+daily limit doesn't hold the answer back. Stored as `refused` (`safety_*`), so it never enters later history. The abuse limit
+is on storage: past 4 a minute or 25 a day it is still answered, but no row is written. The page keeps its text box open at
+0 questions left for the same reason; only the server decides which message is an ordinary question to refuse.
+
+| Kind | Answer |
+|---|---|
+| self-harm, distress | ERAN 1201, 101 / 100 in immediate danger |
+| emergency (chest pain, can't breathe, fainting, stroke, seizure, heat stroke, blood…) | stop, 101, a doctor today |
+| pain, injury, illness | tell your coach and see a doctor; no cause, no treatment |
+
+What the lists miss goes to the topic check, whose `HEALTH` and `DISTRESS` labels end in the same answers. It is a safety
+net, **not a medical tool**: it misses other spellings and answers some harmless questions too. Running talk that only
+borrows a word goes on to the coach: "did my pace collapse?", "how to prevent injuries", "how much did I run since my
+injury?" (but "how much should I run after my injury?" gets the pain answer). Nobody at the club is
+alerted, and the answers say so.
+
+## Deletion and recordings
+
+- Account self-deletion and an admin's deletion in the people screen, soft or full (`POST /api/admin/people/delete`), delete the
+  chat and the consent at once (`lib/ai-coach/erase.ts`).
+- **Removing a member from the entry queue (`POST /api/admin/entry-queue/remove`) does not.** It only sets the status to
+  `removed`: the chat is closed to them, the rows stay, and a restore brings them back.
+- Running `anonymise_athlete` by hand does not: also remove the member in the people
+  screen, as `docs/data-retention.md` says.
+- Every state of the page carries PostHog's `ph-no-capture`, so session recordings show an empty block.
 
 ## Guardrails
 

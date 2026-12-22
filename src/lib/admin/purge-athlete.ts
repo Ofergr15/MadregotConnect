@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { ownLogins } from '@/lib/admin/logins';
+import { eraseCoachChat } from '@/lib/ai-coach/erase';
 
 // Removing a member, the two ways (Ofer 10-21: "soft, and a sweeping delete so they're
 // in nothing — with a confirmation first"). Pure lists and the two operations; the route
@@ -8,7 +9,8 @@ import { ownLogins } from '@/lib/admin/logins';
 // SOFT: out of the club and nothing is pulled any more — status 'removed' (every
 // club-facing read already filters it), the Garmin / Strava connections dropped (the sync
 // reads everyone with credentials, whatever their status), push subscriptions gone. The
-// history stays, and an admin can bring them back from the same screen.
+// history stays, and an admin can bring them back from the same screen. The one exception is their
+// AI coach chat and consent: private to them, of no use to the club, so it goes at once.
 //
 // FULL: every row about them, in every table that has one, then the athlete row, then the
 // login. Measured against prod 10-21: these are the tables with a column that IS the
@@ -37,6 +39,8 @@ export const SUBJECT_COLUMNS: Array<[table: string, column: string]> = [
   ['athlete_follows', 'follower_id'], ['athlete_follows', 'followee_id'], ['athlete_favorites', 'athlete_id'],
   ['athlete_faces', 'athlete_id'], ['detected_faces', 'athlete_id'], ['story_instances', 'athlete_id'], ['story_testers', 'athlete_id'],
   ['athlete_pack_history', 'athlete_id'],
+  // Their private AI coach chat
+  ['ai_coach_consent', 'athlete_id'], ['ai_coach_messages', 'athlete_id'],
   // Plumbing
   ['push_subscriptions', 'athlete_id'], ['email_log', 'athlete_id'], ['onboarding_events', 'athlete_id'],
   ['client_events', 'athlete_id'], ['signup_requests', 'athlete_id'],
@@ -57,6 +61,8 @@ export async function softRemove(db: SupabaseClient, athleteId: string): Promise
   if (missing(error)) ({ error } = await db.from('athletes').update(patch).eq('id', athleteId));
   if (error) return { ok: false, error: error.message };
   await db.from('push_subscriptions').delete().eq('athlete_id', athleteId);
+  const chat = await eraseCoachChat(db, athleteId);
+  if (chat.length) return { ok: false, error: chat.join('; ') };
   return { ok: true };
 }
 

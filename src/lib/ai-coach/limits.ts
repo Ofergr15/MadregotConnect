@@ -11,8 +11,12 @@
 export const AI_COACH_FEATURE = 'ai_personal_chat' as const;
 export const AI_COACH_MESSAGES_TABLE = 'ai_coach_messages';
 export const AI_COACH_CONSENT_TABLE = 'ai_coach_consent';
-/** Bump when the consent notice text changes; an older consent then asks again. 2: names Anthropic (Claude). */
-export const AI_COACH_NOTICE_VERSION = 2;
+/**
+ * Bump when the consent notice text changes; an older consent then asks again. 2: names Anthropic (Claude).
+ * 3: the member also confirms being 18 or over. The route stores a row only with that confirmation, so a row at
+ * version 3 or later IS the record of it (never lower this, and never write a row without it).
+ */
+export const AI_COACH_NOTICE_VERSION = 3;
 
 /** A question is 1..TEXT_MAX characters after cleaning. */
 export const TEXT_MAX = 500;
@@ -45,7 +49,10 @@ export const THREAD_PAGE = 60;
  * so the club can widen it pack by pack from the flags screen. Server-only variables, never NEXT_PUBLIC_.
  */
 export const AI_COACH_ENV = {
-  /** "true" opens the chat to every member. Unset, "false" or anything else: only the people below. */
+  /**
+   * "true" opens the chat to every member. Unset, "false" or anything else: only the people below. It never skips the
+   * age check, the notice or the safety answers, and an explicit "off" row of the feature flag beats it.
+   */
   forEveryone: 'AI_COACH_FOR_EVERYONE',
   /** Comma-separated athlete ids (athletes.id) who get it before everyone does. The owner never needs listing. */
   testerIds: 'AI_COACH_TESTER_IDS',

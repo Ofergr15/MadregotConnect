@@ -304,7 +304,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/admin/view-as` | GET | requireSession | verified |
 | `/api/admin/web-admin/access` | GET | requireStaffCaller | verified |
 | `/api/admin/week-summary-default` | GET,PUT | requireStaffCaller | verified |
-| `/api/ai-coach/consent` | POST | aiCoachGate | verified |
+| `/api/ai-coach/consent` | DELETE,GET,POST | aiCoachGate, ownChatGate | verified |
 | `/api/ai-coach` | DELETE,GET,POST | aiCoachGate | verified |
 | `/api/athletes` | DELETE,GET,POST,PUT | afterPackMove, notifyPackScheduled, requireSession, requireStaff | verified |
 | `/api/athletes/[id]/attendance-weeks` | GET | requireCallerForAthlete, staff | verified |

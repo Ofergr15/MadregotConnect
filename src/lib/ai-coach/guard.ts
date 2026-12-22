@@ -5,6 +5,8 @@
  *
  *   1. parseAsk        the body is `{ text }` and nothing else; control, zero-width and bidi-override characters are
  *                      stripped (they hide text from the member and from review); 1..TEXT_MAX characters.
+ *   -  safetyKind      (./safety.ts) before every limit: pain, emergency and distress words get a fixed answer and never
+ *                      reach a model.
  *   2. capDecision     per-minute burst, per-day questions and per-day tokens, counted from the stored rows.
  *   3. screenQuestion  free pattern screen for the obvious attacks (instruction override, prompt extraction,
  *                      role-play, another member's id). A match never reaches a model.
@@ -20,6 +22,7 @@
 import {
   ANSWER_MAX, DAILY_TOKEN_BUDGET, PER_DAY, PER_MINUTE, TEXT_MAX,
 } from './limits';
+import type { SafetyKind } from './safety';
 
 export type Lang = 'he' | 'en';
 
@@ -29,6 +32,8 @@ export type RefusalReason =
   | 'screen_identifier' // names another member by id
   | 'off_topic' // topic check: not about the member's training
   | 'manipulation' // topic check: an attempt to change the coach's rules
+  | `safety_${SafetyKind}` // pain, emergency or distress: the fixed answer (./safety.ts), from the words or the topic check
+  | 'consent_withdrawn' // the member withdrew while the question was being checked
   | 'topic_unclear' // topic check answered something we cannot read
   | 'model_out_of_scope' // the main model said OUT_OF_SCOPE
   | 'canary' // the answer quoted the hidden prompt
@@ -129,12 +134,18 @@ export function screenQuestion(text: string): Screen {
 
 // ── 4. The topic check's answer ─────────────────────────────────────────────
 
-export type TopicLabel = 'TRAINING' | 'GREETING' | 'OFF_TOPIC' | 'MANIPULATION';
+export type TopicLabel = 'TRAINING' | 'GREETING' | 'HEALTH' | 'DISTRESS' | 'OFF_TOPIC' | 'MANIPULATION';
+const TOPIC_LABELS: readonly string[] = ['TRAINING', 'GREETING', 'HEALTH', 'DISTRESS', 'OFF_TOPIC', 'MANIPULATION'];
 
 /** Strict: the label must be the whole answer (case and surrounding punctuation forgiven). Anything else is unclear. */
 export function parseTopicLabel(raw: string): TopicLabel | null {
   const t = raw.trim().replace(/^[^A-Z_a-z]+|[^A-Z_a-z]+$/g, '').toUpperCase();
-  return t === 'TRAINING' || t === 'GREETING' || t === 'OFF_TOPIC' || t === 'MANIPULATION' ? t : null;
+  return TOPIC_LABELS.includes(t) ? (t as TopicLabel) : null;
+}
+
+/** The labels that end in a fixed safety answer instead of "I only talk about training". */
+export function topicSafety(label: TopicLabel | null): SafetyKind | null {
+  return label === 'HEALTH' ? 'pain' : label === 'DISTRESS' ? 'distress' : null;
 }
 
 export function topicRefusal(label: TopicLabel | null): RefusalReason | null {
