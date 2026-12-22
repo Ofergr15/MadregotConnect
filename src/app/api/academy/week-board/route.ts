@@ -27,6 +27,7 @@ import { COACH_ID } from '@/lib/constants';
 import { planRowsFilter } from '@/lib/plans/scope';
 import { watchDates } from '@/lib/academy/day-cards';
 import { isCalendarDate } from '@/lib/calendar-date';
+import { strengthRowFields, strengthVerdictsByDate } from '@/lib/academy/strength-rows-server';
 
 export const dynamic = 'force-dynamic';
 
@@ -159,6 +160,11 @@ export async function GET(request: Request) {
       return null;
     });
 
+    // FX-1: a done strength row carries the logged session that closed it (the trainee home's rule,
+    // lib/academy/strength-rows-server.ts), gated on the caller's strength_training flag. Read beside the
+    // marks; no strength row = no read. Never fails the week (the helper reads an error as "none").
+    const strengthP = strengthVerdictsByDate(supabase, athleteId, weekStart, rows, caller.athleteId);
+
     // Whose paces the steps are in. A trainee with no plan of their own this week is graded
     // against the CLUB's week (report.ts: individual plan, else the shared one), so those
     // steps carry a squad's lane paces — lane 1's on a unified plan, which is what
@@ -181,7 +187,7 @@ export async function GET(request: Request) {
     const loadT = loads ? thresholdOn(today, loads.tests)?.thresholdSec ?? null : null;
     const parsed = rows.map(r => r.detail?.workout).filter(Boolean) as ParsedWorkout[];
     const estimate = restateOptions(planEstimateOptions(parsed), scale);
-    const marks = await marksP;
+    const [marks, strengthByDate] = await Promise.all([marksP, strengthP]);
     /** Each row's planned ⚡ unrounded, for the week's sum. */
     const planRaw: number[] = [];
 
@@ -234,6 +240,7 @@ export async function GET(request: Request) {
         plannedRpe: model ? plannedRpeFor(guessKind(model, row.name)) : null,
         ...(optional ? { optional: true } : {}),
         ...(graded.excuse ? { excuse: graded.excuse } : {}),
+        ...strengthRowFields(row, strengthByDate),
       };
     });
 

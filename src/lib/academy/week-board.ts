@@ -43,6 +43,14 @@ export interface WeekBoardWorkout {
   optional?: boolean;
   /** Why a session not run is not "לא בוצע" (board.ts `RowExcuse`). */
   excuse?: RowExcuse;
+  /**
+   * FX-1 (lib/academy/strength-rows-server.ts, the same fields as GET api/academy/me rows): the planned
+   * session's type, 'strength' for a strength session; on a strength row closed by a logged strength session,
+   * that session's id and length. Absent = not known / not done / strength_training off for the caller.
+   */
+  kind?: string;
+  strengthActivityId?: string;
+  strengthDurationSec?: number;
 }
 
 /** A run no session claimed: its own row, counted in the done totals. */

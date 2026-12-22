@@ -16,6 +16,7 @@ import { feedbackKeysOf } from '@/lib/academy/board-server';
 import { filterQualifyingRuns, type RunActivityRow } from '@/lib/prs/pr-buckets';
 import { RECORD_DAYS, RECORD_MIN_M } from '@/lib/academy/records';
 import { isCalendarDate } from '@/lib/calendar-date';
+import { strengthRowFields, strengthVerdictsByDate } from '@/lib/academy/strength-rows-server';
 
 /** The run as read: the load columns plus the keys and feel the extras read. NUMERIC arrives as a string. */
 type WorkoutActRow = Omit<LoadActivity, 'distance' | 'duration'> & {
@@ -184,7 +185,11 @@ export async function GET(request: Request) {
     if (!row) return NextResponse.json({ error: 'no workout planned that day' }, { status: 404 });
 
     const supabase = createServerClient();
-    const [activityRes, feedbackRes] = await Promise.all([
+    // FX-1: beside `sheet`, the day's kind and — on a strength day closed by a logged strength session — that
+    // session's id and length (lib/academy/strength-rows-server.ts: the week's rule over all its strength rows,
+    // gated on the caller's strength_training flag). Absent fields = an older payload; never fails the sheet.
+    const weekRows = report.athletes[0]?.week.workouts ?? [];
+    const [activityRes, feedbackRes, strengthByDate] = await Promise.all([
       row.actual
         ? supabase
           .from('athlete_activities')
@@ -200,6 +205,7 @@ export async function GET(request: Request) {
         .eq('athlete_id', athleteId)
         .eq('workout_date', date)
         .maybeSingle(),
+      strengthVerdictsByDate(supabase, athleteId, sundayOf(date), weekRows, caller.athleteId),
     ]);
 
     const activity = activityRes.data as {
@@ -239,7 +245,7 @@ export async function GET(request: Request) {
       feedback,
     });
     const extras = await loadExtras(supabase, { athleteId, date, row, sheet, write: !caller.viewingAsBy });
-    return NextResponse.json({ sheet, ...(extras ?? {}) });
+    return NextResponse.json({ sheet, ...(extras ?? {}), ...strengthRowFields(row, strengthByDate) });
   } catch (error: unknown) {
     console.error('Academy workout sheet error:', error);
     return NextResponse.json({ error: 'Failed to load the workout' }, { status: 500 });
