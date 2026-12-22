@@ -1,0 +1,16 @@
+{
+  "native_mgmt_training": "coach",
+  "native_mgmt_day_session": "coach",
+  "native_mgmt_attendance": "coach",
+  "native_attendance_day": "coach",
+  "native_mgmt_team_volume": "coach",
+  "native_mgmt_coach_insights": "coach",
+  "native_mgmt_plan_history": "coach",
+  "personal_race_workout": "coach",
+  "club_stats_monthly": "admin",
+  "club_numbers_activity_week": "admin",
+  "native_practice": "coach",
+  "native_run_share": "everyone",
+  "native_share_v2": "everyone",
+  "native_week_rings_own_feed": "everyone"
+}
