@@ -2,13 +2,14 @@
 // and nobody else. FIXTURE only; the transport is stubbed and records what it was given.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb } from './helpers/memory-db';
+import { COACH_ID } from '@/lib/constants';
 
 let n = 0;
 let now = Date.parse('2026-12-20T12:00:00.000Z');
 const iso = (ms: number) => new Date(ms).toISOString();
 const db = createMemoryDb({
   schema: {
-    athletes: ['id', 'email', 'role', 'extra_roles', 'is_super_user', 'status', 'name', 'avatar_url', 'is_academy', 'academy_coach_id', 'coach_id'],
+    athletes: ['id', 'email', 'role', 'extra_roles', 'is_super_user', 'status', 'name', 'avatar_url', 'is_academy', 'academy_coach_id', 'coach_id', 'academy_band_id', 'academy_pace_offset_sec'],
     workout_feedback: ['id', 'athlete_id', 'garmin_activity_id', 'pain_detail', 'coach_reply', 'coach_reply_at', 'coach_reply_by', 'athlete_last_read_at', 'coach_last_read_at'],
     workout_feedback_messages: ['id', 'feedback_id', 'sender_athlete_id', 'body', 'created_at'],
     scheduled_notifications: ['id', 'dedup_key', 'created_at'],
@@ -74,7 +75,7 @@ beforeEach(() => {
     ['c1', 'coach', false], ['c2', 'coach', false], ['admin', 'admin', false],
     ['ac1', 'academy_coach', false], ['ac2', 'academy_coach', false], ['manager', 'admin', false],
   ] as const) {
-    db.tables.athletes.push({ id, email: `${id}@example.test`, role, extra_roles: [], is_super_user: false, status: 'active', name: `N-${id}`, avatar_url: null, is_academy: academy, academy_coach_id: null, coach_id: null });
+    db.tables.athletes.push({ id, email: `${id}@example.test`, role, extra_roles: [], is_super_user: false, status: 'active', name: `N-${id}`, avatar_url: null, is_academy: academy, academy_coach_id: null, coach_id: COACH_ID, academy_band_id: null, academy_pace_offset_sec: null });
   }
   db.tables.workout_feedback.push(
     { id: 'fb1', athlete_id: 'run', garmin_activity_id: 7, pain_detail: 'knee', coach_reply: null, coach_reply_at: null, coach_reply_by: null },
@@ -170,6 +171,30 @@ describe('one per burst', () => {
     said('c1', t0 - 60 * MIN);
     await post('run', 'a'); at(t0 + 2 * MIN); await post('c1', 'and today?'); at(t0 + 3 * MIN); await post('run', 'b');
     expect(told()).toEqual(['c1', 'c1']);
+  });
+});
+
+describe('everyone told can open the thread', () => {
+  const opens = async (fb: string) => {
+    for (const id of told()) {
+      const p = person(id); const roles = [p.role as string, ...(p.extra_roles as string[])];
+      caller = { denied: null, caller: { email: p.email, athleteId: id, isStaff: roles.some((r) => r !== 'runner'), isSuperUser: p.is_super_user, role: p.role, roles } };
+      const { GET } = await import('@/app/api/workout-feedback/[id]/messages/route');
+      expect((await GET(new Request('http://x'), { params: Promise.resolve({ id: fb }) })).status, id).toBe(200);
+    }
+  };
+  it.each([
+    ['a coach by an extra role', 'run', 'fb1', { role: 'runner', extra_roles: ['coach'] }, ['mate']],
+    ['a super user', 'run', 'fb1', { is_super_user: true }, ['mate']],
+    ['an academy manager, on a trainee', 'tr', 'fbT', { extra_roles: ['academy_manager'] }, ['mate']],
+    ['an academy manager, on a club runner: the club coaches instead', 'run', 'fb1', { extra_roles: ['academy_manager'] }, ['c1', 'c2']],
+    ['an academy coach of someone else: the linked coach instead', 'tr', 'fbT', { role: 'academy_coach' }, ['ac1']],
+  ])('%s', async (_n, runner, fb, patch, want) => {
+    Object.assign(person('mate'), patch);
+    said('mate', now - 60 * MIN, fb);
+    await post(runner, 'ok', fb);
+    expect(told()).toEqual(want);
+    await opens(fb);
   });
 });
 
