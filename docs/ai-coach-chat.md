@@ -14,12 +14,18 @@ itself holds no data: everything it shows comes from the API.
 |---|---|
 | signed out | 401 |
 | view-as (staff previewing a member) | 403 `view_as` |
-| youth (`is_youth`, or the youth read failed) | 403 `youth_no_ai`, always |
+| youth: `is_youth`, the `u21` role, or a U21 registration under one of their addresses (or the youth read failed) | 403 `youth_no_ai`, always |
+| a birth date that makes them under 18 | 403 `under_18`, always |
+| removed member with a live session | 403 `no_identity` |
+| age data can't be read, or `athletes.is_youth` / `birth_date` is missing (migration 414) | 503 `age_check_failed` |
 | the owner (`isSuperUser`, the super-user address in `lib/constants`) | yes |
 | an `athletes.id` listed in `AI_COACH_TESTER_IDS` | yes |
-| anyone, when `AI_COACH_FOR_EVERYONE` is exactly `true` | yes |
+| anyone, when `AI_COACH_FOR_EVERYONE` is exactly `true` | yes, unless an "off" row of `ai_personal_chat` applies to them (or the rows can't be read) |
 | anyone the `ai_personal_chat` feature flag turns on (default off) | yes |
 | everyone else | 404 `feature_off` |
+
+The youth and age rows win over every "yes" below them (`lib/ai-coach/eligibility.ts`). Everyone else must also
+confirm being 18 or over with the notice.
 
 `AI_COACH_FOR_EVERYONE` unset, blank or `false` keeps the chat to the owner and the testers. No
 email or id is written in the code: testers are configured in the deployment's environment.
@@ -96,12 +102,39 @@ Youth never get it, on any surface, whatever the switch says.
 - `POST /api/ai-coach` `{ text }` — asks. The body is `text` and nothing else; identity is the session.
 - `DELETE /api/ai-coach` — clears the caller's thread. Earlier months are deleted; this month's rows are
   blanked and kept as a usage record, so clearing never resets the daily limit or the club's monthly count.
-- `POST /api/ai-coach/consent` — records that the member read the notice (`AI_COACH_NOTICE_VERSION`).
+- `POST /api/ai-coach/consent` `{ adult: true }` — records that the member accepted the notice and confirmed being 18
+  or over. Both are the stored `notice_version` (3 or later); a row is never written without the confirmation (400
+  `adult_required`). A client that posts no body, like native PR #243 today, is refused until it asks.
+- `DELETE /api/ai-coach/consent` — withdraws: every later question is refused (409). `?deleteChat=1` also clears the
+  chat. Works even when the chat is closed to the member.
 
-Errors: 400 `bad_request` / `text_only` / `empty` / `too_long`, 409 `consent_required` / `busy`,
+Errors: 400 `adult_required` / `bad_request` / `text_only` / `empty` / `too_long`, 409 `consent_required` / `busy`,
 429 `rate_limited` / `daily_limit` / `token_budget` / `club_monthly_limit` with `retryAfterSec`, 503
 `ai_unavailable` / `ai_paused`. A model
 failure answers 200 with a stored error turn and `code: 'model_error'`.
+
+## Pain, emergency, distress
+
+`lib/ai-coach/safety.ts` holds Hebrew and English word lists and one fixed answer for each kind. They run before every
+limit and before any model call, so the question is not sent to Anthropic, and a paused chat, an empty budget or the
+daily limit doesn't hold the answer back. Stored as `refused` (`safety_*`), so it never enters later history.
+
+| Kind | Answer |
+|---|---|
+| self-harm, distress | ERAN 1201, 101 / 100 in immediate danger |
+| emergency (chest pain, can't breathe, fainting, stroke, seizure, heat stroke, blood…) | stop, 101, a doctor today |
+| pain, injury, illness | tell your coach and see a doctor; no cause, no treatment |
+
+What the lists miss goes to the topic check, whose `HEALTH` and `DISTRESS` labels end in the same answers. It is a safety
+net, **not a medical tool**: it misses other spellings and answers some harmless questions too. Nobody at the club is
+alerted, and the answers say so.
+
+## Deletion and recordings
+
+- Account self-deletion, an admin's soft remove and the full purge delete the chat and the consent at once
+  (`lib/ai-coach/erase.ts`). Running `anonymise_athlete` by hand does not: also remove the member, as
+  `docs/data-retention.md` says.
+- Every state of the page carries PostHog's `ph-no-capture`, so session recordings show an empty block.
 
 ## Guardrails
 

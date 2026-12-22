@@ -2,7 +2,9 @@
 
 // Personal AI coach chat (flag `ai_personal_chat`). The member asks about their OWN runs; every guardrail is on the
 // server (lib/ai-coach). This page only shows the thread, the one-time consent notice and the day's remaining
-// questions. With the flag off the API answers 404 and the page says the coach isn't available.
+// questions. `ph-no-capture` on every root keeps the page out of PostHog: session recordings (posthog.ts masks only what
+// is typed, not the text shown) and autocapture both skip it.
+// With the flag off the API answers 404 and the page says the coach isn't available.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
@@ -35,6 +37,8 @@ export default function CoachChatPage() {
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [adult, setAdult] = useState(false);
+  const [withdrawing, setWithdrawing] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
 
   const load = useCallback(async () => {
@@ -52,9 +56,21 @@ export default function CoachChatPage() {
   useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }); }, [messages, sending, notice]);
 
   const accept = async () => {
-    const res = await fetch('/api/ai-coach/consent', { method: 'POST', headers: await bearerHeaders() });
+    if (!adult) return;
+    setNotice(null);
+    const res = await fetch('/api/ai-coach/consent', { method: 'POST', headers: await bearerHeaders(), body: JSON.stringify({ adult: true }) });
     if (res.ok) setPhase('ready');
     else setNotice(t('errGeneric'));
+  };
+
+  const withdraw = async (deleteChat: boolean) => {
+    setWithdrawing(false);
+    const res = await fetch(`/api/ai-coach/consent${deleteChat ? '?deleteChat=1' : ''}`, { method: 'DELETE', headers: await bearerHeaders(false) });
+    if (!res.ok) return setNotice(t('errGeneric'));
+    if (deleteChat) setMessages([]);
+    setAdult(false);
+    setNotice(null);
+    setPhase('consent');
   };
 
   const send = async (question: string) => {
@@ -97,6 +113,7 @@ export default function CoachChatPage() {
   const clear = async () => {
     const res = await fetch('/api/ai-coach', { method: 'DELETE', headers: await bearerHeaders(false) });
     if (res.ok) setMessages([]);
+    else setNotice(t('errGeneric'));
   };
 
   const header = (
@@ -115,11 +132,11 @@ export default function CoachChatPage() {
   );
 
   if (phase === 'loading') {
-    return <div className="mx-auto max-w-xl pb-4" dir="rtl">{header}<p className="py-6 text-[15px] text-ink-500">{t('loading')}</p></div>;
+    return <div className="ph-no-capture mx-auto max-w-xl pb-4" dir="rtl">{header}<p className="py-6 text-[15px] text-ink-500">{t('loading')}</p></div>;
   }
   if (phase === 'off' || phase === 'not_set_up') {
     return (
-      <div className="mx-auto max-w-xl pb-4" dir="rtl">
+      <div className="ph-no-capture mx-auto max-w-xl pb-4" dir="rtl">
         {header}
         <p className="rounded-2xl bg-card p-4 text-[15px] text-ink-700">{phase === 'off' ? t('unavailable') : t('notSetUp')}</p>
       </div>
@@ -127,23 +144,37 @@ export default function CoachChatPage() {
   }
   if (phase === 'consent') {
     return (
-      <div className="mx-auto max-w-xl pb-4" dir="rtl">
+      <div className="ph-no-capture mx-auto max-w-xl pb-4" dir="rtl">
         {header}
         <div className="mt-2 rounded-2xl bg-card p-4">
           <h2 className="text-[17px] font-bold text-ink-900">{t('consentTitle')}</h2>
           <p className="mt-2 text-[15px] leading-snug text-ink-700">{t('consentBody')}</p>
-          <button type="button" onClick={accept} className="mt-4 min-h-[44px] w-full rounded-xl bg-brand px-4 text-[15px] font-bold text-white">
+          <p className="mt-2 text-[15px] leading-snug text-ink-700">{t('consentStored')}</p>
+          <label className="mt-3 flex min-h-[44px] items-center gap-2.5 text-[15px] font-bold text-ink-900">
+            <input type="checkbox" checked={adult} onChange={(e) => setAdult(e.target.checked)} className="h-5 w-5 shrink-0" />
+            {t('consentAdult')}
+          </label>
+          <button type="button" onClick={accept} disabled={!adult} className="mt-3 min-h-[44px] w-full rounded-xl bg-brand px-4 text-[15px] font-bold text-white disabled:opacity-50">
             {t('consentAccept')}
           </button>
           {notice && <p role="alert" className="mt-2 text-[13px] text-orange">{notice}</p>}
         </div>
+        {messages.length > 0 && (
+          <div className="mt-3 rounded-2xl bg-card p-4">
+            <p className="text-[15px] leading-snug text-ink-700">{t('keptChat')}</p>
+            <button type="button" onClick={() => ask(t('clearConfirm'), () => void clear(), t('clear'))} className="mt-2 min-h-[44px] text-[15px] font-bold text-brand">
+              {t('clear')}
+            </button>
+          </div>
+        )}
+        {confirmUi}
       </div>
     );
   }
 
   const suggestions = [t('suggestion1'), t('suggestion2'), t('suggestion3')];
   return (
-    <div className="mx-auto flex max-w-xl flex-col pb-4" dir="rtl">
+    <div className="ph-no-capture mx-auto flex max-w-xl flex-col pb-4" dir="rtl">
       {header}
       <div className="flex items-start justify-between gap-2 pb-3">
         <p className="text-[13px] text-ink-500">{t('subtitle')}</p>
@@ -214,6 +245,20 @@ export default function CoachChatPage() {
         <span dir="ltr">{t('chars', { count: text.length, max: TEXT_MAX })}</span>
       </div>
       <p className="mt-2 text-center text-[11px] text-ink-400">{t('footer')}</p>
+      {withdrawing ? (
+        <div role="group" aria-label={t('withdraw')} className="mt-3 rounded-2xl bg-card p-4">
+          <p className="text-[15px] leading-snug text-ink-900">{t('withdrawAsk')}</p>
+          <div className="mt-3 flex flex-col gap-2">
+            <button type="button" onClick={() => void withdraw(true)} className="min-h-[44px] rounded-xl bg-brand px-4 text-[15px] font-bold text-white">{t('withdrawDelete')}</button>
+            <button type="button" onClick={() => void withdraw(false)} className="min-h-[44px] rounded-xl bg-page px-4 text-[15px] font-bold text-ink-900">{t('withdrawKeep')}</button>
+            <button type="button" onClick={() => setWithdrawing(false)} className="min-h-[44px] px-4 text-[15px] text-ink-500">{t('withdrawCancel')}</button>
+          </div>
+        </div>
+      ) : (
+        <button type="button" onClick={() => setWithdrawing(true)} disabled={sending} className="mx-auto mt-1 min-h-[44px] px-3 text-[13px] text-ink-500 underline disabled:opacity-50">
+          {t('withdraw')}
+        </button>
+      )}
       <div ref={endRef} />
       {confirmUi}
     </div>

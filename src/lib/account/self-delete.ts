@@ -26,7 +26,7 @@ import { deleteAuthUsersByEmail, softRemove } from '@/lib/admin/purge-athlete';
  *     Fails → tried twice, logged, and NOT a failed deletion: the login is gone by now, and the
  *     nightly job finds the same rows again.
  *  3. `softRemove` (lib/admin/purge-athlete): status 'removed', so every club-facing read
- *     drops them; tokens and push subscriptions again (idempotent).
+ *     drops them; tokens and push subscriptions again (idempotent). Their AI coach chat and consent too.
  *  4. Face-recognition rows (athlete_faces / detected_faces) deleted.
  *  5. Native devices revoked (athlete_devices + device_tokens): no more APNs pushes and the
  *     phone's device credentials stop working.

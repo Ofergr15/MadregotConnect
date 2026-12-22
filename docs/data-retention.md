@@ -57,6 +57,9 @@ A row keeps its numbers; the person comes out of it. `src/lib/account/leftovers.
 name, email and phone, found only by `athlete_id` (join requests also by the member's own address), never by a
 phone or a name. A member who deletes in the app gets this at once.
 
+Their AI coach chat and consent (`ai_coach_messages`, `ai_coach_consent`) are deleted at once, by the self-delete, the soft
+remove and the full purge alike (`src/lib/ai-coach/erase.ts`). They don't wait for the retention pass.
+
 **`anonymise_athlete` run by hand knows only the athletes row.** The nightly job then finds the rest, but it only
 counts (`[retention] deleted-member copies dry-run: accounts=… skipped=… rows=…`) until `DELETED_LEFTOVERS_PURGE` is exactly
 `on` in Vercel. The same switch cleans up people deleted before this existed.

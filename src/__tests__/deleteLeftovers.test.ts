@@ -5,7 +5,7 @@ import { createMemoryDb } from './helpers/memory-db';
 import { claimOwnRequests, eraseIdentityCopies, FORMER_MEMBER, sweepDeletedLeftovers } from '@/lib/account/leftovers';
 import { selfDeleteAccount, type SelfRow } from '@/lib/account/self-delete';
 import { ownLogins } from '@/lib/admin/logins';
-import { purgeAthlete } from '@/lib/admin/purge-athlete';
+import { purgeAthlete, softRemove } from '@/lib/admin/purge-athlete';
 import { COACH_ID } from '@/lib/constants';
 
 const ME = '11111111-1111-4111-8111-111111111111';
@@ -26,6 +26,7 @@ const SCHEMA: Record<string, string[]> = {
   account_deletion_requests: ['id', 'athlete_id', 'reason', 'status', 'created_at', 'handled_at', 'handled_by'],
   push_subscriptions: ['id', 'athlete_id'], coaches: ['id', 'email'], weekly_plans: ['id', 'coach_id', 'athlete_id'],
   athlete_activities: ['id', 'athlete_id'], workout_deliveries: ['id', 'athlete_id'],
+  ai_coach_messages: ['id', 'athlete_id', 'content'], ai_coach_consent: ['athlete_id', 'notice_version'],
 };
 let db = createMemoryDb({ schema: SCHEMA });
 let users: Array<{ id: string; email: string }> = [];
@@ -476,5 +477,40 @@ describe('POST /api/admin/people/delete refuses an admin by an extra role too', 
     expect((await post('soft'))[0]).toBe(200);
     expect((await post('full'))[0]).toBe(200);
     expect(row()).toBeUndefined();
+  });
+});
+
+describe('the AI coach chat and consent go at once, on every way out', () => {
+  const chat = () => [t().ai_coach_messages.map((m) => m.athlete_id), t().ai_coach_consent.map((m) => m.athlete_id)];
+  beforeEach(() => {
+    for (const id of [ME, OTHER]) {
+      t().ai_coach_messages.push({ id: `m-${id}`, athlete_id: id, content: 'my knee' });
+      t().ai_coach_consent.push({ athlete_id: id, notice_version: 3 });
+    }
+  });
+  const only = [[OTHER], [OTHER]];
+  it('the member deletes their account (the row stays, so no cascade)', async () => {
+    expect((await selfDelete()).ok).toBe(true);
+    expect(row()).toBeDefined();
+    expect(chat()).toEqual(only);
+  });
+  it('an admin removes them (soft) or deletes them (full)', async () => {
+    expect(await softRemove(c(), ME)).toEqual({ ok: true });
+    expect(chat()).toEqual(only);
+    t().ai_coach_messages.push({ id: 'again', athlete_id: ME, content: 'x' });
+    expect((await purgeAthlete(c(), { id: ME, email: 'dana@example.test', strava_athlete_id: 42 })).removed).toMatchObject({ ai_coach_messages: 1 });
+    expect(chat()).toEqual(only);
+  });
+  it('a failed delete is a failed deletion, not a silent leftover', async () => {
+    failing('ai_coach_messages', 'delete');
+    const r = await selfDelete();
+    expect(r.ok).toBe(false);
+    expect(r.error).toContain('ai_coach_messages');
+    expect(await softRemove(c(), ME)).toMatchObject({ ok: false });
+  });
+  it('before migration 423 the deletion still works', async () => {
+    const { ai_coach_messages: _m, ai_coach_consent: _c, ...before } = SCHEMA;
+    seed(before);
+    expect((await selfDelete()).ok).toBe(true);
   });
 });

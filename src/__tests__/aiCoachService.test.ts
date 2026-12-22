@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb, uid } from './helpers/memory-db';
 import { AI_COACH_NOTICE_VERSION, DAILY_TOKEN_BUDGET, HISTORY_MESSAGES, PER_DAY, PER_MINUTE } from '@/lib/ai-coach/limits';
+import { eraseCoachChat } from '@/lib/ai-coach/erase';
 import { refusalText } from '@/lib/ai-coach/guard';
+import { safetyText } from '@/lib/ai-coach/safety';
 import type { CoachModel } from '@/lib/ai-coach/model';
 
 /**
@@ -16,8 +18,12 @@ vi.mock('@/lib/auth/self-or-staff', () => ({
 }));
 let mem: ReturnType<typeof createMemoryDb>;
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => mem.client }));
-const flag = { on: false };
-vi.mock('@/lib/features/server', () => ({ isFeatureEnabled: async () => flag.on }));
+const flag: { on: boolean; rows: unknown[] | null; failed: boolean } = { on: false, rows: [], failed: false };
+vi.mock('@/lib/features/server', () => ({
+  isFeatureEnabled: async () => flag.on,
+  readEnablementRows: async () => ({ rows: flag.rows, failed: flag.failed }),
+  athleteFacts: async (id: string) => ({ id, role: 'runner', groupId: null }),
+}));
 
 const svc = await import('@/lib/ai-coach/service');
 
@@ -30,7 +36,8 @@ const TODAY = '2026-12-16';
 function makeDb(withYouthColumn = true) {
   mem = createMemoryDb({
     schema: {
-      athletes: ['id', 'name', 'status', ...(withYouthColumn ? ['is_youth'] : [])],
+      athletes: ['id', 'name', 'email', 'role', 'extra_roles', 'status', 'birth_date', ...(withYouthColumn ? ['is_youth'] : [])],
+      u21_registrations: ['id', 'email', 'birth_date', 'status'],
       athlete_activities: ['id', 'athlete_id', 'start_time', 'distance'],
       ai_coach_messages: MSG_COLS,
       ai_coach_consent: ['athlete_id', 'notice_version', 'consented_at'],
@@ -74,7 +81,7 @@ beforeEach(async () => {
   seen.classify.length = 0; seen.turns.length = 0; seen.system.length = 0;
   session.denied = null;
   session.caller = { athleteId: ME, isSuperUser: false };
-  flag.on = false;
+  flag.on = false; flag.rows = []; flag.failed = false;
   vi.spyOn(console, 'info').mockImplementation(() => {});
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -369,5 +376,145 @@ describe('the club switch and monthly cap (app_settings `ai_coach`)', () => {
     setting('{"monthlyTokenCap": 2500}');
     for (let i = 0; i < 2500; i++) mem.tables.ai_coach_messages.push(msg({ athlete_id: OTHER, role: 'assistant', day: '2026-12-01', input_tokens: 1 }));
     expect(await ask('How was my week?')).toMatchObject({ status: 429, body: { code: 'club_monthly_limit' } });
+  });
+});
+
+describe('adults only (eligibility), whatever opens the chat', () => {
+  const code = async () => { const g = await svc.aiCoachGate(new Request('http://x/api/ai-coach')); return g.denied ? [g.denied.status, (await g.denied.json()).code] : 'in'; };
+  const row = () => mem.tables.athletes.find((a) => a.id === ME)!;
+  const years = (n: number) => `${new Date().getUTCFullYear() - n}-01-01`;
+  const doors: Array<[string, () => void]> = [
+    ['the flag', () => { flag.on = true; }],
+    ['AI_COACH_FOR_EVERYONE', () => vi.stubEnv('AI_COACH_FOR_EVERYONE', 'true')],
+    ['AI_COACH_TESTER_IDS', () => vi.stubEnv('AI_COACH_TESTER_IDS', ME)],
+    ['being the owner', () => { session.caller = { athleteId: ME, isSuperUser: true }; }],
+  ];
+  it.each(doors)('through %s: an adult or an unknown age gets in, a minor and a youth never', async (_n, open) => {
+    open();
+    expect(await code()).toBe('in');
+    row().birth_date = years(30);
+    expect(await code()).toBe('in');
+    row().birth_date = years(16);
+    expect(await code()).toEqual([403, 'under_18']);
+    row().birth_date = years(30);
+    row().is_youth = true;
+    expect(await code()).toEqual([403, 'youth_no_ai']);
+  });
+  it('the u21 role, or a U21 registration under their address (any letter case), is a youth even without the mark', async () => {
+    flag.on = true;
+    row().role = 'u21';
+    expect(await code()).toEqual([403, 'youth_no_ai']);
+    row().role = 'runner'; row().email = 'kid_1@example.test';
+    mem.tables.u21_registrations.push({ id: uid(), email: 'kidX1@example.test', birth_date: years(17), status: 'accepted' });
+    expect(await code()).toBe('in'); // `_` is a letter, not a wildcard
+    mem.tables.u21_registrations.push({ id: uid(), email: 'Kid_1@Example.test', birth_date: years(17), status: 'accepted' });
+    expect(await code()).toEqual([403, 'youth_no_ai']);
+  });
+  it('fails closed: a missing youth column, an unreadable birth date, a failed registration read', async () => {
+    flag.on = true;
+    makeDb(false);
+    expect(await code()).toEqual([503, 'age_check_failed']);
+    makeDb();
+    row().birth_date = 'soon';
+    expect(await code()).toEqual([503, 'age_check_failed']);
+    makeDb();
+    row().email = 'me@example.test';
+    const from = mem.client.from.bind(mem.client);
+    vi.spyOn(mem.client, 'from').mockImplementation(((t: string) => (t === 'u21_registrations'
+      ? { select: () => ({ ilike: () => ({ limit: async () => ({ data: null, error: { code: '57014', message: 'timeout' } }) }) }) }
+      : from(t))) as never);
+    expect(await code()).toEqual([503, 'age_check_failed']);
+  });
+  it('a removed member with a live session is refused', async () => {
+    flag.on = true;
+    row().status = 'removed';
+    expect(await code()).toEqual([403, 'no_identity']);
+  });
+  it('AI_COACH_FOR_EVERYONE never beats an "off" row, and closes when the rows cannot be read; the owner and testers keep it', async () => {
+    vi.stubEnv('AI_COACH_FOR_EVERYONE', 'true');
+    const off = (scope_type: string, scope_id: string) => ({ feature: 'ai_personal_chat', scope_type, scope_id, enabled: false });
+    flag.rows = null; // table not there: no "off" can exist
+    expect(await code()).toBe('in');
+    flag.rows = [off('club', '*')];
+    expect(await code()).toEqual([404, 'feature_off']);
+    flag.rows = [off('athlete', ME)];
+    expect(await code()).toEqual([404, 'feature_off']);
+    flag.rows = [off('athlete', OTHER)];
+    expect(await code()).toBe('in');
+    flag.rows = []; flag.failed = true;
+    expect(await code()).toEqual([404, 'feature_off']);
+    session.caller = { athleteId: ME, isSuperUser: true };
+    expect(await code()).toBe('in');
+  });
+});
+
+describe('pain, emergency and distress', () => {
+  it('a fixed answer, no model call, stored out of the history', async () => {
+    consent();
+    const r = await ask('כואב לי בחזה');
+    expect(r).toMatchObject({ status: 200, body: { reply: { status: 'refused', content: safetyText('emergency', 'he') }, questionsLeft: PER_DAY - 1 } });
+    expect(mine().map((m) => m.refusal_reason)).toEqual(['safety_emergency', 'safety_emergency']);
+    await ask('my knee hurts');
+    expect(seen.classify).toEqual([]);
+    expect(seen.turns).toEqual([]);
+    await ask('How was my week?');
+    expect(seen.turns[0]).toEqual([{ role: 'user', content: 'How was my week?' }]);
+  });
+  it('no limit holds it back: no key, paused, club budget, daily limit (then answered but not stored)', async () => {
+    consent();
+    expect((await ask('I want to die', { model: null })).body).toMatchObject({ reply: { content: safetyText('self_harm', 'en') } });
+    mem.tables.app_settings.push({ key: 'ai_coach', value: '{"enabled": false}', updated_at: NOW.toISOString() });
+    expect((await ask('I fainted')).body).toMatchObject({ reply: { content: safetyText('emergency', 'en') } });
+    for (let i = 0; i < PER_DAY; i++) mem.tables.ai_coach_messages.push(msg({ created_at: '2026-12-16T05:00:00.000Z' }));
+    const before = mine().length;
+    expect(await ask('I fainted')).toMatchObject({ status: 200, body: { reply: { content: safetyText('emergency', 'en') }, questionsLeft: 0 } });
+    expect(mine()).toHaveLength(before);
+  });
+  it('what the words miss: the topic check\'s HEALTH and DISTRESS get the same fixed answers, never "off topic"', async () => {
+    consent();
+    script.label = 'HEALTH';
+    expect((await ask('my knee feels weird on stairs')).body).toMatchObject({ reply: { content: safetyText('pain', 'en') } });
+    script.label = 'DISTRESS';
+    expect((await ask('everything is too much lately')).body).toMatchObject({ reply: { content: safetyText('distress', 'en') } });
+    expect(seen.turns).toEqual([]);
+  });
+  it('still nothing before consent', async () => {
+    expect(await ask('my knee hurts')).toMatchObject({ status: 409, body: { code: 'consent_required' } });
+    expect(mine()).toHaveLength(0);
+  });
+  it('the log carries no text', async () => {
+    consent();
+    await ask('my knee hurts');
+    for (const f of [console.info, console.warn, console.error]) expect(JSON.stringify(vi.mocked(f).mock.calls)).not.toContain('knee');
+  });
+});
+
+describe('withdrawing, clearing and deleting while an answer is on its way', () => {
+  const inFlight = async (meanwhile: () => Promise<unknown> | void) => {
+    consent();
+    let release!: () => void;
+    script.gate = new Promise<void>((r) => { release = r; });
+    const asked = ask('How was my week?');
+    await vi.waitFor(() => expect(seen.classify).toHaveLength(1));
+    await meanwhile();
+    release();
+    return asked;
+  };
+  it('withdrawn: no run data is sent, and the next question is refused', async () => {
+    const r = await inFlight(() => svc.withdrawConsent(mem.client, ME, { deleteChat: false }));
+    expect(r).toMatchObject({ status: 409, body: { code: 'consent_required' } });
+    expect(seen.turns).toEqual([]);
+    expect(await ask('And now?')).toMatchObject({ status: 409 });
+  });
+  it('cleared: the answer is not written back as text, its tokens are', async () => {
+    await inFlight(() => svc.clearThread(mem.client, ME, NOW));
+    expect(mine()).toHaveLength(2);
+    expect(mine().every((m) => m.content === '-' && m.cleared_at)).toBe(true);
+    expect(mine()[1].input_tokens).toBe(1100);
+  });
+  it('account deleted: nothing is written back', async () => {
+    await inFlight(async () => { expect(await eraseCoachChat(mem.client as never, ME)).toEqual([]); });
+    expect(mine()).toHaveLength(0);
+    expect(mem.tables.ai_coach_consent).toHaveLength(0);
   });
 });

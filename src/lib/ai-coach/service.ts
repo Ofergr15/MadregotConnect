@@ -9,7 +9,8 @@
 import { NextResponse } from 'next/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { createServerClient } from '@/lib/supabase/server';
-import { isFeatureEnabled } from '@/lib/features/server';
+import { resolveFeature } from '@/lib/features/flags';
+import { athleteFacts, isFeatureEnabled, readEnablementRows } from '@/lib/features/server';
 import { youthAthleteIds } from '@/lib/youth/world';
 import { aiWithheld } from '@/lib/youth/no-ai';
 import { israelToday } from '@/lib/utils';
@@ -18,11 +19,13 @@ import {
   PENDING_STALE_MS, PER_DAY, THREAD_PAGE,
 } from './limits';
 import {
-  capDecision, checkAnswer, detectLang, errorText, parseTopicLabel, refusalText, screenQuestion, topicRefusal,
+  capDecision, checkAnswer, detectLang, errorText, parseTopicLabel, refusalText, screenQuestion, topicRefusal, topicSafety,
   type RefusalReason, type UsageToday,
 } from './guard';
 import { clubDecision, clubTokensSince, monthStartOf, readClubSettings, secondsToNextIsraelMonth } from './club-budget';
+import { coachEligibility } from './eligibility';
 import { coachSystemPrompt, newCanary } from './prompt';
+import { safetyKind, safetyText, type SafetyKind } from './safety';
 import { buildCoachTools, runCoachTool } from './tools';
 import type { ChatTurn, CoachModel, Usage } from './model';
 
@@ -49,7 +52,6 @@ export function coachErr(
 
 export type CoachGate = { denied: Response } | { denied: null; db: Db; athleteId: string };
 
-/** Session → own athlete row → not in view-as → flag on for THEM → not a youth. Fails closed on the youth read. */
 export type CoachAccess = 'everyone' | 'owner' | 'tester' | null;
 
 /**
@@ -61,27 +63,53 @@ export function coachAccess(
   caller: { athleteId: string | null; isSuperUser: boolean },
   env: Record<string, string | undefined> = process.env,
 ): CoachAccess {
-  if ((env[AI_COACH_ENV.forEveryone] || '').trim().toLowerCase() === 'true') return 'everyone';
   if (caller.isSuperUser) return 'owner';
   const ids = (env[AI_COACH_ENV.testerIds] || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
   if (caller.athleteId && ids.includes(caller.athleteId.toLowerCase())) return 'tester';
+  if ((env[AI_COACH_ENV.forEveryone] || '').trim().toLowerCase() === 'true') return 'everyone';
   return null;
 }
 
-export async function aiCoachGate(request: Request): Promise<CoachGate> {
+/**
+ * AI_COACH_FOR_EVERYONE is a default, not an override: the feature flag's own "off" row (the club's, or one closer to
+ * the member) still closes the chat. Flags that can't be read close it too, since an "off" may be among them.
+ */
+async function openForEveryone(db: Db, athleteId: string): Promise<boolean> {
+  const [read, facts] = await Promise.all([readEnablementRows([AI_COACH_FEATURE], db), athleteFacts(athleteId, db)]);
+  if (read.failed || !facts) return false;
+  const r = resolveFeature(AI_COACH_FEATURE, read.rows ?? [], facts);
+  return r.source ? r.enabled : true;
+}
+
+/** Session → own athlete row → not in view-as. All a member needs to withdraw or delete what is theirs. */
+export async function ownChatGate(request: Request): Promise<{ denied: Response } | { denied: null; db: Db; athleteId: string; caller: Awaited<ReturnType<typeof resolveVerifiedCaller>>['caller'] }> {
   const { denied, caller } = await resolveVerifiedCaller(request);
   if (denied) return { denied };
   if (!caller.athleteId) return { denied: coachErr(403, 'no_identity', 'No athlete profile') };
   // The chat is private to the member: not even an admin viewing as them reads it.
   if (caller.viewingAsBy) return { denied: coachErr(403, 'view_as', 'Not available while viewing as someone else') };
-  const db = createServerClient();
-  const open = coachAccess(caller) !== null || (await isFeatureEnabled(AI_COACH_FEATURE, caller.athleteId, db));
+  return { denied: null, db: createServerClient(), athleteId: caller.athleteId, caller };
+}
+
+/** ownChatGate → open for THEM → not a youth, not under 18. Fails closed on every read behind the last two. */
+export async function aiCoachGate(request: Request): Promise<CoachGate> {
+  const own = await ownChatGate(request);
+  if (own.denied) return own;
+  const { db, athleteId, caller } = own;
+  const access = coachAccess(caller);
+  const open = access === 'everyone' ? await openForEveryone(db, athleteId)
+    : access !== null || (await isFeatureEnabled(AI_COACH_FEATURE, athleteId, db));
   if (!open) return { denied: coachErr(404, 'feature_off', 'not found') };
   // No AI for youth (owner rule 14.12), whatever the flag says. A failed youth read refuses too.
-  if (aiWithheld(await youthAthleteIds(db as never), caller.athleteId, caller.athleteId)) {
+  if (aiWithheld(await youthAthleteIds(db as never), athleteId, athleteId)) {
     return { denied: coachErr(403, 'youth_no_ai', 'The AI coach is not available for this account') };
   }
-  return { denied: null, db, athleteId: caller.athleteId };
+  const age = await coachEligibility(db, { athleteId, email: caller.email }, israelToday(new Date()));
+  if (age === 'youth') return { denied: coachErr(403, 'youth_no_ai', 'The AI coach is not available for this account') };
+  if (age === 'under_18') return { denied: coachErr(403, 'under_18', 'The AI coach is for members aged 18 or over') };
+  if (age === 'gone') return { denied: coachErr(403, 'no_identity', 'No athlete profile') };
+  if (age === 'unknown') return { denied: coachErr(503, 'age_check_failed', 'Could not check who may use the AI coach') };
+  return { denied: null, db, athleteId };
 }
 
 const toMessage = (r: Row): CoachMessage =>
@@ -158,10 +186,21 @@ async function history(db: Db, athleteId: string): Promise<ChatTurn[]> {
 
 // ── Writes ──────────────────────────────────────────────────────────────────
 
+/**
+ * The member accepted the notice AND confirmed being 18 or over (the route refuses without it): the stored version is
+ * the record of both (AI_COACH_NOTICE_VERSION).
+ */
 export async function giveConsent(db: Db, athleteId: string): Promise<void> {
   const { error } = await db.from(AI_COACH_CONSENT_TABLE)
     .upsert({ athlete_id: athleteId, notice_version: AI_COACH_NOTICE_VERSION, consented_at: new Date().toISOString() }, { onConflict: 'athlete_id' });
   if (error) throw error;
+}
+
+/** Withdraw: the consent row goes, so every later question is refused (409). The chat stays unless they ask. */
+export async function withdrawConsent(db: Db, athleteId: string, opts: { deleteChat: boolean }): Promise<void> {
+  const { error } = await db.from(AI_COACH_CONSENT_TABLE).delete().eq('athlete_id', athleteId);
+  if (error) throw error;
+  if (opts.deleteChat) await clearThread(db, athleteId);
 }
 
 /**
@@ -183,6 +222,34 @@ export async function clearThread(db: Db, athleteId: string, now: Date = new Dat
 // One question per member at a time on this instance; the `pending` row covers the other instances.
 const inFlight = new Set<string>();
 
+/**
+ * Pain, an emergency or distress: the fixed answer (./safety.ts). Nothing is sent to the model, so the club's pause, the
+ * budget, a missing key and the daily limit don't hold it back. Stored as `refused`, which keeps it out of the history
+ * later questions send. Past the member's daily or per-minute limit it is answered but not stored.
+ */
+async function answerSafely(db: Db, athleteId: string, text: string, kind: SafetyKind, now: Date): Promise<AskResult> {
+  const day = israelToday(now);
+  const at = new Date(now.getTime() + 1).toISOString();
+  const reply: CoachMessage = { id: crypto.randomUUID(), role: 'assistant', content: safetyText(kind, detectLang(text)), status: 'refused', createdAt: at };
+  let questionsLeft = 0;
+  // Whatever happens to the record, the member gets the answer.
+  try {
+    const cap = capDecision(usageOf(await todaysRows(db, athleteId, day), now), secondsToIsraelMidnight(now));
+    if (cap.ok) {
+      questionsLeft = cap.questionsLeft - 1;
+      const base = { athlete_id: athleteId, status: 'refused', refusal_reason: `safety_${kind}`, day };
+      const { error } = await db.from(AI_COACH_MESSAGES_TABLE).insert([
+        { ...base, id: crypto.randomUUID(), role: 'user', content: text, created_at: now.toISOString() },
+        { ...base, id: reply.id, role: 'assistant', content: reply.content, created_at: at },
+      ]);
+      if (error) console.error('[ai-coach] safety answer not stored', { athleteId, code: error.code });
+    }
+  } catch (err) {
+    console.error('[ai-coach] safety answer not stored', { athleteId, error: err instanceof Error ? err.name : 'unknown' });
+  }
+  return { status: 200, body: { reply, questionsLeft } };
+}
+
 export interface AskResult { status: number; body: Record<string, unknown>; headers?: Record<string, string> }
 
 /**
@@ -197,6 +264,10 @@ export async function askCoach(opts: {
   const now = opts.now ?? new Date();
   const day = israelToday(now);
   const lang = detectLang(text);
+
+  // Before every limit: someone who writes "chest pain" must not be told the coach is resting until next month.
+  const safety = safetyKind(text);
+  if (safety && (await hasConsent(db, athleteId))) return answerSafely(db, athleteId, text, safety, now);
 
   if (!model) return { status: 503, body: { code: 'ai_unavailable', error: 'The AI coach is not configured' } };
   // The club's off switch (app_settings, no redeploy). Before consent: a paused chat asks nobody to agree to anything.
@@ -240,10 +311,16 @@ export async function askCoach(opts: {
     const finish = async (
       status: 'ok' | 'refused' | 'error', content: string, extra: { reason?: RefusalReason; toolCalls?: string[] } = {},
     ): Promise<AskResult> => {
-      await db.from(AI_COACH_MESSAGES_TABLE)
-        .update({ status, refusal_reason: extra.reason ?? null }).eq('id', questionId).eq('athlete_id', athleteId);
+      const { data: asked, error: askedErr } = await db.from(AI_COACH_MESSAGES_TABLE)
+        .update({ status, refusal_reason: extra.reason ?? null }).eq('id', questionId).eq('athlete_id', athleteId)
+        .select('id, cleared_at');
+      const question = ((asked ?? []) as Array<{ cleared_at: string | null }>)[0];
+      // The account (and with it the chat) was deleted while the model was answering: write nothing back.
+      if (!askedErr && !question) return { status: 403, body: { code: 'no_identity', error: 'No athlete profile' } };
+      // Cleared meanwhile: keep the tokens for the count, not the words.
+      const cleared = question?.cleared_at ?? null;
       const { data: a, error: aErr } = await db.from(AI_COACH_MESSAGES_TABLE).insert({
-        athlete_id: athleteId, role: 'assistant', content, status, refusal_reason: extra.reason ?? null,
+        athlete_id: athleteId, role: 'assistant', content: cleared ? '-' : content, cleared_at: cleared, status, refusal_reason: extra.reason ?? null,
         provider: model.provider, model: model.model, input_tokens: usage.input, output_tokens: usage.output,
         tool_calls: extra.toolCalls ?? [], day, created_at: new Date(now.getTime() + 1).toISOString(),
       }).select('id, role, content, status, created_at').single();
@@ -255,7 +332,7 @@ export async function askCoach(opts: {
       else console.info('[ai-coach] answer', line);
       return {
         status: status === 'error' ? 502 : 200,
-        body: { reply: toMessage(a as Row), questionsLeft: Math.max(0, cap.questionsLeft - 1), ...(status === 'error' ? { code: 'model_error' } : {}) },
+        body: { reply: { ...toMessage(a as Row), content }, questionsLeft: Math.max(0, cap.questionsLeft - 1), ...(status === 'error' ? { code: 'model_error' } : {}) },
       };
     };
 
@@ -267,8 +344,17 @@ export async function askCoach(opts: {
       // 4. Topic check: the question alone, no tools, no history, no data.
       const topic = await model.classify(text);
       usage.input += topic.usage.input; usage.output += topic.usage.output;
-      const off = topicRefusal(parseTopicLabel(topic.label));
+      const label = parseTopicLabel(topic.label);
+      const health = topicSafety(label);
+      if (health) return await finish('refused', safetyText(health, lang), { reason: `safety_${health}` });
+      const off = topicRefusal(label);
       if (off) return await finish('refused', refusalText(lang), { reason: off });
+
+      // Withdrawn since the question arrived: nothing more is sent.
+      if (!(await hasConsent(db, athleteId))) {
+        await finish('refused', refusalText(lang), { reason: 'consent_withdrawn' });
+        return { status: 409, body: { code: 'consent_required', error: 'Consent required' } };
+      }
 
       // 5. Main call, tools bound to this member.
       const tools = buildCoachTools(db, athleteId, day);

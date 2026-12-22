@@ -30,6 +30,8 @@ vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client })
 const flagOn = { current: true };
 vi.mock('@/lib/features/server', () => ({
   isFeatureEnabled: async () => flagOn.current,
+  readEnablementRows: async () => ({ rows: [], failed: false }),
+  athleteFacts: async (id: string) => ({ id, role: 'runner', groupId: null }),
 }));
 
 // ── The fake model ─────────────────────────────────────────────────────────
@@ -70,7 +72,8 @@ function makeDb(opts: { migrated?: boolean; youth?: boolean } = {}) {
   const { migrated = true } = opts;
   db = createMemoryDb({
     schema: {
-      athletes: ['id', 'name', 'role', 'status', 'is_youth'],
+      athletes: ['id', 'name', 'email', 'role', 'extra_roles', 'status', 'birth_date', 'is_youth'],
+      u21_registrations: ['id', 'email', 'birth_date', 'status'],
       athlete_activities: ACT_COLS,
       app_settings: ['key', 'value', 'updated_at'],
       ...(migrated ? { ai_coach_messages: MSG_COLS, ai_coach_consent: ['athlete_id', 'notice_version', 'consented_at'] } : {}),
@@ -104,7 +107,7 @@ const json = async (r: Response) => ({ status: r.status, body: r.status === 204 
 const get = () => route.GET(new Request('http://x/api/ai-coach')).then(json);
 const ask = (b: unknown) => route.POST(new Request('http://x/api/ai-coach', { method: 'POST', headers: H, body: JSON.stringify(b) })).then(json);
 const del = () => route.DELETE(new Request('http://x/api/ai-coach', { method: 'DELETE' })).then(json);
-const agree = () => consentRoute.POST(new Request('http://x/api/ai-coach/consent', { method: 'POST' })).then(json);
+const agree = () => consentRoute.POST(new Request('http://x/api/ai-coach/consent', { method: 'POST', headers: H, body: JSON.stringify({ adult: true }) })).then(json);
 const rows = (athleteId = ME) => db.tables.ai_coach_messages.filter((r) => r.athlete_id === athleteId);
 
 beforeEach(async () => (await import('@/lib/youth/world')).clearYouthCache());
@@ -224,6 +227,45 @@ describe('who may use it', () => {
     consent();
     expect((await get()).headers.get('cache-control')).toBe('private, no-store');
     expect((await ask({ text: 'hi' })).headers.get('cache-control')).toBe('private, no-store');
+  });
+});
+
+describe('the notice: 18 or over, and taking it back', () => {
+  const post = (body?: string) => consentRoute.POST(new Request('http://x/api/ai-coach/consent', { method: 'POST', headers: H, body })).then(json);
+  const withdraw = (q = '') => consentRoute.DELETE(new Request(`http://x/api/ai-coach/consent${q}`, { method: 'DELETE' })).then(json);
+  it('without the 18+ confirmation nothing is stored', async () => {
+    for (const b of [undefined, '{}', '{"adult":false}', '{"adult":"true"}', 'null', 'x']) {
+      expect(await post(b)).toMatchObject({ status: 400, body: { code: 'adult_required' } });
+    }
+    expect(db.tables.ai_coach_consent).toHaveLength(0);
+    expect((await agree()).status).toBe(204);
+    expect(db.tables.ai_coach_consent[0]).toMatchObject({ athlete_id: ME, notice_version: AI_COACH_NOTICE_VERSION });
+  });
+  it('an earlier consent, from before the confirmation, is asked again', async () => {
+    db.tables.ai_coach_consent.push({ athlete_id: ME, notice_version: 2, consented_at: new Date().toISOString() });
+    expect((await get()).body.consent).toBe(false);
+    expect((await ask({ text: 'how was my week' })).status).toBe(409);
+  });
+  it('withdraw keeps the chat, or deletes it too; only the caller\'s', async () => {
+    consent(); consent(OTHER);
+    await ask({ text: 'how was my week?' });
+    expect((await withdraw()).status).toBe(204);
+    expect((await get()).body).toMatchObject({ consent: false, messages: [{ role: 'user' }, { role: 'assistant' }] });
+    expect((await ask({ text: 'and now?' })).body.code).toBe('consent_required');
+    consent();
+    expect((await withdraw('?deleteChat=1')).status).toBe(204);
+    expect((await get()).body).toMatchObject({ consent: false, messages: [] });
+    expect(rows().every((r) => r.content === '-')).toBe(true);
+    expect(db.tables.ai_coach_consent.map((r) => r.athlete_id)).toEqual([OTHER]);
+  });
+  it('withdraw works with the chat switched off, never signed out or in view-as', async () => {
+    consent();
+    flagOn.current = false;
+    expect((await withdraw()).status).toBe(204);
+    caller.current = as(ME, { viewingAsBy: 'owner@x' });
+    expect((await withdraw()).status).toBe(403);
+    caller.current = null;
+    expect((await withdraw()).status).toBe(401);
   });
 });
 
@@ -472,6 +514,19 @@ describe('the code itself', () => {
   const src = (f: string) => readFileSync(join(__dirname, '..', f), 'utf8');
   it('no ai-coach query selects a location column', () => {
     for (const f of ['lib/ai-coach/tools.ts', 'lib/ai-coach/service.ts']) expect(src(f)).not.toMatch(/gps_points|gpx|route_points|start_lat|polyline/);
+  });
+  it('the page is out of PostHog recordings on every state, and does not promise more than is true', () => {
+    const page = src('app/(app)/dashboard/coach-chat/page.tsx');
+    const roots = page.match(/<div className="[^"]*max-w-xl[^"]*"/g)!;
+    expect(roots).toHaveLength(4);
+    for (const r of roots) expect(r).toContain('ph-no-capture');
+    for (const l of ['he', 'en']) {
+      const m = JSON.parse(readFileSync(join(__dirname, '../../messages', `${l}.json`), 'utf8')).aiCoachChat;
+      expect(m.subtitle).toContain('Anthropic');
+      expect(m.consentBody).toContain('Anthropic');
+      expect(m.consentAdult).toContain('18');
+      expect(JSON.stringify(m)).not.toMatch(/Only you can see|רק אתם רואים/);
+    }
   });
   it('the route reads identity only from the session', () => {
     const r = src('app/api/ai-coach/route.ts');
