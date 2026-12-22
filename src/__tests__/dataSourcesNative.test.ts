@@ -93,7 +93,9 @@ describe('native data-sources routes are self-only', () => {
   for (const r of routes) {
     it(`${r} takes identity from the JWT and never returns the blob`, () => {
       const src = readFileSync(join(dir, r), 'utf8');
-      expect(src).toContain('requireAthlete(request)');
+      // The two sign-in routes also take a caller whose own request is waiting; the rest are active-only.
+      const pendingToo = r === 'garmin/sso/route.ts' || r === 'garmin/ticket/route.ts';
+      expect(src).toContain(pendingToo ? 'requireAthleteOrPending(request)' : 'requireAthlete(request)');
       expect(src).not.toMatch(/athleteId\s*[:=]\s*body|searchParams\.get\('athlete/);
       expect(src).not.toMatch(/json\(\{[^}]*\bauth:\s*encrypt/);
       expect(src).not.toMatch(/console\.\w+\([^)]*\b(password|ticket)\b\s*[,)]/);

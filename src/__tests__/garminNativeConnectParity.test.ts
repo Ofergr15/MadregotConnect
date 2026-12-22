@@ -19,6 +19,10 @@ vi.mock('@/lib/auth-session', () => ({
   requireAthlete: vi.fn(async () => ({ ok: true, user: { athleteId: 'ath-jwt' } })),
   authError: (r: any) => new Response(JSON.stringify({ error: r.error }), { status: r.status }),
 }));
+vi.mock('@/lib/auth/garmin-connect-gate', () => ({
+  requireAthleteOrPending: vi.fn(async () => ({ ok: true, user: { athleteId: 'ath-jwt' } })),
+  requireAthleteOrPendingError: (r: any) => new Response(JSON.stringify({ error: r.error }), { status: r.status }),
+}));
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({}) }));
 vi.mock('@/lib/data-sources/server', () => ({
   storeGarminTokens: h.store,

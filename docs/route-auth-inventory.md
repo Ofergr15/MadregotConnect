@@ -472,8 +472,8 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/me/data-source` | PUT | requireAthlete | verified |
 | `/api/me/data-sources/disconnect` | GET,POST | requireAthlete | verified |
 | `/api/me/data-sources/garmin/password` | POST | afterGarminConnect, requireAthlete | verified |
-| `/api/me/data-sources/garmin/sso` | GET | requireAthlete | verified |
-| `/api/me/data-sources/garmin/ticket` | POST | afterGarminConnect, requireAthlete | verified |
+| `/api/me/data-sources/garmin/sso` | GET | requireAthleteOrPending | verified |
+| `/api/me/data-sources/garmin/ticket` | POST | afterGarminConnect, requireAthleteOrPending | verified |
 | `/api/me/data-sources/strava` | GET | requireAthlete | verified |
 | `/api/me/data-sources/sync` | POST | requireAthlete | verified |
 | `/api/me/data-sources` | GET | requireAthlete | verified |
