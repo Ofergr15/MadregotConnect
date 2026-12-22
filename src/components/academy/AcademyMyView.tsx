@@ -10,7 +10,7 @@ import { ChevronLeft, ChevronRight, GraduationCap } from 'lucide-react';
 import { cn, israelToday } from '@/lib/utils';
 import { SizedImg } from '@/components/SizedImg';
 import { useApi } from '@/lib/api';
-import { EmptyState, Sheet, SkeletonList } from '@/components/ui';
+import { EmptyState, LoadError, Sheet, SkeletonList } from '@/components/ui';
 import { fmtKm, fmtPace } from '@/lib/academy/pace-verdict';
 import { weekDates, type HomeWorkout, type TraineeHome } from '@/lib/academy/trainee-home';
 import type { TestInvitation } from '@/lib/academy/testInvite';
@@ -116,7 +116,7 @@ export function AcademyMyView({ athleteId, openThread = false, raiseTest = false
   const testsRef = useRef<HTMLDivElement>(null);
   const topRef = useRef<HTMLDivElement>(null);
 
-  const { data, isLoading, mutate } = useApi<TraineeHome>(
+  const { data, isLoading, error, mutate } = useApi<TraineeHome>(
     athleteId ? `/api/academy/me?athleteId=${encodeURIComponent(athleteId)}&weekStart=${weekStart}` : null,
   );
 
@@ -154,6 +154,9 @@ export function AcademyMyView({ athleteId, openThread = false, raiseTest = false
   if (athleteId === null || (!!athleteId && isLoading && !data)) {
     return <div className="p-4"><SkeletonList count={6} /></div>;
   }
+  // A failed read is not "not a member" and not an empty week: it was drawn as the
+  // trainee's home with nothing in it (R22 G3 #141). Said, with a retry.
+  if (!data && error) return <LoadError onRetry={() => { void mutate(); }} />;
 
   // "You're not in the academy" is a legitimate answer, not an error — a club
   // runner who lands here gets told how to join rather than an empty dashboard.

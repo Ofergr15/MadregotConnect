@@ -3,6 +3,8 @@
 import { useApi } from '@/lib/api';
 import { mayOpenControlRoom, type StaffGateMe } from '@/lib/auth/staff-pages';
 import { ControlRoomScreen } from '@/components/admin/ControlRoomScreen';
+import { StaffOnlyNotice } from '@/components/StaffOnlyNotice';
+import { LoadError, Spinner } from '@/components/ui';
 
 /**
  * /dashboard/control-room — the club's control room, at a URL of its own.
@@ -18,21 +20,23 @@ import { ControlRoomScreen } from '@/components/admin/ControlRoomScreen';
  * second door to the same screen, exactly as ADMIN_ACCOUNT_ITEM and PROFILE_ITEM share
  * /dashboard/profile. One implementation either way: see ControlRoomScreen.
  *
- * Admin-only, and by omission rather than by redirect: everything on it comes from
+ * Admin-only, and by a notice rather than by redirect: everything on it comes from
  * /api/admin/overview, which is staff-gated server-side, so a non-admin who types the
- * URL gets a page with nothing on it rather than a rejection they cannot act on.
+ * URL is told the screen is the admins' rather than sent somewhere they did not ask for.
  */
 export default function ControlRoomPage() {
   // The layout already loaded /api/auth/me (it gates every page on it), so SWR answers
   // from cache. Not useNavIdentity's effectiveRole: see mayOpenControlRoom.
-  const { data: me, error } = useApi<StaffGateMe>('/api/auth/me');
+  const { data: me, error, mutate } = useApi<StaffGateMe>('/api/auth/me');
   const allowed = mayOpenControlRoom(me);
 
-  if (allowed === undefined && !error) {
-    return (
-      <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-600 mx-auto mt-20" />
-    );
+  // Never nothing (R22 G3 #159): `null` here was an empty grey page for a coach (staff,
+  // so past the shell's staff gate, but not an admin) and for a failed /api/auth/me,
+  // and the blank probe filed both as "loaded empty". Each now says which it is.
+  if (allowed === undefined && error) return <LoadError onRetry={() => { void mutate(); }} />;
+  if (allowed === undefined) {
+    return <div className="mt-20 flex justify-center"><Spinner size={32} /></div>;
   }
-  if (!allowed) return null;
+  if (!allowed) return <StaffOnlyNotice scope="admin" />;
   return <ControlRoomScreen />;
 }

@@ -5,7 +5,7 @@ import { useTranslations } from 'next-intl';
 import { Check, Loader2, X } from 'lucide-react';
 import { apiHeaders, useApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
-import { Sheet } from '@/components/ui';
+import { LoadError, Sheet, Spinner } from '@/components/ui';
 import { CARD, SectionLabel } from '@/components/academy/book/ui';
 import { numberRuns, type DaySession } from '@/lib/day-session/model';
 import { workoutSummary } from '@/lib/day-session/workout';
@@ -40,7 +40,7 @@ export function SessionList({ today, tomorrow, dateLabel, onEdit, onNew }: {
   const t = useTranslations('daySession');
   const tc = useTranslations('common');
   const dayNames = tc.raw('dayNames') as string[];
-  const { data, mutate } = useApi<ListAnswer>('/api/day-session?list=1');
+  const { data, error, mutate } = useApi<ListAnswer>('/api/day-session?list=1');
   const [deleting, setDeleting] = useState<DaySession | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -49,6 +49,11 @@ export function SessionList({ today, tomorrow, dateLabel, onEdit, onNew }: {
   return (
     <>
       <SectionLabel>{t('listHeader')}</SectionLabel>
+      {/* A failed read is said, with a retry: drawn as "no sessions" it told the coach
+          there was nothing planned (R22 G3 #123). Waiting is a spinner, not the same
+          empty box. Only "answered, none" is the empty message. */}
+      {!data && error && <LoadError onRetry={() => { void mutate(); }} />}
+      {!data && !error && <div className="flex justify-center py-4"><Spinner size={24} /></div>}
       {data && data.sessions.length === 0 && <p className="px-1 text-sm text-ink-400">{t('listEmpty')}</p>}
       {data?.sessions.map((s) => {
         const watches = data.watches[s.date] ?? 0;
