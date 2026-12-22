@@ -20,7 +20,7 @@ const pushes: unknown[] = [];
 vi.mock('@/lib/push', () => ({ notifyAthlete: async (x: unknown) => { pushes.push(x); } }));
 vi.mock('@/lib/academy/member-links', () => ({ feedbackReplyUrl: async () => '/x' }));
 
-const as = (email: string, extra: object = {}) => ({ denied: null, caller: { email, athleteId: null, isStaff: false, isSuperUser: false, role: '', ...extra } });
+const as = (email: string, extra: object = {}) => ({ denied: null, caller: { email, athleteId: email.split('@')[0], isStaff: email.startsWith('coach'), isSuperUser: false, role: email.startsWith('coach') ? 'coach' : 'runner', ...extra } });
 const route = () => import('@/app/api/workout-feedback/[id]/messages/route');
 const get = async () => { const r = await (await route()).GET(new Request('http://x'), { params: Promise.resolve({ id: 'fb1' }) }); return { status: r.status, body: await r.json() }; };
 const post = async (body: string) => { const r = await (await route()).POST(new Request('http://x', { method: 'POST', body: JSON.stringify({ body }) }), { params: Promise.resolve({ id: 'fb1' }) }); return { status: r.status, body: await r.json() }; };
