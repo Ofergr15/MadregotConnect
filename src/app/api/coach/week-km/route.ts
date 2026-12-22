@@ -18,7 +18,7 @@ export const maxDuration = 60;
 //
 // Staff only (requireStaffCaller), runners in the caller's `staffAthleteScope`; the numbers
 // are ones staff already read on the roster and /api/coach/volume. Behind `coach_week_km`
-// (off by default): 404 while it is off for the caller.
+// (on by default, a row can switch it off): 404 while it is off for the caller.
 export async function GET(request: Request) {
   const { denied, caller } = await requireStaffCaller(request);
   if (denied) return denied;

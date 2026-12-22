@@ -31,6 +31,13 @@ import { PLAN_STATUSES } from '@/lib/plans/plan-status';
 
 type Db = ReturnType<typeof createServerClient>;
 
+/**
+ * T-13, 22.12: sleep and resting HR alerts are OFF for everybody, admins and the owner included. Together they are one
+ * club-wide list of health data, and no approved screen draws it. While this is false the route asks for nobody's
+ * health, `athlete_wellness` is not read, and the answer has no `sleepLow` / `rhrHigh`, not even a count.
+ * Turning it on is the owner's decision; the readers would then be GET /api/academy/body's, as before.
+ */
+export const HEALTH_ALERTS_ON: boolean = false;
 export const NO_RUN_DEFAULT_DAYS = 3;
 export const NO_RUN_MAX_DAYS = 60;
 const CHUNK = 200;
@@ -58,7 +65,8 @@ export interface AlertsPayload {
   noRunDays: number;
   /** Whose sleep / RHR were read: everyone in scope, the caller's own trainees, or nobody. */
   health: 'all' | 'trainees' | 'none';
-  counts: Record<AlertKind, number>;
+  /** By kind. `sleepLow` / `rhrHigh` are there only when somebody's sleep / RHR was read (`health` not 'none'). */
+  counts: Partial<Record<AlertKind, number>>;
   /** Only runners with at least one alert: most alerts first, then by name. */
   runners: AlertRunner[];
 }
@@ -111,7 +119,7 @@ export async function computeCoachAlerts(
   const today = israelToday(opts.now);
   const tomorrow = addDaysToDateStr(today, 1);
   const weeks = [...new Set([planWeekStartOf(today), planWeekStartOf(tomorrow)])];
-  const counts: Record<AlertKind, number> = { noRun: 0, notOnWatch: 0, sleepLow: 0, rhrHigh: 0 };
+  const counts: Partial<Record<AlertKind, number>> = { noRun: 0, notOnWatch: 0, ...(opts.health === 'none' ? {} : { sleepLow: 0, rhrHigh: 0 }) };
 
   const [runners, quiet] = await Promise.all([
     // Published weeks only: a draft was never sent, so it is not "missing from the watch".
@@ -172,7 +180,7 @@ export async function computeCoachAlerts(
     }
     if (healthIds.includes(r.id)) alerts.push(...healthAlerts(nightsBy.get(r.id) || [], today));
     if (!alerts.length) continue;
-    for (const a of alerts) counts[a.kind] += 1;
+    for (const a of alerts) counts[a.kind] = (counts[a.kind] ?? 0) + 1;
     out.push({ id: r.id, name: r.name, squad: r.squad, pack: r.pack, groupId: r.groupId, availability: r.availability, alerts });
   }
   out.sort((a, b) => b.alerts.length - a.alerts.length || a.name.localeCompare(b.name, 'he'));
