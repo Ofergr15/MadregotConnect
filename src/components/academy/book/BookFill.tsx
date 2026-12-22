@@ -178,24 +178,24 @@ export function BookClassify({ entries, onClose, onClassified }: {
           onBack={() => setOpenId(null)} onChoose={(k) => void choose(open.id, k)} onSkip={() => setOpenId(left.find((x) => x !== open.id && left.indexOf(x) > left.indexOf(open.id)) ?? null)} />
       ) : (
         <FlowScreen
-          title="זיהיתי לבד"
+          title={t('classify.detectedTitle')}
           leading={<BarButton onClick={onClose}>{t('close')}</BarButton>}
-          trailing={<span className="text-13 font-bold text-ink-400">{left.length} לאישור</span>}
-          footer={left.length ? undefined : <PrimaryButton onClick={onClose}>סיום</PrimaryButton>}
+          trailing={<span className="text-13 font-bold text-ink-400">{t('classify.toApprove', { n: left.length })}</span>}
+          footer={left.length ? undefined : <PrimaryButton onClick={onClose}>{t('finish')}</PrimaryButton>}
         >
           {!left.length && (
             <div className={cn(CARD, 'px-5 py-8 text-center')}>
-              <p className="text-[19px] font-black text-ink-900">{queue.length ? 'הכל מסווג ✓' : t('classify.emptyTitle')}</p>
-              {queue.length > 0 && <p className="mt-1 text-sm text-ink-500">{doneIds.size} אימונים קיבלו סוג</p>}
+              <p className="text-[19px] font-black text-ink-900">{queue.length ? t('classify.allClassified') : t('classify.emptyTitle')}</p>
+              {queue.length > 0 && <p className="mt-1 text-sm text-ink-500">{t('classify.gotType', { n: doneIds.size })}</p>}
             </div>
           )}
-          {left.length > 0 && <p className="px-1 pb-2 text-13 leading-relaxed text-ink-500">קראתי את מבנה האימון ואת העצימות. לאשר קבוצה שלמה, או ללחוץ על אימון כדי לשנות.</p>}
+          {left.length > 0 && <p className="px-1 pb-2 text-13 leading-relaxed text-ink-500">{t('classify.detectedLead')}</p>}
           {allGroups.length > 1 && (
             <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-2.5">
               {[[null, left.length] as const, ...allGroups.map(([k, ids]) => [k, ids.length] as const)].map(([k, n]) => (
                 <button key={k ?? 'all'} type="button" onClick={() => setFilter(k)}
                   className={cn('min-h-[34px] shrink-0 rounded-full px-3 text-[13px] font-extrabold', filter === k ? 'bg-ink-900 text-white' : 'bg-card text-ink-700')}>
-                  {k ? t(`chip.${k}`) : 'הכל'} <N>{n}</N>
+                  {k ? t(`chip.${k}`) : t('kind.all')} <N>{n}</N>
                 </button>
               ))}
             </div>
@@ -206,9 +206,9 @@ export function BookClassify({ entries, onClose, onClassified }: {
               <section key={kind} className={cn(CARD, 'overflow-hidden')}>
                 <div className="flex items-center gap-2 px-3.5 py-3">
                   <span className={cn('inline-flex items-center gap-1 rounded-full px-3 py-1 text-[14px] font-black', KIND_STYLE[kind].cls)}>{KIND_STYLE[kind].emoji} {t(`chip.${kind}`)}</span>
-                  <span className="flex-1 text-13 text-ink-400"><N>{ids.length}</N> אימונים</span>
+                  <span className="flex-1 text-13 text-ink-400">{t.rich('classify.groupCount', { ...RICH, n: ids.length })}</span>
                   <button type="button" disabled={busy} onClick={() => void save(ids.map((id) => ({ id, kind })))}
-                    className="min-h-[36px] rounded-full bg-[#15803d] px-3.5 text-[13px] font-black text-white disabled:opacity-50">✓ לאשר את כולם</button>
+                    className="min-h-[36px] rounded-full bg-[#15803d] px-3.5 text-[13px] font-black text-white disabled:opacity-50">{t('classify.approveAll')}</button>
                 </div>
                 {ids.map((id) => {
                   const e = byId.get(id)!;
@@ -221,7 +221,7 @@ export function BookClassify({ entries, onClose, onClassified }: {
                         <bdi className="block text-[15px] font-extrabold leading-snug text-ink-900">{e.name}</bdi>
                         <span className="mt-1 flex flex-wrap items-center gap-1.5 text-12 text-ink-500">
                           {row.facts.map((f) => <span key={f} className="rounded-md bg-page px-1.5 py-px text-ink-700">{f}</span>)}
-                          {row.pace ? <span>{row.pace}</span> : <span className="font-bold text-[#c27400]">· לפי המבנה</span>}
+                          {row.pace ? <span>{row.pace}</span> : <span className="font-bold text-[#c27400]">{t('classify.byStructure')}</span>}
                         </span>
                       </button>
                       <button type="button" onClick={() => setOpenId(id)} aria-label={e.name}>
@@ -229,8 +229,8 @@ export function BookClassify({ entries, onClose, onClassified }: {
                       </button>
                       {guess.confidence === 'likely' && (
                         <div className="col-span-2 -mt-1 flex gap-1.5">
-                          <button type="button" disabled={busy} onClick={() => void save([{ id, kind }])} className="min-h-[32px] rounded-full bg-[#E8F7EE] px-3 text-[12.5px] font-extrabold text-[#15803d]">✓ נכון</button>
-                          <button type="button" onClick={() => setOpenId(id)} className="min-h-[32px] rounded-full bg-page px-3 text-[12.5px] font-extrabold text-ink-700">קטגוריה אחרת</button>
+                          <button type="button" disabled={busy} onClick={() => void save([{ id, kind }])} className="min-h-[32px] rounded-full bg-[#E8F7EE] px-3 text-[12.5px] font-extrabold text-[#15803d]">{t('classify.correct')}</button>
+                          <button type="button" onClick={() => setOpenId(id)} className="min-h-[32px] rounded-full bg-page px-3 text-[12.5px] font-extrabold text-ink-700">{t('classify.otherCategory')}</button>
                         </div>
                       )}
                     </div>
@@ -256,18 +256,18 @@ function OneEntry({ entry, guess, busy, error, position, total, onBack, onChoose
   const style = KIND_STYLE[guess.kind];
   return (
     <FlowScreen
-      title="סיווג"
-      leading={<BarButton onClick={onBack}>‹ כל הקבוצות</BarButton>}
-      trailing={<span className="text-13 font-bold text-ink-400"><N>{position}</N> מתוך <N>{total}</N></span>}
+      title={t('classify.oneTitle')}
+      leading={<BarButton onClick={onBack}>{t('classify.allGroups')}</BarButton>}
+      trailing={<span className="text-13 font-bold text-ink-400">{t.rich('classify.position', { ...RICH, position, total })}</span>}
       footer={
         <div className="space-y-2.5">
-          <PrimaryButton onClick={() => onChoose(guess.kind)} disabled={busy}>✓ נכון, {t(`chip.${guess.kind}`)}</PrimaryButton>
+          <PrimaryButton onClick={() => onChoose(guess.kind)} disabled={busy}>{t('classify.correctKind', { kind: t(`chip.${guess.kind}`) })}</PrimaryButton>
           <div className="flex flex-wrap justify-center gap-1.5">
             {LIBRARY_KINDS.filter((k) => k !== guess.kind).map((k) => (
               <button key={k} type="button" disabled={busy} onClick={() => onChoose(k)}
                 className="min-h-[38px] rounded-full bg-card px-3.5 text-[13px] font-extrabold text-ink-700 shadow-[0_1px_2px_rgba(0,0,0,0.08)]">{t(`chip.${k}`)}</button>
             ))}
-            <button type="button" onClick={onSkip} className="min-h-[38px] px-2 text-[13px] font-bold text-ink-400">לדלג</button>
+            <button type="button" onClick={onSkip} className="min-h-[38px] px-2 text-[13px] font-bold text-ink-400">{t('classify.skipOne')}</button>
           </div>
         </div>
       }
@@ -275,16 +275,16 @@ function OneEntry({ entry, guess, busy, error, position, total, onBack, onChoose
       <div className={cn(CARD, 'px-4 py-4')}>
         <h3 className="text-[21px] font-black leading-snug text-ink-900"><bdi>{entry.name}</bdi></h3>
         <p className="mt-0.5 text-13 text-ink-400">
-          {size && size.distanceM > 0 && <><N className="font-bold text-ink-700">{kmText(size.distanceM)}</N> ק״מ · </>}
+          {size && size.distanceM > 0 && <><N className="font-bold text-ink-700">{kmText(size.distanceM)}</N> {t('unit.km')} · </>}
           {size && size.durationSec > 0 && <><N className="font-bold text-ink-700">{clockText(size.durationSec)}</N> · </>}
           {t.rich('uses', { ...RICH, count: entry.useCount })}
         </p>
         {model && <div className="mt-3"><ProfileBar segments={profileBar(model, null)} size="md" /></div>}
         <div className={cn('mt-4 inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[15px] font-black', style.cls)}>
           {style.emoji} {t(`chip.${guess.kind}`)}
-          <span className="text-[11px] font-extrabold opacity-70">{guess.confidence === 'sure' ? 'בטוח' : 'כנראה'}</span>
+          <span className="text-[11px] font-extrabold opacity-70">{t(guess.confidence === 'sure' ? 'classify.sure' : 'classify.likely')}</span>
         </div>
-        <p className="mt-2 text-[13.5px] leading-relaxed text-ink-600"><b className="text-ink-900">למה:</b> {guess.reason}</p>
+        <p className="mt-2 text-[13.5px] leading-relaxed text-ink-600"><b className="text-ink-900">{t('classify.why')}</b> {guess.reason}</p>
         {error && <p className="mt-2 text-center text-sm font-bold text-accent-red-ink">{error}</p>}
       </div>
     </FlowScreen>
