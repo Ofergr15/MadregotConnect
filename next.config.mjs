@@ -2,6 +2,7 @@ import createNextIntlPlugin from 'next-intl/plugin';
 import { withSerwist } from '@serwist/turbopack';
 import { withSentryConfig } from '@sentry/nextjs/config';
 import { securityHeaders } from './src/lib/security-headers.mjs';
+import { OPTIMIZER_MIN_CACHE_TTL, optimizerRemotePatterns } from './src/lib/images/optimizer-hosts.mjs';
 
 const withNextIntl = createNextIntlPlugin('./src/i18n/request.ts');
 
@@ -38,17 +39,15 @@ const nextConfig = {
     '172.*.*.*',
   ],
   images: {
-    // PUBLIC buckets only. The optimizer answers anyone and keeps its own copy, so a
-    // signed link (`/object/sign/…`, the gallery and chat photos) must never pass
+    // PUBLIC buckets of OUR Supabase projects only (src/lib/images/optimizer-hosts.mjs,
+    // native#321: was any `**.supabase.co`). The optimizer answers anyone and keeps its own
+    // copy, so a signed link (`/object/sign/…`, the gallery and chat photos) must never pass
     // through it: the copy would outlive the link.
-    remotePatterns: [
-      { protocol: 'https', hostname: '**.supabase.co', pathname: '/storage/v1/object/public/**' },
-    ],
-    // How long a phone (and the optimizer) keeps a resized image; the default is 4 hours.
-    // Safe because a changed photo is always a new URL (random path, or `?v=` on avatars).
-    // 31 days rather than a year: the optimizer's cache can't be cleared, so this is also
-    // the longest a deleted photo's thumbnail can linger there.
-    minimumCacheTTL: 2678400,
+    remotePatterns: optimizerRemotePatterns(),
+    // How long the optimizer (and a phone) keeps a resized image at least: 1 day (was 31).
+    // Its cache can't be cleared, so this is also how long a deleted photo's thumbnail can
+    // linger there. Safe because a changed photo is always a new URL (random path, or `?v=`).
+    minimumCacheTTL: OPTIMIZER_MIN_CACHE_TTL,
   },
   // Anything Next builds (`/_next/static/*`) is content-hashed and already served
   // `immutable`. Files in `public/` are not: Next answers them

@@ -8,13 +8,17 @@ import { FeedAvatar } from '@/components/FeedAvatar';
 import { SizedImg } from '@/components/SizedImg';
 import { displayImageUrl } from '@/lib/images/variants';
 import nextConfig from '../../next.config.mjs';
+import { OPTIMIZER_MIN_CACHE_TTL, SUPABASE_PROJECT_REFS, optimizerRemotePatterns, optimizerSupabaseHosts } from '@/lib/images/optimizer-hosts.mjs';
+import { PRODUCTION_REFS } from '@/lib/dev-seed/club';
 
 /**
  * Q-046: feed photos and avatars download a copy near their drawn size, and phones keep it.
  * Order: the stored WebP variant → Next's optimizer (older public uploads) → the original.
  */
-const PUB = 'https://abc.supabase.co/storage/v1/object/public';
-const SIGNED = 'https://abc.supabase.co/storage/v1/object/sign/gallery-uploads/a.webp?token=t';
+const PUB = 'https://zrrklhonqtzycayjdbor.supabase.co/storage/v1/object/public';
+const SIGNED = 'https://zrrklhonqtzycayjdbor.supabase.co/storage/v1/object/sign/gallery-uploads/a.webp?token=t';
+/** A public bucket of a Supabase project that is not ours (native#321). */
+const FOREIGN = 'https://abcdefghijklmnopqrst.supabase.co/storage/v1/object/public/avatars/a1.jpg?v=3';
 const OLD = `${PUB}/avatars/a1.jpg?v=3`;
 const MARKED = `${PUB}/avatars/a1.jpg?v=3&sz=128-512`;
 const STRAVA = 'https://dgalywyr863hv.cloudfront.net/pictures/athletes/1/large.jpg';
@@ -50,7 +54,8 @@ describe('displayImageUrl', () => {
     ['an app asset', '/images/logo.png'],
     ['HEIC', `${PUB}/feed-media/a1/p.heic`],
     ['an animation', `${PUB}/avatars/a1.gif?v=1`],
-    ['a look-alike host', 'https://abc.supabase.co.evil.test/storage/v1/object/public/x/y.jpg'],
+    ['a look-alike host', 'https://zrrklhonqtzycayjdbor.supabase.co.evil.test/storage/v1/object/public/x/y.jpg'],
+    ['another project\'s public bucket', FOREIGN],
   ])('%s is left as it is', (_name, url) => {
     expect(displayImageUrl(url, 34)).toBe(url);
   });
@@ -97,13 +102,44 @@ describe('next.config images', () => {
   type Images = { minimumCacheTTL: number; remotePatterns: Parameters<typeof hasRemoteMatch>[1] };
   const images = (nextConfig as unknown as { images: Images }).images;
 
-  it('phones keep a resized image for 31 days', () => {
-    expect(images.minimumCacheTTL).toBe(31 * 24 * 3600);
+  it('native#321: the optimizer keeps a resized image for at least 1 day (was 31: a deleted photo lingered)', () => {
+    expect(images.minimumCacheTTL).toBe(OPTIMIZER_MIN_CACHE_TTL);
+    expect(OPTIMIZER_MIN_CACHE_TTL).toBe(24 * 3600);
   });
 
   it('the optimizer takes public objects only: a signed (private) photo is refused', () => {
     expect(hasRemoteMatch([], images.remotePatterns, new URL(OLD))).toBe(true);
     expect(hasRemoteMatch([], images.remotePatterns, new URL(SIGNED))).toBe(false);
+  });
+
+  it('native#321: only our two projects, never any *.supabase.co', () => {
+    for (const ref of SUPABASE_PROJECT_REFS) {
+      expect(hasRemoteMatch([], images.remotePatterns, new URL(`https://${ref}.supabase.co/storage/v1/object/public/feed-media/a/b.jpg`))).toBe(true);
+    }
+    expect(hasRemoteMatch([], images.remotePatterns, new URL(FOREIGN))).toBe(false);
+    expect(hasRemoteMatch([], images.remotePatterns, new URL('https://x.zrrklhonqtzycayjdbor.supabase.co/storage/v1/object/public/a/b.jpg'))).toBe(false);
+    expect(images.remotePatterns.some((p) => String((p as { hostname?: string }).hostname).includes('*'))).toBe(false);
+  });
+
+  it('native#321: the build\'s own project (a preview on the dev project) is added, nothing else', () => {
+    expect(optimizerSupabaseHosts('https://rtcgklespcwvxashhamh.supabase.co')).toEqual([
+      'zrrklhonqtzycayjdbor.supabase.co', 'njzldypndkicpsmdtyll.supabase.co', 'rtcgklespcwvxashhamh.supabase.co',
+    ]);
+    expect(optimizerSupabaseHosts('https://zrrklhonqtzycayjdbor.supabase.co/')).toHaveLength(2);
+    for (const odd of ['', 'http://127.0.0.1:54321', 'https://evil.test', 'https://*.supabase.co', 'https://a.b.supabase.co']) {
+      expect(optimizerSupabaseHosts(odd)).toHaveLength(2);
+    }
+    expect(optimizerRemotePatterns('').every((p) => p.pathname === '/storage/v1/object/public/**' && p.protocol === 'https')).toBe(true);
+  });
+
+  it('the two refs are the production refs the dev seed refuses', () => {
+    expect([...SUPABASE_PROJECT_REFS].sort()).toEqual([...PRODUCTION_REFS].sort());
+  });
+
+  it('native#321: every feed photo upload is a fresh path, never an overwrite', () => {
+    const src = readFileSync('src/app/api/feed/media/route.ts', 'utf8');
+    expect(src).toMatch(/const path = `\$\{auth\.user\.athleteId\}\/\$\{crypto\.randomUUID\(\)\}\.\$\{ext\}`;/);
+    expect(src).toMatch(/\.from\('feed-media'\)\s*\.upload\(path, buffer, \{ contentType, upsert: false/);
   });
 });
 
