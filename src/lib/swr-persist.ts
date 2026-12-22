@@ -103,7 +103,7 @@ interface Persisted {
  * state: there is no one to scope it to, and a public visitor's landing page has
  * nothing worth restoring.
  */
-function identityFingerprint(): string {
+export function identityFingerprint(): string {
   try {
     const id = localStorage.getItem('athlete_id') || '';
     const email = localStorage.getItem('coach_email') || '';
@@ -296,33 +296,66 @@ export function persistedCacheProvider(): Cache<unknown> {
   // while there still isn't one.
   let timer: ReturnType<typeof setTimeout> | null = null;
   // Whose answers are in `map`: the first person this page saw signed in, taken at
-  // the first write (or flush) that sees them. It only ever moves to a FULLER
-  // fingerprint of the same person (sameOrFuller); any other change retires the page.
+  // the first read, write or flush that sees them. It only ever moves to a FULLER
+  // fingerprint of the same person (sameOrFuller); any other change empties the map
+  // and retires the page.
   let owner = identity;
+  // Somebody has been signed in on this page at some point. After that, an answer
+  // that lands while nobody is signed in may be the last person's request finishing
+  // late, so the next sign-in starts from an empty map rather than adopting it.
+  let hadOwner = !!identity;
   // The identity changed under this page (a sign-out, a second sign-in, "view as",
-  // which switches and then navigates so `pagehide` lands here). The map was emptied
-  // and this page never saves again; the next page starts clean.
+  // which switches and then navigates so `pagehide` lands here). This page never
+  // saves again; the next page starts clean. It still TRACKS who its memory belongs
+  // to: a retired page that stopped looking let a third sign-in (B → C) read B's
+  // answers straight out of memory (cross-user leak, 2026-12-19).
   let retired = false;
   // Keys last written while nobody was signed in (#291): never saved as anybody's.
   const unowned = new Set<unknown>();
-  const retire = () => {
-    retired = true;
-    owner = '';
+  const empty = () => {
     map.clear();
     unowned.clear();
+  };
+  const retire = (next: string) => {
+    retired = true;
+    owner = next;
+    empty();
     removeStored();
   };
-  liveProviders.add(() => { if (owner && !retired) retire(); });
-  /** Re-read who is signed in and fold it into `owner`. '' = save nothing. */
+  liveProviders.add(() => {
+    // A sign-out on this page: whatever is in memory belongs to somebody who has
+    // just left, retired page or not. With nobody signed in (clearLocalIdentity()
+    // making room for a first login) the memory is emptied but the page keeps
+    // saving, so the session right after that login still gets a warm cache.
+    if (owner) retire('');
+    else empty();
+  });
+  /**
+   * Re-read who is signed in, and make sure the memory holds nothing of anybody
+   * else before it is read or written. Returns who may SAVE: '' = save nothing.
+   *
+   * Run on reads as well as writes (2026-12-19). Checking only on a write meant an
+   * account switch on a live page (a sign-in that sets the identity keys over the
+   * previous person's without a sign-out in between, a soft navigation) served the
+   * first person's answers from memory to every screen the second one opened, until
+   * that screen's own fetch happened to write.
+   */
   const track = (): string => {
-    if (retired) return '';
     const current = identityFingerprint();
-    if (current === owner) return current;
-    if (!owner || (current && sameOrFuller(owner, current))) {
+    if (current === owner) return retired ? '' : current;
+    if (!owner) {
+      // '' → somebody. A first sign-in on a page that never had anybody keeps what
+      // it fetched signed out (unowned, so it is still never saved as theirs).
+      if (hadOwner) empty();
       owner = current;
-      return current;
+      if (current) hadOwner = true;
+      return retired ? '' : current;
     }
-    retire();
+    if (current && sameOrFuller(owner, current)) {
+      owner = current;
+      return retired ? '' : current;
+    }
+    retire(current);
     return '';
   };
   const flush = () => {
@@ -369,6 +402,15 @@ export function persistedCacheProvider(): Cache<unknown> {
           const result = fn.apply(target, args);
           schedule();
           return result;
+        };
+      }
+      // Reads are checked too: SWR paints a screen from `get` before it fetches, so
+      // this is where a previous person's answer would reach the screen.
+      if (prop === 'get' || prop === 'has' || prop === 'keys' || prop === 'entries' || prop === 'values' || prop === 'forEach') {
+        const fn = Reflect.get(target, prop, target) as (...a: unknown[]) => unknown;
+        return (...args: unknown[]) => {
+          track();
+          return fn.apply(target, args);
         };
       }
       const value = Reflect.get(target, prop, target);

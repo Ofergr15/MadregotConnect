@@ -3,6 +3,7 @@
 import { getSupabase } from '@/lib/supabase/client';
 import { clearIdentityKeys } from '@/lib/auth/identity-keys';
 import { blockSilentReauth } from '@/lib/auth/silent-reauth';
+import { invalidateBearerToken } from '@/lib/auth/bearer-headers';
 import { clearPendingVerifier } from '@/lib/auth/login-handoff';
 
 /**
@@ -42,6 +43,10 @@ export async function signOutEverywhere(): Promise<void> {
   // Belt and braces for a soft navigation, where the module keeps its state: the
   // latch stops any in-flight recovery from re-minting a session on the way out.
   blockSilentReauth();
+  // The in-memory access token is emptied by auth-js's SIGNED_OUT event, which a
+  // signOut() that failed on the network never fires: drop it here so nothing on
+  // this page can send the last person's token again.
+  invalidateBearerToken();
   clearPendingVerifier();
   clearIdentityKeys();
 }

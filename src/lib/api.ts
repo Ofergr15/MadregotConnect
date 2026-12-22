@@ -8,6 +8,7 @@ import { trySilentReauth } from '@/lib/auth/silent-reauth';
 import { getSupabase } from '@/lib/supabase/client';
 import { withTimeout } from '@/lib/with-timeout';
 import { reportClientFetchError } from '@/lib/sentry/report-client-fetch';
+import { identityFingerprint } from '@/lib/swr-persist';
 
 // The app's OLD auth convention was an `x-user-email` header, read from the
 // coach/athlete email in localStorage. It was forgeable — just a string the
@@ -78,10 +79,14 @@ export function apiFetcher<T = unknown>(url: string): Promise<T> {
 
 /** apiFetcher without the learning — for fetching ANOTHER screen's data ahead of time. */
 export function prefetchApi<T = unknown>(url: string): Promise<T> {
-  const running = inFlight.get(url);
+  // Shared only within one identity (2026-12-19): keyed by the URL alone, a request
+  // the previous person started just before an account switch was handed to the
+  // next person's identical GET, and its answer landed in their cache.
+  const key = `${identityFingerprint()}\n${url}`;
+  const running = inFlight.get(key);
   if (running) return running as Promise<T>;
-  const p = fetchJson<T>(url).finally(() => inFlight.delete(url));
-  inFlight.set(url, p);
+  const p = fetchJson<T>(url).finally(() => inFlight.delete(key));
+  inFlight.set(key, p);
   return p;
 }
 
