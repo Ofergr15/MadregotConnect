@@ -7,6 +7,7 @@ import { ParsedWorkout } from '@/lib/ai/types';
 import {
   assessWeek,
   buildPlannedWorkout,
+  plannedMidpointMetres,
   ActualActivity,
   AdherenceTolerances,
   PlannedWorkout,
@@ -594,7 +595,7 @@ export async function computeAthleteWeekHistory(opts: {
       weekStart,
       plannedCount: week.plannedCount,
       completedCount: week.completedCount,
-      plannedM: Math.round(planned.reduce((sum, p) => sum + (p.distanceMin + p.distanceMax) / 2, 0)),
+      plannedM: plannedMidpointMetres(planned),
       ranM: Math.round(acts.reduce((sum, a) => sum + a.distance, 0)),
     };
   });

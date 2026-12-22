@@ -1,0 +1,240 @@
+/**
+ * One pack's plan week, pack-level numbers only (feed v5 pack section, gaps 4-6 of the
+ * 21.12 night review): sessions planned/done, km planned/done, how many members ran
+ * this week and today, and a 6-week km trend.
+ *
+ * No second definition of "planned" or "done" lives here:
+ *  - sessions: `tallyAthleteWeek` is the per-athlete step `loadClubSummary` runs for
+ *    `adherence.byPack` (lib/club/summary.ts now calls it too): the shared plan's
+ *    sessions for the athlete's lane (plannedForWeek), minus those before they joined
+ *    and those from today on, graded by `assessWeek` (plannedCount / completedCount).
+ *  - km planned: `plannedMidpointMetres` (the trainee km chart's plannedM, the rule
+ *    api/academy/me draws done against planned with): the mid-point of each session's
+ *    distance range over the week's prescribed sessions (optional and before-join out).
+ *  - km done: the athlete's runs in the plan week (isRunType, the list assessWeek grades
+ *    with: a ride's km are not the week's).
+ *
+ * Plan week (Sunday) for everything, CLAUDE.md "two anchors": this is a plan-vs-done
+ * number, so the window is the plan's. It is NOT the activity-week km of the leaderboard.
+ *
+ * Exposure (CLAUDE.md): pack-level totals only, never a per-athlete value or a name, and
+ * every number is null for a pack with fewer than PACK_MIN_MEMBERS members.
+ */
+import type { createServerClient } from '@/lib/supabase/server';
+import type { ParsedWorkout } from '@/lib/ai/types';
+import { COACH_ID } from '@/lib/constants';
+import { assessWeek, plannedMidpointMetres, type ActualActivity } from '@/lib/academy/adherence';
+import { isRunType } from '@/lib/academy/load';
+import { extractWorkouts, plannedForWeek } from '@/lib/academy/report';
+import { withoutTwins } from '@/lib/academy/twins';
+import { fetchAllRows } from '@/lib/supabase/paginate';
+import { activityLocalDateStr, addDaysToDateStr, israelToday, planWeekStartOf, resolveGroup, shiftWeekStart } from '@/lib/utils';
+
+type Db = ReturnType<typeof createServerClient>;
+
+/** The flag gating GET /api/packs/:id/week-aggregate (default off). */
+export const PACK_WEEK_FEATURE = 'native_pack_week_aggregate' as const;
+
+/** Below this many members a pack's numbers are hidden (null) for everyone. */
+export const PACK_MIN_MEMBERS = 4;
+/** Plan weeks in the trend, the requested week last. */
+export const PACK_TREND_WEEKS = 6;
+
+/** The plan lane a pack reads (Group N → N); an unrecognised pack reads lane 2, as in the club summary. */
+export function laneForPackIndex(index: number | null | undefined): number {
+  return index != null && index >= 0 ? index + 1 : 2;
+}
+
+export interface AthleteWeekTally {
+  /** Prescribed sessions due before today (and after joining), as adherence.byPack counts them. */
+  plannedCount: number;
+  completedCount: number;
+  /** Planned metres over the whole plan week (prescribed, after joining). */
+  plannedM: number;
+  /** Run metres in the plan week. */
+  doneM: number;
+  /** At least one run (distance > 0) in the plan week. */
+  ran: boolean;
+}
+
+/**
+ * One athlete, one plan week. `acts` may hold any dates; only the week's are read.
+ * `today` = Israel calendar day (sessions on or after it are not due yet).
+ */
+export function tallyAthleteWeek(o: {
+  workouts: ParsedWorkout[];
+  week: string;
+  today: string;
+  joined: string | null;
+  acts: ActualActivity[];
+}): AthleteWeekTally {
+  const end = addDaysToDateStr(o.week, 6);
+  const inWeek = o.acts.filter((x) => x.date >= o.week && x.date <= end);
+  const theirs = plannedForWeek(o.workouts, o.week).planned.filter((p) => !o.joined || p.date >= o.joined);
+  // Sessions before they joined aren't theirs to miss; today's and later aren't missed yet.
+  const due = theirs.filter((p) => p.date < o.today);
+  const adh = due.length ? assessWeek(due, inWeek) : null;
+  const runs = inWeek.filter((a) => isRunType(a.activityType) && a.distance > 0);
+  return {
+    plannedCount: adh?.plannedCount ?? 0,
+    completedCount: adh?.completedCount ?? 0,
+    plannedM: plannedMidpointMetres(theirs.filter((p) => !p.optional)),
+    doneM: Math.round(runs.reduce((s, a) => s + a.distance, 0)),
+    ran: runs.length > 0,
+  };
+}
+
+export interface PackWeekTrendPoint { weekStart: string; kmDone: number; kmPlanned: number; donePct: number | null }
+
+export interface PackWeekAggregate {
+  packId: string;
+  /** Plan week (Sunday). */
+  week: string;
+  members: number;
+  /** True when members < PACK_MIN_MEMBERS: every number below is null. */
+  hidden: boolean;
+  sessionsPlanned: number | null;
+  sessionsDone: number | null;
+  kmPlanned: number | null;
+  kmDone: number | null;
+  /** done km / planned km (whole plan week), %; null when nothing is planned. */
+  kmDonePct: number | null;
+  /** done / planned sessions due so far, %; the adherence.byPack number for this pack. */
+  sessionsDonePct: number | null;
+  /** Distinct members with >= 1 run in the plan week. */
+  ranThisWeek: number | null;
+  /** Distinct members with >= 1 run today (Israel day). Null for a week that is not the current one. */
+  ranToday: number | null;
+  /** PACK_TREND_WEEKS plan weeks, oldest first, `week` last. */
+  trend: PackWeekTrendPoint[] | null;
+}
+
+const pct = (n: number, d: number) => (d > 0 ? Math.round((100 * n) / d) : null);
+const km1 = (m: number) => Math.round(m / 100) / 10;
+
+export interface PackMemberRow { id: string; created_at: string | null }
+
+/**
+ * Pure: fold the members' tallies into the pack payload. `members.length < 4` → all null.
+ */
+export function buildPackWeekAggregate(o: {
+  packId: string;
+  lane: number;
+  weeks: string[];
+  today: string;
+  members: PackMemberRow[];
+  planByWeek: Map<string, { parsed_workouts: unknown }>;
+  actsBy: Map<string, ActualActivity[]>;
+}): PackWeekAggregate {
+  const week = o.weeks[o.weeks.length - 1];
+  const base = { packId: o.packId, week, members: o.members.length };
+  if (o.members.length < PACK_MIN_MEMBERS) {
+    return {
+      ...base, hidden: true, sessionsPlanned: null, sessionsDone: null, kmPlanned: null, kmDone: null,
+      kmDonePct: null, sessionsDonePct: null, ranThisWeek: null, ranToday: null, trend: null,
+    };
+  }
+  const perWeek = o.weeks.map((w) => {
+    const plan = o.planByWeek.get(w);
+    const workouts = plan ? extractWorkouts(plan.parsed_workouts, o.lane) : [];
+    const t = { planned: 0, done: 0, plannedM: 0, doneM: 0, ran: 0 };
+    for (const m of o.members) {
+      const a = tallyAthleteWeek({
+        workouts, week: w, today: o.today, joined: m.created_at ? String(m.created_at).slice(0, 10) : null,
+        acts: o.actsBy.get(m.id) || [],
+      });
+      t.planned += a.plannedCount; t.done += a.completedCount;
+      t.plannedM += a.plannedM; t.doneM += a.doneM;
+      if (a.ran) t.ran += 1;
+    }
+    return t;
+  });
+  const cur = perWeek[perWeek.length - 1];
+  const isCurrent = planWeekStartOf(o.today) === week;
+  const ranToday = isCurrent
+    ? o.members.filter((m) => (o.actsBy.get(m.id) || []).some((a) => a.date === o.today && isRunType(a.activityType) && a.distance > 0)).length
+    : null;
+  return {
+    ...base,
+    hidden: false,
+    sessionsPlanned: cur.planned,
+    sessionsDone: cur.done,
+    kmPlanned: km1(cur.plannedM),
+    kmDone: km1(cur.doneM),
+    kmDonePct: pct(cur.doneM, cur.plannedM),
+    sessionsDonePct: pct(cur.done, cur.planned),
+    ranThisWeek: cur.ran,
+    ranToday,
+    trend: o.weeks.map((w, i) => ({
+      weekStart: w, kmDone: km1(perWeek[i].doneM), kmPlanned: km1(perWeek[i].plannedM), donePct: pct(perWeek[i].doneM, perWeek[i].plannedM),
+    })),
+  };
+}
+
+interface ActRow {
+  id: string; athlete_id: string; start_time: string; distance: number | null; duration: number | null;
+  moving_duration: number | null; average_pace: number | null; average_hr: number | null; activity_type: string | null; source: string | null;
+}
+
+/** The pack's roster, the same one the club summary counts (active club athletes, not unapproved). */
+export async function readPackMembers(db: Db, packId: string): Promise<PackMemberRow[]> {
+  const res = await db.from('athletes').select('id, group_id, created_at, approved')
+    .eq('coach_id', COACH_ID).eq('status', 'active').eq('group_id', packId);
+  if (res.error) throw res.error;
+  return ((res.data || []) as Array<PackMemberRow & { approved: boolean | null }>)
+    .filter((a) => a.approved !== false)
+    .map((a) => ({ id: a.id, created_at: a.created_at }));
+}
+
+/**
+ * Reads + builds. `week` = any date in the wanted plan week (default: this one).
+ * Returns null when the pack does not exist.
+ */
+export async function loadPackWeekAggregate(
+  db: Db, packId: string, opts: { week?: string | null; now?: Date; members?: PackMemberRow[] } = {},
+): Promise<PackWeekAggregate | null> {
+  const now = opts.now ?? new Date();
+  const today = israelToday(now);
+  const week = planWeekStartOf(opts.week || today);
+  const weeks = Array.from({ length: PACK_TREND_WEEKS }, (_, i) => shiftWeekStart(week, i - (PACK_TREND_WEEKS - 1)));
+
+  const [groupRes, members, plansRes] = await Promise.all([
+    db.from('groups').select('id, name').eq('id', packId).maybeSingle(),
+    opts.members ? Promise.resolve(opts.members) : readPackMembers(db, packId),
+    // The club summary's plan read: the shared plan, newest row per week.
+    db.from('weekly_plans').select('id, week_start_date, parsed_workouts, created_at')
+      .eq('coach_id', COACH_ID).in('week_start_date', weeks).is('athlete_id', null)
+      .order('created_at', { ascending: false }),
+  ]);
+  if (groupRes.error) throw groupRes.error;
+  const group = groupRes.data as { id: string; name: string | null } | null;
+  if (!group) return null;
+  const lane = laneForPackIndex(resolveGroup(group.name ?? undefined).index);
+  const planByWeek = new Map<string, { parsed_workouts: unknown }>();
+  for (const p of (plansRes.data || []) as Array<{ week_start_date: string; parsed_workouts: unknown }>) {
+    if (!planByWeek.has(p.week_start_date)) planByWeek.set(p.week_start_date, p);
+  }
+
+  const actsBy = new Map<string, ActualActivity[]>();
+  if (members.length >= PACK_MIN_MEMBERS) {
+    const ids = members.map((m) => m.id);
+    const rows = await fetchAllRows<ActRow>((a, b) => db.from('athlete_activities')
+      .select('id, athlete_id, start_time, distance, duration, moving_duration, average_pace, average_hr, activity_type, source')
+      .in('athlete_id', ids).gte('start_time', `${addDaysToDateStr(weeks[0], -1)}T00:00:00Z`)
+      .lte('start_time', `${addDaysToDateStr(week, 7)}T23:59:59Z`)
+      .order('id').range(a, b));
+    // A Garmin + Strava copy of one run is one run (same rule as the trainee km chart).
+    for (const r of withoutTwins(rows)) {
+      const list = actsBy.get(r.athlete_id) || [];
+      list.push({
+        id: r.id, date: activityLocalDateStr(r.start_time), distance: Number(r.distance) || 0,
+        duration: Number(r.duration) || 0, movingDuration: r.moving_duration != null ? Number(r.moving_duration) : null,
+        averagePace: r.average_pace != null ? Number(r.average_pace) : null,
+        averageHr: r.average_hr != null ? Number(r.average_hr) : null, activityType: r.activity_type ?? undefined,
+      });
+      actsBy.set(r.athlete_id, list);
+    }
+  }
+
+  return buildPackWeekAggregate({ packId, lane, weeks, today, members, planByWeek, actsBy });
+}
