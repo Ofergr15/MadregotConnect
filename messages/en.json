@@ -3289,7 +3289,8 @@
     "moved": "{from} → {to}",
     "err_failed": "Something failed. Try again in a moment.",
     "err_forbidden": "You don't have access to this.",
-    "err_migration": "The migration has to run first."
+    "err_migration": "The migration has to run first.",
+    "monthLink": "Monthly board — planned vs done"
   },
   "profile": {
     "core": {
@@ -13183,5 +13184,50 @@
       "Friday",
       "Saturday"
     ]
+  },
+  "staffRunnerMonth": {
+    "back": "Back",
+    "count": {
+      "green": "{n} on plan",
+      "grey": "{n} not yet",
+      "orange": "{n} far off",
+      "red": "{n} missed",
+      "yellow": "{n} a bit off"
+    },
+    "countsLabel": "Sessions by colour",
+    "day": {
+      "doneKm": "done {km} km",
+      "green": "{day} · on plan",
+      "grey": "{day} · planned",
+      "optional": "optional",
+      "orange": "{day} · far off",
+      "pct": "{pct}% of plan",
+      "plannedKm": "planned {km} km",
+      "red": "{day} · missed",
+      "rest": "{day}",
+      "today": "today",
+      "unplanned": "{day} · run outside the plan",
+      "yellow": "{day} · a bit off"
+    },
+    "forbidden": "No access to this monthly board.",
+    "gridLabel": "Month board, {month} {year}",
+    "legendLabel": "Colour key",
+    "monthSoFar": "{done} km so far, of {planned} km planned this month",
+    "monthWhole": "{done} km this month, of {planned} km planned",
+    "next": "Next month",
+    "noSessions": "No sessions planned in this month yet.",
+    "off": "This screen isn't open yet.",
+    "prev": "Previous month",
+    "subtitle": "Planned vs done",
+    "title": "{month} {year}",
+    "tone": {
+      "green": "on plan",
+      "grey": "planned",
+      "orange": "far off",
+      "red": "missed",
+      "unplanned": "run outside the plan",
+      "yellow": "a bit off"
+    },
+    "weekLine": "Planned {planned} km · done {done} km · {sessionsDone}/{sessions} sessions"
   }
 }

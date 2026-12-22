@@ -3289,7 +3289,8 @@
     "moved": "{from} ← {to}",
     "err_failed": "משהו נכשל. נסו שוב בעוד רגע.",
     "err_forbidden": "אין לך הרשאה לזה.",
-    "err_migration": "צריך להריץ קודם את המיגרציה."
+    "err_migration": "צריך להריץ קודם את המיגרציה.",
+    "monthLink": "לוח חודשי — תוכנית מול ביצוע"
   },
   "profile": {
     "core": {
@@ -13183,5 +13184,50 @@
       "שישי",
       "שבת"
     ]
+  },
+  "staffRunnerMonth": {
+    "back": "חזרה",
+    "count": {
+      "green": "{n} לפי התוכנית",
+      "grey": "{n} עוד לא",
+      "orange": "{n} שונה מאוד",
+      "red": "{n} לא בוצע",
+      "yellow": "{n} קצת שונה"
+    },
+    "countsLabel": "האימונים לפי צבע",
+    "day": {
+      "doneKm": "בוצע {km} ק״מ",
+      "green": "{day} · לפי התוכנית",
+      "grey": "{day} · מתוכנן",
+      "optional": "אופציונלי",
+      "orange": "{day} · שונה מאוד",
+      "pct": "{pct}% מהתוכנית",
+      "plannedKm": "מתוכנן {km} ק״מ",
+      "red": "{day} · לא בוצע",
+      "rest": "{day}",
+      "today": "היום",
+      "unplanned": "{day} · ריצה מחוץ לתוכנית",
+      "yellow": "{day} · קצת שונה"
+    },
+    "forbidden": "אין גישה ללוח החודשי הזה.",
+    "gridLabel": "לוח החודש, {month} {year}",
+    "legendLabel": "מקרא הצבעים",
+    "monthSoFar": "עד היום {done} ק״מ, מתוך {planned} ק״מ בתוכנית של החודש",
+    "monthWhole": "בחודש {done} ק״מ, מתוך {planned} ק״מ בתוכנית",
+    "next": "החודש הבא",
+    "noSessions": "אין עדיין אימונים מתוכננים בחודש הזה.",
+    "off": "המסך הזה עוד לא פתוח.",
+    "prev": "החודש הקודם",
+    "subtitle": "תוכנית מול ביצוע",
+    "title": "{month} {year}",
+    "tone": {
+      "green": "לפי התוכנית",
+      "grey": "מתוכנן",
+      "orange": "שונה מאוד",
+      "red": "לא בוצע",
+      "unplanned": "ריצה מחוץ לתוכנית",
+      "yellow": "קצת שונה"
+    },
+    "weekLine": "מתוכנן {planned} ק״מ · בוצע {done} ק״מ · {sessionsDone}/{sessions} אימונים"
   }
 }

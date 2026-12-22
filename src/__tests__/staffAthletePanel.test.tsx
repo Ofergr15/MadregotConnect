@@ -22,8 +22,12 @@ vi.mock('@/lib/api', () => ({
   apiHeaders: async () => ({ 'Content-Type': 'application/json', Authorization: 'Bearer t' }),
 }));
 
+// The month link's flag (coach_runner_month): off unless a test turns it on, and never a fetch.
+const flags = vi.hoisted(() => ({ on: new Set<string>() }));
+vi.mock('@/lib/features/use-feature', () => ({ useFeature: (k: string) => flags.on.has(k), useFeatureState: (k: string) => flags.on.has(k) }));
+
 const { StaffAthletePanel } = await import('@/components/staff/StaffAthletePanel');
-afterEach(() => { cleanup(); h.byKey = {}; h.keys = []; vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); h.byKey = {}; h.keys = []; flags.on.clear(); vi.unstubAllGlobals(); });
 const render = (el: React.ReactElement, locale: 'he' | 'en' = 'he') =>
   rtlRender(<NextIntlClientProvider locale={locale} messages={locale === 'he' ? he : en} timeZone="Asia/Jerusalem">{el}</NextIntlClientProvider>);
 
@@ -76,6 +80,17 @@ describe('the panel for staff', () => {
     ] } };
     h.byKey['/api/pain-reports/followups'] = { data: { items: [fu('p1', RUNNER, '2026-11-26T08:00:00Z', 'contacted'), fu('p2', 'other', '2026-11-27T08:00:00Z')] } };
   };
+
+  it('the month link: only with coach_runner_month on, to this runner\'s month', () => {
+    seed();
+    const off = render(<StaffAthletePanel athleteId={RUNNER} viewerId={COACH} />);
+    expect(off.queryByTestId('runner-month-link')).toBeNull();
+    cleanup();
+    flags.on.add('coach_runner_month');
+    const on = render(<StaffAthletePanel athleteId={RUNNER} viewerId={COACH} />);
+    expect(on.getByTestId('runner-month-link').getAttribute('href')).toBe(`/dashboard/staff/runner-month/${RUNNER}`);
+    expect(on.getByTestId('runner-month-link').textContent).toContain('לוח חודשי');
+  });
 
   it('lists notes; edit and delete only on your own', () => {
     seed();
