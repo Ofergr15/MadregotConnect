@@ -31,6 +31,7 @@ import { HANDOFF_TTL_MS, parseLoginState } from '@/lib/auth/login-handoff';
 import { releaseStravaFromDeleted } from '@/lib/account/release-strava';
 import { hasDeletedAddress } from '@/lib/account/deleted-proof';
 import { NOT_REMOVED, wroteNothing } from '@/lib/auth/account-inactive';
+import { isClosedRow } from '@/lib/auth/closed-row';
 import { queuePendingStravaSignup } from '@/lib/signup-queue';
 import { deviceFromUa, recordOnbEvent } from '@/lib/onboarding/events';
 
@@ -561,9 +562,16 @@ export async function GET(request: Request) {
     // presented right now, which is the strongest evidence the app has. And
     // restricted to synthetic addresses by the SQL function itself, so this can
     // never delete a row keyed on a member's own email.
-    // A removed member still gets a session, for the one screen that tells them so ("your access is
-    // not active"; the app signs out). Their row is not touched: no credential, no name, no merge.
+    // Removed by staff: no session, and the landing page says their access is not active. Nothing is
+    // written, merged or parked. The owner's own row still signs in (lib/auth/closed-row), untouched.
     const removed = existing?.status === 'removed';
+    if (existing && isClosedRow(existing)) {
+      console.info(`[auth-debug:${debugId}] callback:login_removed`, { athleteId: existing.id });
+      return NextResponse.redirect(new URL('/?strava=error&reason=account_inactive', origin));
+    }
+    // The unique Strava id can still sit on a removed duplicate. The living row then signs in
+    // without taking it (the write would fail on the constraint); the session finds it by address.
+    const idHeldByRemoved = claiming.some((r) => r.id !== existing?.id && r.status === 'removed' && Number(r.strava_athlete_id) === Number(stravaId));
     if (existing && !removed && !isSyntheticAuthEmail(existing.email)) {
       for (const shell of duplicatesToFold(claiming, existing)) {
         const result = await mergeAthleteRows(admin, {
@@ -590,7 +598,7 @@ export async function GET(request: Request) {
     let athleteId = existing?.id as string | undefined;
 
     if (athleteId && removed) {
-      console.info(`[auth-debug:${debugId}] callback:login_removed`, { athleteId });
+      console.info(`[auth-debug:${debugId}] callback:login_owner_row_removed`, { athleteId });
     } else if (athleteId) {
       // Adopt the existing row. Two fields are deliberately NOT written:
       //
@@ -630,7 +638,7 @@ export async function GET(request: Request) {
           // reverted each of them at its owner's next login.
           ...(rosterName ? { name: rosterName } : {}),
           strava_auth: encrypted,
-          strava_athlete_id: stravaId,
+          ...(idHeldByRemoved ? {} : { strava_athlete_id: stravaId }),
           strava_enabled: true,
           ...(existing?.garmin_auth ? {} : { data_source: 'strava' }),
           ...(avatar ? { avatar_url: avatar } : {}),

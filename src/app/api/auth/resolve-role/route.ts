@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
 import { pickAthleteRow, stravaIdFromAuthEmail } from '@/lib/auth/athlete-identity';
 import { isRemoved } from '@/lib/admin/entry-queue';
+import { livingRows } from '@/lib/auth/closed-row';
 import { NOT_REMOVED, wroteNothing } from '@/lib/auth/account-inactive';
 
 // Every athlete field any branch below needs, so the table is read once.
@@ -132,7 +133,7 @@ export async function POST(req: NextRequest) {
     // A coach is staff only if they also hold a coach/admin athletes row —
     // run-chat / Stream identify staff by athletes.id.
     if (coach) {
-      const coachAthlete = rows.find(r => r.role === 'coach' || r.role === 'admin');
+      const coachAthlete = rows.find(r => !isRemoved(r) && (r.role === 'coach' || r.role === 'admin'));
       if (coachAthlete) {
         return NextResponse.json({
           role: coachAthlete.role || 'coach',
@@ -209,7 +210,8 @@ export async function POST(req: NextRequest) {
     }
 
     // An athlete row with some other status (could be missing garmin/group).
-    const anyAthlete = rows[0];
+    // A removed duplicate never answers for a row that is still here.
+    const anyAthlete = livingRows(rows)[0];
 
     if (anyAthlete) {
       const hasGarmin = !!anyAthlete.garmin_auth;
@@ -217,7 +219,8 @@ export async function POST(req: NextRequest) {
       // both optional/deferrable now, so we don't force a returning user back
       // through onboarding just because one is missing. Onboarding is only for
       // brand-new users (handled below). Approval still gates entry.
-      if (anyAthlete.approved === false) {
+      // (Not for a removed row: nothing is coming for it, see below.)
+      if (anyAthlete.approved === false && !isRemoved(anyAthlete)) {
         return NextResponse.json({
           pendingApproval: true,
           athlete: {

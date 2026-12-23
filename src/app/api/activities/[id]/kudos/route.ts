@@ -1,3 +1,5 @@
+import { isClosedAthlete } from '@/lib/auth/closed-row';
+import { accountNotActiveResponse } from '@/lib/auth/account-inactive';
 import { NextResponse } from 'next/server';
 import { readJsonObject } from '@/lib/api/parse-body';
 import { createServerClient } from '@/lib/supabase/server';
@@ -117,6 +119,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         return NextResponse.json({ error: 'forbidden' }, { status: 403 });
       }
       giver = caller;
+    } else if (await isClosedAthlete(createServerClient(), athleteId)) {
+      return accountNotActiveResponse(); // the button outlived the membership
     }
 
     const supabase = createServerClient();
