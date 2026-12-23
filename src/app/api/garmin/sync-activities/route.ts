@@ -43,6 +43,7 @@ interface SyncAthleteRow {
   active_shoe_id?: string | null;
   gender?: string | null;
   birth_date?: string | null;
+  garmin_last_sync_at?: string | null;
 }
 
 /** A GET row: athlete_activities columns plus the embedded athlete name. */
