@@ -71,9 +71,9 @@ describe('packFeedAudienceOn', () => {
     expect(await packFeedAudienceOn(fakeDb({ data: [row({ enabled: false })], error: null }))).toBe(false);
   });
 
-  it('is off with no row, or with a row of another scope only', async () => {
-    expect(await packFeedAudienceOn(fakeDb({ data: [], error: null }))).toBe(false);
-    expect(await packFeedAudienceOn(fakeDb({ data: [row({ scope_type: 'athlete', scope_id: 'me' })], error: null }))).toBe(false);
+  it('is on with no row (default since 23.12); a row of another scope does not switch it off', async () => {
+    expect(await packFeedAudienceOn(fakeDb({ data: [], error: null }))).toBe(true);
+    expect(await packFeedAudienceOn(fakeDb({ data: [row({ scope_type: 'athlete', scope_id: 'me', enabled: false })], error: null }))).toBe(true);
   });
 
   it('is off when the read fails', async () => {

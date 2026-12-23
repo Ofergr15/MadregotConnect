@@ -127,7 +127,7 @@ export const FEATURES = {
   native_mgmt_onboarding_funnel: { label: 'משפך הצטרפות (אפליקציה)', defaultEnabled: true },
   /** Includes the maintenance toggle (PUT /api/maintenance, canApprove): changes the app for everyone. */
   native_mgmt_control_room: { label: 'חדר בקרה (אפליקציה)', defaultEnabled: true },
-  native_mgmt_push_health: { label: 'בריאות התראות (אפליקציה)', defaultEnabled: false },
+  native_mgmt_push_health: { label: 'בריאות התראות (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   native_mgmt_data_check: { label: 'בדיקת נתונים (אפליקציה)', defaultEnabled: false },
   /** Staff numbers: מדרגות במספרים + נפח הצוות (club-numbers, coach/volume). */
   native_mgmt_numbers: { label: 'מדרגות במספרים (אפליקציה)', defaultEnabled: true },
@@ -222,7 +222,7 @@ export const FEATURES = {
   native_mgmt_pain: { label: 'דיווחי כאב (אפליקציה)', defaultEnabled: false },
   native_mgmt_people: { label: 'אנשים (אפליקציה)', defaultEnabled: false },
   native_mgmt_plan_builder: { label: 'בונה תוכניות (אפליקציה)', defaultEnabled: false },
-  native_mgmt_review: { label: 'סקירה (אפליקציה)', defaultEnabled: false },
+  native_mgmt_review: { label: 'סקירה (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   native_mgmt_signup_tests: { label: 'מבחני הרשמה (אפליקציה)', defaultEnabled: false },
   native_mgmt_team_volume: { label: 'נפח קבוצתי (אפליקציה)', defaultEnabled: false },
   native_mgmt_training: { label: 'ניהול אימונים (אפליקציה)', defaultEnabled: false },
@@ -698,19 +698,19 @@ export const FEATURES = {
   /** d0112: workout sharing — the app's WorkoutShareStore loads and sends only while on (routes: PR #463). */
   native_workout_share: { label: 'שיתוף אימון עם חברי המועדון (אפליקציה)', defaultEnabled: false },
   /** r18 academy: one band for every selected trainee (POST /api/academy/members/bulk {action:'band'}, manager only). */
-  native_academy_bulk_band: { label: 'אקדמיה: שיוך דבוקה לכמה מתאמנים יחד (אפליקציה)', defaultEnabled: false },
+  native_academy_bulk_band: { label: 'אקדמיה: שיוך דבוקה לכמה מתאמנים יחד (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   /** r18 academy: "איך הרגשת?" on the trainee's own workout sheet, saved to POST /api/workout-feedback. */
   native_academy_feel: { label: 'אקדמיה: איך הרגשת? באימון של המתאמן (אפליקציה)', defaultEnabled: false },
   /** r18 academy: the pack-capacity stepper in academy settings (settings.packCapacity). */
-  native_academy_pack_capacity: { label: 'אקדמיה: קיבולת דבוקה בהגדרות (אפליקציה)', defaultEnabled: false },
+  native_academy_pack_capacity: { label: 'אקדמיה: קיבולת דבוקה בהגדרות (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   /** r18 academy: undo moving a club member in, the day of the move only ({action:'undoMove'}). */
-  native_academy_undo_move: { label: 'אקדמיה: ביטול העברה של חבר מועדון (אפליקציה)', defaultEnabled: false },
+  native_academy_undo_move: { label: 'אקדמיה: ביטול העברה של חבר מועדון (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   /** r18 academy: the conversation about one workout (threads/messages?workoutDate); sending also needs academy_chat_send. */
   native_academy_workout_talk: { label: 'אקדמיה: השיחה על האימון (אפליקציה)', defaultEnabled: false },
   /** R20 academy 1.1: ניהול האקדמיה › "דוח שבועי" — GET /api/academy/weekly-report/preview (dry run, scope from the JWT). */
   native_academy_weekly_report: { label: 'אקדמיה: הדוח השבועי באפליקציה (תצוגה בלבד)', defaultEnabled: false },
   /** T92: survey management as its own ניהול row (before: only inside תוכן). Admin-only (native_mgmt_*). */
-  native_mgmt_surveys: { label: 'ניהול: סקרים (אפליקציה)', defaultEnabled: false },
+  native_mgmt_surveys: { label: 'ניהול: סקרים (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   /** T75: the RSVP answers in the colour hybrid, one component for week, day, calendar and inbox. No request changes. */
   native_rsvp_ink: { label: 'מגיעים לאימון: כפתורי התשובה בעיצוב החדש (אפליקציה)', defaultEnabled: false },
   /** T76: the personal-records screen and secondary settings forms in the design language. Client only. */
@@ -773,7 +773,7 @@ export const FEATURES = {
   native_club_day_bars: { label: 'מועדון: עמודות ק״מ יומיות לדבוקות וקו "שבוע חדש" (אפליקציה)', defaultEnabled: false },
   /** T121: a staff message to one pack (דבוקה) is written as a pack-only feed post (payload.audienceGroupId); members of
    *  other packs never get it from any feed read (lib/feed/audience.ts). Club scope. Off = the post lands club-wide, as before. */
-  pack_feed_audience: { label: 'הודעה לדבוקה: רק הדבוקה רואה בפיד', defaultEnabled: false },
+  pack_feed_audience: { label: 'הודעה לדבוקה: רק הדבוקה רואה בפיד', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   /** T119: a trainee's ask-coach message also reaches the leader of THEIR pack (a nudge, no text); staff side via
    *  notification_routing kind `ask_coach` (null = today's coaches + managers). Resolved per trainee. lib/academy/ask-coach.ts. */
   ask_coach_leader_routing: { label: 'שאלה למאמן: גם למובילי הדבוקה', defaultEnabled: false },
@@ -968,8 +968,12 @@ export const FEATURE_KEYS = Object.keys(FEATURES) as FeatureKey[];
  * 22.12 role sweep takes that as a door (הרשמות in search and the inbox, for anybody). So for these keys the DEFAULT
  * counts only for the people the screen's own route answers. A row in `feature_enablements` is not touched by this:
  * on or off, it wins as always. The routes keep their own checks; this only decides who is told "on".
+ *
+ * 23.12 (finished work is on by default): the narrower audiences. `member` = anyone but a viewer or U21 account;
+ * `coach` = club coach or admin, not an academy-only coach; `admin_approver` = an admin who may also approve (the route
+ * asks for both); `academy_manager` = academy manager or admin.
  */
-export type DefaultAudience = 'staff' | 'academy' | 'approver' | 'admin';
+export type DefaultAudience = 'staff' | 'academy' | 'approver' | 'admin' | 'member' | 'coach' | 'admin_approver' | 'academy_manager';
 export const DEFAULT_AUDIENCE: Partial<Record<FeatureKey, DefaultAudience>> = {
   coach_compliance_grid: 'staff',
   coach_workouts_table: 'staff',
@@ -981,6 +985,13 @@ export const DEFAULT_AUDIENCE: Partial<Record<FeatureKey, DefaultAudience>> = {
   native_mgmt_onboarding_funnel: 'approver',
   native_mgmt_numbers: 'admin',
   native_mgmt_control_room: 'admin',
+  native_mgmt_surveys: 'admin_approver',
+  native_mgmt_review: 'coach',
+  native_mgmt_push_health: 'admin',
+  pack_feed_audience: 'staff',
+  native_academy_bulk_band: 'academy_manager',
+  native_academy_pack_capacity: 'academy_manager',
+  native_academy_undo_move: 'academy_manager',
 };
 
 export interface AudienceCaller {
@@ -998,6 +1009,10 @@ export function defaultReaches(feature: FeatureKey, c: AudienceCaller): boolean 
   if (audience === 'staff') return c.isStaff;
   if (audience === 'approver') return !!c.canApprove;
   const holds = (role: string) => c.role === role || !!c.roles?.includes(role);
+  if (audience === 'member') return c.isStaff || !(holds('viewer') || holds('u21'));
+  if (audience === 'coach') return holds('coach') || holds('admin');
+  if (audience === 'admin_approver') return holds('admin') && !!c.canApprove;
+  if (audience === 'academy_manager') return holds('academy_manager') || holds('admin');
   if (audience === 'academy') return holds('academy_coach') || holds('academy_manager') || holds('admin');
   return holds('admin');
 }
