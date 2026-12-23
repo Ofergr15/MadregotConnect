@@ -15,9 +15,8 @@ import { CELEBRATION_TYPES } from '@/lib/feed/celebration';
 
 const { api } = vi.hoisted(() => ({ api: { data: {} as Record<string, unknown> } }));
 vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams() }));
-vi.mock('swr', async (o) => ({ ...(await o<Record<string, unknown>>()), preload: () => {} }));
 vi.mock('@/lib/api', () => ({
-  apiFetcher: async () => ({}),
+  preloadApi: () => {},
   useApi: (url: string | null) => ({ data: url ? api.data[url] : undefined }),
 }));
 vi.mock('@/lib/use-athlete-id', () => ({ useAthleteId: () => 'me' }));

@@ -19,6 +19,10 @@ vi.mock('@/lib/auth-session', () => ({
   requireAthlete: vi.fn(async () => ({ ok: true, user: { athleteId: 'ath-jwt' } })),
   authError: (r: any) => new Response(JSON.stringify({ error: r.error }), { status: r.status }),
 }));
+vi.mock('@/lib/auth/garmin-connect-gate', () => ({
+  requireAthleteOrPending: vi.fn(async () => ({ ok: true, user: { athleteId: 'ath-jwt' } })),
+  requireAthleteOrPendingError: (r: any) => new Response(JSON.stringify({ error: r.error }), { status: r.status }),
+}));
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({}) }));
 vi.mock('@/lib/data-sources/server', () => ({
   storeGarminTokens: h.store,
@@ -30,7 +34,7 @@ vi.mock('@/lib/garmin/auth-mfa', () => ({
   garminVerifyMfa: h.verify,
 }));
 vi.mock('@/lib/data-sources/native', () => ({
-  garminNativeServiceUrl: () => 'https://x/svc',
+  GARMIN_RETURN: 'https://sso.garmin.com/sso/embed',
   isPlausibleGarminTicket: (t: unknown) => typeof t === 'string' && t.length > 3,
 }));
 vi.mock('@/lib/watch/reconnect', async (orig) => ({ ...(await orig<any>()), sendWaitingAfterReconnect: h.send }));

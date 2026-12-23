@@ -57,7 +57,7 @@ const supabase = {
   },
 } as never;
 
-const { loadFeedPlanVerdicts, plannedFacts, mainBlockFacts } = await import('@/lib/feed/plan-verdicts');
+const { loadFeedPlanVerdicts, plannedFacts, mainBlockFacts, mainBlockPaceFacts } = await import('@/lib/feed/plan-verdicts');
 type Viewer = Parameters<typeof loadFeedPlanVerdicts>[2];
 
 /** A coach on the club page: grades everyone, because that is the job. */
@@ -653,6 +653,128 @@ describe('planVerdict.mainBlock (native main-block length)', () => {
 
   it('mainBlockFacts is null when neither the watch nor the laps could place a block', () => {
     expect(mainBlockFacts(warmupThenBlock(3) as never, {} as never, null, null)).toBeNull();
+  });
+});
+
+describe('planVerdict.reps / blockPaceSec / targetPaceSec (native "8/8 · 4:14 מול 4:15")', () => {
+  const sharedPlan = (workout: unknown) => stubClub({ shared: [{
+    week_start_date: '2026-09-06',
+    parsed_workouts: { workouts: [workout] },
+    created_at: '2026-09-05T00:00:00Z',
+  }] });
+  /** 2 km warm-up, then `reps` × (`repM` at 4:10–4:20, 400 m jog). */
+  const repSession = (reps: number, repM: number) => ({
+    dayOfWeek: 3,
+    name: `${reps}×${repM}`,
+    distanceMinKm: 2 + (reps * (repM + 400)) / 1000,
+    distanceMaxKm: 2 + (reps * (repM + 400)) / 1000,
+    steps: [
+      {
+        order: 1, type: 'warmup' as const, durationType: 'distance' as const, durationValue: 2000,
+        targetType: 'pace' as const, targetPaceMinPerKm: 330, targetPaceMaxPerKm: 360,
+      },
+      {
+        order: 2, type: 'active' as const, durationType: 'open' as const, repeatCount: reps,
+        repeatSteps: [
+          {
+            order: 1, type: 'interval' as const, durationType: 'distance' as const, durationValue: repM,
+            targetType: 'pace' as const, targetPaceMinPerKm: 250, targetPaceMaxPerKm: 260,
+          },
+          { order: 2, type: 'recovery' as const, durationType: 'distance' as const, durationValue: 400 },
+        ],
+      },
+    ],
+  });
+  /** The laps for that session: the warm-up, then one per rep at the paces given, a 400 m jog at 6:40 after each. */
+  const repLaps = (repM: number, paces: number[], stamp = false) => [
+    // One 2 km warm-up lap, as the plan wrote it: split in two, a 2 km rep is the closer fit
+    // for the warm-up's own 2 km requirement and the rep count would lose a rep to it.
+    { distance: 2000, duration: 690, averagePace: 345, ...(stamp ? { wktStepIndex: 0 } : {}) },
+    ...paces.flatMap(p => [
+      { distance: repM, duration: Math.round((p * repM) / 1000), averagePace: p, ...(stamp ? { wktStepIndex: 1 } : {}) },
+      { distance: 400, duration: 160, averagePace: 400, ...(stamp ? { wktStepIndex: 2 } : {}) },
+    ]),
+  ];
+  const repRun = (id: string, laps: Array<{ distance: number; duration: number }>) => {
+    const distance = laps.reduce((n, l) => n + l.distance, 0);
+    const duration = laps.reduce((n, l) => n + l.duration, 0);
+    return run(id, FAST, Math.round(duration / (distance / 1000)), { distance, duration, moving_duration: duration, laps });
+  };
+
+  it('8×1 km all inside the band, no watch workout → reps 8/8 from the rep count, 4:14 against 4:15', async () => {
+    // 1 km reps are too short to be a searched block, so this is the order-free rep count alone.
+    sharedPlan(repSession(8, 1000));
+    const out = await load([repRun('act-reps', repLaps(1000, Array(8).fill(254)))]);
+    expect(out.get('act-reps')).toMatchObject({
+      status: 'graded', reps: { inBand: 8, total: 8 }, blockPaceSec: 254, targetPaceSec: 255,
+    });
+  });
+
+  it('4×2 km with one rep off the band → reps 3/4; pace is the mean of the reps, target the band\'s middle', async () => {
+    // 2 km reps ARE blocks: the dominant searched block is one rep, so the reps come off the
+    // rep count in that block's band and the pace is over every rep, not that one.
+    sharedPlan(repSession(4, 2000));
+    const out = await load([repRun('act-2k', repLaps(2000, [254, 254, 280, 254]))]);
+    expect(out.get('act-2k')).toMatchObject({ reps: { inBand: 3, total: 4 }, blockPaceSec: 261, targetPaceSec: 255 });
+  });
+
+  it('a watch-driven 8×1 km → the watch step\'s own repeats: 6 of 8 in band, pace over all eight', async () => {
+    sharedPlan(repSession(8, 1000));
+    const workout = {
+      name: '8×1000',
+      createdAt: '2026-09-08T19:00:00.0',
+      steps: [
+        { stepIndex: 0, intensity: 'WARMUP', durationType: 'DISTANCE', distanceM: 2000, paceMin: 330, paceMax: 360 },
+        { stepIndex: 1, intensity: 'INTERVAL', durationType: 'DISTANCE', distanceM: 1000, paceMin: 250, paceMax: 260 },
+        { stepIndex: 2, intensity: 'RECOVERY', durationType: 'DISTANCE', distanceM: 400 },
+        { stepIndex: 3, intensity: null, durationType: 'REPEAT_UNTIL_STEPS_CMPLT', repeatFrom: 1, iterations: 8 },
+      ],
+    };
+    const club = respond;
+    respond = (op) => op.table === 'athlete_activities'
+      ? { data: [{ id: 'act-watch', executed_workout: workout }], error: null }
+      : club(op);
+    const out = await load([repRun('act-watch', repLaps(1000, [254, 254, 254, 280, 254, 254, 280, 254], true))]);
+    // (6 × 254 + 2 × 280) / 8 = 260.5 s/km over 8 km, by the watch step's own distance and time.
+    expect(out.get('act-watch')).toMatchObject({ reps: { inBand: 6, total: 8 }, targetPaceSec: 255 });
+    expect(out.get('act-watch')?.blockPaceSec).toBeGreaterThanOrEqual(260);
+    expect(out.get('act-watch')?.blockPaceSec).toBeLessThanOrEqual(261);
+  });
+
+  it('a warm-up + 10 km tempo (one block, no repeats) → reps null, the block\'s pace and target', async () => {
+    sharedPlan(warmupThenBlock(3));
+    const out = await load([run('act-tempo', FAST, 293, {
+      distance: 12000, duration: 3510, moving_duration: 3510, laps: warmupThenBlockLaps,
+    })]);
+    // 4:40–4:45 → 282.5, rounded.
+    expect(out.get('act-tempo')).toMatchObject({ reps: null, blockPaceSec: 282, targetPaceSec: 283 });
+  });
+
+  it('a run with no laps and no watch workout → all three null, the verdict still there', async () => {
+    stubClub();
+    const out = await load([run('act-fast', FAST, 282)]);
+    expect(out.get('act-fast')).toMatchObject({ status: 'graded', reps: null, blockPaceSec: null, targetPaceSec: null });
+  });
+
+  it('mainBlockPaceFacts never throws, and says nothing with nothing to read', () => {
+    const none = { reps: null, blockPaceSec: null, targetPaceSec: null };
+    expect(mainBlockPaceFacts(null, null, null)).toEqual(none);
+    expect(() => mainBlockPaceFacts({} as never, {} as never, {} as never)).not.toThrow();
+    expect(mainBlockPaceFacts({} as never, {} as never, {} as never)).toEqual(none);
+  });
+
+  it('mainBlockPaceFacts: a warm-up repeat never counts as the reps; a one-off step has no reps', () => {
+    const req = (over: Record<string, unknown>) => ({
+      label: 'x', matchBy: 'distance', distanceM: 400, paceMin: 240, paceMax: 250, needed: 6,
+      attempted: 6, found: 5, paces: [244, 244, 244, 244, 244, 262], verifiable: true, ...over,
+    });
+    const efforts = (requirements: unknown[]) => ({ verdict: 'partial', requirements } as never);
+    expect(mainBlockPaceFacts(null, null, efforts([req({ stepType: 'warmup' })])).reps).toBeNull();
+    expect(mainBlockPaceFacts(null, null, efforts([req({ needed: 1 })])).reps).toBeNull();
+    expect(mainBlockPaceFacts(null, null, efforts([req({ verifiable: false })])).reps).toBeNull();
+    expect(mainBlockPaceFacts(null, null, efforts([req({})]))).toEqual({
+      reps: { inBand: 5, total: 6 }, blockPaceSec: 247, targetPaceSec: 245,
+    });
   });
 });
 

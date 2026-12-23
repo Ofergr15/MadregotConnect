@@ -15,6 +15,7 @@ import { AthleteLink } from '@/components/AthleteLink';
 import { useFeatureState } from '@/lib/features/use-feature';
 import { GROUP_CHAT_TEXT_MAX } from '@/lib/group-chat/logic';
 import { cn } from '@/lib/utils';
+import { enterSends } from '@/lib/chat/composer-enter';
 import { ReactionBar } from './ReactionBar';
 import { ReadAvatarRow, ReceiptButton, WhoReadSheet } from './Receipts';
 import {
@@ -158,12 +159,12 @@ export function GroupChatThread(props: GroupChatThreadProps) {
         {mentions ? (
           <MentionTextarea id="group-chat-text" rows={1} value={text} maxLength={GROUP_CHAT_TEXT_MAX} onChange={setText}
             viewerId={viewerId} candidates={room} above wrapperClassName="relative min-w-0 flex-1" placeholder={t('composer')}
-            onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(); } }}
+            onKeyDown={(e) => { if (enterSends(e)) { e.preventDefault(); void send(); } }}
             className="min-h-[44px] w-full resize-none rounded-xl bg-page px-3 py-2.5 text-[15px] text-ink-900 outline-none" />
         ) : (
           <textarea id="group-chat-text" dir="auto" rows={1} value={text} maxLength={GROUP_CHAT_TEXT_MAX}
             onChange={(e) => setText(e.target.value)} placeholder={t('composer')}
-            onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(); } }}
+            onKeyDown={(e) => { if (enterSends(e)) { e.preventDefault(); void send(); } }}
             className="min-h-[44px] flex-1 resize-none rounded-xl bg-page px-3 py-2.5 text-[15px] text-ink-900 outline-none" />
         )}
         <button type="submit" disabled={sending || !text.trim()} aria-label={t('send')}

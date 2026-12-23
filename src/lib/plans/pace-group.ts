@@ -19,6 +19,11 @@ export interface PaceGroupSource {
   id: string;
   /** As `/api/groups` returns it: a string off `pace_profile.marathonGoal`, often ''. */
   marathonGoal?: string | number | null;
+  /**
+   * Only test accounts are in it (the App Review demo group — lib/athletes/test-accounts
+   * `testOnlyGroupIds`). It is not one of the club's packs: the club-week rule below ignores it.
+   */
+  testOnly?: boolean;
 }
 
 /**
@@ -98,8 +103,11 @@ export function paceGroupKeyFor(
  * `group2` default. Readers that would filter or clean check this first and refuse.
  */
 export function clubPaceGroupsClear(groups: PaceGroupSource[]): boolean {
-  if (groups.length !== 3) return false;
-  const goals = groups.map(goalOf);
+  // The App Review demo group is a row in `groups` too. Counted, it made "exactly three" false in
+  // production (22.12) and quietly switched the rule off: runners with no pack got pack 2's week.
+  const packs = groups.filter((g) => !g.testOnly);
+  if (packs.length !== 3) return false;
+  const goals = packs.map(goalOf);
   return goals.every((g) => g !== NO_GOAL) && new Set(goals).size === 3;
 }
 
@@ -126,7 +134,7 @@ export function clubPaceGroupOf(
 ): PaceGroupKey | null {
   if (!clubPaceGroupsClear(groups)) return paceGroupKeyFor(groups, groupId);
   if (!groupId) return null;
-  const i = sortByPaceGroup(groups).findIndex((g) => g.id === groupId);
+  const i = sortByPaceGroup(groups.filter((g) => !g.testOnly)).findIndex((g) => g.id === groupId);
   return i === 0 ? 'group1' : i === 1 ? 'group2' : i === 2 ? 'group3' : null;
 }
 

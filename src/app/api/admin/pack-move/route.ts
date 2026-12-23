@@ -1,6 +1,8 @@
 import { NextResponse, after } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
+import { isAdminCaller } from '@/lib/auth/require-admin';
+import { hasRole } from '@/lib/auth/roles';
 import { COACH_ID } from '@/lib/constants';
 import { israelToday } from '@/lib/utils';
 import { afterPackMove, previewWatchEffect } from '@/lib/groups/pack-move';
@@ -11,8 +13,9 @@ export const dynamic = 'force-dynamic';
 /**
  * POST /api/admin/pack-move  { athleteId, toGroupId: packId | null, dryRun?: boolean, reason?: string }
  *
- * A coach moves one runner to another pack, from today (task 152). Staff only, never while
- * viewing as someone. Always answers with the effect summary — what changes on the watch
+ * A coach moves one runner to another pack, from today (task 152). An admin or a club coach only
+ * (role sweep M8, matching iOS CoachPacksModel.swift:20 A / C): an academy coach or academy
+ * manager is staff but does not run the club's packs. Never while viewing as someone. Always answers with the effect summary — what changes on the watch
  * (lib/groups/pack-move.ts previewWatchEffect), whether a Saturday change of the member's
  * own is cancelled, and that the runner is told. `dryRun: true` stops there: nothing written.
  *
@@ -23,6 +26,9 @@ export const dynamic = 'force-dynamic';
 export async function POST(request: Request) {
   const { denied, caller } = await requireStaffCaller(request);
   if (denied) return denied;
+  if (!isAdminCaller(caller) && !hasRole(caller, 'coach')) {
+    return NextResponse.json({ error: 'Admin or club coach access required', code: 'staff_required' }, { status: 403 });
+  }
   if (caller.viewingAsBy) return NextResponse.json({ error: 'read-only while viewing as', code: 'view_as_read_only' }, { status: 403 });
   const body = readMoveBody(await request.json().catch(() => null));
   if ('error' in body) return NextResponse.json({ error: body.error, code: 'bad_request' }, { status: 400 });

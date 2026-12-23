@@ -268,7 +268,9 @@ describe('GET /api/cron/retention', () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     const { GET, calls } = await load({ CRON_SECRET: 's3', RETENTION_PURGE: 'on' });
     expect((await (await GET(req('Bearer s3'))).json()).mode).toBe('purge');
-    expect(calls.every((c) => c.kind === 'delete')).toBe(true);
+    // The deleted-members pass (lib/account/leftovers, own switch) only reads here, and only athletes.
+    expect(calls.filter((c) => c.kind !== 'delete').map((c) => c.table).filter((t) => t !== 'athletes')).toEqual([]);
+    expect(calls.some((c) => c.kind === 'delete' && c.table === 'athletes')).toBe(false);
     log.mockRestore();
   });
 });

@@ -41,6 +41,30 @@ export async function readPrExclusions(supabase: Supabase, athleteId: string): P
   return fold(data as Array<{ activity_id: string; bucket_key: string }>);
 }
 
+/**
+ * Several athletes' at once (the cron's story runners, Sentry WEB-6): athlete id → exactly
+ * what readPrExclusions returns for that athlete (an empty map for none). Null when the read
+ * failed, so the caller reads each athlete alone and keeps readPrExclusions' own outcome.
+ */
+export async function readPrExclusionsFor(supabase: Supabase, athleteIds: string[]): Promise<Map<string, PrExclusions> | null> {
+  const ids = Array.from(new Set(athleteIds));
+  const rows: Array<{ athlete_id: string; activity_id: string; bucket_key: string }> = [];
+  for (let from = 0; ids.length; from += 1000) {
+    const { data, error } = await supabase
+      .from('athlete_pr_exclusions')
+      .select('athlete_id, activity_id, bucket_key')
+      .in('athlete_id', ids)
+      .order('athlete_id').order('activity_id').order('bucket_key')
+      .range(from, from + 999);
+    if (error || !data) return null;
+    rows.push(...(data as typeof rows));
+    if (data.length < 1000) break;
+  }
+  const byAthlete = new Map<string, Array<{ activity_id: string; bucket_key: string }>>(ids.map((id) => [id, []]));
+  for (const r of rows) byAthlete.get(r.athlete_id)?.push(r);
+  return new Map([...byAthlete].map(([id, list]) => [id, fold(list)]));
+}
+
 /** Every athlete's at once, for the club board: athlete id → their exclusions. */
 export async function readAllPrExclusions(supabase: Supabase): Promise<Map<string, PrExclusions>> {
   const { data, error } = await supabase

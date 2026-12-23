@@ -922,7 +922,10 @@ export default function SettingsPage() {
     setUpdatingUsers(prev => new Set(prev).add(user.id));
     try {
       const response = await fetch(`/api/admin/users?id=${user.id}`, { method: 'DELETE', headers: await apiHeaders() });
-      if (!response.ok) throw new Error('Failed to delete');
+      if (!response.ok) {
+        const body = (await response.json().catch(() => ({}))) as { error?: string };
+        throw new Error(body.error || 'Failed to delete');
+      }
       await fetchUsers();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to delete user');

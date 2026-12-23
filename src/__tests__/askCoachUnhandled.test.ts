@@ -19,7 +19,16 @@ vi.mock('@/lib/auth/self-or-staff', () => ({
   },
 }));
 const manager = vi.fn(() => true);
-vi.mock('@/lib/academy/pairing-server', () => ({ isAcademyManager: () => manager() }));
+vi.mock('@/lib/academy/pairing-server', () => ({
+  isAcademyManager: () => manager(),
+  requireAcademyManager: async () => {
+    const c = caller();
+    // Same rule as the real gate: super user, admin or academy_manager (pairing-server.ts isAcademyManager).
+    return c.isSuperUser || ['admin', 'academy_manager'].includes(c.role)
+      ? { denied: null, caller: c }
+      : { denied: new Response(JSON.stringify({ error: 'Academy manager access required' }), { status: 403 }), caller: c };
+  },
+}));
 vi.mock('@/lib/academy/trainee-coaches', () => ({ traineeIdsOfCoach: async () => ['t-old'] }));
 
 const flagOn = vi.fn(() => true);
@@ -27,11 +36,11 @@ vi.mock('@/lib/features/server', () => ({
   enablementRows: async () => (flagOn() ? [{ feature: 'ask_coach_unhandled', scope_type: 'club', scope_id: '*', enabled: true }] : []),
 }));
 
-const pushes: Array<{ athleteId: string; kind: string; title: string; body: string }> = [];
+const pushes: Array<{ athleteId: string; kind: string; title: string; body: string; url: string }> = [];
 vi.mock('@/lib/push', () => ({
-  notifyAthlete: async (o: { athleteId: string; kind: string; copy: (l: 'he') => { title: string; body: string } }) => {
+  notifyAthlete: async (o: { athleteId: string; kind: string; url: string; copy: (l: 'he') => { title: string; body: string } }) => {
     const c = o.copy('he');
-    pushes.push({ athleteId: o.athleteId, kind: o.kind, title: c.title, body: c.body });
+    pushes.push({ athleteId: o.athleteId, kind: o.kind, title: c.title, body: c.body, url: o.url });
     return { subscriptions: 1, delivered: 1 };
   },
 }));
@@ -172,6 +181,7 @@ describe('runAskCoachLeaderReminders', () => {
     expect(await runAskCoachLeaderReminders(db as never, new Date(NOW), l)).toBe(1);
     expect(pushes.map((p) => p.athleteId)).toEqual(['leader-1']);
     expect(pushes[0].kind).toBe('ask_coach_unhandled');
+    expect(pushes[0].url).toBe('/dashboard/teammate/t-old');
     expect(pushes[0].title).toContain('Noa Levi');
     expect(`${pushes[0].title} ${pushes[0].body}`).not.toContain('ברך');
     expect(l.fired.has(leaderReminderTag({ athleteId: 't-old', askedAt: hAgo(13) }))).toBe(true);
@@ -231,6 +241,21 @@ describe('G8: staff-set reminder hours (GET/PUT /api/academy/threads/unhandled/s
     expect(res.status).toBe(403);
     expect((await res.json()).code).toBe('view_as');
     expect(TABLES.app_settings).toEqual([]);
+  });
+
+  it('M7: an academy coach / club coach may read the hours but not change them; the manager and admin may', async () => {
+    for (const role of ['academy_coach', 'coach']) {
+      caller.mockReturnValue({ athleteId: 'c-1', isStaff: true, isSuperUser: false, role });
+      expect((await getS()).status).toBe(200);
+      const res = await put({ reminderHours: 5 });
+      expect(res.status).toBe(403);
+      expect(TABLES.app_settings).toEqual([]);
+    }
+    for (const role of ['academy_manager', 'admin']) {
+      caller.mockReturnValue({ athleteId: 'm-1', isStaff: true, isSuperUser: false, role });
+      expect((await put({ reminderHours: 6 })).status).toBe(200);
+    }
+    expect(TABLES.app_settings).toEqual([expect.objectContaining({ value: '6' })]);
   });
 
   it('404 on both verbs while the flag is off', async () => {

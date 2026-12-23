@@ -245,6 +245,23 @@ describe('dropOlderReleaseCache', () => {
     }
   });
 
+  it('once per release, not once per tab: the installed app keeps one tab across deploys (Sentry WEB-J/E)', async () => {
+    local.setItem('athlete_id', 'a1');
+    // The tab already dropped an older cache under an earlier release (or under the old '1' flag).
+    for (const earlier of [OLD_RELEASE, '1']) {
+      session.setItem('mc_swr_dropped', earlier);
+      seed([['/api/feed/pinned', { items: { oldShape: true } }]], { v: OLD_RELEASE });
+      const page = await openPage();
+      page.persistedCacheProvider();
+      expect(page.dropOlderReleaseCache()).toBe(true);
+      // …and still only once in this release.
+      seed([['/api/feed/pinned', 1]], { v: OLD_RELEASE });
+      const again = await openPage();
+      again.persistedCacheProvider();
+      expect(again.dropOlderReleaseCache()).toBe(false);
+    }
+  });
+
   it('answers false when sessionStorage is refused: it could not promise "once"', async () => {
     local.setItem('athlete_id', 'a1');
     seed([['/api/feed', 1]], { v: OLD_RELEASE });

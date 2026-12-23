@@ -36,6 +36,20 @@ export interface TodayParts {
 }
 
 /**
+ * The trainee's own row, the first read of `loadTraineeToday` (null when there is none or it
+ * failed). Its own export so GET /api/academy/today can ask it alongside the auth gate — the
+ * row is only used once the gate passed (`opts.me`), and nothing of it is answered otherwise.
+ */
+export async function readTraineeRow(supabase: Db, athleteId: string): Promise<Record<string, unknown> | null> {
+  const primary = await supabase.from('athletes').select(ME_COLS).eq('id', athleteId).maybeSingle();
+  if (primary.error && isMissingColumn(primary.error)) {
+    const fallback = await supabase.from('athletes').select(ME_COLS_FALLBACK).eq('id', athleteId).maybeSingle();
+    return fallback.error ? null : (fallback.data as Record<string, unknown> | null);
+  }
+  return primary.error ? null : (primary.data as Record<string, unknown> | null);
+}
+
+/**
  * The academy trainee's home, read and decided: GET /api/academy/today's whole body after
  * its auth gate, and GET /api/admin/trainee-data-coverage's "what will they see on 1", so
  * the check reads exactly what the screen reads and can never drift from it.
@@ -47,22 +61,18 @@ export interface TodayParts {
 export async function loadTraineeToday(
   supabase: Db,
   athleteId: string,
-  opts: { write: boolean; now?: Date; unread?: boolean; inMemoryLoads?: boolean },
+  opts: {
+    write: boolean; now?: Date; unread?: boolean; inMemoryLoads?: boolean;
+    /** `readTraineeRow(supabase, athleteId)` already started by the caller; read here when absent. */
+    me?: Promise<unknown>;
+  },
 ): Promise<{ payload: TraineeToday | { isMember: false }; parts: TodayParts | null }> {
   const now = opts.now ?? new Date();
   const today = israelToday(now);
   const evening = israelNow(now).hour >= EVENING_LOOKAHEAD_HOUR;
 
-  let me: any = null;
-  {
-    const primary = await supabase.from('athletes').select(ME_COLS).eq('id', athleteId).maybeSingle();
-    if (primary.error && isMissingColumn(primary.error)) {
-      const fallback = await supabase.from('athletes').select(ME_COLS_FALLBACK).eq('id', athleteId).maybeSingle();
-      me = fallback.error ? null : fallback.data;
-    } else {
-      me = primary.error ? null : primary.data;
-    }
-  }
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const me: any = await (opts.me ?? readTraineeRow(supabase, athleteId));
   if (!me || !me.is_academy) return { payload: { isMember: false }, parts: null };
 
   // Yesterday (1ג's row names its session) through the day after tomorrow (the evening's

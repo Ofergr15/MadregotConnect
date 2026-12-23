@@ -156,6 +156,7 @@ export const KIND_CATEGORY: Record<string, Category> = {
   race_official_result: 'management',
   // SC-4: the runner's OWN official result, to that runner only. 'events' — where race_live sits (no 'races' category).
   race_official_result_self: 'events',
+  program_week_missing: 'program',   // push-only, to the routed staff (cron/tick): same switch as before, now by kind
   plan_pushed: 'program',
   plan_ready: 'plan_ready',
   // "אימון ליום אחד" published (lib/day-session): a session the coach wrote without a week.
@@ -210,6 +211,8 @@ export const KIND_CATEGORY: Record<string, Category> = {
   podium_locked: 'management',
   podium_update: 'news',
   feedback_alert: 'management',
+  // A runner answered in their feedback thread, to the coach who wrote there last (lib/feedback/answer-notify.ts).
+  feedback_answer: 'management',
   // A runner marked themself injured / paused (PUT /api/athletes/[id]/availability).
   availability_change: 'management',
   // A pain report (POST /api/pain-reports) to the runner's own coaches, and the 14-day

@@ -359,7 +359,7 @@ function buildMetrics(
     : rangeDeviation(
       adherence.duration.actual,
       adherence.duration.planned,
-      adherence.duration.planned,
+      adherence.duration.plannedMax ?? adherence.duration.planned,
       tolerances.duration,
     );
 
@@ -390,7 +390,7 @@ function buildMetrics(
       status: adherence.duration.status,
       actual: adherence.duration.actual,
       plannedMin: adherence.duration.planned || null,
-      plannedMax: adherence.duration.planned || null,
+      plannedMax: (adherence.duration.plannedMax ?? adherence.duration.planned) || null,
       closeness: durationRange ? closeness(Math.abs(durationRange.deviation), durationRange.tolerance) : null,
       deviation: durationRange ? Math.round(durationRange.deviation) : null,
       reason: adherence.duration.status !== 'unknown'
@@ -422,7 +422,7 @@ function plannedDurationRange(adherence: WorkoutAdherence): { planned?: { min: n
     return { planned: { min: Math.round((dMin / 1000) * Math.min(pMin, pMax)), max: Math.round((dMax / 1000) * Math.max(pMin, pMax)) } };
   }
   const point = adherence.duration.planned;
-  return point > 0 ? { planned: { min: point, max: point } } : {};
+  return point > 0 ? { planned: { min: point, max: adherence.duration.plannedMax ?? point } } : {};
 }
 
 function buildReps(report: SegmentReport | null, toleranceSec: number): ExecutionRep[] {

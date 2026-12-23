@@ -4,6 +4,7 @@ import { GarminClient } from '@/lib/garmin/client';
 import { COACH_ID } from '@/lib/constants';
 import { israelToday, planWeekStartOf } from '@/lib/utils';
 import { PACE_GROUPS_UNCLEAR, clubPaceGroupOf, clubPaceGroupsClear, type PaceGroupSource } from '@/lib/plans/pace-group';
+import { testOnlyGroupIds } from '@/lib/athletes/test-accounts';
 import { readSetting, writeSetting } from '@/lib/week-setup/server';
 
 /**
@@ -89,10 +90,11 @@ export async function findClubWeekStrays(supabase: Db, opts: { week?: string | n
   const { data: groups, error: gErr } = await supabase.from('groups').select('id, pace_profile, created_at').eq('coach_id', COACH_ID);
   // Fail closed: without the groups every athlete would read as "not in a pace group".
   if (gErr || !groups) throw new Error(`groups: ${gErr?.message ?? 'no data'}`);
+  const testOnly = await testOnlyGroupIds(supabase);
   // created_at order = /api/groups' order, the tie-break for groups with no readable goal.
   const sources: PaceGroupSource[] = (groups as Array<{ id: string; pace_profile: { marathonGoal?: string | number | null } | null; created_at?: string | null }>)
     .slice().sort((a, b) => String(a.created_at ?? '').localeCompare(String(b.created_at ?? '')))
-    .map((g) => ({ id: g.id, marathonGoal: g.pace_profile?.marathonGoal ?? null }));
+    .map((g) => ({ id: g.id, marathonGoal: g.pace_profile?.marathonGoal ?? null, testOnly: testOnly.has(g.id) }));
   if (!clubPaceGroupsClear(sources)) return { status: 'not-applied', reason: PACE_GROUPS_UNCLEAR, weeks: [], athletes: [] };
 
   let planQuery = supabase.from('weekly_plans').select('id, week_start_date').eq('coach_id', COACH_ID).is('athlete_id', null);

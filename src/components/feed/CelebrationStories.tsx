@@ -3,8 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Heart, MessageCircle, Play } from 'lucide-react';
-import { apiFetcher, useApi } from '@/lib/api';
-import { preload } from 'swr';
+import { preloadApi, useApi } from '@/lib/api';
 import { useTranslations } from 'next-intl';
 import { toggleLike, type FeedItem } from '@/lib/feed-client';
 import type { FeedLiker } from '@/lib/feed/project';
@@ -267,7 +266,7 @@ export function CelebrationStories({ onComment }: { onComment: (item: FeedItem) 
   useEffect(() => {
     for (const e of data?.entries ?? []) {
       const id = e.celebration.type === 'birthday' ? e.celebration.honorees[0] : null;
-      if (id) preload(`/api/birthday-year?athleteId=${encodeURIComponent(id)}`, apiFetcher);
+      if (id) preloadApi(`/api/birthday-year?athleteId=${encodeURIComponent(id)}`);
     }
   }, [data]);
   const [yearStory, setYearStory] = useState<BirthdayStory | null>(null);

@@ -71,7 +71,8 @@ const ROWS: GateRow[] = [
   ['GET', 'academy/threads/inbox', 'staff', 200],
   ['GET', 'academy/threads/unhandled', 'staff', 404],
   ['GET', 'academy/threads/unhandled/settings', 'staff', 404],
-  ['PUT', 'academy/threads/unhandled/settings', 'staff', 404],
+  // Role sweep M7: the write is the academy manager's (iOS AMScreens.swift:561); GET stays staff.
+  ['PUT', 'academy/threads/unhandled/settings', 'manager', 404],
   ['GET', 'academy/trends', 'staff', 200],
   ['GET', 'academy/week-moments', 'staff', 200],
   ['PUT', 'academy/week-moments', 'staff', 404],

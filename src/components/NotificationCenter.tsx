@@ -139,6 +139,8 @@ export function NotificationCenter() {
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  // After a send: the feed post is wider than who was picked (lib/publish/reach). Stays until the next message.
+  const [sentNotice, setSentNotice] = useState<string | null>(null);
 
 
   // compose sheet
@@ -353,6 +355,7 @@ export function NotificationCenter() {
       if (!res.ok) throw new Error(data.message || data.error || 'Failed');
       reset();
       setComposeOpen(false);
+      setSentNotice(typeof data.notice === 'string' ? data.notice : null);
       loadList();
     } catch (e: any) {
       setMsg(e.message);
@@ -456,11 +459,12 @@ export function NotificationCenter() {
           navigation hierarchy or title bar. */}
       <div className="flex items-center justify-between mb-4">
         <h3 className="font-bold text-ink-700">{t('title')}</h3>
-        <Button onClick={() => { reset(); setComposeOpen(true); }}>
+        <Button onClick={() => { reset(); setSentNotice(null); setComposeOpen(true); }}>
           <Plus className="w-4 h-4" />
           {t('sendNotification')}
         </Button>
       </div>
+      {sentNotice && <p role="status" className="mb-4 rounded-[14px] bg-card px-3 py-2.5 text-13 font-bold text-ink-700">{sentNotice}</p>}
 
       {loading ? (
         <SkeletonList count={4} />

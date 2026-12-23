@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { ownLogins } from '@/lib/admin/logins';
 
 // Removing a member, the two ways (Ofer 10-21: "soft, and a sweeping delete so they're
 // in nothing — with a confirmation first"). Pure lists and the two operations; the route
@@ -76,7 +77,11 @@ export async function purgeAthlete(db: SupabaseClient, a: { id: string; email: s
   const { error } = await db.from('athletes').delete().eq('id', a.id);
   if (error) return { ok: false, error: error.message, removed, failed, authUsers: 0 };
   // Their login: the real address, and the synthetic one a Strava sign-in made.
-  const { deleted: authUsers, error: authError } = await deleteAuthUsersByEmail(db, [a.email, stravaLoginEmail(a.strava_athlete_id)]);
+  // Never one another row still signs in with (lib/admin/logins).
+  // A legacy `coaches` row does not keep it, as before: that is the same person.
+  const own = await ownLogins(db, a, { coachRowGoes: true });
+  const { deleted: authUsers, error: deleteError } = await deleteAuthUsersByEmail(db, own.emails);
+  const authError = own.error ?? deleteError;
   if (authError) failed.push(`auth: ${authError}`);
   return { ok: true, removed, failed, authUsers };
 }

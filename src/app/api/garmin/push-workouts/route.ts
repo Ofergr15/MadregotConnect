@@ -5,7 +5,9 @@ import { ParsedWorkout } from '@/lib/ai/types';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
 import { normalizeWorkoutParts } from '@/lib/plans/normalize-plan';
 import { withGroupPaces } from '@/lib/plans/watch-paces';
-import { NOT_IN_PACE_GROUP, clubPaceGroupOf, paceGroupKeyFor, type PaceGroupKey, type PaceGroupSource } from '@/lib/plans/pace-group';
+import { NOTHING_TO_SEND, packCopies, packWeekForWatch } from '@/lib/plans/pack-copies';
+import { NOT_IN_PACE_GROUP, clubPaceGroupOf, paceGroupKeyFor, type PaceGroupSource } from '@/lib/plans/pace-group';
+import { testOnlyGroupIds } from '@/lib/athletes/test-accounts';
 import { cleanClubWeekStrays } from '@/lib/plans/club-week-cleanup';
 import { apiError } from '@/lib/api-error';
 import { COACH_ID } from '@/lib/constants';
@@ -18,6 +20,8 @@ import { WATCH_RESULTS_KEY, statusOf, summarize, withResults, type PushOutcome, 
 import { pushWeekToAthlete, type PushResult } from '@/lib/garmin/push-week';
 import { appleCandidates, deliverWeek, resolveWatchProvider } from '@/lib/watch';
 import { academyTraineesNotYours } from '@/lib/academy/pairing-server';
+import { membershipFor } from '@/lib/auth/membership';
+import { heldRoles, holdsStaffRole } from '@/lib/auth/roles';
 
 // One request carries a whole pace group — every athlete in it, up to 7 workouts
 // each — and each workout costs two serial Garmin calls plus a read-back per
@@ -26,6 +30,12 @@ export const maxDuration = 300;
 
 /** Athletes delivered at once on the whole-week path. Each has their own Garmin account. */
 const AT_ONCE = 3;
+
+/** Why somebody still waiting for approval is left out — the `skipped` value in the results. */
+const NOT_APPROVED = 'not-approved' as const;
+/** Not let into the club yet: nothing goes to their watch, as on the Saturday screen (lib/week-setup/watch-batches). */
+const isWaiting = (a: { status?: string | null; approved?: boolean | null; role?: string | null; extra_roles?: string[] | null; is_super_user?: boolean | null }) =>
+  membershipFor(a, a.is_super_user === true || holdsStaffRole(heldRoles(a.role, a.extra_roles))) === 'pending';
 
 interface Batch { workouts: ParsedWorkout[]; athleteIds: string[]; removedKeys?: string[] }
 type GroupRow = { id: string; pace_profile: { marathonGoal?: string | number | null } | null; created_at?: string | null };
@@ -76,7 +86,7 @@ export async function POST(req: NextRequest) {
 
     const primary = await supabase
       .from('athletes')
-      .select('id, name, email, garmin_auth, is_academy, group_id, groups!group_id(pace_profile)')
+      .select('id, name, email, garmin_auth, is_academy, group_id, status, approved, role, extra_roles, is_super_user, groups!group_id(pace_profile)')
       .in('id', jobs.flatMap((b) => b.athleteIds))
       .eq('status', 'active');
 
@@ -107,7 +117,9 @@ export async function POST(req: NextRequest) {
     // a plan saved before the write paths normalized, that's no key at all. The
     // keys are deterministic, so normalizing again is a no-op on anything that
     // already has them. See lib/plans/normalize-plan.ts.
-    const found = athletes;
+    // Staff pick people who are in; a request that names somebody still waiting is not obeyed for them.
+    const waiting = athletes.filter(isWaiting);
+    const found = athletes.filter((a) => !waiting.includes(a));
     // A club week goes to the watch with every pack's pace on each step, not only the
     // runner's own (lib/plans/watch-paces.ts). The packs' copies are the saved plan's.
     // Best effort: without it the watch shows the runner's own pace, as before —
@@ -155,12 +167,14 @@ export async function POST(req: NextRequest) {
       // ties between groups whose goal can't be read (lib/plans/pace-group).
       const { data: groups, error: groupsError } = await supabase.from('groups').select('id, pace_profile, created_at').eq('coach_id', COACH_ID);
       if (groupsError) throw new Error('Failed to read pace groups');
+      const testOnly = await testOnlyGroupIds(supabase);
       groupSources = byCreatedAt((groups || []) as GroupRow[]).map((g) => ({
-        id: g.id, marathonGoal: g.pace_profile?.marathonGoal ?? null,
+        id: g.id, marathonGoal: g.pace_profile?.marathonGoal ?? null, testOnly: testOnly.has(g.id),
       }));
       return groupSources;
     };
-    const skipped: Array<{ athleteId: string; athleteName: string; status: 'skipped'; skipped: typeof NOT_IN_PACE_GROUP }> = [];
+    const skipped: Array<{ athleteId: string; athleteName: string; status: 'skipped'; skipped: typeof NOT_IN_PACE_GROUP | typeof NOT_APPROVED }> =
+      waiting.map((a) => ({ athleteId: a.id, athleteName: a.name, status: 'skipped', skipped: NOT_APPROVED }));
     let eligible = found;
     if (clubWeek) {
       let sources: PaceGroupSource[];
@@ -180,25 +194,25 @@ export async function POST(req: NextRequest) {
     // own push (my-watch) already follows. The history screen's re-push used to send
     // group1's copy to everyone, so a pack-❸ runner got pack ❶'s paces as their
     // targets. Without the flag the caller's workouts go as sent, as before.
-    const grouped = byAthleteGroup === true && !!storedPlan && typeof storedPlan === 'object' && 'group1' in storedPlan
-      ? (storedPlan as Record<PaceGroupKey, { workouts?: ParsedWorkout[] }>)
-      : null;
-    let packOf: ((groupId: string | null | undefined) => PaceGroupKey) | null = null;
-    if (grouped) {
-      const sources = await loadGroupSources().catch(() => [] as PaceGroupSource[]);
-      packOf = (groupId) => paceGroupKeyFor(sources, groupId);
-    }
-    const tasks = jobs.flatMap((b) => {
+    // A week stored flat is split per pack here too (lib/plans/pack-copies): those screens send
+    // no workouts of their own for one, and every runner came back "success" with nothing sent.
+    const copies = byAthleteGroup === true && clubWeek ? packCopies(storedPlan) : null;
+    const packSources = copies ? await loadGroupSources() : [];
+    const planned = jobs.flatMap((b) => {
       const sent = withGroupPaces(normalizeWorkoutParts({ workouts: b.workouts }).workouts, storedPlan);
       return eligible.filter((a) => b.athleteIds.includes(a.id)).map((athlete) => {
-        const own = grouped && packOf ? grouped[packOf(athlete.group_id)]?.workouts : null;
-        const plannedWorkouts = own?.length
-          ? withGroupPaces(normalizeWorkoutParts({ workouts: own }).workouts, storedPlan)
-          : sent;
+        const plannedWorkouts = copies ? packWeekForWatch(copies, paceGroupKeyFor(packSources, athlete.group_id)) : sent;
         const removedKeys = Array.isArray(b.removedKeys) ? b.removedKeys.filter((k): k is string => typeof k === 'string').slice(0, 20) : [];
         return { athlete, plannedWorkouts, removedKeys };
       });
     });
+    // A delivery of no workouts "succeeds" and tells the runner their week is on the watch.
+    // It isn't one: that runner is answered as failed, and a send with nothing in it at all is
+    // an error, never a 200 (`skipped` runners have their own answer below).
+    const tasks = planned.filter((t) => t.plannedWorkouts.length > 0 || t.removedKeys.length > 0);
+    if (!tasks.length && !skipped.length) return NextResponse.json(NOTHING_TO_SEND, { status: 409 });
+    const empty: PushResult[] = planned.filter((t) => !tasks.includes(t))
+      .map((t) => ({ athleteId: t.athlete.id, athleteName: t.athlete.name, status: 'failed', error: NOTHING_TO_SEND.error }));
 
     // Academy pace-zone alerts are on by default but coach-toggleable in settings.
     const { paceAlerts } = await loadAcademySettings();
@@ -362,7 +376,7 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    return NextResponse.json({ results: [...(await work), ...skipped], ...(cleanup ? { cleanup } : {}) });
+    return NextResponse.json({ results: [...(await work), ...empty, ...skipped], ...(cleanup ? { cleanup } : {}) });
   } catch (error: any) {
     console.error('Push workouts error:', error);
     return NextResponse.json(

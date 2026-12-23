@@ -4,6 +4,8 @@ import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { clearMaintenanceCache, readMaintenance } from '@/lib/maintenance';
 import { REMOVED_STATUS, entryHandles } from '@/lib/admin/entry-queue';
 import { hasRole } from '@/lib/auth/roles';
+import { hasDeletedAddress } from '@/lib/account/deleted-proof';
+import { DELETED_NO_RESTORE } from '@/lib/admin/entry-queue';
 
 export const dynamic = 'force-dynamic';
 
@@ -64,6 +66,12 @@ export async function POST(request: Request) {
       if (caller.athleteId && caller.athleteId === athleteId) {
         return NextResponse.json({ error: 'Cannot remove yourself' }, { status: 400 });
       }
+    }
+
+    // A deleted account is not a removed one: the person, their history's name and their login are gone.
+    // Its row can look alive again (a Strava sign-in writes a name on it), so the address decides.
+    if (restoring && hasDeletedAddress(athlete)) {
+      return NextResponse.json({ error: DELETED_NO_RESTORE, code: 'deleted_account' }, { status: 409 });
     }
 
     const { error } = await supabase

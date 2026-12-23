@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import Image from 'next/image';
 import { isIosSafari, isStandalone } from '@/lib/pwa';
 import { openDecision, safeTarget } from '@/lib/open-in-app';
+import { OpenInAppLink } from '@/components/install/OpenInAppLink';
 
 /**
  * /open?to=/dashboard/… — see lib/open-in-app.ts for why this exists (#76).
@@ -49,6 +50,8 @@ function OpenInApp() {
       <a href={to} className="inline-flex min-h-[44px] items-center text-sm font-semibold text-brand-600">
         להמשיך כאן בדפדפן
       </a>
+      {/* n3: the native app (flag open_in_app_link, off by default), straight to the target screen. */}
+      <OpenInAppLink path={to} />
     </div>
   );
 }

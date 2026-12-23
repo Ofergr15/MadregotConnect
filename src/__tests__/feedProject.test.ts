@@ -256,12 +256,20 @@ describe('feed projection — payload.hiddenFields', () => {
             plannedKm: 6.4,
             plannedType: 'intervals' as const,
             mainBlock: { plannedKm: 2.4, ranKm: 2.4 },
+            reps: { inBand: 5, total: 6 },
+            blockPaceSec: 92,
+            targetPaceSec: 90,
           }]]),
         },
       ).activity!;
 
     expect(withVerdict([])?.planVerdict).toMatchObject({ score: 72, workoutName: '6x400', plannedKm: 6.4, plannedType: 'intervals', mainBlock: { plannedKm: 2.4, ranKm: 2.4 } });
+    expect(withVerdict([])?.planVerdict).toMatchObject({ reps: { inBand: 5, total: 6 }, blockPaceSec: 92, targetPaceSec: 90 });
+    // reps / blockPaceSec / targetPaceSec are pace: they go with the rest of the verdict.
     expect(withVerdict(['pace']).planVerdict).toBeNull();
+    expect(withVerdict(['pace']).averagePace).toBeNull();
+    // Hiding something else keeps them.
+    expect(withVerdict(['heart_rate']).planVerdict).toMatchObject({ reps: { inBand: 5, total: 6 }, blockPaceSec: 92, targetPaceSec: 90 });
   });
 
   it('has no plan verdict when the caller resolved none', () => {
@@ -487,6 +495,10 @@ describe('feed projection — hidden pace takes paceBands and the plan ring (nat
     plannedKm: 2.6,
     plannedType: 'intervals' as const,
     mainBlock: { plannedKm: 1.2, ranKm: 1.2 },
+    // The per-rep pace the native card prints ("2/3 · 4:51 מול 4:45"): pace, so it must go too.
+    reps: { inBand: 2, total: 3 },
+    blockPaceSec: 291,
+    targetPaceSec: 285,
   };
 
   type Viewer = { viewerAthleteId: string | null; viewerIsStaff: boolean };
@@ -587,7 +599,7 @@ describe('feed projection — hidden pace takes paceBands and the plan ring (nat
   // Distance and duration (2600, 762) still ship by design — the card's totals.
   it.each(viewers)('leak probe, %s: no split/lap pace, average pace or ring score survives anywhere in the item', (_who, viewer) => {
     const nums = numbersIn(projectAs(['pace'], viewer));
-    for (const leaked of [281, 297, 333, 307, 247, 193, 355, 293, 68, 1.2]) {
+    for (const leaked of [281, 297, 333, 307, 247, 193, 355, 293, 68, 1.2, 291, 285]) {
       expect(nums).not.toContain(leaked);
     }
     expect(nums).toContain(2600);

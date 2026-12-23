@@ -8,6 +8,8 @@ import { FEATURES, FEATURE_KEYS } from '@/lib/features/flags';
 // 11.12 (T96): + the 22 app keys FEATURES lacked (see nativeFeatureKeys.test.ts), and the 10 d0112 keys #464
 // added without pinning them here (main CI red since #464).
 // 11.12 (T108): + native_flag_catalog.
+// 21.12 (rel-46): + native_offline_reconnect, native_race_day_staff, native_stories_admin, native_server_errors,
+//        native_plan_execution_server, native_signups_pipeline, native_teammate_profile_v2, native_social_notifications.
 // 13.12: + native_pack_page (GET /api/pack-page).
 // 13.12 (Roi item 18): + native_sponsors.
 // 13.12 (native r-club-day-bars): + native_club_day_bars.
@@ -19,6 +21,13 @@ import { FEATURES, FEATURE_KEYS } from '@/lib/features/flags';
 // 17.12: + native_academy_hub.
 // 19.12 (46 item 19): + native_feed_pencil_on_bar, native_feed_scope_pack_default, native_new_screen_states, native_roi_set.
 // 19.12: + native_error_card_screenshot (Q-222 part 3, migration 456).
+// 22.12: + the 9 pending native keys of c2/n3-lifecycle (in-app video, chat kit, ניהול v4 parity, lifecycle, week shift,
+//        pace alerts choice, after workout, coach publish, photo admin).
+// 21.12 (D-04): + native_week_boards_batch (screen 7's grid in one GET /api/academy/week-boards).
+// 22.12: + native_pack_week_aggregate (GET /api/packs/:id/week-aggregate, feed v5 pack section).
+// 21.12 (R20): + native_academy_weekly_report (academy weekly report preview on the phone).
+// 21.12 (R21): + native_profile_v5_more (profile v5 parity: week strip, joined line, the "עוד" block).
+// 21.12 (feed v5): + native_feed_v5 (the approved 4-feed: פיד header + segments, date headers, the v9 run card).
 const NATIVE_KEYS = [
   'native_academy_action_cards',
   'native_academy_bulk_band',
@@ -30,6 +39,7 @@ const NATIVE_KEYS = [
   'native_academy_next_workout',
   'native_academy_pack_capacity',
   'native_academy_undo_move',
+  'native_academy_weekly_report',
   'native_academy_workout_talk',
   'native_account_delete',
   'native_ai_consent',
@@ -77,7 +87,9 @@ const NATIVE_KEYS = [
   'native_feed_pr_badge',
   'native_feed_run_chat',
   'native_feed_scope',
+  'native_feed_v5',
   'native_flag_catalog',
+  'native_offline_reconnect',
   'native_owner_flags',
   'native_foreground_refresh',
   'native_help',
@@ -96,6 +108,13 @@ const NATIVE_KEYS = [
   'native_metrickit',
   'native_msg_open_post',
   'native_club_records_partial',
+  'native_plan_execution_server',
+  'native_race_day_staff',
+  'native_server_errors',
+  'native_signups_pipeline',
+  'native_social_notifications',
+  'native_stories_admin',
+  'native_teammate_profile_v2',
   'native_week_rings_own_feed',
   'native_mgmt_quiet',
   'native_joiners_in_progress',
@@ -159,6 +178,7 @@ const NATIVE_KEYS = [
   'native_pack_page',
   'native_pack_runs',
   'native_pack_standings',
+  'native_pack_week_aggregate',
   'native_pack_week_leaderboard',
   'native_packs_sparkline',
   'native_past_week_summary',
@@ -174,6 +194,7 @@ const NATIVE_KEYS = [
   'native_profile_pr_new_7d',
   'native_profile_record_ranks',
   'native_profile_setup_card',
+  'native_profile_v5_more',
   'native_profile_week_ring',
   'native_profile_year_card',
   'native_push_links',
@@ -253,13 +274,33 @@ const NATIVE_KEYS = [
   'native_feed_scope_pack_default',
   'native_new_screen_states',
   'native_roi_set',
+  'native_inapp_video',
+  'native_chat_kit',
+  'native_mgmt_v4_parity',
+  'native_mgmt_lifecycle',
+  'native_academy_week_shift',
+  'native_pace_alerts_pref',
+  'native_after_workout',
+  'native_coach_publish',
+  'native_photo_admin',
+  'native_pack_requests',
+  'native_registrations_v2',
+  'native_week_boards_batch',
 ] as const;
 
+/** Owner 22.12: staff screens the app shows by default; the row is their kill switch. Everything else defaults off.
+ *  T-13: + screen 6's title row and the הרשמות / הדרך פנימה / מספרים / מערכת segments (who they reach: DEFAULT_AUDIENCE,
+ *  pinned by t13SwitchDefaults.test.ts). */
+const DEFAULT_ON: readonly string[] = [
+  'native_mgmt_lifecycle', 'native_pack_requests', 'native_registrations_v2',
+  'native_mgmt_v4_parity', 'native_mgmt_registrations', 'native_mgmt_onboarding_funnel', 'native_mgmt_numbers', 'native_mgmt_control_room',
+];
+
 describe('native_* feature keys', () => {
-  it('every pinned key still exists and defaults off', () => {
+  it('every pinned key still exists and defaults off (but the default-on staff screens)', () => {
     for (const k of NATIVE_KEYS) {
       expect(FEATURE_KEYS, k).toContain(k);
-      expect(FEATURES[k].defaultEnabled, k).toBe(false);
+      expect(FEATURES[k].defaultEnabled, k).toBe(DEFAULT_ON.includes(k));
     }
   });
 

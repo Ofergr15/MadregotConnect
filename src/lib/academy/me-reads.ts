@@ -8,7 +8,7 @@ import { getStreamServerClient } from '@/lib/stream/server';
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
 import { isRunActivityType } from '@/lib/prs/pr-buckets';
 import { readCharacterization, type Characterization } from './characterization';
-import { loadGoal } from './goal-server';
+import { loadGoal, readCharacterizationRows } from './goal-server';
 import type { GoalKind } from './goal';
 import { traineeUnreadCount } from './thread-server';
 import { coachIdsOf } from './trainee-coaches';
@@ -53,10 +53,14 @@ export async function loadGoalCharacterization(supabase: Db, athleteId: string):
   // no candidate row at all, and a goal set since the call is the one they train for now.
   // A missing table (144 not pasted) or any read error falls through to the call's answers.
   // The goal time comes along: screens 2 and 4 save it, and the trainee's own race line shows it.
+  // The call's answers are read once, beside the goal row (R16 launch path): loadGoal's own
+  // fallback and the one below share this read instead of each asking it after the goal.
+  const chars = readCharacterizationRows(supabase, [athleteId]);
+  chars.catch(() => { /* awaited below, unless the goal row answers */ });
   try {
     // Through goal-server, so migration 148's race fields come along (with the 144 fallback),
     // and a goal that is a club race takes the race's current day from the calendar.
-    const read = await loadGoal(supabase, athleteId);
+    const read = await loadGoal(supabase, athleteId, { characterizations: chars });
     if (read.source === 'goals') {
       const g = read.goal;
       return {
@@ -66,19 +70,11 @@ export async function loadGoalCharacterization(supabase: Db, athleteId: string):
       };
     }
   } catch { /* the characterization below */ }
-  const { data: cands, error } = await supabase
-    .from('academy_candidates')
-    .select('id')
-    .eq('athlete_id', athleteId);
-  if (error || !cands?.length) return null;
-  const { data: rows, error: cErr } = await supabase
-    .from('academy_characterizations')
-    .select('candidate_id, goal_type, target_race, target_race_date')
-    .in('candidate_id', cands.map((c: { id: string }) => c.id));
-  if (cErr || !rows?.length) return null;
+  const found = await chars;
+  if (!found || !found.rows.length) return null;
   // More than one candidate row for a person is a re-application; the one with a race
   // named is the one that says what they are training for now.
-  const read = rows.map((r) => readCharacterization(r as Record<string, unknown>));
+  const read = found.rows.map((r) => readCharacterization(r));
   return read.find((c) => c.targetRace) ?? read.find((c) => c.goalType) ?? null;
 }
 

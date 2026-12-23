@@ -11,6 +11,7 @@ import { withServerTiming } from '@/lib/perf/server-timing';
  *
  * Same visibility as /api/activities/stream: any verified member; the heart-rate pieces only
  * for whoever may see this runner's heart-rate line.
+ * The similar sessions (the runner's comparable workouts) only for the runner and staff (ROLE-AUDIT S1).
  */
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
@@ -31,7 +32,7 @@ import { priorRecordFromSnapshot } from '@/lib/prs/prior-record';
 import { classifyWorkout } from '@/lib/plans/session-summary';
 import { workoutPlanForGroup } from '@/lib/plans/match-athlete-activities';
 import type { ParsedWorkout } from '@/lib/ai/types';
-import { bestEffort, heatCostSec, readWorkout, recoveries, technique, type Seg, type Workout, type WStep } from '@/lib/run-analysis/workout';
+import { bestEffort, heatCostSec, readWorkout, recoveries, technique, withoutVerdict, type Seg, type Workout, type WStep } from '@/lib/run-analysis/workout';
 
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
 import { UUID_RE, activityCacheControl, badActivityId } from '@/lib/activities/activity-id';
@@ -174,7 +175,9 @@ async function handleGET(request: Request) {
     // A workout read without reps (an old run's steps) has no length to compare: it used to
     // throw here and fail the whole analysis with a 500 (10-23).
     const len = workout?.reps[0]?.meters ?? 0;
-    if (workout && len > 0) {
+    // ROLE-AUDIT S1: the runner's past comparable workouts are their own and staff's — a
+    // teammate gets none, so the search is not even run for one.
+    if (selfOrStaff && workout && len > 0) {
       // Two steps: the candidate window first (ids + start times only, newest first — ordered
       // BEFORE the limit, so the cap keeps the most recent runs and not whatever the planner
       // returned first), then laps for those runs only, newest batch first, stopping once the
@@ -218,11 +221,13 @@ async function handleGET(request: Request) {
     // stride's hr / maxHr, and avgHr) go too — /details and /stream already null them. Only
     // an explicit hide does this: a runner who merely switched the HR line off (hrOk false,
     // nothing hidden) keeps the lap averages teammates have always seen.
-    const shownWorkout = !workout || hidePace ? null : hidden.has('heart_rate') ? withoutHr(workout) : workout;
+    const noHr = !workout || hidePace ? null : hidden.has('heart_rate') ? withoutHr(workout) : workout;
+    // ROLE-AUDIT S1: a teammate's run carries no verdict against the plan (withoutVerdict).
+    const shownWorkout = noHr && !selfOrStaff ? withoutVerdict(noHr) : noHr;
     return NextResponse.json({
       workout: shownWorkout,
       linked: extra,
-      similar: hidePace ? [] : similar,
+      similar: hidePace || !selfOrStaff ? [] : similar,
       efforts: hidePace ? [] : efforts, prs: hidePace || recordsHidden ? {} : prs,
       ...(recordsHidden && !hidePace ? { prsPaceHidden: true } : {}),
       recovery: tr && workout ? recoveries(tr, workout) : [],
@@ -231,6 +236,7 @@ async function handleGET(request: Request) {
       trainingEffect: teRow,
       hrVisible: hrOk,
       ...(hidePace ? { paceHidden: true } : {}),
+      ...(shownWorkout && !selfOrStaff ? { verdictHidden: true } : {}),
     // Without the trace (it lands minutes after the run) the answer is partial: never kept.
     }, { headers: { 'Cache-Control': tr ? activityCacheControl(selfOrStaff) : 'no-store' } });
   } catch (err) {

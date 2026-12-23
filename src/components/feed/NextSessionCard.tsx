@@ -18,7 +18,7 @@ import {
 } from '@/lib/plans/workout-parsing';
 import { sessionFrame, sessionHeadline, type FrameLabels } from '@/lib/plans/session-summary';
 import { nameQualifier, roundKm, sessionTitleParts } from '@/lib/plans/week-summary';
-import { numberRuns } from '@/lib/day-session/model';
+import { numberRuns, shownStartTime } from '@/lib/day-session/model';
 import type { StepUnits } from '@/lib/plans/step-display';
 import { formatDurationClock } from '@/lib/workout-duration';
 import { isEstimate } from '@/lib/plans/step-estimate';
@@ -294,11 +294,11 @@ export function NextSessionCard() {
   const teamDay = asksRsvp(s);
   const workoutHour = reminderCfg?.config?.workoutHour;
   // A one-day session carries the hour the coach wrote; a club day, the club's practice hour.
-  const timeText = s.daySession?.startTime
+  const timeText = shownStartTime(s.daySession)
     || (teamDay && !s.daySession && typeof workoutHour === 'number'
       ? `${String(Math.floor(workoutHour)).padStart(2, '0')}:${String(Math.round((workoutHour % 1) * 60)).padStart(2, '0')}` : '');
   // When it starts, as an hour: the one-day session's own time, else the club's.
-  const startHour = (() => { const m = /^(\d{1,2}):(\d{2})/.exec(s.daySession?.startTime || ''); return m ? Number(m[1]) + Number(m[2]) / 60 : workoutHour; })();
+  const startHour = (() => { const m = /^(\d{1,2}):(\d{2})/.exec(shownStartTime(s.daySession) || ''); return m ? Number(m[1]) + Number(m[2]) / 60 : workoutHour; })();
   const rsvpWeekStart = getPlanWeekStart(new Date(`${next.date}T12:00:00`));
   const answered = teamDay && !!lineup?.mine;
   const collapsed = answered && openState !== 'open';

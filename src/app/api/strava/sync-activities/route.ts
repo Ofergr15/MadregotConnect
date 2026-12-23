@@ -35,11 +35,14 @@ import { checkAndAwardChallenges } from '@/lib/challenges/engine';
 import { notifyTeammatesOfActivity } from '@/lib/push';
 import { checkShoeAlert } from '@/lib/shoes';
 import { notifyMainWorkoutFeedback } from '@/lib/post-workout';
-import { matchesStoredActivity, type StoredActivity } from '@/lib/activity-dedup';
+import { findCrossSourceDuplicate, matchesStoredActivity, type StoredActivity } from '@/lib/activity-dedup';
 import { requireCallerForAthlete, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { looksLikeAuthFailure, markProviderAuthFailed, markProviderSynced } from '@/lib/providers/health';
 import { fillMissingProfileFields, stravaProfileFields } from '@/lib/providers/profile';
 import { readJsonObject } from '@/lib/api/parse-body';
+
+/** How recent a run must be for the insert to re-check the table for a twin (see the run loop). */
+const LIVE_TWIN_CHECK_MS = 3 * 24 * 60 * 60 * 1000;
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
@@ -395,6 +398,15 @@ export async function runStravaSyncRequest(request: Request) {
           // against the other source's stored duration, and a run's moving time is
           // shorter than the span it actually occupied.
           if (matchesStoredActivity(twinPool, a.start_date_local, distanceM, a.elapsed_time)) {
+            continue;
+          }
+          // The pool was read before this loop, which makes Strava calls for earlier runs,
+          // and a Garmin sync for this athlete can store this same run meanwhile (the app's
+          // sync button runs both at once). For a run from the last few days, the only
+          // ones another sync can be writing right now, look once more in the table itself
+          // before inserting; older runs stay on the in-memory check (WEB-6).
+          if (Date.now() - Date.parse(a.start_date_local) < LIVE_TWIN_CHECK_MS
+            && await findCrossSourceDuplicate(supabase, athlete.id, a.start_date_local, distanceM, a.elapsed_time)) {
             continue;
           }
 

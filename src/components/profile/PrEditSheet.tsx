@@ -7,6 +7,7 @@ import { Sheet } from '@/components/ui';
 import { apiHeaders } from '@/lib/api';
 import { formatTime } from '@/lib/academy/benchmark';
 import { typeClock } from '@/lib/time-entry';
+import { PR_DIST_KEYS } from '@/components/profile/pr-format';
 
 /**
  * Correcting a personal record by hand.
@@ -154,7 +155,7 @@ export function PrEditSheet({
               onClick={() => (editing === pr.key ? setEditing(null) : startEditing(pr))}
               className="flex w-full items-center justify-between gap-3 text-start"
             >
-              <span className="text-sm font-bold text-ink-700">{pr.label}</span>
+              <span className="text-sm font-bold text-ink-700">{PR_DIST_KEYS[pr.key] ? t(PR_DIST_KEYS[pr.key]) : pr.label}</span>
               <span className="flex items-center gap-2">
                 {pr.source === 'manual' && (
                   <span className="rounded-md bg-brand-600/10 px-1.5 py-0.5 text-3xs font-bold text-brand-600">

@@ -472,7 +472,10 @@ load-bearing rather than tidy, and are pinned by `src/__tests__/swrPersist.test.
 
 - **Scoped to one identity** (`athlete_id`/`coach_email`) and refused *and deleted* when
   it doesn't match — the club shares phones and one iPad, and painting the previous
-  person's kilometres is the failure this prevents.
+  person's kilometres is the failure this prevents. The live in-memory map checks the
+  identity on **reads as well as writes** (2026-12-19): SWR paints from `cache.get`
+  before it fetches, so a write-only check showed the previous person's answers after an
+  account switch on a live page. Pinned by `src/__tests__/crossUserCacheLeak.test.ts`.
 - **Wiped on sign-out**, from `clearIdentityKeys()` rather than `signOutEverywhere()`,
   because `clearLocalIdentity()` before a new Strava/Google sign-in is the path that
   actually happens.
@@ -638,6 +641,12 @@ is the session only (no id in the body is read); refused in view-as, for staff /
 request flow). Pinned by `src/__tests__/accountDeleteRoute.test.ts`. Never widen it to act on
 another member — that is `api/admin/people/delete`.
 
+**What a deletion leaves** (22.12): copies of the name, email and phone live in other tables. A new table that stores
+one for a member goes into `COPIES` (`lib/account/leftovers.ts`) and the table in `docs/data-retention.md`. A login is
+deleted only through `lib/admin/logins.ts`, which never removes one another row still signs in with.
+`deleted+<id>@invalid` alone does not prove a row is deleted (a Strava sign-in adopts it): use `isProvenDeleted`.
+A new foreign key to `athletes` or `coaches` needs an ON DELETE rule, or a line in `lib/admin/delete-guard.ts`.
+
 Recorded exposure change, **2026-12-01** (owner decision 01.12, App Review): a **production
 password door for exactly one account**. `POST /api/auth/reviewer` (`lib/auth/reviewer-login.ts`)
 is 404 unless `REVIEWER_LOGIN_EMAIL` names one address (and, if set, before
@@ -727,6 +736,32 @@ Recorded exposure changes, **2026-12-03** (owner approved both):
   gate — the native twin of `/api/push/subscribe` and `/api/garmin/*`. Without them the
   "you're in" push can never reach an iPhone. They act only on the caller's own device
   and watch; `/api/device/activities`, `/pending-workouts` and `/deliveries` stay gated.
+
+Recorded staff read, **2026-12-22** (gap 7, flag `survey_by_pack`, club scope, default off; no migration):
+`GET /api/surveys/:id/by-pack` (`requireStaff`; members 403, flag off 404) gives a poll's results per pack:
+members asked, answered and the count per option — **counts only**, no name and no athlete id. Not a widening:
+staff already get the same numbers (and names) from `/api/admin/content/surveys/[id]` `byGroup`. Narrower on
+purpose: a pack with fewer than 4 members in the audience is folded with "no pack" into one `other` bucket, and
+that bucket's answered/counts are null when it is itself under 4 (`lib/survey-by-pack.ts`). `totals.seen` is
+null: there is no per-survey read signal. Pinned by `src/__tests__/surveyByPack.test.ts`.
+
+Recorded exposure change, **2026-12-22** (owner's yes, relayed by Patrick 22.12 22:40; flag `academy_monitoring_v1`, on by
+default): the staff of an **academy trainee** read what the trainee reported about effort (RPE) and pain — the daily
+self-report (`academy_trainee_reports`, self-only until now), the run questionnaire and `pain_reports` — on
+`GET /api/academy/week-board` (`rpe`, `pain`) and as the `rpeHigh` / `newPain` reasons of `GET /api/academy/coach-today`.
+An academy coach: their **own** trainees; the academy manager and admins: every academy trainee (`monitoredTrainees`,
+`lib/academy/monitoring-server.ts`, inside `staffMaySeePain`). A club-only coach, a pack leader, a runner and the trainee's
+own read get none of it, and a club runner's board carries nothing. Read only: no push, nothing stamped as seen. The
+free-text note is not sent. Pinned by `src/__tests__/academyMonitoringRoles.test.ts`. Sleep and resting HR stay off the
+staff alerts for every role (`HEALTH_ALERTS_ON`, `lib/coach/alerts.ts`).
+
+Recorded exposure change, **2026-12-22** (owner's yes, relayed by Patrick 22.12 22:40, #1385): these switches are on by
+default, for **staff only**, each still refused by its own role check on the server. Rows about people they may already open:
+`coach_compliance_grid`, `coach_workouts_table`, `coach_alerts` (no run in N days, workout not on the watch; never sleep or
+resting HR), `coach_week_km` — scoped by `staffAthleteScope`: club staff (coach, approver, admin) the whole club, an academy
+manager every academy member, an academy coach their **own** trainees.
+Screens in the app: `native_mgmt_v4_parity`, `native_mgmt_registrations`, `native_mgmt_onboarding_funnel`,
+`native_mgmt_numbers`, `native_mgmt_control_room`. A runner, a pack leader and a signed-out caller get none of them.
 
 Recorded exposure change, **2026-12-12** (T122, flag `workout_library`, off; migration 406
 unapplied): a new staff-only route `GET /api/workouts/library` (requireStaff) lists every
@@ -952,6 +987,30 @@ text** ("פטריק שואל — פתח את הקונסולה"), never message c
 ids/titles, agent heartbeats and reports — no member PII. Pinned by
 `src/__tests__/patrickConsole.test.ts`.
 
+Recorded exposure change, **2026-12-18** (Q-190 / Q-162, a narrowing; no migration, bucket
+policies unchanged): **a replaced profile photo stops being reachable.** Each upload to
+`/api/athletes/avatar` is a new object `${athleteId}/${uuid}.${ext}` (`src/lib/images/avatar-paths.ts`),
+and after the new URL is saved the previous upload and its variants are deleted (best effort,
+only that athlete's own object in our bucket). Before, the path was a stable `${athleteId}.${ext}`
+upsert, so every old link served the newest photo and a replaced one was never gone. The image
+optimizer only fetches our two Supabase projects (`src/lib/images/supabase-hosts.mjs`, was
+`**.supabase.co`) and keeps a resized copy 5 minutes (`minimumCacheTTL: 300`, was 31 days).
+Account self-delete also removes both avatar layouts and the `sized/` variants of avatars and
+feed photos. Pinned by `src/__tests__/avatarUniquePath.test.ts`, `avatarPathsReaders.test.tsx`,
+`sizedImages.test.tsx`, `accountDeleteRoute.test.ts`. Never build an avatar URL from the athlete
+id: read `athletes.avatar_url`.
+
+Recorded exposure change, **2026-12-18** (Club v2, Q-210, owner decision; no migration, no server flag):
+`GET /api/club/summary` gives **any verified club member** the club's week pack by pack: adherence %, km, attendance
+counts, pain-report counts (per pack, per body area, 8 weeks of history, recurring) and member counts. **Names are
+staff only** (`isStaff || isSuperUser`, the `requireStaff` predicate): `painReports.reporters` (name, photo, pack,
+area, time) and each attendance `missed` list are built only for a staff caller and are `null` for everyone else, so a
+runner's payload carries no teammate name or id. The enforcement point is `loadClubSummary` (`src/lib/club/summary.ts`),
+not the client: never ship the names and hide them on the screen. The counts cover the whole active, approved roster
+and are **not** filtered through `callerVisibility` (youth and test accounts are counted, never named to a runner), so
+a new per-person field must be staff-only or filtered first. Pinned by `src/__tests__/clubSummaryRoute.test.ts` and
+`clubSummary.test.ts`.
+
 ## The AI parser — the accuracy-critical path
 
 `src/lib/ai/parser.ts` + `prompt.ts`. Two tiers:
@@ -1079,6 +1138,8 @@ already working in there.
 
 **Docs:** `docs/academy-feature.md` is a genuinely useful design doc with a
 file-by-file seam map. `GROUPS_REDESIGN_SUMMARY.md` covers the pace-offset group model.
+**Face recognition:** read `docs/face-recognition-legal-requirements.md` (legal and App Store checklist,
+not legal advice) and the design `docs/reviews/face-recognition-2026-12-15.md` before any face work.
 
 <!-- BEGIN:nextjs-agent-rules -->
 

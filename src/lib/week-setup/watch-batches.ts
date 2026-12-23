@@ -1,10 +1,23 @@
 import type { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
-import { clubPaceGroupOf, type PaceGroupSource } from '@/lib/plans/pace-group';
+import { clubPaceGroupOf, type PaceGroupKey, type PaceGroupSource } from '@/lib/plans/pace-group';
+import { testOnlyGroupIds } from '@/lib/athletes/test-accounts';
+import { packCopies, packWeekForWatch } from '@/lib/plans/pack-copies';
 import { selectedSessions } from '@/lib/plans/push-selection';
+import { isAcademyOnly } from '@/lib/plans/scope';
+import { membershipFor } from '@/lib/auth/membership';
+import { heldRoles, holdsStaffRole } from '@/lib/auth/roles';
 import type { ParsedWorkout } from '@/lib/ai/types';
 
 type Db = ReturnType<typeof createServerClient>;
+
+interface Person {
+  id: string; group_id: string | null; is_academy: boolean | null; approved: boolean | null; status: string | null;
+  role: string | null; extra_roles: string[] | null; is_super_user: boolean | null;
+}
+/** Not let into the club yet (lib/auth/membership): nothing goes to their watch. */
+const isWaiting = (a: Person) =>
+  membershipFor(a, a.is_super_user === true || holdsStaffRole(heldRoles(a.role, a.extra_roles))) === 'pending';
 
 /**
  * The week's send to the watches, prepared on the server for the Saturday screen's last step
@@ -14,30 +27,43 @@ type Db = ReturnType<typeof createServerClient>;
  * (lib/plans/push-selection). The send itself is the same route the planner calls
  * (api/garmin/push-workouts). Personal weeks are a planner-sheet-only thing (never stored),
  * so a whole-week send here has none. `only`: a resend to these runners.
+ *
+ * Each pack's week comes from lib/plans/pack-copies, whichever way the week is stored. It used to
+ * read group1/2/3 alone, so a week stored flat (`{ workouts }`: the plan builder, the PDF import)
+ * gave no batches at all and the send that followed reached nobody and answered 200.
+ * Left out: whoever is outside pace groups 1–3, academy-only trainees (their week is the one
+ * their coach writes), and people still waiting for approval. This only prepares; it sends nothing.
  */
 export async function watchBatches(supabase: Db, weekStart: string, only?: string[] | null): Promise<{
   planId: string; batches: Array<{ workouts: ParsedWorkout[]; athleteIds: string[] }>; runners: number;
 } | null> {
-  const [{ data: plans }, { data: groups }, { data: athletes }] = await Promise.all([
+  const [plansRead, groupsRead, athletesRead] = await Promise.all([
     supabase.from('weekly_plans').select('id, parsed_workouts, created_at').eq('coach_id', COACH_ID).is('athlete_id', null)
       .eq('week_start_date', weekStart).order('created_at', { ascending: false }).limit(1),
     supabase.from('groups').select('id, pace_profile').eq('coach_id', COACH_ID).order('created_at', { ascending: true }),
-    supabase.from('athletes').select('id, group_id').eq('coach_id', COACH_ID).eq('status', 'active').eq('has_garmin', true),
+    supabase.from('athletes').select('id, group_id, is_academy, approved, status, role, extra_roles, is_super_user').eq('coach_id', COACH_ID).eq('status', 'active').eq('has_garmin', true),
   ]);
-  const plan = (plans ?? [])[0] as { id: string; parsed_workouts: Record<string, { workouts?: ParsedWorkout[] }> } | undefined;
+  // A failed read is an error, never "nobody to send to".
+  const failed = plansRead.error ?? groupsRead.error ?? athletesRead.error;
+  if (failed) throw new Error(`watch batches: ${failed.message}`);
+  const plan = (plansRead.data ?? [])[0] as { id: string; parsed_workouts: unknown } | undefined;
   if (!plan) return null;
-  const sources: PaceGroupSource[] = ((groups ?? []) as Array<{ id: string; pace_profile: { marathonGoal?: string | number } | null }>)
-    .map((g) => ({ id: g.id, marathonGoal: g.pace_profile?.marathonGoal || '' }));
-  const people = ((athletes ?? []) as Array<{ id: string; group_id: string | null }>).filter((a) => !only || only.includes(a.id));
-  const byGroup: Record<string, string[]> = { group1: [], group2: [], group3: [] };
+  const testOnly = await testOnlyGroupIds(supabase);
+  const sources: PaceGroupSource[] = ((groupsRead.data ?? []) as Array<{ id: string; pace_profile: { marathonGoal?: string | number } | null }>)
+    .map((g) => ({ id: g.id, marathonGoal: g.pace_profile?.marathonGoal || '', testOnly: testOnly.has(g.id) }));
+  const people = ((athletesRead.data ?? []) as unknown as Person[])
+    .filter((a) => !only || only.includes(a.id))
+    .filter((a) => !isAcademyOnly(a) && !isWaiting(a));
+  const byGroup: Record<PaceGroupKey, string[]> = { group1: [], group2: [], group3: [] };
   // Only pace groups 1–3 receive the club week (2026-12-01): no group2 default for the rest.
   for (const a of people) {
     const key = clubPaceGroupOf(sources, a.group_id);
     if (key) byGroup[key].push(a.id);
   }
-  const batches = Object.entries(byGroup)
+  const copies = packCopies(plan.parsed_workouts);
+  const batches = (Object.entries(byGroup) as Array<[PaceGroupKey, string[]]>)
     .filter(([, ids]) => ids.length)
-    .map(([g, ids]) => ({ workouts: selectedSessions(plan.parsed_workouts?.[g]?.workouts ?? [], null), athleteIds: ids }))
+    .map(([g, ids]) => ({ workouts: copies ? selectedSessions(packWeekForWatch(copies, g), null) : [], athleteIds: ids }))
     .filter((b) => b.workouts.length);
   return { planId: plan.id, batches, runners: batches.reduce((a, b) => a + b.athleteIds.length, 0) };
 }

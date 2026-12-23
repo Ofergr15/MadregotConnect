@@ -27,20 +27,42 @@ export interface GoalRead {
   stored: boolean;
 }
 
-/** The characterization goals of these athletes, through their candidate rows. */
-async function characterizationGoals(db: Db, athleteIds: string[]): Promise<Map<string, Goal>> {
+/** These athletes' candidate rows and their characterization rows; null on a failed read or none. */
+export interface CharacterizationRows {
+  cands: Array<{ id: string; athlete_id: string }>;
+  rows: Array<Record<string, unknown>>;
+}
+
+/**
+ * The characterization call's answers of these athletes, raw, through their candidate rows.
+ * Shared by `loadGoals`' fallback and me-reads `loadGoalCharacterization`, so the trainee's
+ * home reads them once and beside the goal row, not twice after it (R16 launch path).
+ */
+export async function readCharacterizationRows(db: Db, athleteIds: string[]): Promise<CharacterizationRows | null> {
+  const { data: cands, error } = await db.from('academy_candidates').select('id, athlete_id').in('athlete_id', athleteIds);
+  if (error || !cands?.length) return null;
+  const { data: rows, error: cErr } = await db
+    .from('academy_characterizations')
+    .select('candidate_id, goal_type, target_race, target_race_date')
+    .in('candidate_id', (cands as Array<{ id: string }>).map(c => c.id));
+  if (cErr || !rows) return null;
+  return { cands: cands as CharacterizationRows['cands'], rows: rows as CharacterizationRows['rows'] };
+}
+
+/**
+ * The characterization goals of these athletes, through their candidate rows. `pre`: the same
+ * read already started by the caller (for these athletes or more).
+ */
+async function characterizationGoals(db: Db, athleteIds: string[], pre?: Promise<CharacterizationRows | null>): Promise<Map<string, Goal>> {
   const out = new Map<string, Goal>();
   if (!athleteIds.length) return out;
   try {
-    const { data: cands, error } = await db.from('academy_candidates').select('id, athlete_id').in('athlete_id', athleteIds);
-    if (error || !cands?.length) return out;
-    const byCandidate = new Map((cands as Array<{ id: string; athlete_id: string }>).map(c => [c.id, c.athlete_id]));
-    const { data: rows, error: cErr } = await db
-      .from('academy_characterizations')
-      .select('candidate_id, goal_type, target_race, target_race_date')
-      .in('candidate_id', [...byCandidate.keys()]);
-    if (cErr || !rows) return out;
-    for (const row of rows as Array<Record<string, unknown>>) {
+    const read = await (pre ?? readCharacterizationRows(db, athleteIds));
+    if (!read) return out;
+    const wanted = new Set(athleteIds);
+    const byCandidate = new Map(read.cands.filter(c => wanted.has(c.athlete_id)).map(c => [c.id, c.athlete_id]));
+    if (!byCandidate.size) return out;
+    for (const row of read.rows) {
       const athleteId = byCandidate.get(String(row.candidate_id));
       if (!athleteId) continue;
       const goal = goalFromCharacterization(readCharacterization(row));
@@ -72,8 +94,12 @@ async function followClubRaces(db: Db, goals: Map<string, Goal>): Promise<void> 
   } catch { /* the goal's own copy stands */ }
 }
 
-/** Every given athlete's goal, migration 144 first. */
-export async function loadGoals(db: Db, athleteIds: string[]): Promise<{ goals: Map<string, GoalRead>; stored: boolean }> {
+/** Every given athlete's goal, migration 144 first. `characterizations`: `readCharacterizationRows` already started. */
+export async function loadGoals(
+  db: Db,
+  athleteIds: string[],
+  opts: { characterizations?: Promise<CharacterizationRows | null> } = {},
+): Promise<{ goals: Map<string, GoalRead>; stored: boolean }> {
   const goals = new Map<string, GoalRead>();
   if (!athleteIds.length) return { goals, stored: true };
   let stored = true;
@@ -87,7 +113,7 @@ export async function loadGoals(db: Db, athleteIds: string[]): Promise<{ goals: 
     }
   } catch { /* read as none */ }
   await followClubRaces(db, own);
-  const fallback = await characterizationGoals(db, athleteIds.filter(id => !hasGoal(own.get(id))));
+  const fallback = await characterizationGoals(db, athleteIds.filter(id => !hasGoal(own.get(id))), opts.characterizations);
   for (const id of athleteIds) {
     const mine = own.get(id);
     if (mine && hasGoal(mine)) goals.set(id, { goal: mine, source: 'goals', stored });
@@ -97,8 +123,8 @@ export async function loadGoals(db: Db, athleteIds: string[]): Promise<{ goals: 
   return { goals, stored };
 }
 
-export async function loadGoal(db: Db, athleteId: string): Promise<GoalRead> {
-  const { goals } = await loadGoals(db, [athleteId]);
+export async function loadGoal(db: Db, athleteId: string, opts: { characterizations?: Promise<CharacterizationRows | null> } = {}): Promise<GoalRead> {
+  const { goals } = await loadGoals(db, [athleteId], opts);
   return goals.get(athleteId)!;
 }
 

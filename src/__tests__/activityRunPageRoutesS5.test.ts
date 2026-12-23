@@ -208,3 +208,30 @@ describe('analysis: similar sessions — id/start_time first, order before limit
     expect(h.calls.filter((c) => c.select === 'id, start_time, laps, executed_workout')).toHaveLength(0);
   });
 });
+
+// ROLE-AUDIT S1 / role sweep M10 (22.12): the similar sessions are the runner's and staff's only, as iOS masks
+// them (fab22ae79 RunPrivateScope) and as /api/activities/similar answers. A teammate gets [] and no search runs.
+describe('analysis: similar sessions — runner and staff only (ROLE-AUDIT S1)', () => {
+  const seedCandidates = () => {
+    h.candidates = Array.from({ length: 6 }, (_, i) => ({ id: `p${i}`, start_time: `2026-11-${String(18 - i).padStart(2, '0')}T06:00:00` }));
+  };
+  const lapReads = () => h.calls.filter((c) => c.select === 'id, start_time, laps, executed_workout');
+  const candidateReads = () => h.calls.filter((c) => c.table === 'athlete_activities' && c.select === 'id, start_time');
+
+  it('denied: a teammate gets similar [] and the runner\'s history is never searched', async () => {
+    seedCandidates(); asTeammate();
+    const res = await analysis.GET(req('analysis'));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.similar).toEqual([]);
+    expect(candidateReads()).toHaveLength(0);
+    expect(lapReads()).toHaveLength(0);
+    // Only `similar` is masked (the same scope as iOS): the workout itself still goes out.
+    expect(body.workout).not.toBeNull();
+  });
+  it.each([['the runner', asOwner], ['staff', asStaff]])('allowed: %s keeps the similar sessions', async (_n, as) => {
+    seedCandidates(); as();
+    const body = await (await analysis.GET(req('analysis'))).json();
+    expect(body.similar.map((s: { id: string }) => s.id)).toEqual(['p3', 'p2', 'p1', 'p0']);
+  });
+});

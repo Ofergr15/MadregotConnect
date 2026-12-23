@@ -24,16 +24,16 @@ export const NATIVE_STRAVA_RETURN = `${NATIVE_SCHEME}://data-sources/strava`;
 export const NATIVE_STRAVA_STATE_PREFIX = 'app:';
 
 /**
- * The `service=` URL handed to Garmin's SSO. Garmin's sign-in page accepts any
- * service URL (spike 2026-11-21: it renders the form for madregot.app and for an
- * unrelated host alike) and redirects to it with `?ticket=`. Our callback then
- * bounces to the app's scheme.
+ * The `service=` URL handed to Garmin's SSO, and the `login-url` its ticket is exchanged with.
+ *
+ * It has to be one of Garmin's OWN addresses. Garmin's sign-in page accepts any (that is all the 21.11 spike
+ * saw), but its token service then answers "Service not allowed to validate tickets" for everybody else's
+ * (checked 23.12 with an invented ticket). Until 23.12 this was our callback, so no connect from the app
+ * ever worked. The app now takes the ticket when the page moves to this address (iOS GarminWebSignIn).
  */
-export function garminNativeServiceUrl(appOrigin: string): string {
-  return `${appOrigin.replace(/\/$/, '')}/api/garmin/sso-callback/app`;
-}
+export const GARMIN_RETURN = 'https://sso.garmin.com/sso/embed';
 
-export function garminSsoSignInUrl(service: string): string {
+export function garminSsoSignInUrl(service: string = GARMIN_RETURN): string {
   const p = new URLSearchParams({
     service,
     // `clientId` and `locale` only shape Garmin's page; the ticket does not depend on them.

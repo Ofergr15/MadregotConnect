@@ -1,3 +1,4 @@
+import { isRunType } from '@/lib/activities/sport';
 import { monitorCron } from '@/lib/sentry/cron';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
@@ -9,6 +10,7 @@ import type { NotificationLocale } from '@/lib/notifications/locale';
 import { workoutDetectedCopy } from '@/lib/notifications/copy';
 import { israelNow, israelToday, getPlanWeekStart } from '@/lib/utils';
 import { cronPaused } from '@/lib/cron-pause';
+import { cronAuthDenied } from '@/lib/cron/auth';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -20,11 +22,10 @@ export const maxDuration = 60;
 // ledger. Safe to ping every ~5-15 min (idempotent + window-gated).
 //
 // Secured with CRON_SECRET like the other crons.
-const RUN_TYPES = ['running', 'trail_running', 'treadmill_running', 'track_running', 'virtual_run', 'street_running', 'indoor_running'];
 
 // Hebrew label per run sub-type, so the "new workout detected" teaser can name
 // the actual activity instead of a generic "workout". Anything outside this map
-// (shouldn't happen — RUN_TYPES already filters upstream) falls back to 'ריצה'.
+// (shouldn't happen — isRunType already filters upstream) falls back to 'ריצה'.
 // Morning window (Israel): start at 06:30, keep watching until 12:00 so late
 // risers / long runs are still caught. Outside it, do nothing.
 const START_HOUR = 6;
@@ -33,13 +34,8 @@ const END_HOUR = 12;
 
 async function run(request: Request) {
   if (await cronPaused()) return NextResponse.json({ paused: true });
-  const cronSecret = process.env.CRON_SECRET;
-  if (cronSecret) {
-    const auth = request.headers.get('authorization');
-    if (auth !== `Bearer ${cronSecret}`) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-  }
+  const denied = cronAuthDenied(request);
+  if (denied) return denied;
 
   const supabase = createServerClient();
   const now = new Date();
@@ -117,7 +113,7 @@ async function run(request: Request) {
     .order('start_time', { ascending: false });
 
   const todaysRuns = ((acts || []) as Array<{ garmin_activity_id: number; athlete_id: string; activity_type: string | null; start_time: string; activity_name: string | null; distance: number | null }>)
-    .filter(a => (!a.activity_type || RUN_TYPES.includes(a.activity_type)) && (a.start_time || '').split('T')[0] === todayStr);
+    .filter(a => isRunType(a.activity_type) && (a.start_time || '').split('T')[0] === todayStr);
 
   // A quality day can land as several separate Garmin activities (warmup,
   // the actual interval/tempo set, cooldown) — teasing every one of them

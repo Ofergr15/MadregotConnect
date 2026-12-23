@@ -103,6 +103,16 @@ describe('the reviewer account stays out of what members see', () => {
     expect(await names()).toEqual(['Group 1:Dana,Roy', 'Review Demo:Apple Reviewer']);
   });
 
+  it('GET /api/groups marks the demo group for staff, so the planner can leave it out of packs 1–3', async () => {
+    h.user = { athleteId: null, isStaff: true };
+    const url = `http://x/api/groups?coach_id=${Math.random()}`;
+    // The second read is the memoised one.
+    for (let i = 0; i < 2; i++) {
+      const { groups } = await (await groupsGET(new Request(url))).json() as { groups: Array<{ id: string; testOnly?: boolean }> };
+      expect(groups.map((g) => [g.id, g.testOnly ?? false])).toEqual([['g1', false], [DEMO_GROUP, true]]);
+    }
+  });
+
   it('every member-facing surface the account can reach applies the test-account filter', () => {
     const read = (p: string) => readFileSync(join(__dirname, '..', p), 'utf8');
     const surfaces: Array<[string, RegExp]> = [

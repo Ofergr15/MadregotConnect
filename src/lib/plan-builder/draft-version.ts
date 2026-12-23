@@ -1,0 +1,38 @@
+import { createHash } from 'crypto';
+
+/**
+ * WHICH SAVE OF THE DRAFT A COACH IS LOOKING AT.
+ *
+ * Publish sends whatever draft stands at that moment, so a colleague's save between looking and
+ * tapping went to the whole club unseen. The week and every save answer `draft.draftVersion`; a
+ * client that sends it back with the publish gets that draft published, or a 409 `draft_changed`.
+ *
+ * `<row id>.<hash of the body>`. Each save keeps the hash in the row's `source.rev`, so the
+ * publish can test it inside its own UPDATE (server.ts claimDraft). A draft saved before this has
+ * none; its hash is read off the body, and any save since would have written one.
+ */
+
+interface DraftRow { id: string | null; body: unknown; source?: { rev?: string } | null }
+
+/** JSON with keys sorted at every level: jsonb does not keep their order. */
+const canonical = (v: unknown): string => JSON.stringify(v, (_k, x) => (x && typeof x === 'object' && !Array.isArray(x)
+  ? Object.fromEntries(Object.entries(x as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : 1))) : x)) ?? 'null';
+
+export const bodyRev = (body: unknown): string => createHash('sha256').update(canonical(body)).digest('hex').slice(0, 24);
+
+/** Null for a draft nobody has stored yet (a trainee week seeded from the club's). */
+export function draftVersionOf(row: DraftRow | null | undefined): string | null {
+  return row?.id ? `${row.id}.${row.source?.rev ?? bodyRev(row.body)}` : null;
+}
+
+export function withDraftVersion<T extends DraftRow>(row: T): T & { draftVersion: string | null } {
+  return { ...row, draftVersion: draftVersionOf(row) };
+}
+
+/** The draft is not the one the coach was looking at: nothing was published or scheduled. */
+export class DraftChanged extends Error { code = 'draft_changed' as const; }
+
+export const DRAFT_CHANGED = {
+  error: 'התוכנית השתנתה מאז שנפתחה, ולכן היא לא פורסמה. כדאי לפתוח אותה מחדש, לבדוק ולפרסם שוב.',
+  code: 'draft_changed',
+} as const;
