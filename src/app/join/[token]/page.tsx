@@ -174,6 +174,12 @@ export default function JoinPage() {
         // is genuinely missing. `name` comes back empty when it is still the
         // placeholder derived from their address (see /api/join/groups).
         const me = data.athlete;
+        // They have signed in before, so the link only says where to send a code: straight
+        // there. Nothing on this form could be saved (lib/auth/invite-token).
+        if (me?.alreadyJoined) {
+          window.location.replace(`/welcome?t=${encodeURIComponent(token)}`);
+          return;
+        }
         if (me) {
           if (me.name) setName(me.name);
           if (me.email) setEmail(me.email);

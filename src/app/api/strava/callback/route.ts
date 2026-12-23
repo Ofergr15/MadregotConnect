@@ -27,6 +27,7 @@ import {
   rosterNameFromProvider,
 } from '@/lib/names/latin';
 import { mergeAthleteRows } from '@/lib/auth/merge-athletes';
+import { inviteTokenSpent } from '@/lib/auth/invite-token';
 import { HANDOFF_TTL_MS, parseLoginState } from '@/lib/auth/login-handoff';
 import { releaseStravaFromDeleted } from '@/lib/account/release-strava';
 import { hasDeletedAddress } from '@/lib/account/deleted-proof';
@@ -282,6 +283,15 @@ export async function GET(request: Request) {
       // Removed by staff: their old link is a dead link. Nothing merged, stored or signed in.
       if (invited.status === 'removed') {
         console.info(`[auth-debug:${debugId}] callback:invite_removed`, { athleteId: invited.id });
+        return NextResponse.redirect(new URL(`/join/${joinToken}?strava=invalid`, origin));
+      }
+
+      // This branch writes a Strava account onto the row AND opens a session for it, so an old
+      // link plus anybody's Strava was the member's whole account. Once they have signed in the
+      // link is spent: nothing is merged, written or minted, and /join sends them on to the
+      // code sign-in. Throws (-> the generic error) when it cannot be checked.
+      if (await inviteTokenSpent(admin, invited.id)) {
+        console.warn(`[auth-debug:${debugId}] callback:invite_spent`, { athleteId: invited.id });
         return NextResponse.redirect(new URL(`/join/${joinToken}?strava=invalid`, origin));
       }
 

@@ -67,7 +67,7 @@ beforeEach(() => {
   db = createMemoryDb({
     schema: {
       athletes: ['id', 'coach_id', 'name', 'email', 'phone', 'approved', 'status', 'onboarding_status', 'is_academy', 'created_at', 'strava_auth', 'role', 'extra_roles',
-        'invite_token', 'academy_intake', 'height_cm', 'weight_kg', 'shirt_size', 'shoe_size', 'birth_date', 'gender', 'first_seen_at', 'academy_band_id', 'group_id',
+        'invite_token', 'academy_intake', 'height_cm', 'weight_kg', 'shirt_size', 'shoe_size', 'birth_date', 'gender', 'first_seen_at', 'last_seen_at', 'academy_band_id', 'group_id',
         'academy_training_since', 'academy_coach_id'],
       academy_candidates: ['id', 'name', 'email', 'phone', 'source', 'athlete_id', 'invite_token', 'invited_at', 'accepted_at', 'archived_at', 'archived_reason', 'intake', 'created_at', 'updated_at'],
       academy_bands: ['id', 'name'],

@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { encrypt } from '@/lib/encryption';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { NOT_REMOVED, accountNotActiveResponse, wroteNothing } from '@/lib/auth/account-inactive';
+import { inviteTokenSpent, inviteTokenSpentResponse } from '@/lib/auth/invite-token';
 import { deviceFromUa, recordOnbEvent } from '@/lib/onboarding/events';
 import { sendWaitingAfterReconnect, withinMs } from '@/lib/watch/reconnect';
 
@@ -20,7 +21,8 @@ import { sendWaitingAfterReconnect, withinMs } from '@/lib/watch/reconnect';
  * Who may connect a row — three doors, the same three the join flows already had,
  * none wider than /api/athletes/connect's existing posture:
  *
- *  1. `inviteToken` — the token is the credential (unguessable, one row).
+ *  1. `inviteToken` — the token is the credential (unguessable, one row), until its member
+ *     has signed in once (lib/auth/invite-token). From then on it is door 2: a session.
  *  2. A Supabase bearer — self, or staff naming `athleteId` (mayActFor).
  *  3. `signupEmail` WITH a verified bearer whose own email is that address — /join/onboard,
  *     reached from /auth/resolve after a Supabase sign-in, before the athlete row is
@@ -46,6 +48,7 @@ export async function resolveGarminTarget(
       .maybeSingle();
     if (!data) return { denied: NextResponse.json({ error: 'Invalid or expired invite link' }, { status: 404 }) };
     if (data.status === 'removed') return { denied: accountNotActiveResponse() };
+    if (await inviteTokenSpent(supabase, data.id)) return { denied: inviteTokenSpentResponse() };
     return { target: { athleteId: data.id } };
   }
 

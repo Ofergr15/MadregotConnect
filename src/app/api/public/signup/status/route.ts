@@ -3,6 +3,7 @@ import { reportRouteError } from '@/lib/sentry/report-route-error';
 import { createServerClient } from '@/lib/supabase/server';
 import { APPROVER_EMAILS } from '@/lib/constants';
 import { recipientsForKind } from '@/lib/notifications/routing';
+import { inviteTokenSpent, stampSignedIn } from '@/lib/auth/invite-token';
 import { mintMemberSession } from '@/lib/auth/member-session';
 import { groupDisplayName, resolveGroup } from '@/lib/utils';
 import { COACH_ID } from '@/lib/constants';
@@ -35,6 +36,12 @@ export const dynamic = 'force-dynamic';
  * before minting, so two polls cannot both get one. After that: sign in by code.
  * Only for an account the approval created from this request: one that existed before
  * it, or holds a staff role, never gets it (sessionGrantAllowed).
+ *
+ * The secret proves who SENT the form, not who owns the address on it: anybody can register
+ * another person's. So the grant is also gone once that member has signed in by any door
+ * (inviteTokenSpent), and GRANT_DAYS after the approval. `approved` then comes without a
+ * `session`, and the app opens the code sign-in with the address filled in. What is still open is
+ * the first session itself, until the address is proved: the full fix is a mailed code before it.
  */
 type Db = ReturnType<typeof createServerClient>;
 
@@ -130,7 +137,9 @@ export async function POST(request: Request) {
           out.approvedBy = firstNames([by?.name])[0] ?? null;
         }
         // Only the account this approval created gets the one-time session (sessionGrantAllowed).
-        if (!row.status_grant_used_at && sessionGrantAllowed(member, row.approved_at as string | null)) {
+        // A member who cannot be checked keeps the grant for the next poll, and gets no session now.
+        if (!row.status_grant_used_at && sessionGrantAllowed(member, row.approved_at as string | null)
+          && !(await inviteTokenSpent(supabase, member.id).catch(() => true))) {
           const { data: claimed } = await supabase
             .from('signup_requests')
             .update({ status_grant_used_at: new Date().toISOString() })
@@ -139,8 +148,10 @@ export async function POST(request: Request) {
             .select('id');
           if (claimed && claimed.length > 0) {
             const minted = await mintMemberSession(supabase, member as never);
-            if (minted.ok) out.session = minted.body;
-            else {
+            if (minted.ok) {
+              await stampSignedIn(supabase, member.id);
+              out.session = minted.body;
+            } else {
               // Give the grant back so the next poll can try again.
               console.error('[signup/status] session mint failed:', minted.error);
               await supabase.from('signup_requests').update({ status_grant_used_at: null }).eq('id', id);

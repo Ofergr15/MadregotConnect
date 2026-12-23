@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireSession } from '@/lib/auth-session';
+import { inviteTokenSpent } from '@/lib/auth/invite-token';
 import { CLIENT_STEPS, deviceFromUa, recordOnbEvent, type OnbStep } from '@/lib/onboarding/events';
 import { eventChannel } from '@/lib/onboarding/channel';
 
@@ -11,7 +12,8 @@ export const dynamic = 'force-dynamic';
 // A joining member's browser reporting a step (lib/onboarding/events.ts). Public,
 // because half the journey happens before there is a session: who it is comes
 // from the session when there is one, else from their invite token (the same
-// credential /join runs on). Only the client steps are accepted, `meta` is capped,
+// credential /join runs on, and like there only until they have signed in once: after
+// that the step is kept, without a name on it). Only the client steps are accepted, `meta` is capped,
 // and a view-type step from the same member and device inside 10 minutes is
 // dropped, so a re-render or a reload cannot inflate a funnel.
 const REPEATABLE = new Set<OnbStep>(['latest_clicked']);
@@ -39,7 +41,8 @@ export async function POST(request: Request) {
   const db = createServerClient();
   if (!athleteId && body?.token && typeof body.token === 'string' && body.token.length >= 16) {
     const { data } = await db.from('athletes').select('id').eq('invite_token', body.token).maybeSingle();
-    athleteId = (data as { id?: string } | null)?.id ?? null;
+    const named = (data as { id?: string } | null)?.id ?? null;
+    if (named && !(await inviteTokenSpent(db, named).catch(() => true))) athleteId = named;
   }
 
   const ua = request.headers.get('user-agent');

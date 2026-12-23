@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { mintMemberSession } from '@/lib/auth/member-session';
 import { DEVICE_COOKIE, DEVICE_COOKIE_OPTIONS, signDeviceToken } from '@/lib/auth/device-token';
 import { appleAudiences, verifyAppleIdentityToken } from '@/lib/auth/apple-identity';
+import { stampSignedIn } from '@/lib/auth/invite-token';
 import { appleSignInOn, linkAppleToAthlete, matchAppleIdentity } from '@/lib/auth/apple-signin';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { clientIp, createRateLimiter } from '@/lib/academy/intake';
@@ -76,6 +77,7 @@ export async function POST(request: Request) {
       console.error('[auth/apple] session mint failed:', minted.error);
       return json({ error: 'failed' }, 500);
     }
+    await stampSignedIn(supabase, match.member.id);
     const response = NextResponse.json(minted.body);
     const device = signDeviceToken(match.member.email);
     if (device) response.cookies.set(DEVICE_COOKIE, device, DEVICE_COOKIE_OPTIONS);

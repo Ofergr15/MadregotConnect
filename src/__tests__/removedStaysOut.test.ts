@@ -219,7 +219,7 @@ describe('removed between the read and the write: the removal stands', () => {
 
 describe('everybody else is as before', () => {
   it.each([
-    ['invited', true, 'active'], ['active', true, 'active'], ['disconnected', true, 'active'], ['invited', null, 'active'], [null, null, 'active'], ['invited', false, 'invited'],
+    ['invited', true, 'active'], ['active', true, 'active'], ['invited', null, 'active'], [null, null, 'active'], ['invited', false, 'invited'],
   ])('status %s, approved %s, by link and by session → %s', async (status, approved, after) => {
     for (const go of [() => connect({ ...byLink, email: undefined }, false), () => connect(bySession), () => regroup({ email: 'dana@example.test' })]) {
       is({ status, approved });
@@ -227,7 +227,20 @@ describe('everybody else is as before', () => {
       expect(me().status).toBe(after);
     }
   });
-  it.each(['invited', 'disconnected', null])('Garmin and Strava by link, status %s', async (status) => {
+  it('disconnected: active again by their session, not by the link (lib/auth/invite-token)', async () => {
+    for (const go of [() => connect(bySession), () => regroup({ email: 'dana@example.test' })]) {
+      is({ status: 'disconnected' });
+      expect((await go()).status).toBe(200);
+      expect(me().status).toBe('active');
+    }
+    is({ status: 'disconnected' });
+    expect(await connect({ ...byLink, email: undefined }, false)).toEqual({ status: 200, body: { success: true, alreadyJoined: true } });
+    expect((await garminLogin({ inviteToken: TOKEN }, false)).status).toBe(409);
+    expect(await strava(`join:${TOKEN}`)).toBe(`/join/${TOKEN}?strava=invalid`);
+    expect(me()).toMatchObject({ status: 'disconnected', garmin_auth: null, strava_auth: null });
+    expect(sessions).toEqual([]);
+  });
+  it.each(['invited', null])('Garmin and Strava by link, status %s', async (status) => {
     is({ status });
     expect((await garminLogin({ inviteToken: TOKEN }, false)).status).toBe(200);
     expect(me().garmin_auth).toBeTruthy();
