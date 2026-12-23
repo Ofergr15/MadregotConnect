@@ -70,11 +70,11 @@ describe('member reconnect state', () => {
 
 // ── the sync route uses it ──────────────────────────────────────────────────────────────
 
-const r = vi.hoisted(() => ({ athletes: [] as any[], listCalls: [] as string[], marked: [] as string[], selects: [] as string[], missingHealthCols: false }));
+const r = vi.hoisted(() => ({ athletes: [] as any[], listCalls: [] as string[], listError: null as Error | null, marked: [] as string[], selects: [] as string[], missingHealthCols: false }));
 vi.mock('@/lib/garmin/client', () => ({
   GarminClient: class {
     constructor(private auth: { id: string }) {}
-    async getActivities() { r.listCalls.push(this.auth.id); throw Object.assign(new Error('401 Unauthorized'), { status: 401 }); }
+    async getActivities() { r.listCalls.push(this.auth.id); if (r.listError) throw r.listError; throw Object.assign(new Error('401 Unauthorized'), { status: 401 }); }
   },
 }));
 vi.mock('@/lib/providers/health', async (o) => ({
@@ -161,6 +161,15 @@ describe('garmin sync-activities with the server-wide 429 brake (PR #933)', () =
     const body = await runSync({});
     expect(r.listCalls).toEqual([]);
     expect(body.rateBraked).toBe(2);
+  });
+
+  it('a 429 as garmin-connect throws it (text only) stops the pass for everyone after', async () => {
+    r.listError = new Error('ERROR: (429), Too Many Requests, {}');
+    r.athletes = [athleteRow('a', null), athleteRow('b', null)];
+    const body = await runSync({});
+    r.listError = null;
+    expect(r.listCalls).toEqual(['a']);
+    expect(body.rateBraked).toBe(1);
   });
 
   it("a member's own sync still tries while braked", async () => {

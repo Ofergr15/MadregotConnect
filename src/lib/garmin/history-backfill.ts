@@ -2,8 +2,7 @@ import { omitStoredGps, youthGpsStoreWithheld } from '@/lib/youth/no-gps-store';
 import type { createServerClient } from '@/lib/supabase/server';
 import { persistRefreshedGarminTokens } from '@/lib/garmin/persist-tokens';
 import { GarminClient } from './client';
-import { garminBrakeRemaining, reportGarminAuthFailure } from './auth-guard';
-import { statusFromError } from '@/lib/outbound/gateway';
+import { errorStatus, garminBrakeRemaining, reportGarminAuthFailure } from './auth-guard';
 import { looksLikeAuthFailure, markProviderNeedsReauth } from '@/lib/providers/health';
 import { mapActivityDetail } from './activity-detail';
 import { matchesStoredActivity, type StoredActivity } from '@/lib/activity-dedup';
@@ -260,8 +259,7 @@ async function backfillAthlete(
     try {
       activities = await client.getActivities(page * PAGE_STRIDE, LIST_PAGE);
     } catch (e) {
-      // Not `errorStatus`: garmin-connect throws a plain Error with the status in its text.
-      if (statusFromError(e) === 429) {
+      if (errorStatus(e) === 429) {
         reportGarminAuthFailure('sync_list', 429, 'activitylist');
         braked = true;
         break;

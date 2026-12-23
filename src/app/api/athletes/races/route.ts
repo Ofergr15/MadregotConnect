@@ -50,7 +50,7 @@ export async function GET(request: Request) {
       // from long ago earns its badge without a post or a push.
       if (matched > 0) {
         try {
-          await checkAndAwardBadges(athleteId, { quietOld: true });
+          await checkAndAwardBadges(athleteId);
         } catch { /* badge check is best-effort */ }
       }
     } catch (matchError) {
@@ -147,7 +147,7 @@ export async function PATCH(request: Request) {
     // the tagging itself.
     if (isRace) {
       try {
-        await checkAndAwardBadges(athleteId, { quietOld: true });
+        await checkAndAwardBadges(athleteId);
       } catch { /* badge check is best-effort */ }
     }
 

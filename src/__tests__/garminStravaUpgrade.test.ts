@@ -164,6 +164,8 @@ let missingColumn: string | null;
 /** Row ids whose `update` fails outright, with an error no column retry can fix. */
 let failingRows: Set<string>;
 let athletes: Array<Record<string, unknown>>;
+/** Garmin ids the athlete already has. */
+let storedIds: number[] = [];
 
 function fakeSupabase() {
   const chain = (table: string) => {
@@ -191,7 +193,7 @@ function fakeSupabase() {
         };
       }
       // `select('garmin_activity_id')` — the athlete's already-stored ids.
-      return { data: [], error: null };
+      return { data: table === 'athlete_activities' ? storedIds.map((garmin_activity_id) => ({ garmin_activity_id })) : [], error: null };
     };
     for (const method of ['select', 'or', 'not', 'neq', 'order', 'limit', 'gte', 'lte', 'is', 'in', 'returns']) {
       self[method] = () => self;
@@ -232,11 +234,36 @@ beforeEach(() => {
   savedStreams.length = 0;
   missingColumn = null;
   failingRows = new Set();
+  storedIds = [];
   athletes = [{ id: 'athlete-1', name: 'Asaf', garmin_auth: { email: 'x' }, active_shoe_id: 'shoe-now' }];
   notifyTeammates.mockClear();
   notifyAthlete.mockClear();
   notifyFeedback.mockClear();
   rematch.mockClear();
+});
+
+describe('garmin sync — which new runs may be news to the award pass', () => {
+  const awardOptions = async () => {
+    const { checkAndAwardBadges } = await import('@/lib/badges/award-engine');
+    const { checkAndAwardChallenges } = await import('@/lib/challenges/engine');
+    vi.mocked(checkAndAwardBadges).mockClear(); vi.mocked(checkAndAwardChallenges).mockClear();
+    await sync();
+    const [badges, challenges] = [vi.mocked(checkAndAwardBadges).mock.calls[0][1], vi.mocked(checkAndAwardChallenges).mock.calls[0][1]];
+    expect(challenges).toEqual(badges);
+    return [...(badges?.newRunIds ?? [])];
+  };
+
+  it('a first sync marks none of its runs', async () => {
+    listed = [listRow(1), listRow(2), listRow(3)];
+    expect(await awardOptions()).toEqual([]);
+  });
+
+  it('a routine sync marks the runs it stored', async () => {
+    athletes[0].garmin_last_sync_at = new Date(Date.now() - 300_000).toISOString();
+    listed = [listRow(1), listRow(2), listRow(3)];
+    storedIds = [1, 2];
+    expect(await awardOptions()).toEqual(['row-3']);
+  });
 });
 
 describe('garmin sync — upgrading a Strava row', () => {

@@ -28,6 +28,7 @@ import { saveActivityStream } from '@/lib/garmin/stream-store';
 import { backfillActivityStreams } from '@/lib/garmin/stream-backfill';
 import { backfillGarminHistory } from '@/lib/garmin/history-backfill';
 import { requireCallerForAthlete, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { isRoutineSync } from '@/lib/activities/recent';
 import { isAdminCaller } from '@/lib/auth/require-admin';
 import { looksLikeAuthFailure, markProviderAuthFailed, markProviderSynced } from '@/lib/providers/health';
 import { isAuthFailing, shouldAttemptGarmin } from '@/lib/garmin/auth-backoff';
@@ -703,19 +704,27 @@ export async function runSyncRequest(request: Request) {
             console.warn(`Plan matching for ${athlete.id} skipped:`, matchError);
           }
 
+          // A run that reached Garmin days late is still news when a routine sync finds it;
+          // the old runs of a first sync are not (lib/activities/recent.ts). `athlete` was
+          // read before this sync stamped it, so this is the sync before.
+          const newRunIds = new Set(
+            isRoutineSync({ lastSyncAt: athlete.garmin_last_sync_at, stored: existingIds.size, added: freshActivities.length })
+              ? (insertedRows || []).map((r) => r.id)
+              : [],
+          );
           // New activities can move a PR bucket, the cumulative-distance total,
           // or the run streak — all evaluated in TypeScript (not SQL), so this
           // is "instant enough" right after sync instead of a DB trigger. Never
           // let a badge-check failure break the sync itself.
           try {
-            await checkAndAwardBadges(athlete.id);
+            await checkAndAwardBadges(athlete.id, { newRunIds });
           } catch { /* badge check is best-effort */ }
           // A record this sync just broke: push + the in-app sheet (lib/prs/new-record-alert.ts).
           try {
             await notifyNewRecords(athlete.id);
           } catch { /* best-effort, like the badges */ }
           try {
-            await checkAndAwardChallenges(athlete.id);
+            await checkAndAwardChallenges(athlete.id, { newRunIds });
           } catch { /* challenge check is best-effort */ }
         }
 

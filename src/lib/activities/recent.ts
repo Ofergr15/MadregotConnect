@@ -18,3 +18,26 @@ export function isRecentDate(date: string | null | undefined, now: Date = new Da
   const day = /^\d{4}-\d{2}-\d{2}/.exec((date ?? '').trim())?.[0];
   return !!day && day >= recentSince(now);
 }
+
+/**
+ * Whether a sync is a routine one, so that a run it stores is new even if it was run more than
+ * NEWS_DAYS ago (a watch that reached the phone a week late). A first sync, its retry after a
+ * failure, or a reconnect after a long gap brings the past in, and that is not news. Both signs
+ * are needed: the provider answered in the last days, and most of its list was already stored
+ * (a first sync that failed half way is stamped too, but has stored next to nothing).
+ */
+export function isRoutineSync(
+  sync: { lastSyncAt: string | null | undefined; stored: number; added: number },
+  now: Date = new Date(),
+): boolean {
+  const last = sync.lastSyncAt ? Date.parse(sync.lastSyncAt) : NaN;
+  return now.getTime() - last <= NEWS_DAYS * 86_400_000 && sync.stored > sync.added;
+}
+
+/** Runs a routine sync just stored (athlete_activities ids): news whatever their date. */
+export interface NewsOptions { newRunIds?: ReadonlySet<string> }
+
+/** Whether a stored run is the past: older than NEWS_DAYS, and not one of `newRunIds`. */
+export function isOldRun(run: { id?: string | null; start_time: string }, opts: NewsOptions = {}): boolean {
+  return !isRecentDate(run.start_time) && !(run.id && opts.newRunIds?.has(run.id));
+}

@@ -16,6 +16,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { israelToday } from '@/lib/utils';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { awardBadge, isNewMember, type BadgeRow } from '@/lib/badges/award-engine';
+import { isOldRun, type NewsOptions } from '@/lib/activities/recent';
 import { filterQualifyingRuns, type RunActivityRow } from '@/lib/prs/pr-buckets';
 
 export type ChallengeMetric = 'distance_km' | 'workout_count' | 'elevation_m';
@@ -166,8 +167,11 @@ export async function computeChallengeProgress(
  * EVERY member of that athlete's group is awarded (not just the one whose
  * sync triggered this check) — `awardBadge`'s unique_violation handling
  * makes re-awarding an already-completed member a safe no-op.
+ *
+ * News follows the badges' rule (checkAndAwardBadges): a target already reached without the
+ * recent runs, such as by the old runs of a first sync, is recorded and not posted.
  */
-export async function checkAndAwardChallenges(athleteId: string): Promise<{ awarded: string[] }> {
+export async function checkAndAwardChallenges(athleteId: string, news: NewsOptions = {}): Promise<{ awarded: string[] }> {
   const supabase = createServerClient();
   // Israel's calendar day: the UTC date is still yesterday until 02:00/03:00 Israel, so a
   // challenge ending yesterday kept awarding and one starting today was skipped (same bug
@@ -211,6 +215,9 @@ export async function checkAndAwardChallenges(athleteId: string): Promise<{ awar
       const value = computeMetricValue(challenge.metric, activities, challenge.start_date, challenge.end_date);
       if (value < challenge.target_value) continue;
 
+      const old = computeMetricValue(challenge.metric, activities.filter((a) => isOldRun(a, news)), challenge.start_date, challenge.end_date)
+        >= challenge.target_value;
+
       const context = { challengeId: challenge.id, finalValue: Math.round(value * 10) / 10 };
       // Individual → just this athlete. Group → every pooled member, since
       // the whole group just won together (existing holders are a harmless
@@ -219,7 +226,7 @@ export async function checkAndAwardChallenges(athleteId: string): Promise<{ awar
       for (const memberId of toAward) {
         // A member who just joined finished it with runs from before they were
         // here: recorded, not posted (#85, see isCatchUp).
-        const quiet = await isNewMember(supabase, memberId);
+        const quiet = old || await isNewMember(supabase, memberId);
         const grantedAward = await awardBadge(supabase, memberId, badge, context, { quiet });
         if (grantedAward && memberId === athleteId) awarded.push(badge.code);
       }

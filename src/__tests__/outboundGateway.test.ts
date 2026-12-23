@@ -88,6 +88,8 @@ describe('status, 429 and latency', () => {
     expect(statusFromError({ status: 404 })).toBe(404);
     expect(statusFromError(new Error('ERROR: (429), Too Many Requests, {"x":1}'))).toBe(429);
     expect(statusFromError(new Error('socket hang up'))).toBeNull();
+    expect(statusFromError(new Error('ERROR: (500), Internal Server Error, {"activityName":"Track (429)"}'))).toBe(500);
+    expect(statusFromError(new Error('Could not save "Morning (429)"'))).toBeNull();
   });
 
   it('garmin-connect 429 error → is429, timeout → outcome timeout', async () => {
