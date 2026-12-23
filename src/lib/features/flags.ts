@@ -136,7 +136,7 @@ export const FEATURES = {
   /** Native plan history screen (staff). */
   native_mgmt_plan_history: { label: 'היסטוריית תוכניות (אפליקציה)', defaultEnabled: false },
   /** Native new-record celebration sheet. */
-  new_record_sheet: { label: 'מסך שיא חדש (אפליקציה)', defaultEnabled: false },
+  new_record_sheet: { label: 'מסך שיא חדש (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   /** Native wellness strip on home. */
   wellness_strip: { label: 'פס בריאות (אפליקציה)', defaultEnabled: false },
   /** Opt-in Sunday "your week" push (activity week + plan week). DRY-RUN ONLY: GET /api/cron/your-week sends nothing. */
@@ -233,7 +233,7 @@ export const FEATURES = {
   perf_get_memo: { label: 'זיכרון בקשות (אפליקציה)', defaultEnabled: false },
   profile_trend: { label: 'מגמה בפרופיל (אפליקציה)', defaultEnabled: false },
   run_chat: { label: 'צ׳אט ריצה (אפליקציה)', defaultEnabled: false },
-  search: { label: 'חיפוש (אפליקציה)', defaultEnabled: false },
+  search: { label: 'חיפוש (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   teammate_full: { label: 'פרופיל חבר מלא (אפליקציה)', defaultEnabled: false },
   native_mgmt_pack_stories: { label: 'סטוריז דבוקה (אפליקציה)', defaultEnabled: false },
   /** b24 U21A: native הרשמות U21 (read-only GET /api/u21/registrations, super user or admin). Held: off until enabled. */
@@ -349,7 +349,7 @@ export const FEATURES = {
   /** Native: staff pin / unpin a club post on the feed after publishing (PATCH /api/feed/items/[id]/pin, #429). */
   native_staff_pin: { label: 'הצמדת פוסט בפיד לצוות (אפליקציה)', defaultEnabled: false },
   /** Native: kudos toggle on a teammate's run row in the inbox (POST / DELETE /api/activities/[id]/kudos). */
-  native_inbox_kudos: { label: 'תיבת התראות: מחיאת כפיים מהשורה (אפליקציה)', defaultEnabled: false },
+  native_inbox_kudos: { label: 'תיבת התראות: מחיאת כפיים מהשורה (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   /** Native: management "מחכה לך" list — approve / reply / publish from the row (existing staff routes). */
   native_mgmt_waiting: { label: 'ניהול: רשימת ״מחכה לך״ (אפליקציה)', defaultEnabled: false },
   /** Native store order management for staff (PATCH /api/admin/store/orders/:id). */
@@ -415,7 +415,7 @@ export const FEATURES = {
    *  pain pushes open "מחכה לך", inbox rows for /updates, /dashboard/run-together, /dashboard/settings and
    *  /dashboard/move open their screens, and universal links (/feed?item=, /feed?activity=, /dashboard/activities/:id)
    *  route like a tap. Off = the app routes exactly as before. */
-  native_push_links: { label: 'התראות וקישורים פותחים את המסך (אפליקציה)', defaultEnabled: false },
+  native_push_links: { label: 'התראות וקישורים פותחים את המסך (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   /** n3 (22.12): on an iPhone, the mail-link pages (/open and /join/<token>) also offer "פתיחה באפליקציה" (madregot://),
    *  for members who have the native app (TestFlight) when the universal link did not open it (Gmail's own browser,
    *  or no associated domains in the build yet). Club scope, public (signed-out pages). Off = the pages as before. */
@@ -427,7 +427,7 @@ export const FEATURES = {
   /** Night 02.12 (native academy): moving a trainee inside the pace band from the app. Off = no move action. */
   native_academy_move_in_band: { label: 'אקדמיה: הזזה בתוך טווח הקצב (אפליקציה)', defaultEnabled: false },
   /** Night 02.12 (native, F11): celebrations in the app. Off = no celebration surface. */
-  native_celebrations: { label: 'חגיגות ורגעים מיוחדים (אפליקציה)', defaultEnabled: false },
+  native_celebrations: { label: 'חגיגות ורגעים מיוחדים (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   /** 03.12 (native, F2 gap 1): the club feed's other items — member posts, announcements, badges, "a new plan is out" —
    *  read from the same GET api/feed page as the runs. Off = runs only, as before. */
   native_feed_posts: { label: 'פיד: פוסטים, הודעות ותגים (אפליקציה)', defaultEnabled: false },
@@ -646,11 +646,11 @@ export const FEATURES = {
    *  activities.details.rep-target). */
   native_run_reps_target: { label: 'פרטי ריצה: החזרות מול היעד של הדבוקה (אפליקציה)', defaultEnabled: false },
   /** Native inbox (d0112): "finished a run" rows folded into one row per day. Client only. */
-  native_inbox_fold_runs: { label: 'התראות: ריצות שהסתיימו מקובצות לפי יום (אפליקציה)', defaultEnabled: false },
+  native_inbox_fold_runs: { label: 'התראות: ריצות שהסתיימו מקובצות לפי יום (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   /** Native inbox (d0112): likes folded per post, and bug-report rows folded. Client only. */
-  native_inbox_fold_likes: { label: 'התראות: לייקים מקובצים לפי פוסט ודיווחי תקלה מקובצים (אפליקציה)', defaultEnabled: false },
+  native_inbox_fold_likes: { label: 'התראות: לייקים מקובצים לפי פוסט ודיווחי תקלה מקובצים (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   /** Native inbox (d0112): a shortcut to the notification preferences. Client only. */
-  native_inbox_prefs: { label: 'התראות: קיצור דרך להעדפות ההתראות (אפליקציה)', defaultEnabled: false },
+  native_inbox_prefs: { label: 'התראות: קיצור דרך להעדפות ההתראות (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   /** Native own profile (d0112): the setup-progress card from GET /api/onboarding (onboarding). Own profile only. */
   native_profile_setup_card: { label: 'פרופיל: כרטיס התקדמות ההגדרה (אפליקציה)', defaultEnabled: false },
   /** Native ניהול › דבוקות ורצים (d0112): run count per pack this activity week, summed from
@@ -665,13 +665,13 @@ export const FEATURES = {
   native_run_detail_v3: { label: 'פירוט ריצה v3 (אפליקציה)', defaultEnabled: false },
   native_pending_email_step: { label: 'הרשמה: מייל וקבוצת קצב לפני ההמתנה (אפליקציה)', defaultEnabled: false },
   native_manual_run: { label: 'רישום אימון ידני (אפליקציה)', defaultEnabled: false },
-  native_search_start: { label: 'חיפוש: מסך פתיחה (אפליקציה)', defaultEnabled: false },
-  native_inbox_waiting: { label: 'תיבה: מחכה לתשובה שלך (אפליקציה)', defaultEnabled: false },
+  native_search_start: { label: 'חיפוש: מסך פתיחה (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
+  native_inbox_waiting: { label: 'תיבה: מחכה לתשובה שלך (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   native_run_chat_attachments: { label: 'צ׳אט ריצה: כרטיסי אימון, ריצה ותמונה (אפליקציה)', defaultEnabled: false },
   native_run_chat_plan_edit: { label: 'צ׳אט ריצה: עריכת אימון עם הנחיה (אפליקציה)', defaultEnabled: false },
   native_mgmt_watch_changes: { label: 'ניהול: שינויים מאז השליחה לשעון (אפליקציה)', defaultEnabled: false },
   native_mgmt_match_review: { label: 'ניהול: בדיקת התאמת ריצה לאימון (אפליקציה)', defaultEnabled: false },
-  native_pack_home: { label: 'דף הדבוקה (אפליקציה)', defaultEnabled: false },
+  native_pack_home: { label: 'דף הדבוקה (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   native_mgmt_clipboards: { label: 'ניהול: לוחות אימון לדבוקות (אפליקציה)', defaultEnabled: false },
   native_rt_strip_hide: { label: 'ריצות משותפות: הסתרה מהפס (אפליקציה)', defaultEnabled: false },
   native_settings_map_prefs: { label: 'הגדרות: צבע מפה לפי קצב (אפליקציה)', defaultEnabled: false },
@@ -688,7 +688,7 @@ export const FEATURES = {
   /** T61: unread counters on every way into a run chat, failed send kept with "שוב". Stream read state, no server route. */
   native_run_chat_polish: { label: 'צ׳אט ריצה: מונה לא נקראו ושליחה חוזרת (אפליקציה)', defaultEnabled: false },
   /** T59: one route to a run from every entry point; deep links held through sign-in. Client only. */
-  native_run_route: { label: 'ניווט לריצה וקישורים עמוקים (אפליקציה)', defaultEnabled: false },
+  native_run_route: { label: 'ניווט לריצה וקישורים עמוקים (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   /** T58: one number everywhere — the week km, the run score and today's planned km formatted the same on every screen. */
   native_same_number: { label: 'אותו מספר בכל המסכים: ק״מ שבועי, ציון ותכנון היום (אפליקציה)', defaultEnabled: false },
   /** T63: tap the score in run detail → what counted, what did not, the tolerance. Wording only. */
@@ -968,10 +968,18 @@ export const FEATURE_KEYS = Object.keys(FEATURES) as FeatureKey[];
  * 22.12 role sweep takes that as a door (הרשמות in search and the inbox, for anybody). So for these keys the DEFAULT
  * counts only for the people the screen's own route answers. A row in `feature_enablements` is not touched by this:
  * on or off, it wins as always. The routes keep their own checks; this only decides who is told "on".
+ *
+ * 23.12 (finished work is on by default): the narrower audiences. `member` = anyone but a viewer or U21 account;
+ * `coach` = club coach or admin, not an academy-only coach; `admin_approver` = an admin who may also approve (the route
+ * asks for both); `academy_manager` = academy manager or admin.
  */
-export type DefaultAudience = 'staff' | 'academy' | 'approver' | 'admin';
+export type DefaultAudience = 'staff' | 'academy' | 'approver' | 'admin' | 'member' | 'coach' | 'admin_approver' | 'academy_manager';
 export const DEFAULT_AUDIENCE: Partial<Record<FeatureKey, DefaultAudience>> = {
   coach_compliance_grid: 'staff',
+  search: 'member',
+  native_search_start: 'member',
+  native_pack_home: 'member',
+  native_inbox_kudos: 'member',
   coach_workouts_table: 'staff',
   coach_alerts: 'staff',
   coach_week_km: 'staff',
@@ -998,6 +1006,10 @@ export function defaultReaches(feature: FeatureKey, c: AudienceCaller): boolean 
   if (audience === 'staff') return c.isStaff;
   if (audience === 'approver') return !!c.canApprove;
   const holds = (role: string) => c.role === role || !!c.roles?.includes(role);
+  if (audience === 'member') return c.isStaff || !(holds('viewer') || holds('u21'));
+  if (audience === 'coach') return holds('coach') || holds('admin');
+  if (audience === 'admin_approver') return holds('admin') && !!c.canApprove;
+  if (audience === 'academy_manager') return holds('academy_manager') || holds('admin');
   if (audience === 'academy') return holds('academy_coach') || holds('academy_manager') || holds('admin');
   return holds('admin');
 }

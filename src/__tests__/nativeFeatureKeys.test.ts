@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FEATURES } from '@/lib/features/flags';
+import { flagsOn } from './helpers/flags-on';
 
 /**
  * Every flag key the native iOS app reads (FeatureKey.allCases + CoachMgmtFlag raw values, b26-cand 28.11).
@@ -338,6 +339,7 @@ const DEFAULT_ON: readonly string[] = [
   'native_mgmt_lifecycle', 'native_pack_requests', 'native_registrations_v2',
   // T-13, only for the people their routes answer (DEFAULT_AUDIENCE, t13SwitchDefaults.test.ts).
   'native_mgmt_v4_parity', 'native_mgmt_registrations', 'native_mgmt_onboarding_funnel', 'native_mgmt_numbers', 'native_mgmt_control_room',
+  ...Object.keys(flagsOn()), // 23.12: finished work, one fixture per group
 ];
 
 describe('native feature keys are all known to the server', () => {
@@ -347,7 +349,7 @@ describe('native feature keys are all known to the server', () => {
   });
   it('every native key is off by default, but the default-on staff screens', () => {
     const on = NATIVE_KEYS.filter((k) => (FEATURES as Record<string, { defaultEnabled: boolean }>)[k]?.defaultEnabled);
-    expect([...on].sort()).toEqual([...DEFAULT_ON].sort());
+    expect([...on].sort()).toEqual(DEFAULT_ON.filter((k) => (NATIVE_KEYS as readonly string[]).includes(k)).sort());
   });
 });
 
