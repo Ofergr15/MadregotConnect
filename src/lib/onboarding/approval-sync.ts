@@ -1,6 +1,8 @@
 import { randomBytes } from 'crypto';
 import { createServerClient } from '@/lib/supabase/server';
-import { notifyRegistrationApproved } from '@/lib/email';
+import { notifyRegistrationApproved, notifyUserApproved } from '@/lib/email';
+import { notifyAthlete } from '@/lib/push';
+import { approvalCopy } from '@/lib/notifications/copy';
 import { ONBOARDING_V2_FOR_ALL } from '@/lib/install/flag';
 import { isSyntheticAuthEmail } from '@/lib/auth/athlete-identity';
 import { groupDisplayName } from '@/lib/utils';
@@ -30,6 +32,38 @@ export interface SyncResult {
   emailed: boolean;
   /** Why no mail: already signed in, no real address, or the send failed. */
   emailReason: 'signed-in' | 'no-address' | 'failed' | null;
+}
+
+
+/**
+ * Somebody who signed in before, was removed, and is approved again: the same mail and push
+ * /api/admin/approve sends an approved member who has an account. Once, because only the call that
+ * reopened the row gets here.
+ */
+async function tellLetBackIn(
+  db: ReturnType<typeof createServerClient>,
+  athlete: { id: string; email: string | null; name: string | null; group_id: string | null },
+  realEmail: boolean,
+  out: SyncResult,
+): Promise<SyncResult> {
+  let to = realEmail ? athlete.email : null;
+  if (!to) {
+    // A Strava member's own address is synthetic: the one they left on the waiting screen (140).
+    const { data } = await db.from('signup_requests').select('notify_email').eq('athlete_id', athlete.id)
+      .not('notify_email', 'is', null).order('created_at', { ascending: false }).limit(1).maybeSingle();
+    to = (data as { notify_email?: string | null } | null)?.notify_email ?? null;
+  }
+  if (to) {
+    const mail = await notifyUserApproved({ name: athlete.name || '', email: to, ...(realEmail ? {} : { via: 'strava' as const }) });
+    out.emailed = mail.ok;
+    out.emailReason = mail.ok ? null : 'failed';
+  } else out.emailReason = 'no-address';
+  try {
+    await notifyAthlete({ athleteId: athlete.id, kind: 'approval', copy: (locale) => approvalCopy(locale, { name: athlete.name }), url: '/dashboard', tag: 'approval' });
+  } catch (err) {
+    console.error('Approval push notification failed:', err);
+  }
+  return out;
 }
 
 export async function syncApprovedJoiner(input: {
@@ -69,10 +103,16 @@ export async function syncApprovedJoiner(input: {
       open.push(...((byMail.data ?? []) as Array<{ id: string }>));
     }
     const ids = [...new Set(open.map((r) => r.id))];
+    const signedIn = !!athlete.first_seen_at || !!athlete.strava_auth;
+    let letBackIn = false;
     let token = athlete.invite_token;
     if (ids.length) {
-      // Staff answered an open request of somebody who was removed: they may come in again.
-      if (athlete.status === 'removed') await reopenForInvite(db, { id: athlete.id });
+      // Staff answered an open request of somebody who was removed: they may come in again. One who
+      // signed in before needs no link, so they are active at once and told so below.
+      if (athlete.status === 'removed') {
+        const back = await reopenForInvite(db, { id: athlete.id }, signedIn ? 'active' : 'invited');
+        letBackIn = back && signedIn;
+      }
       // Someone who has not signed in needs a link to get in; one that exists is kept,
       // so a link already passed on by hand keeps working.
       if (!token && !athlete.first_seen_at && !athlete.strava_auth) {
@@ -88,7 +128,8 @@ export async function syncApprovedJoiner(input: {
     }
 
     if (input.noEmail) return out;
-    if (athlete.first_seen_at || athlete.strava_auth) { out.emailReason = 'signed-in'; return out; }
+    if (letBackIn) return await tellLetBackIn(db, athlete, realEmail, out);
+    if (signedIn) { out.emailReason = 'signed-in'; return out; }
     if (!realEmail || !token) { out.emailReason = 'no-address'; return out; }
     // Mail the link only when this approval is news: a request was open, or nobody
     // has been sent one yet (the coach-invite door never sent anything).

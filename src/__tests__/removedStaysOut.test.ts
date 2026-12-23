@@ -36,7 +36,12 @@ vi.mock('@/lib/auth-session', async (orig) => ({ ...(await orig<object>()), requ
 const out: string[] = []; // every mail, push and follow sync
 vi.mock('@/lib/email', async (orig) => {
   const real = await orig<Record<string, unknown>>();
-  return Object.fromEntries(Object.keys(real).map((k) => [k, k.startsWith('notify') ? async () => { out.push(k); return { ok: true }; } : real[k]]));
+  return Object.fromEntries(Object.keys(real).map((k) => [k, k.startsWith('notify') ? async (m: { candidateId?: string }) => {
+    out.push(k);
+    // The send log the form's "already told" check reads.
+    if (k === 'notifyAcademyFormReceived') db.tables.email_log.push({ id: `m${out.length}`, template: 'academy_form_received', candidate_id: m.candidateId, status: 'sent', created_at: new Date().toISOString() });
+    return { ok: true };
+  } : real[k]]));
 });
 vi.mock('@/lib/push', () => ({ notifyAthlete: async () => { out.push('push'); } }));
 vi.mock('@/lib/notifications/staff', () => ({ notifyStaff: async () => { out.push('staff-push'); }, academyManagerIds: async () => [] }));
@@ -66,7 +71,7 @@ vi.mock('@/lib/auth/apple-signup', () => ({ carryAppleSubToAthlete: async () => 
 
 const ATHLETE = ['id', 'coach_id', 'name', 'email', 'phone', 'role', 'extra_roles', 'status', 'approved', 'approved_at', 'approved_by', 'created_at', 'strava_athlete_id', 'strava_auth', 'garmin_auth',
   'garmin_authed_at', 'garmin_auth_failed_at', 'strava_enabled', 'data_source', 'avatar_url', 'invite_token', 'onboarding_status', 'strava_connected_at', 'group_id', 'week_start_day', 'is_academy',
-  'academy_intake', 'academy_coach_id', 'first_seen_at', 'last_seen_at', 'is_super_user'];
+  'academy_intake', 'academy_coach_id', 'first_seen_at', 'last_seen_at', 'is_super_user', 'onboarding_tour_seen_at', 'onboarding_completed_at', 'phone_app_opened_at'];
 const me = () => db.tables.athletes.find((a) => a.id === ME)!;
 const is = (over: object) => Object.assign(me(), over);
 const card = (over: object = {}) => db.tables.academy_candidates.push({ id: 'card-1', name: 'Dana Back', email: 'dana@example.test', athlete_id: ME, invite_token: FORM, invited_at: new Date().toISOString(), source: 'form', intake: null, accepted_at: null, archived_at: null, ...over });
@@ -85,7 +90,8 @@ function removedDuringTheWrite() {
 beforeEach(() => {
   db = createMemoryDb({
     schema: {
-      athletes: ATHLETE, coaches: ['id', 'email', 'name'], app_settings: ['key', 'value', 'updated_at'], groups: ['id', 'name', 'coach_id', 'pace_profile'], email_log: ['id', 'template', 'athlete_id', 'candidate_id', 'status', 'created_at'],
+      athletes: ATHLETE, coaches: ['id', 'email', 'name'], app_settings: ['key', 'value', 'updated_at'], groups: ['id', 'name', 'coach_id', 'pace_profile'], email_log: ['id', 'template', 'athlete_id', 'candidate_id', 'status', 'created_at', 'recipients', 'signup_request_id'],
+      push_subscriptions: ['athlete_id', 'created_at', 'user_agent'], onboarding_events: ['id', 'step', 'athlete_id', 'signup_request_id', 'device', 'created_at'],
       signup_requests: ['id', 'athlete_id', 'full_name', 'email', 'status', 'group_id', 'notify_email', 'invite_token', 'approved_at', 'approved_by', 'status_grant_used_at', 'created_at', 'phone'],
       login_handoffs: ['challenge', 'auth_email', 'expires_at'], athlete_claims: ['id', 'token', 'shell_athlete_id', 'target_athlete_id', 'sent_to', 'created_at', 'claimed_at', 'expires_at'],
       academy_candidates: ['id', 'name', 'email', 'phone', 'athlete_id', 'invite_token', 'invited_at', 'source', 'intake', 'accepted_at', 'archived_at', 'updated_at', 'form_at', 'form_mail_claimed_at', 'stage'],
@@ -284,6 +290,38 @@ describe('staff bring them back', () => {
     expect(await resendJoinLink(db.client as never, 'req-1', true)).toMatchObject({ approved: true, emailed: true });
     await linkWorks(TOKEN);
   });
+  it('the joiners list does not hold a removed person', async () => {
+    const { loadOnboardingJourney } = await import('@/lib/onboarding/journey-load');
+    const listed = async () => (await loadOnboardingJourney(db.client as never)).journey.club.people.map((p) => p.athleteId);
+    is({ created_at: new Date().toISOString(), status: 'invited' });
+    expect(await listed()).toEqual([ME]);
+    is({ status: 'removed' });
+    expect(await listed()).toEqual([]);
+  });
+  it('a reminder from the joiners list never brings them back, and mails nobody', async () => {
+    request({ status: 'approved', athlete_id: ME, invite_token: TOKEN });
+    const { resendJoinLink } = await import('@/lib/admin/join-link-resend');
+    const before = JSON.stringify(db.tables);
+    expect(await resendJoinLink(db.client as never, 'req-1', true, { reopen: false })).toEqual({ found: true, approved: false });
+    expect(JSON.stringify(db.tables)).toBe(before);
+    expect(out).toEqual([]);
+  });
+  it.each([['a real address', {}, 1], ['Strava only, no address left', { email: SHELL_EMAIL }, 0]])('approved again after having signed in once (%s): active, told once', async (_n, over, mails) => {
+    is({ first_seen_at: '2026-02-01T00:00:00Z', ...over }); request({ athlete_id: ME });
+    const { POST } = await import('@/app/api/admin/approve/route');
+    for (let i = 0; i < 2; i++) await POST(req('/x', { athleteId: ME }) as never);
+    expect(me().status).toBe('active');
+    expect(out.filter((m) => m === 'notifyUserApproved')).toHaveLength(mails);
+    expect(out.filter((m) => m === 'push')).toHaveLength(1);
+    expect(out).not.toContain('notifyRegistrationApproved');
+  });
+  it('a fresh invite to a removed address: a stable answer, nothing written', async () => {
+    const { POST } = await import('@/app/api/athletes/route');
+    const before = JSON.stringify(db.tables);
+    expect(await answer(await POST(req('/api/athletes', { name: 'Dana', email: ' Dana@example.test', sendEmail: true })))).toEqual({ status: 409, body: { error: he.entryQueue.removeDone, code: 'removed_use_restore' } });
+    expect(JSON.stringify(db.tables)).toBe(before);
+    expect(out).toEqual([]);
+  });
   it('sending the academy install mail again: the link works', async () => {
     card({ accepted_at: '2026-12-01T00:00:00Z' });
     const { resendInviteMail } = await import('@/lib/academy/invite-email');
@@ -308,27 +346,51 @@ describe('a removed person fills in the academy form again: it reaches staff, no
   const submit = async () => answer(await (await import('@/app/api/academy/register/route')).POST(req('/x', { name: 'Dana Back', email: 'dana@example.test', inviteToken: FORM, intake: { goal: 'x' } }, false)));
   beforeEach(() => { db.tables.athletes.push({ ...me(), id: COACH, email: 'coach@example.test', name: 'Coach', role: 'academy_coach', status: 'active', invite_token: null }); is({ academy_coach_id: COACH }); });
 
-  it.each([['plain card', {}], ['card from the academy file', imported], ['card accepted before', { ...imported, accepted_at: '2026-12-01T00:00:00Z' }]])('never approved, %s: back in the approval queue', async (_n, over) => {
-    is({ approved: false, onboarding_status: 'academy_pending' }); card(over);
-    const r = await submit();
-    expect(r.status).toBe(200);
-    expect(r.body.letIn ?? false).toBe(false);
-    expect(r.body.alreadyIn).toBeUndefined();
-    expect(me()).toMatchObject({ status: 'invited', approved: false });
-    expect(out).toContain('notifyAdminNewAcademyRegistration');
+  const cards = [['plain card', {}], ['card from the academy file', imported], ['card accepted before', { ...imported, accepted_at: '2026-12-01T00:00:00Z' }]] as const;
+  // Two and three submits: the first used to put the row back to 'invited', and the second then
+  // read as an ordinary imported trainee whose form lets them in.
+  describe.each([1, 2, 3])('submitted %i times', (times) => {
+    it.each(cards.flatMap(([n, over]) => [true, false].map((approved) => [n, approved, over] as const)))('%s, approved %s: the row is not touched, staff are told once', async (_n, approved, over) => {
+      is({ approved, onboarding_status: 'academy_pending' }); card(over);
+      const before = JSON.stringify(me());
+      for (let i = 0; i < times; i++) {
+        const r = await submit();
+        expect(r.status).toBe(200);
+        expect(r.body.letIn ?? false).toBe(false);
+        expect(r.body.alreadyIn).toBeUndefined();
+      }
+      expect(JSON.stringify(me())).toBe(before);
+      expect(out.filter((m) => m === 'notifyAdminNewAcademyRegistration')).toHaveLength(1);
+      expect(out.filter((m) => m === 'staff-push')).toHaveLength(1);
+      // …and a staff accept still brings them in.
+      const { acceptAction } = await import('@/lib/academy/admit-server');
+      expect((await acceptAction('card-1', staff as never, { coachIds: [COACH] })).status).toBe(200);
+      expect(me()).toMatchObject({ status: 'active', approved: true });
+    });
   });
-  it.each([['plain card', {}], ['card from the academy file', imported], ['card accepted before', { ...imported, accepted_at: '2026-12-01T00:00:00Z' }]])('approved before, %s: staff hear about it, the row stays removed', async (_n, over) => {
-    is({ onboarding_status: 'academy_pending' }); card(over);
-    const before = JSON.stringify(me());
-    expect((await submit()).status).toBe(200);
-    expect(JSON.stringify(me())).toBe(before);
-    expect(out).toContain('notifyAdminNewAcademyRegistration');
+  it('removed between two submits: the second does not let them in', async () => {
+    is({ status: 'invited', approved: false, onboarding_status: 'academy_pending' }); card({ source: 'form' });
+    await submit();
+    Object.assign(db.tables.academy_candidates[0], imported);
+    is({ status: 'removed' });
+    for (let i = 0; i < 2; i++) await submit();
+    expect(me()).toMatchObject({ status: 'removed', approved: false });
   });
-  it('removed while the form is being saved: the file\'s auto-accept does not run', async () => {
+  it('removed while the form is being saved, then sent again: still removed', async () => {
     is({ status: 'invited', approved: false, onboarding_status: 'academy_pending' }); card(imported);
     removedDuringTheWrite();
-    await submit();
-    expect(me()).toMatchObject({ status: 'invited', approved: false });
+    for (let i = 0; i < 3; i++) expect((await submit()).body.letIn).toBe(false);
+    expect(me()).toMatchObject({ status: 'removed', approved: false });
+    expect(out).toContain('notifyAdminNewAcademyRegistration');
+  });
+  it('the notices to staff say they were removed', async () => {
+    const { academyApplicantCopy } = await import('@/lib/notifications/copy');
+    const { renderAcademyNewApplicant } = await import('@/lib/email/academy-new-applicant');
+    const p = { name: 'Dana Back', email: 'dana@example.test', href: 'https://x' };
+    expect(academyApplicantCopy('he', { ...p, removedBefore: true }).body).toContain('הוסר מהמועדון');
+    expect(academyApplicantCopy('he', p).body).not.toContain('הוסר');
+    expect(renderAcademyNewApplicant({ ...p, removedBefore: true })).toContain('הוסר מהמועדון');
+    expect(renderAcademyNewApplicant(p)).not.toContain('הוסר');
   });
   it('a card from the file, nobody removed: still let in by its own confirmation', async () => {
     is({ status: 'invited', approved: false, onboarding_status: 'academy_pending' }); card(imported);
