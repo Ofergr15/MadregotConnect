@@ -176,7 +176,9 @@ export async function POST(request: Request) {
     }
 
     // Somebody staff removed applies again: the form reaches staff like any new application, and
-    // nothing here lets them in — not the import's auto-accept, not an accept from before.
+    // nothing here lets them in — not the import's auto-accept, not an accept from before. Their
+    // row is not written at all: a row put back to 'invited' would read as an ordinary applicant on
+    // the next submit, and the auto-accept would then let them in. Staff accept from the card.
     let returning = existing?.status === 'removed';
 
     // Only a row that is ITSELF a pending academy application may be rewritten from here.
@@ -207,7 +209,7 @@ export async function POST(request: Request) {
       if (candidateId) {
         const { data: card } = await supabase.from('academy_candidates').select('source, accepted_at').eq('id', candidateId).maybeSingle();
         const c = card as { source?: string | null; accepted_at?: string | null } | null;
-        existingTrainee = c?.source === 'existing';
+        existingTrainee = c?.source === 'existing' && !returning;
         // Accepted already (by staff, or by this form's own earlier confirmation): save only.
         // A form opened without its ?i= (from the move-in mail, say) is not `imported` here,
         // so this is checked for every card — that is the path the 11-18 duplicates took.
@@ -226,7 +228,7 @@ export async function POST(request: Request) {
       // A QA test account (migration 201) gets its own receipt below but emails no admin.
       if (!(await isTestAccount(supabase, athleteId))) await notifyAdminNewAcademyRegistration({
         name: fullName, email: normEmail, phone, existingMember, candidateId,
-        intake: intakeObj, likelyMember, existingTrainee,
+        intake: intakeObj, likelyMember, existingTrainee, removedBefore: returning,
       });
       await notifyAcademyFormReceived({ email: normEmail, name: fullName, candidateId, athleteId, existingTrainee });
       // The push is the way into the app: on an iPhone the email's button can only
@@ -238,14 +240,17 @@ export async function POST(request: Request) {
         category: 'management',
         actorAthleteId: athleteId,
         extraRecipientIds: await academyManagerIds(),
-        copy: (locale) => academyApplicantCopy(locale, { name: fullName, intake: intakeObj, likelyMember, existingTrainee }),
+        copy: (locale) => academyApplicantCopy(locale, { name: fullName, intake: intakeObj, likelyMember, existingTrainee, removedBefore: returning }),
       });
     };
 
-    if (existing && (existing.onboarding_status !== 'academy_pending' || (existing.approved && returning))) {
-      await afterSave(null, true);
+    // The row stays as it is; the coach hears about the form. An academy applicant's own row is
+    // still linked to the card, so a removed one can be accepted from it.
+    const leaveRowAlone = async (row: Existing) => {
+      await afterSave(returning && row.onboarding_status === 'academy_pending' ? row.id : null, true);
       return NextResponse.json({ success: true, ...(imported ? { letIn } : {}), ...(alreadyIn ? { alreadyIn } : {}) });
-    }
+    };
+    if (existing && (existing.onboarding_status !== 'academy_pending' || returning)) return leaveRowAlone(existing);
 
     // Accepted already (approved), not yet signed in: the form is sent again — from the
     // email's link, a reminder, a second tab. Idempotent: the details refresh, nothing else.
@@ -254,7 +259,7 @@ export async function POST(request: Request) {
       const details: Record<string, unknown> = { name: fullName, phone: phoneValue };
       if (intakeObj) details.academy_intake = mergeIntake(existing.academy_intake, intakeObj);
       if (imported) Object.assign(details, importProfileColumns(intakeObj));
-      const { error: detailsError } = await supabase.from('athletes').update(details).eq('id', existing.id);
+      const { error: detailsError } = await supabase.from('athletes').update(details).eq('id', existing.id).or(NOT_REMOVED);
       if (detailsError) console.error('Academy register: details refresh failed:', detailsError.message);
       return NextResponse.json({ success: true, ...(imported ? { letIn } : {}) });
     }
@@ -280,13 +285,11 @@ export async function POST(request: Request) {
     let error;
     let athleteId: string | null = existing?.id ?? null;
     if (existing) {
-      const write = supabase.from('athletes').update(row).eq('id', existing.id);
       let written: unknown;
-      ({ data: written, error } = await (returning ? write : write.or(NOT_REMOVED)).select('id'));
-      if (!error && !returning && wroteNothing(written)) {
-        // Removed since the read: back to the waiting room, without the auto-accept.
-        returning = true;
-        ({ error } = await supabase.from('athletes').update(row).eq('id', existing.id));
+      ({ data: written, error } = await supabase.from('athletes').update(row).eq('id', existing.id).or(NOT_REMOVED).select('id'));
+      if (!error && wroteNothing(written)) {
+        returning = true; // removed since the read
+        return leaveRowAlone(existing);
       }
     } else {
       let inserted;
@@ -296,7 +299,7 @@ export async function POST(request: Request) {
     // If some columns don't exist yet (unmigrated), retry with the minimal set.
     if (error) {
       const minimal = { coach_id: COACH_ID, name: fullName, email: normEmail, status: 'invited', invite_token: token };
-      if (existing) ({ error } = await supabase.from('athletes').update(minimal).eq('id', existing.id));
+      if (existing) ({ error } = await supabase.from('athletes').update(minimal).eq('id', existing.id).or(NOT_REMOVED));
       else {
         let inserted;
         ({ data: inserted, error } = await supabase.from('athletes').insert(minimal).select('id').single());

@@ -174,8 +174,9 @@ export async function loadOnboardingJourney(db: Db, now: Date = new Date()) {
       events: evs,
     };
     const member = buildMember(input, now);
-    // Turned down, or a test account: not somebody on the way in, so on neither lane.
-    if (req?.status !== 'rejected' && !isTestJoiner([ath?.email, req?.email], ath?.id, TEST_ACCOUNT_IDS)) {
+    // Turned down, removed from the club, or a test account: not somebody on the way in, so on
+    // neither lane (and nobody the joiners list can remind).
+    if (req?.status !== 'rejected' && ath?.status !== 'removed' && !isTestJoiner([ath?.email, req?.email], ath?.id, TEST_ACCOUNT_IDS)) {
       club.push(placeClubMember({
         member,
         requestId: req?.id ?? null,

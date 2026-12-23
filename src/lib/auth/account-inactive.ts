@@ -129,13 +129,15 @@ export function wroteNothing(data: unknown): boolean {
 
 /**
  * Staff let a removed person in again with a link (a request approved, the join link sent again):
- * 'removed' becomes 'invited', so the link and the sign-in work. Call it from a staff action only.
+ * 'removed' becomes 'invited', so the link and the sign-in work — or 'active', for somebody who
+ * signed in before and needs no link. Call it from a staff action only. True = this call reopened it.
  * Never a deleted account's row (`deleted+<id>@invalid`): that person signs up anew.
  */
-export async function reopenForInvite(db: Db, who: { id: string } | { email: string }): Promise<void> {
-  const q = db.from('athletes').update({ status: 'invited' }).eq('status', 'removed');
-  const { error } = await ('id' in who ? q.eq('id', who.id).neq('email', `deleted+${who.id}@invalid`) : q.eq('email', who.email));
+export async function reopenForInvite(db: Db, who: { id: string } | { email: string }, to: 'invited' | 'active' = 'invited'): Promise<boolean> {
+  const q = db.from('athletes').update({ status: to }).eq('status', 'removed');
+  const { data, error } = await ('id' in who ? q.eq('id', who.id).neq('email', `deleted+${who.id}@invalid`) : q.eq('email', who.email)).select('id');
   if (error) throw error;
+  return Array.isArray(data) && data.length > 0;
 }
 
 /** A read the verdict depends on failed: retryable, same shape as requireSession's 503. */

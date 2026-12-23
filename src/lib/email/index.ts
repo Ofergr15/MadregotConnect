@@ -676,6 +676,8 @@ export async function notifyAdminNewAcademyRegistration(user: {
   likelyMember?: string | null;
   /** An existing trainee's details form came back, not a new application. */
   existingTrainee?: boolean;
+  /** Staff took this person out of the club before; the row is still removed. */
+  removedBefore?: boolean;
 }): Promise<SendResult> {
   // The academy board, not the approvals list: an academy applicant is let in
   // from the academy after the calls, never by the generic approve button.
