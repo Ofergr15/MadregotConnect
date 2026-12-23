@@ -182,11 +182,17 @@ export async function POST(request: Request) {
       })
       .eq('id', id)
       .eq('status', 'pending')
+      // The applicant may correct a waiting request (lib/onboarding/signup-correction): the account and
+      // the mail below use the address read above, so an address changed since then is not approved.
+      .eq('email', reqRow.email)
       .select('id')
       .maybeSingle();
     if (claimError) throw claimError;
     if (!claimed) {
       const { data: now } = await supabase.from('signup_requests').select('status').eq('id', id).maybeSingle();
+      if ((now as { status?: string } | null)?.status === 'pending') {
+        return NextResponse.json({ error: 'request-changed', message: 'הפרטים בבקשה השתנו עכשיו. כדאי לרענן ולבדוק אותה שוב.' }, { status: 409 });
+      }
       return NextResponse.json({ ok: true, alreadyHandled: (now as { status?: string } | null)?.status || 'approved' });
     }
     const unclaim = async () => {

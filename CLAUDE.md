@@ -828,6 +828,13 @@ token-like keys, auth headers, cookies and client IP headers; auth route bodies
 user id may travel. If you add a route that takes a password, token or other secret in
 its body, add it to `AUTH_PATH` there.
 
+Recorded exposure change, **2026-12-23**: `POST /api/public/signup` with `request: { id, secret }` corrects that
+one waiting request (name, email, phone, pack, answers) in place, with no second row, mail or push. The secret is
+the one `signup/status` already takes. Decided → 409 `already-decided`; an address with its own waiting request →
+409 `email-in-queue`; a member's → `state: 'member'`; a key that does not fit → 404, and never a new request.
+Without `request` the route is as before. Contract `docs/native-contracts/signup-correction.md`, pinned by
+`src/__tests__/publicSignupCorrection.test.ts`.
+
 Recorded exposure change, **2026-12-12** (Roi item 13, flag `signup_assignment`, default off):
 `POST /api/public/signup/status` — public, keyed by the applicant's own secret — now also answers
 `assignment` (`pack` + `packId` / `academy_frontal` / `academy_online`, a reason and the marathon

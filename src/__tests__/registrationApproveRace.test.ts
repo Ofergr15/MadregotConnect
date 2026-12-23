@@ -69,4 +69,23 @@ describe('registration approve race (Q-178)', () => {
     expect(mails).toHaveLength(0);
     // …and it can be tried again once the cause is fixed.
   });
+
+  it('the applicant corrects the address in the middle: nothing is approved, and it says to look again', async () => {
+    const real = db.client.from.bind(db.client);
+    let reads = 0;
+    // The correction lands after the approval read the request.
+    db.client.from = ((t: string) => {
+      if (t === 'groups' && reads++ === 0) db.tables.signup_requests[0].email = 'dana.new@gmail.com';
+      return real(t);
+    }) as never;
+    const res = await approve();
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: 'request-changed', message: expect.any(String) });
+    expect(db.tables.signup_requests[0]).toMatchObject({ status: 'pending', invite_token: null });
+    expect(db.tables.athletes).toHaveLength(0);
+    expect(mails).toHaveLength(0);
+    // Looked at again: the corrected address is the one approved.
+    expect((await approve()).status).toBe(200);
+    expect(mails).toEqual([expect.objectContaining({ email: 'dana.new@gmail.com' })]);
+  });
 });

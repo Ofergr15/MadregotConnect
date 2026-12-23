@@ -18,8 +18,10 @@ import type { GarminAuth } from './types';
  *    id and a stage name, and the caller's sync carries on.
  *
  * Concurrency (two instances using one athlete's token at once). Last writer wins, with two guards:
- *  1. the write is a compare-and-swap on the ciphertext just read (`.eq('garmin_auth', read)`),
- *     so nothing written in between is overwritten blindly;
+ *  1. the write is a compare-and-swap on the ciphertext just read, so nothing written in between
+ *     is overwritten blindly. `garmin_auth` is JSONB and holds the ciphertext as a JSON string, so
+ *     the filter must be JSON too (quotes included): the bare text is "invalid input syntax for
+ *     type json" (22P02), and from 18.12 to 23.12 no refreshed token was ever stored because of it;
  *  2. an older token never replaces a newer one: if the row's oauth2 `expires_at` is the same or
  *     later than ours (and oauth1 is the same), the row is newer or equal → skip. If the row's
  *     oauth1 is no longer the one we loaded, the athlete reconnected meanwhile → skip.
@@ -95,7 +97,7 @@ export async function persistRefreshedGarminTokens(
     stage = 'write';
     const tokens = { ...(stored?.tokens ?? {}), oauth1: current.oauth1, oauth2: current.oauth2 };
     let update = supabase.from('athletes').update({ garmin_auth: encrypt({ ...stored, tokens }) }).eq('id', athleteId);
-    if (typeof raw === 'string') update = update.eq('garmin_auth', raw);
+    if (typeof raw === 'string') update = update.eq('garmin_auth', JSON.stringify(raw));
     const { data: wrote, error: writeError } = await update.select('id');
     if (writeError) { warn(athleteId, stage, writeError); return 'error'; }
     if (!wrote || (Array.isArray(wrote) && wrote.length === 0)) return 'stale';

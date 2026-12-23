@@ -168,6 +168,7 @@ function errorText(t: Translator, code: string): string {
   if (code === 'group-required') return t('errorGroupRequired');
   if (code === 'group-invalid') return t('errorGroupInvalid');
   if (code === 'not-approved') return t('errorNotApproved');
+  if (code === 'request-changed') return t('errorRequestChanged');
   return code || t('errorFailed');
 }
 

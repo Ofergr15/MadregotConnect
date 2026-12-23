@@ -10107,6 +10107,7 @@
     "errorGroupRequired": "צריך לשייך דבוקה לפני אישור.",
     "errorLinkFailed": "החיבור נכשל",
     "errorNotApproved": "אפשר לשלוח קישור מחדש רק למי שאושר.",
+    "errorRequestChanged": "הפרטים בבקשה השתנו עכשיו. כדאי לרענן ולבדוק אותה שוב.",
     "errorResendFailed": "שליחה מחדש נכשלה",
     "fieldApproved": "אושר",
     "fieldConnections": "חיבורים",

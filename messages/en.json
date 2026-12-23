@@ -10107,6 +10107,7 @@
     "errorGroupRequired": "Pick a pack before approving.",
     "errorLinkFailed": "Linking failed",
     "errorNotApproved": "A link can only be re-sent to somebody who was approved.",
+    "errorRequestChanged": "This request was just changed. Refresh and look at it again.",
     "errorResendFailed": "Re-sending failed",
     "fieldApproved": "Approved",
     "fieldConnections": "Connections",
